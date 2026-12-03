@@ -144,6 +144,7 @@ internal static class GlassCommandChrome {
     }
 
     internal static Color LightSecondaryTextColor => Color.FromRgb(38, 43, 52);
+    internal static Color DarkSecondaryTextColor => Color.FromRgb(214, 214, 214);
     internal static readonly ComponentResourceKey ContrastWindowKey = new(typeof(GlassCommandChrome), "NativeContrastWindow");
     internal static readonly ComponentResourceKey ContrastTextKey = new(typeof(GlassCommandChrome), "NativeContrastText");
     internal static readonly ComponentResourceKey ContrastGrayKey = new(typeof(GlassCommandChrome), "NativeContrastGray");
@@ -177,6 +178,7 @@ internal static class GlassCommandChrome {
         GlassMaterial.SetWallpaperHost(target, GlassMaterial.GetWallpaperHost(source));
         GlassMaterial.SetWallpaperStretch(target, GlassMaterial.GetWallpaperStretch(source));
         GlassMaterial.SetOpacityMultiplier(target, GlassMaterial.GetOpacityMultiplier(source));
+        GlassMaterial.SetMinimumBackdropOpacity(target, GlassMaterial.GetMinimumBackdropOpacity(source));
         GlassMaterial.SetIsEnabled(target, GlassMaterial.GetIsEnabled(source));
         GlassMaterial.SetFallbackColor(target, GlassMaterial.GetFallbackColor(source));
         GlassMaterial.SetDesktopBackdropEnabled(target, desktop);
@@ -199,6 +201,7 @@ internal static class GlassCommandChrome {
         surface.SetValue(GlassSurface.BorderThicknessProperty, new Thickness(.8));
         surface.SetValue(GlassSurface.PaddingProperty, padding);
         surface.SetValue(GlassSurface.HighlightOpacityProperty, 0d);
+        surface.SetValue(GlassSurface.IsBackdropSurfaceProperty, true);
         surface.SetValue(GlassSurface.BlurRadiusProperty, allowDesktopBackdrop ? 24d : 16d);
         surface.SetValue(GlassSurface.TintOpacityProperty, allowDesktopBackdrop ? 1d : .72d);
         surface.AppendChild(content); root.AppendChild(surface); return root;

@@ -144,7 +144,7 @@ public sealed class SkinLibraryApplicationService {
             PublishMicrosoftProfile(target, token, profile);
             var active = (profile["skins"] as JArray)?.OfType<JObject>().FirstOrDefault(skin => (string?)skin["state"] == "ACTIVE");
             if (SafeHttps((string?)active?["url"]) is { } url)
-                ModBase.WriteIni(Path.Combine(ModBase.PathTemp, "Cache", "Skin", "IndexMs.ini"), target.ProfileId, url.AbsoluteUri);
+                ModBase.WriteIni(PCLCS.LauncherSkinCache.MicrosoftIndex(ModBase.PathTemp), target.ProfileId, url.AbsoluteUri);
             LauncherSkinLoaders.SkinMs.Start(IsForceRestart: true);
             return true;
         }, cancellationToken);

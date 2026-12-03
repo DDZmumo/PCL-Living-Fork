@@ -35,6 +35,8 @@ public sealed class GlassSurface : Border {
     /// </summary>
     public static readonly DependencyProperty PaintsWallpaperProperty = DependencyProperty.Register(
         nameof(PaintsWallpaper), typeof(bool), typeof(GlassSurface), new FrameworkPropertyMetadata(true, OnMaterialPropertyChanged));
+    public static readonly DependencyProperty IsBackdropSurfaceProperty = DependencyProperty.Register(
+        nameof(IsBackdropSurface), typeof(bool), typeof(GlassSurface), new FrameworkPropertyMetadata(false, OnPaintPropertyChanged));
     public static readonly DependencyProperty ExtendWallpaperProperty = DependencyProperty.Register(
         nameof(ExtendWallpaper), typeof(bool), typeof(GlassSurface), new FrameworkPropertyMetadata(false, OnMaterialPropertyChanged));
     public static readonly DependencyProperty HighlightOpacityProperty = DependencyProperty.Register(
@@ -42,11 +44,11 @@ public sealed class GlassSurface : Border {
         value => value is double number && double.IsFinite(number) && number >= 0 && number <= 1);
 
     private readonly MaterialLayer _material;
-    private Rect _lastWallpaperBounds = Rect.Empty;
     private FrameworkElement? _watchedHost;
     private Effect? _watchedEffect;
     private ImageSource? _watchedImage;
     private bool _layoutSubscribed;
+    private bool _trackWallpaperLayout = true;
     private readonly Dictionary<UIElement, TransformWatch> _transformWatches = new();
     private readonly List<DependencyObject> _surfacePath = new(), _hostPath = new();
     private static readonly DependencyPropertyDescriptor? HostOpacity = DependencyPropertyDescriptor.FromProperty(UIElement.OpacityProperty, typeof(UIElement));
@@ -77,11 +79,24 @@ public sealed class GlassSurface : Border {
     public FrameworkElement? WallpaperHost { get => GlassMaterial.GetWallpaperHost(this); set => GlassMaterial.SetWallpaperHost(this, value); }
     public bool IsMaterialEnabled { get => GlassMaterial.GetIsEnabled(this); set => GlassMaterial.SetIsEnabled(this, value); }
     public double BlurRadius { get => (double)GetValue(BlurRadiusProperty); set => SetValue(BlurRadiusProperty, value); }
+    /// <summary>Applies an effect to the painted surface behind the child content.</summary>
+    public Effect? MaterialEffect { get => _material.Effect; set => _material.Effect = value; }
     public double TintOpacity { get => (double)GetValue(TintOpacityProperty); set => SetValue(TintOpacityProperty, value); }
     public bool PaintsWallpaper { get => (bool)GetValue(PaintsWallpaperProperty); set => SetValue(PaintsWallpaperProperty, value); }
+    /// <summary>Whether this surface faces the external backdrop and supplies the theme base for its content.</summary>
+    public bool IsBackdropSurface { get => (bool)GetValue(IsBackdropSurfaceProperty); set => SetValue(IsBackdropSurfaceProperty, value); }
     public bool ExtendWallpaper { get => (bool)GetValue(ExtendWallpaperProperty); set => SetValue(ExtendWallpaperProperty, value); }
     public double HighlightOpacity { get => (double)GetValue(HighlightOpacityProperty); set => SetValue(HighlightOpacityProperty, value); }
     public bool IsTransparencyActive => CanUseTransparency;
+    /// <summary>A scrolling host can refresh wallpaper alignment for its visible surfaces together.</summary>
+    public bool TrackWallpaperLayout {
+        get => _trackWallpaperLayout;
+        set {
+            if (_trackWallpaperLayout == value) return;
+            _trackWallpaperLayout = value;
+            UpdateLayoutSubscription();
+        }
+    }
 
     internal bool CanUseTransparency => GlassMaterial.AllowsTransparency(this) &&
         (WallpaperSource is not null || GlassMaterial.GetDesktopBackdropEnabled(this));
@@ -125,7 +140,6 @@ public sealed class GlassSurface : Border {
         if (_material is null) return;
         WatchWallpaperHost();
         UpdateLayoutSubscription();
-        _lastWallpaperBounds = Rect.Empty;
         _material.Update();
     }
 
@@ -168,7 +182,7 @@ public sealed class GlassSurface : Border {
     }
 
     private void UpdateLayoutSubscription() =>
-        SetLayoutSubscription(IsLoaded && IsVisible && PaintsWallpaper && WallpaperSource is not null && CanUseTransparency);
+        SetLayoutSubscription(TrackWallpaperLayout && IsLoaded && IsVisible && PaintsWallpaper && WallpaperSource is not null && CanUseTransparency);
 
     private void SetLayoutSubscription(bool subscribe) {
         if (_layoutSubscribed == subscribe) return;
@@ -221,7 +235,6 @@ public sealed class GlassSurface : Border {
         if (!GlassMaterial.GetIgnoreWallpaperHostEffect(this)) InvalidateMaterial();
     }
     private void HostSizeChanged(object sender, SizeChangedEventArgs args) {
-        _lastWallpaperBounds = Rect.Empty;
         _material.PrepareWallpaper();
         _material.InvalidateWallpaper();
     }
@@ -289,20 +302,14 @@ public sealed class GlassSurface : Border {
         if (!IsLoaded || !PaintsWallpaper || WallpaperSource is null || !CanUseTransparency) return;
         // WPF may not have applied RenderTransformOrigin to VisualTransform yet.
         // Invalidate once now; OnRender samples the final matrix after the event batch.
-        _lastWallpaperBounds = Rect.Empty;
         _material.InvalidateWallpaper();
     }
-    private void RefreshWallpaperPosition() {
-        if (!IsLoaded || !PaintsWallpaper || WallpaperSource is null || !CanUseTransparency) return;
-        var bounds = GetWallpaperBounds(this);
-        if (bounds == _lastWallpaperBounds) return;
-        _lastWallpaperBounds = bounds;
-        _material.InvalidateWallpaper();
+    public void RefreshWallpaperSample() {
+        if (!IsLoaded || !IsVisible || !PaintsWallpaper || WallpaperSource is not { } source ||
+            !GlassMaterial.AllowsTransparency(this)) return;
+        _material.RefreshWallpaperSample(source);
     }
-    private void OnLayoutUpdated(object? sender, EventArgs args) {
-        if (WallpaperSource is null || !PaintsWallpaper || !CanUseTransparency) return;
-        RefreshWallpaperPosition();
-    }
+    private void OnLayoutUpdated(object? sender, EventArgs args) => RefreshWallpaperSample();
 
     private FrameworkElement WallpaperCoordinateHost => WallpaperHost ?? Window.GetWindow(this)?.Content as FrameworkElement ?? this;
     private Rect GetWallpaperBounds(Visual target, double padding = 0) {
@@ -368,6 +375,8 @@ public sealed class GlassSurface : Border {
         }
 
         internal void InvalidateWallpaper() => _wallpaper.InvalidateVisual();
+
+        internal void RefreshWallpaperSample(ImageSource source) => _wallpaper.RefreshSample(source);
 
         internal void InvalidatePaint(bool includeBackdrop) {
             _finish.InvalidateVisual();
@@ -462,22 +471,34 @@ public sealed class GlassSurface : Border {
             RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.Linear);
         }
         internal void Release() { Frame = null; if (_brush is not null) _brush.ImageSource = null; }
+        internal void RefreshSample(ImageSource source) {
+            // A card prepared outside the scroll viewport can retain an old drawing. Update
+            // its existing brush to the shared blurred frame and current coordinates together.
+            if (_brush is { } brush) AlignBrush(brush, source);
+        }
+        private bool AlignBrush(ImageBrush brush, ImageSource source) {
+            var prepared = Frame;
+            double padding = prepared?.Padding ?? 0;
+            Rect bounds = _owner.GetWallpaperBounds(this, padding);
+            if (bounds.IsEmpty || bounds.Width <= 0 || bounds.Height <= 0) return false;
+            ImageSource image = prepared?.Source ?? source;
+            Stretch stretch = padding > 0 ? Stretch.Fill : _owner.ImageStretch;
+            // A popup crossing the edge mirrors its wallpaper sample.
+            TileMode tile = _owner.ExtendWallpaper ? TileMode.FlipXY : TileMode.None;
+            if (!ReferenceEquals(brush.ImageSource, image)) brush.ImageSource = image;
+            if (brush.Stretch != stretch) brush.Stretch = stretch;
+            if (brush.TileMode != tile) brush.TileMode = tile;
+            if (brush.Viewport != bounds) brush.Viewport = bounds;
+            return true;
+        }
         protected override void OnRender(DrawingContext drawingContext) {
             if (_owner.WallpaperSource is not { } source || !_owner.CanUseTransparency) return;
-            var prepared = Frame;
-            var wallpaperBounds = _owner.GetWallpaperBounds(this, prepared?.Padding ?? 0);
-            if (wallpaperBounds.IsEmpty || wallpaperBounds.Width <= 0 || wallpaperBounds.Height <= 0) return;
             _brush ??= new ImageBrush {
                 AlignmentX = AlignmentX.Center,
                 AlignmentY = AlignmentY.Center,
                 ViewportUnits = BrushMappingMode.Absolute
             };
-            _brush.ImageSource = prepared?.Source ?? source;
-            // Popups can straddle the launcher edge. Reflect the sample through that edge so the
-            // fade into the rest of the wallpaper does not become a straight opaque seam.
-            _brush.TileMode = _owner.ExtendWallpaper ? TileMode.FlipXY : TileMode.None;
-            _brush.Stretch = prepared is { Padding: > 0 } ? Stretch.Fill : _owner.ImageStretch;
-            _brush.Viewport = wallpaperBounds;
+            if (!AlignBrush(_brush, source)) return;
             Color color = GlassMaterial.GetFallbackColor(_owner);
             Color opaque = Color.FromRgb(color.R, color.G, color.B);
             Brush fallback;
@@ -536,10 +557,20 @@ public sealed class GlassSurface : Border {
             var transparent = owner.CanUseTransparency || (GlassMaterial.GetAlphaFallback(owner) && GlassMaterial.AllowsTransparency(owner));
             var background = owner.Background;
             if (!transparent) {
-                background = SystemParameters.HighContrast ? SystemColors.WindowBrush :
-                    (Brush?)GlassMaterial.GetFallbackBrush(owner) ?? OpaqueBrush(GlassMaterial.GetFallbackColor(owner));
+                background = SystemParameters.HighContrast ? SystemColors.WindowBrush : ThemeBase;
             }
             double opacity = transparent ? owner.TintOpacity * GlassMaterial.GetOpacityMultiplier(owner) : 1;
+            if (transparent && (owner.IsBackdropSurface || owner.PaintsWallpaper && owner.WallpaperSource is not null)) {
+                double minimum = GlassMaterial.GetMinimumBackdropOpacity(owner);
+                double tint = background is SolidColorBrush brush ? opacity * brush.Opacity * brush.Color.A / 255d : 0;
+                if (tint < minimum) {
+                    // Only supply the tint missing from the shared base. Cards that simply sit over a
+                    // protected surface need no second base, and stronger user tints already supply it.
+                    drawingContext.PushOpacity((minimum - tint) / (1 - tint));
+                    drawingContext.DrawGeometry(ThemeBase, null, outer);
+                    drawingContext.Pop();
+                }
+            }
             if (opacity < 0.999) drawingContext.PushOpacity(opacity);
             drawingContext.DrawGeometry(background, null, outer);
             if (opacity < 0.999) drawingContext.Pop();
@@ -555,6 +586,8 @@ public sealed class GlassSurface : Border {
             var border = GetBorderGeometry(size, owner.CornerRadius, thickness, outer);
             drawingContext.DrawGeometry(SystemParameters.HighContrast ? SystemColors.WindowTextBrush : owner.BorderBrush, null, border);
         }
+
+        private Brush ThemeBase => (Brush?)GlassMaterial.GetFallbackBrush(owner) ?? OpaqueBrush(GlassMaterial.GetFallbackColor(owner));
 
         private Brush OpaqueBrush(Color color) {
             Color opaque = Color.FromRgb(color.R, color.G, color.B);

@@ -493,8 +493,6 @@ namespace PCL
                 ClearIniCache = global::PCL.ModBase.IniClearCache,
                 AccountSnapshot = new Func<global::System.String, global::System.Collections.Generic.Dictionary<global::System.String, global::System.Object>>(Prefix => global::PCL.Settings.AccountSnapshot(Prefix)),
                 SaveMicrosoftSession = new Action<global::System.Collections.Generic.IDictionary<global::System.String, global::System.Object>, global::System.String, global::System.Func<global::System.Boolean>>((Values, PreviousName, Canceled) => global::PCL.Settings.SaveMicrosoftSession(Values, PreviousName, Canceled)),
-                SaveAccountGroup = new Action<global::System.Collections.Generic.IDictionary<global::System.String, global::System.Object>, global::System.Func<global::System.Boolean>>((Values, Canceled) => global::PCL.Settings.SaveAccountGroup(Values, Canceled)),
-                UpdateServerAccounts = new Action<global::System.String, global::System.String, global::System.String, global::System.Boolean>((Token, Name, Password, Remove) => global::PCL.Settings.UpdateServerAccounts(Token, Name, Password, Remove)),
                 UpdateLegacyNames = new Action<global::System.Action<global::System.Collections.Generic.List<global::System.String>>>(Change => global::PCL.Settings.UpdateLegacyNames(Change)),
                 OnUiThread = new Func<global::System.Boolean>(() => global::PCL.ModBase.RunInUi()),
                 Debug = new Func<global::System.Boolean>(() => global::PCL.ModBase.ModeDebug),
@@ -535,14 +533,11 @@ namespace PCL
                 CurrentLoginValidation = global::PCL.ModLaunch.CurrentLoginValidation,
                 LoginValidation = global::PCL.ModLaunch.ValidateLoginData,
                 LoginInput = global::PCL.ModLaunch.ReadLoginInput,
-                ExitServerLogin = global::PCL.ModLaunch.ExitServerLogin,
-                SelectProfile = global::PCL.ModLaunch.SelectLoginProfile,
                 DeviceLoginPrompt = global::PCL.ModLaunch.CreateDevicePrompt,
                 Request = global::PCL.ModLaunch.SendLaunchRequest,
                 OAuthClientId = new Func<global::System.String>(() => global::PCL.ModSecret.OAuthClientId),
                 TempFolder = new Func<global::System.String>(() => global::PCL.ModBase.PathTemp),
                 PureFolder = new Func<global::System.String>(() => global::PCL.ModBase.PathPure.Value),
-                ImagePath = new Func<global::System.String>(() => global::PCL.ModBase.PathImage),
                 ExecutablePath = new Func<global::System.String>(() => global::PCL.ModBase.PathExe),
                 OsDrive = new Func<global::System.String>(() => global::PCL.ModBase.OsDrive),
                 VersionDisplay = new Func<global::System.String>(() => global::PCL.ModBase.VersionDisplay),
@@ -556,7 +551,6 @@ namespace PCL
                 RunAdminTaskDone = new Func<global::System.String, global::System.Boolean>(Arguments => ((global::PCL.ModBase.RunAsAdmin(Arguments)) == (global::System.Int32)(global::PCL.ModBase.ProcessReturnValues.TaskDone))),
                 StartProcess = new Func<global::System.Diagnostics.ProcessStartInfo, global::System.Diagnostics.Process>(Info => global::PCL.ModBase.StartProcess(Info)),
                 PrepareLocalSkin = LocalSkinLaunchSupport.PrepareNative,
-                LoadImage = global::PCL.ModLaunch.LoadLaunchImage,
                 ArgumentReplace = new Func<global::System.String, global::System.Boolean, global::System.String>((Text, ReplaceTime) => global::PCL.ModMain.ArgumentReplace(Text, ReplaceTime: ReplaceTime)),
                 FilterAccessToken = global::PCL.ModMinecraft.FilterAccessToken,
                 FilterUserName = global::PCL.ModMinecraft.FilterUserName,
@@ -796,25 +790,9 @@ namespace PCL
                 BaseUrl = global::PCLCS.AuthlibEndpoint.ForServer(character.Site.Server), Description = "外置登录"
             },
             McLoginType.Auth => new McLoginServer(McLoginType.Auth) { Token = "Auth", Description = "外置登录" },
-            McLoginType.Nide => new McLoginServer(McLoginType.Nide) { Token = "Nide" },
             _ => null
         };
 
-        private static void ExitServerLogin(int kind)
-        {
-            if ((McLoginType)kind == McLoginType.Auth && GlassSkinSites.IsActive) {
-                McLoginLoader.Cancel();
-                McLoginAuthLoader.Cancel();
-                GlassSkinSites.Deactivate();
-                LauncherAccountSession.ApplyExternalSelection();
-            }
-            else LauncherApplicationServices.Accounts.SignOut((PCLCS.Applications.AccountProvider)kind);
-            FormMain.RefreshLaunchAccount(false, true);
-        }
-        private static global::System.Int32 SelectLoginProfile(global::Newtonsoft.Json.Linq.JArray Profiles)
-        {
-            return (int)ModMain.SelectChoice(Profiles.Select(profile => new DialogChoice(profile["name"].ToString())), "选择使用的角色");
-        }
         private static global::System.Func<global::PCLCS.LegacyLaunchDeviceResult> CreateDevicePrompt(global::Newtonsoft.Json.Linq.JObject Prepared)
         {
             var Converter = new global::PCL.ModMain.MyMsgBoxConverter() { Content = Prepared, ForceWait = true, Type = global::PCL.ModMain.MyMsgBoxType.Login };
@@ -844,19 +822,6 @@ namespace PCL
         {
             return new global::PCLCS.LegacyLaunchSize(global::PCL.ModBase.GetPixelSize(global::PCL.ModMain.FrmMain.GlassView.BodyFrame.ActualWidth), global::PCL.ModBase.GetPixelSize(global::PCL.ModMain.FrmMain.GlassView.BodyFrame.ActualHeight));
         }
-        private static global::PCLCS.LegacyLaunchImage LoadLaunchImage(global::System.String Address)
-        {
-            return global::PCL.ModLaunch.ImagePort(new global::PCL.MyBitmap(Address));
-        }
-        private static global::PCLCS.LegacyLaunchImage ImagePort(global::PCL.MyBitmap Image)
-        {
-            return new global::PCLCS.LegacyLaunchImage()
-            {
-                ReadHeight = new Func<global::System.Double>(() => Image.Pic.Height),
-                Save = new Action<global::System.String>(Address => Image.Save(Address)),
-                Clip = new Func<global::System.Int32, global::System.Int32, global::System.Int32, global::System.Int32, global::PCLCS.LegacyLaunchImage>((X, Y, Width, Height) => global::PCL.ModLaunch.ImagePort(Image.Clip(X, Y, Width, Height)))
-            };
-        }
         private static global::PCLCS.LegacyLaunchDependencyContext DependencyContext(global::PCL.ModMinecraft.McInstance Instance, global::System.String JavaVersion, global::System.String ModsFolder)
         {
             var Context = global::PCL.ModDependencyInspector.ContextForInstance(Instance, JavaVersion);
@@ -869,26 +834,37 @@ namespace PCL
                 var report = origin.IsPack ? ModDependencyInspector.ScanRaw(ModsFolder, Context, Token, true) :
                     ModDependencyInspector.Inspect(ModsFolder, Context, Token);
                 report.PackOrigin = origin;
-                ModDependencyOnline.Enrich(report, ModsFolder, Token, new ModDependencyOnline.LookupOptions {
-                    ComparePlatformDependencies = true, MaxSearchFiles = 0, MaxFiles = 512
-                });
+                if (!origin.IsPack || origin.Files.Any(file => file.LocalRelative is not null && origin.ChangedForLaunch(file)))
+                    ModDependencyOnline.Enrich(report, ModsFolder, Token, new ModDependencyOnline.LookupOptions {
+                        ComparePlatformDependencies = true, MaxSearchFiles = 0, MaxFiles = 512
+                    });
                 Token.ThrowIfCancellationRequested();
-                return DependencyReport(ModsFolder, report);
+                return DependencyReport(ModsFolder, report, Token);
             } };
         }
-        private static global::PCLCS.LegacyLaunchDependencyReport DependencyReport(global::System.String Folder, global::PCL.ModDependencyInspector.InspectionReport Report)
+        private static global::PCLCS.LegacyLaunchDependencyReport DependencyReport(global::System.String Folder, global::PCL.ModDependencyInspector.InspectionReport Report, CancellationToken token)
         {
             global::PCL.ModBase.RunInUi(() => global::PCL.ModMain.FrmInstanceMod?.ApplyLoaderWarnings());
+            var shown = ModDependencyInspector.ProjectLaunchReport(Report, token);
+            bool NeedsAttention() => (shown.PackLaunchProjected ? shown.Issues.Count > 0 || shown.Notices.Count > 0 : shown.HasErrors) ||
+                shown.PlatformReviewNotes().Count > 0;
+            bool NeedsPlan() => !shown.PackLaunchProjected || NeedsAttention();
+            ModDependencyAutoFill.Plan EmptyPlan() => new() { Root = Folder, Report = Report };
+            ModDependencyAutoFill.Plan AutoFill(CancellationToken cancellation)
+            {
+                if (!NeedsPlan()) return EmptyPlan();
+                var plan = ModDependencyAutoFill.BuildPlan(Folder, Report, cancellation);
+                return ModDependencyInspector.CanOfferLaunchRepair(Report, shown, plan) ? plan : EmptyPlan();
+            }
             return new global::PCLCS.LegacyLaunchDependencyReport()
             {
-                Source = Report,
-                ReadHasErrors = new Func<global::System.Boolean>(() => Report.HasErrors),
-                ReadNeedsAttention = () => Report.HasErrors || Report.PlatformReviewNotes().Count > 0 || Report.PackOrigin?.NeedsAttention == true ||
-                    Report.PackOrigin?.IsPack == true && Report.MetadataIncomplete,
+                Source = shown,
+                ReadHasErrors = () => shown.HasErrors,
+                ReadNeedsAttention = NeedsAttention,
                 WasAccepted = new Func<global::System.Boolean>(() => global::PCL.LaunchDependencyCheck.WasAccepted(Folder, Report)),
                 Accept = new Action(() => global::PCL.LaunchDependencyCheck.Accept(Folder, Report)),
-                BuildAutoFill = new Func<global::System.Threading.CancellationToken, global::PCLCS.LegacyLaunchDependencyPlan>(Token => global::PCL.ModLaunch.DependencyPlan(global::PCL.ModDependencyAutoFill.BuildPlan(Folder, Report, Token))),
-                BuildActivation = new Func<global::System.Threading.CancellationToken, global::PCLCS.LegacyLaunchDependencyPlan>(Token => global::PCL.ModLaunch.DependencyPlan(global::PCL.ModDependencyActivation.Prepare(Folder, Report, Token)))
+                BuildAutoFill = Token => DependencyPlan(AutoFill(Token)),
+                BuildActivation = Token => DependencyPlan(NeedsPlan() ? ModDependencyActivation.Prepare(Folder, Report, Token) : EmptyPlan())
             };
         }
         private static global::PCLCS.LegacyLaunchDependencyPlan DependencyPlan(global::PCL.ModDependencyAutoFill.Plan Plan)
@@ -909,7 +885,7 @@ namespace PCL
         {
             var report = (ModDependencyInspector.InspectionReport)Report.Source;
             var plan = AfterRepair ? null : (ModDependencyAutoFill.Plan)Plan.Source;
-            string caption = AfterRepair ? "前置已处理，仍有模组问题或整合包来源需要核对。" : "请检查以下模组问题。";
+            string caption = AfterRepair ? "前置已处理，仍有模组问题需要核对。" : "请检查以下模组问题。";
             string action = AfterRepair ? "返回 Mod 管理" : plan.ActionText;
             const string title = "启动前模组检查";
             return ModMain.MyMsgBoxConfirmContent(caption, title, action, () => new GlassModDependencyCheckView(caption, report, plan),
@@ -989,23 +965,11 @@ namespace PCL
                 task.Progress = .95;
                 return;
             }
-            global::PCL.ModLaunch.Service.McLoginServerStart(task);
+            throw new ArgumentException("请在账号页选择外置登录角色。");
         }
         private static void McLoginLegacyStart(global::PCL.ModLoader.LoaderTask<global::PCL.ModLaunch.McLoginLegacy, global::PCL.ModLaunch.McLoginResult> Data)
         {
             global::PCL.ModLaunch.Service.McLoginLegacyStart(LoginPort(Data));
-        }
-        private static void McLoginRequestValidate(ref global::PCL.ModLoader.LoaderTask<global::PCL.ModLaunch.McLoginServer, global::PCL.ModLaunch.McLoginResult> Data)
-        {
-            global::PCL.ModLaunch.Service.McLoginRequestValidate(LoginPort(Data));
-        }
-        private static void McLoginRequestRefresh(ref global::PCL.ModLoader.LoaderTask<global::PCL.ModLaunch.McLoginServer, global::PCL.ModLaunch.McLoginResult> Data, global::System.Boolean RequestUser)
-        {
-            global::PCL.ModLaunch.Service.McLoginRequestRefresh(LoginPort(Data), RequestUser);
-        }
-        private static global::System.Boolean McLoginRequestLogin(ref global::PCL.ModLoader.LoaderTask<global::PCL.ModLaunch.McLoginServer, global::PCL.ModLaunch.McLoginResult> Data)
-        {
-            return global::PCL.ModLaunch.Service.McLoginRequestLogin(LoginPort(Data));
         }
         private static (global::System.String OAuthAccessToken, global::System.String OAuthRefreshToken) MsLoginStep1New(global::PCL.ModLoader.LoaderTask<global::PCL.ModLaunch.McLoginMs, global::PCL.ModLaunch.McLoginResult> Data)
         {
@@ -1034,14 +998,6 @@ namespace PCL
         private static (global::System.String UUID, global::System.String UserName, global::System.String ProfileJson) MsLoginStep6(global::System.String AccessToken)
         {
             return global::PCL.ModLaunch.Service.MsLoginStep6(AccessToken);
-        }
-        private static global::System.String McLoginLegacyUuidWithCustomSkin(global::System.String UserName, global::System.Int32 SkinType, global::System.String SkinName)
-        {
-            return global::PCL.ModLaunch.Service.McLoginLegacyUuidWithCustomSkin(UserName, SkinType, SkinName);
-        }
-        public static global::System.Object McLoginMojangUuid(global::System.String Name, global::System.Boolean ThrowOnNotFound)
-        {
-            return global::PCL.ModLaunch.Service.McLoginMojangUuid(Name, ThrowOnNotFound);
         }
         public static global::System.Object McLoginLegacyUuid(global::System.String Name)
         {

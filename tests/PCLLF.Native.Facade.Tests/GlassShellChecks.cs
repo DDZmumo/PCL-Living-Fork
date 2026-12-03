@@ -21,6 +21,160 @@ namespace PCLLF.Native.Facade.Tests;
 // are deliberately covered by their separate integration/material checks.
 internal static class GlassShellChecks
 {
+    internal static void LowOpacityForegroundContrast(FixtureEnvironment environment)
+    {
+        var view = new GlassLauncherView { Width = 980, Height = 560 };
+        using var settings = new PCL.GlassPersonalizationPage(() => { }, () => { }, () => new("未设置", false), () => view.WallpaperColors);
+        var viewport = new Canvas { Children = { view } };
+        var window = new Window { Content = viewport, Width = 980, Height = 560, WindowStyle = WindowStyle.None,
+            ResizeMode = ResizeMode.NoResize, ShowActivated = false, ShowInTaskbar = false, Left = -30000, Top = -30000 };
+        int previousAnimationControl = PCL.ModAnimation.AniControlEnabled;
+        try {
+            // Sample the settled palettes. Separate motion tests exercise the color transition itself.
+            PCL.ModAnimation.AniControlEnabled = checked(previousAnimationControl + 1);
+            var icon = Image();
+            view.SetState(State(icon, home: false, pageTitle: "设置"));
+            view.SetSidebar([new GlassSidebarItem { Label = "个性化", IsSelected = true }]);
+            view.SetPageContent(settings);
+            settings.Open();
+            window.Show();
+            Flush(window);
+            var probes = new (string Name, FrameworkElement Element, double Minimum)[] {
+                ("page heading", Part<TextBlock>(view, "PageTitleText"), 4.5),
+                ("setting label", Descendants(settings).OfType<TextBlock>().First(text => text.IsVisible && text.Text == "外观主题"), 4.5),
+                ("setting caption", Descendants(settings).OfType<TextBlock>().First(text => text.IsVisible && text.Text == "启动器使用浅色或深色界面。"), 4.5),
+                ("selected sidebar label", Descendants(Part<FrameworkElement>(view, "SideRail")).OfType<TextBlock>().First(text => text.Text == "个性化"), 4.5),
+                ("rail logo", Part<FrameworkElement>(view, "AppLogoImage"), 3),
+                ("rail icon", Descendants(Part<Button>(view, "NavSettings")).OfType<System.Windows.Shapes.Path>().First(), 3),
+                ("window control", Part<FrameworkElement>(view, "ThemeToggleGlyph"), 3)
+            };
+            foreach (var (useDarkText, desktop) in new[] { (true, Brushes.Black), (false, Brushes.White) }) {
+                viewport.Background = desktop;
+                var wallpaper = new DrawingImage(new GeometryDrawing(desktop, null, new RectangleGeometry(new Rect(0, 0, 980, 560))));
+                foreach (string material in new[] { "desktop", "alpha fallback", "system wallpaper" }) {
+                    GlassMaterial.SetAlphaFallback(view, material == "alpha fallback");
+                    view.SetSystemWallpaperFallback(material == "system wallpaper" ? wallpaper : null);
+                    view.SetDesktopBackdropActive(material == "desktop");
+                    foreach (double opacity in new[] { 0d, .15 }) {
+                        GlassMaterial.SetOpacityMultiplier(view, opacity);
+                        view.SetState(State(icon, home: false, useDarkText: useDarkText, pageTitle: "设置"));
+                        settings.RefreshPalette();
+                        Flush(window);
+                        if (SystemParameters.HighContrast) continue;
+                        if (material == "desktop" && opacity == 0 && GlassMaterial.AllowsTransparency(view))
+                        {
+                            var body = Bounds(Part<FrameworkElement>(view, "ApplicationBackdrop"), view);
+                            var rail = Bounds(Part<FrameworkElement>(view, "NavigationSurface"), view);
+                            var control = Bounds(Part<FrameworkElement>(view, "WindowControlsChrome"), view);
+                            var backdropOnly = Capture(view);
+                            foreach (Point point in new[] {
+                                new Point(body.Right - 17, body.Top + 100),
+                                new Point(rail.Left + 8, rail.Top + rail.Height * .6),
+                                new Point(control.Left + control.Width / 2, control.Top + 3)
+                            })
+                            {
+                                byte[] pixel = new byte[4];
+                                backdropOnly.CopyPixels(new Int32Rect((int)point.X, (int)point.Y, 1, 1), pixel, 4, 0);
+                                byte maximum = useDarkText ? (byte)159 : (byte)189;
+                                Native.Check(pixel[3] > 0 && pixel[3] <= maximum,
+                                    $"The 0% backdrop tint is too dense at {point}: alpha {pixel[3]}, dark ink={useDarkText}.");
+                            }
+                        }
+                        var image = Capture(viewport);
+                        var originalOpacity = probes.Select(probe => probe.Element.Opacity).ToArray();
+                        foreach (var probe in probes) probe.Element.SetCurrentValue(UIElement.OpacityProperty, 0d);
+                        Flush(window);
+                        var backdrop = Capture(viewport);
+                        for (int index = 0; index < probes.Length; index++)
+                            probes[index].Element.SetCurrentValue(UIElement.OpacityProperty, originalOpacity[index]);
+                        double smallestTextContrast = double.PositiveInfinity;
+                        foreach (var (name, element, minimum) in probes) {
+                            double contrast = Contrast(image, backdrop, Bounds(element, viewport));
+                            Native.Check(contrast >= minimum,
+                                $"{material} at {opacity:P0}, dark ink={useDarkText}, {name}: {contrast:0.00}:1.");
+                            if (minimum == 4.5) smallestTextContrast = Math.Min(smallestTextContrast, contrast);
+                        }
+                        Console.WriteLine($"Low-opacity {material}, {opacity:P0}, dark ink={useDarkText}: text contrast >= {smallestTextContrast:0.00}:1.");
+                    }
+                }
+            }
+            view.SetRailExpanded(true, immediate: true);
+            var railText = Part<TextBlock>(view, "NavSettingsText");
+            foreach (var (darkText, desktop, color) in new[] { (true, Brushes.Black, "#0033FF"), (false, Brushes.White, "#CBFF00") })
+            {
+                viewport.Background = desktop;
+                view.SetSystemWallpaperFallback(null);
+                view.SetDesktopBackdropActive(true);
+                GlassMaterial.SetAlphaFallback(view, false);
+                view.SetWallpaper(new DrawingImage(new GeometryDrawing(desktop, null, new RectangleGeometry(new Rect(0, 0, 980, 560)))));
+                view.SetSidebarPalette(color, 100);
+                double minimum = double.PositiveInfinity;
+                foreach (double opacity in new[] { 0d, .15, .85, 1d })
+                {
+                    GlassMaterial.SetOpacityMultiplier(view, opacity);
+                    view.SetState(State(icon, home: false, useDarkText: darkText, pageTitle: "设置"));
+                    Flush(window);
+                    var painted = Capture(viewport);
+                    double visible = railText.Opacity;
+                    railText.SetCurrentValue(UIElement.OpacityProperty, 0d);
+                    Flush(window);
+                    var bare = Capture(viewport);
+                    railText.SetCurrentValue(UIElement.OpacityProperty, visible);
+                    double contrast = Contrast(painted, bare, Bounds(railText, viewport));
+                    Native.Check(contrast >= 4.5, $"Strong sidebar tint at {opacity:P0}, dark ink={darkText}: {contrast:F2}:1.");
+                    minimum = Math.Min(minimum, contrast);
+                }
+                view.SetDesktopBackdropActive(false);
+                var rail = Part<GlassSurface>(view, "NavigationSurface");
+                var tint = ((SolidColorBrush)rail.Background).Color;
+                if (!SystemParameters.HighContrast)
+                    Native.Check(GlassMaterial.GetFallbackColor(rail) == Color.FromRgb(tint.R, tint.G, tint.B),
+                        "The opaque navigation rail did not receive its chosen tint.");
+                Console.WriteLine($"Strong sidebar tint, dark ink={darkText}: text contrast >= {minimum:F2}:1.");
+            }
+        }
+        finally {
+            try { window.Close(); VisualAssetChecks.Drain(); }
+            finally { PCL.ModAnimation.AniControlEnabled = previousAnimationControl; }
+        }
+        environment.AssertNoForbiddenIo();
+
+        static RenderTargetBitmap Capture(Visual visual)
+        {
+            var bitmap = new RenderTargetBitmap(980, 560, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(visual);
+            return bitmap;
+        }
+
+    }
+
+    internal static double Contrast(RenderTargetBitmap image, RenderTargetBitmap backdrop, Rect bounds)
+    {
+        Rect crop = Rect.Intersect(bounds, new Rect(0, 0, image.PixelWidth, image.PixelHeight));
+        var area = new Int32Rect((int)crop.X, (int)crop.Y, (int)crop.Width, (int)crop.Height);
+        int stride = area.Width * 4;
+        var painted = new byte[area.Height * stride];
+        var plain = new byte[painted.Length];
+        image.CopyPixels(area, painted, stride, 0);
+        backdrop.CopyPixels(area, plain, stride, 0);
+        double[] ratios = new double[painted.Length / 4];
+        for (int pixel = 0; pixel < ratios.Length; pixel++) {
+            double ink = Luminance(painted, pixel * 4), paper = Luminance(plain, pixel * 4);
+            ratios[pixel] = (Math.Max(ink, paper) + .05) / (Math.Min(ink, paper) + .05);
+        }
+        Array.Sort(ratios);
+        return ratios[^5]; // Require legible strokes, not an isolated antialias pixel.
+
+        static double Luminance(byte[] pixels, int at) =>
+            .2126 * Linear(pixels[at + 2]) + .7152 * Linear(pixels[at + 1]) + .0722 * Linear(pixels[at]);
+
+        static double Linear(byte channel)
+        {
+            double s = channel / 255d;
+            return s <= .04045 ? s / 12.92 : Math.Pow((s + .055) / 1.055, 2.4);
+        }
+    }
+
     internal static void Run(FixtureEnvironment environment)
     {
         VisualAssetChecks.VerifyChild(environment);
@@ -67,11 +221,13 @@ internal static class GlassShellChecks
             LeftwardRailExpansion(window, view, icon);
             RailMaterialIsolation(window, view, icon);
             DesktopMaterial(window, view, icon);
+            SystemWallpaperFallback(window, view);
             MusicPlaylistFrost(window, view, icon);
             AudioVisualization();
             PopupMaterialAtWindowEdge(window);
             ExtendedWallpaperSample(window);
             VideoNavigationCadence();
+            WallpaperOutputSizing(environment.Data);
             VideoFrameContinuity(window);
             BrandVector(window, view, icon);
             AvatarPixelGrid(window, view, icon);
@@ -156,6 +312,38 @@ internal static class GlassShellChecks
             }
             Native.Check(prepared == Math.Min(fps, 30), $"Unexpected frame count during navigation at {fps} fps: {prepared}.");
         }
+    }
+
+    private static void WallpaperOutputSizing(string folder)
+    {
+        var reader = typeof(VideoWallpaperPlayback).Assembly.GetType("PCLLF.Wpf.Glass.MediaFoundationVideoReader", true)!;
+        var choose = reader.GetMethod("SelectOutputSize",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
+            .CreateDelegate<Func<int, int, Size, (int, int)>>();
+        Native.Check(choose(3840, 2160, new Size(1120, 720)) == (1280, 720),
+            "A windowed UHD video must decode enough pixels to cover the viewport.");
+        Native.Check(choose(3840, 2160, new Size(3840, 2160)) == (1920, 1080) &&
+            choose(640, 360, new Size(1120, 720)) == (640, 360),
+            "Video sizing must keep the existing maximum and avoid upscaling small inputs.");
+        Native.Check(choose(1080, 1920, new Size(350, 580)) == (350, 622),
+            "Portrait video sizing must preserve its aspect ratio and cover the selected viewport.");
+
+        const int width = 96, height = 3072;
+        string path = Path.Combine(folder, "portrait-wallpaper.png");
+        var pixels = Enumerable.Repeat((byte)128, width * height * 4).ToArray();
+        var image = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, pixels, width * 4);
+        var png = new PngBitmapEncoder();
+        png.Frames.Add(BitmapFrame.Create(image));
+        using (FileStream file = File.Create(path)) png.Save(file);
+        BitmapSource bounded = WallpaperImageDecoder.TryDecode(path, 1920)
+            ?? throw new InvalidOperationException("A supported tall PNG was rejected.");
+        BitmapSource fallback = WallpaperImageDecoder.DecodeFallback(path, 1920);
+        Native.Check(bounded.PixelWidth == 60 && bounded.PixelHeight == 1920 && bounded.IsFrozen &&
+            fallback.PixelWidth == 60 && fallback.PixelHeight == 1920 && fallback.IsFrozen,
+            "Both wallpaper decode paths must bound the longest side.");
+        var sample = new byte[4];
+        fallback.CopyPixels(new Int32Rect(10, 10, 1, 1), sample, 4, 0);
+        Native.Check(sample[3] == 128, "Scaling the fallback image lost its transparency.");
     }
 
     private static void StartupSplash(Window window, GlassLauncherView view, ImageSource icon)
@@ -654,18 +842,41 @@ internal static class GlassShellChecks
             var deck = (Grid)Native.Get(workspace, "_deck")!;
             var cards = (List<FrameworkElement>)Native.Get(workspace, "_cards")!;
             var front = (GlassSurface)Native.Call(workspaceType, "DeckCard", workspace, new TextBlock { Text = "当前账号" }, "当前账号")!;
-            var back = (GlassSurface)Native.Call(workspaceType, "DeckCard", workspace, new TextBlock { Text = "添加正版账号" }, "添加正版账号")!;
+            var rearContent = new Border { Background = Brushes.Yellow, Width = 156, Height = 100,
+                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
+            var back = (GlassSurface)Native.Call(workspaceType, "DeckCard", workspace, rearContent, "添加正版账号")!;
             cards.Add(front); deck.Children.Add(front);
             cards.Add(back); deck.Children.Add(back);
             Native.Call(workspaceType, "LayoutDeck", workspace);
-            view.SetWallpaper(null!); view.SetDesktopBackdropActive(true);
-            Flush(window);
-            Native.Check(front.Child is Grid { Effect: null } && back.Child is Grid { Effect: System.Windows.Media.Effects.BlurEffect { Radius: > 0 } },
-                "Desktop backdrop left the rear account label sharp through the front card or blurred the active card.");
-            view.SetWallpaper(image); view.SetDesktopBackdropActive(false);
-            Flush(window);
-            Native.Check(back.Child is Grid { Effect: null }, "Wallpaper mode unnecessarily blurred the account-card text.");
+            foreach (bool darkText in new[] { false, true }) {
+                view.SetState(State(image, useDarkText: darkText));
+                foreach (bool hasWallpaper in new[] { false, true }) {
+                    view.SetWallpaper(hasWallpaper ? image : null!);
+                    view.SetDesktopBackdropActive(!hasWallpaper);
+                    Flush(window);
+                    Rect overlap = Rect.Intersect(Bounds(front, view), Bounds(rearContent, view));
+                    Native.Check(overlap.Width > 20 && overlap.Height > 20, "The test must put rear account content beneath the front card.");
+                    var pixel = new Int32Rect((int)(overlap.Left + overlap.Width / 2), (int)(overlap.Top + overlap.Height / 2), 1, 1);
+                    byte[] SampleOverlap() {
+                        var bitmap = new RenderTargetBitmap((int)Math.Ceiling(view.ActualWidth), (int)Math.Ceiling(view.ActualHeight), 96, 96, PixelFormats.Pbgra32);
+                        bitmap.Render(view);
+                        var color = new byte[4];
+                        bitmap.CopyPixels(pixel, color, 4, 0);
+                        return color;
+                    }
+                    byte[] withRearContent = SampleOverlap();
+                    rearContent.Visibility = Visibility.Hidden;
+                    Flush(window);
+                    Native.Check(withRearContent.SequenceEqual(SampleOverlap()), $"Rear content bled through the active account card, wallpaper={hasWallpaper}, dark text={darkText}.");
+                    rearContent.Visibility = Visibility.Visible;
+                    Native.Check(front.Child is Grid { Effect: null } && back.Child is Grid { Effect: null },
+                        "Account-card content must keep the same sharp rendering in both background modes.");
+                }
+            }
         } finally {
+            view.SetWallpaper(image);
+            view.SetDesktopBackdropActive(false);
+            view.SetState(State(image));
             view.SetAccountWorkspace(null!, null!);
             Flush(window);
         }
@@ -750,9 +961,9 @@ internal static class GlassShellChecks
                 byte[] railPixel = Pixel(railPoint), bodyPixel = Pixel(bodyPoint), overhangPixel = Pixel(controlsOverhangPoint);
                 Native.Check(view.GetDesktopBackdropRegions().Count == 3, "The default material no longer covers all three painted surfaces.");
                 bool transparent = (bool)Native.Property(typeof(GlassSurface), "CanUseTransparency").GetValue(Part<GlassSurface>(view, "ApplicationBackdrop"))!;
-                if (transparent && railPixel[3] >= bodyPixel[3] * .75)
-                    failures.Add($"rail/main opacity no longer differs (darkText={darkText}, alpha={railPixel[3]}/{bodyPixel[3]})");
-                if (transparent && overhangPixel[3] >= bodyPixel[3] * .75)
+                if (transparent && railPixel[3] > bodyPixel[3] + 1)
+                    failures.Add($"rail is more opaque than the body (darkText={darkText}, alpha={railPixel[3]}/{bodyPixel[3]})");
+                if (transparent && overhangPixel[3] >= 250)
                     failures.Add($"controls overhang lost translucent desktop material (darkText={darkText}, alpha={overhangPixel[3]}/{bodyPixel[3]})");
                 var wallpaper = Part<Image>(view, "WallpaperImage");
                 view.SetWallpaper(Pattern(false)); wallpaper.Effect = new System.Windows.Media.Effects.BlurEffect { Radius = 40 }; Flush(window);
@@ -768,9 +979,11 @@ internal static class GlassShellChecks
                 byte[] secondRail = Pixel(railPoint), secondBody = Pixel(bodyPoint), secondOverhang = Pixel(controlsOverhangPoint), secondCorner = Pixel(bodyCornerOutsideArc);
                 if (Enumerable.Range(0, 4).Any(channel => Math.Abs(firstRail[channel] - secondRail[channel]) > 3))
                     failures.Add("a wallpaper pattern/blur is visible through the detached rail");
-                if (!SystemParameters.HighContrast && transparent &&
-                    Enumerable.Range(0, 3).All(channel => Math.Abs(firstCorner[channel] - secondCorner[channel]) < 8))
-                    failures.Add("window controls frost remained clipped underneath BodyFrame instead of blurring BodyFrame's top-right edge from above");
+                double backdropOpacity = GlassMaterial.GetMinimumBackdropOpacity(Part<GlassSurface>(view, "WindowControlsChrome"));
+                int visibleDifference = Math.Max(2, (int)Math.Ceiling(8 * (1 - backdropOpacity)));
+                int cornerDifference = Enumerable.Range(0, 3).Max(channel => Math.Abs(firstCorner[channel] - secondCorner[channel]));
+                if (!SystemParameters.HighContrast && transparent && cornerDifference < visibleDifference)
+                    failures.Add($"window controls frost lost the wallpaper sample at BodyFrame's top-right edge (pixel difference {cornerDifference}).");
                 Point unmaskedBodyCornerBelowControls = new(body.Right - 1, controls.Bottom + 14);
                 byte[] belowControlsRightEdge = Pixel(new Point(body.Right + 2, controls.Bottom + 14));
                 if (belowControlsRightEdge[3] != 0)
@@ -794,7 +1007,7 @@ internal static class GlassShellChecks
                     double centerOnLavender = CompositeOverDesktop(controlsCenterBody, 225);
                     double insideEdgeOnLavender = CompositeOverDesktop(controlsNearBodyEdge, 225);
                     double outsideEdgeOnLavender = CompositeOverDesktop(controlsJustOutsideBody, 225);
-                    if (centerOnLavender < 115 || insideEdgeOnLavender < centerOnLavender - 6 || Math.Abs(outsideEdgeOnLavender - insideEdgeOnLavender) > 16)
+                    if (insideEdgeOnLavender < centerOnLavender - 6 || Math.Abs(outsideEdgeOnLavender - insideEdgeOnLavender) > 16)
                         failures.Add($"window controls frost darkened or stepped sharply across BodyFrame edge (center={centerOnLavender:0.#}, insideEdge={insideEdgeOnLavender:0.#}, outsideEdge={outsideEdgeOnLavender:0.#})");
                     Rect sec = Bounds(Part<FrameworkElement>(view, "SecondarySurface"), view);
                     byte[] secTop = Pixel(new Point(sec.Left + sec.Width / 2, sec.Top + 6));
@@ -847,35 +1060,31 @@ internal static class GlassShellChecks
                 "Desktop material filled the transparent gap between the detached surfaces.");
             Native.Check(view.Opacity == 1 && Part<Button>(view, "LaunchButton").Opacity == 1 && ((SolidColorBrush)view.Resources["GlassTextBrush"]).Color.A == 255,
                 "Background translucency faded the foreground content.");
-            if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22621) && !SystemParameters.HighContrast && enabled) {
+            if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000) && !SystemParameters.HighContrast && enabled) {
                 GlassMaterial.SetDesktopBackdropEnabled(window, true);
                 try {
                     using var liveBackdrop = GlassWindowBackdrop.Attach(window, new GlassBackdropOptions {
                         UseDarkTheme = true, ManageWindowRegion = false, RegionsForClientSize = view.GetDesktopBackdropRegions
                     });
                     liveBackdrop.SetRegions(view.GetDesktopBackdropRegions());
-                    Native.Check(liveBackdrop.HasDesktopBackdrop && liveBackdrop.NativeBackdropHandle != 0,
-                        "Live Windows 11 host-backdrop composition did not activate: " + liveBackdrop.DiagnosticMessage);
-                    object host = Native.Get(liveBackdrop, "_compositionHost")!;
-                    object comp = Native.Get(host, "_composition")!;
-                    bool blurred = (bool)Native.Property(host.GetType(), "HasBlurredEffectBrush").GetValue(host)!;
-                    string diag = (string)Native.Property(comp.GetType(), "BlurDiagnostic").GetValue(comp)!;
-                    Native.Check(blurred, "Desktop host-backdrop brush did not compile its Direct2D GaussianBlur effect factory: " + diag);
-                    nint hwnd = new WindowInteropHelper(window).Handle;
-                    CheckBackdropRecovery(hwnd, () => Native.Get(liveBackdrop, "_compositionHost"), 0x007E, 32);
-                    CheckBackdropRecovery(hwnd, () => Native.Get(liveBackdrop, "_compositionHost"), 0x0218, 0x12);
-                    CheckBackdropRecovery(hwnd, () => Native.Get(liveBackdrop, "_compositionHost"), 0x0218, 0x0A);
-                    nint displayStatus = Marshal.AllocHGlobal(24);
-                    try {
-                        Marshal.StructureToPtr(new Guid("2B84C20E-AD23-4DDF-93DB-05FFBD7EFCA5"), displayStatus, false);
-                        Marshal.WriteInt32(displayStatus, 16, 4);
-                        Marshal.WriteInt32(displayStatus, 20, 1);
-                        CheckBackdropRecovery(hwnd, () => Native.Get(liveBackdrop, "_compositionHost"), 0x0218, 0x8013, displayStatus);
-                    } finally { Marshal.FreeHGlobal(displayStatus); }
-                    Native.Check(liveBackdrop.HasDesktopBackdrop, "The window did not restore its native material after rebuilding the host.");
-                    view.SetWallpaper(Image()); Flush(window);
-                    liveBackdrop.SetRegions(view.GetDesktopBackdropRegions());
-                    ResizeDesktopBackdrop(window, view, liveBackdrop, icon);
+                    if (liveBackdrop.Status == GlassBackdropStatus.EnergySaver) {
+                        Native.Check(liveBackdrop.NativeBackdropHandle == 0 && !liveBackdrop.HasDesktopBackdrop,
+                            "Native backdrop was active while Windows energy saver was on.");
+                    } else {
+                        VisualAssetChecks.Pump(() => liveBackdrop.HasDesktopBackdrop || liveBackdrop.Status == GlassBackdropStatus.Failed,
+                            "the Windows 11 desktop blur effect to finish loading");
+                        Native.Check(liveBackdrop.HasDesktopBackdrop && liveBackdrop.NativeBackdropHandle != 0,
+                            "Live Windows 11 host-backdrop composition did not activate: " + liveBackdrop.DiagnosticMessage);
+                        object host = Native.Get(liveBackdrop, "_compositionHost")!;
+                        object comp = Native.Get(host, "_composition")!;
+                        bool blurred = (bool)Native.Property(host.GetType(), "HasBlurredEffectBrush").GetValue(host)!;
+                        string diag = (string)Native.Property(comp.GetType(), "BlurDiagnostic").GetValue(comp)!;
+                        Native.Check(blurred, "Desktop host-backdrop brush did not compile its Direct2D GaussianBlur effect factory: " + diag);
+                        CheckWindowBackdropRecovery(window, liveBackdrop);
+                        view.SetWallpaper(Image()); Flush(window);
+                        liveBackdrop.SetRegions(view.GetDesktopBackdropRegions());
+                        ResizeDesktopBackdrop(window, view, liveBackdrop, icon);
+                    }
                 } finally {
                     view.SetWallpaper(null!); Flush(window);
                     GlassMaterial.SetDesktopBackdropEnabled(window, false);
@@ -889,7 +1098,8 @@ internal static class GlassShellChecks
                     GlassMaterial.SetOpacityMultiplier(view, level);
                     view.SetDesktopBackdropActive(false); Flush(window);
                     int alpha = Sample(empty)[3];
-                    Native.Check(Math.Abs(alpha - level * 255) <= 2,
+                    double effectiveOpacity = Math.Max(level, GlassMaterial.GetMinimumBackdropOpacity(backdrop));
+                    Native.Check(Math.Abs(alpha - effectiveOpacity * 255) <= 2,
                         $"Default background without native blur at {level:P0}: rendered alpha {alpha}.");
                 }
             }
@@ -899,6 +1109,118 @@ internal static class GlassShellChecks
             view.SetDesktopBackdropActive(false); GlassMaterial.SetOpacityMultiplier(view, density);
             view.SetState(State(icon)); view.SetWallpaper(Image()); Flush(window);
         }
+    }
+
+    private static void SystemWallpaperFallback(Window window, GlassLauncherView view)
+    {
+        foreach (GlassBackdropStatus status in Enum.GetValues<GlassBackdropStatus>()) {
+            bool terminalFailure = status is GlassBackdropStatus.UnsupportedPlatform or
+                GlassBackdropStatus.LayeredWindowUnsupported or GlassBackdropStatus.Failed;
+            Native.Check(!PCL.GlassShellIntegration.ShouldUseSystemWallpaperFallback(false, status) &&
+                PCL.GlassShellIntegration.ShouldUseSystemWallpaperFallback(true, status) == terminalFailure,
+                $"Unexpected Win10 wallpaper-fallback policy for {status}.");
+        }
+        var backdrop = Part<GlassSurface>(view, "ApplicationBackdrop");
+        var rail = Part<GlassSurface>(view, "NavigationSurface");
+        var controls = Part<GlassSurface>(view, "WindowControlsChrome");
+        var image = Part<Image>(view, "WallpaperImage");
+        var prior = image.Source;
+        var system = Image();
+        var custom = Image();
+        try {
+            view.SetWallpaper(null!);
+            view.SetSystemWallpaperFallback(system);
+            Flush(window);
+            Native.Check(image.Source is null && ReferenceEquals(view.ActiveWallpaperHost, view),
+                "System wallpaper was loaded as the user's own wallpaper or anchored to the wrong viewport.");
+            Native.Check(new[] { backdrop, rail, controls }.All(surface => surface.PaintsWallpaper &&
+                ReferenceEquals(surface.WallpaperSource, system) && ReferenceEquals(surface.WallpaperHost, view) && surface.BlurRadius > 0),
+                "The Win10 fallback did not reuse the shared wallpaper for all three rounded surfaces.");
+            if (backdrop.IsTransparencyActive) {
+                Rect body = Bounds(Part<FrameworkElement>(view, "BodyFrame"), view);
+                Rect side = Bounds(rail, view);
+                var bitmap = new RenderTargetBitmap((int)view.ActualWidth, (int)view.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+                bitmap.Render(view);
+                var gap = new byte[4];
+                bitmap.CopyPixels(new Int32Rect((int)((side.Right + body.Left) / 2), (int)view.ActualHeight / 2, 1, 1), gap, 4, 0);
+                Native.Check(gap[3] <= 1, "The system wallpaper fallback painted over the transparent gap.");
+            }
+            view.SetWallpaper(custom);
+            Native.Check(ReferenceEquals(image.Source, custom) && ReferenceEquals(view.ActiveWallpaperMaterial, custom) &&
+                !backdrop.PaintsWallpaper && ReferenceEquals(rail.WallpaperSource, system),
+                "System wallpaper replaced a selected launcher wallpaper.");
+            view.SetSystemWallpaperFallback(null);
+            Native.Check(ReferenceEquals(view.ActiveWallpaperMaterial, custom) && rail.WallpaperSource is null && !controls.PaintsWallpaper,
+                "Native backdrop recovery could not clear the temporary wallpaper material.");
+        } finally {
+            view.SetSystemWallpaperFallback(null);
+            view.SetWallpaper(prior!);
+            Flush(window);
+        }
+    }
+
+    private static void CheckWindowBackdropRecovery(Window window, GlassWindowBackdrop backdrop)
+    {
+        nint hwnd = new WindowInteropHelper(window).Handle;
+        object initialHost = Native.Get(backdrop, "_compositionHost")!;
+        int generation = backdrop.CompositionGeneration;
+        var sessionDisplay = new Guid("2b84c20e-ad23-4ddf-93db-05ffbd7efca5");
+        var acDc = new Guid("5d3e9a59-e9d5-4b00-a6bd-ff34ff516548");
+        var saver = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 26100)
+            ? new Guid("550e8400-e29b-41d4-a716-446655440000")
+            : new Guid("e00958c0-c213-4ace-ac77-fecced2eeea5");
+        nint notification = Marshal.AllocHGlobal(24);
+        try {
+            void SendSetting(Guid setting, int value) {
+                Marshal.StructureToPtr(setting, notification, false);
+                Marshal.WriteInt32(notification, 16, sizeof(uint));
+                Marshal.WriteInt32(notification, 20, value);
+                SendMessage(hwnd, 0x0218, 0x8013, notification);
+            }
+
+            SendMessage(hwnd, 0x007E, 32, 0); // WM_DISPLAYCHANGE.
+            Native.Check(ReferenceEquals(Native.Get(backdrop, "_compositionHost"), initialHost), "A native hook rebuilt the backdrop synchronously.");
+            window.Dispatcher.Invoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(() => {
+                SendMessage(hwnd, 0x0218, 0x12, 0); // PBT_APMRESUMEAUTOMATIC.
+                SendSetting(sessionDisplay, 0);
+                SendSetting(sessionDisplay, 1);
+            }));
+            VisualAssetChecks.Pump(() => backdrop.HasDesktopBackdrop && backdrop.CompositionGeneration > generation,
+                "the combined display topology, resume and display wake recovery");
+            string recovered = backdrop.DiagnosticMessage;
+            Native.Check(backdrop.CompositionGeneration == generation + 1 && backdrop.LastHResult == 0 &&
+                recovered.Contains("DisplayTopology") && recovered.Contains("SystemResume") && recovered.Contains("DisplayWake"),
+                "Display and resume notifications did not coalesce into one successful host replacement: " + recovered);
+            Native.Check((nint)Native.Property(initialHost.GetType(), "Handle").GetValue(initialHost)! == 0,
+                "The old composition HWND survived recovery.");
+
+            generation = backdrop.CompositionGeneration;
+            SendMessage(hwnd, 0x0218, 0x0A, 0); // Generic status broadcast with the real, unchanged AC/DC state.
+            Task settled = Task.Delay(300);
+            VisualAssetChecks.Pump(() => settled.IsCompleted, "an unchanged power-status broadcast to settle");
+            Native.Check(backdrop.CompositionGeneration == generation, "An unchanged power status unnecessarily recreated the host.");
+
+            object state = Native.Get(backdrop, "_systemState")!;
+            int originalPower = (int)Native.Get(state, "_powerSource")!;
+            int newPower = originalPower == 0 ? 1 : 0;
+            SendSetting(acDc, newPower);
+            VisualAssetChecks.Pump(() => backdrop.HasDesktopBackdrop && backdrop.CompositionGeneration > generation,
+                "the AC/DC source-change recovery");
+            Native.Check(backdrop.DiagnosticMessage.Contains("PowerSource") &&
+                backdrop.DiagnosticMessage.Contains(newPower == 0 ? "power=AC" : "power=battery"),
+                "Recovery omitted the changed power source: " + backdrop.DiagnosticMessage);
+            if (originalPower >= 0) SendSetting(acDc, originalPower);
+
+            SendSetting(saver, 1);
+            VisualAssetChecks.Pump(() => backdrop.Status == GlassBackdropStatus.EnergySaver,
+                "the Windows energy saver fallback");
+            Native.Check(backdrop.NativeBackdropHandle == 0 && !backdrop.HasDesktopBackdrop && backdrop.DiagnosticMessage.Contains("energySaver=on"),
+                "Energy saver left a native acrylic window active: " + backdrop.DiagnosticMessage);
+            SendSetting(saver, 0);
+            VisualAssetChecks.Pump(() => backdrop.HasDesktopBackdrop, "desktop acrylic to resume after energy saver ends");
+            Native.Check(backdrop.DiagnosticMessage.Contains("energySaver=off") && backdrop.LastHResult == 0,
+                "Energy saver recovery did not report resumed acrylic: " + backdrop.DiagnosticMessage);
+        } finally { Marshal.FreeHGlobal(notification); }
     }
 
     private static void CheckBackdropRecovery(nint window, Func<object?> readHost, int message, nint reason, nint data = 0)

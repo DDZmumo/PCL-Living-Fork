@@ -13,7 +13,7 @@ public sealed partial class LegacySettingsEngine<TInstance, TEntry, TPlan>
     where TInstance : class
     where TEntry : LegacySettingData<TInstance>
     where TPlan : LegacyAccountMigrationPlan {
-    private static readonly string[] accountGroups = { "CacheMsV2", "CacheMs", "CacheNide", "CacheAuth", "LoginNide", "LoginAuth" };
+    private static readonly string[] accountGroups = { "CacheMsV2", "CacheMs" };
 
     private static bool IsAccountMigrationValue(TEntry entry) => UsesAccountStore(entry) ||
         (entry.GetSourceCode() == LegacySettingSource.Registry && entry.Key == "LfSkinSiteSelection");
@@ -60,7 +60,7 @@ public sealed partial class LegacySettingsEngine<TInstance, TEntry, TPlan>
                 string? value = DecodeAccountWithKeys(entry, official[entry.Key], officialKeys);
                 if (value is not null) nativePlain[entry.Key] = value;
             }
-            if (legacy.ContainsKey(entry.Key) && !LfRegistryStorage.IsOwned(entry.Key) &&
+            if (entry.Key != "LoginType" && legacy.ContainsKey(entry.Key) && !LfRegistryStorage.IsOwned(entry.Key) &&
                 !(hasMicrosoft && IsMicrosoftAccountSetting(entry))) {
                 string? value = DecodeAccountWithKeys(entry, legacy[entry.Key], legacyKeys);
                 if (value is not null) legacyPlain[entry.Key] = value;
@@ -170,7 +170,7 @@ public sealed partial class LegacySettingsEngine<TInstance, TEntry, TPlan>
         var result = new Dictionary<string, string>(StringComparer.Ordinal);
         if (store is null) return result;
         foreach (TEntry entry in entries().Values.Where(item => IsAccountMigrationValue(item) || item.Key == "Identify")) {
-            if (legacy && (IsMicrosoftAccountSetting(entry) || LfRegistryStorage.IsOwned(entry.Key))) continue;
+            if (legacy && LfRegistryStorage.IsOwned(RegistryValueName(entry))) continue;
             object? value = store.GetValue(legacy ? entry.Key : RegistryValueName(entry), null);
             if (value is not null) result[entry.Key] = Convert.ToString(value, CultureInfo.InvariantCulture)!;
         }

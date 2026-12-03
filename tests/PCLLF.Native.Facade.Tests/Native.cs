@@ -58,6 +58,8 @@ internal static class Native
 
     internal static void Cache(string key, object value)
     {
+        // The workbench reads its own copy of the personalisation settings it shares a name with the classic interface.
+        if (PCLCS.ShellScopedSettings.IsScoped(key)) key = PCLCS.ShellScopedSettings.WorkbenchKey(key);
         object entry = Entries[key] ?? throw new InvalidOperationException("Missing real setting " + key);
         ((IDictionary)Get(entry, "ValueCache")!)[""] = value;
     }

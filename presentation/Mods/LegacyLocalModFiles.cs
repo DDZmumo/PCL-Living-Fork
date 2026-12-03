@@ -24,6 +24,9 @@ public sealed class LegacyLocalModFiles<TMod,TProject,TVersion,TDownload>
     public readonly List<string> FinishedFileNames=new();
     public IReadOnlyDictionary<string, string> EnabledReplacements => enabledReplacements;
 
+    private sealed record Candidate(string Destination, string Temporary, string ExpectedHash);
+    private sealed record Original(string Path, string Backup, string ExpectedHash);
+
     public LegacyLocalModFiles(IEnumerable<TMod> mods,Func<string> tempPath,Func<TVersion,string,TDownload> toNetFile){
         stage = Path.Combine(tempPath(), "mods", Guid.NewGuid().ToString("N"));
         foreach(TMod entry in mods){
@@ -33,7 +36,10 @@ public sealed class LegacyLocalModFiles<TMod,TProject,TVersion,TDownload>
             while(true){if(!currentParts.Any()||!newParts.Any())break;if(currentParts.First()!=newParts.First())break;currentParts.RemoveAt(0);newParts.RemoveAt(0);shortened=true;}
             while(true){if(!currentParts.Any()||!newParts.Any())break;if(currentParts.Last()!=newParts.Last())break;currentParts.RemoveAt(currentParts.Count-1);newParts.RemoveAt(newParts.Count-1);shortened=true;}
             if(shortened&&currentParts.Any()&&newParts.Any()){current=string.Join("-",currentParts);newest=string.Join("-",newParts);}
-            string name = entry.File.Name.Replace(current, newest);
+            string disabledSuffix = entry.IsEnabled ? "" : entry.File.Extension;
+            string name = entry.File.Name[..^disabledSuffix.Length].Replace(current, newest) + disabledSuffix;
+            if (name.Length == 0 || name is "." or ".." || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+                throw new IOException("新版 Mod 的目标文件名无效。");
             string staged = Path.Combine(stage, name);
             string original = entry.File.FullName;
             string destination = Path.Combine(PathUtils.RemoveLastPart(original), name);
@@ -47,8 +53,8 @@ public sealed class LegacyLocalModFiles<TMod,TProject,TVersion,TDownload>
     public void Replace(Action checkDependencies, Action captureHistory, CancellationToken token) {
         lock (fileGate) {
             token.ThrowIfCancellationRequested();
-            if (copies.Keys.Any(path => !File.Exists(path)) || originals.Any(path => !File.Exists(path)))
-                throw new IOException("更新前的 Mod 或暂存文件已变化，请重新检查更新。");
+            var originalHashes = originals.ToDictionary(path => path, path => ReadHash(path, token), StringComparer.OrdinalIgnoreCase);
+            var downloadHashes = copies.Keys.ToDictionary(path => path, path => ReadHash(path, token), StringComparer.OrdinalIgnoreCase);
             checkDependencies();
             token.ThrowIfCancellationRequested();
             captureHistory();
@@ -57,15 +63,98 @@ public sealed class LegacyLocalModFiles<TMod,TProject,TVersion,TDownload>
                 (!originals.Contains(path) && File.Exists(path)));
             if (occupied is not null)
                 throw new IOException("已有同名文件，已保留原有 Mod：" + Path.GetFileName(occupied));
-            if (copies.Keys.Any(path => !File.Exists(path)) || originals.Any(path => !File.Exists(path)))
-                throw new IOException("更新前的 Mod 或暂存文件已变化，请重新检查更新。");
-            foreach (string path in originals)
-                FileUtils.Delete(path, true);
-            foreach (var (source, target) in copies) {
-                FileUtils.Move(source, target);
-                FinishedFileNames.Add(Path.GetFileName(target));
+            var workDirectories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string workingName = ".pcl-mod-update-" + Guid.NewGuid().ToString("N");
+            string WorkDirectory(string path) {
+                string directory = Path.Combine(Path.GetDirectoryName(path)!, workingName);
+                if (workDirectories.Add(directory)) Directory.CreateDirectory(directory);
+                return directory;
             }
+            var candidates = new List<Candidate>(copies.Count);
+            var backedUp = new List<Original>(originals.Count);
+            var installed = new List<Candidate>(copies.Count);
+            bool committed = false;
+            try {
+                // Copy all candidates beside their destinations before taking any Mod out of service.
+                foreach (var (download, destination) in copies) {
+                    string temporary = Path.Combine(WorkDirectory(destination), candidates.Count + ".new");
+                    var candidate = new Candidate(destination, temporary, downloadHashes[download]);
+                    candidates.Add(candidate);
+                    FileTaskProgress.Copy(download, temporary, token, null);
+                    if (ReadHash(temporary, token) != candidate.ExpectedHash)
+                        throw new IOException("已检查的下载文件发生变化，请重新检查更新。");
+                }
+                foreach (var (path, expectedHash) in originalHashes.OrderBy(item => item.Key, StringComparer.OrdinalIgnoreCase)) {
+                    token.ThrowIfCancellationRequested();
+                    if (ReadHash(path, token) != expectedHash)
+                        throw new IOException("原有 Mod 文件已变化，请重新检查更新：" + Path.GetFileName(path));
+                    string backup = Path.Combine(WorkDirectory(path), Path.GetFileName(path));
+                    File.Move(path, backup);
+                    backedUp.Add(new Original(path, backup, expectedHash));
+                }
+                foreach (Candidate candidate in candidates) {
+                    token.ThrowIfCancellationRequested();
+                    // The no-overwrite move also rejects a target created during the transaction.
+                    File.Move(candidate.Temporary, candidate.Destination);
+                    installed.Add(candidate);
+                }
+                token.ThrowIfCancellationRequested();
+                committed = true;
+            } catch (Exception error) {
+                var recovery = new List<string>();
+                foreach (Candidate candidate in Enumerable.Reverse(installed)) {
+                    TryRecover(candidate.Destination, () => {
+                        if (!File.Exists(candidate.Destination) && !Directory.Exists(candidate.Destination)) return;
+                        if (ReadHash(candidate.Destination, CancellationToken.None) != candidate.ExpectedHash)
+                            throw new IOException("文件已被外部修改");
+                        File.Delete(candidate.Destination);
+                    });
+                }
+                foreach (Original original in Enumerable.Reverse(backedUp)) {
+                    TryRecover(original.Backup, () => {
+                        if (ReadHash(original.Backup, CancellationToken.None) != original.ExpectedHash)
+                            throw new IOException("备份内容已变化");
+                        File.Move(original.Backup, original.Path);
+                    });
+                }
+                if (recovery.Count > 0)
+                    throw new IOException("Mod 更新未完成，部分原有文件未能自动恢复。已保留原件和外部修改，请检查以下路径：\r\n" +
+                        string.Join("\r\n", recovery), error);
+                throw;
+
+                void TryRecover(string path, Action restore) {
+                    try { restore(); }
+                    catch (Exception rollbackError) { recovery.Add(path + "（" + rollbackError.Message + "）"); }
+                }
+            } finally {
+                if (committed) {
+                    foreach (Original original in backedUp)
+                        TryCleanup(() => FileUtils.Delete(original.Backup, true));
+                }
+                foreach (Candidate candidate in candidates)
+                    TryCleanup(() => File.Delete(candidate.Temporary));
+                foreach (string directory in workDirectories)
+                    TryCleanup(() => RemoveEmptyDirectory(directory));
+            }
+            FinishedFileNames.AddRange(installed.Select(candidate => Path.GetFileName(candidate.Destination)));
         }
+    }
+
+    private static string ReadHash(string path, CancellationToken token) {
+        if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+            throw new IOException("Mod 更新不会替换链接文件：" + path);
+        return FileTaskProgress.Digest(path, token, null) ??
+            throw new IOException("更新前的 Mod 或暂存文件已变化，请重新检查更新：" + path);
+    }
+
+    private static void RemoveEmptyDirectory(string path) {
+        if (Directory.Exists(path) && !Directory.EnumerateFileSystemEntries(path).Any())
+            Directory.Delete(path);
+    }
+
+    private static void TryCleanup(Action cleanup) {
+        try { cleanup(); }
+        catch (Exception error) { Logger.Warn(error, "清理 Mod 更新暂存文件失败"); }
     }
 
     public void Clean() {

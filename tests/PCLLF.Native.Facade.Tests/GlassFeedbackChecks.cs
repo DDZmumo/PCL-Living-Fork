@@ -3,7 +3,9 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using Newtonsoft.Json.Linq;
 using PCL;
 using PCLCS;
@@ -13,6 +15,47 @@ namespace PCLLF.Native.Facade.Tests;
 
 internal static class GlassFeedbackChecks
 {
+    internal static void ActionGlyphs(GlassInstanceSelectionPage selection)
+    {
+        var icons = new StackPanel { Orientation = Orientation.Horizontal };
+        foreach (string kind in new[] { "like-line", "delete", "setup" })
+            icons.Children.Add((Button)Native.Call(selection.GetType(), "IconButton", selection,
+                kind, kind, 1.2, Visibility.Visible, (Action)(() => { }))!);
+
+        var search = new TextBox { Text = "qwq" };
+        var board = new StackPanel { Children = { icons, search } };
+        var submitted = new List<string>();
+        GlassPageLayout.AttachSearch(search, "搜索模组", () => submitted.Add(search.Text));
+        GlassPageLayout.Apply(board, GlassPageLayout.Mode.Cards);
+        var window = Host(board);
+        try {
+            var clear = Visuals(board).OfType<Button>().Single(button => AutomationProperties.GetName(button) == "清空搜索");
+            var submit = Visuals(board).OfType<Button>().Single(button => AutomationProperties.GetName(button) == "搜索");
+            foreach (var button in icons.Children.OfType<Button>().Append(clear)) {
+                Native.Check(button.Content is System.Windows.Shapes.Path, "The compact action lost its vector glyph.");
+                var icon = (System.Windows.Shapes.Path)button.Content;
+                Rect bounds = icon.TransformToAncestor(button).TransformBounds(new Rect(icon.RenderSize));
+                Native.Check(button.Padding == new Thickness() && bounds.Width + .1 >= icon.Width &&
+                    Math.Abs(bounds.X + bounds.Width / 2 - button.ActualWidth / 2) < .75 &&
+                    Math.Abs(bounds.Y + bounds.Height / 2 - button.ActualHeight / 2) < .75,
+                    $"The compact icon is clipped or off-center: icon={bounds}, button={button.RenderSize}.");
+            }
+            double right = submit.TranslatePoint(new Point(submit.ActualWidth, 0), board).X;
+            submit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var enter = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(search)!, Environment.TickCount, Key.Enter) {
+                RoutedEvent = Keyboard.PreviewKeyDownEvent
+            };
+            search.RaiseEvent(enter);
+            Native.Check(enter.Handled && submitted.SequenceEqual(new[] { "qwq", "qwq" }),
+                "Click and Enter must submit the same search once each.");
+            clear.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            window.UpdateLayout();
+            Native.Check(search.Text.Length == 0 && clear.Visibility == Visibility.Collapsed && submit.IsVisible &&
+                Math.Abs(submit.TranslatePoint(new Point(submit.ActualWidth, 0), board).X - right) < .1,
+                "Clearing the search must keep the Search button in place.");
+        } finally { window.Content = null; window.Close(); VisualAssetChecks.Drain(); }
+    }
+
     internal static void Toast(FixtureEnvironment environment)
     {
         const string message = "下载或验证主页失败：程序权限不足。请尝试右键程序，选择以管理员身份运行，或将文件移动到其他文件夹。";
@@ -138,6 +181,64 @@ internal static class GlassFeedbackChecks
                 Native.Check(ReferenceEquals(same, popup) && !same.IsOpen, "A second press left two menus open.");
             } finally { popup.IsOpen = false; }
         } finally { window.Content = null; window.Close(); VisualAssetChecks.Drain(); }
+        environment.AssertNoForbiddenIo();
+    }
+
+    internal static void OnboardingContrast(FixtureEnvironment environment)
+    {
+        foreach (bool dark in new[] { false, true })
+        {
+            Color paper = dark ? Color.FromRgb(24, 24, 24) : Color.FromRgb(234, 234, 234);
+            var ink = new SolidColorBrush(dark ? Colors.White : Color.FromRgb(32, 43, 58));
+            var next = OnboardingKit.Button("下一步", OnboardingKit.Kind.Primary);
+            var back = OnboardingKit.Button("上一步", OnboardingKit.Kind.Secondary);
+            var skip = OnboardingKit.Button("跳过引导", OnboardingKit.Kind.Quiet);
+            var useName = OnboardingKit.Button("使用这个名字", OnboardingKit.Kind.Primary);
+            useName.IsEnabled = false;
+            var root = new StackPanel { Background = new SolidColorBrush(paper), Children = { next, back, skip, useName } };
+            root.Resources.MergedDictionaries.Add(GlassPageResources.GetSharedResources());
+            root.Resources["ColorBrush1"] = ink;
+            root.Resources["GlassTextBrush"] = ink;
+            var palette = new GlassPageResources(root);
+            palette.ApplyPalette();
+            var window = Host(root);
+            try
+            {
+                Check(next);
+                Check(back);
+                Check(skip);
+                Color disabledFill = Check(useName);
+                useName.IsEnabled = true;
+                OnboardingKit.Relabel(next, "开始界面导览");
+                window.UpdateLayout();
+                Native.Check(Check(useName) != disabledFill, "Disabled and enabled onboarding actions look identical.");
+                Check(next);
+            }
+            finally { window.Content = null; window.Close(); VisualAssetChecks.Drain(); }
+
+            Color Check(Button button)
+            {
+                var surface = (Border)button.Template.FindName("Surface", button);
+                var label = Visuals(surface).OfType<TextBlock>().Single(block => Equals(block.Text, button.Content));
+                var fill = (SolidColorBrush)surface.Background;
+                var text = (SolidColorBrush)label.Foreground;
+                Rect bounds = label.TransformToVisual(root).TransformBounds(new Rect(label.RenderSize));
+                var painted = Capture();
+                label.Opacity = 0;
+                var bare = Capture();
+                label.ClearValue(UIElement.OpacityProperty);
+                double contrast = GlassShellChecks.Contrast(painted, bare, bounds);
+                Native.Check(contrast >= 4.5 && (!button.IsEnabled || text.Color == ((SolidColorBrush)button.Foreground).Color),
+                    $"Onboarding action '{button.Content}' (dark={dark}, enabled={button.IsEnabled}) has {contrast:F2}:1 contrast. Label {text.Color}, fill {fill.Color}, expected label {button.Foreground}.");
+                return fill.Color;
+            }
+            RenderTargetBitmap Capture()
+            {
+                var image = new RenderTargetBitmap((int)Math.Ceiling(root.ActualWidth), (int)Math.Ceiling(root.ActualHeight), 96, 96, PixelFormats.Pbgra32);
+                image.Render(root);
+                return image;
+            }
+        }
         environment.AssertNoForbiddenIo();
     }
 

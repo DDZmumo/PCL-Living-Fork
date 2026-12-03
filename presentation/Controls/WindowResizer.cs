@@ -142,7 +142,11 @@ public class WindowResizer {
     }
 
     private void ApplyFrameResize() {
-        if (resizeSource?.CompositionTarget is not { } composition || !GetCursorPos(out PointData cursor)) return;
+        if (GetCursorPos(out PointData cursor)) ResizeToCursor(cursor);
+    }
+
+    private void ResizeToCursor(PointData cursor) {
+        if (resizeSource?.CompositionTarget is not { } composition) return;
         Matrix toDevice = composition.TransformToDevice;
         int dx = cursor.X - initialCursor.X;
         int dy = cursor.Y - initialCursor.Y;

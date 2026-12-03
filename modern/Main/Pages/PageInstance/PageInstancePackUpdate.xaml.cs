@@ -33,12 +33,7 @@ public partial class PageInstancePackUpdate : IRefreshable {
         GlassDialogControls.Callout(HintState);
         AttachScroll(PanBack);
         GlassDialogControls.UpdateNotice(HintState, "选择新版本后，可以预览文件变更并检查模组兼容性。", DialogTone.Information);
-        var placeholder = Theme.Note("搜索版本名称或 Minecraft 版本", 13);
-        placeholder.VerticalAlignment = VerticalAlignment.Center;
-        placeholder.Margin = new Thickness(12, 0, 12, 0);
-        placeholder.IsHitTestVisible = false;
-        GlassPageResources.BindTextPlaceholder(TextSearchVersion, placeholder);
-        SearchHost.Children.Add(placeholder);
+        GlassPageLayout.AttachSearch(TextSearchVersion, "搜索版本名称或 Minecraft 版本", RenderVersions);
         Loaded += (_, _) => Refresh(); Unloaded += (_, _) => { revision++; CancelMmcRead(); };
         BtnOnline.Click += (_, _) => Refresh();
         BtnLocal.Click += (_, _) => UpdatePack(false);

@@ -10,9 +10,10 @@ using System.Threading;
 namespace PCLCS.Startup;
 
 // LF-only LauncherSessionLock.vb at 419909eb9c5a1404924d26f374eb8864f64f7521.
-// BCL only: acquiring the shared official/LF mutexes must not initialize settings,
+// BCL only: acquiring the LF mutex must not initialize settings,
 // logging, Shared paths, WPF or any account service. MPL-2.0 for PCLLF-original code remains applicable.
 public sealed class LauncherSessionLease : IDisposable {
+    public const string LivingForkMutexName = "LivingPCL_SingletonMutex";
     private readonly List<Mutex> held = new();
     private LauncherSessionLease() { }
     public static LauncherSessionLease? TryAcquire(IEnumerable<string> names, int timeout) {

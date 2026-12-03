@@ -53,6 +53,25 @@ public sealed class MusicRuntime {
     private object? activeReader;
     // The first automatic start can be held (the glass shell holds it until its startup splash has finished).
     private readonly object startGate = new();
+    private volatile bool shellAudioActive = true;
+    private int shellAudioGeneration;
+
+    public void SetShellAudioActive(bool active) {
+        lock (startGate) {
+            if (shellAudioActive == active) return;
+            shellAudioActive = active;
+            shellAudioGeneration++;
+            if (!active) {
+                var playback = host.Playback();
+                host.SetPlayback(null);
+                startHeld = startPending = false;
+                if (playback is not null) {
+                    try { StopPlayback(playback); }
+                    catch (Exception error) { Logger.Warn(error, "切换界面时停止背景音乐失败"); }
+                }
+            }
+        }
+    }
     private bool startHeld, startPending;
     /// <summary>Holds the first automatic start (the track loads paused) until <see cref="ReleaseStart"/>.</summary>
     public void HoldStart() { lock (startGate) startHeld = true; }
@@ -187,6 +206,7 @@ public sealed class MusicRuntime {
     };
 
     public void RefreshPlay(bool showHint, bool isFirstLoad = false) {
+        if (!shellAudioActive) return;
         try {
             ListInit(true);
             if (!All.Any()) {
@@ -206,7 +226,7 @@ public sealed class MusicRuntime {
         } catch (Exception ex) { Logger.Error(ex, "刷新背景音乐播放失败"); }
     }
     private void StartPlay(string? address, bool isFirstLoad = false, bool remember = true) {
-        if (address is null) return;
+        if (address is null || !shellAudioActive) return;
         Logger.Info($"播放开始：{address}");
         // The track left behind becomes "previous" (a short history, like a player's back button).
         if (remember && !string.IsNullOrEmpty(current) && current != address) {
@@ -215,7 +235,8 @@ public sealed class MusicRuntime {
         }
         current = address;
         Progress = 0;
-        host.StartThread(() => Loop(isFirstLoad), "Music", ThreadPriority.BelowNormal);
+        int generation = Volatile.Read(ref shellAudioGeneration);
+        host.StartThread(() => Loop(isFirstLoad, generation), "Music", ThreadPriority.BelowNormal);
     }
     public bool Pause() {
         if (State != MusicPlaybackState.Play) { Logger.Info($"无需暂停播放，当前状态为 {State}"); return false; }
@@ -263,11 +284,16 @@ public sealed class MusicRuntime {
     private static long PlayedFrames(object playback, int blockAlign) => ((WaveOutEvent)playback).GetPosition() / Math.Max(1, blockAlign);
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private void Loop(bool isFirstLoad = false) {
+    private void Loop(bool isFirstLoad, int shellGeneration) {
         WaveOutEvent? wave = null;
         WaveStream? reader = null;
         try {
-            wave = new WaveOutEvent(); host.SetPlayback(wave); wave.DeviceNumber = -1;
+            lock (startGate) {
+                if (!shellAudioActive || shellAudioGeneration != shellGeneration) return;
+                wave = new WaveOutEvent();
+                host.SetPlayback(wave);
+                wave.DeviceNumber = -1;
+            }
             try { reader = new AudioFileReader(current); }
             catch (Exception ex) {
                 Logger.Warn(ex, "使用 AudioFileReader 加载音频文件失败，换用 MediaFoundationReader 重试");
@@ -282,7 +308,10 @@ public sealed class MusicRuntime {
             WaveOutEvent device = wave;
             int blockAlign = device.OutputWaveFormat.BlockAlign;
             Samples.SetClock(generation, () => PlayedFrames(device, blockAlign));
-            wave.Play();
+            lock (startGate) {
+                if (!shellAudioActive || shellAudioGeneration != shellGeneration) return;
+                wave.Play();
+            }
             if (isFirstLoad && !host.BooleanSetting("UiMusicAuto")) wave.Pause();
             else if (isFirstLoad) lock (startGate) { if (startHeld) { wave.Pause(); startPending = true; } }
             RefreshUi();
@@ -299,8 +328,9 @@ public sealed class MusicRuntime {
                 Progress = progress;
                 Thread.Sleep(100);
             }
-            if (wave.PlaybackState == PlaybackState.Stopped && All.Any()) StartPlay(Dequeue());
+            if (shellAudioGeneration == shellGeneration && wave.PlaybackState == PlaybackState.Stopped && All.Any()) StartPlay(Dequeue());
         } catch (Exception ex) {
+            if (shellAudioGeneration != shellGeneration) return;
             Logger.Warn(ex, $"播放音乐出现内部错误（{current}）");
             if (ex is MmException && ex.Message.Contains("AlreadyAllocated")) {
                 Hint("你的音频设备正被其他程序占用。请在关闭占用的程序后重启 PCL，才能恢复音乐播放功能！", 2);

@@ -45,7 +45,7 @@ public sealed partial class LegacySettingsEngine<TInstance, TEntry, TPlan>
                     case "ToolDownloadThread": maximum = 255; break;
                     case "ToolDownloadSpeed": maximum = 42; break;
                     case "SystemDebugAnim": maximum = 30; break;
-                    case "LaunchSkinType": case "ToolDownloadTranslateV2": maximum = 4; break;
+                    case "ToolDownloadTranslateV2": maximum = 4; break;
                     case "LaunchArgumentVisible": maximum = 5; break;
                     case "ToolModLocalNameStyle": maximum = 1; break;
                     case "LaunchArgumentPriority": case "ToolDownloadSource": case "ToolDownloadVersion": case "ToolDownloadMod": case "ToolDownloadTranslate": maximum = 2; break;

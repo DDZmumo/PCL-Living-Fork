@@ -7,12 +7,13 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Media;
 using PCLLF.Wpf.Glass;
 using PCLLF.Wpf.Motion;
 
 namespace PCL;
 
-/// <summary>Edits launcher personalization settings without constructing the classic settings page.</summary>
+/// <summary>Edits launcher personalization settings for both shell layouts.</summary>
 internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
     private readonly GlassPageResources _resources;
     private readonly List<Action> _readers = new();
@@ -22,7 +23,8 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
     private bool _active, _syncing;
     internal ScrollViewer Scroll { get; }
 
-    internal GlassPersonalizationPage(Action chooseWallpaper, Action clearWallpaper, Func<GlassWallpaperStatus> readWallpaper) {
+    internal GlassPersonalizationPage(Action chooseWallpaper, Action clearWallpaper, Func<GlassWallpaperStatus> readWallpaper,
+        Func<IReadOnlyList<Color>> readWallpaperColors) {
         Focusable = false;
         HorizontalContentAlignment = HorizontalAlignment.Stretch;
         VerticalContentAlignment = VerticalAlignment.Stretch;
@@ -33,10 +35,18 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
         SmoothScroll.SetIsEnabled(Scroll, true);
         Content = new ScrollEdgeFade(Scroll);
 
+        BuildShellStyleChoice();
         var basic = GlassSettingRows.Group(_sections, "基础");
         GlassSettingRows.Row(basic, "外观主题", "启动器使用浅色或深色界面。", Choice("UiLauncherColorMode", (0, "浅色"), (1, "深色")));
-        GlassSettingRows.Row(basic, "面板不透明度", "侧栏和卡片底色的不透明度，文字和图标保持清晰。",
+        GlassSettingRows.Row(basic, "面板不透明度", "降低不透明度可更清楚地看到窗后的磨砂背景。文字和图标仍保持清晰。",
             Valued(SliderEditor("UiPanelOpacity", 1000, value => $"{value / 10:0.#}%"), value => $"{value / 10:0.#}%"));
+        // Performance mode: opaque surfaces, no motion, a still video wallpaper and no audio spectrum (the shell applies it
+        // at once; the rail shows a 性能模式 tag while it is on).
+        var performance = Toggle(GlassShellIntegration.PerformanceModeKey);
+        performance.Checked += (_, _) => ApplyShellNow();
+        performance.Unchecked += (_, _) => ApplyShellNow();
+        GlassSettingRows.Row(basic, "性能模式", "关闭磨砂模糊与动效（面板保留半透明，进度改为低帧率变化），动态壁纸停在当前画面，音频可视化也会关闭。适合配置较低的电脑或游戏时减少占用。",
+            performance);
 
         var wallpaper = GlassSettingRows.Group(_sections, "背景图片");
         var wallpaperRow = new GlassWallpaperSettingRow(chooseWallpaper, clearWallpaper, readWallpaper) { Margin = new Thickness(0, 12, 0, 12) };
@@ -51,9 +61,12 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
             GlassSettingRows.Row(wallpaper, "背景模糊", "模糊背景图片，让前景内容更易阅读。",
                 Valued(SliderEditor("UiBackgroundBlur", 40, value => $"{value * 2.5:0.#}%"), value => $"{value * 2.5:0.#}%"))
         };
+        var paletteSection = BuildSidebarPalette(readWallpaperColors);
         _readers.Add(() => {
             wallpaperRow.Refresh();
-            foreach (var row in wallpaperOptions) row.Visibility = Visible(readWallpaper().CanClear);
+            var visibility = Visible(readWallpaper().CanClear);
+            foreach (var row in wallpaperOptions) row.Visibility = visibility;
+            paletteSection.Visibility = visibility;
         });
 
         var music = GlassSettingRows.Group(_sections, "背景音乐", out var musicTitle);
@@ -76,8 +89,16 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
         var visualizer = Toggle("UiMusicVisualizerEnabled");
         var style = Choice("UiMusicVisualizerStyle", (0, "柱状"), (1, "线式"));
         style.SetBinding(IsEnabledProperty, new System.Windows.Data.Binding(nameof(CheckBox.IsChecked)) { Source = visualizer });
-        GlassSettingRows.Row(music, "音频可视化", "播放时在界面上显示随音乐跳动的波形。", visualizer);
+        const string visualizerNote = "播放时在界面上显示随音乐跳动的波形。";
+        var visualizerRow = GlassSettingRows.Row(music, "音频可视化", visualizerNote, visualizer);
         GlassSettingRows.Row(music, "可视化样式", null, style);
+        // Performance mode switches the spectrum off and keeps it off: shown unchecked and locked (the setting is kept).
+        _readers.Add(() => {
+            bool on = PerformanceOn;
+            visualizer.IsEnabled = !on;
+            if (on) visualizer.IsChecked = false;
+            visualizerRow.Description.Text = on ? "性能模式已开启，音频可视化不可用。" : visualizerNote;
+        });
         var musicActions = new WrapPanel();
         musicActions.Children.Add(ActionButton("打开文件夹", LauncherAppearanceSettings.OpenMusic));
         musicActions.Children.Add(ActionButton("刷新背景音乐", LauncherAppearanceSettings.RefreshMusic));
@@ -93,8 +114,59 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
             clear.Visibility = Visible(count > 0);
         });
 
+        var spectrumPalette = BuildVisualizerPalette(readWallpaperColors);
+        _readers.Add(() => spectrumPalette.Visibility = Visible(Settings.Get<bool>("UiMusicVisualizerEnabled") && !PerformanceOn));
+
         BuildHomepageSettings();
         Loaded += (_, _) => Refresh();
+    }
+
+    private static bool PerformanceOn => Settings.Get<bool>(GlassShellIntegration.PerformanceModeKey);
+
+    // The workbench refreshes on a short timer; a performance-mode switch is applied at once instead.
+    private void ApplyShellNow()
+    {
+        if (_active && !_syncing) ModMain.FrmMain?.RefreshGlassShell();
+    }
+
+    // 音频可视化配色: the rail's colour editor, colouring the spectrum (follow the wallpaper, the theme's colour, or one's own).
+    private FrameworkElement BuildVisualizerPalette(Func<IReadOnlyList<Color>> readColors)
+    {
+        var section = new StackPanel();
+        _sections.Children.Add(section);
+        var rows = GlassSettingRows.Group(section, "音频可视化配色");
+        var editor = new GlassSidebarColorEditor(_resources, value => Write(GlassVisualizerPalette.SettingKey, value),
+            use: GlassSidebarColorEditor.Use.Visualizer) { Margin = new Thickness(0, 14, 0, 12) };
+        rows.Children.Add(editor);
+        _keys.Add(GlassVisualizerPalette.SettingKey);
+        _readers.Add(() => editor.Refresh(Settings.Get<string>(GlassVisualizerPalette.SettingKey), readColors()));
+        return section;
+    }
+
+    private FrameworkElement BuildSidebarPalette(Func<IReadOnlyList<Color>> readColors)
+    {
+        var section = new StackPanel();
+        _sections.Children.Add(section);
+        var rows = GlassSettingRows.Group(section, "导航栏配色");
+        // The rail previews a colour live while it is being picked; the setting is written when the pick ends.
+        var editor = new GlassSidebarColorEditor(_resources, value => Write(GlassSidebarPalette.SettingKey, value),
+            value => { if (_active) ModMain.FrmMain?.GlassView?.SetSidebarPalette(value, Settings.Get<int>(GlassSidebarPalette.StrengthKey)); }) {
+            Margin = new Thickness(0, 14, 0, 12)
+        };
+        rows.Children.Add(editor);
+        var strength = SliderEditor(GlassSidebarPalette.StrengthKey, 100, value => $"{value:0}%");
+        strength.SmallChange = 1;
+        strength.LargeChange = 10;
+        var intensity = GlassSettingRows.Row(rows, "染色强度", "从主题原色逐渐过渡到所选颜色。", Valued(strength, value => $"{value:0}%"), wide: true);
+        AutomationProperties.SetName(strength, "导航栏染色强度");
+        _keys.Add(GlassSidebarPalette.SettingKey);
+        _readers.Add(() =>
+        {
+            string value = Settings.Get<string>(GlassSidebarPalette.SettingKey);
+            editor.Refresh(value, readColors());
+            intensity.Visibility = Visible(!string.Equals(value, GlassSidebarPalette.Default, StringComparison.OrdinalIgnoreCase));
+        });
+        return section;
     }
 
     private void BuildHomepageSettings()
@@ -163,6 +235,47 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
             preset.Visibility = Visible(mode == 3);
             modeRow.Below.Visibility = warning.Visibility = Visible((mode is 1 or 2) && !Settings.Get<bool>("HintCustomWarn"));
         });
+    }
+
+    // 界面样式: the two layouts side by side (workbench left, classic right), each with an abstract picture of its
+    // layout; the one in use is outlined, choosing the other switches at once.
+    private void BuildShellStyleChoice()
+    {
+        var group = GlassSettingRows.Group(_sections, "界面样式");
+        var palette = new ShellStylePalette("GlassPresentationTrack", "GlassPresentationEdge", "GlassPresentationAccent", "GlassPresentationSecondary");
+        var choices = new UniformGrid { Columns = 2, Margin = new Thickness(0, 10, 0, 6) };
+        foreach (var (id, title, note) in new[] { (1, "现代工作台", "窄导航栏、磨砂面板与分栏布局"), (0, "经典界面", "顶部标题栏、左侧栏与卡片布局") }) {
+            var frame = new Border { CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1.5), Padding = new Thickness(14, 14, 14, 12) };
+            frame.SetResourceReference(Border.BackgroundProperty, "GlassPresentationField");
+            var picture = ShellStyleThumbnail.Build(id == 0, palette);
+            picture.Height = 104;
+            var name = _resources.Text(title);
+            name.FontSize = 14; name.FontWeight = FontWeights.SemiBold; name.Margin = new Thickness(2, 12, 0, 0);
+            var caption = _resources.Note(note, 12);
+            caption.Margin = new Thickness(2, 2, 0, 0);
+            caption.TextWrapping = TextWrapping.NoWrap;
+            caption.TextTrimming = TextTrimming.CharacterEllipsis;
+            var badgeText = _resources.Note("正在使用", 11);
+            badgeText.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationAccent");
+            var badge = new Border { Child = badgeText, CornerRadius = new CornerRadius(8), Padding = new Thickness(8, 2, 8, 3),
+                BorderThickness = new Thickness(1), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 12, 0, 0) };
+            badge.SetResourceReference(Border.BorderBrushProperty, "GlassPresentationAccent");
+            var heading = new StackPanel { Orientation = Orientation.Horizontal, Children = { name, badge } };
+            frame.Child = new StackPanel { Children = { picture, heading, caption } };
+            var tile = new Button { Content = frame, Style = _resources.Style("GlassPresentationRowButton"), Padding = new Thickness(0),
+                Margin = new Thickness(id == 1 ? 0 : 6, 0, id == 1 ? 6 : 0, 0), HorizontalContentAlignment = HorizontalAlignment.Stretch };
+            AutomationProperties.SetName(tile, title);
+            int value = id;
+            // The page lives in the workbench, so the workbench is the style in use.
+            tile.Click += (_, _) => { if (_active && value != 1) LauncherShellSession.RequestSwitch(value); };
+            _readers.Add(() => {
+                bool current = value == 1;
+                frame.SetResourceReference(Border.BorderBrushProperty, current ? "GlassPresentationAccent" : "GlassPresentationEdge");
+                badge.Visibility = current ? Visibility.Visible : Visibility.Collapsed;
+            });
+            choices.Children.Add(tile);
+        }
+        group.Children.Add(choices);
     }
 
     internal void Open() {
@@ -240,9 +353,12 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
         foreach (var option in options)
             control.Items.Add(new ComboBoxItem { Content = option.Label, Tag = option.Id, Style = _resources.Style("GlassPresentationComboItem") });
         control.SelectionChanged += (_, _) => {
-            if (control.SelectedItem is ComboBoxItem { Tag: int value }) Write(key, value);
+            if (control.SelectedItem is not ComboBoxItem { Tag: int value }) return;
+            if (key == "UiShellStyle") {
+                if (_active && !_syncing) LauncherShellSession.RequestSwitch(value);
+            } else Write(key, value);
         };
-        _keys.Add(key);
+        if (key != "UiShellStyle") _keys.Add(key);
         _readers.Add(() => {
             int value = Settings.Get<int>(key);
             int index = Array.FindIndex(options, option => option.Id == value);

@@ -35,6 +35,7 @@ internal sealed class GlassMessageDialog : Grid, IGlassModalState, IGlassModalTo
     private readonly SpringMotion _motion;
     private readonly TranslateTransform _slide = new();
     private readonly ScaleTransform _scale = new();
+    private readonly TransformGroup _cardTransform;
     private readonly Button[] _buttons;
     private readonly TextBox? _input;
     private readonly TextBlock? _validation;
@@ -66,6 +67,9 @@ internal sealed class GlassMessageDialog : Grid, IGlassModalState, IGlassModalTo
     internal GlassMessageDialog(ModMain.MyMsgBoxConverter request, Action drag, Action<GlassMessageDialog> removed) {
         _request = request;
         _removed = removed;
+        UseLayoutRounding = true;
+        SnapsToDevicePixels = true;
+        TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
         if (request.Type == ModMain.MyMsgBoxType.Login) {
             request.Title = "登录 Minecraft";
             request.Button1 = "打开网页";
@@ -199,14 +203,15 @@ internal sealed class GlassMessageDialog : Grid, IGlassModalState, IGlassModalTo
             request.Button3Action = CancelDeviceLogin;
         }
 
+        _cardTransform = new TransformGroup { Children = { _scale, _slide } };
         _card = new GlassSurface { Child = content, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             CornerRadius = new CornerRadius(22), BorderThickness = new Thickness(1), BlurRadius = 30, HighlightOpacity = 0,
             Width = width, Padding = new Thickness(30, 25, 30, 23),
-            RenderTransformOrigin = new Point(.5, .5), RenderTransform = new TransformGroup { Children = { _scale, _slide } } };
+            RenderTransformOrigin = new Point(.5, .5) };
         GlassMaterial.SetDesktopBackdropEnabled(_card, false);
         _card.SetResourceReference(Border.BackgroundProperty, request.IsWarn ? "GlassPresentationWarnFill" : "GlassPresentationDialogFill");
         _card.SetResourceReference(Border.BorderBrushProperty, request.IsWarn ? "GlassPresentationWarnEdge" : "GlassPresentationDialogEdge");
-        _card.Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 36, ShadowDepth = 10,
+        _card.MaterialEffect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 36, ShadowDepth = 10,
             Direction = 270, Opacity = .22, RenderingBias = System.Windows.Media.Effects.RenderingBias.Performance,
             Color = request.IsWarn ? Color.FromRgb(90, 10, 10) : Colors.Black };
         Children.Add(_card);
@@ -318,6 +323,7 @@ internal sealed class GlassMessageDialog : Grid, IGlassModalState, IGlassModalTo
         _card.Opacity = Math.Clamp(value, 0, 1);
         _scale.ScaleX = _scale.ScaleY = .96 + .04 * value;
         _slide.Y = 20 * (1 - value);
+        _card.RenderTransform = value == 1 ? Transform.Identity : _cardTransform;
         if (value == 0 && _request.IsExited && !_removalQueued) {
             _removalQueued = true;
             Dispatcher.BeginInvoke(DispatcherPriority.Normal, new Action(() => { if (!_disposed) _removed(this); }));

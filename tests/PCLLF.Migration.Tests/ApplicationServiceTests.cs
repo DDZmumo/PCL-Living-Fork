@@ -131,17 +131,21 @@ internal static class ApplicationServiceTests {
     private static void Logout() {
         List<string> order = new(); Dictionary<string, object?>? transaction = null;
         var host = new AccountSignOutHost {
-            CancelMicrosoft = () => order.Add("cancel-ms"), CancelAuth = () => order.Add("cancel-auth"), CancelNide = () => order.Add("cancel-nide"),
-            ResetAuthInput = () => order.Add("reset-auth"), ResetNideInput = () => order.Add("reset-nide"),
+            CancelMicrosoft = () => order.Add("cancel-ms"), CancelAuth = () => order.Add("cancel-auth"),
+            ResetAuthInput = () => order.Add("reset-auth"), DeactivateExternal = () => order.Add("deactivate"),
             Save = values => { order.Add("save"); transaction = values; }
         };
         AccountSessionActions.SignOut(AccountProvider.Microsoft, host);
         Require(order.SequenceEqual(new[] { "cancel-ms", "save" }) && transaction!.Count == 7 &&
             Equals(transaction["CacheMsV2Migrated"], true) && Equals(transaction["CacheMsV2Expires"], 0L) &&
             !transaction.ContainsKey("CacheMsOAuthRefresh"), "Microsoft logout changed its atomic V2-only transaction.");
-        order.Clear(); host.Save = _ => { order.Add("save"); throw new IOException("synthetic save refusal"); };
+        order.Clear();
+        host.Save = _ => throw new Exception("External logout tried to save the shared login cache.");
+        AccountSessionActions.SignOut(AccountProvider.Auth, host);
+        Require(order.SequenceEqual(new[] { "cancel-auth", "deactivate", "reset-auth" }), "External logout did not clear the LF role.");
+        order.Clear(); host.DeactivateExternal = () => { order.Add("deactivate"); throw new IOException("synthetic save refusal"); };
         Throws<IOException>(() => AccountSessionActions.SignOut(AccountProvider.Auth, host));
-        Require(order.SequenceEqual(new[] { "cancel-auth", "save" }), "Failed logout reset input after an uncommitted save.");
+        Require(order.SequenceEqual(new[] { "cancel-auth", "deactivate" }), "Failed logout reset input after an uncommitted save.");
     }
     private sealed class ObservedTask {
         internal ApplicationTaskState State = ApplicationTaskState.Running;

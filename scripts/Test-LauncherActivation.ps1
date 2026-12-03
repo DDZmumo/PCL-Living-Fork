@@ -43,13 +43,16 @@ public static class LivingPclActivationTests {
         };
         Action<IntPtr> foreground=delegate(IntPtr hwnd) { order.Add("foreground"); };
         Action<int> pause=delegate(int ms) { if(ms!=200)throw new Exception("Retry interval changed");pauses++; };
+        if((bool)request.Invoke(null,new object[]{find,queue,foreground,pause})||order.Count!=0) throw new Exception("The official caption received LF activation.");
+        pauses=0;
+        find=delegate(string caption) { return caption=="PCL Living Fork"?new IntPtr(17):IntPtr.Zero; };
         if(!(bool)request.Invoke(null,new object[]{find,queue,foreground,pause})||String.Join(",",order)!="queue,foreground"||pauses!=0) throw new Exception("Activation ordering failed");
         order.Clear();
         find=delegate(string caption) { return pauses==2&&caption=="LivingPCL\u3000"?new IntPtr(17):IntPtr.Zero; };
         if(!(bool)request.Invoke(null,new object[]{find,queue,foreground,pause})||pauses!=2) throw new Exception("Delayed window retry failed");
         pauses=0;order.Clear();int searches=0;
         find=delegate(string caption) { searches++;return IntPtr.Zero; };
-        if((bool)request.Invoke(null,new object[]{find,queue,foreground,pause})||searches!=30||pauses!=9||order.Count!=0) throw new Exception("Missing window retries are not bounded");
+        if((bool)request.Invoke(null,new object[]{find,queue,foreground,pause})||searches!=20||pauses!=9||order.Count!=0) throw new Exception("Missing window retries are not bounded");
         find=delegate(string caption) { return new IntPtr(17); };
         queue=delegate(IntPtr hwnd,uint message) { return false; };
         if((bool)request.Invoke(null,new object[]{find,queue,foreground,pause})) throw new Exception("Failed message submission was reported as success");

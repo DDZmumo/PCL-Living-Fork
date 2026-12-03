@@ -26,12 +26,17 @@ public enum GlassBackdropStatus {
     UnsupportedPlatform,
     LayeredWindowUnsupported,
     Failed,
-    Disposed
+    Disposed,
+    Recovering,
+    EnergySaver,
+    ExperimentalDesktopBlur
 }
 
 public sealed class GlassBackdropOptions {
     public bool UseDarkTheme { get; init; }
     public bool PreferCompositionBackdrop { get; init; } = true;
+    /// <summary>Allows the experimental Windows 10 x64 Accent blur companion.</summary>
+    public bool EnableExperimentalWin10Backdrop { get; init; }
     public bool RespectSystemTransparency { get; init; } = true;
     /// <summary>
     /// Owns the main HWND region. When disabled, the caller also paints fallback
@@ -50,11 +55,11 @@ public readonly record struct GlassWindowRegion(Rect Bounds, double CornerRadius
     public void Deconstruct(out Rect bounds, out double cornerRadius) { bounds = Bounds; cornerRadius = CornerRadius; }
 }
 
-public enum GlassBackdropBackend { None, HostBackdropComposition, DwmSystemBackdrop }
+public enum GlassBackdropBackend { None, HostBackdropComposition, DwmSystemBackdrop, Win10AccentBlur }
 
 /// <summary>
-/// Owns a genuine Windows desktop backdrop. A layered WPF HWND uses a clipped native host-backdrop
-/// companion; a non-layered HWND uses the full-window DWM Desktop Acrylic fallback.
+/// Owns a Windows desktop backdrop. A layered WPF HWND uses a clipped native companion.
+/// A non-layered HWND can use full-window DWM Desktop Acrylic on Windows 11.
 /// </summary>
 public sealed class GlassWindowBackdrop : IDisposable {
     private const int DwmwaUseImmersiveDarkMode = 20;
@@ -65,12 +70,15 @@ public sealed class GlassWindowBackdrop : IDisposable {
     private const long WsExLayered = 0x00080000;
     private const int RgnOr = 2;
     private const int RegionError = 0;
+    private const int EffectPending = unchecked((int)0x8000000A);
+    private static bool SupportsDwmSystemBackdrop => OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22621);
 
     private readonly Window _window;
     private readonly GlassBackdropOptions _options;
     private readonly Brush? _originalBackground;
     private readonly HwndSourceHook _hook;
     private readonly DependencyPropertyDescriptor? _windowStateDescriptor;
+    private readonly GlassBackdropRecovery _recovery;
     private HwndSource? _source;
     private nint _handle;
     private GlassWindowRegion[] _regions = [];
@@ -78,14 +86,16 @@ public sealed class GlassWindowBackdrop : IDisposable {
     private bool _wallpaperMode;
     private bool _darkTheme;
     private bool _disposed;
-    private bool _refreshQueued;
+    private bool _refreshing;
     private bool _regionRefreshQueued;
-    private bool _usedDwmPolicy;
-    private bool _resetCompositionHost;
-    private nint _displayPowerRegistration, _monitor;
+    private bool _usedDwmBackdrop;
+    private nint _monitor;
     private bool _reserveLeftInset;
     private Color? _originalTargetBackground;
     private GlassCompositionHost? _compositionHost;
+    private GlassWin10AccentHost? _accentHost;
+    private GlassBackdropSystemState? _systemState;
+    private string _statusMessage = "Waiting for the WPF window handle.";
 
     private GlassWindowBackdrop(Window window, GlassBackdropOptions options) {
         _window = window;
@@ -93,6 +103,7 @@ public sealed class GlassWindowBackdrop : IDisposable {
         _darkTheme = options.UseDarkTheme;
         _originalBackground = window.Background;
         _hook = WindowHook;
+        _recovery = new GlassBackdropRecovery(window.Dispatcher, ApplyRefresh);
         _windowStateDescriptor = DependencyPropertyDescriptor.FromProperty(Window.WindowStateProperty, typeof(Window));
         _windowStateDescriptor?.AddValueChanged(window, OnWindowStatePropertyChanged);
         window.SourceInitialized += OnSourceInitialized;
@@ -113,18 +124,21 @@ public sealed class GlassWindowBackdrop : IDisposable {
     public GlassBackdropStatus Status { get; private set; } = GlassBackdropStatus.WaitingForHandle;
     public int LastHResult { get; private set; }
     public int LastRegionError { get; private set; }
-    public bool HasDesktopBackdrop => Status == GlassBackdropStatus.DesktopAcrylic;
-    public nint NativeBackdropHandle => _compositionHost?.Handle ?? 0;
+    public int CompositionGeneration { get; private set; }
+    /// <summary>Whether a native material is enabled. On Windows 10 this indicates acceptance of the Accent policy.</summary>
+    public bool HasDesktopBackdrop => Status is GlassBackdropStatus.DesktopAcrylic or GlassBackdropStatus.ExperimentalDesktopBlur;
+    public nint NativeBackdropHandle => _compositionHost?.Handle ?? _accentHost?.Handle ?? 0;
     public GlassBackdropBackend Backend { get; private set; }
-    public bool SupportsSeparatedRegions => Backend == GlassBackdropBackend.HostBackdropComposition;
+    public bool SupportsSeparatedRegions => Backend is GlassBackdropBackend.HostBackdropComposition or GlassBackdropBackend.Win10AccentBlur;
     public string DiagnosticMessage { get; private set; } = "Waiting for the WPF window handle.";
     public event EventHandler? StatusChanged;
+    public event EventHandler? DiagnosticChanged;
 
     public void SetWallpaperMode(bool enabled) {
         VerifyUsable();
         if (_wallpaperMode == enabled) return;
         _wallpaperMode = enabled;
-        Refresh();
+        _recovery.ApplyNow(GlassBackdropRefreshReason.WallpaperMode);
     }
 
     public void SetDarkTheme(bool enabled) {
@@ -138,7 +152,7 @@ public sealed class GlassWindowBackdrop : IDisposable {
             DwmSetWindowAttribute(_handle, DwmwaUseImmersiveDarkMode, ref dark, sizeof(int));
             return;
         }
-        Refresh();
+        _recovery.ApplyNow(GlassBackdropRefreshReason.Theme);
     }
 
     /// <summary>
@@ -183,82 +197,147 @@ public sealed class GlassWindowBackdrop : IDisposable {
 
     public void Refresh() {
         VerifyUsable();
-        GlassSystemPreferences.Refresh();
-        if (_handle == 0 || _source?.CompositionTarget is not { } target) return;
+        _recovery.ApplyNow(GlassBackdropRefreshReason.ExplicitRefresh);
+    }
 
-        if (_resetCompositionHost) {
-            _resetCompositionHost = false;
-            DisposeCompositionHost();
-        }
-
+    private void ApplyRefresh(GlassBackdropRefresh refresh) {
+        if (_handle == 0 || _source?.CompositionTarget is null) return;
         var oldStatus = Status;
         var oldBackend = Backend;
-        Backend = GlassBackdropBackend.None;
-        var highContrast = SystemParameters.HighContrast;
-        var transparency = !_options.RespectSystemTransparency || GlassSystemPreferences.TransparencyEnabled;
-        var supported = OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22621);
-        var layered = (GetExtendedStyle(_handle) & WsExLayered) != 0;
-
-        if (highContrast) SetStatus(GlassBackdropStatus.HighContrast, "Windows high contrast uses an opaque system surface.");
-        else if (!transparency) SetStatus(GlassBackdropStatus.TransparencyDisabled, "Windows transparency effects are disabled; using opaque material.");
-        else if (_wallpaperMode) SetStatus(GlassBackdropStatus.Wallpaper, "Launcher wallpaper is sampled and blurred by each GlassSurface; native backdrop is disabled.");
-        else if (!GlassMaterial.GetDesktopBackdropEnabled(_window)) SetStatus(GlassBackdropStatus.WallpaperOnly, "Desktop material is disabled; use application wallpaper or opaque surfaces.");
-        else if (!supported) SetStatus(GlassBackdropStatus.UnsupportedPlatform, "Documented Desktop Acrylic requires Windows 11 build 22621 or newer; using opaque material.");
-        else if (layered || _window.AllowsTransparency) {
-            if (_options.PreferCompositionBackdrop) {
-                try {
-                    _compositionHost ??= new GlassCompositionHost(_handle);
-                    Backend = GlassBackdropBackend.HostBackdropComposition;
-                    SetStatus(GlassBackdropStatus.DesktopAcrylic, "Native host-backdrop composition blurs the live desktop inside each rounded surface; gaps remain transparent.");
-                } catch (Exception exception) when (exception is COMException or Win32Exception or DllNotFoundException or EntryPointNotFoundException) {
-                    LastHResult = exception.HResult;
-                    SetStatus(GlassBackdropStatus.Failed, $"Native backdrop composition failed (0x{exception.HResult:X8}): {exception.Message}");
-                }
-            } else SetStatus(GlassBackdropStatus.LayeredWindowUnsupported, "A layered WPF window requires the clipped host-backdrop composition backend.");
-        } else {
-            Backend = GlassBackdropBackend.DwmSystemBackdrop;
-            SetStatus(GlassBackdropStatus.DesktopAcrylic, "Windows Desktop Acrylic is active (DWMWA_SYSTEMBACKDROP_TYPE=3); this fallback paints the full window bounds.");
-        }
-
-        var wantsDwm = Backend == GlassBackdropBackend.DwmSystemBackdrop;
-        var backdropType = wantsDwm ? DwmSystemBackdropTransientWindow : DwmSystemBackdropNone;
-        var dark = _darkTheme ? 1 : 0;
-        DwmSetWindowAttribute(_handle, DwmwaUseImmersiveDarkMode, ref dark, sizeof(int));
-        var backdropResult = supported ? DwmSetWindowAttribute(_handle, DwmwaSystemBackdropType, ref backdropType, sizeof(int)) : 0;
-        if (Status != GlassBackdropStatus.Failed) LastHResult = backdropResult;
-        if (wantsDwm && backdropResult < 0) {
-            SetStatus(GlassBackdropStatus.Failed, $"Windows rejected Desktop Acrylic (HRESULT 0x{LastHResult:X8}); using opaque material.");
-            wantsDwm = false;
+        _refreshing = true;
+        try {
+            if (refresh.Rebuild) {
+                DisposeBackdropHosts();
+                ClearDwmBackdrop();
+            }
+            GlassSystemPreferences.Refresh();
             Backend = GlassBackdropBackend.None;
-        }
+            LastHResult = 0;
+            bool usesLayeredWindow = _window.AllowsTransparency || (GetExtendedStyle(_handle) & WsExLayered) != 0;
+            bool useWin10Accent = usesLayeredWindow && _options.PreferCompositionBackdrop &&
+                _options.EnableExperimentalWin10Backdrop && GlassWin10AccentHost.IsSupported;
+            bool transparency = (!_options.RespectSystemTransparency && !useWin10Accent) || GlassSystemPreferences.TransparencyEnabled;
 
-        if (wantsDwm) {
-            // WindowStyle=None otherwise leaves NC rendering disabled and returns a flat gray result.
-            var enabled = 2; // DWMNCRP_ENABLED.
-            DwmSetWindowAttribute(_handle, 2, ref enabled, sizeof(int));
-            _usedDwmPolicy = true;
+            if (SystemParameters.HighContrast) SetStatus(GlassBackdropStatus.HighContrast, "Windows high contrast uses an opaque system surface.");
+            else if (!transparency) SetStatus(GlassBackdropStatus.TransparencyDisabled, "Windows transparency effects are disabled.");
+            else if (_wallpaperMode) SetStatus(GlassBackdropStatus.Wallpaper, "Launcher wallpaper is sampled and blurred by each GlassSurface.");
+            else if (!GlassMaterial.GetDesktopBackdropEnabled(_window)) SetStatus(GlassBackdropStatus.WallpaperOnly, "Desktop material is disabled by the launcher.");
+            else if (_systemState?.EnergySaverEnabled == true) SetStatus(GlassBackdropStatus.EnergySaver, "Windows energy saver disables desktop acrylic.");
+            else if (useWin10Accent) ApplyWin10AccentBackdrop(refresh);
+            else if (usesLayeredWindow) ApplyHostBackdrop(refresh);
+            else if (SupportsDwmSystemBackdrop) ApplyDwmBackdrop(refresh);
+            else SetStatus(GlassBackdropStatus.UnsupportedPlatform, "System Desktop Acrylic requires Windows 11 build 22621 or newer.");
+
+            if (!SupportsSeparatedRegions && Status != GlassBackdropStatus.Recovering) DisposeBackdropHosts();
+            if (Backend != GlassBackdropBackend.DwmSystemBackdrop) ClearDwmBackdrop();
+            var dark = _darkTheme ? 1 : 0;
+            DwmSetWindowAttribute(_handle, DwmwaUseImmersiveDarkMode, ref dark, sizeof(int));
+            ApplyMaterial();
+            ApplyRegions();
+        } finally {
+            _refreshing = false;
         }
-        var margins = new Margins(wantsDwm ? -1 : 0);
-        var frameResult = DwmExtendFrameIntoClientArea(_handle, ref margins);
-        if (wantsDwm && frameResult < 0) {
-            LastHResult = frameResult;
-            SetStatus(GlassBackdropStatus.Failed, $"Windows rejected client-area composition (HRESULT 0x{frameResult:X8}); using opaque material.");
+        PublishRefresh(refresh, oldStatus, oldBackend);
+    }
+
+    private void ApplyHostBackdrop(GlassBackdropRefresh refresh) {
+        if (!GlassCompositionHost.IsSupported) {
+            SetStatus(GlassBackdropStatus.UnsupportedPlatform, "The host-backdrop brush requires Windows 11 build 22000 or newer.");
+            return;
+        }
+        if (!_options.PreferCompositionBackdrop) {
+            SetStatus(GlassBackdropStatus.LayeredWindowUnsupported, "A layered WPF window requires the clipped host-backdrop composition backend.");
+            return;
+        }
+        try {
+            if (_compositionHost is null) {
+                CompositionGeneration++;
+                _compositionHost = new GlassCompositionHost(_handle);
+            }
+            string effect = _compositionHost.EnsureEffectReady();
+            bool ready = _compositionHost.HasBlurredEffectBrush;
+            if (ready) {
+                Backend = GlassBackdropBackend.HostBackdropComposition;
+                SetStatus(GlassBackdropStatus.DesktopAcrylic, $"Native host-backdrop composition is ready ({effect}).");
+            } else {
+                SetStatus(GlassBackdropStatus.Recovering, $"The desktop blur effect is compiling ({effect}).");
+            }
+            // Keep the visual connected while DWM compiles the brush under the fallback surface.
+            SyncCompositionHost(_compositionHost);
+            if (!ready) SetFailure(refresh, EffectPending, _statusMessage, retryable: true);
+        } catch (Exception error) when (GlassBackdropRecovery.IsNativeFailure(error)) {
+            DisposeBackdropHosts();
             Backend = GlassBackdropBackend.None;
-            backdropType = DwmSystemBackdropNone;
-            DwmSetWindowAttribute(_handle, DwmwaSystemBackdropType, ref backdropType, sizeof(int));
+            int result = GlassBackdropRecovery.GetHResult(error);
+            SetFailure(refresh, result, $"Native backdrop composition failed: {error.Message}", GlassBackdropRecovery.CanRetryFailure(error));
         }
+    }
 
-        var hasTransparentMaterial = Status is GlassBackdropStatus.DesktopAcrylic or GlassBackdropStatus.Wallpaper;
-        var fallback = highContrast ? SystemColors.WindowColor : _darkTheme ? _options.DarkFallbackColor : _options.LightFallbackColor;
+    private void ApplyWin10AccentBackdrop(GlassBackdropRefresh refresh) {
+        try {
+            if (_accentHost is null) {
+                CompositionGeneration++;
+                _accentHost = new GlassWin10AccentHost(_handle);
+            }
+            Backend = GlassBackdropBackend.Win10AccentBlur;
+            SetStatus(GlassBackdropStatus.ExperimentalDesktopBlur,
+                "Windows accepted the experimental Accent blur policy. Visible blur depends on desktop composition.");
+            SyncWin10AccentHost(_accentHost);
+        } catch (Exception error) when (GlassBackdropRecovery.IsNativeFailure(error)) {
+            DisposeBackdropHosts();
+            Backend = GlassBackdropBackend.None;
+            LastHResult = GlassBackdropRecovery.GetHResult(error);
+            if (error is DllNotFoundException or EntryPointNotFoundException)
+                SetStatus(GlassBackdropStatus.UnsupportedPlatform, "Windows does not expose the experimental Accent blur API.");
+            else SetFailure(refresh, LastHResult, $"Experimental Accent blur failed: {error.Message}", GlassBackdropRecovery.CanRetryFailure(error));
+        }
+    }
+
+    private void ApplyDwmBackdrop(GlassBackdropRefresh refresh) {
+        if (refresh.Rebuild || !_usedDwmBackdrop) CompositionGeneration++;
+        var backdropType = DwmSystemBackdropTransientWindow;
+        int result = DwmSetWindowAttribute(_handle, DwmwaSystemBackdropType, ref backdropType, sizeof(int));
+        if (result < 0) {
+            SetFailure(refresh, result, "Windows rejected Desktop Acrylic.", GlassBackdropRecovery.CanRetryFailure(result));
+            return;
+        }
+        _usedDwmBackdrop = true;
+
+        // WindowStyle=None leaves non-client rendering disabled and produces a flat gray result.
+        var enabled = 2; // DWMNCRP_ENABLED.
+        result = DwmSetWindowAttribute(_handle, 2, ref enabled, sizeof(int));
+        if (result >= 0) {
+            var margins = new Margins(-1);
+            result = DwmExtendFrameIntoClientArea(_handle, ref margins);
+        }
+        if (result < 0) {
+            SetFailure(refresh, result, "Windows rejected client-area composition.", GlassBackdropRecovery.CanRetryFailure(result));
+            return;
+        }
+        Backend = GlassBackdropBackend.DwmSystemBackdrop;
+        SetStatus(GlassBackdropStatus.DesktopAcrylic, "Windows Desktop Acrylic paints the full window bounds.");
+    }
+
+    private void ClearDwmBackdrop() {
+        if (!_usedDwmBackdrop) return;
+        _usedDwmBackdrop = false;
+        var none = DwmSystemBackdropNone;
+        DwmSetWindowAttribute(_handle, DwmwaSystemBackdropType, ref none, sizeof(int));
+        var margins = new Margins(0);
+        DwmExtendFrameIntoClientArea(_handle, ref margins);
+        var automatic = 0; // DWMNCRP_USEWINDOWSTYLE.
+        DwmSetWindowAttribute(_handle, 2, ref automatic, sizeof(int));
+    }
+
+    private void ApplyMaterial() {
+        var hasTransparentMaterial = HasDesktopBackdrop || Status == GlassBackdropStatus.Wallpaper;
+        var fallback = SystemParameters.HighContrast ? SystemColors.WindowColor : _darkTheme ? _options.DarkFallbackColor : _options.LightFallbackColor;
         // An external region/mask owner supplies its own opaque fallback surfaces.
         // A window-wide background would bypass that mask and fill its transparent gap.
         var transparentWindow = hasTransparentMaterial || !_options.ManageWindowRegion;
-        target.BackgroundColor = transparentWindow ? Colors.Transparent : fallback;
+        if (_source?.CompositionTarget is { } target) target.BackgroundColor = transparentWindow ? Colors.Transparent : fallback;
         _window.SetCurrentValue(Window.BackgroundProperty, transparentWindow ? Brushes.Transparent : new SolidColorBrush(fallback));
         GlassMaterial.SetIsEnabled(_window, hasTransparentMaterial);
-        ApplyRegions();
-        SyncCompositionHost();
-        if (oldStatus != Status || oldBackend != Backend) StatusChanged?.Invoke(this, EventArgs.Empty);
     }
 
     public void Dispose() {
@@ -272,16 +351,12 @@ public sealed class GlassWindowBackdrop : IDisposable {
         _windowStateDescriptor?.RemoveValueChanged(_window, OnWindowStatePropertyChanged);
         SystemParameters.StaticPropertyChanged -= OnSystemParameterChanged;
         SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
+        _recovery.Dispose();
         _source?.RemoveHook(_hook);
-        GlassCompositionHost.UnwatchDisplayPower(_displayPowerRegistration);
-        _displayPowerRegistration = 0;
-        DisposeCompositionHost();
+        _systemState?.Dispose();
+        DisposeBackdropHosts();
         if (_handle != 0 && IsWindow(_handle)) {
-            var none = DwmSystemBackdropNone;
-            DwmSetWindowAttribute(_handle, DwmwaSystemBackdropType, ref none, sizeof(int));
-            var margins = new Margins(0);
-            DwmExtendFrameIntoClientArea(_handle, ref margins);
-            if (_usedDwmPolicy) { var automatic = 0; DwmSetWindowAttribute(_handle, 2, ref automatic, sizeof(int)); }
+            ClearDwmBackdrop();
             if (_options.ManageWindowRegion) SetWindowRgn(_handle, 0, true);
             if (_source?.CompositionTarget is { } target && _originalTargetBackground is { } original) target.BackgroundColor = original;
         }
@@ -291,6 +366,7 @@ public sealed class GlassWindowBackdrop : IDisposable {
         _handle = 0;
         Backend = GlassBackdropBackend.None;
         SetStatus(GlassBackdropStatus.Disposed, "Backdrop controller disposed.");
+        DiagnosticMessage = _statusMessage;
         StatusChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -301,7 +377,24 @@ public sealed class GlassWindowBackdrop : IDisposable {
 
     private void SetStatus(GlassBackdropStatus status, string message) {
         Status = status;
-        DiagnosticMessage = message;
+        _statusMessage = message;
+    }
+
+    private void SetFailure(GlassBackdropRefresh refresh, int hResult, string message, bool retryable) {
+        LastHResult = hResult;
+        bool retrying = retryable && _recovery.Retry(refresh);
+        SetStatus(retrying ? GlassBackdropStatus.Recovering : GlassBackdropStatus.Failed,
+            retrying || !retryable ? message : $"{message} Recovery attempts exhausted.");
+    }
+
+    private void PublishRefresh(GlassBackdropRefresh refresh, GlassBackdropStatus oldStatus, GlassBackdropBackend oldBackend) {
+        string saver = _systemState?.EnergySaverEnabled == true ? "on" : "off";
+        string diagnostic = $"{_statusMessage} [reason={refresh.Reasons}, generation={CompositionGeneration}, attempt={refresh.Attempt + 1}, " +
+            $"HRESULT=0x{LastHResult:X8}, power={_systemState?.PowerSource ?? "unknown"}, energySaver={saver}]";
+        bool diagnosticChanged = DiagnosticMessage != diagnostic;
+        DiagnosticMessage = diagnostic;
+        if (oldStatus != Status || oldBackend != Backend) StatusChanged?.Invoke(this, EventArgs.Empty);
+        if (diagnosticChanged && !_disposed) DiagnosticChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private void OnSourceInitialized(object? sender, EventArgs args) {
@@ -311,11 +404,11 @@ public sealed class GlassWindowBackdrop : IDisposable {
     private void InitializeSource(HwndSource source) {
         _source = source;
         _handle = source.Handle;
-        _displayPowerRegistration = GlassCompositionHost.WatchDisplayPower(_handle);
         _monitor = GlassCompositionHost.MonitorFromWindow(_handle, 2);
         _originalTargetBackground = source.CompositionTarget?.BackgroundColor;
         source.AddHook(_hook);
-        Refresh();
+        _systemState = new GlassBackdropSystemState(_handle);
+        _recovery.ApplyNow(GlassBackdropRefreshReason.WindowInitialized);
     }
 
     private void OnClosed(object? sender, EventArgs args) => Dispose();
@@ -324,68 +417,82 @@ public sealed class GlassWindowBackdrop : IDisposable {
     // Window.StateChanged/IsIconic can lag the DP during foreground taskbar minimize animation.
     private void OnWindowStatePropertyChanged(object? sender, EventArgs args) => SyncCompositionHost();
     private void SyncCompositionHost() {
-        if (_disposed) return;
-        UseCompositionHost(host => host.SyncBounds(
-            () => !_disposed && Presence > .001 && Backend == GlassBackdropBackend.HostBackdropComposition && _window.IsVisible && _window.WindowState != WindowState.Minimized,
+        if (_disposed || _refreshing || (_compositionHost is null && _accentHost is null)) return;
+        try {
+            if (_compositionHost is { } host) SyncCompositionHost(host);
+            if (_accentHost is { } accentHost) SyncWin10AccentHost(accentHost);
+        } catch (Exception error) when (GlassBackdropRecovery.IsNativeFailure(error)) {
+            // A compositor failure can happen while processing resize and window-position notifications.
+            var oldStatus = Status;
+            var oldBackend = Backend;
+            DisposeBackdropHosts();
+            Backend = GlassBackdropBackend.None;
+            LastHResult = GlassBackdropRecovery.GetHResult(error);
+            bool retryable = GlassBackdropRecovery.CanRetryFailure(error);
+            SetStatus(retryable ? GlassBackdropStatus.Recovering : GlassBackdropStatus.Failed,
+                $"Desktop composition became unavailable: {error.Message}");
+            if (retryable && oldStatus != GlassBackdropStatus.Recovering)
+                _recovery.Request(GlassBackdropRefreshReason.CompositionFailure);
+            if (!retryable) _recovery.CancelRetry();
+            ApplyMaterial();
+            PublishRefresh(new GlassBackdropRefresh(GlassBackdropRefreshReason.CompositionFailure, 0), oldStatus, oldBackend);
+        }
+    }
+
+    private void SyncCompositionHost(GlassCompositionHost host) {
+        host.SyncBounds(
+            () => !_disposed && Presence > .001 && (Backend == GlassBackdropBackend.HostBackdropComposition || Status == GlassBackdropStatus.Recovering) &&
+                _window.IsVisible && _window.WindowState != WindowState.Minimized,
             pixels => {
                 if (_source?.CompositionTarget is not { } target) return;
                 Matrix toDevice = target.TransformToDevice;
-                Size clientSize = new(pixels.Width / toDevice.M11, pixels.Height / toDevice.M22);
-                IReadOnlyList<GlassWindowRegion>? regions = _options.RegionsForClientSize?.Invoke(clientSize);
-                IReadOnlyList<GlassWindowRegion> shown = regions is { Count: > 0 } ? regions : _regions;
+                IReadOnlyList<GlassWindowRegion> shown = ResolveNativeRegions(pixels, toDevice);
                 double presence = Presence;
                 host.SetRegions(presence >= .999 ? shown : shown.Select(region => region with { Opacity = region.Opacity * presence }).ToArray(), toDevice);
-            }, reserveLeftInset: _reserveLeftInset));
+            }, reserveLeftInset: _reserveLeftInset);
     }
 
-    private void UseCompositionHost(Action<GlassCompositionHost> operation) {
-        if (_compositionHost is not { } host) return;
-        try { operation(host); }
-        catch (Exception exception) when (exception is COMException or Win32Exception) {
-            // Device loss or region allocation failure must never escape a native window hook.
-            DisposeCompositionHost();
-            Backend = GlassBackdropBackend.None;
-            LastHResult = exception.HResult;
-            SetStatus(GlassBackdropStatus.Failed, $"Desktop composition became unavailable (0x{exception.HResult:X8}); using opaque material.");
-            var fallback = SystemParameters.HighContrast ? SystemColors.WindowColor : _darkTheme ? _options.DarkFallbackColor : _options.LightFallbackColor;
-            if (_source?.CompositionTarget is { } target) target.BackgroundColor = _options.ManageWindowRegion ? fallback : Colors.Transparent;
-            _window.SetCurrentValue(Window.BackgroundProperty, _options.ManageWindowRegion ? new SolidColorBrush(fallback) : Brushes.Transparent);
-            GlassMaterial.SetIsEnabled(_window, false);
-            StatusChanged?.Invoke(this, EventArgs.Empty);
-        }
+    private void SyncWin10AccentHost(GlassWin10AccentHost host) {
+        if (_source?.CompositionTarget is not { } target) return;
+        Matrix toDevice = target.TransformToDevice;
+        host.SyncBounds(
+            () => !_disposed && Backend == GlassBackdropBackend.Win10AccentBlur && _window.IsVisible &&
+                _window.WindowState != WindowState.Minimized,
+            pixels => ResolveNativeRegions(pixels, toDevice), toDevice, Presence);
     }
-    private void DisposeCompositionHost() {
+
+    private IReadOnlyList<GlassWindowRegion> ResolveNativeRegions(Size pixels, Matrix toDevice) {
+        Size clientSize = new(pixels.Width / toDevice.M11, pixels.Height / toDevice.M22);
+        IReadOnlyList<GlassWindowRegion>? regions = _options.RegionsForClientSize?.Invoke(clientSize);
+        return regions is { Count: > 0 } ? regions : _regions;
+    }
+
+    private void DisposeBackdropHosts() {
         var host = _compositionHost;
         _compositionHost = null;
         host?.Dispose();
+        var accentHost = _accentHost;
+        _accentHost = null;
+        accentHost?.Dispose();
     }
-    private void OnSystemParameterChanged(object? sender, PropertyChangedEventArgs args) => QueueRefresh();
-    private void OnUserPreferenceChanged(object sender, UserPreferenceChangedEventArgs args) => QueueRefresh();
-
-    private void QueueRefresh() {
-        if (_disposed || _refreshQueued || _window.Dispatcher.HasShutdownStarted) return;
-        _refreshQueued = true;
-        _window.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() => {
-            _refreshQueued = false;
-            if (!_disposed) Refresh();
-        }));
+    private void OnSystemParameterChanged(object? sender, PropertyChangedEventArgs args) {
+        if (args.PropertyName == nameof(SystemParameters.HighContrast))
+            _recovery.Request(GlassBackdropRefreshReason.SystemPreferences);
     }
+    private void OnUserPreferenceChanged(object sender, UserPreferenceChangedEventArgs args) =>
+        _recovery.Request(GlassBackdropRefreshReason.SystemPreferences);
 
     private nint WindowHook(nint hwnd, int message, nint wParam, nint lParam, ref bool handled) {
         // Never consume input, resize, or DPI messages owned by the shell.
-        bool changedOutput = false;
+        var reason = _systemState?.ReadNotification(message, wParam, lParam) ?? GlassBackdropRefreshReason.None;
         if (message == 0x0047) {
             nint monitor = GlassCompositionHost.MonitorFromWindow(hwnd, 2);
-            changedOutput = monitor != 0 && _monitor != monitor;
+            if (monitor != 0 && _monitor != monitor) reason |= GlassBackdropRefreshReason.Monitor;
             if (monitor != 0) _monitor = monitor;
         }
-        if (changedOutput || GlassCompositionHost.IsResetNotification(message, wParam, lParam)) {
-            // Rebuild off the native callback and coalesce notifications in the same burst.
-            _resetCompositionHost = true;
-            QueueRefresh();
-        }
-        else if (message is 0x031A or 0x001A) QueueRefresh(); // Theme, settings.
-        else if (message is 0x02E0 or 0x0005) { // DPI changed / size.
+        if (message is 0x031A or 0x001A) reason |= GlassBackdropRefreshReason.SystemPreferences; // Theme, settings.
+        _recovery.Request(reason);
+        if (message is 0x02E0 or 0x0005) { // DPI changed / size.
             _appliedRegions = null;
             QueueRegionRefresh();
         }

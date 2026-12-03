@@ -9,9 +9,14 @@ using System.Windows.Media;
 
 namespace PCLLF.Wpf.Motion;
 
-/// <summary>Windows accessibility settings used by every native spring and press effect.</summary>
+/// <summary>
+/// Windows accessibility settings used by every native spring and press effect, plus the launcher's own performance
+/// mode (<see cref="Suppressed"/>), which turns motion off as Windows' "animation effects" switch would.
+/// </summary>
 public static class MotionPreferences {
-    public static bool AllowsAnimation => SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast;
+    /// <summary>Set by the launcher's performance mode: no motion while true.</summary>
+    public static bool Suppressed { get; set; }
+    public static bool AllowsAnimation => !Suppressed && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast;
 }
 
 /// <summary>

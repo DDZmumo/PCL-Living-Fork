@@ -223,7 +223,8 @@ public sealed partial class LegacyCrashAnalyzer<TInstance, TChanges> : ILegacyCr
                     TargetType = AnalyzeFileType.MinecraftLog;
                     DirectFile = LogFile;
                 }
-                else if (MatchName == "启动器日志.txt" || MatchName == "PCL2 启动器日志.txt" || MatchName == "PCL 启动器日志.txt" || MatchName == "log1.txt")
+                else if (MatchName == "启动器日志.txt" || MatchName == "PCL2 启动器日志.txt" || MatchName == "PCL 启动器日志.txt" ||
+                    MatchName == "log1.txt" || string.Equals(MatchName, LauncherRuntimePaths.LatestLogName, StringComparison.OrdinalIgnoreCase))
                 {
                     if (LogFile.Value.Any(s => s.Contains("以下为游戏输出的最后一段内容")))
                     {
@@ -332,7 +333,8 @@ public sealed partial class LegacyCrashAnalyzer<TInstance, TChanges> : ILegacyCr
                                     Logger.Info($"输出报告：{SelectedFile.Key}，作为 Minecraft 或启动器日志");
                                 }
                                 // 选择一份最佳的来自启动器的游戏日志
-                                foreach (string FileName in new[] { "rawoutput.log", "启动器日志.txt", "log1.txt", "游戏崩溃前的输出.txt", "PCL2 启动器日志.txt", "PCL 启动器日志.txt" })
+                                foreach (string FileName in new[] { "rawoutput.log", "启动器日志.txt", LauncherRuntimePaths.LatestLogName.ToLowerInvariant(),
+                                    "log1.txt", "游戏崩溃前的输出.txt", "PCL2 启动器日志.txt", "PCL 启动器日志.txt" })
                                 {
                                     if (!FileNameDict.ContainsKey(FileName))
                                         continue;
@@ -1193,7 +1195,9 @@ public sealed partial class LegacyCrashAnalyzer<TInstance, TChanges> : ILegacyCr
                         foreach (string output in OutputFiles) {
                             string name = PathUtils.GetLastPart(output); Encoding? encoding = null;
                             switch (name) {
+                                case LauncherRuntimePaths.LatestLaunchScriptName:
                                 case "LatestLaunch.bat": name = "启动脚本.bat"; break;
+                                case LauncherRuntimePaths.LatestLogName:
                                 case "Log1.txt": name = "PCL 启动器日志.txt"; encoding = Encoding.UTF8; break;
                                 case "RawOutput.log": name = "游戏崩溃前的输出.txt"; encoding = Encoding.UTF8; break;
                             }

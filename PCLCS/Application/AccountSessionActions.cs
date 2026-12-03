@@ -6,8 +6,7 @@ namespace PCLCS.Applications;
 // Existing logout transaction extracted from presentation/Accounts/LegacyLoggedInPages.cs
 // at 74031b6da49d6efa0cfe453f41285ee1b2b3b333. Retains the inherited root LICENCE.
 public sealed class AccountSignOutHost {
-    public Action CancelMicrosoft = null!, CancelAuth = null!, CancelNide = null!;
-    public Action ResetAuthInput = null!, ResetNideInput = null!;
+    public Action CancelMicrosoft = null!, CancelAuth = null!, ResetAuthInput = null!, DeactivateExternal = null!;
     public Action<Dictionary<string, object?>> Save = null!;
 }
 
@@ -24,12 +23,8 @@ public static class AccountSessionActions {
                 break;
             case AccountProvider.Auth:
                 host.CancelAuth();
-                host.Save(new Dictionary<string, object?> { ["CacheAuthAccess"] = "", ["CacheAuthUuid"] = "", ["CacheAuthName"] = "" });
+                host.DeactivateExternal();
                 host.ResetAuthInput();
-                break;
-            case AccountProvider.Nide:
-                host.CancelNide(); host.Save(new Dictionary<string, object?> { ["CacheNideAccess"] = "" });
-                host.ResetNideInput();
                 break;
             default: throw new ArgumentOutOfRangeException(nameof(provider));
         }

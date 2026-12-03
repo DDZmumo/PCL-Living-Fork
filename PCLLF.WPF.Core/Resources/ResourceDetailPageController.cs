@@ -29,6 +29,7 @@ public sealed partial class ResourceDetailPageController<TProject, TVersion, TCa
     public TProject Project = null!;
     public string? TargetVersion, VersionFilter;
     public ModLoaders TargetLoaders;
+    public ModLoaders LoaderFilter { get; private set; }
     public bool GroupedDrop, GroupedOld;
     private bool firstInit = true;
     public ResourceDetailPageController(ResourceDetailPageHost<TProject, TVersion, TCard, TResourceItem> host, ResourceDetailDownloadHost<TLoader, TNetFile, TVersion, TInstance> download, DownloadPageAnimationHost<TAnimation> animation) { this.host = host; this.download = download; this.animation = animation; }
@@ -66,32 +67,61 @@ public sealed partial class ResourceDetailPageController<TProject, TVersion, TCa
             filters = results.SelectMany(file => file.GameVersions).Select(version => GetGroupedVersionName(version, GroupedDrop, GroupedOld)).Distinct().OrderByDescending(value => value, Comparer<string>.Create((x, y) => McUtils.CompareVersion(x, y))).ToList();
             if (filters.Count < 9) break;
         }
-        ResourceDetailPageView view = host.View(); view.Filter.Children.Clear();
-        if (filters.Count < 2) { view.FilterCard.Visibility = Visibility.Collapsed; VersionFilter = null; }
-        else {
-            view.FilterCard.Visibility = Visibility.Visible; filters.Insert(0, "全部");
-            foreach (string version in filters) view.Filter.Children.Add(host.FilterButton(version, value => { VersionFilter = Same(value, "全部") ? null : value; UpdateFilterResult(); }));
-            FrameworkElement? selected = null;
-            if (!Same(TargetVersion, "")) {
-                TVersion? file = results.FirstOrDefault(value => value.GameVersions.Contains(TargetVersion!));
-                if (file is not null) {
-                    string target = GetGroupedVersionName(TargetVersion, GroupedDrop, GroupedOld);
-                    foreach (FrameworkElement button in view.Filter.Children) if (Same(host.FilterText(button), target)) { selected = button; break; }
-                }
+        ResourceDetailPageView view = host.View();
+        view.Filter.Children.Clear();
+        view.LoaderFilter.Children.Clear();
+        VersionFilter = null;
+        LoaderFilter = ModLoaders.None;
+        if (filters.Count > 1) {
+            if (!string.IsNullOrEmpty(TargetVersion) && results.Any(file => file.GameVersions.Contains(TargetVersion)))
+                VersionFilter = GetGroupedVersionName(TargetVersion, GroupedDrop, GroupedOld);
+            foreach (string? version in filters.Prepend(null)) {
+                var button = host.FilterButton(version ?? "全部", false, () => {
+                    VersionFilter = version;
+                    UpdateFilterResult();
+                });
+                view.Filter.Children.Add(button);
+                if (version == VersionFilter) host.FilterChecked(button, true);
             }
-            selected ??= (FrameworkElement)view.Filter.Children[0]; host.FilterChecked(selected, true);
         }
+
+        var loaders = results.Where(file => file.ResourceType == ResourceTypes.Mod)
+            .SelectMany(file => file.ModLoaders.Flags()).Distinct()
+            .OrderBy(loader => loader.ToString(), StringComparer.Ordinal).ToArray();
+        if (loaders.Contains(TargetLoaders)) LoaderFilter = TargetLoaders;
+        if (loaders.Length > 0) {
+            foreach (ModLoaders loader in loaders.Prepend(ModLoaders.None)) {
+                var button = host.FilterButton(loader == ModLoaders.None ? "全部加载器" : loader.ToString(), true, () => {
+                    LoaderFilter = loader;
+                    UpdateFilterResult();
+                });
+                view.LoaderFilter.Children.Add(button);
+                if (loader == LoaderFilter) host.FilterChecked(button, true);
+            }
+        }
+        view.Filter.Visibility = view.Filter.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        view.LoaderFilter.Visibility = view.LoaderFilter.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        view.FilterCard.Visibility = view.Filter.Children.Count > 0 || view.LoaderFilter.Children.Count > 0
+            ? Visibility.Visible : Visibility.Collapsed;
         UpdateFilterResult();
     }
     public void UpdateFilterResult() {
         List<TVersion> results = GetResults();
-        string targetCard = !Same(TargetVersion, "") || TargetLoaders != ModLoaders.None ? (TargetLoaders != ModLoaders.None ? TargetLoaders + " " : "") + TargetVersion + "（所选版本）" : "";
+        bool groupByLoader = LoaderFilter != ModLoaders.None || Project.ModLoaders.Flags().Skip(1).Any() ||
+            results.Where(file => file.ResourceType == ResourceTypes.Mod)
+                .SelectMany(file => file.ModLoaders.Flags()).Distinct().Skip(1).Any();
+        if (LoaderFilter != ModLoaders.None)
+            results = results.Where(file => file.ResourceType == ResourceTypes.Mod && (file.ModLoaders & LoaderFilter) != 0).ToList();
+        bool showTarget = (LoaderFilter == ModLoaders.None || TargetLoaders == ModLoaders.None || TargetLoaders == LoaderFilter) &&
+            (!Same(TargetVersion, "") || TargetLoaders != ModLoaders.None);
+        string targetCard = showTarget ? (TargetLoaders != ModLoaders.None ? TargetLoaders + " " : "") + TargetVersion + "（所选版本）" : "";
         SortedDictionary<string, List<TVersion>> groups = new(new ResourceFileCardSorter(targetCard)) { ["其他"] = new() };
         foreach (TVersion version in results) foreach (string gameVersion in version.GameVersions) {
             if (VersionFilter is not null && !Same(GetGroupedVersionName(gameVersion, GroupedDrop, GroupedOld), VersionFilter)) continue;
             string name = GetGroupedVersionName(gameVersion, false, false);
             List<string> loaders = new();
-            if (Project.ModLoaders.Flags().Count() > 1 && version.ResourceType == ResourceTypes.Mod && McVersion.IsStandardFormat(name)) loaders.AddRange(version.ModLoaders.Flags().Select(value => value + " "));
+            if (groupByLoader && version.ResourceType == ResourceTypes.Mod && McVersion.IsStandardFormat(name))
+                loaders.AddRange(version.ModLoaders.Flags().Where(value => LoaderFilter == ModLoaders.None || value == LoaderFilter).Select(value => value + " "));
             if (!loaders.Any()) loaders.Add("");
             foreach (string loader in loaders) {
                 string card = loader + name; if (!groups.ContainsKey(card)) groups.Add(card, new());
@@ -147,7 +177,7 @@ public sealed partial class ResourceDetailPageController<TProject, TVersion, TCa
         animation.SetDisabled(checked(animation.Disabled() + 1)); Project = (TProject)host.Argument(0)!; ResourceDetailPageView view = host.View(); view.ScrollHome();
         if (firstInit) firstInit = false; else host.Restart(true);
         if (ResourceItem is not null) view.Intro.Children.Remove(ResourceItem);
-        ResourceItem = host.Header(Project); host.HeaderInteractive(ResourceItem, false); ResourceItem.Margin = new Thickness(0, 0, 0, 8); view.Intro.Children.Insert(0, ResourceItem);
+        ResourceItem = host.Header(Project); host.HeaderInteractive(ResourceItem, false); ResourceItem.Margin = host.HeaderMargin; view.Intro.Children.Insert(0, ResourceItem);
         view.WebText("转到 " + Project.Platform); view.Wiki.Visibility = Project.WikiId == 0 ? Visibility.Collapsed : Visibility.Visible;
         animation.SetDisabled(checked(animation.Disabled() - 1));
     }

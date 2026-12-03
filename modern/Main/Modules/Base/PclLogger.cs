@@ -3,11 +3,18 @@ using System.Threading;
 using MeloongCore;
 using MeloongCore.Extensions;
 using Microsoft.VisualBasic;
+using PCLCS;
 
 namespace PCL
 {
     public class PclLogger : FileLogger
     {
+        public override void Init()
+        {
+            logFolder = LauncherRuntimePaths.DataFolder(Paths.Base);
+            fileNamePrefix = LauncherRuntimePaths.LogFilePrefix;
+            base.Init();
+        }
 
         /// <inheritdoc/>
         public override string Format(string Text, LogLevel Level, string FilePath, Exception Ex)

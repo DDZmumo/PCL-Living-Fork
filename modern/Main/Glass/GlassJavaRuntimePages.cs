@@ -242,16 +242,9 @@ internal sealed class GlassJavaManagementPage : GlassJavaRuntimePage
         Grid.SetColumn(actions, 2);
         header.Children.Add(actions);
         body.Children.Add(header);
-        var input = new Grid();
-        _filter = new TextBox { Height = 36, Style = Theme.Style("GlassPresentationTextBox") };
+        _filter = new TextBox { Height = 36 };
+        var input = new GlassSearchField(_filter, "筛选本机 Java 的版本、发行版、架构或路径", Refresh);
         AutomationProperties.SetName(_filter, "筛选本机 Java");
-        var prompt = Theme.Note("筛选本机 Java 的版本、发行版、架构或路径", 13);
-        prompt.IsHitTestVisible = false;
-        prompt.VerticalAlignment = VerticalAlignment.Center;
-        prompt.Margin = new Thickness(12, 0, 0, 0);
-        input.Children.Add(_filter);
-        input.Children.Add(prompt);
-        GlassPageResources.BindTextPlaceholder(_filter, prompt);
         _filter.TextChanged += (_, _) => Refresh();
         body.Children.Add(input);
         _status = Theme.Note("", 13);

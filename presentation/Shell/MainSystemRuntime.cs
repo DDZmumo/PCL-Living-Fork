@@ -1,7 +1,7 @@
 using System;
 using System.Globalization;
+using System.IO;
 using System.Runtime.InteropServices;
-using System.Threading;
 using MeloongCore;
 using Microsoft.VisualBasic.CompilerServices;
 using PCLCS;
@@ -43,20 +43,21 @@ public sealed class MainTaskTempHost {
 
 public sealed class MainTaskTempRuntime {
     private readonly MainTaskTempHost host;
-    // Keep LF's single-run flags and waiting boundary; no unrelated concurrency redesign.
-    private bool cleared, clearing;
+    private readonly object clearGate = new();
+    private bool cleared;
+    private string FallbackFolder => Path.Combine(LauncherRuntimePaths.SystemFolder(host.OsDrive()), "TaskTemp");
     public MainTaskTempRuntime(MainTaskTempHost host) { this.host = host; }
     public void TryClear() {
-        if (!cleared) {
-            cleared = true; clearing = true;
+        lock (clearGate) {
+            if (cleared) return;
+            cleared = true;
             try {
                 Logger.Info("开始清理任务缓存文件夹");
-                DirectoryUtils.Delete($"{host.OsDrive()}ProgramData\\PCL\\TaskTemp\\");
-                DirectoryUtils.Delete($"{host.TempPath()}TaskTemp\\");
+                DirectoryUtils.Delete(FallbackFolder);
+                DirectoryUtils.Delete(Path.Combine(host.TempPath(), "TaskTemp"));
                 Logger.Info("已清理任务缓存文件夹");
             } catch (Exception ex) { Logger.Warn(ex, "清理任务缓存文件夹失败"); }
-            finally { clearing = false; }
-        } else if (clearing) { while (clearing) Thread.Sleep(1); }
+        }
     }
     public string Request(bool requireNonSpace = false) {
         TryClear();
@@ -67,7 +68,7 @@ public sealed class MainTaskTempRuntime {
                 DirectoryUtils.Create(folder); host.CheckPermissionWithException(folder); return folder;
             }
         } catch { }
-        folder = $"{host.OsDrive()}ProgramData\\PCL\\TaskTemp\\{host.NewUuid()}-{host.RandomInteger(0, 1000000)}\\";
+        folder = PathUtils.AddSlashSuffix(Path.Combine(FallbackFolder, $"{host.NewUuid()}-{host.RandomInteger(0, 1000000)}"));
         DirectoryUtils.Create(folder);
         _ = host.CheckPermission(folder); // Original fallback deliberately does not throw on a false result.
         return folder;
@@ -92,14 +93,14 @@ public sealed class MainFeedbackRuntime {
         try { Info(); } catch (Exception error) { ProjectData.SetProjectError(error); }
         bool openLog;
         try {
-            openLog = forceOpenLog || showMsgbox && host.Message("若你在汇报一个 Bug，请点击 打开文件夹 按钮，并上传 Log(1~5).txt 中包含错误信息的文件。\r\n游戏崩溃一般与启动器无关，请不要因为游戏崩溃而提交反馈。", "反馈提交提醒", "打开文件夹", "不需要") == 1;
+            openLog = forceOpenLog || showMsgbox && host.Message("若你在汇报一个 Bug，请点击 打开文件夹 按钮，并上传 LF_log1.txt 至 LF_log5.txt 中包含错误信息的文件。\r\n游戏崩溃一般与启动器无关，请不要因为游戏崩溃而提交反馈。", "反馈提交提醒", "打开文件夹", "不需要") == 1;
         } catch (Exception error) {
             ProjectData.SetProjectError(error);
             // VB Resume Next after a failing If condition enters its first body statement.
             // Verified by the separate original-language fault sample; do not skip the log action.
             openLog = true;
         }
-        try { if (openLog) host.Explorer(host.BasePath() + "PCL\\Log1.txt"); } catch (Exception error) { ProjectData.SetProjectError(error); }
+        try { if (openLog) host.Explorer(LauncherRuntimePaths.LogFile(host.BasePath())); } catch (Exception error) { ProjectData.SetProjectError(error); }
         try { host.Website(host.IssuesUrl()); } catch (Exception error) { ProjectData.SetProjectError(error); }
     }
     public void Info() {

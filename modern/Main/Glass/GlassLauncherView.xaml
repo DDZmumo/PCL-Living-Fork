@@ -29,16 +29,14 @@
                 </DataTrigger>
             </Style.Triggers>
         </Style>
-        <Style x:Key="GlassAccountDeckContent" TargetType="Grid">
+        <Style x:Key="GlassAccountDeckCard" TargetType="glass:GlassSurface">
             <Style.Triggers>
-                <MultiDataTrigger>
-                    <MultiDataTrigger.Conditions>
-                        <Condition Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="True" />
-                        <Condition Binding="{Binding Path=(glass:GlassMaterial.WallpaperSource), RelativeSource={RelativeSource Self}}" Value="{x:Null}" />
-                        <Condition Binding="{Binding Path=(glass:GlassMaterial.DesktopBackdropEnabled), RelativeSource={RelativeSource Self}}" Value="True" />
-                    </MultiDataTrigger.Conditions>
-                    <Setter Property="Effect"><Setter.Value><BlurEffect Radius="16" RenderingBias="Performance" /></Setter.Value></Setter>
-                </MultiDataTrigger>
+                <!-- Account cards paint their own backdrop beneath the tint, including on a plain launcher background. -->
+                <DataTrigger Binding="{Binding Path=(glass:GlassMaterial.WallpaperSource), RelativeSource={RelativeSource Self}}" Value="{x:Null}">
+                    <Setter Property="IsBackdropSurface" Value="True" />
+                    <Setter Property="glass:GlassMaterial.AlphaFallback" Value="True" />
+                    <Setter Property="glass:GlassMaterial.MinimumBackdropOpacity" Value="1" />
+                </DataTrigger>
             </Style.Triggers>
         </Style>
         <SolidColorBrush x:Key="GlassWindowBrush" Color="#FF181818" />
@@ -47,6 +45,8 @@
         <SolidColorBrush x:Key="GlassMainBrush" Color="#FF181818" />
         <SolidColorBrush x:Key="GlassSplashBrush" Color="#B8141416" />
         <SolidColorBrush x:Key="GlassCardBrush" Color="#FF202020" />
+        <!-- The floating chrome (window buttons, music player and playlist): the card tone, tinted with the rail. -->
+        <SolidColorBrush x:Key="GlassFloatingBrush" Color="#FF202020" />
         <SolidColorBrush x:Key="GlassChromeBrush" Color="#F5202020" />
         <SolidColorBrush x:Key="GlassOutlineBrush" Color="#20FFFFFF" />
         <SolidColorBrush x:Key="GlassControlBrush" Color="#FF333333" />
@@ -55,6 +55,7 @@
         <SolidColorBrush x:Key="GlassNavHoverBrush" Color="#18FFFFFF" />
         <SolidColorBrush x:Key="GlassNavHoverOutlineBrush" Color="#30FFFFFF" />
         <SolidColorBrush x:Key="GlassAccentBrush" Color="#FFE6E6E6" />
+        <SolidColorBrush x:Key="GlassRailAccentBrush" Color="#FFE6E6E6" />
         <SolidColorBrush x:Key="GlassAccentTextBrush" Color="#FF1A1A1A" />
         <Geometry x:Key="IconPlay">M 7,4 L 19,12 7,20 Z</Geometry>
         <Geometry x:Key="IconDownload">M12,3 V15 M7,10 L12,15 17,10 M4,16 V20 H20 V16</Geometry>
@@ -288,7 +289,7 @@
                     <ColumnDefinition Width="12" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <glass:GlassSurface x:Name="NavigationSurface" Width="64" HorizontalAlignment="Right" CornerRadius="12" Background="{DynamicResource GlassChromeBrush}" BorderBrush="{DynamicResource GlassOutlineBrush}" BorderThickness="1" BlurRadius="0" TintOpacity="0.48" HighlightOpacity="0" PaintsWallpaper="False" MouseLeftButtonDown="Chrome_MouseLeftButtonDown">
+                <glass:GlassSurface x:Name="NavigationSurface" Width="64" HorizontalAlignment="Right" CornerRadius="12" Background="{DynamicResource GlassChromeBrush}" BorderBrush="{DynamicResource GlassOutlineBrush}" BorderThickness="1" BlurRadius="0" TintOpacity="0.48" HighlightOpacity="0" PaintsWallpaper="False" IsBackdropSurface="True" MouseLeftButtonDown="Chrome_MouseLeftButtonDown">
                     <Grid x:Name="NavigationRailContent" ClipToBounds="True">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="62" />
@@ -416,7 +417,7 @@
                                     </Border.Background>
                                 </Border>
                             </Grid>
-                            <glass:GlassSurface x:Name="ApplicationBackdrop" Background="{DynamicResource GlassMainBrush}" BorderThickness="0" CornerRadius="11" BlurRadius="0" TintOpacity="1" HighlightOpacity="0" PaintsWallpaper="False" IsHitTestVisible="False" />
+                            <glass:GlassSurface x:Name="ApplicationBackdrop" Background="{DynamicResource GlassMainBrush}" BorderThickness="0" CornerRadius="11" BlurRadius="0" TintOpacity="1" HighlightOpacity="0" PaintsWallpaper="False" IsBackdropSurface="True" IsHitTestVisible="False" />
                             <StackPanel x:Name="DevelopmentMark" HorizontalAlignment="Right" VerticalAlignment="Bottom"
                                         Margin="0,0,14,10" IsHitTestVisible="False" Visibility="Collapsed">
                                 <TextBlock Text="DevEdition" Style="{StaticResource GlassText}" FontSize="13" FontWeight="SemiBold" TextAlignment="Right" />
@@ -429,7 +430,7 @@
                         <!-- Startup splash: solid frosted glass in the theme's tone with the brand mark, name and a loader. Shown only while
                              GlassLauncherView.BeginSplash runs; it sits above all body content and leaves once loading has finished. -->
                         <Grid x:Name="SplashLayer" Panel.ZIndex="60" Visibility="Collapsed">
-                            <glass:GlassSurface x:Name="SplashGlass" CornerRadius="11" BorderThickness="0" BlurRadius="48" TintOpacity="1" HighlightOpacity="0" Background="{DynamicResource GlassSplashBrush}" />
+                            <glass:GlassSurface x:Name="SplashGlass" CornerRadius="11" BorderThickness="0" BlurRadius="48" TintOpacity="1" HighlightOpacity="0" Background="{DynamicResource GlassSplashBrush}" IsBackdropSurface="True" />
                             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
                                 <Image x:Name="SplashLogo" Width="96" Height="96" Stretch="Uniform" Opacity="0" RenderTransformOrigin="0.5,0.5">
                                     <Image.RenderTransform><ScaleTransform x:Name="SplashLogoScale" ScaleX="0.6" ScaleY="0.6" /></Image.RenderTransform>
@@ -669,7 +670,7 @@
                         </Border>
                     </Grid>
                 </Canvas>
-                <glass:GlassSurface x:Name="WindowControlsChrome" CornerRadius="12" Background="{DynamicResource GlassCardBrush}" BorderBrush="{DynamicResource GlassOutlineBrush}" BorderThickness="1" Padding="5" BlurRadius="0" TintOpacity="0.78" HighlightOpacity="0" PaintsWallpaper="False">
+                <glass:GlassSurface x:Name="WindowControlsChrome" CornerRadius="12" Background="{DynamicResource GlassFloatingBrush}" BorderBrush="{DynamicResource GlassOutlineBrush}" BorderThickness="1" Padding="5" BlurRadius="0" TintOpacity="0.78" HighlightOpacity="0" PaintsWallpaper="False" IsBackdropSurface="True">
                     <StackPanel Orientation="Horizontal">
                         <Button x:Name="ThemeToggleButton" Style="{StaticResource GlassCircleButton}" Margin="0,0,4,0" Click="ThemeToggleButton_Click" ToolTip="切换到浅色主题" AutomationProperties.Name="切换到浅色主题">
                             <Path x:Name="ThemeToggleGlyph" Style="{StaticResource GlassPath}" Data="{StaticResource IconThemeSun}" Width="16" Height="16" />

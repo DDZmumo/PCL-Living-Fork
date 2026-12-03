@@ -3,7 +3,6 @@
 using System;
 using System.ComponentModel;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
@@ -53,13 +52,16 @@ public static class GlassPopupBackdrop {
         private readonly FrameworkElement _surface;
         private readonly HwndSource _source;
         private readonly HwndSourceHook _hook;
-        private readonly nint _displayPowerRegistration;
+        private readonly GlassBackdropSystemState _systemState;
+        private readonly GlassBackdropRecovery _recovery;
         private readonly Canvas? _wallpaperLayer;
         private readonly Border? _wallpaperHost;
         private readonly GlassSurface.TransformWatch _transform;
         private GlassCompositionHost? _host;
+        private GlassWin10AccentHost? _accentHost;
         private Window? _wallpaperWindow;
-        private bool _disposed, _queued, _failed, _resetHost;
+        private nint _monitor;
+        private bool _disposed, _queued, _waitingForNative;
         internal Lease(FrameworkElement root, HwndSource source) {
             _root = root; _source = source; _hook = Hook;
             _surface = (root as Panel)?.Children.OfType<GlassSurface>().FirstOrDefault() ?? root;
@@ -68,8 +70,10 @@ public static class GlassPopupBackdrop {
                 _wallpaperHost = new Border(); _wallpaperLayer.Children.Add(_wallpaperHost);
                 panel.Children.Insert(0, _wallpaperLayer);
             }
+            _systemState = new GlassBackdropSystemState(source.Handle);
+            _recovery = new GlassBackdropRecovery(root.Dispatcher, refresh => Refresh(refresh));
+            _monitor = GlassCompositionHost.MonitorFromWindow(source.Handle, 2);
             source.AddHook(_hook);
-            _displayPowerRegistration = GlassCompositionHost.WatchDisplayPower(source.Handle);
             _transform = new GlassSurface.TransformWatch(_surface, QueueRefresh);
             OpacityProperty?.AddValueChanged(_surface, OnSurfaceOpacityChanged);
             root.LayoutUpdated += OnLayoutUpdated;
@@ -79,14 +83,20 @@ public static class GlassPopupBackdrop {
         private void OnLayoutUpdated(object? sender, EventArgs args) => QueueRefresh();
         private void OnWallpaperWindowMoved(object? sender, EventArgs args) => QueueRefresh();
         private void OnSurfaceOpacityChanged(object? sender, EventArgs args) => QueueRefresh();
-        private void OnSystemChanged(object? sender, PropertyChangedEventArgs args) => QueueRefresh();
+        private void OnSystemChanged(object? sender, PropertyChangedEventArgs args) => _recovery.Request(GlassBackdropRefreshReason.SystemPreferences);
         private nint Hook(nint hwnd, int message, nint wParam, nint lParam, ref bool handled) {
-            if (GlassCompositionHost.IsResetNotification(message, wParam, lParam)) {
-                _resetHost = true;
-                QueueRefresh();
+            if (message == 0x0082) { Dispose(); return 0; }
+            var reason = _systemState.ReadNotification(message, wParam, lParam);
+            if (message == 0x0047) {
+                nint monitor = GlassCompositionHost.MonitorFromWindow(hwnd, 2);
+                if (monitor != 0 && monitor != _monitor) {
+                    _monitor = monitor;
+                    reason |= GlassBackdropRefreshReason.Monitor;
+                }
             }
-            else if (message is 0x0047 or 0x0018 or 0x02E0 or 0x001A) QueueRefresh();
-            if (message == 0x0082) Dispose();
+            if (message is 0x001A or 0x031A) reason |= GlassBackdropRefreshReason.SystemPreferences;
+            if (reason != GlassBackdropRefreshReason.None) _recovery.Request(reason);
+            else if (message is 0x0047 or 0x0018) QueueRefresh();
             return 0;
         }
         private void QueueRefresh() {
@@ -94,12 +104,9 @@ public static class GlassPopupBackdrop {
             _queued = true;
             _root.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() => { _queued = false; if (!_disposed) Refresh(); }));
         }
-        private void Refresh() {
-            if (_resetHost) {
-                _resetHost = false;
-                _failed = false;
-                DisposeHost();
-            }
+        private void Refresh(GlassBackdropRefresh? refresh = null) {
+            if (refresh?.Rebuild == true) DisposeHost();
+            if (refresh.HasValue) GlassSystemPreferences.Refresh();
             if (_source.CompositionTarget is not { } target || _source.RootVisual is not { } windowRoot ||
                 _surface.RenderSize.Width <= 0 || _surface.RenderSize.Height <= 0) return;
             var context = MaterialContext();
@@ -116,22 +123,49 @@ public static class GlassPopupBackdrop {
                     crossesWallpaper = !visible.Contains(surface);
                     useWallpaper = requested && !crossesWallpaper && AlignWallpaper(original, texture);
                 }
-                bool requestedNative = crossesWallpaper || (!wallpaper && GlassMaterial.GetDesktopBackdropEnabled(context));
-                bool native = requested && requestedNative && !_failed && !SystemParameters.HighContrast &&
-                              GlassSystemPreferences.TransparencyEnabled && OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22621);
-                if (native) {
-                    _host ??= new GlassCompositionHost(_source.Handle);
+                bool desktopEnabled = GlassMaterial.GetDesktopBackdropEnabled(context);
+                bool requestedNative = crossesWallpaper || (!wallpaper && desktopEnabled);
+                bool useWin10Accent = GlassWin10AccentHost.IsSupported && desktopEnabled && target.UsesPerPixelOpacity;
+                bool allowed = requested && requestedNative && !SystemParameters.HighContrast && !_systemState.EnergySaverEnabled &&
+                               GlassSystemPreferences.TransparencyEnabled && (GlassCompositionHost.IsSupported || useWin10Accent);
+                bool checkReady = !_waitingForNative || refresh.HasValue;
+                if (!allowed) {
+                    DisposeHost();
+                    _waitingForNative = false;
+                } else if (checkReady) {
+                    if (useWin10Accent) _accentHost ??= new GlassWin10AccentHost(_source.Handle);
+                    else _host ??= new GlassCompositionHost(_source.Handle);
+                }
+
+                if (_host is not null || _accentHost is not null) {
                     Rect bounds = _surface.TransformToVisual(windowRoot).TransformBounds(new Rect(_surface.RenderSize));
                     double radius = GetCornerRadius(_root) * Math.Min(bounds.Width / _surface.RenderSize.Width, bounds.Height / _surface.RenderSize.Height);
-                    _host.SetRegions([new GlassWindowRegion(bounds, radius, _surface.Opacity)], target.TransformToDevice);
+                    GlassWindowRegion[] regions = [new GlassWindowRegion(bounds, radius, _surface.Opacity)];
+                    bool ShouldShow() => !_disposed && _surface.IsVisible;
+                    if (_accentHost is { } accentHost) {
+                        accentHost.SyncBounds(ShouldShow, _ => regions, target.TransformToDevice, presence: 1);
+                        _waitingForNative = false;
+                    } else if (_host is { } host) {
+                        host.SetRegions(regions, target.TransformToDevice);
+                        host.SyncBounds(ShouldShow);
+                        if (checkReady) {
+                            host.EnsureEffectReady();
+                            _waitingForNative = !host.HasBlurredEffectBrush;
+                            if (_waitingForNative && !RetryNative(refresh)) DisposeHost();
+                        }
+                    }
                 }
-                _host?.SyncBounds(() => !_disposed && native && _surface.IsVisible);
-                ApplyMaterial(context, useWallpaper, native);
-            } catch (Exception error) when (error is COMException or Win32Exception or InvalidOperationException or DllNotFoundException or EntryPointNotFoundException) {
-                DisposeHost(); _failed = true;
+                ApplyMaterial(context, useWallpaper, native: _accentHost is not null || _host?.HasBlurredEffectBrush == true);
+            } catch (Exception error) when (GlassBackdropRecovery.IsNativeFailure(error) || error is InvalidOperationException) {
+                DisposeHost();
+                _waitingForNative = true;
+                if (GlassBackdropRecovery.CanRetryFailure(error)) RetryNative(refresh);
                 ApplyMaterial(context, useWallpaper, native: false);
             }
         }
+
+        private bool RetryNative(GlassBackdropRefresh? refresh) => _recovery.Retry(refresh ??
+            new GlassBackdropRefresh(GlassBackdropRefreshReason.WindowInitialized, 0));
 
         private DependencyObject MaterialContext() {
             // A submenu must see the command menu's owner's wallpaper, even if the parent popup uses desktop frost.
@@ -190,11 +224,15 @@ public static class GlassPopupBackdrop {
             var host = _host;
             _host = null;
             host?.Dispose();
+            var accentHost = _accentHost;
+            _accentHost = null;
+            accentHost?.Dispose();
         }
         public void Dispose() {
             if (_disposed) return; _disposed = true;
             _source.RemoveHook(_hook);
-            GlassCompositionHost.UnwatchDisplayPower(_displayPowerRegistration);
+            _systemState.Dispose();
+            _recovery.Dispose();
             _root.LayoutUpdated -= OnLayoutUpdated;
             SystemParameters.StaticPropertyChanged -= OnSystemChanged;
             WatchWallpaperWindow(null);

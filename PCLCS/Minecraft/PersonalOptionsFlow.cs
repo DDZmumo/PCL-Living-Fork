@@ -135,8 +135,11 @@ public sealed class PersonalOptionsFlow {
                 // Preserve modpack-provided defaults on the first launch.
                 byte[]? template = PersonalOptionsFiles.Read(Path.Combine(folder, "config", "yosbr", "options.txt"));
                 if (template is not null) {
-                    string defaults = PersonalOptionsRules.Decode(template);
-                    text = defaults + (defaults.EndsWith("\n", StringComparison.Ordinal) ? "" : "\n") + text;
+                    text = PersonalOptionsRules.Decode(template);
+                    // The template's version describes its existing key encoding. Only overlay launcher preferences.
+                    foreach (var option in PersonalOptionsRules.Parse(initialText))
+                        if (option.Key is "lang" or "fullscreen")
+                            text = LegacyBaseOperations.ReplaceIniValue(text, option.Key, option.Value);
                 }
                 JObject valid = new();
                 foreach (string key in keys.ToArray()) {

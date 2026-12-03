@@ -92,7 +92,11 @@ public sealed class LegacyModPageHost<TMod,TProject,TVersion,TItem,TInstance,TDo
     public Action<TProject> NavigateDetails = null!;
     public Func<TVersion,string,TDownload> ToNetFile = null!;
     public Func<Func<string>,List<TDownload>,double,Action<CancellationToken>,LegacyModUpdateJob> CreateUpdateJob = null!;
-    public Func<TInstance,IReadOnlyDictionary<string,string>,CancellationToken,IReadOnlyList<ModUpdateDependencyFinding>> CheckUpdateDependencies = null!;
+    public Func<TInstance,CancellationToken,PackDependencyOrigin> ReadPackOrigin = null!;
+    public Func<TInstance,IReadOnlyDictionary<string,string>,bool,CancellationToken,IReadOnlyList<ModUpdateDependencyFinding>> CheckUpdateDependencies = null!;
+    public Func<TInstance,string?> UpdateRefusal = null!;
+    public Action<TInstance,Action> WithUpdateLock = null!;
+    public Func<TInstance,bool> GameActive = null!;
     public Action<TInstance,string,CancellationToken> CaptureHistory = null!;
     public Action RefreshDownloadButton = null!, RibbleDownloadButton = null!;
     public Func<long,string> FormatSize = null!;

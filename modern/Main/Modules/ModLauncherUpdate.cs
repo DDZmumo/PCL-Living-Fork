@@ -18,6 +18,7 @@ using MeloongCore;
 using MeloongCore.Extensions;
 using Microsoft.VisualBasic;
 using Newtonsoft.Json.Linq;
+using PCLCS;
 
 namespace PCL
 {
@@ -36,6 +37,7 @@ namespace PCL
         private const string GitHubReleaseCatalogUrl = "https://api.github.com/repos/" + Repository + "/releases?per_page=100";
         private const string CnbReleaseCatalogUrl = ModBase.LauncherCnbUrl + "/-/releases?page_size=100";
         private static int CheckRunning;
+        internal static bool IsCheckingForShellSwitch => Volatile.Read(ref CheckRunning) != 0;
 
         internal enum UpdateSource { Cnb = 0, GitHub = 1 }
         internal enum UpdateChannel { Stable = 0, StableAndPrerelease = 1 }
@@ -457,7 +459,8 @@ namespace PCL
             try
             {
                 if (InstanceDeletionOperation.HasActiveOperations) throw new Exception("版本删除尚未完成，请稍后再更新启动器。");
-                string Folder = Path.Combine(Paths.Base, "PCL", "Updates"); Directory.CreateDirectory(Folder);
+                string Folder = LauncherRuntimePaths.UpdateFolder(Paths.Base);
+                Directory.CreateDirectory(Folder);
                 string Staged = Path.Combine(Folder, ModBase.LauncherExecutableName);
                 ModMain.Hint("正在下载 PCL Living Fork 更新……");
                 string ExpectedHash = DownloadUpdate(ReleaseForDownloadSource(Info, Source), Staged);
@@ -588,7 +591,7 @@ namespace PCL
                 if (string.IsNullOrEmpty(Staged)) throw new Exception("无法确定更新程序的位置。");
                 string UpdateFolder = Path.GetDirectoryName(Staged);
                 string PclFolder = Path.GetDirectoryName(UpdateFolder);
-                if (!Path.GetFileName(UpdateFolder).Equals("Updates", StringComparison.OrdinalIgnoreCase) || !Path.GetFileName(PclFolder).Equals("PCL", StringComparison.OrdinalIgnoreCase))
+                if (!LauncherRuntimePaths.IsUpdateFolder(UpdateFolder))
                     throw new Exception("更新程序位置无效。");
                 string Name = Arguments[2];
                 if ((Path.GetFileName(Name) ?? "") != (Name ?? "") || !Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))

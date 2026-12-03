@@ -58,7 +58,7 @@ internal sealed class ThemeStarfield : Canvas {
         bool visible = IsLoaded && IsVisible && ModTheme.IsDarkTheme;
         if (visible) watcher.Start(); else watcher.Stop();
         double speed = ModAnimation.AniSpeed;
-        bool active = visible && ModAnimation.AniControlEnabled == 0 && speed > 0 && speed < 200 && SystemParameters.ClientAreaAnimation;
+        bool active = visible && ModAnimation.AniControlEnabled == 0 && speed > 0 && speed < 200 && SystemParameters.ClientAreaAnimation && PCLLF.Wpf.Motion.MotionPreferences.AllowsAnimation;
         foreach (var clock in clocks) {
             if (active) { clock.Controller.SpeedRatio = speed; if (!moving) clock.Controller.Resume(); }
             else clock.Controller.Pause();

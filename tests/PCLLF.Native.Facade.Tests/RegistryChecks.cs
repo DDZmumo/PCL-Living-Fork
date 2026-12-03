@@ -11,7 +11,7 @@ internal static class RegistryChecks
         ];
         string[] unrelated =
         [
-            "Identify", "LoginType", "CacheAuthAccess", "CacheNidePass", "LaunchFolders", "UiLauncherTheme", "ToolLauncherUpdateIgnoredTag"
+            "Identify", "CacheAuthAccess", "CacheNidePass", "LaunchFolders", "UiLauncherTheme", "ToolLauncherUpdateIgnoredTag"
         ];
         // These are the real single schema objects, including their real Registry
         // source. Do not manufacture a Normal-source entry or accept misspelled
@@ -29,6 +29,8 @@ internal static class RegistryChecks
             Native.Check(!(bool)Native.Static("PCL.Settings", "IsMicrosoftAccountSetting", setting)!, "Real Main misclassified an unrelated actual schema key: " + key);
             Native.Check((string)Native.Static("PCL.Settings", "RegistryValueName", setting)! == key, "Real Main renamed an unrelated Registry value: " + key);
         }
+        Native.Check((string)Native.Static("PCL.Settings", "RegistryValueName", PCL.Settings.Entries["LoginType"])! == "LoginType_LF",
+            "Selecting an LF provider must write only its own selector.");
         string[] actual = PCL.Settings.Entries.Values
             .Where(setting => (bool)Native.Static("PCL.Settings", "IsMicrosoftAccountSetting", setting)!)
             .Select(setting => setting.Key).OrderBy(key => key, StringComparer.Ordinal).ToArray();

@@ -13,7 +13,10 @@ public sealed partial class LegacyLaunchEngine<TInstance, TState, TCard, TOption
     where TState : struct, Enum where TCard : struct, Enum where TOptions : class, ILegacyLaunchOptions<TInstance>, new()
     where TData : class, ILegacyLaunchLoginData where TServer : TData, ILegacyLaunchServerData
     where TMicrosoft : TData, ILegacyLaunchMicrosoftData where TOffline : TData, ILegacyLaunchOfflineData where TWatcher : class {
+    private string? latestLaunchScriptPath;
+
     public void McLaunchCustom(LegacyLaunchTask<int, int> loader) {
+        latestLaunchScriptPath = null;
         string global = Setting<string>("LaunchAdvanceRun");
         if (!string.IsNullOrEmpty(global)) global = ArgumentReplace(global);
         string version = Setting<string>("VersionAdvanceRun", McInstanceSelected);
@@ -23,12 +26,14 @@ public sealed partial class LegacyLaunchEngine<TInstance, TState, TCard, TOption
                 "@echo off\r\n" + $"title 启动 - {McInstanceSelected.Name}\r\n" + "echo 游戏正在启动，请稍候。\r\n" +
                 $"cd /D \"{PathUtils.ToShortPath(McInstanceSelected.PathIndie)}\"\r\n" + global + "\r\n" + version + "\r\n" +
                 $"\"{McLaunchJavaSelected.JavaExePath}\" {McLaunchArgument}\r\n" + "echo 游戏已退出。\r\n" + "pause";
-            FileUtils.Write(CurrentLaunchOptions.SaveBatch ?? Paths.Base + "PCL\\LatestLaunch.bat",
+            string scriptPath = CurrentLaunchOptions.SaveBatch ?? LauncherRuntimePaths.LatestLaunchScript(Paths.Base);
+            FileUtils.Write(scriptPath,
                 host.FilterAccessToken(command, 'F').Replace("%", "%%"), encoding: McLaunchEncoding);
             if (CurrentLaunchOptions.SaveBatch != null) {
                 McLaunchLog("导出启动脚本完成，强制结束启动过程"); CanceledHint = "导出启动脚本成功！";
                 host.OpenExplorer(CurrentLaunchOptions.SaveBatch); loader.CancelParent(); return;
             }
+            latestLaunchScriptPath = scriptPath;
         } catch (Exception ex) { Logger.Warn(ex, "输出启动脚本失败"); if (CurrentLaunchOptions.SaveBatch != null) throw; }
         if (!string.IsNullOrEmpty(global)) RunCustom(global, false, loader);
         if (!string.IsNullOrEmpty(version)) RunCustom(version, true, loader);
@@ -54,7 +59,7 @@ public sealed partial class LegacyLaunchEngine<TInstance, TState, TCard, TOption
     public void McLaunchRun(LegacyLaunchTask<int, Process> loader) {
         CurrentLaunchOptions.EnvironmentPoint = null!;
         if (!host.HasRunningMinecraft()) {
-            try { CurrentLaunchOptions.EnvironmentPoint = host.CaptureEnvironment(McInstanceSelected, "游戏启动前", loader.CreateCancellationToken()); }
+            try { CurrentLaunchOptions.EnvironmentPoint = host.CaptureEnvironment(McInstanceSelected, EnvironmentHistoryRules.BeforeLaunchLabel, loader.CreateCancellationToken()); }
             catch (OperationCanceledException) { throw; }
             catch (Exception ex) { Logger.Warn(ex, "创建环境还原点失败，本次启动不标记为可恢复环境"); }
         }
@@ -78,7 +83,11 @@ public sealed partial class LegacyLaunchEngine<TInstance, TState, TCard, TOption
         token.ThrowIfCancellationRequested();
         Process game = host.StartProcess(start); McLaunchLog("已启动游戏进程：" + McLaunchJavaSelected.JavaExePath);
         sessionIdentity?.Bind(game);
-        if (loader.IsCanceled) { McLaunchLog("由于取消启动，已强制结束游戏进程"); game.Kill(); return; }
+        var runId = GameRunJournal.RecordStarted(game, McInstanceSelected, start.FileName, start.WorkingDirectory, latestLaunchScriptPath);
+        if (loader.IsCanceled) {
+            GameRunJournal.MarkManualStop(runId, game);
+            McLaunchLog("由于取消启动，已强制结束游戏进程"); game.Kill(); return;
+        }
         try { localSkin?.Attach(game, token); }
         catch {
             try { if (!game.HasExited) game.Kill(); }

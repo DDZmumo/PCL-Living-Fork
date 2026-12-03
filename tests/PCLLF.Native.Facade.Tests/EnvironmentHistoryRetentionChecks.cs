@@ -57,7 +57,18 @@ internal static class EnvironmentHistoryRetentionChecks
         Check("T103", (bool)Cache(instance, "VersionEnvironmentHistoryAutoCleanup")! && Part<FrameworkElement>(page, "PanRetention").Visibility == Visibility.Visible && points().Count == count);
         retention.Text = "3"; PageState(page, "RetentionDirty", true); Check("T105", (bool)Native.Call(page.GetType(), "CommitRetention", page)! && (int)Cache(instance, "VersionEnvironmentHistoryRetention")! == 3);
         retention.Text = "0"; PageState(page, "RetentionDirty", true); Check("T107", !(bool)Native.Call(page.GetType(), "CommitRetention", page)! && retention.Text == "3");
-        Native.Check(Part<Border>(page, "CardRetention").Child is StackPanel, "Retention settings lost their native panel.");
+        var settings = Part<GlassSettingGroup>(page, "CardRetention");
+        var mode = Part<ComboBox>(page, "ComboRetentionMode");
+        Native.Check(settings.IsEnabled && OwnsEditor(mode) && OwnsEditor(cleanup) && OwnsEditor(retention),
+            "The retention settings group lost one or more of its live configuration editors.");
+
+        bool OwnsEditor(DependencyObject editor)
+        {
+            for (DependencyObject? current = editor; current is not null; current = LogicalTreeHelper.GetParent(current))
+                if (ReferenceEquals(current, settings)) return true;
+            return false;
+        }
+
         ModMinecraft.McInstance other = Instance(Path.Combine(mc, "versions/other")); Native.Check(!(bool)Cache(other, "VersionEnvironmentHistoryAutoCleanup")! && (int)Cache(other, "VersionEnvironmentHistoryRetention")! == 10, "Retention edits or cleanup opt-in escaped their instance owner.");
         List<JObject> actual = points(); string healthy = (string)actual[0]["id"]!; History("MarkHealthy", instance.PathVersion, healthy, true); actual = points();
         PageState(page, "Entries", actual); Native.Call(page.GetType(), "RenderList", page);

@@ -249,6 +249,7 @@ namespace PCL
         {
             NativeTimers.Start();
         }
+        internal static void TimerMainStop() => NativeTimers.Stop();
         public static void ShowWindowToTop(IntPtr Handle)
         {
             MainWindowInterop.ShowToTop(Handle);

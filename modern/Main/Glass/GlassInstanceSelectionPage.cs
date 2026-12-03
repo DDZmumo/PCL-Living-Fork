@@ -209,7 +209,7 @@ internal sealed class GlassInstanceSelectionPage : ContentControl, IDisposable
         };
         var icon = new Path { Data = Geometry.Parse(geometry), Stretch = Stretch.Uniform, Width = 14 * scale, Height = 14 * scale };
         icon.SetResourceReference(Shape.FillProperty, "GlassPresentationText");
-        var button = Button("", invoke, "GlassPresentationRowButton");
+        var button = Button("", invoke, "GlassPresentationIconButton");
         button.Content = icon;
         button.ToolTip = label;
         button.Visibility = visibility;

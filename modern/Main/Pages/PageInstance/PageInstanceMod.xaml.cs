@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 using Microsoft.VisualBasic.CompilerServices;
 using System.Linq;
@@ -25,7 +26,9 @@ namespace PCL
         private GlassLocalModRow _selectionTail;
         private FormMain _keyOwner;
         private string _displayedFolder;
-        private double _previousListOffset;
+        private sealed record ListPosition(string Folder, string FileKey, double Top, double Offset);
+        private ListPosition _detailsPosition;
+        private bool _returningFromDetails;
         private string _loadingCaption = "正在读取模组…";
         private bool _showLoadingProgress;
         private readonly DispatcherTimer _loadingProgress = new() { Interval = TimeSpan.FromMilliseconds(160) };
@@ -46,7 +49,7 @@ namespace PCL
             BtnSelectDisable = CardSelect.AddCommand(new Button { Content = "禁用", Name = "BtnSelectDisable" }, GlassSelectionDock.DisableIcon);
             BtnSelectDelete = CardSelect.AddCommand(new Button { Content = "删除", Name = "BtnSelectDelete" }, GlassSelectionDock.DeleteIcon, danger: true);
             BtnSelectCancel = CardSelect.AddCommand(new Button { Content = "取消选择", Name = "BtnSelectCancel" }, GlassSelectionDock.CancelIcon, dismiss: true);
-            AttachPlaceholder(SearchBox, "搜索 Mod 名称 / 描述 / 标签");
+            GlassPageLayout.AttachSearch(SearchBox, "搜索 Mod 名称 / 描述 / 标签", SearchRun);
             // Available updates get their own call to action at the top of the list, not just a filter count.
             _updateBanner = new GlassUpdateBanner(UpdateAllMods, () => BtnFilterCanUpdate.IsChecked = true);
             PanMain.Children.Add(_updateBanner);
@@ -208,7 +211,8 @@ namespace PCL
         public void PageOther_Loaded()
         {
             if (LauncherInstanceContext.Instance is null) return;
-            bool returnFromDetails = ModMain.FrmMain?.PageLast.Page == FormMain.PageType.ResourceDetail;
+            _returningFromDetails = ModMain.FrmMain?.PageLast.Page == FormMain.PageType.ResourceDetail;
+            if (!_returningFromDetails) _detailsPosition = null;
             Native.Initialize();
             BindMainKey();
             LocalResourceLoaders.LocalResourceLoader.OnStateChangedUi -= LoaderStateChanged;
@@ -216,17 +220,59 @@ namespace PCL
             Native.Loaded();
             UpdateLoaderState(forceRefresh: false);
             foreach (var item in ModItems.Values) item.RefreshFavorite();
-            if (returnFromDetails && _previousListOffset > 0) {
-                double offset = _previousListOffset;
-                Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() => {
-                    if (IsLoaded) _rowsScroll?.ScrollToVerticalOffset(offset);
-                }));
+        }
+
+        internal void RememberDetailsPosition()
+        {
+            _detailsPosition = null;
+            if (_rowsScroll is not { } scroll) return;
+            PCLLF.Wpf.Motion.SmoothScroll.Stop(scroll);
+            _detailsPosition = new(_displayedFolder, null, 0, scroll.VerticalOffset);
+            if (scroll.Content is not ItemsPresenter presenter || VisualTreeHelper.GetChildrenCount(presenter) == 0 ||
+                VisualTreeHelper.GetChild(presenter, 0) is not VirtualizingStackPanel panel ||
+                scroll.Template.FindName("PART_ScrollContentPresenter", scroll) is not FrameworkElement viewport) return;
+            foreach (FrameworkElement child in panel.Children) {
+                if (!child.IsVisible || PanList.ItemContainerGenerator.ItemFromContainer(child) is not GlassLocalModRow row) continue;
+                double top = child.TranslatePoint(new Point(), viewport).Y;
+                if (top >= viewport.ActualHeight || top + child.ActualHeight <= 0) continue;
+                _detailsPosition = new(_displayedFolder, row.Entry.StorageKey, top, scroll.VerticalOffset);
+                break;
+            }
+        }
+
+        private void RestoreDetailsPosition(ListPosition saved)
+        {
+            if (_rowsScroll is not { } scroll || !string.Equals(saved.Folder, _displayedFolder, StringComparison.OrdinalIgnoreCase)) return;
+            scroll.UpdateLayout();
+            if (saved.FileKey is null || !ModItems.TryGetValue(saved.FileKey, out var row) ||
+                scroll.Content is not ItemsPresenter presenter || VisualTreeHelper.GetChildrenCount(presenter) == 0 ||
+                VisualTreeHelper.GetChild(presenter, 0) is not VirtualizingStackPanel panel ||
+                scroll.Template.FindName("PART_ScrollContentPresenter", scroll) is not FrameworkElement viewport) {
+                scroll.ScrollToVerticalOffset(saved.Offset);
+                return;
+            }
+            int index = PanList.Items.IndexOf(row);
+            if (index < 0) { scroll.ScrollToVerticalOffset(saved.Offset); return; }
+            if (PanList.ItemContainerGenerator.ContainerFromIndex(index) is null) {
+                panel.BringIndexIntoViewPublic(index);
+                scroll.UpdateLayout();
+            }
+            // Realizing wrapped rows can refine the virtual panel's estimated extent on the first correction.
+            for (int pass = 0; pass < 3; pass++) {
+                if (PanList.ItemContainerGenerator.ContainerFromIndex(index) is not FrameworkElement container) {
+                    scroll.ScrollToVerticalOffset(saved.Offset);
+                    break;
+                }
+                double delta = container.TranslatePoint(new Point(), viewport).Y - saved.Top;
+                if (Math.Abs(delta) < .5) break;
+                scroll.ScrollToVerticalOffset(scroll.VerticalOffset + delta);
+                scroll.UpdateLayout();
             }
         }
 
         private void LeavePage()
         {
-            _previousListOffset = _rowsScroll?.VerticalOffset ?? 0;
+            _returningFromDetails = false;
             LocalResourceLoaders.LocalResourceLoader.OnStateChangedUi -= LoaderStateChanged;
             if (_keyOwner is { } window) window.KeyDown -= FrmMain_KeyDown;
             _keyOwner = null;
@@ -265,6 +311,14 @@ namespace PCL
                 _displayedFolder = folder;
                 LoadUIFromLoaderOutput();
             } else Native.RefreshUI();
+            if (_returningFromDetails && _detailsPosition is { } position) {
+                _returningFromDetails = false;
+                Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() => {
+                    if (!IsLoaded || !ReferenceEquals(position, _detailsPosition)) return;
+                    _detailsPosition = null;
+                    RestoreDetailsPosition(position);
+                }));
+            }
         }
 
         internal void SetLoadingCaption(string caption) {

@@ -32,12 +32,8 @@ public partial class PageSetupPersonal : GlassWorkspacePage {
         InitializeComponent();
         CardCapture.SetBackdropSource(PanBack);
         (BtnClearBinding, BtnCancelBinding) = CardCapture.AddKeyCaptureCommands(this, "BtnClearBinding", "BtnCancelBinding");
-        var placeholder = Theme.Note("搜索基础按键、鼠标、视场角或音量设置", 13);
-        placeholder.IsHitTestVisible = false;
-        placeholder.VerticalAlignment = VerticalAlignment.Center;
-        placeholder.Margin = new Thickness(12, 0, 12, 0);
-        GlassPageResources.BindTextPlaceholder(TextSearch, placeholder);
-        SearchHost.Children.Add(placeholder);
+        void FilterSettings() { if (!refreshing) RefreshPage(); }
+        GlassPageLayout.AttachSearch(TextSearch, "搜索基础按键、鼠标、视场角或音量设置", FilterSettings);
         AttachScroll(PanBack);
         InitializeEditors();
         void EnabledChanged(object sender, RoutedEventArgs args) {
@@ -54,7 +50,7 @@ public partial class PageSetupPersonal : GlassWorkspacePage {
             if (!ReferenceEquals(LabInstance.Tag, instance)) { RefreshPage(); return; }
             Settings.Set("VersionPersonalOptionsSync", ComboPolicy.SelectedIndex, Instance: instance); RefreshPage();
         };
-        TextSearch.TextChanged += (_, _) => { if (!refreshing) RefreshPage(); };
+        TextSearch.TextChanged += (_, _) => FilterSettings();
         BtnImport.Click += (_, _) => Execute(ImportSelection);
         BtnSaveGlobal.Click += (_, _) => Execute(SaveGlobalSettings);
         BtnApply.Click += (_, _) => Execute(SaveInstanceSettings);

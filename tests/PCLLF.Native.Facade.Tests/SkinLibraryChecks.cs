@@ -15,7 +15,9 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using PCL;
+using PCLCS;
 using PCLCS.Applications;
+using PCLLF.Presentation.Launch;
 
 namespace PCLLF.Native.Facade.Tests;
 
@@ -74,11 +76,13 @@ internal static class SkinLibraryChecks {
         object? previousLookup = Native.Get(host, "OfflineLibrarySkin");
         try {
             Native.Set(settingsHost, "ReadRegistry", new Func<string, string, string?, string?>((folder, key, fallback) => key switch {
-                "LoginType" => ((int)ModLaunch.McLoginType.Legacy).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                LfRegistryStorage.LoginTypeName => ((int)ModLaunch.McLoginType.Legacy).ToString(System.Globalization.CultureInfo.InvariantCulture),
                 "LoginLegacyName" => encryptedNames,
                 _ => readRegistry(folder, key, fallback)
             }));
             Native.Set(host, "OfflineLibrarySkin", (Func<string, string?>)store.FindOfflineSkinFile);
+            var input = (LegacySkinRequest)Native.Call(skins.GetType(), "Input", skins, "Legacy")!;
+            Native.Check(input.Name == "0" && input.Id == "Current", "An unassigned offline role didn't use its own default skin.");
             Native.Call(type, "Open", library);
             var picker = Buttons(side).Single(button => AutomationProperties.GetName(button) == "选择离线角色");
             Native.Check(picker.Visibility == Visibility.Visible, "The offline role chooser is hidden.");

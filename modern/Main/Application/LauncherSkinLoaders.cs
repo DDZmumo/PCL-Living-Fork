@@ -11,10 +11,8 @@ internal static class LauncherSkinLoaders
         () => LauncherSkinSessions.Skins.Input("Ms"), ThreadPriority.AboveNormal);
     internal static SkinLoader SkinLegacy = new("Loader Skin Legacy", task => LauncherSkinSessions.Skins.Offline(task),
         () => LauncherSkinSessions.Skins.Input("Legacy"), ThreadPriority.AboveNormal);
-    internal static SkinLoader SkinNide = new("Loader Skin Nide", task => LauncherSkinSessions.Skins.Official(task, "Nide"),
-        () => LauncherSkinSessions.Skins.Input("Nide"), ThreadPriority.AboveNormal);
     internal static SkinLoader SkinAuth = new("Loader Skin Auth", task => LauncherSkinSessions.Skins.Official(task, "Auth"),
         () => LauncherSkinSessions.Skins.Input("Auth"), ThreadPriority.AboveNormal);
 
-    internal static List<SkinLoader> All = [SkinMs, SkinLegacy, SkinNide, SkinAuth];
+    internal static List<SkinLoader> All = [SkinMs, SkinLegacy, SkinAuth];
 }

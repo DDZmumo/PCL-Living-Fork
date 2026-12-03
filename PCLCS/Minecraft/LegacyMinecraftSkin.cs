@@ -1,8 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
-using System.Security.Cryptography;
 using System.Text;
 using MeloongCore;
 using MeloongCore.Extensions;
@@ -43,26 +43,13 @@ public sealed partial class LegacyMinecraftService<TInstance, TFolder, TLibrary,
         return new LegacyMinecraftSkinInfo { IsVaild = true, IsSlim = isSlim == 2, LocalFile = fileName };
     }
 
-    public string McSkinGetAddress(string uuid, string? type, string? server = null) {
+    public string McSkinGetAddress(string uuid, string? type) {
         if (string.IsNullOrEmpty(uuid)) throw new Exception("UUID 为空。");
-        if (uuid.StartsWithF("00000") && type != "Auth") throw new Exception("离线 UUID 无正版皮肤文件：" + uuid);
-        string url;
-        switch (type) {
-            case "Mojang": case "Ms": url = "https://sessionserver.mojang.com/session/minecraft/profile/"; break;
-            case "Nide":
-                server ??= host.SelectedInstance() == null ? ReadString("CacheNideServer") : ReadString("VersionServerNide", host.SelectedInstance());
-                url = "https://auth.mc-user.com:233/" + server + "/sessionserver/session/minecraft/profile/";
-                break;
-            case "Auth":
-                server ??= host.SelectedInstance() == null || string.IsNullOrEmpty(ReadString("VersionServerAuthServer", host.SelectedInstance())) ? ReadString("CacheAuthServerServer") :
-                    ReadString("VersionServerAuthServer", host.SelectedInstance());
-                url = server?.TrimEnd('/') + "/sessionserver/session/minecraft/profile/";
-                break;
-            default: throw new ArgumentException("皮肤地址种类无效：" + (type ?? "null"));
-        }
-        string cacheKey = type is "Auth" or "Nide" ? Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(url))) + "-" + uuid : uuid;
-        string index = host.TempFolder() + "Cache\\Skin\\Index" + type + ".ini";
-        string? cachedAddress = ReadIni(index, cacheKey);
+        if (uuid.StartsWithF("00000")) throw new Exception("离线 UUID 无正版皮肤文件：" + uuid);
+        if (type is not ("Mojang" or "Ms")) throw new ArgumentException("皮肤地址种类无效：" + (type ?? "null"));
+        const string url = "https://sessionserver.mojang.com/session/minecraft/profile/";
+        string index = LauncherSkinCache.MicrosoftIndex(host.TempFolder());
+        string? cachedAddress = ReadIni(index, uuid);
         if (!string.IsNullOrEmpty(cachedAddress)) return cachedAddress;
         string skinString = host.RequestJson(url + uuid, null);
         if (string.IsNullOrEmpty(skinString)) throw new Exception("皮肤返回值为空，可能是未设置自定义皮肤的用户");
@@ -87,14 +74,14 @@ public sealed partial class LegacyMinecraftService<TInstance, TFolder, TLibrary,
             throw new Exception("用户未设置自定义皮肤");
         string skinUrl = skinJson["textures"]!["skin"]!["url"]!.ToString();
         skinValue = skinUrl.Contains("minecraft.net/") ? skinUrl.Replace("http://", "https://") : skinUrl;
-        WriteIni(index, cacheKey, skinValue);
+        WriteIni(index, uuid, skinValue);
         Logger.Info($"UUID {uuid} 对应的皮肤文件为 {skinValue}");
         return skinValue;
     }
 
     public string McSkinDownload(string address) {
         _ = PathUtils.GetLastPart(address);
-        string fileAddress = host.TempFolder() + "Cache\\Skin\\" + address.GetStableHashCode() + ".png";
+        string fileAddress = Path.Combine(LauncherSkinCache.Folder(host.TempFolder()), address.GetStableHashCode() + ".png");
         lock (skinDownloadLock) {
             if (!FileUtils.Exists(fileAddress)) {
                 host.DownloadFile(address, fileAddress + ".PCLDownloading");

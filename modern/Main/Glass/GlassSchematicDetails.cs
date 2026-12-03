@@ -26,7 +26,7 @@ internal sealed partial class GlassSchematicDetails : StackPanel, IGlassDialogCo
     [GeneratedRegex(@"https?://[^\s<>""]+", RegexOptions.IgnoreCase)]
     private static partial Regex UrlPattern();
 
-    internal GlassSchematicDetails(SchematicSession session, InstanceResourceEntry entry)
+    internal GlassSchematicDetails(SchematicSession session, PCLCS.InstanceResourceEntryData entry)
     {
         SchematicMetadata metadata = session.Metadata;
         string fileName = entry.Name ?? "";

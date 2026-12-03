@@ -29,15 +29,18 @@ internal static partial class LauncherLifecycleChecks
         Action<IntPtr> foreground = _ => order.Add("foreground");
         Action<int> pause = ms => { Check("activation:45", ms == 200); pauses++; };
         bool Request() => (bool)Native.Static("PCL.LauncherWindowActivation", "RequestActivation", find, queue, foreground, pause)!;
+        Native.Check(!Request() && order.Count == 0, "An occupied original PCL window must not receive the LF activation message.");
+        pauses = 0;
+        find = caption => caption == "PCL Living Fork" ? new IntPtr(17) : IntPtr.Zero;
         Check("activation:46", Request() && string.Join(",", order) == "queue,foreground" && pauses == 0);
         order.Clear(); find = caption => pauses == 2 && caption == "LivingPCL\u3000" ? new IntPtr(17) : IntPtr.Zero;
         Check("activation:49", Request() && pauses == 2);
         pauses = 0; order.Clear();
-        string[] captions = ["PCL Living Fork", "LivingPCL\u3000", "Plain Craft Launcher\u3000", "Plain Craft Launcher 2\u3000"];
+        string[] captions = ["PCL Living Fork", "LivingPCL\u3000"];
         List<string> searched = new();
         find = caption => { searched.Add(caption); return IntPtr.Zero; };
         Check("activation:52", !Request() && searched.SequenceEqual(Enumerable.Range(0, 10).SelectMany(_ => captions)) &&
-            pauses == 9 && order.Count == 0, "Modern title and three legacy aliases must be tried in order on each bounded attempt.");
+            pauses == 9 && order.Count == 0, "Modern and historical LF titles must be tried in order on each bounded attempt.");
         find = _ => new IntPtr(17); queue = (_, _) => false; Check("activation:55", !Request());
         Console.WriteLine("PASS native lifecycle activation: genuine Main Unicode FindWindowW only on its own GUID hidden HWND; original6402/order/delayed/bounded/failure logic with controlled callbacks, no user window searched or foregrounded.");
     }
@@ -85,6 +88,26 @@ internal static partial class LauncherLifecycleChecks
         abandonedOwner.Start(); Native.Check(abandonedOwner.Join(3000), "Abandoned GUID mutex owner did not end.");
         try { using IDisposable? lease = Acquire(primary); Check("audit:217", lease is not null); }
         finally { abandoned?.Dispose(); }
+        CheckLauncherCoexistence();
         Console.WriteLine("PASS native lifecycle singleton: actual Main.TryAcquire official-style/legacy-style GUID contention, full/partial release, abandoned owner recovery and bounded fixture threads.");
+    }
+
+    private static void CheckLauncherCoexistence()
+    {
+        // The separate observer process can hold the original PCL name while this fixture runs.
+        if (Environment.GetEnvironmentVariable("PCLLF_TEST_COEXISTENCE") != "1") return;
+        using Mutex original = Mutex.OpenExisting("PCL_SingletonMutex");
+        bool available = original.WaitOne(0);
+        if (available) original.ReleaseMutex();
+        Native.Check(!available, "The original-launcher test process must own its real mutex.");
+
+        static IDisposable? AcquireLauncher() =>
+            (IDisposable?)Native.Static("PCL.LauncherSessionLock", "TryAcquireLauncher", 0);
+
+        using IDisposable? primary = AcquireLauncher();
+        Native.Check(primary is not null, "An existing original-launcher mutex blocked the actual LF startup admission.");
+        Native.Check(Task.Run(() => { using var duplicate = AcquireLauncher(); return duplicate is null; }).GetAwaiter().GetResult(),
+            "The actual LF startup path accepted a duplicate LF process.");
+        Console.WriteLine("PASS coexistence: a separate process holds the original PCL mutex, LF acquires its own mutex, and a second LF owner is rejected.");
     }
 }

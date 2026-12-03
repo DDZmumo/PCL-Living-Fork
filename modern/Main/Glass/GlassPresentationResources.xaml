@@ -168,6 +168,12 @@
         </Setter>
     </Style>
     <Style x:Key="GlassPresentationRowButton" TargetType="Button" BasedOn="{StaticResource GlassPresentationButton}"><Setter Property="Template" Value="{StaticResource GlassPresentationPlainButtonTemplate}" /><Setter Property="Background" Value="Transparent" /><Setter Property="BorderThickness" Value="0" /><Setter Property="HorizontalContentAlignment" Value="Stretch" /><Setter Property="Padding" Value="12,6" /><Setter Property="MinHeight" Value="32" /></Style>
+    <Style x:Key="GlassPresentationIconButton" TargetType="Button" BasedOn="{StaticResource GlassPresentationRowButton}">
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="MinHeight" Value="0" />
+    </Style>
     <Style x:Key="GlassPresentationBandRow" TargetType="Button" BasedOn="{StaticResource GlassPresentationRowButton}"><Setter Property="MinHeight" Value="52" /><Setter Property="Padding" Value="8,6" /><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button"><Border x:Name="ListRow" Background="Transparent" Padding="{TemplateBinding Padding}"><ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center" /></Border><ControlTemplate.Triggers><Trigger Property="IsPressed" Value="True"><Setter TargetName="ListRow" Property="Opacity" Value="0.76" /></Trigger><Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.42" /></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
     <Style x:Key="GlassPresentationListAction" TargetType="Button" BasedOn="{StaticResource GlassPresentationRowButton}"><Setter Property="MinHeight" Value="52" /><Setter Property="Padding" Value="8,6" /><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button"><Border x:Name="ListRow" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}" CornerRadius="6"><ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center" /></Border><ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="ListRow" Property="Background" Value="{DynamicResource GlassPresentationSelected}" /></Trigger><Trigger Property="IsPressed" Value="True"><Setter TargetName="ListRow" Property="Opacity" Value="0.76" /></Trigger><Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.42" /></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
     <Style x:Key="GlassPresentationRowSelector" TargetType="CheckBox">
@@ -444,6 +450,42 @@
     </ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
     <Style x:Key="GlassPresentationTrackButton" TargetType="RepeatButton"><Setter Property="Focusable" Value="False" /><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RepeatButton"><Grid Background="Transparent"><Border Height="4" CornerRadius="2" Background="{TemplateBinding Background}" /></Grid></ControlTemplate></Setter.Value></Setter></Style>
     <Style x:Key="GlassPresentationSlider" TargetType="Slider"><Setter Property="MinHeight" Value="38" /><Setter Property="IsMoveToPointEnabled" Value="True" /><Setter Property="IsSnapToTickEnabled" Value="True" /><Setter Property="TickFrequency" Value="1" /><Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Slider"><Grid Background="Transparent" Margin="0,0,0,0"><Track x:Name="PART_Track"><Track.DecreaseRepeatButton><RepeatButton Command="Slider.DecreaseLarge" Background="{DynamicResource GlassPresentationAccent}" Style="{StaticResource GlassPresentationTrackButton}" /></Track.DecreaseRepeatButton><Track.Thumb><Thumb Style="{StaticResource GlassPresentationThumb}" /></Track.Thumb><Track.IncreaseRepeatButton><RepeatButton Command="Slider.IncreaseLarge" Background="{DynamicResource GlassPresentationTrack}" Style="{StaticResource GlassPresentationTrackButton}" /></Track.IncreaseRepeatButton></Track></Grid><ControlTemplate.Triggers><Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.42" /></Trigger></ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter></Style>
+    <Style x:Key="GlassPresentationHueSlider" TargetType="Slider" BasedOn="{StaticResource GlassPresentationSlider}">
+        <Setter Property="MinHeight" Value="28" />
+        <Setter Property="IsSnapToTickEnabled" Value="False" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource GlassPresentationFocus}" />
+        <Setter Property="Template"><Setter.Value>
+            <ControlTemplate TargetType="Slider">
+                <Grid Background="Transparent">
+                    <Border Height="8" Margin="10,0" CornerRadius="4">
+                        <Border.Background>
+                            <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
+                                <GradientStop Color="#FFFF0000" Offset="0" />
+                                <GradientStop Color="#FFFFFF00" Offset="0.1666667" />
+                                <GradientStop Color="#FF00FF00" Offset="0.3333333" />
+                                <GradientStop Color="#FF00FFFF" Offset="0.5" />
+                                <GradientStop Color="#FF0000FF" Offset="0.6666667" />
+                                <GradientStop Color="#FFFF00FF" Offset="0.8333333" />
+                                <GradientStop Color="#FFFF0000" Offset="1" />
+                            </LinearGradientBrush>
+                        </Border.Background>
+                    </Border>
+                    <Track x:Name="PART_Track">
+                        <Track.DecreaseRepeatButton>
+                            <RepeatButton Command="Slider.DecreaseLarge" Background="Transparent" Style="{StaticResource GlassPresentationTrackButton}" />
+                        </Track.DecreaseRepeatButton>
+                        <Track.Thumb><Thumb Style="{StaticResource GlassPresentationThumb}" /></Track.Thumb>
+                        <Track.IncreaseRepeatButton>
+                            <RepeatButton Command="Slider.IncreaseLarge" Background="Transparent" Style="{StaticResource GlassPresentationTrackButton}" />
+                        </Track.IncreaseRepeatButton>
+                    </Track>
+                </Grid>
+                <ControlTemplate.Triggers>
+                    <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.42" /></Trigger>
+                </ControlTemplate.Triggers>
+            </ControlTemplate>
+        </Setter.Value></Setter>
+    </Style>
     <!-- Disclosure section: the header is plain text with a round chevron badge on the right instead of PCL's filled title bar.
          Hover only lifts the badge and text; expanding turns the chevron with a slight overshoot and fades in a hairline under the header. -->
     <!-- Use the pre-migration chevron gap for every adjacent header action. -->

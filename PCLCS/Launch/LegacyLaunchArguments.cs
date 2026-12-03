@@ -157,11 +157,6 @@ public List<string> McLaunchArgumentsJVM()
         // 重新分割字符串并去重
         Args = DeduplicateJavaArguments(SplitJavaArguments(Args.Join(' ').Replace("McEmu= ", "McEmu=") + " " + CustomArg).ToList(), true);
 
-        // 统一通行证
-        if (McLoginLoader.Output.Type == "Nide")
-        {
-            Args.Add(@"-javaagent:""${pure_directory}\nide8auth.jar""=""" + Setting<string>("VersionServerNide", Instance: McInstanceSelected) + "\"");
-        }
         // Authlib-Injector
         if (McLoginLoader.Output.Type == "Auth")
         {
@@ -175,7 +170,7 @@ public List<string> McLaunchArgumentsJVM()
             {
                 McLaunchLog($"开始 Authlib Injector Prefetch");
                 string Response = SendRequest(Server, Encoding: Encoding.UTF8);
-                Args.Add(@"-javaagent:""${pure_directory}\authlib-injector.jar""=""" + Server + "\"");
+                Args.Add("-javaagent:\"${pure_directory}\\" + LegacyAuthenticationAgentSources.SkinSiteAgentFile + "\"=\"" + Server + "\"");
                 Args.Add("-Dauthlibinjector.side=client");
                 Args.Add("-Dauthlibinjector.yggdrasil.prefetched=" + Convert.ToBase64String(Encoding.UTF8.GetBytes(Response)));
             }

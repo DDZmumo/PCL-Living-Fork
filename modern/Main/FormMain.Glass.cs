@@ -22,6 +22,19 @@ public partial class FormMain {
     internal static bool GlassShellPreferred => true;
     internal bool GlassShellActive => glassShell is not null;
     /// <summary>The glass account page is open over the launch page.</summary>
+    /// <summary>
+    /// The window's bounds for a shell switch, without the transparent strip kept on the left for the expanding rail
+    /// (the workbench adds that strip itself whenever it is shown, so carrying it over would widen the window each time).
+    /// </summary>
+    internal Rect ShellSwitchBounds {
+        get {
+            double overhang = Math.Clamp(glassShell?.View.LeftExpansionAllowance ?? 0, 0, Math.Max(0, ActualWidth - 1));
+            return new Rect(Left + overhang, Top, ActualWidth - overhang, ActualHeight);
+        }
+    }
+
+    /// <summary>The first-run guide is on screen (its pages or its tour).</summary>
+    internal bool GlassOnboardingActive => glassShell?.OnboardingActive == true;
     internal bool GlassAccountPageOpen => glassShell?.View.IsAccountWorkspaceOpen == true;
     internal PageSubType GlassSettingsSubPage { get; private set; } = PageSubType.SetupLaunch;
     internal PageSubType GlassDownloadsSubPage { get; private set; } = PageSubType.DownloadInstall;
@@ -31,6 +44,11 @@ public partial class FormMain {
     internal string GlassPageTitle => PageNameGet(PageCurrent);
     internal Func<GlassLauncherViewState> GlassPreviewState { get; set; }
     internal GlassLauncherView GlassView => glassShell?.View;
+    internal void OpenShellPersonalization() => PageChange(PageType.Setup, PageSubType.SetupUI);
+    internal void ShowClassicSwitchIntroduction() => glassShell?.ShowClassicSwitchIntroduction();
+    internal void RefreshShellSwitcher() => glassShell?.RefreshPersonalization();
+    internal void RefreshGlassSidebarPalette() => glassShell?.View.SetSidebarPalette(
+        Settings.Get<string>(GlassSidebarPalette.SettingKey), Settings.Get<int>(GlassSidebarPalette.StrengthKey));
     private void StartGlassLaunch() {
         if (_glassLaunchStarted) return;
         _glassLaunchStarted = true;
@@ -38,13 +56,13 @@ public partial class FormMain {
         catch (Exception error) { Logger.Error(error, "读取上次登录方式失败", LogBehavior.Toast); }
         ModBase.RunInNewThread(() => {
             try {
-                var selection = LauncherStartupSelection.Resolve();
+                var selection = LauncherStartupSelection.Resolve(checkStartupPack: !IsShellReplacement);
                 ModBase.RunInUi(() => {
                     if (!IsLoaded) return;
                     try {
                         ModMinecraft.McInstanceSelected = selection;
                         LauncherAccountSession.LoadActiveSkin();
-                        if (string.IsNullOrEmpty(ModLaunch.McLoginAble())) ModLaunch.McLoginLoader.Start();
+                        if (!IsShellReplacement && string.IsNullOrEmpty(ModLaunch.McLoginAble())) ModLaunch.McLoginLoader.Start();
                         if (Environment.GetCommandLineArgs().Contains("--test", StringComparer.Ordinal))
                             StartGlassLaunchSmokeNavigation();
                     } catch (Exception error) {
@@ -179,7 +197,7 @@ public partial class FormMain {
     internal bool HasOpenGlassDialog => glassShell?.HasOpenNativeDialog == true;
     internal void RefreshInstanceKeybindings() => (glassShell?.ActiveKeybindings ?? PageRight as PageInstanceKeybindings)?.RefreshBindings();
     internal void RefreshInstanceWorkspacePage(PageSubType route) => glassShell?.RequestPageRefresh();
-    internal static bool ShowMorePage(PageSubType sub) => sub == PageSubType.OtherSchematics || LauncherAppearanceSettings.HiddenForceShow || !Settings.Get<bool>(sub switch {
+    internal static bool ShowMorePage(PageSubType sub) => sub is PageSubType.OtherSchematics or PageSubType.OtherLogs || LauncherAppearanceSettings.HiddenForceShow || !Settings.Get<bool>(sub switch {
         PageSubType.OtherHelp => "UiHiddenOtherHelp",
         PageSubType.OtherAbout => "UiHiddenOtherAbout",
         _ => "UiHiddenOtherTest"

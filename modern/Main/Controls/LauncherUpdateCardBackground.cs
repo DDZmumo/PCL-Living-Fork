@@ -58,7 +58,7 @@ internal sealed class LauncherUpdateCardBackground : Grid {
     }
     private void RefreshMotion() {
         double currentSpeed = ModAnimation.AniSpeed;
-        bool allowed = IsLoaded && IsVisible && ModAnimation.AniControlEnabled == 0 && currentSpeed < 200 && SystemParameters.ClientAreaAnimation;
+        bool allowed = IsLoaded && IsVisible && ModAnimation.AniControlEnabled == 0 && currentSpeed < 200 && SystemParameters.ClientAreaAnimation && PCLLF.Wpf.Motion.MotionPreferences.AllowsAnimation;
         if (!allowed) { PauseMotion(); return; }
         if (speed != currentSpeed) {
             speed = currentSpeed;

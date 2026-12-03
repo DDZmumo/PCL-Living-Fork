@@ -9,9 +9,11 @@ public static class LegacySettingsDefinitions {
         Func<string, object?, LegacySettingSource, bool, Action<object>?, TEntry> create,
         Func<string, object> hostDefault, IDictionary<string, Action<object>> onChanged) {
         var result = new Dictionary<string, TEntry>();
-        void Add(string key, object? value, LegacySettingSource source = LegacySettingSource.Normal, bool encrypted = false) {
-            onChanged.TryGetValue(key, out Action<object>? changed);
+        var shapes = new Dictionary<string, (object? Value, LegacySettingSource Source, bool Encrypted)>();
+        void Add(string key, object? value, LegacySettingSource source = LegacySettingSource.Normal, bool encrypted = false, string? callbackKey = null) {
+            onChanged.TryGetValue(callbackKey ?? key, out Action<object>? changed);
             result.Add(key, create(key, value, source, encrypted, changed));
+            shapes[key] = (value, source, encrypted);
         }
         Add("Identify", "", LegacySettingSource.Registry);
         Add("WindowHeight", 634);
@@ -177,8 +179,16 @@ public static class LegacySettingsDefinitions {
         Add("UiLauncherLogo", false);
         Add("UiLauncherEmail", false);
         Add("UiBackgroundMode", 0);
-        Add("UiShellStyle", 1);
+        // The interface to start with lives in the LF registry key (per Windows user), not in Setup.ini: no value
+        // there means the user has not chosen yet, and the launcher asks at startup.
+        Add("UiShellStyle", 1, LegacySettingSource.Registry);
+        Add("UiOnboardingStep", 0, LegacySettingSource.Registry);
+        Add("UiOnboardingTour", 0, LegacySettingSource.Registry);
+        Add("UiOnboardingShellHistory", 0, LegacySettingSource.Registry);
         Add("UiGlassWallpaperPath", "");
+        Add("UiGlassSidebarColor", "wallpaper");
+        Add("UiGlassSidebarColorStrength", 75);
+        Add("UiGlassSidebarCustomColors", "", LegacySettingSource.Registry);
         Add("UiBackgroundColorful", true);
         Add("UiBackgroundOpacity", hostDefault("UiBackgroundOpacity"));
         Add("UiBackgroundBlur", 0);
@@ -196,6 +206,10 @@ public static class LegacySettingsDefinitions {
         Add("UiMusicAuto", true);
         Add("UiMusicVisualizerEnabled", true);
         Add("UiMusicVisualizerStyle", 0);
+        // "wallpaper" follows the wallpaper's main colour, "default" keeps the theme's text colour, "#RRGGBB" is chosen.
+        Add("UiMusicVisualizerColor", "wallpaper");
+        // The workbench's performance mode: opaque surfaces, no motion, a still video wallpaper, no audio spectrum.
+        Add("UiPerformanceMode", false);
         Add("UiHiddenPageDownload", false);
         Add("UiHiddenPageFavorites", false);
         Add("UiHiddenPageLink", false);
@@ -249,6 +263,11 @@ public static class LegacySettingsDefinitions {
         Add("VersionServerAuthRegister", "", LegacySettingSource.Instance);
         Add("VersionServerAuthName", "", LegacySettingSource.Instance);
         Add("VersionServerAuthServer", "", LegacySettingSource.Instance);
+        // The workbench's own copies of the personalisation settings (ShellScopedSettings): same default, source and
+        // callback as the shared setting they start from.
+        foreach (string key in ShellScopedSettings.Keys)
+            if (shapes.TryGetValue(key, out var shape))
+                Add(ShellScopedSettings.WorkbenchKey(key), shape.Value, shape.Source, shape.Encrypted, callbackKey: key);
         return result;
     }
 }

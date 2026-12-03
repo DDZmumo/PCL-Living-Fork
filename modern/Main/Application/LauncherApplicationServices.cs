@@ -47,9 +47,11 @@ public static class LauncherApplicationServices {
         SignOut = new() {
             CancelMicrosoft = () => AccountOwner.Runtime.Microsoft.Cancel(),
             CancelAuth = () => AccountOwner.Runtime.Auth.Cancel(),
-            CancelNide = () => AccountOwner.Runtime.Nide.Cancel(),
             ResetAuthInput = () => AccountOwner.Runtime.Auth.Input = default!,
-            ResetNideInput = () => AccountOwner.Runtime.Nide.Input = default!,
+            DeactivateExternal = () => {
+                GlassSkinSites.Deactivate();
+                LauncherAccountSession.ApplyExternalSelection();
+            },
             Save = values => Settings.SaveAccountGroup(values)
         }
     });
@@ -130,15 +132,8 @@ public static class LauncherApplicationServices {
             var character = GlassSkinSites.CurrentForLaunch();
             return new(provider, character?.Profile.Name, ReadTask(task), character is not null);
         }
-        string? marker = provider switch {
-            AccountProvider.Microsoft => "CacheMsV2OAuthRefresh",
-            AccountProvider.Nide => "CacheNideAccess", _ => null
-        };
-        bool authenticated = marker is not null && !string.IsNullOrEmpty(Settings.Get<string>(marker));
-        string nameKey = provider switch {
-            AccountProvider.Microsoft => "CacheMsV2Name",
-            AccountProvider.Nide => "CacheNideName", _ => "LoginLegacyName"
-        };
+        bool authenticated = provider == AccountProvider.Microsoft && !string.IsNullOrEmpty(Settings.Get<string>("CacheMsV2OAuthRefresh"));
+        string nameKey = provider == AccountProvider.Microsoft ? "CacheMsV2Name" : "LoginLegacyName";
         string? name = Settings.Get<string>(nameKey);
         if (provider == AccountProvider.Offline && name is not null) name = name.Split('¨')[0];
         return new(provider, name, ReadTask(task), authenticated);

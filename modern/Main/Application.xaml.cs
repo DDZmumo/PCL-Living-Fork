@@ -17,6 +17,7 @@ using MeloongCore.Extensions;
 using MeloongCore.Wpf.Extensions;
 using Microsoft.VisualBasic;
 using Microsoft.VisualBasic.CompilerServices;
+using PCLCS;
 
 namespace PCL
 {
@@ -42,7 +43,7 @@ namespace PCL
                 GlassCommandChrome.InitializeToolTips();
                 if (!(e.Args.Contains("--update") || e.Args.Contains("--gpu") || e.Args.Contains("--memory"))) // 若是通过命令行调用，则不检查单例、不轮换日志（#9137）
                 {
-                    Logger.Instance = new PclLogger() { logFolder = Paths.BaseThenName, MinLevel = ModBase.ModeDebug ? LogLevel.Trace : LogLevel.Info };
+                    Logger.Instance = new PclLogger { MinLevel = ModBase.ModeDebug ? LogLevel.Trace : LogLevel.Info };
                     Settings.ImportCompatiblePclAccounts();
                     try
                     {
@@ -168,15 +169,14 @@ namespace PCL
                 }
                 catch (Exception ex)
                 {
-                    if (PathUtils.IsSame(ModBase.PathTemp, Path.GetTempPath() + @"PCL\"))
+                    if (PathUtils.IsSame(ModBase.PathTemp, LauncherRuntimePaths.DefaultTempFolder))
                     {
                         ModMain.MyMsgBox("PCL 无法访问缓存文件夹，可能导致程序出错或无法正常使用！" + Constants.vbCrLf + Constants.vbCrLf + "错误原因：" + ex.GetDisplay(true), "缓存文件夹不可用");
                     }
                     else
                     {
                         ModMain.MyMsgBox("手动设置的缓存文件夹不可用，PCL 将使用默认缓存文件夹。" + Constants.vbCrLf + Constants.vbCrLf + "错误原因：" + ex.GetDisplay(true), "缓存文件夹不可用");
-                        Settings.Set("SystemSystemCache", "");
-                        ModBase.PathTemp = Path.GetTempPath() + @"PCL\";
+                        ModBase.PathTemp = LauncherRuntimePaths.DefaultTempFolder;
                         goto RetryCacheCheck;
                     }
                 }
@@ -195,7 +195,8 @@ namespace PCL
                     ServicePointManager.SecurityProtocol = SecurityProtocolType.Ssl3 | SecurityProtocolType.Tls | SecurityProtocolType.Tls11 | SecurityProtocolType.Tls12;
                 }
                 // 设置初始窗口
-                if (Settings.Get<bool>("UiLauncherLogo"))
+                Settings.InitializeWorkbenchPersonalization();
+                if (Settings.ShowStartupLogo())
                 {
                     ModMain.FrmStart = new SplashScreen(@"Images\Branding\LivingPCL-256.png");
                     ModMain.FrmStart.Show(false, true);
@@ -220,7 +221,7 @@ namespace PCL
                 // 计时
                 Logger.Info($"第一阶段加载用时：{ModBase.GetTimeMs() - ModBase.ApplicationStartTick} ms");
                 ModBase.ApplicationStartTick = ModBase.GetTimeMs();
-                ModAnimation.AniControlEnabled += 1;
+                LauncherShellSession.Start(this);
             }
             catch (Exception ex)
             {
@@ -245,10 +246,10 @@ namespace PCL
             try
             {
                 int Timeout = e.Args.Length > 0 && e.Args[0] == "--wait" ? 10000 : 0;
-                SessionLease = LauncherSessionLock.TryAcquire(new[] { "PCL_SingletonMutex", "LivingPCL_SingletonMutex" }, Timeout);
+                SessionLease = LauncherSessionLock.TryAcquireLauncher(Timeout);
                 if (SessionLease is not null)
                     return;
-                // 与原版 PCL 一致：已有实例时优先唤醒窗口，不创建第二个实例。
+                // 已有 PCL-LF 实例时优先唤醒它。
                 // 启动过程可能尚未创建主窗口，短暂重试以避免并发启动时找不到窗口。
                 if (LauncherWindowActivation.TryActivateExistingWindow())
                 {
@@ -256,12 +257,12 @@ namespace PCL
                 }
                 else
                 {
-                    MessageBox.Show("PCL 或 PCL Living Fork 已在运行，但未能唤醒其窗口。请切换到正在运行的启动器，或退出后重试。", "启动器正在运行", MessageBoxButton.OK, MessageBoxImage.Information);
+                    MessageBox.Show("PCL Living Fork 已在运行，但未能唤醒其窗口。请切换到正在运行的 PCL-LF，或退出后重试。", "启动器正在运行", MessageBoxButton.OK, MessageBoxImage.Information);
                 }
             }
             catch
             {
-                MessageBox.Show("无法确认启动器的运行状态。为保护共享账号，本次启动已停止。", "无法启动", MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageBox.Show("无法确认 PCL-LF 的运行状态，请退出后重试。", "无法启动", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
             Environment.Exit(2);
         }
@@ -270,7 +271,7 @@ namespace PCL
         // 结束
         private void Application_SessionEnding(object sender, SessionEndingCancelEventArgs e)
         {
-            ModMain.FrmMain?.EndProgram(false);
+            if (!LauncherShellSession.EndClassicSession()) ModMain.FrmMain?.EndProgram(false);
         }
 
         // 异常
@@ -303,6 +304,7 @@ namespace PCL
                             break;
                         case 3:
                             next = 4;
+                            if (LauncherShellSession.HandleClassicException(e)) return;
                             if (ModMain.FrmMain?.TryHandleHomepageException(e.Exception) == true) { e.Handled = true; return; }
                             if (!(ModMain.FrmMain?.PageRight is not null && ModMain.FrmMain.PageRight is IDispatcherUnhandledException)) next = 6;
                             break;

@@ -27,6 +27,7 @@ public sealed class LegacyLoaderTaskbar<TLoader, TState, TLoadingState>
     }
     public void Refresh() {
         try {
+            if (view.ReadTasks().Count == 0 && view.ReadProgress() == 1 && view.ReadLastState() == 0) return;
             double next = GetProgress();
             foreach (TLoader task in view.ReadTasks()) {
                 if (view.ReadTasks().All(loader => !loader.IsState(loader.State, host.Loading)) ||

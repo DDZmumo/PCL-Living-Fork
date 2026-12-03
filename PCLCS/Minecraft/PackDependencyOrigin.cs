@@ -21,6 +21,8 @@ public sealed class PackDependencyFile {
     public PackDependencyFileRole Role;
     public bool Disabled;
     public List<string> Candidates = new();
+    internal bool AuthorDeclared, AuthorOptional;
+    internal string? ExactAuthorRelative;
 }
 public sealed class PackDependencyOverride {
     public string AuthorRelative = "", LocalRelative = "", ActualHash = "";
@@ -70,6 +72,37 @@ public sealed class PackDependencyOrigin {
         var matches = Files.Where(file => !string.IsNullOrEmpty(file.LocalRelative) &&
             Paths.Equals(Path.GetFullPath(Path.Combine(gameRoot, file.LocalRelative!.Replace('/', Path.DirectorySeparatorChar))), path)).ToArray();
         return matches.Length == 1 ? matches[0] : null;
+    }
+
+    public bool ChangedForLaunch(PackDependencyFile file) {
+        if (!file.AuthorDeclared)
+            return file.Role is PackDependencyFileRole.PersonalAdded or PackDependencyFileRole.AuthorModified;
+        return file.Role switch {
+            PackDependencyFileRole.AuthorMissing => !Disabled(file.Relative),
+            PackDependencyFileRole.AuthorDisabled => !Disabled(file.Relative),
+            PackDependencyFileRole.AuthorModified or PackDependencyFileRole.PersonalAdded => true,
+            PackDependencyFileRole.AuthorRenamed => Disabled(file.Relative) != file.Disabled,
+            _ => false
+        };
+    }
+
+    internal bool AuthorEnabledForLaunch(PackDependencyFile file) => file.AuthorDeclared &&
+        !Disabled(file.Relative) && (!file.AuthorOptional || file.Role != PackDependencyFileRole.OptionalAbsent);
+
+    internal string FullPathForLaunch(string relative) => Path.GetFullPath(Path.Combine(gameRoot, relative.Replace('/', Path.DirectorySeparatorChar)));
+
+    internal string? VerifiedOriginalForLaunch(PackDependencyFile file, Func<PackDependencyFile, string?>? findOriginal, CancellationToken token) {
+        if (file.ExactAuthorRelative is { } exact) return FullPathForLaunch(exact);
+        if (findOriginal is null || file.ExpectedHash is null) return null;
+        try {
+            if (findOriginal(file) is not { } candidate) return null;
+            string fullPath = Path.GetFullPath(candidate);
+            EnsureSafe(Path.GetDirectoryName(fullPath) ?? fullPath, fullPath);
+            string? actual = Hash(fullPath, file.ExpectedHash.Split(':')[0], token);
+            return string.Equals(actual, file.ExpectedHash, StringComparison.OrdinalIgnoreCase) ? fullPath : null;
+        } catch (Exception error) when (ReadError(error)) {
+            return null;
+        }
     }
     // Only plan the next JSON; callers commit it together with their explicitly
     // accepted file replacement. Author expectations never become local bytes.
@@ -248,7 +281,8 @@ public sealed class PackDependencyOrigin {
         foreach (Declaration entry in declarations) {
             token.ThrowIfCancellationRequested();
             PackDependencyFile file = new() {
-                Relative = entry.Relative, Identity = entry.Identity, FileIdentity = entry.FileIdentity, ExpectedHash = entry.ExpectedHash
+                Relative = entry.Relative, Identity = entry.Identity, FileIdentity = entry.FileIdentity, ExpectedHash = entry.ExpectedHash,
+                AuthorDeclared = true, AuthorOptional = entry.Optional
             };
             if (entry.LocalOwnership is "personal-added" or "ambiguous" &&
                 entry.LocalRelative is not null && locals.TryGetValue(entry.LocalRelative, out LocalFile? protectedLocal)) {
@@ -257,6 +291,7 @@ public sealed class PackDependencyOrigin {
                 file.Disabled = Disabled(protectedLocal.Relative); file.Candidates.Add(protectedLocal.Relative);
             } else {
                 var candidates = locals.Values.Where(local => Matches(local, entry.ExpectedHash, hashes, token)).Select(local => local.Relative).ToList();
+                file.ExactAuthorRelative = candidates.FirstOrDefault(candidate => Paths.Equals(candidate, entry.Relative)) ?? candidates.FirstOrDefault();
                 AddExisting(entry.Relative);
                 AddExisting(entry.LocalRelative);
                 AddExisting(entry.Relative + ".disabled");

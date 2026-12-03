@@ -9,7 +9,8 @@ internal static class LegacyFoundationTests {
     internal static IEnumerable<(string Name, Action Run)> Cases() {
         yield return ("main termination preserves original statement continuation and thread Err state", LegacyMainTerminationTests.Run);
         yield return ("startup singleton retains real mutex exclusion partial rollback and Windows abandonment", StartupMutex);
-        yield return ("startup activation retains original captions message order failure and bounded retry", StartupActivation);
+        yield return ("startup activation uses LF captions with the existing message order and retry bounds", StartupActivation);
+        yield return ("LF runtime paths isolate caches, scripts and logs from the original launcher", () => InFixture(RuntimePaths));
         yield return ("foundation preserves actual UUID Task timeout exceptions and process parameters", () => InFixture(Tasks));
         yield return ("foundation search retains in-place partial failure tie order and lazy random enumeration", () => InFixture(Search));
         yield return ("foundation reads real legacy INI encodings and preserves resource bytes without global providers", () => InFixture(Files));
@@ -22,18 +23,38 @@ internal static class LegacyFoundationTests {
             PCLCS.Startup.LauncherWindowActivation.RequestActivation(lookup,
                 queue ?? ((window, message) => { Assert(window == new IntPtr(17) && message == 6402U, "actual original activation protocol"); order.Add("queue"); return true; }),
                 _ => order.Add("foreground"), ms => { Assert(ms == 200, "bounded pause interval"); pauses++; });
-        Assert(Request(caption => caption == "Plain Craft Launcher　" ? new IntPtr(17) : IntPtr.Zero), "official caption activation");
-        Assert(order.SequenceEqual(new[] { "queue", "foreground" }) && pauses == 0, "queue before foreground");
-        order.Clear();
-        Assert(Request(caption => caption == "PCL Living Fork" ? new IntPtr(17) : IntPtr.Zero), "modern display caption activation");
+        Assert(!Request(caption => caption == "Plain Craft Launcher　" ? new IntPtr(17) : IntPtr.Zero) &&
+            order.Count == 0, "official caption must not activate");
+        pauses = 0;
+        Assert(Request(caption => caption == "PCL Living Fork" ? new IntPtr(17) : IntPtr.Zero) &&
+            order.SequenceEqual(new[] { "queue", "foreground" }) && pauses == 0, "queue before foreground");
         order.Clear();
         Assert(Request(caption => pauses == 2 && caption == "LivingPCL　" ? new IntPtr(17) : IntPtr.Zero) && pauses == 2, "delayed LF caption retry");
         order.Clear(); pauses = 0;
-        Assert(!Request(_ => { searches++; return IntPtr.Zero; }) && searches == 40 && pauses == 9 && order.Count == 0, "missing window bounds");
+        Assert(!Request(_ => { searches++; return IntPtr.Zero; }) && searches == 20 && pauses == 9 && order.Count == 0, "missing window bounds");
         Assert(!Request(_ => new IntPtr(17), (_, _) => false) && order.SequenceEqual(new[] { "foreground" }), "failed post still requests foreground and reports false");
         var expected = new InvalidOperationException("lookup failure");
         try { Request(_ => throw expected); throw new Exception("Expected lookup failure"); }
         catch (InvalidOperationException ex) { Assert(ReferenceEquals(ex, expected), "activation exception identity"); }
+    }
+    private static void RuntimePaths(string root) {
+        string originalCache = Path.Combine(root, "SharedCache");
+        string lfCache = Path.Combine(root, "SharedCache-PCL-LF");
+        Assert(LegacyBaseOperations.CachePath(() => originalCache) == PathUtils.AddSlashSuffix(lfCache),
+            "Configured cache must be a sibling of the original path so cleanup cannot overlap.");
+        Assert(LegacyBaseOperations.CachePath(() => "") == PathUtils.AddSlashSuffix(Path.Combine(Path.GetTempPath(), "PCL-LF")),
+            "The default cache still uses the original launcher directory.");
+        Assert(LauncherRuntimePaths.LogFile(root) == Path.Combine(root, "PCL", "LF_log1.txt") &&
+            LauncherRuntimePaths.LatestLaunchScript(root) == Path.Combine(root, "PCL", "LF_LatestLaunch.bat") &&
+            LauncherRuntimePaths.UpdateFolder(root) == Path.Combine(root, "PCL", "LF_Updates"),
+            "The portable runtime files do not use their dedicated names under PCL.");
+        Assert(LauncherRuntimePaths.IsUpdateFolder(LauncherRuntimePaths.UpdateFolder(root)) &&
+            LauncherRuntimePaths.IsUpdateFolder(Path.Combine(root, "PCL", "Updates")) &&
+            LauncherRuntimePaths.IsUpdateFolder(Path.Combine(root, "PCL-LF", "Updates")) &&
+            !LauncherRuntimePaths.IsUpdateFolder(Path.Combine(root, "Other", "LF_Updates")),
+            "Updater handoff failed to distinguish current and supported historical paths from arbitrary directories.");
+        Assert(LauncherRuntimePaths.SystemFolder(root) == Path.Combine(root, "ProgramData", "PCL-LF"),
+            "The fallback can share the original launcher system path.");
     }
     private static void StartupMutex() {
         string primary = "LivingPCL-Mutex-" + Guid.NewGuid().ToString("N"), secondary = primary + "-secondary";

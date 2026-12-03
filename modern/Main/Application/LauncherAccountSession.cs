@@ -104,7 +104,7 @@ internal static class LauncherAccountSession {
         ReadMicrosoftAccounts()?.Properties().Select(property => property.Name).Where(name => name.Length > 0).ToArray() ?? [];
 
     internal static ModLaunch.McLoginLegacy OfflineLaunchInput() => new() {
-        UserName = OfflineName, SkinType = Settings.Get<int>("LaunchSkinType"), SkinName = Settings.Get<string>("LaunchSkinID")
+        UserName = OfflineName
     };
 
     internal static string ValidateOffline(ModLaunch.McLoginLegacy login) =>

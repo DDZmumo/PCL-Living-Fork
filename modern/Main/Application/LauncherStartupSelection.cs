@@ -12,10 +12,10 @@ using McInstance = PCL.ModMinecraft.McInstance;
 namespace PCL;
 
 internal static class LauncherStartupSelection {
-    internal static McInstance? Resolve() {
+    internal static McInstance? Resolve(bool checkStartupPack = true) {
         string mrpack = Path.Combine(Paths.Base, "modpack.mrpack");
         string zip = Path.Combine(Paths.Base, "modpack.zip");
-        string? pack = FileUtils.Exists(mrpack) ? mrpack : FileUtils.Exists(zip) ? zip : null;
+        string? pack = !checkStartupPack ? null : FileUtils.Exists(mrpack) ? mrpack : FileUtils.Exists(zip) ? zip : null;
         if (pack is not null) {
             Logger.Warn($"需自动安装整合包：{pack}");
             LauncherGameFolders.CreateStartupFolder();

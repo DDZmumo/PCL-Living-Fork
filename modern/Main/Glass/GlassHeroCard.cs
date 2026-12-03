@@ -174,9 +174,11 @@ internal static class GlassTiles
     /// </summary>
     internal static void Frost(Button button, UIElement content, Thickness padding)
     {
-        var frost = new GlassSurface { CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(0), BlurRadius = 24, TintOpacity = 1,
+        // The frost covers the template's surface, outline included: it draws the button's own outline instead.
+        var frost = new GlassSurface { CornerRadius = new CornerRadius(8), BorderThickness = button.BorderThickness, BlurRadius = 24, TintOpacity = 1,
             HighlightOpacity = 0, IsHitTestVisible = false };
         frost.SetResourceReference(Border.BackgroundProperty, "GlassPresentationFill");
+        frost.SetBinding(Border.BorderBrushProperty, new System.Windows.Data.Binding(nameof(Control.BorderBrush)) { Source = button });
         button.Content = null;
         button.Content = new Grid { Children = { frost, new Border { Padding = padding, Child = content } } };
         button.Padding = new Thickness();

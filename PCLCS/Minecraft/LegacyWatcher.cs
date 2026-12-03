@@ -70,6 +70,8 @@ public sealed class LegacyWatcher<TWatcher, TInstance, TLoader, TState>
     private bool entryReachedGame, restartRequested, waitingForRelaunch;
     private int deferredCancellation;
     private string? environmentPoint;
+    private Guid? journalRunId;
+    private bool journalOutputDirty;
     private bool reachedRunning, isWindowAppeared, isWindowFinished, reportedLoaderWindow;
     private const int FastWindowProbeMs = 48;
     private const int BackoffWindowProbeMs = 96;
@@ -170,6 +172,7 @@ public sealed class LegacyWatcher<TWatcher, TInstance, TLoader, TState>
                 owner.CoreGameProcess.OutputDataReceived += LogReceived; owner.CoreGameProcess.ErrorDataReceived += LogReceived;
             }
         }
+        journalRunId = GameRunJournal.AttachWatcher(entryProcess);
         host.RunInNewThread(() => {
             try {
                 // A closing log or kill request is not process completion. Keep
@@ -194,10 +197,14 @@ public sealed class LegacyWatcher<TWatcher, TInstance, TLoader, TState>
                 Logger.Error(error, "Minecraft 日志监控主循环出错");
                 if (requireVerifiedExit) {
                     State = host.Crashed;
-                    try { owner.CoreGameProcess.WaitForExit(); CompleteStopCallbacks(); }
+                    try {
+                        owner.CoreGameProcess.WaitForExit();
+                        if (CompleteStopCallbacks()) GameRunJournal.RecordEnded(journalRunId, owner.CoreGameProcess, owner.CoreLatestLog);
+                    }
                     catch (Exception exitError) { Logger.Warn(exitError, "MMC 日志监控退出仍待进程确认"); }
                 } else State = host.Ended;
             } finally {
+                GameRunJournal.DetachWatcher(journalRunId);
                 legacyJavaGroup?.Dispose();
                 monitoringFinished?.Invoke();
             }
@@ -264,21 +271,28 @@ public sealed class LegacyWatcher<TWatcher, TInstance, TLoader, TState>
             if (copied is not null) {
                 try {
                     foreach (string text in copied) GameLog(text);
+                    journalOutputDirty = true;
                     if (CanPublishStartup()) ProgressUpdate();
                 }
                 finally { copied.Clear(); }
             }
+            if (journalOutputDirty && GameRunJournal.RecordOutput(journalRunId, owner.CoreLatestLog)) journalOutputDirty = false;
             // Publish process exit after consuming relaunch messages. Finalization still waits for the log pipes.
             bool processesExited = GameProcessesExited();
             if (processesExited) ReportVerifiedGameExit();
             if (processesExited && CompleteStopCallbacks()) {
                 try {
-                    if (Volatile.Read(ref deferredCancellation) != 0) State = host.Canceled;
-                    else if (Is(State, host.Loading)) { WatcherLog("Minecraft 尚未加载完成，可能已崩溃", LogLevel.Error); Crashed(); }
-                    else if (owner.CoreGameProcess.ExitCode != 0 && Is(State, host.Running) && host.ReleaseTime(owner.CoreInstance).Year >= 2012) { WatcherLog("Minecraft 返回值异常，可能已崩溃", LogLevel.Error); Crashed(); }
-                    else if (!Is(State, host.Crashed) && !Is(State, host.Canceled)) State = host.Ended;
+                    if (Volatile.Read(ref deferredCancellation) == 0) {
+                        if (Is(State, host.Loading)) { WatcherLog("Minecraft 尚未加载完成，可能已崩溃", LogLevel.Error); Crashed(); }
+                        else if (owner.CoreGameProcess.ExitCode != 0 && Is(State, host.Running) && host.ReleaseTime(owner.CoreInstance).Year >= 2012) { WatcherLog("Minecraft 返回值异常，可能已崩溃", LogLevel.Error); Crashed(); }
+                    }
                 } catch (Exception error) { Logger.Warn(error, "判断游戏退出状态失败，继续完成退出收尾"); }
-                try { group.StateChanged(); }
+                GameRunJournal.RecordEnded(journalRunId, owner.CoreGameProcess, owner.CoreLatestLog);
+                try {
+                    if (Volatile.Read(ref deferredCancellation) != 0) State = host.Canceled;
+                    else if (!Is(State, host.Crashed) && !Is(State, host.Canceled)) State = host.Ended;
+                    group.StateChanged();
+                }
                 catch (Exception error) { Logger.Warn(error, "刷新游戏退出状态失败，继续完成退出收尾"); }
             }
         } catch (Exception error) { Logger.Error(error, "输出 Minecraft 日志失败"); }
@@ -329,6 +343,7 @@ public sealed class LegacyWatcher<TWatcher, TInstance, TLoader, TState>
             var (handle, name, successor) = window.Value;
             if (successor is not null) {
                 owner.CoreGameProcess = successor;
+                GameRunJournal.FollowProcess(journalRunId, successor);
                 WatcherLog($"已接续监控同一启动会话中的 Java 进程（PID {successor.Id}）");
             } else entryReachedGame = true;
 
@@ -394,16 +409,20 @@ public sealed class LegacyWatcher<TWatcher, TInstance, TLoader, TState>
     }
     private void Crashed() {
         if (Is(State, host.Crashed) || Is(State, host.Ended) || Is(State, host.Canceled) || Volatile.Read(ref deferredCancellation) != 0) return;
+        GameRunJournal.MarkCrash(journalRunId);
         State = host.Crashed; WatcherLog("Minecraft 已崩溃，将在 2 秒后开始崩溃分析", LogLevel.Error); host.CrashHint(); host.FeedbackInfo();
         host.RunInNewThread(() => {
             try {
                 Thread.Sleep(2000); WatcherLog("崩溃分析开始"); ILegacyCrashAnalyzer analyzer = host.CreateCrashAnalyzer(owner.CoreInstance);
                 analyzer.Collect(host.IndiePath(owner.CoreInstance), owner.CoreLatestLog.ToList()); analyzer.Prepare(); analyzer.Analyze();
-                analyzer.Output(false, new List<string> { host.InstancePath(owner.CoreInstance) + host.InstanceName(owner.CoreInstance) + ".json", host.BasePath() + @"PCL\Log1.txt", host.BasePath() + @"PCL\LatestLaunch.bat" });
+                string launcherFolder = host.BasePath();
+                analyzer.Output(false, new List<string> { host.InstancePath(owner.CoreInstance) + host.InstanceName(owner.CoreInstance) + ".json",
+                    LauncherRuntimePaths.LogFile(launcherFolder), LauncherRuntimePaths.LatestLaunchScript(launcherFolder) });
             } catch (Exception error) { Logger.Error(error, "崩溃分析失败"); }
         }, "Crash Analyzer");
     }
     public void Kill() {
+        GameRunJournal.MarkManualStop(journalRunId, owner.CoreGameProcess);
         if (legacyJavaGroup is not null) Volatile.Write(ref deferredCancellation, 1);
         State = host.Canceled; WatcherLog("尝试强制结束 Minecraft 进程");
         try {

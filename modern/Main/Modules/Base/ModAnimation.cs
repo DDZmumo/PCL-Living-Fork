@@ -564,6 +564,7 @@ namespace PCL
         {
             LegacySharedService.AniStart();
         }
+        internal static void PauseShellAnimations() => LegacySharedService.PauseShellAnimations();
         public static void AniTimer(double DeltaTick)
         {
             LegacySharedService.AniTimer(DeltaTick);

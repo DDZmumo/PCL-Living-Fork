@@ -25,7 +25,9 @@ internal static class GlassVideoWallpaper
     private static bool _requestedSynchronized;
     private static DispatcherTimer? _firstFrameWatch;
     private static string? _path;
-    private static bool _paused;
+    // Effective pause: held while the window cannot render (_held), or frozen by performance mode once a frame shows.
+    private static bool _paused, _held, _frozen;
+    private static DispatcherTimer? _freezeWatch;
 
     internal static bool IsVideo(string? path) => !string.IsNullOrEmpty(path) && Extensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
 
@@ -37,7 +39,7 @@ internal static class GlassVideoWallpaper
     internal static ImageSource? FrostedSource => _mediaFrost?.Source ?? _synchronized?.FrostedSource;
 
     /// <summary>Starts <paramref name="path"/> as the background video (stopping the previous one) and returns its brush.</summary>
-    internal static ImageBrush Create(string path, bool useSynchronizedFrames = false)
+    internal static ImageBrush Create(string path, bool useSynchronizedFrames = false, Size viewportPixels = default)
     {
         bool same = Brush is not null && string.Equals(_path, path, StringComparison.OrdinalIgnoreCase);
         if (same && (!useSynchronizedFrames || _requestedSynchronized)) return Brush!;
@@ -45,7 +47,8 @@ internal static class GlassVideoWallpaper
         _path = path;
         if (useSynchronizedFrames) {
             _requestedSynchronized = true;
-            _synchronized = new VideoWallpaperPlayback(path, Application.Current.Dispatcher, _paused, OnSynchronizedPlaybackFailed);
+            _synchronized = new VideoWallpaperPlayback(path, Application.Current.Dispatcher, _paused,
+                OnSynchronizedPlaybackFailed, viewportPixels);
             _synchronized.FirstFramePresented += OnFirstFramePresented;
             Brush ??= new ImageBrush(_synchronized.Source);
             WatchFirstFrame();
@@ -64,12 +67,15 @@ internal static class GlassVideoWallpaper
         if (sender is not VideoWallpaperPlayback playback || !ReferenceEquals(playback, _synchronized) || Brush is null) return;
         playback.FirstFramePresented -= OnFirstFramePresented;
         StopFirstFrameWatch();
-        if (_player is not { } temporary) return;
-        _player = null;
-        _mediaFrost = null;
-        Brush.ImageSource = playback.Source;
-        ModMain.FrmMain?.RefreshGlassShell();
-        temporary.Close();
+        if (_player is { } temporary) {
+            _player = null;
+            _mediaFrost = null;
+            Brush.ImageSource = playback.Source;
+            ModMain.FrmMain?.RefreshGlassShell();
+            temporary.Close();
+        }
+        // A frozen wallpaper stops on the frame it has just shown.
+        ApplyPause();
     }
 
     private static void OnSynchronizedPlaybackFailed(VideoWallpaperPlayback playback, Exception error) {
@@ -117,6 +123,7 @@ internal static class GlassVideoWallpaper
         {
             if (player.NaturalVideoWidth > 0 && player.NaturalVideoHeight > 0)
                 drawing.Rect = new Rect(0, 0, player.NaturalVideoWidth, player.NaturalVideoHeight);
+            if (_frozen) WatchFreeze();
         };
         player.MediaEnded += (_, _) => { if (ReferenceEquals(player, _player)) { player.Position = TimeSpan.Zero; if (!_paused) player.Play(); } };
         player.MediaFailed += (_, args) => Logger.Warn(args.ErrorException, "播放视频背景失败：" + path);
@@ -132,6 +139,9 @@ internal static class GlassVideoWallpaper
     internal static void Stop()
     {
         StopFirstFrameWatch();
+        StopFreezeWatch();
+        // The next video has no frame yet: unless the window is held, it plays until it shows one (even when frozen).
+        _paused = _held;
         if (_synchronized is not null) _synchronized.FirstFramePresented -= OnFirstFramePresented;
         _synchronized?.Dispose();
         _synchronized = null;
@@ -146,6 +156,50 @@ internal static class GlassVideoWallpaper
     /// <summary>Holds the displayed video frame or resumes playback.</summary>
     internal static void SetPaused(bool paused)
     {
+        _held = paused;
+        ApplyPause();
+    }
+
+    /// <summary>
+    /// Performance mode: the wallpaper becomes a still picture. It stops on the frame it shows; a video that has not
+    /// shown one yet plays until it has, so it is never left blank.
+    /// </summary>
+    internal static void SetFrozen(bool frozen)
+    {
+        if (_frozen == frozen) return;
+        _frozen = frozen;
+        if (frozen) WatchFreeze(); else StopFreezeWatch();
+        ApplyPause();
+    }
+
+    private static bool HasFrame => _player is { } player ? player.NaturalVideoWidth > 0 && player.Position > TimeSpan.Zero
+        : _synchronized?.Source is { Width: > 0 };
+
+    // The compatible player reports no "first frame": once it has opened, give it a moment to draw, then stop.
+    private static void WatchFreeze()
+    {
+        StopFreezeWatch();
+        if (_player is null) return;
+        var watch = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(450) };
+        _freezeWatch = watch;
+        watch.Tick += (_, _) => {
+            if (!ReferenceEquals(_freezeWatch, watch)) return;
+            if (!_frozen) { StopFreezeWatch(); return; }
+            ApplyPause();
+            if (_paused || _player is null) StopFreezeWatch();
+        };
+        watch.Start();
+    }
+
+    private static void StopFreezeWatch()
+    {
+        _freezeWatch?.Stop();
+        _freezeWatch = null;
+    }
+
+    private static void ApplyPause()
+    {
+        bool paused = _held || _frozen && HasFrame;
         if (_paused == paused) return;
         _paused = paused;
         _synchronized?.SetPaused(paused);

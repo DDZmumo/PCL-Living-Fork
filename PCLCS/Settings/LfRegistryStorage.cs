@@ -15,12 +15,15 @@ namespace PCLCS;
 /// and unsuffixed account records keep their existing storage semantics.</summary>
 public sealed class LfRegistryStorage {
     public const string Folder = "PCL Living Fork";
+    public const string LoginTypeName = "LoginType_LF";
     private const string Prefix = "HKEY_CURRENT_USER\\Software\\";
     public static readonly string[] OwnedNames = {
         "LaunchPersonalOptionsSync", "LaunchPersonalOptionsKeys", "LaunchPersonalOptionsMouse", "LaunchPersonalOptionsView",
         "LaunchPersonalOptionsAccessibility", "LaunchPersonalOptionsAudio", "LaunchPersonalOptionsExcluded", "LaunchPersonalOptionsCapture",
-        "LaunchRecentWorlds", "UiLaunchMoreSettings", "ToolLauncherUpdateIgnoredTag", "LivingPclSharedPreferencesMigrated",
-        "LfSkinSites", "LfSkinSiteActive", "LfSkinSiteSelection", "CacheAuthCredentialServer",
+        "LaunchRecentWorlds", "GlassLaunchRecentWorlds", "UiLaunchMoreSettings", "UiShellStyle", "UiOnboardingStep", "UiOnboardingTour", "UiOnboardingShellHistory",
+        "UiGlassSidebarCustomColors",
+        "ToolLauncherUpdateIgnoredTag", "LivingPclSharedPreferencesMigrated",
+        "LfSkinSites", "LfSkinSiteActive", "LfSkinSiteSelection", LoginTypeName,
         "LoginMsJson_LF", "CacheMsOAuthRefresh_LF", "CacheMsAccess_LF", "CacheMsProfileJson_LF", "CacheMsUuid_LF", "CacheMsName_LF",
         "CacheMsV2Migrated_LF", "CacheMsV2OAuthRefresh_LF", "CacheMsV2Access_LF", "CacheMsV2ProfileJson_LF", "CacheMsV2Uuid_LF", "CacheMsV2Name_LF", "CacheMsV2Expires_LF"
     };
@@ -119,6 +122,23 @@ public sealed class LfRegistryStorage {
         string target = Target(folder, name);
         if (target == Folder && IsOwned(name)) EnsureMigrated();
         return target;
+    }
+    public void InitializeLoginType() {
+        lock (gate) {
+            EnsureMigrated();
+            using ILegacySettingsStore destination = open(Folder, true, true) ?? throw new IOException("无法打开 PCLLF 专用注册表项。");
+            if (destination.GetValue(LoginTypeName, null, true) is not null) return;
+            // The old selector only supplies the initial preference. Credentials and
+            // the selection of an external character already have LF-owned records.
+            using ILegacySettingsStore? official = open("PCL", false, false);
+            string? previous = official?.GetValue("LoginType", null, true)?.ToString();
+            bool externalSelected = destination.GetValue("LfSkinSiteActive", null, true)?.ToString() == "1" &&
+                !string.IsNullOrEmpty(destination.GetValue("LfSkinSiteSelection", null, true)?.ToString());
+            string selection = externalSelected ? "3" : previous is "5" or "Ms" ? "5" : "0";
+#pragma warning disable CA1416
+            destination.SetValue(LoginTypeName, selection, RegistryValueKind.String);
+#pragma warning restore CA1416
+        }
     }
     public string? ReadRegistry(string path, string name, string? fallback) {
         using ILegacySettingsStore? store = open(Resolve(FolderFromPath(path), name), false, false);

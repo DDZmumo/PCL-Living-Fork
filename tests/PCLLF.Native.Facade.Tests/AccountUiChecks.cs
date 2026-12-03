@@ -260,7 +260,7 @@ internal static class AccountUiChecks
 
         var pendingProperty = Native.Property(Native.Type("PCL.GlassSkinSites"), "RoleSelectionPending");
         var pending = (bool)pendingProperty.GetValue(null)!;
-        var appearance = ((string Name, ImageSource? Avatar))Native.Static("PCL.GlassShellRuntime", "ReadAccountAppearance", pending)!;
+        var appearance = ((string Name, ImageSource? Avatar, string Method))Native.Static("PCL.GlassShellRuntime", "ReadAccountAppearance", pending)!;
         Native.Check(pending && appearance.Name == "等待选择角色" && appearance.Avatar is null,
             "A role selection in progress displayed the previously active account in the rail.");
         view.SetState(new GlassLauncherViewState { AccountName = appearance.Name, AccountAvatar = appearance.Avatar });
@@ -286,7 +286,7 @@ internal static class AccountUiChecks
             pending = (bool)pendingProperty.GetValue(null)!;
             Native.Check(!pending && Settings.Get<ModLaunch.McLoginType>("LoginType") == ModLaunch.McLoginType.Ms,
                 "Returning to the skin-site list left role selection pending or changed the previous login method.");
-            var restored = ((string Name, ImageSource? Avatar))Native.Static("PCL.GlassShellRuntime", "ReadAccountAppearance", pending)!;
+            var restored = ((string Name, ImageSource? Avatar, string Method))Native.Static("PCL.GlassShellRuntime", "ReadAccountAppearance", pending)!;
             Native.Check(restored.Name == "FixtureBUpdated" && restored.Avatar is not null, "Returning to the site list did not restore the previous account avatar.");
             ModLaunch.McLaunchStart();
             Native.Check(dispatches == 1, "Returning to the site list kept blocking launch with the previously selected account.");

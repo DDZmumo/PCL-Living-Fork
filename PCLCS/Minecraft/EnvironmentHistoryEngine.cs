@@ -7,16 +7,19 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
+using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
 
 namespace PCLCS;
 
 public static class EnvironmentHistoryRules {
     public const int CurrentCoverageVersion = 2;
-    internal static readonly string[] AutomaticLabels = { "游戏启动前", "修改游戏组件前", "更新模组前", "整合包更新前", "恢复前自动保存", "测试副本迁移前" };
+    internal const string BeforeLaunchLabel = "游戏启动前";
+    internal static readonly string[] AutomaticLabels = { BeforeLaunchLabel, "修改游戏组件前", "更新模组前", "整合包更新前", "恢复前自动保存", "测试副本迁移前" };
     private static readonly string[] LegacyGameFolders = { "mods", "config", "defaultconfigs", "kubejs", "scripts", "resources" };
     public static readonly string[] GameEnvironmentFolders = { "mods", "coremods", "config", "defaultconfigs", "configureddefaults", "kubejs", "scripts", "resources", "global_packs", "openloader" };
 
@@ -87,6 +90,14 @@ public sealed partial class EnvironmentHistoryEngine<TInstance> where TInstance 
         if (!Regex.IsMatch(hash ?? "", @"\Asha1:[a-f0-9]{40}\z")) throw new IOException("还原点文件校验值无效。");
         return Safe(storeRoot, "objects/" + hash!.Substring(5));
     }
+
+    // A dependency check can read an original archive without performing a restore.
+    // The caller still verifies the content against the author's manifest and handles concurrent retention.
+    public string? FindArchiveObject(string versionFolder, string? sha1) {
+        if (!Regex.IsMatch(sha1 ?? "", @"\Asha1:[a-f0-9]{40}\z")) return null;
+        string path = ObjectPath(Store(versionFolder), sha1);
+        return File.Exists(path) ? path : null;
+    }
     private void Walk(string root, string folder, Dictionary<string, string> result) {
         host.EnsureWithin(root, folder);
         if (!Directory.Exists(folder)) return;
@@ -129,44 +140,12 @@ public sealed partial class EnvironmentHistoryEngine<TInstance> where TInstance 
             using (new StoreLease(this, versionFolder)) {
                 string storeRoot = Store(versionFolder), id = Guid.NewGuid().ToString("N");
                 Dictionary<string, string> entries = Files(versionFolder, gameRoot);
-                JObject content = new();
                 if (dependencies is not null) {
                     foreach (KeyValuePair<string, string> pair in dependencies) entries.Add("m/" + host.RelativePath(pair.Key), pair.Value);
                 }
-                long total = progress is null ? 1 : Math.Max(1L, FileTaskProgress.Size(entries.Values)), completed = 0;
-                progress?.Invoke(0.02);
-                foreach (KeyValuePair<string, string> pair in entries) {
-                    token.ThrowIfCancellationRequested();
-                    long weight = progress is not null && File.Exists(pair.Value) ? Math.Max(1L, new FileInfo(pair.Value).Length) : 1L;
-                    Action<double>? fileProgress = FileTaskProgress.Slice(progress, 0.02 + 0.8 * completed / total, 0.02 + 0.8 * checked(completed + weight) / total);
-                    string? hash = FileTaskProgress.Digest(pair.Value, token, FileTaskProgress.Slice(fileProgress, 0, 0.25));
-                    if (hash is null) throw new IOException("创建还原点期间文件被移走：" + pair.Key);
-                    string blob = ObjectPath(storeRoot, hash);
-                    if (!File.Exists(blob)) {
-                        Directory.CreateDirectory(Path.GetDirectoryName(blob)!);
-                        string temporary = blob + ".tmp-" + Guid.NewGuid().ToString("N");
-                        try {
-                            FileTaskProgress.Copy(pair.Value, temporary, token, FileTaskProgress.Slice(fileProgress, 0.25, 0.5));
-                            if (!SameText(FileTaskProgress.Digest(temporary, token, FileTaskProgress.Slice(fileProgress, 0.5, 0.75)), hash)) throw new IOException("创建还原点期间文件发生变化。");
-                            File.Move(temporary, blob);
-                        } finally {
-                            if (File.Exists(temporary)) File.Delete(temporary);
-                        }
-                    } else if (!SameText(FileTaskProgress.Digest(blob, token, FileTaskProgress.Slice(fileProgress, 0.25, 0.75)), hash)) {
-                        throw new IOException("已有还原点内容校验失败，请保留备份并检查磁盘。");
-                    }
-                    if (!SameText(FileTaskProgress.Digest(pair.Value, token, FileTaskProgress.Slice(fileProgress, 0.75, 1)), hash)) throw new IOException("创建还原点期间文件发生变化。");
-                    content[pair.Key] = hash;
-                    completed = checked(completed + weight);
-                }
-                Dictionary<string, string> latest = Files(versionFolder, gameRoot);
-                if (!new HashSet<string>(entries.Keys.Where(key => !key.StartsWith("m/")), StringComparer.OrdinalIgnoreCase).SetEquals(latest.Keys)) throw new IOException("创建还原点期间目录内容发生变化。");
-                total = progress is null ? 1 : Math.Max(1L, FileTaskProgress.Size(latest.Values)); completed = 0;
-                foreach (KeyValuePair<string, string> pair in latest) {
-                    long weight = progress is null ? 1 : Math.Max(1L, new FileInfo(pair.Value).Length);
-                    if (!SameText(FileTaskProgress.Digest(pair.Value, token, FileTaskProgress.Slice(progress, 0.82 + 0.16 * completed / total, 0.82 + 0.16 * checked(completed + weight) / total)), content[pair.Key]!.ToString())) throw new IOException("创建还原点期间配置发生变化。");
-                    completed = checked(completed + weight);
-                }
+                JObject content = progress is null && label == EnvironmentHistoryRules.BeforeLaunchLabel
+                    ? CaptureLaunchContent(versionFolder, gameRoot, storeRoot, entries, token)
+                    : CaptureContent(versionFolder, gameRoot, storeRoot, entries, token, progress);
                 JObject data = new(new JProperty("schema", 1), new JProperty("coverageVersion", EnvironmentHistoryRules.CurrentCoverageVersion), new JProperty("id", id), new JProperty("created", DateTime.UtcNow), new JProperty("label", label),
                     new JProperty("description", description), new JProperty("gameRoot", Path.GetFullPath(gameRoot)), new JProperty("healthy", false), new JProperty("manual", !EnvironmentHistoryRules.AutomaticLabels.Contains(label)), new JProperty("files", content));
                 token.ThrowIfCancellationRequested();
@@ -174,6 +153,93 @@ public sealed partial class EnvironmentHistoryEngine<TInstance> where TInstance 
                 progress?.Invoke(1);
                 return id;
             }
+        }
+    }
+
+    private JObject CaptureContent(string versionFolder, string gameRoot, string storeRoot, Dictionary<string, string> entries,
+        CancellationToken token, Action<double>? progress) {
+        JObject content = new();
+        long total = progress is null ? 1 : Math.Max(1L, FileTaskProgress.Size(entries.Values)), completed = 0;
+        progress?.Invoke(0.02);
+        foreach (KeyValuePair<string, string> pair in entries) {
+            token.ThrowIfCancellationRequested();
+            long weight = progress is not null && File.Exists(pair.Value) ? Math.Max(1L, new FileInfo(pair.Value).Length) : 1L;
+            Action<double>? fileProgress = FileTaskProgress.Slice(progress, 0.02 + 0.8 * completed / total, 0.02 + 0.8 * checked(completed + weight) / total);
+            string? hash = FileTaskProgress.Digest(pair.Value, token, FileTaskProgress.Slice(fileProgress, 0, 0.25));
+            if (hash is null) throw new IOException("创建还原点期间文件被移走：" + pair.Key);
+            EnsureCaptureObject(storeRoot, pair.Value, hash, token, fileProgress);
+            if (!SameText(FileTaskProgress.Digest(pair.Value, token, FileTaskProgress.Slice(fileProgress, 0.75, 1)), hash)) throw new IOException("创建还原点期间文件发生变化。");
+            content[pair.Key] = hash;
+            completed = checked(completed + weight);
+        }
+        Dictionary<string, string> latest = ValidateCaptureFiles(versionFolder, gameRoot, entries);
+        total = progress is null ? 1 : Math.Max(1L, FileTaskProgress.Size(latest.Values)); completed = 0;
+        foreach (KeyValuePair<string, string> pair in latest) {
+            long weight = progress is null ? 1 : Math.Max(1L, new FileInfo(pair.Value).Length);
+            if (!SameText(FileTaskProgress.Digest(pair.Value, token, FileTaskProgress.Slice(progress, 0.82 + 0.16 * completed / total, 0.82 + 0.16 * checked(completed + weight) / total)), content[pair.Key]!.ToString()))
+                throw new IOException("创建还原点期间配置发生变化。");
+            completed = checked(completed + weight);
+        }
+        return content;
+    }
+
+    private JObject CaptureLaunchContent(string versionFolder, string gameRoot, string storeRoot, Dictionary<string, string> entries,
+        CancellationToken token) {
+        var files = entries.ToArray();
+        var hashes = new string[files.Length];
+        var options = new ParallelOptions { CancellationToken = token, MaxDegreeOfParallelism = Math.Min(4, Environment.ProcessorCount) };
+        try {
+            Parallel.For(0, files.Length, options, index => {
+                var file = files[index];
+                hashes[index] = FileTaskProgress.Digest(file.Value, token, null)
+                    ?? throw new IOException("创建还原点期间文件被移走：" + file.Key);
+            });
+            // Identical contents share one object. Publish each such object once, even when multiple paths use it.
+            var uniqueObjects = hashes.Select((hash, index) => index).GroupBy(index => hashes[index], StringComparer.Ordinal)
+                .Select(group => group.First()).ToArray();
+            Parallel.ForEach(uniqueObjects, options, index =>
+                EnsureCaptureObject(storeRoot, files[index].Value, hashes[index], token, null));
+            Dictionary<string, string> latest = ValidateCaptureFiles(versionFolder, gameRoot, entries);
+            // Recheck all sources at the publication boundary, including shared libraries outside the game directory.
+            Parallel.For(0, files.Length, options, index => {
+                var file = files[index];
+                string path = latest.TryGetValue(file.Key, out var current) ? current : file.Value;
+                if (!SameText(FileTaskProgress.Digest(path, token, null), hashes[index]))
+                    throw new IOException("创建还原点期间文件发生变化：" + file.Key);
+            });
+        } catch (AggregateException error) {
+            token.ThrowIfCancellationRequested();
+            if (error.InnerExceptions.Count != 1) throw;
+            ExceptionDispatchInfo.Capture(error.InnerExceptions[0]).Throw();
+        }
+        JObject content = new();
+        for (int index = 0; index < files.Length; index++) content[files[index].Key] = hashes[index];
+        return content;
+    }
+
+    private Dictionary<string, string> ValidateCaptureFiles(string versionFolder, string gameRoot, Dictionary<string, string> entries) {
+        var latest = Files(versionFolder, gameRoot);
+        if (!new HashSet<string>(entries.Keys.Where(key => !key.StartsWith("m/", StringComparison.Ordinal)), StringComparer.OrdinalIgnoreCase).SetEquals(latest.Keys))
+            throw new IOException("创建还原点期间目录内容发生变化。");
+        return latest;
+    }
+
+    private void EnsureCaptureObject(string storeRoot, string source, string hash, CancellationToken token, Action<double>? progress) {
+        string blob = ObjectPath(storeRoot, hash);
+        if (File.Exists(blob)) {
+            if (!SameText(FileTaskProgress.Digest(blob, token, FileTaskProgress.Slice(progress, 0.25, 0.75)), hash))
+                throw new IOException("已有还原点内容校验失败，请保留备份并检查磁盘。");
+            return;
+        }
+        Directory.CreateDirectory(Path.GetDirectoryName(blob)!);
+        string temporary = blob + ".tmp-" + Guid.NewGuid().ToString("N");
+        try {
+            FileTaskProgress.Copy(source, temporary, token, FileTaskProgress.Slice(progress, 0.25, 0.5));
+            if (!SameText(FileTaskProgress.Digest(temporary, token, FileTaskProgress.Slice(progress, 0.5, 0.75)), hash))
+                throw new IOException("创建还原点期间文件发生变化。");
+            File.Move(temporary, blob);
+        } finally {
+            if (File.Exists(temporary)) File.Delete(temporary);
         }
     }
     public string CaptureInstance(TInstance instance, string label, CancellationToken token) => CaptureInstanceWithProgress(instance, label, token, null);

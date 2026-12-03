@@ -17,11 +17,25 @@ internal static class GlassModalLifecycleChecks {
     internal static void Run(FixtureEnvironment environment) {
         using var scope = new VisualAssetChecks.Scope(environment, "modal-lifecycle");
         StateOnly();
+        DialogTextRendering();
         DismissalDoesNotChooseAnAction();
         PresentationFailureDoesNotChooseAnAction();
         Effects();
         environment.AssertNoForbiddenIo();
         Console.WriteLine("PASS modal lifecycle: login/text/input/select logical exit state, unknown visible fallback, immediate scrim input ownership, resized DPI-aware frozen snapshot, independent projected input and reversible blur/close cleanup; no authentication work.");
+    }
+
+    private static void DialogTextRendering() {
+        foreach (var type in new[] { ModMain.MyMsgBoxType.Text, ModMain.MyMsgBoxType.Input }) {
+            using var dialog = new GlassMessageDialog(new ModMain.MyMsgBoxConverter {
+                Type = type, Title = type == ModMain.MyMsgBoxType.Input ? "重命名版本" : "删除版本",
+                Text = "Rapid Optimization界", Content = "世界", Button1 = "确定", Button2 = "取消"
+            }, () => { }, _ => { });
+            var card = (GlassSurface)Native.Get(dialog, "_card")!;
+            Native.Check(card.Effect is null && card.MaterialEffect is DropShadowEffect && card.CacheMode is null && dialog.UseLayoutRounding &&
+                TextOptions.GetTextFormattingMode(dialog) == TextFormattingMode.Display,
+                "The dialog rasterizes its foreground with a card effect or lays out glyphs between device pixels.");
+        }
     }
 
     private static void DismissalDoesNotChooseAnAction() {

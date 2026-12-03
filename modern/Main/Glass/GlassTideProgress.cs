@@ -22,6 +22,8 @@ namespace PCL;
 /// surface), a large percentage, a caption and an optional stop button. While shown it fades out the card's normal
 /// content (<see cref="Covers"/>). Used for signing in and for launching the game.
 /// Place it over the whole card; it clips itself to the card's rounded corners.
+/// In performance mode the water and the percentage step towards the progress at a low frame rate (10 a second)
+/// instead of following a display-synchronised spring, so they still move rather than jump.
 /// </summary>
 internal sealed class GlassTideProgress : Grid
 {
@@ -35,6 +37,10 @@ internal sealed class GlassTideProgress : Grid
     private readonly SpringMotion _level, _presence;
     private double _phase, _target = -1, _radius;
     private bool _active, _rendering;
+    // Performance mode: a low-frame-rate stepper for the level and the figure (-1: no figure shown yet).
+    private System.Windows.Threading.DispatcherTimer? _steps;
+    private double _figureTarget, _figureShown = -1;
+    private bool Stepped => GlassPerformance.Enabled && IsLoaded;
     private TimeSpan? _lastFrame;
 
     /// <summary>The card's normal content, faded out while the progress shows.</summary>
@@ -134,7 +140,7 @@ internal sealed class GlassTideProgress : Grid
         _presence = new SpringMotion(this, 0, ApplyPresence, new SpringParameters(.35, 1));
         Loaded += (_, _) => UpdateRendering();
         IsVisibleChanged += (_, _) => UpdateRendering();
-        Unloaded += (_, _) => SetRendering(false);
+        Unloaded += (_, _) => { SetRendering(false); _steps?.Stop(); };
     }
 
     /// <summary>Shows or hides the progress; <paramref name="progress"/> is 0–1, or null while it is not known yet.</summary>
@@ -146,7 +152,11 @@ internal sealed class GlassTideProgress : Grid
         {
             double value = progress is double amount && double.IsFinite(amount) ? Math.Clamp(amount, 0, 1) : 0;
             if (!BackgroundOnly) UpdateFigure(value, caption);
-            if (Math.Abs(value - _target) > .001) { _target = value; _level.Retarget(Math.Max(.04, value), snap); }
+            if (Math.Abs(value - _target) > .001)
+            {
+                _target = value;
+                if (Stepped) StartSteps(); else _level.Retarget(Math.Max(.04, value), snap);
+            }
             Visibility = Visibility.Visible;
         }
         IsHitTestVisible = active && !BackgroundOnly;
@@ -156,6 +166,17 @@ internal sealed class GlassTideProgress : Grid
 
     private void UpdateFigure(double value, string caption)
     {
+        _figureTarget = value;
+        // In performance mode the figure counts towards the progress with the water; the first one is shown as is.
+        if (Stepped && _figureShown >= 0) StartSteps(); else ShowFigure(value);
+        _caption.Text = caption;
+        _caption.Visibility = string.IsNullOrWhiteSpace(caption) ? Visibility.Collapsed : Visibility.Visible;
+        AutomationProperties.SetName(this, $"{caption} {_percent.Text}");
+    }
+
+    private void ShowFigure(double value)
+    {
+        _figureShown = value;
         int hundredths = value == 1 ? 10000 : Math.Min(9999, (int)((decimal)value * 10000));
         string figure = (hundredths / 100d).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
         _percent.Text = figure + "%";
@@ -171,9 +192,50 @@ internal sealed class GlassTideProgress : Grid
                 _popMotion.Snap(1.14); _popMotion.Retarget(1);
             }
         }
-        _caption.Text = caption;
-        _caption.Visibility = string.IsNullOrWhiteSpace(caption) ? Visibility.Collapsed : Visibility.Visible;
-        AutomationProperties.SetName(this, $"{caption} {_percent.Text}");
+    }
+
+    private void StartSteps()
+    {
+        if (_steps is null)
+        {
+            _steps = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Render, Dispatcher)
+                { Interval = GlassPerformance.FrameInterval };
+            _steps.Tick += (_, _) => Step();
+        }
+        if (!_steps.IsEnabled) _steps.Start();
+    }
+
+    // One low-frame-rate step: the level and the figure each close 30 % of their distance; the surface drifts a little.
+    private void Step()
+    {
+        if (!GlassPerformance.Enabled)
+        {
+            // The mode ended mid-way: hand the water back to the spring and show the figure as it is.
+            _steps!.Stop();
+            if (_target >= 0) _level.Retarget(Math.Max(.04, _target));
+            if (!BackgroundOnly && _figureShown >= 0) ShowFigure(_figureTarget);
+            return;
+        }
+        bool moving = false;
+        if (_target >= 0)
+        {
+            double level = Math.Max(.04, _target);
+            if (Math.Abs(_level.Value - level) > .0005) { _level.Snap(Approach(_level.Value, level)); moving = true; }
+        }
+        if (!BackgroundOnly && _figureShown >= 0 && Math.Abs(_figureShown - _figureTarget) > .00005)
+        {
+            ShowFigure(Approach(_figureShown, _figureTarget));
+            moving = true;
+        }
+        _phase += .45;
+        Draw();
+        if (!moving) _steps!.Stop();
+
+        static double Approach(double from, double to)
+        {
+            double next = from + (to - from) * .3;
+            return Math.Abs(to - next) < .002 ? to : next;
+        }
     }
 
     private void ApplyPresence(double value)
@@ -181,7 +243,7 @@ internal sealed class GlassTideProgress : Grid
         double p = Math.Clamp(value, 0, 1);
         Opacity = p;
         if (Covers is not null) Covers.Opacity = 1 - p;
-        if (p <= .01 && !_active) { Visibility = Visibility.Hidden; _target = -1; _level.Snap(0); }
+        if (p <= .01 && !_active) { Visibility = Visibility.Hidden; _target = -1; _level.Snap(0); _steps?.Stop(); _figureShown = -1; }
         UpdateRendering();
     }
 

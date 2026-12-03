@@ -29,6 +29,7 @@ internal sealed class GlassResourceDetailPage : ContentControl, IDisposable
     private readonly ModLoader.LoaderTask<int, List<ResourceVersion>> _loader;
     private readonly StackPanel _summary = new(), _groups = new();
     private readonly WrapPanel _filtration = new();
+    private readonly WrapPanel _loaderFiltration = new() { Margin = new Thickness(0, 8, 0, 0) };
     private readonly GlassSurface _filterCard;
     private readonly Button _alternate, _website, _wiki, _noteAction;
     private readonly GlassSurface _noteCard;
@@ -90,7 +91,8 @@ internal sealed class GlassResourceDetailPage : ContentControl, IDisposable
         _alternate.Margin = new Thickness(0, 0, 0, 12);
         _alternate.Visibility = Visibility.Collapsed;
         body.Children.Add(_alternate);
-        _filterCard = GlassPageResources.Card(_filtration, GlassPageLayout.CardRole.Content);
+        _filterCard = GlassPageResources.Card(new StackPanel { Children = { _filtration, _loaderFiltration } },
+            GlassPageLayout.CardRole.Content);
         _filterCard.Visibility = Visibility.Collapsed;
         body.Children.Add(_filterCard);
         body.Children.Add(_groups);
@@ -119,7 +121,36 @@ internal sealed class GlassResourceDetailPage : ContentControl, IDisposable
             Disabled = () => ModAnimation.AniControlEnabled,
             SetDisabled = value => ModAnimation.AniControlEnabled = value
         });
+        Loaded += (_, _) => LayoutUpdated += RefreshVisibleWallpaper;
+        Unloaded += (_, _) => LayoutUpdated -= RefreshVisibleWallpaper;
         RenderStatus();
+    }
+
+    private void RefreshVisibleWallpaper(object? sender, EventArgs e)
+    {
+        var cards = _groups.Children;
+        if (!_active || _disposed || !IsVisible || cards.Count == 0 || GlassMaterial.GetWallpaperSource(this) is null ||
+            !GlassMaterial.AllowsTransparency(this) ||
+            Scroll.Template?.FindName("PART_ScrollContentPresenter", Scroll) is not FrameworkElement viewport ||
+            viewport.ActualHeight <= 0)
+            return;
+
+        Rect visible = viewport.TransformToVisual(_groups).TransformBounds(new Rect(viewport.RenderSize));
+        // The vertical stack keeps cards ordered by position, including expanded cards of different heights.
+        int first = 0, end = cards.Count;
+        while (first < end)
+        {
+            int middle = first + (end - first) / 2;
+            var card = (FrameworkElement)cards[middle];
+            if (VisualTreeHelper.GetOffset(card).Y + card.ActualHeight <= visible.Top) first = middle + 1;
+            else end = middle;
+        }
+        for (int index = first; index < cards.Count; index++)
+        {
+            var card = (GlassResourceVersionCard)cards[index];
+            if (VisualTreeHelper.GetOffset(card).Y >= visible.Bottom) break;
+            ((GlassSurface)card.Content).RefreshWallpaperSample();
+        }
     }
 
     internal void Open(bool loadData)
@@ -194,25 +225,22 @@ internal sealed class GlassResourceDetailPage : ContentControl, IDisposable
     private ResourceDetailPageHost<ResourceProject, ResourceVersion, GlassResourceVersionCard, GlassResourceProjectRow> CreateHost() => new()
     {
         View = () => new ResourceDetailPageView {
-            Filter = _filtration, Results = _groups, Intro = _summary, FilterCard = _filterCard, Alternative = _alternate, Wiki = _wiki,
+            Filter = _filtration, LoaderFilter = _loaderFiltration, Results = _groups, Intro = _summary,
+            FilterCard = _filterCard, Alternative = _alternate, Wiki = _wiki,
             AlternativeText = text => _alternate.Content = text, WebText = text => _website.Content = text, ScrollHome = Scroll.ScrollToTop
         },
         Argument = index => _arguments[index], Arguments = () => _arguments, SetArgument = (index, value) => _arguments[index] = value,
         HasArguments = () => true,
         Failed = () => _loader.State == ModBase.LoadState.Failed, Error = () => _loader.Error, Files = () => _loader.Output,
         Restart = _ => Restart(),
-        FilterButton = (text, change) => {
-            var button = new RadioButton { Content = text, GroupName = _filterGroup, Style = _resources.Style("GlassPresentationRadioButton"),
+        FilterButton = (text, isLoader, select) => {
+            var button = new RadioButton { Content = text, GroupName = isLoader ? _filterGroup + "-loader" : _filterGroup,
+                Style = _resources.Style("GlassPresentationRadioButton"),
                 Margin = new Thickness(0, 0, 10, 0), MinWidth = 54 };
-            button.Click += (_, _) => { change(text); RenderStatus(); };
+            button.Click += (_, _) => { select(); RenderStatus(); };
             return button;
         },
-        FilterText = button => (string)((RadioButton)button).Content,
-        FilterChecked = (button, value) => {
-            var item = (RadioButton)button;
-            item.IsChecked = value;
-            if (value) _detail.VersionFilter = Equals(item.Content, "全部") ? null : (string)item.Content;
-        },
+        FilterChecked = (button, value) => ((RadioButton)button).IsChecked = value,
         SwappedHeight = () => 4,
         Card = (title, rows) => new GlassResourceVersionCard(title, rows, _resources),
         SetBuilder = (card, build) => card.Builder = build,
@@ -337,6 +365,7 @@ internal sealed class GlassResourceDetailPage : ContentControl, IDisposable
         if (_disposed) return;
         _disposed = true;
         Leave();
+        LayoutUpdated -= RefreshVisibleWallpaper;
         _loader.OnStateChangedUi -= OnLoaderState;
         _loader.Cancel();
     }
@@ -360,6 +389,7 @@ internal sealed class GlassResourceVersionCard : ContentControl
         _expand = new Expander { Header = caption, Content = rows, Style = resources.Style("GlassPresentationExpander") };
         _expand.Expanded += (_, e) => { if (ReferenceEquals(e.OriginalSource, _expand)) Build(); };
         var plate = GlassPageResources.Card(_expand, GlassPageLayout.CardRole.Expander);
+        plate.TrackWallpaperLayout = false;
         Content = plate;
         HorizontalContentAlignment = HorizontalAlignment.Stretch;
         Focusable = false;

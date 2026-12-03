@@ -10,7 +10,14 @@ internal static class Program {
     private const string BudgetError = "存档元数据超过读取限制。";
     private const string KindError = "未知的存档元数据类型。";
 
+    // SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX.
+    private const uint QuietErrorMode = 0x0001 | 0x0002;
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] private static extern uint SetErrorMode(uint mode);
+
     private static int Main(string[] args) {
+        // A crashing runner or child probe (they inherit the mode) must fail the run, not hang it behind a modal
+        // "应用程序错误" box that nobody is there to dismiss (unattended and sandboxed runs).
+        if (OperatingSystem.IsWindows()) SetErrorMode(SetErrorMode(QuietErrorMode) | QuietErrorMode);
         if (LegacyJavaTests.TryRunChild(args, out int javaExitCode)) return javaExitCode;
         if (MmcTransactionTests.TryRunChild(args, out int mmcTransactionExitCode)) return mmcTransactionExitCode;
         if (MmcSessionTests.TryRunChild(args, out int mmcSessionExitCode)) return mmcSessionExitCode;

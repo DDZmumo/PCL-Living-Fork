@@ -83,7 +83,7 @@ internal sealed partial class LaunchProcessChecksScope : IDisposable
                 if (entry.Source == Settings.Sources.Instance) Cache(entry, instance.PathVersion, entry.DefaultValue!);
             SetCache("VersionArgumentIndieV2", true, true); SetCache("VersionPersonalOptionsSync", 0, true); SetCache("VersionWorldBackupAutoEnabled", false, true);
             foreach (string flag in new[] { "LaunchPersonalOptionsSync", "LaunchPersonalOptionsKeys", "LaunchRecentWorlds" }) SetCache(flag, true);
-            SetCache("LaunchAdvanceGraphicCard", false); SetCache("LaunchSkinType", 0); SetCache("LaunchArgumentWindowType", 1);
+            SetCache("LaunchAdvanceGraphicCard", false); SetCache("LaunchArgumentWindowType", 1);
             InitialLaunchCount = Settings.Get<int>("SystemLaunchCount"); SetCache("SystemLaunchCount", InitialLaunchCount);
             InstallLaunchCountStore();
             SetCache("LaunchArgumentVisible", 3); SetCache("LaunchArgumentPriority", 1); SetCache("UiMusicStop", false); SetCache("UiMusicStart", false);
@@ -110,7 +110,8 @@ internal sealed partial class LaunchProcessChecksScope : IDisposable
     private void SaveStatic(Type owner, string name) { var field = Native.State(owner, name); object? before = field.GetValue(null); restore.Push(() => field.SetValue(null, before)); }
     private void Set(object owner, string name, object value) { FieldInfo field = Native.Field(owner.GetType(), name); object? before = field.GetValue(owner); restore.Push(() => field.SetValue(owner, before)); field.SetValue(owner, value); }
     private void Cache(Settings.Setting entry, string key, object value) { bool had = entry.ValueCache.TryGetValue(key, out object? before); restore.Push(() => { if (had) entry.ValueCache[key] = before!; else entry.ValueCache.TryRemove(key, out _); }); entry.ValueCache[key] = value; }
-    private void SetCache(string name, object value, bool perInstance = false) => Cache(Settings.Entries[name], perInstance ? instance.PathVersion : "", value);
+    private void SetCache(string name, object value, bool perInstance = false) =>
+        Cache(Settings.Entries[PCLCS.ShellScopedSettings.IsScoped(name) ? PCLCS.ShellScopedSettings.WorkbenchKey(name) : name], perInstance ? instance.PathVersion : "", value);
     private void InstallLaunchCountStore()
     {
         // LF's real setting is encrypted Int32 in the open-source private
@@ -175,7 +176,12 @@ internal sealed partial class LaunchProcessChecksScope : IDisposable
         List<string> arguments = (List<string>)Native.Static("PCL.ModLaunch", "McLaunchArgumentsGame")!;
         Native.Check(!arguments.Contains("--server") && !arguments.Contains("--port") && arguments.Contains("--quickPlaySingleplayer") && arguments.Contains("ControlledWorld") &&
             arguments.Count(value => value == "--quickPlayPath") == 1 && prepared.QuickPlay is not null, "Actual game argument pipeline did not replace server arguments and prepare its real Quick Play session.");
+        string legacySkinPack = Path.Combine(instance.PathIndie, "resourcepacks", "PCL2 Skin.zip");
+        const string skinPackMarker = "Original PCL skin pack. Owned synthetic fixture.";
+        Put(legacySkinPack, skinPackMarker);
         Native.Static("PCL.ModLaunch", "McLaunchPrerun");
+        Native.Check(File.Exists(legacySkinPack) && File.ReadAllText(legacySkinPack) == skinPackMarker,
+            "LF launch touched the resource pack retained for the original launcher.");
         Native.Check(prepared.PersonalOptions is { Tracked: false } && File.ReadAllText(options).Contains("key_key.forward:key.keyboard.k\r\n", StringComparison.Ordinal) &&
             File.ReadAllText(options).Contains("fixtureUntouched:stable\r\n", StringComparison.Ordinal), "Actual prerun did not merge the real personal profile while preserving unrelated options.");
         string log = prepared.QuickPlay!.LogFile!;

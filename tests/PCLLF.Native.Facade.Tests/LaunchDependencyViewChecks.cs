@@ -80,7 +80,7 @@ internal static partial class DependencyCases<TContext, TMod, TDependency, TEdge
         exact.Dependencies.Add(required);
         TOnlineFile online = new() { FullPath = Path.Combine(f.Mods, "platform-owner.jar"), Enabled = true, IsSupplementTarget = true };
         online.Matches.Add(exact); comparison.OnlineFiles.Add(online);
-        var port = (PCLCS.LegacyLaunchDependencyReport)Native.Static("PCL.ModLaunch", "DependencyReport", f.Mods, comparison)!;
+        var port = (PCLCS.LegacyLaunchDependencyReport)Native.Static("PCL.ModLaunch", "DependencyReport", f.Mods, comparison, CancellationToken.None)!;
         Native.Check(port.NeedsAttention && !comparison.HasErrors, "Platform-only review was lost or became a loader error.");
         Native.Call(LaunchSession, "Accept", null, f.Mods, comparison);
         Native.Check(LaunchAccepted(f.Mods, comparison), "Platform review acknowledgement was not remembered.");

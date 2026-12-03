@@ -33,7 +33,12 @@ internal sealed partial class GlassShellIntegration : IDisposable {
     private readonly Canvas _resizeLayer = new();
     private readonly FrameworkElement[] _resizeParts = new FrameworkElement[8];
     private readonly DispatcherTimer _refreshTimer;
-    private readonly Dictionary<string, ImageSource> _wallpaperCache = new(StringComparer.OrdinalIgnoreCase);
+    private (string Path, Task<BitmapSource> Decode, long RetryAfter)? _wallpaperImage;
+    private readonly GlassSidebarPalette _sidebarPalette = new();
+    private int _wallpaperChoice;
+    private readonly GlassSystemWallpaper _systemWallpaper = new();
+    private (GlassSystemWallpaper.Snapshot Snapshot, GlassSystemWallpaper.WallpaperImage Image, Rect Viewport)? _systemWallpaperFrame;
+    private bool _systemWallpaperReadPending;
     private GlassShellRuntime? _runtime;
     private ImageSource? _wallpaperSource;
     private long _nextWallpaperRefresh;
@@ -56,7 +61,11 @@ internal sealed partial class GlassShellIntegration : IDisposable {
     private (Rect Body, Rect Controls, bool HasControls)? _lastModalClipKey;
     private bool _refreshingModal;
     private bool _windowResizing;
+    private static readonly bool IsWindows10 = OperatingSystem.IsWindowsVersionAtLeast(10) &&
+        !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000);
     private bool _startupPreload;
+    private GlassOnboardingFlow? _onboarding;
+    internal bool OnboardingActive => _onboarding?.IsRunning == true;
     private double _lastOpacityMultiplier = double.NaN;
     private bool? _lastDarkTheme;
     private (int Radius, bool Video)? _appliedWallpaperBlur;
@@ -73,7 +82,7 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         return page is FormMain.PageType.Launch or FormMain.PageType.TaskManager or FormMain.PageType.Link or FormMain.PageType.ResourceDetail or FormMain.PageType.InstanceSelect ||
             IsBrowserRoute(page, subPage) || IsLocalResourceRoute(page, subPage) || IsJavaRoute(page, subPage, target.Additional) || IsWorkspaceRoute(page, subPage) ||
             page == FormMain.PageType.HelpDetail && target.Additional is object[] { Length: > 0 } args && args[0] is ModMain.HelpEntry ||
-            page == FormMain.PageType.Other && subPage is FormMain.PageSubType.OtherHelp or FormMain.PageSubType.OtherAbout or FormMain.PageSubType.OtherSchematics ||
+            page == FormMain.PageType.Other && subPage is FormMain.PageSubType.OtherHelp or FormMain.PageSubType.OtherAbout or FormMain.PageSubType.OtherSchematics or FormMain.PageSubType.OtherLogs ||
             page == FormMain.PageType.Setup && subPage is FormMain.PageSubType.SetupUpdate or FormMain.PageSubType.SetupUI;
     }
     internal void RequestPageRefresh() => QueuePageRefresh();
@@ -91,7 +100,7 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         _directPage?.Page == _owner.PageCurrent.Page &&
         (_activeResourceBrowser is not null || _activeResourceDetail is not null || _activeLocalResources is not null ||
             _helpDetail is not null || _directPage?.Page == FormMain.PageType.InstanceSelect ||
-            _directPage is (FormMain.PageType.Other, FormMain.PageSubType.OtherHelp or FormMain.PageSubType.OtherSchematics) ||
+            _directPage is (FormMain.PageType.Other, FormMain.PageSubType.OtherHelp or FormMain.PageSubType.OtherSchematics or FormMain.PageSubType.OtherLogs) ||
             _activeJava is GlassJavaManagementPage or GlassInstanceJavaPage || _activeWorkspacePage is IRefreshable);
     internal bool TryRefreshDirectPage() {
         if (!CanRefreshDirectPage) return false;
@@ -100,6 +109,7 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         else if (_activeLocalResources is { } local) local.Refresh();
         else if (_directPage is (FormMain.PageType.Other, FormMain.PageSubType.OtherSchematics)) _schematicManager?.Refresh();
         else if (_directPage is (FormMain.PageType.Other, FormMain.PageSubType.OtherHelp)) _help?.Reload();
+        else if (_directPage is (FormMain.PageType.Other, FormMain.PageSubType.OtherLogs)) _logs?.Reload();
         else if (_helpDetail is not null) _helpDetail.Reload();
         else if (_activeJava is GlassJavaManagementPage) ModJava.ManuallySearchJava();
         else if (_activeJava is GlassInstanceJavaPage instance) instance.Reload();
@@ -112,6 +122,8 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         (_activeLocalResources?.CloseSchematicPreview() == true ||
          _directPage is (FormMain.PageType.Other, FormMain.PageSubType.OtherSchematics) && _schematicManager?.ClosePreview() == true);
     internal bool HasDirectMessage => _directMessage is not null;
+    internal bool IsMultiplayerBusy => _terracottaPage is { } lobby && !lobby.Controller.CanChangeComponent;
+    internal void RefreshPersonalization() => _personalizationPage?.Refresh();
     internal bool CanPresentMessage => _modalLayer is not null && !_disposed;
 
     internal GlassShellIntegration(FormMain owner) {
@@ -119,30 +131,34 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         _refreshTimer = new DispatcherTimer(DispatcherPriority.Background, owner.Dispatcher) { Interval = TimeSpan.FromMilliseconds(200) };
         _refreshTimer.Tick += OnRefreshTick;
         // Background music starts only once the startup splash is over (released in the refresh below).
-        ModMusic.MusicHoldStart();
+        if (!owner.IsShellReplacement) ModMusic.MusicHoldStart();
     }
 
     internal void Attach() {
         if (_attached) return;
         _attached = true;
         // Only cold product startup prepares the selected video before the window is shown.
-        _startupPreload = System.Reflection.Assembly.GetEntryAssembly() == typeof(GlassShellIntegration).Assembly && _owner.GlassPreviewState is null;
+        _startupPreload = !_owner.IsShellReplacement &&
+            System.Reflection.Assembly.GetEntryAssembly() == typeof(GlassShellIntegration).Assembly && _owner.GlassPreviewState is null;
         if (_startupPreload && !_owner.IsLoaded) PreloadSelectedVideoWallpaper();
         _contentLayer.Children.Add(View);
         _root.Children.Add(_contentLayer);
         Panel.SetZIndex(_modalScrim, 25); _root.Children.Add(_modalScrim);
         View.SetSurfaceMaskHost(_root);
+        View.SetSidebarPalette(Settings.Get<string>(GlassSidebarPalette.SettingKey), Settings.Get<int>(GlassSidebarPalette.StrengthKey));
         GlassCommandChrome.SetToolTipScrollTracking(_root, true);
-        _owner.Content = _root;
+        _owner.Content = new Grid { Children = { _root, _resizeLayer } };
         _windowRegion = GlassWindowRegionClip.Attach(_owner);
         GlassMaterial.SetIsEnabled(_root, true);
+        // Before anything animates: the startup splash and the shell switch already follow it.
+        ApplyPerformanceMode(Settings.Get<bool>(PerformanceModeKey));
         _toasts = new GlassToastHost();
         _toasts.SizeChanged += OnToastObstacleSizeChanged;
         Panel.SetZIndex(_toasts, 20); _contentLayer.Children.Add(_toasts);
         InitializeModalLayer();
         {
             var actions = _extraActions = new StackPanel { HorizontalAlignment = HorizontalAlignment.Right,
-                VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, ExtraRight, ExtraBaseLift),
+                VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, GlassLauncherView.FloatingActionRightInset, ExtraBaseLift),
                 RenderTransform = _extraLiftOffset };
             actions.SizeChanged += OnToastObstacleSizeChanged;
             GlassFloatingAction Add(string name, string title, string icon, Func<bool> show, Action click, Action? alternate = null, bool stacked = true) {
@@ -170,7 +186,7 @@ internal sealed partial class GlassShellIntegration : IDisposable {
             var round = _musicButton.View;
             round.HorizontalAlignment = HorizontalAlignment.Right;
             round.VerticalAlignment = VerticalAlignment.Bottom;
-            round.Margin = new Thickness(0, round.Margin.Top, ExtraRight, ExtraBaseLift + round.Margin.Bottom);
+            round.Margin = new Thickness(0, round.Margin.Top, GlassLauncherView.FloatingActionRightInset, ExtraBaseLift + round.Margin.Bottom);
             round.SizeChanged += OnToastObstacleSizeChanged;
             Panel.SetZIndex(round, 12);
             _contentLayer.Children.Add(round);
@@ -193,7 +209,7 @@ internal sealed partial class GlassShellIntegration : IDisposable {
             // A click anywhere outside the player closes its one-shot parts (track list; the dock away from home).
             _owner.PreviewMouseDown += OnMusicOutsideClick;
         }
-        Panel.SetZIndex(_resizeLayer, 15); _root.Children.Add(_resizeLayer);
+
         Cursor[] cursors = [Cursors.SizeNS, Cursors.SizeWE, Cursors.SizeNESW, Cursors.SizeNWSE,
             Cursors.SizeWE, Cursors.SizeNWSE, Cursors.SizeNESW, Cursors.SizeNS];
         for (int index = 0; index < _resizeParts.Length; index++) {
@@ -222,6 +238,8 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         if (_startupPreload)
         {
             GlassStartupPreload.Begin();
+            // The first-run guide (when it has something to show) holds the splash for its pages.
+            _onboarding = GlassOnboardingFlow.Create(_owner, View);
             View.BeginSplash();
         }
         _owner.Loaded += OnLoaded;
@@ -281,15 +299,19 @@ internal sealed partial class GlassShellIntegration : IDisposable {
             _backdrop = GlassWindowBackdrop.Attach(_owner, new GlassBackdropOptions {
                 UseDarkTheme = ModTheme.IsDarkTheme,
                 ManageWindowRegion = false,
+                EnableExperimentalWin10Backdrop = true,
                 DarkFallbackColor = Color.FromRgb(24, 24, 24),
                 RegionsForClientSize = View.GetDesktopBackdropRegions
             });
             _backdrop.StatusChanged += OnBackdropChanged;
+            _backdrop.DiagnosticChanged += OnBackdropDiagnosticChanged;
             // Keep the native host hidden before the first splash shape has been positioned.
             if (View.HoldsBackdrop) _backdrop.SetPresence(0);
-            _backdropPresence = new PCLLF.Wpf.Motion.SpringMotion(View, _backdrop.Presence, value => _backdrop?.SetPresence(value),
+            if (_performance) _backdrop.SetPresence(0);
+            _backdropPresence = new PCLLF.Wpf.Motion.SpringMotion(View, _backdrop.Presence, value => _backdrop?.SetPresence(_performance ? 0 : value),
                 new PCLLF.Wpf.Motion.SpringParameters(.45, 1));
             OnBackdropChanged(_backdrop, EventArgs.Empty);
+            OnBackdropDiagnosticChanged(_backdrop, EventArgs.Empty);
         }
         UpdateVideoWallpaperActivity();
         Refresh();
@@ -300,6 +322,22 @@ internal sealed partial class GlassShellIntegration : IDisposable {
     private void OnStartupInterfaceShown() {
         RevealBackdrop();
         if (!_startupPreload) return;
+        // The guide's tour and greeting come first; the automatic dialogs wait until it is over.
+        if (_onboarding is { IsRunning: true } guide) {
+            guide.Finished += ReleaseStartupDialogs;
+            guide.OnInterfaceShown();
+            return;
+        }
+        ReleaseStartupDialogs();
+    }
+
+    internal void ShowClassicSwitchIntroduction() {
+        if (_disposed || _onboarding is not null) return;
+        _onboarding = GlassOnboardingFlow.Create(_owner, View);
+        _onboarding?.OnInterfaceShown();
+    }
+
+    private void ReleaseStartupDialogs() {
         // Render the unobstructed workspace before the background threads enqueue their dialogs.
         _owner.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() => {
             if (!_disposed) GlassStartupPreload.MarkInterfaceShown();
@@ -311,6 +349,7 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         _refreshing = true;
         try {
             _owner.Opacity = 1;
+            ApplyPerformanceMode(Settings.Get<bool>(PerformanceModeKey));
             double opacityMultiplier = Math.Clamp(Settings.Get<int>("UiPanelOpacity") / 1000d, 0, 1);
             if (_lastOpacityMultiplier != opacityMultiplier) {
                 _lastOpacityMultiplier = opacityMultiplier;
@@ -330,8 +369,8 @@ internal sealed partial class GlassShellIntegration : IDisposable {
                 Style tipStyle = GlassCommandChrome.ToolTipStyle(!darkTheme);
                 _root.Resources[typeof(ToolTip)] = tipStyle;
                 if (Application.Current is { } app) {
-                    if (!_savedAppToolTip) {
-                        _savedAppToolTip = true;
+                    if (_appToolTipResources is null) {
+                        _appToolTipResources = app.Resources;
                         _hadOriginalAppToolTip = app.Resources.Contains(typeof(ToolTip));
                         if (_hadOriginalAppToolTip) _originalAppToolTip = app.Resources[typeof(ToolTip)];
                     }
@@ -345,9 +384,10 @@ internal sealed partial class GlassShellIntegration : IDisposable {
             bool pageChanged = ShowDirectPage((_owner.PageCurrent.Page, _owner.PageCurrentSub));
             RefreshHeaderVisibility();
             bool pagePending = View.IsAwaitingSection;
-            bool motionBusy = View.IsTransitioning || PCLLF.Wpf.Motion.SmoothScroll.IsScrolling;
+            bool motionBusy = View.IsTransitioning || PCLLF.Wpf.Motion.SmoothScroll.IsScrolling ||
+                ActiveBackToTopScroll?.IsMouseCaptureWithin == true;
             bool crashReportOpen = GlassModalEffects.IsCrashReport(_lastActiveModal);
-            GlassVideoWallpaper.SetNavigationActive(pagePending || View.IsTransitioning);
+            GlassVideoWallpaper.SetNavigationActive(pagePending || motionBusy);
             if (paletteChanged) {
                 _activeResourceBrowser?.Refresh();
                 _activeResourceDetail?.Refresh();
@@ -411,7 +451,7 @@ internal sealed partial class GlassShellIntegration : IDisposable {
                 if (ready) View.CompleteSplash();
                 if (View.IsSplashLoading) GlassStartupPreload.Step();
             }
-            RefreshRegions();
+            if (forcePreferences) RefreshRegions();
         } catch (Exception error) {
             // Keep the shell alive during a page's transient replacement; original operation failures retain their own feedback.
             Logger.Warn(error, "刷新玻璃界面状态失败");
@@ -427,7 +467,8 @@ internal sealed partial class GlassShellIntegration : IDisposable {
     private GlassTerracottaPage? _terracottaPage;
     private GlassLauncherUpdatePage UpdatePage => _updatePage ??= new GlassLauncherUpdatePage();
     private GlassLauncherUpdatePage? _updatePage;
-    private GlassPersonalizationPage PersonalizationPage => _personalizationPage ??= new GlassPersonalizationPage(ChooseWallpaper, ClearWallpaper, ReadWallpaperStatus);
+    private GlassPersonalizationPage PersonalizationPage => _personalizationPage ??= new GlassPersonalizationPage(
+        ChooseWallpaper, ClearWallpaper, ReadWallpaperStatus, () => View.WallpaperColors);
     private GlassPersonalizationPage? _personalizationPage;
     private (FormMain.PageType Page, FormMain.PageSubType SubPage)? _directPage;
 
@@ -530,6 +571,7 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         (FormMain.PageType.Other, FormMain.PageSubType.OtherHelp) => _help?.Scroll,
         (FormMain.PageType.Other, FormMain.PageSubType.OtherAbout) => _about?.Scroll,
         (FormMain.PageType.Other, FormMain.PageSubType.OtherSchematics) => _schematicManager?.Scroll,
+        (FormMain.PageType.Other, FormMain.PageSubType.OtherLogs) => _logs?.Scroll,
         (FormMain.PageType.HelpDetail, _) => _helpDetail?.Scroll,
         _ => null
     });
@@ -542,6 +584,7 @@ internal sealed partial class GlassShellIntegration : IDisposable {
     internal UIElement ResizeGrip(int index) => _resizeParts[index];
 
     internal void BeginNavigation() {
+        GlassVideoWallpaper.SetNavigationActive(true);
         if (!View.IsSplashing && !View.HoldsBackdrop) View.BeginPageExit();
         QueuePageRefresh();
     }
@@ -644,7 +687,10 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         RefreshWallpaper(true);
     }
 
-    private void ClearWallpaper() => SetWallpaperSelection("");
+    private void ClearWallpaper() {
+        _wallpaperChoice++;
+        SetWallpaperSelection("");
+    }
 
     private GlassWallpaperStatus ReadWallpaperStatus() {
         string path = ReadSelectedWallpaper();
@@ -657,30 +703,76 @@ internal sealed partial class GlassShellIntegration : IDisposable {
             if (item is T match) return match;
         return null;
     }
-    private void ChooseWallpaper() {
+    private async void ChooseWallpaper() {
         var picker = new OpenFileDialog { Title = "选择启动器壁纸", Filter = "图片或视频|*.png;*.jpg;*.jpeg;*.bmp;*.webp;*.mp4;*.webm;*.wmv;*.mov;*.m4v;*.avi;*.mkv|图片|*.png;*.jpg;*.jpeg;*.bmp;*.webp|视频|*.mp4;*.webm;*.wmv;*.mov;*.m4v;*.avi;*.mkv|所有文件|*.*", CheckFileExists = true };
         if (picker.ShowDialog(_owner) != true) return;
+        int choice = ++_wallpaperChoice;
+        string path = picker.FileName;
         try {
-            _wallpaperCache.Remove(picker.FileName);
-            _ = ReadWallpaper(picker.FileName);
-            SetWallpaperSelection(picker.FileName);
-        } catch (Exception error) { Logger.Error(error, "无法读取选择的壁纸", LogBehavior.Toast); }
+            if (GlassVideoWallpaper.IsVideo(path)) _ = ReadWallpaper(path);
+            else {
+                var decode = Task.Run(() => DecodeWallpaperImage(path));
+                await decode;
+                if (_disposed || choice != _wallpaperChoice) return;
+                _wallpaperImage = (path, decode, long.MaxValue);
+            }
+            SetWallpaperSelection(path);
+        } catch (Exception error) {
+            if (!_disposed && choice == _wallpaperChoice) Logger.Error(error, "无法读取选择的壁纸", LogBehavior.Toast);
+        }
     }
-    private ImageSource ReadWallpaper(string path) {
-        if (GlassVideoWallpaper.IsVideo(path)) return GlassVideoWallpaper.Create(path, useSynchronizedFrames: true).ImageSource;
-        if (_wallpaperCache.TryGetValue(path, out ImageSource? cached)) return cached;
-        ImageSource? image = SetupPageRuntime.TryLoadBoundedBitmap(path, 1920) ?? InstanceResourceStore.LoadImage(path, 1920);
-        if (image is null) throw new IOException("图片内容无法读取。");
-        _wallpaperCache.Clear(); _wallpaperCache[path] = image;
-        return image;
+    private ImageSource? ReadWallpaper(string path) {
+        if (GlassVideoWallpaper.IsVideo(path))
+            return GlassVideoWallpaper.Create(path, useSynchronizedFrames: true, viewportPixels: VideoViewportPixels()).ImageSource;
+        bool retry = false;
+        if (_wallpaperImage is { } cached && string.Equals(cached.Path, path, StringComparison.OrdinalIgnoreCase)) {
+            if (cached.Decode.IsCompletedSuccessfully) return cached.Decode.Result;
+            if (Environment.TickCount64 < cached.RetryAfter) return null;
+            retry = true;
+        }
+        var decode = Task.Run(() => DecodeWallpaperImage(path));
+        _wallpaperImage = (path, decode, long.MaxValue);
+        _ = RefreshAfterWallpaperDecode(decode, retry);
+        return null;
     }
+    private static BitmapSource DecodeWallpaperImage(string path) =>
+        WallpaperImageDecoder.TryDecode(path, 1920) ?? WallpaperImageDecoder.DecodeFallback(path, 1920);
+
+    private async Task RefreshAfterWallpaperDecode(Task<BitmapSource> decode, bool retry) {
+        Exception? failure = null;
+        try { await decode.ConfigureAwait(false); }
+        catch (Exception error) { failure = error; }
+        if (_owner.Dispatcher.HasShutdownStarted) return;
+        _ = _owner.Dispatcher.InvokeAsync(() => {
+            if (_disposed || _wallpaperImage is not { } cached || cached.Decode != decode) return;
+            if (failure is not null) {
+                // Let a temporarily locked or incomplete image recover without continuously decoding a broken file.
+                _wallpaperImage = (cached.Path, decode, Environment.TickCount64 + (retry ? 10000 : 2000));
+                if (!retry) Logger.Warn(failure, "读取启动器壁纸失败，将自动重试");
+                return;
+            }
+            RefreshWallpaper(force: true);
+        }, DispatcherPriority.Background);
+    }
+    private Size VideoViewportPixels() {
+        var viewport = View.FindName("WallpaperViewport") as FrameworkElement;
+        var dpi = VisualTreeHelper.GetDpi(_owner);
+        // The preload runs before WPF lays out the window. Use its saved size then, with enough room for a small resize.
+        double width = viewport?.ActualWidth > 0 ? viewport.ActualWidth : Settings.Get<int>("WindowWidth");
+        double height = viewport?.ActualHeight > 0 ? viewport.ActualHeight : Settings.Get<int>("WindowHeight");
+        return new Size(RoundVideoDimension(width * dpi.DpiScaleX), RoundVideoDimension(height * dpi.DpiScaleY));
+    }
+    private static double RoundVideoDimension(double pixels) => Math.Ceiling(Math.Max(128, pixels) / 128) * 128;
     internal void RefreshWallpaper(bool force = false) {
         if (_disposed || !_attached || !_owner.IsLoaded) return;
         if (!force && Environment.TickCount64 < _nextWallpaperRefresh) return;
         _nextWallpaperRefresh = Environment.TickCount64 + 1000;
+        RefreshSystemWallpaper();
         string path = ReadSelectedWallpaper();
+        bool hasSelection = !string.IsNullOrWhiteSpace(path);
         bool exists = File.Exists(path);
-        if (!exists || !GlassVideoWallpaper.IsVideo(path)) GlassVideoWallpaper.Stop();
+        bool selectedVideo = exists && GlassVideoWallpaper.IsVideo(path);
+        if (!exists || selectedVideo) _wallpaperImage = null;
         var wallpaper = View.FindName("WallpaperImage") as Image;
         var wallpaperViewport = View.FindName("WallpaperViewport") as FrameworkElement;
         int fit = Settings.Get<int>("UiBackgroundSuit");
@@ -691,9 +783,14 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         ImageSource? source = null;
         if (exists) {
             try { source = ReadWallpaper(path); }
-            catch (Exception error) { Logger.Warn(error, "读取启动器壁纸失败，使用默认背景"); }
+            catch (Exception error) { Logger.Warn(error, "读取启动器壁纸失败"); }
         }
+        // Retain the last visible source while the selection is unavailable or decoding.
+        // The regular fit, opacity and blur code below still applies to the visible source.
+        if (hasSelection && source is null) source = _wallpaperSource;
+        else if (!selectedVideo) GlassVideoWallpaper.Stop();
         bool video = source is not null && ReferenceEquals(source, GlassVideoWallpaper.Source);
+        IReadOnlyList<Color> sidebarColors = _sidebarPalette.Read(source, video);
         if (video) GlassVideoWallpaper.SetFrostViewport(width, height, fit == 3, Math.Clamp(blur, 0, 40));
         // Video always fills (cover) directly: composing it into a drawing would freeze it on one frame.
         bool directStretch = source is not null && (video || fit is 2 or 3 || fit == 0 && !(source.Width < width / 2 && source.Height < height / 2));
@@ -702,6 +799,7 @@ internal sealed partial class GlassShellIntegration : IDisposable {
             : FormattableString.Invariant($"{fit}:{blur}:{width:0.###}:{height:0.###}");
         bool sameSource = ReferenceEquals(source, _wallpaperSource);
         if (sameSource && options == _wallpaperOptions) {
+            View.SetWallpaperColors(sidebarColors);
             if (_wallpaperOpacity != opacity) {
                 _wallpaperOpacity = opacity;
                 if (wallpaper is not null) wallpaper.Opacity = Math.Clamp(opacity / 1000d, 0, 1);
@@ -715,7 +813,7 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         if (wallpaper is not null) {
             wallpaper.Stretch = directStretch ? (fit == 3 ? Stretch.Fill : Stretch.UniformToFill) : Stretch.Fill;
             wallpaper.Opacity = Math.Clamp(opacity / 1000d, 0, 1);
-            int clampedBlur = Math.Clamp(blur, 0, 40);
+            int clampedBlur = source is null ? 0 : Math.Clamp(blur, 0, 40);
             if (_appliedWallpaperBlur != (clampedBlur, video)) {
                 _appliedWallpaperBlur = (clampedBlur, video);
                 wallpaper.Effect = clampedBlur <= 0 ? null : new BlurEffect { Radius = clampedBlur, RenderingBias = RenderingBias.Performance };
@@ -725,11 +823,10 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         // Fit and blur edits take effect on the next frame without clearing the existing video material.
         if (!video || !sameSource) {
             ImageSource? material = video ? GlassVideoWallpaper.FrostedSource : displayed;
-            View.SetWallpaperDisplay(displayed!, material);
-            GlassMaterial.SetWallpaperSource(_root, material);
+            View.SetWallpaperDisplay(displayed, material, sidebarColors);
             _modalEffects?.SetVideoBackdrop(video ? wallpaper : null, video ? material : null);
-        }
-        GlassMaterial.SetWallpaperHost(_root, wallpaper ?? (FrameworkElement)View);
+        } else View.SetWallpaperColors(sidebarColors);
+        UpdateAmbientWallpaper();
         // Wallpaper owns only the main panel; the detached rail keeps desktop Acrylic.
         UpdateBackdropState();
         RefreshRegions();
@@ -737,15 +834,64 @@ internal sealed partial class GlassShellIntegration : IDisposable {
     private void OnBackdropChanged(object? sender, EventArgs args) {
         if (_disposed) return;
         UpdateBackdropState();
-        if (_backdrop is not null) Logger.Info("背景材质：" + _backdrop.Status + "; " + _backdrop.DiagnosticMessage);
+        RefreshSystemWallpaper();
+    }
+    private void OnBackdropDiagnosticChanged(object? sender, EventArgs args) {
+        if (!_disposed && sender is GlassWindowBackdrop backdrop)
+            Logger.Info($"背景材质：{backdrop.Status}; {backdrop.DiagnosticMessage}");
     }
     private void UpdateBackdropState() {
-        bool active = _backdrop?.HasDesktopBackdrop == true;
-        bool alphaFallback = _backdrop?.Status is GlassBackdropStatus.UnsupportedPlatform or
-            GlassBackdropStatus.LayeredWindowUnsupported or GlassBackdropStatus.Failed;
+        bool active = !_performance && _backdrop?.HasDesktopBackdrop == true;
+        bool alphaFallback = !_performance && !IsWindows10 && _backdrop?.Status is GlassBackdropStatus.UnsupportedPlatform or
+            GlassBackdropStatus.LayeredWindowUnsupported or GlassBackdropStatus.Recovering or GlassBackdropStatus.Failed;
         GlassMaterial.SetAlphaFallback(_root, alphaFallback);
         GlassMaterial.SetDesktopBackdropEnabled(_root, active);
         View.SetDesktopBackdropActive(active);
+    }
+
+    internal static bool ShouldUseSystemWallpaperFallback(bool isWindows10, GlassBackdropStatus status) => isWindows10 &&
+        status is GlassBackdropStatus.UnsupportedPlatform or GlassBackdropStatus.LayeredWindowUnsupported or GlassBackdropStatus.Failed;
+
+    private bool WantsSystemWallpaper => !_performance && _backdrop is { } backdrop && (ShouldUseSystemWallpaperFallback(IsWindows10, backdrop.Status) ||
+        IsWindows10 && backdrop.Status == GlassBackdropStatus.Recovering && _systemWallpaperFrame is not null);
+
+    private void RefreshSystemWallpaper() {
+        if (!WantsSystemWallpaper) { ClearSystemWallpaper(); return; }
+        if (_systemWallpaperReadPending || !CanRenderWindow || _windowResizing || View.ActualWidth <= 0 || View.ActualHeight <= 0) return;
+        nint handle = new WindowInteropHelper(_owner).Handle;
+        if (GlassSystemWallpaper.Read(handle) is not { Path.Length: > 0 } snapshot) { ClearSystemWallpaper(); return; }
+        _systemWallpaperReadPending = true;
+        _ = ReadSystemWallpaperAsync(handle, snapshot);
+    }
+
+    private async Task ReadSystemWallpaperAsync(nint handle, GlassSystemWallpaper.Snapshot snapshot) {
+        var image = await Task.Run(() => _systemWallpaper.GetImage(snapshot)).ConfigureAwait(false);
+        if (_owner.Dispatcher.HasShutdownStarted) return;
+        await _owner.Dispatcher.InvokeAsync(() => {
+            _systemWallpaperReadPending = false;
+            if (_disposed || !WantsSystemWallpaper || !CanRenderWindow || _windowResizing ||
+                PresentationSource.FromVisual(View) is null || !GlassSystemWallpaper.IsCurrentMonitor(handle, snapshot)) return;
+            if (image is null) { ClearSystemWallpaper(); return; }
+            var viewport = new Rect(View.PointToScreen(new Point()), View.PointToScreen(new Point(View.ActualWidth, View.ActualHeight)));
+            if (viewport.IsEmpty || _systemWallpaperFrame == (snapshot, image, viewport)) return;
+            if (GlassSystemWallpaper.Compose(snapshot, image, viewport) is not { } wallpaper) { ClearSystemWallpaper(); return; }
+            if (_systemWallpaperFrame is null) Logger.Info("桌面磨砂不可用，已使用系统壁纸磨砂。");
+            _systemWallpaperFrame = (snapshot, image, viewport);
+            View.SetSystemWallpaperFallback(wallpaper);
+            UpdateAmbientWallpaper();
+        }, DispatcherPriority.Background);
+    }
+
+    private void ClearSystemWallpaper() {
+        if (_systemWallpaperFrame is null) return;
+        _systemWallpaperFrame = null;
+        View.SetSystemWallpaperFallback(null);
+        UpdateAmbientWallpaper();
+    }
+
+    private void UpdateAmbientWallpaper() {
+        GlassMaterial.SetWallpaperSource(_root, View.ActiveWallpaperMaterial);
+        GlassMaterial.SetWallpaperHost(_root, View.ActiveWallpaperHost);
     }
     private static DrawingImage ComposeWallpaper(ImageSource source, Size viewport, int fit) {
         if (fit == 0) fit = source.Width < viewport.Width / 2 && source.Height < viewport.Height / 2 ? 4 : 2;
@@ -776,7 +922,9 @@ internal sealed partial class GlassShellIntegration : IDisposable {
 
     private void RefreshAudioVisualization() {
         if (_visualizer is null || _music is null) return;
-        bool enabled = Settings.Get<bool>("UiMusicVisualizerEnabled");
+        // Performance mode switches the spectrum off; it cannot be turned on until the mode ends.
+        bool enabled = Settings.Get<bool>("UiMusicVisualizerEnabled") && !_performance;
+        if (enabled) RefreshVisualizerColor();
         var style = Settings.Get<int>("UiMusicVisualizerStyle") == (int)GlassAudioVisualizer.SpectrumStyle.Line
             ? GlassAudioVisualizer.SpectrumStyle.Line : GlassAudioVisualizer.SpectrumStyle.Bars;
         bool playing = CanRenderWindow && !GlassModalEffects.IsCrashReport(_lastActiveModal) &&
@@ -786,6 +934,49 @@ internal sealed partial class GlassShellIntegration : IDisposable {
 
     private PCLLF.Wpf.Motion.SpringMotion? _backdropPresence;
     private bool _revealQueued;
+
+    // ---------- Performance mode ----------
+
+    internal const string PerformanceModeKey = "UiPerformanceMode";
+    private bool _performance, _performanceApplied;
+
+    /// <summary>
+    /// Performance mode: opaque surfaces (no frosted glass, no native blur, no transparency), no motion anywhere in the
+    /// workbench, a still video wallpaper and no audio spectrum. Switching it takes effect at once.
+    /// </summary>
+    private void ApplyPerformanceMode(bool enabled) {
+        if (_performanceApplied && _performance == enabled) return;
+        bool first = !_performanceApplied;
+        _performanceApplied = true;
+        _performance = enabled;
+        PCLLF.Wpf.Motion.MotionPreferences.Suppressed = enabled;
+        GlassPerformance.Enabled = enabled;
+        View.SetPerformanceMode(enabled);
+        GlassVideoWallpaper.SetFrozen(enabled);
+        _backdrop?.SetPresence(enabled ? 0 : _backdropPresence?.Value ?? _backdrop.Presence);
+        UpdateBackdropState();
+        RefreshSystemWallpaper();
+        UpdateAmbientWallpaper();
+        RefreshAudioVisualization();
+        RefreshRegions();
+        if (!first || enabled) Logger.Info($"性能模式：{(enabled ? "已开启" : "已关闭")}");
+    }
+
+    // The spectrum's colour: the wallpaper's (toned), the theme's text colour, or one the player chose.
+    private (string Choice, IReadOnlyList<Color> Colors, bool Dark)? _visualizerColorKey;
+    private void RefreshVisualizerColor() {
+        if (_visualizer is null) return;
+        string choice = Settings.Get<string>(GlassVisualizerPalette.SettingKey) ?? GlassSidebarPalette.FollowWallpaper;
+        IReadOnlyList<Color> colors = View.WallpaperColors;
+        bool dark = ModTheme.IsDarkTheme;
+        if (_visualizerColorKey is { } key && key.Choice == choice && ReferenceEquals(key.Colors, colors) && key.Dark == dark) return;
+        _visualizerColorKey = (choice, colors, dark);
+        if (GlassVisualizerPalette.Resolve(choice, colors, dark) is Color color) {
+            var brush = new SolidColorBrush(color);
+            brush.Freeze();
+            _visualizer.Foreground = brush;
+        } else _visualizer.SetResourceReference(GlassAudioVisualizer.ForegroundProperty, "GlassTextBrush");
+    }
 
     // Minimizing hides the native blur at once; restoring brings the interface back first and fades the blur in after
     // it (Windows would otherwise show the separate backdrop window before WPF has redrawn the content).
@@ -880,28 +1071,32 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         // Exclude the wallpaper panel from native sampling while retaining rail Acrylic.
         _backdrop?.SetRegions(View.GetDesktopBackdropRegions(),
             reserveLeftInset: View.IsRailAnimating && View.LeftExpansionAllowance > 0);
-        // GDI regions have one-bit edges. Keep only the gap out of the native hit envelope;
-        // the layered window's antialiased alpha mask owns its rounded outer edge.
-        _windowRegion?.SetRegions(View.GetWindowHitRegions().Select(surface => surface with { CornerRadius = 0 }));
-        if (surfaces.Count < 2) return;
-        Rect rail = surfaces[0].Bounds;
-        Rect body = surfaces[1].Bounds;
-        Rect controls = surfaces.Count > 2 ? surfaces[2].Bounds : new Rect(body.Right, body.Top, 0, 0);
-        UpdateResizeGrips(rail, body, controls);
+        var hitRegions = View.GetWindowHitRegions().Select(surface => surface with { CornerRadius = 0 }).ToList();
+        _resizeLayer.Visibility = surfaces.Count >= 2 ? Visibility.Visible : Visibility.Collapsed;
+        if (surfaces.Count < 2) {
+            _windowRegion?.SetRegions(hitRegions);
+            return;
+        }
+        Rect rail = surfaces[0].Bounds, body = surfaces[1].Bounds;
+        Rect controls = surfaces.Count > 2 ? surfaces[2].Bounds : Rect.Empty;
+        UpdateResizeGrips(rail, body, controls, hitRegions);
+        _windowRegion?.SetRegions(hitRegions);
     }
-    private void UpdateResizeGrips(Rect rail, Rect body, Rect controls) {
+    private void UpdateResizeGrips(Rect rail, Rect body, Rect controls, List<GlassWindowRegion> hitRegions) {
         if (_resizeParts[0] is null) return;
-        const double corner = 12, edge = 5, controlsCorner = 6;
-        double rightEdgeTop = Math.Max(body.Top + corner, controls.Bottom);
-        double topEdgeRight = controls.Width > 0 ? Math.Min(body.Right - corner, controls.Left - 4) : body.Right - corner;
+        const double corner = 12, edge = 8, controlsCorner = 6;
+        double outerRight = Math.Max(body.Right, View.ActualWidth);
+        double outerBottom = Math.Max(body.Bottom, View.ActualHeight);
+        double rightEdgeTop = Math.Max(body.Top + corner, controls.IsEmpty ? body.Top : controls.Bottom);
+        double topEdgeRight = controls.IsEmpty ? body.Right - corner : Math.Min(body.Right - corner, controls.Left - 4);
         Rect[] bounds = {
-            new(rail.Left + 36, body.Bottom - edge, Math.Max(0, body.Right - rail.Left - 72), edge),
+            new(body.Left + corner, body.Bottom - edge, Math.Max(0, body.Width - 2 * corner), outerBottom - body.Bottom + edge),
             new(rail.Left, rail.Top + 36, edge, Math.Max(0, rail.Height - 72)),
             new(rail.Left, rail.Bottom - corner, corner, corner),
             new(rail.Left, rail.Top, corner, corner),
-            new(body.Right - edge, rightEdgeTop, edge, Math.Max(0, body.Bottom - corner - rightEdgeTop)),
-            new(body.Right - corner, body.Bottom - corner, corner, corner),
-            controls.Width > 0
+            new(body.Right - edge, rightEdgeTop, outerRight - body.Right + edge, Math.Max(0, body.Bottom - corner - rightEdgeTop)),
+            new(body.Right - corner, body.Bottom - corner, outerRight - body.Right + corner, outerBottom - body.Bottom + corner),
+            !controls.IsEmpty
                 ? new(controls.Right - controlsCorner, controls.Top, controlsCorner, controlsCorner)
                 : new(body.Right - corner, body.Top, corner, corner),
             new(body.Left + corner, body.Top, Math.Max(0, topEdgeRight - (body.Left + corner)), edge)
@@ -909,6 +1104,7 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         for (int index = 0; index < bounds.Length; index++) {
             Rect box = bounds[index]; FrameworkElement grip = _resizeParts[index];
             Canvas.SetLeft(grip, box.Left); Canvas.SetTop(grip, box.Top); grip.Width = box.Width; grip.Height = box.Height;
+            if (box.Width > 0 && box.Height > 0) hitRegions.Add(new GlassWindowRegion(box, 0));
         }
     }
     private void RefreshToasts() {
@@ -977,7 +1173,7 @@ internal sealed partial class GlassShellIntegration : IDisposable {
     // React to the displayed page changing right away instead of waiting for the next 200 ms tick.
     private bool _pageRefreshQueued;
     private bool? _toolTipDark;
-    private bool _savedAppToolTip;
+    private ResourceDictionary? _appToolTipResources;
     private bool _hadOriginalAppToolTip;
     private object? _originalAppToolTip;
     private void QueuePageRefresh() {
@@ -1081,7 +1277,7 @@ internal sealed partial class GlassShellIntegration : IDisposable {
     private readonly TranslateTransform _extraLiftOffset = new();
     private double _extraLiftTarget = ExtraBaseLift;
     private bool _extraLiftQueued;
-    private const double ExtraBaseLift = 38, ExtraGap = 12, ExtraRight = 52;
+    private const double ExtraBaseLift = 38, ExtraGap = 12;
 
     private void OnMusicOverlaySizeChanged(object sender, SizeChangedEventArgs args) => QueueExtraLift();
 
@@ -1213,18 +1409,24 @@ internal sealed partial class GlassShellIntegration : IDisposable {
     public void Dispose() {
         if (_disposed) return;
         _disposed = true;
+        _onboarding?.Dispose();
+        _wallpaperImage = null;
         GlassCommandChrome.SetToolTipScrollTracking(_root, false);
         _visualizer?.Update(false, false, GlassAudioVisualizer.SpectrumStyle.Bars);
         _music?.CloseCard(immediate: true);
         _owner.PreviewMouseDown -= OnMusicOutsideClick;
         _modalView?.RemoveHandler(System.Windows.Controls.Primitives.ButtonBase.ClickEvent, new RoutedEventHandler(OnModalAction));
         _modalEffects?.Dispose();
-        if (_backdrop is not null) { _backdrop.StatusChanged -= OnBackdropChanged; _backdrop.Dispose(); }
+        if (_backdrop is not null) {
+            _backdrop.StatusChanged -= OnBackdropChanged;
+            _backdrop.DiagnosticChanged -= OnBackdropDiagnosticChanged;
+            _backdrop.Dispose();
+        }
         _windowRegion?.Dispose();
         _refreshTimer.Stop(); _refreshTimer.Tick -= OnRefreshTick;
-        if (_savedAppToolTip && Application.Current is { } app) {
-            if (_hadOriginalAppToolTip) app.Resources[typeof(ToolTip)] = _originalAppToolTip;
-            else app.Resources.Remove(typeof(ToolTip));
+        if (_appToolTipResources is { } resources) {
+            if (_hadOriginalAppToolTip) resources[typeof(ToolTip)] = _originalAppToolTip;
+            else resources.Remove(typeof(ToolTip));
         }
         _homePage?.Dispose();
         foreach (GlassResourceBrowserPage browser in _downloadBrowsers.Values) browser.Dispose();
@@ -1263,6 +1465,9 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         if (_workAreaCheck?.Status == DispatcherOperationStatus.Pending) _workAreaCheck.Abort();
         _workAreaCheck = null;
         GlassVideoWallpaper.Stop();
+        GlassVideoWallpaper.SetFrozen(false);
+        // Performance mode belongs to this workbench window; the next one applies the setting again when it attaches.
+        if (_performance) { PCLLF.Wpf.Motion.MotionPreferences.Suppressed = false; GlassPerformance.Enabled = false; }
         if (_startupPreload) GlassStartupPreload.Cancel();
         _backdropPresence?.Dispose();
         View.Dispose();

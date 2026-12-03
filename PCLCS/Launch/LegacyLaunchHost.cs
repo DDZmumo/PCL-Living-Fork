@@ -35,8 +35,6 @@ public sealed class LegacyLaunchHost<TInstance, TOptions, TData, TServer, TMicro
     public Action<string> ClearIniCache = null!;
     public Func<string, Dictionary<string, object?>> AccountSnapshot = null!;
     public Action<IDictionary<string, object?>, string, Func<bool>> SaveMicrosoftSession = null!;
-    public Action<IDictionary<string, object?>, Func<bool>> SaveAccountGroup = null!;
-    public Action<string, string, string, bool> UpdateServerAccounts = null!;
     public Action<Action<List<string>>> UpdateLegacyNames = null!;
     public Func<bool> IsAdmin = null!;
     public Func<bool> OnUiThread = null!, Debug = null!, ReleaseBuild = null!, IsGbkEncoding = null!;
@@ -58,11 +56,9 @@ public sealed class LegacyLaunchHost<TInstance, TOptions, TData, TServer, TMicro
     public Func<int, string> CurrentLoginValidation = null!;
     public Func<int, TData, string> LoginValidation = null!;
     public Func<int, bool, TData> LoginInput = null!;
-    public Action<int> ExitServerLogin = null!;
-    public Func<JArray, int> SelectProfile = null!;
     public Func<JObject, Func<LegacyLaunchDeviceResult?>> DeviceLoginPrompt = null!;
     public Func<LegacyLaunchRequest, string> Request = null!;
-    public Func<string> OAuthClientId = null!, TempFolder = null!, PureFolder = null!, ImagePath = null!, ExecutablePath = null!, OsDrive = null!;
+    public Func<string> OAuthClientId = null!, TempFolder = null!, PureFolder = null!, ExecutablePath = null!, OsDrive = null!;
     public Func<string> VersionDisplay = null!, VersionCode = null!;
     public Func<double> Dpi = null!;
     public Func<LegacyLaunchSize> LauncherSize = null!;
@@ -72,7 +68,6 @@ public sealed class LegacyLaunchHost<TInstance, TOptions, TData, TServer, TMicro
     public Func<string, bool> RunAdminTaskDone = null!;
     public Func<ProcessStartInfo, Process> StartProcess = null!;
     public Func<ILegacyLaunchLoginResult, Java, ProcessStartInfo, CancellationToken, Applications.LocalSkinServiceProcess?>? PrepareLocalSkin;
-    public Func<string, LegacyLaunchImage> LoadImage = null!;
     public Func<string, bool, string> ArgumentReplace = null!;
     public Func<string, char, string> FilterAccessToken = null!, FilterUserName = null!;
     public Func<TInstance, bool, IEnumerable<LegacyMinecraftLibrary>> Libraries = null!;

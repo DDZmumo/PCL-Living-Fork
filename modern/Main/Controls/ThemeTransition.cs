@@ -33,7 +33,7 @@ internal sealed class ThemeTransition {
         if (root is null) { change(); return; }
         instances.GetValue(root, target => new ThemeTransition(target)).Run(change);
     }
-    private static bool MotionAllowed => ModAnimation.AniControlEnabled == 0 && ModAnimation.AniSpeed > 0 && ModAnimation.AniSpeed < 200 && SystemParameters.ClientAreaAnimation;
+    private static bool MotionAllowed => ModAnimation.AniControlEnabled == 0 && ModAnimation.AniSpeed > 0 && ModAnimation.AniSpeed < 200 && SystemParameters.ClientAreaAnimation && PCLLF.Wpf.Motion.MotionPreferences.AllowsAnimation;
 
     internal static bool CanBlendPalette => MotionAllowed && !SystemParameters.HighContrast;
 

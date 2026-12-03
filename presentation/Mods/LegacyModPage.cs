@@ -136,13 +136,17 @@ public sealed partial class LegacyModPage<TMod,TProject,TVersion,TItem,TInstance
         var items = host.Items();
         host.ChangeAnimationControl(1);
         try {
-            list.Items.Clear();
+            var rows = new List<TItem>();
             foreach (TMod mod in showing) {
                 string path = mod.StorageKey;
                 if (!items.TryGetValue(path, out TItem? row)) continue;
                 host.SetChecked(row, selected.Contains(path));
-                list.Items.Add(row);
+                rows.Add(row);
                 visible.Add(path);
+            }
+            if (!list.Items.Cast<object>().SequenceEqual(rows, ReferenceEqualityComparer.Instance)) {
+                list.Items.Clear();
+                foreach (TItem row in rows) list.Items.Add(row);
             }
             list.Visibility = visible.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             bool empty = !(host.Output()?.Any() ?? false);

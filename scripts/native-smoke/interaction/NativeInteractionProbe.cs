@@ -163,7 +163,7 @@ internal sealed class Probe
         if (!Native.QueryFullProcessImageName(process.Handle, 0, path, ref count) || !string.Equals(path.ToString(), exe, StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("Actual process handle image differs from owned EXE.");
         if (hash && !string.Equals(Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(exe))), args["sha256"], StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("Owned installed EXE SHA differs.");
         Native.CheckNamedWindows(pid, hwnd);
-        using (StreamReader reader = new(new FileStream(Path.Combine(Path.GetDirectoryName(exe)!, "PCL", "Log1.txt"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)))
+        using (StreamReader reader = new(new FileStream(Path.Combine(Path.GetDirectoryName(exe)!, "PCL", "LF_log1.txt"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)))
         {
             string log = reader.ReadToEnd();
             if (Regex.IsMatch(log, @"(?m)^\d{2}:\d{2}:\d{2}\.\d{3} E ")) throw new InvalidOperationException("Actual Main emitted an Error log during interaction.");

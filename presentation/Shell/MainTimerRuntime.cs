@@ -33,6 +33,7 @@ public sealed class MainTimerRuntime {
     private Point lastMousePosition = new(0, 0);
     private Vector speed = new(0, 0);
     private double giveUpDistance = -1500;
+    private CancellationTokenSource? lifetime;
     public MainTimerRuntime(MainTimerHost host) { this.host = host; }
     public bool IsAprilEnabled {
         get {
@@ -120,20 +121,30 @@ public sealed class MainTimerRuntime {
     }
 
     public void Start() {
+        if (lifetime is not null) return;
+        var run = lifetime = new CancellationTokenSource();
         host.StartThread(() => {
             try {
-                while (true) { host.UiWait(Tick); Thread.Sleep(49); }
+                while (!run.IsCancellationRequested) {
+                    host.UiWait(() => { if (!run.IsCancellationRequested) Tick(); });
+                    Thread.Sleep(49);
+                }
             } catch (Exception ex) { Logger.Error(ex, "程序主时钟出错"); }
         }, "Timer Main");
         if (!IsAprilEnabled) return;
         host.StartThread(() => {
             try {
                 int lastTime = Environment.TickCount;
-                while (true) {
-                    if (lastTime != Environment.TickCount) { lastTime = Environment.TickCount; host.UiWait(FoolTick); }
+                while (!run.IsCancellationRequested) {
+                    if (lastTime != Environment.TickCount) {
+                        lastTime = Environment.TickCount;
+                        host.UiWait(() => { if (!run.IsCancellationRequested) FoolTick(); });
+                    }
                     Thread.Sleep(1);
                 }
             } catch (Exception ex) { Logger.Error(ex, "愚人节主时钟出错"); }
         }, "Timer Main Fool");
     }
+
+    public void Stop() => Interlocked.Exchange(ref lifetime, null)?.Cancel();
 }

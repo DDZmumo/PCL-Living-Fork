@@ -48,7 +48,7 @@ public static class ModDependencyCheckViewController<TContext, TMod, TDependency
         List<string> actions = new();
         if (plan.Enables.Count > 0) actions.Add(plan.Enables.Count + " 个前置已安装但禁用");
         if (plan.Items.Count > 0) actions.Add(plan.Items.Count + " 个必需前置待补全");
-        if (report.PackOrigin?.NeedsAttention == true) actions.Add("整合包作者文件需要核对");
+        if (!report.PackLaunchProjected && report.PackOrigin?.NeedsAttention == true) actions.Add("整合包作者文件需要核对");
         if (report.PackOrigin?.IsPack == true && report.MetadataIncomplete) actions.Add("部分模组声明尚未确认");
         List<string> platformNotes = report.PlatformReviewNotes((_, dependency) =>
             dependency.MatchedPaths.Any(path => plan.Enables.Any(item => SameFilePath(item.Source, path))) ||
@@ -56,8 +56,9 @@ public static class ModDependencyCheckViewController<TContext, TMod, TDependency
                 (string.IsNullOrEmpty(dependency.VersionId) || (string?)item.Raw?["id"] == dependency.VersionId)));
         if (platformNotes.Count > 0) actions.Add(platformNotes.Count + " 项平台声明需要核对");
         if (actions.Count == 0) {
-            int environmentCount = report.Issues.Where(item => item.IsError && item.Requirement is not null).Select(item => RuntimeOwnerId(item.Requirement!.Id, report.Context)).Where(id => id != "").Distinct().Count();
-            int modCount = report.Issues.Count(item => item.IsError && (item.Requirement is null || RuntimeOwnerId(item.Requirement.Id, report.Context) == ""));
+            var findings = report.Issues.Where(item => report.PackLaunchProjected || item.IsError).ToArray();
+            int environmentCount = findings.Where(item => item.Requirement is not null).Select(item => RuntimeOwnerId(item.Requirement!.Id, report.Context)).Where(id => id != "").Distinct().Count();
+            int modCount = findings.Count(item => item.Requirement is null || RuntimeOwnerId(item.Requirement.Id, report.Context) == "");
             if (environmentCount > 0) actions.Add(environmentCount + " 项运行环境要求未满足");
             if (modCount > 0 || environmentCount == 0) actions.Add(modCount + " 项模组问题需要处理");
         }
@@ -73,7 +74,7 @@ public static class ModDependencyCheckViewController<TContext, TMod, TDependency
         scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
         scroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
         Grid.SetRow(scroll, 1); view.Children.Add(scroll);
-        if (plan.Items.Count == 0 && plan.Enables.Count == 0 && report.OnlineAttempted && report.HasErrors) {
+        if (!report.PackLaunchProjected && plan.Items.Count == 0 && plan.Enables.Count == 0 && report.OnlineAttempted && report.HasErrors) {
             string reason = plan.Notes.LastOrDefault() ?? report.OnlineNotes.LastOrDefault() ?? "尚未匹配到可用的前置下载信息，请检查下载源连接后重试。";
             groups.Children.Add(host.CreateWarningHint("暂不能自动补全：" + reason, new Thickness(3, 3, 7, 10)));
         }
@@ -82,7 +83,7 @@ public static class ModDependencyCheckViewController<TContext, TMod, TDependency
                 "这些模组需要它：" + Referrers(item.RequiredBy) + "\r\n点击「启用并启动」即可恢复使用。", item.Owner)).ToList();
             AddGroup(groups, "可启用的必需前置（" + entries.Count + " 个文件）", entries, false, host);
         }
-        if (report.PackOrigin?.IsPack == true) {
+        if (!report.PackLaunchProjected && report.PackOrigin?.IsPack == true) {
             PackDependencyOrigin origin = report.PackOrigin;
             groups.Children.Add(host.CreateWarningHint(origin.Complete ?
                 "已识别完整作者基线。优先保留整合包组合；个人模组使用已有前置，必要的作者版本替换须确认并通过完整依赖与冲突检查。作者清单不等于兼容性保证。" :
@@ -131,7 +132,9 @@ public static class ModDependencyCheckViewController<TContext, TMod, TDependency
         TCard? details = null;
         if (platformNotes.Count > 0) AddGroup(groups, "平台声明与本地状态（" + platformNotes.Count + "）",
             platformNotes.Select(note => Tuple.Create<string?, string?, TMod?>("平台声明待核对", note, null)).ToList(), true, host, true);
-        List<string> notes = report.Notices.Concat(plan.Notes ?? new List<string>()).Distinct().ToList();
+        List<string> notes = report.Notices.ToList();
+        if (!report.PackLaunchProjected) notes.AddRange(plan.Notes ?? new List<string>());
+        notes = notes.Distinct().ToList();
         if (notes.Count > 0 || report.MetadataIncomplete || report.OnlineNotes.Count > 0) {
             notes.AddRange(report.OnlineNotes);
             if (report.MetadataIncomplete) notes.Insert(0, "部分模组声明未读完整，无法确认的项目不会自动安装。");

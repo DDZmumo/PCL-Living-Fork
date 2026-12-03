@@ -113,11 +113,19 @@ namespace PCL
                 ResolveItem = new Func<global::System.Object, global::PCL.GlassLocalModRow>(Sender => ((global::PCL.GlassLocalModRow)(((Sender is global::System.Windows.Controls.Button) ? (((global::System.Windows.Controls.Button)(Sender)).Tag) : (Sender))))),
                 NewMod = new Func<global::System.String, global::PCL.LocalResourceFile>(Address => new global::PCL.LocalResourceFile(Address)),
                 NavigateDownload = global::PCL.LocalModPageRuntime.NavigateDownload,
-                NavigateDetails = global::PCL.LocalModPageRuntime.NavigateDetails,
+                NavigateDetails = project => { Owner.RememberDetailsPosition(); NavigateDetails(project); },
                 ToNetFile = new Func<global::PCL.ResourceVersion, global::System.String, global::PCL.ModNet.NetFile>((Value, Address) => Value.ToNetFile(Address, global::PCL.ResourceVersion.DownloadReason.Update, global::PCL.LauncherInstanceContext.Instance.Version.VanillaName, global::PCL.LauncherInstanceContext.Instance.Version.ModLoaders)),
                 CreateUpdateJob = global::PCL.LocalModPageRuntime.CreateUpdateJob,
-                CheckUpdateDependencies = (instance, replacements, token) => ModDependencyInspector.FindNewUpdateProblems(
-                    Path.Combine(instance.PathIndie, "mods"), ModDependencyInspector.ContextForInstance(instance), replacements, token),
+                UpdateRefusal = instance => MmcInstanceCapabilities.LegacyOperation(instance.PathVersion, "更新 Mod").RefusalReason,
+                WithUpdateLock = ModDependencyInspector.WithUpdateLock,
+                ReadPackOrigin = (instance, token) => PackDependencyOrigin.Read(instance.PathVersion, instance.PathIndie, ModModpackMode.Enabled,
+                    ModpackUpdate.ReadManifest, ModpackUpdate.DigestForInspection, token),
+                CheckUpdateDependencies = (instance, replacements, protectPack, token) => protectPack
+                    ? ModDependencyInspector.CheckPackUpdate(Path.Combine(instance.PathIndie, "mods"),
+                        ModDependencyInspector.ContextForInstance(instance), replacements, token)
+                    : ModDependencyInspector.FindNewUpdateProblems(Path.Combine(instance.PathIndie, "mods"),
+                        ModDependencyInspector.ContextForInstance(instance), replacements, token),
+                GameActive = instance => LauncherApplicationServices.IsLaunchActive() || WorldBackups.HasActiveGame(instance.PathIndie),
                 CaptureHistory = new Action<global::PCL.ModMinecraft.McInstance, global::System.String, global::System.Threading.CancellationToken>((Instance, Caption, Token) => global::PCL.EnvironmentHistory.CaptureAutomatic(Instance, Caption, Token)),
                 RefreshDownloadButton = new Action(() => global::PCL.ModMain.FrmMain.RefreshTaskButton()),
                 RibbleDownloadButton = new Action(() => global::PCL.ModMain.FrmMain.RefreshTaskButton(pulse: true)),

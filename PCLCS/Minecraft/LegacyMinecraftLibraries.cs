@@ -194,20 +194,8 @@ public sealed partial class LegacyMinecraftService<TInstance, TFolder, TLibrary,
         } catch (Exception ex) { Logger.Warn(ex, "版本缺失主 jar 文件所必须的信息"); }
         List<TLibrary> libraries = McLibListGet(instance, false);
         result.AddRange(McLibNetFilesFromTokens(libraries));
-        if (ReadInteger("VersionServerLogin", instance) == 3) {
-            string targetFile = host.PureFolder() + "nide8auth.jar";
-            try {
-                Logger.Info("开始获取统一通行证下载信息");
-                JObject info = (JObject)host.RequestJson(LegacyAuthenticationAgentSources.NideMetadataPrefix + ReadString("VersionServerNide", instance), null).DeserializeJson()!;
-                result.Add(host.CreateNetFile([LegacyAuthenticationAgentSources.NideJar], targetFile, new FileChecker { Hash = info["jarHash"]!.ToString() }));
-            } catch (Exception ex) {
-                if (FileUtils.Exists(targetFile)) Logger.Warn(ex, "获取统一通行证下载信息失败");
-                else throw new Exception("获取统一通行证下载信息失败", ex);
-            }
-        }
-        int loginMode = ReadInteger("VersionServerLogin", instance);
-        if (loginMode == 4 || (loginMode == 0 && ReadInteger("LfSkinSiteActive") == 1 && ReadInteger("LoginType") == 3)) {
-            string targetFile = host.PureFolder() + "authlib-injector.jar";
+        if (ReadInteger("LfSkinSiteActive") == 1 && ReadInteger("LoginType") == 3) {
+            string targetFile = Path.Combine(host.PureFolder(), LegacyAuthenticationAgentSources.SkinSiteAgentFile);
             try {
                 Logger.Info("开始获取 Authlib-Injector 下载信息");
                 JObject info = (JObject)host.RequestJson(LegacyAuthenticationAgentSources.AuthlibMetadata, LegacyAuthenticationAgentSources.AuthlibMetadataMirror).DeserializeJson()!;

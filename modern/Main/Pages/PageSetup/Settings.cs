@@ -141,6 +141,8 @@ namespace PCL
         internal static void ImportCompatiblePclAccounts()
         {
             Backend.ImportCompatibleAccounts();
+            try { LfRegistry.InitializeLoginType(); }
+            catch (Exception error) { Logger.Warn(error, "未能初始化 PCL-LF 的独立登录方式。"); }
         }
         private static void ImportCompatiblePclAccountsCore()
         {
@@ -159,7 +161,10 @@ namespace PCL
 
         private static Dictionary<string, Action<object>> EntryCallbacks()
         {
-            return new Dictionary<string, Action<object>>() { { "SystemDebugMode", (_) => Logger.Instance.MinLevel = ModBase.ModeDebug ? LogLevel.Trace : LogLevel.Info }, { "LivingModpackMode", ModModpackMode.OnChanged }, { "LaunchSkinID", (_) => LauncherSkinLoaders.SkinLegacy.Start() }, { "LaunchSkinType", (_) => LauncherSkinLoaders.SkinLegacy.Start() }, { "LaunchRecentWorlds", QuickPlayWorlds.OnEnabledChanged }, { "LaunchModDependencyCheck", (_) => LaunchDependencyCheck.SettingsChanged() }, { "LaunchModDependencyAutoFill", (_) => LaunchDependencyCheck.SettingsChanged() }, { "ToolDownloadSpeed", Value => ModNet.UpdateNetTaskSpeedLimitHigh(Microsoft.VisualBasic.CompilerServices.Conversions.ToInteger(Value)) }, { "ToolDownloadCert", Value => ModNet.ShouldValidateSslCertificateOnLogin(Microsoft.VisualBasic.CompilerServices.Conversions.ToBoolean(Value)) }, { "UiLauncherTransparent", FormMain.ApplyConfiguredOpacity }, { "UiLauncherColorMode", _ => ModSecret.ThemeRefresh() }, { "UiPanelOpacity", _ => ModTheme.RefreshPanelOpacity() }, { "UiLauncherTheme", Value => ModSecret.ThemeRefresh(Microsoft.VisualBasic.CompilerServices.Conversions.ToInteger(Value)) }, { "UiBackgroundMode", (_) => LauncherAppearanceSettings.BackgroundRefresh(false, true) }, { "UiBackgroundColorful", (_) => ModSecret.ThemeRefresh() }, { "UiBackgroundOpacity", FormMain.UpdateBackgroundAndTitleBar }, { "UiBackgroundBlur", FormMain.UpdateBackgroundAndTitleBar }, { "UiBackgroundSuit", FormMain.UpdateBackgroundAndTitleBar }, { "UiCustomType", _ => FormMain.InvalidateHomepageSettings() }, { "UiCustomPreset", _ => FormMain.InvalidateHomepageSettings() }, { "UiCustomNet", _ => FormMain.InvalidateHomepageSettings() }, { "UiLogoType", FormMain.UpdateBackgroundAndTitleBar }, { "UiLogoText", FormMain.UpdateBackgroundAndTitleBar }, { "UiLogoLeft", FormMain.UpdateBackgroundAndTitleBar }, { "UiHiddenPageDownload", (_) => LauncherAppearanceSettings.HiddenRefresh() }, { "UiHiddenPageLink", (_) => LauncherAppearanceSettings.HiddenRefresh() }, { "UiHiddenPageSetup", (_) => LauncherAppearanceSettings.HiddenRefresh() }, { "UiHiddenPageOther", (_) => LauncherAppearanceSettings.HiddenRefresh() }, { "UiHiddenFunctionSelect", (_) => LauncherAppearanceSettings.HiddenRefresh() }, { "UiHiddenFunctionModUpdate", (_) => LauncherAppearanceSettings.HiddenRefresh() }, { "UiHiddenFunctionInstanceModify", (_) => LauncherAppearanceSettings.HiddenRefresh() }, { "UiHiddenFunctionHidden", (_) => LauncherAppearanceSettings.HiddenRefresh() }, { "UiHiddenSetupLaunch", (_) => LauncherAppearanceSettings.HiddenRefresh() }, { "UiHiddenSetupUi", (_) => LauncherAppearanceSettings.HiddenRefresh() }, { "UiHiddenSetupLink", (_) => LauncherAppearanceSettings.HiddenRefresh() }, { "UiHiddenSetupSystem", (_) => LauncherAppearanceSettings.HiddenRefresh() }, { "UiHiddenOtherHelp", (_) => LauncherAppearanceSettings.HiddenRefresh() }, { "UiHiddenOtherFeedback", (_) => LauncherAppearanceSettings.HiddenRefresh() }, { "UiHiddenOtherVote", (_) => LauncherAppearanceSettings.HiddenRefresh() }, { "UiHiddenOtherAbout", (_) => LauncherAppearanceSettings.HiddenRefresh() }, { "UiHiddenOtherTest", (_) => LauncherAppearanceSettings.HiddenRefresh() },  };
+            return new Dictionary<string, Action<object>>() {
+                { GlassSidebarPalette.SettingKey, _ => ModBase.RunInUi(() => ModMain.FrmMain?.RefreshGlassSidebarPalette()) },
+                { GlassSidebarPalette.StrengthKey, _ => ModBase.RunInUi(() => ModMain.FrmMain?.RefreshGlassSidebarPalette()) },
+                { "SystemDebugMode", (_) => Logger.Instance.MinLevel = ModBase.ModeDebug ? LogLevel.Trace : LogLevel.Info }, { "LivingModpackMode", ModModpackMode.OnChanged }, { "LaunchSkinID", (_) => LauncherSkinLoaders.SkinLegacy.Start() }, { "LaunchSkinType", (_) => LauncherSkinLoaders.SkinLegacy.Start() }, { "LaunchRecentWorlds", QuickPlayWorlds.OnEnabledChanged }, { "LaunchModDependencyCheck", (_) => LaunchDependencyCheck.SettingsChanged() }, { "LaunchModDependencyAutoFill", (_) => LaunchDependencyCheck.SettingsChanged() }, { "ToolDownloadSpeed", Value => ModNet.UpdateNetTaskSpeedLimitHigh(Microsoft.VisualBasic.CompilerServices.Conversions.ToInteger(Value)) }, { "ToolDownloadCert", Value => ModNet.ShouldValidateSslCertificateOnLogin(Microsoft.VisualBasic.CompilerServices.Conversions.ToBoolean(Value)) }, { "UiLauncherTransparent", FormMain.ApplyConfiguredOpacity }, { "UiLauncherColorMode", _ => ModSecret.ThemeRefresh() }, { "UiPanelOpacity", _ => ModTheme.RefreshPanelOpacity() }, { "UiLauncherTheme", Value => ModSecret.ThemeRefresh(Microsoft.VisualBasic.CompilerServices.Conversions.ToInteger(Value)) }, { "UiBackgroundMode", (_) => LauncherAppearanceSettings.BackgroundRefresh(false, true) }, { "UiBackgroundColorful", (_) => ModSecret.ThemeRefresh() }, { "UiBackgroundOpacity", FormMain.UpdateBackgroundAndTitleBar }, { "UiBackgroundBlur", FormMain.UpdateBackgroundAndTitleBar }, { "UiBackgroundSuit", FormMain.UpdateBackgroundAndTitleBar }, { "UiCustomType", _ => FormMain.InvalidateHomepageSettings() }, { "UiCustomPreset", _ => FormMain.InvalidateHomepageSettings() }, { "UiCustomNet", _ => FormMain.InvalidateHomepageSettings() }, { "UiLogoType", FormMain.UpdateBackgroundAndTitleBar }, { "UiLogoText", FormMain.UpdateBackgroundAndTitleBar }, { "UiLogoLeft", FormMain.UpdateBackgroundAndTitleBar }, { "UiHiddenPageDownload", (_) => LauncherAppearanceSettings.HiddenRefresh() }, { "UiHiddenPageLink", (_) => LauncherAppearanceSettings.HiddenRefresh() }, { "UiHiddenPageSetup", (_) => LauncherAppearanceSettings.HiddenRefresh() }, { "UiHiddenPageOther", (_) => LauncherAppearanceSettings.HiddenRefresh() }, { "UiHiddenFunctionSelect", (_) => LauncherAppearanceSettings.HiddenRefresh() }, { "UiHiddenFunctionModUpdate", (_) => LauncherAppearanceSettings.HiddenRefresh() }, { "UiHiddenFunctionInstanceModify", (_) => LauncherAppearanceSettings.HiddenRefresh() }, { "UiHiddenFunctionHidden", (_) => LauncherAppearanceSettings.HiddenRefresh() }, { "UiHiddenSetupLaunch", (_) => LauncherAppearanceSettings.HiddenRefresh() }, { "UiHiddenSetupUi", (_) => LauncherAppearanceSettings.HiddenRefresh() }, { "UiHiddenSetupLink", (_) => LauncherAppearanceSettings.HiddenRefresh() }, { "UiHiddenSetupSystem", (_) => LauncherAppearanceSettings.HiddenRefresh() }, { "UiHiddenOtherHelp", (_) => LauncherAppearanceSettings.HiddenRefresh() }, { "UiHiddenOtherFeedback", (_) => LauncherAppearanceSettings.HiddenRefresh() }, { "UiHiddenOtherVote", (_) => LauncherAppearanceSettings.HiddenRefresh() }, { "UiHiddenOtherAbout", (_) => LauncherAppearanceSettings.HiddenRefresh() }, { "UiHiddenOtherTest", (_) => LauncherAppearanceSettings.HiddenRefresh() },  };
         }
 
         private static object EntryHostDefault(string Key)
@@ -225,8 +230,28 @@ namespace PCL
             }
         }
 
+        private static string Scope(string key) => key is not null && ShellScopedSettings.IsScoped(key)
+            ? ShellScopedSettings.WorkbenchKey(key) : key;
+
+        internal static void InitializeWorkbenchPersonalization()
+        {
+            foreach (string key in ShellScopedSettings.Keys)
+            {
+                string own = ShellScopedSettings.WorkbenchKey(key);
+                try
+                {
+                    if (!Backend.HasSaved(own)) Backend.SetQuietly(own, Backend.Get(key));
+                }
+                catch (Exception error) { Logger.Warn(error, $"无法初始化新版个性化设置（{key}）"); }
+            }
+        }
+
+        internal static bool ShowStartupLogo() =>
+            Get<int>("UiShellStyle") == 0 ? (bool)Backend.Get("UiLauncherLogo") : Get<bool>("UiLauncherLogo");
+
         public static void Set(string Key, object Value, ModMinecraft.McInstance Instance = null)
         {
+            Key = Scope(Key);
             if (RetiredLoginDefault(Key) is null) Backend.Set(Key, Value, Instance);
         }
         public static void SetInstanceUserPreference(string Key, object Value, ModMinecraft.McInstance Instance = null)
@@ -243,6 +268,7 @@ namespace PCL
         }
         public static void SetSafe(string Key, object Value, ModMinecraft.McInstance Instance = null)
         {
+            Key = Scope(Key);
             if (RetiredLoginDefault(Key) is null) Backend.SetSafe(Key, Value, Instance);
         }
 
@@ -258,6 +284,7 @@ namespace PCL
         public static object Get(string Key, ModMinecraft.McInstance Instance = null)
         {
             if (GlassClientUiPolicy.IgnoresHiddenSetting(Key)) return false;
+            Key = Scope(Key);
             return RetiredLoginDefault(Key) ?? Backend.Get(Key, Instance);
         }
         private static object GetCore(string Key, ModMinecraft.McInstance Instance, Func<Setting, string> ReadRaw = null, string DeviceIdentify = null)
@@ -271,11 +298,13 @@ namespace PCL
         public static object GetSafe(string Key, ModMinecraft.McInstance Instance = null)
         {
             if (GlassClientUiPolicy.IgnoresHiddenSetting(Key)) return false;
+            Key = Scope(Key);
             return RetiredLoginDefault(Key) ?? Backend.GetSafe(Key, Instance);
         }
         public static void Reset(string Key, ModMinecraft.McInstance Instance = null)
         {
-            Backend.Reset(Key, Instance);
+            if (ShellScopedSettings.IsScoped(Key)) Backend.ResetSavedPreference(Scope(Key));
+            else Backend.Reset(Key, Instance);
         }
         private static void ResetCore(string Key, ModMinecraft.McInstance Instance)
         {
@@ -283,11 +312,11 @@ namespace PCL
         }
         public static string GetDefault(string Key)
         {
-            return Backend.GetDefault(Key);
+            return Backend.GetDefault(Scope(Key));
         }
         public static bool HasSaved(string Key, ModMinecraft.McInstance Instance = null)
         {
-            return Backend.HasSaved(Key, Instance);
+            return Backend.HasSaved(Scope(Key), Instance);
         }
         private static string DesEncrypt(string sourceString, string key = null)
         {

@@ -40,6 +40,7 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
     private readonly Grid _statusHost;
     private readonly ScrollViewer _filterScroll;
     private readonly Button _filter, _first, _previous, _next, _retry;
+    private readonly WrapPanel _pager;
     private readonly TextBlock _page, _status, _warning;
     private readonly FrameworkElement _warningPlate;
     private readonly BlockCurveLoader _loading;
@@ -137,21 +138,10 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
         toolbar.ColumnDefinitions.Add(new ColumnDefinition());
         toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _layout.Children.Add(toolbar);
-        var searchBox = new Grid();
-        searchBox.Children.Add(Frost(null, 8));
-        _query = new TextBox { Name = "ResourceSearchInput", Style = _resources.Style("GlassPresentationSearchBox") };
+        _query = new TextBox { Name = "ResourceSearchInput" };
+        var searchBox = new GlassSearchField(_query, "搜索", () => Search(), frosted: true,
+            afterClear: () => Search(closeFilters: false));
         AutomationProperties.SetName(_query, "搜索资源");
-        searchBox.Children.Add(_query);
-        searchBox.Children.Add(new Path { Data = Geometry.Parse("M7,2 A5,5 0 1 1 6.99,2 M11,11 L16,16"), Width = 14, Height = 14,
-            Stretch = Stretch.Uniform, StrokeThickness = 1.4, Margin = new Thickness(10, 0, 0, 0),
-            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false });
-        ((Path)searchBox.Children[2]).SetResourceReference(Shape.StrokeProperty, "GlassPresentationSecondary");
-        var placeholder = _resources.Note("搜索", 14);
-        placeholder.Margin = new Thickness(35, 0, 12, 0);
-        placeholder.VerticalAlignment = VerticalAlignment.Center;
-        placeholder.IsHitTestVisible = false;
-        searchBox.Children.Add(placeholder);
-        GlassPageResources.BindTextPlaceholder(_query, placeholder);
         toolbar.Children.Add(searchBox);
         var filterSlot = new Grid { Margin = new Thickness(12, 0, 0, 0) };
         filterSlot.Children.Add(Frost(null, 8));
@@ -241,7 +231,7 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
         _statusHost = new Grid { Children = { status } };
         results.Children.Add(_statusHost);
 
-        var footer = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 13, 4, 8) };
+        var footer = _pager = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(8, 13, 4, 8) };
         _pageSize = Choice();
         _pageSize.Width = 106;
         _pageSize.Margin = new Thickness(0, 0, 10, 0);
@@ -270,7 +260,7 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
         _viewportTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromMilliseconds(16) };
         _viewportTimer.Tick += (_, _) => PrepareViewport();
         Scroll.ScrollChanged += (_, _) => ScheduleViewport();
-        Scroll.SizeChanged += (_, _) => ScheduleViewport();
+        Scroll.SizeChanged += (_, args) => { if (args.WidthChanged) FitPager(); ScheduleViewport(); };
         Scroll.SizeChanged += (_, args) => { if (args.HeightChanged) CenterStatus(); };
         // Feather the material by itself. Rows, hit targets and the scrollbar stay on the sharp foreground layer.
         var background = new GlassSurface {
@@ -285,7 +275,6 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
         Grid.SetRow(resultsPlate, 2);
         _layout.Children.Add(resultsPlate);
 
-        _query.PreviewKeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; Search(); } };
         PreviewKeyDown += (_, e) =>
         {
             if (e.Key != Key.Escape || !_filterOpen) return;
@@ -298,7 +287,7 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
         }));
         _version.DropDownClosed += (_, _) => UpdateLoaderVisibility();
         SizeChanged += (_, _) => { if (_filterOpen) MeasureFilter(); };
-        Loaded += (_, _) => { Refresh(); ScheduleViewport(); };
+        Loaded += (_, _) => { FitPager(); Refresh(); ScheduleViewport(); };
         Unloaded += (_, _) => _viewportTimer.Stop();
         InitializeChoices();
     }
@@ -307,7 +296,11 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
     {
         _active = true;
         _pending = null;
-        if (!loadData) return;
+        if (!loadData)
+        {
+            ToggleFilters(_filterOpen, animate: false);
+            return;
+        }
         if (_search is { } search)
         {
             SelectPageSize();
@@ -321,9 +314,9 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
                 var type = new[] { ModLoaders.Forge, ModLoaders.Fabric, ModLoaders.NeoForge }.FirstOrDefault(loader => available.HasFlag(loader));
                 Select(_loader, type);
                 _query.Text = selected.Name ?? "";
-                Search();
+                Search(closeFilters: false);
             }
-            else if (search.Snapshot.Request is null) Search();
+            else if (search.Snapshot.Request is null) Search(closeFilters: false);
             else search.Resize(LauncherResourceBrowser.PageSize);
         }
         else
@@ -339,6 +332,7 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
             }
             ReloadFavorites();
         }
+        ToggleFilters(_filterOpen, animate: false);
         Refresh();
         ScheduleViewport();
     }
@@ -347,7 +341,7 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
     {
         _active = false;
         _loading.IsActive = false;
-        ToggleFilters(false);
+        _filterMotion.Snap(_filterOpen ? 1 : 0);
         _viewportTimer.Stop();
         _swap?.Abort();
         _swap = null;
@@ -412,9 +406,12 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
         if (_readingFavorites || _disposed) return;
         _readingFavorites = true;
         PresentFavorites();
-        await Task.Run(ResourceFavorites.Store.Reload);
-        _readingFavorites = false;
-        UpdateFavorites(force: true);
+        await Task.Run(ResourceFavorites.Store.Reload).ConfigureAwait(false);
+        if (Dispatcher.HasShutdownStarted) return;
+        _ = Dispatcher.InvokeAsync(() => {
+            _readingFavorites = false;
+            if (!_disposed) UpdateFavorites(force: true);
+        }, DispatcherPriority.Background);
     }
 
     private void UpdateFavorites(bool force = false)
@@ -428,7 +425,6 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
         _favoriteError = error;
         _filteredFavorites = null;
         UpdateFavoriteChoices();
-        _favoriteFilter = ReadFavoriteFilter(_favoriteFilter.Name);
         PresentFavorites();
     }
 
@@ -455,12 +451,13 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
             entries.Count == 0 ? "还没有收藏。点击资源项目旁的收藏按钮即可添加。" : "没有符合当前筛选条件的收藏。",
             "正在读取收藏", null);
         UpdatePager(_favoritePage, !_readingFavorites && _favoritePage > 0, !_readingFavorites && _favoritePage + 1 < pages, pages > 1);
-        Present(new(_filteredFavorites, _favoritePage, _favoriteProjects!,
+        // A store reload can rebuild the result array without changing the current view's filters or page.
+        Present(new(_favoriteFilter, _favoritePage, _favoriteProjects!,
             null, _favoriteFilter.GameVersion is null, _favoriteFilter.Loader == ModLoaders.None));
     }
 
-    private ResourceFavoriteFilter ReadFavoriteFilter(string? name = null) => new() {
-        Category = _category, Name = name ?? _query.Text, GameVersion = GameVersion, Tag = Value(_tags, ""),
+    private ResourceFavoriteFilter ReadFavoriteFilter() => new() {
+        Category = _category, Name = _query.Text, GameVersion = GameVersion, Tag = Value(_tags, ""),
         Source = Value(_source, ResourcePlatforms.Any), Loader = _loaderField.Visibility == Visibility.Visible ? Value(_loader, ModLoaders.None) : ModLoaders.None
     };
 
@@ -651,7 +648,9 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
         if (!string.IsNullOrEmpty(version)) _version.Text = version;
         _tags.Items.Clear();
         _tags.Items.Add(Item("全部", ""));
-        foreach (var value in scope.SelectMany(entry => entry.Tags).Distinct(StringComparer.Ordinal).OrderBy(value => value, StringComparer.Ordinal))
+        var tags = scope.SelectMany(entry => entry.Tags);
+        if (_favoriteFilter.Category == _category && _favoriteFilter.Tag is { Length: > 0 } appliedTag) tags = tags.Append(appliedTag);
+        foreach (var value in tags.Distinct(StringComparer.Ordinal).OrderBy(value => value, StringComparer.Ordinal))
             _tags.Items.Add(Item(value, value));
         Select(_tags, tag);
         UpdateLoaderVisibility();
@@ -730,6 +729,16 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
         _page.Visibility = _first.Visibility = _previous.Visibility = _next.Visibility = VisibilityFor(visible);
     }
 
+    private void FitPager()
+    {
+        if (_window?.GlassView is not { ActualWidth: > 0 } view || !view.IsAncestorOf(this)) return;
+        // Reserve the full unfolded dock width so its motion never reflows the list or grabs a pager click.
+        double left = _pager.TranslatePoint(new Point(), view).X;
+        double width = Math.Max(_next.Width, Math.Floor(view.ActualWidth - view.MusicDockReservedWidth - left - 8));
+        _pager.MaxWidth = width;
+        _pageSize.MaxWidth = Math.Max(0, width - _pageSize.Margin.Right);
+    }
+
     private GlassSurface Frost(UIElement? content, double radius = 10)
     {
         var surface = new GlassSurface { Child = content, CornerRadius = new CornerRadius(radius), BorderThickness = new Thickness(.7),
@@ -779,17 +788,17 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
         var icon = new Path { Data = Geometry.Parse(geometry), Height = 14, Width = 14, Stretch = Stretch.Uniform,
             StrokeThickness = 1.6, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
         icon.SetResourceReference(Shape.StrokeProperty, "GlassPresentationText");
-        var button = new Button { Content = icon, ToolTip = label, Width = 38, Height = 34, Style = _resources.Style("GlassPresentationRowButton") };
+        var button = new Button { Content = icon, ToolTip = label, Width = 38, Height = 34, Style = _resources.Style("GlassPresentationIconButton") };
         AutomationProperties.SetName(button, label);
         button.Click += (_, _) => navigate();
         return button;
     }
 
-    private void ToggleFilters(bool open)
+    private void ToggleFilters(bool open, bool animate = true)
     {
         _filterOpen = open;
         if (open) MeasureFilter();
-        _filterMotion.Retarget(open ? 1 : 0, !CanAnimate);
+        _filterMotion.Retarget(open ? 1 : 0, !animate || !CanAnimate);
     }
 
     private void MeasureFilter()
