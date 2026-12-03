@@ -27,8 +27,8 @@ internal static class LegacySettingsTests {
         var fixture = new Fixture();
         // Notes use a version dismissal. Project favorites own their global JSON store;
         // the obsolete per-file favorite key is deliberately absent from active settings.
-        // 242 shared entries and the workbench's own copies of the personalisation settings.
-        Equal(242 + ShellScopedSettings.Keys.Count, fixture.Entries.Count);
+        // 243 base entries and the workbench's own copies of the personalisation settings.
+        Equal(243 + ShellScopedSettings.Keys.Count, fixture.Entries.Count);
         foreach (string key in ShellScopedSettings.Keys) {
             Equal(fixture.Entries[key].DefaultValue, fixture.Entries[ShellScopedSettings.WorkbenchKey(key)].DefaultValue);
             Equal(fixture.Entries[key].Source, fixture.Entries[ShellScopedSettings.WorkbenchKey(key)].Source);
@@ -40,6 +40,8 @@ internal static class LegacySettingsTests {
         Equal(true, fixture.Entries["ToolLauncherUpdateAutoCheck"].DefaultValue);
         Equal(1, fixture.Entries["UiShellStyle"].DefaultValue);
         Equal("", fixture.Entries["UiGlassWallpaperPath"].DefaultValue);
+        Equal("", fixture.Entries["UiGlassSidebarCustomColors"].DefaultValue);
+        Equal(LegacySettingSource.Registry, fixture.Entries["UiGlassSidebarCustomColors"].Source);
         Equal(true, fixture.Entries["UiMusicVisualizerEnabled"].DefaultValue);
         Equal(typeof(bool), fixture.Entries["UiMusicVisualizerEnabled"].Type);
         Equal(LegacySettingSource.Normal, fixture.Entries["UiMusicVisualizerEnabled"].Source);

@@ -22,7 +22,7 @@ namespace PCLLF.Modern.Wpf.Tests;
 // LF native frame acceptance. Platform log/custom-event callbacks record observations;
 // the host, factories, engine, WPF targets and control animation plans are production code.
 internal static class AnimationTests {
-    private const string DriverPass = "PASS native animation ThreadDriver: real foreground Animation worker, AboveNormal, synchronous STA frames and terminal callback.";
+    private const string DriverPass = "PASS native animation ThreadDriver: real foreground Animation worker, normal priority, synchronous STA frames and terminal callback.";
     private static void Require(bool value, string message) { if (!value) throw new InvalidOperationException(message); }
     private static void Near(double expected, double actual, string message) => Require(Math.Abs(expected - actual) < .000001, message + ": " + actual);
     private sealed class Session {
@@ -135,8 +135,8 @@ internal static class AnimationTests {
             Require(runtime.Running, "The real no-argument AniStart did not publish Running.");
             PumpUntil(() => callbacks == 1 && !runtime.Engine.AniIsRun("actual-driver"));
             Thread worker = Volatile.Read(ref observedWorker);
-            Require(worker != null && worker.IsAlive && worker.Name == "Animation" && worker.Priority == ThreadPriority.AboveNormal && !worker.IsBackground &&
-                worker.ManagedThreadId != uiThread && runtime.Running, "The real native worker lost its original name, priority, foreground or running semantics.");
+            Require(worker != null && worker.IsAlive && worker.Name == "Animation" && worker.Priority == ThreadPriority.Normal && !worker.IsBackground &&
+                worker.ManagedThreadId != uiThread && runtime.Running, "The native animation worker did not run on a normal-priority foreground thread.");
             Near(1, target.Opacity, "The actual ThreadDriver did not reach its terminal WPF value");
             Require(middle && frames >= 2 && callbacks == 1 && faults.IsEmpty, "The real driver skipped middle frames, repeated its callback or logged a fault: " + string.Join("\n", faults));
             Console.WriteLine(DriverPass);

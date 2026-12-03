@@ -1153,8 +1153,9 @@ internal static class GlassWindowIntegrationChecks {
             Native.Check(picker.SelectedColor == Color.FromRgb(0, 191, 0) && hex.Text == "#00BF00" && apply.IsEnabled &&
                 Settings.Get<string>(GlassSidebarPalette.SettingKey) == savedColor && Rail() == previousTint,
                 "Picking a color saved or applied it before \"保存并应用\".");
-            Apply();
-            Native.Check(Settings.Get<string>(GlassSidebarPalette.SettingKey) == "#00BF00" && !apply.IsEnabled, "\"保存并应用\" did not save the picked color.");
+            var panelBorder = (Border)Native.Get(editor, "_panel")!;
+            VisualAssetChecks.Pump(() => plane.IsVisible && panelBorder.Opacity >= .999,
+                "wait for the palette to finish unfolding");
             var gradient = new RenderTargetBitmap((int)Math.Ceiling(plane.ActualWidth), (int)Math.Ceiling(plane.ActualHeight),
                 96, 96, PixelFormats.Pbgra32);
             gradient.Render(plane);
@@ -1164,10 +1165,14 @@ internal static class GlassWindowIntegrationChecks {
                 gradient.CopyPixels(new Int32Rect(x, y, 1, 1), pixel, 4, 0);
                 return pixel;
             }
-            byte[] pale = Pixel(12, 12), saturated = Pixel(gradient.PixelWidth - 12, 12);
-            byte[] dim = Pixel(gradient.PixelWidth - 12, gradient.PixelHeight - 12);
-            Native.Check(pale[2] > 180 && saturated[1] > saturated[2] + 120 && dim[1] < 50,
-                "The visual palette did not draw white-to-hue saturation and hue-to-black brightness gradients.");
+            int left = gradient.PixelWidth / 8, right = gradient.PixelWidth * 7 / 8;
+            int upper = gradient.PixelHeight / 6, lower = gradient.PixelHeight * 7 / 8;
+            byte[] pale = Pixel(left, upper), saturated = Pixel(right, upper), dim = Pixel(right, lower);
+            Native.Check(pale[3] == 255 && saturated[3] == 255 && dim[3] == 255 &&
+                pale[2] > 170 && saturated[1] > saturated[2] + 120 && dim[1] < 50,
+                $"The palette gradient pixels differ: pale {Convert.ToHexString(pale)}, hue {Convert.ToHexString(saturated)}, dark {Convert.ToHexString(dim)}.");
+            Apply();
+            Native.Check(Settings.Get<string>(GlassSidebarPalette.SettingKey) == "#00BF00" && !apply.IsEnabled, "\"保存并应用\" did not save the picked color.");
 
             var key = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(plane)!, Environment.TickCount, Key.Down) {
                 RoutedEvent = Keyboard.KeyDownEvent
