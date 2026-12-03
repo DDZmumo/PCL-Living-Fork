@@ -1,38 +1,79 @@
 name: Sync release to CNB
-
+run-name: Deploy and verify CNB sync fix
 on:
-  release:
-    types: [published, edited]
   workflow_dispatch:
-    inputs:
-      tag:
-        description: Release tag; leave blank to synchronize latest
-        required: false
-        default: ''
-
 permissions:
   contents: read
-
 concurrency:
   group: cnb-release-sync
   cancel-in-progress: false
-
 jobs:
-  sync:
-    if: github.repository == 'DDZmumo/PCL-Living-Fork' && (github.event_name == 'workflow_dispatch' || !github.event.release.draft)
+  deploy-mirror:
+    if: github.repository == 'DDZmumo/PCL-Living-Fork'
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 14
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: main
+          ref: 23757aee151d5e521d7611cc95043e593234229b
           persist-credentials: false
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
-      - name: Trigger CNB and wait for synchronization
+      - name: Deploy the verified mirror script to CNB
+        env:
+          CNB_TRIGGER_TOKEN: ${{ secrets.CNB_TRIGGER_TOKEN }}
+        run: |
+          python3 - <<'WORKFLOW_PY'
+          import re
+          import runpy
+          import sys
+          import time
+          from os import environ
+
+          sys.path.insert(0, "scripts")
+          module = runpy.run_path("scripts/Trigger-CnbSync.py")
+          request = module["request_json"]
+          base = module["API"]
+          token = environ["CNB_TRIGGER_TOKEN"]
+          config = "updates:\n  api_trigger_deploy_mirror_sync:\n    - name: deploy-mirror-script\n      lock:\n        key: pcl-release-mirror\n        wait: true\n        timeout: 600\n        expires: 900\n      docker:\n        image: python:3.12-alpine\n      stages:\n        - name: git\n          script: apk add --no-cache git\n        - name: deploy\n          script: |\n            python -B - <<'DEPLOY_PY'\n            import hashlib\n            import os\n            from pathlib import Path\n            import runpy\n            import sys\n            import tempfile\n            from urllib.error import HTTPError\n            from urllib.request import urlopen\n            \n            repository = \"ddzmumo/PCL-Living-Fork\"\n            previous = \"da1b4b53d2389b7d67b41e7b6a4412bc2e873bf333636901ea4e6002c943ba30\"\n            expected = \"850e4d5fcb5808c7da106575c19495a6d39ed1745d2e01fcb1a76edd9cae2808\"\n            state = \"8a90ddcad9d58c4274fe9239f9d893d0e32183dd8ed4c6489a5340bf8430158f\"\n            source = \"https://raw.githubusercontent.com/DDZmumo/PCL-Living-Fork/23757aee151d5e521d7611cc95043e593234229b/scripts/Sync-CnbRelease.py\"\n            \n            def digest(path):\n                return hashlib.sha256(path.read_bytes()).hexdigest()\n            \n            def deploy():\n                if os.environ.get(\"CNB_REPO_SLUG\", \"\").lower() != repository.lower() or os.environ.get(\"CNB_BRANCH\") != \"updates\":\n                    raise SystemExit(\"Deploy failed: unexpected CNB checkout\")\n                if digest(Path(\"ReleaseSyncState.py\")) != state:\n                    raise SystemExit(\"Deploy failed: unexpected companion script\")\n                with urlopen(source, timeout=25) as response:\n                    payload = response.read(128 * 1024)\n                if hashlib.sha256(payload).hexdigest() != expected:\n                    raise SystemExit(\"Deploy failed: pinned GitHub script digest differs\")\n                sys.path.insert(0, str(Path.cwd()))\n                with tempfile.TemporaryDirectory(prefix=\"pcl-cnb-mirror-deploy-\") as folder:\n                    script = Path(folder) / \"Sync-CnbRelease.py\"\n                    script.write_bytes(payload)\n                    implementation = runpy.run_path(str(script))\n                    git = implementation[\"Git\"](folder, os.environ[\"CNB_TOKEN\"], repository)\n                    checkout = Path(folder) / \"updates\"\n                    try:\n                        git.run(\"clone\", \"--depth\", \"1\", \"--single-branch\", \"--branch\", \"updates\", \"https://cnb.cool/\" + repository, str(checkout))\n                        target = checkout / \"mirror.py\"\n                        if digest(checkout / \"ReleaseSyncState.py\") != state:\n                            raise SystemExit(\"Deploy failed: companion script changed\")\n                        current = digest(target)\n                        if current == expected:\n                            print(\"CNB mirror.py already matches the verified revision\", flush=True)\n                            return\n                        if current != previous:\n                            raise SystemExit(\"Deploy failed: mirror.py changed since inspection\")\n                        target.write_bytes(payload)\n                        git.run(\"add\", \"--\", \"mirror.py\", cwd=checkout)\n                        changed = git.run(\"diff\", \"--cached\", \"--name-only\", cwd=checkout).stdout.splitlines()\n                        if changed != [\"mirror.py\"]:\n                            raise SystemExit(\"Deploy failed: unexpected staged files\")\n                        git.run(\"commit\", \"-m\", \"Fix CNB release sync during GitHub API limiting\", cwd=checkout)\n                        git.run(\"push\", \"origin\", \"HEAD:updates\", cwd=checkout)\n                    except implementation[\"MirrorFailure\"] as error:\n                        raise SystemExit(\"Deploy failed: \" + str(error)) from None\n                    print(\"CNB mirror.py deployed with SHA-256 \" + expected, flush=True)\n            \n            try:\n                deploy()\n            except HTTPError as error:\n                raise SystemExit(\"Deploy failed: pinned source returned HTTP \" + str(error.code)) from None\n            except Exception as error:\n                raise SystemExit(\"Deploy failed: \" + type(error).__name__) from None\n            DEPLOY_PY\n"
+
+          def safe_id(value):
+              if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", value):
+                  raise SystemExit("Unexpected CNB build identifier")
+              return value
+
+          result = request(base + "start", token, {
+              "branch": "updates", "event": "api_trigger_deploy_mirror_sync",
+              "title": "Deploy verified CNB sync fix", "sync": "false", "config": config,
+          })
+          if result.get("success") is not True:
+              raise SystemExit("CNB rejected the mirror deployment")
+          sn = safe_id(result.get("sn"))
+          print("CNB mirror deployment: " + module["PAGE"] + sn, flush=True)
+          deadline = time.monotonic() + 360
+          while time.monotonic() < deadline:
+              result = request(base + "status/" + sn, token)
+              status = result.get("status", "")
+              if status == "success":
+                  print("CNB confirmed the verified script deployment", flush=True)
+                  break
+              if status in {"failed", "failure", "error", "cancelled", "canceled", "timeout", "timed_out", "killed"}:
+                  for key, pipeline in result.get("pipelinesStatus", {}).items():
+                      for stage in pipeline.get("stages", []):
+                          if stage.get("name") != "deploy":
+                              continue
+                          pipeline_id = safe_id(pipeline.get("id") or key)
+                          detail = request(f"{base}logs/stage/{sn}/{pipeline_id}/{safe_id(stage.get('id'))}", token)
+                          for line in detail.get("content", []):
+                              match = re.search(r"Deploy failed:[^\r\n]*", line)
+                              if match:
+                                  message = match.group().replace(token, "[redacted]")
+                                  print(re.sub(r"https?://\S+", "[link redacted]", message)[:500], flush=True)
+                  raise SystemExit("CNB mirror deployment failed")
+              time.sleep(5)
+          else:
+              raise SystemExit("Timed out waiting for CNB mirror deployment")
+          WORKFLOW_PY
+      - name: Synchronize the edited 1.6.1 release
         env:
           GITHUB_TOKEN: ${{ github.token }}
           CNB_TRIGGER_TOKEN: ${{ secrets.CNB_TRIGGER_TOKEN }}
-          CNB_RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag || '' }}
-        run: python scripts/Trigger-CnbSync.py --wait
+        run: python3 scripts/Trigger-CnbSync.py --tag v1.6.1 --wait
