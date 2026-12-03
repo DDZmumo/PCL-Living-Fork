@@ -3,9 +3,9 @@
 // This Source Code Form is subject to the terms of the Mozilla Public
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
-using System.Buffers;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Windows;
 
 namespace PCLLF.Wpf.Glass;
 
@@ -27,10 +27,12 @@ internal sealed unsafe class MediaFoundationVideoReader : IDisposable {
     private nint _reader;
     private int _width, _height, _pitch;
     private bool _comStarted, _mediaStarted;
+    private readonly VideoWallpaperBuffers _buffers;
 
-    internal readonly record struct Frame(byte[] Pixels, int Width, int Height);
+    internal readonly record struct Frame(VideoWallpaperBuffers.FrameBuffer Buffer, int Width, int Height);
 
-    internal MediaFoundationVideoReader(string path) {
+    internal MediaFoundationVideoReader(string path, Size viewportPixels, VideoWallpaperBuffers buffers) {
+        _buffers = buffers;
         try {
             Check(CoInitializeEx(0, 0)); // COINIT_MULTITHREADED
             _comStarted = true;
@@ -47,13 +49,27 @@ internal sealed unsafe class MediaFoundationVideoReader : IDisposable {
             Check(select(_reader, VideoStream, 1));
             SetOutputSize(0, 0);
             ReadOutputType();
-            double scale = Math.Min(1920d / _width, 1080d / _height);
-            if (scale < 1) {
-                SetOutputSize(Math.Max(2, (int)(_width * scale / 2) * 2), Math.Max(2, (int)(_height * scale / 2) * 2));
+            var target = SelectOutputSize(_width, _height, viewportPixels);
+            if (target != (_width, _height)) {
+                var original = SelectOutputSize(_width, _height, default);
+                try { SetOutputSize(target.Width, target.Height); }
+                catch (COMException) when (target != original) { SetOutputSize(original.Width, original.Height); }
                 ReadOutputType();
             }
             ValidateSize();
         } catch { Dispose(); throw; }
+    }
+
+    internal static (int Width, int Height) SelectOutputSize(int width, int height, Size viewportPixels) {
+        double scale = Math.Min(1, Math.Min(1920d / width, 1080d / height));
+        if (viewportPixels.Width > 0 && double.IsFinite(viewportPixels.Width) &&
+            viewportPixels.Height > 0 && double.IsFinite(viewportPixels.Height)) {
+            // Cover the viewport without stretching one axis, and retain the existing maximum output size.
+            double cover = Math.Max(viewportPixels.Width / width, viewportPixels.Height / height);
+            scale = Math.Min(scale, cover);
+        }
+        return scale >= 1 ? (width, height) :
+            (Math.Max(2, (int)(width * scale / 2) * 2), Math.Max(2, (int)(height * scale / 2) * 2));
     }
 
     private void SetOutputSize(int width, int height) {
@@ -107,19 +123,19 @@ internal sealed unsafe class MediaFoundationVideoReader : IDisposable {
             if (sample == 0) return (flags & EndOfStream) == 0;
             if (!shouldCopy(timestamp)) return true;
             int stride = _width * 4;
-            byte[] pixels = ArrayPool<byte>.Shared.Rent(stride * _height);
+            var pixels = _buffers.Rent(stride * _height);
             nint buffer = 0;
             try {
                 Check(((delegate* unmanaged[Stdcall]<nint, nint*, int>)Method(sample, 41))(sample, &buffer)); // ConvertToContiguousBuffer
                 CopyBuffer(buffer, pixels, stride);
                 frame = new(pixels, _width, _height);
                 return true;
-            } catch { ArrayPool<byte>.Shared.Return(pixels); throw; }
+            } catch { _buffers.Return(pixels); throw; }
             finally { Release(buffer); }
         } finally { Release(sample); }
     }
 
-    private void CopyBuffer(nint buffer, byte[] pixels, int stride) {
+    private void CopyBuffer(nint buffer, VideoWallpaperBuffers.FrameBuffer pixels, int stride) {
         Guid key = Buffer2D;
         if (Marshal.QueryInterface(buffer, in key, out nint rows) >= 0) {
             try {
@@ -142,12 +158,15 @@ internal sealed unsafe class MediaFoundationVideoReader : IDisposable {
         } finally { Check(((delegate* unmanaged[Stdcall]<nint, int>)Method(buffer, 4))(buffer)); }
     }
 
-    private void CopyRows(nint start, nint top, uint length, int pitch, byte[] pixels, int stride) {
+    private void CopyRows(nint start, nint top, uint length, int pitch, VideoWallpaperBuffers.FrameBuffer pixels, int stride) {
         long first = top - start, last = first + (long)pitch * (_height - 1);
         if (start == 0 || Math.Abs((long)pitch) < stride || Math.Min(first, last) < 0 || Math.Max(first, last) + stride > length)
             throw new InvalidDataException("视频解码缓冲区大小与画面不符。");
-        if (pitch == stride) { Marshal.Copy(top, pixels, 0, stride * _height); return; }
-        for (int y = 0; y < _height; y++) Marshal.Copy(top + (nint)y * pitch, pixels, y * stride, stride);
+        var destination = (byte*)pixels.Pixels;
+        if (pitch == stride) Buffer.MemoryCopy((void*)top, destination, pixels.Size, stride * _height);
+        else for (int y = 0; y < _height; y++)
+            Buffer.MemoryCopy((void*)(top + (nint)y * pitch), destination + y * stride, stride, stride);
+        GC.KeepAlive(pixels);
     }
 
     internal void Rewind() {

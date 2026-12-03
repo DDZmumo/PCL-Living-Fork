@@ -6,8 +6,8 @@ using System.Runtime.InteropServices;
 using System.Threading;
 
 namespace PclLfNativeSmoke {
- // Only the observer's own invisible HWND and two initially absent launcher
- // mutexes. The genuine separate product process still runs its original
+ // Only the observer's own invisible HWND and the initially absent LF mutex.
+ // The genuine separate product process still runs its normal
  // WaitingMutex -> FindWindowW -> PostMessageW(6402) -> Exit(2) path.
  public sealed class StartupMutexFixture : IDisposable {
   private readonly uint thread=GetCurrentThreadId();
@@ -24,7 +24,7 @@ namespace PclLfNativeSmoke {
    className="PclLfNativeSmokeActivation-"+fixtureId;callback=WindowProc;module=GetModuleHandleW(null);
    try {
     foreach(string caption in new[]{"LivingPCL\u3000","Plain Craft Launcher\u3000","Plain Craft Launcher 2\u3000"})if(FindWindowW(null,caption)!=IntPtr.Zero)throw new InvalidOperationException("Refusing a pre-existing activation HWND.");
-    foreach(string name in new[]{"PCL_SingletonMutex","LivingPCL_SingletonMutex"}) {
+    foreach(string name in new[]{"LivingPCL_SingletonMutex"}) {
      bool created;Mutex gate=new Mutex(true,name,out created);
      if(!created){gate.Dispose();throw new InvalidOperationException("Refusing an existing launcher mutex: "+name);}held.Add(gate);
     }

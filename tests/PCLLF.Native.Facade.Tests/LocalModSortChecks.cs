@@ -73,6 +73,31 @@ internal static class LocalModSortChecks
             Native.Call(controller.GetType(), "LoadUI", controller);
             window.Show(); window.UpdateLayout(); VisualAssetChecks.Drain();
             page.InitializeNativeLoader();
+            int listChanges = 0;
+            System.Collections.Specialized.NotifyCollectionChangedEventHandler changed = (_, _) => listChanges++;
+            ((System.Collections.Specialized.INotifyCollectionChanged)list.Items).CollectionChanged += changed;
+            try { page.RefreshUI(); }
+            finally { ((System.Collections.Specialized.INotifyCollectionChanged)list.Items).CollectionChanged -= changed; }
+            Native.Check(listChanges == 0, $"Returning to the same ordered mod rows invalidated the virtual list {listChanges} times.");
+            var scroll = (ScrollViewer)Native.Get(page, "_rowsScroll")!;
+            scroll.ScrollToVerticalOffset(7200);
+            window.UpdateLayout(); VisualAssetChecks.Drain();
+            page.RememberDetailsPosition();
+            object position = Native.Get(page, "_detailsPosition")!;
+            string key = (string)Native.Property(position.GetType(), "FileKey").GetValue(position)!;
+            double savedTop = (double)Native.Property(position.GetType(), "Top").GetValue(position)!;
+            var anchor = page.ModItems[key];
+            var viewport = (FrameworkElement)scroll.Template.FindName("PART_ScrollContentPresenter", scroll);
+            var resized = list.Items.Cast<GlassLocalModRow>().Take(list.Items.IndexOf(anchor)).Where((_, i) => i % 2 == 0).ToArray();
+            foreach (var mod in resized) mod.Height = 96;
+            scroll.ScrollToTop();
+            window.UpdateLayout(); VisualAssetChecks.Drain();
+            Native.Call(typeof(PageInstanceMod), "RestoreDetailsPosition", page, position);
+            VisualAssetChecks.Drain(); window.UpdateLayout();
+            double restoredTop = anchor.TranslatePoint(new Point(), viewport).Y;
+            Native.Check(Math.Abs(savedTop - restoredTop) < 1.5,
+                $"Returning after row heights changed moved the visible mod from {savedTop:F1} to {restoredTop:F1}.");
+            foreach (var mod in resized) mod.ClearValue(FrameworkElement.HeightProperty);
             window.Content = null;
             entries.Add(current);
             Native.Call(controller.GetType(), "LoadUI", controller);

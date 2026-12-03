@@ -21,6 +21,8 @@ namespace PCL
             var Lease = PCLCS.Startup.LauncherSessionLease.TryAcquire(Names, Timeout);
             return Lease is null ? null : new LauncherSessionLock(Lease);
         }
+        internal static LauncherSessionLock TryAcquireLauncher(int timeout) =>
+            TryAcquire(new[] { PCLCS.Startup.LauncherSessionLease.LivingForkMutexName }, timeout);
         public void Dispose()
         {
             Native.Dispose();

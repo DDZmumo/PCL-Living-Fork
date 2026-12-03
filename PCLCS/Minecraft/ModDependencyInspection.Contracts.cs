@@ -142,6 +142,8 @@ public sealed partial class ModDependencyInspection<TContext, TMod, TDependency,
         public DateTime OnlineCheckedAtUtc;
         public List<TOnlineFile> OnlineFiles = new();
         [JsonIgnore] public PackDependencyOrigin? PackOrigin;
+        [JsonIgnore] public bool PackLaunchProjected;
+        [JsonIgnore] public Func<TOnlineFile, TOnlineDependency, bool>? LaunchPlatformFilter;
         public List<string> OnlineNotes = new();
         public Dictionary<string, List<TEdge>> ReverseDependencies = new(StringComparer.Ordinal);
         public bool HasErrors => Issues.Any(issue => issue.IsError);
@@ -152,6 +154,7 @@ public sealed partial class ModDependencyInspection<TContext, TMod, TDependency,
             foreach (TOnlineFile file in OnlineFiles.Where(file => file.Enabled && file.IsSupplementTarget))
                 foreach (TOnlineProject project in file.Matches.Where(project => project.IsExact))
                     foreach (TOnlineDependency dependency in project.Dependencies) {
+                        if (LaunchPlatformFilter?.Invoke(file, dependency) == false) continue;
                         string source = System.IO.Path.GetFileName(file.FullPath) + " · " + project.Platform + " 版本 " + project.VersionId;
                         string requested = dependency.DisplayName + (string.IsNullOrEmpty(dependency.VersionId) ? "" : "（平台版本 " + dependency.VersionId + "）");
                         if (dependency.Kind == "required" && dependency.EnabledPaths.Count == 0 && RuntimeProvidersForPlatformDependency((TReport)this,file.FullPath,dependency).Count == 0 && !(planned?.Invoke(file, dependency) ?? false))

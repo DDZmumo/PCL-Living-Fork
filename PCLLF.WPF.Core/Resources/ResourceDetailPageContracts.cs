@@ -12,7 +12,7 @@ public sealed class DownloadNameValidator {
     public Func<string?, string?> Prompt = null!;
 }
 public sealed class ResourceDetailPageView {
-    public Panel Filter = null!, Results = null!, Intro = null!;
+    public Panel Filter = null!, LoaderFilter = null!, Results = null!, Intro = null!;
     public FrameworkElement FilterCard = null!, Alternative = null!, Wiki = null!;
     public Action<string> AlternativeText = null!, WebText = null!;
     public Action ScrollHome = null!;
@@ -30,8 +30,7 @@ public sealed class ResourceDetailPageHost<TProject, TVersion, TCard, TResourceI
     public Func<string?, ResourcePlatforms, List<TVersion>> ProjectFiles = null!;
     public Action Initialize = null!;
     public Action<bool> Restart = null!;
-    public Func<string, Action<string>, FrameworkElement> FilterButton = null!;
-    public Func<FrameworkElement, string> FilterText = null!;
+    public Func<string, bool, Action, FrameworkElement> FilterButton = null!;
     public Action<FrameworkElement, bool> FilterChecked = null!;
     public Func<double> SwappedHeight = null!;
     public Func<string, StackPanel, TCard> Card = null!;
@@ -46,6 +45,7 @@ public sealed class ResourceDetailPageHost<TProject, TVersion, TCard, TResourceI
     public Func<FrameworkElement, bool> IsVersionRow = null!;
     public Func<TVersion, Action<FrameworkElement, EventArgs>, Action<object, EventArgs>?, bool, FrameworkElement> VersionRow = null!;
     public Func<TProject, TResourceItem> Header = null!;
+    public Thickness HeaderMargin = new(0, 0, 0, 8);
     public Action<TResourceItem, bool> HeaderInteractive = null!;
     public Func<TResourceItem, string> HeaderLogo = null!;
     public Func<TResourceItem, (string Title, string Raw)> HeaderName = null!;

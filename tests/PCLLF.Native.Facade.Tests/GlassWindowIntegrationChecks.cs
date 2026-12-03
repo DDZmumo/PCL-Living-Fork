@@ -7,6 +7,7 @@ using System.Collections;
 using System.ComponentModel;
 using System.Net.Http;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows;
@@ -30,7 +31,7 @@ namespace PCLLF.Native.Facade.Tests;
 // Genuine FormMain constructor, BAML and GlassShellIntegration. Only pre-existing platform ports
 // and explicit presentation inputs are fixture-owned; original startup/termination never run.
 internal static class GlassWindowIntegrationChecks {
-    internal static void Run(FixtureEnvironment environment) {
+    internal static void Run(FixtureEnvironment environment, bool onboardingOnly = false) {
         VisualAssetChecks.VerifyChild(environment);
         using var scope = new VisualAssetChecks.Scope(environment, "glass-window");
         var small = ((Size MinSize, double RailAllowance))Native.Static("PCL.GlassShellIntegration", "FitWorkArea",
@@ -155,6 +156,11 @@ internal static class GlassWindowIntegrationChecks {
             var home = (ContentControl)view.PageContentHost.Content;
             Native.Check(home.GetType().Name == "GlassHomePage" && ReferenceEquals(home, window.PageRight),
                 "The actual window should host the new homepage.");
+            if (onboardingOnly) {
+                CheckClassicSwitchGuide(window, view, integration);
+                Native.Check(unexpectedPorts.Count == 0, "The onboarding tour entered guarded startup services.");
+                return;
+            }
             if (!interactive) {
                 CheckStartupWithRestoredInstance(window, view, animate => { previewMotion = animate; Refresh(window); });
                 CheckDirectTransitions(window, view, home);
@@ -198,6 +204,7 @@ internal static class GlassWindowIntegrationChecks {
             view.SetLeftExpansionAllowance(allowance);
             window.UpdateLayout(); VisualAssetChecks.Drain(); Refresh(window);
             CheckResizeGrips(window, view);
+            if (!interactive) CheckNativeCornerGrowth(window, previewResizer);
             window.Width = 980; window.Height = 560;
             window.UpdateLayout(); VisualAssetChecks.Drain(); Refresh(window);
             CheckSurfaces(view); CheckResizeGrips(window, view);
@@ -215,7 +222,10 @@ internal static class GlassWindowIntegrationChecks {
             Native.Check(CountDesktopBackdropWindows() == initialBackdropWindows,
                 "The workspace created a native desktop-blur companion without a wallpaper.");
             Console.WriteLine("Actual workspace FormMain: launcher-owned background; no native desktop backdrop.");
-            Native.Cache("UiGlassWallpaperPath", wallpaper); Refresh(window); VisualAssetChecks.Drain();
+            if (!interactive) CheckClassicSwitchGuide(window, view, integration);
+            Native.Cache("UiGlassWallpaperPath", wallpaper); Refresh(window);
+            VisualAssetChecks.Pump(() => Part<Image>(view, "WallpaperImage").Source is not null,
+                "the static wallpaper decoded on the background thread");
             ImageSource source = GlassMaterial.GetWallpaperSource(view) ?? GlassMaterial.GetWallpaperSource(view.FindName("ShellRoot") as DependencyObject ?? view)
                 ?? throw new InvalidOperationException("Actual FormMain wallpaper was not inherited by the glass surfaces.");
             Native.Check(ReferenceEquals(Part<Image>(view, "WallpaperImage").Source, source) &&
@@ -223,9 +233,23 @@ internal static class GlassWindowIntegrationChecks {
                 "The workspace did not display its configured launcher wallpaper.");
             Native.Check(CountDesktopBackdropWindows() == initialBackdropWindows,
                 "Wallpaper mode created a native desktop-blur companion.");
+            if (!interactive) source = CheckWallpaperFileRecovery(window, view, wallpaper);
             CheckWallpaperToolTip(window, view, source);
+            if (!interactive) {
+                bool originalInk = previewDarkText;
+                try {
+                    CheckSidebarPaletteSettings(window, view, value => previewPage = value,
+                        darkInk => { previewDarkText = darkInk; Refresh(window); });
+                } finally { previewDarkText = originalInk; Refresh(window); }
+            }
             if (!interactive && Environment.GetEnvironmentVariable("PCLLF_VIDEO_WALLPAPER_SAMPLE") is { Length: > 0 } video)
+            {
                 CheckSelectedVideoWallpaper(window, view, video);
+                var image = Part<Image>(view, "WallpaperImage");
+                VisualAssetChecks.Pump(() => image.Source is BitmapSource && !ReferenceEquals(image.Source, source),
+                    "restore the selected picture after releasing its cache during video playback");
+                source = image.Source;
+            }
             if (!interactive) CheckCrashDialog(window, integration);
             var boundedBrush = (ImageBrush)Native.Call(Native.Type("PCL.SetupPageRuntime"), "LoadBoundedBackgroundBrush", null, wallpaper)!;
             Native.Check(!boundedBrush.IsFrozen && boundedBrush.ImageSource is { IsFrozen: true },
@@ -233,10 +257,21 @@ internal static class GlassWindowIntegrationChecks {
             LauncherAppearanceSettings.BackgroundRefresh(false, true);
             Native.Check(ReferenceEquals(Part<Image>(view, "WallpaperImage").Source, source),
                 "Refreshing the configured wallpaper replaced it with the image in the legacy Pictures folder.");
+            var wallpaperImage = Part<Image>(view, "WallpaperImage");
+            Native.Cache("UiBackgroundBlur", 18);
+            window.UpdateBackgroundAndTitleBar();
+            VisualAssetChecks.Pump(() => VisualTreeHelper.GetDrawing(wallpaperImage) is { Children.Count: > 0 },
+                "the wallpaper contributes a real WPF drawing before clearing");
+            Native.Check(wallpaperImage.Effect is BlurEffect && wallpaperImage.CacheMode is BitmapCache,
+                "The selected wallpaper did not apply the configured blur.");
             Native.Cache("UiGlassWallpaperPath", "");
             window.UpdateBackgroundAndTitleBar();
-            Native.Check(Part<Image>(view, "WallpaperImage").Source is null,
+            Native.Check(wallpaperImage.Source is null,
                 "Clearing the selection exposed the wallpaper from the legacy folder.");
+            Native.Check(wallpaperImage.Effect is null && wallpaperImage.CacheMode is null,
+                "Clearing the wallpaper kept its blur effect or bitmap cache alive.");
+            VisualAssetChecks.Pump(() => VisualTreeHelper.GetDrawing(wallpaperImage) is not { Children.Count: > 0 },
+                "clearing releases the wallpaper from the Image's retained WPF drawing");
             Refresh(window); VisualAssetChecks.Drain();
             var refreshTimer = (System.Windows.Threading.DispatcherTimer)Native.Get(Native.Get(window, "glassShell")!, "_refreshTimer")!;
             window.WindowState = WindowState.Minimized; VisualAssetChecks.Observe(100);
@@ -606,6 +641,7 @@ internal static class GlassWindowIntegrationChecks {
             VisualAssetChecks.Pump(() => view.PageContentHost.Content?.GetType().Name == "GlassResourceBrowserPage",
                 "the resource center mounts its glass search page");
             var results = view.PageContentHost.Content;
+            CheckResourcePagerClearance(window, (GlassResourceBrowserPage)results!);
             Native.Check(ReferenceEquals(window.PageRight, view.PageContentHost.Content) &&
                 window.PageCurrentSub == FormMain.PageSubType.DownloadMod,
                 "Opening the glass search page created an original download page or selected the wrong category.");
@@ -640,6 +676,76 @@ internal static class GlassWindowIntegrationChecks {
         {
             window.PageChange(FormMain.PageType.Launch);
             preview((int)FormMain.PageType.Launch);
+        }
+    }
+
+    private static void CheckResourcePagerClearance(FormMain window, GlassResourceBrowserPage browser)
+    {
+        var rows = (StackPanel)Native.Get(browser, "_rows")!;
+        var next = (Button)Native.Get(browser, "_next")!;
+        var back = Descendants<Button>(window).Single(button => button.Name == "BackToTop");
+        var music = (GlassMusicPlayer)Native.Get(Native.Get(window, "glassShell")!, "_music")!;
+        var tracks = ModMusic.MusicAllList;
+        bool minimised = music.IsMinimised;
+        double width = window.Width;
+        double minimumWidth = window.MinWidth;
+        try {
+            window.MinWidth = Math.Min(810, minimumWidth);
+            ModMusic.MusicAllList = ["pager-fixture.ogg"];
+            music.SetMinimised(true);
+            for (int index = 0; index < 15; index++) rows.Children.Add(new Border { Height = 62 });
+            foreach (double testWidth in new[] { 810d, 980d, 1110d, 1450d }) {
+                window.Width = testWidth;
+                window.UpdateLayout();
+                browser.Scroll.ScrollToTop();
+                VisualAssetChecks.Pump(() => browser.Scroll.VerticalOffset == 0 && !back.IsHitTestVisible,
+                    "resource pagination with the floating button inactive");
+                double viewportWidth = browser.Scroll.ActualWidth;
+                browser.Scroll.ScrollToBottom();
+                VisualAssetChecks.Pump(() => browser.Scroll.VerticalOffset > 0 &&
+                    Math.Abs(browser.Scroll.ScrollableHeight - browser.Scroll.VerticalOffset) < .1 && back.IsVisible,
+                    "resource pagination at the bottom of a scrolled list with the back-to-top button visible");
+                // The fixture has no network results, so publish the complete-page pager state after loading/scrolling settles.
+                Native.Call(browser.GetType(), "UpdatePager", browser, 0, false, true, true);
+                window.UpdateLayout();
+                browser.Scroll.ScrollToBottom();
+                VisualAssetChecks.Pump(() => Math.Abs(browser.Scroll.ScrollableHeight - browser.Scroll.VerticalOffset) < .1,
+                    "the complete pager is in the scrolled viewport");
+                VerifyPager(Rect.Empty, "round actions");
+                music.SetMinimised(false);
+                VisualAssetChecks.Pump(() => {
+                    var view = window.GlassView;
+                    Rect dock = view.MusicOverlayBounds(window);
+                    double right = view.TranslatePoint(new Point(view.ActualWidth, 0), window).X;
+                    return !dock.IsEmpty && dock.Width > 245 && Math.Abs(dock.Right - right) < 2;
+                }, "the expanded music dock is arranged at the current window width");
+                VerifyPager(window.GlassView.MusicOverlayBounds(window), "expanded music dock");
+                music.SetMinimised(true);
+                VisualAssetChecks.Pump(() => window.GlassView.MusicOverlayBounds(window).IsEmpty, "the music dock collapses before the next resize");
+
+                void VerifyPager(Rect dock, string state) {
+                    // A periodic refresh may restore the empty fixture snapshot while the dock is animating.
+                    Native.Call(browser.GetType(), "UpdatePager", browser, 0, false, true, true);
+                    window.UpdateLayout();
+                    Rect nextBounds = next.TransformToVisual(window).TransformBounds(new Rect(next.RenderSize));
+                    Rect backBounds = back.TransformToVisual(window).TransformBounds(new Rect(back.RenderSize));
+                    Native.Check(nextBounds.Width > 0 && !nextBounds.IntersectsWith(backBounds) && !nextBounds.IntersectsWith(dock),
+                        $"An overlay covers the next-page button at {testWidth} DIPs ({state}): pager={nextBounds}, back={backBounds}, dock={dock}.");
+                    Point center = new(nextBounds.Left + nextBounds.Width / 2, nextBounds.Top + nextBounds.Height / 2);
+                    var hit = window.InputHitTest(center) as DependencyObject;
+                    Native.Check(hit is not null && IsDescendant(hit, next) && Math.Abs(browser.Scroll.ActualWidth - viewportWidth) < .1,
+                        $"The next page cannot be reached or the viewport reflowed at {testWidth} DIPs ({state}). Hit={hit?.GetType().Name}, enabled={next.IsEnabled}.");
+                }
+            }
+        } finally {
+            ModMusic.MusicAllList = tracks;
+            music.SetMinimised(minimised);
+            music.Refresh();
+            rows.Children.Clear();
+            browser.Scroll.ScrollToTop();
+            window.MinWidth = minimumWidth;
+            window.Width = width;
+            window.UpdateLayout();
         }
     }
 
@@ -711,6 +817,7 @@ internal static class GlassWindowIntegrationChecks {
                 "The glass instance chooser created the classic folder sidebar or right page.");
             Native.Check(Descendants<TextBlock>(Part<StackPanel>(view, "SidebarPanel")).Any(text => text.Text == "文件夹列表"),
                 "The native instance chooser lost the file-folder sidebar.");
+            GlassFeedbackChecks.ActionGlyphs((GlassInstanceSelectionPage)view.PageContentHost.Content);
 
             var game = Path.Combine(root, "glass-managed-resources");
             Directory.CreateDirectory(game);
@@ -929,10 +1036,219 @@ internal static class GlassWindowIntegrationChecks {
         }
     }
 
+    private static ImageSource CheckWallpaperFileRecovery(FormMain window, GlassLauncherView view, string path)
+    {
+        var image = Part<Image>(view, "WallpaperImage");
+        ImageSource original = image.Source;
+        string moved = path + ".away";
+        int opacity = Settings.Get<int>("UiBackgroundOpacity");
+        File.Move(path, moved);
+        try
+        {
+            Native.Cache("UiBackgroundOpacity", 530);
+            window.UpdateBackgroundAndTitleBar();
+            Native.Check(ReferenceEquals(image.Source, original) && Settings.Get<string>("UiGlassWallpaperPath") == path &&
+                         Math.Abs(image.Opacity - .53) < .001,
+                "A temporarily unavailable wallpaper lost the picture, selection or opacity control.");
+        }
+        finally
+        {
+            Native.Cache("UiBackgroundOpacity", opacity);
+            File.Move(moved, path);
+        }
+
+        window.UpdateBackgroundAndTitleBar();
+        VisualAssetChecks.Pump(() => image.Source is BitmapSource && !ReferenceEquals(image.Source, original),
+            "reload the wallpaper after its file returns");
+        ImageSource restored = image.Source;
+
+        string retry = Path.Combine(Path.GetDirectoryName(path)!, "wallpaper-retry.png");
+        File.WriteAllText(retry, "invalid image data");
+        try
+        {
+            Native.Cache("UiGlassWallpaperPath", retry);
+            window.UpdateBackgroundAndTitleBar();
+            object integration = Native.Get(window, "glassShell")!;
+            VisualAssetChecks.Pump(() => Native.Get(integration, "_wallpaperImage") is ITuple cache &&
+                cache[1] is Task { IsFaulted: true }, "the selected wallpaper fails its first decode");
+            window.UpdateBackgroundAndTitleBar();
+            Native.Check(ReferenceEquals(image.Source, restored),
+                "A failed wallpaper decode removed the last displayed picture.");
+
+            File.Copy(path, retry, overwrite: true);
+            VisualAssetChecks.Pump(() => image.Source is BitmapSource && !ReferenceEquals(image.Source, restored),
+                "retry and display the repaired file at the same selected path");
+        }
+        finally
+        {
+            Native.Cache("UiGlassWallpaperPath", path);
+            window.UpdateBackgroundAndTitleBar();
+        }
+
+        ImageSource previous = image.Source;
+        VisualAssetChecks.Pump(() => image.Source is BitmapSource && !ReferenceEquals(image.Source, previous),
+            "restore the original wallpaper selection after testing retries");
+        Console.WriteLine("PASS wallpaper recovery: preserve the last picture while the file is unavailable and retry a failed decode.");
+        return image.Source;
+    }
+
+    private static void CheckSidebarPaletteSettings(FormMain window, GlassLauncherView view, Action<int> previewPage, Action<bool> setDarkInk)
+    {
+        Native.Check(view.WallpaperColors.Count > 0, "The launcher did not extract a palette from the selected image.");
+        var originalPage = window.PageCurrent;
+        var originalSubpage = window.PageCurrentSub;
+        string previousColor = Settings.Get<string>(GlassSidebarPalette.SettingKey);
+        int previousStrength = Settings.Get<int>(GlassSidebarPalette.StrengthKey);
+        Color Rail() => ((SolidColorBrush)view.FindResource("GlassChromeBrush")).Color;
+        try
+        {
+            previewPage((int)FormMain.PageType.Setup);
+            window.PageChange(FormMain.PageType.Setup, FormMain.PageSubType.SetupUI);
+            Refresh(window);
+            VisualAssetChecks.Pump(() => view.PageContentHost.Content is GlassPersonalizationPage, "open wallpaper personalization");
+            var page = (GlassPersonalizationPage)view.PageContentHost.Content;
+            window.UpdateLayout();
+            var editor = Descendants<GlassSidebarColorEditor>(page).Single();
+            var picker = Descendants<GlassVisualColorPicker>(editor).Single();
+            // Every tile applies with one click: automatic, the theme tone, any swatch, or custom (which opens the picker).
+            RadioButton Mode(string tag) => Descendants<RadioButton>(editor).First(button => Equals(button.Tag, tag));
+            Mode(GlassSidebarPalette.FollowWallpaper).IsChecked = true;
+            window.UpdateLayout();
+            Native.Check(editor.IsVisible && !picker.IsVisible && Settings.Get<string>(GlassSidebarPalette.SettingKey) == GlassSidebarPalette.FollowWallpaper,
+                "The automatic tile must follow the wallpaper without opening the custom picker.");
+            var swatch = Descendants<RadioButton>(editor).First(button => Equals(button.Tag, GlassSidebarPalette.Hex(view.WallpaperColors[0])));
+            swatch.IsChecked = true;
+            window.UpdateLayout();
+            Native.Check(swatch.IsChecked == true && Settings.Get<string>(GlassSidebarPalette.SettingKey) == (string)swatch.Tag,
+                "Selecting a wallpaper swatch did not save its color.");
+            Mode("manual").IsChecked = true;
+            window.UpdateLayout();
+            Native.Check(picker.IsVisible && Settings.Get<string>(GlassSidebarPalette.SettingKey) == (string)swatch.Tag,
+                "The custom tile did not open the picker on the colour in use.");
+
+            var hex = Descendants<TextBox>(editor).Single();
+            var undo = Descendants<Button>(editor).Single(button => AutomationProperties.GetName(button) == "撤销更改");
+            var apply = Descendants<Button>(editor).Single(button => AutomationProperties.GetName(button) == "保存并应用");
+            void Apply() => apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var hue = Descendants<TrackDragSlider>(picker).Single();
+            var plane = Descendants<Grid>(picker).Single(grid => AutomationProperties.GetName(grid) == "饱和度和明度");
+            string savedColor = Settings.Get<string>(GlassSidebarPalette.SettingKey);
+            Color previousTint = Rail();
+            hex.Text = "invalid";
+            VisualAssetChecks.Drain();
+            Native.Check(Settings.Get<string>(GlassSidebarPalette.SettingKey) == savedColor, "The palette accepts invalid custom color text.");
+            hue.Value = 120;
+            Native.Call(typeof(GlassVisualColorPicker), "SelectPoint", picker, new Point(plane.ActualWidth, plane.ActualHeight / 4));
+            // A pick is a draft: nothing is saved or applied until "保存并应用".
+            VisualAssetChecks.Drain();
+            Native.Check(picker.SelectedColor == Color.FromRgb(0, 191, 0) && hex.Text == "#00BF00" && apply.IsEnabled &&
+                Settings.Get<string>(GlassSidebarPalette.SettingKey) == savedColor && Rail() == previousTint,
+                "Picking a color saved or applied it before \"保存并应用\".");
+            Apply();
+            Native.Check(Settings.Get<string>(GlassSidebarPalette.SettingKey) == "#00BF00" && !apply.IsEnabled, "\"保存并应用\" did not save the picked color.");
+            var gradient = new RenderTargetBitmap((int)Math.Ceiling(plane.ActualWidth), (int)Math.Ceiling(plane.ActualHeight),
+                96, 96, PixelFormats.Pbgra32);
+            gradient.Render(plane);
+            byte[] Pixel(int x, int y)
+            {
+                var pixel = new byte[4];
+                gradient.CopyPixels(new Int32Rect(x, y, 1, 1), pixel, 4, 0);
+                return pixel;
+            }
+            byte[] pale = Pixel(12, 12), saturated = Pixel(gradient.PixelWidth - 12, 12);
+            byte[] dim = Pixel(gradient.PixelWidth - 12, gradient.PixelHeight - 12);
+            Native.Check(pale[2] > 180 && saturated[1] > saturated[2] + 120 && dim[1] < 50,
+                "The visual palette did not draw white-to-hue saturation and hue-to-black brightness gradients.");
+
+            var key = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(plane)!, Environment.TickCount, Key.Down) {
+                RoutedEvent = Keyboard.KeyDownEvent
+            };
+            plane.RaiseEvent(key);
+            Native.Check(key.Handled && picker.SelectedColor.G < 191 && hex.Text == GlassSidebarPalette.Hex(picker.SelectedColor),
+                "The visible palette did not support keyboard brightness controls.");
+            string visualColor = hex.Text;
+            if (!SystemParameters.HighContrast)
+            {
+                var caption = Descendants<TextBlock>(editor).Single(block => block.Text == "常用色");
+                foreach (bool darkInk in new[] { false, true })
+                {
+                    setDarkInk(darkInk);
+                    page.RefreshPalette();
+                    VisualAssetChecks.Pump(() => caption.Foreground is SolidColorBrush brush &&
+                        (darkInk ? brush.Color.R < 80 : brush.Color.R > 185), "apply the current theme to the palette");
+                    var modeLabel = Descendants<TextBlock>(Mode("manual")).Single(block => block.Text == "自定义");
+                    VisualAssetChecks.Pump(() => modeLabel.Foreground is SolidColorBrush ink &&
+                        (darkInk ? ink.Color.R < 80 : ink.Color.R > 185), "apply the theme to the selected mode caption");
+                    Native.Check(hex.Text == visualColor, "Switching themes discarded the palette draft.");
+                }
+            }
+            foreach (double width in new[] { 560d, 320d })
+            {
+                editor.Width = width;
+                window.UpdateLayout();
+                VisualAssetChecks.Drain();
+                Point controls = hex.TranslatePoint(new Point(), editor);
+                Point panel = picker.TranslatePoint(new Point(), editor);
+                Native.Check(width > 480 ? controls.X >= panel.X + picker.ActualWidth : controls.Y >= panel.Y + picker.ActualHeight,
+                    $"Palette tools overlapped the picker at {width} DIP.");
+                Native.Check(hex.Text == visualColor, "Resizing the palette lost the draft color.");
+            }
+            editor.ClearValue(FrameworkElement.WidthProperty);
+            window.UpdateLayout();
+            Native.Check(Settings.Get<string>(GlassSidebarPalette.SettingKey) == "#00BF00", "A keyboard-adjusted draft was saved without \"保存并应用\".");
+            Apply();
+            Native.Check(Settings.Get<string>(GlassSidebarPalette.SettingKey) == visualColor, "\"保存并应用\" did not save the keyboard-adjusted draft.");
+
+            hex.Text = "#19D750";
+            Native.Check(picker.SelectedColor == Color.FromRgb(25, 215, 80), "The exact color value did not move the visual picker.");
+            Apply();
+            Native.Check(Settings.Get<string>(GlassSidebarPalette.SettingKey) == "#19D750", "The typed color did not save.");
+            Native.Check(undo.IsVisible, "Changing the color did not offer to undo it.");
+            undo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Native.Check(Settings.Get<string>(GlassSidebarPalette.SettingKey) == previousColor && !undo.IsVisible,
+                "Undo did not restore the colour from before this round of changes.");
+            Mode("manual").IsChecked = true;
+            window.UpdateLayout();
+            hex.Text = "#19D750";
+            Apply();
+            Native.Check(Settings.Get<string>(GlassSidebarPalette.SettingKey) == "#19D750", "The typed color did not save again.");
+
+            var row = Descendants<GlassSettingRow>(page).Single(candidate => candidate.Title.Text == "染色强度");
+            var slider = Descendants<Slider>(row).Single();
+            Color secondary = ((SolidColorBrush)Part<GlassSurface>(view, "SecondarySurface").Background).Color;
+            slider.Value = 0;
+            Color neutral = Rail();
+            slider.Value = 100;
+            Color strong = Rail();
+            Native.Check(Settings.Get<int>(GlassSidebarPalette.StrengthKey) == 100 &&
+                strong.A == neutral.A && (SystemParameters.HighContrast || strong.G > strong.R + 12 && strong.G > strong.B + 12) &&
+                ((SolidColorBrush)Part<GlassSurface>(view, "SecondarySurface").Background).Color == secondary,
+                "Tint strength did not visibly affect the navigation rail alone at constant alpha.");
+
+            Descendants<RadioButton>(editor).Single(button => Equals(button.Tag, GlassSidebarPalette.Default)).IsChecked = true;
+            Native.Check(Rail() == neutral && !picker.IsVisible && !row.IsVisible, "Theme mode must restore the neutral rail and hide tint controls.");
+            Descendants<RadioButton>(editor).Single(button => Equals(button.Tag, GlassSidebarPalette.FollowWallpaper)).IsChecked = true;
+            Native.Check(Settings.Get<string>(GlassSidebarPalette.SettingKey) == GlassSidebarPalette.FollowWallpaper &&
+                (SystemParameters.HighContrast || Rail() != neutral), "The rail did not return to the wallpaper palette.");
+        }
+        finally
+        {
+            Settings.Set(GlassSidebarPalette.SettingKey, previousColor);
+            Settings.Set(GlassSidebarPalette.StrengthKey, previousStrength);
+            previewPage((int)originalPage.Page);
+            window.PageChange(originalPage, originalSubpage);
+            Refresh(window);
+            VisualAssetChecks.Drain();
+        }
+        Console.WriteLine("PASS sidebar palette: image swatches, visual and exact color inputs, draft preview, persisted strength, automatic mode, and rail-only tint.");
+    }
+
     private static void CheckSelectedVideoWallpaper(FormMain window, GlassLauncherView view, string path)
     {
         string previous = Settings.Get<string>("UiGlassWallpaperPath");
         var image = Part<Image>(view, "WallpaperImage");
+        bool HasColoredPalette() => view.WallpaperColors.Any(color =>
+            Math.Max(color.R, Math.Max(color.G, color.B)) - Math.Min(color.R, Math.Min(color.G, color.B)) >= 14);
         try
         {
             Native.Cache("UiGlassWallpaperPath", path);
@@ -945,6 +1261,8 @@ internal static class GlassWindowIntegrationChecks {
                 "show the temporary wallpaper while the paired decoder is delayed", 10000);
             var native = (VideoDrawing)((DrawingImage)image.Source).Drawing;
             VisualAssetChecks.Pump(() => native.Player.Position > TimeSpan.FromMilliseconds(80), "temporary video advances");
+            VisualAssetChecks.Pump(HasColoredPalette, "extract a colored palette using the compatible video player");
+            var compatiblePalette = view.WallpaperColors;
             var material = (DrawingImage)GlassMaterial.GetWallpaperSource(view)!;
             var brush = (VisualBrush)((GeometryDrawing)material.Drawing).Brush;
             var plane = (DrawingVisual)VisualTreeHelper.GetChild(brush.Visual, 0);
@@ -956,6 +1274,9 @@ internal static class GlassWindowIntegrationChecks {
                 ReferenceEquals(GlassMaterial.GetWallpaperSource(view), decoder.FrostedSource) &&
                 Native.Field(service, "_player").GetValue(null) is null,
                 "the paired decoder did not reclaim both layers after a slow start", 10000);
+            VisualAssetChecks.Pump(() => HasColoredPalette() && !ReferenceEquals(view.WallpaperColors, compatiblePalette),
+                "extract a first-frame palette from paired video playback");
+            var videoPalette = view.WallpaperColors;
             bool sharp = false, frost = false;
             int paired = 0, mismatched = 0;
             EventHandler onSharp = (_, _) => sharp = true;
@@ -975,13 +1296,97 @@ internal static class GlassWindowIntegrationChecks {
                 decoder.FrostedSource.Changed -= onFrost;
             }
             Native.Check(paired >= 5 && mismatched == 0, $"Wallpaper and glass updated out of step: {paired} paired, {mismatched} unmatched.");
+            Native.Check(ReferenceEquals(view.WallpaperColors, videoPalette), "Playing video continually rebuilt the sidebar palette.");
             Console.WriteLine($"PASS slow video startup handed back to paired playback: {paired} paired render ticks in 2s, {mismatched} unmatched.");
+            Native.Cache("UiGlassWallpaperPath", Path.Combine(ModBase.PathTemp, "unavailable-wallpaper-fixture.png"));
+            Refresh(window);
+            Native.Check(ReferenceEquals(image.Source, decoder.Source) &&
+                         ReferenceEquals(Native.Field(service, "_synchronized").GetValue(null), decoder),
+                "A missing selection stopped the visible video wallpaper before a replacement was available.");
+            Native.Cache("UiGlassWallpaperPath", "");
+            Refresh(window);
+            Native.Check(decoder.Source is DrawingImage { Drawing: ImageDrawing { ImageSource: null } } &&
+                         decoder.FrostedSource is DrawingImage { Drawing: ImageDrawing { ImageSource: null } },
+                "The stopped player kept a decoded texture attached to a drawing.");
         }
         finally
         {
             Native.Cache("UiGlassWallpaperPath", previous);
             Refresh(window);
         }
+    }
+
+    private static void CheckClassicSwitchGuide(FormMain window, GlassLauncherView view, object integration)
+    {
+        string[] keys = ["UiOnboardingStep", "UiOnboardingTour", "UiOnboardingShellHistory"];
+        var saved = keys.Select(key =>
+        {
+            var cache = Settings.Entries[key].ValueCache;
+            cache.TryGetValue("", out var value);
+            return (Cache: cache, Value: value);
+        }).ToArray();
+        object settings = Native.Field(typeof(Settings), "Backend").GetValue(null)!;
+        object host = Native.Get(settings, "host")!;
+        var write = (Action<string, string, string?>)Native.Get(host, "WriteRegistry")!;
+        var originalPage = window.PageCurrent;
+        var originalSubpage = window.PageCurrentSub;
+        try
+        {
+            Native.Set(host, "WriteRegistry", new Action<string, string, string?>((path, key, value) =>
+            {
+                if (!keys.Contains(key, StringComparer.Ordinal)) write(path, key, value);
+            }));
+            foreach (string key in keys) Native.Cache(key, 0);
+            Native.Check(OnboardingBackend.RecordShellOpened(classic: false, switchedFromClassic: true),
+                "The first classic-to-workbench switch with no stored shell history did not select the short guide.");
+            window.ShowClassicSwitchIntroduction();
+            window.UpdateLayout();
+            var next = Descendants<Button>(view).Single(button => Equals(button.Content, "开始界面导览"));
+            Native.Check(next.IsVisible && !view.IsSplashing && window.GlassOnboardingActive,
+                "The first switch must open the introduction on the loaded workbench.");
+            next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            window.UpdateLayout();
+            Native.Check(new OnboardingBackend().ReadProgress().Step == OnboardingStep.Tour &&
+                Descendants<TextBlock>(view).Any(text => text.Text == "熟悉界面 · 1 / 9"),
+                "The introduction button must enter the interface tour directly.");
+            var tour = Native.Get(integration, "_onboarding")!;
+            var layer = (Grid)Native.Get(tour, "_tourLayer")!;
+            var forward = (Button)Native.Get(tour, "_cardNext")!;
+            forward.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            window.UpdateLayout();
+            var plus = Part<Button>(view, "ExpandButton");
+            Rect bounds = plus.TransformToVisual(layer).TransformBounds(new Rect(plus.RenderSize));
+            bounds.Inflate(8, 8);
+            VisualAssetChecks.Pump(() => Native.Get(tour, "_hole") is Rect hole && !hole.IsEmpty &&
+                Math.Abs(hole.Left - bounds.Left) < 2 && Math.Abs(hole.Top - bounds.Top) < 2 &&
+                Math.Abs(hole.Width - bounds.Width) < 2 && Math.Abs(hole.Height - bounds.Height) < 2,
+                "the second tour spotlight reaches the launch-options button");
+            Native.Check(Descendants<TextBlock>(layer).Any(text => text.Text == "熟悉界面 · 2 / 9") &&
+                Descendants<TextBlock>(layer).Any(text => text.Text == "更多启动选项") &&
+                ((Panel)Native.Get(tour, "_cardDots")!).Children.Count == 9 &&
+                new OnboardingBackend().ReadProgress().TourIndex == 8, "Launch options lost their title, progress or saved position.");
+            forward.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Native.Check(new OnboardingBackend().ReadProgress().TourIndex == 1, "The instance selector lost its old saved ID.");
+            ((Button)Native.Get(tour, "_cardBack")!).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Native.Check(new OnboardingBackend().ReadProgress().TourIndex == 8, "Back did not return to launch options.");
+            Native.Call(tour.GetType(), "StartTour", tour, 7);
+            Native.Check(Descendants<TextBlock>(layer).Any(text => text.Text == "熟悉界面 · 9 / 9") &&
+                Equals(forward.Content, "完成"), "The old final stop must resume at the end of the nine-step tour.");
+        }
+        finally
+        {
+            (Native.Get(integration, "_onboarding") as IDisposable)?.Dispose();
+            Native.Set(integration, "_onboarding", null);
+            Native.Set(host, "WriteRegistry", write);
+            foreach (var entry in saved) {
+                if (entry.Value is null) entry.Cache.TryRemove("", out _);
+                else entry.Cache[""] = entry.Value;
+            }
+            window.PageChange(originalPage, originalSubpage);
+            Refresh(window);
+            VisualAssetChecks.Drain();
+        }
+        Console.WriteLine("PASS first classic-to-modern switch introduction opens directly into the workbench tour.");
     }
 
     private static void Refresh(FormMain window) => Native.Call(typeof(FormMain), "RefreshGlassShell", window);
@@ -997,6 +1402,42 @@ internal static class GlassWindowIntegrationChecks {
         resizer.addResizerRightUp(Grip(6));
         resizer.addResizerUp(Grip(7));
     }
+    private static void CheckNativeCornerGrowth(FormMain window, WindowResizer resizer) {
+        var source = (HwndSource)PresentationSource.FromVisual(window);
+        Native.Check(GetWindowRect(source.Handle, out NativeFrameBounds before), "Could not measure the real HWND before resizing.");
+        var type = typeof(WindowResizer);
+        void Set(string name, object? value) => Native.Field(type, name).SetValue(resizer, value);
+        object Struct(string name, params (string Name, int Value)[] fields) {
+            Type data = type.GetNestedType(name, BindingFlags.NonPublic)!;
+            object boxed = Activator.CreateInstance(data)!;
+            foreach (var (field, value) in fields) data.GetField(field)!.SetValue(boxed, value);
+            return boxed;
+        }
+        object bounds = Struct("RectangleData", ("Left", before.Left), ("Top", before.Top), ("Right", before.Right), ("Bottom", before.Bottom));
+        double width = window.Width;
+        try {
+            Set("initialBounds", bounds);
+            Set("currentBounds", bounds);
+            Set("initialCursor", Struct("PointData"));
+            Set("workAreaBottom", before.Bottom);
+            Set("resizeSource", source);
+            Set("resizeRight", true);
+            Set("resizeDown", true);
+            Native.Call(type, "ResizeToCursor", resizer, Struct("PointData", ("X", 150), ("Y", 100)));
+            window.UpdateLayout();
+            VisualAssetChecks.Drain();
+            Native.Check(GetWindowRect(source.Handle, out NativeFrameBounds after) && after.Left == before.Left &&
+                after.Right >= before.Right + 149 && after.Bottom == before.Bottom && window.Width > width,
+                "Growing from the right corner at the work-area height limit did not increase the native and WPF window width.");
+        } finally {
+            Set("resizeSource", null);
+            Set("resizeRight", false);
+            Set("resizeDown", false);
+            window.Width = width;
+            window.UpdateLayout();
+        }
+    }
+
     private static void CheckResizeGrips(FormMain window, GlassLauncherView view) {
         PropertyInfo storeProperty = typeof(UIElement).GetProperty("EventHandlersStore", Native.Flags)
             ?? throw new MissingMemberException("UIElement.EventHandlersStore");
@@ -1013,12 +1454,16 @@ internal static class GlassWindowIntegrationChecks {
         var regions = view.GetSurfaceRegions();
         Native.Check(regions.Count == 3, "Expected three surfaces for resize grip placement.");
         Rect rail = regions[0].Bounds, body = regions[1].Bounds, controls = regions[2].Bounds;
-        Point right = view.TranslatePoint(new Point(body.Right - 2, (controls.Bottom + body.Bottom) / 2), window);
+        Point right = view.TranslatePoint(new Point(body.Right - 7, (controls.Bottom + body.Bottom) / 2), window);
         Point left = view.TranslatePoint(new Point(rail.Left + 2, rail.Top + rail.Height / 2), window);
         Point top = view.TranslatePoint(new Point((body.Left + controls.Left) / 2, body.Top + 2), window);
         Point bottom = view.TranslatePoint(new Point(body.Left + body.Width / 2, body.Bottom - 2), window);
         Point topRight = view.TranslatePoint(new Point(controls.Right - 2, controls.Top + 2), window);
-        foreach (var (point, name, grip) in new[] { (right, "ResizerR", 4), (left, "ResizerL", 1), (top, "ResizerT", 7), (bottom, "ResizerB", 0), (topRight, "ResizerRT", 6) })
+        Point outerRight = view.TranslatePoint(new Point(view.ActualWidth - 2, (controls.Bottom + body.Bottom) / 2), window);
+        Point outerBottom = view.TranslatePoint(new Point(body.Left + body.Width / 2, view.ActualHeight - 2), window);
+        Point outerCorner = view.TranslatePoint(new Point(view.ActualWidth - 2, view.ActualHeight - 2), window);
+        foreach (var (point, name, grip) in new[] { (right, "ResizerR", 4), (left, "ResizerL", 1), (top, "ResizerT", 7), (bottom, "ResizerB", 0), (topRight, "ResizerRT", 6),
+            (outerRight, "right frame margin", 4), (outerBottom, "bottom frame margin", 0), (outerCorner, "bottom right frame margin", 5) })
             Native.Check(ReferenceEquals(window.InputHitTest(point), shell.ResizeGrip(grip)),
                 "Actual glass inner edge is not hit-testable by its original resize grip: " + name);
         var account = Part<Button>(view, "AccountButton");
@@ -1035,10 +1480,11 @@ internal static class GlassWindowIntegrationChecks {
         var window = (FormMain)System.Windows.Window.GetWindow(view);
         var integration = Native.Get(window, "glassShell")!;
         var controller = (GlassWindowRegionClip)Native.Get(integration, "_windowRegion")!;
-        var root = (FrameworkElement)window.Content;
+        var root = (FrameworkElement)Native.Get(integration, "_root")!;
+        var resizeLayer = (FrameworkElement)Native.Get(integration, "_resizeLayer")!;
         Native.Check(controller.LastRegionError == 0 && root.Clip is null && ReferenceEquals(root.OpacityMask, view.SurfaceOpacityMask) &&
-            Part<Border>(view, "MainSurface").OpacityMask is null,
-            "The native region or complete presentation/resize-layer clip did not follow the painted surfaces.");
+            Part<Border>(view, "MainSurface").OpacityMask is null && resizeLayer.OpacityMask is null,
+            "The presentation mask did not follow the painted surfaces or clipped the resize grips.");
         nint hwnd = new WindowInteropHelper(window).Handle;
         nint shape = CreateRectRgn(0, 0, 0, 0);
         Native.Check(shape != 0, "Could not allocate the independent native region observation.");
@@ -1053,8 +1499,9 @@ internal static class GlassWindowIntegrationChecks {
             Point gap = new((regions[0].Bounds.Right + regions[1].Bounds.Left) / 2, view.ActualHeight / 2);
             Point topStep = new((regions[1].Bounds.Left + regions[2].Bounds.Left) / 2, regions[1].Bounds.Top / 2);
             Point rightStep = new((regions[1].Bounds.Right + regions[2].Bounds.Right) / 2, (regions[2].Bounds.Bottom + regions[1].Bounds.Bottom) / 2);
-            Native.Check(!Contains(gap) && !Contains(topStep) && !Contains(rightStep),
-                "The actual HWND still includes the transparent gap or staggered insets outside the three surfaces.");
+            Native.Check(!Contains(gap) && !Contains(topStep) && Contains(rightStep) &&
+                Contains(new Point(view.ActualWidth - 2, view.ActualHeight - 2)),
+                "The actual HWND must keep the gaps open while including the right and bottom resize margins.");
             if (!view.IsRailExpanded && !view.IsRailAnimating && regions[0].Bounds.Left > 1)
                 Native.Check(!Contains(new Point(regions[0].Bounds.Left / 2, view.ActualHeight / 2)),
                     "The collapsed rail's invisible expansion space still intercepts pointer input.");

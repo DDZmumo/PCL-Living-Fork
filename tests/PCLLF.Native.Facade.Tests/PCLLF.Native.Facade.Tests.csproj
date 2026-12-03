@@ -18,8 +18,15 @@
   </PropertyGroup>
   <ItemGroup Condition="'$(LauncherMainAssembly)'==''">
     <ProjectReference Include="$(LauncherMainProject)" />
+    <!-- The launcher keeps the classic assemblies compile-private; checks reach them through the same aliases. -->
+    <ProjectReference Include="../../classic/modern/Main/PCLLF.Classic.csproj" Aliases="classic" />
+    <ProjectReference Include="../../classic/modern/Presentation/PCLLF.Classic.Presentation.csproj" Aliases="classicPresentation" />
+    <ProjectReference Include="../../classic/PCLLF.WPF.Core/PCLLF.Classic.WPF.Core.csproj" Aliases="classicWpf" />
   </ItemGroup>
   <ItemGroup Condition="'$(LauncherMainAssembly)'!=''">
+    <Reference Include="PCLLF.Classic" Aliases="classic" HintPath="$(LauncherMainOutputDirectory)/PCLLF.Classic.dll" />
+    <Reference Include="PCLLF.Classic.Presentation" Aliases="classicPresentation" HintPath="$(LauncherMainOutputDirectory)/PCLLF.Classic.Presentation.dll" />
+    <Reference Include="PCLLF.Classic.WPF.Core" Aliases="classicWpf" HintPath="$(LauncherMainOutputDirectory)/PCLLF.Classic.WPF.Core.dll" />
     <Reference Include="LivingPCL">
       <HintPath>$(LauncherMainAssembly)</HintPath>
       <Private>true</Private>

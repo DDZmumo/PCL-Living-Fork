@@ -1,6 +1,6 @@
 <div align="center">
 
-<a href="https://github.com/DDZmumo/PCL-Living-Fork/releases/tag/v1.6.0"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/pcllf-preview-dark.svg"><img src="modern/Main/Images/Branding/PCLLF.svg" alt="PCL Living Fork 正式版图标" width="90" height="90"></picture></a>
+<a href="https://github.com/DDZmumo/PCL-Living-Fork/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/pcllf-preview-dark.svg"><img src="modern/Main/Images/Branding/PCLLF.svg" alt="PCL Living Fork 正式版图标" width="90" height="90"></picture></a>
 
 # PCL Living Fork
 
@@ -12,8 +12,8 @@
 [![Downloads](https://img.shields.io/github/downloads/DDZmumo/PCL-Living-Fork/total?style=flat-square&label=Downloads&color=3b82f6)](https://github.com/DDZmumo/PCL-Living-Fork/releases)
 [![QQ 交流群](https://img.shields.io/badge/QQ%20%E4%BA%A4%E6%B5%81%E7%BE%A4-%E7%82%B9%E5%87%BB%E5%8A%A0%E5%85%A5-12B7F5?style=flat-square&logo=tencentqq&logoColor=white)](https://qm.qq.com/q/MX1RivlHeE)
 
-[下载 1.6.0 正式版](https://github.com/DDZmumo/PCL-Living-Fork/releases/tag/v1.6.0) ·
-[上一正式版 1.5.1](https://github.com/DDZmumo/PCL-Living-Fork/releases/tag/v1.5.1) ·
+[下载最新正式版](https://github.com/DDZmumo/PCL-Living-Fork/releases/latest) ·
+[上一正式版 1.6.0](https://github.com/DDZmumo/PCL-Living-Fork/releases/tag/v1.6.0) ·
 [CNB 国内镜像](https://cnb.cool/ddzmumo/PCL-Living-Fork/-/releases) ·
 [历史版本](https://github.com/DDZmumo/PCL-Living-Fork/releases) ·
 [问题反馈](https://github.com/DDZmumo/PCL-Living-Fork/issues) ·
@@ -21,7 +21,7 @@
 
 </div>
 
-**1.6.0** 正式推出新版 WPF 工作台，提供皮肤库、投影预览和可选的陶瓦联机组件。运行环境为 Windows x64 和 .NET 10 Desktop Runtime。[1.6.0 更新说明](https://github.com/DDZmumo/PCL-Living-Fork/releases/tag/v1.6.0)
+**1.6.1** 支持在经典界面与现代工作台间即时切换，改进资源下载、整合包保护与工作台性能。运行环境为 Windows x64 和 .NET 10 Desktop Runtime。[1.6.1 更新说明](https://github.com/DDZmumo/PCL-Living-Fork/releases/tag/v1.6.1)
 
 ---
 

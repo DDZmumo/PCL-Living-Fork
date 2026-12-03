@@ -52,8 +52,7 @@ public sealed class RecentWorldPageHost<TInstance, TWorld>
     public Action<Exception, string> Warn = null!, Error = null!;
     public Func<bool> HasRunningGame = null!, LaunchLoading = null!, AnimationEnabled = null!, Enabled = null!;
     public Action<bool, bool, bool> ApplyDependencyOptionsState = null!;
-    public Func<string?, TInstance> CreateInstance = null!;
-    public Func<TInstance, string> GameFolder = null!;
+    public Func<TInstance, string> VersionPath = null!, GameFolder = null!;
     public Func<string?, string?, bool> SamePath = null!;
     public Func<TInstance, string?, bool> StartWorld = null!;
     public Action<string> HintError = null!;
@@ -87,6 +86,10 @@ public sealed class RecentWorldPageController<TInstance, TWorld, TAnimation>
     public void RefreshRecentWorlds() {
         int current = Interlocked.Increment(ref revision);
         TInstance? selectedInstance = host.SelectedInstance();
+        host.Dispatch(() => {
+            if (current == revision && latest is { } previous && !MatchesVersion(previous.Item1, selectedInstance))
+                ShowRecentWorld(null);
+        });
         host.Background(() => {
             Tuple<TWorld, ImageSource?>? item = null;
             bool running = false;
@@ -94,8 +97,13 @@ public sealed class RecentWorldPageController<TInstance, TWorld, TAnimation>
                 host.RecoverExitedSessions();
                 host.DiscoverExistingWorlds(selectedInstance);
                 running = host.HasRunningSessions();
-                TWorld? world = host.Recent().FirstOrDefault();
-                if (world is not null) item = Tuple.Create(world, host.LoadImage(Path.Combine(host.WorldPath(world.GameFolder, world.Identifier), "icon.png"), 64));
+                if (selectedInstance is not null) {
+                    string gameFolder = host.GameFolder(selectedInstance);
+                    TWorld? world = host.Recent().FirstOrDefault(candidate => MatchesVersion(candidate, selectedInstance) &&
+                        !string.IsNullOrWhiteSpace(gameFolder) && host.SamePath(gameFolder, candidate.GameFolder));
+                    if (world is not null)
+                        item = Tuple.Create(world, host.LoadImage(Path.Combine(host.WorldPath(world.GameFolder, world.Identifier), "icon.png"), 64));
+                }
             } catch (Exception error) {
                 host.Warn(error, "读取最近存档失败");
             }
@@ -108,14 +116,14 @@ public sealed class RecentWorldPageController<TInstance, TWorld, TAnimation>
     }
 
     public void ShowRecentWorld(Tuple<TWorld, ImageSource?>? item) {
+        if (item is not null && !MatchesVersion(item.Item1, host.SelectedInstance())) item = null;
         latest = item;
+        view.Item.Tag = item?.Item1;
         if (item is null) {
-            ApplyRecentWorldState(launchPending || host.HasRunningGame() || sessionRunning || host.LaunchLoading(),
-                view.Root.IsLoaded && host.AnimationEnabled());
+            ApplyRecentWorldState(launchPending || host.HasRunningGame() || sessionRunning || host.LaunchLoading(), false);
             return;
         }
         TWorld world = item.Item1;
-        view.Item.Tag = world;
         view.SetTitle(world.Name);
         DateTime played = world.PlayedUtc.ToLocalTime();
         view.SetInfo((played.Date == DateTime.Today ? played.ToString("HH:mm") : played.ToString("MM/dd")) +
@@ -147,7 +155,8 @@ public sealed class RecentWorldPageController<TInstance, TWorld, TAnimation>
         bool nextVisible = latest is not null && !gameActive && !launchPending && host.Enabled();
         host.ApplyDependencyOptionsState(gameActive || launchPending, animate, nextVisible);
         string name = "Recent World Card " + view.PageId();
-        if (visible == nextVisible && (animation.IsRunning(name) || view.Card.Visibility == (nextVisible ? Visibility.Visible : Visibility.Collapsed))) return;
+        if (visible == nextVisible && (animate && animation.IsRunning(name) ||
+            view.Card.Visibility == (nextVisible ? Visibility.Visible : Visibility.Collapsed))) return;
         visible = nextVisible;
         animation.Stop(name);
         ToolTipService.SetIsEnabled(view.Item, false);
@@ -177,10 +186,11 @@ public sealed class RecentWorldPageController<TInstance, TWorld, TAnimation>
 
     public void RecentWorldClick(object sender, MouseButtonEventArgs args) {
         args.Handled = true;
-        TWorld? world = view.Item.Tag as TWorld;
-        if (world is null) return;
+        if (view.Item.Tag is not TWorld world || sessionRunning || !host.Enabled() ||
+            !MatchesVersion(world, host.SelectedInstance())) return;
         BeginRecentWorldLaunch(() => {
-            TInstance instance = host.CreateInstance(world.VersionPath);
+            TInstance? instance = host.SelectedInstance();
+            if (instance is null || !MatchesVersion(world, instance)) return false;
             if (!host.SamePath(host.GameFolder(instance), world.GameFolder)) {
                 host.HintError("此版本的游戏目录已经变化，请从存档管理页重新选择存档。");
                 return false;
@@ -188,6 +198,9 @@ public sealed class RecentWorldPageController<TInstance, TWorld, TAnimation>
             return host.StartWorld(instance, world.Identifier);
         }, host.AnimationEnabled());
     }
+
+    private bool MatchesVersion(TWorld world, TInstance? instance) =>
+        instance is not null && !string.IsNullOrWhiteSpace(world.VersionPath) && host.SamePath(world.VersionPath, host.VersionPath(instance));
 
     public void BeginRecentWorldLaunch(Func<bool> start, bool animate = true) {
         if (launchPending || host.HasRunningGame() || host.LaunchLoading()) return;
@@ -213,6 +226,8 @@ public sealed class RecentWorldPageController<TInstance, TWorld, TAnimation>
         animation.Stop("Recent World Card " + view.PageId());
         animation.Stop("Recent World Launch " + view.PageId());
         launchPending = false;
+        latest = null;
+        view.Item.Tag = null;
         ToolTipService.SetIsEnabled(view.Item, false);
         if (view.Item.ToolTip is ToolTip tip) tip.IsOpen = false;
         visible = false;

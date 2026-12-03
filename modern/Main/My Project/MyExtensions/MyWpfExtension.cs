@@ -26,11 +26,11 @@ namespace PCL
         /// 返回正在运行的应用程序的应用程序对象
         /// </summary>
             [System.Diagnostics.CodeAnalysis.SuppressMessage("Microsoft.Performance", "CA1811:AvoidUncalledPrivateCode")]
-            internal static Application Application
+            internal static System.Windows.Application Application
             {
                 get
                 {
-                    return (Application)System.Windows.Application.Current;
+                    return System.Windows.Application.Current;
                 }
             }
             /// <summary>

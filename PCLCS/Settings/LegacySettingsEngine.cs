@@ -17,7 +17,7 @@ public sealed partial class LegacySettingsEngine<TInstance, TEntry, TPlan>
     private readonly LegacySettingsHost<TInstance> host;
     private readonly ConcurrentDictionary<string, byte> unreadableSettings = new(StringComparer.Ordinal);
     private static readonly Dictionary<string, object> forcedSettings = new() {
-        { "UiHiddenPageLink", true }, { "UiHiddenSetupLink", true }
+        { "UiHiddenSetupLink", true }
     };
 
     public LegacySettingsEngine(Func<Dictionary<string, TEntry>> entries, Func<object> accountSync,
@@ -42,21 +42,29 @@ public sealed partial class LegacySettingsEngine<TInstance, TEntry, TPlan>
     private static bool VbStringEqual(string? left, string? right) => string.Equals(left ?? "", right ?? "", StringComparison.Ordinal);
     private void Log(Exception? error, string message, LegacySettingsLogLevel level, bool toast = false) => host.Log(error, message, level, toast);
 
+    private static bool IsRetiredSetting(TEntry entry) =>
+        entry.Key is "LoginPageType" or "VersionServerLogin" or "VersionServerNide" or
+            "VersionServerAuthServer" or "VersionServerAuthName" or "VersionServerAuthRegister" ||
+        entry.GetSourceCode() == LegacySettingSource.Registry &&
+        (entry.Key is "LaunchSkinID" or "LaunchSkinType" or "LaunchSkinSlim" or "LoginRemember" ||
+         entry.Key.StartsWith("LoginAuth", StringComparison.Ordinal) || entry.Key.StartsWith("CacheAuth", StringComparison.Ordinal) ||
+         entry.Key.StartsWith("LoginNide", StringComparison.Ordinal) || entry.Key.StartsWith("CacheNide", StringComparison.Ordinal));
+
     public static bool IsAccountSetting(TEntry entry) {
-        if (entry.GetSourceCode() != LegacySettingSource.Registry) return false;
+        if (entry.GetSourceCode() != LegacySettingSource.Registry || IsRetiredSetting(entry)) return false;
         if (entry.Key == "LoginType" || entry.Key == "CacheMsV2Migrated") return true;
         return entry.Encrypted && (entry.Key.StartsWith("Login", StringComparison.Ordinal) ||
-            entry.Key.StartsWith("CacheMs", StringComparison.Ordinal) || entry.Key.StartsWith("CacheNide", StringComparison.Ordinal) ||
-            entry.Key.StartsWith("CacheAuth", StringComparison.Ordinal));
+            entry.Key.StartsWith("CacheMs", StringComparison.Ordinal));
     }
     private static bool UsesAccountStore(TEntry entry) => IsAccountSetting(entry) ||
         entry.Encrypted && entry.GetSourceCode() == LegacySettingSource.Registry && entry.Key == "LfSkinSites";
     // LF main50 isolates Microsoft-client credentials while preserving logical setting names.
     public static bool IsMicrosoftAccountSetting(TEntry entry) => entry.GetSourceCode() == LegacySettingSource.Registry &&
         (entry.Key == "LoginMsJson" || entry.Key.StartsWith("CacheMs", StringComparison.Ordinal));
-    public static string RegistryValueName(TEntry entry) => entry.Key + (IsMicrosoftAccountSetting(entry) ? "_LF" : "");
+    public static string RegistryValueName(TEntry entry) =>
+        entry.Key == "LoginType" ? LfRegistryStorage.LoginTypeName : entry.Key + (IsMicrosoftAccountSetting(entry) ? "_LF" : "");
     public static bool IsCompatibleSetting(TEntry entry) {
-        if (entry.GetSourceCode() != LegacySettingSource.Registry || entry.Encrypted) return false;
+        if (entry.GetSourceCode() != LegacySettingSource.Registry || entry.Encrypted || IsRetiredSetting(entry)) return false;
         if (LfRegistryStorage.IsOwned(RegistryValueName(entry))) return false;
         if (entry.Key == "ToolLauncherUpdateIgnoredTag") return false;
         return entry.Key.StartsWith("Launch", StringComparison.Ordinal) || entry.Key.StartsWith("Tool", StringComparison.Ordinal) ||
@@ -66,9 +74,11 @@ public sealed partial class LegacySettingsEngine<TInstance, TEntry, TPlan>
         ? LfRegistryStorage.Folder
         : IsAccountSetting(entry) || entry.Key == "Identify" || IsCompatibleSetting(entry) ? "PCL" : host.RegistryFolder();
     public string? ReadRegistrySetting(TEntry entry, string? defaultValue) =>
+        IsRetiredSetting(entry) ? defaultValue :
         host.ReadRegistry("HKEY_CURRENT_USER\\Software\\" + RegistryFolderFor(entry), RegistryValueName(entry), null) ?? defaultValue;
 
     public void SaveEntry(TEntry entry, TInstance? instance = null) {
+        if (IsRetiredSetting(entry)) return;
         BindInstanceCache(entry);
         if (entry.GetSourceCode() == LegacySettingSource.Instance && instance is not null) {
             host.ValidateInstanceConfiguration?.Invoke(instance); host.ValidateInstanceSettingWrite?.Invoke(instance, entry.Key);
@@ -109,6 +119,7 @@ public sealed partial class LegacySettingsEngine<TInstance, TEntry, TPlan>
     }
     public void SetCore(string key, object? value, TInstance? instance) {
         TEntry entry = Find(key);
+        if (IsRetiredSetting(entry)) return;
         bool changedCache = false;
         try {
             if (entry.GetSourceCode() == LegacySettingSource.Instance && instance is not null) {
@@ -129,6 +140,16 @@ public sealed partial class LegacySettingsEngine<TInstance, TEntry, TPlan>
             Log(entry.Encrypted ? null : error, $"设置设置项时出错（{key}）", LegacySettingsLogLevel.Error);
         }
     }
+    /// <summary>
+    /// Writes a global setting without its change callback: seeding one setting from another (an interface's own copy
+    /// of a shared personalisation setting) must not run the side effects a user change would.
+    /// </summary>
+    public void SetQuietly(string key, object? value) {
+        TEntry entry = Find(key);
+        if (IsRetiredSetting(entry) || entry.GetSourceCode() == LegacySettingSource.Instance) return;
+        entry.Set(Coerce(value, entry.Type), null);
+        entry.Save(null);
+    }
     public void SetSafe(string key, object? value, TInstance? instance = null) {
         TEntry entry = Find(key);
         if (entry.Encrypted) throw new InvalidOperationException("禁止写入加密设置项：" + key);
@@ -142,6 +163,7 @@ public sealed partial class LegacySettingsEngine<TInstance, TEntry, TPlan>
     }
     public object? GetCore(string key, TInstance? instance, Func<TEntry, string?>? readRaw = null, string? deviceIdentify = null) {
         TEntry entry = Find(key);
+        if (IsRetiredSetting(entry)) return entry.DefaultValue;
         if (entry.GetSourceCode() == LegacySettingSource.Instance && instance is not null) host.ValidateInstanceConfiguration?.Invoke(instance);
         object? value = entry.GetCache(instance);
         if (value is not null && !IsAccountSetting(entry)) return value;
@@ -208,18 +230,25 @@ public sealed partial class LegacySettingsEngine<TInstance, TEntry, TPlan>
         }
         ResetCore(key, instance);
     }
-    public void ResetCore(string key, TInstance? instance) {
+    public void ResetCore(string key, TInstance? instance) => ResetCoreImpl(key, instance, keepSavedValue: false);
+
+    public void ResetSavedPreference(string key) => ResetCoreImpl(key, null, keepSavedValue: true);
+
+    private void ResetCoreImpl(string key, TInstance? instance, bool keepSavedValue) {
         TEntry entry = Find(key);
+        if (IsRetiredSetting(entry)) return;
         bool changedCache = false;
         try {
             if (entry.GetSourceCode() == LegacySettingSource.Instance && instance is not null) {
                 host.ValidateInstanceConfiguration?.Invoke(instance); host.ValidateInstanceSettingWrite?.Invoke(instance, key);
             }
             if (entry.GetCache(instance) is null) Get(key, instance);
-            if (VbEqual(entry.GetCache(instance), entry.DefaultValue) && !(entry.GetSourceCode() == LegacySettingSource.Registry && IsCompatibleSetting(entry))) return;
+            if (VbEqual(entry.GetCache(instance), entry.DefaultValue) && !keepSavedValue &&
+                !(entry.GetSourceCode() == LegacySettingSource.Registry && IsCompatibleSetting(entry))) return;
             entry.Set(entry.DefaultValue!, instance);
             changedCache = true;
-            switch (entry.GetSourceCode()) {
+            if (keepSavedValue) entry.Save(instance);
+            else switch (entry.GetSourceCode()) {
                 case LegacySettingSource.Normal: host.DeleteIni("Setup", key); break;
                 case LegacySettingSource.Registry:
                     using (ILegacySettingsStore? store = host.OpenRegistry(RegistryFolderFor(entry), true, true)) ResetRegistryPreference(store!, entry);
@@ -241,6 +270,7 @@ public sealed partial class LegacySettingsEngine<TInstance, TEntry, TPlan>
     public string? GetDefault(string key) => VbString(entries()[key].DefaultValue);
     public bool HasSaved(string key, TInstance? instance = null) {
         TEntry entry = entries()[key];
+        if (IsRetiredSetting(entry)) return false;
         BindInstanceCache(entry);
         if (entry.GetSourceCode() == LegacySettingSource.Instance && instance is not null) host.ValidateInstanceConfiguration?.Invoke(instance);
         switch (entry.GetSourceCode()) {

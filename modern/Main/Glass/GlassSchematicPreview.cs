@@ -50,9 +50,18 @@ internal sealed class GlassSchematicPreview : Grid, IDisposable
     private SpringMotion? _statisticsMotion;
     private SchematicSession? _session;
     private bool _started, _disposed;
+    // Corner radii of the panels (strip, stage, statistics) and of the smaller plates on them. The workbench keeps its
+    // own values; a host with its own shape language (the classic window) passes its card and control radii.
+    private readonly (double Card, double Control)? _corners;
 
     internal GlassSchematicPreview(ModMinecraft.McInstance instance, InstanceResourceEntry entry, Action close)
+        : this(entry, close, token => LauncherSchematicApplication.PreviewAsync(instance, entry, token), null) { }
+
+    internal GlassSchematicPreview(PCLCS.InstanceResourceEntryData entry, Action close,
+        Func<CancellationToken, Task<SchematicSession>> load, Action<Func<FrameworkElement>>? showDetails,
+        (double Card, double Control)? corners = null)
     {
+        _corners = corners;
         Margin = new Thickness(0, 10, 0, 14);
         Resources.MergedDictionaries.Add(GlassPageResources.GetSharedResources());
         _resources = new GlassPageResources(this);
@@ -67,7 +76,10 @@ internal sealed class GlassSchematicPreview : Grid, IDisposable
         header.Children.Add(back);
         _details = Command("文件详情");
         _details.Click += (_, _) => {
-            if (_session is { } session) ModMain.MyMsgBoxContent("", "投影详情", () => new GlassSchematicDetails(session, entry));
+            if (_session is not { } session) return;
+            GlassSchematicDetails Details() => new(session, entry);
+            if (showDetails is null) ModMain.MyMsgBoxContent("", "投影详情", () => Details());
+            else showDetails(() => Details());
         };
         _details.IsEnabled = false;
         DockPanel.SetDock(_details, Dock.Right);
@@ -83,10 +95,10 @@ internal sealed class GlassSchematicPreview : Grid, IDisposable
         DockPanel.SetDock(_chips, Dock.Right);
         heading.Children.Insert(0, _chips);
         string extension = System.IO.Path.GetExtension(entry.Name).TrimStart('.').ToUpperInvariant();
-        if (extension.Length > 0) _chips.Children.Add(GlassHeroCard.Chip(extension, accent: true));
+        if (extension.Length > 0) _chips.Children.Add(Chip(extension, accent: true));
         header.Children.Add(heading);
         // The header sits on its own frosted strip so the name and chips stay readable over the wallpaper.
-        var strip = new GlassSurface { Child = header, CornerRadius = new CornerRadius(14), Padding = new Thickness(10, 8, 10, 8), BorderThickness = new Thickness(.7),
+        var strip = new GlassSurface { Child = header, CornerRadius = new CornerRadius(CardRadius(14)), Padding = new Thickness(10, 8, 10, 8), BorderThickness = new Thickness(.7),
             BlurRadius = 24, TintOpacity = 1, HighlightOpacity = 0, Margin = new Thickness(0, 0, 0, 12) };
         strip.SetResourceReference(Border.BackgroundProperty, "GlassPresentationFill");
         strip.SetResourceReference(Border.BorderBrushProperty, "GlassPresentationEdge");
@@ -94,12 +106,13 @@ internal sealed class GlassSchematicPreview : Grid, IDisposable
 
         // Stage: the model on a soft vignette, with the hint and layer controls floating over it.
         _body.ColumnDefinitions.Add(new ColumnDefinition());
-        var vignette = new Border { IsHitTestVisible = false, CornerRadius = new CornerRadius(StageRadius - StageRim) };
+        double stageRadius = CardRadius(StageRadius);
+        var vignette = new Border { IsHitTestVisible = false, CornerRadius = new CornerRadius(stageRadius - StageRim) };
         vignette.SetResourceReference(Border.BackgroundProperty, "GlassPresentationField");
         _scene.Children.Add(vignette);
         _scene.Children.Add(_viewport);
         // Clip the scene inside the surface's rim so zooming never covers its rounded corners.
-        var clip = new RectangleGeometry { RadiusX = StageRadius - StageRim, RadiusY = StageRadius - StageRim };
+        var clip = new RectangleGeometry { RadiusX = stageRadius - StageRim, RadiusY = stageRadius - StageRim };
         _stage.Clip = clip;
         _stage.SizeChanged += (_, args) => clip.Rect = new Rect(args.NewSize);
         _stage.Children.Add(_scene);
@@ -111,7 +124,7 @@ internal sealed class GlassSchematicPreview : Grid, IDisposable
         _toolbar.Children.Add(_commandBar);
         _overlays.Children.Add(_toolbar);
         _stage.Children.Add(_overlays);
-        var stageCard = new GlassSurface { Child = _stage, CornerRadius = new CornerRadius(StageRadius), BorderThickness = new Thickness(StageRim), BlurRadius = 24,
+        var stageCard = new GlassSurface { Child = _stage, CornerRadius = new CornerRadius(stageRadius), BorderThickness = new Thickness(StageRim), BlurRadius = 24,
             TintOpacity = 1, HighlightOpacity = 0, Padding = new Thickness(0), MinHeight = 380 };
         stageCard.SetResourceReference(Border.BackgroundProperty, "GlassPresentationFill");
         stageCard.SetResourceReference(Border.BorderBrushProperty, "GlassPresentationEdge");
@@ -131,7 +144,7 @@ internal sealed class GlassSchematicPreview : Grid, IDisposable
             LayoutUpdated += OnOverlayLayout;
             if (_started || _disposed) return;
             _started = true;
-            await LoadAsync(instance, entry);
+            await LoadAsync(load);
         };
         Unloaded += (_, _) => {
             LayoutUpdated -= OnOverlayLayout;
@@ -152,6 +165,16 @@ internal sealed class GlassSchematicPreview : Grid, IDisposable
         Content = text, Style = _resources.Style("GlassPresentationButton"), MinWidth = 76
     };
 
+    private double CardRadius(double workbench) => _corners?.Card ?? workbench;
+    private double ControlRadius(double workbench) => _corners?.Control ?? workbench;
+
+    private Border Chip(string text, bool accent = false)
+    {
+        Border chip = GlassHeroCard.Chip(text, accent);
+        chip.CornerRadius = new CornerRadius(ControlRadius(chip.CornerRadius.TopLeft));
+        return chip;
+    }
+
     private Button RoundButton(string glyph, string name, Action click)
     {
         var path = new Path { Data = Geometry.Parse(glyph), Width = 14, Height = 14, Stretch = Stretch.Uniform, StrokeThickness = 2,
@@ -164,15 +187,15 @@ internal sealed class GlassSchematicPreview : Grid, IDisposable
         return button;
     }
 
-    private async System.Threading.Tasks.Task LoadAsync(ModMinecraft.McInstance instance, InstanceResourceEntry entry)
+    private async System.Threading.Tasks.Task LoadAsync(Func<CancellationToken, Task<SchematicSession>> load)
     {
         var token = _cancel.Token;
         SchematicSession? staged = null;
         _loading.IsActive = true;
         try {
-            staged = await LauncherSchematicApplication.PreviewAsync(instance, entry, token);
+            staged = await load(token);
             token.ThrowIfCancellationRequested();
-            if (staged.Metadata.EnclosingSize is { } size) _chips.Children.Add(GlassHeroCard.Chip(size));
+            if (staged.Metadata.EnclosingSize is { } size) _chips.Children.Add(Chip(size));
             if (staged.Textures is { } textures) {
                 _status.Text = "正在生成 3D 预览……";
                 var viewer = new SchematicViewer3D(textures, MotionPreferences.AllowsAnimation);
@@ -306,7 +329,7 @@ internal sealed class GlassSchematicPreview : Grid, IDisposable
 
     private Grid SceneOverlay(UIElement content, Thickness padding)
     {
-        var surface = new Border { Child = content, CornerRadius = new CornerRadius(LayerBarRadius), Padding = padding,
+        var surface = new Border { Child = content, CornerRadius = new CornerRadius(ControlRadius(LayerBarRadius)), Padding = padding,
             BorderThickness = new Thickness(StageRim) };
         surface.SetResourceReference(Border.BackgroundProperty, "GlassPresentationPopup");
         surface.SetResourceReference(Border.BorderBrushProperty, "GlassPresentationDockEdge");
@@ -326,7 +349,7 @@ internal sealed class GlassSchematicPreview : Grid, IDisposable
             bool wasFrosted = frost.Visibility == Visibility.Visible;
             if (source is not null && bar.IsVisible && GlassMaterial.AllowsTransparency(bar) &&
                 ReferenceEquals(PresentationSource.FromVisual(bar), source))
-                frost.UpdateBackdrop(bar, _scene, _scene, LayerBarRadius);
+                frost.UpdateBackdrop(bar, _scene, _scene, ControlRadius(LayerBarRadius));
             else
                 frost.ClearBackdrop();
             bool frosted = frost.Visibility == Visibility.Visible;
@@ -479,9 +502,9 @@ internal sealed class GlassSchematicPreview : Grid, IDisposable
         }
     }
 
-    private static GlassSurface StatisticsCard(DockPanel content, Thickness margin, string fill)
+    private GlassSurface StatisticsCard(DockPanel content, Thickness margin, string fill)
     {
-        var stats = new GlassSurface { Child = content, CornerRadius = new CornerRadius(16), Padding = new Thickness(14, 14, 10, 10), BorderThickness = new Thickness(.7),
+        var stats = new GlassSurface { Child = content, CornerRadius = new CornerRadius(CardRadius(16)), Padding = new Thickness(14, 14, 10, 10), BorderThickness = new Thickness(.7),
             BlurRadius = 24, TintOpacity = 1, HighlightOpacity = 0, Margin = margin };
         stats.SetResourceReference(Border.BackgroundProperty, fill);
         stats.SetResourceReference(Border.BorderBrushProperty, "GlassPresentationEdge");
@@ -508,7 +531,7 @@ internal sealed class GlassSchematicPreview : Grid, IDisposable
             TextWrapping = TextWrapping.Wrap, FontSize = 12.5, LineHeight = 18
         };
         text.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationDangerText");
-        var notice = new Border { Child = text, CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(.7),
+        var notice = new Border { Child = text, CornerRadius = new CornerRadius(ControlRadius(8)), BorderThickness = new Thickness(.7),
             Padding = new Thickness(10, 7, 10, 7), Margin = new Thickness(0, 0, 0, 8) };
         notice.SetResourceReference(Border.BackgroundProperty, "GlassPresentationDangerFill");
         notice.SetResourceReference(Border.BorderBrushProperty, "GlassPresentationDangerEdge");
@@ -522,7 +545,7 @@ internal sealed class GlassSchematicPreview : Grid, IDisposable
         number.FontWeight = FontWeights.SemiBold;
         number.TextWrapping = TextWrapping.NoWrap;
         var label = _resources.Note(caption, 12);
-        var tile = new Border { Child = new StackPanel { Children = { number, label } }, CornerRadius = new CornerRadius(10), Padding = new Thickness(12, 8, 12, 8),
+        var tile = new Border { Child = new StackPanel { Children = { number, label } }, CornerRadius = new CornerRadius(ControlRadius(10)), Padding = new Thickness(12, 8, 12, 8),
             Margin = new Thickness(0, 0, 8, 0) };
         tile.SetResourceReference(Border.BackgroundProperty, "GlassPresentationField");
         return tile;

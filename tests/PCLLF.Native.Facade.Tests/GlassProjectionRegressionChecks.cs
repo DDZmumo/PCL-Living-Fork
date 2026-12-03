@@ -114,6 +114,22 @@ internal static class GlassProjectionRegressionChecks
             VisualAssetChecks.Pump(() => !search.Snapshot.Loading, "the actual pager returns to the cached first page");
             Native.Check(search.Snapshot.Page == 0 && search.Snapshot.Results.Count == size && workers.Count == 2 && next.IsEnabled && !previous.IsEnabled,
                 "The real pager did not reuse the cached first page after the Previous click.");
+
+            var input = (TextBox)Native.Get(page, "_query")!;
+            var field = (GlassSearchField)input.Parent;
+            var source = (ComboBox)Native.Get(page, "_source")!;
+            source.SelectedIndex = 2; // Modrinth
+            input.Text = "pager fixture";
+            Button ActionButton(string name) => Tree(field).OfType<Button>().Single(button => AutomationProperties.GetName(button) == name);
+            ActionButton("搜索").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            VisualAssetChecks.Pump(() => !search.Snapshot.Loading, "resource search button finishes the new query");
+            Native.Check(search.Snapshot.Request is { SearchText: "pager fixture", Sources: ResourcePlatforms.Modrinth } &&
+                search.Snapshot.Results.Count == size, "The download Search button did not submit the current keyword and source.");
+            ActionButton("清空搜索").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            VisualAssetChecks.Pump(() => !search.Snapshot.Loading, "resource clear button finishes the empty query");
+            Native.Check(input.Text.Length == 0 && search.Snapshot.Page == 0 &&
+                search.Snapshot.Request is { SearchText: "", Sources: ResourcePlatforms.Modrinth } && search.Snapshot.Results.Count == size,
+                "Clearing the download search did not refresh results with its source filter intact.");
         }
         finally
         {
@@ -121,6 +137,29 @@ internal static class GlassProjectionRegressionChecks
             try { foreach (Thread worker in workers) Native.Check(worker.Join(8000), "A fixture provider did not exit."); }
             finally { host.Request = original; }
         }
+    }
+
+    internal static void ResourceFilterDefaults(FixtureEnvironment environment)
+    {
+        foreach (var category in new ResourceBrowserCategory?[] { ResourceBrowserCatalog.Categories[0], null })
+        {
+            using var page = new GlassResourceBrowserPage(null!, category);
+            page.Open(category, null, loadData: false);
+            var filters = (GlassSurface)Native.Get(page, "_filterPlate")!;
+            var filterButton = Tree(page).OfType<Button>().Single(button => button.Name == "ResourceFilterButton");
+            Native.Check(filters.Visibility == Visibility.Collapsed && filters.Height == 0,
+                "The resource filter settings must be closed on entry.");
+            filterButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Native.Check(filters.Visibility == Visibility.Visible && filters.Opacity == 1 && filters.Height > 0,
+                "The filter button must open the settings.");
+            page.Leave();
+            page.Open(category, null, loadData: false);
+            Native.Check(filters.Visibility == Visibility.Visible && filters.Opacity == 1,
+                "Returning to the same resource list must respect its filter toggle.");
+            filterButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Native.Check(filters.Visibility == Visibility.Collapsed, "The filter button must also close the settings.");
+        }
+        environment.AssertNoForbiddenIo();
     }
 
     private static void ResourceBackdrop()

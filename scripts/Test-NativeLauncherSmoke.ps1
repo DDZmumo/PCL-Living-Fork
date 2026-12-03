@@ -38,9 +38,9 @@ if(-not $EvidenceRoot.StartsWith($WorkspaceRoot+'\',[StringComparison]::OrdinalI
 $ExecutablePath=[IO.Path]::GetFullPath($ExecutablePath)
 $id=[Guid]::NewGuid().ToString('N');$fixture=Join-Path $EvidenceRoot ('NativeSmoke-'+$id)
 $install=Join-Path $fixture 'Install with spaces';$differentCwd=Join-Path $fixture 'Different cwd';$cache=Join-Path $fixture 'Cache'
-$installed=Join-Path $install 'LivingPCL Native Smoke.exe';$log=Join-Path $install 'PCL/Log1.txt';$marker='__PclLfNativeSmokeOwner'
+$installed=Join-Path $install 'LivingPCL Native Smoke.exe';$log=Join-Path $install 'PCL/LF_log1.txt';$marker='__PclLfNativeSmokeOwner'
 $ownedRegistry=[Collections.Generic.List[string]]::new();$ownedAppData=$null;$nativeProcess=$null;$ownProcessStopped=$true
-$accountSentinels=@();$startupSeed='native-smoke-seed-'+$id;$startupMutexObserver=$null
+$accountSentinels=@();$startupSeed='native-smoke-seed-'+$id;$startupMutexObserver=$null;$originalMutexOwner=$null
 if($ExerciseInteraction){$script:interactionObserver=$null;$script:interactionObserverStopped=$true}
 $evidence=[ordered]@{Result='pending';Scope='Actual product native cold start/WM_CLOSE/reopen, not complete functional regression';FixtureId=$id;InputExe=$ExecutablePath;MainProject=[IO.Path]::GetFullPath($NativeProjectPath);Runs=@();ForcedCleanup=$false;CleanupErrors=@();UserInteractive=[Environment]::UserInteractive;ObserverSessionId=[Diagnostics.Process]::GetCurrentProcess().SessionId}
 $evidence.StartupContracts=[ordered]@{ImportOrdering='pending';V2Preservation='pending';Accounts=[ordered]@{Count=0;CheckedPhases=@();CryptoSubject='Exact embedded Core/Shared only; no Main/App/WPF is loaded by the generator.'}}
@@ -234,10 +234,10 @@ try{
  if([string]::IsNullOrEmpty($appData) -or -not [IO.Path]::IsPathRooted($appData)){Pending 'Actual Windows profile AppData path is unavailable.'}
  foreach($directory in @((Join-Path $appData 'PCL'),(Join-Path $appData '.minecraft'))){if([IO.Directory]::Exists($directory) -or [IO.File]::Exists($directory)){Pending ('Pre-existing user/game path: '+$directory)}}
  $osDrive=@([Environment]::GetLogicalDrives()|Where-Object {[IO.Directory]::Exists($_)})[0]
- $globalTaskTemp=Join-Path $osDrive 'ProgramData/PCL/TaskTemp'
- if([IO.Directory]::Exists($globalTaskTemp) -or [IO.File]::Exists($globalTaskTemp)){Pending 'Original startup clears ProgramData/PCL/TaskTemp; this is not a pristine disposable machine.'}
- $mutexNames=@('PCL_SingletonMutex','LivingPCL_SingletonMutex')
- foreach($name in $mutexNames){if(Existing-Mutex $name){Pending ('Existing launcher lock: '+$name)}}
+ $globalTaskTemp=Join-Path $osDrive 'ProgramData/PCL-LF/TaskTemp'
+ if([IO.Directory]::Exists($globalTaskTemp) -or [IO.File]::Exists($globalTaskTemp)){Pending 'LF startup clears ProgramData/PCL-LF/TaskTemp; this is not a pristine disposable machine.'}
+ $mutexNames=@('LivingPCL_SingletonMutex')
+ foreach($name in @('PCL_SingletonMutex')+$mutexNames){if(Existing-Mutex $name){Pending ('Existing launcher lock: '+$name)}}
  foreach($keyName in @('Software\PCL','Software\PCLDebug','Software\PCL Living Fork')){
   $node=[Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($keyName)
   try{if($node.ValueCount -ne 0 -or $node.SubKeyCount -ne 0){Pending 'Profile store appeared concurrently; refusing to modify it.'};$node.SetValue($marker,$id,[Microsoft.Win32.RegistryValueKind]::String);$ownedRegistry.Add($keyName)}finally{$node.Dispose()}
@@ -246,12 +246,19 @@ try{
  try{$node.SetValue('Identify',$startupSeed,[Microsoft.Win32.RegistryValueKind]::String);$node.SetValue('SystemSystemCache',$cache+'\',[Microsoft.Win32.RegistryValueKind]::String);$node.SetValue('LaunchFolders','Smoke Fixture>'+[IO.Path]::Combine($install,'.minecraft')+'\',[Microsoft.Win32.RegistryValueKind]::String)}finally{$node.Dispose()}
  $node=[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\PCLDebug',$true)
  try{$node.SetValue('SystemEulaVersion','2',[Microsoft.Win32.RegistryValueKind]::String);$node.SetValue('ToolDownloadThread','9',[Microsoft.Win32.RegistryValueKind]::String)}finally{$node.Dispose()}
+ # The startup probe models a returning user who has already skipped the guide.
+ $node=Open-OwnedRegistry 'Software\PCL Living Fork' $true
+ try{$node.SetValue('UiOnboardingStep','7',[Microsoft.Win32.RegistryValueKind]::String)}finally{$node.Dispose()}
  # A synthetic already-accepted local test state, not a click accepting terms.
  # Only valid synthetic LF account ciphertext is seeded below; LoginType is Legacy.
  # No real account token/profile is read or used, and no authentication is requested.
  $ownedAppData=Join-Path $appData 'PCL';[IO.Directory]::CreateDirectory($ownedAppData)|Out-Null;[IO.File]::WriteAllText((Join-Path $ownedAppData $marker),$id)
  [IO.Directory]::CreateDirectory((Join-Path $install '.minecraft/versions'))|Out-Null
  [IO.Directory]::CreateDirectory((Join-Path $install 'PCL'))|Out-Null
+ $originalLog=Join-Path $install 'PCL/Log1.txt';[IO.File]::WriteAllText($originalLog,$id)
+ $originalCacheSentinel=Join-Path $cache 'TaskTemp/original.sentinel'
+ [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($originalCacheSentinel))|Out-Null
+ [IO.File]::WriteAllText($originalCacheSentinel,$id)
  $initialTheme=if($ExerciseInteraction){"UiLauncherColorMode:0`r`n"}else{''}
  [IO.File]::WriteAllText((Join-Path $install 'PCL/Setup.ini'),('NativeSmokeSentinel:'+$id+"`r`nLaunchFolderSelect:"+(Join-Path $install '.minecraft')+"\`r`nUiLauncherLogo:False`r`nUiCustomType:0`r`nLivingModpackMode:False`r`nToolLauncherUpdateSource:0`r`nToolLauncherUpdateChannel:0`r`n"+$initialTheme),[Text.UTF8Encoding]::new($false))
  $gameSentinel=Join-Path $install '.minecraft/NativeSmoke.sentinel';[IO.File]::WriteAllText($gameSentinel,$id)
@@ -290,6 +297,9 @@ try{
  Assert-StartupAccounts 'after-safe-utility'
  $startupMutexObserver.Dispose();$startupMutexObserver=$null
  foreach($name in $mutexNames){Check-Mutex $name $false}
+ $created=$false
+ $originalMutexOwner=[Threading.Mutex]::new($true,'PCL_SingletonMutex',[ref]$created)
+ if(-not $created){$originalMutexOwner.Dispose();$originalMutexOwner=$null;Pending 'The original mutex appeared before the coexistence probe.'}
  $previousLogHash=$null
  foreach($pass in @(1,2)){
   $run=[ordered]@{Pass=$pass;ActualExe=$installed;WorkingDirectory=$differentCwd;NormalExit=$false;ExpectedInformationNoticeVisible=$false};$evidence.Runs+=,$run
@@ -328,7 +338,7 @@ try{
   $run.SyntheticPreferenceImportObserved=$true
   if($ExerciseInteraction){Invoke-OwnedInteraction $pass $mainWindow;Assert-StartupAccounts ('after-interaction-'+$pass) $true}
   $run.Screenshot=[PclLfNativeSmoke.Win32]::CaptureOwnWindow($mainWindow.Handle,(Join-Path $fixture ('main-'+$pass+'.png')))
-  if($pass -eq 2){$rotated=Join-Path $install 'PCL/Log2.txt';if(-not [IO.File]::Exists($rotated) -or (Hash-OwnedFile $rotated) -cne $previousLogHash){throw 'Reopen did not preserve original LF log rotation.'}}
+  if($pass -eq 2){$rotated=Join-Path $install 'PCL/LF_log2.txt';if(-not [IO.File]::Exists($rotated) -or (Hash-OwnedFile $rotated) -cne $previousLogHash){throw 'Reopen did not preserve LF log rotation.'}}
   $closeWatch=[Diagnostics.Stopwatch]::StartNew();$closeBudget=$CloseTimeoutSeconds*1000
   if(-not [PclLfNativeSmoke.Win32]::PostClose($mainWindow.Handle)){throw 'Actual selected Main HWND did not accept WM_CLOSE.'}
   $closeRemaining=[Math]::Max(0,$closeBudget-[int]$closeWatch.ElapsedMilliseconds)
@@ -347,7 +357,8 @@ try{
   if(-not $release.Succeeded){throw ('Actual owned EXE failed exclusive ReadWrite/FileShare.None release within close deadline: '+$release.ErrorType+'; Win32='+$release.LastWin32Error+'; HResult='+$release.LastHResult+'; '+$release.Error)}
   Assert-StartupAccounts ('normal-close-'+$pass) $true;$run.AuthoritativeAccountsPreservedAfterClose=$true
   if([IO.File]::ReadAllText($gameSentinel) -cne $id -or -not [IO.File]::ReadAllText((Join-Path $install 'PCL/Setup.ini')).Contains('NativeSmokeSentinel:'+$id)){throw 'Actual startup/close lost fixture settings/game sentinel.'}
-  $updateFolder=Join-Path $install 'PCL/Updates';if([IO.Directory]::Exists($updateFolder) -and @([IO.Directory]::EnumerateFiles($updateFolder,'*.exe',[IO.SearchOption]::AllDirectories)).Count -gt 0){throw 'An update payload appeared without any acceptance action.'}
+  if([IO.File]::ReadAllText($originalLog) -cne $id -or [IO.File]::ReadAllText($originalCacheSentinel) -cne $id){throw 'LF touched the original launcher log or task cache fixture.'}
+  $updateFolder=Join-Path $install 'PCL/LF_Updates';if([IO.Directory]::Exists($updateFolder) -and @([IO.Directory]::EnumerateFiles($updateFolder,'*.exe',[IO.SearchOption]::AllDirectories)).Count -gt 0){throw 'An update payload appeared without any acceptance action.'}
   Copy-Item -LiteralPath $log -Destination (Join-Path $fixture ('startup-'+$pass+'.log'))
   $previousLogHash=Hash-OwnedFile $log
  }
@@ -368,6 +379,7 @@ finally{
   if($ownProcessStopped -and (-not $ExerciseInteraction -or $interactionObserverStopped)){try{$startupMutexObserver.Dispose();$startupMutexObserver=$null}catch{$evidence.CleanupErrors+=('Owned startup mutex/HWND cleanup: '+$_.Exception.Message)}}
   else{$evidence.CleanupErrors+='Startup mutex/HWND context retained because owned process stop was not proved.'}
  }
+ if($null -ne $originalMutexOwner){try{$originalMutexOwner.ReleaseMutex()}finally{$originalMutexOwner.Dispose()}}
  # Delete only initially absent stores owned by this fixture marker. Never back
  # up/read/restore a real user's profile or delete an unmarked changed store.
  if($ownProcessStopped -and (-not $ExerciseInteraction -or $interactionObserverStopped)){foreach($keyName in $ownedRegistry){try{$node=[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey($keyName,$false);$matches=$false;try{$matches=$null -ne $node -and $node.GetValue($marker) -ceq $id}finally{if($null -ne $node){$node.Dispose()}};if($matches){[Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree($keyName)}else{$evidence.CleanupErrors+=('Registry owner marker changed: '+$keyName)}}catch{$evidence.CleanupErrors+=('Registry cleanup: '+$keyName+' / '+$_.Exception.Message)}}

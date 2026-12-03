@@ -68,7 +68,53 @@ internal static class ResourceUpdateChecks
         MapInstallSourceChecks.Complete("update");environment.AssertNoForbiddenIo();
         Console.WriteLine("PASS native resource-updates: real Main MR/CF matching, direct replacement without recycle copies, error/cancel/stale filename preservation; injected transport only, no HTTP.");
         ModUpdateWithNewRequiredDependency(scope.Root);
+        ModUpdateRollsBack(scope.Root);
         LocalModSortChecks.Run(environment);
+    }
+
+    private static void ModUpdateRollsBack(string root)
+    {
+        string fixture = Path.Combine(root, "mod-update-rollback");
+        string mods = Path.Combine(fixture, "game", "mods");
+        Directory.CreateDirectory(mods);
+        string first = Path.Combine(mods, "provider-1.jar");
+        string second = Path.Combine(mods, "sample-disabled.jar.disabled");
+        ModJar(first, "provider", "1");
+        ModJar(second, "sample", "1");
+        string firstHash = Hash(first), secondHash = Hash(second);
+        var plan = new LegacyLocalModFiles<LocalResourceFile, ResourceProject, ResourceVersion, ModNet.NetFile>(
+            [Entry(first, "provider-1.jar", "provider-2.jar"), Entry(second, "sample-disabled.jar", "sample-enabled.jar")],
+            () => fixture, (version, path) => new ModNet.NetFile(version.DownloadUrls, path));
+        try {
+            string firstDownload = plan.Files[0].LocalPath;
+            string secondDownload = plan.Files[1].LocalPath;
+            Directory.CreateDirectory(Path.GetDirectoryName(firstDownload)!);
+            ModJar(firstDownload, "provider", "2");
+            ModJar(secondDownload, "sample", "2");
+            Native.Check(Path.GetFileName(secondDownload) == "sample-enabled.jar.disabled",
+                "A changed filename token also replaced the disabled marker.");
+            using (File.Open(second, FileMode.Open, FileAccess.Read, FileShare.Read)) {
+                Native.Check(Rejected(() => plan.Replace(() => { }, () => { }, CancellationToken.None)) is IOException,
+                    "The locked second mod did not stop the transaction.");
+            }
+            Native.Check(Hash(first) == firstHash && Hash(second) == secondHash &&
+                Directory.GetFiles(mods).Length == 2 && Directory.GetDirectories(mods).Length == 0 &&
+                plan.FinishedFileNames.Count == 0,
+                "A failed batch did not restore the first mod or clean its temporary copies.");
+
+            Exception altered = Rejected(() => plan.Replace(() => { },
+                () => File.AppendAllText(firstDownload, "changed after dependency check"), CancellationToken.None));
+            Native.Check(altered is IOException && altered.Message.Contains("下载文件发生变化", StringComparison.Ordinal) &&
+                Hash(first) == firstHash && Hash(second) == secondHash &&
+                Directory.GetFiles(mods).Length == 2 && Directory.GetDirectories(mods).Length == 0,
+                "A staged candidate changed after inspection and reached the installed files.");
+        } finally { plan.Clean(); }
+        Console.WriteLine("PASS native Mod update transaction: disabled suffix preserved, a locked second mod rolls back the batch, and changed checked downloads cannot replace originals.");
+
+        static LocalResourceFile Entry(string path, string oldName, string newName) => new(path) {
+            ProjectVersion = new ResourceVersion { FileName = oldName },
+            UpdateFile = new ResourceVersion { FileName = newName, DownloadUrls = ["https://cdn.modrinth.com/data/fixture/version.jar"] }
+        };
     }
 
     private static void ModUpdateWithNewRequiredDependency(string root)
@@ -117,7 +163,7 @@ internal static class ResourceUpdateChecks
             Native.Set(host, "RibbleDownloadButton", new Action(() => { }));
             Native.Set(host, "Background", new Action<Action, string, ThreadPriority>((_, _, _) => { }));
             Native.Set(host, "Message", new Func<string, string, string, string, bool, int>((body, title, _, _, _) => {
-                Native.Check(title is "Mod 更新需要前置" or "核对新版必需前置", "A blocked update did not show its dependency dialog.");
+                Native.Check(title is "Mod 更新需要核对" or "核对新版必需前置", "A blocked update did not show its dependency dialog.");
                 dialogue = body;
                 return 1;
             }));
@@ -172,6 +218,67 @@ internal static class ResourceUpdateChecks
             Native.Check(Rejected(() => replace!(CancellationToken.None)) is OperationCanceledException && captures == 1 &&
                 dialogue?.Contains("compixel", StringComparison.Ordinal) == true && !dialogue.Contains("already_missing", StringComparison.Ordinal),
                 "An incomplete inventory must prompt for the changed declaration only and allow canceling before history capture.");
+
+            // The pack is recognized from its imported source markers with launcher-wide pack mode off.
+            File.WriteAllText(Path.Combine(owner.PathVersion, "modrinth.index.json"), "{}");
+            dialogue = null;
+            Exception packFailure = Rejected(() => replace!(CancellationToken.None));
+            Native.Check(packFailure is IOException && packFailure.Message.Contains("整合包", StringComparison.Ordinal) &&
+                packFailure.Message.Contains("compixel", StringComparison.Ordinal) &&
+                !packFailure.Message.Contains("already_missing", StringComparison.Ordinal) &&
+                captures == 1 && dialogue is null && Hash(old) == originalHash,
+                "A pack update must fail closed for the new prerequisite and stay silent about the original combination.");
+            ModJar(enabled, "compixel", "0.1.18");
+            Native.Check(ReferenceEquals(Rejected(() => replace!(CancellationToken.None)), reachedCapture) && captures == 2,
+                "An unchanged issue or unreadable mod in the original pack should not block a compatible update.");
+
+            string peer = Path.Combine(mods, "peer.jar");
+            ModJar(peer, "peer", "1.0", """
+                [[dependencies.peer]]
+                modId="beyonddimensions"
+                type="required"
+                versionRange="[0.7,0.8)"
+                side="BOTH"
+                """);
+            var context = ModDependencyInspector.ContextForInstance(owner);
+            var changes = new Dictionary<string, string> { [old] = candidate };
+            var reverse = ModDependencyInspector.CheckPackUpdate(mods, context, changes, CancellationToken.None);
+            Native.Check(reverse.Count == 1 && reverse[0].Confirmed && reverse[0].Message.Contains("peer", StringComparison.Ordinal),
+                "A mod update must detect an existing pack mod's reverse version constraint.");
+            string upgradedPeer = Path.Combine(fixture, "peer-2.jar");
+            ModJar(upgradedPeer, "peer", "2.0", """
+                [[dependencies.peer]]
+                modId="beyonddimensions"
+                type="required"
+                versionRange="[0.8,0.9)"
+                side="BOTH"
+                """);
+            changes.Add(peer, upgradedPeer);
+            Native.Check(ModDependencyInspector.CheckPackUpdate(mods, context, changes, CancellationToken.None).Count == 0,
+                "Compatible coordinated updates must be evaluated together.");
+            string conflictingPeer = Path.Combine(fixture, "peer-conflict.jar");
+            ModJar(conflictingPeer, "peer", "3.0", """
+                [[dependencies.peer]]
+                modId="compixel"
+                type="incompatible"
+                versionRange="*"
+                side="BOTH"
+                """);
+            changes[peer] = conflictingPeer;
+            Native.Check(ModDependencyInspector.CheckPackUpdate(mods, context, changes, CancellationToken.None)
+                .Any(finding => finding.Confirmed && finding.Message.Contains("已声明不兼容", StringComparison.Ordinal)),
+                "The pack checker accepted a newly declared incompatibility.");
+            string duplicate = Path.Combine(fixture, "duplicate.jar");
+            ModJar(duplicate, "compixel", "0.1.18");
+            changes[peer] = duplicate;
+            Native.Check(ModDependencyInspector.CheckPackUpdate(mods, context, changes, CancellationToken.None)
+                .Any(finding => finding.Confirmed && finding.Message.Contains("重复模组 ID", StringComparison.Ordinal)),
+                "The pack checker accepted a new duplicate mod ID.");
+            File.WriteAllText(duplicate, "Unreadable staged archive");
+            Native.Check(ModDependencyInspector.CheckPackUpdate(mods, context, changes, CancellationToken.None)
+                .Any(finding => finding.Message.Contains("无法完整核对新版模组", StringComparison.Ordinal)),
+                "The pack checker accepted a new archive whose metadata could not be read.");
+            Console.WriteLine("PASS pack mod updates: baseline findings stay silent, new reverse constraints and duplicate IDs block, and coordinated candidates are checked together.");
             Console.WriteLine("PASS native Mod update: new missing, disabled and out-of-range NeoForge prerequisites are blocked before replacement, with an actionable dialog. Compatible files and unrelated baseline issues preserve the update path.");
         } finally {
             LauncherInstanceContext.Instance = previousInstance;

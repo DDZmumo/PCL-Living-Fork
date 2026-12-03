@@ -14,15 +14,17 @@ using ThrottleDebounce;
 namespace PCLCS;
 
 public static partial class LegacyBaseOperations {
-    public static string CachePath(Func<string?> readCache) => PathUtils.AddSlashSuffix(
-        (string.IsNullOrEmpty(readCache()) ? Path.GetTempPath() + @"PCL\" : readCache()!).Replace("/", @"\"));
+    public static string CachePath(Func<string?> readCache) => LauncherRuntimePaths.TempFolder(readCache());
 
     // Keep every original branch read: these values can be backed by mutable legacy fields.
     public static string PurePath(Func<string> tempPath, Func<string> osDrive) {
-        if (Paths.Base.IsAsciiOnly()) return Paths.Base + @"PCL\";
-        if (Paths.AppDataThenName.IsAsciiOnly()) return Paths.AppDataThenName;
-        if (tempPath().IsAsciiOnly()) return tempPath();
-        return osDrive() + @"ProgramData\PCL\";
+        string portable = LauncherRuntimePaths.PortableFolder(Paths.Base);
+        if (portable.IsAsciiOnly()) return PathUtils.AddSlashSuffix(portable);
+        string roaming = LauncherRuntimePaths.RoamingFolder;
+        if (roaming.IsAsciiOnly()) return PathUtils.AddSlashSuffix(roaming);
+        string temp = tempPath();
+        if (temp.IsAsciiOnly()) return temp;
+        return PathUtils.AddSlashSuffix(LauncherRuntimePaths.SystemFolder(osDrive()));
     }
     public static double Val(object? value) {
         if (value is null) return 0;

@@ -122,10 +122,16 @@ internal sealed class GlassLauncherUpdatePage : ContentControl, IDisposable
         private readonly StackPanel _actions = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 22, 0, 0) };
         private readonly Button _check, _install;
 
+        // ---- Idle backdrops: circuits, pulses, stars and dust under the hero; stars and dust under the notes ----
+        private readonly UpdateAmbience _heroAmbience = new() { AllowsMotion = () => MotionPreferences.AllowsAnimation, Margin = new Thickness(-24, -20, -24, -22) };
+        private readonly UpdateAmbience _notesAmbience = new() { AllowsMotion = () => MotionPreferences.AllowsAnimation, Circuits = false, Density = .55, Margin = new Thickness(-24, -20, -24, -22) };
+
         // ---- Notes ----
         private readonly FrameworkElement _notesCard;
         private readonly TranslateTransform _notesRise = new();
-        private readonly TextBlock _notesTitle, _notes;
+        private readonly TextBlock _notesTitle, _notesMore;
+        private readonly StackPanel _notesList = new() { Margin = new Thickness(16, 0, 0, 0) };
+        private readonly WrapPanel _notesMeta = new() { Margin = new Thickness(0, 8, 0, 0) };
         private readonly Button _fullNotes;
 
         // ---- Settings and history ----
@@ -168,31 +174,9 @@ internal sealed class GlassLauncherUpdatePage : ContentControl, IDisposable
             Root = new ScrollViewer { Content = _stack, Style = owner.StyleOf("GlassPresentationScrollViewer"), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
             SmoothScroll.SetIsEnabled(Root, true);
             GlassPageLayout.AlignSettingsColumn(_stack, Root);
-            _searchInput = new TextBox { Style = owner.StyleOf("GlassPresentationSearchBox") };
-            AutomationProperties.SetName(_searchInput, "搜索版本");
-            var searchHint = owner.PlainText("搜索版本");
-            searchHint.Margin = new Thickness(32, 0, 0, 0);
-            searchHint.IsHitTestVisible = false;
-            searchHint.VerticalAlignment = VerticalAlignment.Center;
-            searchHint.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationSecondary");
-            GlassPageResources.BindTextPlaceholder(_searchInput, searchHint);
-            var searchIcon = new Path { Data = Geometry.Parse("M9.5,15 A5.5,5.5 0 1 1 9.5,4 A5.5,5.5 0 0 1 9.5,15 M13.5,13.5 L19,19"),
-                Width = 14, Height = 14, Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Left,
-                VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), StrokeThickness = 1.6, IsHitTestVisible = false };
-            searchIcon.SetResourceReference(Shape.StrokeProperty, "GlassPresentationSecondary");
-            var clearIcon = new Path { Data = Geometry.Parse("M2,2 L12,12 M2,12 L12,2"), Width = 11, Height = 11,
-                Stretch = Stretch.Uniform, StrokeThickness = 1.5 };
-            clearIcon.SetResourceReference(Shape.StrokeProperty, "GlassPresentationSecondary");
-            var clearSearch = new Button { Content = clearIcon, Style = owner.StyleOf("GlassPresentationRowButton"),
-                Width = 28, Height = 28, MinWidth = 0, MinHeight = 0, Padding = new Thickness(0), Visibility = Visibility.Collapsed,
-                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, ToolTip = "清空搜索" };
-            AutomationProperties.SetName(clearSearch, "清空搜索");
-            clearSearch.Click += (_, _) => { if (owner.Live(clearSearch)) _searchInput.Clear(); };
-            _searchInput.TextChanged += (_, _) => {
-                clearSearch.Visibility = _searchInput.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-                owner.Refresh();
-            };
-            _search.Content = new Grid { Children = { _searchInput, searchHint, searchIcon, clearSearch } };
+            _searchInput = new TextBox();
+            _search.Content = new GlassSearchField(_searchInput, "搜索版本", owner.Refresh);
+            _searchInput.TextChanged += (_, _) => owner.Refresh();
             _rows.Content = _history;
             _updateSource = UpdatePicker("更新源", "CNB（国内）", "GitHub Releases");
             _updateChannel = UpdatePicker("更新通道", "仅接收正式版", "接收正式版和预发布版");
@@ -282,19 +266,30 @@ internal sealed class GlassLauncherUpdatePage : ContentControl, IDisposable
             hero.Children.Add(_halo); hero.Children.Add(_product); hero.Children.Add(_subtitle); hero.Children.Add(_headline); hero.Children.Add(_detail); hero.Children.Add(_actions); hero.Children.Add(_checkedAt);
             hero.RenderTransformOrigin = new Point(.5, .3);
             hero.RenderTransform = new TransformGroup { Children = { _heroScale, _heroShift } };
-            FrameworkElement heroPlate = Plate(hero, new Thickness(0, 0, 0, 14));
+            // The backdrop spans the whole card (under its padding) behind the hero.
+            FrameworkElement heroPlate = Plate(new Grid { Children = { _heroAmbience, hero } }, new Thickness(0, 0, 0, 14));
 
             // ---------- Notes of the new version ----------
+            // An accent eyebrow over the title, the release's facts as chips, then the notes as a list along an
+            // accent rule: bullets as dotted lines, other lines as small headings.
             var notes = new StackPanel();
-            _notesTitle = owner.PlainText("更新内容"); _notesTitle.FontSize = 16; _notesTitle.FontWeight = FontWeights.SemiBold;
+            var eyebrow = owner.PlainText("新版本"); eyebrow.FontSize = 12; eyebrow.FontWeight = FontWeights.SemiBold;
+            eyebrow.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationAccent");
+            notes.Children.Add(eyebrow);
+            _notesTitle = owner.PlainText("更新内容"); _notesTitle.FontSize = 18; _notesTitle.FontWeight = FontWeights.SemiBold; _notesTitle.Margin = new Thickness(0, 2, 0, 0);
+            _notesTitle.SetResourceReference(TextBlock.FontFamilyProperty, "GlassPresentationDisplayFont");
             notes.Children.Add(_notesTitle);
-            _notes = owner.PlainText(""); _notes.FontSize = 14; _notes.TextWrapping = TextWrapping.Wrap; _notes.LineHeight = 24; _notes.MaxHeight = 24 * 10;
-            _notes.TextTrimming = TextTrimming.CharacterEllipsis; _notes.Margin = new Thickness(0, 12, 0, 0);
-            notes.Children.Add(_notes);
-            _fullNotes = new Button { Content = "查看完整更新说明", Style = owner.StyleOf("GlassPresentationButton"), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 16, 0, 0), Padding = new Thickness(14, 0, 14, 0) };
+            notes.Children.Add(_notesMeta);
+            var rule = new Rectangle { Width = 3, RadiusX = 1.5, RadiusY = 1.5, HorizontalAlignment = HorizontalAlignment.Left, Opacity = .75 };
+            rule.SetResourceReference(Shape.FillProperty, "GlassPresentationAccent");
+            notes.Children.Add(new Grid { Margin = new Thickness(0, 16, 0, 0), Children = { rule, _notesList } });
+            _notesMore = owner.PlainText(""); _notesMore.FontSize = 12; _notesMore.Margin = new Thickness(16, 8, 0, 0);
+            _notesMore.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationSecondary");
+            notes.Children.Add(_notesMore);
+            _fullNotes = new Button { Content = "查看完整更新说明", Style = owner.StyleOf("GlassPresentationButton"), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 18, 0, 0), Padding = new Thickness(14, 0, 14, 0) };
             _fullNotes.Click += (_, _) => { if (owner.Live(_fullNotes)) ShowNotes(); };
             notes.Children.Add(_fullNotes);
-            var notesPlate = Plate(notes, new Thickness(0, 0, 0, 14));
+            var notesPlate = Plate(new Grid { Children = { _notesAmbience, notes } }, new Thickness(0, 0, 0, 14));
             notesPlate.RenderTransformOrigin = new Point(.5, 0);
             notesPlate.RenderTransform = new TransformGroup { Children = { _notesScale, _notesRise } }; notesPlate.Visibility = Visibility.Collapsed;
             _notesCard = notesPlate;
@@ -432,6 +427,8 @@ internal sealed class GlassLauncherUpdatePage : ContentControl, IDisposable
                 State.Development => "开发构建不会自动更新，可在版本历史中选择正式发布",
                 _ => "当前更新通道没有更新的版本",
             };
+            // Pulses run more often while checking, and a little when a new version is waiting.
+            _heroAmbience.Energy = state == State.Checking ? 1 : state == State.Available ? .45 : 0;
             if (_state == state) return;
             bool first = _state is null;
             State? previous = _state;
@@ -565,8 +562,53 @@ internal sealed class GlassLauncherUpdatePage : ContentControl, IDisposable
             string date = release["published_at"]?.ToString() is { Length: >= 10 } published ? " · " + published.Substring(0, 10) : "";
             _newestMeta = "新版本 " + tag + " · " + (preview ? "预发布版" : "正式版") + (size > 0 ? " · " + Size(size) : "") + date;
             _notesTitle.Text = tag + " 更新内容";
-            _notes.Text = Preview(body);
+            _notesMeta.Children.Clear();
+            _notesMeta.Children.Add(Chip(preview ? "预发布版" : "正式版", preview ? "GlassPresentationAccent" : "GlassPresentationSecondary", null, preview ? "GlassPresentationAccent" : "GlassPresentationEdge", first: true));
+            if (size > 0) _notesMeta.Children.Add(Chip(Size(size), "GlassPresentationSecondary", "GlassPresentationTrack", null));
+            if (date.Length > 0) _notesMeta.Children.Add(Chip(date[3..], "GlassPresentationSecondary", "GlassPresentationTrack", null));
+            FillNotes(Preview(body));
             _install.ToolTip = "下载 " + tag + " 并更新启动器";
+        }
+
+        private const int NotesShown = 8;
+
+        // The notes preview as a list: lines that were list items get a small accent dot, the others read as headings.
+        private void FillNotes(string preview)
+        {
+            _notesList.Children.Clear();
+            string[] lines = preview.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+            foreach (string raw in lines.Take(NotesShown))
+            {
+                bool bullet = raw.StartsWith("·", StringComparison.Ordinal);
+                var text = _owner.PlainText(bullet ? raw.TrimStart('·', ' ') : raw);
+                text.FontSize = bullet ? 13.5 : 13; text.TextWrapping = TextWrapping.Wrap; text.LineHeight = 21;
+                if (!bullet) { text.FontWeight = FontWeights.SemiBold; text.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationSecondary"); }
+                var line = new Grid { Margin = new Thickness(0, _notesList.Children.Count == 0 ? 0 : bullet ? 4 : 10, 0, 0) };
+                if (bullet)
+                {
+                    var dot = new Ellipse { Width = 5, Height = 5, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 8, 0, 0) };
+                    dot.SetResourceReference(Shape.FillProperty, "GlassPresentationAccent");
+                    line.Children.Add(dot);
+                    text.Margin = new Thickness(14, 0, 0, 0);
+                }
+                line.Children.Add(text);
+                _notesList.Children.Add(line);
+            }
+            int more = lines.Length - NotesShown;
+            _notesMore.Text = more > 0 ? $"还有 {more} 条，查看完整更新说明" : "";
+            _notesMore.Visibility = more > 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        // A small rounded tag: text colour, optional fill and outline (theme resource keys).
+        private Border Chip(string text, string foreground, string? background, string? outline, bool first = false)
+        {
+            var label = _owner.PlainText(text); label.FontSize = 11; label.FontWeight = FontWeights.SemiBold;
+            label.SetResourceReference(TextBlock.ForegroundProperty, foreground);
+            var chip = new Border { Child = label, CornerRadius = new CornerRadius(9), Padding = new Thickness(8, 1, 8, 2),
+                Margin = new Thickness(first ? 0 : 6, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, BorderThickness = new Thickness(outline is null ? 0 : 1) };
+            if (background is not null) chip.SetResourceReference(Border.BackgroundProperty, background);
+            if (outline is not null) chip.SetResourceReference(Border.BorderBrushProperty, outline);
+            return chip;
         }
 
         private void ShowNotes()
@@ -615,6 +657,9 @@ internal sealed class GlassLauncherUpdatePage : ContentControl, IDisposable
                 Settings.Set("ToolLauncherUpdateAutoCheck", _automatic.IsChecked == true);
         }
 
+        // The history as a timeline: a line runs down the left through one node per version (the installed one a
+        // filled accent node with a halo, versions it can update to an accent ring, the rest small dots); each row
+        // shows the version's mark, its channel and status as chips, and an arrow that leans in under the pointer.
         private void FillHistory()
         {
             var key = (_catalog.DisplayRevision, _searchInput.Text);
@@ -622,35 +667,66 @@ internal sealed class GlassLauncherUpdatePage : ContentControl, IDisposable
             _shownHistory = key;
             _history.Children.Clear();
             if (_catalog.IsChecking) return;
-            foreach (LauncherReleaseEntry release in _catalog.Filter(key.Text))
+            List<LauncherReleaseEntry> releases = _catalog.Filter(key.Text).ToList();
+            ModLauncherUpdate.UpdateChannel channel = ModLauncherUpdate.PreferredUpdateChannel();
+            for (int index = 0; index < releases.Count; index++)
             {
-                var row = new DockPanel { LastChildFill = true };
-                var mark = Mark(release.Version, 32);
-                mark.Margin = new Thickness(2, 0, 14, 0);
+                LauncherReleaseEntry release = releases[index];
+                bool current = release.Release is null;
+                bool newer = !current && release.CanInstall && ModLauncherUpdate.NewerReleaseForChannel(release.Version, ModBase.VersionBaseName, channel);
+                var row = new Grid();
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(28) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                row.ColumnDefinitions.Add(new ColumnDefinition());
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                row.Children.Add(TimelineLane(index == 0, index == releases.Count - 1, current, newer));
+
+                var mark = Mark(release.Version, 30);
+                mark.Margin = new Thickness(6, 0, 14, 0);
                 mark.VerticalAlignment = VerticalAlignment.Center;
-                DockPanel.SetDock(mark, Dock.Left);
+                Grid.SetColumn(mark, 1);
                 row.Children.Add(mark);
 
-                var heading = new DockPanel();
-                string channel = release.IsDevelopment ? "开发版" : release.IsPrerelease ? "预发布版" : "正式版";
-                if (release.Release is null) channel += " · 当前版本";
-                var badge = _owner.PlainText(channel);
-                badge.FontSize = 11.5;
-                badge.VerticalAlignment = VerticalAlignment.Center;
-                badge.Margin = new Thickness(8, 0, 4, 0);
-                badge.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationSecondary");
-                DockPanel.SetDock(badge, Dock.Right);
-                heading.Children.Add(badge);
+                var heading = new StackPanel { Orientation = Orientation.Horizontal };
                 var title = _owner.PlainText(release.Version);
                 title.FontWeight = FontWeights.SemiBold;
                 title.TextWrapping = TextWrapping.NoWrap;
                 title.TextTrimming = TextTrimming.CharacterEllipsis;
+                title.VerticalAlignment = VerticalAlignment.Center;
                 heading.Children.Add(title);
+                heading.Children.Add(release.IsDevelopment ? Chip("开发版", "GlassPresentationSecondary", "GlassPresentationTrack", null)
+                    : release.IsPrerelease ? Chip("预发布版", "GlassPresentationAccent", null, "GlassPresentationAccent")
+                    : Chip("正式版", "GlassPresentationSecondary", null, "GlassPresentationEdge"));
+                if (current) heading.Children.Add(Chip("当前", "GlassPresentationOnAccent", "GlassPresentationAccent", null));
+                else if (newer) heading.Children.Add(Chip("可更新", "GlassPresentationAccent", "GlassPresentationSelected", null));
                 var info = _owner._resources.Note(release.Info, 12);
-                row.Children.Add(new StackPanel { Children = { heading, info } });
+                info.Margin = new Thickness(0, 3, 0, 0);
+                var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { heading, info } };
+                Grid.SetColumn(text, 2);
+                row.Children.Add(text);
 
-                var button = new Button { Style = _owner.StyleOf("GlassPresentationBandRow"), Content = row, ToolTip = release.Version };
+                var lean = new TranslateTransform();
+                var arrow = new Path { Data = Geometry.Parse("M1,1 L6,6 L1,11"), Width = 7, Height = 12, Stretch = Stretch.Uniform, StrokeThickness = 1.6,
+                    StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round,
+                    VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 4, 0), Opacity = .45, RenderTransform = lean };
+                arrow.SetResourceReference(Shape.StrokeProperty, newer ? "GlassPresentationAccent" : "GlassPresentationSecondary");
+                Grid.SetColumn(arrow, 3);
+                row.Children.Add(arrow);
+
+                var surface = new Border { CornerRadius = new CornerRadius(12), Padding = new Thickness(4, 4, 8, 4), Background = Brushes.Transparent, Child = row };
+                var button = new Button { Style = _owner.StyleOf("GlassPresentationBandRow"), Content = surface, ToolTip = release.Version };
                 AutomationProperties.SetName(button, release.Version);
+                void Hover(bool over)
+                {
+                    if (over) surface.SetResourceReference(Border.BackgroundProperty, "GlassPresentationHover");
+                    else surface.Background = Brushes.Transparent;
+                    bool animate = MotionPreferences.AllowsAnimation;
+                    lean.BeginAnimation(TranslateTransform.XProperty, animate ? new DoubleAnimation(over ? 3 : 0, TimeSpan.FromMilliseconds(160)) { EasingFunction = new CubicEase() } : null);
+                    if (!animate) lean.X = over ? 3 : 0;
+                    arrow.Opacity = over ? .9 : .45;
+                }
+                button.MouseEnter += (_, _) => Hover(true);
+                button.MouseLeave += (_, _) => Hover(false);
                 button.Click += (_, _) =>
                 {
                     if (!_owner.Live(button)) return;
@@ -663,6 +739,48 @@ internal sealed class GlassLauncherUpdatePage : ContentControl, IDisposable
             }
         }
 
+        // The timeline through one row: the line above and below its node (reaching across the row padding so the
+        // rows join into one line), and the node itself.
+        private static FrameworkElement TimelineLane(bool first, bool last, bool current, bool newer)
+        {
+            var lane = new Grid();
+            lane.RowDefinitions.Add(new RowDefinition());
+            lane.RowDefinitions.Add(new RowDefinition());
+            Rectangle Line(int row, Thickness margin)
+            {
+                var line = new Rectangle { Width = 2, RadiusX = 1, RadiusY = 1, HorizontalAlignment = HorizontalAlignment.Center, Margin = margin };
+                line.SetResourceReference(Shape.FillProperty, "GlassPresentationSeparator");
+                Grid.SetRow(line, row);
+                return line;
+            }
+            if (!first) lane.Children.Add(Line(0, new Thickness(0, -10, 0, 0)));
+            if (!last) lane.Children.Add(Line(1, new Thickness(0, 0, 0, -10)));
+            var node = new Grid { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetRowSpan(node, 2);
+            if (current)
+            {
+                var halo = new Ellipse { Width = 18, Height = 18, Opacity = .25 };
+                halo.SetResourceReference(Shape.FillProperty, "GlassPresentationAccent");
+                var core = new Ellipse { Width = 10, Height = 10 };
+                core.SetResourceReference(Shape.FillProperty, "GlassPresentationAccent");
+                node.Children.Add(halo); node.Children.Add(core);
+            }
+            else if (newer)
+            {
+                var ring = new Ellipse { Width = 11, Height = 11, StrokeThickness = 2 };
+                ring.SetResourceReference(Shape.StrokeProperty, "GlassPresentationAccent");
+                ring.SetResourceReference(Shape.FillProperty, "GlassPresentationFill");
+                node.Children.Add(ring);
+            }
+            else
+            {
+                var dot = new Ellipse { Width = 7, Height = 7, Opacity = .7 };
+                dot.SetResourceReference(Shape.FillProperty, "GlassPresentationSecondary");
+                node.Children.Add(dot);
+            }
+            lane.Children.Add(node);
+            return lane;
+        }
         private FrameworkElement SettingRow(string title, string hint, UIElement? editor)
         {
             var row = new Grid { MinHeight = 60 };

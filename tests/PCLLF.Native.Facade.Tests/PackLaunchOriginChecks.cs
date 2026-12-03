@@ -37,33 +37,26 @@ internal static class PackLaunchOriginChecks
         object context = Activator.CreateInstance(Native.Type("PCL.ModDependencyInspector+InspectionContext"), true)!;
         Native.Set(context, "MinecraftVersion", "1.20.1"); Native.Set(context, "JavaVersion", "17"); Native.Set(context, "LoaderKnown", true);
         ((IDictionary)Native.Get(context, "LoaderVersions")!).Add("fabricloader", "0.16.14");
-        object report = Native.Static("PCL.ModDependencyInspector", "ScanRaw", mods, context, CancellationToken.None, true)!;
-        Native.Set(report, "PackOrigin", origin);
+        object report = ReadReport(mods, context, origin);
         LegacyLaunchDependencyReport port = ReportPort(mods, report);
-        Native.Check(port.HasErrors && port.NeedsAttention, "PACK-LAUNCH-02: the author baseline incorrectly waived a genuine missing dependency.");
-        FrameworkElement integrity = View(report, null);
-        string integrityText = Text(integrity);
-        Native.Check(integrityText.Contains("作者基线", StringComparison.Ordinal) && integrityText.Contains("作者文件缺失", StringComparison.Ordinal),
-            "PACK-LAUNCH-03: the genuine view did not explain the author baseline and missing author file.");
-        Render(integrity, Path.Combine(root, "integrity.png"));
+        Native.Check(((IList)Native.Get(report, "Issues")!).Count > 0 && !port.HasErrors && !port.NeedsAttention,
+            "PACK-LAUNCH-02: the raw graph lost its problem or the author baseline interrupted launch.");
+        LegacyLaunchDependencyPlan originalPlan = port.BuildActivation(CancellationToken.None);
+        Native.Check(originalPlan.ItemsCount == 0 && originalPlan.EnablesCount == 0,
+            "PACK-LAUNCH-03: the original author problem entered a launch repair plan.");
 
-        // The source concern is independent of HasErrors, and a legacy record
-        // must not re-enter generic automatic activation/download planning.
+        // Legacy provenance alone should not interrupt launch or permit repairs.
         string completeOwner = Jar(mods, "author.jar", "author", "1.0.0", new JObject());
         manifest["files"]!["mods/author.jar"]!["hash"] = Digest(completeOwner);
         manifest["schema"] = 1; manifest.Remove("complete");
         WriteManifest(version, manifest);
-        object legacyReport = Native.Static("PCL.ModDependencyInspector", "ScanRaw", mods, context, CancellationToken.None, true)!;
-        Native.Set(legacyReport, "PackOrigin", ReadOrigin(version, game));
+        object legacyReport = ReadReport(mods, context, ReadOrigin(version, game));
         LegacyLaunchDependencyReport legacyPort = ReportPort(mods, legacyReport);
-        Native.Check(!legacyPort.HasErrors && legacyPort.NeedsAttention,
-            "PACK-LAUNCH-04: incomplete author provenance must not be fabricated as a loader error or silently ignored.");
+        Native.Check(!legacyPort.HasErrors && !legacyPort.NeedsAttention,
+            "PACK-LAUNCH-04: incomplete provenance by itself should not interrupt launch.");
         LegacyLaunchDependencyPlan restricted = legacyPort.BuildAutoFill(CancellationToken.None);
         Native.Check(restricted.ItemsCount == 0 && restricted.EnablesCount == 0,
             "PACK-LAUNCH-04-plan: a legacy origin entered an automatic download or activation plan.");
-        string legacyText = Text(View(legacyReport, restricted.Source));
-        Native.Check(legacyText.Contains("不自动", StringComparison.Ordinal) && legacyText.Contains("原始整合包", StringComparison.Ordinal),
-            "PACK-LAUNCH-04-view: the restricted origin was not explained in the actual view.");
 
         // This is the same bridge used by McLaunchDependencyCheck after choice 1.
         // A plan carries no implicit author-replacement consent before invocation.
@@ -75,6 +68,8 @@ internal static class PackLaunchOriginChecks
         Native.Set(item, "Name", "Author library"); Native.Set(item, "Version", candidate);
         Native.Set(item, "Replacement", new DependencyReplacementData { Source = owner, BeforeHash = Digest(owner), AuthorRelative = "mods/author.jar", ProjectIdentity = "modrinth:author-project" });
         ((IList)Native.Get(plan, "Items")!).Add(item);
+        Native.Check(!(bool)Native.Static("PCL.ModDependencyInspector", "CanOfferLaunchRepair", report, port.Source, plan)!,
+            "An original baseline error would prevent author replacement, so launch must not offer that repair.");
         LegacyLaunchDependencyPlan replacement = (LegacyLaunchDependencyPlan)Native.Static("PCL.ModLaunch", "DependencyPlan", plan)!;
         Native.Check(!(bool)Native.Get(plan, "AuthorReplacementConfirmed")! && replacement.ActionText.Contains("替换", StringComparison.Ordinal),
             "PACK-LAUNCH-05: a newly presented author candidate was already confirmed or had an ordinary-add caption.");
@@ -88,7 +83,8 @@ internal static class PackLaunchOriginChecks
         Native.Check(JObject.Parse(File.ReadAllText(Path.Combine(version, "PCL", "ModpackOrigin.json")))["schema"]!.Value<int>() == 1 &&
             !Directory.Exists(Path.Combine(version, "PCL", "PackUpdateBackups")), "PACK-LAUNCH-readonly: constructing the origin report/view changed the baseline or started a file transaction.");
         ContextReadsRealVersionDirectory(Path.Combine(root, "context"));
-        Console.WriteLine("PASS pack launch provenance: PACK-LAUNCH-01..06 (actual Main origin/ports, integrity vs graph errors, schema-1 restriction, explicit replacement and WPF render).");
+        GenuineChanges(Path.Combine(root, "changes"), context);
+        Console.WriteLine("PASS pack launch provenance: original findings stay silent, later additions, upgrades and disabled providers appear in the actual launch report and WPF view.");
     }
 
     private static void ContextReadsRealVersionDirectory(string root)
@@ -103,21 +99,135 @@ internal static class PackLaunchOriginChecks
         File.WriteAllText(Path.Combine(folder, "PCL", "config.json"), "{\"VersionArgumentIndieV2\":true}");
         ModMinecraft.McInstance instance = new(folder); FileTaskScope.CacheInstance(instance); instance.Load();
         Native.Check(instance.State != ModMinecraft.McInstance.McInstanceState.Error, "PACK-LAUNCH-06-instance: the actual instance fixture is invalid.");
-        Directory.CreateDirectory(Path.Combine(instance.PathIndie, "mods"));
-        JObject manifest = Manifest(new JObject { ["mods/missing.jar"] = new JObject { ["hash"] = "sha1:" + new string('b', 40) } });
+        string mods = Path.Combine(instance.PathIndie, "mods");
+        Directory.CreateDirectory(mods);
+        string author = Jar(mods, "original.jar", "original", "1.0.0", new JObject { ["original_gap"] = "*" });
+        JObject manifest = Manifest(new JObject { ["mods/original.jar"] = new JObject { ["hash"] = Digest(author) } });
         WriteManifest(instance.PathVersion, manifest);
-        LegacyLaunchDependencyContext context = (LegacyLaunchDependencyContext)Native.Static("PCL.ModLaunch", "DependencyContext", instance, "17", Path.Combine(instance.PathIndie, "mods"))!;
+        LegacyLaunchDependencyContext context = (LegacyLaunchDependencyContext)Native.Static("PCL.ModLaunch", "DependencyContext", instance, "17", mods)!;
         LegacyLaunchDependencyReport checkedReport = context.Inspect(CancellationToken.None);
         Native.Check((bool)Native.Get(Native.Get(checkedReport.Source, "Context")!, "IgnoreJavaRequirements")!, "Launch context still checks Java as a mod requirement.");
-        Native.Check((bool)Native.Get(checkedReport.Source, "OnlineAttempted")!, "Launch context skipped platform comparison.");
+        Native.Check(!(bool)Native.Get(checkedReport.Source, "OnlineAttempted")!, "An untouched author pack triggered a platform lookup.");
         PackDependencyOrigin origin = (PackDependencyOrigin)Native.Get(checkedReport.Source, "PackOrigin")!;
-        Native.Check(origin.IsPack && origin.Complete && checkedReport.NeedsAttention &&
+        Native.Check(origin.IsPack && origin.Complete && !checkedReport.NeedsAttention && !checkedReport.HasErrors &&
             Native.Full(origin.VersionFolder) == Native.Full(instance.PathVersion) && Native.Full(origin.GameRoot) == Native.Full(instance.PathIndie),
             "PACK-LAUNCH-06: the actual context ignored the version origin or inspected another instance's game folder.");
+        LegacyLaunchDependencyPlan plan = checkedReport.BuildAutoFill(CancellationToken.None);
+        Native.Check(plan.ItemsCount == 0 && plan.EnablesCount == 0,
+            "PACK-LAUNCH-06-plan: an untouched pack triggered an automatic repair plan.");
+    }
+
+    private static void GenuineChanges(string root, object context)
+    {
+        string version = Path.Combine(root, "version"), game = Path.Combine(root, "game"), mods = Path.Combine(game, "mods");
+        Directory.CreateDirectory(mods);
+        string original = Jar(mods, "original-gap.jar", "original_gap_mod", "1.0.0", new JObject { ["original_gap_api"] = "*" });
+        string provider = Jar(mods, "provider.jar", "pack_provider", "1.1.0", new JObject());
+        string consumer = Jar(mods, "consumer.jar", "pack_consumer", "1.0.0", new JObject { ["pack_provider"] = ">=1.0.0 <2.0.0" });
+        string optional = Jar(mods, "optional.jar.disabled", "optional", "1.0.0", new JObject());
+        string optionalUser = Jar(mods, "legacy-optional-user.jar", "legacy_optional_user", "1.0.0", new JObject { ["optional"] = "*" });
+        WriteManifest(version, Manifest(new JObject {
+            ["mods/original-gap.jar"] = new JObject { ["hash"] = Digest(original) },
+            ["mods/provider.jar"] = new JObject { ["hash"] = Digest(provider), ["identity"] = "modrinth:pack-provider-project", ["fileIdentity"] = "modrinth:pack-provider-version" },
+            ["mods/consumer.jar"] = new JObject { ["hash"] = Digest(consumer) },
+            ["mods/optional.jar.disabled"] = new JObject { ["hash"] = Digest(optional) },
+            ["mods/legacy-optional-user.jar"] = new JObject { ["hash"] = Digest(optionalUser) }
+        }));
+
+        LegacyLaunchDependencyReport Inspect() => ReportPort(mods, ReadReport(mods, context, ReadOrigin(version, game)));
+        Native.Check(!Inspect().NeedsAttention, "An authored disabled mod or the original missing declaration paused launch.");
+        string extra = Jar(mods, "extra.jar", "extra_mod", "1.0.0", new JObject { ["later_added_api"] = "*" });
+        LegacyLaunchDependencyReport addition = Inspect();
+        Native.Check(addition.NeedsAttention && addition.HasErrors,
+            "A newly added mod's missing dependency did not reach the launch gate.");
+        string additionText = Text(View(addition.Source, null));
+        Native.Check(additionText.Contains("later_added_api", StringComparison.Ordinal) &&
+            !additionText.Contains("original_gap_api", StringComparison.Ordinal) && !additionText.Contains("legacy_optional_user", StringComparison.Ordinal),
+            "The actual launch dialog omitted the new issue or leaked an original issue after a mod was added.");
+        File.Delete(extra);
+
+        File.Move(provider, provider + ".disabled");
+        LegacyLaunchDependencyReport disabled = Inspect();
+        string disabledText = Text(View(disabled.Source, null));
+        Native.Check(disabled.NeedsAttention && disabled.HasErrors &&
+            disabledText.Contains("pack_consumer", StringComparison.Ordinal) && disabledText.Contains("pack_provider", StringComparison.Ordinal) &&
+            !disabledText.Contains("original_gap_api", StringComparison.Ordinal) && !disabledText.Contains("legacy_optional_user", StringComparison.Ordinal),
+            "Disabling an author provider failed to expose its unchanged consumer's new issue or leaked the original issues.");
+        Render(View(disabled.Source, null), Path.Combine(root, "disabled-provider.png"));
+
+        object onlineReport = ReadReport(mods, context, ReadOrigin(version, game));
+        AddPlatformRequirements(onlineReport, consumer, provider + ".disabled");
+        string onlineText = Text(View(ReportPort(mods, onlineReport).Source, null));
+        Native.Check(onlineText.Contains("platform_provider", StringComparison.Ordinal) &&
+            !onlineText.Contains("platform_baseline_gap", StringComparison.Ordinal),
+            "The dialog did not distinguish a platform requirement broken by disabling a provider from an unchanged platform declaration.");
+        File.Move(provider + ".disabled", provider);
+        Native.Check(!Inspect().NeedsAttention, "Restoring the original combination left a launch warning.");
+
+        var historyRoot = Native.Property(Native.Type("PCL.EnvironmentHistory"), "TestRoot");
+        object? savedHistoryRoot = historyRoot.GetValue(null);
+        try {
+            historyRoot.SetValue(null, Path.Combine(root, "history"));
+            string store = (string)Native.Static("PCL.EnvironmentHistory", "Store", version)!;
+            string archive = Path.Combine(store, "objects", Digest(provider)["sha1:".Length..]);
+            Directory.CreateDirectory(Path.GetDirectoryName(archive)!);
+            File.Copy(provider, archive);
+            Jar(mods, "provider.jar", "pack_provider", "2.0.0", new JObject());
+            LegacyLaunchDependencyReport upgrade = Inspect();
+            string upgradeText = Text(View(upgrade.Source, null));
+            Native.Check(upgrade.HasErrors && upgrade.NeedsAttention && upgradeText.Contains("pack_consumer", StringComparison.Ordinal) &&
+                upgradeText.Contains("pack_provider", StringComparison.Ordinal) && !upgradeText.Contains("original_gap_api", StringComparison.Ordinal),
+                "Upgrading the author provider did not report the newly incompatible constraint.");
+        }
+        finally { historyRoot.SetValue(null, savedHistoryRoot); }
+
+        object ordinary = ReadReport(mods, context, ReadOrigin(version, game));
+        Native.Set(ordinary, "PackOrigin", null);
+        Native.Check(Text(View(ReportPort(mods, ordinary).Source, null)).Contains("original_gap_api", StringComparison.Ordinal),
+            "Filtering the pack launch suppressed ordinary instance findings.");
+    }
+
+    private static void AddPlatformRequirements(object report, string consumer, string disabledProvider)
+    {
+        object New(string name) => Activator.CreateInstance(Native.Type("PCL.ModDependencyInspector+" + name), true)!;
+        object family = New("OnlineProjectInfo");
+        Native.Set(family, "Platform", "Modrinth");
+        Native.Set(family, "VersionId", "pack-consumer-version");
+        Native.Set(family, "IsExact", true);
+        AddRequirement("pack-provider-project", "pack-provider-version", "platform_provider", disabledProvider);
+        AddRequirement("baseline-gap-project", "", "platform_baseline_gap", null);
+        object file = New("OnlineFileInfo");
+        Native.Set(file, "FullPath", consumer);
+        Native.Set(file, "Enabled", true);
+        Native.Set(file, "IsSupplementTarget", true);
+        ((IList)Native.Get(file, "Matches")!).Add(family);
+        ((IList)Native.Get(report, "OnlineFiles")!).Add(file);
+
+        void AddRequirement(string project, string version, string display, string? provider)
+        {
+            object dependency = New("OnlineDependency");
+            Native.Set(dependency, "Platform", "Modrinth");
+            Native.Set(dependency, "ProjectId", project);
+            Native.Set(dependency, "VersionId", version);
+            Native.Set(dependency, "ProjectName", display);
+            Native.Set(dependency, "Kind", "required");
+            if (provider is not null) {
+                ((IList)Native.Get(dependency, "ProjectPaths")!).Add(provider);
+                ((IList)Native.Get(dependency, "MatchedPaths")!).Add(provider);
+            }
+            ((IList)Native.Get(family, "Dependencies")!).Add(dependency);
+        }
+    }
+
+    private static object ReadReport(string mods, object context, PackDependencyOrigin origin)
+    {
+        object report = Native.Static("PCL.ModDependencyInspector", "ScanRaw", mods, context, CancellationToken.None, true)!;
+        Native.Set(report, "PackOrigin", origin);
+        return report;
     }
 
     private static LegacyLaunchDependencyReport ReportPort(string mods, object report) =>
-        (LegacyLaunchDependencyReport)Native.Static("PCL.ModLaunch", "DependencyReport", mods, report)!;
+        (LegacyLaunchDependencyReport)Native.Static("PCL.ModLaunch", "DependencyReport", mods, report, CancellationToken.None)!;
     private static FrameworkElement View(object report, object? plan)
     {
         Type type = Native.Type("PCL.GlassModDependencyCheckView");

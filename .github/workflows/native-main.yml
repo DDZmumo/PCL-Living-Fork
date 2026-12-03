@@ -454,18 +454,19 @@ jobs:
             'glass-projection-regressions', 'glass-reported-regressions', 'glass-modal-lifecycle',
             'theme-transition', 'workbench-commands', 'account-ui', 'glass-account-ui',
             'skin-site-authentication', 'skin-library', 'updater', 'launcher-update-page',
+            'classic-shell', 'onboarding-backend', 'resource-detail-loader-filters',
             'pack-root-install', 'mmc-managed-import', 'modpack-update', 'resource-updates'
           )
           $missingCore = @($coreGroups | Where-Object { $_ -cnotin $registered })
           if ($missingCore.Count -ne 0) { throw ('Missing required facade groups: ' + ($missingCore -join ', ')) }
-          $javaGroups = @('launch-relaunch', 'mmc-launch-replay', 'mmc-phase2-launch')
+          $explicitGroups = @('glass-onboarding-tour', 'launch-relaunch', 'mmc-launch-replay', 'mmc-phase2-launch')
           $explicitJson = & $facadeExe --list-explicit-groups
           if ($LASTEXITCODE -ne 0) { throw 'The installed-JVM group registry could not be read.' }
           $explicit = @(($explicitJson -join "`n") | ConvertFrom-Json)
-          if (@($javaGroups | Where-Object { $_ -notin $explicit }).Count -ne 0) { throw 'A required startup case is missing.' }
+          if (@($explicitGroups | Where-Object { $_ -notin $explicit }).Count -ne 0) { throw 'A required explicit facade case is missing.' }
           # Registry data owns its dedicated fresh-profile step above.
           $groups = if ($env:NATIVE_FULL_VALIDATION -eq 'true') { @($registered | Where-Object { $_ -ne 'registry-data' }) } else { $coreGroups }
-          $groups += $javaGroups
+          $groups += $explicitGroups
           Write-Output ("Running $($groups.Count) isolated facade groups (full=$env:NATIVE_FULL_VALIDATION).")
           foreach ($group in $groups) {
             # Every family owns its real STA child and temporary state. A

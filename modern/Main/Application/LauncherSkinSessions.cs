@@ -14,8 +14,6 @@ internal static class LauncherSkinSessions
 {
     internal static readonly LegacyLaunchSkins<SkinLoader> Skins = new(new() {
         ReadString = key => Settings.Get<string>(key),
-        ReadInteger = key => Settings.Get<int>(key),
-        WriteSetting = (key, value) => Settings.Set(key, value),
         OfflineLibrarySkin = SkinLibraryApplicationService.FindOfflineSkinFile,
         AccountInput = ReadAccountSkin,
         Input = task => task.Input,
@@ -23,15 +21,12 @@ internal static class LauncherSkinSessions
         Canceled = (task, thread) => task.IsCanceledWithThread(thread),
         PublishAvatar = LauncherSkinAvatars.Publish,
         ImagePath = () => ModBase.PathImage,
-        AppDataPath = () => Paths.AppDataThenName,
         OfflineUuid = name => global::Microsoft.VisualBasic.CompilerServices.Conversions.ToString(ModLaunch.McLoginLegacyUuid(name)),
         SkinSex = ModMinecraft.McSkinSex,
         DownloadSkin = ModMinecraft.McSkinDownload,
         SkinAddress = (kind, request) => request.UsesSkinSite
             ? GlassSkinSites.SkinAddress(request.Server, request.Id).GetAwaiter().GetResult() ?? throw new InvalidOperationException("未设置自定义皮肤")
-            : ModMinecraft.McSkinGetAddress(request.Id, kind, request.Server),
-        MojangUuid = (name, throwOnNotFound) => global::Microsoft.VisualBasic.CompilerServices.Conversions.ToString(ModLaunch.McLoginMojangUuid(name, throwOnNotFound)),
-        Hint = text => ModMain.Hint(text)
+            : ModMinecraft.McSkinGetAddress(request.Id, kind)
     });
 
     internal static LegacySkinRequest SkinSiteRequest(SkinSiteCharacter character) =>
@@ -45,19 +40,11 @@ internal static class LauncherSkinSessions
 
     private static LegacySkinRequest ReadAccountSkin(string kind)
     {
-        var instance = ModMinecraft.McInstanceSelected;
-        if (kind == "Auth" && GlassSkinSites.CurrentForLaunch() is { } character)
-            return SkinSiteRequest(character);
-        string prefix = kind == "Ms" ? "CacheMsV2" : "Cache" + kind;
-        var cache = Settings.AccountSnapshot(prefix);
-        string server = kind switch {
-            "Auth" => instance is null ? cache.GetValueOrDefault("CacheAuthServerServer") as string ?? "" : Settings.Get<string>("VersionServerAuthServer", instance),
-            "Nide" => instance is null ? cache.GetValueOrDefault("CacheNideServer") as string ?? "" : Settings.Get<string>("VersionServerNide", instance),
-            _ => ""
-        };
-        if (kind == "Auth" && !AuthlibEndpoint.Same(AuthlibEndpoint.ForServer(server), cache.GetValueOrDefault(AuthlibEndpoint.CredentialServerSetting) as string))
-            return new("", "", server);
-        return new(cache.GetValueOrDefault(prefix + "Name") as string ?? "", cache.GetValueOrDefault(prefix + "Uuid") as string ?? "", server);
+        if (kind == "Auth")
+            return GlassSkinSites.CurrentForLaunch() is { } character ? SkinSiteRequest(character) : new("", "");
+        if (kind != "Ms") return new("", "");
+        var profile = Settings.ReadMicrosoftSkinFields();
+        return new(profile.Name, profile.Uuid);
     }
 
 
@@ -70,12 +57,9 @@ internal static class LauncherSkinSessions
         ModBase.RunInThread(() => {
             try {
                 ModMain.Hint("正在刷新皮肤……");
-                string skin = ModBase.PathTemp + @"Cache\Skin";
-                string uuid = ModBase.PathTemp + @"Cache\Uuid";
+                string skin = LauncherSkinCache.Folder(ModBase.PathTemp);
                 if (DirectoryUtils.Exists(skin)) DirectoryUtils.Delete(skin);
-                if (DirectoryUtils.Exists(uuid)) DirectoryUtils.Delete(uuid);
-                foreach (string path in new[] { skin + @"\IndexMs.ini", skin + @"\IndexNide.ini",
-                    skin + @"\IndexAuth.ini", uuid + @"\Mojang.ini" }) ModBase.IniClearCache(path);
+                ModBase.IniClearCache(LauncherSkinCache.MicrosoftIndex(ModBase.PathTemp));
                 foreach (SkinLoader task in loader is null ? new[] { LauncherSkinLoaders.SkinLegacy, LauncherSkinLoaders.SkinMs } : new[] { loader })
                     task.WaitForExit(IsForceRestart: true);
                 ModMain.Hint("已刷新皮肤！", ModMain.HintType.Green);

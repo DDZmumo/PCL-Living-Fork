@@ -45,7 +45,7 @@ namespace PCL
             foreach (var editor in new[] { ComboRetentionMode, ComboHistoryRetentionPolicy })
                 if (editor.Parent is Grid row) GlassPageLayout.SizeRowToEditor(row);
             AttachScroll(PanBack);
-            AttachPlaceholder(SearchBox, IsMmcHistory ? "搜索环境记录 / 版本 / 时间" : "搜索还原点 / 版本 / 时间");
+            GlassPageLayout.AttachSearch(SearchBox, IsMmcHistory ? "搜索环境记录 / 版本 / 时间" : "搜索还原点 / 版本 / 时间", SearchChanged);
             Controller = new HistoryController(CreateView(), CreateHost());
             PointsLoader = new ModLoader.LoaderTask<HistoryPointsRequest, HistoryPointsResult>(IsMmcHistory ? "读取 MMC 环境记录" : "读取还原点", Task =>
             {

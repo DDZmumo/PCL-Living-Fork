@@ -11,7 +11,7 @@ using System.Windows.Media;
 namespace PCLLF.Wpf.Glass;
 
 /// <summary>A presentation snapshot. The shell never reads launcher settings or game data.</summary>
-public sealed class GlassLauncherViewState
+public sealed record GlassLauncherViewState
 {
     public bool IsHome { get; init; } = true;
     public int SelectedNavigationId { get; init; }
@@ -20,6 +20,8 @@ public sealed class GlassLauncherViewState
     public bool CanGoBack { get; init; }
     public string AccountName { get; init; } = "未登录";
     public ImageSource AccountAvatar { get; init; }
+    /// <summary>How the account signs in: 正版登录, 离线登录, or the external server's name.</summary>
+    public string AccountMethod { get; init; } = "";
     public bool HasInstance { get; init; }
     public string InstanceName { get; init; } = "选择实例";
     public string InstanceDescription { get; init; } = string.Empty;

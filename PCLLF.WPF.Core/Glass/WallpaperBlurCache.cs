@@ -35,6 +35,12 @@ internal static class WallpaperBlurCache {
     internal static void RegisterVideoFrame(ImageSource source) => VideoFrames.Add(source, new object());
     internal static bool IsVideoFrame(ImageSource source) => VideoFrames.TryGetValue(source, out _);
 
+    internal static void RemoveSource(FrameworkElement host, ImageSource source) {
+        host.Dispatcher.VerifyAccess();
+        if (Hosts.TryGetValue(host, out HostCache? cache))
+            cache.Entries.RemoveAll(entry => ReferenceEquals(entry.Key.Source, source));
+    }
+
     internal static bool TryGet(FrameworkElement host, ImageSource source, Stretch stretch, double radius, out Frame frame) {
         ArgumentNullException.ThrowIfNull(host);
         ArgumentNullException.ThrowIfNull(source);

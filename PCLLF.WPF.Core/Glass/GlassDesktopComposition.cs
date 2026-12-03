@@ -62,6 +62,7 @@ internal sealed unsafe class GlassDesktopComposition : IDisposable {
     private ComReference? _children;
     private ComReference? _hostBrush;
     private ComReference? _brush;
+    private ComReference? _pendingEffectFactory;
     private readonly List<SurfaceVisual> _surfaces = [];
     private bool _uninitialize;
     private bool _disposed;
@@ -124,6 +125,8 @@ internal sealed unsafe class GlassDesktopComposition : IDisposable {
         _container?.Dispose();
         _brush?.Close();
         _brush?.Dispose();
+        _pendingEffectFactory?.Dispose();
+        _pendingEffectFactory = null;
         _hostBrush?.Close();
         _hostBrush?.Dispose();
         _target?.Close();
@@ -231,7 +234,9 @@ internal sealed unsafe class GlassDesktopComposition : IDisposable {
         Check(((delegate* unmanaged[Stdcall]<nint, Vector2, int>)source.Method(slot))(source.Pointer, value));
     private static void SetVector3(ComReference source, int slot, Vector3 value) =>
         Check(((delegate* unmanaged[Stdcall]<nint, Vector3, int>)source.Method(slot))(source.Pointer, value));
-    private static void Check(int result) { if (result < 0) Marshal.ThrowExceptionForHR(result); }
+    private static void Check(int result) {
+        if (result < 0) throw new COMException(Marshal.GetExceptionForHR(result, new nint(-1))?.Message, result);
+    }
 
     private static ComReference Activate(string runtimeClass) {
         Check(WindowsCreateString(runtimeClass, runtimeClass.Length, out var name));
@@ -277,25 +282,32 @@ internal sealed unsafe class GlassDesktopComposition : IDisposable {
             Check(((delegate* unmanaged[Stdcall]<nint, nint, nint*, int>)compositor.Method(11))(
                 compositor.Pointer, guarded.Pointer, &rawFactory));
             using var createdFactory = new ComReference(rawFactory);
-            using var effectFactory = createdFactory.Query(effectFactoryId);
-            int loadStatus = 0;
-            Check(((delegate* unmanaged[Stdcall]<nint, int*, int>)effectFactory.Method(8))(effectFactory.Pointer, &loadStatus));
-            BlurDiagnostic = $"loadStatus={loadStatus}";
-            // Success or pending (DWM compiles the D2D shader asynchronously when it renders).
-            if (loadStatus is not (0 or 2)) {
-                int extendedError = 0;
-                ((delegate* unmanaged[Stdcall]<nint, int*, int>)effectFactory.Method(7))(effectFactory.Pointer, &extendedError);
-                throw new COMException($"Backdrop effect factory load status: {loadStatus} (0x{extendedError:X8}).",
-                    extendedError < 0 ? extendedError : unchecked((int)0x80004005));
-            }
+            var effectFactory = _pendingEffectFactory = createdFactory.Query(effectFactoryId);
             using var rawBrush = GetObject(effectFactory, 6);
             using var effectBrush = rawBrush.Query(effectBrushId);
             Check(((delegate* unmanaged[Stdcall]<nint, nint, nint, int>)effectBrush.Method(7))(
                 effectBrush.Pointer, sourceName, hostBackdropBrush.Pointer));
-            var compiled = effectBrush.Query(BrushId);
-            IsBlurredEffectBrush = true;
-            return compiled;
+            EnsureEffectReady();
+            return effectBrush.Query(BrushId);
         } finally { WindowsDeleteString(sourceName); }
+    }
+
+    internal string EnsureEffectReady() {
+        if (_pendingEffectFactory is not { } factory) return BlurDiagnostic;
+        int status = 0;
+        Check(((delegate* unmanaged[Stdcall]<nint, int*, int>)factory.Method(8))(factory.Pointer, &status));
+        BlurDiagnostic = $"loadStatus={status}";
+        if (status == 2) return BlurDiagnostic; // DWM still has to compile the effect.
+        if (status != 0) {
+            int extendedError = 0;
+            Check(((delegate* unmanaged[Stdcall]<nint, int*, int>)factory.Method(7))(factory.Pointer, &extendedError));
+            throw new COMException($"Desktop blur effect load status {status} (0x{extendedError:X8}).",
+                extendedError < 0 ? extendedError : unchecked((int)0x80004005));
+        }
+        IsBlurredEffectBrush = true;
+        _pendingEffectFactory = null;
+        factory.Dispose();
+        return BlurDiagnostic;
     }
 
     private static ComReference CreatePropertySingle(ComReference statics, float value) {

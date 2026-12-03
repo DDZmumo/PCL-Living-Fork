@@ -265,6 +265,9 @@ internal sealed class GlassSkinViewer : Grid
         Unloaded += (_, _) => SetAnimating(false);
     }
 
+    /// <summary>Turns the model to <paramref name="angle"/> degrees about its vertical axis (0 faces the viewer, 180 shows its back).</summary>
+    internal void TurnTo(double angle) => _yawMotion.Retarget(angle, immediate: !IsLoaded);
+
     /// <summary>Shows <paramref name="skin"/> (normalised 64×64 pixels) with an optional cape texture; null clears.</summary>
     internal void Show(uint[]? skin, SkinModel model, BitmapSource? cape)
     {

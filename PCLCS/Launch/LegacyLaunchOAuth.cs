@@ -3,7 +3,6 @@ using System;
 using System.IO;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Globalization;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -239,76 +238,6 @@ public (string UUID, string UserName, string ProfileJson) MsLoginStep6(string Ac
         string UUID = ResultJson["id"].ToString();
         string UserName = ResultJson["name"].ToString();
         return (UUID, UserName, Result);
-    }
-
-
-public string McLoginLegacyUuidWithCustomSkin(string UserName, int SkinType, string SkinName)
-    {
-        string Uuid = Conversions.ToString(McLoginLegacyUuid(UserName));
-        // 根据离线皮肤获取实际使用的 Uuid
-        switch (SkinType)
-        {
-            case 0:
-                {
-                    break;
-                }
-            // 默认，不需要处理
-            case 1:
-                {
-                    // Steve
-                    while (LegacyMinecraftText.McSkinSex(Uuid) != "Steve")
-                    {
-                        if (Uuid.EndsWithF("FFFFF"))
-                            Uuid = Uuid.Substring(0, 27) + "00000";
-                        Uuid = Uuid.Substring(0, 27) + (long.Parse(Uuid.Substring(27), NumberStyles.AllowHexSpecifier) + 1L).ToString("X").PadLeft(5, '0');
-                    }
-
-                    break;
-                }
-            case 2:
-                {
-                    // Alex
-                    while (LegacyMinecraftText.McSkinSex(Uuid) != "Alex")
-                    {
-                        if (Uuid.EndsWithF("FFFFF"))
-                            Uuid = Uuid.Substring(0, 27) + "00000";
-                        Uuid = Uuid.Substring(0, 27) + (long.Parse(Uuid.Substring(27), NumberStyles.AllowHexSpecifier) + 1L).ToString("X").PadLeft(5, '0');
-                    }
-
-                    break;
-                }
-            case 3:
-                {
-                    // 使用正版用户名
-                    try
-                    {
-                        if (!string.IsNullOrEmpty(SkinName) && McInstanceSelected is not null && McInstanceSelected.Version.Vanilla.Major < 20) // 1.20+ 或快照版不能使用该项（#3746）
-                        {
-                            Logger.Info($"由于离线皮肤设置，使用正版 UUID：{SkinName}");
-                            Uuid = Conversions.ToString(McLoginMojangUuid(SkinName, false));
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        Logger.Error(ex, "皮肤信息获取失败，游戏将以无皮肤的方式启动", LogBehavior.Toast);
-                    }
-
-                    break;
-                }
-            case 4:
-                {
-                    // 自定义
-                    while ((LegacyMinecraftText.McSkinSex(Uuid) ?? "") != ((Setting<bool>("LaunchSkinSlim") ? "Alex" : "Steve") ?? ""))
-                    {
-                        if (Uuid.EndsWithF("FFFFF"))
-                            Uuid = Uuid.Substring(0, 27) + "00000";
-                        Uuid = Uuid.Substring(0, 27) + (long.Parse(Uuid.Substring(27), NumberStyles.AllowHexSpecifier) + 1L).ToString("X").PadLeft(5, '0');
-                    }
-
-                    break;
-                }
-        }
-        return Uuid;
     }
 
 

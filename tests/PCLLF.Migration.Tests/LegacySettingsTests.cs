@@ -27,7 +27,15 @@ internal static class LegacySettingsTests {
         var fixture = new Fixture();
         // Notes use a version dismissal. Project favorites own their global JSON store;
         // the obsolete per-file favorite key is deliberately absent from active settings.
-        Equal(235, fixture.Entries.Count);
+        // 242 shared entries and the workbench's own copies of the personalisation settings.
+        Equal(242 + ShellScopedSettings.Keys.Count, fixture.Entries.Count);
+        foreach (string key in ShellScopedSettings.Keys) {
+            Equal(fixture.Entries[key].DefaultValue, fixture.Entries[ShellScopedSettings.WorkbenchKey(key)].DefaultValue);
+            Equal(fixture.Entries[key].Source, fixture.Entries[ShellScopedSettings.WorkbenchKey(key)].Source);
+        }
+        Equal("wallpaper", fixture.Entries["UiMusicVisualizerColor"].DefaultValue);
+        Equal(false, fixture.Entries["UiPerformanceMode"].DefaultValue);
+        Equal(LegacySettingSource.Normal, fixture.Entries["UiPerformanceMode"].Source);
         Equal(15, fixture.Entries["ToolDownloadResourcePageSize"].DefaultValue);
         Equal(true, fixture.Entries["ToolLauncherUpdateAutoCheck"].DefaultValue);
         Equal(1, fixture.Entries["UiShellStyle"].DefaultValue);
@@ -146,7 +154,7 @@ internal static class LegacySettingsTests {
         Equal("Beta", fixture.Engine.GetCore("LoginLegacyName", null, _ => second));
         Throws<InvalidOperationException>(() => fixture.Engine.SetSafe("LoginLegacyName", "Name"));
         Throws<KeyNotFoundException>(() => fixture.Engine.SetSafe("missing", "Name"));
-        Equal(true, fixture.Engine.Get("UiHiddenPageLink"));
+        Equal(true, fixture.Engine.Get("UiHiddenSetupLink"));
     }
     private static void DecryptionWarning() {
         var warnings = new List<string>();
@@ -290,10 +298,8 @@ internal static class LegacySettingsTests {
         Equal<JToken?>(null, accounts["Local"]);
         Equal("official-active", Decrypt(plan.Values["CacheMsV2Name"]));
         Equal(false, plan.Values.ContainsKey("CacheMsV2OAuthRefresh"));
-        // Keep the original corruption/group-atomicity and valid-account merge
-        // golds in the non-MS namespace that still supports private migration.
-        Equal("official-auth-active", Decrypt(plan.Values["CacheAuthName"]));
-        Equal("official-auth-access", Decrypt(plan.Values["CacheAuthAccess"]));
+        Equal(false, plan.Values.ContainsKey("CacheAuthName"));
+        Equal(false, plan.Values.ContainsKey("CacheAuthAccess"));
         Equal("Alpha¨Shared¨Native", Decrypt(plan.Values["LoginLegacyName"]));
         Sequence(new[] { "LoginLegacyName" }, plan.DeleteLegacy);
         Equal(false, plan.Values.ContainsKey("UiLauncherThemeHide"));
@@ -301,7 +307,7 @@ internal static class LegacySettingsTests {
         Plan invalid = fixture.Engine.PlanAccountMigration(official, legacy, new[] { oldIdentify }, new[] { legacyIdentify }, "synthetic-device");
         Equal(false, invalid.DeleteLegacy.Contains("LoginMsJson"));
         Equal("official-old", (string?)JObject.Parse(Decrypt(invalid.Values["LoginMsJson"]))["Shared"]);
-        Equal("official-auth-active", Decrypt(invalid.Values["CacheAuthName"]));
+        Equal(false, invalid.Values.ContainsKey("CacheAuthName"));
         Equal(false, invalid.DeleteLegacy.Contains("CacheAuthName"));
         Equal(false, invalid.DeleteLegacy.Contains("CacheAuthAccess"));
     }

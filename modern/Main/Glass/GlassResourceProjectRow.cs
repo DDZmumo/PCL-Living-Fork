@@ -111,7 +111,7 @@ internal sealed class GlassResourceProjectRow : Grid
         _heart = new Path { Data = Heart, Width = 17, Height = 17, Stretch = Stretch.Uniform };
         _heart.SetResourceReference(Shape.FillProperty, "GlassPresentationText");
         _favorite = new Button { Content = _heart, Width = 42, Height = 36, VerticalAlignment = VerticalAlignment.Center,
-            Style = resources.Style("GlassPresentationRowButton"), Visibility = ResourceFavorites.CanFavorite(project) ? Visibility.Visible : Visibility.Collapsed };
+            Style = resources.Style("GlassPresentationIconButton"), Visibility = ResourceFavorites.CanFavorite(project) ? Visibility.Visible : Visibility.Collapsed };
         SetColumn(_favorite, 1);
         _favorite.Click += (_, _) => ResourceFavorites.Toggle(project);
         Children.Add(_favorite);

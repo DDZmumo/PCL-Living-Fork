@@ -1,4 +1,4 @@
-﻿// SPDX-License-Identifier: MPL-2.0
+// SPDX-License-Identifier: MPL-2.0
 // Copyright (c) 2026 PCL Living Fork contributors.
 // This Source Code Form is subject to the terms of the Mozilla Public
 // License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -21,6 +21,7 @@ using System.Windows.Threading;
 using PCLLF.Wpf.Motion;
 using ThemeTransition = PCL.ThemeTransition;
 using GlassMusicSurface = PCL.GlassMusicSurface;
+using GlassSidebarPalette = PCL.GlassSidebarPalette;
 
 namespace PCLLF.Wpf.Glass;
 
@@ -71,6 +72,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
     private readonly SpringMotion _titleMotion;
     private readonly SpringMotion _optionsMotion;
     private GlassLauncherViewState _state = new();
+    private bool _stateApplied, _stateSnapMotion;
     private bool _updatingState;
     private bool _expanded;
     private bool _railExpanded;
@@ -99,7 +101,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
     // The body's notch under the window buttons (BodyFrame coordinates); the splash cuts it too, so the buttons' own
     // frosted slice looks the same during the splash and after it (no jump when the normal clip takes over).
     private (Rect Rect, double Radius)? _controlsCutout;
-    private (bool DarkText, bool Wallpaper, bool Desktop, bool AlphaFallback, double Density, bool HighContrast, bool IsHome, Color? Hue)? _lastPalette;
+    private (bool DarkText, bool Wallpaper, bool Desktop, bool SystemWallpaper, bool AlphaFallback, bool RailTranslucent, double Density, bool HighContrast, bool IsHome)? _lastPalette;
 
     public event EventHandler StartRequested;
     public event EventHandler CancelRequested;
@@ -141,6 +143,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
     private bool IsCompactViewport => ActualWidth - _leftExpansionAllowance < StandardWorkspaceWidth;
     private double WorkspaceWidthProgress => ActualWidth <= 0 ? 1 : Math.Clamp(
         (ActualWidth - _leftExpansionAllowance - CompactWorkspaceWidth) / (StandardWorkspaceWidth - CompactWorkspaceWidth), 0, 1);
+    internal const double FloatingActionRightInset = 24;
     private double WorkspaceInset => 16 + 8 * WorkspaceWidthProgress;
     /// <summary>True while a page transition, rail expansion or entrance cascade is playing; owners can defer heavy refreshes.</summary>
     public bool IsTransitioning => _pageMotion.IsRunning || _homeMotion.IsRunning || _railExpandMotion.IsRunning ||
@@ -278,6 +281,15 @@ public partial class GlassLauncherView : UserControl, IDisposable
     public void SetState(GlassLauncherViewState state)
     {
         ArgumentNullException.ThrowIfNull(state);
+        bool snapMotion = state.ReduceMotion || !IsLoaded || _keyboardInteraction;
+        if (_stateApplied && _state == state && _stateSnapMotion == snapMotion &&
+            DependencyCheckBox.IsChecked == state.DependencyCheckEnabled && AutoFillCheckBox.IsChecked == state.AutoFillEnabled)
+        {
+            ApplyPalette(state.UseDarkText);
+            return;
+        }
+        _stateApplied = true;
+        _stateSnapMotion = snapMotion;
         bool optionsAvailabilityChanged = _state.LaunchOptionsAvailable != state.LaunchOptionsAvailable;
         bool homeChanged = _state.IsHome != state.IsHome;
         bool navigationChanged = _state.SelectedNavigationId != state.SelectedNavigationId;
@@ -315,12 +327,15 @@ public partial class GlassLauncherView : UserControl, IDisposable
             ApplyHomeTransition(_homeMotion.Value);
             ApplyTitleTransition(_titleMotion.Value);
             if (!_titlesPending || state.IsHome) ApplyTitles();
-            AccountNameText.Text = string.IsNullOrWhiteSpace(state.AccountName) ? "未登录" : state.AccountName;
-            AccountButton.ToolTip = AccountNameText.Text;
-            AutomationProperties.SetName(AccountButton, "当前账户：" + AccountNameText.Text);
+            string accountName = string.IsNullOrWhiteSpace(state.AccountName) ? "未登录" : state.AccountName;
+            string method = state.AccountMethod ?? string.Empty;
+            ShowAccountLabel(accountName, method);
+            AccountButton.ToolTip = method.Length == 0 ? accountName : accountName + "\n" + method;
+            AutomationProperties.SetName(AccountButton, "当前账户：" + accountName + (method.Length == 0 ? "" : "，" + method));
             ImageSource avatar = state.AccountAvatar;
             AccountAvatarImage.Source = avatar;
             AccountFallbackGlyph.Visibility = avatar is null ? Visibility.Visible : Visibility.Collapsed;
+            ShowHomeIdentity(accountName, method, avatar, state.IsLaunching);
 
             InstanceImage.Source = state.InstanceIcon ?? GetFallbackInstanceIcon();
             InstanceImage.Visibility = Visibility.Visible;
@@ -336,7 +351,9 @@ public partial class GlassLauncherView : UserControl, IDisposable
             AutomationProperties.SetName(LaunchButton, LaunchButtonText.Text);
             LaunchStatusText.Text = state.LaunchStatus ?? string.Empty;
             // Launch progress uses the same tide as signing in, on the launch card; the caption is the step in progress.
-            EnsureLaunchTide().Update(state.IsHome && state.IsLaunching, state.LaunchProgress,
+            bool showLaunchTide = state.IsHome && state.IsLaunching;
+            if (showLaunchTide) EnsureLaunchTide();
+            _launchTide?.Update(showLaunchTide, state.LaunchProgress,
                 string.IsNullOrWhiteSpace(state.LaunchStatus) ? "正在启动游戏" : state.LaunchStatus);
             LaunchStatusText.Visibility = state.IsLaunching && !string.IsNullOrWhiteSpace(state.LaunchStatus) ? Visibility.Visible : Visibility.Collapsed;
             // While launching, the button itself fills with progress (a hard stop between full and dimmed accent).
@@ -409,6 +426,9 @@ public partial class GlassLauncherView : UserControl, IDisposable
         bool home = _shownSidebar.Home;
         SecondaryTitleText.Text = home ? "主页" : NavigationTitle(_shownSidebar.Page);
         SecondaryTitleText.FontSize = home ? 24 : 20;
+        // On the home page the player stands in for the title: their head, name and how they sign in.
+        HomeIdentity.Visibility = home ? Visibility.Visible : Visibility.Collapsed;
+        SecondaryTitleText.Visibility = home ? Visibility.Hidden : Visibility.Visible;
         Visibility homeVisibility = home ? Visibility.Visible : Visibility.Hidden;
         PrimaryCard.Visibility = SelectInstanceButton.Visibility = InstanceSettingsButton.Visibility = ExpandButtonContainer.Visibility = homeVisibility;
         PrimaryCard.IsHitTestVisible = home;
@@ -869,94 +889,62 @@ public partial class GlassLauncherView : UserControl, IDisposable
     }
 
 
-    private Color? _wallpaperHue;
+    private string _sidebarColor = GlassSidebarPalette.FollowWallpaper;
+    private int _sidebarStrength = GlassSidebarPalette.DefaultStrength;
+    internal IReadOnlyList<Color> WallpaperColors { get; private set; } = [];
 
-    // Dominant colour of the wallpaper: render it tiny and average pixels weighted by saturation, so vivid areas
-    // define the hue rather than large grey regions.
-    private static Color? SampleWallpaperColor(ImageSource source)
+    internal void SetSidebarPalette(string value, int strength)
     {
-        try
-        {
-            if (source is BitmapSource bitmapSource && TrySampleBitmapRows(bitmapSource, out Color sampled))
-                return sampled;
-
-            const int width = 32, height = 20;
-            var visual = new DrawingVisual();
-            RenderOptions.SetBitmapScalingMode(visual, BitmapScalingMode.LowQuality);
-            using (DrawingContext context = visual.RenderOpen()) context.DrawImage(source, new Rect(0, 0, width, height));
-            var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
-            bitmap.Render(visual);
-            var pixels = new byte[width * height * 4];
-            bitmap.CopyPixels(pixels, width * 4, 0);
-            double r = 0, g = 0, b = 0, total = 0;
-            for (int i = 0; i < pixels.Length; i += 4)
-            {
-                if (pixels[i + 3] < 16) continue;
-                double pb = pixels[i], pg = pixels[i + 1], pr = pixels[i + 2];
-                double max = Math.Max(pr, Math.Max(pg, pb)), min = Math.Min(pr, Math.Min(pg, pb));
-                double weight = .15 + (max - min) / 255d; // saturation-weighted
-                r += pr * weight; g += pg * weight; b += pb * weight; total += weight;
-            }
-            if (total <= 0) return null;
-            return Color.FromRgb((byte)(r / total), (byte)(g / total), (byte)(b / total));
-        }
-        catch (Exception error) when (error is InvalidOperationException or ArgumentException or NotSupportedException) { return null; }
+        strength = Math.Clamp(strength, 0, 100);
+        if (_sidebarColor == value && _sidebarStrength == strength) return;
+        _sidebarColor = value;
+        _sidebarStrength = strength;
+        ApplySidebarTint(_state.UseDarkText, WallpaperImage.Source is not null, blend: false);
     }
 
-    private static bool TrySampleBitmapRows(BitmapSource bitmap, out Color color)
+    internal void SetWallpaperColors(IReadOnlyList<Color> colors)
     {
-        color = default;
-        int pw = bitmap.PixelWidth, ph = bitmap.PixelHeight;
-        if (pw <= 0 || ph <= 0) return false;
-        PixelFormat fmt = bitmap.Format;
-        bool is32 = fmt == PixelFormats.Bgra32 || fmt == PixelFormats.Pbgra32 || fmt == PixelFormats.Bgr32;
-        bool is24 = fmt == PixelFormats.Bgr24;
-        if (!is32 && !is24) return false;
-
-        int bpp = is32 ? 4 : 3;
-        bool hasAlpha = fmt == PixelFormats.Bgra32 || fmt == PixelFormats.Pbgra32;
-        bool premultiplied = fmt == PixelFormats.Pbgra32;
-        int stride = pw * bpp;
-        byte[] row = new byte[stride];
-        int rows = Math.Min(20, ph);
-        int cols = Math.Min(32, pw);
-        double r = 0, g = 0, b = 0, total = 0;
-
-        for (int ry = 0; ry < rows; ry++)
-        {
-            int sy = (int)(((ry + 0.5) * ph) / rows);
-            if (sy >= ph) sy = ph - 1;
-            bitmap.CopyPixels(new Int32Rect(0, sy, pw, 1), row, stride, 0);
-            for (int rx = 0; rx < cols; rx++)
-            {
-                int sx = (int)(((rx + 0.5) * pw) / cols);
-                if (sx >= pw) sx = pw - 1;
-                int offset = sx * bpp;
-                byte alpha = hasAlpha ? row[offset + 3] : (byte)255;
-                if (alpha < 16) continue;
-                double pb = row[offset], pg = row[offset + 1], pr = row[offset + 2];
-                if (premultiplied && alpha < 255)
-                {
-                    double invA = 255d / alpha;
-                    pb = Math.Min(255, pb * invA);
-                    pg = Math.Min(255, pg * invA);
-                    pr = Math.Min(255, pr * invA);
-                }
-                double max = Math.Max(pr, Math.Max(pg, pb)), min = Math.Min(pr, Math.Min(pg, pb));
-                double weight = .15 + (max - min) / 255d;
-                r += pr * weight; g += pg * weight; b += pb * weight; total += weight;
-            }
-        }
-        if (total <= 0) return false;
-        byte cr = (byte)Math.Clamp((int)Math.Round(r / total), 0, 255);
-        byte cg = (byte)Math.Clamp((int)Math.Round(g / total), 0, 255);
-        byte cb = (byte)Math.Clamp((int)Math.Round(b / total), 0, 255);
-        color = Color.FromRgb(cr, cg, cb);
-        return true;
+        if (ReferenceEquals(WallpaperColors, colors)) return;
+        WallpaperColors = colors;
+        ApplySidebarTint(_state.UseDarkText, WallpaperImage.Source is not null, blend: false);
     }
 
-    // Tonal tint: keep the hue, soften saturation, and set lightness for the theme (dark: deep tone, light: pale tone).
-    private static Color TonalTint(Color color, bool darkText)
+    private void ApplySidebarTint(bool darkText, bool wallpaper, bool blend)
+    {
+        if (SystemParameters.HighContrast) return;
+        Color neutral = darkText ? Color.FromArgb(247, 248, 249, 251) : Color.FromArgb(245, 32, 32, 32);
+        Color? seed = wallpaper && _sidebarStrength > 0 ? GlassSidebarPalette.Resolve(_sidebarColor, WallpaperColors) : null;
+        Color tint = seed is Color color
+            ? LerpColor(neutral, TonalTint(color, darkText, neutral.A), _sidebarStrength / 100d)
+            : neutral;
+        SetBrush("GlassChromeBrush", tint, blend);
+        SetSidebarFallback(seed.HasValue && !RailTranslucent ? Color.FromRgb(tint.R, tint.G, tint.B) : null);
+        // The floating chrome (window buttons, music player and playlist) takes the same tint over its card tone,
+        // keeping the card's own transparency; the other cards and panels stay neutral.
+        Color card = Resources["GlassCardBrush"] is SolidColorBrush cardBrush ? cardBrush.Color : neutral;
+        Color floating = seed is Color hue ? LerpColor(card, TonalTint(hue, darkText, card.A), _sidebarStrength / 100d) : card;
+        SetBrush("GlassFloatingBrush", floating, blend);
+    }
+
+    private bool RailTranslucent => NavigationSurface.IsTransparencyActive ||
+        GlassMaterial.GetAlphaFallback(NavigationSurface) && GlassMaterial.AllowsTransparency(NavigationSurface);
+
+    private void SetSidebarFallback(Color? tint)
+    {
+        object current = NavigationSurface.ReadLocalValue(GlassMaterial.FallbackColorProperty);
+        if (tint is Color color)
+        {
+            if (!Equals(current, color)) GlassMaterial.SetFallbackColor(NavigationSurface, color);
+        }
+        else if (current != DependencyProperty.UnsetValue)
+        {
+            NavigationSurface.ClearValue(GlassMaterial.FallbackColorProperty);
+            NavigationSurface.ClearValue(GlassMaterial.FallbackBrushProperty);
+        }
+    }
+
+    // Keep the sampled hue and adapt its tone to the current text palette.
+    private static Color TonalTint(Color color, bool darkText, byte alpha)
     {
         double r = color.R / 255d, g = color.G / 255d, b = color.B / 255d;
         double max = Math.Max(r, Math.Max(g, b)), min = Math.Min(r, Math.Min(g, b)), delta = max - min, hue = 0;
@@ -966,33 +954,88 @@ public partial class GlassLauncherView : UserControl, IDisposable
             hue *= 60; if (hue < 0) hue += 360;
         }
         double lightness = (max + min) / 2, saturation = delta == 0 ? 0 : delta / (1 - Math.Abs(2 * lightness - 1));
-        double s = Math.Min(saturation, .42), l = darkText ? .88 : .2;
+        double s = Math.Min(saturation * 1.25, .8), l = darkText ? .87 : .22;
         double c = (1 - Math.Abs(2 * l - 1)) * s, x = c * (1 - Math.Abs(hue / 60 % 2 - 1)), m = l - c / 2;
         (double rr, double gg, double bb) = hue switch { < 60 => (c, x, 0d), < 120 => (x, c, 0d), < 180 => (0d, c, x), < 240 => (0d, x, c), < 300 => (x, 0d, c), _ => (c, 0d, x) };
-        // Translucent: the rail only tints what lies beneath it.
-        return Color.FromArgb(darkText ? (byte)120 : (byte)110, (byte)((rr + m) * 255), (byte)((gg + m) * 255), (byte)((bb + m) * 255));
+        var tone = Color.FromArgb(alpha, (byte)((rr + m) * 255), (byte)((gg + m) * 255), (byte)((bb + m) * 255));
+        if (darkText) return tone;
+        // Bright greens and yellows need a deeper tone under the light selection highlight.
+        const float maximumLuminance = .045f;
+        float luminance = .2126f * tone.ScR + .7152f * tone.ScG + .0722f * tone.ScB;
+        if (luminance <= maximumLuminance) return tone;
+        float scale = maximumLuminance / luminance;
+        var capped = Color.FromScRgb(1, tone.ScR * scale, tone.ScG * scale, tone.ScB * scale);
+        capped.A = alpha;
+        return capped;
     }
 
-    public void SetWallpaper(ImageSource source) => SetWallpaperDisplay(source, source);
+    public void SetWallpaper(ImageSource source) =>
+        SetWallpaperDisplay(source, source, source is null ? [] : GlassSidebarPalette.Sample(source));
 
-    internal void SetWallpaperDisplay(ImageSource source, ImageSource? materialSource)
+    private ImageSource? _customWallpaperMaterial;
+    private ImageSource? _systemWallpaper;
+    private const double SystemWallpaperBlurRadius = 28;
+    internal ImageSource? ActiveWallpaperMaterial => GlassMaterial.GetWallpaperSource(ShellRoot);
+    internal FrameworkElement ActiveWallpaperHost => GlassMaterial.GetWallpaperHost(ShellRoot) ?? this;
+
+    internal void SetWallpaperDisplay(ImageSource? source, ImageSource? materialSource, IReadOnlyList<Color> colors)
     {
         WallpaperImage.Source = source;
-        WallpaperImage.Visibility = source is null ? Visibility.Collapsed : Visibility.Visible;
-        _wallpaperHue = source is not null && ReferenceEquals(source, materialSource) ? SampleWallpaperColor(source) : null;
         GlassMaterial.SetIsEnabled(ShellRoot, true);
         SetWallpaperMaterialSource(materialSource);
-        GlassMaterial.SetWallpaperHost(ShellRoot, WallpaperImage);
-        // The rail has its own desktop material. A shared wallpaper must never leak
-        // through inheritance or be sampled again by the rail's material layer.
-        GlassMaterial.SetWallpaperSource(NavigationSurface, null);
-        GlassMaterial.SetWallpaperHost(NavigationSurface, null);
         GlassMaterial.SetDesktopBackdropEnabled(BodyFrame, source is null && GlassMaterial.GetDesktopBackdropEnabled(ShellRoot));
         ApplyPalette(_state.UseDarkText);
+        SetWallpaperColors(colors);
         UpdateWallpaperClip();
     }
 
-    internal void SetWallpaperMaterialSource(ImageSource? source) => GlassMaterial.SetWallpaperSource(ShellRoot, source);
+    internal void SetWallpaperMaterialSource(ImageSource? source)
+    {
+        if (_customWallpaperMaterial is { } previous && !ReferenceEquals(previous, source))
+            GlassMaterial.ReleaseWallpaperCache(WallpaperImage, previous);
+        _customWallpaperMaterial = source;
+        UpdateWallpaperMaterial();
+    }
+
+    internal void SetSystemWallpaperFallback(ImageSource? source)
+    {
+        if (ReferenceEquals(_systemWallpaper, source)) return;
+        if (_systemWallpaper is { } previous) GlassMaterial.ReleaseWallpaperCache(this, previous);
+        _systemWallpaper = source;
+        SetSystemWallpaperSurface(NavigationSurface, 0);
+        SetSystemWallpaperSurface(WindowControlsChrome, 0);
+        SetSystemWallpaperSurface(MusicDockSurface.Chrome, 24);
+        if (_musicDockCompanion is { } playlist) SetSystemWallpaperSurface(playlist.Chrome, 24);
+        UpdateWallpaperMaterial();
+        ApplyPalette(_state.UseDarkText);
+    }
+
+    private void SetSystemWallpaperSurface(GlassSurface surface, double defaultRadius)
+    {
+        bool fallback = _systemWallpaper is not null;
+        if (fallback) {
+            GlassMaterial.SetWallpaperSource(surface, _systemWallpaper);
+            GlassMaterial.SetWallpaperHost(surface, this);
+        } else {
+            surface.ClearValue(GlassMaterial.WallpaperSourceProperty);
+            surface.ClearValue(GlassMaterial.WallpaperHostProperty);
+        }
+        surface.BlurRadius = fallback ? SystemWallpaperBlurRadius : defaultRadius;
+        surface.PaintsWallpaper = fallback;
+    }
+
+    private void UpdateWallpaperMaterial()
+    {
+        bool useSystemWallpaper = _systemWallpaper is not null && WallpaperImage.Source is null;
+        // Performance mode samples no wallpaper: surfaces draw plain colour (see SetPerformanceMode).
+        GlassMaterial.SetWallpaperSource(ShellRoot, PerformanceMode ? null : useSystemWallpaper ? _systemWallpaper : _customWallpaperMaterial);
+        GlassMaterial.SetWallpaperHost(ShellRoot, useSystemWallpaper ? this : WallpaperImage);
+        ApplicationBackdrop.BlurRadius = useSystemWallpaper ? SystemWallpaperBlurRadius : 0;
+        ApplicationBackdrop.PaintsWallpaper = useSystemWallpaper;
+        // Keep detached surfaces on their own material even while the main panel plays a custom wallpaper.
+        GlassMaterial.SetWallpaperSource(NavigationSurface, _systemWallpaper);
+        GlassMaterial.SetWallpaperHost(NavigationSurface, _systemWallpaper is null ? null : this);
+    }
 
     public void SetDesktopBackdropActive(bool active)
     {
@@ -1052,6 +1095,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
         // The backdrop host also asks on every move/resize: keep the splash shapes (or nothing) while it runs.
         if (_splashActive) return SplashBackdropRegions();
         if (_farewellActive) return FarewellBackdropRegions();
+        if (_depthActive) return DepthBackdropRegions();
         if (_splashRequested) return Array.Empty<GlassWindowRegion>();
         IReadOnlyList<GlassWindowRegion> surfaces = GetSurfaceRegions();
         if (surfaces.Count < 3) return surfaces;
@@ -1109,23 +1153,34 @@ public partial class GlassLauncherView : UserControl, IDisposable
     {
         bool highContrast = SystemParameters.HighContrast;
         bool wallpaper = WallpaperImage.Source != null;
-        bool desktop = GlassMaterial.GetDesktopBackdropEnabled(ShellRoot);
-        bool alphaFallback = GlassMaterial.GetAlphaFallback(ShellRoot) && GlassMaterial.AllowsTransparency(ShellRoot);
-        bool translucent = wallpaper || desktop || alphaFallback;
+        // Performance mode: no blur anywhere. Over a wallpaper the body's panels stay see-through (plain alpha, the
+        // wallpaper unblurred behind them); the rail and the window chrome, over the desktop, are opaque.
+        bool performance = PerformanceMode;
+        bool desktop = !performance && GlassMaterial.GetDesktopBackdropEnabled(ShellRoot);
+        bool systemWallpaper = !performance && _systemWallpaper is not null;
+        bool alphaFallback = !performance && GlassMaterial.GetAlphaFallback(ShellRoot) && GlassMaterial.AllowsTransparency(ShellRoot);
+        bool translucent = wallpaper || desktop || systemWallpaper || alphaFallback;
         // Colourless blur only (no tint), and never on the launch page, which has no page title.
-        PageTitleBacking.Visibility = wallpaper && !_state.IsHome ? Visibility.Visible : Visibility.Collapsed;
+        PageTitleBacking.Visibility = wallpaper && !performance && !_state.IsHome ? Visibility.Visible : Visibility.Collapsed;
         bool controlsFrost = translucent && !highContrast && WindowControlsChrome.IsTransparencyActive;
         WindowControlsWallpaperFrost.Visibility = controlsFrost ? Visibility.Visible : Visibility.Collapsed;
         double density = translucent ? Math.Clamp(GlassMaterial.GetOpacityMultiplier(this), 0, 1) : 1;
-        var paletteKey = (darkText, wallpaper, desktop, alphaFallback, density, highContrast, _state.IsHome, _wallpaperHue);
-        if (_lastPalette == paletteKey)
-        {
-            UpdateWallpaperClip();
-            return;
-        }
+        var paletteKey = (darkText, wallpaper, desktop, systemWallpaper, alphaFallback, RailTranslucent, density, highContrast, _state.IsHome);
+        if (_lastPalette == paletteKey) return;
         _blendPalette = _lastPalette is { HighContrast: false } old && old.DarkText != darkText && !highContrast &&
             !ShouldSnapMotion && IsVisible && !HoldsBackdrop && !IsClosing && ThemeTransition.CanBlendPalette;
         _lastPalette = paletteKey;
+        // Fade out part of the theme base near the transparent end, leaving enough
+        // contrast for the shared foreground colors on bright and dark backdrops.
+        double lowDensity = Math.Max(0, 1 - density * 2);
+        double backdropOpacity = !highContrast && (desktop || systemWallpaper || alphaFallback)
+            ? (darkText ? .70 + .04 * density - .10 * lowDensity : .83 + .02 * density - .11 * lowDensity) : 0;
+        GlassMaterial.SetMinimumBackdropOpacity(ShellRoot, backdropOpacity);
+        // A user-selected launcher wallpaper is the body material. Its own opacity control remains authoritative.
+        GlassMaterial.SetMinimumBackdropOpacity(BodyFrame, wallpaper ? 0 : backdropOpacity);
+        // With a desktop backdrop the controls already sample the desktop.
+        // Fade their copy of the painted body at low density to avoid stacking two tints.
+        WindowControlsBodyFrost.Opacity = wallpaper || systemWallpaper ? 1 : 1 - lowDensity;
         ThemeToggleGlyph.Data = (Geometry)Resources[darkText ? "IconThemeMoon" : "IconThemeSun"];
         string themeAction = darkText ? "切换到深色主题" : "切换到浅色主题";
         ThemeToggleButton.ToolTip = themeAction;
@@ -1143,12 +1198,15 @@ public partial class GlassLauncherView : UserControl, IDisposable
             SetBrush("GlassNavHoverBrush", SystemColors.ControlColor);
             SetBrush("GlassNavHoverOutlineBrush", SystemColors.WindowTextColor);
             SetBrush("GlassAccentBrush", SystemColors.HighlightColor);
+            SetBrush("GlassRailAccentBrush", SystemColors.HighlightTextColor);
             SetBrush("GlassAccentTextBrush", SystemColors.HighlightTextColor);
+            SetSidebarFallback(null);
             SetMaterialFallback(SystemColors.WindowColor);
+            ApplicationBackdrop.Visibility = Visibility.Visible;
             BodyFrame.Background = Brushes.Transparent;
             WindowControlsBodyFrostBase.Background = Brushes.Transparent;
             WindowControlsBodyFrostBase.BorderBrush = Brushes.Transparent;
-            WallpaperImage.Visibility = Visibility.Hidden;
+            WallpaperImage.Visibility = wallpaper ? Visibility.Hidden : Visibility.Visible;
             WindowControlsWallpaperFrost.Visibility = Visibility.Hidden;
             WorkspaceSurface.Background = SystemColors.WindowBrush;
             ContextStrip.Background = SystemColors.WindowBrush;
@@ -1156,13 +1214,18 @@ public partial class GlassLauncherView : UserControl, IDisposable
             UpdateWallpaperClip();
             return;
         }
-        NavigationSurface.TintOpacity = wallpaper ? 1 : .48;
+        NavigationSurface.TintOpacity = wallpaper && !systemWallpaper ? 1 : .48;
         WindowControlsChrome.TintOpacity = wallpaper ? .66 : .52;
-        WallpaperImage.Visibility = wallpaper ? Visibility.Visible : Visibility.Collapsed;
-        SetBrush("GlassWindowBrush", desktop || alphaFallback ? Color.FromArgb(1, 0, 0, 0) : darkText ? Color.FromRgb(245, 246, 248) : Color.FromRgb(24, 24, 24));
+        // Let WPF render an empty Image after clearing Source. A collapsed Image
+        // keeps the last draw command and its bitmap alive without redrawing.
+        WallpaperImage.Visibility = Visibility.Visible;
+        // Without transparency (performance mode, Windows transparency effects off) the backdrop surface paints its
+        // opaque theme base and would cover the wallpaper: with a wallpaper, the wallpaper is the body's backdrop.
+        ApplicationBackdrop.Visibility = wallpaper && !GlassMaterial.AllowsTransparency(ApplicationBackdrop) ? Visibility.Collapsed : Visibility.Visible;
+        SetBrush("GlassWindowBrush", desktop || systemWallpaper || alphaFallback ? Color.FromArgb(1, 0, 0, 0) : darkText ? Color.FromRgb(245, 246, 248) : Color.FromRgb(24, 24, 24));
         SetBrush("GlassSplashBrush", darkText ? Color.FromArgb(0xC8, 0xF4, 0xF5, 0xF8) : Color.FromArgb(0xB8, 0x14, 0x14, 0x16));
         SetBrush("GlassTextBrush", darkText ? Color.FromRgb(32, 43, 58) : Color.FromRgb(244, 244, 244));
-        SetBrush("GlassSecondaryTextBrush", darkText ? global::PCL.GlassCommandChrome.LightSecondaryTextColor : Color.FromRgb(184, 184, 184));
+        SetBrush("GlassSecondaryTextBrush", darkText ? global::PCL.GlassCommandChrome.LightSecondaryTextColor : global::PCL.GlassCommandChrome.DarkSecondaryTextColor);
         Color mainBase = darkText ? Color.FromRgb(241, 243, 246) : Color.FromRgb(24, 24, 24);
         SetBrush("GlassMainBrush", wallpaper ? Colors.Transparent : mainBase);
         // Keep an opaque dark/theme base behind the wallpaper so lowering wallpaper opacity fades to it rather than the desktop.
@@ -1171,12 +1234,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
         Color card = darkText ? Color.FromRgb(255, 255, 255) : Color.FromRgb(32, 32, 32);
         card.A = translucent ? (byte)Math.Round(224 * density) : (byte)255;
         SetBrush("GlassCardBrush", card);
-        // With a wallpaper the floating rail is tinted from the wallpaper's own colour (Monet-style tonal palette)
-        // and stays translucent over its frosted backdrop instead of painting a neutral panel.
-        Color chrome = wallpaper && _wallpaperHue is Color hue
-            ? TonalTint(hue, darkText)
-            : darkText ? Color.FromArgb(247, 248, 249, 251) : Color.FromArgb(245, 32, 32, 32);
-        SetBrush("GlassChromeBrush", chrome);
+        ApplySidebarTint(darkText, wallpaper, _blendPalette);
         SetBrush("GlassControlBrush", darkText ? Color.FromArgb(231, 232, 237, 243) : Color.FromRgb(51, 51, 51));
         SetBrush("GlassHoverBrush", darkText ? Color.FromRgb(220, 230, 236) : Color.FromRgb(65, 65, 65));
         SetBrush("GlassNavHoverBrush", darkText ? Color.FromArgb(16, 32, 43, 58) : Color.FromArgb(24, 255, 255, 255));
@@ -1185,9 +1243,13 @@ public partial class GlassLauncherView : UserControl, IDisposable
         SetBrush("GlassSelectedBrush", darkText ? Color.FromArgb(20, 0, 0, 0) : Color.FromArgb(36, 255, 255, 255));
         SetBrush("GlassListSelectedBrush", darkText ? Color.FromArgb(16, 0, 0, 0) : Color.FromArgb(26, 255, 255, 255));
         SetBrush("GlassOutlineBrush", darkText ? Color.FromArgb(32, 128, 148, 168) : Color.FromArgb(32, 255, 255, 255));
-        // Neutral accent in the interface's own grey family: near-white on dark, charcoal on light.
-        // Labels on the accent use the opposite tone (contrast > 12:1 in both themes).
-        SetBrush("GlassAccentBrush", global::PCL.GlassPageResources.DefaultAccent(!darkText));
+        // The accent is also the foreground of the selected sidebar item. That
+        // item still needs contrast over its selection fill at minimum tint.
+        Color accent = global::PCL.GlassPageResources.DefaultAccent(!darkText);
+        Color railAccent = backdropOpacity > 0 && lowDensity > 0
+            ? LerpColor(accent, darkText ? Color.FromRgb(17, 17, 17) : Colors.White, lowDensity) : accent;
+        SetBrush("GlassRailAccentBrush", wallpaper && !darkText ? Colors.White : railAccent);
+        SetBrush("GlassAccentBrush", wallpaper ? accent : railAccent);
         SetBrush("GlassAccentTextBrush", darkText ? Colors.White : Color.FromRgb(26, 26, 26));
         SetBrush("HomeTextBrush", darkText ? Color.FromRgb(32, 43, 58) : Color.FromRgb(248, 250, 253));
         SetBrush("HomeSecondaryTextBrush", darkText ? global::PCL.GlassCommandChrome.LightSecondaryTextColor : Color.FromRgb(221, 221, 221));
@@ -1225,10 +1287,10 @@ public partial class GlassLauncherView : UserControl, IDisposable
         GlassMaterial.SetFallbackBrush(_surfaceMaskHost, _materialFallbackBrush);
     }
 
-    private void SetBrush(string key, Color newColor)
+    private void SetBrush(string key, Color newColor, bool? blend = null)
     {
         var old = Resources[key] as SolidColorBrush;
-        var next = ThemeTransition.BlendPaletteBrush(old, newColor, _blendPalette);
+        var next = ThemeTransition.BlendPaletteBrush(old, newColor, blend ?? _blendPalette);
         if (!ReferenceEquals(old, next)) Resources[key] = next;
     }
 
@@ -1420,6 +1482,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
 
     private void UpdateSidebarSelection(bool immediate)
     {
+        if (_disposed) return;
         FrameworkElement selected = SidebarPanel.Children.OfType<FrameworkElement>().FirstOrDefault(row => Equals(row.Tag, SelectedRowTag));
         if (selected is null || selected.ActualHeight <= 0)
         {
@@ -1461,7 +1524,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
             buttons[i].FontWeight = weight;
             labels[i].FontWeight = weight;
             AutomationProperties.SetItemStatus(buttons[i], i == index ? "当前页面" : string.Empty);
-            buttons[i].SetResourceReference(Control.ForegroundProperty, i == index ? "GlassAccentBrush" : "GlassTextBrush");
+            buttons[i].SetResourceReference(Control.ForegroundProperty, i == index ? "GlassRailAccentBrush" : "GlassTextBrush");
             UpdateNavigationHover(buttons[i], immediate);
         }
     }
@@ -1602,7 +1665,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
         IsHitTestVisible = false;
         _byeControls = new SpringMotion(this, 0, _ => QueueFarewellDraw(), new SpringParameters(.28, 1));
         _byeBody = new SpringMotion(this, 0, _ => QueueFarewellDraw(), new SpringParameters(.46, 1));
-        _byeRail = new SpringMotion(this, 0, _ => QueueFarewellDraw(), new SpringParameters(.3, 1));
+        _byeRail = new SpringMotion(this, 0, _ => QueueFarewellDraw(), new SpringParameters(.5, 1)); // rolls up, then breathes out
         _byeControls.Retarget(1);
         RollFarewellGlitch();
         return true;
@@ -1638,10 +1701,11 @@ public partial class GlassLauncherView : UserControl, IDisposable
         Rect visible = FarewellBodyRect();
         BodyFrame.Clip = visible.Width <= .5 ? Geometry.Empty : new RectangleGeometry(visible, BodyFrame.CornerRadius.TopLeft, BodyFrame.CornerRadius.TopLeft);
         BodyContentRoot.Opacity = 1 - Math.Clamp((body - .45) / .5, 0, 1);
+        ApplyBodyFarewell(body);
         // Dialogs, toasts and floating buttons sit above the body: they leave with the button capsule and the body.
         FarewellOverlayFade?.Invoke(Math.Max(controls, body));
-        // 3. The rail fades out last.
-        NavigationSurface.Opacity = 1 - rail;
+        // 3. The rail rolls up into its header tile, which then breathes out.
+        ApplyRailFarewell(rail);
         IReadOnlyList<GlassWindowRegion> blur = FarewellBackdropRegions();
         if (!blur.SequenceEqual(_lastFarewellBackdrop)) { _lastFarewellBackdrop = blur; RegionsChanged?.Invoke(this, EventArgs.Empty); }
         if (rail > .985 && _farewellDone is { } done)
@@ -1667,6 +1731,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
         ApplyMusicFarewell(0);
         BodyContentRoot.Opacity = 1;
         NavigationSurface.Opacity = 1;
+        ResetFarewellDecor();
         FarewellOverlayFade?.Invoke(0);
         BodyFrame.Clip = null;
         _lastBodyClipKey = null;
@@ -1690,7 +1755,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
         if (surfaces.Count < 3) return surfaces;
         double controls = Math.Clamp(_byeControls?.Value ?? 0, 0, 1), rail = Math.Clamp(_byeRail?.Value ?? 0, 0, 1);
         var regions = new List<GlassWindowRegion>(3);
-        if (rail < .999) regions.Add(surfaces[0] with { Opacity = surfaces[0].Opacity * (1 - rail) });
+        if (rail < .999) regions.Add(RailFarewellRegion(surfaces[0], 1 - SplashSegment(rail, .42, 1) * SplashSegment(rail, .42, 1)));
         Rect body = FarewellBodyRect();
         if (!body.IsEmpty && body.Width > 1 && WallpaperImage.Source is null)
             regions.Add(surfaces[1] with { Bounds = BodyFrame.TransformToAncestor(this).TransformBounds(body) });
@@ -1736,6 +1801,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
         SplashLayer.Opacity = 1;
         SplashGlass.Opacity = 1;
         SplashStatusContent.Opacity = 1;
+        BeginSplashDecor();
         // The travelling rail carries only the logo; its page icons, account and toggle arrive with the interface.
         foreach (UIElement item in RailItems) item.Opacity = 0;
         // Start: the rail stands against the body's right edge, its tile at the bottom.
@@ -1811,7 +1877,8 @@ public partial class GlassLauncherView : UserControl, IDisposable
         }
         bool entered = _splashLoader.Value > .85;
         bool filled = _splashTideShown >= .995; // the rail's water shows the interface is ready
-        if (!_splashExiting && (entered && _splashReady && t > 2.2 && filled || now > SplashMaxSeconds + 4))
+        // The first-run guide may hold the splash here and show its pages on it (see GlassLauncherView.Onboarding).
+        if (!_splashExiting && (entered && _splashReady && t > 2.2 && filled || now > SplashMaxSeconds + 4) && !HoldSplash())
         {
             _splashExiting = true;
             _splashTide?.Update(true, 1, string.Empty);
@@ -1872,6 +1939,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
         if (_splashRailTone is not null && SplashGlass.Background is SolidColorBrush from && TryFindResource("GlassChromeBrush") is SolidColorBrush to)
             _splashRailTone.Color = LerpColor(from.Color, to.Color, workspace);
         WindowControlsSurface.Opacity = Math.Clamp(logo, 0, 1);
+        ApplySplashDecor();
         IReadOnlyList<GlassWindowRegion> blur = SplashBackdropRegions();
         if (!blur.SequenceEqual(_lastSplashBackdrop)) { _lastSplashBackdrop = blur; RegionsChanged?.Invoke(this, EventArgs.Empty); }
     }
@@ -1942,6 +2010,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
                 removal.Tick += (_, _) => { removal.Stop(); NavigationRailContent.Children.Remove(tide); };
                 removal.Start();
             }
+            EndSplashDecor();
             RevealRailItems();
             BodyFrame.Clip = null;
             _lastBodyClipKey = null; // let the window-controls cutout rebuild the body clip
@@ -1954,10 +2023,10 @@ public partial class GlassLauncherView : UserControl, IDisposable
         }
     }
 
-    // Easter egg: now and then the window glitches halfway through the loading splash, or during the closing animation. A window
-    // that glitched on the way in is a little more likely to glitch on the way out. Never with reduced motion.
+    // Easter egg: now and then (about one start in four) the window glitches halfway through the loading splash, or during the
+    // closing animation. A window that glitched on the way in is much more likely to glitch on the way out. Never with reduced motion.
     // It only draws over the interface: loading and closing go on underneath at their usual pace.
-    private const double StartupGlitchChance = .03, CloseGlitchChance = .03, CloseGlitchChanceAfterStartup = .10;
+    private const double StartupGlitchChance = .23, CloseGlitchChance = .23, CloseGlitchChanceAfterStartup = .42;
     private static bool s_glitchedAtStartup;
     private PCL.GlassWindowGlitch _glitch;
     private PCL.GlassWindowGlitch Glitch => _glitch ??= new PCL.GlassWindowGlitch(ShellRoot, WorkspaceGrid);
@@ -2166,7 +2235,11 @@ public partial class GlassLauncherView : UserControl, IDisposable
     private void UpdateWorkspaceSize()
     {
         double inset = WorkspaceInset;
-        MainContentGrid.Margin = new Thickness(inset, 0, inset, 24);
+        // Keep the content width stable when the floating actions appear.
+        double right = FloatingActionRightInset + PCL.GlassFloatingAction.Diameter + 8 - WorkspaceGrid.Margin.Right - BodyFrame.BorderThickness.Right;
+        MainContentGrid.Margin = new Thickness(inset, 0, right, 24);
+        Thickness account = AccountSceneHost.Margin;
+        AccountSceneHost.Margin = new Thickness(account.Left, account.Top, right, account.Bottom);
         SetSecondaryColumnWidth(SecondaryWidth(_state.IsHome || _workspaceOpen), animate: false);
         UpdateHeaderLayout();
     }
@@ -2443,9 +2516,20 @@ public partial class GlassLauncherView : UserControl, IDisposable
     /// <summary>Content of the bottom-right dock's chrome (the music bar); null empties the dock.</summary>
     public void SetMusicDock(FrameworkElement content)
     {
+        MusicDockSurface.Chrome.IsBackdropSurface = true;
         MusicDockSurface.Host.Content = content;
         MusicDockSurface.SizeChanged -= OnMusicDockSizeChanged;
         MusicDockSurface.SizeChanged += OnMusicDockSizeChanged;
+    }
+
+    internal double MusicDockReservedWidth
+    {
+        get {
+            if (MusicDockSurface.Host.Content is not FrameworkElement bar || !double.IsFinite(bar.Width)) return 0;
+            Thickness padding = MusicDockSurface.Chrome.Padding;
+            Thickness border = MusicDockSurface.Chrome.BorderThickness;
+            return (bar.Width + bar.Margin.Left + bar.Margin.Right + padding.Left + padding.Right + border.Left + border.Right) * MusicDockMaxScale;
+        }
     }
 
     /// <summary>Shows or hides the dock (it protrudes from the corner only while shown) and refreshes the window shape.</summary>
@@ -2461,6 +2545,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
     }
 
     private bool _musicDockVisible;
+    private const double MusicDockMaxScale = 1.06;
     private double _musicDockContentOpacity = 1, _musicDockVeilOpacity = 1;
     private SpringMotion _musicDockMotion;
     private readonly ScaleTransform _musicDockScale = new(1, 1);
@@ -2483,7 +2568,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
         MusicDockSurface.RenderTransformOrigin = new Point(1, 1);
         _musicDockTransform ??= new TransformGroup { Children = { _musicDockScale, _musicDockBye } };
         MusicDockSurface.RenderTransform = _musicDockTransform;
-        _musicDockScale.ScaleX = _musicDockScale.ScaleY = Math.Max(.001, Math.Clamp(value, 0, 1.06));
+        _musicDockScale.ScaleX = _musicDockScale.ScaleY = Math.Max(.001, Math.Clamp(value, 0, MusicDockMaxScale));
         // The notch and window shape follow the scaled dock on every frame (they read its transformed bounds).
         if (MusicDockSurface.Visibility == Visibility.Visible) SyncSurfaceRegions();
         if (v < .01 && !_musicDockVisible) { MusicDockSurface.Visibility = Visibility.Collapsed; _lastBodyClipKey = null; SyncSurfaceRegions(); }
@@ -2537,6 +2622,8 @@ public partial class GlassLauncherView : UserControl, IDisposable
     {
         if (MusicDockSurface.Parent is not Panel layer) return;
         _musicDockCompanion = companion;
+        companion.Chrome.IsBackdropSurface = true;
+        if (_systemWallpaper is not null) SetSystemWallpaperSurface(companion.Chrome, 24);
         Panel.SetZIndex(companion, Panel.GetZIndex(MusicDockSurface) + 1);
         layer.Children.Add(companion);
         companion.SizeChanged += OnSurfaceGeometryChanged;
@@ -2701,6 +2788,11 @@ public partial class GlassLauncherView : UserControl, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        // A closed view (e.g. the workbench left by a shell switch) takes no more input: keyboard, screen readers and
+        // UI Automation could otherwise still reach its buttons and drive disposed motions.
+        IsEnabled = false;
+        IsHitTestVisible = false;
+        StopDepthFrames();
         _titleFallback?.Stop();
         _sidebarSwap?.Abort();
         _pendingSidebarRows = _pendingSidebarCustom = _pendingSidebarProgress = null;

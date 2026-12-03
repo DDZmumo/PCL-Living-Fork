@@ -787,7 +787,6 @@ internal sealed class GlassAccountWorkspace : IDisposable
         state.Leaving = true; state.Direction = below ? 1 : -1;
         state.BaseOpacity = card.Opacity;
         card.IsHitTestVisible = false;
-        if (below && card.Tag is Grid content) content.Tag = true;
         if (!MotionPreferences.AllowsAnimation) { state.Motion.Snap(0); return; }
         state.Motion.Retarget(0);
     }
@@ -911,12 +910,8 @@ internal sealed class GlassAccountWorkspace : IDisposable
             card.Opacity = Math.Clamp(1 - .22 * distance, 0, 1) * (distance > 3 ? Math.Clamp(4 - distance, 0, 1) : 1) * presence;
             Panel.SetZIndex(card, 1000 - (int)Math.Round(distance * 10));
             card.IsHitTestVisible = distance < 3.5;
-            if (card.Tag is Grid body) {
+            if (card.Tag is Grid body)
                 body.IsHitTestVisible = index == foregroundIndex;
-                // Desktop acrylic samples behind the window, so blur overlapping WPF content separately.
-                bool behind = index != foregroundIndex && card.Opacity > .01;
-                if (body.Tag is not bool current || current != behind) body.Tag = behind;
-            }
             card.Visibility = card.Opacity <= .01 ? Visibility.Hidden : Visibility.Visible;
         }
         for (int index = 0; index < _dots.Children.Count; index++)
@@ -1107,8 +1102,9 @@ internal sealed class GlassAccountWorkspace : IDisposable
     private FrameworkElement DeckCard(FrameworkElement body, string name)
     {
         var card = Card(new Thickness(22, 26, 22, 24));
+        card.Style = (Style)_view.FindResource("GlassAccountDeckCard");
         card.SetValue(GlassLauncherView.PreventWindowDragProperty, true);
-        var content = new Grid { Style = (Style)_view.FindResource("GlassAccountDeckContent"), Children = { body } };
+        var content = new Grid { Children = { body } };
         card.Child = content;
         card.Tag = content;
         card.HorizontalAlignment = HorizontalAlignment.Left;

@@ -84,10 +84,11 @@ public sealed class PageDownloadModify : PageDownloadInstall
         Grid.SetColumn(restore, 2);
         header.Children.Add(restore);
 
-        _minecraftSearch = Part("MinecraftVersionSearch", GlassDialogControls.TextBox());
+        _minecraftSearch = Part("MinecraftVersionSearch", new TextBox());
+        var search = new GlassSearchField(_minecraftSearch, "搜索版本", FillVersionChoices, frosted: true) {
+            Margin = new Thickness(0, 0, 0, 8)
+        };
         AutomationProperties.SetName(_minecraftSearch, "搜索 Minecraft 版本");
-        var search = GlassDialogControls.WithPlaceholder(_minecraftSearch, "搜索版本");
-        search.Margin = new Thickness(0, 0, 0, 8);
         _minecraftOptions = Part("MinecraftVersionOptions", new ListBox {
             Style = Theme.Style("GlassPresentationPickerList"), MaxHeight = 270,
             BorderThickness = new Thickness(), Background = Brushes.Transparent

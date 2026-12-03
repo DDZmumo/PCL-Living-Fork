@@ -5,10 +5,14 @@ using System.Reflection;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using PCLLF.Presentation.Animation;
+using PCL;
+using PCLCS.Loaders;
 using PCLLF.Wpf.Glass;
 using PCLLF.Wpf.Motion;
 
@@ -17,6 +21,144 @@ namespace PCLLF.Native.Facade.Tests;
 // Actual native view and template states; no backend/login/game input is started.
 internal static class GlassMotionChecks
 {
+    internal static void DownloadProgressDuringScroll(FixtureEnvironment environment)
+    {
+        using var catalogue = new GlassJavaDownloadPage();
+        catalogue.Open(loadData: false);
+        var scroll = catalogue.Scroll;
+        using var action = new GlassFloatingAction("TasksButton", "任务管理", ModBase.Logo.IconButtonList,
+            true, () => true, () => { });
+        var surface = new Grid { Children = { catalogue, action.View } };
+        action.View.HorizontalAlignment = HorizontalAlignment.Right;
+        action.View.VerticalAlignment = VerticalAlignment.Bottom;
+        var window = new Window { Content = surface, Width = 880, Height = 450, WindowStyle = WindowStyle.None,
+            ShowActivated = false, ShowInTaskbar = false, Left = -30000, Top = -30000 };
+        try {
+            action.RefreshAppearance(useDarkText: true, reduceMotion: true);
+            action.RefreshVisibility();
+            window.Show();
+            VisualAssetChecks.Drain();
+            action.SetProgress(.25, reset: true);
+            window.UpdateLayout();
+
+            Native.Check(scroll.ScrollableHeight >= 24, "The actual Java catalogue has no scroll range in the download fixture.");
+            double previous = scroll.VerticalOffset;
+            var wheel = new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, -120) { RoutedEvent = UIElement.MouseWheelEvent };
+            scroll.RaiseEvent(wheel);
+            action.SetProgress(.91, reset: true);
+            window.UpdateLayout();
+            Native.Check(wheel.Handled && scroll.VerticalOffset > previous, "The Java catalogue stopped responding to the mouse wheel during progress updates.");
+            var bar = (ScrollBar)scroll.Template.FindName("PART_VerticalScrollBar", scroll);
+            var track = (Track)bar.Template.FindName("PART_Track", bar);
+            scroll.ScrollToBottom();
+            window.UpdateLayout();
+            previous = scroll.VerticalOffset;
+            var drag = new DragDeltaEventArgs(0, -Math.Max(8, track.ActualHeight / 3)) { RoutedEvent = Thumb.DragDeltaEvent };
+            track.Thumb.RaiseEvent(drag);
+            action.SetProgress(.94, reset: true);
+            window.UpdateLayout();
+            Native.Check(scroll.VerticalOffset < previous, "The Java catalogue's scrollbar thumb could not move while progress was active.");
+            DownloadTaskbarYieldsToInput(window, scroll);
+        }
+        finally { window.Close(); VisualAssetChecks.Drain(); }
+        environment.AssertNoForbiddenIo();
+    }
+
+    private static void DownloadTaskbarYieldsToInput(Window window, ScrollViewer scroll)
+    {
+        var loader = new ModLoader.LoaderTask<int, int>("Download progress fixture", _ => { });
+        loader.State = ModBase.LoadState.Loading;
+        loader.Progress = .55;
+        var view = (LegacyLoaderTaskbarHost<ModLoader.LoaderBase>)Native.Get(
+            Native.State(typeof(ModLoader), "NativeTaskbar").GetValue(null)!, "view")!;
+        var setValue = view.SetTaskbarValue;
+        var readState = view.ReadLastState;
+        double previousProgress = ModLoader.LoaderTaskbarProgress;
+        int writes = 0, writesBeforeInput = -1;
+        view.ReadLastState = () => 2; // Active Windows taskbar
+        view.SetTaskbarValue = _ => {
+            writes++;
+            Thread.Sleep(18); // Model a slow native progress update without relying on Explorer load.
+        };
+        ModLoader.LoaderTaskbar.Add(loader);
+        try {
+            scroll.ScrollToBottom();
+            window.UpdateLayout();
+            var timer = Stopwatch.StartNew();
+            Dispatcher dispatcher = window.Dispatcher;
+            DispatcherOperation scheduled = dispatcher.InvokeAsync(() => {
+                for (int update = 0; update < 8; update++) ModLoader.LoaderTaskbarProgressRefresh();
+            }, DispatcherPriority.Send); // The main timer's synchronous Dispatcher tick.
+            DispatcherOperation input = dispatcher.InvokeAsync(() => {
+                writesBeforeInput = writes;
+                double start = scroll.VerticalOffset;
+                var wheel = new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, 120) { RoutedEvent = UIElement.MouseWheelEvent };
+                scroll.RaiseEvent(wheel);
+                window.UpdateLayout();
+                Native.Check(scroll.VerticalOffset < start, "Mouse wheel input failed with a queued download update.");
+                Console.WriteLine($"Download input dispatched after {timer.Elapsed.TotalMilliseconds:0.0} ms and {writesBeforeInput} taskbar writes.");
+            }, DispatcherPriority.Input);
+            VisualAssetChecks.Pump(() => writesBeforeInput >= 0 && writes > 0, "scroll input and taskbar progress");
+            scheduled.Task.GetAwaiter().GetResult();
+            input.Task.GetAwaiter().GetResult();
+            Native.Check(writesBeforeInput == 0 && writes == 1,
+                "Download progress updates ran in the main timer's high-priority tick or were not coalesced.");
+        }
+        finally {
+            ModLoader.LoaderTaskbar.Remove(loader);
+            view.SetTaskbarValue = setValue;
+            view.ReadLastState = readState;
+            ModLoader.LoaderTaskbarProgress = previousProgress;
+        }
+    }
+
+    internal static void LegacyScheduler(FixtureEnvironment environment)
+    {
+        using var firstDispatch = new ManualResetEventSlim();
+        using var animationRan = new AutoResetEvent(false);
+        var gate = new object();
+        Thread? worker = null;
+        Exception? error = null;
+        int dispatchCount = 0, nextId = 0;
+        var runtime = new AnimationNativeRuntime(new AnimationHost {
+            Clock = () => Environment.TickCount64,
+            Sleep = Thread.Sleep,
+            StartThread = (run, name, priority) => {
+                worker = new Thread(() => run()) { Name = name, Priority = priority, IsBackground = true };
+                worker.Start();
+            },
+            UiWait = work => {
+                lock (gate) {
+                    Interlocked.Increment(ref dispatchCount);
+                    work();
+                    firstDispatch.Set();
+                }
+            },
+            DebugMode = () => false,
+            AnimationSetting = () => 9,
+            NewUuid = () => ++nextId,
+            RandomInteger = (_, _) => 1,
+            Info = _ => { },
+            Error = (failure, _) => error = failure,
+            Fatal = (failure, _) => error = failure
+        });
+        runtime.Engine.AniStart();
+        try {
+            Check(firstDispatch.Wait(TimeSpan.FromSeconds(5)), "The animation worker did not start.");
+            int idleDispatches = Volatile.Read(ref dispatchCount);
+            Thread.Sleep(120);
+            Check(Volatile.Read(ref dispatchCount) == idleDispatches, "An idle animation worker kept dispatching to the UI.");
+
+            lock (gate) runtime.Engine.AniStart(runtime.Factories.AaCode(() => animationRan.Set(), delay: 24));
+            Check(animationRan.WaitOne(TimeSpan.FromSeconds(5)), "The worker failed to wake for a new animation.");
+        } finally {
+            runtime.Engine.PauseShellAnimations();
+            Check(worker?.Join(TimeSpan.FromSeconds(5)) == true, "The animation worker could not stop during a window switch.");
+        }
+        Check(error is null, $"The animation worker threw: {error}");
+        environment.AssertNoForbiddenIo();
+    }
+
     private static void WallpaperSamplingDuringTransform()
     {
         var drawing = new DrawingGroup();
@@ -47,6 +189,7 @@ internal static class GlassMotionChecks
             window.Show(); window.UpdateLayout(); VisualAssetChecks.Drain(); Capture();
             if (!(bool)Native.Property(typeof(GlassSurface), "CanUseTransparency").GetValue(surface)!) return;
             object Plane(GlassSurface item) => Native.Get(Native.Get(item, "_material")!, "_wallpaper")!;
+            ImageBrush Brush(GlassSurface item) => (ImageBrush)Native.Get(Plane(item), "_brush")!;
             ImageSource Texture(GlassSurface item) {
                 object frame = Native.Get(Plane(item), "Frame") ?? throw new InvalidOperationException("The wallpaper texture was not prepared.");
                 return (ImageSource)Native.Property(frame.GetType(), "Source").GetValue(frame)!;
@@ -78,10 +221,9 @@ internal static class GlassMotionChecks
                 "Replacing an entrance transform/origin moved the wallpaper or rebuilt its blur.");
             var tint = new SolidColorBrush(Colors.Transparent);
             surface.Background = tint;
-            var colorSample = new Rect(9, 7, 3, 1);
-            Native.Set(surface, "_lastWallpaperBounds", colorSample);
+            var colorSample = Brush(surface).Viewport;
             tint.Color = Color.FromArgb(48, 245, 245, 245);
-            Native.Check(Native.Get(surface, "_lastWallpaperBounds") is Rect recolored && recolored == colorSample &&
+            Native.Check(Brush(surface).Viewport == colorSample && ((UIElement)Plane(surface)).IsArrangeValid &&
                 ReferenceEquals(texture, Texture(surface)), "Changing a glass tint invalidated the wallpaper sampling state.");
 
             var bitmap = new WriteableBitmap(16, 16, 96, 96, PixelFormats.Bgra32, null);
@@ -89,14 +231,13 @@ internal static class GlassMotionChecks
             Native.Call(cache, "RegisterVideoFrame", null, video);
             surface.WallpaperSource = sibling.WallpaperSource = video;
             window.UpdateLayout(); VisualAssetChecks.Drain(); Capture();
-            var sentinel = new Rect(1, 2, 3, 4);
-            Native.Set(surface, "_lastWallpaperBounds", sentinel);
-            Native.Set(sibling, "_lastWallpaperBounds", sentinel);
+            var firstSample = Brush(surface).Viewport;
+            var secondSample = Brush(sibling).Viewport;
             byte[] framePixels = Enumerable.Repeat((byte)255, 16 * 16 * 4).ToArray();
             for (int index = 0; index < 12; index++)
                 bitmap.WritePixels(new Int32Rect(0, 0, 16, 16), framePixels, 16 * 4, 0);
-            Check(Native.Get(surface, "_lastWallpaperBounds") is Rect first && first == sentinel &&
-                Native.Get(sibling, "_lastWallpaperBounds") is Rect second && second == sentinel &&
+            Check(Brush(surface).Viewport == firstSample && Brush(sibling).Viewport == secondSample &&
+                ((UIElement)Plane(surface)).IsArrangeValid && ((UIElement)Plane(sibling)).IsArrangeValid &&
                 ReferenceEquals(Texture(surface), video), "Writing shared video pixels invalidated the cards' sampling coordinates.");
 
             if (MotionPreferences.AllowsAnimation) StaggeredEntrance.Play(new[] { moving });

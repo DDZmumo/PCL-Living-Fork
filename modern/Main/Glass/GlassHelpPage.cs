@@ -43,26 +43,8 @@ internal sealed class GlassHelpPage : ContentControl, IDisposable
         var frame = new Grid { Margin = new Thickness(0, 12, 0, 0) };
         frame.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         frame.RowDefinitions.Add(new RowDefinition());
-        var search = new Grid { Height = 32 };
-        var frost = GlassPageResources.Plate(search, new Thickness(0, 0, 0, 15));
-        frost.BorderThickness = new Thickness();
-        frost.Padding = new Thickness();
-        frost.CornerRadius = new CornerRadius(8);
-        frame.Children.Add(frost);
-        _query = new TextBox { Style = _resources.Style("GlassPresentationSearchBox") };
-        AutomationProperties.SetName(_query, "搜索帮助");
-        var prompt = _resources.Note("搜索帮助", 14);
-        prompt.Margin = new Thickness(35, 0, 32, 0);
-        var magnifier = new System.Windows.Shapes.Path { Data = Geometry.Parse("M7,2 A5,5 0 1 1 6.99,2 M11,11 L16,16"), Width = 14, Height = 14,
-            Stretch = Stretch.Uniform, StrokeThickness = 1.4, Margin = new Thickness(10, 0, 0, 0), HorizontalAlignment = HorizontalAlignment.Left,
-            VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
-        magnifier.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "GlassPresentationSecondary");
-        prompt.VerticalAlignment = VerticalAlignment.Center;
-        prompt.IsHitTestVisible = false;
-        search.Children.Add(_query);
-        search.Children.Add(magnifier);
-        search.Children.Add(prompt);
-        GlassPageResources.BindTextPlaceholder(_query, prompt);
+        _query = new TextBox();
+        frame.Children.Add(new GlassSearchField(_query, "搜索帮助", ScheduleSearch, frosted: true) { Margin = new Thickness(0, 0, 0, 15) });
         _query.TextChanged += (_, _) => ScheduleSearch();
 
         _status = _resources.Note("", 13);

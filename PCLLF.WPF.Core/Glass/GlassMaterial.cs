@@ -31,6 +31,10 @@ public static class GlassMaterial {
         "OpacityMultiplier", typeof(double), typeof(GlassMaterial),
         new FrameworkPropertyMetadata(1d, FrameworkPropertyMetadataOptions.Inherits, OnContextChanged),
         value => value is double number && double.IsFinite(number) && number >= 0 && number <= 1);
+    public static readonly DependencyProperty MinimumBackdropOpacityProperty = DependencyProperty.RegisterAttached(
+        "MinimumBackdropOpacity", typeof(double), typeof(GlassMaterial),
+        new FrameworkPropertyMetadata(0d, FrameworkPropertyMetadataOptions.Inherits, OnContextChanged),
+        value => value is double number && double.IsFinite(number) && number >= 0 && number <= 1);
     public static readonly DependencyProperty FallbackColorProperty = DependencyProperty.RegisterAttached(
         "FallbackColor", typeof(Color), typeof(GlassMaterial),
         new FrameworkPropertyMetadata(Color.FromRgb(242, 245, 248), FrameworkPropertyMetadataOptions.Inherits, OnContextChanged));
@@ -56,6 +60,7 @@ public static class GlassMaterial {
 
     public static ImageSource? GetWallpaperSource(DependencyObject element) => (ImageSource?)element.GetValue(WallpaperSourceProperty);
     public static void SetWallpaperSource(DependencyObject element, ImageSource? value) => element.SetValue(WallpaperSourceProperty, value);
+    public static void ReleaseWallpaperCache(FrameworkElement host, ImageSource source) => WallpaperBlurCache.RemoveSource(host, source);
     public static FrameworkElement? GetWallpaperHost(DependencyObject element) => (FrameworkElement?)element.GetValue(WallpaperHostProperty);
     public static void SetWallpaperHost(DependencyObject element, FrameworkElement? value) => element.SetValue(WallpaperHostProperty, value);
     public static Stretch GetWallpaperStretch(DependencyObject element) => (Stretch)element.GetValue(WallpaperStretchProperty);
@@ -66,6 +71,8 @@ public static class GlassMaterial {
         GetIsEnabled(element) && !SystemParameters.HighContrast && GlassSystemPreferences.TransparencyEnabled;
     public static double GetOpacityMultiplier(DependencyObject element) => (double)element.GetValue(OpacityMultiplierProperty);
     public static void SetOpacityMultiplier(DependencyObject element, double value) => element.SetValue(OpacityMultiplierProperty, value);
+    public static double GetMinimumBackdropOpacity(DependencyObject element) => (double)element.GetValue(MinimumBackdropOpacityProperty);
+    public static void SetMinimumBackdropOpacity(DependencyObject element, double value) => element.SetValue(MinimumBackdropOpacityProperty, value);
     public static Color GetFallbackColor(DependencyObject element) => (Color)element.GetValue(FallbackColorProperty);
     public static void SetFallbackColor(DependencyObject element, Color value) {
         element.SetValue(FallbackColorProperty, value);
@@ -90,6 +97,10 @@ public static class GlassMaterial {
         if (args.Property == WallpaperSourceProperty && args.NewValue is ImageSource source &&
             ReferenceEquals(args.OldValue, source) && WallpaperBlurCache.IsVideoFrame(source)) return;
         if (element is not GlassSurface surface) return;
+        if (args.Property == MinimumBackdropOpacityProperty) {
+            surface.InvalidateMaterialPaint(includeBackdrop: false);
+            return;
+        }
         if (args.Property == FallbackBrushProperty || args.Property == FallbackColorProperty) {
             // Paint keeps a reference to the animated brush. Its frames never invalidate the blur sample.
             if (!Equals(args.OldValue, args.NewValue)) surface.InvalidateMaterialPaint(includeBackdrop: true);

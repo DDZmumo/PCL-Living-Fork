@@ -10,8 +10,7 @@ using System.Threading;
 namespace PCLCS.Startup;
 
 // LF LauncherWindowActivation.vb at22d549d24e125c356c07a88122b23ccc4e81839c.
-// PCL's existing caption/6402 protocol
-// stays compatible; CE is not a replacement implementation for this LF helper.
+// Keep the activation message and modern/historical LF captions across launcher upgrades.
 // This startup path deliberately depends only on BCL/Win32, before settings/logs.
 public static class LauncherWindowActivation {
     public const string ModernCaption = "PCL Living Fork";
@@ -29,7 +28,7 @@ public static class LauncherWindowActivation {
     public static bool RequestActivation(Func<string, IntPtr> lookup, Func<IntPtr, uint, bool> queue,
             Action<IntPtr> foreground, Action<int> pause) {
         for (int attempt = 0; attempt <= 9; attempt++) {
-            foreach (string caption in new[] { ModernCaption, "LivingPCL　", "Plain Craft Launcher　", "Plain Craft Launcher 2　" }) {
+            foreach (string caption in new[] { ModernCaption, "LivingPCL　" }) {
                 IntPtr window = lookup(caption);
                 if (window == IntPtr.Zero) continue;
                 bool queued = queue(window, 6402U);

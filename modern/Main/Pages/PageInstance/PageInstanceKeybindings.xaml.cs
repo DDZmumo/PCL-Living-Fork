@@ -68,12 +68,7 @@ namespace PCL
                 SyncHeader();
             }
             AttachScroll(PanBack);
-            var placeholder = Theme.Note("搜索按键 / 模组名 / 文件名", 13);
-            placeholder.IsHitTestVisible = false;
-            placeholder.VerticalAlignment = VerticalAlignment.Center;
-            placeholder.Margin = new Thickness(12, 0, 12, 0);
-            GlassPageResources.BindTextPlaceholder(SearchBox, placeholder);
-            SearchHost.Children.Add(placeholder);
+            GlassPageLayout.AttachSearch(SearchBox, "搜索按键 / 模组名 / 文件名", FilterChanged);
             Controller = new KeybindingController(CreateView(), CreateHost());
             BindingsLoader = new("读取版本按键", ReadBindings);
             BindingsLoader.OnStateChangedUi += (_, state, _) => {

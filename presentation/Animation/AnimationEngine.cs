@@ -44,6 +44,7 @@ public sealed partial class AnimationEngine<TData, TGroup>
         if (string.IsNullOrEmpty(name)) name = entry.Id.ToString();
         else AniStop(name);
         groups().Add(name, entry);
+        animationQueued.Set();
     }
 
     public void AniStart(TData animation, string name = "", bool refreshTime = false) =>

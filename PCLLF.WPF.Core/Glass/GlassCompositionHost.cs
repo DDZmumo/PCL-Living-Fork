@@ -28,6 +28,7 @@ internal sealed class GlassCompositionHost : IDisposable {
     private static bool _classRegistered;
     private readonly nint _owner;
     private readonly GlassDesktopComposition _composition;
+    private readonly bool _optionalAccentAccepted;
     private GlassWindowRegion[] _regions = [];
     private Matrix _transform = Matrix.Identity;
     private Matrix _appliedTransform;
@@ -37,19 +38,7 @@ internal sealed class GlassCompositionHost : IDisposable {
 
     internal nint Handle { get; private set; }
 
-    private static readonly Guid SessionDisplayStatus = new("2b84c20e-ad23-4ddf-93db-05ffbd7efca5");
-    internal static nint WatchDisplayPower(nint hwnd) => RegisterPowerSettingNotification(hwnd, in SessionDisplayStatus, 0);
-    internal static void UnwatchDisplayPower(nint registration) {
-        if (registration != 0) UnregisterPowerSettingNotification(registration);
-    }
-
-    internal static bool IsResetNotification(int message, nint reason, nint data) {
-        if (message is 0x007E or 0x031E) return true; // WM_DISPLAYCHANGE, WM_DWMCOMPOSITIONCHANGED.
-        if (message != 0x0218) return false;
-        if (reason == 0x12 || reason == 0x07 || reason == 0x0A) return true; // Resume or AC/battery source change.
-        return reason == 0x8013 && data != 0 && Marshal.PtrToStructure<Guid>(data) == SessionDisplayStatus &&
-               Marshal.ReadInt32(data, 16) == sizeof(uint) && Marshal.ReadInt32(data, 20) == 1;
-    }
+    internal static bool IsSupported => OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000);
 
     internal GlassCompositionHost(nint owner) {
         _owner = owner;
@@ -61,10 +50,12 @@ internal sealed class GlassCompositionHost : IDisposable {
         if (Handle == 0) throw new Win32Exception(Marshal.GetLastWin32Error());
         try {
             var yes = 1;
-            Marshal.ThrowExceptionForHR(DwmSetWindowAttribute(Handle, 17, ref yes, sizeof(int))); // USE_HOSTBACKDROPBRUSH.
+            int result = DwmSetWindowAttribute(Handle, 17, ref yes, sizeof(int)); // USE_HOSTBACKDROPBRUSH.
+            if (result < 0) throw new COMException("Windows rejected the host-backdrop brush attribute.", result);
             var margins = new Margins { Left = -1, Right = -1, Top = -1, Bottom = -1 };
-            Marshal.ThrowExceptionForHR(DwmExtendFrameIntoClientArea(Handle, ref margins));
-            EnableHostBackdropAccent(Handle);
+            result = DwmExtendFrameIntoClientArea(Handle, ref margins);
+            if (result < 0) throw new COMException("Windows rejected the host-backdrop frame extension.", result);
+            _optionalAccentAccepted = TryEnableHostBackdropAccent(Handle);
             _composition = new GlassDesktopComposition(Handle);
         } catch {
             DestroyWindow(Handle);
@@ -74,6 +65,7 @@ internal sealed class GlassCompositionHost : IDisposable {
     }
 
     internal bool HasBlurredEffectBrush => _composition.IsBlurredEffectBrush;
+    internal string EnsureEffectReady() => $"{_composition.EnsureEffectReady()}, optionalHostAccent={(_optionalAccentAccepted ? "accepted" : "unavailable")}";
 
     internal void SetRegions(IReadOnlyList<GlassWindowRegion> regions, Matrix toDevice) {
         if (_transform == toDevice && _regions.SequenceEqual(regions)) return;
@@ -157,14 +149,17 @@ internal sealed class GlassCompositionHost : IDisposable {
             new Point(Math.Ceiling(bounds.Right), Math.Ceiling(bounds.Bottom)));
     }
 
-    private static unsafe void EnableHostBackdropAccent(nint hwnd) {
+    private static unsafe bool TryEnableHostBackdropAccent(nint hwnd) {
         var accent = new AccentPolicy { AccentState = 5 }; // ACCENT_ENABLE_HOSTBACKDROP.
         var data = new WindowCompositionAttributeData {
             Attribute = 19, // WCA_ACCENT_POLICY.
             Data = (nint)(&accent),
             SizeOfData = sizeof(AccentPolicy)
         };
-        SetWindowCompositionAttribute(hwnd, ref data);
+        // The documented DWM attribute above enables the host brush. Some versions
+        // also accept this optional sampling hint for the native companion window.
+        try { return SetWindowCompositionAttribute(hwnd, ref data) != 0; }
+        catch (EntryPointNotFoundException) { return false; }
     }
 
     public void Dispose() {
@@ -223,8 +218,6 @@ internal sealed class GlassCompositionHost : IDisposable {
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern nint GetWindowLongPtr(nint hwnd, int index);
     [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] private static extern int GetWindowLong(nint hwnd, int index);
     [DllImport("user32.dll")] private static extern int SetWindowCompositionAttribute(nint hwnd, ref WindowCompositionAttributeData data);
-    [DllImport("user32.dll")] private static extern nint RegisterPowerSettingNotification(nint hwnd, in Guid setting, uint flags);
-    [DllImport("user32.dll")] private static extern bool UnregisterPowerSettingNotification(nint notification);
     [DllImport("user32.dll")] internal static extern nint MonitorFromWindow(nint hwnd, uint flags);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern nint GetModuleHandle(string? moduleName);
     [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(nint hwnd, int attribute, ref int value, int size);

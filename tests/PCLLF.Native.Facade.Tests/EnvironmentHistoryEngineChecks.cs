@@ -49,7 +49,69 @@ internal static class EnvironmentHistoryEngineChecks
         Native.Check(Points(version).Count == pointsBeforeCorruption, "Corrupt restore published a safety snapshot before validating all payloads."); NotRestoring();
         string actual = Path.Combine(mc, "versions/adapter"); ModMinecraft.McInstance instance = Instance(actual, "1.20.1"); Put(Path.Combine(actual, "adapter.jar"), "fixture-client");
         string adapter = (string)History("CaptureInstance", instance, "adapter", None)!; Check("E095", !string.IsNullOrEmpty(adapter));
+        AutomaticLaunchSnapshot(scope);
         Console.WriteLine("PASS environment-history engine: exact source/unknown-data restoration, personal-file preservation, offline dependencies, status/dedup, undo, transaction rollback, cancellation, file locks and genuine instance adapter.");
+    }
+
+    private static void AutomaticLaunchSnapshot(Scope scope)
+    {
+        const string label = "游戏启动前";
+        string mc = Path.Combine(scope.Root, "automatic-launch/minecraft");
+        string version = Path.Combine(mc, "versions/fixture");
+        string library = Path.Combine(mc, "libraries/fixture/core.jar");
+        string duplicate = new('a', 256 * 1024);
+        Put(Path.Combine(version, "mods/first.jar"), duplicate);
+        Put(Path.Combine(version, "mods/second.jar"), duplicate);
+        Put(library, "library-old");
+        var dependencies = new Dictionary<string, string> { ["libraries/fixture/core.jar"] = library };
+        string id = Capture(version, version, label, dependencies);
+        JObject point = Points(version).Single();
+        string store = (string)History("Store", version)!;
+        string shared = Blob(version, point, "g/mods/first.jar");
+        Native.Check((string?)point["id"] == id && !(bool)point["manual"]! &&
+            shared == Blob(version, point, "g/mods/second.jar") &&
+            Directory.GetFiles(Path.Combine(store, "objects")).Length == 2,
+            "Automatic launch history did not publish one object per distinct digest.");
+
+        var service = Native.Field(Native.Type("PCL.EnvironmentHistory"), "Service").GetValue(null)!;
+        var host = (PCLCS.EnvironmentHistoryHost<ModMinecraft.McInstance>)Native.Get(service, "host")!;
+        var target = host.Target;
+        try
+        {
+            using var cancel = new CancellationTokenSource();
+            host.Target = (root, relative) =>
+            {
+                if (relative.StartsWith("objects/", StringComparison.Ordinal)) cancel.Cancel();
+                return target(root, relative);
+            };
+            Native.Check(Failure(() => Capture(version, version, label, dependencies, token: cancel.Token),
+                "automatic capture canceled while checking objects") is OperationCanceledException,
+                "Canceled automatic capture lost its cancellation exception.");
+
+            DateTime stamp = File.GetLastWriteTimeUtc(library);
+            int replaced = 0;
+            host.Target = (root, relative) =>
+            {
+                if (relative.StartsWith("objects/", StringComparison.Ordinal) && Interlocked.Exchange(ref replaced, 1) == 0)
+                {
+                    Put(library, "library-new");
+                    File.SetLastWriteTimeUtc(library, stamp);
+                }
+                return target(root, relative);
+            };
+            Native.Check(Failure(() => Capture(version, version, label, dependencies),
+                "same-size shared library changed during capture") is IOException && replaced == 1,
+                "Automatic capture published a stale shared library after its final check.");
+        }
+        finally { host.Target = target; }
+
+        Put(library, "library-old");
+        Put(shared, new string('b', duplicate.Length));
+        Native.Check(Failure(() => Capture(version, version, label, dependencies),
+            "corrupted object in an automatic point") is IOException,
+            "Automatic capture reused an existing corrupted object.");
+        Native.Check(Points(version).Count == 1 && !Directory.EnumerateFiles(store, "*.tmp-*", SearchOption.AllDirectories).Any(),
+            "Rejected automatic capture left a point or temporary object behind.");
     }
 
     private static void FileLocksAndCancellation(string version, string mc, string first)

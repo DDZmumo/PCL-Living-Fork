@@ -21,6 +21,7 @@ internal static class SettingsMicrosoftIsolationTests {
         yield return ("settings main50 isolates all thirteen Microsoft names and preserves ordinary defaults", () => RunCase(NamesAndSchema));
         yield return ("settings main50 saves logs out resets and probes only LF Microsoft storage", () => RunCase(ReadWriteAndLogout));
         yield return ("settings main50 excludes unattributed private Microsoft credentials while migrating other accounts", () => RunCase(SnapshotAndImport));
+        yield return ("settings isolate the LF login selector and never consume retired login or skin keys", () => RunCase(DetachedLegacyAccounts));
         yield return ("settings startup recovers encrypted LF skin sites and offline history with a known previous identity", () => RunCase(ExternalAccountImport));
         yield return ("settings main50 transaction write readback and cleanup faults restore exact values and kinds", () => RunCase(TransactionFailures));
         yield return ("settings main50 upgrades only same-namespace caches and cancels before storage", () => RunCase(LocalUpgradeAndCancel));
@@ -41,8 +42,10 @@ internal static class SettingsMicrosoftIsolationTests {
         var microsoft = f.Entries.Values.Where(Engine.IsMicrosoftAccountSetting).ToArray();
         Check(microsoft.Length == 13, "Expected all thirteen LF Microsoft definitions");
         foreach (Entry e in microsoft) Check(Engine.RegistryValueName(e) == e.Key + "_LF", "MS physical namespace: " + e.Key);
-        foreach (string key in new[] { "Identify", "LoginType", "CacheAuthAccess", "CacheNidePass", "LaunchFolders", "UiLauncherTheme", "ToolLauncherUpdateIgnoredTag" })
+        foreach (string key in new[] { "Identify", "CacheAuthAccess", "CacheNidePass", "LaunchFolders", "UiLauncherTheme", "ToolLauncherUpdateIgnoredTag" })
             Check(Engine.RegistryValueName(f.Entries[key]) == key, "Unrelated key renamed: " + key);
+        Check(Engine.RegistryValueName(f.Entries["LoginType"]) == LfRegistryStorage.LoginTypeName &&
+            f.Engine.RegistryFolderFor(f.Entries["LoginType"]) == LfRegistryStorage.Folder, "Account selector still shares storage with PCL.");
         foreach (string key in new[] { "ToolLauncherUpdateSource", "ToolLauncherUpdateChannel" }) {
             Check((int)f.Entries[key].DefaultValue! == 0 && f.Entries[key].GetSourceCode() == LegacySettingSource.Normal, "New default/source: " + key);
         }
@@ -100,6 +103,35 @@ internal static class SettingsMicrosoftIsolationTests {
         Check(before.Count == f.Official.Values.Count && before.All(x => Equals(x.Value, f.Official.Values[x.Key])), "Account migration not idempotent");
         Check(f.Legacy.Reads.All(key => key != "LoginMsJson" && !key.StartsWith("CacheMs", StringComparison.Ordinal)), "Private MS was read despite exclusion");
     }
+    private static void DetachedLegacyAccounts() {
+        Fixture f = new();
+        f.Official.Seed("Identify", "native-seed");
+        f.Official.Seed("LoginType", "2");
+        Store owned = new();
+        var store = new LfRegistryStorage((folder, _, _) => folder switch {
+            "PCL" => f.Official, "PCLDebug" => f.Legacy, LfRegistryStorage.Folder => owned, _ => null
+        });
+        store.InitializeLoginType();
+        Check(Equals(owned.Values[LfRegistryStorage.LoginTypeName], "0") && Equals(f.Official.Values["LoginType"], "2"),
+            "Retired login method entered the new selector or altered the original selector.");
+        f.Official.Seed("LoginType", "5");
+        store.InitializeLoginType();
+        Check(Equals(owned.Values[LfRegistryStorage.LoginTypeName], "0"), "PCL changes overwrote the local selector after initialization.");
+
+        foreach (string key in new[] { "LoginAuthEmail", "CacheNideAccess", "LaunchSkinID", "LaunchSkinType", "LaunchSkinSlim", "LoginRemember" }) {
+            f.Official.Seed(key, "disabled-original-sentinel");
+            f.Legacy.Seed(key, "disabled-legacy-sentinel");
+            Check(Equals(f.Engine.Get(key), f.Entries[key].DefaultValue) && !f.Engine.HasSaved(key), "Retired setting remained readable: " + key);
+            f.Engine.Set(key, "ignored");
+            f.Engine.Reset(key);
+            f.Engine.SaveEntry(f.Entries[key]);
+        }
+        f.Engine.ImportCompatibleAccounts();
+        f.Engine.MigrateSharedPreferences(f.Legacy, f.Official);
+        foreach (var key in new[] { "LoginAuthEmail", "CacheNideAccess", "LaunchSkinID", "LaunchSkinType", "LaunchSkinSlim", "LoginRemember" })
+            Check(Equals(f.Official.Values[key], "disabled-original-sentinel") && Equals(f.Legacy.Values[key], "disabled-legacy-sentinel") &&
+                !f.Official.Reads.Contains(key) && !f.Legacy.Reads.Contains(key), "Compatibility touched retired storage: " + key);
+    }
     private static void ExternalAccountImport() {
         const string previous = "1111-2222-3333-4444";
         const string sites = """[{"Name":"Fixture","Server":"https://skin.invalid/api","Accounts":[{"Username":"Example","Profiles":[{"Id":"fixture-profile","Name":"Player"}]}]}]""";
@@ -122,7 +154,10 @@ internal static class SettingsMicrosoftIsolationTests {
         Check(Equals(f.Engine.Get("LfSkinSites"), sites) && Equals(f.Engine.Get("LfSkinSiteSelection"), selection) &&
             Equals(f.Engine.Get("LfSkinSiteActive"), 1), "Startup did not recover the saved LF sites and selected role.");
         Check(Equals(f.Engine.Get("LoginLegacyName"), offlineNames), "Offline history did not survive the identity change.");
-        Check(Equals(f.Engine.Get("CacheAuthCredentialServer"), credentialServer), "The compatibility store overrode the LF server binding.");
+        Check(Equals(f.Engine.Get("CacheAuthCredentialServer"), ""), "A retired server binding was read from the compatibility store.");
+        Check(Equals(f.Official.Values["CacheAuthCredentialServer"], Old(credentialServer)) &&
+            !f.Official.Reads.Contains("CacheAuthCredentialServer") && !f.Official.Writes.Contains("CacheAuthCredentialServer"),
+            "Startup touched a retired original PCL server binding.");
         Check(f.Legacy.Reads.All(key => !key.StartsWith("LfSkinSite", StringComparison.Ordinal) && key != "CacheAuthCredentialServer") &&
             f.Legacy.Writes.Count == 0, "Startup treated an LF-owned account value as a private legacy record.");
         int writes = f.Official.Writes.Count;

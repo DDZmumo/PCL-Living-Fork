@@ -4,12 +4,10 @@ using System;
 using System.Linq;
 using System.Threading;
 using System.Windows;
-using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Shapes;
 using System.Windows.Threading;
 using MeloongCore;
 using PCLCS;
@@ -17,7 +15,6 @@ using PCLLF.Wpf.Glass;
 using PCLLF.Wpf.Motion;
 using Controller = PCLCS.ResourcePageController<PCL.ModMinecraft.McInstance, PCL.InstanceResourceEntry, PCL.InstanceResourceOnlineInfo>;
 using View = PCLCS.ResourcePageView<PCL.ModMinecraft.McInstance, PCL.InstanceResourceEntry, PCL.InstanceResourceOnlineInfo>;
-using Path = System.Windows.Shapes.Path;
 
 namespace PCL;
 
@@ -109,24 +106,11 @@ internal sealed class GlassLocalResourcesPage : ContentControl, IDisposable
         }
         // One toolbar card: the search field on top, its commands in a row underneath.
         controls.Margin = new Thickness(0, 10, 0, 0);
-        var search = GlassPageLayout.SearchField();
-        var query = new TextBox { Style = _resources.Style("GlassPresentationSearchBox") };
-        var placeholder = _resources.Note("", 14);
-        placeholder.IsHitTestVisible = false;
-        placeholder.VerticalAlignment = VerticalAlignment.Center;
-        placeholder.TextWrapping = TextWrapping.NoWrap;
-        placeholder.Margin = new Thickness(35, 0, 32, 0);
-        var magnifier = new System.Windows.Shapes.Path { Data = Geometry.Parse("M7,2 A5,5 0 1 1 6.99,2 M11,11 L16,16"), Width = 14, Height = 14,
-            Stretch = Stretch.Uniform, StrokeThickness = 1.4, Margin = new Thickness(10, 0, 0, 0), HorizontalAlignment = HorizontalAlignment.Left,
-            VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
-        magnifier.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "GlassPresentationSecondary");
-        search.Children.Add(query);
-        search.Children.Add(magnifier);
-        search.Children.Add(placeholder);
-        GlassPageResources.BindTextPlaceholder(query, placeholder);
+        var query = new TextBox();
+        var search = new GlassSearchField(query, "", () => _controller?.SearchChanged());
         view.GetSearch = () => query.Text;
         view.SetSearch = value => query.Text = value;
-        view.SetSearchHint = value => { placeholder.Text = value; AutomationProperties.SetName(query, value); };
+        view.SetSearchHint = search.SetPlaceholder;
         view.SearchHasFocus = () => query.IsKeyboardFocusWithin;
         query.TextChanged += (_, _) => _controller?.SearchChanged();
         query.PreviewKeyDown += (sender, e) => _controller?.SearchKeyDown(sender, e);

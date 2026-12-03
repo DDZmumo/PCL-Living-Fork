@@ -109,36 +109,8 @@ namespace PCL
                     }
             }
         }
-        internal static ImageSource TryLoadBoundedBitmap(string path, int maxPixelWidth)
-        {
-            try
-            {
-                using Stream probe = global::MeloongCore.FileUtils.ReadAsStream(path);
-                byte[] header = new byte[2];
-                int read = probe.Read(header, 0, 2);
-                if (read == 2 && header[0] == 82 && header[1] == 73) return null; // RIFF/WebP uses Imazen fallback
-                probe.Seek(0, SeekOrigin.Begin);
-                var decoder = BitmapDecoder.Create(probe, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
-                if (decoder.Frames.Count == 0) return null;
-                int nativeWidth = decoder.Frames[0].PixelWidth;
-                if (nativeWidth <= 0) return null;
-
-                probe.Seek(0, SeekOrigin.Begin);
-                var bitmap = new BitmapImage();
-                bitmap.BeginInit();
-                bitmap.CacheOption = BitmapCacheOption.OnLoad;
-                bitmap.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
-                if (nativeWidth > maxPixelWidth) bitmap.DecodePixelWidth = maxPixelWidth;
-                bitmap.StreamSource = probe;
-                bitmap.EndInit();
-                bitmap.Freeze();
-                return bitmap;
-            }
-            catch
-            {
-                return null;
-            }
-        }
+        internal static ImageSource TryLoadBoundedBitmap(string path, int maxSide) =>
+            global::PCLLF.Wpf.Glass.WallpaperImageDecoder.TryDecode(path, maxSide);
 
         private static ImageBrush LoadBoundedBackgroundBrush(string path)
         {
@@ -151,7 +123,13 @@ namespace PCL
                 return new ImageBrush(fastImage);
             }
             var legacy = new global::PCL.MyBitmap(path);
-            try { return legacy.ToImageBrush(); }
+            try
+            {
+                var brush = legacy.ToImageBrush();
+                if (brush.ImageSource is BitmapSource bitmap)
+                    brush.ImageSource = global::PCLLF.Wpf.Glass.WallpaperImageDecoder.LimitLongestSide(bitmap, 1920);
+                return brush;
+            }
             finally { legacy.Pic?.Dispose(); legacy.Pic = null; }
         }
     }

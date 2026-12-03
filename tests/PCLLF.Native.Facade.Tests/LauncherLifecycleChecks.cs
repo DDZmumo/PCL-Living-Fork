@@ -28,6 +28,8 @@ internal static partial class LauncherLifecycleChecks
         {
             WindowActivation();
             MutexLifetime();
+            PrivateTaskTemp(root);
+            SharedFolderLogRotation(environment);
             AccountPlannerAndCancellation();
             SharedPreferenceRegistry();
             CertificateAndUpdateChoices();
@@ -48,6 +50,52 @@ internal static partial class LauncherLifecycleChecks
             Native.Check(Path.GetDirectoryName(root) == environment.Data && Path.GetFileName(root).StartsWith("launcher-lifecycle-", StringComparison.Ordinal), "Unsafe lifecycle fixture cleanup.");
             if (Directory.Exists(root)) Directory.Delete(root, true);
         }
+    }
+
+    private static void PrivateTaskTemp(string root)
+    {
+        string shared = Path.Combine(root, "shared cache");
+        string originalSystemTemp = Path.Combine(root, "ProgramData", "PCL", "TaskTemp");
+        string lfCache = PCLCS.LauncherRuntimePaths.TempFolder(shared);
+        string lfSystemTemp = Path.Combine(root, "ProgramData", "PCL-LF", "TaskTemp");
+        foreach (string folder in new[] { Path.Combine(shared, "TaskTemp"), originalSystemTemp, Path.Combine(lfCache, "TaskTemp"), lfSystemTemp })
+        {
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, "sentinel.txt"), folder);
+        }
+        var runtime = new PCLLF.Presentation.Shell.MainTaskTempRuntime(new() {
+            OsDrive = () => root, TempPath = () => lfCache, NewUuid = () => 42,
+            RandomInteger = (_, _) => 7, CheckPermission = _ => true, CheckPermissionWithException = _ => { }
+        });
+        string fallback = runtime.Request(requireNonSpace: true);
+        Native.Check(Directory.Exists(fallback) && Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(fallback)) == lfSystemTemp,
+            "A task needing a path without spaces did not use the LF-only system fallback.");
+        Native.Check(File.Exists(Path.Combine(shared, "TaskTemp", "sentinel.txt")) && File.Exists(Path.Combine(originalSystemTemp, "sentinel.txt")) &&
+            !File.Exists(Path.Combine(lfCache, "TaskTemp", "sentinel.txt")) && !File.Exists(Path.Combine(lfSystemTemp, "sentinel.txt")),
+            "Startup cleanup touched an original PCL cache or left stale LF temporary files.");
+    }
+
+    private static void SharedFolderLogRotation(FixtureEnvironment environment)
+    {
+        string folder = PCLCS.LauncherRuntimePaths.DataFolder(MeloongCore.Paths.Base);
+        string fixturePrefix = Path.TrimEndingDirectorySeparator(Path.GetFullPath(environment.Root)) + Path.DirectorySeparatorChar;
+        Native.Check(folder.StartsWith(fixturePrefix, StringComparison.OrdinalIgnoreCase), "LF log rotation must run in the owned fixture.");
+        Directory.CreateDirectory(folder);
+        for (int index = 1; index <= 5; index++)
+        {
+            File.WriteAllText(Path.Combine(folder, $"Log{index}.txt"), $"Original log {index}");
+            File.WriteAllText(Path.Combine(folder, $"LF_log{index}.txt"), $"LF log {index}");
+        }
+        using var logger = new PCL.PclLogger();
+        var available = Native.Field(typeof(MeloongCore.BaseLogger), "available");
+        VisualAssetChecks.Pump(() => (bool)available.GetValue(logger)!, "the LF logger to finish startup rotation");
+        Native.Check(File.Exists(Path.Combine(folder, "LF_log1.txt")), "The LF current log is missing.");
+        for (int index = 1; index <= 5; index++)
+            Native.Check(File.ReadAllText(Path.Combine(folder, $"Log{index}.txt")) == $"Original log {index}",
+                "LF log rotation touched an original PCL log.");
+        for (int index = 2; index <= 5; index++)
+            Native.Check(File.ReadAllText(Path.Combine(folder, $"LF_log{index}.txt")) == $"LF log {index - 1}",
+                "LF log rotation did not retain the previous four LF logs.");
     }
     private static void VerifyLifecycleChild()
     {

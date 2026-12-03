@@ -165,13 +165,6 @@ public sealed class LegacyLaunchDeviceResult {
     public Exception? Error;
     public string AccessToken = null!, RefreshToken = null!;
 }
-public sealed class LegacyLaunchImage {
-    public Func<double> ReadHeight = null!;
-    public Action<string> Save = null!;
-    public Func<int, int, int, int, LegacyLaunchImage> Clip = null!;
-    public double Height => ReadHeight();
-}
-
 /// <summary>Typed call ports for the already migrated C013/C015 inspectors and plans, retaining the actual reports and transactions.</summary>
 public sealed class LegacyLaunchDependencyContext { public Func<CancellationToken, LegacyLaunchDependencyReport> Inspect = null!; }
 public sealed class LegacyLaunchDependencyReport {

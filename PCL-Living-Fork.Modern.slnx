@@ -1,5 +1,10 @@
 <Solution>
   <Project Path="modern/Main/PCL-Living-Fork.Modern.csproj" />
+  <Folder Name="/Product/Classic/">
+    <Project Path="classic/modern/Main/PCLLF.Classic.csproj" />
+    <Project Path="classic/modern/Presentation/PCLLF.Classic.Presentation.csproj" />
+    <Project Path="classic/PCLLF.WPF.Core/PCLLF.Classic.WPF.Core.csproj" />
+  </Folder>
   <Folder Name="/Product/">
     <Project Path="modern/Core/PCLLF.Core.csproj" />
     <Project Path="PCLLF.WPF.Core/PCLLF.WPF.Core.csproj" />

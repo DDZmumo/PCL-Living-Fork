@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using Newtonsoft.Json.Linq;
 using PCL;
@@ -11,6 +12,84 @@ using PCLCS;
 namespace PCLLF.Native.Facade.Tests;
 
 internal static partial class ModFavoriteChecks {
+    internal static void BrowseManyFavorites(FixtureEnvironment environment) {
+        using var scope = new Scope(environment);
+        using var page = new GlassResourceBrowserPage(null!, null);
+        var window = new Window { Content = page, ShowActivated = false, ShowInTaskbar = false,
+            Width = 620, Height = 380, Left = -26000, Top = -26000 };
+        var projects = Enumerable.Range(0, 24).Select(index => index % 2 == 0
+            ? Project("Bulk" + index) : Project((100 + index).ToString(), platform: ResourcePlatforms.CurseForge)).ToArray();
+        var rows = (StackPanel)Native.Get(page, "_rows")!;
+        var viewportTimer = (System.Windows.Threading.DispatcherTimer)Native.Get(page, "_viewportTimer")!;
+        try {
+            window.Show();
+            page.Open(null, null);
+            foreach (var project in projects) ResourceFavorites.Toggle(project);
+            Wait(() => Pending == 0 && rows.Children.Count == scope.Store.Snapshot.Count && rows.Children.Count >= projects.Length &&
+                page.Scroll.ViewportHeight > 0);
+            Native.Check(projects.All(ResourceFavorites.IsFavorite), "Rapid favorites were lost before the view read them.");
+
+            var realized = new HashSet<string>(StringComparer.Ordinal);
+            double step = Math.Max(1, page.Scroll.ViewportHeight / 2);
+            for (double offset = 0; ; offset += step) {
+                double position = Math.Min(offset, page.Scroll.ScrollableHeight);
+                page.Scroll.ScrollToVerticalOffset(position);
+                Wait(() => Math.Abs(page.Scroll.VerticalOffset - position) < 1 && !viewportTimer.IsEnabled);
+                foreach (var slot in rows.Children.OfType<Grid>())
+                    if (slot.Children[0] is GlassResourceProjectRow row) realized.Add(row.Project.Id!);
+                if (position >= page.Scroll.ScrollableHeight - 1) break;
+            }
+            Native.Check(projects.All(project => realized.Contains(project.Id!)), "Scrolling the favorites page left saved projects as placeholders.");
+
+            var filterButton = (Button)Native.Get(page, "_filter")!;
+            var filters = (FrameworkElement)Native.Get(page, "_filterPlate")!;
+            Native.Check(filters.Visibility == Visibility.Collapsed, "The first favorites visit must start with the filter settings closed.");
+            filterButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Wait(() => filters.Visibility == Visibility.Visible && filters.Opacity > .999 && filters.ActualHeight > 0);
+            double savedOffset = page.Scroll.ScrollableHeight / 2;
+            page.Scroll.ScrollToVerticalOffset(savedOffset);
+            Wait(() => Math.Abs(page.Scroll.VerticalOffset - savedOffset) < 1);
+            var beforeDetail = Native.Get(page, "_favorites");
+            page.Leave();
+            window.Content = new Border(); // Show another route before returning to the cached list.
+            Drain();
+            page.Open(null, null);
+            window.Content = page;
+            Wait(() => page.IsLoaded && Native.Get(page, "_readingFavorites") is false &&
+                !ReferenceEquals(beforeDetail, Native.Get(page, "_favorites")) &&
+                ReferenceEquals(Native.Get(page, "_displayed"), Native.Get(page, "_pending")));
+            window.UpdateLayout();
+            Native.Check(Math.Abs(page.Scroll.VerticalOffset - savedOffset) < 1,
+                $"Returning from a detail must keep the favorites scroll position. Expected {savedOffset:0.0}, got {page.Scroll.VerticalOffset:0.0}.");
+            Native.Check(filters.Visibility == Visibility.Visible && filters.Opacity == 1,
+                "Returning must respect a manually expanded filter panel.");
+
+            var source = (ComboBox)Native.Get(page, "_source")!;
+            source.SelectedIndex = 1; // Edit the source without applying the filter.
+            ResourceFavorites.Toggle(Project("BulkLater"));
+            Wait(() => Pending == 0 && ReferenceEquals(Native.Get(page, "_favorites"), scope.Store.Snapshot));
+            Native.Check(((ResourceFavorite[])Native.Get(page, "_filteredFavorites")!).Length == scope.Store.Snapshot.Count,
+                "Saving a favorite silently applied the draft filter and hid other saved projects.");
+
+            var query = (TextBox)Native.Get(page, "_query")!;
+            var search = (GlassSearchField)query.Parent;
+            Button ActionButton(string name) => ((Panel)search.Children[^1]).Children.OfType<Button>()
+                .Single(button => AutomationProperties.GetName(button) == name);
+            query.Text = "unmatched favorites fixture";
+            ActionButton("搜索").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Native.Check(((ResourceFavorite[])Native.Get(page, "_filteredFavorites")!).Length == 0,
+                "The favorites Search button did not apply the current keyword.");
+            ActionButton("清空搜索").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var result = (ResourceFavorite[])Native.Get(page, "_filteredFavorites")!;
+            Native.Check(query.Text.Length == 0 && result.Length == 12 && result.All(entry => entry.Identity.Platform == ResourcePlatforms.CurseForge),
+                "Clearing the favorites search did not restore all matches for the selected source.");
+        } finally {
+            window.Content = null;
+            window.Close();
+            Drain();
+        }
+    }
+
     private static void ResourceRows(Scope s) {
         foreach (ResourcePlatforms platform in new[] { ResourcePlatforms.Modrinth, ResourcePlatforms.CurseForge })
         foreach (string kindName in new[] { "ResourcePacks", "ShaderPacks" }) {

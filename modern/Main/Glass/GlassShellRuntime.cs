@@ -98,7 +98,7 @@ internal sealed class GlassShellRuntime : IDisposable {
         }
         bool waitingForRole = GlassSkinSites.RoleSelectionPending;
         bool verifyingCharacter = LauncherAccountSession.ExternalCharacterSwitchPending;
-        var (accountName, accountAvatar) = ReadAccountAppearance(waitingForRole);
+        var (accountName, accountAvatar, accountMethod) = ReadAccountAppearance(waitingForRole);
 
         // Read the real current session every refresh, rather than keeping a second launch state machine.
         LaunchApplicationSnapshot launch = LauncherApplicationServices.Launch.ReadSnapshot();
@@ -138,6 +138,7 @@ internal sealed class GlassShellRuntime : IDisposable {
             CanGoBack = !string.IsNullOrEmpty(title),
             AccountName = accountName,
             AccountAvatar = accountAvatar,
+            AccountMethod = accountMethod,
             HasInstance = hasInstance,
             InstanceName = _instanceName,
             InstanceDescription = _instanceDescription,
@@ -192,15 +193,32 @@ internal sealed class GlassShellRuntime : IDisposable {
         _instanceIcon = LoadInstanceIcon(logo, instance?.PathVersion);
     }
 
-    private static (string Name, ImageSource? Avatar) ReadAccountAppearance(bool waitingForRole) {
-        if (waitingForRole) return ("等待选择角色", null);
+    private static string? _siteSource, _siteName;
+
+    private static (string Name, ImageSource? Avatar, string Method) ReadAccountAppearance(bool waitingForRole) {
+        if (waitingForRole) return ("等待选择角色", null, "外置登录");
         AccountApplicationSnapshot account = LauncherApplicationServices.Accounts.ReadSnapshot();
         string kind = account.Provider switch {
             AccountProvider.Microsoft => "Ms", AccountProvider.Nide => "Nide", AccountProvider.Auth => "Auth", _ => "Legacy"
         };
+        string method = kind switch { "Ms" => "正版登录", "Nide" => "统一通行证", "Auth" => ExternalServerName(), _ => "离线登录" };
+        if (kind != "Legacy" && !account.Authenticated) return ("未登录", null, method);
         var request = LauncherSkinSessions.Skins.Input(kind);
-        string name = kind == "Legacy" ? LauncherSkinSessions.Skins.OfflineAccountName() : account.Authenticated ? request.Name : "";
-        return string.IsNullOrWhiteSpace(name) ? ("未登录", null) : (OneLine(name, 100), LauncherSkinSessions.Avatar(kind, request));
+        string name = kind == "Legacy" ? LauncherSkinSessions.Skins.OfflineAccountName() : request.Name;
+        return string.IsNullOrWhiteSpace(name) ? ("未登录", null, method) : (OneLine(name, 100), LauncherSkinSessions.Avatar(kind, request), method);
+    }
+
+    // The external server in use, by its saved name; re-read only when the saved servers or the selection change.
+    private static string ExternalServerName() {
+        string source = Settings.Get<string>("LfSkinSiteSelection") + "\n" + Settings.Get<int>("LfSkinSiteActive") + "\n" + Settings.Get<string>("LfSkinSites").Length;
+        if (source != _siteSource) {
+            _siteSource = source;
+            string? name = null;
+            try { name = GlassSkinSites.CurrentForLaunch()?.Site.Name; }
+            catch (Exception error) { Logger.Warn(error, "读取外置登录服务器名称失败"); }
+            _siteName = string.IsNullOrWhiteSpace(name) ? "外置登录" : OneLine(name!, 60);
+        }
+        return _siteName ?? "外置登录";
     }
 
     internal static DrawingImage ComposeAccountAvatar(ImageSource back, ImageSource? fore) {

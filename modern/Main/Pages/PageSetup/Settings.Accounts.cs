@@ -20,6 +20,13 @@ namespace PCL
         {
             return Backend.AccountSnapshot(Prefix);
         }
+        internal static (string Name, string Uuid) ReadMicrosoftSkinFields()
+        {
+            lock (SharedAccountSync)
+            {
+                return (Get<string>("CacheMsV2Name") ?? "", Get<string>("CacheMsV2Uuid") ?? "");
+            }
+        }
         private static void WriteAccountValues(IDictionary<string, object> Values)
         {
             Backend.WriteAccountValues(Values);

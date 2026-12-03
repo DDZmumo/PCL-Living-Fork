@@ -25,26 +25,27 @@ public sealed class VideoWallpaperPlayback : IDisposable {
     private readonly Action _present;
     private readonly ImageDrawing _picture = new(), _frost = new();
     private readonly Queue<ScheduledFrame> _buffer = new(BufferedFrameLimit);
+    private readonly VideoWallpaperBuffers _colorBuffers = new(BufferedFrameLimit + 3);
     private WriteableBitmap? _pictureBitmap, _frostBitmap;
     private FramePair? _pending;
     private bool _paused, _disposed, _queued, _decodeFailed, _presenterFinished;
     private volatile bool _navigationActive;
     private FrostParameters _parameters = new(0, 0, false, 24);
+    private (int SourceWidth, (int Left, int Right)[] Samples) _frostColumns;
 
     private sealed record FrostParameters(double Width, double Height, bool Stretch, double Radius);
     private readonly record struct ScheduledFrame(long Offset, FramePair Pair);
-    private sealed record FramePair(MediaFoundationVideoReader.Frame Color, byte[] Frost, int Width, int Height) {
-        internal void Release() {
-            ArrayPool<byte>.Shared.Return(Color.Pixels);
-            ArrayPool<byte>.Shared.Return(Frost);
-        }
-    }
+    private sealed record FramePair(MediaFoundationVideoReader.Frame Color, byte[] Frost, int Width, int Height);
 
     public ImageSource Source { get; }
     public ImageSource FrostedSource { get; }
     public event EventHandler? FirstFramePresented;
 
-    public VideoWallpaperPlayback(string path, Dispatcher dispatcher, bool paused, Action<VideoWallpaperPlayback, Exception> failed) {
+    public VideoWallpaperPlayback(string path, Dispatcher dispatcher, bool paused, Action<VideoWallpaperPlayback, Exception> failed)
+        : this(path, dispatcher, paused, failed, default) { }
+
+    public VideoWallpaperPlayback(string path, Dispatcher dispatcher, bool paused, Action<VideoWallpaperPlayback, Exception> failed,
+        Size viewportPixels) {
         _dispatcher = dispatcher;
         _failed = failed;
         _present = Present;
@@ -53,7 +54,7 @@ public sealed class VideoWallpaperPlayback : IDisposable {
         Source = new DrawingImage(_picture);
         FrostedSource = new DrawingImage(_frost);
         WallpaperBlurCache.RegisterVideoFrame(FrostedSource);
-        var decoder = new Thread(() => Decode(path)) { IsBackground = true, Name = "视频壁纸解码" };
+        var decoder = new Thread(() => Decode(path, viewportPixels)) { IsBackground = true, Name = "视频壁纸解码" };
         var presenter = new Thread(ScheduleFrames) { IsBackground = true, Name = "视频壁纸播放" };
         presenter.Start();
         decoder.Start();
@@ -78,12 +79,12 @@ public sealed class VideoWallpaperPlayback : IDisposable {
         }
     }
 
-    private void Decode(string path) {
+    private void Decode(string path, Size viewportPixels) {
         try {
             // A hidden startup window can prepare one frame without playing the video.
             bool firstFramePending = true;
             if (!WaitForDecodeSlot(firstFramePending)) return;
-            using var reader = new MediaFoundationVideoReader(path);
+            using var reader = new MediaFoundationVideoReader(path, viewportPixels, _colorBuffers);
             long? firstTimestamp = null;
             long? lastPreparedOffset = null;
             long loopOffset = 0, previousOffset = 0, frameDuration = TimeSpan.TicksPerSecond / 60;
@@ -124,7 +125,7 @@ public sealed class VideoWallpaperPlayback : IDisposable {
                     }
                 } finally {
                     if (!transferred) {
-                        ArrayPool<byte>.Shared.Return(color.Pixels);
+                        _colorBuffers.Return(color.Buffer);
                         if (blurPixels is not null) ArrayPool<byte>.Shared.Return(blurPixels);
                     }
                 }
@@ -159,7 +160,7 @@ public sealed class VideoWallpaperPlayback : IDisposable {
             if (!TakeBufferedFrame(1, out var first)) return;
             bool firstTransferred = false;
             try { firstTransferred = Enqueue(first.Pair, firstFrame: true); }
-            finally { if (!firstTransferred) first.Pair.Release(); }
+            finally { if (!firstTransferred) Release(first.Pair); }
 
             using var timer = new PlaybackTimer(_wake);
             long? start = null;
@@ -180,7 +181,7 @@ public sealed class VideoWallpaperPlayback : IDisposable {
                     }
                     consecutiveLateFrames = 0;
                     transferred = Enqueue(video.Pair);
-                } finally { if (!transferred) video.Pair.Release(); }
+                } finally { if (!transferred) Release(video.Pair); }
             }
         } catch (Exception error) when (error is InvalidOperationException or ArgumentException or DllNotFoundException or EntryPointNotFoundException) {
             PostFailure(error);
@@ -190,17 +191,26 @@ public sealed class VideoWallpaperPlayback : IDisposable {
     }
 
     private void MakeFrost(MediaFoundationVideoReader.Frame color, byte[] pixels, int width, int height) {
+        var source = color.Buffer.Span;
         // Sample four points per output pixel before blurring to keep fine moving details from shimmering.
+        if (_frostColumns.SourceWidth != color.Width || _frostColumns.Samples.Length != width) {
+            var columns = new (int Left, int Right)[width];
+            for (int x = 0; x < width; x++) {
+                columns[x] = (((4 * x + 1) * color.Width / (4 * width)) * 4,
+                    ((4 * x + 3) * color.Width / (4 * width)) * 4);
+            }
+            _frostColumns = (color.Width, columns);
+        }
+        var samples = _frostColumns.Samples;
         for (int y = 0; y < height; y++) {
             int topRow = ((4 * y + 1) * color.Height / (4 * height)) * color.Width * 4;
             int bottomRow = ((4 * y + 3) * color.Height / (4 * height)) * color.Width * 4;
             for (int x = 0; x < width; x++) {
-                int left = ((4 * x + 1) * color.Width / (4 * width)) * 4;
-                int right = ((4 * x + 3) * color.Width / (4 * width)) * 4;
+                var (left, right) = samples[x];
                 int destination = (y * width + x) * 4;
                 for (int channel = 0; channel < 3; channel++)
-                    pixels[destination + channel] = (byte)((color.Pixels[topRow + left + channel] + color.Pixels[topRow + right + channel] +
-                        color.Pixels[bottomRow + left + channel] + color.Pixels[bottomRow + right + channel] + 2) / 4);
+                    pixels[destination + channel] = (byte)((source[topRow + left + channel] + source[topRow + right + channel] +
+                        source[bottomRow + left + channel] + source[bottomRow + right + channel] + 2) / 4);
                 pixels[destination + 3] = 255;
             }
         }
@@ -272,7 +282,7 @@ public sealed class VideoWallpaperPlayback : IDisposable {
                 finally { frost.Unlock(); }
             } finally { picture.Unlock(); }
         } catch (Exception error) when (error is InvalidOperationException or ArgumentException or COMException) { Fail(error); }
-        finally { pair.Release(); }
+        finally { Release(pair); }
     }
 
     private static bool HasSize(WriteableBitmap? bitmap, int width, int height) =>
@@ -280,7 +290,7 @@ public sealed class VideoWallpaperPlayback : IDisposable {
 
     private static void WritePair(FramePair pair, WriteableBitmap picture, WriteableBitmap frost) {
         var color = pair.Color;
-        picture.WritePixels(new Int32Rect(0, 0, color.Width, color.Height), color.Pixels, color.Width * 4, 0);
+        picture.WritePixels(new Int32Rect(0, 0, color.Width, color.Height), color.Buffer.Pixels, color.Buffer.Size, color.Width * 4, 0, 0);
         frost.WritePixels(new Int32Rect(0, 0, pair.Width, pair.Height), pair.Frost, pair.Width * 4, 0);
     }
 
@@ -295,9 +305,14 @@ public sealed class VideoWallpaperPlayback : IDisposable {
         _failed(this, error);
     }
 
-    private void ReleasePending() { _pending?.Release(); _pending = null; }
+    private void Release(FramePair pair) {
+        _colorBuffers.Return(pair.Color.Buffer);
+        ArrayPool<byte>.Shared.Return(pair.Frost);
+    }
 
-    private void ReleaseBuffer() { while (_buffer.TryDequeue(out var frame)) frame.Pair.Release(); }
+    private void ReleasePending() { if (_pending is { } pair) Release(pair); _pending = null; }
+
+    private void ReleaseBuffer() { while (_buffer.TryDequeue(out var frame)) Release(frame.Pair); }
 
     private void SignalStateChange() {
         Monitor.PulseAll(_gate);
@@ -313,10 +328,18 @@ public sealed class VideoWallpaperPlayback : IDisposable {
             if (_disposed) return;
             _disposed = true;
             _clock.Stop();
+            _colorBuffers.Dispose();
             ReleasePending();
             ReleaseBuffer();
             SignalStateChange();
         }
+        if (_dispatcher.CheckAccess()) ClearTextures();
+        else if (!_dispatcher.HasShutdownStarted) _dispatcher.BeginInvoke(DispatcherPriority.Render, new Action(ClearTextures));
+    }
+
+    private void ClearTextures() {
+        _picture.ImageSource = _frost.ImageSource = null;
+        _pictureBitmap = _frostBitmap = null;
     }
 
     // A per-player timer avoids changing the process-wide timer resolution for the rest of the launcher.

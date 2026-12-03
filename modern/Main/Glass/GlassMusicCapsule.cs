@@ -33,7 +33,7 @@ public sealed class GlassMusicSurface : Grid
     public GlassMusicSurface()
     {
         Background = Brushes.Transparent;
-        Chrome.SetResourceReference(Border.BackgroundProperty, "GlassCardBrush");
+        Chrome.SetResourceReference(Border.BackgroundProperty, "GlassFloatingBrush"); // tinted with the rail
         Chrome.SetResourceReference(Border.BorderBrushProperty, "GlassOutlineBrush");
         Chrome.Child = Host;
         Children.Add(_frost);

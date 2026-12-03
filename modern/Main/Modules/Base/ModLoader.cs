@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Threading;
+using System.Windows.Threading;
 using MeloongCore;
 using MeloongCore.Extensions;
 using PCLCS.Loaders;
@@ -529,6 +530,9 @@ namespace PCL
             set => LauncherApplicationServices.TaskOwner.RuntimeTasks = value;
         }
         public static double LoaderTaskbarProgress = 0d;
+        private const int TaskbarRefreshIntervalMs = 200;
+        private static DispatcherOperation TaskbarRefreshPending;
+        private static long NextTaskbarRefresh;
         private static System.Windows.Shell.TaskbarItemProgressState LoaderTaskbarProgressLast = System.Windows.Shell.TaskbarItemProgressState.None;
         private readonly static LegacyLoaderTaskbar<LoaderBase, PCL.ModBase.LoadState, PCL.LauncherLoadingState> NativeTaskbar = CreateNativeTaskbar();
         private static LegacyLoaderTaskbar<LoaderBase, PCL.ModBase.LoadState, PCL.LauncherLoadingState> CreateNativeTaskbar()
@@ -558,7 +562,18 @@ namespace PCL
 
         public static void LoaderTaskbarProgressRefresh()
         {
-            NativeTaskbar.Refresh();
+            var dispatcher = System.Windows.Application.Current?.Dispatcher;
+            if (dispatcher is null || dispatcher.HasShutdownStarted ||
+                TaskbarRefreshPending?.Status == DispatcherOperationStatus.Pending ||
+                Environment.TickCount64 < NextTaskbarRefresh) return;
+
+            // The main timer uses a synchronous Dispatcher tick. Let input and rendering run before
+            // aggregating loader progress and writing the Windows taskbar, and keep only one update queued.
+            TaskbarRefreshPending = dispatcher.InvokeAsync(() =>
+            {
+                NextTaskbarRefresh = Environment.TickCount64 + TaskbarRefreshIntervalMs;
+                if (!LauncherShellSession.UsesClassic) NativeTaskbar.Refresh();
+            }, DispatcherPriority.Background);
         }
 
         public static double LoaderTaskbarProgressGet()

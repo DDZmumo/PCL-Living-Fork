@@ -20,9 +20,11 @@ namespace PCLLF.Presentation.Windowing;
 
 public sealed partial class LegacyMainWindowController<TStack, TInstance, TAnimation>
     where TStack : class, ILegacyMainPageStack, new() where TInstance : class where TAnimation : struct {
-    private const string ForkReleaseHighlights = "- 新版 WPF 工作台正式上线，支持深浅外观、动态壁纸与背景音乐\r\n- 改进资源排序和收藏备注，新增带贴图的 3D 投影预览\r\n- 完善 Java 管理、可选陶瓦联机和自定义主页兼容\r\n- Windows x64 正式版需 .NET 10 Desktop Runtime";
+    private const string ForkReleaseHighlights = "- 经典界面与现代工作台可即时切换，首次从经典界面切换时可跟随界面导览\r\n- 优化工作台磨砂、壁纸性能与侧栏配色\r\n- 改进资源搜索与筛选，保护整合包原有依赖和模组键位\r\n- Windows x64 正式版需 .NET 10 Desktop Runtime";
     // The updater shares the completion of the session's one automatic release notice.
     private TaskCompletionSource<bool>? automaticUpdateLog;
+    private volatile bool isStarting;
+    public bool IsStarting => isStarting;
     public bool ShouldAutoShowUpdateLog() => LegacyUpdateLogPrompt.ShouldShow(host.ReadString, host.UpdateLogIdentity());
     public Task ShowAutomaticUpdateLog() {
         if (Volatile.Read(ref automaticUpdateLog) is { } pending) return pending.Task;
@@ -33,17 +35,19 @@ public sealed partial class LegacyMainWindowController<TStack, TInstance, TAnima
         catch (Exception error) { closed.TrySetResult(true); Logger.Warn(error, "无法打开启动更新公告"); }
         return closed.Task;
     }
-    public void ConstructBeforeXaml() {
+    public void ConstructBeforeXaml(bool isReplacement = false) {
         host.WriteStartTick(host.Clock()); host.AssignGlobalWindow();
-        int last = host.ReadInteger("SystemLastVersionReg");
-        if (last < host.VersionCode) UpgradeCore(last, showUpdateLog: false); else if (last > host.VersionCode) Downgrade(last);
-        if (!host.HasSaved("LaunchArgumentIndieV2")) {
-            if (host.HasSaved("LaunchArgumentIndie")) {
-                Logger.Info("从老 PCL 迁移版本隔离"); host.WriteSetting("LaunchArgumentIndieV2", host.ReadInteger("LaunchArgumentIndie"));
-            } else if (host.HasIniKey("Setup", "LaunchVersionSelect")) {
-                Logger.Info("从老 PCL 升级，但此前未调整版本隔离，使用老的版本隔离默认值"); host.WriteSetting("LaunchArgumentIndieV2", host.DefaultValue("LaunchArgumentIndie"));
-            } else {
-                Logger.Info("全新的 PCL，使用新的版本隔离默认值"); host.WriteSetting("LaunchArgumentIndieV2", host.DefaultValue("LaunchArgumentIndieV2"));
+        if (!isReplacement) {
+            int last = host.ReadInteger("SystemLastVersionReg");
+            if (last < host.VersionCode) UpgradeCore(last, showUpdateLog: false); else if (last > host.VersionCode) Downgrade(last);
+            if (!host.HasSaved("LaunchArgumentIndieV2")) {
+                if (host.HasSaved("LaunchArgumentIndie")) {
+                    Logger.Info("从老 PCL 迁移版本隔离"); host.WriteSetting("LaunchArgumentIndieV2", host.ReadInteger("LaunchArgumentIndie"));
+                } else if (host.HasIniKey("Setup", "LaunchVersionSelect")) {
+                    Logger.Info("从老 PCL 升级，但此前未调整版本隔离，使用老的版本隔离默认值"); host.WriteSetting("LaunchArgumentIndieV2", host.DefaultValue("LaunchArgumentIndie"));
+                } else {
+                    Logger.Info("全新的 PCL，使用新的版本隔离默认值"); host.WriteSetting("LaunchArgumentIndieV2", host.DefaultValue("LaunchArgumentIndieV2"));
+                }
             }
         }
         host.ThemeRefresh(host.ReadInteger("UiLauncherTheme"));
@@ -60,13 +64,24 @@ public sealed partial class LegacyMainWindowController<TStack, TInstance, TAnima
         if (host.IsDebug()) Hint("[调试模式] PCL 正以调试模式运行，这可能会导致性能下降，若无必要请不要开启！");
         host.StartFolderLoader(); Logger.Info($"第二阶段加载用时：{checked(host.Clock() - host.StartTick())} ms");
     }
-    public void Loaded() {
+    public void Loaded() => LoadWindow(isReplacement: false);
+    public void LoadReplacement() => LoadWindow(isReplacement: true);
+
+    private void LoadWindow(bool isReplacement) {
         host.WriteStartTick(host.Clock()); host.WriteHandle(new WindowInteropHelper(Window).Handle);
         host.RefreshHidden(); host.RefreshBackground(false, true); host.RefreshMusic(false, true);
         WindowResizer resizer = host.CreateResizer(Window);
         resizer.addResizerDown(view.Resizer(0)); resizer.addResizerLeft(view.Resizer(1)); resizer.addResizerLeftDown(view.Resizer(2)); resizer.addResizerLeftUp(view.Resizer(3));
         resizer.addResizerRight(view.Resizer(4)); resizer.addResizerRightDown(view.Resizer(5)); resizer.addResizerRightUp(view.Resizer(6)); resizer.addResizerUp(view.Resizer(7));
         host.ThemeRefreshMain();
+        if (isReplacement) {
+            Window.Topmost = false;
+            ((HwndSource)PresentationSource.FromVisual(Window)).AddHook(host.WindowHook);
+            host.StartAnimationLoop();
+            host.StartMainTimer();
+            host.WriteLoaded(true);
+            return;
+        }
         try { Window.Height = host.ReadInteger("WindowHeight"); Window.Width = host.ReadInteger("WindowWidth"); }
         catch (Exception ex) { Logger.Error(ex, "读取窗口默认大小失败", LogBehavior.Toast); Window.Height = Window.MinHeight + 100; Window.Width = Window.MinWidth + 100; }
         Window.Topmost = false;
@@ -82,17 +97,20 @@ public sealed partial class LegacyMainWindowController<TStack, TInstance, TAnima
             }, 50)
         ], "Form Show");
         host.StartAnimationLoop(); host.StartMainTimer();
+        isStarting = true;
         RunThread(() => {
-            const int eulaVersion = 2;
-            if (host.ReadInteger("SystemEulaVersion") < eulaVersion) {
-                switch (Message(host.ReadInteger("SystemEulaVersion") == 0 ? "在使用 PCL 前，请先阅读用户协议与免责声明。" : "PCL 的用户协议与免责声明已更新。\r\n请阅读更新后的用户协议与免责声明。", "协议授权", "同意", "拒绝", "查看用户协议与免责声明", () => host.OpenWebsite("https://shimo.im/docs/rGrd8pY8xWkt6ryW"))) {
-                    case 1: host.WriteSetting("SystemEulaVersion", eulaVersion); break;
-                    case 2: EndProgram(false); break;
+            try {
+                const int eulaVersion = 2;
+                if (host.ReadInteger("SystemEulaVersion") < eulaVersion) {
+                    switch (Message(host.ReadInteger("SystemEulaVersion") == 0 ? "在使用 PCL 前，请先阅读用户协议与免责声明。" : "PCL 的用户协议与免责声明已更新。\r\n请阅读更新后的用户协议与免责声明。", "协议授权", "同意", "拒绝", "查看用户协议与免责声明", () => host.OpenWebsite("https://shimo.im/docs/rGrd8pY8xWkt6ryW"))) {
+                        case 1: host.WriteSetting("SystemEulaVersion", eulaVersion); break;
+                        case 2: EndProgram(false); break;
+                    }
                 }
-            }
-            try { host.JavaInitialize(); System.Threading.Thread.Sleep(100); host.StartClientList(); RunThread(host.ClearTaskTemp, "TryClearTaskTemp", ThreadPriority.BelowNormal); }
-            catch (Exception ex) { Logger.Error(ex, "初始化加载池运行失败"); }
-            CheckStartupUpdates();
+                try { host.JavaInitialize(); System.Threading.Thread.Sleep(100); host.StartClientList(); RunThread(host.ClearTaskTemp, "TryClearTaskTemp", ThreadPriority.BelowNormal); }
+                catch (Exception ex) { Logger.Error(ex, "初始化加载池运行失败"); }
+                CheckStartupUpdates();
+            } finally { isStarting = false; }
         }, "初始化", ThreadPriority.Lowest);
         Logger.Info($"第三阶段加载用时：{checked(host.Clock() - host.StartTick())} ms");
     }
@@ -129,8 +147,6 @@ public sealed partial class LegacyMainWindowController<TStack, TInstance, TAnima
             List<string> unlocked = new(host.ReadString("UiLauncherThemeHide2").ToString().Split('|')); unlocked.Remove("12"); host.WriteSetting("UiLauncherThemeHide2", unlocked.Join('|'));
             Message("由于新版 PCL 修改了滑稽彩的解锁方式，你需要重新解锁滑稽彩。\r\n多谢各位的理解啦！", "重新解锁提醒");
         }
-        if (lastVersion <= 161 && FileUtils.Exists(Paths.Base + @"PCL\CustomSkin.png") && !FileUtils.Exists(Paths.AppDataThenName + "CustomSkin.png")) { FileUtils.Copy(Paths.Base + @"PCL\CustomSkin.png", Paths.AppDataThenName + "CustomSkin.png"); Logger.Info("已移动离线自定义皮肤 (162)"); }
-        if (lastVersion <= 263 && FileUtils.Exists(host.TempFolder() + "CustomSkin.png") && !FileUtils.Exists(Paths.AppDataThenName + "CustomSkin.png")) { FileUtils.Copy(host.TempFolder() + "CustomSkin.png", Paths.AppDataThenName + "CustomSkin.png"); Logger.Info("已移动离线自定义皮肤 (264)"); }
         if (lastVersion <= 205) { host.WriteSetting("UiHiddenOtherHelp", false); Logger.Info("已解除帮助页面的隐藏"); }
         if (host.HasSaved("ToolDownloadTranslate") && !host.HasSaved("ToolDownloadTranslateV2")) { host.WriteSetting("ToolDownloadTranslateV2", checked(host.ReadInteger("ToolDownloadTranslate") + 1)); Logger.Info("已从老版本迁移 Mod 命名设置"); }
         if (lastVersion <= 381 && host.HasSaved("LaunchAdvanceJvm") && Operators.ConditionalCompareObjectEqual(host.ReadString("LaunchAdvanceJvm").ToString().Replace("-XX:+UseG1GC ", "").Replace("-XX:-UseAdaptiveSizePolicy ", "").Trim(), host.DefaultValue("LaunchAdvanceJvm"), false)) { host.ResetSetting("LaunchAdvanceJvm"); Logger.Info("已重置 JVM 参数设置"); }

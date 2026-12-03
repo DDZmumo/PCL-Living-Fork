@@ -5,8 +5,10 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
+using MeloongCore;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using PCLCS;
@@ -203,6 +205,107 @@ namespace PCL
                 if (staged && originalByStagedPath.TryGetValue(path, out string original)) path = original;
                 return (path.ToUpperInvariant(), issue.Owner.Id, issue.KindValue, issue.Requirement.Display);
             }
+        }
+
+        internal static void WithUpdateLock(ModMinecraft.McInstance instance, Action update)
+        {
+            string versionFolder = instance.PathVersion;
+            // The LoaderTask owns cancellation. This worker identifies the synchronous instance lease.
+            var leaseOwner = new RedoableWorker(() => { });
+            if (!ModMinecraft.McInstanceLock.TryAcquire(leaseOwner, versionFolder))
+                throw new IOException("实例正在执行其他文件操作，已保留原有 Mod。");
+            try
+            {
+                MmcInstanceCapabilities.RequireLegacy(versionFolder, "更新 Mod");
+                update();
+            }
+            finally { ModMinecraft.McInstanceLock.Release(leaseOwner, versionFolder); }
+        }
+
+        internal static InspectionReport ProjectLaunchReport(InspectionReport report, CancellationToken token)
+        {
+            if (report.PackOrigin is not { IsPack: true } origin) return report;
+            var projected = InspectionCore.ProjectPackLaunch(report, token,
+                file => EnvironmentHistory.Service.FindArchiveObject(origin.VersionFolder, file.ExpectedHash));
+            projected.PackLaunchProjected = true;
+            projected.LaunchPlatformFilter = (file, dependency) =>
+            {
+                if (origin.FindLocal(file.FullPath) is { } source && origin.ChangedForLaunch(source)) return true;
+                if (dependency.Kind == "incompatible")
+                    return dependency.EnabledPaths.Any(path => origin.FindLocal(path) is { } match && origin.ChangedForLaunch(match));
+                // A declaration on an unchanged mod matters when a known author provider was changed.
+                return dependency.Kind == "required" && origin.Files.Any(provider =>
+                    (provider.Role is PackDependencyFileRole.AuthorDisabled or PackDependencyFileRole.AuthorModified) &&
+                    provider.ExpectedHash is not null && origin.ChangedForLaunch(provider) &&
+                    MatchesPlatformIdentity(provider.Identity, dependency.Platform, dependency.ProjectId) &&
+                    (string.IsNullOrEmpty(dependency.VersionId) || MatchesPlatformIdentity(provider.FileIdentity, dependency.Platform, dependency.VersionId)));
+            };
+            return projected;
+
+            static bool MatchesPlatformIdentity(string identity, string platform, string id)
+            {
+                string prefix = platform + ":";
+                return !string.IsNullOrEmpty(identity) && identity.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) &&
+                    identity.AsSpan(prefix.Length).SequenceEqual(id.AsSpan());
+            }
+        }
+
+        internal static bool CanOfferLaunchRepair(InspectionReport report, InspectionReport shown, ModDependencyAutoFill.Plan plan)
+        {
+            if (!shown.PackLaunchProjected || !plan.Items.Any(item => item.Replacement is not null)) return true;
+            // Author replacement requires full validation. Keep the normal launch choice when
+            // pre-existing findings would prevent the repair from being committed.
+            return !report.MetadataIncomplete &&
+                !report.Issues.Except(shown.Issues).Any(issue => issue.IsError) &&
+                !report.Edges.Any(edge => edge.Evaluated && edge.Requirement.KindValue == ModDependencyKind.Required &&
+                    edge.StateValue == ModDependencyMatchState.Unknown);
+        }
+
+        internal static IReadOnlyList<ModUpdateDependencyFinding> CheckPackUpdate(string modsFolder, InspectionContext context,
+            IReadOnlyDictionary<string, string> replacements, CancellationToken token)
+        {
+            var before = ScanRaw(modsFolder, context, token, true);
+            var after = InspectionCore.InspectReplacementSet(modsFolder, context, replacements, token, out var unverified);
+            var originalPath = replacements.ToDictionary(pair => FilePathKey(pair.Value), pair => FilePathKey(pair.Key),
+                StringComparer.OrdinalIgnoreCase);
+            var allowedIssues = before.Issues.Select(issue => IssueKey(issue, false)).ToHashSet();
+            var allowedUnknowns = before.Edges.Where(IsUnverified).Select(edge => EdgeKey(edge, false)).ToHashSet();
+            var allowedDuplicates = before.Issues.Where(issue => issue.KindValue == ModDependencyIssueKind.DuplicateId)
+                .ToDictionary(issue => issue.Owner.Id, issue => issue.RelatedMods.Select(mod => PathKey(mod, false)).ToHashSet(), StringComparer.Ordinal);
+            return after.Issues.Where(issue => issue.KindValue != ModDependencyIssueKind.Recommendation && IsNewIssue(issue))
+                .Select(issue => new ModUpdateDependencyFinding(issue.Message, issue.IsError))
+                .Concat(after.Edges.Where(edge => IsUnverified(edge) && !allowedUnknowns.Contains(EdgeKey(edge, true)))
+                    .Select(edge => new ModUpdateDependencyFinding(
+                        $"无法核对 {edge.Owner.Display} 的依赖或兼容性声明：{edge.Requirement.Display}", false)))
+                .Concat(unverified.Select(message => new ModUpdateDependencyFinding(message, false)))
+                .Distinct().ToArray();
+
+            string PathKey(ModInfo mod, bool staged)
+            {
+                string path = FilePathKey(mod.RootPath);
+                if (staged && originalPath.TryGetValue(path, out string original)) path = original;
+                return path.ToUpperInvariant();
+            }
+
+            bool IsNewIssue(InspectionIssue issue)
+            {
+                // Duplicate IDs have no stable first owner. Compare the full set of participating files.
+                if (issue.KindValue == ModDependencyIssueKind.DuplicateId)
+                    return !allowedDuplicates.TryGetValue(issue.Owner.Id, out var files) ||
+                        issue.RelatedMods.Any(mod => !files.Contains(PathKey(mod, true)));
+                return !allowedIssues.Contains(IssueKey(issue, true));
+            }
+
+            (string Path, string Id, ModDependencyIssueKind Kind, ModDependencyKind? Relation, string Requirement) IssueKey(InspectionIssue issue, bool staged) =>
+                (PathKey(issue.Owner, staged), issue.Owner.Id, issue.KindValue, issue.Requirement?.KindValue, issue.Requirement?.Display ?? "");
+
+            (string Path, string Id, ModDependencyKind Kind, string Requirement) EdgeKey(DependencyEdge edge, bool staged) =>
+                (PathKey(edge.Owner, staged), edge.Owner.Id, edge.Requirement.KindValue, edge.Requirement.Display);
+
+            static bool IsUnverified(DependencyEdge edge) => edge.Evaluated && !edge.ConditionBypassed &&
+                edge.StateValue == ModDependencyMatchState.Unknown &&
+                (edge.Requirement.KindValue is ModDependencyKind.Required or ModDependencyKind.Incompatible or ModDependencyKind.Conflict ||
+                    edge.Requirement.KindValue == ModDependencyKind.Optional && edge.Requirement.EnforceWhenPresent);
         }
         internal static Dictionary<string, string> Identities(ModInfo Item)
         {

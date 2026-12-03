@@ -59,13 +59,6 @@ internal static class GlassPageLayout
         button.SetValue(DoneProperty, true);
     }
 
-    internal static Grid SearchField()
-    {
-        var grid = new Grid { Height = 32, MinHeight = 32 };
-        PreserveRowSize(grid);
-        return grid;
-    }
-
     internal static void PreserveRowSize(Grid grid) => grid.SetValue(DoneProperty, true);
     /// <summary>Keeps a tile-like button out of the compact command sizing (34 px height, command padding).</summary>
     internal static void PreserveTile(Button button) => button.SetValue(DoneProperty, true);
@@ -94,7 +87,7 @@ internal static class GlassPageLayout
         string name when name.StartsWith("PageSetup", StringComparison.Ordinal) => Mode.Settings,
         string name when name.StartsWith("PageInstance", StringComparison.Ordinal) => Mode.Settings,
         "PageDownloadInstall" or "PageDownloadModify" or "PageOtherTest" or "GlassHelpPage" or "GlassHelpDetailPage" or
-            "GlassAboutPage" or "GlassResourceBrowserPage" or "GlassResourceDetailPage" => Mode.Cards,
+            "GlassAboutPage" or "GlassLogsPage" or "GlassResourceBrowserPage" or "GlassResourceDetailPage" => Mode.Cards,
         _ => Mode.None
     };
 
@@ -435,10 +428,8 @@ internal static class GlassPageLayout
     private static void Field(TextBox text)
     {
         if (text.AcceptsReturn || (bool)text.GetValue(DoneProperty)) return;
-        if (text.Style == Shared("GlassPresentationSearchBox")) return;
         if (text.Style != Shared("GlassPresentationTextBox")) return;
         text.SetValue(DoneProperty, true);
-        if (IsSearch(text)) { Search(text); return; }
         if (double.IsNaN(text.Height) || text.Height < 36) text.Height = 36;
     }
 
@@ -484,56 +475,22 @@ internal static class GlassPageLayout
 
     // ---- Search -------------------------------------------------------------------------------------------------
 
-    private static bool IsSearch(TextBox text)
-    {
-        if (text.Name.Contains("Search", StringComparison.OrdinalIgnoreCase)) return true;
-        string hint = AutomationProperties.GetName(text);
-        return hint.StartsWith("搜索", StringComparison.Ordinal) || hint.StartsWith("筛选", StringComparison.Ordinal);
-    }
-
     /// <summary>
-    /// Page search fields: a frosted 32 px field with a magnifier. When the page follows it with a card of commands,
-    /// both become one toolbar card, the field on top and its commands in a row underneath.
+    /// Mounts the shared search field around a named page input and joins a following command card to it.
     /// </summary>
-    private static void Search(TextBox text)
+    internal static void AttachSearch(TextBox text, string placeholder, Action search)
     {
-        // The placeholder host (field + hint) is replaced as a unit.
-        FrameworkElement unit = text.Parent is Grid { Children.Count: 2 } placeholderHost && placeholderHost.Children[1] is TextBlock ? placeholderHost : text;
-        if (unit.Parent is not Panel owner) return;
-        TextBlock? hint = unit is Grid hostGrid ? (TextBlock)hostGrid.Children[1] : null;
-        Thickness margin = unit.Margin;
-        int index = owner.Children.IndexOf(unit);
+        if (text.Parent is not Panel owner) return;
+        Thickness margin = text.Margin;
+        int index = owner.Children.IndexOf(text);
         owner.Children.RemoveAt(index);
-        if (unit is Grid oldHost) oldHost.Children.Clear();
 
-        text.Style = Shared("GlassPresentationSearchBox");
         text.ClearValue(FrameworkElement.HeightProperty);
         text.Margin = new Thickness();
-        var field = SearchField();
-        Grid.SetRow(field, Grid.GetRow(unit)); Grid.SetColumn(field, Grid.GetColumn(unit));
-        Grid.SetRowSpan(field, Grid.GetRowSpan(unit)); Grid.SetColumnSpan(field, Grid.GetColumnSpan(unit));
-        DockPanel.SetDock(field, DockPanel.GetDock(unit));
-        var frost = new GlassSurface { CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(0), BlurRadius = 24, TintOpacity = 1, HighlightOpacity = 0, IsHitTestVisible = false };
-        frost.SetResourceReference(Border.BackgroundProperty, "GlassPresentationFill");
-        field.Children.Add(frost);
-        field.Children.Add(text);
-        var icon = new System.Windows.Shapes.Path { Data = Geometry.Parse("M7,2 A5,5 0 1 1 6.99,2 M11,11 L16,16"), Width = 14, Height = 14, Stretch = Stretch.Uniform, StrokeThickness = 1.4,
-            Margin = new Thickness(10, 0, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
-        icon.SetResourceReference(Shape.StrokeProperty, "GlassPresentationSecondary");
-        field.Children.Add(icon);
-        if (hint is not null)
-        {
-            hint.Margin = new Thickness(35, 0, 32, 0);
-            hint.VerticalAlignment = VerticalAlignment.Center;
-            field.Children.Add(hint);
-        }
-        var clear = new Button { Content = "×", Style = Shared("GlassPresentationRowButton"), Width = 30, Height = 30, MinHeight = 30, Padding = new Thickness(),
-            HorizontalAlignment = HorizontalAlignment.Right, Visibility = Visibility.Collapsed };
-        AutomationProperties.SetName(clear, "清空搜索");
-        clear.Click += (_, _) => { text.Clear(); text.Focus(); };
-        text.TextChanged += (_, _) => clear.Visibility = text.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        clear.Visibility = text.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        field.Children.Add(clear);
+        var field = new GlassSearchField(text, placeholder, search, frosted: true);
+        Grid.SetRow(field, Grid.GetRow(text)); Grid.SetColumn(field, Grid.GetColumn(text));
+        Grid.SetRowSpan(field, Grid.GetRowSpan(text)); Grid.SetColumnSpan(field, Grid.GetColumnSpan(text));
+        DockPanel.SetDock(field, DockPanel.GetDock(text));
 
         // A following card of only commands joins the field as one toolbar.
         if (owner is StackPanel { Orientation: Orientation.Vertical } && index < owner.Children.Count &&

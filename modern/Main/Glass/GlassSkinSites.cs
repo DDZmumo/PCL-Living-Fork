@@ -125,7 +125,6 @@ internal static class GlassSkinSites
     internal static SkinSiteCharacter? Current(List<SkinSite> sites)
     {
         if (!IsActive) return null;
-        MigrateSelection(sites);
         try {
             string saved = Settings.Get<string>("LfSkinSiteSelection");
             if (!IsActive || saved.Length == 0 || JsonConvert.DeserializeObject<Selection>(saved) is not { } selected) return null;
@@ -142,20 +141,6 @@ internal static class GlassSkinSites
     private static SkinSiteCharacter? Find(List<SkinSite> sites, Selection selection) =>
         sites.Where(site => IsSecure(site.Server) && SameServer(site.Server, selection.Server)).SelectMany(Characters)
             .FirstOrDefault(character => string.Equals(character.Account.Username, selection.Username, StringComparison.OrdinalIgnoreCase) && character.Profile.Id == selection.ProfileId);
-
-    // The older build saved the active identity in CacheAuth*. Recover it from the matching saved account
-    // before an instance can change the shared cache. Its credentials are read only from LfSkinSites.
-    internal static void MigrateSelection(List<SkinSite>? sites = null) {
-        if (!IsActive || Settings.Get<string>("LfSkinSiteSelection").Length != 0) return;
-        lock (StoreGate) {
-            if (!IsActive || Settings.Get<string>("LfSkinSiteSelection").Length != 0) return;
-            var cached = Settings.AccountSnapshot("CacheAuth");
-            var selected = new Selection(cached.GetValueOrDefault("CacheAuthServerServer") as string ?? "",
-                cached.GetValueOrDefault("CacheAuthUsername") as string ?? "", cached.GetValueOrDefault("CacheAuthUuid") as string ?? "");
-            if (Find(sites ?? Load(), selected) is { } character) Settings.Set("LfSkinSiteSelection", JsonConvert.SerializeObject(Identity(character)));
-            else Deactivate();
-        }
-    }
 
     /// <summary>Selects a saved character independently of the instance-specific login cache.</summary>
     private static void Activate(SkinSiteCharacter character)

@@ -228,13 +228,13 @@ internal sealed class AccountUiChecksScope : IDisposable
     }
     private void CheckRegistry(string folder, string key)
     {
-        if (folder != (key == "LoginType" ? @"HKEY_CURRENT_USER\Software\PCL" : @"HKEY_CURRENT_USER\Software\PCL Living Fork")) Forbidden("unexpected account Registry folder");
+        if (folder != @"HKEY_CURRENT_USER\Software\PCL Living Fork") Forbidden("unexpected account Registry folder");
         CheckKey(key);
     }
     internal void CheckKey(string physical)
     {
         string logical = physical.EndsWith("_LF", StringComparison.Ordinal) ? physical[..^3] : physical;
-        string expected = logical is "LoginType" or "LfSkinSites" or "LfSkinSiteActive" or "LfSkinSiteSelection" ? logical : logical + "_LF";
+        string expected = logical is "LfSkinSites" or "LfSkinSiteActive" or "LfSkinSiteSelection" ? logical : logical + "_LF";
         if (!allowed.Contains(logical) || physical != expected) Forbidden("unexpected account physical key", logical);
     }
     private T Forbidden<T>(string operation, string? key = null) {

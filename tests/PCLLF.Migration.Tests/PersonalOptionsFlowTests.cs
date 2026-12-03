@@ -22,6 +22,7 @@ internal static class PersonalOptionsFlowTests {
         yield return ("basic sync initializes a missing options file on the first launch", FirstLaunchMissing);
         yield return ("basic sync initializes the launcher's language-only options before first game load", FirstLaunchStub);
         yield return ("first launch preserves YOSBR defaults and version-specific key/FOV encoding", FirstLaunchDefaults);
+        yield return ("first launch merges a launcher stub into YOSBR without duplicate options or lost mod bindings", FirstLaunchTemplateWithStub);
         yield return ("first launch skips disabled invalid empty and conflicting selections without overwriting a new file", FirstLaunchGuards);
         yield return ("personal option flow profile checks retain object and empty semantics", ProfileChecks);
         yield return ("personal option flow prepares actual BOM file and derived session identity", PrepareFile);
@@ -221,6 +222,29 @@ internal static class PersonalOptionsFlowTests {
             Equal(defaults,File.ReadAllText(template)); Equal("90",(string?)session!.Baseline!["fov"]); NoStaging(f);
         }
     }
+    private static void FirstLaunchTemplateWithStub() {
+        using Fixture f = new();
+        f.Instance.Major = () => 21;
+        f.Options("version:5000\r\nlang:zh_cn\r\nfullscreen:false\r\n");
+        string template = Path.Combine(f.GameFolder, "config", "yosbr", "options.txt");
+        Directory.CreateDirectory(Path.GetDirectoryName(template)!);
+        const string modKey = "key_key.examplemod.open:key.keyboard.k:CONTROL";
+        string defaults = $"version:3953\nlang:en_us\nfullscreen:true\nkey_key.forward:key.keyboard.w\n{modKey}\n";
+        File.WriteAllText(template, defaults);
+        f.Profile(JObject.Parse("{\"key_key.forward\":\"key.keyboard.r\"}"));
+
+        BasicFlow(f).Prepare(f.Instance, () => 5000);
+
+        string[] lines = File.ReadAllLines(f.OptionsPath);
+        Equal(5, lines.Length);
+        Equal("version:3953", lines.Single(line => line.StartsWith("version:", StringComparison.Ordinal)));
+        Equal("lang:zh_cn", lines.Single(line => line.StartsWith("lang:", StringComparison.Ordinal)));
+        Equal("fullscreen:false", lines.Single(line => line.StartsWith("fullscreen:", StringComparison.Ordinal)));
+        Equal(true, lines.Contains(modKey));
+        Equal(true, lines.Contains("key_key.forward:key.keyboard.r"));
+        Equal(defaults, File.ReadAllText(template));
+    }
+
     private static void FirstLaunchGuards() {
         foreach(string mode in new[] {"disabled","running","invalid-version","empty-selection","invalid-value","conflict","racing-writer","existing-partial"}) {
             using Fixture f=new(); f.Profile(JObject.Parse("{\"fov\":\"90\"}"));

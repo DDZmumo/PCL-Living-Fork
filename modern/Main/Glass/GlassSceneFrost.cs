@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
+using PCLLF.Wpf.Glass;
 
 namespace PCL;
 
@@ -32,7 +33,9 @@ internal sealed class GlassSceneFrost : Canvas
     // The surface shares this canvas's bounds. The frame and scene must be in a separate visual subtree.
     internal void UpdateBackdrop(FrameworkElement surface, FrameworkElement frame, FrameworkElement scene, double radius)
     {
-        if (!surface.IsVisible || surface.Opacity <= .01 || surface.ActualWidth <= 0 || surface.ActualHeight <= 0)
+        // No live blur in performance mode, nor where the material is off (Windows transparency effects off).
+        if (!surface.IsVisible || surface.Opacity <= .01 || surface.ActualWidth <= 0 || surface.ActualHeight <= 0 ||
+            GlassPerformance.Enabled || !GlassMaterial.AllowsTransparency(surface))
         {
             ClearBackdrop();
             return;

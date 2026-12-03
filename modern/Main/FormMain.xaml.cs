@@ -28,7 +28,11 @@ namespace PCL
         // Configure existing platform ports before construction for an isolated native
         // window host. The normal launcher always uses the original ports unchanged.
         internal FormMain(Action<WindowHost> ConfigureHost)
+            : this(ConfigureHost, false) { }
+
+        internal FormMain(Action<WindowHost> ConfigureHost, bool isShellReplacement)
         {
+            IsShellReplacement = isShellReplacement;
             // VB's instance initializer captured this; C# forbids that initializer, so create
             // the same lazy ports before the first original constructor operation instead.
             WindowHost Host = CreateWindowHost();
@@ -43,7 +47,7 @@ namespace PCL
             Activated += (_, _) => FormMain_Activated();
             Drop += FrmMain_Drop;
             MouseMove += FormMain_MouseMove;
-            Controller.ConstructBeforeXaml();
+            Controller.ConstructBeforeXaml(IsShellReplacement);
             InitializeComponent();
             PrepareGlassShell();
             Controller.ConstructAfterXaml();
@@ -56,11 +60,70 @@ namespace PCL
         private void FormMain_Loaded(object sender, RoutedEventArgs e)
         {
             StartGlassLaunch();
-            Controller.Loaded();
+            if (IsShellReplacement) Controller.LoadReplacement();
+            else Controller.Loaded();
         }
         private void UpgradeSub(int LastVersionCode) => Controller.Upgrade(LastVersionCode);
         private void DowngradeSub(int LastVersionCode) => Controller.Downgrade(LastVersionCode);
-        private void FormMain_Closing(object sender, CancelEventArgs e) { e.Cancel = true; EndProgram(true); }
+        private void FormMain_Closing(object sender, CancelEventArgs e) {
+            if (_closeForShellSwitch) return;
+            e.Cancel = true;
+            EndProgram(true);
+        }
+        private bool _closeForShellSwitch;
+        internal bool IsShellReplacement { get; }
+        internal bool IsShellWindowReady => IsWindowLoadFinished;
+        internal void CloseForShellSwitch() {
+            _closeForShellSwitch = true;
+            IsSizeSaveable = false;
+            try { Close(); }
+            finally {
+                if (ReferenceEquals(ModMain.FrmMain, this)) {
+                    ModAnimation.AniGroups.Clear();
+                    ModMain.FrmMain = null;
+                }
+            }
+        }
+
+        /// <summary>Hides the interface in depth before this window is shown by a shell switch.</summary>
+        internal void PrepareShellSwitchEnter() {
+            if (GlassView is { } view) view.PrepareShellSwitchEnter();
+            else Opacity = 0;
+        }
+
+        /// <summary>The shell-switch motion: rising from depth when <paramref name="entering"/>, otherwise sinking into it.</summary>
+        internal System.Threading.Tasks.Task PlayShellSwitch(bool entering) {
+            var finished = new System.Threading.Tasks.TaskCompletionSource();
+            if (GlassView is { } view) view.PlayShellSwitch(entering, () => finished.TrySetResult());
+            else { Opacity = entering ? 1 : 0; finished.TrySetResult(); }
+            return finished.Task;
+        }
+
+        /// <summary>Shows the interface again after a cancelled shell switch.</summary>
+        internal void ResetShellSwitch() {
+            if (GlassView is { } view) view.ResetShellSwitch();
+            else Opacity = 1;
+        }
+
+        internal string DescribeShellSwitchBlock() {
+            if (!IsWindowLoadFinished || Controller.IsStarting || !GlassInitialSelectionComplete) return "启动器正在初始化，请稍后再切换界面。";
+            if (ModWatcher.IsGameActive || ModWatcher.HasRunningMinecraft || MmcLaunch.HasActiveSessions || LauncherApplicationServices.IsLaunchActive())
+                return "Minecraft 正在运行或启动，请结束后再切换界面。";
+            if (LauncherApplicationServices.IsAccountOperationActive()) return "账号正在登录或切换，请稍后再切换界面。";
+            if (HasBlockingInstanceOperations() || ModNet.HasDownloadingTask() ||
+                ModLoader.LoaderTaskbar.ToArray().Any(loader => loader.State == ModBase.LoadState.Loading || loader.HasActiveWorkload == true))
+                return "有任务正在运行，请等待任务结束后再切换界面。";
+            if (ModLauncherUpdate.IsCheckingForShellSwitch) return "正在检查启动器更新，请稍后再切换界面。";
+            if (glassShell?.IsMultiplayerBusy == true) return "陶瓦联机正在使用，请退出房间后再切换界面。";
+            if (ModMain.WaitingMyMsgBox.Any() || glassShell?.HasDirectMessage == true) return "请关闭当前弹窗后再切换界面。";
+            return null;
+        }
+
+        private static bool HasBlockingInstanceOperations() =>
+            InstanceDeletionOperation.HasActiveOperations || MmcOperationLoaders.HasBlockingCommit || MmcCloneUi.HasActiveOperation ||
+            MmcLifecycleUi.HasActiveOperation || MmcDeleteUi.HasActiveOperation || MmcExportUi.HasActiveOperation ||
+            MmcHistoryUi.HasActiveOperation || MmcRepairUi.HasActiveOperation || MmcLegacyAdoptionUi.HasActiveOperation ||
+            MmcPackageUpdateUi.HasActiveOperation || MmcComponentEditorUi.HasActiveOperation;
         public void EndProgram(bool SendWarning) {
             if (MmcLaunch.KeepAliveWhileSessionsFinish()) { Hidden = true; return; }
             Controller.EndProgram(SendWarning);
@@ -103,7 +166,7 @@ namespace PCL
             Default = 0, DownloadInstall = 0, DownloadMod = 2, DownloadPack = 3,
             DownloadDataPack = 4, DownloadResourcePack = 5, DownloadShader = 6, DownloadMap = 7,
             SetupLaunch = 0, SetupLink = 1, SetupUI = 2, SetupSystem = 3, SetupUpdate = 4, SetupPersonal = 5, SetupJava = 6, LinkMain = 0,
-            OtherHelp = 0, OtherAbout = 1, OtherTest = 2, OtherSchematics = 3, InstanceOverall = 0,
+            OtherHelp = 0, OtherAbout = 1, OtherTest = 2, OtherSchematics = 3, OtherLogs = 4, InstanceOverall = 0,
             InstanceSetup = 1, InstanceModify = 2, InstanceMod = 3, InstanceModDisabled = 4,
             InstanceExport = 5, InstanceSaves = 6, InstanceScreenshots = 7,
             InstanceResourcePacks = 8, InstanceShaderPacks = 9, InstanceSchematics = 10,
@@ -151,7 +214,8 @@ namespace PCL
             Window = this,
             RefreshDirectPage = TryRefreshDirectPage,
             HandleDirectMessageKey = key => glassShell?.HandleDirectMessageKey(key) == true,
-            SuppressesLaunchKey = () => GlassAccountPageOpen,
+            // Enter launches the game only from the plain home page: not over the account page, the startup splash or the guide.
+            SuppressesLaunchKey = () => GlassAccountPageOpen || GlassOnboardingActive || GlassView?.IsSplashing == true,
             PlayClose = done => glassShell?.View.BeginFarewell(done) == true,
             Resizer = index => glassShell.ResizeGrip(index)
         };
@@ -238,7 +302,7 @@ namespace PCL
                 InstallMods = value => PageInstanceMod.InstallMods(value), InstallModpack = value => ModModpack.ModpackInstall(value), CreateCrashAnalyzer = CrashPort,
                 HelpTitle = value => value is ModMain.HelpEntry entry ? entry.Title : value?.ToString() ?? string.Empty,
                 HasDownloadingTask = () => ModNet.HasDownloadingTask(), HasLaunchOperation = () => ModLaunch.McLaunchLoaderReal != null,
-                HasBlockingFileOperation = () => InstanceDeletionOperation.HasActiveOperations || MmcOperationLoaders.HasBlockingCommit || MmcCloneUi.HasActiveOperation || MmcLifecycleUi.HasActiveOperation || MmcDeleteUi.HasActiveOperation || MmcExportUi.HasActiveOperation || MmcHistoryUi.HasActiveOperation || MmcRepairUi.HasActiveOperation || MmcLegacyAdoptionUi.HasActiveOperation || MmcPackageUpdateUi.HasActiveOperation || MmcComponentEditorUi.HasActiveOperation,
+                HasBlockingFileOperation = HasBlockingInstanceOperations,
                 HasRunningMinecraft = () => ModWatcher.HasRunningMinecraft,
                 TaskbarCancels = () => ModLoader.LoaderTaskbar.Select(value => (Action)(() => value.Cancel())),
                 WatcherKills = () => ModWatcher.McWatcherList.Select(value => (Action)(() => value.Kill())), CancelLaunchOperation = () => ModLaunch.McLaunchLoaderReal.Cancel(),
@@ -298,7 +362,7 @@ namespace PCL
                     main.glassShell?.CloseMultiplayer();
             },
             DisableAnimations = () => ModAnimation.AniControlEnabled = checked(ModAnimation.AniControlEnabled + 1),
-            Feedback = () => ModMain.FeedbackInfo(), OpenLog = () => ModBase.StartProcess(Paths.Base + "PCL\\Log1.txt"),
+            Feedback = () => ModMain.FeedbackInfo(), OpenLog = () => ModBase.StartProcess(LauncherRuntimePaths.LogFile(Paths.Base)),
             SaveAll = () => { try { InstanceConfigProviders.SaveAll(); } finally { ConfigUtils.SaveAll(); } }, FlushLog = () => Logger.Instance.Flush(), Kill = () => Process.GetCurrentProcess().Kill(),
             LogShown = () => IsLogShown, WriteLogShown = value => IsLogShown = value, IssuesUrl = () => ModBase.LauncherIssuesUrl,
             Exit = value => Environment.Exit(value), DescribeCode = value => ((ModBase.ProcessReturnValues)value).ToString()
