@@ -27,6 +27,8 @@ from ReleaseSyncState import receipt_for, valid_tag, validate_release, release_v
 GITHUB_REPO = "DDZmumo/PCL-Living-Fork"
 CNB_REPO = "ddzmumo/PCL-Living-Fork"
 GITHUB_API = "https://api.github.com/repos/" + GITHUB_REPO
+GITHUB_RELEASE_PATH = "/" + GITHUB_REPO + "/releases/"
+GITHUB_LATEST_LINK = "https://github.com" + GITHUB_RELEASE_PATH + "latest"
 MAX_BYTES = 1024 * 1024 * 1024
 MAX_REQUEST_ATTEMPTS = 3
 MAX_RETRY_WAIT = 60
@@ -126,6 +128,10 @@ class Http:
                 return GITHUB_API + "/releases/tags/{tag}"
             return "https://api.github.com/{redacted}"
         if host == "github.com":
+            if path == GITHUB_RELEASE_PATH + "latest":
+                return GITHUB_LATEST_LINK
+            if path.startswith(GITHUB_RELEASE_PATH + "tag/"):
+                return "https://github.com" + GITHUB_RELEASE_PATH + "tag/{tag}"
             return "https://github.com/" + GITHUB_REPO + "/releases/download/{tag}/{asset}"
         if host in {"release-assets.githubusercontent.com", "objects.githubusercontent.com"}:
             return "https://" + host + "/{redacted}"
@@ -227,6 +233,19 @@ class Http:
             if missing and error.status == 404:
                 return None
             raise
+
+    def latest_release_tag(self, *, step):
+        # The public release link resolves to the current stable tag without a REST API lookup.
+        def read(response):
+            prefix = GITHUB_RELEASE_PATH + "tag/"
+            endpoint = urlparse(response.geturl())
+            tag = endpoint.path[len(prefix):]
+            if (endpoint.scheme != "https" or endpoint.netloc.lower() != "github.com"
+                    or not endpoint.path.lower().startswith(prefix.lower()) or not valid_tag(tag) or "-" in tag):
+                raise MirrorFailure("The GitHub latest release link returned an invalid stable tag")
+            return tag
+
+        return self.request(GITHUB_LATEST_LINK, read, step=step, method="HEAD")
 
     def download(self, url, target, size, digest, *, step="Download release attachment"):
         if size < 1 or size > MAX_BYTES:
@@ -457,9 +476,18 @@ def release_form(source, latest):
             "prerelease": source["prerelease"], "make_latest": "true" if latest and not source["prerelease"] else "false"}
 
 
-def select_release(http, tag=""):
+def select_release(http, tag="", snapshot=None):
     if tag and not valid_tag(tag):
         raise MirrorFailure("Invalid requested release tag")
+    if snapshot is not None:
+        try:
+            source = json.loads(snapshot)
+        except (ValueError, RecursionError):
+            raise MirrorFailure("Invalid GitHub release snapshot") from None
+        if not isinstance(source, dict) or not tag or source.get("tag_name") != tag:
+            raise MirrorFailure("GitHub release snapshot does not match the requested tag")
+        source_files(source)
+        return source, not source["prerelease"] and http.latest_release_tag(step="Check GitHub latest release link") == tag
     current = http.json(GITHUB_API + "/releases/latest", step="Read latest GitHub release")
     source = current
     if tag and tag != current["tag_name"]:
@@ -481,9 +509,13 @@ def sync(http, repository, directory, source=None, latest=True):
     cached = cached_index(http, repository, source, items, release)
     if cached:
         if release.get("body") != source["body"] or release.get("name") != source["name"] or (latest and not release.get("is_latest")):
-            promote = latest and http.json(GITHUB_API + "/releases/latest", step="Check GitHub latest before updating CNB release")["tag_name"] == tag
-            http.json(api + "/" + quote(str(release["id"]), safe=""), "PATCH", release_form(source, promote),
+            promote = latest and http.latest_release_tag(step="Check GitHub latest before updating CNB release") == tag
+            release_url = api + "/" + quote(str(release["id"]), safe="")
+            http.json(release_url, "PATCH", release_form(source, promote),
                       auth=True, step="Update CNB release metadata")
+            release = http.json(release_url, auth=True, step="Verify updated CNB release metadata")
+            if release.get("body") != source["body"] or release.get("name") != source["name"]:
+                raise MirrorFailure("CNB release metadata differs from GitHub")
         print("Release payloads unchanged; no attachment transfer needed")
         return cached
     cache = Path(directory) / "downloads"
@@ -525,11 +557,13 @@ def sync(http, repository, directory, source=None, latest=True):
             raise MirrorFailure("Untrusted CNB upload confirmation endpoint for " + name)
         http.json(verify + ("&" if "?" in verify else "?") + "ttl=0", "POST", auth=True, step="Confirm CNB attachment " + name)
         print("Uploaded " + name)
-    promote = latest and http.json(GITHUB_API + "/releases/latest", step="Check GitHub latest before publishing CNB release")["tag_name"] == tag
+    promote = latest and http.latest_release_tag(step="Check GitHub latest before publishing CNB release") == tag
     http.json(release_url, "PATCH", release_form(source, promote), auth=True, step="Publish CNB release")
     release = http.json(release_url, auth=True, step="Read published CNB release")
     if release.get("draft") is not False or release.get("prerelease") is not source["prerelease"]:
         raise MirrorFailure("CNB publication does not preserve the release channel")
+    if release.get("body") != source["body"] or release.get("name") != source["name"]:
+        raise MirrorFailure("CNB release metadata differs from GitHub")
     index = {"tag_name": tag, "name": source["name"], "draft": False, "prerelease": source["prerelease"], "assets": []}
     for item in items:
         candidates = [asset for asset in release.get("assets", []) if asset.get("name") == item["name"]]
@@ -567,10 +601,10 @@ def main():
     http = Http(token, args.repository)
     with tempfile.TemporaryDirectory(prefix="pcl-cnb-mirror-") as directory:
         git = Git(directory, token, args.repository)
-        release, latest = select_release(http, args.tag)
+        release, latest = select_release(http, args.tag, os.environ.get("GITHUB_RELEASE_SNAPSHOT"))
         print("Mirroring GitHub release " + release["tag_name"], flush=True)
         index = sync(http, args.repository, directory, release, latest)
-        publish_latest = latest and http.json(GITHUB_API + "/releases/latest", step="Check GitHub latest before publishing manifests")["tag_name"] == release["tag_name"]
+        publish_latest = latest and http.latest_release_tag(step="Check GitHub latest before publishing manifests") == release["tag_name"]
         publish_index(git, args.repository, index, directory, args.bootstrap_ci, latest=publish_latest, receipt=receipt_for(release))
         if not publish_latest:
             print("Prerelease or historical release synchronized; stable update index preserved")

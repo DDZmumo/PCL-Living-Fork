@@ -14,14 +14,18 @@ from ReleaseSyncState import SOURCE, receipt_for, receipt_matches, valid_tag
 REPOSITORY = "ddzmumo/PCL-Living-Fork"
 API = "https://api.cnb.cool/" + REPOSITORY + "/-/build/"
 PAGE = "https://cnb.cool/" + REPOSITORY + "/-/build/logs/"
+GITHUB_RELEASES = "https://api.github.com/repos/" + SOURCE + "/releases/"
 
 
 def public_json(url, missing=False):
-    prefixes = ("https://api.github.com/repos/" + SOURCE + "/releases/", "https://cnb.cool/" + REPOSITORY + "/-/git/raw/updates/receipts/")
+    prefixes = (GITHUB_RELEASES, "https://cnb.cool/" + REPOSITORY + "/-/git/raw/updates/receipts/")
     if not url.startswith(prefixes):
         raise RuntimeError("Untrusted release state endpoint")
+    headers = {"Accept": "application/json", "User-Agent": "PCLLF-Release-Event"}
+    if url.startswith(GITHUB_RELEASES) and (token := os.environ.get("GITHUB_TOKEN")):
+        headers["Authorization"] = "Bearer " + token
     try:
-        req = Request(url, headers={"Accept": "application/json", "User-Agent": "PCLLF-Release-Event"})
+        req = Request(url, headers=headers)
         with build_opener(NoRedirect()).open(req, timeout=15) as response:
             raw = response.read(4 * 1024 * 1024 + 1)
             if len(raw) > 4 * 1024 * 1024:
@@ -38,7 +42,7 @@ def public_json(url, missing=False):
 def trigger_if_changed(token, tag="", wait=False, read=public_json, request=None):
     if tag and not valid_tag(tag):
         raise RuntimeError("Invalid requested release tag")
-    release = read("https://api.github.com/repos/" + SOURCE + "/releases/" + ("tags/" + quote(tag, safe="") if tag else "latest"))
+    release = read(GITHUB_RELEASES + ("tags/" + quote(tag, safe="") if tag else "latest"))
     actual_tag = release.get("tag_name", "")
     if tag and actual_tag != tag:
         raise RuntimeError("Release state does not match the requested tag")
@@ -47,7 +51,12 @@ def trigger_if_changed(token, tag="", wait=False, read=public_json, request=None
     if receipt_matches(receipt, release):
         print("Already synchronized with identical notes and attachments; no CNB task started", flush=True)
         return None
-    return trigger(token, actual_tag, wait, request=request or request_json)
+    snapshot = {key: release.get(key) for key in ("tag_name", "name", "body", "draft", "prerelease")}
+    snapshot["assets"] = [
+        {key: asset.get(key) for key in ("name", "size", "digest", "browser_download_url")}
+        for asset in release["assets"]
+    ]
+    return trigger(token, actual_tag, wait, request=request or request_json, snapshot=snapshot)
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -72,7 +81,7 @@ def request_json(url, token, data=None):
         raise RuntimeError("CNB trigger request failed") from None
 
 
-def trigger(token, tag="", wait=False, request=request_json, sleep=time.sleep, clock=time.monotonic, timeout=600):
+def trigger(token, tag="", wait=False, request=request_json, sleep=time.sleep, clock=time.monotonic, timeout=600, *, snapshot=None):
     if not token or any(character.isspace() for character in token):
         raise RuntimeError("CNB_TRIGGER_TOKEN is not configured or has an invalid format")
     if tag and not valid_tag(tag):
@@ -80,6 +89,8 @@ def trigger(token, tag="", wait=False, request=request_json, sleep=time.sleep, c
     payload = {"branch": "updates", "event": "api_trigger", "title": "GitHub Release sync" + (" " + tag if tag else ""), "sync": "false"}
     if tag:
         payload["env"] = {"GITHUB_RELEASE_TAG": tag}
+    if snapshot is not None:
+        payload.setdefault("env", {})["GITHUB_RELEASE_SNAPSHOT"] = json.dumps(snapshot, ensure_ascii=False, separators=(",", ":"))
     result = request(API + "start", token, payload)
     sn = result.get("sn", "")
     if result.get("success") is not True or not re.fullmatch(r"[A-Za-z0-9_-]+", sn):

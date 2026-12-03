@@ -32,6 +32,7 @@ jobs:
           python-version: '3.12'
       - name: Trigger CNB and wait for synchronization
         env:
+          GITHUB_TOKEN: ${{ github.token }}
           CNB_TRIGGER_TOKEN: ${{ secrets.CNB_TRIGGER_TOKEN }}
           CNB_RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag || '' }}
         run: python scripts/Trigger-CnbSync.py --wait
