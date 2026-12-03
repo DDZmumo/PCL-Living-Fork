@@ -1,9 +1,12 @@
 import importlib.util
 import copy
 import hashlib
+import io
 import json
+import os
 from pathlib import Path
 import unittest
+from unittest import mock
 
 spec = importlib.util.spec_from_file_location("trigger", Path(__file__).with_name("Trigger-CnbSync.py"))
 module = importlib.util.module_from_spec(spec)
@@ -13,7 +16,13 @@ spec.loader.exec_module(module)
 class TriggerTests(unittest.TestCase):
     def release(self, version="1.3.4", prerelease=False):
         names = ["PCL-Living-Fork-" + version + ".exe", "PCL-Living-Fork-" + version + "-win-x64.zip", "SHA256SUMS.txt"]
-        return {"tag_name": "v" + version, "name": "release", "body": "notes", "draft": False, "prerelease": prerelease, "assets": [{"name": name, "size": 100, "digest": "sha256:" + "a" * 64} for name in names]}
+        tag = "v" + version
+        assets = [
+            {"name": name, "size": 100, "digest": "sha256:" + "a" * 64,
+             "browser_download_url": "https://github.com/" + module.SOURCE + "/releases/download/" + tag + "/" + name}
+            for name in names
+        ]
+        return {"tag_name": tag, "name": "release", "body": "notes", "draft": False, "prerelease": prerelease, "assets": assets}
 
     def test_already_synchronized_does_not_start_cnb(self):
         value = self.release()
@@ -41,6 +50,9 @@ class TriggerTests(unittest.TestCase):
                 return {"success": True, "sn": "cnb-synthetic-change"}
             module.trigger_if_changed("synthetic", "v1.3.4", read=read, request=request)
             self.assertEqual(len(calls), 1)
+            env = calls[0][2]["env"]
+            self.assertEqual(env["GITHUB_RELEASE_TAG"], "v1.3.4")
+            self.assertEqual(json.loads(env["GITHUB_RELEASE_SNAPSHOT"]), value)
 
     def test_timestamp_and_asset_order_are_not_changes(self):
         value = self.release()
@@ -52,7 +64,8 @@ class TriggerTests(unittest.TestCase):
     def test_stable_receipts_remain_compatible_and_channels_are_distinct(self):
         value = self.release()
         old = {key: value[key] for key in ("tag_name", "name", "body")}
-        old["assets"] = sorted(value["assets"], key=lambda item: item["name"])
+        old["assets"] = [{key: asset[key] for key in ("name", "size", "digest")}
+                         for asset in sorted(value["assets"], key=lambda item: item["name"])]
         fingerprint = hashlib.sha256(json.dumps(old, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
         receipt = module.receipt_for(value)
         self.assertEqual(receipt["source_fingerprint"], fingerprint)
@@ -68,7 +81,8 @@ class TriggerTests(unittest.TestCase):
         read = lambda url, missing=False: None if missing else value
         module.trigger_if_changed("synthetic", value["tag_name"], read=read, request=request)
         self.assertEqual(len(calls), 1)
-        self.assertEqual(calls[0]["env"], {"GITHUB_RELEASE_TAG": "v1.3.5-pre-1"})
+        self.assertEqual(calls[0]["env"]["GITHUB_RELEASE_TAG"], "v1.3.5-pre-1")
+        self.assertEqual(json.loads(calls[0]["env"]["GITHUB_RELEASE_SNAPSHOT"]), value)
         receipt = module.receipt_for(value)
         self.assertIsNone(module.trigger_if_changed("synthetic", value["tag_name"], read=lambda url, missing=False: receipt if missing else value, request=lambda *args: self.fail("Completed prerelease started another build")))
 
@@ -128,6 +142,16 @@ class TriggerTests(unittest.TestCase):
     def test_credential_cannot_be_sent_to_other_api(self):
         with self.assertRaises(RuntimeError):
             module.request_json("https://api.github.com/repos/example", "synthetic")
+
+    def test_github_token_authenticates_only_source_metadata_requests(self):
+        with mock.patch.dict(os.environ, {"GITHUB_TOKEN": "synthetic-github-token"}), mock.patch.object(module, "build_opener") as opener:
+            open_request = opener.return_value.open
+            open_request.side_effect = [io.BytesIO(b"{}"), io.BytesIO(b"{}")]
+            module.public_json(module.GITHUB_RELEASES + "latest")
+            module.public_json("https://cnb.cool/" + module.REPOSITORY + "/-/git/raw/updates/receipts/v1.6.1.json")
+        github, cnb = (call.args[0] for call in open_request.call_args_list)
+        self.assertEqual(github.get_header("Authorization"), "Bearer synthetic-github-token")
+        self.assertIsNone(cnb.get_header("Authorization"))
 
 
 if __name__ == "__main__":

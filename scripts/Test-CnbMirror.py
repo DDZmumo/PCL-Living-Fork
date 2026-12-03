@@ -106,6 +106,12 @@ class FakeHttp(mirror.Http):
 
     def open(self, url, method="GET", data=None, auth=False, headers=None):
         self.calls.append((method, url, auth))
+        release_page = "https://github.com/" + mirror.GITHUB_REPO + "/releases/"
+        if url == release_page + "latest":
+            assert method == "HEAD" and not auth
+            response = Response()
+            response.geturl = lambda: release_page + "tag/" + (self.latest_source or self.source)["tag_name"]
+            return response
         if method == "PUT":
             assert not auth
             self.uploaded = data.read()
@@ -372,6 +378,47 @@ class MirrorTests(unittest.TestCase):
             result = mirror.sync(http, mirror.CNB_REPO, directory)
         self.assertEqual(result, http.cached)
         self.assertFalse(any(method == "PUT" or "/releases/download/" in url for method, url, _ in http.calls))
+
+    def test_stable_note_edit_reuses_assets_during_github_api_rate_limit(self):
+        http = FakeHttp()
+        with tempfile.TemporaryDirectory(prefix="pcl-cnb-test-") as directory:
+            http.version_cached = mirror.sync(http, mirror.CNB_REPO, directory, http.source)
+        http.source["body"] = "详细发布说明"
+        http.calls.clear()
+        read = http.json
+
+        def limited_api(url, *args, **kwargs):
+            if url == mirror.GITHUB_API + "/releases/latest":
+                raise mirror.RequestFailure("Read latest GitHub release", "HTTP 403 (rate limited)", 403)
+            return read(url, *args, **kwargs)
+
+        with mock.patch.object(http, "json", side_effect=limited_api):
+            source, latest = mirror.select_release(http, http.source["tag_name"], json.dumps(http.source))
+            with tempfile.TemporaryDirectory(prefix="pcl-cnb-test-") as directory:
+                mirror.sync(http, mirror.CNB_REPO, directory, source, latest)
+        self.assertEqual(http.release["body"], http.source["body"])
+        self.assertEqual(http.release["make_latest"], "true")
+        self.assertFalse(any(method == "PUT" or "/releases/download/" in url for method, url, _ in http.calls))
+
+    def test_outdated_snapshot_cannot_promote_stable_feed(self):
+        http = FakeHttp()
+        http.latest_source = {"tag_name": "v1.3.5"}
+        snapshot = json.dumps(http.source)
+        source, latest = mirror.select_release(http, "v1.3.4", snapshot)
+        self.assertEqual(source, http.source)
+        self.assertFalse(latest)
+        with self.assertRaisesRegex(mirror.MirrorFailure, "does not match"):
+            mirror.select_release(http, "v1.3.5", snapshot)
+
+    def test_latest_web_link_rejects_unexpected_redirects(self):
+        http = mirror.Http("synthetic-secret", mirror.CNB_REPO)
+        release_page = "https://github.com/" + mirror.GITHUB_REPO + "/releases/tag/"
+        for url in ("https://github.com/other/project/releases/tag/v1.6.1", release_page + "v1.6.1-pre-1", release_page + "invalid"):
+            response = Response()
+            response.geturl = lambda: url
+            with mock.patch.object(http, "open", return_value=response):
+                with self.assertRaisesRegex(mirror.MirrorFailure, "invalid stable tag"):
+                    http.latest_release_tag(step="Check latest")
 
     def test_changed_mirror_digest_invalidates_cache(self):
         http = FakeHttp()

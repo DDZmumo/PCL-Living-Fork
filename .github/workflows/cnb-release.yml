@@ -1,72 +1,38 @@
 name: Sync release to CNB
-run-name: Inspect failed 1.6.1 CNB mirror
+
 on:
+  release:
+    types: [published, edited]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag; leave blank to synchronize latest
+        required: false
+        default: ''
+
 permissions:
   contents: read
+
+concurrency:
+  group: cnb-release-sync
+  cancel-in-progress: false
+
 jobs:
-  read-failure:
-    if: github.repository == 'DDZmumo/PCL-Living-Fork'
+  sync:
+    if: github.repository == 'DDZmumo/PCL-Living-Fork' && (github.event_name == 'workflow_dispatch' || !github.event.release.draft)
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 12
     steps:
-      - name: Read the failed mirror stage
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Trigger CNB and wait for synchronization
         env:
+          GITHUB_TOKEN: ${{ github.token }}
           CNB_TRIGGER_TOKEN: ${{ secrets.CNB_TRIGGER_TOKEN }}
-        run: |
-          python3 - <<'PY'
-          import json
-          import os
-          import re
-          from urllib.error import HTTPError, URLError
-          from urllib.request import HTTPRedirectHandler, Request, build_opener
-
-          class NoRedirect(HTTPRedirectHandler):
-              def redirect_request(self, *args, **kwargs):
-                  raise RuntimeError("CNB build log request unexpectedly redirected")
-
-          base = "https://api.cnb.cool/ddzmumo/PCL-Living-Fork/-/build/"
-          token = os.environ["CNB_TRIGGER_TOKEN"]
-          if not token:
-              raise RuntimeError("The configured CNB trigger credential is unavailable")
-          opener = build_opener(NoRedirect())
-
-          def get(path):
-              request = Request(base + path, headers={
-                  "Authorization": "Bearer " + token,
-                  "Accept": "application/vnd.cnb.api+json",
-                  "User-Agent": "PCLLF-Release-Diagnostics",
-              })
-              try:
-                  with opener.open(request, timeout=20) as response:
-                      return json.load(response)
-              except HTTPError as error:
-                  raise RuntimeError("CNB build API returned HTTP " + str(error.code)) from None
-              except URLError:
-                  raise RuntimeError("CNB build API connection failed") from None
-
-          def safe_id(value):
-              if not re.fullmatch(r"[A-Za-z0-9_-]+", value):
-                  raise RuntimeError("Unexpected CNB log identifier")
-              return value
-
-          found = False
-          for sn in ("cnb-8so-1k8tgtqb3", "cnb-dae-1k8th53g9"):
-              for key, pipeline in get("status/" + sn).get("pipelinesStatus", {}).items():
-                  for stage in pipeline.get("stages", []):
-                      if stage.get("name") != "mirror":
-                          continue
-                      pipeline_id = safe_id(pipeline.get("id") or key)
-                      stage_id = safe_id(stage["id"])
-                      detail = get(f"logs/stage/{sn}/{pipeline_id}/{stage_id}")
-                      for line in detail.get("content", []):
-                          line = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", line)
-                          match = re.search(r"Mirror failed:[^\r\n]*", line)
-                          if not match:
-                              continue
-                          message = match.group().replace(token, "[redacted]")
-                          print(f"{sn}: " + re.sub(r"https?://\S+", "[link redacted]", message)[:500], flush=True)
-                          found = True
-          if not found:
-              raise RuntimeError("No mirror error line was returned for the failed builds")
-          PY
+          CNB_RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag || '' }}
+        run: python scripts/Trigger-CnbSync.py --wait
