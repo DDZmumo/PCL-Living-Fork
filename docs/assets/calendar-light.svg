@@ -456,14 +456,14 @@
 <line x1="40" y1="510.0" x2="880" y2="510.0" stroke="#d6cfbf" stroke-width="2" stroke-dasharray="2 4"/>
 <text x="40.0" y="536.0" class="ui" font-size="13" font-weight="700" fill="#1c1c1e" text-anchor="start">最近发布</text>
 <text x="880.0" y="536.0" class="ui" font-size="11" font-weight="400" fill="#a9a396" text-anchor="end">共 24 个版本</text>
-<g><title>v1.6.1 · 适用于 Windows x64（1.6.1 更新内容 · 下载）</title>
+<g><title>v1.6.1 · 在 1.6.0 现代工作台的基础上，本版恢复经典界面，新增首次使用导览、性能模式和日…</title>
 <text x="40.0" y="566.0" class="mono" font-size="10" font-weight="500" fill="#a9a396" text-anchor="start">01</text>
 <text x="64.0" y="566.0" class="mono" font-size="15" font-weight="700" fill="#1c1c1e" text-anchor="start">v1.6.1</text>
 <rect x="64.0" y="578.0" width="8" height="8" fill="#ff6a2b"/>
 <text x="78.0" y="586.0" class="ui" font-size="11" font-weight="400" fill="#6b675e" text-anchor="start">正式版</text>
 <text x="298.0" y="586.0" class="mono" font-size="10.5" font-weight="400" fill="#a9a396" text-anchor="end">2026.12.03</text>
-<text x="64.0" y="608.0" class="ui" font-size="11.5" font-weight="400" fill="#6b675e" text-anchor="start">适用于 Windows x64（1.6.1 更新内容 ·</text>
-<text x="64.0" y="625.0" class="ui" font-size="11.5" font-weight="400" fill="#6b675e" text-anchor="start">下载）</text>
+<text x="64.0" y="608.0" class="ui" font-size="11.5" font-weight="400" fill="#6b675e" text-anchor="start">在 1.6.0 现代工作台的基础上，本版恢复经</text>
+<text x="64.0" y="625.0" class="ui" font-size="11.5" font-weight="400" fill="#6b675e" text-anchor="start">典界面，新增首次使用导览、性能模式和日…</text>
 </g>
 <line x1="320.0" y1="552.0" x2="320.0" y2="626.0" stroke="#d6cfbf" stroke-width="2" stroke-dasharray="2 4"/>
 <g><title>v1.6.0 · 适用于 Windows x64，运行前需要安装 .NET 10 Desktop Ru…</title>
