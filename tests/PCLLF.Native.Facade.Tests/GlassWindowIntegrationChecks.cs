@@ -1420,7 +1420,6 @@ internal static class GlassWindowIntegrationChecks {
     }
     private static void CheckNativeCornerGrowth(FormMain window, WindowResizer resizer) {
         var source = (HwndSource)PresentationSource.FromVisual(window);
-        Native.Check(GetWindowRect(source.Handle, out NativeFrameBounds before), "Could not measure the real HWND before resizing.");
         var type = typeof(WindowResizer);
         void Set(string name, object? value) => Native.Field(type, name).SetValue(resizer, value);
         object Struct(string name, params (string Name, int Value)[] fields) {
@@ -1429,9 +1428,18 @@ internal static class GlassWindowIntegrationChecks {
             foreach (var (field, value) in fields) data.GetField(field)!.SetValue(boxed, value);
             return boxed;
         }
-        object bounds = Struct("RectangleData", ("Left", before.Left), ("Top", before.Top), ("Right", before.Right), ("Bottom", before.Bottom));
-        double width = window.Width;
+        const int growthPixels = 150;
+        double width = window.Width, minimumWidth = window.MinWidth;
         try {
+            // Begin inside an attainable width, even on a runner whose desktop already caps the preview window.
+            double scale = source.CompositionTarget.TransformToDevice.M11;
+            window.MinWidth = Math.Max(1, window.ActualWidth - (growthPixels + 16) / scale);
+            window.Width = window.MinWidth;
+            window.UpdateLayout();
+            VisualAssetChecks.Drain();
+            Native.Check(GetWindowRect(source.Handle, out NativeFrameBounds before), "Could not measure the real HWND before resizing.");
+            object bounds = Struct("RectangleData", ("Left", before.Left), ("Top", before.Top), ("Right", before.Right), ("Bottom", before.Bottom));
+            double startWidth = window.Width;
             Set("initialBounds", bounds);
             Set("currentBounds", bounds);
             Set("initialCursor", Struct("PointData"));
@@ -1439,16 +1447,17 @@ internal static class GlassWindowIntegrationChecks {
             Set("resizeSource", source);
             Set("resizeRight", true);
             Set("resizeDown", true);
-            Native.Call(type, "ResizeToCursor", resizer, Struct("PointData", ("X", 150), ("Y", 100)));
+            Native.Call(type, "ResizeToCursor", resizer, Struct("PointData", ("X", growthPixels), ("Y", 100)));
             window.UpdateLayout();
             VisualAssetChecks.Drain();
             Native.Check(GetWindowRect(source.Handle, out NativeFrameBounds after) && after.Left == before.Left &&
-                after.Right >= before.Right + 149 && after.Bottom == before.Bottom && window.Width > width,
+                after.Right >= before.Right + growthPixels - 1 && after.Bottom == before.Bottom && window.Width > startWidth,
                 "Growing from the right corner at the work-area height limit did not increase the native and WPF window width.");
         } finally {
             Set("resizeSource", null);
             Set("resizeRight", false);
             Set("resizeDown", false);
+            window.MinWidth = minimumWidth;
             window.Width = width;
             window.UpdateLayout();
         }

@@ -26,8 +26,13 @@ try{
  & (Join-Path $PSScriptRoot 'Build-ModernRelease.ps1') -Configuration $Configuration -OutputPath $payloadFolder -DotnetPath $DotNetPath -ProjectPath $NativeProjectPath -NativePayload -OfficialRelease:$OfficialRelease -EnableLegacyLink:$EnableLegacyLink
  $payload=Join-Path $payloadFolder 'LivingPCL.exe'
  if(-not [IO.File]::Exists($payload)){throw 'Native publish did not produce LivingPCL.exe'}
- $sidecars=@(Get-ChildItem -LiteralPath $payloadFolder -File|Where-Object Name -ne 'LivingPCL.exe')
- if($sidecars.Count -ne 0){throw 'Single-file publish left sidecar files; do not create an incomplete update payload'}
+ # Incremental reference builds can leave debug symbols outside the bundle.
+ # Only the verified executable is packaged. Reject every other kind of output.
+ $unexpected=@(Get-ChildItem -LiteralPath $payloadFolder -Force | Where-Object {
+  $_.PSIsContainer -or ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0 -or
+  ($_.Name -cne 'LivingPCL.exe' -and $_.Extension -ine '.pdb')
+ })
+ if($unexpected.Count -ne 0){throw ('Native single-file publish produced unexpected entries: '+($unexpected.Name -join ', '))}
  $inspectorFolder=Join-Path $temporary 'Inspector'
  & $DotNetPath build $NativeInspectorProject -c Release --output $inspectorFolder ('-p:LFNativeUpdaterSource='+[IO.Path]::GetFullPath($NativeUpdaterSource)) -warnaserror -v:q
  if($LASTEXITCODE -ne 0){throw 'Native payload inspector compilation failed'}

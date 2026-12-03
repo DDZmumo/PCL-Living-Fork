@@ -78,7 +78,7 @@ internal static class ModpackUpdateFlowChecks
         TraceClock.Restart(); traceCount = 0; TraceStage("run-enter");
         // Disposed AFTER FileTaskScope, so every actual producer and posted
         // reload callback has finished before the account primitive/cache restores.
-        using ReloadAccountStore accounts = new(environment); TraceStage("account-scope-installed");
+        using RetiredServerCacheScope accounts = new(); TraceStage("account-scope-installed");
         using FileTaskScope scope = new(environment); TraceStage("file-task-scope-installed");
         string root = Path.Combine(fixtureRoot, leaf); Directory.CreateDirectory(root);
         string minecraft = Path.Combine(root, "minecraft"); Directory.CreateDirectory(minecraft); scope.SelectMinecraft(minecraft);
@@ -90,7 +90,6 @@ internal static class ModpackUpdateFlowChecks
         TraceStage("common-barrier-enter");
         using (DeadlineGuard deadlineGuard = new(DateTime.UtcNow.AddSeconds(10), "common actual-task completion barrier")) scope.FinishActualTasks();
         TraceStage("common-barrier-return");
-        accounts.AssertReloadReads(); TraceStage("account-read-contract-return");
         environment.AssertNoForbiddenIo();
     }
 
@@ -386,99 +385,28 @@ internal static class ModpackUpdateFlowChecks
         Console.WriteLine("PASS automatic origins " + (more ? "6-10" : "1-5") + ": five genuine native workflow cases; exact source/project/version and primary archive, existing-hash verification, personal edits, transaction/cancellation and schema-2 no-repeat.");
     }
 
-    // SelectInstance reads the Nide comparison cache for this neutral login fixture.
-    // Authlib credentials are scoped to the endpoint of a configured external login;
-    // an ordinary reload must not consult the old Auth server cache. Keep the owned
-    // Auth ciphertext as a sentinel and keep the genuine decryption check on Nide.
-    private sealed class ReloadAccountStore : IDisposable
+    // Clearing these caches lets the fixture's existing I/O guards catch any
+    // profile reload that still consults retired authentication storage.
+    private sealed class RetiredServerCacheScope : IDisposable
     {
-        private const string LogicalPath = @"HKEY_CURRENT_USER\Software\PCL";
-        private readonly object host;
-        private readonly FieldInfo field;
-        private readonly Func<string, string, string?, string?> original, replacement;
-        private readonly Dictionary<string, (string File, string Plain, byte[] Bytes)> records = new(StringComparer.Ordinal);
-        private readonly ConcurrentDictionary<string, int> reads = new(StringComparer.Ordinal);
         private readonly Stack<Action> restoreCaches = new();
-        private readonly string root, marker, owner = Guid.NewGuid().ToString("N");
-        private bool installed, disposed;
-        internal ReloadAccountStore(FixtureEnvironment environment)
+
+        internal RetiredServerCacheScope()
         {
-            root = Path.Combine(environment.Data, "modpack-reload-account-" + owner);
-            marker = Path.Combine(root, "fixture.owner");
-            Native.Check(!Directory.Exists(root) && !File.Exists(root), "Refusing an existing account fixture.");
-            Directory.CreateDirectory(root);
-            File.WriteAllText(marker, owner);
-            object backend = Native.Field(typeof(Settings), "Backend").GetValue(null)!;
-            host = Native.Get(backend, "host")!;
-            field = Native.Field(host.GetType(), "ReadRegistry");
-            original = (Func<string, string, string?, string?>)field.GetValue(host)!;
-            replacement = Read;
-            try
+            foreach (string key in new[] { "CacheNideServer", "CacheAuthServerServer" })
             {
-                string identify = ModBase.Identify;
-                Native.Check(identify == LegacySettingsCrypto.SourceIdentify("native-facade-synthetic-hardware", "native-facade-synthetic-seed"), "Account fixture did not retain the original synthetic identity primitive.");
-                foreach (string key in new[] { "CacheNideServer", "CacheAuthServerServer" })
-                {
-                    Settings.Setting entry = Settings.Entries[key];
-                    Native.Check(entry.Source == Settings.Sources.Registry && entry.Encrypted &&
-                        (bool)Native.Static("PCL.Settings", "IsPclAccountSetting", entry)! &&
-                        (string)Native.Static("PCL.Settings", "RegistryFolderFor", entry)! == "PCL" &&
-                        (string)Native.Static("PCL.Settings", "RegistryValueName", entry)! == key,
-                        "Unreviewed real account folder/name/encryption contract: " + key);
-                    var cache = entry.ValueCache; var before = cache.ToArray();
-                    restoreCaches.Push(() => { cache.Clear(); foreach (var pair in before) cache[pair.Key] = pair.Value; });
-                    string plain = "synthetic-reload-" + key, file = Path.Combine(root, key + ".cipher");
-                    string cipher = (string)Native.Static("PCL.Settings", "DesEncrypt", plain, "PCL" + identify)!;
-                    File.WriteAllText(file, cipher);
-                    records.Add(key, (file, plain, File.ReadAllBytes(file)));
-                }
-                ValidateOwned(); field.SetValue(host, replacement); installed = true;
+                var entry = Settings.Entries[key];
+                Native.Check(!Settings.IsPclAccountSetting(entry), "A retired server cache is classified as an active account setting: " + key);
+                var cache = entry.ValueCache;
+                var before = cache.ToArray();
+                restoreCaches.Push(() => { cache.Clear(); foreach (var pair in before) cache[pair.Key] = pair.Value; });
+                cache.Clear();
             }
-            catch { Dispose(); throw; } // No actual worker exists at this constructor boundary.
         }
-        private string? Read(string path, string key, string? fallback)
-        {
-            if (!string.Equals(path, LogicalPath, StringComparison.Ordinal) || !records.TryGetValue(key, out var record))
-                return original(path, key, fallback); // Count/throw stays in the original guard, including caught errors.
-            ValidateOwned(); reads.AddOrUpdate(key, 1, static (_, count) => count + 1);
-            return File.ReadAllText(record.File); // The genuine Settings engine performs DES decode and cache update.
-        }
-        private void ValidateOwned()
-        {
-            Native.Check((File.GetAttributes(root) & FileAttributes.ReparsePoint) == 0 &&
-                (File.GetAttributes(marker) & FileAttributes.ReparsePoint) == 0 && File.ReadAllText(marker) == owner,
-                "Owned reload account fixture lost its GUID marker or became a link.");
-            HashSet<string> expected = new(records.Values.Select(value => value.File), StringComparer.OrdinalIgnoreCase) { marker };
-            Native.Check(expected.SetEquals(Directory.EnumerateFileSystemEntries(root)), "Unowned entry appeared in the reload account fixture.");
-            foreach (var record in records.Values)
-                Native.Check((File.GetAttributes(record.File) & FileAttributes.ReparsePoint) == 0 && File.ReadAllBytes(record.File).SequenceEqual(record.Bytes), "Read-only reload account ciphertext changed.");
-        }
-        internal void AssertReloadReads()
-        {
-            ValidateOwned();
-            const string nide = "CacheNideServer", auth = "CacheAuthServerServer";
-            Check(reads.TryGetValue(nide, out int count) && count > 0 &&
-                Equals(Settings.Entries[nide].ValueCache[""], records[nide].Plain),
-                "FLOW-08-account-" + nide, "actual setter did not read/decrypt its isolated comparison cache");
-            Check(!reads.ContainsKey(auth), "FLOW-08-account-" + auth,
-                "reloading an instance without external login consulted the unrelated Auth server cache");
-        }
+
         public void Dispose()
         {
-            if (disposed) return; disposed = true;
-            try
-            {
-                ValidateOwned();
-                if (installed)
-                {
-                    Native.Check(ReferenceEquals(field.GetValue(host), replacement), "Account read primitive was unexpectedly replaced.");
-                    field.SetValue(host, original); installed = false;
-                }
-                while (restoreCaches.TryPop(out Action? restore)) restore();
-                foreach (var record in records.Values) File.Delete(record.File);
-                File.Delete(marker); Directory.Delete(root, false); // Never recurse into an unowned path.
-            }
-            catch (Exception error) { ModpackUpdateCleanup.TerminateChild("Owned reload-account primitive/cache cleanup failed after actual work barriers: " + error); }
+            while (restoreCaches.TryPop(out Action? restore)) restore();
         }
     }
 
