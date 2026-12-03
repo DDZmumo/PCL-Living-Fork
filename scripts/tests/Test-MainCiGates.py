@@ -52,8 +52,13 @@ def main() -> None:
     core_groups = re.search(r"\$coreGroups = @\((.*?)\)", facade["run"], re.S)
     assert core_groups and set(re.findall(r"'([a-z0-9-]+)'", core_groups[1])) >= {
         "launcher-lifecycle", "launch-process", "account-ui", "glass-window", "updater", "pack-root-install",
+        "classic-shell", "onboarding-backend", "resource-detail-loader-filters",
     }
-    assert "else { $coreGroups }" in facade["run"] and "$groups += $javaGroups" in facade["run"]
+    explicit_groups = re.search(r"\$explicitGroups = @\((.*?)\)", facade["run"], re.S)
+    assert explicit_groups and set(re.findall(r"'([a-z0-9-]+)'", explicit_groups[1])) >= {
+        "glass-onboarding-tour", "launch-relaunch", "mmc-launch-replay", "mmc-phase2-launch",
+    }
+    assert "else { $coreGroups }" in facade["run"] and "$groups += $explicitGroups" in facade["run"]
     assert reusable["jobs"]["select"]["outputs"]["public_slim_run"] == "${{ steps.scope.outputs.public_slim_run }}"
     assert "needs.select.outputs.public_slim_run == 'true'" in steps_by_id["public_slim"]["if"]
     package = steps_by_id["public_slim"]["run"]

@@ -1099,16 +1099,25 @@ internal static class GlassWindowIntegrationChecks {
         var originalSubpage = window.PageCurrentSub;
         string previousColor = Settings.Get<string>(GlassSidebarPalette.SettingKey);
         int previousStrength = Settings.Get<int>(GlassSidebarPalette.StrengthKey);
+        string previousCustomColors = Settings.Get<string>(GlassSidebarColorEditor.SavedColorsSetting);
+        object settings = Native.Field(typeof(Settings), "Backend").GetValue(null)!;
+        object settingsHost = Native.Get(settings, "host")!;
+        var writeRegistry = (Action<string, string, string?>)Native.Get(settingsHost, "WriteRegistry")!;
         Color Rail() => ((SolidColorBrush)view.FindResource("GlassChromeBrush")).Color;
         try
         {
+            Native.Set(settingsHost, "WriteRegistry", new Action<string, string, string?>((path, key, value) =>
+            {
+                if (key != GlassSidebarColorEditor.SavedColorsSetting) writeRegistry(path, key, value);
+            }));
             previewPage((int)FormMain.PageType.Setup);
             window.PageChange(FormMain.PageType.Setup, FormMain.PageSubType.SetupUI);
             Refresh(window);
             VisualAssetChecks.Pump(() => view.PageContentHost.Content is GlassPersonalizationPage, "open wallpaper personalization");
             var page = (GlassPersonalizationPage)view.PageContentHost.Content;
             window.UpdateLayout();
-            var editor = Descendants<GlassSidebarColorEditor>(page).Single();
+            var editor = Descendants<GlassSidebarColorEditor>(page)
+                .Single(candidate => AutomationProperties.GetName(candidate) == "导航栏配色");
             var picker = Descendants<GlassVisualColorPicker>(editor).Single();
             // Every tile applies with one click: automatic, the theme tone, any swatch, or custom (which opens the picker).
             RadioButton Mode(string tag) => Descendants<RadioButton>(editor).First(button => Equals(button.Tag, tag));
@@ -1235,6 +1244,8 @@ internal static class GlassWindowIntegrationChecks {
         {
             Settings.Set(GlassSidebarPalette.SettingKey, previousColor);
             Settings.Set(GlassSidebarPalette.StrengthKey, previousStrength);
+            Native.Cache(GlassSidebarColorEditor.SavedColorsSetting, previousCustomColors);
+            Native.Set(settingsHost, "WriteRegistry", writeRegistry);
             previewPage((int)originalPage.Page);
             window.PageChange(originalPage, originalSubpage);
             Refresh(window);

@@ -41,7 +41,7 @@ internal sealed class GlassSidebarColorEditor : StackPanel
     ];
     private static readonly Color DefaultDraft = Presets[7].Color;
     // Custom colours the player made, newest first, kept in the LF registry key (HKCU\Software\PCL Living Fork).
-    private const string SavedColorsValue = "UiGlassSidebarCustomColors", SavedColorsKey = @"Software\PCL Living Fork";
+    internal const string SavedColorsSetting = "UiGlassSidebarCustomColors";
     private const int SavedColorsLimit = 12;
     private readonly List<Color> _saved = LoadSaved();
 
@@ -79,6 +79,7 @@ internal sealed class GlassSidebarColorEditor : StackPanel
         _resources = resources;
         _use = use;
         _target = use == Use.Visualizer ? "音频可视化" : "导航栏";
+        AutomationProperties.SetName(this, _target + "配色");
         _choose = choose;
         _preview = preview;
         // A colour being picked stays a draft until "保存并应用"; leaving the page drops it.
@@ -507,8 +508,7 @@ internal sealed class GlassSidebarColorEditor : StackPanel
     {
         try
         {
-            using Microsoft.Win32.RegistryKey? key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(SavedColorsKey);
-            string text = key?.GetValue(SavedColorsValue) as string ?? "";
+            string text = Settings.Get<string>(SavedColorsSetting);
             return text.Split(',', StringSplitOptions.RemoveEmptyEntries)
                 .Select(value => GlassSidebarPalette.TryParse(value, out Color color) ? color : (Color?)null)
                 .OfType<Color>().Distinct().Take(SavedColorsLimit).ToList();
@@ -520,8 +520,7 @@ internal sealed class GlassSidebarColorEditor : StackPanel
     {
         try
         {
-            using Microsoft.Win32.RegistryKey key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(SavedColorsKey);
-            key.SetValue(SavedColorsValue, string.Join(",", colors.Select(GlassSidebarPalette.Hex)), Microsoft.Win32.RegistryValueKind.String);
+            Settings.Set(SavedColorsSetting, string.Join(",", colors.Select(GlassSidebarPalette.Hex)));
         }
         catch (Exception error) { Logger.Warn(error, "保存自定义导航栏颜色失败"); }
     }

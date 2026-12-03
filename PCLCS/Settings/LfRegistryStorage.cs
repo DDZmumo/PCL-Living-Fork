@@ -21,6 +21,7 @@ public sealed class LfRegistryStorage {
         "LaunchPersonalOptionsSync", "LaunchPersonalOptionsKeys", "LaunchPersonalOptionsMouse", "LaunchPersonalOptionsView",
         "LaunchPersonalOptionsAccessibility", "LaunchPersonalOptionsAudio", "LaunchPersonalOptionsExcluded", "LaunchPersonalOptionsCapture",
         "LaunchRecentWorlds", "GlassLaunchRecentWorlds", "UiLaunchMoreSettings", "UiShellStyle", "UiOnboardingStep", "UiOnboardingTour", "UiOnboardingShellHistory",
+        "UiGlassSidebarCustomColors",
         "ToolLauncherUpdateIgnoredTag", "LivingPclSharedPreferencesMigrated",
         "LfSkinSites", "LfSkinSiteActive", "LfSkinSiteSelection", LoginTypeName,
         "LoginMsJson_LF", "CacheMsOAuthRefresh_LF", "CacheMsAccess_LF", "CacheMsProfileJson_LF", "CacheMsUuid_LF", "CacheMsName_LF",

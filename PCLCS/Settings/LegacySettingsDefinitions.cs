@@ -188,6 +188,7 @@ public static class LegacySettingsDefinitions {
         Add("UiGlassWallpaperPath", "");
         Add("UiGlassSidebarColor", "wallpaper");
         Add("UiGlassSidebarColorStrength", 75);
+        Add("UiGlassSidebarCustomColors", "", LegacySettingSource.Registry);
         Add("UiBackgroundColorful", true);
         Add("UiBackgroundOpacity", hostDefault("UiBackgroundOpacity"));
         Add("UiBackgroundBlur", 0);
