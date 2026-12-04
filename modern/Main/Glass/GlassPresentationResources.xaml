@@ -3,7 +3,8 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="clr-namespace:PCL"
     xmlns:glass="clr-namespace:PCLLF.Wpf.Glass;assembly=PCLLF.WPF.Core"
-    xmlns:motion="clr-namespace:PCLLF.Wpf.Motion;assembly=PCLLF.WPF.Core">
+    xmlns:motion="clr-namespace:PCLLF.Wpf.Motion;assembly=PCLLF.WPF.Core"
+    xmlns:sys="clr-namespace:System;assembly=System.Runtime">
     <SolidColorBrush x:Key="GlassPresentationText" Color="#FF202B3A" />
     <SolidColorBrush x:Key="GlassPresentationSecondary" Color="#FF697685" />
     <SolidColorBrush x:Key="GlassPresentationFill" Color="#DFF5F6F8" />
@@ -37,6 +38,7 @@
     <!-- Shared by native page builders and XAML page cards. Values are device-independent units. -->
     <Thickness x:Key="GlassCardContentPadding">20</Thickness>
     <Thickness x:Key="GlassCardSettingsPadding">16,14,16,14</Thickness>
+    <Thickness x:Key="GlassLocalResourceListPadding">10,6</Thickness>
     <Thickness x:Key="GlassCardExpanderPadding">18,10,18,10</Thickness>
     <Thickness x:Key="GlassCardToolbarPadding">10,10,10,2</Thickness>
     <Thickness x:Key="GlassCardJavaPadding">20,16,20,16</Thickness>
@@ -114,6 +116,14 @@
             <TextBlock Text="{Binding}" Style="{StaticResource GlassPresentationTextStyle}" FontSize="12.5" FontWeight="Medium" VerticalAlignment="Center"
                        Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
         </StackPanel>
+    </DataTemplate>
+    <DataTemplate x:Key="GlassResourceCommandLabel">
+        <TextBlock Text="{Binding}" Style="{x:Null}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+    </DataTemplate>
+    <DataTemplate x:Key="GlassResourceCommandIcon">
+        <Path Width="15" Height="15" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"
+              Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+              Data="{Binding Tag, RelativeSource={RelativeSource AncestorType=Button}}" />
     </DataTemplate>
     <Style x:Key="GlassPresentationDockButton" TargetType="Button">
         <Setter Property="Foreground" Value="{DynamicResource GlassPresentationText}" />
@@ -330,6 +340,10 @@
             <TextBlock Text="{Binding}" VerticalAlignment="Center" Style="{StaticResource GlassPresentationTextStyle}" />
         </DataTemplate></Setter.Value></Setter>
     </Style>
+    <Style x:Key="GlassLocalResourceFilter" TargetType="RadioButton" BasedOn="{StaticResource GlassResourceFilter}">
+        <Setter Property="MinHeight" Value="30" />
+        <Setter Property="Padding" Value="9,4" />
+    </Style>
     <!-- Exclusive option (MyRadioBox): a ring indicator rather than a filled pill, so selected and unselected options stay comparable. -->
     <Style x:Key="GlassPresentationRadioBox" TargetType="RadioButton">
         <Setter Property="Foreground" Value="{DynamicResource GlassPresentationText}" /><Setter Property="MinHeight" Value="36" /><Setter Property="Padding" Value="0,6,14,6" /><Setter Property="Cursor" Value="Hand" /><Setter Property="FocusVisualStyle" Value="{StaticResource GlassPresentationFocus}" />
@@ -363,6 +377,26 @@
             <ControlTemplate.Triggers>
                 <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="FieldSurface" Property="Background" Value="{DynamicResource GlassPresentationHover}" /></Trigger>
                 <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="FieldSurface" Property="Background" Value="{DynamicResource GlassPresentationFieldFocused}" /><Setter TargetName="FocusLine" Property="Opacity" Value="1" /></Trigger>
+                <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.5" /></Trigger>
+            </ControlTemplate.Triggers>
+        </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style x:Key="GlassAuthoredTextBox" TargetType="local:LauncherMarkupTextBox" BasedOn="{StaticResource GlassPresentationTextBox}">
+        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="local:LauncherMarkupTextBox">
+            <Grid>
+                <Border x:Name="FieldSurface" CornerRadius="8" Background="{TemplateBinding Background}" BorderBrush="{DynamicResource GlassPresentationControlStroke}" BorderThickness="1"><ScrollViewer x:Name="PART_ContentHost" Style="{StaticResource GlassPresentationInputHost}" /></Border>
+                <TextBlock x:Name="Hint" Text="{TemplateBinding HintText}" Margin="{TemplateBinding Padding}"
+                           Foreground="{DynamicResource GlassPresentationSecondary}" FontSize="{TemplateBinding FontSize}"
+                           VerticalAlignment="Center" IsHitTestVisible="False" TextTrimming="CharacterEllipsis" Visibility="Collapsed" />
+                <Border x:Name="FocusLine" Height="2" Margin="6,0" CornerRadius="1" VerticalAlignment="Bottom" Background="{DynamicResource GlassPresentationAccent}" Opacity="0" IsHitTestVisible="False" />
+            </Grid>
+            <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="FieldSurface" Property="Background" Value="{DynamicResource GlassPresentationHover}" /></Trigger>
+                <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="FieldSurface" Property="Background" Value="{DynamicResource GlassPresentationFieldFocused}" /><Setter TargetName="FocusLine" Property="Opacity" Value="1" /></Trigger>
+                <MultiTrigger>
+                    <MultiTrigger.Conditions><Condition Property="Text" Value="" /><Condition Property="IsKeyboardFocusWithin" Value="False" /></MultiTrigger.Conditions>
+                    <Setter TargetName="Hint" Property="Visibility" Value="Visible" />
+                </MultiTrigger>
                 <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.5" /></Trigger>
             </ControlTemplate.Triggers>
         </ControlTemplate></Setter.Value></Setter>
@@ -580,9 +614,15 @@
         <Setter Property="Background" Value="Transparent" /><Setter Property="Foreground" Value="{DynamicResource GlassPresentationSecondary}" />
         <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ScrollBar">
             <Grid Background="Transparent"><Track x:Name="PART_Track" Orientation="{TemplateBinding Orientation}" IsDirectionReversed="True">
+                <Track.Resources>
+                    <!-- WPF Track uses half this metric as the shortest vertical scroll thumb. -->
+                    <sys:Double x:Key="{x:Static SystemParameters.VerticalScrollBarButtonHeightKey}">56</sys:Double>
+                </Track.Resources>
                 <Track.DecreaseRepeatButton><RepeatButton x:Name="DecreasePage" Command="{x:Static ScrollBar.PageUpCommand}" Opacity="0" Focusable="False" /></Track.DecreaseRepeatButton>
                 <Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb">
-                    <Border x:Name="ThumbSurface" Background="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ScrollBar}}" Opacity="0.64" CornerRadius="4" Margin="2" />
+                    <Grid Background="Transparent">
+                        <Border x:Name="ThumbSurface" Background="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ScrollBar}}" Opacity="0.64" CornerRadius="4" Margin="2" />
+                    </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="ThumbSurface" Property="Opacity" Value="0.9" /></Trigger>
                         <Trigger Property="IsDragging" Value="True"><Setter TargetName="ThumbSurface" Property="Opacity" Value="1" /></Trigger>
@@ -600,6 +640,7 @@
     </Style>
     <Style TargetType="ScrollBar" BasedOn="{StaticResource GlassPresentationScrollBar}" />
     <Style x:Key="GlassPresentationScrollViewer" TargetType="ScrollViewer">
+        <Setter Property="Background" Value="Transparent" />
         <Setter Property="Foreground" Value="{DynamicResource GlassPresentationSecondary}" />
         <Setter Property="Template">
             <Setter.Value>

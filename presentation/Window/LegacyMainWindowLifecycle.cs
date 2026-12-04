@@ -20,7 +20,7 @@ namespace PCLLF.Presentation.Windowing;
 
 public sealed partial class LegacyMainWindowController<TStack, TInstance, TAnimation>
     where TStack : class, ILegacyMainPageStack, new() where TInstance : class where TAnimation : struct {
-    private const string ForkReleaseHighlights = "- 经典界面与现代工作台可即时切换，首次从经典界面切换时可跟随界面导览\r\n- 优化工作台磨砂、壁纸性能与侧栏配色\r\n- 改进资源搜索与筛选，保护整合包原有依赖和模组键位\r\n- Windows x64 正式版需 .NET 10 Desktop Runtime";
+    private const string ForkReleaseHighlights = "- 新旧界面新增设置分类，现代工作台的实例资源列表更紧凑\r\n- 降低下载内存开销，修复部分 MMC 整合包的 Java 启动问题\r\n- 修复新闻主页手动刷新时的跨线程错误\r\n- Windows x64 正式版需 .NET 10 Desktop Runtime";
     // The updater shares the completion of the session's one automatic release notice.
     private TaskCompletionSource<bool>? automaticUpdateLog;
     private volatile bool isStarting;

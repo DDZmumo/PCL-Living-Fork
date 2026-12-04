@@ -13,7 +13,7 @@ internal sealed class PackRootInstallChecksLoopback : IDisposable
 {
     private readonly TcpListener listener=new(IPAddress.Loopback,0);
     private readonly CancellationTokenSource stop=new();
-    private sealed record Payload(byte[] Bytes,ManualResetEventSlim? Entered,ManualResetEventSlim? Release);
+    private sealed record Payload(byte[] Bytes,ManualResetEventSlim? Entered,ManualResetEventSlim? Release,bool UnknownLength);
     private readonly ConcurrentDictionary<string,Payload> files=new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string,int> requested=new(StringComparer.Ordinal);
     private readonly ConcurrentBag<TcpClient> clients=new();
@@ -23,7 +23,7 @@ internal sealed class PackRootInstallChecksLoopback : IDisposable
     private int invalid;
     internal PackRootInstallChecksLoopback(){listener.Start();origin="http://127.0.0.1:"+((IPEndPoint)listener.LocalEndpoint).Port;accept=Task.Run(Accept);}
     internal string Url(string path)=>origin+path;
-    internal void Add(string path,byte[] bytes,ManualResetEventSlim? entered=null,ManualResetEventSlim? release=null){Native.Check(path.StartsWith('/')&&!path.Contains('?')&&files.TryAdd(path,new(bytes.ToArray(),entered,release)),"Duplicate/invalid owned HTTP route.");}
+    internal void Add(string path,byte[] bytes,ManualResetEventSlim? entered=null,ManualResetEventSlim? release=null,bool unknownLength=false){Native.Check(path.StartsWith('/')&&!path.Contains('?')&&files.TryAdd(path,new(bytes.ToArray(),entered,release,unknownLength)),"Duplicate/invalid owned HTTP route.");}
     internal bool Requested(string path)=>requested.ContainsKey(path);
     internal bool Owns(string value)=>Uri.TryCreate(value,UriKind.Absolute,out Uri? uri)&&uri.GetLeftPart(UriPartial.Authority)==origin&&uri.Query.Length==0&&files.ContainsKey(uri.AbsolutePath);
     private async Task Accept(){try{while(true){TcpClient client=await listener.AcceptTcpClientAsync(stop.Token).ConfigureAwait(false);clients.Add(client);responses.Add(Task.Run(()=>Respond(client)));}}catch(OperationCanceledException)when(stop.IsCancellationRequested){}catch(SocketException)when(stop.IsCancellationRequested){}catch(ObjectDisposedException)when(stop.IsCancellationRequested){}}
@@ -38,7 +38,7 @@ internal sealed class PackRootInstallChecksLoopback : IDisposable
             Match range=Regex.Match(text,@"(?im)^Range:\s*bytes=(\d+)-");long begin=range.Success?long.Parse(range.Groups[1].Value,CultureInfo.InvariantCulture):0;
             if(begin<0||begin>=bytes.Length){Interlocked.Increment(ref invalid);throw new InvalidDataException("Invalid loopback range.");}
             string status=range.Success?"206 Partial Content":"200 OK";
-            string reply="HTTP/1.1 "+status+"\r\nContent-Length: "+(bytes.Length-begin)+"\r\nAccept-Ranges: bytes\r\n"+(range.Success?"Content-Range: bytes "+begin+"-"+(bytes.Length-1)+"/"+bytes.Length+"\r\n":"")+"Connection: close\r\n\r\n";
+            string reply="HTTP/1.1 "+status+"\r\n"+(payload.UnknownLength?"":"Content-Length: "+(bytes.Length-begin)+"\r\nAccept-Ranges: bytes\r\n")+(range.Success?"Content-Range: bytes "+begin+"-"+(bytes.Length-1)+"/"+bytes.Length+"\r\n":"")+"Connection: close\r\n\r\n";
             stream.Write(Encoding.ASCII.GetBytes(reply));stream.Write(bytes,(int)begin,bytes.Length-(int)begin);
         }catch(OperationCanceledException)when(stop.IsCancellationRequested){}catch(IOException){/* Real cancel/resume can close a response. */}catch(SocketException){}catch(ObjectDisposedException)when(stop.IsCancellationRequested){}
     }

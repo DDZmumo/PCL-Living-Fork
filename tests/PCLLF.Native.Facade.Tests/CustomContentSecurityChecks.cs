@@ -52,6 +52,39 @@ internal static class CustomContentSecurityChecks
         Native.Check(((Image)panel.Children[3]).Source is null, "A detached homepage image started native URI loading.");
         Native.Check(CustomEventService.GetEventType((DependencyObject)panel.Children[1]) == CustomEvent.EventType.打开网页,
             "An allowed command disappeared from its authored style.");
+        var inputPage = (StackPanel)LauncherMarkup.ParseFragment("""
+            <local:MyCard Title="Input fixture" UseAnimation="False" CanSwap="True">
+                <StackPanel>
+                    <local:MyTextBox x:Name="input" HintText="输入内容" />
+                    <local:MyIconTextButton Text="提交" EventType="打开帮助"
+                        EventData="{Binding Path=Text,ElementName=input,StringFormat='{}https://example.invalid/input.json?q={0}'}" />
+                </StackPanel>
+            </local:MyCard>
+            """);
+        var inputCard = (LauncherMarkupCard)inputPage.Children[0];
+        var inputPanel = (StackPanel)inputCard.Children[0];
+        var input = (LauncherMarkupTextBox)inputPanel.Children[0];
+        var submit = (LauncherMarkupIconTextButton)inputPanel.Children[1];
+        input.ApplyTemplate();
+        Native.Check(!inputCard.UseAnimation && input.HintText == "输入内容" &&
+            input.Template.FindName("Hint", input) is TextBlock { Text: "输入内容", Visibility: Visibility.Visible },
+            "A legacy card or textbox lost its authored animation setting or placeholder.");
+        input.Text = "example";
+        VisualAssetChecks.Pump(() => CustomEventService.GetEventData(submit) == "https://example.invalid/input.json?q=example",
+            "apply the authored input value to the permitted action data");
+        foreach (string invalid in new[] {
+            """<TextBlock HintText="invalid owner" />""",
+            """<local:MyButton UseAnimation="False" />""",
+            """<local:MyTextBox HintText="{Binding ElementName=other,Path=Text}" />""",
+            """<local:MyCard UseAnimation="{Binding ElementName=other,Path=Text}" />""",
+            """<local:MyIconTextButton EventData="{Binding Path=Text,ElementName=missing}" />""",
+            """<local:MyTextBox x:Name="input" /><local:MyIconTextButton EventData="{Binding Path=Text,ElementName=input,StringFormat='{}https://{0}/input.json'}" />"""
+        }) {
+            try {
+                LauncherMarkup.PrepareFragment(invalid);
+                throw new InvalidOperationException("An out-of-scope legacy property or binding passed markup validation.");
+            } catch (InvalidDataException) { }
+        }
         try {
             LauncherMarkup.ParseFragment("<UserControl />");
             throw new InvalidOperationException("An unlisted control entered the custom content tree.");

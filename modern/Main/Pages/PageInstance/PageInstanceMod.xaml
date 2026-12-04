@@ -4,59 +4,50 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="clr-namespace:PCL"
     xmlns:glass="clr-namespace:PCLLF.Wpf.Glass;assembly=PCLLF.WPF.Core">
-    <Grid>
-        <Grid x:Name="PanAllBack">
-            <Grid x:Name="PanBack" Margin="25,10,25,12" Focusable="True">
-                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition /></Grid.RowDefinitions>
+    <Grid Background="Transparent">
+        <Grid x:Name="PanAllBack" Background="Transparent">
+            <ScrollViewer x:Name="RowsScroll" Style="{DynamicResource GlassPresentationScrollViewer}" Padding="16,8,10,10"
+                VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel x:Name="PanBack" Focusable="True">
                 <StackPanel x:Name="PanMain">
                     <TextBox x:Name="SearchBox" Margin="0,0,0,10" Style="{DynamicResource GlassPresentationTextBox}" />
                     <glass:GlassSurface x:Name="PanManage" Padding="12,10" Margin="0,0,0,12" CornerRadius="14"
                         Background="{DynamicResource GlassPresentationFill}" BorderBrush="{DynamicResource GlassPresentationEdge}"
                         BorderThickness="0.7" BlurRadius="24" TintOpacity="1" HighlightOpacity="0">
-                        <WrapPanel>
-                            <Button x:Name="BtnManageOpen" Content="打开文件夹" Style="{DynamicResource GlassPresentationAccentButton}" Margin="0,0,8,5" />
-                            <Button x:Name="BtnManageInstall" Content="从文件安装" Style="{DynamicResource GlassPresentationButton}" Margin="0,0,8,5" />
-                            <Button x:Name="BtnManageDownload" Content="下载新 Mod" Style="{DynamicResource GlassPresentationButton}" Margin="0,0,8,5" />
-                            <Button x:Name="BtnManageSelectAll" Content="全选" Style="{DynamicResource GlassPresentationButton}" Margin="0,0,8,5" />
-                            <Button x:Name="BtnManageIndex" Content="更新依赖索引" Style="{DynamicResource GlassPresentationButton}" Margin="0,0,8,5"
-                                ToolTip="重新读取模组及平台依赖声明，并保存到依赖树索引。" />
-                        </WrapPanel>
+                        <Grid x:Name="ManageActionSpace">
+                            <UniformGrid x:Name="ManageActions" Rows="1" HorizontalAlignment="Left" MaxWidth="550"
+                                Width="{Binding ActualWidth, ElementName=ManageActionSpace}">
+                                <Button x:Name="BtnManageOpen" Content="打开文件夹" Style="{DynamicResource GlassPresentationAccentButton}" />
+                                <Button x:Name="BtnManageInstall" Content="从文件安装" Style="{DynamicResource GlassPresentationButton}" />
+                                <Button x:Name="BtnManageDownload" Content="下载新 Mod" Style="{DynamicResource GlassPresentationButton}" />
+                                <Button x:Name="BtnManageSelectAll" Content="全选" Style="{DynamicResource GlassPresentationButton}" />
+                                <Button x:Name="BtnManageIndex" Content="更新依赖索引" Style="{DynamicResource GlassPresentationButton}" />
+                            </UniformGrid>
+                        </Grid>
                     </glass:GlassSurface>
                 </StackPanel>
-                <glass:GlassSurface x:Name="PanListBack" Grid.Row="1" VerticalAlignment="Top" Padding="{DynamicResource GlassCardSettingsPadding}" CornerRadius="{DynamicResource GlassCardSettingsRadius}" Margin="0,0,0,18"
+                <glass:GlassSurface x:Name="PanListBack" Padding="{DynamicResource GlassLocalResourceListPadding}" CornerRadius="{DynamicResource GlassCardSettingsRadius}"
                     Background="{DynamicResource GlassPresentationFill}" BorderBrush="{DynamicResource GlassPresentationEdge}"
                     BorderThickness="0.7" BlurRadius="24" TintOpacity="1" HighlightOpacity="0">
-                    <Grid>
-                        <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition /></Grid.RowDefinitions>
-                        <DockPanel x:Name="PanSortHeader" Margin="15,0,15,7">
+                    <StackPanel>
+                        <DockPanel x:Name="PanSortHeader" Margin="4,0,4,3">
                             <Button x:Name="BtnSort" DockPanel.Dock="Right" Margin="8,0,0,0" Style="{DynamicResource GlassPresentationButton}"
                                 ToolTip="切换本地创建时间的正序与倒序。" />
                             <WrapPanel x:Name="PanFilter">
-                                <RadioButton x:Name="BtnFilterAll" Content="全部" Tag="0" IsChecked="True" Style="{DynamicResource GlassResourceFilter}" />
-                                <RadioButton x:Name="BtnFilterEnabled" Content="已启用" Tag="1" Style="{DynamicResource GlassResourceFilter}" />
-                                <RadioButton x:Name="BtnFilterDisabled" Content="已禁用" Tag="2" Style="{DynamicResource GlassResourceFilter}" />
-                                <RadioButton x:Name="BtnFilterCanUpdate" Content="可更新" Tag="3" Style="{DynamicResource GlassResourceFilter}" />
-                                <RadioButton x:Name="BtnFilterDuplicate" Content="重复" Tag="4" Style="{DynamicResource GlassResourceFilter}" />
+                                <RadioButton x:Name="BtnFilterAll" Content="全部" Tag="0" IsChecked="True" Style="{DynamicResource GlassLocalResourceFilter}" />
+                                <RadioButton x:Name="BtnFilterEnabled" Content="已启用" Tag="1" Style="{DynamicResource GlassLocalResourceFilter}" />
+                                <RadioButton x:Name="BtnFilterDisabled" Content="已禁用" Tag="2" Style="{DynamicResource GlassLocalResourceFilter}" />
+                                <RadioButton x:Name="BtnFilterCanUpdate" Content="可更新" Tag="3" Style="{DynamicResource GlassLocalResourceFilter}" />
+                                <RadioButton x:Name="BtnFilterDuplicate" Content="重复" Tag="4" Style="{DynamicResource GlassLocalResourceFilter}" />
                             </WrapPanel>
                         </DockPanel>
-                        <ItemsControl x:Name="PanList" Grid.Row="1" VirtualizingPanel.IsVirtualizing="True"
-                            VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel"
-                            VirtualizingPanel.CacheLength="1" VirtualizingPanel.CacheLengthUnit="Page" ClipToBounds="True">
-                            <ItemsControl.Template>
-                                <ControlTemplate TargetType="ItemsControl">
-                                    <ScrollViewer x:Name="RowsScroll" Style="{DynamicResource GlassPresentationScrollViewer}" Padding="20,0,18,0" CanContentScroll="True"
-                                        VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                                        <ItemsPresenter />
-                                    </ScrollViewer>
-                                </ControlTemplate>
-                            </ItemsControl.Template>
-                            <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                        </ItemsControl>
-                    </Grid>
+                        <ItemsControl x:Name="PanList" Margin="4,0" />
+                        <ContentControl x:Name="ModPager" HorizontalContentAlignment="Stretch" />
+                    </StackPanel>
                 </glass:GlassSurface>
-            </Grid>
+                <Border x:Name="SelectionClearance" Height="0" />
+            </StackPanel>
+            </ScrollViewer>
             <glass:GlassSurface x:Name="PanEmpty" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center"
                 Margin="30" Padding="{DynamicResource GlassCardSettingsPadding}" CornerRadius="{DynamicResource GlassCardSettingsRadius}" Background="{DynamicResource GlassPresentationFill}"
                 BorderBrush="{DynamicResource GlassPresentationEdge}" BorderThickness="0.7" BlurRadius="24" TintOpacity="1" HighlightOpacity="0">
@@ -80,6 +71,6 @@
                 <Button x:Name="BtnRetry" Content="重试" Visibility="Collapsed" Style="{DynamicResource GlassPresentationButton}" HorizontalAlignment="Center" />
             </StackPanel>
         </glass:GlassSurface>
-        <local:GlassSelectionDock x:Name="CardSelect" />
+        <local:GlassSelectionDock x:Name="CardSelect" KeepSingleRow="True" />
     </Grid>
 </local:GlassWorkspacePage>

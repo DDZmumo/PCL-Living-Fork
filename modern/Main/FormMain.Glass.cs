@@ -164,6 +164,7 @@ public partial class FormMain {
     internal void CheckGlassLauncherUpdates() => glassShell?.CheckLauncherUpdates();
     internal void ResetGlassPersonalization() => glassShell?.ResetPersonalization();
     internal void ResetGlassLaunchOptions() => glassShell?.ResetGlobalLaunchOptions();
+    internal void ResetGlassSystemSection(PageSubType section) => glassShell?.ResetSystemSection(section);
     internal void RefreshTaskButton(bool pulse = false) => ModBase.RunInUi(() => glassShell?.RefreshTaskAction(pulse));
     internal void RefreshBackToTop() => glassShell?.RefreshBackToTop();
     internal void RefreshShutdownButton() => ModBase.RunInUi(() => glassShell?.RefreshShutdownAction());

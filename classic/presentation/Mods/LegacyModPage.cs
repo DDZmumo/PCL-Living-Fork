@@ -49,12 +49,21 @@ public sealed partial class LegacyModPage<TMod,TProject,TVersion,TItem,TInstance
     }
     public void Initialize()=>host.InitializeLoader();
     public void LoadClick(){if(host.LoaderState()==3)host.LoaderRun(1);}
-    public void LoadUI(){
+    public void LoadUI() => LoadOutput(preserveView: false);
+    public void RefreshFromOutput() => LoadOutput(preserveView: true);
+    private void LoadOutput(bool preserveView){
         try{
-            if(host.Output()!.Any()){view.Back().Visibility=Visibility.Visible;view.Empty().Visibility=Visibility.Collapsed;}
-            else{view.Empty().Visibility=Visibility.Visible;view.Back().Visibility=Visibility.Collapsed;view.SetEmptyTitle(EmptyTitleDefault);view.SetEmptyHint(EmptyHintDefault);return;}
-            host.Items().Clear();foreach(TMod entry in host.Output()!)host.Items()[entry.StorageKey]=MakeItem(entry);
-            Filter=LegacyModFilter.All;view.SetSearch("");RefreshUI();ListRebuildSerial++;
+            var entries = host.Output()!;
+            bool hasMods = entries.Count > 0;
+            view.Back().Visibility = hasMods ? Visibility.Visible : Visibility.Collapsed;
+            view.Empty().Visibility = hasMods ? Visibility.Collapsed : Visibility.Visible;
+            if (!hasMods) { view.SetEmptyTitle(EmptyTitleDefault); view.SetEmptyHint(EmptyHintDefault); }
+            host.Items().Clear();
+            foreach (TMod entry in entries) host.Items()[entry.StorageKey] = MakeItem(entry);
+            host.Selected().RemoveAll(key => !host.Items().ContainsKey(key));
+            if (preserveView) SearchRun();
+            else { Filter=LegacyModFilter.All;view.SetSearch("");RefreshUI(); }
+            ListRebuildSerial++;
         }catch(Exception error){Logger.Error(error,"加载 Mod 列表 UI 失败");}
     }
     private TItem MakeItem(TMod entry){host.ChangeAnimationControl(1);TItem item=host.NewItem(entry,host.Selected().Contains(entry.StorageKey));host.BindUpdate(entry,item);TInstance? target=host.Instance();if(target is not null)host.RefreshLoaderWarning(item,target);host.ChangeAnimationControl(-1);return item;}

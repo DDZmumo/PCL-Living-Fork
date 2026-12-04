@@ -18,7 +18,8 @@ internal static class ReviewedInformationNotice
     private const string ThirdWpfPreviewHighlights = "- 新增可选陶瓦联机，支持创建房间和通过房间码加入\r\n- 修复部分外置登录启动被取消的问题，改善游戏进程识别\r\n- 优化实例资源列表滚动和页面切换，修正联机按钮字色\r\n- Windows x64 预发布版需 .NET 10 Desktop Runtime";
     private const string Preview4Highlights = "- 新增 Java 管理和下载页，支持更多发行版及 32 位 Java\r\n- 修复首次启动的中文与个人设置，让游戏内修改保留在当前实例\r\n- 优化资源分页、动态壁纸、启动等待和滑轨拖动，压缩更新下载包\r\n- Windows x64 预发布版需 .NET 10 Desktop Runtime";
     private const string Version160Highlights = "- 新版 WPF 工作台正式上线，支持深浅外观、动态壁纸与背景音乐\r\n- 改进资源排序和收藏备注，新增带贴图的 3D 投影预览\r\n- 完善 Java 管理、可选陶瓦联机和自定义主页兼容\r\n- Windows x64 正式版需 .NET 10 Desktop Runtime";
-    private const string LatestHighlights = "- 经典界面与现代工作台可即时切换，首次从经典界面切换时可跟随界面导览\r\n- 优化工作台磨砂、壁纸性能与侧栏配色\r\n- 改进资源搜索与筛选，保护整合包原有依赖和模组键位\r\n- Windows x64 正式版需 .NET 10 Desktop Runtime";
+    private const string Version161Highlights = "- 经典界面与现代工作台可即时切换，首次从经典界面切换时可跟随界面导览\r\n- 优化工作台磨砂、壁纸性能与侧栏配色\r\n- 改进资源搜索与筛选，保护整合包原有依赖和模组键位\r\n- Windows x64 正式版需 .NET 10 Desktop Runtime";
+    private const string LatestHighlights = "- 新旧界面新增设置分类，现代工作台的实例资源列表更紧凑\r\n- 降低下载内存开销，修复部分 MMC 整合包的 Java 启动问题\r\n- 修复新闻主页手动刷新时的跨线程错误\r\n- Windows x64 正式版需 .NET 10 Desktop Runtime";
     internal const string SuppressionLabel = "下次更新前不再弹出";
 
     internal static ReviewedNotice ForTitle(string title, string style = "plain", string source = "local")
@@ -39,11 +40,12 @@ internal static class ReviewedInformationNotice
             "PCL Living Fork 1.6.0-pre-4 更新说明" => "1.6.0-pre-4",
             "PCL Living Fork 1.6.0 更新说明" => "1.6.0",
             "PCL Living Fork 1.6.1 更新说明" => "1.6.1",
+            "PCL Living Fork 1.6.2 更新说明" => "1.6.2",
             _ => throw new InvalidOperationException("PENDING: only exact reviewed Markdown notice titles may be dismissed.")
         };
         if (style is not ("markdown-suppress" or "markdown") || source is not ("local" or "published-or-local") ||
-            (source == "published-or-local" && version is not ("1.4.0" or "1.4.1" or "1.4.3" or "1.5.0" or "1.5.1" or "1.6.0" or "1.6.1")) ||
-            (style == "markdown" && (version is not ("1.4.0" or "1.4.1" or "1.4.3" or "1.5.0" or "1.5.1" or "1.6.0" or "1.6.1") || source != "published-or-local")))
+            (source == "published-or-local" && version is not ("1.4.0" or "1.4.1" or "1.4.3" or "1.5.0" or "1.5.1" or "1.6.0" or "1.6.1" or "1.6.2")) ||
+            (style == "markdown" && (version is not ("1.4.0" or "1.4.1" or "1.4.3" or "1.5.0" or "1.5.1" or "1.6.0" or "1.6.1" or "1.6.2") || source != "published-or-local")))
             throw new InvalidOperationException("PENDING: reviewed Markdown notice metadata binding differs.");
         string caption = "基于 PCL 官方开源版的第三方版本。\r\n" + (style == "markdown" ? "暂未读取到当前版本的完整发布说明，以下为本地简述。" : "以下为当前版本的本地简述。");
         string plain = CaptionForTitle("PCL Living Fork " + version + " 版本说明");
@@ -88,6 +90,7 @@ internal static class ReviewedInformationNotice
             "PCL Living Fork 1.6.0-pre-4 版本说明" => "1.6.0-pre-4",
             "PCL Living Fork 1.6.0 版本说明" => "1.6.0",
             "PCL Living Fork 1.6.1 版本说明" => "1.6.1",
+            "PCL Living Fork 1.6.2 版本说明" => "1.6.2",
             "PCL Living Fork dev_edition 版本说明" => "dev_edition",
             "PCL Living Fork 1.4.2-pre-1 版本说明" => "1.4.2-pre-1",
             _ => throw new InvalidOperationException("PENDING: only exact reviewed information notices may be dismissed.")
@@ -103,7 +106,8 @@ internal static class ReviewedInformationNotice
         if (version == "1.6.0-pre-3") highlights = ThirdWpfPreviewHighlights;
         if (version == "1.6.0-pre-4") highlights = Preview4Highlights;
         if (version == "1.6.0") highlights = Version160Highlights;
-        if (version is "dev_edition" or "1.6.1") highlights = LatestHighlights;
+        if (version is "dev_edition" or "1.6.2") highlights = LatestHighlights;
+        if (version == "1.6.1") highlights = Version161Highlights;
         if (version == "1.4.2-pre-1") highlights = PreviousHighlights;
         return "PCL Living Fork " + version + " 是基于 PCL 官方开源版的第三方版本。\r\n\r\n" + highlights;
     }
@@ -112,7 +116,7 @@ internal static class ReviewedInformationNotice
     {
         if (!IsConfirmButtonId("Btn1") || !IsConfirmButtonId("Btn191") || IsConfirmButtonId("Btn292") || IsConfirmButtonId("Btn1Other"))
             throw new InvalidOperationException("Reviewed confirm button ID handling differs.");
-        foreach (string version in new[] { "1.3.5-pre-3", "1.4.0-pre-4", "1.4.0", "1.4.1", "1.4.2-pre-1", "1.4.3", "1.5.0", "1.5.1", "1.6.0-pre-1", "1.6.0-pre-2", "1.6.0-pre-3", "1.6.0-pre-4", "1.6.0", "1.6.1", "dev_edition" })
+        foreach (string version in new[] { "1.3.5-pre-3", "1.4.0-pre-4", "1.4.0", "1.4.1", "1.4.2-pre-1", "1.4.3", "1.5.0", "1.5.1", "1.6.0-pre-1", "1.6.0-pre-2", "1.6.0-pre-3", "1.6.0-pre-4", "1.6.0", "1.6.1", "1.6.2", "dev_edition" })
         {
             string caption = CaptionForTitle("PCL Living Fork " + version + " 版本说明");
             string expected = "PCL Living Fork " + version + " 是基于 PCL 官方开源版的第三方版本。\r\n\r\n" +
@@ -127,7 +131,8 @@ internal static class ReviewedInformationNotice
             if (version == "1.6.0-pre-3") expected = "PCL Living Fork " + version + " 是基于 PCL 官方开源版的第三方版本。\r\n\r\n" + ThirdWpfPreviewHighlights;
             if (version == "1.6.0-pre-4") expected = "PCL Living Fork " + version + " 是基于 PCL 官方开源版的第三方版本。\r\n\r\n" + Preview4Highlights;
             if (version == "1.6.0") expected = "PCL Living Fork " + version + " 是基于 PCL 官方开源版的第三方版本。\r\n\r\n" + Version160Highlights;
-            if (version is "dev_edition" or "1.6.1") expected = "PCL Living Fork " + version + " 是基于 PCL 官方开源版的第三方版本。\r\n\r\n" + LatestHighlights;
+            if (version is "dev_edition" or "1.6.2") expected = "PCL Living Fork " + version + " 是基于 PCL 官方开源版的第三方版本。\r\n\r\n" + LatestHighlights;
+            if (version == "1.6.1") expected = "PCL Living Fork " + version + " 是基于 PCL 官方开源版的第三方版本。\r\n\r\n" + Version161Highlights;
             if (version == "1.4.2-pre-1") expected = "PCL Living Fork " + version + " 是基于 PCL 官方开源版的第三方版本。\r\n\r\n" + PreviousHighlights;
             if (!string.Equals(caption, expected, StringComparison.Ordinal))
                 throw new InvalidOperationException("Reviewed information notice body changed.");
@@ -144,7 +149,7 @@ internal static class ReviewedInformationNotice
             bool refused = false; try { action(); } catch (InvalidOperationException) { refused = true; }
             if (!refused) throw new InvalidOperationException("Unsafe rich information notice was accepted.");
         }
-        foreach (string version in new[] { "dev_edition", "1.4.0", "1.4.1", "1.4.2-pre-1", "1.4.3", "1.5.0", "1.5.1", "1.6.0-pre-1", "1.6.0-pre-2", "1.6.0-pre-3", "1.6.0-pre-4", "1.6.0", "1.6.1" })
+        foreach (string version in new[] { "dev_edition", "1.4.0", "1.4.1", "1.4.2-pre-1", "1.4.3", "1.5.0", "1.5.1", "1.6.0-pre-1", "1.6.0-pre-2", "1.6.0-pre-3", "1.6.0-pre-4", "1.6.0", "1.6.1", "1.6.2" })
         {
             string title = "PCL Living Fork " + version + " 更新说明", source = version is "dev_edition" or "1.4.2-pre-1" or "1.6.0-pre-1" or "1.6.0-pre-2" or "1.6.0-pre-3" or "1.6.0-pre-4" ? "local" : "published-or-local";
             var notice = ForTitle(title, "markdown-suppress", source);

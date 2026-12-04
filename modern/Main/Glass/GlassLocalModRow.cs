@@ -24,10 +24,10 @@ public sealed class GlassLocalModRow : Grid
     private readonly Border _disabledBadge = new() { Width = 20, Height = 20, CornerRadius = new CornerRadius(10),
         BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, -5, -3),
         HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
-    private readonly TextBlock _title = new() { FontSize = 15, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center,
+    private readonly TextBlock _title = new() { FontSize = 14, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center,
         TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis };
-    // The description may use two lines; longer text is trimmed at the end of the second.
-    private readonly TextBlock _subtitle = new() { FontSize = 12, Margin = new Thickness(0, 1, 0, 0), TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxHeight = 32 };
+    private readonly TextBlock _subtitle = new() { FontSize = 12, TextWrapping = TextWrapping.NoWrap,
+        TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly StackPanel _labels = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly StackPanel _actions = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
     private readonly LinearGradientBrush _actionMask = new(Colors.Black, Colors.Transparent, new Point(), new Point(1, 0)) {
@@ -48,7 +48,7 @@ public sealed class GlassLocalModRow : Grid
     {
         _owner = owner;
         Entry = entry;
-        MinHeight = 52;
+        MinHeight = GlassPageLayout.CompactResourceRowHeight;
         Background = Brushes.Transparent; // the whole row, not just the text, tracks the pointer
         ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         ColumnDefinitions.Add(new ColumnDefinition());
@@ -62,7 +62,7 @@ public sealed class GlassLocalModRow : Grid
         MouseLeave += (_, _) => hover.Retarget(0);
         _check = new CheckBox {
             Style = GlassDialogControls.Style("GlassPresentationRowSelector"),
-            Width = 28, Margin = new Thickness(0, 0, 4, 0),
+            Width = 28, MinHeight = GlassPageLayout.CompactResourceRowHeight, Margin = new Thickness(0, 0, 4, 0),
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
             IsChecked = selected
@@ -89,6 +89,7 @@ public sealed class GlassLocalModRow : Grid
         _update.Click += (_, args) => { args.Handled = true; Update(); };
         _update.MouseRightButtonUp += (_, args) => { args.Handled = true; OpenChangelog(); };
         var titleLine = new Grid { HorizontalAlignment = HorizontalAlignment.Left, MinHeight = 21 };
+        GlassPageLayout.PreserveRowSize(titleLine);
         titleLine.ColumnDefinitions.Add(new ColumnDefinition());
         titleLine.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         titleLine.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -115,7 +116,8 @@ public sealed class GlassLocalModRow : Grid
         content.Children.Add(artwork);
         content.Children.Add(_labels);
         _body = new Button { Content = content, Style = GlassDialogControls.Style("GlassPresentationBandRow"),
-            MinHeight = 52, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+            MinHeight = GlassPageLayout.CompactResourceRowHeight, Padding = GlassPageLayout.CompactResourceRowPadding,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch };
         _body.Click += (_, _) => Checked = !Checked;
         _body.PreviewMouseRightButtonUp += OpenDetails;
         _check.PreviewMouseRightButtonUp += OpenDetails;
@@ -127,7 +129,7 @@ public sealed class GlassLocalModRow : Grid
         ResourceFavorites.Observe(this, (_, _) => RefreshFavorite());
         // Row actions (update, favorite and the page's commands) appear while the row is hovered or focused.
         _actions.Children.Add(_favorite);
-        // Overlay the actions within the same column so the wrapped text retains its measured size.
+        // Overlay the actions so hovering preserves the row's layout.
         SetColumn(_actions, 1);
         Children.Add(_actions);
         _actions.Visibility = Visibility.Collapsed;

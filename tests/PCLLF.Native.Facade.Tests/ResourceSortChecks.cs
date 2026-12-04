@@ -54,11 +54,13 @@ internal static class ResourceSortChecks
         var (controller, view, sort) = Parts(page);
         var scanned = InstanceResourceStore.Scan(folder, folder, kind, default);
         string?[] scanOrder = scanned.Select(entry => entry.Name).ToArray();
+        scanned[0].Description = string.Concat(Enumerable.Repeat("长资源描述 Resource information. ", 24));
         controller.ShowResources(folder, folder, scanned);
         AssertOrder(view.PanList, newest, middle, oldest);
         AssertSort(sort, "添加时间 · 倒序", 1, controller);
         string descendingGlyph = SortGlyph(sort);
         Select(view.PanList.Children.OfType<GlassLocalResourceRow>().First());
+        CheckCompactLayout(page, view, view.PanList);
 
         SelectSort(page, sort, "添加时间 · 最早在前");
         AssertSort(sort, "添加时间 · 正序", 2, controller);
@@ -103,6 +105,7 @@ internal static class ResourceSortChecks
         Select(view.PanWorlds.Children.OfType<StackPanel>()
             .SelectMany(host => host.Children.OfType<GlassLocalResourceRow>())
             .Single(row => row.Entry.Name == newest));
+        CheckCompactLayout(page, view, view.PanWorlds);
         SelectSort(page, sort, "最后游玩 · 最早在前");
         AssertSort(sort, "最后游玩 · 正序", 4, controller);
         AssertOrder(view.PanWorlds, oldest, newest, unknown);
@@ -135,6 +138,7 @@ internal static class ResourceSortChecks
         Reload();
         AssertOrder(view.PanScreenshots, newest, oldest);
         Select(view.PanScreenshots.Children.OfType<GlassResourceScreenshot>().First());
+        CheckCompactLayout(page, view, view.PanScreenshots);
         AssertSelection(view.PanScreenshots, controller, Path.Combine(folder, newest));
         SelectSort(page, sort, "添加时间 · 最早在前");
         Reload();
@@ -186,6 +190,62 @@ internal static class ResourceSortChecks
         var selector = row.Children.OfType<CheckBox>().Single();
         // The click toggles the actual checkbox and runs its selection callback.
         Native.Call(selector.GetType(), "OnClick", selector);
+    }
+
+    internal static void CheckCompactLayout(GlassLocalResourcesPage page, View view, Panel rows)
+    {
+        var window = new Window { Content = page, Width = 360, Height = 420, Left = -30000, Top = -30000,
+            ShowActivated = false, ShowInTaskbar = false };
+        try
+        {
+            GlassPageLayout.Attach(page);
+            window.Show();
+            window.UpdateLayout();
+            VisualAssetChecks.Drain();
+            var rowElements = GlassFeedbackChecks.Visuals(rows).OfType<FrameworkElement>()
+                .Where(element => element is GlassLocalResourceRow or GlassResourceScreenshot).Distinct().ToArray();
+            Native.Check(rowElements.Length > 0 && rowElements.All(row => Math.Abs(row.ActualHeight - 44) < 1),
+                "A native resource row did not match the 44 DIP mod row height at narrow width.");
+
+            if (rows == view.PanScreenshots)
+            {
+                var first = rowElements[0];
+                var second = rowElements[1];
+                Point position = second.TranslatePoint(new Point(), first);
+                Native.Check(Math.Abs(position.X) < .5 && Math.Abs(position.Y - 44) < 1,
+                    "The compact screenshot rows were not stacked in a single column.");
+                VisualAssetChecks.Pump(() => GlassFeedbackChecks.Visuals(first).OfType<Image>().Any(image => image.Source is not null),
+                    "load the compact screenshot thumbnail inside the viewport");
+            }
+
+            foreach (var row in rowElements.OfType<GlassLocalResourceRow>())
+            {
+                var description = (TextBlock)Native.Get(row, "_description")!;
+                var body = (Button)Native.Get(row, "_select")!;
+                double width = description.ActualWidth;
+                Native.Call(typeof(GlassLocalResourceRow), "ShowActions", row);
+                window.UpdateLayout();
+                var tools = (Panel)Native.Get(row, "_tools")!;
+                Native.Check(tools.IsVisible && tools.ActualWidth > 0 && Math.Abs(row.ActualHeight - 44) < 1 &&
+                    Math.Abs(description.ActualWidth - width) < 1 && description.TextWrapping == TextWrapping.NoWrap &&
+                    body.ToolTip is string tooltip && tooltip.Contains(row.Entry.Description ?? ""),
+                    "Hovering a resource row moved its text or lost its single-line layout and full description.");
+                Native.Call(typeof(GlassLocalResourceRow), "HideActions", row);
+            }
+
+            var toolbar = (Panel)view.PanManageButtons.Children[0];
+            var buttons = toolbar.Children.OfType<Button>().Where(button => button.IsVisible).ToArray();
+            double top = buttons[0].TranslatePoint(new Point(), toolbar).Y;
+            Native.Check(buttons.Length >= 3 && buttons.All(button =>
+                Math.Abs(button.TranslatePoint(new Point(), toolbar).Y - top) < .5 &&
+                button.TranslatePoint(new Point(button.ActualWidth, 0), toolbar).X <= toolbar.ActualWidth + .5 &&
+                !string.IsNullOrWhiteSpace(AutomationProperties.GetName(button)) && button.ToolTip is string),
+                "The narrow instance resource toolbar lost commands or wrapped off its single row.");
+            var dock = (GlassSelectionDock)view.CardSelect;
+            Native.Check(dock.KeepSingleRow && (!dock.IsVisible || dock.ActualHeight is >= 38 and <= 50),
+                "The instance resource selection dock wrapped after selecting an item.");
+        }
+        finally { window.Content = null; window.Close(); VisualAssetChecks.Drain(); }
     }
 
     private static void AssertSort(Button sort, string text, int mode, Controller controller) =>

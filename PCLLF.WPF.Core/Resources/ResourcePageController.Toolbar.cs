@@ -16,9 +16,9 @@ public sealed partial class ResourcePageController<TInstance, TEntry, TOnline> {
     private void ApplyResourceLayout() {
         View.CardList.Title = " ";
         if (View.SortHeader is not null) {
-            View.SortHeader.Margin = new Thickness(15, View.ToolbarWrapsContent ? 0 : 13, 15, 0);
+            View.SortHeader.Margin = View.ToolbarWrapsContent ? new Thickness(4, 0, 4, 3) : new Thickness(15, 13, 15, 0);
             View.PanFilter.Margin = new Thickness(0);
-            View.PanResourceList.Margin = new Thickness(20, 7, 18, View.ToolbarWrapsContent ? 0 : 22);
+            View.PanResourceList.Margin = View.ToolbarWrapsContent ? new Thickness(4, 0, 4, 0) : new Thickness(20, 7, 18, 22);
         } else {
             View.PanFilter.Margin = new Thickness(15, 13, 0, 0);
             View.PanResourceList.Margin = new Thickness(20, 48, 18, 22);

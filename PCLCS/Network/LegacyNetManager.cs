@@ -90,8 +90,16 @@ public abstract class LegacyNetManager<TSource, TThread, TFile, TDownload, TMana
                     Logger.Info($"速度下限已提升到 {StringUtils.FormatByteSize(Limit)}");
                 }
 
-                foreach (var Task in Tasks)
-                    Task.RefreshStat();
+                var tasks = Tasks.ToArray();
+                foreach (TDownload task in tasks)
+                    if (!task.AtOrAfterFinished)
+                        task.RefreshStat();
+
+                if (tasks.Any(IsSettled))
+                {
+                    lock (RegistrationLock)
+                        Tasks = new ConcurrentBag<TDownload>(Tasks.Where(task => !IsSettled(task)));
+                }
             }
             catch (Exception ex)
             {
@@ -101,6 +109,17 @@ public abstract class LegacyNetManager<TSource, TThread, TFile, TDownload, TMana
     }
 
     private long RefreshStatLast;
+    private static bool IsSettled(TDownload task) =>
+        task.AtOrAfterFinished && task.CoreRecord.IoWork.Active == 0 &&
+        !task.CoreFiles.Any(file => file.ActiveIoProducerCount != 0);
+
+    internal async Task RetireWhenDrained(TFile file)
+    {
+        // Terminal files are sealed before their count is released. A later registration may reuse the path.
+        await file.IoWork.WhenIdle().ConfigureAwait(false);
+        AllFiles.TryRemove(new KeyValuePair<string, TFile>(file.LocalPath, file));
+    }
+
     private void StartManager()
     {
         checked
@@ -120,12 +139,15 @@ public abstract class LegacyNetManager<TSource, TThread, TFile, TDownload, TMana
                     while (true)
                     {
                         Thread.Sleep(20);
+                        if (FileRemain == 0)
+                            continue;
+                        if (NetTaskThreadCount >= NetTaskThreadLimit)
+                            continue;
                         var WaitingFiles = new List<TFile>();
                         var OngoingFiles = new List<TFile>();
-                        if (Id == 0 && FileRemain == 0)
-                            AllFiles.Clear();
-                        foreach (TFile File in AllFiles.Values)
+                        foreach (var pair in AllFiles)
                         {
+                            TFile File = pair.Value;
                             if (File.Uuid % 2 == Id)
                                 continue;
                             if (N(File.State) == 0)
@@ -284,30 +306,32 @@ public abstract class LegacyNetManager<TSource, TThread, TFile, TDownload, TMana
                 TFile[] inputs = Task.CoreFiles.ToArray();
                 Task.CoreFiles = new ConcurrentQueue<TFile>();
                 lock (RegistrationLock)
-                foreach (var inputFile in inputs)
                 {
-                    TFile File = inputFile;
-                    TFile? OngoingFile = null;
-                    bool attached = false;
-                    if (AllFiles.TryGetValue(File.LocalPath, out OngoingFile)) {
-                        lock (OngoingFile.LockState) {
-                            if (N(OngoingFile.State) < 5 && !OngoingFile.IoWork.IsSealed) {
-                                if (!OngoingFile.CanShareWith(File)) throw new InvalidOperationException("An active download at this target has incompatible size, credential or checker constraints.");
-                                OngoingFile.Tasks.Add(Task); File = OngoingFile; attached = true;
-                            } else if (OngoingFile.IoWork.Active != 0) throw new InvalidOperationException("The previous target writer is still draining; retry after its completion barrier.");
-                        }
-                    }
-                    if (!attached)
+                    foreach (var inputFile in inputs)
                     {
-                        lock (File.LockState) {
-                            if (File.IoWork.IsSealed) throw new InvalidOperationException("NetFile cannot be reused across terminal operations.");
-                            AllFiles[File.LocalPath] = File;
-                            NewFiles.Add(File); File.RegisterManagerCount((TManager)this); File.Tasks.Add(Task);
+                        TFile File = inputFile;
+                        bool attached = false;
+                        if (AllFiles.TryGetValue(File.LocalPath, out TFile? OngoingFile)) {
+                            lock (OngoingFile.LockState) {
+                                if (N(OngoingFile.State) < 5 && !OngoingFile.IoWork.IsSealed) {
+                                    if (!OngoingFile.CanShareWith(File)) throw new InvalidOperationException("An active download at this target has incompatible size, credential or checker constraints.");
+                                    OngoingFile.Tasks.Add(Task); File = OngoingFile; attached = true;
+                                } else if (OngoingFile.IoWork.Active != 0) throw new InvalidOperationException("The previous target writer is still draining; retry after its completion barrier.");
+                            }
                         }
+                        if (!attached)
+                        {
+                            lock (File.LockState) {
+                                if (File.IoWork.IsSealed) throw new InvalidOperationException("NetFile cannot be reused across terminal operations.");
+                                AllFiles[File.LocalPath] = File;
+                                NewFiles.Add(File); File.RegisterManagerCount((TManager)this); File.Tasks.Add(Task);
+                            }
+                        }
+                        Task.CoreFiles.Enqueue(File);
                     }
-                    Task.CoreFiles.Enqueue(File);
+                    if (!Tasks.Contains(Task))
+                        Tasks.Add(Task);
                 }
-                Tasks.Add(Task);
                 return NewFiles;
             }
         }

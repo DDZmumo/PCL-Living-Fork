@@ -14,6 +14,9 @@ internal static class MmcLaunchJavaChecks {
         yield return ("MMC launch Java prefers the published exact environment and freshly checks stale catalog metadata", ExactView);
         yield return ("MMC launch Java keeps forced new environments explicit and preserves package/account/range constraints", Preferences);
         yield return ("MMC launch Java clean probes ignore inherited option injection without changing process environment", CleanEnvironment);
+        yield return ("MMC launch Java binds a directory alias to its real executable", DirectoryAlias);
+        if (Environment.GetEnvironmentVariable("PCLLF_MMC_TEST_ORACLE_JAVA_ALIAS") is { Length: > 0 } oracleAlias)
+            yield return ("MMC launch Java bypasses the Oracle redirector and binds the installed JVM", () => OracleRedirector(oracleAlias));
     }
     private static string Java8 => Tool("PCLLF_MMC_TEST_JAVA8");
     private static string Java21 => Tool("PCLLF_MMC_TEST_JAVA21");
@@ -28,7 +31,7 @@ internal static class MmcLaunchJavaChecks {
             string versionRoot = Path.Combine(Root, "versions", "fixture"); Directory.CreateDirectory(Path.Combine(versionRoot, "minecraft"));
             Instance = new(versionRoot);
             const string manifest = "{\"formatVersion\":1,\"components\":[{\"uid\":\"net.minecraft\",\"version\":\"1.7.10\"}]}";
-            const string patch = "{\"uid\":\"net.minecraft\",\"version\":\"1.7.10\",\"mainClass\":\"fixture.Main\",\"mainJar\":{\"name\":\"fixture:minecraft:1.7.10:client\"},\"libraries\":[{\"name\":\"fixture:bootstrap:1\"}],\"compatibleJavaMajors\":[8,21]}";
+            const string patch = "{\"uid\":\"net.minecraft\",\"version\":\"1.7.10\",\"mainClass\":\"fixture.Main\",\"mainJar\":{\"name\":\"fixture:minecraft:1.7.10:client\"},\"libraries\":[{\"name\":\"fixture:bootstrap:1\"}],\"compatibleJavaMajors\":[8,21,26]}";
             var parsed = MmcPackageReader.Parse(new([new("mmc-pack.json"), new("patches/net.minecraft.json")], new Dictionary<string, string> { ["mmc-pack.json"] = manifest, ["patches/net.minecraft.json"] = patch }));
             var resolved = MmcComponentResolver.Resolve(parsed, []); Require(resolved.IsComplete, "Source fixture resolution failed."); Sources = resolved.Profile!;
             var compiled = MmcProfileCompiler.Compile(Sources, new("windows", "x86_64", 8)); Require(!compiled.HasErrors, "Source fixture compilation failed.");
@@ -81,6 +84,49 @@ internal static class MmcLaunchJavaChecks {
             Require(chosen.State == MmcLaunchJavaState.CurrentView && chosen.Java.Version!.Major == 8 && Environment.GetEnvironmentVariable("JAVA_TOOL_OPTIONS") == "-javaagent:nonexistent-test-injection.jar",
                 "Clean probing either inherited hidden execution options or modified the parent environment.");
         } finally { foreach (string key in keys) Environment.SetEnvironmentVariable(key, previous[key]); }
+    }
+
+    private static void DirectoryAlias()
+    {
+        using var fixture = new Fixture();
+        string alias = Path.Combine(fixture.Root, "javapath");
+        string insideAlias = Path.Combine(fixture.Instance.PathVersion, "javapath");
+        try
+        {
+            string bin = Path.GetDirectoryName(Java8)!;
+            JavaLocalManagementChecks.Junction(alias, bin);
+            string aliasExe = Path.Combine(alias, "java.exe");
+            bool rawAliasRefused = false;
+            try { MmcSessions.ObserveExecutable(aliasExe); }
+            catch (IOException) { rawAliasRefused = true; }
+            Require(rawAliasRefused, "The strict executable observer accepted an unresolved junction.");
+
+            var chosen = Select(fixture, new(MmcLaunchPreferenceMode.Custom, aliasExe, true), []);
+            var actual = MmcSessions.ObserveExecutable(chosen.RuntimeJava.ExecutablePath);
+            var expected = MmcSessions.ObserveExecutable(Java8);
+            Require(actual == expected && string.Equals(chosen.Java.JavaExePath, expected.ExecutablePath, StringComparison.OrdinalIgnoreCase) &&
+                chosen.RuntimeJava.ExecutableSha256 == expected.Sha256 && chosen.Java.Version?.Major == 8,
+                "The MMC Java probe and session did not bind the real Java image behind the junction.");
+
+            JavaLocalManagementChecks.Junction(insideAlias, bin);
+            var localOnly = new MmcLaunchJavaPreference(MmcLaunchPreferenceMode.Custom, insideAlias, false) { InstanceFolderOnly = true };
+            Expect("MMC_JAVA_NO_COMPATIBLE", () => Select(fixture, localOnly, []));
+        }
+        finally
+        {
+            if (Directory.Exists(insideAlias)) Directory.Delete(insideAlias);
+            if (Directory.Exists(alias)) Directory.Delete(alias);
+        }
+    }
+
+    private static void OracleRedirector(string alias)
+    {
+        using var fixture = new Fixture();
+        var chosen = Select(fixture, new(MmcLaunchPreferenceMode.Custom, alias, true), []);
+        var actual = MmcSessions.ObserveExecutable(chosen.RuntimeJava.ExecutablePath);
+        var expected = MmcSessions.ObserveExecutable(Tool("PCLLF_MMC_TEST_JAVA26"));
+        Require(actual == expected && chosen.RuntimeJava.ExecutableSha256 == expected.Sha256 && chosen.Java.Version?.Major == 26,
+            "The MMC launch would pin the Oracle redirector rather than the real Java 26 JVM.");
     }
     private static void Require(bool condition, string message) { if (!condition) throw new Exception(message); }
     private static void Expect(string code, Action action) { try { action(); } catch (MmcLaunchJavaException error) when (error.Code == code) { return; } throw new Exception("Expected Java selection refusal " + code); }

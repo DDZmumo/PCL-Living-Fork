@@ -8,6 +8,7 @@ using System.Linq;
 using System.Xml.Linq;
 using System.Text.RegularExpressions;
 using System.Windows;
+using System.Windows.Data;
 using System.Windows.Markup;
 using System.Windows.Media.Effects;
 
@@ -36,7 +37,7 @@ internal static class LauncherMarkupPolicy
 
     private static readonly HashSet<string> LauncherTypes = Names("""
         LauncherMarkupCard LauncherMarkupImage LauncherMarkupNotice LauncherMarkupListItem LauncherMarkupLoading
-        LauncherMarkupButton LauncherMarkupTextButton LauncherMarkupIconTextButton CustomEvent CustomEventCollection CustomEventService
+        LauncherMarkupButton LauncherMarkupTextButton LauncherMarkupIconTextButton LauncherMarkupTextBox CustomEvent CustomEventCollection CustomEventService
         """);
 
     private static readonly HashSet<string> Members = Names("""
@@ -66,10 +67,17 @@ internal static class LauncherMarkupPolicy
     private static readonly Regex Resource = new(@"\A\{(?:StaticResource|DynamicResource)\s+([^{}]+)\}\z", RegexOptions.CultureInvariant);
     private static readonly Regex TypeReference = new(@"\A\{x:Type\s+([\w:]+)\}\z", RegexOptions.CultureInvariant);
     private static readonly Regex Template = new(@"\A\{TemplateBinding\s+([\w.]+)\}\z", RegexOptions.CultureInvariant);
+    private static readonly Regex InputEventBinding = new(
+        @"\A\{Binding\s+(?:Path\s*=\s*)?Text\s*,\s*ElementName\s*=\s*(?<input>[\w]+)\s*(?:,\s*StringFormat\s*=\s*'\{\}(?<uri>https://[^'{}\r\n]*\{0\}[^'{}\r\n]*)'\s*)?\}\z",
+        RegexOptions.CultureInvariant);
 
     internal static void Validate(XElement root, HashSet<string> resourceKeys)
     {
         int elements = 0;
+        var inputNames = root.Descendants()
+            .Where(input => input.Name == XName.Get(nameof(LauncherMarkupTextBox), Launcher) || input.Name == XName.Get("TextBox", Wpf))
+            .Select(input => (string?)(input.Attribute(XName.Get("Name", Xaml)) ?? input.Attribute("Name")))
+            .OfType<string>().ToHashSet(StringComparer.Ordinal);
         ValidateElement(root, 0);
 
         void ValidateElement(XElement element, int depth) {
@@ -82,7 +90,7 @@ internal static class LauncherMarkupPolicy
             if (!AllowsType(element.Name.NamespaceName, name[0]) || name.Length == 2 &&
                 (!Members.Contains(name[1]) || name[1] == "Source" && name[0] != "LauncherMarkupImage"))
                 throw Rejected(element.Name.LocalName);
-            if (name.Length == 2 && !element.HasElements) ValidateValue(element, name[1], element.Value, resourceKeys);
+            if (name.Length == 2 && !element.HasElements) ValidateValue(element, name[1], element.Value, resourceKeys, inputNames);
             foreach (XAttribute attribute in element.Attributes()) {
                 if (attribute.IsNamespaceDeclaration || attribute.Name == XNamespace.Xml + "space") continue;
                 string member = attribute.Name.LocalName;
@@ -91,7 +99,7 @@ internal static class LauncherMarkupPolicy
                     throw Rejected(member);
                 }
                 if (attribute.Name.NamespaceName is not ("" or Launcher or Wpf) || !AllowsMember(element, member)) throw Rejected(member);
-                ValidateValue(element, member[(member.LastIndexOf('.') + 1)..], attribute.Value, resourceKeys);
+                ValidateValue(element, member[(member.LastIndexOf('.') + 1)..], attribute.Value, resourceKeys, inputNames);
             }
             foreach (XElement child in element.Elements()) ValidateElement(child, depth + 1);
         }
@@ -135,15 +143,25 @@ internal static class LauncherMarkupPolicy
 
     private static bool AllowsMember(XElement element, string qualifiedName)
     {
+        if (qualifiedName == "HintText") return element.Name == XName.Get(nameof(LauncherMarkupTextBox), Launcher);
+        if (qualifiedName == "UseAnimation") return element.Name == XName.Get(nameof(LauncherMarkupCard), Launcher);
         string[] parts = qualifiedName.Split('.', 2);
         if (parts.Length == 2 && (!VisualTypes.Contains(parts[0]) && parts[0] is not ("Panel" or "CustomEventService"))) return false;
         string member = parts[^1];
         return Members.Contains(member) && (member != "Source" || element.Name.LocalName == "LauncherMarkupImage");
     }
 
-    private static void ValidateValue(XElement element, string member, string value, HashSet<string> resourceKeys)
+    private static void ValidateValue(XElement element, string member, string value, HashSet<string> resourceKeys, HashSet<string> inputNames)
     {
         value = value.Trim();
+        if (member == "UseAnimation" && !bool.TryParse(value, out _)) throw Rejected(member);
+        if (member == "HintText" && value.StartsWith('{') && !value.StartsWith("{}", StringComparison.Ordinal)) throw Rejected(member);
+        if (member == "EventData" && value.StartsWith("{Binding", StringComparison.Ordinal)) {
+            var inputBinding = InputEventBinding.Match(value);
+            if (inputBinding.Success && inputNames.Contains(inputBinding.Groups["input"].Value) &&
+                (!inputBinding.Groups["uri"].Success || HasFixedInputDestination(inputBinding.Groups["uri"].Value))) return;
+            throw Rejected("EventData");
+        }
         if (member == "Property") {
             if (value == "Source" && element.Ancestors().FirstOrDefault(node => node.Name.LocalName == "Style") is { } style &&
                 ((string?)style.Attribute("TargetType") is "local:LauncherMarkupImage" or "{x:Type local:LauncherMarkupImage}")) return;
@@ -167,6 +185,14 @@ internal static class LauncherMarkupPolicy
         throw Rejected("标记扩展");
     }
 
+    private static bool HasFixedInputDestination(string format)
+    {
+        int query = format.IndexOf('?'), slot = format.IndexOf("{0}", StringComparison.Ordinal), fragment = format.IndexOf('#');
+        return query >= 0 && slot > query && (fragment < 0 || slot < fragment) &&
+            Uri.TryCreate(format.Replace("{0}", "input", StringComparison.Ordinal), UriKind.Absolute, out var uri) &&
+            LauncherContentDownload.IsHttps(uri);
+    }
+
     private static bool AllowsTypeName(XElement element, string qualifiedName)
     {
         string[] name = qualifiedName.Split(':', 2);
@@ -180,7 +206,7 @@ internal static class LauncherMarkupPolicy
     internal static bool AllowsRuntimeType(Type type) => type == typeof(string) || type == typeof(TypeExtension) ||
         type == typeof(DropShadowEffect) || type == typeof(BlurEffect) ||
         type == typeof(NullExtension) || type == typeof(StaticResourceExtension) || type == typeof(DynamicResourceExtension) ||
-        type == typeof(TemplateBindingExtension) ||
+        type == typeof(TemplateBindingExtension) || type == typeof(Binding) ||
         type.Assembly == typeof(LauncherMarkupCard).Assembly && type.Namespace == typeof(LauncherMarkupCard).Namespace && LauncherTypes.Contains(type.Name) ||
         (type.Assembly == typeof(FrameworkElement).Assembly || type.Assembly == typeof(UIElement).Assembly || type.Assembly == typeof(DependencyObject).Assembly) &&
             VisualTypes.Contains(type.Name);

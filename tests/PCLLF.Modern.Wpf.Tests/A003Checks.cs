@@ -146,12 +146,15 @@ internal static class A003Checks {
                 Output = () => mods, Items = () => items, Selected = () => selected, SetSelected = value => selected = value,
                 Instance = () => null, AnimationControl = () => 0, ChangeAnimationControl = _ => { },
                 LoaderRun = type => { loaderCalls++; return true; }, NewItem = (entry, isSelected) => new Border { Tag = entry },
+                Entry = row => (FakeMod)row.Tag,
                 BindRowEvents = _ => { }, BindUpdate = (_, _) => { }, SetChecked = (_, _) => { }
             };
             var page = new LegacyModPage<FakeMod, ResourceProjectModelData, ResourceVersionModelData, Border, object, object, Border, ModDependencyImpactItemData>(view, host);
             page.LoadUI(); int serial = page.ListRebuildSerial;
             Check(items.Count == 3 && list.Items.Count == 3 && filters.Length == 5, "Local page must retain its original filters and add duplicate detection.");
-            page.FilterChanged(1); Check(list.Items.Count == 2, "Enabled scope changed.");
+            Border enabledRow = items[mods[0].StorageKey];
+            page.FilterChanged(1);
+            Check(list.Items.Count == 2 && list.Items.Contains(enabledRow), "Enabled scope changed or rebuilt a retained row.");
             page.FilterChanged(2); Check(list.Items.Count == 1, "Disabled scope changed.");
             page.FilterChanged(4); Check(page.Filter == LegacyModFilter.Duplicate && list.Items.Count == 2, "Root-ID duplicate filter missed active/disabled copies.");
             page.FilterChanged(5); Check(page.Filter == LegacyModFilter.All && list.Items.Count == 3, "Unknown filters must fall back to All.");

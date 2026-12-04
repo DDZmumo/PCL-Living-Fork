@@ -56,6 +56,8 @@ namespace PCL
                 RefreshHelp = global::PCL.AuxiliaryPageRuntime.RefreshHelp,
                 NormalizeSetup = new Func<global::System.Int32, global::System.Int32>(ID => (global::System.Int32)global::PCL.ModModpackMode.NormalizeSetupPage((global::PCL.FormMain.PageSubType)(ID))),
                 LauncherSettingsPage = new Func<global::PCLLF.Presentation.Controls.MyPageRightView>(() => global::PCL.ModModpackMode.LauncherSettingsPage()),
+                SystemSection = SystemSection,
+                ResetSystemSection = ID => { if (SystemSection(ID) is global::PCL.PageSetupSystem Page) Page.ResetSection(); },
                 JavaSettingsPage = () => (ModMain.FrmSetupLaunch ??= new PageSetupLaunch()).JavaPage,
                 PageId = ReadId,
                 SetPageId = WriteId,
@@ -75,6 +77,21 @@ namespace PCL
                 About = new global::PCLCS.LegacyAuxiliaryPageSlot() { Read = new Func<global::PCLLF.Presentation.Controls.MyPageRightView>(() => global::PCL.ModMain.FrmOtherAbout), Write = new Action<global::PCLLF.Presentation.Controls.MyPageRightView>(Page => global::PCL.ModMain.FrmOtherAbout = (global::PCL.PageOtherAbout)Page), Create = new Func<global::PCLLF.Presentation.Controls.MyPageRightView>(() => new global::PCL.PageOtherAbout()) },
                 Test = new global::PCLCS.LegacyAuxiliaryPageSlot() { Read = new Func<global::PCLLF.Presentation.Controls.MyPageRightView>(() => global::PCL.ModMain.FrmOtherTest), Write = new Action<global::PCLLF.Presentation.Controls.MyPageRightView>(Page => global::PCL.ModMain.FrmOtherTest = (global::PCL.PageOtherTest)Page), Create = new Func<global::PCLLF.Presentation.Controls.MyPageRightView>(() => new global::PCL.PageOtherTest()) }
             };
+        }
+        // 下载与资源 and 备份与还原 are sections of the launcher settings page, each on its own page instance (a page
+        // cannot replace itself in the page transition); 通用 is the page itself. The modpack page has no sections.
+        private static global::PCL.PageSetupSystem _downloadSettings, _backupSettings;
+        private static global::PCLLF.Presentation.Controls.MyPageRightView SystemSection(global::System.Int32 ID)
+        {
+            var Section = (global::PCL.FormMain.PageSubType)ID;
+            global::PCLLF.Presentation.Controls.MyPageRightView Page = Section switch
+            {
+                global::PCL.FormMain.PageSubType.SetupDownload => _downloadSettings ??= new global::PCL.PageSetupSystem(),
+                global::PCL.FormMain.PageSubType.SetupBackup => _backupSettings ??= new global::PCL.PageSetupSystem(),
+                _ => global::PCL.ModModpackMode.LauncherSettingsPage()
+            };
+            if (Page is global::PCL.PageSetupSystem SystemPage) SystemPage.ShowSection(Section is global::PCL.FormMain.PageSubType.SetupDownload or global::PCL.FormMain.PageSubType.SetupBackup ? Section : global::PCL.FormMain.PageSubType.SetupSystem);
+            return Page;
         }
         private static global::System.Boolean LegacyLinkEnabled()
         {

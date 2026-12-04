@@ -36,6 +36,10 @@ internal static class OriginalClassicFrontendChecks
         CheckMicrosoftCapePreview();
         CheckJavaVendors();
         CheckLaunchSettings();
+        CheckSettingsSections();
+        CheckResourceSortMenus();
+        CheckRetiredHomepagePreset(classic);
+        CheckContentShellRouting();
         CheckRecentWorldSelection(environment.Root);
         CheckHomepageTheme();
         environment.AssertNoForbiddenIo();
@@ -81,6 +85,102 @@ internal static class OriginalClassicFrontendChecks
                 "The classic launch page must retain the cards beside the old skin editor.");
         }
         finally { application.Resources = originalResources; }
+    }
+
+    private static void CheckSettingsSections()
+    {
+        var application = Application.Current;
+        var originalResources = application.Resources;
+        try
+        {
+            application.Resources = new classic::PCL.ClassicApplicationResources();
+            var sidebar = new classic::PCL.PageSetupLeft();
+            var items = (Panel)sidebar.FindName("PanItem");
+            Native.Check(items.Children.OfType<TextBlock>().Select(label => label.Text).SequenceEqual(new[] { "游戏", "资源与存档", "启动器" }),
+                "The classic settings sidebar lost its section headings.");
+            var labels = items.Children.OfType<classic::PCL.MyListItem>().Select(item => item.Title).ToArray();
+            Native.Check(labels.Contains("下载与资源") && labels.Contains("备份与还原") && labels.Contains("通用"),
+                "The classic settings sidebar lost a launcher settings section.");
+
+            var downloads = (FrameworkElement)sidebar.PageGet(classic::PCL.FormMain.PageSubType.SetupDownload);
+            var backups = (FrameworkElement)sidebar.PageGet(classic::PCL.FormMain.PageSubType.SetupBackup);
+            var general = (FrameworkElement)sidebar.PageGet(classic::PCL.FormMain.PageSubType.SetupSystem);
+            Native.Check(new[] { downloads, backups, general }.Distinct().Count() == 3,
+                "Classic navigation reused one visual element across its settings sections.");
+            static bool Shown(FrameworkElement page, string name) =>
+                page.FindName(name) is FrameworkElement { Visibility: Visibility.Visible };
+            Native.Check(Shown(downloads, "CardDownloadSettings") && Shown(downloads, "CardCommunity") && !Shown(downloads, "CardBackupSettings") &&
+                Shown(backups, "CardBackupSettings") && !Shown(backups, "CardDownloadSettings") &&
+                Shown(general, "CardAccessibility") && Shown(general, "CardLauncherSettings") && !Shown(general, "CardCommunity"),
+                "Classic route selection did not expose only its own settings cards.");
+        }
+        finally { application.Resources = originalResources; }
+    }
+
+    private static void CheckResourceSortMenus()
+    {
+        var application = Application.Current;
+        var originalResources = application.Resources;
+        try {
+            application.Resources = new classic::PCL.ClassicApplicationResources();
+            var mods = new classic::PCL.PageInstanceMod();
+            var sidebar = new classic::PCL.PageInstanceLeft();
+            var modEntry = (classic::PCL.MyListItem)sidebar.FindName("ItemMod");
+            Native.Check(mods.FindName("BtnManageRefresh") is null &&
+                modEntry.Buttons.Any(button => Equals(button.Tag, "3") && Equals(button.ToolTip, "刷新")),
+                "Classic mod management must keep its sidebar refresh action without the duplicate toolbar button.");
+            foreach (var (page, time) in new (FrameworkElement Page, string Time)[] {
+                (new classic::PCL.PageInstanceResources(), "最后游玩"),
+                (new classic::PCL.PageInstanceResources(classic::PCL.InstanceResourceKind.ResourcePacks), "添加时间"),
+                (mods, "添加时间")
+            }) {
+                var button = (classic::PCL.MyIconTextButton)page.FindName("BtnSort");
+                var items = button.ContextMenu?.Items.OfType<MenuItem>().ToArray() ?? [];
+                Native.Check(items.Select(item => item.Header).SequenceEqual(new[] {
+                    time + " · 最近在前", time + " · 最早在前", "文件名 · A → Z", "文件名 · Z → A"
+                }), "The classic sort button must show both date and file-name directions.");
+                items[3].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent, items[3]));
+                Native.Check(button.Text == "文件名 · Z→A", "Classic reverse file-name selection did not reach the page controller.");
+                items[1].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent, items[1]));
+                Native.Check(button.Text == time + " · 正序", "Classic time selection did not restore the page's correct sort.");
+            }
+        }
+        finally { application.Resources = originalResources; }
+    }
+
+    private static void CheckRetiredHomepagePreset(Assembly classic)
+    {
+        foreach (var type in new[] { typeof(PCL.LauncherHomepage), classic.GetType("PCL.LauncherHomepage", throwOnError: true)! }) {
+            var current = Native.Call(type, "Preset", null, 0);
+            Native.Check(Equals(Native.Call(type, "Preset", null, 1), current), "A saved Echo Cave selection must resolve to the default homepage preset.");
+            var news = ((string? Content, string? Url))Native.Call(type, "Preset", null, 2)!;
+            Native.Check(news.Url == "https://mcnews.meloong.com", "Retiring the Echo Cave must preserve other saved homepage preset IDs.");
+        }
+    }
+
+    private static void CheckContentShellRouting()
+    {
+        var application = Application.Current;
+        Window? previous = application.MainWindow;
+        var applicationField = Native.Field(typeof(PCL.LauncherShellSession), "_application");
+        object? previousApplication = applicationField.GetValue(null);
+        var window = new Window();
+        bool WorkerUsesClassic() => Task.Run(() => PCL.LauncherEntryPoint.ClassicContentAction is not null)
+            .WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+        try {
+            applicationField.SetValue(null, application);
+            Native.Call(typeof(PCL.LauncherShellSession), "SetMainWindow", null, window);
+            Native.Check(WorkerUsesClassic(),
+                "A custom homepage worker could not resolve the active classic host.");
+            Native.Call(typeof(PCL.LauncherShellSession), "SetMainWindow", null, [null]);
+            Native.Check(!WorkerUsesClassic(),
+                "The previous classic host remained active after main-window replacement.");
+        }
+        finally {
+            Native.Call(typeof(PCL.LauncherShellSession), "SetMainWindow", null, previous);
+            applicationField.SetValue(null, previousApplication);
+            window.Close();
+        }
     }
 
     private sealed record RecentInstance(string VersionPath, string GameFolder);

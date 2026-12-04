@@ -1040,6 +1040,8 @@ internal static class GlassShellChecks
             view.SetState(State(icon, useDarkText: false)); view.SetWallpaper(null!);
             GlassMaterial.SetOpacityMultiplier(view, .85); view.SetDesktopBackdropActive(true); Flush(window);
             var backdrop = Part<GlassSurface>(view, "ApplicationBackdrop");
+            var ambient = (Grid)Native.Get(view, "_ambient")!;
+            Native.Check(ambient.Visibility == Visibility.Collapsed, "Decorative lighting overlaid the active desktop material.");
             Native.Check(GlassMaterial.GetDesktopBackdropEnabled(backdrop) && GlassMaterial.GetDesktopBackdropEnabled(Part<GlassSurface>(view, "NavigationSurface")),
                 "The main surface still blocks the desktop material inherited by its navigation rail.");
             Rect body = Bounds(Part<FrameworkElement>(view, "BodyFrame"), view);
@@ -1092,6 +1094,8 @@ internal static class GlassShellChecks
             }
             view.SetDesktopBackdropActive(false); Flush(window);
             Native.Check(Sample(empty)[3] == 255, "Losing the native backdrop left an unsupported transparent main surface.");
+            Native.Check(SystemParameters.HighContrast || ambient.Visibility == Visibility.Visible,
+                "The solid default background lost its decorative lighting after the desktop material closed.");
             if (GlassMaterial.AllowsTransparency(view)) {
                 GlassMaterial.SetAlphaFallback(view, true);
                 foreach (double level in new[] { 0d, .5, 1d }) {

@@ -1,29 +1,58 @@
 name: 问题反馈
-description: 反馈 PCL Living Fork 的启动、下载、登录或界面问题。
+description: 反馈启动、登录、下载、实例管理、界面或自定义主页中的错误。
+labels: [bug]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        可以先[搜索已有反馈](https://github.com/DDZmumo/PCL-Living-Fork/issues?q=is%3Aissue)。卡顿、滚动失灵或占用异常请选择「性能与卡顿反馈」。
+
   - type: input
     id: version
     attributes:
-      label: 启动器版本
-      placeholder: 请填写 PCL Living Fork 的版本号。
+      label: PCLLF 版本
+      description: 开发版可填写右下角的基线版本和构建时间。启动器打不开时，可填写下载的文件名。
+      placeholder: 例如 1.6.2
     validations:
       required: true
+
+  - type: dropdown
+    id: interface-style
+    attributes:
+      label: 出现问题的界面
+      options:
+        - 现代工作台（新界面）
+        - 经典界面（旧界面）
+        - 切换界面时
+        - 两种界面都能复现
+        - 启动器打不开或暂不确定
+    validations:
+      required: true
+
   - type: textarea
     id: description
     attributes:
       label: 问题描述
-      description: 描述实际表现和预期结果。
+      description: 写明在哪个页面或操作中出错、实际表现和预期结果。有报错时可贴原文。
     validations:
       required: true
+
   - type: textarea
     id: steps
     attributes:
-      label: 重现步骤
-      description: 说明触发问题的操作，以及是否每次都会出现。
+      label: 复现步骤与频率
+      description: 按顺序写出操作，并说明是每次、偶尔还是只遇到一次。
+      placeholder: |
+        1. 打开……
+        2. 点击……
+        3. 出现……（每次 / 偶尔 / 只遇到一次）
     validations:
       required: true
+
   - type: textarea
     id: details
     attributes:
-      label: 日志与环境
-      description: 可附日志、截图、Windows 版本和相关游戏版本；提交前移除密码、令牌及 API Key。
+      label: 相关环境与附件（选填）
+      description: |
+        可按问题填写 Windows 版本、Minecraft 与加载器版本、Java 版本、整合包来源或主页预设名称。
+        可拖入截图、问题当次的 `PCL/LF_log*.txt` 或「导出错误报告」生成的 ZIP。上传前请遮盖私人信息。

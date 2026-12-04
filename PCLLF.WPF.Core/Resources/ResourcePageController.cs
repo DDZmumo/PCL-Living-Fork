@@ -129,12 +129,13 @@ public sealed partial class ResourcePageController<TInstance, TEntry, TOnline>
             TEntry old = Host.OnlineEntry(Online[key]);
             if (current.ModifiedUtc != old.ModifiedUtc || current.Length != old.Length) Online.Remove(key);
         }
-        View.BtnOpenFolder.ToolTip = folder;
+        View.BtnOpenFolder.ToolTip = View.ToolbarWrapsContent ? "打开文件夹\n" + folder : folder;
         View.SetSearchHint("搜索" + Title + (Host.UpdatesSupported(Kind) ? "名称 / 描述 / 标签" : "名称 / 文件信息"));
         bool schematic = Kind == 4, needsLoader = NeedsSchematicLoader;
         View.BtnDownload.Text = schematic ? (needsLoader ? "先安装加载器" : "下载投影 Mod") : "下载新" + Title;
         View.BtnHintDownload.Text = needsLoader ? "先安装 Mod 加载器" : View.BtnDownload.Text;
         View.BtnDownload.ToolTip = schematic ? (needsLoader ? "当前版本尚未安装 Mod 加载器，点击前往此版本的修改页面。" : "前往 Mod 下载页面搜索 Litematica（投影），使用当前游戏版本及加载器筛选。") : null;
+        if (View.ToolbarWrapsContent && View.BtnDownload.ToolTip is null) View.BtnDownload.ToolTip = View.BtnDownload.Text;
         View.BtnHintDownload.ToolTip = View.BtnDownload.ToolTip;
         View.BtnDownload.Visibility = needsLoader || ((Host.UpdatesSupported(Kind) || schematic) && !Host.ModpackEnabled()) ? Visibility.Visible : Visibility.Collapsed;
         if (!View.ToolbarWrapsContent) View.PanManageButtons.ColumnDefinitions[2].SharedSizeGroup = View.BtnDownload.Visibility == Visibility.Visible ? "Button" : null;

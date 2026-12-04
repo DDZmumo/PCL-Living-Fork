@@ -114,6 +114,7 @@ internal static class SchematicPreviewChecks
             var entries = InstanceResourceStore.Scan(folder, folder, InstanceResourceKind.Schematics, default);
             controller.ShowResources(folder, folder, entries);
             var row = view.PanList.Children.OfType<GlassLocalResourceRow>().Single();
+            ResourceSortChecks.CheckCompactLayout(page, view, view.PanList);
             Native.Call(typeof(GlassLocalResourceRow), "ShowActions", row);
             var tools = (StackPanel)Native.Get(row, "_tools")!;
             var button = tools.Children.OfType<Button>().Single(item => Equals(item.ToolTip, "3D 预览"));

@@ -177,7 +177,7 @@ internal static class JavaLocalManagementChecks {
         return bin;
     }
 
-    private static void Junction(string alias, string target) {
+    internal static void Junction(string alias, string target) {
         foreach (string path in new[] { alias, target }) Native.Check(path.IndexOfAny(['"', '%', '!', '\r', '\n', '\0']) < 0,
             "Unsafe junction fixture path.");
         var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe")) {

@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Data;
@@ -25,6 +26,9 @@ internal static class GlassPageLayout
 {
     internal enum Mode { None, Cards, Settings }
     internal enum CardRole { Content, SettingsSection, Expander, Toolbar, Java }
+
+    internal const double CompactResourceRowHeight = 44;
+    internal static readonly Thickness CompactResourceRowPadding = new(8, 2, 8, 2);
 
     // Measured in DIPs. These are the distinct surfaces used by ProjectCard, Toolbar and JavaPlate.
     internal static void SetCardFrame(GlassSurface surface, CardRole role)
@@ -57,6 +61,25 @@ internal static class GlassPageLayout
         button.Height = button.MinHeight = 34;
         button.FontSize = 13.5;
         button.SetValue(DoneProperty, true);
+    }
+
+    internal static void ConfigureResourceToolbarAction(Button button, string icon)
+    {
+        SizeToolbarAction(button);
+        button.Padding = new Thickness(6, 0, 6, 0);
+        button.Margin = new Thickness(3, 0, 3, 0);
+        button.Tag = icon;
+        button.SetBinding(AutomationProperties.NameProperty, new Binding(nameof(ContentControl.Content)) { Source = button });
+        button.ToolTip = button.Content;
+        button.SetResourceReference(ContentControl.ContentTemplateProperty, "GlassResourceCommandLabel");
+        bool compact = false;
+        button.SizeChanged += (_, args) =>
+        {
+            bool useIcon = args.NewSize.Width < 76;
+            if (useIcon == compact) return;
+            compact = useIcon;
+            button.SetResourceReference(ContentControl.ContentTemplateProperty, compact ? "GlassResourceCommandIcon" : "GlassResourceCommandLabel");
+        };
     }
 
     internal static void PreserveRowSize(Grid grid) => grid.SetValue(DoneProperty, true);
@@ -136,8 +159,13 @@ internal static class GlassPageLayout
         column.SetValue(ColumnProperty, true);
         column.HorizontalAlignment = HorizontalAlignment.Left;
         column.MaxWidth = ColumnWidth;
-        // Keep the 12 DIP scrollbar lane when an Auto scrollbar is collapsed.
-        void Fit() => column.Width = host.ActualWidth > 12 ? Math.Min(ColumnWidth, host.ActualWidth - 12) : double.NaN;
+        // Keep the scrollbar lane even when it is collapsed. The shared scroll template also insets its viewport by Padding.
+        void Fit()
+        {
+            double inset = 12;
+            if (host is ScrollViewer scroll) inset += scroll.Padding.Left + scroll.Padding.Right;
+            column.Width = host.ActualWidth > inset ? Math.Min(ColumnWidth, host.ActualWidth - inset) : double.NaN;
+        }
         host.SizeChanged += (_, args) => { if (args.WidthChanged) Fit(); };
         Fit();
     }

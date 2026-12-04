@@ -248,6 +248,8 @@ internal sealed class GlassPageResources {
     internal static GlassSurface FormPlate(UIElement child) => Card(child, GlassPageLayout.CardRole.Java);
 
     private (bool HighContrast, bool Dark, bool Material, double Density, Color? Accent, Color? OnAccent)? _lastPalette;
+    // The slight tint of the rail's colour the shell gives the body's panels over a wallpaper (GlassPanelTintBrush).
+    private (Color Tone, double Share) _lastPanelTint;
     private bool _blendPalette;
 
     internal static Color DefaultAccent(bool dark) => dark ? Color.FromRgb(230, 230, 230) : Color.FromRgb(43, 43, 43);
@@ -304,7 +306,10 @@ internal sealed class GlassPageResources {
         Color? accentColor = ThemeTransition.PaletteTarget(root.TryFindResource("GlassAccentBrush") as Brush);
         Color? onAccentColor = ThemeTransition.PaletteTarget(root.TryFindResource("GlassAccentTextBrush") as Brush);
         var paletteKey = (false, dark, material, density, accentColor, onAccentColor);
-        if (_lastPalette == paletteKey) return;
+        var panelTint = root.TryFindResource("GlassPanelTintBrush") is SolidColorBrush { Opacity: > 0 } tintBrush
+            ? (tintBrush.Color, Math.Clamp(tintBrush.Opacity, 0, 1)) : (default(Color), 0d);
+        if (_lastPalette == paletteKey && _lastPanelTint == panelTint) return;
+        _lastPanelTint = panelTint;
         _blendPalette = _lastPalette is { HighContrast: false } old && old.Dark != dark &&
             root.IsLoaded && root.IsVisible && ThemeTransition.CanBlendPalette;
         _lastPalette = paletteKey;
@@ -313,6 +318,14 @@ internal sealed class GlassPageResources {
         // A touch lighter than the shell's main surface so cards and setting groups read as separate panes even on the
         // default (non-wallpaper) background, where both sit on the same dark acrylic.
         Color fill = dark ? Color.FromRgb(60, 60, 60) : Color.FromRgb(250, 250, 251);
+        // Over a wallpaper the cards take the shell's slight panel tint (a share of the rail's colour).
+        if (panelTint.Item2 > 0)
+        {
+            Color tone = panelTint.Item1;
+            double share = panelTint.Item2;
+            fill = Color.FromRgb((byte)Math.Round(fill.R + (tone.R - fill.R) * share), (byte)Math.Round(fill.G + (tone.G - fill.G) * share),
+                (byte)Math.Round(fill.B + (tone.B - fill.B) * share));
+        }
         // The shell owns frost. These ordinary borders reveal that layer rather than
         // repainting an almost-opaque card; density is applied once, never to text.
         // Over a frosted wallpaper the card still needs enough body for text to read comfortably.

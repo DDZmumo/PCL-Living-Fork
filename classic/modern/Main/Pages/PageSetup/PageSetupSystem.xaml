@@ -7,7 +7,7 @@
     PanScroll="PanBack">
     <local:MyScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" x:Name="PanBack">
         <StackPanel x:Name="PanMain" Margin="25,10">
-            <local:MyCard Margin="0,15" Title="下载">
+            <local:MyCard x:Name="CardDownloadSettings" Margin="0,15" Title="下载">
                 <StackPanel Margin="25,37,25,15">
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -112,7 +112,7 @@
                     <local:MyButton x:Name="BtnBackupStorageOpen" Text="打开文件夹" Width="140" Height="35" Margin="0,12,0,0" HorizontalAlignment="Left" Click="BtnBackupStorageOpen_Click" />
                 </StackPanel>
             </local:MyCard>
-            <local:MyCard Margin="0,0,0,15" Title="社区资源">
+            <local:MyCard x:Name="CardCommunity" Margin="0,0,0,15" Title="社区资源">
                 <StackPanel Margin="25,37,25,12">
                     <local:MyCheckBox x:Name="CheckModDownloadDependencies" Text="下载 Mod 时检查并提示必需前置" local:SettingService.Key="ToolDownloadModDependencies" Margin="0,0,0,14" ToolTip="下载前显示缺失前置及兼容版本，确认后一起安装。关闭后仅下载选中的 Mod；启动前依赖检查使用独立设置。" />
                     <Grid>
@@ -152,7 +152,7 @@
                     </Grid>
                 </StackPanel>
             </local:MyCard>
-            <local:MyCard Margin="0,0,0,15" Title="辅助功能">
+            <local:MyCard x:Name="CardAccessibility" Margin="0,0,0,15" Title="辅助功能">
                 <Grid Margin="25,40,25,17">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
@@ -162,7 +162,7 @@
                     <local:MyCheckBox Text="自动设置为中文" Grid.Column="1" x:Name="CheckHelpChinese" local:SettingService.Key="ToolHelpChinese" />
                 </Grid>
             </local:MyCard>
-            <local:MyCard Margin="0,0,0,15" Title="启动器">
+            <local:MyCard x:Name="CardLauncherSettings" Margin="0,0,0,15" Title="启动器">
                 <Grid Margin="25,40,25,20">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" SharedSizeGroup="Name"/><ColumnDefinition Width="1*"/></Grid.ColumnDefinitions>
                     <Grid.RowDefinitions><RowDefinition Height="28"/><RowDefinition Height="9"/><RowDefinition Height="28"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>

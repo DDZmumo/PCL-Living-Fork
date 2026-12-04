@@ -28,6 +28,8 @@ internal static class MmcDownloadChecks {
             ModpackUpdateCleanup.VerifyIsolatedChild();
             retained = new(environment);
             Success(retained); Console.WriteLine("DIAG MMC HTTP success complete");
+            BoundedDownloadBuffers(retained); Console.WriteLine("PASS bounded native file merge and unknown-length transfer");
+            TransferCloseFailure(retained); Console.WriteLine("PASS native staging close failure releases its network slot and target");
             TransferCancel(retained); Console.WriteLine("DIAG MMC transfer cancellation complete");
             CopyCancel(retained); Console.WriteLine("DIAG MMC existing-file copy cancellation complete");
             MergeCancel(retained); Console.WriteLine("DIAG MMC merge cancellation complete");
@@ -55,17 +57,62 @@ internal static class MmcDownloadChecks {
     }
 
     private static void Success(Scope scope) {
-        using ManualResetEventSlim first = new(), second = new(), release = new();
+        using ManualResetEventSlim first = new(), second = new(), releaseFirst = new(), releaseSecond = new();
         byte[] a = Encoding.UTF8.GetBytes("first controlled Main transfer"), b = Encoding.UTF8.GetBytes("second controlled Main transfer");
-        scope.Server.Add("/first", a, first, release); scope.Server.Add("/second", b, second, release);
+        scope.Server.Add("/first", a, first, releaseFirst); scope.Server.Add("/second", b, second, releaseSecond);
         var files = new[] { scope.File("/first", "first.bin", a), scope.File("/second", "second.bin", b) }.ToImmutableArray();
         int loaders = 0; ModNet.LoaderDownload? actual = null;
         Task run = MmcDownloads.RunBatchAsync(files, onLoaderCreated: loader => { Interlocked.Increment(ref loaders); actual = loader; });
         scope.Until(() => first.IsSet && second.IsSet, "both HTTP requests in the one native batch");
         Native.Check(loaders == 1 && actual!.Files.Count == 2 && actual.GetType().Assembly == Native.Main, "MMC batch was split into serial/fake loaders.");
-        release.Set(); scope.Complete(run);
+        releaseFirst.Set();
+        scope.Until(() => !ModNet.NetManager.AllFiles.ContainsKey(files[0].LocalPath), "finished file retires while the second download is blocked");
+        Native.Check(ModNet.NetManager.FileRemain == 1 && ModNet.NetManager.AllFiles.ContainsKey(files[1].LocalPath), "Active file was lost while retiring its finished sibling.");
+        releaseSecond.Set(); scope.Complete(run);
         Native.Check(File.ReadAllBytes(files[0].LocalPath).SequenceEqual(a) && File.ReadAllBytes(files[1].LocalPath).SequenceEqual(b), "Actual Main HTTP bytes differ.");
         scope.NoWriters(actual!);
+        Native.Check(files.All(file => Native.Field(file.GetType().BaseType!, "Cache").GetValue(file) is null),
+            "Completed small downloads still retain a managed content buffer.");
+        scope.Until(() => !ModNet.NetManager.Tasks.Contains(actual!), "download statistics release a settled loader");
+    }
+
+    private static void BoundedDownloadBuffers(Scope scope) {
+        const int segmentBytes = 8 * 1024 * 1024;
+        var source = new byte[segmentBytes];
+        source[0] = 0x12;
+        source[^1] = 0x34;
+        using ManualResetEventSlim entered = new(), release = new();
+        scope.Server.Add("/without-length", source, entered, release, unknownLength: true);
+        var unknown = scope.File("/without-length", "without-length.bin", source, maximum: segmentBytes);
+        Task download = MmcDownloads.RunBatchAsync([unknown]);
+        scope.Until(() => entered.IsSet, "unknown-length response received");
+        release.Set();
+        scope.Complete(download);
+        var actual = File.ReadAllBytes(unknown.LocalPath);
+        Native.Check(actual.AsSpan().SequenceEqual(source), "Unknown-length response was truncated or changed.");
+        Native.Check(unknown.Threads.Temp is { } temporary && !File.Exists(temporary),
+            "Unknown-length downloads must stream into a temporary file and remove it after publication.");
+
+        var merged = scope.File("/without-length", "bounded-merge.bin", source, maximum: segmentBytes * 2, omitSizeAndHash: true);
+        string part0 = Path.Combine(scope.Root, "merge-data-0.tmp"), part1 = Path.Combine(scope.Root, "merge-data-1.tmp");
+        File.WriteAllBytes(part0, source);
+        source[0] = 0x56;
+        File.WriteAllBytes(part1, source);
+        var tail = new ModNet.NetThread { Task = merged, Temp = part1, DownloadStart = segmentBytes, DownloadDone = segmentBytes };
+        var head = new ModNet.NetThread { Task = merged, Temp = part0, DownloadDone = segmentBytes, NextThread = tail };
+        merged.Threads = head;
+        merged.FileSize = merged.DownloadDone = segmentBytes * 2;
+        merged.State = ModNet.NetState.Downloading;
+        var merge = Native.Method(merged.GetType().BaseType!, "Merge");
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        merge.Invoke(merged, [head]);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Native.Check(allocated < segmentBytes / 2, $"Native merge allocated {allocated} bytes for {segmentBytes * 2} bytes of staged data.");
+        var result = File.ReadAllBytes(merged.LocalPath);
+        Native.Check(merged.State == ModNet.NetState.Finished && result.Length == segmentBytes * 2 &&
+            result[0] == 0x12 && result[segmentBytes - 1] == 0x34 &&
+            result[segmentBytes] == 0x56 && result[^1] == 0x34 && !File.Exists(part0) && !File.Exists(part1),
+            "Native bounded merge changed bytes, ordering or temporary-file cleanup.");
     }
 
     private static void TransferCancel(Scope scope) {
@@ -77,11 +124,52 @@ internal static class MmcDownloadChecks {
         token.Cancel();
         Native.Check(!run.IsCompleted && file.ActiveIoProducerCount > 0, "Canceled state was mistaken for transfer completion.");
         scope.Until(() => loader!.State == ModBase.LoadState.Canceled, "cancel owner becomes terminal");
+        Native.Check(ModNet.NetManager.AllFiles.TryGetValue(file.LocalPath, out var registered) && ReferenceEquals(registered, file),
+            "Cancellation released a target while its previous transfer was still draining.");
         bool restartRefused = false;
         try { loader!.Start(new[] { scope.File("/transfer-cancel", "must-not-start-before-drain.bin", bytes) }, true); }
         catch (InvalidOperationException) { restartRefused = true; }
         Native.Check(restartRefused, "A fresh operation reused an owner whose previous file writers were still active.");
         release.Set(); scope.Canceled(run); scope.NoWriters(loader!);
+    }
+
+    private static void TransferCloseFailure(Scope scope) {
+        using ManualResetEventSlim entered = new(), release = new();
+        byte[] bytes = [4, 12, 32];
+        const string route = "/write-close-error";
+        scope.Server.Add(route, bytes, entered, release, unknownLength: true);
+        var file = new CloseFailureFile(scope.Server.Url(route), Path.Combine(scope.Root, "write-close-error.bin"));
+        Native.Field(typeof(ModNet.NetFile), "AllowCredentialHeaders").SetValue(file, false);
+        var loader = new ModNet.LoaderDownload("controlled staging close failure", new[] { file });
+        scope.Complete(Task.Run(() => loader.Start()));
+        scope.Until(() => entered.IsSet, "close failure transfer starts");
+        scope.Capture(file);
+        release.Set();
+        scope.Until(() => loader.State == ModBase.LoadState.Failed, "staging stream close error fails the loader");
+        scope.Complete(MmcDownloads.DrainAsync(loader));
+        scope.NoWriters(loader);
+        Native.Check(file.Ex.Any(error => error.ToString().Contains("injected staging close failure", StringComparison.Ordinal)) &&
+            !File.Exists(file.LocalPath) && file.StagedPath is not null && !File.Exists(file.StagedPath) &&
+            ModNet.NetTaskThreadCount == 0 && ModNet.NetManager.FileRemain == 0, "Closing the staging stream leaked bytes, its file, or the network slot.");
+        var next = scope.File(route, "write-close-error.bin", bytes);
+        scope.Complete(MmcDownloads.RunBatchAsync([next]));
+        Native.Check(File.ReadAllBytes(next.LocalPath).SequenceEqual(bytes), "A fresh writer could not reuse the failed staging target.");
+    }
+
+    private sealed class CloseFailureFile(string url, string path) : ModNet.NetFile([url], path) {
+        internal string? StagedPath;
+        protected override Stream OpenTransferFile(string path) {
+            StagedPath = path;
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            return new CloseFailureStream(path);
+        }
+    }
+
+    private sealed class CloseFailureStream(string path) : FileStream(path, FileMode.CreateNew, FileAccess.Write) {
+        protected override void Dispose(bool disposing) {
+            base.Dispose(disposing);
+            if (disposing) throw new IOException("injected staging close failure");
+        }
     }
 
     private static void CopyCancel(Scope scope) {

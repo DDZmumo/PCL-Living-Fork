@@ -83,7 +83,7 @@ public static class MmcLaunchJava {
         foreach (string folder in folders) {
             token.ThrowIfCancellationRequested();
             try {
-                Probed actual = await ProbeAsync(folder, token).ConfigureAwait(false);
+                Probed actual = await ProbeAsync(folder, preference.InstanceFolderOnly ? instanceRoot : null, token).ConfigureAwait(false);
                 if (minimumVersion is not null && (actual.Java.Version is null || actual.Java.Version < minimumVersion)) {
                     if (preference.Force) Fail("MMC_JAVA_PREFERENCE_INCOMPATIBLE", "强制 Java 不满足认证或宿主要求的完整版本约束。");
                     continue;
@@ -126,8 +126,26 @@ public static class MmcLaunchJava {
         return null!;
     }
 
-    private static async Task<Probed> ProbeAsync(string folder, CancellationToken token) {
-        var java = new Java(BinFolder(folder)); // fresh object: never trust/overwrite catalogue cache
+    private static async Task<Probed> ProbeAsync(string folder, string? requiredRoot, CancellationToken token) {
+        string Resolve(string path) {
+            string resolved = MmcSessions.ResolveSelectedJavaExecutable(path);
+            if (requiredRoot is not null && !Within(resolved, requiredRoot))
+                Fail("MMC_JAVA_IMAGE", "候选 Java 的实际位置不在当前实例目录内。");
+            return resolved;
+        }
+        string executable = Resolve(Path.Combine(BinFolder(folder), "java.exe"));
+        string? redirectedVersion = null;
+        if (IsOracleJavaRedirector(executable)) {
+            // Oracle's launcher stub owns a different PID than its JVM. Bind the JVM's executable for session tracking.
+            var redirected = Properties(await CleanProbeAsync(executable, token).ConfigureAwait(false));
+            if (!redirected.TryGetValue("java.home", out string? home) || !Path.IsPathFullyQualified(home) ||
+                !redirected.TryGetValue("java.version", out redirectedVersion))
+                Fail("MMC_JAVA_PROBE", "Oracle Java 中转程序未报告有效的运行时目录和版本。");
+            executable = Resolve(Path.Combine(home!, "bin", "java.exe"));
+            if (IsOracleJavaRedirector(executable))
+                Fail("MMC_JAVA_IMAGE", "Oracle Java 运行时目录仍指向中转程序，无法绑定实际游戏进程。");
+        }
+        var java = new Java(Path.GetDirectoryName(executable)!); // fresh object: never trust/overwrite catalogue cache
         Image before = await ImageAsync(java.JavaExePath, token).ConfigureAwait(false);
         string? output = null;
         bool usable = await java.CheckAsync(token, async (file, cancellation) => output = await CleanProbeAsync(file, cancellation).ConfigureAwait(false)).ConfigureAwait(false);
@@ -135,6 +153,8 @@ public static class MmcLaunchJava {
         if (before != after) Fail("MMC_JAVA_IMAGE", "Java 入口在实际检查期间发生变化，请重试选择。");
         if (!usable || java.Version is null || output is null) Fail("MMC_JAVA_PROBE", "候选 Java 未通过当前机器的实际运行检查。");
         var properties = Properties(output);
+        if (redirectedVersion is not null && properties.GetValueOrDefault("java.version") != redirectedVersion)
+            Fail("MMC_JAVA_IMAGE", "Oracle Java 中转程序报告的版本与实际运行时不一致。");
         if (!properties.TryGetValue("os.arch", out string? architecture) || NormalizeArchitecture(architecture) != before.Architecture ||
             !properties.TryGetValue("sun.arch.data.model", out string? model) || model != before.Bitness.ToString(CultureInfo.InvariantCulture) ||
             !properties.TryGetValue("java.specification.version", out string? specification) || ParseMajor(specification) != java.Version.Major)
@@ -143,6 +163,11 @@ public static class MmcLaunchJava {
             before.Bitness.ToString(CultureInfo.InvariantCulture), before.Machine.ToString("x4", CultureInfo.InvariantCulture), before.OptionalMagic.ToString("x4", CultureInfo.InvariantCulture), java.Version.ToString() }
             .Concat(ProbeArguments).Concat(IdentityProperties.SelectMany(key => new[] { key, properties.GetValueOrDefault(key) })));
         return new(java, new(java.JavaExePath, before.Sha256, identity, java.Version.Major, before.Architecture, before.Bitness));
+    }
+    private static bool IsOracleJavaRedirector(string executable) {
+        var version = FileVersionInfo.GetVersionInfo(executable);
+        return string.Equals(version.OriginalFilename, "shimconsole.exe", StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(version.CompanyName, "Oracle Corporation", StringComparison.OrdinalIgnoreCase);
     }
     private static async Task<string> CleanProbeAsync(string executable, CancellationToken token) {
         ProcessStartInfo start = new(executable) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,

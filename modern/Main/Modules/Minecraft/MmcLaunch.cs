@@ -343,7 +343,7 @@ public static class MmcLaunch {
                     ? MmcSessions.ObserveExecutable(MmcSessions.ResolveExecutablePath(startInfo.FileName, startInfo.WorkingDirectory))
                     : null;
                 session = MmcSessions.Launch(admission.Lease, new(prepared.Definition.InstanceId, prepared.Definition.Generation, runtime.RuntimeInputFingerprint,
-                    MmcSessions.ObserveExecutable(java.Java.JavaExePath), MmcSessions.ObserveExecutable(Environment.ProcessPath!), startInfo, prepared.Paths.GameRootLeaf) {
+                    MmcSessions.ObserveExecutable(java.RuntimeJava.ExecutablePath), MmcSessions.ObserveExecutable(Environment.ProcessPath!), startInfo, prepared.Paths.GameRootLeaf) {
                         SessionId = sessionId, RuntimeBinding = runtime.RuntimeBinding, RuntimeAuthority = runtimeAuthority,
                         IsWrapperManaged = wrapperManaged, WrapperIdentity = wrapperIdentity, NonceArgumentIndex = nonceArgumentIndex
                     }, () => {

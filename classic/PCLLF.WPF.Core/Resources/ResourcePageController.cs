@@ -149,13 +149,15 @@ public sealed partial class ResourcePageController<TInstance, TEntry, TOnline>
     }
     public void SearchChanged() => RenderList();
     public void SortChanged(int value) {
-        if (value < 0 || value > 4 || value >= 3 && Kind != 0) throw new ArgumentOutOfRangeException(nameof(value));
+        if (value < 0 || value > 6 || (value is 3 or 4) && Kind != 0) throw new ArgumentOutOfRangeException(nameof(value));
         if (SortMode == value) return;
         SortMode = value;
         RenderList();
     }
     private List<TEntry> SortVisible(List<TEntry> visible) {
         if (SortMode == 0) return visible;
+        if (SortMode is 5 or 6)
+            return LocalResourceSort.ByName(visible, SortMode == 5, entry => entry.Name ?? "", entry => entry.FullPath ?? "").ToList();
         bool newestFirst = SortMode == 1 || SortMode == 3;
         return LocalResourceSort.ByTime(visible, newestFirst,
             entry => SortMode >= 3 ? entry.LastPlayedUtc : entry.CreatedUtc > DateTime.FromFileTimeUtc(0) ? entry.CreatedUtc : (DateTime?)null,

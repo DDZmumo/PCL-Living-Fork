@@ -226,6 +226,7 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         View.CloseRequested += OnClose;
         View.DragRequested += OnDrag;
         View.RegionsChanged += OnRegionsChanged;
+        View.WorkspaceSurface.MouseWheel += OnWorkspaceGutterWheel;
         View.SplashFinished += (_, _) => OnStartupInterfaceShown();
         View.FarewellOverlayFade += OnFarewellOverlayFade;
         // From the splash's first frame the blur is shown through its shapes (each carries its own fade).
@@ -380,6 +381,12 @@ internal sealed partial class GlassShellIntegration : IDisposable {
             if (_owner.GlassPreviewState is not null) View.SetState(_owner.GlassPreviewState());
             else if (_runtime is not null) { _runtime.UseDarkText = !darkTheme; _runtime.Refresh(); }
             RefreshWallpaper(forcePreferences);
+            // A new wallpaper or rail colour changes the slight tint of the body's panels: the pages repaint like on a
+            // theme change.
+            if (View.PanelTintRevision != _panelTintRevision) {
+                _panelTintRevision = View.PanelTintRevision;
+                paletteChanged = true;
+            }
             RefreshNavigation();
             bool pageChanged = ShowDirectPage((_owner.PageCurrent.Page, _owner.PageCurrentSub));
             RefreshHeaderVisibility();
@@ -580,6 +587,22 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         ActiveBackToTopScroll is { } scroll ? scroll.IsVisible && scroll.VerticalOffset > 1 : null;
 
     internal void TryScrollProjectedPageToTop() => ActiveBackToTopScroll?.ScrollToTop();
+
+    private void OnWorkspaceGutterWheel(object sender, MouseWheelEventArgs args)
+    {
+        if (!ReferenceEquals(args.OriginalSource, sender) || Keyboard.Modifiers != ModifierKeys.None ||
+            ActiveBackToTopScroll is not { IsVisible: true, ScrollableHeight: > 0 } scroll ||
+            !View.WorkspaceSurface.IsAncestorOf(scroll)) return;
+        var wheel = new MouseWheelEventArgs(args.MouseDevice, args.Timestamp, args.Delta) {
+            RoutedEvent = UIElement.PreviewMouseWheelEvent
+        };
+        scroll.RaiseEvent(wheel);
+        if (!wheel.Handled) {
+            wheel.RoutedEvent = UIElement.MouseWheelEvent;
+            scroll.RaiseEvent(wheel);
+        }
+        args.Handled = wheel.Handled;
+    }
 
     internal UIElement ResizeGrip(int index) => _resizeParts[index];
 
@@ -934,6 +957,7 @@ internal sealed partial class GlassShellIntegration : IDisposable {
 
     private PCLLF.Wpf.Motion.SpringMotion? _backdropPresence;
     private bool _revealQueued;
+    private int _panelTintRevision;
 
     // ---------- Performance mode ----------
 
@@ -1003,7 +1027,7 @@ internal sealed partial class GlassShellIntegration : IDisposable {
 
     private void UpdateWorkArea()
     {
-        if (_disposed || !CanRenderWindow || _owner.GlassPreviewState is not null ||
+        if (_disposed || _windowResizing || !CanRenderWindow || _owner.GlassPreviewState is not null ||
             !WindowResizer.TryGetMonitorLayout(_owner, out Rect work, out Rect bounds) || work == _lastWorkArea) return;
         _lastWorkArea = work;
         var (minimum, allowance) = FitWorkArea(_preferredMinimum, work.Size);
@@ -1154,6 +1178,8 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         UpdateVideoWallpaperActivity();
         GlassMaterial.SetDeferWallpaperBlur(_root, resizing);
         if (!resizing) {
+            // Apply a different monitor's work area once, after the pointer releases the grip.
+            QueueWorkAreaCheck();
             _nextWallpaperRefresh = 0;
             _owner.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() => {
                 if (_disposed || _windowResizing) return;
@@ -1458,6 +1484,7 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         View.MinimizeRequested -= OnMinimize; View.CloseRequested -= OnClose;
         View.DragRequested -= OnDrag;
         View.RegionsChanged -= OnRegionsChanged;
+        View.WorkspaceSurface.MouseWheel -= OnWorkspaceGutterWheel;
         _owner.StateChanged -= OnWindowStateChanged;
         _owner.IsVisibleChanged -= OnWindowVisibilityChanged;
         _owner.LocationChanged -= OnWindowLocationChanged;

@@ -68,17 +68,61 @@ public partial class PageSetupSystem : GlassWorkspacePage
         finally { _bindingMode = false; }
     }
 
+    // ---------- Sections ----------
+    // The workbench's settings show this page as three entries, each with its own groups:
+    // 下载与资源 (下载, 社区资源), 备份与还原 (世界备份与环境还原点) and 通用 (辅助功能, 启动器, 调试选项).
+    // Without a section (the modpack mode's layout) every group shows.
+    private FormMain.PageSubType? _section;
+
+    private FrameworkElement[] SectionGroups(FormMain.PageSubType? section) => section switch {
+        FormMain.PageSubType.SetupDownload => new FrameworkElement[] { GroupDownload, GroupCommunity },
+        FormMain.PageSubType.SetupBackup => new FrameworkElement[] { CardBackupSettings },
+        FormMain.PageSubType.SetupSystem => new FrameworkElement[] { GroupAccessibility, GroupLauncher, CardDebug },
+        _ => new FrameworkElement[] { GroupDownload, CardBackupSettings, GroupCommunity, GroupAccessibility, GroupLauncher, CardDebug }
+    };
+
+    /// <summary>Shows only the groups of <paramref name="section"/> (SetupDownload, SetupBackup or SetupSystem).</summary>
+    internal void ShowSection(FormMain.PageSubType section)
+    {
+        if (_section == section) return;
+        _section = section;
+        FrameworkElement[] shown = SectionGroups(section);
+        bool first = true;
+        foreach (FrameworkElement group in SectionGroups(null))
+        {
+            bool visible = Array.IndexOf(shown, group) >= 0;
+            group.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+            if (!visible) continue;
+            // The first group keeps the page's top spacing.
+            group.Margin = new Thickness(group.Margin.Left, first ? 15 : 0, group.Margin.Right, group.Margin.Bottom);
+            first = false;
+        }
+    }
+
+    private string SectionName => _section switch {
+        FormMain.PageSubType.SetupDownload => "下载与资源",
+        FormMain.PageSubType.SetupBackup => "备份与还原",
+        FormMain.PageSubType.SetupSystem => "通用",
+        _ => "启动器"
+    };
+
+    /// <summary>Resets the settings of the groups shown (all of them without a section).</summary>
     public void Reset()
     {
+        string name = SectionName;
         try
         {
-            Settings.Reset("LaunchWorldBackupKeepAll");
-            Settings.Reset("LaunchEnvironmentHistoryAutoCleanup");
-            SettingService.ResetSettings(this);
-            Logger.Info("已初始化启动器页设置");
-            ModMain.Hint("已初始化启动器页设置！", ModMain.HintType.Green);
+            FrameworkElement[] groups = SectionGroups(_section);
+            if (Array.IndexOf(groups, CardBackupSettings) >= 0)
+            {
+                Settings.Reset("LaunchWorldBackupKeepAll");
+                Settings.Reset("LaunchEnvironmentHistoryAutoCleanup");
+            }
+            foreach (FrameworkElement group in groups) SettingService.ResetSettings(group);
+            Logger.Info($"已初始化{name}设置");
+            ModMain.Hint($"已初始化{name}设置！", ModMain.HintType.Green);
         }
-        catch (Exception error) { Logger.Error(error, "初始化启动器页设置失败", LogBehavior.Alert); }
+        catch (Exception error) { Logger.Error(error, $"初始化{name}设置失败", LogBehavior.Alert); }
         Reload();
     }
 

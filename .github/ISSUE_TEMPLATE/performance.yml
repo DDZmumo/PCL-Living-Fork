@@ -1,0 +1,56 @@
+name: 性能与卡顿反馈
+description: 反馈启动慢、下载时滚动失灵、窗口掉帧或内存、CPU、GPU 占用异常。
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: PCLLF 版本
+      description: 开发版可填写右下角的基线版本和构建时间。
+      placeholder: 例如 1.6.2
+    validations:
+      required: true
+
+  - type: dropdown
+    id: interface-style
+    attributes:
+      label: 出现问题的界面
+      options:
+        - 现代工作台（新界面）
+        - 经典界面（旧界面）
+        - 切换界面时
+        - 两种界面都能复现
+        - 启动器打不开或暂不确定
+    validations:
+      required: true
+
+  - type: dropdown
+    id: scenario
+    attributes:
+      label: 出现问题的场景
+      multiple: true
+      options:
+        - 启动器启动或空闲
+        - 下载或安装游戏、Java、模组及整合包
+        - 启动 Minecraft
+        - 滚动列表、切页或调整窗口
+        - 使用壁纸、动态壁纸或磨砂效果
+        - 其他或暂不确定
+    validations:
+      required: true
+
+  - type: textarea
+    id: symptoms
+    attributes:
+      label: 问题经过与恢复情况
+      description: 写出触发操作、卡顿或占用异常持续多久，以及任务结束或重开启动器后是否恢复。
+      placeholder: 例如开始下载整合包后滚轮和滚动条都失灵，取消下载约 5 秒后恢复。
+    validations:
+      required: true
+
+  - type: textarea
+    id: evidence
+    attributes:
+      label: 电脑配置与附件（选填）
+      description: |
+        可填写 Windows 版本和硬件配置，或附任务管理器中空闲、触发后及恢复时的占用截图、录屏或当次日志。上传前请遮盖私人信息。

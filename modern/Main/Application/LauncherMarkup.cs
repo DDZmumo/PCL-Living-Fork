@@ -8,6 +8,7 @@ using System.Linq;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Xml;
 using System.Xml.Linq;
 using System.Text.RegularExpressions;
@@ -26,6 +27,7 @@ internal static class LauncherMarkup
         ["MyHint"] = nameof(LauncherMarkupNotice), ["MyListItem"] = nameof(LauncherMarkupListItem),
         ["MyLoading"] = nameof(LauncherMarkupLoading),
         ["MyButton"] = nameof(LauncherMarkupButton), ["MyTextButton"] = nameof(LauncherMarkupTextButton),
+        ["MyTextBox"] = nameof(LauncherMarkupTextBox),
         ["MyIconButton"] = nameof(LauncherMarkupButton), ["MyIconTextButton"] = nameof(LauncherMarkupIconTextButton),
         ["MyExtraTextButton"] = nameof(LauncherMarkupButton)
     };
@@ -34,7 +36,6 @@ internal static class LauncherMarkup
             ["MyCheckBox"] = ("CheckBox", "GlassPresentationCheckBox"),
             ["MyRadioBox"] = ("RadioButton", "GlassPresentationRadioBox"),
             ["MyRadioButton"] = ("RadioButton", "GlassPresentationRadioButton"),
-            ["MyTextBox"] = ("TextBox", "GlassPresentationTextBox"),
             ["MyComboBox"] = ("ComboBox", "GlassPresentationComboBox"),
             ["MyComboBoxItem"] = ("ComboBoxItem", null),
             ["MySlider"] = ("Slider", "GlassPresentationSlider"),
@@ -182,9 +183,15 @@ internal static class LauncherMarkup
 
     private static void AttachCommands(DependencyObject element)
     {
-        if (element is ButtonBase button && element is not LauncherMarkupButton &&
-            (CustomEventService.GetEventType(button) != CustomEvent.EventType.None || CustomEventService.GetEvents(button).Any()))
-            button.Click += (_, _) => button.RaiseCustomEvent();
+        if (element is LauncherMarkupTextBox or (ButtonBase and not LauncherMarkupButton) &&
+            (CustomEventService.GetEventType(element) != CustomEvent.EventType.None || CustomEventService.GetEvents(element).Any())) {
+            if (element is ButtonBase button) button.Click += (_, _) => button.RaiseCustomEvent();
+            else if (element is LauncherMarkupTextBox input) input.KeyUp += (_, args) => {
+                if (args.Key != Key.Enter || input.AcceptsReturn) return;
+                args.Handled = true;
+                input.RaiseCustomEvent();
+            };
+        }
         foreach (DependencyObject child in LogicalTreeHelper.GetChildren(element).OfType<DependencyObject>()) AttachCommands(child);
     }
 }
