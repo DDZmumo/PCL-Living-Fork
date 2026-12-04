@@ -336,7 +336,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
             ImageSource avatar = state.AccountAvatar;
             AccountAvatarImage.Source = avatar;
             AccountFallbackGlyph.Visibility = avatar is null ? Visibility.Visible : Visibility.Collapsed;
-            ShowHomeIdentity(accountName, method, avatar, state.IsLaunching); StateApplied?.Invoke();
+            ShowHomeIdentity(accountName, method, avatar, state.IsLaunching);
 
             InstanceImage.Source = state.InstanceIcon ?? GetFallbackInstanceIcon();
             InstanceImage.Visibility = Visibility.Visible;
@@ -1181,6 +1181,8 @@ public partial class GlassLauncherView : UserControl, IDisposable
         bool systemWallpaper = !performance && _systemWallpaper is not null;
         bool alphaFallback = !performance && GlassMaterial.GetAlphaFallback(ShellRoot) && GlassMaterial.AllowsTransparency(ShellRoot);
         bool translucent = wallpaper || desktop || systemWallpaper || alphaFallback;
+        // Extra painted layers belong to the solid default background. Glass needs its original alpha and foreground contrast.
+        RefreshAmbient(!translucent && !performance && !highContrast, !darkText);
         // Colourless blur only (no tint), and never on the launch page, which has no page title.
         PageTitleBacking.Visibility = wallpaper && !performance && !_state.IsHome ? Visibility.Visible : Visibility.Collapsed;
         bool controlsFrost = translucent && !highContrast && WindowControlsChrome.IsTransparencyActive;

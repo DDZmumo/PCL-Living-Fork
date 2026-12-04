@@ -28,11 +28,15 @@ public partial class GlassLauncherView
     private Image? _brandMark;
     private Ellipse? _ambientLight;
     private Border? _ambientShade;
+    private Border? _sidebarSheen;
+    private Ellipse? _instanceGlow;
+    private bool _ambientVisible;
+    private bool? _ambientDark;
 
     private void InitializeAmbient()
     {
         // ---------- The body's backdrop (behind every pane, only without a wallpaper) ----------
-        _ambient = new Grid { ClipToBounds = true, IsHitTestVisible = false };
+        _ambient = new Grid { ClipToBounds = true, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
         // Diffuse light from the upper right, as if the window were lit from there.
         _ambientLight = new Ellipse {
             Width = 1100, Height = 820, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
@@ -61,40 +65,33 @@ public partial class GlassLauncherView
         catch (Exception error) when (error is System.IO.IOException or InvalidOperationException or NotSupportedException) { _brandMark = null; }
         // Right after the wallpaper viewport: over the plain backdrop, under the panes.
         BodyBackdropLayer.Children.Insert(Math.Min(2, BodyBackdropLayer.Children.Count), _ambient);
-        System.ComponentModel.DependencyPropertyDescriptor.FromProperty(Image.SourceProperty, typeof(Image))
-            .AddValueChanged(WallpaperImage, (_, _) => RefreshAmbient());
-
         // ---------- Depth in the sidebar card (behind its content) ----------
-        var sheen = new Border { IsHitTestVisible = false, Opacity = .06, Margin = new Thickness(-12, 0, -12, 0),
+        _sidebarSheen = new Border { IsHitTestVisible = false, Visibility = Visibility.Collapsed, Opacity = .06, Margin = new Thickness(-12, 0, -12, 0),
             OpacityMask = new LinearGradientBrush(Colors.Black, Colors.Transparent, 90) { EndPoint = new Point(0, .38) } };
-        sheen.SetResourceReference(Border.BackgroundProperty, "GlassTextBrush");
-        var glow = new Ellipse { IsHitTestVisible = false, Width = 260, Height = 260, Opacity = .07,
+        _sidebarSheen.SetResourceReference(Border.BackgroundProperty, "GlassTextBrush");
+        _instanceGlow = new Ellipse { IsHitTestVisible = false, Visibility = Visibility.Collapsed, Width = 260, Height = 260, Opacity = .07,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 0, 90),
             OpacityMask = new RadialGradientBrush(Colors.Black, Colors.Transparent) };
-        glow.SetResourceReference(Shape.FillProperty, "GlassTextBrush");
+        _instanceGlow.SetResourceReference(Shape.FillProperty, "GlassTextBrush");
         int rows = Math.Max(1, SecondaryContent.RowDefinitions.Count);
-        Grid.SetRowSpan(sheen, rows);
-        Grid.SetRow(glow, Math.Min(1, rows - 1));
-        SecondaryContent.Children.Insert(0, glow);
-        SecondaryContent.Children.Insert(0, sheen);
-        // The glow belongs to the home page; the strengths follow light and dark.
-        StateApplied += () =>
-        {
-            glow.Visibility = _state.IsHome ? Visibility.Visible : Visibility.Collapsed;
-            RefreshAmbient();
-        };
-        RefreshAmbient();
+        Grid.SetRowSpan(_sidebarSheen, rows);
+        Grid.SetRow(_instanceGlow, Math.Min(1, rows - 1));
+        SecondaryContent.Children.Insert(0, _instanceGlow);
+        SecondaryContent.Children.Insert(0, _sidebarSheen);
     }
 
-    private event Action? StateApplied;
-    private bool? _ambientDark;
-
-    private void RefreshAmbient()
+    private void RefreshAmbient(bool visible, bool dark)
     {
-        if (_ambient is null) return;
-        _ambient.Visibility = WallpaperImage.Source is null ? Visibility.Visible : Visibility.Collapsed;
-        bool dark = !_state.UseDarkText;
-        if (_ambientDark == dark) return;
+        if (_ambient is null || _sidebarSheen is null || _instanceGlow is null) return;
+        _instanceGlow.Visibility = visible && _state.IsHome ? Visibility.Visible : Visibility.Collapsed;
+        if (_ambientVisible == visible && (!visible || _ambientDark == dark)) return;
+        _ambientVisible = visible;
+        _ambient.Visibility = _sidebarSheen.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        if (!visible)
+        {
+            SecondarySurface.SetResourceReference(Border.BorderBrushProperty, "GlassOutlineBrush");
+            return;
+        }
         _ambientDark = dark;
         // Light reads more on dark and shade more on light, so each is weighted for its theme.
         _ambientLight!.Opacity = dark ? .05 : .03;
