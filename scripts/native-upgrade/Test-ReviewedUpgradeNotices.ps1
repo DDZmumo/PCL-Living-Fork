@@ -56,14 +56,15 @@ $secondWpfPreviewHighlights='- 修复资源中心和收藏的中文输入，搜�
 $thirdWpfPreviewHighlights='- 新增可选陶瓦联机，支持创建房间和通过房间码加入'+$nl+'- 修复部分外置登录启动被取消的问题，改善游戏进程识别'+$nl+'- 优化实例资源列表滚动和页面切换，修正联机按钮字色'+$nl+'- Windows x64 预发布版需 .NET 10 Desktop Runtime'
 $preview4Highlights='- 新增 Java 管理和下载页，支持更多发行版及 32 位 Java'+$nl+'- 修复首次启动的中文与个人设置，让游戏内修改保留在当前实例'+$nl+'- 优化资源分页、动态壁纸、启动等待和滑轨拖动，压缩更新下载包'+$nl+'- Windows x64 预发布版需 .NET 10 Desktop Runtime'
 $version160Highlights='- 新版 WPF 工作台正式上线，支持深浅外观、动态壁纸与背景音乐'+$nl+'- 改进资源排序和收藏备注，新增带贴图的 3D 投影预览'+$nl+'- 完善 Java 管理、可选陶瓦联机和自定义主页兼容'+$nl+'- Windows x64 正式版需 .NET 10 Desktop Runtime'
-$latestHighlights='- 经典界面与现代工作台可即时切换，首次从经典界面切换时可跟随界面导览'+$nl+'- 优化工作台磨砂、壁纸性能与侧栏配色'+$nl+'- 改进资源搜索与筛选，保护整合包原有依赖和模组键位'+$nl+'- Windows x64 正式版需 .NET 10 Desktop Runtime'
+$version161Highlights='- 经典界面与现代工作台可即时切换，首次从经典界面切换时可跟随界面导览'+$nl+'- 优化工作台磨砂、壁纸性能与侧栏配色'+$nl+'- 改进资源搜索与筛选，保护整合包原有依赖和模组键位'+$nl+'- Windows x64 正式版需 .NET 10 Desktop Runtime'
+$latestHighlights='- 新旧界面新增设置分类，现代工作台的实例资源列表更紧凑'+$nl+'- 降低下载内存开销，修复部分 MMC 整合包的 Java 启动问题'+$nl+'- 修复新闻主页手动刷新时的跨线程错误'+$nl+'- Windows x64 正式版需 .NET 10 Desktop Runtime'
 $repository=Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $sourceSummary=[regex]::Match([IO.File]::ReadAllText((Join-Path $repository 'presentation/Window/LegacyMainWindowLifecycle.cs')),'private const string ForkReleaseHighlights = "([^"\r\n]*)";')
 $reviewSummary=[regex]::Match([IO.File]::ReadAllText((Join-Path $repository 'scripts/native-smoke/interaction/ReviewedInformationNotice.cs')),'private const string LatestHighlights = "([^"\r\n]*)";')
 Assert-Value $true {$sourceSummary.Success -and [regex]::Unescape($sourceSummary.Groups[1].Value) -ceq $latestHighlights} 'current product summary matches the reviewed body'
 Assert-Value $true {$reviewSummary.Success -and [regex]::Unescape($reviewSummary.Groups[1].Value) -ceq $latestHighlights} 'interaction policy matches the reviewed current body'
-foreach($version in @('dev_edition','1.4.0-pre-4','1.4.0','1.4.1','1.4.2-pre-1','1.4.3','1.5.0','1.5.1','1.6.0-pre-1','1.6.0-pre-2','1.6.0-pre-3','1.6.0-pre-4','1.6.0','1.6.1')){
- $highlights=if($version -cin @('dev_edition','1.6.1')){$latestHighlights}elseif($version -ceq '1.6.0'){$version160Highlights}elseif($version -ceq '1.6.0-pre-4'){$preview4Highlights}elseif($version -ceq '1.6.0-pre-3'){$thirdWpfPreviewHighlights}elseif($version -ceq '1.6.0-pre-2'){$secondWpfPreviewHighlights}elseif($version -ceq '1.6.0-pre-1'){$firstWpfPreviewHighlights}elseif($version -ceq '1.5.1'){$version151Highlights}elseif($version -ceq '1.5.0'){$version150Highlights}elseif($version -ceq '1.4.3'){$releaseHighlights}elseif($version -ceq '1.4.2-pre-1'){$newHighlights}elseif($version -ceq '1.4.0-pre-4'){$legacyHighlights}elseif($version -ceq '1.4.0'){$previousHighlights}else{$currentHighlights}
+foreach($version in @('dev_edition','1.4.0-pre-4','1.4.0','1.4.1','1.4.2-pre-1','1.4.3','1.5.0','1.5.1','1.6.0-pre-1','1.6.0-pre-2','1.6.0-pre-3','1.6.0-pre-4','1.6.0','1.6.1','1.6.2')){
+ $highlights=if($version -cin @('dev_edition','1.6.2')){$latestHighlights}elseif($version -ceq '1.6.1'){$version161Highlights}elseif($version -ceq '1.6.0'){$version160Highlights}elseif($version -ceq '1.6.0-pre-4'){$preview4Highlights}elseif($version -ceq '1.6.0-pre-3'){$thirdWpfPreviewHighlights}elseif($version -ceq '1.6.0-pre-2'){$secondWpfPreviewHighlights}elseif($version -ceq '1.6.0-pre-1'){$firstWpfPreviewHighlights}elseif($version -ceq '1.5.1'){$version151Highlights}elseif($version -ceq '1.5.0'){$version150Highlights}elseif($version -ceq '1.4.3'){$releaseHighlights}elseif($version -ceq '1.4.2-pre-1'){$newHighlights}elseif($version -ceq '1.4.0-pre-4'){$legacyHighlights}elseif($version -ceq '1.4.0'){$previousHighlights}else{$currentHighlights}
  $script:nativeProof=[pscustomobject]@{versionBaseName=$version;displayName='PCL Living Fork';buildType=50;startupNoticeStyle='plain';startupNoticeSource='local';startupNoticeTitle=('PCL Living Fork '+$version+' 版本说明')}
  $script:newNotice='PCL Living Fork '+$version+' 版本说明'
  if((& $titleExpression $nativeProof) -cne $newNotice){throw 'Actual native title assignment ignored plain metadata.'};$count++
@@ -113,6 +114,7 @@ foreach($route in @(
  @{Version='1.6.0-pre-4';Style='markdown-suppress';Source='local';Local='以下为当前版本的本地简述。'},
  @{Version='1.6.0';Style='markdown-suppress';Source='published-or-local';Local='以下为当前版本的本地简述。'},
  @{Version='1.6.1';Style='markdown-suppress';Source='published-or-local';Local='以下为当前版本的本地简述。'},
+ @{Version='1.6.2';Style='markdown-suppress';Source='published-or-local';Local='以下为当前版本的本地简述。'},
  @{Version='1.5.1';Style='markdown-suppress';Source='published-or-local';Local='以下为当前版本的本地简述。'},
  @{Version='1.5.1';Style='markdown';Source='published-or-local';Local='暂未读取到当前版本的完整发布说明，以下为本地简述。'},
  @{Version='1.5.0';Style='markdown-suppress';Source='published-or-local';Local='以下为当前版本的本地简述。'},

@@ -13,7 +13,7 @@
 [![QQ 交流群](https://img.shields.io/badge/QQ%20%E4%BA%A4%E6%B5%81%E7%BE%A4-%E7%82%B9%E5%87%BB%E5%8A%A0%E5%85%A5-12B7F5?style=flat-square&logo=tencentqq&logoColor=white)](https://qm.qq.com/q/MX1RivlHeE)
 
 [下载最新正式版](https://github.com/DDZmumo/PCL-Living-Fork/releases/latest) ·
-[上一正式版 1.6.0](https://github.com/DDZmumo/PCL-Living-Fork/releases/tag/v1.6.0) ·
+[上一正式版 1.6.1](https://github.com/DDZmumo/PCL-Living-Fork/releases/tag/v1.6.1) ·
 [CNB 国内镜像](https://cnb.cool/ddzmumo/PCL-Living-Fork/-/releases) ·
 [历史版本](https://github.com/DDZmumo/PCL-Living-Fork/releases) ·
 [问题反馈](https://github.com/DDZmumo/PCL-Living-Fork/issues) ·
@@ -21,7 +21,7 @@
 
 </div>
 
-**1.6.1** 支持在经典界面与现代工作台间即时切换，改进资源下载、整合包保护与工作台性能。运行环境为 Windows x64 和 .NET 10 Desktop Runtime。[1.6.1 更新说明](https://github.com/DDZmumo/PCL-Living-Fork/releases/tag/v1.6.1)
+**1.6.2** 整理了新旧界面的设置分类和实例资源列表，并修复了新闻主页刷新、部分 Oracle Java 安装下的 MMC 整合包启动及下载缓存问题。运行环境为 Windows x64 和 .NET 10 Desktop Runtime。[1.6.2 更新说明](https://github.com/DDZmumo/PCL-Living-Fork/releases/tag/v1.6.2)
 
 ---
 
