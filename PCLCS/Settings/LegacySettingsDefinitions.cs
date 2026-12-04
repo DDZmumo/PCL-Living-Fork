@@ -161,6 +161,7 @@ public static class LegacySettingsDefinitions {
         Add("ToolDownloadMod", 2, LegacySettingSource.Registry);
         Add("ToolDownloadModDependencies", true);
         Add("ToolDownloadResourcePageSize", 15);
+        Add("ToolLocalModPageSize", 30);
         Add("ToolModLocalNameStyle", 0, LegacySettingSource.Registry);
         Add("ToolLauncherUpdateIgnoredTag", "", LegacySettingSource.Registry);
         Add("ToolLauncherUpdateAutoCheck", true);
@@ -217,6 +218,7 @@ public static class LegacySettingsDefinitions {
         Add("UiHiddenPageOther", false);
         Add("UiHiddenFunctionSelect", false);
         Add("UiHiddenFunctionModUpdate", false);
+        Add("UiShowModUpdateBanner", true);
         Add("UiHiddenFunctionInstanceModify", false);
         Add("UiHiddenFunctionHidden", false);
         Add("UiHiddenSetupLaunch", false);

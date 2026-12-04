@@ -22,10 +22,11 @@ namespace PCL
         public List<string> SelectedMods;
         public static List<string> UpdatingInstanceModFolders = new List<string>();
         private readonly NativePage Native;
+        internal const string PageSizeSetting = "ToolLocalModPageSize";
         private ScrollViewer _rowsScroll;
-        private GlassLocalModRow _selectionTail;
         private FormMain _keyOwner;
         private string _displayedFolder;
+        private List<LocalResourceFile> _displayedMods;
         private sealed record ListPosition(string Folder, string FileKey, double Top, double Offset);
         private ListPosition _detailsPosition;
         private bool _returningFromDetails;
@@ -43,6 +44,23 @@ namespace PCL
             this.SelectedMods = new List<string>();
             Native = new NativePage(CreateView(), LocalModPageRuntime.CreateHost(this)) { SortOrder = LocalResourceSortOrder.AddedNewest };
             InitializeComponent();
+            GlassPageLayout.ConfigureResourceToolbarAction(BtnManageOpen, ModBase.Logo.IconButtonOpen);
+            GlassPageLayout.ConfigureResourceToolbarAction(BtnManageInstall, ResourceBrowserCatalog.InstallIcon);
+            GlassPageLayout.ConfigureResourceToolbarAction(BtnManageDownload, ModBase.Logo.IconButtonArrowDown);
+            GlassPageLayout.ConfigureResourceToolbarAction(BtnManageSelectAll, ModBase.Logo.IconButtonCheck);
+            GlassPageLayout.ConfigureResourceToolbarAction(BtnManageIndex, ModBase.Logo.IconButtonRefresh);
+            SetIndexCaption((string)BtnManageIndex.Content);
+            ToolTipService.SetShowOnDisabled(BtnManageIndex, true);
+            var pager = new GlassPagination(Theme, () => Native.GoToPage(0), () => Native.MovePage(-1), () => Native.MovePage(1), size =>
+            {
+                Settings.Set(PageSizeSetting, size);
+                Native.ResizePage(size);
+            });
+            ModPager.Content = pager;
+            int savedPageSize = Settings.Get<int>(PageSizeSetting);
+            if (LauncherResourceBrowser.PageSizes.Contains(savedPageSize)) Native.ResizePage(savedPageSize);
+            pager.SelectSize(Native.PageSize);
+            Native.PageChanged += (page, total) => pager.UpdateNavigation(page - 1, page > 1, page < total, total > 1);
             CardSelect.SetBackdropSource(PanAllBack);
             BtnSelectUpdate = CardSelect.AddCommand(new Button { Content = "更新", Name = "BtnSelectUpdate" }, GlassSelectionDock.UpdateIcon);
             BtnSelectEnable = CardSelect.AddCommand(new Button { Content = "启用", Name = "BtnSelectEnable" }, GlassSelectionDock.EnableIcon);
@@ -51,7 +69,7 @@ namespace PCL
             BtnSelectCancel = CardSelect.AddCommand(new Button { Content = "取消选择", Name = "BtnSelectCancel" }, GlassSelectionDock.CancelIcon, dismiss: true);
             GlassPageLayout.AttachSearch(SearchBox, "搜索 Mod 名称 / 描述 / 标签", SearchRun);
             // Available updates get their own call to action at the top of the list, not just a filter count.
-            _updateBanner = new GlassUpdateBanner(UpdateAllMods, () => BtnFilterCanUpdate.IsChecked = true);
+            _updateBanner = new GlassUpdateBanner(UpdateAllMods, () => BtnFilterCanUpdate.IsChecked = true, DismissUpdateBanner);
             PanMain.Children.Add(_updateBanner);
             System.ComponentModel.DependencyPropertyDescriptor.FromProperty(System.Windows.Controls.ContentControl.ContentProperty, typeof(RadioButton))
                 .AddValueChanged(BtnFilterCanUpdate, (_, _) => RefreshUpdateBanner());
@@ -79,10 +97,18 @@ namespace PCL
             foreach (RadioButton filter in PanFilter.Children)
                 filter.Checked += (_, _) => ChangeFilter(filter, true);
             CardSelect.SizeChanged += (_, _) => RefreshSelectionTail();
-            PanList.SizeChanged += (_, _) => RefreshSelectionTail();
+            RowsScroll.SizeChanged += (_, _) => RefreshSelectionTail();
             Loaded += (_, _) => PageOther_Loaded();
             Unloaded += (_, _) => LeavePage();
             PreviewMouseLeftButtonUp += (_, _) => _rangeStart = -1;
+        }
+
+        private void SetIndexCaption(string caption)
+        {
+            BtnManageIndex.Content = caption;
+            BtnManageIndex.ToolTip = caption == "更新依赖索引"
+                ? caption + "\n重新读取模组及平台依赖声明，并保存到依赖树索引。"
+                : caption;
         }
 
         private void ToggleSort()
@@ -123,13 +149,18 @@ namespace PCL
                 Search = new Func<string>(() => this.SearchBox.Text),
                 SetSearch = new Action<string>(Value => this.SearchBox.Text = Value),
                 SetSelectionText = new Action<string>(Value => this.CardSelect.Status.Text = Value),
-                ScrollHome = new Action(() => _rowsScroll?.ScrollToTop()),
+                ScrollHome = () =>
+                {
+                    if (_rowsScroll is not { } scroll) return;
+                    PCLLF.Wpf.Motion.SmoothScroll.Stop(scroll);
+                    scroll.ScrollToTop();
+                },
                 FocusBack = new Action(() => this.PanBack.Focus()),
                 Filters = ReadFilterViews,
                 EnableDisable = new Action<bool>(Value => this.BtnSelectDisable.IsEnabled = Value),
                 EnableEnable = new Action<bool>(Value => this.BtnSelectEnable.IsEnabled = Value),
                 EnableUpdate = new Action<bool>(Value => this.BtnSelectUpdate.IsEnabled = Value),
-                EnableIndex = Value => this.BtnManageIndex.IsEnabled = Value, IndexText = Value => this.BtnManageIndex.Content = Value,
+                EnableIndex = Value => this.BtnManageIndex.IsEnabled = Value, IndexText = SetIndexCaption,
                 SetEmptyTitle = Value => this.LabEmptyTitle.Text = Value, SetEmptyHint = Value => this.LabEmptyHint.Text = Value,
                 SelectionBar = RefreshNativeSelectionBar
             };
@@ -158,23 +189,14 @@ namespace PCL
 
         private void RefreshSelectionTail()
         {
-            // Keep the card and its virtualized viewport in place. Scroll past the dock at the final row.
-            var last = CardSelect.IsHitTestVisible && PanList.Items.Count > 0 ? PanList.Items[^1] as GlassLocalModRow : null;
-            if (!ReferenceEquals(_selectionTail, last)) {
-                if (_selectionTail is not null) _selectionTail.Margin = new Thickness();
-                _selectionTail = last;
-            }
-            if (last is not null && _rowsScroll is { } scroll)
-                last.Margin = new Thickness(0, 0, 0, CardSelect.ScrollClearance(scroll));
+            SelectionClearance.Height = CardSelect.ScrollClearance(RowsScroll);
         }
 
         internal void InitializeNativeLoader()
         {
-            PanList.ApplyTemplate();
-            var scroll = (ScrollViewer)PanList.Template.FindName("RowsScroll", PanList);
-            if (!ReferenceEquals(_rowsScroll, scroll)) {
-                _rowsScroll = scroll;
-                AttachScroll(scroll, fadeEdges: false);
+            if (_rowsScroll is null) {
+                _rowsScroll = RowsScroll;
+                AttachScroll(RowsScroll, fadeEdges: false);
                 RefreshSelectionTail();
             }
         }
@@ -228,13 +250,11 @@ namespace PCL
             if (_rowsScroll is not { } scroll) return;
             PCLLF.Wpf.Motion.SmoothScroll.Stop(scroll);
             _detailsPosition = new(_displayedFolder, null, 0, scroll.VerticalOffset);
-            if (scroll.Content is not ItemsPresenter presenter || VisualTreeHelper.GetChildrenCount(presenter) == 0 ||
-                VisualTreeHelper.GetChild(presenter, 0) is not VirtualizingStackPanel panel ||
-                scroll.Template.FindName("PART_ScrollContentPresenter", scroll) is not FrameworkElement viewport) return;
-            foreach (FrameworkElement child in panel.Children) {
-                if (!child.IsVisible || PanList.ItemContainerGenerator.ItemFromContainer(child) is not GlassLocalModRow row) continue;
-                double top = child.TranslatePoint(new Point(), viewport).Y;
-                if (top >= viewport.ActualHeight || top + child.ActualHeight <= 0) continue;
+            if (scroll.Template.FindName("PART_ScrollContentPresenter", scroll) is not FrameworkElement viewport) return;
+            foreach (GlassLocalModRow row in PanList.Items) {
+                if (!row.IsVisible) continue;
+                double top = row.TranslatePoint(new Point(), viewport).Y;
+                if (top >= viewport.ActualHeight || top + row.ActualHeight <= 0) continue;
                 _detailsPosition = new(_displayedFolder, row.Entry.StorageKey, top, scroll.VerticalOffset);
                 break;
             }
@@ -243,31 +263,17 @@ namespace PCL
         private void RestoreDetailsPosition(ListPosition saved)
         {
             if (_rowsScroll is not { } scroll || !string.Equals(saved.Folder, _displayedFolder, StringComparison.OrdinalIgnoreCase)) return;
+            if (saved.FileKey is not null && !ModItems.ContainsKey(saved.FileKey))
+                Native.ShowPageContaining(saved.FileKey);
             scroll.UpdateLayout();
             if (saved.FileKey is null || !ModItems.TryGetValue(saved.FileKey, out var row) ||
-                scroll.Content is not ItemsPresenter presenter || VisualTreeHelper.GetChildrenCount(presenter) == 0 ||
-                VisualTreeHelper.GetChild(presenter, 0) is not VirtualizingStackPanel panel ||
+                !row.IsVisible ||
                 scroll.Template.FindName("PART_ScrollContentPresenter", scroll) is not FrameworkElement viewport) {
                 scroll.ScrollToVerticalOffset(saved.Offset);
                 return;
             }
-            int index = PanList.Items.IndexOf(row);
-            if (index < 0) { scroll.ScrollToVerticalOffset(saved.Offset); return; }
-            if (PanList.ItemContainerGenerator.ContainerFromIndex(index) is null) {
-                panel.BringIndexIntoViewPublic(index);
-                scroll.UpdateLayout();
-            }
-            // Realizing wrapped rows can refine the virtual panel's estimated extent on the first correction.
-            for (int pass = 0; pass < 3; pass++) {
-                if (PanList.ItemContainerGenerator.ContainerFromIndex(index) is not FrameworkElement container) {
-                    scroll.ScrollToVerticalOffset(saved.Offset);
-                    break;
-                }
-                double delta = container.TranslatePoint(new Point(), viewport).Y - saved.Top;
-                if (Math.Abs(delta) < .5) break;
-                scroll.ScrollToVerticalOffset(scroll.VerticalOffset + delta);
-                scroll.UpdateLayout();
-            }
+            double delta = row.TranslatePoint(new Point(), viewport).Y - saved.Top;
+            scroll.ScrollToVerticalOffset(scroll.VerticalOffset + delta);
         }
 
         private void LeavePage()
@@ -292,14 +298,16 @@ namespace PCL
             var loader = LocalResourceLoaders.LocalResourceLoader;
             string folder = System.IO.Path.Combine(instance.PathIndie, "mods");
             bool belongs = !string.IsNullOrWhiteSpace(loader.Input) && PathUtils.IsSame(loader.Input, folder);
+            bool sameFolder = PathUtils.IsSame(_displayedFolder, folder);
             bool reading = !belongs || loader.State == ModBase.LoadState.Loading;
             bool failed = belongs && loader.State == ModBase.LoadState.Failed;
-            PanAllBack.Visibility = reading || failed ? Visibility.Collapsed : Visibility.Visible;
-            PanLoad.Visibility = reading || failed ? Visibility.Visible : Visibility.Collapsed;
-            Load.IsActive = reading && IsLoaded;
-            Load.Visibility = reading ? Visibility.Visible : Visibility.Collapsed;
+            bool showLoading = reading && !(belongs && sameFolder && _displayedMods is { Count: > 0 });
+            PanAllBack.Visibility = showLoading || failed ? Visibility.Collapsed : Visibility.Visible;
+            PanLoad.Visibility = showLoading || failed ? Visibility.Visible : Visibility.Collapsed;
+            Load.IsActive = showLoading && IsLoaded;
+            Load.Visibility = showLoading ? Visibility.Visible : Visibility.Collapsed;
             BtnRetry.Visibility = failed ? Visibility.Visible : Visibility.Collapsed;
-            if (reading && IsLoaded) {
+            if (showLoading && IsLoaded) {
                 RefreshLoadingCaption();
                 _loadingProgress.Start();
             } else {
@@ -307,10 +315,15 @@ namespace PCL
                 LabLoad.Text = failed ? "读取模组失败，请重试。" : _loadingCaption;
             }
             if (!belongs || loader.State != ModBase.LoadState.Finished) return;
-            if (forceRefresh || !string.Equals(_displayedFolder, folder, StringComparison.OrdinalIgnoreCase)) {
+            if (forceRefresh || !sameFolder || !ReferenceEquals(_displayedMods, loader.Output)) {
                 _displayedFolder = folder;
-                LoadUIFromLoaderOutput();
+                _displayedMods = loader.Output;
+                double offset = sameFolder ? _rowsScroll?.VerticalOffset ?? 0 : 0;
+                if (sameFolder) Native.RefreshFromOutput();
+                else Native.LoadUI();
+                if (offset > 0 && !_returningFromDetails) _rowsScroll?.ScrollToVerticalOffset(offset);
             } else Native.RefreshUI();
+            RefreshUpdateBanner();
             if (_returningFromDetails && _detailsPosition is { } position) {
                 _returningFromDetails = false;
                 Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() => {
@@ -341,12 +354,7 @@ namespace PCL
             Native.ReloadModList(ForceReload);
         }
 
-        private void RefreshSelf()
-        {
-            Refresh();
-        }
-
-        void IRefreshable.Refresh() => RefreshSelf();
+        void IRefreshable.Refresh() => RefreshModFiles();
         public static void Refresh()
         {
             NativePage.Refresh(LocalModPageRuntime.CreateHost(null));
@@ -367,11 +375,6 @@ namespace PCL
             return Native.RunLoader((int)Type);
         }
 
-        private void LoadUIFromLoaderOutput()
-        {
-            Native.LoadUI();
-        }
-
         private void McModContent(GlassLocalModRow sender, EventArgs e)
         {
             Native.ItemContent(sender);
@@ -385,20 +388,35 @@ namespace PCL
 
         private GlassUpdateBanner _updateBanner;
 
-        private System.Collections.Generic.List<LocalResourceFile> UpdatableMods() =>
-            (global::PCL.LocalResourceLoaders.LocalResourceLoader.Output ?? new System.Collections.Generic.List<LocalResourceFile>())
-                .Where(mod => mod.HasUpdate).ToList();
+        private IEnumerable<LocalResourceFile> UpdatableMods() =>
+            LocalResourceLoaders.LocalResourceLoader.Output?.Where(mod => mod.HasUpdate) ?? Enumerable.Empty<LocalResourceFile>();
 
         private void RefreshUpdateBanner()
         {
             if (_updateBanner is null) return;
             bool reviewing = BtnFilterCanUpdate.IsChecked == true;
-            _updateBanner.Show(reviewing || LauncherInstanceContext.Instance is null ? 0 : UpdatableMods().Count, " Mod ");
+            _updateBanner.Show(reviewing || !Settings.Get<bool>("UiShowModUpdateBanner") || LauncherInstanceContext.Instance is null
+                ? 0 : UpdatableMods().Count(), " Mod ");
+        }
+
+        private void DismissUpdateBanner()
+        {
+            Settings.Set("UiShowModUpdateBanner", false);
+            RefreshUpdateBanner();
+        }
+
+        private void RefreshModFiles()
+        {
+            if (LauncherInstanceContext.Instance is not { } instance) return;
+            var loader = LocalResourceLoaders.LocalResourceLoader;
+            if (loader.State == ModBase.LoadState.Loading && PathUtils.IsSame(loader.Input, System.IO.Path.Combine(instance.PathIndie, "mods")))
+                return;
+            LoaderRun(ModLoader.LoaderFolderRunType.ForceRun);
         }
 
         private void UpdateAllMods()
         {
-            var mods = UpdatableMods();
+            var mods = UpdatableMods().ToList();
             if (mods.Count == 0) return;
             if (ModMain.MyMsgBox($"要更新全部 {mods.Count} 个可更新的 Mod 吗？", "全部更新", "更新", "取消") != 1) return;
             UpdateMods(mods);

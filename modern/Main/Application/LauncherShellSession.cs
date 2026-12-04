@@ -16,8 +16,16 @@ internal static class LauncherShellSession
     private static ResourceDictionary _modernResources;
     private static ResourceDictionary _classicResources;
     private static bool _switching;
+    private static volatile bool _usesClassic;
 
-    internal static bool UsesClassic => _application?.MainWindow is { } window && window is not FormMain;
+    // Authored homepage actions can select their host from a worker thread.
+    internal static bool UsesClassic => _usesClassic;
+
+    private static void SetMainWindow(Window window)
+    {
+        _application.MainWindow = window;
+        _usesClassic = window is not null and not FormMain;
+    }
 
     internal static void Start(Application app)
     {
@@ -31,7 +39,7 @@ internal static class LauncherShellSession
         bool classicMode = Settings.Get<int>("UiShellStyle") == 0;
         if (!classicMode) ModAnimation.AniControlEnabled++;
         var window = CreateWindow(classicMode, switching: false);
-        app.MainWindow = window;
+        SetMainWindow(window);
         window.Show();
         OnboardingBackend.RecordShellOpened(classicMode);
         if (classicMode) {
@@ -109,7 +117,7 @@ internal static class LauncherShellSession
             replacement.Height = Math.Max(replacement.MinHeight, bounds.Height);
             replacement.Left = bounds.Left;
             replacement.Top = bounds.Top;
-            _application.MainWindow = replacement;
+            SetMainWindow(replacement);
             SetActive(useClassic, true);
             replacement.Show();
             await Dispatcher.Yield(DispatcherPriority.Loaded);
@@ -148,7 +156,7 @@ internal static class LauncherShellSession
                 }
             } catch (Exception closeError) { Logger.Warn(closeError, "清理切换失败的窗口时发生错误"); }
             _application.Resources = oldResources;
-            _application.MainWindow = previous;
+            SetMainWindow(previous);
             if (previous is FormMain modern) ModMain.FrmMain = modern;
             if (previous is not null && pinnedResources) previous.Resources.MergedDictionaries.Remove(oldResources);
             if (previous is not null && sourcePaused) {

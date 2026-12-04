@@ -1,4 +1,5 @@
 using System;
+using System.Buffers;
 using System.Collections;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -56,10 +57,13 @@ public abstract class LegacyNetFile<TSource, TThread, TFile, TDownload, TManager
     private sealed class ManagerCountLease(TManager owner)
     {
         private int released;
-        internal void Release()
+        internal void Release(TFile file)
         {
             if (Interlocked.Exchange(ref released, 1) == 0)
+            {
                 Interlocked.Decrement(ref owner.FileRemain);
+                _ = owner.RetireWhenDrained(file);
+            }
         }
     }
     private ManagerCountLease? managerCountLease;
@@ -180,6 +184,8 @@ public abstract class LegacyNetFile<TSource, TThread, TFile, TDownload, TManager
     }
 
     private MemoryStream Cache = null !;
+    private int openTempWriters;
+    protected virtual Stream OpenTransferFile(string path) => FileUtils.CreateAsStream(path);
     public long DownloadDone = 0L;
     public FileChecker Check;
     public bool SimulateBrowserHeaders;
@@ -474,6 +480,10 @@ public abstract class LegacyNetFile<TSource, TThread, TFile, TDownload, TManager
         {
             Logger.Log($"{LocalName}：开始，起始点 {Th.DownloadStart}，{Th.Source.Url}", Th.DownloadStart == 0L ? LogLevel.Info : LogLevel.Trace);
             Stream ResultStream = null !;
+            MemoryStream? transferCache = null;
+            bool discardTransferFile = false;
+            bool ownsTempWriter = false;
+            Exception? transferError = null;
             HttpRequestMessage HttpRequest = null !;
             HttpResponseMessage Response = null !;
             Stream ResponseStream = null !;
@@ -598,16 +608,19 @@ public abstract class LegacyNetFile<TSource, TThread, TFile, TDownload, TManager
                 }
 
                 // 创建缓存文件
-                if (IsNoSplit)
+                if (!IsUnknownSize && IsNoSplit)
                 {
                     Th.Temp = null !;
-                    Cache = new MemoryStream();
-                    ResultStream = Cache;
+                    ResultStream = Cache = transferCache = new MemoryStream((int)FileSize);
                 }
                 else
                 {
+                    // An unknown length only disables range requests. It does not bound the response size.
+                    discardTransferFile = IsUnknownSize;
                     Th.Temp = $@"{Host.TempFolder()}Download\{Uuid}_{Th.Uuid}_{Host.RandomInteger(0, 999999)}.tmp";
-                    ResultStream = FileUtils.CreateAsStream(Th.Temp);
+                    Interlocked.Increment(ref openTempWriters);
+                    ownsTempWriter = true;
+                    ResultStream = OpenTransferFile(Th.Temp);
                 }
 
                 // 开始下载
@@ -651,12 +664,20 @@ public abstract class LegacyNetFile<TSource, TThread, TFile, TDownload, TManager
                         }
 
                         Th.Source.FailCount = 0;
-                        foreach (var Task in Tasks)
-                            Task.FailCount = 0;
-                        Interlocked.Add(ref NetManager.DownloadDone, RealDataCount);
-                        Interlocked.Add(ref DownloadDone, RealDataCount);
-                        Th.DownloadDone += RealDataCount;
+                        // ConcurrentList enumeration copies all owners. Keep the common healthy path allocation-free.
+                        var owners = Tasks;
+                        lock (owners.SyncRoot)
+                        {
+                            for (int i = 0; i < owners.Count; i++)
+                            {
+                                TDownload owner = owners[i];
+                                if (owner.FailCount != 0) owner.FailCount = 0;
+                            }
+                        }
                         ResultStream.Write(ResponseBytes, 0, RealDataCount);
+                        Interlocked.Add(ref NetManager.DownloadDone, RealDataCount);
+                        Th.DownloadDone += RealDataCount;
+                        Interlocked.Add(ref DownloadDone, RealDataCount);
                         if (ResultStream is System.IO.FileStream) FileTaskProgress.RecordWrite(RealDataCount);
                         // 已完成
                         if (Th.DownloadUndone == 0L && !IsUnknownSize)
@@ -702,35 +723,78 @@ public abstract class LegacyNetFile<TSource, TThread, TFile, TDownload, TManager
             }
             catch (Exception ex)
             {
-                if (ex.IsBadNetwork() || ex is TaskCanceledException)
-                {
-                    Logger.Info(new TimeoutException($"{LocalName}：超时（{Timeout}ms），{ex.Message}"));
-                }
-                else
-                {
-                    Logger.Info(ex, $"{LocalName}：出错");
-                }
-
-                SourceFail(Th, ex, false);
+                transferError = ex;
             }
             finally
             {
                 try {
-                // 释放资源
-                HttpRequest?.Dispose();
-                Response?.Dispose();
-                ResponseStream?.Dispose();
-                CancelToken?.Dispose();
-                if (!IsNoSplit)
-                    ResultStream?.Dispose();
-                // 改变计数
-                Host.DecrementThreadCount();
-                // 合并
-                if ((FileSize >= 0L && DownloadDone >= FileSize || FileSize == -1 && ReachedEnd && N(Th.State) == 5) && N(State) < 4 && N(Th.State) != 6)
-                    Merge(Th);
-                } finally { Th.IoLease?.Dispose(); }
+                    try
+                    {
+                        if (ownsTempWriter)
+                        {
+                            try { ResultStream?.Dispose(); }
+                            catch (Exception error)
+                            {
+                                // Reported offsets include buffered writes. A failed close invalidates the staged data.
+                                discardTransferFile = true;
+                                Th.State = NV(6);
+                                Fail(new IOException($"关闭下载缓存失败（{LocalName}）", error));
+                            }
+                        }
+                        CloseResponseResource(ResponseStream);
+                        CloseResponseResource(Response);
+                        CloseResponseResource(HttpRequest);
+                        CloseResponseResource(CancelToken);
+                        if (transferError is not null && N(State) < 5)
+                        {
+                            if (transferError.IsBadNetwork() || transferError is TaskCanceledException)
+                                Logger.Info(new TimeoutException($"{LocalName}：超时（{Timeout}ms），{transferError.Message}"));
+                            else
+                                Logger.Info(transferError, $"{LocalName}：出错");
+                            SourceFail(Th, transferError, false);
+                        }
+                    }
+                    finally
+                    {
+                        if (ownsTempWriter) Interlocked.Decrement(ref openTempWriters);
+                        Host.DecrementThreadCount();
+                    }
+
+                    if (N(State) < 4)
+                    {
+                        if (transferCache is not null && ReferenceEquals(Threads, Th) && FileSize >= 0 && DownloadDone >= FileSize && N(Th.State) == 5)
+                            Merge(Th);
+                        else if (FileSize == -1 && ReferenceEquals(Threads, Th) && ReachedEnd && N(Th.State) == 5)
+                            Merge(Th);
+                        else if (ownsTempWriter && !IsUnknownSize && FileSize >= 0 && DownloadDone >= FileSize && Volatile.Read(ref openTempWriters) == 0)
+                        {
+                            // A completed part can be waiting for a different writer's final close.
+                            TThread? completed;
+                            lock (LockChain) completed = Threads?.FirstOrDefault(part => N(part.State) == 5);
+                            if (completed is not null) Merge(completed);
+                        }
+                    }
+                } finally {
+                    try {
+                        if (transferCache is not null) {
+                            Interlocked.CompareExchange(ref Cache, null!, transferCache);
+                            transferCache.Dispose();
+                        }
+                        // Unknown-length attempts restart at byte zero; invalid staged parts cannot be reused.
+                        if (discardTransferFile && Th.Temp is not null)
+                            FileUtils.Delete(Th.Temp);
+                    }
+                    catch (Exception error) { Logger.Warn(error, $"清理下载缓存失败（{LocalName}）"); }
+                    finally { Th.IoLease?.Dispose(); }
+                }
             }
         }
+    }
+
+    private void CloseResponseResource(IDisposable? resource)
+    {
+        try { resource?.Dispose(); }
+        catch (Exception error) { Logger.Warn(error, $"释放下载连接失败（{LocalName}）"); }
     }
 
     private void SourceFail(TThread Th, Exception ex, bool IsMergeFailure)
@@ -841,10 +905,11 @@ public abstract class LegacyNetFile<TSource, TThread, TFile, TDownload, TManager
         checked
         {
             FileSize = -2;
-            Cache?.Dispose();
-            Cache = null !;
             lock (LockChain)
+            {
+                Interlocked.Exchange(ref Cache, null!)?.Dispose();
                 Threads = null !;
+            }
             Interlocked.Add(ref NetManager.DownloadDone, -DownloadDone);
             DownloadDone = 0L;
             SpeedLastDone = 0L;
@@ -877,17 +942,18 @@ public abstract class LegacyNetFile<TSource, TThread, TFile, TDownload, TManager
                 {
                     try
                     {
-                        // 创建文件夹
-                        DirectoryUtils.Create(PathUtils.RemoveLastPart(LocalPath));
-                        FileUtils.Delete(LocalPath);
                         lock (LockChain)
                         {
-                            // 合并文件
-                            if (IsNoSplit)
+                            if (N(State) != 4 || Threads is null)
+                                return;
+                            DirectoryUtils.Create(PathUtils.RemoveLastPart(LocalPath));
+                            FileUtils.Delete(LocalPath);
+                            MemoryStream? memory = Cache;
+                            if (memory is not null)
                             {
                                 // 仅有一个线程，从内存中输出
                                 Logger.Trace(() => $"{LocalName}：下载结束，从内存输出文件");
-                                FileUtils.Write(LocalPath, Cache);
+                                FileUtils.Write(LocalPath, memory);
                             }
                             else if (Threads.DownloadDone == DownloadDone && Threads.Temp is not null)
                             {
@@ -899,24 +965,27 @@ public abstract class LegacyNetFile<TSource, TThread, TFile, TDownload, TManager
                             {
                                 // 有多个线程，合并
                                 Logger.Trace(() => $"{LocalName}：下载结束，开始合并文件");
-                                using (var MergeFile = FileUtils.CreateAsStream(LocalPath))
+                                using var mergeFile = FileUtils.CreateAsStream(LocalPath);
+                                byte[] buffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
+                                try
                                 {
-                                    using (var AddWriter = new BinaryWriter(MergeFile))
+                                    foreach (TThread part in Threads)
                                     {
-                                        foreach (TThread Thread in Threads)
+                                        if (part.DownloadDone == 0 || part.Temp is null)
+                                            continue;
+                                        using Stream source = FileUtils.ReadAsStream(part.Temp);
+                                        long remaining = part.DownloadDone;
+                                        while (remaining > 0)
                                         {
-                                            if (Thread.DownloadDone == 0L || Thread.Temp is null)
-                                                continue;
-                                            using (var fs = FileUtils.ReadAsStream(Thread.Temp))
-                                            {
-                                                using (var TempReader = new BinaryReader(fs))
-                                                {
-                                                    AddWriter.Write(TempReader.ReadBytes((int)Thread.DownloadDone));
-                                                }
-                                            }
+                                            int count = (int)Math.Min(remaining, buffer.Length);
+                                            source.ReadExactly(buffer.AsSpan(0, count));
+                                            mergeFile.Write(buffer, 0, count);
+                                            FileTaskProgress.RecordWrite(count);
+                                            remaining -= count;
                                         }
                                     }
                                 }
+                                finally { ArrayPool<byte>.Shared.Return(buffer); }
                             }
 
                             // 检查文件
@@ -945,7 +1014,7 @@ public abstract class LegacyNetFile<TSource, TThread, TFile, TDownload, TManager
                             }
 
                             // 后处理
-                            if (!IsNoSplit)
+                            if (memory is null)
                             {
                                 foreach (TThread Thread in Threads)
                                 {
@@ -989,7 +1058,6 @@ public abstract class LegacyNetFile<TSource, TThread, TFile, TDownload, TManager
             }
             finally
             {
-                Cache?.Dispose();
                 if (N(State) == 6 && Host.CanceledMergeFinished(Self)is not null)
                 {
                     try
@@ -1068,7 +1136,7 @@ public abstract class LegacyNetFile<TSource, TThread, TFile, TDownload, TManager
 
             try
             {
-                lease?.Release();
+                lease?.Release(Self);
             }
             catch
             {
@@ -1091,7 +1159,7 @@ public abstract class LegacyNetFile<TSource, TThread, TFile, TDownload, TManager
                 lease = DetachManagerCount();
             }
 
-            lease?.Release();
+            lease?.Release(Self);
             if (PrintLog)
                 Logger.Info($"{LocalName}：已完成");
             foreach (var Task in Tasks)

@@ -34,14 +34,14 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
     private readonly GlassPageResources _resources;
     private readonly Grid _layout = new() { Margin = new Thickness(0, 6, 0, 0) };
     private readonly TextBox _query;
-    private readonly ComboBox _version, _source, _tags, _loader, _pageSize;
+    private readonly ComboBox _version, _source, _tags, _loader;
     private readonly StackPanel _loaderField, _filterContent, _rows = new();
     private readonly GlassSurface _filterPlate;
     private readonly Grid _statusHost;
     private readonly ScrollViewer _filterScroll;
-    private readonly Button _filter, _first, _previous, _next, _retry;
-    private readonly WrapPanel _pager;
-    private readonly TextBlock _page, _status, _warning;
+    private readonly Button _filter, _retry;
+    private readonly GlassPagination _pager;
+    private readonly TextBlock _status, _warning;
     private readonly FrameworkElement _warningPlate;
     private readonly BlockCurveLoader _loading;
     private readonly ProgressBar _progress;
@@ -231,29 +231,13 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
         _statusHost = new Grid { Children = { status } };
         results.Children.Add(_statusHost);
 
-        var footer = _pager = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(8, 13, 4, 8) };
-        _pageSize = Choice();
-        _pageSize.Width = 106;
-        _pageSize.Margin = new Thickness(0, 0, 10, 0);
-        AutomationProperties.SetName(_pageSize, "每页条数");
-        _pageSize.Visibility = _search is null ? Visibility.Collapsed : Visibility.Visible;
-        foreach (int size in LauncherResourceBrowser.PageSizes) _pageSize.Items.Add(Item($"{size} 条/页", size));
-        _pageSize.SelectionChanged += (_, _) =>
-        {
-            if (_synchronizingChoices || _search is null || _pageSize.SelectedItem is not ComboBoxItem { Tag: int size }) return;
-            Settings.Set(LauncherResourceBrowser.PageSizeSetting, size);
-            _search.Resize(size);
-        };
-        footer.Children.Add(_pageSize);
-        _first = Pager("M8,2 L3,8 8,14 M14,2 L9,8 14,14", "第一页", () => ChangePage(0));
-        _previous = Pager("M10,2 L4,8 10,14", "上一页", () => ChangePage(PageNumber - 1));
-        _page = _resources.Text("1");
-        _page.MinWidth = 34;
-        _page.TextAlignment = TextAlignment.Center;
-        _page.VerticalAlignment = VerticalAlignment.Center;
-        _next = Pager("M5,2 L11,8 5,14", "下一页", () => ChangePage(PageNumber + 1));
-        foreach (UIElement element in new UIElement[] { _first, _previous, _page, _next }) footer.Children.Add(element);
-        results.Children.Add(footer);
+        _pager = new GlassPagination(_resources, () => ChangePage(0), () => ChangePage(PageNumber - 1),
+            () => ChangePage(PageNumber + 1), _search is { } search ? size =>
+            {
+                Settings.Set(LauncherResourceBrowser.PageSizeSetting, size);
+                search.Resize(size);
+            } : null);
+        results.Children.Add(_pager);
         Scroll = new ScrollViewer { Name = "ResourceResultsScroll", Content = results, Style = _resources.Style("GlassPresentationScrollViewer"),
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, PanningMode = PanningMode.VerticalOnly };
         SmoothScroll.SetIsEnabled(Scroll, true);
@@ -686,12 +670,7 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
         if (!available) _loader.SelectedIndex = 0;
     }
 
-    private void SelectPageSize()
-    {
-        _synchronizingChoices = true;
-        try { Select(_pageSize, LauncherResourceBrowser.PageSize); }
-        finally { _synchronizingChoices = false; }
-    }
+    private void SelectPageSize() => _pager.SelectSize(LauncherResourceBrowser.PageSize);
 
     private void SetStatus(bool loading, Exception? error, string? empty, string title, double? progress)
     {
@@ -720,23 +699,17 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
         _warningPlate.Visibility = VisibilityFor(!string.IsNullOrWhiteSpace(warning));
     }
 
-    private void UpdatePager(int index, bool canPrevious, bool canNext, bool visible)
-    {
-        _page.Text = (index + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
-        _first.IsEnabled = canPrevious && index > 1;
-        _previous.IsEnabled = canPrevious;
-        _next.IsEnabled = canNext;
-        _page.Visibility = _first.Visibility = _previous.Visibility = _next.Visibility = VisibilityFor(visible);
-    }
+    private void UpdatePager(int index, bool canPrevious, bool canNext, bool visible) =>
+        _pager.UpdateNavigation(index, canPrevious, canNext, visible);
 
     private void FitPager()
     {
         if (_window?.GlassView is not { ActualWidth: > 0 } view || !view.IsAncestorOf(this)) return;
         // Reserve the full unfolded dock width so its motion never reflows the list or grabs a pager click.
         double left = _pager.TranslatePoint(new Point(), view).X;
-        double width = Math.Max(_next.Width, Math.Floor(view.ActualWidth - view.MusicDockReservedWidth - left - 8));
+        double width = Math.Max(_pager.NextButton.Width, Math.Floor(view.ActualWidth - view.MusicDockReservedWidth - left - 8));
         _pager.MaxWidth = width;
-        _pageSize.MaxWidth = Math.Max(0, width - _pageSize.Margin.Right);
+        _pager.SizeChoice.MaxWidth = Math.Max(0, width - _pager.SizeChoice.Margin.Right);
     }
 
     private GlassSurface Frost(UIElement? content, double radius = 10)
@@ -780,17 +753,6 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
     {
         var button = new Button { Content = text, Style = _resources.Style(style), Height = 32, MinHeight = 32, Padding = new Thickness(14, 0, 14, 0) };
         button.Click += click;
-        return button;
-    }
-
-    private Button Pager(string geometry, string label, Action navigate)
-    {
-        var icon = new Path { Data = Geometry.Parse(geometry), Height = 14, Width = 14, Stretch = Stretch.Uniform,
-            StrokeThickness = 1.6, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
-        icon.SetResourceReference(Shape.StrokeProperty, "GlassPresentationText");
-        var button = new Button { Content = icon, ToolTip = label, Width = 38, Height = 34, Style = _resources.Style("GlassPresentationIconButton") };
-        AutomationProperties.SetName(button, label);
-        button.Click += (_, _) => navigate();
         return button;
     }
 

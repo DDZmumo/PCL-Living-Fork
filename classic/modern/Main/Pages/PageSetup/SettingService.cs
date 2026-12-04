@@ -36,7 +36,10 @@ namespace PCL
         }
         public static void RefreshSettings(DependencyObject Target)
         {
-            LegacySettingsBindingController.RefreshSettings(Target, KeyProperty, Key => Settings.Get(Key, Instance: PageInstanceLeft.Instance), RefreshControl);
+            LegacySettingsBindingController.RefreshSettings(Target, KeyProperty, Key => {
+                object value = Settings.Get(Key, Instance: PageInstanceLeft.Instance);
+                return Key == "UiCustomPreset" && value is 1 ? 0 : value;
+            }, RefreshControl);
         }
         private static void RefreshControl(DependencyObject Target, object NewValue)
         {

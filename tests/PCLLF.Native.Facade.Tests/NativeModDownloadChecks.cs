@@ -7,6 +7,7 @@ using System.Collections;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using Newtonsoft.Json.Linq;
 using PCL;
@@ -68,12 +69,105 @@ internal static class NativeModDownloadChecks {
             bool rejected=false;try{failed.Start("");failed.WaitForExit();}catch(Exception){rejected=true;}
             Native.Check(rejected&&File.Exists(failedOld)&&!File.Exists(Path.Combine(taskRoot,"missing-target.jar")),"A failed post-download task removed an existing mod or published a partial file.");
         } finally {LocalResourceLoaders.LocalResourceLoader.Output=before;LauncherInstanceContext.Instance=previousInstance;}
+        RefreshInstalledModRows(environment);
         SelectedDeletion(environment);
         try { DragInstall(environment); }
         finally { FileTaskShell.CloseUnshownHosts(); }
         environment.AssertNoForbiddenIo();
         Console.WriteLine("PASS native mod downloads: actual Main JAR parser and explicit version replacement, duplicate native rows/selection/filter and current-byte project proof; no live HTTP/game/account.");
     }
+
+    private static void RefreshInstalledModRows(FixtureEnvironment environment)
+    {
+        var loader = LocalResourceLoaders.LocalResourceLoader;
+        var previousInput = loader.Input;
+        var previousOutput = loader.Output;
+        var previousState = loader.State;
+        var previousInstance = LauncherInstanceContext.Instance;
+        bool previousBannerSetting = Settings.Get<bool>("UiShowModUpdateBanner");
+        try
+        {
+            var owner = BackupResourceChecks.Instance(Path.Combine(environment.Data, "refresh-mods", "versions", "fixture"));
+            owner.Version = new McVersion("1.20.1", true);
+            LauncherInstanceContext.Instance = owner;
+            var folder = Path.Combine(owner.PathIndie, "mods");
+            Directory.CreateDirectory(folder);
+            LocalResourceFile LocalMod(string name)
+            {
+                string path = Path.Combine(folder, name);
+                File.WriteAllText(path, "fixture mod");
+                return new LocalResourceFile(path);
+            }
+            var original = LocalMod("refresh-fixture-original.jar");
+            original.ProjectVersion = new ResourceVersion { Version = "1", ReleaseDate = new DateTime(2026, 1, 1) };
+            original.UpdateFile = new ResourceVersion { Version = "2", ReleaseDate = new DateTime(2026, 2, 1) };
+            loader.Input = folder;
+            loader.Output = new() { original };
+            loader.State = ModBase.LoadState.Finished;
+            Native.Cache("UiShowModUpdateBanner", true);
+            var page = new PageInstanceMod();
+            var controller = Native.Get(page, "Native")!;
+            var loaderHost = Native.Get(controller, "host")!;
+            var search = (TextBox)page.FindName("SearchBox");
+            var list = (ItemsControl)page.FindName("PanList");
+            Native.Call(typeof(PageInstanceMod), "UpdateLoaderState", page, false);
+            search.Text = "refresh-fixture";
+            page.ModItems[original.StorageKey].Checked = true;
+            var added = LocalMod("refresh-fixture-added.jar");
+            // A scan can finish while the mod page is out of view. No UI state callback runs in that interval.
+            loader.Output = new() { original, added };
+            Native.Call(typeof(PageInstanceMod), "UpdateLoaderState", page, false);
+            Native.Check(list.Items.OfType<GlassLocalModRow>().Any(row => row.Entry.StorageKey == added.StorageKey) &&
+                search.Text == "refresh-fixture" && page.SelectedMods.SequenceEqual(new[] { original.StorageKey }),
+                "Returning after an off-page scan left a stale mod list or reset its search and selection.");
+
+            int requestedRun = -1;
+            Native.Set(loaderHost, "LoaderRun", new Func<int, bool>(type => { requestedRun = type; return true; }));
+            ((IRefreshable)page).Refresh();
+            Native.Check(requestedRun == (int)ModLoader.LoaderFolderRunType.ForceRun,
+                "The mod management sidebar refresh did not request a fresh folder scan.");
+            requestedRun = -1;
+            loader.State = ModBase.LoadState.Loading;
+            ((IRefreshable)page).Refresh();
+            Native.Check(requestedRun == -1, "Refreshing restarted an active scan for the same instance.");
+            loader.State = ModBase.LoadState.Finished;
+            Native.Check(page.FindName("BtnManageRefresh") is null && page.FindName("BtnHintRefresh") is null &&
+                page.FindName("CheckShowUpdateBanner") is null, "Refresh and update reminder controls remained on the mod page.");
+
+            var banner = (ContentControl)Native.Get(page, "_updateBanner")!;
+            Native.Check(banner.Visibility == Visibility.Visible, "The optional reminder did not appear by default.");
+            var dismiss = LogicalChildren(banner).OfType<Button>()
+                .Single(button => AutomationProperties.GetName(button) == "关闭模组更新提醒");
+            dismiss.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, dismiss));
+            var filter = (RadioButton)page.FindName("BtnFilterCanUpdate");
+            Native.Check(banner.Visibility == Visibility.Collapsed &&
+                filter.Visibility == Visibility.Visible && !Settings.Get<bool>("UiShowModUpdateBanner"),
+                "Dismissing the reminder hid the update filter or failed to persist the toggle.");
+            Settings.Set("UiShowModUpdateBanner", true);
+            Native.Call(typeof(PageInstanceMod), "UpdateLoaderState", page, false);
+            Native.Check(banner.Visibility == Visibility.Visible && Settings.Get<bool>("UiShowModUpdateBanner"),
+                "Returning to the mod page did not show the re-enabled update reminder.");
+        }
+        finally
+        {
+            Settings.Set("UiShowModUpdateBanner", previousBannerSetting);
+            loader.Input = previousInput;
+            loader.Output = previousOutput;
+            loader.State = previousState;
+            LauncherInstanceContext.Instance = previousInstance;
+        }
+        Console.WriteLine("PASS off-page mod scan, manual refresh, and persisted mod update reminder.");
+
+        static IEnumerable<DependencyObject> LogicalChildren(DependencyObject parent)
+        {
+            foreach (DependencyObject child in LogicalTreeHelper.GetChildren(parent).OfType<DependencyObject>())
+            {
+                yield return child;
+                foreach (var descendant in LogicalChildren(child)) yield return descendant;
+            }
+        }
+    }
+
     private static void SelectedDeletion(FixtureEnvironment environment) {
         var previousOutput=LocalResourceLoaders.LocalResourceLoader.Output;var previousInstance=LauncherInstanceContext.Instance;
         try {

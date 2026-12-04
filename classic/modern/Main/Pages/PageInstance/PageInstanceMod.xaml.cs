@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using MeloongCore;
 using Microsoft.VisualBasic.CompilerServices;
 using Newtonsoft.Json.Linq;
 using PCLCS;
@@ -18,6 +19,8 @@ namespace PCL
         public List<string> SelectedMods;
         public static List<string> UpdatingInstanceModFolders = new List<string>();
         private readonly NativePage Native;
+        private string _displayedModFolder;
+        private double _refreshOffset;
         public PageInstanceMod()
         {
             __LfAttachOwnHandles();
@@ -25,18 +28,27 @@ namespace PCL
             this.SelectedMods = new List<string>();
             Native = new NativePage(CreateView(), LocalModPageRuntime.CreateHost(this)) { SortOrder = LocalResourceSortOrder.AddedNewest };
             this.InitializeComponent();
+            BtnHintRefresh.Click += (_, _) => RefreshModFiles();
             BtnFilterDuplicate.Check += (sender, user) => ChangeFilter((MyRadioButton)sender,user);
-            LocalResourceUi.InitializeSortButton(this.BtnSort, ToggleSort, this.PanSortHeader, this.PanFilter);
-            LocalResourceUi.UpdateSortButton(this.BtnSort, (int)Native.SortOrder);
+            LocalResourceUi.InitializeSortButton(BtnSort, PanSortHeader, PanFilter, lastPlayed: false, () => SortMode, mode =>
+            {
+                Native.SortOrder = mode switch
+                {
+                    2 => LocalResourceSortOrder.AddedOldest,
+                    5 => LocalResourceSortOrder.NameAscending,
+                    6 => LocalResourceSortOrder.NameDescending,
+                    _ => LocalResourceSortOrder.AddedNewest
+                };
+            });
         }
 
-        private void SortClick(object sender, ModBase.RouteEventArgs e) => ToggleSort();
-        private void ToggleSort()
+        private int SortMode => Native.SortOrder switch
         {
-            if (!this.BtnSort.IsEnabled) return;
-            Native.SortChanged(Native.SortOrder == LocalResourceSortOrder.AddedNewest ? 2 : 1);
-            LocalResourceUi.UpdateSortButton(this.BtnSort, (int)Native.SortOrder);
-        }
+            LocalResourceSortOrder.AddedOldest => 2,
+            LocalResourceSortOrder.NameAscending => 5,
+            LocalResourceSortOrder.NameDescending => 6,
+            _ => 1
+        };
 
         private LegacyModPageView CreateView()
         {
@@ -155,12 +167,28 @@ namespace PCL
 
         public bool LoaderRun(ModLoader.LoaderFolderRunType Type)
         {
+            if (Type == ModLoader.LoaderFolderRunType.ForceRun && IsLoaded)
+                _refreshOffset = PanBack.VerticalOffset;
             return Native.RunLoader((int)Type);
+        }
+
+        private void RefreshModFiles()
+        {
+            if (PageInstanceLeft.Instance is null || LocalResourceLoaders.LocalResourceLoader.State == ModBase.LoadState.Loading) return;
+            LoaderRun(ModLoader.LoaderFolderRunType.ForceRun);
         }
 
         private void LoadUIFromLoaderOutput()
         {
-            Native.LoadUI();
+            var loader = LocalResourceLoaders.LocalResourceLoader;
+            if (PageInstanceLeft.Instance is not { } instance ||
+                !PathUtils.IsSame(loader.Input, System.IO.Path.Combine(instance.PathIndie, "mods"))) return;
+            bool sameFolder = PathUtils.IsSame(_displayedModFolder, loader.Input);
+            _displayedModFolder = loader.Input;
+            if (sameFolder) Native.RefreshFromOutput();
+            else Native.LoadUI();
+            if (sameFolder && _refreshOffset > 0) PanBack.ScrollToVerticalOffset(_refreshOffset);
+            _refreshOffset = 0;
         }
 
         private void McModContent(MyLocalModItem sender, EventArgs e)

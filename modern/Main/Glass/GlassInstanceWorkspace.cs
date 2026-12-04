@@ -153,7 +153,8 @@ internal sealed class GlassInstanceWorkspace
         items.Add(Header("游戏资源"));
         items.Add(Item("存档", Route.InstanceSaves, ResourceBrowserCatalog.Find(Route.DownloadMap)!.Icon, refresh: true));
         items.Add(Item("截图", Route.InstanceScreenshots, ResourceBrowserCatalog.Find(Route.DownloadResourcePack)!.Icon, refresh: true));
-        items.Add(Item("模组", Normalize(Route.InstanceMod), ResourceBrowserCatalog.Find(Route.DownloadMod)!.Icon));
+        Route modRoute = NormalizeKnownContext(Route.InstanceMod);
+        items.Add(Item("模组", modRoute, ResourceBrowserCatalog.Find(Route.DownloadMod)!.Icon, refresh: modRoute == Route.InstanceMod));
         items.Add(Item("资源包", Route.InstanceResourcePacks, ResourceBrowserCatalog.Find(Route.DownloadResourcePack)!.Icon, refresh: true));
         items.Add(Item("光影包", Route.InstanceShaderPacks, ResourceBrowserCatalog.Find(Route.DownloadShader)!.Icon, refresh: true));
         items.Add(Item("投影/原理图", Route.InstanceSchematics, ResourceBrowserCatalog.Find(Route.DownloadDataPack)!.Icon, refresh: true));

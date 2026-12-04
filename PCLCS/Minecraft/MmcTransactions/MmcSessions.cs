@@ -283,6 +283,21 @@ public static class MmcSessions {
         } catch (Exception ex) when (IsFailure(ex)) { return new(sessionId, MmcSessionObservation.Unknown, ex.Message); }
     }
 
+    /// <summary>Resolves the launcher-selected Java entry before probing it. Session paths still use the strict observer.</summary>
+    public static string ResolveSelectedJavaExecutable(string path) {
+        if (!Path.IsPathFullyQualified(path)) throw new IOException("Java 入口必须是绝对路径。");
+        string full = Path.GetFullPath(path);
+        if (OperatingSystem.IsWindows()) {
+            // Oracle javapath and directory aliases can point to a normal installed executable.
+            using var handle = File.OpenHandle(full, FileMode.Open, FileAccess.Read, FileShare.Read);
+            full = MmcCanonicalPaths.ForHandle(handle);
+        }
+        MmcInstancePaths.EnsureNoLinks(full);
+        if (!string.Equals(Path.GetFileName(full), "java.exe", StringComparison.OrdinalIgnoreCase))
+            throw new IOException("Java 入口没有解析到 java.exe。");
+        return full;
+    }
+
     public static MmcExecutableIdentity ObserveExecutable(string path) {
         if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path)) throw new IOException("进程入口必须是绝对路径。");
         string full = MmcCanonicalPaths.ForExistingFile(Path.GetFullPath(path)); MmcInstancePaths.EnsureNoLinks(full);

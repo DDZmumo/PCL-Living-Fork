@@ -389,7 +389,6 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
 
     private static readonly (int Id, string Label)[] HomepagePresets = [
         (0, "你知道吗？"),
-        (1, "回声洞"),
         (2, "Minecraft 新闻（作者：最亮的信标）"),
         (4, "每日整合包推荐（作者：wkea）"),
         (5, "Minecraft 皮肤推荐（作者：wkea）"),

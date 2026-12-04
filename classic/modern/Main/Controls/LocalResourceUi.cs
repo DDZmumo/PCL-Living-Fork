@@ -8,7 +8,6 @@ using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Automation;
-using System.Windows.Input;
 using System.Windows.Media;
 
 namespace PCL
@@ -16,21 +15,14 @@ namespace PCL
     // 模组页与游戏资源页共用的原生选择栏图标和动画。
     internal static class LocalResourceUi
     {
-        internal static void InitializeSortButton(MyIconTextButton button, Action toggle, DockPanel header, StackPanel filters)
+        internal static void InitializeSortButton(MyIconTextButton button, DockPanel header, StackPanel filters,
+            bool lastPlayed, Func<int> currentMode, Action<int> choose)
         {
             button.MinHeight = button.MaxHeight = button.Height = 24;
             button.ShapeLogo.MaxHeight = button.ShapeLogo.MaxWidth = 12;
             button.ShapeLogo.Margin = new Thickness(6, 0, 0, 0);
             button.LabText.FontSize = 12;
             button.LabText.Margin = new Thickness(5, 0, 6, 1);
-            button.Focusable = true;
-            KeyboardNavigation.SetIsTabStop(button, true);
-            button.KeyDown += (_, args) =>
-            {
-                if (!button.IsEnabled || args.Key is not (Key.Enter or Key.Space)) return;
-                toggle();
-                args.Handled = true;
-            };
             void FitHeader()
             {
                 double required = button.DesiredSize.Width;
@@ -43,14 +35,43 @@ namespace PCL
             filters.SizeChanged += (_, _) => FitHeader();
             button.SizeChanged += (_, _) => FitHeader();
             header.Loaded += (_, _) => FitHeader();
+
+            int newest = lastPlayed ? 3 : 1;
+            string time = lastPlayed ? "最后游玩" : "添加时间";
+            var choices = new[] { (newest, time + " · 最近在前"), (newest + 1, time + " · 最早在前"),
+                (5, "文件名 · A → Z"), (6, "文件名 · Z → A") };
+            var menu = new ContextMenu();
+            foreach (var (mode, label) in choices)
+            {
+                var item = new MyMenuItem { Header = label, IsCheckable = true };
+                menu.Opened += (_, _) =>
+                {
+                    item.IsChecked = mode == currentMode();
+                    item.Icon = item.IsChecked ? "M0 7L2 5L5 8L12 1L14 3L5 12Z" : null;
+                };
+                item.Click += (_, _) =>
+                {
+                    choose(mode);
+                    UpdateSortButton(button, currentMode());
+                };
+                menu.Items.Add(item);
+            }
+            button.ContextMenu = menu;
+            button.Click += (_, _) => ClassicAccountOps.ShowMenu(menu, button);
+            UpdateSortButton(button, currentMode());
         }
+
         internal static void UpdateSortButton(MyIconTextButton button, int mode)
         {
-            button.Text = mode switch { 1 => "添加时间 · 倒序", 2 => "添加时间 · 正序", 3 => "最后游玩 · 倒序", 4 => "最后游玩 · 正序", _ => "默认排序" };
+            button.Text = mode switch
+            {
+                1 => "添加时间 · 倒序", 2 => "添加时间 · 正序", 3 => "最后游玩 · 倒序", 4 => "最后游玩 · 正序",
+                5 => "文件名 · A→Z", 6 => "文件名 · Z→A", _ => "默认排序"
+            };
             button.Logo = mode switch
             {
-                1 or 3 => "M3 15L0 12L1.4 10.6L2 11.2V1H4V11.2L4.6 10.6L6 12Z M8 2H16V4H8Z M8 7H14V9H8Z M8 12H12V14H8Z",
-                2 or 4 => "M3 1L0 4L1.4 5.4L2 4.8V15H4V4.8L4.6 5.4L6 4Z M8 2H12V4H8Z M8 7H14V9H8Z M8 12H16V14H8Z",
+                1 or 3 or 6 => "M3 15L0 12L1.4 10.6L2 11.2V1H4V11.2L4.6 10.6L6 12Z M8 2H16V4H8Z M8 7H14V9H8Z M8 12H12V14H8Z",
+                2 or 4 or 5 => "M3 1L0 4L1.4 5.4L2 4.8V15H4V4.8L4.6 5.4L6 4Z M8 2H12V4H8Z M8 7H14V9H8Z M8 12H16V14H8Z",
                 _ => "M1 2H15V4H1Z M1 7H15V9H1Z M1 12H15V14H1Z"
             };
             AutomationProperties.SetName(button, "排序：" + button.Text);

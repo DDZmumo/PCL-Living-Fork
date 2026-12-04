@@ -77,8 +77,9 @@ internal static class GlassProjectionRegressionChecks
         using var page = new GlassResourceBrowserPage(owner, category);
         page.Open(category, null, loadData: false);
         var search = (LauncherResourceBrowser)Native.Get(page, "_search")!;
-        var previous = (Button)Native.Get(page, "_previous")!;
-        var next = (Button)Native.Get(page, "_next")!;
+        var pager = (GlassPagination)Native.Get(page, "_pager")!;
+        var previous = pager.PreviousButton;
+        var next = pager.NextButton;
         var engine = Native.Field(typeof(ResourceSearcher), "Engine").GetValue(null)!;
         var host = (ResourceSearchHost<ResourceProject>)Native.Get(engine, "host")!;
         var original = host.Request;
@@ -525,27 +526,51 @@ internal static class GlassProjectionRegressionChecks
         try {
             window = Host(layout);
             CheckSelectionDockFrost(dock, (Grid)page.FindName("PanAllBack"), layout);
-            foreach (int width in new[] { 820, 620 }) {
+            var icon = (DataTemplate)dock.FindResource("GlassResourceCommandIcon");
+            var compactCount = (TextBlock)Native.Get(dock, "_compactStatus")!;
+            foreach (int width in new[] { 820, 620, 430, 320, 240, 820 }) {
                 window.Width = width;
                 window.UpdateLayout();
+                VisualAssetChecks.Drain();
                 double gap = layout.ActualHeight - dock.TranslatePoint(new Point(0, dock.ActualHeight), layout).Y;
                 Native.Check(gap >= 16 && dock.HorizontalAlignment == HorizontalAlignment.Center &&
                     dock.VerticalAlignment == VerticalAlignment.Bottom, "The native selection dock lost its elevated alignment.");
                 Native.Check(dock.ActualHeight is >= 38 and <= 50, $"The selection dock stopped fitting on one row at width {width}.");
                 double Center(FrameworkElement element) => element.TranslatePoint(new Point(0, element.ActualHeight / 2), dock).Y;
-                Native.Check(new FrameworkElement[] { update, delete, cancel }.All(button => Math.Abs(Center(button) - Center(label)) <= 1.5),
-                    $"Selection dock actions lost vertical alignment at width {width}.");
+                var status = compactCount.IsVisible ? compactCount : label;
+                double right = status.TranslatePoint(new Point(status.ActualWidth, 0), dock).X;
+                foreach (var button in new[] { update, enable, disable, delete, cancel })
+                {
+                    Point p = button.TranslatePoint(new Point(), dock);
+                    Native.Check(button.IsVisible && button.ActualWidth >= 20 && p.X >= right - .5 &&
+                        p.X + button.ActualWidth <= dock.ActualWidth + .5 && Math.Abs(Center(button) - Center(status)) <= 1.5,
+                        $"Selection dock action {button.Name} overflowed or wrapped at width {width}.");
+                    Native.Check(!string.IsNullOrWhiteSpace(AutomationProperties.GetName(button)) && button.ToolTip is string,
+                        "The selection dock lost its command name or tooltip.");
+                    right = p.X + button.ActualWidth;
+                }
+                if (width <= 320)
+                    Native.Check(compactCount.IsVisible && compactCount.Text == "3" && ReferenceEquals(cancel.ContentTemplate, icon),
+                        "The narrow selection dock did not preserve its count and icon actions.");
+                if (width >= 620)
+                    Native.Check(label.IsVisible && !ReferenceEquals(cancel.ContentTemplate, icon),
+                        "The selection dock did not restore its labels at full width.");
                 Native.Check(delete.Foreground is SolidColorBrush fill &&
                     delete.FindResource("GlassPresentationDangerText") is SolidColorBrush danger && fill.Color == danger.Color,
                     "The destructive command lost its danger color.");
             }
 
+            window.Width = 320;
+            window.UpdateLayout();
+            Invoke(cancel);
+            Native.Check(cancelClicks == 1, "The compact Cancel button failed to trigger its command once.");
+            dock.ShowSelection(3, false);
             foreach (var mutation in new[] { update, enable, disable, delete }) mutation.Visibility = Visibility.Collapsed;
             window.UpdateLayout();
             int dividers = Visuals(dock).OfType<Border>().Count(border => border.Width == 1 && border.IsVisible);
             Native.Check(dividers == 1, $"Expected one divider before Cancel, found {dividers}.");
             Invoke(cancel);
-            Native.Check(cancelClicks == 1, "The native Cancel button failed to trigger its command once.");
+            Native.Check(cancelClicks == 2, "The native Cancel button failed to trigger its command once.");
         } finally { if (window != null) { window.Content = null; window.Close(); } VisualAssetChecks.Drain(); }
     }
 

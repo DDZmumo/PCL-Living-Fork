@@ -612,8 +612,22 @@ internal static class GlassWindowIntegrationChecks {
             window.PageChange(FormMain.PageType.Setup, FormMain.PageSubType.SetupSystem);
             Refresh(window);
             VisualAssetChecks.Pump(() => view.PageContentHost.Content is PageSetupSystem, "the native system settings open");
-            Native.Check(ReferenceEquals(window.PageRight, view.PageContentHost.Content) && ((FrameworkElement)view.PageContentHost.Content).FindName("TextBackupStoragePath") is TextBox,
+            var system = (PageSetupSystem)view.PageContentHost.Content;
+            window.UpdateLayout();
+            VisualAssetChecks.Drain();
+            Native.Check(ReferenceEquals(window.PageRight, system) && system.FindName("TextBackupStoragePath") is TextBox,
                 "System settings constructed an old page or lost its backup directory editor.");
+            var assistance = Descendants<GlassSettingGroup>(system).Single(group => group.Title == "辅助功能");
+            var reminder = Descendants<CheckBox>(assistance).Single(control => SettingService.GetKey(control) == "UiShowModUpdateBanner");
+            bool showReminder = Settings.Get<bool>("UiShowModUpdateBanner");
+            try {
+                Native.Check(reminder.IsChecked == showReminder, "The reminder switch did not load its persisted value.");
+                reminder.IsChecked = !showReminder;
+                Native.Check(Settings.Get<bool>("UiShowModUpdateBanner") == !showReminder,
+                    "The reminder switch in accessibility settings did not persist the change.");
+            } finally {
+                Settings.Set("UiShowModUpdateBanner", showReminder);
+            }
 
             window.PageChange(FormMain.PageType.Setup, FormMain.PageSubType.SetupPersonal);
             Refresh(window);
@@ -682,7 +696,7 @@ internal static class GlassWindowIntegrationChecks {
     private static void CheckResourcePagerClearance(FormMain window, GlassResourceBrowserPage browser)
     {
         var rows = (StackPanel)Native.Get(browser, "_rows")!;
-        var next = (Button)Native.Get(browser, "_next")!;
+        var next = ((GlassPagination)Native.Get(browser, "_pager")!).NextButton;
         var back = Descendants<Button>(window).Single(button => button.Name == "BackToTop");
         var music = (GlassMusicPlayer)Native.Get(Native.Get(window, "glassShell")!, "_music")!;
         var tracks = ModMusic.MusicAllList;

@@ -27,8 +27,8 @@ internal static class LegacySettingsTests {
         var fixture = new Fixture();
         // Notes use a version dismissal. Project favorites own their global JSON store;
         // the obsolete per-file favorite key is deliberately absent from active settings.
-        // 243 base entries and the workbench's own copies of the personalisation settings.
-        Equal(243 + ShellScopedSettings.Keys.Count, fixture.Entries.Count);
+        // 245 base entries and the workbench's own copies of the personalisation settings.
+        Equal(245 + ShellScopedSettings.Keys.Count, fixture.Entries.Count);
         foreach (string key in ShellScopedSettings.Keys) {
             Equal(fixture.Entries[key].DefaultValue, fixture.Entries[ShellScopedSettings.WorkbenchKey(key)].DefaultValue);
             Equal(fixture.Entries[key].Source, fixture.Entries[ShellScopedSettings.WorkbenchKey(key)].Source);
@@ -37,8 +37,10 @@ internal static class LegacySettingsTests {
         Equal(false, fixture.Entries["UiPerformanceMode"].DefaultValue);
         Equal(LegacySettingSource.Normal, fixture.Entries["UiPerformanceMode"].Source);
         Equal(15, fixture.Entries["ToolDownloadResourcePageSize"].DefaultValue);
+        Equal(30, fixture.Entries["ToolLocalModPageSize"].DefaultValue);
         Equal(true, fixture.Entries["ToolLauncherUpdateAutoCheck"].DefaultValue);
         Equal(1, fixture.Entries["UiShellStyle"].DefaultValue);
+        Equal(true, fixture.Entries["UiShowModUpdateBanner"].DefaultValue);
         Equal("", fixture.Entries["UiGlassWallpaperPath"].DefaultValue);
         Equal("", fixture.Entries["UiGlassSidebarCustomColors"].DefaultValue);
         Equal(LegacySettingSource.Registry, fixture.Entries["UiGlassSidebarCustomColors"].Source);
