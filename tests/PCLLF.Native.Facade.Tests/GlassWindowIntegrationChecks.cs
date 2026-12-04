@@ -1279,21 +1279,46 @@ internal static class GlassWindowIntegrationChecks {
 
             var row = Descendants<GlassSettingRow>(page).Single(candidate => candidate.Title.Text == "染色强度");
             var slider = Descendants<Slider>(row).Single();
-            Color secondary = ((SolidColorBrush)Part<GlassSurface>(view, "SecondarySurface").Background).Color;
+            var secondary = Part<GlassSurface>(view, "SecondarySurface");
+            var contentCard = Descendants<GlassSurface>(page).First(surface => surface.IsAncestorOf(row));
+            static Color Fill(GlassSurface surface) => ((SolidColorBrush)surface.Background).Color;
             slider.Value = 0;
+            Refresh(window);
             Color neutral = Rail();
+            Color neutralSecondary = Fill(secondary), neutralContent = Fill(contentCard);
             slider.Value = 100;
+            Refresh(window);
             Color strong = Rail();
+            Color tintedSecondary = Fill(secondary), tintedContent = Fill(contentCard);
             Native.Check(Settings.Get<int>(GlassSidebarPalette.StrengthKey) == 100 &&
-                strong.A == neutral.A && (SystemParameters.HighContrast || strong.G > strong.R + 12 && strong.G > strong.B + 12) &&
-                ((SolidColorBrush)Part<GlassSurface>(view, "SecondarySurface").Background).Color == secondary,
-                "Tint strength did not visibly affect the navigation rail alone at constant alpha.");
+                strong.A == neutral.A && tintedSecondary.A == neutralSecondary.A && tintedContent.A == neutralContent.A,
+                "Changing tint strength did not persist at constant rail and panel alpha.");
+            if (!SystemParameters.HighContrast)
+            {
+                var (tone, share) = view.PanelTint;
+                byte Mix(byte from, byte to) => (byte)Math.Round(from + (to - from) * share);
+                Color Tinted(Color panel) => Color.FromArgb(panel.A, Mix(panel.R, tone.R), Mix(panel.G, tone.G), Mix(panel.B, tone.B));
+                Native.Check(strong.G > strong.R + 12 && strong.G > strong.B + 12 &&
+                    tone.G > tone.R && tone.G > tone.B && share is > .25 and < .5 &&
+                    tintedSecondary != neutralSecondary && tintedContent != neutralContent &&
+                    tintedSecondary == Tinted(neutralSecondary) && tintedContent == Tinted(neutralContent),
+                    "The secondary sidebar and content cards did not follow the rail's hue with a restrained panel tint.");
+            }
+            else
+            {
+                Native.Check(strong == neutral && tintedSecondary == neutralSecondary && tintedContent == neutralContent,
+                    "Tint strength changed the high-contrast palette.");
+            }
 
             Mode("主题原色").IsChecked = true;
-            Native.Check(Rail() == neutral && !picker.IsVisible && !row.IsVisible, "Theme mode must restore the neutral rail and hide tint controls.");
+            Refresh(window);
+            Native.Check(Rail() == neutral && Fill(secondary) == neutralSecondary && Fill(contentCard) == neutralContent &&
+                !picker.IsVisible && !row.IsVisible, "Theme mode must restore the neutral rail and panels and hide tint controls.");
             Mode("跟随壁纸").IsChecked = true;
+            Refresh(window);
             Native.Check(Settings.Get<string>(GlassSidebarPalette.SettingKey) == GlassSidebarPalette.FollowWallpaper &&
-                (SystemParameters.HighContrast || Rail() != neutral), "The rail did not return to the wallpaper palette.");
+                (SystemParameters.HighContrast || Rail() != neutral && Fill(secondary) != neutralSecondary && Fill(contentCard) != neutralContent),
+                "The rail and panels did not return to the wallpaper palette.");
         }
         finally
         {
@@ -1306,7 +1331,7 @@ internal static class GlassWindowIntegrationChecks {
             Refresh(window);
             VisualAssetChecks.Drain();
         }
-        Console.WriteLine("PASS sidebar palette: image swatches, visual and exact color inputs, draft preview, persisted strength, automatic mode, and rail-only tint.");
+        Console.WriteLine("PASS sidebar palette: image swatches, visual and exact color inputs, draft preview, persisted strength, automatic mode, and restrained panel tint.");
     }
 
     private static void CheckSelectedVideoWallpaper(FormMain window, GlassLauncherView view, string path)

@@ -381,6 +381,12 @@ internal sealed partial class GlassShellIntegration : IDisposable {
             if (_owner.GlassPreviewState is not null) View.SetState(_owner.GlassPreviewState());
             else if (_runtime is not null) { _runtime.UseDarkText = !darkTheme; _runtime.Refresh(); }
             RefreshWallpaper(forcePreferences);
+            // A new wallpaper or rail colour changes the slight tint of the body's panels: the pages repaint like on a
+            // theme change.
+            if (View.PanelTintRevision != _panelTintRevision) {
+                _panelTintRevision = View.PanelTintRevision;
+                paletteChanged = true;
+            }
             RefreshNavigation();
             bool pageChanged = ShowDirectPage((_owner.PageCurrent.Page, _owner.PageCurrentSub));
             RefreshHeaderVisibility();
@@ -951,6 +957,7 @@ internal sealed partial class GlassShellIntegration : IDisposable {
 
     private PCLLF.Wpf.Motion.SpringMotion? _backdropPresence;
     private bool _revealQueued;
+    private int _panelTintRevision;
 
     // ---------- Performance mode ----------
 

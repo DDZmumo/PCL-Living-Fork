@@ -216,6 +216,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
     public GlassLauncherView()
     {
         InitializeComponent();
+        InitializeAmbient();
 #if !OFFICIAL_RELEASE
         DevelopmentBaseline.Text = "基线版本 " + global::PCL.ModBase.ReleaseBaselineVersion;
         var stamp = typeof(GlassLauncherView).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
@@ -335,7 +336,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
             ImageSource avatar = state.AccountAvatar;
             AccountAvatarImage.Source = avatar;
             AccountFallbackGlyph.Visibility = avatar is null ? Visibility.Visible : Visibility.Collapsed;
-            ShowHomeIdentity(accountName, method, avatar, state.IsLaunching);
+            ShowHomeIdentity(accountName, method, avatar, state.IsLaunching); StateApplied?.Invoke();
 
             InstanceImage.Source = state.InstanceIcon ?? GetFallbackInstanceIcon();
             InstanceImage.Visibility = Visibility.Visible;
@@ -920,11 +921,31 @@ public partial class GlassLauncherView : UserControl, IDisposable
         SetBrush("GlassChromeBrush", tint, blend);
         SetSidebarFallback(seed.HasValue && !RailTranslucent ? Color.FromRgb(tint.R, tint.G, tint.B) : null);
         // The floating chrome (window buttons, music player and playlist) takes the same tint over its card tone,
-        // keeping the card's own transparency; the other cards and panels stay neutral.
-        Color card = Resources["GlassCardBrush"] is SolidColorBrush cardBrush ? cardBrush.Color : neutral;
+        // keeping the card's own transparency.
+        Color card = _neutralCard ?? (Resources["GlassCardBrush"] is SolidColorBrush cardBrush ? cardBrush.Color : neutral);
         Color floating = seed is Color hue ? LerpColor(card, TonalTint(hue, darkText, card.A), _sidebarStrength / 100d) : card;
         SetBrush("GlassFloatingBrush", floating, blend);
+        // The panels inside the body (the sidebar card here, the pages' cards through GlassPanelTintBrush) take only a
+        // slight share of it, so they read as belonging to the rail without losing their neutral, readable body.
+        double share = seed is null ? 0 : _sidebarStrength / 100d * PanelTintShare;
+        Color tone = seed is Color panelHue ? TonalTint(panelHue, darkText, 255) : card;
+        if (_neutralCard is not null) SetBrush("GlassCardBrush", share > 0 ? LerpColor(card, Color.FromArgb(card.A, tone.R, tone.G, tone.B), share) : card, blend);
+        if (PanelTint != (tone, share) )
+        {
+            PanelTint = (tone, share);
+            var panelTint = new SolidColorBrush(tone) { Opacity = share };
+            panelTint.Freeze();
+            Resources["GlassPanelTintBrush"] = panelTint;
+            PanelTintRevision++;
+        }
     }
+
+    // How much of the rail's hue the body's panels take (of the rail's own strength): a slight tint.
+    private const double PanelTintShare = .34;
+    private Color? _neutralCard;
+    /// <summary>The tint the body's panels mix in (tone and share); its revision changes whenever it does.</summary>
+    internal (Color Tone, double Share) PanelTint { get; private set; }
+    internal int PanelTintRevision { get; private set; }
 
     private bool RailTranslucent => NavigationSurface.IsTransparencyActive ||
         GlassMaterial.GetAlphaFallback(NavigationSurface) && GlassMaterial.AllowsTransparency(NavigationSurface);
@@ -1231,8 +1252,11 @@ public partial class GlassLauncherView : UserControl, IDisposable
         // Keep an opaque dark/theme base behind the wallpaper so lowering wallpaper opacity fades to it rather than the desktop.
         if (wallpaper) _wallpaperBaseBrush = ThemeTransition.BlendPaletteBrush(_wallpaperBaseBrush, mainBase, _blendPalette);
         BodyFrame.Background = wallpaper ? _wallpaperBaseBrush : Brushes.Transparent;
-        Color card = darkText ? Color.FromRgb(255, 255, 255) : Color.FromRgb(32, 32, 32);
+        // Without a wallpaper the dark card sits a step above the body (24) so the two read as separate layers.
+        Color card = darkText ? Color.FromRgb(255, 255, 255) : wallpaper ? Color.FromRgb(32, 32, 32) : Color.FromRgb(38, 38, 40);
         card.A = translucent ? (byte)Math.Round(224 * density) : (byte)255;
+        // The neutral card tone; ApplySidebarTint mixes a slight share of the rail's hue into it over a wallpaper.
+        _neutralCard = card;
         SetBrush("GlassCardBrush", card);
         ApplySidebarTint(darkText, wallpaper, _blendPalette);
         SetBrush("GlassControlBrush", darkText ? Color.FromArgb(231, 232, 237, 243) : Color.FromRgb(51, 51, 51));

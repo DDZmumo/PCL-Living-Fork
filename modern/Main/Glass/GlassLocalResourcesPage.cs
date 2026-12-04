@@ -271,11 +271,15 @@ internal sealed class GlassLocalResourcesPage : ContentControl, IDisposable
         _active = true;
         _resources.ApplyPalette();
         Scroll.ScrollToTop();
+        // State changes that arrived while the page was away were ignored: show the loader's actual state again, so a
+        // read that finished in the meantime does not leave "正在读取游戏资源" over the list.
+        UpdateStatus();
         if (!loadData) return;
         _pendingOpen = Dispatcher.InvokeAsync(() => {
             if (!_active || _disposed) return;
             _opened = true;
             _controller.PageLoaded();
+            UpdateStatus();
         }, DispatcherPriority.Background);
     }
 
