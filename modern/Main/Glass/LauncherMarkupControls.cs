@@ -26,6 +26,8 @@ public sealed class LauncherMarkupCard : ContentControl
         new FrameworkPropertyMetadata(false, Update));
     public static readonly DependencyProperty IsSwappedProperty = DependencyProperty.Register(nameof(IsSwapped), typeof(bool), typeof(LauncherMarkupCard),
         new FrameworkPropertyMetadata(false, Update));
+    public static readonly DependencyProperty UseAnimationProperty = DependencyProperty.Register(nameof(UseAnimation), typeof(bool), typeof(LauncherMarkupCard),
+        new FrameworkPropertyMetadata(true, Update));
 
     // Authored MyCard children share a Grid, so margins and Z indices can overlay artwork and labels.
     private readonly Grid _body = new();
@@ -60,6 +62,7 @@ public sealed class LauncherMarkupCard : ContentControl
     public string Title { get => (string)GetValue(TitleProperty); set => SetValue(TitleProperty, value); }
     public bool CanSwap { get => (bool)GetValue(CanSwapProperty); set => SetValue(CanSwapProperty, value); }
     public bool IsSwapped { get => (bool)GetValue(IsSwappedProperty); set => SetValue(IsSwappedProperty, value); }
+    public bool UseAnimation { get => (bool)GetValue(UseAnimationProperty); set => SetValue(UseAnimationProperty, value); }
 
     internal void ApplyHelpCardLayout()
     {
@@ -89,6 +92,8 @@ public sealed class LauncherMarkupCard : ContentControl
     private static void Update(DependencyObject target, DependencyPropertyChangedEventArgs args) => ((LauncherMarkupCard)target).Refresh();
     private void Refresh()
     {
+        if (UseAnimation) _expander.ClearValue(GlassExpandMotion.ReduceMotionProperty);
+        else GlassExpandMotion.SetReduceMotion(_expander, true);
         _heading.Text = Title;
         _heading.Visibility = string.IsNullOrEmpty(Title) ? Visibility.Collapsed : Visibility.Visible;
         if (_helpHeading is null) _expander.Header = Title;
@@ -109,6 +114,16 @@ public sealed class LauncherMarkupCard : ContentControl
         }
         if (CanSwap) _expander.IsExpanded = !IsSwapped;
     }
+}
+
+public sealed class LauncherMarkupTextBox : TextBox
+{
+    public static readonly DependencyProperty HintTextProperty = DependencyProperty.Register(nameof(HintText), typeof(string), typeof(LauncherMarkupTextBox),
+        new FrameworkPropertyMetadata(""));
+
+    public LauncherMarkupTextBox() => Style = GlassDialogControls.Style("GlassAuthoredTextBox");
+
+    public string HintText { get => (string)GetValue(HintTextProperty); set => SetValue(HintTextProperty, value); }
 }
 
 public class LauncherMarkupButton : Button

@@ -381,6 +381,26 @@
             </ControlTemplate.Triggers>
         </ControlTemplate></Setter.Value></Setter>
     </Style>
+    <Style x:Key="GlassAuthoredTextBox" TargetType="local:LauncherMarkupTextBox" BasedOn="{StaticResource GlassPresentationTextBox}">
+        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="local:LauncherMarkupTextBox">
+            <Grid>
+                <Border x:Name="FieldSurface" CornerRadius="8" Background="{TemplateBinding Background}" BorderBrush="{DynamicResource GlassPresentationControlStroke}" BorderThickness="1"><ScrollViewer x:Name="PART_ContentHost" Style="{StaticResource GlassPresentationInputHost}" /></Border>
+                <TextBlock x:Name="Hint" Text="{TemplateBinding HintText}" Margin="{TemplateBinding Padding}"
+                           Foreground="{DynamicResource GlassPresentationSecondary}" FontSize="{TemplateBinding FontSize}"
+                           VerticalAlignment="Center" IsHitTestVisible="False" TextTrimming="CharacterEllipsis" Visibility="Collapsed" />
+                <Border x:Name="FocusLine" Height="2" Margin="6,0" CornerRadius="1" VerticalAlignment="Bottom" Background="{DynamicResource GlassPresentationAccent}" Opacity="0" IsHitTestVisible="False" />
+            </Grid>
+            <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="FieldSurface" Property="Background" Value="{DynamicResource GlassPresentationHover}" /></Trigger>
+                <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="FieldSurface" Property="Background" Value="{DynamicResource GlassPresentationFieldFocused}" /><Setter TargetName="FocusLine" Property="Opacity" Value="1" /></Trigger>
+                <MultiTrigger>
+                    <MultiTrigger.Conditions><Condition Property="Text" Value="" /><Condition Property="IsKeyboardFocusWithin" Value="False" /></MultiTrigger.Conditions>
+                    <Setter TargetName="Hint" Property="Visibility" Value="Visible" />
+                </MultiTrigger>
+                <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.5" /></Trigger>
+            </ControlTemplate.Triggers>
+        </ControlTemplate></Setter.Value></Setter>
+    </Style>
     <Style x:Key="GlassPresentationComboItem" TargetType="ComboBoxItem">
         <Setter Property="Foreground" Value="{DynamicResource GlassPresentationText}" /><Setter Property="Padding" Value="14,6,12,6" /><Setter Property="MinHeight" Value="34" /><Setter Property="Margin" Value="0,1" /><Setter Property="HorizontalContentAlignment" Value="Stretch" />
         <Setter Property="FontWeight" Value="Normal" /><Setter Property="Cursor" Value="Hand" />
