@@ -609,14 +609,40 @@ internal static class GlassWindowIntegrationChecks {
             Native.Check(ReferenceEquals(window.PageRight, view.PageContentHost.Content) && Descendants<TrackDragSlider>((FrameworkElement)view.PageContentHost.Content).Any(),
                 "Launch options constructed an old page or lost its memory editor.");
 
-            window.PageChange(FormMain.PageType.Setup, FormMain.PageSubType.SetupSystem);
-            Refresh(window);
-            VisualAssetChecks.Pump(() => view.PageContentHost.Content is PageSetupSystem, "the native system settings open");
-            var system = (PageSetupSystem)view.PageContentHost.Content;
-            window.UpdateLayout();
-            VisualAssetChecks.Drain();
-            Native.Check(ReferenceEquals(window.PageRight, system) && system.FindName("TextBackupStoragePath") is TextBox,
-                "System settings constructed an old page or lost its backup directory editor.");
+            var sidebar = GlassSettingsSidebar.Build(window);
+            Native.Check(sidebar.Where(item => item.IsHeader).Select(item => item.Label).SequenceEqual(["游戏", "资源与存档", "启动器"]),
+                "The settings sidebar lost its category headings.");
+            PageSetupSystem OpenSection(string label, FormMain.PageSubType route, string group)
+            {
+                sidebar.Single(item => item.Label == label).Invoked();
+                Refresh(window);
+                VisualAssetChecks.Pump(() => window.PageCurrentSub == route &&
+                    view.PageContentHost.Content is PageSetupSystem settings &&
+                    settings.FindName(group) is FrameworkElement { IsVisible: true }, $"open the settings category {label}");
+                var page = (PageSetupSystem)view.PageContentHost.Content;
+                window.UpdateLayout();
+                VisualAssetChecks.Drain();
+                Native.Check(ReferenceEquals(window.PageRight, page) &&
+                    GlassSettingsSidebar.Build(window).Single(item => item.Label == label).IsSelected,
+                    $"The settings category {label} is not selected or mounted in the active workspace.");
+                return page;
+            }
+
+            var downloads = OpenSection("下载与资源", FormMain.PageSubType.SetupDownload, "GroupDownload");
+            Native.Check(downloads.FindName("GroupCommunity") is FrameworkElement { IsVisible: true } &&
+                downloads.FindName("CardBackupSettings") is FrameworkElement { Visibility: Visibility.Collapsed },
+                "Download settings displayed groups from another category.");
+
+            var backup = OpenSection("备份与还原", FormMain.PageSubType.SetupBackup, "CardBackupSettings");
+            Native.Check(!ReferenceEquals(downloads, backup) &&
+                backup.FindName("TextBackupStoragePath") is TextBox { IsVisible: true } &&
+                backup.FindName("GroupDownload") is FrameworkElement { Visibility: Visibility.Collapsed },
+                "Backup settings lost the directory editor or displayed the download category.");
+
+            var system = OpenSection("通用", FormMain.PageSubType.SetupSystem, "GroupAccessibility");
+            Native.Check(!ReferenceEquals(downloads, system) && !ReferenceEquals(backup, system) &&
+                system.FindName("CardBackupSettings") is FrameworkElement { Visibility: Visibility.Collapsed },
+                "General settings shared a transition page with another settings category.");
             var assistance = Descendants<GlassSettingGroup>(system).Single(group => group.Title == "辅助功能");
             var reminder = Descendants<CheckBox>(assistance).Single(control => SettingService.GetKey(control) == "UiShowModUpdateBanner");
             bool showReminder = Settings.Get<bool>("UiShowModUpdateBanner");
@@ -1133,9 +1159,16 @@ internal static class GlassWindowIntegrationChecks {
             var editor = Descendants<GlassSidebarColorEditor>(page)
                 .Single(candidate => AutomationProperties.GetName(candidate) == "导航栏配色");
             var picker = Descendants<GlassVisualColorPicker>(editor).Single();
-            // Every tile applies with one click: automatic, the theme tone, any swatch, or custom (which opens the picker).
-            RadioButton Mode(string tag) => Descendants<RadioButton>(editor).First(button => Equals(button.Tag, tag));
-            Mode(GlassSidebarPalette.FollowWallpaper).IsChecked = true;
+            RadioButton Mode(string name) => Descendants<RadioButton>(editor).Single(button => AutomationProperties.GetName(button) == name);
+            void OpenPicker()
+            {
+                if (picker.IsVisible) return;
+                var create = Descendants<Button>(editor).Single(button => AutomationProperties.GetName(button) == "新建颜色");
+                create.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                window.UpdateLayout();
+                VisualAssetChecks.Pump(() => picker.IsVisible, "open the custom color picker");
+            }
+            Mode("跟随壁纸").IsChecked = true;
             window.UpdateLayout();
             Native.Check(editor.IsVisible && !picker.IsVisible && Settings.Get<string>(GlassSidebarPalette.SettingKey) == GlassSidebarPalette.FollowWallpaper,
                 "The automatic tile must follow the wallpaper without opening the custom picker.");
@@ -1144,14 +1177,16 @@ internal static class GlassWindowIntegrationChecks {
             window.UpdateLayout();
             Native.Check(swatch.IsChecked == true && Settings.Get<string>(GlassSidebarPalette.SettingKey) == (string)swatch.Tag,
                 "Selecting a wallpaper swatch did not save its color.");
-            Mode("manual").IsChecked = true;
-            window.UpdateLayout();
+            OpenPicker();
             Native.Check(picker.IsVisible && Settings.Get<string>(GlassSidebarPalette.SettingKey) == (string)swatch.Tag,
-                "The custom tile did not open the picker on the colour in use.");
+                "Opening a new color did not preserve the color in use.");
 
             var hex = Descendants<TextBox>(editor).Single();
             var undo = Descendants<Button>(editor).Single(button => AutomationProperties.GetName(button) == "撤销更改");
             var apply = Descendants<Button>(editor).Single(button => AutomationProperties.GetName(button) == "保存并应用");
+            Native.Check(apply.IsVisible && apply.ActualWidth > 0 &&
+                Descendants<TextBlock>(apply).Any(label => label.IsVisible && label.Text == "保存并应用"),
+                "The new color picker did not render the save and apply caption.");
             void Apply() => apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var hue = Descendants<TrackDragSlider>(picker).Single();
             var plane = Descendants<Grid>(picker).Single(grid => AutomationProperties.GetName(grid) == "饱和度和明度");
@@ -1197,14 +1232,14 @@ internal static class GlassWindowIntegrationChecks {
             string visualColor = hex.Text;
             if (!SystemParameters.HighContrast)
             {
-                var caption = Descendants<TextBlock>(editor).Single(block => block.Text == "常用色");
+                var caption = Descendants<TextBlock>(editor).Single(block => block.Text == "预设");
                 foreach (bool darkInk in new[] { false, true })
                 {
                     setDarkInk(darkInk);
                     page.RefreshPalette();
                     VisualAssetChecks.Pump(() => caption.Foreground is SolidColorBrush brush &&
                         (darkInk ? brush.Color.R < 80 : brush.Color.R > 185), "apply the current theme to the palette");
-                    var modeLabel = Descendants<TextBlock>(Mode("manual")).Single(block => block.Text == "自定义");
+                    var modeLabel = Descendants<TextBlock>(Mode("指定颜色")).Single(block => block.Text == "指定颜色");
                     VisualAssetChecks.Pump(() => modeLabel.Foreground is SolidColorBrush ink &&
                         (darkInk ? ink.Color.R < 80 : ink.Color.R > 185), "apply the theme to the selected mode caption");
                     Native.Check(hex.Text == visualColor, "Switching themes discarded the palette draft.");
@@ -1230,13 +1265,14 @@ internal static class GlassWindowIntegrationChecks {
             hex.Text = "#19D750";
             Native.Check(picker.SelectedColor == Color.FromRgb(25, 215, 80), "The exact color value did not move the visual picker.");
             Apply();
-            Native.Check(Settings.Get<string>(GlassSidebarPalette.SettingKey) == "#19D750", "The typed color did not save.");
+            Native.Check(Settings.Get<string>(GlassSidebarPalette.SettingKey) == "#19D750" &&
+                Settings.Get<string>(GlassSidebarColorEditor.SavedColorsSetting).Split(',').Contains("#19D750"),
+                "The typed color did not save to the custom colors in its isolated setting.");
             Native.Check(undo.IsVisible, "Changing the color did not offer to undo it.");
             undo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Native.Check(Settings.Get<string>(GlassSidebarPalette.SettingKey) == previousColor && !undo.IsVisible,
                 "Undo did not restore the colour from before this round of changes.");
-            Mode("manual").IsChecked = true;
-            window.UpdateLayout();
+            OpenPicker();
             hex.Text = "#19D750";
             Apply();
             Native.Check(Settings.Get<string>(GlassSidebarPalette.SettingKey) == "#19D750", "The typed color did not save again.");
@@ -1253,9 +1289,9 @@ internal static class GlassWindowIntegrationChecks {
                 ((SolidColorBrush)Part<GlassSurface>(view, "SecondarySurface").Background).Color == secondary,
                 "Tint strength did not visibly affect the navigation rail alone at constant alpha.");
 
-            Descendants<RadioButton>(editor).Single(button => Equals(button.Tag, GlassSidebarPalette.Default)).IsChecked = true;
+            Mode("主题原色").IsChecked = true;
             Native.Check(Rail() == neutral && !picker.IsVisible && !row.IsVisible, "Theme mode must restore the neutral rail and hide tint controls.");
-            Descendants<RadioButton>(editor).Single(button => Equals(button.Tag, GlassSidebarPalette.FollowWallpaper)).IsChecked = true;
+            Mode("跟随壁纸").IsChecked = true;
             Native.Check(Settings.Get<string>(GlassSidebarPalette.SettingKey) == GlassSidebarPalette.FollowWallpaper &&
                 (SystemParameters.HighContrast || Rail() != neutral), "The rail did not return to the wallpaper palette.");
         }

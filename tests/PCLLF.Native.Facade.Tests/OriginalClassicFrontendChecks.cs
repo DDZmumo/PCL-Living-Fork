@@ -36,6 +36,7 @@ internal static class OriginalClassicFrontendChecks
         CheckMicrosoftCapePreview();
         CheckJavaVendors();
         CheckLaunchSettings();
+        CheckSettingsSections();
         CheckResourceSortMenus();
         CheckRetiredHomepagePreset(classic);
         CheckContentShellRouting();
@@ -82,6 +83,36 @@ internal static class OriginalClassicFrontendChecks
             Native.Check(!cards.Contains("离线皮肤"), "Classic launch settings must not expose the old global skin editor.");
             Native.Check(cards.Contains("内存分配") && cards.Contains("高级选项"),
                 "The classic launch page must retain the cards beside the old skin editor.");
+        }
+        finally { application.Resources = originalResources; }
+    }
+
+    private static void CheckSettingsSections()
+    {
+        var application = Application.Current;
+        var originalResources = application.Resources;
+        try
+        {
+            application.Resources = new classic::PCL.ClassicApplicationResources();
+            var sidebar = new classic::PCL.PageSetupLeft();
+            var items = (Panel)sidebar.FindName("PanItem");
+            Native.Check(items.Children.OfType<TextBlock>().Select(label => label.Text).SequenceEqual(new[] { "游戏", "资源与存档", "启动器" }),
+                "The classic settings sidebar lost its section headings.");
+            var labels = items.Children.OfType<classic::PCL.MyListItem>().Select(item => item.Title).ToArray();
+            Native.Check(labels.Contains("下载与资源") && labels.Contains("备份与还原") && labels.Contains("通用"),
+                "The classic settings sidebar lost a launcher settings section.");
+
+            var downloads = (FrameworkElement)sidebar.PageGet(classic::PCL.FormMain.PageSubType.SetupDownload);
+            var backups = (FrameworkElement)sidebar.PageGet(classic::PCL.FormMain.PageSubType.SetupBackup);
+            var general = (FrameworkElement)sidebar.PageGet(classic::PCL.FormMain.PageSubType.SetupSystem);
+            Native.Check(new[] { downloads, backups, general }.Distinct().Count() == 3,
+                "Classic navigation reused one visual element across its settings sections.");
+            static bool Shown(FrameworkElement page, string name) =>
+                page.FindName(name) is FrameworkElement { Visibility: Visibility.Visible };
+            Native.Check(Shown(downloads, "CardDownloadSettings") && Shown(downloads, "CardCommunity") && !Shown(downloads, "CardBackupSettings") &&
+                Shown(backups, "CardBackupSettings") && !Shown(backups, "CardDownloadSettings") &&
+                Shown(general, "CardAccessibility") && Shown(general, "CardLauncherSettings") && !Shown(general, "CardCommunity"),
+                "Classic route selection did not expose only its own settings cards.");
         }
         finally { application.Resources = originalResources; }
     }

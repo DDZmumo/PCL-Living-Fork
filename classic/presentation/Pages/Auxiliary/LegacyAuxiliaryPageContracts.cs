@@ -29,6 +29,12 @@ public sealed class LegacyAuxiliaryNavigationHost
     public Action HiddenRefresh = null!, ApplyModpackVisibility = null!, RefreshHelp = null!;
     public Func<int, int> NormalizeSetup = null!;
     public Func<MyPageRightView> LauncherSettingsPage = null!;
+    /// <summary>
+    /// The launcher settings page shown as one of its sections (3 通用, 7 下载与资源, 8 备份与还原), and the reset of
+    /// one section; without them the whole page stands for all three.
+    /// </summary>
+    public Func<int, MyPageRightView>? SystemSection;
+    public Action<int>? ResetSystemSection;
     public Func<MyPageRightView> JavaSettingsPage = null!;
     public Func<int> PageId = null!;
     public Action<int> SetPageId = null!;

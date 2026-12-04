@@ -137,7 +137,9 @@ public sealed class LegacyAuxiliaryNavigationController
                         return host.Link.Get();
                     break;
                 case 3:
-                    return host.LauncherSettingsPage();
+                case 7:
+                case 8:
+                    return host.SystemSection?.Invoke(id) ?? host.LauncherSettingsPage();
                 case 4:
                     return host.Update.Get();
                 case 5:
@@ -212,7 +214,7 @@ public sealed class LegacyAuxiliaryNavigationController
         switch (id)
         {
             case 0:
-                if (Common.Message("是否要初始化 启动 页面的所有设置？该操作不可撤销。", "初始化确认", button2: "取消", warning: true) == 1)
+                if (Common.Message("是否要初始化 启动选项 页面的所有设置？该操作不可撤销。", "初始化确认", button2: "取消", warning: true) == 1)
                 {
                     host.Launch.Reset(host.Launch.Get());
                     view.Launch().Checked = true;
@@ -228,10 +230,14 @@ public sealed class LegacyAuxiliaryNavigationController
 
                 break;
             case 3:
-                if (Common.Message("是否要初始化 其他 页面的所有设置？该操作不可撤销。", "初始化确认", button2: "取消", warning: true) == 1)
+            case 7:
+            case 8:
+                string section = id == 7 ? "下载与资源" : id == 8 ? "备份与还原" : "通用";
+                if (Common.Message($"是否要初始化 {section} 页面的所有设置？该操作不可撤销。", "初始化确认", button2: "取消", warning: true) == 1)
                 {
-                    host.System.Reset(host.System.Get());
-                    view.System().Checked = true;
+                    if (host.ResetSystemSection is { } reset) reset(id);
+                    else host.System.Reset(host.System.Get());
+                    if (id == 3) view.System().Checked = true;
                 }
 
                 break;

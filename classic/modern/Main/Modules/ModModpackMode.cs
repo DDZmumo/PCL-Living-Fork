@@ -92,7 +92,8 @@ namespace PCL
                 UI = View.ItemUI,
                 Link = View.ItemLink,
                 ItemsPanel = View.PanItem,
-                SystemTitle = new Action<global::System.String>(Value => View.ItemSystem.Title = Value),
+                // The launcher settings entry is 通用 in the grouped sidebar (the shared controller still says 其他).
+                SystemTitle = new Action<global::System.String>(Value => View.ItemSystem.Title = Value == "其他" ? "通用" : Value),
                 SystemButtons = new Func<global::System.Collections.Generic.IEnumerable<global::System.Windows.UIElement>>(() => View.ItemSystem.Buttons)
             };
         }

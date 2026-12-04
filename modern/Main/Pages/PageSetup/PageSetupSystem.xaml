@@ -9,7 +9,7 @@
     <!-- Settings rows: title and a one-line explanation on the left, the control on the right (GlassSettingRows.cs). -->
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" x:Name="PanBack" Style="{DynamicResource GlassPresentationScrollViewer}">
         <StackPanel x:Name="PanMain" Margin="25,10">
-            <local:GlassSettingGroup Title="下载" Margin="0,15,0,22">
+            <local:GlassSettingGroup x:Name="GroupDownload" Title="下载" Margin="0,15,0,22">
                 <local:GlassSettingItem Title="文件下载源" Description="下载游戏文件时使用的服务器。">
                     <ComboBox Style="{DynamicResource GlassPresentationComboBox}" x:Name="ComboDownloadSource" local:SettingService.Key="ToolDownloadSource">
                         <ComboBoxItem Content="尽量使用镜像源" />
@@ -83,7 +83,7 @@
                 </local:GlassSettingItem>
             </local:GlassSettingGroup>
 
-            <local:GlassSettingGroup Title="社区资源">
+            <local:GlassSettingGroup x:Name="GroupCommunity" Title="社区资源">
                 <local:GlassSettingItem Title="下载 Mod 时检查前置" Description="下载前列出缺失的必需前置及兼容版本，确认后一起安装。启动前的依赖检查使用独立设置。">
                     <CheckBox Style="{DynamicResource GlassPresentationSwitch}" x:Name="CheckModDownloadDependencies" local:SettingService.Key="ToolDownloadModDependencies" />
                 </local:GlassSettingItem>
@@ -111,7 +111,7 @@
                 </local:GlassSettingItem>
             </local:GlassSettingGroup>
 
-            <local:GlassSettingGroup Title="辅助功能">
+            <local:GlassSettingGroup x:Name="GroupAccessibility" Title="辅助功能">
                 <local:GlassSettingItem Title="游戏语言自动设为中文" Description="首次启动游戏时把语言设置为简体中文。">
                     <CheckBox Style="{DynamicResource GlassPresentationSwitch}" x:Name="CheckHelpChinese" local:SettingService.Key="ToolHelpChinese" />
                 </local:GlassSettingItem>
@@ -120,7 +120,7 @@
                 </local:GlassSettingItem>
             </local:GlassSettingGroup>
 
-            <local:GlassSettingGroup Title="启动器">
+            <local:GlassSettingGroup x:Name="GroupLauncher" Title="启动器">
                 <local:GlassSettingItem Title="启动器公告" Description="预留的公告显示偏好，当前版本暂未接入联网公告。">
                     <ComboBox Style="{DynamicResource GlassPresentationComboBox}" x:Name="ComboSystemActivity" local:SettingService.Key="SystemSystemActivity">
                         <ComboBoxItem Content="显示所有公告"/><ComboBoxItem Content="仅在有重要通知时显示公告"/><ComboBoxItem Content="关闭所有公告"/>
