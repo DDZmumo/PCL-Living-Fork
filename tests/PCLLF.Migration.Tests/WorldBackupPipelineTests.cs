@@ -15,6 +15,7 @@ internal static class WorldBackupPipelineTests {
         yield return ("world backup pipeline cancellation and bad destinations release busy state and owned staging", CaptureFailureCleanup);
         yield return ("world backup pipeline commit faults cancellation and persisted journal recovery preserve current world", RestoreFailureAndRecovery);
         yield return ("world backup restore rollback preserves concurrent external writes and modified files", RestoreRollbackPreservesConcurrentWrites);
+        yield return ("world backup recovery transient lock leaves externalWritePreserved unset and retries cleanly", RestoreRecoveryTransientLockAllowsRetry);
         yield return ("world backup workflow keeps confirmation output stopped and rejected-worker boundaries", WorkflowLifecycle);
         yield return ("world backup display summaries reuse validated metadata and invalidate changed corrupt or deleted points", DisplaySummaries);
         yield return ("world backup permanent deletion preflights batches cancellation and active recovery references", PermanentDeletion);
@@ -336,6 +337,84 @@ internal static class WorldBackupPipelineTests {
             Sequence(new byte[] { 6 }, File.ReadAllBytes(Path.Combine(world, "level.dat")));
             Sequence(externalMarker, File.ReadAllBytes(Path.Combine(stage, "foreign-during-crash.bin")));
             Equal(true, context.Engine.HasPendingRecovery(context.Owner.GameFolder));
+        }
+    }
+
+    private static void RestoreRecoveryTransientLockAllowsRetry() {
+        // 1. Transient exclusive lock during stage verification must NOT permanently persist externalWritePreserved;
+        // once the transient lock clears, a subsequent RecoverPending retry succeeds automatically.
+        using (Fixture fixture = new()) {
+            Context context = new(fixture);
+            string world = context.World("World A", [1]);
+            fixture.Bytes("game/saves/World A/region/data.bin", [2, 3]);
+            string id = context.Engine.CaptureWorld(context.Owner.GameFolder, "World A", "manual", 50, CancellationToken.None);
+            File.WriteAllBytes(Path.Combine(world, "level.dat"), [6]);
+            string? journal = null, journalFile = null;
+            Throws<IOException>(() => context.Engine.Restore(context.Owner.GameFolder, id, 50, CancellationToken.None, phase => {
+                if (phase != 1) return;
+                journalFile = Directory.GetFiles(Path.Combine(context.Engine.Store(context.Owner.GameFolder), "transactions"), "*.json").Single();
+                journal = File.ReadAllText(journalFile);
+                throw new IOException("capture journal");
+            }));
+            string transaction = Path.GetFileNameWithoutExtension(journalFile!);
+            string previous = Path.Combine(context.Owner.GameFolder, "saves", ".pcl-world-" + transaction + ".before");
+            string stage = Path.Combine(context.Owner.GameFolder, "saves", ".pcl-world-" + transaction + ".stage");
+            Directory.Move(world, previous);
+            Directory.CreateDirectory(stage);
+            context.Engine.ReadArchive(Path.Combine(context.Engine.Store(context.Owner.GameFolder), "points", id), context.Engine.Metadata(context.Owner.GameFolder, id), CancellationToken.None, stage);
+            File.WriteAllText(journalFile!, journal!, Utf8);
+
+            using (FileStream transientLock = new(Path.Combine(stage, "level.dat"), FileMode.Open, FileAccess.ReadWrite, FileShare.None)) {
+                Throws<IOException>(() => context.Engine.RecoverPending(context.Owner.GameFolder, CancellationToken.None));
+                Sequence(new byte[] { 6 }, File.ReadAllBytes(Path.Combine(world, "level.dat")));
+                Equal(true, Directory.Exists(stage));
+                Equal(true, File.Exists(Path.Combine(stage, "level.dat")));
+                Equal(true, context.Engine.HasPendingRecovery(context.Owner.GameFolder));
+                JObject pendingJournal = JObject.Parse(File.ReadAllText(journalFile!));
+                Equal(false, pendingJournal["externalWritePreserved"]?.ToObject<bool>() == true);
+            }
+
+            context.Engine.RecoverPending(context.Owner.GameFolder, CancellationToken.None);
+            Sequence(new byte[] { 6 }, File.ReadAllBytes(Path.Combine(world, "level.dat")));
+            AssertClean(context);
+        }
+
+        // 2. On Windows, an open writer holding a FileShare.ReadWrite handle on a stage file blocks deletion
+        // until closed; if that writer mutates the stage file, the subsequent retry preserves it as externalWritePreserved.
+        if (OperatingSystem.IsWindows()) {
+            using Fixture fixture = new();
+            Context context = new(fixture);
+            string world = context.World("World A", [1]);
+            string id = context.Engine.CaptureWorld(context.Owner.GameFolder, "World A", "manual", 50, CancellationToken.None);
+            File.WriteAllBytes(Path.Combine(world, "level.dat"), [7]);
+            string? journal = null, journalFile = null;
+            Throws<IOException>(() => context.Engine.Restore(context.Owner.GameFolder, id, 50, CancellationToken.None, phase => {
+                if (phase != 1) return;
+                journalFile = Directory.GetFiles(Path.Combine(context.Engine.Store(context.Owner.GameFolder), "transactions"), "*.json").Single();
+                journal = File.ReadAllText(journalFile);
+                throw new IOException("capture journal");
+            }));
+            string transaction = Path.GetFileNameWithoutExtension(journalFile!);
+            string previous = Path.Combine(context.Owner.GameFolder, "saves", ".pcl-world-" + transaction + ".before");
+            string stage = Path.Combine(context.Owner.GameFolder, "saves", ".pcl-world-" + transaction + ".stage");
+            Directory.Move(world, previous);
+            Directory.CreateDirectory(stage);
+            context.Engine.ReadArchive(Path.Combine(context.Engine.Store(context.Owner.GameFolder), "points", id), context.Engine.Metadata(context.Owner.GameFolder, id), CancellationToken.None, stage);
+            File.WriteAllText(journalFile!, journal!, Utf8);
+
+            using (FileStream openWriter = new(Path.Combine(stage, "level.dat"), FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite)) {
+                Throws<IOException>(() => context.Engine.RecoverPending(context.Owner.GameFolder, CancellationToken.None));
+                Equal(true, File.Exists(Path.Combine(stage, "level.dat")));
+                Equal(false, JObject.Parse(File.ReadAllText(journalFile!))["externalWritePreserved"]?.ToObject<bool>() == true);
+                openWriter.SetLength(0);
+                openWriter.Write([9, 9, 9], 0, 3);
+                openWriter.Flush();
+            }
+
+            Throws<IOException>(() => context.Engine.RecoverPending(context.Owner.GameFolder, CancellationToken.None));
+            Equal(true, JObject.Parse(File.ReadAllText(journalFile!))["externalWritePreserved"]?.ToObject<bool>() == true);
+            Sequence(new byte[] { 9, 9, 9 }, File.ReadAllBytes(Path.Combine(stage, "level.dat")));
+            Sequence(new byte[] { 7 }, File.ReadAllBytes(Path.Combine(world, "level.dat")));
         }
     }
 

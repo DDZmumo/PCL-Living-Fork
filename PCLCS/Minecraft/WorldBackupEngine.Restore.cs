@@ -9,6 +9,7 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using System.Threading;
 using Newtonsoft.Json.Linq;
@@ -173,6 +174,205 @@ public sealed partial class WorldBackupEngine<TInstance> where TInstance : class
         progress?.Invoke(1);
     }
 
+    private enum VerifiedStageCleanupResult {
+        Deleted,
+        ContentMismatch,
+        TransientError
+    }
+
+    private static (long Length, string Sha256) HashStreamExact(Stream input) {
+        byte[] buffer = new byte[131072];
+        long total = 0;
+        using SHA256 algorithm = SHA256.Create();
+        while (true) {
+            int count = input.Read(buffer, 0, buffer.Length);
+            if (count == 0) break;
+            total = checked(total + count);
+            algorithm.TransformBlock(buffer, 0, count, buffer, 0);
+        }
+        algorithm.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
+        return (total, Convert.ToBase64String(algorithm.Hash!));
+    }
+
+    // Atomically guards each file against concurrent writers during verification and deletion,
+    // distinguishing confirmed external content changes from transient I/O or lock errors.
+    private VerifiedStageCleanupResult TryDeleteVerifiedStage(string savesRoot, string stage, JObject point, JObject? journal, string? journalFile, out Exception? error) {
+        error = null;
+        string expectedStage = Full(stage);
+        if (!expectedStage.StartsWith(Full(savesRoot).TrimEnd('\\', '/') + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            throw new IOException("清理目录超出了存档备份范围。");
+        if (!Directory.Exists(stage)) return VerifiedStageCleanupResult.Deleted;
+        try {
+            if ((File.GetAttributes(stage) & FileAttributes.ReparsePoint) != 0) {
+                error = new IOException("存档备份不支持链接文件或链接目录。");
+                return VerifiedStageCleanupResult.ContentMismatch;
+            }
+        } catch (DirectoryNotFoundException) {
+            return VerifiedStageCleanupResult.Deleted;
+        } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+            error = ex;
+            return VerifiedStageCleanupResult.TransientError;
+        }
+
+        bool allowPartialDeletion = journal?["stageCleanupStarted"]?.ToObject<bool>() == true;
+        JObject expectedFiles = (JObject)point["files"]!;
+        HashSet<string> expectedDirectories = new(((JArray)point["directories"]!).Select(item => item.ToString()), StringComparer.OrdinalIgnoreCase);
+        List<string> scannedFiles = new();
+        List<string> scannedDirectories = new();
+
+        // Step 1: Verify the entire stage tree matches the manifest before deleting anything.
+        Stack<string> pending = new();
+        pending.Push(expectedStage);
+        while (pending.Count > 0) {
+            string current = pending.Pop();
+            FileSystemInfo[] entries;
+            try {
+                if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0) {
+                    error = new IOException("临时存档目录包含链接目录：" + current);
+                    return VerifiedStageCleanupResult.ContentMismatch;
+                }
+                entries = new DirectoryInfo(current).GetFileSystemInfos();
+            } catch (DirectoryNotFoundException ex) {
+                error = ex;
+                return allowPartialDeletion ? VerifiedStageCleanupResult.TransientError : VerifiedStageCleanupResult.ContentMismatch;
+            } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+                error = ex;
+                return VerifiedStageCleanupResult.TransientError;
+            }
+            foreach (FileSystemInfo child in entries) {
+                if ((child.Attributes & FileAttributes.ReparsePoint) != 0) {
+                    error = new IOException("临时存档目录包含链接文件或目录：" + child.FullName);
+                    return VerifiedStageCleanupResult.ContentMismatch;
+                }
+                string relative = child.FullName.Substring(expectedStage.Length + 1).Replace('\\', '/');
+                try {
+                    Safe(stage, relative);
+                } catch (IOException ex) {
+                    error = ex;
+                    return VerifiedStageCleanupResult.ContentMismatch;
+                }
+                if ((child.Attributes & FileAttributes.Directory) != 0) {
+                    if (!expectedDirectories.Contains(relative) || scannedDirectories.Count >= MaxFiles) {
+                        error = new IOException("临时存档目录包含未记录的子目录：" + relative);
+                        return VerifiedStageCleanupResult.ContentMismatch;
+                    }
+                    scannedDirectories.Add(relative);
+                    pending.Push(child.FullName);
+                } else {
+                    if (expectedFiles[relative] is null || scannedFiles.Count >= MaxFiles) {
+                        error = new IOException("临时存档目录包含未记录的文件：" + relative);
+                        return VerifiedStageCleanupResult.ContentMismatch;
+                    }
+                    scannedFiles.Add(relative);
+                }
+            }
+        }
+        if (!allowPartialDeletion && (scannedFiles.Count != expectedFiles.Count || !expectedDirectories.SetEquals(scannedDirectories))) {
+            error = new IOException("临时存档目录结构与备份清单不一致。");
+            return VerifiedStageCleanupResult.ContentMismatch;
+        }
+        foreach (string relative in scannedFiles) {
+            JToken expected = expectedFiles[relative]!;
+            long expectedLength = expected["length"]!.ToObject<long>();
+            string expectedSha256 = expected["sha256"]!.ToString();
+            string fullPath = Safe(stage, relative);
+            try {
+                // Omitting FileShare.Write fails immediately if any writer holds a writable handle.
+                using FileStream input = new(fullPath, FileMode.Open, FileAccess.Read, FileShare.Delete);
+                var actual = HashStreamExact(input);
+                if (actual.Length != expectedLength || !string.Equals(actual.Sha256, expectedSha256, StringComparison.Ordinal)) {
+                    error = new IOException("临时存档文件内容已被外部修改：" + relative);
+                    return VerifiedStageCleanupResult.ContentMismatch;
+                }
+            } catch (FileNotFoundException ex) {
+                error = ex;
+                return VerifiedStageCleanupResult.ContentMismatch;
+            } catch (DirectoryNotFoundException ex) {
+                error = ex;
+                return VerifiedStageCleanupResult.ContentMismatch;
+            } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+                error = ex;
+                return VerifiedStageCleanupResult.TransientError;
+            }
+        }
+
+        if (!allowPartialDeletion && journal is not null && journalFile is not null) {
+            try {
+                journal["stageCleanupStarted"] = true;
+                WriteJson(journalFile, journal);
+            } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+                error = ex;
+                return VerifiedStageCleanupResult.TransientError;
+            }
+        }
+
+        // Step 2: Re-verify and delete each file while holding an exclusive-to-writers FileShare.Delete handle.
+        foreach (string relative in scannedFiles) {
+            JToken expected = expectedFiles[relative]!;
+            long expectedLength = expected["length"]!.ToObject<long>();
+            string expectedSha256 = expected["sha256"]!.ToString();
+            string fullPath = Safe(stage, relative);
+            try {
+                if ((File.GetAttributes(fullPath) & FileAttributes.ReparsePoint) != 0) {
+                    error = new IOException("临时存档文件已变为链接：" + relative);
+                    return VerifiedStageCleanupResult.ContentMismatch;
+                }
+                using FileStream input = new(fullPath, FileMode.Open, FileAccess.Read, FileShare.Delete);
+                var actual = HashStreamExact(input);
+                if (actual.Length != expectedLength || !string.Equals(actual.Sha256, expectedSha256, StringComparison.Ordinal)) {
+                    error = new IOException("清理期间检测到临时存档文件内容变化：" + relative);
+                    return VerifiedStageCleanupResult.ContentMismatch;
+                }
+                File.Delete(fullPath);
+            } catch (FileNotFoundException ex) {
+                error = ex;
+                return VerifiedStageCleanupResult.ContentMismatch;
+            } catch (DirectoryNotFoundException ex) {
+                error = ex;
+                return VerifiedStageCleanupResult.ContentMismatch;
+            } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+                error = ex;
+                return VerifiedStageCleanupResult.TransientError;
+            }
+        }
+
+        // Step 3: Remove directories bottom-up non-recursively; any newly dropped entry triggers ContentMismatch.
+        List<string> dirsToDelete = scannedDirectories
+            .OrderByDescending(rel => rel.Count(c => c == '/'))
+            .ThenByDescending(rel => rel.Length)
+            .Select(rel => Safe(stage, rel))
+            .ToList();
+        dirsToDelete.Add(stage);
+        foreach (string dir in dirsToDelete) {
+            try {
+                if (!Directory.Exists(dir)) continue;
+                if ((File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0) {
+                    error = new IOException("临时存档目录已变为链接：" + dir);
+                    return VerifiedStageCleanupResult.ContentMismatch;
+                }
+                if (Directory.EnumerateFileSystemEntries(dir).Any()) {
+                    error = new IOException("清理期间临时存档目录出现新的外部文件：" + dir);
+                    return VerifiedStageCleanupResult.ContentMismatch;
+                }
+                Directory.Delete(dir, recursive: false);
+            } catch (DirectoryNotFoundException) {
+            } catch (IOException ex) {
+                try {
+                    if (Directory.Exists(dir) && Directory.EnumerateFileSystemEntries(dir).Any()) {
+                        error = new IOException("清理期间临时存档目录出现新的外部文件：" + dir, ex);
+                        return VerifiedStageCleanupResult.ContentMismatch;
+                    }
+                } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                error = ex;
+                return VerifiedStageCleanupResult.TransientError;
+            } catch (UnauthorizedAccessException ex) {
+                error = ex;
+                return VerifiedStageCleanupResult.TransientError;
+            }
+        }
+        return VerifiedStageCleanupResult.Deleted;
+    }
+
     private string RestorePath(string gameFolder, string transaction, string suffix) {
         PointId(transaction);
         return Safe(gameFolder, "saves/.pcl-world-" + transaction + suffix);
@@ -224,18 +424,17 @@ public sealed partial class WorldBackupEngine<TInstance> where TInstance : class
                 Directory.Move(world, stage);
             }
             if (Directory.Exists(stage)) {
-                if (!complete) {
-                    JObject pointMeta = Metadata(gameFolder, journal["point"]!.ToString());
-                    try {
-                        MatchTree(stage, pointMeta, CancellationToken.None);
-                    } catch (Exception matchError) when (matchError is not OperationCanceledException) {
-                        journal["externalWritePreserved"] = true;
-                        journal["preservedStage"] = stage;
-                        WriteJson(fileName, journal);
-                        throw new IOException("恢复回滚期间检测到存档目录存在外部写入，变动目录已保留，请核对：" + stage, matchError);
-                    }
+                JObject pointMeta = Metadata(gameFolder, journal["point"]!.ToString());
+                VerifiedStageCleanupResult cleanup = TryDeleteVerifiedStage(Safe(gameFolder, "saves"), stage, pointMeta, journal, fileName, out Exception? stageError);
+                if (cleanup == VerifiedStageCleanupResult.ContentMismatch) {
+                    journal["externalWritePreserved"] = true;
+                    journal["preservedStage"] = stage;
+                    WriteJson(fileName, journal);
+                    throw new IOException("恢复回滚期间检测到存档目录存在外部写入，变动目录已保留，请核对：" + stage, stageError);
                 }
-                DeleteTree(Safe(gameFolder, "saves"), stage);
+                if (cleanup == VerifiedStageCleanupResult.TransientError) {
+                    throw new IOException("恢复回滚期间暂时无法校验或清理临时存档目录，已保留目录与恢复记录，请稍后重试：" + stage, stageError);
+                }
             }
             NoLinks(fileName);
             File.Delete(fileName);
@@ -279,11 +478,12 @@ public sealed partial class WorldBackupEngine<TInstance> where TInstance : class
             string journalFile = JournalPath(gameFolder, transaction);
             string? undo = null;
             JObject? journal = null;
-            bool moved = false, installed = false, completed = false, journalWritten = false, preserveStage = false;
+            bool moved = false, installed = false, completed = false, journalWritten = false, preserveStage = false, stageExtracted = false;
             try {
                 token.ThrowIfCancellationRequested();
                 Directory.CreateDirectory(stage);
                 ReadArchive(PointFolder(gameFolder, id), point, token, stage, FileTaskProgress.Slice(progress, 0.02, 0.4));
+                stageExtracted = true;
                 bool existed = Directory.Exists(world);
                 if (existed) undo = CaptureCore(gameFolder, identifier, "恢复前自动保存", token, FileTaskProgress.Slice(progress, 0.4, 0.8));
                 journal = new(new JProperty("gameFolder", Full(gameFolder)), new JProperty("world", identifier), new JProperty("point", id), new JProperty("undo", undo), new JProperty("existed", existed), new JProperty("complete", false));
@@ -315,22 +515,26 @@ public sealed partial class WorldBackupEngine<TInstance> where TInstance : class
                 progress?.Invoke(0.98);
             } catch (Exception ex) {
                 Exception? preservedWriteError = null;
+                bool transientStageCleanupError = false;
                 try {
                     if (installed) { NoLinks(world); Directory.Move(world, stage); }
                     if (moved) { NoLinks(previous); Directory.Move(previous, world); }
-                    // Verify isolated stage still matches the backup tree byte-for-byte before allowing cleanup.
-                    if (installed && Directory.Exists(stage)) {
-                        try {
-                            MatchTree(stage, point, CancellationToken.None);
-                        } catch (Exception matchError) {
+                    // Verify and delete the isolated stage under per-file FileShare.Delete locks before allowing cleanup.
+                    if (stageExtracted && Directory.Exists(stage)) {
+                        VerifiedStageCleanupResult cleanup = TryDeleteVerifiedStage(Safe(gameFolder, "saves"), stage, point, journal, journalWritten ? journalFile : null, out Exception? stageError);
+                        if (cleanup == VerifiedStageCleanupResult.ContentMismatch) {
                             preserveStage = true;
-                            preservedWriteError = matchError;
+                            preservedWriteError = stageError;
                             if (journal is not null) {
                                 journal["externalWritePreserved"] = true;
                                 journal["preservedStage"] = stage;
                                 WriteJson(journalFile, journal);
                                 journalWritten = true;
                             }
+                        } else if (cleanup == VerifiedStageCleanupResult.TransientError) {
+                            preserveStage = true;
+                            transientStageCleanupError = true;
+                            preservedWriteError = stageError;
                         }
                     }
                     if (!preserveStage) {
@@ -341,12 +545,16 @@ public sealed partial class WorldBackupEngine<TInstance> where TInstance : class
                     throw new IOException("恢复失败且无法自动回滚。原世界和临时数据均已保留，请勿删除 saves 下的 .pcl-world 目录：" + previous, new AggregateException(ex, rollbackError));
                 }
                 if (preserveStage) {
+                    if (transientStageCleanupError) {
+                        throw new IOException("回滚世界恢复时暂时无法校验或清理临时存档目录。原世界已还原，临时目录与恢复记录已保留，请稍后重试：" + stage,
+                            preservedWriteError is null ? ex : new AggregateException(ex, preservedWriteError));
+                    }
                     throw new IOException("回滚世界恢复时检测到恢复期间的新写入或修改。原世界已还原，变动目录与恢复记录已保留，请检查：" + stage,
                         preservedWriteError is null ? ex : new AggregateException(ex, preservedWriteError));
                 }
                 throw;
             } finally {
-                if (!preserveStage && !journalWritten && Directory.Exists(stage)) DeleteTree(Safe(gameFolder, "saves"), stage);
+                if (!preserveStage && !journalWritten && !stageExtracted && Directory.Exists(stage)) DeleteTree(Safe(gameFolder, "saves"), stage);
             }
             if (completed) {
                 // Cleanup failure retains the committed journal for later retry, without reporting a failed restore.
