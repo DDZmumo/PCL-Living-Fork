@@ -74,14 +74,17 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
     private IReadOnlyList<ResourceFavorite>? _favorites;
     private Exception? _favoriteError;
     private ResourceFavorite[]? _filteredFavorites;
+    private ResourceFavoriteCompatibilityState[]? _filteredFavoriteStates;
     private ResourceProject[]? _favoriteProjects;
+    private string?[]? _favoriteCompatibilityNotices;
     private int _favoriteDisplayPage = -1;
     private Rows? _pending, _displayed;
     private DispatcherOperation? _swap;
     internal ScrollViewer Scroll { get; }
     private bool CanAnimate => _active && IsLoaded && IsVisible && MotionPreferences.AllowsAnimation;
 
-    private sealed record Rows(object Key, int Page, IReadOnlyList<ResourceProject> Projects, SearchRequest? Request, bool ShowVersion, bool ShowLoader)
+    private sealed record Rows(object Key, int Page, IReadOnlyList<ResourceProject> Projects, SearchRequest? Request, bool ShowVersion, bool ShowLoader,
+        IReadOnlyList<string?>? CompatibilityNotices = null)
     {
         internal bool SamePage(Rows? other) => other is not null && ReferenceEquals(Key, other.Key) && Page == other.Page;
     }
@@ -343,9 +346,11 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
             _filter.Focus();
         };
         _version.AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler((_, _) => {
-            if (!_version.IsDropDownOpen) UpdateLoaderVisibility();
+            if (!_synchronizingChoices && !_version.IsDropDownOpen) UpdateLoaderVisibility();
         }));
-        _version.DropDownClosed += (_, _) => UpdateLoaderVisibility();
+        _version.DropDownClosed += (_, _) => {
+            if (!_synchronizingChoices) UpdateLoaderVisibility();
+        };
         SizeChanged += (_, _) => { if (_filterOpen) MeasureFilter(); };
         Loaded += (_, _) => { FitPager(); Refresh(); ScheduleViewport(); };
         Unloaded += (_, _) => {
@@ -504,13 +509,30 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
         PresentFavorites();
     }
 
+    private static (IReadOnlyDictionary<string, ModLoaders>? Pairs, bool Partial) CachedFavoriteVersionLoaders(ResourceFavorite entry) =>
+        ResourceVersion.ProjectFilesCache.TryGetValue(ResourceProjectKey.Get(entry.Identity.Platform, entry.Identity.ProjectId), out var cached)
+            ? (ResourceFavorite.BuildVersionLoaders(cached, out bool partial), partial)
+            : (null, false);
+
+    private ResourceFavoriteCompatibilityState EvaluateFavorite(ResourceFavorite entry)
+    {
+        var cached = CachedFavoriteVersionLoaders(entry);
+        return _favoriteFilter.Evaluate(entry, verifiedVersionLoaders: cached.Pairs, verifiedVersionLoadersPartial: cached.Partial);
+    }
+
     private void PresentFavorites()
     {
         if (!_active) return;
         var entries = _favorites ?? Array.Empty<ResourceFavorite>();
         if (_filteredFavorites is null)
         {
-            _filteredFavorites = entries.Where(entry => _favoriteFilter.Matches(entry)).ToArray();
+            var evaluated = entries
+                .Select(entry => (Entry: entry, State: EvaluateFavorite(entry)))
+                .Where(item => item.State != ResourceFavoriteCompatibilityState.Mismatch)
+                .OrderBy(item => item.State == ResourceFavoriteCompatibilityState.Unverified ? 1 : 0)
+                .ToArray();
+            _filteredFavorites = evaluated.Select(item => item.Entry).ToArray();
+            _filteredFavoriteStates = evaluated.Select(item => item.State).ToArray();
             _favoriteDisplayPage = -1;
         }
         int pages = Math.Max(1, (_filteredFavorites.Length + _favoritesPerPage - 1) / _favoritesPerPage);
@@ -518,10 +540,20 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
         if (_favoriteDisplayPage != _favoritePage)
         {
             _favoriteDisplayPage = _favoritePage;
-            _favoriteProjects = _filteredFavorites.Skip(_favoritePage * _favoritesPerPage).Take(_favoritesPerPage)
-                .Select(entry => new ResourceProject(entry.ProjectJson)).ToArray();
+            int skip = _favoritePage * _favoritesPerPage;
+            var pageEntries = _filteredFavorites.Skip(skip).Take(_favoritesPerPage).ToArray();
+            var pageStates = (_filteredFavoriteStates ?? Array.Empty<ResourceFavoriteCompatibilityState>()).Skip(skip).Take(_favoritesPerPage).ToArray();
+            _favoriteProjects = pageEntries.Select(entry => new ResourceProject(entry.ProjectJson)).ToArray();
+            _favoriteCompatibilityNotices = pageStates
+                .Select(state => state == ResourceFavoriteCompatibilityState.Unverified ? "兼容性待确认" : null)
+                .ToArray();
         }
-        SetWarning(_favoriteError is null ? null : "无法读取或保存收藏，原文件已保留。点击搜索可重试。\n" + _favoriteError.Message);
+        bool hasUnverified = _filteredFavoriteStates?.Any(state => state == ResourceFavoriteCompatibilityState.Unverified) == true;
+        SetWarning(_favoriteError is not null
+            ? "无法读取或保存收藏，原文件已保留。点击搜索可重试。\n" + _favoriteError.Message
+            : hasUnverified
+                ? "部分收藏仅有项目级标签，尚未核对文件级版本与加载器组合，已标为「兼容性待确认」；打开详情获取文件列表后可自动核实。"
+                : null);
         SetStatus(_readingFavorites, null, _filteredFavorites.Length > 0 || _readingFavorites ? null :
             _favoriteError is not null && entries.Count == 0 ? "收藏暂时不可用。修复收藏文件后点击搜索重试。" :
             entries.Count == 0 ? "还没有收藏。点击资源项目旁的收藏按钮即可添加。" : "没有符合当前筛选条件的收藏。",
@@ -530,7 +562,7 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
         UpdateFavoriteActions();
         // A store reload can rebuild the result array without changing the current view's filters or page.
         Present(new(_favoriteFilter, _favoritePage, _favoriteProjects!,
-            null, _favoriteFilter.GameVersion is null, _favoriteFilter.Loader == ModLoaders.None));
+            null, _favoriteFilter.GameVersion is null, _favoriteFilter.Loader == ModLoaders.None, _favoriteCompatibilityNotices));
     }
 
     // Keep the first favorite of the current page in view when the page size changes.
@@ -741,8 +773,10 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
         bool Prepare(double from, double to, bool visible)
         {
             double offset = 0;
+            int rowIndex = 0;
             foreach (ProjectSlot entry in _displayedRows)
             {
+                int currentIndex = rowIndex++;
                 // Rows may carry a note under them, so walk the real heights instead of assuming one row height.
                 double height = entry.ActualHeight > 0 ? entry.ActualHeight : GlassResourceProjectRow.RowHeight;
                 double entryTop = offset;
@@ -756,12 +790,14 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
                 }
                 if (prepared >= 4 || prepared > 0 && System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds >= 3) return true;
                 var project = entry.Project;
+                string? compatibilityNotice = displayed.CompatibilityNotices is not null && currentIndex < displayed.CompatibilityNotices.Count
+                    ? displayed.CompatibilityNotices[currentIndex] : null;
                 var row = new GlassResourceProjectRow(project, _resources, displayed.ShowVersion, displayed.ShowLoader,
                     () => {
                         if (_search is null && SelectingFavorites && TrySelectIdentity(project, out var identity))
                             ChooseFavorite(identity, !_selectedFavorites.Contains(identity));
                         else OpenDetail(project, displayed.Request);
-                    }, showStatistics: _search is not null);
+                    }, showStatistics: _search is not null, compatibilityNotice: compatibilityNotice);
                 entry.Realize(row);
                 if (visible) { row.LoadIcon(); entering.Add(entry); }
                 prepared++;
@@ -834,34 +870,70 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
     {
         string version = _version.Text;
         string tag = Value(_tags, "");
+        ModLoaders loader = Value(_loader, ModLoaders.None);
         var scope = (_favorites ?? Array.Empty<ResourceFavorite>()).Where(entry => entry.Matches(_category, null)).ToArray();
-        _version.Items.Clear();
-        _version.Items.Add(Item(ResourceBrowserCatalog.AnyVersion));
-        foreach (var value in scope.SelectMany(entry => entry.KnownGameVersions).Distinct(StringComparer.Ordinal)
-            .OrderByDescending(value => value, Comparer<string>.Create(McUtils.CompareVersion)))
-            _version.Items.Add(Item(value));
-        _version.SelectedIndex = 0;
-        if (!string.IsNullOrEmpty(version)) _version.Text = version;
-        _tags.Items.Clear();
-        _tags.Items.Add(Item("全部", ""));
-        var tags = scope.SelectMany(entry => entry.Tags);
-        if (_favoriteFilter.Category == _category && _favoriteFilter.Tag is { Length: > 0 } appliedTag) tags = tags.Append(appliedTag);
-        foreach (var value in tags.Distinct(StringComparer.Ordinal).OrderBy(value => value, StringComparer.Ordinal))
-            _tags.Items.Add(Item(value, value));
-        Select(_tags, tag);
+        _synchronizingChoices = true;
+        try
+        {
+            _version.Items.Clear();
+            _version.Items.Add(Item(ResourceBrowserCatalog.AnyVersion));
+            var versions = scope.SelectMany(entry => entry.KnownGameVersions);
+            if (_favoriteFilter.Category == _category && _favoriteFilter.GameVersion is { Length: > 0 } appliedVersion &&
+                ResourceFavoriteFilter.IsGameVersionLabel(appliedVersion))
+                versions = versions.Append(appliedVersion);
+            foreach (var value in versions.Distinct(StringComparer.Ordinal)
+                .OrderByDescending(value => value, Comparer<string>.Create(McUtils.CompareVersion)))
+                _version.Items.Add(Item(value));
+            var matchingVersion = !string.IsNullOrEmpty(version)
+                ? _version.Items.OfType<ComboBoxItem>().FirstOrDefault(item => string.Equals(item.Content as string, version, StringComparison.Ordinal))
+                : null;
+            if (matchingVersion is not null) _version.SelectedItem = matchingVersion;
+            else _version.SelectedIndex = 0;
+            if (!string.IsNullOrEmpty(version)) _version.Text = version;
+            _tags.Items.Clear();
+            _tags.Items.Add(Item("全部", ""));
+            var tags = scope.SelectMany(entry => entry.Tags);
+            if (_favoriteFilter.Category == _category && _favoriteFilter.Tag is { Length: > 0 } appliedTag) tags = tags.Append(appliedTag);
+            foreach (var value in tags.Distinct(StringComparer.Ordinal).OrderBy(value => value, StringComparer.Ordinal))
+                _tags.Items.Add(Item(value, value));
+            Select(_tags, tag);
+        }
+        finally
+        {
+            _synchronizingChoices = false;
+        }
         UpdateLoaderVisibility();
+        if (_loaderField.Visibility == Visibility.Visible) Select(_loader, loader);
+        else if (loader != ModLoaders.None && _favoriteFilter.Loader != ModLoaders.None)
+        {
+            _favoriteFilter = WithFavoriteLoader(_favoriteFilter, ModLoaders.None);
+            _filteredFavorites = null;
+        }
     }
+
+    private static ResourceFavoriteFilter WithFavoriteLoader(ResourceFavoriteFilter filter, ModLoaders loader) => new() {
+        Category = filter.Category, Name = filter.Name, Source = filter.Source,
+        Tag = filter.Tag, GameVersion = filter.GameVersion, Loader = loader
+    };
 
     private void ResetFilters()
     {
         if (_search is not null) _search.DownloadTarget = null;
-        _query.Text = "";
-        _version.SelectedIndex = 0;
-        _version.Text = ResourceBrowserCatalog.AnyVersion;
-        _source.SelectedIndex = _category == ResourceTypes.Map && _search is not null ? 1 : 0;
-        _source.IsEnabled = _category != ResourceTypes.Map || _search is null;
-        _tags.SelectedIndex = 0;
-        _loader.SelectedIndex = 0;
+        _synchronizingChoices = true;
+        try
+        {
+            _query.Text = "";
+            _version.SelectedIndex = 0;
+            _version.Text = ResourceBrowserCatalog.AnyVersion;
+            _source.SelectedIndex = _category == ResourceTypes.Map && _search is not null ? 1 : 0;
+            _source.IsEnabled = _category != ResourceTypes.Map || _search is null;
+            _tags.SelectedIndex = 0;
+            _loader.SelectedIndex = 0;
+        }
+        finally
+        {
+            _synchronizingChoices = false;
+        }
         UpdateLoaderVisibility();
     }
 
@@ -877,6 +949,7 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
 
     private void UpdateLoaderVisibility()
     {
+        if (_synchronizingChoices) return;
         bool available = _category == ResourceTypes.Mod && GameVersion is { } value && (value.Contains('.') || value.Contains('w'));
         _loaderField.Visibility = VisibilityFor(available);
         if (!available) _loader.SelectedIndex = 0;

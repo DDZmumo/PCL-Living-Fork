@@ -67,97 +67,281 @@ internal static partial class ModFavoriteChecks {
     }
 
     internal static void BrowseManyFavorites(FixtureEnvironment environment) {
+        using (var scope = new Scope(environment)) {
+            // This scroll test needs all 24 fixtures on one page, regardless of the user default.
+            int pageSize = Settings.Get<int>(LauncherResourceBrowser.PageSizeSetting);
+            Native.Cache(LauncherResourceBrowser.PageSizeSetting, 30);
+            using var page = new GlassResourceBrowserPage(null!, null);
+            var window = new Window { Content = page, ShowActivated = false, ShowInTaskbar = false,
+                Width = 620, Height = 380, Left = -26000, Top = -26000 };
+            var projects = Enumerable.Range(0, 24).Select(index => index % 2 == 0
+                ? Project("Bulk" + index) : Project((100 + index).ToString(), platform: ResourcePlatforms.CurseForge)).ToArray();
+            var rows = (StackPanel)Native.Get(page, "_rows")!;
+            var viewportTimer = (System.Windows.Threading.DispatcherTimer)Native.Get(page, "_viewportTimer")!;
+            try {
+                window.Show();
+                page.Open(null, null);
+                foreach (var project in projects) ResourceFavorites.Toggle(project);
+                Wait(() => Pending == 0 && rows.Children.Count == scope.Store.Snapshot.Count && rows.Children.Count >= projects.Length &&
+                    page.Scroll.ViewportHeight > 0);
+                Native.Check(projects.All(ResourceFavorites.IsFavorite), "Rapid favorites were lost before the view read them.");
+                CheckListStatistics(projects[0], page);
+
+                var realized = new HashSet<string>(StringComparer.Ordinal);
+                double step = Math.Max(1, page.Scroll.ViewportHeight / 2);
+                for (double offset = 0; ; offset += step) {
+                    double position = Math.Min(offset, page.Scroll.ScrollableHeight);
+                    page.Scroll.ScrollToVerticalOffset(position);
+                    Wait(() => Math.Abs(page.Scroll.VerticalOffset - position) < 1 && !viewportTimer.IsEnabled);
+                    foreach (var slot in rows.Children.OfType<Grid>())
+                        if (slot.Children[0] is GlassResourceProjectRow row) {
+                            Native.Check(!HasStatistics(row), "A saved project displayed stale download statistics.");
+                            realized.Add(row.Project.Id!);
+                        }
+                    if (position >= page.Scroll.ScrollableHeight - 1) break;
+                }
+                Native.Check(projects.All(project => realized.Contains(project.Id!)), "Scrolling the favorites page left saved projects as placeholders.");
+                int RealizedRows() => rows.Children.OfType<Grid>().Count(slot => slot.Children[0] is GlassResourceProjectRow);
+                var icons = rows.Children.OfType<Grid>().Select(slot => slot.Children[0]).OfType<GlassResourceProjectRow>()
+                    .Select(row => ((Image)Native.Get(row, "_image")!).Source).ToArray();
+                Native.Check(icons.Length == projects.Length && icons[0] is { IsFrozen: true } &&
+                    icons.All(icon => ReferenceEquals(icon, icons[0])), "Resource placeholders decoded a separate bitmap for each row.");
+
+                var filterButton = (Button)Native.Get(page, "_filter")!;
+                var filters = (FrameworkElement)Native.Get(page, "_filterPlate")!;
+                Native.Check(filters.Visibility == Visibility.Collapsed, "The first favorites visit must start with the filter settings closed.");
+                filterButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Wait(() => filters.Visibility == Visibility.Visible && filters.Opacity > .999 && filters.ActualHeight > 0);
+                double savedOffset = page.Scroll.ScrollableHeight / 2;
+                page.Scroll.ScrollToVerticalOffset(savedOffset);
+                Wait(() => Math.Abs(page.Scroll.VerticalOffset - savedOffset) < 1);
+                var beforeDetail = scope.Store.Snapshot.Select(entry => entry.Identity).ToArray();
+                page.Leave();
+                Native.Check(RealizedRows() == icons.Length, "Leaving removed the rows before the outgoing page was detached.");
+                window.Content = new Border(); // Show another route before returning to the cached list.
+                Drain();
+                Native.Check(rows.Children.Count == icons.Length && RealizedRows() == 0,
+                    "An inactive browser retained the realized row controls and their thumbnails.");
+                Console.WriteLine($"PASS browser releases all {icons.Length} realized rows after detach and shares one frozen placeholder.");
+                page.Open(null, null);
+                window.Content = page;
+                Wait(() => page.IsLoaded && Native.Get(page, "_readingFavorites") is false &&
+                    ReferenceEquals(scope.Store.Snapshot, Native.Get(page, "_favorites")) &&
+                    ReferenceEquals(Native.Get(page, "_displayed"), Native.Get(page, "_pending")));
+                Native.Check(scope.Store.Snapshot.Select(entry => entry.Identity).SequenceEqual(beforeDetail),
+                    "Returning from a detail changed the favorite list or its ordering.");
+                window.UpdateLayout();
+                Native.Check(Math.Abs(page.Scroll.VerticalOffset - savedOffset) < 1,
+                    $"Returning from a detail must keep the favorites scroll position. Expected {savedOffset:0.0}, got {page.Scroll.VerticalOffset:0.0}.");
+                Wait(() => RealizedRows() > 0);
+                Native.Check(filters.Visibility == Visibility.Visible && filters.Opacity == 1,
+                    "Returning must respect a manually expanded filter panel.");
+
+                var source = (ComboBox)Native.Get(page, "_source")!;
+                source.SelectedIndex = 1; // Edit the source without applying the filter.
+                ResourceFavorites.Toggle(Project("BulkLater"));
+                Wait(() => Pending == 0 && ReferenceEquals(Native.Get(page, "_favorites"), scope.Store.Snapshot));
+                Native.Check(((ResourceFavorite[])Native.Get(page, "_filteredFavorites")!).Length == scope.Store.Snapshot.Count,
+                    "Saving a favorite silently applied the draft filter and hid other saved projects.");
+
+                var query = (TextBox)Native.Get(page, "_query")!;
+                var search = (GlassSearchField)query.Parent;
+                Button ActionButton(string name) => ((Panel)search.Children[^1]).Children.OfType<Button>()
+                    .Single(button => AutomationProperties.GetName(button) == name);
+                query.Text = "unmatched favorites fixture";
+                ActionButton("搜索").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Native.Check(((ResourceFavorite[])Native.Get(page, "_filteredFavorites")!).Length == 0,
+                    "The favorites Search button did not apply the current keyword.");
+                ActionButton("清空搜索").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var result = (ResourceFavorite[])Native.Get(page, "_filteredFavorites")!;
+                Native.Check(query.Text.Length == 0 && result.Length == 12 && result.All(entry => entry.Identity.Platform == ResourcePlatforms.CurseForge),
+                    "Clearing the favorites search did not restore all matches for the selected source.");
+            } finally {
+                Native.Cache(LauncherResourceBrowser.PageSizeSetting, pageSize);
+                window.Content = null;
+                window.Close();
+                Drain();
+            }
+        }
+        RefreshPreservesLoaderFilter(environment);
+        CombinedVersionLoaderFilterUi(environment);
+    }
+
+    private static ModLoaders SelectedLoader(ComboBox combo) =>
+        combo.SelectedItem is ComboBoxItem { Tag: ModLoaders value } ? value : ModLoaders.None;
+
+    private static void PickLoader(ComboBox combo, ModLoaders value) =>
+        combo.SelectedItem = combo.Items.OfType<ComboBoxItem>().Single(item => Equals(item.Tag, value));
+
+    private static Button FilterApplyButton(GlassResourceBrowserPage page) =>
+        ((Panel)((StackPanel)Native.Get(page, "_filterContent")!).Children[^1]).Children.OfType<Button>()
+            .Single(button => Equals(button.Content, "应用筛选"));
+
+    private static string RowMetadataText(GlassResourceProjectRow row) {
+        var content = row.Children.OfType<Button>().Select(button => button.Content).OfType<Grid>().Single();
+        var labels = content.Children.OfType<StackPanel>().Single(panel => Grid.GetColumn(panel) == 1);
+        return labels.Children.OfType<TextBlock>().Last().Text;
+    }
+
+    private static void RefreshPreservesLoaderFilter(FixtureEnvironment environment) {
         using var scope = new Scope(environment);
-        // This scroll test needs all 24 fixtures on one page, regardless of the user default.
-        int pageSize = Settings.Get<int>(LauncherResourceBrowser.PageSizeSetting);
-        Native.Cache(LauncherResourceBrowser.PageSizeSetting, 30);
         using var page = new GlassResourceBrowserPage(null!, null);
         var window = new Window { Content = page, ShowActivated = false, ShowInTaskbar = false,
-            Width = 620, Height = 380, Left = -26000, Top = -26000 };
-        var projects = Enumerable.Range(0, 24).Select(index => index % 2 == 0
-            ? Project("Bulk" + index) : Project((100 + index).ToString(), platform: ResourcePlatforms.CurseForge)).ToArray();
-        var rows = (StackPanel)Native.Get(page, "_rows")!;
-        var viewportTimer = (System.Windows.Threading.DispatcherTimer)Native.Get(page, "_viewportTimer")!;
+            Width = 640, Height = 420, Left = -26000, Top = -26000 };
+        var forgeA = RichProject("ForgeA1", ResourcePlatforms.Modrinth, "Forge A", "fixture", ["1.20.1"], ModLoaders.Forge);
+        var fabricB = RichProject("FabricB1", ResourcePlatforms.Modrinth, "Fabric B", "fixture", ["1.20.1"], ModLoaders.Fabric);
+        var forgeC = RichProject("ForgeC1", ResourcePlatforms.Modrinth, "Forge C", "fixture", ["1.20.1"], ModLoaders.Forge);
         try {
             window.Show();
-            page.Open(null, null);
-            foreach (var project in projects) ResourceFavorites.Toggle(project);
-            Wait(() => Pending == 0 && rows.Children.Count == scope.Store.Snapshot.Count && rows.Children.Count >= projects.Length &&
-                page.Scroll.ViewportHeight > 0);
-            Native.Check(projects.All(ResourceFavorites.IsFavorite), "Rapid favorites were lost before the view read them.");
-            CheckListStatistics(projects[0], page);
-
-            var realized = new HashSet<string>(StringComparer.Ordinal);
-            double step = Math.Max(1, page.Scroll.ViewportHeight / 2);
-            for (double offset = 0; ; offset += step) {
-                double position = Math.Min(offset, page.Scroll.ScrollableHeight);
-                page.Scroll.ScrollToVerticalOffset(position);
-                Wait(() => Math.Abs(page.Scroll.VerticalOffset - position) < 1 && !viewportTimer.IsEnabled);
-                foreach (var slot in rows.Children.OfType<Grid>())
-                    if (slot.Children[0] is GlassResourceProjectRow row) {
-                        Native.Check(!HasStatistics(row), "A saved project displayed stale download statistics.");
-                        realized.Add(row.Project.Id!);
-                    }
-                if (position >= page.Scroll.ScrollableHeight - 1) break;
-            }
-            Native.Check(projects.All(project => realized.Contains(project.Id!)), "Scrolling the favorites page left saved projects as placeholders.");
-            int RealizedRows() => rows.Children.OfType<Grid>().Count(slot => slot.Children[0] is GlassResourceProjectRow);
-            var icons = rows.Children.OfType<Grid>().Select(slot => slot.Children[0]).OfType<GlassResourceProjectRow>()
-                .Select(row => ((Image)Native.Get(row, "_image")!).Source).ToArray();
-            Native.Check(icons.Length == projects.Length && icons[0] is { IsFrozen: true } &&
-                icons.All(icon => ReferenceEquals(icon, icons[0])), "Resource placeholders decoded a separate bitmap for each row.");
+            page.Open(ResourceBrowserCatalog.Find(FormMain.PageSubType.DownloadMod), null);
+            foreach (var project in new[] { forgeA, fabricB, forgeC }) ResourceFavorites.Toggle(project);
+            Wait(() => Pending == 0 && Native.Get(page, "_readingFavorites") is false &&
+                ReferenceEquals(Native.Get(page, "_favorites"), scope.Store.Snapshot) && scope.Store.Snapshot.Count == 3);
 
             var filterButton = (Button)Native.Get(page, "_filter")!;
             var filters = (FrameworkElement)Native.Get(page, "_filterPlate")!;
-            Native.Check(filters.Visibility == Visibility.Collapsed, "The first favorites visit must start with the filter settings closed.");
             filterButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Wait(() => filters.Visibility == Visibility.Visible && filters.Opacity > .999 && filters.ActualHeight > 0);
-            double savedOffset = page.Scroll.ScrollableHeight / 2;
-            page.Scroll.ScrollToVerticalOffset(savedOffset);
-            Wait(() => Math.Abs(page.Scroll.VerticalOffset - savedOffset) < 1);
-            var beforeDetail = scope.Store.Snapshot.Select(entry => entry.Identity).ToArray();
-            page.Leave();
-            Native.Check(RealizedRows() == icons.Length, "Leaving removed the rows before the outgoing page was detached.");
-            window.Content = new Border(); // Show another route before returning to the cached list.
-            Drain();
-            Native.Check(rows.Children.Count == icons.Length && RealizedRows() == 0,
-                "An inactive browser retained the realized row controls and their thumbnails.");
-            Console.WriteLine($"PASS browser releases all {icons.Length} realized rows after detach and shares one frozen placeholder.");
-            page.Open(null, null);
-            window.Content = page;
-            Wait(() => page.IsLoaded && Native.Get(page, "_readingFavorites") is false &&
-                ReferenceEquals(scope.Store.Snapshot, Native.Get(page, "_favorites")) &&
-                ReferenceEquals(Native.Get(page, "_displayed"), Native.Get(page, "_pending")));
-            Native.Check(scope.Store.Snapshot.Select(entry => entry.Identity).SequenceEqual(beforeDetail),
-                "Returning from a detail changed the favorite list or its ordering.");
             window.UpdateLayout();
-            Native.Check(Math.Abs(page.Scroll.VerticalOffset - savedOffset) < 1,
-                $"Returning from a detail must keep the favorites scroll position. Expected {savedOffset:0.0}, got {page.Scroll.VerticalOffset:0.0}.");
-            Wait(() => RealizedRows() > 0);
-            Native.Check(filters.Visibility == Visibility.Visible && filters.Opacity == 1,
-                "Returning must respect a manually expanded filter panel.");
 
-            var source = (ComboBox)Native.Get(page, "_source")!;
-            source.SelectedIndex = 1; // Edit the source without applying the filter.
-            ResourceFavorites.Toggle(Project("BulkLater"));
-            Wait(() => Pending == 0 && ReferenceEquals(Native.Get(page, "_favorites"), scope.Store.Snapshot));
-            Native.Check(((ResourceFavorite[])Native.Get(page, "_filteredFavorites")!).Length == scope.Store.Snapshot.Count,
-                "Saving a favorite silently applied the draft filter and hid other saved projects.");
+            var version = (ComboBox)Native.Get(page, "_version")!;
+            var loader = (ComboBox)Native.Get(page, "_loader")!;
+            var loaderField = (FrameworkElement)Native.Get(page, "_loaderField")!;
+            var apply = FilterApplyButton(page);
 
-            var query = (TextBox)Native.Get(page, "_query")!;
-            var search = (GlassSearchField)query.Parent;
-            Button ActionButton(string name) => ((Panel)search.Children[^1]).Children.OfType<Button>()
-                .Single(button => AutomationProperties.GetName(button) == name);
-            query.Text = "unmatched favorites fixture";
-            ActionButton("搜索").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Native.Check(((ResourceFavorite[])Native.Get(page, "_filteredFavorites")!).Length == 0,
-                "The favorites Search button did not apply the current keyword.");
-            ActionButton("清空搜索").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            var result = (ResourceFavorite[])Native.Get(page, "_filteredFavorites")!;
-            Native.Check(query.Text.Length == 0 && result.Length == 12 && result.All(entry => entry.Identity.Platform == ResourcePlatforms.CurseForge),
-                "Clearing the favorites search did not restore all matches for the selected source.");
+            version.Text = "1.20.1";
+            window.UpdateLayout();
+            Native.Check(loaderField.Visibility == Visibility.Visible, "Loader selector did not appear for a valid Mod game version.");
+            PickLoader(loader, ModLoaders.Forge);
+            apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+            string[] Hits() => ((ResourceFavorite[])Native.Get(page, "_filteredFavorites")!).Select(entry => entry.Identity.ProjectId).OrderBy(id => id, StringComparer.Ordinal).ToArray();
+            ResourceFavoriteFilter Applied() => (ResourceFavoriteFilter)Native.Get(page, "_favoriteFilter")!;
+            Native.Check(version.Text == "1.20.1" && SelectedLoader(loader) == ModLoaders.Forge &&
+                Applied().Loader == ModLoaders.Forge && Hits().SequenceEqual(["ForgeA1", "ForgeC1"]),
+                "Initial 1.20.1 + Forge favorites filter did not match Forge A and Forge C.");
+
+            // Repro #126: reload favorites and verify Forge remains selected in both UI and applied filter.
+            page.Reload();
+            Wait(() => Native.Get(page, "_readingFavorites") is false &&
+                ReferenceEquals(Native.Get(page, "_displayed"), Native.Get(page, "_pending")));
+            Native.Check(version.Text == "1.20.1" && loaderField.Visibility == Visibility.Visible &&
+                SelectedLoader(loader) == ModLoaders.Forge && Applied().Loader == ModLoaders.Forge &&
+                Hits().SequenceEqual(["ForgeA1", "ForgeC1"]),
+                "Refreshing Mod favorites reset the loader dropdown or desynced it from the filtered list.");
+
+            // Removing Forge A triggers store-change UpdateFavorites(); loader selection must still stay Forge.
+            ResourceFavorites.Toggle(forgeA);
+            Wait(() => Pending == 0 && ReferenceEquals(Native.Get(page, "_favorites"), scope.Store.Snapshot) && scope.Store.Snapshot.Count == 2);
+            Native.Check(version.Text == "1.20.1" && loaderField.Visibility == Visibility.Visible &&
+                SelectedLoader(loader) == ModLoaders.Forge && Applied().Loader == ModLoaders.Forge &&
+                Hits().SequenceEqual(["ForgeC1"]),
+                "Removing a Mod favorite reset the loader dropdown while keeping the list filtered by Forge.");
+
+            // If choices rebuild ever has to collapse/reset the loader, the applied filter must reset in lockstep.
+            Native.Set(page, "_synchronizingChoices", true);
+            version.Text = ResourceBrowserCatalog.AnyVersion;
+            Native.Set(page, "_synchronizingChoices", false);
+            Native.Call(typeof(GlassResourceBrowserPage), "UpdateFavoriteChoices", page);
+            Native.Call(typeof(GlassResourceBrowserPage), "PresentFavorites", page);
+            Native.Check(loaderField.Visibility == Visibility.Collapsed && SelectedLoader(loader) == ModLoaders.None &&
+                Applied().Loader == ModLoaders.None && Hits().SequenceEqual(["FabricB1", "ForgeC1"]),
+                "A forced loader reset did not keep the applied favorites filter synchronized with the dropdown.");
+
+            // Re-selecting 1.20.1 + Any shows both Fabric B and Forge C.
+            version.Text = "1.20.1";
+            PickLoader(loader, ModLoaders.None);
+            apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Native.Check(Hits().SequenceEqual(["FabricB1", "ForgeC1"]), "Reapplying 1.20.1 + Any did not show both Fabric B and Forge C.");
+            Console.WriteLine("PASS favorites refresh preserves Forge loader selection and stays synchronized on removal/reset.");
         } finally {
-            Native.Cache(LauncherResourceBrowser.PageSizeSetting, pageSize);
+            window.Content = null;
+            window.Close();
+            Drain();
+        }
+    }
+
+    private static void CombinedVersionLoaderFilterUi(FixtureEnvironment environment) {
+        using var scope = new Scope(environment);
+        using var page = new GlassResourceBrowserPage(null!, null);
+        var window = new Window { Content = page, ShowActivated = false, ShowInTaskbar = false,
+            Width = 640, Height = 420, Left = -26000, Top = -26000 };
+        var sodiumUnverified = RichProject("AANobbMI", ResourcePlatforms.Modrinth, "Sodium", "fixture", ["1.20.1", "1.21.1"], ModLoaders.Fabric | ModLoaders.NeoForge);
+        JObject neoExactJson = RichProject("NeoExact1", ResourcePlatforms.Modrinth, "Neo Exact", "fixture", ["1.20.1"], ModLoaders.NeoForge).ToJson();
+        ResourceFavorite.WriteVersionLoaders(neoExactJson, new Dictionary<string, ModLoaders>(StringComparer.Ordinal) { ["1.20.1"] = ModLoaders.NeoForge });
+        var neoExact = new ResourceProject(neoExactJson);
+        JObject mismatchJson = RichProject("FabSplit1", ResourcePlatforms.Modrinth, "Fabric Split", "fixture", ["1.20.1", "1.21.1"], ModLoaders.Fabric | ModLoaders.NeoForge).ToJson();
+        ResourceFavorite.WriteVersionLoaders(mismatchJson, new Dictionary<string, ModLoaders>(StringComparer.Ordinal) {
+            ["1.20.1"] = ModLoaders.Fabric, ["1.21.1"] = ModLoaders.NeoForge
+        });
+        var mismatch = new ResourceProject(mismatchJson);
+        var rows = (StackPanel)Native.Get(page, "_rows")!;
+        var warningPlate = (FrameworkElement)Native.Get(page, "_warningPlate")!;
+        try {
+            window.Show();
+            page.Open(ResourceBrowserCatalog.Find(FormMain.PageSubType.DownloadMod), null);
+            foreach (var project in new[] { mismatch, sodiumUnverified, neoExact }) ResourceFavorites.Toggle(project);
+            Wait(() => Pending == 0 && Native.Get(page, "_readingFavorites") is false &&
+                ReferenceEquals(Native.Get(page, "_favorites"), scope.Store.Snapshot) && scope.Store.Snapshot.Count == 3);
+
+            var filterButton = (Button)Native.Get(page, "_filter")!;
+            var filters = (FrameworkElement)Native.Get(page, "_filterPlate")!;
+            filterButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Wait(() => filters.Visibility == Visibility.Visible && filters.Opacity > .999 && filters.ActualHeight > 0);
+            window.UpdateLayout();
+
+            var version = (ComboBox)Native.Get(page, "_version")!;
+            var loader = (ComboBox)Native.Get(page, "_loader")!;
+            var loaderField = (FrameworkElement)Native.Get(page, "_loaderField")!;
+            var apply = FilterApplyButton(page);
+
+            version.Text = "1.20.1";
+            window.UpdateLayout();
+            Native.Check(loaderField.Visibility == Visibility.Visible, "Loader selector did not appear for 1.20.1 Mod favorites.");
+            PickLoader(loader, ModLoaders.NeoForge);
+            apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Wait(() => ReferenceEquals(Native.Get(page, "_displayed"), Native.Get(page, "_pending")) &&
+                rows.Children.Count == 2 && rows.Children.OfType<Grid>().All(slot => slot.Children[0] is GlassResourceProjectRow));
+
+            var filteredIds = ((ResourceFavorite[])Native.Get(page, "_filteredFavorites")!).Select(entry => entry.Identity.ProjectId).ToArray();
+            Native.Check(filteredIds.SequenceEqual(["NeoExact1", "AANobbMI"]),
+                "Combined 1.20.1 + NeoForge filter failed to exclude verified mismatch or order exact matches before unverified entries.");
+            var realized = rows.Children.OfType<Grid>().Select(slot => (GlassResourceProjectRow)slot.Children[0]).ToArray();
+            Native.Check(!RowMetadataText(realized[0]).Contains("兼容性待确认", StringComparison.Ordinal) &&
+                RowMetadataText(realized[1]).Contains("Modrinth", StringComparison.Ordinal) &&
+                RowMetadataText(realized[1]).Contains("兼容性待确认", StringComparison.Ordinal) &&
+                warningPlate.Visibility == Visibility.Visible,
+                "Unverified project-level Mod favorite was not labeled as 「兼容性待确认」.");
+
+            // Once file-level versions for Sodium are cached (1.20.1 Fabric + 1.21.1 NeoForge), 1.20.1 + NeoForge rejects Sodium.
+            var versionCache = (ResourceVersionListCache<ResourceVersion>)Native.Field(typeof(ResourceVersion), "ProjectFilesCache").GetValue(null)!;
+            try {
+                var sodium1201 = Version("sodium-1201"); sodium1201.GameVersions = ["1.20.1"]; sodium1201.ExactGameVersions = ["1.20.1"]; sodium1201.ModLoaders = ModLoaders.Fabric;
+                var sodium1211 = Version("sodium-1211"); sodium1211.GameVersions = ["1.21.1"]; sodium1211.ExactGameVersions = ["1.21.1"]; sodium1211.ModLoaders = ModLoaders.NeoForge;
+                versionCache.Store(ResourceProjectKey.Get(ResourcePlatforms.Modrinth, "AANobbMI"), new List<ResourceVersion> { sodium1201, sodium1211 });
+                page.Reload();
+                Wait(() => Native.Get(page, "_readingFavorites") is false &&
+                    ReferenceEquals(Native.Get(page, "_displayed"), Native.Get(page, "_pending")) &&
+                    rows.Children.Count == 1 && rows.Children.OfType<Grid>().All(slot => slot.Children[0] is GlassResourceProjectRow));
+                filteredIds = ((ResourceFavorite[])Native.Get(page, "_filteredFavorites")!).Select(entry => entry.Identity.ProjectId).ToArray();
+                Native.Check(filteredIds.SequenceEqual(["NeoExact1"]) && warningPlate.Visibility == Visibility.Collapsed,
+                    "Cached Sodium file list did not exclude Sodium from 1.20.1 + NeoForge.");
+
+                version.Text = "1.21.1";
+                PickLoader(loader, ModLoaders.NeoForge);
+                apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Wait(() => ReferenceEquals(Native.Get(page, "_displayed"), Native.Get(page, "_pending")) &&
+                    rows.Children.Count == 2 && rows.Children.OfType<Grid>().All(slot => slot.Children[0] is GlassResourceProjectRow));
+                filteredIds = ((ResourceFavorite[])Native.Get(page, "_filteredFavorites")!).Select(entry => entry.Identity.ProjectId).OrderBy(id => id, StringComparer.Ordinal).ToArray();
+                realized = rows.Children.OfType<Grid>().Select(slot => (GlassResourceProjectRow)slot.Children[0]).ToArray();
+                Native.Check(filteredIds.SequenceEqual(["AANobbMI", "FabSplit1"]) && warningPlate.Visibility == Visibility.Collapsed &&
+                    realized.All(row => !RowMetadataText(row).Contains("兼容性待确认", StringComparison.Ordinal)),
+                    "Verified 1.21.1 + NeoForge favorites did not match as exact pairs.");
+                Console.WriteLine("PASS combined version+loader favorites UI: exact pair filtering, 「兼容性待确认」 labeling and cached file verification.");
+            } finally {
+                versionCache.InvalidateProject("AANobbMI");
+            }
+        } finally {
             window.Content = null;
             window.Close();
             Drain();

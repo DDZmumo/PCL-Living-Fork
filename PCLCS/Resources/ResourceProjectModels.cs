@@ -38,6 +38,9 @@ public partial class ResourceProjectModelData {
     public readonly List<string>? UnsafeGameVersions;
     // Exact cached game-version labels, never the coarse Drops or Modrinth version IDs.
     public readonly List<string> KnownGameVersions;
+    // Exact file-level game-version -> ModLoaders compatibility pairs when known.
+    public readonly Dictionary<string, ModLoaders> KnownVersionLoaders;
+    public readonly bool KnownVersionLoadersPartial;
     private bool loadedDatabase;
     private WikiEntry? wikiEntry;
 
@@ -69,7 +72,10 @@ public partial class ResourceProjectModelData {
             Tags = ((JArray)data["Tags"]!).Select(value => value.ToString()).ToList();
             if (data.ContainsKey("LogoUrl")) LogoUrl = (string?)data["LogoUrl"];
             Drops = data.ContainsKey("Drops") ? ((JArray)data["Drops"]!).Select(value => value.ToObject<int>()).ToList() : new List<int>();
-            KnownGameVersions = ReadKnownGameVersions(data["KnownGameVersions"] as JArray);
+            KnownVersionLoaders = ReadKnownVersionLoaders(data["KnownVersionLoaders"] as JObject);
+            KnownVersionLoadersPartial = data["KnownVersionLoadersPartial"]?.Type == JTokenType.Boolean && data["KnownVersionLoadersPartial"]!.ToObject<bool>();
+            foreach (ModLoaders loaders in KnownVersionLoaders.Values) ModLoaders |= loaders;
+            KnownGameVersions = ReadKnownGameVersions(data["KnownGameVersions"] as JArray, KnownVersionLoaders.Keys);
             if (Platform == ResourcePlatforms.Modrinth) UnsafeGameVersions = KnownGameVersions;
         } else {
             Platform = data.ContainsKey("summary") ? ResourcePlatforms.CurseForge : ResourcePlatforms.Modrinth;
@@ -90,20 +96,45 @@ public partial class ResourceProjectModelData {
                 else Types = ResourceTypes.DataPack;
                 ModLoaders = ModLoaders.None;
                 List<KeyValuePair<int, List<string>>> files = new();
+                KnownVersionLoaders = new Dictionary<string, ModLoaders>(StringComparer.Ordinal);
+                Dictionary<int, ModLoaders> fileLoaders = new();
+                bool hasUnattributedVersion = false;
                 foreach (JToken file in data["latestFiles"] ?? new JArray()) {
                     ResourceVersionModelData newFile = services.ReadVersion((JObject)file, Types);
                     if (!newFile.DownloadAvailable) continue;
                     ModLoaders |= newFile.ModLoaders;
                     List<string> gameVersions = file["gameVersions"]!.ToObject<List<string>>()!;
                     if (!gameVersions.Any(McVersion.IsStandardFormat)) continue;
-                    files.Add(new KeyValuePair<int, List<string>>((int)file["id"]!, gameVersions));
+                    int fileId = (int)file["id"]!;
+                    files.Add(new KeyValuePair<int, List<string>>(fileId, gameVersions));
+                    if ((Types & ResourceTypes.Mod) != 0) {
+                        string[] labels = gameVersions.Where(ResourceFavoriteFilter.IsGameVersionLabel).ToArray();
+                        if (newFile.ModLoaders != ModLoaders.None) {
+                            fileLoaders[fileId] = fileLoaders.TryGetValue(fileId, out ModLoaders prev) ? prev | newFile.ModLoaders : newFile.ModLoaders;
+                            AddVersionLoaders(KnownVersionLoaders, labels, newFile.ModLoaders);
+                        } else if (labels.Length > 0) hasUnattributedVersion = true;
+                    }
                 }
                 foreach (JToken file in data["latestFilesIndexes"] ?? new JArray()) {
-                    if (!McVersion.IsStandardFormat((string?)file["gameVersion"])) continue;
-                    files.Add(new KeyValuePair<int, List<string>>((int)file["fileId"]!, new List<string> { file["gameVersion"]!.ToString() }));
+                    string? gameVersion = (string?)file["gameVersion"];
+                    if (!McVersion.IsStandardFormat(gameVersion)) continue;
+                    int fileId = (int)file["fileId"]!;
+                    files.Add(new KeyValuePair<int, List<string>>(fileId, new List<string> { gameVersion! }));
+                    if ((Types & ResourceTypes.Mod) != 0 && ResourceFavoriteFilter.IsGameVersionLabel(gameVersion!)) {
+                        ModLoaders indexLoader = file["modLoader"]?.Type == JTokenType.Integer
+                            ? Resource.FromCurseForgeModLoaderType(file["modLoader"]!.ToObject<int>())
+                            : ModLoaders.None;
+                        if (indexLoader == ModLoaders.None && fileLoaders.TryGetValue(fileId, out ModLoaders latestLoader))
+                            indexLoader = latestLoader;
+                        if (indexLoader != ModLoaders.None) {
+                            ModLoaders |= indexLoader;
+                            AddVersionLoaders(KnownVersionLoaders, new[] { gameVersion! }, indexLoader);
+                        } else hasUnattributedVersion = true;
+                    }
                 }
+                KnownVersionLoadersPartial = hasUnattributedVersion;
                 CurseForgeFileIds = files.Select(file => file.Key).Distinct().ToList();
-                KnownGameVersions = ReadKnownGameVersions(new JArray(files.SelectMany(file => file.Value)));
+                KnownGameVersions = ReadKnownGameVersions(new JArray(files.SelectMany(file => file.Value)), KnownVersionLoaders.Keys);
                 Drops = files.SelectMany(file => file.Value).Select(McVersion.VersionToDrop).Where(value => value != 209).Distinct().OrderByDescending(value => value).ToList();
                 Tags = new List<string>();
                 foreach (int category in (data["categories"] ?? new JArray()).Select(value => (int)value["id"]!).Distinct().OrderByDescending(value => value))
@@ -115,19 +146,32 @@ public partial class ResourceProjectModelData {
                 Website = $"https://modrinth.com/{data["project_type"]}/{Slug}";
                 // Search hits can expose game labels in versions; /project can expose
                 // base62 file-version IDs there. Validate labels before retaining either.
+                KnownVersionLoaders = new Dictionary<string, ModLoaders>(StringComparer.Ordinal);
+                KnownVersionLoadersPartial = false;
                 KnownGameVersions = ReadKnownGameVersions((data["game_versions"] ?? data["versions"]) as JArray);
                 UnsafeGameVersions = KnownGameVersions;
                 Drops = UnsafeGameVersions.Select(McVersion.VersionToDrop).Where(value => value != 209).Distinct().OrderByDescending(value => value).ToList();
-                Types = data["project_type"]!.ToString() switch { "modpack" => ResourceTypes.ModPack, "resourcepack" => ResourceTypes.ResourcePack, "shader" => ResourceTypes.Shader, _ => ResourceTypes.Mod };
+                Types = data["project_type"]!.ToString() switch {
+                    "modpack" => ResourceTypes.ModPack,
+                    "resourcepack" => ResourceTypes.ResourcePack,
+                    "shader" => ResourceTypes.Shader,
+                    "datapack" => ResourceTypes.DataPack,
+                    _ => ResourceTypes.Mod
+                };
                 Tags = new List<string>(); ModLoaders = ModLoaders.None;
-                foreach (string category in (data["loaders"]?.Select(value => value.ToString()) ?? Array.Empty<string>()).Concat(data["categories"]!.Select(value => value.ToString()))) {
+                string[] loaders = data["loaders"]?.Select(value => value.ToString()).ToArray() ?? Array.Empty<string>();
+                string[] categories = data["categories"]?.Select(value => value.ToString()).ToArray() ?? Array.Empty<string>();
+                bool isDataPack = Types == ResourceTypes.DataPack;
+                foreach (string category in loaders.Concat(categories)) {
+                    if (string.Equals(category, "datapack", StringComparison.OrdinalIgnoreCase)) isDataPack = true;
                     foreach (ModLoaders loader in EnumUtils.GetAllFlags<ModLoaders>()) {
                         if (Same(category, loader.ToString().ToLowerInvariant())) { ModLoaders |= loader; break; }
                     }
                 }
-                foreach (string category in data["categories"]!.Select(value => value.ToString())) {
-                    if (category == "datapack") Types = ResourceTypes.DataPack;
-                    else if (ModrinthTags.TryGetValue(category, out string? tag) &&
+                if (isDataPack && (Types == ResourceTypes.Mod || Types == ResourceTypes.DataPack)) Types = ResourceTypes.DataPack;
+                foreach (string category in categories) {
+                    if (string.Equals(category, "datapack", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (ModrinthTags.TryGetValue(category, out string? tag) &&
                         (Types != ResourceTypes.ResourcePack || (category != "decoration" && category != "mobs" && category != "equipment"))) Tags.Add(tag);
                 }
                 if (Types == ResourceTypes.DataPack && ModLoaders != ModLoaders.None) Types = ResourceTypes.DataPack | ResourceTypes.Mod;
@@ -147,12 +191,34 @@ public partial class ResourceProjectModelData {
         if (LogoUrl is not null) json["LogoUrl"] = LogoUrl;
         if (Drops.Any()) json["Drops"] = new JArray(Drops);
         if (KnownGameVersions.Count > 0) json["KnownGameVersions"] = new JArray(KnownGameVersions);
+        ResourceFavorite.WriteVersionLoaders(json, KnownVersionLoaders, KnownVersionLoadersPartial);
         json["CacheTime"] = DateTime.Now;
         return json;
     }
-    private static List<string> ReadKnownGameVersions(JArray? versions) => versions is null ? new List<string>() : versions
-        .Where(value => value.Type == JTokenType.String).Select(value => value.ToString())
+    private static List<string> ReadKnownGameVersions(JArray? versions, IEnumerable<string>? extra = null) =>
+        (versions is null ? Enumerable.Empty<string>() : versions.Where(value => value.Type == JTokenType.String).Select(value => value.ToString()))
+        .Concat(extra ?? Enumerable.Empty<string>())
         .Where(ResourceFavoriteFilter.IsGameVersionLabel).Distinct(StringComparer.Ordinal).ToList();
+    private static Dictionary<string, ModLoaders> ReadKnownVersionLoaders(JObject? pairs) {
+        Dictionary<string, ModLoaders> result = new(StringComparer.Ordinal);
+        if (pairs is null) return result;
+        foreach (JProperty property in pairs.Properties()) {
+            if (property.Value.Type != JTokenType.Integer) continue;
+            string label = property.Name.Trim();
+            ModLoaders loaders = (ModLoaders)property.Value.ToObject<int>();
+            if (ResourceFavoriteFilter.IsGameVersionLabel(label) && loaders != ModLoaders.None)
+                result[label] = result.TryGetValue(label, out ModLoaders existing) ? existing | loaders : loaders;
+        }
+        return result;
+    }
+    private static void AddVersionLoaders(Dictionary<string, ModLoaders> target, IEnumerable<string> versions, ModLoaders loaders) {
+        if (loaders == ModLoaders.None) return;
+        foreach (string raw in versions) {
+            string label = raw.Trim();
+            if (!ResourceFavoriteFilter.IsGameVersionLabel(label)) continue;
+            target[label] = target.TryGetValue(label, out ModLoaders existing) ? existing | loaders : loaders;
+        }
+    }
 
     public bool IsLike(ResourceProjectModelData project) {
         if (Same(Id, project.Id)) return Platform == project.Platform;

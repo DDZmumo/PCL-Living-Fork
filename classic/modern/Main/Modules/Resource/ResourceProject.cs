@@ -30,12 +30,13 @@ namespace PCL
             return ResourceCatalogRuntime.Pipeline.FromProjectIds(ProjectIds, Platform);
         }
         public MyVirtualizingElement<MyResourceItem> ToResourceItem(bool ShowMcVersionDesc, bool ShowLoaderDesc, ResourceTypes? ResourceTypeContext = null,
-            bool ShowStatistics = true)
+            bool ShowStatistics = true, string CompatibilityNotice = null)
         {
             return new MyVirtualizingElement<MyResourceItem>(() => {
                 var Context = ResourcePresentation.ProjectContext(this, ShowMcVersionDesc, ShowLoaderDesc);
                 MyResourceItem Row = ResourcePresentation.ProjectRow(this, Context, CreateItemHost());
                 if (!ShowStatistics) HideStatistics(Row);
+                if (!string.IsNullOrWhiteSpace(CompatibilityNotice)) Row.LabSource.Text = Row.LabSource.Text + " · " + CompatibilityNotice;
                 Row.ResourceTypeContext = ResourceTypeContext;
                 return Row;
             }) { Height = 64d };

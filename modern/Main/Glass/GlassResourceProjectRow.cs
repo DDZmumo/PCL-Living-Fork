@@ -28,7 +28,7 @@ internal sealed class GlassResourceProjectRow : Grid
     internal ResourceProject Project { get; }
 
     internal GlassResourceProjectRow(ResourceProject project, GlassPageResources resources, bool showVersion, bool showLoader, Action? open,
-        bool showStatistics = true)
+        bool showStatistics = true, string? compatibilityNotice = null)
     {
         Project = project;
         MinHeight = RowHeight;
@@ -71,7 +71,7 @@ internal sealed class GlassResourceProjectRow : Grid
             (false, true) => description.LoaderFull,
             _ => ""
         };
-        var metadata = resources.Note(string.IsNullOrEmpty(version) ? project.Platform.ToString() : version + " · " + project.Platform, 12);
+        var metadata = resources.Note(string.Join(" · ", new[] { version, project.Platform.ToString(), compatibilityNotice }.Where(part => !string.IsNullOrEmpty(part))), 12);
         metadata.TextWrapping = TextWrapping.NoWrap;
         metadata.TextTrimming = TextTrimming.CharacterEllipsis;
         metadata.Margin = new Thickness(0, 2, 0, 0);
@@ -93,8 +93,11 @@ internal sealed class GlassResourceProjectRow : Grid
             SetColumn(downloads, 2);
             contents.Children.Add(downloads);
         }
+        string? compatibilityTip = string.IsNullOrWhiteSpace(compatibilityNotice)
+            ? null
+            : $"{compatibilityNotice}：当前仅依据项目标签匹配，打开详情获取文件列表后可核实该版本与加载器组合";
         var details = new Button { Content = contents, Height = RowHeight, Style = resources.Style("GlassPresentationBandRow"),
-            ToolTip = string.Join("\n", new[] { title, subtitle, string.Join(" · ", tags), project.Description }.Where(line => !string.IsNullOrWhiteSpace(line))),
+            ToolTip = string.Join("\n", new[] { title, subtitle, string.Join(" · ", tags), compatibilityTip, project.Description }.Where(line => !string.IsNullOrWhiteSpace(line))),
             Focusable = open is not null, IsHitTestVisible = open is not null };
         AutomationProperties.SetName(details, title);
         if (open is not null) details.Click += (_, _) => open();

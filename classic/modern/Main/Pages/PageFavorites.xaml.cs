@@ -54,7 +54,7 @@ public partial class PageFavorites : MyPageRight, IRefreshable {
                 await Dispatcher.InvokeAsync(() => {
                     reading = false;
                     Content.SetFavoritesLoading(false);
-                    if (IsLoaded) Content.FavoritesChanged();
+                    if (IsLoaded) Content.FavoritesChanged(force: true);
                 });
         }
     }
