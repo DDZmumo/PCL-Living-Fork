@@ -5,6 +5,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 using System.ComponentModel;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -362,12 +363,13 @@ public sealed class WorkspaceFileTools
             return JsonError(writeGuardError);
         }
 
-        if (!File.Exists(resolved.ResolvedPhysicalPath))
+        (bool existed, string? expectedHash, string original, bool hasUtf8Bom) =
+            await ReadFileSnapshotAsync(resolved.ResolvedPhysicalPath, cancellationToken).ConfigureAwait(false);
+        if (!existed)
         {
             return JsonError($"File not found: {resolved.ResolvedPhysicalPath}");
         }
 
-        string original = await File.ReadAllTextAsync(resolved.ResolvedPhysicalPath, cancellationToken).ConfigureAwait(false);
         int occurrences = CountOccurrences(original, oldText);
         if (occurrences == 0)
         {
@@ -398,21 +400,154 @@ public sealed class WorkspaceFileTools
             return JsonError(decision.Reason ?? "Edit denied by user.");
         }
 
-        LauncherRestorePointInfo? restorePoint = await _workspaceBridge.EnsureRestorePointAsync(
-            resolved.ResolvedPhysicalPath,
-            $"AI edit ({Path.GetFileName(resolved.ResolvedPhysicalPath)}): {reason}",
-            cancellationToken).ConfigureAwait(false);
+        LauncherRestorePointInfo? restorePoint = null;
+        bool restorePointReady = false;
+        int conflicts = 0;
+        const int maxConflictReconfirms = 3;
 
-        await WriteUtf8PreservingBomAsync(resolved.ResolvedPhysicalPath, updated, cancellationToken).ConfigureAwait(false);
-
-        return AgentJson.Serialize(new
+        while (true)
         {
-            ok = true,
-            path = resolved.ResolvedPhysicalPath,
-            replacements = replaceAll ? occurrences : 1,
-            restorePointId = restorePoint?.Id,
-            diff
-        });
+            string? recheckError = RecheckTargetAfterApproval(path, resolved.ResolvedPhysicalPath, checkLock: false);
+            if (recheckError is not null)
+            {
+                return JsonError(recheckError);
+            }
+
+            if (!_workspaceBridge.TryAcquireInstanceWriteLock(resolved.ResolvedPhysicalPath, reason, out IDisposable? writeLock, out string? lockedName))
+            {
+                return JsonError($"Instance '{lockedName}' is currently locked (running or in an active file operation). Wait until it finishes before modifying files.");
+            }
+
+            bool needConflictPrompt = false;
+            string latestText = string.Empty;
+            string? latestHash = null;
+            bool latestBom = false;
+            int latestCount = 0;
+            string latestUpdated = string.Empty;
+            string latestDiff = string.Empty;
+
+            try
+            {
+                (bool curExists, string? curHash, string curText, bool curBom) =
+                    await ReadFileSnapshotAsync(resolved.ResolvedPhysicalPath, cancellationToken).ConfigureAwait(false);
+                if (!curExists)
+                {
+                    return JsonError($"Target file was deleted while waiting for confirmation: {resolved.ResolvedPhysicalPath}");
+                }
+
+                if (!string.Equals(curHash, expectedHash, StringComparison.Ordinal))
+                {
+                    if (conflicts >= maxConflictReconfirms)
+                    {
+                        return JsonError("File continued changing on disk during confirmation; edit aborted and latest file preserved.");
+                    }
+
+                    latestCount = CountOccurrences(curText, oldText);
+                    if (latestCount == 0)
+                    {
+                        return JsonError("File was modified on disk while waiting for confirmation and oldText no longer matches. Original disk contents were kept intact.");
+                    }
+
+                    if (!replaceAll && latestCount > 1)
+                    {
+                        return JsonError($"File was modified on disk while waiting for confirmation and oldText now matches {latestCount} times. Original disk contents were kept intact.");
+                    }
+
+                    latestUpdated = replaceAll
+                        ? curText.Replace(oldText, newText, StringComparison.Ordinal)
+                        : ReplaceFirst(curText, oldText, newText);
+                    latestDiff = BuildContextualDiff(resolved.ResolvedPhysicalPath, curText, latestUpdated);
+                    latestText = curText;
+                    latestHash = curHash;
+                    latestBom = curBom;
+                    needConflictPrompt = true;
+                }
+                else
+                {
+                    if (!restorePointReady)
+                    {
+                        LauncherRestorePointOutcome rpOutcome = await _workspaceBridge.EnsureRestorePointDetailedAsync(
+                            resolved.ResolvedPhysicalPath,
+                            $"AI edit ({Path.GetFileName(resolved.ResolvedPhysicalPath)}): {reason}",
+                            cancellationToken).ConfigureAwait(false);
+
+                        if (rpOutcome.Status == LauncherRestorePointStatus.Failed)
+                        {
+                            // Release instance lock before waiting on interactive user confirmation.
+                            writeLock?.Dispose();
+                            writeLock = null;
+                            (bool proceed, string? rpError) = await ConfirmRestorePointFailureAsync("fs_edit", resolved.ResolvedPhysicalPath, rpOutcome, cancellationToken).ConfigureAwait(false);
+                            if (!proceed)
+                            {
+                                return JsonError(rpError ?? "Restore point creation failed; file left unchanged.");
+                            }
+                            restorePointReady = true;
+                            restorePoint = null;
+                            continue;
+                        }
+
+                        restorePoint = rpOutcome.RestorePoint;
+                        restorePointReady = true;
+
+                        // Re-check path boundary & disk hash after restore-point creation before touching disk.
+                        string? postRpGuard = RecheckTargetAfterApproval(path, resolved.ResolvedPhysicalPath, checkLock: false);
+                        if (postRpGuard is not null)
+                        {
+                            return JsonError(postRpGuard);
+                        }
+
+                        (bool postExists, string? postHash, _, _) =
+                            await ReadFileSnapshotAsync(resolved.ResolvedPhysicalPath, cancellationToken).ConfigureAwait(false);
+                        if (!postExists || !string.Equals(postHash, expectedHash, StringComparison.Ordinal))
+                        {
+                            continue;
+                        }
+                    }
+
+                    await WriteUtf8WithBomAtomicAsync(resolved.ResolvedPhysicalPath, updated, hasUtf8Bom, overwrite: true, cancellationToken).ConfigureAwait(false);
+
+                    return AgentJson.Serialize(new
+                    {
+                        ok = true,
+                        path = resolved.ResolvedPhysicalPath,
+                        replacements = replaceAll ? occurrences : 1,
+                        restorePointId = restorePoint?.Id,
+                        diff
+                    });
+                }
+            }
+            finally
+            {
+                writeLock?.Dispose();
+            }
+
+            if (needConflictPrompt)
+            {
+                conflicts++;
+                AgentApprovalDecision reconfirm = await _approvalGate.RequestApprovalAsync(
+                    new AgentApprovalRequest(
+                        "fs_edit",
+                        AgentApprovalTier.L2HighRisk,
+                        $"文件在等待确认期间已发生变化，请基于最新内容重新确认编辑 '{Path.GetFileName(resolved.ResolvedPhysicalPath)}': {reason}",
+                        "检测到磁盘文件在审批期间已被外部修改，已基于最新磁盘内容重新生成变更预览：\n" + latestDiff,
+                        ScopeKey: null,
+                        ForcePrompt: true),
+                    cancellationToken).ConfigureAwait(false);
+
+                if (!reconfirm.IsApproved)
+                {
+                    return JsonError(reconfirm.Reason ?? "Edit canceled after concurrent modification on disk. Original file preserved.");
+                }
+
+                expectedHash = latestHash;
+                original = latestText;
+                hasUtf8Bom = latestBom;
+                occurrences = latestCount;
+                updated = latestUpdated;
+                diff = latestDiff;
+                restorePointReady = false;
+            }
+        }
     }
 
     public async Task<string> WriteFileAsync(
@@ -428,7 +563,8 @@ public sealed class WorkspaceFileTools
             return JsonError(writeGuardError);
         }
 
-        bool existed = File.Exists(resolved.ResolvedPhysicalPath);
+        (bool existed, string? expectedHash, _, _) =
+            await ReadFileSnapshotAsync(resolved.ResolvedPhysicalPath, cancellationToken).ConfigureAwait(false);
         AgentApprovalDecision decision = await _approvalGate.RequestApprovalAsync(
             new AgentApprovalRequest(
                 "fs_write",
@@ -443,27 +579,144 @@ public sealed class WorkspaceFileTools
             return JsonError(decision.Reason ?? "Write denied by user.");
         }
 
-        LauncherRestorePointInfo? restorePoint = await _workspaceBridge.EnsureRestorePointAsync(
-            resolved.ResolvedPhysicalPath,
-            $"AI write ({Path.GetFileName(resolved.ResolvedPhysicalPath)}): {reason}",
-            cancellationToken).ConfigureAwait(false);
+        LauncherRestorePointInfo? restorePoint = null;
+        bool restorePointReady = false;
+        int conflicts = 0;
+        const int maxConflictReconfirms = 3;
 
-        string? parentDir = Path.GetDirectoryName(resolved.ResolvedPhysicalPath);
-        if (!string.IsNullOrEmpty(parentDir))
+        while (true)
         {
-            Directory.CreateDirectory(parentDir);
+            string? recheckError = RecheckTargetAfterApproval(path, resolved.ResolvedPhysicalPath, checkLock: false);
+            if (recheckError is not null)
+            {
+                return JsonError(recheckError);
+            }
+
+            if (!_workspaceBridge.TryAcquireInstanceWriteLock(resolved.ResolvedPhysicalPath, reason, out IDisposable? writeLock, out string? lockedName))
+            {
+                return JsonError($"Instance '{lockedName}' is currently locked (running or in an active file operation). Wait until it finishes before modifying files.");
+            }
+
+            bool needConflictPrompt = false;
+            bool latestExists = false;
+            string? latestHash = null;
+
+            try
+            {
+                (bool curExists, string? curHash, _, _) =
+                    await ReadFileSnapshotAsync(resolved.ResolvedPhysicalPath, cancellationToken).ConfigureAwait(false);
+
+                if (curExists != existed || !string.Equals(curHash, expectedHash, StringComparison.Ordinal))
+                {
+                    if (conflicts >= maxConflictReconfirms)
+                    {
+                        return JsonError("Target file continued changing on disk during confirmation; write aborted and existing file preserved.");
+                    }
+
+                    latestExists = curExists;
+                    latestHash = curHash;
+                    needConflictPrompt = true;
+                }
+                else
+                {
+                    if (!restorePointReady)
+                    {
+                        LauncherRestorePointOutcome rpOutcome = await _workspaceBridge.EnsureRestorePointDetailedAsync(
+                            resolved.ResolvedPhysicalPath,
+                            $"AI write ({Path.GetFileName(resolved.ResolvedPhysicalPath)}): {reason}",
+                            cancellationToken).ConfigureAwait(false);
+
+                        if (rpOutcome.Status == LauncherRestorePointStatus.Failed)
+                        {
+                            writeLock?.Dispose();
+                            writeLock = null;
+                            (bool proceed, string? rpError) = await ConfirmRestorePointFailureAsync("fs_write", resolved.ResolvedPhysicalPath, rpOutcome, cancellationToken).ConfigureAwait(false);
+                            if (!proceed)
+                            {
+                                return JsonError(rpError ?? "Restore point creation failed; file left unchanged.");
+                            }
+                            restorePointReady = true;
+                            restorePoint = null;
+                            continue;
+                        }
+
+                        restorePoint = rpOutcome.RestorePoint;
+                        restorePointReady = true;
+
+                        string? postRpGuard = RecheckTargetAfterApproval(path, resolved.ResolvedPhysicalPath, checkLock: false);
+                        if (postRpGuard is not null)
+                        {
+                            return JsonError(postRpGuard);
+                        }
+
+                        (bool postExists, string? postHash, _, _) =
+                            await ReadFileSnapshotAsync(resolved.ResolvedPhysicalPath, cancellationToken).ConfigureAwait(false);
+                        if (postExists != existed || !string.Equals(postHash, expectedHash, StringComparison.Ordinal))
+                        {
+                            continue;
+                        }
+                    }
+
+                    string? parentDir = Path.GetDirectoryName(resolved.ResolvedPhysicalPath);
+                    if (!string.IsNullOrEmpty(parentDir))
+                    {
+                        Directory.CreateDirectory(parentDir);
+                    }
+
+                    try
+                    {
+                        await WriteUtf8WithBomAtomicAsync(resolved.ResolvedPhysicalPath, content, writeBom: false, overwrite: existed, cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (IOException) when (!existed && File.Exists(resolved.ResolvedPhysicalPath))
+                    {
+                        // Concurrent creation raced into the create target; re-enter conflict check without overwriting.
+                        continue;
+                    }
+
+                    return AgentJson.Serialize(new
+                    {
+                        ok = true,
+                        path = resolved.ResolvedPhysicalPath,
+                        created = !existed,
+                        bytesWritten = Encoding.UTF8.GetByteCount(content),
+                        restorePointId = restorePoint?.Id
+                    });
+                }
+            }
+            finally
+            {
+                writeLock?.Dispose();
+            }
+
+            if (needConflictPrompt)
+            {
+                conflicts++;
+                string stateDesc = (existed, latestExists) switch
+                {
+                    (false, true) => "文件原本不存在，等待确认期间已被外部创建。",
+                    (true, false) => "文件原本存在，等待确认期间已被外部删除。",
+                    _ => "文件内容在等待确认期间已被外部修改。"
+                };
+                AgentApprovalDecision reconfirm = await _approvalGate.RequestApprovalAsync(
+                    new AgentApprovalRequest(
+                        "fs_write",
+                        AgentApprovalTier.L2HighRisk,
+                        $"目标文件状态已变化，是否仍要{(latestExists ? "覆盖" : "创建")} '{Path.GetFileName(resolved.ResolvedPhysicalPath)}': {reason}",
+                        $"{stateDesc}\n目标路径：{resolved.ResolvedPhysicalPath}\n写入字节数：{Encoding.UTF8.GetByteCount(content)}",
+                        ScopeKey: null,
+                        ForcePrompt: true),
+                    cancellationToken).ConfigureAwait(false);
+
+                if (!reconfirm.IsApproved)
+                {
+                    return JsonError(reconfirm.Reason ?? "Write canceled after concurrent change on disk. Existing file preserved.");
+                }
+
+                existed = latestExists;
+                expectedHash = latestHash;
+                restorePointReady = false;
+            }
         }
-
-        await File.WriteAllTextAsync(resolved.ResolvedPhysicalPath, content, new UTF8Encoding(false), cancellationToken).ConfigureAwait(false);
-
-        return AgentJson.Serialize(new
-        {
-            ok = true,
-            path = resolved.ResolvedPhysicalPath,
-            created = !existed,
-            bytesWritten = Encoding.UTF8.GetByteCount(content),
-            restorePointId = restorePoint?.Id
-        });
     }
 
     public async Task<string> DeleteFileAsync(
@@ -478,7 +731,9 @@ public sealed class WorkspaceFileTools
             return JsonError(writeGuardError);
         }
 
-        if (!File.Exists(resolved.ResolvedPhysicalPath))
+        (bool existed, string? expectedHash, _, _) =
+            await ReadFileSnapshotAsync(resolved.ResolvedPhysicalPath, cancellationToken).ConfigureAwait(false);
+        if (!existed)
         {
             return JsonError($"File not found: {resolved.ResolvedPhysicalPath}");
         }
@@ -496,19 +751,255 @@ public sealed class WorkspaceFileTools
             return JsonError(decision.Reason ?? "Delete denied by user.");
         }
 
-        LauncherRestorePointInfo? restorePoint = await _workspaceBridge.EnsureRestorePointAsync(
-            resolved.ResolvedPhysicalPath,
-            $"AI delete ({Path.GetFileName(resolved.ResolvedPhysicalPath)}): {reason}",
+        LauncherRestorePointInfo? restorePoint = null;
+        bool restorePointReady = false;
+        int conflicts = 0;
+        const int maxConflictReconfirms = 3;
+
+        while (true)
+        {
+            string? recheckError = RecheckTargetAfterApproval(path, resolved.ResolvedPhysicalPath, checkLock: false);
+            if (recheckError is not null)
+            {
+                return JsonError(recheckError);
+            }
+
+            if (!_workspaceBridge.TryAcquireInstanceWriteLock(resolved.ResolvedPhysicalPath, reason, out IDisposable? writeLock, out string? lockedName))
+            {
+                return JsonError($"Instance '{lockedName}' is currently locked (running or in an active file operation). Wait until it finishes before modifying files.");
+            }
+
+            bool needConflictPrompt = false;
+            string? latestHash = null;
+
+            try
+            {
+                (bool curExists, string? curHash, _, _) =
+                    await ReadFileSnapshotAsync(resolved.ResolvedPhysicalPath, cancellationToken).ConfigureAwait(false);
+                if (!curExists)
+                {
+                    return JsonError($"File was already deleted before execution: {resolved.ResolvedPhysicalPath}");
+                }
+
+                if (!string.Equals(curHash, expectedHash, StringComparison.Ordinal))
+                {
+                    if (conflicts >= maxConflictReconfirms)
+                    {
+                        return JsonError("Target file continued changing on disk during confirmation; delete aborted and file preserved.");
+                    }
+
+                    latestHash = curHash;
+                    needConflictPrompt = true;
+                }
+                else
+                {
+                    if (!restorePointReady)
+                    {
+                        LauncherRestorePointOutcome rpOutcome = await _workspaceBridge.EnsureRestorePointDetailedAsync(
+                            resolved.ResolvedPhysicalPath,
+                            $"AI delete ({Path.GetFileName(resolved.ResolvedPhysicalPath)}): {reason}",
+                            cancellationToken).ConfigureAwait(false);
+
+                        if (rpOutcome.Status == LauncherRestorePointStatus.Failed)
+                        {
+                            writeLock?.Dispose();
+                            writeLock = null;
+                            (bool proceed, string? rpError) = await ConfirmRestorePointFailureAsync("fs_delete", resolved.ResolvedPhysicalPath, rpOutcome, cancellationToken).ConfigureAwait(false);
+                            if (!proceed)
+                            {
+                                return JsonError(rpError ?? "Restore point creation failed; file left unchanged.");
+                            }
+                            restorePointReady = true;
+                            restorePoint = null;
+                            continue;
+                        }
+
+                        restorePoint = rpOutcome.RestorePoint;
+                        restorePointReady = true;
+
+                        string? postRpGuard = RecheckTargetAfterApproval(path, resolved.ResolvedPhysicalPath, checkLock: false);
+                        if (postRpGuard is not null)
+                        {
+                            return JsonError(postRpGuard);
+                        }
+
+                        (bool postExists, string? postHash, _, _) =
+                            await ReadFileSnapshotAsync(resolved.ResolvedPhysicalPath, cancellationToken).ConfigureAwait(false);
+                        if (!postExists)
+                        {
+                            return JsonError($"File was already deleted before execution: {resolved.ResolvedPhysicalPath}");
+                        }
+
+                        if (!string.Equals(postHash, expectedHash, StringComparison.Ordinal))
+                        {
+                            continue;
+                        }
+                    }
+
+                    File.Delete(resolved.ResolvedPhysicalPath);
+
+                    return AgentJson.Serialize(new
+                    {
+                        ok = true,
+                        deletedPath = resolved.ResolvedPhysicalPath,
+                        restorePointId = restorePoint?.Id
+                    });
+                }
+            }
+            finally
+            {
+                writeLock?.Dispose();
+            }
+
+            if (needConflictPrompt)
+            {
+                conflicts++;
+                AgentApprovalDecision reconfirm = await _approvalGate.RequestApprovalAsync(
+                    new AgentApprovalRequest(
+                        "fs_delete",
+                        AgentApprovalTier.L2HighRisk,
+                        $"待删除文件在等待确认期间已被修改，是否仍要删除 '{Path.GetFileName(resolved.ResolvedPhysicalPath)}': {reason}",
+                        $"目标路径：{resolved.ResolvedPhysicalPath}\n检测到文件内容发生变化，请重新确认是否删除。",
+                        ScopeKey: null,
+                        ForcePrompt: true),
+                    cancellationToken).ConfigureAwait(false);
+
+                if (!reconfirm.IsApproved)
+                {
+                    return JsonError(reconfirm.Reason ?? "Delete canceled after concurrent modification on disk. File preserved.");
+                }
+
+                expectedHash = latestHash;
+                restorePointReady = false;
+            }
+        }
+    }
+
+    private string? RecheckTargetAfterApproval(string requestedPath, string expectedPhysicalPath, bool checkLock = true)
+    {
+        WorkspacePathResolution latest = _guard.Resolve(requestedPath);
+        string? guardError = checkLock ? CheckWritePreconditions(latest) : CheckPathBoundaryOnly(latest);
+        if (guardError is not null)
+        {
+            return guardError;
+        }
+
+        if (!string.Equals(latest.ResolvedPhysicalPath, expectedPhysicalPath, StringComparison.OrdinalIgnoreCase))
+        {
+            return $"Target path changed while waiting for confirmation (expected '{expectedPhysicalPath}', now resolves to '{latest.ResolvedPhysicalPath}'). Operation aborted.";
+        }
+
+        return null;
+    }
+
+    private static string? CheckPathBoundaryOnly(WorkspacePathResolution resolved)
+    {
+        if (!resolved.IsInsideWorkspace)
+        {
+            return resolved.DenialReason ?? "Target path is outside registered PCLLF workspace roots.";
+        }
+
+        if (resolved.IsProtectedSelfBinary)
+        {
+            return "Modifying or deleting the running PCL launcher executable is forbidden.";
+        }
+
+        return null;
+    }
+
+    private async Task<(bool CanProceed, string? Error)> ConfirmRestorePointFailureAsync(
+        string toolName,
+        string targetPath,
+        LauncherRestorePointOutcome outcome,
+        CancellationToken cancellationToken)
+    {
+        string instLabel = string.IsNullOrWhiteSpace(outcome.InstanceName) ? "当前实例" : outcome.InstanceName;
+        string failDetail = string.IsNullOrWhiteSpace(outcome.FailureReason) ? "未知错误" : outcome.FailureReason;
+        AgentApprovalDecision overrideDecision = await _approvalGate.RequestApprovalAsync(
+            new AgentApprovalRequest(
+                toolName,
+                AgentApprovalTier.L2HighRisk,
+                $"实例「{instLabel}」创建环境还原点失败，继续将无法撤销：{Path.GetFileName(targetPath)}",
+                $"目标文件：{targetPath}\n还原点失败原因：{failDetail}\n\n如果拒绝或取消，原文件将保持不变；若确认继续，本次改动将没有实例还原点保护。",
+                ScopeKey: null,
+                ForcePrompt: true),
             cancellationToken).ConfigureAwait(false);
 
-        File.Delete(resolved.ResolvedPhysicalPath);
-
-        return AgentJson.Serialize(new
+        if (!overrideDecision.IsApproved)
         {
-            ok = true,
-            deletedPath = resolved.ResolvedPhysicalPath,
-            restorePointId = restorePoint?.Id
-        });
+            return (false, $"未能为实例「{instLabel}」创建环境还原点（{failDetail}），已保留原文件未做修改。");
+        }
+
+        return (true, null);
+    }
+
+    private static string BuildContextualDiff(string filePath, string beforeText, string afterText)
+    {
+        string[] beforeLines = beforeText.Replace("\r\n", "\n").Split('\n');
+        string[] afterLines = afterText.Replace("\r\n", "\n").Split('\n');
+        int prefix = 0;
+        while (prefix < beforeLines.Length && prefix < afterLines.Length &&
+               string.Equals(beforeLines[prefix], afterLines[prefix], StringComparison.Ordinal))
+        {
+            prefix++;
+        }
+
+        int beforeEnd = beforeLines.Length - 1;
+        int afterEnd = afterLines.Length - 1;
+        while (beforeEnd >= prefix && afterEnd >= prefix &&
+               string.Equals(beforeLines[beforeEnd], afterLines[afterEnd], StringComparison.Ordinal))
+        {
+            beforeEnd--;
+            afterEnd--;
+        }
+
+        int ctxStart = Math.Max(0, prefix - 2);
+        int ctxAfterEnd = Math.Min(afterLines.Length - 1, afterEnd + 2);
+        var sb = new StringBuilder();
+        sb.AppendLine($"--- a/{Path.GetFileName(filePath)}");
+        sb.AppendLine($"+++ b/{Path.GetFileName(filePath)}");
+        for (int i = ctxStart; i < prefix; i++) sb.AppendLine(" " + beforeLines[i]);
+        for (int i = prefix; i <= beforeEnd; i++) sb.AppendLine("-" + beforeLines[i]);
+        for (int i = prefix; i <= afterEnd; i++) sb.AppendLine("+" + afterLines[i]);
+        for (int i = afterEnd + 1; i <= ctxAfterEnd; i++) sb.AppendLine(" " + afterLines[i]);
+        return sb.ToString();
+    }
+
+    private static async Task<(bool Exists, string? Sha256Hex, string Text, bool HasUtf8Bom)> ReadFileSnapshotAsync(
+        string filePath,
+        CancellationToken cancellationToken)
+    {
+        if (!File.Exists(filePath))
+        {
+            return (false, null, string.Empty, false);
+        }
+
+        byte[] raw = await File.ReadAllBytesAsync(filePath, cancellationToken).ConfigureAwait(false);
+        string hash = Convert.ToHexString(SHA256.HashData(raw));
+        bool hasBom = raw.Length >= 3 && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF;
+        string text = hasBom
+            ? Encoding.UTF8.GetString(raw, 3, raw.Length - 3)
+            : Encoding.UTF8.GetString(raw);
+        return (true, hash, text, hasBom);
+    }
+
+    private static async Task WriteUtf8WithBomAtomicAsync(
+        string filePath,
+        string content,
+        bool writeBom,
+        bool overwrite,
+        CancellationToken cancellationToken)
+    {
+        string temp = filePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            await File.WriteAllTextAsync(temp, content, new UTF8Encoding(writeBom), cancellationToken).ConfigureAwait(false);
+            File.Move(temp, filePath, overwrite: overwrite);
+        }
+        finally
+        {
+            try { File.Delete(temp); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
     }
 
     private string? CheckWritePreconditions(WorkspacePathResolution resolved)
@@ -621,20 +1112,6 @@ public sealed class WorkspaceFileTools
     {
         int index = text.IndexOf(oldValue, StringComparison.Ordinal);
         return index < 0 ? text : string.Concat(text.AsSpan(0, index), newValue, text.AsSpan(index + oldValue.Length));
-    }
-
-    private static async Task WriteUtf8PreservingBomAsync(string path, string content, CancellationToken ct)
-    {
-        bool hasBom = false;
-        if (File.Exists(path))
-        {
-            byte[] header = new byte[3];
-            await using FileStream fs = File.OpenRead(path);
-            int read = await fs.ReadAsync(header.AsMemory(0, 3), ct).ConfigureAwait(false);
-            hasBom = read == 3 && header[0] == 0xEF && header[1] == 0xBB && header[2] == 0xBF;
-        }
-
-        await File.WriteAllTextAsync(path, content, new UTF8Encoding(hasBom), ct).ConfigureAwait(false);
     }
 
     private static string BuildSimpleUnifiedDiff(string filePath, string oldText, string newText)

@@ -971,22 +971,30 @@ internal sealed class GlassAgentSettingsPage : ContentControl
         LauncherAgentConfig saved = LauncherAgentConfigStore.Current;
         bool modelSaved = saved.MatchesModel(ModelProvider, _baseUrlBox.Text) && saved.ApiKey.Length > 0;
         bool modelMoved = !modelSaved && saved.ApiKey.Length > 0;
+        bool modelNeedsReentry = !modelSaved && saved.ModelKeyNeedsReentry && saved.MatchesModel(ModelProvider, _baseUrlBox.Text);
         bool local = ModelProvider == AgentModelProviderKind.OpenAICompatible && AgentModelCatalogService.IsLoopbackEndpoint(_baseUrlBox.Text);
-        _apiKeyPlaceholder.Text = modelSaved ? "已加密保存，留空则保留" : local ? "本机服务可留空" : "输入此服务的 API Key";
-        SetDescription(_apiKeyRow, modelSaved ? "已用本机设备密钥加密保存。输入新的密钥可以替换。"
+        _apiKeyPlaceholder.Text = modelSaved ? "已加密保存，留空则保留"
+            : modelNeedsReentry ? "原密钥无法读取，请重新输入"
+            : local ? "本机服务可留空" : "输入此服务的 API Key";
+        SetDescription(_apiKeyRow, modelSaved ? "已按当前 Windows 用户加密保存（DPAPI）。输入新的密钥可以替换。"
+            : modelNeedsReentry ? "原保存的模型 API Key 无法在当前 Windows 用户下读取，其余设置已保留，请重新填写。"
             : modelMoved ? "接口已更换，请填写新服务的密钥。保存后，原来的密钥会被清除。"
             : local ? "本机部署服务（Ollama / LM Studio 等）不需要密钥。"
-            : "使用本机设备密钥加密保存，不会写入日志，也不会发给模型。");
-        _clearApiKeyBtn.Visibility = modelSaved ? Visibility.Visible : Visibility.Collapsed;
+            : "按当前 Windows 用户加密保存（DPAPI），不会写入日志，也不会发给模型。");
+        _clearApiKeyBtn.Visibility = (modelSaved || modelNeedsReentry) ? Visibility.Visible : Visibility.Collapsed;
 
         WebSearchBackendKind kind = SearchProvider;
         bool searchSaved = saved.MatchesSearch(kind, _searchBaseUrlBox.Text) && saved.WebSearchApiKey.Length > 0;
         bool searchMoved = !searchSaved && saved.WebSearchApiKey.Length > 0;
-        _searchKeyPlaceholder.Text = searchSaved ? "已加密保存，留空则保留" : "输入搜索服务的 API Key";
-        SetDescription(_searchKeyRow, searchSaved ? "已用本机设备密钥加密保存。"
+        bool searchNeedsReentry = !searchSaved && saved.SearchKeyNeedsReentry && saved.MatchesSearch(kind, _searchBaseUrlBox.Text);
+        _searchKeyPlaceholder.Text = searchSaved ? "已加密保存，留空则保留"
+            : searchNeedsReentry ? "原搜索密钥无法读取，请重新输入"
+            : "输入搜索服务的 API Key";
+        SetDescription(_searchKeyRow, searchSaved ? "已按当前 Windows 用户加密保存（DPAPI）。"
+            : searchNeedsReentry ? "原保存的搜索 API Key 无法在当前 Windows 用户下读取，其余设置已保留，请重新填写。"
             : searchMoved ? "搜索服务已更换，请填写新的密钥。保存后，原来的密钥会被清除。"
-            : SearchBackends[(int)kind] + " 需要 API Key，会用本机设备密钥加密保存。");
-        _clearSearchKeyBtn.Visibility = searchSaved ? Visibility.Visible : Visibility.Collapsed;
+            : SearchBackends[(int)kind] + " 需要 API Key，将按当前 Windows 用户加密保存（DPAPI）。");
+        _clearSearchKeyBtn.Visibility = (searchSaved || searchNeedsReentry) ? Visibility.Visible : Visibility.Collapsed;
     }
 
     // Search rows open under the switch and ask only for what the chosen engine uses.
@@ -1366,12 +1374,16 @@ internal sealed class GlassAgentSettingsPage : ContentControl
         LauncherAgentConfig existing = LauncherAgentConfigStore.Current;
         AgentModelProviderKind kind = ModelProvider;
         string baseUrl = _baseUrlBox.Text.Trim();
+        bool sameModelEndpoint = existing.MatchesModel(kind, baseUrl);
+        bool sameSearchEndpoint = existing.MatchesSearch(SearchProvider, _searchBaseUrlBox.Text);
         string nextApiKey = !string.IsNullOrWhiteSpace(_apiKeyBox.Password)
             ? _apiKeyBox.Password.Trim()
-            : existing.MatchesModel(kind, baseUrl) ? existing.ApiKey : string.Empty;
+            : sameModelEndpoint ? existing.ApiKey : string.Empty;
         string nextSearchKey = !string.IsNullOrWhiteSpace(_searchApiKeyBox.Password)
             ? _searchApiKeyBox.Password.Trim()
-            : existing.MatchesSearch(SearchProvider, _searchBaseUrlBox.Text) ? existing.WebSearchApiKey : string.Empty;
+            : sameSearchEndpoint ? existing.WebSearchApiKey : string.Empty;
+        bool keepModelUnreadable = string.IsNullOrEmpty(nextApiKey) && sameModelEndpoint && existing.ModelKeyNeedsReentry;
+        bool keepSearchUnreadable = string.IsNullOrEmpty(nextSearchKey) && sameSearchEndpoint && existing.SearchKeyNeedsReentry;
 
         string endpointKey = AgentModelCatalogService.BuildModelsEndpointUrl(kind, baseUrl);
         IReadOnlyList<string> modelsToKeep = string.Equals(_discoveredModelsEndpoint, endpointKey, StringComparison.Ordinal)
@@ -1383,6 +1395,8 @@ internal sealed class GlassAgentSettingsPage : ContentControl
             BaseUrl = baseUrl,
             ModelId = _modelIdCombo.Text.Trim(),
             ApiKey = nextApiKey,
+            ModelKeyNeedsReentry = keepModelUnreadable,
+            UnreadableApiKeyRaw = keepModelUnreadable ? existing.UnreadableApiKeyRaw : null,
             ReasoningEffort = ReasoningEffort,
             MaxContextWindowTokens = limit,
             CachedModels = modelsToKeep,
@@ -1396,6 +1410,8 @@ internal sealed class GlassAgentSettingsPage : ContentControl
             WebSearchBackend = SearchProvider,
             WebSearchBaseUrl = _searchBaseUrlBox.Text.Trim(),
             WebSearchApiKey = nextSearchKey,
+            SearchKeyNeedsReentry = keepSearchUnreadable,
+            UnreadableWebSearchApiKeyRaw = keepSearchUnreadable ? existing.UnreadableWebSearchApiKeyRaw : null,
             CustomInstructions = _customInstructionsBox.Text.Trim()
         };
 
@@ -1418,7 +1434,9 @@ internal sealed class GlassAgentSettingsPage : ContentControl
     private void ClearSavedKey(bool search)
     {
         LauncherAgentConfig current = LauncherAgentConfigStore.Current;
-        LauncherAgentConfigStore.Save(search ? current with { WebSearchApiKey = string.Empty } : current with { ApiKey = string.Empty });
+        LauncherAgentConfigStore.Save(search
+            ? current with { WebSearchApiKey = string.Empty, SearchKeyNeedsReentry = false, UnreadableWebSearchApiKeyRaw = null }
+            : current with { ApiKey = string.Empty, ModelKeyNeedsReentry = false, UnreadableApiKeyRaw = null });
         (search ? _searchApiKeyBox : _apiKeyBox).Clear();
         _onConfigChanged();
         StoreChanged();

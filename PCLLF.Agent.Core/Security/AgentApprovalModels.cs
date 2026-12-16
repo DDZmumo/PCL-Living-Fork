@@ -42,7 +42,8 @@ public sealed record AgentApprovalRequest(
     AgentApprovalTier Tier,
     string Summary,
     string? Detail = null,
-    string? ScopeKey = null);
+    string? ScopeKey = null,
+    bool ForcePrompt = false);
 
 public sealed record AgentApprovalDecision(
     AgentApprovalOutcome Outcome,
@@ -99,17 +100,18 @@ public sealed class SessionScopedApprovalGate : IAgentApprovalGate
 
         // Policy only applies to tools actually enabled by the host. Path and credential
         // checks remain independent, even when the user opts into full access.
+        // Conflict re-confirmations and restore-point failure overrides (ForcePrompt) always prompt explicitly.
         var mode = Mode;
-        if (request.Tier == AgentApprovalTier.L0ReadOnly || mode == AgentApprovalMode.Full ||
+        if (!request.ForcePrompt && (request.Tier == AgentApprovalTier.L0ReadOnly || mode == AgentApprovalMode.Full ||
             (mode == AgentApprovalMode.Assisted && (request.Tier == AgentApprovalTier.Network ||
                 request.Tier == AgentApprovalTier.L1ScopedWrite &&
-                request.ToolName is "settings_patch" or "mod_toggle" or "sys_open_path")))
+                request.ToolName is "settings_patch" or "mod_toggle" or "sys_open_path"))))
         {
             return new AgentApprovalDecision(AgentApprovalOutcome.ApprovedOnce);
         }
 
-        // L2 high-risk operations never bypass prompting via session-wide auto-approval.
-        if (request.Tier == AgentApprovalTier.L1ScopedWrite && !string.IsNullOrWhiteSpace(request.ScopeKey))
+        // L2 high-risk operations and ForcePrompt requests never bypass prompting via session-wide auto-approval.
+        if (!request.ForcePrompt && request.Tier == AgentApprovalTier.L1ScopedWrite && !string.IsNullOrWhiteSpace(request.ScopeKey))
         {
             lock (_gate)
             {

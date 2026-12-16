@@ -36,6 +36,24 @@ internal static partial class AgentCoreTestSuites
         Assert.False(await Allowed("settings_patch", AgentApprovalTier.L2HighRisk), "High-risk settings still need approval");
         gate.Mode = AgentApprovalMode.Full;
         Assert.True(await Allowed("shell_exec", AgentApprovalTier.L2HighRisk), "Explicit full access should allow enabled tools");
+        Assert.False((await gate.RequestApprovalAsync(new AgentApprovalRequest("fs_edit", AgentApprovalTier.L1ScopedWrite, "forced", ForcePrompt: true))).IsApproved,
+            "ForcePrompt must bypass AgentApprovalMode.Full");
+        var sessionGate = new SessionScopedApprovalGate((_, _) => Task.FromResult(new AgentApprovalDecision(AgentApprovalOutcome.ApprovedForSession)));
+        Assert.True((await sessionGate.RequestApprovalAsync(new AgentApprovalRequest("fs_edit", AgentApprovalTier.L1ScopedWrite, "grant-session", ScopeKey: "fs:edit"))).IsApproved,
+            "Session grant should succeed");
+        int forceInvocations = 0;
+        var forceCheckGate = new SessionScopedApprovalGate((req, _) =>
+        {
+            forceInvocations++;
+            return Task.FromResult(req.ForcePrompt
+                ? new AgentApprovalDecision(AgentApprovalOutcome.Denied, "forced")
+                : new AgentApprovalDecision(AgentApprovalOutcome.ApprovedForSession));
+        });
+        Assert.True((await forceCheckGate.RequestApprovalAsync(new AgentApprovalRequest("fs_edit", AgentApprovalTier.L1ScopedWrite, "grant-session", ScopeKey: "fs:edit"))).IsApproved,
+            "Initial session grant should succeed");
+        Assert.False((await forceCheckGate.RequestApprovalAsync(new AgentApprovalRequest("fs_edit", AgentApprovalTier.L1ScopedWrite, "forced-reconfirm", ScopeKey: "fs:edit", ForcePrompt: true))).IsApproved,
+            "ForcePrompt must bypass cached session scope");
+        Assert.Equal(2, forceInvocations, "ForcePrompt must invoke approval handler again");
         gate.Mode = AgentApprovalMode.Ask;
         Assert.False(await Allowed("shell_exec", AgentApprovalTier.L2HighRisk), "Reverting the mode retained access");
     }
@@ -178,6 +196,175 @@ internal static partial class AgentCoreTestSuites
             string lockedJson = await tools.EditFileAsync(cfgFile, "\"maxFps\": 120", "\"maxFps\": 60", "Locked write");
             Assert.Contains("\"ok\":false", lockedJson, "Write to locked instance must fail");
             Assert.Contains("locked", lockedJson, "Error must mention lock");
+            fakeWorkspace.LockedInstance = null;
+
+            // #118: Concurrent edit during approval must re-prompt on latest content and preserve concurrent edit
+            string tomlFile = Path.Combine(configDir, "test.toml");
+            await File.WriteAllTextAsync(tomlFile, "quality=fancy\nmaxFps=120\n");
+            int editPrompts = 0;
+            var conflictGate = new SessionScopedApprovalGate(async (req, _) =>
+            {
+                editPrompts++;
+                if (editPrompts == 1)
+                {
+                    await File.WriteAllTextAsync(tomlFile, "quality=fancy\nmaxFps=144\n");
+                    return new AgentApprovalDecision(AgentApprovalOutcome.ApprovedOnce);
+                }
+
+                Assert.True(req.ForcePrompt, "Concurrent edit conflict must force explicit re-prompt");
+                return new AgentApprovalDecision(AgentApprovalOutcome.ApprovedOnce);
+            });
+            var conflictTools = new WorkspaceFileTools(guard, fakeWorkspace, conflictGate);
+            string mergedJson = await conflictTools.EditFileAsync(tomlFile, "quality=fancy", "quality=fast", "Lower quality");
+            Assert.Contains("\"ok\":true", mergedJson, "Re-confirmed concurrent edit should succeed");
+            Assert.Equal(2, editPrompts, "Concurrent edit must trigger second explicit confirmation");
+            string mergedText = await File.ReadAllTextAsync(tomlFile);
+            Assert.Contains("quality=fast", mergedText, "Approved edit should be applied");
+            Assert.Contains("maxFps=144", mergedText, "Concurrent user save must not be overwritten by stale snapshot");
+
+            // #118: Declining re-confirmation leaves disk untouched; instance lock acquired during approval aborts write
+            await File.WriteAllTextAsync(tomlFile, "quality=fancy\nmaxFps=120\n");
+            int denyPrompts = 0;
+            var denyConflictGate = new SessionScopedApprovalGate(async (req, _) =>
+            {
+                denyPrompts++;
+                if (denyPrompts == 1)
+                {
+                    await File.WriteAllTextAsync(tomlFile, "quality=fancy\nmaxFps=165\n");
+                    return new AgentApprovalDecision(AgentApprovalOutcome.ApprovedOnce);
+                }
+                return new AgentApprovalDecision(AgentApprovalOutcome.Denied, "User canceled conflict");
+            });
+            var denyConflictTools = new WorkspaceFileTools(guard, fakeWorkspace, denyConflictGate);
+            string deniedConflictJson = await denyConflictTools.EditFileAsync(tomlFile, "quality=fancy", "quality=fast", "Lower quality");
+            Assert.Contains("\"ok\":false", deniedConflictJson, "Declined conflict re-confirmation must abort");
+            Assert.Equal("quality=fancy\nmaxFps=165\n", await File.ReadAllTextAsync(tomlFile), "Disk content must remain intact when conflict re-prompt is denied");
+
+            // #118: Instance lock acquired while awaiting WriteFile approval must block write
+            string writeTarget = Path.Combine(configDir, "late-lock.txt");
+            await File.WriteAllTextAsync(writeTarget, "before");
+            var lateLockGate = new SessionScopedApprovalGate((_, _) =>
+            {
+                fakeWorkspace.LockedInstance = "Pack1";
+                return Task.FromResult(new AgentApprovalDecision(AgentApprovalOutcome.ApprovedOnce));
+            });
+            var lateLockTools = new WorkspaceFileTools(guard, fakeWorkspace, lateLockGate);
+            string lateLockWrite = await lateLockTools.WriteFileAsync(writeTarget, "after", "Late lock test");
+            Assert.Contains("\"ok\":false", lateLockWrite, "Lock acquired during approval must abort WriteFile");
+            Assert.Equal("before", await File.ReadAllTextAsync(writeTarget), "File must not be overwritten after late lock");
+            fakeWorkspace.LockedInstance = null;
+
+            // #118: Concurrent write during WriteFileAsync & DeleteFileAsync approval triggers ForcePrompt and preserves disk when denied
+            await File.WriteAllTextAsync(writeTarget, "v1");
+            int writeConflictPrompts = 0;
+            var writeConflictGate = new SessionScopedApprovalGate(async (req, _) =>
+            {
+                writeConflictPrompts++;
+                if (writeConflictPrompts == 1)
+                {
+                    await File.WriteAllTextAsync(writeTarget, "concurrent-user-v2");
+                    return new AgentApprovalDecision(AgentApprovalOutcome.ApprovedOnce);
+                }
+                Assert.True(req.ForcePrompt, "Concurrent modification during WriteFile must force re-confirmation");
+                return new AgentApprovalDecision(AgentApprovalOutcome.Denied, "User kept concurrent write");
+            });
+            var writeConflictTools = new WorkspaceFileTools(guard, fakeWorkspace, writeConflictGate);
+            Assert.Contains("\"ok\":false", await writeConflictTools.WriteFileAsync(writeTarget, "agent-v3", "Write conflict"), "Denied WriteFile conflict must abort");
+            Assert.Equal("concurrent-user-v2", await File.ReadAllTextAsync(writeTarget), "WriteFile conflict denial must preserve concurrent content");
+            Assert.Equal(2, writeConflictPrompts, "WriteFile conflict must prompt twice");
+
+            int deleteConflictPrompts = 0;
+            var deleteConflictGate = new SessionScopedApprovalGate(async (req, _) =>
+            {
+                deleteConflictPrompts++;
+                if (deleteConflictPrompts == 1)
+                {
+                    await File.WriteAllTextAsync(writeTarget, "concurrent-user-v3");
+                    return new AgentApprovalDecision(AgentApprovalOutcome.ApprovedOnce);
+                }
+                Assert.True(req.ForcePrompt, "Concurrent modification during DeleteFile must force re-confirmation");
+                return new AgentApprovalDecision(AgentApprovalOutcome.Denied, "User kept file");
+            });
+            var deleteConflictTools = new WorkspaceFileTools(guard, fakeWorkspace, deleteConflictGate);
+            Assert.Contains("\"ok\":false", await deleteConflictTools.DeleteFileAsync(writeTarget, "Delete conflict"), "Denied DeleteFile conflict must abort");
+            Assert.Equal("concurrent-user-v3", await File.ReadAllTextAsync(writeTarget), "DeleteFile conflict denial must preserve file");
+            Assert.Equal(2, deleteConflictPrompts, "DeleteFile conflict must prompt twice");
+
+            // #119: Restore-point creation failure inside instance must block fs_edit, fs_write, fs_delete unless explicitly overridden
+            fakeWorkspace.FailRestorePoint = true;
+            await File.WriteAllTextAsync(tomlFile, "quality=fancy\nmaxFps=120\n");
+            int rpFailPrompts = 0;
+            var rpDenyGate = new SessionScopedApprovalGate((req, _) =>
+            {
+                rpFailPrompts++;
+                if (req.ForcePrompt) return Task.FromResult(new AgentApprovalDecision(AgentApprovalOutcome.Denied, "No restore point"));
+                return Task.FromResult(new AgentApprovalDecision(AgentApprovalOutcome.ApprovedOnce));
+            });
+            var rpDenyTools = new WorkspaceFileTools(guard, fakeWorkspace, rpDenyGate);
+            Assert.Contains("\"ok\":false", await rpDenyTools.EditFileAsync(tomlFile, "quality=fancy", "quality=fast", "Test RP fail"), "Edit must fail when instance restore point fails and override is denied");
+            Assert.Equal("quality=fancy\nmaxFps=120\n", await File.ReadAllTextAsync(tomlFile), "Original file must remain unchanged after RP failure");
+            Assert.Contains("\"ok\":false", await rpDenyTools.WriteFileAsync(tomlFile, "overwritten", "Test RP fail write"), "Write must fail when instance restore point fails and override is denied");
+            Assert.Equal("quality=fancy\nmaxFps=120\n", await File.ReadAllTextAsync(tomlFile), "Original file must remain unchanged after write RP failure");
+            Assert.Contains("\"ok\":false", await rpDenyTools.DeleteFileAsync(tomlFile, "Test RP fail delete"), "Delete must fail when instance restore point fails and override is denied");
+            Assert.True(File.Exists(tomlFile), "Original file must not be deleted after delete RP failure");
+            Assert.True(rpFailPrompts >= 6, "Each operation must prompt explicitly when restore point fails");
+
+            // #119: Explicit override allows continuing without restore point (even in Full mode, ForcePrompt still fires)
+            int rpOverridePrompts = 0;
+            var rpOverrideGate = new SessionScopedApprovalGate((req, _) =>
+            {
+                rpOverridePrompts++;
+                return Task.FromResult(new AgentApprovalDecision(AgentApprovalOutcome.ApprovedOnce));
+            })
+            {
+                Mode = AgentApprovalMode.Full
+            };
+            var rpOverrideTools = new WorkspaceFileTools(guard, fakeWorkspace, rpOverrideGate);
+            string overrideRes = await rpOverrideTools.EditFileAsync(tomlFile, "quality=fancy", "quality=fast", "Override RP fail");
+            Assert.Contains("\"ok\":true", overrideRes, "Explicit override on RP failure must allow edit");
+            Assert.Contains("\"restorePointId\":null", overrideRes, "Overridden edit must report restorePointId=null");
+            Assert.Equal(1, rpOverridePrompts, "ForcePrompt must still prompt once under Full mode when RP fails");
+            Assert.Contains("quality=fast", await File.ReadAllTextAsync(tomlFile), "Overridden edit must update file");
+
+            // #119: Cancellation during restore-point creation propagates OperationCanceledException without override prompt
+            fakeWorkspace.CancelRestorePoint = true;
+            int cancelPrompts = 0;
+            var cancelRpGate = new SessionScopedApprovalGate((req, _) =>
+            {
+                if (req.ForcePrompt) cancelPrompts++;
+                return Task.FromResult(new AgentApprovalDecision(AgentApprovalOutcome.ApprovedOnce));
+            });
+            var cancelRpTools = new WorkspaceFileTools(guard, fakeWorkspace, cancelRpGate);
+            bool canceled = false;
+            try
+            {
+                await cancelRpTools.EditFileAsync(tomlFile, "quality=fast", "quality=fancy", "Cancel RP");
+            }
+            catch (OperationCanceledException)
+            {
+                canceled = true;
+            }
+            finally
+            {
+                fakeWorkspace.CancelRestorePoint = false;
+            }
+            Assert.True(canceled, "Canceled restore point must propagate OperationCanceledException");
+            Assert.Equal(0, cancelPrompts, "Canceled restore point must not trigger override prompt");
+
+            // #119: Non-instance file proceeds normally without RP warning
+            string nonInstanceFile = Path.Combine(pclDir, "note.txt");
+            await File.WriteAllTextAsync(nonInstanceFile, "alpha");
+            int nonInstPrompts = 0;
+            var nonInstGate = new SessionScopedApprovalGate((req, _) =>
+            {
+                nonInstPrompts++;
+                Assert.False(req.ForcePrompt, "Non-instance file must not trigger restore-point failure prompt");
+                return Task.FromResult(new AgentApprovalDecision(AgentApprovalOutcome.ApprovedOnce));
+            });
+            var nonInstTools = new WorkspaceFileTools(guard, fakeWorkspace, nonInstGate);
+            Assert.Contains("\"ok\":true", await nonInstTools.EditFileAsync(nonInstanceFile, "alpha", "beta", "Non-instance edit"), "Non-instance edit should succeed without RP");
+            Assert.Equal(1, nonInstPrompts, "Non-instance edit should only prompt once");
+            fakeWorkspace.FailRestorePoint = false;
         }
         finally
         {
@@ -711,6 +898,8 @@ internal static partial class AgentCoreTestSuites
     private sealed class FakeWorkspaceBridge(string pclDir, string gameDir, string? instDir, string? instName) : ILauncherWorkspaceBridge
     {
         public string? LockedInstance { get; set; }
+        public bool FailRestorePoint { get; set; }
+        public bool CancelRestorePoint { get; set; }
         public List<LauncherRestorePointInfo> RestorePointsCreated { get; } = [];
 
         public Action? SnapshotRequested { get; set; }
@@ -734,8 +923,17 @@ internal static partial class AgentCoreTestSuites
 
         public Task<LauncherRestorePointInfo?> EnsureRestorePointAsync(string targetPath, string reason, CancellationToken cancellationToken = default)
         {
+            if (CancelRestorePoint)
+            {
+                throw new OperationCanceledException(cancellationToken);
+            }
             if (instDir is not null && AgentWorkspaceGuard.IsPathWithinRoot(targetPath, instDir))
             {
+                if (FailRestorePoint)
+                {
+                    return Task.FromResult<LauncherRestorePointInfo?>(null);
+                }
+
                 var rp = new LauncherRestorePointInfo($"rp-{RestorePointsCreated.Count + 1}", DateTimeOffset.UtcNow, reason, instName ?? "Instance");
                 RestorePointsCreated.Add(rp);
                 return Task.FromResult<LauncherRestorePointInfo?>(rp);

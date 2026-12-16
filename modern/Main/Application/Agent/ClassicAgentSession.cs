@@ -114,6 +114,10 @@ internal static class AgentUi
         else ModMain.Hint(text, type);
     }
 
+    internal static bool HasModalHost => LauncherShellSession.UsesClassic
+        ? ClassicMain.FrmMain is { IsLoaded: true } classicMain && classicMain.FindName("PanMsg") is Panel
+        : ModMain.FrmMain is { IsLoaded: true };
+
     internal static int MyMsgBox(string text, string title, string first, string second = "", bool IsWarn = false) =>
         LauncherShellSession.UsesClassic
             ? ClassicMain.MyMsgBox(text, title, first, second, IsWarn: IsWarn)

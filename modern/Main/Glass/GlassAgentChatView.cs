@@ -171,6 +171,12 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
     private bool _imeComposing;
     private bool _disposed;
     private string? _pendingDiagnosticPrompt;
+    private readonly Border _diagnosticReviewBar;
+    private readonly TextBlock _diagnosticReviewTitle;
+    private readonly TextBlock _diagnosticReviewSummary;
+    private readonly Button _diagnosticConfirmBtn;
+    private readonly Button _diagnosticCancelBtn;
+    private bool _diagnosticReviewPending;
 
     internal ScrollViewer Scroll => _messagesScroll;
     internal bool IsHistoryDrawerOpen => _historyDrawerOpen;
@@ -457,7 +463,67 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
         _effortButton.Margin = new Thickness(0, 0, 6, 0);
         bottomToolbar.SizeChanged += (_, _) => FitToolbar(bottomToolbar.ActualWidth);
 
+        _diagnosticReviewTitle = new TextBlock
+        {
+            FontSize = 12.5,
+            FontWeight = FontWeights.SemiBold,
+            TextWrapping = TextWrapping.Wrap
+        };
+        _diagnosticReviewTitle.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationWarnText");
+
+        _diagnosticReviewSummary = new TextBlock
+        {
+            FontSize = 11.5,
+            Margin = new Thickness(0, 2, 0, 0),
+            TextWrapping = TextWrapping.Wrap
+        };
+        _diagnosticReviewSummary.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationSecondary");
+
+        _diagnosticConfirmBtn = new Button
+        {
+            Content = "确认发送",
+            Style = _resources.Style("GlassPresentationAccentButton"),
+            MinHeight = 26,
+            Padding = new Thickness(10, 0, 10, 0),
+            FontSize = 12,
+            Margin = new Thickness(8, 0, 0, 0),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        AutomationProperties.SetName(_diagnosticConfirmBtn, "确认发送崩溃诊断");
+        _diagnosticConfirmBtn.Click += async (_, _) => await SubmitInputAsync();
+
+        _diagnosticCancelBtn = GlassDialogControls.Button("取消");
+        _diagnosticCancelBtn.MinHeight = 26;
+        _diagnosticCancelBtn.Padding = new Thickness(10, 0, 10, 0);
+        _diagnosticCancelBtn.FontSize = 12;
+        _diagnosticCancelBtn.Margin = new Thickness(6, 0, 0, 0);
+        _diagnosticCancelBtn.VerticalAlignment = VerticalAlignment.Center;
+        AutomationProperties.SetName(_diagnosticCancelBtn, "取消发送崩溃诊断");
+        _diagnosticCancelBtn.Click += (_, _) => ClearDraft();
+
+        var diagActions = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children = { _diagnosticConfirmBtn, _diagnosticCancelBtn }
+        };
+        DockPanel.SetDock(diagActions, Dock.Right);
+        var diagBody = new StackPanel { Children = { _diagnosticReviewTitle, _diagnosticReviewSummary } };
+        var diagDock = new DockPanel { LastChildFill = true, Children = { diagActions, diagBody } };
+        _diagnosticReviewBar = new Border
+        {
+            Child = diagDock,
+            CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(10, 8, 10, 8),
+            Margin = new Thickness(0, 0, 0, 8),
+            BorderThickness = new Thickness(0.8),
+            Visibility = Visibility.Collapsed
+        };
+        _diagnosticReviewBar.SetResourceReference(Border.BackgroundProperty, "GlassPresentationField");
+        _diagnosticReviewBar.SetResourceReference(Border.BorderBrushProperty, "GlassPresentationWarnText");
+
         var composerStack = new StackPanel();
+        composerStack.Children.Add(_diagnosticReviewBar);
         composerStack.Children.Add(_attachmentStrip);
         composerStack.Children.Add(inputHost);
         composerStack.Children.Add(bottomToolbar);
@@ -911,25 +977,48 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
     private void LaunchDiagnosticPrompt(string prompt)
     {
         if (_disposed || !IsHistoryReady) return;
-        if (_isBusy)
+        if (!_isBusy)
         {
-            _inputBox.Text = prompt;
-            AgentUi.Hint("当前回复进行中，已将崩溃诊断内容填入输入框。", ModMain.HintType.Blue);
-            FocusComposer();
+            StartNewThread();
+        }
+
+        _inputBox.Text = prompt;
+        _inputBox.CaretIndex = prompt.Length;
+        _diagnosticReviewPending = true;
+        UpdateDiagnosticReviewBanner();
+        SyncComposerVisualState();
+        FocusComposer();
+    }
+
+    private void UpdateDiagnosticReviewBanner()
+    {
+        if (!_diagnosticReviewPending)
+        {
+            _diagnosticReviewBar.Visibility = Visibility.Collapsed;
             return;
         }
 
-        StartNewThread();
-        _inputBox.Text = prompt;
-        if (LauncherAgentConfigStore.Current.HasModelCredentials)
-        {
-            _ = SubmitInputAsync();
-        }
-        else
-        {
-            AgentUi.Hint("请先在「更多 → LivingAgent」填写模型与 API Key 后发送即可开始诊断。", ModMain.HintType.Blue);
-            FocusComposer();
-        }
+        LauncherAgentConfig cfg = LauncherAgentConfigStore.Current;
+        string destination = Uri.TryCreate(cfg.BaseUrl, UriKind.Absolute, out Uri? uri)
+            ? uri.Authority
+            : !string.IsNullOrWhiteSpace(cfg.BaseUrl)
+                ? cfg.BaseUrl.Trim()
+                : cfg.ProviderKind == AgentModelProviderKind.Anthropic ? "Anthropic 默认接口" : "OpenAI 兼容接口";
+        _diagnosticReviewTitle.Text = !cfg.HasModelCredentials
+            ? "崩溃诊断待确认 · 尚未配置模型服务（请先在「更多 → LivingAgent」配置）"
+            : cfg.IsLocalNoKeyEndpoint
+                ? $"崩溃诊断待确认 · 将发送至本机服务 {cfg.ModelId}（{destination}）"
+                : $"崩溃诊断待确认 · 将发送至云端服务 {cfg.ModelId}（{destination}）";
+
+        int charCount = _inputBox.Text.Trim().Length;
+        string attachmentsSummary = _attachments.Count == 0
+            ? "无附件"
+            : $"附件 {_attachments.Count} 项（{string.Join("、", _attachments.Take(3).Select(a => a.Name))}{(_attachments.Count > 3 ? "…" : "")}）";
+        string busySuffix = _isBusy ? " · 当前回复进行中，确认后将加入发送队列" : string.Empty;
+        _diagnosticReviewSummary.Text = $"正文 {charCount} 字（可在下方直接删改隐私信息后发送，或点取消） · {attachmentsSummary}{busySuffix}";
+        _diagnosticConfirmBtn.Content = _isBusy ? "加入队列" : "确认发送";
+        _diagnosticConfirmBtn.IsEnabled = (_isBusy || cfg.HasModelCredentials) && (charCount > 0 || _attachments.Count > 0);
+        _diagnosticReviewBar.Visibility = Visibility.Visible;
     }
 
     private static string BuildCrashDiagnosisPrompt(string crashReportText)
@@ -1305,6 +1394,7 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
             _inputBox.IsKeyboardFocusWithin ? "GlassPresentationFocusEdge" : "GlassPresentationEdge");
 
         bool draft = !string.IsNullOrWhiteSpace(_inputBox.Text) || _attachments.Count > 0;
+        if (_diagnosticReviewPending) UpdateDiagnosticReviewBanner();
         bool showStop = _isBusy && !draft;
         _actionCircleButton.IsEnabled = _isBusy || draft;
         UpdateUsage();

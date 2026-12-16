@@ -9,6 +9,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using JsonSerializer = System.Text.Json.JsonSerializer;
@@ -28,6 +29,8 @@ internal sealed record LauncherAgentConfig
     public string BaseUrl { get; init; } = "https://api.deepseek.com/v1";
     public string ModelId { get; init; } = "deepseek-chat";
     public string ApiKey { get; init; } = string.Empty;
+    public bool ModelKeyNeedsReentry { get; init; }
+    internal string? UnreadableApiKeyRaw { get; init; }
     public AgentReasoningEffortLevel ReasoningEffort { get; init; } = AgentReasoningEffortLevel.Auto;
     public AgentApprovalMode ApprovalMode { get; init; } = AgentApprovalMode.Ask;
     public IReadOnlyList<string> CachedModels { get; init; } = Array.Empty<string>();
@@ -41,6 +44,8 @@ internal sealed record LauncherAgentConfig
     public WebSearchBackendKind WebSearchBackend { get; init; } = WebSearchBackendKind.DuckDuckGoHtmlFallback;
     public string WebSearchBaseUrl { get; init; } = string.Empty;
     public string WebSearchApiKey { get; init; } = string.Empty;
+    public bool SearchKeyNeedsReentry { get; init; }
+    internal string? UnreadableWebSearchApiKeyRaw { get; init; }
     public int MaxContextWindowTokens { get; init; } = PclAgentOptions.DefaultContextWindowTokens;
     public int MaxOutputTokens { get; init; } = 8_192;
     public string CustomInstructions { get; init; } = string.Empty;
@@ -58,7 +63,11 @@ internal sealed record LauncherAgentConfig
             CachedModels = CachedModels,
             CachedModelsEndpoint = CachedModelsEndpoint,
             ShowAssistantPersonaVisuals = ShowAssistantPersonaVisuals,
-            ApprovalMode = ApprovalMode
+            ApprovalMode = ApprovalMode,
+            ModelKeyNeedsReentry = ModelKeyNeedsReentry,
+            UnreadableApiKeyRaw = UnreadableApiKeyRaw,
+            SearchKeyNeedsReentry = SearchKeyNeedsReentry,
+            UnreadableWebSearchApiKeyRaw = UnreadableWebSearchApiKeyRaw
         });
 
     internal bool IsLocalNoKeyEndpoint =>
@@ -120,10 +129,14 @@ internal sealed record LauncherAgentConfig
 
 /// <summary>
 /// Persists PCLLF Agent configuration per Windows user under AppData\PCL Living Fork\Agent.
-/// API keys are device-encrypted with LegacySettingsCrypto and never logged or written in plaintext.
+/// API keys are protected with Windows DPAPI (CurrentUser) and never logged or written in plaintext.
+/// Legacy device-encrypted keys are automatically migrated on load.
 /// </summary>
 internal static class LauncherAgentConfigStore
 {
+    internal const string SecretDpapiPrefix = "PCLLF-AGENT-DPAPI-1:";
+    private static readonly byte[] ModelKeyPurpose = Encoding.UTF8.GetBytes("PCL-Living-Fork-Agent-ModelKey-v1");
+    private static readonly byte[] SearchKeyPurpose = Encoding.UTF8.GetBytes("PCL-Living-Fork-Agent-SearchKey-v1");
     private sealed class PersistedDto
     {
         public bool Enabled { get; set; }
@@ -181,89 +194,60 @@ internal static class LauncherAgentConfigStore
     internal static void Save(LauncherAgentConfig config)
     {
         ArgumentNullException.ThrowIfNull(config);
-        List<string> cleanModels = (config.CachedModels ?? Array.Empty<string>())
-            .Where(m => !string.IsNullOrWhiteSpace(m))
-            .Select(m => m.Trim())
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .Take(500)
-            .ToList();
-
-        LauncherAgentConfig normalized = config with
-        {
-            ApprovalMode = Enum.IsDefined(config.ApprovalMode) ? config.ApprovalMode : AgentApprovalMode.Ask,
-            CachedModels = cleanModels,
-            CachedModelsEndpoint = config.CachedModelsEndpoint ?? string.Empty
-        };
+        LauncherAgentConfig normalized = Normalize(config);
 
         lock (Gate)
         {
-            Directory.CreateDirectory(DataDirectory);
-            var dto = new PersistedDto
-            {
-                Enabled = normalized.Enabled,
-                ProviderKind = normalized.ProviderKind,
-                BaseUrl = normalized.BaseUrl ?? string.Empty,
-                ModelId = normalized.ModelId ?? string.Empty,
-                EncryptedApiKey = EncryptSecret(normalized.ApiKey),
-                ReasoningEffort = normalized.ReasoningEffort,
-                ApprovalMode = normalized.ApprovalMode,
-                CachedModels = cleanModels,
-                CachedModelsEndpoint = normalized.CachedModelsEndpoint,
-                EnableSystemShellTools = normalized.EnableSystemShellTools,
-                EnableWebSearchTools = normalized.EnableWebSearchTools,
-                EnableHostedWebSearch = normalized.EnableHostedWebSearch,
-                EnableAgentSkills = normalized.EnableAgentSkills,
-                EnableMcpServers = normalized.EnableMcpServers,
-                ShowAssistantPersonaVisuals = normalized.ShowAssistantPersonaVisuals,
-                WebSearchBackend = normalized.WebSearchBackend,
-                WebSearchBaseUrl = normalized.WebSearchBaseUrl ?? string.Empty,
-                EncryptedWebSearchApiKey = EncryptSecret(normalized.WebSearchApiKey),
-                MaxContextWindowTokens = Math.Clamp(normalized.MaxContextWindowTokens, 8_192, 2_000_000),
-                UseDefaultContextWindow = normalized.MaxContextWindowTokens == PclAgentOptions.DefaultContextWindowTokens,
-                MaxOutputTokens = Math.Clamp(normalized.MaxOutputTokens, 512, 131_072),
-                CustomInstructions = normalized.CustomInstructions ?? string.Empty
-            };
-
-            string json = JsonSerializer.Serialize(dto, JsonOptions);
-            string tempFile = ConfigFilePath + ".tmp";
-            File.WriteAllText(tempFile, json, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-            File.Move(tempFile, ConfigFilePath, overwrite: true);
+            WriteAtomic(
+                ConfigFilePath,
+                normalized,
+                preserveRawApiKey: normalized.ModelKeyNeedsReentry ? normalized.UnreadableApiKeyRaw : null,
+                preserveRawSearchKey: normalized.SearchKeyNeedsReentry ? normalized.UnreadableWebSearchApiKeyRaw : null);
             _cached = normalized;
         }
 
         Changed?.Invoke();
     }
 
-    internal static void ResetToDefaults() => Save(new LauncherAgentConfig());
+    internal static void SaveToFile(string path, LauncherAgentConfig config)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        LauncherAgentConfig normalized = Normalize(config);
+        WriteAtomic(
+            path,
+            normalized,
+            preserveRawApiKey: normalized.ModelKeyNeedsReentry ? normalized.UnreadableApiKeyRaw : null,
+            preserveRawSearchKey: normalized.SearchKeyNeedsReentry ? normalized.UnreadableWebSearchApiKeyRaw : null);
+    }
 
-    // Older builds persisted 128k even when the user never edited the window.
-    internal static int ResolveContextWindow(int tokens, bool? useDefault) =>
-        tokens <= 0 || (useDefault ?? (tokens == 128_000))
-            ? PclAgentOptions.DefaultContextWindowTokens : Math.Clamp(tokens, 8_192, 2_000_000);
-
-    private static LauncherAgentConfig LoadCore()
+    internal static LauncherAgentConfig LoadFromFile(string path, bool migrate = true)
     {
         try
         {
-            if (!File.Exists(ConfigFilePath))
+            if (!File.Exists(path))
             {
                 return new LauncherAgentConfig();
             }
 
-            string json = File.ReadAllText(ConfigFilePath, Encoding.UTF8);
+            string json = File.ReadAllText(path, Encoding.UTF8);
             PersistedDto? dto = JsonSerializer.Deserialize<PersistedDto>(json);
             if (dto is null)
             {
                 return new LauncherAgentConfig();
             }
 
-            return new LauncherAgentConfig
+            (string apiKey, bool apiLegacyMigrated, bool apiFailed) = UnprotectSecret(dto.EncryptedApiKey, ModelKeyPurpose);
+            (string searchKey, bool searchLegacyMigrated, bool searchFailed) = UnprotectSecret(dto.EncryptedWebSearchApiKey, SearchKeyPurpose);
+
+            var loaded = new LauncherAgentConfig
             {
                 Enabled = dto.Enabled,
                 ProviderKind = dto.ProviderKind,
                 BaseUrl = dto.BaseUrl ?? string.Empty,
                 ModelId = dto.ModelId ?? string.Empty,
-                ApiKey = DecryptSecret(dto.EncryptedApiKey),
+                ApiKey = apiKey,
+                ModelKeyNeedsReentry = apiFailed,
+                UnreadableApiKeyRaw = apiFailed ? dto.EncryptedApiKey : null,
                 ReasoningEffort = Enum.IsDefined(dto.ReasoningEffort) ? dto.ReasoningEffort : AgentReasoningEffortLevel.Auto,
                 ApprovalMode = Enum.IsDefined(dto.ApprovalMode) ? dto.ApprovalMode : AgentApprovalMode.Ask,
                 CachedModels = dto.CachedModels?.Where(m => !string.IsNullOrWhiteSpace(m)).Select(m => m.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
@@ -277,11 +261,32 @@ internal static class LauncherAgentConfigStore
                 ShowAssistantPersonaVisuals = dto.ShowAssistantPersonaVisuals ?? true,
                 WebSearchBackend = dto.WebSearchBackend,
                 WebSearchBaseUrl = dto.WebSearchBaseUrl ?? string.Empty,
-                WebSearchApiKey = DecryptSecret(dto.EncryptedWebSearchApiKey),
+                WebSearchApiKey = searchKey,
+                SearchKeyNeedsReentry = searchFailed,
+                UnreadableWebSearchApiKeyRaw = searchFailed ? dto.EncryptedWebSearchApiKey : null,
                 MaxContextWindowTokens = ResolveContextWindow(dto.MaxContextWindowTokens, dto.UseDefaultContextWindow),
                 MaxOutputTokens = Math.Clamp(dto.MaxOutputTokens <= 0 ? 8_192 : dto.MaxOutputTokens, 512, 131_072),
                 CustomInstructions = dto.CustomInstructions ?? string.Empty
             };
+
+            if (migrate && (apiLegacyMigrated || searchLegacyMigrated))
+            {
+                try
+                {
+                    // Preserve any unreadable sibling key blob as-is while upgrading readable legacy keys to CurrentUser DPAPI.
+                    WriteAtomic(
+                        path,
+                        Normalize(loaded),
+                        preserveRawApiKey: apiFailed ? dto.EncryptedApiKey : null,
+                        preserveRawSearchKey: searchFailed ? dto.EncryptedWebSearchApiKey : null);
+                }
+                catch (Exception ex)
+                {
+                    Logger.Warn(ex, "迁移 Agent API Key 到当前用户 DPAPI 失败");
+                }
+            }
+
+            return loaded;
         }
         catch (Exception ex)
         {
@@ -290,22 +295,127 @@ internal static class LauncherAgentConfigStore
         }
     }
 
-    private static string EncryptSecret(string? plain)
+    internal static void ResetToDefaults() => Save(new LauncherAgentConfig());
+
+    // Older builds persisted 128k even when the user never edited the window.
+    internal static int ResolveContextWindow(int tokens, bool? useDefault) =>
+        tokens <= 0 || (useDefault ?? (tokens == 128_000))
+            ? PclAgentOptions.DefaultContextWindowTokens : Math.Clamp(tokens, 8_192, 2_000_000);
+
+    private static LauncherAgentConfig LoadCore() => LoadFromFile(ConfigFilePath, migrate: true);
+
+    private static LauncherAgentConfig Normalize(LauncherAgentConfig config)
     {
-        if (string.IsNullOrEmpty(plain)) return string.Empty;
-        return LegacySettingsCrypto.Encrypt(plain, EncryptionKey);
+        List<string> cleanModels = (config.CachedModels ?? Array.Empty<string>())
+            .Where(m => !string.IsNullOrWhiteSpace(m))
+            .Select(m => m.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(500)
+            .ToList();
+
+        bool keepModelUnreadable = string.IsNullOrEmpty(config.ApiKey) && config.ModelKeyNeedsReentry && !string.IsNullOrEmpty(config.UnreadableApiKeyRaw);
+        bool keepSearchUnreadable = string.IsNullOrEmpty(config.WebSearchApiKey) && config.SearchKeyNeedsReentry && !string.IsNullOrEmpty(config.UnreadableWebSearchApiKeyRaw);
+
+        return config with
+        {
+            ApprovalMode = Enum.IsDefined(config.ApprovalMode) ? config.ApprovalMode : AgentApprovalMode.Ask,
+            CachedModels = cleanModels,
+            CachedModelsEndpoint = config.CachedModelsEndpoint ?? string.Empty,
+            ModelKeyNeedsReentry = keepModelUnreadable,
+            UnreadableApiKeyRaw = keepModelUnreadable ? config.UnreadableApiKeyRaw : null,
+            SearchKeyNeedsReentry = keepSearchUnreadable,
+            UnreadableWebSearchApiKeyRaw = keepSearchUnreadable ? config.UnreadableWebSearchApiKeyRaw : null
+        };
     }
 
-    private static string DecryptSecret(string? cipher)
+    private static void WriteAtomic(
+        string path,
+        LauncherAgentConfig normalized,
+        string? preserveRawApiKey = null,
+        string? preserveRawSearchKey = null)
     {
-        if (string.IsNullOrEmpty(cipher)) return string.Empty;
+        string? dir = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+        var dto = new PersistedDto
+        {
+            Enabled = normalized.Enabled,
+            ProviderKind = normalized.ProviderKind,
+            BaseUrl = normalized.BaseUrl ?? string.Empty,
+            ModelId = normalized.ModelId ?? string.Empty,
+            EncryptedApiKey = preserveRawApiKey ?? ProtectSecret(normalized.ApiKey, ModelKeyPurpose),
+            ReasoningEffort = normalized.ReasoningEffort,
+            ApprovalMode = normalized.ApprovalMode,
+            CachedModels = normalized.CachedModels.ToList(),
+            CachedModelsEndpoint = normalized.CachedModelsEndpoint,
+            EnableSystemShellTools = normalized.EnableSystemShellTools,
+            EnableWebSearchTools = normalized.EnableWebSearchTools,
+            EnableHostedWebSearch = normalized.EnableHostedWebSearch,
+            EnableAgentSkills = normalized.EnableAgentSkills,
+            EnableMcpServers = normalized.EnableMcpServers,
+            ShowAssistantPersonaVisuals = normalized.ShowAssistantPersonaVisuals,
+            WebSearchBackend = normalized.WebSearchBackend,
+            WebSearchBaseUrl = normalized.WebSearchBaseUrl ?? string.Empty,
+            EncryptedWebSearchApiKey = preserveRawSearchKey ?? ProtectSecret(normalized.WebSearchApiKey, SearchKeyPurpose),
+            MaxContextWindowTokens = Math.Clamp(normalized.MaxContextWindowTokens, 8_192, 2_000_000),
+            UseDefaultContextWindow = normalized.MaxContextWindowTokens == PclAgentOptions.DefaultContextWindowTokens,
+            MaxOutputTokens = Math.Clamp(normalized.MaxOutputTokens, 512, 131_072),
+            CustomInstructions = normalized.CustomInstructions ?? string.Empty
+        };
+
+        string json = JsonSerializer.Serialize(dto, JsonOptions);
+        string tempFile = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            return LegacySettingsCrypto.Decrypt(cipher, EncryptionKey);
+            File.WriteAllText(tempFile, json, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            File.Move(tempFile, path, overwrite: true);
         }
-        catch
+        finally
         {
-            return string.Empty;
+            try { File.Delete(tempFile); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    internal static string ProtectSecret(string? plain, byte[] purpose)
+    {
+        if (string.IsNullOrEmpty(plain)) return string.Empty;
+        byte[] bytes = Encoding.UTF8.GetBytes(plain);
+        byte[] encrypted;
+        try { encrypted = ProtectedData.Protect(bytes, purpose, DataProtectionScope.CurrentUser); }
+        finally { CryptographicOperations.ZeroMemory(bytes); }
+        return SecretDpapiPrefix + Convert.ToBase64String(encrypted);
+    }
+
+    private static (string Plain, bool MigratedFromLegacy, bool Unreadable) UnprotectSecret(string? cipher, byte[] purpose)
+    {
+        if (string.IsNullOrEmpty(cipher)) return (string.Empty, false, false);
+
+        if (cipher.StartsWith(SecretDpapiPrefix, StringComparison.Ordinal))
+        {
+            try
+            {
+                byte[] protectedBytes = Convert.FromBase64String(cipher[SecretDpapiPrefix.Length..]);
+                byte[] plainBytes = ProtectedData.Unprotect(protectedBytes, purpose, DataProtectionScope.CurrentUser);
+                try { return (Encoding.UTF8.GetString(plainBytes), false, false); }
+                finally { CryptographicOperations.ZeroMemory(plainBytes); }
+            }
+            catch (Exception ex)
+            {
+                Logger.Warn(ex, "当前 Windows 用户无法解密已保存的 Agent API Key，请重新填写");
+                return (string.Empty, false, true);
+            }
+        }
+
+        try
+        {
+            string legacyPlain = LegacySettingsCrypto.Decrypt(cipher, EncryptionKey);
+            if (!string.IsNullOrEmpty(legacyPlain))
+                return (legacyPlain, true, false);
+            return (string.Empty, false, true);
+        }
+        catch (Exception ex)
+        {
+            Logger.Warn(ex, "读取旧版 Agent API Key 失败，请重新填写");
+            return (string.Empty, false, true);
         }
     }
 }

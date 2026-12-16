@@ -60,6 +60,24 @@ public sealed record LauncherCrashAnalysisResult(
     IReadOnlyList<LauncherEnvironmentChangeItem> RecentChanges,
     string? KeyLogExcerpts);
 
+public enum LauncherRestorePointStatus
+{
+    NotApplicable = 0,
+    Created = 1,
+    Failed = 2
+}
+
+public sealed record LauncherRestorePointOutcome(
+    LauncherRestorePointStatus Status,
+    LauncherRestorePointInfo? RestorePoint = null,
+    string? InstanceName = null,
+    string? FailureReason = null)
+{
+    public static LauncherRestorePointOutcome NotApplicable() => new(LauncherRestorePointStatus.NotApplicable);
+    public static LauncherRestorePointOutcome Created(LauncherRestorePointInfo info) => new(LauncherRestorePointStatus.Created, info, info.InstanceName);
+    public static LauncherRestorePointOutcome Failed(string? instanceName, string reason) => new(LauncherRestorePointStatus.Failed, null, instanceName, reason);
+}
+
 public sealed record LauncherRestorePointInfo(
     string Id,
     DateTimeOffset CreatedAt,
@@ -121,6 +139,62 @@ public interface ILauncherWorkspaceBridge
         string targetPath,
         string reason,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Attempts to hold an exclusive instance write lock across restore-point creation and file mutation.
+    /// Returns true if the target does not belong to a managed instance (lease = null) or the lock was acquired (lease != null).
+    /// Returns false if the owning instance is already locked by another operation (lockedInstanceName set).
+    /// </summary>
+    bool TryAcquireInstanceWriteLock(string fullPath, string reason, out IDisposable? lease, out string? lockedInstanceName)
+    {
+        lease = null;
+        if (IsPathInLockedInstance(fullPath, out lockedInstanceName))
+        {
+            return false;
+        }
+
+        lockedInstanceName = null;
+        return true;
+    }
+
+    async Task<LauncherRestorePointOutcome> EnsureRestorePointDetailedAsync(
+        string targetPath,
+        string reason,
+        CancellationToken cancellationToken = default)
+    {
+        LauncherRestorePointInfo? info;
+        try
+        {
+            info = await EnsureRestorePointAsync(targetPath, reason, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            AgentWorkspaceSnapshot errSnapshot = GetWorkspaceSnapshot();
+            return LauncherRestorePointOutcome.Failed(errSnapshot.ActiveInstanceName, ex.Message);
+        }
+
+        if (info is not null)
+        {
+            return LauncherRestorePointOutcome.Created(info);
+        }
+
+        AgentWorkspaceSnapshot snapshot = GetWorkspaceSnapshot();
+        string? normalizedTarget = AgentWorkspaceGuard.TryNormalizePath(targetPath);
+        string? normalizedInst = AgentWorkspaceGuard.TryNormalizePath(snapshot.ActiveInstanceDirectory);
+        if (normalizedTarget is not null && normalizedInst is not null &&
+            AgentWorkspaceGuard.IsPathWithinRoot(normalizedTarget, normalizedInst))
+        {
+            return LauncherRestorePointOutcome.Failed(
+                snapshot.ActiveInstanceName,
+                "未能为所属实例创建环境还原点。");
+        }
+
+        return LauncherRestorePointOutcome.NotApplicable();
+    }
 }
 
 /// <summary>

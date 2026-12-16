@@ -76,7 +76,76 @@ internal sealed class LauncherAgentWorkspaceBridge : ILauncherWorkspaceBridge
         return false;
     }
 
-    public Task<LauncherRestorePointInfo?> EnsureRestorePointAsync(
+    public bool TryAcquireInstanceWriteLock(string fullPath, string reason, out IDisposable? lease, out string? lockedInstanceName)
+    {
+        ModMinecraft.McInstance? matched = FindOwningInstance(fullPath);
+        if (matched is null)
+        {
+            lease = null;
+            lockedInstanceName = null;
+            return true;
+        }
+
+        var worker = new AgentInstanceLockWorker();
+        if (!ModMinecraft.McInstanceLock.TryAcquire(worker, matched.PathVersion))
+        {
+            lease = null;
+            lockedInstanceName = matched.Name;
+            return false;
+        }
+
+        lease = new InstanceLockLease(worker, matched.PathVersion);
+        lockedInstanceName = null;
+        return true;
+    }
+
+    private sealed class InstanceLockLease(AgentInstanceLockWorker worker, string instancePath) : IDisposable
+    {
+        private int _disposed;
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+            worker.Finish();
+            ModMinecraft.McInstanceLock.Release(worker, instancePath);
+        }
+    }
+
+    private sealed class AgentInstanceLockWorker : IWorker
+    {
+        private volatile bool _running = true;
+        public bool Running => _running;
+        public bool HasSucceeded => !_running;
+        public bool LastSucceeded => !_running;
+        public ProgressProvider Progress { get; } = new();
+        public event Action? Started;
+        public event Action? Stopped;
+        public event Action? Succeeded;
+        public event Action<Exception>? Failed;
+        public event Action? Canceled;
+        public void Start(CancellationToken cancellationToken = default, ProgressProvider? progressOverride = null) => Started?.Invoke();
+        public void Cancel() { Finish(); Canceled?.Invoke(); }
+        public bool WaitIfRunning(int millisecondsTimeout = -1, CancellationToken cancellationToken = default) => !_running;
+        public Task<bool> WaitIfRunningAsync(int millisecondsTimeout = -1, CancellationToken cancellationToken = default) => Task.FromResult(!_running);
+        internal void Finish()
+        {
+            if (!_running) return;
+            _running = false;
+            Succeeded?.Invoke();
+            Stopped?.Invoke();
+            _ = Failed;
+        }
+    }
+
+    public async Task<LauncherRestorePointInfo?> EnsureRestorePointAsync(
+        string targetPath,
+        string reason,
+        CancellationToken cancellationToken = default)
+    {
+        LauncherRestorePointOutcome outcome = await EnsureRestorePointDetailedAsync(targetPath, reason, cancellationToken).ConfigureAwait(false);
+        return outcome.RestorePoint;
+    }
+
+    public Task<LauncherRestorePointOutcome> EnsureRestorePointDetailedAsync(
         string targetPath,
         string reason,
         CancellationToken cancellationToken = default)
@@ -84,10 +153,10 @@ internal sealed class LauncherAgentWorkspaceBridge : ILauncherWorkspaceBridge
         ModMinecraft.McInstance? instance = FindOwningInstance(targetPath);
         if (instance is null)
         {
-            return Task.FromResult<LauncherRestorePointInfo?>(null);
+            return Task.FromResult(LauncherRestorePointOutcome.NotApplicable());
         }
 
-        return Task.Run<LauncherRestorePointInfo?>(() =>
+        return Task.Run(() =>
         {
             cancellationToken.ThrowIfCancellationRequested();
             try
@@ -95,15 +164,21 @@ internal sealed class LauncherAgentWorkspaceBridge : ILauncherWorkspaceBridge
                 string? id = EnvironmentHistory.CaptureInstance(instance, reason, cancellationToken);
                 if (string.IsNullOrWhiteSpace(id))
                 {
-                    return null;
+                    Logger.Warn($"Agent 自动创建环境还原点未返回有效编号（实例：{instance.Name}）");
+                    return LauncherRestorePointOutcome.Failed(instance.Name, "环境还原点未返回有效编号");
                 }
 
-                return new LauncherRestorePointInfo(id, DateTimeOffset.UtcNow, reason, instance.Name);
+                return LauncherRestorePointOutcome.Created(
+                    new LauncherRestorePointInfo(id, DateTimeOffset.UtcNow, reason, instance.Name));
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
             {
                 Logger.Warn(ex, $"Agent 自动创建环境还原点失败（实例：{instance.Name}）");
-                return null;
+                return LauncherRestorePointOutcome.Failed(instance.Name, ex.Message);
             }
         }, cancellationToken);
     }

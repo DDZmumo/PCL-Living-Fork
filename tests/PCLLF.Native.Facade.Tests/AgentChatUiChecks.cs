@@ -615,6 +615,27 @@ internal static class AgentChatUiChecks
             view.StartNewThread();
             Native.Check(Native.Get(view, "_runtime") is null && Native.Get(view, "_session") is null,
                 "A new conversation inherited approvals or chat state.");
+
+            // #113: Crash diagnosis must stage editable preview + destination banner and never auto-send without confirmation.
+            view.StartCrashDiagnosis("Synthetic crash report with C:\\Users\\Test\\secret-server.local");
+            window.UpdateLayout();
+            VisualAssetChecks.Drain();
+            var diagBar = (Border)Native.Get(view, "_diagnosticReviewBar")!;
+            var diagTitle = (TextBlock)Native.Get(view, "_diagnosticReviewTitle")!;
+            var diagInput = (TextBox)Native.Get(view, "_inputBox")!;
+            var diagCancel = (Button)Native.Get(view, "_diagnosticCancelBtn")!;
+            var diagThread = (AgentChatThreadRecord)Native.Get(view, "_activeThread")!;
+            Native.Check(!view.IsBusy && diagThread.Messages.Count == 0 && diagBar.Visibility == Visibility.Visible &&
+                diagTitle.Text.Contains("example.invalid", StringComparison.Ordinal) &&
+                diagInput.Text.Contains("secret-server.local", StringComparison.Ordinal),
+                "Crash diagnosis auto-submitted or failed to show destination preview banner.");
+            diagCancel.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            window.UpdateLayout();
+            VisualAssetChecks.Drain();
+            Native.Check(!view.IsBusy && diagThread.Messages.Count == 0 && diagBar.Visibility == Visibility.Collapsed &&
+                diagInput.Text.Length == 0,
+                "Canceling crash diagnosis preview did not clear staged report cleanly.");
+
             var composer = (SpringMotion)Native.Get(view, "_composerStateSpring")!;
             VisualAssetChecks.Pump(() => !composer.IsRunning && suggestions.IsVisible, "return composer to center");
             MotionPreferences.Suppressed = true;

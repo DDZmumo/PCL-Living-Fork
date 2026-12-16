@@ -23,6 +23,22 @@ namespace PCL;
 /// </summary>
 internal sealed class LauncherAgentAccountBridge : ILauncherAccountBridge
 {
+    private readonly Func<string, string, (string? Username, string? Password)>? _promptSkinSiteCredentials;
+    private readonly Func<Uri, Uri, bool>? _approveSkinSiteCrossOrigin;
+    private readonly HttpClient? _skinSiteHttpClient;
+    private readonly Action<string, string, string, string?, SkinSiteAccount>? _persistSkinSiteAccount;
+
+    internal LauncherAgentAccountBridge(
+        Func<string, string, (string? Username, string? Password)>? promptSkinSiteCredentials = null,
+        Func<Uri, Uri, bool>? approveSkinSiteCrossOrigin = null,
+        HttpClient? skinSiteHttpClient = null,
+        Action<string, string, string, string?, SkinSiteAccount>? persistSkinSiteAccount = null)
+    {
+        _promptSkinSiteCredentials = promptSkinSiteCredentials;
+        _approveSkinSiteCrossOrigin = approveSkinSiteCrossOrigin;
+        _skinSiteHttpClient = skinSiteHttpClient;
+        _persistSkinSiteAccount = persistSkinSiteAccount;
+    }
     public Task<LauncherAccountsSnapshot> GetSnapshotAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -291,17 +307,34 @@ internal sealed class LauncherAgentAccountBridge : ILauncherAccountBridge
             }
 
             // Collect credentials strictly via native local UI dialogs so passwords never touch LLM chat history.
-            (string? username, string? password) = await LauncherAgentSettingsBridge.InvokeUiAsync(() =>
-            {
-                string? user = ModMain.MyMsgBoxInput("外置皮肤站账号（本地直连，不会发送给 AI）", $"登录 {name ?? endpoint}", "", Button1: "下一步", Button2: "取消");
-                if (string.IsNullOrWhiteSpace(user)) return ((string?)null, (string?)null);
-                string? pass = ModMain.MyMsgBoxInput("外置皮肤站密码（仅发往皮肤站认证服，不会进入对话记录）", $"输入 {user} 的密码", "", Button1: "登录", Button2: "取消");
-                return (user.Trim(), pass);
-            }).ConfigureAwait(false);
+            (string? username, string? password) = _promptSkinSiteCredentials is not null
+                ? _promptSkinSiteCredentials(name ?? endpoint, endpoint)
+                : await LauncherAgentSettingsBridge.InvokeUiAsync(() =>
+                {
+                    string? user = ModMain.MyMsgBoxInput("外置皮肤站账号（本地直连，不会发送给 AI）", $"登录 {name ?? endpoint}", "", Button1: "下一步", Button2: "取消");
+                    if (string.IsNullOrWhiteSpace(user)) return ((string?)null, (string?)null);
+                    string? pass = ModMain.MyMsgBoxInput("外置皮肤站密码（仅发往皮肤站认证服，不会进入对话记录）", $"输入 {user} 的密码", "", Button1: "登录", Button2: "取消");
+                    return (user.Trim(), pass);
+                }).ConfigureAwait(false);
 
             if (string.IsNullOrWhiteSpace(username) || string.IsNullOrEmpty(password))
             {
                 return new LauncherAccountActionResult(false, "用户取消了本地凭据输入。");
+            }
+
+            bool ApproveCrossOrigin(Uri original, Uri destination)
+            {
+                try
+                {
+                    if (_approveSkinSiteCrossOrigin is not null)
+                        return _approveSkinSiteCrossOrigin(original, destination);
+                    return LauncherAgentSettingsBridge.InvokeUiAsync(
+                        () => GlassSkinSites.ConfirmCrossOriginDestination(original, destination)).GetAwaiter().GetResult();
+                }
+                catch
+                {
+                    return false;
+                }
             }
 
             try
@@ -311,31 +344,39 @@ internal sealed class LauncherAgentAccountBridge : ILauncherAccountBridge
                     username,
                     password,
                     rememberPassword: true,
-                    approveCrossOrigin: (_, _) => true).ConfigureAwait(false);
+                    approveCrossOrigin: ApproveCrossOrigin,
+                    transport: _skinSiteHttpClient).ConfigureAwait(false);
 
                 if (signed is null)
                 {
-                    return new LauncherAccountActionResult(false, "皮肤站跨域跳转未获批准，登录中止。");
+                    return new LauncherAccountActionResult(false, "皮肤站跨域跳转未获批准，登录中止，未发送密码也未保存账号。");
                 }
 
                 var (server, serverName, register, account) = signed.Value;
                 string? firstProfile = account.Profiles.FirstOrDefault()?.Name;
 
-                await LauncherAgentSettingsBridge.InvokeUiAsync(() =>
+                if (_persistSkinSiteAccount is not null)
                 {
-                    List<SkinSite> sites = GlassSkinSites.Load();
-                    SkinSite? site = sites.FirstOrDefault(s => GlassSkinSites.SameServer(s.Server, server));
-                    if (site is null)
+                    _persistSkinSiteAccount(server, serverName, register, name, account);
+                }
+                else
+                {
+                    await LauncherAgentSettingsBridge.InvokeUiAsync(() =>
                     {
-                        site = new SkinSite { Name = string.IsNullOrWhiteSpace(name) ? serverName : name!, Server = server, Register = register };
-                        sites.Add(site);
-                    }
+                        List<SkinSite> sites = GlassSkinSites.Load();
+                        SkinSite? site = sites.FirstOrDefault(s => GlassSkinSites.SameServer(s.Server, server));
+                        if (site is null)
+                        {
+                            site = new SkinSite { Name = string.IsNullOrWhiteSpace(name) ? serverName : name!, Server = server, Register = register };
+                            sites.Add(site);
+                        }
 
-                    site.Accounts.RemoveAll(a => string.Equals(a.Username, account.Username, StringComparison.OrdinalIgnoreCase));
-                    site.Accounts.Add(account);
-                    GlassSkinSites.Save(sites);
-                    return true;
-                }).ConfigureAwait(false);
+                        site.Accounts.RemoveAll(a => string.Equals(a.Username, account.Username, StringComparison.OrdinalIgnoreCase));
+                        site.Accounts.Add(account);
+                        GlassSkinSites.Save(sites);
+                        return true;
+                    }).ConfigureAwait(false);
+                }
 
                 return new LauncherAccountActionResult(
                     true,

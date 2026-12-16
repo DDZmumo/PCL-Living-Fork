@@ -1443,8 +1443,7 @@ internal sealed class GlassAccountWorkspace : IDisposable
                 SetSiteBusy(true, .25, "正在连接验证服务器");
                 var result = await GlassSkinSites.SignIn(address, user, password, remember.IsChecked == true,
                     (original, destination) => !_disposed && ReferenceEquals(_stageCurrent, form) &&
-                        ModMain.MyMsgBox($"验证地址：{original.GetLeftPart(UriPartial.Authority)}\n密码实际将发送到：{destination.GetLeftPart(UriPartial.Authority)}",
-                            "确认外置登录接收方", "取消", "继续登录", IsWarn: true) == 2);
+                        GlassSkinSites.ConfirmCrossOriginDestination(original, destination));
                 if (_disposed || !ReferenceEquals(_stageCurrent, form) || result is null) return;
                 var (server, metaName, register, account) = result.Value;
                 List<SkinSite> sites = GlassSkinSites.Load();

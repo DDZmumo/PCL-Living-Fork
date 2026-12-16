@@ -241,6 +241,20 @@ internal static class GlassSkinSites
         catch (Exception error) { throw new SkinSiteException("无法连接到验证服务器：" + error.Message, error); }
     }
 
+    internal static bool ConfirmCrossOriginDestination(Uri original, Uri destination)
+    {
+        try
+        {
+            if (!AgentUi.HasModalHost) return false;
+            string message = $"验证地址：{original.GetLeftPart(UriPartial.Authority)}\n密码实际将发送到：{destination.GetLeftPart(UriPartial.Authority)}";
+            return AgentUi.MyMsgBox(message, "确认外置登录接收方", "取消", "继续登录", IsWarn: true) == 2;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     internal static async Task<(string Server, string Name, string Register, SkinSiteAccount Account)?> SignIn(
         string input, string username, string password, bool rememberPassword, Func<Uri, Uri, bool> approveCrossOrigin, HttpClient? transport = null)
     {
