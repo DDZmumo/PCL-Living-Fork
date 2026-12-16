@@ -48,7 +48,7 @@ public sealed partial class ModpackInstallEngine<TLoader, TNetFile, TVersion, TP
         });
     }
     public TLoader ModpackInstall(string file, string? instanceName = null, string? logo = null, JObject? source = null,
-        string? minecraftFolder = null, bool ownsArchive = false, Action<TLoader>? onInstallerCreated = null) {
+        string? minecraftFolder = null, bool ownsArchive = false, Action<TLoader>? onInstallerCreated = null, bool deleteExtractedModpack = false) {
         if (host.PackMode() && !PathUtils.IsSame(file, host.BaseFolder() + "modpack.mrpack") && !PathUtils.IsSame(file, host.BaseFolder() + "modpack.zip")) {
             host.Hint("整合包模式下不支持导入其他整合包。请关闭整合包模式后再导入。", false);
             throw new OperationCanceledException();
@@ -107,10 +107,10 @@ public sealed partial class ModpackInstallEngine<TLoader, TNetFile, TVersion, TP
             }
             ZipArchive ordinaryArchive = archive ?? throw new InvalidOperationException("整合包压缩文件未打开。");
             switch (packType) {
-                case 0: Logger.Info("整合包种类：CurseForge"); return InstallPackCurseForge(file!, ordinaryArchive, archiveBaseFolder, instanceName, logo, source, minecraftFolder, ownsArchive, onInstallerCreated);
+                case 0: Logger.Info("整合包种类：CurseForge"); return InstallPackCurseForge(file!, ordinaryArchive, archiveBaseFolder, instanceName, logo, source, minecraftFolder, ownsArchive, onInstallerCreated, deleteExtractedModpack);
                 case 1: Logger.Info("整合包种类：HMCL"); return InstallPackHMCL(file!, ordinaryArchive, archiveBaseFolder);
                 case 3: Logger.Info("整合包种类：MCBBS"); return InstallPackMCBBS(file!, ordinaryArchive, archiveBaseFolder, instanceName);
-                case 4: Logger.Info("整合包种类：Modrinth"); return InstallPackModrinth(file!, ordinaryArchive, archiveBaseFolder, instanceName, logo, source, minecraftFolder, ownsArchive, onInstallerCreated);
+                case 4: Logger.Info("整合包种类：Modrinth"); return InstallPackModrinth(file!, ordinaryArchive, archiveBaseFolder, instanceName, logo, source, minecraftFolder, ownsArchive, onInstallerCreated, deleteExtractedModpack);
                 case 9: Logger.Info("整合包种类：带启动器的压缩包"); return InstallPackLauncherPack(file!, ordinaryArchive, archiveBaseFolder);
                 default: Logger.Info("整合包种类：未能识别，假定为压缩包"); return InstallPackCompress(file!, ordinaryArchive);
             }
@@ -159,8 +159,13 @@ public sealed partial class ModpackInstallEngine<TLoader, TNetFile, TVersion, TP
         host.WriteIni(versionFolder + "PCL\\Setup.ini", "Logo", "PCL\\Logo.png"); host.WriteIni(versionFolder + "PCL\\Setup.ini", "LogoCustom", "True");
         Logger.Info("已设置整合包 Logo：" + logo);
     }
-    private void DeleteOriginalPacks(string fileAddress, string versionFolder, bool ownsArchive) {
+    private void DeleteOriginalPacks(string fileAddress, string versionFolder, bool ownsArchive, bool deleteExtractedModpack) {
         foreach (string file in new[] { versionFolder + "原始整合包.zip", versionFolder + "原始整合包.mrpack" }) if (FileUtils.Exists(file)) { Logger.Info("删除原始整合包文件：" + file); FileUtils.Delete(file); }
-        if (!ownsArchive && FileUtils.Exists(fileAddress) && PathUtils.GetFileNameWithoutExtension(fileAddress) == "modpack") { Logger.Info("删除安装整合包文件：" + fileAddress); FileUtils.Delete(fileAddress); }
+        // Only remove launcher-extracted inner modpack.* files; never delete user-selected source archives regardless of filename.
+        if (deleteExtractedModpack && !ownsArchive && FileUtils.Exists(fileAddress) &&
+            string.Equals(PathUtils.GetFileNameWithoutExtension(fileAddress), "modpack", StringComparison.OrdinalIgnoreCase)) {
+            Logger.Info("删除启动器解压产生的临时整合包文件：" + fileAddress);
+            FileUtils.Delete(fileAddress);
+        }
     }
 }

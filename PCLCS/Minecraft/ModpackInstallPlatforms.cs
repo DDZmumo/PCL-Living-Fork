@@ -13,7 +13,7 @@ namespace PCLCS;
 
 public sealed partial class ModpackInstallEngine<TLoader, TNetFile, TVersion, TProject, TIsolation, TOptiFine> {
     public TLoader InstallPackCurseForge(string fileAddress, ZipArchive archive, string archiveBaseFolder, string? instanceName = null,
-        string? logo = null, JObject? source = null, string? minecraftFolder = null, bool ownsArchive = false, Action<TLoader>? onInstallerCreated = null) {
+        string? logo = null, JObject? source = null, string? minecraftFolder = null, bool ownsArchive = false, Action<TLoader>? onInstallerCreated = null, bool deleteExtractedModpack = false) {
         minecraftFolder = PathUtils.AddSlashSuffix(minecraftFolder ?? host.MinecraftFolder());
         JObject json;
         try { json = (JObject)archive.GetEntry(archiveBaseFolder + "manifest.json")!.Open().ReadString().DeserializeJson()!; }
@@ -117,13 +117,13 @@ public sealed partial class ModpackInstallEngine<TLoader, TNetFile, TVersion, TP
             host.RecordInstalled(fileAddress, versionFolder, source, minecraftFolder);
             string saves = versionFolder + "saves\\";
             foreach (string map in DirectoryUtils.EnumerateFiles(saves, searchPattern: "*.zip")) { FileUtils.ExtractToDirectory(map, saves, task.Cancellation()); FileUtils.Delete(map); }
-            DeleteOriginalPacks(fileAddress, versionFolder, ownsArchive);
+            DeleteOriginalPacks(fileAddress, versionFolder, ownsArchive, deleteExtractedModpack);
         }, new MinecraftDownloadLoaderSettings { ProgressWeight = 0.1, Show = false }));
         if (game is not null) loaders.Add(game.FinishDirectory ?? throw new InvalidOperationException("整合包安装缺少目录发布任务。"));
         return Start("CurseForge 整合包安装：" + instanceName + " ", loaders, versionFolder, onInstallerCreated: onInstallerCreated);
     }
     public TLoader InstallPackModrinth(string fileAddress, ZipArchive archive, string archiveBaseFolder, string? instanceName = null,
-        string? logo = null, JObject? source = null, string? minecraftFolder = null, bool ownsArchive = false, Action<TLoader>? onInstallerCreated = null) {
+        string? logo = null, JObject? source = null, string? minecraftFolder = null, bool ownsArchive = false, Action<TLoader>? onInstallerCreated = null, bool deleteExtractedModpack = false) {
         minecraftFolder = PathUtils.AddSlashSuffix(minecraftFolder ?? host.MinecraftFolder());
         TIsolation? isolation = host.ReadIsolation(archive, archiveBaseFolder);
         JObject json;
@@ -242,7 +242,7 @@ public sealed partial class ModpackInstallEngine<TLoader, TNetFile, TVersion, TP
                 OrdinaryInstallCleanupProof.AssertOwned(game.PrepareDirectory);
                 SetLogo(logo, versionFolder);
                 task.Cancellation().ThrowIfCancellationRequested();
-                DeleteOriginalPacks(fileAddress, versionFolder, ownsArchive);
+                DeleteOriginalPacks(fileAddress, versionFolder, ownsArchive, deleteExtractedModpack);
             }, new MinecraftDownloadLoaderSettings { ProgressWeight = 0.1, Show = false }),
             finish
         ];

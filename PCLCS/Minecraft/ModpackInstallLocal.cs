@@ -98,7 +98,7 @@ public sealed partial class ModpackInstallEngine<TLoader, TNetFile, TVersion, TP
             DirectoryUtils.Create(targetFolder + ".minecraft\\");
             host.AddFolder(targetFolder + ".minecraft\\" + archiveBaseFolder.Replace("/", "\\").TrimStart('\\'), instanceName, false);
             string modpackFile = DirectoryUtils.EnumerateFiles(targetFolder, true, "modpack.*").First();
-            Logger.Info("调用 modpack 文件继续安装：" + modpackFile); ModpackInstall(modpackFile);
+            Logger.Info("调用 modpack 文件继续安装：" + modpackFile); ModpackInstall(modpackFile, deleteExtractedModpack: true);
         }, new MinecraftDownloadLoaderSettings()) };
         return Start("解压压缩包", loaders, targetFolder, installState: false, checkDuplicate: false, ribble: true);
     }

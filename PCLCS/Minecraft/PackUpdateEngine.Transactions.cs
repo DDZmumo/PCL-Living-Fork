@@ -143,14 +143,32 @@ public sealed partial class PackUpdateEngine<TFile, TPackage, TChange, TPlan, TN
         token.ThrowIfCancellationRequested();
         File.WriteAllText(box, log.ToString());
         List<int> applied = new();
+        List<string> unrecoveredConflicts = new();
         try {
             for (int index = 0; index < operations.Count; index++) {
                 beforeApply?.Invoke(index); token.ThrowIfCancellationRequested();
                 var op = operations[index];
+                string? expectedAfter = logFiles[index]["after"]!.Type == JTokenType.Null ? null : logFiles[index]["after"]!.ToString();
                 Action<double>? fileProgress = FileTaskProgress.Slice(progress, 0.45 + 0.54 * index / count, 0.45 + 0.54 * checked(index + 1) / count);
                 if (!Same(FileTaskProgress.Digest(op.Item1, token, FileTaskProgress.Slice(fileProgress, 0, 0.5)), op.Item3)) throw new IOException("提交期间文件发生变化，已停止更新。");
-                applied.Add(index);
-                if (op.Item2 is null) File.Delete(op.Item1); else ReplaceFromWithProgress(op.Item2, op.Item1, token, FileTaskProgress.Slice(fileProgress, 0.5, 1));
+                string conflictBackup = Path.Combine(Path.GetDirectoryName(box)!, index + ".conflict.bak");
+                if (op.Item2 is null) {
+                    var result = DeleteChecked(op.Item1, op.Item3, conflictBackup);
+                    if (result.ConflictPath is not null) {
+                        logFiles[index]["conflictBackup"] = result.ConflictPath;
+                        if (result.DestinationUnrestored) unrecoveredConflicts.Add("删除冲突后未能恢复原文件，保留副本：" + result.ConflictPath);
+                        throw new IOException("删除期间目标文件已被外部修改，已中止更新并保留冲突副本：" + result.ConflictPath);
+                    }
+                    applied.Add(index);
+                } else {
+                    var result = ReplaceCheckedWithProgress(op.Item2, op.Item1, op.Item3, expectedAfter, conflictBackup, token, FileTaskProgress.Slice(fileProgress, 0.5, 1));
+                    if (result.ConflictPath is not null) {
+                        logFiles[index]["conflictBackup"] = result.ConflictPath;
+                        if (result.DestinationUnrestored) unrecoveredConflicts.Add("替换冲突后目标文件未回滚到冲突版，已保留冲突副本：" + result.ConflictPath);
+                        throw new IOException("替换期间目标文件已被外部修改，已中止更新并保留冲突副本：" + result.ConflictPath);
+                    }
+                    applied.Add(index);
+                }
                 fileProgress?.Invoke(1);
             }
             token.ThrowIfCancellationRequested();
@@ -158,7 +176,7 @@ public sealed partial class PackUpdateEngine<TFile, TPackage, TChange, TPlan, TN
             host.AtomicWrite(box, Encoding.UTF8.GetBytes(log.ToString()));
             progress?.Invoke(1);
         } catch (Exception failure) {
-            List<string> rollbackErrors = new();
+            List<string> rollbackErrors = new(unrecoveredConflicts);
             foreach (int index in applied.AsEnumerable().Reverse()) {
                 JToken item = logFiles[index]; string destination = item["target"]!.ToString();
                 try {
@@ -194,6 +212,107 @@ public sealed partial class PackUpdateEngine<TFile, TPackage, TChange, TPlan, TN
             FileTaskProgress.Copy(source, temporary, token, progress);
             if (File.Exists(destination)) File.Replace(temporary, destination, null); else File.Move(temporary, destination);
         } finally { if (File.Exists(temporary)) File.Delete(temporary); }
+    }
+
+    private readonly record struct CheckedMutationResult(string? ConflictPath, bool DestinationUnrestored);
+
+    private static CheckedMutationResult ReplaceCheckedWithProgress(string source, string destination, string? expectedBeforeDigest, string? expectedAfterDigest, string conflictBackupPath, CancellationToken token, Action<double>? progress) {
+        MmcInstanceCapabilities.RequireLegacyContainingInstance(destination, "旧环境文件替换");
+        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        string temporary = destination + ".pcl-update-" + Guid.NewGuid().ToString("N");
+        string swapped = destination + ".pcl-replaced-" + Guid.NewGuid().ToString("N");
+        bool deleteSwapped = false;
+        try {
+            FileTaskProgress.Copy(source, temporary, token, progress);
+            token.ThrowIfCancellationRequested();
+            if (expectedBeforeDigest is null) {
+                if (File.Exists(destination)) {
+                    File.Copy(destination, conflictBackupPath, overwrite: true);
+                    return new(conflictBackupPath, DestinationUnrestored: false);
+                }
+                try {
+                    File.Move(temporary, destination);
+                } catch (IOException) when (File.Exists(destination)) {
+                    File.Copy(destination, conflictBackupPath, overwrite: true);
+                    return new(conflictBackupPath, DestinationUnrestored: false);
+                }
+                return default;
+            }
+            if (!File.Exists(destination))
+                throw new IOException("提交期间目标文件已消失，已停止更新：" + destination);
+            // Re-check right after copying the payload before performing the atomic swap.
+            if (!Same(Digest(destination), expectedBeforeDigest)) {
+                File.Copy(destination, conflictBackupPath, overwrite: true);
+                return new(conflictBackupPath, DestinationUnrestored: false);
+            }
+            // Capture the exact displaced file atomically so even a concurrent save between check and swap is never lost.
+            File.Replace(temporary, destination, swapped);
+            if (Same(Digest(swapped), expectedBeforeDigest)) {
+                deleteSwapped = true;
+                return default;
+            }
+            // Displaced file differs from expectedBeforeDigest (concurrent save B). Never discard swapped until safely preserved.
+            string preservedPath = swapped;
+            try {
+                File.Copy(swapped, conflictBackupPath, overwrite: true);
+                preservedPath = conflictBackupPath;
+            } catch {
+                // Keep swapped intact on disk when backup copy fails, and mark rollback incomplete.
+                return new(swapped, DestinationUnrestored: true);
+            }
+            // Only restore B back to destination if destination still holds incoming C (never overwrite a newer external save D).
+            if (Same(Digest(destination), expectedAfterDigest)) {
+                try {
+                    File.Replace(swapped, destination, null);
+                    deleteSwapped = true;
+                    return new(preservedPath, DestinationUnrestored: false);
+                } catch {
+                    return new(preservedPath, DestinationUnrestored: true);
+                }
+            }
+            deleteSwapped = true;
+            return new(preservedPath, DestinationUnrestored: true);
+        } finally {
+            if (File.Exists(temporary)) { try { File.Delete(temporary); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+            if (deleteSwapped && File.Exists(swapped)) { try { File.Delete(swapped); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+        }
+    }
+
+    private static CheckedMutationResult DeleteChecked(string destination, string? expectedBeforeDigest, string conflictBackupPath) {
+        MmcInstanceCapabilities.RequireLegacyContainingInstance(destination, "旧环境文件删除");
+        if (!File.Exists(destination)) {
+            if (expectedBeforeDigest is null) return default;
+            throw new IOException("提交期间目标文件已消失，已停止更新：" + destination);
+        }
+        string swapped = destination + ".pcl-deleted-" + Guid.NewGuid().ToString("N");
+        bool deleteSwapped = false;
+        File.Move(destination, swapped);
+        try {
+            if (Same(Digest(swapped), expectedBeforeDigest)) {
+                deleteSwapped = true;
+                return default;
+            }
+            string preservedPath = swapped;
+            try {
+                File.Copy(swapped, conflictBackupPath, overwrite: true);
+                preservedPath = conflictBackupPath;
+            } catch {
+                return new(swapped, DestinationUnrestored: true);
+            }
+            if (!File.Exists(destination)) {
+                try {
+                    File.Move(swapped, destination);
+                    deleteSwapped = true;
+                    return new(preservedPath, DestinationUnrestored: false);
+                } catch {
+                    return new(preservedPath, DestinationUnrestored: true);
+                }
+            }
+            deleteSwapped = true;
+            return new(preservedPath, DestinationUnrestored: true);
+        } finally {
+            if (deleteSwapped && File.Exists(swapped)) { try { File.Delete(swapped); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+        }
     }
     public List<string> Pending(string versionFolder) {
         string folder = Path.Combine(versionFolder, "PCL", "PackUpdateBackups");

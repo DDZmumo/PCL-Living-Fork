@@ -198,22 +198,45 @@ public sealed partial class WorldBackupEngine<TInstance> where TInstance : class
             string world = WorldFolder(gameFolder, journal["world"]!.ToString()), stage = RestorePath(gameFolder, transaction, ".stage"), previous = RestorePath(gameFolder, transaction, ".before");
             using (FileStream? held = Directory.Exists(world) ? SessionLock(world) : null) { RequireStopped(gameFolder); }
             using (FileStream? held = Directory.Exists(previous) ? SessionLock(previous) : null) { RequireStopped(gameFolder); }
-            if (journal["complete"]!.ToObject<bool>()) {
+            if (journal["externalWritePreserved"]?.ToObject<bool>() == true) {
+                if (Directory.Exists(stage))
+                    throw new IOException("之前回滚世界恢复时检测到外部写入，已保留变动目录，请手动核对并移走后再继续：" + stage);
+                NoLinks(fileName);
+                File.Delete(fileName);
+                continue;
+            }
+            bool complete = journal["complete"]!.ToObject<bool>();
+            if (complete) {
                 if (!Directory.Exists(world)) throw new IOException("恢复事务缺少目标世界，已保留恢复前目录：" + previous);
                 if (Directory.Exists(previous)) DeleteTree(Safe(gameFolder, "saves"), previous);
             } else if (Directory.Exists(previous)) {
+                JObject pointMeta = Metadata(gameFolder, journal["point"]!.ToString());
                 if (Directory.Exists(world)) {
-                    MatchTree(world, Metadata(gameFolder, journal["point"]!.ToString()), token);
+                    MatchTree(world, pointMeta, token);
                     if (Directory.Exists(stage)) throw new IOException("恢复临时目录状态不一致，已保留所有存档。");
                     Directory.Move(world, stage);
                 }
                 Directory.Move(previous, world);
             } else if (!journal["existed"]!.ToObject<bool>() && Directory.Exists(world)) {
-                MatchTree(world, Metadata(gameFolder, journal["point"]!.ToString()), token);
+                JObject pointMeta = Metadata(gameFolder, journal["point"]!.ToString());
+                MatchTree(world, pointMeta, token);
                 if (Directory.Exists(stage)) throw new IOException("恢复临时目录状态不一致，已保留所有存档。");
                 Directory.Move(world, stage);
             }
-            if (Directory.Exists(stage)) DeleteTree(Safe(gameFolder, "saves"), stage);
+            if (Directory.Exists(stage)) {
+                if (!complete) {
+                    JObject pointMeta = Metadata(gameFolder, journal["point"]!.ToString());
+                    try {
+                        MatchTree(stage, pointMeta, CancellationToken.None);
+                    } catch (Exception matchError) when (matchError is not OperationCanceledException) {
+                        journal["externalWritePreserved"] = true;
+                        journal["preservedStage"] = stage;
+                        WriteJson(fileName, journal);
+                        throw new IOException("恢复回滚期间检测到存档目录存在外部写入，变动目录已保留，请核对：" + stage, matchError);
+                    }
+                }
+                DeleteTree(Safe(gameFolder, "saves"), stage);
+            }
             NoLinks(fileName);
             File.Delete(fileName);
         }
@@ -255,14 +278,15 @@ public sealed partial class WorldBackupEngine<TInstance> where TInstance : class
             string transaction = Guid.NewGuid().ToString("N"), stage = RestorePath(gameFolder, transaction, ".stage"), previous = RestorePath(gameFolder, transaction, ".before");
             string journalFile = JournalPath(gameFolder, transaction);
             string? undo = null;
-            bool moved = false, installed = false, completed = false, journalWritten = false;
+            JObject? journal = null;
+            bool moved = false, installed = false, completed = false, journalWritten = false, preserveStage = false;
             try {
                 token.ThrowIfCancellationRequested();
                 Directory.CreateDirectory(stage);
                 ReadArchive(PointFolder(gameFolder, id), point, token, stage, FileTaskProgress.Slice(progress, 0.02, 0.4));
                 bool existed = Directory.Exists(world);
                 if (existed) undo = CaptureCore(gameFolder, identifier, "恢复前自动保存", token, FileTaskProgress.Slice(progress, 0.4, 0.8));
-                JObject journal = new(new JProperty("gameFolder", Full(gameFolder)), new JProperty("world", identifier), new JProperty("point", id), new JProperty("undo", undo), new JProperty("existed", existed), new JProperty("complete", false));
+                journal = new(new JProperty("gameFolder", Full(gameFolder)), new JProperty("world", identifier), new JProperty("point", id), new JProperty("undo", undo), new JProperty("existed", existed), new JProperty("complete", false));
                 using (Process owner = Process.GetCurrentProcess()) {
                     journal["ownerPid"] = owner.Id;
                     journal["ownerStarted"] = owner.StartTime.ToUniversalTime().Ticks;
@@ -290,17 +314,39 @@ public sealed partial class WorldBackupEngine<TInstance> where TInstance : class
                 completed = true;
                 progress?.Invoke(0.98);
             } catch (Exception ex) {
+                Exception? preservedWriteError = null;
                 try {
                     if (installed) { NoLinks(world); Directory.Move(world, stage); }
                     if (moved) { NoLinks(previous); Directory.Move(previous, world); }
-                    if (journalWritten && File.Exists(journalFile)) File.Delete(journalFile);
-                    journalWritten = false;
+                    // Verify isolated stage still matches the backup tree byte-for-byte before allowing cleanup.
+                    if (installed && Directory.Exists(stage)) {
+                        try {
+                            MatchTree(stage, point, CancellationToken.None);
+                        } catch (Exception matchError) {
+                            preserveStage = true;
+                            preservedWriteError = matchError;
+                            if (journal is not null) {
+                                journal["externalWritePreserved"] = true;
+                                journal["preservedStage"] = stage;
+                                WriteJson(journalFile, journal);
+                                journalWritten = true;
+                            }
+                        }
+                    }
+                    if (!preserveStage) {
+                        if (journalWritten && File.Exists(journalFile)) File.Delete(journalFile);
+                        journalWritten = false;
+                    }
                 } catch (Exception rollbackError) {
                     throw new IOException("恢复失败且无法自动回滚。原世界和临时数据均已保留，请勿删除 saves 下的 .pcl-world 目录：" + previous, new AggregateException(ex, rollbackError));
                 }
+                if (preserveStage) {
+                    throw new IOException("回滚世界恢复时检测到恢复期间的新写入或修改。原世界已还原，变动目录与恢复记录已保留，请检查：" + stage,
+                        preservedWriteError is null ? ex : new AggregateException(ex, preservedWriteError));
+                }
                 throw;
             } finally {
-                if (!journalWritten && Directory.Exists(stage)) DeleteTree(Safe(gameFolder, "saves"), stage);
+                if (!preserveStage && !journalWritten && Directory.Exists(stage)) DeleteTree(Safe(gameFolder, "saves"), stage);
             }
             if (completed) {
                 // Cleanup failure retains the committed journal for later retry, without reporting a failed restore.

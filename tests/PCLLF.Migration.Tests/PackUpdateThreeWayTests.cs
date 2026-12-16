@@ -34,6 +34,8 @@ internal static class PackUpdateThreeWayTests {
         yield return ("pack update download failure, cancellation and corrupted payloads leave the instance intact", DownloadFailures);
         yield return ("pack update commit failure and cancellation roll back renamed files and the manifest", CommitRollback);
         yield return ("pack update rollback preserves external writes and leaves incomplete recovery pending", RollbackExternalWrites);
+        yield return ("pack update replacement detects concurrent write during copy and preserves conflict copy", ReplaceConcurrentWriteDuringCopy);
+        yield return ("manual modpack install never deletes user-selected modpack.zip or modpack.mrpack", ManualModpackSourcePreserved);
         yield return ("pack update rejects changed renamed files and new mods after preview", StalePreview);
         yield return ("pack update personal additions occupying an author target retain their provenance across updates", PersonalTargetAcrossUpdates);
         yield return ("pack update stages only changed selectable author files and skips unavailable unchanged or optional URLs", SelectiveDownloads);
@@ -146,6 +148,101 @@ internal static class PackUpdateThreeWayTests {
             if (existed) Require(File.ReadAllText(log["files"]![0]!["backup"]!.ToString()) == "OLD_AUTHOR", "Original backup was not retained.");
             Throws<IOException>(() => f.Engine.Recover(f.Game, f.Game));
             Require(File.ReadAllText(first) == "EXTERNAL_PERSONAL_EDIT", "Recovery overwrote unresolved external content.");
+        }
+    }
+
+    private static void ReplaceConcurrentWriteDuringCopy() {
+        using Context f = new();
+        string target = f.Path("config/sample.json");
+        f.Text("config/sample.json", "original-data");
+        string stage = f.StagePath();
+        string incoming = System.IO.Path.Combine(stage, "incoming.json");
+        string payloadC = new string('C', 384 * 1024);
+        File.WriteAllText(incoming, payloadC);
+        string markerB = "concurrent-save-B-" + Guid.NewGuid().ToString("N");
+        var operations = new List<Tuple<string, string?, string?>> {
+            Tuple.Create(target, (string?)incoming, (string?)Digest(target))
+        };
+        bool injected = false;
+        bool writeSucceeded = false;
+        IOException? error = null;
+        try {
+            f.Engine.ApplyTransactionWithProgress(f.Game, f.Game, operations, CancellationToken.None, p => {
+                if (!injected && p >= 0.80) {
+                    injected = true;
+                    File.WriteAllText(target, markerB);
+                    writeSucceeded = true;
+                }
+            });
+        } catch (IOException ex) { error = ex; }
+        Require(injected && writeSucceeded, "Progress hook did not complete concurrent write during copy.");
+        Require(error is not null, "Concurrent write during copy did not fail with conflict IOException.");
+        Require(File.ReadAllText(target) == markerB, "Concurrent save B was overwritten by incoming payload C.");
+        string[] conflictCopies = Directory.GetFiles(System.IO.Path.Combine(f.Game, "PCL", "PackUpdateBackups"), "*.conflict.bak", SearchOption.AllDirectories);
+        Require(conflictCopies.Length == 1 && File.ReadAllText(conflictCopies[0]) == markerB, "Conflict backup copy of B was not preserved.");
+
+        // Deletion path: pre-delete digest stops cleanly, and DeleteChecked post-digest race preserves both file and conflict copy.
+        string deleteTarget = f.Path("config/delete-race.json");
+        f.Text("config/delete-race.json", "original-before-delete");
+        string expectedDeleteDigest = Digest(deleteTarget);
+        string markerDel = "concurrent-delete-edit-" + Guid.NewGuid().ToString("N");
+        var deleteOps = new List<Tuple<string, string?, string?>> {
+            Tuple.Create(deleteTarget, (string?)null, (string?)expectedDeleteDigest)
+        };
+        bool deleteInjected = false;
+        IOException? deleteError = null;
+        try {
+            f.Engine.ApplyTransaction(f.Game, f.Game, deleteOps, CancellationToken.None, index => {
+                if (!deleteInjected && index == 0) {
+                    deleteInjected = true;
+                    File.WriteAllText(deleteTarget, markerDel);
+                }
+            });
+        } catch (IOException ex) { deleteError = ex; }
+        Require(deleteInjected && deleteError is not null, "Concurrent modification before delete did not fail with conflict.");
+        Require(File.Exists(deleteTarget) && File.ReadAllText(deleteTarget) == markerDel, "Concurrent edit was deleted instead of preserved.");
+
+        string deleteConflictBackup = System.IO.Path.Combine(f.Game, "PCL", "PackUpdateBackups", "delete-checked.conflict.bak");
+        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(deleteConflictBackup)!);
+        var deleteChecked = f.Engine.GetType().GetMethod("DeleteChecked", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        object result = deleteChecked.Invoke(null, new object?[] { deleteTarget, expectedDeleteDigest, deleteConflictBackup })!;
+        string? conflictPath = (string?)result.GetType().GetProperty("ConflictPath")!.GetValue(result);
+        bool unrestored = (bool)result.GetType().GetProperty("DestinationUnrestored")!.GetValue(result)!;
+        Require(conflictPath == deleteConflictBackup && !unrestored, "DeleteChecked did not report restored conflict backup.");
+        Require(File.Exists(deleteTarget) && File.ReadAllText(deleteTarget) == markerDel, "DeleteChecked failed to restore concurrently modified file.");
+        Require(File.Exists(deleteConflictBackup) && File.ReadAllText(deleteConflictBackup) == markerDel, "Conflict backup copy for delete race was not preserved.");
+    }
+
+    private static void ManualModpackSourcePreserved() {
+        string root = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "pcllf-modpack-preserve-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try {
+            string versionDir = System.IO.Path.Combine(root, "versions", "Pack") + System.IO.Path.DirectorySeparatorChar;
+            Directory.CreateDirectory(versionDir);
+            string userZip = System.IO.Path.Combine(root, "modpack.zip");
+            string userMrpack = System.IO.Path.Combine(root, "modpack.mrpack");
+            string extractedInner = System.IO.Path.Combine(root, "extracted", "modpack.mrpack");
+            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(extractedInner)!);
+            File.WriteAllText(userZip, "user-zip");
+            File.WriteAllText(userMrpack, "user-mrpack");
+            File.WriteAllText(extractedInner, "inner-mrpack");
+
+            var engineType = typeof(ModpackInstallEngine<object, object, ResourceVersionModelData, ResourceProjectModelData, InstanceCloneExportChoiceData, MinecraftOptiFineEntryData>);
+            var hostType = typeof(ModpackInstallHost<object, object, ResourceVersionModelData, ResourceProjectModelData, InstanceCloneExportChoiceData, MinecraftOptiFineEntryData>);
+            object host = Activator.CreateInstance(hostType)!;
+            object engine = Activator.CreateInstance(engineType, host)!;
+            var deleteMethod = engineType.GetMethod("DeleteOriginalPacks", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+
+            // Default manual install (ownsArchive: false, deleteExtractedModpack: false) must preserve user-selected modpack.zip and modpack.mrpack.
+            deleteMethod.Invoke(engine, new object[] { userZip, versionDir, false, false });
+            deleteMethod.Invoke(engine, new object[] { userMrpack, versionDir, false, false });
+            Require(File.Exists(userZip) && File.Exists(userMrpack), "Manual install deleted user-selected modpack.zip or modpack.mrpack.");
+
+            // Launcher-extracted inner modpack.* (deleteExtractedModpack: true) is still cleaned up.
+            deleteMethod.Invoke(engine, new object[] { extractedInner, versionDir, false, true });
+            Require(!File.Exists(extractedInner), "Launcher-extracted inner modpack archive was not cleaned up.");
+        } finally {
+            try { Directory.Delete(root, true); } catch { }
         }
     }
     private static void DisabledEnableChoice() {
