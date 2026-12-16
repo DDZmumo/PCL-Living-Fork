@@ -99,25 +99,26 @@ public sealed class ResourceFavorite {
         return new ReadOnlyDictionary<string, ModLoaders>(pairs);
     }
     public static void WriteVersionLoaders(JObject metadata, IReadOnlyDictionary<string, ModLoaders> versionLoaders, bool partial = false) {
-        if (versionLoaders.Count == 0) {
-            metadata.Remove("KnownVersionLoaders");
-            metadata.Remove("KnownVersionLoadersPartial");
-            return;
-        }
         JObject pairs = new();
         foreach (var pair in versionLoaders.OrderBy(item => item.Key, StringComparer.Ordinal)) {
             string label = pair.Key.Trim();
-            if (ResourceFavoriteFilter.IsGameVersionLabel(label) && pair.Value != PCLCS.ModLoaders.None)
-                pairs[label] = (int)pair.Value;
+            ModLoaders loaders = pair.Value & PCLCS.ModLoaders.All;
+            if (ResourceFavoriteFilter.IsGameVersionLabel(label) && loaders != PCLCS.ModLoaders.None)
+                pairs[label] = (int)loaders;
         }
-        if (pairs.Count == 0) {
-            metadata.Remove("KnownVersionLoaders");
-            metadata.Remove("KnownVersionLoadersPartial");
-            return;
-        }
-        metadata["KnownVersionLoaders"] = pairs;
+        if (pairs.Count == 0) metadata.Remove("KnownVersionLoaders");
+        else metadata["KnownVersionLoaders"] = pairs;
         if (partial) metadata["KnownVersionLoadersPartial"] = true;
         else metadata.Remove("KnownVersionLoadersPartial");
+    }
+    private static int ReadLoaderMask(JToken token) {
+        if (token.Type != JTokenType.Integer) throw new InvalidDataException("收藏项目的版本信息损坏。");
+        long raw;
+        try { raw = token.ToObject<long>(); }
+        catch (Exception error) when (error is OverflowException or JsonException) { throw new InvalidDataException("收藏项目的加载器信息损坏。"); }
+        if (raw < 0 || raw > int.MaxValue || (((int)raw) & ~(int)PCLCS.ModLoaders.All) != 0)
+            throw new InvalidDataException("收藏项目的加载器信息损坏。");
+        return (int)raw;
     }
     public static ResourceFavorite FromMetadata(JObject metadata, DateTime savedAt) {
         if (metadata["Platform"]?.Type != JTokenType.Integer || metadata["Types"]?.Type != JTokenType.Integer || metadata["Id"]?.Type != JTokenType.String ||
@@ -135,7 +136,7 @@ public sealed class ResourceFavorite {
             throw new InvalidDataException("收藏项目的资源信息不完整。");
         _ = metadata["LastUpdate"]!.ToObject<DateTime>();
         _ = metadata["DownloadCount"]!.ToObject<int>();
-        if (metadata["ModLoaders"] is not null) _ = metadata["ModLoaders"]!.ToObject<int>();
+        if (metadata["ModLoaders"] is not null) _ = ReadLoaderMask(metadata["ModLoaders"]!);
         foreach (string field in new[] { "Drops", "CurseForgeFileIds" }) {
             if (metadata[field] is not JArray numbers) continue;
             foreach (JToken number in numbers) {
@@ -145,8 +146,7 @@ public sealed class ResourceFavorite {
         }
         if (metadata["KnownVersionLoaders"] is JObject versionLoaders) {
             foreach (JProperty pair in versionLoaders.Properties()) {
-                if (pair.Value.Type != JTokenType.Integer) throw new InvalidDataException("收藏项目的版本信息损坏。");
-                _ = pair.Value.ToObject<int>();
+                _ = ReadLoaderMask(pair.Value);
             }
         }
         return new ResourceFavorite(identity, types, metadata, savedAt);
@@ -201,8 +201,8 @@ public sealed class ResourceFavoriteFilter {
             if (!verifiedVersionLoadersPartial)
                 return ResourceFavoriteCompatibilityState.Mismatch;
             ModLoaders combinedLoaders = verifiedVersionLoaders.Values.Aggregate(entry.ModLoaders, (current, value) => current | value);
-            return (entry.KnownGameVersions.Contains(version!, StringComparer.Ordinal) || verifiedVersionLoaders.ContainsKey(version!)) &&
-                (combinedLoaders & Loader) == Loader
+            bool versionKnown = entry.KnownGameVersions.Contains(version!, StringComparer.Ordinal) || verifiedVersionLoaders.ContainsKey(version!);
+            return versionKnown && (combinedLoaders == ModLoaders.None || (combinedLoaders & Loader) == Loader)
                 ? ResourceFavoriteCompatibilityState.Unverified
                 : ResourceFavoriteCompatibilityState.Mismatch;
         }
@@ -212,7 +212,10 @@ public sealed class ResourceFavoriteFilter {
             if (!entry.KnownVersionLoadersPartial)
                 return ResourceFavoriteCompatibilityState.Mismatch;
         }
-        return entry.KnownGameVersions.Contains(version!, StringComparer.Ordinal) && (entry.ModLoaders & Loader) == Loader
+        bool knownVersion = entry.KnownGameVersions.Contains(version!, StringComparer.Ordinal);
+        bool possibleLoader = (entry.ModLoaders & Loader) == Loader ||
+            (entry.KnownVersionLoadersPartial && entry.ModLoaders == ModLoaders.None);
+        return knownVersion && possibleLoader
             ? ResourceFavoriteCompatibilityState.Unverified
             : ResourceFavoriteCompatibilityState.Mismatch;
     }

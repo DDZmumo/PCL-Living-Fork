@@ -21,6 +21,7 @@ public partial class PageResource {
     private ResourceTypes? FavoriteCategory;
     private IReadOnlyList<ResourceFavorite> FavoriteEntries;
     private Exception FavoriteError;
+    private long FavoriteVersionCacheRevision = -1;
     private ResourceFavoriteFilter FavoriteQuery = new();
     private TextBlock FavoriteStatus;
     private bool FavoriteLoading, FavoriteRebuilding;
@@ -155,7 +156,8 @@ public partial class PageResource {
             if (force) PresentFavoriteEntries();
             return;
         }
-        if (!force && ReferenceEquals(entries, FavoriteEntries) && ReferenceEquals(error, FavoriteError)) return;
+        bool versionCacheChanged = FavoriteVersionCacheRevision != ResourceVersion.ProjectFilesCache.Revision;
+        if (!force && !versionCacheChanged && ReferenceEquals(entries, FavoriteEntries) && ReferenceEquals(error, FavoriteError)) return;
         FavoriteEntries = entries; FavoriteError = error;
         if (selectedFavorites.Count > 0)
             selectedFavorites.IntersectWith(entries.Where(IsSelectableFavorite).Select(entry => entry.Identity));
@@ -345,6 +347,7 @@ public partial class PageResource {
             : (null, false);
 
     private void RenderFavorites() {
+        long versionCacheRevision = ResourceVersion.ProjectFilesCache.Revision;
         var all = FavoriteEntries ?? Array.Empty<ResourceFavorite>();
         var evaluated = all
             .Select(entry => {
@@ -354,6 +357,7 @@ public partial class PageResource {
             .Where(item => item.State != ResourceFavoriteCompatibilityState.Mismatch)
             .OrderBy(item => item.State == ResourceFavoriteCompatibilityState.Unverified ? 1 : 0)
             .ToArray();
+        FavoriteVersionCacheRevision = versionCacheRevision;
         var shown = evaluated.Select(item => item.Entry).ToArray();
         int size = resultPageSize;
         int pages = Math.Max(1, (shown.Length + size - 1) / size); Page = Math.Clamp(Page, 0, pages - 1);

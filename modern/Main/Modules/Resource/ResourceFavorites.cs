@@ -59,7 +59,8 @@ internal static class ResourceFavorites {
                     versionLoaders[pair.Key] = pair.Value;
                 partialVersionLoaders = project.KnownVersionLoadersPartial;
                 if (knownLocalVersion is not null) {
-                    var localPairs = ResourceFavorite.BuildVersionLoaders(new[] { knownLocalVersion }, requireDownloadAvailable: false);
+                    var localPairs = ResourceFavorite.BuildVersionLoaders(new[] { knownLocalVersion }, out bool localPartial, requireDownloadAvailable: false);
+                    if (localPartial) partialVersionLoaders = true;
                     if (localPairs.Count > 0) {
                         bool hadProjectOnly = project.KnownVersionLoaders.Count == 0 && (project.KnownGameVersions.Count > 0 || project.ModLoaders != ModLoaders.None);
                         if (hadProjectOnly) partialVersionLoaders = true;

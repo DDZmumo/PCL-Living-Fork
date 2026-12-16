@@ -191,6 +191,7 @@ internal static partial class ModFavoriteChecks {
         var forgeA = RichProject("ForgeA1", ResourcePlatforms.Modrinth, "Forge A", "fixture", ["1.20.1"], ModLoaders.Forge);
         var fabricB = RichProject("FabricB1", ResourcePlatforms.Modrinth, "Fabric B", "fixture", ["1.20.1"], ModLoaders.Fabric);
         var forgeC = RichProject("ForgeC1", ResourcePlatforms.Modrinth, "Forge C", "fixture", ["1.20.1"], ModLoaders.Forge);
+        var forgeD = RichProject("ForgeD1", ResourcePlatforms.Modrinth, "Forge D", "fixture", ["1.20.1"], ModLoaders.Forge);
         try {
             window.Show();
             page.Open(ResourceBrowserCatalog.Find(FormMain.PageSubType.DownloadMod), null);
@@ -221,38 +222,65 @@ internal static partial class ModFavoriteChecks {
                 Applied().Loader == ModLoaders.Forge && Hits().SequenceEqual(["ForgeA1", "ForgeC1"]),
                 "Initial 1.20.1 + Forge favorites filter did not match Forge A and Forge C.");
 
-            // Repro #126: reload favorites and verify Forge remains selected in both UI and applied filter.
+            // Seed an additional matching Forge favorite externally so page.Reload() must genuinely reload the store.
+            var external = new ResourceFavoriteStore(scope.File);
+            Native.Check(external.TryToggle(ResourceFavorite.FromMetadata(forgeD.ToJson(), DateTime.UtcNow), out bool externalSaved, out _) && externalSaved,
+                "Unable to seed external Forge D favorite before reload.");
+            Native.Check(scope.Store.Snapshot.Count == 3 && !Hits().Contains("ForgeD1", StringComparer.Ordinal),
+                "External store write unexpectedly updated the page before Reload().");
+
+            // Repro #126: reload favorites and verify Forge remains selected in both UI and applied filter while observing ForgeD1.
             page.Reload();
             Wait(() => Native.Get(page, "_readingFavorites") is false &&
+                ReferenceEquals(Native.Get(page, "_favorites"), scope.Store.Snapshot) &&
+                scope.Store.Snapshot.Count == 4 &&
+                Hits().Contains("ForgeD1", StringComparer.Ordinal) &&
                 ReferenceEquals(Native.Get(page, "_displayed"), Native.Get(page, "_pending")));
             Native.Check(version.Text == "1.20.1" && loaderField.Visibility == Visibility.Visible &&
                 SelectedLoader(loader) == ModLoaders.Forge && Applied().Loader == ModLoaders.Forge &&
-                Hits().SequenceEqual(["ForgeA1", "ForgeC1"]),
-                "Refreshing Mod favorites reset the loader dropdown or desynced it from the filtered list.");
+                Hits().SequenceEqual(["ForgeA1", "ForgeC1", "ForgeD1"]),
+                "Refreshing Mod favorites reset the loader dropdown, desynced it from the filtered list, or did not observe the reloaded favorite.");
 
             // Removing Forge A triggers store-change UpdateFavorites(); loader selection must still stay Forge.
             ResourceFavorites.Toggle(forgeA);
-            Wait(() => Pending == 0 && ReferenceEquals(Native.Get(page, "_favorites"), scope.Store.Snapshot) && scope.Store.Snapshot.Count == 2);
+            Wait(() => Pending == 0 && ReferenceEquals(Native.Get(page, "_favorites"), scope.Store.Snapshot) && scope.Store.Snapshot.Count == 3);
             Native.Check(version.Text == "1.20.1" && loaderField.Visibility == Visibility.Visible &&
                 SelectedLoader(loader) == ModLoaders.Forge && Applied().Loader == ModLoaders.Forge &&
-                Hits().SequenceEqual(["ForgeC1"]),
+                Hits().SequenceEqual(["ForgeC1", "ForgeD1"]),
                 "Removing a Mod favorite reset the loader dropdown while keeping the list filtered by Forge.");
 
-            // If choices rebuild ever has to collapse/reset the loader, the applied filter must reset in lockstep.
+            // Directly editing the version to hide the loader selector must reset the applied loader filter in lockstep.
+            version.Text = ResourceBrowserCatalog.AnyVersion;
+            window.UpdateLayout();
+            Native.Check(loaderField.Visibility == Visibility.Collapsed && SelectedLoader(loader) == ModLoaders.None &&
+                Applied().Loader == ModLoaders.None && Hits().SequenceEqual(["FabricB1", "ForgeC1", "ForgeD1"]),
+                "Collapsing the loader selector via version edit left the previous loader filter applied.");
+
+            // Re-apply 1.20.1 + Forge, then verify UpdateFavoriteChoices also clears an applied loader when the selector is collapsed even if _loader was already reset to None.
+            version.Text = "1.20.1";
+            window.UpdateLayout();
+            Native.Check(loaderField.Visibility == Visibility.Visible, "Loader selector did not reappear after restoring 1.20.1.");
+            PickLoader(loader, ModLoaders.Forge);
+            apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Native.Check(Applied().Loader == ModLoaders.Forge && Hits().SequenceEqual(["ForgeC1", "ForgeD1"]),
+                "Reapplying 1.20.1 + Forge did not restore the Forge-filtered favorites.");
+
             Native.Set(page, "_synchronizingChoices", true);
             version.Text = ResourceBrowserCatalog.AnyVersion;
+            loader.SelectedIndex = 0;
             Native.Set(page, "_synchronizingChoices", false);
             Native.Call(typeof(GlassResourceBrowserPage), "UpdateFavoriteChoices", page);
             Native.Call(typeof(GlassResourceBrowserPage), "PresentFavorites", page);
             Native.Check(loaderField.Visibility == Visibility.Collapsed && SelectedLoader(loader) == ModLoaders.None &&
-                Applied().Loader == ModLoaders.None && Hits().SequenceEqual(["FabricB1", "ForgeC1"]),
-                "A forced loader reset did not keep the applied favorites filter synchronized with the dropdown.");
+                Applied().Loader == ModLoaders.None && Hits().SequenceEqual(["FabricB1", "ForgeC1", "ForgeD1"]),
+                "UpdateFavoriteChoices left the previous loader filter applied after the dropdown was already reset.");
 
-            // Re-selecting 1.20.1 + Any shows both Fabric B and Forge C.
+            // Re-selecting 1.20.1 + Any shows Fabric B, Forge C and Forge D.
             version.Text = "1.20.1";
+            window.UpdateLayout();
             PickLoader(loader, ModLoaders.None);
             apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Native.Check(Hits().SequenceEqual(["FabricB1", "ForgeC1"]), "Reapplying 1.20.1 + Any did not show both Fabric B and Forge C.");
+            Native.Check(Hits().SequenceEqual(["FabricB1", "ForgeC1", "ForgeD1"]), "Reapplying 1.20.1 + Any did not show Fabric B, Forge C and Forge D.");
             Console.WriteLine("PASS favorites refresh preserves Forge loader selection and stays synchronized on removal/reset.");
         } finally {
             window.Content = null;
@@ -313,21 +341,54 @@ internal static partial class ModFavoriteChecks {
                 warningPlate.Visibility == Visibility.Visible,
                 "Unverified project-level Mod favorite was not labeled as 「兼容性待确认」.");
 
-            // Once file-level versions for Sodium are cached (1.20.1 Fabric + 1.21.1 NeoForge), 1.20.1 + NeoForge rejects Sodium.
+            // Once file-level versions for Sodium are cached (1.20.1 Fabric + 1.21.1 NeoForge),
+            // Refresh() immediately invalidates stale compatibility without needing a store reload or snapshot change.
             var versionCache = (ResourceVersionListCache<ResourceVersion>)Native.Field(typeof(ResourceVersion), "ProjectFilesCache").GetValue(null)!;
             try {
+                var snapshotBeforeCache = scope.Store.Snapshot;
+                long revisionBeforeStore = versionCache.Revision;
                 var sodium1201 = Version("sodium-1201"); sodium1201.GameVersions = ["1.20.1"]; sodium1201.ExactGameVersions = ["1.20.1"]; sodium1201.ModLoaders = ModLoaders.Fabric;
                 var sodium1211 = Version("sodium-1211"); sodium1211.GameVersions = ["1.21.1"]; sodium1211.ExactGameVersions = ["1.21.1"]; sodium1211.ModLoaders = ModLoaders.NeoForge;
                 versionCache.Store(ResourceProjectKey.Get(ResourcePlatforms.Modrinth, "AANobbMI"), new List<ResourceVersion> { sodium1201, sodium1211 });
-                page.Reload();
-                Wait(() => Native.Get(page, "_readingFavorites") is false &&
-                    ReferenceEquals(Native.Get(page, "_displayed"), Native.Get(page, "_pending")) &&
+                Native.Check(versionCache.Revision > revisionBeforeStore, "Storing cached project files did not advance Revision.");
+                page.Refresh();
+                Wait(() => ReferenceEquals(Native.Get(page, "_displayed"), Native.Get(page, "_pending")) &&
                     rows.Children.Count == 1 && rows.Children.OfType<Grid>().All(slot => slot.Children[0] is GlassResourceProjectRow));
+                Native.Check(ReferenceEquals(scope.Store.Snapshot, snapshotBeforeCache), "Expected favorite store snapshot to remain unchanged during ProjectFilesCache invalidation check.");
                 filteredIds = ((ResourceFavorite[])Native.Get(page, "_filteredFavorites")!).Select(entry => entry.Identity.ProjectId).ToArray();
                 Native.Check(filteredIds.SequenceEqual(["NeoExact1"]) && warningPlate.Visibility == Visibility.Collapsed,
-                    "Cached Sodium file list did not exclude Sodium from 1.20.1 + NeoForge.");
+                    "Cached Sodium file list did not invalidate stale compatibility on Refresh() without a store reload.");
+
+                // Invalidating ProjectFilesCache immediately restores Sodium as Unverified without a store reload.
+                versionCache.InvalidateProject("AANobbMI");
+                page.Refresh();
+                Wait(() => ReferenceEquals(Native.Get(page, "_displayed"), Native.Get(page, "_pending")) &&
+                    rows.Children.Count == 2 && rows.Children.OfType<Grid>().All(slot => slot.Children[0] is GlassResourceProjectRow));
+                realized = rows.Children.OfType<Grid>().Select(slot => (GlassResourceProjectRow)slot.Children[0]).ToArray();
+                Native.Check(warningPlate.Visibility == Visibility.Visible &&
+                    RowMetadataText(realized[1]).Contains("兼容性待确认", StringComparison.Ordinal),
+                    "Invalidating cached project files did not restore the 「兼容性待确认」 state on Refresh().");
+
+                // Replacing cached files with a matching 1.20.1 + NeoForge release immediately clears 「兼容性待确认」 even when matching IDs stay the same.
+                var sodium1201Neo = Version("sodium-1201-neo"); sodium1201Neo.GameVersions = ["1.20.1"]; sodium1201Neo.ExactGameVersions = ["1.20.1"]; sodium1201Neo.ModLoaders = ModLoaders.NeoForge;
+                versionCache.Store(ResourceProjectKey.Get(ResourcePlatforms.Modrinth, "AANobbMI"), new List<ResourceVersion> { sodium1201Neo });
+                page.Refresh();
+                Wait(() => ReferenceEquals(Native.Get(page, "_displayed"), Native.Get(page, "_pending")) &&
+                    rows.Children.Count == 2 && rows.Children.OfType<Grid>().All(slot => slot.Children[0] is GlassResourceProjectRow));
+                filteredIds = ((ResourceFavorite[])Native.Get(page, "_filteredFavorites")!).Select(entry => entry.Identity.ProjectId).OrderBy(id => id, StringComparer.Ordinal).ToArray();
+                realized = rows.Children.OfType<Grid>().Select(slot => (GlassResourceProjectRow)slot.Children[0]).ToArray();
+                Native.Check(filteredIds.SequenceEqual(["AANobbMI", "NeoExact1"]) && warningPlate.Visibility == Visibility.Collapsed &&
+                    realized.All(row => !RowMetadataText(row).Contains("兼容性待确认", StringComparison.Ordinal)),
+                    "Updating cached project files did not clear the stale 「兼容性待确认」 notice without a store reload.");
+
+                // Restore 1.20.1 Fabric + 1.21.1 NeoForge and verify 1.21.1 + NeoForge exact matches.
+                versionCache.Store(ResourceProjectKey.Get(ResourcePlatforms.Modrinth, "AANobbMI"), new List<ResourceVersion> { sodium1201, sodium1211 });
+                page.Refresh();
+                Wait(() => ReferenceEquals(Native.Get(page, "_displayed"), Native.Get(page, "_pending")) &&
+                    rows.Children.Count == 1 && rows.Children.OfType<Grid>().All(slot => slot.Children[0] is GlassResourceProjectRow));
 
                 version.Text = "1.21.1";
+                window.UpdateLayout();
                 PickLoader(loader, ModLoaders.NeoForge);
                 apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Wait(() => ReferenceEquals(Native.Get(page, "_displayed"), Native.Get(page, "_pending")) &&
@@ -337,7 +398,7 @@ internal static partial class ModFavoriteChecks {
                 Native.Check(filteredIds.SequenceEqual(["AANobbMI", "FabSplit1"]) && warningPlate.Visibility == Visibility.Collapsed &&
                     realized.All(row => !RowMetadataText(row).Contains("兼容性待确认", StringComparison.Ordinal)),
                     "Verified 1.21.1 + NeoForge favorites did not match as exact pairs.");
-                Console.WriteLine("PASS combined version+loader favorites UI: exact pair filtering, 「兼容性待确认」 labeling and cached file verification.");
+                Console.WriteLine("PASS combined version+loader favorites UI: exact pair filtering, 「兼容性待确认」 labeling and live ProjectFilesCache invalidation.");
             } finally {
                 versionCache.InvalidateProject("AANobbMI");
             }

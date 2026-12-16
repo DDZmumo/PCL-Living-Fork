@@ -75,6 +75,7 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
     private Exception? _favoriteError;
     private ResourceFavorite[]? _filteredFavorites;
     private ResourceFavoriteCompatibilityState[]? _filteredFavoriteStates;
+    private long _filteredVersionCacheRevision = -1;
     private ResourceProject[]? _favoriteProjects;
     private string?[]? _favoriteCompatibilityNotices;
     private int _favoriteDisplayPage = -1;
@@ -346,10 +347,10 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
             _filter.Focus();
         };
         _version.AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler((_, _) => {
-            if (!_synchronizingChoices && !_version.IsDropDownOpen) UpdateLoaderVisibility();
+            if (!_synchronizingChoices && !_version.IsDropDownOpen) UpdateLoaderVisibility(present: true);
         }));
         _version.DropDownClosed += (_, _) => {
-            if (!_synchronizingChoices) UpdateLoaderVisibility();
+            if (!_synchronizingChoices) UpdateLoaderVisibility(present: true);
         };
         SizeChanged += (_, _) => { if (_filterOpen) MeasureFilter(); };
         Loaded += (_, _) => { FitPager(); Refresh(); ScheduleViewport(); };
@@ -499,7 +500,8 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
         var store = ResourceFavorites.Store;
         var list = store.Snapshot;
         Exception? error = store.LoadError ?? store.LastOperationError;
-        if (!force && ReferenceEquals(list, _favorites) && ReferenceEquals(error, _favoriteError)) return;
+        bool versionCacheChanged = _filteredFavorites is not null && _filteredVersionCacheRevision != ResourceVersion.ProjectFilesCache.Revision;
+        if (!force && !versionCacheChanged && ReferenceEquals(list, _favorites) && ReferenceEquals(error, _favoriteError)) return;
         _favorites = list;
         if (_selectedFavorites.Count > 0)
             _selectedFavorites.IntersectWith(list.Where(IsSelectableFavorite).Select(entry => entry.Identity));
@@ -524,6 +526,9 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
     {
         if (!_active) return;
         var entries = _favorites ?? Array.Empty<ResourceFavorite>();
+        long versionCacheRevision = ResourceVersion.ProjectFilesCache.Revision;
+        if (_filteredFavorites is not null && _filteredVersionCacheRevision != versionCacheRevision)
+            _filteredFavorites = null;
         if (_filteredFavorites is null)
         {
             var evaluated = entries
@@ -533,6 +538,7 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
                 .ToArray();
             _filteredFavorites = evaluated.Select(item => item.Entry).ToArray();
             _filteredFavoriteStates = evaluated.Select(item => item.State).ToArray();
+            _filteredVersionCacheRevision = versionCacheRevision;
             _favoriteDisplayPage = -1;
         }
         int pages = Math.Max(1, (_filteredFavorites.Length + _favoritesPerPage - 1) / _favoritesPerPage);
@@ -904,7 +910,7 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
         }
         UpdateLoaderVisibility();
         if (_loaderField.Visibility == Visibility.Visible) Select(_loader, loader);
-        else if (loader != ModLoaders.None && _favoriteFilter.Loader != ModLoaders.None)
+        else if (_favoriteFilter.Loader != ModLoaders.None)
         {
             _favoriteFilter = WithFavoriteLoader(_favoriteFilter, ModLoaders.None);
             _filteredFavorites = null;
@@ -947,12 +953,21 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
         }
     }
 
-    private void UpdateLoaderVisibility()
+    private void UpdateLoaderVisibility(bool present = false)
     {
         if (_synchronizingChoices) return;
         bool available = _category == ResourceTypes.Mod && GameVersion is { } value && (value.Contains('.') || value.Contains('w'));
         _loaderField.Visibility = VisibilityFor(available);
-        if (!available) _loader.SelectedIndex = 0;
+        if (!available)
+        {
+            _loader.SelectedIndex = 0;
+            if (_search is null && _favoriteFilter.Loader != ModLoaders.None)
+            {
+                _favoriteFilter = WithFavoriteLoader(_favoriteFilter, ModLoaders.None);
+                _filteredFavorites = null;
+                if (present) PresentFavorites();
+            }
+        }
     }
 
     private void SelectPageSize() => _pager.SelectSize(LauncherResourceBrowser.PageSize);
