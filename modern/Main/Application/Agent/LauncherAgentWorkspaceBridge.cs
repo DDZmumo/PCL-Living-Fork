@@ -12,6 +12,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using MeloongCore;
+using Newtonsoft.Json.Linq;
 using PCLCS;
 using PCLLF.Agent.Core.Bridges;
 using PCLLF.Agent.Core.Workspace;
@@ -153,7 +154,22 @@ internal sealed class LauncherAgentWorkspaceBridge : ILauncherWorkspaceBridge
         ModMinecraft.McInstance? instance = FindOwningInstance(targetPath);
         if (instance is null)
         {
+            if (TryFindUnloadedInstanceName(GetWorkspaceSnapshot(), targetPath, out string? unloadedName))
+            {
+                return Task.FromResult(LauncherRestorePointOutcome.Failed(
+                    unloadedName,
+                    "目标文件属于未加载的游戏实例，无法自动创建环境还原点。"));
+            }
+
             return Task.FromResult(LauncherRestorePointOutcome.NotApplicable());
+        }
+
+        IReadOnlyList<string> coveredKeys = GetCoveredEnvironmentHistoryKeys(instance, targetPath);
+        if (coveredKeys.Count == 0)
+        {
+            return Task.FromResult(LauncherRestorePointOutcome.Failed(
+                instance.Name,
+                "目标文件不在实例环境还原点的覆盖范围内，无法通过还原点自动回滚。"));
         }
 
         return Task.Run(() =>
@@ -161,11 +177,20 @@ internal sealed class LauncherAgentWorkspaceBridge : ILauncherWorkspaceBridge
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
+                bool targetExistedBeforeCapture = File.Exists(targetPath);
                 string? id = EnvironmentHistory.CaptureInstance(instance, reason, cancellationToken);
                 if (string.IsNullOrWhiteSpace(id))
                 {
                     Logger.Warn($"Agent 自动创建环境还原点未返回有效编号（实例：{instance.Name}）");
                     return LauncherRestorePointOutcome.Failed(instance.Name, "环境还原点未返回有效编号");
+                }
+
+                if (targetExistedBeforeCapture && !IsTargetRecordedInPoint(instance.PathVersion, id, coveredKeys))
+                {
+                    Logger.Warn($"Agent 创建的环境还原点 {id} 未收录目标文件（实例：{instance.Name}，路径：{targetPath}）");
+                    return LauncherRestorePointOutcome.Failed(
+                        instance.Name,
+                        "已创建环境还原点，但目标文件未被收录进还原点清单，无法通过还原点自动回滚。");
                 }
 
                 return LauncherRestorePointOutcome.Created(
@@ -219,16 +244,31 @@ internal sealed class LauncherAgentWorkspaceBridge : ILauncherWorkspaceBridge
             return ModMinecraft.McInstanceSelected ?? all.FirstOrDefault();
         }
 
+        string? normId = AgentWorkspaceGuard.TryNormalizePath(instanceId);
+        string? physId = normId is null ? null : AgentWorkspaceGuard.ResolvePhysicalPath(normId);
+
+        bool MatchesRoot(string? candidateRoot)
+        {
+            string? normRoot = AgentWorkspaceGuard.TryNormalizePath(candidateRoot);
+            if (normRoot is null || normId is null) return false;
+            if (string.Equals(normRoot, normId, StringComparison.OrdinalIgnoreCase)) return true;
+            string physRoot = AgentWorkspaceGuard.ResolvePhysicalPath(normRoot);
+            return string.Equals(physRoot, normId, StringComparison.OrdinalIgnoreCase)
+                || (physId is not null && (string.Equals(normRoot, physId, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(physRoot, physId, StringComparison.OrdinalIgnoreCase)));
+        }
+
         return all.FirstOrDefault(i =>
             string.Equals(i.Name, instanceId, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(i.PathVersion.TrimEnd('\\'), instanceId.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)
-            || string.Equals(i.PathIndie.TrimEnd('\\'), instanceId.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase));
+            || MatchesRoot(i.PathVersion)
+            || MatchesRoot(i.PathIndie));
     }
 
     internal static ModMinecraft.McInstance? FindOwningInstance(string fullPath)
     {
         string? normalized = AgentWorkspaceGuard.TryNormalizePath(fullPath);
         if (normalized is null) return null;
+        string physical = AgentWorkspaceGuard.ResolvePhysicalPath(normalized);
 
         ModMinecraft.McInstance? best = null;
         int bestLen = -1;
@@ -239,14 +279,176 @@ internal sealed class LauncherAgentWorkspaceBridge : ILauncherWorkspaceBridge
             {
                 string? normRoot = AgentWorkspaceGuard.TryNormalizePath(root);
                 if (normRoot is null) continue;
-                if (AgentWorkspaceGuard.IsPathWithinRoot(normalized, normRoot) && normRoot.Length > bestLen)
+                string physRoot = AgentWorkspaceGuard.ResolvePhysicalPath(normRoot);
+
+                if ((AgentWorkspaceGuard.IsPathWithinRoot(normalized, normRoot)
+                        || AgentWorkspaceGuard.IsPathWithinRoot(physical, normRoot))
+                    && normRoot.Length > bestLen)
                 {
                     best = inst;
                     bestLen = normRoot.Length;
+                }
+
+                if (!string.Equals(physRoot, normRoot, StringComparison.OrdinalIgnoreCase)
+                    && (AgentWorkspaceGuard.IsPathWithinRoot(normalized, physRoot)
+                        || AgentWorkspaceGuard.IsPathWithinRoot(physical, physRoot))
+                    && physRoot.Length > bestLen)
+                {
+                    best = inst;
+                    bestLen = physRoot.Length;
                 }
             }
         }
 
         return best;
+    }
+
+    internal static IReadOnlyList<string> GetCoveredEnvironmentHistoryKeys(
+        ModMinecraft.McInstance instance,
+        string targetPath)
+    {
+        var keys = new List<string>(2);
+        string? normalizedTarget = AgentWorkspaceGuard.TryNormalizePath(targetPath);
+        if (normalizedTarget is null) return keys;
+        string physicalTarget = AgentWorkspaceGuard.ResolvePhysicalPath(normalizedTarget);
+
+        // 1. Game-directory files covered by EnvironmentHistoryRules ("g/<relative>")
+        if (TryGetRelativePathUnderRoot(normalizedTarget, physicalTarget, instance.PathIndie, out string? gameRelative)
+            && EnvironmentHistoryRules.IsGameFile(gameRelative!))
+        {
+            keys.Add("g/" + gameRelative);
+        }
+
+        // 2. Version-directory metadata files covered by EnvironmentHistory ("v/<relative>")
+        if (TryGetRelativePathUnderRoot(normalizedTarget, physicalTarget, instance.PathVersion, out string? versionRelative))
+        {
+            bool isTopLevelMetadata = !versionRelative!.Contains('/')
+                && (versionRelative.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
+                    || versionRelative.EndsWith(".jar", StringComparison.OrdinalIgnoreCase));
+            bool isPclMetadata = string.Equals(versionRelative, "PCL/Setup.ini", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(versionRelative, "PCL/config.json", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(versionRelative, "PCL/ModpackOrigin.json", StringComparison.OrdinalIgnoreCase);
+
+            if (isTopLevelMetadata || isPclMetadata)
+            {
+                keys.Add("v/" + versionRelative);
+            }
+        }
+
+        return keys;
+    }
+
+    private static bool IsTargetRecordedInPoint(
+        string versionFolder,
+        string pointId,
+        IReadOnlyList<string> coveredKeys)
+    {
+        List<JObject> points = EnvironmentHistory.Points(versionFolder);
+        JObject? point = points.FirstOrDefault(p => string.Equals(p["id"]?.ToString(), pointId, StringComparison.Ordinal));
+        if (point?["files"] is not JObject files)
+        {
+            return false;
+        }
+
+        foreach (JProperty prop in files.Properties())
+        {
+            foreach (string key in coveredKeys)
+            {
+                if (string.Equals(prop.Name, key, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static bool TryGetRelativePathUnderRoot(
+        string normalizedTarget,
+        string physicalTarget,
+        string? rawRoot,
+        out string? relative)
+    {
+        relative = null;
+        string? normRoot = AgentWorkspaceGuard.TryNormalizePath(rawRoot);
+        if (normRoot is null) return false;
+
+        string physRoot = AgentWorkspaceGuard.ResolvePhysicalPath(normRoot);
+        string? matchedCandidate = null;
+        string? matchedRoot = null;
+
+        if (AgentWorkspaceGuard.IsPathWithinRoot(physicalTarget, physRoot))
+        {
+            matchedCandidate = physicalTarget;
+            matchedRoot = physRoot;
+        }
+        else if (AgentWorkspaceGuard.IsPathWithinRoot(normalizedTarget, normRoot))
+        {
+            matchedCandidate = normalizedTarget;
+            matchedRoot = normRoot;
+        }
+        else if (AgentWorkspaceGuard.IsPathWithinRoot(physicalTarget, normRoot))
+        {
+            matchedCandidate = physicalTarget;
+            matchedRoot = normRoot;
+        }
+        else if (AgentWorkspaceGuard.IsPathWithinRoot(normalizedTarget, physRoot))
+        {
+            matchedCandidate = normalizedTarget;
+            matchedRoot = physRoot;
+        }
+
+        if (matchedCandidate is null || matchedRoot is null) return false;
+        if (string.Equals(matchedCandidate, matchedRoot, StringComparison.OrdinalIgnoreCase)) return false;
+
+        string rel = Path.GetRelativePath(matchedRoot, matchedCandidate).Replace('\\', '/').TrimStart('/');
+        if (string.IsNullOrWhiteSpace(rel) || rel == "." || rel == ".." || rel.StartsWith("../", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        relative = rel;
+        return true;
+    }
+
+    private static bool TryFindUnloadedInstanceName(
+        AgentWorkspaceSnapshot snapshot,
+        string targetPath,
+        out string? instanceName)
+    {
+        instanceName = null;
+        string? normalizedTarget = AgentWorkspaceGuard.TryNormalizePath(targetPath);
+        if (normalizedTarget is null) return false;
+        string physicalTarget = AgentWorkspaceGuard.ResolvePhysicalPath(normalizedTarget);
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        IEnumerable<string?> gameRoots = snapshot.Roots
+            .Where(r => r.Kind != AgentWorkspaceRootKind.LauncherBase)
+            .Select(r => (string?)r.Path)
+            .Prepend(snapshot.SelectedGameDirectory);
+
+        foreach (string? rawRoot in gameRoots)
+        {
+            string? normRoot = AgentWorkspaceGuard.TryNormalizePath(rawRoot);
+            if (normRoot is null || !seen.Add(normRoot)) continue;
+
+            foreach (string containerName in new[] { "versions", "instances" })
+            {
+                string container = Path.Combine(normRoot, containerName);
+                if (TryGetRelativePathUnderRoot(normalizedTarget, physicalTarget, container, out string? rel))
+                {
+                    int sep = rel!.IndexOf('/');
+                    string leaf = sep >= 0 ? rel[..sep] : rel;
+                    if (!string.IsNullOrWhiteSpace(leaf) && leaf is not "." and not "..")
+                    {
+                        instanceName = leaf;
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
     }
 }

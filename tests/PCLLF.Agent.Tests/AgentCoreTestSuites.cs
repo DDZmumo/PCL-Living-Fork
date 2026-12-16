@@ -365,6 +365,224 @@ internal static partial class AgentCoreTestSuites
             Assert.Contains("\"ok\":true", await nonInstTools.EditFileAsync(nonInstanceFile, "alpha", "beta", "Non-instance edit"), "Non-instance edit should succeed without RP");
             Assert.Equal(1, nonInstPrompts, "Non-instance edit should only prompt once");
             fakeWorkspace.FailRestorePoint = false;
+
+            // Default ILauncherWorkspaceBridge fail-closed write lock & inactive-instance restore-point fallback
+            string inactiveInstDir = Path.Combine(gameDir, "versions", "Pack2");
+            string inactiveConfigDir = Path.Combine(inactiveInstDir, "config");
+            Directory.CreateDirectory(inactiveConfigDir);
+            string inactiveFile = Path.Combine(inactiveConfigDir, "inactive.toml");
+            await File.WriteAllTextAsync(inactiveFile, "enabled=true\n");
+
+            ILauncherWorkspaceBridge legacyBridge = new LegacyWorkspaceBridge(pclDir, gameDir, instDir, "Pack1");
+            Assert.False(legacyBridge.TryAcquireInstanceWriteLock(cfgFile, "legacy active", out IDisposable? legacyActiveLease, out string? legacyActiveLocked),
+                "Default TryAcquireInstanceWriteLock must fail closed for active instance");
+            Assert.True(legacyActiveLease is null && legacyActiveLocked == "Pack1", "Default lock denial should report active instance name with null lease");
+            Assert.False(legacyBridge.TryAcquireInstanceWriteLock(inactiveFile, "legacy inactive", out IDisposable? legacyInactiveLease, out string? legacyInactiveLocked),
+                "Default TryAcquireInstanceWriteLock must fail closed for inactive instance");
+            Assert.True(legacyInactiveLease is null && legacyInactiveLocked == "Pack2", "Default lock denial should report inactive instance name");
+            Assert.False(legacyBridge.TryAcquireInstanceWriteLock(Path.Combine(gameDir, "options.txt"), "legacy game root", out IDisposable? legacySharedLease, out string? legacySharedLocked),
+                "Default TryAcquireInstanceWriteLock must fail closed inside registered game root");
+            Assert.True(legacySharedLease is null && !string.IsNullOrWhiteSpace(legacySharedLocked), "Default lock denial should report game root ownership");
+            Assert.True(legacyBridge.TryAcquireInstanceWriteLock(nonInstanceFile, "legacy non-instance", out IDisposable? legacyNonInstLease, out string? legacyNonInstLocked),
+                "Default TryAcquireInstanceWriteLock should still allow non-instance launcher files");
+            Assert.True(legacyNonInstLease is null && legacyNonInstLocked is null, "Non-instance lock should succeed without lease");
+
+            LauncherRestorePointOutcome inactiveRpOutcome = await legacyBridge.EnsureRestorePointDetailedAsync(inactiveFile, "inactive edit");
+            Assert.Equal(LauncherRestorePointStatus.Failed, inactiveRpOutcome.Status, "Inactive instance edit must not silently return NotApplicable when legacy RP returns null");
+            Assert.Equal("Pack2", inactiveRpOutcome.InstanceName, "Inactive instance failure should report owning instance name");
+            LauncherRestorePointOutcome nonInstRpOutcome = await legacyBridge.EnsureRestorePointDetailedAsync(nonInstanceFile, "non-instance edit");
+            Assert.Equal(LauncherRestorePointStatus.NotApplicable, nonInstRpOutcome.Status, "Non-instance file should still report NotApplicable");
+
+            int inactivePrompts = 0;
+            var inactiveGate = new SessionScopedApprovalGate((req, _) =>
+            {
+                inactivePrompts++;
+                return Task.FromResult(req.ForcePrompt
+                    ? new AgentApprovalDecision(AgentApprovalOutcome.Denied, "No restore point for inactive instance")
+                    : new AgentApprovalDecision(AgentApprovalOutcome.ApprovedOnce));
+            });
+            var inactiveTools = new WorkspaceFileTools(guard, fakeWorkspace, inactiveGate);
+            Assert.Contains("\"ok\":false", await inactiveTools.EditFileAsync(inactiveFile, "enabled=true", "enabled=false", "Inactive edit"),
+                "Inactive instance without restore point must require ForcePrompt and block when denied");
+            Assert.Equal("enabled=true\n", await File.ReadAllTextAsync(inactiveFile), "Inactive instance file must remain unchanged when RP override is denied");
+            Assert.Equal(2, inactivePrompts, "Inactive instance edit without RP must trigger explicit ForcePrompt");
+
+            // Post-check / pre-commit concurrent modification detection & safe rollback on fs_edit, fs_write, fs_delete
+            static void SetBeforeCommitHook(WorkspaceFileTools target, Action<string>? hook)
+            {
+                var prop = typeof(WorkspaceFileTools).GetProperty(
+                    "BeforeDiskCommitForTesting",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                Assert.True(prop is not null, "BeforeDiskCommitForTesting hook should exist");
+                prop!.SetValue(target, hook);
+            }
+
+            string raceEditFile = Path.Combine(configDir, "race-edit.toml");
+            await File.WriteAllTextAsync(raceEditFile, "quality=fancy\nmaxFps=120\n");
+            int raceEditPrompts = 0;
+            int raceEditHookHits = 0;
+            var raceEditDenyGate = new SessionScopedApprovalGate((req, _) =>
+            {
+                raceEditPrompts++;
+                if (raceEditPrompts == 1) return Task.FromResult(new AgentApprovalDecision(AgentApprovalOutcome.ApprovedOnce));
+                Assert.True(req.ForcePrompt, "Late concurrent modification before File.Replace must trigger ForcePrompt");
+                return Task.FromResult(new AgentApprovalDecision(AgentApprovalOutcome.Denied, "Keep external save B"));
+            });
+            var raceEditDenyTools = new WorkspaceFileTools(guard, fakeWorkspace, raceEditDenyGate);
+            SetBeforeCommitHook(raceEditDenyTools, target =>
+            {
+                if (raceEditHookHits++ == 0) File.WriteAllText(target, "quality=fancy\nmaxFps=240\n");
+            });
+            Assert.Contains("\"ok\":false", await raceEditDenyTools.EditFileAsync(raceEditFile, "quality=fancy", "quality=fast", "Late race edit deny"),
+                "Denied late concurrent edit must abort");
+            Assert.Equal(2, raceEditPrompts, "Late concurrent edit must re-prompt user");
+            Assert.Equal("quality=fancy\nmaxFps=240\n", await File.ReadAllTextAsync(raceEditFile),
+                "External save B written right before File.Replace must be restored intact");
+
+            int raceEditApprovePrompts = 0;
+            int raceEditApproveHookHits = 0;
+            await File.WriteAllTextAsync(raceEditFile, "quality=fancy\nmaxFps=120\n");
+            var raceEditApproveGate = new SessionScopedApprovalGate((req, _) =>
+            {
+                raceEditApprovePrompts++;
+                if (raceEditApprovePrompts == 2) Assert.True(req.ForcePrompt, "Late race reconfirmation must set ForcePrompt");
+                return Task.FromResult(new AgentApprovalDecision(AgentApprovalOutcome.ApprovedOnce));
+            });
+            var raceEditApproveTools = new WorkspaceFileTools(guard, fakeWorkspace, raceEditApproveGate);
+            SetBeforeCommitHook(raceEditApproveTools, target =>
+            {
+                if (raceEditApproveHookHits++ == 0) File.WriteAllText(target, "quality=fancy\nmaxFps=240\n");
+            });
+            Assert.Contains("\"ok\":true", await raceEditApproveTools.EditFileAsync(raceEditFile, "quality=fancy", "quality=fast", "Late race edit merge"),
+                "Approved late concurrent edit should succeed on merged latest content");
+            Assert.Equal(2, raceEditApprovePrompts, "Late concurrent edit merge must prompt twice");
+            string raceMerged = await File.ReadAllTextAsync(raceEditFile);
+            Assert.True(raceMerged.Contains("quality=fast", StringComparison.Ordinal) && raceMerged.Contains("maxFps=240", StringComparison.Ordinal),
+                "Merged late concurrent edit must preserve external save B alongside applied edit");
+
+            string raceWriteFile = Path.Combine(configDir, "race-write.toml");
+            await File.WriteAllTextAsync(raceWriteFile, "v1");
+            int raceWritePrompts = 0;
+            int raceWriteHookHits = 0;
+            var raceWriteGate = new SessionScopedApprovalGate((req, _) =>
+            {
+                raceWritePrompts++;
+                if (raceWritePrompts == 1) return Task.FromResult(new AgentApprovalDecision(AgentApprovalOutcome.ApprovedOnce));
+                Assert.True(req.ForcePrompt, "Late concurrent write overwrite must trigger ForcePrompt");
+                return Task.FromResult(new AgentApprovalDecision(AgentApprovalOutcome.Denied, "Keep external save"));
+            });
+            var raceWriteTools = new WorkspaceFileTools(guard, fakeWorkspace, raceWriteGate);
+            SetBeforeCommitHook(raceWriteTools, target =>
+            {
+                if (raceWriteHookHits++ == 0) File.WriteAllText(target, "external-write-B");
+            });
+            Assert.Contains("\"ok\":false", await raceWriteTools.WriteFileAsync(raceWriteFile, "agent-overwrite", "Late race write"),
+                "Denied late concurrent write must abort");
+            Assert.Equal(2, raceWritePrompts, "Late concurrent write must prompt twice");
+            Assert.Equal("external-write-B", await File.ReadAllTextAsync(raceWriteFile),
+                "External save B written right before WriteFile File.Replace must be restored intact");
+
+            string raceCreateFile = Path.Combine(configDir, "race-create.toml");
+            int raceCreatePrompts = 0;
+            int raceCreateHookHits = 0;
+            var raceCreateGate = new SessionScopedApprovalGate((req, _) =>
+            {
+                raceCreatePrompts++;
+                if (raceCreatePrompts == 1) return Task.FromResult(new AgentApprovalDecision(AgentApprovalOutcome.ApprovedOnce));
+                Assert.True(req.ForcePrompt, "Concurrent file creation race must trigger ForcePrompt");
+                return Task.FromResult(new AgentApprovalDecision(AgentApprovalOutcome.Denied, "Keep concurrently created file"));
+            });
+            var raceCreateTools = new WorkspaceFileTools(guard, fakeWorkspace, raceCreateGate);
+            SetBeforeCommitHook(raceCreateTools, target =>
+            {
+                if (raceCreateHookHits++ == 0) File.WriteAllText(target, "created-externally");
+            });
+            Assert.Contains("\"ok\":false", await raceCreateTools.WriteFileAsync(raceCreateFile, "agent-new", "Late race create"),
+                "Denied concurrent create race must abort");
+            Assert.Equal(2, raceCreatePrompts, "Concurrent create race must prompt twice");
+            Assert.Equal("created-externally", await File.ReadAllTextAsync(raceCreateFile),
+                "Concurrently created file must not be overwritten");
+
+            string raceDeleteFile = Path.Combine(configDir, "race-delete.toml");
+            await File.WriteAllTextAsync(raceDeleteFile, "delete-v1");
+            int raceDeletePrompts = 0;
+            int raceDeleteHookHits = 0;
+            var raceDeleteGate = new SessionScopedApprovalGate((req, _) =>
+            {
+                raceDeletePrompts++;
+                if (raceDeletePrompts == 1) return Task.FromResult(new AgentApprovalDecision(AgentApprovalOutcome.ApprovedOnce));
+                Assert.True(req.ForcePrompt, "Late concurrent change before DeleteFile must trigger ForcePrompt");
+                return Task.FromResult(new AgentApprovalDecision(AgentApprovalOutcome.Denied, "Keep modified file"));
+            });
+            var raceDeleteTools = new WorkspaceFileTools(guard, fakeWorkspace, raceDeleteGate);
+            SetBeforeCommitHook(raceDeleteTools, target =>
+            {
+                if (raceDeleteHookHits++ == 0) File.WriteAllText(target, "delete-external-v2");
+            });
+            Assert.Contains("\"ok\":false", await raceDeleteTools.DeleteFileAsync(raceDeleteFile, "Late race delete"),
+                "Denied late concurrent delete must preserve file");
+            Assert.Equal(2, raceDeletePrompts, "Late concurrent delete must prompt twice");
+            Assert.Equal("delete-external-v2", await File.ReadAllTextAsync(raceDeleteFile),
+                "Modified file must remain on disk when locked delete detects hash change");
+
+            // Locked external write handle during DeleteFile must fail closed / re-prompt rather than deleting
+            int openHandleDeletePrompts = 0;
+            var openHandleDeleteGate = new SessionScopedApprovalGate((req, _) =>
+            {
+                openHandleDeletePrompts++;
+                if (openHandleDeletePrompts == 1) return Task.FromResult(new AgentApprovalDecision(AgentApprovalOutcome.ApprovedOnce));
+                Assert.True(req.ForcePrompt, "Sharing conflict during DeleteFile must trigger ForcePrompt");
+                return Task.FromResult(new AgentApprovalDecision(AgentApprovalOutcome.Denied, "External writer active"));
+            });
+            var openHandleDeleteTools = new WorkspaceFileTools(guard, fakeWorkspace, openHandleDeleteGate);
+            using (new FileStream(raceDeleteFile, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite))
+            {
+                Assert.Contains("\"ok\":false", await openHandleDeleteTools.DeleteFileAsync(raceDeleteFile, "Delete while external writer open"),
+                    "DeleteFile must not delete while an external process holds a writable handle");
+            }
+            Assert.True(File.Exists(raceDeleteFile) && openHandleDeletePrompts == 2,
+                "File open by external writer must remain intact and require reconfirmation");
+
+            // NTFS metadata & Alternate Data Stream preservation via File.Replace
+            if (OperatingSystem.IsWindows())
+            {
+                string metaFile = Path.Combine(pclDir, "preserve-meta.txt");
+                await File.WriteAllTextAsync(metaFile, "mode=old\n");
+                DateTime originalCreatedUtc = new(2024, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+                File.SetCreationTimeUtc(metaFile, originalCreatedUtc);
+                string adsPath = metaFile + ":pcl_test_stream";
+                await File.WriteAllTextAsync(adsPath, "keep-ads-data");
+
+                Assert.Contains("\"ok\":true", await tools.EditFileAsync(metaFile, "mode=old", "mode=edited", "Preserve ADS on edit"),
+                    "EditFile should succeed on file with ADS");
+                Assert.Equal("keep-ads-data", await File.ReadAllTextAsync(adsPath), "EditFile must preserve NTFS alternate data streams");
+                Assert.Equal(originalCreatedUtc, File.GetCreationTimeUtc(metaFile), "EditFile must preserve file creation timestamp");
+
+                Assert.Contains("\"ok\":true", await tools.WriteFileAsync(metaFile, "mode=overwritten\n", "Preserve ADS on overwrite"),
+                    "WriteFile overwrite should succeed on file with ADS");
+                Assert.Equal("keep-ads-data", await File.ReadAllTextAsync(adsPath), "WriteFile overwrite must preserve NTFS alternate data streams");
+                Assert.Equal(originalCreatedUtc, File.GetCreationTimeUtc(metaFile), "WriteFile overwrite must preserve file creation timestamp");
+            }
+
+            // Large target memory safety: fs_edit rejects oversized targets; fs_write/fs_delete stream hashes in O(1) memory
+            string largeFile = Path.Combine(pclDir, "large-target.bin");
+            using (var fs = new FileStream(largeFile, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                fs.SetLength(17L * 1024 * 1024);
+            }
+            string largeEditRes = await tools.EditFileAsync(largeFile, "needle", "replacement", "Edit oversized target");
+            Assert.Contains("\"ok\":false", largeEditRes, "EditFile must reject oversized targets before loading into memory");
+            Assert.Contains("too large", largeEditRes, "Oversized edit error should explain size limit");
+            Assert.Contains("\"ok\":true", await tools.WriteFileAsync(largeFile, "replaced-small", "Overwrite large target"),
+                "WriteFile should hash large existing targets via streaming without OOM");
+            Assert.Equal("replaced-small", await File.ReadAllTextAsync(largeFile), "WriteFile should replace large target content");
+            using (var fs = new FileStream(largeFile, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                fs.SetLength(17L * 1024 * 1024);
+            }
+            Assert.Contains("\"ok\":true", await tools.DeleteFileAsync(largeFile, "Delete large target"),
+                "DeleteFile should stream-hash and delete large target without OOM");
+            Assert.False(File.Exists(largeFile), "Large target should be deleted");
         }
         finally
         {
@@ -895,8 +1113,26 @@ internal static partial class AgentCoreTestSuites
         catch { }
     }
 
+    private sealed class LegacyWorkspaceBridge(string pclDir, string gameDir, string? instDir, string? instName) : ILauncherWorkspaceBridge
+    {
+        public AgentWorkspaceSnapshot GetWorkspaceSnapshot() =>
+            AgentWorkspaceGuard.BuildSnapshot(pclDir, $"Game>{gameDir}", gameDir, activeInstanceDirectory: instDir, activeInstanceName: instName);
+
+        public bool IsPathInLockedInstance(string fullPath, out string? instanceName)
+        {
+            instanceName = null;
+            return false;
+        }
+
+        public Task<LauncherRestorePointInfo?> EnsureRestorePointAsync(string targetPath, string reason, CancellationToken cancellationToken = default) =>
+            Task.FromResult<LauncherRestorePointInfo?>(null);
+    }
+
     private sealed class FakeWorkspaceBridge(string pclDir, string gameDir, string? instDir, string? instName) : ILauncherWorkspaceBridge
     {
+        private readonly object _lockGate = new();
+        private readonly HashSet<string> _heldLocks = new(StringComparer.OrdinalIgnoreCase);
+
         public string? LockedInstance { get; set; }
         public bool FailRestorePoint { get; set; }
         public bool CancelRestorePoint { get; set; }
@@ -911,6 +1147,18 @@ internal static partial class AgentCoreTestSuites
 
         public bool IsPathInLockedInstance(string fullPath, out string? instanceName)
         {
+            if (TryResolveInstanceKey(fullPath, out string? key, out string? name))
+            {
+                lock (_lockGate)
+                {
+                    if (_heldLocks.Contains(key!))
+                    {
+                        instanceName = name;
+                        return true;
+                    }
+                }
+            }
+
             if (LockedInstance is not null && instDir is not null && AgentWorkspaceGuard.IsPathWithinRoot(fullPath, instDir))
             {
                 instanceName = LockedInstance;
@@ -919,6 +1167,93 @@ internal static partial class AgentCoreTestSuites
 
             instanceName = null;
             return false;
+        }
+
+        public bool TryAcquireInstanceWriteLock(string fullPath, string reason, out IDisposable? lease, out string? lockedInstanceName)
+        {
+            lease = null;
+            if (IsPathInLockedInstance(fullPath, out lockedInstanceName))
+            {
+                return false;
+            }
+
+            if (!TryResolveInstanceKey(fullPath, out string? key, out string? name))
+            {
+                lockedInstanceName = null;
+                return true;
+            }
+
+            lock (_lockGate)
+            {
+                if (!_heldLocks.Add(key!))
+                {
+                    lockedInstanceName = name;
+                    return false;
+                }
+            }
+
+            lease = new HeldLockLease(this, key!);
+            lockedInstanceName = null;
+            return true;
+        }
+
+        private bool TryResolveInstanceKey(string fullPath, out string? key, out string? name)
+        {
+            string? norm = AgentWorkspaceGuard.TryNormalizePath(fullPath);
+            if (norm is null)
+            {
+                key = null;
+                name = null;
+                return false;
+            }
+
+            if (instDir is not null)
+            {
+                string? normInst = AgentWorkspaceGuard.TryNormalizePath(instDir);
+                if (normInst is not null && AgentWorkspaceGuard.IsPathWithinRoot(norm, normInst))
+                {
+                    key = normInst;
+                    name = instName ?? Path.GetFileName(normInst);
+                    return true;
+                }
+            }
+
+            string? normGame = AgentWorkspaceGuard.TryNormalizePath(gameDir);
+            string? normPcl = AgentWorkspaceGuard.TryNormalizePath(pclDir);
+            if (normGame is not null && !string.Equals(normGame, normPcl, StringComparison.OrdinalIgnoreCase))
+            {
+                string versionsDir = Path.Combine(normGame, "versions");
+                if (AgentWorkspaceGuard.IsPathWithinRoot(norm, versionsDir)
+                    && !string.Equals(norm, versionsDir, StringComparison.OrdinalIgnoreCase))
+                {
+                    string rel = Path.GetRelativePath(versionsDir, norm);
+                    int sep = rel.IndexOfAny([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar]);
+                    string child = sep >= 0 ? rel[..sep] : rel;
+                    if (!string.IsNullOrWhiteSpace(child) && child is not "." and not "..")
+                    {
+                        key = Path.Combine(versionsDir, child);
+                        name = child;
+                        return true;
+                    }
+                }
+            }
+
+            key = null;
+            name = null;
+            return false;
+        }
+
+        private sealed class HeldLockLease(FakeWorkspaceBridge owner, string key) : IDisposable
+        {
+            private int _disposed;
+            public void Dispose()
+            {
+                if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+                lock (owner._lockGate)
+                {
+                    owner._heldLocks.Remove(key);
+                }
+            }
         }
 
         public Task<LauncherRestorePointInfo?> EnsureRestorePointAsync(string targetPath, string reason, CancellationToken cancellationToken = default)

@@ -1,5 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
+using System.Buffers.Binary;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Microsoft.Win32.SafeHandles;
 using PCL;
+using PCLLF.Agent.Core.Bridges;
 using PCLLF.Agent.Core.Runtime;
 using PCLLF.Agent.Core.Web;
 
@@ -95,6 +102,30 @@ internal static class AgentPrivacyChecks
 
         // #112: Model & Search API keys must be stored with Windows CurrentUser DPAPI, auto-migrate legacy keys,
         // preserve other settings if unreadable, and never re-read old values after explicit clearing.
+        static void AssertCurrentUserDpapiProtected(string json, string propertyName, string expectedPlaintext, string expectedPurpose)
+        {
+            using var doc = JsonDocument.Parse(json);
+            string? raw = doc.RootElement.GetProperty(propertyName).GetString();
+            Native.Check(!string.IsNullOrEmpty(raw) && raw.StartsWith(LauncherAgentConfigStore.SecretDpapiPrefix, StringComparison.Ordinal),
+                $"{propertyName} did not carry the CurrentUser DPAPI prefix.");
+            byte[] protectedBytes = Convert.FromBase64String(raw![LauncherAgentConfigStore.SecretDpapiPrefix.Length..]);
+            byte[] plainUtf8 = Encoding.UTF8.GetBytes(expectedPlaintext);
+            Native.Check(protectedBytes.AsSpan().IndexOf(plainUtf8) < 0,
+                $"{propertyName} raw DPAPI payload must not contain plaintext UTF-8 bytes.");
+            byte[] entropy = Encoding.UTF8.GetBytes(expectedPurpose);
+            byte[] recovered = ProtectedData.Unprotect(protectedBytes, entropy, DataProtectionScope.CurrentUser);
+            Native.Check(Encoding.UTF8.GetString(recovered) == expectedPlaintext,
+                $"{propertyName} did not decrypt with Windows CurrentUser DPAPI and expected entropy.");
+            bool nullEntropyRejected = false;
+            try { ProtectedData.Unprotect(protectedBytes, null, DataProtectionScope.CurrentUser); }
+            catch (CryptographicException) { nullEntropyRejected = true; }
+            Native.Check(nullEntropyRejected, $"{propertyName} unexpectedly decrypted without purpose entropy.");
+            bool wrongEntropyRejected = false;
+            try { ProtectedData.Unprotect(protectedBytes, Encoding.UTF8.GetBytes("wrong-purpose"), DataProtectionScope.CurrentUser); }
+            catch (CryptographicException) { wrongEntropyRejected = true; }
+            Native.Check(wrongEntropyRejected, $"{propertyName} unexpectedly decrypted with wrong purpose entropy.");
+        }
+
         string cfgPath = Path.Combine(environment.Root, "agent-config-dpapi.json");
         var dpapiCfg = saved with { ModelId = "deepseek-chat", ApiKey = "placeholder-model-key", WebSearchApiKey = "placeholder-search-key" };
         LauncherAgentConfigStore.SaveToFile(cfgPath, dpapiCfg);
@@ -102,6 +133,8 @@ internal static class AgentPrivacyChecks
         Native.Check(!cfgJson.Contains("placeholder-model-key") && !cfgJson.Contains("placeholder-search-key") &&
             cfgJson.Contains(LauncherAgentConfigStore.SecretDpapiPrefix, StringComparison.Ordinal),
             "Agent API keys were not stored with CurrentUser DPAPI protection.");
+        AssertCurrentUserDpapiProtected(cfgJson, "EncryptedApiKey", "placeholder-model-key", "PCL-Living-Fork-Agent-ModelKey-v1");
+        AssertCurrentUserDpapiProtected(cfgJson, "EncryptedWebSearchApiKey", "placeholder-search-key", "PCL-Living-Fork-Agent-SearchKey-v1");
         var loadedDpapi = LauncherAgentConfigStore.LoadFromFile(cfgPath, migrate: true);
         Native.Check(loadedDpapi.ApiKey == "placeholder-model-key" && loadedDpapi.WebSearchApiKey == "placeholder-search-key" &&
             !loadedDpapi.ModelKeyNeedsReentry && !loadedDpapi.SearchKeyNeedsReentry,
@@ -126,8 +159,11 @@ internal static class AgentPrivacyChecks
         Native.Check(migratedCfg.Enabled && migratedCfg.ModelId == "legacy-model-id" &&
             migratedCfg.ApiKey == "legacy-model-secret" && migratedCfg.WebSearchApiKey == "legacy-search-secret" &&
             afterMigrateJson.Contains(LauncherAgentConfigStore.SecretDpapiPrefix, StringComparison.Ordinal) &&
-            !afterMigrateJson.Contains(legacyModelCipher, StringComparison.Ordinal),
+            !afterMigrateJson.Contains(legacyModelCipher, StringComparison.Ordinal) &&
+            !afterMigrateJson.Contains(legacySearchCipher, StringComparison.Ordinal),
             "Legacy Agent API keys did not auto-migrate to CurrentUser DPAPI.");
+        AssertCurrentUserDpapiProtected(afterMigrateJson, "EncryptedApiKey", "legacy-model-secret", "PCL-Living-Fork-Agent-ModelKey-v1");
+        AssertCurrentUserDpapiProtected(afterMigrateJson, "EncryptedWebSearchApiKey", "legacy-search-secret", "PCL-Living-Fork-Agent-SearchKey-v1");
 
         // Unreadable DPAPI key flags re-entry without wiping other settings or losing sibling unreadable raw values on unrelated saves.
         string badDpapiJson = """
@@ -235,8 +271,155 @@ internal static class AgentPrivacyChecks
                 "Cross-origin confirmation failure must fail closed without sending credentials.");
         }
 
+        // #114: Default UI cross-origin confirmation path (no injected callback) must fail closed without a modal host.
+        {
+            Native.Check(!AgentUi.HasModalHost, "agent-privacy fixture should run without an active modal host.");
+            int postCount = 0, persistCount = 0;
+            using var handler = new DelegatingMockHandler(req =>
+            {
+                if (req.Method == System.Net.Http.HttpMethod.Post) postCount++;
+                var resp = new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK)
+                {
+                    Content = new System.Net.Http.StringContent("""{"meta":{"serverName":"MockSite"}}""")
+                };
+                if (req.RequestUri?.AbsoluteUri == "https://auth.example.invalid/api/yggdrasil")
+                    resp.Headers.Add("X-Authlib-Injector-API-Location", "https://other.example.invalid/api/yggdrasil");
+                return resp;
+            });
+            using var client = new System.Net.Http.HttpClient(handler);
+            var bridge = new LauncherAgentAccountBridge(
+                promptSkinSiteCredentials: (_, _) => ("tester", "fixture-pass"),
+                skinSiteHttpClient: client,
+                persistSkinSiteAccount: (_, _, _, _, _) => persistCount++);
+            var defaultTask = bridge.ManageSkinSiteAsync("signin", "MockSite", "https://auth.example.invalid/api/yggdrasil");
+            VisualAssetChecks.Pump(() => defaultTask.IsCompleted, "default cross-origin confirmation");
+            var res = defaultTask.GetAwaiter().GetResult();
+            Native.Check(!res.Success && postCount == 0 && persistCount == 0,
+                "Default cross-origin confirmation path must fail closed without modal host.");
+        }
+
+        // Workspace bridge: junction/symlink physical path matching & EnvironmentHistory coverage enforcement.
+        CheckWorkspaceBridgeSafeguards(environment);
+
         environment.AssertNoForbiddenIo();
     }
+
+    private static void CheckWorkspaceBridgeSafeguards(FixtureEnvironment environment)
+    {
+        var selectedSlot = Native.State(typeof(ModMinecraft), "_McInstanceSelected");
+        var priorSelected = selectedSlot.GetValue(null);
+        var historyRootProp = Native.Property(Native.Type("PCL.EnvironmentHistory"), "TestRoot");
+        var priorHistoryRoot = historyRootProp.GetValue(null);
+        string wsRoot = Path.Combine(environment.Data, "agent-ws-safeguards");
+        string realBase = Path.Combine(wsRoot, "real");
+        string linkBase = Path.Combine(wsRoot, "link");
+        Directory.CreateDirectory(realBase);
+        bool junctionCreated = false;
+        try
+        {
+            historyRootProp.SetValue(null, Path.Combine(wsRoot, "history"));
+            CreateDirectoryJunction(linkBase, realBase);
+            junctionCreated = true;
+
+            string linkedInstFolder = Path.Combine(linkBase, "versions", "LinkedPack");
+            ModMinecraft.McInstance linkedInst = EnvironmentHistoryChecks.Instance(linkedInstFolder, "1.20.1");
+            selectedSlot.SetValue(null, linkedInst);
+
+            string physConfig = Path.Combine(realBase, "versions", "LinkedPack", "config", "sodium.toml");
+            Directory.CreateDirectory(Path.GetDirectoryName(physConfig)!);
+            File.WriteAllText(physConfig, "fps=120");
+
+            Native.Check(ReferenceEquals(LauncherAgentWorkspaceBridge.FindOwningInstance(physConfig), linkedInst),
+                "Physical target path for junction-rooted instance must resolve owning instance.");
+            var wsBridge = new LauncherAgentWorkspaceBridge();
+            bool acquired = wsBridge.TryAcquireInstanceWriteLock(physConfig, "junction lock check", out IDisposable? lease, out string? lockedName);
+            Native.Check(acquired && lease is not null && lockedName is null,
+                "TryAcquireInstanceWriteLock must acquire a real lease for junction-resolved physical path.");
+            try
+            {
+                Native.Check(wsBridge.IsPathInLockedInstance(physConfig, out string? heldName) && heldName == linkedInst.Name,
+                    "IsPathInLockedInstance must detect active lock through physical path.");
+                bool duplicate = wsBridge.TryAcquireInstanceWriteLock(Path.Combine(linkedInstFolder, "config", "sodium.toml"), "duplicate", out IDisposable? secondLease, out string? secondLocked);
+                Native.Check(!duplicate && secondLease is null && secondLocked == linkedInst.Name,
+                    "Second concurrent lock acquisition through logical path must be rejected.");
+            }
+            finally
+            {
+                lease?.Dispose();
+            }
+
+            // Restore-point coverage: files outside EnvironmentHistory scope must return Failed, covered files return Created.
+            string covFolder = Path.Combine(wsRoot, "cov", "versions", "CovPack");
+            ModMinecraft.McInstance covInst = EnvironmentHistoryChecks.Instance(covFolder, "1.20.1");
+            EnvironmentHistoryChecks.Put(Path.Combine(covFolder, "CovPack.jar"), "client");
+            EnvironmentHistoryChecks.Put(Path.Combine(covFolder, "config", "sodium.toml"), "fps=120");
+            EnvironmentHistoryChecks.Put(Path.Combine(covFolder, "saves", "World1", "level.dat"), "world-data");
+            EnvironmentHistoryChecks.Put(Path.Combine(covFolder, "logs", "latest.log"), "log-data");
+            EnvironmentHistoryChecks.Put(Path.Combine(covFolder, "config", "xaero", "waypoints.txt"), "wp-data");
+            selectedSlot.SetValue(null, covInst);
+
+            foreach (string uncovered in new[]
+            {
+                Path.Combine(covFolder, "saves", "World1", "level.dat"),
+                Path.Combine(covFolder, "logs", "latest.log"),
+                Path.Combine(covFolder, "config", "xaero", "waypoints.txt")
+            })
+            {
+                LauncherRestorePointOutcome uncoveredRes = wsBridge.EnsureRestorePointDetailedAsync(uncovered, "uncovered check").GetAwaiter().GetResult();
+                Native.Check(uncoveredRes.Status == LauncherRestorePointStatus.Failed && uncoveredRes.InstanceName == covInst.Name,
+                    $"Target outside EnvironmentHistory coverage must fail closed rather than report Created/NotApplicable: {uncovered}");
+            }
+
+            LauncherRestorePointOutcome coveredRes = wsBridge.EnsureRestorePointDetailedAsync(
+                Path.Combine(covFolder, "config", "sodium.toml"), "covered existing check").GetAwaiter().GetResult();
+            Native.Check(coveredRes.Status == LauncherRestorePointStatus.Created && coveredRes.RestorePoint is not null &&
+                !string.IsNullOrWhiteSpace(coveredRes.RestorePoint.Id),
+                "Covered existing config file must create a verified EnvironmentHistory restore point.");
+
+            LauncherRestorePointOutcome coveredNewRes = wsBridge.EnsureRestorePointDetailedAsync(
+                Path.Combine(covFolder, "config", "brand-new.toml"), "covered create check").GetAwaiter().GetResult();
+            Native.Check(coveredNewRes.Status == LauncherRestorePointStatus.Created && coveredNewRes.RestorePoint is not null,
+                "New file inside covered EnvironmentHistory folder must create a restore point.");
+        }
+        finally
+        {
+            selectedSlot.SetValue(null, priorSelected);
+            historyRootProp.SetValue(null, priorHistoryRoot);
+            if (junctionCreated && Directory.Exists(linkBase))
+            {
+                try { Directory.Delete(linkBase, recursive: false); } catch { }
+            }
+        }
+    }
+
+    private static void CreateDirectoryJunction(string link, string target)
+    {
+        Directory.CreateDirectory(link);
+        string full = Path.GetFullPath(target);
+        string substitute = full.StartsWith("\\\\", StringComparison.Ordinal) ? "\\??\\UNC\\" + full[2..] : "\\??\\" + full;
+        byte[] name = Encoding.Unicode.GetBytes(substitute);
+        byte[] print = Encoding.Unicode.GetBytes(full);
+        byte[] data = new byte[16 + name.Length + 2 + print.Length + 2];
+        BinaryPrimitives.WriteUInt32LittleEndian(data, 0xA0000003);
+        BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(4), checked((ushort)(data.Length - 8)));
+        BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(10), checked((ushort)name.Length));
+        BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(12), checked((ushort)(name.Length + 2)));
+        BinaryPrimitives.WriteUInt16LittleEndian(data.AsSpan(14), checked((ushort)print.Length));
+        name.CopyTo(data, 16);
+        print.CopyTo(data, 16 + name.Length + 2);
+        using SafeFileHandle handle = CreateFileW(link, 0x40000000, 0, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero);
+        Native.Check(!handle.IsInvalid && DeviceIoControl(handle, 0x000900A4, data, data.Length, IntPtr.Zero, 0, out _, IntPtr.Zero),
+            "Failed to create NTFS directory junction fixture.");
+        Native.Check((File.GetAttributes(link) & FileAttributes.ReparsePoint) != 0,
+            "Directory junction fixture is not a reparse point.");
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true, ExactSpelling = true)]
+    private static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
+
+    [DllImport("kernel32.dll", SetLastError = true, ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DeviceIoControl(SafeFileHandle handle, uint code, byte[] input, int inputBytes, IntPtr output, int outputBytes, out int returned, IntPtr overlapped);
 
     private sealed class DelegatingMockHandler(Func<System.Net.Http.HttpRequestMessage, System.Net.Http.HttpResponseMessage> responder)
         : System.Net.Http.HttpMessageHandler

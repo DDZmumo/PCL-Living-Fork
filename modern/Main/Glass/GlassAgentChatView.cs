@@ -177,6 +177,7 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
     private readonly Button _diagnosticConfirmBtn;
     private readonly Button _diagnosticCancelBtn;
     private bool _diagnosticReviewPending;
+    private string? _savedComposerDraftBeforeDiagnostic;
 
     internal ScrollViewer Scroll => _messagesScroll;
     internal bool IsHistoryDrawerOpen => _historyDrawerOpen;
@@ -499,7 +500,7 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
         _diagnosticCancelBtn.Margin = new Thickness(6, 0, 0, 0);
         _diagnosticCancelBtn.VerticalAlignment = VerticalAlignment.Center;
         AutomationProperties.SetName(_diagnosticCancelBtn, "取消发送崩溃诊断");
-        _diagnosticCancelBtn.Click += (_, _) => ClearDraft();
+        _diagnosticCancelBtn.Click += (_, _) => CancelDiagnosticPreview();
 
         var diagActions = new StackPanel
         {
@@ -937,7 +938,9 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
         _popupFetchCts?.Cancel();
     }
 
-    internal void StartNewThread()
+    internal void StartNewThread() => StartNewThreadCore(clearDraft: true);
+
+    private void StartNewThreadCore(bool clearDraft)
     {
         if (!IsHistoryReady || _disposed) return;
         if (_isBusy)
@@ -948,7 +951,11 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
 
         CloseHistoryDrawer();
         CloseModelPickerPopup();
-        ClearDraft();
+        if (clearDraft)
+        {
+            ClearDraft();
+        }
+
         InvalidateRuntime();
         if (_activeThread.Messages.Count > 0)
         {
@@ -977,15 +984,38 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
     private void LaunchDiagnosticPrompt(string prompt)
     {
         if (_disposed || !IsHistoryReady) return;
+        if (!_diagnosticReviewPending)
+        {
+            _savedComposerDraftBeforeDiagnostic = _inputBox.Text;
+        }
+
         if (!_isBusy)
         {
-            StartNewThread();
+            StartNewThreadCore(clearDraft: false);
         }
 
         _inputBox.Text = prompt;
         _inputBox.CaretIndex = prompt.Length;
         _diagnosticReviewPending = true;
         UpdateDiagnosticReviewBanner();
+        SyncComposerVisualState();
+        FocusComposer();
+    }
+
+    private void CancelDiagnosticPreview()
+    {
+        if (!_diagnosticReviewPending)
+        {
+            _diagnosticReviewBar.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        string restoredDraft = _savedComposerDraftBeforeDiagnostic ?? string.Empty;
+        _diagnosticReviewPending = false;
+        _savedComposerDraftBeforeDiagnostic = null;
+        _diagnosticReviewBar.Visibility = Visibility.Collapsed;
+        _inputBox.Text = restoredDraft;
+        _inputBox.CaretIndex = restoredDraft.Length;
         SyncComposerVisualState();
         FocusComposer();
     }

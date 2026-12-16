@@ -27,10 +27,13 @@ public sealed class WorkspaceFileTools
     private const int MaxGlobResults = 200;
     private const int MaxGrepMatches = 120;
     private const long MaxGrepFileBytes = 2 * 1024 * 1024;
+    private const long MaxEditFileBytes = 16 * 1024 * 1024;
 
     private readonly AgentWorkspaceGuard _guard;
     private readonly ILauncherWorkspaceBridge _workspaceBridge;
     private readonly IAgentApprovalGate _approvalGate;
+
+    internal Action<string>? BeforeDiskCommitForTesting { get; set; }
 
     public WorkspaceFileTools(
         AgentWorkspaceGuard guard,
@@ -363,12 +366,20 @@ public sealed class WorkspaceFileTools
             return JsonError(writeGuardError);
         }
 
-        (bool existed, string? expectedHash, string original, bool hasUtf8Bom) =
-            await ReadFileSnapshotAsync(resolved.ResolvedPhysicalPath, cancellationToken).ConfigureAwait(false);
-        if (!existed)
+        TextFileSnapshot initialSnap = await ReadTextFileSnapshotAsync(resolved.ResolvedPhysicalPath, cancellationToken).ConfigureAwait(false);
+        if (!initialSnap.Exists)
         {
             return JsonError($"File not found: {resolved.ResolvedPhysicalPath}");
         }
+
+        if (initialSnap.TooLarge)
+        {
+            return JsonError($"Target file is too large for fs_edit ({initialSnap.Length:N0} bytes; limit is {MaxEditFileBytes:N0} bytes).");
+        }
+
+        string? expectedHash = initialSnap.Sha256Hex;
+        string original = initialSnap.Text;
+        bool hasUtf8Bom = initialSnap.HasUtf8Bom;
 
         int occurrences = CountOccurrences(original, oldText);
         if (occurrences == 0)
@@ -404,9 +415,16 @@ public sealed class WorkspaceFileTools
         bool restorePointReady = false;
         int conflicts = 0;
         const int maxConflictReconfirms = 3;
+        int loopIterations = 0;
+        const int maxLoopIterations = 12;
 
         while (true)
         {
+            if (++loopIterations > maxLoopIterations)
+            {
+                return JsonError("File continued changing on disk during confirmation; edit aborted and latest file preserved.");
+            }
+
             string? recheckError = RecheckTargetAfterApproval(path, resolved.ResolvedPhysicalPath, checkLock: false);
             if (recheckError is not null)
             {
@@ -419,6 +437,7 @@ public sealed class WorkspaceFileTools
             }
 
             bool needConflictPrompt = false;
+            string conflictReason = "检测到磁盘文件在审批期间已被外部修改，已基于最新磁盘内容重新生成变更预览：\n";
             string latestText = string.Empty;
             string? latestHash = null;
             bool latestBom = false;
@@ -428,21 +447,25 @@ public sealed class WorkspaceFileTools
 
             try
             {
-                (bool curExists, string? curHash, string curText, bool curBom) =
-                    await ReadFileSnapshotAsync(resolved.ResolvedPhysicalPath, cancellationToken).ConfigureAwait(false);
-                if (!curExists)
+                TextFileSnapshot curSnap = await ReadTextFileSnapshotAsync(resolved.ResolvedPhysicalPath, cancellationToken).ConfigureAwait(false);
+                if (!curSnap.Exists)
                 {
                     return JsonError($"Target file was deleted while waiting for confirmation: {resolved.ResolvedPhysicalPath}");
                 }
 
-                if (!string.Equals(curHash, expectedHash, StringComparison.Ordinal))
+                if (curSnap.TooLarge)
+                {
+                    return JsonError($"Target file grew too large for fs_edit ({curSnap.Length:N0} bytes; limit is {MaxEditFileBytes:N0} bytes). Original disk contents were kept intact.");
+                }
+
+                if (!string.Equals(curSnap.Sha256Hex, expectedHash, StringComparison.Ordinal))
                 {
                     if (conflicts >= maxConflictReconfirms)
                     {
                         return JsonError("File continued changing on disk during confirmation; edit aborted and latest file preserved.");
                     }
 
-                    latestCount = CountOccurrences(curText, oldText);
+                    latestCount = CountOccurrences(curSnap.Text, oldText);
                     if (latestCount == 0)
                     {
                         return JsonError("File was modified on disk while waiting for confirmation and oldText no longer matches. Original disk contents were kept intact.");
@@ -454,12 +477,12 @@ public sealed class WorkspaceFileTools
                     }
 
                     latestUpdated = replaceAll
-                        ? curText.Replace(oldText, newText, StringComparison.Ordinal)
-                        : ReplaceFirst(curText, oldText, newText);
-                    latestDiff = BuildContextualDiff(resolved.ResolvedPhysicalPath, curText, latestUpdated);
-                    latestText = curText;
-                    latestHash = curHash;
-                    latestBom = curBom;
+                        ? curSnap.Text.Replace(oldText, newText, StringComparison.Ordinal)
+                        : ReplaceFirst(curSnap.Text, oldText, newText);
+                    latestDiff = BuildContextualDiff(resolved.ResolvedPhysicalPath, curSnap.Text, latestUpdated);
+                    latestText = curSnap.Text;
+                    latestHash = curSnap.Sha256Hex;
+                    latestBom = curSnap.HasUtf8Bom;
                     needConflictPrompt = true;
                 }
                 else
@@ -496,24 +519,71 @@ public sealed class WorkspaceFileTools
                             return JsonError(postRpGuard);
                         }
 
-                        (bool postExists, string? postHash, _, _) =
-                            await ReadFileSnapshotAsync(resolved.ResolvedPhysicalPath, cancellationToken).ConfigureAwait(false);
-                        if (!postExists || !string.Equals(postHash, expectedHash, StringComparison.Ordinal))
+                        FileMetadataSnapshot postSnap = await TrySnapshotFileMetadataAsync(resolved.ResolvedPhysicalPath, cancellationToken).ConfigureAwait(false);
+                        if (!postSnap.Exists || !string.Equals(postSnap.Sha256Hex, expectedHash, StringComparison.Ordinal))
                         {
                             continue;
                         }
                     }
 
-                    await WriteUtf8WithBomAtomicAsync(resolved.ResolvedPhysicalPath, updated, hasUtf8Bom, overwrite: true, cancellationToken).ConfigureAwait(false);
+                    CheckedDiskCommitResult commit = await ReplaceExistingFileCheckedAsync(
+                        resolved.ResolvedPhysicalPath,
+                        expectedHash!,
+                        updated,
+                        hasUtf8Bom,
+                        cancellationToken).ConfigureAwait(false);
 
-                    return AgentJson.Serialize(new
+                    switch (commit.Status)
                     {
-                        ok = true,
-                        path = resolved.ResolvedPhysicalPath,
-                        replacements = replaceAll ? occurrences : 1,
-                        restorePointId = restorePoint?.Id,
-                        diff
-                    });
+                        case CheckedDiskCommitStatus.Succeeded:
+                            return AgentJson.Serialize(new
+                            {
+                                ok = true,
+                                path = resolved.ResolvedPhysicalPath,
+                                replacements = replaceAll ? occurrences : 1,
+                                restorePointId = restorePoint?.Id,
+                                diff
+                            });
+                        case CheckedDiskCommitStatus.TargetNotFound:
+                            return JsonError($"Target file was deleted before edit could be committed: {resolved.ResolvedPhysicalPath}");
+                        case CheckedDiskCommitStatus.AbortedPreservingData:
+                            return JsonError(commit.ErrorMessage ?? "Concurrent external writes prevented safe edit commit; external contents were preserved.");
+                        case CheckedDiskCommitStatus.ConcurrentChange:
+                            continue;
+                        case CheckedDiskCommitStatus.SharingConflict:
+                            if (conflicts >= maxConflictReconfirms)
+                            {
+                                return JsonError($"Target file is currently locked by another process; edit aborted and existing file preserved: {resolved.ResolvedPhysicalPath}");
+                            }
+
+                            TextFileSnapshot retrySnap = await ReadTextFileSnapshotAsync(resolved.ResolvedPhysicalPath, cancellationToken).ConfigureAwait(false);
+                            if (!retrySnap.Exists)
+                            {
+                                return JsonError($"Target file was deleted while waiting for confirmation: {resolved.ResolvedPhysicalPath}");
+                            }
+
+                            if (retrySnap.TooLarge)
+                            {
+                                return JsonError($"Target file grew too large for fs_edit ({retrySnap.Length:N0} bytes; limit is {MaxEditFileBytes:N0} bytes). Original disk contents were kept intact.");
+                            }
+
+                            latestCount = CountOccurrences(retrySnap.Text, oldText);
+                            if (latestCount == 0 || (!replaceAll && latestCount > 1))
+                            {
+                                return JsonError("File was modified or locked by another process and oldText no longer uniquely matches. Original disk contents were kept intact.");
+                            }
+
+                            latestUpdated = replaceAll
+                                ? retrySnap.Text.Replace(oldText, newText, StringComparison.Ordinal)
+                                : ReplaceFirst(retrySnap.Text, oldText, newText);
+                            latestDiff = BuildContextualDiff(resolved.ResolvedPhysicalPath, retrySnap.Text, latestUpdated);
+                            latestText = retrySnap.Text;
+                            latestHash = retrySnap.Sha256Hex;
+                            latestBom = retrySnap.HasUtf8Bom;
+                            conflictReason = "检测到目标文件正被其他进程占用或并发写入，请在确认其他程序已停止写入后重新确认编辑：\n";
+                            needConflictPrompt = true;
+                            break;
+                    }
                 }
             }
             finally
@@ -529,7 +599,7 @@ public sealed class WorkspaceFileTools
                         "fs_edit",
                         AgentApprovalTier.L2HighRisk,
                         $"文件在等待确认期间已发生变化，请基于最新内容重新确认编辑 '{Path.GetFileName(resolved.ResolvedPhysicalPath)}': {reason}",
-                        "检测到磁盘文件在审批期间已被外部修改，已基于最新磁盘内容重新生成变更预览：\n" + latestDiff,
+                        conflictReason + latestDiff,
                         ScopeKey: null,
                         ForcePrompt: true),
                     cancellationToken).ConfigureAwait(false);
@@ -563,8 +633,9 @@ public sealed class WorkspaceFileTools
             return JsonError(writeGuardError);
         }
 
-        (bool existed, string? expectedHash, _, _) =
-            await ReadFileSnapshotAsync(resolved.ResolvedPhysicalPath, cancellationToken).ConfigureAwait(false);
+        FileMetadataSnapshot initialMeta = await TrySnapshotFileMetadataAsync(resolved.ResolvedPhysicalPath, cancellationToken).ConfigureAwait(false);
+        bool existed = initialMeta.Exists;
+        string? expectedHash = initialMeta.Sha256Hex;
         AgentApprovalDecision decision = await _approvalGate.RequestApprovalAsync(
             new AgentApprovalRequest(
                 "fs_write",
@@ -583,9 +654,16 @@ public sealed class WorkspaceFileTools
         bool restorePointReady = false;
         int conflicts = 0;
         const int maxConflictReconfirms = 3;
+        int loopIterations = 0;
+        const int maxLoopIterations = 12;
 
         while (true)
         {
+            if (++loopIterations > maxLoopIterations)
+            {
+                return JsonError("Target file continued changing on disk during confirmation; write aborted and existing file preserved.");
+            }
+
             string? recheckError = RecheckTargetAfterApproval(path, resolved.ResolvedPhysicalPath, checkLock: false);
             if (recheckError is not null)
             {
@@ -600,21 +678,21 @@ public sealed class WorkspaceFileTools
             bool needConflictPrompt = false;
             bool latestExists = false;
             string? latestHash = null;
+            string? customConflictStateDesc = null;
 
             try
             {
-                (bool curExists, string? curHash, _, _) =
-                    await ReadFileSnapshotAsync(resolved.ResolvedPhysicalPath, cancellationToken).ConfigureAwait(false);
+                FileMetadataSnapshot curMeta = await TrySnapshotFileMetadataAsync(resolved.ResolvedPhysicalPath, cancellationToken).ConfigureAwait(false);
 
-                if (curExists != existed || !string.Equals(curHash, expectedHash, StringComparison.Ordinal))
+                if (curMeta.Exists != existed || !string.Equals(curMeta.Sha256Hex, expectedHash, StringComparison.Ordinal))
                 {
                     if (conflicts >= maxConflictReconfirms)
                     {
                         return JsonError("Target file continued changing on disk during confirmation; write aborted and existing file preserved.");
                     }
 
-                    latestExists = curExists;
-                    latestHash = curHash;
+                    latestExists = curMeta.Exists;
+                    latestHash = curMeta.Sha256Hex;
                     needConflictPrompt = true;
                 }
                 else
@@ -649,9 +727,8 @@ public sealed class WorkspaceFileTools
                             return JsonError(postRpGuard);
                         }
 
-                        (bool postExists, string? postHash, _, _) =
-                            await ReadFileSnapshotAsync(resolved.ResolvedPhysicalPath, cancellationToken).ConfigureAwait(false);
-                        if (postExists != existed || !string.Equals(postHash, expectedHash, StringComparison.Ordinal))
+                        FileMetadataSnapshot postMeta = await TrySnapshotFileMetadataAsync(resolved.ResolvedPhysicalPath, cancellationToken).ConfigureAwait(false);
+                        if (postMeta.Exists != existed || !string.Equals(postMeta.Sha256Hex, expectedHash, StringComparison.Ordinal))
                         {
                             continue;
                         }
@@ -663,24 +740,48 @@ public sealed class WorkspaceFileTools
                         Directory.CreateDirectory(parentDir);
                     }
 
-                    try
-                    {
-                        await WriteUtf8WithBomAtomicAsync(resolved.ResolvedPhysicalPath, content, writeBom: false, overwrite: existed, cancellationToken).ConfigureAwait(false);
-                    }
-                    catch (IOException) when (!existed && File.Exists(resolved.ResolvedPhysicalPath))
-                    {
-                        // Concurrent creation raced into the create target; re-enter conflict check without overwriting.
-                        continue;
-                    }
+                    CheckedDiskCommitResult commit = existed
+                        ? await ReplaceExistingFileCheckedAsync(
+                            resolved.ResolvedPhysicalPath,
+                            expectedHash!,
+                            content,
+                            writeBom: false,
+                            cancellationToken).ConfigureAwait(false)
+                        : await CreateNewFileCheckedAsync(
+                            resolved.ResolvedPhysicalPath,
+                            content,
+                            writeBom: false,
+                            cancellationToken).ConfigureAwait(false);
 
-                    return AgentJson.Serialize(new
+                    switch (commit.Status)
                     {
-                        ok = true,
-                        path = resolved.ResolvedPhysicalPath,
-                        created = !existed,
-                        bytesWritten = Encoding.UTF8.GetByteCount(content),
-                        restorePointId = restorePoint?.Id
-                    });
+                        case CheckedDiskCommitStatus.Succeeded:
+                            return AgentJson.Serialize(new
+                            {
+                                ok = true,
+                                path = resolved.ResolvedPhysicalPath,
+                                created = !existed,
+                                bytesWritten = Encoding.UTF8.GetByteCount(content),
+                                restorePointId = restorePoint?.Id
+                            });
+                        case CheckedDiskCommitStatus.AbortedPreservingData:
+                            return JsonError(commit.ErrorMessage ?? "Concurrent external writes prevented safe write commit; external contents were preserved.");
+                        case CheckedDiskCommitStatus.TargetNotFound:
+                        case CheckedDiskCommitStatus.ConcurrentChange:
+                            continue;
+                        case CheckedDiskCommitStatus.SharingConflict:
+                            if (conflicts >= maxConflictReconfirms)
+                            {
+                                return JsonError($"Target file is currently locked by another process; write aborted and existing file preserved: {resolved.ResolvedPhysicalPath}");
+                            }
+
+                            FileMetadataSnapshot retryMeta = await TrySnapshotFileMetadataAsync(resolved.ResolvedPhysicalPath, cancellationToken).ConfigureAwait(false);
+                            latestExists = retryMeta.Exists;
+                            latestHash = retryMeta.Sha256Hex;
+                            customConflictStateDesc = "目标文件正被其他进程占用或并发写入，请确认其他程序已停止写入后再决定是否继续。";
+                            needConflictPrompt = true;
+                            break;
+                    }
                 }
             }
             finally
@@ -691,7 +792,7 @@ public sealed class WorkspaceFileTools
             if (needConflictPrompt)
             {
                 conflicts++;
-                string stateDesc = (existed, latestExists) switch
+                string stateDesc = customConflictStateDesc ?? (existed, latestExists) switch
                 {
                     (false, true) => "文件原本不存在，等待确认期间已被外部创建。",
                     (true, false) => "文件原本存在，等待确认期间已被外部删除。",
@@ -731,12 +832,13 @@ public sealed class WorkspaceFileTools
             return JsonError(writeGuardError);
         }
 
-        (bool existed, string? expectedHash, _, _) =
-            await ReadFileSnapshotAsync(resolved.ResolvedPhysicalPath, cancellationToken).ConfigureAwait(false);
-        if (!existed)
+        FileMetadataSnapshot initialMeta = await TrySnapshotFileMetadataAsync(resolved.ResolvedPhysicalPath, cancellationToken).ConfigureAwait(false);
+        if (!initialMeta.Exists)
         {
             return JsonError($"File not found: {resolved.ResolvedPhysicalPath}");
         }
+
+        string? expectedHash = initialMeta.Sha256Hex;
 
         AgentApprovalDecision decision = await _approvalGate.RequestApprovalAsync(
             new AgentApprovalRequest(
@@ -755,9 +857,16 @@ public sealed class WorkspaceFileTools
         bool restorePointReady = false;
         int conflicts = 0;
         const int maxConflictReconfirms = 3;
+        int loopIterations = 0;
+        const int maxLoopIterations = 12;
 
         while (true)
         {
+            if (++loopIterations > maxLoopIterations)
+            {
+                return JsonError("Target file continued changing on disk during confirmation; delete aborted and file preserved.");
+            }
+
             string? recheckError = RecheckTargetAfterApproval(path, resolved.ResolvedPhysicalPath, checkLock: false);
             if (recheckError is not null)
             {
@@ -771,24 +880,24 @@ public sealed class WorkspaceFileTools
 
             bool needConflictPrompt = false;
             string? latestHash = null;
+            string deleteConflictDetail = $"目标路径：{resolved.ResolvedPhysicalPath}\n检测到文件内容发生变化，请重新确认是否删除。";
 
             try
             {
-                (bool curExists, string? curHash, _, _) =
-                    await ReadFileSnapshotAsync(resolved.ResolvedPhysicalPath, cancellationToken).ConfigureAwait(false);
-                if (!curExists)
+                FileMetadataSnapshot curMeta = await TrySnapshotFileMetadataAsync(resolved.ResolvedPhysicalPath, cancellationToken).ConfigureAwait(false);
+                if (!curMeta.Exists)
                 {
                     return JsonError($"File was already deleted before execution: {resolved.ResolvedPhysicalPath}");
                 }
 
-                if (!string.Equals(curHash, expectedHash, StringComparison.Ordinal))
+                if (!string.Equals(curMeta.Sha256Hex, expectedHash, StringComparison.Ordinal))
                 {
                     if (conflicts >= maxConflictReconfirms)
                     {
                         return JsonError("Target file continued changing on disk during confirmation; delete aborted and file preserved.");
                     }
 
-                    latestHash = curHash;
+                    latestHash = curMeta.Sha256Hex;
                     needConflictPrompt = true;
                 }
                 else
@@ -823,27 +932,55 @@ public sealed class WorkspaceFileTools
                             return JsonError(postRpGuard);
                         }
 
-                        (bool postExists, string? postHash, _, _) =
-                            await ReadFileSnapshotAsync(resolved.ResolvedPhysicalPath, cancellationToken).ConfigureAwait(false);
-                        if (!postExists)
+                        FileMetadataSnapshot postMeta = await TrySnapshotFileMetadataAsync(resolved.ResolvedPhysicalPath, cancellationToken).ConfigureAwait(false);
+                        if (!postMeta.Exists)
                         {
                             return JsonError($"File was already deleted before execution: {resolved.ResolvedPhysicalPath}");
                         }
 
-                        if (!string.Equals(postHash, expectedHash, StringComparison.Ordinal))
+                        if (!string.Equals(postMeta.Sha256Hex, expectedHash, StringComparison.Ordinal))
                         {
                             continue;
                         }
                     }
 
-                    File.Delete(resolved.ResolvedPhysicalPath);
+                    CheckedDiskCommitResult commit = await DeleteFileCheckedAsync(
+                        resolved.ResolvedPhysicalPath,
+                        expectedHash!,
+                        cancellationToken).ConfigureAwait(false);
 
-                    return AgentJson.Serialize(new
+                    switch (commit.Status)
                     {
-                        ok = true,
-                        deletedPath = resolved.ResolvedPhysicalPath,
-                        restorePointId = restorePoint?.Id
-                    });
+                        case CheckedDiskCommitStatus.Succeeded:
+                            return AgentJson.Serialize(new
+                            {
+                                ok = true,
+                                deletedPath = resolved.ResolvedPhysicalPath,
+                                restorePointId = restorePoint?.Id
+                            });
+                        case CheckedDiskCommitStatus.TargetNotFound:
+                            return JsonError($"File was already deleted before execution: {resolved.ResolvedPhysicalPath}");
+                        case CheckedDiskCommitStatus.ConcurrentChange:
+                            continue;
+                        case CheckedDiskCommitStatus.AbortedPreservingData:
+                            return JsonError(commit.ErrorMessage ?? "Concurrent external writes prevented safe delete; file preserved.");
+                        case CheckedDiskCommitStatus.SharingConflict:
+                            if (conflicts >= maxConflictReconfirms)
+                            {
+                                return JsonError($"Target file is currently locked by another process; delete aborted and file preserved: {resolved.ResolvedPhysicalPath}");
+                            }
+
+                            FileMetadataSnapshot retryMeta = await TrySnapshotFileMetadataAsync(resolved.ResolvedPhysicalPath, cancellationToken).ConfigureAwait(false);
+                            if (!retryMeta.Exists)
+                            {
+                                return JsonError($"File was already deleted before execution: {resolved.ResolvedPhysicalPath}");
+                            }
+
+                            latestHash = retryMeta.Sha256Hex;
+                            deleteConflictDetail = $"目标路径：{resolved.ResolvedPhysicalPath}\n检测到该文件正被其他进程占用或并发写入，请确认其他程序已停止写入后再决定是否删除。";
+                            needConflictPrompt = true;
+                            break;
+                    }
                 }
             }
             finally
@@ -859,7 +996,7 @@ public sealed class WorkspaceFileTools
                         "fs_delete",
                         AgentApprovalTier.L2HighRisk,
                         $"待删除文件在等待确认期间已被修改，是否仍要删除 '{Path.GetFileName(resolved.ResolvedPhysicalPath)}': {reason}",
-                        $"目标路径：{resolved.ResolvedPhysicalPath}\n检测到文件内容发生变化，请重新确认是否删除。",
+                        deleteConflictDetail,
                         ScopeKey: null,
                         ForcePrompt: true),
                     cancellationToken).ConfigureAwait(false);
@@ -965,40 +1102,414 @@ public sealed class WorkspaceFileTools
         return sb.ToString();
     }
 
-    private static async Task<(bool Exists, string? Sha256Hex, string Text, bool HasUtf8Bom)> ReadFileSnapshotAsync(
-        string filePath,
-        CancellationToken cancellationToken)
-    {
-        if (!File.Exists(filePath))
-        {
-            return (false, null, string.Empty, false);
-        }
+    private readonly record struct TextFileSnapshot(
+        bool Exists,
+        string? Sha256Hex,
+        string Text,
+        bool HasUtf8Bom,
+        bool TooLarge,
+        long Length);
 
-        byte[] raw = await File.ReadAllBytesAsync(filePath, cancellationToken).ConfigureAwait(false);
-        string hash = Convert.ToHexString(SHA256.HashData(raw));
-        bool hasBom = raw.Length >= 3 && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF;
-        string text = hasBom
-            ? Encoding.UTF8.GetString(raw, 3, raw.Length - 3)
-            : Encoding.UTF8.GetString(raw);
-        return (true, hash, text, hasBom);
+    private readonly record struct FileMetadataSnapshot(
+        bool Exists,
+        string? Sha256Hex,
+        long Length);
+
+    private enum CheckedDiskCommitStatus
+    {
+        Succeeded,
+        TargetNotFound,
+        ConcurrentChange,
+        SharingConflict,
+        AbortedPreservingData
     }
 
-    private static async Task WriteUtf8WithBomAtomicAsync(
+    private readonly record struct CheckedDiskCommitResult(
+        CheckedDiskCommitStatus Status,
+        string? ErrorMessage = null);
+
+    private static async Task<string> ComputeSha256HexAsync(Stream stream, CancellationToken cancellationToken)
+    {
+        byte[] hash = await SHA256.HashDataAsync(stream, cancellationToken).ConfigureAwait(false);
+        return Convert.ToHexString(hash);
+    }
+
+    private static async Task<FileMetadataSnapshot> TrySnapshotFileMetadataAsync(
         string filePath,
-        string content,
-        bool writeBom,
-        bool overwrite,
         CancellationToken cancellationToken)
     {
-        string temp = filePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        FileStream stream;
         try
         {
-            await File.WriteAllTextAsync(temp, content, new UTF8Encoding(writeBom), cancellationToken).ConfigureAwait(false);
-            File.Move(temp, filePath, overwrite: overwrite);
+            stream = new FileStream(
+                filePath,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete,
+                bufferSize: 65536,
+                useAsync: true);
+        }
+        catch (FileNotFoundException)
+        {
+            return new FileMetadataSnapshot(false, null, 0);
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return new FileMetadataSnapshot(false, null, 0);
+        }
+
+        await using (stream)
+        {
+            long length = stream.Length;
+            string hash = await ComputeSha256HexAsync(stream, cancellationToken).ConfigureAwait(false);
+            return new FileMetadataSnapshot(true, hash, length);
+        }
+    }
+
+    private static async Task<TextFileSnapshot> ReadTextFileSnapshotAsync(
+        string filePath,
+        CancellationToken cancellationToken)
+    {
+        FileStream stream;
+        try
+        {
+            stream = new FileStream(
+                filePath,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete,
+                bufferSize: 65536,
+                useAsync: true);
+        }
+        catch (FileNotFoundException)
+        {
+            return new TextFileSnapshot(false, null, string.Empty, false, false, 0);
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return new TextFileSnapshot(false, null, string.Empty, false, false, 0);
+        }
+
+        await using (stream)
+        {
+            long initialLength = stream.Length;
+            if (initialLength > MaxEditFileBytes)
+            {
+                return new TextFileSnapshot(true, null, string.Empty, false, true, initialLength);
+            }
+
+            using var buffer = new MemoryStream((int)Math.Min(initialLength, MaxEditFileBytes));
+            byte[] chunk = new byte[65536];
+            long totalRead = 0;
+            while (true)
+            {
+                int read = await stream.ReadAsync(chunk, cancellationToken).ConfigureAwait(false);
+                if (read == 0) break;
+                totalRead += read;
+                if (totalRead > MaxEditFileBytes)
+                {
+                    return new TextFileSnapshot(true, null, string.Empty, false, true, totalRead);
+                }
+
+                buffer.Write(chunk, 0, read);
+            }
+
+            byte[] raw = buffer.ToArray();
+            string hash = Convert.ToHexString(SHA256.HashData(raw));
+            bool hasBom = raw.Length >= 3 && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF;
+            string text = hasBom
+                ? Encoding.UTF8.GetString(raw, 3, raw.Length - 3)
+                : Encoding.UTF8.GetString(raw);
+            return new TextFileSnapshot(true, hash, text, hasBom, false, raw.Length);
+        }
+    }
+
+    private static async Task<string> WriteTempUtf8AndHashAsync(
+        string tempPath,
+        string content,
+        bool writeBom,
+        CancellationToken cancellationToken)
+    {
+        var encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: writeBom);
+        byte[] preamble = writeBom ? encoding.GetPreamble() : Array.Empty<byte>();
+        byte[] body = encoding.GetBytes(content);
+
+        using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        await using var fs = new FileStream(
+            tempPath,
+            FileMode.CreateNew,
+            FileAccess.Write,
+            FileShare.None,
+            bufferSize: 65536,
+            useAsync: true);
+
+        if (preamble.Length > 0)
+        {
+            await fs.WriteAsync(preamble, cancellationToken).ConfigureAwait(false);
+            hasher.AppendData(preamble);
+        }
+
+        if (body.Length > 0)
+        {
+            await fs.WriteAsync(body, cancellationToken).ConfigureAwait(false);
+            hasher.AppendData(body);
+        }
+
+        await fs.FlushAsync(cancellationToken).ConfigureAwait(false);
+        return Convert.ToHexString(hasher.GetHashAndReset());
+    }
+
+    private async Task<CheckedDiskCommitResult> ReplaceExistingFileCheckedAsync(
+        string filePath,
+        string expectedHash,
+        string content,
+        bool writeBom,
+        CancellationToken cancellationToken)
+    {
+        string tempPath = filePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        string swappedPath = filePath + "." + Guid.NewGuid().ToString("N") + ".swap";
+        bool tempConsumed = false;
+        bool keepSwapped = false;
+
+        try
+        {
+            string writtenHash = await WriteTempUtf8AndHashAsync(tempPath, content, writeBom, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            BeforeDiskCommitForTesting?.Invoke(filePath);
+
+            try
+            {
+                // On Windows NTFS, File.Replace atomically swaps contents while preserving target DACLs,
+                // creation time, and alternate data streams.
+                File.Replace(tempPath, filePath, swappedPath, ignoreMetadataErrors: true);
+                tempConsumed = true;
+            }
+            catch (FileNotFoundException)
+            {
+                return new CheckedDiskCommitResult(CheckedDiskCommitStatus.TargetNotFound);
+            }
+            catch (DirectoryNotFoundException)
+            {
+                return new CheckedDiskCommitResult(CheckedDiskCommitStatus.TargetNotFound);
+            }
+            catch (IOException)
+            {
+                return new CheckedDiskCommitResult(CheckedDiskCommitStatus.SharingConflict);
+            }
+
+            // Verify displaced snapshot under a locked handle (blocking concurrent writers)
+            // and delete swappedPath while still holding that handle open if it matches approvedHash.
+            bool displacedMatchesApproved = false;
+            try
+            {
+                await using var swapStream = new FileStream(
+                    swappedPath,
+                    FileMode.Open,
+                    FileAccess.Read,
+                    FileShare.Delete,
+                    bufferSize: 65536,
+                    useAsync: true);
+                string displacedHash = await ComputeSha256HexAsync(swapStream, CancellationToken.None).ConfigureAwait(false);
+                if (string.Equals(displacedHash, expectedHash, StringComparison.Ordinal))
+                {
+                    displacedMatchesApproved = true;
+                    File.Delete(swappedPath);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                keepSwapped = true;
+                return new CheckedDiskCommitResult(
+                    CheckedDiskCommitStatus.AbortedPreservingData,
+                    $"Could not verify displaced snapshot after replacement ({ex.Message}). Preserved previous contents at '{swappedPath}'.");
+            }
+
+            if (displacedMatchesApproved)
+            {
+                return new CheckedDiskCommitResult(CheckedDiskCommitStatus.Succeeded);
+            }
+
+            // Concurrent external save B arrived between hash check and File.Replace; safely restore B to filePath.
+            string restoreDisplacedPath = filePath + "." + Guid.NewGuid().ToString("N") + ".restore";
+            try
+            {
+                File.Replace(swappedPath, filePath, restoreDisplacedPath, ignoreMetadataErrors: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                keepSwapped = true;
+                return new CheckedDiskCommitResult(
+                    CheckedDiskCommitStatus.AbortedPreservingData,
+                    $"Detected concurrent external modification on '{filePath}', and safe automatic rollback failed ({ex.Message}). Preserved concurrent save at '{swappedPath}'.");
+            }
+
+            // Verify restoreDisplacedPath still contains only the bytes we wrote before deleting it.
+            bool restoreDisplacedWasOurs = false;
+            try
+            {
+                await using var restoreStream = new FileStream(
+                    restoreDisplacedPath,
+                    FileMode.Open,
+                    FileAccess.Read,
+                    FileShare.Delete,
+                    bufferSize: 65536,
+                    useAsync: true);
+                string restoreDisplacedHash = await ComputeSha256HexAsync(restoreStream, CancellationToken.None).ConfigureAwait(false);
+                if (string.Equals(restoreDisplacedHash, writtenHash, StringComparison.Ordinal))
+                {
+                    restoreDisplacedWasOurs = true;
+                    File.Delete(restoreDisplacedPath);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return new CheckedDiskCommitResult(
+                    CheckedDiskCommitStatus.AbortedPreservingData,
+                    $"Detected concurrent external modification on '{filePath}' and restored earlier save, but could not verify displaced snapshot ({ex.Message}). Preserved snapshot at '{restoreDisplacedPath}'.");
+            }
+
+            if (!restoreDisplacedWasOurs)
+            {
+                // A newer external save D arrived at filePath before rollback; preserve both saves without losing either.
+                try
+                {
+                    File.Replace(restoreDisplacedPath, filePath, swappedPath, ignoreMetadataErrors: true);
+                    keepSwapped = true;
+                    return new CheckedDiskCommitResult(
+                        CheckedDiskCommitStatus.AbortedPreservingData,
+                        $"Detected multiple concurrent external saves on '{filePath}'. Kept latest external save at '{filePath}' and preserved earlier external save at '{swappedPath}'.");
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    return new CheckedDiskCommitResult(
+                        CheckedDiskCommitStatus.AbortedPreservingData,
+                        $"Detected multiple concurrent external saves on '{filePath}' ({ex.Message}). Preserved competing saves at '{filePath}' and '{restoreDisplacedPath}'.");
+                }
+            }
+
+            return new CheckedDiskCommitResult(CheckedDiskCommitStatus.ConcurrentChange);
         }
         finally
         {
-            try { File.Delete(temp); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            if (!tempConsumed)
+            {
+                TryDeleteBestEffort(tempPath);
+            }
+
+            if (!keepSwapped)
+            {
+                TryDeleteBestEffort(swappedPath);
+            }
+        }
+    }
+
+    private async Task<CheckedDiskCommitResult> CreateNewFileCheckedAsync(
+        string filePath,
+        string content,
+        bool writeBom,
+        CancellationToken cancellationToken)
+    {
+        string tempPath = filePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        bool tempConsumed = false;
+        try
+        {
+            await WriteTempUtf8AndHashAsync(tempPath, content, writeBom, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            BeforeDiskCommitForTesting?.Invoke(filePath);
+            try
+            {
+                File.Move(tempPath, filePath, overwrite: false);
+                tempConsumed = true;
+                return new CheckedDiskCommitResult(CheckedDiskCommitStatus.Succeeded);
+            }
+            catch (IOException) when (File.Exists(filePath))
+            {
+                return new CheckedDiskCommitResult(CheckedDiskCommitStatus.ConcurrentChange);
+            }
+        }
+        finally
+        {
+            if (!tempConsumed)
+            {
+                TryDeleteBestEffort(tempPath);
+            }
+        }
+    }
+
+    private async Task<CheckedDiskCommitResult> DeleteFileCheckedAsync(
+        string filePath,
+        string expectedHash,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        BeforeDiskCommitForTesting?.Invoke(filePath);
+
+        FileStream lockedStream;
+        try
+        {
+            // Omitting FileShare.Write fails immediately if another writer holds the file
+            // and blocks new writers while we verify the hash and delete on the open locked handle.
+            lockedStream = new FileStream(
+                filePath,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.Delete,
+                bufferSize: 65536,
+                useAsync: true);
+        }
+        catch (FileNotFoundException)
+        {
+            return new CheckedDiskCommitResult(CheckedDiskCommitStatus.TargetNotFound);
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return new CheckedDiskCommitResult(CheckedDiskCommitStatus.TargetNotFound);
+        }
+        catch (IOException)
+        {
+            return new CheckedDiskCommitResult(CheckedDiskCommitStatus.SharingConflict);
+        }
+
+        await using (lockedStream)
+        {
+            string currentHash = await ComputeSha256HexAsync(lockedStream, cancellationToken).ConfigureAwait(false);
+            if (!string.Equals(currentHash, expectedHash, StringComparison.Ordinal))
+            {
+                return new CheckedDiskCommitResult(CheckedDiskCommitStatus.ConcurrentChange);
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                File.Delete(filePath);
+            }
+            catch (FileNotFoundException)
+            {
+                return new CheckedDiskCommitResult(CheckedDiskCommitStatus.TargetNotFound);
+            }
+            catch (IOException)
+            {
+                return new CheckedDiskCommitResult(CheckedDiskCommitStatus.SharingConflict);
+            }
+        }
+
+        return new CheckedDiskCommitResult(CheckedDiskCommitStatus.Succeeded);
+    }
+
+    private static void TryDeleteBestEffort(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
         }
     }
 

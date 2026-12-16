@@ -616,15 +616,68 @@ internal static class AgentChatUiChecks
             Native.Check(Native.Get(view, "_runtime") is null && Native.Get(view, "_session") is null,
                 "A new conversation inherited approvals or chat state.");
 
-            // #113: Crash diagnosis must stage editable preview + destination banner and never auto-send without confirmation.
-            view.StartCrashDiagnosis("Synthetic crash report with C:\\Users\\Test\\secret-server.local");
-            window.UpdateLayout();
-            VisualAssetChecks.Drain();
+            // #113: Crash diagnosis must stage editable preview + destination banner, never auto-send without confirmation,
+            // and preserve pre-existing composer draft text and attachments when canceled (both idle and busy).
             var diagBar = (Border)Native.Get(view, "_diagnosticReviewBar")!;
             var diagTitle = (TextBlock)Native.Get(view, "_diagnosticReviewTitle")!;
             var diagInput = (TextBox)Native.Get(view, "_inputBox")!;
             var diagCancel = (Button)Native.Get(view, "_diagnosticCancelBtn")!;
+            var diagConfirm = (Button)Native.Get(view, "_diagnosticConfirmBtn")!;
             var diagThread = (AgentChatThreadRecord)Native.Get(view, "_activeThread")!;
+
+            // Pre-existing draft text + attachment survive opening and canceling crash diagnosis while idle.
+            diagInput.Text = "正在编辑的草稿";
+            attachments.Add(png);
+            Native.Call(view.GetType(), "RefreshAttachments", view);
+            view.StartCrashDiagnosis("Synthetic crash report with C:\\Users\\Test\\secret-server.local");
+            window.UpdateLayout();
+            VisualAssetChecks.Drain();
+            Native.Check(!view.IsBusy && diagThread.Messages.Count == 0 && diagBar.Visibility == Visibility.Visible &&
+                diagTitle.Text.Contains("example.invalid", StringComparison.Ordinal) &&
+                diagInput.Text.Contains("secret-server.local", StringComparison.Ordinal) &&
+                attachments.Count == 1 && ReferenceEquals(attachments[0], png),
+                "Crash diagnosis auto-submitted, dropped pre-existing attachments, or failed to show destination preview banner.");
+            diagCancel.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            window.UpdateLayout();
+            VisualAssetChecks.Drain();
+            Native.Check(!view.IsBusy && diagThread.Messages.Count == 0 && diagBar.Visibility == Visibility.Collapsed &&
+                diagInput.Text == "正在编辑的草稿" && attachments.Count == 1 && ReferenceEquals(attachments[0], png) &&
+                strip.Visibility == Visibility.Visible,
+                "Canceling idle crash diagnosis preview lost pre-existing composer draft or attachment.");
+
+            // Pre-existing draft text + attachment also survive opening and canceling crash diagnosis while a reply is in flight.
+            Native.Set(view, "_isBusy", true);
+            try
+            {
+                diagInput.Text = "回复期间的草稿";
+                view.StartCrashDiagnosis("Busy crash report with C:\\Users\\Test\\busy-server.local");
+                window.UpdateLayout();
+                VisualAssetChecks.Drain();
+                Native.Check(diagBar.Visibility == Visibility.Visible &&
+                    diagInput.Text.Contains("busy-server.local", StringComparison.Ordinal) &&
+                    Equals(diagConfirm.Content, "加入队列") &&
+                    attachments.Count == 1 && ReferenceEquals(attachments[0], png),
+                    "Busy crash diagnosis preview did not stage queue banner or dropped attachments.");
+                diagCancel.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                window.UpdateLayout();
+                VisualAssetChecks.Drain();
+                Native.Check(diagBar.Visibility == Visibility.Collapsed &&
+                    diagInput.Text == "回复期间的草稿" && attachments.Count == 1 && ReferenceEquals(attachments[0], png) &&
+                    strip.Visibility == Visibility.Visible,
+                    "Canceling busy crash diagnosis preview lost pre-existing composer draft or attachment.");
+            }
+            finally
+            {
+                Native.Set(view, "_isBusy", false);
+                diagInput.Clear();
+                attachments.Clear();
+                Native.Call(view.GetType(), "RefreshAttachments", view);
+            }
+
+            // Empty composer opening & canceling crash diagnosis returns cleanly to empty composer.
+            view.StartCrashDiagnosis("Synthetic crash report with C:\\Users\\Test\\secret-server.local");
+            window.UpdateLayout();
+            VisualAssetChecks.Drain();
             Native.Check(!view.IsBusy && diagThread.Messages.Count == 0 && diagBar.Visibility == Visibility.Visible &&
                 diagTitle.Text.Contains("example.invalid", StringComparison.Ordinal) &&
                 diagInput.Text.Contains("secret-server.local", StringComparison.Ordinal),

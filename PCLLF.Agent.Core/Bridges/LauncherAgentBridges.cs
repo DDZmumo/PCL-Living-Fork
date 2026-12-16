@@ -143,13 +143,19 @@ public interface ILauncherWorkspaceBridge
     /// <summary>
     /// Attempts to hold an exclusive instance write lock across restore-point creation and file mutation.
     /// Returns true if the target does not belong to a managed instance (lease = null) or the lock was acquired (lease != null).
-    /// Returns false if the owning instance is already locked by another operation (lockedInstanceName set).
+    /// Returns false if the owning instance is already locked by another operation or if this bridge cannot provide an exclusive lock for a managed path.
     /// </summary>
     bool TryAcquireInstanceWriteLock(string fullPath, string reason, out IDisposable? lease, out string? lockedInstanceName)
     {
         lease = null;
         if (IsPathInLockedInstance(fullPath, out lockedInstanceName))
         {
+            return false;
+        }
+
+        if (LauncherWorkspaceBridgeDefaults.TryMatchManagedInstance(GetWorkspaceSnapshot(), fullPath, out string? managedInstanceName))
+        {
+            lockedInstanceName = managedInstanceName ?? "managed instance";
             return false;
         }
 
@@ -174,7 +180,8 @@ public interface ILauncherWorkspaceBridge
         catch (Exception ex)
         {
             AgentWorkspaceSnapshot errSnapshot = GetWorkspaceSnapshot();
-            return LauncherRestorePointOutcome.Failed(errSnapshot.ActiveInstanceName, ex.Message);
+            LauncherWorkspaceBridgeDefaults.TryMatchManagedInstance(errSnapshot, targetPath, out string? errInstanceName);
+            return LauncherRestorePointOutcome.Failed(errInstanceName ?? errSnapshot.ActiveInstanceName, ex.Message);
         }
 
         if (info is not null)
@@ -183,17 +190,182 @@ public interface ILauncherWorkspaceBridge
         }
 
         AgentWorkspaceSnapshot snapshot = GetWorkspaceSnapshot();
-        string? normalizedTarget = AgentWorkspaceGuard.TryNormalizePath(targetPath);
-        string? normalizedInst = AgentWorkspaceGuard.TryNormalizePath(snapshot.ActiveInstanceDirectory);
-        if (normalizedTarget is not null && normalizedInst is not null &&
-            AgentWorkspaceGuard.IsPathWithinRoot(normalizedTarget, normalizedInst))
+        if (LauncherWorkspaceBridgeDefaults.TryMatchManagedInstance(snapshot, targetPath, out string? instanceName))
         {
             return LauncherRestorePointOutcome.Failed(
-                snapshot.ActiveInstanceName,
+                instanceName ?? snapshot.ActiveInstanceName,
                 "未能为所属实例创建环境还原点。");
         }
 
         return LauncherRestorePointOutcome.NotApplicable();
+    }
+}
+
+internal static class LauncherWorkspaceBridgeDefaults
+{
+    private static readonly StringComparison PathComparison =
+        OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+    private static readonly StringComparer PathComparer =
+        OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
+    /// <summary>
+    /// Determines whether <paramref name="targetPath"/> falls inside any managed Minecraft instance
+    /// (active instance, inactive instance under a game root's versions/ or instances/ tree, or any
+    /// non-launcher game root where instance ownership cannot be ruled out).
+    /// Resolves both logical and physical paths so junctions and symlinks cannot bypass managed-path checks.
+    /// </summary>
+    internal static bool TryMatchManagedInstance(
+        AgentWorkspaceSnapshot snapshot,
+        string targetPath,
+        out string? instanceName)
+    {
+        string? normalizedTarget = AgentWorkspaceGuard.TryNormalizePath(targetPath);
+        if (normalizedTarget is null)
+        {
+            instanceName = snapshot.ActiveInstanceName ?? "未知实例";
+            return true;
+        }
+
+        string physicalTarget = AgentWorkspaceGuard.ResolvePhysicalPath(normalizedTarget);
+
+        // 1. Active instance directory.
+        if (IsWithinRootLogicalOrPhysical(normalizedTarget, physicalTarget, snapshot.ActiveInstanceDirectory, out string? matchedActiveRoot))
+        {
+            instanceName = !string.IsNullOrWhiteSpace(snapshot.ActiveInstanceName)
+                ? snapshot.ActiveInstanceName
+                : ExtractLeafName(matchedActiveRoot) ?? "当前实例";
+            return true;
+        }
+
+        string? launcherBaseNorm = AgentWorkspaceGuard.TryNormalizePath(snapshot.LauncherBaseDirectory);
+        string? launcherBasePhys = launcherBaseNorm is null ? null : AgentWorkspaceGuard.ResolvePhysicalPath(launcherBaseNorm);
+
+        // Collect all managed game roots (SelectedGameDirectory + non-LauncherBase roots).
+        var gameRoots = new List<(string Name, string Path, bool IsDistinctFromLauncherBase)>();
+        var seen = new HashSet<string>(PathComparer);
+
+        void AddGameRoot(string name, string? rawPath)
+        {
+            string? norm = AgentWorkspaceGuard.TryNormalizePath(rawPath);
+            if (norm is null || !seen.Add(norm)) return;
+            string phys = AgentWorkspaceGuard.ResolvePhysicalPath(norm);
+            bool distinct = !string.Equals(norm, launcherBaseNorm, PathComparison)
+                && !string.Equals(phys, launcherBasePhys, PathComparison);
+            gameRoots.Add((name, norm, distinct));
+        }
+
+        if (!string.IsNullOrWhiteSpace(snapshot.SelectedGameDirectory))
+        {
+            AddGameRoot(ExtractLeafName(snapshot.SelectedGameDirectory) ?? "SelectedGameFolder", snapshot.SelectedGameDirectory);
+        }
+
+        foreach (AgentWorkspaceRoot root in snapshot.Roots)
+        {
+            if (root.Kind != AgentWorkspaceRootKind.LauncherBase)
+            {
+                AddGameRoot(root.Name, root.Path);
+            }
+        }
+
+        // 2. Check versions/<instance> and instances/<instance> under every game root (active or inactive).
+        foreach ((string rootName, string rootPath, _) in gameRoots)
+        {
+            if (TryMatchContainerChild(normalizedTarget, physicalTarget, Path.Combine(rootPath, "versions"), out string? versionInstance))
+            {
+                instanceName = versionInstance ?? rootName;
+                return true;
+            }
+
+            if (TryMatchContainerChild(normalizedTarget, physicalTarget, Path.Combine(rootPath, "instances"), out string? mmcInstance))
+            {
+                instanceName = mmcInstance ?? rootName;
+                return true;
+            }
+        }
+
+        // 3. Any target inside a registered/selected game root distinct from LauncherBase may belong
+        // to a non-isolated instance or shared game directory; fail closed when ownership cannot be ruled out.
+        foreach ((string rootName, string rootPath, bool isDistinct) in gameRoots)
+        {
+            if (isDistinct && IsWithinRootLogicalOrPhysical(normalizedTarget, physicalTarget, rootPath, out _))
+            {
+                instanceName = string.IsNullOrWhiteSpace(rootName) ? ExtractLeafName(rootPath) : rootName;
+                return true;
+            }
+        }
+
+        instanceName = null;
+        return false;
+    }
+
+    private static bool TryMatchContainerChild(
+        string normalizedTarget,
+        string physicalTarget,
+        string containerPath,
+        out string? childName)
+    {
+        if (!IsWithinRootLogicalOrPhysical(normalizedTarget, physicalTarget, containerPath, out string? matchedContainer))
+        {
+            childName = null;
+            return false;
+        }
+
+        string candidate = AgentWorkspaceGuard.IsPathWithinRoot(normalizedTarget, matchedContainer!)
+            ? normalizedTarget
+            : physicalTarget;
+        string rel = Path.GetRelativePath(matchedContainer!, candidate);
+        if (string.IsNullOrWhiteSpace(rel) || rel == ".")
+        {
+            childName = null;
+            return true;
+        }
+
+        int sep = rel.IndexOfAny([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar]);
+        string firstSegment = sep >= 0 ? rel[..sep] : rel;
+        childName = string.IsNullOrWhiteSpace(firstSegment) || firstSegment is "." or ".." ? null : firstSegment;
+        return true;
+    }
+
+    private static bool IsWithinRootLogicalOrPhysical(
+        string normalizedTarget,
+        string physicalTarget,
+        string? rawRoot,
+        out string? matchedRoot)
+    {
+        string? normRoot = AgentWorkspaceGuard.TryNormalizePath(rawRoot);
+        if (normRoot is null)
+        {
+            matchedRoot = null;
+            return false;
+        }
+
+        if (AgentWorkspaceGuard.IsPathWithinRoot(normalizedTarget, normRoot)
+            || AgentWorkspaceGuard.IsPathWithinRoot(physicalTarget, normRoot))
+        {
+            matchedRoot = normRoot;
+            return true;
+        }
+
+        string physRoot = AgentWorkspaceGuard.ResolvePhysicalPath(normRoot);
+        if (!string.Equals(physRoot, normRoot, PathComparison)
+            && (AgentWorkspaceGuard.IsPathWithinRoot(normalizedTarget, physRoot)
+                || AgentWorkspaceGuard.IsPathWithinRoot(physicalTarget, physRoot)))
+        {
+            matchedRoot = physRoot;
+            return true;
+        }
+
+        matchedRoot = null;
+        return false;
+    }
+
+    private static string? ExtractLeafName(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return null;
+        string trimmed = path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        string name = Path.GetFileName(trimmed);
+        return string.IsNullOrWhiteSpace(name) ? null : name;
     }
 }
 
