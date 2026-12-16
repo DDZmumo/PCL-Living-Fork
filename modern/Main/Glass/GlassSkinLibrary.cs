@@ -66,6 +66,7 @@ internal sealed class GlassSkinLibrary : IDisposable
     private string _accountKey = "";
     private string? _offlinePlayer;
     private CancellationTokenSource? _work;
+    private int _modelVersion;
     private bool _busy;
 
     internal FrameworkElement Side { get; }
@@ -322,9 +323,14 @@ internal sealed class GlassSkinLibrary : IDisposable
             var (image, cape) = await Task.Run<(BitmapSource Image, BitmapSource? Cape)>(() =>
             {
                 SkinLibraryPreview preview = _library.LoadPreview(entry.Id, entry.Kind);
+                token.ThrowIfCancellationRequested();
                 if (entry.Kind == SkinTextureKind.Cape) return (GlassSkinTexture.CapeFront(preview.Texture), preview.Texture);
                 uint[] pixels = GlassSkinTexture.Normalise(preview.Texture);
-                lock (_skins) _skins[entry.Id] = (pixels, preview.Texture, preview.Model);
+                lock (_skins)
+                {
+                    token.ThrowIfCancellationRequested();
+                    _skins[entry.Id] = (pixels, preview.Texture, preview.Model);
+                }
                 return (GlassSkinTexture.FrontViewLayered(pixels, preview.Model), null);
             }, token);
             if (token.IsCancellationRequested) return;
@@ -429,8 +435,16 @@ internal sealed class GlassSkinLibrary : IDisposable
             try
             {
                 SkinLibraryEntry renamed = _library.Rename(entry.Id, value, entry.Kind);
-                if (_selectedSkin == entry.Id) _selectedSkin = renamed.Id;
-                if (_selectedCape == entry.Id) _selectedCape = renamed.Id;
+                if (entry.Kind == SkinTextureKind.Skin)
+                {
+                    if (_selectedSkin == entry.Id) _selectedSkin = renamed.Id;
+                    lock (_skins) _skins.Remove(entry.Id);
+                }
+                else
+                {
+                    if (_selectedCape == entry.Id) _selectedCape = renamed.Id;
+                    _capes.Remove(entry.Id);
+                }
                 RefreshAccount(); Reload();
             }
             catch (Exception error) { ModMain.Hint("重命名失败：" + error.Message, ModMain.HintType.Red); }
@@ -444,8 +458,16 @@ internal sealed class GlassSkinLibrary : IDisposable
     {
         try { _library.Remove(entry.Id, entry.Kind); }
         catch (Exception error) { ModMain.Hint("删除失败：" + error.Message, ModMain.HintType.Red); return; }
-        if (_selectedSkin == entry.Id) _selectedSkin = null;
-        if (_selectedCape == entry.Id) _selectedCape = null;
+        if (entry.Kind == SkinTextureKind.Skin)
+        {
+            if (_selectedSkin == entry.Id) _selectedSkin = null;
+            lock (_skins) _skins.Remove(entry.Id);
+        }
+        else
+        {
+            if (_selectedCape == entry.Id) _selectedCape = null;
+            _capes.Remove(entry.Id);
+        }
         // The card lifts away and fades, then the grid settles.
         var lift = card.RenderTransform as TranslateTransform ?? new TranslateTransform();
         card.RenderTransform = lift; card.IsHitTestVisible = false;
@@ -594,19 +616,25 @@ internal sealed class GlassSkinLibrary : IDisposable
     private void RefreshViewer()
     {
         string? skinId = _selectedSkin ?? _account.OfflineAppearance.SkinId;
-        (uint[] Pixels, BitmapSource Texture, SkinModel Model) skin;
+        (uint[] Pixels, BitmapSource Texture, SkinModel Model) skin = default;
         bool has;
-        lock (_skins) has = skinId is not null && _skins.TryGetValue(skinId, out skin);
-        if (!has && skinId is not null) { _ = PreloadSkin(skinId); }
         lock (_skins)
         {
-            if (skinId is not null && _skins.TryGetValue(skinId, out skin))
+            has = skinId is not null && _skins.TryGetValue(skinId, out skin);
+            if (has && _kind == SkinTextureKind.Skin &&
+                _entries.FirstOrDefault(entry => entry.Kind == SkinTextureKind.Skin && entry.Id == skinId) is { } current &&
+                current.Model != skin.Model)
             {
-                SkinModel model = _entries.FirstOrDefault(entry => entry.Id == skinId)?.Model ?? skin.Model;
-                _viewer.Show(skin.Pixels, model, ViewerCape());
-                return;
+                skin = (skin.Pixels, skin.Texture, current.Model);
+                _skins[skinId!] = skin;
             }
         }
+        if (has)
+        {
+            _viewer.Show(skin.Pixels, skin.Model, ViewerCape());
+            return;
+        }
+        if (skinId is not null) _ = PreloadSkin(skinId);
         if (_kind == SkinTextureKind.Cape && ReadWornSkin() is { } worn)
         {
             _viewer.Show(worn.Pixels, worn.Model, ViewerCape());
@@ -684,14 +712,19 @@ internal sealed class GlassSkinLibrary : IDisposable
     private async Task PreloadSkin(string id)
     {
         if (!_preloading.Add(id)) return;
+        int version;
+        lock (_skins) version = _modelVersion;
         try
         {
             await Task.Run(() =>
             {
                 SkinLibraryPreview preview = _library.LoadPreview(id, SkinTextureKind.Skin);
                 uint[] pixels = GlassSkinTexture.Normalise(preview.Texture);
-                lock (_skins) _skins[id] = (pixels, preview.Texture, preview.Model);
+                lock (_skins)
+                    if (version == _modelVersion)
+                        _skins[id] = (pixels, preview.Texture, preview.Model);
             });
+            _preloading.Remove(id);
             RefreshViewer();
         }
         catch (Exception) { }
@@ -703,6 +736,13 @@ internal sealed class GlassSkinLibrary : IDisposable
         if (entry.Model == model) return;
         try { _library.SetModel(entry.Id, model); }
         catch (Exception error) { ModMain.Hint("切换模型失败：" + error.Message, ModMain.HintType.Red); return; }
+        _work?.Cancel();
+        lock (_skins)
+        {
+            _modelVersion++;
+            if (_skins.TryGetValue(entry.Id, out var cached))
+                _skins[entry.Id] = (cached.Pixels, cached.Texture, model);
+        }
         Reload();
     }
 

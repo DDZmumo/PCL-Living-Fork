@@ -183,8 +183,11 @@ public sealed class MusicRuntime {
     /// <summary>Plays <paramref name="path"/> from the list right away.</summary>
     public void PlayTrack(string path) {
         lock (startGate) {
-            if (string.IsNullOrEmpty(path) || host.All() is null || !All.Contains(path)) return;
-            Waiting.Remove(path);
+            if (string.IsNullOrEmpty(path) || host.All() is null) return;
+            int index = All.IndexOf(path);
+            if (index < 0) return;
+            if (host.BooleanSetting("UiMusicRandom")) host.Waiting()?.Remove(path);
+            else host.SetWaiting(All.Skip(index + 1).ToList());
             StartPlay(path);
         }
         RefreshUi();

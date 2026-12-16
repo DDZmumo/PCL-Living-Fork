@@ -77,6 +77,7 @@ internal static class ShellMusicHandoffChecks {
         modernRuntime.SetShellAudioActive(true);
         CheckRepeat(modernRuntime, modernRuntime.RestoreShellAudio, modernRuntime.CaptureShellAudio, modernRuntime.ControlNext);
         CheckRepeat(classicRuntime, classicRuntime.RestoreShellAudio, classicRuntime.CaptureShellAudio, classicRuntime.ControlNext);
+        CheckManualTrackSelection(environment);
 
         void CheckRepeat(object runtime, Action<ShellMusicSnapshot> restore, Func<ShellMusicSnapshot> capture, Action next) {
             repeat = true;
@@ -97,6 +98,103 @@ internal static class ShellMusicHandoffChecks {
         }
         Console.WriteLine("PASS music mode cycle, natural repeat, manual skip and queue preservation in both players.");
         Console.WriteLine("PASS music handoff: both runtimes preserve track, position and queue, retire stale requests and keep stopped audio stopped.");
+    }
+
+    private static void CheckManualTrackSelection(FixtureEnvironment environment) {
+        string[] tracks = new[] { "A.mp3", "B.mp3", "C.mp3", "D.mp3" }
+            .Select(name => {
+                string file = Path.Combine(environment.Root, name);
+                File.WriteAllBytes(file, []);
+                return file;
+            }).ToArray();
+        var (a, b, c, d) = (tracks[0], tracks[1], tracks[2], tracks[3]);
+        var initial = new ShellMusicSnapshot(a, TimeSpan.Zero, TimeSpan.Zero, ShellMusicState.Play,
+            tracks, new[] { b, c, d }, Array.Empty<string>(), Task.CompletedTask);
+        bool random = false, repeat = false;
+        bool Setting(string key) => key switch {
+            "UiMusicRandom" => random,
+            "UiMusicRepeatOne" => repeat,
+            _ => false
+        };
+        var modern = new Transport();
+        var classic = new Transport();
+        var modernRuntime = new MusicRuntime(new MusicHost {
+            BasePath = () => environment.Root + Path.DirectorySeparatorChar,
+            BooleanSetting = Setting, RandomInteger = (min, _) => min, Hint = (_, _, _) => { },
+            All = () => modern.All, SetAll = value => modern.All = value,
+            Waiting = () => modern.Queue, SetWaiting = value => modern.Queue = value,
+            Playback = () => modern.Player, SetPlayback = value => modern.Player = value,
+            Ui = _ => { }, Thread = work => work(), StartThread = (work, _, _) => modern.Workers.Enqueue(work)
+        });
+        var classicRuntime = new ClassicMusicRuntime(new ClassicMusicHost {
+            BasePath = () => environment.Root + Path.DirectorySeparatorChar,
+            BooleanSetting = Setting, RandomInteger = (min, _) => min, Hint = (_, _, _) => { },
+            All = () => classic.All, SetAll = value => classic.All = value,
+            Waiting = () => classic.Queue, SetWaiting = value => classic.Queue = value,
+            Playback = () => classic.Player, SetPlayback = value => classic.Player = value,
+            Ui = _ => { }, Thread = work => work(), StartThread = (work, _, _) => classic.Workers.Enqueue(work)
+        });
+
+        Check(modernRuntime, modernRuntime.RestoreShellAudio, modernRuntime.CaptureShellAudio, modernRuntime.PlayTrack, modernRuntime.ControlNext, "modern");
+        Check(classicRuntime, classicRuntime.RestoreShellAudio, classicRuntime.CaptureShellAudio, classicRuntime.PlayTrack, classicRuntime.ControlNext, "classic");
+        Console.WriteLine("PASS music manual selection: sequential PlayTrack advances from the selected track on Next and End in both runtimes.");
+
+        void Check(object runtime, Action<ShellMusicSnapshot> restore, Func<ShellMusicSnapshot> capture,
+            Action<string> playTrack, Action next, string label) {
+            void FinishCurrent() => Native.Call(runtime.GetType(), "AdvanceAfterEnd", runtime, Native.Get(runtime, "playbackRequest")!);
+
+            // Sequential mode: picking C from [A, B, C, D] advances to D on Next, then wraps to A.
+            random = false; repeat = false;
+            restore(initial);
+            playTrack(c);
+            var afterPick = capture();
+            Native.Check(afterPick.Path == c && afterPick.Queue.SequenceEqual(new[] { d }),
+                $"{label}: sequential PlayTrack(C) did not rebuild the queue to [D].");
+            next();
+            Native.Check(capture().Path == d, $"{label}: Next after sequential PlayTrack(C) did not select D.");
+            next();
+            var wrapped = capture();
+            Native.Check(wrapped.Path == a && wrapped.Queue.SequenceEqual(new[] { b, c, d }),
+                $"{label}: Next after D did not wrap cleanly to A.");
+
+            // Sequential mode: track completion after picking C also advances to D, then wraps to A.
+            restore(initial);
+            playTrack(c);
+            FinishCurrent();
+            Native.Check(capture().Path == d, $"{label}: natural track end after sequential PlayTrack(C) did not select D.");
+            FinishCurrent();
+            Native.Check(capture().Path == a, $"{label}: natural track end after D did not wrap cleanly to A.");
+
+            // Sequential mode: picking the last track D wraps to A on both Next and track end.
+            restore(initial);
+            playTrack(d);
+            Native.Check(capture().Queue.Count == 0, $"{label}: sequential PlayTrack(D) left stale tracks in the queue.");
+            next();
+            Native.Check(capture().Path == a, $"{label}: Next after sequential PlayTrack(D) did not wrap to A.");
+            restore(initial);
+            playTrack(d);
+            FinishCurrent();
+            Native.Check(capture().Path == a, $"{label}: natural track end after sequential PlayTrack(D) did not wrap to A.");
+
+            // Repeat-one mode: natural end repeats C, manual Next advances sequentially to D.
+            random = false; repeat = true;
+            restore(initial);
+            playTrack(c);
+            FinishCurrent();
+            Native.Check(capture().Path == c, $"{label}: repeat-one end after PlayTrack(C) did not repeat C.");
+            next();
+            Native.Check(capture().Path == d, $"{label}: manual Next in repeat-one mode after PlayTrack(C) did not select D.");
+
+            // Shuffle mode: PlayTrack(C) removes only C and preserves the remaining shuffled queue.
+            random = true; repeat = false;
+            restore(initial);
+            playTrack(c);
+            var shuffled = capture();
+            Native.Check(shuffled.Path == c && shuffled.Queue.SequenceEqual(new[] { b, d }),
+                $"{label}: shuffle PlayTrack(C) altered the remaining shuffled queue.");
+            next();
+            Native.Check(capture().Path == b, $"{label}: Next after shuffle PlayTrack(C) did not consume the front of the shuffled queue.");
+        }
     }
 
     private static void CheckModeButton() {

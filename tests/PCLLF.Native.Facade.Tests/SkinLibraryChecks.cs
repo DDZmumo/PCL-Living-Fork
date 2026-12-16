@@ -41,6 +41,7 @@ internal static class SkinLibraryChecks {
         Native.Check(preview.Texture.IsFrozen && preview.Avatar is { IsFrozen: true } && preview.Model == SkinModel.Slim, "WPF preview did not reuse the head renderer and model.");
         CheckOfflineRolePicker(store, first.Id, duplicate.Id);
         CheckHighResolutionCapeSelection(store, first.Id);
+        CheckSameNamedSkinAndCapePreservesSlimModel(environment);
 
         store.SetOfflineTexture("Explorer", SkinTextureKind.Skin, first.Id);
         store.SetOfflineTexture("Explorer", SkinTextureKind.Cape, capeEntry.Id);
@@ -219,6 +220,97 @@ internal static class SkinLibraryChecks {
         Button refresh = Buttons(scene).Single(button => AutomationProperties.GetName(button) == "刷新");
         refresh.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Native.Check(requests == 1 && ReferenceEquals(Native.Get(library, "_microsoftCapes"), latest), "Refresh retained the cached Microsoft cape list.");
+    }
+
+    private static void CheckSameNamedSkinAndCapePreservesSlimModel(FixtureEnvironment environment) {
+        string root = Path.Combine(environment.Data, "SkinLibrarySameName");
+        var store = new SkinLibraryStore(root, png => {
+            using var input = new MemoryStream(png);
+            _ = new PngBitmapDecoder(input, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad).Frames[0];
+        });
+        var skinEntry = store.ImportTexture("Set", Png(64, 64, 90), SkinTextureKind.Skin, SkinModel.Classic);
+        var capeEntry = store.ImportTexture("Set", Png(64, 32, 180), SkinTextureKind.Cape);
+        Native.Check(skinEntry.Id == "Set.png" && capeEntry.Id == "Set.png",
+            "Same-named skin and cape fixture did not produce matching IDs.");
+
+        Type type = Native.Type("PCL.GlassSkinLibrary");
+        var service = (SkinLibraryApplicationService)Activator.CreateInstance(typeof(SkinLibraryApplicationService), Native.Flags, null, [store], null)!;
+        using var library = (IDisposable)Activator.CreateInstance(type, Native.Flags, null,
+            [(Func<bool>)(() => false), (Action)(() => { }), null, service], null)!;
+
+        var loadedSkin = service.LoadPreview(skinEntry.Id);
+        var skinPixels = (uint[])Native.Static("PCL.GlassSkinTexture", "Normalise", loadedSkin.Texture)!;
+        var skinCache = (Dictionary<string, (uint[], BitmapSource, SkinModel)>)Native.Get(library, "_skins")!;
+        lock (skinCache) skinCache[skinEntry.Id] = (skinPixels, loadedSkin.Texture, loadedSkin.Model);
+        var capeCache = (Dictionary<string, BitmapSource>)Native.Get(library, "_capes")!;
+        capeCache[capeEntry.Id] = service.LoadPreview(capeEntry.Id, SkinTextureKind.Cape).Texture;
+
+        var settings = Native.Field(typeof(Settings), "Backend").GetValue(null)!;
+        var settingsHost = Native.Get(settings, "host")!;
+        var readRegistry = (Func<string, string, string?, string?>)Native.Get(settingsHost, "ReadRegistry")!;
+        var caches = new[] { "LoginType", "LoginLegacyName" }.Select(key => (System.Collections.IDictionary)Native.Get(Native.Entries[key]!, "ValueCache")!).ToArray();
+        var priorValues = caches.Select(cache => cache[""]).ToArray();
+        try {
+            Native.Set(settingsHost, "ReadRegistry", new Func<string, string, string?, string?>((folder, key, fallback) => key switch {
+                LfRegistryStorage.LoginTypeName => ((int)ModLaunch.McLoginType.Legacy).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                "LoginLegacyName" => null,
+                _ => readRegistry(folder, key, fallback)
+            }));
+
+            Native.Call(type, "Open", library);
+            Native.Check(Math.Abs(RightArmWidth() - 4d) < 0.001, "Initial classic skin preview did not render 4-unit arms.");
+
+            // Switch the cached skin from Classic to Slim via SetModel and verify _skins stays updated immediately.
+            Native.Call(type, "SetModel", library, skinEntry, SkinModel.Slim);
+            Native.Check(Math.Abs(RightArmWidth() - 3d) < 0.001, "Switching skin to Slim did not render 3-unit arms on Skin tab.");
+
+            // Switch to Cape tab where a same-named cape ("Set.png") lives in _entries with Classic default model.
+            ClickTab("披风");
+            Native.Check(Math.Abs(RightArmWidth() - 3d) < 0.001,
+                "Switching to Cape tab with a same-named cape reset Slim arms to Classic.");
+
+            // Selecting the same-named cape must keep Slim arms and render the cape.
+            Native.Call(type, "Select", library, capeEntry);
+            Native.Check(Math.Abs(RightArmWidth() - 3d) < 0.001 && HasCapeMesh(),
+                "Selecting the same-named cape reset Slim arms or dropped the cape mesh.");
+
+            // Switching back to Skin tab keeps Slim arms and persisted Slim model.
+            ClickTab("皮肤");
+            Native.Check(Math.Abs(RightArmWidth() - 3d) < 0.001 && store.ReadTexture(skinEntry.Id).Model == SkinModel.Slim,
+                "Returning to Skin tab lost Slim arms or persisted Slim model.");
+            Console.WriteLine("PASS skin library same-named skin/cape: Slim arm width (3) preserved across SetModel, Cape tab, cape selection and return.");
+        } finally {
+            Native.Set(settingsHost, "ReadRegistry", readRegistry);
+            for (int index = 0; index < caches.Length; index++) {
+                if (priorValues[index] is { } value) caches[index][""] = value;
+                else caches[index].Remove("");
+            }
+        }
+
+        void ClickTab(string label) {
+            var tabs = (StackPanel)Native.Get(library, "_tabs")!;
+            tabs.Children.OfType<Button>().Single(button => button.Content is TextBlock text && text.Text == label)
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }
+
+        double RightArmWidth() {
+            object viewer = Native.Get(library, "_viewer")!;
+            var visual = (ModelVisual3D)Native.Get(viewer, "_visual")!;
+            var rightArmRotation = (AxisAngleRotation3D)Native.Get(viewer, "_rightArm")!;
+            var rightArm = (visual.Content as Model3DGroup)?.Children.OfType<Model3DGroup>()
+                .SingleOrDefault(part => part.Transform is RotateTransform3D rotation && ReferenceEquals(rotation.Rotation, rightArmRotation))
+                ?? throw new InvalidOperationException("The 3D preview did not build the right arm.");
+            var innerMesh = (MeshGeometry3D)((GeometryModel3D)rightArm.Children[0]).Geometry;
+            return innerMesh.Bounds.SizeX;
+        }
+
+        bool HasCapeMesh() {
+            object viewer = Native.Get(library, "_viewer")!;
+            var visual = (ModelVisual3D)Native.Get(viewer, "_visual")!;
+            var swing = (AxisAngleRotation3D)Native.Get(viewer, "_capeSwing")!;
+            return (visual.Content as Model3DGroup)?.Children.OfType<Model3DGroup>()
+                .SingleOrDefault(part => part.Transform is RotateTransform3D rotation && ReferenceEquals(rotation.Rotation, swing)) is not null;
+        }
     }
 
     private static IEnumerable<Button> Buttons(DependencyObject root) {
