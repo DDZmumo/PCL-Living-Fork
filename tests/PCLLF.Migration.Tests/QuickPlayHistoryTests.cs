@@ -20,8 +20,10 @@ internal static class QuickPlayHistoryTests {
         yield return ("Quick Play history normal remember reads fresh data twice inside original gate", RememberFreshRead);
         yield return ("Quick Play history remember ignores enable gate and deduplicates by path and id", RememberIdentity);
         yield return ("Quick Play history retains forty newest records and stable tie order", FortyLimit);
+        yield return ("Quick Play history preserves older instance worlds past forty newer records from other instances", PerInstanceRetention);
         yield return ("Quick Play history recent returns five valid rows after filtering", RecentFiltering);
         yield return ("Quick Play history filtered recent resolves current instance behind five newer worlds", RecentInstanceFiltering);
+        yield return ("Quick Play history recent propagates caller filter exceptions", RecentFilterThrows);
         yield return ("Quick Play history recent retains original derived row objects", RecentIdentity);
         yield return ("Quick Play history recent propagates root failure and creates no missing folders", RecentFailures);
         yield return ("Quick Play log missing path and disabled mode return before storage", LogMissing);
@@ -186,6 +188,76 @@ internal static class QuickPlayHistoryTests {
         Equal("tie39", (string?) ties.Stored()[39]["identifier"]);
     }
 
+    private static void PerInstanceRetention() {
+        using Fixture fixture = new();
+        string instanceA = Path.Combine(fixture.Root, "instance-a");
+        string instanceB = Path.Combine(fixture.Root, "instance-b");
+        fixture.IsolatedWorld(instanceA, "LegacyWorld");
+        fixture.History.Remember(new DerivedWorld {
+            VersionPath = instanceA, GameFolder = instanceA, Identifier = "LegacyWorld", Name = "LegacyWorld", PlayedUtc = Moment
+        });
+        for (int index = 1; index <= 45; index++) {
+            string id = "B" + index;
+            fixture.IsolatedWorld(instanceB, id);
+            fixture.History.Remember(new DerivedWorld {
+                VersionPath = instanceB, GameFolder = instanceB, Identifier = id, Name = id, PlayedUtc = Moment.AddMinutes(index)
+            });
+        }
+        Equal(41, fixture.Stored().Count);
+        List<RecentWorldData> entriesB = fixture.History.ReadEntries()
+            .Where(item => string.Equals(item.VersionPath, instanceB, StringComparison.OrdinalIgnoreCase)).ToList();
+        Equal(40, entriesB.Count);
+        Equal("B45", entriesB[0].Identifier);
+        Equal("B6", entriesB[39].Identifier);
+        Equal("LegacyWorld", fixture.History.Recent(instanceA, instanceA).Single().Identifier);
+        Equal("B45|B44|B43|B42|B41", string.Join("|", fixture.History.Recent(instanceB, instanceB).Select(item => item.Identifier)));
+        Equal("B45|B44|B43|B42|B41", string.Join("|", fixture.History.Recent().Select(item => item.Identifier)));
+
+        using Fixture many = new();
+        string current = Path.Combine(many.Root, "current");
+        many.IsolatedWorld(current, "CurrentOld");
+        many.History.Remember(new DerivedWorld {
+            VersionPath = current, GameFolder = current, Identifier = "CurrentOld", Name = "CurrentOld", PlayedUtc = Moment
+        });
+        for (int index = 1; index <= 45; index++) {
+            string other = Path.Combine(many.Root, "other-" + index);
+            many.History.Remember(new DerivedWorld {
+                VersionPath = other, GameFolder = other, Identifier = "Other" + index, Name = "Other" + index, PlayedUtc = Moment.AddHours(index)
+            });
+        }
+        Equal(46, many.Stored().Count);
+        Equal("CurrentOld", many.History.Recent(current, current).Single().Identifier);
+
+        using Fixture bounded = new();
+        string oldInstance = Path.Combine(bounded.Root, "old-instance");
+        bounded.IsolatedWorld(oldInstance, "KeptAcrossCap");
+        List<RecentWorldData> records = [
+            new DerivedWorld {
+                VersionPath = oldInstance, GameFolder = oldInstance, Identifier = "KeptAcrossCap", Name = "KeptAcrossCap", PlayedUtc = Moment
+            }
+        ];
+        string pack0 = Path.Combine(bounded.Root, "pack-0");
+        string pack11 = Path.Combine(bounded.Root, "pack-11");
+        for (int pack = 0; pack < 12; pack++) {
+            string packPath = Path.Combine(bounded.Root, "pack-" + pack);
+            for (int world = 0; world < 40; world++) {
+                string id = $"P{pack}-{world}";
+                if (pack == 0 && world >= 35) bounded.IsolatedWorld(packPath, id);
+                records.Add(new DerivedWorld {
+                    VersionPath = packPath, GameFolder = packPath, Identifier = id, Name = id, PlayedUtc = Moment.AddMinutes(pack * 40 + world + 1)
+                });
+            }
+        }
+        bounded.WriteHistory(records.ToArray());
+        bounded.History.Remember(new DerivedWorld {
+            VersionPath = pack11, GameFolder = pack11, Identifier = "P11-newest", Name = "P11-newest", PlayedUtc = Moment.AddMinutes(500)
+        });
+        Equal(400, bounded.Stored().Count);
+        Equal("KeptAcrossCap", bounded.History.Recent(oldInstance, oldInstance).Single().Identifier);
+        Equal(5, bounded.History.ReadEntries().Count(item => string.Equals(item.VersionPath, pack0, StringComparison.OrdinalIgnoreCase)));
+        Equal("P0-39|P0-38|P0-37|P0-36|P0-35", string.Join("|", bounded.History.Recent(pack0, pack0).Select(item => item.Identifier)));
+    }
+
     private static void RecentFiltering() {
         using Fixture fixture = new();
         List<RecentWorldData> records = [];
@@ -256,6 +328,32 @@ internal static class QuickPlayHistoryTests {
         Equal(0, fixture.History.Recent(null, instanceA).Count);
         Equal(0, fixture.History.Recent(instanceA, " ").Count);
         Equal(0, fixture.History.Recent(instanceB, instanceB, limit: 0).Count);
+    }
+
+    private static void RecentFilterThrows() {
+        using Fixture fixture = new();
+        fixture.World("First");
+        fixture.World("Second");
+        fixture.WriteHistory(fixture.Record("First", "First", Moment.AddMinutes(2)), fixture.Record("Second", "Second", Moment.AddMinutes(1)));
+        InvalidOperationException sentinel = new("filter failed");
+        Equal(sentinel, Throws<InvalidOperationException>(() => fixture.History.Recent(_ => throw sentinel)));
+        Equal(0, fixture.Warnings.Count);
+        Equal(false, Monitor.IsEntered(fixture.Gate));
+        ArgumentException secondSentinel = new("second filter failed");
+        Equal(secondSentinel, Throws<ArgumentException>(() => fixture.History.Recent(world => world.Identifier == "Second" ? throw secondSentinel : true)));
+        Equal(0, fixture.Warnings.Count);
+        Equal(false, Monitor.IsEntered(fixture.Gate));
+
+        using Fixture badPath = new();
+        string validInstance = Path.Combine(badPath.Root, "valid");
+        badPath.IsolatedWorld(validInstance, "ValidWorld");
+        badPath.WriteHistory(
+            new DerivedWorld { VersionPath = "bad|version", GameFolder = "bad|game", Identifier = "Bad", Name = "Bad", PlayedUtc = Moment.AddHours(1) },
+            new DerivedWorld { VersionPath = validInstance, GameFolder = validInstance, Identifier = "ValidWorld", Name = "ValidWorld", PlayedUtc = Moment });
+        badPath.SamePath = (first, second) => first.Contains('|', StringComparison.Ordinal) || second.Contains('|', StringComparison.Ordinal)
+            ? throw new ArgumentException("invalid path")
+            : string.Equals(first, second, StringComparison.OrdinalIgnoreCase);
+        Equal("ValidWorld", badPath.History.Recent(validInstance, validInstance).Single().Identifier);
     }
 
     private static void RecentIdentity() {
@@ -508,6 +606,7 @@ internal static class QuickPlayHistoryTests {
         internal Action<Exception, string>? OnWarn;
         internal Action<DerivedWorld>? OnCreate;
         internal Func<string, bool>? Allows;
+        internal Func<string, string, bool>? SamePath;
         internal LocalGameDataStore Data { get; }
         internal QuickPlayHistory History { get; }
 
@@ -521,7 +620,7 @@ internal static class QuickPlayHistoryTests {
             History = new QuickPlayHistory(Data, Gate,
                 () => { Events.Add("enabled"); return Enabled; },
                 (scope, file) => { Events.Add("guard:" + file); Guard?.Invoke(scope, file); },
-                (first, second) => { Events.Add("samepath"); return string.Equals(first, second, StringComparison.OrdinalIgnoreCase); },
+                (first, second) => { Events.Add("samepath"); return SamePath?.Invoke(first, second) ?? string.Equals(first, second, StringComparison.OrdinalIgnoreCase); },
                 version => { Events.Add("allows:" + version); return Allows?.Invoke(version) ?? true; },
                 (error, message) => { Equal(UnavailableWarning, message); Events.Add("warn"); Warnings.Add(error); OnWarn?.Invoke(error, message); },
                 () => {

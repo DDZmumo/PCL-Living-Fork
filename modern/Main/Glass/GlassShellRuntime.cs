@@ -277,15 +277,18 @@ internal sealed class GlassShellRuntime : IDisposable {
             string? imagePath = null;
             DateTime imageStamp = default;
             bool running = false;
+            bool retryDiscovery = false;
             if (discover) {
                 try {
                     QuickPlayWorlds.RecoverExitedSessions();
                 } catch (Exception error) {
+                    retryDiscovery = true;
                     Logger.Warn(error, "恢复玻璃界面的最近存档会话失败");
                 }
                 try {
                     QuickPlayWorlds.DiscoverExistingWorlds(instance);
                 } catch (Exception error) {
+                    retryDiscovery = true;
                     Logger.Warn(error, "扫描玻璃界面的已有存档失败");
                 }
             }
@@ -306,6 +309,7 @@ internal sealed class GlassShellRuntime : IDisposable {
                 _owner.Dispatcher.BeginInvoke(new Action(() => {
                     _recentRefreshPending = false;
                     if (_disposed || revision != _recentRevision) return;
+                    if (retryDiscovery) _discoverWorlds = true;
                     _recentWorldSessionActive = running;
                     SetRecentPresentation(world, icon);
                     _recentImagePath = imagePath;

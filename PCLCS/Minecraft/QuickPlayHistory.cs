@@ -30,6 +30,9 @@ public class RecentWorldData {
 /// <summary>原 LF 最近存档的历史、筛选与 Quick Play 日志读取；不接管进程和最终清理。</summary>
 public sealed class QuickPlayHistory {
     private const string HistoryName = "recent-worlds.json";
+    private const int MaxEntriesPerInstance = 40;
+    private const int ReservedEntriesPerInstance = 5;
+    private const int MaxTotalEntries = 400;
     private readonly LocalGameDataStore _data;
     private readonly object _gate;
     private readonly Func<bool> _enabled;
@@ -77,7 +80,7 @@ public sealed class QuickPlayHistory {
                 (item.PlayedUtc > world.PlayedUtc || (item.PlayedUtc == world.PlayedUtc && SameString(item.Name, world.Name))))) return;
             List<RecentWorldData> existing = ReadEntries().Where(item => !(_samePath(item.VersionPath!, world.VersionPath!) && SameString(item.Identifier, world.Identifier))).ToList();
             existing.Add(world);
-            JArray values = new(existing.OrderByDescending(item => item.PlayedUtc).Take(40).Select(item => new JObject(
+            JArray values = new(PruneEntries(existing).Select(item => new JObject(
                 new JProperty("versionPath", item.VersionPath), new JProperty("gameFolder", item.GameFolder),
                 new JProperty("identifier", item.Identifier), new JProperty("name", item.Name), new JProperty("playedUtc", item.PlayedUtc))));
             _data.WriteJson(HistoryName, new JObject(new JProperty("version", 1), new JProperty("worlds", values)));
@@ -89,7 +92,7 @@ public sealed class QuickPlayHistory {
     public List<RecentWorldData> Recent(string? versionPath, string? gameFolder, int limit = 5) {
         if (string.IsNullOrWhiteSpace(versionPath) || string.IsNullOrWhiteSpace(gameFolder)) return new List<RecentWorldData>();
         return Recent(world => !string.IsNullOrWhiteSpace(world.VersionPath) && !string.IsNullOrWhiteSpace(world.GameFolder) &&
-            _samePath(world.VersionPath!, versionPath!) && _samePath(world.GameFolder!, gameFolder!), limit);
+            TrySamePath(world.VersionPath!, versionPath!) && TrySamePath(world.GameFolder!, gameFolder!), limit);
     }
 
     public List<RecentWorldData> Recent(Func<RecentWorldData, bool>? filter, int limit = 5) {
@@ -97,8 +100,8 @@ public sealed class QuickPlayHistory {
         if (limit <= 0 || !_enabled()) return result;
         lock (_gate) {
             foreach (RecentWorldData world in ReadEntries().OrderByDescending(item => item.PlayedUtc)) {
+                if (filter is not null && !filter(world)) continue;
                 try {
-                    if (filter is not null && !filter(world)) continue;
                     if (!Directory.Exists(world.VersionPath) || !_allowsVersion(world.VersionPath!)) continue;
                     QuickPlayWorldRules.WorldPath(world.GameFolder!, world.Identifier, _ensureWithin);
                     result.Add(world);
@@ -136,6 +139,82 @@ public sealed class QuickPlayHistory {
             } catch (IOException error) {
                 _warn(error, "忽略不可用的最近存档记录");
             }
+        }
+    }
+
+    private List<RecentWorldData> PruneEntries(List<RecentWorldData> entries) {
+        List<RecentWorldData> ordered = entries.OrderByDescending(item => item.PlayedUtc).ToList();
+        List<RecentWorldData> scopes = new();
+        List<int> counts = new();
+        int[] ranks = new int[ordered.Count];
+        int eligibleCount = 0;
+
+        for (int index = 0; index < ordered.Count; index++) {
+            RecentWorldData item = ordered[index];
+            int scopeIndex = -1;
+            for (int candidate = 0; candidate < scopes.Count; candidate++) {
+                if (SameScope(scopes[candidate], item)) {
+                    scopeIndex = candidate;
+                    break;
+                }
+            }
+            if (scopeIndex < 0) {
+                scopeIndex = scopes.Count;
+                scopes.Add(item);
+                counts.Add(0);
+            }
+            int rank = counts[scopeIndex]++;
+            ranks[index] = rank;
+            if (rank < MaxEntriesPerInstance) eligibleCount++;
+        }
+
+        bool[] keep = new bool[ordered.Count];
+        if (eligibleCount <= MaxTotalEntries) {
+            for (int index = 0; index < ordered.Count; index++) {
+                if (ranks[index] < MaxEntriesPerInstance) keep[index] = true;
+            }
+        } else {
+            int remaining = MaxTotalEntries;
+            for (int rank = 0; rank < ReservedEntriesPerInstance && remaining > 0; rank++) {
+                for (int index = 0; index < ordered.Count && remaining > 0; index++) {
+                    if (ranks[index] == rank) {
+                        keep[index] = true;
+                        remaining--;
+                    }
+                }
+            }
+            for (int index = 0; index < ordered.Count && remaining > 0; index++) {
+                if (!keep[index] && ranks[index] < MaxEntriesPerInstance) {
+                    keep[index] = true;
+                    remaining--;
+                }
+            }
+        }
+
+        List<RecentWorldData> retained = new(Math.Min(eligibleCount, MaxTotalEntries));
+        for (int index = 0; index < ordered.Count; index++) {
+            if (keep[index]) retained.Add(ordered[index]);
+        }
+        return retained;
+    }
+
+    private bool SameScope(RecentWorldData first, RecentWorldData second) =>
+        SamePathOrText(first.VersionPath, second.VersionPath) && SamePathOrText(first.GameFolder, second.GameFolder);
+
+    private bool SamePathOrText(string? first, string? second) {
+        if (string.IsNullOrWhiteSpace(first) || string.IsNullOrWhiteSpace(second)) return SameString(first, second);
+        try {
+            return _samePath(first!, second!);
+        } catch (Exception error) when (error is ArgumentException || error is NotSupportedException || error is PathTooLongException) {
+            return SameString(first, second);
+        }
+    }
+
+    private bool TrySamePath(string first, string second) {
+        try {
+            return _samePath(first, second);
+        } catch (Exception error) when (error is ArgumentException || error is NotSupportedException || error is PathTooLongException) {
+            return false;
         }
     }
 
