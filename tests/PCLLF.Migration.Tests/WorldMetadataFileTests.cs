@@ -19,7 +19,8 @@ internal static class WorldMetadataFileTests {
         ("world caption: missing spawn axis and day boundaries", SpawnAndDay),
         ("world caption: current culture and local date", CaptionCulture),
         ("world caption: missing versus corrupt fallback and logging", CaptionFallback),
-        ("world caption: folder and logging failures stay observable", OuterFailures)
+        ("world caption: folder and logging failures stay observable", OuterFailures),
+        ("world file: Java Modified UTF-8 emoji names, NUL and invalid sequences", ModifiedUtf8Names)
     ];
 
     private static void ModernFile() {
@@ -235,6 +236,54 @@ internal static class WorldMetadataFileTests {
         fixture.AssertReleased();
     }
 
+    private static void ModifiedUtf8Names() {
+        using Fixture fixture = new();
+        byte[] blossomBytes = EncodeModifiedUtf8("春日小屋🌸");
+        Equal(true, blossomBytes[^6..].SequenceEqual(new byte[] { 0xED, 0xA0, 0xBC, 0xED, 0xBC, 0xB8 }));
+        byte[] foxBytes = EncodeModifiedUtf8("林间小屋🦊");
+        Equal(true, foxBytes[^6..].SequenceEqual(new byte[] { 0xED, 0xA0, 0xBE, 0xED, 0xB6, 0x8A }));
+        byte[] nulBytes = EncodeModifiedUtf8("A\0B");
+        Equal(true, nulBytes.SequenceEqual(new byte[] { 0x41, 0xC0, 0x80, 0x42 }));
+
+        foreach (string expected in new[] { "春日小屋", "春日小屋🌸", "林间小屋🦊" }) {
+            fixture.Write(World(writer => {
+                RawText(writer, "LevelName", EncodeModifiedUtf8(expected));
+                Long(writer, "LastPlayed", 1730000000000);
+            }));
+            Equal(expected, Required(fixture.Read(false)).Name);
+            Equal(expected, Required(fixture.Read(true)).Name);
+            Equal(true, fixture.Describe().StartsWith("世界名称：" + expected + "\r\n", StringComparison.Ordinal));
+        }
+
+        // Standard 4-byte UTF-8 emoji remains readable alongside Modified UTF-8.
+        fixture.Write(World(writer => {
+            Text(writer, "LevelName", "春日小屋🌸");
+            Long(writer, "LastPlayed", 1730000000000);
+        }));
+        Equal("春日小屋🌸", Required(fixture.Read(false)).Name);
+
+        // Modified UTF-8 0xC0 0x80 NUL decodes to '\0'.
+        fixture.Write(World(writer => {
+            RawText(writer, "LevelName", nulBytes);
+            Long(writer, "LastPlayed", 1730000000000);
+        }));
+        Equal("A\0B", Required(fixture.Read(false)).Name);
+
+        // Lone surrogates and malformed sequences map to U+FFFD without swallowing following valid characters.
+        fixture.Write(World(writer => {
+            RawText(writer, "LevelName", [0xED, 0xA0, 0xBC, (byte)'A', 0xED, 0xB6, 0x8A, (byte)'B', 0xED, 0xA0, 0xBC, 0xED, 0xA0, 0xBE, 0xED, 0xB6, 0x8A]);
+            Long(writer, "LastPlayed", 1730000000000);
+        }));
+        Equal("\uFFFDA\uFFFDB\uFFFD🦊", Required(fixture.Read(false)).Name);
+
+        fixture.Write(World(writer => {
+            RawText(writer, "LevelName", [0xC0, 0x81, (byte)'X', 0xF0, 0x80, (byte)'Y', 0xF4, 0x90, (byte)'Z']);
+            Long(writer, "LastPlayed", 1730000000000);
+        }));
+        Equal("\uFFFD\uFFFDX\uFFFD\uFFFDY\uFFFD\uFFFDZ", Required(fixture.Read(false)).Name);
+        fixture.AssertReleased();
+    }
+
     private static string FolderLine(Fixture fixture) => "存档文件夹：" + new DirectoryInfo(fixture.Folder).Name;
     private static WorldMetadataInfo Required(WorldMetadataInfo? value) => value ?? throw new Exception("Expected readable world metadata.");
     private static void Equal<T>(T expected, T actual) {
@@ -274,6 +323,26 @@ internal static class WorldMetadataFileTests {
         writer.Write((byte)(bytes.Length >> 8)); writer.Write((byte)bytes.Length); writer.Write(bytes);
     }
     private static void Text(BinaryWriter writer, string name, string value) { Header(writer, 8, name); String(writer, value); }
+    private static void RawText(BinaryWriter writer, string name, byte[] bytes) {
+        Header(writer, 8, name);
+        writer.Write((byte)(bytes.Length >> 8)); writer.Write((byte)bytes.Length); writer.Write(bytes);
+    }
+    private static byte[] EncodeModifiedUtf8(string value) {
+        List<byte> bytes = [];
+        foreach (char ch in value) {
+            if (ch >= 0x0001 && ch <= 0x007F) {
+                bytes.Add((byte)ch);
+            } else if (ch <= 0x07FF) {
+                bytes.Add((byte)(0xC0 | ((ch >> 6) & 0x1F)));
+                bytes.Add((byte)(0x80 | (ch & 0x3F)));
+            } else {
+                bytes.Add((byte)(0xE0 | ((ch >> 12) & 0x0F)));
+                bytes.Add((byte)(0x80 | ((ch >> 6) & 0x3F)));
+                bytes.Add((byte)(0x80 | (ch & 0x3F)));
+            }
+        }
+        return bytes.ToArray();
+    }
     private static void Byte(BinaryWriter writer, string name, byte value) { Header(writer, 1, name); writer.Write(value); }
     private static void Int(BinaryWriter writer, string name, int value) {
         Header(writer, 3, name);

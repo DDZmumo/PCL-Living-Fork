@@ -44,6 +44,7 @@ public sealed class RecentWorldPageHost<TInstance, TWorld>
     public Action<TInstance?> DiscoverExistingWorlds = null!;
     public Func<bool> HasRunningSessions = null!;
     public Func<List<TWorld>> Recent = null!;
+    public Func<string, string, List<TWorld>>? RecentFor;
     public Func<string?, string?, string> WorldPath = null!;
     public Func<string, int, ImageSource?> LoadImage = null!;
     public Func<ImageSource> GrassImage = null!;
@@ -95,12 +96,29 @@ public sealed class RecentWorldPageController<TInstance, TWorld, TAnimation>
             bool running = false;
             try {
                 host.RecoverExitedSessions();
+            } catch (Exception error) {
+                host.Warn(error, "恢复最近存档记录失败");
+            }
+            try {
                 host.DiscoverExistingWorlds(selectedInstance);
+            } catch (Exception error) {
+                host.Warn(error, "扫描已有存档失败");
+            }
+            try {
                 running = host.HasRunningSessions();
                 if (selectedInstance is not null) {
                     string gameFolder = host.GameFolder(selectedInstance);
-                    TWorld? world = host.Recent().FirstOrDefault(candidate => MatchesVersion(candidate, selectedInstance) &&
-                        !string.IsNullOrWhiteSpace(gameFolder) && host.SamePath(gameFolder, candidate.GameFolder));
+                    TWorld? world = null;
+                    if (!string.IsNullOrWhiteSpace(gameFolder)) {
+                        if (host.RecentFor is not null) {
+                            string versionPath = host.VersionPath(selectedInstance);
+                            if (!string.IsNullOrWhiteSpace(versionPath))
+                                world = host.RecentFor(versionPath, gameFolder).FirstOrDefault();
+                        } else {
+                            world = host.Recent().FirstOrDefault(candidate => MatchesVersion(candidate, selectedInstance) &&
+                                host.SamePath(gameFolder, candidate.GameFolder));
+                        }
+                    }
                     if (world is not null)
                         item = Tuple.Create(world, host.LoadImage(Path.Combine(host.WorldPath(world.GameFolder, world.Identifier), "icon.png"), 64));
                 }

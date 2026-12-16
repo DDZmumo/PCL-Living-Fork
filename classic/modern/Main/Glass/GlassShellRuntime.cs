@@ -256,8 +256,7 @@ internal sealed class GlassShellRuntime : IDisposable {
             string? imagePath = null;
             DateTime imageStamp = default;
             try {
-                world = QuickPlayWorlds.Recent().FirstOrDefault(item =>
-                    SamePath(item.VersionPath, versionPath) && SamePath(item.GameFolder, gameFolder));
+                world = QuickPlayWorlds.RecentFor(versionPath, gameFolder).FirstOrDefault();
                 if (world is not null) {
                     imagePath = Path.Combine(QuickPlayWorlds.WorldPath(world.GameFolder!, world.Identifier!), "icon.png");
                     imageStamp = File.GetLastWriteTimeUtc(imagePath);

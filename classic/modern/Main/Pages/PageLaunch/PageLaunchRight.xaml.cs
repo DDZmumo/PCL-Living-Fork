@@ -160,6 +160,7 @@ namespace PCL
                 DiscoverExistingWorlds = QuickPlayWorlds.DiscoverExistingWorlds,
                 HasRunningSessions = QuickPlayWorlds.HasRunningSessions,
                 Recent = QuickPlayWorlds.Recent,
+                RecentFor = QuickPlayWorlds.RecentFor,
                 WorldPath = QuickPlayWorlds.WorldPath,
                 LoadImage = new Func<string, int, ImageSource>((FileName, Width) => InstanceResourceStore.LoadImage(FileName, Width)),
                 GrassImage = new Func<ImageSource>(() => (ImageSource)new MyBitmap(ModBase.PathImage + "Blocks/Grass.png")),

@@ -277,14 +277,21 @@ internal sealed class GlassShellRuntime : IDisposable {
             string? imagePath = null;
             DateTime imageStamp = default;
             bool running = false;
-            try {
-                if (discover) {
+            if (discover) {
+                try {
                     QuickPlayWorlds.RecoverExitedSessions();
-                    QuickPlayWorlds.DiscoverExistingWorlds(instance);
+                } catch (Exception error) {
+                    Logger.Warn(error, "恢复玻璃界面的最近存档会话失败");
                 }
+                try {
+                    QuickPlayWorlds.DiscoverExistingWorlds(instance);
+                } catch (Exception error) {
+                    Logger.Warn(error, "扫描玻璃界面的已有存档失败");
+                }
+            }
+            try {
                 running = QuickPlayWorlds.HasRunningSessions();
-                world = QuickPlayWorlds.Recent().FirstOrDefault(item =>
-                    SamePath(item.VersionPath, versionPath) && SamePath(item.GameFolder, gameFolder));
+                world = QuickPlayWorlds.RecentFor(versionPath, gameFolder).FirstOrDefault();
                 if (world is not null) {
                     imagePath = Path.Combine(QuickPlayWorlds.WorldPath(world.GameFolder!, world.Identifier!), "icon.png");
                     imageStamp = File.GetLastWriteTimeUtc(imagePath);

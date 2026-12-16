@@ -61,10 +61,12 @@ internal static class LocalFeatureRegressionChecks
         File.Delete((string)Data("Address", "recent-worlds.json")!);
         WriteLevel(Path.Combine(world, "level.dat")); Quick("DiscoverExistingWorlds", instance); recent = (IList)Quick("Recent")!;
         R(85, recent.Count == 1 && (string)Native.Get(recent[0]!, "Name")! == "Saved display name");
+        File.Delete((string)Data("Address", "recent-worlds.json")!);
         string corrupt = Path.Combine(version, "saves/Corrupt gzip/level.dat"); Put(corrupt, "not-a-gzip-fixture"); byte[] bytes = File.ReadAllBytes(corrupt);
-        Exception rejected = Rejected(() => Quick("DiscoverExistingWorlds", instance));
-        R(89, rejected is InvalidDataException && File.ReadAllBytes(corrupt).SequenceEqual(bytes), rejected.ToString());
-        Console.WriteLine("PASS local-features regressions: original 31 defaults, actual Main inherited fields, Mojang id/UTC, live/exited/fault session cleanup, real NBT discovery and exact corrupt-gzip boundary.");
+        Quick("DiscoverExistingWorlds", instance);
+        recent = (IList)Quick("Recent")!;
+        R(89, File.ReadAllBytes(corrupt).SequenceEqual(bytes) && recent.Count == 1 && (string)Native.Get(recent[0]!, "Name")! == "Saved display name", "count=" + recent.Count);
+        Console.WriteLine("PASS local-features regressions: original 31 defaults, actual Main inherited fields, Mojang id/UTC, live/exited/fault session cleanup, real NBT discovery and corrupt-gzip skip boundary.");
     }
     private static void WriteLevel(string file)
     {

@@ -5,7 +5,6 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 using System;
 using System.IO;
-using System.Text;
 
 namespace PCLCS;
 
@@ -224,8 +223,123 @@ public static class WorldMetadataReader {
             for (int index = 0; index < length; index++) {
                 bytes[index] = (byte) ByteValue();
             }
-            return length == 0 ? "" : Encoding.UTF8.GetString(bytes);
+            return DecodeModifiedUtf8(bytes);
         }
+
+        private static string DecodeModifiedUtf8(byte[] bytes) {
+            if (bytes.Length == 0) return "";
+            char[] chars = new char[bytes.Length];
+            int count = 0;
+            int index = 0;
+            while (index < bytes.Length) {
+                byte b0 = bytes[index];
+                if (b0 < 0x80) {
+                    chars[count++] = (char) b0;
+                    index++;
+                    continue;
+                }
+                if (b0 == 0xC0) {
+                    if (index + 1 < bytes.Length && bytes[index + 1] == 0x80) {
+                        chars[count++] = '\0';
+                        index += 2;
+                    } else {
+                        chars[count++] = '\uFFFD';
+                        index++;
+                    }
+                    continue;
+                }
+                if (b0 >= 0xC2 && b0 <= 0xDF) {
+                    if (index + 1 < bytes.Length && IsContinuation(bytes[index + 1])) {
+                        chars[count++] = (char) (((b0 & 0x1F) << 6) | (bytes[index + 1] & 0x3F));
+                        index += 2;
+                    } else {
+                        chars[count++] = '\uFFFD';
+                        index++;
+                    }
+                    continue;
+                }
+                if (b0 >= 0xE0 && b0 <= 0xEF) {
+                    if (index + 1 >= bytes.Length) {
+                        chars[count++] = '\uFFFD';
+                        index++;
+                        continue;
+                    }
+                    byte b1 = bytes[index + 1];
+                    bool validSecond = b0 == 0xE0 ? b1 >= 0xA0 && b1 <= 0xBF : IsContinuation(b1);
+                    if (!validSecond) {
+                        chars[count++] = '\uFFFD';
+                        index++;
+                        continue;
+                    }
+                    if (index + 2 >= bytes.Length || !IsContinuation(bytes[index + 2])) {
+                        chars[count++] = '\uFFFD';
+                        index += 2;
+                        continue;
+                    }
+                    int codeUnit = ((b0 & 0x0F) << 12) | ((b1 & 0x3F) << 6) | (bytes[index + 2] & 0x3F);
+                    if (codeUnit >= 0xD800 && codeUnit <= 0xDBFF) {
+                        if (index + 5 < bytes.Length &&
+                            bytes[index + 3] == 0xED &&
+                            bytes[index + 4] >= 0xB0 && bytes[index + 4] <= 0xBF &&
+                            IsContinuation(bytes[index + 5])) {
+                            int low = ((bytes[index + 3] & 0x0F) << 12) | ((bytes[index + 4] & 0x3F) << 6) | (bytes[index + 5] & 0x3F);
+                            chars[count++] = (char) codeUnit;
+                            chars[count++] = (char) low;
+                            index += 6;
+                        } else {
+                            chars[count++] = '\uFFFD';
+                            index += 3;
+                        }
+                        continue;
+                    }
+                    if (codeUnit >= 0xDC00 && codeUnit <= 0xDFFF) {
+                        chars[count++] = '\uFFFD';
+                        index += 3;
+                        continue;
+                    }
+                    chars[count++] = (char) codeUnit;
+                    index += 3;
+                    continue;
+                }
+                if (b0 >= 0xF0 && b0 <= 0xF4) {
+                    if (index + 1 >= bytes.Length) {
+                        chars[count++] = '\uFFFD';
+                        index++;
+                        continue;
+                    }
+                    byte b1 = bytes[index + 1];
+                    bool validSecond = b0 == 0xF0 ? b1 >= 0x90 && b1 <= 0xBF
+                        : b0 == 0xF4 ? b1 >= 0x80 && b1 <= 0x8F
+                        : IsContinuation(b1);
+                    if (!validSecond) {
+                        chars[count++] = '\uFFFD';
+                        index++;
+                        continue;
+                    }
+                    if (index + 2 >= bytes.Length || !IsContinuation(bytes[index + 2])) {
+                        chars[count++] = '\uFFFD';
+                        index += 2;
+                        continue;
+                    }
+                    if (index + 3 >= bytes.Length || !IsContinuation(bytes[index + 3])) {
+                        chars[count++] = '\uFFFD';
+                        index += 3;
+                        continue;
+                    }
+                    int codePoint = ((b0 & 0x07) << 18) | ((b1 & 0x3F) << 12) | ((bytes[index + 2] & 0x3F) << 6) | (bytes[index + 3] & 0x3F);
+                    int offset = codePoint - 0x10000;
+                    chars[count++] = (char) (0xD800 | (offset >> 10));
+                    chars[count++] = (char) (0xDC00 | (offset & 0x3FF));
+                    index += 4;
+                    continue;
+                }
+                chars[count++] = '\uFFFD';
+                index++;
+            }
+            return new string(chars, 0, count);
+        }
+
+        private static bool IsContinuation(byte value) => (value & 0xC0) == 0x80;
 
         private void Discard(long count) {
             if (count < 0 || count > _budget) throw new InvalidDataException("存档元数据长度无效。");

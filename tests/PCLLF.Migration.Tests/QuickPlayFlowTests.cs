@@ -38,7 +38,8 @@ internal static class QuickPlayFlowTests {
         yield return ("Quick Play flow discovery uses real basic NBT and folder-name fallback", DiscoverMetadata);
         yield return ("Quick Play flow discovery creates world before two independent version reads", DiscoverVersionOrder);
         yield return ("Quick Play flow discovery ignores only original IO permission and argument failures", DiscoverIgnoredErrors);
-        yield return ("Quick Play flow discovery lets bad gzip and unknown NBT escape", DiscoverFatalMetadata);
+        yield return ("Quick Play flow discovery warns and skips bad gzip and unknown NBT", DiscoverFatalMetadata);
+        yield return ("Quick Play flow discovery continues past corrupt first world to remember valid worlds", DiscoverCorruptBeforeValid);
         yield return ("Quick Play flow discovery leaves missing oversized and legacy metadata alone", DiscoverNoInfo);
     }
 
@@ -489,16 +490,60 @@ internal static class QuickPlayFlowTests {
     private static void DiscoverFatalMetadata() {
         foreach (bool badGzip in new[] { false, true }) {
             using Fixture fixture = new();
+            string folder;
+            byte[] originalBytes;
             if (badGzip) {
-                string folder = Path.Combine(fixture.VersionPath, "saves", "bad");
+                folder = Path.Combine(fixture.VersionPath, "saves", "bad");
                 Directory.CreateDirectory(folder);
-                File.WriteAllText(Path.Combine(folder, "level.dat"), "not a gzip stream");
+                string file = Path.Combine(folder, "level.dat");
+                File.WriteAllText(file, "not a gzip stream");
+                originalBytes = File.ReadAllBytes(file);
             } else {
                 fixture.GzipWorld("unknown", [10, 0, 0, 99, 0, 1, 88]);
+                folder = Path.Combine(fixture.VersionPath, "saves", "unknown");
+                originalBytes = File.ReadAllBytes(Path.Combine(folder, "level.dat"));
             }
-            Throws<InvalidDataException>(() => fixture.Flow.DiscoverExistingWorlds(fixture.Instance));
-            Equal(0, fixture.Warnings.Count);
+            fixture.Flow.DiscoverExistingWorlds(fixture.Instance);
+            Equal(1, fixture.Warnings.Count);
+            Equal(true, fixture.Warnings[0].Error is InvalidDataException);
+            Equal(true, fixture.Warnings[0].Message.Contains(folder, StringComparison.Ordinal));
+            Equal(true, originalBytes.SequenceEqual(File.ReadAllBytes(Path.Combine(folder, "level.dat"))));
             Equal(false, File.Exists(fixture.HistoryPath));
+        }
+    }
+
+    private static void DiscoverCorruptBeforeValid() {
+        foreach (bool badGzip in new[] { true, false }) {
+            using Fixture fixture = new();
+            string saves = Path.Combine(fixture.VersionPath, "saves");
+            Directory.CreateDirectory(Path.Combine(saves, "world-a"));
+            Directory.CreateDirectory(Path.Combine(saves, "world-b"));
+            string[] ordered = Directory.EnumerateDirectories(saves).ToArray();
+            Equal(2, ordered.Length);
+            string badId = Path.GetFileName(ordered[0]);
+            string goodId = Path.GetFileName(ordered[1]);
+            string badFile = Path.Combine(ordered[0], "level.dat");
+            if (badGzip) {
+                File.WriteAllText(badFile, "not a gzip stream");
+            } else {
+                fixture.GzipWorld(badId, [10, 0, 0, 99, 0, 1, 88]);
+            }
+            byte[] badBytes = File.ReadAllBytes(badFile);
+            fixture.IsolatedWorld(goodId, "春日小屋", 1730000000000);
+
+            fixture.Flow.DiscoverExistingWorlds(fixture.Instance);
+
+            Equal(1, fixture.Warnings.Count);
+            Equal(true, fixture.Warnings[0].Error is InvalidDataException);
+            Equal(true, fixture.Warnings[0].Message.Contains(ordered[0], StringComparison.Ordinal));
+            Equal(true, badBytes.SequenceEqual(File.ReadAllBytes(badFile)));
+            List<RecentWorldData> remembered = fixture.History.ReadEntries();
+            Equal(1, remembered.Count);
+            Equal(goodId, remembered[0].Identifier);
+            Equal("春日小屋", remembered[0].Name);
+            List<RecentWorldData> recent = fixture.History.Recent();
+            Equal(1, recent.Count);
+            Equal(goodId, recent[0].Identifier);
         }
     }
 

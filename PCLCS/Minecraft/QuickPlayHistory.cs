@@ -84,19 +84,28 @@ public sealed class QuickPlayHistory {
         }
     }
 
-    public List<RecentWorldData> Recent() {
+    public List<RecentWorldData> Recent() => Recent(filter: null, limit: 5);
+
+    public List<RecentWorldData> Recent(string? versionPath, string? gameFolder, int limit = 5) {
+        if (string.IsNullOrWhiteSpace(versionPath) || string.IsNullOrWhiteSpace(gameFolder)) return new List<RecentWorldData>();
+        return Recent(world => !string.IsNullOrWhiteSpace(world.VersionPath) && !string.IsNullOrWhiteSpace(world.GameFolder) &&
+            _samePath(world.VersionPath!, versionPath!) && _samePath(world.GameFolder!, gameFolder!), limit);
+    }
+
+    public List<RecentWorldData> Recent(Func<RecentWorldData, bool>? filter, int limit = 5) {
         List<RecentWorldData> result = new();
-        if (!_enabled()) return result;
+        if (limit <= 0 || !_enabled()) return result;
         lock (_gate) {
             foreach (RecentWorldData world in ReadEntries().OrderByDescending(item => item.PlayedUtc)) {
                 try {
+                    if (filter is not null && !filter(world)) continue;
                     if (!Directory.Exists(world.VersionPath) || !_allowsVersion(world.VersionPath!)) continue;
                     QuickPlayWorldRules.WorldPath(world.GameFolder!, world.Identifier, _ensureWithin);
                     result.Add(world);
                 } catch {
                     // 删除或移动整合包后不报错，不创建缺失目录。
                 }
-                if (result.Count == 5) break;
+                if (result.Count == limit) break;
             }
         }
         return result;

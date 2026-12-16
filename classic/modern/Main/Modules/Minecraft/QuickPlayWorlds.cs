@@ -86,6 +86,10 @@ namespace PCL
         {
             return HistoryService.Recent().Cast<RecentWorld>().ToList();
         }
+        internal static List<RecentWorld> RecentFor(string VersionPath, string GameFolder)
+        {
+            return HistoryService.Recent(VersionPath, GameFolder).Cast<RecentWorld>().ToList();
+        }
         internal static void RecoverExitedSessions()
         {
             FlowService.RecoverExitedSessions();

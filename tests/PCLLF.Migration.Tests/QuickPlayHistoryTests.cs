@@ -21,6 +21,7 @@ internal static class QuickPlayHistoryTests {
         yield return ("Quick Play history remember ignores enable gate and deduplicates by path and id", RememberIdentity);
         yield return ("Quick Play history retains forty newest records and stable tie order", FortyLimit);
         yield return ("Quick Play history recent returns five valid rows after filtering", RecentFiltering);
+        yield return ("Quick Play history filtered recent resolves current instance behind five newer worlds", RecentInstanceFiltering);
         yield return ("Quick Play history recent retains original derived row objects", RecentIdentity);
         yield return ("Quick Play history recent propagates root failure and creates no missing folders", RecentFailures);
         yield return ("Quick Play log missing path and disabled mode return before storage", LogMissing);
@@ -215,6 +216,46 @@ internal static class QuickPlayHistoryTests {
         Equal(false, blockedGuardSeen);
         Equal(false, Directory.Exists(missing.VersionPath));
         Equal(0, fixture.Warnings.Count);
+    }
+
+    private static void RecentInstanceFiltering() {
+        using Fixture fixture = new();
+        string instanceA = Path.Combine(fixture.Root, "instance-a");
+        string instanceB = Path.Combine(fixture.Root, "instance-b");
+        fixture.IsolatedWorld(instanceA, "World0");
+        fixture.History.Remember(new DerivedWorld {
+            VersionPath = instanceA, GameFolder = instanceA, Identifier = "World0", Name = "World0", PlayedUtc = Moment
+        });
+        for (int index = 1; index <= 5; index++) {
+            string id = "B" + index;
+            fixture.IsolatedWorld(instanceB, id);
+            fixture.History.Remember(new DerivedWorld {
+                VersionPath = instanceB, GameFolder = instanceB, Identifier = id, Name = id, PlayedUtc = Moment.AddHours(index)
+            });
+        }
+        Equal(6, fixture.History.ReadEntries().Count);
+
+        List<RecentWorldData> globalRecent = fixture.History.Recent();
+        Equal(5, globalRecent.Count);
+        Equal("B5|B4|B3|B2|B1", string.Join("|", globalRecent.Select(item => item.Identifier)));
+
+        List<string> checkedVersions = [];
+        fixture.Allows = version => { checkedVersions.Add(version); return true; };
+        List<RecentWorldData> forA = fixture.History.Recent(instanceA, instanceA);
+        Equal(1, forA.Count);
+        Equal("World0", forA[0].Identifier);
+        Equal(instanceA, forA[0].VersionPath);
+        Equal(instanceA, checkedVersions.Single());
+        fixture.Allows = null;
+
+        Equal("World0", fixture.History.Recent(instanceA.ToUpperInvariant(), instanceA.ToUpperInvariant()).Single().Identifier);
+        Equal("B5|B4|B3|B2|B1", string.Join("|", fixture.History.Recent(instanceB, instanceB).Select(item => item.Identifier)));
+        Equal("B5|B4", string.Join("|", fixture.History.Recent(instanceB, instanceB, limit: 2).Select(item => item.Identifier)));
+        Equal("World0", fixture.History.Recent(world => world.Identifier == "World0").Single().Identifier);
+        Equal(0, fixture.History.Recent(instanceA, instanceB).Count);
+        Equal(0, fixture.History.Recent(null, instanceA).Count);
+        Equal(0, fixture.History.Recent(instanceA, " ").Count);
+        Equal(0, fixture.History.Recent(instanceB, instanceB, limit: 0).Count);
     }
 
     private static void RecentIdentity() {
@@ -497,6 +538,12 @@ internal static class QuickPlayHistoryTests {
         internal void World(string id) {
             Directory.CreateDirectory(VersionPath);
             string folder = Path.Combine(GameFolder, "saves", id);
+            Directory.CreateDirectory(folder);
+            File.WriteAllBytes(Path.Combine(folder, "level.dat"), [255]);
+        }
+        internal void IsolatedWorld(string versionPath, string id) {
+            Directory.CreateDirectory(versionPath);
+            string folder = Path.Combine(versionPath, "saves", id);
             Directory.CreateDirectory(folder);
             File.WriteAllBytes(Path.Combine(folder, "level.dat"), [255]);
         }
