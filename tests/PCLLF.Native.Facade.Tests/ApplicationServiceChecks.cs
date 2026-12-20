@@ -13,19 +13,25 @@ internal static class ApplicationServiceChecks {
     private static void CheckFontWarmup() {
         var missing = new FileNotFoundException("missing font");
         var invalidUri = new UriFormatException();
-        Check(null, null, 1, 0, null);
-        Check(missing, null, 1, 0, missing);
-        Check(invalidUri, null, 2, 1, null);
-        Check(invalidUri, missing, 2, 1, missing);
-        Check(invalidUri, invalidUri, 2, 1, invalidUri);
+        var malformed = new FileFormatException("malformed font");
+        var denied = new UnauthorizedAccessException("unreadable font");
+        Check(null, null, null, "load");
+        Check(missing, null, missing, "load");
+        Check(malformed, null, malformed, "load");
+        Check(denied, null, denied, "load");
+        Check(invalidUri, null, null, "load", "repair", "load");
+        Check(invalidUri, missing, missing, "load", "repair", "load");
+        Check(invalidUri, invalidUri, invalidUri, "load", "repair", "load");
 
-        static void Check(Exception? first, Exception? retry, int expectedLoads, int expectedRepairs, Exception? expectedWarning) {
-            int loads = 0, repairs = 0;
+        static void Check(Exception? first, Exception? retry, Exception? expectedWarning, params string[] expectedSteps) {
+            var steps = new List<string>();
             var warnings = new List<Exception>();
             StartupFontWarmup.TryWarmUp(() => {
-                if ((++loads == 1 ? first : retry) is { } error) throw error;
-            }, () => repairs++, warnings.Add);
-            Native.Check(loads == expectedLoads && repairs == expectedRepairs &&
+                var error = steps.Count == 0 ? first : retry;
+                steps.Add("load");
+                if (error is not null) throw error;
+            }, () => steps.Add("repair"), warnings.Add);
+            Native.Check(steps.SequenceEqual(expectedSteps) &&
                 (expectedWarning is null ? warnings.Count == 0 : warnings.Count == 1 && warnings[0] == expectedWarning),
                 "Font warmup did not preserve the one-time URI repair or report the final failure.");
         }

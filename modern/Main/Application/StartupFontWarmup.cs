@@ -30,7 +30,7 @@ internal static class StartupFontWarmup
                 load();
             }
         }
-        catch (Exception error) when (error is IOException or UriFormatException)
+        catch (Exception error) when (error is IOException or FileFormatException or UnauthorizedAccessException or UriFormatException)
         {
             warn(error);
         }
