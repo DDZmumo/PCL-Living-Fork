@@ -176,7 +176,9 @@ namespace PCL
             }
         }
 
-        public void PageLaunchLeft_Loaded()
+        public void PageLaunchLeft_Loaded() => InitializeSelection();
+
+        internal void InitializeSelection()
         {
             CheckMoreSettings.Checked = Settings.Get<bool>("UiLaunchMoreSettings");
             Native.Loaded(ModMain.FrmMain?.IsShellReplacement == true, () => !_releasedForShellSwitch);

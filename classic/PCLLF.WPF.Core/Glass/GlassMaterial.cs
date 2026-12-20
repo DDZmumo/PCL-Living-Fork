@@ -90,6 +90,10 @@ public static class GlassMaterial {
         if (args.Property == WallpaperSourceProperty && args.NewValue is ImageSource source &&
             ReferenceEquals(args.OldValue, source) && WallpaperBlurCache.IsVideoFrame(source)) return;
         if (element is not GlassSurface surface) return;
+        if (args.Property == OpacityMultiplierProperty) {
+            surface.InvalidateMaterialPaint(includeBackdrop: false);
+            return;
+        }
         if (args.Property == FallbackBrushProperty || args.Property == FallbackColorProperty) {
             // Paint keeps a reference to the animated brush. Its frames never invalidate the blur sample.
             if (!Equals(args.OldValue, args.NewValue)) surface.InvalidateMaterialPaint(includeBackdrop: true);

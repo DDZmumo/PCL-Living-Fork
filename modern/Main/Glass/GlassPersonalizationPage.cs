@@ -64,12 +64,11 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
             GlassSettingRows.Row(wallpaper, "背景模糊", "模糊背景图片，让前景内容更易阅读。",
                 Valued(SliderEditor("UiBackgroundBlur", 40, value => $"{value * 2.5:0.#}%"), value => $"{value * 2.5:0.#}%"))
         };
-        var paletteSection = BuildSidebarPalette(readWallpaperColors);
+        BuildSidebarPalette(readWallpaperColors, () => readWallpaper().CanClear);
         _readers.Add(() => {
             wallpaperRow.Refresh();
             var visibility = Visible(readWallpaper().CanClear);
             foreach (var row in wallpaperOptions) row.Visibility = visibility;
-            paletteSection.Visibility = visibility;
         });
 
         var music = GlassSettingRows.Group(_sections, "背景音乐", out var musicTitle);
@@ -117,8 +116,7 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
             clear.Visibility = Visible(count > 0);
         });
 
-        var spectrumPalette = BuildVisualizerPalette(readWallpaperColors);
-        _readers.Add(() => spectrumPalette.Visibility = Visible(Settings.Get<bool>("UiMusicVisualizerEnabled") && !PerformanceOn));
+        BuildVisualizerPalette(readWallpaperColors);
 
         BuildHomepageSettings();
         Loaded += (_, _) => Refresh();
@@ -133,30 +131,34 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
     }
 
     // 音频可视化配色: the rail's colour editor, colouring the spectrum (follow the wallpaper, the theme's colour, or one's own).
-    private FrameworkElement BuildVisualizerPalette(Func<IReadOnlyList<Color>> readColors)
+    private void BuildVisualizerPalette(Func<IReadOnlyList<Color>> readColors)
     {
         var section = new StackPanel();
         _sections.Children.Add(section);
         var rows = GlassSettingRows.Group(section, "音频可视化配色");
-        var editor = new GlassSidebarColorEditor(_resources, value => Write(GlassVisualizerPalette.SettingKey, value),
-            use: GlassSidebarColorEditor.Use.Visualizer) { Margin = new Thickness(0, 14, 0, 12) };
-        rows.Children.Add(editor);
+        GlassSidebarColorEditor? editor = null;
         _keys.Add(GlassVisualizerPalette.SettingKey);
-        _readers.Add(() => editor.Refresh(Settings.Get<string>(GlassVisualizerPalette.SettingKey), readColors()));
-        return section;
+        _readers.Add(() => {
+            bool visible = Settings.Get<bool>("UiMusicVisualizerEnabled") && !PerformanceOn;
+            section.Visibility = Visible(visible);
+            if (!visible) return;
+            if (editor == null) {
+                editor = new GlassSidebarColorEditor(_resources, value => Write(GlassVisualizerPalette.SettingKey, value),
+                    use: GlassSidebarColorEditor.Use.Visualizer) { Margin = new Thickness(0, 14, 0, 12) };
+                rows.Children.Add(editor);
+            }
+            editor.Refresh(Settings.Get<string>(GlassVisualizerPalette.SettingKey), readColors());
+        });
     }
 
-    private FrameworkElement BuildSidebarPalette(Func<IReadOnlyList<Color>> readColors)
+    private void BuildSidebarPalette(Func<IReadOnlyList<Color>> readColors, Func<bool> hasWallpaper)
     {
         var section = new StackPanel();
         _sections.Children.Add(section);
         var rows = GlassSettingRows.Group(section, "导航栏配色");
-        // The rail previews a colour live while it is being picked; the setting is written when the pick ends.
-        var editor = new GlassSidebarColorEditor(_resources, value => Write(GlassSidebarPalette.SettingKey, value),
-            value => { if (_active) ModMain.FrmMain?.GlassView?.SetSidebarPalette(value, Settings.Get<int>(GlassSidebarPalette.StrengthKey)); }) {
-            Margin = new Thickness(0, 14, 0, 12)
-        };
-        rows.Children.Add(editor);
+        // Do not build the picker or generate its visual palette for a hidden section.
+        // Once created keep it on this page so a temporary mode change retains the draft.
+        GlassSidebarColorEditor? editor = null;
         var strength = SliderEditor(GlassSidebarPalette.StrengthKey, 100, value => $"{value:0}%");
         strength.SmallChange = 1;
         strength.LargeChange = 10;
@@ -165,11 +167,20 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
         _keys.Add(GlassSidebarPalette.SettingKey);
         _readers.Add(() =>
         {
+            bool visible = hasWallpaper();
+            section.Visibility = Visible(visible);
+            if (!visible) return;
+            if (editor == null) {
+                editor = new GlassSidebarColorEditor(_resources, color => Write(GlassSidebarPalette.SettingKey, color),
+                    color => { if (_active) ModMain.FrmMain?.GlassView?.SetSidebarPalette(color, Settings.Get<int>(GlassSidebarPalette.StrengthKey)); }) {
+                    Margin = new Thickness(0, 14, 0, 12)
+                };
+                rows.Children.Insert(0, editor);
+            }
             string value = Settings.Get<string>(GlassSidebarPalette.SettingKey);
             editor.Refresh(value, readColors());
             intensity.Visibility = Visible(!string.Equals(value, GlassSidebarPalette.Default, StringComparison.OrdinalIgnoreCase));
         });
-        return section;
     }
 
     private void BuildHomepageSettings()
@@ -282,6 +293,7 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
 
     internal void Open() {
         _active = true;
+        LauncherShellSession.OfferSwitchPreparation(classicMode: true);
         Scroll.ScrollToTop();
         Refresh();
     }

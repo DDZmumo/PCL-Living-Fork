@@ -19,7 +19,7 @@ namespace PCLLF.Wpf.Glass;
 /// A Border-compatible application-wallpaper surface. Optional blur affects only its image layer.
 /// A missing image uses the inherited opaque fallback; desktop material is disabled by default.
 /// </summary>
-public sealed class GlassSurface : Border {
+public sealed partial class GlassSurface : Border {
     public static readonly DependencyProperty WallpaperSourceProperty = GlassMaterial.WallpaperSourceProperty;
     public static readonly DependencyProperty WallpaperHostProperty = GlassMaterial.WallpaperHostProperty;
     public static readonly DependencyProperty IsMaterialEnabledProperty = GlassMaterial.IsEnabledProperty;
@@ -27,7 +27,7 @@ public sealed class GlassSurface : Border {
         nameof(BlurRadius), typeof(double), typeof(GlassSurface), new FrameworkPropertyMetadata(0d, OnMaterialPropertyChanged),
         value => value is double number && double.IsFinite(number) && number >= 0 && number <= 100);
     public static readonly DependencyProperty TintOpacityProperty = DependencyProperty.Register(
-        nameof(TintOpacity), typeof(double), typeof(GlassSurface), new FrameworkPropertyMetadata(1d, OnMaterialPropertyChanged),
+        nameof(TintOpacity), typeof(double), typeof(GlassSurface), new FrameworkPropertyMetadata(1d, OnPaintPropertyChanged),
         value => value is double number && double.IsFinite(number) && number >= 0 && number <= 1);
     /// <summary>
     /// When false the surface paints only its tint over whatever lies beneath it: no wallpaper copy (and no blur of one)
@@ -38,7 +38,7 @@ public sealed class GlassSurface : Border {
     public static readonly DependencyProperty ExtendWallpaperProperty = DependencyProperty.Register(
         nameof(ExtendWallpaper), typeof(bool), typeof(GlassSurface), new FrameworkPropertyMetadata(false, OnMaterialPropertyChanged));
     public static readonly DependencyProperty HighlightOpacityProperty = DependencyProperty.Register(
-        nameof(HighlightOpacity), typeof(double), typeof(GlassSurface), new FrameworkPropertyMetadata(0d, OnMaterialPropertyChanged),
+        nameof(HighlightOpacity), typeof(double), typeof(GlassSurface), new FrameworkPropertyMetadata(0d, OnPaintPropertyChanged),
         value => value is double number && double.IsFinite(number) && number >= 0 && number <= 1);
 
     private readonly MaterialLayer _material;
@@ -47,7 +47,6 @@ public sealed class GlassSurface : Border {
     private Effect? _watchedEffect;
     private ImageSource? _watchedImage;
     private bool _layoutSubscribed;
-    private readonly Dictionary<UIElement, TransformWatch> _transformWatches = new();
     private readonly List<DependencyObject> _surfacePath = new(), _hostPath = new();
     private static readonly DependencyPropertyDescriptor? HostOpacity = DependencyPropertyDescriptor.FromProperty(UIElement.OpacityProperty, typeof(UIElement));
     private static readonly DependencyPropertyDescriptor? HostEffect = DependencyPropertyDescriptor.FromProperty(UIElement.EffectProperty, typeof(UIElement));
@@ -140,15 +139,27 @@ public sealed class GlassSurface : Border {
 
     private void OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs args) {
         if (IsLoaded && IsVisible) InvalidateMaterial();
+        else PauseWallpaperReader();
     }
 
+    private Window? _ownerWindow;
+    private bool _observingPreferences;
     private void OnLoaded(object sender, RoutedEventArgs args) {
+        if (_observingPreferences) return;
+        _observingPreferences = true;
+        _ownerWindow = Window.GetWindow(this);
+        if (_ownerWindow != null) _ownerWindow.Closed += OnOwnerClosed;
         SystemParameters.StaticPropertyChanged += OnSystemParameterChanged;
         SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
         InvalidateMaterial();
     }
 
-    private void OnUnloaded(object sender, RoutedEventArgs args) {
+    private void OnUnloaded(object sender, RoutedEventArgs args) => Detach();
+    private void OnOwnerClosed(object? sender, EventArgs args) => Detach();
+    private void Detach() {
+        if (_ownerWindow != null) _ownerWindow.Closed -= OnOwnerClosed;
+        _ownerWindow = null;
+        _observingPreferences = false;
         SystemParameters.StaticPropertyChanged -= OnSystemParameterChanged;
         SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
         SetLayoutSubscription(false);
@@ -158,7 +169,7 @@ public sealed class GlassSurface : Border {
 
     protected override void OnVisualParentChanged(DependencyObject oldParent) {
         base.OnVisualParentChanged(oldParent);
-        if (IsLoaded && PaintsWallpaper && WallpaperSource is not null && CanUseTransparency)
+        if (ReadsWallpaper)
             WatchRelativeTransforms(WallpaperCoordinateHost);
     }
 
@@ -168,7 +179,7 @@ public sealed class GlassSurface : Border {
     }
 
     private void UpdateLayoutSubscription() =>
-        SetLayoutSubscription(IsLoaded && IsVisible && PaintsWallpaper && WallpaperSource is not null && CanUseTransparency);
+        SetLayoutSubscription(ReadsWallpaper);
 
     private void SetLayoutSubscription(bool subscribe) {
         if (_layoutSubscribed == subscribe) return;
@@ -178,7 +189,7 @@ public sealed class GlassSurface : Border {
     }
 
     private void WatchWallpaperHost() {
-        var host = IsLoaded && PaintsWallpaper && WallpaperSource is not null ? WallpaperCoordinateHost : null;
+        var host = ReadsWallpaper ? WallpaperCoordinateHost : null;
         bool watchEffect = !GlassMaterial.GetIgnoreWallpaperHostEffect(this);
         if (!ReferenceEquals(host, _watchedHost)) {
             UnwatchWallpaperHost(); _watchedHost = host;
@@ -200,7 +211,11 @@ public sealed class GlassSurface : Border {
         if (!ReferenceEquals(image, _watchedImage)) {
             if (_watchedImage is { IsFrozen: false }) _watchedImage.Changed -= WallpaperSourceChanged;
             _watchedImage = image;
-            if (image is not null) image.Changed += WallpaperSourceChanged;
+            if (image is not null) {
+                // The source's change counter must advance before this control can look up a frame.
+                WallpaperBlurCache.SourceRevision(image);
+                image.Changed += WallpaperSourceChanged;
+            }
         }
         WatchRelativeTransforms(host);
     }
@@ -214,8 +229,7 @@ public sealed class GlassSurface : Border {
         if (_watchedImage is { IsFrozen: false }) _watchedImage.Changed -= WallpaperSourceChanged;
         _watchedImage = null;
         _watchedHost = null; _watchedEffect = null;
-        foreach (TransformWatch watch in _transformWatches.Values) watch.Dispose();
-        _transformWatches.Clear(); _surfacePath.Clear(); _hostPath.Clear();
+        ClearTransformWatches();
     }
     private void HostEffectPropertyChanged(object? sender, EventArgs args) {
         if (!GlassMaterial.GetIgnoreWallpaperHostEffect(this)) InvalidateMaterial();
@@ -244,49 +258,9 @@ public sealed class GlassSurface : Border {
         }));
     }
 
-    private static DependencyObject? MaterialParent(DependencyObject element) => element is Visual ? VisualTreeHelper.GetParent(element) : LogicalTreeHelper.GetParent(element);
-    private static bool SamePath(DependencyObject? first, List<DependencyObject> path) {
-        int index = 0;
-        for (DependencyObject? node = first; node is not null; node = MaterialParent(node))
-            if (index >= path.Count || !ReferenceEquals(path[index++], node)) return false;
-        return index == path.Count;
-    }
-    private void WatchRelativeTransforms(FrameworkElement? host) {
-        if (host is not null && SamePath(this, _surfacePath) && SamePath(host, _hostPath)) return;
-        foreach (TransformWatch watch in _transformWatches.Values) watch.Dispose();
-        _transformWatches.Clear(); _surfacePath.Clear(); _hostPath.Clear();
-        if (host is null) return;
-        for (DependencyObject? node = this; node is not null; node = MaterialParent(node)) _surfacePath.Add(node);
-        for (DependencyObject? node = host; node is not null; node = MaterialParent(node)) _hostPath.Add(node);
-        var relative = new HashSet<DependencyObject>(_surfacePath); relative.SymmetricExceptWith(_hostPath);
-        foreach (DependencyObject node in relative)
-            if (node is UIElement element) _transformWatches.Add(element, new TransformWatch(element, RelativeTransformChanged));
-    }
-    internal sealed class TransformWatch : IDisposable {
-        private static readonly DependencyPropertyDescriptor? TransformProperty = DependencyPropertyDescriptor.FromProperty(UIElement.RenderTransformProperty, typeof(UIElement));
-        private static readonly DependencyPropertyDescriptor? OriginProperty = DependencyPropertyDescriptor.FromProperty(UIElement.RenderTransformOriginProperty, typeof(UIElement));
-        private readonly UIElement _element;
-        private readonly Action _changed;
-        private Transform? _transform;
-        internal TransformWatch(UIElement element, Action changed) {
-            _element = element; _changed = changed;
-            TransformProperty?.AddValueChanged(element, Changed); OriginProperty?.AddValueChanged(element, Changed); AttachTransform();
-        }
-        private void AttachTransform() {
-            if (ReferenceEquals(_transform, _element.RenderTransform)) return;
-            if (_transform is { IsFrozen: false }) _transform.Changed -= Changed;
-            _transform = _element.RenderTransform;
-            if (_transform is { IsFrozen: false }) _transform.Changed += Changed;
-        }
-        private void Changed(object? sender, EventArgs args) { AttachTransform(); _changed(); }
-        public void Dispose() {
-            TransformProperty?.RemoveValueChanged(_element, Changed); OriginProperty?.RemoveValueChanged(_element, Changed);
-            if (_transform is { IsFrozen: false }) _transform.Changed -= Changed;
-            _transform = null;
-        }
-    }
     private void RelativeTransformChanged() {
         if (!IsLoaded || !PaintsWallpaper || WallpaperSource is null || !CanUseTransparency) return;
+        if (OutsideScrollClip()) return;
         // WPF may not have applied RenderTransformOrigin to VisualTransform yet.
         // Invalidate once now; OnRender samples the final matrix after the event batch.
         _lastWallpaperBounds = Rect.Empty;
@@ -294,6 +268,7 @@ public sealed class GlassSurface : Border {
     }
     private void RefreshWallpaperPosition() {
         if (!IsLoaded || !PaintsWallpaper || WallpaperSource is null || !CanUseTransparency) return;
+        if (OutsideScrollClip()) return;
         var bounds = GetWallpaperBounds(this);
         if (bounds == _lastWallpaperBounds) return;
         _lastWallpaperBounds = bounds;
@@ -304,24 +279,10 @@ public sealed class GlassSurface : Border {
         RefreshWallpaperPosition();
     }
 
-    private FrameworkElement WallpaperCoordinateHost => WallpaperHost ?? Window.GetWindow(this)?.Content as FrameworkElement ?? this;
-    private Rect GetWallpaperBounds(Visual target, double padding = 0) {
-        var host = WallpaperCoordinateHost;
-        try {
-            if (host.RenderSize.Width > 0 && host.RenderSize.Height > 0)
-                return host.TransformToVisual(target).TransformBounds(new Rect(-padding, -padding, host.RenderSize.Width + padding * 2, host.RenderSize.Height + padding * 2));
-        } catch (InvalidOperationException) {
-            // Disconnected designer trees use a local preview until the shared host is loaded.
-        }
-        return new Rect(RenderSize);
-    }
-
-    private sealed class MaterialLayer : FrameworkElement {
+    private sealed partial class MaterialLayer : FrameworkElement {
         private readonly GlassSurface _owner;
         private readonly WallpaperPlane _wallpaper;
         private readonly FinishPlane _finish;
-        private DispatcherOperation? _prepare;
-        private (FrameworkElement Host, ImageSource Source, Size Size, double Radius, Stretch Stretch, DpiScale Dpi)? _prepared;
         private Size _outerSize;
         private Size _arrangedSize;
         private CornerRadius _outerCorners;
@@ -344,6 +305,18 @@ public sealed class GlassSurface : Border {
             _ => throw new ArgumentOutOfRangeException(nameof(index))
         };
 
+        internal bool HasComposite => _wallpaper.Effect is GlassCompositeEffect;
+        private void UpdateComposite(Size size) {
+            if (!UiEffects.Available) return;
+            var previous = _wallpaper.Effect as GlassCompositeEffect;
+            var current = GlassCompositeEffect.Configure(_owner, size, previous,
+                0);
+            if (ReferenceEquals(previous, current)) return;
+            _wallpaper.Effect = current;
+            _wallpaper.InvalidateVisual();
+            _finish.InvalidateVisual();
+        }
+
         internal Geometry GetOuterGeometry(Size size) {
             if (size.Width <= 0 || size.Height <= 0) return Geometry.Empty;
             CornerRadius corners = _owner.CornerRadius;
@@ -356,6 +329,7 @@ public sealed class GlassSurface : Border {
 
         internal void Update() {
             PrepareWallpaper();
+            UpdateComposite(RenderSize);
             bool showWallpaper = _owner.PaintsWallpaper && _owner.WallpaperSource is not null && _owner.CanUseTransparency;
             _wallpaper.Visibility = showWallpaper ? Visibility.Visible : Visibility.Hidden;
             _wallpaper.InvalidateVisual();
@@ -365,56 +339,9 @@ public sealed class GlassSurface : Border {
         internal void InvalidateWallpaper() => _wallpaper.InvalidateVisual();
 
         internal void InvalidatePaint(bool includeBackdrop) {
+            UpdateComposite(RenderSize);
             _finish.InvalidateVisual();
             if (includeBackdrop) _wallpaper.InvalidateVisual();
-        }
-
-        internal void PrepareWallpaper() {
-            if (!_owner.IsLoaded || !_owner.PaintsWallpaper || !_owner.CanUseTransparency || _owner.WallpaperSource is not { } source) { ReleaseWallpaper(); return; }
-            if (!_owner.IsVisible) return;
-            // Keep sampling the last blurred frame while the wallpaper viewport is moving every frame.
-            if (_prepared.HasValue && GlassMaterial.GetDeferWallpaperBlur(_owner)) {
-                if (_prepare?.Status == DispatcherOperationStatus.Pending) _prepare.Abort();
-                _prepare = null;
-                return;
-            }
-            FrameworkElement host = _owner.WallpaperCoordinateHost;
-            if (host.RenderSize.Width <= 0 || host.RenderSize.Height <= 0) return;
-            double radius = _owner.EffectiveBlurRadius;
-            Stretch stretch = _owner.ImageStretch;
-            var key = (Host: host, Source: source, Size: host.RenderSize, Radius: radius, Stretch: stretch, Dpi: VisualTreeHelper.GetDpi(host));
-            if (_prepared is { } previous && previous.Equals(key)) return;
-            if (WallpaperBlurCache.TryGet(host, source, stretch, radius, out WallpaperBlurCache.Frame cached)) {
-                if (_prepare?.Status == DispatcherOperationStatus.Pending) _prepare.Abort();
-                _prepare = null;
-                _prepared = key;
-                if (!Equals(_wallpaper.Frame, cached)) {
-                    _wallpaper.Frame = cached;
-                    _wallpaper.InvalidateVisual();
-                }
-                return;
-            }
-            if (_prepare?.Status == DispatcherOperationStatus.Pending) return;
-            // Never nest a RenderTargetBitmap.Render in a material's OnRender or a layout callback.
-            // Use DataBind (> Render) on initial preparation to avoid a 1-frame sharp->blurred flash,
-            // and coalesce resize rebuilds at Background while retaining the previous blurred frame.
-            bool resizing = _prepared is { } prior && ReferenceEquals(prior.Host, host) &&
-                prior.Radius == key.Radius && prior.Stretch == key.Stretch && prior.Size != key.Size;
-            _prepare = Dispatcher.BeginInvoke(resizing ? DispatcherPriority.Background : DispatcherPriority.DataBind, new Action(() => {
-                _prepare = null;
-                if (!_owner.IsLoaded || !_owner.IsVisible || !_owner.PaintsWallpaper || !_owner.CanUseTransparency || _owner.WallpaperSource is not { } current) return;
-                FrameworkElement currentHost = _owner.WallpaperCoordinateHost;
-                if (currentHost.RenderSize.Width <= 0 || currentHost.RenderSize.Height <= 0) return;
-                double currentRadius = _owner.EffectiveBlurRadius;
-                Stretch currentStretch = _owner.ImageStretch;
-                _wallpaper.Frame = WallpaperBlurCache.GetOrCreate(currentHost, current, currentStretch, currentRadius);
-                _prepared = (currentHost, current, currentHost.RenderSize, currentRadius, currentStretch, VisualTreeHelper.GetDpi(currentHost));
-                _wallpaper.InvalidateVisual();
-            }));
-        }
-        internal void ReleaseWallpaper() {
-            if (_prepare?.Status == DispatcherOperationStatus.Pending) _prepare.Abort();
-            _prepare = null; _prepared = null; _wallpaper.Release();
         }
 
         protected override Size MeasureOverride(Size availableSize) {
@@ -425,6 +352,7 @@ public sealed class GlassSurface : Border {
 
         protected override Size ArrangeOverride(Size finalSize) {
             // The host-level texture already includes the blur halo. Moving a card only changes sampling.
+            if (_arrangedSize != finalSize) UpdateComposite(finalSize);
             _wallpaper.Arrange(new Rect(finalSize));
             _finish.Arrange(new Rect(finalSize));
             if (_arrangedSize != finalSize) {
@@ -473,11 +401,13 @@ public sealed class GlassSurface : Border {
             }
             // Paint the backdrop itself inside the same contour as the tint and rim.
             // A separate visual clip can be stale when a collapsed surface is reattached.
-            var outline = _owner._material.GetOuterGeometry(RenderSize);
-            drawingContext.DrawGeometry(fallback, null, outline);
+            var outline = _owner._material.HasComposite ? null : _owner._material.GetOuterGeometry(RenderSize);
+            if (outline == null) drawingContext.DrawRectangle(fallback, null, new Rect(RenderSize));
+            else drawingContext.DrawGeometry(fallback, null, outline);
             double opacity = _owner.ImageOpacity;
             if (opacity < 0.999) drawingContext.PushOpacity(opacity);
-            drawingContext.DrawGeometry(_brush, null, outline);
+            if (outline == null) drawingContext.DrawRectangle(_brush, null, new Rect(RenderSize));
+            else drawingContext.DrawGeometry(_brush, null, outline);
             if (opacity < 0.999) drawingContext.Pop();
         }
     }
@@ -517,6 +447,7 @@ public sealed class GlassSurface : Border {
         }
 
         protected override void OnRender(DrawingContext drawingContext) {
+            if (layer.HasComposite) return;
             var size = RenderSize;
             if (size.Width <= 0 || size.Height <= 0) return;
             var outer = layer.GetOuterGeometry(size);

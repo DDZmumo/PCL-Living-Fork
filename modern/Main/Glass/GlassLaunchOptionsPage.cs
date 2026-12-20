@@ -144,9 +144,11 @@ internal sealed class GlassLaunchOptionsPage : GlassWorkspacePage
             switchPage.Visibility = _instance is not null || ModMinecraft.McInstanceSelected is not null ? Visibility.Visible : Visibility.Collapsed;
             Reload();
             scroll.ScrollToTop();
-            _memoryTimer.Start();
         };
-        Unloaded += (_, _) => _memoryTimer.Stop();
+        PCLLF.Wpf.Motion.WindowActivity.Watch(this, sleeping => {
+            if (sleeping) _memoryTimer.Stop();
+            else { RefreshMemory(); _memoryTimer.Start(); }
+        });
     }
 
     internal void Reload()
@@ -170,25 +172,6 @@ internal sealed class GlassLaunchOptionsPage : GlassWorkspacePage
         catch (Exception error) { Logger.Error(error, "重载启动设置时出错", LogBehavior.Toast); }
         finally { _reading = false; }
         RefreshMemory();
-    }
-
-    private sealed class ExperimentalSwitch(string key) : CheckBox
-    {
-        protected override void OnToggle()
-        {
-            if (IsChecked != true && ModMain.MyMsgBox(LegacySettingsDefinitions.LaunchExperimentWarning(key),
-                "启用实验性功能？", "启用", "取消", IsWarn: true) != 1) return;
-            base.OnToggle();
-        }
-    }
-
-    private static CheckBox Experiment(string key)
-    {
-        var toggle = new ExperimentalSwitch(key) {
-            Style = GlassDialogControls.Style("GlassPresentationSwitch"), VerticalAlignment = VerticalAlignment.Center
-        };
-        SettingService.SetKey(toggle, key);
-        return toggle;
     }
 
     internal void Reset()
@@ -239,9 +222,6 @@ internal sealed class GlassLaunchOptionsPage : GlassWorkspacePage
         };
         GlassSettingRows.Row(panel, "启动器可见性", "游戏运行期间启动器窗口如何处理。", visibility);
         GlassSettingRows.Row(panel, "显示启动日志", "启动游戏时，在独立窗口中查看启动过程和 Minecraft 的实时输出。", GlassSettingRows.Switch("LaunchShowLog"));
-        GlassSettingRows.Row(panel, "启动流程加速（实验性）", "并行处理独立的启动准备工作，保留文件、登录和模组检查。", Experiment("LaunchFastPrepare"));
-        GlassSettingRows.Row(panel, "游戏期间后台休眠（实验性）", "游戏运行且启动器不在前台时暂停动态壁纸和装饰动效，返回时自动恢复。", Experiment("LaunchGameSleep"));
-        GlassSettingRows.Row(panel, "启动性能分析（实验性）", "在启动日志中记录各阶段耗时，包含进程准备和等待游戏窗口的时间。", Experiment("LaunchTiming"));
         GlassSettingRows.Row(panel, "进程优先级", "游戏进程占用处理器的优先程度。",
             Choice("LaunchArgumentPriority", "高（优先保证游戏运行）", "中（平衡）", "低（优先保证其他程序运行）"));
         var size = Choice("LaunchArgumentWindowType", "全屏", "默认", "与启动器尺寸一致", "自定义尺寸", "最大化");

@@ -99,9 +99,10 @@ public sealed partial class HybridMapViewport : VoxelPreviewSurface
         {
             InvalidateVisual();
             PublishStatus();
-            if (!disposed && !probeRunning) probe.Start();
+            if (!disposed && !sleeping && !probeRunning) probe.Start();
         };
         Error += message => { failure = message; PublishStatus(); };
+        PCLLF.Wpf.Motion.WindowActivity.Watch(this, SetSleeping);
         Loaded += (_, _) => Schedule();
         Unloaded += (_, _) => Pause();
         SizeChanged += (_, _) => Schedule();
@@ -190,6 +191,25 @@ public sealed partial class HybridMapViewport : VoxelPreviewSurface
         InvalidateVisual();
     }
     public void ResetOrbit() { cameraGround = null; camera.ResetOrbit(); Schedule(); }
+    private bool sleeping;
+    private void SetSleeping(bool value) {
+        if (disposed || sleeping == value) return;
+        sleeping = value;
+        if (!value) { Schedule(); return; }
+        // Keep the displayed image and camera. Stop new work, including in-flight
+        // tile and voxel requests, without treating deactivation as closing the save.
+        ++revision;
+        tick.Stop(); move.Stop(); probe.Stop(); cool.Stop();
+        pressed.Clear();
+        drag = null;
+        flight = null;
+        tiles?.Cancel();
+        chunks?.Stop();
+        CancelPending();
+        reading = false;
+        refreshTiles = true;
+    }
+
     void Schedule()
     {
         if (disposed) return;
@@ -200,7 +220,7 @@ public sealed partial class HybridMapViewport : VoxelPreviewSurface
             if (Frame != null || IsRendering) Reset();
         }
         CameraChanged?.Invoke();
-        if (!IsLoaded) return;
+        if (!IsLoaded || sleeping) return;
         tick.Start();
         if (!paintQueued && Renderer is SchematicKit.IWpfVoxelRenderer { Enabled: true })
         {
@@ -208,7 +228,7 @@ public sealed partial class HybridMapViewport : VoxelPreviewSurface
             Dispatcher.BeginInvoke(DispatcherPriority.Render, () =>
             {
                 paintQueued = false;
-                if (requested && !disposed && IsLoaded) Tick(null, EventArgs.Empty);
+                if (requested && !disposed && !sleeping && IsLoaded) Tick(null, EventArgs.Empty);
             });
         }
         if (!Is3D) InvalidateVisual();
@@ -217,7 +237,7 @@ public sealed partial class HybridMapViewport : VoxelPreviewSurface
     bool paintQueued;
     void Tick(object? sender, EventArgs e)
     {
-        if (disposed || !IsLoaded || ActualWidth < 1 || ActualHeight < 1) { tick.Stop(); return; }
+        if (disposed || sleeping || !IsLoaded || ActualWidth < 1 || ActualHeight < 1) { tick.Stop(); return; }
         bool cameraMoved = requested;
         requested = false;
         var center = new ChunkKey(Dimension, X >> 4, Z >> 4);
@@ -287,10 +307,10 @@ public sealed partial class HybridMapViewport : VoxelPreviewSurface
                 try
                 {
                     var result = await source.QueryFeaturesAsync(dim, x0, z0, x1, z1, filter, ct);
-                    if (id == readId && !ct.IsCancellationRequested) { pins = result; InvalidateVisual(); }
+                    if (!sleeping && id == readId && !ct.IsCancellationRequested) { pins = result; InvalidateVisual(); }
                 }
                 catch (OperationCanceledException) { }
-                catch (Exception ex) { if (id == readId && !ct.IsCancellationRequested) failure = ex.GetBaseException().Message; }
+                catch (Exception ex) { if (!sleeping && id == readId && !ct.IsCancellationRequested) failure = ex.GetBaseException().Message; }
             }
             var parallel = new ParallelOptions { CancellationToken = ct, MaxDegreeOfParallelism = 4 };
             await Parallel.ForEachAsync(keys, parallel, async (key, token) =>
@@ -309,7 +329,7 @@ public sealed partial class HybridMapViewport : VoxelPreviewSurface
         catch (Exception ex) { if (!ct.IsCancellationRequested) failure = ex.GetBaseException().Message; }
         finally
         {
-            if (id == readId && !ct.IsCancellationRequested)
+            if (!sleeping && id == readId && !ct.IsCancellationRequested)
             {
                 loaded = fetched; skipped = damaged;
                 reading = false;

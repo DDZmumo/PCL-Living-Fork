@@ -28,7 +28,17 @@ internal static class ShellSwitchMemoryChecks {
     }
 
     internal static void Run(FixtureEnvironment environment) {
-        const int cycles = 8;
+        if (Environment.GetEnvironmentVariable("PCLLF_CLASSIC_MATERIAL") == "1") {
+            CheckClassicRelease(false, ClassicMaterialChecks.Run);
+            environment.AssertNoForbiddenIo();
+            return;
+        }
+        if (Environment.GetEnvironmentVariable("PCLLF_MOTION_REPLAY") == "1") {
+            WindowMotionChecks.Run();
+            environment.AssertNoForbiddenIo();
+            return;
+        }
+        int cycles = Environment.GetEnvironmentVariable("PCLLF_RENDER_SWITCH_SOAK") == "1" ? 30 : 8;
         var retired = new List<WeakReference>(cycles * 2);
         Sample("initial");
         for (int pass = 0; pass < cycles; pass++) {
@@ -95,7 +105,8 @@ internal static class ShellSwitchMemoryChecks {
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static WeakReference CheckClassicRelease(bool checkFarewell) {
+    internal static WeakReference CheckClassicRelease(bool checkFarewell, Action<ClassicWindow>? replay = null,
+        ResourceDictionary? prepared = null) {
         var application = Application.Current;
         var resources = application.Resources;
         var previousMainWindow = application.MainWindow;
@@ -103,7 +114,7 @@ internal static class ShellSwitchMemoryChecks {
         var previousLeft = classic::PCL.ModMain.FrmLaunchLeft;
         var previousRight = classic::PCL.ModMain.FrmLaunchRight;
         try {
-            application.Resources = new classic::PCL.ClassicApplicationResources();
+            application.Resources = prepared ?? new classic::PCL.ClassicApplicationResources();
             Action<ClassicHost> configure = host => {
                 host.ThemeRefresh = _ => { };
                 host.ApplyPackVisibility = _ => { };
@@ -145,6 +156,15 @@ internal static class ShellSwitchMemoryChecks {
                     VisualAssetChecks.Observe(130);
                     CheckClassicFrostMotion(window);
                     Sample("classic");
+                }
+                if (replay != null) {
+                    Classic.ResetSwitch(window);
+                    ((Border)window.FindName("PanMainLeft")).Child = null;
+                    ((Border)window.FindName("PanMainRight")).Child = null;
+                    window.ShowActivated = window.ShowInTaskbar = false;
+                    window.Left = window.Top = -30000;
+                    window.Width = 1000; window.Height = 640;
+                    replay(window);
                 }
                 if (checkFarewell && SystemParameters.ClientAreaAnimation) CheckClassicFarewell(window, background);
             } finally { Classic.CloseForSwitch(window); }

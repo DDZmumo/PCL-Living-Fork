@@ -248,6 +248,7 @@ internal static class Program
             string root = ReadOption(args, "--fixture") ?? throw new ArgumentException("Missing isolated fixture root.");
             ValidateRoot(root);
             Native.Check(Native.Full(AppContext.BaseDirectory) == Native.Full(Path.Combine(root, "output")), "The child is not running from the complete GUID output directory.");
+            DisplayHandoffChecks.Configure();
             using FixtureEnvironment environment = new(root);
             exitWithNativeDownloadManagers = selected.Contains("terracotta-lobby", StringComparer.Ordinal) &&
                 !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("PCLLF_TERRACOTTA_TEST_COMPONENTS"));
@@ -262,6 +263,7 @@ internal static class Program
             }
 
             environment.AssertNoForbiddenIo();
+            if (args.Contains("--ui-effects=cpu")) RenderingMapChecks.VerifyCpuOnly();
             Native.Check(Application.Current.Windows.Count == 0, "A selected facade group left a real window open.");
             Console.WriteLine("PASS " + selected.Length + " selected groups; genuine Main data/adapters. Selected UI/task families drain real Dispatcher callbacks after LF Startup hooks are detached. EntryAssembly remains the test host; actual product cold entry is checked separately.");
             return exitCode = 0;
@@ -339,7 +341,18 @@ internal static class Program
             bool videoProbe = args.Contains("glass-window") &&
                 (Environment.GetEnvironmentVariable("PCLLF_VIDEO_WALLPAPER_SAMPLE") is { Length: > 0 } ||
                  Environment.GetEnvironmentVariable("PCLLF_VIDEO_OPENING") is { Length: > 0 });
-            int budget = interactiveGlass ? 600000 : videoProbe ? 120000 : Environment.GetEnvironmentVariable("PCLLF_PAGE_MEMORY") == "1" ? 180000 : args.Any(arg=>arg.Split(',').Contains("world-worker")) ? 220000 :
+            int videoBudget = Environment.GetEnvironmentVariable("PCLLF_VIDEO_SOAK") switch {
+                "idle" => 1950000, "loop" => 450000, "matrix" => 270000, _ => 120000
+            };
+            int budget = interactiveGlass ? 600000 : videoProbe ? videoBudget :
+                Environment.GetEnvironmentVariable("PCLLF_MODAL_PROBE") == "edges" ? 240000 :
+                Environment.GetEnvironmentVariable("PCLLF_RENDER_BENCH") == "stress" ? 270000 :
+                Environment.GetEnvironmentVariable("PCLLF_RENDER_HANDOFF") != null ? 300000 :
+                Environment.GetEnvironmentVariable("PCLLF_BACKGROUND_REPLAY") != null ? 120000 :
+                Environment.GetEnvironmentVariable("PCLLF_LAUNCHER_IDLE") == "1" ? 180000 :
+                Environment.GetEnvironmentVariable("PCLLF_RENDER_BENCH") == "audio-device" ? 150000 :
+                args.Contains("shell-switch-memory") && (Environment.GetEnvironmentVariable("PCLLF_RENDER_SWITCH_SOAK") == "1" ||
+                    Environment.GetEnvironmentVariable("PCLLF_MOTION_REPLAY") == "1") ? 300000 : Environment.GetEnvironmentVariable("PCLLF_PAGE_MEMORY") == "1" ? 180000 : args.Any(arg=>arg.Split(',').Contains("world-worker")) ? 220000 :
                 Environment.GetEnvironmentVariable("PCLLF_MAP_BENCHMARK") is not null ? 140000 : measureMmc ? 125000 : 60000;
             int Remaining() => Math.Max(0, budget - checked((int)run.ElapsedMilliseconds));
             stdout = process.StandardOutput.ReadToEndAsync(); ObserveFault(stdout);
@@ -469,7 +482,7 @@ internal static class Program
         }
     }
 
-    private static void CopyOutput(string source, string target)
+    private static void CopyOutput(string source, string target, bool topLevel = true)
     {
         Directory.CreateDirectory(target);
         foreach (string file in Directory.EnumerateFiles(source))
@@ -481,9 +494,13 @@ internal static class Program
 
         foreach (string directory in Directory.EnumerateDirectories(source))
         {
+            // Older incremental builds may still contain the launcher's own writable data.
+            string name = Path.GetFileName(directory);
+            if (topLevel && (name.Equals("PCL", StringComparison.OrdinalIgnoreCase) ||
+                name.Equals(".minecraft", StringComparison.OrdinalIgnoreCase))) continue;
             if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0)
                 throw new IOException("Unexpected linked output directory.");
-            CopyOutput(directory, Path.Combine(target, Path.GetFileName(directory)));
+            CopyOutput(directory, Path.Combine(target, name), topLevel: false);
         }
     }
 

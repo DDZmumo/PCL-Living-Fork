@@ -10,7 +10,6 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Shapes;
-using System.Windows.Threading;
 
 namespace PCL;
 
@@ -21,7 +20,6 @@ internal sealed class LauncherUpdateCardBackground : Grid {
     private readonly TranslateTransform firstFlow = new(), secondFlow = new();
     private readonly TranslateTransform thirdFlow = new();
     private readonly List<AnimationClock> clocks = new();
-    private readonly DispatcherTimer settingsWatcher;
     private bool moving;
     private double speed = -1;
     // Circuits, pulses, stars and dust over the aurora (shared with the workbench's update page).
@@ -35,19 +33,9 @@ internal sealed class LauncherUpdateCardBackground : Grid {
     internal LauncherUpdateCardBackground() {
         IsHitTestVisible = false;
         Children.Add(first); Children.Add(second); Children.Add(third); Children.Add(new ThemeStarfield(16)); Children.Add(Ambience);
-        Animate(firstFlow, TranslateTransform.XProperty, -0.32, 0.32, 8);
-        Animate(firstFlow, TranslateTransform.YProperty, 0.24, -0.24, 8);
-        Animate(secondFlow, TranslateTransform.XProperty, 0.3, -0.3, 11);
-        Animate(secondFlow, TranslateTransform.YProperty, -0.2, 0.2, 11);
-        Animate(thirdFlow, TranslateTransform.XProperty, -.25, .2, 13);
-        Animate(thirdFlow, TranslateTransform.YProperty, .15, -.15, 13);
-        settingsWatcher = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromMilliseconds(300) };
-        settingsWatcher.Tick += (_, _) => RefreshMotion();
         SizeChanged += (_, args) => Clip = new RectangleGeometry(new Rect(new Point(), args.NewSize), 5, 5);
         ModTheme.WatchTheme(this, RefreshPalette);
-        Loaded += (_, _) => RefreshActivity();
-        Unloaded += (_, _) => RefreshActivity();
-        IsVisibleChanged += (_, _) => RefreshActivity();
+        ModTheme.WatchDecoration(this, RefreshMotion);
         RefreshPalette();
     }
     private void Animate(Animatable target, DependencyProperty property, double from, double to, double seconds) {
@@ -56,28 +44,48 @@ internal sealed class LauncherUpdateCardBackground : Grid {
         };
         animation.KeyFrames.Add(new LinearDoubleKeyFrame(from, KeyTime.FromPercent(0)));
         animation.KeyFrames.Add(new SplineDoubleKeyFrame(to, KeyTime.FromPercent(1), new KeySpline(0.42, 0, 0.58, 1)));
+        Timeline.SetDesiredFrameRate(animation, 20);
         var clock = (AnimationClock)animation.CreateClock(true);
-        clock.Controller.Pause(); target.ApplyAnimationClock(property, clock); clocks.Add(clock);
+        target.ApplyAnimationClock(property, clock);
+        clock.Controller.Seek(offsets[clocks.Count], TimeSeekOrigin.BeginTime);
+        clocks.Add(clock);
     }
-    private void RefreshActivity() {
-        if (IsLoaded && IsVisible) { settingsWatcher.Start(); RefreshMotion(); }
-        else { settingsWatcher.Stop(); PauseMotion(); }
+    private readonly TimeSpan[] offsets = new TimeSpan[6];
+    private void StartMotion() {
+        Animate(firstFlow, TranslateTransform.XProperty, -0.32, 0.32, 8);
+        Animate(firstFlow, TranslateTransform.YProperty, 0.24, -0.24, 8);
+        Animate(secondFlow, TranslateTransform.XProperty, 0.3, -0.3, 11);
+        Animate(secondFlow, TranslateTransform.YProperty, -0.2, 0.2, 11);
+        Animate(thirdFlow, TranslateTransform.XProperty, -.25, .2, 13);
+        Animate(thirdFlow, TranslateTransform.YProperty, .15, -.15, 13);
     }
-    private void RefreshMotion() {
-        double currentSpeed = ModAnimation.AniSpeed;
-        bool allowed = IsLoaded && IsVisible && ModAnimation.AniControlEnabled == 0 && currentSpeed < 200 && SystemParameters.ClientAreaAnimation;
-        if (!allowed) { PauseMotion(); return; }
-        if (speed != currentSpeed) {
+    private void RefreshMotion(bool visible) {
+        double currentSpeed = visible ? ModAnimation.AniSpeed : 0;
+        if (!visible || currentSpeed <= 0 || currentSpeed >= 200) { PauseMotion(); return; }
+        if (!moving) StartMotion();
+        if (!moving || speed != currentSpeed) {
             speed = currentSpeed;
             foreach (var clock in clocks) clock.Controller.SpeedRatio = currentSpeed;
         }
-        if (moving) return;
-        foreach (var clock in clocks) clock.Controller.Resume();
         moving = true;
+        RefreshShader();
     }
     private void PauseMotion() {
-        foreach (var clock in clocks) clock.Controller.Pause();
+        if (!moving) return;
         moving = false;
+        PCLLF.Wpf.Glass.UiEffects.RemoveGlow(first);
+        second.Visibility = third.Visibility = Visibility.Visible;
+        for (int i = 0; i < clocks.Count; ++i) {
+            var clock = clocks[i];
+            offsets[i] = DecorationPhase.Capture(clock);
+            var target = i < 2 ? firstFlow : i < 4 ? secondFlow : thirdFlow;
+            var property = i % 2 == 0 ? TranslateTransform.XProperty : TranslateTransform.YProperty;
+            object value = target.GetValue(property);
+            target.ApplyAnimationClock(property, null);
+            target.SetValue(property, value);
+            clock.Controller.Remove();
+        }
+        clocks.Clear();
     }
     private void RefreshPalette() {
         bool dark = ModTheme.IsDarkTheme;
@@ -97,6 +105,13 @@ internal sealed class LauncherUpdateCardBackground : Grid {
         };
         second.Fill = Glow(dark ? Color.FromArgb(100, 93, 77, 161) : Color.FromArgb(160, 190, 171, 247), new Point(.78, .55), secondFlow);
         third.Fill = Glow(dark ? Color.FromArgb(90, 34, 122, 145) : Color.FromArgb(170, 134, 225, 237), new Point(.22, .65), thirdFlow);
+        RefreshShader();
+    }
+    private void RefreshShader() {
+        if (!moving || !PCLLF.Wpf.Glass.UiEffects.Available || second.Fill is not RadialGradientBrush a || third.Fill is not RadialGradientBrush b) return;
+        bool composed = PCLLF.Wpf.Glass.UiEffects.UpdateGlow(first, a.GradientStops[0].Color, b.GradientStops[0].Color,
+            clocks[2], clocks[3], clocks[4], clocks[5]);
+        second.Visibility = third.Visibility = composed ? Visibility.Collapsed : Visibility.Visible;
     }
     private static Brush Glow(Color color, Point center, Transform flow) {
         var brush = new RadialGradientBrush { Center = center, GradientOrigin = center, RadiusX = 0.55, RadiusY = 1.0, RelativeTransform = flow };

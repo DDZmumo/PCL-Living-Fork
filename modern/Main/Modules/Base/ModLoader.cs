@@ -558,6 +558,7 @@ namespace PCL
         public static void LoaderTaskbarAdd<T>(LoaderCombo<T> Loader)
         {
             NativeTaskbar.Add(Loader);
+            ModMain.WakeMainTimer();
         }
 
         public static void LoaderTaskbarProgressRefresh()

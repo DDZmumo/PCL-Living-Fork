@@ -92,7 +92,7 @@ public sealed partial class SchematicViewer3D : UserControl, IDisposable
         Loaded += (_, _) =>
         {
             if (_disposed) return;
-            if (animate && !IsLargePreview && PreferMesh) _spinTimer.Start();
+            if (!_suspended && animate && !IsLargePreview && PreferMesh) _spinTimer.Start();
             if (Window.GetWindow(this)?.IsActive == true) Focus();
             RequestVoxelFrame();
         };
@@ -241,9 +241,30 @@ public sealed partial class SchematicViewer3D : UserControl, IDisposable
         StartIntro();
     }
 
+    private bool _suspended, _resumeSpin;
+
+    /// <summary>Stop transient rendering, keeping the last visible frame and user camera.</summary>
+    public void SetSuspended(bool suspended) {
+        if (_disposed || _suspended == suspended) return;
+        _suspended = suspended;
+        if (suspended) {
+            _resumeSpin = _spinTimer.IsEnabled;
+            _spinTimer.Stop();
+            _moveTimer.Stop();
+            _pressedKeys.Clear();
+            EndDrag();
+            FinishIntro();
+            _voxelImage.CancelPending();
+            _requestedView = null;
+        } else if (IsLoaded) {
+            if (_resumeSpin && !IsLargePreview && PreferMesh) _spinTimer.Start();
+            RequestVoxelFrame();
+        }
+    }
+
     private void StartIntro()
     {
-        if (!_animate || IsLargePreview || (_geometryModel is null && !_useVoxelView)) return;
+        if (_suspended || !_animate || IsLargePreview || (_geometryModel is null && !_useVoxelView)) return;
         _introRunning = true;
         _introClock = null; // starts on the first frame the viewer is actually on screen
         ApplyIntro(0d);
@@ -1007,6 +1028,7 @@ public sealed partial class SchematicViewer3D : UserControl, IDisposable
 
     private void BeginInteraction()
     {
+        _resumeSpin = false;
         FinishIntro();
         _spinTimer.Stop();
     }

@@ -10,6 +10,7 @@ using System.Windows;
 namespace PCLLF.Wpf.Glass;
 
 internal interface IWallpaperReader : IDisposable {
+    int WorkerProcessId => 0;
     bool Read(Func<long, bool> shouldCopy, out MediaFoundationVideoReader.Frame? frame);
     void Seek(long timestamp);
 }
@@ -107,6 +108,7 @@ public sealed class WallpaperReaderWorker {
 
     private sealed class Client : IWallpaperReader {
         private readonly Process _process;
+        public int WorkerProcessId => _process.Id;
         private readonly BinaryReader _response;
         private readonly BinaryWriter _commands;
         private readonly VideoWallpaperBuffers _buffers;

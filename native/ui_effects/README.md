@@ -1,0 +1,87 @@
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+
+# UI 渲染实验
+
+普通构建沿用 WPF，直接跳过这五种自定义着色器。开发时可以把同一套字节码分别嵌入工作台与经典界面的 WPF 程序集。窗口、控件、输入和文字仍由各自的界面管理。实现与验收范围见仓库根目录的 `UI_RENDERING_DESIGN_MAP.md`。
+
+## 在本机试用
+
+使用 Windows x64、PowerShell 7.2 或更高版本、.NET 10 Desktop SDK 和已还原的项目依赖。实验构建另需 MSVC x64 及 Windows SDK 中的 `fxc.exe`。在仓库根目录执行以下命令。它们使用独立输出目录，不覆盖平时的 Release。
+
+```powershell
+./native/ui_effects/Test-Local.ps1 -Build -Suite Core
+```
+
+启动 `modern/Main/bin/ui-prototype/Release/net10.0-windows/LivingPCL.exe`。在任一界面的「设置 → 实验功能 → 界面效果渲染」中选择「优先 GPU」。自动模式沿用 WPF。「强制 CPU」关闭内嵌的自定义着色器，并启用对应的 CPU 处理或基础绘制。该选项独立于地图与投影。系统桌面合成、常规 WPF 绘制和视频解码仍可能调用显卡。
+
+如遇画面异常，以 `LivingPCL.exe --ui-effects=cpu` 启动一次，两套界面和启动日志均跳过这些着色器。参数不改写偏好。已知的单项配置错误只影响对应窗口的相关效果。设备或内存错误会暂停整个窗口的实验后端，再次失败则锁定至 CPU。关闭窗口会释放其会话。
+
+| 源码 | 处理内容 | 回退 |
+| --- | --- | --- |
+| [GlassComposite](GlassComposite.hlsl) | 预乘染色、亮度与饱和度、四角、描边和高光 | 共享模糊图、主题画刷和几何裁剪 |
+| [SceneBlur](SceneBlur.hlsl) | 私有错误报告快照及兼容播放器的小图 | 普通模式沿用 WPF，强制 CPU 时对冻结小图做后台卷积 |
+| [SpectrumBars](SpectrumBars.hlsl) | 每个频带上传一个纹素，绘制柱形 | CPU 维护频带，WPF 绘制 |
+| [SpectrumLine](SpectrumLine.hlsl) | 每段一列曲线系数，生成渐变和辉光 | 复用原曲线及控制点 |
+| [AmbientGlow](AmbientGlow.hlsl) | 复用更新卡片时钟，合成两层径向光 | WPF 径向画刷，停用装饰时静止 |
+
+[构建脚本](Build.ps1) 将以上五种着色器编译为 `ps_2_0`。只有 `EnableUiEffectsPrototype=true` 时，[项目配置](UiEffects.targets) 才会嵌入这些资源。构建脚本核对 [加载器](../../PCLLF.WPF.Core/Glass/Effects/GlassCompositeEffect.cs) 的 SHA256，加载器在使用前再次校验。若更换编译器或改动着色器导致校验不同，应重新核对字节码、像素和耗时。启动器不编译用户提供的着色器。
+
+## 本地验证
+
+[测试脚本](Test-Local.ps1) 启动隔离的测试进程。使用 `-Build` 先构建，需要已还原的依赖。省略时直接使用相应目录里现有的二进制。加 `-Standard` 选择不含实验资源的 `ui-standard` 构建。日志位于 `artifacts/ui-rendering-local/checks/<构建>/<套件>/`，同名测试再次执行会替换该测试日志。
+
+```powershell
+./native/ui_effects/Test-Local.ps1 -Standard -Build -Suite Core
+./native/ui_effects/Test-Local.ps1 -Suite Gpu
+./native/ui_effects/Test-Local.ps1 -Suite Motion
+./native/ui_effects/Test-Local.ps1 -Suite Media
+./native/ui_effects/Test-Local.ps1 -Suite Idle
+./native/ui_effects/Test-Local.ps1 -Suite Sleep -Rounds 5
+./native/ui_effects/Test-Local.ps1 -Suite FirstSwitch -Rounds 5
+./native/ui_effects/Test-Local.ps1 -Suite Profile -Rounds 5
+```
+
+| 套件 | 验证内容与前提 |
+| --- | --- |
+| Core | WPF 基础回归，进程内软件渲染，强制 CPU，快照、缓存、滚动、调度和经典卡片 |
+| Gpu | 使用本机刚构建的可信探针及着色器。校验五种资源、像素、双窗故障恢复、声谱与调色。要求支持共享表面的显卡 |
+| Motion | 新旧壳生命周期、引导、停帧、切换、竖栏、弹窗最后一帧和回收。测试进程只使用自己的合成画面 |
+| Media | 需要本地合成的 `artifacts/idle-investigation/perf-video.mp4`（1080p、30 fps）和 `perf-uhd.mp4`（4K、24 fps）。同时测独立日志与音频设备。设备只输出零值，不改变系统音量 |
+| Idle | 实际工作台在同一进程切换设置页 3 轮，每轮 32 次，检查退场引用、未显示列表的回收，稳定后静置 60 秒、隐藏 10 秒。记录进程 CPU 毫秒、累计分配、托管堆、工作集、私有字节、句柄和刷新次数 |
+| Sleep | 需要 Media 中的 4K 文件。复现最小化、隐藏、模拟游戏运行后失焦、恢复和窗口关闭。POWER 行包括进程 CPU、内存、帧回调以及视频队列和缓冲池长度 |
+| FirstSwitch | 两个方向各用新进程，先渲染来源窗口再建目标页，保留经典侧栏和个性化页的实际加载事件，交错比较同一构建有无方法预热。另验实例选择先于或晚于启动页显示、账号轮询和重复切换。SWCOST 行按阶段记录毫秒、累计毫秒、UI 分配字节、JIT 方法数和编译时间。预热另计，未接入真实登录或磁盘扫描 |
+| Profile | 5 轮交错测量约需 1 小时。A 为自动，B 为强制 CPU，C 为优先 GPU，D 为性能模式。记录静置、竖栏、滚动、换页及最小化的 CPU、分配、GC、帧回调、进程和 DWM 引擎计数 |
+| Package | 用 `-Bundle` 指定已构建、未压缩的 Windows x64 LF 单文件包。[只读检查](../../tests/PCLLF.Native.Facade.Tests/RenderingBundleChecks.cs) 会解析清单和两套 WPF 资源，确认实验包字节一致，常规包未带着色器。两种包均不得夹带探针 |
+
+### 原生性能对照
+
+[Frost.hlsl](Frost.hlsl)、[Variants.hlsl](Variants.hlsl) 和 [bridge.cpp](bridge.cpp) 只供本地对照。实验 DLL 及清单位于 `artifacts/ui-rendering-local/native/`。原生视频和批绘未接入主进程。探针包含 D3D9Ex / D3D11 共享面、四点缩采样、六遍分离滤波、Dual Kawase 与有序四边形。读取像素校验时单独计量。普通显示循环不做 GPU 读回。
+
+```powershell
+$runner = 'tests/PCLLF.Modern.Wpf.Tests/bin/ui-prototype/Release/PCLLF.Modern.Wpf.Tests.exe'
+$manifest = Get-Content ./artifacts/ui-rendering-local/native/manifest.json -Raw | ConvertFrom-Json
+& $runner "$PWD" --ui-effects-probe $manifest.probe.sha256
+```
+
+在单独的进程环境中设置 `PCLLF_LOCAL_VIDEO_PROBE=4k` 或 `1080p` 可读上述本地视频，每条路径 5 轮，每轮 12 秒。设置 `PCLLF_UI_VARIANTS=1` 可比对滤波方案及批绘。设置 `PCLLF_UI_RECOVERY=1` 可在真实共享表面上注入失败并验证恢复，不会重置系统驱动。每次只使用一类探针。普通 WPF 测试可使用 `--ui-pixels`、`--ui-software` 或 `--ui-effects-session --ui-effects=cpu`。
+
+### 单独运行一个场景
+
+从仓库根目录用实验版测试宿主运行。例如这段命令只测试混合 DPI，要求 Windows 上存在两个不同 DPI 的有效显示区域，窗口会隐藏、禁用输入且不激活。不会抓取桌面内容。
+
+```powershell
+$hostTests = 'tests/PCLLF.Native.Facade.Tests/bin/ui-prototype/Release/PCLLF.Native.Facade.Tests.exe'
+$env:PCL_NATIVE_REPOSITORY_ROOT = "$PWD"
+$env:PCLLF_RENDER_DISPLAYS = '1'
+try { & $hostTests --groups glass-window } finally { $env:PCLLF_RENDER_DISPLAYS = $null }
+```
+
+| 组 | 进程环境变量 |
+| --- | --- |
+| `glass-modal-lifecycle` | `PCLLF_RENDER_BENCH` 取 `shader`、`scene`、`resize`、`palette`、`decor`、`audio`、`audio-device`、`faults`、`alloc`、`page` 或 `stress`。弹窗专用的 `A`、`B`、`immediate`、`small`、`fallback` 分别测原路径、当前路径、同步抓图、较小尺寸和模拟失败 |
+| `glass-window` | `PCLLF_MODAL_PROBE=edges` 验证普通和警告弹窗的收尾，`immediate` 或 `deferred` 测首次可见回调。`PCLLF_RENDER_HANDOFF` 设为本地测试视频完整路径可回放 30 轮双向交接 |
+| `glass-window` | `PCLLF_VIDEO_OPENING` 设为视频路径可测试首帧。使用 `PCLLF_VIDEO_WALLPAPER_SAMPLE` 设定视频，搭配 `PCLLF_VIDEO_SOAK=quick`、`matrix`、`loop` 或 `idle` 分别跑短测、组合场景、5 分钟循环或 30 分钟静置。可用 `PCLLF_CLOSE_REPLAY=1` 追加退出取消 |
+| `shell-switch-memory` | `PCLLF_CLASSIC_MATERIAL=1`、`PCLLF_MOTION_REPLAY=1` 分别验证经典材质、生命周期。配合 `PCLLF_RENDER_SWITCH_SOAK=1` 与 `PCLLF_SHELL_MEMORY=1` 做 30 轮回收测试 |
+| `glass-low-opacity-contrast` | `PCLLF_RENDER_PALETTE=1` 检查壁纸亮度变化下的文字可读性 |
+
+WPF 回调、像素读回和离屏抓图只能说明相应的实现与组件行为。实际显示间隔、焦点与点击穿透、跨显卡恢复仍需单独验收。显卡引擎分别记录，DWM 覆盖整个桌面，不能把它的全部占用归给启动器。

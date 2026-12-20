@@ -42,6 +42,7 @@ public static class WallpaperPopupContext {
         private readonly FrameworkElement _root;
         private readonly Canvas? _layer;
         private readonly Border? _host;
+        private Window? _sourceWindow, _popupWindow;
         private bool _disposed, _queued;
         private Color? _paintedFallback;
         private Size _clippedSize;
@@ -51,10 +52,34 @@ public static class WallpaperPopupContext {
                 _layer = new Canvas { IsHitTestVisible = false, Visibility = Visibility.Hidden };
                 _host = new Border(); _layer.Children.Add(_host); panel.Children.Insert(0, _layer);
             }
+            _popupWindow = Window.GetWindow(root);
+            if (_popupWindow != null) {
+                _popupWindow.LocationChanged += LayoutUpdated;
+                _popupWindow.DpiChanged += DpiChanged;
+                _popupWindow.Closed += WindowClosed;
+            }
             root.LayoutUpdated += LayoutUpdated;
             Refresh(); QueueRefresh();
         }
         private void LayoutUpdated(object? sender, EventArgs args) => QueueRefresh();
+        private void DpiChanged(object sender, DpiChangedEventArgs args) => QueueRefresh();
+        private void WindowClosed(object? sender, EventArgs args) => Unloaded(_root, new RoutedEventArgs());
+
+        private void WatchSource(Window? source) {
+            if (source == _popupWindow) source = null;
+            if (ReferenceEquals(source, _sourceWindow)) return;
+            if (_sourceWindow != null) {
+                _sourceWindow.LocationChanged -= LayoutUpdated;
+                _sourceWindow.DpiChanged -= DpiChanged;
+                _sourceWindow.Closed -= WindowClosed;
+            }
+            _sourceWindow = source;
+            if (source != null) {
+                source.LocationChanged += LayoutUpdated;
+                source.DpiChanged += DpiChanged;
+                source.Closed += WindowClosed;
+            }
+        }
         private void QueueRefresh() {
             if (_disposed || _queued || _root.Dispatcher.HasShutdownStarted) return;
             _queued = true;
@@ -76,24 +101,45 @@ public static class WallpaperPopupContext {
             // never reveal or sample the Windows desktop under a wallpaper-only interface.
             GlassMaterial.SetIsEnabled(_root, hasPicture && GlassMaterial.GetIsEnabled(context));
             GlassMaterial.SetDesktopBackdropEnabled(_root, false);
-            if (!hasPicture || _host is null || GlassMaterial.GetWallpaperHost(context) is not { } original) return;
+            if (_host is null) return;
+            if (!hasPicture || GlassMaterial.GetWallpaperHost(context) is not { } original ||
+                original.Dispatcher != _root.Dispatcher) {
+                WatchSource(null);
+                WallpaperBlurCache.ShareHostCache(_host, null);
+                _root.ClearValue(GlassMaterial.WallpaperHostProperty);
+                return;
+            }
+            if (ReferenceEquals(original, _host)) return;
             try {
+                WatchSource(Window.GetWindow(original));
                 Point origin = _root.PointFromScreen(original.PointToScreen(new Point()));
                 Point end = _root.PointFromScreen(original.PointToScreen(new Point(original.RenderSize.Width, original.RenderSize.Height)));
                 _host.Width = Math.Max(1, end.X - origin.X); _host.Height = Math.Max(1, end.Y - origin.Y);
                 _host.Opacity = original.Opacity;
-                GlassMaterial.SetWallpaperStretch(_host, original is Image image ? image.Stretch : GlassMaterial.GetWallpaperStretch(original));
+                GlassMaterial.SetWallpaperStretch(_host, original is Image ? Stretch.Fill : GlassMaterial.GetWallpaperStretch(original));
                 if (original.Effect is BlurEffect blur) {
                     if (_host.Effect is not BlurEffect current || current.Radius != blur.Radius || current.KernelType != blur.KernelType)
                         _host.Effect = blur.CloneCurrentValue();
                 } else if (_host.Effect is not null) _host.Effect = null;
                 Canvas.SetLeft(_host, origin.X); Canvas.SetTop(_host, origin.Y);
+                WallpaperBlurCache.ShareHostCache(_host, original);
                 GlassMaterial.SetWallpaperHost(_root, _host);
-            } catch (InvalidOperationException) { }
+            } catch (InvalidOperationException) {
+                WallpaperBlurCache.ShareHostCache(_host, null);
+                _root.ClearValue(GlassMaterial.WallpaperHostProperty);
+            }
         }
         public void Dispose() {
             if (_disposed) return; _disposed = true;
             _root.LayoutUpdated -= LayoutUpdated;
+            WatchSource(null);
+            if (_popupWindow != null) {
+                _popupWindow.LocationChanged -= LayoutUpdated;
+                _popupWindow.DpiChanged -= DpiChanged;
+                _popupWindow.Closed -= WindowClosed;
+                _popupWindow = null;
+            }
+            if (_host is not null) WallpaperBlurCache.ShareHostCache(_host, null);
             if (_root is Panel panel && _layer is not null) panel.Children.Remove(_layer);
             _root.ClearValue(GlassMaterial.IsEnabledProperty); _root.ClearValue(GlassMaterial.WallpaperHostProperty);
             _root.ClearValue(GlassMaterial.DesktopBackdropEnabledProperty);

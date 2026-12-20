@@ -105,9 +105,6 @@
                             </local:MyTextBox>
                         </Grid>
                     </Grid>
-                    <local:MyCheckBox local:SettingService.Key="LaunchFastPrepare" Text="启动流程加速（实验性）" PreviewChange="ConfirmLaunchExperiment" Height="22" Margin="0,12,0,0" ToolTip="并行处理独立的启动准备工作，保留文件、登录和模组检查。" />
-                    <local:MyCheckBox local:SettingService.Key="LaunchGameSleep" Text="游戏期间后台休眠（实验性）" PreviewChange="ConfirmLaunchExperiment" Height="22" Margin="0,12,0,0" ToolTip="游戏运行且启动器不在前台时暂停动态壁纸和装饰动效，返回时自动恢复。" />
-                    <local:MyCheckBox local:SettingService.Key="LaunchTiming" Text="启动性能分析（实验性）" PreviewChange="ConfirmLaunchExperiment" Height="22" Margin="0,12,0,0" ToolTip="在启动日志中记录各阶段耗时，包含进程准备和等待游戏窗口的时间。" />
                     <local:MyCheckBox x:Name="CheckLaunchLog" local:SettingService.Key="LaunchShowLog" Text="显示启动日志"
                                       Height="22" Margin="0,12,0,0" ToolTip="启动游戏时，在独立窗口中查看启动过程和 Minecraft 的实时输出。" />
                 </StackPanel>

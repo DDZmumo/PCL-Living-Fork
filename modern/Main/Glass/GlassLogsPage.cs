@@ -54,6 +54,13 @@ internal sealed class GlassLogsPage : ContentControl
         Loaded += (_, _) => _resources.ApplyPalette();
     }
 
+    internal void ReleaseInactiveCards()
+    {
+        if (_exporting || IsLoaded) return;
+        _reading?.Cancel();
+        _stack.Children.Clear();
+    }
+
     internal void Open()
     {
         _resources.ApplyPalette();
@@ -67,6 +74,7 @@ internal sealed class GlassLogsPage : ContentControl
         if (_exporting) return;
         _reading?.Cancel();
         var reading = _reading = new CancellationTokenSource();
+        var cancellation = reading.Token;
         if (_stack.Children.Count == 0) _stack.Children.Add(GlassPageResources.Card(Busy("正在读取日志…"), GlassPageLayout.CardRole.Content));
         (GameRunInfo Game, LauncherLogInfo Launcher)? read = null;
         try
@@ -77,7 +85,11 @@ internal sealed class GlassLogsPage : ContentControl
             });
         }
         catch (Exception error) { Logger.Warn(error, "读取日志信息失败"); }
-        if (reading.IsCancellationRequested || _exporting) return;
+        finally {
+            if (ReferenceEquals(_reading, reading)) _reading = null;
+            reading.Dispose();
+        }
+        if (cancellation.IsCancellationRequested || _exporting) return;
         _stack.Children.Clear();
         if (read is not { } data)
         {
@@ -176,13 +188,22 @@ internal sealed class GlassLogsPage : ContentControl
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
         };
         var host = new Grid { Width = 58, Height = 58, VerticalAlignment = VerticalAlignment.Center, Children = { halo, disc, mark } };
-        if (pulse && MotionPreferences.AllowsAnimation)
-        {
-            var breathe = new DoubleAnimation(1, 1.22, TimeSpan.FromSeconds(1.4)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever,
-                EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } };
-            ((ScaleTransform)halo.RenderTransform).BeginAnimation(ScaleTransform.ScaleXProperty, breathe);
-            ((ScaleTransform)halo.RenderTransform).BeginAnimation(ScaleTransform.ScaleYProperty, breathe);
-            halo.BeginAnimation(OpacityProperty, new DoubleAnimation(1, .35, TimeSpan.FromSeconds(1.4)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever });
+        if (pulse) {
+            ModTheme.WatchPulse(halo, .35, 1.4, ease: false);
+            ModTheme.WatchDecoration(halo, active => {
+                var scale = (ScaleTransform)halo.RenderTransform;
+                if (scale.HasAnimatedProperties == active) return;
+                DoubleAnimation? breathe = null;
+                if (active) {
+                    breathe = new DoubleAnimation(1, 1.22, TimeSpan.FromSeconds(1.4)) {
+                        AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever,
+                        EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
+                    };
+                    System.Windows.Media.Animation.Timeline.SetDesiredFrameRate(breathe, 20);
+                }
+                scale.BeginAnimation(ScaleTransform.ScaleXProperty, breathe);
+                scale.BeginAnimation(ScaleTransform.ScaleYProperty, breathe);
+            });
         }
         return host;
     }
@@ -391,8 +412,7 @@ internal sealed class GlassLogsPage : ContentControl
     {
         var dot = new Ellipse { Width = 8, Height = 8, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
         dot.SetResourceReference(Shape.FillProperty, "GlassPresentationText");
-        if (MotionPreferences.AllowsAnimation)
-            dot.BeginAnimation(OpacityProperty, new DoubleAnimation(1, .2, TimeSpan.FromSeconds(.6)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever });
+        ModTheme.WatchPulse(dot, .2, .6, ease: false);
         return new StackPanel { Orientation = Orientation.Horizontal, Children = { dot, _resources.Note(text, 13) } };
     }
 

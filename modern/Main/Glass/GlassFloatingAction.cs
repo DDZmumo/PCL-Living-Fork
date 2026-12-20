@@ -64,6 +64,10 @@ internal sealed class GlassFloatingAction : IDisposable {
         _ringHeadLayer.Children.Add(_ringHead);
         content.Children.Add(_ringHeadLayer);
         _ringHead.Visibility = Visibility.Collapsed;
+        ModTheme.WatchDecoration(_ringHead, active => {
+            _headMotion = active;
+            UpdateHeadMotion();
+        });
         // The ring glides to each new value on a soft spring instead of jumping between refresh ticks.
         _ringMotion = new SpringMotion(_button, 0, DrawRing, new SpringParameters(.6, 1)) { MaxFrameSeconds = 1 / 30d };
         content.Children.Add(ringTrack); content.Children.Add(_ring);
@@ -276,13 +280,17 @@ internal sealed class GlassFloatingAction : IDisposable {
         }
     }
     private double _ringDrawn;
-    private bool _ringHeadBreathing;
+    private bool _ringHeadBreathing, _headMotion;
 
     private void SetRingHeadActive(bool active)
     {
         if (_ringHead is null) return;
         _ringHead.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
-        bool shouldBreathe = active && _animateRingHead && !_disposed && !_button.ReduceMotion && MotionPreferences.AllowsAnimation;
+        UpdateHeadMotion();
+    }
+
+    private void UpdateHeadMotion() {
+        bool shouldBreathe = _headMotion && _ringHead.IsVisible && _animateRingHead && !_disposed && !_button.ReduceMotion && MotionPreferences.AllowsAnimation;
         if (_ringHeadBreathing == shouldBreathe) return;
         _ringHeadBreathing = shouldBreathe;
         if (shouldBreathe)
@@ -293,6 +301,7 @@ internal sealed class GlassFloatingAction : IDisposable {
                 RepeatBehavior = System.Windows.Media.Animation.RepeatBehavior.Forever,
                 EasingFunction = new System.Windows.Media.Animation.SineEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseInOut }
             };
+            System.Windows.Media.Animation.Timeline.SetDesiredFrameRate(breathe, 20);
             _ringHead.BeginAnimation(UIElement.OpacityProperty, breathe);
         }
         else

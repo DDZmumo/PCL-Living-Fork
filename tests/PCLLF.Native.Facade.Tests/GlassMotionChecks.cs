@@ -202,7 +202,9 @@ internal static class GlassMotionChecks
             long built = (long)Native.Property(cache, "BuildCount").GetValue(null)!;
             byte[] reference = Capture();
             foreach (var pose in new[] { (.96, 14d), (.98, 7d), (1d, 0d) }) {
+                var beforeTransform = Brush(surface).Viewport;
                 scale.ScaleX = scale.ScaleY = pose.Item1; rise.Y = pose.Item2;
+                Check(Brush(surface).Viewport != beforeTransform, "A nested transform did not notify the wallpaper reader.");
                 VisualAssetChecks.Drain();
                 byte[] animated = Capture();
                 double drift = animated.Zip(reference, (first, second) => Math.Abs(first - second)).Average();
@@ -242,7 +244,7 @@ internal static class GlassMotionChecks
 
             if (MotionPreferences.AllowsAnimation) StaggeredEntrance.Play(new[] { moving });
             window.Content = null; VisualAssetChecks.Drain();
-            Check(((System.Collections.IDictionary)Native.Get(surface, "_transformWatches")!).Count == 0 && Native.Get(Plane(surface), "Frame") is null,
+            Check(((System.Collections.ICollection)Native.Get(surface, "_transformWatches")!).Count == 0 && Native.Get(Plane(surface), "Frame") is null,
                 "An unloaded surface retained transform observers or a prepared wallpaper frame.");
             Check((Native.Get(Plane(surface), "_brush") as ImageBrush)?.ImageSource is null,
                 "The retained material drawing kept an unloaded card's blur texture alive.");
@@ -314,15 +316,15 @@ internal static class GlassMotionChecks
         {
             Check(ReferenceEquals(oldHost.Content, old) && !oldHost.IsHitTestVisible,
                 "Page replacement detached the outgoing visual before its exit.");
-            Check(PageScale(view.PageContentHost).ScaleX < 1, "The incoming page did not start farther back.");
+            Check(view.PageContentHost.RenderTransform.Value.M11 < 1, "The incoming page did not start farther back.");
             Until(() => oldHost.Opacity is > .25 and < .90, "visible outgoing page in motion");
-            Check(PageScale(oldHost).ScaleX < 1 && Math.Abs(PageOffset(oldHost).Y) > 1,
+            Check(oldHost.RenderTransform.Value.M11 < 1 && Math.Abs(oldHost.RenderTransform.Value.OffsetY) > 1,
                 "The exit lacked depth and travel while the old page was still visible.");
 
-            double opacity = oldHost.Opacity, scale = PageScale(oldHost).ScaleX, offset = PageOffset(oldHost).Y;
+            double opacity = oldHost.Opacity, scale = oldHost.RenderTransform.Value.M11, offset = oldHost.RenderTransform.Value.OffsetY;
             view.SetPageContent(old);
-            Check(ReferenceEquals(view.PageContentHost, oldHost) && oldHost.Opacity == opacity && PageScale(oldHost).ScaleX == scale &&
-                PageOffset(oldHost).Y == offset && oldHost.IsHitTestVisible, "Returning to a departing page jumped to a new pose.");
+            Check(ReferenceEquals(view.PageContentHost, oldHost) && oldHost.Opacity == opacity && oldHost.RenderTransform.Value.M11 == scale &&
+                oldHost.RenderTransform.Value.OffsetY == offset && oldHost.IsHitTestVisible, "Returning to a departing page jumped to a new pose.");
         }
         var final = new Grid { Background = Brushes.ForestGreen };
         view.SetPageContent(final);
@@ -421,9 +423,6 @@ internal static class GlassMotionChecks
         Until(() => !sidebar!.IsRunning && surface.Opacity == 1, "the incoming sidebar settles");
         view.SetSidebar(Array.Empty<GlassSidebarItem>());
     }
-
-    private static ScaleTransform PageScale(ContentControl host) => (ScaleTransform)((TransformGroup)host.RenderTransform).Children[0];
-    private static TranslateTransform PageOffset(ContentControl host) => (TranslateTransform)((TransformGroup)host.RenderTransform).Children[1];
 
     private static void CheckSingleEntranceFromHome(GlassLauncherView view, ImageSource icon)
     {

@@ -47,7 +47,8 @@ internal sealed class GlassSidebarColorEditor : StackPanel
     // Custom colours the player made, newest first, kept in the LF registry key (HKCU\Software\PCL Living Fork).
     internal const string SavedColorsSetting = "UiGlassSidebarCustomColors";
     private const int SavedColorsLimit = 12;
-    private readonly List<Color> _saved = LoadSaved();
+    private readonly List<Color> _saved = new();
+    private string? _savedText;
 
     private readonly GlassPageResources _resources;
     private readonly Use _use;
@@ -217,7 +218,7 @@ internal sealed class GlassSidebarColorEditor : StackPanel
         _panel.SetResourceReference(Border.BackgroundProperty, "GlassPresentationField");
         _panel.SetResourceReference(Border.BorderBrushProperty, "GlassPresentationControlStroke");
         Children.Add(_panel);
-        RefreshRecent();
+        if (!RefreshSaved()) RefreshRecent();
     }
 
     // ---------- Previews ----------
@@ -313,9 +314,7 @@ internal sealed class GlassSidebarColorEditor : StackPanel
             string.Equals(value, GlassSidebarPalette.Default, StringComparison.OrdinalIgnoreCase)
                 ? GlassSidebarPalette.Default : GlassSidebarPalette.FollowWallpaper;
         // The other editor may have saved or removed a custom colour: keep the custom row in step.
-        List<Color> saved = LoadSaved();
-        bool savedChanged = !saved.SequenceEqual(_saved);
-        if (savedChanged) { _saved.Clear(); _saved.AddRange(saved); RefreshRecent(); }
+        bool savedChanged = RefreshSaved();
         // The previews' tones depend on light or dark as well.
         bool dark = ModTheme.IsDarkTheme;
         if (!savedChanged && ReferenceEquals(colors, _wallpaperColors) && _selection == selection && _previewDark == dark) return;
@@ -568,13 +567,22 @@ internal sealed class GlassSidebarColorEditor : StackPanel
         return template;
     }
 
-    private static List<Color> LoadSaved()
+    private bool RefreshSaved()
     {
-        try { return ReadSaved(); }
-        catch (Exception error) { Logger.Warn(error, "读取自定义颜色失败"); return new(); }
+        try {
+            string raw = Settings.Get<string>(SavedColorsSetting);
+            if (raw == _savedText) return false;
+            var colors = ParseSaved(raw);
+            _savedText = raw;
+            if (colors.SequenceEqual(_saved)) return false;
+            _saved.Clear();
+            _saved.AddRange(colors);
+            RefreshRecent();
+            return true;
+        } catch (Exception error) { Logger.Warn(error, "读取自定义颜色失败"); return false; }
     }
 
-    private static List<Color> ReadSaved() => Settings.Get<string>(SavedColorsSetting)
+    private static List<Color> ParseSaved(string value) => value
         .Split(',', StringSplitOptions.RemoveEmptyEntries)
         .Select(value => GlassSidebarPalette.TryParse(value, out Color color) ? color : (Color?)null)
         .OfType<Color>().Distinct().Take(SavedColorsLimit).ToList();
@@ -585,7 +593,7 @@ internal sealed class GlassSidebarColorEditor : StackPanel
         try
         {
             // A second editor may have changed the shared list since our last paint.
-            colors = ReadSaved();
+            colors = ParseSaved(Settings.Get<string>(SavedColorsSetting));
             bool existed = colors.Remove(color);
             if (!remove) {
                 colors.Insert(0, color);
@@ -594,6 +602,7 @@ internal sealed class GlassSidebarColorEditor : StackPanel
             if (!remove || existed) Settings.SaveCustomColors(string.Join(",", colors.Select(GlassSidebarPalette.Hex)));
         }
         catch (Exception error) { Logger.Warn(error, "保存自定义颜色失败"); return false; }
+        _savedText = null; // compare with the actual persisted value on the next refresh
         _saved.Clear();
         _saved.AddRange(colors);
         RefreshRecent();

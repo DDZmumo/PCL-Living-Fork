@@ -102,6 +102,7 @@
     <Compile Include="../../../presentation/Shell/MainSystemRuntime.cs" />
     <Compile Include="../../../presentation/Shell/MainTimerRuntime.cs" />
     <Compile Include="../../presentation/Shell/MusicRuntime.cs" />
+    <Compile Include="../../../presentation/Shell/MusicSampleTap.cs" Link="Shell/MusicSampleTap.cs" />
     <Compile Include="../../../presentation/Window/LegacyDragHelper.cs" />
     <Compile Include="../../presentation/Window/LegacyMainWindowAppearance.cs" />
     <Compile Include="../../presentation/Window/LegacyMainWindowContracts.cs" />

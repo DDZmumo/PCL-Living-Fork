@@ -363,6 +363,23 @@ internal static class OriginalClassicFrontendChecks
             Native.Check(cards.Contains("内存分配") && cards.Contains("高级选项"),
                 "The classic launch page must retain the cards beside the old skin editor.");
             var appearance = new classic::PCL.PageSetupUI();
+            var originalTracks = classic::PCL.ModMusic.MusicAllList;
+            try {
+                var card = (classic::PCL.MyCard)appearance.FindName("CardMusic");
+                var volume = (FrameworkElement)appearance.FindName("PanMusicVolume");
+                classic::PCL.ModMusic.MusicAllList = null;
+                appearance.MusicRefreshUI();
+                Native.Check(card.Title == "背景音乐" && volume.Visibility == Visibility.Collapsed,
+                    "Classic personalization must load before the source transfers its playlist.");
+                classic::PCL.ModMusic.MusicAllList = ["track-a.wav", "track-b.wav"];
+                appearance.MusicRefreshUI();
+                Native.Check(card.Title == "背景音乐（2 首）" && volume.Visibility == Visibility.Visible,
+                    "Classic personalization must reflect transferred tracks without scanning the directory.");
+                classic::PCL.ModMusic.MusicAllList = [];
+                appearance.MusicRefreshUI();
+                Native.Check(card.Title == "背景音乐" && volume.Visibility == Visibility.Collapsed,
+                    "Classic personalization retained a stale playlist.");
+            } finally { classic::PCL.ModMusic.MusicAllList = originalTracks; }
             static bool HasCpuSwitch(DependencyObject control) =>
                 control is classic::PCL.MyCheckBox box && classic::PCL.SettingService.GetKey(box) == "UiPreviewForceCpu" ||
                 LogicalTreeHelper.GetChildren(control).OfType<DependencyObject>().Any(HasCpuSwitch);
@@ -389,13 +406,22 @@ internal static class OriginalClassicFrontendChecks
             Native.Check(items.Children.OfType<TextBlock>().Select(label => label.Text).SequenceEqual(new[] { "游戏", "资源与存档", "启动器" }),
                 "The classic settings sidebar lost its section headings.");
             var labels = items.Children.OfType<classic::PCL.MyListItem>().Select(item => item.Title).ToArray();
-            Native.Check(labels.Contains("下载与资源") && labels.Contains("备份与还原") && labels.Contains("通用"),
+            Native.Check(labels.Contains("下载与资源") && labels.Contains("备份与还原") && labels.Contains("通用") && labels.Contains("实验功能"),
                 "The classic settings sidebar lost a launcher settings section.");
 
             var downloads = (FrameworkElement)sidebar.PageGet(classic::PCL.FormMain.PageSubType.SetupDownload);
             var backups = (FrameworkElement)sidebar.PageGet(classic::PCL.FormMain.PageSubType.SetupBackup);
             var general = (FrameworkElement)sidebar.PageGet(classic::PCL.FormMain.PageSubType.SetupSystem);
-            Native.Check(new[] { downloads, backups, general }.Distinct().Count() == 3,
+            var experiments = (classic::PCL.PageSetupExperiments)sidebar.PageGet(classic::PCL.FormMain.PageSubType.SetupExperiments);
+            Native.Check(experiments.FindName("FastPrepare") is classic::PCL.MyCheckBox fast &&
+                classic::PCL.SettingService.GetKey(fast) == "LaunchFastPrepare" &&
+                experiments.FindName("LaunchTiming") is classic::PCL.MyCheckBox timing &&
+                classic::PCL.SettingService.GetKey(timing) == "LaunchTiming" &&
+                experiments.FindName("RenderingBackend") is classic::PCL.MyComboBox mode &&
+                classic::PCL.SettingService.GetKey(mode) == (PCLLF.Wpf.Glass.UiEffects.Available ? "UiEffectsBackend" : null) &&
+                Shown(experiments, "CardRendering") == PCLLF.Wpf.Glass.UiEffects.Available,
+                "Classic experimental options are missing or have incorrect binding keys.");
+            Native.Check(new[] { downloads, backups, general, experiments }.Distinct().Count() == 4,
                 "Classic navigation reused one visual element across its settings sections.");
             static bool Shown(FrameworkElement page, string name) =>
                 page.FindName(name) is FrameworkElement { Visibility: Visibility.Visible };

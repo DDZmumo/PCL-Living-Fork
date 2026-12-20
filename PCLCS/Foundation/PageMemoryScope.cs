@@ -11,6 +11,7 @@ public sealed class PageMemoryScope
     private const long MiB = 1024 * 1024;
     private static int revision;
     private static int pending;
+    private static long previousIdleCollection;
     private long? start;
     private bool postponed;
 
@@ -40,11 +41,46 @@ public sealed class PageMemoryScope
         _ = ReclaimAsync(ticket);
     }
 
+    // A quick Alt-Tab must not trigger a blocking full collection after the user returns.
+    // This pass never cancels a normal page-release request or keeps a window alive.
+    public static void ScheduleBackgroundTrim(LauncherActivity activity)
+    {
+        if (activity.Sleeping) _ = ReclaimBackgroundAsync(new WeakReference<LauncherActivity>(activity), activity.Revision);
+    }
+
+    private static async Task ReclaimBackgroundAsync(WeakReference<LauncherActivity> owner, int expected)
+    {
+        await Task.Delay(6000).ConfigureAwait(false);
+        if (!owner.TryGetTarget(out var activity) || activity.Revision != expected ||
+            Volatile.Read(ref pending) != 0) return;
+        ReclaimLargeAllocations();
+    }
+
     private static async Task ReclaimAsync(int ticket)
     {
         // No page or dispatcher reference. Coalesce rapid reopen/close sequences.
         await Task.Delay(2500).ConfigureAwait(false);
         if (Interlocked.CompareExchange(ref pending, 0, ticket) != ticket) return;
+        ReclaimLargeAllocations();
+    }
+
+    // An idle window can release a large batch of detached controls without a
+    // full blocking compaction on the navigation path. Do not collect on every page.
+    public static bool TryReclaimIdle(long allocatedSinceLastPass)
+    {
+        if (allocatedSinceLastPass < 32 * MiB || Volatile.Read(ref pending) != 0) return false;
+        var info = GC.GetGCMemoryInfo();
+        if (Math.Max(GC.GetTotalMemory(false), info.TotalCommittedBytes) < 80 * MiB) return false;
+        long last = Volatile.Read(ref previousIdleCollection);
+        long now = Environment.TickCount64;
+        if ((last != 0 && now - last < 60000) ||
+            Interlocked.CompareExchange(ref previousIdleCollection, now, last) != last) return false;
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, blocking: false, compacting: false);
+        return true;
+    }
+
+    private static void ReclaimLargeAllocations()
+    {
         if (Math.Max(GC.GetTotalMemory(false), GC.GetGCMemoryInfo().TotalCommittedBytes) < 80 * MiB) return;
         // Normal collections can leave the now empty large-object segments committed.
         GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);

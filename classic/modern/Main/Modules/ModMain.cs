@@ -115,6 +115,7 @@ namespace PCL
         // Same LF single queue/model and actual constructors, now ordinary C# initializers.
         private static readonly MainMessageRuntime<MyMsgBoxConverter, MyMsgBoxType, Validate> NativeMessages = new(new MainMessageHost<MyMsgBoxConverter, MyMsgBoxType> {
             Window = () => FrmMain, Panel = () => FrmMain?.PanMsg, DragStop = () => FrmMain.DragStop(), IsUiThread = () => ModBase.RunInUi(),
+            RequestTick = WakeMainTimer,
             Queue = () => WaitingMyMsgBox, Create = () => new MyMsgBoxConverter(),
             Text = MyMsgBoxType.Text, Select = MyMsgBoxType.Select, Input = MyMsgBoxType.Input, Login = MyMsgBoxType.Login,
             CreateInput = value => new MyMsgInput(value), CreateSelect = value => new MyMsgSelect(value),
@@ -148,6 +149,8 @@ namespace PCL
             HintTick = HintTick,
             MessageTick = MyMsgBoxTick,
             DragTick = new Action(() => FrmMain.DragTick()),
+            HasActiveDrag = () => System.Threading.Volatile.Read(ref DragControl) != null,
+            HasBackgroundWork = () => !HintWaiting.IsEmpty || !WaitingMyMsgBox.IsEmpty || ModLoader.LoaderTaskbar.Count > 0,
             TaskbarRefresh = ModLoader.LoaderTaskbarProgressRefresh,
             Ui = new Action<Action>(Work => ModBase.RunInUi(Work)),
             UiWait = new Action<Action>(Work => ModBase.RunInUiWait(Work)),
@@ -250,6 +253,7 @@ namespace PCL
         public static void Hint(string Text, HintType Type = HintType.Blue, bool Log = true)
         {
             NativeHints.Enqueue(Text, Type, Log);
+            WakeMainTimer();
         }
         private static void HintTick()
         {
@@ -298,6 +302,8 @@ namespace PCL
         {
             NativeTimers.Tick();
         }
+        internal static void WakeMainTimer() => NativeTimers?.SignalMessage();
+        internal static void SetBackgroundSleep(bool sleeping) => NativeTimers.SetBackgroundSleep(sleeping);
         public static void TimerMainStart()
         {
             NativeTimers.Start();

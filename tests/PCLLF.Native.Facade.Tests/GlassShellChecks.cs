@@ -130,6 +130,68 @@ internal static class GlassShellChecks
                     }
                 }
             }
+            if (Environment.GetEnvironmentVariable("PCLLF_RENDER_PALETTE") == "1" && !SystemParameters.HighContrast) {
+                double worst = double.PositiveInfinity;
+                int actualShaderSurfaces = 0;
+                bool wasSuppressed = MotionPreferences.Suppressed;
+                bool previousPerformance = PCL.GlassPerformance.Enabled;
+                try {
+                    view.SetDesktopBackdropActive(false);
+                    view.SetSystemWallpaperFallback(null);
+                    GlassMaterial.SetAlphaFallback(view, false);
+                    foreach (bool darkInk in new[] { true, false }) foreach (bool performance in new[] { false, true }) {
+                        PCL.GlassPerformance.Enabled = performance;
+                        MotionPreferences.Suppressed = performance;
+                        view.SetPerformanceMode(performance);
+                        UiEffects.SetBackend(window, performance ? 0 : 1);
+                        GlassMaterial.SetOpacityMultiplier(view, .405);
+                        foreach (var paint in new[] { Brushes.Red, Brushes.Blue, Brushes.White, Brushes.Black, Brushes.Transparent }) {
+                            int[] pixels = new int[64 * 64];
+                            for (int i = 0; i < pixels.Length; ++i) {
+                                Color c = paint.Color;
+                                if (c.A == 0) c = ((i % 64 / 8 + i / 512) & 1) == 0 ? Colors.White : Colors.Black;
+                                pixels[i] = (255 << 24) | (c.R << 16) | (c.G << 8) | c.B;
+                            }
+                            var bitmap = BitmapSource.Create(64, 64, 96, 96, PixelFormats.Pbgra32, null, pixels, 256);
+                            bitmap.Freeze();
+                            view.SetState(State(icon, home: false, useDarkText: darkInk, pageTitle: "设置"));
+                            view.SetWallpaper(bitmap);
+                            view.SetSidebarPalette(PCL.GlassSidebarPalette.FollowWallpaper, 75);
+                            settings.RefreshPalette();
+                            Flush(window);
+                            var painted = Capture(viewport);
+                            int shaders = Descendants(view).OfType<FrameworkElement>().Count(item => item.Effect?.GetType().Name == "GlassCompositeEffect");
+                            Native.Check(!performance || shaders == 0, "Performance mode left custom wallpaper layers.");
+                            actualShaderSurfaces = Math.Max(shaders, actualShaderSurfaces);
+                            var targets = probes.Take(4).ToArray();
+                            // PageTitleBacking deliberately follows PageTitleText.Opacity during transitions.
+                            // Hide the ink without also hiding its backing or changing the measured layout.
+                            var values = targets.Select(t => t.Element.Visibility).ToArray();
+                            foreach (var t in targets) t.Element.SetCurrentValue(UIElement.VisibilityProperty, Visibility.Hidden);
+                            Flush(window);
+                            var bare = Capture(viewport);
+                            for (int i = 0; i < targets.Length; ++i) targets[i].Element.SetCurrentValue(UIElement.VisibilityProperty, values[i]);
+                            var ratios = targets.Select(t => Contrast(painted, bare, Bounds(t.Element, viewport))).ToArray();
+                            // Check the title, body label, caption and selected sidebar across both themes.
+                            worst = Math.Min(worst, ratios.Min());
+                            var floor = GlassMaterial.GetMinimumBackdropOpacity(Part<FrameworkElement>(view, "BodyFrame"));
+                            if (!performance && paint == (darkInk ? Brushes.White : Brushes.Black))
+                                Native.Check(floor < .01, "A matching wallpaper still has a heavy neutral wash.");
+                            Console.WriteLine($"PALETTE darkInk={darkInk} performance={performance} sample={paint.Color} floor={floor:F3} " +
+                                $"title={ratios[0]:F2} label={ratios[1]:F2} caption={ratios[2]:F2} selected={ratios[3]:F2}");
+                        }
+                    }
+                } finally {
+                    UiEffects.SetBackend(window, 0);
+                    PCL.GlassPerformance.Enabled = previousPerformance;
+                    MotionPreferences.Suppressed = wasSuppressed;
+                    view.SetPerformanceMode(previousPerformance);
+                }
+                Native.Check(worst >= 4.5, $"Wallpaper text contrast dropped to {worst:F2}.");
+                Console.WriteLine($"PALETTE worst={worst:F2} shaderPlanes={actualShaderSurfaces}");
+                if (UiEffects.Available && (RenderCapability.Tier >> 16) >= 2 && !wasSuppressed)
+                    Native.Check(actualShaderSurfaces > 0, "No real wallpaper plane selected the eligible shader.");
+            }
             view.SetRailExpanded(true, immediate: true);
             var railText = Part<TextBlock>(view, "NavSettingsText");
             foreach (var (darkText, desktop, color) in new[] { (true, Brushes.Black, "#0033FF"), (false, Brushes.White, "#CBFF00") })
@@ -598,11 +660,20 @@ internal static class GlassShellChecks
                 Native.Check(brush.HasAnimatedProperties && title.Foreground.HasAnimatedProperties &&
                     SplashColor() == originalColor && ReferenceEquals(railSurface.Background, brush),
                     "The visible loading panel, title and rail did not begin a coordinated theme fade.");
-                VisualAssetChecks.Pump(() => SplashColor().R is > 20 and < 244, "intermediate loading theme color");
-                Color displayed = SplashColor();
-                SetTheme(false);
-                Native.Check(ReferenceEquals(splash.Background, brush) && SplashColor() == displayed,
-                    "Reversing the loading theme fade jumped away from the displayed color.");
+                // Reverse on an actual intermediate composition frame. A Background timer
+                // can be promoted after the entire fade during a busy layout pass.
+                bool reversed = false, continuous = false;
+                void ReverseTheme(object? _, EventArgs args) {
+                    var displayed = SplashColor();
+                    if (reversed || displayed.R is <= 20 or >= 244) return;
+                    reversed = true;
+                    SetTheme(false);
+                    continuous = ReferenceEquals(splash.Background, brush) && SplashColor() == displayed;
+                }
+                CompositionTarget.Rendering += ReverseTheme;
+                try { VisualAssetChecks.Pump(() => reversed, "intermediate loading theme color"); }
+                finally { CompositionTarget.Rendering -= ReverseTheme; }
+                Native.Check(continuous, "Reversing the loading theme fade jumped away from the displayed color.");
             }
             else { CheckTheme(true); SetTheme(false); }
             CheckTheme(false);
@@ -687,7 +758,7 @@ internal static class GlassShellChecks
         }
     }
 
-    private static GlassLauncherViewState State(ImageSource image, bool reduceMotion = true, bool dependency = true,
+    internal static GlassLauncherViewState State(ImageSource image, bool reduceMotion = true, bool dependency = true,
         bool autoFill = true, bool launching = false, bool options = true, bool home = true, bool back = false, bool useDarkText = true,
         int? navigation = null, bool resourceList = false, string? pageTitle = null) => new()
     {
@@ -1987,6 +2058,15 @@ internal static class GlassShellChecks
         tap.CaptureEnabled = true;
         Write();
         Native.Check(tap.Snapshot(read, 0) && read.All(value => value == .5f), "The enabled spectrum tap lost the audio samples.");
+        (int Generation, long End)? position = null;
+        Native.Check(tap.SnapshotIfChanged(read, 0, 0, ref position, out var changed, out int rate) && changed && rate > 0,
+            "A new sample window must be analysed.");
+        Array.Fill(read, -1f);
+        Native.Check(tap.SnapshotIfChanged(read, 0, 0, ref position, out changed, out _) && !changed && read.All(v => v == -1f),
+            "A repeated playhead copied or scheduled analysis of unchanged audio.");
+        Write();
+        Native.Check(tap.SnapshotIfChanged(read, 0, 0, ref position, out changed, out _) && changed && read.All(v => v == .5f),
+            "New audio did not invalidate the previous analysis.");
         tap.CaptureEnabled = false;
         tap.CaptureEnabled = true;
         Native.Check(!tap.Snapshot(read, 0), "Turning visualization back on reused stale samples.");

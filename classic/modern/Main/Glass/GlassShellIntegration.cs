@@ -276,7 +276,7 @@ internal sealed class GlassShellIntegration : IDisposable {
         UpdateVideoWallpaperActivity();
         Refresh();
         if (_startupPreload && !View.IsSplashing && !View.HoldsBackdrop) OnStartupInterfaceShown();
-        if (CanRenderWindow && !_owner.GameSleeping) _refreshTimer.Start();
+        if (CanRenderWindow && !_owner.IsBackgroundSleeping) _refreshTimer.Start();
     }
 
     private void OnStartupInterfaceShown() {
@@ -650,7 +650,7 @@ internal sealed class GlassShellIntegration : IDisposable {
             GlassVideoWallpaper.SetPaused(true);
             _ = ReadWallpaper(path);
         }
-        catch (Exception error) { Logger.Warn(error, "预读启动器视频壁纸失败"); }
+        catch (Exception error) { UiEffectDiagnostics.Report(UiEffectFailure.PreloadVideo, error); }
     }
 
     private void SetWallpaperSelection(string path) {
@@ -680,7 +680,7 @@ internal sealed class GlassShellIntegration : IDisposable {
             _wallpaperCache.Remove(picker.FileName);
             _ = ReadWallpaper(picker.FileName);
             SetWallpaperSelection(picker.FileName);
-        } catch (Exception error) { Logger.Error(error, "无法读取选择的壁纸", LogBehavior.Toast); }
+        } catch (Exception error) { Logger.Error($"无法读取选择的壁纸（0x{error.HResult:X8}）", LogBehavior.Toast); }
     }
     private ImageSource ReadWallpaper(string path) {
         if (GlassVideoWallpaper.IsVideo(path)) return GlassVideoWallpaper.Create(path, useSynchronizedFrames: true).ImageSource;
@@ -707,7 +707,7 @@ internal sealed class GlassShellIntegration : IDisposable {
         ImageSource? source = null;
         if (exists) {
             try { source = ReadWallpaper(path); }
-            catch (Exception error) { Logger.Warn(error, "读取启动器壁纸失败，使用默认背景"); }
+            catch (Exception error) { UiEffectDiagnostics.Report(UiEffectFailure.LoadWallpaper, error); }
         }
         bool video = source is not null && ReferenceEquals(source, GlassVideoWallpaper.Source);
         if (video) GlassVideoWallpaper.SetFrostViewport(width, height, fit == 3, Math.Clamp(blur, 0, 40));
@@ -743,6 +743,7 @@ internal sealed class GlassShellIntegration : IDisposable {
             ImageSource? material = video ? GlassVideoWallpaper.FrostedSource : displayed;
             View.SetWallpaperDisplay(displayed!, material);
             GlassMaterial.SetWallpaperSource(_root, material);
+            GlassVideoWallpaper.AttachFrostHost(video ? wallpaper : null);
             _modalEffects?.SetVideoBackdrop(video ? wallpaper : null, video ? material : null);
         }
         GlassMaterial.SetWallpaperHost(_root, wallpaper ?? (FrameworkElement)View);
@@ -790,7 +791,7 @@ internal sealed class GlassShellIntegration : IDisposable {
         if (_disposed) return;
         UpdateVideoWallpaperActivity();
         RefreshAudioVisualization();
-        if (_owner.GameSleeping) _refreshTimer.Stop();
+        if (_owner.IsBackgroundSleeping) _refreshTimer.Stop();
         else if (CanRenderWindow && _owner.IsLoaded) {
             _refreshTimer.Start();
             Refresh();
@@ -798,7 +799,7 @@ internal sealed class GlassShellIntegration : IDisposable {
     }
 
     private void UpdateVideoWallpaperActivity() {
-        GlassVideoWallpaper.SetPaused(!CanRenderWindow || _owner.GameSleeping);
+        GlassVideoWallpaper.SetPaused(!CanRenderWindow || _owner.IsBackgroundSleeping);
     }
 
     private void RefreshAudioVisualization() {
@@ -808,7 +809,7 @@ internal sealed class GlassShellIntegration : IDisposable {
             ? GlassAudioVisualizer.SpectrumStyle.Line : GlassAudioVisualizer.SpectrumStyle.Bars;
         bool playing = CanRenderWindow && !GlassModalEffects.IsCrashReport(_lastActiveModal) &&
             _music.IsReady && _music.OnHome && ModMusic.MusicState == ModMusic.MusicStates.Play;
-        _visualizer.Update(enabled && CanRenderWindow && !_owner.GameSleeping, playing && !_owner.GameSleeping, style);
+        _visualizer.Update(enabled && CanRenderWindow && !_owner.IsBackgroundSleeping, playing && !_owner.IsBackgroundSleeping, style);
     }
 
     private PCLLF.Wpf.Motion.SpringMotion? _backdropPresence;
@@ -882,7 +883,7 @@ internal sealed class GlassShellIntegration : IDisposable {
             return;
         }
         QueueWorkAreaCheck();
-        if (!_owner.GameSleeping && _owner.IsLoaded && !_refreshTimer.IsEnabled) { Refresh(); _refreshTimer.Start(); }
+        if (!_owner.IsBackgroundSleeping && _owner.IsLoaded && !_refreshTimer.IsEnabled) { Refresh(); _refreshTimer.Start(); }
         if (!View.HoldsBackdrop) RevealBackdrop();
     }
 

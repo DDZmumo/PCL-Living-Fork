@@ -10,6 +10,7 @@ namespace PCLLF.Classic;
 public static partial class ClassicFrontend
 {
     private static Action<int> RequestSwitch { get; set; }
+    public static Action PrepareWorkbench { internal get; set; }
     /// <summary>Builds the workbench 3D schematic viewer (entry, loader, close, open details); the classic window hosts it in-window.</summary>
     internal static Func<InstanceResourceEntryData, Func<CancellationToken, Task<SchematicKit.SchematicSession>>, Action, Action<Func<FrameworkElement>>, FrameworkElement> CreateSchematicPreview { get; private set; }
     internal static Func<string, System.Xml.Linq.XElement> PrepareMarkup { get; private set; }
@@ -91,6 +92,7 @@ public static partial class ClassicFrontend
         ModMain.FrmSetupUI?.RefreshShellStyleSelector();
     }
 
+    public static void PrepareSwitchPage(Window window) => ((FormMain)window).PrepareSwitchPage();
     public static void OpenPersonalization(Window window) => ((FormMain)window).OpenShellPersonalization();
 
     public static ShellMusicSnapshot CaptureShellAudio() => ModMusic.CaptureShellAudio();
@@ -100,6 +102,7 @@ public static partial class ClassicFrontend
     {
         if (IsActive == active) return;
         IsActive = active;
+        ModMain.FrmMain?.SuspendForShellSwitch(!active);
         ModMusic.SetShellAudioActive(active);
         if (active && ModMain.FrmMain is not null) {
             ModMain.TimerMainStart();

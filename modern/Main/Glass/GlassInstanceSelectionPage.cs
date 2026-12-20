@@ -212,6 +212,14 @@ internal sealed class GlassInstanceSelectionPage : ContentControl, IDisposable
         _render = null;
     }
 
+    internal void ReleaseInactiveRows() {
+        if (_active || _disposed || IsLoaded || _render != null) return;
+        // Open enumerates the current instance snapshot again. The detached buttons
+        // and their image sources need not stay alive between visits.
+        _groups.Children.Clear();
+        _packIcons.Clear();
+    }
+
     internal void RefreshPalette() => _resources.ApplyPalette();
 
     private void OnLoaderChanged(ModLoader.LoaderBase _, ModBase.LoadState state, ModBase.LoadState former)

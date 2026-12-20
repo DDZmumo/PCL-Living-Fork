@@ -72,6 +72,8 @@ public class MyCardView : Grid {
             mainBorder.ClearValue(Border.BackgroundProperty);
             frost = new ClassicFrost { CornerRadius = mainBorder.CornerRadius };
             tint.SetBinding(OpacityProperty, new Binding(nameof(ClassicFrost.TintOpacity)) { Source = frost });
+            if (PCLLF.Wpf.Glass.UiEffects.Available)
+                frost.SetBinding(ClassicFrost.TintSourceProperty, new Binding(nameof(Border.Background)) { Source = tint });
             borderSlot = new Border { IsHitTestVisible = false };
             mainBorder.Child = new Grid { IsHitTestVisible = false, Children = { frost, tint, borderSlot } };
         }

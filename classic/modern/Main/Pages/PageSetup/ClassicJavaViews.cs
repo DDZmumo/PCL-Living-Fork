@@ -80,15 +80,21 @@ internal sealed class ClassicJavaManagementView
         page.JavaViewsChanged += Queue;
         // The search worker reports only its finish; follow its running state while the page is shown.
         _poll = new DispatcherTimer(DispatcherPriority.Background, Root.Dispatcher) { Interval = TimeSpan.FromMilliseconds(500) };
-        _poll.Tick += (_, _) => Refresh();
-        Root.IsVisibleChanged += (_, _) => { if (Root.IsVisible) { Refresh(); _poll.Start(); } else _poll.Stop(); };
+        _poll.Tick += (_, _) => {
+            bool searching = ModJava.JavaListRefreshWorker.Running;
+            if (searching != (_searching.Visibility == Visibility.Visible)) Refresh();
+        };
+        PCLLF.Wpf.Motion.WindowActivity.TrackTimer(Root, _poll, Refresh);
     }
 
     private void Queue()
     {
-        if (_queued) return;
+        if (_queued || !_poll.IsEnabled) return;
         _queued = true;
-        Root.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => { _queued = false; Refresh(); }));
+        Root.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => {
+            _queued = false;
+            if (_poll.IsEnabled) Refresh();
+        }));
     }
 
     private void Refresh()

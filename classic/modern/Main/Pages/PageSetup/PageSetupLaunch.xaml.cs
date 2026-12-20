@@ -91,6 +91,7 @@ namespace PCL
             __LfAttachOwnHandles();
             this.InitializeComponent();
             Unloaded += (_, _) => _controller?.Unloaded();
+            PCLLF.Wpf.Motion.WindowActivity.Watch(this, sleeping => _controller?.SetSleeping(sleeping));
             TextJavaDownloadMajor.TextChanged += (_, _) => JavaDownloadFiltersChanged();
             foreach (var filter in new[] { ComboJavaDownloadDistribution, ComboJavaDownloadArchitecture, ComboJavaDownloadType })
                 filter.SelectionChanged += (_, _) => JavaDownloadFiltersChanged();
@@ -409,13 +410,6 @@ namespace PCL
         private void ComboArgumentVisibie_SizeChanged(global::System.Object sender, global::System.Windows.Controls.SelectionChangedEventArgs e)
         {
             this.Controller.VisibilitySelectionChanged(e);
-        }
-
-        private void ConfirmLaunchExperiment(object sender, ModBase.RouteEventArgs e)
-        {
-            string key = SettingService.GetKey((MyCheckBox)sender);
-            e.Handled = ModMain.MyMsgBox(PCLCS.LegacySettingsDefinitions.LaunchExperimentWarning(key),
-                "启用实验性功能？", "启用", "取消", IsWarn: true) != 1;
         }
 
         private void CheckArgumentRam_Change()

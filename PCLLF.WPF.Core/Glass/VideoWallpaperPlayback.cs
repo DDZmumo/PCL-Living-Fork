@@ -5,6 +5,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 using System.Buffers;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -30,17 +31,21 @@ public sealed class VideoWallpaperPlayback : IDisposable {
     private readonly FrameTimings? _timings = AppContext.TryGetSwitch("PCLLF.Rendering.MeasureVideo", out bool measure) && measure
         ? new FrameTimings() : null;
     internal string? TimingReport => _timings?.Report();
+    internal int WorkerProcessId => _timings == null ? 0 : Volatile.Read(ref _timings.WorkerId);
+    internal Action<long, long, double, double, int>? FrameSubmitted { get; set; }
 
     private sealed class FrameTimings {
         internal long ReadStarted, CopyStarted, Read, Copy, Sample, Blur, Write;
         internal double OpenMs, FirstReadMs, FirstFrameMs;
         internal bool Software;
         internal int Prepared, Presented, Sampled, Skipped, Superseded, Busy, Late;
+        internal int WorkerId, Loops;
+        internal long Sequence;
 
         internal string Report() {
             static double Mean(long elapsed, int count) => elapsed * 1000d / Stopwatch.Frequency / Math.Max(count, 1);
             return $"software={Software} openMs={OpenMs:F1} firstReadMs={FirstReadMs:F1} firstFrameMs={FirstFrameMs:F1} " +
-                $"prepared={Prepared} submitted={Presented} skip={Skipped} replaced={Superseded} busy={Busy} late={Late} " +
+                $"prepared={Prepared} submitted={Presented} skip={Skipped} replaced={Superseded} busy={Busy} late={Late} loops={Loops} " +
                 $"read={Mean(Read, Prepared):F3} copy={Mean(Copy, Prepared):F3} sample={Mean(Sample, Sampled):F3} " +
                 $"blur={Mean(Blur, Sampled):F3} write={Mean(Write, Presented):F3} ms/frame";
         }
@@ -54,12 +59,36 @@ public sealed class VideoWallpaperPlayback : IDisposable {
     private FramePair? _pending;
     private bool _paused, _disposed, _queued, _decodeFailed, _presenterFinished;
     private volatile bool _navigationActive;
+    private volatile bool _needsFrost = true;
+    private volatile int _limit;
+    internal int SampleCount => _timings == null ? 0 : Volatile.Read(ref _timings.Sampled);
+
+    // Diagnostics may request a fixed cadence. Normal playback follows source timestamps.
+    internal int TestRateLimit {
+        get => _limit;
+        set => _limit = _timings != null && value is 15 or 20 or 30 ? value : 0;
+    }
+
+    public void SetFrostNeeded(bool visible) {
+        _dispatcher.VerifyAccess();
+        if (visible == _needsFrost || _disposed) return;
+        _needsFrost = visible;
+        if (!visible) _frost.ImageSource = null;
+        // Do not expose a stale frost when the material becomes visible again.
+        // Present will attach the next complete pair together on this Dispatcher.
+    }
     private FrostParameters _parameters = new(0, 0, false, 24);
     private (int SourceWidth, (int Left, int Right)[] Samples) _frostColumns;
 
     private sealed record FrostParameters(double Width, double Height, bool Stretch, double Radius);
     private readonly record struct ScheduledFrame(long Offset, FramePair Pair);
-    private sealed record FramePair(MediaFoundationVideoReader.Frame Color, byte[] Frost, int Width, int Height);
+    private sealed record FramePair(MediaFoundationVideoReader.Frame Color, byte[]? Frost, int Width, int Height,
+        FrameTrace? Trace);
+    private sealed class FrameTrace(long sequence, int depth) {
+        internal readonly long Sequence = sequence, QueuedAt = Stopwatch.GetTimestamp();
+        internal readonly int Depth = depth;
+        internal long TakenAt, PostedAt;
+    }
 
     public ImageSource Source { get; }
     public ImageSource FrostedSource { get; }
@@ -87,14 +116,26 @@ public sealed class VideoWallpaperPlayback : IDisposable {
         _opening.Start();
     }
 
-    public void SetFrostViewport(double width, double height, bool stretch, double backgroundBlur) =>
-        Volatile.Write(ref _parameters, new(width, height, stretch, Math.Sqrt(24 * 24 + backgroundBlur * backgroundBlur)));
+    public void SetFrostViewport(double width, double height, bool stretch, double backgroundBlur) {
+        var current = Volatile.Read(ref _parameters);
+        double radius = Math.Sqrt(24 * 24 + backgroundBlur * backgroundBlur);
+        if (current.Width != width || current.Height != height || current.Stretch != stretch || current.Radius != radius)
+            Volatile.Write(ref _parameters, new(width, height, stretch, radius));
+    }
 
     public void SetNavigationActive(bool active) => _navigationActive = active;
 
     // Compare source timestamps so 24/25/30 fps clips keep all their frames. Allow for rounded media timestamps.
     internal static bool ShouldPrepareFrame(bool navigating, long offset, long? previous) =>
-        !navigating || previous is null || offset - previous.Value >= TimeSpan.TicksPerSecond / 30 - TimeSpan.TicksPerMillisecond;
+        !navigating || InNewTimeSlot(30, offset, previous);
+
+    // Select a source frame in each slot, without dropping 30 fps input to 15 fps at a 20 Hz limit.
+    internal static bool InNewTimeSlot(int rate, long offset, long? previous) {
+        if (previous == null || rate <= 0) return true;
+        const long rounding = TimeSpan.TicksPerMillisecond;
+        return (offset + rounding) * rate / TimeSpan.TicksPerSecond >
+            (previous.Value + rounding) * rate / TimeSpan.TicksPerSecond;
+    }
 
     public void SetPaused(bool paused) {
         lock (_gate) {
@@ -204,6 +245,7 @@ public sealed class VideoWallpaperPlayback : IDisposable {
                         owner._opening = null;
                     }
                     if (owner._timings is { } stats) {
+                        Volatile.Write(ref stats.WorkerId, reader.WorkerProcessId);
                         stats.OpenMs = Stopwatch.GetElapsedTime(start, opened).TotalMilliseconds;
                         stats.FirstReadMs = Stopwatch.GetElapsedTime(opened).TotalMilliseconds;
                         stats.Software = software;
@@ -225,7 +267,7 @@ public sealed class VideoWallpaperPlayback : IDisposable {
     }
 
     private static bool Recoverable(Exception error) => error is System.ComponentModel.Win32Exception or COMException or InvalidDataException or IOException or UnauthorizedAccessException or
-        NotSupportedException or DllNotFoundException or EntryPointNotFoundException or ArgumentException or InvalidOperationException or OverflowException;
+        NotSupportedException or DllNotFoundException or EntryPointNotFoundException or ArgumentException or InvalidOperationException or OverflowException or OutOfMemoryException;
 
     private void Decode(string path, Size viewportPixels, IWallpaperReader? reader,
         MediaFoundationVideoReader.Frame firstFrame, long initialTime, bool software) {
@@ -247,7 +289,9 @@ public sealed class VideoWallpaperPlayback : IDisposable {
                 if (!first && offset > previousOffset) frameDuration = offset - previousOffset;
                 previousOffset = offset;
                 // Keep the media clock moving on dropped frames without copying their pixels.
-                if (!ShouldPrepareFrame(_navigationActive, offset, lastPreparedOffset)) {
+                int rate = _limit;
+                if (!(rate > 0 ? InNewTimeSlot(rate, offset, lastPreparedOffset)
+                               : ShouldPrepareFrame(_navigationActive, offset, lastPreparedOffset))) {
                     if (_timings != null) _timings.Skipped++;
                     return false;
                 }
@@ -257,8 +301,7 @@ public sealed class VideoWallpaperPlayback : IDisposable {
             };
             while (WaitForDecodeSlot(reader != null, out bool retire)) {
                 if (retire) {
-                    // Keep the last image and the small presentation queue. The native
-                    // decoder and its reference frames can be retired off the UI thread.
+                    // Retire native reference frames and staging allocations off the UI thread.
                     reader!.Dispose();
                     reader = null;
                     _colorBuffers.Trim();
@@ -267,12 +310,14 @@ public sealed class VideoWallpaperPlayback : IDisposable {
                 }
                 if (reader == null) {
                     reader = WallpaperReaderWorker.Open(path, viewportPixels, _colorBuffers, software, _stopWorker.Token);
+                    if (_timings != null) Volatile.Write(ref _timings.WorkerId, reader.WorkerProcessId);
                     if (resumeAfter is > 0) reader.Seek(resumeAfter.Value);
                 }
                 if (_timings != null) _timings.ReadStarted = Stopwatch.GetTimestamp();
                 if (!reader.Read(shouldCopy, out var decoded)) {
                     if (firstTimestamp is null) throw new InvalidDataException("视频没有可播放的画面。");
                     reader.Seek(0);
+                    if (_timings != null) _timings.Loops++;
                     resumeAfter = null;
                     loopOffset = previousOffset + frameDuration;
                     firstTimestamp = null;
@@ -298,11 +343,15 @@ public sealed class VideoWallpaperPlayback : IDisposable {
             double scale = Math.Min(1, Math.Min(320d / color.Width, 240d / color.Height));
             int width = Math.Max(1, (int)Math.Round(color.Width * scale));
             int height = Math.Max(1, (int)Math.Round(color.Height * scale));
-            blurPixels = ArrayPool<byte>.Shared.Rent(width * height * 4);
-            MakeFrost(color, blurPixels, width, height);
+            if (_needsFrost) {
+                blurPixels = ArrayPool<byte>.Shared.Rent(width * height * 4);
+                MakeFrost(color, blurPixels, width, height);
+            }
             lock (_gate) {
                 if (_disposed || _decodeFailed) return;
-                _buffer.Enqueue(new(offset, new FramePair(color, blurPixels, width, height)));
+                var trace = _timings == null ? null : new FrameTrace(++_timings.Sequence, _buffer.Count + 1);
+                var pair = new FramePair(color, blurPixels, width, height, trace);
+                _buffer.Enqueue(new(offset, pair));
                 transferred = true;
                 Monitor.PulseAll(_gate);
             }
@@ -320,6 +369,9 @@ public sealed class VideoWallpaperPlayback : IDisposable {
             while (!_disposed && !_decodeFailed) {
                 if (_paused && hasReader) {
                     if (!Monitor.Wait(_gate, 5000) && _paused && !_disposed && !_decodeFailed) {
+                        // The two displayed WriteableBitmaps remain stable. Do not keep
+                        // decoded frames and scratch buffers for a long background interval.
+                        ReleaseBuffer();
                         retire = true;
                         return true;
                     }
@@ -336,6 +388,7 @@ public sealed class VideoWallpaperPlayback : IDisposable {
             while (!_disposed && !_decodeFailed && (_paused || _buffer.Count < required)) Monitor.Wait(_gate);
             if (_disposed || _decodeFailed) { frame = default; return false; }
             frame = _buffer.Dequeue();
+            if (frame.Pair.Trace is { } trace) trace.TakenAt = Stopwatch.GetTimestamp();
             Monitor.PulseAll(_gate);
             return true;
         }
@@ -387,29 +440,12 @@ public sealed class VideoWallpaperPlayback : IDisposable {
 
     private void MakeFrost(MediaFoundationVideoReader.Frame color, byte[] pixels, int width, int height) {
         long start = _timings == null ? 0 : Stopwatch.GetTimestamp();
-        var source = color.Buffer.Span;
+        var source = MemoryMarshal.Cast<byte, uint>(color.Buffer.Span);
         // Sample four points per output pixel before blurring to keep fine moving details from shimmering.
         if (_frostColumns.SourceWidth != color.Width || _frostColumns.Samples.Length != width) {
-            var columns = new (int Left, int Right)[width];
-            for (int x = 0; x < width; x++) {
-                columns[x] = (((4 * x + 1) * color.Width / (4 * width)) * 4,
-                    ((4 * x + 3) * color.Width / (4 * width)) * 4);
-            }
-            _frostColumns = (color.Width, columns);
+            _frostColumns = (color.Width, SampleColumns(color.Width, width));
         }
-        var samples = _frostColumns.Samples;
-        for (int y = 0; y < height; y++) {
-            int topRow = ((4 * y + 1) * color.Height / (4 * height)) * color.Width * 4;
-            int bottomRow = ((4 * y + 3) * color.Height / (4 * height)) * color.Width * 4;
-            for (int x = 0; x < width; x++) {
-                var (left, right) = samples[x];
-                int destination = (y * width + x) * 4;
-                for (int channel = 0; channel < 3; channel++)
-                    pixels[destination + channel] = (byte)((source[topRow + left + channel] + source[topRow + right + channel] +
-                        source[bottomRow + left + channel] + source[bottomRow + right + channel] + 2) / 4);
-                pixels[destination + 3] = 255;
-            }
-        }
+        SampleFrost(source, color.Width, color.Height, _frostColumns.Samples, height, pixels);
         var options = Volatile.Read(ref _parameters);
         double displayX = (options.Width > 1 ? options.Width : color.Width) / width;
         double displayY = (options.Height > 1 ? options.Height : color.Height) / height;
@@ -423,6 +459,37 @@ public sealed class VideoWallpaperPlayback : IDisposable {
         }
     }
 
+    internal static (int Left, int Right)[] SampleColumns(int sourceWidth, int width) {
+        var columns = new (int Left, int Right)[width];
+        for (int x = 0; x < width; x++)
+            columns[x] = ((4 * x + 1) * sourceWidth / (4 * width), (4 * x + 3) * sourceWidth / (4 * width));
+        return columns;
+    }
+
+    internal static void SampleFrost(ReadOnlySpan<uint> source, int stridePixels, int sourceHeight,
+        (int Left, int Right)[] samples, int height, byte[] pixels) {
+        int width = samples.Length;
+        var target = MemoryMarshal.Cast<byte, uint>(pixels.AsSpan(0, width * height * 4));
+        for (int y = 0; y < height; y++) {
+            int topRow = ((4 * y + 1) * sourceHeight / (4 * height)) * stridePixels;
+            int bottomRow = ((4 * y + 3) * sourceHeight / (4 * height)) * stridePixels;
+            for (int x = 0; x < width; x++) {
+                var (left, right) = samples[x];
+                target[y * width + x] = AverageBgr32(source[topRow + left], source[topRow + right],
+                    source[bottomRow + left], source[bottomRow + right]);
+            }
+        }
+    }
+
+    // Two 16-bit lanes keep the B/R sums independent. Round each channel once,
+    // exactly like the four-tap byte sampler. The unused Bgr32 byte is not alpha.
+    internal static uint AverageBgr32(uint a, uint b, uint c, uint d) {
+        const uint rb = 0x00ff00ff, g = 0x0000ff00;
+        uint redBlue = (a & rb) + (b & rb) + (c & rb) + (d & rb) + 0x00020002;
+        uint green = (a & g) + (b & g) + (c & g) + (d & g) + 0x00000200;
+        return 0xff000000 | ((redBlue >> 2) & rb) | ((green >> 2) & g);
+    }
+
     private long PlaybackTicks() { lock (_gate) return _clock.Elapsed.Ticks; }
 
     private bool WaitUntil(long due, PlaybackTimer timer) {
@@ -430,7 +497,10 @@ public sealed class VideoWallpaperPlayback : IDisposable {
             long remaining;
             lock (_gate) {
                 if (_disposed || _decodeFailed) return false;
-                remaining = _paused ? long.MaxValue : due - _clock.Elapsed.Ticks;
+                // Release a frame already held by the presentation thread, too. Enqueue
+                // rechecks pause under the same gate; no half-frame reaches the dispatcher.
+                if (_paused) return true;
+                remaining = due - _clock.Elapsed.Ticks;
                 if (remaining <= 0) return true;
             }
             timer.Wait(remaining);
@@ -447,6 +517,7 @@ public sealed class VideoWallpaperPlayback : IDisposable {
             }
             if (_timings != null && _pending != null) _timings.Superseded++;
             ReleasePending();
+            if (pair.Trace is { } trace) trace.PostedAt = Stopwatch.GetTimestamp();
             _pending = pair;
             return true;
         }
@@ -458,10 +529,12 @@ public sealed class VideoWallpaperPlayback : IDisposable {
         if (pair is null) return;
         try {
             var color = pair.Color;
-            if (!HasSize(_pictureBitmap, color.Width, color.Height) || !HasSize(_frostBitmap, pair.Width, pair.Height)) {
+            bool frostVisible = _needsFrost;
+            if (frostVisible && pair.Frost == null) return;
+            if (!HasSize(_pictureBitmap, color.Width, color.Height) || frostVisible && !HasSize(_frostBitmap, pair.Width, pair.Height)) {
                 // The initial textures have no readers. Fill them before publishing either plane.
                 var initialPicture = new WriteableBitmap(color.Width, color.Height, 96, 96, PixelFormats.Bgr32, null);
-                var initialFrost = new WriteableBitmap(pair.Width, pair.Height, 96, 96, PixelFormats.Pbgra32, null);
+                var initialFrost = frostVisible ? new WriteableBitmap(pair.Width, pair.Height, 96, 96, PixelFormats.Pbgra32, null) : null;
                 WritePair(pair, initialPicture, initialFrost);
                 bool first = _pictureBitmap is null;
                 _pictureBitmap = initialPicture;
@@ -477,29 +550,34 @@ public sealed class VideoWallpaperPlayback : IDisposable {
                 return;
             }
             WriteableBitmap picture = _pictureBitmap!;
-            WriteableBitmap frost = _frostBitmap!;
+            WriteableBitmap? frost = frostVisible ? _frostBitmap : null;
             // If WPF is still using either buffer, keep both textures on the previous video frame.
             if (!picture.TryLock(NonBlockingLock)) { if (_timings != null) _timings.Busy++; return; }
             try {
-                if (!frost.TryLock(NonBlockingLock)) { if (_timings != null) _timings.Busy++; return; }
+                if (frost != null && !frost.TryLock(NonBlockingLock)) { if (_timings != null) _timings.Busy++; return; }
                 try { WritePair(pair, picture, frost); }
-                finally { frost.Unlock(); }
+                finally { frost?.Unlock(); }
             } finally { picture.Unlock(); }
-        } catch (Exception error) when (error is InvalidOperationException or ArgumentException or COMException) { Fail(error); }
+            if (frost != null && _frost.ImageSource == null && _needsFrost && !_disposed) _frost.ImageSource = frost;
+        } catch (Exception error) when (Recoverable(error)) { Fail(error); }
         finally { Release(pair); }
     }
 
     private static bool HasSize(WriteableBitmap? bitmap, int width, int height) =>
         bitmap is not null && bitmap.PixelWidth == width && bitmap.PixelHeight == height;
 
-    private void WritePair(FramePair pair, WriteableBitmap picture, WriteableBitmap frost) {
+    private void WritePair(FramePair pair, WriteableBitmap picture, WriteableBitmap? frost) {
         long start = _timings == null ? 0 : Stopwatch.GetTimestamp();
         var color = pair.Color;
         picture.WritePixels(new Int32Rect(0, 0, color.Width, color.Height), color.Buffer.Pixels, color.Buffer.Size, color.Width * 4, 0, 0);
-        frost.WritePixels(new Int32Rect(0, 0, pair.Width, pair.Height), pair.Frost, pair.Width * 4, 0);
+        frost?.WritePixels(new Int32Rect(0, 0, pair.Width, pair.Height), pair.Frost!, pair.Width * 4, 0);
         if (_timings != null) {
             _timings.Write += Stopwatch.GetTimestamp() - start;
             _timings.Presented++;
+            if (pair.Trace is { } trace)
+                FrameSubmitted?.Invoke(trace.Sequence, _timings.Presented,
+                    Stopwatch.GetElapsedTime(trace.QueuedAt, trace.TakenAt).TotalMilliseconds,
+                    Stopwatch.GetElapsedTime(trace.PostedAt, start).TotalMilliseconds, trace.Depth);
         }
     }
 
@@ -516,7 +594,7 @@ public sealed class VideoWallpaperPlayback : IDisposable {
 
     private void Release(FramePair pair) {
         _colorBuffers.Return(pair.Color.Buffer);
-        ArrayPool<byte>.Shared.Return(pair.Frost);
+        if (pair.Frost != null) ArrayPool<byte>.Shared.Return(pair.Frost);
     }
 
     private void ReleasePending() { if (_pending is { } pair) Release(pair); _pending = null; }

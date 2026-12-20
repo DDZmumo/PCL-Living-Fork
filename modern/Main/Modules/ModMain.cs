@@ -115,6 +115,8 @@ namespace PCL
             MessageTick = MyMsgBoxTick,
             HasPendingFeedback = () => !HintWaiting.IsEmpty || !WaitingMyMsgBox.IsEmpty,
             DragTick = () => { },
+            HasActiveDrag = () => false,
+            HasBackgroundWork = () => !HintWaiting.IsEmpty || !WaitingMyMsgBox.IsEmpty || ModLoader.LoaderTaskbar.Count > 0,
             TaskbarRefresh = ModLoader.LoaderTaskbarProgressRefresh,
             Ui = new Action<Action>(Work => ModBase.RunInUi(Work)),
             UiWait = new Action<Action>(Work => ModBase.RunInUiWait(Work)),
@@ -197,6 +199,7 @@ namespace PCL
         public static void Hint(string Text, HintType Type = HintType.Blue, bool Log = true)
         {
             NativeHints.Enqueue(Text, Type, Log);
+            WakeMainTimer();
         }
         private static void HintTick()
         {
@@ -257,6 +260,8 @@ namespace PCL
         {
             NativeTimers.Tick();
         }
+        internal static void WakeMainTimer() => NativeTimers?.SignalMessage();
+        internal static void SetBackgroundSleep(bool sleeping) => NativeTimers.SetBackgroundSleep(sleeping);
         public static void TimerMainStart()
         {
             NativeTimers.Start();

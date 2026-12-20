@@ -66,6 +66,7 @@
     </Reference>
   </ItemGroup>
   <ItemGroup>
+    <Reference Include="NAudio" HintPath="../../Plain Craft Launcher 2/Resources/NAudio.dll" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
     <!-- Prebuilt Main references do not carry its transitive runtime-target graph.
          Keep the same Windows caching asset as the actual product metadata client. -->
@@ -90,7 +91,9 @@
       <_FacadeMainDirectory>@(_FacadeMainOutput-&gt;'%(RootDir)%(Directory)')</_FacadeMainDirectory>
     </PropertyGroup>
     <ItemGroup>
-      <_FacadeRuntime Include="$(_FacadeMainDirectory)**/*" />
+      <!-- A developer may have used this build. Never stage their profiles, wallpapers or game directory. -->
+      <_FacadeRuntime Include="$(_FacadeMainDirectory)**/*"
+                      Exclude="$(_FacadeMainDirectory)PCL/**/*;$(_FacadeMainDirectory).minecraft/**/*" />
     </ItemGroup>
     <Copy SourceFiles="@(_FacadeRuntime)" DestinationFiles="@(_FacadeRuntime-&gt;'$(OutDir)%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
   </Target>

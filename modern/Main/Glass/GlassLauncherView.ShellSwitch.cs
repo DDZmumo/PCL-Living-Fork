@@ -36,6 +36,8 @@ public partial class GlassLauncherView
     private static readonly int[] DepthStack = { 0, 1, 4, 1 }, InnerStack = { 2, 3 };
     private const int StackHeight = 5;
     private EventHandler? _depthFrame;
+    private readonly global::PCL.WindowMotion _depthDeadline = new();
+    private Action? _depthCompleted;
     private IReadOnlyList<GlassWindowRegion> _lastDepthBackdrop = Array.Empty<GlassWindowRegion>();
 
     private FrameworkElement[] DepthLayers => _depthLayers ??= [BodyFrame, NavigationSurface, WindowControlsSurface, AccountCardSurface];
@@ -61,6 +63,7 @@ public partial class GlassLauncherView
     {
         BeginDepth();
         StopDepthFrames();
+        global::PCL.WindowMotion.Mark(entering ? "enter-start" : "leave-start");
         if (!MotionPreferences.AllowsAnimation || _state.ReduceMotion || !IsLoaded || !IsVisible)
         {
             for (int index = 0; index < _depth.Length; index++) _depth[index] = entering ? 1 : 0;
@@ -72,8 +75,24 @@ public partial class GlassLauncherView
         double[] from = (double[])_depth.Clone(), innerFrom = (double[])_innerDepth.Clone();
         double duration = entering ? DepthEnterSeconds : DepthExitSeconds, stagger = entering ? DepthStagger : DepthExitStagger;
         var clock = Stopwatch.StartNew();
+        _depthCompleted = done;
+        void Complete(bool timeout, bool snap = false) {
+            if (_depthFrame == null) return;
+            _depthCompleted = null;
+            StopDepthFrames();
+            if (timeout || snap) {
+                Array.Fill(_depth, entering ? 1d : 0d);
+                Array.Fill(_innerDepth, entering ? 1d : 0d);
+            }
+            try {
+                FinishDepth(entering);
+                global::PCL.WindowMotion.Mark(timeout ? "switch-timeout" : "switch-finish");
+            } finally { done(); }
+        }
+        _depthDeadline.Arm(Dispatcher, 2, () => Complete(true), () => Complete(false, snap: true));
         _depthFrame = (_, _) =>
         {
+            long startFrame = global::PCL.WindowMotion.Begin();
             double time = clock.Elapsed.TotalSeconds;
             bool settled = true;
             // Entering starts at the bottom of the stack; leaving starts at the top.
@@ -88,10 +107,8 @@ public partial class GlassLauncherView
             for (int layer = 0; layer < _depth.Length; layer++) _depth[layer] = Step(DepthStack[layer], from[layer]);
             for (int layer = 0; layer < _innerDepth.Length; layer++) _innerDepth[layer] = Step(InnerStack[layer], innerFrom[layer]);
             ApplyDepth();
-            if (!settled) return;
-            StopDepthFrames();
-            FinishDepth(entering);
-            done();
+            global::PCL.WindowMotion.Mark("switch-frame", _depth[0], startFrame);
+            if (settled) Complete(false);
         };
         CompositionTarget.Rendering += _depthFrame;
     }
@@ -225,8 +242,12 @@ public partial class GlassLauncherView
 
     private void StopDepthFrames()
     {
+        _depthDeadline.Stop();
         if (_depthFrame is null) return;
         CompositionTarget.Rendering -= _depthFrame;
         _depthFrame = null;
+        var pending = _depthCompleted;
+        _depthCompleted = null;
+        pending?.Invoke();
     }
 }

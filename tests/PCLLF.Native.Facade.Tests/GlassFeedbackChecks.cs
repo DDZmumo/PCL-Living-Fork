@@ -42,6 +42,9 @@ internal static class GlassFeedbackChecks
             }
             double right = submit.TranslatePoint(new Point(submit.ActualWidth, 0), board).X;
             submit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            // The real control deliberately ignores modified Enter. A synthetic routed
+            // event still sees the system modifier state of the current desktop.
+            VisualAssetChecks.Pump(() => Keyboard.Modifiers == ModifierKeys.None, "unmodified search shortcut");
             var enter = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(search)!, Environment.TickCount, Key.Enter) {
                 RoutedEvent = Keyboard.PreviewKeyDownEvent
             };
@@ -145,7 +148,7 @@ internal static class GlassFeedbackChecks
         Native.Check(ResourceNotes.Set(project, "111"), "Could not seed an isolated favorite note.");
         var type = typeof(GlassResourceBrowserPage).GetNestedType("Rows", Native.Flags)!;
         object next = Activator.CreateInstance(type, Native.Flags, null,
-            [new object(), 0, new[] { project }, null, true, true], null)!;
+            [new object(), 0, new[] { project }, null, true, true, null], null)!;
         var rows = (StackPanel)Native.Get(page, "_rows")!;
         var window = Host(page);
         try

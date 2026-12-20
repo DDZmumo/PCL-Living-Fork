@@ -33,6 +33,9 @@ namespace PCLLF.Native.Facade.Tests;
 internal static class GlassWindowIntegrationChecks {
     internal static void Run(FixtureEnvironment environment, bool onboardingOnly = false, bool sidebarRefreshOnly = false) {
         VisualAssetChecks.VerifyChild(environment);
+        string? modalProbe = Environment.GetEnvironmentVariable("PCLLF_MODAL_PROBE");
+        if (modalProbe is "immediate" or "deferred")
+            AppContext.SetSwitch("PCLLF.Rendering.ImmediateReport", modalProbe == "immediate");
         using var scope = new VisualAssetChecks.Scope(environment, "glass-window");
         if (Environment.GetEnvironmentVariable("PCLLF_VIDEO_OPENING") is { Length: > 0 } opening) {
             CheckFirstFrameRecovery(opening);
@@ -113,15 +116,26 @@ internal static class GlassWindowIntegrationChecks {
                 host.Animations.Width = (_, _, _, _, _, _) => default;
                 host.Animations.Double = (_, _, _, _, _, _) => default;
             };
+            var switchTarget = Environment.GetEnvironmentVariable("PCLLF_SHELL_COST");
+            var cost = switchTarget is "classic" or "modern" ? new ShellCostChecks(switchTarget) : null;
+            if (switchTarget == "modern") {
+                if (Environment.GetEnvironmentVariable("PCLLF_SWITCH_PREVIOUS") == "1")
+                    ShellCostChecks.ShowPreviousShell();
+                cost!.Prepare();
+                previewPage = (int)FormMain.PageType.Setup;
+                cost.Start(0);
+            }
             ConstructorInfo constructor = typeof(FormMain).GetConstructor(Native.Flags, null, [typeof(Action<MainHost>)], null)
                 ?? throw new MissingMethodException("Actual FormMain guarded constructor is unavailable.");
-            window = (FormMain)constructor.Invoke([configure]);
+            window = switchTarget == "modern" ? new FormMain(configure, true) : (FormMain)constructor.Invoke([configure]);
+            if (switchTarget == "modern") cost!.Mark("window");
             Native.Check(window.Title == ModBase.LauncherDisplayName, "The product window does not expose its launcher display name.");
             window.Loaded -= (RoutedEventHandler)Delegate.CreateDelegate(typeof(RoutedEventHandler), window, Native.Method(typeof(FormMain), "FormMain_Loaded"));
             window.Closing -= (CancelEventHandler)Delegate.CreateDelegate(typeof(CancelEventHandler), window, Native.Method(typeof(FormMain), "FormMain_Closing"));
             var state = new Func<GlassLauncherViewState>(() => new GlassLauncherViewState {
                 IsHome = previewPage == 0, SelectedNavigationId = previewPage,
-                PageTitle = previewPage == 0 ? "" : "界面预览 · 原生页面容器",
+                PageTitle = previewPage == 0 ? "" : Environment.GetEnvironmentVariable("PCLLF_LAUNCHER_IDLE") == "1"
+                    ? "实验功能" : "界面预览 · 原生页面容器",
                 AccountName = "界面预览", HasInstance = true, InstanceName = "Minecraft 1.21.4",
                 InstanceDescription = "预览数据 · 未连接游戏", CanLaunch = false, LaunchText = "预览模式",
                 LaunchStatus = "此预览不会启动游戏", DependencyCheckEnabled = previewDependencies, AutoFillEnabled = previewAutoFill,
@@ -149,12 +163,49 @@ internal static class GlassWindowIntegrationChecks {
             window.Top = interactive ? Math.Max(20, (SystemParameters.WorkArea.Height - window.Height) / 2) : -30000;
             Native.Check(window.GetType().Assembly == Native.Main && Native.Get(window, "Controller") is not null,
                 "Glass integration fixture replaced the genuine FormMain or its original controller.");
+            if (switchTarget == "modern") {
+                cost!.Modern(window, view);
+                environment.AssertNoForbiddenIo();
+                return;
+            }
             window.Show();
             // Original Loaded is intentionally detached. Invoke only its real resizer factory
             // and registration APIs at the same post-HWND point, without startup services.
             previewResizer = windowPorts!.CreateResizer(window);
             RegisterResizeGrips(window, previewResizer);
             window.UpdateLayout(); VisualAssetChecks.Observe(550); Refresh(window); VisualAssetChecks.Drain();
+            if (switchTarget == "classic") {
+                cost!.ClassicShell();
+                environment.AssertNoForbiddenIo();
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("PCLLF_LAUNCHER_IDLE") == "1") {
+                previewMotion = true;
+                previewPage = (int)FormMain.PageType.Setup;
+                WindowIdleChecks.Run(window, view, integration, wallpaper, light => { previewDarkText = light; Refresh(window); });
+                environment.AssertNoForbiddenIo();
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("PCLLF_BACKGROUND_REPLAY") is { Length: > 0 } movie) {
+                previewMotion = true;
+                Refresh(window);
+                LauncherBackgroundChecks.Run(window, view, movie);
+                environment.AssertNoForbiddenIo();
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("PCLLF_RENDER_HANDOFF") is { Length: > 0 } handoff) {
+                previewMotion = true;
+                Refresh(window);
+                // The real handoff starts in a UI event. Keep its async continuations on the WPF dispatcher.
+                window.Dispatcher.Invoke(() => WindowPairChecks.Run(window, view, wallpaper, handoff));
+                environment.AssertNoForbiddenIo();
+                return;
+            }
+            if (DisplayHandoffChecks.Enabled) {
+                DisplayHandoffChecks.Run(window);
+                environment.AssertNoForbiddenIo();
+                return;
+            }
             environment.AssertNoForbiddenIo();
             Native.Check(window.IsLoaded && window.AllowsTransparency && window.Opacity == 1,
                 "Actual glass FormMain lost its alpha-enabled HWND or opaque foreground content.");
@@ -190,7 +241,7 @@ internal static class GlassWindowIntegrationChecks {
                 environment.AssertNoForbiddenIo();
                 return;
             }
-            if (Environment.GetEnvironmentVariable("PCLLF_MODAL_PROBE") == "1") {
+            if (modalProbe is "1" or "immediate" or "deferred" or "edges") {
                 previewMotion = true;
                 previewPage = (int)FormMain.PageType.Other;
                 Native.Cache("UiGlassWallpaperPath", wallpaper);
@@ -198,7 +249,9 @@ internal static class GlassWindowIntegrationChecks {
                 Refresh(window);
                 VisualAssetChecks.Pump(() => Part<Image>(view, "WallpaperImage").Source is not null, "probe wallpaper");
                 VisualAssetChecks.Observe(700);
-                MeasureDialogs(window, integration);
+                if (modalProbe == "edges") CheckModalEdges(window, view, integration);
+                else if (modalProbe == "1") MeasureDialogs(window, integration);
+                else MeasureModalResponse(integration);
                 environment.AssertNoForbiddenIo();
                 return;
             }
@@ -355,19 +408,17 @@ internal static class GlassWindowIntegrationChecks {
                 "actual FormMain native minimize completion", 5000);
             Native.Check(!refreshTimer.IsEnabled, "The minimized workspace kept polling its UI state.");
             bool wasRunning = ModWatcher.HasRunningMinecraft;
-            bool wasSleepEnabled = Settings.Get<bool>("LaunchGameSleep");
+            Native.Check(window.IsBackgroundSleeping && PCLCS.LauncherActivity.For(window).Sleeping,
+                "A minimized launcher without a game kept its foreground activity.");
             try {
-                Native.Cache("LaunchGameSleep", true);
                 ModWatcher.HasRunningMinecraft = true;
                 Native.Call(typeof(FormMain), "UpdateGameSleep", window);
-                Native.Check(window.GameSleeping && !refreshTimer.IsEnabled,
-                    $"Game sleep: sleep={window.GameSleeping}, timer={refreshTimer.IsEnabled}, active={window.IsActive}, current={ReferenceEquals(window, ModMain.FrmMain)}, enabled={Settings.Get<bool>("LaunchGameSleep")}.");
-                Native.Cache("LaunchGameSleep", false);
+                Native.Check(window.IsBackgroundSleeping && !refreshTimer.IsEnabled, "Minimized game sleep was interrupted.");
+                ModWatcher.HasRunningMinecraft = false;
                 Native.Call(typeof(FormMain), "UpdateGameSleep", window);
-                Native.Check(!window.GameSleeping, "Disabling game sleep did not restore the launcher.");
+                Native.Check(window.IsBackgroundSleeping && !refreshTimer.IsEnabled, "Game exit woke a minimized window.");
             } finally {
                 ModWatcher.HasRunningMinecraft = wasRunning;
-                Native.Cache("LaunchGameSleep", wasSleepEnabled);
                 Native.Call(typeof(FormMain), "UpdateGameSleep", window);
             }
             window.WindowState = WindowState.Normal; window.UpdateLayout();
@@ -385,7 +436,8 @@ internal static class GlassWindowIntegrationChecks {
                 throw new InvalidOperationException($"Restore ended with WPF state={window.WindowState}, iconic={IsIconic(mainHandle)}, " +
                     $"visible={IsWindowVisible(mainHandle)}, enabled={IsWindowEnabled(mainHandle)}, timer={refreshTimer.IsEnabled}.", error);
             }
-            Native.Check(refreshTimer.IsEnabled, "The restored workspace did not resume refreshing its UI state.");
+            Native.Check(!window.IsBackgroundSleeping && refreshTimer.IsEnabled,
+                "The restored workspace did not resume refreshing its UI state.");
             Native.Check(CountDesktopBackdropWindows() == initialBackdropWindows, "Restore created a desktop backdrop.");
             CheckSurfaces(view);
             if (!interactive) CheckNativeContentDialog(window, integration);
@@ -497,8 +549,14 @@ internal static class GlassWindowIntegrationChecks {
                 SidebarAction("创建房间").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Native.Check(stack.Opacity is > 0 and < .999, "Returning to the visible flow snapped its animation.");
                 VisualAssetChecks.Pump(() => stack.Opacity > .999 && ShowsAction("创建房间"), "the interrupted flow returns");
-                SidebarAction("加入房间").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                VisualAssetChecks.Pump(() => ShowsCodeInput() && stack.Opacity is > .05 and < .99, "the join page animates in");
+                bool sawEntry = false;
+                void ObserveJoin(object? _, EventArgs args) =>
+                    sawEntry |= stack.Opacity is > .05 and < .99 && ShowsCodeInput();
+                CompositionTarget.Rendering += ObserveJoin;
+                try {
+                    SidebarAction("加入房间").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    VisualAssetChecks.Pump(() => sawEntry, "the join page animates in");
+                } finally { CompositionTarget.Rendering -= ObserveJoin; }
                 VisualAssetChecks.Pump(() => stack.Opacity > .999, "the join page settles");
                 setMotion(false);
             }
@@ -624,6 +682,148 @@ internal static class GlassWindowIntegrationChecks {
         for (int i=0; i<4; i++) Measure("Round " + i, Round);
         Measure("Post", WaitIdle);
         Measure("Rest", WaitIdle);
+    }
+
+    // The clock starts at a routed Click and ends at the first WPF render callback
+    // with visible content. This does not measure DWM, display scanout or OS input latency.
+    // Freeze the spring at known points so the last filtered frame and the first
+    // unfiltered frame can be compared on the original page, independently of refresh rate.
+    private static void CheckModalEdges(FormMain window, GlassLauncherView view, object integration) {
+        var effects = (GlassModalEffects)Native.Get(integration, "_modalEffects")!;
+        var scrim = (Border)Native.Get(effects, "_scrim")!;
+        var body = (FrameworkElement)Native.Get(effects, "_blurTarget")!;
+        var input = (FrameworkElement)Native.Get(effects, "_background")!;
+        var rail = (FrameworkElement)view.FindName("NavigationSurface");
+        var motion = (PCLLF.Wpf.Motion.SpringMotion)Native.Get(effects, "_motion")!;
+        var initialEffect = body.Effect;
+        var initialCache = body.CacheMode;
+        var dpi = VisualTreeHelper.GetDpi(body);
+        static byte[] Pixels(FrameworkElement control, DpiScale dpi) {
+            int w = (int)Math.Ceiling(control.ActualWidth * dpi.DpiScaleX);
+            int h = (int)Math.Ceiling(control.ActualHeight * dpi.DpiScaleY);
+            var target = new RenderTargetBitmap(w, h, dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
+            target.Render(control);
+            byte[] pixels = new byte[4*w*h];
+            target.CopyPixels(pixels, w*4, 0);
+            target.Clear();
+            return pixels;
+        }
+        static double Difference(byte[] a, byte[] b) {
+            Native.Check(a.Length == b.Length && a.Length != 0, "Modal changed the underlying frame size.");
+            long total = 0;
+            for (int i = 0; i < a.Length; i++) total += Math.Abs(a[i] - b[i]);
+            return (double)total / a.Length;
+        }
+        VisualAssetChecks.Observe(800);
+        int captured = 0;
+        effects.MeasureStage = (stage, _) => { if (stage == "capture") ++captured; };
+        try {
+            foreach (var (backend, rounds) in new[] { (0, 30), (2, 3), (1, 3) }) {
+                UiEffects.SetBackend(window, backend);
+                window.UpdateLayout();
+                VisualAssetChecks.Drain();
+                var baseline = Pixels(body, dpi);
+                var reference = Pixels(rail, dpi);
+                // Modal ownership disables the background controls. Compare against the
+                // same disabled visual state, including its normal dimmed navigation icons.
+                input.SetCurrentValue(UIElement.IsEnabledProperty, false);
+                window.UpdateLayout();
+                var disabled = Pixels(rail, dpi);
+                input.SetCurrentValue(UIElement.IsEnabledProperty, true);
+                window.UpdateLayout();
+                Native.Check(baseline.Any(x => x != 0) && reference.Any(x => x != 0), "Missing reference pixels.");
+                double peak = 0, restored = 0, railDiff = 0;
+                for (int pass = 0; pass < rounds; pass++) {
+                    foreach (var warning in new[] { false, true }) {
+                        ModMain.WaitingMyMsgBox.Enqueue(new ModMain.MyMsgBoxConverter {
+                            Title = warning ? "清理游戏垃圾" : "今日人品", Text = "仅检查外观", IsWarn = warning,
+                            Button1 = "确定", Button2 = "取消"
+                        });
+                        ModMain.MyMsgBoxTick();
+                        motion.Snap(1);
+                        window.UpdateLayout();
+                        var ink = ((SolidColorBrush)scrim.Background).Color;
+                        Native.Check(effects.HasActiveMessage && !input.IsEnabled && scrim.IsHitTestVisible &&
+                            ink == (warning ? Color.FromRgb(120, 8, 10) : Colors.Black) &&
+                            Math.Abs(scrim.Opacity - (warning ? .30 : .18)) < .0001,
+                            $"Wrong tint or input owner warning={warning} ink={ink}.");
+                        railDiff = Math.Max(railDiff, Difference(disabled, Pixels(rail, dpi)));
+                        Native.Call(integration.GetType(), "HandleDirectMessageKey", integration, Key.Escape);
+                        VisualAssetChecks.Pump(() => !effects.HasActiveMessage && input.IsEnabled && !scrim.IsHitTestVisible, "restore page input");
+                        Native.Check(body.CacheMode == initialCache, "Closing retained the reduced resolution body cache.");
+                        motion.Snap(.003);
+                        var last = Pixels(body, dpi);
+                        motion.Snap(0);
+                        var after = Pixels(body, dpi);
+                        peak = Math.Max(peak, Difference(last, after));
+                        restored = Math.Max(restored, Difference(baseline, after));
+                        railDiff = Math.Max(railDiff, Difference(reference, Pixels(rail, dpi)));
+                        Native.Check(body.Effect == initialEffect && body.CacheMode == initialCache &&
+                            scrim.Visibility == Visibility.Collapsed && !effects.HasActiveMessage && input.IsHitTestVisible,
+                            "Modal exit left a backdrop or blocked the page.");
+                    }
+                }
+                Console.WriteLine(FormattableString.Invariant($"EDGE backend={backend} cycles={rounds*2} tail={peak:F4} restored={restored:F4} rail={railDiff:F4} dim={Difference(reference, disabled):F4} captures={captured}"));
+                Native.Check(peak < 1 && restored < .1 && railDiff < .1 && captured == 0, "Visible jump on dialog release.");
+            }
+        } finally {
+            effects.MeasureStage = null;
+            UiEffects.SetBackend(window, 0);
+        }
+    }
+
+    private static void MeasureModalResponse(object integration) {
+        var effects = (GlassModalEffects)Native.Get(integration, "_modalEffects")!;
+        var dialog = (FrameworkElement)Native.Get(integration, "_modalView")!;
+        var scrim = (Border)Native.Get(effects, "_scrim")!;
+        var body = (FrameworkElement)Native.Get(effects, "_background")!;
+        int captures = 0;
+        effects.MeasureStage = (stage, _) => { if (stage == "capture") captures++; };
+        try {
+            foreach (string title in new[] { "今日人品", "清理游戏垃圾", "Minecraft 出现错误" }) {
+                bool report = title == "Minecraft 出现错误";
+                var trigger = new Button();
+                var clock = new System.Diagnostics.Stopwatch();
+                trigger.Click += (_, _) => {
+                    clock.Restart();
+                    ModMain.WaitingMyMsgBox.Enqueue(new ModMain.MyMsgBoxConverter {
+                        Title = title, Button1 = "确定", Button2 = "取消", IsWarn = title == "清理游戏垃圾",
+                        Text = report ? string.Join("\n", Enumerable.Range(1, 48).Select(i => $"测试报告 第 {i} 行")) : "本地离屏交互测试"
+                    });
+                    ModMain.MyMsgBoxTick();
+                };
+                for (int round = 0; round <= 30; ++round) {
+                    double visible = -1;
+                    int initial = captures;
+                    void Frame(object? s, EventArgs e) {
+                        if (visible < 0 && dialog.IsVisible && dialog.Opacity > .001 && scrim.Opacity > 0)
+                            visible = clock.Elapsed.TotalMilliseconds;
+                    }
+                    CompositionTarget.Rendering += Frame;
+                    try {
+                        trigger.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        double dispatch = clock.Elapsed.TotalMilliseconds;
+                        Native.Check(effects.HasActiveMessage && !body.IsHitTestVisible && dialog.IsHitTestVisible && scrim.IsHitTestVisible,
+                            $"Modal {round} input active={effects.HasActiveMessage} body={body.IsHitTestVisible} dialog={dialog.IsHitTestVisible} mask={scrim.IsHitTestVisible}.");
+                        VisualAssetChecks.Pump(() => visible >= 0 && (!report || captures > initial), "first modal render");
+                        // Reverse in flight on alternating iterations.
+                        if (round % 2 == 0) VisualAssetChecks.Pump(() => effects.Progress > .999, "settled dialog");
+                        Native.Check(captures - initial == (report ? 1 : 0), "Unexpected capture count.");
+                        string kind = report ? "report" : title == "今日人品" ? "luck" : "clean";
+                        Console.WriteLine(FormattableString.Invariant($"MODAL,{kind},{round},{dispatch:F3},{visible:F3},{captures-initial}"));
+                    } finally {
+                        CompositionTarget.Rendering -= Frame;
+                        Native.Call(integration.GetType(), "HandleDirectMessageKey", integration, Key.Escape);
+                    }
+                    VisualAssetChecks.Pump(() => Native.Get(integration, "_directMessage") is null &&
+                        !effects.HasActiveMessage && body.IsHitTestVisible && !scrim.IsHitTestVisible, "restore modal input");
+                    if (round % 2 == 0 || round == 30)
+                        VisualAssetChecks.Pump(() => scrim.Visibility == Visibility.Collapsed && Native.Get(effects, "_ownedSnapshot") == null,
+                            "release private modal backdrop");
+                }
+            }
+            Native.Check(captures == 31, "Static crash snapshots were not exclusive to reports.");
+        } finally { effects.MeasureStage = null; }
     }
 
     private static void MeasureDialogs(FormMain window, object integration) {
@@ -820,6 +1020,22 @@ internal static class GlassWindowIntegrationChecks {
                 return page;
             }
 
+            Native.Check(!Descendants<CheckBox>((FrameworkElement)view.PageContentHost.Content).Any(control =>
+                SettingService.GetKey(control) is "LaunchTiming" or "LaunchFastPrepare" or "LaunchGameSleep"),
+                "The launch page still embeds experimental controls or the retired sleep preference.");
+            sidebar.Single(item => item.Label == "实验功能").Invoked();
+            Refresh(window);
+            VisualAssetChecks.Pump(() => window.PageCurrentSub == FormMain.PageSubType.SetupExperiments &&
+                view.PageContentHost.Content is GlassExperimentsPage { IsLoaded: true }, "dedicated experiments page");
+            window.UpdateLayout();
+            var experiments = (GlassExperimentsPage)view.PageContentHost.Content;
+            Native.Check(Descendants<CheckBox>(experiments).Count(control =>
+                SettingService.GetKey(control) is "LaunchTiming" or "LaunchFastPrepare") == 2 &&
+                Descendants<ComboBox>(experiments).Count(control => SettingService.GetKey(control) == "UiEffectsBackend") ==
+                    (UiEffects.Available ? 1 : 0) && GlassSettingsSidebar.Build(window).Single(x => x.Label == "实验功能").IsSelected,
+                "The modern experiment page lost a switch, the renderer selector or sidebar selection.");
+            CheckExperimentForeground(experiments);
+            Console.WriteLine("PASS dedicated modern experiments page and setting bindings.");
             var downloads = OpenSection("下载与资源", FormMain.PageSubType.SetupDownload, "GroupDownload");
             Native.Check(downloads.FindName("GroupCommunity") is FrameworkElement { IsVisible: true } &&
                 downloads.FindName("CardBackupSettings") is FrameworkElement { Visibility: Visibility.Collapsed },
@@ -1649,6 +1865,7 @@ internal static class GlassWindowIntegrationChecks {
             } finally { release.Set(); }
             VisualAssetChecks.Observe(600);
             Native.Check(frames == 1 && failures == 0, "A late preferred reader replaced the winning frame.");
+            VideoSoakChecks.CheckRecoveryWorker(slow);
             Console.WriteLine($"OPEN recovered {Report(slow)}");
         }
         frames = attempts = 0;
@@ -1735,11 +1952,20 @@ internal static class GlassWindowIntegrationChecks {
             Math.Max(color.R, Math.Max(color.G, color.B)) - Math.Min(color.R, Math.Min(color.G, color.B)) >= 14);
         try
         {
-            AppContext.SetSwitch("PCLLF.Rendering.MeasureVideo", Environment.GetEnvironmentVariable("PCLLF_VIDEO_STEADY") == "1");
+            string? soak = Environment.GetEnvironmentVariable("PCLLF_VIDEO_SOAK");
+            AppContext.SetSwitch("PCLLF.Rendering.MeasureVideo", soak is "idle" or "loop" or "quick" or "matrix" ||
+                Environment.GetEnvironmentVariable("PCLLF_VIDEO_STEADY") == "1");
             Native.Cache("UiGlassWallpaperPath", path);
             Refresh(window);
             var service = Native.Type("PCL.GlassVideoWallpaper");
             var decoder = (VideoWallpaperPlayback)Native.Field(service, "_synchronized").GetValue(null)!;
+            if (soak is "idle" or "loop" or "quick") {
+                VideoSoakChecks.Run(soak, decoder, image, () => {
+                    Native.Cache("UiGlassWallpaperPath", previous);
+                    Refresh(window);
+                });
+                return;
+            }
             if (Environment.GetEnvironmentVariable("PCLLF_VIDEO_SWITCH") == "1") {
                 for (int cycle = 1; cycle <= 3; cycle++) {
                     Native.Cache("UiGlassWallpaperPath", path);
@@ -1761,13 +1987,16 @@ internal static class GlassWindowIntegrationChecks {
                 MeasureVideo(window, image, decoder);
                 return;
             }
+            var compatibilityClock = System.Diagnostics.Stopwatch.StartNew();
             // Delay only the first paired frame; the shell remains visible and its startup timeout still runs.
             decoder.SetPaused(true);
             VisualAssetChecks.Pump(() => image.Source is DrawingImage { Drawing: VideoDrawing { Player.HasVideo: true } },
                 "show the temporary wallpaper while the paired decoder is delayed", 10000);
+            double opened = compatibilityClock.Elapsed.TotalMilliseconds;
             var native = (VideoDrawing)((DrawingImage)image.Source).Drawing;
             VisualAssetChecks.Pump(() => native.Player.Position > TimeSpan.FromMilliseconds(80), "temporary video advances");
             VisualAssetChecks.Pump(HasColoredPalette, "extract a colored palette using the compatible video player");
+            if (soak == "matrix") VideoSoakChecks.MeasureCompatible(native.Player, compatibilityClock, opened);
             var compatiblePalette = view.WallpaperColors;
             var material = (DrawingImage)GlassMaterial.GetWallpaperSource(view)!;
             var brush = (VisualBrush)((GeometryDrawing)material.Drawing).Brush;
@@ -1775,6 +2004,32 @@ internal static class GlassWindowIntegrationChecks {
             var tiles = (ImageBrush)((GeometryDrawing)plane.Drawing.Children[0]).Brush;
             Native.Check(ReferenceEquals(tiles.ImageSource, image.Source) && plane.Effect is System.Windows.Media.Effects.BlurEffect,
                 "Temporary glass and wallpaper did not share the live video drawing.");
+            if (UiEffects.Available) {
+                int previousBackend = UiEffects.GetBackend(window);
+                try {
+                    var live = (LiveVideoFrost)Native.Field(service, "_mediaFrost").GetValue(null)!;
+                    foreach (int backend in new[] { 1, 2, 1 }) {
+                        UiEffects.SetBackend(window, backend);
+                        live.SetViewport(1280, 720, false, 0, window);
+                        if (backend == 2) {
+                            VisualAssetChecks.Pump(() => ((GeometryDrawing)material.Drawing).Brush is ImageBrush { ImageSource: WriteableBitmap },
+                                "CPU fallback samples only the compatible player's small texture", 3500);
+                            var cpu = (WriteableBitmap)((ImageBrush)((GeometryDrawing)material.Drawing).Brush).ImageSource;
+                            Native.Check(cpu.PixelWidth <= 320 && cpu.PixelHeight <= 240 && plane.Effect == null,
+                                "The compatible CPU material kept a GPU blur or a full-size surface.");
+                            var sampler = Native.Get(live, "_cpu");
+                            live.SetViewport(1112, 682, false, 4, window);
+                            Native.Check(ReferenceEquals(Native.Get(live, "_cpu"), sampler) &&
+                                ((ImageBrush)((GeometryDrawing)material.Drawing).Brush).ImageSource == cpu,
+                                "Resizing the compatible viewport discarded a valid CPU frame.");
+                            Console.WriteLine($"PASS compatible CPU material {cpu.PixelWidth}x{cpu.PixelHeight}, no custom or WPF blur.");
+                        }
+                        Native.Check((plane.Effect?.GetType().Name == "SceneBlurEffect") == UiEffects.CanUseShader(window) &&
+                            ReferenceEquals(tiles.ImageSource, image.Source), "Live video lost its player while changing the frost backend.");
+                    }
+                    Console.WriteLine("PASS live video HLSL/CPU handoff uses one unchanged video drawing.");
+                } finally { UiEffects.SetBackend(window, previousBackend); }
+            }
             decoder.SetPaused(false);
             VisualAssetChecks.Pump(() => ReferenceEquals(image.Source, decoder.Source) &&
                 ReferenceEquals(GlassMaterial.GetWallpaperSource(view), decoder.FrostedSource) &&
@@ -1812,7 +2067,33 @@ internal static class GlassWindowIntegrationChecks {
                 using var proc = System.Diagnostics.Process.GetCurrentProcess();
                 Console.WriteLine($"VIDEO {label} WS={proc.WorkingSet64/1048576d:F1} private={proc.PrivateMemorySize64/1048576d:F1} heap={GC.GetTotalMemory(false)/1048576d:F1} MiB");
             }
+            if (soak == "matrix") VideoSoakChecks.Matrix(window, view, image, decoder);
             SampleMode("playing");
+            if (PCLLF.Wpf.Motion.MotionPreferences.AllowsAnimation && Environment.GetEnvironmentVariable("PCLLF_CLOSE_REPLAY") == "1") {
+                int closed = 0, changes = 0;
+                var marker = new SolidColorBrush(Color.FromArgb(130, 211, 90, 13));
+                marker.Freeze();
+                var extra = new Border { OpacityMask = marker, IsHitTestVisible = false };
+                var shell = Native.Get(window, "glassShell")!;
+                var root = (Grid)Native.Get(shell, "_root")!;
+                root.Children.Add(extra);
+                decoder.Source.Changed += Changed;
+                void Changed(object? s, EventArgs args) => ++changes;
+                try {
+                    Native.Check(view.BeginFarewell(() => closed++), "Could not start a cancellable video close.");
+                    Native.Check((bool)Native.Get(decoder, "_paused")!, "Video continued producing during farewell.");
+                    VisualAssetChecks.Observe(120);
+                    Native.Check(changes == 0 && !ReferenceEquals(extra.OpacityMask, marker), "Close failed to hold the frame/mask.");
+                    view.CancelFarewell();
+                    VisualAssetChecks.Pump(() => changes > 0, "video after cancelled farewell");
+                    Native.Check(!view.IsClosing && view.IsHitTestVisible && closed == 0 && ReferenceEquals(extra.OpacityMask, marker),
+                        "Cancelled farewell lost a layer or invoked the completion.");
+                    Console.WriteLine("PASS close retained the video and restored the original mask and playback on cancellation.");
+                } finally {
+                    decoder.Source.Changed -= Changed;
+                    root.Children.Remove(extra);
+                }
+            }
             var priorMode = Settings.Get<bool>("UiPerformanceMode");
             try {
                 Native.Cache("UiPerformanceMode", true);
@@ -2127,6 +2408,17 @@ internal static class GlassWindowIntegrationChecks {
         for (DependencyObject? current = element; current is not null; current = VisualTreeHelper.GetParent(current)) if (ReferenceEquals(current, ancestor)) return true;
         return false;
     }
+    internal static void CheckExperimentForeground(DependencyObject root) {
+        foreach (var box in Descendants<ComboBox>(root).Where(item => SettingService.GetKey(item) == "UiEffectsBackend")) {
+            var selection = (ContentPresenter)box.Template.FindName("SelectionContent", box);
+            var label = Descendants<TextBlock>(selection).Single();
+            var color = (SolidColorBrush)box.TryFindResource("GlassPresentationText");
+            Native.Check(label.Foreground is SolidColorBrush fg && fg.Color == color.Color,
+                $"The selected value must follow the field palette. Actual {label.Foreground}, expected {color}.");
+            Console.WriteLine($"PASS active combo foreground {color.Color}.");
+        }
+    }
+
     private static IEnumerable<T> Descendants<T>(DependencyObject root) where T : DependencyObject {
         for (int index = 0; index < VisualTreeHelper.GetChildrenCount(root); index++) {
             var child = VisualTreeHelper.GetChild(root, index);

@@ -170,6 +170,8 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
     private bool _isBusy;
     private bool _imeComposing;
     private bool _disposed;
+    private bool _sleeping;
+    private event Action<bool>? _activityChanged;
     private string? _pendingDiagnosticPrompt;
     private readonly Border _diagnosticReviewBar;
     private readonly TextBlock _diagnosticReviewTitle;
@@ -843,6 +845,10 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
         };
 
         _mainStage.IsEnabled = false;
+        WindowActivity.Watch(this, sleeping => {
+            _sleeping = sleeping;
+            _activityChanged?.Invoke(sleeping);
+        });
         Loaded += LoadThreadsAndSelectFirst;
         RefreshConfigChrome();
     }
@@ -2020,7 +2026,15 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
         flush.Tick += (_, _) => FlushOutput();
         var tickTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         tickTimer.Tick += (_, _) => UpdateLiveMeta();
-        tickTimer.Start();
+        // Preserve streamed content and tool requests. Only the visual flush sleeps.
+        void ChangeRendering(bool sleeping) {
+            if (sleeping) { flush.Stop(); tickTimer.Stop(); return; }
+            if (_disposed) return;
+            if (textDirty || metaDirty) flush.Start();
+            tickTimer.Start();
+        }
+        _activityChanged += ChangeRendering;
+        ChangeRendering(_sleeping);
 
         try
         {
@@ -2072,7 +2086,7 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
                     }
                 }
 
-                if ((metaDirty || textDirty) && !flush.IsEnabled) flush.Start();
+                if (!_sleeping && (metaDirty || textDirty) && !flush.IsEnabled) flush.Start();
             }
 
             string answer = actions.TakeVisibleText();
@@ -2101,6 +2115,7 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
         }
         finally
         {
+            _activityChanged -= ChangeRendering;
             flush.Stop();
             tickTimer.Stop();
             _finishingTurn = true;

@@ -35,6 +35,7 @@ internal sealed class ClassicAccountsPage : MyPageRight
     private readonly MyScrollViewer _scroll;
     private readonly StackPanel _content = new() { Margin = new Thickness(25, 10, 25, 25) };
     private readonly DispatcherTimer _poll;
+    private readonly Action<bool> _setPolling;
     private Section _section = Section.Microsoft;
     private ISectionView? _view;
     private string? _pendingExternalServer;
@@ -72,8 +73,9 @@ internal sealed class ClassicAccountsPage : MyPageRight
         // Login loaders and skin downloads change without events; follow them only while the page is shown.
         _poll = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromMilliseconds(700) };
         _poll.Tick += (_, _) => _view?.Refresh();
-        PageEntering += () => { if (_disposed) return; Show(_section, animate: false); _poll.Start(); };
-        PageLeaving += () => { _poll.Stop(); _view?.Leave(); };
+        _setPolling = PCLLF.Wpf.Motion.WindowActivity.TrackTimer(this, _poll, () => _view?.Refresh(), enabled: false);
+        PageEntering += () => { if (_disposed) return; Show(_section, animate: false); _setPolling(true); };
+        PageLeaving += () => { _setPolling(false); _view?.Leave(); };
         owner.Closed += (_, _) => Dispose();
     }
 
@@ -139,7 +141,7 @@ internal sealed class ClassicAccountsPage : MyPageRight
     {
         if (_disposed) return;
         _disposed = true;
-        _poll.Stop();
+        _setPolling(false);
         _view?.Leave();
         if (ReferenceEquals(_current, this)) _current = null;
     }

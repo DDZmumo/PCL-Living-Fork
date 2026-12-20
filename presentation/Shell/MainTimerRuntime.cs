@@ -11,6 +11,9 @@ public sealed class MainTimerHost {
     public Action HintTick = null!, MessageTick = null!, DragTick = null!, TaskbarRefresh = null!;
     // Optional thread-safe queue check for shells without a periodic UI drag handler.
     public Func<bool>? HasPendingFeedback;
+    // Only consult thread-safe queues here, never a WPF property.
+    public Func<bool>? HasBackgroundWork;
+    public Func<bool>? HasActiveDrag;
     public Action<Action> Ui = null!, UiWait = null!;
     public Action<Action, string> StartThread = null!;
     public Func<Window> Window = null!;
@@ -36,6 +39,18 @@ public sealed class MainTimerRuntime {
     private Vector speed = new(0, 0);
     private double giveUpDistance = -1500;
     private CancellationTokenSource? lifetime;
+    private volatile bool sleeping;
+    private readonly AutoResetEvent wake = new(false);
+
+    public void SetBackgroundSleep(bool value) {
+        if (sleeping == value) return;
+        sleeping = value;
+        if (!value) wake.Set();
+    }
+
+    public void SignalMessage() {
+        if (Volatile.Read(ref lifetime) != null) wake.Set();
+    }
     public MainTimerRuntime(MainTimerHost host) { this.host = host; }
     public bool IsAprilEnabled {
         get {
@@ -46,7 +61,11 @@ public sealed class MainTimerRuntime {
     public void Tick() => Tick(1);
     private void Tick(int elapsedTicks) {
         try {
-            host.HintTick(); host.MessageTick(); host.DragTick(); host.TaskbarRefresh();
+            host.HintTick();
+            host.MessageTick();
+            if (!sleeping) host.DragTick();
+            host.TaskbarRefresh();
+            if (sleeping) return;
         } catch (Exception ex) { Logger.Error(ex, "短程主时钟执行异常", LogBehavior.AlertThenCrash); }
         timer150Count += elapsedTicks;
         if (timer150Count < 150) return;
@@ -126,11 +145,40 @@ public sealed class MainTimerRuntime {
     public void Start() {
         if (lifetime is not null) return;
         var run = lifetime = new CancellationTokenSource();
+        bool april = IsAprilEnabled;
         host.StartThread(() => {
             try {
                 int elapsed = 0;
                 Action tick = () => { if (!run.IsCancellationRequested) Tick(elapsed); };
+                var signals = new WaitHandle[] { run.Token.WaitHandle, wake };
+                bool hadWork = false, previousIdle = false;
                 while (!run.IsCancellationRequested) {
+                    bool busy = host.HasBackgroundWork?.Invoke() != false;
+                    if (sleeping) {
+                        // A queue producer can wake us immediately. Keep a low-rate check
+                        // for direct legacy queue writers and ongoing download progress.
+                        elapsed = 0;
+                        if (busy || hadWork) host.UiWait(tick);
+                        hadWork = busy;
+                        previousIdle = false;
+                        WaitHandle.WaitAny(signals, 1000);
+                        continue;
+                    }
+                    if (!busy && !april && host.HasActiveDrag?.Invoke() == false) {
+                        // One final taskbar refresh and the existing 7.5 s maintenance
+                        // tick. New hints, drag and download activity signal the worker.
+                        if (!previousIdle || elapsed >= 150) {
+                            host.UiWait(tick);
+                            elapsed = 0;
+                        }
+                        previousIdle = true;
+                        hadWork = false;
+                        int signal = WaitHandle.WaitAny(signals, 500);
+                        elapsed += signal == WaitHandle.WaitTimeout ? 10 : 1;
+                        continue;
+                    }
+                    previousIdle = false;
+                    hadWork = busy;
                     // Poll taskbar state at its own ~200 ms cadence without synchronously waking
                     // the UI every 49 ms. Queued prompts and hints still get the next tick.
                     if (++elapsed >= 4 || host.HasPendingFeedback?.Invoke() != false) {
@@ -141,11 +189,12 @@ public sealed class MainTimerRuntime {
                 }
             } catch (Exception ex) { Logger.Error(ex, "程序主时钟出错"); }
         }, "Timer Main");
-        if (!IsAprilEnabled) return;
+        if (!april) return;
         host.StartThread(() => {
             try {
                 int lastTime = Environment.TickCount;
                 while (!run.IsCancellationRequested) {
+                    if (sleeping) { run.Token.WaitHandle.WaitOne(500); continue; }
                     if (lastTime != Environment.TickCount) {
                         lastTime = Environment.TickCount;
                         host.UiWait(() => { if (!run.IsCancellationRequested) FoolTick(); });

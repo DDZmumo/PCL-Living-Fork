@@ -338,9 +338,9 @@ internal sealed class GlassPageResources {
         // The shell owns frost. These ordinary borders reveal that layer rather than
         // repainting an almost-opaque card; density is applied once, never to text.
         // Over a frosted wallpaper the card still needs enough body for text to read comfortably.
-        if (dark && GlassPerformance.Enabled && material && !dialog) {
-            fill = panelTint.Apply(Color.FromRgb(31, 31, 34));
-            fill.A = Alpha(212);
+        if (GlassPerformance.Enabled && material && !dialog) {
+            if (dark) fill = panelTint.Apply(Color.FromRgb(31, 31, 34));
+            fill.A = Alpha(dark ? 216 : 188);
         } else fill.A = Alpha(170);
         SetBrush("GlassPresentationText", palette.Text);
         SetBrush("GlassPresentationSecondary", palette.Secondary);

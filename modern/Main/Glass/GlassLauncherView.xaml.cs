@@ -22,6 +22,7 @@ using PCLLF.Wpf.Motion;
 using ThemeTransition = PCL.ThemeTransition;
 using GlassMusicSurface = PCL.GlassMusicSurface;
 using GlassSidebarPalette = PCL.GlassSidebarPalette;
+using WindowMotion = PCL.WindowMotion;
 
 namespace PCLLF.Wpf.Glass;
 
@@ -231,8 +232,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
         _railLabels = [RailBrandText, NavLaunchText, NavDownloadText, NavFavoritesText, NavLinkText,
             NavSettingsText, NavOtherText, RailToggleText, AccountNameText];
         foreach (var label in _railLabels) label.RenderTransform = new TranslateTransform();
-        // Only what lives inside the rail is laid out at full width and revealed while it slides. The account card is
-        // its own surface, always sized to the visible width, so clipping it here would hide the avatar.
+        // The rail and account card own separate reveal clips and input bounds.
         FrameworkElement[] targets = [NavSelectionPresentation, NavLaunch, NavDownload, NavFavorites, NavLink,
             NavSettings, NavOther, RailToggleButton];
         _railButtonClips = targets.Select(element => (element, new RectangleGeometry { RadiusX = 8, RadiusY = 8 })).ToArray();
@@ -641,8 +641,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
 
     private sealed class PageSlot
     {
-        private readonly ScaleTransform _scale = new(1, 1);
-        private readonly TranslateTransform _offset = new();
+        private readonly MatrixTransform _transform = new();
         internal ContentControl Host { get; }
         internal PagePose Pose { get; private set; } = PagePose.Rest;
 
@@ -650,7 +649,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
         {
             Host = host;
             host.RenderTransformOrigin = new Point(.5, .42);
-            host.RenderTransform = new TransformGroup { Children = { _scale, _offset } };
+            host.RenderTransform = _transform;
         }
 
         internal void Apply(PagePose pose)
@@ -658,10 +657,12 @@ public partial class GlassLauncherView : UserControl, IDisposable
             // Avoid invalidating every wallpaper sample in a long preset while changing workspace.
             if (Host.Content is PCL.GlassHomePage { PreferFadeOnly: true })
                 pose = new PagePose(pose.Opacity, 1, 0);
+            // Every card samples its wallpaper relative to this transform. Publish the
+            // entire pose once so no card recomputes against a partially updated scale.
+            if (Host.Opacity != pose.Opacity) Host.Opacity = pose.Opacity;
+            if (Pose.Scale != pose.Scale || Pose.Offset != pose.Offset)
+                _transform.Matrix = new Matrix(pose.Scale, 0, 0, pose.Scale, 0, pose.Offset);
             Pose = pose;
-            Host.Opacity = pose.Opacity;
-            _scale.ScaleX = _scale.ScaleY = pose.Scale;
-            _offset.Y = pose.Offset;
         }
 
         internal void SetInputEnabled(bool enabled)
@@ -970,6 +971,9 @@ public partial class GlassLauncherView : UserControl, IDisposable
     {
         if (ReferenceEquals(WallpaperColors, colors)) return;
         WallpaperColors = colors;
+        if (WallpaperImage.Source != null && !PerformanceMode && !SystemParameters.HighContrast)
+            GlassMaterial.SetMinimumBackdropOpacity(BodyFrame, GlassSidebarPalette.PanelFloor(colors, _state.UseDarkText,
+                GlassMaterial.GetOpacityMultiplier(this)));
         ApplySidebarTint(_state.UseDarkText, WallpaperImage.Source is not null, blend: false);
     }
 
@@ -978,20 +982,21 @@ public partial class GlassLauncherView : UserControl, IDisposable
         if (SystemParameters.HighContrast) return;
         Color neutral = darkText ? Color.FromArgb(247, 248, 249, 251) : Color.FromArgb(245, 32, 32, 32);
         Color? seed = wallpaper && _sidebarStrength > 0 ? GlassSidebarPalette.Resolve(_sidebarColor, WallpaperColors) : null;
-        Color tint = seed is Color color
-            ? LerpColor(neutral, TonalTint(color, darkText, neutral.A), _sidebarStrength / 100d)
-            : neutral;
+        // Hue, saturation and the luminance cap do not depend on a consumer's opacity.
+        var sampled = seed.HasValue ? TonalTint(seed.Value, darkText, 255) : default;
+        Color WithAlpha(byte alpha) => Color.FromArgb(alpha, sampled.R, sampled.G, sampled.B);
+        Color tint = seed.HasValue ? LerpColor(neutral, WithAlpha(neutral.A), _sidebarStrength / 100d) : neutral;
         SetBrush("GlassChromeBrush", tint, blend);
         SetSidebarFallback(seed.HasValue && !RailTranslucent ? Color.FromRgb(tint.R, tint.G, tint.B) : null);
         // The floating chrome (window buttons, music player and playlist) takes the same tint over its card tone,
         // keeping the card's own transparency.
         Color card = _neutralCard ?? (Resources["GlassCardBrush"] is SolidColorBrush cardBrush ? cardBrush.Color : neutral);
-        Color floating = seed is Color hue ? LerpColor(card, TonalTint(hue, darkText, card.A), _sidebarStrength / 100d) : card;
+        Color floating = seed.HasValue ? LerpColor(card, WithAlpha(card.A), _sidebarStrength / 100d) : card;
         SetBrush("GlassFloatingBrush", floating, blend);
         // The panels inside the body (the sidebar card here, the pages' cards through GlassPanelTintBrush) take only a
         // slight share of it, so they read as belonging to the rail without losing their neutral, readable body.
         double share = seed is null ? 0 : _sidebarStrength / 100d * PanelTintShare;
-        Color tone = seed is Color panelHue ? TonalTint(panelHue, darkText, 255) : card;
+        Color tone = seed.HasValue ? sampled : card;
         if (_neutralCard is not null) SetBrush("GlassCardBrush", share > 0 ? LerpColor(card, Color.FromArgb(card.A, tone.R, tone.G, tone.B), share) : card, blend);
         if (PanelTint != (tone, share) )
         {
@@ -1032,7 +1037,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
     }
 
     // Keep the sampled hue and adapt its tone to the current text palette.
-    private static Color TonalTint(Color color, bool darkText, byte alpha)
+    internal static Color TonalTint(Color color, bool darkText, byte alpha)
     {
         double r = color.R / 255d, g = color.G / 255d, b = color.B / 255d;
         double max = Math.Max(r, Math.Max(g, b)), min = Math.Min(r, Math.Min(g, b)), delta = max - min, hue = 0;
@@ -1151,7 +1156,8 @@ public partial class GlassLauncherView : UserControl, IDisposable
         };
         // The account card under the rail is a surface of its own (AccountRegionIndex), anchored to the bottom left.
         if (AccountCardSurface.ActualWidth > 0 && AccountCardSurface.ActualHeight > 0)
-            surfaces.Add(new GlassWindowRegion(AccountCardSurface.TransformToAncestor(this).TransformBounds(new Rect(AccountCardSurface.RenderSize)),
+            surfaces.Add(new GlassWindowRegion(AccountCardSurface.TransformToAncestor(this).TransformBounds(
+                ReferenceEquals(AccountRevealHost.Clip, _accountReveal) ? _accountReveal.Rect : new Rect(AccountCardSurface.RenderSize)),
                 // The shell switch fades the layer through its own depth opacity; elsewhere the region fades with the card.
                 AccountCardSurface.CornerRadius.TopLeft, _depthActive ? 1 : AccountCardSurface.Opacity));
         // The bottom-right dock protrudes like the window controls: its own region after the controls.
@@ -1277,7 +1283,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
         bool translucent = wallpaper || desktop || systemWallpaper || alphaFallback;
         // Extra painted layers belong to the solid default background. Glass needs its original alpha and foreground contrast.
         RefreshAmbient(!translucent && !performance && !highContrast, !darkText);
-        // Colourless blur only (no tint), and never on the launch page, which has no page title.
+        // The title backing shares the minimum contrast of the page's glass surfaces.
         PageTitleBacking.Visibility = wallpaper && !performance && !_state.IsHome ? Visibility.Visible : Visibility.Collapsed;
         PerformanceTitleBacking.Visibility = wallpaper && performance && !_state.IsHome && !highContrast ? Visibility.Visible : Visibility.Collapsed;
         bool controlsFrost = translucent && !highContrast && WindowControlsChrome.IsTransparencyActive;
@@ -1299,8 +1305,12 @@ public partial class GlassLauncherView : UserControl, IDisposable
         bool unblurred = performance && wallpaper && !highContrast;
         if (unblurred) GlassMaterial.SetOpacityMultiplier(BodyFrame, darkText ? .88 + .12 * density : .94 + .06 * density);
         else BodyFrame.ClearValue(GlassMaterial.OpacityMultiplierProperty);
-        // A user-selected launcher wallpaper is the body material. Its own opacity control remains authoritative.
-        GlassMaterial.SetMinimumBackdropOpacity(BodyFrame, wallpaper ? 0 : backdropOpacity);
+        // Only protect the panels sampling the wallpaper. Painting this over the whole page would
+        // change the wallpaper itself and stack the same scrim twice under the controls.
+        double cardMinimum = GlassSidebarPalette.PanelFloor(WallpaperColors, darkText, density);
+        GlassMaterial.SetMinimumBackdropOpacity(BodyFrame, wallpaper ? (unblurred || highContrast ? 0 : cardMinimum) : backdropOpacity);
+        if (wallpaper) GlassMaterial.SetMinimumBackdropOpacity(ApplicationBackdrop, 0);
+        else ApplicationBackdrop.ClearValue(GlassMaterial.MinimumBackdropOpacityProperty);
         // With a desktop backdrop the controls already sample the desktop.
         // Fade their copy of the painted body at low density to avoid stacking two tints.
         WindowControlsBodyFrost.Opacity = wallpaper || systemWallpaper ? 1 : 1 - lowDensity;
@@ -1362,7 +1372,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
         Color card = darkText ? Color.FromRgb(255, 255, 255) : wallpaper ? Color.FromRgb(32, 32, 32) : Color.FromRgb(38, 38, 40);
         card.A = unblurred ? (byte)Math.Round(darkText ? 220 + 28 * density : 240 + 15 * density) :
             translucent ? (byte)Math.Round(224 * density) : (byte)255;
-        SecondarySurface.TintOpacity = AccountSideSurface.TintOpacity = unblurred && !darkText ? .84 : .72;
+        SecondarySurface.TintOpacity = AccountSideSurface.TintOpacity = unblurred ? (darkText ? .81 : .88) : .72;
         // The neutral card tone; ApplySidebarTint mixes a slight share of the rail's hue into it over a wallpaper.
         _neutralCard = card;
         SetBrush("GlassCardBrush", card);
@@ -1511,7 +1521,6 @@ public partial class GlassLauncherView : UserControl, IDisposable
         _railVisibleWidth = width;
         _railPaintedExpanded = _railExpanded;
         if (NavigationSurface.Width != layoutWidth) NavigationSurface.Width = layoutWidth;
-        UpdateRailReveal();
         RailToggleRotation.Angle = 180 * value;
         DownloadThreadsOffset.X = RailExpandDelta * value / 2;
         // Labels: expanding, they follow the growing width one after another from top to bottom (each slides in and
@@ -1529,12 +1538,14 @@ public partial class GlassLauncherView : UserControl, IDisposable
             if (label.Visibility != visibility) label.Visibility = visibility;
         }
         ApplyAccountCard(value);
+        UpdateRailReveal();
         if (IsLoaded) SyncRailRegions();
     }
 
     private void OnRailSizeChanged(object sender, SizeChangedEventArgs e)
     {
         if (ReferenceEquals(sender, NavigationSurface)) UpdateRailReveal();
+        if (ReferenceEquals(sender, AccountCardSurface)) UpdateAccountReveal();
         SyncRailRegions();
     }
 
@@ -1585,6 +1596,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
             if (RailPresentation.Clip is null) return;
             RailPresentation.Clip = null;
             RailPresentationOffset.X = 0;
+            RailToggleShift.Y = DownloadThreadsOffset.Y = 0;
             NavigationSurface.SetPaintWidth(null);
             foreach (var (element, _) in _railButtonClips) element.Clip = null;
             return;
@@ -1593,10 +1605,14 @@ public partial class GlassLauncherView : UserControl, IDisposable
         // corresponding part while the right edge stays aligned with the workspace.
         double hidden = NavigationSurface.ActualWidth - _railVisibleWidth;
         RailPresentationOffset.X = hidden;
-        _railReveal.Rect = new Rect(0, 0, _railVisibleWidth, NavigationSurface.ActualHeight);
+        double shrink = _railSliding ? _accountHeight - AccountCardCollapsedHeight : 0;
+        double visibleHeight = Math.Max(0, NavigationSurface.ActualHeight - shrink);
+        RailToggleShift.Y = -shrink;
+        DownloadThreadsOffset.Y = -.5 * shrink;
+        _railReveal.Rect = new Rect(0, 0, _railVisibleWidth, visibleHeight);
         _railReveal.RadiusX = _railReveal.RadiusY = NavigationSurface.CornerRadius.TopLeft;
         if (!ReferenceEquals(RailPresentation.Clip, _railReveal)) RailPresentation.Clip = _railReveal;
-        NavigationSurface.SetPaintWidth(_railVisibleWidth);
+        NavigationSurface.SetPaintSize(_railVisibleWidth, visibleHeight);
         foreach (var (element, clip) in _railButtonClips) {
             clip.Rect = new Rect(0, 0, Math.Max(0, element.ActualWidth - hidden), element.ActualHeight);
             if (!ReferenceEquals(element.Clip, clip)) element.Clip = clip;
@@ -1861,12 +1877,17 @@ public partial class GlassLauncherView : UserControl, IDisposable
     /// <summary>Requests the startup splash; it starts when the view is loaded. Ignored with reduced motion.</summary>
     public void BeginSplash(bool skipIntro = false)
     {
-        if (_splashActive || _splashRequested) return;
+        if (_disposed || _splashActive || _splashRequested) return;
+        WindowMotion.Mark("start-request");
         _skipSplashIntro = skipIntro || PerformanceMode;
         if (!MotionPreferences.AllowsStartupAnimation ||
-            (!_skipSplashIntro && (_state.ReduceMotion || !MotionPreferences.AllowsAnimation))) return;
+            (!_skipSplashIntro && (_state.ReduceMotion || !MotionPreferences.AllowsAnimation))) {
+            WindowMotion.Mark("start-skip");
+            return;
+        }
         _splashReady = false;
         _splashTideShown = 0;
+        _splashFigure = default;
         SplashProgress = 0;
         if (_skipSplashIntro) SplashStageText = "正在加载";
         SettleRailForWindowMotion();
@@ -1881,11 +1902,13 @@ public partial class GlassLauncherView : UserControl, IDisposable
     /// <summary>Readiness lets the loading phase finish once the visible progress has filled.</summary>
     public void CompleteSplash()
     {
+        if (!_splashReady) WindowMotion.Mark("ready", _splashTideShown);
         _splashReady = true;
         if (_skipSplashIntro) SplashProgress = 1;
     }
     // Closing: the window buttons fade away, the body folds leftwards into the rail and vanishes, then the rail fades
     // out; the window closes once everything has gone. Each stage starts while the previous one is finishing.
+    private readonly WindowMotion _splashDeadline = new(), _closeDeadline = new();
     private bool _farewellActive;
     private DispatcherOperation _farewellDraw;
     private SpringMotion _byeControls, _byeBody, _byeRail;
@@ -1900,12 +1923,16 @@ public partial class GlassLauncherView : UserControl, IDisposable
     public bool BeginFarewell(Action done)
     {
         if (_farewellActive) return true;
-        if (_splashActive || _splashRequested || !MotionPreferences.AllowsAnimation || !IsLoaded || BodyFrame.ActualWidth <= 0) return false;
+        if (_disposed || _splashActive || _splashRequested || !MotionPreferences.AllowsAnimation || !IsLoaded || BodyFrame.ActualWidth <= 0) return false;
         SettleRailForWindowMotion();
         _farewellSurfaces = GetSurfaceRegions();
         _farewellBackdrop = GetDesktopBackdropRegions();
         _farewellActive = true;
         _farewellDone = done;
+        WindowMotion.Mark("close-start");
+        _closeDeadline.Arm(Dispatcher, 3, () => CompleteFarewell(timedOut: true),
+            () => FinishFarewell(snap: true, timedOut: false));
+        FarewellOverlayFade?.Invoke(0);
         IsHitTestVisible = false;
         _byeControls = new SpringMotion(this, 0, _ => QueueFarewellDraw(), new SpringParameters(.28, 1));
         _byeBody = new SpringMotion(this, 0, _ => QueueFarewellDraw(), new SpringParameters(.46, 1));
@@ -1917,7 +1944,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
 
     private void QueueFarewellDraw()
     {
-        if (!_farewellActive || _farewellDraw?.Status == DispatcherOperationStatus.Pending) return;
+        if (!_farewellActive || _farewellDone is null || _farewellDraw?.Status == DispatcherOperationStatus.Pending) return;
         _farewellDraw = Dispatcher.BeginInvoke(DispatcherPriority.Render, new Action(() =>
         {
             _farewellDraw = null;
@@ -1927,6 +1954,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
 
     private void ApplyFarewell()
     {
+        long measure = WindowMotion.Begin();
         if (!_farewellActive || _byeControls is null || _byeBody is null || _byeRail is null) return;
         double controls = Math.Clamp(_byeControls.Value, 0, 1), body = Math.Clamp(_byeBody.Value, 0, 1), rail = Math.Clamp(_byeRail.Value, 0, 1);
         if (controls > .6 && _byeBody.Target < 1) _byeBody.Retarget(1);
@@ -1964,11 +1992,23 @@ public partial class GlassLauncherView : UserControl, IDisposable
             ? _farewellSurfaces
             : _farewellSurfaces.Where((_, index) => index != bodyIndex).ToArray();
         if (!blur.SequenceEqual(_farewellBackdrop)) { _farewellBackdrop = blur; RegionsChanged?.Invoke(this, EventArgs.Empty); }
-        if (finished && _farewellDone is { } done)
-        {
-            _farewellDone = null;
-            _farewellDraw = Dispatcher.BeginInvoke(DispatcherPriority.Background, done);
+        WindowMotion.Mark("close-frame", rail, measure);
+        if (finished) CompleteFarewell(timedOut: false);
+    }
+
+    private void CompleteFarewell(bool timedOut) => FinishFarewell(snap: timedOut, timedOut: timedOut);
+
+    private void FinishFarewell(bool snap, bool timedOut) {
+        if (!_farewellActive || _farewellDone is not { } done || _disposed) return;
+        StopFarewellFrames();
+        if (snap) {
+            // A minimized or stalled compositor may never have applied the final mask.
+            _farewellSurfaces = _farewellBackdrop = Array.Empty<GlassWindowRegion>();
+            Opacity = 0;
+            RegionsChanged?.Invoke(this, EventArgs.Empty);
         }
+        WindowMotion.Mark(timedOut ? "close-timeout" : "close-finish", 1);
+        _farewellDraw = Dispatcher.BeginInvoke(DispatcherPriority.Normal, done);
     }
 
     /// <summary>Brings the interface back when closing was refused after the animation (e.g. a file operation still running).</summary>
@@ -1976,6 +2016,8 @@ public partial class GlassLauncherView : UserControl, IDisposable
     {
         if (!_farewellActive) return;
         _farewellActive = false;
+        WindowMotion.Mark("close-cancel");
+        Opacity = 1;
         _glitch?.Stop();
         StopFarewellFrames();
         WindowControlsSurface.Opacity = 1;
@@ -1996,6 +2038,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
 
     private void StopFarewellFrames()
     {
+        _closeDeadline.Stop();
         if (_farewellDraw?.Status == DispatcherOperationStatus.Pending) _farewellDraw.Abort();
         _farewellDraw = null;
         _farewellDone = null;
@@ -2050,6 +2093,8 @@ public partial class GlassLauncherView : UserControl, IDisposable
         if (NavigationSurface.ActualHeight <= 0 || BodyFrame.ActualWidth <= 0) return;
         _splashRequested = false; // only once it can actually start (layout may not be ready on the first call)
         _splashActive = true;
+        _splashMotionInterrupted = false;
+        _splashDeadline.Arm(Dispatcher, SplashMaxSeconds + 8, EnsureSplashCompletes, StopSplashMotion);
         SetSplashUnderlay(0);
         if (AppLogoImage.Source is null)
         {
@@ -2106,26 +2151,46 @@ public partial class GlassLauncherView : UserControl, IDisposable
         _splashTime = 0; _splashLastFrame = double.NaN;
         ApplySplash();
         Opacity = 1;
+        WindowMotion.Mark("start-visible");
         SplashStarted?.Invoke(this, EventArgs.Empty);
+        if (_disposed || !_splashActive) return;
         if (!_skipSplashIntro) RollStartupGlitch();
         CompositionTarget.Rendering += OnSplashFrame;
     }
 
-    // Starts each stage once the previous one is mostly in place, and the exit once loading has finished.
+    private bool _splashMotionInterrupted;
+    private void StopSplashMotion() {
+        if (_disposed || !_splashActive) return;
+        if (IsSplashHeld) {
+            // Leave the first-run guide interactive until the user completes it.
+            _splashMotionInterrupted = true;
+        } else AbortSplash();
+    }
+
+    private void EnsureSplashCompletes() {
+        if (!_splashActive || _disposed || IsSplashHeld) return;
+        WindowMotion.Mark("start-timeout", _splashTideShown);
+        AbortSplash();
+    }
+
     private void OnSplashFrame(object sender, EventArgs args)
     {
+        if (_disposed || !_splashActive) return;
+        long start = WindowMotion.Begin();
         try { SplashFrame(); }
-        catch (Exception) { AbortSplash(); }
+        catch (Exception error) {
+            Logger.Warn(error, "恢复启动加载画面");
+            AbortSplash();
+        } finally { WindowMotion.Mark("start-frame", _splashTideShown, start); }
     }
 
     private void SplashFrame()
     {
         // Splash time counts rendered frames (each at most 1/40 s), not wall-clock time.
         double now = _splashClock.Elapsed.TotalSeconds;
-        double frameStep = double.IsNaN(_splashLastFrame) ? 0 : Math.Clamp(now - _splashLastFrame, 0, 1 / 40d);
+        double frameStep = WindowMotion.Step(now, ref _splashLastFrame);
         if (_skipSplashIntro) _splashTime = now;
         else _splashTime += frameStep;
-        _splashLastFrame = now;
         double t = _splashTime;
         if (t > .12 && _splashFade.Target < 1) _splashFade.Retarget(1);
         if (_splashFade.Value > .8 && _splashRise.Target < 1) _splashRise.Retarget(1);
@@ -2152,7 +2217,11 @@ public partial class GlassLauncherView : UserControl, IDisposable
             }
             // Rises at a steady pace (full in about 1.6 s) but never above the real progress, so it always reads as a fill.
             _splashTideShown = Math.Min(Math.Clamp(SplashProgress, 0, 1), (t - _splashTideStart) / 1.6);
-            _splashTide.Update(true, _splashTideShown, string.Empty);
+            if (_splashFigure.Changed(_splashTideShown, t)) {
+                long figure = WindowMotion.Begin();
+                _splashTide.Update(true, _splashTideShown, string.Empty);
+                WindowMotion.Mark("figure", _splashTideShown, figure);
+            }
         }
         bool entered = _splashLoader.Value > .85;
         bool filled = _splashTideShown >= .995; // the rail's water shows the interface is ready
@@ -2161,6 +2230,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
         {
             // Only the window entrance is optional. The loading scene always hands off to the workspace.
             _splashExiting = true;
+            WindowMotion.Mark("start-handoff", _splashTideShown);
             _splashTide?.Update(true, 1, string.Empty);
             // The rail is at rest from here on: render it live again before the tone starts changing.
             NavigationSurface.CacheMode = null;
@@ -2279,6 +2349,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
 
     private void FinishSplash()
     {
+        _splashDeadline.Stop();
         CompositionTarget.Rendering -= OnSplashFrame;
         if (!_splashRequested && !_splashActive && SplashLayer.Visibility != Visibility.Visible) return;
         _splashRequested = _splashActive = _splashExiting = false;
@@ -2321,6 +2392,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
             RegionsChanged?.Invoke(this, EventArgs.Empty);
         } finally {
             _skipSplashIntro = false;
+            WindowMotion.Mark("start-finish", 1);
             SplashFinished?.Invoke(this, EventArgs.Empty);
             PlayStartupGlitch();
         }
@@ -2406,6 +2478,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
     private string _splashStageTarget = string.Empty;
     private global::PCL.GlassTideProgress _splashTide;
     private double _splashTideStart, _splashTideShown;
+    private WindowMotion.Figure _splashFigure;
 
     // The rail's own items, top to bottom: page icons, the selection box and the collapse toggle.
     // The account card is its own surface with its own entrance (it settles in as the splash rail arrives) and exit.
@@ -3166,6 +3239,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
         IsHitTestVisible = false;
         global::PCL.AccountCardPictures.Changed -= AccountCardPictureChanged;
         LayoutUpdated -= OnRailLayoutUpdated;
+        _splashDeadline.Stop();
         CompositionTarget.Rendering -= OnSplashFrame;
         CancelAccountCardShuffle();
         ApplySplashAccount(1);

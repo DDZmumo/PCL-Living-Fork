@@ -162,8 +162,19 @@ public class MyPageRightView : AdornerDecorator {
     }
     private void ShowEnteringPage(params FrameworkElement?[] elements) {
         if (!UseProjectedNavigation) { TriggerEnterAnimation(elements); return; }
-        // The projected page applies the navigation transition. The source settles its visibility and loader state
-        // without scheduling a second entrance on the controls it supplies to that projection.
+        FinishDirectEntry(elements);
+    }
+    // An incoming shell supplies the entire entrance. Restore a cached page after
+    // PageOnForceExit without running the per-card cascade beneath the window fade.
+    public void EnterDuringShellSwitch() {
+        if (loader != null || NativePageState != PageStates.Empty)
+            throw new InvalidOperationException("Only a detached settings page may enter directly.");
+        PageEntering?.Invoke();
+        OnPageEnter();
+        NativePageState = PageStates.ContentEnter;
+        FinishDirectEntry(panAlways, ContentElement);
+    }
+    private void FinishDirectEntry(params FrameworkElement?[] elements) {
         foreach (FrameworkElement element in elements.OfType<FrameworkElement>()) {
             element.Visibility = Visibility.Visible;
             foreach (FrameworkElement control in GetAllAnimControls(element, true)) {

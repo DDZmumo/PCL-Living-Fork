@@ -50,21 +50,13 @@ namespace PCL
             KeyDown += FormMain_KeyDown;
             MouseDown += FormMain_MouseDown;
             Activated += (_, _) => FormMain_Activated();
-            Loaded += (_, _) => {
-                ModWatcher.GameActivityChanged -= QueueGameSleep;
-                ModWatcher.GameActivityChanged += QueueGameSleep;
-                UpdateGameSleep();
-            };
-            Activated += (_, _) => UpdateGameSleep();
-            Deactivated += (_, _) => UpdateGameSleep();
-            StateChanged += (_, _) => UpdateGameSleep();
-            IsVisibleChanged += (_, _) => UpdateGameSleep();
-            Closed += (_, _) => ModWatcher.GameActivityChanged -= QueueGameSleep;
+            BindBackgroundActivity();
             PreviewDrop += Controller.PreviewDrop;
             Drop += FrmMain_Drop;
             MouseMove += FormMain_MouseMove;
             Controller.ConstructBeforeXaml(_switchingShell);
             InitializeComponent();
+            ModTheme.BindEffectPolicy(this);
             ClassicFrost.SetBackdrop(PanForm, ImgBack);
             PrepareGlassShell();
             BtnTitleSelect5.Logo = ModBase.Logo.IconButtonLikeLine;
@@ -148,7 +140,49 @@ namespace PCL
             EndProgram(true);
         }
 
-        internal void OpenShellPersonalization() => PageChange(PageType.Setup, PageSubType.SetupUI);
+        private bool _startsOnPersonalization;
+
+        internal void PrepareSwitchPage()
+        {
+            if (!_switchingShell || IsLoaded || _startsOnPersonalization || ModModpackMode.Enabled ||
+                Settings.Get<bool>("UiHiddenSetupUi") || ModModpackMode.BlocksPage(PageType.Setup) ||
+                ModModpackMode.NormalizeSetupPage(PageSubType.SetupUI) != PageSubType.SetupUI) return;
+            EnsureLeftPage((int)PageType.Setup);
+            var left = ModMain.FrmSetupLeft;
+            var right = (PageSetupUI)left.PageGet(PageSubType.SetupUI);
+            if (left.Parent != null || right.Parent != null || right.NativePageState != MyPageRightView.PageStates.Empty) return;
+
+            // Install the selected page before WPF measures the launch pair. In particular
+            // never start a custom/online home or its Agent solely to switch to settings.
+            IsChangingPage = true;
+            ModAnimation.AniControlEnabled++;
+            try {
+                BtnTitleSelect3.SetChecked(true, false, false);
+                left.Controller.SelectInitialPersonalization();
+                PageLast = PageCurrent;
+                PageCurrent = PageType.Setup;
+                ModMain.FrmLaunchRight.NativePageState = MyPageRightView.PageStates.Empty;
+                PanMainLeft.Child = PageLeft = left;
+                PanMainRight.Child = PageRight = right;
+                left.Opacity = right.Opacity = 1;
+                right.EnterDuringShellSwitch();
+                _startsOnPersonalization = true;
+            } finally {
+                ModAnimation.AniControlEnabled--;
+                IsChangingPage = false;
+            }
+        }
+
+        internal void OpenShellPersonalization()
+        {
+            if (!_startsOnPersonalization) {
+                PageChange(PageType.Setup, PageSubType.SetupUI);
+                return;
+            }
+            // The launch panel normally starts the instance lookup on Loaded. It has not
+            // been mounted, but switching back, downloads and launch still need a selection.
+            ModMain.FrmLaunchLeft.InitializeSelection();
+        }
 
         internal string DescribeShellSwitchBlock()
         {
@@ -232,25 +266,6 @@ namespace PCL
         private void FormMain_KeyDown(object sender, KeyEventArgs e) => Controller.KeyDown(e);
         private void FormMain_MouseDown(object sender, MouseButtonEventArgs e) => Controller.MouseDown(e);
         private void TriggerPageBack() => Controller.TriggerPageBack();
-        internal bool GameSleeping { get; private set; }
-
-        private void QueueGameSleep()
-        {
-            if (!Dispatcher.HasShutdownStarted) Dispatcher.InvokeAsync(UpdateGameSleep);
-        }
-
-        private void UpdateGameSleep()
-        {
-            if (!IsLoaded || !ReferenceEquals(ModMain.FrmMain, this)) return;
-            bool background = !IsVisible || WindowState == WindowState.Minimized || !IsActive;
-            bool next = background && ModWatcher.HasRunningMinecraft && Settings.Get<bool>("LaunchGameSleep");
-            if (next == GameSleeping) return;
-            GameSleeping = next;
-            if (glassShell != null) glassShell.UpdateGameActivity();
-            else GlassVideoWallpaper.SetPaused(next || !IsVisible || WindowState == WindowState.Minimized);
-            if (next) PCLCS.PageMemoryScope.ScheduleTrim();
-        }
-
         private void FormMain_Activated() => Controller.Activated();
 
         // The original uninitialized VB Static locals were per-window fields, without a
@@ -277,7 +292,7 @@ namespace PCL
         {
             Default = 0, DownloadInstall = 0, DownloadMod = 2, DownloadPack = 3,
             DownloadDataPack = 4, DownloadResourcePack = 5, DownloadShader = 6, DownloadMap = 7,
-            SetupLaunch = 0, SetupLink = 1, SetupUI = 2, SetupSystem = 3, SetupUpdate = 4, SetupPersonal = 5, SetupJava = 6, SetupDownload = 7, SetupBackup = 8, LinkMain = 0,
+            SetupLaunch = 0, SetupLink = 1, SetupUI = 2, SetupSystem = 3, SetupUpdate = 4, SetupPersonal = 5, SetupJava = 6, SetupDownload = 7, SetupBackup = 8, SetupExperiments = 9, LinkMain = 0,
             OtherHelp = 0, OtherAbout = 1, OtherTest = 2, OtherLogs = 4, OtherAgent = 5, OtherWorldExplorer = 6, InstanceOverall = 0,
             InstanceSetup = 1, InstanceModify = 2, InstanceMod = 3, InstanceModDisabled = 4,
             InstanceExport = 5, InstanceSaves = 6, InstanceScreenshots = 7,
@@ -314,7 +329,10 @@ namespace PCL
         public MyPageRight PageRight;
         private bool IsChangingPage = false;
         public void PageChange(PageStackData Stack, PageSubType SubType = PageSubType.Default)
-            => Controller.PageChange(Stack, (int)SubType);
+        {
+            Controller.PageChange(Stack, (int)SubType);
+            QueueIdleCleanup();
+        }
         private void BtnTitleSelect_Click(MyRadioButton sender, bool raiseByMouse) => Controller.TitleSelect(sender);
         public void PageBack() => Controller.PageBack();
         private void PageChangeActual(PageStackData Stack, PageSubType SubType = (PageSubType)(-1))
@@ -370,7 +388,9 @@ namespace PCL
             Window = this,
             UsesGlassShell = () => GlassShellActive,
             PlayClose = done => {
-                if (Settings.Get<bool>("UiSkipWindowAnimations")) {
+                if (_farewell != null) return true;
+                if (Settings.Get<bool>("UiSkipWindowAnimations") || !PCLLF.Wpf.Motion.MotionPreferences.AllowsStartupAnimation ||
+                    WindowState == WindowState.Minimized || !IsVisible) {
                     // Returning false would fall back to the legacy rotation and fade.
                     done();
                     return true;

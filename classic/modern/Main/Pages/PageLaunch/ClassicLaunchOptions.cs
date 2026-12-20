@@ -69,7 +69,7 @@ internal sealed class ClassicLaunchOptions
 
         _poll = new DispatcherTimer(DispatcherPriority.Background, _root.Dispatcher) { Interval = TimeSpan.FromMilliseconds(400) };
         _poll.Tick += (_, _) => Refresh();
-        _root.IsVisibleChanged += (_, _) => { if (_root.IsVisible) { Adopt(); Refresh(); _poll.Start(); } else _poll.Stop(); };
+        PCLLF.Wpf.Motion.WindowActivity.TrackTimer(_root, _poll, () => { Adopt(); Refresh(); });
     }
 
     /// <summary>Puts the launch options where the 更多设置 switch was.</summary>
@@ -99,7 +99,8 @@ internal sealed class ClassicLaunchOptions
     {
         if (_right is null) return;
         bool busy = ModWatcher.HasRunningMinecraft || _right.MoreSettingsLaunchLoading();
-        _plus.Visibility = busy ? Visibility.Hidden : Visibility.Visible;
+        var visibility = busy ? Visibility.Hidden : Visibility.Visible;
+        if (_plus.Visibility != visibility) _plus.Visibility = visibility;
         if (busy && _open) SetOpen(false);
     }
 

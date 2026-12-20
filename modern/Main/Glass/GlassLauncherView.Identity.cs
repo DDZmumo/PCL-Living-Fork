@@ -83,7 +83,6 @@ public partial class GlassLauncherView
         // The picture fades in with the floating plate (and out with it), never popping in on its own.
         ApplyHomeIdentityPicture(_homePicture, animate);
         _homeEyebrow!.Visibility = launching ? Visibility.Visible : Visibility.Collapsed;
-        Breathe(launching && MotionPreferences.AllowsAnimation);
 
         // The floating plate fades in under the glide (and out on the way back).
         identity.ApplyTemplate();
@@ -121,16 +120,6 @@ public partial class GlassLauncherView
         catch (InvalidOperationException) { return null; }
     }
 
-    // The launch dot breathes while the game is starting.
-    private void Breathe(bool on)
-    {
-        if (_homeEyebrowDot is null) return;
-        _homeEyebrowDot.BeginAnimation(OpacityProperty, on
-            ? new DoubleAnimation(1, .25, TimeSpan.FromSeconds(.8)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever,
-                EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } }
-            : null);
-    }
-
     private Button BuildHomeIdentity()
     {
         _homeAvatar = new Image { Stretch = Stretch.UniformToFill, SnapsToDevicePixels = true, UseLayoutRounding = true };
@@ -150,6 +139,7 @@ public partial class GlassLauncherView
         // 本次游戏使用, shown only while a game launches: a breathing accent dot and a caption above the name.
         _homeEyebrowDot = new Ellipse { Width = 6, Height = 6, Margin = new Thickness(1, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
         _homeEyebrowDot.SetResourceReference(Shape.FillProperty, "GlassAccentBrush");
+        global::PCL.ModTheme.WatchPulse(_homeEyebrowDot, .25, .8);
         var caption = _homeCaption = new TextBlock { Text = "本次游戏使用", FontSize = 11, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
         caption.SetResourceReference(TextBlock.ForegroundProperty, "GlassSecondaryTextBrush");
         _homeEyebrow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 3), Visibility = Visibility.Collapsed,

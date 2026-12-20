@@ -139,10 +139,20 @@ internal static class VisualAssetChecks
         {
             int remaining = 3000 - (int)elapsed.ElapsedMilliseconds;
             Native.Check(remaining > 0, "Dispatcher barriers exceeded their common deadline.");
-            bool idle = false;
-            DispatcherOperation operation = Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() => idle = true));
-            try { Pump(() => idle, "Dispatcher completion barrier", remaining); }
-            finally { if (operation.Status == DispatcherOperationStatus.Pending) operation.Abort(); }
+            // Wait for the barrier itself. The dispatcher already knows when it has run.
+            // Polling it with a second timer can falsely time out after reaching ContextIdle
+            // when the composition queue remains busy or Windows coalesces timer messages.
+            var dispatcher = Dispatcher.CurrentDispatcher;
+            DispatcherOperation operation = dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(static () => { }));
+            try {
+                var status = operation.Wait(TimeSpan.FromMilliseconds(remaining));
+                if (status != DispatcherOperationStatus.Completed)
+                    throw new InvalidOperationException($"Dispatcher barrier {pass+1} {status} after {elapsed.ElapsedMilliseconds} ms, " +
+                        $"shutdown={operation.Dispatcher.HasShutdownStarted}, windows={Application.Current?.Windows.Count}.");
+            }
+            finally {
+                if (operation.Status == DispatcherOperationStatus.Pending) operation.Abort();
+            }
         }
     }
     internal static T Find<T>(FrameworkElement element, string name) where T : class => element.FindName(name) as T ?? throw new InvalidOperationException("Real Main XAML field missing: " + name);

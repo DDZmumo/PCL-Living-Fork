@@ -72,7 +72,11 @@ public sealed class LegacyPageSetupLaunchController<TInstance> where TInstance :
         Host.ApplyInstanceVisibility(); PanBack.ScrollToHome(); RefreshRam(false);
         BtnSwitch.Visibility = Host.SelectedInstance() is null ? Visibility.Collapsed : Visibility.Visible;
         Common.AddAnimationSuppression(1); Refresh(); Common.AddAnimationSuppression(-1);
-        ramRefreshTimer.Start();
+        SetSleeping(PCLLF.Wpf.Motion.WindowActivity.Sleeping(PanMain));
+    }
+    public void SetSleeping(bool sleeping) {
+        if (sleeping) ramRefreshTimer.Stop();
+        else if (PanMain.IsLoaded && !ramRefreshTimer.IsEnabled) ramRefreshTimer.Start();
     }
     public void Unloaded() => ramRefreshTimer.Stop();
 

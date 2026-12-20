@@ -23,6 +23,8 @@ internal sealed class ClassicShellFade
     private readonly ScaleTransform[] _scales;
     private readonly Dictionary<FrameworkElement, Transform> _saved = new();
     private EventHandler? _frame;
+    private readonly WindowMotion _deadline = new();
+    private Action? _completed;
 
     private ClassicShellFade(FormMain window)
     {
@@ -52,7 +54,7 @@ internal sealed class ClassicShellFade
 
     internal static Task Play(FormMain window, bool entering)
     {
-        var finished = new TaskCompletionSource();
+        var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         For(window).Run(entering, () => finished.TrySetResult());
         return finished.Task;
     }
@@ -69,7 +71,8 @@ internal sealed class ClassicShellFade
     {
         Stop();
         _window.IsHitTestVisible = false;
-        bool animate = ModAnimation.AniControlEnabled == 0 && SystemParameters.ClientAreaAnimation && _window.IsLoaded && _window.IsVisible &&
+        WindowMotion.Mark(entering ? "enter-start" : "leave-start");
+        bool animate = ModAnimation.AniControlEnabled == 0 && PCLLF.Wpf.Motion.MotionPreferences.AllowsStartupAnimation && _window.IsLoaded && _window.IsVisible &&
             _window.WindowState != WindowState.Minimized;
         if (!animate)
         {
@@ -81,8 +84,22 @@ internal sealed class ClassicShellFade
         double[] from = (double[])_depth.Clone();
         double duration = entering ? EnterSeconds : ExitSeconds;
         var clock = Stopwatch.StartNew();
+        _completed = done;
+        void Complete(bool timeout, bool snap = false) {
+            if (_frame == null) return;
+            _completed = null;
+            Stop();
+            if (timeout || snap) Array.Fill(_depth, entering ? 1d : 0d);
+            try {
+                Finish(entering);
+                WindowMotion.Mark(timeout ? "switch-timeout" : "switch-finish");
+            } finally { done(); }
+        }
+        _deadline.Arm(_window.Dispatcher, 2, () => Complete(true), () => Complete(false, snap: true));
+        _window.Closed += Closed;
         _frame = (_, _) =>
         {
+            long startFrame = WindowMotion.Begin();
             double time = clock.Elapsed.TotalSeconds;
             bool settled = true;
             for (int layer = 0; layer < _depth.Length; layer++)
@@ -95,10 +112,8 @@ internal sealed class ClassicShellFade
                 _depth[layer] = from[layer] + ((entering ? 1 : 0) - from[layer]) * eased;
             }
             Apply();
-            if (!settled) return;
-            Stop();
-            Finish(entering);
-            done();
+            WindowMotion.Mark("switch-frame", _depth[0], startFrame);
+            if (settled) Complete(false);
         };
         CompositionTarget.Rendering += _frame;
     }
@@ -150,10 +165,16 @@ internal sealed class ClassicShellFade
         _window.IsHitTestVisible = true;
     }
 
+    private void Closed(object? sender, EventArgs args) => Stop();
     private void Stop()
     {
+        _deadline.Stop();
         if (_frame is null) return;
+        _window.Closed -= Closed;
         CompositionTarget.Rendering -= _frame;
         _frame = null;
+        var pending = _completed;
+        _completed = null;
+        pending?.Invoke();
     }
 }

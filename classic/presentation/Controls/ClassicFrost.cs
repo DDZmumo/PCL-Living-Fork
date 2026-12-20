@@ -40,6 +40,32 @@ public sealed class ClassicFrost : Canvas
         };
         private DispatcherOperation? _pending;
         private Window? _owner;
+        private readonly Dictionary<double, (ImageSource Source, Size Size, DpiScale Dpi, Stretch Stretch, IDisposable Lease)> _jobs = new();
+
+        internal bool Resize(Panel host, double radius, ImageBrush brush) {
+            var size = host.RenderSize;
+            var dpi = VisualTreeHelper.GetDpi(host);
+            if (_jobs.TryGetValue(radius, out var prior)) {
+                if (prior.Size == size && prior.Dpi.Equals(dpi) && prior.Stretch == brush.Stretch &&
+                    ReferenceEquals(brush.ImageSource, prior.Source)) return true;
+                prior.Lease.Dispose();
+                _jobs.Remove(radius);
+            }
+            var lease = GlassBackdropSampling.PrepareResize(host, radius, success => {
+                _jobs.Remove(radius);
+                if (!success) return; // retain the last good blur until the next material change
+                foreach (var frost in new List<ClassicFrost>(this))
+                    if (ReferenceEquals(frost._backdrop, host) && frost._blur.Radius == radius) frost.Sync();
+            });
+            if (lease == null) return false;
+            _jobs.Add(radius, (brush.ImageSource, size, dpi, brush.Stretch, lease));
+            return true;
+        }
+
+        private void CancelResize() {
+            foreach (var job in _jobs.Values) job.Lease.Dispose();
+            _jobs.Clear();
+        }
 
         public void Join(Panel host, ClassicFrost frost)
         {
@@ -57,6 +83,7 @@ public sealed class ClassicFrost : Canvas
             if (Count != 0) return;
             if (_owner != null) _owner.Closed -= OwnerClosed;
             _owner = null;
+            CancelResize();
             foreach (var property in Properties) property.RemoveValueChanged(host, Changed);
             _pending?.Abort();
             _pending = null;
@@ -70,7 +97,8 @@ public sealed class ClassicFrost : Canvas
 
         private void Changed(object? sender, EventArgs args)
         {
-            foreach (var frost in this) frost.Sync();
+            CancelResize();
+            foreach (var frost in new List<ClassicFrost>(this)) frost.Sync();
         }
 
         public void Schedule(Panel host)
@@ -110,12 +138,30 @@ public sealed class ClassicFrost : Canvas
         AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top };
     private ImageBrush? _shared;
     private double _padding;
+    private ImageSource? _wallpaper;
+    private (Size Size, DpiScale Dpi, double Radius, Stretch Stretch) _sampleKey;
     private readonly BitmapCache _cache = new() { RenderAtScale = .5, EnableClearType = false };
     private readonly RectangleGeometry _clip = new();
     private CornerRadius _radius;
     private Panel? _backdrop;
     private ScrollContentPresenter? _viewport;
     private bool _attached;
+
+    internal static readonly DependencyProperty TintSourceProperty = DependencyProperty.Register(
+        "TintSource", typeof(Brush), typeof(ClassicFrost), new PropertyMetadata(null, SyncPolicy));
+    private (Size Size, DpiScale Dpi, CornerRadius Corners, SolidColorBrush? Tint)? _composition;
+    private bool _combined;
+
+    static ClassicFrost() {
+        UiEffects.ObserveCardPolicy(typeof(ClassicFrost), SyncPolicy);
+    }
+
+    private static void SyncPolicy(DependencyObject sender, DependencyPropertyChangedEventArgs args) {
+        if (sender is ClassicFrost { _attached: true } frost) {
+            frost._composition = null;
+            frost.Sync();
+        }
+    }
 
     public ClassicFrost()
     {
@@ -127,9 +173,11 @@ public sealed class ClassicFrost : Canvas
             CacheMode = _cache
         };
         Children.Add(_slice);
-        Loaded += (_, _) => Attach(true);
+        // A collapsed page can stay loaded. Do not leave its cards on LayoutUpdated
+        // or keep their host's raster jobs alive until the whole window is closed.
+        Loaded += (_, _) => Attach(IsVisible);
         Unloaded += (_, _) => Attach(false);
-        IsVisibleChanged += (_, _) => Sync();
+        IsVisibleChanged += (_, _) => Attach(IsLoaded && IsVisible);
     }
 
     /// <summary>The surface's corner radius (the frost is clipped to it).</summary>
@@ -185,6 +233,7 @@ public sealed class ClassicFrost : Canvas
     private Rect SampleBounds()
     {
         var crop = new Rect(RenderSize);
+        if (_combined) return crop; // the shader already clips the pre-blurred plane to its actual bounds
         double padding = _blur.Radius * 1.5;
         crop.Inflate(padding, padding);
         return crop;
@@ -236,9 +285,21 @@ public sealed class ClassicFrost : Canvas
             }
         }
         catch (InvalidOperationException) { Hide(); return; } // not in the same window (yet)
-        if (GlassBackdropSampling.TryWallpaper(backdrop, _blur.Radius, build, out var image, out _padding, out bool pending)) {
+        var brush = backdrop.Background as ImageBrush;
+        var dpi = VisualTreeHelper.GetDpi(backdrop);
+        bool shared = GlassBackdropSampling.TryWallpaper(backdrop, _blur.Radius, build, out var image, out var padding, out bool pending);
+        bool resizing = pending && _shared?.ImageSource != null && brush != null && ReferenceEquals(_wallpaper, brush.ImageSource) &&
+            _sampleKey.Stretch == brush.Stretch && _sampleKey.Radius == _blur.Radius &&
+            (_sampleKey.Size != backdrop.RenderSize || !_sampleKey.Dpi.Equals(dpi)) &&
+            Samples.TryGetValue(backdrop, out var active) && active.Resize(backdrop, _blur.Radius, brush);
+        if (shared || resizing) {
             _shared ??= new ImageBrush { ViewboxUnits = BrushMappingMode.Absolute, Stretch = Stretch.Fill };
-            if (!ReferenceEquals(_shared.ImageSource, image)) _shared.ImageSource = image;
+            if (shared) {
+                _padding = padding;
+                _wallpaper = brush!.ImageSource;
+                _sampleKey = (backdrop.RenderSize, dpi, _blur.Radius, brush.Stretch);
+                if (!ReferenceEquals(_shared.ImageSource, image)) _shared.ImageSource = image;
+            }
             double opacity = backdrop.Opacity * backdrop.Background.Opacity;
             if (_shared.Opacity != opacity) _shared.Opacity = opacity;
             if (!ReferenceEquals(_slice.Background, _shared)) {
@@ -248,6 +309,7 @@ public sealed class ClassicFrost : Canvas
                 _slice.Background = _shared;
             }
         } else {
+            _wallpaper = null;
             if (pending && Samples.TryGetValue(backdrop, out var group)) group.Schedule(backdrop);
             if (_shared?.ImageSource != null) _shared.ImageSource = null;
             if (!ReferenceEquals(_slice.Background, _brush)) {
@@ -256,6 +318,16 @@ public sealed class ClassicFrost : Canvas
                 _slice.CacheMode = _cache;
             }
             if (!ReferenceEquals(_brush.Visual, backdrop)) _brush.Visual = backdrop;
+        }
+        if (UiEffects.Available) {
+            var tint = !IsSidebar && (shared || resizing) && UiEffects.GetBackend(this) == 1 &&
+                GetValue(TintSourceProperty) is SolidColorBrush { IsFrozen: true } color ? color : null;
+            var key = (RenderSize, dpi, _radius, tint);
+            if (!_composition.HasValue || !_composition.Value.Equals(key)) {
+                _composition = key;
+                _combined = UiEffects.UpdateCardPlane(this, tint, CardTintOpacity, _radius);
+                Clip = _combined ? null : _clip;
+            }
         }
         Rect crop = SampleBounds();
         if (!UpdateViewbox(VisualTreeHelper.GetParent(backdrop) as Visual ?? backdrop, crop)) return;
@@ -269,11 +341,18 @@ public sealed class ClassicFrost : Canvas
             SetResourceReference(BackgroundProperty, "ColorBrushBackground");
             _slice.Visibility = Visibility.Visible;
         }
-        SetTintOpacity(IsSidebar ? SidebarTintOpacity : CardTintOpacity);
+        SetTintOpacity(_combined ? 0 : IsSidebar ? SidebarTintOpacity : CardTintOpacity);
     }
 
     private void Hide()
     {
+        _wallpaper = null;
+        _composition = null;
+        if (_combined) {
+            UiEffects.UpdateCardPlane(this, null, 0, _radius);
+            Clip = _clip;
+            _combined = false;
+        }
         if (_shared?.ImageSource != null) _shared.ImageSource = null;
         if (_brush.Visual is not null) _brush.Visual = null;
         if (_slice.Visibility != Visibility.Collapsed) {

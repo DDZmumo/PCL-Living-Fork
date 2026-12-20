@@ -50,7 +50,7 @@ public sealed partial class SchematicViewer3D
 
     private void RequestVoxelFrame()
     {
-        if (!_useVoxelView || !IsLoaded || _voxelScene is null || _sceneTransform is null ||
+        if (_suspended || !_useVoxelView || !IsLoaded || _voxelScene is null || _sceneTransform is null ||
             ActualWidth < 1 || ActualHeight < 1) return;
         var inverse = _sceneTransform.Value;
         if (!inverse.HasInverse) return;

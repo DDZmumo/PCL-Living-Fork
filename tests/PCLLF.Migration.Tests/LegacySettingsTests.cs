@@ -37,7 +37,7 @@ internal static class LegacySettingsTests {
         Equal(false, fixture.Entries["UiHiddenFunctionHidden"].DefaultValue);
         Equal(false, fixture.Entries["LaunchShowLog"].DefaultValue);
         Equal(false, fixture.Entries["LaunchFastPrepare"].DefaultValue);
-        Equal(false, fixture.Entries["LaunchGameSleep"].DefaultValue);
+        Equal(false, fixture.Entries.ContainsKey("LaunchGameSleep"));
         Equal(false, fixture.Entries["LaunchTiming"].DefaultValue);
         Equal(false, fixture.Entries["LaunchLogWrap"].DefaultValue);
         Equal(true, fixture.Entries["LaunchLogAutoScroll"].DefaultValue);
@@ -47,6 +47,9 @@ internal static class LegacySettingsTests {
         }
         Equal("wallpaper", fixture.Entries["UiMusicVisualizerColor"].DefaultValue);
         Equal(false, fixture.Entries["UiPreviewForceCpu"].DefaultValue);
+        Equal(0, fixture.Entries["UiEffectsBackend"].DefaultValue);
+        Equal(LegacySettingSource.Normal, fixture.Entries["UiEffectsBackend"].Source);
+        Equal(false, ShellScopedSettings.IsScoped("UiEffectsBackend"));
         Equal(LegacySettingSource.Normal, fixture.Entries["UiPreviewForceCpu"].Source);
         Equal(false, ShellScopedSettings.IsScoped("UiPreviewForceCpu"));
         Equal(false, fixture.Entries["UiPerformanceMode"].DefaultValue);

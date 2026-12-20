@@ -100,6 +100,10 @@ public static class GlassMaterial {
         if (args.Property == WallpaperSourceProperty && args.NewValue is ImageSource source &&
             ReferenceEquals(args.OldValue, source) && WallpaperBlurCache.IsVideoFrame(source)) return;
         if (element is not GlassSurface surface) return;
+        if (args.Property == OpacityMultiplierProperty) {
+            surface.InvalidateMaterialPaint(includeBackdrop: false);
+            return;
+        }
         if (args.Property == MinimumBackdropOpacityProperty) {
             surface.InvalidateMaterialPaint(includeBackdrop: false);
             return;

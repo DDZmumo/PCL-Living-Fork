@@ -3,6 +3,7 @@
 // This Source Code Form is subject to the terms of the Mozilla Public
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
+#nullable enable annotations
 using System;
 using System.IO;
 using System.Linq;
@@ -51,6 +52,8 @@ internal static class GlassVideoWallpaper
             _viewportPixels = viewportPixels;
             _synchronized = new VideoWallpaperPlayback(path, Application.Current.Dispatcher, _paused,
                 OnSynchronizedPlaybackFailed, viewportPixels);
+            _highContrast = SystemParameters.HighContrast;
+            _synchronized.SetFrostNeeded(!_highContrast && !_frozen);
             _synchronized.FirstFramePresented += OnFirstFramePresented;
             Brush ??= new ImageBrush(_synchronized.Source);
             WatchFirstFrame();
@@ -58,10 +61,25 @@ internal static class GlassVideoWallpaper
         return Brush;
     }
 
-    internal static void SetFrostViewport(double width, double height, bool stretch, double blur) {
-        _synchronized?.SetFrostViewport(width, height, stretch, blur);
-        _mediaFrost?.SetViewport(width, height, stretch, blur);
+    private static bool _highContrast;
+    private static (double Width, double Height, bool Stretch, double Blur) _lastViewport;
+    internal static void RefreshEffectPolicy() {
+        var view = _lastViewport;
+        _mediaFrost?.SetViewport(view.Width, view.Height, view.Stretch, view.Blur, ModMain.FrmMain);
     }
+
+    internal static void SetFrostViewport(double width, double height, bool stretch, double blur) {
+        _lastViewport = (width, height, stretch, blur);
+        _synchronized?.SetFrostViewport(width, height, stretch, blur);
+        // Refreshing the viewport must not reset the consumer's demand on every layout tick.
+        if (_highContrast != SystemParameters.HighContrast) {
+            _highContrast = SystemParameters.HighContrast;
+            _synchronized?.SetFrostNeeded(!_highContrast && !_frozen);
+        }
+        _mediaFrost?.SetViewport(width, height, stretch, blur, ModMain.FrmMain);
+    }
+
+    internal static void AttachFrostHost(System.Windows.Controls.Image? image) => _mediaFrost?.Attach(image);
 
     internal static void SetNavigationActive(bool active) => _synchronized?.SetNavigationActive(active);
 
@@ -76,7 +94,9 @@ internal static class GlassVideoWallpaper
         }
         if (_player is { } temporary) {
             _player = null;
+            _mediaFrost?.Dispose();
             _mediaFrost = null;
+            _lastViewport = default;
             Brush.ImageSource = playback.Source;
             ModMain.FrmMain?.RefreshGlassShell();
             temporary.Close();
@@ -91,13 +111,13 @@ internal static class GlassVideoWallpaper
         _synchronized = null;
         playback.FirstFramePresented -= OnFirstFramePresented;
         playback.Dispose();
-        Logger.Info(error, "视频壁纸改用兼容播放器");
+        UiEffectDiagnostics.Report(UiEffectFailure.Reader, error);
         if (_player is not null) return;
         try {
             _still = false;
             Brush.ImageSource = StartMediaPlayer(path);
             ModMain.FrmMain?.RefreshGlassShell();
-        } catch (Exception fallbackError) { Logger.Warn(fallbackError, "播放视频背景失败"); }
+        } catch (Exception fallbackError) { UiEffectDiagnostics.Report(UiEffectFailure.Player, fallbackError); }
     }
 
     private static void WatchFirstFrame() {
@@ -113,7 +133,7 @@ internal static class GlassVideoWallpaper
             try {
                 Brush.ImageSource = StartMediaPlayer(path);
                 ModMain.FrmMain?.RefreshGlassShell();
-            } catch (Exception error) { Logger.Warn(error, "临时显示视频壁纸失败"); }
+            } catch (Exception error) { UiEffectDiagnostics.Report(UiEffectFailure.FirstFrame, error); }
         };
         watch.Start();
     }
@@ -133,16 +153,18 @@ internal static class GlassVideoWallpaper
                 int w = player.NaturalVideoWidth, h = player.NaturalVideoHeight;
                 double scale = Math.Min(1d, Math.Min(1920d / Math.Max(w, h), 1080d / Math.Min(w, h)));
                 drawing.Rect = new Rect(0, 0, w * scale, h * scale);
+                if (ReferenceEquals(player, _player)) RefreshEffectPolicy();
             }
             if (_frozen) WatchFreeze();
         };
         player.MediaEnded += (_, _) => { if (ReferenceEquals(player, _player)) { player.Position = TimeSpan.Zero; if (!_paused) player.Play(); } };
-        player.MediaFailed += (_, args) => Logger.Warn(args.ErrorException, "播放视频背景失败：" + path);
+        player.MediaFailed += (_, args) => UiEffectDiagnostics.Report(UiEffectFailure.Player, args.ErrorException);
         player.Open(new Uri(Path.GetFullPath(path)));
         if (!_paused) player.Play();
         _player = player;
         var source = new DrawingImage(drawing);
         _mediaFrost = new LiveVideoFrost(source);
+        _mediaFrost.Pause(_paused);
         return source;
     }
 
@@ -157,9 +179,11 @@ internal static class GlassVideoWallpaper
         if (_synchronized is not null) _synchronized.FirstFramePresented -= OnFirstFramePresented;
         _synchronized?.Dispose();
         _synchronized = null;
+        _mediaFrost?.Dispose();
         _player?.Close();
         _player = null;
         _mediaFrost = null;
+        _lastViewport = default;
         _requestedSynchronized = _still = false;
         _path = null;
         Brush = null;
@@ -183,6 +207,7 @@ internal static class GlassVideoWallpaper
     {
         if (_frozen == frozen) return;
         _frozen = frozen;
+        _synchronized?.SetFrostNeeded(!SystemParameters.HighContrast && !frozen);
         if (frozen) WatchFreeze(); else StopFreezeWatch();
         if (!frozen && _still && _path is { } path) {
             _requestedSynchronized = false;
@@ -234,6 +259,7 @@ internal static class GlassVideoWallpaper
         if (_paused == paused) return;
         _paused = paused;
         _synchronized?.SetPaused(paused);
+        _mediaFrost?.Pause(paused);
         WatchFirstFrame();
         if (_player is null) return;
         if (paused) _player.Pause(); else _player.Play();

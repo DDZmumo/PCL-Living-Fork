@@ -152,8 +152,14 @@ internal sealed partial class MinecraftLaunchLogWindow
         // The sidebar colour, its strength, the panel density and the wallpaper's brightness change the launcher's
         // palette without a theme change: follow it while the window is up (each pass is a cheap comparison).
         var themeSync = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(700) };
-        themeSync.Tick += (_, _) => { if (WindowState != WindowState.Minimized) SyncGlassTheme(root, force: false); };
-        Loaded += (_, _) => themeSync.Start();
+        themeSync.Tick += (_, _) => SyncGlassTheme(root, force: false);
+        void UpdateThemeClock() {
+            if (!IsLoaded || !IsVisible || WindowState == WindowState.Minimized) themeSync.Stop();
+            else { SyncGlassTheme(root, force: false); themeSync.Start(); }
+        }
+        Loaded += (_, _) => UpdateThemeClock();
+        IsVisibleChanged += (_, _) => UpdateThemeClock();
+        StateChanged += (_, _) => UpdateThemeClock();
         Closed += (_, _) => themeSync.Stop();
         ApplyGlassPalette(root);
         return root;

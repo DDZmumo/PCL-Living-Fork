@@ -272,6 +272,7 @@ internal sealed class GlassSkinViewer : Grid
         MouseLeftButtonUp += (_, _) => { if (!IsMouseCaptured) return; ReleaseMouseCapture(); _dragStart = null; };
         Loaded += (_, _) => SetAnimating(IsVisible);
         IsVisibleChanged += (_, _) => SetAnimating(IsVisible);
+        PCLLF.Wpf.Motion.WindowActivity.Watch(this, paused => SetAnimating(!paused && IsVisible));
         Unloaded += (_, _) => SetAnimating(false);
     }
 
@@ -363,7 +364,8 @@ internal sealed class GlassSkinViewer : Grid
 
     private void SetAnimating(bool on)
     {
-        on = on && IsLoaded && _visual.Content is not null && MotionPreferences.AllowsAnimation;
+        on = on && IsLoaded && _visual.Content is not null && MotionPreferences.AllowsAnimation &&
+            !PCLLF.Wpf.Motion.WindowActivity.Sleeping(this);
         if (on == _animating) return;
         _animating = on;
         if (on) { _clock.Start(); CompositionTarget.Rendering += OnFrame; }

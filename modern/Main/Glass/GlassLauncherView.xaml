@@ -402,6 +402,7 @@
                         </Grid>
                         <!-- The rail toggle stays at the foot of the rail, above the separate account card. -->
                         <Button x:Name="RailToggleButton" Grid.Row="2" Panel.ZIndex="2" Style="{StaticResource GlassNavButton}" Height="40" Padding="0" Margin="8,0,8,4" VerticalAlignment="Bottom" HorizontalContentAlignment="Stretch" Click="RailToggleButton_Click" ToolTip="展开导航栏" AutomationProperties.Name="展开导航栏">
+                            <Button.RenderTransform><TranslateTransform x:Name="RailToggleShift" /></Button.RenderTransform>
                             <Grid x:Name="RailToggleContent">
                                 <Viewbox x:Name="RailToggleGlyph" Width="18" Height="18" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="14,0,0,0" RenderTransformOrigin="0.5,0.5">
                                     <Viewbox.RenderTransform>
@@ -424,7 +425,9 @@
                 <!-- The account is its own surface under the rail, as wide as the rail and separated from it by a gap.
                      Collapsed it is a small frosted square with the avatar; expanded it opens into a card with the avatar, the
                      name and how the player signed in, over the glass or over a custom picture that covers the whole card. -->
-                <glass:GlassSurface x:Name="AccountCardSurface" Grid.Column="0" Width="64" Height="64" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="12"
+                <Grid x:Name="AccountRevealHost" Grid.Column="0" HorizontalAlignment="Right" VerticalAlignment="Bottom">
+                    <Grid.RenderTransform><TranslateTransform x:Name="AccountRevealOffset" /></Grid.RenderTransform>
+                <glass:GlassSurface x:Name="AccountCardSurface" Width="64" Height="64" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="12"
                                     Background="{DynamicResource GlassChromeBrush}" BorderBrush="{DynamicResource GlassOutlineBrush}" BorderThickness="1" BlurRadius="0" TintOpacity="0.48" HighlightOpacity="0"
                                     PaintsWallpaper="False" IsBackdropSurface="True" MouseLeftButtonDown="Chrome_MouseLeftButtonDown">
                     <!-- Right-click the open card to pick or clear the picture bound to the account in use. -->
@@ -473,6 +476,7 @@
                         </Grid>
                     </Border>
                 </glass:GlassSurface>
+                </Grid>
                 <Grid x:Name="BodyPresentation" Grid.Column="2">
                 <Border x:Name="BodyFrame" CornerRadius="12" Background="Transparent" BorderBrush="{DynamicResource GlassOutlineBrush}" BorderThickness="1">
                     <Grid x:Name="BodyContentRoot" Background="Transparent" MouseLeftButtonDown="AccountWorkspace_MouseLeftButtonDown">

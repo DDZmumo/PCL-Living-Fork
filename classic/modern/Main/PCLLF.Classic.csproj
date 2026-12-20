@@ -71,7 +71,11 @@
     <Compile Include="Glass/GlassAccountPanel.cs" />
     <Compile Include="Glass/GlassAccountWorkspace.cs" />
     <Compile Include="Glass/GlassActionMenu.cs" />
+    <Compile Include="../../../modern/Main/Glass/WindowFigure.cs" Link="Glass/WindowFigure.cs" />
+    <Compile Include="../../../modern/Main/Glass/WindowMotion.cs" Link="Glass/WindowMotion.cs" />
+    <Compile Include="../../../modern/Main/Glass/DecorationClock.cs" Link="Glass/DecorationClock.cs" />
     <Compile Include="Glass/GlassAudioVisualizer.cs" />
+    <Compile Include="../../../modern/Main/Glass/GlassAudioVisualizer.Frame.cs" Link="Glass/GlassAudioVisualizer.Frame.cs" />
     <Compile Include="Glass/GlassClientUiPolicy.cs" />
     <Compile Include="Glass/GlassCommandChrome.cs" />
     <Compile Include="Glass/GlassContextNavigation.cs" />
@@ -434,6 +438,8 @@
     </Compile>
     <Compile Include="Pages/PageSetup/ClassicJavaViews.cs" />
     <Compile Include="Pages/PageSetup/PageSetupJava.cs" />
+    <Compile Include="../../../modern/Main/Application/LauncherExperiments.cs" Link="Application/LauncherExperiments.cs" />
+    <Compile Include="Pages/PageSetup/PageSetupExperiments.xaml.cs" />
     <Compile Include="Pages/PageSetup/PageSetupSystem.xaml.cs" />
     <Compile Include="Pages/PageSetup/PageSetupSystem.BackupStorage.cs" />
     <Compile Include="Pages/PageSetup/PageSetupUpdate.xaml.cs" />
@@ -474,6 +480,7 @@
     <Compile Include="Controls/MySlider.xaml.cs" />
     <Compile Include="Controls/MyRadioButton.xaml.cs" />
     <Compile Include="FormMain.xaml.cs" />
+    <Compile Include="../../../modern/Main/Application/LauncherBackground.cs" Link="Application/LauncherBackground.cs" />
     <Compile Include="../../../modern/Main/Modules/Base/ModAnimation.cs">
       <Link>Modules/Base/ModAnimation.cs</Link>
     </Compile>
@@ -675,6 +682,9 @@
     </Page>
     <Page Include="Pages/PageSetup/PageSetupLaunch.xaml">
       <Link>Pages/PageSetup/PageSetupLaunch.xaml</Link>
+    </Page>
+    <Page Include="Pages/PageSetup/PageSetupExperiments.xaml">
+      <Link>Pages/PageSetup/PageSetupExperiments.xaml</Link>
     </Page>
     <Page Include="Pages/PageSetup/PageSetupSystem.xaml">
       <Link>Pages/PageSetup/PageSetupSystem.xaml</Link>

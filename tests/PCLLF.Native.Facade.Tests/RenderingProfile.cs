@@ -1,0 +1,200 @@
+// SPDX-License-Identifier: MPL-2.0
+using System.Diagnostics;
+using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using PCL;
+using PCLLF.Wpf.Glass;
+using PCLLF.Wpf.Motion;
+
+namespace PCLLF.Native.Facade.Tests;
+
+// Opt-in, local-only stress run. PDH is sampled at phase boundaries; no idle sampling loop.
+internal static class RenderingProfile {
+    [DllImport("kernel32.dll")] private static extern nint GetCurrentThread();
+    [DllImport("kernel32.dll")] private static extern bool GetThreadTimes(nint handle, out long created,
+        out long exited, out long kernel, out long user);
+    private static long ThreadTime() => GetThreadTimes(GetCurrentThread(), out _, out _, out long k, out long u) ? k+u : 0;
+    private sealed class Counts : Decorator {
+        internal int Measured, Arranged;
+        protected override Size MeasureOverride(Size size) { Measured++; return base.MeasureOverride(size); }
+        protected override Size ArrangeOverride(Size size) { Arranged++; return base.ArrangeOverride(size); }
+    }
+
+    private sealed class Counters : IDisposable {
+        [DllImport("pdh.dll")] private static extern uint PdhOpenQueryW(nint source, nint user, out nint query);
+        [DllImport("pdh.dll", CharSet = CharSet.Unicode)] private static extern uint PdhAddEnglishCounterW(
+            nint query, string path, nint user, out nint counter);
+        [DllImport("pdh.dll")] private static extern uint PdhCollectQueryData(nint query);
+        [DllImport("pdh.dll")] private static extern uint PdhGetRawCounterArrayW(nint counter, ref uint length,
+            ref uint count, nint data);
+        [DllImport("pdh.dll")] private static extern uint PdhCloseQuery(nint query);
+        // PDH_RAW_COUNTER_ITEM_W, native x64 alignment including padding before FirstValue.
+        [StructLayout(LayoutKind.Sequential)]
+        private struct Counter {
+            public nint Name;
+            public uint Status, LowTime, HighTime;
+            public long Value, Second;
+            public uint Samples;
+        }
+        private readonly nint _query;
+        private readonly (nint Counter, string Kind)[] _metrics;
+        private readonly string _self = $"pid_{Environment.ProcessId}_";
+        private readonly HashSet<string> _desktop = [];
+        internal Counters() {
+            if (PdhOpenQueryW(0,0,out _query) != 0) return;
+            using var self = Process.GetCurrentProcess();
+            foreach (var compositor in Process.GetProcessesByName("dwm")) {
+                using (compositor) if (compositor.SessionId == self.SessionId) _desktop.Add($"pid_{compositor.Id}_");
+            }
+            _metrics = new[] {
+                Add(@"\GPU Engine(*)\Running Time", "busy"),
+                Add(@"\GPU Process Memory(*)\Dedicated Usage", "dedicated"),
+                Add(@"\GPU Process Memory(*)\Shared Usage", "shared")
+            };
+        }
+        private (nint, string) Add(string path, string kind) =>
+            PdhAddEnglishCounterW(_query, path, 0, out nint counter) == 0 ? (counter, kind) : (0, kind);
+        internal Dictionary<string,long> Sample() {
+            var values = new Dictionary<string,long>();
+            if (_query == 0 || _metrics == null || PdhCollectQueryData(_query) != 0) return values;
+            foreach (var (counter, kind) in _metrics) {
+                if (counter == 0) continue;
+                uint bytes = 0, count = 0;
+                PdhGetRawCounterArrayW(counter, ref bytes, ref count, 0);
+                if (bytes is 0 or > 16777216) continue;
+                var pointer = Marshal.AllocHGlobal((int)bytes);
+                try {
+                    if (PdhGetRawCounterArrayW(counter, ref bytes, ref count, pointer) != 0) continue;
+                    int size = Marshal.SizeOf<Counter>();
+                    if ((long)count*size > bytes) continue;
+                    for (int i = 0; i < count; ++i) {
+                        var entry = Marshal.PtrToStructure<Counter>(pointer + i*size);
+                        if (entry.Status > 1 || entry.Name == 0) continue;
+                        string name = Marshal.PtrToStringUni(entry.Name)!.ToLowerInvariant();
+                        var id = name.IndexOf("_luid_", StringComparison.Ordinal);
+                        if (id < 1) continue;
+                        string prefix = name[..(id+1)];
+                        if (prefix != _self && !_desktop.Contains(prefix)) continue;
+                        values[$"{(prefix == _self ? "app" : "dwm")},{kind},{name[(id+1)..]}"] = entry.Value;
+                    }
+                } finally { Marshal.FreeHGlobal(pointer); }
+            }
+            return values;
+        }
+        public void Dispose() { if (_query != 0) PdhCloseQuery(_query); }
+    }
+
+    internal static void Run(Window window, Grid root, BitmapSource picture) {
+        string mode = Environment.GetEnvironmentVariable("PCLLF_PROFILE_MODE") ?? "C";
+        bool quick = Environment.GetEnvironmentVariable("PCLLF_PROFILE_SHORT") == "1";
+        using var process = Process.GetCurrentProcess();
+        using var counters = new Counters();
+        bool suppressed = MotionPreferences.Suppressed;
+        bool oldPerf = GlassPerformance.Enabled;
+        using var view = new GlassLauncherView();
+        var page = new StackPanel();
+        for (int i = 0; i < 50; ++i) {
+            page.Children.Add(new GlassSurface { Height = 78, Margin = new Thickness(0, 4, 0, 4),
+                BorderThickness = new Thickness(1), BorderBrush = Brushes.LightSlateGray, Background = Brushes.White,
+                TintOpacity = .4, BlurRadius = 24, CornerRadius = new CornerRadius(11),
+                Child = new TextBlock { Text = "Local scenario " + i, Foreground = Brushes.Black, Margin = new Thickness(18) } });
+        }
+        var scroll = new ScrollViewer { Content = page, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        var second = new GlassSurface { Background = Brushes.WhiteSmoke, TintOpacity = .45, Child = new TextBlock { Text = "Second view" } };
+        var layout = new Counts { Child = view };
+        var cache = typeof(GlassMaterial).Assembly.GetType("PCLLF.Wpf.Glass.WallpaperBlurCache", true)!;
+        long Builds() => (long)Native.Property(cache, "BuildCount").GetValue(null)!;
+        try {
+            MotionPreferences.Suppressed = GlassPerformance.Enabled = mode == "D";
+            view.SetPerformanceMode(mode == "D");
+            UiEffects.SetBackend(window, mode switch { "C" => 1, "B" => 2, _ => 0 });
+            view.SetState(GlassShellChecks.State(picture, reduceMotion: mode == "D", home: false, pageTitle: "Profile"));
+            view.SetSidebar([new GlassSidebarItem { Label = "UI", IsSelected = true }]);
+            view.SetPageContent(scroll);
+            view.SetWallpaper(picture);
+            view.SetRailExpansionAvailable(true);
+            view.SetLeftExpansionAllowance(110);
+            root.Children.Add(layout);
+            window.UpdateLayout();
+            Wait(quick ? 1500 : 10000);
+            int shaders = GlassFeedbackChecks.Visuals(root).OfType<UIElement>().Count(v => v.Effect?.GetType().Name == "GlassCompositeEffect");
+            Console.WriteLine($"PROFILE {mode} pid={Environment.ProcessId} planes={shaders} backend={UiEffects.GetBackend(window)} " +
+                $"DPI={VisualTreeHelper.GetDpi(view).PixelsPerInchX} viewport={view.RenderSize} items={page.Children.Count} extent={scroll.ScrollableHeight:F1}");
+            Native.Check(scroll.ScrollableHeight > 200 && view.IsLoaded && (mode != "C" || !UiEffects.CanUseShader(window) || shaders > 0),
+                "Invalid profile fixture.");
+            Phase("idle", quick ? 1800 : 60000, 0, null);
+            Phase("rail", quick ? 2200 : 32000, 500, (step, _) => view.SetRailExpanded(step % 2 == 0));
+            view.SetRailExpanded(false, immediate: true);
+            Phase("scroll", quick ? 2000 : 30000, 16, (_, t) =>
+                scroll.ScrollToVerticalOffset(scroll.ScrollableHeight * (.5 - .5 * Math.Cos(t * Math.PI / 2))));
+            Phase("pages", quick ? 2400 : 30000, 500, (step, _) => view.SetPageContent(step % 2 == 0 ? second : scroll));
+            window.WindowState = WindowState.Minimized;
+            VisualAssetChecks.Drain();
+            Phase("minimized", quick ? 1000 : 10000, 0, null);
+        } finally {
+            root.Children.Clear();
+            layout.Child = null;
+            MotionPreferences.Suppressed = suppressed;
+            GlassPerformance.Enabled = oldPerf;
+            UiEffects.SetBackend(window, 0);
+        }
+
+        void Phase(string name, int length, int period, Action<int, double>? change) {
+            VisualAssetChecks.Drain();
+            var frames = new List<double>(length / 3 + 1);
+            var pdh = counters.Sample();
+            var startCpu = process.TotalProcessorTime;
+            long ui = ThreadTime(), allocated = GC.GetAllocatedBytesForCurrentThread(), builds = Builds();
+            var pauses = GC.GetTotalPauseDuration();
+            int measures = layout.Measured, arrangements = layout.Arranged;
+            var watch = Stopwatch.StartNew();
+            int actions = 0;
+            var timer = new DispatcherTimer(DispatcherPriority.Input, window.Dispatcher);
+            void Frame(object? _, EventArgs args) => frames.Add(watch.Elapsed.TotalMilliseconds);
+            if (change != null) {
+                timer.Interval = TimeSpan.FromMilliseconds(period);
+                timer.Tick += (_, _) => {
+                    change(actions++, watch.Elapsed.TotalSeconds);
+                    if (name == "rail" && actions == 60) timer.Stop();
+                };
+                CompositionTarget.Rendering += Frame;
+                timer.Start();
+            }
+            try { Wait(length); }
+            finally { timer.Stop(); if (change != null) CompositionTarget.Rendering -= Frame; }
+            double elapsed = watch.Elapsed.TotalMilliseconds;
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - allocated;
+            double uiMs = (ThreadTime()-ui)/10000d, cpu = (process.TotalProcessorTime - startCpu).TotalMilliseconds;
+            double gc = (GC.GetTotalPauseDuration() - pauses).TotalMilliseconds;
+            process.Refresh();
+            var end = counters.Sample();
+            var intervals = frames.Zip(frames.Skip(1), (a,b) => b-a).Order().ToArray();
+            double Q(double quantile) => intervals.Length > 0 ? intervals[(int)((intervals.Length-1)*quantile)] : 0;
+            var rebuilt = Builds()-builds;
+            Console.WriteLine(FormattableString.Invariant($"STRESS,{mode},{name},{elapsed:F3},{cpu:F3},{uiMs:F3},{bytes},{gc:F3},{process.WorkingSet64},{process.PrivateMemorySize64},{process.HandleCount},{actions},{frames.Count},{Q(.5):F3},{Q(.95):F3},{Q(.99):F3},{Q(1):F3},{rebuilt},{layout.Measured-measures},{layout.Arranged-arrangements}"));
+            foreach (var (key,value) in end) {
+                if (!pdh.TryGetValue(key, out var old)) continue;
+                var metric = key.Contains(",busy,") ? value - old : value;
+                if (metric >= 0) Console.WriteLine($"ENGINE,{mode},{name},{key},{metric}");
+            }
+            if (frames.Count > 0)
+                Console.WriteLine($"TICKS,{mode},{name}," + string.Join(',',frames.Select(t => t.ToString("F3", CultureInfo.InvariantCulture))));
+            if (name is "idle" or "minimized") Native.Check(rebuilt == 0 && !DecorationClock.Active, "Idle redraws.");
+            if (name == "rail" && !quick) Native.Check(actions == 60, "Did not finish 30 pairs of rail transitions.");
+            if (change != null) Native.Check(actions > 0 && frames.Count > 0, "No interactive frames recorded.");
+        }
+    }
+    private static void Wait(int milliseconds) {
+        var frame = new DispatcherFrame();
+        var timer = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromMilliseconds(milliseconds) };
+        timer.Tick += (_, _) => frame.Continue = false;
+        timer.Start();
+        try { Dispatcher.PushFrame(frame); }
+        finally { timer.Stop(); }
+    }
+}

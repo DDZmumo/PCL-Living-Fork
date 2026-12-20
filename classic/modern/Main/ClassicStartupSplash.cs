@@ -32,12 +32,11 @@ namespace PCL;
 /// </summary>
 internal sealed class ClassicStartupSplash
 {
-    private const double MinSeconds = 2.2, MaxSeconds = 10, FillSeconds = 1.6, FillDelay = .45, FrameCap = 1 / 40d;
+    private const double MinSeconds = 2.2, MaxSeconds = 10, FillSeconds = 1.6, FillDelay = .45;
     private const double RevealSpread = .6, RevealGrow = .46;
     // The fireworks burst first; the poster starts opening this much later.
     private const double BurstLead = .3;
-    private static readonly Typeface PosterTypeface = new(new FontFamily("Segoe UI Variable Display, Bahnschrift, Segoe UI"),
-        FontStyles.Normal, FontWeights.Bold, FontStretches.SemiCondensed);
+
     private static readonly FontFamily TextFont = new("Segoe UI Variable Display, Microsoft YaHei UI, Segoe UI");
 
     private readonly FormMain _window;
@@ -45,6 +44,8 @@ internal sealed class ClassicStartupSplash
     private readonly bool _dark;
     private readonly Random _random = new();
     private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private readonly WindowMotion _deadline = new();
+    private readonly Func<(bool Folders, bool Selection, bool Workspace)> _readiness;
 
     private readonly Grid _root = new() { ClipToBounds = true };
     private readonly Path _waterBack = new() { IsHitTestVisible = false }, _waterFront = new() { IsHitTestVisible = false };
@@ -97,7 +98,9 @@ internal sealed class ClassicStartupSplash
     private string _posterText = "", _stageText = "";
     private int _lastWhole = -1;
     private List<Cell>? _cells;
-    private bool _finished;
+    private bool _finished, _painted;
+    private WindowMotion.Figure _progressFigure;
+    private DecorationCadence _decoration;
 
     // One layer of the water's bubbly surface: bubble sizes and motions, repeating along the surface.
     private sealed class Surface
@@ -111,7 +114,7 @@ internal sealed class ClassicStartupSplash
     /// <summary>Puts the splash over a classic window opened at startup (not for a shell switch).</summary>
     internal static void Attach(FormMain window)
     {
-        if (!SystemParameters.ClientAreaAnimation ||
+        if (!PCLLF.Wpf.Motion.MotionPreferences.AllowsStartupAnimation ||
             string.Equals(Environment.GetEnvironmentVariable("CI"), "true", StringComparison.OrdinalIgnoreCase)) return;
         // The release notes and the latest release load meanwhile; their dialogs wait until the splash has gone.
         GlassStartupPreload.Begin();
@@ -122,9 +125,11 @@ internal sealed class ClassicStartupSplash
         }
     }
 
-    private ClassicStartupSplash(FormMain window)
+    internal ClassicStartupSplash(FormMain window, Func<(bool Folders, bool Selection, bool Workspace)>? readiness = null)
     {
+        WindowMotion.Mark("start-request");
         _window = window;
+        _readiness = readiness ?? Readiness;
         _dark = Settings.Get<int>("UiLauncherColorMode") == 1;
         _ink = _dark ? Color.FromRgb(246, 246, 248) : Color.FromRgb(20, 20, 24);
         Brush ink = Frozen(new SolidColorBrush(_ink));
@@ -196,8 +201,12 @@ internal sealed class ClassicStartupSplash
         window.PanForm.Children.Insert(below < 0 ? window.PanForm.Children.Count : below, _root);
         _root.MouseLeftButtonDown += (_, args) => { if (_exitAt < 0 && args.ButtonState == System.Windows.Input.MouseButtonState.Pressed) try { _window.DragMove(); } catch (InvalidOperationException) { } };
         _root.SizeChanged += (_, _) => _fit.ScaleX = _fit.ScaleY = Math.Clamp(_root.ActualHeight / 720, .72, 1.35);
-        window.Closed += (_, _) => { if (!_finished) GlassStartupPreload.Cancel(); Finish(); };
+        window.Closed += OnClosed;
         CompositionTarget.Rendering += OnFrame;
+        _deadline.Arm(window.Dispatcher, MaxSeconds + 5, () => {
+            WindowMotion.Mark("start-timeout", _shown);
+            Finish();
+        }, () => Finish());
     }
 
     private static Brush Frozen(Brush brush) { brush.Freeze(); return brush; }
@@ -207,31 +216,56 @@ internal sealed class ClassicStartupSplash
     private void OnFrame(object? sender, EventArgs args)
     {
         if (_finished) return;
-        // Splash time counts rendered frames (each at most 1/40 s), so a heavy first frame does not skip the intro.
+        long started = WindowMotion.Begin();
+        try { DrawFrame(); }
+        catch (Exception error) when (error is InvalidOperationException or ArgumentException or NotSupportedException or
+            OutOfMemoryException or System.Runtime.InteropServices.ExternalException) {
+            Finish();
+            Logger.Warn(error, "已恢复经典界面启动画面", LogBehavior.None);
+        } finally { WindowMotion.Mark("start-frame", _shown, started); }
+    }
+
+    private void DrawFrame() {
         double now = _clock.Elapsed.TotalSeconds;
-        double step = double.IsNaN(_lastFrame) ? 0 : Math.Min(now - _lastFrame, FrameCap);
-        _lastFrame = now;
+        double step = WindowMotion.Step(now, ref _lastFrame);
         _time += step;
         double width = _root.ActualWidth, height = _root.ActualHeight;
         if (width <= 0 || height <= 0) return;
 
+        if (!_painted) { _painted = true; WindowMotion.Mark("start-visible"); }
         if (_exitAt < 0) UpdateLoading(now);
         double exit = _exitAt < 0 ? 0 : _time - _exitAt;
-        UpdateWater(step, width, height, exit);
-        UpdateFireworks(step, width, height);
+        // Water/particles are independent of the logo transform and bubble reveal. Limit only
+        // this decorative geometry; the handoff still runs on the original frame clock.
+        if (_decoration.Take(TimeSpan.FromSeconds(_time), 60, out double decorationStep)) {
+            long water = WindowMotion.Begin();
+            UpdateWater(decorationStep, width, height, exit);
+            WindowMotion.Mark("water", _shown, water);
+            long fireworks = WindowMotion.Begin();
+            UpdateFireworks(decorationStep, width, height);
+            WindowMotion.Mark("fireworks", _shown, fireworks);
+        }
         UpdateContent(exit);
-        if (_exitAt >= 0 && !UpdateReveal(width, height, exit)) Finish();
+        if (_exitAt >= 0) {
+            long start = WindowMotion.Begin();
+            bool revealing = UpdateReveal(width, height, exit);
+            WindowMotion.Mark("bubbles", exit, start);
+            if (!revealing) Finish();
+        }
     }
 
     // The workbench's loading flow: what is ready, the stage text and the figure, and when to leave.
-    private void UpdateLoading(double now)
-    {
+    private (bool, bool, bool) Readiness() {
         bool folders = ModMinecraft.McFolderListLoader.State is not (ModBase.LoadState.Loading or ModBase.LoadState.Waiting);
         bool selection = folders && (ModMinecraft.McInstanceSelected is not null ||
             ModMinecraft.McInstanceListLoader.State is not (ModBase.LoadState.Loading or ModBase.LoadState.Waiting));
-        bool workspace = _window.IsLoaded && _window.IsShellWindowReady;
+        return (folders, selection, _window.IsLoaded && _window.IsShellWindowReady);
+    }
+
+    private void UpdateLoading(double now) {
+        var (folders, selection, workspace) = _readiness();
         bool ready = selection && workspace;
-        double progress = ready ? 1 : (folders ? .25 : 0) + (selection ? .5 : 0) + (workspace ? .25 : 0);
+        double progress = WindowMotion.LoadingProgress(folders, selection, workspace);
         SetStage(!selection
             ? folders ? "正在读取本地游戏实例" : "正在查找游戏文件夹"
             : GlassStartupPreload.CheckingForUpdate ? "正在检查启动器更新" : "正在进入主界面");
@@ -245,6 +279,7 @@ internal sealed class ClassicStartupSplash
 
     private void BeginExit()
     {
+        WindowMotion.Mark("start-handoff", _shown);
         _exitAt = _time;
         ScheduleFinale(_root.ActualWidth, _root.ActualHeight);
         SetFigure(1);
@@ -269,10 +304,13 @@ internal sealed class ClassicStartupSplash
 
     private void SetFigure(double value)
     {
+        if (!_progressFigure.Changed(value, _time)) return;
+        long started = WindowMotion.Begin();
         int hundredths = value >= 1 ? 10000 : Math.Min(9999, (int)(value * 10000));
         RenderPoster((hundredths / 100d).ToString("0.00", CultureInfo.InvariantCulture));
         int whole = hundredths / 100;
         if (whole != _lastWhole) { _lastWhole = whole; _popAt = _time; }
+        WindowMotion.Mark("figure", value, started);
     }
 
     // The workbench's poster figure, set large: digits, small decimals and a small raised "%".
@@ -280,21 +318,8 @@ internal sealed class ClassicStartupSplash
     {
         if (figure == _posterText) return;
         _posterText = figure;
-        double pixels = VisualTreeHelper.GetDpi(_window).PixelsPerDip;
         int dot = figure.IndexOf('.');
-        FormattedText Format(string text, double size) => new(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, PosterTypeface, size, Brushes.Black, pixels);
-        var digits = Format(figure[..dot], 150);
-        var decimals = Format(figure[dot..], 96);
-        var unit = Format("%", 58);
-        var group = new GeometryGroup { FillRule = FillRule.Nonzero };
-        group.Children.Add(digits.BuildGeometry(new Point(0, 0)));
-        double decimalsStart = digits.WidthIncludingTrailingWhitespace + 3;
-        group.Children.Add(decimals.BuildGeometry(new Point(decimalsStart, digits.Baseline - decimals.Baseline)));
-        group.Children.Add(unit.BuildGeometry(new Point(decimalsStart + decimals.WidthIncludingTrailingWhitespace + 6, digits.Baseline - unit.Baseline - digits.Baseline * .46)));
-        Rect ink = group.Bounds;
-        group.Transform = new TranslateTransform(-ink.X, -ink.Y);
-        group.Freeze();
-        _solid.Data = _echo.Data = group;
+        _solid.Data = _echo.Data = WindowFigure.Create(_root, figure[..dot], figure[dot..], "%", classic: true);
     }
 
     private void UpdateContent(double exit)
@@ -619,13 +644,18 @@ internal sealed class ClassicStartupSplash
         return cells;
     }
 
-    private void Finish()
-    {
+    private void OnClosed(object? sender, EventArgs args) => Finish(cancelled: true);
+
+    private void Finish(bool cancelled = false) {
         if (_finished) return;
         _finished = true;
+        _deadline.Stop();
+        _window.Closed -= OnClosed;
         CompositionTarget.Rendering -= OnFrame;
         _root.OpacityMask = null;
         if (_root.Parent is Panel parent) parent.Children.Remove(_root);
-        GlassStartupPreload.MarkInterfaceShown(); // now the release notes, then the update prompt
+        WindowMotion.Mark(cancelled ? "start-cancel" : "start-finish", _shown);
+        if (cancelled) GlassStartupPreload.Cancel();
+        else GlassStartupPreload.MarkInterfaceShown(); // now the release notes, then the update prompt
     }
 }

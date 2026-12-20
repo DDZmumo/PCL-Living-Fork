@@ -368,6 +368,7 @@ internal sealed partial class GlassTerracottaPage : ContentControl, IDisposable
                 UpdateFrames();
             };
             Root.IsVisibleChanged += (_, _) => UpdateFrames();
+            PCLLF.Wpf.Motion.WindowActivity.Watch(Root, _ => UpdateFrames());
         }
 
         private void OnPageChanged()
@@ -696,7 +697,7 @@ internal sealed partial class GlassTerracottaPage : ContentControl, IDisposable
 
         private void UpdateFrames()
         {
-            bool want = !_disposed && Root.IsVisible && MotionPreferences.AllowsAnimation && (_busy || _spinSpeed > 1 || _breath > .002);
+            bool want = !_disposed && Root.IsLoaded && Root.IsVisible && !PCLLF.Wpf.Motion.WindowActivity.Sleeping(Root) && MotionPreferences.AllowsAnimation && (_busy || _spinSpeed > 1 || _breath > .002);
             if (want == _hooked) return;
             _hooked = want;
             _lastFrame = null;

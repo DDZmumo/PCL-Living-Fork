@@ -45,21 +45,19 @@ namespace PCL
             KeyDown += FormMain_KeyDown;
             MouseDown += FormMain_MouseDown;
             Activated += (_, _) => FormMain_Activated();
-            Loaded += (_, _) => {
-                ModWatcher.GameActivityChanged -= QueueGameSleep;
-                ModWatcher.GameActivityChanged += QueueGameSleep;
-                UpdateGameSleep();
-            };
-            Activated += (_, _) => UpdateGameSleep();
-            Deactivated += (_, _) => UpdateGameSleep();
-            StateChanged += (_, _) => UpdateGameSleep();
-            IsVisibleChanged += (_, _) => UpdateGameSleep();
-            Closed += (_, _) => ModWatcher.GameActivityChanged -= QueueGameSleep;
+            BindBackgroundActivity();
             PreviewDrop += Controller.PreviewDrop;
             Drop += FrmMain_Drop;
             MouseMove += FormMain_MouseMove;
             Controller.ConstructBeforeXaml(IsShellReplacement);
             InitializeComponent();
+            if (IsShellReplacement && !ModModpackMode.Enabled) {
+                // The switch always lands on the appearance page. Avoid creating, laying
+                // out and immediately retiring the homepage (including custom presets).
+                PageCurrent = PageType.Setup;
+                GlassSettingsSubPage = PageSubType.SetupUI;
+            }
+            ModTheme.BindEffectPolicy(this, () => glassShell?.BackendChanged());
             PrepareGlassShell();
             Controller.ConstructAfterXaml();
             AttachGlassShell();
@@ -104,7 +102,7 @@ namespace PCL
 
         /// <summary>The shell-switch motion: rising from depth when <paramref name="entering"/>, otherwise sinking into it.</summary>
         internal System.Threading.Tasks.Task PlayShellSwitch(bool entering) {
-            var finished = new System.Threading.Tasks.TaskCompletionSource();
+            var finished = new System.Threading.Tasks.TaskCompletionSource(System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
             if (GlassView is { } view) view.PlayShellSwitch(entering, () => finished.TrySetResult());
             else { Opacity = entering ? 1 : 0; finished.TrySetResult(); }
             return finished.Task;
@@ -150,25 +148,6 @@ namespace PCL
         private void FormMain_KeyDown(object sender, KeyEventArgs e) => Controller.KeyDown(e);
         private void FormMain_MouseDown(object sender, MouseButtonEventArgs e) => Controller.MouseDown(e);
         private void TriggerPageBack() => Controller.TriggerPageBack();
-        internal bool GameSleeping { get; private set; }
-
-        private void QueueGameSleep()
-        {
-            if (!Dispatcher.HasShutdownStarted) Dispatcher.InvokeAsync(UpdateGameSleep);
-        }
-
-        private void UpdateGameSleep()
-        {
-            if (!IsLoaded || !ReferenceEquals(ModMain.FrmMain, this)) return;
-            bool background = !IsVisible || WindowState == WindowState.Minimized || !IsActive;
-            bool next = background && ModWatcher.HasRunningMinecraft && Settings.Get<bool>("LaunchGameSleep");
-            if (next == GameSleeping) return;
-            GameSleeping = next;
-            if (glassShell != null) glassShell.UpdateGameActivity();
-            else GlassVideoWallpaper.SetPaused(next || !IsVisible || WindowState == WindowState.Minimized);
-            if (next) PCLCS.PageMemoryScope.ScheduleTrim();
-        }
-
         private void FormMain_Activated() => Controller.Activated();
 
         // The original uninitialized VB Static locals were per-window fields, without a
@@ -195,7 +174,7 @@ namespace PCL
         {
             Default = 0, DownloadInstall = 0, DownloadMod = 2, DownloadPack = 3,
             DownloadDataPack = 4, DownloadResourcePack = 5, DownloadShader = 6, DownloadMap = 7,
-            SetupLaunch = 0, SetupLink = 1, SetupUI = 2, SetupSystem = 3, SetupUpdate = 4, SetupPersonal = 5, SetupJava = 6, SetupDownload = 7, SetupBackup = 8, LinkMain = 0,
+            SetupLaunch = 0, SetupLink = 1, SetupUI = 2, SetupSystem = 3, SetupUpdate = 4, SetupPersonal = 5, SetupJava = 6, SetupDownload = 7, SetupBackup = 8, SetupExperiments = 9, LinkMain = 0,
             OtherHelp = 0, OtherAbout = 1, OtherTest = 2, OtherSchematics = 3, OtherLogs = 4, OtherAgent = 5, OtherWorldExplorer = 6, InstanceOverall = 0,
             InstanceSetup = 1, InstanceModify = 2, InstanceMod = 3, InstanceModDisabled = 4,
             InstanceExport = 5, InstanceSaves = 6, InstanceScreenshots = 7,

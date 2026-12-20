@@ -122,8 +122,7 @@ internal sealed class ClassicAccountPanel : Grid
         // Login loaders and skin downloads finish without events this view can hook; poll only while it is shown.
         _poll = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromMilliseconds(700) };
         _poll.Tick += (_, _) => Refresh();
-        IsVisibleChanged += (_, _) => { if (IsVisible) { Refresh(); _poll.Start(); } else _poll.Stop(); };
-        Unloaded += (_, _) => _poll.Stop();
+        PCLLF.Wpf.Motion.WindowActivity.TrackTimer(this, _poll, Refresh);
     }
 
     /// <summary>Replaces the launch page's original login tabs and forms with the account panel.</summary>
@@ -152,12 +151,16 @@ internal sealed class ClassicAccountPanel : Grid
         AccountIdentity identity;
         try { identity = ClassicAccountOps.ReadIdentity(_source); }
         catch (Exception error) { Logger.Warn(error, "读取当前账号失败"); return; }
-        AccountMethod method = ClassicAccountOps.CurrentMethod(_source);
+        AccountMethod method = identity.Site is not null ? AccountMethod.External :
+            identity.Microsoft ? AccountMethod.Microsoft : AccountMethod.Offline;
         SyncTabs(method);
 
         if (!ReferenceEquals(_avatar.Source, identity.Avatar)) _avatar.Source = identity.Avatar;
         _placeholder.Visibility = identity.Avatar is null ? Visibility.Visible : Visibility.Collapsed;
         double? progress = method == AccountMethod.Microsoft ? ClassicAccountOps.MicrosoftLoginProgress() : null;
+        // Keep login progress responsive while avoiding repeated credential/skin reads at rest.
+        var interval = TimeSpan.FromMilliseconds(progress != null || _shownKey != identity.Key ? 700 : 2000);
+        if (_poll.Interval != interval) _poll.Interval = interval;
         _progress.Text = progress is { } value ? $"正在登录 Microsoft 账号… {value:P0}" : "";
         _progress.Visibility = progress is null ? Visibility.Collapsed : Visibility.Visible;
 

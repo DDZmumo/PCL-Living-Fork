@@ -81,7 +81,7 @@ public sealed class LegacySetupUiHost {
     public Action<Panel> UseDefaultBackground = null!, MarkCustomBackground = null!;
     public Action UpdateBackgroundAndTitle = null!;
     public Func<IList<string>, string> RandomPicture = null!;
-    public Func<List<string>> MusicAll = null!;
+    public Func<List<string>?> MusicAll = null!;
     public Action ClearMusicPlayer = null!;
     public Action<List<string>> AssignWaitingMusic = null!, AssignAllMusic = null!;
     public Action<bool> RefreshMusic = null!;

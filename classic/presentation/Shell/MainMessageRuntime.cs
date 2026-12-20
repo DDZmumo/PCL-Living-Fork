@@ -39,6 +39,7 @@ public sealed class MainMessageHost<TMessage, TKind> {
     public Action DragStop = null!;
     public Func<bool> IsUiThread = null!;
     public Func<ConcurrentQueue<TMessage>> Queue = null!;
+    public Action? RequestTick;
     public Func<TMessage> Create = null!;
     public TKind Text = default!, Select = default!, Input = default!, Login = default!;
     public Func<TMessage, UIElement> CreateInput = null!, CreateSelect = null!, CreateText = null!, CreateLogin = null!;
@@ -76,7 +77,7 @@ public sealed class MainMessageRuntime<TMessage, TKind, TValidation>
                 }
                 Logger.Warn($"主窗体加载完成前出现意料外的等待弹窗：{button1},{button2},{button3}");
             } else {
-                host.Queue().Enqueue(converter);
+                host.Queue().Enqueue(converter); host.RequestTick?.Invoke();
                 try {
                     host.DragStop();
                     if (host.IsUiThread()) Tick();
@@ -87,7 +88,7 @@ public sealed class MainMessageRuntime<TMessage, TKind, TValidation>
             Logger.Info($"普通弹框返回：{converter.Result ?? "null"}");
             return Conversions.ToInteger(converter.Result);
         }
-        host.Queue().Enqueue(converter);
+        host.Queue().Enqueue(converter); host.RequestTick?.Invoke();
         return 1;
     }
 
@@ -98,7 +99,7 @@ public sealed class MainMessageRuntime<TMessage, TKind, TValidation>
         converter.ValidateRules = validateRules ?? new Collection<TValidation>();
         converter.Button1 = button1; converter.Button2 = button2; converter.Content = defaultInput;
         converter.IsWarn = isWarn; converter.Title = title;
-        host.Queue().Enqueue(converter);
+        host.Queue().Enqueue(converter); host.RequestTick?.Invoke();
         Wait(converter);
         Logger.Info($"输入弹框返回：{converter.Result ?? "null"}");
         return Conversions.ToString(converter.Result);
@@ -109,7 +110,7 @@ public sealed class MainMessageRuntime<TMessage, TKind, TValidation>
         TMessage converter = host.Create();
         converter.Type = host.Select; converter.Button1 = button1; converter.Button2 = button2;
         converter.Content = selections; converter.IsWarn = isWarn; converter.Title = title;
-        host.Queue().Enqueue(converter);
+        host.Queue().Enqueue(converter); host.RequestTick?.Invoke();
         Wait(converter);
         Logger.Info($"选择弹框返回：{converter.Result ?? "null"}");
         return converter.Result is null ? null : Conversions.ToInteger(converter.Result);
@@ -128,7 +129,7 @@ public sealed class MainMessageRuntime<TMessage, TKind, TValidation>
         TMessage converter = host.Create();
         converter.Type = host.Text; converter.Text = caption ?? ""; converter.Title = title ?? "提示";
         converter.ContentFactory = factory; converter.HighLight = true; converter.ForceWait = true;
-        host.Queue().Enqueue(converter);
+        host.Queue().Enqueue(converter); host.RequestTick?.Invoke();
     }
 
     public int ConfirmContent(string? caption, string? title, string? confirmText, Func<FrameworkElement>? factory,
@@ -138,7 +139,7 @@ public sealed class MainMessageRuntime<TMessage, TKind, TValidation>
         converter.Type = host.Text; converter.Text = caption; converter.Title = title;
         converter.Button1 = confirmText; converter.Button2 = cancelText; converter.Button3 = thirdText;
         converter.IsWarn = isWarn; converter.WarningButton = warningButton; converter.ForceWait = true; converter.ContentFactory = factory;
-        host.Queue().Enqueue(converter);
+        host.Queue().Enqueue(converter); host.RequestTick?.Invoke();
         try {
             host.DragStop();
             if (host.IsUiThread()) Tick();

@@ -58,7 +58,12 @@ namespace PCL
                 NormalizeSetup = new Func<global::System.Int32, global::System.Int32>(ID => (global::System.Int32)global::PCL.ModModpackMode.NormalizeSetupPage((global::PCL.FormMain.PageSubType)(ID))),
                 LauncherSettingsPage = new Func<global::PCLLF.Presentation.Controls.MyPageRightView>(() => global::PCL.ModModpackMode.LauncherSettingsPage()),
                 SystemSection = SystemSection,
-                ResetSystemSection = ID => { if (SystemSection(ID) is global::PCL.PageSetupSystem Page) Page.ResetSection(); },
+                ResetSystemSection = id => {
+                    switch (SystemSection(id)) {
+                        case PageSetupSystem settings: settings.ResetSection(); break;
+                        case PageSetupExperiments experiments: experiments.Reset(); break;
+                    }
+                },
                 JavaSettingsPage = () => (ModMain.FrmSetupLaunch ??= new PageSetupLaunch()).JavaPage,
                 PageId = ReadId,
                 SetPageId = WriteId,
@@ -82,11 +87,13 @@ namespace PCL
         // 下载与资源 and 备份与还原 are sections of the launcher settings page, each on its own page instance (a page
         // cannot replace itself in the page transition); 通用 is the page itself. The modpack page has no sections.
         private static global::PCL.PageSetupSystem _downloadSettings, _backupSettings;
+        private static PageSetupExperiments _experiments;
         private static global::PCLLF.Presentation.Controls.MyPageRightView SystemSection(global::System.Int32 ID)
         {
             var Section = (global::PCL.FormMain.PageSubType)ID;
             global::PCLLF.Presentation.Controls.MyPageRightView Page = Section switch
             {
+                FormMain.PageSubType.SetupExperiments => _experiments ??= new PageSetupExperiments(),
                 global::PCL.FormMain.PageSubType.SetupDownload => _downloadSettings ??= new global::PCL.PageSetupSystem(),
                 global::PCL.FormMain.PageSubType.SetupBackup => _backupSettings ??= new global::PCL.PageSetupSystem(),
                 _ => global::PCL.ModModpackMode.LauncherSettingsPage()

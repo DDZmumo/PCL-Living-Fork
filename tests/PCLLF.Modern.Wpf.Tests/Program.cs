@@ -20,8 +20,26 @@ namespace PCLLF.Modern.Wpf.Tests;
 internal static class Program {
     [STAThread]
     private static int Main(string[] arguments) {
+        if (arguments is [var repository, "--ui-effects-probe", var mode])
+            return UiEffectsProbe.Run(repository, mode);
         bool animationChild = arguments.Length == 2 && arguments[1] == "--animation-driver-child";
         try {
+            if (arguments is [_, "--ui-software"]) {
+                System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
+                _ = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                UiEffectSessionChecks.Run(false);
+                return 0;
+            }
+            if (arguments is [_, "--ui-pixels"]) {
+                _ = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                GlassPixelChecks.Run();
+                return 0;
+            }
+            if (arguments is [_, "--ui-effects-session", "--ui-effects=cpu"]) {
+                _ = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                UiEffectSessionChecks.Run(forced: true);
+                return 0;
+            }
             if (animationChild) {
                 string root = Path.GetFullPath(arguments[0]);
                 if (!File.Exists(Path.Combine(root, "PCLCS", "PCLCS.csproj")))
@@ -69,7 +87,9 @@ internal static class Program {
             CheckAssemblyGraph();
             CheckWin10AccentPlatform();
             BackdropCloakChecks.Run();
+            UiEffectSessionChecks.Run(forced: false);
             WallpaperBlurChecks.Run();
+            GlassPixelChecks.Run();
             PopupBackdropChecks.Run();
             CheckEmbeddedResources(repositoryRoot);
             PclScreenshotControllerChecks.Run();

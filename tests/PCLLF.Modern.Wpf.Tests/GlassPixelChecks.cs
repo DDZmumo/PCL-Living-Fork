@@ -1,0 +1,126 @@
+// SPDX-License-Identifier: MPL-2.0
+#nullable enable
+using System;
+using System.Diagnostics;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Effects;
+using System.Windows.Media.Imaging;
+using PCLLF.Wpf.Glass;
+
+namespace PCLLF.Modern.Wpf.Tests;
+
+internal static class GlassPixelChecks {
+    private static byte[] Paint(FrameworkElement layer, double scale) {
+        VisualTreeHelper.SetRootDpi(layer, new DpiScale(scale, scale));
+        layer.Measure(new Size(layer.Width, layer.Height));
+        layer.Arrange(new Rect(0, 0, layer.Width, layer.Height));
+        layer.UpdateLayout();
+        int width = (int)Math.Round(layer.Width * scale), height = (int)Math.Round(layer.Height * scale);
+        var raster = new RenderTargetBitmap(width, height, 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+        raster.Render(layer);
+        var pixels = new byte[width * height * 4];
+        raster.CopyPixels(pixels, width * 4, 0);
+        return pixels;
+    }
+
+    internal static void Run() {
+        CheckReportEdge();
+        if (!UiEffects.Available || !UiEffects.HardwareEligible || UiEffects.ForceCpu) return;
+        if (GlassCompositeEffect.Shader.Value == null) throw new InvalidOperationException("Embedded GlassComposite failed verification.");
+        CheckTone();
+        CheckGeometry();
+    }
+
+    private static void CheckTone() {
+        int samples = 0, peak = 0;
+        long start = Stopwatch.GetTimestamp();
+        var shader = new GlassCompositeEffect();
+        var layer = new Border { Width = 96, Height = 64, Effect = shader };
+        shader.SetGeometry(new Size(96, 64), 1, new CornerRadius(), 0, 0);
+        foreach (var tone in new[] { GlassTone.Neutral, new GlassTone(.09, .65, 1.2), new GlassTone(-.08, 1.2, .7),
+            new GlassTone(.04, 0, 1.12) }) {
+            shader.SetInk(default, null, tone);
+            foreach (var color in new[] { Colors.Red, Colors.Blue, Colors.Black, Colors.White, Colors.Gray, Colors.Chartreuse }) {
+                foreach (byte alpha in new byte[] { 0, 47, 128, 255 }) {
+                    var input = Color.FromArgb(alpha, color.R, color.G, color.B);
+                    layer.Background = new SolidColorBrush(input);
+                    var output = Paint(layer, 1);
+                    var expected = tone.Apply(input);
+                    var reference = new[] { expected.B, expected.G, expected.R, (byte)255 };
+                    for (int channel = 0; channel < 4; ++channel) {
+                        int actual = output[(96 * 32 + 48) * 4 + channel];
+                        int target = (int)Math.Round(reference[channel] * alpha / 255d);
+                        peak = Math.Max(peak, Math.Abs(actual - target));
+                        if (peak > 3 || actual > alpha + 1 || (alpha == 0 && actual != 0))
+                            throw new InvalidOperationException($"Tone {tone}, input {input}, channel {channel}: {actual} vs {target}.");
+                    }
+                    samples++;
+                }
+            }
+        }
+        Console.WriteLine($"PASS TONE swatches={samples} maxError={peak} renderAndReadbackMs={Stopwatch.GetElapsedTime(start).TotalMilliseconds:F1}");
+    }
+
+    private static void CheckGeometry() {
+        bool failed = false;
+        foreach (double scale in new[] { 1, 1.25, 1.5, 1.75, 2 }) {
+            int w = (int)(168 * scale), h = (int)(112 * scale);
+            int total = 0, mismatches = 0, interior = 0, outer = 0;
+            foreach (CornerRadius radius in new[] { new CornerRadius(0), new CornerRadius(12), new CornerRadius(12, 0, 24, 8),
+                new CornerRadius(250, 12, 8, 300) }) {
+                foreach (var fill in new[] { Brushes.White, Brushes.DarkSlateBlue }) {
+                    var shader = new GlassCompositeEffect();
+                    var layer = new Border { Width = 168, Height = 112, Background = fill, Effect = shader };
+                    shader.SetGeometry(new Size(168, 112), scale, radius, 1, 0);
+                    var edge = fill == Brushes.White ? Brushes.Black : Brushes.White;
+                    shader.SetInk(default, edge, GlassTone.Neutral);
+                    var pixels = Paint(layer, scale);
+                    double Limit(double v) => Math.Min(56, v);
+                    var reference = Paint(new Border { Width = 168, Height = 112, Background = fill, BorderBrush = edge,
+                        BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(Limit(radius.TopLeft),
+                            Limit(radius.TopRight), Limit(radius.BottomRight), Limit(radius.BottomLeft)) }, scale);
+                    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+                        int index = (y * w + x) * 4;
+                        double r = Limit(y < h / 2 ? (x < w / 2 ? radius.TopLeft : radius.TopRight)
+                            : (x < w / 2 ? radius.BottomLeft : radius.BottomRight)) * scale;
+                        double dx = r - Math.Min(x + .5, w - x - .5), dy = r - Math.Min(y + .5, h - y - .5);
+                        double d = Math.Sqrt(Math.Pow(Math.Max(dx, 0), 2) + Math.Pow(Math.Max(dy, 0), 2))
+                            + Math.Min(Math.Max(dx, dy), 0) - r;
+                        int a = pixels[index + 3];
+                        if ((d < -1.1 && a < 250 || d > 1.1 && a > 5) && interior + outer < 5)
+                            Console.WriteLine($"MISMATCH r={r} at {x},{y} expectedDistance={d:F3} alpha={a}");
+                        if (d < -1.1 && a < 250) interior++;
+                        if (d > 1.1 && a > 5) outer++;
+                        if (Math.Abs(a - reference[index + 3]) > 80) mismatches++;
+                        total++;
+                    }
+                    int mid = w / 2 * 4;
+                    if (pixels[mid + 3] < 250 || Math.Abs(pixels[mid] - edge.Color.B) > 35)
+                        throw new InvalidOperationException($"Missing top border at {scale}, B={pixels[mid]}, alpha={pixels[mid + 3]}.");
+                }
+            }
+            Console.WriteLine($"SDF scale={scale} pixels={total} interiorHoles={interior} exteriorLeaks={outer} edgeDelta={mismatches}");
+            if (interior + outer != 0 || mismatches > total / 100)
+                failed = true;
+        }
+        if (failed) throw new InvalidOperationException("Incorrect corner coverage.");
+    }
+
+    // An alpha fade of the original and fixed blur keeps a sharp component at mid-transition.
+    private static void CheckReportEdge() {
+        var target = new Grid { Width = 240, Height = 112, Background = Brushes.Black };
+        target.Children.Add(new Border { Width = 120, HorizontalAlignment = HorizontalAlignment.Left, Background = Brushes.White });
+        var original = Paint(target, 1);
+        target.Effect = new BlurEffect { Radius = 3, KernelType = KernelType.Gaussian, RenderingBias = RenderingBias.Performance };
+        var animated = Paint(target, 1);
+        target.Effect = new BlurEffect { Radius = 6, KernelType = KernelType.Gaussian, RenderingBias = RenderingBias.Performance };
+        var steady = Paint(target, 1);
+        int Edge(byte[] pixels) => pixels[(56 * 240 + 119) * 4] - pixels[(56 * 240 + 120) * 4];
+        double fade = .5 * (Edge(original) + Edge(steady));
+        Console.WriteLine($"REPORT half-fade edge={fade:F1} dynamic-radius edge={Edge(animated)}");
+        if (Edge(original) != 255 || fade <= Edge(animated)) throw new InvalidOperationException("Unexpected report blur edge.");
+    }
+}

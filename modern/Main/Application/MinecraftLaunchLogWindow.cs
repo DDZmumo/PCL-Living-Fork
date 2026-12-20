@@ -94,6 +94,7 @@ internal sealed partial class MinecraftLaunchLogWindow : Window, IMinecraftLaunc
         _autoScroll = ReadOption(AutoScrollSetting, true);
         _output = CreateOutput();
         Content = BuildContent();
+        ModTheme.BindEffectPolicy(this);
         SetWrap(_wrap, save: false);
         ShowGameState(_state, null);
         _log.Write("正在启动 " + instance + " …");
@@ -106,6 +107,7 @@ internal sealed partial class MinecraftLaunchLogWindow : Window, IMinecraftLaunc
             _monitor ??= new GameResourceMonitor(() => _log.GameProcessIds,
                 sample => Dispatcher.BeginInvoke(DispatcherPriority.Background, () => OnSample(sample)));
             StateChanged += (_, _) => UpdateSampling();
+            IsVisibleChanged += (_, _) => UpdateSampling();
             UpdateSampling();
         };
     }
@@ -178,7 +180,7 @@ internal sealed partial class MinecraftLaunchLogWindow : Window, IMinecraftLaunc
     private void UpdateSampling()
     {
         if (_closed) return;
-        bool paused = WindowState == WindowState.Minimized;
+        bool paused = !IsVisible || WindowState == WindowState.Minimized;
         _monitor?.SetPaused(paused);
         if (paused) _timer.Stop();
         else if (!_log.IsComplete && !_reading) _timer.Start();
@@ -290,7 +292,7 @@ internal sealed partial class MinecraftLaunchLogWindow : Window, IMinecraftLaunc
 
     private async void ReadOutput(object? sender, EventArgs args)
     {
-        if (_closed || WindowState == WindowState.Minimized) return;
+        if (_closed || !IsVisible || WindowState == WindowState.Minimized) return;
         if (!_log.HasOutput) {
             if (_log.IsComplete) _timer.Stop();
             return;
@@ -315,7 +317,7 @@ internal sealed partial class MinecraftLaunchLogWindow : Window, IMinecraftLaunc
         }
         finally {
             _reading = false;
-            if (!_closed && WindowState != WindowState.Minimized && !_log.IsComplete) _timer.Start();
+            if (!_closed && IsVisible && WindowState != WindowState.Minimized && !_log.IsComplete) _timer.Start();
         }
     }
 
@@ -540,7 +542,7 @@ internal sealed partial class MinecraftLaunchLogWindow : Window, IMinecraftLaunc
 
     private void OnSample(GameResourceSample sample)
     {
-        if (_closed || WindowState == WindowState.Minimized) return;
+        if (_closed || !IsVisible || WindowState == WindowState.Minimized) return;
         LaunchLogGameState state = sample.State switch {
             GameProcessState.Running => LaunchLogGameState.Running,
             GameProcessState.Exited => LaunchLogGameState.Exited,

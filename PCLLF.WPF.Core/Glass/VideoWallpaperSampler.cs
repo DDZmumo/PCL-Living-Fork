@@ -16,9 +16,10 @@ namespace PCLLF.Wpf.Glass;
 /// <summary>Shares one pre-blurred video frame across all glass surfaces and presents it on the WPF render clock.</summary>
 public sealed class VideoWallpaperSampler : IDisposable {
     private const double CardBlur = 24;
-    private static readonly TimeSpan FrameInterval = TimeSpan.FromTicks(TimeSpan.TicksPerSecond / 30);
+    private readonly TimeSpan _frameInterval;
     private static readonly TimeSpan FrameTolerance = TimeSpan.FromMilliseconds(1);
     private readonly Dispatcher _dispatcher;
+    private readonly CancellationTokenSource _stop = new();
     private readonly Action _capture;
     private readonly DrawingVisual _visual = new();
     private readonly Action<ImageSource?> _publish;
@@ -35,7 +36,10 @@ public sealed class VideoWallpaperSampler : IDisposable {
     private bool _subscribed, _capturing, _disposed, _reportedError;
     private readonly record struct Sample(byte[] Pixels, int Width, int Height);
 
-    public VideoWallpaperSampler(Dispatcher dispatcher, Action<ImageSource?> publish) {
+    public VideoWallpaperSampler(Dispatcher dispatcher, Action<ImageSource?> publish) : this(dispatcher, publish, 30) { }
+
+    internal VideoWallpaperSampler(Dispatcher dispatcher, Action<ImageSource?> publish, int frameRate) {
+        _frameInterval = TimeSpan.FromTicks(TimeSpan.TicksPerSecond / frameRate);
         _publish = publish ?? throw new ArgumentNullException(nameof(publish));
         _dispatcher = dispatcher;
         _capture = Capture;
@@ -87,8 +91,8 @@ public sealed class VideoWallpaperSampler : IDisposable {
         }
         if (_ready is not null || _capturing || _scheduledCapture is not null || now + FrameTolerance < _nextCapture ||
             SystemParameters.HighContrast || !GlassSystemPreferences.TransparencyEnabled) return;
-        _nextCapture = _nextCapture == default || now - _nextCapture >= FrameInterval
-            ? now + FrameInterval : _nextCapture + FrameInterval;
+        _nextCapture = _nextCapture == default || now - _nextCapture >= _frameInterval
+            ? now + _frameInterval : _nextCapture + _frameInterval;
         // Read back after the render callback. The worker's result is presented on a later render tick.
         _scheduledCapture = _dispatcher.BeginInvoke(DispatcherPriority.Input, _capture);
     }
@@ -123,10 +127,15 @@ public sealed class VideoWallpaperSampler : IDisposable {
             // MediaPlayer may briefly expose a transparent texture while opening or seeking back to the loop start.
             if (!HasVideoPixels(pixels, width, height)) return;
 
-            await Task.Run(() => WallpaperBlurCache.BlurPbgra32(pixels, width, height, sigmaX, sigmaY));
+            await PCLCS.UiComputation.RunAsync(ct => {
+                WallpaperBlurCache.BlurPbgra32(pixels, width, height, sigmaX, sigmaY, ct);
+                return true;
+            }, _stop.Token);
             if (_disposed || generation != _generation || !ReferenceEquals(host.Source, video)) return;
             _ready = new Sample(pixels, width, height);
             pixels = null;
+        } catch (OperationCanceledException) when (_disposed) {
+            // The material has switched back to the paired renderer or the view was unloaded.
         } catch (Exception error) when (Recoverable(error)) {
             ReportError(error);
         } finally {
@@ -135,12 +144,13 @@ public sealed class VideoWallpaperSampler : IDisposable {
         }
     }
 
-    private static bool Recoverable(Exception error) => error is InvalidOperationException or ArgumentException or NotSupportedException or COMException;
+    private static bool Recoverable(Exception error) => error is InvalidOperationException or ArgumentException or NotSupportedException or COMException or OutOfMemoryException;
 
     private void ReportError(Exception error) {
         if (_reportedError || _disposed) return;
         _reportedError = true;
-        Logger.Warn(error, "更新视频壁纸模糊采样失败");
+        SetPaused(true);
+        UiEffectDiagnostics.Report(UiEffectFailure.Frost, error);
     }
 
     private static bool HasVideoPixels(byte[] pixels, int width, int height) =>
@@ -177,6 +187,8 @@ public sealed class VideoWallpaperSampler : IDisposable {
     public void Dispose() {
         if (_disposed) return;
         _disposed = true;
+        _stop.Cancel();
+        _stop.Dispose();
         UpdateSubscription();
         if (_host is not null) _host.IsVisibleChanged -= OnHostVisibilityChanged;
         _host = null;

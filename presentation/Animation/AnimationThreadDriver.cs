@@ -47,8 +47,11 @@ public sealed partial class AnimationEngine<TData, TGroup>
                     }
                     long now = host.Clock();
                     long deltaTime = AnimationMath.Clamp(checked(now - host.ReadLastTick()), 0L, 100000L);
-                    if (deltaTime < MinimumFrameInterval) {
-                        host.Sleep(MinimumFrameInterval - (int)deltaTime);
+                    // Some legacy groups also deliver completion callbacks. Keep their
+                    // elapsed-time semantics without a 125 Hz background dispatcher loop.
+                    int interval = host.IsBackgroundSleeping?.Invoke() == true ? 125 : MinimumFrameInterval;
+                    if (deltaTime < interval) {
+                        host.Sleep(interval - (int)deltaTime);
                         continue;
                     }
                     host.WriteLastTick(now);

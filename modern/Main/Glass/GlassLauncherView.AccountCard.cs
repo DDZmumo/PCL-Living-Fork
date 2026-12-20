@@ -29,12 +29,19 @@ public partial class GlassLauncherView
     public const double AccountCardCollapsedHeight = 64;
     private const double AccountCardExpandedHeight = 116, AccountCardGap = 12, AccountCardInnerRadius = 11;
     private double _accountCardProgress = -1;
+    private double _accountHeight = AccountCardCollapsedHeight;
+    private readonly RectangleGeometry _accountReveal = new(), _accountButtonReveal = new();
+    private readonly MatrixTransform _avatarSize = new();
+    private readonly TranslateTransform _uuidOffset = new(), _pictureOffset = new();
     private bool _accountCardHasPicture;
     private string? _accountCardKey;
     private string _accountCardName = string.Empty;
 
     private void InitializeAccountCard()
     {
+        AccountAvatarHost.RenderTransform = _avatarSize;
+        AccountUuidText.RenderTransform = _uuidOffset;
+        AccountCardBackdrop.RenderTransform = _pictureOffset;
         AccountCardContent.Clip = new RectangleGeometry { RadiusX = AccountCardInnerRadius, RadiusY = AccountCardInnerRadius };
         RailPresentation.Margin = new Thickness(0, 0, 0, AccountCardCollapsedHeight + AccountCardGap);
     }
@@ -95,36 +102,83 @@ public partial class GlassLauncherView
     /// <summary>Follows the rail: the card keeps the rail's visible width and opens into the profile card as it expands.</summary>
     private void ApplyAccountCard(double value)
     {
-        double width = Math.Max(AccountCardCollapsedHeight, _railVisibleWidth);
+        // Lay out the account text and picture only at the two endpoints. During travel,
+        // translate a clipped, full-size card so the right and bottom edges stay fixed.
+        bool sliding = _railSliding;
+        bool wasSliding = AccountRevealHost.Clip == _accountReveal;
+        double width = sliding ? NavigationSurface.Width : Math.Max(AccountCardCollapsedHeight, _railVisibleWidth);
         if (AccountCardSurface.Width != width) AccountCardSurface.Width = width;
-        // Expanding, the card opens once the rail has mostly widened; collapsing, it closes in the first part of the travel.
         double e = _railExpanded ? EaseOutCubicClamped((value - .15) / .75) : EaseOutCubicClamped((value - .3) / .7);
-        if (Math.Abs(e - _accountCardProgress) < .0005) return;
+        if (Math.Abs(e - _accountCardProgress) < .0005 && sliding == wasSliding) {
+            UpdateAccountReveal();
+            return;
+        }
         _accountCardProgress = e;
-        double height = AccountCardCollapsedHeight + (AccountCardExpandedHeight - AccountCardCollapsedHeight) * e;
-        AccountCardSurface.Height = height;
-        RailPresentation.Margin = new Thickness(0, 0, 0, height + AccountCardGap);
-        AccountButton.Margin = new Thickness(10 - 4 * e);
-        // The picture only shows on the open card; folded, the square is plain frosted glass.
+        _accountHeight = AccountCardCollapsedHeight + (AccountCardExpandedHeight - AccountCardCollapsedHeight) * e;
+        double height = sliding ? AccountCardExpandedHeight : _accountHeight;
+        if (AccountCardSurface.Height != height) AccountCardSurface.Height = height;
+        double gap = (sliding ? AccountCardCollapsedHeight : height) + AccountCardGap;
+        if (RailPresentation.Margin.Bottom != gap) RailPresentation.Margin = new Thickness(0, 0, 0, gap);
+
+        double layout = sliding ? 1 : e;
+        double size = 32 + 14 * layout, inset = 5 + 3 * layout;
+        if (AccountAvatarHost.Width != size || wasSliding != sliding) {
+            AccountButton.Margin = new Thickness(10 - 4 * layout);
+            AccountAvatarHost.Width = AccountAvatarHost.Height = size;
+            AccountAvatarHost.Margin = new Thickness(inset, inset, 0, 0);
+            AccountAvatarClip.Rect = new Rect(0, 0, size, size);
+            // The extra layout width is spring travel, not room for more characters.
+            double reserve = sliding ? Math.Max(0, width - RailExpandedWidth) : 0;
+            AccountNameText.Margin = new Thickness(inset, inset + size + 8, 20 + reserve, 0);
+        }
+        double scale = sliding ? (32 + 14 * e) / size : 1;
+        double shift = sliding ? 1 - e : 0;
+        _avatarSize.Matrix = new Matrix(scale, 0, 0, scale, shift, shift);
+        AccountAvatarClip.RadiusX = AccountAvatarClip.RadiusY = (5 + 3 * e) / scale;
+        ((TranslateTransform)AccountNameText.RenderTransform).Y = -13 * shift;
         double backdrop = _accountCardHasPicture ? e : 0;
         AccountCardBackdrop.Opacity = backdrop;
         AccountCardBackdrop.Visibility = backdrop > MotionTokens.VisibilityThreshold ? Visibility.Visible : Visibility.Collapsed;
-        // Folded, the avatar is centred in the square; open, it sits at the top left above the name.
-        double size = 32 + 14 * e, inset = 5 + 3 * e;
-        AccountAvatarHost.Width = AccountAvatarHost.Height = size;
-        AccountAvatarHost.Margin = new Thickness(inset, inset, 0, 0);
-        AccountAvatarClip.Rect = new Rect(0, 0, size, size);
-        AccountAvatarClip.RadiusX = AccountAvatarClip.RadiusY = 5 + 3 * e;
-        AccountNameText.Margin = new Thickness(inset, inset + size + 8, 20, 0);
-        // The UUID only fits the open card; it fades in with the words.
         bool uuid = AccountUuidText.Text.Length > 0 && e > MotionTokens.VisibilityThreshold;
         AccountUuidText.Visibility = uuid ? Visibility.Visible : Visibility.Collapsed;
         AccountUuidText.Opacity = EaseOutCubicClamped((e - .5) / .5);
+        UpdateAccountReveal();
     }
 
-    private void AccountCardContent_SizeChanged(object sender, SizeChangedEventArgs e)
-    {
-        if (AccountCardContent.Clip is RectangleGeometry clip) clip.Rect = new Rect(e.NewSize);
+    private void UpdateAccountReveal() {
+        if (!_railSliding) {
+            if (AccountRevealHost.Clip == null) return;
+            AccountRevealHost.Clip = null;
+            AccountRevealOffset.X = AccountRevealOffset.Y = 0;
+            _uuidOffset.X = _uuidOffset.Y = _pictureOffset.X = _pictureOffset.Y = 0;
+            AccountButton.Clip = null;
+            AccountCardSurface.SetPaintWidth(null);
+            if (AccountCardContent.Clip is RectangleGeometry full) full.Rect = new Rect(AccountCardContent.RenderSize);
+            return;
+        }
+        double width = Math.Max(AccountCardCollapsedHeight, _railVisibleWidth);
+        double dx = AccountCardSurface.ActualWidth - width;
+        double dy = AccountCardSurface.ActualHeight - _accountHeight;
+        AccountRevealOffset.X = dx;
+        AccountRevealOffset.Y = dy;
+        _accountReveal.Rect = new Rect(0, 0, width, _accountHeight);
+        _accountReveal.RadiusX = _accountReveal.RadiusY = AccountCardSurface.CornerRadius.TopLeft;
+        if (AccountRevealHost.Clip != _accountReveal) AccountRevealHost.Clip = _accountReveal;
+        AccountCardSurface.SetPaintSize(width, _accountHeight);
+        _pictureOffset.X = -.5 * dx;
+        _pictureOffset.Y = _uuidOffset.Y = -.5 * dy;
+        _uuidOffset.X = -dx;
+        if (AccountCardContent.Clip is RectangleGeometry content)
+            content.Rect = new Rect(0, 0, Math.Max(0, width - 2), Math.Max(0, _accountHeight - 2));
+        double inset = 4 * (1 - _accountCardProgress);
+        _accountButtonReveal.Rect = new Rect(inset, inset, width - 14 - 2 * inset, _accountHeight - 14 - 2 * inset);
+        _accountButtonReveal.RadiusX = _accountButtonReveal.RadiusY = 8;
+        if (AccountButton.Clip != _accountButtonReveal) AccountButton.Clip = _accountButtonReveal;
+    }
+
+    private void AccountCardContent_SizeChanged(object sender, SizeChangedEventArgs e) {
+        if (_railSliding) UpdateAccountReveal();
+        else if (AccountCardContent.Clip is RectangleGeometry clip) clip.Rect = new Rect(e.NewSize);
     }
 
     private void AccountButton_MouseRightButtonUp(object sender, MouseButtonEventArgs e)

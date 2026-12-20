@@ -1533,12 +1533,7 @@ internal sealed class GlassAccountWorkspace : IDisposable
     {
         var panel = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
         var slot = AvatarPlaceholder(84);
-        if (MotionPreferences.AllowsAnimation)
-            slot.BeginAnimation(UIElement.OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(1, .45, TimeSpan.FromSeconds(1.1))
-            {
-                AutoReverse = true, RepeatBehavior = System.Windows.Media.Animation.RepeatBehavior.Forever,
-                EasingFunction = new System.Windows.Media.Animation.SineEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseInOut }
-            });
+        ModTheme.WatchPulse(slot, .45, 1.1);
         panel.Children.Add(slot);
         var title = Text("等待选择角色", 19, FontWeights.SemiBold); title.HorizontalAlignment = HorizontalAlignment.Center; title.Margin = new Thickness(0, 14, 0, 0);
         var note = Text(account is null ? site.Name : (site.Name.Length > 0 ? site.Name + " · " : "") + account.Username, 12.5, FontWeights.Normal, secondary: true);

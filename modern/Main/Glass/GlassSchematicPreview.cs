@@ -192,6 +192,7 @@ internal sealed class GlassSchematicPreview : Grid, IDisposable
                 var viewer = pendingViewer = new SchematicViewer3D(textures, MotionPreferences.AllowsAnimation) {
                     FrameRenderer = D3D11VoxelRenderer.Auto(_stage.ForceCpu)
                 };
+                PCLLF.Wpf.Motion.WindowActivity.Watch(viewer, viewer.SetSuspended);
                 _stage.Bind(viewer.Surface);
                 await viewer.InitializeAsync(staged.Data, token);
                 token.ThrowIfCancellationRequested();

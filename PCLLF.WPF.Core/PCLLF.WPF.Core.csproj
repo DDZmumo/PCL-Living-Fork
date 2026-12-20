@@ -44,4 +44,5 @@
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Snapshot|AnyCPU'">
     <Optimize>true</Optimize>
   </PropertyGroup>
+  <Import Project="../native/ui_effects/UiEffects.targets" />
 </Project>

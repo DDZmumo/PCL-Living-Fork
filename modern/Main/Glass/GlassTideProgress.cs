@@ -36,7 +36,7 @@ internal sealed class GlassTideProgress : Grid
     private readonly StackPanel _center = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly SpringMotion _level, _presence;
     private double _phase, _target = -1, _radius;
-    private bool _active, _rendering;
+    private bool _active, _rendering, _suspended, _sleeping;
     // Performance mode: a low-frame-rate stepper for the level and the figure (-1: no figure shown yet).
     private System.Windows.Threading.DispatcherTimer? _steps;
     private double _figureTarget, _figureShown = -1;
@@ -82,8 +82,7 @@ internal sealed class GlassTideProgress : Grid
     private SpringMotion? _popMotion;
     private string _posterText = "";
     private int _lastPoppedPercent = -1;
-    private static readonly Typeface PosterTypeface = new(new FontFamily("Segoe UI Variable Display, Bahnschrift, Segoe UI"),
-        FontStyles.Normal, FontWeights.Bold, FontStretches.SemiCondensed);
+
 
     // The figure as outlines: digits large, "%" small and raised, laid out left to right, then the whole group turned
     // a quarter so it reads bottom to top along the rail. The echo is the same outline, stroked only, offset down-right.
@@ -95,28 +94,8 @@ internal sealed class GlassTideProgress : Grid
         _posterSolid.Data = _posterEcho.Data = CreateRailFigure(this, figure[..dot], figure[dot..], "%");
     }
 
-    internal static Geometry CreateRailFigure(Visual host, string primary, string secondary, string unitText = "")
-    {
-        double pixels = VisualTreeHelper.GetDpi(host).PixelsPerDip;
-        FormattedText Format(string text, double size) => new(text, System.Globalization.CultureInfo.InvariantCulture,
-            FlowDirection.LeftToRight, PosterTypeface, size, Brushes.Black, pixels);
-        var digits = Format(primary, 40);
-        var decimals = Format(secondary, 26);
-        var group = new GeometryGroup { FillRule = FillRule.Nonzero };
-        group.Children.Add(digits.BuildGeometry(new Point(0, 0)));
-        double decimalsStart = digits.WidthIncludingTrailingWhitespace + 1;
-        group.Children.Add(decimals.BuildGeometry(new Point(decimalsStart, digits.Baseline - decimals.Baseline)));
-        if (unitText.Length > 0) {
-            var unit = Format(unitText, 16);
-            group.Children.Add(unit.BuildGeometry(new Point(decimalsStart + decimals.WidthIncludingTrailingWhitespace + 2, digits.Baseline - unit.Baseline - 1)));
-        }
-        // Glyph outlines carry the font's side bearings and line space; move the ink itself to the origin so centring
-        // (after the quarter turn) centres the figure, not its text box.
-        Rect ink = group.Bounds;
-        group.Transform = new TranslateTransform(-ink.X, -ink.Y);
-        group.Freeze();
-        return group;
-    }
+    internal static Geometry CreateRailFigure(Visual host, string primary, string secondary, string unitText = "") =>
+        WindowFigure.Create(host, primary, secondary, unitText);
 
     internal GlassTideProgress(double cornerRadius, string? stopText = null)
     {
@@ -146,6 +125,12 @@ internal sealed class GlassTideProgress : Grid
         _level = new SpringMotion(this, 0, _ => { if (!_rendering) Draw(); }, new SpringParameters(.9, 1)) { MaxFrameSeconds = 1 / 30d };
         _presence = new SpringMotion(this, 0, ApplyPresence, new SpringParameters(.35, 1));
         Loaded += (_, _) => UpdateRendering();
+        WindowActivity.Watch(this, sleeping => {
+            _sleeping = sleeping;
+            if (sleeping) _steps?.Stop();
+            else if (_active && Stepped) StartSteps();
+            UpdateRendering();
+        });
         IsVisibleChanged += (_, _) => UpdateRendering();
         Unloaded += (_, _) => { SetRendering(false); _steps?.Stop(); };
     }
@@ -173,6 +158,7 @@ internal sealed class GlassTideProgress : Grid
 
     private void UpdateFigure(double value, string caption)
     {
+        if (_figureShown >= 0 && value == _figureTarget && caption == _caption.Text && (!Stepped || _figureShown == value)) return;
         _figureTarget = value;
         // In performance mode the figure counts towards the progress with the water; the first one is shown as is.
         if (Stepped && _figureShown >= 0) StartSteps(); else ShowFigure(value);
@@ -203,6 +189,7 @@ internal sealed class GlassTideProgress : Grid
 
     private void StartSteps()
     {
+        if (_sleeping) return;
         if (_steps is null)
         {
             _steps = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Render, Dispatcher)
@@ -234,6 +221,7 @@ internal sealed class GlassTideProgress : Grid
             ShowFigure(Approach(_figureShown, _figureTarget));
             moving = true;
         }
+        if (!BackgroundOnly) AutomationProperties.SetName(this, $"{_caption.Text} {_percent.Text}");
         _phase += .45;
         Draw();
         if (!moving) _steps!.Stop();
@@ -254,7 +242,12 @@ internal sealed class GlassTideProgress : Grid
         UpdateRendering();
     }
 
-    private void UpdateRendering() => SetRendering(IsLoaded && IsVisible && Opacity > .01 && MotionPreferences.AllowsAnimation);
+    internal void SuspendWaves(bool suspended) {
+        _suspended = suspended;
+        UpdateRendering();
+    }
+
+    private void UpdateRendering() => SetRendering(!_suspended && !_sleeping && IsLoaded && IsVisible && Opacity > .01 && MotionPreferences.AllowsAnimation);
 
     private void SetRendering(bool rendering)
     {

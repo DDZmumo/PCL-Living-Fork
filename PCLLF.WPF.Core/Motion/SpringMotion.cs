@@ -15,7 +15,16 @@ namespace PCLLF.Wpf.Motion;
 /// </summary>
 public static class MotionPreferences {
     /// <summary>Set by the launcher's performance mode: no motion while true.</summary>
-    public static bool Suppressed { get; set; }
+    public static bool Suppressed {
+        get => _suppressed;
+        set {
+            if (value == _suppressed) return;
+            _suppressed = value;
+            SuppressionChanged?.Invoke(null, EventArgs.Empty);
+        }
+    }
+    private static bool _suppressed;
+    internal static event EventHandler? SuppressionChanged;
     public static bool AllowsStartupAnimation => SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast;
     public static bool AllowsAnimation => !Suppressed && AllowsStartupAnimation;
 }

@@ -533,7 +533,15 @@
         <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBoxItem"><Grid>
             <Border x:Name="ItemSurface" CornerRadius="6" Background="Transparent" />
             <Border x:Name="SelectionPill" Width="3" Height="16" CornerRadius="1.5" Margin="1,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center" Background="{DynamicResource GlassPresentationAccent}" Visibility="Hidden" />
-            <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" />
+            <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center">
+                <ContentPresenter.Resources>
+                    <!-- Keep the implicit application TextBlock style from overriding the field's theme. -->
+                    <Style TargetType="TextBlock">
+                        <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ComboBoxItem}}" />
+                        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                    </Style>
+                </ContentPresenter.Resources>
+            </ContentPresenter>
         </Grid><ControlTemplate.Triggers>
             <Trigger Property="IsSelected" Value="True"><Setter TargetName="ItemSurface" Property="Background" Value="{DynamicResource GlassPresentationHover}" /><Setter TargetName="SelectionPill" Property="Visibility" Value="Visible" /></Trigger>
             <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="ItemSurface" Property="Background" Value="{DynamicResource GlassPresentationHover}" /></Trigger>
@@ -560,7 +568,15 @@
                 <ToggleButton.Template><ControlTemplate TargetType="ToggleButton"><Grid Background="Transparent" /></ControlTemplate></ToggleButton.Template>
             </ToggleButton>
             <Path x:Name="Chevron" Data="M1,1 L6,6 11,1" Stroke="{DynamicResource GlassPresentationSecondary}" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="11" Height="6" Stretch="Uniform" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,14,0" IsHitTestVisible="False" RenderTransformOrigin="0.5,0.5"><Path.RenderTransform><RotateTransform x:Name="ChevronRotation" /></Path.RenderTransform></Path>
-            <ContentPresenter x:Name="SelectionContent" ClipToBounds="True" Margin="{TemplateBinding Padding}" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" VerticalAlignment="Center" IsHitTestVisible="False" />
+            <ContentPresenter x:Name="SelectionContent" ClipToBounds="True" Margin="{TemplateBinding Padding}" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" VerticalAlignment="Center" IsHitTestVisible="False">
+                <ContentPresenter.Resources>
+                    <!-- Keep the implicit application TextBlock style from overriding the field's theme. -->
+                    <Style TargetType="TextBlock">
+                        <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ComboBox}}" />
+                        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                    </Style>
+                </ContentPresenter.Resources>
+            </ContentPresenter>
             <TextBox x:Name="PART_EditableTextBox" Visibility="Collapsed" Margin="12,0,36,0" Padding="0" Style="{x:Null}" Background="Transparent" BorderThickness="0" IsReadOnly="{TemplateBinding IsReadOnly}" VerticalContentAlignment="Center" Foreground="{TemplateBinding Foreground}" CaretBrush="{DynamicResource GlassPresentationText}" SelectionBrush="{DynamicResource GlassPresentationAccent}"><TextBox.Template><ControlTemplate TargetType="TextBox"><ScrollViewer x:Name="PART_ContentHost" /></ControlTemplate></TextBox.Template></TextBox>
             <Popup x:Name="PART_Popup" Placement="Bottom" PlacementTarget="{Binding RelativeSource={RelativeSource TemplatedParent}}" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" Focusable="False" PopupAnimation="None" HorizontalOffset="-12">
                 <Border x:Name="DropDownShadowHost" Padding="12,2,12,18" Background="Transparent">

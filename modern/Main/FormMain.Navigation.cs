@@ -8,6 +8,8 @@ namespace PCL;
 
 public partial class FormMain
 {
+    partial void ReleaseDetachedPages() => glassShell?.ReleaseDetachedPages();
+
     public PageSubType PageCurrentSub => SelectedSubPage(PageCurrent.Page);
 
     public void PageChange(PageStackData target, PageSubType subPage = PageSubType.Default)

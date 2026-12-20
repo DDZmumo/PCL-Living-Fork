@@ -19,6 +19,7 @@ internal static class LauncherEntryPoint {
         LauncherShellSession.UsesClassic ? classic::PCLLF.Classic.ClassicFrontend.Dispatch : null;
 
     internal static void ConfigureClassic() {
+        classic::PCLLF.Classic.ClassicFrontend.PrepareWorkbench = () => LauncherShellSession.OfferSwitchPreparation(classicMode: false);
         ClassicAgentSession.Configure();
         classic::PCLLF.Classic.ClassicFrontend.ConfigureWorld(CreateClassicWorld);
         classic::PCLLF.Classic.ClassicFrontend.Configure(CreateSchematicPreview, LauncherMarkup.PrepareFragment, LoadClassicMarkup,

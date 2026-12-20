@@ -118,6 +118,7 @@ public static class GlassPopupBackdrop {
             bool useWallpaper = false;
             try {
                 var original = wallpaper ? GlassMaterial.GetWallpaperHost(context) : null;
+                if (original?.Dispatcher != _root.Dispatcher) original = null;
                 WatchWallpaperWindow(original is null ? null : Window.GetWindow(original));
                 Rect surface = _surface.TransformToVisual(_root).TransformBounds(new Rect(_surface.RenderSize));
                 bool crossesWallpaper = false;
@@ -126,10 +127,9 @@ public static class GlassPopupBackdrop {
                     // Tooltips keep a single mirrored wallpaper sample while following the cursor.
                     // Other popups can use a single live desktop sample when they straddle the wallpaper.
                     crossesWallpaper = !extendWallpaper && !visible.Contains(surface);
-                    if (_wallpaperHost is not null && extendWallpaper) WallpaperBlurCache.ShareHostCache(_wallpaperHost, original);
                     useWallpaper = requested && !crossesWallpaper && AlignWallpaper(original, texture);
                 }
-                if (!useWallpaper && _wallpaperHost is not null && extendWallpaper) WallpaperBlurCache.ShareHostCache(_wallpaperHost, null);
+                if (_wallpaperHost != null) WallpaperBlurCache.ShareHostCache(_wallpaperHost, useWallpaper ? original : null);
                 bool desktopEnabled = GlassMaterial.GetDesktopBackdropEnabled(context);
                 bool requestedNative = crossesWallpaper || (!wallpaper && desktopEnabled);
                 bool useWin10Accent = requestedNative && desktopEnabled && target.UsesPerPixelOpacity && GlassWin10AccentHost.IsSupported;
@@ -174,6 +174,7 @@ public static class GlassPopupBackdrop {
                 }
                 ApplyMaterial(context, useWallpaper, native: _accentHost is not null || _host?.HasBlurredEffectBrush == true);
             } catch (Exception error) when (GlassBackdropRecovery.IsNativeFailure(error) || error is InvalidOperationException) {
+                if (_wallpaperHost != null && !useWallpaper) WallpaperBlurCache.ShareHostCache(_wallpaperHost, null);
                 DisposeHost();
                 _waitingForNative = true;
                 if (GlassBackdropRecovery.CanRetryFailure(error)) RetryNative(refresh);

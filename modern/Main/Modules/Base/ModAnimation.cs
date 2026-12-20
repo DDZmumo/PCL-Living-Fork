@@ -42,7 +42,9 @@ namespace PCL
             }
             set
             {
+                bool suppressed = LegacySharedService.AniControlEnabled != 0;
                 LegacySharedService.AniControlEnabled = value;
+                if (suppressed != (value != 0)) ModTheme.RefreshDecorations();
             }
         }
 
@@ -579,6 +581,7 @@ namespace PCL
                 ReadLastTick = new Func<long>(() => AniLastTick),
                 WriteLastTick = new Action<long>(Value => AniLastTick = Value),
                 ReadRunning = new Func<bool>(() => AniRunning),
+                IsBackgroundSleeping = () => ModMain.FrmMain?.IsBackgroundSleeping == true,
                 WriteRunning = new Action<bool>(Value => AniRunning = Value),
                 ReadFps = new Func<int>(() => AniFPS),
                 WriteFps = new Action<int>(Value => AniFPS = Value),

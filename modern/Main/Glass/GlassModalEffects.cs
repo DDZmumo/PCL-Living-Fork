@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #nullable enable
 using System;
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -51,10 +52,17 @@ internal sealed class GlassModalEffects : IDisposable {
     private static readonly Color NeutralScrim = Color.FromRgb(0, 0, 0), WarningScrim = Color.FromRgb(120, 8, 10);
     private readonly SolidColorBrush _scrimBrush = new(NeutralScrim);
     private DispatcherOperation? _snapshotRefresh;
-    private (Size Size, double X, double Y)? _capturedLayout;
-    private (Size Size, double X, double Y) CaptureLayout() {
+    private static readonly bool ImmediateReport = AppContext.TryGetSwitch("PCLLF.Rendering.ImmediateReport", out bool immediate) && immediate;
+    internal Action<string, double>? MeasureStage { get; set; }
+    private long BeginStage() => MeasureStage == null ? 0 : Stopwatch.GetTimestamp();
+    private void EndStage(string stage, long start) {
+        if (start != 0) MeasureStage?.Invoke(stage, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+    }
+    private long _backgroundRevision;
+    private (Size Size, double X, double Y, long Revision)? _capturedLayout;
+    private (Size Size, double X, double Y, long Revision) CaptureLayout() {
         var dpi = VisualTreeHelper.GetDpi(_blurTarget);
-        return (_blurTarget.RenderSize, dpi.DpiScaleX, dpi.DpiScaleY);
+        return (_blurTarget.RenderSize, dpi.DpiScaleX, dpi.DpiScaleY, _backgroundRevision);
     }
     internal double Progress => _motion.Value;
     /// <summary>Called with the veil's progress (0–1) on every step, for surfaces outside the body that go under it too.</summary>
@@ -88,12 +96,14 @@ internal sealed class GlassModalEffects : IDisposable {
         KeyboardNavigation.SetControlTabNavigation(_dialog, KeyboardNavigationMode.Cycle);
         KeyboardNavigation.SetDirectionalNavigation(_dialog, KeyboardNavigationMode.Contained);
         blurTarget.SizeChanged += OnBackgroundSizeChanged;
+        if (owner is Window window) window.DpiChanged += OnOwnerDpiChanged;
     }
 
     internal static bool IsCrashReport(object? message) => message is GlassMessageDialog { Title: "Minecraft 出现错误" };
 
     internal void SetMessage(object? message) {
         if (_disposed || ReferenceEquals(_message, message)) return;
+        long started = BeginStage();
         CancelSnapshotRefresh();
         _message = message;
         if (message is not null) {
@@ -107,12 +117,14 @@ internal sealed class GlassModalEffects : IDisposable {
             _warning = warning;
             _scrim.Visibility = Visibility.Visible;
             _backdropActive = true;
-            UpdateBackdrop();
         }
         // Input ownership changes immediately, independently of the fade/spring endpoint.
         _dialog.IsHitTestVisible = message is not null;
         _scrim.IsHitTestVisible = message is not null;
-        if (message is not null) CaptureInput(message);
+        if (message is not null) {
+            CaptureInput(message);
+            UpdateBackdrop();
+        }
         else {
             // Drop only our downsampled cache while the dialog still covers the blurred
             // page. Keeping it until the last frame snaps the text back to the pixel grid.
@@ -121,17 +133,20 @@ internal sealed class GlassModalEffects : IDisposable {
             RestoreInput();
         }
         _motion.Retarget(message is null ? 0 : 1);
+        EndStage(message == null ? "close" : "open", started);
     }
 
     internal void SetVideoBackdrop(Image? wallpaper, ImageSource? frost) {
         if (_disposed || ReferenceEquals(_videoWallpaper, wallpaper) && ReferenceEquals(_videoFrost, frost)) return;
+        CancelSnapshotRefresh();
+        _capturedLayout = null;
         if (!ReferenceEquals(_videoWallpaper, wallpaper)) {
             if (_videoWallpaper is not null) _videoWallpaper.SizeChanged -= OnVideoSizeChanged;
             _videoWallpaper = wallpaper;
             if (wallpaper is not null) wallpaper.SizeChanged += OnVideoSizeChanged;
         }
         _videoFrost = frost;
-        if (_backdropActive)
+        if (_backdropActive && _message is not null)
         {
             UpdateBackdrop();
             UpdateCompanion(Math.Clamp(_motion.Value, 0, 1));
@@ -160,7 +175,7 @@ internal sealed class GlassModalEffects : IDisposable {
             ReleaseCrashSnapshot();
             GlassMaterial.SetWallpaperHost(_dialog, wallpaper);
             GlassMaterial.SetWallpaperSource(_dialog, _videoFrost);
-        } else if (IsCrashReport(_message)) {
+        } else if (IsCrashReport(_message) && (!UseWorkspaceMaterial || ImmediateReport)) {
             UpdateStaticBackdrop();
         } else {
             // Show the dialog and block background input before rasterizing its frost source.
@@ -177,6 +192,7 @@ internal sealed class GlassModalEffects : IDisposable {
     }
 
     private void UpdateStaticBackdrop() {
+        long started = BeginStage();
         ImageSource? snapshot = Snapshot();
         _capturedLayout = snapshot is null ? null : CaptureLayout();
         ReleaseOwnedSnapshot();
@@ -188,7 +204,7 @@ internal sealed class GlassModalEffects : IDisposable {
             RestoreBodyEffect();
             if (_crashSnapshot.Source is null) _bodyOpacity = _blurTarget.Opacity;
             _crashSnapshot.Source = snapshot;
-            _crashSnapshot.Effect = _blur;
+            PCLLF.Wpf.Glass.UiEffects.UpdateSnapshot(_crashSnapshot, _blur);
             _crashSnapshot.Visibility = Visibility.Visible;
             _blurTarget.SetCurrentValue(UIElement.OpacityProperty, 0d);
             host = _crashSnapshot;
@@ -198,6 +214,7 @@ internal sealed class GlassModalEffects : IDisposable {
         }
         if (snapshot is not null) _ownedSnapshot = (host, snapshot);
         GlassMaterial.SetWallpaperSource(_dialog, snapshot);
+        EndStage("static", started);
     }
 
     private void ReleaseOwnedSnapshot() {
@@ -212,6 +229,10 @@ internal sealed class GlassModalEffects : IDisposable {
     private void UseLiveBodyBackdrop() {
         ReleaseCrashSnapshot();
         if (!UseWorkspaceMaterial || IsCrashReport(_message)) GlassMaterial.SetWallpaperHost(_dialog, _blurTarget);
+        if (UiEffects.IsCpu(_owner)) {
+            RestoreBodyEffect();
+            return;
+        }
         _blurTarget.CacheMode ??= _blurCache;
         _blurTarget.Effect = _blur;
     }
@@ -220,8 +241,7 @@ internal sealed class GlassModalEffects : IDisposable {
         if (_crashSnapshot?.Source is null) return;
         _blurTarget.SetCurrentValue(UIElement.OpacityProperty, _bodyOpacity);
         _crashSnapshot.Visibility = Visibility.Collapsed;
-        _crashSnapshot.Source = null;
-        _crashSnapshot.Effect = null;
+        PCLLF.Wpf.Glass.UiEffects.ReleaseSnapshot(_crashSnapshot);
     }
 
     private void UpdateVideoOverlay(double progress) {
@@ -252,6 +272,7 @@ internal sealed class GlassModalEffects : IDisposable {
     }
 
     private void ClearBackdrop() {
+        long started = BeginStage();
         _backdropActive = false;
         _capturedLayout = null;
         ReleaseOwnedSnapshot();
@@ -263,6 +284,7 @@ internal sealed class GlassModalEffects : IDisposable {
         _dialog.ClearValue(GlassMaterial.WallpaperHostProperty);
         if (_videoBrush is not null) _videoBrush.ImageSource = null;
         UpdateVideoOverlay(0);
+        EndStage("release", started);
     }
 
     private void CaptureInput(object message)
@@ -305,15 +327,34 @@ internal sealed class GlassModalEffects : IDisposable {
         CancelSnapshotRefresh();
     }
 
+    // The frozen report intentionally ignores animations within the body. Only replacement
+    // of the wallpaper / material, a DPI change or a completed resize requires a new raster.
+    internal void InvalidateBackdrop() {
+        ++_backgroundRevision;
+        RefreshSnapshot();
+    }
+    internal void BackendChanged() {
+        if (_disposed || _message is null || _videoWallpaper is not null || _crashSnapshot?.Source != null) return;
+        if (UseWorkspaceMaterial && GlassPerformance.Enabled) RestoreBodyEffect();
+        else UseLiveBodyBackdrop();
+    }
+
+    private void OnOwnerDpiChanged(object sender, DpiChangedEventArgs args) => InvalidateBackdrop();
     private void OnBackgroundSizeChanged(object sender, SizeChangedEventArgs args) => RefreshSnapshot();
     internal void RefreshSnapshot() {
         if (UseWorkspaceMaterial && !IsCrashReport(_message)) return;
         if (_disposed || _resizing || _message is null || _videoWallpaper is not null || _owner.Dispatcher.HasShutdownStarted || _snapshotRefresh?.Status == DispatcherOperationStatus.Pending) return;
-        var priority = IsCrashReport(_message) ? DispatcherPriority.Render : DispatcherPriority.Background;
+        // A new report gets input and a live backdrop first. Once frozen, refresh
+        // an existing still at render priority only if the layout actually changed.
+        var priority = IsCrashReport(_message) && (_capturedLayout != null || ImmediateReport || !UseWorkspaceMaterial)
+            ? DispatcherPriority.Render : DispatcherPriority.Background;
+        var requested = _message;
         _snapshotRefresh = _owner.Dispatcher.BeginInvoke(priority, new Action(() => {
             _snapshotRefresh = null;
-            if (_disposed || _resizing || _message is null || _videoWallpaper is not null || _capturedLayout == CaptureLayout()) return;
+            if (_disposed || _resizing || !ReferenceEquals(_message, requested) || _videoWallpaper is not null || _capturedLayout == CaptureLayout()) return;
+            long started = BeginStage();
             UpdateStaticBackdrop();
+            EndStage("refresh", started);
         }));
     }
 
@@ -324,6 +365,7 @@ internal sealed class GlassModalEffects : IDisposable {
 
     private ImageSource? Snapshot() {
         if (_blurTarget.ActualWidth <= 0 || _blurTarget.ActualHeight <= 0) return null;
+        long started = BeginStage();
         Effect? effect = _blurTarget.Effect;
         CacheMode? cacheMode = _blurTarget.CacheMode;
         bool bodyHidden = _crashSnapshot?.Source is not null;
@@ -338,12 +380,15 @@ internal sealed class GlassModalEffects : IDisposable {
             if (bodyHidden) _blurTarget.SetCurrentValue(UIElement.OpacityProperty, 0d);
             _blurTarget.CacheMode = cacheMode;
             _blurTarget.Effect = effect;
+            EndStage("capture", started);
         }
     }
 
     private void Apply(double value) {
         double p = Math.Clamp(value, 0, 1);
         _blur.Radius = BlurPeak * p;
+        if (PCLLF.Wpf.Glass.UiEffects.Available && _crashSnapshot?.Source != null)
+            PCLLF.Wpf.Glass.UiEffects.UpdateSnapshot(_crashSnapshot, _blur);
         UpdateCompanion(p);
         // The raw (overshooting) value drives the pop so the dialog settles with a slight bounce.
         double v = Math.Max(0, value);
@@ -370,6 +415,7 @@ internal sealed class GlassModalEffects : IDisposable {
     public void Dispose() {
         if (_disposed) return; _disposed = true;
         _blurTarget.SizeChanged -= OnBackgroundSizeChanged;
+        if (_owner is Window window) window.DpiChanged -= OnOwnerDpiChanged;
         if (_videoOverlay is not null) _videoOverlay.SizeChanged -= OnVideoSizeChanged;
         if (_videoWallpaper is not null) _videoWallpaper.SizeChanged -= OnVideoSizeChanged;
         CancelSnapshotRefresh();

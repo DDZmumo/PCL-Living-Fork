@@ -192,10 +192,15 @@ public sealed class LegacyPageSetupUIController {
     public void RefreshMusic() => Host.RefreshMusic(true);
     public void MusicRefreshUI() {
         if (PanBackgroundOpacity is null) return;
-        if (Host.MusicAll().Any()) {
-            PanMusicVolume.Visibility = Visibility.Visible; PanMusicDetail.Visibility = Visibility.Visible; BtnMusicClear.Visibility = Visibility.Visible;
-            CardMusic.Title = "背景音乐（" + DirectoryUtils.EnumerateFiles(Common.BaseFolder() + "PCL\\Musics\\", true).Count(file => !new[] { "ini", "jpg", "txt", "cfg", "lrc", "db", "png" }.Contains(PathUtils.GetExtension(file))) + " 首）";
-        } else { PanMusicVolume.Visibility = Visibility.Collapsed; PanMusicDetail.Visibility = Visibility.Collapsed; BtnMusicClear.Visibility = Visibility.Collapsed; CardMusic.Title = "背景音乐"; }
+        // The target window is shown before audio ownership changes. Null means
+        // "not transferred yet". RestoreShellAudio refreshes this view once more.
+        int count = Host.MusicAll()?.Count ?? 0;
+        var visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        string title = count > 0 ? $"背景音乐（{count} 首）" : "背景音乐";
+        if (CardMusic.Title == title && PanMusicVolume.Visibility == visibility &&
+            PanMusicDetail.Visibility == visibility && BtnMusicClear.Visibility == visibility) return;
+        PanMusicVolume.Visibility = PanMusicDetail.Visibility = BtnMusicClear.Visibility = visibility;
+        CardMusic.Title = title;
         CardMusic.TriggerForceResize();
     }
     public void ClearMusic() {

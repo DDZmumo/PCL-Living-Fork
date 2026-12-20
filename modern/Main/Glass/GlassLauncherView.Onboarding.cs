@@ -25,7 +25,7 @@ public partial class GlassLauncherView
     internal Func<bool>? SplashHold { get; set; }
     /// <summary>Raised when the splash has been held (loading has finished).</summary>
     internal event EventHandler? SplashHeld;
-    private bool _splashHeld, _splashReleased;
+    private bool _splashHeld, _splashReleased, _splashReleasing;
     private Grid? _splashPages;
     private FrameworkElement? _splashPage;
 
@@ -43,6 +43,11 @@ public partial class GlassLauncherView
             catch (Exception) { hold = false; }
             if (!hold) return false;
             _splashHeld = true;
+            // The guide can remain open for minutes. Its pages animate independently
+            // of the now-hidden loader, logo and water behind them.
+            CompositionTarget.Rendering -= OnSplashFrame;
+            SplashLoader.IsActive = false;
+            _splashTide?.SuspendWaves(true);
             SplashHeld?.Invoke(this, EventArgs.Empty);
         }
         return true;
@@ -78,7 +83,8 @@ public partial class GlassLauncherView
     /// <summary>Lets the held splash leave: the page fades, the logo comes back, and the usual exit plays.</summary>
     internal void ReleaseSplash()
     {
-        if (!_splashHeld || _splashReleased) return;
+        if (!_splashHeld || _splashReleased || _splashReleasing) return;
+        _splashReleasing = true;
         if (_splashPage is { } page) { page.IsHitTestVisible = false; Fade(page, 0, 200); }
         Fade(SplashCentre, 1, 220);
         var later = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(MotionPreferences.AllowsAnimation ? 240 : 0) };
@@ -87,6 +93,12 @@ public partial class GlassLauncherView
             later.Stop();
             _splashReleased = true;
             if (_splashPages is not null) { SplashLayer.Children.Remove(_splashPages); _splashPages = null; _splashPage = null; }
+            if (!_splashActive || _disposed) return;
+            if (_splashMotionInterrupted || !MotionPreferences.AllowsStartupAnimation) { AbortSplash(); return; }
+            _splashLastFrame = double.NaN;
+            _splashTide?.SuspendWaves(false);
+            CompositionTarget.Rendering += OnSplashFrame;
+            _splashDeadline.Arm(Dispatcher, 4, EnsureSplashCompletes, StopSplashMotion);
         };
         later.Start();
     }

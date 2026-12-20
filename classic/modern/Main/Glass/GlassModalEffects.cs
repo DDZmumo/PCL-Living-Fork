@@ -166,7 +166,7 @@ internal sealed class GlassModalEffects : IDisposable {
             RestoreBodyEffect();
             if (_crashSnapshot.Source is null) _bodyOpacity = _blurTarget.Opacity;
             _crashSnapshot.Source = snapshot;
-            _crashSnapshot.Effect = _blur;
+            PCLLF.Wpf.Glass.UiEffects.UpdateSnapshot(_crashSnapshot, _blur);
             _crashSnapshot.Visibility = Visibility.Visible;
             _blurTarget.SetCurrentValue(UIElement.OpacityProperty, 0d);
             GlassMaterial.SetWallpaperHost(_dialog, _crashSnapshot);
@@ -184,8 +184,7 @@ internal sealed class GlassModalEffects : IDisposable {
         if (_crashSnapshot?.Source is null) return;
         _blurTarget.SetCurrentValue(UIElement.OpacityProperty, _bodyOpacity);
         _crashSnapshot.Visibility = Visibility.Collapsed;
-        _crashSnapshot.Source = null;
-        _crashSnapshot.Effect = null;
+        PCLLF.Wpf.Glass.UiEffects.ReleaseSnapshot(_crashSnapshot);
     }
 
     private void UpdateVideoOverlay(double progress) {
@@ -305,6 +304,8 @@ internal sealed class GlassModalEffects : IDisposable {
     private void Apply(double value) {
         double p = Math.Clamp(value, 0, 1);
         _blur.Radius = BlurPeak * p;
+        if (PCLLF.Wpf.Glass.UiEffects.Available && _crashSnapshot?.Source != null)
+            PCLLF.Wpf.Glass.UiEffects.UpdateSnapshot(_crashSnapshot, _blur);
         UpdateCompanion(p);
         // The raw (overshooting) value drives the pop so the dialog settles with a slight bounce.
         double v = Math.Max(0, value);

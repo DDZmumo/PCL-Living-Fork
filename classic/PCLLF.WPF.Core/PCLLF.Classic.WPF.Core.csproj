@@ -258,6 +258,7 @@
       <Link>Motion/PressFeedback.cs</Link>
     </Compile>
     <Compile Include="Motion/SmoothScroll.cs" />
+    <Compile Include="../../PCLLF.WPF.Core/Motion/WindowActivity.cs" Link="Motion/WindowActivity.cs" />
     <Compile Include="../../PCLLF.WPF.Core/Motion/SpringMotion.cs">
       <Link>Motion/SpringMotion.cs</Link>
     </Compile>
@@ -314,4 +315,13 @@
       <Link>Toolbox/LegacyNativeMemoryOptimizer.cs</Link>
     </Compile>
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../../PCLLF.WPF.Core/Glass/WallpaperBlurCache.Work.cs" Link="Glass/WallpaperBlurCache.Work.cs" />
+    <Compile Include="../../PCLLF.WPF.Core/Glass/GlassSurface.Preparation.cs" Link="Glass/GlassSurface.Preparation.cs" />
+    <Compile Include="../../PCLLF.WPF.Core/Glass/Effects/SceneSnapshot.cs" Link="Glass/Effects/SceneSnapshot.cs" />
+    <Compile Include="../../PCLLF.WPF.Core/Glass/Effects/UiEffectDiagnostics.cs" Link="Glass/Effects/UiEffectDiagnostics.cs" />
+    <Compile Include="../../PCLLF.WPF.Core/Glass/Effects/UiEffectSession.cs" Link="Glass/Effects/UiEffectSession.cs" />
+    <Compile Include="../../PCLLF.WPF.Core/Glass/Effects/GlassCompositeEffect.cs" Link="Glass/Effects/GlassCompositeEffect.cs" />
+  </ItemGroup>
+  <Import Project="../../native/ui_effects/UiEffects.targets" />
 </Project>

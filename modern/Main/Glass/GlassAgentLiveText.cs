@@ -25,6 +25,7 @@ internal sealed class GlassAgentLiveText : RichTextBox
     private const int FadeLength = 6;
     private readonly FlowDocument _doc = GlassAgentMarkdown.CreateDocument();
     private readonly DispatcherTimer _timer;
+    private bool _sleeping;
     private readonly List<Block> _tail = new();
     private string _target = "";
     private int _shown, _stable;
@@ -43,8 +44,11 @@ internal sealed class GlassAgentLiveText : RichTextBox
         _timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(33) };
         _timer.Tick += (_, _) => Advance();
         // Typing pauses while the conversation is hidden and resumes where it stopped.
-        Unloaded += (_, _) => _timer.Stop();
-        Loaded += (_, _) => { if (!_done && (_shown < _target.Length || _final is not null)) Start(); };
+        WindowActivity.Watch(this, sleeping => {
+            _sleeping = sleeping;
+            if (sleeping) _timer.Stop();
+            else if (!_done && (_shown < _target.Length || _final is not null)) Start();
+        });
     }
 
     /// <summary>Streams towards <paramref name="text"/>. Text that no longer extends what is shown starts over.</summary>
@@ -78,6 +82,7 @@ internal sealed class GlassAgentLiveText : RichTextBox
 
     private void Start()
     {
+        if (_sleeping) return;
         if (!MotionPreferences.AllowsAnimation)
         {
             _shown = _target.Length;

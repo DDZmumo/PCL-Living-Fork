@@ -9,7 +9,7 @@ namespace PCL;
 
 /// <summary>
 /// The settings sidebar, in three groups, each named after what its settings are about:
-/// 游戏 (启动选项, Java, 游戏设置同步), 资源与存档 (下载与资源, 备份与还原) and 启动器 (个性化, 通用, 更新).
+/// 游戏 (启动选项, Java, 游戏设置同步), 资源与存档 (下载与资源, 备份与还原) and 启动器 (个性化, 通用, 实验功能, 更新).
 /// The modpack mode keeps a short list: its launcher page holds everything it allows.
 /// </summary>
 internal static class GlassSettingsSidebar {
@@ -29,6 +29,7 @@ internal static class GlassSettingsSidebar {
         choices.Add(Header("启动器"));
         if (!pack) choices.Add(Item("个性化", SetupUI, GlassSidebarIcons.Personalization, reset: true));
         choices.Add(Item(pack ? "启动器" : "通用", SetupSystem, GlassSidebarIcons.System, reset: !pack));
+        if (!pack) choices.Add(Item("实验功能", SetupExperiments, LauncherExperiments.Icon, reset: true));
         choices.Add(Item("更新", SetupUpdate, ModBase.Logo.IconButtonRefresh));
         return choices;
 

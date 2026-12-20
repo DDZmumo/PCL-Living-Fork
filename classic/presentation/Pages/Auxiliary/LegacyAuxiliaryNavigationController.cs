@@ -33,6 +33,16 @@ public sealed class LegacyAuxiliaryNavigationController
             host.SetPageId(!Read("UiHiddenOtherHelp") ? 0 : !Read("UiHiddenOtherAbout") ? 1 : !Read("UiHiddenOtherTest") ? 2 : 5);
     }
 
+    // Select the page before the replacement HWND is shown. Its parent will mount both
+    // panels at once, so the check event must not queue a second sub-page animation.
+    public void SelectInitialPersonalization()
+    {
+        if (!setup || Normalize(2) != 2) throw new InvalidOperationException("Personalization is not available.");
+        host.SetPageId(2);
+        isPageSwitched = true;
+        view.UI().SetChecked(true, false, false);
+    }
+
     public void Loaded()
     {
         if (setup && host.ModpackEnabled())
@@ -141,6 +151,7 @@ public sealed class LegacyAuxiliaryNavigationController
                 case 3:
                 case 7:
                 case 8:
+                case 9:
                     return host.SystemSection?.Invoke(id) ?? host.LauncherSettingsPage();
                 case 4:
                     return host.Update.Get();
@@ -236,7 +247,8 @@ public sealed class LegacyAuxiliaryNavigationController
             case 3:
             case 7:
             case 8:
-                string section = id == 7 ? "下载与资源" : id == 8 ? "备份与还原" : "通用";
+            case 9:
+                string section = id switch { 7 => "下载与资源", 8 => "备份与还原", 9 => "实验功能", _ => "通用" };
                 if (Common.Message($"是否要初始化 {section} 页面的所有设置？该操作不可撤销。", "初始化确认", button2: "取消", warning: true) == 1)
                 {
                     if (host.ResetSystemSection is { } reset) reset(id);

@@ -25,6 +25,7 @@ internal sealed class ClassicTerracottaLobbyView : IDisposable
 {
     private readonly TerracottaLobbyController _page;
     private readonly DispatcherTimer _poll;
+    private readonly Action<bool> _setPolling;
     private bool _refreshQueued, _disposed;
     internal MyScrollViewer Root { get; }
     private readonly StackPanel _lobby = new() { Margin = new Thickness(25, 10, 25, 25) };
@@ -188,26 +189,27 @@ internal sealed class ClassicTerracottaLobbyView : IDisposable
         // Live launcher state (selected instance, a running game) changes without a controller event.
         _poll = new DispatcherTimer(DispatcherPriority.Background, Root.Dispatcher) { Interval = TimeSpan.FromSeconds(1) };
         _poll.Tick += (_, _) => Refresh();
+        _setPolling = PCLLF.Wpf.Motion.WindowActivity.TrackTimer(Root, _poll, Refresh, enabled: false);
         _page.Changed += QueueRefresh;
         Refresh();
     }
 
-    internal void Start() { if (!_disposed) { _poll.Start(); Refresh(); } }
-    internal void Stop() => _poll.Stop();
+    internal void Start() { if (!_disposed) _setPolling(true); }
+    internal void Stop() => _setPolling(false);
 
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
-        _poll.Stop();
+        _setPolling(false);
         _page.Changed -= QueueRefresh;
     }
 
     private void QueueRefresh()
     {
-        if (_disposed || _refreshQueued) return;
+        if (_disposed || _refreshQueued || !_poll.IsEnabled) return;
         _refreshQueued = true;
-        Root.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => { _refreshQueued = false; Refresh(); }));
+        Root.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => { _refreshQueued = false; if (_poll.IsEnabled) Refresh(); }));
     }
 
     // ---------- Reading the controller ----------

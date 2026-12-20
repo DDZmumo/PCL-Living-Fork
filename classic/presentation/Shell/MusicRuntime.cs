@@ -211,48 +211,55 @@ public sealed class MusicRuntime {
     private void Hint(string text, int type, bool log = true) => host.Hint(text, type, log);
 
     private void ListInit(bool forceReload, string? preventFirst = null) {
-        if (forceReload) host.SetAll(null);
         try {
-            if (host.All() is null) {
-                host.SetAll(new List<string>());
-                DirectoryUtils.Create(host.BasePath() + "PCL\\Musics\\");
-                foreach (string file in DirectoryUtils.EnumerateFiles(host.BasePath() + "PCL\\Musics\\", true)) {
-                    if (new[] { "ini", "jpg", "txt", "cfg", "lrc", "db", "png" }.Contains(PathUtils.GetExtension(file))) continue;
-                    All.Add(file);
+            if (forceReload || host.All() is null) {
+                var tracks = new List<string>();
+                string folder = host.BasePath() + "PCL\\Musics\\";
+                DirectoryUtils.Create(folder);
+                foreach (string file in DirectoryUtils.EnumerateFiles(folder, true)) {
+                    if (PathUtils.GetExtension(file) is "ini" or "jpg" or "txt" or "cfg" or "lrc" or "db" or "png") continue;
+                    tracks.Add(file);
                 }
+                // UI refreshes must see the previous collection or a complete new one.
+                host.SetAll(tracks);
             }
-            host.SetWaiting(host.BooleanSetting("UiMusicRandom")
+            var queue = host.BooleanSetting("UiMusicRandom")
                 ? LegacyBaseOperations.Shuffle(new List<string>(All), host.RandomInteger).ToList()
-                : new List<string>(All));
-            // VB binary string equality treats Nothing as ""; preventFirst itself must still be non-null.
-            if (preventFirst is not null && (Waiting.FirstOrDefault() ?? "") == preventFirst) {
-                Waiting.RemoveAt(0); Waiting.Add(preventFirst);
+                : new List<string>(All);
+            if (preventFirst is not null && queue.Count != 0 && (queue[0] ?? "") == preventFirst) {
+                queue.RemoveAt(0); queue.Add(preventFirst);
             }
-        } catch (Exception ex) { Logger.Error(ex, "初始化音乐列表失败"); }
+            host.SetWaiting(queue);
+        } catch (Exception ex) {
+            if (host.All() is null) host.SetAll(new List<string>());
+            host.SetWaiting(new List<string>());
+            Logger.Error(ex, "初始化音乐列表失败");
+        }
     }
     private string? Dequeue() {
-        string? result;
-        if (host.All() is null || !All.Any() || !Waiting.Any()) ListInit(false);
-        if (Waiting.Any()) { result = Waiting[0]; Waiting.RemoveAt(0); }
-        else result = null;
-        if (!Waiting.Any()) ListInit(false, result);
+        if (Count == 0 || host.Waiting() is not { Count: > 0 }) ListInit(false);
+        if (host.Waiting() is not { Count: > 0 } waiting) return null;
+        string result = waiting[0];
+        waiting.RemoveAt(0);
+        if (waiting.Count == 0) ListInit(false, result);
         return result;
     }
     private void RefreshUi() => host.Ui(() => {
         if (!shellAudioActive) return;
         try {
-            if (!All.Any()) host.Button().Show = false;
+            int count = Count;
+            if (count == 0) host.Button().Show = false;
             else {
                 host.Button().Show = true;
                 string tooltip;
                 if (State == MusicPlaybackState.Pause) {
                     host.Button().Logo = LegacyBaseIcons.IconPlay; host.Button().LogoScale = .8;
                     tooltip = "已暂停：" + PathUtils.GetFileNameWithoutExtension(current);
-                    tooltip += All.Count > 1 ? "\r\n左键恢复播放，右键播放下一曲。" : "\r\n左键恢复播放，右键重新从头播放。";
+                    tooltip += count > 1 ? "\r\n左键恢复播放，右键播放下一曲。" : "\r\n左键恢复播放，右键重新从头播放。";
                 } else {
                     host.Button().Logo = LegacyBaseIcons.IconMusic; host.Button().LogoScale = 1;
                     tooltip = "正在播放：" + PathUtils.GetFileNameWithoutExtension(current);
-                    tooltip += All.Count > 1 ? "\r\n左键暂停，右键播放下一曲。" : "\r\n左键暂停，右键重新从头播放。";
+                    tooltip += count > 1 ? "\r\n左键暂停，右键播放下一曲。" : "\r\n左键暂停，右键重新从头播放。";
                 }
                 host.Button().ToolTip = tooltip;
             }
@@ -269,7 +276,7 @@ public sealed class MusicRuntime {
     }
     public void ControlNext() {
         lock (startGate) {
-            if (host.All().IsSingle()) {
+            if (Count == 1) {
                 StartPlay(current);
                 Hint("重新播放：" + PathUtils.GetLastPart(current), 1);
             } else {
@@ -292,7 +299,7 @@ public sealed class MusicRuntime {
             lock (startGate) {
                 if (!shellAudioActive) return;
                 ListInit(true);
-                if (!All.Any()) {
+                if (Count == 0) {
                     if (playbackRequest is null) { if (showHint) Hint("未检测到可用的背景音乐！", 2); }
                     else { RetirePlayback(); if (showHint) Hint("背景音乐已清除！", 1); }
                 } else {
@@ -376,14 +383,18 @@ public sealed class MusicRuntime {
     private sealed class TapProvider : ISampleProvider {
         private readonly ISampleProvider source;
         private readonly MusicSampleTap tap;
-        public TapProvider(ISampleProvider source, MusicSampleTap tap) { this.source = source; this.tap = tap; }
+        private readonly int generation;
+        public TapProvider(ISampleProvider source, MusicSampleTap tap, int generation) { this.source = source; this.tap = tap; this.generation = generation; }
         public WaveFormat WaveFormat => source.WaveFormat;
         public int Read(float[] buffer, int offset, int count) {
             int read = source.Read(buffer, offset, count);
-            if (read > 0) tap.Write(buffer, offset, read, source.WaveFormat.Channels);
+            // A player that is shutting down may still pull a buffer; its generation keeps those samples out of the new track.
+            if (read > 0) tap.Write(generation, buffer, offset, read, source.WaveFormat.Channels);
             return read;
         }
     }
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static long PlayedFrames(object playback, int blockAlign) => ((WaveOutEvent)playback).GetPosition() / Math.Max(1, blockAlign);
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void Loop(PlaybackRequest request) {
@@ -391,6 +402,7 @@ public sealed class MusicRuntime {
         WaveStream? reader = null;
         Exception? failure = null;
         bool ended = false;
+        int sampleGeneration = -1;
         try {
             request.PreviousDevice.GetAwaiter().GetResult();
             request.SourceDevice.GetAwaiter().GetResult();
@@ -404,8 +416,10 @@ public sealed class MusicRuntime {
             }
             reader.CurrentTime = TimeSpan.FromTicks(Math.Clamp(request.Position.Ticks, 0L, reader.TotalTime.Ticks));
             ISampleProvider source = reader.ToSampleProvider();
-            Samples.Reset(source.WaveFormat.SampleRate);
-            wave.Init(new TapProvider(source, Samples), false);
+            sampleGeneration = Samples.Reset(source.WaveFormat.SampleRate);
+            wave.Init(new TapProvider(source, Samples, sampleGeneration), false);
+            int blockAlign = wave.OutputWaveFormat.BlockAlign;
+            Samples.SetClock(sampleGeneration, () => PlayedFrames(wave, blockAlign));
             int previousVolume = Math.Clamp(host.IntegerSetting("UiMusicVolume"), 0, 1000);
 #pragma warning disable CS0612, CS0618
             wave.Volume = previousVolume / 1000f;
@@ -456,6 +470,7 @@ public sealed class MusicRuntime {
                 if (ReferenceEquals(host.Playback(), wave)) host.SetPlayback(null);
                 if (ReferenceEquals(activeReader, reader)) activeReader = null;
             }
+            if (sampleGeneration >= 0) Samples.EndTrack(sampleGeneration);
             try { wave?.Dispose(); }
             catch (Exception error) { Logger.Warn(error, "释放背景音乐设备失败"); }
             try { reader?.Dispose(); }
@@ -509,65 +524,6 @@ public sealed class MusicRuntime {
             if (!ReferenceEquals(playbackRequest, request)) return;
             if (error is FileNotFoundException) RefreshPlay(true);
             else StartPlay(Dequeue());
-        }
-    }
-}
-
-/// <summary>
-/// A ring of the latest mono samples handed to the audio device. Written on the audio thread, read on the UI thread.
-/// Free of NAudio types so the UI can hold it before any playback starts.
-/// </summary>
-public sealed class MusicSampleTap {
-    private readonly float[] ring = new float[1 << 15];
-    private readonly object gate = new();
-    private long written;
-    private volatile bool captureEnabled;
-
-    public bool CaptureEnabled {
-        get => captureEnabled;
-        set {
-            if (captureEnabled == value) return;
-            lock (gate) {
-                captureEnabled = value;
-                written = 0;
-            }
-        }
-    }
-
-    /// <summary>Sample rate of the track in use.</summary>
-    public int SampleRate { get; private set; } = 44100;
-
-    internal void Reset(int sampleRate) {
-        lock (gate) { Array.Clear(ring); written = 0; SampleRate = sampleRate > 0 ? sampleRate : 44100; }
-    }
-
-    internal void Write(float[] buffer, int offset, int count, int channels) {
-        if (!captureEnabled) return;
-        channels = Math.Max(1, channels);
-        lock (gate) {
-            if (!captureEnabled) return;
-            int mask = ring.Length - 1;
-            for (int index = offset; index + channels <= offset + count; index += channels) {
-                float sum = 0;
-                for (int channel = 0; channel < channels; channel++) sum += buffer[index + channel];
-                ring[(int)(written++ & mask)] = sum / channels;
-            }
-        }
-    }
-
-    /// <summary>
-    /// Copies the <paramref name="destination"/>.Length samples that end <paramref name="lagSeconds"/> before the newest
-    /// one (the device plays behind what it has been handed). False while there are not enough samples yet.
-    /// </summary>
-    public bool Snapshot(float[] destination, double lagSeconds) {
-        lock (gate) {
-            if (!captureEnabled) return false;
-            long end = written - (long)(Math.Max(0, lagSeconds) * SampleRate);
-            int length = destination.Length;
-            if (length > ring.Length || end < length) return false;
-            int mask = ring.Length - 1;
-            for (int index = 0; index < length; index++) destination[index] = ring[(int)((end - length + index) & mask)];
-            return true;
         }
     }
 }

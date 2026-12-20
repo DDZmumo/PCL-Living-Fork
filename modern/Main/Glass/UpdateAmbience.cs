@@ -51,39 +51,68 @@ internal sealed class UpdateAmbience : FrameworkElement
     private readonly Pulse[] _pulses = new Pulse[6];
     private Size _built;
     private double _time, _energy;
-    private TimeSpan? _lastFrame;
+    private DecorationCadence _cadence;
+    private int _quality;
+    private double _slowSeconds, _healthySeconds;
+    private bool _visible;
+    internal Action<double>? MeasureDraw { get; set; }
+    private int Level => Math.Max(_quality, PCLLF.Wpf.Glass.UiEffects.IsCpu(this) ? 1 : 0);
     private bool _hooked;
 
     internal UpdateAmbience()
     {
         IsHitTestVisible = false;
         for (int index = 0; index < _pulses.Length; index++) _pulses[index] = new Pulse { Trace = -1, Wait = index * .9 };
-        Loaded += (_, _) => Hook();
-        Unloaded += (_, _) => Hook();
-        IsVisibleChanged += (_, _) => Hook();
-        SizeChanged += (_, args) => Clip = new RectangleGeometry(new Rect(args.NewSize), Radius, Radius);
+        ModTheme.WatchDecoration(this, visible => {
+            if (!visible) {
+                _quality = 0;
+                _healthySeconds = _slowSeconds = 0;
+            }
+            _visible = visible;
+            Hook();
+        });
+        SizeChanged += (_, args) => {
+            var clip = new RectangleGeometry(new Rect(args.NewSize), Radius, Radius);
+            clip.Freeze();
+            Clip = clip;
+        };
     }
 
-    private void Hook()
-    {
-        bool run = IsLoaded && IsVisible && AllowsMotion();
+    private void Hook() {
+        bool run = _visible && (Circuits || 26 * Density >= 1) && AllowsMotion() && _quality < 3;
         if (run == _hooked) return;
         _hooked = run;
-        _lastFrame = null;
-        if (run) CompositionTarget.Rendering += OnFrame; else CompositionTarget.Rendering -= OnFrame;
+        _cadence = default;
+        if (run) DecorationClock.Add(OnFrame); else DecorationClock.Remove(OnFrame);
         InvalidateVisual();
     }
 
-    private void OnFrame(object? sender, EventArgs args)
-    {
-        if (args is not RenderingEventArgs frame || _lastFrame == frame.RenderingTime) return;
-        double step = _lastFrame is { } last ? Math.Clamp((frame.RenderingTime - last).TotalSeconds, 0, .05) : 0;
-        _lastFrame = frame.RenderingTime;
+    private void OnFrame(TimeSpan now) {
+        if (!_hooked) return;
         if (!AllowsMotion()) { Hook(); return; }
+        if (!_cadence.Take(now, Level >= 2 ? 15 : 30, out double dt)) return;
+        // Throttle only decoration. Neither the audio device nor window motion follows this budget.
+        RecordBudget(dt);
+        if (!_hooked) return;
+        double step = Math.Min(dt, .067);
         _time += step;
         _energy += (Energy - _energy) * Math.Min(1, step * 2.5);
         AdvancePulses(step);
         InvalidateVisual();
+    }
+
+    internal void RecordBudget(double dt) {
+        bool slow = dt > (Level >= 2 ? .09 : .07);
+        _slowSeconds = slow ? _slowSeconds + dt : 0;
+        _healthySeconds = slow ? 0 : _healthySeconds + dt;
+        if (_slowSeconds >= 2) {
+            _quality = Math.Min(3, _quality + 1);
+            _slowSeconds = 0;
+            if (_quality == 3) Hook(); // stay static until the next visibility or policy change
+        } else if (_healthySeconds >= 10 && _quality > 0) {
+            _quality--;
+            _healthySeconds = 0;
+        }
     }
 
     // ---- Layout (rebuilt when the card's size changes) ----
@@ -232,25 +261,60 @@ internal sealed class UpdateAmbience : FrameworkElement
 
     private Color Resolve(string key, Color fallback) => TryFindResource(key) is SolidColorBrush brush ? brush.Color : fallback;
     private static Color Alpha(Color color, double alpha) => Color.FromArgb((byte)Math.Clamp(alpha * 255, 0, 255), color.R, color.G, color.B);
-    private static SolidColorBrush Brush(Color color) { var brush = new SolidColorBrush(color); brush.Freeze(); return brush; }
+    // Each color family has at most 256 possible alpha values. Keep the cache local so
+    // a closed update page or an animated theme cannot leave brushes in a global table.
+    private sealed class Palette {
+        private readonly SolidColorBrush?[] _colors = new SolidColorBrush?[256];
+        private readonly Pen?[] _crosses = new Pen?[256];
+        private Color _color;
+        internal void Set(Color color) {
+            if (_color == color) return;
+            _color = color;
+            Array.Clear(_colors);
+            Array.Clear(_crosses);
+        }
+        internal SolidColorBrush Brush(double alpha) {
+            var color = Alpha(_color, alpha);
+            if (_colors[color.A] is { } value) return value;
+            var brush = new SolidColorBrush(color);
+            brush.Freeze();
+            return _colors[color.A] = brush;
+        }
+        internal Pen Cross(double alpha) {
+            var brush = Brush(alpha);
+            if (_crosses[brush.Color.A] is { } known) return known;
+            var pen = new Pen(brush, .9) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+            pen.Freeze();
+            return _crosses[brush.Color.A] = pen;
+        }
+    }
+    private readonly Palette _ink = new(), _accent = new();
+    private Pen? _tracePen, _viaPen;
 
     protected override void OnRender(DrawingContext context)
     {
+        long started = MeasureDraw == null ? 0 : System.Diagnostics.Stopwatch.GetTimestamp();
         Size size = RenderSize;
         if (size.Width < 40 || size.Height < 40) return;
         if (size != _built) Build(size);
         Color ink = Ink?.Invoke() ?? Resolve(InkKey, Colors.White), accent = Accent?.Invoke() ?? Resolve(AccentKey, Color.FromRgb(91, 141, 239));
+        _ink.Set(ink);
+        _accent.Set(accent);
+        bool sparse = Level > 0;
         double t = _time;
 
         // Traces and their vias.
         if (_traceGeometry is not null)
         {
-            var trace = new Pen(Brush(Alpha(ink, .085)), 1) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
-            trace.Freeze();
-            context.DrawGeometry(null, trace, _traceGeometry);
-            var via = new Pen(Brush(Alpha(ink, .16)), 1.2);
-            via.Freeze();
-            foreach (Point point in _vias) context.DrawEllipse(null, via, point, 2.6, 2.6);
+            var stroke = _ink.Brush(.085);
+            if (_tracePen?.Brush != stroke) {
+                _tracePen = new Pen(stroke, 1) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
+                _tracePen.Freeze();
+                _viaPen = new Pen(_ink.Brush(.16), 1.2);
+                _viaPen.Freeze();
+            }
+            context.DrawGeometry(null, _tracePen, _traceGeometry);
+            foreach (Point point in _vias) context.DrawEllipse(null, _viaPen, point, 2.6, 2.6);
         }
 
         // Pulses: a bright head with a soft glow and a fading tail; a flash on the via when one arrives.
@@ -262,45 +326,48 @@ internal sealed class UpdateAmbience : FrameworkElement
             double length = _lengths[pulse.Trace];
             double head = Math.Min(pulse.Distance, length);
             double fade = Math.Clamp((length + 30 - pulse.Distance) / 30, 0, 1) * Math.Clamp(pulse.Distance / 20, 0, 1);
-            for (int tail = 7; tail >= 0; tail--)
+            for (int tail = sparse ? 3 : 7; tail >= 0; tail--)
             {
                 double back = head - tail * 4.5;
                 if (back < 0) continue;
                 double strength = (1 - tail / 8d) * fade;
-                context.DrawEllipse(Brush(Alpha(accent, .55 * strength)), null, Along(path, back), 1.6 * (1 - tail / 12d), 1.6 * (1 - tail / 12d));
+                context.DrawEllipse(_accent.Brush(.55 * strength), null, Along(path, back), 1.6 * (1 - tail / 12d), 1.6 * (1 - tail / 12d));
             }
             Point at = Along(path, head);
-            context.DrawEllipse(Brush(Alpha(accent, .16 * fade)), null, at, 7, 7);
-            context.DrawEllipse(Brush(Alpha(accent, .95 * fade)), null, at, 2.1, 2.1);
+            context.DrawEllipse(_accent.Brush(.16 * fade), null, at, 7, 7);
+            context.DrawEllipse(_accent.Brush(.95 * fade), null, at, 2.1, 2.1);
             if (pulse.Distance > length)
             {
                 double flash = 1 - (pulse.Distance - length) / 30;
-                context.DrawEllipse(Brush(Alpha(accent, .3 * flash)), null, path[^1], 4 + 6 * (1 - flash), 4 + 6 * (1 - flash));
+                context.DrawEllipse(_accent.Brush(.3 * flash), null, path[^1], 4 + 6 * (1 - flash), 4 + 6 * (1 - flash));
             }
         }
 
         // Stars twinkle in place; a few are four-pointed.
-        foreach (Star star in _stars)
+        for (int i = 0; i < _stars.Length; i += sparse ? 2 : 1)
         {
+            var star = _stars[i];
             double glow = star.Peak * (.3 + .7 * (.5 + .5 * Math.Sin(star.Phase + t * star.Rate)));
             if (star.Cross)
             {
                 double arm = 3.5 + 2.5 * star.Size * glow / star.Peak;
-                var pen = new Pen(Brush(Alpha(ink, glow * .9)), .9) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+                var pen = _ink.Cross(glow * .9);
                 context.DrawLine(pen, new Point(star.At.X - arm, star.At.Y), new Point(star.At.X + arm, star.At.Y));
                 context.DrawLine(pen, new Point(star.At.X, star.At.Y - arm), new Point(star.At.X, star.At.Y + arm));
-                context.DrawEllipse(Brush(Alpha(ink, glow * .35)), null, star.At, 2.4, 2.4);
+                context.DrawEllipse(_ink.Brush(glow * .35), null, star.At, 2.4, 2.4);
             }
-            else context.DrawEllipse(Brush(Alpha(ink, glow)), null, star.At, star.Size * .6, star.Size * .6);
+            else context.DrawEllipse(_ink.Brush(glow), null, star.At, star.Size * .6, star.Size * .6);
         }
 
         // Dust drifts up and across, wrapping round the card, fading in and out on its way.
-        foreach (Mote mote in _dust)
+        for (int i = 0; i < _dust.Length; i += sparse ? 2 : 1)
         {
+            var mote = _dust[i];
             double y = ((mote.Y * size.Height - t * mote.Speed) % size.Height + size.Height) % size.Height;
             double x = ((mote.X * size.Width + t * mote.Drift + 8 * Math.Sin(mote.Phase + t * .7)) % size.Width + size.Width) % size.Width;
             double edge = Math.Clamp(Math.Min(y, size.Height - y) / 40, 0, 1);
-            context.DrawEllipse(Brush(Alpha(ink, mote.Peak * edge * (.6 + .4 * Math.Sin(mote.Phase + t)))), null, new Point(x, y), mote.Size * .5, mote.Size * .5);
+            context.DrawEllipse(_ink.Brush(mote.Peak * edge * (.6 + .4 * Math.Sin(mote.Phase + t))), null, new Point(x, y), mote.Size * .5, mote.Size * .5);
         }
+        if (started != 0) MeasureDraw?.Invoke(System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
     }
 }

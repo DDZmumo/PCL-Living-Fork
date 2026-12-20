@@ -72,6 +72,25 @@ internal sealed class GlassSidebarPalette
 
     private static readonly ConditionalWeakTable<BitmapSource, IReadOnlyList<Color>> Swatches = new();
 
+    // Keep the luminance of the actual wallpaper, before generating accent shades.
+    // Use the same sample pass as the rail. Neither scrolling nor a video tick reads pixels.
+    private sealed class SwatchList : List<Color> {
+        internal double Luma, Energy, Deviation;
+        internal SwatchList() : base(6) { }
+    }
+
+    internal static double PanelFloor(IReadOnlyList<Color> colors, bool darkInk, double density) {
+        // Reserve neutral backing only for the contrast the wallpaper does not
+        // provide itself. Keep the low end of the opacity slider responsive.
+        double maximum = (darkInk ? .66 + .045 * density : .76 + .055 * density);
+        double available = colors is SwatchList swatches
+            ? (darkInk ? swatches.Luma : 1 - swatches.Energy) - .32 * swatches.Deviation
+            : .4;
+        available = Math.Max(0, available);
+        double floor = available >= maximum ? 0 : (maximum - available) / (1 - available);
+        return floor * Math.Min(1, density / .40);
+    }
+
     internal static IReadOnlyList<Color> Sample(ImageSource source)
     {
         // Mutable video frames and drawings can change without changing identity.
@@ -114,6 +133,7 @@ internal sealed class GlassSidebarPalette
         const int hueCount = 24;
         var hues = new Average[hueCount];
         var neutral = new Average();
+        double luminance = 0, squares = 0, energy = 0;
         for (int y = 0; y < rows; y++)
         {
             int line = (int)((y + .5) * height / rows);
@@ -128,6 +148,12 @@ internal sealed class GlassSidebarPalette
                 double g = Math.Min(255, pixels[offset + 1] * scale);
                 double b = Math.Min(255, pixels[offset] * scale);
                 neutral.Add(r, g, b, opacity);
+                double light = (.2126 * r + .7152 * g + .0722 * b) / 255;
+                luminance += opacity * light;
+                squares += opacity * light * light;
+                // Squared channels keep saturated red and green from looking as
+                // dark to the white-text guard as their arithmetic luma would suggest.
+                energy += opacity * (.2126 * r * r + .7152 * g * g + .0722 * b * b);
                 double max = Math.Max(r, Math.Max(g, b)), spread = max - Math.Min(r, Math.Min(g, b));
                 if (spread < 14) continue;
                 double hue = max == r ? (g - b) / spread : max == g ? 2 + (b - r) / spread : 4 + (r - g) / spread;
@@ -136,7 +162,11 @@ internal sealed class GlassSidebarPalette
             }
         }
         // Keep distinct hues separate so contrasting colours do not average into grey: up to six of them.
-        var colors = new List<Color>(6);
+        if (neutral.Weight == 0) return [];
+        double mean = luminance / neutral.Weight;
+        var colors = new SwatchList {
+            Luma = mean, Energy = Math.Sqrt(energy / neutral.Weight) / 255, Deviation = Math.Sqrt(Math.Max(0, squares / neutral.Weight - mean * mean))
+        };
         var chosen = new List<int>(6);
         double strongest = hues.Max(bucket => bucket.Weight);
         foreach (int index in Enumerable.Range(0, hueCount).OrderByDescending(index => hues[index].Weight))

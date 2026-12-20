@@ -16,7 +16,7 @@ public sealed partial class HybridMapViewport
     {
         if (disposed) return;
         scale = Math.Clamp(scale, .03, 64);
-        if (!Animations || !IsLoaded)
+        if (!Animations || sleeping || !IsLoaded)
         {
             if (x != camera.X || z != camera.Z) cameraGround = ground = null;
             if (north) camera.Turn(0);
@@ -42,7 +42,7 @@ public sealed partial class HybridMapViewport
     public void ResetHeading(double degrees) { camera.Turn(degrees); Schedule(); }
     void MoveTick(object? sender, EventArgs e)
     {
-        if (disposed) return;
+        if (disposed || sleeping) { move.Stop(); return; }
         if (flight is { } f)
         {
             double t = Math.Min(1, Stopwatch.GetElapsedTime(f.Start).TotalMilliseconds / 350);
@@ -98,7 +98,7 @@ public sealed partial class HybridMapViewport
             drag = mouse;
             Schedule();
         }
-        else if (!probeRunning) probe.Start();
+        else if (!sleeping && !probeRunning) probe.Start();
     }
     protected override void OnMouseUp(MouseButtonEventArgs e)
     {
@@ -190,7 +190,7 @@ public sealed partial class HybridMapViewport
     async void Probe(object? sender, EventArgs args)
     {
         probe.Stop();
-        if (disposed || probeRunning || drag.HasValue || ActualWidth <= 0 || ActualHeight <= 0) return;
+        if (disposed || sleeping || probeRunning || drag.HasValue || ActualWidth <= 0 || ActualHeight <= 0) return;
         long now = Stopwatch.GetTimestamp();
         if (Stopwatch.GetElapsedTime(lastProbe).TotalMilliseconds < 65) { probe.Start(); return; }
         lastProbe = now;
@@ -224,7 +224,7 @@ public sealed partial class HybridMapViewport
         finally
         {
             probeRunning = false;
-            if (!disposed && IsLoaded && (r != revision || IsMouseOver && (mouse - p).Length > 2)) probe.Start();
+            if (!disposed && !sleeping && IsLoaded && (r != revision || IsMouseOver && (mouse - p).Length > 2)) probe.Start();
         }
     }
 }

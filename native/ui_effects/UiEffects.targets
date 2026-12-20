@@ -1,0 +1,16 @@
+<Project>
+  <!-- SPDX-License-Identifier: MPL-2.0 -->
+  <!-- A normal build is independent of the Windows SDK shader compiler and the native probe DLL. -->
+  <ItemGroup Condition="'$(EnableUiEffectsPrototype)' == 'true'">
+    <EmbeddedResource Include="$(MSBuildThisFileDirectory)../../artifacts/ui-rendering-local/native/GlassComposite.ps"
+                      LogicalName="PCLLF.Shaders.GlassComposite.ps" />
+    <EmbeddedResource Include="$(MSBuildThisFileDirectory)../../artifacts/ui-rendering-local/native/SceneBlur.ps"
+                      LogicalName="PCLLF.Shaders.SceneBlur.ps" />
+    <EmbeddedResource Include="$(MSBuildThisFileDirectory)../../artifacts/ui-rendering-local/native/SpectrumBars.ps"
+                      LogicalName="PCLLF.Shaders.SpectrumBars.ps" />
+    <EmbeddedResource Include="$(MSBuildThisFileDirectory)../../artifacts/ui-rendering-local/native/SpectrumLine.ps"
+                      LogicalName="PCLLF.Shaders.SpectrumLine.ps" />
+    <EmbeddedResource Include="$(MSBuildThisFileDirectory)../../artifacts/ui-rendering-local/native/AmbientGlow.ps"
+                      LogicalName="PCLLF.Shaders.AmbientGlow.ps" />
+  </ItemGroup>
+</Project>

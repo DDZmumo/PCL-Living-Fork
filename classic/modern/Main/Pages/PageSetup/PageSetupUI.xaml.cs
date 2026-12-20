@@ -110,6 +110,7 @@ namespace PCL
 
         private void PageSetupUI_Loaded(global::System.Object sender, global::System.Windows.RoutedEventArgs e)
         {
+            PCLLF.Classic.ClassicFrontend.PrepareWorkbench?.Invoke();
             this.Controller.Loaded();
         }
 

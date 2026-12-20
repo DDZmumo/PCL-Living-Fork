@@ -1,10 +1,18 @@
 using System;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Effects;
+using System.Windows.Media.Imaging;
 using PCLLF.Wpf.Glass;
 
 namespace PCLLF.Modern.Wpf.Tests;
 
 internal static class WallpaperBlurChecks {
     internal static void Run() {
+        CheckVideoSampling();
+        CheckRasterOwnership();
+        CheckComposite();
         foreach (var (width, height) in new[] { (1, 9), (3, 1), (3, 13), (16, 2), (17, 11), (320, 180) }) {
             var actual = new byte[width * height * 4];
             new Random(width * height).NextBytes(actual);
@@ -19,6 +27,156 @@ internal static class WallpaperBlurChecks {
                 throw new InvalidOperationException($"Wallpaper blur differs from the reference at {width}x{height}.");
         }
         Console.WriteLine("PASS exact wallpaper blur across vector blocks, scalar tails and clamped edges.");
+    }
+
+    private static void CheckComposite() {
+        var backdrop = BitmapSource.Create(2, 2, 96, 96, PixelFormats.Pbgra32, null, new int[] { -1, -1, -1, -1 }, 8);
+        backdrop.Freeze();
+        var card = new GlassSurface {
+            Background = Brushes.Navy, TintOpacity = .5, BorderBrush = Brushes.Red,
+            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12, 0, 24, 6),
+            BlurRadius = 24, Width = 168, Height = 112, WallpaperSource = backdrop, HighlightOpacity = 0,
+            Child = new TextBlock { Text = "sharp", HorizontalAlignment = HorizontalAlignment.Left }
+        };
+        var window = new Window { Content = card, ShowActivated = false, ShowInTaskbar = false, Left = -30000, Top = -30000,
+            Width = 168, Height = 112, ResizeMode = ResizeMode.NoResize, WindowStyle = WindowStyle.None };
+        try {
+            window.Show(); window.UpdateLayout();
+            var layer = VisualTreeHelper.GetChild(card, 0);
+            var plane = (FrameworkElement)VisualTreeHelper.GetChild(layer, 0);
+            byte[] Render(int mode) {
+                UiEffects.SetBackend(window, mode);
+                window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                window.UpdateLayout();
+                var image = new RenderTargetBitmap(168, 112, 96, 96, PixelFormats.Pbgra32);
+                image.Render(card);
+                var bytes = new byte[168*112*4];
+                image.CopyPixels(bytes, 168*4, 0);
+                return bytes;
+            }
+            var reference = Render(0);
+            if (plane.Effect != null) throw new InvalidOperationException("Auto mode enabled an unqualified shader.");
+            var actual = Render(1);
+            if (UiEffects.CanUseShader(card)) {
+                if (plane.Effect is not GlassCompositeEffect || card.Child.Effect != null || card.Effect != null)
+                    throw new InvalidOperationException("Composite was not isolated on the wallpaper plane.");
+                int center = (56*168 + 84)*4;
+                for (int i = 0; i < 4; i++)
+                    if (Math.Abs(reference[center+i] - actual[center+i]) > 2)
+                        throw new InvalidOperationException($"Tint channel {i} differs: CPU {reference[center+i]}, shader {actual[center+i]}.");
+                if (actual[3] > 5 || actual[167*4+3] < 250 || actual[center+3] != 255)
+                    throw new InvalidOperationException($"Independent corner or opaque coverage failed: {actual[3]}, {actual[167*4+3]}, {actual[center+3]} vs {reference[3]}, {reference[167*4+3]}, {reference[center+3]}.");
+                GlassMaterial.SetMinimumBackdropOpacity(card, .9);
+                Render(1);
+                if (plane.Effect != null) throw new InvalidOperationException("Shader bypassed the minimum readable opacity.");
+                GlassMaterial.SetFallbackBrush(card, Brushes.Black);
+                var protectedColor = Render(1);
+                if (plane.Effect is not GlassCompositeEffect)
+                    throw new InvalidOperationException("A frozen neutral background lost its composite.");
+                var fallback = Render(0);
+                for (int channel = 0; channel < 4; ++channel)
+                    if (Math.Abs(protectedColor[center+channel] - fallback[center+channel]) > 2)
+                        throw new InvalidOperationException("Shader weakened the text protection layer.");
+                card.ClearValue(GlassMaterial.FallbackBrushProperty);
+                GlassMaterial.SetMinimumBackdropOpacity(card, 0);
+            } else if (plane.Effect != null) throw new InvalidOperationException("Missing capability did not fall back.");
+            var forced = Render(2);
+            if (plane.Effect != null || !reference.AsSpan().SequenceEqual(forced))
+                throw new InvalidOperationException("CPU fallback did not restore original pixels.");
+            var scene = new Image { Source = backdrop };
+            var blur = new BlurEffect { Radius = 6 };
+            var bars = new Border { Background = System.Windows.Media.Brushes.Transparent };
+            bars.Measure(new Size(200, 80));
+            bars.Arrange(new Rect(0, 0, 200, 80));
+            var levels = new double[20];
+            Array.Fill(levels, .8);
+            foreach (int mode in new[] { 1, 2, 0 }) {
+                UiEffects.SetBackend(scene, mode);
+                UiEffects.SetBackend(bars, mode);
+                UiEffects.UpdateSnapshot(scene, blur);
+                bool active = UiEffects.UpdateBars(bars, levels, 1, Colors.White, 80, 5);
+                if (UiEffects.CanUseShader(scene)) {
+                    if (scene.Effect is not SceneBlurEffect || !active || bars.Effect is not SpectrumBarsEffect)
+                        throw new InvalidOperationException("Shader policy did not reach the scene and spectrum.");
+                    var bitmap = new RenderTargetBitmap(200, 80, 96, 96, PixelFormats.Pbgra32);
+                    bitmap.Render(bars);
+                    var data = new byte[200*80*4];
+                    bitmap.CopyPixels(data, 800, 0);
+                    int columns = 0;
+                    for (int x = 0; x < 200; x++)
+                        if (data[(70*200+x)*4+3] > 32) columns++;
+                    if (columns < 70 || columns > 130) throw new InvalidOperationException($"Wrong spectrum coverage: {columns}");
+                } else if (!ReferenceEquals(mode == 2 ? null : blur, scene.Effect) || active || bars.Effect != null)
+                    throw new InvalidOperationException("Fallback retained a custom composition layer.");
+            }
+            Console.WriteLine($"PASS glass composite isolation and fallback, embedded={UiEffects.Available}, tier={RenderCapability.Tier >> 16}.");
+        } finally { window.Close(); }
+    }
+
+    private static void CheckVideoSampling() {
+        var random = new Random(42);
+        static uint Reference(uint a, uint b, uint c, uint d) {
+            uint result = 0xff000000;
+            for (int bits = 0; bits < 24; bits += 8) {
+                uint sum = ((a >> bits) & 255) + ((b >> bits) & 255) + ((c >> bits) & 255) + ((d >> bits) & 255);
+                result |= ((sum + 2) / 4) << bits;
+            }
+            return result;
+        }
+        // Cover every possible channel sum, including carry boundaries, and
+        // independently varying channels and unused high bytes.
+        uint Pixel(int value) => (uint)Math.Clamp(value, 0, 255) * 0x01010101u;
+        for (int sum = 0; sum <= 1020; sum++) {
+            var actual = VideoWallpaperPlayback.AverageBgr32(Pixel(sum), Pixel(sum-255), Pixel(sum-510), Pixel(sum-765));
+            if (actual != (0xff000000 | Pixel((sum+2)/4))) throw new InvalidOperationException("Video averaging lost rounding.");
+        }
+        uint Next() => (uint)random.NextInt64(1L << 32);
+        for (int i = 0; i < 100_000; ++i) {
+            uint a = Next(), b = Next(), c = Next(), d = Next();
+            if (VideoWallpaperPlayback.AverageBgr32(a, b, c, d) != Reference(a, b, c, d))
+                throw new InvalidOperationException("Video wallpaper sampling changed a channel.");
+        }
+        Console.WriteLine("PASS video frost matches all 1021 sums and 100000 random four-pixel samples.");
+    }
+
+    private static void CheckRasterOwnership() {
+        static Border Host(int width, int height) {
+            var border = new Border();
+            border.Measure(new Size(width, height));
+            border.Arrange(new Rect(0, 0, width, height));
+            return border;
+        }
+        var source = new WriteableBitmap(4, 4, 96, 96, PixelFormats.Pbgra32, null);
+        var host = Host(256, 160);
+        var popup = Host(256, 160);
+        var first = WallpaperBlurCache.GetOrCreate(host, source, Stretch.Fill, 24);
+        WallpaperBlurCache.ShareHostCache(popup, host);
+        var second = WallpaperBlurCache.GetOrCreate(popup, source, Stretch.Fill, 24);
+        if (first.Padding <= 0 || !ReferenceEquals(first.Source, second.Source))
+            throw new InvalidOperationException("A popup rebuilt an identical raster.");
+        WallpaperBlurCache.ShareHostCache(popup, null);
+        WallpaperBlurCache.RemoveSource(popup, source);
+        if (!WallpaperBlurCache.TryGet(host, source, Stretch.Fill, 24, out _))
+            throw new InvalidOperationException("Closing a popup evicted the original owner's raster.");
+        source.WritePixels(new Int32Rect(0, 0, 4, 4), new int[16], 16, 0);
+        var replacement = WallpaperBlurCache.GetOrCreate(host, source, Stretch.Fill, 24);
+        if (ReferenceEquals(first.Source, replacement.Source) || WallpaperBlurCache.Statistics(host).Count != 1)
+            throw new InvalidOperationException("Mutable wallpaper revision did not replace obsolete pixels.");
+        for (int i = 0; i < 8; i++)
+            WallpaperBlurCache.GetOrCreate(host, source, Stretch.Fill, 30 + i);
+        var stats = WallpaperBlurCache.Statistics(host);
+        if (stats.Count != 6 || stats.Evictions != 3 || stats.Bytes <= 0)
+            throw new InvalidOperationException("Invalid LRU accounting.");
+        WallpaperBlurCache.RemoveSource(host, source);
+        if (WallpaperBlurCache.Statistics(host).Bytes != 0) throw new InvalidOperationException("Source is still retained.");
+        // Three large low-radius rasters exceed the byte cap before the six-slot cap.
+        var large = Host(1920, 1440);
+        for (int radius = 1; radius <= 3; radius++)
+            WallpaperBlurCache.GetOrCreate(large, source, Stretch.Fill, radius);
+        var retained = WallpaperBlurCache.Statistics(large);
+        if (retained.Count is < 1 or > 2 || retained.Bytes > 32_000_000)
+            throw new InvalidOperationException("Host retained more than one maximum-size image budget.");
+        Console.WriteLine($"PASS shared raster lifetime, revision and budget: {retained.Count} large entries, {retained.Bytes} bytes.");
     }
 
     private static byte[] ReferencePass(byte[] source, int width, int height, int radius, bool vertical) {

@@ -11,6 +11,8 @@ namespace PCLLF.Wpf.Glass;
 /// <summary>Only the background is downsampled. Foreground text, input and clipping stay in DIPs.</summary>
 public static class GlassBackdropSampling
 {
+    internal const int MaxPixels = 2_000_000;
+
     private static bool Enabled(string key) => AppContext.TryGetSwitch(key, out bool enabled) && enabled;
     private static readonly bool FullSize = Enabled("PCLLF.Rendering.FullSizeSnapshot");
     private static readonly bool Reduced = Enabled("PCLLF.Rendering.SmallSnapshot");
@@ -20,14 +22,24 @@ public static class GlassBackdropSampling
     public static BitmapSource Capture(FrameworkElement target)
     {
         var size = target.RenderSize;
-        var dpi = VisualTreeHelper.GetDpi(target);
+        var (width, height) = CaptureSize(size, VisualTreeHelper.GetDpi(target), FullSize ? 1 : Reduced ? .35 : .5);
+        var image = new RenderTargetBitmap(width, height, 96 * width / size.Width, 96 * height / size.Height, PixelFormats.Pbgra32);
+        return CaptureVisual(target, size, image);
+    }
+
+    internal static (int Width, int Height) CaptureSize(Size size, DpiScale dpi, double factor) {
+        if (size.Width <= 0 || size.Height <= 0 || !double.IsFinite(size.Width + size.Height))
+            throw new ArgumentOutOfRangeException(nameof(size));
         double w = size.Width * dpi.DpiScaleX, h = size.Height * dpi.DpiScaleY;
         // Keep small dialogs at native resolution. Bound the temporary render target on large displays.
-        double scale = FullSize || size.Width * size.Height <= 180_000 ? 1 : Reduced ? .35 : .5;
-        scale = Math.Min(scale, Math.Min(4096 / Math.Max(w, h), Math.Sqrt(2_000_000 / (w * h))));
-        int width = Math.Max(1, (int)Math.Ceiling(w * scale));
-        int height = Math.Max(1, (int)Math.Ceiling(h * scale));
-        var image = new RenderTargetBitmap(width, height, 96 * width / size.Width, 96 * height / size.Height, PixelFormats.Pbgra32);
+        double scale = size.Width * size.Height <= 180_000 ? 1 : factor;
+        scale = Math.Min(scale, Math.Min(4096 / Math.Max(w, h), Math.Sqrt(MaxPixels / (w * h))));
+        int width = Math.Clamp((int)Math.Ceiling(w * scale), 1, 4096);
+        int height = Math.Clamp((int)Math.Ceiling(h * scale), 1, Math.Min(4096, MaxPixels / width));
+        return (width, height);
+    }
+
+    private static BitmapSource CaptureVisual(FrameworkElement target, Size size, RenderTargetBitmap image) {
         var visual = new DrawingVisual();
         RenderOptions.SetBitmapScalingMode(visual, BitmapScalingMode.LowQuality);
         var bounds = new Rect(size);
@@ -39,6 +51,7 @@ public static class GlassBackdropSampling
             }, null, bounds);
         image.Render(visual);
         image.Freeze();
+        WallpaperBlurCache.MarkPrivate(image);
         return image;
     }
 
@@ -67,6 +80,11 @@ public static class GlassBackdropSampling
         padding = frame.Padding;
         return true;
     }
+
+    /// <summary>Call only after TryWallpaper reported a cache miss for the same eligible brush.</summary>
+    public static IDisposable? PrepareResize(Panel host, double radius, Action<bool> ready) =>
+        host.Background is ImageBrush { ImageSource: BitmapSource source } brush
+            ? WallpaperBlurCache.PrepareResize(host, source, brush.Stretch, radius, frame => ready(frame.Padding > 0)) : null;
 
     public static void Release(FrameworkElement host, ImageSource source) => WallpaperBlurCache.RemoveSource(host, source);
 }

@@ -10,7 +10,7 @@ using ClassicToolTips = classicPresentation::MeloongCore.Wpf.ModernTooltipServic
 
 namespace PCL;
 
-internal static class LauncherShellSession
+internal static partial class LauncherShellSession
 {
     private static Application _application;
     private static ResourceDictionary _modernResources;
@@ -41,6 +41,7 @@ internal static class LauncherShellSession
         var window = CreateWindow(classicMode, switching: false);
         SetMainWindow(window);
         window.Show();
+        if (classicMode) _openedClassic = true; else _openedModern = true;
         OnboardingBackend.RecordShellOpened(classicMode);
         if (classicMode) Classic.SetActive(true);
     }
@@ -63,7 +64,7 @@ internal static class LauncherShellSession
     {
         if (_application is null || _switching || style is not (0 or 1)) return;
         _switching = true;
-        _application.Dispatcher.InvokeAsync(() => Switch(style), DispatcherPriority.Background);
+        _application.Dispatcher.InvokeAsync(() => Switch(style), DispatcherPriority.Input);
     }
 
     private static async Task Switch(int style)
@@ -116,24 +117,23 @@ internal static class LauncherShellSession
             replacement.Top = bounds.Top;
             SetMainWindow(replacement);
             SetActive(useClassic, true);
-            replacement.Show();
-            await Dispatcher.Yield(DispatcherPriority.Loaded);
-            if (!replacement.IsLoaded || !(useClassic ? Classic.IsWindowReady(replacement) : ((FormMain)replacement).IsShellWindowReady))
-                throw new InvalidOperationException("切换后的主窗口未完成加载。");
-
-            if (useClassic) Classic.OpenPersonalization(replacement);
-            else ((FormMain)replacement).OpenShellPersonalization();
+            if (useClassic) Classic.PrepareSwitchPage(replacement);
+            await ShowReplacement(replacement,
+                () => useClassic ? Classic.IsWindowReady(replacement) : ((FormMain)replacement).IsShellWindowReady,
+                () => {
+                    if (useClassic) Classic.OpenPersonalization(replacement);
+                    else ((FormMain)replacement).OpenShellPersonalization();
+                });
             Settings.Set("UiShellStyle", useClassic ? 0 : 1); // the LF registry decides the interface of the next start
             bool startIntro = OnboardingBackend.RecordShellOpened(useClassic, switchedFromClassic: wasClassic);
             committed = true;
+            if (useClassic) _openedClassic = true; else _openedModern = true;
             RestoreShellAudio(useClassic, music);
             // The outer frame starts receding after the top layers (240–280 ms). Start the
             // replacement there so both windows never wait for each other at zero opacity.
             sourceHidden = true;
             try {
-                Task leaving = PlaySwitch(previous, wasClassic, entering: false);
-                if (!leaving.IsCompleted) await Task.WhenAny(leaving, Task.Delay(wasClassic ? 280 : 240));
-                await Task.WhenAll(leaving, PlaySwitch(replacement, useClassic, entering: true));
+                await PlayHandoff(previous, replacement, wasClassic);
             }
             catch (Exception error) {
                 Logger.Warn(error, "播放界面切换动画失败");
@@ -178,14 +178,32 @@ internal static class LauncherShellSession
         }
     }
 
+    // Opening a HWND does not guarantee that WPF has rendered its contents.
+    // Keep the previous shell available for rollback until the new shell has a first frame.
+    internal static async Task ShowReplacement(Window target, Func<bool> ready, Action selectPage) {
+        var frame = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Rendered(object sender, EventArgs args) => frame.TrySetResult(true);
+        void Closed(object sender, EventArgs args) => frame.TrySetResult(false);
+        target.ContentRendered += Rendered;
+        target.Closed += Closed;
+        try {
+            target.Show();
+            await Dispatcher.Yield(DispatcherPriority.Loaded);
+            if (!target.IsLoaded || !ready()) throw new InvalidOperationException("切换后的主窗口未完成加载。");
+            selectPage();
+            if (!await frame.Task.WaitAsync(TimeSpan.FromSeconds(5)) || !target.IsVisible || !target.IsLoaded)
+                throw new InvalidOperationException("切换后的主窗口未能显示首帧。");
+        } finally {
+            target.ContentRendered -= Rendered;
+            target.Closed -= Closed;
+        }
+    }
+
     private static Window CreateWindow(bool classicMode, bool switching)
     {
         if (classicMode) {
             LauncherEntryPoint.ConfigureClassic();
-            _classicResources ??= new ResourceDictionary {
-                Source = new Uri("/PCLLF.Classic;component/ApplicationResources.xaml", UriKind.Relative)
-            };
-            _application.Resources = _classicResources;
+            _application.Resources = GetClassicResources();
             return Classic.CreateWindow(RequestSwitch, switching);
         }
         _application.Resources = _modernResources;
@@ -197,6 +215,12 @@ internal static class LauncherShellSession
         var window = new FormMain(null, switching);
         ClassicToolTips.SetUseModernTooltip(window, false);
         return window;
+    }
+
+    internal static async Task PlayHandoff(Window current, Window incoming, bool wasClassic) {
+        Task leaving = PlaySwitch(current, wasClassic, entering: false);
+        if (!leaving.IsCompleted) await Task.WhenAny(leaving, Task.Delay(wasClassic ? 280 : 240));
+        await Task.WhenAll(leaving, PlaySwitch(incoming, !wasClassic, entering: true));
     }
 
     private static Task PlaySwitch(Window window, bool classicMode, bool entering) =>
@@ -220,6 +244,7 @@ internal static class LauncherShellSession
             Classic.SetActive(active);
             return;
         }
+        ModMain.FrmMain?.SuspendForShellSwitch(!active);
         if (active) {
             ModMusic.SetShellAudioActive(true);
             ModMain.TimerMainStart();

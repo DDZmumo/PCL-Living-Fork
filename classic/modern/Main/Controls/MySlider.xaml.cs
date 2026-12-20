@@ -42,6 +42,7 @@ namespace PCL
         protected override void SetDragControl(object Value)
         {
             ModMain.DragControl = Value;
+            if (Value != null) ModMain.WakeMainTimer();
         }
 
         protected override void PerformMainDrag()

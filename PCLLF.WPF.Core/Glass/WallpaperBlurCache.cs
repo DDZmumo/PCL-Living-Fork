@@ -19,7 +19,7 @@ namespace PCLLF.Wpf.Glass;
 /// Call on the host's Dispatcher, outside OnRender (for example, in a coalesced callback).
 /// Only the supplied image is drawn; the host and its UI descendants are never captured.
 /// </summary>
-internal static class WallpaperBlurCache {
+internal static partial class WallpaperBlurCache {
     private const int MaxDimension = 4096;
     private const long MaxPixels = 8_000_000;
     private const int MaxCachedEntries = 6;
@@ -27,6 +27,8 @@ internal static class WallpaperBlurCache {
     private static readonly ConditionalWeakTable<FrameworkElement, FrameworkElement> CacheOwners = new();
     private static readonly ConditionalWeakTable<ImageSource, SourceStamp> SourceStamps = new();
     private static readonly ConditionalWeakTable<ImageSource, object> VideoFrames = new();
+    private static readonly ConditionalWeakTable<ImageSource, object> Private = new();
+    internal static void MarkPrivate(ImageSource source) => Private.Add(source, new object());
     private static readonly ImageSource EmptySource = EmptyImage();
     private static long _buildCount;
 
@@ -38,9 +40,16 @@ internal static class WallpaperBlurCache {
     internal static void RegisterVideoFrame(ImageSource source) => VideoFrames.Add(source, new object());
     internal static bool IsVideoFrame(ImageSource source) => VideoFrames.TryGetValue(source, out _);
 
+    internal static long SourceRevision(ImageSource source) {
+        if (SourceStamps.TryGetValue(source, out var stamp)) return stamp.Revision;
+        return source.IsFrozen ? 0 : SourceStamps.GetValue(source, static image => new SourceStamp(image)).Revision;
+    }
+
     internal static void ShareHostCache(FrameworkElement host, FrameworkElement? owner) {
         // A popup keeps its own sampling coordinates, but identical raster keys
         // can reuse the same bounded cache as the original wallpaper host.
+        host.Dispatcher.VerifyAccess();
+        if (owner != null && owner.Dispatcher != host.Dispatcher) owner = null;
         if (CacheOwners.TryGetValue(host, out var current) && ReferenceEquals(current, owner)) return;
         CacheOwners.Remove(host);
         if (owner is not null) CacheOwners.Add(host, owner);
@@ -51,8 +60,19 @@ internal static class WallpaperBlurCache {
 
     internal static void RemoveSource(FrameworkElement host, ImageSource source) {
         host.Dispatcher.VerifyAccess();
-        if (Hosts.TryGetValue(host, out HostCache? cache))
-            cache.Entries.RemoveAll(entry => ReferenceEquals(entry.Key.Source, source));
+        if (Hosts.TryGetValue(host, out HostCache? cache)) {
+            cache.Remove(source);
+            for (int i = cache.Pending.Count - 1; i >= 0; --i)
+                if (ReferenceEquals(cache.Pending[i].Input.Source, source)) cache.Pending[i].Cancel();
+        }
+    }
+
+    // The owner is dispatcher-confined. Counting lookups is opt-in for local measurements.
+    internal static (long Hits, long Evictions, long Bytes, int Count) Statistics(FrameworkElement host) {
+        host.Dispatcher.VerifyAccess();
+        var cache = Hosts.GetValue(CacheOwner(host), static _ => new HostCache());
+        cache.Measure = true;
+        return (cache.Hits, cache.Evictions, cache.Pixels * 4, cache.Entries.Count);
     }
 
     internal static bool TryGet(FrameworkElement host, ImageSource source, Stretch stretch, double radius, out Frame frame) {
@@ -64,15 +84,7 @@ internal static class WallpaperBlurCache {
         if (IsVideoFrame(source)) { frame = new(source, 0); return true; }
         if (!TryBuildKey(host, source, stretch, radius, out Key key)) { frame = Unblurred(source); return true; }
         if (radius == 0) { frame = Unblurred(source); return true; }
-        if (Hosts.TryGetValue(CacheOwner(host), out HostCache? cache)) {
-            for (int index = 0; index < cache.Entries.Count; index++) {
-                Entry existing = cache.Entries[index];
-                if (!existing.Key.Matches(key)) continue;
-                if (index != 0) { cache.Entries.RemoveAt(index); cache.Entries.Insert(0, existing); }
-                frame = existing.Frame;
-                return true;
-            }
-        }
+        if (Hosts.TryGetValue(CacheOwner(host), out HostCache? cache) && cache.Find(key, out frame)) return true;
         frame = default;
         return false;
     }
@@ -86,12 +98,7 @@ internal static class WallpaperBlurCache {
         if (IsVideoFrame(source)) return new(source, 0);
         if (!TryBuildKey(host, source, stretch, radius, out Key key) || radius == 0) return Unblurred(source);
         HostCache cache = Hosts.GetValue(CacheOwner(host), static _ => new HostCache());
-        for (int index = 0; index < cache.Entries.Count; index++) {
-            Entry existing = cache.Entries[index];
-            if (!existing.Key.Matches(key)) continue;
-            if (index != 0) { cache.Entries.RemoveAt(index); cache.Entries.Insert(0, existing); }
-            return existing.Frame;
-        }
+        if (cache.Find(key, out var hit)) return hit;
         // A detached render can raise layout notifications. A reentrant request must
         // not recursively build the same host's texture before the first one is ready.
         if (cache.Building) return Unblurred(source);
@@ -100,9 +107,9 @@ internal static class WallpaperBlurCache {
         try { frame = Render(key); }
         catch (Exception error) when (Recoverable(error)) { frame = Unblurred(source); }
         finally { cache.Building = false; }
-        // Keep only actual blurred frames in the bounded LRU cache so multi-radius hosts never thrash.
-        cache.Entries.Insert(0, new Entry(key, frame));
-        if (cache.Entries.Count > MaxCachedEntries) cache.Entries.RemoveAt(MaxCachedEntries);
+        // A failed render must not poison later requests for the same key.
+        if (frame.Padding > 0 && frame.Source is BitmapSource bitmap && SourceRevision(source) == key.Revision)
+            cache.Add(key, frame, (long)bitmap.PixelWidth * bitmap.PixelHeight);
         return frame;
     }
 
@@ -111,17 +118,16 @@ internal static class WallpaperBlurCache {
         if (!double.IsFinite(radius) || radius < 0 || !Positive(size.Width) || !Positive(size.Height)) { key = default; return false; }
         DpiScale dpi = VisualTreeHelper.GetDpi(host);
         if (!Positive(dpi.DpiScaleX) || !Positive(dpi.DpiScaleY)) { key = default; return false; }
-        long revision = source.IsFrozen ? 0 : SourceStamps.GetValue(source, static image => new SourceStamp(image)).Revision;
-        key = new Key(source, revision, size, dpi.DpiScaleX, dpi.DpiScaleY, stretch, radius);
+        key = new Key(source, SourceRevision(source), size, dpi.DpiScaleX, dpi.DpiScaleY, stretch, radius);
         return true;
     }
 
-    private static Frame Render(Key key) {
+    private static Raster? Capture(Key key) {
         double padding = key.Radius * 2;
         double width = key.Size.Width + padding * 2, height = key.Size.Height + padding * 2;
-        if (!Positive(width) || !Positive(height)) return Unblurred(key.Source);
+        if (!Positive(width) || !Positive(height)) return null;
         double wantedWidth = Math.Ceiling(width * key.DpiX), wantedHeight = Math.Ceiling(height * key.DpiY);
-        if (!Positive(wantedWidth) || !Positive(wantedHeight)) return Unblurred(key.Source);
+        if (!Positive(wantedWidth) || !Positive(wantedHeight)) return null;
         double blurScale = key.Radius >= 30 ? 0.28 : key.Radius >= 18 ? 0.35 : key.Radius >= 10 ? 0.5 : 1;
         double minScale = Math.Min(1, 64 / Math.Min(wantedWidth, wantedHeight));
         double reduction = Math.Min(1, Math.Min(MaxDimension / wantedWidth, MaxDimension / wantedHeight));
@@ -152,30 +158,49 @@ internal static class WallpaperBlurCache {
         var raster = new RenderTargetBitmap(pixelWidth, pixelHeight, outputDpiX, outputDpiY, PixelFormats.Pbgra32);
         raster.Render(visual);
 
-        int stride = pixelWidth * 4;
-        byte[] buffer = new byte[stride * pixelHeight];
-        raster.CopyPixels(buffer, stride, 0);
-
-        double sigmaX = key.Radius / 3d * (pixelWidth / width);
-        double sigmaY = key.Radius / 3d * (pixelHeight / height);
-        BlurPbgra32(buffer, pixelWidth, pixelHeight, sigmaX, sigmaY);
-
-        BitmapSource bitmap = BitmapSource.Create(pixelWidth, pixelHeight, outputDpiX, outputDpiY, PixelFormats.Pbgra32, null, buffer, stride);
-        bitmap.Freeze();
-        Interlocked.Increment(ref _buildCount);
-        return new Frame(bitmap, padding);
+        raster.Freeze();
+        return new Raster(raster, padding, key.Radius / 3d * (pixelWidth / width),
+            key.Radius / 3d * (pixelHeight / height), Private.TryGetValue(key.Source, out _));
     }
 
-    internal static unsafe void BlurPbgra32(byte[] pixels, int width, int height, double sigmaX, double sigmaY) {
+    private static Frame Render(Key key) {
+        if (Capture(key) is not { } raster) return Unblurred(key.Source);
+        var frame = raster.Filter(CancellationToken.None);
+        Interlocked.Increment(ref _buildCount);
+        return frame;
+    }
+
+    private readonly record struct Raster(BitmapSource Image, double Padding, double SigmaX, double SigmaY, bool Sensitive) {
+        internal Frame Filter(CancellationToken token) {
+            int w = Image.PixelWidth, h = Image.PixelHeight, stride = checked(w * 4);
+            var buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(checked(stride * h));
+            try {
+                token.ThrowIfCancellationRequested();
+                Image.CopyPixels(buffer, stride, 0);
+                BlurPbgra32(buffer, w, h, SigmaX, SigmaY, token, Sensitive);
+                token.ThrowIfCancellationRequested();
+                var output = BitmapSource.Create(w, h, Image.DpiX, Image.DpiY, PixelFormats.Pbgra32, null, buffer, stride);
+                output.Freeze();
+                return new Frame(output, Padding);
+            } finally { System.Buffers.ArrayPool<byte>.Shared.Return(buffer, clearArray: Sensitive); }
+        }
+    }
+
+    internal static unsafe void BlurPbgra32(byte[] pixels, int width, int height, double sigmaX, double sigmaY,
+        CancellationToken token = default, bool clear = false) {
+        token.ThrowIfCancellationRequested();
         if (width <= 1 && height <= 1) return;
         ComputeBoxRadii(sigmaX, out int rx0, out int rx1, out int rx2);
         ComputeBoxRadii(sigmaY, out int ry0, out int ry1, out int ry2);
         if (rx0 == 0 && rx1 == 0 && rx2 == 0 && ry0 == 0 && ry1 == 0 && ry2 == 0) return;
 
-        byte[] scratch = System.Buffers.ArrayPool<byte>.Shared.Rent(pixels.Length);
-        int[]? verticalAcc = width * 4 > 4096 ? System.Buffers.ArrayPool<int>.Shared.Rent(width * 4) : null;
-        Span<int> acc = verticalAcc is not null ? verticalAcc.AsSpan(0, width * 4) : stackalloc int[width * 4];
+        int length = checked(width * height * 4);
+        if (width <= 0 || height <= 0 || length > pixels.Length) throw new ArgumentOutOfRangeException(nameof(width));
+        byte[] scratch = System.Buffers.ArrayPool<byte>.Shared.Rent(length);
+        int[]? verticalAcc = null;
         try {
+            if (width * 4 > 4096) verticalAcc = System.Buffers.ArrayPool<int>.Shared.Rent(width * 4);
+            Span<int> acc = verticalAcc is not null ? verticalAcc.AsSpan(0, width * 4) : stackalloc int[width * 4];
             fixed (byte* pA = pixels)
             fixed (byte* pB = scratch)
             fixed (int* pAcc = acc) {
@@ -186,12 +211,12 @@ internal static class WallpaperBlurCache {
                 for (int pass = 0; pass < 3; pass++) {
                     int hRadius = rx[pass];
                     if (hRadius > 0 && width > 1) {
-                        BoxBlurHorizontal(cur, tmp, width, height, Math.Min(hRadius, width - 1));
+                        BoxBlurHorizontal(cur, tmp, width, height, Math.Min(hRadius, width - 1), token);
                         byte* swap = cur; cur = tmp; tmp = swap;
                     }
                     int vRadius = ry[pass];
                     if (vRadius > 0 && height > 1) {
-                        BoxBlurVertical(cur, tmp, pAcc, width, height, Math.Min(vRadius, height - 1));
+                        BoxBlurVertical(cur, tmp, pAcc, width, height, Math.Min(vRadius, height - 1), token);
                         byte* swap = cur; cur = tmp; tmp = swap;
                     }
                 }
@@ -202,13 +227,13 @@ internal static class WallpaperBlurCache {
             }
         }
         finally {
-            if (verticalAcc is not null) System.Buffers.ArrayPool<int>.Shared.Return(verticalAcc);
-            System.Buffers.ArrayPool<byte>.Shared.Return(scratch);
+            if (verticalAcc is not null) System.Buffers.ArrayPool<int>.Shared.Return(verticalAcc, clear);
+            System.Buffers.ArrayPool<byte>.Shared.Return(scratch, clear);
         }
     }
 
     // W3C SVG feGaussianBlur 3-pass symmetric box filter radii matching Gaussian standard deviation sigma.
-    private static void ComputeBoxRadii(double sigma, out int r0, out int r1, out int r2) {
+    internal static void ComputeBoxRadii(double sigma, out int r0, out int r1, out int r2) {
         if (!double.IsFinite(sigma) || sigma <= 0.15) { r0 = r1 = r2 = 0; return; }
         double wIdeal = Math.Sqrt(4d * sigma * sigma + 1d);
         int wl = (int)Math.Floor(wIdeal);
@@ -223,7 +248,7 @@ internal static class WallpaperBlurCache {
         r2 = m > 2 ? rl : ru;
     }
 
-    private static unsafe void BoxBlurHorizontal(byte* src, byte* dst, int width, int height, int radius) {
+    private static unsafe void BoxBlurHorizontal(byte* src, byte* dst, int width, int height, int radius, CancellationToken token) {
         unchecked {
             int kernel = radius * 2 + 1;
             ulong inv = ((1UL << 32) + (ulong)kernel - 1) / (ulong)kernel;
@@ -232,6 +257,7 @@ internal static class WallpaperBlurCache {
             int lastX = width - 1;
 
             for (int y = 0; y < height; y++) {
+                if ((y & 31) == 0) token.ThrowIfCancellationRequested();
                 byte* rowSrc = src + (long)y * stride;
                 byte* rowDst = dst + (long)y * stride;
 
@@ -263,7 +289,7 @@ internal static class WallpaperBlurCache {
         }
     }
 
-    private static unsafe void BoxBlurVertical(byte* src, byte* dst, int* acc, int width, int height, int radius) {
+    private static unsafe void BoxBlurVertical(byte* src, byte* dst, int* acc, int width, int height, int radius, CancellationToken token) {
         unchecked {
             int kernel = radius * 2 + 1;
             ulong inv = ((1UL << 32) + (ulong)kernel - 1) / (ulong)kernel;
@@ -284,6 +310,7 @@ internal static class WallpaperBlurCache {
             }
 
             for (int y = 0; y < height; y++) {
+                if ((y & 31) == 0) token.ThrowIfCancellationRequested();
                 byte* dstRow = dst + (long)y * rowBytes;
                 byte* topRow = src + (long)Math.Max(y - radius, 0) * rowBytes;
                 byte* botRow = src + (long)Math.Min(y + radius + 1, lastY) * rowBytes;
@@ -335,9 +362,57 @@ internal static class WallpaperBlurCache {
 
     private sealed class HostCache {
         internal readonly List<Entry> Entries = new(MaxCachedEntries);
-        internal bool Building;
+        internal bool Building, Measure;
+        internal readonly List<PendingRaster> Pending = new(2);
+        internal long Pixels, Hits, Evictions;
+
+        internal bool Find(Key key, out Frame frame) {
+            for (int i = 0; i < Entries.Count; i++) {
+                Entry existing = Entries[i];
+                if (!existing.Key.Matches(key)) continue;
+                if (i != 0) { Entries.RemoveAt(i); Entries.Insert(0, existing); }
+                if (Measure) Hits++;
+                frame = existing.Frame;
+                return true;
+            }
+            frame = default;
+            return false;
+        }
+
+        internal void Remove(ImageSource source, long? keepRevision = null) {
+            for (int i = Entries.Count - 1; i >= 0; i--) {
+                var key = Entries[i].Key;
+                if (ReferenceEquals(key.Source, source) && key.Revision != keepRevision) RemoveAt(i);
+            }
+        }
+
+        internal void Add(Key key, Frame frame, long pixels) {
+            // Old revisions cannot be reused. Limit the entire host's retained Pbgra32
+            // output to one maximum-size raster, even when all six slots are populated.
+            if (key.Revision != 0) Remove(key.Source, key.Revision);
+            while (Entries.Count != 0 && (Entries.Count >= MaxCachedEntries || Pixels + pixels > MaxPixels))
+                RemoveAt(Entries.Count - 1);
+            Entries.Insert(0, new Entry(key, frame, pixels));
+            Pixels += pixels;
+        }
+
+        internal void TrimToCurrent(FrameworkElement host, Key first) {
+            for (int i = Entries.Count - 1; i >= 0; --i) {
+                var key = Entries[i].Key;
+                if (!ReferenceEquals(key.Source, first.Source) || key.Stretch != first.Stretch ||
+                    !TryBuildKey(host, key.Source, key.Stretch, key.Radius, out var current) || !key.Matches(current))
+                    RemoveAt(i);
+            }
+            while (Entries.Count > 2) RemoveAt(Entries.Count - 1);
+        }
+
+        private void RemoveAt(int index) {
+            Pixels -= Entries[index].Pixels;
+            Entries.RemoveAt(index);
+            if (Measure) Evictions++;
+        }
     }
-    private sealed record Entry(Key Key, Frame Frame);
+    private sealed record Entry(Key Key, Frame Frame, long Pixels);
     private readonly record struct Key(ImageSource Source, long Revision, Size Size, double DpiX, double DpiY, Stretch Stretch, double Radius) {
         internal bool Matches(Key other) => ReferenceEquals(Source, other.Source) && Revision == other.Revision &&
             Size == other.Size && DpiX == other.DpiX && DpiY == other.DpiY && Stretch == other.Stretch && Radius == other.Radius;

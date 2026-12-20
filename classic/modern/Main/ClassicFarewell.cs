@@ -21,13 +21,14 @@ namespace PCL;
 /// </summary>
 internal sealed class ClassicFarewell
 {
-    private const double Spread = .46, Grow = .38, FrameCap = 1 / 40d;
+    private const double Spread = .46, Grow = .38;
     private readonly FormMain _window;
     private readonly Grid _host;
     private readonly Path _foam = new() { IsHitTestVisible = false, StrokeThickness = 1.4 };
     private readonly Action _done;
     private readonly Random _random = new();
     private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private readonly WindowMotion _deadline = new();
     private List<(double X, double Y, double Start, double Radius)>? _cells;
     private double _time, _lastFrame = double.NaN;
     private bool _finished;
@@ -35,7 +36,7 @@ internal sealed class ClassicFarewell
     /// <summary>Starts the closing motion if the classic window can animate.</summary>
     internal static ClassicFarewell? TryPlay(FormMain window, Action done)
     {
-        if (!SystemParameters.ClientAreaAnimation || !window.IsLoaded || !window.IsVisible || window.WindowState == WindowState.Minimized) return null;
+        if (!PCLLF.Wpf.Motion.MotionPreferences.AllowsStartupAnimation || !window.IsLoaded || !window.IsVisible || window.WindowState == WindowState.Minimized) return null;
         try { return new ClassicFarewell(window, done); }
         catch (Exception error) { Logger.Warn(error, "无法播放经典界面关闭动画"); return null; }
     }
@@ -54,6 +55,9 @@ internal sealed class ClassicFarewell
         _host.Children.Add(_foam);
         CompositionTarget.Rendering += OnFrame;
         _window.Closed += OnWindowClosed;
+        GlassVideoWallpaper.SetPaused(true);
+        WindowMotion.Mark("close-start");
+        _deadline.Arm(_window.Dispatcher, 3, () => Finish(timedOut: true), () => Finish());
     }
 
     private static double Segment(double value, double start, double end) => Math.Clamp((value - start) / (end - start), 0, 1);
@@ -63,9 +67,17 @@ internal sealed class ClassicFarewell
     private void OnFrame(object? sender, EventArgs args)
     {
         if (_finished) return;
+        long start = WindowMotion.Begin();
+        try { DrawFrame(); }
+        catch (Exception error) when (error is InvalidOperationException or ArgumentException or NotSupportedException or
+            OutOfMemoryException or System.Runtime.InteropServices.ExternalException) {
+            Finish(timedOut: true);
+        } finally { WindowMotion.Mark("close-frame", _time, start); }
+    }
+
+    private void DrawFrame() {
         double now = _clock.Elapsed.TotalSeconds;
-        _time += double.IsNaN(_lastFrame) ? 0 : Math.Min(now - _lastFrame, FrameCap);
-        _lastFrame = now;
+        _time += WindowMotion.Step(now, ref _lastFrame);
         double width = _host.ActualWidth, height = _host.ActualHeight;
         if (width <= 0 || height <= 0 || now > 3) { Finish(); return; }
         _cells ??= Cells(width, height);
@@ -110,20 +122,25 @@ internal sealed class ClassicFarewell
         return cells;
     }
 
-    private void Finish()
+    private void Finish(bool timedOut = false)
     {
+        if (_finished) return;
+        WindowMotion.Mark(timedOut ? "close-timeout" : "close-finish", 1);
         // Hide the same visual tree that the closing mask animated, including its sampled wallpaper.
         _host.Opacity = 0;
         Stop();
-        _window.Dispatcher.BeginInvoke(DispatcherPriority.Background, _done);
+        _window.Dispatcher.BeginInvoke(DispatcherPriority.Normal, _done);
     }
 
     private void OnWindowClosed(object? sender, EventArgs args) => Stop();
 
     private void Stop()
     {
+        if (_finished) return;
         _finished = true;
+        _deadline.Stop();
         CompositionTarget.Rendering -= OnFrame;
+        _host.OpacityMask = null;
         _window.Closed -= OnWindowClosed;
         _host.Children.Remove(_foam);
     }
