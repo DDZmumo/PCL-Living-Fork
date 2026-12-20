@@ -1119,6 +1119,22 @@ internal static class GlassWindowIntegrationChecks {
                 !ReferenceEquals(results, view.PageContentHost.Content), "favorites open a native local-search page");
             Native.Check(ReferenceEquals(window.PageRight, view.PageContentHost.Content) &&
                 window.PageCurrentSub == FormMain.PageSubType.DownloadDataPack, "Favorites reused the classic page or lost the selected category.");
+
+            // Preview detaches the production navigation handler. Exercise it directly here.
+            var runtime = Native.Get(Native.Get(window, "glassShell")!, "_runtime")!;
+            var navigate = Native.Method(runtime.GetType(), "OnNavigationRequested").CreateDelegate<Action<int>>(runtime);
+            navigate((int)FormMain.PageType.Download);
+            preview((int)FormMain.PageType.Download);
+            VisualAssetChecks.Pump(() => ReferenceEquals(results, view.PageContentHost.Content),
+                "returning from favorites restores the resource center's own search page");
+            Native.Check(window.PageCurrentSub == FormMain.PageSubType.DownloadMod, "Main navigation lost the active Mod tab.");
+
+            window.PageChange(FormMain.PageType.Download, FormMain.PageSubType.DownloadPack);
+            navigate((int)FormMain.PageType.Launch);
+            navigate((int)FormMain.PageType.Download);
+            Native.Check(window.PageCurrentSub == FormMain.PageSubType.DownloadPack, "Returning from launch lost the modpack tab.");
+            window.PageChange(FormMain.PageType.Download, FormMain.PageSubType.DownloadInstall);
+            Native.Check(window.PageCurrentSub == FormMain.PageSubType.DownloadInstall, "Explicit game install was redirected to search.");
         }
         finally
         {
