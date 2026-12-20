@@ -74,7 +74,7 @@ public class ResourceSearchRequestData<TProject, TResult>
         if (!string.IsNullOrEmpty(searchText)) address += "&query=" + StringUtils.UrlEscape(searchText!);
         if (Storage.ModrinthOffset > 0) address += "&offset=" + Storage.ModrinthOffset;
         List<string> facets = new() { "[\"project_type:" + Type.ToString().Lower() + "\"]" };
-        if (!string.IsNullOrEmpty(Tag)) facets.Add("[\"categories:'" + Tag.AfterLast("/") + "'\"]");
+        if (!string.IsNullOrEmpty(Tag)) facets.Add("[\"categories:'" + StringUtils.UrlEscape(Tag.AfterLast("/")) + "'\"]");
         if (ModLoaders != ModLoaders.None && !ignoreModLoaderFilter) facets.Add("[\"categories:" + string.Join("\",\"categories:", ModLoaders.Flags().Select(f => f.ToString().Lower())) + "\"]");
         if (!string.IsNullOrEmpty(GameVersion)) facets.Add("[\"versions:'" + GameVersion + "'\"]");
         return address + "&facets=[" + string.Join(",", facets) + "]";

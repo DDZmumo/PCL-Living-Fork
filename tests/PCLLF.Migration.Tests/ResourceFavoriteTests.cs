@@ -6,6 +6,7 @@ internal static class ResourceFavoriteTests {
         yield return ("resource favorites retain every supported resource category and offline metadata", Metadata);
         yield return ("resource favorites combine source tag exact cached version and loader filters without guessing Drops", Filters);
         yield return ("resource favorites verify version-loader pairs and flag unverified project-level tags", VersionLoaderCompatibility);
+        yield return ("resource pack search preserves the 512x+ tag across query decoding", ResourcePackSearchTags);
         yield return ("CurseForge fallback URLs split file IDs at the last three digits", CurseForgeDownloadUrls);
         yield return ("Modrinth datapack detection preserves dual categories across search, batch projects and single project payloads", ModrinthDataPackCategories);
         yield return ("resource favorites persist one project across versions and never rewrite legacy settings", Persistence);
@@ -22,6 +23,20 @@ internal static class ResourceFavoriteTests {
             ["Description"] = "Offline fixture description", ["LastUpdate"] = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc), ["DownloadCount"] = 123,
             ["Tags"] = new JArray("fixture"), ["Drops"] = new JArray(21), ["Website"] = "https://example.invalid/project"
         }, new DateTime(2024, 2, 1, 0, 0, 0, DateTimeKind.Utc));
+    private static void ResourcePackSearchTags() {
+        foreach (var (category, resolution) in new[] { ("398", "512x+"), ("393", "16x") }) {
+            var request = new ResourceSearchRequestData<ResourceProjectModel, ResourceSearchResultData<ResourceProjectModel>>(
+                ResourceTypes.ResourcePack, new(), 15) { Tag = $"{category}/{resolution}" };
+            var uri = new Uri(request.GetModrinthAddress("a+b", false));
+            var query = System.Web.HttpUtility.ParseQueryString(uri.Query);
+            var facets = JArray.Parse(query["facets"]!);
+            Check((string?)facets[1]![0] == $"categories:'{resolution}'" && query["query"] == "a+b",
+                $"Modrinth lost the resolution or search text in {uri}");
+            var curseForge = new Uri(request.GetCurseForgeAddress(null, false));
+            Check(System.Web.HttpUtility.ParseQueryString(curseForge.Query)["categoryId"] == category,
+                "CurseForge should receive only the numeric resource pack category.");
+        }
+    }
     private static void CurseForgeDownloadUrls() {
         var services = new ResourceVersionServices { MirrorUrl = value => value, DebugMode = () => false, ImageRoot = () => "" };
         var file = new JObject {
