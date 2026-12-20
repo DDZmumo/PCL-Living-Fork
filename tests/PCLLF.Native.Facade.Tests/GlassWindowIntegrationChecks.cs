@@ -1131,8 +1131,10 @@ internal static class GlassWindowIntegrationChecks {
 
             window.PageChange(FormMain.PageType.Download, FormMain.PageSubType.DownloadPack);
             navigate((int)FormMain.PageType.Launch);
+            Native.Check(window.PageCurrent.Page == FormMain.PageType.Launch, "Main navigation did not leave the resource center.");
             navigate((int)FormMain.PageType.Download);
-            Native.Check(window.PageCurrentSub == FormMain.PageSubType.DownloadPack, "Returning from launch lost the modpack tab.");
+            Native.Check(window.PageCurrent.Page == FormMain.PageType.Download &&
+                window.PageCurrentSub == FormMain.PageSubType.DownloadPack, "Returning from launch lost the modpack tab.");
             window.PageChange(FormMain.PageType.Download, FormMain.PageSubType.DownloadInstall);
             Native.Check(window.PageCurrentSub == FormMain.PageSubType.DownloadInstall, "Explicit game install was redirected to search.");
         }
