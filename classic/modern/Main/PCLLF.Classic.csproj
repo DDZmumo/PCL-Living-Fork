@@ -470,6 +470,7 @@
     <Compile Include="../../../modern/Main/Application/LauncherContentDownload.cs" Link="Application/LauncherContentDownload.cs" />
     <Compile Include="../../../modern/Main/Application/LauncherContentActions.cs" Link="Application/LauncherContentActions.cs" />
     <Compile Include="Application.xaml.cs" />
+    <Compile Include="../../../modern/Main/Application/StartupFontWarmup.cs" Link="Application/StartupFontWarmup.cs" />
     <Compile Include="Controls/MyListItem.xaml.cs" />
     <Compile Include="Controls/MyButton.xaml.cs" />
     <Compile Include="Controls/MyCheckBox.xaml.cs" />

@@ -100,16 +100,7 @@ namespace PCL
                 {
                     Logger.Warn(ex, "检查 .NET 运行时版本失败");
                 }
-                // 修复 WPF 字体加载（#3467）
-                try
-                {
-                    var _unused = new FormattedText("", System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, Fonts.SystemTypefaces.First(), 96d, new ModBase.MyColor(), ModBase.DPI);
-                }
-                catch (UriFormatException ex)
-                {
-                    Environment.SetEnvironmentVariable("windir", Environment.GetEnvironmentVariable("SystemRoot"), EnvironmentVariableTarget.User);
-                    var _unused = new FormattedText("", System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, Fonts.SystemTypefaces.First(), 96d, new ModBase.MyColor(), ModBase.DPI);
-                }
+                StartupFontWarmup.Run();
                 // 检查参数调用
                 if (e.Args.Length > 0)
                 {

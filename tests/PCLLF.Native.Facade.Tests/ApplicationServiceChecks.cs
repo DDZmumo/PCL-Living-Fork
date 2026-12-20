@@ -10,7 +10,29 @@ using PCLCS.Applications;
 namespace PCLLF.Native.Facade.Tests;
 
 internal static class ApplicationServiceChecks {
+    private static void CheckFontWarmup() {
+        var missing = new FileNotFoundException("missing font");
+        var invalidUri = new UriFormatException();
+        Check(null, null, 1, 0, null);
+        Check(missing, null, 1, 0, missing);
+        Check(invalidUri, null, 2, 1, null);
+        Check(invalidUri, missing, 2, 1, missing);
+        Check(invalidUri, invalidUri, 2, 1, invalidUri);
+
+        static void Check(Exception? first, Exception? retry, int expectedLoads, int expectedRepairs, Exception? expectedWarning) {
+            int loads = 0, repairs = 0;
+            var warnings = new List<Exception>();
+            StartupFontWarmup.TryWarmUp(() => {
+                if ((++loads == 1 ? first : retry) is { } error) throw error;
+            }, () => repairs++, warnings.Add);
+            Native.Check(loads == expectedLoads && repairs == expectedRepairs &&
+                (expectedWarning is null ? warnings.Count == 0 : warnings.Count == 1 && warnings[0] == expectedWarning),
+                "Font warmup did not preserve the one-time URI repair or report the final failure.");
+        }
+    }
+
     internal static void Run(FixtureEnvironment environment) {
+        CheckFontWarmup();
         using FileTaskScope scope = new(environment);
         string folder = Path.Combine(scope.Root, "application-selection");
         Directory.CreateDirectory(folder);
