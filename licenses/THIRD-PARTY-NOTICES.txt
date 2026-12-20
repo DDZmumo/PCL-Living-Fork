@@ -1173,6 +1173,11 @@ tests/PCLLF.Native.Facade.Tests/VideoSoakChecks.cs
 tests/PCLLF.Native.Facade.Tests/WindowIdleChecks.cs
 tests/PCLLF.Native.Facade.Tests/WindowMotionChecks.cs
 tests/PCLLF.Native.Facade.Tests/WindowPairChecks.cs
+PCLCS/Minecraft/ModDependencyInspection.Candidates.cs
+PCLCS/Minecraft/ModDependencyInspection.Removal.cs
+PCLLF.WPF.Core/ModDependencies/ModCandidateBrowser.cs
+tests/PCLLF.Migration.Tests/ModDependencyImpactTests.cs
+tests/PCLLF.Native.Facade.Tests/DependencyEvidenceChecks.cs
 
 
 ========================================================================

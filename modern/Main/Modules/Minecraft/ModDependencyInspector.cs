@@ -366,6 +366,13 @@ namespace PCL
         {
             return (FileProviderKind)(int)InspectionCore.FileProviderRelation(Report, Edge, FullPath);
         }
+        internal static IReadOnlyList<ModCandidateGroup> CandidateGroups(InspectionReport report, string fullPath,
+            CancellationToken token, string dependencyId = null) =>
+            InspectionCore.GetCandidateGroups(report, fullPath, dependencyId, token);
+
+        internal static ModReplacementEvidence PreviewReplacement(InspectionReport report, string dependencyId, CancellationToken token) =>
+            InspectionCore.PreviewReplacement(report, dependencyId, token);
+
         internal static void BuildReport(InspectionReport Report, CancellationToken Token)
         {
             InspectionCore.BuildReport(Report, Token);

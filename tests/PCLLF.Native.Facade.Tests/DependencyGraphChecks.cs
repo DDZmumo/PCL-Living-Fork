@@ -33,6 +33,7 @@ internal static partial class DependencyCases<TContext,TMod,TDependency,TEdge,TI
             GraphNested(fixture.Report.Context);
             GraphLayout(fixture.Report, fixture.Selected, fixture.Config, peer.Peer, peer.Match);
             DependencyGraphSourceChecks.Complete();
+            DependencyEvidenceChecks.Run(GraphRoot);
             environment.AssertNoForbiddenIo();
         } finally {
             foreach (Grid graph in GraphViews) {

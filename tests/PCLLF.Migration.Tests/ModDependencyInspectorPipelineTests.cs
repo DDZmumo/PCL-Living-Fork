@@ -17,6 +17,7 @@ internal static partial class ModDependencyInspectorPipelineTests {
         yield return ("mod inspector pipeline parses real Fabric aliases sides and disabled files into reversible dependency impacts", FabricGraph);
         yield return ("mod inspector pipeline preserves Forge manifest TOML optional checks and Quilt compound declarations", TextDeclarations);
         yield return ("mod inspector reads modern FML library bundles and auxiliary dependency tables without marking known declarations incomplete", FmlLibraries);
+        foreach (var test in RemovalCases()) yield return test;
         yield return ("mod inspector pipeline tracks real nested providers external alternatives and cyclic removal chains", NestedAndCycles);
         yield return ("Fabric chooses a compatible provider set across embedded versions and aliases", FabricEmbeddedSelection);
         yield return ("Fabric preserves unresolved provider alternatives when its selection budget is exceeded", FabricSelectionBudget);

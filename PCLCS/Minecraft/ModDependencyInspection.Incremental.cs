@@ -101,7 +101,15 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
                     consumed.Add(prior);
                     metadata = new TReport { Context = context, Mods = prior.Mods, Notices = prior.Notices, MetadataIncomplete = prior.MetadataIncomplete };
                     completeEnabledMetadata = prior.CompleteEnabledMetadata;
-                    foreach (var mod in metadata.Mods) { mod.RootPath = stamp.Path; mod.Enabled = ArchiveEnabled(stamp.Path); }
+                    foreach (var mod in metadata.Mods) {
+                        // Fabric parent links use the full root filename as part of ModData.Key.
+                        // Change just that prefix, including on a case-only rename.
+                        if (mod.FabricParentKey is { } parent && mod.RootPath != stamp.Path &&
+                            parent.StartsWith(mod.RootPath + "!", StringComparison.OrdinalIgnoreCase))
+                            mod.FabricParentKey = stamp.Path + parent[mod.RootPath.Length..];
+                        mod.RootPath = stamp.Path;
+                        mod.Enabled = ArchiveEnabled(stamp.Path);
+                    }
                     if (!string.Equals(prior.File.Path, stamp.Path, StringComparison.Ordinal))
                         metadata.Notices = metadata.Notices.Select(value => value.Replace(Path.GetFileName(prior.File.Path), Path.GetFileName(stamp.Path))).ToList();
                     reused++;

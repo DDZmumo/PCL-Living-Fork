@@ -171,9 +171,13 @@ public static global::System.String FilePathKey(global::System.String fullPath)
         // Bridge platform identity to a loader ID only through an exactly matched local file.
         // The solved loader edges then decide whether a selected nested/standalone provider satisfies it.
         public static global::System.Collections.Generic.List<TMod> RuntimeProvidersForPlatformDependency(TReport Report, global::System.String OwnerPath, TOnlineDependency Requirement)
+            => ResolveRuntimeProviders(Report, OwnerPath, Requirement, Report.Mods);
+
+        private static List<TMod> ResolveRuntimeProviders(TReport Report, string OwnerPath, TOnlineDependency Requirement,
+            IEnumerable<TMod> identities)
         {
             var Paths = new global::System.Collections.Generic.HashSet<global::System.String>(Requirement.EnabledPaths.Concat(Requirement.MatchedPaths).Concat(Requirement.ProjectPaths).Select(FilePathKey), global::System.StringComparer.OrdinalIgnoreCase);
-            var Ids = new global::System.Collections.Generic.HashSet<global::System.String>(Report.Mods.Where(Item => ((!(Item.IsMetadataOnly)) && (Paths.Contains(FilePathKey(Item.RootPath))))).SelectMany(Item => Identities(Item).Keys), global::System.StringComparer.Ordinal);
+            var Ids = new global::System.Collections.Generic.HashSet<global::System.String>(identities.Where(Item => ((!(Item.IsMetadataOnly)) && (Paths.Contains(FilePathKey(Item.RootPath))))).SelectMany(Item => Identities(Item).Keys), global::System.StringComparer.Ordinal);
             Ids.UnionWith(Requirement.VerifiedLoaderIds);
             // Offline hints for published projects whose libraries are also distributed as
             // nested jars. Only the solved loader edge can satisfy a requirement. Never
@@ -390,6 +394,7 @@ public static global::System.String FilePathKey(global::System.String fullPath)
             IReadOnlyList<TDependency> GetDependencies(TMod item) =>
                 effective.TryGetValue(item, out var dependencies) ? dependencies : item.Dependencies;
             var fabric = SelectFabricMods(report, Active, effective, token);
+            RecordFabricDecisions(fabric);
             bool usesFabricResolver = UsesFabricResolver(report.Context);
             var Map = ProviderMap(Active.Where(fabric.Includes).Concat(report.Builtins), preferStandalone: !usesFabricResolver);
             Resolution ResolveEdge(TDependency requirement) => Resolve(requirement, Map, report.Context,
@@ -455,6 +460,7 @@ public static global::System.String FilePathKey(global::System.String fullPath)
             if (Active.Any(Item => ((Item.IsCandidate) && (Item.IsNested))))
                 report.Notices.Add("内嵌模组的候选版本由加载器选择；未把未选中的候选自身依赖判为启动错误。");
             ReportFabricSelection(report, fabric);
+            report.SelectionRevision = CurrentSelectionRevision;
         }
         private static void AddIssue(TReport Report, TEdge Edge, Resolution Value)
         {
@@ -512,64 +518,12 @@ public static global::System.String FilePathKey(global::System.String fullPath)
             Report.Issues.Add(new TIssue() { KindValue = Kind, Owner = Edge.Owner, Requirement = Requirement, RelatedMods = Value.Providers, IsError = IsError, Message = Detail });
         }
 
-        public static global::System.Collections.Generic.List<TImpact> GetImpacts(TReport report, global::System.Collections.Generic.IEnumerable<global::System.String> removedPaths)
-        {
-            if (report is null)
-                throw new global::System.ArgumentNullException(nameof(report));
-            var Removed = new global::System.Collections.Generic.HashSet<global::System.String>(removedPaths.Select(Name => FilePathKey(Name)), global::System.StringComparer.OrdinalIgnoreCase);
-            var Active = ActiveMods(report);
-            var effective = report.Edges.Where(edge => edge.Evaluated && !edge.ConditionBypassed &&
-                edge.Requirement.KindValue == ModDependencyKind.Required).ToLookup(edge => edge.Owner);
-            var Unavailable = new global::System.Collections.Generic.HashSet<global::System.String>(Active.Where(Item => Removed.Contains(FilePathKey(Item.RootPath))).Select(Item => Item.Key), global::System.StringComparer.Ordinal);
-            var Result = new global::System.Collections.Generic.List<TImpact>();
-            global::System.Boolean Changed = true;
-            var Round = default(global::System.Int32);
-            while (Changed)
-            {
-                Changed = false;
-                var Map = ProviderMap(Active.Where(Item => !(Unavailable.Contains(Item.Key))).Concat(report.Builtins),
-                    preferStandalone: !UsesFabricResolver(report.Context));
-                var Additions = new global::System.Collections.Generic.List<TImpact>();
-                foreach (var Item in Active.Where(Entry => (((!(Removed.Contains(FilePathKey(Entry.RootPath)))) && (!(Unavailable.Contains(Entry.Key)))) && (!(Entry.IsCandidate)))))
-                {
-                    var Failed = new global::System.Collections.Generic.List<TDependency>();
-                    bool definite = !report.MetadataIncomplete;
-                    foreach (var edge in effective[Item])
-                    {
-                        if (edge.StateValue == ModDependencyMatchState.Unsatisfied)
-                            continue;
-                        var Requirement = edge.Requirement;
-                        if (Resolve(Requirement, Map, report.Context).State == ModDependencyMatchState.Unsatisfied) {
-                            Failed.Add(Requirement);
-                            definite &= edge.StateValue == ModDependencyMatchState.Satisfied;
-                        }
-                    }
-                    if (((Failed.Count) == (0)))
-                        continue;
-                    Additions.Add(new TImpact()
-                    {
-                        Mod = Item,
-                        Requirements = Failed,
-                        IsDirect = ((Round) == (0)),
-                        IsDefinite = definite,
-                        Reason = ((((Round) == (0)) ? ("将失去必需依赖：") : ("间接受影响，必需依赖将无法加载：")) + global::System.String.Join("；", Failed.Select(Requirement => Requirement.Display)))
-                    });
-                }
-                foreach (var Impact in Additions)
-                {
-                    Result.Add(Impact);
-                    Unavailable.Add(Impact.Mod.Key);
-                    Changed = true;
-                }
-                Round += 1;
-            }
-            return Result;
-        }
         public static global::System.String DescribeImpacts(TReport report, global::System.Collections.Generic.IEnumerable<global::System.String> removedPaths)
         {
             global::System.String[] Paths = removedPaths.ToArray();
-            var Impacts = GetImpacts(report, Paths);
-            global::System.String Online = report.DescribeOnlineImpacts(Paths);
+            var preview = AnalyzeRemoval(report, Paths, CancellationToken.None);
+            var Impacts = preview.Impacts;
+            string Online = DescribePlatformLoss(report, preview.Remaining, Paths.Select(FilePathKey).ToHashSet(StringComparer.OrdinalIgnoreCase));
             if (((Impacts.Count) == (0)))
                 return Online;
             var Lines = new global::System.Collections.Generic.List<global::System.String>() { "以下模组依赖本次操作涉及的文件：" };

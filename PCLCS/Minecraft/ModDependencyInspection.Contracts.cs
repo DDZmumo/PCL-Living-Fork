@@ -61,7 +61,11 @@ public sealed partial class ModDependencyInspection<TContext, TMod, TDependency,
         public int FabricSchema = -1;
         public string JarJarArchive = "";
         public List<JarJarDeclaration>? JarJarDeclarations;
-        [JsonIgnore] internal bool JarJarSuppressed, JarJarAmbiguous, JarJarSelected;
+        // Cached consumers (impact, platform checks and graph) must see the same active providers.
+        [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
+        internal bool JarJarSuppressed, JarJarAmbiguous, JarJarSelected;
+        [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
+        internal ModCandidateReason SelectionCause;
         public Dictionary<string, string?> Provides = new(StringComparer.Ordinal);
         public List<TDependency> Dependencies = new();
         public string Key => (RootPath ?? "") + "!" + (MetadataPath ?? "") + ":" + Id;
@@ -139,7 +143,9 @@ public sealed partial class ModDependencyInspection<TContext, TMod, TDependency,
         public List<TOnlineProject> Matches = new(), Candidates = new();
         public string Status = null!;
     }
+    internal const int CurrentSelectionRevision = 1;
     public class ReportData {
+        [JsonProperty] internal int SelectionRevision;
         // The original LF Friend index status is not part of the persisted JSON document.
         [JsonIgnore] public bool IndexHit, IndexReevaluated, IndexPersisted, IndexReadFailed;
         [JsonIgnore] public int IndexArchivesRead, IndexArchivesReused;
@@ -280,15 +286,9 @@ public sealed partial class ModDependencyInspection<TContext, TMod, TDependency,
         public string DescribeOnlineImpacts(IEnumerable<string> removedPaths) {
             if (!OnlineAttempted) return "";
             HashSet<string> removed = new(removedPaths.Select(FilePathKey), StringComparer.OrdinalIgnoreCase);
-            HashSet<string> lines = new(StringComparer.Ordinal);
-            foreach (TOnlineFile owner in OnlineFiles.Where(item => item.Enabled && item.IsSupplementTarget && !removed.Contains(FilePathKey(item.FullPath))))
-                foreach (TOnlineProject match in owner.Matches.Where(item => item.IsExact))
-                    foreach (TOnlineDependency requirement in match.Dependencies.Where(item => item.Kind == "required" && item.EnabledPaths.Count > 0)) {
-                        if (!requirement.EnabledPaths.All(value => removed.Contains(FilePathKey(value)))) continue;
-                        lines.Add("• " + Path.GetFileName(owner.FullPath) + "：按 " + match.Platform + " 版本声明，可能失去项目依赖 " +
-                            (requirement.ProjectName ?? requirement.ProjectId) + "（平台补充，需核对）。");
-                    }
-            return lines.Count == 0 ? "" : "下载源声明的补充影响：\r\n" + string.Join("\r\n", lines.Take(20));
+            if (removed.Count == 0 || OnlineFiles.Count == 0) return "";
+            var remaining = WithoutFiles(this, removed, System.Threading.CancellationToken.None);
+            return DescribePlatformLoss(this, remaining, removed);
         }
         private static string OnlineKind(string? kind) => kind switch {
             "required" => "必需", "optional" => "可选", "embedded" => "内嵌", "incompatible" => "不兼容", _ => "其他声明"

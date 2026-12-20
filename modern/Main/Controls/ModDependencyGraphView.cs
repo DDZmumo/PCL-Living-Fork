@@ -52,10 +52,10 @@ namespace PCL
             viewport.SetResourceReference(StyleProperty, "GlassPresentationScrollViewer");
             SmoothScroll.SetIsEnabled(viewport, true);
             ApplyGraphPalette();
-            AddTextDetails(viewport, (TextBlock)Children[1], details);
+            AddDetails(report, fullPath, viewport, details);
         }
 
-        private void AddTextDetails(ScrollViewer graph, TextBlock summary, string details)
+        private void AddDetails(Inspector.InspectionReport inspection, string fullPath, ScrollViewer graph, string details)
         {
             var report = new TextBlock { Text = details, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4, 0, 8, 0) };
             report.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationText");
@@ -69,18 +69,17 @@ namespace PCL
             SetRowSpan(text, 2);
             Children.Add(text);
 
-            var toggle = new Button { Content = "查看文字详情", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 8, 0, 0) };
-            toggle.SetResourceReference(StyleProperty, "GlassPresentationButton");
-            toggle.Click += (_, _) => {
-                bool showText = text.Visibility != Visibility.Visible;
-                graph.Visibility = summary.Visibility = showText ? Visibility.Hidden : Visibility.Visible;
-                if (string.IsNullOrEmpty(summary.Text)) summary.Visibility = Visibility.Collapsed;
-                text.Visibility = showText ? Visibility.Visible : Visibility.Collapsed;
-                toggle.Content = showText ? "查看关系图" : "查看文字详情";
-            };
-            RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            SetRow(toggle, RowDefinitions.Count - 1);
-            Children.Add(toggle);
+            ModCandidateBrowser.Attach(this, GraphCanvas, true, () => {
+                var picker = new ComboBox();
+                picker.SetResourceReference(StyleProperty, "GlassPresentationComboBox");
+                return picker;
+            }, (caption, action) => {
+                var button = new Button { Content = caption };
+                button.SetResourceReference(StyleProperty, "GlassPresentationButton");
+                button.Click += (_, _) => action();
+                return button;
+            }, token => Inspector.CandidateGroups(inspection, fullPath, token),
+                (id, token) => Inspector.PreviewReplacement(inspection, id, token), text);
         }
 
         private void ApplyGraphPalette()

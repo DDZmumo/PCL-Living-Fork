@@ -112,7 +112,8 @@ internal static partial class DependencyCases<TContext,TMod,TDependency,TEdge,TI
             Grid graph = (Grid)caption.Content; ScrollViewer scroll = (ScrollViewer)graph.Children[0]; Canvas canvas = GCanvas(graph);
             G(318, scroll.ViewportWidth > 0 && scroll.ViewportHeight > 0 &&
                 (canvas.Width <= scroll.ViewportWidth + 1 || scroll.ScrollableWidth > 0) && (canvas.Height <= scroll.ViewportHeight + 1 || scroll.ScrollableHeight > 0));
-            Button toggle = graph.Children.OfType<Button>().Single();
+            Button toggle = graph.Children.OfType<WrapPanel>().SelectMany(bar => bar.Children.OfType<Button>())
+                .Single(button => Equals(button.Content, "查看文字详情"));
             toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, toggle));
             GMeasure(smallHost, 520, 420);
             ScrollViewer textScroll = graph.Children.OfType<ScrollViewer>().Single(view => view != scroll);

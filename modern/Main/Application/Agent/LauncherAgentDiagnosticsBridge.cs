@@ -53,7 +53,13 @@ internal sealed class LauncherAgentDiagnosticsBridge : ILauncherDiagnosticsBridg
         return Task.FromResult<IReadOnlyList<LauncherInstanceSummary>>(list);
     }
 
-    public Task<LauncherModInspectionResult> InspectModsAsync(string? instanceId = null, CancellationToken cancellationToken = default)
+    public Task<LauncherModInspectionResult> InspectModsAsync(string? instanceId = null, CancellationToken cancellationToken = default) =>
+        ReadModsAsync(instanceId, null, cancellationToken);
+
+    public Task<LauncherModInspectionResult> InspectModCandidatesAsync(string dependencyId, string? instanceId = null,
+        CancellationToken cancellationToken = default) => ReadModsAsync(instanceId, dependencyId, cancellationToken);
+
+    private static Task<LauncherModInspectionResult> ReadModsAsync(string? instanceId, string? dependencyId, CancellationToken cancellationToken)
     {
         ModMinecraft.McInstance instance = LauncherAgentWorkspaceBridge.ResolveInstance(instanceId)
             ?? throw new InvalidOperationException($"未找到实例：{instanceId ?? "(当前选中)"}");
@@ -74,30 +80,43 @@ internal sealed class LauncherAgentDiagnosticsBridge : ILauncherDiagnosticsBridg
             ModDependencyInspector.InspectionContext context = ModDependencyInspector.ContextForInstance(instance);
             ModDependencyInspector.InspectionReport report = ModDependencyInspector.Inspect(modsDir, context, cancellationToken);
 
-            var mods = report.Mods
-                .Where(m => !m.IsBuiltin && !m.IsNested)
-                .Select(m => new LauncherModEntry(
-                    FileName: Path.GetFileName(m.RootPath),
-                    FullPath: m.RootPath,
-                    ModId: m.Id,
-                    DisplayName: m.Name,
-                    Version: m.Version,
-                    Loader: m.Format,
-                    IsEnabled: m.Enabled))
-                .OrderBy(m => m.FileName, StringComparer.OrdinalIgnoreCase)
-                .ToList();
-
-            var issues = report.Issues
-                .Select(i => new LauncherModIssue(
-                    Severity: i.IsError ? "Error" : "Warning",
-                    Kind: i.KindValue.ToString(),
-                    ModId: i.Owner?.Id ?? string.Empty,
-                    Message: i.Message,
-                    Suggestion: i.Requirement?.Display))
-                .ToList();
-
-            return new LauncherModInspectionResult(instance.Name, modsDir, mods, issues);
+            return DescribeMods(instance.Name, modsDir, report, cancellationToken, dependencyId);
         }, cancellationToken);
+    }
+
+    internal static LauncherModInspectionResult DescribeMods(string instanceName, string modsDir,
+        ModDependencyInspector.InspectionReport report, CancellationToken cancellationToken, string? dependencyId = null)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var mods = report.Mods
+            .Where(m => !m.IsBuiltin && !m.IsNested)
+            .Select(m => new LauncherModEntry(
+                FileName: Path.GetFileName(m.RootPath),
+                FullPath: m.RootPath,
+                ModId: m.Id,
+                DisplayName: m.Name,
+                Version: m.Version,
+                Loader: m.Format,
+                IsEnabled: m.Enabled))
+            .OrderBy(m => m.FileName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var issues = report.Issues
+            .Select(i => new LauncherModIssue(
+                Severity: i.IsError ? "Error" : "Warning",
+                Kind: i.KindValue.ToString(),
+                ModId: i.Owner?.Id ?? string.Empty,
+                Message: i.Message,
+                Suggestion: i.Requirement?.Display))
+            .ToList();
+
+        var groups = ModDependencyInspector.CandidateGroups(report, null, cancellationToken, dependencyId);
+        return new LauncherModInspectionResult(instanceName, modsDir, mods, issues) {
+            CandidateGroups = groups,
+            Replacement = !string.IsNullOrWhiteSpace(dependencyId) && groups.Count == 1 && groups[0].Candidates.Count > 1
+                ? ModDependencyInspector.PreviewReplacement(report, groups[0].Id, cancellationToken) : null,
+            MetadataIncomplete = report.MetadataIncomplete
+        };
     }
 
     public Task<LauncherCrashAnalysisResult> AnalyzeCrashAsync(string? instanceId = null, CancellationToken cancellationToken = default)

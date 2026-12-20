@@ -39,6 +39,13 @@ namespace PCL
                 ReadIcon = ModDependencyIcon.Read
             });
             GraphCanvas = Controller.GraphCanvas;
+            Height = Math.Clamp(Height + 48, 320, 510);
+            ModCandidateBrowser.Attach(this, GraphCanvas, false, () => new MyComboBox { Height = 30 }, (caption, action) => {
+                var button = new MyButton { Text = caption, Height = 30, Padding = new System.Windows.Thickness(14, 0, 14, 0) };
+                button.Click += (_, _) => action();
+                return button;
+            }, token => Inspector.CandidateGroups(Report, FullPath, token),
+                (id, token) => Inspector.PreviewReplacement(Report, id, token));
         }
 
         internal void LoadIconsForPreview()

@@ -36,7 +36,7 @@ public partial class ModDependencyGraphController<TContext, TMod, TDependency, T
         TMod? primary, string fullPath, bool useLocal, bool hasPlatform, int neededCount) {
         double centerX = leftNodes.Count == 0 ? 4.0 : 232.0, rightX = centerX + 228;
         GraphCanvas.Width = rightX + NodeWidth + 4;
-        TNode center = new() { Title = primary?.Name ?? System.IO.Path.GetFileName(fullPath),
+        TNode center = new() { CandidateId = primary?.Id, Title = primary?.Name ?? System.IO.Path.GetFileName(fullPath),
             Condition = primary is null ? "未识别本地声明" : (primary.Enabled ? "" : "已禁用 · ") + primary.Version, IsCandidate = primary is not null && !primary.Enabled,
             FileName = primary?.RootPath, IconPath = primary?.IconPath };
         List<string> alternatives = new();

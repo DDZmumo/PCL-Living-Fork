@@ -766,6 +766,41 @@ internal static partial class AgentCoreTestSuites
             Assert.Contains("sodium-0.6.jar", layout, "instance_inspect should list mods/");
             Assert.Contains("crash-2026.txt", layout, "instance_inspect should find crash-reports/");
 
+            using var inspection = JsonDocument.Parse(await tools.InspectModsAsync());
+            var selection = inspection.RootElement.GetProperty("candidateSelection");
+            Assert.Equal(0, selection.GetProperty("total").GetInt32(), "No evidence must remain an empty candidate list");
+            var inspect = tools.CreateTools().OfType<AIFunction>().Single(tool => tool.Name == "mod_inspect");
+            Assert.Contains("dependencyId", inspect.JsonSchema.ToString(), "mod_inspect should expose an optional dependency filter");
+            Assert.Contains("candidateOffset", inspect.JsonSchema.ToString(), "mod_inspect should expose paging");
+
+            diag.Candidates = [new PCLCS.ModCandidateGroup("api", ["renderer 需要 api >=2"],
+                Enumerable.Range(0, 23).Select(i => new PCLCS.ModProviderCandidate("api", "API", $"{i}.0.0", $"{i}.0.0",
+                    "Fabric", $"bundle-{i}.jar", "nested/api.jar!fabric.mod.json", true, $"bundle-{i}", true,
+                    i == 0 ? PCLCS.ModCandidateStatus.Selected : i == 22 ? PCLCS.ModCandidateStatus.Unknown : PCLCS.ModCandidateStatus.Excluded,
+                    i == 0 ? PCLCS.ModCandidateReason.SelectedNested : i == 22 ? PCLCS.ModCandidateReason.SelectionBudget : PCLCS.ModCandidateReason.OtherSelection,
+                    i == 22 ? "达到求解预算" : "fixture")).ToArray())];
+            using var full = JsonDocument.Parse(await tools.InspectModsAsync());
+            var first = full.RootElement.GetProperty("candidateSelection");
+            Assert.Equal(23, first.GetProperty("total").GetInt32(), "Grouped candidate total");
+            Assert.Equal(20, first.GetProperty("nextOffset").GetInt32(), "First page must be bounded");
+            Assert.Contains("Selected", first.ToString(), "Machine-readable selection status missing");
+            Assert.Contains("Excluded", first.ToString(), "Missing rejection evidence");
+            diag.Replacement = new(PCLCS.ModReplacementStatus.Available, "bundle-0.jar", "bundle-1.jar", "1.0.0", "verified locally");
+            var reply = await inspect.InvokeAsync(new AIFunctionArguments(new Dictionary<string, object?> {
+                ["dependencyId"] = "api", ["candidateOffset"] = 20
+            }));
+            using var last = JsonDocument.Parse(reply!.ToString()!);
+            var lastPage = last.RootElement.GetProperty("candidateSelection");
+            Assert.Equal(3, lastPage.GetProperty("returned").GetInt32(), "Candidate paging lost versions");
+            Assert.True(lastPage.GetProperty("nextOffset").ValueKind == JsonValueKind.Null, "Paging did not end");
+            Assert.Contains("SelectionBudget", lastPage.ToString(), "Solver budget reason lost");
+            Assert.Equal("Available", lastPage.GetProperty("replacement").GetProperty("status").GetString()!, "No simulated fallback evidence");
+            Assert.Contains("bundle-22.jar", lastPage.ToString(), "No owner of the nested provider");
+            Assert.Contains("达到求解预算", lastPage.ToString(), "No user-facing reason");
+            Assert.False(last.RootElement.TryGetProperty("mods", out _) || last.RootElement.TryGetProperty("ModsDirectory", out _),
+                "Focused candidate requests repeated the installed inventory");
+            Assert.Equal(0, diag.RestorePoints.Count, "Inspecting candidates must be read-only");
+
             string crash = await tools.AnalyzeCrashAsync();
             Assert.Contains("MixinApplyError", crash, "crash_analyze should return rule engine & log excerpts");
             Assert.Contains("flywheel-1.0.jar", crash, "crash_analyze should include RecentEnvironmentChanges");
@@ -1386,6 +1421,8 @@ internal static partial class AgentCoreTestSuites
     {
         public List<LauncherRestorePointInfo> RestorePoints { get; } = [];
         public Func<Task>? OnBeforeAnalyzeCrashAsync { get; set; }
+        public IReadOnlyList<PCLCS.ModCandidateGroup> Candidates { get; set; } = [];
+        public PCLCS.ModReplacementEvidence? Replacement { get; set; }
 
         public Task<IReadOnlyList<LauncherInstanceSummary>> ListInstancesAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<LauncherInstanceSummary>>(
@@ -1398,7 +1435,7 @@ internal static partial class AgentCoreTestSuites
                 instName,
                 Path.Combine(instDir, "mods"),
                 [new LauncherModEntry("sodium-0.6.jar", Path.Combine(instDir, "mods", "sodium-0.6.jar"), "sodium", "Sodium", "0.6.0", "Fabric", true)],
-                [new LauncherModIssue("Error", "Incompatible", "flywheel", "Flywheel conflicts with Sodium renderer.")]));
+                [new LauncherModIssue("Error", "Incompatible", "flywheel", "Flywheel conflicts with Sodium renderer.")]) { CandidateGroups = Candidates, Replacement = Replacement });
 
         public async Task<LauncherCrashAnalysisResult> AnalyzeCrashAsync(string? instanceId = null, CancellationToken cancellationToken = default)
         {

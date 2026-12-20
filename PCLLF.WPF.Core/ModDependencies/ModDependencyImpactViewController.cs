@@ -31,48 +31,21 @@ public static class ModDependencyImpactViewController<TContext, TMod, TDependenc
     where TItem : ModDependencyImpactItemData, new() {
     public const double PreferredWidth = 880;
 
-    public static List<TItem> Collect(TReport report, IEnumerable<string> paths) {
-        HashSet<string> removed = new(paths.Select(FilePathKey), StringComparer.OrdinalIgnoreCase);
-        Dictionary<string, TItem> result = new(StringComparer.OrdinalIgnoreCase);
-        Action<string, string> add = (fileName, reason) => {
-            string key = FilePathKey(fileName);
-            if (!result.TryGetValue(key, out TItem? entry)) {
-                TMod? owner = report.Mods.FirstOrDefault(modInfo => !modInfo.IsNested && SameFilePath(modInfo.RootPath, fileName));
-                entry = new TItem { Name = owner?.Name ?? Path.GetFileName(fileName), FileName = fileName,
-                    Icon = ModDependencyIconFiles.Read(fileName, owner?.IconPath) };
-                result.Add(key, entry);
-            }
-            if (!entry.Reasons.Contains(reason)) entry.Reasons.Add(reason);
-        };
-        foreach (TImpact impact in ModDependencyInspection<TContext, TMod, TDependency, TEdge, TIssue, TImpact, TReport, TOnlineProject, TOnlineDependency, TOnlineFile>.GetImpacts(report, paths)) {
-            add(impact.Mod.RootPath, "本地参考 · " + (impact.IsDefinite ? "" : "待确认 · ") + impact.Reason);
-        }
-        HashSet<string> unavailable = new(removed, StringComparer.OrdinalIgnoreCase);
-        bool changed = true;
-        while (changed) {
-            changed = false;
-            foreach (TOnlineFile file in report.OnlineFiles.Where(value => value.Enabled && value.IsSupplementTarget && !unavailable.Contains(FilePathKey(value.FullPath)))) {
-                foreach (TOnlineDependency requirement in file.Matches.Where(match => match.IsExact).SelectMany(match => match.Dependencies)
-                    .Where(value => value.Kind == "required" && value.EnabledPaths.Count > 0 && value.EnabledPaths.All(path => unavailable.Contains(FilePathKey(path))))) {
-                    bool direct = requirement.EnabledPaths.All(path => removed.Contains(FilePathKey(path)));
-                    add(file.FullPath, (direct ? "" : "间接受影响 · ") + requirement.Platform + " 平台前置：" + (requirement.ProjectName ?? requirement.ProjectId));
-                    if (unavailable.Add(FilePathKey(file.FullPath))) changed = true;
-                }
-            }
-        }
-        return result.Values.ToList();
-    }
+    public static List<TItem> Collect(TReport report, IEnumerable<string> paths) =>
+        ModDependencyImpactItemData.Group<TItem>(
+            ModDependencyInspection<TContext, TMod, TDependency, TEdge, TIssue, TImpact, TReport,
+                TOnlineProject, TOnlineDependency, TOnlineFile>.RemovalEvidence(report, paths), FilePathKey);
 
     public static void Build(Grid view, Grid cards, List<TItem> items, string actionName, Func<ImageSource> defaultIcon) {
         view.Height = Math.Min(600, Math.Max(300, 130 + Math.Ceiling(items.Count / 2.0) * 96));
         view.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         view.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         // Lead: the question being asked, with how many mods are affected directly and only indirectly.
-        int indirect = items.Count(item => item.Reasons.All(reason => reason.StartsWith("间接受影响", StringComparison.Ordinal)));
-        var chips = new List<Border> { ModDependencyVisuals.Chip("直接依赖 " + (items.Count - indirect) + " 个", ModDependencyTone.Danger) };
-        if (indirect > 0) chips.Add(ModDependencyVisuals.Chip("间接影响 " + indirect + " 个", ModDependencyTone.Caution));
-        view.Children.Add(ModDependencyVisuals.Lead("!", ModDependencyTone.Danger, "以下 " + items.Count + " 个模组可能受影响。仍然" + actionName + "所选模组吗？", chips,
-            "它们需要所选模组作为前置，" + actionName + "后可能无法加载。"));
+        var chips = ModDependencyImpactItemData.Summary(items).Select(chip =>
+            ModDependencyVisuals.Chip(chip.Text, chip.Caution ? ModDependencyTone.Caution : ModDependencyTone.Danger)).ToList();
+        var tone = items.Any(item => item.IsDefinite) ? ModDependencyTone.Danger : ModDependencyTone.Caution;
+        view.Children.Add(ModDependencyVisuals.Lead("!", tone, "以下 " + items.Count + " 个模组可能受影响。仍然" + actionName + "所选模组吗？", chips,
+            "请检查操作后新增的依赖问题，待核对项表示目前无法确认。"));
         cards.ColumnDefinitions.Add(new ColumnDefinition()); cards.ColumnDefinitions.Add(new ColumnDefinition());
         ScrollViewer scroll = new() { Content = cards, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         scroll.SetResourceReference(FrameworkElement.StyleProperty, "GlassPresentationScrollViewer");
@@ -80,13 +53,11 @@ public static class ModDependencyImpactViewController<TContext, TMod, TDependenc
         for (int index = 0; index < items.Count; index++) {
             if (index % 2 == 0) cards.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             TItem entry = items[index];
-            bool onlyIndirect = entry.Reasons.All(reason => reason.StartsWith("间接受影响", StringComparison.Ordinal));
             Border box = ModDependencyVisuals.Card(entry.Icon ?? defaultIcon(), entry.Name, string.Join("\r\n", entry.Reasons),
-                onlyIndirect ? ModDependencyTone.Caution : ModDependencyTone.Danger, entry, entry.FileName);
+                entry.IsDefinite && entry.IsDirect ? ModDependencyTone.Danger : ModDependencyTone.Caution, entry, entry.FileName);
             Grid.SetColumn(box, index % 2); Grid.SetRow(box, index / 2); cards.Children.Add(box);
         }
     }
 
     private static string FilePathKey(string path) => ModDependencyInspection<TContext, TMod, TDependency, TEdge, TIssue, TImpact, TReport, TOnlineProject, TOnlineDependency, TOnlineFile>.FilePathKey(path);
-    private static bool SameFilePath(string first, string second) => ModDependencyInspection<TContext, TMod, TDependency, TEdge, TIssue, TImpact, TReport, TOnlineProject, TOnlineDependency, TOnlineFile>.SameFilePath(first, second);
 }

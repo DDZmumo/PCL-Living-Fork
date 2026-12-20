@@ -141,10 +141,13 @@ public partial class ModDependencyGraphController<TContext, TMod, TDependency, T
                 if (IsInternalLoaderId(requirement.Id)) condition = "加载器内置支持";
             }
             switch (requirement.Id) { case "fabricloader": title = "Fabric Loader"; break; case "minecraft": title = "Minecraft"; break; case "java": title = "Java"; break; }
-            return new TNode { Identity = identity, Title = title, Condition = condition, Details = "本地声明：" + RequirementDisplay(requirement, report.Context),
+            return new TNode { Identity = identity, Title = title, Condition = condition,
+                CandidateId = runtimeOwner == "" && provider?.IsBuiltin != true && requirement.Children.Count == 0
+                    ? requirement.Id : null,
+                Details = "本地声明：" + RequirementDisplay(requirement, report.Context),
                 IsCandidate = identity.StartsWith("choice:", StringComparison.Ordinal), FileName = iconFile, IconPath = iconPath };
         }).Where(item => item is not null).Select(item => item!).GroupBy(item => item.Identity, StringComparer.Ordinal)
-            .Select(group => new TNode { Identity = group.Key, Title = group.First().Title,
+            .Select(group => new TNode { Identity = group.Key, Title = group.First().Title, CandidateId = group.First().CandidateId,
                 Condition = string.Join(" 且 ", group.Select(item => item.Condition).Where(value => !SameText(value, "")).Distinct(StringComparer.Ordinal)),
                 Details = string.Join("\r\n", group.Select(item => item.Details).Distinct(StringComparer.Ordinal)),
                 IsCandidate = group.First().IsCandidate, FileName = group.First().FileName, IconPath = group.First().IconPath }).ToList();
@@ -152,7 +155,7 @@ public partial class ModDependencyGraphController<TContext, TMod, TDependency, T
         var interchangeable = alternatives.Values.SelectMany(providers => providers).ToHashSet();
         List<TNode> embeddedNodes = ModDependencyInspection<TContext, TMod, TDependency, TEdge, TIssue, TImpact, TReport, TOnlineProject, TOnlineDependency, TOnlineFile>.EmbeddedModsForDisplay(report, fullPath)
             .Where(item => !interchangeable.Contains(item)).Select(item => new TNode {
-            Identity = "nested:" + item.Key, Title = item.Name, Condition = item.Version, IsEmbedded = true,
+            Identity = "nested:" + item.Key, Title = item.Name, Condition = item.Version, IsEmbedded = true, CandidateId = item.Id,
             Details = "随 " + (primary?.Name ?? IOPath.GetFileName(fullPath)) + " 内嵌提供。版本是否兼容仍按各模组的依赖声明检查。" }).ToList();
         foreach (TOnlineDependency requirement in platformRequirements) {
             TMod? local = report.Mods.FirstOrDefault(item => !item.IsNested && requirement.EnabledPaths.Any(path => SameFilePath(path, item.RootPath)));
@@ -181,7 +184,7 @@ public partial class ModDependencyGraphController<TContext, TMod, TDependency, T
                 existing.IsCandidate = existing.IsCandidate || local is null || versionReview;
                 if (runtimeText is not null && !existing.Condition!.Contains(runtimeText)) existing.Condition += "\r\n" + runtimeText;
                 existing.Details += "\r\n" + detail + "\r\n" + (runtimeText ?? requirement.Status);
-            } else rightNodes.Add(new TNode { Identity = key, Title = local?.Name ?? requirement.DisplayName,
+            } else rightNodes.Add(new TNode { Identity = key, Title = local?.Name ?? requirement.DisplayName, CandidateId = local?.Id,
                 Condition = runtimeText ?? (local is null ? "安装状态待确认" : local.Enabled ? local.Version : "已禁用 · " + local.Version),
                 Details = detail + "\r\n" + (runtimeText ?? requirement.Status), NeedsAttention = local is not null && !local.Enabled,
                 NeedsVersionReview = versionReview, IsCandidate = local is null || versionReview, IsPlatformRequirement = true,

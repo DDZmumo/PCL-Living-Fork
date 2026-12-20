@@ -382,6 +382,7 @@ public sealed class PclAgentRuntime : IDisposable
         ## Tool Discipline & Parallelism
         1. Always prefer dedicated structured tools over `shell_exec`:
            - Crash & mod triage: call `crash_analyze`, `mod_inspect`, and `instance_inspect` first before scanning raw logs.
+           - For competing mod versions call `mod_inspect` with the loader dependencyId and follow candidateSelection.nextOffset. Use file, nested entry and constraints as evidence. Unknown is inconclusive. A non-selected version is not proof of a safe fallback.
            - Workspace files (`config/`, `kubejs/`, `options.txt`, logs): use `fs_list`, `fs_glob`, `fs_grep`, and `fs_read`; prefer targeted `fs_edit` over full-file `fs_write`.
            - Launcher settings: always call `settings_search` and `settings_get` to inspect exact keys, scopes, and current values before `settings_patch`.
            - Accounts & skin sites: use `account_*` and `skin_site_manage` exclusively; never request, read, or echo raw OAuth tokens or account passwords.

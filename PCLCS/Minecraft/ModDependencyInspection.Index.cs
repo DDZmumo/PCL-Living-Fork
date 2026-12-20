@@ -49,6 +49,7 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
             public global::System.String Fingerprint;
             public global::System.String Generation;
             public string FabricOverridesFingerprint;
+            [JsonIgnore] public bool HasDerivedRequirements;
             public TReport Tree;
             // Optional for older indexes: they remain readable and gain snapshots on the next scan.
             public List<ArchiveSnapshot> Archives;
@@ -238,8 +239,18 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
                 var Nodes = new global::System.Collections.Generic.HashSet<TMod>(Tree.Mods.Concat((global::System.Collections.Generic.IEnumerable<TMod>)Tree.Builtins));
                 var Owners = new global::System.Collections.Generic.HashSet<TMod>((global::System.Collections.Generic.IEnumerable<TMod>)Tree.Mods);
                 var KnownEdges = new global::System.Collections.Generic.HashSet<TEdge>((global::System.Collections.Generic.IEnumerable<TEdge>)Tree.Edges);
-                if (Tree.Edges.Any(Edge => (((Edge is null || (!(Owners.Contains(Edge.Owner)))) || (!(Edge.Owner.Dependencies.Contains(Edge.Requirement)))) || (Edge.Providers.Any(Item => !(Nodes.Contains(Item)))))))
-                    return false;
+                foreach (var edge in Tree.Edges) {
+                    if (edge is null || !Owners.Contains(edge.Owner) || edge.Providers.Any(item => !Nodes.Contains(item)))
+                        return false;
+                    if (edge.Owner.Dependencies.Contains(edge.Requirement)) continue;
+                    // Loader overrides and legacy side relaxation produce new requirement objects.
+                    // Recompute those edges on read; never trust a detached serialized edge.
+                    if (!UsesFabricResolver(Tree.Context) || edge.Owner.FabricSchema < 0 ||
+                        !ValidRequirement(edge.Requirement, new HashSet<TDependency>(), 0) ||
+                        (Document.FabricOverridesFingerprint is null && edge.Requirement.KindValue != ModDependencyKind.Suggested))
+                        return false;
+                    Document.HasDerivedRequirements = true;
+                }
                 if (Tree.Issues.Any(Issue => ((Issue is null || (!(Owners.Contains(Issue.Owner)))) || (Issue.RelatedMods.Any(Item => !(Nodes.Contains(Item)))))))
                     return false;
                 return Tree.ReverseDependencies.Values.All(Edges => Edges.All(Edge => KnownEdges.Contains(Edge)));
@@ -383,13 +394,20 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
                     var Result = Saved.Tree;
                     Result.IndexHit = true;
                     Result.IndexArchivesReused = Before.Stamps.Count;
-                    if (Saved.FabricOverridesFingerprint != overridesFingerprint ||
+                    // Older snapshots still contain all declarations. Rebuild their derived
+                    // graph once without reopening any JAR or changing the impact read-only policy.
+                    if (Result.SelectionRevision != CurrentSelectionRevision ||
+                        Saved.FabricOverridesFingerprint != overridesFingerprint ||
                         !JToken.DeepEquals(JObject.FromObject(Context), JObject.FromObject(Result.Context)))
                     {
                         Reevaluate(Result, Context, Token);
                         Result.IndexReevaluated = true;
                         Saved.FabricOverridesFingerprint = overridesFingerprint;
                         Commit(FileName, Saved, Token, ForImpact, ObservedStamp);
+                    }
+                    else if (Saved.HasDerivedRequirements) {
+                        Reevaluate(Result, Context, Token);
+                        Result.IndexReevaluated = true;
                     }
                     else Result.Context = Context;
                     if (((Index.Capture(Root, Context, Token).Signature ?? "") != (Before.Signature ?? "")))

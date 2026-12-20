@@ -45,7 +45,12 @@ public sealed record LauncherModInspectionResult(
     string InstanceName,
     string ModsDirectory,
     IReadOnlyList<LauncherModEntry> Mods,
-    IReadOnlyList<LauncherModIssue> Issues);
+    IReadOnlyList<LauncherModIssue> Issues)
+{
+    public IReadOnlyList<PCLCS.ModCandidateGroup> CandidateGroups { get; init; } = [];
+    public PCLCS.ModReplacementEvidence? Replacement { get; init; }
+    public bool MetadataIncomplete { get; init; }
+}
 
 public sealed record LauncherEnvironmentChangeItem(
     string ChangeType,
@@ -402,6 +407,8 @@ public interface ILauncherDiagnosticsBridge
 {
     Task<IReadOnlyList<LauncherInstanceSummary>> ListInstancesAsync(CancellationToken cancellationToken = default);
     Task<LauncherModInspectionResult> InspectModsAsync(string? instanceId = null, CancellationToken cancellationToken = default);
+    Task<LauncherModInspectionResult> InspectModCandidatesAsync(string dependencyId, string? instanceId = null,
+        CancellationToken cancellationToken = default) => InspectModsAsync(instanceId, cancellationToken);
     Task<LauncherCrashAnalysisResult> AnalyzeCrashAsync(string? instanceId = null, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<LauncherRestorePointInfo>> ListRestorePointsAsync(string? instanceId = null, CancellationToken cancellationToken = default);
     Task<LauncherRestorePointInfo> CreateRestorePointAsync(string reason, string? instanceId = null, CancellationToken cancellationToken = default);

@@ -15,7 +15,7 @@ namespace PCLCS;
 // checked as C# reference (CE Plain Craft Launcher 2/LICENCE; MPL-2.0 for PCLLF-original code); there is no
 // equivalent graph view. No CE implementation or graph policy is copied.
 public class ModDependencyGraphNodeData {
-    public string? Identity, Title, Condition, Details;
+    public string? Identity, Title, Condition, Details, CandidateId;
     public bool IsConflict, IsCandidate, IsPlatformRequirement, IsEmbedded, NeedsAttention, NeedsVersionReview;
     public string? FileName, IconPath;
     public double Height = 50;

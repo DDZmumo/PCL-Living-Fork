@@ -12,7 +12,10 @@ public sealed partial class ModDependencyInspection<TContext, TMod, TDependency,
         (context.LoaderVersions.ContainsKey("forge") || context.LoaderVersions.ContainsKey("neoforge"));
 
     private static void ApplyJarJarSelection(TReport report, CancellationToken token) {
-        foreach (var mod in report.Mods) mod.JarJarSelected = mod.JarJarSuppressed = mod.JarJarAmbiguous = false;
+        foreach (var mod in report.Mods) {
+            mod.JarJarSelected = mod.JarJarSuppressed = mod.JarJarAmbiguous = false;
+            mod.SelectionCause = ModCandidateReason.Active;
+        }
         if (!UsesModernFml(report.Context)) return;
 
         var nested = report.Mods.Where(mod => mod.IsNested && !mod.IsMetadataOnly && mod.JarJarArchive.Length > 0)
@@ -73,14 +76,22 @@ public sealed partial class ModDependencyInspection<TContext, TMod, TDependency,
                 foreach (var mod in nested[key]) {
                     mod.JarJarSelected |= key == chosen;
                     mod.JarJarAmbiguous |= ambiguous && allowed.Contains(key);
-                    mod.JarJarSuppressed |= !allowed.Contains(key) || (!ambiguous && key != chosen);
+                    if (!allowed.Contains(key) || (!ambiguous && key != chosen)) {
+                        mod.JarJarSuppressed = true;
+                        mod.SelectionCause = allowed.Contains(key) ? ModCandidateReason.EquivalentCopy : ModCandidateReason.OutsideRange;
+                    }
                 }
             }
         }
-        foreach (var mod in report.Mods.Where(mod => mod.JarJarSelected || mod.JarJarAmbiguous))
+        foreach (var mod in report.Mods.Where(mod => mod.JarJarSelected || mod.JarJarAmbiguous)) {
             mod.JarJarSuppressed = false;
+            mod.SelectionCause = ModCandidateReason.Active;
+        }
         foreach (var key in shadowed)
-            foreach (var mod in nested[key]) mod.JarJarSuppressed = true;
+            foreach (var mod in nested[key]) {
+                mod.JarJarSuppressed = true;
+                mod.SelectionCause = ModCandidateReason.Shadowed;
+            }
 
         static string Identification(IEnumerable<TMod> mods) => string.Concat(mods.Select(mod => mod.Id));
     }

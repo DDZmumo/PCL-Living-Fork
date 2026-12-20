@@ -37,7 +37,7 @@ public sealed class LauncherInstanceTools
     [
         AIFunctionFactory.Create(ListInstancesAsync, "instance_list", "List Minecraft instances across registered game directories, including selected instance, loader, and lock state."),
         AIFunctionFactory.Create(InspectInstanceLayoutAsync, "instance_inspect", "Inspect an instance's directory layout (mods/, config/, defaultconfigs/, kubejs/, logs/, crash-reports/, options.txt) and return quick file counts and recent crash/log paths."),
-        AIFunctionFactory.Create(InspectModsAsync, "mod_inspect", "Run PCLLF's ModDependencyInspector on an instance to inspect parsed Mod IDs, versions, disabled mods, missing dependencies, duplicates, and conflicts."),
+        AIFunctionFactory.Create(InspectModCandidatesAsync, "mod_inspect", "Inspect installed mods, missing dependencies, conflicts and local provider choices. Pass dependencyId for all versions, selection reasons and a read-only replacement simulation of one ID. Unknown is inconclusive; Excluded does not imply a safe replacement."),
         AIFunctionFactory.Create(AnalyzeCrashAsync, "crash_analyze", "Run PCLLF's crash analyzer (ModCrash + RecentEnvironmentChanges + latest crash/log excerpts) to diagnose why an instance failed to launch or crashed."),
         AIFunctionFactory.Create(ListRestorePointsAsync, "restore_point_list", "List EnvironmentHistory restore points for an instance."),
         AIFunctionFactory.Create(CreateRestorePointAsync, "restore_point_create", "Create an EnvironmentHistory restore point before modifying mods or configs."),
@@ -119,11 +119,57 @@ public sealed class LauncherInstanceTools
         });
     }
 
-    public async Task<string> InspectModsAsync(
-        [Description("Optional instance ID or name. Omit for currently selected instance.")] string? instanceId = null,
+    public Task<string> InspectModsAsync(string? instanceId = null, CancellationToken cancellationToken = default) =>
+        InspectModCandidatesAsync(instanceId, cancellationToken: cancellationToken);
+
+    private async Task<string> InspectModCandidatesAsync(
+        [Description("Optional instance ID or name. Omit for the selected instance.")] string? instanceId = null,
+        [Description("Optional loader mod ID or provided alias. Return its candidates, even if it has only one provider.")] string? dependencyId = null,
+        [Description("Zero-based candidate offset. Continue with candidateSelection.nextOffset using the same dependencyId.")] int candidateOffset = 0,
         CancellationToken cancellationToken = default)
     {
-        LauncherModInspectionResult result = await _diagnostics.InspectModsAsync(instanceId, cancellationToken).ConfigureAwait(false);
+        if (candidateOffset < 0) return AgentJson.Serialize(new { ok = false, error = "candidateOffset must be non-negative." });
+        string? filter = string.IsNullOrWhiteSpace(dependencyId) ? null : dependencyId.Trim();
+        var result = await (filter == null ? _diagnostics.InspectModsAsync(instanceId, cancellationToken)
+            : _diagnostics.InspectModCandidatesAsync(filter, instanceId, cancellationToken)).ConfigureAwait(false);
+        const int pageSize = 20;
+        var page = new List<object>();
+        int total = 0, returned = 0;
+        foreach (var group in result.CandidateGroups)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (filter != null ? !group.Id.Equals(filter, StringComparison.Ordinal)
+                : group.Candidates.Count <= 1 && group.Candidates.All(c => !c.IsNested &&
+                    c.Status != PCLCS.ModCandidateStatus.Unknown && group.Id == c.ModId)) continue;
+            int start = Math.Max(0, candidateOffset - total);
+            total += group.Candidates.Count;
+            if (returned >= pageSize || start >= group.Candidates.Count &&
+                !(filter != null && group.Candidates.Count == 0 && candidateOffset == 0)) continue;
+            var candidates = group.Candidates.Skip(start).Take(pageSize - returned).Select(item => new {
+                modId = item.ModId, name = item.Name, version = item.Version, providedVersion = item.ProvidedVersion,
+                loader = item.Loader, file = item.FileName, entry = item.MetadataPath, parentId = item.ParentId,
+                nested = item.IsNested, enabled = item.Enabled, status = item.Status.ToString(),
+                cause = item.Cause.ToString(), reason = item.Reason
+            }).ToArray();
+            page.Add(new {
+                id = group.Id, count = group.Candidates.Count, requirementCount = group.Requirements.Count,
+                requirements = group.Requirements.Take(12), candidates
+            });
+            returned += candidates.Length;
+        }
+        var selection = new {
+            dependencyId = filter, scope = filter == null ? "alternatives, nested, aliases and unknown" : "one loader ID",
+            total, offset = candidateOffset, returned,
+            nextOffset = (long)candidateOffset + returned < total ? candidateOffset + returned : (int?)null,
+            replacement = result.Replacement is { } trial ? new {
+                status = trial.Status.ToString(), removedFile = trial.RemovedFile, replacementFile = trial.ReplacementFile,
+                version = trial.Version, modId = trial.ModId, entry = trial.MetadataPath, message = trial.Message
+            } : null,
+            groups = page
+        };
+        // A focused query must not send the entire inventory repeatedly for each page.
+        if (filter != null || candidateOffset > 0)
+            return AgentJson.Serialize(new { ok = true, result.InstanceName, metadataIncomplete = result.MetadataIncomplete, candidateSelection = selection });
         return AgentJson.Serialize(new
         {
             ok = true,
@@ -134,7 +180,9 @@ public sealed class LauncherInstanceTools
             disabledMods = result.Mods.Count(m => !m.IsEnabled),
             issueCount = result.Issues.Count,
             issues = result.Issues,
-            mods = result.Mods
+            mods = result.Mods,
+            metadataIncomplete = result.MetadataIncomplete,
+            candidateSelection = selection
         });
     }
 

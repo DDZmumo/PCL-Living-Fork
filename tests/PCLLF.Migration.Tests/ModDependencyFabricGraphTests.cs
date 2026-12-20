@@ -100,6 +100,10 @@ internal static partial class ModDependencyInspectorPipelineTests {
         var embedded = report.Edges.Single(edge => edge.Owner.Id == "parent");
         Equal(ModDependencyMatchState.Unknown, embedded.StateValue);
         Equal(2, embedded.Providers.Count);
+        var choices = Inspector.GetCandidateGroups(report, dependencyId: "large_domain").Single();
+        True(choices.Candidates.Count == 360 && choices.Candidates.All(row => row is
+            { Status: ModCandidateStatus.Unknown, Cause: ModCandidateReason.SelectionBudget }),
+            "The budget fallback must keep the complete domain and explain why selection was inconclusive.");
         True(embedded.Providers.Any(mod => mod.IsNested && mod.Version == "2.5.0"), "The embedded alternative was discarded.");
 
         fixture.Fabric(folder, "missing.jar", "forced_missing", extra: new JObject {

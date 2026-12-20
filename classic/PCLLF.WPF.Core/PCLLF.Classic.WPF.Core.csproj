@@ -225,6 +225,7 @@
     <Compile Include="../../PCLLF.WPF.Core/ModDependencies/ModDependencyGraphContracts.cs">
       <Link>ModDependencies/ModDependencyGraphContracts.cs</Link>
     </Compile>
+    <Compile Include="../../PCLLF.WPF.Core/ModDependencies/ModCandidateBrowser.cs" Link="ModDependencies/ModCandidateBrowser.cs" />
     <Compile Include="ModDependencies/ModDependencyGraphController.cs" />
     <Compile Include="ModDependencies/ModDependencyGraphRenderer.cs" />
     <Compile Include="../../PCLLF.WPF.Core/ModDependencies/ModDependencyIconFiles.cs">
