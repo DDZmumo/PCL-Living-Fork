@@ -483,6 +483,9 @@ internal static class OriginalClassicFrontendChecks
             var downloads = (FrameworkElement)sidebar.PageGet(classic::PCL.FormMain.PageSubType.SetupDownload);
             var backups = (FrameworkElement)sidebar.PageGet(classic::PCL.FormMain.PageSubType.SetupBackup);
             var general = (FrameworkElement)sidebar.PageGet(classic::PCL.FormMain.PageSubType.SetupSystem);
+            var language = (classic::PCL.PageSetupLanguage)sidebar.PageGet(classic::PCL.FormMain.PageSubType.SetupLanguage);
+            Native.Check(labels.Contains("语言") && language.FindName("Picker") is ComboBox { Items.Count: 2 } &&
+                language.FindName("Sample") is TextBlock { Text: PCL.LauncherLanguage.Sample }, "Classic language page is incomplete.");
             var experiments = (classic::PCL.PageSetupExperiments)sidebar.PageGet(classic::PCL.FormMain.PageSubType.SetupExperiments);
             Native.Check(experiments.FindName("FastPrepare") is classic::PCL.MyCheckBox fast &&
                 classic::PCL.SettingService.GetKey(fast) == "LaunchFastPrepare" &&

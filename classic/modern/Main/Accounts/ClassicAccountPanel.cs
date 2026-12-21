@@ -32,7 +32,7 @@ internal sealed class ClassicAccountPanel : Grid
     /// <summary>The method tabs; the launch page places them at the top of its left column, like the original login tabs.</summary>
     private readonly StackPanel _tabs = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(20, 22, 20, 0) };
     private readonly Grid _head = new() { Width = 64, Height = 64, HorizontalAlignment = HorizontalAlignment.Center,
-        Cursor = System.Windows.Input.Cursors.Hand, ToolTip = "管理账号" };
+        Cursor = System.Windows.Input.Cursors.Hand, ToolTip = LauncherText.Get("管理账号") };
     private readonly DropShadowEffect _headShadow = new() { BlurRadius = 10, ShadowDepth = 0, Opacity = .2 };
     private readonly Image _avatar = new() { Width = 56, Height = 56, Stretch = Stretch.Fill, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     private readonly Path _placeholder = new() { Data = Geometry.Parse(PersonLogo), Width = 40, Stretch = Stretch.Uniform, Opacity = .7 };
@@ -71,9 +71,9 @@ internal sealed class ClassicAccountPanel : Grid
         var stack = _stack;
 
         // ---------- Method tabs (the original PanType look) ----------
-        _tabMicrosoft = Tab("正版", source.RadioLoginType5.Logo, 1, AccountMethod.Microsoft);
-        _tabOffline = Tab("离线", source.RadioLoginType0.Logo, .85, AccountMethod.Offline);
-        _tabExternal = Tab("外置", ModBase.Logo.IconButtonServer, .95, AccountMethod.External);
+        _tabMicrosoft = Tab(LauncherText.Get("正版"), source.RadioLoginType5.Logo, 1, AccountMethod.Microsoft);
+        _tabOffline = Tab(LauncherText.Get("离线"), source.RadioLoginType0.Logo, .85, AccountMethod.Offline);
+        _tabExternal = Tab(LauncherText.Get("外置"), ModBase.Logo.IconButtonServer, .95, AccountMethod.External);
         foreach (MyRadioButton tab in new[] { _tabMicrosoft, _tabOffline, _tabExternal }) _tabs.Children.Add(tab);
 
         // ---------- Skin head (the original MySkin look) ----------
@@ -83,7 +83,7 @@ internal sealed class ClassicAccountPanel : Grid
         _placeholder.SetResourceReference(Shape.FillProperty, "ColorBrush2");
         _head.Children.Add(_placeholder);
         _head.Children.Add(_avatar);
-        AutomationProperties.SetName(_head, "管理账号");
+        AutomationProperties.SetName(_head, LauncherText.Get("管理账号"));
         _head.MouseLeftButtonUp += (_, args) => { args.Handled = true; OpenPage(); };
         ClassicControlAccess.Attach(_head, OpenPage, 4);
         stack.Children.Add(_head);
@@ -95,9 +95,9 @@ internal sealed class ClassicAccountPanel : Grid
 
         // ---------- Icon capsule right under the name (the original PanButtons) ----------
         // 皮肤: the skin library plus the account's own skin menu; 修改信息: Microsoft only; 切换账号: saved accounts.
-        _skin = IconButton(WardrobeLogo, "皮肤与披风", .9, () => ClassicAccountMenu.BuildSkinMenu(_source).IsOpenAt(_skin!));
-        _edit = IconButton(ModBase.Logo.IconButtonEdit, "修改信息", 1, () => { if (ClassicAccountOps.EditMenu(_source) is { } menu) ClassicAccountOps.ShowMenu(menu, _edit!); });
-        _switch = IconButton(SwitchLogo, "切换账号", .85, () => ClassicAccountMenu.Build(_source, Refresh).IsOpenAt(_switch!));
+        _skin = IconButton(WardrobeLogo, LauncherText.Get("皮肤与披风"), .9, () => ClassicAccountMenu.BuildSkinMenu(_source).IsOpenAt(_skin!));
+        _edit = IconButton(ModBase.Logo.IconButtonEdit, LauncherText.Get("修改信息"), 1, () => { if (ClassicAccountOps.EditMenu(_source) is { } menu) ClassicAccountOps.ShowMenu(menu, _edit!); });
+        _switch = IconButton(SwitchLogo, LauncherText.Get("切换账号"), .85, () => ClassicAccountMenu.Build(_source, Refresh).IsOpenAt(_switch!));
         var capsule = new Border { CornerRadius = new CornerRadius(5), Padding = new Thickness(10, 3, 1, 3), HorizontalAlignment = HorizontalAlignment.Center,
             Margin = new Thickness(0, 10, 0, 0), Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { _skin, _edit, _switch } } };
         capsule.SetResourceReference(Border.BackgroundProperty, "ColorBrush8");
@@ -241,8 +241,8 @@ internal static class ClassicAccountMenu
                     menu.Items.Add(Item(name, current ? CheckIcon : null, current ? null : () => ClassicAccountOps.UseMicrosoft(source, name, refresh)));
                 }
                 if (menu.Items.Count > 0) menu.Items.Add(new Separator());
-                menu.Items.Add(Item("添加正版账号", PlusIcon, () => ClassicAccountOps.AddMicrosoft(source, refresh)));
-                menu.Items.Add(Item("管理正版账号…", null, () => ClassicAccountsPage.Open(ModMain.FrmMain, ClassicAccountsPage.Section.Microsoft)));
+                menu.Items.Add(Item(LauncherText.Get("添加正版账号"), PlusIcon, () => ClassicAccountOps.AddMicrosoft(source, refresh)));
+                menu.Items.Add(Item(LauncherText.Get("管理正版账号…"), null, () => ClassicAccountsPage.Open(ModMain.FrmMain, ClassicAccountsPage.Section.Microsoft)));
                 break;
             case AccountMethod.Offline:
                 foreach (string name in ClassicAccountOps.OfflinePlayers()) {
@@ -250,8 +250,8 @@ internal static class ClassicAccountMenu
                     menu.Items.Add(Item(name, current ? CheckIcon : null, current ? null : () => { ClassicAccountOps.UseOffline(source, name); refresh(); }));
                 }
                 if (menu.Items.Count > 0) menu.Items.Add(new Separator());
-                menu.Items.Add(Item("添加离线账号…", PlusIcon, () => AddOffline(source, refresh)));
-                menu.Items.Add(Item("管理离线账号…", null, () => ClassicAccountsPage.Open(ModMain.FrmMain, ClassicAccountsPage.Section.Offline)));
+                menu.Items.Add(Item(LauncherText.Get("添加离线账号…"), PlusIcon, () => AddOffline(source, refresh)));
+                menu.Items.Add(Item(LauncherText.Get("管理离线账号…"), null, () => ClassicAccountsPage.Open(ModMain.FrmMain, ClassicAccountsPage.Section.Offline)));
                 break;
             default:
                 foreach (SkinSite site in GlassSkinSites.Load())
@@ -261,7 +261,7 @@ internal static class ClassicAccountMenu
                         menu.Items.Add(Item(label, current ? CheckIcon : null, current ? null : () => _ = UseCharacter(source, character, refresh)));
                     }
                 if (menu.Items.Count > 0) menu.Items.Add(new Separator());
-                menu.Items.Add(Item("管理外置登录…", null, () => ClassicAccountsPage.Open(ModMain.FrmMain, ClassicAccountsPage.Section.External)));
+                menu.Items.Add(Item(LauncherText.Get("管理外置登录…"), null, () => ClassicAccountsPage.Open(ModMain.FrmMain, ClassicAccountsPage.Section.External)));
                 break;
         }
         return menu;
@@ -276,8 +276,8 @@ internal static class ClassicAccountMenu
     internal static ContextMenu BuildSkinMenu(PageLaunchLeft source)
     {
         var menu = new ContextMenu();
-        menu.Items.Add(Item("皮肤库…", ClassicAccountPanel.WardrobeLogo, () => ClassicAccountsPage.Open(ModMain.FrmMain, ClassicAccountsPage.Section.Skins)));
-        menu.Items.Add(Item("披风…", "M6,3 H18 L20,21 L12,18 L4,21 Z", () => ClassicAccountsPage.Open(ModMain.FrmMain, ClassicAccountsPage.Section.Capes)));
+        menu.Items.Add(Item(LauncherText.Get("皮肤库…"), ClassicAccountPanel.WardrobeLogo, () => ClassicAccountsPage.Open(ModMain.FrmMain, ClassicAccountsPage.Section.Skins)));
+        menu.Items.Add(Item(LauncherText.Get("披风…"), "M6,3 H18 L20,21 L12,18 L4,21 Z", () => ClassicAccountsPage.Open(ModMain.FrmMain, ClassicAccountsPage.Section.Capes)));
         if (ClassicAccountOps.SkinMenu(source) is not { } original) return menu;
         var entries = original.Items.OfType<MenuItem>().Where(item => item.Visibility == Visibility.Visible && item.Header is string).ToList();
         if (entries.Count > 0) menu.Items.Add(new Separator());
@@ -292,7 +292,7 @@ internal static class ClassicAccountMenu
     /// <summary>Asks for an offline name with the original input dialog, then uses it.</summary>
     internal static void AddOffline(PageLaunchLeft source, Action refresh)
     {
-        string? name = ModMain.MyMsgBoxInput("添加离线账号", "输入游戏用户名。建议只使用英文、数字和下划线，最长 16 个字符。", "", HintText: "游戏用户名");
+        string? name = ModMain.MyMsgBoxInput(LauncherText.Get("添加离线账号"), "输入游戏用户名。建议只使用英文、数字和下划线，最长 16 个字符。", "", HintText: LauncherText.Get("游戏用户名"));
         if (string.IsNullOrWhiteSpace(name)) return;
         if (ClassicAccountOps.OfflineNameError(name) is { } error) { ModMain.Hint(error, ModMain.HintType.Red); return; }
         if (ClassicAccountOps.OfflineNameWarning(name) is { } warning) ModMain.Hint(warning, ModMain.HintType.Red);

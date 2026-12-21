@@ -47,7 +47,7 @@ public partial class PageSpeedLeft {
         var button = card.Children.OfType<MyIconButton>().Single(value => value.Name == "BtnCancel");
         button.IsEnabled = loader.State == ModBase.LoadState.Failed || !operation.ImportProgress.CancellationRequested && !operation.ImportProgress.DecisionStarted;
         button.ToolTip = operation.ImportProgress.CancellationRequested ? "正在取消，等待文件操作结束" :
-            operation.ImportProgress.DecisionStarted ? "正在保存导入结果，请等待文件操作结束" : loader.State == ModBase.LoadState.Failed ? "关闭任务" : "取消导入";
+            operation.ImportProgress.DecisionStarted ? "正在保存导入结果，请等待文件操作结束" : loader.State == ModBase.LoadState.Failed ? LauncherText.Get("关闭任务") : LauncherText.Get("取消导入");
         RefreshMmcImportStages((Grid)card.Children[3], operation.ImportProgress.Snapshot(loader.State), loader.State == ModBase.LoadState.Failed ? loader.Error : null);
         return true;
     }
@@ -114,8 +114,8 @@ public partial class PageSpeedLeft {
         }
         if (diagnostic is not null) {
             int index = rows.RowDefinitions.Count; rows.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            var message = new TextBlock { Text = diagnostic, TextWrapping = TextWrapping.Wrap, ToolTip = "单击复制错误详情", Margin = new Thickness(0, 4, 0, 5), Tag = "mmc-import-error" };
-            message.MouseLeftButtonDown += (_, _) => { ModBase.ClipboardSet(message.Text, false); ModMain.Hint("已复制错误详情！", ModMain.HintType.Green); };
+            var message = new TextBlock { Text = diagnostic, TextWrapping = TextWrapping.Wrap, ToolTip = LauncherText.Get("单击复制错误详情"), Margin = new Thickness(0, 4, 0, 5), Tag = "mmc-import-error" };
+            message.MouseLeftButtonDown += (_, _) => { ModBase.ClipboardSet(message.Text, false); ModMain.Hint(LauncherText.Get("已复制错误详情！"), ModMain.HintType.Green); };
             Grid.SetColumn(message, 1); Grid.SetRow(message, index); rows.Children.Add(message);
         }
     }

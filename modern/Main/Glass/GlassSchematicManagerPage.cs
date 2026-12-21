@@ -32,13 +32,13 @@ internal sealed class GlassSchematicManagerPage : Grid, IDisposable
         _path.TextTrimming = TextTrimming.CharacterEllipsis;
         _path.TextWrapping = TextWrapping.NoWrap;
         _instances = new ComboBox { Style = _resources.Style("GlassPresentationComboBox"), Width = 240, Margin = new Thickness(0, 0, 8, 0) };
-        AutomationProperties.SetName(_instances, "选择投影所属实例");
+        AutomationProperties.SetName(_instances, LauncherText.Get("选择投影所属实例"));
         _instances.SelectionChanged += (_, _) => { if (!_rebinding) ApplySelection((_instances.SelectedItem as ComboBoxItem)?.Tag as Instance); };
         var refresh = GlassControls.Command("刷新", () => Refresh());
         refresh.MinWidth = 62;
         var picker = new StackPanel { Orientation = Orientation.Horizontal, Children = { _instances, refresh } };
         string icon = ResourceBrowserCatalog.Find(FormMain.PageSubType.DownloadDataPack)!.Icon;
-        var header = new GlassHeroCard { Icon = icon, Title = "投影管理", Status = _path, Actions = picker }.Built();
+        var header = new GlassHeroCard { Icon = icon, Title = LauncherText.Get("投影管理"), Status = _path, Actions = picker }.Built();
         header.Margin = new Thickness(0, 10, 0, 4);
         Children.Add(header);
 
@@ -98,7 +98,7 @@ internal sealed class GlassSchematicManagerPage : Grid, IDisposable
         _selected = instance;
         if (instance is not null) _preferredPath = instance.PathVersion;
         _files.Visibility = instance is null ? Visibility.Collapsed : Visibility.Visible;
-        _path.Text = instance is null ? (_loader.State == ModBase.LoadState.Loading ? "正在读取实例……" : "当前没有可用的游戏实例。") :
+        _path.Text = instance is null ? (_loader.State == ModBase.LoadState.Loading ? LauncherText.Get("正在读取实例……") : "当前没有可用的游戏实例。") :
             SchematicFolder(instance);
         _path.ToolTip = instance is null ? null : _path.Text;
         if (changed) { _files.CloseSchematicPreview(); _files.Scroll.ScrollToTop(); }

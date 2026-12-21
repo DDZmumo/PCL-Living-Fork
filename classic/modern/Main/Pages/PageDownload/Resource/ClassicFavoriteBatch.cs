@@ -62,7 +62,7 @@ internal static class ClassicFavoriteBatch {
             }
         } catch (Exception error) {
             Logger.Warn(error, "无法开始批量下载收藏" + kind);
-            ModMain.MyMsgBox(error.Message, "批量下载收藏", "确定", IsWarn: true);
+            ModMain.MyMsgBox(error.Message, LauncherText.Get("批量下载收藏"), LauncherText.Get("确定"), IsWarn: true);
         }
     }
 
@@ -85,7 +85,7 @@ internal sealed class ClassicFavoriteTargetView : StackPanel, IClassicDialogBody
     private readonly ResourceTypes _type;
     private MyComboBox? _worlds;
     private readonly StackPanel _list = new();
-    private readonly TextBlock _readingMore = ClassicFavoriteBatch.Label("正在读取其他实例……", top: 4);
+    private readonly TextBlock _readingMore = ClassicFavoriteBatch.Label(LauncherText.Get("正在读取其他实例……"), top: 4);
     private readonly CancellationTokenSource _scan = new();
     private string[] _worldPaths = [];
     private string? _initialWorld;
@@ -99,7 +99,7 @@ internal sealed class ClassicFavoriteTargetView : StackPanel, IClassicDialogBody
         _type = type;
         _initialWorld = world;
         Width = PreferredWidth - 60;
-        Children.Add(new MyLoading { Text = "正在读取游戏实例……", ShowProgress = false, AutoRun = false,
+        Children.Add(new MyLoading { Text = LauncherText.Get("正在读取游戏实例……"), ShowProgress = false, AutoRun = false,
             HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 26, 0, 26),
             State = new MyLoadingStateSimulator { LoadingState = MyLoading.MyLoadingState.Run } });
         Loaded += LoadTargets;
@@ -144,7 +144,7 @@ internal sealed class ClassicFavoriteTargetView : StackPanel, IClassicDialogBody
             _worlds = new MyComboBox { Height = 30, Margin = new Thickness(0, 4, 0, 0) };
             _worlds.SelectionChanged += (_, _) => ConfirmationChanged?.Invoke(this, EventArgs.Empty);
             var row = new DockPanel { Margin = new Thickness(0, 12, 0, 0) };
-            var label = ClassicFavoriteBatch.Label("安装到存档", "ColorBrush1", top: 4);
+            var label = ClassicFavoriteBatch.Label(LauncherText.Get("安装到存档"), "ColorBrush1", top: 4);
             label.Margin = new Thickness(0, 4, 12, 0);
             DockPanel.SetDock(label, Dock.Left);
             row.Children.Add(label);
@@ -188,7 +188,7 @@ internal sealed class ClassicFavoriteTargetView : StackPanel, IClassicDialogBody
         if (_worlds is { } worlds) {
             _worldPaths = FavoriteModBatch.Worlds(instance);
             worlds.Items.Clear();
-            if (_worldPaths.Length == 0) worlds.Items.Add(new MyComboBoxItem { Content = "这个实例还没有存档" });
+            if (_worldPaths.Length == 0) worlds.Items.Add(new MyComboBoxItem { Content = LauncherText.Get("这个实例还没有存档") });
             foreach (string path in _worldPaths) worlds.Items.Add(new MyComboBoxItem { Content = Path.GetFileName(path) });
             worlds.IsEnabled = _worldPaths.Length > 0;
             int previous = _initialWorld is null ? -1 : Array.FindIndex(_worldPaths, path => string.Equals(path, _initialWorld, StringComparison.OrdinalIgnoreCase));
@@ -204,7 +204,7 @@ internal sealed class ClassicFavoriteCheckView : StackPanel, IClassicDialogBody 
     private readonly ResourceFavorite[] _entries;
     private readonly string _kind;
     private readonly ContentControl _body = new() { Focusable = false };
-    private readonly TextBlock _progress = ClassicFavoriteBatch.Label("正在读取下载源……", top: 6);
+    private readonly TextBlock _progress = ClassicFavoriteBatch.Label(LauncherText.Get("正在读取下载源……"), top: 6);
     private CancellationTokenSource? _work;
     private bool _stopped;
     public double PreferredWidth => 600;
@@ -220,7 +220,7 @@ internal sealed class ClassicFavoriteCheckView : StackPanel, IClassicDialogBody 
             (world is null ? "" : " · 存档 " + Path.GetFileName(world)) + "）", "ColorBrush1", bottom: 10);
         Children.Add(header);
         Children.Add(_body);
-        var loading = new MyLoading { Text = "正在检查兼容性", ShowProgress = false, AutoRun = false, HorizontalAlignment = HorizontalAlignment.Center,
+        var loading = new MyLoading { Text = LauncherText.Get("正在检查兼容性"), ShowProgress = false, AutoRun = false, HorizontalAlignment = HorizontalAlignment.Center,
             Margin = new Thickness(0, 14, 0, 0), State = new MyLoadingStateSimulator { LoadingState = MyLoading.MyLoadingState.Run } };
         _progress.HorizontalAlignment = HorizontalAlignment.Center;
         _progress.TextAlignment = TextAlignment.Center;
@@ -262,16 +262,16 @@ internal sealed class ClassicFavoriteCheckView : StackPanel, IClassicDialogBody 
         if (preview.CompatibilityNote is { } note)
             panel.Children.Add(ClassicFavoriteBatch.Label(note, "ColorBrushRedLight", bottom: 10));
         var rows = new StackPanel();
-        Section(rows, "有冲突，已跳过", preview.Skipped.Where(item => item.Conflict).Select(item =>
-            ModDownloadDependencies.Card(item.Project, item.Project.TranslatedName, item.Reason, "冲突", true)));
+        Section(rows, LauncherText.Get("有冲突，已跳过"), preview.Skipped.Where(item => item.Conflict).Select(item =>
+            ModDownloadDependencies.Card(item.Project, item.Project.TranslatedName, item.Reason, LauncherText.Get("冲突"), true)));
         if (preview.Type == ResourceTypes.Mod) {
-            Section(rows, "将安装", preview.Mods.Where(file => !file.Dependency).Select(file => Card(file.Project, file.Version, "将安装", false)));
-            Section(rows, "补齐前置", preview.Mods.Where(file => file.Dependency).Select(file => Card(file.Project, file.Version, "补齐前置", false)));
-            Section(rows, "已安装的前置", preview.InstalledDependencies.Select(item => ModDownloadDependencies.Card(item.Project!, item.Name,
-                item.Version?.Display ?? item.Version?.FileName ?? "", "已安装", false)));
-        } else Section(rows, "将下载", preview.Resources.Select(file => Card(file.Project, file.Version, "将下载", false)));
-        Section(rows, "跳过", preview.Skipped.Where(item => !item.Conflict).Select(item =>
-            ModDownloadDependencies.Card(item.Project, item.Project.TranslatedName, item.Reason, "跳过", true)));
+            Section(rows, LauncherText.Get("将安装"), preview.Mods.Where(file => !file.Dependency).Select(file => Card(file.Project, file.Version, LauncherText.Get("将安装"), false)));
+            Section(rows, LauncherText.Get("补齐前置"), preview.Mods.Where(file => file.Dependency).Select(file => Card(file.Project, file.Version, LauncherText.Get("补齐前置"), false)));
+            Section(rows, LauncherText.Get("已安装的前置"), preview.InstalledDependencies.Select(item => ModDownloadDependencies.Card(item.Project!, item.Name,
+                item.Version?.Display ?? item.Version?.FileName ?? "", LauncherText.Get("已安装"), false)));
+        } else Section(rows, LauncherText.Get("将下载"), preview.Resources.Select(file => Card(file.Project, file.Version, LauncherText.Get("将下载"), false)));
+        Section(rows, LauncherText.Get("跳过"), preview.Skipped.Where(item => !item.Conflict).Select(item =>
+            ModDownloadDependencies.Card(item.Project, item.Project.TranslatedName, item.Reason, LauncherText.Get("跳过"), true)));
         panel.Children.Add(new MyScrollViewer { Content = rows, MaxHeight = 320, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
         _body.Content = panel;

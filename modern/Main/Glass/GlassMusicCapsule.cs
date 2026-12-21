@@ -199,7 +199,7 @@ internal sealed class GlassMusicPlayer
         var header = new Grid { Margin = new Thickness(0, 0, 0, 6) };
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         header.ColumnDefinitions.Add(new ColumnDefinition());
-        var disc = new Grid { Width = Disc, Height = Disc, Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = "选择曲目" };
+        var disc = new Grid { Width = Disc, Height = Disc, Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = LauncherText.Get("选择曲目") };
         var face = new Ellipse { Margin = new Thickness(4) };
         face.SetResourceReference(Shape.FillProperty, "GlassSelectedBrush");
         var track = new Ellipse { StrokeThickness = 2.2, Opacity = .2, Margin = new Thickness(1.1) };
@@ -209,7 +209,7 @@ internal sealed class GlassMusicPlayer
         note.SetResourceReference(Shape.StrokeProperty, "GlassTextBrush");
         disc.Children.Add(face); disc.Children.Add(track); disc.Children.Add(_ring); disc.Children.Add(note);
         disc.MouseLeftButtonUp += (_, _) => SetCard(!_cardOpen);
-        AutomationProperties.SetName(disc, "选择曲目");
+        AutomationProperties.SetName(disc, LauncherText.Get("选择曲目"));
         header.Children.Add(disc);
         var names = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 4, 0) };
         _title.TextTrimming = TextTrimming.CharacterEllipsis; _place.Margin = new Thickness(0, 2, 0, 0);
@@ -232,7 +232,7 @@ internal sealed class GlassMusicPlayer
         _seekKnob.SetResourceReference(Shape.FillProperty, "GlassTextBrush");
         _seekKnob.RenderTransform = _knobScale;
         _seek.Children.Add(Track(3, .22)); _seek.Children.Add(_seekFill); _seek.Children.Add(_seekKnob);
-        AutomationProperties.SetName(_seek, "播放进度");
+        AutomationProperties.SetName(_seek, LauncherText.Get("播放进度"));
         _seek.MouseEnter += (_, _) => _knobMotion.Retarget(1.15, !MotionPreferences.AllowsAnimation);
         _seek.MouseLeave += (_, _) => { if (!_seek.IsMouseCaptured) _knobMotion.Retarget(.6, !MotionPreferences.AllowsAnimation); };
         _seek.MouseLeftButtonDown += (_, args) => { _seeking = true; _seek.CaptureMouse(); ShowSeek(Fraction(args)); args.Handled = true; };
@@ -290,7 +290,7 @@ internal sealed class GlassMusicPlayer
         volumeRow.Children.Add(speaker);
         _volumeFill.SetResourceReference(Border.BackgroundProperty, "GlassTextBrush");
         _volume.Children.Add(Track(4, .22)); _volume.Children.Add(_volumeFill);
-        AutomationProperties.SetName(_volume, "音量");
+        AutomationProperties.SetName(_volume, LauncherText.Get("音量"));
         _volume.MouseLeftButtonDown += (_, args) => { _volume.CaptureMouse(); SetVolume(args.GetPosition(_volume).X / Math.Max(1, _volume.ActualWidth)); args.Handled = true; };
         _volume.MouseMove += (_, args) => { if (_volume.IsMouseCaptured) SetVolume(args.GetPosition(_volume).X / Math.Max(1, _volume.ActualWidth)); };
         _volume.MouseLeftButtonUp += (_, _) => _volume.ReleaseMouseCapture();

@@ -83,7 +83,7 @@ internal sealed class GlassExportGroups
         }
         var expander = new Expander { Header = header, Content = body, IsExpanded = false,
             Style = GlassDialogControls.Style("GlassPresentationExpander") };
-        AutomationProperties.SetName(expander, "导出选项分组");
+        AutomationProperties.SetName(expander, LauncherText.Get("导出选项分组"));
         var host = new Grid { MinHeight = 36, Margin = new Thickness(0, 2, 0, 2) };
         GlassPageLayout.PreserveRowSize(host);
         head.Margin = new Thickness();
@@ -99,7 +99,7 @@ internal sealed class GlassExportGroups
                 parent.Children.Insert(0, head);
             }
             expander.Visibility = total > 0 ? Visibility.Visible : Visibility.Collapsed;
-            count.Text = $"已选 {chosen} / {total}";
+            count.Text = LauncherText.Format("已选 {0} / {1}", chosen, total);
         });
         return host;
     }

@@ -74,21 +74,21 @@ internal sealed partial class GlassShellIntegration
     // Grouped like the settings sidebar: 工具 (things to use) and 帮助与信息 (help, records, about).
     private IReadOnlyList<GlassSidebarItem> MoreSidebar()
     {
-        var items = new List<GlassSidebarItem> { new() { Label = "工具", IsHeader = true } };
+        var items = new List<GlassSidebarItem> { new() { Label = LauncherText.Get("工具"), IsHeader = true } };
         items.Add(Item("LivingAgent", Sub.OtherAgent, GlassSidebarIcons.Agent));
-        items.Add(Item("投影管理", Sub.OtherSchematics, ResourceBrowserCatalog.Find(Sub.DownloadDataPack)!.Icon));
-        items.Add(Item("种子探索器", Sub.OtherWorldExplorer, ResourceBrowserCatalog.Find(Sub.DownloadMap)!.Icon));
-        if (FormMain.ShowMorePage(Sub.OtherTest)) items.Add(Item("工具百宝箱", Sub.OtherTest, GlassSidebarIcons.Toolbox));
-        items.Add(new GlassSidebarItem { Label = "帮助与信息", IsHeader = true });
-        if (FormMain.ShowMorePage(Sub.OtherHelp)) items.Add(Item("帮助", Sub.OtherHelp, GlassSidebarIcons.Help, refresh: true));
-        items.Add(Item("日志", Sub.OtherLogs, GlassSidebarIcons.Logs, refresh: true));
-        if (FormMain.ShowMorePage(Sub.OtherAbout)) items.Add(Item("关于与鸣谢", Sub.OtherAbout, GlassSidebarIcons.About));
+        items.Add(Item(LauncherText.Get("投影管理"), Sub.OtherSchematics, ResourceBrowserCatalog.Find(Sub.DownloadDataPack)!.Icon));
+        items.Add(Item(LauncherText.Get("种子探索器"), Sub.OtherWorldExplorer, ResourceBrowserCatalog.Find(Sub.DownloadMap)!.Icon));
+        if (FormMain.ShowMorePage(Sub.OtherTest)) items.Add(Item(LauncherText.Get("工具百宝箱"), Sub.OtherTest, GlassSidebarIcons.Toolbox));
+        items.Add(new GlassSidebarItem { Label = LauncherText.Get("帮助与信息"), IsHeader = true });
+        if (FormMain.ShowMorePage(Sub.OtherHelp)) items.Add(Item(LauncherText.Get("帮助"), Sub.OtherHelp, GlassSidebarIcons.Help, refresh: true));
+        items.Add(Item(LauncherText.Get("日志"), Sub.OtherLogs, GlassSidebarIcons.Logs, refresh: true));
+        if (FormMain.ShowMorePage(Sub.OtherAbout)) items.Add(Item(LauncherText.Get("关于与鸣谢"), Sub.OtherAbout, GlassSidebarIcons.About));
         return items;
 
         GlassSidebarItem Item(string title, Sub sub, string icon, bool refresh = false) => new() {
             Label = title, IconData = icon, IsSelected = sub == _owner.GlassMoreSubPage,
             Invoked = () => _owner.PageChange(Page.Other, sub),
-            Actions = refresh ? [new GlassSidebarAction { ToolTip = "刷新", IconData = ModBase.Logo.IconButtonRefresh,
+            Actions = refresh ? [new GlassSidebarAction { ToolTip = LauncherText.Get("刷新"), IconData = ModBase.Logo.IconButtonRefresh,
                     Invoked = sub == Sub.OtherLogs ? () => _logs?.Reload() : ReloadHelp }]
                 : Array.Empty<GlassSidebarAction>()
         };

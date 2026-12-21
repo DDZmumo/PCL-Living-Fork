@@ -90,14 +90,14 @@ public partial class PageSetupPersonal : GlassWorkspacePage {
             var instance = Target;
             Visibility detail = IsInstanceContext ? Visibility.Visible : Visibility.Collapsed;
             CheckEnabled.Visibility = IsInstanceContext ? Visibility.Collapsed : Visibility.Visible;
-            LabInstanceCaption.Text = IsInstanceContext ? "当前游戏版本" : "当前选择的版本";
+            LabInstanceCaption.Text = IsInstanceContext ? LauncherText.Get("当前游戏版本") : LauncherText.Get("当前选择的版本");
             LabImportedInstanceCaption.Visibility = IsInstanceContext ? Visibility.Collapsed : Visibility.Visible;
             LabImportedInstance.Visibility = LabImportedInstanceCaption.Visibility;
             LabPolicyCaption.Visibility = detail; ComboPolicy.Visibility = detail;
             BtnApply.Visibility = detail; BtnRefresh.Visibility = Visibility.Visible;
             BtnSaveGlobal.Visibility = IsInstanceContext ? Visibility.Collapsed : Visibility.Visible;
             CardSearch.Visibility = Visibility.Visible; PanGroups.Visibility = Visibility.Visible; LabEditScope.Visibility = Visibility.Visible;
-            LabSearchTitle.Text = IsInstanceContext ? "本版本设置与全局设置对照" : "当前版本与全局设置对照";
+            LabSearchTitle.Text = IsInstanceContext ? LauncherText.Get("本版本设置与全局设置对照") : LauncherText.Get("当前版本与全局设置对照");
             BtnImport.Visibility = IsInstanceContext ? Visibility.Collapsed : Visibility.Visible;
             PanGroups.IsEnabled = true;
             LabInstance.Text = instance?.Name ?? "尚未选择游戏版本";
@@ -106,8 +106,8 @@ public partial class PageSetupPersonal : GlassWorkspacePage {
             CheckEnabled.IsChecked = PageSetting<bool>("LaunchPersonalOptionsSync");
             ComboPolicy.IsEnabled = instance is not null && !ModMinecraft.McInstanceLock.IsLocked(instance);
             ComboPolicy.SelectedIndex = Target is null ? -1 : Settings.Get<int>("VersionPersonalOptionsSync", Instance: Target);
-            LabEditScope.Text = !IsInstanceContext ? "右侧编辑共用方案，保存后供参与同步的版本在启动时使用。"
-                : ComboPolicy.SelectedIndex == 1 ? "本实例保留独立设置。回写或同步后将重新跟随全局。" : "游戏中修改已同步项目后，本实例会自动切换为独立设置。";
+            LabEditScope.Text = !IsInstanceContext ? LauncherText.Get("右侧编辑共用方案，保存后供参与同步的版本在启动时使用。")
+                : ComboPolicy.SelectedIndex == 1 ? LauncherText.Get("本实例保留独立设置。回写或同步后将重新跟随全局。") : LauncherText.Get("游戏中修改已同步项目后，本实例会自动切换为独立设置。");
             CurrentPreview = Target is null ? null : PersonalGameSettings.Preview(Target);
             JObject profile = PersonalGameSettings.Management.Profile();
             globalValues = (JObject)(profile["values"] as JObject)?.DeepClone() ?? new JObject();
@@ -115,8 +115,8 @@ public partial class PageSetupPersonal : GlassWorkspacePage {
             OverlayDraft();
             bool custom = (string)profile["sourceKind"] == "custom";
             importedSourceName = !IsInstanceContext && stagedValues.Count > 0 ? "自定义（未保存）" : custom ? "自定义" : (string)(profile["importSource"] as JObject)?["name"];
-            LabImportedInstance.Text = string.IsNullOrWhiteSpace(importedSourceName) ? "来源未记录，请重新导入" : importedSourceName;
-            LabImportedInstance.ToolTip = custom || (!IsInstanceContext && stagedValues.Count > 0) ? "手动编辑的全局方案。" : (string)(profile["importSource"] as JObject)?["versionPath"];
+            LabImportedInstance.Text = string.IsNullOrWhiteSpace(importedSourceName) ? LauncherText.Get("来源未记录，请重新导入") : importedSourceName;
+            LabImportedInstance.ToolTip = custom || (!IsInstanceContext && stagedValues.Count > 0) ? LauncherText.Get("手动编辑的全局方案。") : (string)(profile["importSource"] as JObject)?["versionPath"];
             HashSet<string> excluded = PageExcluded();
             int selected = PersonalOptionsCatalog.Items.Count(item => PageSetting<bool>(item.Setting) && !excluded.Contains(item.Key));
             int saved = PersonalOptionsCatalog.Items.Count(item => PageSetting<bool>(item.Setting) && !excluded.Contains(item.Key) && CurrentPreview?.Saved[item.Key] is not null);
@@ -135,11 +135,11 @@ public partial class PageSetupPersonal : GlassWorkspacePage {
                 : CurrentPreview.Changed.Count == 0 ? "此版本的所选设置已与个人方案一致。"
                 : $"下次启动将应用 {CurrentPreview.Changed.Count} 项全局设置。";
             LabStatus.Text = state;
-            if (!IsInstanceContext) LabStatus.Text = !PersonalGameSettings.HasProfile() ? "尚未建立全局设置，请从已运行过的版本导入。"
-                : CheckEnabled.IsChecked == true ? "个人同步已开启，各版本将在启动前应用共用设置。" : "全局设置已保存，个人同步当前已关闭。";
+            if (!IsInstanceContext) LabStatus.Text = !PersonalGameSettings.HasProfile() ? LauncherText.Get("尚未建立全局设置，请从已运行过的版本导入。")
+                : CheckEnabled.IsChecked == true ? LauncherText.Get("个人同步已开启，各版本将在启动前应用共用设置。") : LauncherText.Get("全局设置已保存，个人同步当前已关闭。");
             if (HasDraft) LabStatus.Text = IsInstanceContext
-                ? ComboPolicy.SelectedIndex == 0 ? "有未保存修改。请选择不同步后保存，或放弃修改。" : "此版本有未保存修改，请点击“保存此版本个人设置”。"
-                : "全局设置有未保存修改，请点击“保存全局设置”。";
+                ? ComboPolicy.SelectedIndex == 0 ? LauncherText.Get("有未保存修改。请选择不同步后保存，或放弃修改。") : LauncherText.Get("此版本有未保存修改，请点击“保存此版本个人设置”。")
+                : LauncherText.Get("全局设置有未保存修改，请点击“保存全局设置”。");
             string updated = (string)profile["updatedUtc"];
             LabSummary.Text = IsInstanceContext
                 ? $"已选 {selected} 项 · 方案有值 {saved} 项 · 本版本可用 {applicable} 项"
@@ -153,7 +153,7 @@ public partial class PageSetupPersonal : GlassWorkspacePage {
             BtnImport.IsEnabled = idle && CurrentPreview?.HasFile == true && CurrentPreview.Current.Properties().Any(value => PersonalOptionsCatalog.Contains(value.Name));
             BtnSaveGlobal.IsEnabled = !IsInstanceContext && HasDraft && !ModWatcher.HasRunningMinecraft;
             BtnApply.IsEnabled = CanEditLocal && stagedValues.Count > 0;
-            BtnRefresh.Content = HasDraft ? "放弃修改" : "刷新";
+            BtnRefresh.Content = HasDraft ? LauncherText.Get("放弃修改") : LauncherText.Get("刷新");
             BtnRefresh.IsEnabled = true;
             if (IsInstanceContext) { BuildGroups(excluded); CardConflicts.Visibility = Visibility.Collapsed; }
             else { BuildGlobalPreview(globalValues, excluded); BuildConflicts(profile["conflicts"] as JObject); }
@@ -193,7 +193,7 @@ public partial class PageSetupPersonal : GlassWorkspacePage {
             if (visible.Count == 0) continue;
             var panel = new StackPanel { Margin = new Thickness(0, 6, 0, 0) };
             bool Selected(PersonalOptionDefinition item) => PageSetting<bool>(item.Setting) && !excluded.Contains(item.Key);
-            var category = new TextBlock { Text = group.All(Selected) ? "全局已启用" : "按全局选择同步",
+            var category = new TextBlock { Text = group.All(Selected) ? LauncherText.Get("全局已启用") : LauncherText.Get("按全局选择同步"),
                 HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
                 Margin = new Thickness(12, 0, 0, 0), Tag = "sync-state:" + group.Key };
             category.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationSecondary");
@@ -226,7 +226,7 @@ public partial class PageSetupPersonal : GlassWorkspacePage {
             if (items.Length == 0) continue;
             var panel = new StackPanel { Margin = new Thickness(0, 6, 0, 0) };
             bool Selected(PersonalOptionDefinition item) => PageSetting<bool>(item.Setting) && !excluded.Contains(item.Key);
-            var categoryToggle = new CheckBox { Style = Theme.Style("GlassPresentationCheckBox"), Content = "同步此分类", IsChecked = group.All(Selected), Height = 22,
+            var categoryToggle = new CheckBox { Style = Theme.Style("GlassPresentationCheckBox"), Content = LauncherText.Get("同步此分类"), IsChecked = group.All(Selected), Height = 22,
                 HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
                 Margin = new Thickness(12, 0, 0, 0), Tag = "sync-category:" + group.Key };
             void CategoryChanged(object sender, RoutedEventArgs args) {
@@ -301,8 +301,8 @@ public partial class PageSetupPersonal : GlassWorkspacePage {
             PanConflicts.Children.Add(label);
             var actions = new WrapPanel { Margin = new Thickness(0, 0, 0, 15) };
             foreach (bool game in new[] { false, true }) {
-                var button = new Button { Style = Theme.Style("GlassPresentationButton"), Content = game ? "采用游戏修改" : "保留个人方案", Height = 30, Padding = new Thickness(12, 0, 12, 0), Margin = new Thickness(0, 0, 12, 0), IsEnabled = !ModWatcher.HasRunningMinecraft };
-                button.ToolTip = "选择后点击“保存全局设置”才会生效。";
+                var button = new Button { Style = Theme.Style("GlassPresentationButton"), Content = game ? LauncherText.Get("采用游戏修改") : LauncherText.Get("保留个人方案"), Height = 30, Padding = new Thickness(12, 0, 12, 0), Margin = new Thickness(0, 0, 12, 0), IsEnabled = !ModWatcher.HasRunningMinecraft };
+                button.ToolTip = LauncherText.Get("选择后点击“保存全局设置”才会生效。");
                 button.Click += (_, _) => Execute(() => StageConflict(entry.Name, game, expected));
                 actions.Children.Add(button);
             }
@@ -315,7 +315,7 @@ public partial class PageSetupPersonal : GlassWorkspacePage {
         var instance = Target;
         if (instance is null) throw new InvalidOperationException("请先在主界面选择一个已运行过的游戏版本。");
         if (!Confirm($"从 {instance.Name} 导入基础设置到全局方案，并开启个人同步？\r\n其他版本将在下次启动时应用它们已有的对应项目。" +
-            (HasDraft ? "\r\n继续导入会替换尚未保存的修改。" : ""), "导入全局基础设置")) { RefreshPage(); return; }
+            (HasDraft ? "\r\n继续导入会替换尚未保存的修改。" : ""), LauncherText.Get("导入全局基础设置"))) { RefreshPage(); return; }
         if (!ReferenceEquals(instance, Target)) { RefreshPage(); throw new InvalidOperationException("当前选择的游戏版本已变化，请重新操作。"); }
         PersonalGameSettings.ImportGlobalFrom(instance);
         Settings.Set("LaunchPersonalOptionsSync", true);
@@ -328,7 +328,7 @@ public partial class PageSetupPersonal : GlassWorkspacePage {
         var preview = CurrentPreview;
         if (!IsInstanceContext || instance is null || preview is null || HasDraft || ComboPolicy.SelectedIndex != 1)
             throw new InvalidOperationException("请先保存或放弃未保存的修改，再同步。");
-        string title = writeBack ? "回写到全局" : "从全局同步";
+        string title = writeBack ? LauncherText.Get("回写到全局") : LauncherText.Get("从全局同步");
         if (!ReferenceEquals(LabInstance.Tag, instance)) throw new InvalidOperationException("实例已切换，请重新操作。");
         PersonalGameSettings.ResumeSync(instance, preview, writeBack);
         RefreshPage();

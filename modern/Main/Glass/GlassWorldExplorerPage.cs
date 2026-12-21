@@ -38,7 +38,7 @@ internal partial class GlassWorldExplorerPage : Grid, IDisposable
     readonly Action<WorldSeedRequest>? explore;
     readonly CancellationTokenSource lifetime = new();
     readonly WorldPinStore pinStore = new();
-    readonly CheckBox overlay = GlassDialogControls.Check("叠加未探索种子", false);
+    readonly CheckBox overlay = GlassDialogControls.Check(LauncherText.Get("叠加未探索种子"), false);
     readonly List<WorldFeaturePin> found = [];
     readonly Button spawnButton;
     Button? exploreButton;
@@ -77,8 +77,8 @@ internal partial class GlassWorldExplorerPage : Grid, IDisposable
         title = Label(entry?.Name ?? "种子探索器", classic ? 15 : 18);
         title.MaxWidth = 175;
         title.FontWeight = FontWeights.SemiBold;
-        probe = Label("移动鼠标查看方块和群系", 12);
-        status = Label("正在读取…", 12);
+        probe = Label(LauncherText.Get("移动鼠标查看方块和群系"), 12);
+        status = Label(LauncherText.Get("正在读取…"), 12);
         sourceNote = Label("", 12);
         if (close != null) Add(header, Icon("M15,4 L7,12 L15,20", "返回存档列表", close));
         Add(header, title);
@@ -103,7 +103,7 @@ internal partial class GlassWorldExplorerPage : Grid, IDisposable
             };
             seed.MaxLength = 256;
             seed.Text = request?.Seed.ToString() ?? "0";
-            AutomationProperties.SetName(seed, "世界种子");
+            AutomationProperties.SetName(seed, LauncherText.Get("世界种子"));
             seed.ToolTip = "数字或文本种子，按 Enter 生成";
             seed.KeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; Generate(); } };
             Add(header, seed);
@@ -124,7 +124,7 @@ internal partial class GlassWorldExplorerPage : Grid, IDisposable
             Add(header, overlay);
             exploreButton = Command("种子探索器", Explore);
             exploreButton.IsEnabled = false;
-            exploreButton.ToolTip = "用此种子打开探索器";
+            exploreButton.ToolTip = LauncherText.Get("用此种子打开探索器");
             Add(header, exploreButton);
             Add(header, Icon("M20,4 V10 H14 M19.5,10 A7,7 0 1 0 20,15", "刷新存档", () => ReadSave(true)));
         }
@@ -241,7 +241,7 @@ internal partial class GlassWorldExplorerPage : Grid, IDisposable
         var typed = seed.Text.Trim();
         if (typed.Length == 0) seed.Text = typed = Random.Shared.NextInt64().ToString();
         var generator = new SeedWorldSource(SeedWorldSource.ParseSeed(typed), SeedWorldSource.ResolveVersion(selected));
-        status.Text = "正在计算出生点…";
+        status.Text = LauncherText.Get("正在计算出生点…");
         try
         {
             bool fromSave = request != null && generator.Seed == request.Seed && selected == request.Version;

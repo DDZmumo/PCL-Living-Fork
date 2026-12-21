@@ -1,4 +1,5 @@
 using System;
+using PCLCS;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -55,7 +56,7 @@ public sealed class MainMessageRuntime<TMessage, TKind, TValidation>
         Action? button1Action = null, Action? button2Action = null, Action? button3Action = null) {
         caption ??= ""; title ??= "提示"; button1 ??= "确定"; button2 ??= ""; button3 ??= "";
         TMessage converter = host.Create();
-        converter.Type = host.Text; converter.Button1 = button1; converter.Button2 = button2; converter.Button3 = button3;
+        converter.Type = host.Text; converter.Button1 = LauncherText.DialogLabel(button1); converter.Button2 = LauncherText.DialogLabel(button2); converter.Button3 = LauncherText.DialogLabel(button3);
         converter.Text = caption; converter.IsWarn = isWarn; converter.Title = title;
         converter.HighLight = highLight; converter.ForceWait = true;
         converter.Button1Action = button1Action; converter.Button2Action = button2Action; converter.Button3Action = button3Action;
@@ -65,14 +66,14 @@ public sealed class MainMessageRuntime<TMessage, TKind, TValidation>
                 if (button2.Length > 0) {
                     MsgBoxResult result = Interaction.MsgBox(caption,
                         (button3.Length > 0 ? MsgBoxStyle.YesNoCancel : MsgBoxStyle.YesNo) +
-                        (isWarn ? (int)MsgBoxStyle.Critical : (int)MsgBoxStyle.Question), title);
+                        (isWarn ? (int)MsgBoxStyle.Critical : (int)MsgBoxStyle.Question), LauncherText.DialogLabel(title));
                     switch (result) {
                         case MsgBoxResult.Yes: converter.Result = 1; break;
                         case MsgBoxResult.No: converter.Result = 2; break;
                         case MsgBoxResult.Cancel: converter.Result = 3; break;
                     }
                 } else {
-                    Interaction.MsgBox(caption, MsgBoxStyle.OkOnly + (isWarn ? (int)MsgBoxStyle.Critical : (int)MsgBoxStyle.Question), title);
+                    Interaction.MsgBox(caption, MsgBoxStyle.OkOnly + (isWarn ? (int)MsgBoxStyle.Critical : (int)MsgBoxStyle.Question), LauncherText.DialogLabel(title));
                     converter.Result = 1;
                 }
                 Logger.Warn($"主窗体加载完成前出现意料外的等待弹窗：{button1},{button2},{button3}");
@@ -97,7 +98,7 @@ public sealed class MainMessageRuntime<TMessage, TKind, TValidation>
         TMessage converter = host.Create();
         converter.Text = text ?? ""; converter.HintText = hintText ?? ""; converter.Type = host.Input;
         converter.ValidateRules = validateRules ?? new Collection<TValidation>();
-        converter.Button1 = button1; converter.Button2 = button2; converter.Content = defaultInput;
+        converter.Button1 = LauncherText.DialogLabel(button1); converter.Button2 = LauncherText.DialogLabel(button2); converter.Content = defaultInput;
         converter.IsWarn = isWarn; converter.Title = title;
         host.Queue().Enqueue(converter); host.RequestTick?.Invoke();
         Wait(converter);
@@ -108,7 +109,7 @@ public sealed class MainMessageRuntime<TMessage, TKind, TValidation>
     // The actual IEnumerable<IMyRadio> reference is stored as Content without enumerating/copying it.
     public int? Select(object? selections, string? title = "提示", string? button1 = "确定", string? button2 = "", bool isWarn = false) {
         TMessage converter = host.Create();
-        converter.Type = host.Select; converter.Button1 = button1; converter.Button2 = button2;
+        converter.Type = host.Select; converter.Button1 = LauncherText.DialogLabel(button1); converter.Button2 = LauncherText.DialogLabel(button2);
         converter.Content = selections; converter.IsWarn = isWarn; converter.Title = title;
         host.Queue().Enqueue(converter); host.RequestTick?.Invoke();
         Wait(converter);
@@ -137,7 +138,7 @@ public sealed class MainMessageRuntime<TMessage, TKind, TValidation>
         if (host.Panel() is null) return Show(caption, title, confirmText, cancelText, thirdText, isWarn);
         TMessage converter = host.Create();
         converter.Type = host.Text; converter.Text = caption; converter.Title = title;
-        converter.Button1 = confirmText; converter.Button2 = cancelText; converter.Button3 = thirdText;
+        converter.Button1 = LauncherText.DialogLabel(confirmText); converter.Button2 = LauncherText.DialogLabel(cancelText); converter.Button3 = LauncherText.DialogLabel(thirdText);
         converter.IsWarn = isWarn; converter.WarningButton = warningButton; converter.ForceWait = true; converter.ContentFactory = factory;
         host.Queue().Enqueue(converter); host.RequestTick?.Invoke();
         try {

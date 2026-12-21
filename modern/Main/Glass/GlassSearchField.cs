@@ -77,11 +77,11 @@ internal sealed class GlassSearchField : Grid
         var clear = GlassControls.Close("清空搜索", ClearWidth, 11);
         var buttonStyle = (Style)resources["GlassPresentationIconButton"];
         var submit = new Button {
-            Content = "搜索", Style = buttonStyle, Width = SearchWidth, Height = ClearWidth, FontSize = 13,
+            Content = LauncherText.Get("搜索"), Style = buttonStyle, Width = SearchWidth, Height = ClearWidth, FontSize = 13,
             Visibility = live ? Visibility.Collapsed : Visibility.Visible,
-            ToolTip = "搜索（Enter）"
+            ToolTip = LauncherText.Get("搜索（Enter）")
         };
-        AutomationProperties.SetName(submit, "搜索");
+        AutomationProperties.SetName(submit, LauncherText.Get("搜索"));
 
         void UpdateClear() => clear.Visibility = input.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         UpdateClear();

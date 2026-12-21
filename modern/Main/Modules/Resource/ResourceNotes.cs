@@ -37,7 +37,7 @@ internal static class ResourceNotes
         if (!TryIdentity(project, out var identity)) return false;
         if (Store.TrySet(identity, text, out var error)) return true;
         Logger.Warn(error!, "保存资源备注失败，已保留原备注文件", LogBehavior.None);
-        ModMain.Hint("备注保存失败：" + error!.Message, ModMain.HintType.Red, false);
+        ModMain.Hint(LauncherText.Format("备注保存失败：{0}", error!.Message), ModMain.HintType.Red, false);
         return false;
     }
 

@@ -79,7 +79,7 @@ public partial class PageSetupPersonal {
         if (raw is null) { AddEditorText(row, text, column); return; }
         if (PersonalOptionsCatalog.IsToggle(definition.Key)) {
             if (!bool.TryParse(raw, out bool value)) { AddEditorText(row, text, column); return; }
-            var toggle = new MyCheckBox { Text = "启用", Checked = value, IsEnabled = false, IsHitTestVisible = false,
+            var toggle = new MyCheckBox { Text = LauncherText.Get("启用"), Checked = value, IsEnabled = false, IsHitTestVisible = false,
                 Focusable = false, Height = 24, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0), Tag = tagPrefix + definition.Key };
             Grid.SetColumn(toggle, column); row.Children.Add(toggle); return;
         }
@@ -132,9 +132,9 @@ public partial class PageSetupPersonal {
         }
         if (PersonalOptionsCatalog.IsToggle(key)) {
             bool valid = bool.TryParse(saved ?? current, out bool on);
-            var toggle = new MyCheckBox { Text = saved is not null && !valid ? "重新设置" : "启用", Checked = on, IsEnabled = enabled, Height = 24,
+            var toggle = new MyCheckBox { Text = saved is not null && !valid ? LauncherText.Get("重新设置") : LauncherText.Get("启用"), Checked = on, IsEnabled = enabled, Height = 24,
                 Tag = valuePrefix + key, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0),
-                ToolTip = "点击保存后生效。" };
+                ToolTip = LauncherText.Get("点击保存后生效。") };
             toggle.Change += (_, user) => { if (user && !refreshing) SaveSchemeValue(key, toggle.Checked ? "true" : "false", saved); };
             return toggle;
         }
@@ -147,9 +147,9 @@ public partial class PageSetupPersonal {
         panel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, SharedSizeGroup = "SyncValue" });
         var slider = new MySlider { MaxValue = PersonalOptionsCatalog.SliderMaximum(key), Value = initial, ValueByKey = 1,
             IsEnabled = enabled, Tag = valuePrefix + key, VerticalAlignment = VerticalAlignment.Center,
-            ToolTip = "调整后点击保存才会生效。" };
+            ToolTip = LauncherText.Get("调整后点击保存才会生效。") };
         slider.GetHintText = new Func<int, string>(value => PersonalOptionsCatalog.SliderText(key, value));
-        var valueLabel = new TextBlock { Text = invalid ? "无效值" : saved is null ? "未保存" : PersonalOptionsCatalog.SliderText(key, initial),
+        var valueLabel = new TextBlock { Text = invalid ? LauncherText.Get("无效值") : saved is null ? LauncherText.Get("未保存") : PersonalOptionsCatalog.SliderText(key, initial),
             VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(8, 0, 0, 0) };
         valueLabel.SetResourceReference(TextBlock.ForegroundProperty, "ColorBrushGray2");
         Grid.SetColumn(valueLabel, 1); panel.Children.Add(slider); panel.Children.Add(valueLabel);
@@ -191,7 +191,7 @@ public partial class PageSetupPersonal {
         if (!profileKeyButtons.TryGetValue(key, out var button) || !button.Element.IsEnabled) return;
         CancelProfileCapture();
         captureKey = key; captureExpected = (string)EditorValues[key]; captureOwner = Target;
-        button.Text = "请按键…"; button.State = KeybindingPageButtonState.Capturing;
+        button.Text = LauncherText.Get("请按键…"); button.State = KeybindingPageButtonState.Capturing;
         LabCapture.Text = PersonalOptionsCatalog.Title(key) + "：按下新按键，Esc 取消";
         LocalResourceUi.RefreshSelectionBar(CardCapture, TransCapture, 1, ref captureBarCount, "Personal key capture", IsLoaded && ModAnimation.AniControlEnabled == 0);
     }
@@ -227,7 +227,7 @@ public partial class PageSetupPersonal {
     }
     private void CancelProfileCapture() {
         if (captureKey is not null && profileKeyButtons.TryGetValue(captureKey, out var button)) {
-            button.Text = captureExpected is null ? "设置按键" : InstanceKeybindingView.DisplayKey(captureExpected);
+            button.Text = captureExpected is null ? LauncherText.Get("设置按键") : InstanceKeybindingView.DisplayKey(captureExpected);
             button.State = button.Element.Tag is InstanceKeybindingData entry && entry.SharedCount > 1 ? KeybindingPageButtonState.Conflict : KeybindingPageButtonState.Normal;
         }
         captureKey = null; captureExpected = null; captureOwner = null;

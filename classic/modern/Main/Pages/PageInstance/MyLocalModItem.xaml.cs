@@ -54,7 +54,7 @@ namespace PCL
                 FavoriteButton = new Func<FrameworkElement>(() => this.BtnFavorite),
                 SetFavorite = new Action<bool>(Value => {
                     this.BtnFavorite.Logo = Value ? ModBase.Logo.IconButtonLikeFill : ModBase.Logo.IconButtonLikeLine;
-                    this.BtnFavorite.ToolTip = Value ? "已收藏，点击取消收藏" : ResourceEntry is null ? "收藏此模组" : "收藏此资源";
+                    this.BtnFavorite.ToolTip = Value ? LauncherText.Get("已收藏，点击取消收藏") : ResourceEntry is null ? LauncherText.Get("收藏此模组") : LauncherText.Get("收藏此资源");
                     System.Windows.Automation.AutomationProperties.SetName(this.BtnFavorite, this.BtnFavorite.ToolTip.ToString());
                     this.BtnFavorite.IsEnabled = !ResourceFavorites.IsBusy(FavoriteProject);
                 }),

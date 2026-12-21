@@ -57,14 +57,14 @@ public partial class PageInstancePackUpdate : IRefreshable {
         var owner = displayed;
         record = null; catalog.Clear(); catalogError = null; catalogLoading = false; RenderVersions();
         BtnOnline.IsEnabled = BtnLocal.IsEnabled = BtnBackups.IsEnabled = false;
-        if (owner is null) { LabVersion.Text = "未选择版本"; return; }
+        if (owner is null) { LabVersion.Text = LauncherText.Get("未选择版本"); return; }
         var state = PCLCS.InstanceSidebarContext.Observe(owner.PathVersion,
             owner.Config.ContextStamp.Kind == PCLCS.MmcConfigurationContextKind.Managed);
         if (state.IsMmcFamily) {
             CaptureMmcOwner(owner, state.InstanceId);
             mmcRefreshCompletion = RefreshMmcAsync(current); await mmcRefreshCompletion; return;
         }
-        LabName.Text = owner.Name; LabVersion.Text = "正在读取…"; LabSource.Text = "";
+        LabName.Text = owner.Name; LabVersion.Text = LauncherText.Get("正在读取…"); LabSource.Text = "";
         try {
             string logo = owner.Logo;
             if (!string.IsNullOrWhiteSpace(logo) && !Path.IsPathRooted(logo) && !Uri.TryCreate(logo, UriKind.Absolute, out _))
@@ -98,7 +98,7 @@ public partial class PageInstancePackUpdate : IRefreshable {
             if (Dispatcher.HasShutdownStarted) return;
             try { await Dispatcher.InvokeAsync(() => {
             if (current != revision || !Current()) return;
-            if (!recordRead) LabVersion.Text = "记录读取失败";
+            if (!recordRead) LabVersion.Text = LauncherText.Get("记录读取失败");
             GlassDialogControls.UpdateNotice(HintState, (recordRead ? "页面加载失败：" : "") + error.Message, DialogTone.Warning);
             BtnBackups.IsEnabled = true;
             }); } catch (OperationCanceledException) { }
@@ -148,7 +148,7 @@ public partial class PageInstancePackUpdate : IRefreshable {
                 if (mmcCaptured) { ChooseMmcVersion(version, rowRevision); return; }
                 if (!Current()) return;
                 string info = "版本：" + title + "\r\nMinecraft：" + games + "\r\n发布类型：" + type;
-                if (!version.DownloadAvailable) { ModMain.MyMsgBox(info + "\r\n此版本没有可用的下载文件。", "整合包版本信息"); return; }
+                if (!version.DownloadAvailable) { ModMain.MyMsgBox(info + "\r\n此版本没有可用的下载文件。", LauncherText.Get("整合包版本信息")); return; }
                 if (ModMain.MyMsgBox(info + "\r\n\r\n下载后会先预览文件变更和检查模组组合。", "更新整合包", "下载并预览", "取消") == 1 && Current())
                     ModpackUpdateFlow.StartSelected(displayed, version.Id);
             };
@@ -157,8 +157,8 @@ public partial class PageInstancePackUpdate : IRefreshable {
         if (releaseType == 0 && localMatch)
             PanVersions.Children.Add(VersionRow(currentVersion ?? "当前版本", (mmcCaptured ? "MMC 原整合包记录" : "本地整合包记录") + " · 发布类型未记录", true));
         string channel = releaseType switch { 1 => "正式版", 2 => "测试版", 3 => "早期测试版", _ => "全部版本" };
-        LabListStatus.Text = mmcCaptured ? MmcListStatus(channel) : catalogLoading ? "正在读取发布平台的版本列表…" : catalogError is not null ? "读取失败：" + catalogError :
-            record?["source"] is null ? "没有在线来源记录，可从文件更新。" : "已获取 " + catalog.Count + " 个版本，" + channel + "显示 " + PanVersions.Children.Count + " 个；点击版本查看并选择更新。";
+        LabListStatus.Text = mmcCaptured ? MmcListStatus(channel) : catalogLoading ? LauncherText.Get("正在读取发布平台的版本列表…") : catalogError is not null ? "读取失败：" + catalogError :
+            record?["source"] is null ? LauncherText.Get("没有在线来源记录，可从文件更新。") : "已获取 " + catalog.Count + " 个版本，" + channel + "显示 " + PanVersions.Children.Count + " 个；点击版本查看并选择更新。";
         if (!catalogLoading && localRecord && releaseType != 0)
             LabListStatus.Text += " 当前版本仅有本地记录，发布类型未记录，可在“全部”中查看。";
         LabListEmpty.Visibility = !catalogLoading && catalogError is null && PanVersions.Children.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -168,7 +168,7 @@ public partial class PageInstancePackUpdate : IRefreshable {
         var label = Theme.Text(title);
         label.FontWeight = FontWeights.SemiBold;
         var badges = new WrapPanel { Margin = new Thickness(0, 3, 0, 0) };
-        if (current) badges.Children.Add(Badge("当前版本", current: true));
+        if (current) badges.Children.Add(Badge(LauncherText.Get("当前版本"), current: true));
         if (releaseType is not null) badges.Children.Add(Badge(releaseType, current: false));
         var fields = new StackPanel { Children = { label, Theme.Note(info, 12), badges } };
         var icon = new Image { Source = ImgPack.Source, Width = 34, Height = 34, Stretch = Stretch.Uniform,

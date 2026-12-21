@@ -156,7 +156,7 @@ internal sealed class ProjectTitlePanel : Panel
         foreach (string tag in tags) Children.Add(Badge(tag));
         _more = Badge("…");
         _more.ToolTip = string.Join(" · ", tags);
-        AutomationProperties.SetName(_more, "全部标签");
+        AutomationProperties.SetName(_more, LauncherText.Get("全部标签"));
         Children.Add(_more);
 
         Border Badge(string value)

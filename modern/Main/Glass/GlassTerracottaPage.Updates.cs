@@ -54,7 +54,7 @@ internal sealed partial class GlassTerracottaPage
 
             // ---------- Installed component ----------
             var component = new StackPanel();
-            component.Children.Add(owner.Section("陶瓦联机组件", "联机由陶瓦联机组件完成；启动器默认使用经过适配验证的版本。"));
+            component.Children.Add(owner.Section(LauncherText.Get("陶瓦联机组件"), "联机由陶瓦联机组件完成；启动器默认使用经过适配验证的版本。"));
             var versionRow = new StackPanel { Orientation = Orientation.Horizontal };
             _version = owner.PlainText(""); _version.FontSize = 28; _version.FontWeight = FontWeights.Bold; _version.VerticalAlignment = VerticalAlignment.Center;
             _version.SetResourceReference(TextBlock.FontFamilyProperty, "GlassPresentationDisplayFont");
@@ -68,10 +68,10 @@ internal sealed partial class GlassTerracottaPage
             (_workLoader, _workSpinner, _workCaption) = Loader(36);
             component.Children.Add(_workLoader);
             var componentActions = new WrapPanel { Margin = new Thickness(0, 16, 0, 0) };
-            _verify = owner.ActionButton("校验文件", () => _ = _page.VerifyComponentAsync());
-            _repair = owner.ActionButton("修复组件", () => _ = _page.RepairComponentAsync(), accent: true);
+            _verify = owner.ActionButton(LauncherText.Get("校验文件"), () => _ = _page.VerifyComponentAsync());
+            _repair = owner.ActionButton(LauncherText.Get("修复组件"), () => _ = _page.RepairComponentAsync(), accent: true);
             _bundled = owner.ActionButton("", () => _ = _page.UseBundledAsync());
-            Button back = owner.ActionButton("返回联机大厅", () => _page.ShowSection(TerracottaLobbyController.LobbySection.Lobby));
+            Button back = owner.ActionButton(LauncherText.Get("返回联机大厅"), () => _page.ShowSection(TerracottaLobbyController.LobbySection.Lobby));
             foreach (Button button in new[] { _repair, _verify, _bundled, back }) { button.Margin = new Thickness(0, 0, 8, 8); componentActions.Children.Add(button); }
             component.Children.Add(componentActions);
             Content.Children.Add(GlassPageResources.FormPlate(component));
@@ -81,9 +81,9 @@ internal sealed partial class GlassTerracottaPage
             var header = new Grid();
             header.ColumnDefinitions.Add(new ColumnDefinition());
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            StackPanel title = owner.Section("上游更新", "查询陶瓦联机在 GitHub 上的最新发布。");
+            StackPanel title = owner.Section(LauncherText.Get("上游更新"), "查询陶瓦联机在 GitHub 上的最新发布。");
             header.Children.Add(title);
-            _check = owner.ActionButton("检查更新", () => _ = _page.CheckUpdatesAsync(), accent: true);
+            _check = owner.ActionButton(LauncherText.Get("检查更新"), () => _ = _page.CheckUpdatesAsync(), accent: true);
             _check.VerticalAlignment = VerticalAlignment.Top;
             Grid.SetColumn(_check, 1); header.Children.Add(_check);
             upstream.Children.Add(header);
@@ -108,8 +108,8 @@ internal sealed partial class GlassTerracottaPage
             _unavailable.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationDangerText");
             _newer.Children.Add(_unavailable);
             var upstreamActions = new WrapPanel { Margin = new Thickness(0, 14, 0, 0) };
-            _install = owner.ActionButton("安装并使用", () => _ = _page.InstallUpstreamAsync(), accent: true);
-            _releasePage = owner.ActionButton("查看发布页", () => { if (_page.Upstream is { } release) ModBase.OpenWebsite(release.Page); });
+            _install = owner.ActionButton(LauncherText.Get("安装并使用"), () => _ = _page.InstallUpstreamAsync(), accent: true);
+            _releasePage = owner.ActionButton(LauncherText.Get("查看发布页"), () => { if (_page.Upstream is { } release) ModBase.OpenWebsite(release.Page); });
             foreach (Button button in new[] { _install, _releasePage }) { button.Margin = new Thickness(0, 0, 8, 0); upstreamActions.Children.Add(button); }
             _newer.Children.Add(upstreamActions);
             _result.Children.Add(_newer);
@@ -152,7 +152,7 @@ internal sealed partial class GlassTerracottaPage
 
             // ---------- Installed component ----------
             _version.Text = "v" + selected.Version;
-            _origin.Text = selected.IsBundled ? "启动器适配版本" : "手动安装的版本";
+            _origin.Text = selected.IsBundled ? LauncherText.Get("启动器适配版本") : LauncherText.Get("手动安装的版本");
             _origin.SetResourceReference(TextBlock.ForegroundProperty, selected.IsBundled ? "GlassPresentationAccent" : "GlassPresentationCautionText");
             TerracottaHealth? health = page.Health;
             _health.Text = health switch
@@ -170,10 +170,10 @@ internal sealed partial class GlassTerracottaPage
             });
             _workCaption.Text = page.ActivityLabel ?? "";
             ShowLoader(_workLoader, _workSpinner, working);
-            _repair.Content = health == TerracottaHealth.Missing ? "下载组件" : "修复组件";
+            _repair.Content = health == TerracottaHealth.Missing ? LauncherText.Get("下载组件") : LauncherText.Get("修复组件");
             _repair.Visibility = Shown(health is TerracottaHealth.Damaged or TerracottaHealth.Missing);
             _repair.IsEnabled = canChange;
-            _repair.ToolTip = canChange ? null : "请先退出房间";
+            _repair.ToolTip = canChange ? null : LauncherText.Get("请先退出房间");
             _verify.IsEnabled = idle;
             _bundled.Content = $"改回 {TerracottaComponent.Version}";
             AutomationProperties.SetName(_bundled, $"改回 {TerracottaComponent.Version}");
@@ -183,14 +183,14 @@ internal sealed partial class GlassTerracottaPage
             // ---------- Upstream ----------
             ShowLoader(_checkLoader, _checkSpinner, checking);
             _check.IsEnabled = idle;
-            _check.Content = page.Upstream is null ? "检查更新" : "重新检查";
+            _check.Content = page.Upstream is null ? LauncherText.Get("检查更新") : LauncherText.Get("重新检查");
             TerracottaUpstream? upstream = page.Upstream;
             _result.Visibility = Shown(upstream is not null && !checking);
             if (upstream is not null)
             {
                 bool newer = upstream.IsNewerThan(selected.Version);
                 string date = upstream.Published is { } published ? " · 发布于 " + published.LocalDateTime.ToString("yyyy-MM-dd") : "";
-                _resultTitle.Text = newer ? $"发现新版本 v{upstream.Version}" : selected.Version == upstream.Version ? "已在使用最新版本" : "当前版本不低于上游最新版";
+                _resultTitle.Text = newer ? $"发现新版本 v{upstream.Version}" : selected.Version == upstream.Version ? LauncherText.Get("已在使用最新版本") : "当前版本不低于上游最新版";
                 _resultTitle.SetResourceReference(TextBlock.ForegroundProperty, newer ? "GlassPresentationAccent" : "GlassPresentationText");
                 _resultMeta.Text = $"上游最新 v{upstream.Version}{date} · 当前使用 v{selected.Version}";
                 _newer.Visibility = Shown(newer);
@@ -204,7 +204,7 @@ internal sealed partial class GlassTerracottaPage
                 _unavailable.Visibility = Shown(upstream.Unavailable is not null);
                 _install.Visibility = Shown(upstream.Package is not null);
                 _install.IsEnabled = canChange;
-                _install.ToolTip = canChange ? null : "请先退出房间";
+                _install.ToolTip = canChange ? null : LauncherText.Get("请先退出房间");
             }
             _checkedAt.Text = page.CheckedAt is { } at ? "上次检查 · " + at.ToString("HH:mm") : "";
             _checkedAt.Visibility = Shown(page.CheckedAt is not null && !checking);

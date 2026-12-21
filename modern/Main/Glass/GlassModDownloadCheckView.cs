@@ -294,11 +294,11 @@ internal sealed class GlassModDownloadCheckView : Grid, IGlassDialogContent, IGl
         if (conflict is not null) rows.Children.Add(Notice(conflict, DialogTone.Error));
         if (unverified) rows.Children.Add(Notice(
             "部分 Mod 的声明要等下载后核对，确认有冲突的文件不会写入实例。", DialogTone.Information));
-        Section(rows, "将安装", [ModDownloadDependencies.Card(_project, _project.TranslatedName, VersionText(_version), "当前模组", Tone.Accent)]);
+        Section(rows, LauncherText.Get("将安装"), [ModDownloadDependencies.Card(_project, _project.TranslatedName, VersionText(_version), LauncherText.Get("当前模组"), Tone.Accent)]);
         if (plan is not null) {
-            Section(rows, "需要的前置", plan.Dependencies.Select(item => ModDownloadDependencies.Card(item.Project, item.Name,
+            Section(rows, LauncherText.Get("需要的前置"), plan.Dependencies.Select(item => ModDownloadDependencies.Card(item.Project, item.Name,
                 item.Failure ?? item.Version?.Display ?? item.Version?.FileName ?? "未找到兼容版本",
-                item.Failure is not null ? "需手动核对" : item.Installed ? "已安装" : "将安装",
+                item.Failure is not null ? LauncherText.Get("需手动核对") : item.Installed ? LauncherText.Get("已安装") : LauncherText.Get("将安装"),
                 item.Failure is not null ? Tone.Danger : item.Installed ? Tone.Neutral : Tone.Accent)));
             foreach (string problem in plan.Problems) rows.Children.Add(Notice(problem, DialogTone.Warning));
         }
@@ -313,7 +313,7 @@ internal sealed class GlassModDownloadCheckView : Grid, IGlassDialogContent, IGl
         SetRow(scroll, 1);
         page.Children.Add(scroll);
         if (plan is not null) {
-            var prompt = GlassDialogControls.Check("以后下载时检查必需前置", Settings.Get<bool>("ToolDownloadModDependencies"));
+            var prompt = GlassDialogControls.Check(LauncherText.Get("以后下载时检查必需前置"), Settings.Get<bool>("ToolDownloadModDependencies"));
             prompt.Margin = new Thickness(0, 10, 0, 0);
             prompt.Click += (_, _) => Settings.Set("ToolDownloadModDependencies", prompt.IsChecked == true);
             SetRow(prompt, 2);

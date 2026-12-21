@@ -118,15 +118,15 @@ internal sealed partial class GlassTerracottaPage : ContentControl, IDisposable
         bool enabled = Controller.CanChooseFlow, lobby = Controller.Section == TerracottaLobbyController.LobbySection.Lobby;
         return [
             new() {
-                Label = "创建房间", IconData = "F0 M3,3 H21 V21 H3 Z M5,5 V19 H19 V5 Z M11,7 H13 V11 H17 V13 H13 V17 H11 V13 H7 V11 H11 Z",
+                Label = LauncherText.Get("创建房间"), IconData = "F0 M3,3 H21 V21 H3 Z M5,5 V19 H19 V5 Z M11,7 H13 V11 H17 V13 H13 V17 H11 V13 H7 V11 H11 Z",
                 IsEnabled = enabled, IsSelected = lobby && enabled && Controller.Flow == TerracottaLobbyController.LobbyFlow.Create, Invoked = () => Controller.ChooseFlow(TerracottaLobbyController.LobbyFlow.Create)
             },
             new() {
-                Label = "加入房间", IconData = "M11,3 H21 V21 H11 V19 H19 V5 H11 Z M2,11 H12 L8.5,7.5 L10,6 L16,12 L10,18 L8.5,16.5 L12,13 H2 Z",
+                Label = LauncherText.Get("加入房间"), IconData = "M11,3 H21 V21 H11 V19 H19 V5 H11 Z M2,11 H12 L8.5,7.5 L10,6 L16,12 L10,18 L8.5,16.5 L12,13 H2 Z",
                 IsEnabled = enabled, IsSelected = lobby && enabled && Controller.Flow == TerracottaLobbyController.LobbyFlow.Join, Invoked = () => Controller.ChooseFlow(TerracottaLobbyController.LobbyFlow.Join)
             },
             new() {
-                Label = "组件更新", IconData = "M11,3 H13 V13.2 L16.6,9.6 L18,11 L12,17 L6,11 L7.4,9.6 L11,13.2 Z M4,19 H20 V21 H4 Z",
+                Label = LauncherText.Get("组件更新"), IconData = "M11,3 H13 V13.2 L16.6,9.6 L18,11 L12,17 L6,11 L7.4,9.6 L11,13.2 Z M4,19 H20 V21 H4 Z",
                 IsEnabled = !_disposed, IsSelected = !lobby, Invoked = () => Controller.ShowSection(TerracottaLobbyController.LobbySection.Updates)
             }
         ];
@@ -269,7 +269,7 @@ internal sealed partial class GlassTerracottaPage : ContentControl, IDisposable
             _codeRow.ColumnDefinitions.Add(new ColumnDefinition());
             _codeRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             _codeBox = new TextBox { Style = owner.StyleOf("GlassPresentationTextBox"), Height = 44, FontSize = 15, MaxLength = 512 };
-            AutomationProperties.SetName(_codeBox, "房间码");
+            AutomationProperties.SetName(_codeBox, LauncherText.Get("房间码"));
             var placeholder = new TextBlock { Text = "粘贴房主分享的 U/ 开头房间码", Margin = new Thickness(15, 0, 15, 0), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false, FontSize = 14 };
             owner.TextStyle(placeholder); placeholder.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationSecondary");
             GlassPageResources.BindTextPlaceholder(_codeBox, placeholder);
@@ -338,10 +338,10 @@ internal sealed partial class GlassTerracottaPage : ContentControl, IDisposable
             // ---------- Footer ----------
             var attribution = owner.PlainText(TerracottaLobbyController.Attribution); attribution.FontSize = 12; attribution.HorizontalAlignment = HorizontalAlignment.Center;
             attribution.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationSecondary");
-            _uninstall = Link("卸载组件", () => _ = _page.RequestUninstallAsync());
+            _uninstall = Link(LauncherText.Get("卸载组件"), () => _ = _page.RequestUninstallAsync());
             _uninstallDot = Dot();
             var links = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 0),
-                Children = { Link("联机帮助", TerracottaLobbyController.OpenHelp), Dot(), Link("项目与许可", TerracottaLobbyController.OpenLicense), _uninstallDot, _uninstall } };
+                Children = { Link(LauncherText.Get("联机帮助"), TerracottaLobbyController.OpenHelp), Dot(), Link(LauncherText.Get("项目与许可"), TerracottaLobbyController.OpenLicense), _uninstallDot, _uninstall } };
             _stack.Children.Add(new StackPanel { Margin = new Thickness(0, 6, 0, 0), Children = { attribution, links } });
 
             // ---------- Motion ----------
@@ -435,9 +435,9 @@ internal sealed partial class GlassTerracottaPage : ContentControl, IDisposable
 
             // Share ticket.
             _ticket.Visibility = Visible(room && share is not null);
-            _shareLabel.Text = host ? "房间码" : "直连地址";
+            _shareLabel.Text = host ? LauncherText.Get("房间码") : LauncherText.Get("直连地址");
             _shareText.Text = share ?? "";
-            _copy.Content = DateTime.UtcNow - _copiedAt < TimeSpan.FromSeconds(1.6) ? "已复制" : "复制";
+            _copy.Content = DateTime.UtcNow - _copiedAt < TimeSpan.FromSeconds(1.6) ? LauncherText.Get("已复制") : LauncherText.Get("复制");
             _copy.IsEnabled = idle && share is not null;
 
             // Code field.
@@ -447,7 +447,7 @@ internal sealed partial class GlassTerracottaPage : ContentControl, IDisposable
 
             // Actions.
             _enable.Visibility = Visible(stage == TerracottaLobbyController.LobbyStage.Setup);
-            _enable.Content = cached ? "启用陶瓦联机" : "下载并启用";
+            _enable.Content = cached ? LauncherText.Get("启用陶瓦联机") : LauncherText.Get("下载并启用");
             _enable.IsEnabled = idle;
             _create.Visibility = Visible(createFlow);
             _create.IsEnabled = idle;

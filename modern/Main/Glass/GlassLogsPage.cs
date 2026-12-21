@@ -93,7 +93,7 @@ internal sealed class GlassLogsPage : ContentControl
         _stack.Children.Clear();
         if (read is not { } data)
         {
-            _stack.Children.Add(GlassPageResources.Card(_resources.Note("无法读取日志信息。", 13), GlassPageLayout.CardRole.Content));
+            _stack.Children.Add(GlassPageResources.Card(_resources.Note(LauncherText.Get("无法读取日志信息。"), 13), GlassPageLayout.CardRole.Content));
             return;
         }
         var cards = new FrameworkElement[] { GameCard(data.Game), LauncherCard(data.Launcher) };
@@ -123,7 +123,7 @@ internal sealed class GlassLogsPage : ContentControl
         head.ColumnDefinitions.Add(new ColumnDefinition());
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         head.Children.Add(OutcomeDisc(tone, glyph, filled, pulse: run.Outcome == GameRunOutcome.Running));
-        var eyebrow = _resources.Note("上一次游戏运行", 12);
+        var eyebrow = _resources.Note(LauncherText.Get("上一次游戏运行"), 12);
         var heading = _resources.Text(title);
         heading.FontSize = 20;
         heading.FontWeight = FontWeights.SemiBold;
@@ -271,7 +271,7 @@ internal sealed class GlassLogsPage : ContentControl
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         head.ColumnDefinitions.Add(new ColumnDefinition());
         head.Children.Add(Tile(DocumentGlyph));
-        var heading = _resources.Text("PCLLF 启动器日志");
+        var heading = _resources.Text(LauncherText.Get("PCLLF 启动器日志"));
         heading.FontSize = 16;
         heading.FontWeight = FontWeights.SemiBold;
         var summary = _resources.Note(info.Summary, 12.5);
@@ -434,7 +434,7 @@ internal sealed class GlassLogsPage : ContentControl
         _exporting = true;
         object label = button.Content;
         button.IsEnabled = false;
-        button.Content = "正在导出…";
+        button.Content = LauncherText.Get("正在导出…");
         status.Content = Status(Busy("正在收集并打包日志…"));
         LogExportResult result;
         try { result = await (game ? backend.ExportLastGameLogsAsync(path, CancellationToken.None) : backend.ExportLauncherLogsAsync(path, CancellationToken.None)); }

@@ -62,7 +62,7 @@ internal sealed class GlassInstanceSelectionPage : ContentControl, IDisposable
         root.RowDefinitions.Add(new RowDefinition());
         _toolbar.ColumnDefinitions.Add(new ColumnDefinition());
         _toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var search = new GlassSearchField(_query, "搜索实例、版本或加载器", ApplyFilter, frosted: true, live: true);
+        var search = new GlassSearchField(_query, LauncherText.Get("搜索实例、版本或加载器"), ApplyFilter, frosted: true, live: true);
         // Stretch the input to the same bounds as its frosted backing and view switch.
         _query.Height = double.NaN;
         _query.TextChanged += (_, _) => ApplyFilter();
@@ -82,7 +82,7 @@ internal sealed class GlassInstanceSelectionPage : ContentControl, IDisposable
         Grid.SetColumn(switcher, 1);
         _toolbar.Children.Add(switcher);
         root.Children.Add(_toolbar);
-        _noMatch = _resources.Note("没有匹配的实例", 14);
+        _noMatch = _resources.Note(LauncherText.Get("没有匹配的实例"), 14);
         _noMatch.HorizontalAlignment = HorizontalAlignment.Center;
         _noMatch.VerticalAlignment = VerticalAlignment.Center;
         _noMatch.Visibility = Visibility.Collapsed;
@@ -103,7 +103,7 @@ internal sealed class GlassInstanceSelectionPage : ContentControl, IDisposable
         _emptyText = _resources.Note("", 14);
         _emptyText.Margin = new Thickness(0, 8, 0, 12);
         _emptyText.MaxWidth = 480;
-        _download = Button("下载游戏", () => window.PageChange(FormMain.PageType.Download), "GlassPresentationAccentButton");
+        _download = Button(LauncherText.Get("下载游戏"), () => window.PageChange(FormMain.PageType.Download), "GlassPresentationAccentButton");
         _empty.Children.Add(_emptyTitle);
         _empty.Children.Add(_emptyText);
         _empty.Children.Add(_download);
@@ -119,7 +119,7 @@ internal sealed class GlassInstanceSelectionPage : ContentControl, IDisposable
         _statusText.Margin = new Thickness(0, 10, 0, 10);
         _statusText.TextAlignment = TextAlignment.Center;
         _statusText.MaxWidth = 450;
-        _retry = Button("重试", () => Reload(force: true));
+        _retry = Button(LauncherText.Get("重试"), () => Reload(force: true));
         _loader.SetResourceReference(BlockCurveLoader.ForegroundProperty, "GlassPresentationAccent");
         foreach (var element in new UIElement[] { _loader, _failed, _statusText, _retry }) _status.Children.Add(element);
         results.Children.Add(_status);
@@ -235,7 +235,7 @@ internal sealed class GlassInstanceSelectionPage : ContentControl, IDisposable
         _loader.IsActive = busy;
         _loader.Visibility = Display(busy);
         _failed.Visibility = _retry.Visibility = Display(error);
-        _statusText.Text = error ? _instanceLoader.Error?.Message ?? "加载实例列表失败" : "正在读取本地游戏实例";
+        _statusText.Text = error ? _instanceLoader.Error?.Message ?? "加载实例列表失败" : LauncherText.Get("正在读取本地游戏实例");
         _status.Visibility = Display(busy || error);
         if (busy || error || !_loadData)
         {
@@ -430,7 +430,7 @@ internal sealed class GlassInstanceSelectionPage : ContentControl, IDisposable
             label.FontWeight = FontWeights.Medium;
             label.Margin = new Thickness(4, 0, 0, 0);
             var toggle = _owner.Button("", () => _expander.IsExpanded = !_expander.IsExpanded, "GlassPresentationBandRow");
-            var caption = _owner._resources.Text("副本");
+            var caption = _owner._resources.Text(LauncherText.Get("副本"));
             caption.FontSize = 12;
             caption.Margin = new Thickness(4, 0, 0, 0);
             chip.Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { glyph, caption, label, arrow } };

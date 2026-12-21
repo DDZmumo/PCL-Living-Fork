@@ -185,7 +185,7 @@ public sealed partial class GlassPresentationSession
         var searchHost = new Grid(); toolbar.Children.Add(searchHost);
         var search = new TextBox { Name = "ResourceSearchInput", Style = Style("GlassPresentationSearchBox"), Height = 32, MinHeight = 32 };
         Bind(search, TextBox.TextProperty, source.TextSearchName, nameof(TextBox.Text), BindingMode.TwoWay);
-        AutomationProperties.SetName(search, "搜索资源");
+        AutomationProperties.SetName(search, LauncherText.Get("搜索资源"));
         searchHost.Children.Add(search);
         var magnifier = new System.Windows.Shapes.Path {
             Data = Geometry.Parse("M7,2 A5,5 0 1 1 6.99,2 M11,11 L16,16"), Width = 14, Height = 14,

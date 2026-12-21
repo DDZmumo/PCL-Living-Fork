@@ -338,7 +338,7 @@ namespace PCL
             Load.IsActive = reading && IsLoaded;
             Load.Visibility = reading ? Visibility.Visible : Visibility.Collapsed;
             BtnRetry.Visibility = failed ? Visibility.Visible : Visibility.Collapsed;
-            LabLoad.Text = failed ? "读取记录失败，请重试。" : IsMmcHistory ? "正在读取环境记录…" : "正在读取还原点…";
+            LabLoad.Text = failed ? LauncherText.Get("读取记录失败，请重试。") : IsMmcHistory ? LauncherText.Get("正在读取环境记录…") : LauncherText.Get("正在读取还原点…");
         }
 
         private void BindRetention()

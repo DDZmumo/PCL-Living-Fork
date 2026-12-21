@@ -72,14 +72,14 @@ namespace PCL
             internal UpdateSource SelectedSource => SourcePicker.SelectedIndex == 1 ? UpdateSource.GitHub : UpdateSource.Cnb;
             internal UpdatePromptView(string Tag, UpdateSource Source)
             {
-                Children.Add(new TextBlock { Text = "当前版本：" + ModBase.VersionBaseName + Constants.vbCrLf + (Tag.Contains("-") ? "最新预发布版：" : "最新正式版：") + Tag, Margin = new Thickness(2, 0, 2, 18), LineHeight = 24 });
-                SourcePicker.Items.Add(new MyComboBoxItem { Content = "CNB（国内）" });
+                Children.Add(new TextBlock { Text = Tag.Contains("-") ? LauncherText.Format("当前版本：{0}\r\n最新预发布版：{1}", ModBase.VersionBaseName, Tag) : LauncherText.Format("当前版本：{0}\r\n最新正式版：{1}", ModBase.VersionBaseName, Tag), Margin = new Thickness(2, 0, 2, 18), LineHeight = 24 });
+                SourcePicker.Items.Add(new MyComboBoxItem { Content = LauncherText.Get("CNB（国内）") });
                 SourcePicker.Items.Add(new MyComboBoxItem { Content = "GitHub Releases" });
                 SourcePicker.SelectedIndex = (int)Source;
                 DockPanel Row = new DockPanel { Margin = new Thickness(2, 0, 2, 16) };
-                Row.Children.Add(new TextBlock { Text = "本次下载源", VerticalAlignment = VerticalAlignment.Center });
+                Row.Children.Add(new TextBlock { Text = LauncherText.Get("本次下载源"), VerticalAlignment = VerticalAlignment.Center });
                 Row.Children.Add(SourcePicker); Children.Add(Row);
-                TextBlock Note = new TextBlock { Text = "下载源选择仅本次生效。下载并校验完成后，启动器将自动替换并重新启动。", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 0, 2, 0) };
+                TextBlock Note = new TextBlock { Text = LauncherText.Get("下载源选择仅本次生效。下载并校验完成后，启动器将自动替换并重新启动。"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 0, 2, 0) };
                 Note.SetResourceReference(TextBlock.ForegroundProperty, "ColorBrushGray3"); Children.Add(Note);
             }
         }
@@ -262,7 +262,7 @@ namespace PCL
         }
         internal static void RequestSelectedUpdate(JObject release, UpdateSource source)
         {
-            if (Interlocked.CompareExchange(ref CheckRunning, 1, 0) != 0) { ModMain.Hint("正在检查或准备更新，请稍候……"); return; }
+            if (Interlocked.CompareExchange(ref CheckRunning, 1, 0) != 0) { ModMain.Hint(LauncherText.Get("正在检查或准备更新，请稍候……")); return; }
             var check = CaptureDeferredUpdateCheck();
             var channel = (UpdateChannel)check.Policy.Channel;
             JObject selected = (JObject)release.DeepClone();
@@ -273,9 +273,9 @@ namespace PCL
                     bool cnb = new Uri(ReleaseExecutable(selected)["browser_download_url"]!.ToString()).Host == "cnb.cool";
                     if (!IsCurrentDeferredCheck(check)) return;
                     ValidateReleaseInfo(selected, cnb, channel);
-                    if (!NewerReleaseForChannel(selected["tag_name"]!.ToString(), ModBase.VersionBaseName, channel)) { ModMain.Hint("当前没有更新的版本。"); return; }
+                    if (!NewerReleaseForChannel(selected["tag_name"]!.ToString(), ModBase.VersionBaseName, channel)) { ModMain.Hint(LauncherText.Get("当前没有更新的版本。")); return; }
                     UpdatePromptView view = null;
-                    if (ModMain.MyMsgBoxConfirmContent("请选择本次更新的下载源。", "更新 PCL Living Fork", "下载并更新", () => { view = new UpdatePromptView(selected["tag_name"]!.ToString(), source); return view; }, "取消", IsWarn: false) != 1) return;
+                    if (ModMain.MyMsgBoxConfirmContent(LauncherText.Get("请选择本次更新的下载源。"), LauncherText.Get("更新 PCL Living Fork"), LauncherText.Get("下载并更新"), () => { view = new UpdatePromptView(selected["tag_name"]!.ToString(), source); return view; }, LauncherText.Get("取消"), IsWarn: false) != 1) return;
                     UpdateSource downloadSource = source;
                     ModBase.RunInUiWait(() => downloadSource = view.SelectedSource);
                     if (!IsCurrentDeferredCheck(check)) return;
@@ -411,13 +411,13 @@ namespace PCL
             if (Startup && !AutomaticCheckEnabled) return;
             if (Interlocked.CompareExchange(ref CheckRunning, 1, 0) != 0)
             {
-                if (!Startup) ModMain.Hint("正在检查更新，请稍候……");
+                if (!Startup) ModMain.Hint(LauncherText.Get("正在检查更新，请稍候……"));
                 return;
             }
             var Check = CaptureDeferredUpdateCheck();
             var Source = (UpdateSource)Check.Policy.PreferredSource;
             var Channel = (UpdateChannel)Check.Policy.Channel;
-            if (!Startup) ModMain.Hint("正在通过 " + UpdateSourceName(Source) + " 检查 PCL Living Fork 更新……");
+            if (!Startup) ModMain.Hint(LauncherText.Format("正在通过 {0} 检查 PCL Living Fork 更新……", UpdateSourceName(Source)));
             ModBase.RunInNewThread(() =>
             {
                 try
@@ -431,7 +431,7 @@ namespace PCL
                     if (!NewerReleaseForChannel(Tag, ModBase.VersionBaseName, Channel))
                     {
                         ClearDeferredUpdate(Check);
-                        if (!Startup) ModMain.MyMsgBox($"当前版本：{ModBase.VersionBaseName}{Constants.vbCrLf}当前通道最新版本：{Tag}{Constants.vbCrLf}{Constants.vbCrLf}当前没有更新的版本。", "PCL Living Fork 更新");
+                        if (!Startup) ModMain.MyMsgBox(LauncherText.Format("当前版本：{0}\r\n当前通道最新版本：{1}\r\n\r\n当前没有更新的版本。", ModBase.VersionBaseName, Tag), LauncherText.Get("PCL Living Fork 更新"));
                         return;
                     }
                     string IgnoredTag = Settings.Get<string>(IgnoredUpdateTagKey);
@@ -445,7 +445,7 @@ namespace PCL
                     }
                     if (!IsCurrentDeferredCheck(Check)) return;
                     UpdatePromptView View = Startup ? GlassStartupPreload.TakeUpdateView(Tag, Source) : null; UpdateSource DownloadSource = Source;
-                    int Choice = ModMain.MyMsgBoxConfirmContent("请选择本次更新的下载源。", "发现 PCL Living Fork 新版本", "下载并更新", () => { View ??= new UpdatePromptView(Tag, Source); return View; }, "暂不更新", IsWarn: false);
+                    int Choice = ModMain.MyMsgBoxConfirmContent(LauncherText.Get("请选择本次更新的下载源。"), LauncherText.Get("发现 PCL Living Fork 新版本"), LauncherText.Get("下载并更新"), () => { View ??= new UpdatePromptView(Tag, Source); return View; }, LauncherText.Get("暂不更新"), IsWarn: false);
                     if (!IsCurrentDeferredCheck(Check)) return;
                     if (Choice == 1)
                     {
@@ -475,7 +475,7 @@ namespace PCL
                 string Folder = LauncherRuntimePaths.UpdateFolder(Paths.Base);
                 Directory.CreateDirectory(Folder);
                 string Staged = Path.Combine(Folder, ModBase.LauncherExecutableName);
-                ModMain.Hint("正在下载 PCL Living Fork 更新……");
+                ModMain.Hint(LauncherText.Get("正在下载 PCL Living Fork 更新……"));
                 string ExpectedHash = DownloadUpdate(ReleaseForDownloadSource(Info, Source), Staged);
                 if (ModNet.HasDownloadingTask()) throw new Exception("仍有下载任务正在进行。请等待任务结束后重试更新。");
                 string Target = Process.GetCurrentProcess().MainModule.FileName;
@@ -486,14 +486,14 @@ namespace PCL
                 if (Helper.WaitForExit(500)) throw new Exception("更新替换程序未能正常启动。");
                 ModBase.RunInUiWait(() => ModMain.FrmMain.EndProgram(SendWarning: false));
             }
-            catch (OperationCanceledException) { ModMain.Hint("已取消启动器更新。"); }
-            catch (ThreadInterruptedException) { ModMain.Hint("已取消启动器更新。"); }
+            catch (OperationCanceledException) { ModMain.Hint(LauncherText.Get("已取消启动器更新。")); }
+            catch (ThreadInterruptedException) { ModMain.Hint(LauncherText.Get("已取消启动器更新。")); }
             catch (Exception ex) { UpdateFailure(ex.Message); }
         }
         private static void UpdateFailure(string Reason)
         {
             bool GitHubFirst = PreferredUpdateSource() == UpdateSource.GitHub;
-            switch (ModMain.MyMsgBox("更新未完成，现有启动器已保留。" + Constants.vbCrLf + Constants.vbCrLf + Reason, "PCL Living Fork 更新失败", GitHubFirst ? "GitHub 下载页" : "国内下载页", GitHubFirst ? "CNB 备用" : "GitHub 备用", "取消", IsWarn: true))
+            switch (ModMain.MyMsgBox(LauncherText.Format("更新未完成，现有启动器已保留。\r\n\r\n{0}", Reason), LauncherText.Get("PCL Living Fork 更新失败"), GitHubFirst ? LauncherText.Get("GitHub 下载页") : LauncherText.Get("国内下载页"), GitHubFirst ? LauncherText.Get("CNB 备用") : LauncherText.Get("GitHub 备用"), LauncherText.Get("取消"), IsWarn: true))
             {
                 case 1: ModBase.OpenWebsite(GitHubFirst ? ReleasePage : ModBase.LauncherCnbUrl + "/-/releases"); break;
                 case 2: ModBase.OpenWebsite(GitHubFirst ? ModBase.LauncherCnbUrl + "/-/releases" : ReleasePage); break;
@@ -632,7 +632,7 @@ namespace PCL
             }
             catch (Exception ex)
             {
-                if (MessageBox.Show("自动更新未完成，请从发布页手动更新。" + Constants.vbCrLf + ex.Message, "PCL Living Fork 更新失败", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes)
+                if (MessageBox.Show(LauncherText.Format("自动更新未完成，请从发布页手动更新。\r\n{0}", ex.Message), LauncherText.Get("PCL Living Fork 更新失败"), MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes)
                 {
                     Process.Start(new ProcessStartInfo(ReleasePage) { UseShellExecute = true });
                 }

@@ -47,7 +47,7 @@ public partial class GlassLauncherView
     {
         if (shown && _performanceTag is null)
         {
-            var text = new TextBlock { Text = "性能模式", FontSize = 9, FontWeight = FontWeights.SemiBold };
+            var text = new TextBlock { Text = LauncherText.Get("性能模式"), FontSize = 9, FontWeight = FontWeights.SemiBold };
             TextOptions.SetTextFormattingMode(text, TextFormattingMode.Display);
             text.SetResourceReference(TextBlock.ForegroundProperty, "GlassSecondaryTextBrush");
             var tag = new Border { Child = text, CornerRadius = new CornerRadius(4), Padding = new Thickness(4, 1, 4, 1.5),
@@ -57,7 +57,7 @@ public partial class GlassLauncherView
             // As wide as the collapsed rail's content, so the tag stays under the logo when the rail expands.
             _performanceTag = new Grid { Width = 62, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Bottom,
                 Margin = new Thickness(0, 0, 0, 3), IsHitTestVisible = false, Children = { tag } };
-            AutomationProperties.SetName(_performanceTag, "性能模式已开启");
+            AutomationProperties.SetName(_performanceTag, LauncherText.Get("性能模式已开启"));
             NavigationHeaderEndcap.Children.Add(_performanceTag);
         }
         if (_performanceTag is not null) _performanceTag.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;

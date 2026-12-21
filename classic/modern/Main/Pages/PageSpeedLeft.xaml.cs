@@ -170,7 +170,7 @@ namespace PCL
                                 Tb.MouseLeftButtonDown += (sender, e) =>
                                 {
                                     ModBase.ClipboardSet(((TextBlock)sender).Text, false);
-                                    ModMain.Hint("已复制错误详情！", ModMain.HintType.Green);
+                                    ModMain.Hint(LauncherText.Get("已复制错误详情！"), ModMain.HintType.Green);
                                 };
                                 Card.Children.Add(Tb);
                                 break;

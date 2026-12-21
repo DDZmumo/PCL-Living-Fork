@@ -22,7 +22,7 @@ namespace PCL
             ChangedHandler = Refresh;
             InitializeComponent();
             AttachScroll(PanBack);
-            var placeholder = Theme.Note("输入新的版本名称", 13);
+            var placeholder = Theme.Note(LauncherText.Get("输入新的版本名称"), 13);
             placeholder.VerticalAlignment = VerticalAlignment.Center;
             placeholder.IsHitTestVisible = false;
             placeholder.Margin = new Thickness(12, 0, 12, 0);

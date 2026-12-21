@@ -1024,6 +1024,17 @@ internal static class GlassWindowIntegrationChecks {
             Native.Check(!Descendants<CheckBox>((FrameworkElement)view.PageContentHost.Content).Any(control =>
                 SettingService.GetKey(control) is "LaunchTiming" or "LaunchFastPrepare" or "LaunchGameSleep"),
                 "The launch page still embeds experimental controls or the retired sleep preference.");
+            sidebar.Single(item => item.Label == "语言").Invoked();
+            Refresh(window);
+            VisualAssetChecks.Pump(() => window.PageCurrentSub == FormMain.PageSubType.SetupLanguage &&
+                view.PageContentHost.Content is GlassLanguagePage { IsLoaded: true }, "dedicated language page");
+            var languagePage = (GlassLanguagePage)view.PageContentHost.Content;
+            var preview = Descendants<GlassHeroCard>(languagePage).Single();
+            Native.Check(Descendants<ComboBox>(languagePage).Single().Items.Count == 2 &&
+                preview.TitleContent?.Text == LauncherLanguage.Welcome &&
+                preview.Status is TextBlock { Text: LauncherLanguage.Instruction } &&
+                Descendants<TextBlock>(preview).Any(t => t.Text == PCLCS.LauncherText.Chinese),
+                "The language page must show the selected language, title and sample in a preview card.");
             sidebar.Single(item => item.Label == "实验功能").Invoked();
             Refresh(window);
             VisualAssetChecks.Pump(() => window.PageCurrentSub == FormMain.PageSubType.SetupExperiments &&

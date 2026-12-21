@@ -98,7 +98,7 @@ internal sealed class ShellStyleChooser : Window
         var close = new Button { Template = CloseTemplate, Width = 32, Height = 32, Cursor = Cursors.Hand,
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, -8, -12, 0),
             ToolTip = "关闭启动器（下次启动时仍会询问）" };
-        AutomationProperties.SetName(close, "关闭");
+        AutomationProperties.SetName(close, LauncherText.Get("关闭"));
         close.Click += (_, _) => Close();
         // Light or dark, right here: the prompt repaints at once and both interfaces start in the chosen mode.
         var themeGlyph = new System.Windows.Shapes.Path { Width = 16, Height = 16, Stretch = Stretch.Uniform, StrokeThickness = 1.5,
@@ -147,9 +147,9 @@ internal sealed class ShellStyleChooser : Window
         }
         paints.ForEach(paint => paint());
 
-        var confirm = new Button { Template = ConfirmTemplate, Content = "确定", IsDefault = true, Cursor = Cursors.Hand,
+        var confirm = new Button { Template = ConfirmTemplate, Content = LauncherText.Get("确定"), IsDefault = true, Cursor = Cursors.Hand,
             HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 20, 0, 0), MinWidth = 104, Height = 36 };
-        AutomationProperties.SetName(confirm, "确定");
+        AutomationProperties.SetName(confirm, LauncherText.Get("确定"));
         confirm.Click += (_, _) => Confirm();
         void Confirm()
         {
@@ -244,7 +244,7 @@ internal sealed class ShellStyleChooser : Window
         var heading = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(2, 14, 0, 0), Children = { name } };
         if (current)
         {
-            var badgeText = Label("当前", 11, "ChooserAccent");
+            var badgeText = Label(LauncherText.Get("当前"), 11, "ChooserAccent");
             var badge = new Border { Child = badgeText, CornerRadius = new CornerRadius(8), Padding = new Thickness(8, 1, 8, 2),
                 BorderThickness = new Thickness(1), Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
             badge.SetResourceReference(Border.BorderBrushProperty, "ChooserAccent");

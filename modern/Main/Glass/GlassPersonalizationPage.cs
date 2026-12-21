@@ -36,32 +36,32 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
         Content = new ScrollEdgeFade(Scroll);
 
         BuildShellStyleChoice();
-        var basic = GlassSettingRows.Group(_sections, "基础");
-        GlassSettingRows.Row(basic, "外观主题", "启动器使用浅色或深色界面。", Choice("UiLauncherColorMode", (0, "浅色"), (1, "深色")));
-        GlassSettingRows.Row(basic, "跳过启动和关闭动画", "启动时直接显示加载进度，退出时跳过关闭动画。经典界面也会跳过关闭动画。",
+        var basic = GlassSettingRows.Group(_sections, LauncherText.Get("基础"));
+        GlassSettingRows.Row(basic, LauncherText.Get("外观主题"), LauncherText.Get("启动器使用浅色或深色界面。"), Choice("UiLauncherColorMode", (0, "浅色"), (1, "深色")));
+        GlassSettingRows.Row(basic, LauncherText.Get("跳过启动和关闭动画"), LauncherText.Get("启动时直接显示加载进度，退出时跳过关闭动画。经典界面也会跳过关闭动画。"),
             Toggle("UiSkipWindowAnimations"));
-        GlassSettingRows.Row(basic, "面板不透明度", "降低不透明度可更清楚地看到窗后的磨砂背景。文字和图标仍保持清晰。",
+        GlassSettingRows.Row(basic, LauncherText.Get("面板不透明度"), LauncherText.Get("降低不透明度可更清楚地看到窗后的磨砂背景。文字和图标仍保持清晰。"),
             Valued(SliderEditor("UiPanelOpacity", 1000, value => $"{value / 10:0.#}%"), value => $"{value / 10:0.#}%"));
         // Apply immediately, including the unblurred panel contrast.
         var performance = Toggle(GlassShellIntegration.PerformanceModeKey);
         performance.Checked += (_, _) => ApplyShellNow();
         performance.Unchecked += (_, _) => ApplyShellNow();
-        GlassSettingRows.Row(basic, "性能模式", "启动时仅显示加载进度，跳过开场动画。关闭日常动效、面板模糊和音频可视化，暂停动态壁纸。",
+        GlassSettingRows.Row(basic, LauncherText.Get("性能模式"), LauncherText.Get("启动时仅显示加载进度，跳过开场动画。关闭日常动效、面板模糊和音频可视化，暂停动态壁纸。"),
             performance);
-        GlassSettingRows.Row(basic, "投影与地图预览强制使用 CPU", "重新打开预览后生效。遇到显卡兼容问题时可开启，可能降低 3D 预览帧率。",
+        GlassSettingRows.Row(basic, LauncherText.Get("投影与地图预览强制使用 CPU"), LauncherText.Get("重新打开预览后生效。遇到显卡兼容问题时可开启，可能降低 3D 预览帧率。"),
             Toggle("UiPreviewForceCpu"));
 
-        var wallpaper = GlassSettingRows.Group(_sections, "背景图片");
+        var wallpaper = GlassSettingRows.Group(_sections, LauncherText.Get("背景图片"));
         var wallpaperRow = new GlassWallpaperSettingRow(chooseWallpaper, clearWallpaper, readWallpaper) { Margin = new Thickness(0, 12, 0, 12) };
         wallpaper.Children.Add(wallpaperRow);
         var wallpaperOptions = new[] {
-            GlassSettingRows.Row(wallpaper, "自适应方式", "背景图片如何填充窗口。", Choice("UiBackgroundSuit", (0, "自动"), (4, "平铺"), (1, "居中"),
+            GlassSettingRows.Row(wallpaper, LauncherText.Get("自适应方式"), LauncherText.Get("背景图片如何填充窗口。"), Choice("UiBackgroundSuit", (0, "自动"), (4, "平铺"), (1, "居中"),
                 (3, "拉伸"), (5, "左上 (保持长宽比)"), (9, "左中 (保持长宽比)"), (7, "左下 (保持长宽比)"),
                 (11, "中上 (保持长宽比)"), (2, "居中 (保持长宽比)"), (12, "中下 (保持长宽比)"),
                 (6, "右上 (保持长宽比)"), (10, "右中 (保持长宽比)"), (8, "右下 (保持长宽比)"))),
-            GlassSettingRows.Row(wallpaper, "背景图片不透明度", "数值越低，背景图片越淡。",
+            GlassSettingRows.Row(wallpaper, LauncherText.Get("背景图片不透明度"), LauncherText.Get("数值越低，背景图片越淡。"),
                 Valued(SliderEditor("UiBackgroundOpacity", 1000, value => $"{value / 10:0.#}%"), value => $"{value / 10:0.#}%")),
-            GlassSettingRows.Row(wallpaper, "背景模糊", "模糊背景图片，让前景内容更易阅读。",
+            GlassSettingRows.Row(wallpaper, LauncherText.Get("背景模糊"), LauncherText.Get("模糊背景图片，让前景内容更易阅读。"),
                 Valued(SliderEditor("UiBackgroundBlur", 40, value => $"{value * 2.5:0.#}%"), value => $"{value * 2.5:0.#}%"))
         };
         BuildSidebarPalette(readWallpaperColors, () => readWallpaper().CanClear);
@@ -71,9 +71,9 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
             foreach (var row in wallpaperOptions) row.Visibility = visibility;
         });
 
-        var music = GlassSettingRows.Group(_sections, "背景音乐", out var musicTitle);
+        var music = GlassSettingRows.Group(_sections, LauncherText.Get("背景音乐"), out var musicTitle);
         var policy = new ComboBox { Style = _resources.Style("GlassPresentationComboBox"),
-            ItemsSource = new[] { "保持播放状态", "游戏启动后播放，退出后暂停", "游戏启动后暂停，退出后播放" } };
+            ItemsSource = new[] { LauncherText.Get("保持播放状态"), LauncherText.Get("游戏启动后播放，退出后暂停"), LauncherText.Get("游戏启动后暂停，退出后播放") } };
         policy.SelectionChanged += (_, _) => {
             if (!_active || _syncing || policy.SelectedIndex < 0) return;
             Settings.Set("UiMusicStart", policy.SelectedIndex == 1);
@@ -84,34 +84,34 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
         _keys.Add("UiMusicRepeatOne");
         _readers.Add(() => policy.SelectedIndex = Settings.Get<bool>("UiMusicStop") ? 2 : Settings.Get<bool>("UiMusicStart") ? 1 : 0);
         var playback = new[] {
-            GlassSettingRows.Row(music, "音量", null, Valued(SliderEditor("UiMusicVolume", 1000, value => $"{value / 10:0.#}%"), value => $"{value / 10:0.#}%")),
-            GlassSettingRows.Row(music, "随机播放", "按随机顺序播放音乐文件夹中的曲目。", Toggle("UiMusicRandom")),
-            GlassSettingRows.Row(music, "随启动器自动播放", "打开启动器时开始播放。", Toggle("UiMusicAuto")),
-            GlassSettingRows.Row(music, "游戏启动与退出", "游戏运行期间背景音乐的行为。", policy)
+            GlassSettingRows.Row(music, LauncherText.Get("音量"), null, Valued(SliderEditor("UiMusicVolume", 1000, value => $"{value / 10:0.#}%"), value => $"{value / 10:0.#}%")),
+            GlassSettingRows.Row(music, LauncherText.Get("随机播放"), LauncherText.Get("按随机顺序播放音乐文件夹中的曲目。"), Toggle("UiMusicRandom")),
+            GlassSettingRows.Row(music, LauncherText.Get("随启动器自动播放"), LauncherText.Get("打开启动器时开始播放。"), Toggle("UiMusicAuto")),
+            GlassSettingRows.Row(music, LauncherText.Get("游戏启动与退出"), LauncherText.Get("游戏运行期间背景音乐的行为。"), policy)
         };
         var visualizer = Toggle("UiMusicVisualizerEnabled");
         var style = Choice("UiMusicVisualizerStyle", (0, "柱状"), (1, "线式"));
         style.SetBinding(IsEnabledProperty, new System.Windows.Data.Binding(nameof(CheckBox.IsChecked)) { Source = visualizer });
-        const string visualizerNote = "播放时在界面上显示随音乐跳动的波形。";
-        var visualizerRow = GlassSettingRows.Row(music, "音频可视化", visualizerNote, visualizer);
-        GlassSettingRows.Row(music, "可视化样式", null, style);
+        string visualizerNote = LauncherText.Get("播放时在界面上显示随音乐跳动的波形。");
+        var visualizerRow = GlassSettingRows.Row(music, LauncherText.Get("音频可视化"), visualizerNote, visualizer);
+        GlassSettingRows.Row(music, LauncherText.Get("可视化样式"), null, style);
         // Performance mode switches the spectrum off and keeps it off: shown unchecked and locked (the setting is kept).
         _readers.Add(() => {
             bool on = PerformanceOn;
             visualizer.IsEnabled = !on;
             if (on) visualizer.IsChecked = false;
-            visualizerRow.Description.Text = on ? "性能模式已开启，音频可视化不可用。" : visualizerNote;
+            visualizerRow.Description.Text = on ? LauncherText.Get("性能模式已开启，音频可视化不可用。") : visualizerNote;
         });
         var musicActions = new WrapPanel();
-        musicActions.Children.Add(ActionButton("打开文件夹", LauncherAppearanceSettings.OpenMusic));
-        musicActions.Children.Add(ActionButton("刷新背景音乐", LauncherAppearanceSettings.RefreshMusic));
-        Button clear = ActionButton("清空背景音乐", LauncherAppearanceSettings.ClearMusic, GlassControls.Tone.Danger);
+        musicActions.Children.Add(ActionButton(LauncherText.Get("打开文件夹"), LauncherAppearanceSettings.OpenMusic));
+        musicActions.Children.Add(ActionButton(LauncherText.Get("刷新背景音乐"), LauncherAppearanceSettings.RefreshMusic));
+        Button clear = ActionButton(LauncherText.Get("清空背景音乐"), LauncherAppearanceSettings.ClearMusic, GlassControls.Tone.Danger);
         musicActions.Children.Add(clear);
         foreach (Button action in musicActions.Children) action.Margin = new Thickness(0, 0, 8, 0);
-        GlassSettingRows.Row(music, "音乐文件夹", "把音乐文件放进 PCL 文件夹下的 Musics 文件夹即可播放。", null).AddBelow(musicActions);
+        GlassSettingRows.Row(music, LauncherText.Get("音乐文件夹"), LauncherText.Get("把音乐文件放进 PCL 文件夹下的 Musics 文件夹即可播放。"), null).AddBelow(musicActions);
         _readers.Add(() => {
             int count = ModMusic.MusicCount;
-            musicTitle.Text = count == 0 ? "背景音乐" : $"背景音乐（{count} 首）";
+            musicTitle.Text = count == 0 ? LauncherText.Get("背景音乐") : $"背景音乐（{count} 首）";
             foreach (var row in playback) row.Visibility = Visible(count > 0);
             clear.Visibility = Visible(count > 0);
         });
@@ -135,7 +135,7 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
     {
         var section = new StackPanel();
         _sections.Children.Add(section);
-        var rows = GlassSettingRows.Group(section, "音频可视化配色");
+        var rows = GlassSettingRows.Group(section, LauncherText.Get("音频可视化配色"));
         GlassSidebarColorEditor? editor = null;
         _keys.Add(GlassVisualizerPalette.SettingKey);
         _readers.Add(() => {
@@ -155,15 +155,15 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
     {
         var section = new StackPanel();
         _sections.Children.Add(section);
-        var rows = GlassSettingRows.Group(section, "导航栏配色");
+        var rows = GlassSettingRows.Group(section, LauncherText.Get("导航栏配色"));
         // Do not build the picker or generate its visual palette for a hidden section.
         // Once created keep it on this page so a temporary mode change retains the draft.
         GlassSidebarColorEditor? editor = null;
         var strength = SliderEditor(GlassSidebarPalette.StrengthKey, 100, value => $"{value:0}%");
         strength.SmallChange = 1;
         strength.LargeChange = 10;
-        var intensity = GlassSettingRows.Row(rows, "染色强度", "从主题原色逐渐过渡到所选颜色。", Valued(strength, value => $"{value:0}%"), wide: true);
-        AutomationProperties.SetName(strength, "导航栏染色强度");
+        var intensity = GlassSettingRows.Row(rows, LauncherText.Get("染色强度"), LauncherText.Get("从主题原色逐渐过渡到所选颜色。"), Valued(strength, value => $"{value:0}%"), wide: true);
+        AutomationProperties.SetName(strength, LauncherText.Get("导航栏染色强度"));
         _keys.Add(GlassSidebarPalette.SettingKey);
         _readers.Add(() =>
         {
@@ -185,41 +185,41 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
 
     private void BuildHomepageSettings()
     {
-        var homepage = GlassSettingRows.Group(_sections, "主页");
+        var homepage = GlassSettingRows.Group(_sections, LauncherText.Get("主页"));
         var homeModes = new StackPanel { Orientation = Orientation.Horizontal };
         foreach (var (id, name) in new[] { (0, "空白"), (3, "预设"), (1, "本地文件"), (2, "联网更新") }) {
-            var radio = new RadioButton { Content = name, Style = _resources.Style("GlassPresentationRadioButton"), Margin = new Thickness(4, 0, 0, 0) };
-            AutomationProperties.SetName(radio, name);
+            var radio = new RadioButton { Content = LauncherText.Get(name), Style = _resources.Style("GlassPresentationRadioButton"), Margin = new Thickness(4, 0, 0, 0) };
+            AutomationProperties.SetName(radio, LauncherText.Get(name));
             radio.Checked += (_, _) => Write("UiCustomType", id);
             _readers.Add(() => radio.IsChecked = Settings.Get<int>("UiCustomType") == id);
             homeModes.Children.Add(radio);
         }
         _keys.Add("UiCustomType");
-        var modeRow = GlassSettingRows.Row(homepage, "主页内容", "启动页右侧显示的内容。", homeModes);
-        var warning = new GlassHint("请谨慎使用陌生人提供的主页，恶意代码可能会造成损害！", GlassHint.Tone.Warning, "HintCustomWarn");
+        var modeRow = GlassSettingRows.Row(homepage, LauncherText.Get("主页内容"), LauncherText.Get("启动页右侧显示的内容。"), homeModes);
+        var warning = new GlassHint(LauncherText.Get("请谨慎使用陌生人提供的主页，恶意代码可能会造成损害！"), GlassHint.Tone.Warning, "HintCustomWarn");
         modeRow.AddBelow(warning);
 
         var presetChoice = Choice("UiCustomPreset", HomepagePresets);
         presetChoice.SelectionChanged += (_, _) => presetChoice.ToolTip = presetChoice.SelectedItem is ComboBoxItem { Content: string text }
             ? new ToolTip { Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, MaxWidth = 360 } }
             : null;
-        var preset = GlassSettingRows.Row(homepage, "主页预设", "从社区作者制作的主页中选择一个。", presetChoice);
+        var preset = GlassSettingRows.Row(homepage, LauncherText.Get("主页预设"), LauncherText.Get("从社区作者制作的主页中选择一个。"), presetChoice);
 
         var localActions = new WrapPanel();
-        var refresh = ActionButton("刷新主页", LauncherAppearanceSettings.RefreshCustom, GlassControls.Tone.Primary);
+        var refresh = ActionButton(LauncherText.Get("刷新主页"), LauncherAppearanceSettings.RefreshCustom, GlassControls.Tone.Primary);
         localActions.Children.Add(refresh);
-        localActions.Children.Add(ActionButton("生成教学文件", LauncherAppearanceSettings.CreateCustomFile));
-        localActions.Children.Add(ActionButton("查看教程", LauncherAppearanceSettings.CustomTutorial));
-        localActions.Children.Add(ActionButton("打开主页文件夹", LauncherAppearanceSettings.OpenCustomFolder));
+        localActions.Children.Add(ActionButton(LauncherText.Get("生成教学文件"), LauncherAppearanceSettings.CreateCustomFile));
+        localActions.Children.Add(ActionButton(LauncherText.Get("查看教程"), LauncherAppearanceSettings.CustomTutorial));
+        localActions.Children.Add(ActionButton(LauncherText.Get("打开主页文件夹"), LauncherAppearanceSettings.OpenCustomFolder));
         foreach (Button button in localActions.Children) button.Margin = new Thickness(0, 0, 8, 0);
-        var local = GlassSettingRows.Row(homepage, "本地主页文件",
-            "读取 PCL 文件夹下的 Custom.xaml。可以在其中添加文本、图片、常用网站和快捷启动。", null);
+        var local = GlassSettingRows.Row(homepage, LauncherText.Get("本地主页文件"),
+            LauncherText.Get("读取 PCL 文件夹下的 Custom.xaml。可以在其中添加文本、图片、常用网站和快捷启动。"), null);
         local.AddBelow(localActions);
 
-        const string addressHelp = "你可以用替换标记动态改变网址，以传入参数或变量。\n在 更多 → 帮助 中搜索“替换标记”以了解用法。";
+        string addressHelp = LauncherText.Get("你可以用替换标记动态改变网址，以传入参数或变量。\n在 更多 → 帮助 中搜索“替换标记”以了解用法。");
         var address = GlassDialogControls.TextBox();
         address.ToolTip = addressHelp;
-        AutomationProperties.SetName(address, "下载地址");
+        AutomationProperties.SetName(address, LauncherText.Get("下载地址"));
         var addressError = _resources.Note(string.Empty, 11);
         addressError.Margin = new Thickness(3, 6, 3, 0);
         addressError.Visibility = Visibility.Collapsed;
@@ -234,13 +234,13 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
         };
         _keys.Add("UiCustomNet");
         _readers.Add(() => { if (!address.IsKeyboardFocusWithin) address.Text = Settings.Get<string>("UiCustomNet"); });
-        var onlineHelp = ActionButton("投稿联网主页", () => ModBase.OpenWebsite("https://github.com/Meloong-Git/PCL/discussions/2528"));
+        var onlineHelp = ActionButton(LauncherText.Get("投稿联网主页"), () => ModBase.OpenWebsite("https://github.com/Meloong-Git/PCL/discussions/2528"));
         onlineHelp.Margin = new Thickness();
-        var online = GlassSettingRows.Row(homepage, "联网主页地址", "从这个网址获取主页内容，服主也可以用来发布公告。",
+        var online = GlassSettingRows.Row(homepage, LauncherText.Get("联网主页地址"), LauncherText.Get("从这个网址获取主页内容，服主也可以用来发布公告。"),
             new StackPanel { Width = GlassSettingRows.ControlWidth, Children = { address, addressError } });
         online.AddBelow(onlineHelp);
 
-        GlassSettingRows.Row(homepage, "显示最近游玩的存档", "在主页列出最近进入的存档，需要支持 Quick Play 的 1.20 及以上版本。记录仅保存在本机。",
+        GlassSettingRows.Row(homepage, LauncherText.Get("显示最近游玩的存档"), LauncherText.Get("在主页列出最近进入的存档，需要支持 Quick Play 的 1.20 及以上版本。记录仅保存在本机。"),
             Toggle("LaunchRecentWorlds"));
         _readers.Add(() => {
             int mode = Settings.Get<int>("UiCustomType");
@@ -255,7 +255,7 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
     // layout; the one in use is outlined, choosing the other switches at once.
     private void BuildShellStyleChoice()
     {
-        var group = GlassSettingRows.Group(_sections, "界面样式");
+        var group = GlassSettingRows.Group(_sections, LauncherText.Get("界面样式"));
         var palette = new ShellStylePalette("GlassPresentationTrack", "GlassPresentationEdge", "GlassPresentationAccent", "GlassPresentationSecondary");
         var choices = new UniformGrid { Columns = 2, Margin = new Thickness(0, 10, 0, 6) };
         foreach (var (id, title, note) in new[] { (1, "现代工作台", "窄导航栏、磨砂面板与分栏布局"), (0, "经典界面", "顶部标题栏、左侧栏与卡片布局") }) {
@@ -263,13 +263,13 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
             frame.SetResourceReference(Border.BackgroundProperty, "GlassPresentationField");
             var picture = ShellStyleThumbnail.Build(id == 0, palette);
             picture.Height = 104;
-            var name = _resources.Text(title);
+            var name = _resources.Text(LauncherText.Get(title));
             name.FontSize = 14; name.FontWeight = FontWeights.SemiBold; name.Margin = new Thickness(2, 12, 0, 0);
-            var caption = _resources.Note(note, 12);
+            var caption = _resources.Note(LauncherText.Get(note), 12);
             caption.Margin = new Thickness(2, 2, 0, 0);
             caption.TextWrapping = TextWrapping.NoWrap;
             caption.TextTrimming = TextTrimming.CharacterEllipsis;
-            var badgeText = _resources.Note("正在使用", 11);
+            var badgeText = _resources.Note(LauncherText.Get("正在使用"), 11);
             badgeText.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationAccent");
             var badge = new Border { Child = badgeText, CornerRadius = new CornerRadius(8), Padding = new Thickness(8, 2, 8, 3),
                 BorderThickness = new Thickness(1), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 12, 0, 0) };
@@ -278,7 +278,7 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
             frame.Child = new StackPanel { Children = { picture, heading, caption } };
             var tile = new Button { Content = frame, Style = _resources.Style("GlassPresentationRowButton"), Padding = new Thickness(0),
                 Margin = new Thickness(id == 1 ? 0 : 6, 0, id == 1 ? 6 : 0, 0), HorizontalContentAlignment = HorizontalAlignment.Stretch };
-            AutomationProperties.SetName(tile, title);
+            AutomationProperties.SetName(tile, LauncherText.Get(title));
             int value = id;
             // The page lives in the workbench, so the workbench is the style in use.
             tile.Click += (_, _) => { if (_active && value != 1) LauncherShellSession.RequestSwitch(value); };
@@ -316,7 +316,7 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
             "初始化确认", "初始化", "取消", IsWarn: true) != 1) return;
         foreach (string key in _keys) Settings.Reset(key);
         Settings.Reset("UiLauncherTheme");
-        ModMain.Hint("已初始化个性化设置", ModMain.HintType.Green);
+        ModMain.Hint(LauncherText.Get("已初始化个性化设置"), ModMain.HintType.Green);
         Refresh();
     }
 
@@ -368,7 +368,7 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
     private ComboBox Choice(string key, params (int Id, string Label)[] options) {
         var control = new ComboBox { Style = _resources.Style("GlassPresentationComboBox"), MaxDropDownHeight = 260 };
         foreach (var option in options)
-            control.Items.Add(new ComboBoxItem { Content = option.Label, Tag = option.Id, Style = _resources.Style("GlassPresentationComboItem") });
+            control.Items.Add(new ComboBoxItem { Content = LauncherText.Get(option.Label), Tag = option.Id, Style = _resources.Style("GlassPresentationComboItem") });
         control.SelectionChanged += (_, _) => {
             if (control.SelectedItem is not ComboBoxItem { Tag: int value }) return;
             if (key == "UiShellStyle") {

@@ -142,11 +142,11 @@ internal sealed class GlassAccountWorkspace : IDisposable
     internal GlassAccountWorkspace(PageLaunchLeft source, FrameworkElement view)
     {
         _source = source; _view = view;
-        _skin = IconButton(GridGlyph, "皮肤与披风", OpenSkinMenu);
+        _skin = IconButton(GridGlyph, LauncherText.Get("皮肤与披风"), OpenSkinMenu);
         // The skin library has its own button beside the account's skin menu (which keeps all its original options).
-        _libraryButton = IconButton(WardrobeGlyph, "皮肤库", () => ShowLibrary(true));
-        _edit = IconButton(EditGlyph, "修改信息", OpenEditMenu);
-        _exit = IconButton(ExitGlyph, "切换账号", SignOut);
+        _libraryButton = IconButton(WardrobeGlyph, LauncherText.Get("皮肤库"), () => ShowLibrary(true));
+        _edit = IconButton(EditGlyph, LauncherText.Get("修改信息"), OpenEditMenu);
+        _exit = IconButton(ExitGlyph, LauncherText.Get("切换账号"), SignOut);
         // The workspace has two pages: the account (default) and the skin library; each swaps side card and scene together.
         _accountSide = BuildSide();
         _accountScene = BuildScene();
@@ -167,7 +167,7 @@ internal sealed class GlassAccountWorkspace : IDisposable
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
         var header = new StackPanel();
-        header.Children.Add(Text("游戏账号", 20, FontWeights.SemiBold));
+        header.Children.Add(Text(LauncherText.Get("游戏账号"), 20, FontWeights.SemiBold));
         header.Children.Add(BuildTypeStrip());
         root.Children.Add(header);
 
@@ -212,8 +212,8 @@ internal sealed class GlassAccountWorkspace : IDisposable
         strip.ColumnDefinitions.Add(new ColumnDefinition());
         strip.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         strip.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        _typesBack = IconButton(ChevronLeft, "向左", () => ScrollTypes(-1), 26);
-        _typesNext = IconButton(ChevronRight, "向右", () => ScrollTypes(1), 26);
+        _typesBack = IconButton(ChevronLeft, LauncherText.Get("向左"), () => ScrollTypes(-1), 26);
+        _typesNext = IconButton(ChevronRight, LauncherText.Get("向右"), () => ScrollTypes(1), 26);
         foreach (Button chevron in new[] { _typesBack, _typesNext }) { chevron.Opacity = 0; chevron.IsHitTestVisible = false; chevron.Width = 0; chevron.VerticalAlignment = VerticalAlignment.Center; }
         _typesBack.Margin = new Thickness(0, 0, 4, 0); _typesNext.Margin = new Thickness(4, 0, 6, 0);
         _typesScroll.Content = _types;
@@ -353,7 +353,7 @@ internal sealed class GlassAccountWorkspace : IDisposable
         deckColumn.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         var deckHeader = new Grid { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(4, 6, 0, 18) };
         deckHeader.Children.Add(new GlassSurface { Style = (Style)_view.FindResource("GlassPageTitleFrost") });
-        _deckTitle = Text("切换账号", 22, FontWeights.SemiBold);
+        _deckTitle = Text(LauncherText.Get("切换账号"), 22, FontWeights.SemiBold);
         deckHeader.Children.Add(_deckTitle);
         deckColumn.Children.Add(deckHeader);
         _deck.Background = Brushes.Transparent; // the whole deck area takes wheel and drag input
@@ -365,10 +365,10 @@ internal sealed class GlassAccountWorkspace : IDisposable
         _deck.SizeChanged += (_, _) => LayoutDeck();
         Grid.SetRow(_deck, 1); deckColumn.Children.Add(_deck);
         var pager = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 14, 0, 0) };
-        pager.Children.Add(IconButton(ChevronLeft, "上一个", () => Swipe(-1), 30));
+        pager.Children.Add(IconButton(ChevronLeft, LauncherText.Get("上一个"), () => Swipe(-1), 30));
         _dots.Margin = new Thickness(12, 0, 12, 0); _dots.VerticalAlignment = VerticalAlignment.Center;
         pager.Children.Add(_dots);
-        pager.Children.Add(IconButton(ChevronRight, "下一个", () => Swipe(1), 30));
+        pager.Children.Add(IconButton(ChevronRight, LauncherText.Get("下一个"), () => Swipe(1), 30));
         Grid.SetRow(pager, 2); deckColumn.Children.Add(pager);
         return deckColumn;
     }
@@ -442,7 +442,7 @@ internal sealed class GlassAccountWorkspace : IDisposable
         // One bubble for every third-party (Yggdrasil) server: it opens the server list on the side card.
         var externalPill = Pill("外置登录", external ? PillKind.Primary : PillKind.Plain, () => { if (!_siteBusy && _sideMode != SideMode.Servers) OpenServers(); });
         externalPill.Margin = new Thickness(0, 0, 6, 0);
-        externalPill.ToolTip = "Yggdrasil 外置登录（如 LittleSkin）";
+        externalPill.ToolTip = LauncherText.Get("Yggdrasil 外置登录（如 LittleSkin）");
         _types.Children.Add(externalPill);
         _plusSlot.Content = null;
         _typesScroll.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(RefreshTypeChevrons));
@@ -466,9 +466,9 @@ internal sealed class GlassAccountWorkspace : IDisposable
         Grid.SetRow(scroller, 1); panel.Children.Add(scroller);
         // + bubble with its caption, centred under the list.
         var add = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 10, 0, 2) };
-        var plus = IconButton(PlusGlyph, "添加验证服务器", () => { if (!_siteBusy) OpenSiteForm(null); }, 42);
+        var plus = IconButton(PlusGlyph, LauncherText.Get("添加验证服务器"), () => { if (!_siteBusy) OpenSiteForm(null); }, 42);
         plus.HorizontalAlignment = HorizontalAlignment.Center;
-        var caption = Text("添加验证服务器", 12, FontWeights.Normal, secondary: true); caption.HorizontalAlignment = HorizontalAlignment.Center; caption.Margin = new Thickness(0, 6, 0, 0);
+        var caption = Text(LauncherText.Get("添加验证服务器"), 12, FontWeights.Normal, secondary: true); caption.HorizontalAlignment = HorizontalAlignment.Center; caption.Margin = new Thickness(0, 6, 0, 0);
         add.Children.Add(plus); add.Children.Add(caption);
         Grid.SetRow(add, 2); panel.Children.Add(add);
         SetSideMode(SideMode.Servers, panel, forward);
@@ -485,7 +485,7 @@ internal sealed class GlassAccountWorkspace : IDisposable
         heading.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         heading.ColumnDefinitions.Add(new ColumnDefinition());
         if (back is not null) {
-            var backButton = IconButton(ChevronLeft, "返回外置登录服务器列表", () => { if (!_siteBusy) back(); }, 30);
+            var backButton = IconButton(ChevronLeft, LauncherText.Get("返回外置登录服务器列表"), () => { if (!_siteBusy) back(); }, 30);
             backButton.Margin = new Thickness(0, 0, 8, 0);
             heading.Children.Add(backButton);
         }
@@ -542,7 +542,7 @@ internal sealed class GlassAccountWorkspace : IDisposable
         badgeDisc.Effect = new DropShadowEffect { BlurRadius = 6, ShadowDepth = 1, Direction = 270, Opacity = .35, Color = Colors.Black, RenderingBias = RenderingBias.Performance };
         var badge = ChromeButton(badgeDisc, new CornerRadius(11), new Thickness(), 22, "GlassBadgeNoFill");
         badge.Width = 22; badge.HorizontalAlignment = HorizontalAlignment.Right; badge.VerticalAlignment = VerticalAlignment.Center; badge.Margin = new Thickness(0, 0, 10, 0);
-        badge.ToolTip = "删除"; AutomationProperties.SetName(badge, "删除 " + name);
+        badge.ToolTip = LauncherText.Get("删除"); AutomationProperties.SetName(badge, "删除 " + name);
         var pop = new ScaleTransform(.4, .4);
         badge.RenderTransformOrigin = new Point(.5, .5); badge.RenderTransform = pop; badge.Opacity = 0; badge.IsHitTestVisible = false;
         host.Children.Add(badge);
@@ -565,7 +565,7 @@ internal sealed class GlassAccountWorkspace : IDisposable
             if (!armed)
             {
                 armed = true;
-                detail.Text = "再次点击 × 删除这个服务器";
+                detail.Text = LauncherText.Get("再次点击 × 删除这个服务器");
                 detail.Foreground = new SolidColorBrush(DarkText ? Color.FromRgb(196, 43, 28) : Color.FromRgb(255, 128, 118));
                 disarm.Start();
                 return;
@@ -1006,7 +1006,7 @@ internal sealed class GlassAccountWorkspace : IDisposable
 
     private FrameworkElement DeleteButton(Action delete)
     {
-        var icon = IconButton(TrashGlyph, "删除账号", () => { }, 32);
+        var icon = IconButton(TrashGlyph, LauncherText.Get("删除账号"), () => { }, 32);
         var confirm = Pill("确认删除", PillKind.Plain, () => { });
         ((TextBlock)confirm.Content).Foreground = new SolidColorBrush(DarkText ? Color.FromRgb(196, 43, 28) : Color.FromRgb(255, 128, 118));
         confirm.Height = 30; confirm.Opacity = 0; confirm.IsHitTestVisible = false;
@@ -1049,7 +1049,7 @@ internal sealed class GlassAccountWorkspace : IDisposable
         var input = new TextBox { Background = Brushes.Transparent, BorderThickness = new Thickness(0), VerticalContentAlignment = VerticalAlignment.Center, FontSize = 14, MaxLength = 16 };
         input.SetResourceReference(Control.ForegroundProperty, "GlassTextBrush");
         input.SetResourceReference(TextBoxBase.CaretBrushProperty, "GlassTextBrush");
-        AutomationProperties.SetName(input, "离线用户名");
+        AutomationProperties.SetName(input, LauncherText.Get("离线用户名"));
         field.Child = input;
         body.Children.Add(field);
         var login = Pill("登录", PillKind.Primary, () => { if (input.Text.Trim().Length == 0) return; UseOffline(input.Text.Trim()); input.Clear(); Refresh(); });
@@ -1122,7 +1122,7 @@ internal sealed class GlassAccountWorkspace : IDisposable
         (Border passField, PasswordBox passBox) = PasswordField("密码");
         foreach (Border field in new[] { nameField, serverField, userField, passField }) form.Children.Add(field);
         var remember = new CheckBox {
-            Content = "记住密码", Style = (Style)_view.FindResource("GlassCheckBox"), Margin = new Thickness(2, 0, 0, 0)
+            Content = LauncherText.Get("记住密码"), Style = (Style)_view.FindResource("GlassCheckBox"), Margin = new Thickness(2, 0, 0, 0)
         };
         form.Children.Add(remember);
         var error = Text("", 12, FontWeights.Normal);
@@ -1138,8 +1138,8 @@ internal sealed class GlassAccountWorkspace : IDisposable
             error.Visibility = Visibility.Collapsed;
             string user = userBox.Text.Trim(), password = passBox.Password;
             string address = serverBox.Text.Trim(), typedName = nameBox.Text.Trim();
-            if (address.Length == 0) { ShowError(error, "请填写 Yggdrasil 地址。"); return; }
-            if (user.Length == 0 || password.Length == 0) { ShowError(error, "请填写账号和密码。"); return; }
+            if (address.Length == 0) { ShowError(error, LauncherText.Get("请填写 Yggdrasil 地址。")); return; }
+            if (user.Length == 0 || password.Length == 0) { ShowError(error, LauncherText.Get("请填写账号和密码。")); return; }
             login.IsEnabled = false;
             try
             {
@@ -1229,14 +1229,14 @@ internal sealed class GlassAccountWorkspace : IDisposable
                 EasingFunction = new System.Windows.Media.Animation.SineEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseInOut }
             });
         panel.Children.Add(slot);
-        var title = Text("等待选择角色", 19, FontWeights.SemiBold); title.HorizontalAlignment = HorizontalAlignment.Center; title.Margin = new Thickness(0, 14, 0, 0);
+        var title = Text(LauncherText.Get("等待选择角色"), 19, FontWeights.SemiBold); title.HorizontalAlignment = HorizontalAlignment.Center; title.Margin = new Thickness(0, 14, 0, 0);
         var note = Text(account is null ? site.Name : (site.Name.Length > 0 ? site.Name + " · " : "") + account.Username, 12.5, FontWeights.Normal, secondary: true);
         note.HorizontalAlignment = HorizontalAlignment.Center; note.Margin = new Thickness(0, 4, 0, 0); note.TextTrimming = TextTrimming.CharacterEllipsis; note.MaxWidth = 220;
-        var hint = Text("在右侧选择要使用的角色", 12, FontWeights.Normal, secondary: true);
+        var hint = Text(LauncherText.Get("在右侧选择要使用的角色"), 12, FontWeights.Normal, secondary: true);
         hint.HorizontalAlignment = HorizontalAlignment.Center; hint.Margin = new Thickness(0, 18, 0, 0); hint.Opacity = .8;
         panel.Children.Add(title); panel.Children.Add(note); panel.Children.Add(hint);
 
-        var back = IconButton(ChevronLeft, "返回外置登录", () => { if (!_siteBusy) OpenServers(forward: false); }, 30);
+        var back = IconButton(ChevronLeft, LauncherText.Get("返回外置登录"), () => { if (!_siteBusy) OpenServers(forward: false); }, 30);
         back.HorizontalAlignment = HorizontalAlignment.Left;
         back.VerticalAlignment = VerticalAlignment.Top;
         back.Margin = new Thickness(4, 26, 0, 0);
@@ -1281,7 +1281,7 @@ internal sealed class GlassAccountWorkspace : IDisposable
         _ = ShowFetchedHead(slot, () => GlassSkinSites.Head(character.Site.Server, character.Profile.Id, cancellationToken), cancellationToken);
         body.Children.Add(slot);
         var title = Text(character.Profile.Name, 19, FontWeights.SemiBold); title.HorizontalAlignment = HorizontalAlignment.Center; title.Margin = new Thickness(0, 16, 0, 0); title.TextTrimming = TextTrimming.CharacterEllipsis;
-        var subtitle = Text(character.Site.Name.Length > 0 ? character.Site.Name : "外置登录角色", 12.5, FontWeights.Normal, secondary: true); subtitle.HorizontalAlignment = HorizontalAlignment.Center; subtitle.Margin = new Thickness(0, 4, 0, 0);
+        var subtitle = Text(character.Site.Name.Length > 0 ? character.Site.Name : LauncherText.Get("外置登录角色"), 12.5, FontWeights.Normal, secondary: true); subtitle.HorizontalAlignment = HorizontalAlignment.Center; subtitle.Margin = new Thickness(0, 4, 0, 0);
         body.Children.Add(title); body.Children.Add(subtitle);
         var choose = Pill("选择此角色", PillKind.Primary, () =>
         {

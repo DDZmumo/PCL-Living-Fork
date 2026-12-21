@@ -11,6 +11,7 @@ using PCLCS;
 // Windows release/audit scripts separately verify actual old-name adapters and IO.
 internal static class LegacySettingsTests {
     internal static IEnumerable<(string Name, Action Run)> Cases() {
+        yield return ("launcher language is shared, previews without switching and falls back safely", Language);
         yield return ("settings schema keeps all LF keys and old default types", Definitions);
         yield return ("settings DES retains independently computed LF wire-format vectors", DesWireFormat);
         yield return ("settings saves before callbacks and caches only ordinary values", CacheAndCallbackOrder);
@@ -23,12 +24,42 @@ internal static class LegacySettingsTests {
         yield return ("settings Microsoft upgrade preserves explicit V2 logout and corrupt originals", LegacyMicrosoftUpgrade);
         yield return ("settings preferences respect explicit empty PCL values and rollback", PreferenceRollback);
     }
+    private static void Language() {
+        var fixture = new Fixture();
+        var culture = CultureInfo.CurrentCulture;
+        try {
+            Equal(LegacySettingSource.Registry, fixture.Entries[LauncherText.Setting].Source);
+            LauncherText.Initialize("unsupported");
+            Equal("设置", LauncherText.Get("设置"));
+            Equal("无法启动 测试：版本 {0}", LauncherText.Format("无法启动 {0}：{1}", "测试", "版本 {0}"));
+            LauncherText.Select(LauncherText.English);
+            Equal("设置", LauncherText.Get("设置"));
+            Equal("Settings", LauncherText.Get("设置", LauncherText.Selected));
+            fixture.Engine.Set(LauncherText.Setting, LauncherText.Selected);
+            fixture.Entries[LauncherText.Setting].ValueCache.Clear();
+            LauncherText.Initialize(fixture.Engine.Get(LauncherText.Setting) as string);
+            Equal("Language", LauncherText.Get("语言"));
+            Equal("Play", LauncherText.Get("启动游戏"));
+            Equal("Welcome to PCL-LF!", LauncherText.Get("欢迎使用 PCL-LF！"));
+            Equal("Showing 2 of 9 versions", LauncherText.Format("共 {0} 个版本，显示 {1} 个", 9, 2));
+            Equal(@"Could not launch 测试 {0}. D:\实例\{name}", LauncherText.Format("无法启动 {0}：{1}", "测试 {0}", @"D:\实例\{name}"));
+            Equal("Sign-in failed. HTTP 401 {0}", LauncherText.Format("登录失败：{0}", "HTTP 401 {0}"));
+            Equal("Minecraft error", LauncherText.DialogLabel("Minecraft 出现错误"));
+            Equal("实例名称 {1}", LauncherText.DialogLabel("实例名称 {1}"));
+            Equal("Untranslated 123", LauncherText.Format("Untranslated {0}", 123));
+            Equal("No translation 123", LauncherText.Get("No translation 123"));
+            Equal(culture, CultureInfo.CurrentCulture);
+        } finally {
+            LauncherText.Initialize(LauncherText.Chinese);
+        }
+    }
+
     private static void Definitions() {
         var fixture = new Fixture();
         // Notes use a version dismissal. Project favorites own their global JSON store;
         // the obsolete per-file favorite key is deliberately absent from active settings.
         // Base entries and the workbench's own copies of the personalisation settings.
-        Equal(255 + ShellScopedSettings.Keys.Count, fixture.Entries.Count);
+        Equal(256 + ShellScopedSettings.Keys.Count, fixture.Entries.Count);
         Equal(false, fixture.Entries["UiMusicRepeatOne"].DefaultValue);
         Equal(false, fixture.Entries["UiSkipWindowAnimations"].DefaultValue);
         Equal(false, ShellScopedSettings.IsScoped("UiSkipWindowAnimations"));
@@ -58,6 +89,9 @@ internal static class LegacySettingsTests {
         Equal(30, fixture.Entries["ToolLocalModPageSize"].DefaultValue);
         Equal(true, fixture.Entries["ToolLauncherUpdateAutoCheck"].DefaultValue);
         Equal(1, fixture.Entries["UiShellStyle"].DefaultValue);
+        Equal(LauncherText.Chinese, fixture.Entries[LauncherText.Setting].DefaultValue);
+        Equal(true, LfRegistryStorage.IsOwned(LauncherText.Setting));
+        Equal(false, ShellScopedSettings.IsScoped(LauncherText.Setting));
         Equal(true, fixture.Entries["UiShowModUpdateBanner"].DefaultValue);
         Equal("", fixture.Entries["UiGlassWallpaperPath"].DefaultValue);
         Equal("", fixture.Entries["UiGlassSidebarCustomColors"].DefaultValue);

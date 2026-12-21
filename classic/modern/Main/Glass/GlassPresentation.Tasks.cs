@@ -110,7 +110,7 @@ public sealed partial class GlassPresentationSession
             _state = owner.PlainText(string.Empty); _state.FontSize = 12; _state.Margin = new Thickness(10, 0, 0, 0); _state.VerticalAlignment = VerticalAlignment.Center; _state.TextWrapping = TextWrapping.NoWrap;
             _state.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationSecondary");
             _percent = owner.PlainText(string.Empty); _percent.FontSize = 13; _percent.FontWeight = FontWeights.SemiBold; _percent.VerticalAlignment = VerticalAlignment.Center; _percent.Margin = new Thickness(12, 0, 8, 0);
-            _cancel = new Button { Content = "取消", Style = owner.Style("GlassPresentationButton"), Height = 28, MinHeight = 28, Padding = new Thickness(12, 0, 12, 0), FontSize = 12.5 };
+            _cancel = new Button { Content = LauncherText.Get("取消"), Style = owner.Style("GlassPresentationButton"), Height = 28, MinHeight = 28, Padding = new Thickness(12, 0, 12, 0), FontSize = 12.5 };
             AutomationProperties.SetName(_cancel, "取消任务：" + loader.Name);
             _cancel.Click += (_, _) => { if (!owner.Live(_cancel)) return; Cancel(); owner.Refresh(); };
 
@@ -130,9 +130,9 @@ public sealed partial class GlassPresentationSession
             _progress = new SlimBar { Margin = new Thickness(0, 12, 0, 0) };
 
             _error = owner.PlainText(string.Empty); _error.TextWrapping = TextWrapping.Wrap; _error.Margin = new Thickness(0, 12, 0, 0); _error.Cursor = System.Windows.Input.Cursors.Hand;
-            _error.ToolTip = "单击复制错误详情";
+            _error.ToolTip = LauncherText.Get("单击复制错误详情");
             _error.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationDanger");
-            _error.MouseLeftButtonDown += (_, _) => { ModBase.ClipboardSet(_error.Text, false); ModMain.Hint("已复制错误详情！", ModMain.HintType.Green); };
+            _error.MouseLeftButtonDown += (_, _) => { ModBase.ClipboardSet(_error.Text, false); ModMain.Hint(LauncherText.Get("已复制错误详情！"), ModMain.HintType.Green); };
 
             var stack = new StackPanel();
             stack.Children.Add(header); stack.Children.Add(_progress); stack.Children.Add(_error); stack.Children.Add(_rows);
@@ -162,7 +162,7 @@ public sealed partial class GlassPresentationSession
             _progress.Visibility = failed ? Visibility.Collapsed : Visibility.Visible;
             _error.Visibility = failed ? Visibility.Visible : Visibility.Collapsed;
             if (failed) _error.Text = _loader.Error?.GetDisplay(true) ?? "任务失败";
-            _cancel.Content = failed ? "关闭" : "取消";
+            _cancel.Content = failed ? LauncherText.Get("关闭") : LauncherText.Get("取消");
 
             if (_loader is IMmcImportProgressOperation mmcOp)
             {
@@ -170,8 +170,8 @@ public sealed partial class GlassPresentationSession
                     !mmcOp.ImportProgress.CancellationRequested && !mmcOp.ImportProgress.DecisionStarted;
                 _cancel.ToolTip = mmcOp.ImportProgress.CancellationRequested ? "正在取消，等待文件操作结束" :
                     mmcOp.ImportProgress.DecisionStarted ? "正在保存导入结果，请等待文件操作结束" :
-                    failed ? "关闭任务" : "取消导入";
-                if (mmcOp.ImportProgress.CancellationRequested && state == ModBase.LoadState.Loading) _state.Text = "取消中";
+                    failed ? LauncherText.Get("关闭任务") : LauncherText.Get("取消导入");
+                if (mmcOp.ImportProgress.CancellationRequested && state == ModBase.LoadState.Loading) _state.Text = LauncherText.Get("取消中");
                 UpdateMmcStages(mmcOp.ImportProgress.Snapshot(state));
                 return;
             }
@@ -376,7 +376,7 @@ internal sealed class GlassTaskSidebar : Grid
         RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         RowDefinitions.Add(new RowDefinition());
         var head = new StackPanel();
-        head.Children.Add(Caption("总进度"));
+        head.Children.Add(Caption(LauncherText.Get("总进度")));
         _percent = Value(28); _percent.Margin = new Thickness(0, 2, 0, 0);
         head.Children.Add(_percent);
         var bar = new Grid { Height = 4, Margin = new Thickness(0, 10, 0, 14) };

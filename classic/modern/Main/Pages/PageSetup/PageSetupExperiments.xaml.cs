@@ -24,6 +24,6 @@ public partial class PageSetupExperiments : MyPageRight {
     internal void Reset() {
         SettingService.ResetSettings(this);
         RefreshOptions();
-        ModMain.Hint("已初始化实验功能设置。", ModMain.HintType.Green);
+        ModMain.Hint(LauncherText.Get("已初始化实验功能设置。"), ModMain.HintType.Green);
     }
 }

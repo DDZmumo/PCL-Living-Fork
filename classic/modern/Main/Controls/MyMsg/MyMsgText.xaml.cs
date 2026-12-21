@@ -28,7 +28,7 @@ public partial class MyMsgText : Grid {
     }
     private void AddAgentDiagnosis()
     {
-        var button = new MyButton { Text = "Agent 审查", Margin = new Thickness(12, 0, 0, 0),
+        var button = new MyButton { Text = LauncherText.Get("Agent 审查"), Margin = new Thickness(12, 0, 0, 0),
             ToolTip = "让 LivingAgent 结合最新日志和 Mod 环境排查这次崩溃" };
         PanBtn.Margin = new Thickness(8, 0, 8, 0);
         PanBtn.Children.Add(button);

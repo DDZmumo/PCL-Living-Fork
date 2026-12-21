@@ -81,15 +81,15 @@ internal sealed class GlassResourceInfo : Grid
         var glyph = new Path { Data = Geometry.Parse(TranslateGlyph), Width = 14, Height = 14, Stretch = Stretch.Uniform, Margin = new Thickness(0, 0, 6, 0),
             VerticalAlignment = VerticalAlignment.Center };
         glyph.SetResourceReference(Shape.FillProperty, "GlassPresentationAccent");
-        var label = new TextBlock { Text = "翻译简介", FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center };
+        var label = new TextBlock { Text = LauncherText.Get("翻译简介"), FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center };
         label.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationText");
         var button = new Button { Content = new StackPanel { Orientation = Orientation.Horizontal, Children = { glyph, label } },
             Height = 28, MinHeight = 28, MinWidth = 0, Padding = new Thickness(10, 0, 12, 0), HorizontalAlignment = HorizontalAlignment.Left,
             ToolTip = "获取 MCIM 提供的中文简介，显示在原文下方" };
         button.SetResourceReference(StyleProperty, "GlassPresentationButton");
-        System.Windows.Automation.AutomationProperties.SetName(button, "翻译简介");
+        System.Windows.Automation.AutomationProperties.SetName(button, LauncherText.Get("翻译简介"));
 
-        var source = new TextBlock { Text = "中文译文 · MCIM", FontSize = 11.5, Margin = new Thickness(0, 0, 0, 4) };
+        var source = new TextBlock { Text = LauncherText.Get("中文译文 · MCIM"), FontSize = 11.5, Margin = new Thickness(0, 0, 0, 4) };
         source.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationSecondary");
         var translated = new TextBlock { FontSize = 13, TextWrapping = TextWrapping.Wrap, LineHeight = 20 };
         translated.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationText");
@@ -107,21 +107,21 @@ internal sealed class GlassResourceInfo : Grid
             {
                 bool show = result.Visibility != Visibility.Visible;
                 result.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-                label.Text = show ? "收起译文" : "显示译文";
+                label.Text = show ? LauncherText.Get("收起译文") : LauncherText.Get("显示译文");
                 return;
             }
             if (Translate is not { } fetch) return;
             _translation?.Cancel();
             using var cancellation = _translation = new CancellationTokenSource();
             button.IsEnabled = false;
-            label.Text = "正在翻译…";
+            label.Text = LauncherText.Get("正在翻译…");
             try
             {
                 var answer = await fetch(cancellation.Token);
                 if (cancellation.IsCancellationRequested) return;
                 if (answer is null)
                 {
-                    label.Text = "翻译简介";
+                    label.Text = LauncherText.Get("翻译简介");
                     ModMain.Hint("此项目暂时没有可用的中文简介。", ModMain.HintType.Blue);
                     return;
                 }
@@ -129,12 +129,12 @@ internal sealed class GlassResourceInfo : Grid
                 outdated.Visibility = answer.IsCurrent ? Visibility.Collapsed : Visibility.Visible;
                 result.Visibility = Visibility.Visible;
                 fetched = true;
-                label.Text = "收起译文";
+                label.Text = LauncherText.Get("收起译文");
             }
-            catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { label.Text = "翻译简介"; }
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { label.Text = LauncherText.Get("翻译简介"); }
             catch (Exception error)
             {
-                label.Text = "翻译简介";
+                label.Text = LauncherText.Get("翻译简介");
                 Logger.Warn(error, "翻译资源简介失败");
                 ModMain.Hint("简介翻译暂不可用，请稍后重试。", ModMain.HintType.Red);
             }

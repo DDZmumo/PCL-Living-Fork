@@ -76,7 +76,7 @@ public partial class PageSetupPersonal {
         if (raw is null) { AddEditorText(row, text, column); return; }
         if (PersonalOptionsCatalog.IsToggle(definition.Key)) {
             if (!bool.TryParse(raw, out bool value)) { AddEditorText(row, text, column); return; }
-            var toggle = new CheckBox { Style = Theme.Style("GlassPresentationCheckBox"), Content = "启用", IsChecked = value, IsEnabled = false, IsHitTestVisible = false,
+            var toggle = new CheckBox { Style = Theme.Style("GlassPresentationCheckBox"), Content = LauncherText.Get("启用"), IsChecked = value, IsEnabled = false, IsHitTestVisible = false,
                 Focusable = false, Height = 24, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0), Tag = tagPrefix + definition.Key };
             Grid.SetColumn(toggle, column); row.Children.Add(toggle); return;
         }
@@ -141,9 +141,9 @@ public partial class PageSetupPersonal {
         }
         if (PersonalOptionsCatalog.IsToggle(key)) {
             bool valid = bool.TryParse(saved ?? current, out bool on);
-            var toggle = new CheckBox { Style = Theme.Style("GlassPresentationCheckBox"), Content = saved is not null && !valid ? "重新设置" : "启用", IsChecked = on, IsEnabled = enabled, Height = 24,
+            var toggle = new CheckBox { Style = Theme.Style("GlassPresentationCheckBox"), Content = saved is not null && !valid ? LauncherText.Get("重新设置") : LauncherText.Get("启用"), IsChecked = on, IsEnabled = enabled, Height = 24,
                 Tag = valuePrefix + key, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0),
-                ToolTip = "点击保存后生效。" };
+                ToolTip = LauncherText.Get("点击保存后生效。") };
             void ToggleChanged(object sender, RoutedEventArgs args) {
                 if (toggle.IsLoaded && !refreshing) SaveSchemeValue(key, toggle.IsChecked == true ? "true" : "false", saved);
             }
@@ -157,7 +157,7 @@ public partial class PageSetupPersonal {
         catch { initial = PersonalOptionsCatalog.SliderValue(key, fallback); invalid = true; }
         var slider = new TrackDragSlider { Style = Theme.Style("GlassPresentationSlider"), Maximum = PersonalOptionsCatalog.SliderMaximum(key), Value = initial, SmallChange = 1, LargeChange = 10, TickFrequency = 1, IsSnapToTickEnabled = true,
             IsEnabled = enabled, Tag = valuePrefix + key, VerticalAlignment = VerticalAlignment.Center,
-            ToolTip = "调整后点击保存才会生效。" };
+            ToolTip = LauncherText.Get("调整后点击保存才会生效。") };
         var dragHint = new GlassPageResources.SliderDragHint(slider);
         slider.Unloaded += (_, _) => dragHint.Dispose();
         dragHint.SetText(PersonalOptionsCatalog.SliderText(key, initial));
@@ -201,7 +201,7 @@ public partial class PageSetupPersonal {
         if (!profileKeyButtons.TryGetValue(key, out var button) || !button.Element.IsEnabled) return;
         CancelProfileCapture();
         captureKey = key; captureExpected = (string)EditorValues[key]; captureOwner = Target;
-        button.Text = "请按键…"; button.State = KeybindingPageButtonState.Capturing;
+        button.Text = LauncherText.Get("请按键…"); button.State = KeybindingPageButtonState.Capturing;
         CardCapture.Status.Text = PersonalOptionsCatalog.Title(key) + "：按下新按键，Esc 取消";
         CardCapture.ShowSelection(1, IsLoaded && ModAnimation.AniControlEnabled == 0);
     }
@@ -239,7 +239,7 @@ public partial class PageSetupPersonal {
     }
     private void CancelProfileCapture() {
         if (captureKey is not null && profileKeyButtons.TryGetValue(captureKey, out var button)) {
-            button.Text = captureExpected is null ? "设置按键" : InstanceKeybindingView.DisplayKey(captureExpected);
+            button.Text = captureExpected is null ? LauncherText.Get("设置按键") : InstanceKeybindingView.DisplayKey(captureExpected);
             button.State = button.Element.Tag is InstanceKeybindingData entry && entry.SharedCount > 1 ? KeybindingPageButtonState.Conflict : KeybindingPageButtonState.Normal;
         }
         if (captureKey is not null) CardCapture.ShowSelection(0, IsLoaded && ModAnimation.AniControlEnabled == 0);

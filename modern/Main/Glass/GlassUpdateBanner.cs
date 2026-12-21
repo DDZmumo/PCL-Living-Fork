@@ -66,7 +66,7 @@ internal sealed class GlassUpdateBanner : ContentControl
         surface.SetResourceReference(Border.BackgroundProperty, "GlassPresentationFill");
         surface.SetResourceReference(Border.BorderBrushProperty, "GlassPresentationSelected");
         Content = surface;
-        AutomationProperties.SetName(this, "可用更新");
+        AutomationProperties.SetName(this, LauncherText.Get("可用更新"));
     }
 
     internal void Show(int count, string subject)

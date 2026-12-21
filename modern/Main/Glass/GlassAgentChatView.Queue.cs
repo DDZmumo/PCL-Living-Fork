@@ -188,7 +188,7 @@ internal sealed partial class GlassAgentChatView
                 DockPanel.SetDock(remove, Dock.Right);
                 contents.Children.Add(remove);
             }
-            var state = Caption(item.Priority ? "插话中" : item.Paused ? "已暂停" : "排队中", true, 11.5);
+            var state = Caption(item.Priority ? LauncherText.Get("插话中") : item.Paused ? LauncherText.Get("已暂停") : LauncherText.Get("排队中"), true, 11.5);
             state.Margin = new Thickness(0, 0, 10, 0);
             contents.Children.Add(state);
             string displayCaption = QueueDisplayCaption(item.Caption, item.Attachments);

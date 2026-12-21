@@ -392,7 +392,7 @@ internal sealed class GlassLocalResourcesPage : ContentControl, IDisposable
         _loading.IsActive = loading;
         _loading.Visibility = loading ? Visibility.Visible : Visibility.Collapsed;
         _retry.Visibility = failed ? Visibility.Visible : Visibility.Collapsed;
-        _loadText.Text = failed ? _load.Error?.Message ?? "读取游戏资源失败" : "正在读取游戏资源";
+        _loadText.Text = failed ? _load.Error?.Message ?? "读取游戏资源失败" : LauncherText.Get("正在读取游戏资源");
         _loadStatus.Visibility = loading || failed ? Visibility.Visible : Visibility.Collapsed;
         Scroll.IsHitTestVisible = _loadStatus.Visibility != Visibility.Visible;
     }

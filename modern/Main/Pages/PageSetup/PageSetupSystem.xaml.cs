@@ -16,7 +16,7 @@ public partial class PageSetupSystem : GlassWorkspacePage
     {
         InitializeComponent();
         AttachScroll(PanBack);
-        AttachPlaceholder(TextSystemCache, "默认");
+        AttachPlaceholder(TextSystemCache, LauncherText.Get("默认"));
         SettingService.BindNativeControls(this);
         BindHint(SliderDownloadThread, value => (value + 1).ToString());
         BindHint(SliderDownloadSpeed, SpeedLimitText);
@@ -27,8 +27,8 @@ public partial class PageSetupSystem : GlassWorkspacePage
         CheckDebugMode.Unchecked += DebugModeChanged;
         CheckModpackMode.Checked += ModeChanged;
         CheckModpackMode.Unchecked += ModeChanged;
-        BtnSystemSettingExp.Click += (_, _) => ModMain.Hint("该功能尚在开发中！", Log: false);
-        BtnSystemSettingImp.Click += (_, _) => ModMain.Hint("该功能尚在开发中！", Log: false);
+        BtnSystemSettingExp.Click += (_, _) => ModMain.Hint(LauncherText.Get("该功能尚在开发中！"), Log: false);
+        BtnSystemSettingImp.Click += (_, _) => ModMain.Hint(LauncherText.Get("该功能尚在开发中！"), Log: false);
         RefreshBackupRetention();
         Loaded += (_, _) => {
             PanBack.ScrollToTop();
@@ -151,13 +151,13 @@ public partial class PageSetupSystem : GlassWorkspacePage
             if (!IsLoaded || SliderDownloadThread.Value < 100 || Settings.Get<bool>("HintDownloadThread")) return;
             Settings.Set("HintDownloadThread", true);
             ModMain.MyMsgBox("如果设置过多的下载线程，可能会导致下载时出现严重的卡顿。\r\n一般设置 64 线程即可满足大多数下载需求。",
-                "警告", "我知道了", IsWarn: true);
+                LauncherText.Get("警告"), LauncherText.Get("我知道了"), IsWarn: true);
         }));
     }
 
     private void DebugModeChanged(object sender, RoutedEventArgs args)
     {
         if (IsLoaded && ModAnimation.AniControlEnabled == 0)
-            ModMain.Hint("部分调试信息将在刷新或启动器重启后切换显示！");
+            ModMain.Hint(LauncherText.Get("部分调试信息将在刷新或启动器重启后切换显示！"));
     }
 }

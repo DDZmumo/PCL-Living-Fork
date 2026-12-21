@@ -208,14 +208,14 @@ internal sealed partial class GlassAgentChatView
         var panel = MenuPanel("如何批准 LivingAgent 的操作？", 304);
         var heading = (TextBlock)panel.Children[0];
         panel.Children.Clear();
-        var learn = new Button { Style = _resources.Style("GlassPresentationRowButton"), Content = Caption("了解更多", true, 12),
+        var learn = new Button { Style = _resources.Style("GlassPresentationRowButton"), Content = Caption(LauncherText.Get("了解更多"), true, 12),
             Padding = new Thickness(7, 3, 7, 3), Margin = new Thickness(0, 0, 4, 0) };
         learn.Click += (_, _) => {
             CloseModelPickerPopup();
             AgentUi.MyMsgBox("本地只读查询通常直接执行。选择「请求批准」时，修改内容或使用网页工具前会询问你。\n\n" +
                 "「帮我批准」会放行网页查询、常规设置、模组开关和打开文件位置。写入文件和高风险操作仍需确认。\n\n" +
                 "「完全访问」允许免确认使用当前已启用的工具。所选批准模式会持久保存，新建对话和下次启动后仍保持当前模式。模型服务自带的联网功能在 LivingAgent 设置中单独控制。",
-                "操作批准范围", "知道了");
+                LauncherText.Get("操作批准范围"), LauncherText.Get("知道了"));
         };
         DockPanel.SetDock(learn, Dock.Right);
         panel.Children.Add(new DockPanel { Children = { learn, heading } });
@@ -255,7 +255,7 @@ internal sealed partial class GlassAgentChatView
         var cfg = LauncherAgentConfigStore.Current;
         foreach (var level in Enum.GetValues<AgentReasoningEffortLevel>()) {
             string name = EffortName(level);
-            string label = level == AgentReasoningEffortLevel.Auto ? "自动（模型默认）" : name + "  ·  " + level;
+            string label = level == AgentReasoningEffortLevel.Auto ? LauncherText.Get("自动（模型默认）") : name + "  ·  " + level;
             panel.Children.Add(Option(label, null, level == cfg.ReasoningEffort, () => {
                 var latest = LauncherAgentConfigStore.Current;
                 if (!_isBusy && latest.ReasoningEffort != level) LauncherAgentConfigStore.Save(latest with { ReasoningEffort = level });
@@ -278,7 +278,7 @@ internal sealed partial class GlassAgentChatView
         var panel = MenuPanel("选择模型", 286);
         var prompt = GlassDialogControls.TextBox();
         prompt.Margin = new Thickness(4, 0, 4, 5);
-        panel.Children.Add(GlassDialogControls.WithPlaceholder(prompt, "搜索模型"));
+        panel.Children.Add(GlassDialogControls.WithPlaceholder(prompt, LauncherText.Get("搜索模型")));
         var models = new StackPanel();
         var scroll = new ScrollViewer { Content = models, MaxHeight = 218, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Style = _resources.Style("GlassPresentationScrollViewer") };
@@ -294,8 +294,8 @@ internal sealed partial class GlassAgentChatView
         status.TextWrapping = TextWrapping.Wrap;
         status.Margin = new Thickness(10, 4, 4, 4);
         panel.Children.Add(status);
-        var manual = GlassDialogControls.Button("刷新列表");
-        var settings = GlassDialogControls.Button("接口设置");
+        var manual = GlassDialogControls.Button(LauncherText.Get("刷新列表"));
+        var settings = GlassDialogControls.Button(LauncherText.Get("接口设置"));
         manual.MinHeight = settings.MinHeight = 30;
         settings.Margin = new Thickness(6, 0, 0, 0);
         settings.Click += (_, _) => { CloseModelPickerPopup(); OpenAgentSettings(); };
@@ -317,7 +317,7 @@ internal sealed partial class GlassAgentChatView
                 row.ToolTip = id;
                 models.Children.Add(row);
             }
-            status.Text = models.Children.Count == 0 ? "没有匹配的模型" :
+            status.Text = models.Children.Count == 0 ? LauncherText.Get("没有匹配的模型") :
                 models.Children.Count == 50 ? "显示前 50 个匹配项，请输入关键词筛选" : "切换模型或推理强度后会重建上下文";
             scroll.ScrollToTop();
         }
@@ -329,7 +329,7 @@ internal sealed partial class GlassAgentChatView
             _popupFetchCts = new CancellationTokenSource();
             var token = _popupFetchCts.Token;
             manual.IsEnabled = false;
-            status.Text = "正在读取模型列表…";
+            status.Text = LauncherText.Get("正在读取模型列表…");
             try {
                 var result = await AgentModelCatalogService.FetchModelsAsync(cfg.ProviderKind, cfg.BaseUrl, cfg.ApiKey, cancellationToken: token);
                 var latest = LauncherAgentConfigStore.Current;
@@ -502,7 +502,7 @@ internal sealed partial class GlassAgentChatView
         var adjustBtn = new Button
         {
             Style = _resources.Style("GlassPresentationRowButton"),
-            Content = Caption("调整上限", true, 11.5),
+            Content = Caption(LauncherText.Get("调整上限"), true, 11.5),
             Padding = new Thickness(7, 3, 7, 3),
             Margin = new Thickness(0, 0, 4, 0)
         };

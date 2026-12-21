@@ -76,7 +76,7 @@ namespace PCL
             button.Logo = ModBase.Logo.IconButtonTheme;
             void RefreshIcon()
             {
-                button.ToolTip = ModTheme.IsDarkTheme ? "切换到浅色主题" : "切换到深色主题";
+                button.ToolTip = ModTheme.IsDarkTheme ? LauncherText.Get("切换到浅色主题") : LauncherText.Get("切换到深色主题");
                 System.Windows.Automation.AutomationProperties.SetName(button, button.ToolTip.ToString());
             }
             button.Click += (_, _) => { ToggleLauncherColorMode(); RefreshIcon(); };
@@ -292,7 +292,7 @@ namespace PCL
         {
             Default = 0, DownloadInstall = 0, DownloadMod = 2, DownloadPack = 3,
             DownloadDataPack = 4, DownloadResourcePack = 5, DownloadShader = 6, DownloadMap = 7,
-            SetupLaunch = 0, SetupLink = 1, SetupUI = 2, SetupSystem = 3, SetupUpdate = 4, SetupPersonal = 5, SetupJava = 6, SetupDownload = 7, SetupBackup = 8, SetupExperiments = 9, LinkMain = 0,
+            SetupLaunch = 0, SetupLink = 1, SetupUI = 2, SetupSystem = 3, SetupUpdate = 4, SetupPersonal = 5, SetupJava = 6, SetupDownload = 7, SetupBackup = 8, SetupExperiments = 9, SetupLanguage = 10, LinkMain = 0,
             OtherHelp = 0, OtherAbout = 1, OtherTest = 2, OtherLogs = 4, OtherAgent = 5, OtherWorldExplorer = 6, InstanceOverall = 0,
             InstanceSetup = 1, InstanceModify = 2, InstanceMod = 3, InstanceModDisabled = 4,
             InstanceExport = 5, InstanceSaves = 6, InstanceScreenshots = 7,

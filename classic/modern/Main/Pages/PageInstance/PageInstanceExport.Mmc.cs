@@ -63,13 +63,13 @@ public partial class PageInstanceExport {
         BtnOverrideCancel.Visibility = Visibility.Collapsed;
         PanAdvancedStandard.Visibility = Visibility.Collapsed;
         PanMmcPortability.Visibility = Visibility.Visible;
-        CardAdvanced.Title = "可移植设置";
+        CardAdvanced.Title = LauncherText.Get("可移植设置");
         CardAdvanced.IsSwapped = false;
-        CardOptions.Title = "导出内容列表";
-        LabExportVersion.Text = "文件名版本";
-        TextExportVersion.HintText = "可留空";
-        TextExportVersion.ToolTip = "仅作为导出 ZIP 文件名的版本标记；组件版本与补丁按当前配置保留。";
-        BtnExport.Text = "预览并导出";
+        CardOptions.Title = LauncherText.Get("导出内容列表");
+        LabExportVersion.Text = LauncherText.Get("文件名版本");
+        TextExportVersion.HintText = LauncherText.Get("可留空");
+        TextExportVersion.ToolTip = LauncherText.Get("仅作为导出 ZIP 文件名的版本标记；组件版本与补丁按当前配置保留。");
+        BtnExport.Text = LauncherText.Get("预览并导出");
 
         // Reparent the actual original checkboxes and file-list panels. The ordinary
         // page's complete layout stays in the same BAML for ordinary instances.
@@ -84,7 +84,7 @@ public partial class PageInstanceExport {
         ConfigureMmcCheck(CheckOptionsSaves, "存档与地图个人数据", false);
         ConfigureMmcCheck(CheckOptionsScreenshots, "截图", false);
         ConfigureMmcCheck(CheckOptionsServers, "服务器列表及自动加入设置", false);
-        _mmcOtherGameFiles = new MyCheckBox { Name = "CheckMmcOtherGameFiles", Text = "允许携带未识别的游戏文件（可能含个人信息）" };
+        _mmcOtherGameFiles = new MyCheckBox { Name = "CheckMmcOtherGameFiles", Text = LauncherText.Get("允许携带未识别的游戏文件（可能含个人信息）") };
         RegisterName(_mmcOtherGameFiles.Name, _mmcOtherGameFiles);
         _mmcRequiredFiles = MmcFilePanel();
         _mmcScreenshotFiles = MmcFilePanel();

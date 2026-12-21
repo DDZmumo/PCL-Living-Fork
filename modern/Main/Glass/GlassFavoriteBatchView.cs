@@ -38,7 +38,7 @@ internal sealed class GlassFavoriteBatchView : Grid, IGlassDialogContent, IGlass
     private readonly Dictionary<Instance, (Image Icon, TextBlock Count)> _details = new();
     private readonly CancellationTokenSource _picker = new();
     private readonly StackPanel _instances = new();
-    private readonly TextBlock _readingMore = Text("正在读取其他实例……", 12, FontWeights.Normal, "GlassPresentationSecondary", top: 4);
+    private readonly TextBlock _readingMore = Text(LauncherText.Get("正在读取其他实例……"), 12, FontWeights.Normal, "GlassPresentationSecondary", top: 4);
     private FrameworkElement? _search;
     // Built-in (pack) instance icons convert through System.Drawing; decode each once per session on the UI thread.
     private static readonly Dictionary<string, ImageSource?> PackIcons = new(StringComparer.OrdinalIgnoreCase);
@@ -91,7 +91,7 @@ internal sealed class GlassFavoriteBatchView : Grid, IGlassDialogContent, IGlass
                 $"到 {preview.Target.Name}。", ModMain.HintType.Green);
         } catch (Exception error) {
             MeloongCore.Logger.Warn(error, "无法开始批量下载收藏" + kind);
-            ModMain.MyMsgBox(error.Message, "批量下载收藏", "确定", IsWarn: true);
+            ModMain.MyMsgBox(error.Message, LauncherText.Get("批量下载收藏"), LauncherText.Get("确定"), IsWarn: true);
         }
     }
 
@@ -180,9 +180,9 @@ internal sealed class GlassFavoriteBatchView : Grid, IGlassDialogContent, IGlass
             } catch (Exception error) {
                 if (_closed) return;
                 MeloongCore.Logger.Warn(error, "读取批量下载实例失败");
-                if (_cards.Count > 0) { ModMain.Hint("部分实例读取失败，仍可使用已列出的实例。"); return; }
+                if (_cards.Count > 0) { ModMain.Hint(LauncherText.Get("部分实例读取失败，仍可使用已列出的实例。")); return; }
                 _pickPage.Children.Clear();
-                _pickPage.Children.Add(PickMessage("读取实例失败：" + error.Message));
+                _pickPage.Children.Add(PickMessage(LauncherText.Format("读取实例失败：{0}", error.Message)));
             } finally {
                 _readingMore.Visibility = Visibility.Collapsed;
                 if (_search is not null && _cards.Count > 6) _search.Visibility = Visibility.Visible;
@@ -367,7 +367,7 @@ internal sealed class GlassFavoriteBatchView : Grid, IGlassDialogContent, IGlass
                 var controls = _details[instance];
                 if (icon is not null) controls.Icon.Source = _icons[instance] = icon;
                 if (mods < 0) continue;
-                controls.Count.Text = mods == 0 ? "还没有 Mod" : $"已有 {mods} 个 Mod";
+                controls.Count.Text = mods == 0 ? LauncherText.Get("还没有 Mod") : $"已有 {mods} 个 Mod";
                 controls.Count.Visibility = Visibility.Visible;
             }
         } catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -383,7 +383,7 @@ internal sealed class GlassFavoriteBatchView : Grid, IGlassDialogContent, IGlass
         page.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
         var lead = new StackPanel { Margin = new Thickness(2, 0, 0, 12) };
-        lead.Children.Add(Text("安装到哪个实例？", 15, FontWeights.SemiBold, "GlassPresentationText"));
+        lead.Children.Add(Text(LauncherText.Get("安装到哪个实例？"), 15, FontWeights.SemiBold, "GlassPresentationText"));
         lead.Children.Add(Text(_type == ResourceTypes.Mod
             ? "只列出当前游戏文件夹中装有模组加载器的实例。确认后会按它的游戏版本和加载器挑选版本，并检查必需前置。"
             : _type == ResourceTypes.DataPack ? "数据包不需要模组加载器，装在存档里：选好实例后再选一个存档。确认后会按游戏版本挑选文件。"
@@ -397,7 +397,7 @@ internal sealed class GlassFavoriteBatchView : Grid, IGlassDialogContent, IGlass
                 radio.Visibility = query.Length == 0 || instance.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
                     Environment(instance).Contains(query, StringComparison.OrdinalIgnoreCase) ? Visibility.Visible : Visibility.Collapsed;
         };
-        _search = GlassDialogControls.WithPlaceholder(filter, "搜索实例名称或版本");
+        _search = GlassDialogControls.WithPlaceholder(filter, LauncherText.Get("搜索实例名称或版本"));
         _search.Visibility = Visibility.Collapsed;
         _search.Margin = new Thickness(0, 0, 4, 10);
         SetRow(_search, 1);
@@ -410,9 +410,9 @@ internal sealed class GlassFavoriteBatchView : Grid, IGlassDialogContent, IGlass
         worlds = null;
         if (_type == ResourceTypes.DataPack) {
             worlds = new ComboBox { Style = GlassDialogControls.Style("GlassPresentationComboBox") };
-            AutomationProperties.SetName(worlds, "安装数据包的存档");
+            AutomationProperties.SetName(worlds, LauncherText.Get("安装数据包的存档"));
             worlds.SelectionChanged += (_, _) => Changed();
-            var label = Text("存档", 13, FontWeights.SemiBold, "GlassPresentationSecondary");
+            var label = Text(LauncherText.Get("存档"), 13, FontWeights.SemiBold, "GlassPresentationSecondary");
             label.VerticalAlignment = VerticalAlignment.Center;
             label.Margin = new Thickness(2, 0, 14, 0);
             var row = new DockPanel { Margin = new Thickness(0, 10, 4, 0) };
@@ -589,7 +589,7 @@ internal sealed class GlassFavoriteBatchView : Grid, IGlassDialogContent, IGlass
     private void ShowLoading(Instance target)
     {
         var loader = LoadingIcon();
-        var title = Text("正在检查兼容性", 15, FontWeights.SemiBold, "GlassPresentationText", top: 14);
+        var title = Text(LauncherText.Get("正在检查兼容性"), 15, FontWeights.SemiBold, "GlassPresentationText", top: 14);
         title.HorizontalAlignment = HorizontalAlignment.Center;
         var detail = Text(_type == ResourceTypes.Mod
             ? $"按 {Environment(target)} 挑选版本，并检查必需前置和已启用的 Mod"
@@ -601,7 +601,7 @@ internal sealed class GlassFavoriteBatchView : Grid, IGlassDialogContent, IGlass
             BorderThickness = new Thickness(), HorizontalAlignment = HorizontalAlignment.Center };
         _progress.SetResourceReference(Control.ForegroundProperty, "GlassPresentationAccent");
         _progress.SetResourceReference(Control.BackgroundProperty, "GlassPresentationTrack");
-        _progressText = Text("正在读取下载源……", 12, FontWeights.Normal, "GlassPresentationSecondary", top: 8);
+        _progressText = Text(LauncherText.Get("正在读取下载源……"), 12, FontWeights.Normal, "GlassPresentationSecondary", top: 8);
         _progressText.HorizontalAlignment = HorizontalAlignment.Center;
         _progressText.TextTrimming = TextTrimming.CharacterEllipsis;
         _progressText.TextWrapping = TextWrapping.NoWrap;
@@ -639,18 +639,18 @@ internal sealed class GlassFavoriteBatchView : Grid, IGlassDialogContent, IGlass
         lead.Margin = new Thickness(0, 0, 4, 14);
         rows.Children.Add(lead);
         if (preview.CompatibilityNote is { } note) rows.Children.Add(GlassDialogControls.Notice(note, DialogTone.Warning));
-        Section(rows, "有冲突，已跳过", preview.Skipped.Where(item => item.Conflict).Select(item =>
-            ModDownloadDependencies.Card(item.Project, item.Project.TranslatedName, item.Reason, "冲突", Tone.Danger)));
+        Section(rows, LauncherText.Get("有冲突，已跳过"), preview.Skipped.Where(item => item.Conflict).Select(item =>
+            ModDownloadDependencies.Card(item.Project, item.Project.TranslatedName, item.Reason, LauncherText.Get("冲突"), Tone.Danger)));
 
         if (preview.Type == ResourceTypes.Mod) {
             var primaries = preview.Mods.Where(file => !file.Dependency).ToArray();
-            Section(rows, "将安装", primaries.Select(file => Card(file.Project, file.Version, "将安装", Tone.Accent)));
-            Section(rows, "补齐前置", preview.Mods.Where(file => file.Dependency).Select(file => Card(file.Project, file.Version, "补齐前置", Tone.Accent)));
-            Section(rows, "已有前置", preview.InstalledDependencies.Select(item => ModDownloadDependencies.Card(item.Project!, item.Name,
-                item.Version?.Display ?? item.Version?.FileName ?? "", "已安装", Tone.Neutral)));
-        } else Section(rows, "将下载", preview.Resources.Select(file => Card(file.Project, file.Version, "将下载", Tone.Accent)));
-        Section(rows, "跳过", preview.Skipped.Where(item => !item.Conflict).Select(item =>
-            ModDownloadDependencies.Card(item.Project, item.Project.TranslatedName, item.Reason, "跳过", Tone.Danger)));
+            Section(rows, LauncherText.Get("将安装"), primaries.Select(file => Card(file.Project, file.Version, LauncherText.Get("将安装"), Tone.Accent)));
+            Section(rows, LauncherText.Get("补齐前置"), preview.Mods.Where(file => file.Dependency).Select(file => Card(file.Project, file.Version, LauncherText.Get("补齐前置"), Tone.Accent)));
+            Section(rows, LauncherText.Get("已有前置"), preview.InstalledDependencies.Select(item => ModDownloadDependencies.Card(item.Project!, item.Name,
+                item.Version?.Display ?? item.Version?.FileName ?? "", LauncherText.Get("已安装"), Tone.Neutral)));
+        } else Section(rows, LauncherText.Get("将下载"), preview.Resources.Select(file => Card(file.Project, file.Version, LauncherText.Get("将下载"), Tone.Accent)));
+        Section(rows, LauncherText.Get("跳过"), preview.Skipped.Where(item => !item.Conflict).Select(item =>
+            ModDownloadDependencies.Card(item.Project, item.Project.TranslatedName, item.Reason, LauncherText.Get("跳过"), Tone.Danger)));
 
         var scroll = GlassDialogControls.Scroll();
         scroll.Content = rows;

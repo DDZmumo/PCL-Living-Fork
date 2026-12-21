@@ -647,7 +647,7 @@ internal sealed partial class MinecraftLaunchLogWindow : Window, IMinecraftLaunc
         var logoScale = new ScaleTransform(.6, .6);
         var image = new Image { Source = logo, Width = 92, Height = 92, Opacity = 0, RenderTransformOrigin = new Point(.5, .5), RenderTransform = logoScale };
         RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
-        var name = new TextBlock { Text = "游戏日志", FontSize = 17, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center };
+        var name = new TextBlock { Text = LauncherText.Get("游戏日志"), FontSize = 17, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center };
         var detail = new TextBlock { Text = _instance, FontSize = 12.5, Opacity = .72, Margin = new Thickness(0, 3, 0, 0), HorizontalAlignment = HorizontalAlignment.Center };
         name.SetResourceReference(TextBlock.ForegroundProperty, EntranceTextBrushKey);
         detail.SetResourceReference(TextBlock.ForegroundProperty, EntranceTextBrushKey);

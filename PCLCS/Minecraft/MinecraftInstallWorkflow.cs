@@ -86,9 +86,9 @@ public sealed partial class MinecraftInstallEngine<TLoader, TNetFile, TInstance,
     }
     public void LoaderStateChangedHintOnly(TLoader loader) {
         int state = host.Loaders.State(loader);
-        if (state == host.States.Finished) Hint(host.Loaders.Name(loader) + "成功！", 2);
-        else if (state == host.States.Failed) Hint(host.Loaders.Name(loader) + "失败：" + host.Loaders.Error(loader)!.GetDisplay(false), 1);
-        else if (state == host.States.Canceled) Hint(host.Loaders.Name(loader) + "已取消！");
+        if (state == host.States.Finished) Hint(LauncherText.Format("{0}成功！", host.Loaders.Name(loader)), 2);
+        else if (state == host.States.Failed) Hint(LauncherText.Format("{0}失败：{1}", host.Loaders.Name(loader), host.Loaders.Error(loader)!.GetDisplay(false)), 1);
+        else if (state == host.States.Canceled) Hint(LauncherText.Format("{0}已取消！", host.Loaders.Name(loader)));
     }
     public void McInstallState(TLoader loader) {
         int state = host.Loaders.State(loader);
@@ -97,9 +97,9 @@ public sealed partial class MinecraftInstallEngine<TLoader, TNetFile, TInstance,
         string instanceFolder = host.CleanupInput(loader);
         string? versions = string.IsNullOrEmpty(instanceFolder) ? null : Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(instanceFolder));
         string? installRoot = string.Equals(Path.GetFileName(versions), "versions", StringComparison.OrdinalIgnoreCase) ? Path.GetDirectoryName(versions) : null;
-        if (state == host.States.Finished) { host.WriteIni(Path.Combine(installRoot ?? selected, "PCL.ini"), "InstanceCache", ""); Hint(host.Loaders.Name(loader) + "成功！", 2); }
-        else if (state == host.States.Failed) Message(host.Loaders.Error(loader)!.GetDisplay(true), host.Loaders.Name(loader) + "失败", true);
-        else if (state == host.States.Canceled) Hint(host.Loaders.Name(loader) + "已取消！");
+        if (state == host.States.Finished) { host.WriteIni(Path.Combine(installRoot ?? selected, "PCL.ini"), "InstanceCache", ""); Hint(LauncherText.Format("{0}成功！", host.Loaders.Name(loader)), 2); }
+        else if (state == host.States.Failed) Message(host.Loaders.Error(loader)!.GetDisplay(true), LauncherText.Format("{0}失败", host.Loaders.Name(loader)), true);
+        else if (state == host.States.Canceled) Hint(LauncherText.Format("{0}已取消！", host.Loaders.Name(loader)));
         McInstallFailedClearFolder(loader);
         if (installRoot is null || PathUtils.IsSame(installRoot, host.MinecraftFolder())) host.RefreshInstanceList();
     }

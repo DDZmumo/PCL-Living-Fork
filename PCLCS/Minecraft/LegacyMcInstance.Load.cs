@@ -151,7 +151,17 @@ public partial class LegacyMcInstance<TSelf, TState, TCard>
         }
     }
 
-    public string VersionDisplayName() {
+    // Keep the cached version description and exports independent of launcher language.
+    public string VersionDisplayName() => VersionDisplayName(LauncherText.Chinese);
+
+    public string DisplayInfo() {
+        if (LauncherText.Active == LauncherText.Chinese || StateCode == 0 || Info != VersionDisplayName()
+            || !string.IsNullOrEmpty(Ini("CustomInfo"))) return Info;
+        return VersionDisplayName(LauncherText.Active);
+    }
+
+    private string VersionDisplayName(string language) {
+        string Label(string value) => LauncherText.Get(value, language);
         string modLoaderInfo = "";
         if (Version.ModLoaders.HasFlagF(ModLoaders.Forge)) modLoaderInfo += ", Forge" + (Version.ModLoaderVersions[ModLoaders.Forge] == "未知版本" ? "" : " " + Version.ModLoaderVersions[ModLoaders.Forge]);
         if (Version.ModLoaders.HasFlagF(ModLoaders.NeoForge)) modLoaderInfo += ", NeoForge" + (Version.ModLoaderVersions[ModLoaders.NeoForge] == "未知版本" ? "" : " " + Version.ModLoaderVersions[ModLoaders.NeoForge]);
@@ -161,15 +171,15 @@ public partial class LegacyMcInstance<TSelf, TState, TCard>
         string info;
         switch (StateCode) {
             case 2: case 1: case 6: case 7: case 9: case 4: case 8:
-                if (Version.VanillaName.ContainsIgnoreCase("pre")) info = "预发布版 " + Version.VanillaName;
-                else if (Version.VanillaName.ContainsIgnoreCase("rc")) info = "发布候选 " + Version.VanillaName;
-                else if (Version.VanillaName.ContainsIgnoreCase("experimental")) info = "实验性快照" + Version.VanillaName;
-                else if (Version.VanillaName == "pending") info = "实验性快照";
-                else if (Version.IsSnapshot) info = Version.Reliable ? "快照版 " + Version.VanillaName.Replace("-snapshot", "") : "快照版";
-                else info = Version.Reliable ? "正式版 " + Version.VanillaName : "正式版";
+                if (Version.VanillaName.ContainsIgnoreCase("pre")) info = Label("预发布版") + " " + Version.VanillaName;
+                else if (Version.VanillaName.ContainsIgnoreCase("rc")) info = Label("发布候选") + " " + Version.VanillaName;
+                else if (Version.VanillaName.ContainsIgnoreCase("experimental")) info = Label("实验性快照") + (language == LauncherText.English ? " " : "") + Version.VanillaName;
+                else if (Version.VanillaName == "pending") info = Label("实验性快照");
+                else if (Version.IsSnapshot) info = Version.Reliable ? Label("快照版") + " " + Version.VanillaName.Replace("-snapshot", "") : Label("快照版");
+                else info = Version.Reliable ? Label("正式版") + " " + Version.VanillaName : Label("正式版");
                 break;
-            case 5: info = "远古版本"; break;
-            case 3: info = "愚人节版本 " + Version.VanillaName; break;
+            case 5: info = Label("远古版本"); break;
+            case 3: info = Label("愚人节版本") + " " + Version.VanillaName; break;
             case 0: return Info;
             default: return "发生了未知错误，请向作者反馈此问题";
         }

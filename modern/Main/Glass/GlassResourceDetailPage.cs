@@ -69,10 +69,10 @@ internal sealed class GlassResourceDetailPage : ContentControl, IDisposable
         body.Children.Add(GlassPageResources.Card(_summary, GlassPageLayout.CardRole.Content));
         var actions = new WrapPanel();
         _website = Button("转到 " + _project.Platform, () => _detail!.IntroWeb());
-        _wiki = Button("转到 MC 百科", () => _detail!.IntroWiki());
-        _noteAction = Button("添加备注", () => EditNote(true));
+        _wiki = Button(LauncherText.Get("转到 MC 百科"), () => _detail!.IntroWiki());
+        _noteAction = Button(LauncherText.Get("添加备注"), () => EditNote(true));
         _noteAction.ToolTip = "给这个资源写一段只有自己看得到的备注，比如兼容情况或使用心得";
-        var buttons = new List<Button> { _website, _wiki, Button("复制名称", () => _detail!.IntroCopy()) };
+        var buttons = new List<Button> { _website, _wiki, Button(LauncherText.Get("复制名称"), () => _detail!.IntroCopy()) };
         if (ResourceNotes.CanNote(_project)) buttons.Add(_noteAction);
         foreach (var button in buttons)
         {
@@ -105,7 +105,7 @@ internal sealed class GlassResourceDetailPage : ContentControl, IDisposable
         _status.Margin = new Thickness(0, 10, 0, 0);
         _status.TextAlignment = TextAlignment.Center;
         _status.MaxWidth = 480;
-        _retry = Button("重试", Reload);
+        _retry = Button(LauncherText.Get("重试"), Reload);
         _retry.HorizontalAlignment = HorizontalAlignment.Center;
         _retry.Margin = new Thickness(0, 10, 0, 0);
         var status = new StackPanel { Children = { _loading, _failed, _status, _retry } };
@@ -223,7 +223,7 @@ internal sealed class GlassResourceDetailPage : ContentControl, IDisposable
         _loading.IsActive = busy;
         _loading.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         _failed.Visibility = _retry.Visibility = failed ? Visibility.Visible : Visibility.Collapsed;
-        _status.Text = busy ? "正在获取版本列表" : failed ? _loader.Error?.Message ?? "加载失败" : empty ? "没有符合条件的版本" : "";
+        _status.Text = busy ? LauncherText.Get("正在获取版本列表") : failed ? _loader.Error?.Message ?? LauncherText.Get("加载失败") : empty ? LauncherText.Get("没有符合条件的版本") : "";
         _statusCard.Visibility = busy || failed || empty ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -305,13 +305,13 @@ internal sealed class GlassResourceDetailPage : ContentControl, IDisposable
     private void RenderNote()
     {
         string? note = ResourceNotes.Get(_project);
-        _noteAction.Content = note is null ? "添加备注" : "编辑备注";
+        _noteAction.Content = note is null ? LauncherText.Get("添加备注") : LauncherText.Get("编辑备注");
         _noteContent.Children.Clear();
         _noteCard.Visibility = note is null && !_editingNote ? Visibility.Collapsed : Visibility.Visible;
         if (_noteCard.Visibility != Visibility.Visible) return;
 
         var heading = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
-        var title = _resources.Text("备注");
+        var title = _resources.Text(LauncherText.Get("备注"));
         title.FontWeight = FontWeights.SemiBold;
         title.VerticalAlignment = VerticalAlignment.Center;
         if (_editingNote)
@@ -321,12 +321,12 @@ internal sealed class GlassResourceDetailPage : ContentControl, IDisposable
             var editor = new TextBox { Text = note ?? "", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 84, MaxHeight = 240,
                 MaxLength = ResourceNotes.MaxLength, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Style = _resources.Style("GlassPresentationTextBox"),
                 VerticalContentAlignment = VerticalAlignment.Top, Padding = new Thickness(8, 6, 8, 6) };
-            System.Windows.Automation.AutomationProperties.SetName(editor, "备注内容");
+            System.Windows.Automation.AutomationProperties.SetName(editor, LauncherText.Get("备注内容"));
             _noteContent.Children.Add(editor);
             var hint = _resources.Note("备注只保存在本机，会显示在详情页和收藏列表里。", 12);
             hint.Margin = new Thickness(0, 8, 0, 0);
             var save = GlassControls.Command("保存", () => { if (ResourceNotes.Set(_project, editor.Text)) { _editingNote = false; RenderNote(); } }, GlassControls.Tone.Primary);
-            var cancel = Button("取消", () => { _editingNote = false; RenderNote(); });
+            var cancel = Button(LauncherText.Get("取消"), () => { _editingNote = false; RenderNote(); });
             cancel.Margin = new Thickness(8, 0, 0, 0);
             var commands = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0), Children = { save, cancel } };
             DockPanel.SetDock(commands, Dock.Right);

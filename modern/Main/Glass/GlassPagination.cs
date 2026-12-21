@@ -33,7 +33,7 @@ internal sealed class GlassPagination : WrapPanel
             Visibility = resize is null ? Visibility.Collapsed : Visibility.Visible
         };
         GlassPageLayout.SetKeepWidth(SizeChoice, true);
-        AutomationProperties.SetName(SizeChoice, "每页条数");
+        AutomationProperties.SetName(SizeChoice, LauncherText.Get("每页条数"));
         foreach (int size in LauncherResourceBrowser.PageSizes)
             SizeChoice.Items.Add(new ComboBoxItem { Content = $"{size} 条/页", Tag = size });
         SizeChoice.SelectionChanged += (_, _) =>
@@ -41,13 +41,13 @@ internal sealed class GlassPagination : WrapPanel
             if (!_selectingSize && SizeChoice.SelectedItem is ComboBoxItem { Tag: int size })
                 resize?.Invoke(size);
         };
-        FirstButton = CreateButton("M8,2 L3,8 8,14 M14,2 L9,8 14,14", "第一页", first);
-        PreviousButton = CreateButton("M10,2 L4,8 10,14", "上一页", previous);
+        FirstButton = CreateButton("M8,2 L3,8 8,14 M14,2 L9,8 14,14", LauncherText.Get("第一页"), first);
+        PreviousButton = CreateButton("M10,2 L4,8 10,14", LauncherText.Get("上一页"), previous);
         Number = resources.Text("1");
         Number.MinWidth = 34;
         Number.TextAlignment = TextAlignment.Center;
         Number.VerticalAlignment = VerticalAlignment.Center;
-        NextButton = CreateButton("M5,2 L11,8 5,14", "下一页", next);
+        NextButton = CreateButton("M5,2 L11,8 5,14", LauncherText.Get("下一页"), next);
         foreach (UIElement child in new UIElement[] { SizeChoice, FirstButton, PreviousButton, Number, NextButton })
             Children.Add(child);
 

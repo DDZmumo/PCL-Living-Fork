@@ -43,22 +43,22 @@ internal sealed class GlassLaunchOptionsPage : GlassWorkspacePage
             var hint = new GlassHint("这些设置只对该游戏版本生效，不影响其他版本。", GlassHint.Tone.Information, "HintIndieSetup") {
                 Margin = new Thickness(0, 0, 0, 15) };
             _sections.Children.Add(hint);
-            var personal = GlassSettingRows.Group(_sections, "个人游戏设置");
+            var personal = GlassSettingRows.Group(_sections, LauncherText.Get("个人游戏设置"));
             var sync = Choice("VersionPersonalOptionsSync", "跟随全局设置", "不同步，保留此版本的个人设置");
             AssignValues(sync, "0", "1");
-            GlassSettingRows.Row(personal, "个人设置同步", "关闭后，此版本保留自己的按键、鼠标、视野和字幕等设置。", sync);
+            GlassSettingRows.Row(personal, LauncherText.Get("个人设置同步"), LauncherText.Get("关闭后，此版本保留自己的按键、鼠标、视野和字幕等设置。"), sync);
         }
-        var arguments = GlassSettingRows.Group(_sections, "启动选项");
+        var arguments = GlassSettingRows.Group(_sections, LauncherText.Get("启动选项"));
         if (_instance is null) BuildGlobalArguments(arguments);
         else {
-            _instanceIsolation = Choice(null, "开启", "关闭");
+            _instanceIsolation = Choice(null, "开启", "不启用");
             _instanceIsolation.SelectionChanged += InstanceIsolationChanged;
-            GlassSettingRows.Row(arguments, "版本隔离", "开启后，此版本使用独立的存档、Mod 和配置文件夹。", _instanceIsolation);
+            GlassSettingRows.Row(arguments, LauncherText.Get("版本隔离"), LauncherText.Get("开启后，此版本使用独立的存档、Mod 和配置文件夹。"), _instanceIsolation);
             AddWindowTextFields(arguments);
         }
 
         // Memory: the allocation mode as a segmented choice, the custom amount with its value, then the usage meter.
-        var memory = GlassSettingRows.Group(_sections, "内存分配");
+        var memory = GlassSettingRows.Group(_sections, LauncherText.Get("内存分配"));
         var memoryModes = new List<RadioButton>();
         var modeBar = new StackPanel { Orientation = Orientation.Horizontal };
         string ramGroup = "LaunchMemory_" + Guid.NewGuid();
@@ -72,11 +72,11 @@ internal sealed class GlassLaunchOptionsPage : GlassWorkspacePage
         if (_instance is not null) AddMode("2", "跟随全局");
         AddMode("0", "自动");
         AddMode("1", "自定义");
-        GlassSettingRows.Row(memory, "分配方式", "自动配置会根据系统剩余内存和游戏需要分配。", modeBar);
+        GlassSettingRows.Row(memory, LauncherText.Get("分配方式"), LauncherText.Get("自动配置会根据系统剩余内存和游戏需要分配。"), modeBar);
         _memory.Style = Theme.Style("GlassPresentationSlider");
         _memory.VerticalAlignment = VerticalAlignment.Center;
         SettingService.SetKey(_memory, _prefix + "RamCustom");
-        AutomationProperties.SetName(_memory, "游戏分配内存");
+        AutomationProperties.SetName(_memory, LauncherText.Get("游戏分配内存"));
         var amount = Theme.Text("");
         amount.FontWeight = FontWeights.SemiBold;
         amount.MinWidth = 64;
@@ -86,7 +86,7 @@ internal sealed class GlassLaunchOptionsPage : GlassWorkspacePage
         DockPanel.SetDock(amount, Dock.Right);
         customSlider.Children.Add(amount);
         customSlider.Children.Add(_memory);
-        GlassSettingRows.Row(memory, "自定义内存", "仅在分配方式为“自定义”时生效。", customSlider);
+        GlassSettingRows.Row(memory, LauncherText.Get("自定义内存"), LauncherText.Get("仅在分配方式为“自定义”时生效。"), customSlider);
         var ramHint = new GlassPageResources.SliderDragHint(_memory);
         void RefreshAmount() {
             string text = $"{ManualMemory((int)_memory.Value):0.##} GB";
@@ -103,15 +103,15 @@ internal sealed class GlassLaunchOptionsPage : GlassWorkspacePage
                 if (ModMain.MyMsgBox("内存优化会延长启动时间，建议仅在内存不足时开启。" + permission,
                     "内存优化", "启用", "取消") != 1) optimize.IsChecked = false;
             };
-            GlassSettingRows.Row(memory, "启动前优化内存", "启动前整理系统内存，会延长启动时间，建议仅在内存不足时开启。", optimize);
-        } else GlassSettingRows.Row(memory, "启动前优化内存", "整理系统内存后再启动游戏。", Choice("VersionRamOptimize", "跟随全局设置", "开启", "关闭"));
-        var usage = GlassSettingRows.Row(memory, "内存使用", null, null);
+            GlassSettingRows.Row(memory, LauncherText.Get("启动前优化内存"), LauncherText.Get("启动前整理系统内存，会延长启动时间，建议仅在内存不足时开启。"), optimize);
+        } else GlassSettingRows.Row(memory, LauncherText.Get("启动前优化内存"), LauncherText.Get("整理系统内存后再启动游戏。"), Choice("VersionRamOptimize", "跟随全局设置", "开启", "不启用"));
+        var usage = GlassSettingRows.Row(memory, LauncherText.Get("内存使用"), null, null);
         _memoryMeter.Margin = new Thickness();
         usage.AddBelow(_memoryMeter);
 
         // The global offline-skin card is retired: offline skins are managed with the account.
         if (_instance is not null) {
-            var server = GlassSettingRows.Group(_sections, "服务器");
+            var server = GlassSettingRows.Group(_sections, LauncherText.Get("服务器"));
             var address = TextField("VersionServerEnter");
             address.TextChanged += (_, _) => {
                 string normalized = address.Text.Replace('：', ':').Replace('。', '.');
@@ -120,7 +120,7 @@ internal sealed class GlassLaunchOptionsPage : GlassWorkspacePage
                 address.Text = normalized;
                 address.CaretIndex = Math.Min(caret, normalized.Length);
             };
-            GlassSettingRows.Row(server, "自动进入服务器", "启动后直接连接这个服务器地址，留空则不进入。", address);
+            GlassSettingRows.Row(server, LauncherText.Get("自动进入服务器"), LauncherText.Get("启动后直接连接这个服务器地址，留空则不进入。"), address);
         }
         BuildAdvanced();
 
@@ -185,7 +185,7 @@ internal sealed class GlassLaunchOptionsPage : GlassWorkspacePage
                 Settings.ResetInstanceUserPreference("VersionAdvanceAssets", Instance: _instance);
             }
             SettingService.ResetSettings(this);
-            ModMain.Hint("已初始化启动设置！", ModMain.HintType.Green);
+            ModMain.Hint(LauncherText.Get("已初始化启动设置！"), ModMain.HintType.Green);
         }
         catch (Exception error) { Logger.Error(error, "初始化启动设置失败", LogBehavior.Alert); }
         Reload();
@@ -194,23 +194,23 @@ internal sealed class GlassLaunchOptionsPage : GlassWorkspacePage
     private void AddWindowTextFields(Panel arguments)
     {
         var title = TextField(_prefix + "ArgumentTitle", 100);
-        GlassSettingRows.Row(arguments, "游戏窗口标题", "留空则不修改。可以使用替换标记，详见“更多 → 帮助”。",
-            GlassDialogControls.WithPlaceholder(title, _instance is null ? "默认" : "跟随全局设置"));
+        GlassSettingRows.Row(arguments, LauncherText.Get("游戏窗口标题"), LauncherText.Get("留空则不修改。可以使用替换标记，详见“更多 → 帮助”。"),
+            GlassDialogControls.WithPlaceholder(title, _instance is null ? LauncherText.Get("默认") : LauncherText.Get("跟随全局设置")));
         var information = TextField(_prefix + "ArgumentInfo");
         information.ValidateRules.Add(new ValidateExcept(new[] { '"', '“', '”' }));
-        GlassSettingRows.Row(arguments, "自定义信息", "显示在游戏主界面左下角和 F3 界面。Minecraft 26.1 起不再支持。",
-            _instance is null ? information : GlassDialogControls.WithPlaceholder(information, "跟随全局设置"));
+        GlassSettingRows.Row(arguments, LauncherText.Get("自定义信息"), LauncherText.Get("显示在游戏主界面左下角和 F3 界面。Minecraft 26.1 起不再支持。"),
+            _instance is null ? information : GlassDialogControls.WithPlaceholder(information, LauncherText.Get("跟随全局设置")));
     }
 
     private void BuildGlobalArguments(Panel panel)
     {
-        var isolation = Choice("LaunchArgumentIndieV2", "关闭", "隔离可安装 Mod 的版本", "隔离非正式版",
+        var isolation = Choice("LaunchArgumentIndieV2", "不启用", "隔离可安装 Mod 的版本", "隔离非正式版",
             "隔离可安装 Mod 的版本与非正式版", "隔离所有版本");
         isolation.SelectionChanged += (_, _) => {
             if (!_reading && IsLoaded)
-                ModMain.MyMsgBox("此设置应用于之后新安装的版本。已有版本可在版本独立设置里调整隔离方式。");
+                ModMain.MyMsgBox(LauncherText.Get("此设置应用于之后新安装的版本。已有版本可在版本独立设置里调整隔离方式。"));
         };
-        GlassSettingRows.Row(panel, "默认版本隔离", "新安装的版本据此决定存档、Mod 等是否与其他版本分开存放。", isolation);
+        GlassSettingRows.Row(panel, LauncherText.Get("默认版本隔离"), LauncherText.Get("新安装的版本据此决定存档、Mod 等是否与其他版本分开存放。"), isolation);
         AddWindowTextFields(panel);
         var visibility = Choice("LaunchArgumentVisible", "游戏启动后立即关闭", "游戏启动后隐藏，游戏退出后自动关闭",
             "游戏启动后隐藏，游戏退出后重新打开", "游戏启动后最小化", "游戏启动后仍保持不变");
@@ -220,9 +220,9 @@ internal sealed class GlassLaunchOptionsPage : GlassWorkspacePage
             if (ModMain.MyMsgBox("游戏启动后立即关闭启动器会关闭崩溃检测和更改游戏窗口标题等功能。",
                 "启动器可见性", "继续", "取消") != 1) visibility.SelectedItem = args.RemovedItems[0];
         };
-        GlassSettingRows.Row(panel, "启动器可见性", "游戏运行期间启动器窗口如何处理。", visibility);
-        GlassSettingRows.Row(panel, "显示启动日志", "启动游戏时，在独立窗口中查看启动过程和 Minecraft 的实时输出。", GlassSettingRows.Switch("LaunchShowLog"));
-        GlassSettingRows.Row(panel, "进程优先级", "游戏进程占用处理器的优先程度。",
+        GlassSettingRows.Row(panel, LauncherText.Get("启动器可见性"), LauncherText.Get("游戏运行期间启动器窗口如何处理。"), visibility);
+        GlassSettingRows.Row(panel, LauncherText.Get("显示启动日志"), LauncherText.Get("启动游戏时，在独立窗口中查看启动过程和 Minecraft 的实时输出。"), GlassSettingRows.Switch("LaunchShowLog"));
+        GlassSettingRows.Row(panel, LauncherText.Get("进程优先级"), LauncherText.Get("游戏进程占用处理器的优先程度。"),
             Choice("LaunchArgumentPriority", "高（优先保证游戏运行）", "中（平衡）", "低（优先保证其他程序运行）"));
         var size = Choice("LaunchArgumentWindowType", "全屏", "默认", "与启动器尺寸一致", "自定义尺寸", "最大化");
         var width = TextField("LaunchArgumentWindowWidth", 5);
@@ -239,7 +239,7 @@ internal sealed class GlassLaunchOptionsPage : GlassWorkspacePage
         size.SelectionChanged += (_, _) => UpdateSize();
         UpdateSize();
         // Custom width and height open under the row only when "自定义尺寸" is chosen.
-        var window = GlassSettingRows.Row(panel, "窗口大小", "游戏窗口打开时的尺寸。", size);
+        var window = GlassSettingRows.Row(panel, LauncherText.Get("窗口大小"), LauncherText.Get("游戏窗口打开时的尺寸。"), size);
         window.AddBelow(dimensions);
         void SyncBelow() => window.Below.Visibility = dimensions.Visibility;
         size.SelectionChanged += (_, _) => SyncBelow();
@@ -263,7 +263,7 @@ internal sealed class GlassLaunchOptionsPage : GlassWorkspacePage
 
     private void BuildAdvanced()
     {
-        var fields = GlassSettingRows.Expander(_sections, "高级选项", Theme.Style("GlassPresentationExpander"));
+        var fields = GlassSettingRows.Expander(_sections, LauncherText.Get("高级选项"), Theme.Style("GlassPresentationExpander"));
         var jvm = TextField(_prefix + "AdvanceJvm", 4000);
         jvm.AcceptsReturn = true;
         jvm.TextWrapping = TextWrapping.Wrap;
@@ -273,32 +273,32 @@ internal sealed class GlassLaunchOptionsPage : GlassWorkspacePage
         if (_instance is null) {
             var reset = GlassControls.Command("恢复默认", tone: GlassControls.Tone.Caution);
             reset.Click += (_, _) => { Settings.Reset("LaunchAdvanceJvm"); Reload(); };
-            GlassSettingRows.Row(fields, "Java 虚拟机参数", jvmNote, reset).AddBelow(jvm);
-        } else GlassSettingRows.Row(fields, "Java 虚拟机参数", jvmNote, GlassDialogControls.WithPlaceholder(jvm, "跟随全局设置"), wide: true);
-        GlassSettingRows.Row(fields, "游戏参数", "追加到 Minecraft 的启动参数。", TextField(_prefix + "AdvanceGame"), wide: true);
+            GlassSettingRows.Row(fields, LauncherText.Get("Java 虚拟机参数"), jvmNote, reset).AddBelow(jvm);
+        } else GlassSettingRows.Row(fields, LauncherText.Get("Java 虚拟机参数"), jvmNote, GlassDialogControls.WithPlaceholder(jvm, LauncherText.Get("跟随全局设置")), wide: true);
+        GlassSettingRows.Row(fields, LauncherText.Get("游戏参数"), LauncherText.Get("追加到 Minecraft 的启动参数。"), TextField(_prefix + "AdvanceGame"), wide: true);
         var run = TextField(_prefix + "AdvanceRun");
-        var wait = Check(_prefix + "AdvanceRunWait", "等待命令执行完成后再继续启动");
+        var wait = Check(_prefix + "AdvanceRunWait", LauncherText.Get("等待命令执行完成后再继续启动"));
         wait.Margin = new Thickness(0, 10, 0, 0);
         void UpdateWait() => wait.Visibility = run.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         run.TextChanged += (_, _) => UpdateWait();
         UpdateWait();
-        var command = GlassSettingRows.Row(fields, "启动前执行命令", "在 .minecraft 文件夹中执行，路径可以使用替换标记。", null);
+        var command = GlassSettingRows.Row(fields, LauncherText.Get("启动前执行命令"), LauncherText.Get("在 .minecraft 文件夹中执行，路径可以使用替换标记。"), null);
         command.AddBelow(run);
         command.AddBelow(wait);
         string[] garbageCollectors = ["尽量使用 ZGC", "尽量使用分代 ZGC", "标准 G1GC", "调优 G1GC", "不指定（可自定义）"];
         if (_instance is not null) garbageCollectors = ["跟随全局设置", .. garbageCollectors];
         var gc = Choice(_prefix + "AdvanceGC", garbageCollectors);
         AssignValues(gc, _instance is null ? ["0", "1", "2", "4", "3"] : ["0", "1", "2", "3", "5", "4"]);
-        GlassSettingRows.Row(fields, "内存管理", "Java 使用的垃圾回收器。", gc);
+        GlassSettingRows.Row(fields, LauncherText.Get("内存管理"), LauncherText.Get("Java 使用的垃圾回收器。"), gc);
         if (_instance is not null) {
-            GlassSettingRows.Row(fields, "禁止更新 Mod", "检查更新时跳过此版本的 Mod。", GlassSettingRows.Switch("VersionAdvanceDisableModUpdate"));
-            GlassSettingRows.Row(fields, "关闭文件校验", "启动时不再校验游戏资源文件，可能导致缺失文件不被发现。", GlassSettingRows.Switch("VersionAdvanceAssetsV2"));
+            GlassSettingRows.Row(fields, LauncherText.Get("禁止更新 Mod"), LauncherText.Get("检查更新时跳过此版本的 Mod。"), GlassSettingRows.Switch("VersionAdvanceDisableModUpdate"));
+            GlassSettingRows.Row(fields, LauncherText.Get("关闭文件校验"), LauncherText.Get("启动时不再校验游戏资源文件，可能导致缺失文件不被发现。"), GlassSettingRows.Switch("VersionAdvanceAssetsV2"));
         }
-        GlassSettingRows.Row(fields, "禁用 Java Launch Wrapper", "遇到启动兼容性问题时再开启。", GlassSettingRows.Switch(_prefix + "AdvanceDisableJLW"));
-        GlassSettingRows.Row(fields, "禁用 LWJGL Unsafe Agent", "遇到启动兼容性问题时再开启。", GlassSettingRows.Switch(_prefix + "AdvanceDisableLUA"));
+        GlassSettingRows.Row(fields, LauncherText.Get("禁用 Java Launch Wrapper"), LauncherText.Get("遇到启动兼容性问题时再开启。"), GlassSettingRows.Switch(_prefix + "AdvanceDisableJLW"));
+        GlassSettingRows.Row(fields, LauncherText.Get("禁用 LWJGL Unsafe Agent"), LauncherText.Get("遇到启动兼容性问题时再开启。"), GlassSettingRows.Switch(_prefix + "AdvanceDisableLUA"));
         if (_instance is null) {
-            GlassSettingRows.Row(fields, "使用高性能显卡", "让游戏优先使用独立显卡。", GlassSettingRows.Switch("LaunchAdvanceGraphicCard"));
-            GlassSettingRows.Row(fields, "正版登录时验证 SSL 证书", "网络环境存在证书问题时可以关闭。", GlassSettingRows.Switch("ToolDownloadCert"));
+            GlassSettingRows.Row(fields, LauncherText.Get("使用高性能显卡"), LauncherText.Get("让游戏优先使用独立显卡。"), GlassSettingRows.Switch("LaunchAdvanceGraphicCard"));
+            GlassSettingRows.Row(fields, LauncherText.Get("正版登录时验证 SSL 证书"), LauncherText.Get("网络环境存在证书问题时可以关闭。"), GlassSettingRows.Switch("ToolDownloadCert"));
         }
     }
 
@@ -328,7 +328,7 @@ internal sealed class GlassLaunchOptionsPage : GlassWorkspacePage
     {
         var box = new ComboBox { Style = Theme.Style("GlassPresentationComboBox") };
         if (key is not null) SettingService.SetKey(box, key);
-        foreach (string label in labels) box.Items.Add(new ComboBoxItem { Content = label });
+        foreach (string label in labels) box.Items.Add(new ComboBoxItem { Content = LauncherText.Get(label) });
         return box;
     }
 
@@ -355,9 +355,9 @@ internal sealed class GlassLaunchOptionsPage : GlassWorkspacePage
 
     private RadioButton Option(string key, string value, string label, string group)
     {
-        var choice = new RadioButton { Content = Theme.Text(label), GroupName = group, FontSize = 14, Style = Theme.Style("GlassPresentationRadioBox"),
+        var choice = new RadioButton { Content = Theme.Text(LauncherText.Get(label)), GroupName = group, FontSize = 14, Style = Theme.Style("GlassPresentationRadioBox"),
             Margin = new Thickness(0, 4, 16, 4) };
-        AutomationProperties.SetName(choice, label);
+        AutomationProperties.SetName(choice, LauncherText.Get(label));
         SettingService.SetKey(choice, key);
         SettingService.SetValue(choice, value);
         return choice;

@@ -117,7 +117,7 @@ internal sealed class GlassInstallComponentCard
         {
             var icon = MakeIcon(iconAddress, 18);
             icon.Name = name;
-            version = theme.Note("无", 13);
+            version = theme.Note(LauncherText.Get("无"), 13);
             version.VerticalAlignment = VerticalAlignment.Center;
             version.TextWrapping = TextWrapping.NoWrap;
             version.TextTrimming = TextTrimming.CharacterEllipsis;

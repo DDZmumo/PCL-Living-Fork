@@ -64,11 +64,11 @@ namespace PCL
             pager.SelectSize(Native.PageSize);
             Native.PageChanged += (page, total) => pager.UpdateNavigation(page - 1, page > 1, page < total, total > 1);
             CardSelect.SetBackdropSource(PanAllBack);
-            BtnSelectUpdate = CardSelect.AddCommand(new Button { Content = "更新", Name = "BtnSelectUpdate" }, GlassSelectionDock.UpdateIcon);
-            BtnSelectEnable = CardSelect.AddCommand(new Button { Content = "启用", Name = "BtnSelectEnable" }, GlassSelectionDock.EnableIcon);
-            BtnSelectDisable = CardSelect.AddCommand(new Button { Content = "禁用", Name = "BtnSelectDisable" }, GlassSelectionDock.DisableIcon);
-            BtnSelectDelete = CardSelect.AddCommand(new Button { Content = "删除", Name = "BtnSelectDelete" }, GlassSelectionDock.DeleteIcon, danger: true);
-            BtnSelectCancel = CardSelect.AddCommand(new Button { Content = "取消选择", Name = "BtnSelectCancel" }, GlassSelectionDock.CancelIcon, dismiss: true);
+            BtnSelectUpdate = CardSelect.AddCommand(new Button { Content = LauncherText.Get("更新"), Name = "BtnSelectUpdate" }, GlassSelectionDock.UpdateIcon);
+            BtnSelectEnable = CardSelect.AddCommand(new Button { Content = LauncherText.Get("启用"), Name = "BtnSelectEnable" }, GlassSelectionDock.EnableIcon);
+            BtnSelectDisable = CardSelect.AddCommand(new Button { Content = LauncherText.Get("禁用"), Name = "BtnSelectDisable" }, GlassSelectionDock.DisableIcon);
+            BtnSelectDelete = CardSelect.AddCommand(new Button { Content = LauncherText.Get("删除"), Name = "BtnSelectDelete" }, GlassSelectionDock.DeleteIcon, danger: true);
+            BtnSelectCancel = CardSelect.AddCommand(new Button { Content = LauncherText.Get("取消选择"), Name = "BtnSelectCancel" }, GlassSelectionDock.CancelIcon, dismiss: true);
             GlassPageLayout.AttachSearch(SearchBox, "搜索 Mod 名称 / 描述 / 标签", SearchRun);
             // Available updates get their own call to action at the top of the list, not just a filter count.
             _updateBanner = new GlassUpdateBanner(UpdateAllMods, () => BtnFilterCanUpdate.IsChecked = true, DismissUpdateBanner);
@@ -390,7 +390,7 @@ namespace PCL
                 _loadingProgress.Start();
             } else {
                 _loadingProgress.Stop();
-                LabLoad.Text = failed ? "读取模组失败，请重试。" : _loadingCaption;
+                LabLoad.Text = failed ? LauncherText.Get("读取模组失败，请重试。") : _loadingCaption;
             }
             if (!belongs || loader.State != ModBase.LoadState.Finished) return;
             if (forceRefresh || !sameFolder || !ReferenceEquals(_displayedMods, loader.Output)) {

@@ -59,13 +59,13 @@ public partial class PageResource {
         FavoriteStatus = new TextBlock { Name = "FavoriteStatus", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(15) };
         FavoriteStatus.SetResourceReference(TextBlock.ForegroundProperty, "ColorBrushGray3");
         BtnSearchInstallModPack.Visibility = Visibility.Collapsed;
-        favoriteNotesButton = new MyButton { Text = "收起备注", Visibility = Visibility.Collapsed,
+        favoriteNotesButton = new MyButton { Text = LauncherText.Get("收起备注"), Visibility = Visibility.Collapsed,
             Height = BtnSearchRun.Height, MinWidth = BtnSearchRun.MinWidth, Margin = BtnSearchRun.Margin };
         Grid.SetColumn(favoriteNotesButton, Grid.GetColumn(BtnSearchInstallModPack));
         ((Grid)BtnSearchInstallModPack.Parent).Children.Add(favoriteNotesButton);
         favoriteNotesButton.Click += (_, _) => {
             showNotes = !showNotes;
-            favoriteNotesButton.Text = showNotes ? "收起备注" : "展开备注";
+            favoriteNotesButton.Text = showNotes ? LauncherText.Get("收起备注") : LauncherText.Get("展开备注");
             RenderFavorites();
         };
         BuildFavoriteActions();
@@ -103,7 +103,7 @@ public partial class PageResource {
         PanContent.Visibility = Visibility.Collapsed;
         PanLoad.Opacity = 1;
         PanLoad.Visibility = Visibility.Visible;
-        Load.Text = "正在读取收藏……";
+        Load.Text = LauncherText.Get("正在读取收藏……");
         Load.State.LoadingState = MyLoading.MyLoadingState.Run;
         QueueFavoriteCategoryRender();
     }
@@ -181,11 +181,11 @@ public partial class PageResource {
             };
             PanAlways.Title = "搜索" + title;
             var scope = (FavoriteEntries ?? Array.Empty<ResourceFavorite>()).Where(entry => entry.Matches(FavoriteCategory, null)).ToArray();
-            ComboSearchTag.Items.Clear(); ComboSearchTag.Items.Add(new MyComboBoxItem { Content = "全部", Tag = "" });
+            ComboSearchTag.Items.Clear(); ComboSearchTag.Items.Add(new MyComboBoxItem { Content = LauncherText.Get("全部"), Tag = "" });
             foreach (string value in scope.SelectMany(entry => entry.Tags).Distinct(StringComparer.Ordinal).OrderBy(value => value, StringComparer.Ordinal))
                 ComboSearchTag.Items.Add(new MyComboBoxItem { Content = value, Tag = value });
             ComboSearchTag.SelectedItem = ComboSearchTag.Items.Cast<ComboBoxItem>().FirstOrDefault(item => (string)item.Tag == tag) ?? ComboSearchTag.Items[0];
-            TextSearchVersion.Items.Clear(); TextSearchVersion.Items.Add(new MyComboBoxItem { Content = "全部 (也可自行输入)" });
+            TextSearchVersion.Items.Clear(); TextSearchVersion.Items.Add(new MyComboBoxItem { Content = LauncherText.Get("全部 (也可自行输入)") });
             foreach (string value in scope.SelectMany(entry => entry.KnownGameVersions).Distinct(StringComparer.Ordinal).OrderByDescending(value => value, Comparer<string>.Create(McUtils.CompareVersion)))
                 TextSearchVersion.Items.Add(new MyComboBoxItem { Content = value });
             TextSearchVersion.SelectedIndex = 0;
@@ -211,7 +211,7 @@ public partial class PageResource {
     private void ResetFavoriteFilter() {
         FavoriteRebuilding = true;
         try {
-            TextSearchName.Text = ""; TextSearchVersion.SelectedIndex = 0; TextSearchVersion.Text = "全部 (也可自行输入)"; ComboSearchSource.SelectedIndex = 0;
+            TextSearchName.Text = ""; TextSearchVersion.SelectedIndex = 0; TextSearchVersion.Text = LauncherText.Get("全部 (也可自行输入)"); ComboSearchSource.SelectedIndex = 0;
             ComboSearchTag.SelectedIndex = 0; ComboSearchLoader.SelectedIndex = 0;
         } finally { FavoriteRebuilding = false; }
         FavoriteLoaderVisibility(); ApplyFavoriteSearch();
@@ -381,9 +381,9 @@ public partial class PageResource {
             }
         }
         if (shown.Length == 0) {
-            FavoriteStatus.Text = FavoriteEntries is null ? "正在读取收藏……" :
-                FavoriteError is not null && all.Count == 0 ? "收藏暂时不可用。修复收藏文件后点击搜索重试。" :
-                all.Count == 0 ? "还没有收藏。点击资源项目旁的收藏按钮即可添加。" : "没有符合当前条件的收藏；未知版本信息不会计入版本筛选。";
+            FavoriteStatus.Text = FavoriteEntries is null ? LauncherText.Get("正在读取收藏……") :
+                FavoriteError is not null && all.Count == 0 ? LauncherText.Get("收藏暂时不可用。修复收藏文件后点击搜索重试。") :
+                all.Count == 0 ? LauncherText.Get("还没有收藏。点击资源项目旁的收藏按钮即可添加。") : "没有符合当前条件的收藏；未知版本信息不会计入版本筛选。";
             PanProjects.Children.Add(FavoriteStatus);
         }
         HintError.Visibility = FavoriteError is null ? Visibility.Collapsed : Visibility.Visible;

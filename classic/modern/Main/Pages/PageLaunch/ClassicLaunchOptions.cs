@@ -31,7 +31,7 @@ internal sealed class ClassicLaunchOptions
     private readonly Grid _row = new() { Margin = new Thickness(20, 0, 20, 10) };
     private readonly StackPanel _recent = new() { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 0, 10, 0) };
     private readonly MyIconButton _plus = new() { Logo = PlusLogo, LogoScale = .8, Width = 28, Height = 28, VerticalAlignment = VerticalAlignment.Bottom,
-        HorizontalAlignment = HorizontalAlignment.Right, ToolTip = "启动选项", Margin = new Thickness(0, 0, 0, 8) };
+        HorizontalAlignment = HorizontalAlignment.Right, ToolTip = LauncherText.Get("启动选项"), Margin = new Thickness(0, 0, 0, 8) };
     private readonly RotateTransform _plusTurn = new();
     private readonly Border _card;
     private readonly ScaleTransform _unfold = new(1, 0);
@@ -43,7 +43,7 @@ internal sealed class ClassicLaunchOptions
     private ClassicLaunchOptions()
     {
         // ---------- 启动前检查 (inline card, unfolds upwards from the + row) ----------
-        var title = new TextBlock { Text = "启动前检查", FontSize = 13, FontWeight = FontWeights.Bold, Margin = new Thickness(14, 12, 14, 4) };
+        var title = new TextBlock { Text = LauncherText.Get("启动前检查"), FontSize = 13, FontWeight = FontWeights.Bold, Margin = new Thickness(14, 12, 14, 4) };
         title.SetResourceReference(TextBlock.ForegroundProperty, "ColorBrush2");
         _card = new Border {
             CornerRadius = new CornerRadius(ClassicTheme.CardRadius), BorderThickness = new Thickness(1), Margin = new Thickness(20, 0, 20, 10),
@@ -57,9 +57,9 @@ internal sealed class ClassicLaunchOptions
         // ---------- 继续游玩 and the + button ----------
         _row.ColumnDefinitions.Add(new ColumnDefinition());
         _row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        _recent.Children.Add(new TextBlock { Text = "继续游玩", FontSize = 12, Opacity = .6, Margin = new Thickness(4, 0, 0, 2) });
+        _recent.Children.Add(new TextBlock { Text = LauncherText.Get("继续游玩"), FontSize = 12, Opacity = .6, Margin = new Thickness(4, 0, 0, 2) });
         _row.Children.Add(_recent);
-        AutomationProperties.SetName(_plus, "启动选项");
+        AutomationProperties.SetName(_plus, LauncherText.Get("启动选项"));
         _plus.RenderTransformOrigin = new Point(.5, .5);
         _plus.RenderTransform = _plusTurn;
         _plus.Click += (_, _) => SetOpen(!_open);
@@ -88,7 +88,7 @@ internal sealed class ClassicLaunchOptions
         if (_right is not null || ModMain.FrmLaunchRight is not PageLaunchRight right) return;
         _right = right;
         MyListItem recent = ClassicJavaParts.Take(right.ItemRecentWorld);
-        recent.ToolTip = "继续游玩这个世界";
+        recent.ToolTip = LauncherText.Get("继续游玩这个世界");
         _recent.Children.Add(recent);
         _recent.SetBinding(UIElement.VisibilityProperty, new Binding(nameof(UIElement.Visibility)) { Source = right.CardRecentWorlds });
         foreach (MyCheckBox check in new[] { right.CheckModDependencies, right.CheckAutoFillDependencies, right.CheckLaunchLog })
@@ -113,7 +113,7 @@ internal sealed class ClassicLaunchOptions
             finally { ModAnimation.AniControlEnabled--; }
         }
         _open = open;
-        AutomationProperties.SetName(_plus, open ? "收起启动选项" : "启动选项");
+        AutomationProperties.SetName(_plus, open ? LauncherText.Get("收起启动选项") : LauncherText.Get("启动选项"));
         bool animate = ModAnimation.AniControlEnabled == 0 && SystemParameters.ClientAreaAnimation && _root.IsLoaded;
         var duration = new Duration(TimeSpan.FromMilliseconds(animate ? (open ? 240 : 170) : 0));
         IEasingFunction ease = new CubicEase { EasingMode = open ? EasingMode.EaseOut : EasingMode.EaseIn };

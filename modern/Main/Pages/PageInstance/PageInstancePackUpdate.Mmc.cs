@@ -37,7 +37,7 @@ public partial class PageInstancePackUpdate {
         mmcReady = false;
         BtnOnline.IsEnabled = BtnLocal.IsEnabled = BtnBackups.IsEnabled = BtnOrigin.IsEnabled = false;
         BtnOrigin.Visibility = Visibility.Visible;
-        BtnBackups.Content = "环境记录";
+        BtnBackups.Content = LauncherText.Get("环境记录");
     }
     internal bool IsManagedOwner(ModMinecraft.McInstance owner, Guid instanceId) => mmcCaptured && ReferenceEquals(owner, mmcOwner)
         && instanceId == mmcInstanceId && MeloongCore.PathUtils.IsSame(owner.PathVersion, mmcRoot);
@@ -57,7 +57,7 @@ public partial class PageInstancePackUpdate {
         mmcReady = false; mmcSource = null; mmcVerified = null; record = null;
         mmcReleases.Clear(); catalog.Clear(); catalogError = null; catalogLoading = true;
         BtnOnline.IsEnabled = BtnLocal.IsEnabled = BtnBackups.IsEnabled = BtnOrigin.IsEnabled = false;
-        LabName.Text = mmcOwner.Name; LabVersion.Text = "正在读取…"; LabSource.Text = "MMC / Prism 整合包";
+        LabName.Text = mmcOwner.Name; LabVersion.Text = LauncherText.Get("正在读取…"); LabSource.Text = LauncherText.Get("MMC / Prism 整合包");
         mmcStateMessage = "正在核对当前 MMC 实例…"; RenderVersions();
         try {
             if (!MmcLocationMatches()) { ApplyMmcBlocked("当前页面对应的实例已变更，请重新进入实例设置。"); return; }
@@ -94,10 +94,10 @@ public partial class PageInstancePackUpdate {
                 mmcSource = snapshot.Source; mmcVerified = snapshot.Verified; mmcReady = true; catalogLoading = false;
                 mmcVersion = mmcVerified?.Identity.VersionId ?? Path.GetFileNameWithoutExtension(mmcSource.Definition.Origin.OriginalName);
                 mmcMinecraft = mmcSource.Manifest.Components.MinecraftVersion?.ToString() ?? "";
-                LabVersion.Text = string.IsNullOrWhiteSpace(mmcVersion) ? "未记录整合包版本" : mmcVersion;
-                LabSource.Text = mmcVerified is null ? "MMC / Prism 本地整合包 · 平台来源未核实" : mmcVerified.Identity.Platform + " · 项目 " + mmcVerified.Identity.ProjectId + " · 来源已核实";
+                LabVersion.Text = string.IsNullOrWhiteSpace(mmcVersion) ? LauncherText.Get("未记录整合包版本") : mmcVersion;
+                LabSource.Text = mmcVerified is null ? LauncherText.Get("MMC / Prism 本地整合包 · 平台来源未核实") : mmcVerified.Identity.Platform + " · 项目 " + mmcVerified.Identity.ProjectId + " · 来源已核实";
                 if (mmcMinecraft.Length > 0) LabSource.Text += " · Minecraft " + mmcMinecraft;
-                BtnOrigin.Content = mmcVerified is null ? "核实平台来源" : "重新核实来源";
+                BtnOrigin.Content = mmcVerified is null ? LauncherText.Get("核实平台来源") : LauncherText.Get("重新核实来源");
                 BtnLocal.IsEnabled = BtnBackups.IsEnabled = BtnOrigin.IsEnabled = true;
                 BtnOnline.IsEnabled = mmcVerified is not null;
                 GlassDialogControls.UpdateNotice(HintState, mmcVerified is null
@@ -167,7 +167,7 @@ public partial class PageInstancePackUpdate {
         mmcReady = false; mmcSource = null; mmcVerified = null; mmcStateMessage = message;
         catalogLoading = false; catalogError = null; catalog.Clear(); mmcReleases.Clear();
         BtnOnline.IsEnabled = BtnLocal.IsEnabled = BtnBackups.IsEnabled = BtnOrigin.IsEnabled = false;
-        LabVersion.Text = "暂不可更新"; GlassDialogControls.UpdateNotice(HintState, message, DialogTone.Warning);
+        LabVersion.Text = LauncherText.Get("暂不可更新"); GlassDialogControls.UpdateNotice(HintState, message, DialogTone.Warning);
         RenderVersions();
     }
     private bool IsCurrentMmcRelease(ResourceVersion version) => mmcVerified is not null && mmcReleases.TryGetValue(version, out var release)
@@ -210,7 +210,7 @@ public partial class PageInstancePackUpdate {
         try {
             int decision = ConfirmMmcVersion is not null ? ConfirmMmcVersion(release) : ModMain.MyMsgBox(
                 "版本：" + (version.Display ?? version.Version ?? release.VersionId) + "\r\n发布 ID：" + release.VersionId + "\r\n文件：" + release.File.FileName +
-                "\r\n\r\n将核对发布文件和 MMC 整合包内容，下载后预览文件与组件变更。", "更新整合包", "下载并预览", "取消");
+                "\r\n\r\n将核对发布文件和 MMC 整合包内容，下载后预览文件与组件变更。", LauncherText.Get("更新整合包"), LauncherText.Get("下载并预览"), LauncherText.Get("取消"));
             if (decision == 1 && rowRevision == revision && MmcOwnerCurrent())
                 ObserveMmcOperation(MmcPackageUpdateUi.StartOnlineSelected(mmcOwner, mmcCatalog, release, selection));
         } catch (Exception error) { ShowMmcActionError(error); }

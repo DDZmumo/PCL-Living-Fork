@@ -1,35 +1,35 @@
 <!-- SPDX-License-Identifier: MPL-2.0 -->
 <local:MyPageRight xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:PCL"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:lang="clr-namespace:PCL" xmlns:local="clr-namespace:PCL"
     xmlns:fx="clr-namespace:PCLLF.Wpf.Glass;assembly=PCLLF.Classic.WPF.Core"
     x:Class="PCL.PageSetupExperiments" PanScroll="PanBack">
     <local:MyScrollViewer x:Name="PanBack" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Margin="25,25,25,10">
-            <local:MyCard Title="界面渲染" x:Name="CardRendering" Margin="0,0,0,15"
+            <local:MyCard Title="{lang:Tr '界面渲染'}" x:Name="CardRendering" Margin="0,0,0,15"
                           Visibility="{x:Static fx:UiEffects.OptionVisibility}">
                 <StackPanel Margin="25,40,25,20">
                     <DockPanel ToolTip="{x:Static local:LauncherExperiments.RenderingHelp}">
                         <local:MyComboBox DockPanel.Dock="Right" x:Name="RenderingBackend"
                                           local:SettingService.Key="UiEffectsBackend" MinWidth="144" Height="28">
-                            <local:MyComboBoxItem local:SettingService.Value="0" Content="自动" />
-                            <local:MyComboBoxItem local:SettingService.Value="1" Content="优先 GPU" />
-                            <local:MyComboBoxItem local:SettingService.Value="2" Content="强制 CPU" />
+                            <local:MyComboBoxItem local:SettingService.Value="0" Content="{lang:Tr '自动'}" />
+                            <local:MyComboBoxItem local:SettingService.Value="1" Content="{lang:Tr '优先 GPU'}" />
+                            <local:MyComboBoxItem local:SettingService.Value="2" Content="{lang:Tr '强制 CPU'}" />
                         </local:MyComboBox>
                         <StackPanel Margin="0,0,16,0" VerticalAlignment="Center">
-                            <TextBlock Text="界面效果渲染" />
+                            <TextBlock Text="{lang:Tr '界面效果渲染'}" />
                             <TextBlock Text="{Binding RelativeSource={RelativeSource AncestorType=Window}, Path=(fx:UiEffects.Status), Mode=OneWay}"
                                        TextWrapping="Wrap" FontSize="12" Opacity="0.85" Margin="0,4,0,0" />
                         </StackPanel>
                     </DockPanel>
                 </StackPanel>
             </local:MyCard>
-            <local:MyCard Title="启动性能" Margin="0,0,0,15">
+            <local:MyCard Title="{lang:Tr '启动性能'}" Margin="0,0,0,15">
                 <StackPanel Margin="25,40,25,20">
-                    <local:MyCheckBox x:Name="FastPrepare" local:SettingService.Key="LaunchFastPrepare" Text="启动流程加速"
+                    <local:MyCheckBox x:Name="FastPrepare" local:SettingService.Key="LaunchFastPrepare" Text="{lang:Tr '启动流程加速'}"
                                       PreviewChange="ConfirmLaunchExperiment" Height="22" />
                     <TextBlock Text="{x:Static local:LauncherExperiments.PrepareHelp}" Margin="25,4,0,14"
                                Opacity="0.85" FontSize="12" TextWrapping="Wrap" />
-                    <local:MyCheckBox x:Name="LaunchTiming" local:SettingService.Key="LaunchTiming" Text="启动性能分析"
+                    <local:MyCheckBox x:Name="LaunchTiming" local:SettingService.Key="LaunchTiming" Text="{lang:Tr '启动性能分析'}"
                                       PreviewChange="ConfirmLaunchExperiment" Height="22" />
                     <TextBlock Text="{x:Static local:LauncherExperiments.TimingHelp}" Margin="25,4,0,0"
                                Opacity="0.85" FontSize="12" TextWrapping="Wrap" />

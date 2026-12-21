@@ -32,7 +32,7 @@ internal sealed class GlassShellRuntime : IDisposable {
     private readonly GlassLauncherView _view;
     private readonly Action _requestWorkspaceRefresh;
     private McInstance? _observedInstance;
-    private string _instanceName = "选择实例", _instanceDescription = string.Empty;
+    private string _instanceName = LauncherText.Get("选择实例"), _instanceDescription = string.Empty;
     private string? _instanceLogo, _gameFolder;
     private McInstance? _loadRequested;
     private readonly HashSet<McInstance> _loadingInstances = new(ReferenceEqualityComparer.Instance);
@@ -75,7 +75,7 @@ internal sealed class GlassShellRuntime : IDisposable {
         var operation = ModLaunch.McLaunchLoaderReal;
         double actual = operation?.Progress ?? task.Progress;
         string? stage = operation?.GetLoaderList(false).FirstOrDefault(item => item.State == ModBase.LoadState.Loading)?.Name;
-        return (double.IsFinite(actual) ? Math.Clamp(actual, 0, 1) : null, OneLine(stage ?? task.Name, 160));
+        return (double.IsFinite(actual) ? Math.Clamp(actual, 0, 1) : null, LauncherText.Get(OneLine(stage ?? task.Name, 160)));
     }
 
     internal void RefreshLaunchProgress() {
@@ -152,7 +152,7 @@ internal sealed class GlassShellRuntime : IDisposable {
             InstanceIcon = _instanceIcon,
             CanLaunch = canLaunch,
             IsLaunching = launching,
-            LaunchText = verifyingCharacter ? "正在验证角色" : waitingForRole ? "请先选择角色" : loadingInstances ? "正在加载" : downloadRequired ? "下载游戏" : "启动游戏",
+            LaunchText = verifyingCharacter ? LauncherText.Get("正在验证角色") : waitingForRole ? LauncherText.Get("请先选择角色") : loadingInstances ? LauncherText.Get("正在加载") : downloadRequired ? LauncherText.Get("下载游戏") : LauncherText.Get("启动游戏"),
             LaunchStatus = launchStatus,
             LaunchProgress = progress,
             DependencyCheckEnabled = Settings.Get<bool>("LaunchModDependencyCheck"),
@@ -190,10 +190,10 @@ internal sealed class GlassShellRuntime : IDisposable {
     }
 
     private void RefreshInstanceMetadata(McInstance? instance) {
-        _instanceName = instance is null ? "选择实例" : OneLine(instance.Name, 160);
+        _instanceName = instance is null ? LauncherText.Get("选择实例") : OneLine(instance.Name, 160);
         // An invalid instance's Info can contain a parser exception. Keep errors in their existing UI.
         _instanceDescription = instance is null || !instance.IsLoaded || instance.State == McInstance.McInstanceState.Error
-            ? string.Empty : OneLine(instance.Info, 200);
+            ? string.Empty : OneLine(instance.DisplayInfo(), 200);
         string? gameFolder = instance?.IsLoaded == true && instance.State != McInstance.McInstanceState.Error ? instance.PathIndie : null;
         if (!SamePathOrEmpty(_gameFolder, gameFolder)) { _gameFolder = gameFolder; InvalidateRecent(); }
         if (_recentWorld is not null) _recentDetail = RecentDetail(_recentWorld, _instanceName);
@@ -209,26 +209,26 @@ internal sealed class GlassShellRuntime : IDisposable {
     private static (string Name, int Revision, double Until, PCLLF.Presentation.Launch.LegacySkinRequest Request, string? Uuid) _offlineDisplay;
     private static (string Name, ImageSource? Avatar, string Method, string? PictureKey, string? Uuid)
         ReadAccountAppearance(bool waitingForRole) {
-        if (waitingForRole) return ("等待选择角色", null, "外置登录", null, null);
+        if (waitingForRole) return ("等待选择角色", null, LauncherText.Get("外置登录"), null, null);
         var provider = LauncherAccountSession.Current;
         if (provider != ModLaunch.McLoginType.Legacy) _offlineDisplay = default;
         if (provider == ModLaunch.McLoginType.Auth) {
             var character = GlassSkinSites.CurrentForLaunch();
-            if (character is null) return ("未登录", null, "外置登录", null, null);
+            if (character is null) return (LauncherText.Get("未登录"), null, LauncherText.Get("外置登录"), null, null);
             var skin = LauncherSkinSessions.SkinSiteRequest(character);
-            string server = string.IsNullOrWhiteSpace(character.Site.Name) ? "外置登录" : OneLine(character.Site.Name, 60);
+            string server = string.IsNullOrWhiteSpace(character.Site.Name) ? LauncherText.Get("外置登录") : OneLine(character.Site.Name, 60);
             return (OneLine(skin.Name, 100), LauncherSkinSessions.Avatar("Auth", skin), server,
                 AccountCardPictures.KeyFor("site", character.Key), skin.Id);
         }
-        if (provider == ModLaunch.McLoginType.Nide) return ("未登录", null, "统一通行证", null, null);
+        if (provider == ModLaunch.McLoginType.Nide) return (LauncherText.Get("未登录"), null, LauncherText.Get("统一通行证"), null, null);
         bool microsoft = provider == ModLaunch.McLoginType.Ms;
         string kind = microsoft ? "Ms" : "Legacy";
-        string method = microsoft ? "正版登录" : "离线登录";
-        if (microsoft && !LauncherAccountSession.MicrosoftSignedIn) return ("未登录", null, method, null, null);
+        string method = microsoft ? LauncherText.Get("正版登录") : LauncherText.Get("离线登录");
+        if (microsoft && !LauncherAccountSession.MicrosoftSignedIn) return (LauncherText.Get("未登录"), null, method, null, null);
         if (!microsoft) {
             // Only the displayed avatar is cached. Launch still reads the authoritative skin assignment.
             string player = LauncherAccountSession.OfflineName;
-            if (string.IsNullOrWhiteSpace(player)) return ("未登录", null, method, null, null);
+            if (string.IsNullOrWhiteSpace(player)) return (LauncherText.Get("未登录"), null, method, null, null);
             int revision = LauncherSkinAvatars.OfflineRevision;
             double now = Timestamp();
             if (_offlineDisplay.Name != player || _offlineDisplay.Revision != revision || now >= _offlineDisplay.Until)
@@ -238,7 +238,7 @@ internal sealed class GlassShellRuntime : IDisposable {
         }
         var request = LauncherSkinSessions.Skins.Input(kind);
         string name = request.Name;
-        if (string.IsNullOrWhiteSpace(name)) return ("未登录", null, method, null, null);
+        if (string.IsNullOrWhiteSpace(name)) return (LauncherText.Get("未登录"), null, method, null, null);
         return (OneLine(name, 100), LauncherSkinSessions.Avatar(kind, request), method,
             AccountCardPictures.KeyFor("ms", name), request.Id);
     }
@@ -404,7 +404,7 @@ internal sealed class GlassShellRuntime : IDisposable {
 
     private void OpenInstanceSettings(McInstance instance) {
         if (ModMinecraft.McInstanceLock.BlocksNavigation(instance)) {
-            ModMain.Hint("该版本正在被修改，暂时无法进入版本设置！", ModMain.HintType.Red);
+            ModMain.Hint(LauncherText.Get("该版本正在被修改，暂时无法进入版本设置！"), ModMain.HintType.Red);
             return;
         }
         if (!instance.IsLoaded) {
@@ -431,7 +431,7 @@ internal sealed class GlassShellRuntime : IDisposable {
             LauncherApplicationServices.IsLaunchActive() || LauncherApplicationServices.Launch.ReadSnapshot().HasRunningGame) return;
         if (!SamePath(instance.PathVersion, world.VersionPath) || !SamePath(instance.PathIndie, world.GameFolder)) {
             InvalidateRecent();
-            ModMain.Hint("此版本的游戏目录已经变化，请从存档管理页重新选择存档。", ModMain.HintType.Red);
+            ModMain.Hint(LauncherText.Get("此版本的游戏目录已经变化，请从存档管理页重新选择存档。"), ModMain.HintType.Red);
         } else {
             QuickPlayWorlds.Start(instance, world.Identifier!);
         }

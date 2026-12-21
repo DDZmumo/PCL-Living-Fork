@@ -190,7 +190,7 @@ public partial class GlassLauncherView
 
     private void ChooseAccountCardPicture()
     {
-        if (_accountCardKey is not { } key) { global::PCL.ModMain.Hint("登录账号后才能为它设置卡片背景。"); return; }
+        if (_accountCardKey is not { } key) { global::PCL.ModMain.Hint(LauncherText.Get("登录账号后才能为它设置卡片背景。")); return; }
         _ = global::PCL.AccountCardPictures.ChooseAsync(key, _accountCardName);
     }
 

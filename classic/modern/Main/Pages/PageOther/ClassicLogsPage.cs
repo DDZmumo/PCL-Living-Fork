@@ -21,7 +21,7 @@ namespace PCL;
 /// </summary>
 internal sealed class ClassicLogsPage : MyPageRight
 {
-    internal const string Title = "日志";
+    internal static string Title => LauncherText.Get("日志");
     internal const string Glyph = "M2,0 H10 L14,4 V16 H2 Z M3.5,1.5 V14.5 H12.5 V5.2 H8.8 V1.5 Z M5,7.4 H11 V8.7 H5 Z M5,10.4 H11 V11.7 H5 Z M5,4.4 H7.4 V5.7 H5 Z";
     private const string FolderGlyph = "M1,3 H6 L8,5 H15 V14 H1 Z";
 
@@ -37,8 +37,8 @@ internal sealed class ClassicLogsPage : MyPageRight
         _content.SetResourceReference(TextBlock.ForegroundProperty, "ColorBrush1");
         _game.Child = Secondary("正在读取游戏日志…", 13);
         _launcher.Child = Secondary("正在读取启动器日志…", 13);
-        _content.Children.Add(Card("上一次游戏运行", _game));
-        _content.Children.Add(Card("PCLLF 启动器日志", _launcher));
+        _content.Children.Add(Card(LauncherText.Get("上一次游戏运行"), _game));
+        _content.Children.Add(Card(LauncherText.Get("PCLLF 启动器日志"), _launcher));
         var scroll = new MyScrollViewer { Content = _content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         Child = scroll;
         PanScroll = "PanLogsScroll";
@@ -131,9 +131,9 @@ internal sealed class ClassicLogsPage : MyPageRight
         }
         if (run.Files.Count > 0) body.Children.Add(Files(run.Files));
 
-        var export = Button("导出游戏日志", primary: true);
+        var export = Button(LauncherText.Get("导出游戏日志"), primary: true);
         export.IsEnabled = run.Outcome != GameRunOutcome.None && run.Files.Count > 0;
-        var folder = Button("打开日志文件夹", primary: false);
+        var folder = Button(LauncherText.Get("打开日志文件夹"), primary: false);
         folder.IsEnabled = run.Outcome != GameRunOutcome.None;
         folder.Click += (_, _) => LogExportServices.Backend.OpenLogFolder(game: true);
         var actions = Actions(export, folder);
@@ -209,9 +209,9 @@ internal sealed class ClassicLogsPage : MyPageRight
         body.Children.Add(summary);
         body.Children.Add(hint);
         if (info.Files.Count > 0) body.Children.Add(Files(info.Files));
-        var export = Button("导出启动器日志", primary: true);
+        var export = Button(LauncherText.Get("导出启动器日志"), primary: true);
         export.IsEnabled = info.Files.Count > 0;
-        var folder = Button("打开日志文件夹", primary: false);
+        var folder = Button(LauncherText.Get("打开日志文件夹"), primary: false);
         folder.Click += (_, _) => LogExportServices.Backend.OpenLogFolder(game: false);
         var actions = Actions(export, folder);
         export.Click += (_, _) => Export(game: false, export, actions);
@@ -327,7 +327,7 @@ internal sealed class ClassicLogsPage : MyPageRight
         _exporting = true;
         string label = button.Text;
         button.IsEnabled = false;
-        button.Text = "正在导出…";
+        button.Text = LauncherText.Get("正在导出…");
         foreach (var old in actions.Children.OfType<MyButton>().Where(item => Equals(item.Tag, "reveal")).ToList()) actions.Children.Remove(old);
         LogExportResult result;
         try { result = await (game ? backend.ExportLastGameLogsAsync(path, CancellationToken.None) : backend.ExportLauncherLogsAsync(path, CancellationToken.None)); }
@@ -345,7 +345,7 @@ internal sealed class ClassicLogsPage : MyPageRight
         ModMain.Hint(result.Message, result.Success ? ModMain.HintType.Green : ModMain.HintType.Red);
         if (result.Success && result.FilePath is { } file && File.Exists(file))
         {
-            var reveal = Button("在文件夹中显示", primary: false);
+            var reveal = Button(LauncherText.Get("在文件夹中显示"), primary: false);
             reveal.Tag = "reveal";
             reveal.Click += (_, _) => Reveal(file);
             actions.Children.Add(reveal);

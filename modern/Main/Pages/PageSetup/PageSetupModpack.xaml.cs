@@ -11,14 +11,14 @@ public partial class PageSetupModpack : GlassWorkspacePage
     {
         InitializeComponent();
         AttachScroll(PanBack);
-        AttachPlaceholder(TextSystemCache, "默认");
+        AttachPlaceholder(TextSystemCache, LauncherText.Get("默认"));
         SettingService.BindNativeControls(this);
         Loaded += (_, _) => PageLoaded();
         CheckModpackMode.Checked += ModeChanged;
         CheckModpackMode.Unchecked += ModeChanged;
         TextSystemCache.TextChanged += (_, _) => {
             if (IsLoaded && !_refreshing && ModAnimation.AniControlEnabled == 0 && TextSystemCache.IsValidated)
-                ModMain.Hint("缓存文件夹将在重启启动器后生效。", Log: false);
+                ModMain.Hint(LauncherText.Get("缓存文件夹将在重启启动器后生效。"), Log: false);
         };
     }
 

@@ -179,11 +179,11 @@ internal sealed partial class GlassOnboardingFlow
         _cardDots = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 16, 0, 0) };
         for (int index = 0; index < Stops.Length; index++)
             _cardDots.Children.Add(new Border { Height = 6, Width = 6, CornerRadius = new CornerRadius(3), Margin = new Thickness(0, 0, 5, 0) });
-        Button finish = Kit.Button("结束引导", Kit.Kind.Quiet, () => { Save(OnboardingStep.Farewell); ShowFarewell(); });
+        Button finish = Kit.Button(LauncherText.Get("结束引导"), Kit.Kind.Quiet, () => { Save(OnboardingStep.Farewell); ShowFarewell(); });
         finish.Height = 34;
-        _cardBack = Kit.Button("上一步", Kit.Kind.Secondary, () => ShowStop(_stop - 1));
+        _cardBack = Kit.Button(LauncherText.Get("上一步"), Kit.Kind.Secondary, () => ShowStop(_stop - 1));
         _cardBack.Height = 34; _cardBack.MinWidth = 0; _cardBack.Margin = new Thickness(0, 0, 8, 0);
-        _cardNext = Kit.Button("下一步", Kit.Kind.Primary, () => ShowStop(_stop + 1));
+        _cardNext = Kit.Button(LauncherText.Get("下一步"), Kit.Kind.Primary, () => ShowStop(_stop + 1));
         _cardNext.Height = 34; _cardNext.MinWidth = 0;
         var footer = new DockPanel { Margin = new Thickness(0, 16, 0, 0), LastChildFill = false };
         DockPanel.SetDock(finish, Dock.Left);
@@ -356,7 +356,7 @@ internal sealed partial class GlassOnboardingFlow
         line.HorizontalAlignment = HorizontalAlignment.Center;
         line.TextAlignment = TextAlignment.Center;
         line.Margin = new Thickness(0, 10, 0, 26);
-        Button enter = Kit.Button("进入主界面", Kit.Kind.Primary, Complete);
+        Button enter = Kit.Button(LauncherText.Get("进入主界面"), Kit.Kind.Primary, Complete);
         enter.Height = 42;
         enter.HorizontalAlignment = HorizontalAlignment.Center;
         var content = new StackPanel { Margin = new Thickness(30, 32, 30, 28), Children = { head, title, line, enter } };

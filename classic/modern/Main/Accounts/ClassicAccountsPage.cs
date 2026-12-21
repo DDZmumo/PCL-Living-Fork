@@ -22,7 +22,7 @@ namespace PCL;
 internal sealed class ClassicAccountsPage : MyPageRight
 {
     internal enum Section { Microsoft, Offline, External, Skins, Capes }
-    internal const string Title = "账号与皮肤库";
+    internal static string Title => LauncherText.Get("账号与皮肤库");
     private const string PlusLogo = "M11,4 H13 V11 H20 V13 H13 V20 H11 V13 H4 V11 H11 Z";
     private const string CapeLogo = "M6,3 H18 L20,21 L12,18 L4,21 Z";
     private const string PersonLogo = "M12,12 A4.5,4.5 0 1 0 12,3 A4.5,4.5 0 1 0 12,12 Z M3,21 C3,16 7,14 12,14 C17,14 21,16 21,21 Z";
@@ -54,11 +54,11 @@ internal sealed class ClassicAccountsPage : MyPageRight
         _source = ModMain.FrmLaunchLeft;
         // ---------- Sidebar ----------
         var list = new StackPanel { Margin = new Thickness(0, 4, 0, 12), MinWidth = 152 };
-        list.Children.Add(Caption("账号", first: true));
+        list.Children.Add(Caption(LauncherText.Get("账号"), first: true));
         list.Children.Add(NavItem(Section.Microsoft, "正版账号", _source.RadioLoginType5.Logo, 1));
         list.Children.Add(NavItem(Section.Offline, "离线账号", _source.RadioLoginType0.Logo, .85));
         list.Children.Add(NavItem(Section.External, "外置登录", ModBase.Logo.IconButtonServer, .9));
-        list.Children.Add(Caption("外观"));
+        list.Children.Add(Caption(LauncherText.Get("外观")));
         list.Children.Add(NavItem(Section.Skins, "皮肤库", ClassicAccountPanel.WardrobeLogo, .8));
         list.Children.Add(NavItem(Section.Capes, "披风", CapeLogo, .75));
         Navigation = new MyPageLeft { Children = { list } };
@@ -153,7 +153,7 @@ internal sealed class ClassicAccountsPage : MyPageRight
 
     private MyListItem NavItem(Section section, string title, string logo, double scale)
     {
-        var item = new MyListItem { Title = title, Logo = logo, LogoScale = scale, Type = MyListItem.CheckType.RadioBox,
+        var item = new MyListItem { Title = LauncherText.Get(title), Logo = logo, LogoScale = scale, Type = MyListItem.CheckType.RadioBox,
             Height = 36, MinPaddingRight = 35, IsScaleAnimationEnabled = false };
         item.Check += (_, _) => { if (!_selecting && _section != section) Show(section, animate: true); };
         _items[section] = item;
@@ -239,7 +239,7 @@ internal sealed class ClassicAccountsPage : MyPageRight
             _page = page;
             PageLaunchLeft source = page._source;
             StackPanel body;
-            (_currentCard, body) = Card("当前正版账号");
+            (_currentCard, body) = Card(LauncherText.Get("当前正版账号"));
             RenderOptions.SetBitmapScalingMode(_head, BitmapScalingMode.NearestNeighbor);
             var identity = new Grid();
             identity.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -249,18 +249,18 @@ internal sealed class ClassicAccountsPage : MyPageRight
             Grid.SetColumn(text, 1); identity.Children.Add(text);
             body.Children.Add(identity);
             body.Children.Add(_progress);
-            _login = Button("登录正版账号", () => ClassicAccountOps.AddMicrosoft(source, Refresh), primary: true);
-            _skin = Button("皮肤与披风", () => { if (ClassicAccountOps.SkinMenu(source) is { } menu) ClassicAccountOps.ShowMenu(menu, _skin!); });
-            _edit = Button("修改信息", () => { if (ClassicAccountOps.EditMenu(source) is { } menu) ClassicAccountOps.ShowMenu(menu, _edit!); });
-            _signOut = Button("退出登录", () => { ClassicAccountOps.SignOutMicrosoft(source); Refresh(); });
+            _login = Button(LauncherText.Get("登录正版账号"), () => ClassicAccountOps.AddMicrosoft(source, Refresh), primary: true);
+            _skin = Button(LauncherText.Get("皮肤与披风"), () => { if (ClassicAccountOps.SkinMenu(source) is { } menu) ClassicAccountOps.ShowMenu(menu, _skin!); });
+            _edit = Button(LauncherText.Get("修改信息"), () => { if (ClassicAccountOps.EditMenu(source) is { } menu) ClassicAccountOps.ShowMenu(menu, _edit!); });
+            _signOut = Button(LauncherText.Get("退出登录"), () => { ClassicAccountOps.SignOutMicrosoft(source); Refresh(); });
             foreach (MyButton button in new[] { _login, _skin, _edit, _signOut }) _actions.Children.Add(button);
             body.Children.Add(_actions);
 
-            (_savedCard, _saved) = Card("已保存的正版账号", list: true);
+            (_savedCard, _saved) = Card(LauncherText.Get("已保存的正版账号"), list: true);
             var links = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Opacity = .5, Margin = new Thickness(0, 0, 0, 15) };
-            links.Children.Add(Link("»  购买正版", "https://www.xbox.com/zh-cn/games/store/minecraft-java-bedrock-edition-for-pc/9nxp44l49shj"));
+            links.Children.Add(Link(LauncherText.Get("»  购买正版"), "https://www.xbox.com/zh-cn/games/store/minecraft-java-bedrock-edition-for-pc/9nxp44l49shj"));
             links.Children.Add(new Border { Width = 30 });
-            links.Children.Add(Link("»  前往官网", "https://www.minecraft.net/zh-hans"));
+            links.Children.Add(Link(LauncherText.Get("»  前往官网"), "https://www.minecraft.net/zh-hans"));
             Cards = [_currentCard, _savedCard, links];
         }
 
@@ -281,7 +281,7 @@ internal sealed class ClassicAccountsPage : MyPageRight
             AccountIdentity identity = ClassicAccountOps.ReadIdentity(source);
             _head.Source = signedIn ? identity.Avatar : null;
             _head.Visibility = signedIn && identity.Avatar is not null ? Visibility.Visible : Visibility.Collapsed;
-            _name.Text = signedIn ? identity.Name : microsoft ? "未登录" : "当前使用的不是正版账号";
+            _name.Text = signedIn ? identity.Name : microsoft ? LauncherText.Get("未登录") : LauncherText.Get("当前使用的不是正版账号");
             _method.Text = signedIn ? "Microsoft 账号 · 启动游戏时使用此账号" : "登录后即可使用正版账号启动游戏，已登录的账号会保存在下方。";
             double? progress = ClassicAccountOps.MicrosoftLoginProgress();
             _progress.Text = progress is { } value ? $"正在登录 Microsoft 账号… {value:P0}" : "";
@@ -296,23 +296,23 @@ internal sealed class ClassicAccountsPage : MyPageRight
             string signature = current + "|" + string.Join("|", accounts) + "|" + (identity.Avatar?.GetHashCode() ?? 0);
             if (signature == _signature) return;
             _signature = signature;
-            _savedCard.Title = accounts.Count == 0 ? "已保存的正版账号" : $"已保存的正版账号 ({accounts.Count})";
+            _savedCard.Title = accounts.Count == 0 ? LauncherText.Get("已保存的正版账号") : $"已保存的正版账号 ({accounts.Count})";
             _saved.Children.Clear();
             foreach (string name in accounts)
             {
                 bool inUse = string.Equals(name, current, StringComparison.OrdinalIgnoreCase);
-                MyListItem row = Row(name, inUse ? "正在使用" : "点击切换到此账号", inUse ? null : () => ClassicAccountOps.UseMicrosoft(source, name, Refresh));
+                MyListItem row = Row(name, inUse ? LauncherText.Get("正在使用") : LauncherText.Get("点击切换到此账号"), inUse ? null : () => ClassicAccountOps.UseMicrosoft(source, name, Refresh));
                 if (inUse && identity.Avatar is not null) row.LogoImage = identity.Avatar; else { row.Logo = PersonLogo; row.LogoScale = .7; }
                 string chosen = name;
                 row.Buttons = [RowButton(ModBase.Logo.IconButtonDelete, "删除此账号", () => {
-                    if (!Confirm($"要从启动器中删除正版账号 {chosen} 吗？\n删除后再次使用需要重新登录。", "删除账号", "删除")) return;
+                    if (!Confirm($"要从启动器中删除正版账号 {chosen} 吗？\n删除后再次使用需要重新登录。", LauncherText.Get("删除账号"), LauncherText.Get("删除"))) return;
                     if (inUse) ClassicAccountOps.SignOutMicrosoft(source);
                     ClassicAccountOps.DeleteAccount(chosen, microsoft: true);
                     Refresh();
                 })];
                 _saved.Children.Add(row);
             }
-            MyListItem add = Row("添加正版账号", "使用 Microsoft 账号登录，登录完成后会出现在这里", () => ClassicAccountOps.AddMicrosoft(source, Refresh));
+            MyListItem add = Row(LauncherText.Get("添加正版账号"), "使用 Microsoft 账号登录，登录完成后会出现在这里", () => ClassicAccountOps.AddMicrosoft(source, Refresh));
             add.Logo = PlusLogo; add.LogoScale = .7;
             _saved.Children.Add(add);
         }
@@ -327,7 +327,7 @@ internal sealed class ClassicAccountsPage : MyPageRight
         private readonly ClassicAccountsPage _page;
         private readonly MyCard _listCard;
         private readonly StackPanel _list;
-        private readonly MyTextBox _name = new() { Height = 35, MaxLength = 16, HintText = "游戏用户名", ShowValidateResult = false };
+        private readonly MyTextBox _name = new() { Height = 35, MaxLength = 16, HintText = LauncherText.Get("游戏用户名"), ShowValidateResult = false };
         private readonly MyHint _warning = new() { Theme = MyHint.Themes.Red, Margin = new Thickness(0, 12, 0, 0), Visibility = Visibility.Collapsed };
         private readonly Dictionary<string, Task<BitmapSource?>> _heads = new(StringComparer.OrdinalIgnoreCase);
         private string _signature = "";
@@ -335,14 +335,14 @@ internal sealed class ClassicAccountsPage : MyPageRight
         internal OfflineView(ClassicAccountsPage page)
         {
             _page = page;
-            (_listCard, _list) = Card("离线账号", list: true);
-            var (addCard, add) = Card("添加离线账号");
+            (_listCard, _list) = Card(LauncherText.Get("离线账号"), list: true);
+            var (addCard, add) = Card(LauncherText.Get("添加离线账号"));
             var row = new Grid();
             row.ColumnDefinitions.Add(new ColumnDefinition());
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            AutomationProperties.SetName(_name, "离线账号的游戏用户名");
+            AutomationProperties.SetName(_name, LauncherText.Get("离线账号的游戏用户名"));
             row.Children.Add(_name);
-            MyButton submit = Button("添加并使用", Add, primary: true);
+            MyButton submit = Button(LauncherText.Get("添加并使用"), Add, primary: true);
             submit.Margin = new Thickness(10, 0, 0, 0);
             Grid.SetColumn(submit, 1); row.Children.Add(submit);
             add.Children.Add(row);
@@ -354,7 +354,7 @@ internal sealed class ClassicAccountsPage : MyPageRight
             };
             _name.KeyDown += (_, args) => { if (args.Key == Key.Enter) { args.Handled = true; Add(); } };
             var hint = new MyHint { Theme = MyHint.Themes.Blue, Margin = new Thickness(0, 0, 0, 15),
-                Text = "离线账号可以在「皮肤库」中更换皮肤和披风，启动游戏后生效。点击这里打开皮肤库。" };
+                Text = LauncherText.Get("离线账号可以在「皮肤库」中更换皮肤和披风，启动游戏后生效。点击这里打开皮肤库。") };
             hint.Click += (_, _) => page.Show(Section.Skins, animate: true);
             Cards = [_listCard, addCard, hint];
         }
@@ -367,7 +367,7 @@ internal sealed class ClassicAccountsPage : MyPageRight
             if (ClassicAccountOps.OfflineNameError(name) is { } error) { ModMain.Hint(error, ModMain.HintType.Red); return; }
             ClassicAccountOps.UseOffline(_page._source, name);
             _name.Text = "";
-            ModMain.Hint("已切换到离线账号 " + name, ModMain.HintType.Green);
+            ModMain.Hint(LauncherText.Format("已切换到离线账号 {0}", name), ModMain.HintType.Green);
             Refresh();
         }
 
@@ -380,19 +380,19 @@ internal sealed class ClassicAccountsPage : MyPageRight
             string signature = current + "|" + string.Join("|", players);
             if (signature == _signature) return;
             _signature = signature;
-            _listCard.Title = players.Length == 0 ? "离线账号" : $"离线账号 ({players.Length})";
+            _listCard.Title = players.Length == 0 ? LauncherText.Get("离线账号") : LauncherText.Get("离线账号") + $" ({players.Length})";
             _list.Children.Clear();
-            if (players.Length == 0) _list.Children.Add(Note("还没有离线账号，在下方输入游戏用户名即可添加。"));
+            if (players.Length == 0) _list.Children.Add(Note(LauncherText.Get("还没有离线账号，在下方输入游戏用户名即可添加。")));
             foreach (string player in players)
             {
                 bool inUse = string.Equals(player, current, StringComparison.OrdinalIgnoreCase);
                 string chosen = player;
-                MyListItem row = Row(player, inUse ? "正在使用" : "点击切换到此账号", inUse ? null : () => { ClassicAccountOps.UseOffline(source, chosen); Refresh(); });
+                MyListItem row = Row(player, inUse ? LauncherText.Get("正在使用") : LauncherText.Get("点击切换到此账号"), inUse ? null : () => { ClassicAccountOps.UseOffline(source, chosen); Refresh(); });
                 row.Logo = PersonLogo; row.LogoScale = .7;
                 if (!_heads.TryGetValue(player, out var head)) _heads[player] = head = LauncherApplicationServices.SkinLibrary.ReadOfflineAvatarAsync(player);
                 ShowHead(row, head);
                 row.Buttons = [RowButton(ModBase.Logo.IconButtonDelete, "删除此账号", () => {
-                    if (!Confirm($"要删除离线账号 {chosen} 吗？", "删除账号", "删除")) return;
+                    if (!Confirm($"要删除离线账号 {chosen} 吗？", LauncherText.Get("删除账号"), LauncherText.Get("删除"))) return;
                     ClassicAccountOps.DeleteAccount(chosen, microsoft: false);
                     source.RefreshPage(false, false);
                     Refresh();
@@ -413,9 +413,9 @@ internal sealed class ClassicAccountsPage : MyPageRight
         private readonly StackPanel _sites, _characters;
         private readonly MyTextBox _siteName = new() { Height = 30, HintText = "可选，如 LittleSkin", ShowValidateResult = false };
         private readonly MyTextBox _server = new() { Height = 30, HintText = "Yggdrasil 验证服务器地址，如 littleskin.cn", ShowValidateResult = false };
-        private readonly MyTextBox _user = new() { Height = 30, HintText = "账号或邮箱", ShowValidateResult = false };
+        private readonly MyTextBox _user = new() { Height = 30, HintText = LauncherText.Get("账号或邮箱"), ShowValidateResult = false };
         private readonly PasswordBox _password = new() { Height = 30, VerticalContentAlignment = VerticalAlignment.Center };
-        private readonly MyCheckBox _remember = new() { Text = "记住密码", Margin = new Thickness(0, 2, 0, 0) };
+        private readonly MyCheckBox _remember = new() { Text = LauncherText.Get("记住密码"), Margin = new Thickness(0, 2, 0, 0) };
         private readonly MyHint _error = new() { Theme = MyHint.Themes.Red, Margin = new Thickness(0, 6, 0, 0), Visibility = Visibility.Collapsed };
         private readonly TextBlock _status = new() { FontSize = 12, Opacity = .7, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 0, 0) };
         private readonly MyButton _submit;
@@ -428,24 +428,24 @@ internal sealed class ClassicAccountsPage : MyPageRight
         internal ExternalView(ClassicAccountsPage page, string? externalServer)
         {
             _page = page;
-            (_sitesCard, _sites) = Card("验证服务器", list: true);
-            (_charactersCard, _characters) = Card("选择角色", list: true);
+            (_sitesCard, _sites) = Card(LauncherText.Get("验证服务器"), list: true);
+            (_charactersCard, _characters) = Card(LauncherText.Get("选择角色"), list: true);
             StackPanel form;
-            (_formCard, form) = Card("添加验证服务器");
+            (_formCard, form) = Card(LauncherText.Get("添加验证服务器"));
             form.Children.Add(FormRow("名称", _siteName));
             form.Children.Add(FormRow("验证服务器", _server));
             form.Children.Add(FormRow("账号", _user));
-            AutomationProperties.SetName(_password, "密码");
+            AutomationProperties.SetName(_password, LauncherText.Get("密码"));
             form.Children.Add(FormRow("密码", _password));
             form.Children.Add(FormRow("", _remember));
             form.Children.Add(_error);
-            _submit = Button("登录", () => _ = SubmitAsync(), primary: true, width: 120);
+            _submit = Button(LauncherText.Get("登录"), () => _ = SubmitAsync(), primary: true, width: 120);
             var actions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(110, 10, 0, 0), Children = { _submit, _status } };
             form.Children.Add(actions);
             foreach (Control box in new Control[] { _siteName, _server, _user, _password })
                 box.KeyDown += (_, args) => { if (args.Key == Key.Enter) { args.Handled = true; _ = SubmitAsync(); } };
             var hint = new MyHint { Theme = MyHint.Themes.Blue, Margin = new Thickness(0, 0, 0, 15),
-                Text = "外置登录使用 Yggdrasil 协议（如 LittleSkin、BlessingSkin 站点）。账号和密码只发送给你填写的验证服务器。" };
+                Text = LauncherText.Get("外置登录使用 Yggdrasil 协议（如 LittleSkin、BlessingSkin 站点）。账号和密码只发送给你填写的验证服务器。") };
             Cards = [_sitesCard, _charactersCard, _formCard, hint];
             List<SkinSite> sites = GlassSkinSites.Load();
             if (externalServer is not null)
@@ -470,7 +470,7 @@ internal sealed class ClassicAccountsPage : MyPageRight
             if (_selected is not null) _selected = sites.FirstOrDefault(site => GlassSkinSites.SameServer(site.Server, _selected.Server));
             RefreshSites(sites, active);
             RefreshCharacters(active);
-            _formCard.Title = _selected is null ? "添加验证服务器" : $"登录 {SiteLabel(_selected)} 的其他账号";
+            _formCard.Title = _selected is null ? LauncherText.Get("添加验证服务器") : $"登录 {SiteLabel(_selected)} 的其他账号";
             _submit.IsEnabled = !_busy;
         }
 
@@ -482,7 +482,7 @@ internal sealed class ClassicAccountsPage : MyPageRight
                 "#" + active?.Site.Server + "#" + _selected?.Server;
             if (signature == _sitesSignature) return;
             _sitesSignature = signature;
-            _sitesCard.Title = sites.Count == 0 ? "验证服务器" : $"验证服务器 ({sites.Count})";
+            _sitesCard.Title = sites.Count == 0 ? LauncherText.Get("验证服务器") : $"验证服务器 ({sites.Count})";
             _sites.Children.Clear();
             if (sites.Count == 0) _sites.Children.Add(Note("还没有添加验证服务器，在下方填写地址并登录即可添加。"));
             foreach (SkinSite site in sites)
@@ -528,7 +528,7 @@ internal sealed class ClassicAccountsPage : MyPageRight
             _heads.Cancel();
             _heads = new CancellationTokenSource();
             CancellationToken token = _heads.Token;
-            _charactersCard.Title = _selected is null ? "选择角色" : _choosing ? $"选择要使用的角色 · {SiteLabel(_selected)}" : $"角色 · {SiteLabel(_selected)}";
+            _charactersCard.Title = _selected is null ? LauncherText.Get("选择角色") : _choosing ? $"选择要使用的角色 · {SiteLabel(_selected)}" : $"角色 · {SiteLabel(_selected)}";
             _characters.Children.Clear();
             if (characters.Count == 0)
                 _characters.Children.Add(Note("这个验证服务器还没有可用的角色，在下方登录账号后选择角色。"));
@@ -551,7 +551,7 @@ internal sealed class ClassicAccountsPage : MyPageRight
             SetBusy(false);
             if (used) {
                 EndChoosing();
-                ModMain.Hint("已切换到外置登录角色 " + character.Profile.Name, ModMain.HintType.Green);
+                ModMain.Hint(LauncherText.Format("已切换到外置登录角色 {0}", character.Profile.Name), ModMain.HintType.Green);
             }
             Refresh();
         }
@@ -561,8 +561,8 @@ internal sealed class ClassicAccountsPage : MyPageRight
             if (_busy) return;
             _error.Visibility = Visibility.Collapsed;
             string address = _server.Text.Trim(), user = _user.Text.Trim(), password = _password.Password, typedName = _siteName.Text.Trim();
-            if (address.Length == 0) { ShowError("请填写验证服务器地址。"); return; }
-            if (user.Length == 0 || password.Length == 0) { ShowError("请填写账号和密码。"); return; }
+            if (address.Length == 0) { ShowError(LauncherText.Get("请填写验证服务器地址。")); return; }
+            if (user.Length == 0 || password.Length == 0) { ShowError(LauncherText.Get("请填写账号和密码。")); return; }
             SetBusy(true, "正在连接验证服务器…");
             try
             {
@@ -581,7 +581,7 @@ internal sealed class ClassicAccountsPage : MyPageRight
                 ModMain.Hint(account.Profiles.Count == 0 ? "登录成功，但这个账号还没有角色，请先在网站上创建角色。" : "登录成功，请选择要使用的角色。", ModMain.HintType.Green);
             }
             catch (SkinSiteException failure) { ShowError(failure.Message); }
-            catch (Exception failure) { Logger.Warn(failure, "外置登录登录失败"); ShowError("登录失败：" + failure.Message); }
+            catch (Exception failure) { Logger.Warn(failure, "外置登录登录失败"); ShowError(LauncherText.Format("登录失败：{0}", failure.Message)); }
             finally { SetBusy(false); Refresh(); }
         }
 

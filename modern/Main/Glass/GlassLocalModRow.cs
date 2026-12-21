@@ -69,7 +69,7 @@ public sealed class GlassLocalModRow : Grid
         Children.Add(_check);
 
         // Keep the filename aligned with ordinary rows; the update glyph follows the title.
-        _update = CreateButton("更新", GlassSelectionDock.UpdateIcon);
+        _update = CreateButton(LauncherText.Get("更新"), GlassSelectionDock.UpdateIcon);
         ((Path)_update.Content).SetResourceReference(Shape.FillProperty, "GlassPresentationAccent");
         _update.Width = _update.Height = 21;
         _update.MinWidth = _update.MinHeight = 0;
@@ -123,7 +123,7 @@ public sealed class GlassLocalModRow : Grid
         SetColumnSpan(_body, 2); // Hover commands cover the faded label without reflowing the row.
         Children.Add(_body);
 
-        _favorite = CreateButton("收藏", ModBase.Logo.IconButtonLikeLine);
+        _favorite = CreateButton(LauncherText.Get("收藏"), ModBase.Logo.IconButtonLikeLine);
         _favorite.Click += (_, _) => { if (Entry.Project is { } project) ResourceFavorites.Toggle(project, Entry.ProjectVersion); };
         ResourceFavorites.Observe(this, (_, _) => RefreshFavorite());
         SetColumn(_favorite, 3);
@@ -198,7 +198,7 @@ public sealed class GlassLocalModRow : Grid
         button.IsEnabled = !ResourceFavorites.IsBusy(project);
         bool selected = ResourceFavorites.IsFavorite(project);
         button.Content = Glyph(selected ? ModBase.Logo.IconButtonLikeFill : ModBase.Logo.IconButtonLikeLine, 15);
-        button.ToolTip = selected ? "取消收藏" : "收藏";
+        button.ToolTip = selected ? LauncherText.Get("取消收藏") : LauncherText.Get("收藏");
         AutomationProperties.SetName(button, (string)button.ToolTip);
     }
 
@@ -269,7 +269,7 @@ public sealed class GlassLocalModRow : Grid
     private void Update()
     {
         if (LauncherInstanceContext.Instance is null || !Entry.HasUpdate) return;
-        int action = ModMain.MyMsgBox($"是否要更新 {Entry.Display}？\r\n\r\n{UpdateDescription()}", "Mod 更新确认", "更新", "查看更新日志", "取消");
+        int action = ModMain.MyMsgBox($"是否要更新 {Entry.Display}？\r\n\r\n{UpdateDescription()}", LauncherText.Get("Mod 更新确认"), LauncherText.Get("更新"), LauncherText.Get("查看更新日志"), LauncherText.Get("取消"));
         if (action == 1) _owner.UpdateMods([Entry]);
         else if (action == 2) OpenChangelog();
     }
@@ -280,7 +280,7 @@ public sealed class GlassLocalModRow : Grid
         string? curseforge = Entry.ChangelogUrls.FirstOrDefault(url => url.Contains("curseforge.com", StringComparison.OrdinalIgnoreCase));
         string? address;
         if (modrinth is null || curseforge is null) address = Entry.ChangelogUrls.FirstOrDefault();
-        else address = ModMain.MyMsgBox("要在哪个网站上查看更新日志？", "查看更新日志", "Modrinth", "CurseForge", "取消") switch {
+        else address = ModMain.MyMsgBox("要在哪个网站上查看更新日志？", LauncherText.Get("查看更新日志"), "Modrinth", "CurseForge", LauncherText.Get("取消")) switch {
             1 => modrinth, 2 => curseforge, _ => null
         };
         if (address is not null) ModBase.OpenWebsite(address);

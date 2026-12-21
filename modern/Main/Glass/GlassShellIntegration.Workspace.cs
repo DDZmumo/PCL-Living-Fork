@@ -18,7 +18,7 @@ internal sealed partial class GlassShellIntegration {
 
     private bool IsWorkspaceRoute(Page page, Route route) => page switch {
         Page.Download => route == Route.DownloadInstall,
-        Page.Setup => route is Route.SetupLaunch or Route.SetupSystem or Route.SetupDownload or Route.SetupBackup or Route.SetupExperiments or Route.SetupPersonal,
+        Page.Setup => route is Route.SetupLaunch or Route.SetupSystem or Route.SetupDownload or Route.SetupBackup or Route.SetupExperiments or Route.SetupLanguage or Route.SetupPersonal,
         Page.Other => route == Route.OtherTest,
         Page.InstanceSetup => route is Route.InstanceOverall or Route.InstanceSetup or Route.InstanceModify or Route.InstancePersonal or Route.InstancePackUpdate or Route.InstanceKeybindings or Route.InstanceClone or Route.InstanceRestorePoints or Route.InstanceExport or Route.InstanceMod or Route.InstanceModDisabled ||
             route is Route.InstanceMmcMove or Route.InstanceMmcPlatformOrigin &&
@@ -32,6 +32,7 @@ internal sealed partial class GlassShellIntegration {
         (Page.Setup, Route.SetupSystem) => SystemSection((GlassWorkspacePage)ModModpackMode.LauncherSettingsPage(), Route.SetupSystem),
         (Page.Setup, Route.SetupDownload) => SystemSection(_downloadSettings ??= new PageSetupSystem(), Route.SetupDownload),
         (Page.Setup, Route.SetupBackup) => SystemSection(_backupSettings ??= new PageSetupSystem(), Route.SetupBackup),
+        (Page.Setup, Route.SetupLanguage) => _language ??= new GlassLanguagePage(),
         (Page.Setup, Route.SetupExperiments) => _experiments ??= new GlassExperimentsPage(),
         (Page.Setup, Route.SetupPersonal) => ModMain.FrmSetupPersonal ??= new PageSetupPersonal(),
         (Page.Other, Route.OtherTest) => ModMain.FrmOtherTest ??= new PageOtherTest(),
@@ -42,6 +43,7 @@ internal sealed partial class GlassShellIntegration {
     // cannot stand in for itself during a page transition). The modpack mode's compact page has no sections.
     private PageSetupSystem? _downloadSettings, _backupSettings;
     private GlassExperimentsPage? _experiments;
+    private GlassLanguagePage? _language;
     private static GlassWorkspacePage SystemSection(GlassWorkspacePage page, Route section)
     {
         if (page is PageSetupSystem settings) settings.ShowSection(section);

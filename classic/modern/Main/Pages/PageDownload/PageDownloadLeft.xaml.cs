@@ -39,7 +39,7 @@ namespace PCL
                 // No mixed "all favorites" list: favorites open straight into one resource type, starting with Mod.
                 ItemInstall.Visibility = Visibility.Collapsed;
                 foreach (MyListItem item in PanItem.Children.OfType<MyListItem>()) item.Buttons = Array.Empty<MyIconButton>();
-                foreach (TextBlock label in PanItem.Children.OfType<TextBlock>()) label.Text = "收藏资源";
+                foreach (TextBlock label in PanItem.Children.OfType<TextBlock>()) label.Text = LauncherText.Get("收藏资源");
                 PageID = FormMain.PageSubType.DownloadMod;
                 ItemMod.Checked = true;
                 FavoritePage.ChooseCategory(ResourceTypes.Mod);
@@ -75,7 +75,7 @@ namespace PCL
             Host.CheckItem = new Action<int, bool>((Code, Value) => NativeItem(Code).Checked = Value);
             Host.InstallChecked = new Func<bool>(() => this.ItemInstall.Checked);
             Host.ExitInstallSelection = new Action(() => ModMain.FrmDownloadInstall.ExitSelectPage());
-            Host.RefreshHint = new Action(() => ModMain.Hint("正在刷新……", Log: false));
+            Host.RefreshHint = new Action(() => ModMain.Hint(LauncherText.Get("正在刷新……"), Log: false));
             Host.SenderTag = new Func<object, object>(Sender => ((dynamic)Sender).Tag);
             Host.AddMapRefreshButton = AddMapRefreshButton;
             return Host;
@@ -391,7 +391,7 @@ namespace PCL
             var Button = new PCL.MyIconButton()
             {
                 Tag = 7,
-                ToolTip = "刷新",
+                ToolTip = LauncherText.Get("刷新"),
                 LogoScale = 0.85d,
                 Logo = PCL.ModBase.Logo.IconButtonRefresh
             };

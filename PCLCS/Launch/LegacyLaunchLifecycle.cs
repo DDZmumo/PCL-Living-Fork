@@ -17,18 +17,18 @@ public sealed partial class LegacyLaunchEngine<TInstance, TState, TCard, TOption
         CurrentLaunchOptions = options ?? new TOptions();
         if (!host.OnUiThread()) throw new Exception("McLaunchStart 必须在 UI 线程调用！");
         if (host.PackEnabled() && !host.PackAllowsInstance((CurrentLaunchOptions.Instance ?? McInstanceSelected)?.PathVersion!)) {
-            Hint("请在版本选择中选择当前整合包目录里的游戏版本。", LegacyLaunchHint.Red); return false;
+            Hint(LauncherText.Get("请在版本选择中选择当前整合包目录里的游戏版本。"), LegacyLaunchHint.Red); return false;
         }
-        if (host.CleaningFiles()) { Hint("正在清理游戏文件，请等待清理结束后再启动。", LegacyLaunchHint.Red); return false; }
-        if (McLaunchLoader.State == LegacyLaunchState.Loading) { Hint("已有游戏正在启动中！", LegacyLaunchHint.Red); return false; }
+        if (host.CleaningFiles()) { Hint(LauncherText.Get("正在清理游戏文件，请等待清理结束后再启动。"), LegacyLaunchHint.Red); return false; }
+        if (McLaunchLoader.State == LegacyLaunchState.Loading) { Hint(LauncherText.Get("已有游戏正在启动中！"), LegacyLaunchHint.Red); return false; }
         if (CurrentLaunchOptions.Instance != null && (McInstanceSelected == null || !PathUtils.IsSame(McInstanceSelected.PathVersion, CurrentLaunchOptions.Instance.PathVersion))) {
             McLaunchLog("在启动前切换到版本 " + CurrentLaunchOptions.Instance.Name);
             bool managedSelection = !MmcInstanceInspector.Read(CurrentLaunchOptions.Instance.PathVersion).IsLegacy;
             try { if (!managedSelection) CurrentLaunchOptions.Instance.GetJsonPath(); }
-            catch { Hint($"无法启动 {CurrentLaunchOptions.Instance.Name}：当前 Minecraft 文件夹中尚未安装该版本！", LegacyLaunchHint.Red); return false; }
+            catch { Hint(LauncherText.Format("无法启动 {0}：当前 Minecraft 文件夹中尚未安装该版本！", CurrentLaunchOptions.Instance.Name), LegacyLaunchHint.Red); return false; }
             CurrentLaunchOptions.Instance.Load();
             if (!managedSelection && Convert.ToInt32(CurrentLaunchOptions.Instance.State) == 0) {
-                Hint($"无法启动 {CurrentLaunchOptions.Instance.Name}：{CurrentLaunchOptions.Instance.Info}", LegacyLaunchHint.Red); return false;
+                Hint(LauncherText.Format("无法启动 {0}：{1}", CurrentLaunchOptions.Instance.Name, CurrentLaunchOptions.Instance.Info), LegacyLaunchHint.Red); return false;
             }
             McInstanceSelected = CurrentLaunchOptions.Instance;
             host.RefreshButtons(); host.RefreshPageAfterSwitch();
@@ -39,19 +39,19 @@ public sealed partial class LegacyLaunchEngine<TInstance, TState, TCard, TOption
             Hint(blocked, LegacyLaunchHint.Red); return false;
         }
         if (McInstanceSelected != null && host.PendingChanges(McInstanceSelected.PathVersion) > 0) {
-            Hint("环境修改曾被中断，请在版本设置的还原点或修改页中恢复后再启动。", LegacyLaunchHint.Red); return false;
+            Hint(LauncherText.Get("环境修改曾被中断，请在版本设置的还原点或修改页中恢复后再启动。"), LegacyLaunchHint.Red); return false;
         }
         host.AprilGiveup(); host.RemoveInstanceSelectionPage(); McLaunchLoader.Start(options!, isForceRestart: true); return true;
     }
 
     public string? GetLaunchBlockReason() {
-        if (host.WorldBackupsUiBusy()) return "存档备份任务尚未结束，请在任务管理中查看进度或取消任务。";
-        if (host.WorldBackupsBusy()) return "正在备份或恢复存档，请等待存档任务结束后再启动。";
-        if (host.ClonerUiBusy()) return "测试副本任务尚未结束，请在任务管理中查看进度。";
-        if (host.HistoryUiBusy()) return "环境还原点任务尚未结束，请在任务管理中查看进度。";
-        if (host.ModpackUpdating()) return "整合包正在更新，请等待更新任务结束后再启动。";
+        if (host.WorldBackupsUiBusy()) return LauncherText.Get("存档备份任务尚未结束，请在任务管理中查看进度或取消任务。");
+        if (host.WorldBackupsBusy()) return LauncherText.Get("正在备份或恢复存档，请等待存档任务结束后再启动。");
+        if (host.ClonerUiBusy()) return LauncherText.Get("测试副本任务尚未结束，请在任务管理中查看进度。");
+        if (host.HistoryUiBusy()) return LauncherText.Get("环境还原点任务尚未结束，请在任务管理中查看进度。");
+        if (host.ModpackUpdating()) return LauncherText.Get("整合包正在更新，请等待更新任务结束后再启动。");
         return McInstanceSelected is not null && host.InstanceLocked(McInstanceSelected)
-            ? $"版本 {McInstanceSelected.Name} 正在被文件任务修改，请等待任务结束后再启动！" : null;
+            ? LauncherText.Format("版本 {0} 正在被文件任务修改，请等待任务结束后再启动！", McInstanceSelected.Name) : null;
     }
 
     public void McLaunchState(LegacyLaunchTask<TOptions, object> loader) {
@@ -175,9 +175,9 @@ public sealed partial class LegacyLaunchEngine<TInstance, TState, TCard, TOption
             }
             host.RefreshLaunching();
             switch (launch.State) {
-                case LegacyLaunchState.Finished: Hint(McInstanceSelected.Name + " 启动成功！", LegacyLaunchHint.Green); return true;
+                case LegacyLaunchState.Finished: Hint(LauncherText.Format("{0} 启动成功！", McInstanceSelected.Name), LegacyLaunchHint.Green); return true;
                 case LegacyLaunchState.Canceled:
-                    if (CanceledHint == null) Hint(isSavingBatch ? "已取消导出启动脚本！" : "已取消启动！", LegacyLaunchHint.Blue);
+                    if (CanceledHint == null) Hint(isSavingBatch ? LauncherText.Get("已取消导出启动脚本！") : LauncherText.Get("已取消启动！"), LegacyLaunchHint.Blue);
                     else Hint(CanceledHint, LegacyLaunchHint.Green);
                     return false;
                 case LegacyLaunchState.Failed: throw launch.Error;
@@ -188,7 +188,7 @@ public sealed partial class LegacyLaunchEngine<TInstance, TState, TCard, TOption
             Exception current = ex;
             while (true) {
                 if (current.Message.StartsWithF("$")) {
-                    MyMsgBox(current.Message.TrimStart('$'), isSavingBatch ? "导出启动脚本失败" : "启动失败"); throw;
+                    MyMsgBox(LauncherText.Get(current.Message.TrimStart('$')), isSavingBatch ? LauncherText.Get("导出启动脚本失败") : LauncherText.Get("启动失败")); throw;
                 }
                 if (current.InnerException != null) { current = current.InnerException; continue; }
                 McLaunchLog("错误：" + ex.GetDisplay(true));
@@ -234,9 +234,9 @@ public sealed partial class LegacyLaunchEngine<TInstance, TState, TCard, TOption
                 }
             }, "Buy Minecraft");
             else if (Setting<LegacyLaunchLoginType>("LoginType") == LegacyLaunchLoginType.Legacy) {
-                switch (MyMsgBox("你必须先登录正版账号，才能进行离线登录！", "正版验证", "购买正版", "试玩", "返回",
+                switch (MyMsgBox(LauncherText.Get("你必须先登录正版账号，才能进行离线登录！"), LauncherText.Get("正版验证"), LauncherText.Get("购买正版"), LauncherText.Get("试玩"), LauncherText.Get("返回"),
                     Button1Action: () => host.OpenWebsite("https://www.xbox.com/zh-cn/games/store/minecraft-java-bedrock-edition-for-pc/9nxp44l49shj"))) {
-                    case 2: Hint("游戏将以试玩模式启动！", LegacyLaunchHint.Red); CurrentLaunchOptions!.ExtraGameArgs.Add("--demo"); break;
+                    case 2: Hint(LauncherText.Get("游戏将以试玩模式启动！"), LegacyLaunchHint.Red); CurrentLaunchOptions!.ExtraGameArgs.Add("--demo"); break;
                     case 3: throw new OperationCanceledException();
                 }
             }

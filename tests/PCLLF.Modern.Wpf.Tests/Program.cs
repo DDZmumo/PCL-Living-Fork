@@ -153,6 +153,7 @@ internal static class Program {
     private static void CheckEmbeddedResources(string repositoryRoot) {
         Assembly core = typeof(Java).Assembly;
         Dictionary<string, string> resources = new Dictionary<string, string>(StringComparer.Ordinal) {
+            { "PCLCS.Localization.en-US.json", Path.Combine(repositoryRoot, "PCLCS", "Localization", "en-US.json") },
             { @"Launch\JavaWrapper.jar", Path.Combine(repositoryRoot, "PCLCS", "Launch", "JavaWrapper.jar") },
             { @"Launch\LwjglUnsafeAgent.jar", Path.Combine(repositoryRoot, "PCLCS", "Launch", "LwjglUnsafeAgent.jar") },
             { @"Launch\ModKeybindPatch.jar", Path.Combine(repositoryRoot, "PCLCS", "Launch", "ModKeybindPatch.jar") },

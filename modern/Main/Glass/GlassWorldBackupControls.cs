@@ -27,20 +27,20 @@ internal sealed class GlassWorldBackupSettings : ContentControl
     internal GlassWorldBackupSettings(GlassPageResources resources)
     {
         var body = new StackPanel();
-        _source = Choice("跟随全局设置", "实例独立配置");
-        body.Children.Add(Field("配置来源", _source));
+        _source = Choice(LauncherText.Get("跟随全局设置"), "实例独立配置");
+        body.Children.Add(Field(LauncherText.Get("配置来源"), _source));
         _overrides = new StackPanel();
-        _auto = new CheckBox { Content = "正常退出游戏或更新 Minecraft 前自动备份世界", Style = resources.Style("GlassPresentationCheckBox"),
+        _auto = new CheckBox { Content = LauncherText.Get("正常退出游戏或更新 Minecraft 前自动备份世界"), Style = resources.Style("GlassPresentationCheckBox"),
             Margin = new Thickness(0, 6, 0, 8) };
         _overrides.Children.Add(_auto);
-        _policy = Choice("全部保留", "保留最近若干份");
-        _overrides.Children.Add(Field("保留策略", _policy));
+        _policy = Choice(LauncherText.Get("全部保留"), "保留最近若干份");
+        _overrides.Children.Add(Field(LauncherText.Get("保留策略"), _policy));
         _retention = new TextBox { Width = 68, MaxLength = 2, Style = resources.Style("GlassPresentationTextBox"),
             ToolTip = "保留 1 到 50 份自动备份。手动备份不计入上限。" };
-        _count = Field("保留份数", _retention);
+        _count = Field(LauncherText.Get("保留份数"), _retention);
         _overrides.Children.Add(_count);
         body.Children.Add(_overrides);
-        var header = resources.Text("存档自动备份");
+        var header = resources.Text(LauncherText.Get("存档自动备份"));
         header.FontWeight = FontWeights.SemiBold;
         var choice = new Expander { Header = header, Content = body, Style = resources.Style("GlassPresentationExpander") };
         Content = GlassPageResources.Plate(choice, new Thickness(0, 0, 0, 12));
@@ -118,7 +118,7 @@ internal sealed class GlassWorldBackupSettings : ContentControl
         _binding = true;
         try { _retention.Text = (valid ? count : previous).ToString(); }
         finally { _binding = false; }
-        if (!valid) ModMain.Hint("每个世界保留的备份份数必须为 1 到 50。", ModMain.HintType.Red);
+        if (!valid) ModMain.Hint(LauncherText.Get("每个世界保留的备份份数必须为 1 到 50。"), ModMain.HintType.Red);
         return valid;
     }
 }
@@ -178,7 +178,7 @@ internal sealed class GlassWorldBackupGroup : ContentControl, IResourcePageBacku
         _selected.IntersectWith(shown.Select(point => (string)point["id"]!));
         try { _ = QuickPlayWorlds.WorldPath(instance.PathIndie, name); _create.IsEnabled = true; }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException) { _create.IsEnabled = false; }
-        _status.Text = _create.IsEnabled ? shown.Count == 0 ? "暂无备份，可先备份此存档。" : "按备份时间从新到旧排列。" : "原存档已不存在，可从以下备份恢复。";
+        _status.Text = _create.IsEnabled ? shown.Count == 0 ? LauncherText.Get("暂无备份，可先备份此存档。") : "按备份时间从新到旧排列。" : "原存档已不存在，可从以下备份恢复。";
         if (!sameWorld || _points.Count != shown.Count || !_points.Zip(shown, JToken.DeepEquals).All(equal => equal))
         {
             _points = shown;
@@ -229,7 +229,7 @@ internal sealed class GlassWorldBackupGroup : ContentControl, IResourcePageBacku
         int count = (int?)point["fileCount"] ?? (point["files"] as JObject)?.Count ?? 0;
         ModMain.MyMsgBox($"世界：{point["label"]}\n文件夹：{FolderName}\n备份时间：{point["created"]!.ToObject<DateTime>().ToLocalTime():yyyy-MM-dd HH:mm:ss}\n" +
             $"备份原因：{point["reason"]}\n存档大小：{StringUtils.FormatByteSize((long?)point["bytes"] ?? 0)}\n压缩大小：{StringUtils.FormatByteSize((long?)point["archiveBytes"] ?? 0)}\n文件数量：{count}" +
-            "\n\n恢复时会校验完整备份，并先自动保存当前世界。", "存档备份详情");
+            "\n\n恢复时会校验完整备份，并先自动保存当前世界。", LauncherText.Get("存档备份详情"));
     }
 
     private void OpenPoint(string id)

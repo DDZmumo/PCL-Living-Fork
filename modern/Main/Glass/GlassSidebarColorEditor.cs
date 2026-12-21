@@ -121,8 +121,8 @@ internal sealed class GlassSidebarColorEditor : StackPanel
         _undo = GlassControls.Command("撤销", size: GlassControls.Size.Compact);
         _undo.VerticalAlignment = VerticalAlignment.Top;
         _undo.Visibility = Visibility.Collapsed;
-        _undo.ToolTip = "回到这次调整之前的配色";
-        AutomationProperties.SetName(_undo, "撤销更改");
+        _undo.ToolTip = LauncherText.Get("回到这次调整之前的配色");
+        AutomationProperties.SetName(_undo, LauncherText.Get("撤销更改"));
         _undo.Click += (_, _) => Undo();
         var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(18, 0, 12, 0), Children = { _title, valueChip, _detail } };
         var summary = new Grid();
@@ -161,11 +161,11 @@ internal sealed class GlassSidebarColorEditor : StackPanel
         _wallpaperHint = resources.Note("设置背景图片后，这里会列出壁纸里的颜色。", 12);
         _wallpaperHint.VerticalAlignment = VerticalAlignment.Center;
         _wallpaperHint.Margin = new Thickness(2, 0, 0, 8);
-        Children.Add(Section("壁纸取色", new StackPanel { Children = { _wallpaperHint, _suggestions } }));
+        Children.Add(Section(LauncherText.Get("壁纸取色"), new StackPanel { Children = { _wallpaperHint, _suggestions } }));
         foreach (var (color, name) in Presets) _colors.Children.Add(Swatch(color, name));
-        Children.Add(Section("预设", _colors));
+        Children.Add(Section(LauncherText.Get("预设"), _colors));
         (_newTile, _newFace, _newPlus) = NewTile();
-        Children.Add(Section("我的颜色", _recent));
+        Children.Add(Section(LauncherText.Get("我的颜色"), _recent));
 
         // ---------- The picker, unfolding below ----------
         _picker = new GlassVisualColorPicker(resources);
@@ -177,7 +177,7 @@ internal sealed class GlassSidebarColorEditor : StackPanel
         _hex.FontFamily = GlassControls.MonoFont;
         var input = GlassDialogControls.WithPlaceholder(_hex, "#RRGGBB");
         if (input is FrameworkElement field) field.HorizontalAlignment = HorizontalAlignment.Left;
-        AutomationProperties.SetName(_hex, "自定义颜色色值");
+        AutomationProperties.SetName(_hex, LauncherText.Get("自定义颜色色值"));
         _hex.ToolTip = "输入六位十六进制色值，回车保存并应用。";
         _hex.TextChanged += (_, _) =>
         {
@@ -351,7 +351,7 @@ internal sealed class GlassSidebarColorEditor : StackPanel
     private void Describe(string selection, RadioButton? match, bool wallpaper)
     {
         bool follow = selection == GlassSidebarPalette.FollowWallpaper, plain = selection == GlassSidebarPalette.Default;
-        _title.Text = follow ? "跟随壁纸" : plain ? "主题原色" : match?.ToolTip is string tip ? tip.Split(' ')[0] : "自选颜色";
+        _title.Text = follow ? LauncherText.Get("跟随壁纸") : plain ? LauncherText.Get("主题原色") : match?.ToolTip is string tip ? tip.Split(' ')[0] : LauncherText.Get("自选颜色");
         // The colour actually shown: the spectrum tones the wallpaper's colour; the rail tints only over a wallpaper.
         Color? shown = _use == Use.Visualizer
             ? GlassVisualizerPalette.Resolve(selection, _wallpaperColors ?? [], ModTheme.IsDarkTheme)
@@ -365,12 +365,12 @@ internal sealed class GlassSidebarColorEditor : StackPanel
         else
         {
             _valueDot.SetResourceReference(Border.BackgroundProperty, _use == Use.Visualizer ? "GlassPresentationText" : "GlassPresentationTrack");
-            _value.Text = plain ? "主题颜色" : "未取到颜色";
+            _value.Text = plain ? LauncherText.Get("主题颜色") : LauncherText.Get("未取到颜色");
         }
         _detail.Text = _use == Use.Visualizer
             ? follow ? wallpaper ? "取壁纸的主色，调成在背景上醒目的明暗；换壁纸时一起变化。" : "还没有背景图片，暂时使用主题原色。"
                 : plain ? "使用当前浅色或深色主题的文字颜色。"
-                : "频谱按这个颜色绘制。"
+                : LauncherText.Get("频谱按这个颜色绘制。")
             : !wallpaper && !plain ? "设置背景图片后，导航栏才会显示这个配色。"
                 : follow ? "取壁纸的主色，换壁纸时一起变化。"
                 : plain ? "导航栏使用当前浅色或深色主题本来的颜色。"
@@ -410,7 +410,7 @@ internal sealed class GlassSidebarColorEditor : StackPanel
         ShowDraftTile(color);
         bool changed = GlassSidebarPalette.Hex(color) != _selection;
         _apply.IsEnabled = changed;
-        _status.Text = changed ? $"还没有保存，点「保存并应用」后{_target}才会换成这个颜色。" : "这就是现在的颜色。";
+        _status.Text = changed ? $"还没有保存，点「保存并应用」后{_target}才会换成这个颜色。" : LauncherText.Get("这就是现在的颜色。");
     }
 
     // "保存并应用": the draft becomes the colour in use and joins the player's own colours.
@@ -423,7 +423,7 @@ internal sealed class GlassSidebarColorEditor : StackPanel
         ShowDraftTile(null);
         Choose(GlassSidebarPalette.Hex(color));
         _apply.IsEnabled = false;
-        _status.Text = remembered ? "已保存并应用。" : "颜色已应用，但未能保存到「我的颜色」。";
+        _status.Text = remembered ? LauncherText.Get("已保存并应用。") : "颜色已应用，但未能保存到「我的颜色」。";
     }
 
     // An unsaved draft is dropped: the picker and the "+" tile go back to the colour in use.
@@ -459,7 +459,7 @@ internal sealed class GlassSidebarColorEditor : StackPanel
     private void ShowPanel(bool open)
     {
         if (open == (_panel.Visibility == Visibility.Visible)) return;
-        AutomationProperties.SetName(_newTile, open ? "收起调色" : "新建颜色");
+        AutomationProperties.SetName(_newTile, open ? LauncherText.Get("收起调色") : LauncherText.Get("新建颜色"));
         if (!open) { _panel.Visibility = Visibility.Collapsed; return; }
         _panel.Visibility = Visibility.Visible;
         ArrangeTools();
@@ -497,7 +497,7 @@ internal sealed class GlassSidebarColorEditor : StackPanel
         RadioButton swatch = Swatch(color, "我的颜色");
         var cross = new Button { Width = 18, Height = 18, Padding = new Thickness(0), Cursor = Cursors.Hand, Focusable = false,
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, -6, -6, 0),
-            Opacity = 0, IsHitTestVisible = false, ToolTip = "删除这个颜色", Template = CrossTemplate };
+            Opacity = 0, IsHitTestVisible = false, ToolTip = LauncherText.Get("删除这个颜色"), Template = CrossTemplate };
         AutomationProperties.SetName(cross, "删除颜色 " + GlassSidebarPalette.Hex(color));
         void Remove()
         {
@@ -712,7 +712,7 @@ internal sealed class GlassSidebarColorEditor : StackPanel
             Background = Brushes.Transparent, Children = { dashes, face, plus } };
         var tile = new Button { Content = content, Style = GlassControls.ChoiceTile, Margin = GlassControls.ChoiceGap,
             ToolTip = "新建颜色：调一个自己的颜色" };
-        AutomationProperties.SetName(tile, "新建颜色");
+        AutomationProperties.SetName(tile, LauncherText.Get("新建颜色"));
         tile.MouseEnter += (_, _) => Swell(grow, 1.08);
         tile.MouseLeave += (_, _) => Swell(grow, 1);
         tile.Click += (_, _) =>

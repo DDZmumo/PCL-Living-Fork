@@ -177,7 +177,7 @@ public sealed partial class GlassPresentationSession
             _codeRow.ColumnDefinitions.Add(new ColumnDefinition());
             _codeRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             _codeBox = new TextBox { Style = owner.Style("GlassPresentationTextBox"), Height = 44, FontSize = 15, MaxLength = 512 };
-            AutomationProperties.SetName(_codeBox, "房间码");
+            AutomationProperties.SetName(_codeBox, LauncherText.Get("房间码"));
             var placeholder = new TextBlock { Text = "粘贴房主分享的 U/ 开头房间码", Margin = new Thickness(15, 0, 15, 0), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false, FontSize = 14 };
             owner.TextStyle(placeholder); placeholder.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationSecondary");
             BindTextPlaceholder(_codeBox, placeholder);
@@ -246,10 +246,10 @@ public sealed partial class GlassPresentationSession
             // ---------- Footer ----------
             var attribution = owner.PlainText(TerracottaLobbyController.Attribution); attribution.FontSize = 12; attribution.HorizontalAlignment = HorizontalAlignment.Center;
             attribution.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationSecondary");
-            _uninstall = Link("卸载组件", () => _ = _page.RequestUninstallAsync());
+            _uninstall = Link(LauncherText.Get("卸载组件"), () => _ = _page.RequestUninstallAsync());
             _uninstallDot = Dot();
             var links = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 4, 0, 0),
-                Children = { Link("联机帮助", TerracottaLobbyController.OpenHelp), Dot(), Link("项目与许可", TerracottaLobbyController.OpenLicense), _uninstallDot, _uninstall } };
+                Children = { Link(LauncherText.Get("联机帮助"), TerracottaLobbyController.OpenHelp), Dot(), Link(LauncherText.Get("项目与许可"), TerracottaLobbyController.OpenLicense), _uninstallDot, _uninstall } };
             _stack.Children.Add(new StackPanel { Margin = new Thickness(0, 6, 0, 0), Children = { attribution, links } });
 
             // ---------- Motion ----------
@@ -342,9 +342,9 @@ public sealed partial class GlassPresentationSession
 
             // Share ticket.
             _ticket.Visibility = Visible(room && share is not null);
-            _shareLabel.Text = host ? "房间码" : "直连地址";
+            _shareLabel.Text = host ? LauncherText.Get("房间码") : LauncherText.Get("直连地址");
             _shareText.Text = share ?? "";
-            _copy.Content = DateTime.UtcNow - _copiedAt < TimeSpan.FromSeconds(1.6) ? "已复制" : "复制";
+            _copy.Content = DateTime.UtcNow - _copiedAt < TimeSpan.FromSeconds(1.6) ? LauncherText.Get("已复制") : LauncherText.Get("复制");
             _copy.IsEnabled = idle && share is not null;
 
             // Code field.
@@ -354,7 +354,7 @@ public sealed partial class GlassPresentationSession
 
             // Actions.
             _enable.Visibility = Visible(stage == TerracottaLobbyController.LobbyStage.Setup);
-            _enable.Content = cached ? "启用陶瓦联机" : "下载并启用";
+            _enable.Content = cached ? LauncherText.Get("启用陶瓦联机") : LauncherText.Get("下载并启用");
             _enable.IsEnabled = idle;
             _create.Visibility = Visible(createFlow);
             _create.IsEnabled = idle;

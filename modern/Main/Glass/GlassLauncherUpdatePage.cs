@@ -175,13 +175,13 @@ internal sealed class GlassLauncherUpdatePage : ContentControl, IDisposable
             SmoothScroll.SetIsEnabled(Root, true);
             GlassPageLayout.AlignSettingsColumn(_stack, Root);
             _searchInput = new TextBox();
-            _search.Content = new GlassSearchField(_searchInput, "搜索版本", owner.Refresh);
+            _search.Content = new GlassSearchField(_searchInput, LauncherText.Get("搜索版本"), owner.Refresh);
             _searchInput.TextChanged += (_, _) => owner.Refresh();
             _rows.Content = _history;
-            _updateSource = UpdatePicker("更新源", "CNB（国内）", "GitHub Releases");
-            _updateChannel = UpdatePicker("更新通道", "仅接收正式版", "接收正式版和预发布版");
+            _updateSource = UpdatePicker(LauncherText.Get("更新源"), LauncherText.Get("CNB（国内）"), "GitHub Releases");
+            _updateChannel = UpdatePicker(LauncherText.Get("更新通道"), LauncherText.Get("仅接收正式版"), LauncherText.Get("接收正式版和预发布版"));
             _automatic = new CheckBox { Style = owner.StyleOf("GlassPresentationSwitch") };
-            AutomationProperties.SetName(_automatic, "自动检查更新");
+            AutomationProperties.SetName(_automatic, LauncherText.Get("自动检查更新"));
             _updateSource.SelectionChanged += (_, _) =>
             {
                 if (_syncingSettings || !_owner.Live(_updateSource) || _updateSource.SelectedIndex < 0) return;
@@ -193,8 +193,8 @@ internal sealed class GlassLauncherUpdatePage : ContentControl, IDisposable
             {
                 if (_syncingSettings || !_owner.Live(_updateChannel) || _updateChannel.SelectedIndex < 0) return;
                 if (ModLauncherUpdate.ChangeUpdateChannel(_updateChannel.SelectedIndex, () =>
-                    ModMain.MyMsgBox("预发布版本可能包含尚未完成验证的改动。确定接收正式版和预发布版更新吗？",
-                        "启用预发布更新", "继续开启", "取消", IsWarn: true) == 1)) _catalog.ApplyChannel();
+                    ModMain.MyMsgBox(LauncherText.Get("预发布版本可能包含尚未完成验证的改动。确定接收正式版和预发布版更新吗？"),
+                        LauncherText.Get("启用预发布更新"), LauncherText.Get("继续开启"), LauncherText.Get("取消"), IsWarn: true) == 1)) _catalog.ApplyChannel();
                 owner.Refresh();
             };
             _automatic.Checked += ChangeAutomaticCheck;
@@ -227,9 +227,9 @@ internal sealed class GlassLauncherUpdatePage : ContentControl, IDisposable
             _badge.Children.Add(_badgeFace); _badge.Children.Add(_badgeGlyph);
             _badge.RenderTransformOrigin = new Point(.5, .5); _badge.RenderTransform = _badgeScale;
             _halo.Children.Add(_badge);
-            _halo.ToolTip = "查看当前版本的更新说明";
+            _halo.ToolTip = LauncherText.Get("查看当前版本的更新说明");
             _halo.MouseLeftButtonUp += (_, _) => { if (owner.Live(_halo)) ModMain.FrmMain?.ShowUpdateLog(); };
-            AutomationProperties.SetName(_halo, "当前版本更新说明");
+            AutomationProperties.SetName(_halo, LauncherText.Get("当前版本更新说明"));
 
             for (int index = 0; index < 2; index++)
             {
@@ -247,7 +247,7 @@ internal sealed class GlassLauncherUpdatePage : ContentControl, IDisposable
             _detail = owner.PlainText(""); _detail.FontSize = 13; _detail.HorizontalAlignment = HorizontalAlignment.Center; _detail.TextAlignment = TextAlignment.Center; _detail.TextWrapping = TextWrapping.Wrap;
             _detail.Margin = new Thickness(32, 4, 32, 0); _detail.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationSecondary");
 
-            _install = Pill("下载并更新", primary: true);
+            _install = Pill(LauncherText.Get("下载并更新"), primary: true);
             _install.RenderTransform = new TransformGroup { Children = { _installScale, (Transform)_install.RenderTransform } };
             _install.Visibility = Visibility.Collapsed; _install.Margin = new Thickness(0, 0, 12, 0);
             _install.Click += (_, _) =>
@@ -256,7 +256,7 @@ internal sealed class GlassLauncherUpdatePage : ContentControl, IDisposable
                 _catalog.RequestUpdate(_newest);
                 owner.Refresh();
             };
-            _check = Pill("检查更新", primary: false);
+            _check = Pill(LauncherText.Get("检查更新"), primary: false);
             _check.Click += (_, _) => { if (!owner.Live(_check)) return; _owner.CheckNow(); owner.Refresh(); };
             _actions.Children.Add(_install); _actions.Children.Add(_check);
             _checkedAt = owner.PlainText(""); _checkedAt.FontSize = 11.5; _checkedAt.HorizontalAlignment = HorizontalAlignment.Center; _checkedAt.Margin = new Thickness(0, 12, 0, 0);
@@ -273,10 +273,10 @@ internal sealed class GlassLauncherUpdatePage : ContentControl, IDisposable
             // An accent eyebrow over the title, the release's facts as chips, then the notes as a list along an
             // accent rule: bullets as dotted lines, other lines as small headings.
             var notes = new StackPanel();
-            var eyebrow = owner.PlainText("新版本"); eyebrow.FontSize = 12; eyebrow.FontWeight = FontWeights.SemiBold;
+            var eyebrow = owner.PlainText(LauncherText.Get("新版本")); eyebrow.FontSize = 12; eyebrow.FontWeight = FontWeights.SemiBold;
             eyebrow.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationAccent");
             notes.Children.Add(eyebrow);
-            _notesTitle = owner.PlainText("更新内容"); _notesTitle.FontSize = 18; _notesTitle.FontWeight = FontWeights.SemiBold; _notesTitle.Margin = new Thickness(0, 2, 0, 0);
+            _notesTitle = owner.PlainText(LauncherText.Get("更新内容")); _notesTitle.FontSize = 18; _notesTitle.FontWeight = FontWeights.SemiBold; _notesTitle.Margin = new Thickness(0, 2, 0, 0);
             _notesTitle.SetResourceReference(TextBlock.FontFamilyProperty, "GlassPresentationDisplayFont");
             notes.Children.Add(_notesTitle);
             notes.Children.Add(_notesMeta);
@@ -286,7 +286,7 @@ internal sealed class GlassLauncherUpdatePage : ContentControl, IDisposable
             _notesMore = owner.PlainText(""); _notesMore.FontSize = 12; _notesMore.Margin = new Thickness(16, 8, 0, 0);
             _notesMore.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationSecondary");
             notes.Children.Add(_notesMore);
-            _fullNotes = GlassControls.Command("查看完整更新说明");
+            _fullNotes = GlassControls.Command(LauncherText.Get("查看完整更新说明"));
             _fullNotes.HorizontalAlignment = HorizontalAlignment.Left;
             _fullNotes.Margin = new Thickness(0, 18, 0, 0);
             _fullNotes.Click += (_, _) => { if (owner.Live(_fullNotes)) ShowNotes(); };
@@ -305,11 +305,11 @@ internal sealed class GlassLauncherUpdatePage : ContentControl, IDisposable
             var header = new Grid { Margin = new Thickness(2, 0, 2, 12) };
             header.ColumnDefinitions.Add(new ColumnDefinition());
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var historyTitle = owner.PlainText("版本历史"); historyTitle.FontSize = 16; historyTitle.FontWeight = FontWeights.SemiBold;
+            var historyTitle = owner.PlainText(LauncherText.Get("版本历史")); historyTitle.FontSize = 16; historyTitle.FontWeight = FontWeights.SemiBold;
             _count = owner.PlainText(""); _count.FontSize = 12; _count.VerticalAlignment = VerticalAlignment.Center;
             _count.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationSecondary");
             header.Children.Add(historyTitle); Grid.SetColumn(_count, 1); header.Children.Add(_count);
-            _listLoading = owner.PlainText("正在读取版本列表…"); _listLoading.FontSize = 12.5; _listLoading.Margin = new Thickness(4, 6, 4, 10);
+            _listLoading = owner.PlainText(LauncherText.Get("正在读取版本列表…")); _listLoading.FontSize = 12.5; _listLoading.Margin = new Thickness(4, 6, 4, 10);
             _listLoading.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationSecondary");
             _empty = owner.PlainText(""); _empty.FontSize = 12.5; _empty.TextWrapping = TextWrapping.Wrap; _empty.Margin = new Thickness(4, 6, 4, 10);
             _empty.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationSecondary");
@@ -404,11 +404,11 @@ internal sealed class GlassLauncherUpdatePage : ContentControl, IDisposable
                 : version == "dev_edition" ? State.Development : State.Latest;
 
             _check.IsEnabled = !loading;
-            _check.Content = loading ? "正在检查…" : state == State.Available ? "重新检查" : "检查更新";
-            _checkedAt.Text = _checkedTime is { } at ? "上次检查 · 今天 " + at.ToString("HH:mm") : "";
-            _count.Text = loading ? "" : $"共 {_catalog.Count} 个版本，显示 {_history.Children.Count} 个";
+            _check.Content = loading ? LauncherText.Get("正在检查…") : state == State.Available ? LauncherText.Get("重新检查") : LauncherText.Get("检查更新");
+            _checkedAt.Text = _checkedTime is { } at ? LauncherText.Format("上次检查 · 今天 {0}", at.ToString("HH:mm")) : "";
+            _count.Text = loading ? "" : LauncherText.Format("共 {0} 个版本，显示 {1} 个", _catalog.Count, _history.Children.Count);
             _listLoading.Visibility = loading ? Visibility.Visible : Visibility.Collapsed;
-            _empty.Text = "没有找到匹配的版本，试试其他版本号或发布名称。";
+            _empty.Text = LauncherText.Get("没有找到匹配的版本，试试其他版本号或发布名称。");
             _empty.Visibility = (!loading && _catalog.HasChecked && _catalog.Error is null && _history.Children.Count == 0) ? Visibility.Visible : Visibility.Collapsed;
 
             // The halo shows the mark of the version about to arrive, otherwise the installed one.
@@ -422,12 +422,12 @@ internal sealed class GlassLauncherUpdatePage : ContentControl, IDisposable
             _subtitle.Text = version;
             _detail.Text = state switch
             {
-                State.Unchecked => "点击“检查更新”获取可用版本和版本历史",
-                State.Checking => "正在连接更新源",
+                State.Unchecked => LauncherText.Get("点击“检查更新”获取可用版本和版本历史"),
+                State.Checking => LauncherText.Get("正在连接更新源"),
                 State.Available => _newestMeta,
-                State.Failed => "读取版本列表失败：" + _catalog.Error,
-                State.Development => "开发构建不会自动更新，可在版本历史中选择正式发布",
-                _ => "当前更新通道没有更新的版本",
+                State.Failed => LauncherText.Format("读取版本列表失败：{0}", _catalog.Error),
+                State.Development => LauncherText.Get("开发构建不会自动更新，可在版本历史中选择正式发布"),
+                _ => LauncherText.Get("当前更新通道没有更新的版本"),
             };
             // Pulses run more often while checking, and a little when a new version is waiting.
             _heroAmbience.Energy = state == State.Checking ? 1 : state == State.Available ? .45 : 0;
@@ -439,12 +439,12 @@ internal sealed class GlassLauncherUpdatePage : ContentControl, IDisposable
 
             string headline = state switch
             {
-                State.Unchecked => "尚未检查更新",
-                State.Checking => "正在检查更新",
-                State.Available => "发现新版本",
-                State.Failed => "检查更新未完成",
-                State.Development => "本机开发构建",
-                _ => "已是最新版本",
+                State.Unchecked => LauncherText.Get("尚未检查更新"),
+                State.Checking => LauncherText.Get("正在检查更新"),
+                State.Available => LauncherText.Get("发现新版本"),
+                State.Failed => LauncherText.Get("检查更新未完成"),
+                State.Development => LauncherText.Get("本机开发构建"),
+                _ => LauncherText.Get("已是最新版本"),
             };
             // Headline: the old one lifts away, the new one springs up from below.
             if (first) { _titles[_titleFront].Text = headline; _titleMotion.Snap(1); }
@@ -562,14 +562,14 @@ internal sealed class GlassLauncherUpdatePage : ContentControl, IDisposable
                 .Select(asset => (long?)asset["size"] ?? 0).DefaultIfEmpty(0).Max() ?? 0;
             bool preview = (bool?)release["prerelease"] == true;
             string date = release["published_at"]?.ToString() is { Length: >= 10 } published ? " · " + published.Substring(0, 10) : "";
-            _newestMeta = "新版本 " + tag + " · " + (preview ? "预发布版" : "正式版") + (size > 0 ? " · " + Size(size) : "") + date;
-            _notesTitle.Text = tag + " 更新内容";
+            _newestMeta = LauncherText.Format("新版本 {0}", tag) + " · " + (preview ? LauncherText.Get("预发布版") : LauncherText.Get("正式版")) + (size > 0 ? " · " + Size(size) : "") + date;
+            _notesTitle.Text = LauncherText.Format("{0} 更新内容", tag);
             _notesMeta.Children.Clear();
-            _notesMeta.Children.Add(Chip(preview ? "预发布版" : "正式版", preview ? "GlassPresentationAccent" : "GlassPresentationSecondary", null, preview ? "GlassPresentationAccent" : "GlassPresentationEdge", first: true));
+            _notesMeta.Children.Add(Chip(preview ? LauncherText.Get("预发布版") : LauncherText.Get("正式版"), preview ? "GlassPresentationAccent" : "GlassPresentationSecondary", null, preview ? "GlassPresentationAccent" : "GlassPresentationEdge", first: true));
             if (size > 0) _notesMeta.Children.Add(Chip(Size(size), "GlassPresentationSecondary", "GlassPresentationTrack", null));
             if (date.Length > 0) _notesMeta.Children.Add(Chip(date[3..], "GlassPresentationSecondary", "GlassPresentationTrack", null));
             FillNotes(Preview(body));
-            _install.ToolTip = "下载 " + tag + " 并更新启动器";
+            _install.ToolTip = LauncherText.Format("下载 {0} 并更新启动器", tag);
         }
 
         private const int NotesShown = 8;
@@ -597,7 +597,7 @@ internal sealed class GlassLauncherUpdatePage : ContentControl, IDisposable
                 _notesList.Children.Add(line);
             }
             int more = lines.Length - NotesShown;
-            _notesMore.Text = more > 0 ? $"还有 {more} 条，查看完整更新说明" : "";
+            _notesMore.Text = more > 0 ? LauncherText.Format("还有 {0} 条，查看完整更新说明", more) : "";
             _notesMore.Visibility = more > 0 ? Visibility.Visible : Visibility.Collapsed;
         }
 
@@ -616,7 +616,7 @@ internal sealed class GlassLauncherUpdatePage : ContentControl, IDisposable
         private void ShowNotes()
         {
             if (_newest is not JObject release || !ReferenceEquals(release, _catalog.LatestUpdateRelease)) return;
-            ModMain.MyMsgBoxContent("点击“下载并更新”即可下载此版本并更新启动器。", release["tag_name"] + " 更新说明", () => new ReleaseNotesView(release["body"]?.ToString()));
+            ModMain.MyMsgBoxContent(LauncherText.Get("点击“下载并更新”即可下载此版本并更新启动器。"), LauncherText.Format("{0} 更新说明", release["tag_name"]), () => new ReleaseNotesView(release["body"]?.ToString()));
         }
 
         private void FillSettings()
@@ -630,21 +630,21 @@ internal sealed class GlassLauncherUpdatePage : ContentControl, IDisposable
             }
             finally { _syncingSettings = false; }
             if (_settings.Children.Count > 0) return;
-            _settings.Children.Add(SettingRow("自动检查更新", "启动或打开此页时检查可用版本", _automatic));
+            _settings.Children.Add(SettingRow(LauncherText.Get("自动检查更新"), LauncherText.Get("启动或打开此页时检查可用版本"), _automatic));
             _settings.Children.Add(Divider());
-            _settings.Children.Add(SettingRow("更新源", "选择从哪里下载启动器更新", _updateSource));
+            _settings.Children.Add(SettingRow(LauncherText.Get("更新源"), LauncherText.Get("选择从哪里下载启动器更新"), _updateSource));
             _settings.Children.Add(Divider());
-            _settings.Children.Add(SettingRow("更新通道", "预发布版可能包含尚未完成验证的改动", _updateChannel));
+            _settings.Children.Add(SettingRow(LauncherText.Get("更新通道"), LauncherText.Get("预发布版可能包含尚未完成验证的改动"), _updateChannel));
             _settings.Children.Add(Divider());
-            var open = GlassControls.Command("打开");
+            var open = GlassControls.Command(LauncherText.Get("打开"));
             open.MinWidth = 96;
             open.Click += (_, _) =>
             {
                 if (_owner.Live(open)) ModBase.OpenWebsite(ModLauncherUpdate.PreferredUpdateSource() == ModLauncherUpdate.UpdateSource.Cnb
                     ? ModBase.LauncherCnbUrl + "/-/releases" : ModBase.LauncherReleasesUrl);
             };
-            AutomationProperties.SetName(open, "打开发布页");
-            _settings.Children.Add(SettingRow("发布页", "在浏览器中查看全部发布", open));
+            AutomationProperties.SetName(open, LauncherText.Get("打开发布页"));
+            _settings.Children.Add(SettingRow(LauncherText.Get("发布页"), LauncherText.Get("在浏览器中查看全部发布"), open));
         }
 
         private ComboBox UpdatePicker(string name, params string[] options)
@@ -697,11 +697,11 @@ internal sealed class GlassLauncherUpdatePage : ContentControl, IDisposable
                 title.TextTrimming = TextTrimming.CharacterEllipsis;
                 title.VerticalAlignment = VerticalAlignment.Center;
                 heading.Children.Add(title);
-                heading.Children.Add(release.IsDevelopment ? Chip("开发版", "GlassPresentationSecondary", "GlassPresentationTrack", null)
-                    : release.IsPrerelease ? Chip("预发布版", "GlassPresentationAccent", null, "GlassPresentationAccent")
-                    : Chip("正式版", "GlassPresentationSecondary", null, "GlassPresentationEdge"));
-                if (current) heading.Children.Add(Chip("当前", "GlassPresentationOnAccent", "GlassPresentationAccent", null));
-                else if (newer) heading.Children.Add(Chip("可更新", "GlassPresentationAccent", "GlassPresentationSelected", null));
+                heading.Children.Add(release.IsDevelopment ? Chip(LauncherText.Get("开发版"), "GlassPresentationSecondary", "GlassPresentationTrack", null)
+                    : release.IsPrerelease ? Chip(LauncherText.Get("预发布版"), "GlassPresentationAccent", null, "GlassPresentationAccent")
+                    : Chip(LauncherText.Get("正式版"), "GlassPresentationSecondary", null, "GlassPresentationEdge"));
+                if (current) heading.Children.Add(Chip(LauncherText.Get("当前"), "GlassPresentationOnAccent", "GlassPresentationAccent", null));
+                else if (newer) heading.Children.Add(Chip(LauncherText.Get("可更新"), "GlassPresentationAccent", "GlassPresentationSelected", null));
                 var info = _owner._resources.Note(release.Info, 12);
                 info.Margin = new Thickness(0, 3, 0, 0);
                 var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { heading, info } };
@@ -735,7 +735,7 @@ internal sealed class GlassLauncherUpdatePage : ContentControl, IDisposable
                     if (!_owner.Live(button)) return;
                     if (release.Release is null) ModMain.FrmMain?.ShowUpdateLog();
                     else if (release.CanInstall) _catalog.RequestUpdate(release.Release);
-                    else ModMain.MyMsgBoxContent(release.NotesReason, release.Version + " 更新说明",
+                    else ModMain.MyMsgBoxContent(release.NotesReason, LauncherText.Format("{0} 更新说明", release.Version),
                         () => new ReleaseNotesView(release.Release["body"]?.ToString()));
                 };
                 _history.Children.Add(button);

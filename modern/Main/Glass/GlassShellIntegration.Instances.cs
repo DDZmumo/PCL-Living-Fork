@@ -61,7 +61,7 @@ internal sealed partial class GlassShellIntegration
     {
         bool packMode = ModModpackMode.Enabled;
         IReadOnlyList<Folder> folders = LauncherGameFolders.Read();
-        var rows = new List<GlassSidebarItem> { new() { Label = "文件夹列表", IsHeader = true } };
+        var rows = new List<GlassSidebarItem> { new() { Label = LauncherText.Get("文件夹列表"), IsHeader = true } };
         foreach (Folder folder in folders)
         {
             Action<FrameworkElement>? menu = packMode ? null : target => ShowFolderMenu(folder, target, folders.Count == 1);
@@ -73,12 +73,12 @@ internal sealed partial class GlassShellIntegration
                 Invoked = () => LauncherGameFolders.Change(folder),
                 ContextRequested = menu is null ? null : target => ShowFolderMenu(folder, target, folders.Count == 1, atPointer: true),
                 Actions = menu is null ? Array.Empty<GlassSidebarAction>() : [
-                    new GlassSidebarAction { ToolTip = "文件夹操作", IconData = ModBase.Logo.IconButtonSetup, TargetInvoked = menu }
+                    new GlassSidebarAction { ToolTip = LauncherText.Get("文件夹操作"), IconData = ModBase.Logo.IconButtonSetup, TargetInvoked = menu }
                 ]
             });
         }
         if (packMode) return rows;
-        rows.Add(new GlassSidebarItem { Label = "添加或导入", IsHeader = true });
+        rows.Add(new GlassSidebarItem { Label = LauncherText.Get("添加或导入"), IsHeader = true });
         const string plus = "M11,3 H13 V11 H21 V13 H13 V21 H11 V13 H3 V11 H11 Z";
         if (!Directory.Exists(Path.Combine(Paths.Base, ".minecraft")))
             rows.Add(Command("新建游戏文件夹", plus, LauncherGameFolders.Create));
@@ -87,7 +87,7 @@ internal sealed partial class GlassShellIntegration
         return rows;
 
         static GlassSidebarItem Command(string title, string icon, Action run) =>
-            new() { Label = title, IconData = icon, Invoked = run, IsCommand = true };
+            new() { Label = LauncherText.Get(title), IconData = icon, Invoked = run, IsCommand = true };
     }
 
     private static void ShowFolderMenu(Folder folder, FrameworkElement target, bool onlyFolder, bool atPointer = false)

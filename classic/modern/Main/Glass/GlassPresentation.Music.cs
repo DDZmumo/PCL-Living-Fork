@@ -29,7 +29,7 @@ public sealed partial class GlassPresentationSession
         var random = new Decorator();
         var autoplay = new Decorator();
         var gamePolicy = new ComboBox { Name = "ComboMusicGamePolicy", Style = Style("GlassPresentationComboBox"), MaxDropDownHeight = 200 };
-        AutomationProperties.SetName(gamePolicy, "游戏启动与退出");
+        AutomationProperties.SetName(gamePolicy, LauncherText.Get("游戏启动与退出"));
         foreach (string choice in new[] { "保持当前播放状态", "启动时播放 · 退出时暂停", "启动时暂停 · 退出时播放" })
             gamePolicy.Items.Add(new ComboBoxItem { Style = Style("GlassPresentationComboItem"), Content = choice });
         RouteDropDownWheel(gamePolicy, node);
@@ -80,7 +80,7 @@ public sealed partial class GlassPresentationSession
         return () =>
         {
             var volume = (Slider)Project(page.SliderMusicVolume, cardContent: true);
-            AutomationProperties.SetName(volume, "背景音乐音量");
+            AutomationProperties.SetName(volume, LauncherText.Get("背景音乐音量"));
             if (!ReferenceEquals(volumeSlot.Child, volume)) volumeSlot.Child = volume;
             percent.Text = volume.ToolTip as string ?? $"{Math.Ceiling(100 * volume.Value / volume.Maximum):0}%";
             AttachMusicToggle(random, page.CheckMusicRandom, "随机播放");
@@ -92,7 +92,7 @@ public sealed partial class GlassPresentationSession
             finally { readingPolicy = false; }
 
             var style = (ComboBox)Project(styleSource, cardContent: true);
-            AutomationProperties.SetName(style, "可视化样式");
+            AutomationProperties.SetName(style, LauncherText.Get("可视化样式"));
             if (!ReferenceEquals(visualStyle.Child, style)) visualStyle.Child = style;
 
             var buttons = new[] { page.BtnMusicOpen, page.BtnMusicRefresh, page.BtnMusicClear }

@@ -267,8 +267,8 @@ internal sealed class ClassicStartupSplash
         bool ready = selection && workspace;
         double progress = WindowMotion.LoadingProgress(folders, selection, workspace);
         SetStage(!selection
-            ? folders ? "正在读取本地游戏实例" : "正在查找游戏文件夹"
-            : GlassStartupPreload.CheckingForUpdate ? "正在检查启动器更新" : "正在进入主界面");
+            ? folders ? LauncherText.Get("正在读取本地游戏实例") : LauncherText.Get("正在查找游戏文件夹")
+            : GlassStartupPreload.CheckingForUpdate ? LauncherText.Get("正在检查启动器更新") : LauncherText.Get("正在进入主界面"));
         // Small UI-thread preloads (the dialogs' bodies, the next pages), at the workbench's refresh pace.
         if (now - _lastStep >= .2 && _time > 1) { _lastStep = now; GlassStartupPreload.Step(); }
         // Rises at a steady pace (full in about 1.6 s) but never above the real progress.

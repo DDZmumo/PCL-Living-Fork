@@ -187,7 +187,7 @@ internal partial class GlassWorldExplorerPage
         slice.Style = theme.Style("GlassPresentationSlider");
         const string sliceHelp = "显示这一层及以下的方块";
         AutomationProperties.SetHelpText(slice, sliceHelp);
-        AutomationProperties.SetName(slice, "Y 轴切片");
+        AutomationProperties.SetName(slice, LauncherText.Get("Y 轴切片"));
         slice.ValueChanged += (_, e) =>
         {
             if (changing || map == null) return;
@@ -264,7 +264,7 @@ internal partial class GlassWorldExplorerPage
         surface.Content = $"当前 Y={slice.Value:0}  ·  回到地表";
         hintPlate.Visibility = map.Slice == range.Surface ? Visibility.Collapsed : Visibility.Visible;
         compass.Angle = -map.Heading;
-        jump.Content = map.StepsTo3D == 0 ? "进入 3D" : $"距 3D 还剩 {map.StepsTo3D} 格";
+        jump.Content = map.StepsTo3D == 0 ? LauncherText.Get("进入 3D") : $"距 3D 还剩 {map.StepsTo3D} 格";
         progress.Width = Math.Max(5, 100 - 7 * map.StepsTo3D);
         for (int i = 0; i < modes.Count; i++)
         {

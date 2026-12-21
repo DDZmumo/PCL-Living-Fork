@@ -79,7 +79,7 @@ internal static class ResourceFavorites {
         } catch (Exception error) {
             Logger.Warn(error, "保存资源收藏失败，已保留原收藏文件", LogBehavior.None);
             await System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
-                ModMain.Hint("收藏保存失败，已保留原收藏。可在收藏页查看详情。", ModMain.HintType.Red, false));
+                ModMain.Hint(LauncherText.Get("收藏保存失败，已保留原收藏。可在收藏页查看详情。"), ModMain.HintType.Red, false));
         }
     }
     // Loaded/unloaded subscriptions keep all visible copies of a project synchronized,

@@ -286,7 +286,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
             ApplyHomeTransition(_homeMotion.Value);
             ApplyTitleTransition(_titleMotion.Value);
             if (!_titlesPending || state.IsHome) ApplyTitles();
-            AccountNameText.Text = string.IsNullOrWhiteSpace(state.AccountName) ? "未登录" : state.AccountName;
+            AccountNameText.Text = string.IsNullOrWhiteSpace(state.AccountName) ? LauncherText.Get("未登录") : state.AccountName;
             AccountButton.ToolTip = AccountNameText.Text;
             AutomationProperties.SetName(AccountButton, "当前账户：" + AccountNameText.Text);
             ImageSource avatar = state.AccountAvatar;
@@ -295,14 +295,14 @@ public partial class GlassLauncherView : UserControl, IDisposable
 
             InstanceImage.Source = state.InstanceIcon ?? GetFallbackInstanceIcon();
             InstanceImage.Visibility = Visibility.Visible;
-            InstanceNameText.Text = string.IsNullOrWhiteSpace(state.InstanceName) ? "选择实例" : state.InstanceName;
+            InstanceNameText.Text = string.IsNullOrWhiteSpace(state.InstanceName) ? LauncherText.Get("选择实例") : state.InstanceName;
             InstanceNameText.ToolTip = InstanceNameText.Text;
             InstanceDescriptionText.Text = state.InstanceDescription ?? string.Empty;
             InstanceDescriptionText.Visibility = state.IsLaunching || string.IsNullOrWhiteSpace(state.InstanceDescription) ? Visibility.Collapsed : Visibility.Visible;
             InstanceSettingsButton.IsEnabled = state.HasInstance && !state.IsLaunching;
             SelectInstanceButton.IsEnabled = !state.IsLaunching;
             LaunchButton.IsEnabled = state.IsLaunching || state.CanLaunch;
-            LaunchButtonText.Text = state.IsLaunching ? "取消启动" : string.IsNullOrWhiteSpace(state.LaunchText) ? "启动游戏" : state.LaunchText;
+            LaunchButtonText.Text = state.IsLaunching ? LauncherText.Get("取消启动") : string.IsNullOrWhiteSpace(state.LaunchText) ? LauncherText.Get("启动游戏") : state.LaunchText;
             LaunchGlyph.Data = state.IsLaunching ? StopGlyph : (Geometry)Resources["IconPlay"];
             AutomationProperties.SetName(LaunchButton, LaunchButtonText.Text);
             LaunchStatusText.Text = state.LaunchStatus ?? string.Empty;
@@ -340,14 +340,14 @@ public partial class GlassLauncherView : UserControl, IDisposable
             // Without a recent world the row simply disappears instead of showing an empty placeholder under the launch button.
             NoRecentWorldText.Visibility = Visibility.Collapsed;
             RecentWorldCard.Visibility = state.RecentWorldAvailable ? Visibility.Visible : Visibility.Collapsed;
-            RecentWorldButton.ToolTip = string.IsNullOrWhiteSpace(state.RecentWorldDetail) ? "继续游玩" : state.RecentWorldDetail;
+            RecentWorldButton.ToolTip = string.IsNullOrWhiteSpace(state.RecentWorldDetail) ? LauncherText.Get("继续游玩") : state.RecentWorldDetail;
             RecentWorldNameText.Text = state.RecentWorldName ?? string.Empty;
             RecentWorldDetailText.Text = state.RecentWorldDetail ?? string.Empty;
             RecentWorldImage.Source = state.RecentWorldIcon;
             WorldFallbackGlyph.Visibility = state.RecentWorldIcon is null ? Visibility.Visible : Visibility.Collapsed;
             AutomationProperties.SetName(RecentWorldButton, "继续游玩：" + (state.RecentWorldName ?? string.Empty));
             ApplyPalette(state.UseDarkText);
-            WorkspaceHint.Text = "页面选项";
+            WorkspaceHint.Text = LauncherText.Get("页面选项");
             SetSelectedNavigation(ShouldSnapMotion);
             if (ShouldSnapMotion)
             {
@@ -378,7 +378,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
     private void ApplySidebarLayout()
     {
         bool home = _shownSidebar.Home;
-        SecondaryTitleText.Text = home ? "主页" : NavigationTitle(_shownSidebar.Page);
+        SecondaryTitleText.Text = home ? LauncherText.Get("主页") : NavigationTitle(_shownSidebar.Page);
         SecondaryTitleText.FontSize = home ? 24 : 20;
         Visibility homeVisibility = home ? Visibility.Visible : Visibility.Hidden;
         PrimaryCard.Visibility = SelectInstanceButton.Visibility = InstanceSettingsButton.Visibility = ExpandButtonContainer.Visibility = homeVisibility;
@@ -2259,8 +2259,8 @@ public partial class GlassLauncherView : UserControl, IDisposable
         if (!_state.LaunchOptionsAvailable) return;
         _expanded = !_expanded;
         if (_expanded) AuxiliaryCards.Visibility = Visibility.Visible;
-        ExpandButton.ToolTip = _expanded ? "收起启动选项" : "更多启动选项";
-        AutomationProperties.SetName(ExpandButton, _expanded ? "收起启动选项" : "展开启动选项");
+        ExpandButton.ToolTip = _expanded ? LauncherText.Get("收起启动选项") : LauncherText.Get("更多启动选项");
+        AutomationProperties.SetName(ExpandButton, _expanded ? LauncherText.Get("收起启动选项") : LauncherText.Get("展开启动选项"));
         _expansionMotion.Retarget(_expanded ? 1 : 0, ShouldSnapMotion);
     }
 

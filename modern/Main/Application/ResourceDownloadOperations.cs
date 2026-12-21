@@ -35,7 +35,7 @@ internal static class ResourceDownloadOperations
             var rule = new ValidateFolderName(folder);
             return new DownloadNameValidator {
                 Validate = rule.Validate,
-                Prompt = initial => ModMain.MyMsgBoxInput("输入版本名称", "", initial, new Collection<Validate> { rule })
+                Prompt = initial => ModMain.MyMsgBoxInput(LauncherText.Get("输入版本名称"), "", initial, new Collection<Validate> { rule })
             };
         },
         NetFile = (version, target, reason, gameVersion, loaders) => version.ToNetFile(target,

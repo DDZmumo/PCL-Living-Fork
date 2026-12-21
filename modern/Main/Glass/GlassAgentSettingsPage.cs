@@ -194,7 +194,7 @@ internal sealed class GlassAgentSettingsPage : ContentControl
         SetResourceReference(FontFamilyProperty, "GlassPresentationFont");
 
         _enabledSwitch = GlassSettingRows.Switch(null);
-        AutomationProperties.SetName(_enabledSwitch, "启用 LivingAgent");
+        AutomationProperties.SetName(_enabledSwitch, LauncherText.Get("启用 LivingAgent"));
         _statusText = _resources.Note("", 12.5);
         _statusText.TextTrimming = TextTrimming.CharacterEllipsis;
         _statusText.TextWrapping = TextWrapping.NoWrap;
@@ -202,7 +202,7 @@ internal sealed class GlassAgentSettingsPage : ContentControl
 
         // ---- Model service: Java-style collapsible official picker + local + custom.
         var model = new StackPanel();
-        var services = Group(model, "选择服务");
+        var services = Group(model, LauncherText.Get("选择服务"));
         var serviceChoice = new StackPanel { Margin = new Thickness(0, 14, 0, 0) };
         var officialList = new UniformGrid { Columns = 3, Margin = new Thickness(0, 10, -8, -8), IsEnabled = false };
         _officialExpander = new Expander { Style = _resources.Style("GlassJavaVendorExpander"), Content = officialList };
@@ -274,26 +274,26 @@ internal sealed class GlassAgentSettingsPage : ContentControl
             }
         };
 
-        var privacy = _resources.Note("对话内容和工具返回的结果会发送给所选的模型服务。", 12);
+        var privacy = _resources.Note(LauncherText.Get("对话内容和工具返回的结果会发送给所选的模型服务。"), 12);
         privacy.Margin = new Thickness(2, 12, 0, 14);
         services.Children.Add(new StackPanel { Children = { serviceChoice, privacy } });
 
-        var connection = Group(model, "连接");
+        var connection = Group(model, LauncherText.Get("连接"));
         _providerCombo = new ComboBox
         {
             Style = _resources.Style("GlassPresentationComboBox"),
             Width = GlassSettingRows.ControlWidth,
             ItemsSource = new[] { "OpenAI 兼容", "Anthropic（Claude）" }
         };
-        GlassSettingRows.Row(connection, "接口协议", "OpenAI 兼容的 Chat Completions，或 Anthropic Messages API。", _providerCombo);
+        GlassSettingRows.Row(connection, LauncherText.Get("接口协议"), LauncherText.Get("OpenAI 兼容的 Chat Completions，或 Anthropic Messages API。"), _providerCombo);
 
         _baseUrlBox = FullWidthTextBox();
-        _baseUrlRow = GlassSettingRows.Row(connection, "接口地址", "官方预设接口地址已锁定；本地部署或自定义可自由修改。",
+        _baseUrlRow = GlassSettingRows.Row(connection, LauncherText.Get("接口地址"), LauncherText.Get("官方预设接口地址已锁定；本地部署或自定义可自由修改。"),
             GlassDialogControls.WithPlaceholder(_baseUrlBox, "https://api.deepseek.com/v1"), wide: true);
 
         (_apiKeyBox, _apiKeyPlaceholder, Grid apiKeyField) = PasswordField("API Key");
         _clearApiKeyBtn = FieldAction("清除", GlassControls.Tone.Danger, paired: true);
-        _clearApiKeyBtn.ToolTip = "清除本机保存的模型 API Key";
+        _clearApiKeyBtn.ToolTip = LauncherText.Get("清除本机保存的模型 API Key");
         _clearApiKeyBtn.Click += (_, _) => ClearSavedKey(search: false);
         _apiKeyRow = GlassSettingRows.Row(connection, "API Key", null, WithTrailing(apiKeyField, _clearApiKeyBtn), wide: true);
 
@@ -306,26 +306,26 @@ internal sealed class GlassAgentSettingsPage : ContentControl
             Width = double.NaN,
             ItemTemplate = GlassAgentBrandIcons.CreateModelItemTemplate(() => (_baseUrlBox.Text, ModelProvider), 14)
         };
-        AutomationProperties.SetName(_modelIdCombo, "模型");
+        AutomationProperties.SetName(_modelIdCombo, LauncherText.Get("模型"));
         _fetchModelsBtn = FieldAction("获取模型列表", paired: true);
         _fetchModelsBtn.Click += async (_, _) => await FetchModelsFromEndpointAsync(silent: false);
-        _modelRow = GlassSettingRows.Row(connection, "模型", null, WithTrailing(_modelIdCombo, _fetchModelsBtn), wide: true);
+        _modelRow = GlassSettingRows.Row(connection, LauncherText.Get("模型"), null, WithTrailing(_modelIdCombo, _fetchModelsBtn), wide: true);
 
         // ---- Conversation: how the model answers.
         var conversation = new StackPanel();
-        var answer = Group(conversation, "回答");
+        var answer = Group(conversation, LauncherText.Get("回答"));
         _effortBar = new SegmentBar(ReasoningLabels, 58, "推理强度", _classic);
-        GlassSettingRows.Row(answer, "推理强度", "回答前思考的深度。越高越慢、用量越多。不确定时选「自动」。",
+        GlassSettingRows.Row(answer, LauncherText.Get("推理强度"), LauncherText.Get("回答前思考的深度。越高越慢、用量越多。不确定时选「自动」。"),
             new StackPanel { Children = { _effortBar } }, wide: true);
         _contextLimit = FullWidthTextBox();
         _contextLimit.Width = GlassSettingRows.ControlWidth;
-        GlassSettingRows.Row(answer, "上下文窗口（tokens）",
-            "按模型的实际容量填写，范围 8192 至 2000000。用到 95% 时会自动压缩较早的对话。", _contextLimit);
+        GlassSettingRows.Row(answer, LauncherText.Get("上下文窗口（tokens）"),
+            LauncherText.Get("按模型的实际容量填写，范围 8192 至 2000000。用到 95% 时会自动压缩较早的对话。"), _contextLimit);
         _personaVisualsSwitch = GlassSettingRows.Switch(null);
-        GlassSettingRows.Row(answer, "显示予生形象",
-            "在 AI 欢迎页、予生头像、思考确认状态和崩溃审查按钮中展示予生形象。", _personaVisualsSwitch);
+        GlassSettingRows.Row(answer, LauncherText.Get("显示予生形象"),
+            LauncherText.Get("在 AI 欢迎页、予生头像、思考确认状态和崩溃审查按钮中展示予生形象。"), _personaVisualsSwitch);
 
-        var instructions = Group(conversation, "附加指令");
+        var instructions = Group(conversation, LauncherText.Get("附加指令"));
         _customInstructionsBox = FullWidthTextBox();
         _customInstructionsBox.AcceptsReturn = true;
         _customInstructionsBox.TextWrapping = TextWrapping.Wrap;
@@ -333,22 +333,22 @@ internal sealed class GlassAgentSettingsPage : ContentControl
         _customInstructionsBox.VerticalContentAlignment = VerticalAlignment.Top;
         _customInstructionsBox.Padding = new Thickness(12, 8, 12, 8);
         _customInstructionsBox.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
-        GlassSettingRows.Row(instructions, "每次对话都会带上的约定", "例如用中文简洁回答、优先保留某个 Mod、先说明再动手。",
+        GlassSettingRows.Row(instructions, LauncherText.Get("每次对话都会带上的约定"), LauncherText.Get("例如用中文简洁回答、优先保留某个 Mod、先说明再动手。"),
             WithTopAlignedPlaceholder(_customInstructionsBox, "留空则只使用默认指令"), wide: true);
 
         // ---- Tools: each stays off until allowed here.
         var toolsPage = new StackPanel();
-        var tools = Group(toolsPage, "工具权限");
-        var toolsNote = _resources.Note("只有在这里开启的工具，LivingAgent 才能使用。会改动文件、账号或设置的操作，默认会先请你确认。", 12.5);
+        var tools = Group(toolsPage, LauncherText.Get("工具权限"));
+        var toolsNote = _resources.Note(LauncherText.Get("只有在这里开启的工具，LivingAgent 才能使用。会改动文件、账号或设置的操作，默认会先请你确认。"), 12.5);
         toolsNote.TextWrapping = TextWrapping.Wrap;
         toolsNote.Margin = new Thickness(0, 12, 0, 12);
         tools.Children.Add(toolsNote);
         _shellSwitch = GlassSettingRows.Switch(null);
-        GlassSettingRows.Row(tools, "系统工具", "查看系统信息和进程。运行命令、结束进程或读写剪贴板前会先询问。", _shellSwitch);
+        GlassSettingRows.Row(tools, LauncherText.Get("系统工具"), LauncherText.Get("查看系统信息和进程。运行命令、结束进程或读写剪贴板前会先询问。"), _shellSwitch);
         _hostedWebSearchSwitch = GlassSettingRows.Switch(null);
-        GlassSettingRows.Row(tools, "模型自带的联网搜索", "使用模型服务商提供的搜索，需要当前接口支持。", _hostedWebSearchSwitch);
+        GlassSettingRows.Row(tools, LauncherText.Get("模型自带的联网搜索"), LauncherText.Get("使用模型服务商提供的搜索，需要当前接口支持。"), _hostedWebSearchSwitch);
         _webSearchSwitch = GlassSettingRows.Switch(null);
-        _webSearchRow = GlassSettingRows.Row(tools, "网页搜索与读取", "用下面选择的搜索引擎查找资料，并读取网页内容。", _webSearchSwitch);
+        _webSearchRow = GlassSettingRows.Row(tools, LauncherText.Get("网页搜索与读取"), LauncherText.Get("用下面选择的搜索引擎查找资料，并读取网页内容。"), _webSearchSwitch);
 
         // The search engine settings open under their switch, and only ask for what the chosen engine needs.
         var search = new GlassSettingRowStack();
@@ -358,50 +358,50 @@ internal sealed class GlassAgentSettingsPage : ContentControl
             Width = GlassSettingRows.ControlWidth,
             ItemsSource = SearchBackends
         };
-        GlassSettingRows.Row(search, "搜索引擎", null, _searchBackendCombo);
+        GlassSettingRows.Row(search, LauncherText.Get("搜索引擎"), null, _searchBackendCombo);
         _searchBaseUrlBox = FullWidthTextBox();
-        Grid searchUrlField = GlassDialogControls.WithPlaceholder(_searchBaseUrlBox, "留空使用官方地址");
+        Grid searchUrlField = GlassDialogControls.WithPlaceholder(_searchBaseUrlBox, LauncherText.Get("留空使用官方地址"));
         _searchUrlPlaceholder = searchUrlField.Children.OfType<TextBlock>().Single();
-        _searchUrlRow = GlassSettingRows.Row(search, "搜索接口地址", null, searchUrlField, wide: true);
+        _searchUrlRow = GlassSettingRows.Row(search, LauncherText.Get("搜索接口地址"), null, searchUrlField, wide: true);
         (_searchApiKeyBox, _searchKeyPlaceholder, Grid searchKeyField) = PasswordField("搜索 API Key");
         _clearSearchKeyBtn = FieldAction("清除", GlassControls.Tone.Danger, paired: true);
-        _clearSearchKeyBtn.ToolTip = "清除本机保存的搜索 API Key";
+        _clearSearchKeyBtn.ToolTip = LauncherText.Get("清除本机保存的搜索 API Key");
         _clearSearchKeyBtn.Click += (_, _) => ClearSavedKey(search: true);
-        _searchKeyRow = GlassSettingRows.Row(search, "搜索 API Key", null, WithTrailing(searchKeyField, _clearSearchKeyBtn), wide: true);
+        _searchKeyRow = GlassSettingRows.Row(search, LauncherText.Get("搜索 API Key"), null, WithTrailing(searchKeyField, _clearSearchKeyBtn), wide: true);
         _webSearchRow.AddBelow(SubCard(search));
 
         // ---- Extensions: skills and external MCP servers, each listed with its state.
         var extensions = new StackPanel();
-        var skills = Group(extensions, "技能（Skills）");
+        var skills = Group(extensions, LauncherText.Get("技能（Skills）"));
         _skillsSwitch = GlassSettingRows.Switch(null);
-        GlassSettingRows.Row(skills, "启用 Skills",
-            "按需加载排错指南（崩溃诊断、Mod 与光影冲突、性能调优）和你自己写的 SKILL.md。只读取 Markdown，不会运行脚本。", _skillsSwitch);
+        GlassSettingRows.Row(skills, LauncherText.Get("启用 Skills"),
+            LauncherText.Get("按需加载排错指南（崩溃诊断、Mod 与光影冲突、性能调优）和你自己写的 SKILL.md。只读取 Markdown，不会运行脚本。"), _skillsSwitch);
         var openSkills = FieldAction("打开文件夹");
         openSkills.Click += (_, _) => OpenSkillsDirectory();
         var refreshSkills = FieldAction("刷新");
         refreshSkills.Margin = new Thickness(8, 0, 0, 0);
         refreshSkills.Click += async (_, _) => await RefreshSkillsAsync();
-        _skillsRow = GlassSettingRows.Row(skills, "已发现的技能", "正在读取…",
+        _skillsRow = GlassSettingRows.Row(skills, LauncherText.Get("已发现的技能"), LauncherText.Get("正在读取…"),
             new StackPanel { Orientation = Orientation.Horizontal, Children = { openSkills, refreshSkills } });
         _skillsRow.AddBelow(SubCard(_skillList));
 
-        var mcp = Group(extensions, "MCP 服务器（高级）");
+        var mcp = Group(extensions, LauncherText.Get("MCP 服务器（高级）"));
         _mcpSwitch = GlassSettingRows.Switch(null);
-        GlassSettingRows.Row(mcp, "启用外部 MCP 服务器",
-            "读取与 Claude、Codex 兼容的 mcp.json（stdio 与 HTTP）。外部工具每次执行前都会请你确认。", _mcpSwitch);
+        GlassSettingRows.Row(mcp, LauncherText.Get("启用外部 MCP 服务器"),
+            LauncherText.Get("读取与 Claude、Codex 兼容的 mcp.json（stdio 与 HTTP）。外部工具每次执行前都会请你确认。"), _mcpSwitch);
         var openMcp = FieldAction("打开 mcp.json");
         openMcp.Click += (_, _) => OpenMcpConfigFile();
         _probeMcpBtn = FieldAction("检测连接");
         _probeMcpBtn.Margin = new Thickness(8, 0, 0, 0);
         _probeMcpBtn.Click += async (_, _) => await ProbeMcpServersAsync();
-        _mcpRow = GlassSettingRows.Row(mcp, "服务器", null,
+        _mcpRow = GlassSettingRows.Row(mcp, LauncherText.Get("服务器"), null,
             new StackPanel { Orientation = Orientation.Horizontal, Children = { openMcp, _probeMcpBtn } });
         _mcpRow.AddBelow(SubCard(_mcpList));
 
         // ---- Folders: where file tools may read and write.
         var folders = new StackPanel();
-        _workspaceRows = Group(folders, "可访问的文件夹");
-        _workspaceNote = _resources.Note("LivingAgent 的文件工具只能访问这些文件夹：启动器目录和已登记的游戏文件夹。", 12.5);
+        _workspaceRows = Group(folders, LauncherText.Get("可访问的文件夹"));
+        _workspaceNote = _resources.Note(LauncherText.Get("LivingAgent 的文件工具只能访问这些文件夹：启动器目录和已登记的游戏文件夹。"), 12.5);
         _workspaceNote.TextWrapping = TextWrapping.Wrap;
         _workspaceNote.Margin = new Thickness(0, 12, 0, 12);
 
@@ -426,7 +426,7 @@ internal sealed class GlassAgentSettingsPage : ContentControl
         layout.RowDefinitions.Add(new RowDefinition());
         layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         layout.Children.Add(BuildHeader());
-        var clear = _classic ? GlassDialogControls.Button("清除全部对话")
+        var clear = _classic ? GlassDialogControls.Button(LauncherText.Get("清除全部对话"))
             : GlassControls.Command("清除全部对话", tone: GlassControls.Tone.Danger);
         clear.Margin = new Thickness(0);
         if (_classic) clear.MinHeight = 32;
@@ -436,7 +436,7 @@ internal sealed class GlassAgentSettingsPage : ContentControl
         };
         clearPlate.SetResourceReference(Border.BackgroundProperty, "GlassPresentationDialogFill");
         clearPlate.SetResourceReference(Border.BorderBrushProperty, "GlassPresentationEdge");
-        clear.ToolTip = "删除本机全部 LivingAgent 对话记录，保留模型和工具设置";
+        clear.ToolTip = LauncherText.Get("删除本机全部 LivingAgent 对话记录，保留模型和工具设置");
         clear.Click += async (_, _) => {
             if (AgentUi.MyMsgBox("将停止当前回复，移除排队消息并永久删除本机全部 LivingAgent 对话记录。模型设置、密钥和原始附件会保留。",
                 "清除全部对话？", "清除全部对话", "取消", IsWarn: true) != 1) return;
@@ -444,9 +444,9 @@ internal sealed class GlassAgentSettingsPage : ContentControl
             try {
                 if (clearHistory != null) await clearHistory();
                 else new LauncherAgentChatHistoryStore(LauncherAgentConfigStore.DataDirectory).ClearAll();
-                AgentUi.Hint("已清除全部对话。", ModMain.HintType.Green);
+                AgentUi.Hint(LauncherText.Get("已清除全部对话。"), ModMain.HintType.Green);
             } catch (Exception ex) {
-                AgentUi.Hint("清除对话失败：" + ex.Message, ModMain.HintType.Red);
+                AgentUi.Hint(LauncherText.Format("清除对话失败：{0}", ex.Message), ModMain.HintType.Red);
             } finally { clear.IsEnabled = true; }
         };
         DockPanel.SetDock(clearPlate, Dock.Right);
@@ -536,7 +536,7 @@ internal sealed class GlassAgentSettingsPage : ContentControl
         DockPanel.SetDock(_statusDot, Dock.Left);
         var labels = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 16, 0), Children = { title, status } };
 
-        var caption = _resources.Note("启用", 13);
+        var caption = _resources.Note(LauncherText.Get("启用"), 13);
         caption.VerticalAlignment = VerticalAlignment.Center;
         caption.Margin = new Thickness(0, 0, 10, 0);
         var toggle = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Children = { caption, _enabledSwitch } };
@@ -577,7 +577,7 @@ internal sealed class GlassAgentSettingsPage : ContentControl
         status = _resources.Note("", 12.5);
         status.VerticalAlignment = VerticalAlignment.Center;
         status.TextTrimming = TextTrimming.CharacterEllipsis;
-        var reset = _classic ? GlassDialogControls.Button("恢复默认")
+        var reset = _classic ? GlassDialogControls.Button(LauncherText.Get("恢复默认"))
             : GlassControls.Command("恢复默认", tone: GlassControls.Tone.Caution);
         reset.MinWidth = 88;
         reset.Click += (_, _) => ResetToDefaults();
@@ -938,7 +938,7 @@ internal sealed class GlassAgentSettingsPage : ContentControl
             ? ("未开启 · 开启后，主页顶部会出现「Living」入口", "GlassPresentationSecondary")
             : !cfg.HasModelCredentials
                 ? ("已开启 · 模型服务还没有配置完整", "GlassPresentationCautionText")
-                : ($"已开启 · {cfg.ModelId} · {Host(cfg.BaseUrl)}", "GlassPresentationAccent");
+                : (LauncherText.Format("已开启 · {0} · {1}", cfg.ModelId, Host(cfg.BaseUrl)), "GlassPresentationAccent");
         _statusText.Text = text;
         _statusText.ToolTip = text;
         _statusDot.SetResourceReference(Shape.FillProperty, brush);
@@ -953,9 +953,9 @@ internal sealed class GlassAgentSettingsPage : ContentControl
         bool modelMoved = !modelSaved && saved.ApiKey.Length > 0;
         bool modelNeedsReentry = !modelSaved && saved.ModelKeyNeedsReentry && saved.MatchesModel(ModelProvider, _baseUrlBox.Text);
         bool local = ModelProvider == AgentModelProviderKind.OpenAICompatible && AgentModelCatalogService.IsLoopbackEndpoint(_baseUrlBox.Text);
-        _apiKeyPlaceholder.Text = modelSaved ? "已加密保存，留空则保留"
-            : modelNeedsReentry ? "原密钥无法读取，请重新输入"
-            : local ? "本机服务可留空" : "输入此服务的 API Key";
+        _apiKeyPlaceholder.Text = modelSaved ? LauncherText.Get("已加密保存，留空则保留")
+            : modelNeedsReentry ? LauncherText.Get("原密钥无法读取，请重新输入")
+            : local ? LauncherText.Get("本机服务可留空") : LauncherText.Get("输入此服务的 API Key");
         SetDescription(_apiKeyRow, modelSaved ? "已按当前 Windows 用户加密保存（DPAPI）。输入新的密钥可以替换。"
             : modelNeedsReentry ? "原保存的模型 API Key 无法在当前 Windows 用户下读取，其余设置已保留，请重新填写。"
             : modelMoved ? "接口已更换，请填写新服务的密钥。保存后，原来的密钥会被清除。"
@@ -967,9 +967,9 @@ internal sealed class GlassAgentSettingsPage : ContentControl
         bool searchSaved = saved.MatchesSearch(kind, _searchBaseUrlBox.Text) && saved.WebSearchApiKey.Length > 0;
         bool searchMoved = !searchSaved && saved.WebSearchApiKey.Length > 0;
         bool searchNeedsReentry = !searchSaved && saved.SearchKeyNeedsReentry && saved.MatchesSearch(kind, _searchBaseUrlBox.Text);
-        _searchKeyPlaceholder.Text = searchSaved ? "已加密保存，留空则保留"
-            : searchNeedsReentry ? "原搜索密钥无法读取，请重新输入"
-            : "输入搜索服务的 API Key";
+        _searchKeyPlaceholder.Text = searchSaved ? LauncherText.Get("已加密保存，留空则保留")
+            : searchNeedsReentry ? LauncherText.Get("原搜索密钥无法读取，请重新输入")
+            : LauncherText.Get("输入搜索服务的 API Key");
         SetDescription(_searchKeyRow, searchSaved ? "已按当前 Windows 用户加密保存（DPAPI）。"
             : searchNeedsReentry ? "原保存的搜索 API Key 无法在当前 Windows 用户下读取，其余设置已保留，请重新填写。"
             : searchMoved ? "搜索服务已更换，请填写新的密钥。保存后，原来的密钥会被清除。"
@@ -985,7 +985,7 @@ internal sealed class GlassAgentSettingsPage : ContentControl
         _searchUrlRow.Visibility = kind == WebSearchBackendKind.DuckDuckGoHtmlFallback ? Visibility.Collapsed : Visibility.Visible;
         _searchKeyRow.Visibility = NeedsSearchKey(kind) ? Visibility.Visible : Visibility.Collapsed;
         bool selfHosted = kind == WebSearchBackendKind.SearXng;
-        _searchUrlPlaceholder.Text = selfHosted ? "https://search.example.com" : "留空使用官方地址";
+        _searchUrlPlaceholder.Text = selfHosted ? "https://search.example.com" : LauncherText.Get("留空使用官方地址");
         SetDescription(_searchUrlRow, selfHosted ? "必填，填写自建 SearXNG 的地址。" : "可选。使用中转或代理时填写。");
     }
 
@@ -1014,7 +1014,7 @@ internal sealed class GlassAgentSettingsPage : ContentControl
         SetTileChosen(_localTile, isLocal);
         SetTileChosen(_customTile, !isOfficial && !isLocal);
 
-        _selectedOfficialNote.Text = isOfficial ? current!.Label : $"{OfficialPresets.Length} 家官方预设";
+        _selectedOfficialNote.Text = isOfficial ? current!.Label : LauncherText.Format("{0} 家官方预设", OfficialPresets.Length);
         AgentBrandKind iconBrand = isOfficial ? current!.Brand : AgentBrandKind.Custom;
         if (_shownOfficialIconBrand != iconBrand)
         {
@@ -1029,7 +1029,7 @@ internal sealed class GlassAgentSettingsPage : ContentControl
         _providerCombo.IsEnabled = !isOfficial;
         _providerCombo.Opacity = isOfficial ? 0.72 : 1.0;
         SetDescription(_baseUrlRow, isOfficial
-            ? $"{current!.Label} 官方预设接口地址已锁定；如需填写中转或自定义地址请切换到「自定义」。"
+            ? LauncherText.Format("{0} 官方预设接口地址已锁定；如需填写中转或自定义地址请切换到「自定义」。", current!.Label)
             : isLocal
                 ? "本地部署接口地址，可自由修改端口（如 Ollama 11434、LM Studio 1234、vLLM 8000）。"
                 : "填写自定义兼容接口、代理或中转地址。");
@@ -1067,7 +1067,7 @@ internal sealed class GlassAgentSettingsPage : ContentControl
         for (int index = 0; index < dirty.Length; index++) _tabs.SetMarker(index, dirty[index]);
         bool any = dirty.Any(value => value);
         _saveBtn.IsEnabled = any;
-        _footerStatus.Text = any ? "有未保存的更改" : "所有更改都已保存";
+        _footerStatus.Text = any ? LauncherText.Get("有未保存的更改") : LauncherText.Get("所有更改都已保存");
         _footerStatus.SetResourceReference(TextBlock.ForegroundProperty, any ? "GlassPresentationText" : "GlassPresentationSecondary");
     }
 
@@ -1076,7 +1076,7 @@ internal sealed class GlassAgentSettingsPage : ContentControl
     #region Models
 
     private string ModelHint() => _discoveredModels.Count > 0
-        ? $"已缓存 {_discoveredModels.Count} 个模型，可以直接选择，也可以输入其他模型 ID。"
+        ? LauncherText.Format("已缓存 {0} 个模型，可以直接选择，也可以输入其他模型 ID。", _discoveredModels.Count)
         : "可以从接口获取模型列表，也可以直接输入模型 ID。";
 
     private void PopulateModelCombo(IReadOnlyList<string> models, string currentModelId)
@@ -1109,14 +1109,14 @@ internal sealed class GlassAgentSettingsPage : ContentControl
             if (!silent)
             {
                 SetDescription(_modelRow, "请先填写 API Key 再获取模型列表。本地部署服务不需要密钥。");
-                AgentUi.Hint("请先填写 API Key 再获取模型列表。", ModMain.HintType.Blue);
+                AgentUi.Hint(LauncherText.Get("请先填写 API Key 再获取模型列表。"), ModMain.HintType.Blue);
             }
             return;
         }
 
         _fetchModelsBtn.IsEnabled = false;
-        _fetchModelsBtn.Content = "获取中…";
-        SetDescription(_modelRow, "正在获取模型列表…");
+        _fetchModelsBtn.Content = LauncherText.Get("获取中…");
+        SetDescription(_modelRow, LauncherText.Get("正在获取模型列表…"));
 
         try
         {
@@ -1143,10 +1143,10 @@ internal sealed class GlassAgentSettingsPage : ContentControl
 
             if (_discoveredModels.Count > 0)
             {
-                SetDescription(_modelRow, $"已获取 {_discoveredModels.Count} 个模型，可以直接选择或输入搜索。");
+                SetDescription(_modelRow, LauncherText.Format("已获取 {0} 个模型，可以直接选择或输入搜索。", _discoveredModels.Count));
                 if (!silent)
                 {
-                    AgentUi.Hint($"已获取 {_discoveredModels.Count} 个可用模型。", ModMain.HintType.Green);
+                    AgentUi.Hint(LauncherText.Format("已获取 {0} 个可用模型。", _discoveredModels.Count), ModMain.HintType.Green);
                     _modelIdCombo.IsDropDownOpen = true;
                 }
             }
@@ -1158,13 +1158,13 @@ internal sealed class GlassAgentSettingsPage : ContentControl
         }
         catch (Exception ex)
         {
-            SetDescription(_modelRow, $"获取失败：{ex.Message}");
-            if (!silent) AgentUi.Hint($"获取模型列表失败：{ex.Message}", ModMain.HintType.Red);
+            SetDescription(_modelRow, LauncherText.Format("获取失败：{0}", ex.Message));
+            if (!silent) AgentUi.Hint(LauncherText.Format("获取模型列表失败：{0}", ex.Message), ModMain.HintType.Red);
         }
         finally
         {
             _fetchModelsBtn.IsEnabled = true;
-            _fetchModelsBtn.Content = "获取模型列表";
+            _fetchModelsBtn.Content = LauncherText.Get("获取模型列表");
         }
     }
 
@@ -1181,7 +1181,7 @@ internal sealed class GlassAgentSettingsPage : ContentControl
         }
         catch (Exception ex)
         {
-            AgentUi.Hint("打开 Skills 文件夹失败：" + ex.Message, ModMain.HintType.Red);
+            AgentUi.Hint(LauncherText.Format("打开 Skills 文件夹失败：{0}", ex.Message), ModMain.HintType.Red);
         }
     }
 
@@ -1189,7 +1189,7 @@ internal sealed class GlassAgentSettingsPage : ContentControl
     private async Task RefreshSkillsAsync()
     {
         int revision = ++_skillsRevision;
-        SetDescription(_skillsRow, "正在读取…");
+        SetDescription(_skillsRow, LauncherText.Get("正在读取…"));
         try
         {
             IReadOnlyList<AgentSkillSummary> skills = await PclAgentSkillsCatalog.DiscoverSkillsSummaryAsync(
@@ -1206,7 +1206,7 @@ internal sealed class GlassAgentSettingsPage : ContentControl
         catch (Exception ex)
         {
             if (revision != _skillsRevision) return;
-            SetDescription(_skillsRow, "读取技能失败：" + ex.Message);
+            SetDescription(_skillsRow, LauncherText.Format("读取技能失败：{0}", ex.Message));
             _skillsRow.Below.Visibility = Visibility.Collapsed;
         }
     }
@@ -1221,7 +1221,7 @@ internal sealed class GlassAgentSettingsPage : ContentControl
         }
         catch (Exception ex)
         {
-            AgentUi.Hint("打开 mcp.json 失败：" + ex.Message, ModMain.HintType.Red);
+            AgentUi.Hint(LauncherText.Format("打开 mcp.json 失败：{0}", ex.Message), ModMain.HintType.Red);
         }
     }
 
@@ -1243,14 +1243,14 @@ internal sealed class GlassAgentSettingsPage : ContentControl
                 McpServerConnectionStatus? status = probe?.FirstOrDefault(item => item.Name == server.Name);
                 (string state, Tone tone) = !server.Enabled ? ("已禁用", Tone.Neutral)
                     : status is null ? ("未检测", Tone.Neutral)
-                    : status.Connected ? ($"已连接 · {status.ToolCount} 个工具", Tone.Accent)
-                    : ("连接失败", Tone.Danger);
+                    : status.Connected ? (LauncherText.Format("已连接 · {0} 个工具", status.ToolCount), Tone.Accent)
+                    : (LauncherText.Get("连接失败"), Tone.Danger);
                 string detail = Endpoint(server);
                 if (status is { Enabled: true, Connected: false } && !string.IsNullOrWhiteSpace(status.Message)) detail += " · " + status.Message;
                 GlassSettingRows.Row(_mcpList, server.Name, detail, Tag(state, tone));
             }
             int enabled = servers.Count(server => server.Enabled);
-            SetDescription(_mcpRow, $"共 {servers.Count} 个，已启用 {enabled} 个。修改 mcp.json 后，新对话生效。");
+            SetDescription(_mcpRow, LauncherText.Format("共 {0} 个，已启用 {1} 个。修改 mcp.json 后，新对话生效。", servers.Count, enabled));
             _mcpRow.Below.Visibility = Visibility.Visible;
         }
         catch (Exception ex)
@@ -1268,8 +1268,8 @@ internal sealed class GlassAgentSettingsPage : ContentControl
     private async Task ProbeMcpServersAsync()
     {
         _probeMcpBtn.IsEnabled = false;
-        _probeMcpBtn.Content = "检测中…";
-        SetDescription(_mcpRow, "正在检测已启用的服务器…");
+        _probeMcpBtn.Content = LauncherText.Get("检测中…");
+        SetDescription(_mcpRow, LauncherText.Get("正在检测已启用的服务器…"));
         try
         {
             IReadOnlyList<McpServerConnectionStatus> statuses = await AgentMcpManager.ProbeServersAsync(LauncherAgentConfigStore.McpConfigFilePath);
@@ -1277,12 +1277,12 @@ internal sealed class GlassAgentSettingsPage : ContentControl
         }
         catch (Exception ex)
         {
-            SetDescription(_mcpRow, "检测连接失败：" + ex.Message);
+            SetDescription(_mcpRow, LauncherText.Format("检测连接失败：{0}", ex.Message));
         }
         finally
         {
             _probeMcpBtn.IsEnabled = true;
-            _probeMcpBtn.Content = "检测连接";
+            _probeMcpBtn.Content = LauncherText.Get("检测连接");
         }
     }
 
@@ -1303,7 +1303,7 @@ internal sealed class GlassAgentSettingsPage : ContentControl
         }
         catch (Exception ex)
         {
-            _workspaceNote.Text = "读取可访问的文件夹失败：" + ex.Message;
+            _workspaceNote.Text = LauncherText.Format("读取可访问的文件夹失败：{0}", ex.Message);
         }
     }
 
@@ -1316,7 +1316,7 @@ internal sealed class GlassAgentSettingsPage : ContentControl
 
     private void AddFolder(string title, string path)
     {
-        var open = _classic ? GlassDialogControls.Button("打开") : GlassControls.Command("打开", size: GlassControls.Size.Inline);
+        var open = _classic ? GlassDialogControls.Button(LauncherText.Get("打开")) : GlassControls.Command("打开", size: GlassControls.Size.Inline);
         if (_classic) open.MinHeight = 30;
         open.ToolTip = path;
         open.Click += (_, _) => ModBase.OpenExplorer(path);
@@ -1334,7 +1334,7 @@ internal sealed class GlassAgentSettingsPage : ContentControl
         LauncherAgentConfigStore.Save(LauncherAgentConfigStore.Current with { Enabled = enabled });
         _onConfigChanged();
         StoreChanged();
-        AgentUi.Hint(enabled ? "已开启 LivingAgent，可在主页顶部切换到 Living。" : "已关闭 LivingAgent。", ModMain.HintType.Green);
+        AgentUi.Hint(enabled ? LauncherText.Get("已开启 LivingAgent，可在主页顶部切换到 Living。") : LauncherText.Get("已关闭 LivingAgent。"), ModMain.HintType.Green);
         LauncherAgentConfig cfg = LauncherAgentConfigStore.Current;
         if (enabled && cfg.CanFetchModels && cfg.GetCachedModelsForCurrentEndpoint().Count == 0)
             _ = FetchModelsFromEndpointAsync(silent: true);
@@ -1344,7 +1344,7 @@ internal sealed class GlassAgentSettingsPage : ContentControl
     {
         if (!int.TryParse(_contextLimit.Text.Trim(), out int limit) || limit < 8192 || limit > 2_000_000)
         {
-            AgentUi.Hint("请填写 8192 至 2000000 之间的上下文窗口大小。", ModMain.HintType.Red);
+            AgentUi.Hint(LauncherText.Get("请填写 8192 至 2000000 之间的上下文窗口大小。"), ModMain.HintType.Red);
             _tabs.Select((int)Tab.Conversation, animate: true);
             ShowTab(Tab.Conversation);
             _contextLimit.Focus();
@@ -1406,7 +1406,7 @@ internal sealed class GlassAgentSettingsPage : ContentControl
         finally { _loading = false; }
         _onConfigChanged();
         StoreChanged();
-        AgentUi.Hint("LivingAgent 设置已保存。", ModMain.HintType.Green);
+        AgentUi.Hint(LauncherText.Get("LivingAgent 设置已保存。"), ModMain.HintType.Green);
         if (updated.Enabled && updated.CanFetchModels && updated.GetCachedModelsForCurrentEndpoint().Count == 0)
             _ = FetchModelsFromEndpointAsync(silent: true);
     }
@@ -1420,7 +1420,7 @@ internal sealed class GlassAgentSettingsPage : ContentControl
         (search ? _searchApiKeyBox : _apiKeyBox).Clear();
         _onConfigChanged();
         StoreChanged();
-        AgentUi.Hint(search ? "已清除保存的搜索 API Key。" : "已清除保存的模型 API Key。", ModMain.HintType.Blue);
+        AgentUi.Hint(search ? LauncherText.Get("已清除保存的搜索 API Key。") : LauncherText.Get("已清除保存的模型 API Key。"), ModMain.HintType.Blue);
     }
 
     private void ResetToDefaults()
@@ -1430,7 +1430,7 @@ internal sealed class GlassAgentSettingsPage : ContentControl
         LauncherAgentConfigStore.ResetToDefaults();
         LoadFromStore();
         _onConfigChanged();
-        AgentUi.Hint("LivingAgent 设置已恢复默认。", ModMain.HintType.Blue);
+        AgentUi.Hint(LauncherText.Get("LivingAgent 设置已恢复默认。"), ModMain.HintType.Blue);
     }
 
     #endregion

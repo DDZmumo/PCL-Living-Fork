@@ -131,7 +131,7 @@ internal sealed class GlassSchematicPreview : Grid, IDisposable
         SetRow(_body, 1);
         Children.Add(_body);
 
-        _status = _resources.Note("正在读取投影……", 14);
+        _status = _resources.Note(LauncherText.Get("正在读取投影……"), 14);
         _status.TextAlignment = TextAlignment.Center;
         _status.Margin = new Thickness(12, 10, 12, 12);
         var progress = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { _loading, _status } };
@@ -258,7 +258,7 @@ internal sealed class GlassSchematicPreview : Grid, IDisposable
             button.Click += (_, _) => {
                 toggle(!current());
                 button.Opacity = current() ? 1 : .58;
-                button.Content = current() ? text : text == "平滑光照" ? "平滑已关" : "阴影已关";
+                button.Content = current() ? text : text == "平滑光照" ? LauncherText.Get("平滑已关") : LauncherText.Get("阴影已关");
             };
             AddStageCommand(button);
         }
@@ -300,7 +300,7 @@ internal sealed class GlassSchematicPreview : Grid, IDisposable
     private void AddLayerControls(SchematicViewer3D viewer)
     {
         var panel = new DockPanel();
-        var level = _resources.Text("全部层");
+        var level = _resources.Text(LauncherText.Get("全部层"));
         level.FontSize = 13;
         level.FontWeight = FontWeights.SemiBold;
         level.MinWidth = 58;
@@ -310,8 +310,8 @@ internal sealed class GlassSchematicPreview : Grid, IDisposable
         DockPanel.SetDock(level, Dock.Right);
         panel.Children.Add(level);
         var slice = new CheckBox { Style = _resources.Style("GlassPresentationSwitch"), VerticalAlignment = VerticalAlignment.Center };
-        AutomationProperties.SetName(slice, "分层查看");
-        var caption = _resources.Text("分层");
+        AutomationProperties.SetName(slice, LauncherText.Get("分层查看"));
+        var caption = _resources.Text(LauncherText.Get("分层"));
         caption.FontSize = 13;
         caption.VerticalAlignment = VerticalAlignment.Center;
         caption.Margin = new Thickness(8, 0, 14, 0);
@@ -320,7 +320,7 @@ internal sealed class GlassSchematicPreview : Grid, IDisposable
         panel.Children.Add(toggle);
         var layers = new Slider { Style = _resources.Style("GlassPresentationSlider"), Minimum = viewer.MinLayer,
             Maximum = viewer.MaxLayer, Value = viewer.MaxLayer, IsEnabled = false, VerticalAlignment = VerticalAlignment.Center };
-        AutomationProperties.SetName(layers, "投影最高可见层");
+        AutomationProperties.SetName(layers, LauncherText.Get("投影最高可见层"));
         panel.Children.Add(layers);
         slice.IsEnabled = viewer.MinLayer < viewer.MaxLayer;
         slice.Checked += (_, _) => ApplyLayer();
@@ -335,7 +335,7 @@ internal sealed class GlassSchematicPreview : Grid, IDisposable
         void ApplyLayer() {
             layers.IsEnabled = slice.IsChecked == true;
             viewer.VisibleTopLayer = layers.IsEnabled ? (int)layers.Value : null;
-            level.Text = layers.IsEnabled ? $"Y = {(int)layers.Value}" : "全部层";
+            level.Text = layers.IsEnabled ? $"Y = {(int)layers.Value}" : LauncherText.Get("全部层");
         }
     }
 
@@ -450,12 +450,12 @@ internal sealed class GlassSchematicPreview : Grid, IDisposable
             ItemContainerStyle = _resources.Style("GlassInstallVersionListItem"),
             ItemTemplate = (DataTemplate)FindResource(compact ? "GlassSchematicBlockPair" : "GlassSchematicBlockRow") };
         _statisticsLists.Add(rows);
-        AutomationProperties.SetName(rows, "方块统计");
+        AutomationProperties.SetName(rows, LauncherText.Get("方块统计"));
         VirtualizingPanel.SetVirtualizationMode(rows, VirtualizationMode.Recycling);
         VirtualizingPanel.SetScrollUnit(rows, ScrollUnit.Pixel);
         var box = new DockPanel();
         long total = session.Metadata.TotalBlocks ?? session.BlockCounts.Sum(item => (long)item.Count);
-        var heading = _resources.Text("方块统计");
+        var heading = _resources.Text(LauncherText.Get("方块统计"));
         heading.FontWeight = FontWeights.SemiBold;
         if (close is not null)
         {

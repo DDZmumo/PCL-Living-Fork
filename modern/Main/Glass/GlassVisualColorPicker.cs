@@ -66,7 +66,7 @@ internal sealed class GlassVisualColorPicker : StackPanel
         _plane.Children.Add(new Canvas { IsHitTestVisible = false, Children = { marker } });
         _plane.SetResourceReference(FocusVisualStyleProperty, "GlassPresentationFocus");
         KeyboardNavigation.SetIsTabStop(_plane, true);
-        AutomationProperties.SetName(_plane, "饱和度和明度");
+        AutomationProperties.SetName(_plane, LauncherText.Get("饱和度和明度"));
         AutomationProperties.SetHelpText(_plane, "拖动选色。左右键调整饱和度，上下键调整明度。");
         _plane.MouseLeftButtonDown += (_, e) =>
         {
@@ -111,7 +111,7 @@ internal sealed class GlassVisualColorPicker : StackPanel
             Style = resources.Style("GlassPresentationHueSlider"), Maximum = 360, SmallChange = 1, LargeChange = 15,
             Margin = new Thickness(MarkerRadius - 12, 6, MarkerRadius - 12, 0)
         };
-        AutomationProperties.SetName(_hue, "色相");
+        AutomationProperties.SetName(_hue, LauncherText.Get("色相"));
         _hue.ValueChanged += (_, _) => { if (!_settingColor) UpdateColor(interactive: true); };
         _hue.AddHandler(Thumb.DragCompletedEvent, new DragCompletedEventHandler((_, _) => Committed?.Invoke()), true);
         _hue.AddHandler(PreviewMouseLeftButtonUpEvent, new MouseButtonEventHandler((_, _) => Committed?.Invoke()), true);

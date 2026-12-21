@@ -209,7 +209,7 @@ namespace PCL
             Grid.SetColumn(row.KeyButton, 3);
             columns.Children.Add(row.KeyButton);
             if (row.Personal is not { } personal) return;
-            var binding = personal.DisplayKey is null ? Theme.Note("未保存", 12) : Theme.Text(personal.DisplayKey);
+            var binding = personal.DisplayKey is null ? Theme.Note(LauncherText.Get("未保存"), 12) : Theme.Text(personal.DisplayKey);
             binding.TextWrapping = TextWrapping.NoWrap;
             binding.Margin = new Thickness(0, 0, 10, 0);
             binding.TextTrimming = TextTrimming.CharacterEllipsis;
@@ -219,9 +219,9 @@ namespace PCL
             columns.Children.Add(binding);
             if (personal.DisplayKey is null) return;
             var badge = new Border {
-                Child = personal.Participates ? Theme.Text("参与") : Theme.Note("未参与", 12), CornerRadius = new CornerRadius(6),
+                Child = personal.Participates ? Theme.Text(LauncherText.Get("参与")) : Theme.Note(LauncherText.Get("未参与"), 12), CornerRadius = new CornerRadius(6),
                 Padding = new Thickness(7, 1, 7, 1), HorizontalAlignment = HorizontalAlignment.Left,
-                VerticalAlignment = VerticalAlignment.Center, ToolTip = personal.Participates ? "参与同步" : "未参与同步"
+                VerticalAlignment = VerticalAlignment.Center, ToolTip = personal.Participates ? LauncherText.Get("参与同步") : LauncherText.Get("未参与同步")
             };
             badge.SetResourceReference(Border.BackgroundProperty, personal.Participates ? "GlassPresentationSelected" : "GlassPresentationField");
             Grid.SetColumn(badge, 2);
@@ -374,7 +374,7 @@ namespace PCL
             Load.Visibility = reading ? Visibility.Visible : Visibility.Collapsed;
             Load.IsActive = reading && IsLoaded;
             BtnRetry.Visibility = failed ? Visibility.Visible : Visibility.Collapsed;
-            LabLoad.Text = failed ? "读取按键失败，请重试。" : "正在读取按键和本地模组信息…";
+            LabLoad.Text = failed ? LauncherText.Get("读取按键失败，请重试。") : "正在读取按键和本地模组信息…";
         }
 
         private void RenderList()

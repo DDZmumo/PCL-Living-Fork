@@ -50,13 +50,13 @@ namespace PCL
             this.InitializeComponent();
             _shellStyleSelector = FindShellStyleSelector(CardLauncher);
             if (_shellStyleSelector is not null && PCLLF.Classic.ClassicFrontend.HasLiveSwitch)
-                _shellStyleSelector.ToolTip = "更改后立即切换界面。";
+                _shellStyleSelector.ToolTip = LauncherText.Get("更改后立即切换界面。");
             // 界面样式 gets its own card with layout pictures; the original selector row stays as the setting's owner.
             if (_shellStyleSelector is not null && PCLLF.Classic.ClassicFrontend.HasLiveSwitch)
                 ClassicShellStyleCard.Install(this, _shellStyleSelector.Parent as FrameworkElement);
             if (FormMain.GlassShellPreferred) {
-                ((MyComboBoxItem)ComboBackgroundMode.Items[0]).Content = "自定义壁纸";
-                ((MyComboBoxItem)ComboBackgroundMode.Items[1]).Content = "默认背景";
+                ((MyComboBoxItem)ComboBackgroundMode.Items[0]).Content = LauncherText.Get("自定义壁纸");
+                ((MyComboBoxItem)ComboBackgroundMode.Items[1]).Content = LauncherText.Get("默认背景");
             }
             CheckMusicRandom.Change += (_, user) => {
                 if (!user) return;
