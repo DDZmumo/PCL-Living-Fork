@@ -83,12 +83,14 @@ public sealed class SkinLibraryStore(string rootDirectory, Action<byte[]> decode
     }
 
     public SkinLibraryTexture ReadTexture(string id, SkinTextureKind kind = SkinTextureKind.Skin) {
+        SkinLibraryTexture snapshot;
         lock (gate) {
             string path = EntryPath(id, kind);
-            byte[] png = ReadBounded(path);
-            CheckTexture(png, kind);
-            return new(png, kind == SkinTextureKind.Skin ? ReadModel(path) : SkinModel.Classic);
+            snapshot = new(ReadBounded(path), kind == SkinTextureKind.Skin ? ReadModel(path) : SkinModel.Classic);
         }
+        // Decode the private byte snapshot without blocking model writes behind PNG work.
+        CheckTexture(snapshot.Png, kind);
+        return snapshot;
     }
 
     public SkinLibraryEntry SetModel(string id, SkinModel model) {

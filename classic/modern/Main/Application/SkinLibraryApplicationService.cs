@@ -46,6 +46,8 @@ public sealed class SkinLibraryApplicationService {
         if (kind == SkinTextureKind.Skin) RefreshOfflineAvatar();
     }
 
+    internal BitmapSource LoadTexture(string id, SkinTextureKind kind) => Decode(Store.ReadTexture(id, kind).Png);
+
     public SkinLibraryPreview LoadPreview(string id, SkinTextureKind kind = SkinTextureKind.Skin) => Preview(Store.ReadTexture(id, kind), kind);
 
     internal static SkinLibraryPreview Preview(SkinLibraryTexture texture, SkinTextureKind kind) {

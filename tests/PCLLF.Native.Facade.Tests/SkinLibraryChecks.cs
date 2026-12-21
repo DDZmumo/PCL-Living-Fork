@@ -261,7 +261,10 @@ internal static class SkinLibraryChecks {
             Native.Check(Math.Abs(RightArmWidth() - 4d) < 0.001, "Initial classic skin preview did not render 4-unit arms.");
 
             // Switch the cached skin from Classic to Slim via SetModel and verify _skins stays updated immediately.
+            var work = Native.Get(library, "_work");
+            var grid = (WrapPanel)Native.Get(library, "_grid")!;
             Native.Call(type, "SetModel", library, skinEntry, SkinModel.Slim);
+            Native.Check(ReferenceEquals(work, Native.Get(library, "_work")), "Changing one model restarted the entire skin gallery.");
             Native.Check(Math.Abs(RightArmWidth() - 3d) < 0.001, "Switching skin to Slim did not render 3-unit arms on Skin tab.");
 
             // Switch to Cape tab where a same-named cape ("Set.png") lives in _entries with Classic default model.
@@ -278,6 +281,33 @@ internal static class SkinLibraryChecks {
             ClickTab("皮肤");
             Native.Check(Math.Abs(RightArmWidth() - 3d) < 0.001 && store.ReadTexture(skinEntry.Id).Model == SkinModel.Slim,
                 "Returning to Skin tab lost Slim arms or persisted Slim model.");
+            string[] files = Enumerable.Range(0, 37).Select(i => {
+                string file = Path.Combine(environment.Data, $"glass-skin-{i:D2}.png");
+                File.WriteAllBytes(file, Png(64, 64, (byte)(100 + i)));
+                return file;
+            }).ToArray();
+            var scene = (FrameworkElement)type.GetProperty("Scene", Native.Flags)!.GetValue(library)!;
+            var window = GalleryWindow(scene);
+            try {
+                var import = grid.Dispatcher.InvokeAsync(async () => {
+                    await (Task)Native.Call(type, "ImportFilesAsync", library, (object)files)!;
+                    Native.Check(grid.Children.Count == 38, "Modern gallery lost imported skins.");
+                    var entries = (SkinLibraryEntry[])Native.Get(library, "_entries")!;
+                    var untouched = grid.Children[37];
+                    for (int i = 0; i < 20; i++) {
+                        Native.Call(type, "Select", library, entries[i]);
+                        Native.Call(type, "SetModel", library, entries[i], SkinModel.Slim);
+                    }
+                    Native.Check(ReferenceEquals(untouched, grid.Children[37]), "Modern model switch replaced unrelated tiles.");
+                }).Task.Unwrap();
+                VisualAssetChecks.Pump(() => import.IsCompleted, "Modern batch import");
+                import.GetAwaiter().GetResult();
+                VisualAssetChecks.Pump(() => skinCache.Count == 38, "Modern gallery thumbnail cache");
+                Native.Check(skinCache.Values.Count(item => item.Item3 == SkinModel.Slim) == 21 &&
+                    store.List().Count(item => item.Model == SkinModel.Slim) == 21, "Modern model switches did not persist.");
+                Console.WriteLine("PASS modern batch import: 37 additional skins and 20 model switches.");
+                CheckScrollingGallery(window, grid, 37, 100);
+            } finally { window.Close(); }
             Console.WriteLine("PASS skin library same-named skin/cape: Slim arm width (3) preserved across SetModel, Cape tab, cape selection and return.");
         } finally {
             Native.Set(settingsHost, "ReadRegistry", readRegistry);
@@ -406,7 +436,53 @@ internal static class SkinLibraryChecks {
         throw new IOException("Skin service continued to listen after its game process exited.");
     }
 
-    private static byte[] Png(int width, int height, byte red = 255) {
+    internal static Window GalleryWindow(FrameworkElement content) {
+        var window = new Window { Content = content, Width = 782, Height = 550, Left = -26000, Top = -26000,
+            WindowStyle = WindowStyle.None, ShowActivated = false, ShowInTaskbar = false };
+        window.Show();
+        VisualAssetChecks.Drain();
+        return window;
+    }
+
+    internal static void CheckScrollingGallery(Window window, WrapPanel grid, int count, int firstRed) {
+        static Image? Picture(DependencyObject parent) {
+            if (parent is Image image) return image;
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+                if (Picture(VisualTreeHelper.GetChild(parent, i)) is { } child) return child;
+            return null;
+        }
+        window.UpdateLayout();
+        DependencyObject ancestor = grid;
+        while (ancestor is not ScrollViewer) ancestor = VisualTreeHelper.GetParent(ancestor)
+            ?? throw new InvalidOperationException("The gallery has no scroll host.");
+        var scroll = (ScrollViewer)ancestor;
+        Native.Check(scroll.ScrollableHeight > 0 && grid.Children.Count >= count, "Missing gallery rows.");
+        int rows = 0;
+        var images = grid.Children.Cast<Border>().Take(count).Select(tile => Picture(tile)!).ToArray();
+        VisualAssetChecks.Pump(() => images.All(image => image?.Source is BitmapSource), "All imported skin images");
+        for (int i = 0; i < count; i++) {
+            var picture = images[i];
+            var source = (BitmapSource)picture.Source;
+            var pixel = new byte[4];
+            source.CopyPixels(new Int32Rect(source.PixelWidth / 2, source.PixelHeight / 2, 1, 1), pixel, 4, 0);
+            Native.Check(pixel[2] == firstRed + i, $"Thumbnail {i} has another skin's pixels ({pixel[2]}).");
+            Point Center() => picture.TranslatePoint(new Point(picture.ActualWidth / 2, picture.ActualHeight / 2), scroll);
+            if (i == 0 || Center().Y > scroll.ViewportHeight - picture.ActualHeight / 2) {
+                scroll.ScrollToVerticalOffset(scroll.VerticalOffset + Center().Y - picture.ActualHeight / 2 - 10);
+                window.UpdateLayout();
+                VisualAssetChecks.Drain();
+                rows++;
+            }
+            var hit = scroll.InputHitTest(Center()) as DependencyObject;
+            while (hit is Visual && !ReferenceEquals(hit, grid.Children[i])) hit = VisualTreeHelper.GetParent(hit);
+            Native.Check(picture.IsVisible && picture.ActualHeight > 0 && ReferenceEquals(hit, grid.Children[i]),
+                $"Skin {i} is not reachable at {Center()}, offset {scroll.VerticalOffset} of {scroll.ScrollableHeight}.");
+        }
+        Native.Check(rows > 1, "Scroll test never left the first viewport.");
+        Console.WriteLine($"PASS {count} distinct thumbnails visible and hit-tested in {rows} viewports.");
+    }
+
+    internal static byte[] Png(int width, int height, byte red = 255) {
         byte[] pixels = new byte[width * height * 4];
         Array.Fill(pixels, (byte)255);
         for (int i = 2; i < pixels.Length; i += 4) pixels[i] = red;
