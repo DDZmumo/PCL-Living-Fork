@@ -2,6 +2,8 @@
 
 # PCLLF 界面特效与渲染优化设计总图
 
+后续开发见 [D3D11 与 DirectComposition 迁移实施图](UI_D3D_MIGRATION_MAP.md)，进度和真机验收记录汇总至 [#159](https://github.com/DDZmumo/PCL-Living-Fork/issues/159)。
+
 最初审查基线为 2026-12-16 的 `main` 分支 `4c855623`。本轮测试以 `a1799a80` 为对照基线，包含随后合入 `main` 的控件库 [#148](https://github.com/DDZmumo/PCL-Living-Fork/pull/148)。下方按时间倒序记录验证结果。
 
 ## 当前进度（2026-12-20，本地实验）
