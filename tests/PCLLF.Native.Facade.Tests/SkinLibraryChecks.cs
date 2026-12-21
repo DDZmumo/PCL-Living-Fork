@@ -39,6 +39,7 @@ internal static class SkinLibraryChecks {
         Native.Check(store.Import([bad]).Errors.Count == 1, "Invalid skin dimensions were accepted.");
         var preview = (SkinLibraryPreview)Native.Call(typeof(SkinLibraryApplicationService), "Preview", null, store.ReadTexture(first.Id), SkinTextureKind.Skin)!;
         Native.Check(preview.Texture.IsFrozen && preview.Avatar is { IsFrozen: true } && preview.Model == SkinModel.Slim, "WPF preview did not reuse the head renderer and model.");
+        CheckThumbnailErrors(store, first);
         CheckOfflineRolePicker(store, first.Id, duplicate.Id);
         CheckHighResolutionCapeSelection(store, first.Id);
         CheckSameNamedSkinAndCapePreservesSlimModel(environment);
@@ -224,7 +225,11 @@ internal static class SkinLibraryChecks {
 
     private static void CheckSameNamedSkinAndCapePreservesSlimModel(FixtureEnvironment environment) {
         string root = Path.Combine(environment.Data, "SkinLibrarySameName");
+        using var releaseImport = new ManualResetEventSlim(false);
+        byte[] slow = Png(64, 64, 29);
         var store = new SkinLibraryStore(root, png => {
+            if (png.AsSpan().SequenceEqual(slow) && !releaseImport.Wait(TimeSpan.FromSeconds(8)))
+                throw new TimeoutException("The delayed skin import was not released.");
             using var input = new MemoryStream(png);
             _ = new PngBitmapDecoder(input, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad).Frames[0];
         });
@@ -268,7 +273,11 @@ internal static class SkinLibraryChecks {
             Native.Check(Math.Abs(RightArmWidth() - 3d) < 0.001, "Switching skin to Slim did not render 3-unit arms on Skin tab.");
 
             // Switch to Cape tab where a same-named cape ("Set.png") lives in _entries with Classic default model.
+            var offline = new SkinLibraryTarget(AccountProvider.Offline, "Explorer", "", "");
+            Native.Set(library, "_account", new SkinLibraryAccount(offline, null, false, new(), null));
             ClickTab("披风");
+            Native.Check(grid.Children.Count == 2 && ((Border)grid.Children[0]).BorderThickness.Left == 2,
+                "An offline account without a cape should highlight the no-cape card.");
             Native.Check(Math.Abs(RightArmWidth() - 3d) < 0.001,
                 "Switching to Cape tab with a same-named cape reset Slim arms to Classic.");
 
@@ -276,6 +285,14 @@ internal static class SkinLibraryChecks {
             Native.Call(type, "Select", library, capeEntry);
             Native.Check(Math.Abs(RightArmWidth() - 3d) < 0.001 && HasCapeMesh(),
                 "Selecting the same-named cape reset Slim arms or dropped the cape mesh.");
+
+            void CheckCapeSelection() {
+                Native.Check(((Border)grid.Children[0]).BorderThickness.Left == 1 && ((Border)grid.Children[1]).BorderThickness.Left == 2,
+                    "Selecting a cape must clear the no-cape highlight, including after a refresh.");
+            }
+            CheckCapeSelection();
+            Native.Call(type, "Reload", library, false);
+            CheckCapeSelection();
 
             // Switching back to Skin tab keeps Slim arms and persisted Slim model.
             ClickTab("皮肤");
@@ -307,6 +324,23 @@ internal static class SkinLibraryChecks {
                     store.List().Count(item => item.Model == SkinModel.Slim) == 21, "Modern model switches did not persist.");
                 Console.WriteLine("PASS modern batch import: 37 additional skins and 20 model switches.");
                 CheckScrollingGallery(window, grid, 37, 100);
+
+                // Complete two imports in reverse order. The older batch must still appear
+                // in the grid without taking the selection away from the more recent one.
+                var delayedFile = Path.Combine(environment.Data, "delayed.png");
+                File.WriteAllBytes(delayedFile, slow);
+                var ordered = grid.Dispatcher.InvokeAsync(async () => {
+                    Task Import(string file) => (Task)Native.Call(type, "ImportFilesAsync", library, (object)new[] { file })!;
+                    var older = Import(delayedFile);
+                    try { await Import(files[0]); }
+                    finally { releaseImport.Set(); }
+                    var selected = Native.Get(library, "_selectedSkin");
+                    await older;
+                    Native.Check(grid.Children.Count == 40 && Equals(selected, Native.Get(library, "_selectedSkin")) &&
+                        Equals(selected, "glass-skin-00 (2).png"), "An older import overwrote the newer selection.");
+                }).Task.Unwrap();
+                VisualAssetChecks.Pump(() => ordered.IsCompleted, "Out-of-order skin imports");
+                ordered.GetAwaiter().GetResult();
             } finally { window.Close(); }
             Console.WriteLine("PASS skin library same-named skin/cape: Slim arm width (3) preserved across SetModel, Cape tab, cape selection and return.");
         } finally {
@@ -434,6 +468,29 @@ internal static class SkinLibraryChecks {
             await Task.Delay(100, token.Token);
         }
         throw new IOException("Skin service continued to listen after its game process exited.");
+    }
+
+    private static void CheckThumbnailErrors(SkinLibraryStore store, SkinLibraryEntry entry) {
+        var service = new SkinLibraryApplicationService(store);
+        var picture = new Image();
+        var tile = new Border { Child = picture, Tag = entry.Id };
+        var panel = new WrapPanel { Children = { tile } };
+        var skins = new Dictionary<string, (uint[], BitmapSource, SkinModel)>();
+        var capes = new Dictionary<string, BitmapSource>();
+        Task Load() => SkinGallery.LoadAsync(service, entry, tile, picture, CancellationToken.None, skins, capes, () => { });
+        var pending = Load();
+        tile.Tag = null; // Deleted, still attached for the exit animation.
+        VisualAssetChecks.Pump(() => pending.IsCompleted, "Removed skin thumbnail");
+        pending.GetAwaiter().GetResult();
+        Native.Check(tile.Parent == panel && picture.Source is null && skins.Count == 0, "Removed skin was republished during exit.");
+
+        tile.Tag = "missing.png";
+        var failed = SkinGallery.LoadAsync(service, entry with { Id = "missing.png" }, tile, picture,
+            CancellationToken.None, skins, capes, () => { });
+        VisualAssetChecks.Pump(() => failed.IsCompleted, "Missing skin thumbnail indicator");
+        failed.GetAwaiter().GetResult();
+        Native.Check(picture.Source is DrawingImage && picture.ToolTip != null && AutomationProperties.GetHelpText(tile).Length > 0,
+            "An unreadable skin did not show an accessible error.");
     }
 
     internal static Window GalleryWindow(FrameworkElement content) {

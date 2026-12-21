@@ -60,6 +60,7 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
     private string? _selectedSkin, _selectedCape, _offlinePlayer;
     private string _accountKey = "";
     private CancellationTokenSource? _work;
+    private long _selectionRevision;
     private bool _busy, _capesRequested, _syncing, _opened;
 
     internal ClassicSkinLibraryView(bool capes, Func<PageLaunchLeft> source)
@@ -161,6 +162,7 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
         string key = _account.Target is { } target ? target.Provider + "|" + target.Name + "|" + target.ProfileId : "";
         if (key == _accountKey) return;
         _accountKey = key;
+        _selectionRevision++;
         _microsoftCapes = null; _capesRequested = false;
         if (!updateContent) return;
         if (offlineChanged || _kind == SkinTextureKind.Cape) Reload(); else RefreshSide();
@@ -169,6 +171,12 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
     private bool MicrosoftCapes => _kind == SkinTextureKind.Cape && _account.Target?.Provider == AccountProvider.Microsoft;
 
     private void Reload(bool refreshMicrosoftCapes = false)
+    {
+        _selectionRevision++;
+        RefreshGallery(refreshMicrosoftCapes);
+    }
+
+    private void RefreshGallery(bool refreshMicrosoftCapes)
     {
         _work?.Cancel();
         _work = new CancellationTokenSource();
@@ -263,7 +271,7 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
         slot.SetResourceReference(Border.BorderBrushProperty, "ColorBrushGray5");
         ((Path)slot.Child).SetResourceReference(Shape.FillProperty, "ColorBrush1");
-        return Tile(slot, "不显示披风", active ? "使用中" : "隐藏披风", active, choose);
+        return Tile(slot, "不显示披风", active ? "使用中" : "隐藏披风", active && (MicrosoftCapes || _selectedCape is null), choose);
     }
 
     private async Task LoadMicrosoftCapes(CancellationToken token, bool refresh)
@@ -339,11 +347,12 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
 
     private void Select(SkinLibraryEntry entry)
     {
+        _selectionRevision++;
         if (entry.Kind == SkinTextureKind.Skin) _selectedSkin = entry.Id; else _selectedCape = entry.Id;
         foreach (Border tile in _grid.Children.OfType<Border>())
         {
             bool selected = Equals(tile.Tag, entry.Id);
-            if (selected != (Selector.GetIsSelected(tile))) SetTileSelected(tile, selected);
+            if (selected != Selector.GetIsSelected(tile)) SetTileSelected(tile, selected);
         }
         RefreshSide();
     }
@@ -526,6 +535,7 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
         try { updated = _library.SetModel(entry.Id, model); }
         catch (Exception error) { ModMain.Hint("切换模型失败：" + error.Message, ModMain.HintType.Red); RefreshSide(); return; }
 
+        _selectionRevision++;
         _entries[index] = updated;
         uint[]? pixels = null;
         lock (_skins)
@@ -563,8 +573,16 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
         if (!ClassicAccountsPage.Confirm($"要从{(entry.Kind == SkinTextureKind.Skin ? "皮肤" : "披风")}库中删除「{entry.Name}」吗？", "删除", "删除")) return;
         try { _library.Remove(entry.Id, entry.Kind); }
         catch (Exception error) { ModMain.Hint("删除失败：" + error.Message, ModMain.HintType.Red); return; }
-        if (_selectedSkin == entry.Id) _selectedSkin = null;
-        if (_selectedCape == entry.Id) _selectedCape = null;
+        if (entry.Kind == SkinTextureKind.Skin)
+        {
+            if (_selectedSkin == entry.Id) _selectedSkin = null;
+            lock (_skins) _skins.Remove(entry.Id);
+        }
+        else
+        {
+            if (_selectedCape == entry.Id) _selectedCape = null;
+            _capes.Remove(entry.Id);
+        }
         _accountKey = ""; RefreshAccount(updateContent: false); Reload();
     }
 
@@ -577,11 +595,16 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
     private Task ImportFilesAsync(string[] files)
     {
         var kind = _kind;
+        long revision = ++_selectionRevision;
         return SkinGallery.ImportAsync(_library, files, kind, id =>
         {
             if (_kind != kind || _work?.IsCancellationRequested == true) return;
-            if (kind == SkinTextureKind.Skin) _selectedSkin = id; else _selectedCape = id;
-            Reload();
+            // Keep completed imports visible, but only the most recent user action may select.
+            if (_selectionRevision == revision)
+            {
+                if (kind == SkinTextureKind.Skin) _selectedSkin = id; else _selectedCape = id;
+            }
+            RefreshGallery(refreshMicrosoftCapes: false);
         });
     }
 
@@ -673,6 +696,7 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
         try
         {
             _library.SetOfflineTexture(target, SkinTextureKind.Cape, id);
+            _selectedCape = id;
             ModMain.Hint(id is null ? "已隐藏 " + target.Name + " 的披风" : "已应用披风，启动游戏后生效", ModMain.HintType.Green);
         }
         catch (Exception error) { ModMain.Hint("应用失败：" + error.Message, ModMain.HintType.Red); }

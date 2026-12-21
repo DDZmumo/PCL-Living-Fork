@@ -10,7 +10,9 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using PCLCS.Applications;
@@ -45,6 +47,7 @@ internal static class SkinGallery
         Dictionary<string, (uint[] Pixels, BitmapSource Texture, SkinModel Model)> skins,
         Dictionary<string, BitmapSource> capes, Action ready, uint[]? cachedPixels = null)
     {
+        bool IsCurrent() => !token.IsCancellationRequested && tile.Parent is not null && Equals(tile.Tag, entry.Id);
         try
         {
             await Workers.WaitAsync(token).ConfigureAwait(false);
@@ -66,7 +69,7 @@ internal static class SkinGallery
                 // into its replacement's cache, even when both share the same file ID.
                 await picture.Dispatcher.InvokeAsync(() =>
                 {
-                    if (token.IsCancellationRequested || tile.Parent is null) return;
+                    if (!IsCurrent()) return;
                     if (result.Texture is { } texture)
                     {
                         if (result.Pixels is { } pixels)
@@ -82,6 +85,24 @@ internal static class SkinGallery
             finally { Workers.Release(); }
         }
         catch (OperationCanceledException) { }
-        catch (Exception error) { Logger.Info(error, "读取皮肤预览失败：" + entry.Name); }
+        catch (Exception error)
+        {
+            Logger.Info(error, "读取皮肤预览失败：" + entry.Name);
+            if (token.IsCancellationRequested || picture.Dispatcher.HasShutdownStarted) return;
+            try
+            {
+                await picture.Dispatcher.InvokeAsync(() =>
+                {
+                    if (!IsCurrent()) return;
+                    const string message = "预览加载失败，请检查 PNG 文件后刷新。";
+                    var outline = new Pen(Brushes.DarkOrange, 2);
+                    picture.Source = new DrawingImage(new GeometryDrawing(null, outline,
+                        Geometry.Parse("M12,2 L23,22 H1 Z M12,9 V15 M12,17 V19")));
+                    picture.ToolTip = message;
+                    AutomationProperties.SetHelpText(tile, message);
+                }, DispatcherPriority.Background, token).Task.ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) { }
+        }
     }
 }

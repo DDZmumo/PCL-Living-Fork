@@ -66,6 +66,7 @@ internal sealed class GlassSkinLibrary : IDisposable
     private string _accountKey = "";
     private string? _offlinePlayer;
     private CancellationTokenSource? _work;
+    private long _selectionRevision;
     private int _modelVersion;
     private bool _busy;
 
@@ -214,6 +215,7 @@ internal sealed class GlassSkinLibrary : IDisposable
         string key = _account.Target is { } t ? t.Provider + "|" + t.Name + "|" + t.ProfileId : "";
         if (key == _accountKey) return;
         _accountKey = key;
+        _selectionRevision++;
         _microsoftCapes = null; _capesRequested = false;
         if (updateContent)
         {
@@ -252,6 +254,12 @@ internal sealed class GlassSkinLibrary : IDisposable
     private bool MicrosoftCapes => _kind == SkinTextureKind.Cape && _account.Target?.Provider == AccountProvider.Microsoft;
 
     private void Reload(bool refreshMicrosoftCapes = false)
+    {
+        _selectionRevision++;
+        RefreshGallery(refreshMicrosoftCapes);
+    }
+
+    private void RefreshGallery(bool refreshMicrosoftCapes)
     {
         RefreshTabs();
         _work?.Cancel();
@@ -305,7 +313,6 @@ internal sealed class GlassSkinLibrary : IDisposable
         stack.Children.Add(picture); stack.Children.Add(name); stack.Children.Add(meta);
         var card = CardShell(stack, selected, entry.Name, () => Select(entry));
         card.Tag = entry.Id;
-        Selector.SetIsSelected(card, selected);
         AttachTools(card, entry, name, meta);
         _ = SkinGallery.LoadAsync(_library, entry, card, picture, token, _skins, _capes, () =>
         {
@@ -320,6 +327,7 @@ internal sealed class GlassSkinLibrary : IDisposable
         var card = Card(new Thickness(12, 14, 12, 12));
         card.Width = 132; card.Margin = new Thickness(0, 0, 12, 12); card.Cursor = Cursors.Hand;
         card.Child = content;
+        Selector.SetIsSelected(card, selected);
         if (selected) { card.BorderThickness = new Thickness(2); card.SetResourceReference(Border.BorderBrushProperty, "GlassAccentBrush"); }
         var lift = new TranslateTransform();
         card.RenderTransform = lift;
@@ -423,6 +431,9 @@ internal sealed class GlassSkinLibrary : IDisposable
     {
         try { _library.Remove(entry.Id, entry.Kind); }
         catch (Exception error) { ModMain.Hint("删除失败：" + error.Message, ModMain.HintType.Red); return; }
+        // Stop pending thumbnail publications before the fade detaches the card.
+        card.Tag = null;
+        _selectionRevision++;
         if (entry.Kind == SkinTextureKind.Skin)
         {
             if (_selectedSkin == entry.Id) _selectedSkin = null;
@@ -452,7 +463,7 @@ internal sealed class GlassSkinLibrary : IDisposable
         var title = Text("不显示披风", 13.5, FontWeights.SemiBold); title.HorizontalAlignment = HorizontalAlignment.Center; title.Margin = new Thickness(0, 10, 0, 0);
         var meta = Text(active ? "使用中" : "隐藏披风", 11.5, FontWeights.Normal, secondary: true); meta.HorizontalAlignment = HorizontalAlignment.Center; meta.Margin = new Thickness(0, 2, 0, 0);
         var stack = new StackPanel(); stack.Children.Add(slot); stack.Children.Add(title); stack.Children.Add(meta);
-        return CardShell(stack, active, "不显示披风", choose);
+        return CardShell(stack, active && (MicrosoftCapes || _selectedCape is null), "不显示披风", choose);
     }
 
     // Microsoft capes come from the account itself: one card per cape it owns, plus "不显示披风".
@@ -520,6 +531,7 @@ internal sealed class GlassSkinLibrary : IDisposable
 
     private void Select(SkinLibraryEntry entry)
     {
+        _selectionRevision++;
         if (entry.Kind == SkinTextureKind.Skin) _selectedSkin = entry.Id; else _selectedCape = entry.Id;
         foreach (Border card in _grid.Children.OfType<Border>())
         {
@@ -688,6 +700,7 @@ internal sealed class GlassSkinLibrary : IDisposable
         try { updated = _library.SetModel(entry.Id, model); }
         catch (Exception error) { ModMain.Hint("切换模型失败：" + error.Message, ModMain.HintType.Red); RefreshSide(); return; }
 
+        _selectionRevision++;
         _entries[index] = updated;
         uint[]? pixels = null;
         lock (_skins)
@@ -716,11 +729,16 @@ internal sealed class GlassSkinLibrary : IDisposable
     private Task ImportFilesAsync(string[] files)
     {
         var kind = _kind;
+        long revision = ++_selectionRevision;
         return SkinGallery.ImportAsync(_library, files, kind, id =>
         {
             if (_kind != kind || _work?.IsCancellationRequested == true) return;
-            if (kind == SkinTextureKind.Skin) _selectedSkin = id; else _selectedCape = id;
-            Reload();
+            // Keep completed imports visible, but only the most recent user action may select.
+            if (_selectionRevision == revision)
+            {
+                if (kind == SkinTextureKind.Skin) _selectedSkin = id; else _selectedCape = id;
+            }
+            RefreshGallery(refreshMicrosoftCapes: false);
         });
     }
 
@@ -812,6 +830,7 @@ internal sealed class GlassSkinLibrary : IDisposable
         try
         {
             _library.SetOfflineTexture(target, SkinTextureKind.Cape, id);
+            _selectedCape = id;
             ModMain.Hint(id is null ? "已隐藏 " + target.Name + " 的披风" : "已应用披风，启动游戏后生效", ModMain.HintType.Green);
         }
         catch (Exception error) { ModMain.Hint("应用失败：" + error.Message, ModMain.HintType.Red); }
