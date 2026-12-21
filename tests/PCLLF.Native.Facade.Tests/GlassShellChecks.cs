@@ -1073,6 +1073,11 @@ internal static class GlassShellChecks
             rail.Children.Add(probe);
             window.Show();
             Flush(window);
+            static bool InButton(IInputElement? hit, Button target) {
+                for (var item = hit as DependencyObject; item is Visual; item = VisualTreeHelper.GetParent(item))
+                    if (ReferenceEquals(item, target)) return true;
+                return false;
+            }
             Rect initial = view.GetSurfaceRegions()[0].Bounds;
             var apply = Native.Method(typeof(GlassLauncherView), "ApplyRailExpansion");
             probe.Measures = probe.Arranges = 0;
@@ -1092,11 +1097,6 @@ internal static class GlassShellChecks
                     Native.Check(Same(visible, blur), "The desktop frost diverged from the visible rail.");
                     var button = Part<Button>(view, "NavLaunch");
                     var buttonBounds = Bounds(button, view);
-                    static bool InButton(IInputElement? hit, Button target) {
-                        for (var item = hit as DependencyObject; item is Visual; item = VisualTreeHelper.GetParent(item))
-                            if (ReferenceEquals(item, target)) return true;
-                        return false;
-                    }
                     double y = buttonBounds.Y + buttonBounds.Height / 2;
                     Native.Check(InButton(view.InputHitTest(new Point(visible.X + 28, y)), button) &&
                         !InButton(view.InputHitTest(new Point(visible.X - 3, y)), button) &&
@@ -1108,6 +1108,30 @@ internal static class GlassShellChecks
             Console.WriteLine($"Rail layout probe, 40 expansion/collapse frames: Measure={probe.Measures}, Arrange={probe.Arranges}, region updates={updates}, UI thread allocated={bytes} bytes");
             Native.Check(updates == 40, "Each sampled rail frame should publish exactly one final set of regions.");
             Native.Check(probe.Measures <= 4 && probe.Arranges <= 4, "The rail content was laid out throughout its animation.");
+            var toggle = Part<Button>(view, "RailToggleButton");
+            var more = Part<Button>(view, "NavOther");
+            var viewport = Part<ScrollViewer>(view, "NavigationViewport");
+            foreach (int height in new[] { 560, 540, 515, 486, 420, 620, 650 }) {
+                view.Height = height;
+                foreach (bool expanded in new[] { true, false }) {
+                    view.SetRailExpanded(expanded, immediate: true);
+                    Flush(window);
+                    if (height == 420) {
+                        Native.Check(viewport.ScrollableHeight > 0, "An unusually short monitor lost navigation scrolling.");
+                        viewport.ScrollToEnd();
+                        Flush(window);
+                    } else Native.Check(viewport.ScrollableHeight < 1, "Navigation scrolled unnecessarily.");
+                    Rect target = Bounds(toggle, view);
+                    Rect last = Bounds(more, view);
+                    Native.Check(InButton(view.InputHitTest(new Point(last.Left + last.Width / 2, last.Top + last.Height / 2)), more),
+                        $"More is unreachable at height {height}.");
+                    double x = target.Left + target.Width / 2;
+                    Native.Check(last.Bottom <= target.Top &&
+                        InButton(view.InputHitTest(new Point(x, target.Top + 3)), toggle) &&
+                        InButton(view.InputHitTest(new Point(x, target.Bottom - 3)), toggle),
+                        $"Rail toggle clipped at height {height}, expanded={expanded}, more={Bounds(more, view)}, toggle={target}.");
+                }
+            }
         } finally {
             view.Dispose();
             window.Close();

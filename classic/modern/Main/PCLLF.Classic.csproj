@@ -113,6 +113,7 @@
       <Link>Glass/GlassSkinHead.cs</Link>
     </Compile>
     <Compile Include="Glass/GlassSkinLibrary.cs" />
+    <Compile Include="../../../modern/Main/Glass/SkinGallery.cs" Link="Glass/SkinGallery.cs" />
     <Compile Include="../../../modern/Main/Glass/GlassSkinRender.cs">
       <Link>Glass/GlassSkinRender.cs</Link>
     </Compile>

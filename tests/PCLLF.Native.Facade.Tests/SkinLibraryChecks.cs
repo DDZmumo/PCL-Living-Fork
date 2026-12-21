@@ -39,6 +39,7 @@ internal static class SkinLibraryChecks {
         Native.Check(store.Import([bad]).Errors.Count == 1, "Invalid skin dimensions were accepted.");
         var preview = (SkinLibraryPreview)Native.Call(typeof(SkinLibraryApplicationService), "Preview", null, store.ReadTexture(first.Id), SkinTextureKind.Skin)!;
         Native.Check(preview.Texture.IsFrozen && preview.Avatar is { IsFrozen: true } && preview.Model == SkinModel.Slim, "WPF preview did not reuse the head renderer and model.");
+        CheckThumbnailErrors(store, first);
         CheckOfflineRolePicker(store, first.Id, duplicate.Id);
         CheckHighResolutionCapeSelection(store, first.Id);
         CheckSameNamedSkinAndCapePreservesSlimModel(environment);
@@ -224,7 +225,11 @@ internal static class SkinLibraryChecks {
 
     private static void CheckSameNamedSkinAndCapePreservesSlimModel(FixtureEnvironment environment) {
         string root = Path.Combine(environment.Data, "SkinLibrarySameName");
+        using var releaseImport = new ManualResetEventSlim(false);
+        byte[] slow = Png(64, 64, 29);
         var store = new SkinLibraryStore(root, png => {
+            if (png.AsSpan().SequenceEqual(slow) && !releaseImport.Wait(TimeSpan.FromSeconds(8)))
+                throw new TimeoutException("The delayed skin import was not released.");
             using var input = new MemoryStream(png);
             _ = new PngBitmapDecoder(input, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad).Frames[0];
         });
@@ -261,11 +266,18 @@ internal static class SkinLibraryChecks {
             Native.Check(Math.Abs(RightArmWidth() - 4d) < 0.001, "Initial classic skin preview did not render 4-unit arms.");
 
             // Switch the cached skin from Classic to Slim via SetModel and verify _skins stays updated immediately.
+            var work = Native.Get(library, "_work");
+            var grid = (WrapPanel)Native.Get(library, "_grid")!;
             Native.Call(type, "SetModel", library, skinEntry, SkinModel.Slim);
+            Native.Check(ReferenceEquals(work, Native.Get(library, "_work")), "Changing one model restarted the entire skin gallery.");
             Native.Check(Math.Abs(RightArmWidth() - 3d) < 0.001, "Switching skin to Slim did not render 3-unit arms on Skin tab.");
 
             // Switch to Cape tab where a same-named cape ("Set.png") lives in _entries with Classic default model.
+            var offline = new SkinLibraryTarget(AccountProvider.Offline, "Explorer", "", "");
+            Native.Set(library, "_account", new SkinLibraryAccount(offline, null, false, new(), null));
             ClickTab("披风");
+            Native.Check(grid.Children.Count == 2 && ((Border)grid.Children[0]).BorderThickness.Left == 2,
+                "An offline account without a cape should highlight the no-cape card.");
             Native.Check(Math.Abs(RightArmWidth() - 3d) < 0.001,
                 "Switching to Cape tab with a same-named cape reset Slim arms to Classic.");
 
@@ -274,10 +286,62 @@ internal static class SkinLibraryChecks {
             Native.Check(Math.Abs(RightArmWidth() - 3d) < 0.001 && HasCapeMesh(),
                 "Selecting the same-named cape reset Slim arms or dropped the cape mesh.");
 
+            void CheckCapeSelection() {
+                Native.Check(((Border)grid.Children[0]).BorderThickness.Left == 1 && ((Border)grid.Children[1]).BorderThickness.Left == 2,
+                    "Selecting a cape must clear the no-cape highlight, including after a refresh.");
+            }
+            CheckCapeSelection();
+            Native.Call(type, "Reload", library, false);
+            CheckCapeSelection();
+
             // Switching back to Skin tab keeps Slim arms and persisted Slim model.
             ClickTab("皮肤");
             Native.Check(Math.Abs(RightArmWidth() - 3d) < 0.001 && store.ReadTexture(skinEntry.Id).Model == SkinModel.Slim,
                 "Returning to Skin tab lost Slim arms or persisted Slim model.");
+            string[] files = Enumerable.Range(0, 37).Select(i => {
+                string file = Path.Combine(environment.Data, $"glass-skin-{i:D2}.png");
+                File.WriteAllBytes(file, Png(64, 64, (byte)(100 + i)));
+                return file;
+            }).ToArray();
+            var scene = (FrameworkElement)type.GetProperty("Scene", Native.Flags)!.GetValue(library)!;
+            var window = GalleryWindow(scene);
+            try {
+                var import = grid.Dispatcher.InvokeAsync(async () => {
+                    await (Task)Native.Call(type, "ImportFilesAsync", library, (object)files)!;
+                    Native.Check(grid.Children.Count == 38, "Modern gallery lost imported skins.");
+                    var entries = (SkinLibraryEntry[])Native.Get(library, "_entries")!;
+                    var untouched = grid.Children[37];
+                    for (int i = 0; i < 20; i++) {
+                        Native.Call(type, "Select", library, entries[i]);
+                        Native.Call(type, "SetModel", library, entries[i], SkinModel.Slim);
+                    }
+                    Native.Check(ReferenceEquals(untouched, grid.Children[37]), "Modern model switch replaced unrelated tiles.");
+                }).Task.Unwrap();
+                VisualAssetChecks.Pump(() => import.IsCompleted, "Modern batch import");
+                import.GetAwaiter().GetResult();
+                VisualAssetChecks.Pump(() => skinCache.Count == 38, "Modern gallery thumbnail cache");
+                Native.Check(skinCache.Values.Count(item => item.Item3 == SkinModel.Slim) == 21 &&
+                    store.List().Count(item => item.Model == SkinModel.Slim) == 21, "Modern model switches did not persist.");
+                Console.WriteLine("PASS modern batch import: 37 additional skins and 20 model switches.");
+                CheckScrollingGallery(window, grid, 37, 100);
+
+                // Complete two imports in reverse order. The older batch must still appear
+                // in the grid without taking the selection away from the more recent one.
+                var delayedFile = Path.Combine(environment.Data, "delayed.png");
+                File.WriteAllBytes(delayedFile, slow);
+                var ordered = grid.Dispatcher.InvokeAsync(async () => {
+                    Task Import(string file) => (Task)Native.Call(type, "ImportFilesAsync", library, (object)new[] { file })!;
+                    var older = Import(delayedFile);
+                    try { await Import(files[0]); }
+                    finally { releaseImport.Set(); }
+                    var selected = Native.Get(library, "_selectedSkin");
+                    await older;
+                    Native.Check(grid.Children.Count == 40 && Equals(selected, Native.Get(library, "_selectedSkin")) &&
+                        Equals(selected, "glass-skin-00 (2).png"), "An older import overwrote the newer selection.");
+                }).Task.Unwrap();
+                VisualAssetChecks.Pump(() => ordered.IsCompleted, "Out-of-order skin imports");
+                ordered.GetAwaiter().GetResult();
+            } finally { window.Close(); }
             Console.WriteLine("PASS skin library same-named skin/cape: Slim arm width (3) preserved across SetModel, Cape tab, cape selection and return.");
         } finally {
             Native.Set(settingsHost, "ReadRegistry", readRegistry);
@@ -406,7 +470,76 @@ internal static class SkinLibraryChecks {
         throw new IOException("Skin service continued to listen after its game process exited.");
     }
 
-    private static byte[] Png(int width, int height, byte red = 255) {
+    private static void CheckThumbnailErrors(SkinLibraryStore store, SkinLibraryEntry entry) {
+        var service = new SkinLibraryApplicationService(store);
+        var picture = new Image();
+        var tile = new Border { Child = picture, Tag = entry.Id };
+        var panel = new WrapPanel { Children = { tile } };
+        var skins = new Dictionary<string, (uint[], BitmapSource, SkinModel)>();
+        var capes = new Dictionary<string, BitmapSource>();
+        Task Load() => SkinGallery.LoadAsync(service, entry, tile, picture, CancellationToken.None, skins, capes, () => { });
+        var pending = Load();
+        tile.Tag = null; // Deleted, still attached for the exit animation.
+        VisualAssetChecks.Pump(() => pending.IsCompleted, "Removed skin thumbnail");
+        pending.GetAwaiter().GetResult();
+        Native.Check(tile.Parent == panel && picture.Source is null && skins.Count == 0, "Removed skin was republished during exit.");
+
+        tile.Tag = "missing.png";
+        var failed = SkinGallery.LoadAsync(service, entry with { Id = "missing.png" }, tile, picture,
+            CancellationToken.None, skins, capes, () => { });
+        VisualAssetChecks.Pump(() => failed.IsCompleted, "Missing skin thumbnail indicator");
+        failed.GetAwaiter().GetResult();
+        Native.Check(picture.Source is DrawingImage && picture.ToolTip != null && AutomationProperties.GetHelpText(tile).Length > 0,
+            "An unreadable skin did not show an accessible error.");
+    }
+
+    internal static Window GalleryWindow(FrameworkElement content) {
+        var window = new Window { Content = content, Width = 782, Height = 550, Left = -26000, Top = -26000,
+            WindowStyle = WindowStyle.None, ShowActivated = false, ShowInTaskbar = false };
+        window.Show();
+        VisualAssetChecks.Drain();
+        return window;
+    }
+
+    internal static void CheckScrollingGallery(Window window, WrapPanel grid, int count, int firstRed) {
+        static Image? Picture(DependencyObject parent) {
+            if (parent is Image image) return image;
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+                if (Picture(VisualTreeHelper.GetChild(parent, i)) is { } child) return child;
+            return null;
+        }
+        window.UpdateLayout();
+        DependencyObject ancestor = grid;
+        while (ancestor is not ScrollViewer) ancestor = VisualTreeHelper.GetParent(ancestor)
+            ?? throw new InvalidOperationException("The gallery has no scroll host.");
+        var scroll = (ScrollViewer)ancestor;
+        Native.Check(scroll.ScrollableHeight > 0 && grid.Children.Count >= count, "Missing gallery rows.");
+        int rows = 0;
+        var images = grid.Children.Cast<Border>().Take(count).Select(tile => Picture(tile)!).ToArray();
+        VisualAssetChecks.Pump(() => images.All(image => image?.Source is BitmapSource), "All imported skin images");
+        for (int i = 0; i < count; i++) {
+            var picture = images[i];
+            var source = (BitmapSource)picture.Source;
+            var pixel = new byte[4];
+            source.CopyPixels(new Int32Rect(source.PixelWidth / 2, source.PixelHeight / 2, 1, 1), pixel, 4, 0);
+            Native.Check(pixel[2] == firstRed + i, $"Thumbnail {i} has another skin's pixels ({pixel[2]}).");
+            Point Center() => picture.TranslatePoint(new Point(picture.ActualWidth / 2, picture.ActualHeight / 2), scroll);
+            if (i == 0 || Center().Y > scroll.ViewportHeight - picture.ActualHeight / 2) {
+                scroll.ScrollToVerticalOffset(scroll.VerticalOffset + Center().Y - picture.ActualHeight / 2 - 10);
+                window.UpdateLayout();
+                VisualAssetChecks.Drain();
+                rows++;
+            }
+            var hit = scroll.InputHitTest(Center()) as DependencyObject;
+            while (hit is Visual && !ReferenceEquals(hit, grid.Children[i])) hit = VisualTreeHelper.GetParent(hit);
+            Native.Check(picture.IsVisible && picture.ActualHeight > 0 && ReferenceEquals(hit, grid.Children[i]),
+                $"Skin {i} is not reachable at {Center()}, offset {scroll.VerticalOffset} of {scroll.ScrollableHeight}.");
+        }
+        Native.Check(rows > 1, "Scroll test never left the first viewport.");
+        Console.WriteLine($"PASS {count} distinct thumbnails visible and hit-tested in {rows} viewports.");
+    }
+
+    internal static byte[] Png(int width, int height, byte red = 255) {
         byte[] pixels = new byte[width * height * 4];
         Array.Fill(pixels, (byte)255);
         for (int i = 2; i < pixels.Length; i += 4) pixels[i] = red;

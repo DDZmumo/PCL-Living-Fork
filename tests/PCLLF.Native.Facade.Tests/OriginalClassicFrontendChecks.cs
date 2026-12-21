@@ -340,6 +340,8 @@ internal static class OriginalClassicFrontendChecks
             Native.Check(material.IsFrozen && bitmap.PixelWidth == width && bitmap.PixelHeight == height && sample.SequenceEqual(new byte[] { 255, 255, 173, 255 }),
                 "The Classic 3D cape lost its frozen material, resolution or pixels.");
             Console.WriteLine("PASS classic cape selection: clicked tile, worker-decoded HD texture, and rendered 3D cape material.");
+
+            CheckBatchSkinSelection(environment, service);
         }
         finally {
             view?.Leave();
@@ -347,6 +349,75 @@ internal static class OriginalClassicFrontendChecks
             if (hadProvider) provider[""] = priorProvider!; else provider.TryRemove("", out _);
             application.Resources = previousResources;
         }
+    }
+
+    private static void CheckBatchSkinSelection(FixtureEnvironment environment, classic::PCL.SkinLibraryApplicationService service)
+    {
+        string[] files = Enumerable.Range(0, 37).Select(i => {
+            string file = Path.Combine(environment.Data, $"skin-{i:D2}.png");
+            File.WriteAllBytes(file, SkinLibraryChecks.Png(64, 64, (byte)(80 + i)));
+            return file;
+        }).ToArray();
+        var view = new classic::PCL.ClassicSkinLibraryView(false, () => null!);
+        var type = view.GetType();
+        Native.Set(view, "_library", service);
+        var content = new StackPanel { Margin = new Thickness(25, 10, 25, 25) };
+        foreach (var card in view.Cards) content.Children.Add(card);
+        var scroll = new classic::PCL.MyScrollViewer { Content = content,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        var window = SkinLibraryChecks.GalleryWindow(scroll);
+        try {
+            var grid = (WrapPanel)Native.Get(view, "_grid")!;
+            var slim = (classic::PCL.MyRadioBox)Native.Get(view, "_slim")!;
+            var classicModel = (classic::PCL.MyRadioBox)Native.Get(view, "_classic")!;
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            Native.Call(type, "Reload", view, false);
+            var import = grid.Dispatcher.InvokeAsync(async () => {
+                await (Task)Native.Call(type, "ImportFilesAsync", view, (object)files)!;
+            }).Task.Unwrap();
+            VisualAssetChecks.Pump(() => import.IsCompleted, "Classic skin batch import");
+            import.GetAwaiter().GetResult();
+            SkinLibraryChecks.CheckScrollingGallery(window, grid, 37, 80);
+            scroll.ScrollToTop();
+            window.UpdateLayout();
+            // Restart thumbnail work and change models before the refreshed images arrive.
+            var switches = grid.Dispatcher.InvokeAsync(() => {
+                Native.Call(type, "Reload", view, false);
+                var tiles = grid.Children.Cast<Border>().ToArray();
+                Native.Check(tiles.Length == 37, "Batch import did not create every tile.");
+                window.UpdateLayout();
+                for (int index = 0; index < 20; index++) {
+                    tiles[index].RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
+                    Native.Check(ReferenceEquals(tiles[^1], grid.Children[36]), "Selecting a skin replaced unrelated tiles.");
+                    slim.SetChecked(true, true);
+                    Native.Check(ReferenceEquals(tiles[^1], grid.Children[36]), "Switching model replaced unrelated tiles.");
+                }
+            }).Task;
+            VisualAssetChecks.Pump(() => switches.IsCompleted, "Classic rapid model changes");
+            switches.GetAwaiter().GetResult();
+            bool Ready() => grid.Children.Count == 37 && grid.Children.Cast<Border>().All(tile =>
+                ((StackPanel)tile.Child).Children[0] is Image { Source: not null });
+            VisualAssetChecks.Pump(Ready, "Classic skin thumbnails after rapid changes");
+            Native.Check(service.List().Count(e => e.Model == SkinModel.Slim) == 20, "Batch model changes did not persist.");
+            var cache = (Dictionary<string, (uint[], BitmapSource, SkinModel)>)Native.Get(view, "_skins")!;
+            Native.Check(cache.Count == 37 && cache.Values.Count(skin => skin.Item3 == SkinModel.Slim) == 20,
+                "An outdated preview overwrote a model selection.");
+            var repeated = grid.Dispatcher.InvokeAsync(async () => {
+                for (int i = 0; i < 10; i++) {
+                    classicModel.SetChecked(true, true);
+                    await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Input);
+                    slim.SetChecked(true, true);
+                    await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Input);
+                }
+            }).Task.Unwrap();
+            VisualAssetChecks.Pump(() => repeated.IsCompleted, "Classic skin model switch input");
+            repeated.GetAwaiter().GetResult();
+            VisualAssetChecks.Pump(Ready, "Classic cached thumbnail after repeated switches");
+            Native.Check(cache["skin-19.png"].Item3 == SkinModel.Slim && service.List()[19].Model == SkinModel.Slim,
+                "Rapid switches left the last model out of sync.");
+            Console.WriteLine($"PASS Classic batch of 37 skins, 40 model switches, all thumbnails ready in {timer.ElapsedMilliseconds} ms.");
+            SkinLibraryChecks.CheckScrollingGallery(window, grid, 37, 80);
+        } finally { view.Leave(); window.Close(); }
     }
 
     private static void CheckLaunchSettings()
