@@ -43,11 +43,11 @@ internal static class GlassWindowIntegrationChecks {
             return;
         }
         var small = ((Size MinSize, double RailAllowance))Native.Static("PCL.GlassShellIntegration", "FitWorkArea",
-            new Size(980, 560), new Size(911, 486))!;
+            new Size(980, 620), new Size(911, 486))!;
         var wide = ((Size MinSize, double RailAllowance))Native.Static("PCL.GlassShellIntegration", "FitWorkArea",
-            new Size(980, 560), new Size(1920, 1040))!;
+            new Size(980, 620), new Size(1920, 1040))!;
         Native.Check(small.RailAllowance == 0 && small.MinSize.Width <= 911 && small.MinSize.Height <= 486 &&
-            wide.RailAllowance > 0 && wide.MinSize.Width == 980 + wide.RailAllowance,
+            wide.RailAllowance > 0 && wide.MinSize.Height == 620 && wide.MinSize.Width == 980 + wide.RailAllowance,
             "Compact monitor bounds cannot contain the window or the normal monitor lost its rail allowance.");
         bool interactive = Environment.GetEnvironmentVariable("PCLLF_GLASS_INTERACTIVE") == "1";
         object? previousMain = Native.State(typeof(ModMain), "FrmMain").GetValue(null);
@@ -309,7 +309,8 @@ internal static class GlassWindowIntegrationChecks {
             window.UpdateLayout(); VisualAssetChecks.Drain(); Refresh(window);
             CheckResizeGrips(window, view);
             if (!interactive) CheckNativeCornerGrowth(window, previewResizer);
-            window.Width = 980; window.Height = 560;
+            Native.Check(window.MinHeight == 620, "Modern launcher minimum height was lost.");
+            window.Width = 980; window.Height = window.MinHeight;
             window.UpdateLayout(); VisualAssetChecks.Drain(); Refresh(window);
             CheckSurfaces(view); CheckResizeGrips(window, view);
             window.Width = 1110; window.Height = 740;
@@ -447,9 +448,9 @@ internal static class GlassWindowIntegrationChecks {
                     $"PREVIEW SIZE actual-dip={args.NewSize.Width:0.###}x{args.NewSize.Height:0.###}; requested-dip={window.Width:0.###}x{window.Height:0.###}"));
                 window.PreviewKeyDown += (_, args) => {
                     if (args.Key != Key.F6 || args.IsRepeat) return;
-                    bool minimum = Math.Abs(window.Width - 980) < 0.5 && Math.Abs(window.Height - 560) < 0.5;
+                    bool minimum = Math.Abs(window.Width - 980) < 0.5 && Math.Abs(window.Height - window.MinHeight) < 0.5;
                     window.Width = minimum ? 1110 : 980;
-                    window.Height = minimum ? 740 : 560;
+                    window.Height = minimum ? 740 : window.MinHeight;
                     window.UpdateLayout();
                     Console.WriteLine(FormattableString.Invariant($"PREVIEW F6 requested-dip={window.Width:0}x{window.Height:0}"));
                     args.Handled = true;

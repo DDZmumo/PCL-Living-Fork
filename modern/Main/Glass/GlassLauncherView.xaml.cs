@@ -184,6 +184,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
         _railExpansionAvailable = available;
         RailToggleButton.Visibility = available ? Visibility.Visible : Visibility.Collapsed;
         if (!available) SetRailExpanded(false, immediate: true);
+        UpdateNavigationRows();
     }
 
     public void SetRailExpanded(bool expanded, bool immediate = false)
@@ -2670,9 +2671,27 @@ public partial class GlassLauncherView : UserControl, IDisposable
 
     internal void UpdateNavigationRows()
     {
-        double height = ActualHeight > 0 && ActualHeight < 515 ? 44 : (double)Resources["WorkspaceNavRowHeight"];
-        foreach (Button button in NavigationButtons.Children.OfType<Button>())
+        if (ActualHeight <= 0) return;
+        // Reserve the expanded account card even while collapsed. The spring only moves
+        // the bottom controls, so navigation rows stay still throughout the transition.
+        static double Vertical(Thickness value) => value.Top + value.Bottom;
+        double available = ActualHeight - Vertical(WorkspaceGrid.Margin) - Vertical(NavigationSurface.BorderThickness)
+            - NavigationRailContent.RowDefinitions[0].Height.Value - Vertical(NavigationViewport.Margin) - AccountCardGap
+            - (_railExpansionAvailable
+                ? AccountCardExpandedHeight + RailToggleButton.Height + Vertical(RailToggleButton.Margin)
+                : AccountCardCollapsedHeight);
+        int count = 0;
+        foreach (UIElement child in NavigationButtons.Children)
+            if (child is Button { Visibility: Visibility.Visible }) count++;
+
+        // Below the minimum target size let the navigation list scroll, keeping the toggle fixed.
+        const double minRow = 36;
+        double height = Math.Clamp(Math.Floor((available - 2) / Math.Max(1, count)), minRow, (double)Resources["WorkspaceNavRowHeight"]);
+        NavigationViewport.MaxHeight = available < count * minRow ? Math.Max(0, available) : double.PositiveInfinity;
+        foreach (UIElement child in NavigationButtons.Children)
         {
+            if (child is not Button button) continue;
+            button.Height = Math.Min(42, height);
             var row = NavigationButtons.RowDefinitions[Grid.GetRow(button)];
             var size = new GridLength(button.Visibility == Visibility.Visible ? height : 0);
             if (row.Height != size) row.Height = size;
