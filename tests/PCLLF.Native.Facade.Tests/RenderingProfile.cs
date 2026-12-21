@@ -91,6 +91,7 @@ internal static class RenderingProfile {
 
     internal static void Run(Window window, Grid root, BitmapSource picture) {
         string mode = Environment.GetEnvironmentVariable("PCLLF_PROFILE_MODE") ?? "C";
+        Native.Check(mode is "A" or "B" or "C" or "D", "Invalid profile mode.");
         bool quick = Environment.GetEnvironmentVariable("PCLLF_PROFILE_SHORT") == "1";
         using var process = Process.GetCurrentProcess();
         using var counters = new Counters();
@@ -122,16 +123,28 @@ internal static class RenderingProfile {
             root.Children.Add(layout);
             window.UpdateLayout();
             Wait(quick ? 1500 : 10000);
-            int shaders = GlassFeedbackChecks.Visuals(root).OfType<UIElement>().Count(v => v.Effect?.GetType().Name == "GlassCompositeEffect");
+            Native.Check(scroll.ScrollableHeight > 200 && view.IsLoaded, "Invalid profile fixture.");
+            // An unrelated shell shader or a requested backend of 1 doesn't establish
+            // that the 50-card workload is actually being composited by the shader.
+            int ShaderPlanes(DependencyObject element) => GlassFeedbackChecks.Visuals(element)
+                .OfType<UIElement>().Count(v => v.Effect?.GetType().Name == "GlassCompositeEffect");
+            int shaders = ShaderPlanes(root);
+            int cardPlanes = ShaderPlanes(page);
             Console.WriteLine($"PROFILE {mode} pid={Environment.ProcessId} planes={shaders} backend={UiEffects.GetBackend(window)} " +
-                $"DPI={VisualTreeHelper.GetDpi(view).PixelsPerInchX} viewport={view.RenderSize} items={page.Children.Count} extent={scroll.ScrollableHeight:F1}");
-            Native.Check(scroll.ScrollableHeight > 200 && view.IsLoaded && (mode != "C" || !UiEffects.CanUseShader(window) || shaders > 0),
-                "Invalid profile fixture.");
+                $"DPI={VisualTreeHelper.GetDpi(view).PixelsPerInchX} viewport={view.RenderSize} items={page.Children.Count} extent={scroll.ScrollableHeight:F1} " +
+                $"cardPlanes={cardPlanes} available={UiEffects.Available} tier={RenderCapability.Tier >> 16} eligible={UiEffects.CanUseShader(window)} " +
+                $"position={window.Left},{window.Top}");
+            if (mode == "C")
+                Native.Check(UiEffects.CanUseShader(window) && cardPlanes > 0,
+                    "GPU profile requires active GlassComposite on the test cards. Check the experimental build, hardware and fallback settings.");
+            else Native.Check(shaders == 0, "Unexpected glass shader in a baseline profile.");
             Phase("idle", quick ? 1800 : 60000, 0, null);
             Phase("rail", quick ? 2200 : 32000, 500, (step, _) => view.SetRailExpanded(step % 2 == 0));
             view.SetRailExpanded(false, immediate: true);
             Phase("scroll", quick ? 2000 : 30000, 16, (_, t) =>
                 scroll.ScrollToVerticalOffset(scroll.ScrollableHeight * (.5 - .5 * Math.Cos(t * Math.PI / 2))));
+            if (mode == "C")
+                Native.Check(UiEffects.CanUseShader(window) && ShaderPlanes(page) > 0, "GPU profile lost card shaders during interaction.");
             Phase("pages", quick ? 2400 : 30000, 500, (step, _) => view.SetPageContent(step % 2 == 0 ? second : scroll));
             window.WindowState = WindowState.Minimized;
             VisualAssetChecks.Drain();
@@ -155,7 +168,14 @@ internal static class RenderingProfile {
             var watch = Stopwatch.StartNew();
             int actions = 0;
             var timer = new DispatcherTimer(DispatcherPriority.Input, window.Dispatcher);
-            void Frame(object? _, EventArgs args) => frames.Add(watch.Elapsed.TotalMilliseconds);
+            TimeSpan? lastRender = null;
+            void Frame(object? _, EventArgs args) {
+                if (args is RenderingEventArgs rendering) {
+                    if (lastRender == rendering.RenderingTime) return;
+                    lastRender = rendering.RenderingTime;
+                }
+                frames.Add(watch.Elapsed.TotalMilliseconds);
+            }
             if (change != null) {
                 timer.Interval = TimeSpan.FromMilliseconds(period);
                 timer.Tick += (_, _) => {

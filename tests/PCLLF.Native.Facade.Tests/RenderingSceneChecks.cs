@@ -188,6 +188,7 @@ internal static class RenderingSceneChecks {
             var watches = (System.Collections.ICollection)Native.Get(card, "_transformWatches")!;
             Native.Check((bool)Native.Get(card, "_layoutSubscribed")! == active &&
                 (Native.Get(card, "_watchedHost") == host) == active && (watches.Count != 0) == active &&
+                ReferenceEquals(Native.Get(card, "_sharedAncestor"), active ? root : null) &&
                 (Native.Get(card, "_watchedImage") == image) == active,
                 $"Wallpaper readers outlived their surface: classic={legacy} active={active} watches={watches.Count}.");
         }
@@ -211,7 +212,27 @@ internal static class RenderingSceneChecks {
         VisualAssetChecks.Drain();
         VerifyReads(true);
         Native.Check(Raster(card) != currentFrame, "A hidden reader reused a stale image revision.");
-        Console.WriteLine($"PASS T07 classic={legacy} opaque fallback, hidden watchers and fresh recovery.");
+        // Move the same host and reader under a different common parent, then
+        // change both transforms without rebuilding the raster or the visual tree.
+        root.Children.Remove(card);
+        root.Children.Remove(host);
+        VisualAssetChecks.Drain();
+        var group = new Grid { Children = { host, card } };
+        root.Children.Add(group);
+        root.UpdateLayout();
+        VisualAssetChecks.Drain();
+        var raster = Raster(card);
+        foreach (int offset in new[] { 0, 11, -17 }) {
+            host.RenderTransform = new TranslateTransform(0, offset);
+            card.RenderTransform = new TranslateTransform(-offset, 0);
+            root.UpdateLayout();
+            VisualAssetChecks.Drain();
+            var expected = host.TransformToVisual(plane).TransformBounds(new Rect(host.RenderSize));
+            var actual = (Rect)Native.Call(card.GetType(), "GetWallpaperBounds", card, plane, 0d)!;
+            Native.Check(Native.Get(card, "_sharedAncestor") == group && actual == expected && Raster(card) == raster,
+                $"Wallpaper sampling used a stale ancestor or transform: classic={legacy} offset={offset}.");
+        }
+        Console.WriteLine($"PASS T07 classic={legacy} opaque fallback, hidden watchers, reparenting and fresh recovery.");
     }
 
     private static void CheckNested(Grid root) {

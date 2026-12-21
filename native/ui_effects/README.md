@@ -53,6 +53,17 @@
 | Profile | 5 轮交错测量约需 1 小时。A 为自动，B 为强制 CPU，C 为优先 GPU，D 为性能模式。记录静置、竖栏、滚动、换页及最小化的 CPU、分配、GC、帧回调、进程和 DWM 引擎计数 |
 | Package | 用 `-Bundle` 指定已构建、未压缩的 Windows x64 LF 单文件包。[只读检查](../../tests/PCLLF.Native.Facade.Tests/RenderingBundleChecks.cs) 会解析清单和两套 WPF 资源，确认实验包字节一致，常规包未带着色器。两种包均不得夹带探针 |
 
+### 在桌面上对比流畅度
+
+已构建实验版后，用以下命令快速对照四种模式。前台测试会显示独立的 1200 × 720 DIP 测试窗口，请保持窗口可见。去掉 `-Short` 可恢复完整时长，去掉 `-OnScreen` 可恢复屏幕外回放。两种选项会给日志目录加上对应后缀，避免覆盖原始对照。
+
+```powershell
+./native/ui_effects/Test-Local.ps1 -Suite Profile -Rounds 1 -OnScreen -Short
+```
+
+- 先检查 `PROFILE` 行。C 组必须支持自定义着色器，且测试列表中实际挂载玻璃着色器的数量 `cardPlanes` 必须大于零。窗口的 `backend=1` 仅表示请求优先 GPU。回退时测试失败，不能把该轮当作 GPU 样本。
+- 对照 A 和 C 的 `STRESS` 行。第 14 至 17 列依次是相邻 WPF 渲染回调的间隔 P50、P95、P99 和最大值（毫秒），相同渲染时间戳只计一次。短测用于排查，正式对比应多轮交错运行。回调间隔不能直接换算为显示器实际帧率，仍需用呈现跟踪工具核实。
+
 ### 原生性能对照
 
 [Frost.hlsl](Frost.hlsl)、[Variants.hlsl](Variants.hlsl) 和 [bridge.cpp](bridge.cpp) 只供本地对照。实验 DLL 及清单位于 `artifacts/ui-rendering-local/native/`。原生视频和批绘未接入主进程。探针包含 D3D9Ex / D3D11 共享面、四点缩采样、六遍分离滤波、Dual Kawase 与有序四边形。读取像素校验时单独计量。普通显示循环不做 GPU 读回。
