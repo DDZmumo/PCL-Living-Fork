@@ -198,6 +198,41 @@ internal static class RenderingMapChecks {
         Native.Check(Builds() == start + 2 && last!.IsFrozen && Math.Abs(last.Width - (host.ActualWidth + 96)) < .01 &&
             stack.Children.Cast<UIElement>().All(item => ReferenceEquals(Current(item), last)),
             $"Resize fan-out failed: classic={classic}, builds={Builds()-start}, host={host.ActualWidth}, raster={last?.Width}.");
+        // Keep both pixel workers occupied so the dispatcher can drain without racing a completed
+        // blur. Presentation-only changes must leave the original job (and its capture) intact.
+        using (var resume = new ManualResetEventSlim()) {
+            Task<bool> Block() => PCLCS.UiComputation.RunAsync(_ => resume.Wait(TimeSpan.FromSeconds(10)), CancellationToken.None);
+            var workers = Task.WhenAll(Block(), Block());
+            try {
+                host.Width -= 1;
+                root.UpdateLayout();
+                VisualAssetChecks.Drain();
+                var hosts = Native.Field(cache, "Hosts").GetValue(null)!;
+                object?[] args = [host, null];
+                Native.Check((bool)Native.Call(hosts.GetType(), "TryGetValue", hosts, args)!, "Missing host cache.");
+                var jobs = (System.Collections.IList)Native.Get(args[1]!, "Pending")!;
+                Native.Check(jobs.Count == 1, $"Expected one pending blur, classic={classic}, got {jobs.Count}.");
+                var original = jobs[0];
+                for (int i = 0; i < 8; ++i) {
+                    host.Opacity = .8 + i * .02;
+                    VisualAssetChecks.Drain();
+                    Native.Check(jobs.Count == 1 && ReferenceEquals(original, jobs[0]) && Current(stack.Children[0]) == last,
+                        $"Opacity animation restarted or dropped the resize blur, classic={classic}.");
+                }
+                host.Width -= 1;
+                root.UpdateLayout();
+                VisualAssetChecks.Drain();
+                Native.Check(jobs.Count == 1 && !ReferenceEquals(original, jobs[0]), "New bounds retained a stale resize job.");
+            } finally {
+                resume.Set();
+                Native.Check(workers.GetAwaiter().GetResult().All(done => done), "Resize fixture workers timed out.");
+            }
+        }
+        VisualAssetChecks.Pump(() => Current(stack.Children[0]) != last, "latest size after opacity animation");
+        last = Current(stack.Children[0]);
+        Native.Check(Builds() == start + 3 && last != null && Math.Abs(last.Width - (host.ActualWidth + 96)) < .01 &&
+            stack.Children.Cast<UIElement>().All(item => ReferenceEquals(Current(item), last)), "Obsolete blur was published.");
+        Console.WriteLine($"PASS resize opacity classic={classic} updates=8 restarts=0 staleReplaced=True");
         // A physical size change creates a fresh key. Evict old sizes while staying within both limits.
         for (int i = 0; i < 7; ++i) {
             host.Width -= 1;

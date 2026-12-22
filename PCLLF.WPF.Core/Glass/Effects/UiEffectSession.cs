@@ -14,8 +14,8 @@ namespace PCLLF.Wpf.Glass;
 
 [Flags]
 internal enum UiShader {
-    None = 0, Glass = 1, Blur = 2, Bars = 4, Line = 8, Glow = 16,
-    All = Glass | Blur | Bars | Line | Glow
+    None = 0, Glass = 1, Blur = 2, Bars = 4, Line = 8, Glow = 16, Rail = 32,
+    All = Glass | Blur | Bars | Line | Glow | Rail
 }
 
 /// <summary>One shell window owns its effective backend. Saved settings are never changed by recovery.</summary>
@@ -95,6 +95,7 @@ public sealed class UiEffectSession : IDisposable {
     private static UiShader Affected(UiEffectFailure effect, Exception error) =>
         error is OutOfMemoryException or System.Runtime.InteropServices.ExternalException ? UiShader.All : effect switch {
             UiEffectFailure.Glass => UiShader.Glass,
+            UiEffectFailure.Rail => UiShader.Rail,
             UiEffectFailure.Frost or UiEffectFailure.Snapshot => UiShader.Blur,
             UiEffectFailure.Bars => UiShader.Bars,
             UiEffectFailure.Line => UiShader.Line,
@@ -245,13 +246,15 @@ public static partial class UiEffects {
         Mode = BindingMode.OneWay
     });
 
-    internal const int ShaderCount = 5;
+    internal static int ShaderCount => DevComposition.RailRequested ? 6 : 5;
     internal static string[] UnavailableShaders(UiShader disabled = UiShader.None) {
         var missing = new System.Collections.Generic.List<string>();
         if ((disabled & UiShader.Glass) != 0 || GlassCompositeEffect.Shader.Value == null) missing.Add("玻璃");
         if ((disabled & UiShader.Blur) != 0 || SceneBlurEffect.Shader.Value == null) missing.Add("背景模糊");
         if ((disabled & UiShader.Bars) != 0 || SpectrumBarsEffect.Shader.Value == null) missing.Add("柱状频谱");
         if ((disabled & UiShader.Line) != 0 || SpectrumBarsEffect.LineShader.Value == null) missing.Add("线式频谱");
+        if (DevComposition.RailRequested && ((disabled & UiShader.Rail) != 0 || RailRevealEffect.Shader.Value == null))
+            missing.Add("侧栏");
         if ((disabled & UiShader.Glow) != 0 || GlowEffect.Shader.Value == null) missing.Add("环境光");
         return missing.ToArray();
     }

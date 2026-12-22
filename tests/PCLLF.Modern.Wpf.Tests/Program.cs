@@ -24,6 +24,26 @@ internal static class Program {
             return UiEffectsProbe.Run(repository, mode);
         bool animationChild = arguments.Length == 2 && arguments[1] == "--animation-driver-child";
         try {
+            if (arguments is [_, "--ui-motion-planes" or "--ui-motion-hardware"] or [_, "--ui-motion-planes", "--ui-effects=cpu"]) {
+                _ = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                DevCompositionChecks.MotionPlanes(arguments[1] == "--ui-motion-hardware");
+                return 0;
+            }
+            if (arguments is [_, "--ui-static"] or [_, "--ui-static", "--ui-effects=cpu"]) {
+                _ = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                Require(DevComposition.StaticRequested == UiEffects.Available, "Static wallpaper experiment not requested.");
+                GlassPixelChecks.CheckStaticPlane();
+                return 0;
+            }
+            if (arguments is [_, "--ui-composition-hardware"]) {
+                _ = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                DevCompositionChecks.Hardware();
+                return 0;
+            }
+            if (arguments is [_, "--ui-composition"]) {
+                DevCompositionChecks.Run();
+                return 0;
+            }
             if (arguments is [_, "--ui-software"]) {
                 System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
                 _ = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
@@ -89,6 +109,7 @@ internal static class Program {
             BackdropCloakChecks.Run();
             UiEffectSessionChecks.Run(forced: false);
             WallpaperBlurChecks.Run();
+            DevCompositionChecks.SpectrumUploads();
             GlassPixelChecks.Run();
             PopupBackdropChecks.Run();
             CheckEmbeddedResources(repositoryRoot);

@@ -143,10 +143,10 @@ public sealed partial class GlassSurface {
         return new Rect(RenderSize);
     }
 
-    private static bool TryToAncestor(Visual node, Visual ancestor, out Matrix matrix) {
+    internal static bool TryToAncestor(Visual node, Visual ancestor, out Matrix matrix) {
         matrix = Matrix.Identity;
         while (!ReferenceEquals(node, ancestor)) {
-            if (VisualTreeHelper.GetEffect(node) is not (null or BlurEffect or DropShadowEffect or GlassCompositeEffect) ||
+            if (VisualTreeHelper.GetEffect(node) is not (null or BlurEffect or DropShadowEffect or GlassCompositeEffect or SceneBlurEffect) ||
                 VisualTreeHelper.GetParent(node) is not Visual parent) return false;
             if (VisualTreeHelper.GetTransform(node) is { } transform) matrix.Append(transform.Value);
             Vector offset = VisualTreeHelper.GetOffset(node);
@@ -158,6 +158,7 @@ public sealed partial class GlassSurface {
 
     private sealed partial class MaterialLayer {
         private IDisposable? _resize;
+        private bool _staticPlane;
         private long _version;
         private PreparationBatch? _prepare;
         private static readonly ConditionalWeakTable<FrameworkElement, PreparationBatch> Batches = new();
@@ -200,6 +201,8 @@ public sealed partial class GlassSurface {
                 else CancelPreparation();
                 return;
             }
+            bool usePlane = DevComposition.StaticRequested && UiEffects.Supports(_owner, UiShader.Blur);
+            if (_staticPlane && !usePlane) ReleaseWallpaper();
             // Keep sampling the last blurred frame while the wallpaper viewport is moving every frame.
             if (_prepared.HasValue && GlassMaterial.GetDeferWallpaperBlur(_owner)) {
                 CancelPreparation();
@@ -210,7 +213,22 @@ public sealed partial class GlassSurface {
             double radius = _owner.EffectiveBlurRadius;
             Stretch stretch = _owner.ImageStretch;
             var key = (Host: host, Source: source, Size: host.RenderSize, Radius: radius, Stretch: stretch, Dpi: VisualTreeHelper.GetDpi(host));
-            if (_prepared is { } previous && previous.Equals(key)) { CancelPreparation(); return; }
+            if (_prepared is { } previous && previous.Equals(key) && (!usePlane || _staticPlane)) { CancelPreparation(); return; }
+            if (usePlane) {
+                try {
+                    if (WallpaperBlurCache.TryStaticPlane(host, source, stretch, radius, out var plane)) {
+                        CancelPreparation();
+                        _prepared = key;
+                        _staticPlane = true;
+                        _wallpaper.Frame = plane;
+                        _wallpaper.InvalidateVisual();
+                        return;
+                    }
+                } catch (Exception error) when (UiEffects.RenderFailure(error)) {
+                    UiEffectSession.Fail(_owner, UiEffectFailure.Frost, error);
+                }
+            }
+            if (_staticPlane) ReleaseWallpaper();
             if (WallpaperBlurCache.TryGet(host, source, stretch, radius, out WallpaperBlurCache.Frame cached)) {
                 CancelPreparation();
                 _prepared = key;
@@ -220,6 +238,7 @@ public sealed partial class GlassSurface {
                 }
                 return;
             }
+            if (WallpaperBlurCache.IsCurrentResize(_resize, host, source, stretch, radius)) return;
             CancelResize();
             if (Dispatcher.HasShutdownStarted) return;
             // Never nest a RenderTargetBitmap.Render in a material's OnRender or a layout callback.
@@ -279,6 +298,7 @@ public sealed partial class GlassSurface {
         internal void ReleaseWallpaper() {
             if (HasComposite) _wallpaper.Effect = null;
             CancelPreparation();
+            _staticPlane = false;
             _prepared = null; _wallpaper.Release();
         }
 

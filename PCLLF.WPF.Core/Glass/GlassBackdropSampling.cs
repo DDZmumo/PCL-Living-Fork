@@ -11,6 +11,20 @@ namespace PCLLF.Wpf.Glass;
 /// <summary>Only the background is downsampled. Foreground text, input and clipping stay in DIPs.</summary>
 public static class GlassBackdropSampling
 {
+    // Scroll clips are normally ancestors. Avoid a general visual-to-visual transform and
+    // descendant bounds queries on every layout. Unknown effects retain WPF's mapping.
+    public static Rect ViewportBounds(Visual item, Visual viewport, Rect bounds) =>
+        GlassSurface.TryToAncestor(item, viewport, out var matrix)
+            ? Rect.Transform(bounds, matrix) : item.TransformToVisual(viewport).TransformBounds(bounds);
+
+    public static Rect VisibleContentBounds(Visual content, FrameworkElement viewport) {
+        var bounds = new Rect(viewport.RenderSize);
+        if (!GlassSurface.TryToAncestor(content, viewport, out var matrix) || !matrix.HasInverse)
+            return viewport.TransformToVisual(content).TransformBounds(bounds);
+        matrix.Invert();
+        return Rect.Transform(bounds, matrix);
+    }
+
     internal const int MaxPixels = 2_000_000;
 
     private static bool Enabled(string key) => AppContext.TryGetSwitch(key, out bool enabled) && enabled;
@@ -63,13 +77,8 @@ public static class GlassBackdropSampling
         image = null;
         padding = 0;
         pending = false;
-        if (LegacyCards || host.Effect != null || host.OpacityMask != null || host.Clip != null ||
-            host.Children.Count != 0 || host.Background is not ImageBrush {
-                ImageSource: BitmapSource { IsFrozen: true } source, TileMode: TileMode.None,
-                Stretch: Stretch.Fill or Stretch.UniformToFill, AlignmentX: AlignmentX.Center, AlignmentY: AlignmentY.Center,
-                ViewboxUnits: BrushMappingMode.RelativeToBoundingBox, ViewportUnits: BrushMappingMode.RelativeToBoundingBox
-            } brush || brush.Viewbox != new Rect(0, 0, 1, 1) || brush.Viewport != new Rect(0, 0, 1, 1) ||
-            !brush.Transform.Value.IsIdentity || !brush.RelativeTransform.Value.IsIdentity) return false;
+        if (EligibleBrush(host) is not { } brush) return false;
+        var source = brush.ImageSource;
         if (!WallpaperBlurCache.TryGet(host, source, brush.Stretch, radius, out var frame)) {
             if (FailShared) return false;
             if (!build) { pending = true; return false; }
@@ -80,6 +89,22 @@ public static class GlassBackdropSampling
         padding = frame.Padding;
         return true;
     }
+
+    private static ImageBrush? EligibleBrush(Panel host) {
+        if (LegacyCards || host.Effect != null || host.OpacityMask != null || host.Clip != null ||
+            host.Children.Count != 0 || host.Background is not ImageBrush {
+                ImageSource: BitmapSource { IsFrozen: true }, TileMode: TileMode.None,
+                Stretch: Stretch.Fill or Stretch.UniformToFill, AlignmentX: AlignmentX.Center, AlignmentY: AlignmentY.Center,
+                ViewboxUnits: BrushMappingMode.RelativeToBoundingBox, ViewportUnits: BrushMappingMode.RelativeToBoundingBox
+            } brush || brush.Viewbox != new Rect(0, 0, 1, 1) || brush.Viewport != new Rect(0, 0, 1, 1) ||
+            !brush.Transform.Value.IsIdentity || !brush.RelativeTransform.Value.IsIdentity) return null;
+        return brush;
+    }
+
+    /// <summary>Opacity changes can reuse an outstanding blur while its sampling inputs are unchanged.</summary>
+    public static bool IsCurrentResize(Panel host, double radius, IDisposable lease) =>
+        EligibleBrush(host) is { } brush &&
+        WallpaperBlurCache.IsCurrentResize(lease, host, brush.ImageSource, brush.Stretch, radius);
 
     /// <summary>Call only after TryWallpaper reported a cache miss for the same eligible brush.</summary>
     public static IDisposable? PrepareResize(Panel host, double radius, Action<bool> ready) =>

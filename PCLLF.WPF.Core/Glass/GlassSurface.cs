@@ -159,7 +159,10 @@ public sealed partial class GlassSurface : Border {
     }
 
     private static void OnPaintPropertyChanged(DependencyObject element, DependencyPropertyChangedEventArgs args) {
-        if (!ReferenceEquals(args.OldValue, args.NewValue)) ((GlassSurface)element).InvalidateMaterialPaint(includeBackdrop: false);
+        var surface = (GlassSurface)element;
+        if (!ReferenceEquals(args.OldValue, args.NewValue) ||
+            (args.Property == BorderBrushProperty && surface._paintWidth.HasValue && DevComposition.RailRequested))
+            surface.InvalidateMaterialPaint(includeBackdrop: false);
     }
 
     private static void OnMaterialPropertyChanged(DependencyObject element, DependencyPropertyChangedEventArgs args) =>
@@ -329,6 +332,7 @@ public sealed partial class GlassSurface : Border {
         internal bool TryResizeReveal() => !HasComposite && _finish.TryResizeReveal();
         private void UpdateComposite(Size size) {
             if (!UiEffects.Available) return;
+            if (DevComposition.RailRequested) _finish.UpdateRevealEffect(size);
             var previous = _wallpaper.Effect as GlassCompositeEffect;
             var current = _owner._paintWidth.HasValue || _owner._paintHeight.HasValue ? null : GlassCompositeEffect.Configure(_owner, size, previous,
                 GlassMaterial.GetMinimumBackdropOpacity(_owner));
@@ -476,13 +480,33 @@ public sealed partial class GlassSurface : Border {
                 if (Inner.RadiusX != r) Inner.RadiusX = Inner.RadiusY = r;
             }
         }
-        private Size VisibleSize() => new(
-            Math.Max(0, Math.Min(ActualWidth, owner._paintWidth ?? ActualWidth)),
-            Math.Max(0, Math.Min(ActualHeight, owner._paintHeight ?? ActualHeight)));
+        private Size VisibleSize(Size layout) => new(
+            Math.Max(0, Math.Min(layout.Width, owner._paintWidth ?? layout.Width)),
+            Math.Max(0, Math.Min(layout.Height, owner._paintHeight ?? layout.Height)));
+
+        internal void UpdateRevealEffect(Size layout) {
+            var previous = Effect as RailRevealEffect;
+            RailRevealEffect? next = null;
+            try {
+                if (owner.IsBackdropSurface && owner._paintWidth.HasValue)
+                    next = RailRevealEffect.Configure(owner, layout, VisibleSize(layout), previous);
+            } catch (Exception error) when (UiEffects.RenderFailure(error)) {
+                UiEffectSession.Fail(owner, UiEffectFailure.Rail, error);
+            }
+            if (ReferenceEquals(previous, next)) return;
+            Effect = next;
+            InvalidateVisual();
+        }
 
         internal bool TryResizeReveal() {
+            if (Effect is RailRevealEffect shader) {
+                var visible = VisibleSize(RenderSize);
+                if (visible.Width < 1 || visible.Height < 1 || !UiEffects.Supports(owner, UiShader.Rail)) return false;
+                shader.Resize(RenderSize, visible, VisualTreeHelper.GetDpi(owner).DpiScaleX);
+                return true;
+            }
             if (!_showingReveal || _reveal == null) return false;
-            var size = VisibleSize();
+            var size = VisibleSize(RenderSize);
             if (size.Width <= 0 || size.Height <= 0) return false;
             _reveal.Resize(size, owner.CornerRadius.TopLeft, owner.BorderThickness.Left);
             return true;
@@ -521,16 +545,18 @@ public sealed partial class GlassSurface : Border {
         protected override void OnRender(DrawingContext drawingContext) {
             _showingReveal = false;
             if (layer.HasComposite) return;
-            var size = VisibleSize();
+            var size = VisibleSize(RenderSize);
             if (size.Width <= 0 || size.Height <= 0) return;
             var corners = owner.CornerRadius;
-            if (owner._paintWidth.HasValue && !owner.PaintsWallpaper && corners == new CornerRadius(corners.TopLeft)
+            bool shader = Effect is RailRevealEffect;
+            if (!shader && owner._paintWidth.HasValue && !owner.PaintsWallpaper && corners == new CornerRadius(corners.TopLeft)
                 && owner.BorderThickness == new Thickness(owner.BorderThickness.Left)) {
                 _reveal ??= new Reveal();
                 _reveal.Resize(size, corners.TopLeft, owner.BorderThickness.Left);
                 _showingReveal = true;
             }
-            var outer = _showingReveal ? _reveal!.Fill : layer.GetOuterGeometry(size);
+            var outer = shader ? new RectangleGeometry(new Rect(RenderSize))
+                : _showingReveal ? _reveal!.Fill : layer.GetOuterGeometry(size);
             var transparent = owner.CanUseTransparency || (GlassMaterial.GetAlphaFallback(owner) && GlassMaterial.AllowsTransparency(owner));
             var background = owner.Background;
             if (!transparent) {
@@ -552,6 +578,7 @@ public sealed partial class GlassSurface : Border {
             drawingContext.DrawGeometry(background, null, outer);
             if (opacity < 0.999) drawingContext.Pop();
 
+            if (shader) return; // The shader clips the full tint plane and adds the rim.
             if (transparent && owner.HighlightOpacity > 0) {
                 drawingContext.PushOpacity(owner.HighlightOpacity);
                 drawingContext.DrawGeometry(HighlightBrush, null, outer);

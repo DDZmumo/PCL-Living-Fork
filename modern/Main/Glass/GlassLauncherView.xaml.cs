@@ -576,16 +576,71 @@ public partial class GlassLauncherView : UserControl, IDisposable
         });
     }
 
+    private ComposedPageExit _composition;
+    private PageSlot _composedExit;
+    internal int CompositionCount => _composition?.CompletedSubmissions ?? 0;
+    internal double CompositionCaptureMs => _composition?.CaptureMilliseconds ?? 0;
+
+    private void TryComposeExit(PageSlot slot)
+    {
+        if (!DevComposition.PageRequested || _composedExit != null || slot.Pose != PagePose.Rest ||
+            slot.Host.Content is null or PCL.GlassHomePage { PreferFadeOnly: true } ||
+            !UiEffects.CanUseShader(slot.Host) || ShouldSnapMotion) return;
+        // Sample the same spring and exit curve at 120 Hz. The compositor
+        // interpolates these absolute times independently of Dispatcher stalls.
+        var poses = new List<float>(96);
+        var spring = new SpringValue(0, PageSpring);
+        spring.Retarget(1);
+        for (int i = 0; i <= 120; ++i) {
+            double exit = Math.Clamp(spring.Value / PageExitEnd, 0, 1);
+            var pose = PageExitPose(PagePose.Rest, exit);
+            poses.Add((float)pose.Opacity);
+            poses.Add((float)pose.Scale);
+            poses.Add((float)pose.Offset);
+            if (exit >= 1) break;
+            spring.Advance(1d / 120);
+        }
+        _composition ??= new ComposedPageExit();
+        if (!_composition.TryShow(slot.Host, poses.ToArray())) return;
+        // DirectComposition advances through Dispatcher stalls. Let the
+        // matching WPF spring catch up on its next tick while the overlay exists.
+        _pageMotion.MaxFrameSeconds = null;
+        _composedExit = slot;
+        slot.Host.Opacity = 0;
+    }
+
+    private void StopComposedExit()
+    {
+        if (_composedExit is not { } old) return;
+        _composedExit = null;
+        _pageMotion.MaxFrameSeconds = TransitionFrameCap;
+        _composition.Cancel();
+        old.Restore();
+    }
+
+    private void ApplyExit(PageSlot slot, PagePose pose, double progress)
+    {
+        if (_composedExit == slot) {
+            slot.TrackExit(pose);
+            if (progress < 1 && _composition.IsAligned()) return;
+            StopComposedExit();
+            return;
+        }
+        slot.Apply(pose);
+    }
+
     internal void BeginPageExit()
     {
         if (_awaitingPageContent || ShouldSnapMotion || PageContentHost.Content is null) return;
         // Keep the current projection mounted so a return can reverse from the pose already on screen.
+        StopComposedExit();
         _awaitingPageContent = true;
         _currentPage.SetInputEnabled(false);
         _entryStart = _currentPage.Pose;
         _exitStart = _alternatePage.Pose;
         _transitionDirection = _pageDirection;
         _pageMotion.Snap(0);
+        TryComposeExit(_currentPage);
         _pageMotion.Retarget(1);
     }
 
@@ -595,6 +650,9 @@ public partial class GlassLauncherView : UserControl, IDisposable
         bool restoring = ReferenceEquals(PageContentHost.Content, content);
         if (restoring && !_awaitingPageContent) return;
         double remainingDelay = _awaitingPageContent ? Math.Max(0, PageEntryDelay - _pageMotion.Value) : PageEntryDelay;
+        bool continuingExit = _awaitingPageContent && !restoring && content != null && !ShouldSnapMotion &&
+            !ReferenceEquals(_alternatePage.Host.Content, content);
+        if (!continuingExit) StopComposedExit();
         _awaitingPageContent = false;
         ReleaseTitles();
         bool animate = !ShouldSnapMotion && content is not null;
@@ -623,11 +681,13 @@ public partial class GlassLauncherView : UserControl, IDisposable
         _entryDelay = !restoring && !returning && _exitStart.Opacity > MotionTokens.VisibilityThreshold && _alternatePage.Host.Content is not null ? remainingDelay : 0;
         if (!animate) { _pageMotion.Snap(1); return; }
         _pageMotion.Snap(0);
+        if (!continuingExit && !restoring && !returning) TryComposeExit(_alternatePage);
         _pageMotion.Retarget(1);
     }
 
     private void ReleasePage(PageSlot page)
     {
+        if (_composedExit == page) StopComposedExit();
         if (page.Host.Content is not UIElement content) return;
         page.Host.Content = null;
         page.Host.Visibility = Visibility.Hidden;
@@ -653,7 +713,11 @@ public partial class GlassLauncherView : UserControl, IDisposable
             host.RenderTransform = _transform;
         }
 
-        internal void Apply(PagePose pose)
+        internal void TrackExit(PagePose pose) => Pose = pose;
+
+        internal void Restore() => ApplyPose(Pose, true);
+        internal void Apply(PagePose pose) => ApplyPose(pose, false);
+        private void ApplyPose(PagePose pose, bool force)
         {
             // Avoid invalidating every wallpaper sample in a long preset while changing workspace.
             if (Host.Content is PCL.GlassHomePage { PreferFadeOnly: true })
@@ -661,7 +725,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
             // Every card samples its wallpaper relative to this transform. Publish the
             // entire pose once so no card recomputes against a partially updated scale.
             if (Host.Opacity != pose.Opacity) Host.Opacity = pose.Opacity;
-            if (Pose.Scale != pose.Scale || Pose.Offset != pose.Offset)
+            if (force || Pose.Scale != pose.Scale || Pose.Offset != pose.Offset)
                 _transform.Matrix = new Matrix(pose.Scale, 0, 0, pose.Scale, 0, pose.Offset);
             Pose = pose;
         }
@@ -1532,9 +1596,12 @@ public partial class GlassLauncherView : UserControl, IDisposable
             double progress = _railExpanded
                 ? Math.Clamp((value - .14 - .045 * index) / .5, 0, 1)
                 : Math.Clamp((value - .5) / .4, 0, 1);
-            double eased = 1 - Math.Pow(1 - progress, 3);
-            ((TranslateTransform)label.RenderTransform).X = 14 * (1 - eased);
-            label.Opacity = eased;
+            double remaining = 1 - progress;
+            double eased = 1 - remaining * remaining * remaining;
+            if (label.Opacity != eased) label.Opacity = eased;
+            var shift = (TranslateTransform)label.RenderTransform;
+            double x = 14 * (1 - eased);
+            if (shift.X != x) shift.X = x;
             Visibility visibility = _railSliding || progress > MotionTokens.VisibilityThreshold ? Visibility.Visible : Visibility.Collapsed;
             if (label.Visibility != visibility) label.Visibility = visibility;
         }
@@ -1645,7 +1712,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
     private void ApplyPageTransition(double value)
     {
         double exit = Math.Clamp(value / PageExitEnd, 0, 1);
-        if (_awaitingPageContent) _currentPage.Apply(PageExitPose(_entryStart, exit));
+        if (_awaitingPageContent) ApplyExit(_currentPage, PageExitPose(_entryStart, exit), exit);
         else if (_currentPage.Host.Content is not null)
         {
             double travel = Math.Clamp((value - _entryDelay) / (1 - _entryDelay), 0, 1.10);
@@ -1656,7 +1723,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
                 _entryStart.Offset * (1 - travel)));
         }
         if (_alternatePage.Host.Content is null) return;
-        _alternatePage.Apply(PageExitPose(_exitStart, exit));
+        ApplyExit(_alternatePage, PageExitPose(_exitStart, exit), exit);
         if (exit >= 1) ReleasePage(_alternatePage);
     }
 
@@ -2554,6 +2621,8 @@ public partial class GlassLauncherView : UserControl, IDisposable
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
+        StopComposedExit();
+        _composition?.Dispose();
         global::PCL.AccountCardPictures.Changed -= AccountCardPictureChanged;
         WindowControlsBodyBrush.Visual = null;
     }
@@ -2563,6 +2632,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
         if (IsVisible) {
             UpdateWallpaperClip();
         } else {
+            StopComposedExit();
             WindowControlsBodyBrush.Visual = null;
         }
     }
@@ -2686,8 +2756,11 @@ public partial class GlassLauncherView : UserControl, IDisposable
 
         // Below the minimum target size let the navigation list scroll, keeping the toggle fixed.
         const double minRow = 36;
-        double height = Math.Clamp(Math.Floor((available - 2) / Math.Max(1, count)), minRow, (double)Resources["WorkspaceNavRowHeight"]);
-        NavigationViewport.MaxHeight = available < count * minRow ? Math.Max(0, available) : double.PositiveInfinity;
+        // Keep the same rounding allowance when the last row has to scroll.
+        // Otherwise independent DPI rounding can put it a pixel over the toggle.
+        double viewportBudget = Math.Max(0, available - 2);
+        double height = Math.Clamp(Math.Floor(viewportBudget / Math.Max(1, count)), minRow, (double)Resources["WorkspaceNavRowHeight"]);
+        NavigationViewport.MaxHeight = viewportBudget < count * minRow ? viewportBudget : double.PositiveInfinity;
         foreach (UIElement child in NavigationButtons.Children)
         {
             if (child is not Button button) continue;
@@ -3256,6 +3329,8 @@ public partial class GlassLauncherView : UserControl, IDisposable
         // UI Automation could otherwise still reach its buttons and drive disposed motions.
         IsEnabled = false;
         IsHitTestVisible = false;
+        StopComposedExit();
+        _composition?.Dispose();
         global::PCL.AccountCardPictures.Changed -= AccountCardPictureChanged;
         LayoutUpdated -= OnRailLayoutUpdated;
         _splashDeadline.Stop();

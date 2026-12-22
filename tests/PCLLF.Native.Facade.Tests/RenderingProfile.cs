@@ -98,6 +98,10 @@ internal static class RenderingProfile {
         bool suppressed = MotionPreferences.Suppressed;
         bool oldPerf = GlassPerformance.Enabled;
         using var view = new GlassLauncherView();
+        string? clip = Environment.GetEnvironmentVariable("PCLLF_PROFILE_VIDEO");
+        Exception? videoError = null;
+        using var video = clip == null ? null : new VideoWallpaperPlayback(clip, window.Dispatcher, false,
+            (_, error) => videoError = error);
         var page = new StackPanel();
         for (int i = 0; i < 50; ++i) {
             page.Children.Add(new GlassSurface { Height = 78, Margin = new Thickness(0, 4, 0, 4),
@@ -138,14 +142,52 @@ internal static class RenderingProfile {
                 Native.Check(UiEffects.CanUseShader(window) && cardPlanes > 0,
                     "GPU profile requires active GlassComposite on the test cards. Check the experimental build, hardware and fallback settings.");
             else Native.Check(shaders == 0, "Unexpected glass shader in a baseline profile.");
-            Phase("idle", quick ? 1800 : 60000, 0, null);
+            if (video != null) {
+                string? requested = Environment.GetEnvironmentVariable("PCLLF_D3D");
+                Native.Check(requested is "off" or "video" or "page" or "both" &&
+                    DevComposition.VideoRequested == (requested is "video" or "both") &&
+                    DevComposition.PageRequested == (requested is "page" or "both"),
+                    "Composition switches do not match the requested test. Check the Dev component.");
+                video.SetFrostViewport(root.Width, root.Height, false, 0);
+                video.RefreshComposition(window);
+                VisualAssetChecks.Pump(() => videoError != null || video.Source.Width > 0,
+                    "wait for the first video frame", 10000);
+                if (videoError != null) throw videoError;
+                view.SetWallpaperDisplay(video.Source, video.FrostedSource, view.WallpaperColors);
+                Wait(quick ? 1500 : 5000);
+                Console.WriteLine($"COMPOSITION warmup {Environment.GetEnvironmentVariable("PCLLF_D3D")} {video.CompositionReport}");
+                Native.Check(!DevComposition.VideoRequested || video.GpuPresented > 0, "Video experiment fell back during startup.");
+            } else Phase("idle", quick ? 1800 : 60000, 0, null);
             Phase("rail", quick ? 2200 : 32000, 500, (step, _) => view.SetRailExpanded(step % 2 == 0));
             view.SetRailExpanded(false, immediate: true);
             Phase("scroll", quick ? 2000 : 30000, 16, (_, t) =>
                 scroll.ScrollToVerticalOffset(scroll.ScrollableHeight * (.5 - .5 * Math.Cos(t * Math.PI / 2))));
             if (mode == "C")
                 Native.Check(UiEffects.CanUseShader(window) && ShaderPlanes(page) > 0, "GPU profile lost card shaders during interaction.");
+            int beforeVideo = video?.GpuPresented ?? 0;
+            int beforeImport = video?.ImportedFrames ?? 0;
+            int beforePages = view.CompositionCount;
             Phase("pages", quick ? 2400 : 30000, 500, (step, _) => view.SetPageContent(step % 2 == 0 ? second : scroll));
+            int submitted = view.CompositionCount - beforePages;
+            Console.WriteLine($"COMPOSITION pages={submitted} captureMs={view.CompositionCaptureMs:F2} {video?.CompositionReport}");
+            if (video != null) {
+                if (videoError != null) throw videoError;
+                Native.Check(DevComposition.PageRequested ? submitted > 0 : submitted == 0, "Unexpected page composition path.");
+                Native.Check(DevComposition.VideoRequested ? video.GpuPresented > beforeVideo : video.GpuPresented == 0,
+                    "Unexpected video composition path.");
+                if (DevComposition.VideoRequested && Environment.GetEnvironmentVariable("PCLLF_D3D_DECODE") != "upload")
+                    Native.Check(video.ImportedFrames > beforeImport, "No DXGI frames during page transitions. Run the upload control separately.");
+                // Reverse an in-flight exit. No stale snapshot or disabled input may survive.
+                view.SetPageContent(scroll);
+                Wait(550);
+                view.BeginPageExit();
+                Wait(30);
+                view.SetPageContent(scroll);
+                Wait(750);
+                Native.Check(view.PageContentHost.Content == scroll && view.PageContentHost.IsHitTestVisible &&
+                    view.PageContentHost.Opacity > .99 && Native.Get(view, "_composedExit") == null, "Interrupted exit did not restore input.");
+                video.SetPaused(true);
+            }
             window.WindowState = WindowState.Minimized;
             VisualAssetChecks.Drain();
             Phase("minimized", quick ? 1000 : 10000, 0, null);
@@ -196,6 +238,10 @@ internal static class RenderingProfile {
             var intervals = frames.Zip(frames.Skip(1), (a,b) => b-a).Order().ToArray();
             double Q(double quantile) => intervals.Length > 0 ? intervals[(int)((intervals.Length-1)*quantile)] : 0;
             var rebuilt = Builds()-builds;
+            if (intervals.Length > 0) {
+                double Over(double hz) => intervals.Count(t => t > 1000 / hz) * 100d / intervals.Length;
+                Console.WriteLine(FormattableString.Invariant($"WPF-GAPS {name} over60={Over(60):F2}% over120={Over(120):F2}% over144={Over(144):F2}%"));
+            }
             Console.WriteLine(FormattableString.Invariant($"STRESS,{mode},{name},{elapsed:F3},{cpu:F3},{uiMs:F3},{bytes},{gc:F3},{process.WorkingSet64},{process.PrivateMemorySize64},{process.HandleCount},{actions},{frames.Count},{Q(.5):F3},{Q(.95):F3},{Q(.99):F3},{Q(1):F3},{rebuilt},{layout.Measured-measures},{layout.Arranged-arrangements}"));
             foreach (var (key,value) in end) {
                 if (!pdh.TryGetValue(key, out var old)) continue;

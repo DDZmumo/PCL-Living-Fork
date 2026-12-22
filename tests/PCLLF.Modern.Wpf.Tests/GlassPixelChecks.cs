@@ -34,6 +34,102 @@ internal static class GlassPixelChecks {
         CheckGeometry();
     }
 
+    // RenderTargetBitmap runs the shader through WPF's software rasterizer.
+    // This tests coverage and premultiplied color, not hardware throughput.
+    internal static void CheckStaticPlane() {
+        var pixels = Enumerable.Range(0, 128 * 80).Select(i => i % 128 < 64 ? -65536 : -16776961).ToArray();
+        var source = BitmapSource.Create(128, 80, 96, 96, PixelFormats.Pbgra32, null, pixels, 512);
+        source.Freeze();
+        var host = new Border();
+        host.Arrange(new Rect(0, 0, 128, 80));
+        if (!WallpaperBlurCache.TryStaticPlane(host, source, Stretch.Fill, 24, out var frame) ||
+            !WallpaperBlurCache.TryStaticPlane(host, source, Stretch.Fill, 24, out var second) ||
+            !ReferenceEquals(frame.Source, second.Source) || frame.Padding != 48)
+            throw new InvalidOperationException("Static plane was not shared.");
+        var image = frame.Source;
+        var panel = new Grid { RenderTransform = new TranslateTransform(3, 4) };
+        host.Child = panel;
+        host.Measure(new Size(128, 80));
+        host.Arrange(new Rect(0, 0, 128, 80));
+        var bounds = new Rect(host.RenderSize);
+        if (GlassBackdropSampling.ViewportBounds(panel, host, bounds) != panel.TransformToVisual(host).TransformBounds(bounds) ||
+            GlassBackdropSampling.VisibleContentBounds(panel, host) != host.TransformToVisual(panel).TransformBounds(bounds))
+            throw new InvalidOperationException("Scroll viewport coordinates drifted.");
+        var layer = new Border { Width = 224, Height = 176, Background = new ImageBrush(image) };
+        var result = Paint(layer, 1);
+        int Channel(int x, int c) => result[(88 * 224 + x) * 4 + c];
+        if (Channel(48, 2) < 245 || Channel(175, 0) < 245 || Channel(112, 0) < 45 ||
+            Channel(112, 2) < 45 || Channel(48, 3) != 255 || Channel(175, 3) != 255)
+            throw new InvalidOperationException($"Static blur edge/seam mismatch: {Channel(48,2)}, {Channel(175,0)}, {Channel(112,0)}, {Channel(112,2)}.");
+        Console.WriteLine("PASS cached static plane, opaque edges and blurred seam.");
+        if (!DevComposition.StaticRequested) return;
+        var card = new GlassSurface { WallpaperSource = source, BlurRadius = 24 };
+        var window = new Window { Content = card, Width = 240, Height = 160, ShowActivated = false };
+        try {
+            UiEffects.SetBackend(window, 1);
+            window.Show();
+            foreach (int mode in new[] { 1, 2, 1 }) {
+                UiEffects.SetBackend(window, mode);
+                window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                var material = VisualTreeHelper.GetChild(card, 0);
+                var plane = VisualTreeHelper.GetChild(material, 0);
+                var field = plane.GetType().GetField("Frame", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                bool enabled = UiEffects.Supports(card, UiShader.Blur);
+                if (field?.GetValue(plane) is not WallpaperBlurCache.Frame sample || sample.Padding <= 0 ||
+                    (sample.Source is DrawingImage) != enabled)
+                    throw new InvalidOperationException($"Wrong static wallpaper for backend {mode}.");
+                Console.WriteLine($"PASS static backend={mode} cachedPlane={enabled}");
+            }
+        } finally { window.Close(); }
+    }
+
+    internal static void CheckSpectrum() {
+        foreach (bool line in new[] { false, true }) {
+            var effect = new SpectrumBarsEffect(line);
+            var layer = new Border { Width = 200, Height = 80, Background = Brushes.Transparent, Effect = effect };
+            byte[] Frame(double level, Color ink) {
+                if (line) {
+                    var points = Enumerable.Range(0, 6).Select(i => new Point(i * 40, 78 - level * 72)).ToArray();
+                    effect.SetLine(points, 1, ink, 200, 80, 74, 1);
+                } else effect.SetBars(Enumerable.Repeat(level, 20).ToArray(), 1, ink, 200, 80, 5, 1);
+                return Paint(layer, 1);
+            }
+            var high = Frame(.8, Colors.White);
+            var low = Frame(.2, Colors.White);
+            var tint = Frame(.2, Colors.Red);
+            var restored = Frame(.8, Colors.White);
+            static int Coverage(byte[] bytes) => bytes.Where((_, i) => i % 4 == 3).Count(v => v > 8);
+            if (Coverage(low) < 500 || Coverage(high) <= Coverage(low) * 2 || low.AsSpan().SequenceEqual(tint) ||
+                Coverage(tint) != Coverage(low) || !restored.AsSpan().SequenceEqual(high))
+                throw new InvalidOperationException($"Spectrum sampler or ink failed to update, line={line}.");
+            Console.WriteLine($"PASS retained spectrum pixels line={line} high={Coverage(high)} low={Coverage(low)}");
+        }
+    }
+
+    internal static void CheckReveal() {
+        if (RailRevealEffect.Shader.Value == null) throw new InvalidOperationException("Missing RailReveal bytecode.");
+        var effect = new RailRevealEffect();
+        var fill = new SolidColorBrush(Color.FromArgb(128, 200, 120, 80));
+        var layer = new Border { Width = 176, Height = 128, Background = fill, Effect = effect };
+        int frames = 0;
+        foreach (double scale in new[] { 1, 1.25, 1.5, 1.75, 2 }) {
+            effect.SetOutline(12 * scale, 2 * scale, Brushes.White);
+            foreach (int width in new[] { 64, 120, 168, 96, 64 }) {
+                int height = 64 + (width - 64) / 2;
+                effect.Resize(new Size(176, 128), new Size(width, height), scale);
+                var pixels = Paint(layer, scale);
+                int stride = (int)(176 * scale);
+                int At(int x, int y, int c) => pixels[((int)(y * scale) * stride + (int)(x * scale)) * 4 + c];
+                if (At(0, 0, 3) != 0 || At(width + 2, 20, 3) != 0 || At(20, height + 2, 3) != 0 ||
+                    At(width - 1, 25, 3) < 245 || At(25, height - 1, 3) < 245 ||
+                    Math.Abs(At(20, 20, 3) - 128) > 2 || Math.Abs(At(20, 20, 2) - 100) > 2)
+                    throw new InvalidOperationException($"Rail coverage or tint mismatch {width}x{height} at {scale}x.");
+                frames++;
+            }
+        }
+        Console.WriteLine($"PASS RailReveal {frames} frames at five DPI scales, clipped rim and alpha.");
+    }
+
     private static void CheckTone() {
         int samples = 0, peak = 0;
         long start = Stopwatch.GetTimestamp();

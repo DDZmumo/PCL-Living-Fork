@@ -49,6 +49,12 @@ internal static partial class WallpaperBlurCache {
         return pending.Join(publish);
     }
 
+    // A lease may have been cancelled by RemoveSource even while the surface is still attached.
+    // Check the live job, including the host identity, before reusing it on a paint-only change.
+    internal static bool IsCurrentResize(IDisposable? lease, FrameworkElement host, ImageSource source, Stretch stretch, double radius) =>
+        lease is PendingRaster.Lease reader && ReferenceEquals(CacheOwner(host), host) &&
+        TryBuildKey(host, source, stretch, radius, out var key) && reader.Matches(host, key);
+
     private sealed class PendingRaster(FrameworkElement host, HostCache cache, Key input) {
         internal readonly Key Input = input;
         internal DispatcherOperation? Start;
@@ -56,8 +62,12 @@ internal static partial class WallpaperBlurCache {
         private readonly CancellationTokenSource _stop = new();
         private bool _finished;
 
-        private sealed class Lease(PendingRaster job, Action<Frame> callback) : IDisposable {
+        private bool Matches(FrameworkElement owner, Key key) =>
+            !_finished && ReferenceEquals(host, owner) && Input.Matches(key);
+
+        internal sealed class Lease(PendingRaster job, Action<Frame> callback) : IDisposable {
             internal Action<Frame>? Publish = callback;
+            internal bool Matches(FrameworkElement owner, Key key) => Publish != null && job.Matches(owner, key);
             public void Dispose() {
                 if (Publish == null) return;
                 Publish = null;

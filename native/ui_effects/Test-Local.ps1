@@ -3,13 +3,14 @@
 # Run from a restored checkout. Use only test executables; never start an interactive user profile.
 [CmdletBinding()]
 param(
-    [ValidateSet('Core', 'Gpu', 'Motion', 'Media', 'Idle', 'Sleep', 'FirstSwitch', 'Profile', 'Package')]
+    [ValidateSet('Core', 'Gpu', 'Motion', 'Media', 'Idle', 'Sleep', 'FirstSwitch', 'Profile', 'Composition', 'Package')]
     [string] $Suite = 'Core',
     [switch] $Standard,
     [switch] $Build,
     [string] $Bundle,
     [ValidateRange(1, 5)] [int] $Rounds = 5,
     [switch] $OnScreen,
+    [switch] $Upload,
     [switch] $Short
 )
 
@@ -17,7 +18,10 @@ $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 $target = if ($Standard) { 'ui-standard' } else { 'ui-prototype' }
 $output = Join-Path $root "artifacts/ui-rendering-local/checks/$target/$Suite"
-if (($OnScreen -or $Short) -and $Suite -ne 'Profile') { throw '-OnScreen and -Short are only for the Profile suite.' }
+if ($Upload -and $Suite -ne 'Composition') { throw '-Upload is only for Composition.' }
+if ($Suite -eq 'Composition') { $OnScreen = $true }
+if (($OnScreen -or $Short) -and $Suite -notin 'Profile','Composition') { throw 'Choose Profile or Composition.' }
+if ($Upload) { $output += '-Upload' }
 if ($OnScreen) { $output += '-OnScreen' }
 if ($Short) { $output += '-Short' }
 $native = Join-Path $root 'artifacts/ui-rendering-local/native'
@@ -26,7 +30,7 @@ $facade = 'tests/PCLLF.Native.Facade.Tests'
 $main = Join-Path $root "modern/Main/bin/$target/Release/net10.0-windows/LivingPCL.dll"
 $components = Join-Path $root "$wpf/bin/$target/Release/PCLLF.Modern.Wpf.Tests.exe"
 $hostTests = Join-Path $root "$facade/bin/$target/Release/PCLLF.Native.Facade.Tests.exe"
-if ($Standard -and $Suite -in 'Gpu','Profile') { throw 'This suite requires the experimental build.' }
+if ($Standard -and $Suite -in 'Gpu','Profile','Composition') { throw 'This suite requires the experimental build.' }
 if ($Suite -eq 'Package') {
     if (!$Bundle) { throw 'Supply -Bundle with the path of a local, uncompressed LF test package.' }
     $Bundle = (Get-Item -LiteralPath $Bundle).FullName
@@ -82,6 +86,11 @@ foreach ($path in $main, $components, $hostTests) {
 switch ($Suite) {
     Core {
         Invoke-RenderCheck components $components @($root)
+        Invoke-RenderCheck static-plane $components @($root, '--ui-static') @{PCLLF_D3D='static'}
+        Invoke-RenderCheck static-cpu $components @($root, '--ui-static', '--ui-effects=cpu') @{PCLLF_D3D='static'}
+        Invoke-RenderCheck motion-planes $components @($root, '--ui-motion-planes') @{PCLLF_D3D='motion'}
+        Invoke-RenderCheck motion-cpu $components @($root, '--ui-motion-planes', '--ui-effects=cpu') @{PCLLF_D3D='motion'}
+        Invoke-RenderCheck composition $components @($root, '--ui-composition')
         Invoke-RenderCheck software $components @($root, '--ui-software')
         Invoke-RenderCheck safe $components @($root, '--ui-effects-session', '--ui-effects=cpu')
         foreach ($mode in 'scene','resize','B','decor','audio') {
@@ -95,6 +104,9 @@ switch ($Suite) {
         if (!$digest -or $digest -ne (Get-FileHash -LiteralPath (Join-Path $native 'ui_effects.dll')).Hash) {
             throw 'Rebuild the local probe before running GPU tests.'
         }
+        Invoke-RenderCheck motion-hardware $components @($root, '--ui-motion-hardware') @{PCLLF_D3D='motion'}
+        Invoke-RenderGroup motion-rail 'glass-rail-layout' @{PCLLF_D3D='rail';PCLLF_TEST_MOTION_GPU='1'}
+        Invoke-RenderGroup motion-modal 'glass-modal-lifecycle' @{PCLLF_D3D='modal';PCLLF_TEST_MOTION_GPU='1'}
         Invoke-RenderCheck pixels $components @($root, '--ui-pixels')
         foreach ($value in 'cpu','missing','bad-hash') {
             Invoke-RenderCheck $value $components @($root, '--ui-effects-probe', $value)
@@ -141,6 +153,27 @@ switch ($Suite) {
                     Invoke-RenderGroup "$targetShell-$round-$warm" 'glass-window' @{
                         PCLLF_SHELL_COST=$targetShell;PCLLF_HOT_SHELL=$warm;PCLLF_SWITCH_PREVIOUS=1
                     }
+                }
+            }
+        }
+    }
+    Composition {
+        Invoke-RenderCheck abi $components @($root, '--ui-composition')
+        Invoke-RenderCheck interop $components @($root, '--ui-composition-hardware') @{PCLLF_D3D='both'}
+        $order = 'ABCD','BCDA','CDAB','DABC','ACBD'
+        $names = @{A='off'; B='video'; C='page'; D='both'}
+        foreach ($clip in 'perf-video','perf-uhd') {
+            $sample = (Get-Item -LiteralPath (Join-Path $root "artifacts/idle-investigation/$clip.mp4")).FullName
+            for ($round=1; $round -le $Rounds; $round++) {
+                foreach ($letter in $order[$round-1].ToCharArray()) {
+                    $choice = $names[[string]$letter]
+                    $variables = @{
+                        PCLLF_RENDER_BENCH='stress'; PCLLF_PROFILE_MODE='C'; PCLLF_PROFILE_ONSCREEN='1'
+                        PCLLF_D3D=$choice; PCLLF_PROFILE_VIDEO=$sample
+                    }
+                    if ($Short) { $variables.PCLLF_PROFILE_SHORT = '1' }
+                    if ($Upload) { $variables.PCLLF_D3D_DECODE = 'upload' }
+                    Invoke-RenderGroup "$clip-$round-$choice" 'glass-modal-lifecycle' $variables
                 }
             }
         }
