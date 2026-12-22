@@ -1078,6 +1078,14 @@ internal static class GlassShellChecks
                     if (ReferenceEquals(item, target)) return true;
                 return false;
             }
+            bool verifyGpu = Environment.GetEnvironmentVariable("PCLLF_TEST_MOTION_GPU") == "1";
+            if (verifyGpu) {
+                UiEffects.SetBackend(window, 1);
+                Native.Check(DevComposition.RailRequested, "Rail experiment not requested or not embedded.");
+                VisualAssetChecks.Pump(() => UiEffects.CanUseShader(view), "WPF hardware tier for rail", 3000);
+                Console.WriteLine($"Rail shader ready, tier={RenderCapability.Tier >> 16}.");
+            }
+            int sampled = 0;
             Rect initial = view.GetSurfaceRegions()[0].Bounds;
             var apply = Native.Method(typeof(GlassLauncherView), "ApplyRailExpansion");
             probe.Measures = probe.Arranges = 0;
@@ -1090,6 +1098,15 @@ internal static class GlassShellChecks
                     double progress = direction == 0 ? frame / 20d : 1 - frame / 20d;
                     apply.Invoke(view, [progress]);
                     window.UpdateLayout();
+                    if (verifyGpu && frame == 10) {
+                        foreach (var part in new[] { "NavigationSurface", "AccountCardSurface" }) {
+                            var surface = Part<GlassSurface>(view, part);
+                            Native.Check(surface.Effect == null && GlassFeedbackChecks.Visuals(surface)
+                                .OfType<UIElement>().Count(e => e.Effect?.GetType().Name == "RailRevealEffect") == 1,
+                                $"Missing or duplicate reveal plane on {part}.");
+                            sampled++;
+                        }
+                    }
                     Rect visible = view.GetSurfaceRegions()[0].Bounds;
                     Native.Check(Math.Abs(visible.Width - (64 + 104 * progress)) <= 1 && Math.Abs(visible.Right - initial.Right) <= 1,
                         "Rail presentation did not keep its right edge and intermediate spring width.");
@@ -1106,6 +1123,11 @@ internal static class GlassShellChecks
             }
             long bytes = GC.GetAllocatedBytesForCurrentThread() - allocated;
             Console.WriteLine($"Rail layout probe, 40 expansion/collapse frames: Measure={probe.Measures}, Arrange={probe.Arranges}, region updates={updates}, UI thread allocated={bytes} bytes");
+            if (verifyGpu) {
+                Native.Check(sampled == 4 && !GlassFeedbackChecks.Visuals(view).OfType<UIElement>()
+                    .Any(e => e.Effect?.GetType().Name == "RailRevealEffect"), "Rail did not return to its resting material.");
+                Console.WriteLine("PASS both rail shader planes during expansion and collapse.");
+            }
             Native.Check(updates == 40, "Each sampled rail frame should publish exactly one final set of regions.");
             Native.Check(probe.Measures <= 4 && probe.Arranges <= 4, "The rail content was laid out throughout its animation.");
             var toggle = Part<Button>(view, "RailToggleButton");

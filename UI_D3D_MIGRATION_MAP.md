@@ -6,7 +6,7 @@
 
 **目标**　在现代工作台和经典界面减少操作后的等待、滚动和转场中的长帧。保持两套界面的样式、控件、染色规则、动画曲线和键鼠行为。首轮限 Dev 实验，沿用现有选项。默认渲染策略、地图和投影后端独立演进。
 
-**Dev 实现进度**　阶段 2、3 和 5 已有可独立启用的实验。双界面共用[视频与磨砂成对提交](PCLLF.WPF.Core/Glass/VideoWallpaperPlayback.D3D.cs)，现代工作台试用[退出页合成](PCLLF.WPF.Core/Glass/Effects/ComposedPageExit.cs)。[四组对照脚本](native/ui_effects/Test-Local.ps1)会检查实际挂载与 DXGI 导入。两项实验默认关闭。静态玻璃、弹窗、频谱和装饰沿用已有路径，等待实际测量决定后续范围。
+**Dev 实现进度**　阶段 2 至 5 已有可独立启用的实验。双界面共用[视频与磨砂成对提交](PCLLF.WPF.Core/Glass/VideoWallpaperPlayback.D3D.cs)，现代工作台试用[退出页合成](PCLLF.WPF.Core/Glass/Effects/ComposedPageExit.cs)。[四组对照脚本](native/ui_effects/Test-Local.ps1)会检查实际挂载与 DXGI 导入。现代侧栏和账户卡片试用[动态圆角和描边](native/ui_effects/RailReveal.hlsl)，双界面普通弹窗背景复用 [SceneBlur](native/ui_effects/SceneBlur.hlsl)。这些实验默认关闭。后两项通过 WPF 的 HLSL 通道处理背景，交互控件仍使用原动画时钟。静态玻璃、频谱和装饰仍需测量后决定下一步。
 
 **下一步**　在同一台 Windows 机器上完成阶段 1，先比较自动与优先 GPU 的实际呈现。若瓶颈是页面构建或同步 I/O，先处理 UI 线程阻塞。若瓶颈集中在画面拷贝和材质合成，再推进共享表面实验。各阶段进度以 #159 的勾选和关联 PR 为准。
 

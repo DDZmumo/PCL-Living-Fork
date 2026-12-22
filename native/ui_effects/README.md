@@ -2,7 +2,7 @@
 
 # UI 渲染实验
 
-普通构建沿用 WPF，直接跳过这五种自定义着色器。开发时可以把同一套字节码分别嵌入工作台与经典界面的 WPF 程序集。窗口、控件、输入和文字仍由各自的界面管理。实现与验收范围见仓库根目录的 `UI_RENDERING_DESIGN_MAP.md`。
+普通构建沿用 WPF，直接跳过这六种自定义着色器。开发时可以把同一套字节码分别嵌入工作台与经典界面的 WPF 程序集。窗口、控件、输入和文字仍由各自的界面管理。实现与验收范围见仓库根目录的 `UI_RENDERING_DESIGN_MAP.md`。
 
 ## 在本机试用
 
@@ -19,12 +19,13 @@
 | 源码 | 处理内容 | 回退 |
 | --- | --- | --- |
 | [GlassComposite](GlassComposite.hlsl) | 预乘染色、亮度与饱和度、四角、描边和高光 | 共享模糊图、主题画刷和几何裁剪 |
-| [SceneBlur](SceneBlur.hlsl) | 私有错误报告快照及兼容播放器的小图 | 普通模式沿用 WPF，强制 CPU 时对冻结小图做后台卷积 |
+| [SceneBlur](SceneBlur.hlsl) | 私有错误报告快照、兼容播放器的小图，以及 Dev 模式的弹窗背景 | 普通模式沿用 WPF，强制 CPU 时对冻结小图做后台卷积 |
 | [SpectrumBars](SpectrumBars.hlsl) | 每个频带上传一个纹素，绘制柱形 | CPU 维护频带，WPF 绘制 |
 | [SpectrumLine](SpectrumLine.hlsl) | 每段一列曲线系数，生成渐变和辉光 | 复用原曲线及控制点 |
+| [RailReveal](RailReveal.hlsl) | 现代侧栏与账户卡片开合时的圆角、描边和裁剪 | WPF 保留的矩形几何 |
 | [AmbientGlow](AmbientGlow.hlsl) | 复用更新卡片时钟，合成两层径向光 | WPF 径向画刷，停用装饰时静止 |
 
-[构建脚本](Build.ps1) 将以上五种着色器编译为 `ps_2_0`。只有 `EnableUiEffectsPrototype=true` 时，[项目配置](UiEffects.targets) 才会嵌入这些资源。构建脚本核对 [加载器](../../PCLLF.WPF.Core/Glass/Effects/GlassCompositeEffect.cs) 的 SHA256，加载器在使用前再次校验。若更换编译器或改动着色器导致校验不同，应重新核对字节码、像素和耗时。启动器不编译用户提供的着色器。
+[构建脚本](Build.ps1) 将以上六种着色器编译为 `ps_2_0`。只有 `EnableUiEffectsPrototype=true` 时，[项目配置](UiEffects.targets) 才会嵌入这些资源。构建脚本核对 [加载器](../../PCLLF.WPF.Core/Glass/Effects/GlassCompositeEffect.cs) 的 SHA256，加载器在使用前再次校验。若更换编译器或改动着色器导致校验不同，应重新核对字节码、像素和耗时。启动器不编译用户提供的着色器。
 
 ## 本地验证
 
@@ -44,7 +45,7 @@
 | 套件 | 验证内容与前提 |
 | --- | --- |
 | Core | WPF 基础回归，进程内软件渲染，强制 CPU，快照、缓存、滚动、调度和经典卡片 |
-| Gpu | 使用本机刚构建的可信探针及着色器。校验五种资源、像素、双窗故障恢复、声谱与调色。要求支持共享表面的显卡 |
+| Gpu | 使用本机刚构建的可信探针及着色器。校验六种资源、像素、双窗故障恢复、声谱与调色。要求支持共享表面的显卡 |
 | Motion | 新旧壳生命周期、引导、停帧、切换、竖栏、弹窗最后一帧和回收。测试进程只使用自己的合成画面 |
 | Media | 需要本地合成的 `artifacts/idle-investigation/perf-video.mp4`（1080p、30 fps）和 `perf-uhd.mp4`（4K、24 fps）。同时测独立日志与音频设备。设备只输出零值，不改变系统音量 |
 | Idle | 实际工作台在同一进程切换设置页 3 轮，每轮 32 次，检查退场引用、未显示列表的回收，稳定后静置 60 秒、隐藏 10 秒。记录进程 CPU 毫秒、累计分配、托管堆、工作集、私有字节、句柄和刷新次数 |
@@ -65,21 +66,34 @@
 - 先检查 `PROFILE` 行。C 组必须支持自定义着色器，且测试列表中实际挂载玻璃着色器的数量 `cardPlanes` 必须大于零。窗口的 `backend=1` 仅表示请求优先 GPU。回退时测试失败，不能把该轮当作 GPU 样本。
 - 对照 A 和 C 的 `STRESS` 行。第 14 至 17 列依次是相邻 WPF 渲染回调的间隔 P50、P95、P99 和最大值（毫秒），相同渲染时间戳只计一次。短测用于排查，正式对比应多轮交错运行。回调间隔不能直接换算为显示器实际帧率，仍需用呈现跟踪工具核实。
 
-### Dev 视频磨砂与退出页合成
+### Dev 视频、退出页、侧栏与弹窗
 
-执行上面的实验构建，选择「优先 GPU」，退出后从同一个 PowerShell 窗口重新启动。两个实验默认关闭，可分别设为 `video`、`page`，或设为 `both` 一起开启。
+执行上面的实验构建，选择「优先 GPU」，退出后从同一个 PowerShell 窗口重新启动。以下实验默认关闭。`PCLLF_D3D` 每次启动读取一次。
+
+| 值 | 生效范围 |
+| --- | --- |
+| `rail` | 现代导航栏和账户卡片的背景轮廓 |
+| `modal` | 现代与经典界面的普通弹窗背景 |
+| `motion` | `rail` 与 `modal` |
+| `video`、`page`、`both` | 两套界面的视频磨砂、现代工作台退出页或这两项 |
+| `all` | 以上四项 |
+| 不设置 | 沿用原有渲染路径 |
 
 ```powershell
-$env:PCLLF_D3D = 'both'
+$env:PCLLF_D3D = 'motion'
 & ./modern/Main/bin/ui-prototype/Release/net10.0-windows/LivingPCL.exe
 Remove-Item Env:PCLLF_D3D -ErrorAction SilentlyContinue
 ```
 
 - 两套界面共用[视频播放路径](../../PCLLF.WPF.Core/Glass/VideoWallpaperPlayback.D3D.cs)。首帧仍由原路径提交。需要磨砂时，后台在同一适配器上创建 D3D11 与 D3D9Ex 共享表面。支持的 Media Foundation RGB32 纹理直接在显存中复制，其他来源退回内存上传。DXGI 实验需要在进程内打开本地视频，使用可信测试片源。设置 `PCLLF_D3D_DECODE=upload` 可跳过该步骤。
 - [退出页合成](../../PCLLF.WPF.Core/Glass/Effects/ComposedPageExit.cs)仅用于现代工作台。切页时 WPF 对旧页做一次快照和像素复制，DirectComposition 播放平移、缩放和透明度动画。进入页继续接受 WPF 输入。快速反向、尺寸或 DPI 改变时取消旧图层。首次捕获和上传可能增加切页延迟。
-- 普通构建不嵌入原生组件。自动、强制 CPU、性能模式与不支持的设备均跳过两项实验。`--ui-effects=cpu` 可临时关闭实验。
+- 侧栏和账户卡片在展开、收起时保留固定布局宽度，WPF 像素着色器按可见范围处理圆角与描边。绘制沿用原有主题色、透明度和可读性保护。收尾移除着色器。复杂画刷和非均匀描边保留原路径。
+- 两套界面复用 SceneBlur 处理实时弹窗背景。弹簧进度更新取样间距，视频和错误报告仍使用已有的磨砂源。弹窗前景、焦点、键盘导航、点击和侧栏的交互动画继续由 WPF 处理。这两项使用 WPF 的 HLSL 通道，无需新建窗口或捕获整页。
+- 普通构建不嵌入原生组件和着色器。自动、强制 CPU、性能模式与不支持的设备均跳过上述实验。`--ui-effects=cpu` 可临时关闭实验。
 
-在 Windows x64 可见桌面上准备与 Media 套件相同的两段视频。测试先检查共享表面和合成层的挂载与取消，再在优先 GPU 模式下交错跑关闭两项、仅视频、仅切页、同时开启四组。
+`-Suite Core` 校验两套构建的开关、CPU 回退及清理，实验版在 5 种 DPI 下额外检查 25 帧侧栏像素。软件像素校验无法证明硬件收益。`-Suite Gpu` 还要求在真实工作台展开和收起时看到两张背景使用着色器，并验证两套界面的弹窗反向、输入隔离和资源释放。
+
+视频和退出页对照需在 Windows x64 可见桌面上准备与 Media 套件相同的两段视频。测试先检查共享表面和合成层的挂载与取消，再在优先 GPU 模式下交错跑关闭两项、仅视频、仅切页、同时开启四组。
 
 ```powershell
 ./native/ui_effects/Test-Local.ps1 -Suite Composition -Short -Rounds 1

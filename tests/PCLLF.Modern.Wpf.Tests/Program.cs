@@ -24,6 +24,11 @@ internal static class Program {
             return UiEffectsProbe.Run(repository, mode);
         bool animationChild = arguments.Length == 2 && arguments[1] == "--animation-driver-child";
         try {
+            if (arguments is [_, "--ui-motion-planes" or "--ui-motion-hardware"] or [_, "--ui-motion-planes", "--ui-effects=cpu"]) {
+                _ = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                DevCompositionChecks.MotionPlanes(arguments[1] == "--ui-motion-hardware");
+                return 0;
+            }
             if (arguments is [_, "--ui-composition-hardware"]) {
                 _ = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 DevCompositionChecks.Hardware();

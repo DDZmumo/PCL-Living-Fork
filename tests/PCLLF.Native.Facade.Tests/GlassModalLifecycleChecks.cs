@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
+extern alias classic;
+extern alias classicWpf;
+using ClassicEffects = classicWpf::PCLLF.Wpf.Glass.UiEffects;
 using System.Reflection;
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
@@ -21,6 +24,10 @@ internal static class GlassModalLifecycleChecks {
             environment.AssertNoForbiddenIo();
             return;
         }
+        if (Environment.GetEnvironmentVariable("PCLLF_TEST_MOTION_GPU") == "1") {
+            CheckLiveModal(false);
+            CheckLiveModal(true);
+        }
         StateOnly();
         DialogTextRendering();
         DismissalDoesNotChooseAnAction();
@@ -28,6 +35,40 @@ internal static class GlassModalLifecycleChecks {
         Effects();
         environment.AssertNoForbiddenIo();
         Console.WriteLine("PASS modal lifecycle: login/text/input/select logical exit state, unknown visible fallback, immediate scrim input ownership, resized DPI-aware frozen snapshot, independent projected input and reversible blur/close cleanup; no authentication work.");
+    }
+
+    private static void CheckLiveModal(bool legacy) {
+        var type = legacy ? typeof(classic::PCL.FormMain).Assembly.GetType("PCL.GlassModalEffects", true)! :
+            Native.Type("PCL.GlassModalEffects");
+        var background = new Border { Background = Brushes.SteelBlue };
+        var scrim = new Border();
+        var dialog = new Border { Child = new TextBox { Text = "Live input" }, Width = 180, Height = 64 };
+        var root = new Grid { Children = { background, scrim, dialog } };
+        var window = new Window { Content = root, Width = 460, Height = 320, ShowActivated = false,
+            ShowInTaskbar = false, Left = -30000, Top = -30000 };
+        try {
+            window.Show();
+            window.UpdateLayout();
+            VisualAssetChecks.Drain();
+            if (legacy) ClassicEffects.SetBackend(window, 1);
+            else UiEffects.SetBackend(window, 1);
+            VisualAssetChecks.Pump(() => legacy ? ClassicEffects.CanUseShader(background) : UiEffects.CanUseShader(background),
+                $"WPF hardware tier for modal, classic={legacy}", 3000);
+            using var effects = (IDisposable)Activator.CreateInstance(type, Native.Flags, null,
+                [root, background, scrim, dialog], null)!;
+            void Set(object? message) => Native.Call(type, "SetMessage", effects, message);
+            Set(new object());
+            Native.Check(background.Effect?.GetType().Name == "SceneBlurEffect" && dialog.Effect == null &&
+                dialog.IsHitTestVisible && !background.IsHitTestVisible, $"Missing modal shader or input isolation, classic={legacy}.");
+            Set(null);
+            Set(new object());
+            VisualAssetChecks.Drain();
+            Native.Check(background.Effect?.GetType().Name == "SceneBlurEffect" && dialog.IsHitTestVisible,
+                "Reopening a modal lost its background shader.");
+            Set(null);
+            VisualAssetChecks.Pump(() => background.Effect == null && background.IsHitTestVisible, "live modal release");
+            Console.WriteLine($"PASS live modal reversal and release classic={legacy}.");
+        } finally { window.Close(); }
     }
 
     private static void DialogTextRendering() {

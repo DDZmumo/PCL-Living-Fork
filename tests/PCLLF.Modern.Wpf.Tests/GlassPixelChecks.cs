@@ -34,6 +34,32 @@ internal static class GlassPixelChecks {
         CheckGeometry();
     }
 
+    // RenderTargetBitmap runs the shader through WPF's software rasterizer.
+    // This tests coverage and premultiplied color, not hardware throughput.
+    internal static void CheckReveal() {
+        if (RailRevealEffect.Shader.Value == null) throw new InvalidOperationException("Missing RailReveal bytecode.");
+        var effect = new RailRevealEffect();
+        var fill = new SolidColorBrush(Color.FromArgb(128, 200, 120, 80));
+        var layer = new Border { Width = 176, Height = 128, Background = fill, Effect = effect };
+        int frames = 0;
+        foreach (double scale in new[] { 1, 1.25, 1.5, 1.75, 2 }) {
+            effect.SetOutline(12 * scale, 2 * scale, Brushes.White);
+            foreach (int width in new[] { 64, 120, 168, 96, 64 }) {
+                int height = 64 + (width - 64) / 2;
+                effect.Resize(new Size(176, 128), new Size(width, height), scale);
+                var pixels = Paint(layer, scale);
+                int stride = (int)(176 * scale);
+                int At(int x, int y, int c) => pixels[((int)(y * scale) * stride + (int)(x * scale)) * 4 + c];
+                if (At(0, 0, 3) != 0 || At(width + 2, 20, 3) != 0 || At(20, height + 2, 3) != 0 ||
+                    At(width - 1, 25, 3) < 245 || At(25, height - 1, 3) < 245 ||
+                    Math.Abs(At(20, 20, 3) - 128) > 2 || Math.Abs(At(20, 20, 2) - 100) > 2)
+                    throw new InvalidOperationException($"Rail coverage or tint mismatch {width}x{height} at {scale}x.");
+                frames++;
+            }
+        }
+        Console.WriteLine($"PASS RailReveal {frames} frames at five DPI scales, clipped rim and alpha.");
+    }
+
     private static void CheckTone() {
         int samples = 0, peak = 0;
         long start = Stopwatch.GetTimestamp();

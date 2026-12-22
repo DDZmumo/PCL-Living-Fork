@@ -86,6 +86,8 @@ foreach ($path in $main, $components, $hostTests) {
 switch ($Suite) {
     Core {
         Invoke-RenderCheck components $components @($root)
+        Invoke-RenderCheck motion-planes $components @($root, '--ui-motion-planes') @{PCLLF_D3D='motion'}
+        Invoke-RenderCheck motion-cpu $components @($root, '--ui-motion-planes', '--ui-effects=cpu') @{PCLLF_D3D='motion'}
         Invoke-RenderCheck composition $components @($root, '--ui-composition')
         Invoke-RenderCheck software $components @($root, '--ui-software')
         Invoke-RenderCheck safe $components @($root, '--ui-effects-session', '--ui-effects=cpu')
@@ -100,6 +102,9 @@ switch ($Suite) {
         if (!$digest -or $digest -ne (Get-FileHash -LiteralPath (Join-Path $native 'ui_effects.dll')).Hash) {
             throw 'Rebuild the local probe before running GPU tests.'
         }
+        Invoke-RenderCheck motion-hardware $components @($root, '--ui-motion-hardware') @{PCLLF_D3D='motion'}
+        Invoke-RenderGroup motion-rail 'glass-rail-layout' @{PCLLF_D3D='rail';PCLLF_TEST_MOTION_GPU='1'}
+        Invoke-RenderGroup motion-modal 'glass-modal-lifecycle' @{PCLLF_D3D='modal';PCLLF_TEST_MOTION_GPU='1'}
         Invoke-RenderCheck pixels $components @($root, '--ui-pixels')
         foreach ($value in 'cpu','missing','bad-hash') {
             Invoke-RenderCheck $value $components @($root, '--ui-effects-probe', $value)

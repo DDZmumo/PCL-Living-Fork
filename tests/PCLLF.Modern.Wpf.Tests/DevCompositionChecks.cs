@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Effects;
 using System.Windows.Threading;
 using PCLLF.Wpf.Glass;
 
@@ -56,6 +57,66 @@ internal static class DevCompositionChecks {
             Check(!exit.IsAligned() && host.IsHitTestVisible && host.Opacity == 1, "Exit cancellation changed the live host.");
             Console.WriteLine("PASS paired D3DImage surfaces and DirectComposition commit/cancel.");
         } finally { exit.Dispose(); window.Close(); }
+    }
+
+    internal static void MotionPlanes(bool requireHardware) {
+        Check(DevComposition.RailRequested == UiEffects.Available &&
+              DevComposition.ModalRequested == UiEffects.Available &&
+              !DevComposition.PageRequested && !DevComposition.VideoRequested, "Unexpected motion switches.");
+        if (UiEffects.Available && !UiEffects.ForceCpu) GlassPixelChecks.CheckReveal();
+        var original = new DropShadowEffect();
+        var blur = new BlurEffect { Radius = 3 };
+        var body = new Border { Background = Brushes.SteelBlue, Effect = original };
+        var rail = new GlassSurface {
+            Width = 176, Height = 128, IsBackdropSurface = true, PaintsWallpaper = false,
+            Background = Brushes.SteelBlue, BorderBrush = Brushes.White, HighlightOpacity = 0,
+            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12),
+            Child = new Button { Content = "Focus" }
+        };
+        var dialog = new TextBlock { Text = "Dialog" };
+        var window = new Window { Content = new Grid { Children = { body, rail, dialog } },
+            ShowActivated = false, Width = 480, Height = 320 };
+        static int Planes(DependencyObject element) {
+            int count = element is UIElement { Effect: RailRevealEffect } ? 1 : 0;
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(element); i++)
+                count += Planes(VisualTreeHelper.GetChild(element, i));
+            return count;
+        }
+        try {
+            window.Show();
+            window.UpdateLayout();
+            window.Dispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(() => { }));
+            UiEffects.SetBackend(window, 1);
+            bool gpu = DevComposition.RailRequested && UiEffects.CanUseShader(rail);
+            Check(!requireHardware || gpu, "Motion test requires active hardware shaders.");
+            UiEffects.AttachModalBlur(body, blur);
+            var first = body.Effect;
+            foreach (int width in new[] { 64, 125, 93, 168, 64 }) {
+                rail.SetPaintSize(width, 100);
+                blur.Radius = width / 32d;
+                UiEffects.RefreshModalBlur(body);
+                window.UpdateLayout();
+                Check(Planes(rail) == (gpu ? 1 : 0) && rail.Child.Effect == null && rail.Effect == null,
+                    "Rail effect escaped its paint plane or was not mounted.");
+                Check(first == body.Effect && (gpu ? first is SceneBlurEffect : first == blur) && dialog.Effect == null,
+                    "Modal blur changed ownership or affected foreground.");
+            }
+            if (gpu) {
+                rail.SetValue(UiEffects.DisabledShadersProperty, UiShader.Rail);
+                Check(Planes(rail) == 0 && body.Effect == first && UiEffects.Supports(rail, UiShader.Glass),
+                    "Local rail failure disabled other glass or modal shaders.");
+                rail.ClearValue(UiEffects.DisabledShadersProperty);
+                Check(Planes(rail) == 1, "Clearing a local failure did not restore the rail.");
+            }
+            UiEffects.SetBackend(window, 2);
+            Check(Planes(rail) == 0 && body.Effect == blur, "CPU policy did not remove motion shaders.");
+            UiEffects.SetBackend(window, 1);
+            rail.SetPaintWidth(null);
+            UiEffects.DetachModalBlur(body, original);
+            UiEffects.SetBackend(window, 0);
+            Check(Planes(rail) == 0 && body.Effect == original, "Motion cleanup left a retained effect.");
+            Console.WriteLine($"PASS rail and live modal lifecycle, active={gpu} tier={RenderCapability.Tier >> 16}.");
+        } finally { window.Close(); }
     }
 
     internal static void Run() {
