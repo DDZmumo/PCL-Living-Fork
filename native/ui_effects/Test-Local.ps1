@@ -86,6 +86,8 @@ foreach ($path in $main, $components, $hostTests) {
 switch ($Suite) {
     Core {
         Invoke-RenderCheck components $components @($root)
+        Invoke-RenderCheck static-plane $components @($root, '--ui-static') @{PCLLF_D3D='static'}
+        Invoke-RenderCheck static-cpu $components @($root, '--ui-static', '--ui-effects=cpu') @{PCLLF_D3D='static'}
         Invoke-RenderCheck motion-planes $components @($root, '--ui-motion-planes') @{PCLLF_D3D='motion'}
         Invoke-RenderCheck motion-cpu $components @($root, '--ui-motion-planes', '--ui-effects=cpu') @{PCLLF_D3D='motion'}
         Invoke-RenderCheck composition $components @($root, '--ui-composition')

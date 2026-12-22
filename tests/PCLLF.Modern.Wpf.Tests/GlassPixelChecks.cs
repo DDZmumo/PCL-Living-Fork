@@ -36,6 +36,53 @@ internal static class GlassPixelChecks {
 
     // RenderTargetBitmap runs the shader through WPF's software rasterizer.
     // This tests coverage and premultiplied color, not hardware throughput.
+    internal static void CheckStaticPlane() {
+        var pixels = Enumerable.Range(0, 128 * 80).Select(i => i % 128 < 64 ? -65536 : -16776961).ToArray();
+        var source = BitmapSource.Create(128, 80, 96, 96, PixelFormats.Pbgra32, null, pixels, 512);
+        source.Freeze();
+        var host = new Border();
+        host.Arrange(new Rect(0, 0, 128, 80));
+        if (!WallpaperBlurCache.TryStaticPlane(host, source, Stretch.Fill, 24, out var frame) ||
+            !WallpaperBlurCache.TryStaticPlane(host, source, Stretch.Fill, 24, out var second) ||
+            !ReferenceEquals(frame.Source, second.Source) || frame.Padding != 48)
+            throw new InvalidOperationException("Static plane was not shared.");
+        var image = frame.Source;
+        var panel = new Grid { RenderTransform = new TranslateTransform(3, 4) };
+        host.Child = panel;
+        host.Measure(new Size(128, 80));
+        host.Arrange(new Rect(0, 0, 128, 80));
+        var bounds = new Rect(host.RenderSize);
+        if (GlassBackdropSampling.ViewportBounds(panel, host, bounds) != panel.TransformToVisual(host).TransformBounds(bounds) ||
+            GlassBackdropSampling.VisibleContentBounds(panel, host) != host.TransformToVisual(panel).TransformBounds(bounds))
+            throw new InvalidOperationException("Scroll viewport coordinates drifted.");
+        var layer = new Border { Width = 224, Height = 176, Background = new ImageBrush(image) };
+        var result = Paint(layer, 1);
+        int Channel(int x, int c) => result[(88 * 224 + x) * 4 + c];
+        if (Channel(48, 2) < 245 || Channel(175, 0) < 245 || Channel(112, 0) < 45 ||
+            Channel(112, 2) < 45 || Channel(48, 3) != 255 || Channel(175, 3) != 255)
+            throw new InvalidOperationException($"Static blur edge/seam mismatch: {Channel(48,2)}, {Channel(175,0)}, {Channel(112,0)}, {Channel(112,2)}.");
+        Console.WriteLine("PASS cached static plane, opaque edges and blurred seam.");
+        if (!DevComposition.StaticRequested) return;
+        var card = new GlassSurface { WallpaperSource = source, BlurRadius = 24 };
+        var window = new Window { Content = card, Width = 240, Height = 160, ShowActivated = false };
+        try {
+            UiEffects.SetBackend(window, 1);
+            window.Show();
+            foreach (int mode in new[] { 1, 2, 1 }) {
+                UiEffects.SetBackend(window, mode);
+                window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                var material = VisualTreeHelper.GetChild(card, 0);
+                var plane = VisualTreeHelper.GetChild(material, 0);
+                var field = plane.GetType().GetField("Frame", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                bool enabled = UiEffects.Supports(card, UiShader.Blur);
+                if (field?.GetValue(plane) is not WallpaperBlurCache.Frame sample || sample.Padding <= 0 ||
+                    (sample.Source is DrawingImage) != enabled)
+                    throw new InvalidOperationException($"Wrong static wallpaper for backend {mode}.");
+                Console.WriteLine($"PASS static backend={mode} cachedPlane={enabled}");
+            }
+        } finally { window.Close(); }
+    }
+
     internal static void CheckSpectrum() {
         foreach (bool line in new[] { false, true }) {
             var effect = new SpectrumBarsEffect(line);

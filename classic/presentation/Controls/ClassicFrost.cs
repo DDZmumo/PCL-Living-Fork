@@ -283,7 +283,7 @@ public sealed class ClassicFrost : Canvas
         if (_clip.RadiusX != radius) _clip.RadiusX = _clip.RadiusY = radius;
         try
         {
-            if (_viewport is { } viewport && !TransformToVisual(viewport).TransformBounds(bounds).IntersectsWith(new Rect(viewport.RenderSize)))
+            if (_viewport is { } viewport && !GlassBackdropSampling.ViewportBounds(this, viewport, bounds).IntersectsWith(new Rect(viewport.RenderSize)))
             {
                 Hide();
                 return;

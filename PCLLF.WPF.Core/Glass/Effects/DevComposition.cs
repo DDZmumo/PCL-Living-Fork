@@ -20,6 +20,7 @@ public static class DevComposition {
     public static bool PageRequested { get; } = (Choice is "page" or "both" or "all") && Available;
     public static bool RailRequested { get; } = (Choice is "rail" or "motion" or "all") && Available;
     public static bool ModalRequested { get; } = (Choice is "modal" or "motion" or "all") && Available;
+    internal static bool StaticRequested { get; } = Choice == "static" && Available;
     internal static bool ImportRequested { get; } = VideoRequested && Environment.GetEnvironmentVariable("PCLLF_D3D_DECODE") != "upload";
     internal static bool Eligible(DependencyObject? owner) => owner != null && UiEffects.CanUseShader(owner);
 }

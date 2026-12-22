@@ -62,6 +62,7 @@ internal static partial class WallpaperBlurCache {
         host.Dispatcher.VerifyAccess();
         if (Hosts.TryGetValue(host, out HostCache? cache)) {
             cache.Remove(source);
+            cache.Planes?.RemoveAll(item => ReferenceEquals(item.Key.Source, source));
             for (int i = cache.Pending.Count - 1; i >= 0; --i)
                 if (ReferenceEquals(cache.Pending[i].Input.Source, source)) cache.Pending[i].Cancel();
         }
@@ -120,6 +121,49 @@ internal static partial class WallpaperBlurCache {
         if (!Positive(dpi.DpiScaleX) || !Positive(dpi.DpiScaleY)) { key = default; return false; }
         key = new Key(source, SourceRevision(source), size, dpi.DpiScaleX, dpi.DpiScaleY, stretch, radius);
         return true;
+    }
+
+    internal static bool TryStaticPlane(FrameworkElement host, ImageSource source, Stretch stretch, double radius, out Frame frame) {
+        frame = default;
+        if (source is not BitmapSource { IsFrozen: true } bitmap || radius is < 10 or > 100 ||
+            Private.TryGetValue(source, out _) || IsVideoFrame(source) || !ReferenceEquals(CacheOwner(host), host) ||
+            !TryBuildKey(host, source, stretch, radius, out var key)) return false;
+        double w = (key.Size.Width + 4 * radius) * Math.Max(1, key.DpiX);
+        double h = (key.Size.Height + 4 * radius) * Math.Max(1, key.DpiY);
+        if (w > MaxDimension || h > MaxDimension || w * h > MaxPixels) return false;
+        var cache = Hosts.GetValue(host, static _ => new HostCache());
+        var planes = cache.Planes ??= new(2);
+        foreach (var item in planes) {
+            if (item.Key.Matches(key) && item.Image.TryGetTarget(out var shared)) {
+                frame = new(shared, 2 * radius);
+                return true;
+            }
+        }
+        var image = StaticPlane(bitmap, key.Size, stretch, radius);
+        if (planes.Count == 2) planes.RemoveAt(0);
+        planes.Add((key, new(image)));
+        frame = new(image, 2 * radius);
+        return true;
+    }
+
+    // Keep a single detached, mirrored wallpaper plane. WPF can cache its Gaussian
+    // blur on the composition device. No window capture or UI-thread pixel readback.
+    private static DrawingImage StaticPlane(BitmapSource source, Size size, Stretch stretch, double radius) {
+        double pad = 2 * radius;
+        var bounds = new Rect(0, 0, size.Width + 2 * pad, size.Height + 2 * pad);
+        var brush = new ImageBrush(source) {
+            ViewportUnits = BrushMappingMode.Absolute, Viewport = new Rect(new Point(pad, pad), size),
+            Stretch = stretch, TileMode = TileMode.FlipXY
+        };
+        brush.Freeze();
+        var plane = new DrawingVisual { Effect = new BlurEffect {
+            Radius = radius, KernelType = KernelType.Gaussian, RenderingBias = RenderingBias.Performance
+        }};
+        using (var dc = plane.RenderOpen()) dc.DrawRectangle(brush, null, bounds);
+        var clip = new ContainerVisual { Clip = new RectangleGeometry(bounds) };
+        clip.Children.Add(plane);
+        var cache = new BitmapCacheBrush(clip) { BitmapCache = new BitmapCache { RenderAtScale = .5 } };
+        return new DrawingImage(new GeometryDrawing(cache, null, new RectangleGeometry(bounds)));
     }
 
     private static Raster? Capture(Key key) {
@@ -363,6 +407,7 @@ internal static partial class WallpaperBlurCache {
     private sealed class HostCache {
         internal readonly List<Entry> Entries = new(MaxCachedEntries);
         internal bool Building, Measure;
+        internal List<(Key Key, WeakReference<DrawingImage> Image)>? Planes;
         internal readonly List<PendingRaster> Pending = new(2);
         internal long Pixels, Hits, Evictions;
 

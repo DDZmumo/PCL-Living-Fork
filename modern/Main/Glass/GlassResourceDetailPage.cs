@@ -139,7 +139,7 @@ internal sealed class GlassResourceDetailPage : ContentControl, IDisposable
             viewport.ActualHeight <= 0)
             return;
 
-        Rect visible = viewport.TransformToVisual(_groups).TransformBounds(new Rect(viewport.RenderSize));
+        Rect visible = GlassBackdropSampling.VisibleContentBounds(_groups, viewport);
         // The vertical stack keeps cards ordered by position, including expanded cards of different heights.
         int first = 0, end = cards.Count;
         while (first < end)

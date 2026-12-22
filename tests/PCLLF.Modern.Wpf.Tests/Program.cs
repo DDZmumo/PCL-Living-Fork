@@ -29,6 +29,12 @@ internal static class Program {
                 DevCompositionChecks.MotionPlanes(arguments[1] == "--ui-motion-hardware");
                 return 0;
             }
+            if (arguments is [_, "--ui-static"] or [_, "--ui-static", "--ui-effects=cpu"]) {
+                _ = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                Require(DevComposition.StaticRequested == UiEffects.Available, "Static wallpaper experiment not requested.");
+                GlassPixelChecks.CheckStaticPlane();
+                return 0;
+            }
             if (arguments is [_, "--ui-composition-hardware"]) {
                 _ = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 DevCompositionChecks.Hardware();

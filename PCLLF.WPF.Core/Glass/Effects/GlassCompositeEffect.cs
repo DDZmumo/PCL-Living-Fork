@@ -78,7 +78,9 @@ public static partial class UiEffects {
 
     private static void PolicyChanged(DependencyObject element, DependencyPropertyChangedEventArgs args) {
         var changed = args.Property == DisabledShadersProperty ? (UiShader)args.OldValue ^ (UiShader)args.NewValue : UiShader.All;
-        if ((changed & (UiShader.Glass | UiShader.Rail)) != 0 && element is GlassSurface surface)
+        if (DevComposition.StaticRequested && (changed & UiShader.Blur) != 0 && element is GlassSurface backdrop)
+            backdrop.InvalidateMaterial();
+        else if ((changed & (UiShader.Glass | UiShader.Rail)) != 0 && element is GlassSurface surface)
             surface.InvalidateMaterialPaint(includeBackdrop: true);
         if ((changed & UiShader.Blur) != 0 && DevComposition.ModalRequested && element is FrameworkElement target &&
             target.GetValue(ModalBlurProperty) is BlurEffect original)

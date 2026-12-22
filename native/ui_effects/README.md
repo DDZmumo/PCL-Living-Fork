@@ -77,6 +77,7 @@
 | `motion` | `rail` 与 `modal` |
 | `video`、`page`、`both` | 两套界面的视频磨砂、现代工作台退出页或这两项 |
 | `all` | 以上四项 |
+| `static` | 单独测试现代 GlassSurface 的静态壁纸缓存，与 `all` 分开。选择「优先 GPU」时，共享 WPF BitmapCacheBrush 和高斯模糊效果。仅处理冻结位图，排除视频、私有快照与跨窗口共享。WPF 决定实际加速方式，尚待真机对照 |
 | 不设置 | 沿用原有渲染路径 |
 
 ```powershell

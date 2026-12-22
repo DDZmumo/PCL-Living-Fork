@@ -11,6 +11,20 @@ namespace PCLLF.Wpf.Glass;
 /// <summary>Only the background is downsampled. Foreground text, input and clipping stay in DIPs.</summary>
 public static class GlassBackdropSampling
 {
+    // Scroll clips are normally ancestors. Avoid a general visual-to-visual transform and
+    // descendant bounds queries on every layout. Unknown effects retain WPF's mapping.
+    public static Rect ViewportBounds(Visual item, Visual viewport, Rect bounds) =>
+        GlassSurface.TryToAncestor(item, viewport, out var matrix)
+            ? Rect.Transform(bounds, matrix) : item.TransformToVisual(viewport).TransformBounds(bounds);
+
+    public static Rect VisibleContentBounds(Visual content, FrameworkElement viewport) {
+        var bounds = new Rect(viewport.RenderSize);
+        if (!GlassSurface.TryToAncestor(content, viewport, out var matrix) || !matrix.HasInverse)
+            return viewport.TransformToVisual(content).TransformBounds(bounds);
+        matrix.Invert();
+        return Rect.Transform(bounds, matrix);
+    }
+
     internal const int MaxPixels = 2_000_000;
 
     private static bool Enabled(string key) => AppContext.TryGetSwitch(key, out bool enabled) && enabled;
