@@ -54,6 +54,7 @@ internal static class GlassVideoWallpaper
                 OnSynchronizedPlaybackFailed, viewportPixels);
             _highContrast = SystemParameters.HighContrast;
             _synchronized.SetFrostNeeded(!_highContrast && !_frozen);
+            _synchronized.RefreshComposition(ModMain.FrmMain);
             _synchronized.FirstFramePresented += OnFirstFramePresented;
             Brush ??= new ImageBrush(_synchronized.Source);
             WatchFirstFrame();
@@ -64,6 +65,7 @@ internal static class GlassVideoWallpaper
     private static bool _highContrast;
     private static (double Width, double Height, bool Stretch, double Blur) _lastViewport;
     internal static void RefreshEffectPolicy() {
+        _synchronized?.RefreshComposition(ModMain.FrmMain);
         var view = _lastViewport;
         _mediaFrost?.SetViewport(view.Width, view.Height, view.Stretch, view.Blur, ModMain.FrmMain);
     }

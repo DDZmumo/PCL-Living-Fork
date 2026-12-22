@@ -318,6 +318,8 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../../PCLLF.WPF.Core/Glass/WallpaperBlurCache.Work.cs" Link="Glass/WallpaperBlurCache.Work.cs" />
+    <Compile Include="../../PCLLF.WPF.Core/Glass/VideoWallpaperPlayback.D3D.cs" Link="Glass/VideoWallpaperPlayback.D3D.cs" />
+    <Compile Include="../../PCLLF.WPF.Core/Glass/Effects/DevComposition.cs" Link="Glass/Effects/DevComposition.cs" />
     <Compile Include="../../PCLLF.WPF.Core/Glass/GlassSurface.Preparation.cs" Link="Glass/GlassSurface.Preparation.cs" />
     <Compile Include="../../PCLLF.WPF.Core/Glass/Effects/SceneSnapshot.cs" Link="Glass/Effects/SceneSnapshot.cs" />
     <Compile Include="../../PCLLF.WPF.Core/Glass/Effects/UiEffectDiagnostics.cs" Link="Glass/Effects/UiEffectDiagnostics.cs" />

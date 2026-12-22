@@ -15,7 +15,7 @@ using Microsoft.Win32.SafeHandles;
 namespace PCLLF.Wpf.Glass;
 
 /// <summary>Presents the visible video and its shared frosted texture together from one decoded frame.</summary>
-public sealed class VideoWallpaperPlayback : IDisposable {
+public sealed partial class VideoWallpaperPlayback : IDisposable {
     // One frame being presented and one being timed already live outside this queue.
     // Two more cover short scheduling jitter without pinning four extra RGB32 images.
     private const int BufferedFrameLimit = 2;
@@ -73,7 +73,7 @@ public sealed class VideoWallpaperPlayback : IDisposable {
         _dispatcher.VerifyAccess();
         if (visible == _needsFrost || _disposed) return;
         _needsFrost = visible;
-        if (!visible) _frost.ImageSource = null;
+        if (!visible) { RetireGpu(); _frost.ImageSource = null; }
         // Do not expose a stale frost when the material becomes visible again.
         // Present will attach the next complete pair together on this Dispatcher.
     }
@@ -83,7 +83,7 @@ public sealed class VideoWallpaperPlayback : IDisposable {
     private sealed record FrostParameters(double Width, double Height, bool Stretch, double Radius);
     private readonly record struct ScheduledFrame(long Offset, FramePair Pair);
     private sealed record FramePair(MediaFoundationVideoReader.Frame Color, byte[]? Frost, int Width, int Height,
-        FrameTrace? Trace);
+        FrameTrace? Trace, GpuPair? Gpu);
     private sealed class FrameTrace(long sequence, int depth) {
         internal readonly long Sequence = sequence, QueuedAt = Stopwatch.GetTimestamp();
         internal readonly int Depth = depth;
@@ -144,6 +144,10 @@ public sealed class VideoWallpaperPlayback : IDisposable {
             if (paused) { _clock.Stop(); ReleasePending(); }
             else _clock.Start();
             SignalStateChange();
+        }
+        if (paused && DevComposition.VideoRequested) {
+            if (_dispatcher.CheckAccess()) RetireGpu();
+            else if (!_dispatcher.HasShutdownStarted) _dispatcher.InvokeAsync(() => { if (_paused) RetireGpu(); });
         }
     }
 
@@ -299,14 +303,38 @@ public sealed class VideoWallpaperPlayback : IDisposable {
                 lastPreparedOffset = offset;
                 return true;
             };
+            CompositionNative.Device? decoding = null, rejected = null;
             while (WaitForDecodeSlot(reader != null, out bool retire)) {
                 if (retire) {
                     // Retire native reference frames and staging allocations off the UI thread.
                     reader!.Dispose();
                     reader = null;
+                    decoding = rejected = null;
                     _colorBuffers.Trim();
                     if (firstTimestamp.HasValue) resumeAfter = lastTimestamp;
                     continue;
+                }
+                // Switch only after a working CPU startup. Request the very same
+                // D3D11 adapter as the presenter and seek past already queued frames.
+                var candidate = !software && DevComposition.ImportRequested ? _activeGpu?.Device : null;
+                if (candidate != null && candidate == rejected) candidate = null;
+                if (candidate != decoding) {
+                    if (firstTimestamp.HasValue) resumeAfter = lastTimestamp;
+                    reader?.Dispose();
+                    reader = null;
+                    decoding = null;
+                    if (candidate != null) {
+                        try {
+                            reader = new MediaFoundationVideoReader(path, viewportPixels, _colorBuffers, device: candidate);
+                            if (resumeAfter is > 0) reader.Seek(resumeAfter.Value);
+                            decoding = candidate;
+                        } catch (Exception e) when (Recoverable(e) || e is InvalidCastException) {
+                            reader?.Dispose();
+                            reader = null;
+                            rejected = candidate;
+                            _importFailures++;
+                        }
+                    }
                 }
                 if (reader == null) {
                     reader = WallpaperReaderWorker.Open(path, viewportPixels, _colorBuffers, software, _stopWorker.Token);
@@ -314,7 +342,21 @@ public sealed class VideoWallpaperPlayback : IDisposable {
                     if (resumeAfter is > 0) reader.Seek(resumeAfter.Value);
                 }
                 if (_timings != null) _timings.ReadStarted = Stopwatch.GetTimestamp();
-                if (!reader.Read(shouldCopy, out var decoded)) {
+                MediaFoundationVideoReader.Frame? decoded;
+                bool more;
+                try { more = reader.Read(shouldCopy, out decoded); }
+                catch (Exception e) when (decoding != null && (Recoverable(e) || e is InvalidCastException)) {
+                    // Unsupported DXGI output, a type change or a retired device.
+                    // Reopen without a manager once, keeping the original timeline.
+                    _importFailures++;
+                    rejected = decoding;
+                    decoding = null;
+                    reader.Dispose();
+                    reader = null;
+                    if (firstTimestamp.HasValue) resumeAfter = lastTimestamp;
+                    continue;
+                }
+                if (!more) {
                     if (firstTimestamp is null) throw new InvalidDataException("视频没有可播放的画面。");
                     reader.Seek(0);
                     if (_timings != null) _timings.Loops++;
@@ -343,21 +385,23 @@ public sealed class VideoWallpaperPlayback : IDisposable {
             double scale = Math.Min(1, Math.Min(320d / color.Width, 240d / color.Height));
             int width = Math.Max(1, (int)Math.Round(color.Width * scale));
             int height = Math.Max(1, (int)Math.Round(color.Height * scale));
-            if (_needsFrost) {
+            var gpu = _activeGpu;
+            if (color.Device != null && color.Device != gpu?.Device) return;
+            if (_needsFrost && gpu == null) {
                 blurPixels = ArrayPool<byte>.Shared.Rent(width * height * 4);
                 MakeFrost(color, blurPixels, width, height);
             }
             lock (_gate) {
                 if (_disposed || _decodeFailed) return;
                 var trace = _timings == null ? null : new FrameTrace(++_timings.Sequence, _buffer.Count + 1);
-                var pair = new FramePair(color, blurPixels, width, height, trace);
+                var pair = new FramePair(color, blurPixels, width, height, trace, gpu);
                 _buffer.Enqueue(new(offset, pair));
                 transferred = true;
                 Monitor.PulseAll(_gate);
             }
         } finally {
             if (!transferred) {
-                _colorBuffers.Return(color.Buffer);
+                color.Release(_colorBuffers);
                 if (blurPixels is not null) ArrayPool<byte>.Shared.Return(blurPixels);
             }
         }
@@ -447,11 +491,9 @@ public sealed class VideoWallpaperPlayback : IDisposable {
         }
         SampleFrost(source, color.Width, color.Height, _frostColumns.Samples, height, pixels);
         var options = Volatile.Read(ref _parameters);
-        double displayX = (options.Width > 1 ? options.Width : color.Width) / width;
-        double displayY = (options.Height > 1 ? options.Height : color.Height) / height;
-        if (!options.Stretch) displayX = displayY = Math.Max(displayX, displayY);
+        var sigma = FrostSigma(options, color.Width, color.Height, width, height);
         long blur = _timings == null ? 0 : Stopwatch.GetTimestamp();
-        WallpaperBlurCache.BlurPbgra32(pixels, width, height, options.Radius / 3 / displayX, options.Radius / 3 / displayY);
+        WallpaperBlurCache.BlurPbgra32(pixels, width, height, sigma.X, sigma.Y);
         if (_timings != null) {
             _timings.Sampled++;
             _timings.Sample += blur - start;
@@ -527,6 +569,7 @@ public sealed class VideoWallpaperPlayback : IDisposable {
         FramePair? pair;
         lock (_gate) { pair = _pending; _pending = null; _queued = false; Monitor.PulseAll(_gate); }
         if (pair is null) return;
+        if (pair.Gpu is { } gpu) { _ = PresentGpu(pair, gpu); return; }
         try {
             var color = pair.Color;
             bool frostVisible = _needsFrost;
@@ -549,6 +592,8 @@ public sealed class VideoWallpaperPlayback : IDisposable {
                 }
                 return;
             }
+            if (_videoOwner != null && _activeGpu == null && !_creatingGpu && CanCompose)
+                _ = PrepareGpu(color.Width, color.Height, pair.Width, pair.Height);
             WriteableBitmap picture = _pictureBitmap!;
             WriteableBitmap? frost = frostVisible ? _frostBitmap : null;
             // If WPF is still using either buffer, keep both textures on the previous video frame.
@@ -558,7 +603,8 @@ public sealed class VideoWallpaperPlayback : IDisposable {
                 try { WritePair(pair, picture, frost); }
                 finally { frost?.Unlock(); }
             } finally { picture.Unlock(); }
-            if (frost != null && _frost.ImageSource == null && _needsFrost && !_disposed) _frost.ImageSource = frost;
+            if (!_disposed && _picture.ImageSource != picture) _picture.ImageSource = picture;
+            if (frost != null && _frost.ImageSource != frost && _needsFrost && !_disposed) _frost.ImageSource = frost;
         } catch (Exception error) when (Recoverable(error)) { Fail(error); }
         finally { Release(pair); }
     }
@@ -571,6 +617,10 @@ public sealed class VideoWallpaperPlayback : IDisposable {
         var color = pair.Color;
         picture.WritePixels(new Int32Rect(0, 0, color.Width, color.Height), color.Buffer.Pixels, color.Buffer.Size, color.Width * 4, 0, 0);
         frost?.WritePixels(new Int32Rect(0, 0, pair.Width, pair.Height), pair.Frost!, pair.Width * 4, 0);
+        RecordSubmission(pair, start);
+    }
+
+    private void RecordSubmission(FramePair pair, long start) {
         if (_timings != null) {
             _timings.Write += Stopwatch.GetTimestamp() - start;
             _timings.Presented++;
@@ -593,7 +643,7 @@ public sealed class VideoWallpaperPlayback : IDisposable {
     }
 
     private void Release(FramePair pair) {
-        _colorBuffers.Return(pair.Color.Buffer);
+        pair.Color.Release(_colorBuffers);
         if (pair.Frost != null) ArrayPool<byte>.Shared.Return(pair.Frost);
     }
 
@@ -628,6 +678,9 @@ public sealed class VideoWallpaperPlayback : IDisposable {
     }
 
     private void ClearTextures() {
+        RetireGpu();
+        if (_videoOwner != null) _videoOwner.LocationChanged -= MonitorChanged;
+        _videoOwner = null;
         _picture.ImageSource = _frost.ImageSource = null;
         _pictureBitmap = _frostBitmap = null;
     }

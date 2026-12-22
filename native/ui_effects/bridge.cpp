@@ -11,14 +11,22 @@
 #include <memory>
 #include <new>
 #include <cstring>
+#ifdef PCLLF_UI_RUNTIME
+#include <d3d11_4.h>
+#include <mfapi.h>
+#include <mfidl.h>
+#include <mfreadwrite.h>
+#endif
 #include "Fullscreen.h"
 #include "Opaque.h"
 #include "FrostDown.h"
 #include "Blur.h"
+#ifndef PCLLF_UI_RUNTIME
 #include "Down.h"
 #include "Up.h"
 #include "Quad.h"
 #include "Decor.h"
+#endif
 using Microsoft::WRL::ComPtr;
 #define API extern "C" __declspec(dllexport)
 #define CHECK(expr) do { HRESULT hr_ = (expr); if (FAILED(hr_)) return hr_; } while (false)
@@ -79,21 +87,33 @@ struct Device {
     ComPtr<ID3D11Buffer> parameters;
     ComPtr<ID3D11Query> disjoint, begin, end;
     Texture raw, clear, frost, scratch;
+#ifdef PCLLF_UI_RUNTIME
+    // Two queued frames, decode, clock, dispatcher and submission. Each slot
+    // stays leased until the corresponding managed frame has been released.
+    Texture decoded[6];
+    ComPtr<ID3D11Multithread> protection;
+#endif
     SharedPlane picture, glass;
     DXGI_ADAPTER_DESC1 info{};
 
-    HRESULT init(UINT w, UINT h, UINT fw, UINT fh) {
+    HRESULT init(UINT w, UINT h, UINT fw, UINT fh, HMONITOR monitor) {
         CHECK(Direct3DCreate9Ex(D3D_SDK_VERSION, &api9));
         D3DPRESENT_PARAMETERS p{};
         p.BackBufferWidth = p.BackBufferHeight = 1;
         p.Windowed = TRUE;
         p.SwapEffect = D3DSWAPEFFECT_DISCARD;
         p.hDeviceWindow = GetDesktopWindow();
-        CHECK(api9->CreateDeviceEx(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, p.hDeviceWindow,
+        UINT ordinal = D3DADAPTER_DEFAULT;
+        if (monitor) {
+            const UINT count = api9->GetAdapterCount();
+            while (ordinal < count && api9->GetAdapterMonitor(ordinal) != monitor) ++ordinal;
+            if (ordinal == count) return DXGI_ERROR_NOT_FOUND;
+        }
+        CHECK(api9->CreateDeviceEx(ordinal, D3DDEVTYPE_HAL, p.hDeviceWindow,
             D3DCREATE_HARDWARE_VERTEXPROCESSING | D3DCREATE_MULTITHREADED | D3DCREATE_FPU_PRESERVE,
             &p, nullptr, &d9));
         LUID luid{};
-        CHECK(api9->GetAdapterLUID(D3DADAPTER_DEFAULT, &luid));
+        CHECK(api9->GetAdapterLUID(ordinal, &luid));
         ComPtr<IDXGIFactory1> factory;
         CHECK(CreateDXGIFactory1(IID_PPV_ARGS(&factory)));
         ComPtr<IDXGIAdapter1> adapter;
@@ -106,6 +126,9 @@ struct Device {
         const D3D_FEATURE_LEVEL level = D3D_FEATURE_LEVEL_11_0;
         CHECK(D3D11CreateDevice(adapter.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
             &level, 1, D3D11_SDK_VERSION, &d, nullptr, &ctx));
+#ifdef PCLLF_UI_RUNTIME
+        if (SUCCEEDED(ctx.As(&protection))) protection->SetMultithreadProtected(TRUE);
+#endif
         CHECK(d.As(&timeline));
         completed = CreateEventW(nullptr, FALSE, FALSE, nullptr);
         if (!completed) return HRESULT_FROM_WIN32(GetLastError());
@@ -159,12 +182,20 @@ struct Device {
         ctx->Begin(disjoint.Get());
         ctx->End(begin.Get());
     }
-    HRESULT submit(const BYTE* pixels, UINT stride, const UINT* radii, double& gpuMs, const BYTE* reduced = nullptr) {
+    HRESULT submit(const BYTE* pixels, UINT stride, const UINT* radii, double& gpuMs, const BYTE* reduced = nullptr, Texture* imported = nullptr) {
+#ifdef PCLLF_UI_RUNTIME
+        if (protection) protection->Enter();
+        // MF video processing may have used the immediate context since the last frame.
+        ctx->VSSetShader(vs.Get(), nullptr, 0);
+        ctx->PSSetConstantBuffers(0, 1, parameters.GetAddressOf());
+        ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+#endif
         start();
-        ctx->UpdateSubresource(raw.storage.Get(), 0, nullptr, pixels, stride, 0);
-        draw(raw, clear, opaque.Get());
+        if (!imported) ctx->UpdateSubresource(raw.storage.Get(), 0, nullptr, pixels, stride, 0);
+        auto& input = imported ? *imported : raw;
+        draw(input, clear, opaque.Get());
         if (reduced) ctx->UpdateSubresource(glass.target.Get(), 0, nullptr, reduced, frost.w * 4, 0);
-        else draw(raw, frost, down.Get());
+        else draw(input, frost, down.Get());
         for (UINT i = 0; i < 3; i++) {
             draw(frost, scratch, blur.Get(), 1, 0, radii[2*i]);
             draw(scratch, frost, blur.Get(), 0, 1, radii[2*i+1]);
@@ -175,6 +206,9 @@ struct Device {
         ctx->End(end.Get());
         ctx->End(disjoint.Get());
         ctx->Flush();
+#ifdef PCLLF_UI_RUNTIME
+        if (protection) protection->Leave();
+#endif
         // Sleep the producer until both planes finish; never spin or wait on the dispatcher.
         CHECK(timeline->EnqueueSetEvent(completed));
         if (WaitForSingleObject(completed, 2000) != WAIT_OBJECT_0) return HRESULT_FROM_WIN32(WAIT_TIMEOUT);
@@ -189,14 +223,19 @@ struct Device {
     }
 };
 
+#ifdef PCLLF_UI_RUNTIME
+API HRESULT ui_video_create(UINT w, UINT h, UINT fw, UINT fh, HMONITOR monitor, Device** result) {
+#else
 API HRESULT ui_v1_create(UINT w, UINT h, UINT fw, UINT fh, Device** result) {
+    HMONITOR monitor = nullptr;
+#endif
     if (!result) return E_POINTER;
     *result = nullptr;
     if (!w || !h || w > 1920 || h > 1920 || w*h > 1920*1080 ||
         !fw || !fh || fw > 320 || fh > 240 || fw > w || fh > h) return E_INVALIDARG;
     std::unique_ptr<Device> device(new(std::nothrow) Device);
     if (!device) return E_OUTOFMEMORY;
-    CHECK(device->init(w,h,fw,fh));
+    CHECK(device->init(w,h,fw,fh,monitor));
     *result = device.release();
     return S_OK;
 }
@@ -216,6 +255,61 @@ API HRESULT ui_v1_submit(Device* device, const BYTE* data, UINT bytes, UINT stri
     for (UINT i = 0; i < count; i++) if (radii[i] > 32) return E_INVALIDARG;
     return device->submit(data, stride, radii, *gpuMs);
 }
+#ifdef PCLLF_UI_RUNTIME
+// Called by the MTA reader, after MFStartup and before creating the SourceReader.
+API HRESULT ui_video_manager(Device* device, IMFAttributes* attributes) {
+    if (!device || !attributes || !device->protection) return E_NOTIMPL;
+    ComPtr<IMFDXGIDeviceManager> manager;
+    UINT token = 0;
+    CHECK(MFCreateDXGIDeviceManager(&token, &manager));
+    CHECK(manager->ResetDevice(device->d.Get(), token));
+    return attributes->SetUnknown(MF_SOURCE_READER_D3D_MANAGER, manager.Get());
+}
+
+API HRESULT ui_video_copy(Device* device, IMFSample* sample, UINT slot, UINT w, UINT h) {
+    if (!device || !sample || slot >= 6 || w != device->raw.w || h != device->raw.h) return E_INVALIDARG;
+    ComPtr<IMFMediaBuffer> buffer;
+    CHECK(sample->GetBufferByIndex(0, &buffer));
+    ComPtr<IMFDXGIBuffer> dxgi;
+    CHECK(buffer.As(&dxgi));
+    ComPtr<ID3D11Texture2D> source;
+    CHECK(dxgi->GetResource(IID_PPV_ARGS(&source)));
+    UINT sub = 0;
+    CHECK(dxgi->GetSubresourceIndex(&sub));
+    ComPtr<ID3D11Device> owner;
+    source->GetDevice(&owner);
+    D3D11_TEXTURE2D_DESC desc{};
+    source->GetDesc(&desc);
+    if (owner.Get() != device->d.Get() || desc.Width < w || desc.Height < h ||
+        desc.SampleDesc.Count != 1 || desc.MipLevels != 1 || sub >= desc.ArraySize ||
+        (desc.Format != DXGI_FORMAT_B8G8R8A8_UNORM && desc.Format != DXGI_FORMAT_B8G8R8X8_UNORM)) return E_NOTIMPL;
+
+    // Copy on the GPU to free the decoder sample immediately. Do not hold
+    // the decoder's finite surface pool hostage to the presentation clock.
+    Texture& dst = device->decoded[slot];
+    if (!dst.storage) {
+        D3D11_TEXTURE2D_DESC out{};
+        out.Width = dst.w = w; out.Height = dst.h = h;
+        out.MipLevels = out.ArraySize = out.SampleDesc.Count = 1;
+        out.Format = desc.Format;
+        out.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        CHECK(device->d->CreateTexture2D(&out, nullptr, &dst.storage));
+        CHECK(device->d->CreateShaderResourceView(dst.storage.Get(), nullptr, &dst.input));
+    }
+    D3D11_TEXTURE2D_DESC actual{};
+    dst.storage->GetDesc(&actual);
+    if (!dst.input || actual.Format != desc.Format) return E_NOTIMPL;
+    const D3D11_BOX area{0, 0, 0, w, h, 1};
+    device->ctx->CopySubresourceRegion(dst.storage.Get(), 0, 0, 0, 0, source.Get(), sub, &area);
+    return device->d->GetDeviceRemovedReason();
+}
+
+API HRESULT ui_video_submit(Device* device, UINT slot, const UINT* radii, UINT count, double* gpuMs) {
+    if (!device || slot >= 6 || !device->decoded[slot].input || !radii || count != 6 || !gpuMs) return E_INVALIDARG;
+    for (UINT i = 0; i < count; ++i) if (radii[i] > 32) return E_INVALIDARG;
+    return device->submit(nullptr, 0, radii, *gpuMs, nullptr, &device->decoded[slot]);
+}
+#else
 // Only used for the isolated correctness check, never in the timed display loop.
 API HRESULT ui_v1_verify_pixels(Device* device, UINT plane, BYTE* pixels, UINT bytes) {
     if (!device || !pixels || plane > 1) return E_INVALIDARG;
@@ -362,3 +456,4 @@ API HRESULT ui_v1_draw_items(Variants* state, const float* items, UINT bytes, UI
     }
     return d.finish(*gpuMs);
 }
+#endif
