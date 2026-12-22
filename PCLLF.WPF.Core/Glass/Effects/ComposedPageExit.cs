@@ -34,8 +34,29 @@ public sealed class ComposedPageExit : IDisposable {
             !transform.TryTransform(new Point(1,0), out var right) ||
             !transform.TryTransform(new Point(0,1), out var down) ||
             (right-top-new Vector(1,0)).Length > .001 || (down-top-new Vector(0,1)).Length > .001) return false;
+        if (!InsideClips(host)) return false;
         origin = dpi.Transform(top);
         return true;
+    }
+
+    // The HWND overlay cannot inherit the WPF clip chain. Only admit a
+    // completely visible page, including after a resize or a shell reveal.
+    internal static bool InsideClips(FrameworkElement host) {
+        var page = new Rect(host.RenderSize);
+        for (var ancestor = VisualTreeHelper.GetParent(host) as Visual; ancestor != null;
+             ancestor = VisualTreeHelper.GetParent(ancestor) as Visual) {
+            if (VisualTreeHelper.GetClip(ancestor) is not { } clip) continue;
+            var bounds = host.TransformToAncestor(ancestor).TransformBounds(page);
+            if (clip.FillContainsWithDetail(new RectangleGeometry(bounds)) != IntersectionDetail.FullyContains)
+                return false;
+        }
+        return true;
+    }
+
+    internal static float[] DevicePoses(float[] poses, float scale) {
+        var result = (float[])poses.Clone();
+        for (int i = 2; i < result.Length; i += 3) result[i] *= scale;
+        return result;
     }
 
     public bool TryShow(FrameworkElement host, float[] poses) {
@@ -58,9 +79,9 @@ public sealed class ComposedPageExit : IDisposable {
                 bitmap.Render(host);
                 bitmap.CopyPixels(pixels, w*4, 0);
                 CaptureMilliseconds += Stopwatch.GetElapsedTime(start).TotalMilliseconds;
-                for (int i = 2; i < poses.Length; i += 3) poses[i] *= (float)_toDevice.M22;
+                var devicePoses = DevicePoses(poses, (float)_toDevice.M22);
                 Marshal.ThrowExceptionForHR(CompositionNative.page_show(_page, pixels, w*h*4, w, h,
-                    (float)_origin.X, (float)_origin.Y, poses, poses.Length / 3));
+                    (float)_origin.X, (float)_origin.Y, devicePoses, poses.Length / 3));
             } finally { ArrayPool<byte>.Shared.Return(pixels, clearArray: true); }
             CompletedSubmissions++;
             _host = host;

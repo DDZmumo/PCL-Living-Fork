@@ -12,7 +12,21 @@ namespace PCLLF.Wpf.Glass;
 public sealed partial class VideoWallpaperPlayback {
     private Window? _videoOwner;
     private volatile GpuPair? _activeGpu;
-    private bool _creatingGpu, _gpuFault;
+    private bool _creatingGpu;
+    private readonly GpuRecovery _recovery = new();
+
+    // Retry a transient loss once on a later frame. A second failure latches
+    // until the monitor or owner changes. Paused players never need a timer.
+    internal sealed class GpuRecovery {
+        private long _retryAt;
+        internal bool Faulted => _retryAt != 0;
+        internal bool Allowed(long now) => now >= _retryAt;
+        internal void Reset() => _retryAt = 0;
+        internal void Fail(Exception error, long now) {
+            _retryAt = !Faulted && error is (COMException or InvalidOperationException or TimeoutException)
+                ? now + 2000 : long.MaxValue;
+        }
+    }
     private int _generation;
     private nint _monitor;
     private int _gpuPresented, _gpuSkipped, _imported, _importFailures;
@@ -22,7 +36,7 @@ public sealed partial class VideoWallpaperPlayback {
     private double _gpuTime, _submitTime;
 
     public string CompositionReport => FormattableString.Invariant(
-        $"videoD3D={_gpuPresented} dxgiFrames={_imported} importFailures={_importFailures} droppedD3D={_gpuSkipped} uploadedBytes={_uploaded} gpuMs={_gpuTime:F2} workerMs={_submitTime:F2} fault={_gpuFault}");
+        $"videoD3D={_gpuPresented} dxgiFrames={_imported} importFailures={_importFailures} droppedD3D={_gpuSkipped} uploadedBytes={_uploaded} gpuMs={_gpuTime:F2} workerMs={_submitTime:F2} fault={_activeGpu == null && _recovery.Faulted}");
 
     public void RefreshComposition(Window? owner) {
         _dispatcher.VerifyAccess();
@@ -32,7 +46,7 @@ public sealed partial class VideoWallpaperPlayback {
             if (_videoOwner != null) _videoOwner.LocationChanged -= MonitorChanged;
             _videoOwner = owner;
             if (owner != null) owner.LocationChanged += MonitorChanged;
-            _gpuFault = false;
+            _recovery.Reset();
         }
         MonitorChanged(null, EventArgs.Empty);
         if (!CanCompose) RetireGpu();
@@ -44,10 +58,10 @@ public sealed partial class VideoWallpaperPlayback {
         if (_monitor == monitor) return;
         _monitor = monitor;
         RetireGpu();
-        _gpuFault = false;
+        _recovery.Reset();
     }
 
-    private bool CanCompose => !_gpuFault && !_disposed && !_paused && !_decodeFailed && _needsFrost &&
+    private bool CanCompose => _recovery.Allowed(Environment.TickCount64) && !_disposed && !_paused && !_decodeFailed && _needsFrost &&
         _videoOwner is { IsVisible: true, WindowState: not WindowState.Minimized } && DevComposition.Eligible(_videoOwner);
 
     // Open off the dispatcher and continue showing CPU frames until both surfaces
@@ -75,7 +89,7 @@ public sealed partial class VideoWallpaperPlayback {
     }
 
     private void FailGpu(Exception error) {
-        _gpuFault = true;
+        _recovery.Fail(error, Environment.TickCount64);
         RetireGpu();
         UiEffectDiagnostics.Report(UiEffectFailure.VideoComposition, error);
     }

@@ -32,6 +32,7 @@ internal sealed unsafe class MediaFoundationVideoReader : IWallpaperReader {
     private readonly VideoWallpaperBuffers _buffers;
 
     private readonly CompositionNative.Device? _device;
+    private bool _deviceLease;
     internal readonly record struct Frame(VideoWallpaperBuffers.FrameBuffer? Pixels, int Width, int Height,
         CompositionNative.Device? Device = null, int Slot = -1) {
         internal VideoWallpaperBuffers.FrameBuffer Buffer => Pixels ?? throw new InvalidOperationException("Frame is GPU resident.");
@@ -46,6 +47,9 @@ internal sealed unsafe class MediaFoundationVideoReader : IWallpaperReader {
         _device = device;
         _buffers = buffers;
         try {
+            // The UI can retire its producer while ReadSample is blocking.
+            // Keep the SafeHandle alive across the reader's entire MF session.
+            device?.DangerousAddRef(ref _deviceLease);
             Check(CoInitializeEx(0, 0)); // COINIT_MULTITHREADED
             _comStarted = true;
             Check(MFStartup(0x00020070, 0));
@@ -205,6 +209,7 @@ internal sealed unsafe class MediaFoundationVideoReader : IWallpaperReader {
         _reader = 0;
         if (_mediaStarted) { _mediaStarted = false; MFShutdown(); }
         if (_comStarted) { _comStarted = false; CoUninitialize(); }
+        if (_deviceLease) { _deviceLease = false; _device!.DangerousRelease(); }
     }
 
     private static nint Method(nint pointer, int slot) => (*(nint**)pointer)[slot];

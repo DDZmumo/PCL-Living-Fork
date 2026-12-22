@@ -602,6 +602,9 @@ public partial class GlassLauncherView : UserControl, IDisposable
         }
         _composition ??= new ComposedPageExit();
         if (!_composition.TryShow(slot.Host, poses.ToArray())) return;
+        // DirectComposition advances through Dispatcher stalls. Let the
+        // matching WPF spring catch up on its next tick while the overlay exists.
+        _pageMotion.MaxFrameSeconds = null;
         _composedExit = slot;
         slot.Host.Opacity = 0;
     }
@@ -610,6 +613,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
     {
         if (_composedExit is not { } old) return;
         _composedExit = null;
+        _pageMotion.MaxFrameSeconds = TransitionFrameCap;
         _composition.Cancel();
         old.Restore();
     }

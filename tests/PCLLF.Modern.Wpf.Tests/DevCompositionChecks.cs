@@ -59,11 +59,34 @@ internal static class DevCompositionChecks {
     }
 
     internal static void Run() {
+        RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;
         foreach (int hr in new[] { unchecked((int)0x80004001), unchecked((int)0x80004002) }) {
             var error = Marshal.GetExceptionForHR(hr, new IntPtr(-1));
             Check(error != null && VideoWallpaperPlayback.RecoverableImport(error),
                 $"Unsupported decoder format 0x{hr:X8} did not select the upload fallback.");
         }
+        var recovery = new VideoWallpaperPlayback.GpuRecovery();
+        recovery.Fail(new InvalidOperationException(), 10);
+        Check(!recovery.Allowed(2009) && recovery.Allowed(2010), "Front buffer retry delay.");
+        recovery.Fail(new TimeoutException(), 3000);
+        Check(!recovery.Allowed(90000), "Repeated device loss caused an unbounded retry.");
+        recovery.Reset();
+        Check(recovery.Allowed(90000), "Monitor change did not reset the retry budget.");
+        recovery.Fail(new NotImplementedException(), 90000);
+        Check(!recovery.Allowed(100000), "Incompatible device retried.");
+
+        var poses = new float[] { 1,1,0, 0,.94f,-6 };
+        Check(ComposedPageExit.DevicePoses(poses, 1.5f)[5] == -9 &&
+            ComposedPageExit.DevicePoses(poses, 2)[5] == -12 && poses[5] == -6, "DPI offsets accumulated.");
+        var page = new Border();
+        var ancestor = new Border { Child = page };
+        ancestor.Measure(new Size(200, 120));
+        ancestor.Arrange(new Rect(0, 0, 200, 120));
+        Check(ComposedPageExit.InsideClips(page), "Unclipped exit rejected.");
+        ancestor.Clip = new RectangleGeometry(new Rect(0, 0, 170, 120));
+        ancestor.Arrange(new Rect(0, 0, 200, 120));
+        Check(!ComposedPageExit.InsideClips(page), "Exit escaped the ancestor clip.");
+
         var slots = new CompositionNative.TextureSlots();
         var held = Enumerable.Range(0, 6).Select(_ => slots.Rent()).ToArray();
         Check(held.Distinct().Count() == 6, "A decoded frame reused a live texture.");
@@ -92,7 +115,7 @@ internal static class DevCompositionChecks {
         if (Environment.GetEnvironmentVariable("PCLLF_D3D") == "both")
             Check(DevComposition.VideoRequested == embedded && DevComposition.PageRequested == embedded,
                 "Composition flags ignored the build configuration.");
-        RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;
+
         var owner = new Window();
         UiEffects.SetBackend(owner, 1);
         Check(!DevComposition.Eligible(owner), "Software rendering did not override D3D preference.");
@@ -106,7 +129,7 @@ internal static class DevCompositionChecks {
                 Check(CompositionNative.ui_video_submit(device, 6, radii, 6, out _) == invalid, "Invalid slot accepted.");
                 Check(CompositionNative.ui_video_manager(device, 0) < 0, "Invalid manager accepted.");
             }
-            Check(CompositionNative.page_create(0, out var page) == invalid && page == 0, "Invalid HWND accepted.");
+            Check(CompositionNative.page_create(0, out var handle) == invalid && handle == 0, "Invalid HWND accepted.");
             Check(CompositionNative.page_show(0, Array.Empty<byte>(), 0, 0, 0, 0, 0, Array.Empty<float>(), 0) == invalid,
                 "Invalid snapshot accepted.");
         }
