@@ -23,6 +23,7 @@ public sealed class ScrollEdgeFade : Grid {
     private readonly ScrollViewer _scroll;
     private readonly double _topLength, _bottomLength;
     private UIElement? _viewport;
+    private (double Height, double Top, double Bottom) _lastFade;
     private readonly LinearGradientBrush _mask = new() { MappingMode = BrushMappingMode.Absolute, StartPoint = new Point(0, 0) };
 
     public ScrollEdgeFade(ScrollViewer scroll, double topLength = 56, double bottomLength = 48) {
@@ -52,8 +53,13 @@ public sealed class ScrollEdgeFade : Grid {
         double top = Smooth(_scroll.VerticalOffset / RampDistance);
         double bottom = Smooth(Math.Max(0, _scroll.ScrollableHeight - _scroll.VerticalOffset) / RampDistance);
         if (top <= .005 && bottom <= .005) { viewport.OpacityMask = null; return; }
+        // Both edges stay saturated throughout most of a long scroll. Rewriting
+        // the gradient would notify WPF even though the rendered mask is unchanged.
+        var fade = (height, top, bottom);
+        if (ReferenceEquals(viewport.OpacityMask, _mask) && _lastFade == fade) return;
+        _lastFade = fade;
         double topLength = Math.Min(_topLength, height / 3), bottomLength = Math.Min(_bottomLength, height / 3);
-        _mask.EndPoint = new Point(0, height);
+        if (_mask.EndPoint.Y != height) _mask.EndPoint = new Point(0, height);
         for (int index = 0; index < Samples; index++) {
             double t = index / (double)(Samples - 1);   // 0 at the edge … 1 at the inner end of the fade
             double visible = Smooth(t);                  // eased: soft at both ends of the fade band
@@ -64,8 +70,11 @@ public sealed class ScrollEdgeFade : Grid {
         if (!ReferenceEquals(viewport.OpacityMask, _mask)) viewport.OpacityMask = _mask;
 
         void Set(int index, double offset, double alpha) {
-            _mask.GradientStops[index].Offset = Math.Clamp(offset, 0, 1);
-            _mask.GradientStops[index].Color = Color.FromArgb((byte)Math.Round(255 * Math.Clamp(alpha, 0, 1)), 0, 0, 0);
+            var stop = _mask.GradientStops[index];
+            double position = Math.Clamp(offset, 0, 1);
+            byte opacity = (byte)Math.Round(255 * Math.Clamp(alpha, 0, 1));
+            if (stop.Offset != position) stop.Offset = position;
+            if (stop.Color.A != opacity) stop.Color = Color.FromArgb(opacity, 0, 0, 0);
         }
     }
 

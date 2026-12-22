@@ -21,6 +21,7 @@ public sealed class ModCandidateBrowser : Grid {
     private readonly Func<string, Action, FrameworkElement> makeButton;
     private readonly Func<CancellationToken, IReadOnlyList<ModCandidateGroup>> query;
     private readonly Func<string, CancellationToken, ModReplacementEvidence> preview;
+    private readonly Func<ModCandidateGroup, IReadOnlyList<ModProviderCandidate>, ModProviderCandidate?, FrameworkElement>? renderCandidates;
     private readonly ComboBox picker;
     private readonly FrameworkElement verify;
     private readonly TextBlock trialText;
@@ -38,7 +39,8 @@ public sealed class ModCandidateBrowser : Grid {
 
     public static void Attach(Grid view, Canvas canvas, bool modern, Func<ComboBox> makePicker,
         Func<string, Action, FrameworkElement> makeButton, Func<CancellationToken, IReadOnlyList<ModCandidateGroup>> query,
-        Func<string, CancellationToken, ModReplacementEvidence> preview, ScrollViewer? details = null) {
+        Func<string, CancellationToken, ModReplacementEvidence> preview, ScrollViewer? details = null,
+        Func<ModCandidateGroup, IReadOnlyList<ModProviderCandidate>, ModProviderCandidate?, FrameworkElement>? renderCandidates = null) {
         var graph = (ScrollViewer)view.Children[0];
         var summary = (TextBlock)view.Children[1];
         var originalSummary = summary.Visibility;
@@ -69,7 +71,7 @@ public sealed class ModCandidateBrowser : Grid {
             if (text != null) text.Visibility = asText ? Visibility.Collapsed : Visibility.Visible;
             if (candidates) {
                 if (browser == null) {
-                    browser = new ModCandidateBrowser(modern, makePicker(), makeButton, query, preview);
+                    browser = new ModCandidateBrowser(modern, makePicker(), makeButton, query, preview, renderCandidates);
                     SetRowSpan(browser, contentRows);
                     view.Children.Add(browser);
                 }
@@ -110,8 +112,10 @@ public sealed class ModCandidateBrowser : Grid {
 
     private ModCandidateBrowser(bool modern, ComboBox picker, Func<string, Action, FrameworkElement> makeButton,
         Func<CancellationToken, IReadOnlyList<ModCandidateGroup>> query,
-        Func<string, CancellationToken, ModReplacementEvidence> preview) {
+        Func<string, CancellationToken, ModReplacementEvidence> preview,
+        Func<ModCandidateGroup, IReadOnlyList<ModProviderCandidate>, ModProviderCandidate?, FrameworkElement>? renderCandidates) {
         this.modern = modern;
+        this.renderCandidates = renderCandidates;
         this.makeButton = makeButton;
         this.query = query;
         this.preview = preview;
@@ -151,7 +155,10 @@ public sealed class ModCandidateBrowser : Grid {
 
         rows.Margin = new Thickness(2, 0, 8, 0);
         scroll.Content = new StackPanel { Children = { trialText, rows } };
-        if (modern) scroll.SetResourceReference(StyleProperty, "GlassPresentationScrollViewer");
+        if (modern) {
+            scroll.SetResourceReference(StyleProperty, "GlassPresentationScrollViewer");
+            PCLLF.Wpf.Motion.SmoothScroll.SetIsEnabled(scroll, true);
+        }
         SetRow(scroll, 1);
         Children.Add(scroll);
         previous = Command(makeButton, "Previous", "上一页", () => { if (page > 0) { page--; RenderPage(); } });
@@ -261,7 +268,7 @@ public sealed class ModCandidateBrowser : Grid {
         var group = groups[picker.SelectedIndex];
         rows.Children.Clear();
         var requirements = group.Requirements;
-        if (requirements.Count != 0) {
+        if (renderCandidates == null && requirements.Count != 0) {
             var text = Label(string.Join("\n", requirements.Take(3)), 12, secondary: true);
             text.Margin = new Thickness(2, 0, 0, 8);
             rows.Children.Add(text);
@@ -274,10 +281,14 @@ public sealed class ModCandidateBrowser : Grid {
             }
         }
         var entries = group.Candidates;
-        if (entries.Count == 0) rows.Children.Add(Label("当前未找到提供该 ID 的本地模组。", 13));
         IEnumerable<ModProviderCandidate> ordered = replacement == null ? entries : entries.OrderBy(candidate =>
             candidate.Status == ModCandidateStatus.Selected ? 0 : ReferenceEquals(candidate, replacement) ? 1 : 2);
-        foreach (var candidate in ordered.Skip(page * PageSize).Take(PageSize)) rows.Children.Add(Card(group.Id, candidate));
+        var visible = ordered.Skip(page * PageSize).Take(PageSize).ToArray();
+        if (renderCandidates != null) rows.Children.Add(renderCandidates(group, visible, replacement));
+        else {
+            if (entries.Count == 0) rows.Children.Add(Label("当前未找到提供该 ID 的本地模组。", 13));
+            foreach (var candidate in visible) rows.Children.Add(Card(group.Id, candidate));
+        }
         pager.Visibility = entries.Count > PageSize ? Visibility.Visible : Visibility.Collapsed;
         range.Text = entries.Count == 0 ? "" : $"第 {page + 1} / {(entries.Count + PageSize - 1) / PageSize} 页";
         previous.IsEnabled = page > 0;

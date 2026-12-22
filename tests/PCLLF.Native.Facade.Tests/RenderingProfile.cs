@@ -144,9 +144,11 @@ internal static class RenderingProfile {
             else Native.Check(shaders == 0, "Unexpected glass shader in a baseline profile.");
             if (video != null) {
                 string? requested = Environment.GetEnvironmentVariable("PCLLF_D3D");
-                Native.Check(requested is "off" or "video" or "page" or "both" &&
-                    DevComposition.VideoRequested == (requested is "video" or "both") &&
-                    DevComposition.PageRequested == (requested is "page" or "both"),
+                if (string.IsNullOrWhiteSpace(requested)) requested = "default";
+                Native.Check(requested is "default" or "all" or "off" or "video" or "page" or "both" &&
+                    DevComposition.VideoRequested == (requested is "default" or "all" or "video" or "both") &&
+                    DevComposition.RetainedPages == (requested == "default") &&
+                    DevComposition.PageRequested == (requested is "all" or "page" or "both"),
                     "Composition switches do not match the requested test. Check the Dev component.");
                 video.SetFrostViewport(root.Width, root.Height, false, 0);
                 video.RefreshComposition(window);
@@ -167,15 +169,21 @@ internal static class RenderingProfile {
             int beforeVideo = video?.GpuPresented ?? 0;
             int beforeImport = video?.ImportedFrames ?? 0;
             int beforePages = view.CompositionCount;
+            int beforeEntries = view.RetainedEntrances, beforeExits = view.RetainedExits;
             Phase("pages", quick ? 2400 : 30000, 500, (step, _) => view.SetPageContent(step % 2 == 0 ? second : scroll));
             int submitted = view.CompositionCount - beforePages;
-            Console.WriteLine($"COMPOSITION pages={submitted} captureMs={view.CompositionCaptureMs:F2} {video?.CompositionReport}");
+            int entries = view.RetainedEntrances - beforeEntries, exits = view.RetainedExits - beforeExits;
+            if (mode == "C" && DevComposition.RetainedPages)
+                Native.Check(entries > 0 && exits > 0 && submitted == 0 && view.CompositionCaptureMs == 0,
+                    "Normal GPU transitions should retain both layers without capturing the page.");
+            Console.WriteLine($"COMPOSITION pages={submitted} retainedIn={entries} retainedOut={exits} captureMs={view.CompositionCaptureMs:F2} {video?.CompositionReport}");
             if (video != null) {
                 if (videoError != null) throw videoError;
                 Native.Check(DevComposition.PageRequested ? submitted > 0 : submitted == 0, "Unexpected page composition path.");
                 Native.Check(DevComposition.VideoRequested ? video.GpuPresented > beforeVideo : video.GpuPresented == 0,
                     "Unexpected video composition path.");
-                if (DevComposition.VideoRequested && Environment.GetEnvironmentVariable("PCLLF_D3D_DECODE") != "upload")
+                if (DevComposition.VideoRequested && !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("PCLLF_D3D")) &&
+                    Environment.GetEnvironmentVariable("PCLLF_D3D_DECODE") != "upload")
                     Native.Check(video.ImportedFrames > beforeImport, "No DXGI frames during page transitions. Run the upload control separately.");
                 // Reverse an in-flight exit. No stale snapshot or disabled input may survive.
                 view.SetPageContent(scroll);
@@ -185,7 +193,7 @@ internal static class RenderingProfile {
                 view.SetPageContent(scroll);
                 Wait(750);
                 Native.Check(view.PageContentHost.Content == scroll && view.PageContentHost.IsHitTestVisible &&
-                    view.PageContentHost.Opacity > .99 && Native.Get(view, "_composedExit") == null, "Interrupted exit did not restore input.");
+                    view.PageContentHost.Opacity > .99 && view.PageContentHost.Effect == null && Native.Get(view, "_composedExit") == null, "Interrupted exit did not restore input.");
                 video.SetPaused(true);
             }
             window.WindowState = WindowState.Minimized;

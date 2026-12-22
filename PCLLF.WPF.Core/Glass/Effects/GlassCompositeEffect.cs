@@ -43,6 +43,92 @@ public static partial class UiEffects {
         return false;
     }
 
+    // Scale and position stay on the actual visual for hit testing. Only the
+    // transient depth filter and directional alpha mask move to the shader.
+    public static void MotionOpacity(FrameworkElement target, double opacity, double sweep = 0) {
+        double amount = Math.Clamp(opacity, 0, 1);
+        if (amount is > 0 and < 1 && target.Effect is null or MotionFadeEffect &&
+            target.IsVisible && Supports(target, UiShader.Motion) && MotionFadeEffect.Shader.Value != null) {
+            try {
+                var effect = target.Effect as MotionFadeEffect ?? new MotionFadeEffect();
+                effect.Update(target, amount, sweep);
+                if (!ReferenceEquals(target.Effect, effect)) target.Effect = effect;
+                if (target.Opacity != amount) target.Opacity = amount;
+                return;
+            } catch (Exception error) when (RenderFailure(error)) {
+                UiEffectSession.Fail(target, UiEffectFailure.Motion, error);
+            }
+        }
+        EndMotion(target, amount);
+    }
+
+    public static void EndMotion(FrameworkElement target, double amount) {
+        if (target.Effect is MotionFadeEffect) target.Effect = null;
+        if (target.Opacity != amount) target.Opacity = amount;
+    }
+
+    public static bool BubbleMask(FrameworkElement target, double elapsed, double spread, double grow, bool closing, bool dark) {
+        if (target.Effect is null or BubbleDissolveEffect && elapsed >= 0 && target.IsVisible &&
+            target.ActualWidth > 0 && target.ActualHeight > 0 && Supports(target, UiShader.Bubbles) &&
+            BubbleDissolveEffect.Shader.Value != null) {
+            try {
+                var effect = target.Effect as BubbleDissolveEffect ?? new BubbleDissolveEffect();
+                effect.Update(target.RenderSize, elapsed, spread, grow, closing, dark);
+                if (!ReferenceEquals(target.Effect, effect)) target.Effect = effect;
+                return true;
+            } catch (Exception error) when (RenderFailure(error)) {
+                UiEffectSession.Fail(target, UiEffectFailure.Bubbles, error);
+            }
+        }
+        ReleaseBubbleMask(target);
+        return false;
+    }
+
+    public static void ReleaseBubbleMask(FrameworkElement target) {
+        if (target.Effect is BubbleDissolveEffect) target.Effect = null;
+    }
+
+    public static bool UpdateTide(FrameworkElement target, double height, double level, double phase) {
+        if (target.Effect is null or TideEffect && target.IsVisible && target.IsLoaded &&
+            MotionPreferences.AllowsAnimation && Supports(target, UiShader.Tide) && TideEffect.Shader.Value != null) {
+            try {
+                var effect = target.Effect as TideEffect ?? new TideEffect();
+                effect.Update(height, level, phase, VisualTreeHelper.GetDpi(target).DpiScaleY);
+                if (!ReferenceEquals(target.Effect, effect)) target.Effect = effect;
+                return true;
+            } catch (Exception error) when (RenderFailure(error)) {
+                UiEffectSession.Fail(target, UiEffectFailure.Tide, error);
+            }
+        }
+        ReleaseTide(target);
+        return false;
+    }
+
+    public static void ReleaseTide(FrameworkElement target) {
+        if (target.Effect is TideEffect) target.Effect = null;
+    }
+
+    public static bool UpdateClassicWater(FrameworkElement target, Size size, double front, double back, double time, bool dark) {
+        if (target.Effect is null or ClassicWaterEffect && target.IsVisible && target.IsLoaded &&
+            size.Width > 0 && size.Height > 0 && MotionPreferences.AllowsAnimation &&
+            Supports(target, UiShader.ClassicWater) && ClassicWaterEffect.Shader.Value != null) {
+            try {
+                var effect = target.Effect as ClassicWaterEffect ?? new ClassicWaterEffect();
+                effect.Update(size, front, back, time, dark, VisualTreeHelper.GetDpi(target).DpiScaleY);
+                if (!ReferenceEquals(target.Effect, effect)) target.Effect = effect;
+                return true;
+            } catch (Exception error) when (RenderFailure(error)) {
+                UiEffectSession.Fail(target, UiEffectFailure.ClassicWater, error);
+            }
+        }
+        ReleaseClassicWater(target);
+        return false;
+    }
+
+    public static void ReleaseClassicWater(FrameworkElement target) {
+        if (target.Effect is ClassicWaterEffect) target.Effect = null;
+    }
+
     public static void RemoveGlow(FrameworkElement target) {
         if (target.Effect is not GlowEffect prior) return;
         prior.Detach();
@@ -95,7 +181,7 @@ public static partial class UiEffects {
     }
 
     internal static bool Supports(DependencyObject owner, UiShader shader) =>
-        CanUseShader(owner) && ((UiShader)owner.GetValue(DisabledShadersProperty) & shader) == 0;
+        CanUseShader(owner) && ((UiShader)owner.GetValue(DisabledShadersProperty) & shader) == 0 && RequireShader(owner, shader);
 
     public static int GetBackend(DependencyObject element) => (int)element.GetValue(BackendProperty);
     public static void SetBackend(DependencyObject element, int value) => element.SetValue(BackendProperty, value is 1 or 2 ? value : 0);
@@ -205,6 +291,117 @@ public static partial class UiEffects {
             return shader;
         } catch (Exception e) when (e is IOException or ArgumentException or InvalidOperationException or
             NotSupportedException or OutOfMemoryException or CryptographicException or System.Runtime.InteropServices.COMException) { return null; }
+    }
+}
+
+// One full-size pass for the two wave fronts, the depth gradient and three ripples.
+// Text, particles and input are siblings and are never sampled by the shader.
+internal sealed class ClassicWaterEffect : ShaderEffect {
+    internal static readonly Lazy<PixelShader?> Shader = new(() => UiEffects.Load("ClassicWater",
+        "D81DCCB11DFAB0FF6FDF3DC0D511D59A892CC6B71505BCB1D6F756F507CF52DE"));
+    private static readonly DependencyProperty Input = RegisterPixelShaderSamplerProperty("Input", typeof(ClassicWaterEffect), 0);
+    private static DependencyProperty Constant(string name, int index) => DependencyProperty.Register(name, typeof(Point4D),
+        typeof(ClassicWaterEffect), new UIPropertyMetadata(new Point4D(), PixelShaderConstantCallback(index)));
+    private static readonly DependencyProperty Axis = Constant("Axis", 0), Levels = Constant("Levels", 1),
+        Drift = Constant("Drift", 2), Ink = Constant("Ink", 3), Phase = Constant("Phase", 4), Strength = Constant("Strength", 5);
+    private (Size Size, double Dpi, bool Dark) _layout;
+
+    internal ClassicWaterEffect() {
+        PixelShader = Shader.Value;
+        UpdateShaderValue(Input);
+        UpdateShaderValue(Axis);
+        UpdateShaderValue(Levels);
+        UpdateShaderValue(Drift);
+        UpdateShaderValue(Ink);
+        UpdateShaderValue(Phase);
+        UpdateShaderValue(Strength);
+    }
+
+    internal void Update(Size size, double front, double back, double time, bool dark, double dpi) {
+        double w = size.Width, h = size.Height, bubble = Math.Min(w, h) * .052;
+        if (_layout != (size, dpi, dark)) {
+            _layout = (size, dpi, dark);
+            double unit = 1 / (Math.Sqrt(w*w + h*h) * bubble);
+            SetValue(Axis, new Point4D(w*w*unit, h*h*unit, -w*h*unit, w*h*unit));
+            SetValue(Ink, new Point4D(dark ? .12 : .085, dark ? .055 : .04, 0, .5 + .6*dpi));
+        }
+        double depth = front / bubble, speed = time * 2.4 / (2 * Math.PI);
+        SetValue(Levels, new Point4D(depth, back / bubble, 1 / Math.Max(depth, .001), bubble*dpi));
+        SetValue(Drift, new Point4D(13*time/(1.05*bubble), -9*time/(1.3*bubble), .26*time, .19*time));
+        SetValue(Phase, new Point4D(.9*speed, -.6*speed + 1.9/(2*Math.PI), .45*speed + 3.8/(2*Math.PI), 0));
+        double alpha = dark ? .16 : .12;
+        double Ripple(double distance) => alpha * Math.Clamp((depth - distance - 1) * .5, 0, 1);
+        SetValue(Strength, new Point4D(Ripple(1.9), .62*Ripple(3.9), .38*Ripple(6.8), 0));
+    }
+}
+
+internal sealed class TideEffect : ShaderEffect {
+    internal static readonly Lazy<PixelShader?> Shader = new(() => UiEffects.Load("Tide",
+        "75D1A3F5B14750ECFBC4DC59DAD873F288CCBD62B3AAB092913E6AD27C1B0A5F"));
+    private static readonly DependencyProperty InputProperty = RegisterPixelShaderSamplerProperty("Input", typeof(TideEffect), 0);
+    private static readonly DependencyProperty WaterProperty = DependencyProperty.Register("Water", typeof(Point4D),
+        typeof(TideEffect), new UIPropertyMetadata(new Point4D(), PixelShaderConstantCallback(0)));
+    private static readonly DependencyProperty ScaleProperty = DependencyProperty.Register("Scale", typeof(double),
+        typeof(TideEffect), new UIPropertyMetadata(1d, PixelShaderConstantCallback(1)));
+    private double _scale = 1;
+
+    internal TideEffect() {
+        PixelShader = Shader.Value;
+        UpdateShaderValue(InputProperty);
+        UpdateShaderValue(WaterProperty);
+        UpdateShaderValue(ScaleProperty);
+    }
+
+    internal void Update(double height, double level, double phase, double scale) {
+        // Reduce phase before converting to float to keep long downloads smooth.
+        double turns = phase / (2 * Math.PI);
+        SetValue(WaterProperty, new Point4D(height, level, turns % 1, turns * 1.7 % 1));
+        if (_scale != scale) SetValue(ScaleProperty, _scale = scale);
+    }
+}
+
+internal sealed class MotionFadeEffect : ShaderEffect {
+    internal static readonly Lazy<PixelShader?> Shader = new(() => UiEffects.Load("MotionFade",
+        "D246688529DF3381D7751E78053F9C905CE1E5BD99BAC0B855DD0EAD991B9F61"));
+    private static readonly DependencyProperty InputProperty = RegisterPixelShaderSamplerProperty("Input", typeof(MotionFadeEffect), 0);
+    private static readonly DependencyProperty StateProperty = DependencyProperty.Register("State", typeof(Point4D),
+        typeof(MotionFadeEffect), new UIPropertyMetadata(new Point4D(), PixelShaderConstantCallback(0)));
+
+    internal MotionFadeEffect() {
+        PixelShader = Shader.Value;
+        UpdateShaderValue(InputProperty);
+        UpdateShaderValue(StateProperty);
+    }
+
+    internal void Update(FrameworkElement layer, double opacity, double sweep) {
+        var dpi = VisualTreeHelper.GetDpi(layer);
+        SetValue(StateProperty, new Point4D(opacity, sweep, 1 / Math.Max(1, layer.ActualWidth * dpi.DpiScaleX),
+            1 / Math.Max(1, layer.ActualHeight * dpi.DpiScaleY)));
+    }
+}
+
+internal sealed class BubbleDissolveEffect : ShaderEffect {
+    internal static readonly Lazy<PixelShader?> Shader = new(() => UiEffects.Load("BubbleDissolve",
+        "3FCCB0B42A9E208368053874DA598AFB4399A06F6D27485DD6017F6970B15F05"));
+    private static readonly DependencyProperty InputProperty = RegisterPixelShaderSamplerProperty("Input", typeof(BubbleDissolveEffect), 0);
+    private static readonly DependencyProperty GridProperty = DependencyProperty.Register("Grid", typeof(Point4D),
+        typeof(BubbleDissolveEffect), new UIPropertyMetadata(new Point4D(), PixelShaderConstantCallback(0)));
+    private static readonly DependencyProperty WaveProperty = DependencyProperty.Register("Wave", typeof(Point4D),
+        typeof(BubbleDissolveEffect), new UIPropertyMetadata(new Point4D(), PixelShaderConstantCallback(1)));
+
+    internal BubbleDissolveEffect() {
+        PixelShader = Shader.Value;
+        UpdateShaderValue(InputProperty);
+        UpdateShaderValue(GridProperty);
+        UpdateShaderValue(WaveProperty);
+    }
+
+    internal void Update(Size size, double elapsed, double spread, double grow, bool closing, bool dark) {
+        double pitch = Math.Max(size.Width, size.Height) / 6.5;
+        double x = size.Width / pitch, y = size.Height / pitch;
+        SetValue(GridProperty, new Point4D(x, y, pitch, 2 / Math.Sqrt(x*x + y*y)));
+        SetValue(WaveProperty, new Point4D(elapsed / grow, (closing ? -spread : spread) / grow,
+            closing ? spread / grow : 0, dark ? .96 : .08));
     }
 }
 

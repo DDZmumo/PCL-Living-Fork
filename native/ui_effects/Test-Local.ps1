@@ -169,7 +169,7 @@ switch ($Suite) {
                     $choice = $names[[string]$letter]
                     $variables = @{
                         PCLLF_RENDER_BENCH='stress'; PCLLF_PROFILE_MODE='C'; PCLLF_PROFILE_ONSCREEN='1'
-                        PCLLF_D3D=$choice; PCLLF_PROFILE_VIDEO=$sample
+                        PCLLF_D3D=$choice; PCLLF_PROFILE_VIDEO=$sample; PCLLF_D3D_TIMINGS='1'
                     }
                     if ($Short) { $variables.PCLLF_PROFILE_SHORT = '1' }
                     if ($Upload) { $variables.PCLLF_D3D_DECODE = 'upload' }

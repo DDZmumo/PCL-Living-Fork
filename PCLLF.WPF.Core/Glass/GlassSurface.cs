@@ -298,7 +298,7 @@ public sealed partial class GlassSurface : Border {
     public void RefreshWallpaperSample() {
         if (!IsLoaded || !IsVisible || !PaintsWallpaper || WallpaperSource is not { } source ||
             !GlassMaterial.AllowsTransparency(this)) return;
-        if (!OutsideScrollClip()) _material.RefreshWallpaperSample(source);
+        if (!OutsideScrollClip(out var toViewport)) _material.RefreshWallpaperSample(source, toViewport);
     }
     private void OnLayoutUpdated(object? sender, EventArgs args) => RefreshWallpaperSample();
 
@@ -363,7 +363,7 @@ public sealed partial class GlassSurface : Border {
 
         internal void InvalidateWallpaper() => _wallpaper.InvalidateVisual();
 
-        internal void RefreshWallpaperSample(ImageSource source) => _wallpaper.RefreshSample(source);
+        internal void RefreshWallpaperSample(ImageSource source, Matrix? toViewport) => _wallpaper.RefreshSample(source, toViewport);
 
         internal void InvalidatePaint(bool includeBackdrop) {
             UpdateComposite(RenderSize);
@@ -402,15 +402,15 @@ public sealed partial class GlassSurface : Border {
             RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.Linear);
         }
         internal void Release() { Frame = null; if (_brush is not null) _brush.ImageSource = null; }
-        internal void RefreshSample(ImageSource source) {
+        internal void RefreshSample(ImageSource source, Matrix? toViewport) {
             // A card prepared outside the scroll viewport can retain an old drawing. Update
             // its existing brush to the shared blurred frame and current coordinates together.
-            if (_brush is { } brush) AlignBrush(brush, source);
+            if (_brush is { } brush) AlignBrush(brush, source, toViewport);
         }
-        private bool AlignBrush(ImageBrush brush, ImageSource source) {
+        private bool AlignBrush(ImageBrush brush, ImageSource source, Matrix? toViewport = null) {
             var prepared = Frame;
             double padding = prepared?.Padding ?? 0;
-            Rect bounds = _owner.GetWallpaperBounds(this, padding);
+            Rect bounds = _owner.SampleWallpaperBounds(this, padding, toViewport);
             if (bounds.IsEmpty || bounds.Width <= 0 || bounds.Height <= 0) return false;
             ImageSource image = prepared?.Source ?? source;
             Stretch stretch = padding > 0 ? Stretch.Fill : _owner.ImageStretch;

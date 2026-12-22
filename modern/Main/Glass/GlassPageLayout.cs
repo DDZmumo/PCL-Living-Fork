@@ -116,6 +116,15 @@ internal static class GlassPageLayout
     {
         Mode mode = ModeOf(page);
         if (mode == Mode.None) return;
+        // The browser toolbar and filters are built in its constructor. Dynamic result
+        // rows have their own styles and don't need three tree walks on every tab switch.
+        if (page is GlassResourceBrowserPage)
+        {
+            if ((bool)page.GetValue(AttachedProperty)) return;
+            page.SetValue(AttachedProperty, true);
+            Apply(page, mode);
+            return;
+        }
         if (!(bool)page.GetValue(AttachedProperty))
         {
             page.SetValue(AttachedProperty, true);

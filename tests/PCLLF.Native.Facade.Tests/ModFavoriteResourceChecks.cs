@@ -10,11 +10,96 @@ using System.Windows.Media;
 using Newtonsoft.Json.Linq;
 using PCL;
 using PCLCS;
+using PCLLF.Wpf.Motion;
 using Application = System.Windows.Application;
 
 namespace PCLLF.Native.Facade.Tests;
 
 internal static partial class ModFavoriteChecks {
+    internal static void ResourceEntrance(FixtureEnvironment environment) {
+        using var scope = new Scope(environment);
+        using var page = new GlassResourceBrowserPage(null!, null);
+        var rows = (StackPanel)Native.Get(page, "_rows")!;
+        var window = new Window { Content = page, Width = 840, Height = 780,
+            Left = -26000, Top = -26000, ShowActivated = false, ShowInTaskbar = false };
+        bool suppressed = MotionPreferences.Suppressed;
+        int pageSize = Settings.Get<int>(LauncherResourceBrowser.PageSizeSetting);
+        int samples = 0, batches = 0, previous = 0;
+        var starts = Enumerable.Repeat(-1, 9).ToArray();
+        string? error = null;
+        void Sample(object? sender, EventArgs args) {
+            if (rows.Children.Count < starts.Length) return;
+            samples++;
+            int realized = 0;
+            double above = 1;
+            for (int i = 0; i < starts.Length; i++) {
+                var slot = (Grid)rows.Children[i];
+                if (slot.Children[0] is GlassResourceProjectRow) realized++;
+                double opacity = slot.IsVisible ? slot.Opacity : 0;
+                if (opacity > above + .001) error ??= $"Frame {samples}, row {i + 1} overtook its predecessor ({opacity:F3} > {above:F3}).";
+                if (opacity > .001 && starts[i] < 0) starts[i] = samples;
+                above = opacity;
+            }
+            if (realized > previous) batches++;
+            previous = realized;
+        }
+        try {
+            MotionPreferences.Suppressed = false;
+            Native.Cache(LauncherResourceBrowser.PageSizeSetting, 15);
+            for (int i = 0; i < 20; i++) {
+                var favorite = ResourceFavorite.FromMetadata(Project("Order" + i).ToJson(), DateTime.UtcNow);
+                Native.Check(scope.Store.TryToggle(favorite, out bool saved, out _) && saved, "Cannot seed animation fixture.");
+            }
+            window.Show();
+            CompositionTarget.Rendering += Sample;
+            page.Open(null, null);
+            Wait(() => rows.Children.Count >= starts.Length && rows.Children.Cast<Grid>().Take(starts.Length)
+                .All(slot => slot.Children[0] is GlassResourceProjectRow && slot.IsVisible && slot.Opacity == 1) && samples > 0);
+            CompositionTarget.Rendering -= Sample;
+            if (MotionPreferences.AllowsAnimation) {
+                Native.Check(error is null, error ?? "");
+                Native.Check(starts[4] > starts[2] && starts[8] > starts[6] && starts[0] > 0,
+                    "The browser lost the stagger between dispatcher batches: " + string.Join(",", starts));
+            }
+            Console.WriteLine($"Browser frames={samples}, observed batches={batches}, starts={string.Join(",", starts)}");
+
+            var first = (Grid)rows.Children[0];
+            var content = first.Children[0];
+            page.Reload();
+            Wait(() => Native.Get(page, "_readingFavorites") is false);
+            Native.Check(rows.Children[0] == first && first.Children[0] == content,
+                "An unchanged disk snapshot recreated the visible favorite controls.");
+            // Reverse an exit while the original page is still on screen.
+            var current = Native.Get(page, "_displayed")!;
+            Native.Call(page.GetType(), "ChangePage", page, 1);
+            if (MotionPreferences.AllowsAnimation) Native.Check(!rows.IsHitTestVisible, "Expected an in-flight page exit.");
+            Native.Call(page.GetType(), "Present", page, current);
+            Wait(() => rows.IsHitTestVisible && rows.Opacity > .999);
+
+            var local = new GlassResourceEntrance(page.Scroll);
+            var items = Enumerable.Range(0, 1000).Select(_ => new Border { Opacity = .8 }).ToArray();
+            local.Play(items);
+            int animated = items.Count(row => row.Opacity == 0);
+            if (MotionPreferences.AllowsAnimation)
+                Native.Check(animated > 4 && animated < 24, $"Unexpected compact list animation count: {animated}.");
+            page.Scroll.ScrollToBottom();
+            window.UpdateLayout();
+            Wait(() => page.Scroll.VerticalOffset > 0);
+            Native.Check(items.All(row => row.Opacity == .8 && row.RenderTransform.Value.IsIdentity),
+                "Scrolling did not restore all active compact rows.");
+            MotionPreferences.Suppressed = true;
+            local.Play(items);
+            Native.Check(items.All(row => row.Opacity == .8), "Reduced motion hid rows.");
+            Console.WriteLine($"PASS ordered browser entrance, {animated}/1000 compact rows animated, scroll cancellation and reduced motion.");
+        } finally {
+            CompositionTarget.Rendering -= Sample;
+            MotionPreferences.Suppressed = suppressed;
+            Native.Cache(LauncherResourceBrowser.PageSizeSetting, pageSize);
+            page.Leave();
+            window.Close();
+        }
+    }
+
     private static bool HasStatistics(GlassResourceProjectRow row) {
         var content = row.Children.OfType<Button>().Select(button => button.Content).OfType<Grid>().Single();
         var labels = content.Children.OfType<StackPanel>().Single(panel => Grid.GetColumn(panel) == 1);

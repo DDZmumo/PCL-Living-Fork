@@ -345,6 +345,10 @@ public sealed partial class ModDependencyOnlinePipeline<TContext,TMod,TDependenc
         }
         public static void MapRelations(TReport Report)
         {
+            var bridged = Report.Mods.Where(mod => mod.Enabled && mod.ViaConnector && !mod.IsNested)
+                .Select(mod => mod.RootPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var nativeFml = Report.Mods.Where(mod => !mod.IsNested && mod.Format is ("Forge" or "NeoForge"))
+                .Select(mod => mod.RootPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
             foreach (var File in Report.OnlineFiles)
             {
                 File.Status = File.Matches.Count > 0 ? "已按内容精确匹配到下载源版本。" : "未找到精确匹配；候选项目需要手动核对。";
@@ -359,6 +363,9 @@ public sealed partial class ModDependencyOnlinePipeline<TContext,TMod,TDependenc
                         {
                             foreach (var Provider in Report.OnlineFiles.Where(Item => Item.Matches.Any(Project => Project.IsExact && (Project.Platform ?? "") == (Requirement.Platform ?? "") && (Project.ProjectId ?? "") == (Requirement.ProjectId ?? ""))))
                             {
+                                // A project may publish both Fabric and Forge builds under one ID.
+                                // Keep bridge aliases on the runtime path, never as an exact Fabric file.
+                                if (bridged.Contains(File.FullPath) && nativeFml.Contains(Provider.FullPath)) continue;
                                 Requirement.ProjectPaths.Add(Provider.FullPath);
                                 if (!string.IsNullOrEmpty(Requirement.VersionId) && !Provider.Matches.Any(Project => Project.IsExact && (Project.Platform ?? "") == (Requirement.Platform ?? "") && (Project.ProjectId ?? "") == (Requirement.ProjectId ?? "") && (Project.VersionId ?? "") == (Requirement.VersionId ?? "")))
                                     continue;
@@ -369,7 +376,11 @@ public sealed partial class ModDependencyOnlinePipeline<TContext,TMod,TDependenc
                         }
                         var runtime = ModDependencyInspection<TContext,TMod,TDependency,TEdge,TIssue,TImpact,TReport,TOnlineProject,TOnlineDependency,TOnlineFile>.RuntimeProvidersForPlatformDependency(Report, File.FullPath, Requirement);
                         bool loaderSatisfied = Requirement.Kind == "required" && runtime.Count > 0;
-                        if (loaderSatisfied && Requirement.MatchedPaths.Count == 0) {
+                        if (bridged.Contains(File.FullPath) && loaderSatisfied && Requirement.MatchedPaths.Count == 0) {
+                            Requirement.Status = "通过信雅互联匹配本地声明：" + string.Join("、", runtime.Select(item => item.Name).Distinct()) +
+                                (string.IsNullOrEmpty(Requirement.VersionId) ? "。跨加载器兼容性需在游戏中确认。" : "。平台指定版本仍需核对。");
+                        }
+                        else if (loaderSatisfied && Requirement.MatchedPaths.Count == 0) {
                             Requirement.Status = "本地加载器声明已满足：" + string.Join("、", runtime.Select(item=>item.RootPath).Distinct(StringComparer.OrdinalIgnoreCase).Select(Path.GetFileName)) + "；平台指定文件仅作参考。";
                         }
                         else if (Requirement.EnabledPaths.Count > 0)

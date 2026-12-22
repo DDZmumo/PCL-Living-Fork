@@ -13,6 +13,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using PCLLF.Wpf.Motion;
+using PCLLF.Wpf.Glass;
 using Path = System.Windows.Shapes.Path;
 
 namespace PCL;
@@ -29,6 +30,7 @@ internal sealed class GlassTideProgress : Grid
 {
     private readonly Path _water = new() { IsHitTestVisible = false, Opacity = .2 };
     private readonly StreamGeometry _waterGeometry = new();
+    private readonly RectangleGeometry _waterPlane = new();
     private readonly Point[] _waterPoints = new Point[34];
     private readonly TextBlock _percent = new() { FontSize = 46, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center };
     private readonly TextBlock _caption = new() { FontSize = 13, HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxHeight = 40, Margin = new Thickness(16, 6, 16, 0) };
@@ -124,7 +126,7 @@ internal sealed class GlassTideProgress : Grid
         SizeChanged += (_, _) => { Clip = new RectangleGeometry(new Rect(RenderSize), _radius, _radius); Draw(); };
         _level = new SpringMotion(this, 0, _ => { if (!_rendering) Draw(); }, new SpringParameters(.9, 1)) { MaxFrameSeconds = 1 / 30d };
         _presence = new SpringMotion(this, 0, ApplyPresence, new SpringParameters(.35, 1));
-        Loaded += (_, _) => UpdateRendering();
+        Loaded += (_, _) => { UpdateRendering(); Draw(); };
         WindowActivity.Watch(this, sleeping => {
             _sleeping = sleeping;
             if (sleeping) _steps?.Stop();
@@ -132,7 +134,7 @@ internal sealed class GlassTideProgress : Grid
             UpdateRendering();
         });
         IsVisibleChanged += (_, _) => UpdateRendering();
-        Unloaded += (_, _) => { SetRendering(false); _steps?.Stop(); };
+        Unloaded += (_, _) => { SetRendering(false); _steps?.Stop(); ReleaseWaterPlane(); };
     }
 
     /// <summary>Shows or hides the progress; <paramref name="progress"/> is 0–1, or null while it is not known yet.</summary>
@@ -144,9 +146,10 @@ internal sealed class GlassTideProgress : Grid
         {
             double value = progress is double amount && double.IsFinite(amount) ? Math.Clamp(amount, 0, 1) : 0;
             if (!BackgroundOnly) UpdateFigure(value, caption);
-            if (Math.Abs(value - _target) > .001)
+            if (Math.Abs(value - _target) > .001 || (value == 1) != (_target == 1))
             {
                 _target = value;
+                if (_target < 1 && !_rendering) UpdateRendering();
                 if (Stepped) StartSteps(); else _level.Retarget(Math.Max(.04, value), snap);
             }
             Visibility = Visibility.Visible;
@@ -238,7 +241,7 @@ internal sealed class GlassTideProgress : Grid
         double p = Math.Clamp(value, 0, 1);
         Opacity = p;
         if (Covers is not null) Covers.Opacity = 1 - p;
-        if (p <= .01 && !_active) { Visibility = Visibility.Hidden; _target = -1; _level.Snap(0); _steps?.Stop(); _figureShown = -1; }
+        if (p <= .01 && !_active) { Visibility = Visibility.Hidden; ReleaseWaterPlane(); _target = -1; _level.Snap(0); _steps?.Stop(); _figureShown = -1; }
         UpdateRendering();
     }
 
@@ -247,14 +250,21 @@ internal sealed class GlassTideProgress : Grid
         UpdateRendering();
     }
 
-    private void UpdateRendering() => SetRendering(!_suspended && !_sleeping && IsLoaded && IsVisible && Opacity > .01 && MotionPreferences.AllowsAnimation);
+    private bool Full => _target == 1 && _level.Value >= 1;
+    private void UpdateRendering() => SetRendering(!_suspended && !_sleeping && IsLoaded && IsVisible &&
+        Opacity > .01 && MotionPreferences.AllowsAnimation && !Full);
 
     private void SetRendering(bool rendering)
     {
         if (rendering == _rendering) return;
         _rendering = rendering;
         _lastFrame = null;
-        if (rendering) CompositionTarget.Rendering += OnFrame; else CompositionTarget.Rendering -= OnFrame;
+        if (rendering) CompositionTarget.Rendering += OnFrame;
+        else
+        {
+            CompositionTarget.Rendering -= OnFrame;
+            if (IsVisible && _water.Effect != null && !Full) Draw();
+        }
     }
 
     private void OnFrame(object? sender, EventArgs args)
@@ -266,6 +276,12 @@ internal sealed class GlassTideProgress : Grid
         Draw();
     }
 
+    private void ReleaseWaterPlane()
+    {
+        UiEffects.ReleaseTide(_water);
+        if (ReferenceEquals(_water.Data, _waterPlane)) _water.Data = _waterGeometry;
+    }
+
     // Water surface: two gentle sine swells across the card; its level follows the progress spring.
     private void Draw()
     {
@@ -274,6 +290,22 @@ internal sealed class GlassTideProgress : Grid
         // The swells reach 9 px either side of the level: at 100 % the whole surface clears the top edge.
         const double swell = 10;
         double level = (height + swell) * (1 - Math.Clamp(_level.Value, 0, 1)) - swell;
+        // At 100% the highest possible trough is above the top. Stop the
+        // wave clock and draw a plain fill until a new progress target arrives.
+        if (Full) {
+            SetRendering(false);
+            UiEffects.ReleaseTide(_water);
+        }
+        if (Full || (!Stepped && !_sleeping && !_suspended && UiEffects.UpdateTide(_water, height, level, _phase)))
+        {
+            // The path's bounds stay fixed throughout the animation. Only shader
+            // constants change, so the progress overlay need not remeasure the card.
+            var bounds = new Rect(0, 0, width, height);
+            if (_waterPlane.Rect != bounds) _waterPlane.Rect = bounds;
+            if (!ReferenceEquals(_water.Data, _waterPlane)) _water.Data = _waterPlane;
+            return;
+        }
+        ReleaseWaterPlane();
         for (int i = 0; i <= 32; i++)
         {
             double t = i / 32d;

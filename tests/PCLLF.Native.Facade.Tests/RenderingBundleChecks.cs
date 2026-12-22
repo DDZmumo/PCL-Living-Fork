@@ -31,7 +31,8 @@ internal static class RenderingBundleChecks {
                 resource.CopyTo(copy);
                 expected.Add(name, copy.ToArray());
             }
-            Native.Check(expected.Count == 6 && expected.ContainsKey(Prefix + "RailReveal.ps"), "Run the prototype check with the shader-enabled test fixture.");
+            Native.Check(expected.Count == 10 && expected.ContainsKey(Prefix + "ClassicWater.ps") && expected.ContainsKey(Prefix + "Tide.ps") && expected.ContainsKey(Prefix + "RailReveal.ps") &&
+                expected.ContainsKey(Prefix + "MotionFade.ps") && expected.ContainsKey(Prefix + "BubbleDissolve.ps"), "Run the prototype check with the shader-enabled test fixture.");
             using var runtime = core.GetManifestResourceStream(Runtime) ?? throw new InvalidDataException("Missing Dev component.");
             using var image = new MemoryStream();
             runtime.CopyTo(image);

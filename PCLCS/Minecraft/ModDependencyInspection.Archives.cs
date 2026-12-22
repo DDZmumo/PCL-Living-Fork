@@ -209,66 +209,46 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
             Report.Notices = Report.Notices.Distinct().ToList();
         }
 
-        private class LoaderWarningMark
-        {
-            public global::System.Int64 Length;
-            public global::System.Int64 LastWrite;
-            public global::System.String Message;
+        private sealed record LoaderMark(long Length, long LastWrite, string Warning, bool ViaConnector);
+        private sealed class LoaderWarningSnapshot {
+            public string ContextKey;
+            public Dictionary<string, LoaderMark> Files = new(StringComparer.OrdinalIgnoreCase);
         }
-        private class LoaderWarningSnapshot
-        {
-            public global::System.String ContextKey;
-            public global::System.Collections.Generic.Dictionary<global::System.String, LoaderWarningMark> Files = new global::System.Collections.Generic.Dictionary<global::System.String, LoaderWarningMark>(global::System.StringComparer.OrdinalIgnoreCase);
-        }
-        private static readonly global::System.Collections.Concurrent.ConcurrentDictionary<global::System.String, LoaderWarningSnapshot> LoaderWarnings = new global::System.Collections.Concurrent.ConcurrentDictionary<global::System.String, LoaderWarningSnapshot>(global::System.StringComparer.OrdinalIgnoreCase);
-        private static global::System.String LoaderContextKey(TContext Context)
-        {
-            return ((((Context.LoaderKnown + "|") + Context.MinecraftVersion) + "|") + global::System.String.Join(";", Context.LoaderVersions.OrderBy(Pair => Pair.Key).Select(Pair => ((Pair.Key + "=") + Pair.Value))));
-        }
-        private static void RememberLoaderWarnings(global::System.String Folder, TReport Report)
-        {
-            var Snapshot = new LoaderWarningSnapshot() { ContextKey = LoaderContextKey(Report.Context) };
-            foreach (var Issue in Report.Issues.Where(Value => (Value.KindValue == ModDependencyIssueKind.LoaderMismatch)))
-            {
-                try
-                {
-                    var Info = new global::System.IO.FileInfo(Issue.Owner.RootPath);
-                    if (Info.Exists)
-                        Snapshot.Files[FilePathKey(Info.FullName)] = new LoaderWarningMark()
-                        {
-                            Length = Info.Length,
-                            LastWrite = Info.LastWriteTimeUtc.Ticks,
-                            Message = (("加载器不匹配" + global::Microsoft.VisualBasic.Constants.vbCrLf) + Issue.Message)
-                        };
-                }
-                catch (global::System.Exception ex) when (((ex is global::System.IO.IOException) || (ex is global::System.UnauthorizedAccessException)))
-                {
-                    // A changed or removed file will be checked again on refresh.
-                }
+        private static readonly ConcurrentDictionary<string, LoaderWarningSnapshot> LoaderWarnings = new(StringComparer.OrdinalIgnoreCase);
+        private static string LoaderContextKey(TContext context) =>
+            context.LoaderKnown + "|" + context.MinecraftVersion + "|" + context.Side + "|" +
+            string.Join(";", context.LoaderVersions.OrderBy(pair => pair.Key).Select(pair => pair.Key + "=" + pair.Value));
+
+        private static void RememberLoaderWarnings(string folder, TReport report) {
+            var snapshot = new LoaderWarningSnapshot { ContextKey = LoaderContextKey(report.Context) };
+            void Remember(string path, string warning, bool viaConnector) {
+                try {
+                    var file = new FileInfo(path);
+                    if (file.Exists) snapshot.Files[FilePathKey(file.FullName)] =
+                        new LoaderMark(file.Length, file.LastWriteTimeUtc.Ticks, warning, viaConnector);
+                } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             }
-            if (((LoaderWarnings.Count) > (32)))
-                LoaderWarnings.Clear();
-            LoaderWarnings[FilePathKey(Folder).TrimEnd(global::System.IO.Path.DirectorySeparatorChar, global::System.IO.Path.AltDirectorySeparatorChar)] = Snapshot;
+            foreach (var mod in report.Mods.Where(mod => mod.Enabled && mod.ViaConnector && !mod.IsNested))
+                Remember(mod.RootPath, "", true);
+            foreach (var issue in report.Issues.Where(issue => issue.KindValue == ModDependencyIssueKind.LoaderMismatch))
+                Remember(issue.Owner.RootPath, "加载器不匹配\r\n" + issue.Message, false);
+            if (LoaderWarnings.Count > 32) LoaderWarnings.Clear();
+            LoaderWarnings[FilePathKey(folder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)] = snapshot;
         }
-        public static global::System.String LoaderWarningFor(global::System.String Folder, global::System.String FullPath, TContext Context)
-        {
-            if (Context is null)
-                return "";
-            LoaderWarningSnapshot Snapshot = (LoaderWarningSnapshot)null;
-            LoaderWarningMark Mark = (LoaderWarningMark)null;
-            if ((((!(LoaderWarnings.TryGetValue(FilePathKey(Folder).TrimEnd(global::System.IO.Path.DirectorySeparatorChar, global::System.IO.Path.AltDirectorySeparatorChar), out Snapshot))) || ((Snapshot.ContextKey ?? "") != (LoaderContextKey(Context) ?? ""))) || (!(Snapshot.Files.TryGetValue(FilePathKey(FullPath), out Mark)))))
-                return "";
-            try
-            {
-                var Info = new global::System.IO.FileInfo(FullPath);
-                if (((((Info.Exists) && ((global::System.Int32)(((Info.Attributes & global::System.IO.FileAttributes.ReparsePoint))) == (0))) && ((Info.Length) == (Mark.Length))) && ((Info.LastWriteTimeUtc.Ticks) == (Mark.LastWrite))))
-                    return Mark.Message;
-            }
-            catch (global::System.Exception ex) when (((ex is global::System.IO.IOException) || (ex is global::System.UnauthorizedAccessException)))
-            {
-                // Never keep a red marker for a file that no longer matches the inspected content.
-            }
-            return "";
+
+        public static string LoaderWarningFor(string folder, string path, TContext context) =>
+            LoaderStatusFor(folder, path, context).Warning;
+
+        public static (string Warning, bool ViaConnector) LoaderStatusFor(string folder, string path, TContext context) {
+            if (context == null || !LoaderWarnings.TryGetValue(FilePathKey(folder).TrimEnd(Path.DirectorySeparatorChar,
+                Path.AltDirectorySeparatorChar), out var snapshot) || snapshot.ContextKey != LoaderContextKey(context) ||
+                !snapshot.Files.TryGetValue(FilePathKey(path), out var mark)) return ("", false);
+            try {
+                var file = new FileInfo(path);
+                if (file.Exists && (file.Attributes & FileAttributes.ReparsePoint) == 0 && file.Length == mark.Length &&
+                    file.LastWriteTimeUtc.Ticks == mark.LastWrite) return (mark.Warning, mark.ViaConnector);
+            } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            return ("", false);
         }
 
         private class ReadBudget
@@ -337,8 +317,13 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
                 Choices.Add("META-INF/neoforge.mods.toml");
             if (((Loaders.ContainsKey("forge")) || (Loaders.ContainsKey("neoforge"))))
                 Choices.Add("META-INF/mods.toml");
+            // A dual Quilt/Fabric archive still supplies Fabric metadata to Connector.
+            // Keep native FML descriptors first, including for unmodified Forge installs.
+            if (UsesModernFml(Report.Context)) Choices.Add("fabric.mod.json");
             Choices.AddRange(new[] { "quilt.mod.json", "fabric.mod.json", "META-INF/neoforge.mods.toml", "META-INF/mods.toml", "mcmod.info", "litemod.json" });
             var Metadata = Choices.Distinct(global::System.StringComparer.Ordinal).Select(Name => Archive.GetEntry(Name)).FirstOrDefault(Entry => Entry is not null);
+            if (!Nested && Metadata == null && ReadConnectorService(Archive, RootPath, Enabled, Report, Budget, Token))
+                return;
             // Forge can discover a top-level ModLauncher service before it reads mod metadata.
             // A foreign descriptor does not describe that service's runtime dependencies or mod IDs.
             if (!Nested && IsModLauncherJar(RootPath) &&
@@ -503,6 +488,9 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
             {
                 if (fmlJarJar || fromFmlJarJar) Item.JarJarArchive = NestedPath;
                 Item.IncompatibleLoader = !(LoaderAccepts(Metadata.FullName, Report.Context, DeclaredPlatform));
+                if (!Nested && fmlJarJar && Item.Id is ("connector" or "connectormod") &&
+                    ConnectorHeaders(Archive, Report.Context) is { } connector)
+                    MarkConnector(Item, connector);
                 var NeoGeneration = NeoModernMetadata(Report.Context);
                 if (((((Item.IncompatibleLoader) && (Loaders.ContainsKey("neoforge"))) && (NeoGeneration.HasValue)) && (new[] { "META-INF/mods.toml", "META-INF/neoforge.mods.toml" }.Contains(Metadata.FullName))))
                 {
@@ -902,6 +890,8 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
                     Incomplete(Report, Path.GetFileName(RootPath) + "：无法确认模组 " + Scalar(Section, "modId") + " 的 FML 版本声明。");
                 var Item = NewMod(new global::Newtonsoft.Json.Linq.JValue(Scalar(Section, "modId")), new global::Newtonsoft.Json.Linq.JValue(Scalar(Section, "displayName")), new global::Newtonsoft.Json.Linq.JValue(Version), RootPath, MetadataPath, (Neo) ? ("NeoForge") : ("Forge"), Enabled, Nested);
                 Item.IconPath = ReadIconPath(new global::Newtonsoft.Json.Linq.JValue(Scalar(Section, "logoFile", Scalar(GlobalSection, "logoFile"))));
+                if (Section.Values.TryGetValue("provides", out var provided) && provided is TomlArray aliases)
+                    Item.ConnectorProvides = aliases.OfType<string>().Where(alias => alias.Length is > 0 and <= 256).Distinct().ToArray();
                 if (!neoRuntime && GlobalSection.Values.TryGetValue("clientSideOnly", out var clientOnly) && clientOnly is true)
                     Item.Side = "client";
                 Items.Add(Item);
@@ -1060,7 +1050,7 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
             }
         }
 
-        private static global::System.String LoaderDisplay(TContext Context)
+        public static global::System.String LoaderDisplay(TContext Context)
         {
             if (Context.LoaderVersions.ContainsKey("quilt_loader"))
                 return "Quilt";

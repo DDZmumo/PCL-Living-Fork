@@ -77,13 +77,21 @@ public partial class ModDependencyGraphController<TContext, TMod, TDependency, T
         TMod? primary = focus.FirstOrDefault(item => !item.IsNested) ?? focus.FirstOrDefault();
         List<TOnlineFile> platformFiles = report.OnlineFiles.Where(item => SameFilePath(item.FullPath, fullPath)).ToList();
         bool hasPlatform = platformFiles.Any(item => item.Matches.Any(match => match.IsExact));
-        bool useLocal = !report.OnlineAttempted || report.OnlineTimedOut || !hasPlatform;
+        bool translated = primary is { Enabled: true, ViaConnector: true };
+        bool connector = primary is { Enabled: true, SinytraConnector: true, ConnectorActive: true };
+        // A platform match describes the original Fabric project, not its host bridge.
+        bool useLocal = translated || connector || !report.OnlineAttempted || report.OnlineTimedOut || !hasPlatform;
+        var translatedFiles = report.Mods.Where(mod => mod.Enabled && mod.ViaConnector && !mod.IsNested)
+            .GroupBy(mod => FilePathKey(mod.RootPath), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
         HashSet<string> exactFiles = new(report.OnlineFiles.Where(item => item.Matches.Any(match => match.IsExact)).Select(item => FilePathKey(item.FullPath)), StringComparer.OrdinalIgnoreCase);
         List<TOnlineDependency> platformRequirements = platformFiles.SelectMany(item => item.Matches).Where(item => item.IsExact)
             .SelectMany(item => item.Dependencies).Where(item => item.Kind == "required").ToList();
-        HashSet<string> platformPaths = new(platformRequirements.SelectMany(item => item.EnabledPaths).Select(FilePathKey), StringComparer.OrdinalIgnoreCase);
+        HashSet<string> platformPaths = translated ? new(StringComparer.OrdinalIgnoreCase) :
+            new(platformRequirements.SelectMany(item => item.EnabledPaths).Select(FilePathKey), StringComparer.OrdinalIgnoreCase);
         var alternatives = ModDependencyInspection<TContext, TMod, TDependency, TEdge, TIssue, TImpact, TReport, TOnlineProject, TOnlineDependency, TOnlineFile>.FabricGraphProviderAlternatives(report);
-        var incoming = report.Edges.Where(edge => useLocal && edge.Requirement.KindValue == ModDependencyKind.Required && !exactFiles.Contains(FilePathKey(edge.Owner.RootPath)))
+        var incoming = report.Edges.Where(edge => edge.Requirement.KindValue == ModDependencyKind.Required &&
+                (edge.Owner.ViaConnector || useLocal && !exactFiles.Contains(FilePathKey(edge.Owner.RootPath))))
             .Select(edge => new { Edge = edge, Relation = FileProviderRelation(report, edge, fullPath, alternatives) })
             .Where(item => item.Relation != ModDependencyFileProviderKind.None)
             .GroupBy(item => FilePathKey(item.Edge.Owner.RootPath), StringComparer.OrdinalIgnoreCase).ToList();
@@ -96,12 +104,31 @@ public partial class ModDependencyGraphController<TContext, TMod, TDependency, T
             .Select(requirement => (Owner: owner, Requirement: requirement))).ToList();
         List<TNode> leftNodes = incoming.Select(group => {
             TMod container = ContainerMod(report, group.First().Edge.Owner);
-            bool possible = !group.Any(item => item.Relation == ModDependencyFileProviderKind.Required);
-            return new TNode { Title = container.Name, Condition = (possible ? "候选 · " : "本地参考 · ") + container.Version,
+            bool possible = !group.Any(item => item.Relation == ModDependencyFileProviderKind.Required &&
+                !(item.Edge.Owner.ViaConnector && primary != null &&
+                    ModDependencyInspection<TContext,TMod,TDependency,TEdge,TIssue,TImpact,TReport,TOnlineProject,TOnlineDependency,TOnlineFile>
+                        .ConnectorFallbackAlias(primary, item.Edge.Requirement.Id)));
+            return new TNode { Title = container.Name, Condition = (possible ? "候选 · " : container.ViaConnector ? "信雅互联 · " : "本地参考 · ") + container.Version,
                 IsCandidate = possible, FileName = container.RootPath, IconPath = container.IconPath,
                 Details = string.Join("\r\n", group.Select(item => item.Edge.Requirement.Display).Distinct()) };
         }).ToList();
+        if (connector) {
+            // Fabric files need the bridge even if their descriptor omits fabricloader.
+            foreach (var mod in translatedFiles.Values) {
+                var source = leftNodes.FirstOrDefault(node => node.FileName != null && SameFilePath(node.FileName, mod.RootPath));
+                if (source == null) {
+                    source = new TNode { Title = mod.Name, FileName = mod.RootPath, IconPath = mod.IconPath };
+                    leftNodes.Add(source);
+                }
+                source.Condition = "Fabric · " + mod.Version;
+                source.Details = "通过信雅互联加载的 Fabric 模组" +
+                    (string.IsNullOrEmpty(source.Details) ? "" : "\r\n" + source.Details);
+                source.IsCandidate = false;
+                source.IsBridgeLink = true;
+            }
+        }
         foreach (TOnlineFile file in report.OnlineFiles.Where(item => item.Enabled && !SameFilePath(item.FullPath, fullPath))) {
+            if (translatedFiles.ContainsKey(FilePathKey(file.FullPath))) continue;
             List<TOnlineDependency> required = file.Matches.Where(item => item.IsExact).SelectMany(item => item.Dependencies)
                 .Where(item => item.Kind == "required" && item.EnabledPaths.Concat(item.ProjectPaths).Any(path => SameFilePath(path, fullPath))).ToList();
             if (required.Count == 0) continue;
@@ -113,6 +140,7 @@ public partial class ModDependencyGraphController<TContext, TMod, TDependency, T
         }
         List<TNode> rightNodes = needed.Select(pair => {
             var (owner, requirement) = pair;
+            if (translated && requirement.Id == "fabricloader") return null;
             TEdge? edge = effectiveEdges[owner].FirstOrDefault(item => ReferenceEquals(item.Requirement, requirement));
             if (edge is not null && (!edge.Evaluated || edge.ConditionBypassed)) return null;
             if (FileSatisfiesDependency(report, fullPath, requirement)) return null;
@@ -127,10 +155,22 @@ public partial class ModDependencyGraphController<TContext, TMod, TDependency, T
             string identity = requirement.Children.Count == 0 ? "mod:" + requirement.Id : requirement.Syntax + ":" + requirement.Display;
             string? condition = RangeText(requirement);
             string? iconFile = null, iconPath = null;
+            bool bridgeAlias = false;
             if (provider is not null && !provider.IsBuiltin && providers.All(item => !item.IsBuiltin && SameFilePath(item.RootPath, provider.RootPath))) {
                 TMod container = ContainerMod(report, provider);
                 title = container.Name; identity = "jar:" + FilePathKey(container.RootPath).ToUpperInvariant(); condition = container.Version;
                 iconFile = container.RootPath; iconPath = container.IconPath;
+                if (translated && !container.ViaConnector && !container.SinytraConnector) {
+                    bridgeAlias = ModDependencyInspection<TContext, TMod, TDependency, TEdge, TIssue, TImpact, TReport, TOnlineProject, TOnlineDependency, TOnlineFile>
+                        .ConnectorFallbackAlias(provider, requirement.Id!);
+                    string route = bridgeAlias ? "别名匹配" : provider.ConnectorProvides?.Contains(requirement.Id) == true
+                        ? "声明提供" : "本地匹配";
+                    condition = $"{container.Format} 版 · {container.Version}\r\n{route} {requirement.Id}";
+                    if (bridgeAlias) {
+                        title = requirement.Id;
+                        condition = $"Fabric 要求 {RangeText(requirement) ?? "任意版本"}\r\n{container.Format} 版别名待确认";
+                    }
+                }
             } else if (provider is not null && !provider.IsBuiltin) {
                 title = string.Join(" / ", providers.Select(item => item.IsBuiltin ? item.Name : ContainerMod(report, item).Name).Distinct(StringComparer.Ordinal));
                 identity = "choice:" + requirement.Syntax + ":" + requirement.Display; condition = "提供方待确认";
@@ -141,27 +181,47 @@ public partial class ModDependencyGraphController<TContext, TMod, TDependency, T
                 if (IsInternalLoaderId(requirement.Id)) condition = "加载器内置支持";
             }
             switch (requirement.Id) { case "fabricloader": title = "Fabric Loader"; break; case "minecraft": title = "Minecraft"; break; case "java": title = "Java"; break; }
+            if (connector && runtimeOwner != "")
+                condition = (runtimeOwner is "forge" or "neoforge" ? "宿主加载器" : "运行环境") + " · " +
+                    (report.Builtins.FirstOrDefault(m => m.Id == runtimeOwner)?.Version ?? RangeText(requirement));
             return new TNode { Identity = identity, Title = title, Condition = condition,
                 CandidateId = runtimeOwner == "" && provider?.IsBuiltin != true && requirement.Children.Count == 0
                     ? requirement.Id : null,
-                Details = "本地声明：" + RequirementDisplay(requirement, report.Context),
-                IsCandidate = identity.StartsWith("choice:", StringComparison.Ordinal), FileName = iconFile, IconPath = iconPath };
+                Details = (translated ? "Fabric 声明：" : "本地声明：") + RequirementDisplay(requirement, report.Context) +
+                    (bridgeAlias ? $"\r\n信雅互联按 ID 别名找到 {provider?.Name} {provider?.Version}（{provider?.Format} 版）。\r\n这不是 Fabric 原版文件，跨加载器兼容性待确认。" : ""),
+                IsCandidate = bridgeAlias || identity.StartsWith("choice:", StringComparison.Ordinal), FileName = iconFile, IconPath = iconPath };
         }).Where(item => item is not null).Select(item => item!).GroupBy(item => item.Identity, StringComparer.Ordinal)
             .Select(group => new TNode { Identity = group.Key, Title = group.First().Title, CandidateId = group.First().CandidateId,
                 Condition = string.Join(" 且 ", group.Select(item => item.Condition).Where(value => !SameText(value, "")).Distinct(StringComparer.Ordinal)),
                 Details = string.Join("\r\n", group.Select(item => item.Details).Distinct(StringComparer.Ordinal)),
                 IsCandidate = group.First().IsCandidate, FileName = group.First().FileName, IconPath = group.First().IconPath }).ToList();
         if (!useLocal) rightNodes.Clear();
+        if (translated) {
+            foreach (var bridge in report.Mods.Where(mod => mod.SinytraConnector && mod.Enabled && mod.ConnectorActive && !mod.IsNested)) {
+                rightNodes.RemoveAll(node => node.FileName != null && SameFilePath(node.FileName, bridge.RootPath));
+                rightNodes.Insert(0, new TNode {
+                    Identity = "jar:" + FilePathKey(bridge.RootPath).ToUpperInvariant(), Title = "信雅互联 (Connector)",
+                    Condition = "跨加载器支持" + (string.IsNullOrEmpty(bridge.ConnectorLoaderVersion) ? "" : " · Fabric Loader " + bridge.ConnectorLoaderVersion),
+                    Details = $"通过 {bridge.Name} {bridge.Version} 加载 Fabric 模组。" +
+                        string.Join("", needed.Where(pair => pair.Requirement.Id == "fabricloader").Select(pair => "\r\n本地声明：" + pair.Requirement.Display)),
+                    FileName = bridge.RootPath, IconPath = bridge.IconPath, IsBridgeLink = true
+                });
+            }
+        }
         var interchangeable = alternatives.Values.SelectMany(providers => providers).ToHashSet();
         List<TNode> embeddedNodes = ModDependencyInspection<TContext, TMod, TDependency, TEdge, TIssue, TImpact, TReport, TOnlineProject, TOnlineDependency, TOnlineFile>.EmbeddedModsForDisplay(report, fullPath)
             .Where(item => !interchangeable.Contains(item)).Select(item => new TNode {
             Identity = "nested:" + item.Key, Title = item.Name, Condition = item.Version, IsEmbedded = true, CandidateId = item.Id,
+            FileName = item.RootPath, IconPath = ModDependencyIconFiles.NestedIcon(item.MetadataPath, item.IconPath),
             Details = "随 " + (primary?.Name ?? IOPath.GetFileName(fullPath)) + " 内嵌提供。版本是否兼容仍按各模组的依赖声明检查。" }).ToList();
         foreach (TOnlineDependency requirement in platformRequirements) {
+            // Keep platform-only suggestions in the text report. A shared project ID
+            // cannot prove a Forge file implements the requested Fabric API.
+            if (translated && string.IsNullOrEmpty(requirement.VersionId) && requirement.MatchedPaths.Count == 0) continue;
             TMod? local = report.Mods.FirstOrDefault(item => !item.IsNested && requirement.EnabledPaths.Any(path => SameFilePath(path, item.RootPath)));
             local ??= report.Mods.FirstOrDefault(item => !item.IsNested && requirement.MatchedPaths.Any(path => SameFilePath(path, item.RootPath)));
             local ??= report.Mods.FirstOrDefault(item => !item.IsNested && requirement.ProjectPaths.Any(path => SameFilePath(path, item.RootPath)));
-            bool versionReview = requirement.ProjectPaths.Count > 0 && requirement.MatchedPaths.Count == 0 && !string.IsNullOrEmpty(requirement.VersionId);
+            bool versionReview = (translated || requirement.ProjectPaths.Count > 0) && requirement.MatchedPaths.Count == 0 && !string.IsNullOrEmpty(requirement.VersionId);
             List<TMod> providers = ModDependencyInspection<TContext, TMod, TDependency, TEdge, TIssue, TImpact, TReport, TOnlineProject, TOnlineDependency, TOnlineFile>.RuntimeProvidersForPlatformDependency(report, fullPath, requirement);
             if (providers.Count > 0 && providers.All(item=>!item.IsNested && SameFilePath(item.RootPath,providers[0].RootPath))) local=providers[0];
             List<TMod> nested = providers.Where(item => item.IsNested).ToList();

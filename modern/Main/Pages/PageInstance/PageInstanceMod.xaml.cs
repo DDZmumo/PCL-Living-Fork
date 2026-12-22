@@ -8,6 +8,8 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using Microsoft.VisualBasic.CompilerServices;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using MeloongCore;
 using Newtonsoft.Json.Linq;
 using PCLCS;
@@ -22,6 +24,8 @@ namespace PCL
         public List<string> SelectedMods;
         public static List<string> UpdatingInstanceModFolders = new List<string>();
         private readonly NativePage Native;
+        private readonly GlassResourceEntrance _entrance;
+        private int _visiblePage;
         internal const string PageSizeSetting = "ToolLocalModPageSize";
         private ScrollViewer _rowsScroll;
         private FormMain _keyOwner;
@@ -62,7 +66,13 @@ namespace PCL
             int savedPageSize = Settings.Get<int>(PageSizeSetting);
             if (LauncherResourceBrowser.PageSizes.Contains(savedPageSize)) Native.ResizePage(savedPageSize);
             pager.SelectSize(Native.PageSize);
-            Native.PageChanged += (page, total) => pager.UpdateNavigation(page - 1, page > 1, page < total, total > 1);
+            _entrance = new GlassResourceEntrance(RowsScroll);
+            Native.PageChanged += (page, total) => {
+                pager.UpdateNavigation(page - 1, page > 1, page < total, total > 1);
+                if (!RowsScroll.IsLoaded || PanList.Items.Count == 0 || _visiblePage == page) return;
+                _visiblePage = page;
+                if (!_returningFromDetails) _entrance.Play(PanList.Items);
+            };
             CardSelect.SetBackdropSource(PanAllBack);
             BtnSelectUpdate = CardSelect.AddCommand(new Button { Content = LauncherText.Get("更新"), Name = "BtnSelectUpdate" }, GlassSelectionDock.UpdateIcon);
             BtnSelectEnable = CardSelect.AddCommand(new Button { Content = LauncherText.Get("启用"), Name = "BtnSelectEnable" }, GlassSelectionDock.EnableIcon);
@@ -181,6 +191,30 @@ namespace PCL
         }
 
         internal void ApplyLoaderWarnings() => Native.ApplyLoaderWarnings();
+        private CancellationTokenSource _warningRefresh;
+
+        internal async void QueueLoaderWarnings()
+        {
+            _warningRefresh?.Cancel();
+            if (!IsLoaded || LauncherInstanceContext.Instance is not { } instance) return;
+            using var refresh = new CancellationTokenSource();
+            _warningRefresh = refresh;
+            try {
+                // One local check per settled inventory, never one archive scan per visible row.
+                await Task.Delay(300, refresh.Token);
+                if (!IsLoaded || !ReferenceEquals(LauncherInstanceContext.Instance, instance)) return;
+                string folder = System.IO.Path.Combine(instance.PathIndie, "mods");
+                var context = ModDependencyInspector.ContextForInstance(instance);
+                await Task.Run(() => ModDependencyInspector.InspectForImpact(folder, context, refresh.Token), refresh.Token);
+                if (!refresh.IsCancellationRequested && IsLoaded && ReferenceEquals(LauncherInstanceContext.Instance, instance))
+                    Native.ApplyLoaderWarnings();
+            } catch (OperationCanceledException) when (refresh.IsCancellationRequested) {
+            } catch (Exception error) {
+                Logger.Warn(error, "后台检查模组加载器匹配失败");
+            } finally {
+                if (ReferenceEquals(_warningRefresh, refresh)) _warningRefresh = null;
+            }
+        }
         private void RebuildDependencyIndex() => Native.RebuildDependencyIndex();
         private ResourcePageFilter[] ReadFilterViews()
         {
@@ -353,6 +387,9 @@ namespace PCL
 
         private void LeavePage()
         {
+            _warningRefresh?.Cancel();
+            _entrance.Stop();
+            _visiblePage = 0;
             _returningFromDetails = false;
             LocalResourceLoaders.LocalResourceLoader.OnStateChangedUi -= LoaderStateChanged;
             if (_keyOwner is { } window) window.KeyDown -= FrmMain_KeyDown;
@@ -399,6 +436,7 @@ namespace PCL
                 double offset = sameFolder ? _rowsScroll?.VerticalOffset ?? 0 : 0;
                 if (sameFolder) Native.RefreshFromOutput();
                 else Native.LoadUI();
+                QueueLoaderWarnings();
                 if (offset > 0 && !_returningFromDetails) _rowsScroll?.ScrollToVerticalOffset(offset);
             } else Native.RefreshUI();
             RefreshUpdateBanner();

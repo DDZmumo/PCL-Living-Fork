@@ -42,16 +42,44 @@ public static class StaggeredEntrance {
         int index = 0;
         foreach (UIElement item in items) {
             if (item.Visibility != Visibility.Visible) continue;
-            if (ByElement.TryGetValue(item, out Entry? previous)) { previous.Restore(); Active.Remove(previous); }
             // Long lists only stagger the first screenful; later items enter with the last step.
-            var entry = new Entry(item, Step.TotalSeconds * Math.Min(index, MaxSteps));
-            Active.Add(entry); ByElement[item] = entry;
+            Start(item, Step.TotalSeconds * Math.Min(index, MaxSteps), null);
             index++;
         }
-        if (Active.Count > 0 && double.IsNaN(_last)) {
+    }
+
+    /// <summary>One ordered reveal across multiple dispatcher batches. Append in visual order.</summary>
+    public sealed class RowSequence {
+        private readonly List<Entry> _rows = new();
+
+        public void Append(UIElement item, int screenRows) {
+            if (!MotionPreferences.AllowsAnimation || item.Visibility != Visibility.Visible) return;
+            // Use the actual frame clock, including its stall clamp. A late batch never has to
+            // wait for earlier rows that have already appeared, and cannot overtake pending rows.
+            double gap = Math.Min(.026, .30 / Math.Max(1, screenRows - 1));
+            double delay = _rows.Count == 0 ? 0 : Math.Max(0, _rows[^1].RemainingDelay + gap);
+            _rows.Add(Start(item, delay, this));
+        }
+
+        public void Stop() {
+            while (_rows.Count > 0) Cancel(_rows[^1]);
+        }
+
+        internal void Forget(UIElement item) {
+            for (int i = _rows.Count - 1; i >= 0; i--)
+                if (_rows[i].Element == item) { _rows.RemoveAt(i); return; }
+        }
+    }
+
+    private static Entry Start(UIElement item, double delay, RowSequence? sequence) {
+        if (ByElement.TryGetValue(item, out Entry? previous)) { previous.Restore(); Active.Remove(previous); }
+        var entry = new Entry(item, delay, sequence);
+        Active.Add(entry); ByElement[item] = entry;
+        if (double.IsNaN(_last)) {
             _last = double.NegativeInfinity; // first rendered frame sets the time origin
             CompositionTarget.Rendering += OnFrame;
         }
+        return entry;
     }
 
     /// <summary>The first panel under <paramref name="root"/> that lays out several visible items (cards, rows).</summary>
@@ -99,26 +127,42 @@ public static class StaggeredEntrance {
         private readonly double _targetOpacity;
         private readonly Transform _transform;
         private readonly Point _origin;
-        private readonly TransformGroup _group = new();
-        private readonly ScaleTransform _scale = new(StartScale, StartScale);
-        private readonly TranslateTransform _rise = new(0, Rise);
+        private readonly Transform _motion;
+        private readonly ScaleTransform? _scale;
+        private readonly TranslateTransform _rise;
+        private readonly double _distance, _duration;
         private readonly double _delay;
         private double _elapsed;
         private bool _done;
         internal UIElement Element { get; }
+        internal RowSequence? Sequence { get; }
+        internal double RemainingDelay => _delay - _elapsed;
 
-        internal Entry(UIElement element, double delay) {
+        internal Entry(UIElement element, double delay, RowSequence? sequence) {
             Element = element;
+            Sequence = sequence;
             _delay = delay;
+            _duration = sequence is null ? Duration.TotalSeconds : .24;
+            _distance = sequence is null ? Rise : 8;
+            _rise = new TranslateTransform(0, _distance);
             _localOpacity = element.ReadLocalValue(UIElement.OpacityProperty);
             _targetOpacity = element.Opacity; // disabled or dimmed items keep their own resting opacity
             _transform = element.RenderTransform;
             _origin = element.RenderTransformOrigin;
-            if (_transform is not null && !_transform.Value.IsIdentity) _group.Children.Add(_transform);
-            _group.Children.Add(_scale);
-            _group.Children.Add(_rise);
-            element.RenderTransformOrigin = new Point(.5, .5);
-            element.RenderTransform = _group;
+            // Text-heavy rows only translate. Scaling each row blurs glyphs and shifts the columns.
+            if (sequence is not null && _transform?.Value.IsIdentity != false) _motion = _rise;
+            else {
+                var group = new TransformGroup();
+                if (_transform?.Value.IsIdentity == false) group.Children.Add(_transform);
+                if (sequence is null) {
+                    _scale = new ScaleTransform(StartScale, StartScale);
+                    group.Children.Add(_scale);
+                    element.RenderTransformOrigin = new Point(.5, .5);
+                }
+                group.Children.Add(_rise);
+                _motion = group;
+            }
+            element.RenderTransform = _motion;
             element.Opacity = 0;
             if (element is FrameworkElement framework) framework.Unloaded += OnUnloaded;
         }
@@ -128,13 +172,14 @@ public static class StaggeredEntrance {
         /// <returns>False once the item has finished and its original state is restored.</returns>
         internal bool Advance(double step) {
             if (_done) return false;
-            if (!ReferenceEquals(Element.RenderTransform, _group)) { Restore(); return false; }
+            if (!ReferenceEquals(Element.RenderTransform, _motion)) { Restore(); return false; }
             _elapsed += step;
-            double t = Math.Clamp((_elapsed - _delay) / Duration.TotalSeconds, 0, 1);
-            double eased = 1 - Math.Pow(1 - t, 3);
+            if (_elapsed <= _delay) return true;
+            double t = Math.Min((_elapsed - _delay) / _duration, 1);
+            double eased = 1 - (1 - t) * (1 - t) * (1 - t);
             Element.Opacity = _targetOpacity * eased;
-            _scale.ScaleX = _scale.ScaleY = StartScale + (1 - StartScale) * eased;
-            _rise.Y = Rise * (1 - eased);
+            if (_scale is not null) _scale.ScaleX = _scale.ScaleY = StartScale + (1 - StartScale) * eased;
+            _rise.Y = _distance * (1 - eased);
             if (t < 1) return true;
             Restore();
             return false;
@@ -143,14 +188,15 @@ public static class StaggeredEntrance {
         internal void Restore() {
             if (_done) return;
             _done = true;
+            Sequence?.Forget(Element);
             if (Element is FrameworkElement framework) framework.Unloaded -= OnUnloaded;
             if (_localOpacity == DependencyProperty.UnsetValue) Element.ClearValue(UIElement.OpacityProperty);
             else if (_localOpacity is System.Windows.Data.BindingExpressionBase binding)
                 System.Windows.Data.BindingOperations.SetBinding(Element, UIElement.OpacityProperty, binding.ParentBindingBase);
             else Element.SetValue(UIElement.OpacityProperty, _localOpacity);
-            if (!ReferenceEquals(Element.RenderTransform, _group)) return;
+            if (!ReferenceEquals(Element.RenderTransform, _motion)) return;
             Element.RenderTransform = _transform;
-            Element.RenderTransformOrigin = _origin;
+            if (_scale is not null) Element.RenderTransformOrigin = _origin;
         }
     }
 }

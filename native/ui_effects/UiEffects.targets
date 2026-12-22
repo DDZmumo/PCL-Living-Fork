@@ -14,6 +14,14 @@
                       LogicalName="PCLLF.Shaders.AmbientGlow.ps" />
     <EmbeddedResource Include="$(MSBuildThisFileDirectory)../../artifacts/ui-rendering-local/native/RailReveal.ps"
                       LogicalName="PCLLF.Shaders.RailReveal.ps" />
+    <EmbeddedResource Include="$(MSBuildThisFileDirectory)../../artifacts/ui-rendering-local/native/MotionFade.ps"
+                      LogicalName="PCLLF.Shaders.MotionFade.ps" />
+    <EmbeddedResource Include="$(MSBuildThisFileDirectory)../../artifacts/ui-rendering-local/native/BubbleDissolve.ps"
+                      LogicalName="PCLLF.Shaders.BubbleDissolve.ps" />
+    <EmbeddedResource Include="$(MSBuildThisFileDirectory)../../artifacts/ui-rendering-local/native/Tide.ps"
+                      LogicalName="PCLLF.Shaders.Tide.ps" />
+    <EmbeddedResource Include="$(MSBuildThisFileDirectory)../../artifacts/ui-rendering-local/native/ClassicWater.ps"
+                      LogicalName="PCLLF.Shaders.ClassicWater.ps" />
     <EmbeddedResource Include="$(MSBuildThisFileDirectory)../../artifacts/ui-rendering-local/native/pcllf_composition.dll"
                       LogicalName="PCLLF.Native.pcllf_composition.dll" />
   </ItemGroup>

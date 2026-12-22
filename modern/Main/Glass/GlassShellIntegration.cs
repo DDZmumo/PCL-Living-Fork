@@ -254,6 +254,8 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         View.DragRequested += OnDrag;
         View.RegionsChanged += OnRegionsChanged;
         View.PageContentReleased += OnContentReleased;
+        View.NavDownload.MouseEnter += PrepareResources;
+        View.NavFavorites.MouseEnter += PrepareResources;
         View.WorkspaceSurface.MouseWheel += OnWorkspaceGutterWheel;
         View.SplashFinished += (_, _) => OnStartupInterfaceShown();
         View.FarewellOverlayFade += OnFarewellOverlayFade;
@@ -616,9 +618,12 @@ internal sealed partial class GlassShellIntegration : IDisposable {
 
     private void OnContentReleased(UIElement content) => _owner.QueueIdleCleanup();
 
+    private static void PrepareResources(object sender, MouseEventArgs e) => _ = LauncherShellSession.PrepareResourcePages();
+
     internal void ReleaseDetachedPages() {
         if (_disposed || View.IsTransitioning || _owner.IsMouseCaptureWithin) return;
         _instanceSelection?.ReleaseInactiveRows();
+        foreach (var browser in _downloadBrowsers.Values) browser.ReleaseInactiveRows();
         if (_directPage is not (FormMain.PageType.Other, FormMain.PageSubType.OtherLogs))
             _logs?.ReleaseInactiveCards();
         PruneResourceDetails();
@@ -1704,6 +1709,8 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         View.DragRequested -= OnDrag;
         View.RegionsChanged -= OnRegionsChanged;
         View.PageContentReleased -= OnContentReleased;
+        View.NavDownload.MouseEnter -= PrepareResources;
+        View.NavFavorites.MouseEnter -= PrepareResources;
         View.WorkspaceSurface.MouseWheel -= OnWorkspaceGutterWheel;
         _owner.StateChanged -= OnWindowStateChanged;
         _owner.PreviewMouseDown -= OnInteractiveInput;

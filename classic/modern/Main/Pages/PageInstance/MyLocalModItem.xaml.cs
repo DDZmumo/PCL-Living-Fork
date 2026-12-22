@@ -103,7 +103,14 @@ namespace PCL
         }
 
         internal string LoaderWarning => Controller.LoaderWarning;
-        internal void RefreshLoaderWarning(string Folder, ModDependencyInspector.InspectionContext Context) => Controller.RefreshLoaderWarning(() => ModDependencyInspector.LoaderWarningFor(Folder, Entry.File.FullName, Context));
+        internal void RefreshLoaderWarning(string Folder, ModDependencyInspector.InspectionContext Context)
+        {
+            var (warning, viaConnector, loader) = Entry is { IsEnabled: true }
+                ? ModDependencyInspector.LoaderStatusFor(Folder, Entry.File.FullName, Context) : ("", false, "");
+            Controller.SetLoaderWarning(warning);
+            ConnectorTag.Visibility = viaConnector ? Visibility.Visible : Visibility.Collapsed;
+            ConnectorTag.ToolTip = viaConnector ? LauncherText.Format("Fabric 模组，已通过信雅互联匹配 {0}。实际兼容性需在游戏中确认。", loader) : null;
+        }
         private void SetLoaderWarning(string Message) => Controller.SetLoaderWarning(Message);
         internal void BindRestorePoint(JObject Value)
         {

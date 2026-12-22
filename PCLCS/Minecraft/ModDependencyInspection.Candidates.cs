@@ -24,7 +24,22 @@ public sealed record ModProviderCandidate(string ModId, string Name, string? Ver
     string FileName, string MetadataPath, bool IsNested, string? ParentId, bool Enabled,
     ModCandidateStatus Status, ModCandidateReason Cause, string Reason);
 
-public sealed record ModCandidateGroup(string Id, IReadOnlyList<string> Requirements, IReadOnlyList<ModProviderCandidate> Candidates);
+public sealed record ModArchiveRequirement(string OwnerId, string OwnerName, string Coordinate, string Range,
+    string? BundledVersion, bool HasCandidate) {
+    public string Declaration => $"{OwnerId} · JarJar {Coordinate} {Range}";
+}
+
+public sealed record ModVersionRequirement(string OwnerId, string OwnerName, ModDependencyKind Kind,
+    string Syntax, string Range, bool Composite, bool Bypassed, bool EnforceWhenPresent,
+    ModDependencyMatchState Match, string Declaration);
+
+public sealed record ModCandidateGroup(string Id, IReadOnlyList<string> Requirements, IReadOnlyList<ModProviderCandidate> Candidates) {
+    // Display metadata only. Keep the existing diagnostics payload and raw declarations.
+    [Newtonsoft.Json.JsonIgnore, System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<ModArchiveRequirement> ArchiveRules { get; init; } = [];
+    [Newtonsoft.Json.JsonIgnore, System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<ModVersionRequirement> VersionRules { get; init; } = [];
+}
 
 public sealed partial class ModDependencyInspection<TContext, TMod, TDependency, TEdge, TIssue, TImpact, TReport, TOnlineProject, TOnlineDependency, TOnlineFile> {
     // Persist only decisions that cannot be reconstructed from the declarations and active edges.
@@ -96,6 +111,11 @@ public sealed partial class ModDependencyInspection<TContext, TMod, TDependency,
         var archives = report.Mods.Where(owner => owner.JarJarDeclarations is { Count: > 0 })
             .SelectMany(owner => owner.JarJarDeclarations!.Select(declaration => (Owner: owner, Declaration: declaration)))
             .ToLookup(item => (item.Owner.RootPath, item.Owner.JarJarArchive + item.Declaration.Path + "!"));
+        // Match the selector's scope. A library without its own mods.toml can still
+        // constrain every provider of the same Maven coordinate.
+        var requests = archives.SelectMany(group => group)
+            .Where(item => item.Owner.Enabled && !item.Owner.IncompatibleLoader && SideApplies(item.Owner.Side, report.Context))
+            .ToLookup(item => (item.Declaration.Group, item.Declaration.Artifact));
         var duplicate = report.Issues.Where(issue => issue.KindValue == ModDependencyIssueKind.DuplicateId && issue.IsError)
             .SelectMany(issue => issue.RelatedMods).ToHashSet();
         var groups = new List<ModCandidateGroup>();
@@ -103,11 +123,20 @@ public sealed partial class ModDependencyInspection<TContext, TMod, TDependency,
             token.ThrowIfCancellationRequested();
             if (focus is not null && !included.Contains(id)) continue;
             var edges = incoming.GetValueOrDefault(id) ?? [];
-            var coordinates = entries.Where(item => item.JarJarArchive.Length > 0)
-                .SelectMany(item => archives[(item.RootPath, item.JarJarArchive)])
-                .Where(item => item.Owner.Enabled && !item.Owner.IncompatibleLoader && SideApplies(item.Owner.Side, report.Context))
-                .Select(item => $"{item.Owner.Id} · JarJar {item.Declaration.Group}:{item.Declaration.Artifact} {item.Declaration.Range}");
-            var requirements = edges.Select(DescribeRule).Concat(coordinates).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+            var paths = entries.Where(item => item.JarJarArchive.Length > 0)
+                .Select(item => (item.RootPath, item.JarJarArchive)).ToHashSet();
+            var archiveRules = paths.SelectMany(key => archives[key])
+                .Select(item => (item.Declaration.Group, item.Declaration.Artifact)).Distinct()
+                .SelectMany(key => requests[key])
+                .Select(item => new ModArchiveRequirement(item.Owner.Id, item.Owner.Name ?? item.Owner.Id,
+                    $"{item.Declaration.Group}:{item.Declaration.Artifact}", item.Declaration.Range,
+                    item.Declaration.Present ? item.Declaration.Version : null,
+                    paths.Contains((item.Owner.RootPath, item.Owner.JarJarArchive + item.Declaration.Path + "!"))))
+                .Distinct().OrderBy(rule => rule.OwnerId, StringComparer.Ordinal).ThenBy(rule => rule.Range, StringComparer.Ordinal).ToArray();
+            var versionRules = edges.Select(edge => VersionRule(edge, id)).Distinct()
+                .OrderBy(rule => rule.Declaration, StringComparer.Ordinal).ToArray();
+            var requirements = versionRules.Select(rule => rule.Declaration).Concat(archiveRules.Select(rule => rule.Declaration))
+                .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
             var candidates = entries.Select(mod => {
                 token.ThrowIfCancellationRequested();
                 var parent = mod.FabricParentKey is { } key ? byKey[key].FirstOrDefault() : null;
@@ -122,7 +151,7 @@ public sealed partial class ModDependencyInspection<TContext, TMod, TDependency,
             }).OrderBy(item => item.Status == ModCandidateStatus.Selected ? 0 : item.Status == ModCandidateStatus.Unknown ? 1 : 2)
                 .ThenBy(item => item.FileName, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(item => item.MetadataPath, StringComparer.Ordinal).ToArray();
-            groups.Add(new(id, requirements, candidates));
+            groups.Add(new(id, requirements, candidates) { ArchiveRules = archiveRules, VersionRules = versionRules });
         }
         return groups.OrderByDescending(group => group.Candidates.Count > 1)
             .ThenByDescending(group => group.Candidates.Any(candidate => candidate.IsNested))
@@ -170,6 +199,10 @@ public sealed partial class ModDependencyInspection<TContext, TMod, TDependency,
     }
 
     private static IEnumerable<string> CandidateIds(TMod mod) {
+        if (mod.ConnectorActive && !mod.SinytraConnector && !mod.IncompatibleLoader && !mod.IsMetadataOnly) {
+            foreach (var id in Identities(mod).Keys) yield return id;
+            yield break;
+        }
         yield return mod.Id;
         foreach (string id in mod.Provides.Keys)
             if (id != mod.Id) yield return id;
@@ -184,6 +217,25 @@ public sealed partial class ModDependencyInspection<TContext, TMod, TDependency,
             foreach (string id in CandidateIds(child, depth + 1)) yield return id;
         if (dependency.Unless is { } unless)
             foreach (string id in CandidateIds(unless, depth + 1)) yield return id;
+    }
+
+    private static ModVersionRequirement VersionRule(TEdge edge, string id) {
+        var dep = edge.Requirement;
+        // A Quilt group or exemption describes the whole edge, not a hard requirement
+        // on every ID that occurs in it. Carry the complete expression in that case.
+        bool composite = dep.Children.Count > 0 || dep.Unless != null || dep.Id != id || dep.IsUnknown;
+        string range = dep.Versions switch {
+            null => "*",
+            Newtonsoft.Json.Linq.JValue { Value: string value } => value,
+            Newtonsoft.Json.Linq.JArray versions when versions.Count > 0 && versions.All(v => v.Type == Newtonsoft.Json.Linq.JTokenType.String)
+                => string.Join(" || ", versions.Select(v => v.ToString())),
+            _ => dep.Versions.ToString(Newtonsoft.Json.Formatting.None)
+        };
+        if (dep.Versions is Newtonsoft.Json.Linq.JObject) composite = true;
+        string declaration = DescribeRule(edge);
+        return new(edge.Owner.Id, string.IsNullOrWhiteSpace(edge.Owner.Name) ? edge.Owner.Id : edge.Owner.Name,
+            dep.KindValue, dep.Syntax, composite ? declaration : range, composite, edge.ConditionBypassed,
+            dep.EnforceWhenPresent, edge.StateValue, declaration);
     }
 
     private static string DescribeRule(TEdge edge) {
@@ -245,7 +297,8 @@ public sealed partial class ModDependencyInspection<TContext, TMod, TDependency,
             return (ModCandidateStatus.Selected, problem.Cause, "当前选用，但" + problem.Message);
         if (mod.JarJarSelected) return (ModCandidateStatus.Selected, ModCandidateReason.SelectedJarJar, "JarJar 选中的内嵌库");
         if (mod.IsNested) return (ModCandidateStatus.Selected, ModCandidateReason.SelectedNested, "当前组合选用的内嵌库");
-        return (ModCandidateStatus.Selected, ModCandidateReason.Active, "当前组合使用的独立文件");
+        return (ModCandidateStatus.Selected, ModCandidateReason.Active, mod.ViaConnector
+            ? "通过信雅互联匹配，实际兼容性需在游戏中确认" : "当前组合使用的独立文件");
     }
 
     private static (ModCandidateReason Cause, string Message)? BlockingRule(TMod mod, List<TEdge> incoming, TContext context) {

@@ -98,6 +98,8 @@ internal static class AccountUiChecks
         Native.Call(workspaceType, "Open", workspace);
         var cards = (List<FrameworkElement>)Native.Get(workspace, "_cards")!;
         var card = cards.Single(item => AutomationProperties.GetName(item) == name);
+        Native.Check(card is PCLLF.Wpf.Glass.GlassSurface { Effect: null, MaterialEffect: System.Windows.Media.Effects.DropShadowEffect { IsFrozen: true } },
+            "An account shadow still covers the live avatar and controls.");
         Native.Check(!ContainsAvatar(card, oldAvatar), "The new Microsoft account card adopted the preceding account's rail avatar while its own skin was loading.");
         Native.Check(ContainsQuestionMark(card), "A current card awaiting its avatar did not show the question mark.");
         var request = new LegacySkinRequest(name, uuid);

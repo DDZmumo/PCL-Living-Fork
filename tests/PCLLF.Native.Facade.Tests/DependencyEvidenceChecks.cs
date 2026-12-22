@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Automation;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using Newtonsoft.Json.Linq;
 using Modern = PCL.ModDependencyInspector;
 using Legacy = classic::PCL.ModDependencyInspector;
@@ -43,6 +44,152 @@ internal static class DependencyEvidenceChecks {
             CheckCounts(new classic::PCL.ModDependencyImpactView(oldItems, action), "classic");
         }
         CandidateViews(root, modernContext, classicContext);
+        ArchiveRequirements(root);
+        VersionNetwork(root);
+        OtherLoaderNetworks(root);
+        if (Environment.GetEnvironmentVariable("PCLLF_TEST_SODIUM") is { Length: > 0 } sodium) {
+            var context = new Modern.InspectionContext { LoaderKnown = true, MinecraftVersion = "1.21.11" };
+            context.LoaderVersions["fabricloader"] = "0.19.3";
+            var inspection = Modern.ScanRaw(Path.GetDirectoryName(sodium)!, context, default, true);
+            ShowNetwork(sodium, inspection, "sodium", "sodium-local", false);
+        }
+        if (Environment.GetEnvironmentVariable("PCLLF_CANDIDATE_PREVIEW_JAR") is { Length: > 0 } sample)
+            PreviewLocalGraph(sample);
+    }
+
+    private static void ArchiveRequirements(string root) {
+        var context = new Modern.InspectionContext { LoaderKnown = true, MinecraftVersion = "1.20.1" };
+        context.LoaderVersions["forge"] = "47.4.29";
+        var report = new Modern.InspectionReport { Context = context };
+        string host = Path.Combine(root, "source.jar");
+        report.Mods.Add(new() { Id = "source", Name = "Source", RootPath = host, Enabled = true,
+            JarJarDeclarations = [new("org", "lib", "[0.4.1,)", "0.4.1", "a.jar", false, true)] });
+        report.Mods.Add(new() { Id = "lib", Name = "Library", RootPath = host, Enabled = true, Version = "0.4.1",
+            IsNested = true, JarJarArchive = "a.jar!", MetadataPath = "a.jar!META-INF/mods.toml" });
+        report.Mods.Add(new() { Id = "other", Name = "Other", RootPath = Path.Combine(root, "other.jar"), Enabled = true,
+            JarJarDeclarations = [new("org", "lib", "[0.5.4,)", "0.5.4", "b.jar", false, true),
+                new("different", "lib", "[4,)", "4", "c.jar", false, true)] });
+        report.Mods.Add(new() { Id = "off", RootPath = Path.Combine(root, "off.jar"), Enabled = false,
+            JarJarDeclarations = [new("org", "lib", "[8,)", "8", "d.jar", false, true)] });
+        var rules = Modern.CandidateGroups(report, host, default, "lib").Single().ArchiveRules;
+        Native.Check(rules.Count == 2 && PCL.GlassModCandidateList.CommonMinimum(rules) is
+            { OwnerName: "Other", BundledVersion: "0.5.4", HasCandidate: false }, "An archive-only constraint was lost or unrelated requirements leaked.");
+        Native.Check(PCL.GlassModCandidateList.CommonMinimum([rules[0] with { Range = "[0.3.5,)" },
+            rules[0] with { Range = "[0.3.6,)" }, rules[0] with { Range = "[0.4.1,)" }])?.Range == "[0.4.1,)" &&
+            PCL.GlassModCandidateList.CommonMinimum([rules[0] with { Range = "[1,2)" }]) == null &&
+            PCL.GlassModCandidateList.DescribeRange("[1,2)") == "至少 1，且低于 2" &&
+            PCL.GlassModCandidateList.DescribeRange("[1]") == "仅限 1", "Incorrect plain-language Maven interval.");
+        Console.WriteLine("PASS readable archive requirements, shared minimum and archive-only library.");
+    }
+
+    private static void VersionNetwork(string root) {
+        var folder = Directory.CreateDirectory(Path.Combine(root, "version-network")).FullName;
+        string Write(string id, string name, params (string Kind, JToken Version)[] requirements) {
+            var meta = new JObject { ["id"] = id, ["name"] = name, ["schemaVersion"] = 1, ["version"] = "0.8.12" };
+            foreach (var (kind, version) in requirements) meta[kind] = new JObject { ["sodium"] = version };
+            string path = Path.Combine(folder, id + ".jar");
+            using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
+            using var output = new StreamWriter(zip.CreateEntry("fabric.mod.json").Open());
+            output.Write(meta);
+            return path;
+        }
+        string sample = Write("sodium", "Sodium");
+        Write("betterblockentities", "Better Block Entities", ("depends", ">=0.8.7"));
+        Write("continuity", "Continuity", ("breaks", "<0.8.2"));
+        Write("iris", "Iris", ("depends", new JArray("0.8.x")));
+        Write("moreculling", "More Culling", ("breaks", "<=0.6.6"), ("suggests", ">=0.6.7"));
+        Write("reeses-sodium-options", "Reese's Sodium Options", ("breaks", "<0.5.8"), ("depends", ">=0.8.11"));
+        Write("sodium-extra", "Sodium Extra", ("depends", ">=0.8.1"));
+        Write("sspb", "SSPB", ("depends", ">=0.8.0"));
+        var context = new Modern.InspectionContext { LoaderKnown = true, MinecraftVersion = "1.21.11" };
+        context.LoaderVersions["fabricloader"] = "0.20.1";
+        var inspection = Modern.ScanRaw(folder, context, default, true);
+        var group = Modern.CandidateGroups(inspection, sample, default, "sodium").Single();
+        Native.Check(group.VersionRules.Count == 9 && group.VersionRules.Select(rule => rule.OwnerId).Distinct().Count() == 7 &&
+            group.VersionRules.Single(rule => rule.OwnerId == "iris").Range == "0.8.x", "Lost source, range or a second constraint.");
+        ShowNetwork(sample, inspection, "sodium", "fabric", true);
+    }
+
+    private static void PreviewLocalGraph(string sample) {
+        var context = new Modern.InspectionContext { LoaderKnown = true, MinecraftVersion = "1.20.1" };
+        context.LoaderVersions["forge"] = "47.4.29";
+        var inspection = Modern.ScanRaw(Path.GetDirectoryName(sample)!, context, CancellationToken.None, true);
+        ShowNetwork(sample, inspection, Environment.GetEnvironmentVariable("PCLLF_CANDIDATE_PREVIEW_ID"), "forge", false);
+    }
+
+    private static void OtherLoaderNetworks(string root) {
+        foreach (string loader in new[] { "quilt_loader", "forge", "neoforge" }) {
+            var folder = Directory.CreateDirectory(Path.Combine(root, "network-" + loader)).FullName;
+            bool quilt = loader == "quilt_loader", neo = loader == "neoforge";
+            var context = new Modern.InspectionContext { LoaderKnown = true, MinecraftVersion = neo ? "1.21.1" : "1.20.1" };
+            context.LoaderVersions[loader] = quilt ? "0.28.0" : neo ? "21.1.150" : "47.4.18";
+            string Write(string id, bool depends) {
+                string file = Path.Combine(folder, id + ".jar");
+                using var zip = ZipFile.Open(file, ZipArchiveMode.Create);
+                using var writer = new StreamWriter(zip.CreateEntry(quilt ? "quilt.mod.json" :
+                    neo ? "META-INF/neoforge.mods.toml" : "META-INF/mods.toml").Open());
+                if (quilt) {
+                    var metadata = new JObject { ["group"] = "fixture", ["id"] = id, ["version"] = "1.5",
+                        ["metadata"] = new JObject { ["name"] = id } };
+                    if (depends) metadata["depends"] = new JArray(new JObject { ["id"] = "library", ["versions"] = ">=1.2" });
+                    writer.Write(new JObject { ["schema_version"] = 1, ["quilt_loader"] = metadata }.ToString());
+                } else {
+                    writer.Write($"modLoader=\"javafml\"\nloaderVersion=\"*\"\n[[mods]]\nmodId=\"{id}\"\nversion=\"1.5\"\n");
+                    if (depends) writer.Write($"[[dependencies.{id}]]\nmodId=\"library\"\nversionRange=\"[1.2,2.0)\"\n" +
+                        (neo ? "type=\"required\"" : "mandatory=true"));
+                }
+                return file;
+            }
+            string sample = Write("library", false);
+            Write("consumer", true);
+            var inspection = Modern.ScanRaw(folder, context, default, true);
+            var rule = Modern.CandidateGroups(inspection, sample, default, "library").Single().VersionRules.Single();
+            Native.Check(rule.OwnerId == "consumer" && rule.Match == PCLCS.ModDependencyMatchState.Satisfied &&
+                PCL.GlassRequirementGraph.DescribeRange(rule.Range, rule.Syntax) == (quilt ? "至少 1.2" : "至少 1.2，且低于 2.0"),
+                "Unexpected range on " + loader);
+            ShowNetwork(sample, inspection, "library", "network-" + loader, false);
+        }
+    }
+
+    private static void ShowNetwork(string sample, Modern.InspectionReport inspection, string? requested, string label, bool fixture) {
+        var graph = new PCL.ModDependencyGraphView(inspection, sample);
+        var host = new Border { Child = graph, Padding = new Thickness(16), Background = new SolidColorBrush(Color.FromRgb(29, 30, 34)) };
+        host.Resources.MergedDictionaries.Add(PCL.GlassPageResources.GetSharedResources());
+        host.Resources[PCL.GlassTheme.ResourceKey] = PCL.GlassTheme.For(true);
+        new PCL.GlassPageResources(host).ApplyPalette();
+        bool capture = Environment.GetEnvironmentVariable("PCLLF_CANDIDATE_SAMPLES") == "1";
+        void Capture(string name, int width = 870) {
+            if (!capture) return;
+            var folder = Path.Combine(Environment.GetEnvironmentVariable("PCL_NATIVE_REPOSITORY_ROOT")!, "artifacts", "mod-candidates");
+            Directory.CreateDirectory(folder);
+            VisualAssetChecks.Render(host, Path.Combine(folder, label + "-" + name + ".png"), width, 730);
+        }
+        graph.LoadIconsForPreview();
+        Capture("graph");
+        var nodes = graph.GraphCanvas.Children.OfType<Border>().Where(b => b.Tag is PCLCS.ModDependencyGraphNodeData { IsEmbedded: true }).ToList();
+        foreach (var tile in nodes) {
+            var node = (PCLCS.ModDependencyGraphNodeData)tile.Tag;
+            var source = ((Image)((Grid)tile.Child).Children[0]).Source;
+            Console.WriteLine($"Nested {node.CandidateId} {node.Condition}: {node.IconPath} {source?.GetType().Name}");
+        }
+        var focus = graph.GraphCanvas.Children.OfType<Border>().FirstOrDefault(b =>
+            b.Tag is PCLCS.ModDependencyGraphNodeData data && data.CandidateId == requested) ?? nodes.First();
+        focus.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice,
+            Environment.TickCount, System.Windows.Input.MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
+        VisualAssetChecks.Pump(() => Labels(graph).Contains("选择结果"), "render nested versions");
+        Capture("candidates");
+        var rules = Elements(graph).OfType<Button>().SingleOrDefault(b => AutomationProperties.GetAutomationId(b) == "Candidates.Rules");
+        rules?.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        host.Measure(new Size(870, 730));
+        host.Arrange(new Rect(0, 0, 870, 730));
+        host.UpdateLayout();
+        var network = Elements(graph).OfType<PCL.GlassRequirementGraph>().Single();
+        if (fixture) Native.Check(Labels(network).Count(text => text == "不兼容") == 3 &&
+            Labels(network).Contains("建议") && Labels(network).Contains("至少 0.8.11") &&
+            Labels(network).Contains("0.8.x"), "The network conflated required, incompatible or suggested versions.");
+        Capture("rules");
+        Capture("narrow", 510);
+        Console.WriteLine($"PASS {label} version network.");
     }
 
     private static void CandidateViews(string root, Modern.InspectionContext modern, Legacy.InspectionContext legacy) {
@@ -61,7 +208,16 @@ internal static class DependencyEvidenceChecks {
             owner["jars"] = new JArray(new JObject { ["file"] = "nested/api.jar" });
             JsonEntry(zip, "fabric.mod.json", owner);
             using var nested = new ZipArchive(zip.CreateEntry("nested/api.jar").Open(), ZipArchiveMode.Create);
-            JsonEntry(nested, "fabric.mod.json", Mod("library", "2.5.0"));
+            var library = Mod("library", "2.5.0");
+            library["icon"] = "assets/library.png";
+            JsonEntry(nested, "fabric.mod.json", library);
+            using var png = nested.CreateEntry("assets/library.png").Open();
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(BitmapSource.Create(32, 32, 96, 96, PixelFormats.Bgr32,
+                null, new byte[32 * 32 * 4], 128)));
+            using var data = new MemoryStream();
+            encoder.Save(data);
+            png.Write(data.ToArray());
         }
         using (var zip = ZipFile.Open(Path.Combine(folder, "reserve.jar"), ZipArchiveMode.Create)) {
             var owner = Mod("reserve", "1.0");
@@ -93,7 +249,14 @@ internal static class DependencyEvidenceChecks {
         Native.Check(modernTrial.Replacement is { Status: PCLCS.ModReplacementStatus.Available } &&
             modernTrial.Replacement == classicTrial.Replacement && modernTrial.CandidateGroups.Single().Id == "library",
             "The focused Agent query did not verify an actual replacement in both hosts.");
-        CheckBrowser(new PCL.ModDependencyGraphView(current, host), false);
+        var graph = new PCL.ModDependencyGraphView(current, host);
+        graph.LoadIconsForPreview();
+        var node = graph.GraphCanvas.Children.OfType<Border>().Single(b =>
+            b.Tag is PCLCS.ModDependencyGraphNodeData { IsEmbedded: true, CandidateId: "library" });
+        Native.Check(((Image)((Grid)node.Child).Children[0]).Source is BitmapSource { IsFrozen: true, PixelWidth: 32 } &&
+            PCLCS.ModDependencyIconFiles.Read(host, "nested/api.jar!../assets/library.png") == null,
+            "Nested provider icon was missed or accepted an unsafe entry path.");
+        CheckBrowser(graph, false);
         var original = Application.Current.Resources;
         try {
             Application.Current.Resources = new classic::PCL.ClassicApplicationResources();
@@ -132,6 +295,19 @@ internal static class DependencyEvidenceChecks {
             labels.Any(text => text.Contains(">=2")) && labels.Any(text => text.Contains("nested/api.jar")) &&
             labels.Any(text => text.Contains("2.5.0")) && labels.Any(text => text.Contains("1.5.0")),
             "A chosen or rejected provider or provenance was not displayed.");
+        if (!legacy) {
+            Native.Check(labels.Contains("来源模组") && labels.Contains("提供版本") && labels.Contains("选择结果"),
+                "Missing provider comparison headers.");
+            var provider = Elements(graph).OfType<Button>().First(b => AutomationProperties.GetAutomationId(b) == "Candidates.Provider");
+            var path = (FrameworkElement)((StackPanel)provider.Parent).Children[1];
+            Native.Check(path.Visibility == Visibility.Collapsed, "Provenance should be collapsed initially.");
+            provider.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Native.Check(path.Visibility == Visibility.Visible && Labels(path).Any(value => value.Contains("nested/api.jar")),
+                "Opening a candidate did not expose its nested path.");
+            Press("Candidates.Rules");
+            Layout();
+            Press("Candidates.Rules");
+        }
         Press("Candidates.Prove");
         VisualAssetChecks.Pump(() => Labels(graph).Any(text => text.Contains("接替")), "check the backup candidate");
         Layout();

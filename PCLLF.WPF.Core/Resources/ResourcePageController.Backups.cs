@@ -107,7 +107,8 @@ public sealed partial class ResourcePageController<TInstance, TEntry, TOnline>
     private IResourcePageBackupGroup<TInstance> BackupGroup(string name) {
         if (!BackupGroups.TryGetValue(name, out IResourcePageBackupGroup<TInstance>? group)) {
             group = View.CreateBackupGroup(BackupSelectionChanged, () => View.CommitBackupSettings());
-            group.Element.Margin = new Thickness(View.ToolbarWrapsContent ? 24 : 39, 5, 0, 10);
+            if (View.AttachBackupToggle is null)
+                group.Element.Margin = new Thickness(View.ToolbarWrapsContent ? 24 : 39, 5, 0, 10);
             BackupGroups.Add(name, group);
         }
         group.Bind(Owner!, name, WorldBackupPoints.Where(point => string.Equals(point["world"]?.ToString(), name, StringComparison.OrdinalIgnoreCase)).ToList());
@@ -146,7 +147,9 @@ public sealed partial class ResourcePageController<TInstance, TEntry, TOnline>
             }
             MoveInto(panel, row.Element);
             if (Owner is not null) {
-                MoveInto(panel, BackupGroup(entry.Name!).Element);
+                var group = BackupGroup(entry.Name!);
+                View.AttachBackupToggle?.Invoke(row.Element, group);
+                MoveInto(panel, group.Element);
                 visibleGroups.Add(entry.Name!);
             }
             desired.Add(panel);
@@ -178,7 +181,7 @@ public sealed partial class ResourcePageController<TInstance, TEntry, TOnline>
             desired.Add(OrphanBackupCard.Element);
             View.LabEmpty.Visibility = Visibility.Collapsed;
         }
-        if (View.ToolbarWrapsContent && Owner is not null)
+        if (View.AttachBackupToggle is null && View.ToolbarWrapsContent && Owner is not null)
         {
             foreach (TEntry entry in visible)
             {

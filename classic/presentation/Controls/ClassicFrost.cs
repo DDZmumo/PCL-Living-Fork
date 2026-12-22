@@ -250,12 +250,12 @@ public sealed class ClassicFrost : Canvas
         Rect viewbox;
         try {
             if (_shared?.ImageSource != null && _backdrop != null) {
-                viewbox = TransformToVisual(_backdrop).TransformBounds(crop);
+                viewbox = GlassBackdropSampling.MapBounds(this, _backdrop, crop);
                 viewbox.Offset(_padding, _padding);
                 if (_shared.Viewbox != viewbox) _shared.Viewbox = viewbox;
                 return true;
             }
-            viewbox = TransformToVisual(space).TransformBounds(crop);
+            viewbox = GlassBackdropSampling.MapBounds(this, space, crop);
         }
         catch (InvalidOperationException) { Hide(); return false; } // Detaching during a page change.
         if (_brush.Viewbox != viewbox) _brush.Viewbox = viewbox;

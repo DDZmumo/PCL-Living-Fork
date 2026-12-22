@@ -25,6 +25,9 @@ internal sealed class GlassLocalResourcesPage : ContentControl, IDisposable
     private readonly InstanceResourceKind _kind;
     private readonly GlassPageResources _resources;
     private readonly Controller _controller;
+    private readonly GlassResourceEntrance _entrance;
+    private readonly Panel _resourceRows;
+    private bool _revealOnLoad;
     private readonly ModLoader.LoaderTask<Controller.Request, Controller.Result?> _load;
     private readonly InstanceResourceScanCache<InstanceResourceEntry> _scan = new();
     private readonly GlassWorldBackupSettings? _backupSettings;
@@ -248,6 +251,7 @@ internal sealed class GlassLocalResourcesPage : ContentControl, IDisposable
         view.PanList.Loaded += (_, _) => QueueArtwork();
         view.CreateThumbnail = (changed, click) => new GlassResourceScreenshot(_resources, changed, click);
         view.CreateBackupGroup = (changed, before) => new GlassWorldBackupGroup(_resources, changed, before);
+        view.AttachBackupToggle = (row, group) => ((GlassWorldBackupGroup)group).AttachTo((GlassLocalResourceRow)row);
         view.CreateBackupCard = content => new LocalCard(content, _resources, expanded: false, showHeader: true);
         var host = InstanceResourceApplication.CreateHost(kind, _scan, () => _active, () => MotionPreferences.AllowsAnimation,
             request => _load!.Start(request, IsForceRestart: true), () => _load!.Cancel(),
@@ -263,6 +267,12 @@ internal sealed class GlassLocalResourcesPage : ContentControl, IDisposable
         });
         _load.OnStateChangedUi += OnLoadedResources;
         SortText(view);
+        _entrance = new GlassResourceEntrance(Scroll);
+        _resourceRows = kind switch {
+            InstanceResourceKind.Saves => view.PanWorlds,
+            InstanceResourceKind.Screenshots => view.PanScreenshots,
+            _ => view.PanList
+        };
         Scroll.ScrollChanged += (_, _) => { _controller.RefreshScreenshotViewport(); QueueArtwork(); };
         DragOver += (_, e) => { if (ActiveScroll != null) _controller.ResourceDragOver(this, e); };
         Drop += (_, e) => { if (ActiveScroll != null) _controller.ResourceDrop(this, e); };
@@ -277,6 +287,8 @@ internal sealed class GlassLocalResourcesPage : ContentControl, IDisposable
         // read that finished in the meantime does not leave "正在读取游戏资源" over the list.
         UpdateStatus();
         if (!loadData) return;
+        _revealOnLoad = true;
+        _pendingOpen?.Abort();
         _pendingOpen = Dispatcher.InvokeAsync(() => {
             if (!_active || _disposed) return;
             _opened = true;
@@ -368,6 +380,8 @@ internal sealed class GlassLocalResourcesPage : ContentControl, IDisposable
     internal void Leave()
     {
         _active = false;
+        _entrance.Stop();
+        _revealOnLoad = false;
         CloseSchematicPreview();
         _pendingOpen?.Abort();
         _pendingOpen = null;
@@ -381,7 +395,15 @@ internal sealed class GlassLocalResourcesPage : ContentControl, IDisposable
     private void OnLoadedResources(ModLoader.LoaderBase _, ModBase.LoadState state, ModBase.LoadState former)
     {
         if (!_active || _disposed || _load.State != state) return;
-        if (state == ModBase.LoadState.Finished) _controller.Apply(_load.Output);
+        if (state == ModBase.LoadState.Finished)
+        {
+            _controller.Apply(_load.Output);
+            if (_revealOnLoad && _resourceRows.Children.Count > 0)
+            {
+                _revealOnLoad = false;
+                _entrance.Play(_resourceRows.Children);
+            }
+        }
         UpdateStatus();
     }
 

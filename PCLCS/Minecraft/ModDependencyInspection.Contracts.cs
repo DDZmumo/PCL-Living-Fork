@@ -59,6 +59,11 @@ public sealed partial class ModDependencyInspection<TContext, TMod, TDependency,
         public bool Enabled, IsNested, IsBuiltin, IsCandidate, IsGeneratedLibrary, IsMetadataOnly, IsRuntimeCandidate, IncompatibleLoader;
         public string? FabricParentKey;
         public int FabricSchema = -1;
+        // Archive facts survive incremental scans. The bridge decision is recomputed for
+        // each inventory, including removal previews and enabling a disabled file.
+        public bool SinytraConnector, ViaConnector, ConnectorActive;
+        public string? ConnectorLoaderVersion;
+        public string[]? ConnectorProvides;
         public string JarJarArchive = "";
         public List<JarJarDeclaration>? JarJarDeclarations;
         // Cached consumers (impact, platform checks and graph) must see the same active providers.
@@ -143,7 +148,7 @@ public sealed partial class ModDependencyInspection<TContext, TMod, TDependency,
         public List<TOnlineProject> Matches = new(), Candidates = new();
         public string Status = null!;
     }
-    internal const int CurrentSelectionRevision = 1;
+    internal const int CurrentSelectionRevision = 2;
     public class ReportData {
         [JsonProperty] internal int SelectionRevision;
         // The original LF Friend index status is not part of the persisted JSON document.

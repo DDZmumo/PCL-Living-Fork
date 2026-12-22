@@ -2,7 +2,7 @@
 
 # UI 渲染实验
 
-普通构建沿用 WPF，直接跳过这六种自定义着色器。开发时可以把同一套字节码分别嵌入工作台与经典界面的 WPF 程序集。窗口、控件、输入和文字仍由各自的界面管理。实现与验收范围见仓库根目录的 `UI_RENDERING_DESIGN_MAP.md`。
+普通构建沿用 WPF，直接跳过这十种自定义着色器。开发时可以把同一套字节码分别嵌入工作台与经典界面的 WPF 程序集。窗口、控件、输入和文字仍由各自的界面管理。实现与验收范围见仓库根目录的 `UI_RENDERING_DESIGN_MAP.md`。
 
 ## 在本机试用
 
@@ -23,9 +23,15 @@
 | [SpectrumBars](SpectrumBars.hlsl) | 每个频带上传一个纹素，绘制柱形 | CPU 维护频带，WPF 绘制 |
 | [SpectrumLine](SpectrumLine.hlsl) | 每段一列曲线系数，生成渐变和辉光 | 复用原曲线及控制点 |
 | [RailReveal](RailReveal.hlsl) | 现代侧栏与账户卡片开合时的圆角、描边和裁剪 | WPF 保留的矩形几何 |
+| [MotionFade](MotionFade.hlsl) | 实时页面进退场、启动徽标和现代窗口交接的纵深采样及方向性透明遮罩 | WPF 原位移、缩放和淡入淡出 |
+| [BubbleDissolve](BubbleDissolve.hlsl) | 经典启动和关闭时的气泡溶解与边缘泡沫 | WPF 几何遮罩 |
+| [ClassicWater](ClassicWater.hlsl) | 经典启动页的两层斜向水面、深度渐变与三条波纹共用一个绘制通道，烟花和文字另绘 | WPF 水面几何与渐变画刷 |
+| [Tide](Tide.hlsl) | 加载竖栏、登录、游戏启动和任务面板共用的水波进度。以逻辑像素计算两条正弦波，按显示缩放抗锯齿，进度满时停表 | WPF 路径，性能模式按低帧率更新 |
 | [AmbientGlow](AmbientGlow.hlsl) | 复用更新卡片时钟，合成两层径向光 | WPF 径向画刷，停用装饰时静止 |
 
-[构建脚本](Build.ps1) 将以上六种着色器编译为 `ps_2_0`。只有 `EnableUiEffectsPrototype=true` 时，[项目配置](UiEffects.targets) 才会嵌入这些资源。构建脚本核对 [加载器](../../PCLLF.WPF.Core/Glass/Effects/GlassCompositeEffect.cs) 的 SHA256，加载器在使用前再次校验。若更换编译器或改动着色器导致校验不同，应重新核对字节码、像素和耗时。启动器不编译用户提供的着色器。
+[构建脚本](Build.ps1) 将以上十种着色器编译为 `ps_2_0`。只有 `EnableUiEffectsPrototype=true` 时，[项目配置](UiEffects.targets) 才会嵌入这些资源。构建脚本核对 [加载器](../../PCLLF.WPF.Core/Glass/Effects/GlassCompositeEffect.cs) 的 SHA256，加载器在使用前再次校验。若更换编译器或改动着色器导致校验不同，应重新核对字节码、像素和耗时。启动器不编译用户提供的着色器。
+
+选择「优先 GPU」时，状态检查只读取禁用标记与已有加载结果。各效果首次使用时才加载、校验并缓存对应的着色器对象。两个界面的 WPF 程序集各自缓存。着色器数量不代表一次渲染的绘制次数。查看开销时要同时检查活动图层数、绘制面积、更新频率以及每帧采样次数。
 
 ## 本地验证
 
@@ -45,7 +51,7 @@
 | 套件 | 验证内容与前提 |
 | --- | --- |
 | Core | WPF 基础回归，进程内软件渲染，强制 CPU，快照、缓存、滚动、调度和经典卡片 |
-| Gpu | 使用本机刚构建的可信探针及着色器。校验六种资源、像素、双窗故障恢复、声谱与调色。要求支持共享表面的显卡 |
+| Gpu | 使用本机刚构建的可信探针及着色器。校验十种资源、像素、双窗故障恢复、声谱与调色。要求支持共享表面的显卡 |
 | Motion | 新旧壳生命周期、引导、停帧、切换、竖栏、弹窗最后一帧和回收。测试进程只使用自己的合成画面 |
 | Media | 需要本地合成的 `artifacts/idle-investigation/perf-video.mp4`（1080p、30 fps）和 `perf-uhd.mp4`（4K、24 fps）。同时测独立日志与音频设备。设备只输出零值，不改变系统音量 |
 | Idle | 实际工作台在同一进程切换设置页 3 轮，每轮 32 次，检查退场引用、未显示列表的回收，稳定后静置 60 秒、隐藏 10 秒。记录进程 CPU 毫秒、累计分配、托管堆、工作集、私有字节、句柄和刷新次数 |
@@ -68,7 +74,9 @@
 
 ### Dev 视频、退出页、侧栏与弹窗
 
-执行上面的实验构建，选择「优先 GPU」，退出后从同一个 PowerShell 窗口重新启动。以下实验默认关闭。`PCLLF_D3D` 每次启动读取一次。
+在包含实验组件的 Windows x64 构建中，从正常入口启动，在「设置 → 实验功能 → 界面效果渲染」选择「优先 GPU」即可按需使用以下四项。切换设置即时生效。现代工作台使用 WPF 的 Direct3D 着色器通道对实时页面做进退场，避免在点击时截取页面并复制像素。切回「自动」或「强制 CPU」会取消合成。性能模式和硬件能力检查仍然优先。
+
+以下 `PCLLF_D3D` 覆盖值用于开发对照，每次启动读取一次，不能绕过窗口的 GPU 设置。
 
 | 值 | 生效范围 |
 | --- | --- |
@@ -78,7 +86,8 @@
 | `video`、`page`、`both` | 两套界面的视频磨砂、现代工作台退出页或这两项 |
 | `all` | 以上四项 |
 | `static` | 单独测试现代 GlassSurface 的静态壁纸缓存，与 `all` 分开。选择「优先 GPU」时，共享 WPF BitmapCacheBrush 和高斯模糊效果。仅处理冻结位图，排除视频、私有快照与跨窗口共享。WPF 决定实际加速方式，尚待真机对照 |
-| 不设置 | 沿用原有渲染路径 |
+| 不设置 | 「优先 GPU」开启视频磨砂、实时页面转场、启动和关闭特效、侧栏与弹窗，保留进程外视频解码 |
+| `off` | 关闭视频、切页、侧栏及弹窗合成对照项，保留基础 HLSL 以及启动和关闭效果 |
 
 ```powershell
 $env:PCLLF_D3D = 'motion'
@@ -87,7 +96,8 @@ Remove-Item Env:PCLLF_D3D -ErrorAction SilentlyContinue
 ```
 
 - 两套界面共用[视频播放路径](../../PCLLF.WPF.Core/Glass/VideoWallpaperPlayback.D3D.cs)。首帧仍由原路径提交。需要磨砂时，后台在同一适配器上创建 D3D11 与 D3D9Ex 共享表面。支持的 Media Foundation RGB32 纹理直接在显存中复制，其他来源退回内存上传。DXGI 实验需要在进程内打开本地视频，使用可信测试片源。设置 `PCLLF_D3D_DECODE=upload` 可跳过该步骤。
-- [退出页合成](../../PCLLF.WPF.Core/Glass/Effects/ComposedPageExit.cs)仅用于现代工作台。切页时 WPF 对旧页做一次快照和像素复制，DirectComposition 播放平移、缩放和透明度动画。进入页继续接受 WPF 输入。快速反向、尺寸或 DPI 改变时取消旧图层。首次捕获和上传可能增加切页延迟。
+- 视频成对提交始终等待 DXGI 完成事件。默认不创建或轮询 D3D11 时间戳查询，诊断记录显示 `gpuSamples=0 gpuMs=-1`。`Test-Local.ps1 -Suite Composition` 会为测试进程设置 `PCLLF_D3D_TIMINGS=1`，此时 `gpuMs` 累计有效样本的耗时。
+- [DirectComposition 退出页对照](../../PCLLF.WPF.Core/Glass/Effects/ComposedPageExit.cs)仅用于显式指定 `page`、`both` 或 `all` 的现代工作台。设备在后台创建，仍需在界面线程上截取旧页面。常规「优先 GPU」直接合成可交互的 WPF 页面，`retainedIn` 和 `retainedOut` 记录进入和退出次数，`captureMs` 应为零。用户输入、焦点和页面回收按实时控件的位置处理。
 - 侧栏和账户卡片在展开、收起时保留固定布局宽度，WPF 像素着色器按可见范围处理圆角与描边。绘制沿用原有主题色、透明度和可读性保护。收尾移除着色器。复杂画刷和非均匀描边保留原路径。
 - 两套界面复用 SceneBlur 处理实时弹窗背景。弹簧进度更新取样间距，视频和错误报告仍使用已有的磨砂源。弹窗前景、焦点、键盘导航、点击和侧栏的交互动画继续由 WPF 处理。这两项使用 WPF 的 HLSL 通道，无需新建窗口或捕获整页。
 - 普通构建不嵌入原生组件和着色器。自动、强制 CPU、性能模式与不支持的设备均跳过上述实验。`--ui-effects=cpu` 可临时关闭实验。

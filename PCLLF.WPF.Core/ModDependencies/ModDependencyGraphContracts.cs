@@ -17,6 +17,7 @@ namespace PCLCS;
 public class ModDependencyGraphNodeData {
     public string? Identity, Title, Condition, Details, CandidateId;
     public bool IsConflict, IsCandidate, IsPlatformRequirement, IsEmbedded, NeedsAttention, NeedsVersionReview;
+    public bool IsBridgeLink;
     public string? FileName, IconPath;
     public double Height = 50;
 }

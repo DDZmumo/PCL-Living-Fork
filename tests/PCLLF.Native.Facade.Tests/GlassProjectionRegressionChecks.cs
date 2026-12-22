@@ -157,6 +157,15 @@ internal static class GlassProjectionRegressionChecks
             filterButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Native.Check(filters.Visibility == Visibility.Visible && filters.Opacity == 1 && filters.Height > 0,
                 "The filter button must open the settings.");
+            if (category is not null)
+            {
+                var versions = (ComboBox)Native.Get(page, "_version")!;
+                var tags = (ComboBox)Native.Get(page, "_tags")!;
+                Native.Check(versions.Items.Count >= ResourceBrowserCatalog.GameVersions.Length &&
+                    tags.Items.Count == ResourceBrowserCatalog.Tags(category.Type).Count &&
+                    versions.SelectedIndex == 0 && tags.SelectedIndex == 0,
+                    "Opening the filter did not populate all choices or changed the active query.");
+            }
             page.Leave();
             page.Open(category, null, loadData: false);
             Native.Check(filters.Visibility == Visibility.Visible && filters.Opacity == 1,

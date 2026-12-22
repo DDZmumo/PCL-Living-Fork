@@ -17,6 +17,16 @@ public static class GlassBackdropSampling
         GlassSurface.TryToAncestor(item, viewport, out var matrix)
             ? Rect.Transform(bounds, matrix) : item.TransformToVisual(viewport).TransformBounds(bounds);
 
+    public static Rect MapBounds(Visual item, Visual target, Rect bounds) {
+        if (item.FindCommonVisualAncestor(target) is Visual common &&
+            GlassSurface.TryToAncestor(item, common, out var from) &&
+            GlassSurface.TryToAncestor(target, common, out var to) && to.HasInverse) {
+            to.Invert();
+            return Rect.Transform(bounds, from * to);
+        }
+        return item.TransformToVisual(target).TransformBounds(bounds);
+    }
+
     public static Rect VisibleContentBounds(Visual content, FrameworkElement viewport) {
         var bounds = new Rect(viewport.RenderSize);
         if (!GlassSurface.TryToAncestor(content, viewport, out var matrix) || !matrix.HasInverse)

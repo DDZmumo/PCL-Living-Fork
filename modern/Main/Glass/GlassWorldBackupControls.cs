@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using MeloongCore;
@@ -130,12 +131,14 @@ internal sealed class GlassWorldBackupGroup : ContentControl, IResourcePageBacku
     private readonly Func<bool> _beforeCreate;
     private readonly HashSet<string> _selected = new(StringComparer.Ordinal);
     private readonly StackPanel _entries = new();
-    private readonly TextBlock _title, _status;
+    private readonly List<CheckBox> _checks = new();
+    private readonly TextBlock _status;
+    private readonly DockPanel _orphanHeader = new() { Visibility = Visibility.Collapsed };
+    private readonly GlassGroupToggle _toggle;
     private readonly Button _create;
     private readonly Expander _expand;
     private List<JObject> _points = new();
     private Instance? _owner;
-    private string? _prefix;
     private bool _rendered;
     public FrameworkElement Element => this;
     public string FolderName { get; private set; } = "";
@@ -146,17 +149,17 @@ internal sealed class GlassWorldBackupGroup : ContentControl, IResourcePageBacku
         _resources = resources;
         _changed = changed;
         _beforeCreate = beforeCreate;
-        _title = resources.Text("");
-        _create = GlassControls.Command("立即备份", Create);
-        _create.MinWidth = 0;
-        _create.Margin = new Thickness(0, 0, 7, 0);
+        _create = GlassLocalModRow.CreateButton(LauncherText.Get("备份此存档"), ModBase.Logo.IconButtonSave);
+        _create.Click += (_, _) => Create();
         _status = resources.Note("", 12);
-        _status.Margin = new Thickness(0, 6, 0, 7);
-        var content = new StackPanel { Children = { _create, _status, _entries } };
-        _expand = new Expander { Header = _title, Content = content, Style = resources.Style("GlassPresentationExpander") };
+        _status.VerticalAlignment = VerticalAlignment.Center;
+        _status.Margin = new Thickness(24, 4, 0, 6);
+        var content = new StackPanel { Margin = new Thickness(12, 0, 8, 4), Children = { _status, _entries } };
+        _expand = new Expander { Content = content, Style = resources.Style("GlassInstanceCopies") };
         _expand.Expanded += (_, e) => { if (ReferenceEquals(e.OriginalSource, _expand)) BuildRows(); };
-        Content = GlassPageResources.Card(_expand, GlassPageLayout.CardRole.Expander, GlassPageLayout.Mode.Settings);
-        Margin = new Thickness(35, 4, 0, 10);
+        _toggle = new GlassGroupToggle(resources, _expand, "M2,8 A6,6 0 1 1 4,12 M2,3 V8 H7 M8,4 V8 L11,10",
+            LauncherText.Get("备份"), (open, count) => LauncherText.Format(open ? "收起备份（{0}）" : "展开备份（{0}）", count));
+        Content = new StackPanel { Children = { _orphanHeader, _expand } };
         HorizontalContentAlignment = HorizontalAlignment.Stretch;
         Focusable = false;
     }
@@ -169,7 +172,6 @@ internal sealed class GlassWorldBackupGroup : ContentControl, IResourcePageBacku
         if (!sameWorld) _selected.Clear();
         _owner = instance;
         FolderName = name;
-        _prefix = null;
         var shown = points.Where(point => string.Equals((string?)point["world"], name, StringComparison.OrdinalIgnoreCase) &&
             Regex.IsMatch((string?)point["id"] ?? "", @"\A[a-f0-9]{32}\z"))
             .GroupBy(point => (string)point["id"]!, StringComparer.Ordinal).Select(group => group.First())
@@ -178,24 +180,50 @@ internal sealed class GlassWorldBackupGroup : ContentControl, IResourcePageBacku
         _selected.IntersectWith(shown.Select(point => (string)point["id"]!));
         try { _ = QuickPlayWorlds.WorldPath(instance.PathIndie, name); _create.IsEnabled = true; }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException) { _create.IsEnabled = false; }
-        _status.Text = _create.IsEnabled ? shown.Count == 0 ? LauncherText.Get("暂无备份，可先备份此存档。") : "按备份时间从新到旧排列。" : "原存档已不存在，可从以下备份恢复。";
+        _status.Text = _create.IsEnabled ? LauncherText.Get("暂无备份，可先备份此存档。") : LauncherText.Get("原存档已不存在，可从以下备份恢复。");
+        _status.Visibility = _create.IsEnabled && shown.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
         if (!sameWorld || _points.Count != shown.Count || !_points.Zip(shown, JToken.DeepEquals).All(equal => equal))
         {
             _points = shown;
+            _checks.Clear();
             _entries.Children.Clear();
             _rendered = false;
             if (_expand.IsExpanded) BuildRows();
         }
-        UpdateTitle();
+        _toggle.SetCount(_points.Count);
         if (oldCount != _selected.Count) _changed();
     }
 
-    public void PrefixTitle(string name) { _prefix = name; UpdateTitle(); }
-    private void UpdateTitle() => _title.Text = (_prefix is null ? "" : _prefix + " · ") + $"备份（{_points.Count}）";
+    internal void AttachTo(GlassLocalResourceRow row)
+    {
+        _orphanHeader.Visibility = Visibility.Collapsed;
+        row.AttachBackups(_toggle, _create);
+    }
+
+    public void PrefixTitle(string name)
+    {
+        // A deleted world has no source row. Keep its restore points accessible by name.
+        if (!ReferenceEquals(_toggle.Parent, _orphanHeader))
+        {
+            if (_create.Parent is Panel tools) tools.Children.Remove(_create);
+            if (_toggle.Parent is Panel previous) previous.Children.Remove(_toggle);
+            _orphanHeader.Children.Clear();
+            _toggle.Caption.Visibility = Visibility.Visible;
+            DockPanel.SetDock(_toggle, Dock.Right);
+            _orphanHeader.Children.Add(_toggle);
+            var title = _resources.Text(name);
+            title.VerticalAlignment = VerticalAlignment.Center;
+            title.TextWrapping = TextWrapping.NoWrap;
+            title.TextTrimming = TextTrimming.CharacterEllipsis;
+            title.ToolTip = name;
+            _orphanHeader.Children.Add(title);
+        }
+        _orphanHeader.Visibility = Visibility.Visible;
+    }
     public void ClearSelection(bool animate)
     {
         _selected.Clear();
-        foreach (var check in _entries.Children.OfType<WrapPanel>().SelectMany(row => row.Children.OfType<CheckBox>())) check.IsChecked = false;
+        foreach (var check in _checks) check.IsChecked = false;
     }
 
     private void BuildRows()
@@ -206,15 +234,80 @@ internal sealed class GlassWorldBackupGroup : ContentControl, IResourcePageBacku
         {
             string id = (string)point["id"]!;
             DateTime created = point["created"]!.ToObject<DateTime>().ToLocalTime();
-            var row = new WrapPanel { Margin = new Thickness(0, 3, 0, 4) };
-            var check = new CheckBox { Content = created.ToString("yyyy-MM-dd HH:mm:ss"), IsChecked = _selected.Contains(id),
-                Style = _resources.Style("GlassPresentationCheckBox"), Width = 181 };
-            check.Click += (_, _) => { if (check.IsChecked == true) _selected.Add(id); else _selected.Remove(id); _changed(); };
-            row.Children.Add(check);
-            row.Children.Add(InlineButton("恢复", () => WorldBackupsUi.Start(_owner, RestoreId: id), GlassControls.Tone.Caution));
-            row.Children.Add(InlineButton("详情", () => ShowPoint(point)));
-            row.Children.Add(InlineButton("文件夹", () => OpenPoint(id)));
-            row.Children.Add(InlineButton("删除", () => WorldBackupsUi.Start(_owner, DeleteIds: new[] { id }), GlassControls.Tone.Danger));
+            var row = new Grid { Margin = new Thickness(0, 0, 0, 5) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(GlassControls.BranchWidth) });
+            row.ColumnDefinitions.Add(new ColumnDefinition());
+            row.Children.Add(GlassControls.ChildBranch());
+            var body = new DockPanel();
+            var card = new Border { CornerRadius = new CornerRadius(11), BorderThickness = new Thickness(.8),
+                Padding = new Thickness(6, 6, 8, 6), Child = body };
+            Grid.SetColumn(card, 1);
+            row.Children.Add(card);
+            string timestamp = created.ToString("yyyy-MM-dd HH:mm:ss");
+            var check = new CheckBox { IsChecked = _selected.Contains(id), Width = 28,
+                VerticalAlignment = VerticalAlignment.Center, Style = _resources.Style("GlassPresentationRowSelector") };
+            AutomationProperties.SetName(check, timestamp);
+            _checks.Add(check);
+            void Paint()
+            {
+                card.SetResourceReference(Border.BorderBrushProperty, check.IsChecked == true ? "GlassPresentationAccent" : "GlassPresentationControlStroke");
+                card.SetResourceReference(Border.BackgroundProperty, card.IsMouseOver || card.IsKeyboardFocusWithin ?
+                    "GlassPresentationHover" : check.IsChecked == true ? "GlassPresentationSelected" : "GlassPresentationField");
+            }
+            card.MouseEnter += (_, _) => Paint();
+            card.MouseLeave += (_, _) => Paint();
+            card.IsKeyboardFocusWithinChanged += (_, _) => Paint();
+            check.Checked += (_, _) => Paint();
+            check.Unchecked += (_, _) => Paint();
+            Paint();
+            void SelectionChanged()
+            {
+                if (check.IsChecked == true) _selected.Add(id); else _selected.Remove(id);
+                _changed();
+            }
+            check.Click += (_, _) => SelectionChanged();
+            body.Children.Add(check);
+            var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Right };
+            DockPanel.SetDock(actions, Dock.Right);
+            body.SizeChanged += (_, e) => {
+                if (e.WidthChanged) DockPanel.SetDock(actions, e.NewSize.Width < 336 ? Dock.Bottom : Dock.Right);
+            };
+            body.Children.Add(actions);
+            void Add(string label, string icon, Action run)
+            {
+                var button = GlassLocalModRow.CreateButton(LauncherText.Get(label), icon);
+                button.Click += (_, _) => run();
+                actions.Children.Add(button);
+            }
+            Add("恢复", ModBase.Logo.IconButtonRefresh, () => WorldBackupsUi.Start(_owner, RestoreId: id));
+            Add("详情", ModBase.Logo.IconButtonInfo, () => ShowPoint(point));
+            Add("文件夹", ModBase.Logo.IconButtonOpen, () => OpenPoint(id));
+            Add("删除", ModBase.Logo.IconButtonDelete, () => WorldBackupsUi.Start(_owner, DeleteIds: new[] { id }));
+            var title = _resources.Text(timestamp);
+            title.FontSize = 14;
+            title.FontWeight = FontWeights.SemiBold;
+            title.TextWrapping = TextWrapping.NoWrap;
+            title.TextTrimming = TextTrimming.CharacterEllipsis;
+            var labels = new StackPanel { Margin = new Thickness(6, 0, 6, 0), Children = { title } };
+            var tags = new WrapPanel { Margin = new Thickness(0, 3, 0, 0) };
+            if ((string?)point["reason"] is { Length: > 0 } reason)
+            {
+                var tag = GlassControls.GroupChip(LauncherText.Get(reason));
+                var text = (TextBlock)tag.Child;
+                text.TextTrimming = TextTrimming.CharacterEllipsis;
+                text.TextWrapping = TextWrapping.NoWrap;
+                tag.MaxWidth = 164;
+                tag.ToolTip = text.Text;
+                tags.Children.Add(tag);
+            }
+            if ((long?)point["archiveBytes"] is long bytes && bytes > 0) tags.Children.Add(GlassControls.GroupChip(StringUtils.FormatByteSize(bytes)));
+            if (tags.Children.Count > 0) labels.Children.Add(tags);
+            var select = new Button { Content = labels, Style = _resources.Style("GlassPresentationBandRow"),
+                HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(), ToolTip = timestamp };
+            AutomationProperties.SetName(select, timestamp);
+            select.Click += (_, _) => { check.IsChecked = !check.IsChecked; SelectionChanged(); };
+            body.Children.Add(select);
             _entries.Children.Add(row);
         }
     }
@@ -244,12 +337,5 @@ internal sealed class GlassWorldBackupGroup : ContentControl, IResourcePageBacku
             else ModMain.Hint("此备份已移动或删除，请刷新存档列表。");
         }
         catch (Exception error) { Logger.Warn(error, "打开存档备份目录失败"); ModMain.Hint(error.Message, ModMain.HintType.Red); }
-    }
-
-    private static Button InlineButton(string text, Action run, GlassControls.Tone tone = GlassControls.Tone.Normal)
-    {
-        var button = GlassControls.Command(text, run, tone, GlassControls.Size.Inline);
-        button.Margin = new Thickness(0, 0, 7, 0);
-        return button;
     }
 }
