@@ -1596,9 +1596,12 @@ public partial class GlassLauncherView : UserControl, IDisposable
             double progress = _railExpanded
                 ? Math.Clamp((value - .14 - .045 * index) / .5, 0, 1)
                 : Math.Clamp((value - .5) / .4, 0, 1);
-            double eased = 1 - Math.Pow(1 - progress, 3);
-            ((TranslateTransform)label.RenderTransform).X = 14 * (1 - eased);
-            label.Opacity = eased;
+            double remaining = 1 - progress;
+            double eased = 1 - remaining * remaining * remaining;
+            if (label.Opacity != eased) label.Opacity = eased;
+            var shift = (TranslateTransform)label.RenderTransform;
+            double x = 14 * (1 - eased);
+            if (shift.X != x) shift.X = x;
             Visibility visibility = _railSliding || progress > MotionTokens.VisibilityThreshold ? Visibility.Visible : Visibility.Collapsed;
             if (label.Visibility != visibility) label.Visibility = visibility;
         }
@@ -2753,8 +2756,11 @@ public partial class GlassLauncherView : UserControl, IDisposable
 
         // Below the minimum target size let the navigation list scroll, keeping the toggle fixed.
         const double minRow = 36;
-        double height = Math.Clamp(Math.Floor((available - 2) / Math.Max(1, count)), minRow, (double)Resources["WorkspaceNavRowHeight"]);
-        NavigationViewport.MaxHeight = available < count * minRow ? Math.Max(0, available) : double.PositiveInfinity;
+        // Keep the same rounding allowance when the last row has to scroll.
+        // Otherwise independent DPI rounding can put it a pixel over the toggle.
+        double viewportBudget = Math.Max(0, available - 2);
+        double height = Math.Clamp(Math.Floor(viewportBudget / Math.Max(1, count)), minRow, (double)Resources["WorkspaceNavRowHeight"]);
+        NavigationViewport.MaxHeight = viewportBudget < count * minRow ? viewportBudget : double.PositiveInfinity;
         foreach (UIElement child in NavigationButtons.Children)
         {
             if (child is not Button button) continue;
