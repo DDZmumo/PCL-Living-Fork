@@ -773,14 +773,12 @@ public partial class GlassLauncherView : UserControl, IDisposable
             // ShaderEffect already composites the live subtree. An additional BitmapCache
             // would rebuild a second full-size texture on every video wallpaper frame.
             LayerActive = true;
-            GlassSurface.SetPageLayer(Host, true);
         }
 
         internal void EndLayer()
         {
             if (!LayerActive) return;
             LayerActive = false;
-            GlassSurface.SetPageLayer(Host, false);
             UiEffects.EndMotion(Host, Pose.Opacity);
         }
 

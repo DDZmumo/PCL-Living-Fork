@@ -22,17 +22,6 @@ public sealed partial class GlassSurface {
             if (index >= path.Count || !ReferenceEquals(path[index++], node)) return false;
         return index == path.Count;
     }
-    // An animated page uses its resting wallpaper coordinates. Scroll offsets,
-    // item-local transforms and the wallpaper host still move independently.
-    private static readonly DependencyProperty PageLayerProperty = DependencyProperty.RegisterAttached(
-        "PageLayer", typeof(bool), typeof(GlassSurface), new PropertyMetadata(false));
-    public static void SetPageLayer(ContentControl host, bool active) {
-        if (active) host.SetValue(PageLayerProperty, true);
-        else host.ClearValue(PageLayerProperty);
-    }
-    private static bool IsPageLayer(Visual visual) =>
-        visual is ContentControl && (bool)visual.GetValue(PageLayerProperty);
-
     private ScrollContentPresenter? _scrollClip;
     private Visual? _sharedAncestor;
     private readonly List<TransformWatch> _transformWatches = new();
@@ -111,7 +100,7 @@ public sealed partial class GlassSurface {
                 OriginProperty?.AddValueChanged(element, Changed);
             }
             private void Changed(object? sender, EventArgs args) {
-                if (!IsPageLayer(_element)) Readers?.Invoke();
+                Readers?.Invoke();
             }
             internal void Remove(Action changed) {
                 if (Readers == null) return;
@@ -144,11 +133,11 @@ public sealed partial class GlassSurface {
         // Never keep this matrix across layout passes or scroll ticks.
         if (toViewport is { } middle && _scrollClip is { } viewport &&
             TryToAncestor(target, this, out var local) &&
-            TryToAncestor(viewport, common, out var outer, sampleWallpaper: true)) {
+            TryToAncestor(viewport, common, out var outer)) {
             destination = local * middle * outer;
             return true;
         }
-        return TryToAncestor(target, common, out destination, sampleWallpaper: true);
+        return TryToAncestor(target, common, out destination);
     }
 
     private Rect SampleWallpaperBounds(Visual target, double padding, Matrix? toViewport) {
@@ -175,12 +164,13 @@ public sealed partial class GlassSurface {
         return new Rect(RenderSize);
     }
 
-    internal static bool TryToAncestor(Visual node, Visual ancestor, out Matrix matrix, bool sampleWallpaper = false) {
+    internal static bool TryToAncestor(Visual node, Visual ancestor, out Matrix matrix) {
         matrix = Matrix.Identity;
         while (!ReferenceEquals(node, ancestor)) {
             if (VisualTreeHelper.GetEffect(node) is not (null or BlurEffect or DropShadowEffect or GlassCompositeEffect or SceneBlurEffect or MotionFadeEffect or BubbleDissolveEffect) ||
                 VisualTreeHelper.GetParent(node) is not Visual parent) return false;
-            if (VisualTreeHelper.GetTransform(node) is { } transform && (!sampleWallpaper || !IsPageLayer(node))) matrix.Append(transform.Value);
+            // The wallpaper is fixed in window space, including during GPU page transitions.
+            if (VisualTreeHelper.GetTransform(node) is { } transform) matrix.Append(transform.Value);
             Vector offset = VisualTreeHelper.GetOffset(node);
             matrix.Translate(offset.X, offset.Y);
             node = parent;

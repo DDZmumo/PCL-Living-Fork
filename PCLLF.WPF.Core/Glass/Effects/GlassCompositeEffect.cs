@@ -193,6 +193,16 @@ public static partial class UiEffects {
     // their existing still/paired textures. Never apply an effect to the dialog.
     private static readonly DependencyProperty ModalBlurProperty = DependencyProperty.RegisterAttached(
         "ModalBlur", typeof(BlurEffect), typeof(UiEffects));
+    private sealed record ModalPass(FrameworkElement Layer, SceneBlurEffect Shader);
+    private static readonly DependencyProperty ModalPassProperty = DependencyProperty.RegisterAttached(
+        "ModalPass", typeof(ModalPass), typeof(UiEffects));
+
+    // Temporarily release the inner pass for an unfiltered crash-report snapshot too.
+    public static void ReleaseModalPass(FrameworkElement target) {
+        if (target.GetValue(ModalPassProperty) is not ModalPass pass) return;
+        target.ClearValue(ModalPassProperty);
+        if (ReferenceEquals(pass.Layer.Effect, pass.Shader)) pass.Layer.ClearValue(UIElement.EffectProperty);
+    }
 
     public static void AttachModalBlur(FrameworkElement target, BlurEffect original) {
         if (!DevComposition.ModalRequested) { target.Effect = original; return; }
@@ -211,17 +221,42 @@ public static partial class UiEffects {
             var size = target.RenderSize;
             var dpi = VisualTreeHelper.GetDpi(target);
             try {
-                shader = SceneBlurEffect.ConfigurePlane(target.Effect, original.Radius,
-                    size.Width, size.Height, size.Width * dpi.DpiScaleX, size.Height * dpi.DpiScaleY);
+                // BodyFrame and its content root are separate compositor layers. Use the
+                // existing pair without reparenting the live UI or capturing the window.
+                if (target is Border { Child: Grid layer } && layer is { IsLoaded: true, IsVisible: true } &&
+                    layer.ActualWidth > 0 && layer.ActualHeight > 0 && size.Width > 0 && size.Height > 0) {
+                    var first = target.GetValue(ModalPassProperty) as ModalPass;
+                    if (first != null && (first.Layer != layer || first.Shader != layer.Effect)) {
+                        ReleaseModalPass(target);
+                        first = null;
+                    }
+                    if (first == null && layer.Effect == null && layer.ReadLocalValue(UIElement.EffectProperty) == DependencyProperty.UnsetValue) {
+                        first = new ModalPass(layer, new SceneBlurEffect());
+                        target.SetValue(ModalPassProperty, first);
+                        layer.Effect = first.Shader;
+                    }
+                    if (first != null) {
+                        first.Shader.SetAxis(layer.RenderSize, dpi, original.Radius, horizontal: true);
+                        shader = target.Effect as SceneBlurEffect ?? new SceneBlurEffect();
+                        shader.SetAxis(size, dpi, original.Radius, horizontal: false);
+                    }
+                } else {
+                    ReleaseModalPass(target);
+                    shader = SceneBlurEffect.ConfigurePlane(target.Effect, original.Radius,
+                        size.Width, size.Height, size.Width * dpi.DpiScaleX, size.Height * dpi.DpiScaleY);
+                }
             } catch (Exception error) when (RenderFailure(error)) {
+                shader = null;
                 UiEffectSession.Fail(target, UiEffectFailure.Frost, error);
             }
         }
+        if (shader == null) ReleaseModalPass(target);
         Effect next = shader == null ? original : shader;
         if (target.Effect != next) target.Effect = next;
     }
 
     public static void DetachModalBlur(FrameworkElement target, Effect? previous) {
+        ReleaseModalPass(target);
         if (DevComposition.ModalRequested) target.ClearValue(ModalBlurProperty);
         target.Effect = previous;
     }
@@ -495,14 +530,33 @@ internal sealed class RailRevealEffect : ShaderEffect {
 
 internal sealed class SceneBlurEffect : ShaderEffect {
     internal static readonly Lazy<PixelShader?> Shader = new(() => UiEffects.Load("SceneBlur",
-        "42F66AA48252A950CAB4A876B437468249F97869C45F9EE198635804B71C353E"));
-    private static readonly DependencyProperty InputProperty = RegisterPixelShaderSamplerProperty("Input", typeof(SceneBlurEffect), 0);
-    private static readonly DependencyProperty DeltaProperty = DependencyProperty.Register("Delta", typeof(Point4D),
-        typeof(SceneBlurEffect), new UIPropertyMetadata(new Point4D(), PixelShaderConstantCallback(0)));
+        "85CEEB39B38011E6C728D950B60712BF391123013295820175F6E02151F975C8"));
+    private static readonly DependencyProperty InputProperty = RegisterPixelShaderSamplerProperty("Input", typeof(SceneBlurEffect), 0, SamplingMode.Bilinear);
+    private static DependencyProperty Constant(string name, int index) => DependencyProperty.Register(name, typeof(Point4D),
+        typeof(SceneBlurEffect), new UIPropertyMetadata(new Point4D(), PixelShaderConstantCallback(index)));
+    private static readonly DependencyProperty BoundsProperty = Constant("Bounds", 0);
+    private static readonly DependencyProperty FirstProperty = Constant("FirstPair", 1);
+    private static readonly DependencyProperty LastProperty = Constant("LastPair", 2);
+    private static readonly DependencyProperty WeightsProperty = Constant("Weights", 3);
     public SceneBlurEffect() {
         PixelShader = Shader.Value;
         UpdateShaderValue(InputProperty);
-        UpdateShaderValue(DeltaProperty);
+        UpdateShaderValue(BoundsProperty);
+        UpdateShaderValue(FirstProperty);
+        UpdateShaderValue(LastProperty);
+        UpdateShaderValue(WeightsProperty);
+    }
+    internal void SetAxis(Size size, DpiScale dpi, double radius, bool horizontal) {
+        // Adjacent Gaussian weights (sigma 3.4, support -8..8) are paired into
+        // bilinear taps. Keep the kernel centred and normalized throughout the spring.
+        // Pair adjacent texels in device space. A DIP step would skip whole columns
+        // at high scaling and make small glyphs appear several times.
+        double x = horizontal ? radius / (6 * size.Width * dpi.DpiScaleX) : 0;
+        double y = horizontal ? 0 : radius / (6 * size.Height * dpi.DpiScaleY);
+        SetValue(BoundsProperty, new Point4D(.5 / (size.Width * dpi.DpiScaleX), .5 / (size.Height * dpi.DpiScaleY), .11877384, 0));
+        SetValue(FirstProperty, new Point4D(x * 1.467606, y * 1.467606, x * 3.424881, y * 3.424881));
+        SetValue(LastProperty, new Point4D(x * 5.383249, y * 5.383249, x * 7.343263, y * 7.343263));
+        SetValue(WeightsProperty, new Point4D(.21365020, .13992773, .06531338, .02172177));
     }
     internal static SceneBlurEffect? Configure(Image image, double radius) {
         if (!UiEffects.Supports(image, UiShader.Blur) || image.Source is not BitmapSource { IsFrozen: true } source ||
@@ -514,7 +568,11 @@ internal sealed class SceneBlurEffect : ShaderEffect {
         if (Shader.Value == null || width <= 0 || height <= 0 || pixelWidth < 1 || pixelHeight < 1) return null;
         var effect = previous as SceneBlurEffect ?? new SceneBlurEffect();
         double spacing = Math.Sqrt(2) * radius / 3;
-        effect.SetValue(DeltaProperty, new Point4D(spacing/width, spacing/height, .5/pixelWidth, .5/pixelHeight));
+        double x = spacing / width, y = spacing / height;
+        effect.SetValue(BoundsProperty, new Point4D(.5/pixelWidth, .5/pixelHeight, .25, 0));
+        effect.SetValue(FirstProperty, new Point4D(x, 0, 0, y));
+        effect.SetValue(LastProperty, new Point4D(x, y, x, -y));
+        effect.SetValue(WeightsProperty, new Point4D(.125, .125, .0625, .0625));
         return effect;
     }
 }

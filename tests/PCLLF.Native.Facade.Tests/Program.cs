@@ -39,6 +39,7 @@ internal static class Program
         ["resource-detail-loader-filters"] = ResourceDetailLoaderFilterChecks.Run,
         ["resource-shell-sync"] = ResourceShellSyncChecks.Run,
         ["glass-modal-lifecycle"] = GlassModalLifecycleChecks.Run,
+        ["glass-wallpaper-fit"] = GlassModalLifecycleChecks.WallpaperFit,
         ["custom-content-security"] = CustomContentSecurityChecks.Run,
         ["agent-privacy"] = AgentPrivacyChecks.Run,
         ["agent-settings"] = AgentPrivacyChecks.CheckSettings,

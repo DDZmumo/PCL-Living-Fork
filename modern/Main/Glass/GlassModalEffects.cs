@@ -377,6 +377,7 @@ internal sealed class GlassModalEffects : IDisposable {
         bool bodyHidden = _crashSnapshot?.Source is not null;
         try {
             if (bodyHidden) _blurTarget.SetCurrentValue(UIElement.OpacityProperty, _bodyOpacity);
+            UiEffects.ReleaseModalPass(_blurTarget);
             _blurTarget.Effect = _originalEffect;
             _blurTarget.CacheMode = _originalCacheMode;
             return GlassBackdropSampling.Capture(_blurTarget);
@@ -386,6 +387,7 @@ internal sealed class GlassModalEffects : IDisposable {
             if (bodyHidden) _blurTarget.SetCurrentValue(UIElement.OpacityProperty, 0d);
             _blurTarget.CacheMode = cacheMode;
             _blurTarget.Effect = effect;
+            UiEffects.RefreshModalBlur(_blurTarget);
             EndStage("capture", started);
         }
     }

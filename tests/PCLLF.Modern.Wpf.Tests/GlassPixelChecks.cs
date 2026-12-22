@@ -31,10 +31,36 @@ internal static class GlassPixelChecks {
         if (!UiEffects.Available || !UiEffects.HardwareEligible || UiEffects.ForceCpu) return;
         if (GlassCompositeEffect.Shader.Value == null) throw new InvalidOperationException("Embedded GlassComposite failed verification.");
         CheckClassicWater();
+        CheckModalGaussian();
         CheckTide();
         CheckTransitions();
         CheckTone();
         CheckGeometry();
+    }
+
+    private static void CheckModalGaussian() {
+        if (SceneBlurEffect.Shader.Value == null) throw new InvalidOperationException("SceneBlur bytecode verification failed.");
+        foreach (double scale in new[] { 1d, 1.25, 1.5, 1.75, 2 }) {
+            const int side = 112;
+            var horizontal = new SceneBlurEffect();
+            var vertical = new SceneBlurEffect();
+            var content = new Grid { Background = Brushes.Black, Effect = horizontal };
+            content.Children.Add(new Border { Background = Brushes.White, Width = 2 / scale, Height = 2 / scale });
+            var body = new Border { Width = side, Height = side, Child = content, Effect = vertical };
+            var dpi = new DpiScale(scale, scale);
+            horizontal.SetAxis(new Size(side, side), dpi, 6, true);
+            vertical.SetAxis(new Size(side, side), dpi, 6, false);
+            byte[] pixels = Paint(body, scale);
+            int width = (int)(side * scale), center = width / 2;
+            int Luma(int x, int y) => pixels[4 * ((center + y) * width + center + x)];
+            if (Luma(0, 0) is < 6 or > 32 || Luma(6, 0) < 1 || Luma(0, 6) < 1 || Luma(12, 0) > 0)
+                throw new InvalidOperationException($"Unexpected Gaussian spread at {scale}: {Luma(0,0)}, {Luma(6,0)}, {Luma(0,6)}.");
+            for (int i = 1; i <= 10; i++)
+                if (Luma(i, 0) > Luma(i - 1, 0) + 1 || Luma(0, i) > Luma(0, i - 1) + 1 ||
+                    Math.Abs(Luma(i, 0) - Luma(0, i)) > 1 || Math.Abs(Luma(i, 0) - Luma(-1 - i, 0)) > 1)
+                    throw new InvalidOperationException($"Gaussian halo or asymmetric sample at {scale}, offset {i}.");
+        }
+        Console.WriteLine("PASS modal Gaussian: symmetric, single peak from 100% to 200% DPI.");
     }
 
     // RenderTargetBitmap runs the shader through WPF's software rasterizer.

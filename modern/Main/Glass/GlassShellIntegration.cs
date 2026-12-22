@@ -978,11 +978,9 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         bool video = source is not null && ReferenceEquals(source, GlassVideoWallpaper.Source);
         IReadOnlyList<Color> sidebarColors = _sidebarPalette.Read(source, video);
         if (video) GlassVideoWallpaper.SetFrostViewport(width, height, fit == 3, Math.Clamp(blur, 0, 40));
-        // Video always fills (cover) directly: composing it into a drawing would freeze it on one frame.
-        bool directStretch = source is not null && (video || fit is 2 or 3 || fit == 0 && !(source.Width < width / 2 && source.Height < height / 2));
-        string options = directStretch
-            ? FormattableString.Invariant($"{fit}:{blur}:direct")
-            : FormattableString.Invariant($"{fit}:{blur}:{width:0.###}:{height:0.###}");
+        var size = new Size(width, height);
+        int mode = GlassBackdropSampling.WallpaperMode(source, fit, size, video);
+        string options = $"{mode}:{blur}:{video}";
         bool sameSource = ReferenceEquals(source, _wallpaperSource);
         if (sameSource && options == _wallpaperOptions) {
             View.SetWallpaperColors(sidebarColors);
@@ -996,9 +994,9 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         _wallpaperSource = source;
         _wallpaperOptions = options;
         _wallpaperOpacity = opacity;
-        ImageSource? displayed = source is null ? null : directStretch ? source : ComposeWallpaper(source, new Size(width, height), fit);
+        ImageSource? displayed = source;
         if (wallpaper is not null) {
-            wallpaper.Stretch = directStretch ? (fit == 3 ? Stretch.Fill : Stretch.UniformToFill) : Stretch.Fill;
+            displayed = GlassBackdropSampling.PlaceWallpaper(wallpaper, source, mode, size);
             wallpaper.Opacity = Math.Clamp(opacity / 1000d, 0, 1);
             int clampedBlur = source is null ? 0 : Math.Clamp(blur, 0, 40);
             if (_appliedWallpaperBlur != (clampedBlur, video)) {
@@ -1097,24 +1095,6 @@ internal sealed partial class GlassShellIntegration : IDisposable {
     private void UpdateAmbientWallpaper() {
         GlassMaterial.SetWallpaperSource(_root, View.ActiveWallpaperMaterial);
         GlassMaterial.SetWallpaperHost(_root, View.ActiveWallpaperHost);
-    }
-    private static DrawingImage ComposeWallpaper(ImageSource source, Size viewport, int fit) {
-        if (fit == 0) fit = source.Width < viewport.Width / 2 && source.Height < viewport.Height / 2 ? 4 : 2;
-        var image = new ImageBrush(source) { Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Center, AlignmentY = AlignmentY.Center };
-        if (fit == 1) image.Stretch = Stretch.None;
-        else if (fit == 3) image.Stretch = Stretch.Fill;
-        else if (fit == 4) {
-            image.Stretch = Stretch.None; image.TileMode = TileMode.Tile;
-            image.ViewportUnits = BrushMappingMode.Absolute;
-            image.Viewport = new Rect(0, 0, Math.Max(1, source.Width), Math.Max(1, source.Height));
-        }
-        image.AlignmentX = fit is 5 or 7 or 9 ? AlignmentX.Left : fit is 6 or 8 or 10 ? AlignmentX.Right : AlignmentX.Center;
-        image.AlignmentY = fit is 5 or 6 or 11 ? AlignmentY.Top : fit is 7 or 8 or 12 ? AlignmentY.Bottom : AlignmentY.Center;
-        var group = new DrawingGroup();
-        using (DrawingContext context = group.Open()) context.DrawRectangle(image, null, new Rect(viewport));
-        var result = new DrawingImage(group);
-        if (result.CanFreeze) result.Freeze();
-        return result;
     }
     private void OnRegionsChanged(object? sender, EventArgs args) {
         RefreshRegions();

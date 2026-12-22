@@ -1146,8 +1146,16 @@ internal static class GlassShellChecks
                     VisualAssetChecks.Pump(() => view.PageContentHost.Opacity == 1 && view.PageContentHost.Effect == null && !view.IsTransitioning,
                         "First GPU page ready");
                     var oldHost = view.PageContentHost;
-                    view.SetPageContent(new Border { Background = Brushes.Blue });
+                    var liveWallpaper = Part<Image>(view, "WallpaperImage");
+                    var entering = new GlassSurface { WallpaperHost = liveWallpaper, WallpaperSource = liveWallpaper.Source,
+                        Background = Brushes.Transparent, BlurRadius = 18, Height = 184, Margin = new Thickness(22) };
+                    view.SetPageContent(entering);
                     VisualAssetChecks.Pump(() => view.PageContentHost.Effect?.GetType().Name == "MotionFadeEffect", "GPU page entrance");
+                    var expected = liveWallpaper.TransformToVisual(entering).TransformBounds(new Rect(liveWallpaper.RenderSize));
+                    var sampledBounds = (Rect)Native.Call(typeof(GlassSurface), "GetWallpaperBounds", entering, entering, 0d)!;
+                    Native.Check(Math.Abs(expected.Y - sampledBounds.Y) < .1 && Math.Abs(expected.X - sampledBounds.X) < .1 &&
+                        Math.Abs(expected.Width - sampledBounds.Width) < .1 && Math.Abs(expected.Height - sampledBounds.Height) < .1,
+                        $"GPU entrance carried a resting wallpaper sample: {sampledBounds}, expected {expected}.");
                     Native.Check(view.PageContentHost.IsHitTestVisible && !oldHost.IsHitTestVisible &&
                         view.PageContentHost.Effect?.GetType().Name == "MotionFadeEffect", "Retained transition lost input ownership.");
                     view.SetPageContent(first);

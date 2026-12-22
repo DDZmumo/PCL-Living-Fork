@@ -17,6 +17,59 @@ using PCLLF.Presentation.Shell;
 namespace PCLLF.Native.Facade.Tests;
 
 internal static class GlassModalLifecycleChecks {
+    internal static void WallpaperFit(FixtureEnvironment environment) {
+        var pattern = new DrawingGroup();
+        using (var dc = pattern.Open()) {
+            dc.DrawRectangle(Brushes.SteelBlue, null, new Rect(0, 0, 320, 180));
+            dc.DrawEllipse(Brushes.Orange, null, new Point(160, 90), 46, 46);
+        }
+        pattern.Freeze();
+        var source = new DrawingImage(pattern);
+        source.Freeze();
+        var image = new Image();
+        var viewport = new Grid { ClipToBounds = true, HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Top, Children = { image } };
+        var window = new Window { Content = new Grid { Children = { viewport } }, Width = 950, Height = 640,
+            Left = -30000, Top = -30000, ShowActivated = false, ShowInTaskbar = false };
+        try {
+            window.Show();
+            foreach (bool classic in new[] { false, true }) {
+                foreach (int fit in new[] { 4, 1, 3, 5, 11, 6, 9, 2, 10, 7, 12, 8, 0 }) {
+                    var initial = new Size(500, 360);
+                    viewport.Width = initial.Width; viewport.Height = initial.Height;
+                    window.UpdateLayout();
+                    int mode = GlassBackdropSampling.WallpaperMode(source, fit, initial, false);
+                    image.Source = classic ? classicWpf::PCLLF.Wpf.Glass.GlassBackdropSampling.PlaceWallpaper(image, source, mode, initial) :
+                        GlassBackdropSampling.PlaceWallpaper(image, source, mode, initial);
+                    foreach (var size in new[] { initial, new Size(772, 238), new Size(295, 510), new Size(188, 134), initial }) {
+                        viewport.Width = size.Width; viewport.Height = size.Height;
+                        window.UpdateLayout();
+                        var rect = image.TransformToVisual(viewport).TransformBounds(new Rect(image.RenderSize));
+                        if (fit is 3 or 4) {
+                            Native.Check(Math.Abs(rect.Width - size.Width) < 1 && Math.Abs(rect.Height - size.Height) < 1,
+                                $"Fill or tile coverage drifted at {size} (fit {fit}, {rect}).");
+                            if (fit == 4) Native.Check(image.Source is DrawingImage { Drawing: GeometryDrawing {
+                                Brush: ImageBrush { TileMode: TileMode.Tile, Viewport: { Width: 320, Height: 180 } } } },
+                                "Window resize changed tile size.");
+                            continue;
+                        }
+                        double scale = fit == 1 ? 1 : Math.Max(size.Width / 320, size.Height / 180);
+                        double x = fit is 5 or 7 or 9 ? 0 : fit is 6 or 8 or 10 ? 1 : .5;
+                        double y = fit is 5 or 6 or 11 ? 0 : fit is 7 or 8 or 12 ? 1 : .5;
+                        Native.Check(ReferenceEquals(source, image.Source) && Math.Abs(rect.Width - 320 * scale) < 1 &&
+                            Math.Abs(rect.Height - 180 * scale) < 1 && Math.Abs(rect.Left - (size.Width - rect.Width) * x) < 1 &&
+                            Math.Abs(rect.Top - (size.Height - rect.Height) * y) < 1,
+                            $"Wallpaper fit={fit}, classic={classic}, size={size}, source bounds={rect}, scale={scale}.");
+                    }
+                }
+            }
+            Native.Check(GlassBackdropSampling.WallpaperMode(source, 0, new Size(900, 500), false) == 4 &&
+                GlassBackdropSampling.WallpaperMode(source, 4, new Size(900, 500), true) == 2,
+                "Automatic tiling or live video policy changed.");
+            Console.WriteLine("PASS 13 wallpaper modes across 5 viewport sizes in both shells, no timer-driven refresh.");
+        } finally { window.Close(); }
+    }
+
     internal static void Run(FixtureEnvironment environment) {
         using var scope = new VisualAssetChecks.Scope(environment, "modal-lifecycle");
         if (Environment.GetEnvironmentVariable("PCLLF_RENDER_BENCH") is { Length: > 0 } mode) {
@@ -25,6 +78,7 @@ internal static class GlassModalLifecycleChecks {
             return;
         }
         if (Environment.GetEnvironmentVariable("PCLLF_TEST_MOTION_GPU") == "1") {
+            CaptureBlur(Environment.GetEnvironmentVariable("PCLLF_MODAL_SAMPLE"));
             CheckLiveModal(false);
             CheckLiveModal(true);
         }
@@ -35,6 +89,62 @@ internal static class GlassModalLifecycleChecks {
         Effects();
         environment.AssertNoForbiddenIo();
         Console.WriteLine("PASS modal lifecycle: login/text/input/select logical exit state, unknown visible fallback, immediate scrim input ownership, resized DPI-aware frozen snapshot, independent projected input and reversible blur/close cleanup; no authentication work.");
+    }
+
+    private static void CaptureBlur(string? directory) {
+        if (!string.IsNullOrWhiteSpace(directory)) Directory.CreateDirectory(directory);
+        var content = new Grid { Background = new SolidColorBrush(Color.FromRgb(31, 32, 37)) };
+        var lines = new StackPanel { Margin = new Thickness(28, 20, 0, 0) };
+        foreach (string name in new[] { "实例管理", "实例设置", "模组", "资源包", "光影包", "Sodium Options API", "Fabric API Base" })
+            lines.Children.Add(new TextBlock { Text = name, FontSize = 17, Foreground = Brushes.White,
+                Height = 38, FontWeight = FontWeights.SemiBold });
+        content.Children.Add(lines);
+        var point = new Border { Background = Brushes.White, Width = 2, Height = 2, Margin = new Thickness(280, 80, 0, 0),
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+        content.Children.Add(point);
+        var bar = new Border { Background = Brushes.White, Width = 2, Height = 100, Margin = new Thickness(280, 142, 0, 0),
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+        content.Children.Add(bar);
+        var body = new Border { Child = content, CacheMode = new BitmapCache(.6) };
+        var dialog = new Border { HorizontalAlignment = HorizontalAlignment.Right, Background = new SolidColorBrush(Color.FromArgb(175, 32, 33, 37)),
+            Width = 240, Margin = new Thickness(0, 30, 24, 30), CornerRadius = new CornerRadius(16),
+            Child = new TextBlock { Text = "模组依赖关系", Margin = new Thickness(22), FontSize = 18, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White } };
+        var root = new Grid { Children = { body, new Border { Background = Brushes.Black, Opacity = .18 }, dialog } };
+        var window = new Window { Content = root, Width = 620, Height = 310, WindowStyle = WindowStyle.None,
+            Left = -30000, Top = -30000, ShowActivated = false, ShowInTaskbar = false };
+        try {
+            window.Show();
+            VisualAssetChecks.Drain();
+            var blur = new BlurEffect { Radius = 6, KernelType = KernelType.Gaussian };
+            UiEffects.SetBackend(window, 1);
+            VisualAssetChecks.Pump(() => UiEffects.CanUseShader(body), "GPU modal comparison", 3000);
+            UiEffects.AttachModalBlur(body, blur);
+            Native.Check(body.Effect?.GetType().Name == "SceneBlurEffect" && content.Effect?.GetType().Name == "SceneBlurEffect"
+                && dialog.Effect == null, "The two modal passes must stay on the background.");
+            var pixels = new RenderTargetBitmap(620, 310, 96, 96, PixelFormats.Pbgra32);
+            pixels.Render(root);
+            var scan = new byte[28 * 4];
+            pixels.CopyPixels(new Int32Rect(267, 190, 28, 1), scan, scan.Length, 0);
+            var profile = Enumerable.Range(0, 28).Select(i => (int)scan[i * 4 + 2]).ToArray();
+            int peak = Array.IndexOf(profile, profile.Max());
+            int ripple = 0;
+            for (int i = 1; i < profile.Length; i++)
+                ripple += Math.Max(0, i <= peak ? profile[i - 1] - profile[i] : profile[i] - profile[i - 1]);
+            Native.Check(peak is >= 12 and <= 15 && profile.Max() - profile.Min() is > 10 and < 120 && ripple <= 10,
+                "A single line produced secondary peaks in the modal blur: " + string.Join(",", profile));
+            Console.WriteLine($"PASS modal Gaussian profile, secondary contrast={ripple}.");
+            if (!string.IsNullOrWhiteSpace(directory)) VisualAssetChecks.Save(pixels, Path.Combine(directory, "gpu.png"));
+            UiEffects.SetBackend(window, 0);
+            UiEffects.RefreshModalBlur(body);
+            Native.Check(body.Effect == blur && content.Effect == null && dialog.Effect == null, "Returning to WPF left a shader attached.");
+            if (!string.IsNullOrWhiteSpace(directory)) VisualAssetChecks.Render(root, Path.Combine(directory, "wpf.png"), 620, 310);
+            var other = new DropShadowEffect();
+            content.Effect = other;
+            UiEffects.SetBackend(window, 1);
+            UiEffects.RefreshModalBlur(body);
+            Native.Check(body.Effect == blur && content.Effect == other, "Overwrote an unrelated child effect.");
+            UiEffects.DetachModalBlur(body, null);
+        } finally { window.Close(); }
     }
 
     private static void CheckLiveModal(bool legacy) {
