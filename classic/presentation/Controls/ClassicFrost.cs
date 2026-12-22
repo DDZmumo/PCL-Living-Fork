@@ -40,17 +40,18 @@ public sealed class ClassicFrost : Canvas
         };
         private DispatcherOperation? _pending;
         private Window? _owner;
-        private readonly Dictionary<double, (ImageSource Source, Size Size, DpiScale Dpi, Stretch Stretch, IDisposable Lease)> _jobs = new();
+        private readonly Dictionary<double, IDisposable> _jobs = new();
 
-        internal bool Resize(Panel host, double radius, ImageBrush brush) {
-            var size = host.RenderSize;
-            var dpi = VisualTreeHelper.GetDpi(host);
-            if (_jobs.TryGetValue(radius, out var prior)) {
-                if (prior.Size == size && prior.Dpi.Equals(dpi) && prior.Stretch == brush.Stretch &&
-                    ReferenceEquals(brush.ImageSource, prior.Source)) return true;
-                prior.Lease.Dispose();
-                _jobs.Remove(radius);
-            }
+        private bool HasCurrentJob(Panel host, double radius) {
+            if (!_jobs.TryGetValue(radius, out var lease)) return false;
+            if (GlassBackdropSampling.IsCurrentResize(host, radius, lease)) return true;
+            lease.Dispose();
+            _jobs.Remove(radius);
+            return false;
+        }
+
+        internal bool Resize(Panel host, double radius) {
+            if (HasCurrentJob(host, radius)) return true;
             var lease = GlassBackdropSampling.PrepareResize(host, radius, success => {
                 _jobs.Remove(radius);
                 if (!success) return; // retain the last good blur until the next material change
@@ -58,12 +59,12 @@ public sealed class ClassicFrost : Canvas
                     if (ReferenceEquals(frost._backdrop, host) && frost._blur.Radius == radius) frost.Sync();
             });
             if (lease == null) return false;
-            _jobs.Add(radius, (brush.ImageSource, size, dpi, brush.Stretch, lease));
+            _jobs.Add(radius, lease);
             return true;
         }
 
         private void CancelResize() {
-            foreach (var job in _jobs.Values) job.Lease.Dispose();
+            foreach (var job in _jobs.Values) job.Dispose();
             _jobs.Clear();
         }
 
@@ -97,7 +98,10 @@ public sealed class ClassicFrost : Canvas
 
         private void Changed(object? sender, EventArgs args)
         {
-            CancelResize();
+            if (_jobs.Count != 0 && sender is Panel host) {
+                HasCurrentJob(host, CardBlurRadius);
+                HasCurrentJob(host, SidebarBlurRadius);
+            }
             foreach (var frost in new List<ClassicFrost>(this)) frost.Sync();
         }
 
@@ -108,7 +112,8 @@ public sealed class ClassicFrost : Canvas
                 try {
                     // A cache miss can render a detached visual and re-enter layout.
                     foreach (var frost in new List<ClassicFrost>(this))
-                        if (ReferenceEquals(frost._backdrop, host)) frost.Sync(build: true);
+                        if (ReferenceEquals(frost._backdrop, host) && !HasCurrentJob(host, frost._blur.Radius))
+                            frost.Sync(build: true);
                 } finally { _pending = null; }
             }, DispatcherPriority.Background);
         }
@@ -291,7 +296,7 @@ public sealed class ClassicFrost : Canvas
         bool resizing = pending && _shared?.ImageSource != null && brush != null && ReferenceEquals(_wallpaper, brush.ImageSource) &&
             _sampleKey.Stretch == brush.Stretch && _sampleKey.Radius == _blur.Radius &&
             (_sampleKey.Size != backdrop.RenderSize || !_sampleKey.Dpi.Equals(dpi)) &&
-            Samples.TryGetValue(backdrop, out var active) && active.Resize(backdrop, _blur.Radius, brush);
+            Samples.TryGetValue(backdrop, out var active) && active.Resize(backdrop, _blur.Radius);
         if (shared || resizing) {
             _shared ??= new ImageBrush { ViewboxUnits = BrushMappingMode.Absolute, Stretch = Stretch.Fill };
             if (shared) {

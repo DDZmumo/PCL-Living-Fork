@@ -220,6 +220,7 @@ public sealed partial class GlassSurface {
                 }
                 return;
             }
+            if (WallpaperBlurCache.IsCurrentResize(_resize, host, source, stretch, radius)) return;
             CancelResize();
             if (Dispatcher.HasShutdownStarted) return;
             // Never nest a RenderTargetBitmap.Render in a material's OnRender or a layout callback.

@@ -63,13 +63,8 @@ public static class GlassBackdropSampling
         image = null;
         padding = 0;
         pending = false;
-        if (LegacyCards || host.Effect != null || host.OpacityMask != null || host.Clip != null ||
-            host.Children.Count != 0 || host.Background is not ImageBrush {
-                ImageSource: BitmapSource { IsFrozen: true } source, TileMode: TileMode.None,
-                Stretch: Stretch.Fill or Stretch.UniformToFill, AlignmentX: AlignmentX.Center, AlignmentY: AlignmentY.Center,
-                ViewboxUnits: BrushMappingMode.RelativeToBoundingBox, ViewportUnits: BrushMappingMode.RelativeToBoundingBox
-            } brush || brush.Viewbox != new Rect(0, 0, 1, 1) || brush.Viewport != new Rect(0, 0, 1, 1) ||
-            !brush.Transform.Value.IsIdentity || !brush.RelativeTransform.Value.IsIdentity) return false;
+        if (EligibleBrush(host) is not { } brush) return false;
+        var source = brush.ImageSource;
         if (!WallpaperBlurCache.TryGet(host, source, brush.Stretch, radius, out var frame)) {
             if (FailShared) return false;
             if (!build) { pending = true; return false; }
@@ -80,6 +75,22 @@ public static class GlassBackdropSampling
         padding = frame.Padding;
         return true;
     }
+
+    private static ImageBrush? EligibleBrush(Panel host) {
+        if (LegacyCards || host.Effect != null || host.OpacityMask != null || host.Clip != null ||
+            host.Children.Count != 0 || host.Background is not ImageBrush {
+                ImageSource: BitmapSource { IsFrozen: true }, TileMode: TileMode.None,
+                Stretch: Stretch.Fill or Stretch.UniformToFill, AlignmentX: AlignmentX.Center, AlignmentY: AlignmentY.Center,
+                ViewboxUnits: BrushMappingMode.RelativeToBoundingBox, ViewportUnits: BrushMappingMode.RelativeToBoundingBox
+            } brush || brush.Viewbox != new Rect(0, 0, 1, 1) || brush.Viewport != new Rect(0, 0, 1, 1) ||
+            !brush.Transform.Value.IsIdentity || !brush.RelativeTransform.Value.IsIdentity) return null;
+        return brush;
+    }
+
+    /// <summary>Opacity changes can reuse an outstanding blur while its sampling inputs are unchanged.</summary>
+    public static bool IsCurrentResize(Panel host, double radius, IDisposable lease) =>
+        EligibleBrush(host) is { } brush &&
+        WallpaperBlurCache.IsCurrentResize(lease, host, brush.ImageSource, brush.Stretch, radius);
 
     /// <summary>Call only after TryWallpaper reported a cache miss for the same eligible brush.</summary>
     public static IDisposable? PrepareResize(Panel host, double radius, Action<bool> ready) =>
