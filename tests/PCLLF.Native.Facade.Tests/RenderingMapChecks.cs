@@ -48,6 +48,11 @@ internal static class RenderingMapChecks {
         var window = new Window { WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize,
             ShowActivated = false, ShowInTaskbar = false, Left = -30000, Top = -30000,
             Width = 1200, Height = 720, Content = root };
+        if (mode == "stress" && Environment.GetEnvironmentVariable("PCLLF_PROFILE_ONSCREEN") == "1") {
+            var work = SystemParameters.WorkArea;
+            window.Left = work.Left + Math.Max(0, (work.Width - window.Width) / 2);
+            window.Top = work.Top + Math.Max(0, (work.Height - window.Height) / 2);
+        }
         var pixels = new byte[1200 * 720 * 4];
         for (int i = 0; i < pixels.Length; i += 4) {
             int x = i / 4 % 1200, y = i / 4800;

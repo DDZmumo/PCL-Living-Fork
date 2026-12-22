@@ -23,6 +23,7 @@ public sealed partial class GlassSurface {
         return index == path.Count;
     }
     private ScrollContentPresenter? _scrollClip;
+    private Visual? _sharedAncestor;
     private readonly List<TransformWatch> _transformWatches = new();
     private void ClearTransformWatches() {
         foreach (var watch in _transformWatches) watch.Dispose();
@@ -30,6 +31,7 @@ public sealed partial class GlassSurface {
         _surfacePath.Clear();
         _hostPath.Clear();
         _scrollClip = null;
+        _sharedAncestor = null;
     }
 
     private void WatchRelativeTransforms(FrameworkElement? host) {
@@ -45,6 +47,7 @@ public sealed partial class GlassSurface {
         // destination together, so only watch their independent prefixes.
         int a = _surfacePath.Count, b = _hostPath.Count;
         while (a > 0 && b > 0 && ReferenceEquals(_surfacePath[a - 1], _hostPath[b - 1])) { --a; --b; }
+        _sharedAncestor = a < _surfacePath.Count ? _surfacePath[a] as Visual : null;
         Action changed = RelativeTransformChanged;
         for (int i = 0; i < a; ++i)
             if (_surfacePath[i] is UIElement element) _transformWatches.Add(new TransformWatch(element, changed));
@@ -124,7 +127,9 @@ public sealed partial class GlassSurface {
                 // TransformToVisual requests the whole scene's descendant bounds for Effect mappings.
                 // Blur and shadow leave coordinates unchanged. Compose only the actual 2D transforms
                 // on this hot path, and use WPF for unknown mappings, 3D and separate windows.
-                if (host.FindCommonVisualAncestor(target) is Visual common &&
+                // Reuse the ancestor already found when subscribing. Both walks below
+                // still validate the live paths and read current transforms and offsets.
+                if ((_sharedAncestor ?? host.FindCommonVisualAncestor(target)) is Visual common &&
                     TryToAncestor(host, common, out var source) && TryToAncestor(target, common, out var destination) &&
                     destination.HasInverse) {
                     destination.Invert();

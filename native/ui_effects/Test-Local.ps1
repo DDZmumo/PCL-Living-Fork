@@ -8,13 +8,18 @@ param(
     [switch] $Standard,
     [switch] $Build,
     [string] $Bundle,
-    [ValidateRange(1, 5)] [int] $Rounds = 5
+    [ValidateRange(1, 5)] [int] $Rounds = 5,
+    [switch] $OnScreen,
+    [switch] $Short
 )
 
 $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 $target = if ($Standard) { 'ui-standard' } else { 'ui-prototype' }
 $output = Join-Path $root "artifacts/ui-rendering-local/checks/$target/$Suite"
+if (($OnScreen -or $Short) -and $Suite -ne 'Profile') { throw '-OnScreen and -Short are only for the Profile suite.' }
+if ($OnScreen) { $output += '-OnScreen' }
+if ($Short) { $output += '-Short' }
 $native = Join-Path $root 'artifacts/ui-rendering-local/native'
 $wpf = 'tests/PCLLF.Modern.Wpf.Tests'
 $facade = 'tests/PCLLF.Native.Facade.Tests'
@@ -144,7 +149,10 @@ switch ($Suite) {
         $order = 'ABCD','BCDA','CDAB','DABC','ACBD'
         for ($round=1; $round -le $Rounds; $round++) {
             foreach ($mode in $order[$round-1].ToCharArray()) {
-                Invoke-RenderGroup "round-$round-$mode" 'glass-modal-lifecycle' @{PCLLF_RENDER_BENCH='stress';PCLLF_PROFILE_MODE=$mode}
+                $variables = @{PCLLF_RENDER_BENCH='stress'; PCLLF_PROFILE_MODE=$mode}
+                if ($OnScreen) { $variables.PCLLF_PROFILE_ONSCREEN = '1' }
+                if ($Short) { $variables.PCLLF_PROFILE_SHORT = '1' }
+                Invoke-RenderGroup "round-$round-$mode" 'glass-modal-lifecycle' $variables
             }
         }
     }
