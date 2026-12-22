@@ -78,8 +78,11 @@ public static partial class UiEffects {
 
     private static void PolicyChanged(DependencyObject element, DependencyPropertyChangedEventArgs args) {
         var changed = args.Property == DisabledShadersProperty ? (UiShader)args.OldValue ^ (UiShader)args.NewValue : UiShader.All;
-        if ((changed & UiShader.Glass) != 0 && element is GlassSurface surface)
+        if ((changed & (UiShader.Glass | UiShader.Rail)) != 0 && element is GlassSurface surface)
             surface.InvalidateMaterialPaint(includeBackdrop: true);
+        if ((changed & UiShader.Blur) != 0 && DevComposition.ModalRequested && element is FrameworkElement target &&
+            target.GetValue(ModalBlurProperty) is BlurEffect original)
+            UpdateModalBlur(target, original);
         else if ((changed & UiShader.Blur) != 0 && element is Image { Source: not null } snapshot &&
             snapshot.GetValue(SnapshotBlurProperty) is BlurEffect blur)
             UpdateSnapshot(snapshot, blur);
@@ -98,6 +101,43 @@ public static partial class UiEffects {
     public static bool IsCpu(DependencyObject owner) => ForceCpu || GetBackend(owner) == 2;
     public static bool CanUseShader(DependencyObject owner) => Available && !ForceCpu && GetBackend(owner) == 1 &&
         !MotionPreferences.Suppressed && !SystemParameters.HighContrast && HardwareEligible;
+    // Only the live background participates. Private reports and video use
+    // their existing still/paired textures. Never apply an effect to the dialog.
+    private static readonly DependencyProperty ModalBlurProperty = DependencyProperty.RegisterAttached(
+        "ModalBlur", typeof(BlurEffect), typeof(UiEffects));
+
+    public static void AttachModalBlur(FrameworkElement target, BlurEffect original) {
+        if (!DevComposition.ModalRequested) { target.Effect = original; return; }
+        target.SetValue(ModalBlurProperty, original);
+        UpdateModalBlur(target, original);
+    }
+
+    public static void RefreshModalBlur(FrameworkElement target) {
+        if (DevComposition.ModalRequested && target.GetValue(ModalBlurProperty) is BlurEffect original)
+            UpdateModalBlur(target, original);
+    }
+
+    private static void UpdateModalBlur(FrameworkElement target, BlurEffect original) {
+        SceneBlurEffect? shader = null;
+        if (Supports(target, UiShader.Blur) && target.IsLoaded && target.IsVisible) {
+            var size = target.RenderSize;
+            var dpi = VisualTreeHelper.GetDpi(target);
+            try {
+                shader = SceneBlurEffect.ConfigurePlane(target.Effect, original.Radius,
+                    size.Width, size.Height, size.Width * dpi.DpiScaleX, size.Height * dpi.DpiScaleY);
+            } catch (Exception error) when (RenderFailure(error)) {
+                UiEffectSession.Fail(target, UiEffectFailure.Frost, error);
+            }
+        }
+        Effect next = shader == null ? original : shader;
+        if (target.Effect != next) target.Effect = next;
+    }
+
+    public static void DetachModalBlur(FrameworkElement target, Effect? previous) {
+        if (DevComposition.ModalRequested) target.ClearValue(ModalBlurProperty);
+        target.Effect = previous;
+    }
+
     private static readonly DependencyProperty SnapshotBlurProperty = DependencyProperty.RegisterAttached(
         "SnapshotBlur", typeof(BlurEffect), typeof(UiEffects));
 
@@ -203,6 +243,54 @@ internal sealed class GlowEffect : ShaderEffect {
     }
     internal void Detach() {
         foreach (var offset in Offsets) ApplyAnimationClock(offset, null);
+    }
+}
+
+// The rail and account card share a fixed-size paint plane. Resizing the
+// reveal changes one constant and never rasterizes their interactive children.
+internal sealed class RailRevealEffect : ShaderEffect {
+    internal static readonly Lazy<PixelShader?> Shader = new(() => UiEffects.Load("RailReveal",
+        "86ADE58DBCFACDF2F2F128C17CFCD9BF02B4A4FA78269DC758808361C81CB3C4"));
+    private static readonly DependencyProperty InputProperty =
+        RegisterPixelShaderSamplerProperty("Input", typeof(RailRevealEffect), 0);
+    private static DependencyProperty Constant(string name, int index) =>
+        DependencyProperty.Register(name, typeof(Point4D), typeof(RailRevealEffect),
+            new UIPropertyMetadata(new Point4D(), PixelShaderConstantCallback(index)));
+    private static readonly DependencyProperty BoundsProperty = Constant("Bounds", 0);
+    private static readonly DependencyProperty ShapeProperty = Constant("Shape", 1);
+    private static readonly DependencyProperty RimProperty = Constant("Rim", 2);
+
+    public RailRevealEffect() {
+        PixelShader = Shader.Value;
+        UpdateShaderValue(InputProperty);
+        UpdateShaderValue(BoundsProperty);
+        UpdateShaderValue(ShapeProperty);
+        UpdateShaderValue(RimProperty);
+    }
+
+    internal void Resize(Size layout, Size visible, double scale) =>
+        SetValue(BoundsProperty, new Point4D(layout.Width * scale, layout.Height * scale,
+            visible.Width * scale, visible.Height * scale));
+
+    internal void SetOutline(double radius, double stroke, SolidColorBrush? brush) {
+        SetValue(ShapeProperty, new Point4D(radius, stroke, 0, 0));
+        SetValue(RimProperty, GlassCompositeEffect.Premultiply(brush, 1));
+    }
+
+    internal static RailRevealEffect? Configure(GlassSurface owner, Size layout, Size visible, RailRevealEffect? previous) {
+        if (!DevComposition.RailRequested || !UiEffects.Supports(owner, UiShader.Rail) ||
+            !owner.IsLoaded || !owner.IsVisible || owner.PaintsWallpaper ||
+            owner.HighlightOpacity != 0 || owner.Background is not SolidColorBrush ||
+            owner.BorderBrush is not (null or SolidColorBrush) || visible.Width < 1 || visible.Height < 1 ||
+            owner.CornerRadius != new CornerRadius(owner.CornerRadius.TopLeft) ||
+            owner.BorderThickness != new Thickness(owner.BorderThickness.Left)) return null;
+        var dpi = VisualTreeHelper.GetDpi(owner);
+        if (dpi.DpiScaleX != dpi.DpiScaleY || Shader.Value == null) return null;
+        var effect = previous ?? new RailRevealEffect();
+        effect.Resize(layout, visible, dpi.DpiScaleX);
+        effect.SetOutline(owner.CornerRadius.TopLeft * dpi.DpiScaleX,
+            owner.BorderThickness.Left * dpi.DpiScaleX, owner.BorderBrush as SolidColorBrush);
+        return effect;
     }
 }
 

@@ -16,8 +16,10 @@ public static class DevComposition {
     private static readonly string? Choice = Environment.GetEnvironmentVariable("PCLLF_D3D");
     private static bool Available => UiEffects.Available && RuntimeInformation.ProcessArchitecture == Architecture.X64 &&
         typeof(DevComposition).Assembly.GetManifestResourceInfo(Resource) != null;
-    public static bool VideoRequested { get; } = (Choice is "video" or "both") && Available;
-    public static bool PageRequested { get; } = (Choice is "page" or "both") && Available;
+    public static bool VideoRequested { get; } = (Choice is "video" or "both" or "all") && Available;
+    public static bool PageRequested { get; } = (Choice is "page" or "both" or "all") && Available;
+    public static bool RailRequested { get; } = (Choice is "rail" or "motion" or "all") && Available;
+    public static bool ModalRequested { get; } = (Choice is "modal" or "motion" or "all") && Available;
     internal static bool ImportRequested { get; } = VideoRequested && Environment.GetEnvironmentVariable("PCLLF_D3D_DECODE") != "upload";
     internal static bool Eligible(DependencyObject? owner) => owner != null && UiEffects.CanUseShader(owner);
 }

@@ -7,7 +7,7 @@ using MeloongCore;
 namespace PCLLF.Wpf.Glass;
 
 public enum UiEffectFailure {
-    LoadWallpaper, PreloadVideo, Player, FirstFrame, Reader, Frost, Snapshot, Glass, Bars, Line, Glow, VideoComposition, PageComposition
+    LoadWallpaper, PreloadVideo, Player, FirstFrame, Reader, Frost, Snapshot, Glass, Bars, Line, Glow, VideoComposition, PageComposition, Rail
 }
 
 /// <summary>Bounded and content-free diagnostics. Never pass file names or exception messages to the log.</summary>

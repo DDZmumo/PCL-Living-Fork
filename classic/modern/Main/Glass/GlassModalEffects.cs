@@ -85,6 +85,7 @@ internal sealed class GlassModalEffects : IDisposable {
         KeyboardNavigation.SetControlTabNavigation(_dialog, KeyboardNavigationMode.Cycle);
         KeyboardNavigation.SetDirectionalNavigation(_dialog, KeyboardNavigationMode.Contained);
         blurTarget.SizeChanged += OnBackgroundSizeChanged;
+        if (DevComposition.ModalRequested && owner is Window window) window.DpiChanged += OnOwnerDpiChanged;
     }
 
     internal static bool IsCrashReport(object? message) => message is MyMsgText text && text.LabTitle.Text == "Minecraft 出现错误";
@@ -174,7 +175,7 @@ internal sealed class GlassModalEffects : IDisposable {
             ReleaseCrashSnapshot();
             GlassMaterial.SetWallpaperHost(_dialog, _blurTarget);
             _blurTarget.CacheMode ??= _blurCache;
-            _blurTarget.Effect = _blur;
+            UiEffects.AttachModalBlur(_blurTarget, _blur);
         }
         if (snapshot != null) _ownedSnapshot = (GlassMaterial.GetWallpaperHost(_dialog) ?? _blurTarget, snapshot);
         GlassMaterial.SetWallpaperSource(_dialog, snapshot);
@@ -210,7 +211,7 @@ internal sealed class GlassModalEffects : IDisposable {
     }
 
     private void RestoreBodyEffect() {
-        _blurTarget.Effect = _originalEffect;
+        UiEffects.DetachModalBlur(_blurTarget, _originalEffect);
         _blurTarget.CacheMode = _originalCacheMode;
     }
 
@@ -267,7 +268,11 @@ internal sealed class GlassModalEffects : IDisposable {
         CancelSnapshotRefresh();
     }
 
-    private void OnBackgroundSizeChanged(object sender, SizeChangedEventArgs args) => RefreshSnapshot();
+    private void OnOwnerDpiChanged(object sender, DpiChangedEventArgs args) => UiEffects.RefreshModalBlur(_blurTarget);
+    private void OnBackgroundSizeChanged(object sender, SizeChangedEventArgs args) {
+        UiEffects.RefreshModalBlur(_blurTarget);
+        RefreshSnapshot();
+    }
     internal void RefreshSnapshot() {
         if (_disposed || _resizing || _message is null || _videoWallpaper is not null || _owner.Dispatcher.HasShutdownStarted || _snapshotRefresh?.Status == DispatcherOperationStatus.Pending) return;
         _snapshotRefresh = _owner.Dispatcher.BeginInvoke(DispatcherPriority.Render, new Action(() => {
@@ -304,6 +309,7 @@ internal sealed class GlassModalEffects : IDisposable {
     private void Apply(double value) {
         double p = Math.Clamp(value, 0, 1);
         _blur.Radius = BlurPeak * p;
+        UiEffects.RefreshModalBlur(_blurTarget);
         if (PCLLF.Wpf.Glass.UiEffects.Available && _crashSnapshot?.Source != null)
             PCLLF.Wpf.Glass.UiEffects.UpdateSnapshot(_crashSnapshot, _blur);
         UpdateCompanion(p);
@@ -332,6 +338,7 @@ internal sealed class GlassModalEffects : IDisposable {
     public void Dispose() {
         if (_disposed) return; _disposed = true;
         _blurTarget.SizeChanged -= OnBackgroundSizeChanged;
+        if (DevComposition.ModalRequested && _owner is Window window) window.DpiChanged -= OnOwnerDpiChanged;
         if (_videoOverlay is not null) _videoOverlay.SizeChanged -= OnVideoSizeChanged;
         if (_videoWallpaper is not null) _videoWallpaper.SizeChanged -= OnVideoSizeChanged;
         CancelSnapshotRefresh();

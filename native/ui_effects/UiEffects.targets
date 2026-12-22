@@ -12,6 +12,8 @@
                       LogicalName="PCLLF.Shaders.SpectrumLine.ps" />
     <EmbeddedResource Include="$(MSBuildThisFileDirectory)../../artifacts/ui-rendering-local/native/AmbientGlow.ps"
                       LogicalName="PCLLF.Shaders.AmbientGlow.ps" />
+    <EmbeddedResource Include="$(MSBuildThisFileDirectory)../../artifacts/ui-rendering-local/native/RailReveal.ps"
+                      LogicalName="PCLLF.Shaders.RailReveal.ps" />
     <EmbeddedResource Include="$(MSBuildThisFileDirectory)../../artifacts/ui-rendering-local/native/pcllf_composition.dll"
                       LogicalName="PCLLF.Native.pcllf_composition.dll" />
   </ItemGroup>

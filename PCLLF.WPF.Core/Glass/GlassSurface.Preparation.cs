@@ -146,7 +146,7 @@ public sealed partial class GlassSurface {
     private static bool TryToAncestor(Visual node, Visual ancestor, out Matrix matrix) {
         matrix = Matrix.Identity;
         while (!ReferenceEquals(node, ancestor)) {
-            if (VisualTreeHelper.GetEffect(node) is not (null or BlurEffect or DropShadowEffect or GlassCompositeEffect) ||
+            if (VisualTreeHelper.GetEffect(node) is not (null or BlurEffect or DropShadowEffect or GlassCompositeEffect or SceneBlurEffect) ||
                 VisualTreeHelper.GetParent(node) is not Visual parent) return false;
             if (VisualTreeHelper.GetTransform(node) is { } transform) matrix.Append(transform.Value);
             Vector offset = VisualTreeHelper.GetOffset(node);
