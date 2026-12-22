@@ -59,6 +59,11 @@ internal static class DevCompositionChecks {
     }
 
     internal static void Run() {
+        foreach (int hr in new[] { unchecked((int)0x80004001), unchecked((int)0x80004002) }) {
+            var error = Marshal.GetExceptionForHR(hr, new IntPtr(-1));
+            Check(error != null && VideoWallpaperPlayback.RecoverableImport(error),
+                $"Unsupported decoder format 0x{hr:X8} did not select the upload fallback.");
+        }
         var slots = new CompositionNative.TextureSlots();
         var held = Enumerable.Range(0, 6).Select(_ => slots.Rent()).ToArray();
         Check(held.Distinct().Count() == 6, "A decoded frame reused a live texture.");

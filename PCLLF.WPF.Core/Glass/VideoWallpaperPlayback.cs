@@ -273,6 +273,11 @@ public sealed partial class VideoWallpaperPlayback : IDisposable {
     private static bool Recoverable(Exception error) => error is System.ComponentModel.Win32Exception or COMException or InvalidDataException or IOException or UnauthorizedAccessException or
         NotSupportedException or DllNotFoundException or EntryPointNotFoundException or ArgumentException or InvalidOperationException or OverflowException or OutOfMemoryException;
 
+    // Marshal maps E_NOTIMPL and E_NOINTERFACE to managed exceptions outside
+    // COMException. Both are expected when a decoder cannot export a texture.
+    internal static bool RecoverableImport(Exception error) =>
+        error is NotImplementedException or InvalidCastException || Recoverable(error);
+
     private void Decode(string path, Size viewportPixels, IWallpaperReader? reader,
         MediaFoundationVideoReader.Frame firstFrame, long initialTime, bool software) {
         try {
@@ -328,7 +333,7 @@ public sealed partial class VideoWallpaperPlayback : IDisposable {
                             reader = new MediaFoundationVideoReader(path, viewportPixels, _colorBuffers, device: candidate);
                             if (resumeAfter is > 0) reader.Seek(resumeAfter.Value);
                             decoding = candidate;
-                        } catch (Exception e) when (Recoverable(e) || e is InvalidCastException) {
+                        } catch (Exception e) when (RecoverableImport(e)) {
                             reader?.Dispose();
                             reader = null;
                             rejected = candidate;
@@ -345,7 +350,7 @@ public sealed partial class VideoWallpaperPlayback : IDisposable {
                 MediaFoundationVideoReader.Frame? decoded;
                 bool more;
                 try { more = reader.Read(shouldCopy, out decoded); }
-                catch (Exception e) when (decoding != null && (Recoverable(e) || e is InvalidCastException)) {
+                catch (Exception e) when (decoding != null && RecoverableImport(e)) {
                     // Unsupported DXGI output, a type change or a retired device.
                     // Reopen without a manager once, keeping the original timeline.
                     _importFailures++;
