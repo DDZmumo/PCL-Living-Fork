@@ -40,6 +40,10 @@
             <ColumnDefinition Width="1*" x:Name="ColumnExtend" />
         </Grid.ColumnDefinitions>
         <TextBlock x:Name="LabTitle" TextTrimming="CharacterEllipsis" FontSize="14" IsHitTestVisible="False" />
+        <Border x:Name="ConnectorTag" Grid.Column="3" Background="{DynamicResource ColorBrush6}" CornerRadius="4"
+                Margin="6,0,0,0" VerticalAlignment="Center" Padding="6,1" Visibility="Collapsed">
+            <TextBlock Text="{lang:Tr '信雅互联'}" Foreground="{DynamicResource ColorBrush2}" FontSize="11" />
+        </Border>
         <TextBlock x:Name="LabSubtitle" Grid.Column="1" HorizontalAlignment="Left"
             TextTrimming="CharacterEllipsis" FontSize="12" IsHitTestVisible="False"
             Foreground="{DynamicResource ColorBrushGray1}" Opacity="0.4" VerticalAlignment="Bottom" Visibility="Collapsed" />

@@ -927,6 +927,15 @@ internal sealed class GlassAccountWorkspace : IDisposable
     // its inner neighbour narrows by StripRatio: the two nearest accounts lie almost
     // side by side, while the outer layers stack up ever more tightly.
     private const double DeckDepth = 4, StripRatio = .4, FarScale = .6, ScaleRatio = .65;
+    private static readonly DropShadowEffect DeckShadow = CreateDeckShadow();
+
+    private static DropShadowEffect CreateDeckShadow()
+    {
+        var shadow = new DropShadowEffect { BlurRadius = 24, ShadowDepth = 6, Direction = 270,
+            Opacity = .22, Color = Colors.Black, RenderingBias = RenderingBias.Performance };
+        shadow.Freeze();
+        return shadow;
+    }
     // The front card takes about two fifths of the deck, up to 380 × 540.
     private const double DeckMaxWidth = 380, DeckMaxHeight = 540, DeckInset = 12;
 
@@ -967,7 +976,7 @@ internal sealed class GlassAccountWorkspace : IDisposable
             if (card.Width != width) card.Width = width;
             if (card.Height != height) card.Height = height;
             double rank = index - _deckPosition, distance = Math.Abs(rank);
-            double presence = PresenceOf(card);
+            double presence = distance < DeckDepth + 1 ? PresenceOf(card) : 0;
             // Cards past the last layer wait exactly behind it and fade on the way.
             double opacity = Math.Clamp(DeckDepth + 1 - distance, 0, 1) * presence;
             if (opacity <= .01)
@@ -985,10 +994,14 @@ internal sealed class GlassAccountWorkspace : IDisposable
             var shift = (TranslateTransform)transforms[1];
             shift.X = centre + Math.Sign(rank) * DepthShift(depth, width, nearStrip, spread);
             ((TranslateTransform)transforms[2]).Y = 120 * (1 - presence);
-            card.Visibility = Visibility.Visible;
-            card.Opacity = opacity;
-            Panel.SetZIndex(card, index == foregroundIndex ? 1001 : 1000 - (int)Math.Round(distance * 100));
-            card.IsHitTestVisible = distance < DeckDepth + .5;
+            if (card.Visibility != Visibility.Visible) card.Visibility = Visibility.Visible;
+            if (card.Opacity != opacity) card.Opacity = opacity;
+            // Only relative ordering matters. Re-sort when the front changes,
+            // not on every hundredth of a fractional swipe.
+            int z = 1001 - Math.Abs(index - foregroundIndex);
+            if (Panel.GetZIndex(card) != z) Panel.SetZIndex(card, z);
+            bool reachable = distance < DeckDepth + .5;
+            if (card.IsHitTestVisible != reachable) card.IsHitTestVisible = reachable;
             // Rear layers sink into a faint shade so overlapping glass edges stay apart.
             if (card is Border { Child: Grid { Children.Count: 2 } frame } && frame.Children[1] is UIElement shade)
             {
@@ -1010,8 +1023,10 @@ internal sealed class GlassAccountWorkspace : IDisposable
         for (int index = 0; index < _dots.Children.Count; index++)
         {
             var dot = _dots.Children[index];
-            dot.Visibility = index >= first && index < first + 11 ? Visibility.Visible : Visibility.Collapsed;
-            dot.Opacity = index == _front ? 1 : .36;
+            var visible = index >= first && index < first + 11 ? Visibility.Visible : Visibility.Collapsed;
+            if (dot.Visibility != visible) dot.Visibility = visible;
+            double strength = index == _front ? 1 : .36;
+            if (dot.Opacity != strength) dot.Opacity = strength;
         }
     }
 
@@ -1355,7 +1370,7 @@ internal sealed class GlassAccountWorkspace : IDisposable
 
     private FrameworkElement DeckCard(FrameworkElement body, string name)
     {
-        var card = Card(new Thickness(22, 25, 22, 25));
+        var card = (GlassSurface)Card(new Thickness(22, 25, 22, 25));
         // Rounding the border and its padding separately can move the centre
         // by half a device pixel at fractional DPI. Keep the full card symmetric.
         card.UseLayoutRounding = false;
@@ -1375,7 +1390,8 @@ internal sealed class GlassAccountWorkspace : IDisposable
         // Depth scale, position along the deck, then the enter/leave lift.
         card.RenderTransformOrigin = new Point(.5, .5);
         card.RenderTransform = new TransformGroup { Children = { new ScaleTransform(1, 1), new TranslateTransform(), new TranslateTransform() } };
-        card.Effect = new DropShadowEffect { BlurRadius = 24, ShadowDepth = 6, Direction = 270, Opacity = .22, Color = Colors.Black, RenderingBias = RenderingBias.Performance };
+        // The card silhouette is independent of its live avatar and controls.
+        card.MaterialEffect = DeckShadow;
         AutomationProperties.SetName(card, name);
         return card;
     }

@@ -1178,6 +1178,17 @@ PCLCS/Minecraft/ModDependencyInspection.Removal.cs
 PCLLF.WPF.Core/ModDependencies/ModCandidateBrowser.cs
 tests/PCLLF.Migration.Tests/ModDependencyImpactTests.cs
 tests/PCLLF.Native.Facade.Tests/DependencyEvidenceChecks.cs
+PCLCS/Minecraft/ModDependencyInspection.Connector.cs
+modern/Main/Glass/GlassGroupToggle.cs
+modern/Main/Glass/GlassModCandidateList.cs
+modern/Main/Glass/GlassRequirementGraph.cs
+modern/Main/Glass/GlassResourceEntrance.cs
+native/ui_effects/BubbleDissolve.hlsl
+native/ui_effects/ClassicWater.hlsl
+native/ui_effects/MotionFade.hlsl
+native/ui_effects/Tide.hlsl
+tests/PCLLF.Native.Facade.Tests/ConnectorChecks.cs
+tests/PCLLF.Native.Facade.Tests/ResourceSwitchChecks.cs
 
 
 ========================================================================

@@ -50,7 +50,9 @@ public partial class GlassLauncherView : UserControl, IDisposable
     // iOS-like sheet spring: a 0.4 s response with damping 0.78 gives the rail weight and a small, soft overshoot.
     private static readonly SpringParameters RailExpandSpring = new(.4, .78);
     // Page changes: a soft, slightly underdamped spring so the incoming page rises and settles rather than snapping.
-    internal static readonly SpringParameters PageSpring = new(.46, .86);
+    // Settle the subpixel tail (~0.17 DIP of travel) before the next quick navigation.
+    // An almost-resting transform otherwise keeps every card updating and blocks composition.
+    internal static readonly SpringParameters PageSpring = new(.46, .86, positionTolerance: .0051, velocityTolerance: .045);
     // Pages enter from the direction of travel through the navigation order (down the list: from below).
     internal const double PageRise = 22;
     internal const double PageExitTravel = 16;
@@ -579,11 +581,61 @@ public partial class GlassLauncherView : UserControl, IDisposable
     private ComposedPageExit _composition;
     private PageSlot _composedExit;
     internal int CompositionCount => _composition?.CompletedSubmissions ?? 0;
+    internal int RetainedEntrances { get; private set; }
+    internal int RetainedExits { get; private set; }
     internal double CompositionCaptureMs => _composition?.CaptureMilliseconds ?? 0;
+
+    protected override void OnPropertyChanged(DependencyPropertyChangedEventArgs e)
+    {
+        base.OnPropertyChanged(e);
+        if (e.Property == UiEffects.BackendProperty && IsLoaded) UpdatePageComposition();
+    }
+
+    private void UpdatePageComposition()
+    {
+        if (_disposed) return;
+        if (DevComposition.RetainedPages && (!IsVisible || !UiEffects.CanUseShader(this)))
+            ReleasePageLayers();
+        if (!DevComposition.PageRequested) return;
+        if (IsVisible && UiEffects.CanUseShader(this))
+        {
+            _composition ??= new ComposedPageExit();
+            _ = _composition.PrepareAsync(this);
+        }
+        else
+        {
+            StopComposedExit();
+            _composition?.Dispose();
+            _composition = null;
+        }
+    }
+
+    private void ReleasePageLayers()
+    {
+        _currentPage.EndLayer();
+        _alternatePage.EndLayer();
+    }
+
+    private void BeginPageLayer(PageSlot slot, bool entering)
+    {
+        if (!DevComposition.RetainedPages || ShouldSnapMotion || !UiEffects.CanUseShader(this) ||
+            slot.Host.Content is null or PCL.GlassHomePage { PreferFadeOnly: true } ||
+            slot.LayerActive || slot.Host.Effect != null || !PageScene.IsVisible) return;
+        var dpi = VisualTreeHelper.GetDpi(PageScene);
+        double w = PageScene.ActualWidth * dpi.DpiScaleX, h = PageScene.ActualHeight * dpi.DpiScaleY;
+        if (w is < 1 or > 4096 || h is < 1 or > 4096 || w * h > 4_000_000) return;
+        slot.BeginLayer();
+        if (entering) RetainedEntrances++; else RetainedExits++;
+    }
 
     private void TryComposeExit(PageSlot slot)
     {
-        if (!DevComposition.PageRequested || _composedExit != null || slot.Pose != PagePose.Rest ||
+        if (DevComposition.RetainedPages)
+        {
+            BeginPageLayer(slot, entering: false);
+            return;
+        }
+        if (_composition == null || _composedExit != null || slot.Pose != PagePose.Rest ||
             slot.Host.Content is null or PCL.GlassHomePage { PreferFadeOnly: true } ||
             !UiEffects.CanUseShader(slot.Host) || ShouldSnapMotion) return;
         // Sample the same spring and exit curve at 120 Hz. The compositor
@@ -600,7 +652,6 @@ public partial class GlassLauncherView : UserControl, IDisposable
             if (exit >= 1) break;
             spring.Advance(1d / 120);
         }
-        _composition ??= new ComposedPageExit();
         if (!_composition.TryShow(slot.Host, poses.ToArray())) return;
         // DirectComposition advances through Dispatcher stalls. Let the
         // matching WPF spring catch up on its next tick while the overlay exists.
@@ -680,6 +731,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
         _transitionDirection = _pageDirection;
         _entryDelay = !restoring && !returning && _exitStart.Opacity > MotionTokens.VisibilityThreshold && _alternatePage.Host.Content is not null ? remainingDelay : 0;
         if (!animate) { _pageMotion.Snap(1); return; }
+        BeginPageLayer(_currentPage, entering: true);
         _pageMotion.Snap(0);
         if (!continuingExit && !restoring && !returning) TryComposeExit(_alternatePage);
         _pageMotion.Retarget(1);
@@ -688,6 +740,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
     private void ReleasePage(PageSlot page)
     {
         if (_composedExit == page) StopComposedExit();
+        page.EndLayer();
         if (page.Host.Content is not UIElement content) return;
         page.Host.Content = null;
         page.Host.Visibility = Visibility.Hidden;
@@ -713,6 +766,22 @@ public partial class GlassLauncherView : UserControl, IDisposable
             host.RenderTransform = _transform;
         }
 
+        internal bool LayerActive { get; private set; }
+
+        internal void BeginLayer()
+        {
+            // ShaderEffect already composites the live subtree. An additional BitmapCache
+            // would rebuild a second full-size texture on every video wallpaper frame.
+            LayerActive = true;
+        }
+
+        internal void EndLayer()
+        {
+            if (!LayerActive) return;
+            LayerActive = false;
+            UiEffects.EndMotion(Host, Pose.Opacity);
+        }
+
         internal void TrackExit(PagePose pose) => Pose = pose;
 
         internal void Restore() => ApplyPose(Pose, true);
@@ -724,7 +793,9 @@ public partial class GlassLauncherView : UserControl, IDisposable
                 pose = new PagePose(pose.Opacity, 1, 0);
             // Every card samples its wallpaper relative to this transform. Publish the
             // entire pose once so no card recomputes against a partially updated scale.
-            if (Host.Opacity != pose.Opacity) Host.Opacity = pose.Opacity;
+            if (LayerActive)
+                UiEffects.MotionOpacity(Host, pose.Opacity, .45);
+            else if (Host.Opacity != pose.Opacity) Host.Opacity = pose.Opacity;
             if (force || Pose.Scale != pose.Scale || Pose.Offset != pose.Offset)
                 _transform.Matrix = new Matrix(pose.Scale, 0, 0, pose.Scale, 0, pose.Offset);
             Pose = pose;
@@ -1722,6 +1793,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
                 _entryStart.Scale + (1 - _entryStart.Scale) * travel,
                 _entryStart.Offset * (1 - travel)));
         }
+        if (value == 1 && _pageMotion is { IsRunning: false }) ReleasePageLayers();
         if (_alternatePage.Host.Content is null) return;
         ApplyExit(_alternatePage, PageExitPose(_exitStart, exit), exit);
         if (exit >= 1) ReleasePage(_alternatePage);
@@ -1806,6 +1878,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
         SidebarSelection.Opacity = 1;
     }
 
+    private int _styledNavigation = -2;
     private void SetSelectedNavigation(bool immediate)
     {
         int index = Math.Max(0, Array.IndexOf(NavigationOrder, _state.SelectedNavigationId));
@@ -1829,6 +1902,11 @@ public partial class GlassLauncherView : UserControl, IDisposable
         }
         for (int i = 0; i < buttons.Length; i++)
         {
+            if (_styledNavigation != -2 && (_styledNavigation == index || (i != index && i != _styledNavigation)))
+            {
+                if (immediate) UpdateNavigationHover(buttons[i], true);
+                continue;
+            }
             FontWeight weight = i == index ? FontWeights.Medium : FontWeights.Normal;
             buttons[i].FontWeight = weight;
             labels[i].FontWeight = weight;
@@ -1836,6 +1914,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
             buttons[i].SetResourceReference(Control.ForegroundProperty, i == index ? "GlassRailAccentBrush" : "GlassTextBrush");
             UpdateNavigationHover(buttons[i], immediate);
         }
+        _styledNavigation = index;
     }
 
     private void NavigationButton_Loaded(object sender, RoutedEventArgs e)
@@ -1911,11 +1990,13 @@ public partial class GlassLauncherView : UserControl, IDisposable
     // Every stage is an iOS-style spring and starts when the previous one is mostly settled; the window's visible
     // region follows the animated shapes frame by frame.
 
-    private static readonly SpringParameters SplashRevealSpring = new(.55, .8);
-    private static readonly SpringParameters SplashSlideSpring = new(.62, .84);
-    private static readonly SpringParameters SplashLogoSpring = new(.5, .68);
-    private static readonly SpringParameters SplashTextSpring = new(.45, .82);
-    private static readonly SpringParameters SplashExitSpring = new(.42, 1);
+    private static readonly SpringParameters SplashRevealSpring = new(.33, .8);
+    private static readonly SpringParameters SplashSlideSpring = new(.36, .84);
+    // Finish the sub-pixel settling tail before the progress rail hands off to the exit pose.
+    private static readonly SpringParameters SplashLogoSpring = new(.23, .75, positionTolerance: .003, velocityTolerance: .09);
+    private static readonly SpringParameters SplashTextSpring = new(.26, .82);
+    private static readonly SpringParameters SplashExitSpring = new(.29, 1);
+    private const double SplashFillSeconds = .46;
     private const double SplashTile = 62;           // the rail header that holds the logo
     private const double SplashMaxSeconds = 6;      // never hold the interface back longer than this
 
@@ -2045,7 +2126,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
         _farewellBodyClip.Rect = visible;
         _farewellBodyClip.RadiusX = _farewellBodyClip.RadiusY = BodyFrame.CornerRadius.TopLeft;
         BodyFrame.Clip = visible.IsEmpty ? Geometry.Empty : _farewellBodyClip;
-        BodyContentRoot.Opacity = 1 - Math.Clamp((body - .45) / .5, 0, 1);
+        UiEffects.MotionOpacity(BodyContentRoot, 1 - Math.Clamp((body - .45) / .5, 0, 1), -.55);
         ApplyBodyFarewell(body, visible);
         // Dialogs, toasts and floating buttons sit above the body: they leave with the button capsule and the body.
         FarewellOverlayFade?.Invoke(Math.Max(controls, body));
@@ -2091,7 +2172,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
         WindowControlsSurface.Opacity = 1;
         WindowControlsSurface.RenderTransform = null;
         ApplyMusicFarewell(0);
-        BodyContentRoot.Opacity = 1;
+        UiEffects.EndMotion(BodyContentRoot, 1);
         NavigationSurface.Opacity = 1;
         ResetFarewellDecor();
         FarewellOverlayFade?.Invoke(0);
@@ -2260,11 +2341,11 @@ public partial class GlassLauncherView : UserControl, IDisposable
         if (_skipSplashIntro) _splashTime = now;
         else _splashTime += frameStep;
         double t = _splashTime;
-        if (t > .12 && _splashFade.Target < 1) _splashFade.Retarget(1);
-        if (_splashFade.Value > .8 && _splashRise.Target < 1) _splashRise.Retarget(1);
-        if (_splashRise.Value > .85 && _splashReveal.Target < 1) _splashReveal.Retarget(1);
-        if (_splashReveal.Value > .85 && _splashSlide.Target < 1) _splashSlide.Retarget(1);
-        if (_splashSlide.Value > .78 && _splashLogo.Target < 1) _splashLogo.Retarget(1);
+        if (t > .04 && _splashFade.Target < 1) _splashFade.Retarget(1);
+        if (_splashFade.Value > .55 && _splashRise.Target < 1) _splashRise.Retarget(1);
+        if (_splashRise.Value > .67 && _splashReveal.Target < 1) _splashReveal.Retarget(1);
+        if (_splashReveal.Value > .67 && _splashSlide.Target < 1) _splashSlide.Retarget(1);
+        if (_splashSlide.Value > .65 && _splashLogo.Target < 1) _splashLogo.Retarget(1);
         // Advance with the existing loading frames, including when ordinary UI motion is suppressed.
         if (!_splashLogo.IsAtRest && frameStep > 0) _splashLogo.Advance(frameStep);
         if (_splashExiting && frameStep > 0) _splashExit.Advance(frameStep);
@@ -2283,8 +2364,8 @@ public partial class GlassLauncherView : UserControl, IDisposable
                 _splashTideStart = t;
                 _splashTide.Update(true, 0, string.Empty); // the water starts empty
             }
-            // Rises at a steady pace (full in about 1.6 s) but never above the real progress, so it always reads as a fill.
-            _splashTideShown = Math.Min(Math.Clamp(SplashProgress, 0, 1), (t - _splashTideStart) / 1.6);
+            // Cap only the initial fill. Slow readiness can catch up immediately.
+            _splashTideShown = Math.Min(Math.Clamp(SplashProgress, 0, 1), (t - _splashTideStart) / SplashFillSeconds);
             if (_splashFigure.Changed(_splashTideShown, t)) {
                 long figure = WindowMotion.Begin();
                 _splashTide.Update(true, _splashTideShown, string.Empty);
@@ -2294,7 +2375,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
         bool entered = _splashLoader.Value > .85;
         bool filled = _splashTideShown >= .995; // the rail's water shows the interface is ready
         // The first-run guide may hold the splash here and show its pages on it (see GlassLauncherView.Onboarding).
-        if (!_splashExiting && (entered && _splashReady && (_skipSplashIntro || t > 2.2) && filled || now > SplashMaxSeconds + 4) && !HoldSplash())
+        if (!_splashExiting && (entered && _splashReady && filled || now > SplashMaxSeconds + 4) && !HoldSplash())
         {
             // Only the window entrance is optional. The loading scene always hands off to the workspace.
             _splashExiting = true;
@@ -2344,7 +2425,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
         double workspace = SplashSegment(exit, .50, 1);
         if (_splashExiting) ApplySplashAccount(workspace);
         double logo = _splashLogo.Value;
-        SplashLogo.Opacity = Math.Clamp(logo * 1.4, 0, 1) * (1 - SplashSegment(exit, .10, .72));
+        UiEffects.MotionOpacity(SplashLogo, Math.Clamp(logo * 1.4, 0, 1) * (1 - SplashSegment(exit, .10, .72)));
         SplashLogoScale.ScaleX = SplashLogoScale.ScaleY = (.6 + .4 * logo) * (1 + .68 * logoDepth);
         SplashStatusContent.Opacity = 1 - SplashSegment(exit, 0, .48);
         double text = _splashText.Value;
@@ -2380,7 +2461,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
     private void SetSplashUnderlay(double opacity)
     {
         ApplicationBackdrop.Opacity = opacity;
-        WorkspaceContentLayer.Opacity = opacity;
+        UiEffects.MotionOpacity(WorkspaceContentLayer, opacity, .45);
         WorkspaceContentLayer.IsHitTestVisible = opacity >= 1;
     }
 
@@ -2421,6 +2502,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
         CompositionTarget.Rendering -= OnSplashFrame;
         if (!_splashRequested && !_splashActive && SplashLayer.Visibility != Visibility.Visible) return;
         _splashRequested = _splashActive = _splashExiting = false;
+        UiEffects.EndMotion(SplashLogo, 0);
         _splashRailTone = null;
         SplashLayer.Visibility = Visibility.Collapsed;
         SetSplashUnderlay(1);
@@ -2607,6 +2689,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         if (_disposed) return;
+        UpdatePageComposition();
         global::PCL.AccountCardPictures.Changed += AccountCardPictureChanged;
         if (_accountCardKey is { } key && global::PCL.AccountCardPictures.TryGetCached(key, out var picture) &&
             !ReferenceEquals(AccountCardImage.Source, picture)) SetAccountCardPicture(picture);
@@ -2622,6 +2705,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
         StopComposedExit();
+        ReleasePageLayers();
         _composition?.Dispose();
         global::PCL.AccountCardPictures.Changed -= AccountCardPictureChanged;
         WindowControlsBodyBrush.Visual = null;
@@ -2629,6 +2713,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
 
     private void OnViewIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
+        if (IsLoaded) UpdatePageComposition();
         if (IsVisible) {
             UpdateWallpaperClip();
         } else {
@@ -2697,9 +2782,9 @@ public partial class GlassLauncherView : UserControl, IDisposable
         double inset = WorkspaceInset;
         // Keep the content width stable when the floating actions appear.
         double right = FloatingActionRightInset + PCL.GlassFloatingAction.Diameter + 8 - WorkspaceGrid.Margin.Right - BodyFrame.BorderThickness.Right;
-        MainContentGrid.Margin = new Thickness(inset, 0, right, 24);
-        Thickness account = AccountSceneHost.Margin;
-        AccountSceneHost.Margin = new Thickness(account.Left, account.Top, right, account.Bottom);
+        var margin = new Thickness(inset, 0, right, 24);
+        if (MainContentGrid.Margin != margin) MainContentGrid.Margin = margin;
+        SetRightMargin(AccountSceneHost, right);
         SetSecondaryColumnWidth(SecondaryWidth(_state.IsHome || _workspaceOpen), animate: false);
         UpdateHeaderLayout();
     }
@@ -2775,10 +2860,13 @@ public partial class GlassLauncherView : UserControl, IDisposable
     {
         bool hasPageHeading = !_state.IsHome;
         double inset = WorkspaceInset;
-        PageHeaderRow.Height = new GridLength(hasPageHeading ? 88 : 60);
-        PageHeading.VerticalAlignment = hasPageHeading ? VerticalAlignment.Top : VerticalAlignment.Center;
+        var height = new GridLength(hasPageHeading ? 88 : 60);
+        if (PageHeaderRow.Height != height) PageHeaderRow.Height = height;
+        var alignment = hasPageHeading ? VerticalAlignment.Top : VerticalAlignment.Center;
+        if (PageHeading.VerticalAlignment != alignment) PageHeading.VerticalAlignment = alignment;
         // Page headings share one baseline below the caption while retaining its click area.
-        PageHeading.Margin = new Thickness(inset, hasPageHeading ? 40 : 0, 100, 0);
+        var margin = new Thickness(inset, hasPageHeading ? 40 : 0, 100, 0);
+        if (PageHeading.Margin != margin) PageHeading.Margin = margin;
     }
 
     private void UpdateWallpaperClip(IReadOnlyList<GlassWindowRegion> regions = null)
@@ -3330,6 +3418,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
         IsEnabled = false;
         IsHitTestVisible = false;
         StopComposedExit();
+        ReleasePageLayers();
         _composition?.Dispose();
         global::PCL.AccountCardPictures.Changed -= AccountCardPictureChanged;
         LayoutUpdated -= OnRailLayoutUpdated;

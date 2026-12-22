@@ -14,8 +14,8 @@ namespace PCLLF.Wpf.Glass;
 
 [Flags]
 internal enum UiShader {
-    None = 0, Glass = 1, Blur = 2, Bars = 4, Line = 8, Glow = 16, Rail = 32,
-    All = Glass | Blur | Bars | Line | Glow | Rail
+    None = 0, Glass = 1, Blur = 2, Bars = 4, Line = 8, Glow = 16, Rail = 32, Motion = 64, Bubbles = 128, Tide = 256, ClassicWater = 512,
+    All = Glass | Blur | Bars | Line | Glow | Rail | Motion | Bubbles | Tide | ClassicWater
 }
 
 /// <summary>One shell window owns its effective backend. Saved settings are never changed by recovery.</summary>
@@ -96,6 +96,10 @@ public sealed class UiEffectSession : IDisposable {
         error is OutOfMemoryException or System.Runtime.InteropServices.ExternalException ? UiShader.All : effect switch {
             UiEffectFailure.Glass => UiShader.Glass,
             UiEffectFailure.Rail => UiShader.Rail,
+            UiEffectFailure.Motion => UiShader.Motion,
+            UiEffectFailure.Bubbles => UiShader.Bubbles,
+            UiEffectFailure.Tide => UiShader.Tide,
+            UiEffectFailure.ClassicWater => UiShader.ClassicWater,
             UiEffectFailure.Frost or UiEffectFailure.Snapshot => UiShader.Blur,
             UiEffectFailure.Bars => UiShader.Bars,
             UiEffectFailure.Line => UiShader.Line,
@@ -182,7 +186,9 @@ public sealed class UiEffectSession : IDisposable {
             _pending = null;
             var missing = UiEffects.UnavailableShaders(_disabled);
             if (generation != _generation) return;
-            if (missing.Length == 0) Publish(1, _failures == 0 ? "GPU · 支持的效果使用 HLSL" : "GPU · 已从着色器错误恢复");
+            if (missing.Length == 0) Publish(1, _failures != 0 ? "GPU · 已从着色器错误恢复" :
+                DevComposition.VideoRequested && (DevComposition.RetainedPages || DevComposition.PageRequested) ? "GPU · HLSL 与 D3D11 按需启用" :
+                "GPU · 支持的效果使用 HLSL");
             else {
                 var mode = missing.Length == UiEffects.ShaderCount ? 0 : 1;
                 Publish(mode, (mode == 0 ? "WPF" : "GPU") + " · 以下效果已回退到 WPF：" + string.Join("、", missing));
@@ -246,16 +252,38 @@ public static partial class UiEffects {
         Mode = BindingMode.OneWay
     });
 
-    internal static int ShaderCount => DevComposition.RailRequested ? 6 : 5;
+    // Readiness checks must not evaluate the Lazy values of effects that have
+    // never been displayed. Only an eligible consumer calls RequireShader.
+    private static class Catalog {
+        internal static readonly System.Collections.Generic.Dictionary<UiShader, (string Label, Lazy<PixelShader?> Code, UiEffectFailure Failure)> Entries = new() {
+            [UiShader.Glass] = ("玻璃", GlassCompositeEffect.Shader, UiEffectFailure.Glass),
+            [UiShader.Blur] = ("背景模糊", SceneBlurEffect.Shader, UiEffectFailure.Frost),
+            [UiShader.Bars] = ("柱状频谱", SpectrumBarsEffect.Shader, UiEffectFailure.Bars),
+            [UiShader.Line] = ("线式频谱", SpectrumBarsEffect.LineShader, UiEffectFailure.Line),
+            [UiShader.Rail] = ("侧栏", RailRevealEffect.Shader, UiEffectFailure.Rail),
+            [UiShader.Glow] = ("环境光", GlowEffect.Shader, UiEffectFailure.Glow),
+            [UiShader.Motion] = ("纵深转场", MotionFadeEffect.Shader, UiEffectFailure.Motion),
+            [UiShader.Bubbles] = ("气泡转场", BubbleDissolveEffect.Shader, UiEffectFailure.Bubbles),
+            [UiShader.Tide] = ("水波进度", TideEffect.Shader, UiEffectFailure.Tide),
+            [UiShader.ClassicWater] = ("经典水面", ClassicWaterEffect.Shader, UiEffectFailure.ClassicWater)
+        };
+    }
+
+    private static bool RequireShader(DependencyObject owner, UiShader effect) {
+        var entry = Catalog.Entries[effect];
+        if (entry.Code.Value != null) return true;
+        UiEffectSession.Fail(owner, entry.Failure, new InvalidOperationException("Shader unavailable."));
+        return false;
+    }
+
+    internal static int ShaderCount => Catalog.Entries.Count - (DevComposition.RailRequested ? 0 : 1);
     internal static string[] UnavailableShaders(UiShader disabled = UiShader.None) {
         var missing = new System.Collections.Generic.List<string>();
-        if ((disabled & UiShader.Glass) != 0 || GlassCompositeEffect.Shader.Value == null) missing.Add("玻璃");
-        if ((disabled & UiShader.Blur) != 0 || SceneBlurEffect.Shader.Value == null) missing.Add("背景模糊");
-        if ((disabled & UiShader.Bars) != 0 || SpectrumBarsEffect.Shader.Value == null) missing.Add("柱状频谱");
-        if ((disabled & UiShader.Line) != 0 || SpectrumBarsEffect.LineShader.Value == null) missing.Add("线式频谱");
-        if (DevComposition.RailRequested && ((disabled & UiShader.Rail) != 0 || RailRevealEffect.Shader.Value == null))
-            missing.Add("侧栏");
-        if ((disabled & UiShader.Glow) != 0 || GlowEffect.Shader.Value == null) missing.Add("环境光");
+        foreach (var (effect, entry) in Catalog.Entries) {
+            if (effect == UiShader.Rail && !DevComposition.RailRequested) continue;
+            if ((disabled & effect) != 0 || (entry.Code.IsValueCreated && entry.Code.Value == null))
+                missing.Add(entry.Label);
+        }
         return missing.ToArray();
     }
 }

@@ -17,28 +17,25 @@ namespace PCLCS;
 // CE 1a7653127d578efdb2a9388999a3fdc67d9e49d5 MyLocalModItem.xaml.cs was reviewed
 // for C#/WPF image construction only (CE Plain Craft Launcher 2/LICENCE; MPL-2.0 for PCLLF-original code); no CE cache policy is used.
 public static class ModDependencyIconFiles {
+    public static string? NestedIcon(string? metadataPath, string? icon) {
+        if (string.IsNullOrWhiteSpace(icon) || string.IsNullOrEmpty(metadataPath)) return null;
+        int separator = metadataPath.LastIndexOf('!');
+        return separator < 0 ? null : metadataPath[..(separator + 1)] + icon;
+    }
+
     // Read-only archive access; eager decoding owns the pixels before both streams close.
     // The original has no shared icon cache: graph-level caching remains in its own controller.
     public static ImageSource? Read(string? fileName, string? entryName) {
         if (string.IsNullOrEmpty(fileName) || string.IsNullOrEmpty(entryName) || entryName!.Length > 2048) return null;
         string name = entryName.Replace('\\', '/');
-        if (name.StartsWith("/", StringComparison.Ordinal) || name.Contains(":") || name.Split('/').Any(part => part == ".." || part == "" || part == ".")) return null;
+        string[] parts = name.Split('!');
+        if (parts.Length > 5 || parts.Any(path => path.Contains(':') || path.Split('/').Any(part => part is ".." or "" or ".")) ||
+            parts.SkipLast(1).Any(path => !path.EndsWith(".jar", StringComparison.OrdinalIgnoreCase))) return null;
         try {
             if ((File.GetAttributes(fileName!) & FileAttributes.ReparsePoint) != 0) return null;
             using FileStream input = new(fileName!, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            using ZipArchive archive = InstanceResourcePackageRules.OpenRead(input);
-            ZipArchiveEntry? entry = archive.GetEntry(name);
-            if (entry is null || entry.Length == 0 || entry.Length > 4 * 1024 * 1024) return null;
-            using MemoryStream data = new();
-            using Stream icon = entry.Open();
-            byte[] buffer = new byte[8192];
-            int count;
-            do {
-                count = icon.Read(buffer, 0, buffer.Length);
-                if (data.Length + count > 4 * 1024 * 1024) return null;
-                data.Write(buffer, 0, count);
-            } while (count != 0);
-            data.Position = 0;
+            using var data = ReadEntry(input, parts, 0, 32 * 1024 * 1024);
+            if (data == null) return null;
             BitmapImage image = new();
             image.BeginInit();
             image.CacheOption = BitmapCacheOption.OnLoad;
@@ -49,5 +46,23 @@ public static class ModDependencyIconFiles {
             image.Freeze();
             return image;
         } catch { return null; }
+    }
+
+    // Same archive chain as the inspected metadata. Bound both actual reads and the
+    // cumulative expanded size, never extract a file or scan unrelated nested jars.
+    private static MemoryStream? ReadEntry(Stream input, string[] parts, int index, int budget) {
+        using var archive = InstanceResourcePackageRules.OpenRead(input, leaveOpen: true);
+        var entry = archive.GetEntry(parts[index]);
+        bool image = index == parts.Length - 1;
+        int limit = Math.Min(budget, (image ? 4 : 16) * 1024 * 1024);
+        if (entry == null || entry.Length <= 0 || entry.Length > limit) return null;
+        byte[] bytes = new byte[(int)entry.Length];
+        using (Stream source = entry.Open()) {
+            source.ReadExactly(bytes);
+            if (source.ReadByte() != -1) return null;
+        }
+        if (image) return new MemoryStream(bytes, writable: false);
+        using var nested = new MemoryStream(bytes, writable: false);
+        return ReadEntry(nested, parts, index + 1, budget - bytes.Length);
     }
 }

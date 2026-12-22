@@ -34,9 +34,10 @@ public sealed partial class VideoWallpaperPlayback {
     public int ImportedFrames => _imported;
     private long _uploaded;
     private double _gpuTime, _submitTime;
+    private int _timedFrames;
 
     public string CompositionReport => FormattableString.Invariant(
-        $"videoD3D={_gpuPresented} dxgiFrames={_imported} importFailures={_importFailures} droppedD3D={_gpuSkipped} uploadedBytes={_uploaded} gpuMs={_gpuTime:F2} workerMs={_submitTime:F2} fault={_activeGpu == null && _recovery.Faulted}");
+        $"videoD3D={_gpuPresented} dxgiFrames={_imported} importFailures={_importFailures} droppedD3D={_gpuSkipped} uploadedBytes={_uploaded} gpuSamples={_timedFrames} gpuMs={(_timedFrames == 0 ? -1 : _gpuTime):F2} workerMs={_submitTime:F2} fault={_activeGpu == null && _recovery.Faulted}");
 
     public void RefreshComposition(Window? owner) {
         _dispatcher.VerifyAccess();
@@ -197,7 +198,7 @@ public sealed partial class VideoWallpaperPlayback {
             double ms = await Task.Run(() => gpu.Submit(pair));
             _submitTime += Stopwatch.GetElapsedTime(start).TotalMilliseconds;
             if (pair.Color.Device == null) _uploaded += pair.Color.Width * pair.Color.Height * 4L;
-            if (ms >= 0) _gpuTime += ms;
+            if (ms >= 0) { _gpuTime += ms; _timedFrames++; }
             if (gpu != _activeGpu) return;
             if (!CanCompose) { RetireGpu(); return; }
             gpu.Publish();

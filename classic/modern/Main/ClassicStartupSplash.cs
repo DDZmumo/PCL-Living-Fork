@@ -7,6 +7,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Windows;
+using PCLLF.Wpf.Glass;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
@@ -32,10 +33,10 @@ namespace PCL;
 /// </summary>
 internal sealed class ClassicStartupSplash
 {
-    private const double MinSeconds = 2.2, MaxSeconds = 10, FillSeconds = 1.6, FillDelay = .45;
-    private const double RevealSpread = .6, RevealGrow = .46;
+    private const double MaxSeconds = 10, FillSeconds = .6, FillDelay = .18;
+    private const double RevealSpread = .31, RevealGrow = .25;
     // The fireworks burst first; the poster starts opening this much later.
-    private const double BurstLead = .3;
+    private const double BurstLead = .14;
 
     private static readonly FontFamily TextFont = new("Segoe UI Variable Display, Microsoft YaHei UI, Segoe UI");
 
@@ -49,6 +50,7 @@ internal sealed class ClassicStartupSplash
 
     private readonly Grid _root = new() { ClipToBounds = true };
     private readonly Path _waterBack = new() { IsHitTestVisible = false }, _waterFront = new() { IsHitTestVisible = false };
+    private readonly RectangleGeometry _waterPlane = new();
     private readonly Surface _back = new(), _front = new();
     private double _level; // the water level drawn, easing after the loading figure
     private readonly Path[] _ripples = { new() { IsHitTestVisible = false }, new() { IsHitTestVisible = false }, new() { IsHitTestVisible = false } };
@@ -56,6 +58,9 @@ internal sealed class ClassicStartupSplash
     private readonly Rocket[] _rocketItems = new Rocket[10];
     // Sparks of the bursts: fresh and fading, each in the poster's ink and in the theme colour.
     private readonly Path[] _sparkPaths = new Path[4];
+    private readonly StreamGeometry _rocketGeometry = new();
+    private readonly StreamGeometry[] _sparkGeometry = { new(), new(), new(), new() };
+    private readonly StreamGeometryContext?[] _sparkWriters = new StreamGeometryContext?[4];
     private readonly List<Spark> _sparks = new();
     private readonly List<(double At, double X, double Y, double Power)> _pendingBursts = new();
     private readonly LinearGradientBrush _depth = new() { MappingMode = BrushMappingMode.Absolute };
@@ -270,11 +275,11 @@ internal sealed class ClassicStartupSplash
             ? folders ? LauncherText.Get("正在读取本地游戏实例") : LauncherText.Get("正在查找游戏文件夹")
             : GlassStartupPreload.CheckingForUpdate ? LauncherText.Get("正在检查启动器更新") : LauncherText.Get("正在进入主界面"));
         // Small UI-thread preloads (the dialogs' bodies, the next pages), at the workbench's refresh pace.
-        if (now - _lastStep >= .2 && _time > 1) { _lastStep = now; GlassStartupPreload.Step(); }
-        // Rises at a steady pace (full in about 1.6 s) but never above the real progress.
+        if (now - _lastStep >= .2 && _time > .3) { _lastStep = now; GlassStartupPreload.Step(); }
+        // Never display more progress than the game folders, selection and workspace have reached.
         _shown = Math.Min(progress, Math.Max(0, (_time - FillDelay) / FillSeconds));
         SetFigure(_shown);
-        if (ready && _time > MinSeconds && _shown >= .995 || now > MaxSeconds) BeginExit();
+        if (ready && _shown >= .995 || now > MaxSeconds) BeginExit();
     }
 
     private void BeginExit()
@@ -325,16 +330,16 @@ internal sealed class ClassicStartupSplash
     private void UpdateContent(double exit)
     {
         double t = _time;
-        double logo = EaseOut(Segment(t, .08, .6)), name = EaseOut(Segment(t, .22, .8)), figure = EaseOut(Segment(t, .32, 1));
+        double logo = EaseOut(Segment(t, .03, .32)), name = EaseOut(Segment(t, .1, .42)), figure = EaseOut(Segment(t, .14, .5));
         // Leaving, the words go first; the logo swells towards the viewer as the bubbles burst out around it.
-        double words = Segment(exit, 0, .26), depth = Segment(exit, 0, .62);
-        _logo.Opacity = logo * (1 - Segment(exit, .12, .55));
+        double words = Segment(exit, 0, .15), depth = Segment(exit, 0, .36);
+        UiEffects.MotionOpacity(_logo, logo * (1 - Segment(exit, .06, .32)));
         _logoScale.ScaleX = _logoScale.ScaleY = (.82 + .18 * logo) * (1 + .75 * EaseOut(depth));
         _name.Opacity = name;
         _nameShift.Y = 16 * (1 - name);
-        if (_stage.HasAnimatedProperties == false) _stage.Opacity = .62 * Segment(t, .55, .95);
+        if (_stage.HasAnimatedProperties == false) _stage.Opacity = .62 * Segment(t, .22, .48);
         _words.Opacity = 1 - words;
-        double figureLeave = Segment(exit, 0, .28);
+        double figureLeave = Segment(exit, 0, .16);
         _figure.Opacity = figure * (1 - figureLeave);
         _figureShift.Y = 34 * (1 - figure) - 18 * figureLeave;
         // A short pop whenever the whole percent changes.
@@ -371,14 +376,26 @@ internal sealed class ClassicStartupSplash
         double diagonal = Math.Sqrt(width * width + height * height);
         double bubble = Math.Min(width, height) * .052;
         double reach = diagonal * .07 + (diagonal + bubble * .4) * _level;
-        _waterBack.Data = Water(_back, width, height, diagonal, bubble, (reach + diagonal * _back.Lead) * appear);
-        _waterFront.Data = Water(_front, width, height, diagonal, bubble, reach * appear);
-        UnderWater(step, width, height, diagonal, bubble, reach * appear);
+        double front = reach * appear, back = (reach + diagonal * _back.Lead) * appear;
+        if (UiEffects.UpdateClassicWater(_waterBack, new Size(width, height), front, back, _time, _dark)) {
+            var bounds = new Rect(0, 0, width, height);
+            if (_waterPlane.Rect != bounds) _waterPlane.Rect = bounds;
+            if (!ReferenceEquals(_waterBack.Data, _waterPlane)) {
+                _waterBack.Data = _waterPlane;
+                _waterBack.Opacity = 1;
+                _waterFront.Data = null;
+                foreach (var ripple in _ripples) ripple.Data = null;
+            }
+        } else {
+            if (ReferenceEquals(_waterBack.Data, _waterPlane)) _waterBack.Opacity = _dark ? .055 : .04;
+            _waterBack.Data = Water(_back, width, height, diagonal, bubble, back);
+            _waterFront.Data = Water(_front, width, height, diagonal, bubble, front);
+            UpdateRipples(width, height, diagonal, bubble, front);
+        }
+        UpdateRockets(step, width, height, diagonal, bubble, front);
     }
 
-    // Under the surface: the depth gradient, three light lines rippling parallel to the surface (fainter deeper),
-    // and small bubbles rising to the surface.
-    private void UnderWater(double step, double width, double height, double diagonal, double bubble, double reach)
+    private void UpdateRipples(double width, double height, double diagonal, double bubble, double reach)
     {
         double dx = -width / diagonal, dy = -height / diagonal, nx = -dy, ny = dx;
         double px = width + dx * reach, py = height + dy * reach;
@@ -411,13 +428,20 @@ internal sealed class ClassicStartupSplash
             geometry.Freeze();
             ripple.Data = geometry;
         }
+    }
 
+    private void UpdateRockets(double step, double width, double height, double diagonal, double bubble, double reach)
+    {
+        double dx = -width / diagonal, dy = -height / diagonal, nx = -dy, ny = dx;
         // Rockets: born somewhere deep in the water, they streak towards the top-left with a slight sway, trailing a
         // line of shrinking sparks, and go out just under the surface; fewer while the water is still a small pool.
         // None start once the splash is leaving: those in flight burst then (ScheduleFinale).
         double deep = reach - bubble * 1.4;
-        var rockets = new StreamGeometry();
-        using (StreamGeometryContext context = rockets.Open())
+        if (deep <= bubble * 2 && !Array.Exists(_rocketItems, static rocket => rocket.Live)) {
+            _rockets.Data = null;
+            return;
+        }
+        using (StreamGeometryContext context = _rocketGeometry.Open())
         {
             for (int index = 0; index < _rocketItems.Length; index++)
             {
@@ -439,8 +463,7 @@ internal sealed class ClassicStartupSplash
                 }
             }
         }
-        rockets.Freeze();
-        _rockets.Data = rockets;
+        if (!ReferenceEquals(_rockets.Data, _rocketGeometry)) _rockets.Data = _rocketGeometry;
     }
 
     private static void Dot(StreamGeometryContext context, Point centre, double radius)
@@ -518,30 +541,37 @@ internal sealed class ClassicStartupSplash
             _pendingBursts.RemoveAt(index);
             Burst(x, y, power, scale);
         }
-        var geometries = new StreamGeometry[_sparkPaths.Length];
-        var contexts = new StreamGeometryContext[_sparkPaths.Length];
-        for (int index = 0; index < geometries.Length; index++) contexts[index] = (geometries[index] = new StreamGeometry()).Open();
-        double drag = Math.Exp(-2.4 * step);
-        for (int index = _sparks.Count - 1; index >= 0; index--)
+        // Geometry is shared across frames. Only open layers with live sparks.
+        try
         {
-            Spark spark = _sparks[index];
-            spark.Age += step;
-            if (spark.Age >= spark.Life) { _sparks.RemoveAt(index); continue; }
-            spark.Vx *= drag;
-            spark.Vy = spark.Vy * drag + 210 * scale * step;
-            spark.X += spark.Vx * step;
-            spark.Y += spark.Vy * step;
-            double fade = 1 - spark.Age / spark.Life;
-            double streak = .055 * fade;
-            StreamGeometryContext context = contexts[(fade > .45 ? 0 : 2) + (spark.Accent ? 1 : 0)];
-            context.BeginFigure(new Point(spark.X - spark.Vx * streak, spark.Y - spark.Vy * streak), false, false);
-            context.LineTo(new Point(spark.X, spark.Y), true, false);
+            double drag = Math.Exp(-2.4 * step);
+            for (int index = _sparks.Count - 1; index >= 0; index--)
+            {
+                Spark spark = _sparks[index];
+                spark.Age += step;
+                if (spark.Age >= spark.Life) { _sparks.RemoveAt(index); continue; }
+                spark.Vx *= drag;
+                spark.Vy = spark.Vy * drag + 210 * scale * step;
+                spark.X += spark.Vx * step;
+                spark.Y += spark.Vy * step;
+                double fade = 1 - spark.Age / spark.Life;
+                double streak = .055 * fade;
+                int layer = (fade > .45 ? 0 : 2) + (spark.Accent ? 1 : 0);
+                var context = _sparkWriters[layer] ??= _sparkGeometry[layer].Open();
+                context.BeginFigure(new Point(spark.X - spark.Vx * streak, spark.Y - spark.Vy * streak), false, false);
+                context.LineTo(new Point(spark.X, spark.Y), true, false);
+            }
         }
-        for (int index = 0; index < geometries.Length; index++)
+        finally
         {
-            contexts[index].Close();
-            geometries[index].Freeze();
-            _sparkPaths[index].Data = geometries[index];
+            for (int index = 0; index < _sparkPaths.Length; index++)
+            {
+                var writer = _sparkWriters[index];
+                _sparkWriters[index] = null;
+                writer?.Close();
+                var data = writer == null ? null : _sparkGeometry[index];
+                if (!ReferenceEquals(_sparkPaths[index].Data, data)) _sparkPaths[index].Data = data;
+            }
         }
     }
 
@@ -600,6 +630,12 @@ internal sealed class ClassicStartupSplash
     // opacity mask), each edged with a thin line of foam. False once all is open.
     private bool UpdateReveal(double width, double height, double exit)
     {
+        if (exit < BurstLead) return true;
+        if (UiEffects.BubbleMask(_root, exit - BurstLead, RevealSpread, RevealGrow, closing: false, dark: _dark)) {
+            _root.OpacityMask = null;
+            _foam.Data = null;
+            return exit < BurstLead + RevealSpread + RevealGrow;
+        }
         _cells ??= Cells(width, height);
         var holes = new GeometryGroup { FillRule = FillRule.Nonzero };
         var foam = new GeometryGroup { FillRule = FillRule.Nonzero };
@@ -653,6 +689,9 @@ internal sealed class ClassicStartupSplash
         _window.Closed -= OnClosed;
         CompositionTarget.Rendering -= OnFrame;
         _root.OpacityMask = null;
+        UiEffects.ReleaseClassicWater(_waterBack);
+        UiEffects.ReleaseBubbleMask(_root);
+        UiEffects.EndMotion(_logo, 0);
         if (_root.Parent is Panel parent) parent.Children.Remove(_root);
         WindowMotion.Mark(cancelled ? "start-cancel" : "start-finish", _shown);
         if (cancelled) GlassStartupPreload.Cancel();

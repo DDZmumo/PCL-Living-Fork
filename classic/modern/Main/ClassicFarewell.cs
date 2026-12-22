@@ -5,6 +5,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 #nullable enable
 using System.Diagnostics;
+using PCLLF.Wpf.Glass;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -80,6 +81,13 @@ internal sealed class ClassicFarewell
         _time += WindowMotion.Step(now, ref _lastFrame);
         double width = _host.ActualWidth, height = _host.ActualHeight;
         if (width <= 0 || height <= 0 || now > 3) { Finish(); return; }
+        if (UiEffects.BubbleMask(_host, _time, Spread, Grow, closing: true,
+                dark: _foam.Stroke is SolidColorBrush ink && ink.Color.R > 128)) {
+            _host.OpacityMask = null;
+            _foam.Data = null;
+            if (_time >= Spread + Grow) Finish();
+            return;
+        }
         _cells ??= Cells(width, height);
 
         var holes = new GeometryGroup { FillRule = FillRule.Nonzero };
@@ -141,6 +149,7 @@ internal sealed class ClassicFarewell
         _deadline.Stop();
         CompositionTarget.Rendering -= OnFrame;
         _host.OpacityMask = null;
+        UiEffects.ReleaseBubbleMask(_host);
         _window.Closed -= OnWindowClosed;
         _host.Children.Remove(_foam);
     }

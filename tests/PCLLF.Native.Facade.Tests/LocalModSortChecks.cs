@@ -123,7 +123,12 @@ internal static class LocalModSortChecks
             Native.Check(pager.Number.Text == "2" && list.Items.Count == 30 && page.ModItems.Count == 30 &&
                 !page.ModItems.ContainsKey(firstKey) && page.SelectedMods.Contains(firstKey),
                 "Changing pages did not recycle previous rows or retain the selection.");
+            var outgoing = (GlassLocalModRow)list.Items[0];
+            if (PCLLF.Wpf.Motion.MotionPreferences.AllowsAnimation)
+                Native.Check(outgoing.Opacity == 0 && ((GlassLocalModRow)list.Items[29]).Opacity == 1,
+                    "Mod paging did not restrict its entrance to the first screen.");
             previous.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, previous));
+            Native.Check(outgoing.Opacity == 1, "Changing pages left an outgoing mod row animated.");
             Native.Check(page.ModItems[firstKey].Checked, "Returning to a previous page lost its selected row.");
             page.ModItems[firstKey].Checked = false;
             void ChooseSize(int size) => pager.SizeChoice.SelectedItem = pager.SizeChoice.Items.OfType<ComboBoxItem>().Single(item => Equals(item.Tag, size));

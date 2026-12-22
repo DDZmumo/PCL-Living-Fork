@@ -51,6 +51,8 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
     private readonly TranslateTransform _rowY = new();
     private readonly ScaleTransform _rowDepth = new();
     private readonly List<ProjectSlot> _displayedRows = new();
+    private readonly StaggeredEntrance.RowSequence _entrance = new();
+    private bool _enterRows;
     // Favorites: notes under their rows (issue #62), folded to one line unless expanded; one toolbar button folds them all.
     private Button? _notesToggle;
     private FrameworkElement? _notesSlot;
@@ -64,6 +66,14 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
     // Selection starts from a checkbox and lasts while anything is chosen; until then a row click opens the project.
     private bool SelectingFavorites => _selectedFavorites.Count > 0;
     private readonly DispatcherTimer _viewportTimer;
+    private const int RetainedRows = 16;
+    private int _firstVisible;
+    private static readonly Lazy<Task> WikiIndex = new(() => Task.Run(() =>
+    {
+        try { ResourceWikiIdentity.WarmCache(); }
+        catch (Exception error) { Logger.Warn(error, "预读资源中心百科索引失败"); }
+    }));
+    private bool _waitingForIndex;
     private static readonly Geometry Placeholder = Geometry.Parse(
         "M4,0 H28 Q32,0 32,4 V28 Q32,32 28,32 H4 Q0,32 0,28 V4 Q0,0 4,0 Z M44,7 H162 V16 H44 Z M44,21 H124 V27 H44 Z");
     private double _filterHeight;
@@ -97,6 +107,7 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
         private bool _selecting;
         internal ResourceProject Project { get; }
         internal UIElement Row => Children[0];
+        internal GlassResourceProjectRow? CachedRow { get; private set; }
         internal GlassFavoriteNote? Note { get; private set; }
 
         internal ProjectSlot(ResourceProject project, UIElement placeholder)
@@ -109,19 +120,24 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
 
         internal void Realize(GlassResourceProjectRow row)
         {
+            CachedRow = null;
             Children.RemoveAt(0);
             if (_selection is not null) SetColumn(row, 1);
             Children.Insert(0, row);
             if (Note is { } note) note.Visibility = Visibility.Visible;
+            Visibility = Visibility.Visible;
         }
 
-        internal void ReleaseRow()
+        internal void ReleaseRow(bool cache)
         {
-            if (Row is not GlassResourceProjectRow) return;
+            if (!cache) CachedRow = null;
+            if (Row is not GlassResourceProjectRow row) return;
+            if (cache) CachedRow = row;
             Children.RemoveAt(0);
             var placeholder = CreatePlaceholder();
             if (_selection is not null) SetColumn(placeholder, 1);
             Children.Insert(0, placeholder);
+            if (cache) Visibility = Visibility.Hidden;
             if (Note is { } note) note.Visibility = Visibility.Hidden;
         }
 
@@ -303,9 +319,12 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
         Scroll = new ScrollViewer { Name = "ResourceResultsScroll", Content = results, Style = _resources.Style("GlassPresentationScrollViewer"),
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, PanningMode = PanningMode.VerticalOnly };
         SmoothScroll.SetIsEnabled(Scroll, true);
-        _viewportTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromMilliseconds(16) };
+        _viewportTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher);
         _viewportTimer.Tick += (_, _) => PrepareViewport();
-        Scroll.ScrollChanged += (_, _) => ScheduleViewport();
+        Scroll.ScrollChanged += (_, e) => {
+            if (e.VerticalChange != 0 && e.VerticalOffset > 0) StopEntrance();
+            ScheduleViewport();
+        };
         Scroll.SizeChanged += (_, args) => { if (args.WidthChanged) FitPager(); ScheduleViewport(); };
         Scroll.SizeChanged += (_, args) => { if (args.HeightChanged) CenterStatus(); };
         // Feather the material by itself. Rows, hit targets and the scrollbar stay on the sharp foreground layer.
@@ -360,7 +379,8 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
         Unloaded += (_, _) => {
             ResourceVersion.ProjectFilesCache.Changed -= OnVersionCacheChanged;
             _viewportTimer.Stop();
-            if (!_active) ReleaseRows();
+            StopEntrance();
+            if (!_active) ReleaseRows(keepViewport: _search is not null && !_disposed);
         };
         InitializeChoices();
     }
@@ -376,6 +396,10 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
         }
         if (_search is { } search)
         {
+            // Start the translation index alongside the provider request. Never block the
+            // dispatcher on the first Mod / data pack title or on another thread's Lazy lock.
+            if (_category is ResourceTypes.Mod or ResourceTypes.DataPack && !_waitingForIndex && !WikiIndex.Value.IsCompleted)
+                _ = WaitForIndexAsync();
             SelectPageSize();
             if (target is { } selected)
             {
@@ -420,15 +444,40 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
         _loading.IsActive = false;
         _filterMotion.Snap(_filterOpen ? 1 : 0);
         _viewportTimer.Stop();
+        StopEntrance();
         _swap?.Abort();
         _swap = null;
-        if (!IsLoaded) ReleaseRows();
+        if (!IsLoaded) ReleaseRows(keepViewport: _search is not null && !_disposed);
     }
 
-    private void ReleaseRows()
+    private async Task WaitForIndexAsync()
     {
-        // Keep the laid-out slots and notes so returning from details restores the same viewport.
-        foreach (ProjectSlot slot in _displayedRows) slot.ReleaseRow();
+        _waitingForIndex = true;
+        await WikiIndex.Value.ConfigureAwait(false);
+        if (Dispatcher.HasShutdownStarted) return;
+        _ = Dispatcher.InvokeAsync(() => {
+            _waitingForIndex = false;
+            if (_active && !_disposed) ScheduleViewport();
+        }, DispatcherPriority.Background);
+    }
+
+    internal void ReleaseInactiveRows()
+    {
+        if (!_active && !IsLoaded) ReleaseRows(keepViewport: false);
+    }
+
+    private void ReleaseRows(bool keepViewport)
+    {
+        // A category hop usually returns to the same scroll position. Keep at most one
+        // screen until the window's idle cleanup, never the entire scroll history.
+        for (int i = 0; i < _displayedRows.Count; i++)
+        {
+            int offset = i - _firstVisible;
+            bool keep = keepViewport && offset is >= 0 and < RetainedRows;
+            // Reattaching a whole tree at once forces WPF to rebind and measure it
+            // in a single frame. Mount the remaining cached controls in viewport batches.
+            if (!keep || offset >= 3) _displayedRows[i].ReleaseRow(keep);
+        }
     }
 
     internal void Reload()
@@ -506,7 +555,13 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
         var list = store.Snapshot;
         Exception? error = store.LoadError ?? store.LastOperationError;
         bool versionCacheChanged = _filteredFavorites is not null && _filteredVersionCacheRevision != ResourceVersion.ProjectFilesCache.Revision;
-        if (!force && !versionCacheChanged && ReferenceEquals(list, _favorites) && ReferenceEquals(error, _favoriteError)) return;
+        if (!versionCacheChanged && ReferenceEquals(list, _favorites) && ReferenceEquals(error, _favoriteError))
+        {
+            // Reload preserves the snapshot when nothing on disk changed. Clear the busy
+            // state without rebuilding filters, project models, row controls and icons.
+            if (force) { PresentFavorites(); SyncNotes(); }
+            return;
+        }
         _favorites = list;
         if (_selectedFavorites.Count > 0)
             _selectedFavorites.IntersectWith(list.Where(IsSelectableFavorite).Select(entry => entry.Identity));
@@ -706,6 +761,12 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
         CommitRows();
     }
 
+    private void StopEntrance()
+    {
+        _enterRows = false;
+        _entrance.Stop();
+    }
+
     private void ApplyRowsPose(double value)
     {
         double p = Math.Clamp(value, 0, 1);
@@ -722,7 +783,21 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
         if (!_active || _pending is not { } next) return;
         bool replace = !next.SamePage(_displayed);
         bool changed = replace || !next.Projects.SequenceEqual(_displayed!.Projects, ReferenceEqualityComparer.Instance);
-        if (!changed && _displayedRows.Count == next.Projects.Count) return;
+        if (!changed && _displayedRows.Count == next.Projects.Count)
+        {
+            // A quick A -> B -> A can reverse an exit before the queued swap runs.
+            _displayed = next;
+            _rows.IsHitTestVisible = true;
+            if (_rowMotion.Target != 1) _rowMotion.Retarget(1, !CanAnimate);
+            ScheduleViewport();
+            return;
+        }
+        if (replace || _displayedRows.Count == 0)
+        {
+            _firstVisible = 0;
+            _entrance.Stop();
+            _enterRows = true;
+        }
         int common = 0;
         if (!replace)
             while (common < _displayedRows.Count && common < next.Projects.Count &&
@@ -735,14 +810,16 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
         _displayed = next;
         _rows.IsHitTestVisible = true;
         if (replace) Scroll.ScrollToTop();
-        if (next.Projects.Count > 0 && (replace || _rowMotion.Target != 1))
-        {
-            if (replace && CanAnimate) _rowMotion.Snap(0);
-            _rowMotion.Retarget(1, !CanAnimate);
-        }
+        // Only the exit moves the whole stack. The new rows own the entrance, including notes.
+        if (_rowMotion.Target != 1 || _rowMotion.IsRunning) _rowMotion.Snap(1);
+        double height = Math.Max(Scroll.ViewportHeight, ActualHeight);
+        int firstScreen = height > 0 ? (int)Math.Ceiling(height / GlassResourceProjectRow.RowHeight) : next.Projects.Count;
+        bool hidePlaceholders = _enterRows && MotionPreferences.AllowsAnimation;
         for (int index = common; index < next.Projects.Count; index++)
         {
             var slot = new ProjectSlot(next.Projects[index], CreatePlaceholder());
+            // Keep the layout space but don't flash skeletons and checkboxes before the reveal.
+            if (hidePlaceholders && index < firstScreen) slot.Visibility = Visibility.Hidden;
             _displayedRows.Add(slot);
             _rows.Children.Add(slot);
             if (_search is null) SyncFavoriteSelection(slot);
@@ -761,7 +838,10 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
 
     private void ScheduleViewport()
     {
-        if (_active && _displayedRows.Count > 0 && IsVisible) _viewportTimer.Start();
+        if (!_active || _waitingForIndex || _viewportTimer.IsEnabled || _displayedRows.Count == 0 || !IsVisible) return;
+        // Start after layout and input, without an extra timer period before the first row.
+        _viewportTimer.Interval = TimeSpan.Zero;
+        _viewportTimer.Start();
     }
 
     private void PrepareViewport()
@@ -772,26 +852,32 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
             _viewportTimer.Stop();
             return;
         }
+        _viewportTimer.Interval = TimeSpan.FromMilliseconds(8);
+        if (!_rows.IsArrangeValid) return; // The timer will retry after WPF lays out the new slots.
         var viewport = Scroll.Template?.FindName("PART_ScrollContentPresenter", Scroll) as FrameworkElement ?? Scroll;
         double top = -_rows.TranslatePoint(new Point(), viewport).Y;
         double bottom = top + Scroll.ViewportHeight;
         double margin = Math.Min(208, Scroll.ViewportHeight / 2);
-        var entering = new List<UIElement>();
+        int screenRows = (int)Math.Ceiling(Scroll.ViewportHeight / GlassResourceProjectRow.RowHeight);
+        bool animate = _enterRows && CanAnimate;
         int prepared = 0;
         long start = System.Diagnostics.Stopwatch.GetTimestamp();
         bool Prepare(double from, double to, bool visible)
         {
-            double offset = 0;
-            int rowIndex = 0;
-            foreach (ProjectSlot entry in _displayedRows)
+            // Use actual layout offsets (including variable-height notes), never animated positions.
+            int first = 0, end = _displayedRows.Count;
+            while (first < end)
             {
-                int currentIndex = rowIndex++;
-                // Rows may carry a note under them, so walk the real heights instead of assuming one row height.
-                double height = entry.ActualHeight > 0 ? entry.ActualHeight : GlassResourceProjectRow.RowHeight;
-                double entryTop = offset;
-                offset += height;
-                if (entryTop + height <= from) continue;
-                if (entryTop >= to) break;
+                int mid = first + (end - first) / 2;
+                var slot = _displayedRows[mid];
+                if (VisualTreeHelper.GetOffset(slot).Y + slot.RenderSize.Height <= from) first = mid + 1;
+                else end = mid;
+            }
+            if (visible) _firstVisible = first;
+            for (int currentIndex = first; currentIndex < _displayedRows.Count; currentIndex++)
+            {
+                var entry = _displayedRows[currentIndex];
+                if (VisualTreeHelper.GetOffset(entry).Y >= to) break;
                 if (entry.Row is GlassResourceProjectRow existing)
                 {
                     if (visible) existing.LoadIcon();
@@ -801,20 +887,23 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
                 var project = entry.Project;
                 string? compatibilityNotice = displayed.CompatibilityNotices is not null && currentIndex < displayed.CompatibilityNotices.Count
                     ? displayed.CompatibilityNotices[currentIndex] : null;
-                var row = new GlassResourceProjectRow(project, _resources, displayed.ShowVersion, displayed.ShowLoader,
+                var row = entry.CachedRow ?? new GlassResourceProjectRow(project, _resources, displayed.ShowVersion, displayed.ShowLoader,
                     () => {
                         if (_search is null && SelectingFavorites && TrySelectIdentity(project, out var identity))
                             ChooseFavorite(identity, !_selectedFavorites.Contains(identity));
                         else OpenDetail(project, displayed.Request);
                     }, showStatistics: _search is not null, compatibilityNotice: compatibilityNotice);
                 entry.Realize(row);
-                if (visible) { row.LoadIcon(); entering.Add(entry); }
+                if (visible)
+                {
+                    if (animate) _entrance.Append(entry, screenRows);
+                    row.LoadIcon();
+                }
                 prepared++;
             }
             return false;
         }
         if (!Prepare(top, bottom, true) && !Prepare(top - margin, bottom + margin, false)) _viewportTimer.Stop();
-        if (CanAnimate && entering.Count > 0) StaggeredEntrance.Play(entering);
     }
 
     // Update the note without moving its row to a different visual parent during an entrance.
@@ -860,19 +949,28 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
         if (_search is null) UpdateFavoriteChoices();
         else
         {
-            var versions = ResourceBrowserCatalog.GameVersions.ToList();
-            if (ModDownload.AllDrops?.FirstOrDefault() > 250 && McVersion.DropToVersion(ModDownload.AllDrops[0]) is { } highest &&
-                !versions.Contains(highest)) versions.Insert(1, highest);
-            foreach (string version in versions) _version.Items.Add(Item(version));
-            foreach (var tag in ResourceBrowserCatalog.Tags(_category!.Value))
-            {
-                var item = Item(LauncherText.Get(tag.Label), tag.Value);
-                item.IsEnabled = !tag.Heading;
-                item.Padding = new Thickness(tag.Indent + 10, 5, 10, 5);
-                _tags.Items.Add(item);
-            }
+            // Searches only need the selected values. Avoid creating dozens of hidden
+            // ComboBoxItems on the dispatcher during the first visit to every category.
+            _version.Items.Add(Item(ResourceBrowserCatalog.AnyVersion));
+            _tags.Items.Add(Item(LauncherText.Get("全部"), ""));
         }
         ResetFilters();
+    }
+
+    private void EnsureDownloadChoices()
+    {
+        if (_search is null || _version.Items.Count > 1) return;
+        var versions = ResourceBrowserCatalog.GameVersions;
+        if (ModDownload.AllDrops?.FirstOrDefault() > 250 && McVersion.DropToVersion(ModDownload.AllDrops[0]) is { } highest &&
+            !versions.Contains(highest)) _version.Items.Add(Item(highest));
+        foreach (string version in versions.Skip(1)) _version.Items.Add(Item(version));
+        foreach (var tag in ResourceBrowserCatalog.Tags(_category!.Value).Skip(1))
+        {
+            var item = Item(LauncherText.Get(tag.Label), tag.Value);
+            item.IsEnabled = !tag.Heading;
+            item.Padding = new Thickness(tag.Indent + 10, 5, 10, 5);
+            _tags.Items.Add(item);
+        }
     }
 
     private void UpdateFavoriteChoices()
@@ -1063,7 +1161,11 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
     private void ToggleFilters(bool open, bool animate = true)
     {
         _filterOpen = open;
-        if (open) MeasureFilter();
+        if (open)
+        {
+            EnsureDownloadChoices();
+            MeasureFilter();
+        }
         _filterMotion.Retarget(open ? 1 : 0, !animate || !CanAnimate);
     }
 
@@ -1091,8 +1193,8 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
     public void Dispose()
     {
         if (_disposed) return;
-        Leave();
         _disposed = true;
+        Leave();
         ResourceVersion.ProjectFilesCache.Changed -= OnVersionCacheChanged;
         _search?.Dispose();
         _rowMotion.Dispose();

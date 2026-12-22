@@ -17,6 +17,32 @@ public enum ModDependencyTone { Neutral, Accent, Caution, Danger }
 /// All colours are resource references so the views follow the glass palette and theme changes.
 /// </summary>
 public static class ModDependencyVisuals {
+    // A local fallback, not a guessed project logo. Use word or camel-case initials.
+    public static ImageSource Monogram(string name) {
+        string initials = "";
+        int hue = 0;
+        for (int i = 0; i < name.Length; i++) {
+            char c = name[i];
+            hue = (hue * 31 + c) % 997;
+            if (initials.Length < 2 && char.IsLetterOrDigit(c) &&
+                (i == 0 || !char.IsLetterOrDigit(name[i - 1]) || char.IsUpper(c) && char.IsLower(name[i - 1])))
+                initials += char.ToUpperInvariant(c);
+        }
+        Color[] colors = [Color.FromRgb(58, 98, 173), Color.FromRgb(133, 73, 170), Color.FromRgb(27, 118, 109),
+            Color.FromRgb(163, 77, 99), Color.FromRgb(83, 89, 175), Color.FromRgb(138, 87, 40)];
+        var drawing = new DrawingGroup();
+        using (var dc = drawing.Open()) {
+            dc.DrawRoundedRectangle(SystemParameters.HighContrast ? SystemColors.HighlightBrush : new SolidColorBrush(colors[hue % colors.Length]),
+                null, new Rect(0, 0, 32, 32), 6, 6);
+            var label = new FormattedText(initials.Length == 0 ? "?" : initials, System.Globalization.CultureInfo.InvariantCulture,
+                FlowDirection.LeftToRight, new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal),
+                initials.Length > 1 ? 13 : 16, SystemParameters.HighContrast ? SystemColors.HighlightTextBrush : Brushes.White, 1);
+            dc.DrawText(label, new Point((32 - label.Width) / 2, (32 - label.Height) / 2));
+        }
+        var result = new DrawingImage(drawing);
+        result.Freeze();
+        return result;
+    }
     public static string TextKey(ModDependencyTone tone) => tone switch {
         ModDependencyTone.Danger => "GlassPresentationDangerText",
         ModDependencyTone.Caution => "GlassPresentationCautionText",

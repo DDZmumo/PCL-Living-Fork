@@ -158,6 +158,15 @@ public static global::System.String FilePathKey(global::System.String fullPath)
             if (((item.IsMetadataOnly) || (item.IncompatibleLoader)))
                 return Result;
             Result[item.Id] = item.Version;
+            if (item.ConnectorActive)
+            {
+                if (item.SinytraConnector) Result.TryAdd("fabricloader", item.ConnectorLoaderVersion);
+                if (item.ConnectorProvides is { Length: > 0 } aliases)
+                    foreach (string alias in aliases) Result.TryAdd(alias, item.Version);
+                else if (!item.ViaConnector && !item.SinytraConnector && item.Id.Contains('_'))
+                    Result.TryAdd(item.Id.Replace('_', '-'), item.Version);
+                if (item.ViaConnector && item.Id.Contains('-')) Result.TryAdd(item.Id.Replace('-', '_'), item.Version);
+            }
             if (!(global::System.String.IsNullOrEmpty(item.Group)))
                 Result[(item.Group + ":") + item.Id] = item.Version;
             return Result;
@@ -337,7 +346,13 @@ public static global::System.String FilePathKey(global::System.String fullPath)
             else
             {
                 global::System.Collections.Generic.List<TMod> Candidates = (global::System.Collections.Generic.List<TMod>)null;
-                if (((!(Providers.TryGetValue((Requirement.Id) ?? (""), out Candidates))) || ((Candidates.Count) == (0))))
+                Providers.TryGetValue(Requirement.Id ?? "", out Candidates);
+                // Connector's aliases belong to Fabric's view of a Forge installation.
+                // They must not satisfy native FML dependencies with a different ID.
+                if (Candidates != null && Requirement.Syntax == "maven" && Candidates.Any(m => m.ConnectorActive))
+                    Candidates = Candidates.Where(m => !m.ConnectorActive || m.Id == Requirement.Id ||
+                        m.Provides.ContainsKey(Requirement.Id ?? "") || m.Group + ":" + m.Id == Requirement.Id).ToList();
+                if (Candidates == null || Candidates.Count == 0)
                 {
                     Result.State = ModDependencyMatchState.Unsatisfied;
                     Result.Missing = true;
@@ -374,6 +389,7 @@ public static global::System.String FilePathKey(global::System.String fullPath)
         }
         public static void BuildReport(TReport report, global::System.Threading.CancellationToken token)
         {
+            ApplyConnector(report);
             foreach (var Group in report.Mods.Where(Item => ((((Item.Enabled) && (!(Item.IsNested))) && (!(Item.IsMetadataOnly))) && (Item.IncompatibleLoader))).GroupBy(Item => FilePathKey(Item.RootPath), global::System.StringComparer.OrdinalIgnoreCase))
             {
                 token.ThrowIfCancellationRequested();

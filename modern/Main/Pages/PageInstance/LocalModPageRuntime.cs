@@ -69,7 +69,12 @@ namespace PCL
                 AnimationControl = new Func<global::System.Int32>(() => global::PCL.ModAnimation.AniControlEnabled),
                 SetAnimationControl = new Action<global::System.Int32>(Value => global::PCL.ModAnimation.AniControlEnabled = Value),
                 ChangeAnimationControl = new Action<global::System.Int32>(Delta => global::PCL.ModAnimation.AniControlEnabled += Delta),
-                LoaderRun = new Func<global::System.Int32, global::System.Boolean>(Type => global::PCL.ModLoader.LoaderFolderRun(global::PCL.LocalResourceLoaders.LocalResourceLoader, global::PCL.LauncherInstanceContext.Instance.PathIndie + @"mods\", (global::PCL.ModLoader.LoaderFolderRunType)(Type))),
+                LoaderRun = Type => {
+                    bool started = ModLoader.LoaderFolderRun(LocalResourceLoaders.LocalResourceLoader,
+                        LauncherInstanceContext.Instance.PathIndie + @"mods\", (ModLoader.LoaderFolderRunType)Type);
+                    if ((ModLoader.LoaderFolderRunType)Type == ModLoader.LoaderFolderRunType.UpdateOnly) Owner?.QueueLoaderWarnings();
+                    return started;
+                },
                 ForceFolderLoader = new Action<global::System.String>(Folder => global::PCL.ModLoader.LoaderFolderRun(global::PCL.LocalResourceLoaders.LocalResourceLoader, Folder, global::PCL.ModLoader.LoaderFolderRunType.ForceRun)),
                 LoaderState = new Func<global::System.Int32>(() => (global::System.Int32)global::PCL.LocalResourceLoaders.LocalResourceLoader.State),
                 ApplyMode = global::PCL.ModModpackMode.ApplyInstanceVisibility,

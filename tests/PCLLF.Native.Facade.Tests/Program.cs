@@ -39,6 +39,7 @@ internal static class Program
         ["resource-detail-loader-filters"] = ResourceDetailLoaderFilterChecks.Run,
         ["resource-shell-sync"] = ResourceShellSyncChecks.Run,
         ["glass-modal-lifecycle"] = GlassModalLifecycleChecks.Run,
+        ["glass-wallpaper-fit"] = GlassModalLifecycleChecks.WallpaperFit,
         ["custom-content-security"] = CustomContentSecurityChecks.Run,
         ["agent-privacy"] = AgentPrivacyChecks.Run,
         ["agent-settings"] = AgentPrivacyChecks.CheckSettings,
@@ -83,6 +84,7 @@ internal static class Program
         ["local-features"] = LocalFeatureChecks.Run,
         ["launch-dependencies"] = LaunchDependencyChecks.Run,
         ["dependency-graph"] = DependencyGraphChecks.Run,
+        ["mod-connector"] = ConnectorChecks.Run,
         ["toolbox"] = ToolboxChecks.Run,
         ["visual-assets"] = VisualAssetChecks.Run,
         ["launcher-lifecycle"] = LauncherLifecycleChecks.Run,
@@ -156,6 +158,7 @@ internal static class Program
         ["favorite-batch"] = ModFavoriteChecks.Batch,
         ["cross-shell-favorites"] = ModFavoriteChecks.CrossShell,
         ["glass-favorites-browse"] = ModFavoriteChecks.BrowseManyFavorites,
+        ["glass-resource-entrance"] = ModFavoriteChecks.ResourceEntrance,
         ["update-log-prompt"] = UpdateLogPromptChecks.Run,
         ["instance-sidebar"] = InstanceSidebarChecks.Run,
         ["mmc-sidebar"] = MmcSidebarChecks.Run,
@@ -179,6 +182,7 @@ internal static class Program
     };
     // These groups use a fresh profile or other explicit fixture inputs.
     private static readonly Dictionary<string, Action<FixtureEnvironment>> ExplicitCases = new(StringComparer.Ordinal) {
+        ["glass-resource-switch"] = ModFavoriteChecks.ResourceSwitch,
         ["world-worker"] = WorldGenerationChecks.Run,
         ["world-gpu"] = WorldGpuChecks.Run,
         ["ordinary-launch-assets"] = OrdinaryLaunchAssetChecks.Run,

@@ -30,8 +30,37 @@ internal static class GlassPixelChecks {
         CheckReportEdge();
         if (!UiEffects.Available || !UiEffects.HardwareEligible || UiEffects.ForceCpu) return;
         if (GlassCompositeEffect.Shader.Value == null) throw new InvalidOperationException("Embedded GlassComposite failed verification.");
+        CheckClassicWater();
+        CheckModalGaussian();
+        CheckTide();
+        CheckTransitions();
         CheckTone();
         CheckGeometry();
+    }
+
+    private static void CheckModalGaussian() {
+        if (SceneBlurEffect.Shader.Value == null) throw new InvalidOperationException("SceneBlur bytecode verification failed.");
+        foreach (double scale in new[] { 1d, 1.25, 1.5, 1.75, 2 }) {
+            const int side = 112;
+            var horizontal = new SceneBlurEffect();
+            var vertical = new SceneBlurEffect();
+            var content = new Grid { Background = Brushes.Black, Effect = horizontal };
+            content.Children.Add(new Border { Background = Brushes.White, Width = 2 / scale, Height = 2 / scale });
+            var body = new Border { Width = side, Height = side, Child = content, Effect = vertical };
+            var dpi = new DpiScale(scale, scale);
+            horizontal.SetAxis(new Size(side, side), dpi, 6, true);
+            vertical.SetAxis(new Size(side, side), dpi, 6, false);
+            byte[] pixels = Paint(body, scale);
+            int width = (int)(side * scale), center = width / 2;
+            int Luma(int x, int y) => pixels[4 * ((center + y) * width + center + x)];
+            if (Luma(0, 0) is < 6 or > 32 || Luma(6, 0) < 1 || Luma(0, 6) < 1 || Luma(12, 0) > 0)
+                throw new InvalidOperationException($"Unexpected Gaussian spread at {scale}: {Luma(0,0)}, {Luma(6,0)}, {Luma(0,6)}.");
+            for (int i = 1; i <= 10; i++)
+                if (Luma(i, 0) > Luma(i - 1, 0) + 1 || Luma(0, i) > Luma(0, i - 1) + 1 ||
+                    Math.Abs(Luma(i, 0) - Luma(0, i)) > 1 || Math.Abs(Luma(i, 0) - Luma(-1 - i, 0)) > 1)
+                    throw new InvalidOperationException($"Gaussian halo or asymmetric sample at {scale}, offset {i}.");
+        }
+        Console.WriteLine("PASS modal Gaussian: symmetric, single peak from 100% to 200% DPI.");
     }
 
     // RenderTargetBitmap runs the shader through WPF's software rasterizer.
@@ -104,6 +133,79 @@ internal static class GlassPixelChecks {
                 throw new InvalidOperationException($"Spectrum sampler or ink failed to update, line={line}.");
             Console.WriteLine($"PASS retained spectrum pixels line={line} high={Coverage(high)} low={Coverage(low)}");
         }
+    }
+
+    private static void CheckClassicWater() {
+        if (ClassicWaterEffect.Shader.Value == null) throw new InvalidOperationException("Missing classic water shader.");
+        var effect = new ClassicWaterEffect();
+        var layer = new Border { Width = 320, Height = 200, Background = Brushes.White, Effect = effect };
+        foreach (double dpi in new[] { 1d, 1.25, 2 }) {
+            effect.Update(new Size(320, 200), 180, 200, .6, true, dpi);
+            var pixels = Paint(layer, dpi);
+            int Alpha(int x, int y) => pixels[((int)(y*dpi)*(int)(320*dpi)+(int)(x*dpi))*4+3];
+            if (Alpha(2, 2) != 0 || Alpha(318, 198) < 35 || Alpha(160, 100) < 8 ||
+                Alpha(318, 198) > 50) throw new InvalidOperationException("Classic water direction or depth failed.");
+            effect.Update(new Size(320, 200), 180, 200, 1.25, true, dpi);
+            if (pixels.AsSpan().SequenceEqual(Paint(layer, dpi)))
+                throw new InvalidOperationException("Classic ripple phase did not advance.");
+        }
+        Console.WriteLine("PASS classic water and ripples: transparent corner, two layers, depth and movement.");
+    }
+
+    private static void CheckTide() {
+        if (TideEffect.Shader.Value == null) throw new InvalidOperationException("Missing water shader.");
+        var effect = new TideEffect();
+        var layer = new Border { Width = 224, Height = 120, Background = Brushes.White, Effect = effect };
+        foreach (double dpi in new[] { 1d, 1.25, 1.5, 2 }) {
+            int w = (int)(224*dpi), h = (int)(120*dpi);
+            foreach (double phase in new[] { 0, .75, 4.9, 86400 * 2.7 }) {
+                effect.Update(120, 60, phase, dpi);
+                var pixels = Paint(layer, dpi);
+                for (int x = 0; x < w; x += 7) {
+                    double t = (double)x / w;
+                    double y = 60 + 6 * Math.Sin(phase + t * 2 * Math.PI) + 3 * Math.Sin(1.7 * phase + t * 4 * Math.PI);
+                    int edge = 0;
+                    while (edge < h && pixels[(edge*w+x)*4+3] < 128) edge++;
+                    if (Math.Abs(edge - y*dpi) > 1.6)
+                        throw new InvalidOperationException($"Tide edge at {x}, {dpi}x: {edge}, expected {y*dpi:F1}.");
+                }
+            }
+            effect.Update(120, -10, .75, dpi);
+            var full = Paint(layer, dpi);
+            if (full.Where((_, i) => i % 4 == 3).Any(a => a < 254))
+                throw new InvalidOperationException("Tide did not fill at completion.");
+        }
+        Console.WriteLine("PASS Tide: two waves, long playback, full level, four DPI scales.");
+    }
+
+    private static void CheckTransitions() {
+        if (MotionFadeEffect.Shader.Value == null || BubbleDissolveEffect.Shader.Value == null)
+            throw new InvalidOperationException("Transition shaders unavailable.");
+        var layer = new Border { Width = 320, Height = 180, Background = Brushes.White };
+        var fade = new MotionFadeEffect();
+        layer.Effect = fade;
+        foreach (double scale in new[] { 1d, 1.25, 2 }) {
+            fade.Update(layer, .5, .45);
+            var pixels = Paint(layer, scale);
+            int stride = (int)(320 * scale);
+            int Alpha(int x, int y) => pixels[((int)(y * scale) * stride + (int)(x * scale))*4+3];
+            if (Alpha(160,90) < 250 || Alpha(160,10) - Alpha(160,170) < 15)
+                throw new InvalidOperationException("Depth fade lost alpha or direction.");
+            var bubbles = new BubbleDissolveEffect();
+            layer.Effect = bubbles;
+            foreach (bool closing in new[] { false, true }) {
+                bubbles.Update(layer.RenderSize, .52, .6, .46, closing, true);
+                pixels = Paint(layer, scale);
+                if ((Alpha(160,90) > 128) != closing || (Alpha(10,10) > 128) == closing)
+                    throw new InvalidOperationException("Bubble transition direction changed.");
+                bubbles.Update(layer.RenderSize, 1.1, .6, .46, closing, true);
+                pixels = Paint(layer, scale);
+                if (pixels.Where((_, i) => i % 4 == 3).Any(a => a != 0))
+                    throw new InvalidOperationException("Bubble mask kept visible pixels at the end.");
+            }
+            layer.Effect = fade;
+        }
+        Console.WriteLine("PASS GPU motion shader bytecode: alpha, direction and bubble endpoints at three DPI scales.");
     }
 
     internal static void CheckReveal() {

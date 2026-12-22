@@ -140,11 +140,20 @@ struct Device {
         constants.ByteWidth = 32;
         constants.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
         CHECK(d->CreateBuffer(&constants, nullptr, &parameters));
-        D3D11_QUERY_DESC q{D3D11_QUERY_TIMESTAMP_DISJOINT, 0};
-        CHECK(d->CreateQuery(&q, &disjoint));
-        q.Query = D3D11_QUERY_TIMESTAMP;
-        CHECK(d->CreateQuery(&q, &begin));
-        CHECK(d->CreateQuery(&q, &end));
+        // Timestamp queries are for profiling, not for synchronizing WPF. In a
+        // normal session the DXGI completion event below is the only fence we need.
+#ifdef PCLLF_UI_RUNTIME
+        WCHAR opt[2]{};
+        const bool measure = GetEnvironmentVariableW(L"PCLLF_D3D_TIMINGS", opt, 2) == 1 && opt[0] == L'1';
+        if (measure)
+#endif
+        {
+            D3D11_QUERY_DESC q{D3D11_QUERY_TIMESTAMP_DISJOINT, 0};
+            CHECK(d->CreateQuery(&q, &disjoint));
+            q.Query = D3D11_QUERY_TIMESTAMP;
+            CHECK(d->CreateQuery(&q, &begin));
+            CHECK(d->CreateQuery(&q, &end));
+        }
         CHECK(raw.init(d.Get(), w, h, false));
         CHECK(scratch.init(d.Get(), fw, fh, true));
         CHECK(picture.init(d9.Get(), d.Get(), w, h, clear, false));
@@ -179,6 +188,7 @@ struct Device {
     }
 
     void start() {
+        if (!disjoint) return;
         ctx->Begin(disjoint.Get());
         ctx->End(begin.Get());
     }
@@ -203,8 +213,10 @@ struct Device {
         return finish(gpuMs);
     }
     HRESULT finish(double& gpuMs) {
-        ctx->End(end.Get());
-        ctx->End(disjoint.Get());
+        if (disjoint) {
+            ctx->End(end.Get());
+            ctx->End(disjoint.Get());
+        }
         ctx->Flush();
 #ifdef PCLLF_UI_RUNTIME
         if (protection) protection->Leave();
@@ -212,6 +224,8 @@ struct Device {
         // Sleep the producer until both planes finish; never spin or wait on the dispatcher.
         CHECK(timeline->EnqueueSetEvent(completed));
         if (WaitForSingleObject(completed, 2000) != WAIT_OBJECT_0) return HRESULT_FROM_WIN32(WAIT_TIMEOUT);
+        gpuMs = -1.0;
+        if (!disjoint) return d->GetDeviceRemovedReason();
         D3D11_QUERY_DATA_TIMESTAMP_DISJOINT frequency{};
         UINT64 a = 0, b = 0;
         const auto deadline = GetTickCount64() + 2000;

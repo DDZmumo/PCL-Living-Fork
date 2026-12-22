@@ -62,9 +62,14 @@ public partial class ModDependencyGraphController<TContext, TMod, TDependency, T
         double leftTop = Math.Max(LaneTop, middle + center.Height / 2 - leftHeight / 2);
         double y = leftTop;
         var lanes = new List<(double X, string Title)>();
-        if (leftNodes.Count > 0) lanes.Add((leftX, leftNodes.Any(item => item.IsCandidate) ? "依赖它的模组（含待确认）" : "依赖它的模组"));
+        bool connector = primary is { SinytraConnector: true, ConnectorActive: true };
+        bool translated = primary?.ViaConnector == true;
+        int bridged = leftNodes.Count(item => item.IsBridgeLink);
+        if (leftNodes.Count > 0) lanes.Add((leftX, connector && bridged == leftNodes.Count ? "通过它加载的模组" :
+            leftNodes.Any(item => item.IsCandidate) ? "依赖它的模组（含待确认）" : "依赖它的模组"));
         lanes.Add((centerX, "当前模组"));
-        lanes.Add((rightX, useLocal ? "它需要的前置" : "它需要的前置（平台声明）"));
+        lanes.Add((rightX, connector ? "宿主运行环境" : translated ? "加载支持与前置" :
+            useLocal ? "它需要的前置" : "它需要的前置（平台声明）"));
         foreach (TNode node in leftNodes) {
             Connector(new Point(leftX + NodeWidth, y + node.Height / 2), new Point(centerX, middle + center.Height / 2), false, node.IsCandidate);
             AddNode(node, leftX, y); y += node.Height + RowGap;
@@ -112,9 +117,12 @@ public partial class ModDependencyGraphController<TContext, TMod, TDependency, T
         string headline = conflictNodes.Count > 0 ? "与 " + conflictNodes.Count + " 个模组冲突" :
             attention > 0 ? attention + " 个前置已禁用，需要启用" : "依赖关系一览";
         var chips = new List<Border> {
-            ModDependencyVisuals.Chip("需要 " + neededCount + " 个前置", neededCount > 0 ? ModDependencyTone.Accent : ModDependencyTone.Neutral),
-            ModDependencyVisuals.Chip("被 " + (leftNodes.Count - candidateCount) + " 个模组依赖", ModDependencyTone.Neutral)
+            ModDependencyVisuals.Chip(connector ? $"运行环境 {neededCount} 项" : translated ? "通过信雅互联加载" :
+                "需要 " + neededCount + " 个前置", neededCount > 0 ? ModDependencyTone.Accent : ModDependencyTone.Neutral)
         };
+        if (connector) chips.Add(ModDependencyVisuals.Chip($"支持 {bridged} 个 Fabric 模组", ModDependencyTone.Accent));
+        if (!connector || leftNodes.Count > bridged)
+            chips.Add(ModDependencyVisuals.Chip("被 " + (leftNodes.Count - candidateCount - bridged) + " 个模组依赖", ModDependencyTone.Neutral));
         if (candidateCount > 0) chips.Add(ModDependencyVisuals.Chip(candidateCount + " 个关联待确认", ModDependencyTone.Neutral));
         if (embeddedNodes.Count > 0) chips.Add(ModDependencyVisuals.Chip("内嵌 " + embeddedNodes.Count + " 个", ModDependencyTone.Neutral));
         chips.Add(ModDependencyVisuals.Chip(conflictNodes.Count == 0 ? "无冲突" : "冲突 " + conflictNodes.Count, conflictNodes.Count > 0 ? ModDependencyTone.Danger : ModDependencyTone.Neutral));
@@ -123,6 +131,8 @@ public partial class ModDependencyGraphController<TContext, TMod, TDependency, T
         StackPanel top = new() { Children = { lead, Legend() } };
 
         List<string> notes = new();
+        if (translated) notes.Add("按 Fabric 声明显示本地前置。别名匹配不保证跨加载器兼容，平台声明可在文字详情中查看。");
+        if (connector) notes.Add("信雅互联为 Fabric 模组提供加载支持，右侧是信雅互联自身的运行要求。");
         if (alternatives.Count > 0) notes.Add("此文件已禁用，当前可用：" + string.Join("、", alternatives));
         if (rightNodes.Any(item => item.IsPlatformRequirement)) notes.Add("依赖是否满足按本地加载声明核对，平台信息作为补充。");
         if (report.OnlineAttempted && !hasPlatform) notes.Add("未查到精确的平台声明，当前以本地声明作为参考。");
@@ -175,7 +185,14 @@ public partial class ModDependencyGraphController<TContext, TMod, TDependency, T
     // Provenance prefixes stay in the data and tooltip; the node itself shows only what differs between nodes.
     private static string? ShownCondition(string? condition) => condition?.Replace("本地参考 · ", "").Replace("平台前置 · ", "平台 · ");
     private ImageSource DefaultIcon(TNode node) {
-        string name = node.Identity switch { "mod:minecraft" => "Blocks/Grass.png", "mod:fabricloader" => "Blocks/Fabric.png", "mod:forge" => "Blocks/Anvil.png", "mod:neoforge" => "Blocks/NeoForge.png", _ => "Icons/NoIcon.png" };
+        if (node.IsEmbedded) return ModDependencyVisuals.Monogram(node.Title ?? node.CandidateId ?? "");
+        string name = node.Identity switch {
+            "mod:minecraft" or "builtin:minecraft" => "Blocks/Grass.png",
+            "mod:fabricloader" or "builtin:fabricloader" => "Blocks/Fabric.png",
+            "mod:forge" or "builtin:forge" => "Blocks/Anvil.png",
+            "mod:neoforge" or "builtin:neoforge" => "Blocks/NeoForge.png",
+            _ => "Icons/NoIcon.png"
+        };
         return host.DefaultIcon(name);
     }
     private Grid NodeContent(TNode node) {

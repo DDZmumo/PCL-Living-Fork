@@ -27,6 +27,27 @@ internal static class GlassControls
     internal static double SearchHeight => (double)Resources["GlassSearchHeight"];
     internal static CornerRadius ControlRadius => (CornerRadius)Resources["GlassControlRadius"];
 
+    internal static Border GroupChip(string text)
+    {
+        var chip = GlassHeroCard.Chip(text, accent: true);
+        chip.CornerRadius = new CornerRadius(6);
+        chip.MinHeight = 22;
+        chip.Padding = new Thickness(8, 2, 8, 2);
+        chip.VerticalAlignment = VerticalAlignment.Center;
+        return chip;
+    }
+
+    internal const double BranchWidth = 24;
+    internal static Path ChildBranch()
+    {
+        var branch = new Path { Data = Geometry.Parse("M1,0 V6 Q1,10 5,10 H12 M8,6 L12,10 8,14"),
+            StrokeThickness = 1.4, StrokeLineJoin = PenLineJoin.Round, Width = 14, Height = 16,
+            VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center,
+            IsHitTestVisible = false };
+        branch.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "GlassPresentationSecondary");
+        return branch;
+    }
+
     // Custom templates keep the same keyboard focus and motion policy as standard commands.
     internal static void ApplyButtonFeedback(Button button)
     {

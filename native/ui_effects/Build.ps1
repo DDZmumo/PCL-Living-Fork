@@ -14,7 +14,7 @@ $lib = @("/LIBPATH:$vc/lib/x64","/LIBPATH:$sdk/Lib/$ver/ucrt/x64","/LIBPATH:$sdk
 [IO.Directory]::CreateDirectory($stage) | Out-Null
 Push-Location -LiteralPath $stage
 try {
-    $shaders = @('GlassComposite','SceneBlur','SpectrumBars','SpectrumLine','AmbientGlow','RailReveal')
+    $shaders = @('GlassComposite','SceneBlur','SpectrumBars','SpectrumLine','AmbientGlow','RailReveal','MotionFade','BubbleDissolve','Tide','ClassicWater')
     $source = [IO.File]::ReadAllText((Join-Path $PSScriptRoot '../../PCLLF.WPF.Core/Glass/Effects/GlassCompositeEffect.cs'))
     $assets = foreach ($shader in $shaders) {
         & "$sdk/bin/$ver/x64/fxc.exe" /nologo /O3 /Gec /WX /T ps_2_0 /E main /Fo "$shader.ps" "$PSScriptRoot/$shader.hlsl" | Out-Host

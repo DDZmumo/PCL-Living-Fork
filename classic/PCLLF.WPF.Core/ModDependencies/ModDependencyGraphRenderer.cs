@@ -57,9 +57,11 @@ public partial class ModDependencyGraphController<TContext, TMod, TDependency, T
         double leftHeight = StackHeight(leftNodes), rightHeight = StackHeight(rightNodes);
         double middle = 34 + Math.Max(0, Math.Min(100, (Math.Max(leftHeight, rightHeight) - center.Height) / 2));
         double leftTop = Math.Max(34, middle + center.Height / 2 - leftHeight / 2);
-        if (leftNodes.Count > 0) Header(leftNodes.Any(item => item.IsCandidate) ? "被这些模组依赖（含候选）" : "被这些模组依赖", 4, leftTop - 25);
+        if (leftNodes.Count > 0) Header(leftNodes.All(item => item.IsBridgeLink) ? "通过它加载的模组" :
+            leftNodes.Any(item => item.IsCandidate) ? "被这些模组依赖（含候选）" : "被这些模组依赖", 4, leftTop - 25);
         Header("当前模组", centerX, middle - 25);
-        Header(useLocal ? "需要的依赖（本地参考）" : "需要的依赖（平台声明）", rightX, 9);
+        Header(primary?.ConnectorActive == true && primary.SinytraConnector ? "宿主运行环境" :
+            primary?.ViaConnector == true ? "加载支持与前置" : useLocal ? "需要的依赖（本地参考）" : "需要的依赖（平台声明）", rightX, 9);
         double y = leftTop;
         foreach (TNode node in leftNodes) {
             Connector(new Point(4 + NodeWidth, y + node.Height / 2), new Point(centerX, middle + center.Height / 2), false, node.IsCandidate);
@@ -94,6 +96,9 @@ public partial class ModDependencyGraphController<TContext, TMod, TDependency, T
         int candidateCount = leftNodes.Count(item => item.IsCandidate);
         TextBlock summary = new() { FontSize = 12, Foreground = ModDependencyVisualTheme.Brush("ColorBrushGray2"), Margin = new Thickness(4, 8, 4, 0), TextWrapping = TextWrapping.Wrap,
             Text = "需要 " + neededCount + " 项 · 被依赖 " + (leftNodes.Count - candidateCount) + " 项 · 冲突 " + conflictNodes.Count + " 项" };
+        if (primary is { SinytraConnector: true, ConnectorActive: true })
+            summary.Text = $"支持 {leftNodes.Count(node => node.IsBridgeLink)} 个 Fabric 模组 · 运行环境 {neededCount} 项 · 冲突 {conflictNodes.Count} 项";
+        else if (primary?.ViaConnector == true) summary.Text = "通过信雅互联加载 · " + summary.Text;
         if (candidateCount > 0) summary.Text += " · 候选关联 " + candidateCount + " 项";
         if (embeddedNodes.Count > 0) summary.Text += " · 已内嵌 " + embeddedNodes.Count + " 项";
         if (alternatives.Count > 0) summary.Text += "\r\n此文件已禁用，当前可用：" + string.Join("、", alternatives);
@@ -119,7 +124,13 @@ public partial class ModDependencyGraphController<TContext, TMod, TDependency, T
         return Application.Current.TryFindResource("ColorBrush3") as Brush ?? Brushes.RoyalBlue;
     }
     private ImageSource DefaultIcon(TNode node) {
-        string name = node.Identity switch { "mod:minecraft" => "Blocks/Grass.png", "mod:fabricloader" => "Blocks/Fabric.png", "mod:forge" => "Blocks/Anvil.png", "mod:neoforge" => "Blocks/NeoForge.png", _ => "Icons/NoIcon.png" };
+        string name = node.Identity switch {
+            "mod:minecraft" or "builtin:minecraft" => "Blocks/Grass.png",
+            "mod:fabricloader" or "builtin:fabricloader" => "Blocks/Fabric.png",
+            "mod:forge" or "builtin:forge" => "Blocks/Anvil.png",
+            "mod:neoforge" or "builtin:neoforge" => "Blocks/NeoForge.png",
+            _ => "Icons/NoIcon.png"
+        };
         return host.DefaultIcon(name);
     }
     private Grid NodeContent(TNode node) {

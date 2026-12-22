@@ -11,11 +11,60 @@ namespace PCLLF.Wpf.Glass;
 /// <summary>Only the background is downsampled. Foreground text, input and clipping stay in DIPs.</summary>
 public static class GlassBackdropSampling
 {
+    public static int WallpaperMode(ImageSource? source, int fit, Size viewport, bool video)
+    {
+        if (video) return fit == 3 ? 3 : 2;
+        if (fit != 0) return fit;
+        return source != null && source.Width < viewport.Width / 2 && source.Height < viewport.Height / 2 ? 4 : 2;
+    }
+
+    // The Image itself is also the frost coordinate host. Let WPF arrange the
+    // original pixels on every resize, instead of stretching an old viewport drawing.
+    public static ImageSource? PlaceWallpaper(Image image, ImageSource? source, int mode, Size viewport)
+    {
+        if (image.Parent is FrameworkElement host) host.SizeChanged -= ResizeTiles;
+        image.HorizontalAlignment = mode is 4 or 5 or 7 or 9 ? HorizontalAlignment.Left :
+            mode is 6 or 8 or 10 ? HorizontalAlignment.Right : HorizontalAlignment.Center;
+        image.VerticalAlignment = mode is 4 or 5 or 6 or 11 ? VerticalAlignment.Top :
+            mode is 7 or 8 or 12 ? VerticalAlignment.Bottom : VerticalAlignment.Center;
+        image.Stretch = mode switch { 1 or 4 => Stretch.None, 3 => Stretch.Fill, _ => Stretch.UniformToFill };
+        if (mode != 4 || source == null) return source;
+
+        var brush = new ImageBrush(source) {
+            Stretch = Stretch.None, TileMode = TileMode.Tile, ViewportUnits = BrushMappingMode.Absolute,
+            Viewport = new Rect(0, 0, Math.Max(1, source.Width), Math.Max(1, source.Height))
+        };
+        if (brush.CanFreeze) brush.Freeze();
+        var tiles = new RectangleGeometry(new Rect(viewport));
+        var tiled = new DrawingImage(new GeometryDrawing(brush, null, tiles));
+        if (image.Parent is FrameworkElement parent) parent.SizeChanged += ResizeTiles;
+        return tiled;
+    }
+
+    private static void ResizeTiles(object sender, SizeChangedEventArgs args)
+    {
+        if (sender is not Panel panel) return;
+        foreach (UIElement child in panel.Children)
+            if (child is Image { Stretch: Stretch.None, Source: DrawingImage { Drawing: GeometryDrawing {
+                Brush: ImageBrush { TileMode: TileMode.Tile }, Geometry: RectangleGeometry { IsFrozen: false } tiles } } })
+                tiles.Rect = new Rect(args.NewSize);
+    }
+
     // Scroll clips are normally ancestors. Avoid a general visual-to-visual transform and
     // descendant bounds queries on every layout. Unknown effects retain WPF's mapping.
     public static Rect ViewportBounds(Visual item, Visual viewport, Rect bounds) =>
         GlassSurface.TryToAncestor(item, viewport, out var matrix)
             ? Rect.Transform(bounds, matrix) : item.TransformToVisual(viewport).TransformBounds(bounds);
+
+    public static Rect MapBounds(Visual item, Visual target, Rect bounds) {
+        if (item.FindCommonVisualAncestor(target) is Visual common &&
+            GlassSurface.TryToAncestor(item, common, out var from) &&
+            GlassSurface.TryToAncestor(target, common, out var to) && to.HasInverse) {
+            to.Invert();
+            return Rect.Transform(bounds, from * to);
+        }
+        return item.TransformToVisual(target).TransformBounds(bounds);
+    }
 
     public static Rect VisibleContentBounds(Visual content, FrameworkElement viewport) {
         var bounds = new Rect(viewport.RenderSize);

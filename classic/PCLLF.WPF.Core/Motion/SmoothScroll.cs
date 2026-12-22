@@ -47,6 +47,7 @@ public static class SmoothScroll {
         private readonly Stopwatch _clock = new();
         private double _target, _position, _last, _written = double.NaN;
         private bool _running, _writing;
+        private TimeSpan? _lastRender;
 
         internal State(ScrollViewer scroll) {
             _scroll = scroll;
@@ -68,20 +69,26 @@ public static class SmoothScroll {
             args.Handled = true;
             _target = next;
             if (!_running) {
-                _position = _scroll.VerticalOffset;
+                _position = _written = _scroll.VerticalOffset;
                 _running = true;
                 _activeCount++;
-                _clock.Restart(); _last = 0;
+                _clock.Restart(); _last = 0; _lastRender = null;
                 CompositionTarget.Rendering += OnFrame;
             }
         }
 
         private void OnFrame(object? sender, EventArgs args) {
+            // WPF can notify twice for the same frame. Queue only one scroll command.
+            if (args is RenderingEventArgs frame) {
+                if (_lastRender == frame.RenderingTime) return;
+                _lastRender = frame.RenderingTime;
+            }
             double now = _clock.Elapsed.TotalSeconds, dt = Math.Clamp(now - _last, 0, .05);
             _last = now;
             _target = Math.Clamp(_target, 0, _scroll.ScrollableHeight);
             _position += (_target - _position) * (1 - Math.Exp(-dt / GlideSeconds));
             if (Math.Abs(_target - _position) < .5) { _position = _target; Stop(); }
+            if (_running && Math.Abs(_position - _written) < .25) return;
             _writing = true;
             try { _written = _position; _scroll.ScrollToVerticalOffset(_position); }
             finally { _writing = false; }

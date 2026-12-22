@@ -109,6 +109,7 @@ public sealed class ResourcePageView<TInstance, TEntry, TOnline>
     public Func<ResourcePageRowActions<TEntry, TOnline>, IResourcePageRow<TEntry, TOnline>> CreateRow = null!;
     public Func<Action<IResourcePageThumbnail<TEntry>>, Action<TEntry, int>, IResourcePageThumbnail<TEntry>> CreateThumbnail = null!;
     public Func<Action, Func<bool>, IResourcePageBackupGroup<TInstance>> CreateBackupGroup = null!;
+    public Action<FrameworkElement, IResourcePageBackupGroup<TInstance>>? AttachBackupToggle;
     public Func<Panel, IResourcePageCard> CreateBackupCard = null!;
     public Func<int, int, bool, int> RefreshSelectionBar = null!;
     public Action StopSelectionBar = null!;

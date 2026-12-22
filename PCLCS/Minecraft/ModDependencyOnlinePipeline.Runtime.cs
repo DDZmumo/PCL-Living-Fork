@@ -36,9 +36,17 @@ public sealed partial class ModDependencyOnlinePipeline<TContext,TMod,TDependenc
                 provider.Provides.Keys.Any(id => id != provider.Id && ModDependencyInspection<TContext,TMod,TDependency,TEdge,TIssue,TImpact,TReport,TOnlineProject,TOnlineDependency,TOnlineFile>.DependencyMentions(edge.Requirement,new[] { id })))));
         foreach (var candidate in candidates) {
             var file = candidate.File;
+            var referenceContext = work.Report.Context;
+            bool bridged = candidate.Edges.Any(edge => edge.Owner.ViaConnector);
+            if (bridged) {
+                referenceContext = new TContext { LoaderKnown = true, MinecraftVersion = work.Report.Context.MinecraftVersion,
+                    Side = work.Report.Context.Side, JavaVersion = work.Report.Context.JavaVersion };
+                referenceContext.LoaderVersions["fabricloader"] = work.Report.Mods.FirstOrDefault(m =>
+                    m.SinytraConnector && m.ConnectorActive)?.ConnectorLoaderVersion;
+            }
             foreach (var requirement in file.Matches.Where(match => match.IsExact).SelectMany(match => match.Dependencies)
                 .Where(requirement => requirement.Kind == "required" && requirement.EnabledPaths.Count == 0 && requirement.VerifiedLoaderIds.Count == 0)) {
-                string scope = work.Report.Context.MinecraftVersion + "|" + string.Join(",",work.Report.Context.LoaderVersions.Keys.OrderBy(key=>key,StringComparer.Ordinal));
+                string scope = referenceContext.MinecraftVersion + "|" + string.Join(",",referenceContext.LoaderVersions.Keys.OrderBy(key=>key,StringComparer.Ordinal));
                 string key = "loader-ids|"+requirement.Platform+"|"+requirement.ProjectId+"|"+requirement.VersionId+"|"+scope;
                 if (work.Cache.Read(key,work.Now()) is JArray saved) {
                     requirement.VerifiedLoaderIds.AddRange(saved.OfType<JValue>().Select(value=>value.Value as string).OfType<string>().Where(value=>!string.IsNullOrWhiteSpace(value)));
@@ -52,7 +60,7 @@ public sealed partial class ModDependencyOnlinePipeline<TContext,TMod,TDependenc
                 }
                 work.Check();
                 try {
-                    JToken? version = ReferenceVersion(requirement,work);
+                    JToken? version = ReferenceVersion(requirement,work,referenceContext);
                     JObject? archive = ReferenceFile(requirement,version);
                     if (archive is null) continue;
                     string url = (string?)archive["url"] ?? "";
@@ -65,7 +73,8 @@ public sealed partial class ModDependencyOnlinePipeline<TContext,TMod,TDependenc
                             string.Equals(item.Sha1, hash, StringComparison.OrdinalIgnoreCase));
                         if (local != null) {
                             var idsHere = work.Report.Mods.Where(mod => mod.Enabled && !mod.IsNested && !mod.IsMetadataOnly &&
-                                !mod.IncompatibleLoader && string.Equals(mod.RootPath, local.FullPath, StringComparison.OrdinalIgnoreCase))
+                                !mod.IncompatibleLoader && (!bridged || mod.ViaConnector) &&
+                                string.Equals(mod.RootPath, local.FullPath, StringComparison.OrdinalIgnoreCase))
                                 .Select(mod => mod.Id).Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal).ToArray();
                             if (idsHere.Length > 0) {
                                 requirement.VerifiedLoaderIds.AddRange(idsHere);
@@ -86,7 +95,7 @@ public sealed partial class ModDependencyOnlinePipeline<TContext,TMod,TDependenc
                     string actual = Convert.ToHexString(hash.Length == 32 ? MD5.HashData(bytes) : hash.Length == 40 ? SHA1.HashData(bytes) : SHA512.HashData(bytes));
                     if (!actual.Equals(hash,StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("Metadata archive hash mismatch.");
                     var parsed = ModDependencyInspection<TContext,TMod,TDependency,TEdge,TIssue,TImpact,TReport,TOnlineProject,TOnlineDependency,TOnlineFile>
-                        .ReadArchiveBytes(bytes,work.Report.Context,work.Deadline.Token);
+                        .ReadArchiveBytes(bytes,referenceContext,work.Deadline.Token);
                     // Old manifest/core-plugin hints may be inconclusive while a
                     // modern top-level descriptor still proves the project's ID.
                     string[] ids = parsed.Mods.Where(mod => !mod.IsMetadataOnly && !mod.IsNested && !mod.IncompatibleLoader &&
@@ -108,7 +117,7 @@ public sealed partial class ModDependencyOnlinePipeline<TContext,TMod,TDependenc
             }
         }
     }
-    private static JToken? ReferenceVersion(TOnlineDependency requirement,Session work) {
+    private static JToken? ReferenceVersion(TOnlineDependency requirement,Session work,TContext referenceContext) {
         string platform=requirement.Platform, project=requirement.ProjectId ?? "";
         string game=work.Report.Context.MinecraftVersion ?? "";
         if (platform == "Modrinth" && ValidModrinthId(project)) {
@@ -121,12 +130,12 @@ public sealed partial class ModDependencyOnlinePipeline<TContext,TMod,TDependenc
             JToken? versions=work.Ask(platform,"https://api.modrinth.com/v2/project/"+Uri.EscapeDataString(project)+"/version?game_versions="+
                 Uri.EscapeDataString(new JArray(game).ToString(Formatting.None)),HttpMethod.Get,null!);
             return A(versions).FirstOrDefault(version => S(version["project_id"])==project &&
-                A(version["loaders"]).Any(loader=>work.Report.Context.LoaderVersions.Keys.Any(key=>LoaderMatches(key,S(loader)))));
+                A(version["loaders"]).Any(loader=>referenceContext.LoaderVersions.Keys.Any(key=>LoaderMatches(key,S(loader)))));
         }
         if (platform == "CurseForge" && ValidCurseForgeId(project) && game.Length>0) {
             JToken? versions=work.Ask(platform,"https://api.curseforge.com/v1/mods/"+project+"/files?gameVersion="+Uri.EscapeDataString(game)+"&pageSize=50",HttpMethod.Get,null!);
             return A(versions?["data"]).FirstOrDefault(version=>S(version["modId"])==project &&
-                A(version["gameVersions"]).Any(loader=>work.Report.Context.LoaderVersions.Keys.Any(key=>LoaderMatches(key,S(loader)))));
+                A(version["gameVersions"]).Any(loader=>referenceContext.LoaderVersions.Keys.Any(key=>LoaderMatches(key,S(loader)))));
         }
         return null;
     }

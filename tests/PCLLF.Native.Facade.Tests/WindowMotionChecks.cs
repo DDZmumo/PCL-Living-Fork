@@ -264,6 +264,14 @@ internal static class WindowMotionChecks {
         var token = new WeakReference(splash);
         window.Show();
         window.UpdateLayout();
+        if (mode == "normal" && Environment.GetEnvironmentVariable("PCLLF_TEST_TRANSITIONS_GPU") == "1") {
+            classicWpf::PCLLF.Wpf.Glass.UiEffects.SetBackend(window, 1);
+            var water = (FrameworkElement)Native.Get(splash, "_waterBack")!;
+            VisualAssetChecks.Pump(() => water.Effect?.GetType().Name == "ClassicWaterEffect", "Classic GPU water");
+            Native.Check(((System.Windows.Shapes.Path)Native.Get(splash, "_waterFront")!).Data == null,
+                "Classic water still drew a separate front layer.");
+            Console.WriteLine("PASS classic startup single-pass water.");
+        }
         if (mode == "cancel") return token;
         if (mode == "interrupt")
             ((classic::PCL.WindowMotion)Native.Get(splash, "_deadline")!).ReviewAccessibility(true, true);

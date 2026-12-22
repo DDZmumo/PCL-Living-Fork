@@ -24,7 +24,7 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
 
  public static partial class Index {
 
-        public const global::System.Int32 Schema = 10;
+        public const global::System.Int32 Schema = 11;
         public const global::System.Int64 MaxBytes = (((32L) * 1024L) * 1024L);
         public static string CacheDirectory { get; set; } = global::System.IO.Path.Combine(global::System.Environment.GetFolderPath(global::System.Environment.SpecialFolder.LocalApplicationData), "PCLLivingFork", "Cache", "ModDependencyIndex");
         private static readonly global::System.Collections.Concurrent.ConcurrentDictionary<global::System.String, global::System.Threading.SemaphoreSlim> Gates = new global::System.Collections.Concurrent.ConcurrentDictionary<global::System.String, global::System.Threading.SemaphoreSlim>(global::System.StringComparer.Ordinal);
@@ -400,6 +400,14 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
                         Saved.FabricOverridesFingerprint != overridesFingerprint ||
                         !JToken.DeepEquals(JObject.FromObject(Context), JObject.FromObject(Result.Context)))
                     {
+                        // Older online hints were resolved against Forge even for Fabric
+                        // owners. Discard only those stale mappings, not the parsed jars.
+                        if (Result.SelectionRevision != CurrentSelectionRevision && Result.Mods.Any(m => m.ViaConnector)) {
+                            Result.OnlineFiles.Clear();
+                            Result.OnlineNotes.Clear();
+                            Result.OnlineAttempted = false;
+                            Result.OnlineIndexScope = null;
+                        }
                         Reevaluate(Result, Context, Token);
                         Result.IndexReevaluated = true;
                         Saved.FabricOverridesFingerprint = overridesFingerprint;

@@ -33,8 +33,29 @@ internal static class DevCompositionChecks {
             timer.Tick += (_, _) => frame.Continue = false;
             timer.Start();
             try { Dispatcher.PushFrame(frame); } finally { timer.Stop(); }
+            Check(UiEffects.UnavailableShaders().Length == 0 &&
+                !ClassicWaterEffect.Shader.IsValueCreated && !TideEffect.Shader.IsValueCreated &&
+                !SpectrumBarsEffect.Shader.IsValueCreated && !BubbleDissolveEffect.Shader.IsValueCreated,
+                "Checking availability eagerly loaded unused shaders.");
+            Check(UiEffects.UpdateClassicWater(host, host.RenderSize, 120, 150, .4, false) &&
+                host.Effect is ClassicWaterEffect && !TideEffect.Shader.IsValueCreated,
+                "Classic water must load independently of the card shader.");
+            UiEffects.ReleaseClassicWater(host);
+            Console.WriteLine("PASS lazy shader readiness and single-pass classic water attachment.");
+            Check(UiEffects.BubbleMask(host, .3, .6, .46, false, true) && host.Effect is BubbleDissolveEffect,
+                "Classic opening bubbles were not attached.");
+            Check(UiEffects.BubbleMask(host, .3, .46, .38, true, false), "Classic closing bubbles were not attached.");
+            UiEffects.SetBackend(window, 2);
+            Check(!UiEffects.BubbleMask(host, .4, .46, .38, true, true) && host.Effect == null,
+                "Classic CPU fallback retained a shader.");
+            UiEffects.SetBackend(window, 1);
             Check(DevComposition.Eligible(host), $"D3D hardware unavailable. Tier={RenderCapability.Tier >> 16}, " +
                 $"backend={UiEffects.GetBackend(host)}, embedded={UiEffects.Available}, highContrast={SystemParameters.HighContrast}");
+            var prepare = exit.PrepareAsync(host);
+            var deadline = System.Diagnostics.Stopwatch.StartNew();
+            while (!prepare.IsCompleted && deadline.ElapsedMilliseconds < 8000)
+                Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.Background);
+            Check(prepare.IsCompletedSuccessfully, "DComp device preparation timed out.");
             nint monitor = GlassCompositionHost.MonitorFromWindow(new WindowInteropHelper(window).Handle, 2);
             Marshal.ThrowExceptionForHR(CompositionNative.ui_video_create(320, 180, 160, 90, monitor, out var device));
             using (device)
@@ -195,6 +216,10 @@ internal static class DevCompositionChecks {
         bool embedded = assembly.GetManifestResourceInfo(DevComposition.Resource) != null;
         Check(embedded == UiEffects.Available, "Experimental resources were split.");
         Check(!assembly.GetManifestResourceNames().Any(r => r.EndsWith("ui_effects.dll")), "Probe in runtime package.");
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("PCLLF_D3D")))
+            Check(DevComposition.VideoRequested == embedded && DevComposition.RetainedPages == embedded && !DevComposition.PageRequested &&
+                DevComposition.ModalRequested == embedded && DevComposition.RailRequested == embedded &&
+                !DevComposition.ImportRequested, "Prefer GPU must opt into composition and retain the isolated decoder.");
         if (Environment.GetEnvironmentVariable("PCLLF_D3D") == "both")
             Check(DevComposition.VideoRequested == embedded && DevComposition.PageRequested == embedded,
                 "Composition flags ignored the build configuration.");
@@ -212,7 +237,7 @@ internal static class DevCompositionChecks {
                 Check(CompositionNative.ui_video_submit(device, 6, radii, 6, out _) == invalid, "Invalid slot accepted.");
                 Check(CompositionNative.ui_video_manager(device, 0) < 0, "Invalid manager accepted.");
             }
-            Check(CompositionNative.page_create(0, out var handle) == invalid && handle == 0, "Invalid HWND accepted.");
+            Check(CompositionNative.page_attach(0, 0) == invalid, "Invalid HWND accepted.");
             Check(CompositionNative.page_show(0, Array.Empty<byte>(), 0, 0, 0, 0, 0, Array.Empty<float>(), 0) == invalid,
                 "Invalid snapshot accepted.");
         }

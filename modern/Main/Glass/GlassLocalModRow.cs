@@ -39,6 +39,8 @@ public sealed class GlassLocalModRow : Grid
     private ResourceProject? _displayedProject;
     private ResourceProject? _requestedArtwork;
     private string? _loaderWarning;
+    private string? _loaderLabel, _loaderTip;
+    private bool _viaConnector;
     private bool _actionsInitialized;
     public LocalResourceFile Entry { get; }
     public bool Checked { get => _check.IsChecked == true; set => _check.IsChecked = value; }
@@ -184,7 +186,15 @@ public sealed class GlassLocalModRow : Grid
 
     internal void RefreshLoaderWarning(string folder, ModDependencyInspector.InspectionContext context)
     {
-        _loaderWarning = Entry.IsEnabled ? ModDependencyInspector.LoaderWarningFor(folder, Entry.File.FullName, context) : null;
+        var (warning, viaConnector, loader) = Entry.IsEnabled
+            ? ModDependencyInspector.LoaderStatusFor(folder, Entry.File.FullName, context) : ("", false, "");
+        string? label = viaConnector ? LauncherText.Get("信雅互联") : string.IsNullOrEmpty(warning) ? null :
+            LauncherText.Format("不适用于 {0}", loader);
+        if (warning == _loaderWarning && label == _loaderLabel && viaConnector == _viaConnector) return;
+        _loaderWarning = warning;
+        _loaderLabel = label;
+        _viaConnector = viaConnector;
+        _loaderTip = viaConnector ? LauncherText.Format("Fabric 模组，已通过信雅互联匹配 {0}。实际兼容性需在游戏中确认。", loader) : warning;
         if (IsLoaded) Refresh();
     }
 
@@ -207,19 +217,23 @@ public sealed class GlassLocalModRow : Grid
     private void RefreshChips(bool canUpdate)
     {
         _chips.Children.Clear();
-        void Add(string text, string fill, string foreground)
+        void Add(string text, string fill, string foreground, string? tip = null)
         {
-            var label = new TextBlock { Text = text, FontSize = 11, FontWeight = FontWeights.Normal, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.NoWrap, MaxWidth = 170, TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = text };
+            var label = new TextBlock { Text = text.ReplaceLineEndings(" "), FontSize = 11, FontWeight = FontWeights.Normal,
+                VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.NoWrap, MaxWidth = 170,
+                TextTrimming = TextTrimming.CharacterEllipsis };
             label.SetResourceReference(TextBlock.ForegroundProperty, foreground);
             var chip = new Border { Child = label, CornerRadius = new CornerRadius(10), Padding = new Thickness(7, 1, 7, 2), Margin = new Thickness(0, 0, 5, 0),
-                VerticalAlignment = VerticalAlignment.Center };
+                VerticalAlignment = VerticalAlignment.Center, ToolTip = tip ?? text };
             chip.SetResourceReference(Border.BackgroundProperty, fill);
             _chips.Children.Add(chip);
         }
         if (!string.IsNullOrEmpty(Entry.Version)) Add(Entry.Version, "GlassPresentationField", "GlassPresentationSecondary");
         if (canUpdate) Add("可更新", "GlassPresentationSelected", "GlassPresentationText");
         if (!Entry.IsEnabled) Add("已禁用", "GlassPresentationField", "GlassPresentationSecondary");
-        if (!string.IsNullOrEmpty(_loaderWarning)) Add(_loaderWarning, "GlassPresentationCautionFill", "GlassPresentationCautionText");
+        else if (_loaderLabel != null)
+            Add(_loaderLabel, _viaConnector ? "GlassPresentationSelected" : "GlassPresentationCautionFill",
+                _viaConnector ? "GlassPresentationText" : "GlassPresentationCautionText", _loaderTip);
     }
 
     public void Refresh()
@@ -241,7 +255,7 @@ public sealed class GlassLocalModRow : Grid
         _disabledBadge.Visibility = Entry.IsEnabled ? Visibility.Collapsed : Visibility.Visible;
         bool canUpdate = LauncherInstanceContext.Instance is not null && Entry.HasUpdate;
         AutomationProperties.SetItemStatus(_body, string.Join(" · ", new[] {
-            Entry.IsEnabled ? "" : "已禁用", canUpdate ? "可更新" : ""
+            Entry.IsEnabled ? _loaderLabel ?? "" : "已禁用", canUpdate ? "可更新" : ""
         }.Where(value => value.Length > 0)));
         _update.Visibility = canUpdate ? Visibility.Visible : Visibility.Collapsed;
         RefreshChips(canUpdate);

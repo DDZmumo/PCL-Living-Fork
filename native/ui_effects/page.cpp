@@ -28,8 +28,7 @@ struct Page {
     ComPtr<IDXGISwapChain1> chain;
     UINT width = 0, height = 0;
 
-    HRESULT init(HWND window) {
-        if (!window || GetWindowThreadProcessId(window, nullptr) != GetCurrentThreadId()) return E_INVALIDARG;
+    HRESULT init() {
         CHECK(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,
             D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0, D3D11_SDK_VERSION, &gpu, nullptr, &context));
         ComPtr<IDXGIDevice> dxgi;
@@ -37,7 +36,11 @@ struct Page {
         ComPtr<IDXGIAdapter> adapter;
         CHECK(dxgi->GetAdapter(&adapter));
         CHECK(adapter->GetParent(IID_PPV_ARGS(&factory)));
-        CHECK(DCompositionCreateDevice(dxgi.Get(), IID_PPV_ARGS(&compositor)));
+        return DCompositionCreateDevice(dxgi.Get(), IID_PPV_ARGS(&compositor));
+    }
+
+    HRESULT attach(HWND window) {
+        if (!window || target || GetWindowThreadProcessId(window, nullptr) != GetCurrentThreadId()) return E_INVALIDARG;
         return compositor->CreateTargetForHwnd(window, TRUE, &target);
     }
 
@@ -109,22 +112,25 @@ struct Page {
 };
 }
 
-API HRESULT page_create(HWND hwnd, Page** result) {
+API HRESULT page_prepare(Page** result) {
     if (!result) return E_POINTER;
     *result = nullptr;
     std::unique_ptr<Page> page(new(std::nothrow) Page);
     if (!page) return E_OUTOFMEMORY;
-    CHECK(page->init(hwnd));
+    CHECK(page->init());
     *result = page.release();
     return S_OK;
 }
+API HRESULT page_attach(Page* page, HWND hwnd) {
+    return page ? page->attach(hwnd) : E_INVALIDARG;
+}
 API HRESULT page_show(Page* page, const BYTE* pixels, UINT bytes, UINT w, UINT h, float x, float y,
                       const Pose* poses, UINT count) {
-    if (!page || !pixels || !poses || count < 2 || count > 121 || !w || !h || w > 4096 || h > 4096 ||
+    if (!page || !page->target || !pixels || !poses || count < 2 || count > 121 || !w || !h || w > 4096 || h > 4096 ||
         w*h > 4000000 || bytes != w*h*4 || !std::isfinite(x) || !std::isfinite(y)) return E_INVALIDARG;
     return page->show(pixels, w, h, x, y, poses, count);
 }
-API HRESULT page_hide(Page* page) { return page ? page->hide() : E_POINTER; }
+API HRESULT page_hide(Page* page) { return page && page->target ? page->hide() : E_POINTER; }
 API void page_destroy(Page* page) {
     if (page && page->target) page->hide();
     delete page;

@@ -341,16 +341,6 @@ internal sealed class GlassInstanceSelectionPage : ContentControl, IDisposable
         return button;
     }
 
-    private static Border InstanceChip(string text)
-    {
-        var chip = GlassHeroCard.Chip(text, accent: true);
-        chip.CornerRadius = new CornerRadius(6);
-        chip.MinHeight = 22;
-        chip.Padding = new Thickness(8, 2, 8, 2);
-        chip.VerticalAlignment = VerticalAlignment.Center;
-        return chip;
-    }
-
     private static Visibility Display(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
 
     public void Dispose()
@@ -395,7 +385,7 @@ internal sealed class GlassInstanceSelectionPage : ContentControl, IDisposable
             if (split > 0 && title.EndsWith(')') && int.TryParse(title[(split + 2)..^1], out int total)) {
                 heading = title[..split];
                 _total = total;
-                var count = InstanceChip(total.ToString());
+                var count = GlassControls.GroupChip(total.ToString());
                 _count = (TextBlock)count.Child;
                 count.Margin = new Thickness();
                 DockPanel.SetDock(count, Dock.Right);
@@ -417,50 +407,14 @@ internal sealed class GlassInstanceSelectionPage : ContentControl, IDisposable
         private void AttachTo(InstanceRow source, InstanceCloneGroupNode node)
         {
             int total = InstanceCloneGroups.Flatten(node).Count - 1;
-            var glyph = new Path { Data = Geometry.Parse("M5,5 H15 V15 H5 Z M2,11 V2 H11"),
-                StrokeThickness = 1.4, StrokeLineJoin = PenLineJoin.Round, Stretch = Stretch.Uniform, Width = 13, Height = 13 };
-            var arrow = new Path { Data = Geometry.Parse("M1,1 L5,5 9,1"), Width = 10, Height = 6,
-                StrokeThickness = 1.6, StrokeLineJoin = PenLineJoin.Round, Margin = new Thickness(6, 0, 0, 0),
-                RenderTransformOrigin = new Point(.5, .5) };
-            foreach (var path in new[] { glyph, arrow }) path.SetResourceReference(Shape.StrokeProperty, "GlassPresentationText");
-            var chip = InstanceChip(total.ToString());
-            chip.Margin = new Thickness();
-            var label = (TextBlock)chip.Child;
-            chip.Child = null;
-            label.FontWeight = FontWeights.Medium;
-            label.Margin = new Thickness(4, 0, 0, 0);
-            var toggle = _owner.Button("", () => _expander.IsExpanded = !_expander.IsExpanded, "GlassPresentationBandRow");
-            var caption = _owner._resources.Text(LauncherText.Get("副本"));
-            caption.FontSize = 12;
-            caption.Margin = new Thickness(4, 0, 0, 0);
-            chip.Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { glyph, caption, label, arrow } };
-            toggle.Content = chip;
-            toggle.Padding = new Thickness();
-            toggle.MinHeight = 30; // Preserve the action-row hit area around the 22 DIP chip.
-            void Paint() => chip.SetResourceReference(Border.BackgroundProperty,
-                toggle.IsMouseOver || toggle.IsKeyboardFocused ? "GlassPresentationHover" :
-                _expander.IsExpanded ? "GlassPresentationSelected" : "GlassPresentationTrack");
-            toggle.MouseEnter += (_, _) => Paint();
-            toggle.MouseLeave += (_, _) => Paint();
-            toggle.IsKeyboardFocusedChanged += (_, _) => Paint();
-            source.AddCopiesButton(toggle, caption);
-            void Update()
-            {
-                bool open = _expander.IsExpanded;
-                arrow.RenderTransform = new RotateTransform(open ? 180 : 0);
-                Paint();
-                string hint = (open ? "收起" : "展开") + $"测试副本（{label.Text}）";
-                toggle.ToolTip = hint;
-                AutomationProperties.SetName(toggle, hint);
-            }
-            _expander.Expanded += (_, e) => { if (ReferenceEquals(e.OriginalSource, _expander)) Update(); };
-            _expander.Collapsed += (_, e) => { if (ReferenceEquals(e.OriginalSource, _expander)) Update(); };
+            var toggle = new GlassGroupToggle(_owner._resources, _expander, "M5,5 H15 V15 H5 Z M2,11 V2 H11",
+                LauncherText.Get("副本"), (open, count) => (open ? "收起" : "展开") + $"测试副本（{count}）");
+            source.AddCopiesButton(toggle, toggle.Caption);
             _updateCopies = matches => {
                 toggle.Visibility = Display(matches > 0);
-                label.Text = matches.ToString();
-                Update();
+                toggle.SetCount(matches);
             };
-            Update();
+            toggle.SetCount(total);
         }
         public void SetContent(Panel content)
         {
@@ -572,7 +526,7 @@ internal sealed class GlassInstanceSelectionPage : ContentControl, IDisposable
 
     private sealed class InstanceRow : Grid
     {
-        private const double BranchWidth = 24;
+        private const double BranchWidth = GlassControls.BranchWidth;
         private readonly Grid _content = new();
         private bool _compact;
         private readonly DockPanel _description = new();
@@ -640,7 +594,7 @@ internal sealed class GlassInstanceSelectionPage : ContentControl, IDisposable
             Info.TextWrapping = TextWrapping.NoWrap;
             Info.TextTrimming = TextTrimming.CharacterEllipsis;
             if (current || error) {
-                var badge = InstanceChip(error ? "需要修复" : "已选择");
+                var badge = GlassControls.GroupChip(error ? "需要修复" : "已选择");
                 badge.Margin = new Thickness(6, 0, 0, 0);
                 badge.SetResourceReference(Border.BackgroundProperty, error ? "GlassPresentationWarnFill" : "GlassPresentationAccent");
                 ((TextBlock)badge.Child).SetResourceReference(TextBlock.ForegroundProperty, error ? "GlassPresentationWarnText" : "GlassPresentationOnAccent");
@@ -651,7 +605,7 @@ internal sealed class GlassInstanceSelectionPage : ContentControl, IDisposable
             _description.Children.Add(labels);
             _content.Children.Add(_description);
             foreach (var tag in tags) {
-                var chip = InstanceChip(tag);
+                var chip = GlassControls.GroupChip(tag);
                 chip.Margin = new Thickness(0, 2, 6, 2);
                 chip.MaxWidth = 139;
                 var label = (TextBlock)chip.Child;
@@ -710,12 +664,7 @@ internal sealed class GlassInstanceSelectionPage : ContentControl, IDisposable
                 string prefix = _origin + " - ";
                 if (_instance.Name.StartsWith(prefix + "测试", StringComparison.OrdinalIgnoreCase))
                     _title.Text = _instance.Name[prefix.Length..];
-                var branch = new Path { Data = Geometry.Parse("M1,0 V6 Q1,10 5,10 H12 M8,6 L12,10 8,14"),
-                    StrokeThickness = 1.4, StrokeLineJoin = PenLineJoin.Round, Width = 14, Height = 16,
-                    VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center,
-                    IsHitTestVisible = false };
-                branch.SetResourceReference(Shape.StrokeProperty, "GlassPresentationSecondary");
-                Children.Add(branch);
+                Children.Add(GlassControls.ChildBranch());
             }
             SetInfo(_instance.Info);
         }

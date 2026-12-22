@@ -54,6 +54,16 @@ internal sealed class GlassMessageDialog : Grid, IGlassModalState, IGlassModalTo
     private readonly ModMain.MyMsgBoxConverter _request;
     private readonly Action<GlassMessageDialog> _removed;
     private readonly GlassPageResources _resources;
+    private static readonly System.Windows.Media.Effects.DropShadowEffect NormalShadow = Shadow(Colors.Black);
+    private static readonly System.Windows.Media.Effects.DropShadowEffect WarningShadow = Shadow(Color.FromRgb(90, 10, 10));
+
+    private static System.Windows.Media.Effects.DropShadowEffect Shadow(Color color) {
+        var effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 36, ShadowDepth = 10,
+            Direction = 270, Opacity = .22, RenderingBias = System.Windows.Media.Effects.RenderingBias.Performance, Color = color };
+        effect.Freeze();
+        return effect;
+    }
+
     private readonly GlassSurface _card;
     private readonly SpringMotion _motion;
     private readonly TranslateTransform _slide = new();
@@ -264,9 +274,7 @@ internal sealed class GlassMessageDialog : Grid, IGlassModalState, IGlassModalTo
         GlassMaterial.SetMinimumBackdropOpacity(_card, .70);
         _card.SetResourceReference(Border.BackgroundProperty, request.IsWarn ? "GlassPresentationWarnFill" : "GlassPresentationDialogFill");
         _card.SetResourceReference(Border.BorderBrushProperty, request.IsWarn ? "GlassPresentationWarnEdge" : "GlassPresentationDialogEdge");
-        _card.MaterialEffect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 36, ShadowDepth = 10,
-            Direction = 270, Opacity = .22, RenderingBias = System.Windows.Media.Effects.RenderingBias.Performance,
-            Color = request.IsWarn ? Color.FromRgb(90, 10, 10) : Colors.Black };
+        _card.MaterialEffect = request.IsWarn ? WarningShadow : NormalShadow;
         Children.Add(_card);
         // The first frames lay out the whole dialog; cap each frame's advance so a stall delays the entrance instead of skipping it.
         _motion = new SpringMotion(_card, 0, ApplyMotion, new SpringParameters(.44, .76)) { MaxFrameSeconds = 1 / 30d };

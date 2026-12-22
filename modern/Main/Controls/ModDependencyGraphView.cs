@@ -79,7 +79,8 @@ namespace PCL
                 button.Click += (_, _) => action();
                 return button;
             }, token => Inspector.CandidateGroups(inspection, fullPath, token),
-                (id, token) => Inspector.PreviewReplacement(inspection, id, token), text);
+                (id, token) => Inspector.PreviewReplacement(inspection, id, token), text,
+                new GlassModCandidateList(inspection, GraphCanvas).Render);
         }
 
         private void ApplyGraphPalette()

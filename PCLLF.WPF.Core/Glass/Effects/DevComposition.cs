@@ -13,15 +13,22 @@ namespace PCLLF.Wpf.Glass;
 // the per-window policy, software mode, or the absence of embedded resources.
 public static class DevComposition {
     internal const string Resource = "PCLLF.Native.pcllf_composition.dll";
-    private static readonly string? Choice = Environment.GetEnvironmentVariable("PCLLF_D3D");
+    private static readonly string? Override = Environment.GetEnvironmentVariable("PCLLF_D3D");
+    // Unset means follow Prefer GPU. A named override isolates individual benchmark paths.
+    internal static readonly bool FollowPreference = string.IsNullOrWhiteSpace(Override);
+    private static readonly string Choice = FollowPreference ? "all" : Override!.Trim().ToLowerInvariant();
     private static bool Available => UiEffects.Available && RuntimeInformation.ProcessArchitecture == Architecture.X64 &&
         typeof(DevComposition).Assembly.GetManifestResourceInfo(Resource) != null;
     public static bool VideoRequested { get; } = (Choice is "video" or "both" or "all") && Available;
-    public static bool PageRequested { get; } = (Choice is "page" or "both" or "all") && Available;
+    // The regular GPU path keeps both interactive page trees in the WPF compositor.
+    // Explicit page/both/all profiles still measure the separate native snapshot path.
+    public static bool RetainedPages { get; } = FollowPreference && Available;
+    public static bool PageRequested { get; } = !FollowPreference && (Choice is "page" or "both" or "all") && Available;
     public static bool RailRequested { get; } = (Choice is "rail" or "motion" or "all") && Available;
     public static bool ModalRequested { get; } = (Choice is "modal" or "motion" or "all") && Available;
     internal static bool StaticRequested { get; } = Choice == "static" && Available;
-    internal static bool ImportRequested { get; } = VideoRequested && Environment.GetEnvironmentVariable("PCLLF_D3D_DECODE") != "upload";
+    // Keep the default decoder isolated. Importing a DXGI texture requires an in-process reader.
+    internal static bool ImportRequested { get; } = VideoRequested && !FollowPreference && Environment.GetEnvironmentVariable("PCLLF_D3D_DECODE") != "upload";
     internal static bool Eligible(DependencyObject? owner) => owner != null && UiEffects.CanUseShader(owner);
 }
 
@@ -85,7 +92,8 @@ internal static class CompositionNative {
     [DllImport(Library)] internal static extern int ui_video_manager(Device device, nint attributes);
     [DllImport(Library)] internal static extern int ui_video_copy(Device device, nint sample, int slot, int w, int h);
     [DllImport(Library)] internal static extern int ui_video_submit(Device device, int slot, [In] int[] radii, int count, out double gpuMs);
-    [DllImport(Library)] internal static extern int page_create(nint hwnd, out nint page);
+    [DllImport(Library)] internal static extern int page_prepare(out nint page);
+    [DllImport(Library)] internal static extern int page_attach(nint page, nint hwnd);
     [DllImport(Library)] internal static extern int page_show(nint page, [In] byte[] data, int size,
         int width, int height, float x, float y, [In] float[] poses, int count);
     [DllImport(Library)] internal static extern int page_hide(nint page);

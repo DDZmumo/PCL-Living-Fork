@@ -114,6 +114,18 @@ internal static class LauncherUpdatePageChecks
             Native.Check(Leading() == 255 && Trailing() < 255, "The update page faded the wrong edge at the top.");
             scroll.ScrollToVerticalOffset(scroll.ScrollableHeight / 2);
             VisualAssetChecks.Pump(() => Leading() < 255 && Trailing() < 255, "The update page did not fade both edges while scrolled.");
+            if (scroll.ScrollableHeight > 200) {
+                int writes = 0;
+                var mask = viewport.OpacityMask;
+                void Changed(object? sender, EventArgs e) => writes++;
+                mask.Changed += Changed;
+                try {
+                    double offset = scroll.VerticalOffset;
+                    scroll.ScrollToVerticalOffset(offset + 10);
+                    VisualAssetChecks.Pump(() => scroll.VerticalOffset > offset, "scroll inside the saturated mask");
+                    Native.Check(writes == 0 && ReferenceEquals(mask, viewport.OpacityMask), "Scrolling rewrote a stable edge mask.");
+                } finally { mask.Changed -= Changed; }
+            }
             scroll.ScrollToEnd();
             VisualAssetChecks.Pump(() => Leading() < 255 && Trailing() == 255, "The update page faded the wrong edge at the bottom.");
         } finally { window.Content = null; window.Close(); VisualAssetChecks.Drain(); }

@@ -57,6 +57,7 @@ internal sealed class GlassLocalResourceRow : Grid, IResourcePageRow<InstanceRes
         Background = Brushes.Transparent;
         ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         ColumnDefinitions.Add(new ColumnDefinition());
+        if (kind == InstanceResourceKind.Saves) ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         GlassControls.AddHoverBand(this);
         _check = new CheckBox { Style = resources.Style("GlassPresentationRowSelector"), Width = 28,
             MinHeight = GlassPageLayout.CompactResourceRowHeight, Margin = new Thickness(0, 0, 4, 0),
@@ -125,8 +126,33 @@ internal sealed class GlassLocalResourceRow : Grid, IResourcePageRow<InstanceRes
         var line = new Border { Height = .7, Margin = new Thickness(76, 0, 8, 0),
             VerticalAlignment = VerticalAlignment.Bottom, IsHitTestVisible = false };
         line.SetResourceReference(Border.BackgroundProperty, "GlassPresentationSeparator");
-        Grid.SetColumnSpan(line, 2);
+        Grid.SetColumnSpan(line, ColumnDefinitions.Count);
         Children.Add(line);
+    }
+
+    private GlassGroupToggle? _backups;
+
+    internal void AttachBackups(GlassGroupToggle toggle, Button create)
+    {
+        if (ReferenceEquals(toggle.Parent, this)) return;
+        if (toggle.Parent is Panel previous) previous.Children.Remove(toggle);
+        _backups = toggle;
+        Grid.SetColumn(toggle, 2);
+        toggle.Margin = new Thickness(4, 0, 8, 0);
+        Children.Add(toggle);
+        if (create.Parent is Panel prior) prior.Children.Remove(create);
+        _tools.Children.Insert(0, create);
+    }
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        if (_backups is { } toggle && ReferenceEquals(toggle.Parent, this))
+        {
+            bool tight = availableSize.Width < 360;
+            toggle.Caption.Visibility = tight ? Visibility.Collapsed : Visibility.Visible;
+            foreach (Button action in _tools.Children) action.Width = tight ? 25 : 29;
+        }
+        return base.MeasureOverride(availableSize);
     }
 
     private readonly StackPanel _chips = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
@@ -191,7 +217,7 @@ internal sealed class GlassLocalResourceRow : Grid, IResourcePageRow<InstanceRes
     {
         if (Entry is null) return;
         _tools.Visibility = Visibility.Visible;
-        if (_tools.Children.Count == 0)
+        if (_update is null)
         {
             if (_actions.CanPlay()) Add("启动此版本并进入存档", LocalResourceUi.PlayLogo, _actions.Play);
             if (_preview is not null) {

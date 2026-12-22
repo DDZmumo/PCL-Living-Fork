@@ -317,6 +317,8 @@ internal static class GlassShellChecks
                 Native.Check(view.HoldsBackdrop, "Early readiness removed the requested loading scene before Show.");
             }
             window.Show();
+            if (Environment.GetEnvironmentVariable("PCLLF_TEST_TRANSITIONS_GPU") == "1")
+                UiEffects.SetBackend(window, 1);
             if (startupOnly) CheckLoadingFrame(view, cold: true);
             VisualAssetChecks.Pump(() => view.IsLoaded && Math.Abs(view.ActualWidth - 1120) < 1 && Math.Abs(view.ActualHeight - 720) < 1,
                 "Actual glass shell did not load at its exact component viewport.");
@@ -587,6 +589,7 @@ internal static class GlassShellChecks
         view.SplashFinished += shown;
         Task<bool> prompt = Task.Run(() => (bool)Native.Call(preload, "WaitForInterface", null)!);
         bool depthBeforeReveal = false, crossfadeFrame = false, accountCrossfadeFrame = false;
+        bool logoShader = false, entranceShader = false;
         FrameworkElement brand = Part<FrameworkElement>(view, "SplashLogo");
         var scale = (ScaleTransform)brand.RenderTransform;
         FrameworkElement workspace = Part<FrameworkElement>(view, "WorkspaceContentLayer");
@@ -595,6 +598,8 @@ internal static class GlassShellChecks
         EventHandler sampleHandoff = (_, _) =>
         {
             if (!view.IsSplashing) return;
+            logoShader |= brand.Effect?.GetType().Name == "MotionFadeEffect";
+            entranceShader |= workspace.Effect?.GetType().Name == "MotionFadeEffect";
             depthBeforeReveal |= scale.ScaleX > 1.10 && brand.Opacity is > .05 and < .98 && workspace.Opacity <= .01;
             crossfadeFrame |= scale.ScaleX > 1.25 && brand.Opacity < .35 && workspace.Opacity is > 0 and < 1;
             accountCrossfadeFrame |= avatar is { Opacity: > .05 and < .95 } &&
@@ -684,6 +689,11 @@ internal static class GlassShellChecks
             view.SplashProgress = 1;
             view.CompleteSplash();
             VisualAssetChecks.Pump(() => !view.IsSplashing, "complete startup splash", 12000);
+            if (Environment.GetEnvironmentVariable("PCLLF_TEST_TRANSITIONS_GPU") == "1") {
+                Native.Check(logoShader && entranceShader && workspace.Effect == null && brand.Effect == null,
+                    $"Splash shader lifecycle: logo={logoShader} workspace={entranceShader}.");
+                Console.WriteLine("PASS hardware splash logo, workspace handoff and effect release.");
+            }
             Native.Check(depthBeforeReveal && crossfadeFrame,
                 "Startup skipped the spring-driven logo depth or the overlapping workspace reveal.");
             Native.Check(prompt.Wait(2000) && prompt.Result && Part<FrameworkElement>(view, "SplashLayer").Visibility == Visibility.Collapsed &&
@@ -1127,6 +1137,50 @@ internal static class GlassShellChecks
                 Native.Check(sampled == 4 && !GlassFeedbackChecks.Visuals(view).OfType<UIElement>()
                     .Any(e => e.Effect?.GetType().Name == "RailRevealEffect"), "Rail did not return to its resting material.");
                 Console.WriteLine("PASS both rail shader planes during expansion and collapse.");
+                if (DevComposition.RetainedPages) {
+                    Native.Check(Native.Get(view, "_composition") == null, "Normal mode allocated a snapshot compositor.");
+                    view.SetState(State(Image(), reduceMotion: false, home: false, pageTitle: "GPU"));
+                    var first = new Border { Background = Brushes.Red };
+                    view.SetPageContent(first);
+                    Flush(window);
+                    VisualAssetChecks.Pump(() => view.PageContentHost.Opacity == 1 && view.PageContentHost.Effect == null && !view.IsTransitioning,
+                        "First GPU page ready");
+                    var oldHost = view.PageContentHost;
+                    var liveWallpaper = Part<Image>(view, "WallpaperImage");
+                    var entering = new GlassSurface { WallpaperHost = liveWallpaper, WallpaperSource = liveWallpaper.Source,
+                        Background = Brushes.Transparent, BlurRadius = 18, Height = 184, Margin = new Thickness(22) };
+                    view.SetPageContent(entering);
+                    VisualAssetChecks.Pump(() => view.PageContentHost.Effect?.GetType().Name == "MotionFadeEffect", "GPU page entrance");
+                    var expected = liveWallpaper.TransformToVisual(entering).TransformBounds(new Rect(liveWallpaper.RenderSize));
+                    var sampledBounds = (Rect)Native.Call(typeof(GlassSurface), "GetWallpaperBounds", entering, entering, 0d)!;
+                    Native.Check(Math.Abs(expected.Y - sampledBounds.Y) < .1 && Math.Abs(expected.X - sampledBounds.X) < .1 &&
+                        Math.Abs(expected.Width - sampledBounds.Width) < .1 && Math.Abs(expected.Height - sampledBounds.Height) < .1,
+                        $"GPU entrance carried a resting wallpaper sample: {sampledBounds}, expected {expected}.");
+                    Native.Check(view.PageContentHost.IsHitTestVisible && !oldHost.IsHitTestVisible &&
+                        view.PageContentHost.Effect?.GetType().Name == "MotionFadeEffect", "Retained transition lost input ownership.");
+                    view.SetPageContent(first);
+                    VisualAssetChecks.Pump(() => view.PageContentHost.Effect == null && !view.IsTransitioning,
+                        "Release retained layers after reversal");
+                    Native.Check(view.PageContentHost.Opacity == 1 && view.CompositionCaptureMs == 0, "GPU reversal captured a page.");
+                    view.SetPageContent(new Border());
+                    UiEffects.SetBackend(window, 2);
+                    Native.Check(oldHost.Effect == null && view.PageContentHost.Effect == null, "CPU switch retained a GPU page.");
+                    UiEffects.SetBackend(window, 0);
+                    UiEffects.SetBackend(window, 1);
+                    view.SetState(State(Image()));
+                }
+                if (DevComposition.PageRequested) {
+                    Native.Check(Native.Get(view, "_composition") != null, "Prefer GPU did not prepare page composition.");
+                    foreach (int mode in new[] { 2, 0 }) {
+                        UiEffects.SetBackend(window, mode);
+                        Flush(window);
+                        Native.Check(Native.Get(view, "_composition") == null && !UiEffects.CanUseShader(view),
+                            "Page compositor survived switching to CPU or automatic mode.");
+                        UiEffects.SetBackend(window, 1);
+                        Native.Check(Native.Get(view, "_composition") != null, "Page compositor did not restart.");
+                    }
+                    Console.WriteLine("PASS live Prefer GPU / CPU / automatic changes.");
+                }
             }
             Native.Check(updates == 40, "Each sampled rail frame should publish exactly one final set of regions.");
             Native.Check(probe.Measures <= 4 && probe.Arranges <= 4, "The rail content was laid out throughout its animation.");
@@ -1224,12 +1278,34 @@ internal static class GlassShellChecks
                 tide.Clip is RectangleGeometry rounded && rounded.RadiusX == surface.CornerRadius.TopLeft,
                 "Task water did not run behind the interactive statistics within the rounded sidebar.");
             var water = (StreamGeometry)Native.Get(tide, "_waterGeometry")!;
+            var path = (System.Windows.Shapes.Path)Native.Get(tide, "_water")!;
+            bool gpu = UiEffects.CanUseShader(path) && MotionPreferences.AllowsAnimation;
+            bool ActiveShader() => path.Effect?.GetType().Name == "TideEffect" && path.Data is RectangleGeometry;
+            if (gpu) {
+                VisualAssetChecks.Pump(ActiveShader, "GPU task water");
+                UiEffects.SetBackend(window, 2);
+                VisualAssetChecks.Pump(() => path.Effect == null && ReferenceEquals(path.Data, water), "CPU water fallback");
+            }
             double previous = water.Bounds.Top;
             Native.Call(typeof(GlassLauncherView), "SetSidebarProgress", view, .75d);
             VisualAssetChecks.Pump(() => water.Bounds.Top < previous - tide.ActualHeight * .4, "task sidebar water rises with total progress");
+            if (gpu) {
+                UiEffects.SetBackend(window, 1);
+                VisualAssetChecks.Pump(ActiveShader, "GPU water restoration");
+                var plane = path.Data;
+                var prior = water.Bounds;
+                VisualAssetChecks.Observe(120);
+                Native.Check(ReferenceEquals(plane, path.Data) && water.Bounds == prior, "Shader path rewrote CPU geometry.");
+                Native.Call(typeof(GlassLauncherView), "SetSidebarProgress", view, 1d);
+                VisualAssetChecks.Pump(() => !(bool)Native.Get(tide, "_rendering")! && path.Effect == null &&
+                    path.Data is RectangleGeometry, "full tide stops the wave clock");
+                Native.Call(typeof(GlassLauncherView), "SetSidebarProgress", view, .35d);
+                VisualAssetChecks.Pump(ActiveShader, "resume waves on a new task");
+                Console.WriteLine("PASS task water GPU/CPU/GPU handoff, stable geometry, full-level sleep and restart.");
+            }
             Native.Call(typeof(GlassLauncherView), "SetSidebarProgress", view, [null]);
             VisualAssetChecks.Pump(() => tide.Visibility == Visibility.Hidden, "task sidebar water fades at completion");
-            Native.Check(!(bool)Native.Get(tide, "_rendering")!, "The completed task's water still renders frames.");
+            Native.Check(!(bool)Native.Get(tide, "_rendering")! && path.Effect == null, "The completed task retained a shader or render callback.");
         }
         finally
         {
@@ -1724,6 +1800,9 @@ internal static class GlassShellChecks
             var frame = view.GetDesktopBackdropRegions();
             var body = Part<FrameworkElement>(view, "BodyFrame");
             var bodyOpacity = Part<FrameworkElement>(view, "BodyContentRoot").Opacity;
+            if (Environment.GetEnvironmentVariable("PCLLF_TEST_TRANSITIONS_GPU") == "1")
+                Native.Check(Part<FrameworkElement>(view, "BodyContentRoot").Effect?.GetType().Name == "MotionFadeEffect",
+                    "Closing workspace did not use the live depth shader.");
             var rail = Part<FrameworkElement>(view, "NavigationSurface");
             var railClip = (RectangleGeometry)rail.Clip;
             var controls = Part<FrameworkElement>(view, "WindowControlsSurface");

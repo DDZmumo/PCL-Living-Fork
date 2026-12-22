@@ -58,11 +58,15 @@ public sealed partial class GlassSurface {
     // A page transition changes the coordinates of every card, including hundreds
     // outside a scroll clip. Skip only fully clipped cards. The layout notification
     // and explicit scroll refresh both re-evaluate before an item can re-enter.
-    private bool OutsideScrollClip() {
+    private bool OutsideScrollClip() => OutsideScrollClip(out _);
+
+    private bool OutsideScrollClip(out Matrix? toViewport) {
+        toViewport = null;
         if (_scrollClip is not { } viewport || !viewport.IsArrangeValid ||
             viewport.RenderSize.Width <= 0 || viewport.RenderSize.Height <= 0 ||
             (!viewport.ClipToBounds && VisualTreeHelper.GetClip(viewport) is not RectangleGeometry) ||
             !TryToAncestor(this, viewport, out var transform)) return false;
+        toViewport = transform;
         Rect bounds = Rect.Transform(new Rect(RenderSize), transform);
         const double guard = 2;
         return bounds.Bottom < -guard || bounds.Top > viewport.RenderSize.Height + guard ||
@@ -95,7 +99,9 @@ public sealed partial class GlassSurface {
                 TransformProperty?.AddValueChanged(element, Changed);
                 OriginProperty?.AddValueChanged(element, Changed);
             }
-            private void Changed(object? sender, EventArgs args) => Readers?.Invoke();
+            private void Changed(object? sender, EventArgs args) {
+                Readers?.Invoke();
+            }
             internal void Remove(Action changed) {
                 if (Readers == null) return;
                 Readers -= changed;
@@ -119,7 +125,22 @@ public sealed partial class GlassSurface {
     }
 
     private FrameworkElement WallpaperCoordinateHost => WallpaperHost ?? Window.GetWindow(this)?.Content as FrameworkElement ?? this;
-    private Rect GetWallpaperBounds(Visual target, double padding = 0) {
+    private Rect GetWallpaperBounds(Visual target, double padding = 0) =>
+        SampleWallpaperBounds(target, padding, null);
+
+    private bool TrySamplePath(Visual target, Visual common, Matrix? toViewport, out Matrix destination) {
+        // Reuse the live card-to-viewport segment just computed for clipping.
+        // Never keep this matrix across layout passes or scroll ticks.
+        if (toViewport is { } middle && _scrollClip is { } viewport &&
+            TryToAncestor(target, this, out var local) &&
+            TryToAncestor(viewport, common, out var outer)) {
+            destination = local * middle * outer;
+            return true;
+        }
+        return TryToAncestor(target, common, out destination);
+    }
+
+    private Rect SampleWallpaperBounds(Visual target, double padding, Matrix? toViewport) {
         var host = WallpaperCoordinateHost;
         try {
             if (host.RenderSize.Width > 0 && host.RenderSize.Height > 0) {
@@ -130,7 +151,7 @@ public sealed partial class GlassSurface {
                 // Reuse the ancestor already found when subscribing. Both walks below
                 // still validate the live paths and read current transforms and offsets.
                 if ((_sharedAncestor ?? host.FindCommonVisualAncestor(target)) is Visual common &&
-                    TryToAncestor(host, common, out var source) && TryToAncestor(target, common, out var destination) &&
+                    TryToAncestor(host, common, out var source) && TrySamplePath(target, common, toViewport, out var destination) &&
                     destination.HasInverse) {
                     destination.Invert();
                     return Rect.Transform(bounds, source * destination);
@@ -146,8 +167,9 @@ public sealed partial class GlassSurface {
     internal static bool TryToAncestor(Visual node, Visual ancestor, out Matrix matrix) {
         matrix = Matrix.Identity;
         while (!ReferenceEquals(node, ancestor)) {
-            if (VisualTreeHelper.GetEffect(node) is not (null or BlurEffect or DropShadowEffect or GlassCompositeEffect or SceneBlurEffect) ||
+            if (VisualTreeHelper.GetEffect(node) is not (null or BlurEffect or DropShadowEffect or GlassCompositeEffect or SceneBlurEffect or MotionFadeEffect or BubbleDissolveEffect) ||
                 VisualTreeHelper.GetParent(node) is not Visual parent) return false;
+            // The wallpaper is fixed in window space, including during GPU page transitions.
             if (VisualTreeHelper.GetTransform(node) is { } transform) matrix.Append(transform.Value);
             Vector offset = VisualTreeHelper.GetOffset(node);
             matrix.Translate(offset.X, offset.Y);

@@ -420,6 +420,11 @@ namespace PCL
         {
             return InspectionCore.LoaderWarningFor(Folder, FullPath, Context);
         }
+        internal static (string Warning, bool ViaConnector, string Loader) LoaderStatusFor(string folder, string path, InspectionContext context)
+        {
+            var status = InspectionCore.LoaderStatusFor(folder, path, context);
+            return (status.Warning, status.ViaConnector, context == null ? "" : InspectionCore.LoaderDisplay(context));
+        }
         internal static bool IsModFile(string FullPath)
         {
             return InspectionCore.IsModFile(FullPath);

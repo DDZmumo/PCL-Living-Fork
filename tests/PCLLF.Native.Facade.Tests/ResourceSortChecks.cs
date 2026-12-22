@@ -26,6 +26,7 @@ internal static class ResourceSortChecks
             foreach (var kind in new[] { InstanceResourceKind.ResourcePacks, InstanceResourceKind.ShaderPacks })
                 CheckPackageOrdering(owner, root, kind);
             CheckWorldOrdering(owner, root);
+            CheckBackupToggle(owner, root);
             CheckScreenshotOrdering(owner, root);
         } finally { FileTaskShell.CloseUnshownHosts(); }
         Console.WriteLine("PASS instance resource sorting: native buttons, order, selection, reload, filters and search on the Glass resource pages.");
@@ -84,6 +85,85 @@ internal static class ResourceSortChecks
         view.SetSearch("");
         AssertOrder(view.PanList, newest, middle, oldest);
         Native.Check(scanned.Select(entry => entry.Name).SequenceEqual(scanOrder), "Sorting reordered the scanned source catalog.");
+    }
+
+    private static void CheckBackupToggle(FormMain owner, string root)
+    {
+        var instance = BackupResourceChecks.Instance(Path.Combine(root, "backup-ui"));
+        string folder = Path.Combine(instance.PathIndie, "saves");
+        const string world = "新的世界";
+        WriteWorld(folder, world, Time(2026), Time(2026));
+        WriteWorld(folder, "生存世界", Time(2025), Time(2025));
+        using var page = new GlassLocalResourcesPage(owner, InstanceResourceKind.Saves);
+        var (controller, view, _) = Parts(page);
+        controller.Owner = instance;
+        controller.WorldBackupPoints.Add(new Newtonsoft.Json.Linq.JObject {
+            ["world"] = world, ["id"] = new string('a', 32), ["created"] = Time(2026),
+            ["reason"] = "手动备份", ["archiveBytes"] = 45367013L
+        });
+        var entries = InstanceResourceStore.Scan(folder, folder, InstanceResourceKind.Saves, default);
+        controller.ShowResources(folder, folder, entries);
+        GlassPageLayout.Attach(page);
+        var rootPanel = new Grid { Background = new SolidColorBrush(Color.FromRgb(51, 53, 68)), Children = { page } };
+        var window = new Window { Content = rootPanel, Width = 820, Height = 610, WindowStyle = WindowStyle.None,
+            ShowActivated = false, ShowInTaskbar = false, Left = -30000, Top = -30000 };
+        void Capture(string name)
+        {
+            if (Environment.GetEnvironmentVariable("PCLLF_BACKUP_PREVIEW") is { Length: > 0 } dir)
+                VisualAssetChecks.Render(rootPanel, Path.Combine(dir, name + ".png"), (int)window.Width, 610);
+        }
+        try {
+            window.Show();
+            VisualAssetChecks.Observe(350);
+            var host = (StackPanel)view.PanWorlds.Children[0];
+            var row = (GlassLocalResourceRow)host.Children[0];
+            var group = (GlassWorldBackupGroup)host.Children[1];
+            var toggle = row.Children.OfType<GlassGroupToggle>().Single();
+            var empty = ((GlassLocalResourceRow)((StackPanel)view.PanWorlds.Children[1]).Children[0])
+                .Children.OfType<GlassGroupToggle>().Single();
+            Native.Check(Math.Abs(host.ActualHeight - 44) < 1 && AutomationProperties.GetName(toggle).Contains('1') &&
+                AutomationProperties.GetName(empty).Contains('0'), "Folded world backups added height or lost their count.");
+            Capture("closed");
+            Click(toggle);
+            VisualAssetChecks.Observe(500);
+            Native.Check(group.ActualHeight > 40 && !row.Checked && controller.SelectedPaths.Count == 0,
+                "Opening a backup group selected its world or left the contents inaccessible.");
+            Capture("open");
+            PCLLF.Wpf.Glass.GlassMaterial.SetFallbackColor(rootPanel, GlassTheme.For(true).Main);
+            rootPanel.Resources[GlassTheme.ResourceKey] = GlassTheme.For(true);
+            rootPanel.Resources["GlassTextBrush"] = Brushes.White;
+            rootPanel.Background = new SolidColorBrush(Color.FromRgb(25, 27, 35));
+            page.PaletteChanged();
+            VisualAssetChecks.Observe(400);
+            Capture("dark");
+            var backup = GlassFeedbackChecks.Visuals(group).OfType<CheckBox>().First();
+            backup.IsChecked = true;
+            Click(backup);
+            Native.Check(group.SelectedIds.Single() == new string('a', 32) && !row.Checked, "Backup selection leaked into the world row.");
+            controller.ClearSelection();
+            Native.Check(backup.IsChecked == false && !group.SelectedIds.Any(), "Clearing selection left a backup checked.");
+            Click(toggle);
+            VisualAssetChecks.Observe(500);
+            window.Width = 360;
+            rootPanel.Width = 360;
+            Native.Call(row.GetType(), "ShowActions", row);
+            window.UpdateLayout();
+            var tools = (Panel)Native.Get(row, "_tools")!;
+            Native.Check(Math.Abs(host.ActualHeight - 44) < 1 && toggle.ActualWidth > 30 &&
+                tools.TranslatePoint(new Point(tools.ActualWidth, 0), row).X <= toggle.TranslatePoint(new Point(), row).X + .5,
+                "World actions overlap the backup toggle at narrow width.");
+            Capture("narrow");
+            Click(toggle);
+            VisualAssetChecks.Observe(420);
+            Capture("narrow-open");
+            controller.ShowResources(folder, folder, entries.Where(entry => entry.Name != world));
+            Native.Check(toggle.Parent is DockPanel orphan && orphan.Children.OfType<TextBlock>().Any(t => t.Text == world),
+                "A world with only backups lost its inline restore entry.");
+            controller.ShowResources(folder, folder, entries);
+            Native.Check(toggle.Parent is GlassLocalResourceRow restored && restored.Entry.Name == world,
+                "Restoring a world did not return its backup toggle to the row.");
+            Console.WriteLine("PASS inline world backups: 44 DIP collapsed, empty, expand, narrow actions and orphan round trip.");
+        } finally { window.Content = null; window.Close(); VisualAssetChecks.Drain(); }
     }
 
     private static void CheckWorldOrdering(FormMain owner, string root)
@@ -206,6 +286,14 @@ internal static class ResourceSortChecks
                 .Where(element => element is GlassLocalResourceRow or GlassResourceScreenshot).Distinct().ToArray();
             Native.Check(rowElements.Length > 0 && rowElements.All(row => Math.Abs(row.ActualHeight - 44) < 1),
                 "A native resource row did not match the 44 DIP mod row height at narrow width.");
+            Native.Check(ReferenceEquals(Native.Get(page, "_resourceRows"), rows), "The entrance targets the wrong list.");
+            var entrance = (GlassResourceEntrance)Native.Get(page, "_entrance")!;
+            var firstRow = rows.Children[0];
+            entrance.Play(rows.Children);
+            if (PCLLF.Wpf.Motion.MotionPreferences.AllowsAnimation)
+                Native.Check(firstRow.Opacity == 0, "The first resource was not primed before rendering.");
+            entrance.Stop();
+            Native.Check(firstRow.Opacity == 1, "The resource entrance left a hidden row after cancellation.");
 
             if (rows == view.PanScreenshots)
             {
