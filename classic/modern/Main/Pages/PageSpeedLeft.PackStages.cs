@@ -54,8 +54,8 @@ public partial class PageSpeedLeft {
         if (detail is not null) {
             int index = rows.RowDefinitions.Count;
             rows.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            var message = new TextBlock { Text = detail, TextWrapping = TextWrapping.Wrap, ToolTip = "单击复制错误详情", Margin = new Thickness(0, 4, 0, 5), Tag = "pack-update-error" };
-            message.MouseLeftButtonDown += (_, _) => { ModBase.ClipboardSet(message.Text, false); ModMain.Hint("已复制错误详情！", ModMain.HintType.Green); };
+            var message = new TextBlock { Text = detail, TextWrapping = TextWrapping.Wrap, ToolTip = LauncherText.Get("单击复制错误详情"), Margin = new Thickness(0, 4, 0, 5), Tag = "pack-update-error" };
+            message.MouseLeftButtonDown += (_, _) => { ModBase.ClipboardSet(message.Text, false); ModMain.Hint(LauncherText.Get("已复制错误详情！"), ModMain.HintType.Green); };
             Grid.SetColumn(message, 1); Grid.SetRow(message, index); rows.Children.Add(message);
         }
     }

@@ -97,10 +97,10 @@ internal sealed class GlassMessageDialog : Grid, IGlassModalState, IGlassModalTo
         SnapsToDevicePixels = true;
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
         if (request.Type == ModMain.MyMsgBoxType.Login) {
-            request.Title = "登录 Minecraft";
-            request.Button1 = "打开网页";
-            request.Button2 = "复制代码";
-            request.Button3 = "取消";
+            request.Title = LauncherText.Get("登录 Minecraft");
+            request.Button1 = LauncherText.Get("打开网页");
+            request.Button2 = LauncherText.Get("复制代码");
+            request.Button3 = LauncherText.Get("取消");
         }
         Resources.MergedDictionaries.Add(GlassPageResources.GetSharedResources());
         _resources = new GlassPageResources(this);
@@ -109,7 +109,7 @@ internal sealed class GlassMessageDialog : Grid, IGlassModalState, IGlassModalTo
         content.RowDefinitions.Add(new RowDefinition());
         content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-        var title = _resources.Text(Title);
+        var title = _resources.Text(LauncherText.DialogLabel(Title));
         title.FontSize = 21;
         title.FontWeight = FontWeights.SemiBold;
         title.TextWrapping = TextWrapping.Wrap;
@@ -207,7 +207,7 @@ internal sealed class GlassMessageDialog : Grid, IGlassModalState, IGlassModalTo
                 Margin = new Thickness(8, 5, 0, 0),
                 ToolTip = "关闭弹窗，让 LivingAgent 结合最新日志和 Mod 环境排查这次崩溃"
             };
-            System.Windows.Automation.AutomationProperties.SetName(aiDiagnose, "Agent 审查");
+            System.Windows.Automation.AutomationProperties.SetName(aiDiagnose, LauncherText.Get("Agent 审查"));
             LauncherAgentConfigStore.Changed += UpdateAgentDiagnosis;
             aiDiagnose.Click += (_, _) => {
                 if (_request.IsExited || _disposed || !LauncherAgentConfigStore.Current.Enabled) return;
@@ -424,7 +424,7 @@ internal sealed class GlassMessageDialog : Grid, IGlassModalState, IGlassModalTo
         return new StackPanel {
             Orientation = Orientation.Horizontal,
             VerticalAlignment = VerticalAlignment.Center,
-            Children = { avatar, new TextBlock { Text = "Agent 审查", VerticalAlignment = VerticalAlignment.Center } }
+            Children = { avatar, new TextBlock { Text = LauncherText.Get("Agent 审查"), VerticalAlignment = VerticalAlignment.Center } }
         };
     }
 

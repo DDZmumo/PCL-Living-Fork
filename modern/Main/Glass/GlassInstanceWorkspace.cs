@@ -136,28 +136,28 @@ internal sealed class GlassInstanceWorkspace
         bool mmc = _context.IsMmcFamily, pack = ModModpackMode.Enabled;
         bool hideModify = !LauncherAppearanceSettings.HiddenForceShow && Settings.Get<bool>("UiHiddenFunctionInstanceModify");
         var items = new List<GlassSidebarItem> {
-            Item("概览", Route.InstanceOverall, "M2,7 L12,2 22,7 V17 L12,22 2,17 Z M2,7 L12,12 22,7 M12,12 V22"),
+            Item(LauncherText.Get("概览"), Route.InstanceOverall, "M2,7 L12,2 22,7 V17 L12,22 2,17 Z M2,7 L12,12 22,7 M12,12 V22"),
             Header(_context.ConfigSectionTitle),
-            Item("设置", Route.InstanceSetup, ModBase.Logo.IconButtonSetup, reset: !pack && !mmc),
+            Item(LauncherText.Get("设置"), Route.InstanceSetup, ModBase.Logo.IconButtonSetup, reset: !pack && !mmc),
             Item("Java", Route.InstanceJava, GlassJavaGraphics.Icon)
         };
         if (mmc || !hideModify) items.Add(Item(_context.ModifyTitle, Route.InstanceModify, mmc ? ModBase.Logo.IconButtonList : ModBase.Logo.IconButtonEdit, refresh: true));
-        items.Add(Item("按键管理", Route.InstanceKeybindings, InstanceSidebarIcons.Keyboard, refresh: true));
-        items.Add(Item("基础设置同步", Route.InstancePersonal, ModBase.Logo.IconButtonPersonalSettings));
+        items.Add(Item(LauncherText.Get("按键管理"), Route.InstanceKeybindings, InstanceSidebarIcons.Keyboard, refresh: true));
+        items.Add(Item(LauncherText.Get("基础设置同步"), Route.InstancePersonal, ModBase.Logo.IconButtonPersonalSettings));
         items.Add(Header(_context.ToolsSectionTitle));
-        items.Add(Item("整合包更新", Route.InstancePackUpdate, ModBase.Logo.IconButtonRefresh));
-        if (!pack || mmc) items.Add(Item("导出", Route.InstanceExport, InstanceSidebarIcons.Export, refresh: true));
+        items.Add(Item(LauncherText.Get("整合包更新"), Route.InstancePackUpdate, ModBase.Logo.IconButtonRefresh));
+        if (!pack || mmc) items.Add(Item(LauncherText.Get("导出"), Route.InstanceExport, InstanceSidebarIcons.Export, refresh: true));
         items.Add(Item(_context.HistoryTitle, Route.InstanceRestorePoints, InstanceSidebarIcons.History, refresh: true));
-        items.Add(Item("克隆", Route.InstanceClone, InstanceSidebarIcons.Copy, refresh: true));
-        if (mmc) items.Add(Item("移动实例", Route.InstanceMmcMove, ModBase.Logo.IconButtonOpen));
-        items.Add(Header("游戏资源"));
-        items.Add(Item("存档", Route.InstanceSaves, ResourceBrowserCatalog.Find(Route.DownloadMap)!.Icon, refresh: true));
-        items.Add(Item("截图", Route.InstanceScreenshots, ResourceBrowserCatalog.Find(Route.DownloadResourcePack)!.Icon, refresh: true));
+        items.Add(Item(LauncherText.Get("克隆"), Route.InstanceClone, InstanceSidebarIcons.Copy, refresh: true));
+        if (mmc) items.Add(Item(LauncherText.Get("移动实例"), Route.InstanceMmcMove, ModBase.Logo.IconButtonOpen));
+        items.Add(Header(LauncherText.Get("游戏资源")));
+        items.Add(Item(LauncherText.Get("存档"), Route.InstanceSaves, ResourceBrowserCatalog.Find(Route.DownloadMap)!.Icon, refresh: true));
+        items.Add(Item(LauncherText.Get("截图"), Route.InstanceScreenshots, ResourceBrowserCatalog.Find(Route.DownloadResourcePack)!.Icon, refresh: true));
         Route modRoute = NormalizeKnownContext(Route.InstanceMod);
-        items.Add(Item("模组", modRoute, ResourceBrowserCatalog.Find(Route.DownloadMod)!.Icon, refresh: modRoute == Route.InstanceMod));
-        items.Add(Item("资源包", Route.InstanceResourcePacks, ResourceBrowserCatalog.Find(Route.DownloadResourcePack)!.Icon, refresh: true));
-        items.Add(Item("光影包", Route.InstanceShaderPacks, ResourceBrowserCatalog.Find(Route.DownloadShader)!.Icon, refresh: true));
-        items.Add(Item("投影/原理图", Route.InstanceSchematics, ResourceBrowserCatalog.Find(Route.DownloadDataPack)!.Icon, refresh: true));
+        items.Add(Item(LauncherText.Get("模组"), modRoute, ResourceBrowserCatalog.Find(Route.DownloadMod)!.Icon, refresh: modRoute == Route.InstanceMod));
+        items.Add(Item(LauncherText.Get("资源包"), Route.InstanceResourcePacks, ResourceBrowserCatalog.Find(Route.DownloadResourcePack)!.Icon, refresh: true));
+        items.Add(Item(LauncherText.Get("光影包"), Route.InstanceShaderPacks, ResourceBrowserCatalog.Find(Route.DownloadShader)!.Icon, refresh: true));
+        items.Add(Item(LauncherText.Get("投影/原理图"), Route.InstanceSchematics, ResourceBrowserCatalog.Find(Route.DownloadDataPack)!.Icon, refresh: true));
         return items;
 
         static GlassSidebarItem Header(string label) => new() { Label = label, IsHeader = true };
@@ -167,10 +167,10 @@ internal sealed class GlassInstanceWorkspace
     {
         var actions = new List<GlassSidebarAction>();
         if (refresh) actions.Add(new GlassSidebarAction {
-            ToolTip = "刷新", IconData = ModBase.Logo.IconButtonRefresh, Invoked = () => Refresh(route)
+            ToolTip = LauncherText.Get("刷新"), IconData = ModBase.Logo.IconButtonRefresh, Invoked = () => Refresh(route)
         });
         if (reset) actions.Add(new GlassSidebarAction {
-            ToolTip = "初始化本页设置", IconData = ModBase.Logo.IconButtonRefresh, Invoked = ResetSettings
+            ToolTip = LauncherText.Get("初始化本页设置"), IconData = ModBase.Logo.IconButtonRefresh, Invoked = ResetSettings
         });
         return new GlassSidebarItem {
             Label = label, IconData = icon, IsSelected = route == _selected, Actions = actions,

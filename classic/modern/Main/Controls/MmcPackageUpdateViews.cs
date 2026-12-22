@@ -80,11 +80,11 @@ internal sealed class MmcPackageUpdatePreviewView : ModpackDialogView {
             var body = new StackPanel(); body.Children.Add(Label("当前：" + value.Before, 12)); body.Children.Add(Label("更新后：" + value.After, 12, margin: new Thickness(0, 6, 0, 0)));
             Rows.Children.Add(Section(RuntimeName(value.Field), body));
         }
-        if (count == 0) Rows.Children.Add(Label("此项没有差异。", 13, margin: new Thickness(8, 12, 0, 0)));
+        if (count == 0) Rows.Children.Add(Label(LauncherText.Get("此项没有差异。"), 13, margin: new Thickness(8, 12, 0, 0)));
         if (count > PageSize) {
             var navigation = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
-            var previous = new MyButton { Text = "上一页", IsEnabled = page > 0, Width = 90, Height = 30, Margin = new Thickness(8) };
-            var next = new MyButton { Text = "下一页", IsEnabled = (page + 1) * PageSize < count, Width = 90, Height = 30, Margin = new Thickness(8) };
+            var previous = new MyButton { Text = LauncherText.Get("上一页"), IsEnabled = page > 0, Width = 90, Height = 30, Margin = new Thickness(8) };
+            var next = new MyButton { Text = LauncherText.Get("下一页"), IsEnabled = (page + 1) * PageSize < count, Width = 90, Height = 30, Margin = new Thickness(8) };
             previous.Click += (_, _) => { page--; Render(); }; next.Click += (_, _) => { page++; Render(); };
             navigation.Children.Add(previous); navigation.Children.Add(Label((page + 1) + " / " + ((count + PageSize - 1) / PageSize), 12, margin: new Thickness(8, 15, 8, 0))); navigation.Children.Add(next); Rows.Children.Add(navigation);
         }
@@ -101,7 +101,7 @@ internal sealed class MmcPackageUpdatePreviewView : ModpackDialogView {
                 options.Children.Add(RadioOption(difference.Removed ? "接受新包移除该组件，并移除个人覆盖" : "采用新包组件，移除个人覆盖",
                     components.TryGetValue(difference.Uid, out bool author) && !author, () => { components[difference.Uid] = false; ChangedSelection(); }));
                 body.Children.Add(options);
-            } else body.Children.Add(Label(difference.KeepUserOverride == true ? "结果：保留个人组件覆盖" : "结果：采用新包组件", 12, true, margin: new Thickness(0, 8, 0, 0)));
+            } else body.Children.Add(Label(difference.KeepUserOverride == true ? LauncherText.Get("结果：保留个人组件覆盖") : LauncherText.Get("结果：采用新包组件"), 12, true, margin: new Thickness(0, 8, 0, 0)));
         }
         Rows.Children.Add(Section(difference.Uid + (difference.Conflict ? " · 需要选择" : ""), body));
     }

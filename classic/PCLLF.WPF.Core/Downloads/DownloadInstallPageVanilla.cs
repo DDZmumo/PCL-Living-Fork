@@ -39,13 +39,13 @@ public sealed partial class DownloadInstallPageController<TOptiFine, TForgeLike,
             foreach (var pair in groups.ToList()) groups[pair.Key] = pair.Value.OrderByDescending(value => value["releaseTime"]!.Value<DateTime>()).ToList();
             DownloadInstallPageView view = host.View(); view.Minecraft.Children.Clear();
             List<JObject> pinned = new();
-            JObject release = (JObject)groups["正式版"][0].DeepClone(); release["lore"] = "最新正式版，发布于 " + release["releaseTime"]!.Value<DateTime>().ToString("yyyy'/'MM'/'dd HH':'mm"); pinned.Add(release);
+            JObject release = (JObject)groups["正式版"][0].DeepClone(); release["lore"] = LauncherText.Get("最新正式版，发布于") + " " + release["releaseTime"]!.Value<DateTime>().ToString("yyyy'/'MM'/'dd HH':'mm"); pinned.Add(release);
             if (groups["正式版"][0]["releaseTime"]!.Value<DateTime>() < groups["预览版"][0]["releaseTime"]!.Value<DateTime>()) {
-                JObject snapshot = (JObject)groups["预览版"][0].DeepClone(); snapshot["lore"] = "最新预览版，发布于 " + snapshot["releaseTime"]!.Value<DateTime>().ToString("yyyy'/'MM'/'dd HH':'mm"); pinned.Add(snapshot);
+                JObject snapshot = (JObject)groups["预览版"][0].DeepClone(); snapshot["lore"] = LauncherText.Get("最新预览版，发布于") + " " + snapshot["releaseTime"]!.Value<DateTime>().ToString("yyyy'/'MM'/'dd HH':'mm"); pinned.Add(snapshot);
             }
-            FrameworkElement latest = host.MinecraftCard("最新版本", view.Minecraft, pinned, (row, args) => host.SelectMinecraft(row, args), true);
+            FrameworkElement latest = host.MinecraftCard(LauncherText.Get("最新版本"), view.Minecraft, pinned, (row, args) => host.SelectMinecraft(row, args), true);
             view.Minecraft.Children.Insert(0, latest);
-            foreach (var pair in groups) if (pair.Value.Any()) view.Minecraft.Children.Add(host.MinecraftCard(pair.Key, view.Minecraft, pair.Value, (row, args) => host.SelectMinecraft(row, args), false));
+            foreach (var pair in groups) if (pair.Value.Any()) view.Minecraft.Children.Add(host.MinecraftCard(LauncherText.Get(pair.Key), view.Minecraft, pair.Value, (row, args) => host.SelectMinecraft(row, args), false));
         } catch (Exception error) { Logger.Error(error, "可视化安装版本列表出错"); }
     }
     public void TrySelectWaitingVersion() {

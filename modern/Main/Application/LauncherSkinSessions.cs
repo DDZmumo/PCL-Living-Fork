@@ -56,13 +56,13 @@ internal static class LauncherSkinSessions
         }
         ModBase.RunInThread(() => {
             try {
-                ModMain.Hint("正在刷新皮肤……");
+                ModMain.Hint(LauncherText.Get("正在刷新皮肤……"));
                 string skin = LauncherSkinCache.Folder(ModBase.PathTemp);
                 if (DirectoryUtils.Exists(skin)) DirectoryUtils.Delete(skin);
                 ModBase.IniClearCache(LauncherSkinCache.MicrosoftIndex(ModBase.PathTemp));
                 foreach (SkinLoader task in loader is null ? new[] { LauncherSkinLoaders.SkinLegacy, LauncherSkinLoaders.SkinMs } : new[] { loader })
                     task.WaitForExit(IsForceRestart: true);
-                ModMain.Hint("已刷新皮肤！", ModMain.HintType.Green);
+                ModMain.Hint(LauncherText.Get("已刷新皮肤！"), ModMain.HintType.Green);
             }
             catch (Exception error) { Logger.Error(error, "刷新皮肤缓存失败", LogBehavior.Alert); }
         });
@@ -82,7 +82,7 @@ internal static class LauncherSkinSessions
         try {
             if (address.StartsWith(ModBase.PathImage, StringComparison.OrdinalIgnoreCase)) new MyBitmap(address).Save(destination);
             else System.IO.File.Copy(address, destination, overwrite: true);
-            ModMain.Hint("皮肤保存成功！", ModMain.HintType.Green);
+            ModMain.Hint(LauncherText.Get("皮肤保存成功！"), ModMain.HintType.Green);
         }
         catch (Exception error) { Logger.Error(error, "保存皮肤失败", LogBehavior.Toast); }
     }

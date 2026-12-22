@@ -86,12 +86,12 @@ internal sealed class MmcComponentEditorView : ModpackDialogView {
             body.Children.Add(Label(author is null ? "作者未直接声明此项，由依赖关系解析。" : "作者声明：" + (author.RequestedVersion ?? "由依赖决定版本") + " · " + (author.EffectiveEnabled ? "启用" : "禁用") +
                 (author.LocalPatch is null ? " · 远程组件元数据" : " · 包内补丁") + (author.Important || author.DependencyOnly ? " · 不能直接禁用" : ""), 12, margin: new Thickness(0, 6, 0, 0)));
             var personal = model.Source.Definition.ComponentOverrides.FirstOrDefault(value => value.Uid == component.Uid);
-            body.Children.Add(Label(personal is null ? "个人覆盖：无" : "个人覆盖：" +
+            body.Children.Add(Label(personal is null ? LauncherText.Get("个人覆盖：无") : "个人覆盖：" +
                 (personal.Enabled is { } enabled ? (enabled ? "启用；" : "禁用；") : "") +
                 (personal.Version is { } exact ? "版本 " + exact + "；" : "") +
                 (personal.PatchReference is { } patch ? "补丁 " + patch.Sha256[..12] : "保留其余作者设置"), 12, margin: new Thickness(0, 6, 0, 0)));
             if (author is not null) {
-                var edit = new MyButton { Text = uid == component.Uid ? "修改此组件（已选择）" : "修改此组件", Width = 176, Height = 30, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 10, 0, 0) };
+                var edit = new MyButton { Text = uid == component.Uid ? LauncherText.Get("修改此组件（已选择）") : LauncherText.Get("修改此组件"), Width = 176, Height = 30, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 10, 0, 0) };
                 edit.Click += (_, _) => { SelectComponent(component.Uid); Show(1); }; body.Children.Add(edit);
             }
             Rows.Children.Add(Section(component.Uid, body));
@@ -110,17 +110,17 @@ internal sealed class MmcComponentEditorView : ModpackDialogView {
         }
         var current = model.Saved.Resolved.Resolution.Profile.Components.Single(value => value.Uid == uid);
         Option("指定精确版本（从 MMC 组件元数据获取）", EditKind.Version);
-        Option("启用此组件", EditKind.Enable, !current.Enabled);
-        Option("禁用此组件", EditKind.Disable, current.Enabled && !author.Important && !author.DependencyOnly);
+        Option(LauncherText.Get("启用此组件"), EditKind.Enable, !current.Enabled);
+        Option(LauncherText.Get("禁用此组件"), EditKind.Disable, current.Enabled && !author.Important && !author.DependencyOnly);
         Option("编辑或选择组件 JSON 补丁", EditKind.Patch);
         Option("移除该组件的全部个人覆盖，恢复作者设置", EditKind.Reset, model.Source.Definition.ComponentOverrides.Any(value => value.Uid == uid));
         body.Children.Add(options);
         if (kind == EditKind.Version) {
-            var input = new MyTextBox { Text = version, HintText = "输入组件的精确版本号", Margin = new Thickness(0, 10, 0, 0) };
+            var input = new MyTextBox { Text = version, HintText = LauncherText.Get("输入组件的精确版本号"), Margin = new Thickness(0, 10, 0, 0) };
             input.TextChanged += (_, _) => { version = input.Text; RefreshConfirmation(); }; body.Children.Add(input);
             body.Children.Add(Label("现有个人补丁会由本次所选版本的真实元数据替换。不会改成普通 Forge / Fabric 安装流程。", 12, margin: new Thickness(0, 8, 0, 0)));
         } else if (kind == EditKind.Patch) {
-            var select = new MyButton { Text = "选择本地 JSON…", Width = 150, Height = 30, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 10, 0, 8) };
+            var select = new MyButton { Text = LauncherText.Get("选择本地 JSON…"), Width = 150, Height = 30, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 10, 0, 8) };
             select.Click += (_, _) => Pick(() => {
                 string path = MeloongCore.Wpf.Dialogs.SelectFile("选择组件 JSON 补丁", false, filter: new[] { (new[] { "json" }, "JSON 补丁") }).FirstOrDefault();
                 if (string.IsNullOrWhiteSpace(path)) return;
@@ -133,7 +133,7 @@ internal sealed class MmcComponentEditorView : ModpackDialogView {
             input.TextChanged += (_, _) => { patchText = input.Text; patchFile = null; RefreshConfirmation(); }; body.Children.Add(input);
             body.Children.Add(Label("JSON 中的 UID 必须保持为所选组件；修改文本后按本次内嵌补丁提交。未知关键字段会阻止预览。", 12, margin: new Thickness(0, 8, 0, 0)));
         } else if (kind == EditKind.Reset) body.Children.Add(StatusHint("仅移除此组件的启停、版本和补丁覆盖。运行库与实际启动配置仍需重新解析、校验。", (int)MyHint.Themes.Blue));
-        Rows.Children.Add(Section("本次修改", body));
+        Rows.Children.Add(Section(LauncherText.Get("本次修改"), body));
     }
     private void RenderInputs() {
         var body = new StackPanel();
@@ -141,12 +141,12 @@ internal sealed class MmcComponentEditorView : ModpackDialogView {
         foreach (var local in locals.ToArray()) {
             var line = new StackPanel { Margin = new Thickness(0, 10, 0, 0) };
             line.Children.Add(Label(local.FileName + " ← " + local.AbsolutePath, 12));
-            var remove = new MyButton { Text = "移除此项", Width = 96, Height = 28, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 6, 0, 0) };
+            var remove = new MyButton { Text = LauncherText.Get("移除此项"), Width = 96, Height = 28, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 6, 0, 0) };
             remove.Click += (_, _) => { locals.Remove(local); Render(); }; line.Children.Add(remove); body.Children.Add(line);
         }
         var name = new MyTextBox { Text = newLocalName, HintText = "目标文件名，例如 custom.jar（留空采用所选文件名）", Margin = new Thickness(0, 12, 0, 0) };
         name.TextChanged += (_, _) => newLocalName = name.Text; body.Children.Add(name);
-        var add = new MyButton { Text = "选择真实本地 JAR…", Width = 170, Height = 30, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 8, 0, 0) };
+        var add = new MyButton { Text = LauncherText.Get("选择真实本地 JAR…"), Width = 170, Height = 30, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 8, 0, 0) };
         add.Click += (_, _) => Pick(() => {
             string path = MeloongCore.Wpf.Dialogs.SelectFile("选择组件需要的本地运行库", false, filter: new[] { (new[] { "jar" }, "Java 运行库") }).FirstOrDefault();
             if (string.IsNullOrWhiteSpace(path)) return;
@@ -155,13 +155,13 @@ internal sealed class MmcComponentEditorView : ModpackDialogView {
             if (target.Contains('/') || target.Contains('\\')) throw new IOException("目标必须是单个文件名。");
             locals.RemoveAll(value => value.FileName.Equals(target, StringComparison.OrdinalIgnoreCase)); locals.Add(new(target, Path.GetFullPath(path))); newLocalName = ""; Render();
         });
-        body.Children.Add(add); Rows.Children.Add(Section("显式选择本地运行库", body));
+        body.Children.Add(add); Rows.Children.Add(Section(LauncherText.Get("显式选择本地运行库"), body));
     }
     private void AddPaging(int count) {
         if (count <= PageSize) return;
         var line = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
-        var previous = new MyButton { Text = "上一页", Width = 90, Height = 30, IsEnabled = page > 0, Margin = new Thickness(8) };
-        var next = new MyButton { Text = "下一页", Width = 90, Height = 30, IsEnabled = (page + 1) * PageSize < count, Margin = new Thickness(8) };
+        var previous = new MyButton { Text = LauncherText.Get("上一页"), Width = 90, Height = 30, IsEnabled = page > 0, Margin = new Thickness(8) };
+        var next = new MyButton { Text = LauncherText.Get("下一页"), Width = 90, Height = 30, IsEnabled = (page + 1) * PageSize < count, Margin = new Thickness(8) };
         previous.Click += (_, _) => { page--; Render(); }; next.Click += (_, _) => { page++; Render(); };
         line.Children.Add(previous); line.Children.Add(Label((page + 1) + " / " + ((count + PageSize - 1) / PageSize), 12, margin: new Thickness(8, 15, 8, 0))); line.Children.Add(next); Rows.Children.Add(line);
     }
@@ -194,7 +194,7 @@ internal sealed class MmcComponentEditorPreviewView : ModpackDialogView {
             var diagnostics = confirmation.Result.Diagnostics.AddRange(confirmation.Result.Preview?.Diagnostics ?? []).Distinct().ToArray();
             foreach (var diagnostic in diagnostics) Rows.Children.Add(StatusHint(diagnostic.Code + " · " + diagnostic.Source + "\n" + diagnostic.Message,
                 (int)(diagnostic.Severity == MmcDiagnosticSeverity.Error ? MyHint.Themes.Red : diagnostic.Severity == MmcDiagnosticSeverity.Warning ? MyHint.Themes.Yellow : MyHint.Themes.Blue)));
-            if (diagnostics.Length == 0 && string.IsNullOrWhiteSpace(confirmation.Result.Failure)) Rows.Children.Add(Label("真实解析未报告诊断。", 13, margin: new Thickness(8, 12, 0, 0)));
+            if (diagnostics.Length == 0 && string.IsNullOrWhiteSpace(confirmation.Result.Failure)) Rows.Children.Add(Label(LauncherText.Get("真实解析未报告诊断。"), 13, margin: new Thickness(8, 12, 0, 0)));
             return;
         }
         if (section == 3) {
@@ -207,11 +207,11 @@ internal sealed class MmcComponentEditorPreviewView : ModpackDialogView {
             (item.Field.StartsWith("component:", StringComparison.Ordinal) || item.Field == "userOverrides") == (section == 0)).ToArray();
         foreach (var difference in differences) {
             var body = new StackPanel();
-            body.Children.Add(Label("当前", 12, true)); body.Children.Add(Value(difference.Before));
-            body.Children.Add(Label("修改后", 12, true, margin: new Thickness(0, 10, 0, 0))); body.Children.Add(Value(difference.After));
+            body.Children.Add(Label(LauncherText.Get("当前"), 12, true)); body.Children.Add(Value(difference.Before));
+            body.Children.Add(Label(LauncherText.Get("修改后"), 12, true, margin: new Thickness(0, 10, 0, 0))); body.Children.Add(Value(difference.After));
             Rows.Children.Add(Section(FieldName(difference.Field), body));
         }
-        if (differences.Length == 0) Rows.Children.Add(Label("此项没有差异。", 13, margin: new Thickness(8, 12, 0, 0)));
+        if (differences.Length == 0) Rows.Children.Add(Label(LauncherText.Get("此项没有差异。"), 13, margin: new Thickness(8, 12, 0, 0)));
     }
     private static MyTextBox Value(string text) => new() { Text = text, IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
         VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MinHeight = 30, MaxHeight = 180, Margin = new Thickness(0, 6, 0, 0) };

@@ -51,7 +51,7 @@ internal sealed class ClassicOverlay
         Grid.SetRow(content, 1);
         body.Children.Add(content);
         if (closeButton) {
-            var close = new MyButton { Text = "关闭", Height = 35, MinWidth = 100, Padding = new Thickness(14, 0, 14, 0), Margin = new Thickness(0, 16, 0, 0),
+            var close = new MyButton { Text = LauncherText.Get("关闭"), Height = 35, MinWidth = 100, Padding = new Thickness(14, 0, 14, 0), Margin = new Thickness(0, 16, 0, 0),
                 HorizontalAlignment = HorizontalAlignment.Right };
             close.Click += (_, _) => Close();
             Grid.SetRow(close, 2);

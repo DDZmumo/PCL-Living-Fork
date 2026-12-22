@@ -152,6 +152,7 @@ public sealed class LegacyAuxiliaryNavigationController
                 case 7:
                 case 8:
                 case 9:
+                case 10:
                     return host.SystemSection?.Invoke(id) ?? host.LauncherSettingsPage();
                 case 4:
                     return host.Update.Get();

@@ -99,7 +99,7 @@ internal sealed class GlassHomePage : ContentControl, IDisposable
             sections.Children.Add(Homepage);
 
             var log = new StackPanel { Margin = new Thickness(20, 16, 20, 14) };
-            var title = new TextBlock { Text = "启动日志", FontSize = 17, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 9) };
+            var title = new TextBlock { Text = LauncherText.Get("启动日志"), FontSize = 17, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 9) };
             title.SetResourceReference(TextElement.ForegroundProperty, "GlassPresentationText");
             log.Children.Add(title);
             _launchLog = new TextBox

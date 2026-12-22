@@ -96,8 +96,8 @@ internal sealed partial class GlassOnboardingFlow
         points.Children.Add(Tile("M12,4 V15 M7,10 L12,15 L17,10 M5,19 H19", "装好游戏", "版本、模组加载器或整合包"));
         points.Children.Add(Tile("M4,6 H20 M4,12 H20 M4,18 H14", "熟悉界面", "一页页带你看过去"));
         return Frame(-1, "欢迎来到新界面", "第一次来到 PCL Living Fork 的工作台？跟着引导花一两分钟，把一切准备好。", points,
-            new[] { Kit.Button("跳过", Kit.Kind.Quiet, Decline) },
-            new[] { Kit.Button("开始引导", Kit.Kind.Primary, () => Go(OnboardingStep.Introduction, +1)) }, logo);
+            new[] { Kit.Button(LauncherText.Get("跳过"), Kit.Kind.Quiet, Decline) },
+            new[] { Kit.Button(LauncherText.Get("开始引导"), Kit.Kind.Primary, () => Go(OnboardingStep.Introduction, +1)) }, logo);
     }
 
     // ---------- Step 0: the introduction ----------
@@ -109,13 +109,13 @@ internal sealed partial class GlassOnboardingFlow
         cards.Children.Add(Feature("M12,4 V15 M7,10 L12,15 L17,10 M5,19 H19", "资源中心", "游戏版本、模组、整合包、资源包和光影，在一处搜索与安装。"));
         cards.Children.Add(Feature("M7,12 A3,3 0 1 1 7,12.01 M17,7 A3,3 0 1 1 17,7.01 M17,17 A3,3 0 1 1 17,17.01 M9.6,10.6 L14.4,8.4 M9.6,13.4 L14.4,15.6", "联机与个性化", "陶瓦联机和朋友同玩；壁纸、配色和主页都能按你的喜好来。"));
         bool tourOnly = _progress.InterfaceTourOnly;
-        var next = Kit.Button(tourOnly ? "开始界面导览" : "下一步", Kit.Kind.Primary, () => Go(_progress.StepAfterIntroduction, +1));
+        var next = Kit.Button(tourOnly ? LauncherText.Get("开始界面导览") : LauncherText.Get("下一步"), Kit.Kind.Primary, () => Go(_progress.StepAfterIntroduction, +1));
         var actions = tourOnly ? new[] { next } :
-            new[] { Kit.Button("上一步", Kit.Kind.Secondary, () => Go(OnboardingStep.NotOffered, -1)), next };
+            new[] { Kit.Button(LauncherText.Get("上一步"), Kit.Kind.Secondary, () => Go(OnboardingStep.NotOffered, -1)), next };
         return Frame(0, "你好，我是 PCL Living Fork",
             tourOnly ? "一个为 Minecraft Java 版打造的启动器。接下来看看新版界面的常用操作。"
                 : "一个为 Minecraft Java 版打造的启动器。接下来几步，带你把它用起来。", cards,
-            new[] { Kit.Button("跳过引导", Kit.Kind.Quiet, Decline) },
+            new[] { Kit.Button(LauncherText.Get("跳过引导"), Kit.Kind.Quiet, Decline) },
             actions);
     }
 
@@ -126,7 +126,7 @@ internal sealed partial class GlassOnboardingFlow
         OnboardingAccount account = SafeAccount();
         var body = new StackPanel();
         var notice = new Kit.Notice { Margin = new Thickness(0, 14, 0, 0) };
-        Button next = Kit.Button(account.SignedIn ? "下一步" : "跳过登录", Kit.Kind.Primary, () => Go(OnboardingStep.Install, +1));
+        Button next = Kit.Button(account.SignedIn ? LauncherText.Get("下一步") : LauncherText.Get("跳过登录"), Kit.Kind.Primary, () => Go(OnboardingStep.Install, +1));
 
         // The account in use, swapped with a small rise when it changes.
         var current = new Kit.SwapHost { Margin = new Thickness(0, 0, 0, 18) };
@@ -176,8 +176,8 @@ internal sealed partial class GlassOnboardingFlow
         {
             var name = GlassDialogControls.TextBox();
             name.MaxLength = 16;
-            AutomationProperties.SetName(name, "玩家名");
-            Button use = Kit.Button("使用这个名字", Kit.Kind.Primary);
+            AutomationProperties.SetName(name, LauncherText.Get("玩家名"));
+            Button use = Kit.Button(LauncherText.Get("使用这个名字"), Kit.Kind.Primary);
             use.IsEnabled = false;
             use.Margin = new Thickness(10, 0, 0, 0);
             var hint = Note("3 到 16 个字符，建议只用英文字母、数字和下划线。");
@@ -192,31 +192,31 @@ internal sealed partial class GlassOnboardingFlow
                     : "3 到 16 个字符，建议只用英文字母、数字和下划线。";
                 hint.SetResourceReference(TextBlock.ForegroundProperty, value.Length is > 0 and < 3 || value.Length > 0 && !ascii ? "GlassPresentationDangerText" : "GlassPresentationSecondary");
             };
-            use.Click += async (_, _) => await Run(use, "正在设置离线账号…", token => _backend.SignInOfflineAsync(name.Text.Trim(), token));
-            name.KeyDown += async (_, e) => { if (e.Key == Key.Enter && use.IsEnabled) await Run(use, "正在设置离线账号…", token => _backend.SignInOfflineAsync(name.Text.Trim(), token)); };
-            var row = new DockPanel { Children = { use, GlassDialogControls.WithPlaceholder(name, "玩家名") } };
+            use.Click += async (_, _) => await Run(use, LauncherText.Get("正在设置离线账号…"), token => _backend.SignInOfflineAsync(name.Text.Trim(), token));
+            name.KeyDown += async (_, e) => { if (e.Key == Key.Enter && use.IsEnabled) await Run(use, LauncherText.Get("正在设置离线账号…"), token => _backend.SignInOfflineAsync(name.Text.Trim(), token)); };
+            var row = new DockPanel { Children = { use, GlassDialogControls.WithPlaceholder(name, LauncherText.Get("玩家名")) } };
             DockPanel.SetDock(use, Dock.Right);
-            return FormCard(new StackPanel { Children = { Heading("离线账号"), Note("不需要联网和正版，只能进入单人游戏和离线服务器。"), Spaced(row, 14), hint } });
+            return FormCard(new StackPanel { Children = { Heading(LauncherText.Get("离线账号")), Note("不需要联网和正版，只能进入单人游戏和离线服务器。"), Spaced(row, 14), hint } });
         }
         FrameworkElement External()
         {
             var server = GlassDialogControls.TextBox();
             var user = GlassDialogControls.TextBox();
             var password = GlassDialogControls.PasswordBox("密码");
-            AutomationProperties.SetName(server, "验证服务器地址");
-            AutomationProperties.SetName(user, "账号");
-            Button login = Kit.Button("登录", Kit.Kind.Primary);
+            AutomationProperties.SetName(server, LauncherText.Get("验证服务器地址"));
+            AutomationProperties.SetName(user, LauncherText.Get("账号"));
+            Button login = Kit.Button(LauncherText.Get("登录"), Kit.Kind.Primary);
             login.HorizontalAlignment = HorizontalAlignment.Left;
             login.Margin = new Thickness(0, 14, 0, 0);
-            login.Click += async (_, _) => await Run(login, "正在连接验证服务器…", token => _backend.SignInExternalAsync(server.Text.Trim(), user.Text.Trim(), password.Password, token));
+            login.Click += async (_, _) => await Run(login, LauncherText.Get("正在连接验证服务器…"), token => _backend.SignInExternalAsync(server.Text.Trim(), user.Text.Trim(), password.Password, token));
             var pair = new UniformGrid { Columns = 2, Margin = new Thickness(0, 8, 0, 0) };
-            var userBox = GlassDialogControls.WithPlaceholder(user, "账号或邮箱");
+            var userBox = GlassDialogControls.WithPlaceholder(user, LauncherText.Get("账号或邮箱"));
             userBox.Margin = new Thickness(0, 0, 5, 0);
             password.Margin = new Thickness(5, 0, 0, 0);
             pair.Children.Add(userBox);
             pair.Children.Add(password);
             return FormCard(new StackPanel { Children = {
-                Heading("外置登录"),
+                Heading(LauncherText.Get("外置登录")),
                 Note("使用皮肤站等 Yggdrasil 验证服务器上的账号。"),
                 Spaced(GlassDialogControls.WithPlaceholder(server, "验证服务器地址，例如 https://littleskin.cn/api/yggdrasil"), 14),
                 pair, login } });
@@ -245,15 +245,15 @@ internal sealed partial class GlassOnboardingFlow
             cards.Add((card, badge, icon));
             methods.Children.Add(button);
         }
-        body.Children.Add(Label(account.SignedIn ? "换个账号" : "选择登录方式"));
+        body.Children.Add(Label(account.SignedIn ? LauncherText.Get("换个账号") : LauncherText.Get("选择登录方式")));
         body.Children.Add(methods);
         body.Children.Add(form);
         body.Children.Add(notice);
         if (!account.SignedIn) Choose(0);
         return Frame(1, account.SignedIn ? "你已经登录了" : "先登录你的账号", account.SignedIn
                 ? "可以直接继续，也可以在下面换一个账号。" : "正版、离线或外置登录都可以，之后随时能在左下角的头像里管理账号。", body,
-            new[] { Kit.Button("跳过引导", Kit.Kind.Quiet, Decline) },
-            new[] { Kit.Button("上一步", Kit.Kind.Secondary, () => Go(OnboardingStep.Introduction, -1)), next });
+            new[] { Kit.Button(LauncherText.Get("跳过引导"), Kit.Kind.Quiet, Decline) },
+            new[] { Kit.Button(LauncherText.Get("上一步"), Kit.Kind.Secondary, () => Go(OnboardingStep.Introduction, -1)), next });
     }
 
     // The device code, one box per character, with copy and open actions.
@@ -273,8 +273,8 @@ internal sealed partial class GlassOnboardingFlow
             boxes.Children.Add(box);
         }
         Kit.Stagger(boxes.Children.OfType<FrameworkElement>(), 0, 35);
-        Button copy = Kit.Button("复制代码", Kit.Kind.Secondary, () => { try { Clipboard.SetText(device.UserCode); } catch (Exception) { } });
-        Button open = Kit.Button("打开登录网页", Kit.Kind.Primary, () => ModBase.OpenWebsite(device.VerificationUri));
+        Button copy = Kit.Button(LauncherText.Get("复制代码"), Kit.Kind.Secondary, () => { try { Clipboard.SetText(device.UserCode); } catch (Exception) { } });
+        Button open = Kit.Button(LauncherText.Get("打开登录网页"), Kit.Kind.Primary, () => ModBase.OpenWebsite(device.VerificationUri));
         open.Margin = new Thickness(8, 0, 0, 0);
         var where = Note($"在浏览器打开 {device.VerificationUri}，输入下面的代码：");
         return new StackPanel { Margin = new Thickness(0, 16, 0, 0), Children = {
@@ -344,8 +344,8 @@ internal sealed partial class GlassOnboardingFlow
         var tabs = new Kit.Segmented("游戏版本", "整合包");
         var content = new Kit.SwapHost { Margin = new Thickness(0, 16, 0, 0) };
         var notice = new Kit.Notice { Margin = new Thickness(0, 12, 0, 0) };
-        Button next = Kit.Button("跳过这一步", Kit.Kind.Primary, () => Go(OnboardingStep.Tour, +1));
-        Button install = Kit.Button("安装", Kit.Kind.Primary);
+        Button next = Kit.Button(LauncherText.Get("跳过这一步"), Kit.Kind.Primary, () => Go(OnboardingStep.Tour, +1));
+        Button install = Kit.Button(LauncherText.Get("安装"), Kit.Kind.Primary);
         install.IsEnabled = false;
         install.HorizontalAlignment = HorizontalAlignment.Left;
         var progress = new Kit.SwapHost { Margin = new Thickness(0, 14, 0, 0) };
@@ -362,7 +362,7 @@ internal sealed partial class GlassOnboardingFlow
             var title = Text("正在安装 " + installing, 14, FontWeights.SemiBold);
             var percent = Note("");
             var status = Note("");
-            Button cancel = Kit.Button("取消安装", Kit.Kind.Quiet, () => job.Cancel());
+            Button cancel = Kit.Button(LauncherText.Get("取消安装"), Kit.Kind.Quiet, () => job.Cancel());
             cancel.Height = 32;
             var head = new DockPanel { Children = { percent, title } };
             DockPanel.SetDock(percent, Dock.Right);
@@ -413,8 +413,8 @@ internal sealed partial class GlassOnboardingFlow
             int loaderRequest = 0;
             var search = new TextBox();
             var snapshots = new CheckBox { Style = GlassDialogControls.Style("GlassPresentationSwitch"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
-            AutomationProperties.SetName(snapshots, "显示快照");
-            var snapshotLabel = Note("快照");
+            AutomationProperties.SetName(snapshots, LauncherText.Get("显示快照"));
+            var snapshotLabel = Note(LauncherText.Get("快照"));
             snapshotLabel.VerticalAlignment = VerticalAlignment.Center;
             snapshotLabel.Margin = new Thickness(6, 0, 0, 0);
             var list = new StackPanel();
@@ -426,13 +426,13 @@ internal sealed partial class GlassOnboardingFlow
             OnboardingLoaderVersion? loaderVersion = null;
             bool nameEdited = false;
             var name = GlassDialogControls.TextBox();
-            AutomationProperties.SetName(name, "实例名称");
+            AutomationProperties.SetName(name, LauncherText.Get("实例名称"));
             name.TextChanged += (_, _) => { if (name.IsKeyboardFocusWithin) nameEdited = true; };
             var loaderVersions = new ComboBox { MaxDropDownHeight = 240 };
             if (GlassDialogControls.Style("GlassPresentationComboBox") is { } comboStyle) loaderVersions.Style = comboStyle;
-            AutomationProperties.SetName(loaderVersions, "加载器版本");
+            AutomationProperties.SetName(loaderVersions, LauncherText.Get("加载器版本"));
             var loaderNote = Note("");
-            var loaderRow = new StackPanel { Margin = new Thickness(0, 12, 0, 0), Children = { Label("加载器版本"), loaderVersions, loaderNote } };
+            var loaderRow = new StackPanel { Margin = new Thickness(0, 12, 0, 0), Children = { Label(LauncherText.Get("加载器版本")), loaderVersions, loaderNote } };
             var intro = new Kit.SwapHost();
 
             void Refresh()
@@ -456,7 +456,7 @@ internal sealed partial class GlassOnboardingFlow
                 if (loader == OnboardingLoader.None || version is null) return;
                 OnboardingLoader wanted = loader;
                 string game = version.Id;
-                loaderNote.Text = "正在读取可用的版本…";
+                loaderNote.Text = LauncherText.Get("正在读取可用的版本…");
                 loaderVersions.IsEnabled = false;
                 IReadOnlyList<OnboardingLoaderVersion> found;
                 try { found = await _backend.ListLoaderVersionsAsync(wanted, game, token); }
@@ -507,7 +507,7 @@ internal sealed partial class GlassOnboardingFlow
             }
             var introCard = FormCard(intro);
             introCard.Margin = new Thickness(0, 4, 0, 0);
-            var side = new StackPanel { Children = { Label("模组加载器", top: 0), chips, introCard, loaderRow, Label("实例名称"), name } };
+            var side = new StackPanel { Children = { Label(LauncherText.Get("模组加载器"), top: 0), chips, introCard, loaderRow, Label(LauncherText.Get("实例名称")), name } };
 
             // The version list, searched as you type.
             var rows = new List<(Border Surface, OnboardingGameVersion Item)>();
@@ -525,7 +525,7 @@ internal sealed partial class GlassOnboardingFlow
                 if (current.IsCancellationRequested) return;
                 InvalidateSearch();
                 CancellationToken token = current;
-                listNote.Text = "正在读取游戏版本…";
+                listNote.Text = LauncherText.Get("正在读取游戏版本…");
                 listNote.Visibility = Visibility.Visible;
                 IReadOnlyList<OnboardingGameVersion> items;
                 try { items = await _backend.SearchGameVersionsAsync(search.Text.Trim(), snapshots.IsChecked == true, token); }
@@ -535,7 +535,7 @@ internal sealed partial class GlassOnboardingFlow
                 list.IsEnabled = side.IsEnabled = true;
                 list.Children.Clear();
                 rows.Clear();
-                listNote.Text = items.Count == 0 ? (search.Text.Trim().Length > 0 ? "没有找到这个版本。" : "版本列表没有读出来，检查网络后再试，或者先跳过。") : "";
+                listNote.Text = items.Count == 0 ? (search.Text.Trim().Length > 0 ? LauncherText.Get("没有找到这个版本。") : "版本列表没有读出来，检查网络后再试，或者先跳过。") : "";
                 listNote.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
                 foreach (OnboardingGameVersion item in items)
                 {
@@ -596,7 +596,7 @@ internal sealed partial class GlassOnboardingFlow
                 if (current.IsCancellationRequested) return;
                 InvalidateSearch();
                 CancellationToken token = current;
-                listNote.Text = search.Text.Trim().Length > 0 ? "正在搜索…" : "正在寻找热门整合包…";
+                listNote.Text = search.Text.Trim().Length > 0 ? LauncherText.Get("正在搜索…") : LauncherText.Get("正在寻找热门整合包…");
                 listNote.Visibility = Visibility.Visible;
                 IReadOnlyList<OnboardingModpack> items;
                 try { items = await _backend.SearchModpacksAsync(search.Text.Trim(), token); }
@@ -637,8 +637,8 @@ internal sealed partial class GlassOnboardingFlow
         tabs.Select(0, notify: false);
         content.Show(Versions());
         return Frame(2, "装一个游戏吧", "挑一个版本，需要模组就再选个加载器；也可以直接装整合包。安装在后台进行，也能先跳过。", body,
-            new[] { Kit.Button("跳过引导", Kit.Kind.Quiet, Decline) },
-            new[] { Kit.Button("上一步", Kit.Kind.Secondary, () => Go(OnboardingStep.SignIn, -1)), next });
+            new[] { Kit.Button(LauncherText.Get("跳过引导"), Kit.Kind.Quiet, Decline) },
+            new[] { Kit.Button(LauncherText.Get("上一步"), Kit.Kind.Secondary, () => Go(OnboardingStep.SignIn, -1)), next });
     }
 
     // ---------- Building blocks ----------
@@ -753,7 +753,7 @@ internal sealed partial class GlassOnboardingFlow
         var head = new Image { Source = account.Avatar, Width = 48, Height = 48, Stretch = Stretch.UniformToFill, Margin = new Thickness(0, 0, 14, 0) };
         RenderOptions.SetBitmapScalingMode(head, BitmapScalingMode.NearestNeighbor);
         var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { Text(account.Name, 18, FontWeights.SemiBold), Note(account.Method) } };
-        var mark = new Border { CornerRadius = new CornerRadius(10), Padding = new Thickness(10, 3, 10, 4), VerticalAlignment = VerticalAlignment.Center, BorderThickness = new Thickness(1), Child = Text("当前账号", 11.5, FontWeights.SemiBold) };
+        var mark = new Border { CornerRadius = new CornerRadius(10), Padding = new Thickness(10, 3, 10, 4), VerticalAlignment = VerticalAlignment.Center, BorderThickness = new Thickness(1), Child = Text(LauncherText.Get("当前账号"), 11.5, FontWeights.SemiBold) };
         mark.SetResourceReference(Border.BorderBrushProperty, "GlassPresentationAccent");
         if (mark.Child is TextBlock markText) markText.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationAccent");
         var row = new DockPanel { Children = { mark, head, words } };

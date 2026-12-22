@@ -22,7 +22,7 @@ internal static class ClassicShellStyleCard
     internal static void Install(PageSetupUI page, FrameworkElement? originalRow)
     {
         if (originalRow is not null) originalRow.Visibility = Visibility.Collapsed;
-        var card = new MyCard { Title = "界面样式", Margin = new Thickness(0, 15, 0, 0) };
+        var card = new MyCard { Title = LauncherText.Get("界面样式"), Margin = new Thickness(0, 15, 0, 0) };
         var choices = new UniformGrid { Columns = 2, Margin = new Thickness(25, 42, 25, 18) };
         var palette = new ShellStylePalette("ColorBrush7", "ColorBrush8", "ColorBrush3", "ColorBrush6");
         var refreshers = new List<Action>();
@@ -35,7 +35,7 @@ internal static class ClassicShellStyleCard
             var badge = new Border {
                 CornerRadius = new CornerRadius(8), Padding = new Thickness(8, 2, 8, 3), BorderThickness = new Thickness(1),
                 VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 12, 0, 0),
-                Child = new TextBlock { Text = "正在使用", FontSize = 11 }
+                Child = new TextBlock { Text = LauncherText.Get("正在使用"), FontSize = 11 }
             };
             badge.SetResourceReference(Border.BorderBrushProperty, "ColorBrush3");
             ((TextBlock)badge.Child).SetResourceReference(TextBlock.ForegroundProperty, "ColorBrush3");

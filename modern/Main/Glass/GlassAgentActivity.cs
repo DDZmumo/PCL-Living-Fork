@@ -112,7 +112,7 @@ internal sealed class GlassAgentActivity : StackPanel
         _process.Margin = live ? default : new Thickness(0, 5, 0, 6);
         _arrow.Angle = visible ? 90 : 0;
         if (!live) {
-            _toggle.ToolTip = visible ? "收起执行过程" : "展开执行过程";
+            _toggle.ToolTip = visible ? LauncherText.Get("收起执行过程") : LauncherText.Get("展开执行过程");
             AutomationProperties.SetName(_toggle, _caption.Text + "，" + _toggle.ToolTip);
         }
         Margin = new Thickness(0, -2, 0, visible ? 10 : 6);
@@ -200,7 +200,7 @@ internal sealed class GlassAgentActivity : StackPanel
             if (pending == null && _count == 1 && Steps[0].Target.Length > 0) description += "  " + Steps[0].Target;
             _label.Text = (Steps.All(s => s.State == AgentActionState.Completed) ? "已" : "") + description + Issues(Steps, live);
             bool expanded = _rows.Visibility == Visibility.Visible;
-            _button.ToolTip = expanded ? "收起操作详情" : "查看操作详情";
+            _button.ToolTip = expanded ? LauncherText.Get("收起操作详情") : LauncherText.Get("查看操作详情");
             AutomationProperties.SetName(_button, _label.Text + "，" + _button.ToolTip);
             if (!expanded) return;
             for (int i = 0; i < _count; i++) {

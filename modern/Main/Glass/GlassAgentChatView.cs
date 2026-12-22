@@ -346,7 +346,7 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
         // -------- Layer 1: Empty State Frosted Heading (moves & dissolves smoothly with composer) --------
         var emptyHeadline = new TextBlock
         {
-            Text = "想让我帮你做什么？",
+            Text = LauncherText.Get("想让我帮你做什么？"),
             FontSize = 23,
             FontWeight = FontWeights.SemiBold,
             VerticalAlignment = VerticalAlignment.Center
@@ -474,12 +474,12 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
 
         _diagnosticConfirmBtn = GlassControls.Command("确认发送", tone: GlassControls.Tone.Primary, size: GlassControls.Size.Inline);
         _diagnosticConfirmBtn.Margin = new Thickness(8, 0, 0, 0);
-        AutomationProperties.SetName(_diagnosticConfirmBtn, "确认发送崩溃诊断");
+        AutomationProperties.SetName(_diagnosticConfirmBtn, LauncherText.Get("确认发送崩溃诊断"));
         _diagnosticConfirmBtn.Click += async (_, _) => await SubmitInputAsync();
 
         _diagnosticCancelBtn = GlassControls.Command("取消", size: GlassControls.Size.Inline);
         _diagnosticCancelBtn.Margin = new Thickness(6, 0, 0, 0);
-        AutomationProperties.SetName(_diagnosticCancelBtn, "取消发送崩溃诊断");
+        AutomationProperties.SetName(_diagnosticCancelBtn, LauncherText.Get("取消发送崩溃诊断"));
         _diagnosticCancelBtn.Click += (_, _) => CancelDiagnosticPreview();
 
         var diagActions = new StackPanel
@@ -738,7 +738,7 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
         newConvIcon.SetResourceReference(Shape.StrokeProperty, "GlassPresentationText");
         var newConvLabel = new TextBlock
         {
-            Text = "新建对话",
+            Text = LauncherText.Get("新建对话"),
             FontSize = 13,
             FontWeight = FontWeights.Medium,
             VerticalAlignment = VerticalAlignment.Center
@@ -767,7 +767,7 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
         var headerMeta = new Grid { Margin = new Thickness(10, 0, 10, 6) };
         headerMeta.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         headerMeta.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var historyCaption = new TextBlock { Text = "聊天记录", FontSize = 11.5, FontWeight = FontWeights.Medium };
+        var historyCaption = new TextBlock { Text = LauncherText.Get("聊天记录"), FontSize = 11.5, FontWeight = FontWeights.Medium };
         historyCaption.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationSecondary");
         _historyCountText = new TextBlock { FontSize = 11.5 };
         _historyCountText.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationSecondary");
@@ -1035,7 +1035,7 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
             : $"附件 {_attachments.Count} 项（{string.Join("、", _attachments.Take(3).Select(a => a.Name))}{(_attachments.Count > 3 ? "…" : "")}）";
         string busySuffix = _isBusy ? " · 当前回复进行中，确认后将加入发送队列" : string.Empty;
         _diagnosticReviewSummary.Text = $"正文 {charCount} 字（可在下方直接删改隐私信息后发送，或点取消） · {attachmentsSummary}{busySuffix}";
-        _diagnosticConfirmBtn.Content = _isBusy ? "加入队列" : "确认发送";
+        _diagnosticConfirmBtn.Content = _isBusy ? LauncherText.Get("加入队列") : LauncherText.Get("确认发送");
         _diagnosticConfirmBtn.IsEnabled = (_isBusy || cfg.HasModelCredentials) && (charCount > 0 || _attachments.Count > 0);
         _diagnosticReviewBar.Visibility = Visibility.Visible;
     }
@@ -1374,7 +1374,7 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
     private void RefreshConfigChrome()
     {
         var cfg = LauncherAgentConfigStore.Current;
-        _modelLabel.Text = cfg.HasModelCredentials ? cfg.ModelId : "配置模型";
+        _modelLabel.Text = cfg.HasModelCredentials ? cfg.ModelId : LauncherText.Get("配置模型");
         _modelIconHost.Content = cfg.HasModelCredentials
             ? GlassAgentBrandIcons.CreateForModel(cfg.ModelId, cfg.BaseUrl, cfg.ProviderKind, 14)
             : null;
@@ -1417,7 +1417,7 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
         bool showStop = _isBusy && !draft;
         _actionCircleButton.IsEnabled = _isBusy || draft;
         UpdateUsage();
-        _actionCircleButton.ToolTip = showStop ? "停止生成" : _isBusy ? "加入队列 (Enter)" : "发送 (Enter)";
+        _actionCircleButton.ToolTip = showStop ? LauncherText.Get("停止生成") : _isBusy ? "加入队列 (Enter)" : LauncherText.Get("发送 (Enter)");
         AutomationProperties.SetName(_actionCircleButton, (string)_actionCircleButton.ToolTip);
         if (_showingStop == showStop) return;
         _showingStop = showStop;
@@ -1471,10 +1471,10 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
     private void OpenQuickActionsMenu() => OpenPicker(_plusButton, () => {
         var menu = MenuPanel("快捷操作", 240);
         menu.Children.Add(Option("添加文件等内容    @", null, false, PickFiles, FolderGlyph));
-        menu.Children.Add(Option("分析当前实例最近报错", null, false, () => InsertPrompt(DiagnosePrompt), DiagnosisGlyph));
+        menu.Children.Add(Option(LauncherText.Get("分析当前实例最近报错"), null, false, () => InsertPrompt(DiagnosePrompt), DiagnosisGlyph));
         menu.Children.Add(Option("检查当前实例的模组与配置", null, false, () => InsertPrompt(ModsPrompt), BlocksGlyph));
-        menu.Children.Add(Option("查看已登记的工作区目录", null, false, () => InsertPrompt(FoldersPrompt), FolderGlyph));
-        menu.Children.Add(Option("新建对话", null, false, StartNewThread, "M2,8 H14 M8,2 V14"));
+        menu.Children.Add(Option(LauncherText.Get("查看已登记的工作区目录"), null, false, () => InsertPrompt(FoldersPrompt), FolderGlyph));
+        menu.Children.Add(Option(LauncherText.Get("新建对话"), null, false, StartNewThread, "M2,8 H14 M8,2 V14"));
         menu.Children.Add(Option("打开 LivingAgent 设置…", null, false, OpenAgentSettings, SettingsGlyph));
         return menu;
     });
@@ -1618,7 +1618,7 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
 
             var title = new TextBlock
             {
-                Text = string.IsNullOrWhiteSpace(thread.Title) ? "新对话" : thread.Title,
+                Text = string.IsNullOrWhiteSpace(thread.Title) ? LauncherText.Get("新对话") : thread.Title,
                 FontSize = 12.5,
                 FontWeight = selected ? FontWeights.Medium : FontWeights.Normal,
                 TextTrimming = TextTrimming.CharacterEllipsis,
@@ -1744,7 +1744,7 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
         internal void Sync(AgentActionLog actions)
         {
             Pending.Visibility = Text?.HasText == true || actions.Steps.Any(step => step.Pending) ? Visibility.Collapsed : Visibility.Visible;
-            Status.Text = actions.Answer.Length > 0 ? "正在生成回复…" : actions.Steps.Count == 0 ? "思考中…" : "正在整理结果…";
+            Status.Text = actions.Answer.Length > 0 ? LauncherText.Get("正在生成回复…") : actions.Steps.Count == 0 ? LauncherText.Get("思考中…") : LauncherText.Get("正在整理结果…");
         }
 
         internal void Show(string text, Action rendered)
@@ -1848,7 +1848,7 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
         {
             var liveBody = new TextBlock
             {
-                Text = "思考中…",
+                Text = LauncherText.Get("思考中…"),
                 TextWrapping = TextWrapping.Wrap,
                 FontSize = 14,
                 VerticalAlignment = VerticalAlignment.Center
@@ -2091,12 +2091,12 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
 
             string answer = actions.TakeVisibleText();
             assistantRecord.Text = !string.IsNullOrWhiteSpace(answer) ? answer :
-                actions.Steps.Count > 0 ? "模型未返回总结，可展开操作记录查看执行结果。" : "（已完成，无文本输出）";
+                actions.Steps.Count > 0 ? "模型未返回总结，可展开操作记录查看执行结果。" : LauncherText.Get("（已完成，无文本输出）");
             completed = true;
         }
         catch (OperationCanceledException)
         {
-            assistantRecord.Text = "（已停止生成）";
+            assistantRecord.Text = LauncherText.Get("（已停止生成）");
         }
         catch (Exception ex)
         {

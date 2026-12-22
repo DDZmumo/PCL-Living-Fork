@@ -40,13 +40,13 @@ internal sealed class MmcPlatformOriginInputView : ModpackDialogView {
     internal readonly ComboBox Platform = new() { Width = 210, HorizontalAlignment = HorizontalAlignment.Left };
     internal readonly TextBox ProjectId = new() { MaxLength = 64 };
     internal readonly TextBox VersionId = new() { MaxLength = 64 };
-    private readonly TextBlock releaseLabel = Label("发布 ID", 12);
+    private readonly TextBlock releaseLabel = Label(LauncherText.Get("发布 ID"), 12);
     private readonly TextBlock validation = Label("请选择原 ZIP，并填写精确的平台项目与发布 ID。", 12, color: "ColorBrushGray2");
     internal MmcPlatformOriginInputView(MmcInstanceOrigin origin) : base("核实 MMC 平台来源",
         "使用最初导入的完整 ZIP，核对你明确选择的平台项目和发布文件。", 1) {
-        var browse = new Button { Content = "选择原 ZIP", Width = 110, Margin = new Thickness(10, 0, 0, 0) };
+        var browse = new Button { Content = LauncherText.Get("选择原 ZIP"), Width = 110, Margin = new Thickness(10, 0, 0, 0) };
         var row = new DockPanel { Margin = new Thickness(0, 6, 0, 12) }; DockPanel.SetDock(browse, Dock.Right); row.Children.Add(browse); row.Children.Add(OriginalZip);
-        Rows.Children.Add(Label("原整合包 ZIP", 12)); Rows.Children.Add(row);
+        Rows.Children.Add(Label(LauncherText.Get("原整合包 ZIP"), 12)); Rows.Children.Add(row);
         browse.Click += (_, _) => {
             string path = MeloongCore.Wpf.Dialogs.SelectFile("选择最初导入的 MMC / Prism 整合包", false,
                 filter: new[] { (new[] { "zip" }, "MMC / Prism 原整合包") }).FirstOrDefault();
@@ -55,11 +55,11 @@ internal sealed class MmcPlatformOriginInputView : ModpackDialogView {
         Platform.Items.Add(new ComboBoxItem { Content = "Modrinth", Tag = ResourcePlatforms.Modrinth });
         Platform.Items.Add(new ComboBoxItem { Content = "CurseForge", Tag = ResourcePlatforms.CurseForge });
         Platform.SelectedIndex = -1;
-        Rows.Children.Add(Label("平台", 12)); Rows.Children.Add(Platform);
-        Rows.Children.Add(Label("项目 ID", 12, margin: new Thickness(0, 12, 0, 5)));
-        Rows.Children.Add(GlassDialogControls.WithPlaceholder(ProjectId, "平台稳定项目 ID"));
+        Rows.Children.Add(Label(LauncherText.Get("平台"), 12)); Rows.Children.Add(Platform);
+        Rows.Children.Add(Label(LauncherText.Get("项目 ID"), 12, margin: new Thickness(0, 12, 0, 5)));
+        Rows.Children.Add(GlassDialogControls.WithPlaceholder(ProjectId, LauncherText.Get("平台稳定项目 ID")));
         releaseLabel.Margin = new Thickness(0, 12, 0, 5); Rows.Children.Add(releaseLabel);
-        Rows.Children.Add(GlassDialogControls.WithPlaceholder(VersionId, "精确版本或文件 ID"));
+        Rows.Children.Add(GlassDialogControls.WithPlaceholder(VersionId, LauncherText.Get("精确版本或文件 ID")));
         Rows.Children.Add(Label("请填写稳定项目 ID。Modrinth 填写精确版本 ID，CurseForge 填写文件 ID。下一步会列出实际发布文件，供你选择。", 12,
             color: "ColorBrushGray2", margin: new Thickness(0, 10, 0, 10)));
         Rows.Children.Add(Label("已解压的游戏目录不能代替原 ZIP。原包可改名，内容必须与当前实例记录相同。", 12, color: "ColorBrushGray2"));
@@ -111,8 +111,8 @@ internal sealed class MmcPlatformReleaseSelectView : ModpackDialogView {
         if (releases.IsEmpty) Rows.Children.Add(StatusHint("该项目目前没有可选择的发布文件。", (int)DialogTone.Warning));
         if (releases.Length <= PageSize) return;
         var navigation = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
-        var previous = new Button { Content = "上一页", IsEnabled = page > 0, Width = 90, Margin = new Thickness(8) };
-        var next = new Button { Content = "下一页", IsEnabled = (page + 1) * PageSize < releases.Length, Width = 90, Margin = new Thickness(8) };
+        var previous = new Button { Content = LauncherText.Get("上一页"), IsEnabled = page > 0, Width = 90, Margin = new Thickness(8) };
+        var next = new Button { Content = LauncherText.Get("下一页"), IsEnabled = (page + 1) * PageSize < releases.Length, Width = 90, Margin = new Thickness(8) };
         previous.Click += (_, _) => { page--; Render(); }; next.Click += (_, _) => { page++; Render(); };
         navigation.Children.Add(previous); navigation.Children.Add(Label((page + 1) + " / " + ((releases.Length + PageSize - 1) / PageSize), 12, margin: new Thickness(8, 15, 8, 0))); navigation.Children.Add(next);
         Rows.Children.Add(navigation);

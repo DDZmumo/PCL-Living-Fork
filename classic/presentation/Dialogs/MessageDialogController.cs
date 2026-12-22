@@ -105,7 +105,7 @@ public abstract class MessageDialogController<TKind, TValidation> : IMessageDial
     public abstract void Initialize();
     public void InitializationFailed(Exception error) => Logger.Error(error, Kind + "弹窗初始化失败", LogBehavior.Toast);
     protected void InitializeCommon() {
-        Parts.Title().Text = Converter.Title;
+        Parts.Title().Text = PCLCS.LauncherText.DialogLabel(Converter.Title);
         Parts.Button1().Text = Converter.Button1;
         if (Converter.IsWarn) {
             Parts.Button1().ColorType = MyButtonView.ColorState.Red;
@@ -165,7 +165,7 @@ public sealed class MessageTextController<TKind, TValidation> : MessageDialogCon
         : base(parts, converter, host, uuid) { text = parts; }
     public override void RenameButtons() { base.RenameButtons(); text.Button3().Name += Conversions.ToString(Host.NewUuid()); }
     public override void Initialize() {
-        Parts.Title().Text = Converter.Title;
+        Parts.Title().Text = PCLCS.LauncherText.DialogLabel(Converter.Title);
         text.CaptionText().Text = Converter.Text;
         if (Converter.ContentFactory is not null) {
             text.Caption().Content = Converter.ContentFactory();
@@ -264,7 +264,7 @@ public sealed class MessageInputController<TKind, TValidation> : MessageDialogCo
     public MessageInputController(MessageInputParts parts, Func<MainMessageData<TKind, TValidation>?> converter, MessageDialogHost host, Func<int> uuid)
         : base(parts, converter, host, uuid) { input = parts; }
     public override void Initialize() {
-        Parts.Title().Text = Converter.Title; input.CaptionText().Text = Converter.Text;
+        Parts.Title().Text = PCLCS.LauncherText.DialogLabel(Converter.Title); input.CaptionText().Text = Converter.Text;
         input.TextPanel().Visibility = Same(Converter.Text, "") ? Visibility.Collapsed : Visibility.Visible;
         input.Input().Text = Conversions.ToString(Converter.Content);
         input.Input().HintText = Converter.HintText; input.ApplyRules();

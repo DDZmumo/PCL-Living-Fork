@@ -20,7 +20,7 @@ public sealed class LfRegistryStorage {
     public static readonly string[] OwnedNames = {
         "LaunchPersonalOptionsSync", "LaunchPersonalOptionsKeys", "LaunchPersonalOptionsMouse", "LaunchPersonalOptionsView",
         "LaunchPersonalOptionsAccessibility", "LaunchPersonalOptionsAudio", "LaunchPersonalOptionsExcluded", "LaunchPersonalOptionsCapture",
-        "LaunchRecentWorlds", "GlassLaunchRecentWorlds", "UiLaunchMoreSettings", "UiShellStyle", "UiOnboardingStep", "UiOnboardingTour", "UiOnboardingShellHistory",
+        "LaunchRecentWorlds", "GlassLaunchRecentWorlds", "UiLaunchMoreSettings", "UiShellStyle", LauncherText.Setting, "UiOnboardingStep", "UiOnboardingTour", "UiOnboardingShellHistory",
         "UiGlassSidebarCustomColors",
         "ToolLauncherUpdateIgnoredTag", "LivingPclSharedPreferencesMigrated",
         "LfSkinSites", "LfSkinSiteActive", "LfSkinSiteSelection", LoginTypeName,

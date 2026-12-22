@@ -672,14 +672,14 @@ internal sealed partial class GlassAgentChatView
         RenderOptions.SetBitmapScalingMode(previewImg, BitmapScalingMode.HighQuality);
 
         var header = new DockPanel { Margin = new Thickness(4, 0, 4, 8) };
-        var closeBtn = GlassDialogControls.Button("关闭");
+        var closeBtn = GlassDialogControls.Button(LauncherText.Get("关闭"));
         closeBtn.MinHeight = 28;
         closeBtn.Padding = new Thickness(12, 2, 12, 2);
         DockPanel.SetDock(closeBtn, Dock.Right);
         header.Children.Add(closeBtn);
         if (!string.IsNullOrWhiteSpace(rec.SourcePath) && File.Exists(rec.SourcePath))
         {
-            var openBtn = GlassDialogControls.Button("打开原图");
+            var openBtn = GlassDialogControls.Button(LauncherText.Get("打开原图"));
             openBtn.MinHeight = 28;
             openBtn.Padding = new Thickness(12, 2, 12, 2);
             openBtn.Margin = new Thickness(0, 0, 6, 0);

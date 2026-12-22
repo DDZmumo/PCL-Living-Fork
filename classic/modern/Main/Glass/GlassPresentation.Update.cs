@@ -137,9 +137,9 @@ public sealed partial class GlassPresentationSession
             _badge.Children.Add(_badgeFace); _badge.Children.Add(_badgeGlyph);
             _badge.RenderTransformOrigin = new Point(.5, .5); _badge.RenderTransform = _badgeScale;
             _halo.Children.Add(_badge);
-            _halo.ToolTip = "查看当前版本的更新说明";
+            _halo.ToolTip = LauncherText.Get("查看当前版本的更新说明");
             _halo.MouseLeftButtonUp += (_, _) => { if (owner.Live(_halo)) page.ShowCurrentUpdateLog(); };
-            AutomationProperties.SetName(_halo, "当前版本更新说明");
+            AutomationProperties.SetName(_halo, LauncherText.Get("当前版本更新说明"));
 
             for (int index = 0; index < 2; index++)
             {
@@ -185,7 +185,7 @@ public sealed partial class GlassPresentationSession
             _notes = owner.PlainText(""); _notes.FontSize = 14; _notes.TextWrapping = TextWrapping.Wrap; _notes.LineHeight = 24; _notes.MaxHeight = 24 * 10;
             _notes.TextTrimming = TextTrimming.CharacterEllipsis; _notes.Margin = new Thickness(0, 12, 0, 0);
             notes.Children.Add(_notes);
-            _fullNotes = new Button { Content = "查看完整更新说明", Style = owner.Style("GlassPresentationButton"), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 16, 0, 0), Padding = new Thickness(14, 0, 14, 0) };
+            _fullNotes = new Button { Content = LauncherText.Get("查看完整更新说明"), Style = owner.Style("GlassPresentationButton"), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 16, 0, 0), Padding = new Thickness(14, 0, 14, 0) };
             _fullNotes.Click += (_, _) => { if (owner.Live(_fullNotes)) ShowNotes(); };
             notes.Children.Add(_fullNotes);
             var notesPlate = Plate(notes, new Thickness(0, 0, 0, 14));
@@ -304,7 +304,7 @@ public sealed partial class GlassPresentationSession
                 : version == "dev_edition" ? State.Development : State.Latest;
 
             _check.IsEnabled = _page.BtnRefresh.IsEnabled;
-            _check.Content = loading ? "正在检查…" : state == State.Available ? "重新检查" : "检查更新";
+            _check.Content = loading ? LauncherText.Get("正在检查…") : state == State.Available ? LauncherText.Get("重新检查") : LauncherText.Get("检查更新");
             _checkedAt.Text = _checkedTime is { } at ? "上次检查 · 今天 " + at.ToString("HH:mm") : "";
             _count.Text = loading ? "" : _page.LabResultCount.Text;
             _listLoading.Visibility = loading ? Visibility.Visible : Visibility.Collapsed;
@@ -484,9 +484,9 @@ public sealed partial class GlassPresentationSession
             _settings.Children.Add(Divider());
             _settings.Children.Add(SettingRow("更新通道", "预发布版可能包含尚未完成验证的改动", channel));
             _settings.Children.Add(Divider());
-            var open = new Button { Content = "打开", Style = _owner.Style("GlassPresentationButton"), MinWidth = 96, Padding = new Thickness(14, 0, 14, 0) };
+            var open = new Button { Content = LauncherText.Get("打开"), Style = _owner.Style("GlassPresentationButton"), MinWidth = 96, Padding = new Thickness(14, 0, 14, 0) };
             open.Click += (_, _) => { if (_owner.Live(open)) _page.BtnReleasePage.PerformClick(); };
-            AutomationProperties.SetName(open, "打开发布页");
+            AutomationProperties.SetName(open, LauncherText.Get("打开发布页"));
             _settings.Children.Add(SettingRow("发布页", "在浏览器中查看全部发布", open));
         }
 

@@ -70,4 +70,7 @@
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Snapshot|AnyCPU'">
     <Optimize>true</Optimize>
   </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="../../PCLCS/Localization/en-US.json" LogicalName="PCLCS.Localization.en-US.json" WithCulture="false" />
+  </ItemGroup>
 </Project>

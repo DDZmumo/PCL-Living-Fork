@@ -122,7 +122,7 @@ namespace PCL
         private void Create_MouseLeftButtonUp()
         {
             // 输入端口号
-            string Port = ModMain.MyMsgBoxInput("输入端口", $"在单人游戏的暂停菜单选择 {ModBase.vbLQ}对局域网开放{ModBase.vbRQ}，然后输入端口数字。{Constants.vbCrLf}甚至可以输入其他游戏的端口……嗯……", ValidateRules: new Collection<Validate>() { new ValidateInteger(1024, 65535) }, HintText: "端口号");
+            string Port = ModMain.MyMsgBoxInput(LauncherText.Get("输入端口"), $"在单人游戏的暂停菜单选择 {ModBase.vbLQ}对局域网开放{ModBase.vbRQ}，然后输入端口数字。{Constants.vbCrLf}甚至可以输入其他游戏的端口……嗯……", ValidateRules: new Collection<Validate>() { new ValidateInteger(1024, 65535) }, HintText: LauncherText.Get("端口号"));
             if (Port is null)
                 return;
             // 基础信息
@@ -150,7 +150,7 @@ namespace PCL
     /// </summary>
         public static void Join()
         {
-            string Code = ModMain.MyMsgBoxInput("输入邀请码", "输入房主发给你的邀请码。", HintText: string.IsNullOrEmpty(LastCode) ? "" : "使用上一次的邀请码");
+            string Code = ModMain.MyMsgBoxInput(LauncherText.Get("输入邀请码"), "输入房主发给你的邀请码。", HintText: string.IsNullOrEmpty(LastCode) ? "" : LauncherText.Get("使用上一次的邀请码"));
             if (!string.IsNullOrEmpty(LastCode) && Code is not null && string.IsNullOrEmpty(Code))
                 Code = LastCode;
             if (Code is null)
@@ -235,7 +235,7 @@ namespace PCL
         {
             if (LinkState != LinkStates.Waiting)
             {
-                ModMain.Hint("你已经在联机房间中了！", ModMain.HintType.Red);
+                ModMain.Hint(LauncherText.Get("你已经在联机房间中了！"), ModMain.HintType.Red);
             }
             else if (ModMain.FrmMain.PageCurrent == (FormMain.PageStackData)FormMain.PageType.Link)
             {
@@ -273,7 +273,7 @@ namespace PCL
             // 页面切换会由 Loader 调用 MyPageRight 来触发
             // UI 更新
             UpdateProgressBar(0d);
-            LabLoadTitle.Text = IsServerSide ? "创建房间中" : "加入房间中";
+            LabLoadTitle.Text = IsServerSide ? LauncherText.Get("创建房间中") : LauncherText.Get("加入房间中");
             UpdateLoadingPage("正在初始化……", "准备初始化");
         }
 
@@ -370,10 +370,10 @@ namespace PCL
             // UI 更新
             if (IsServerSide)
             {
-                LabFinishTitle.Text = "已创建房间";
+                LabFinishTitle.Text = LauncherText.Get("已创建房间");
                 LabFinishDesc.Text = $"把邀请码发给朋友，让大家加入房间吧！{Constants.vbCrLf}邀请码：{GetInviteCode()}";
-                BtnFinishExit.Text = "关闭";
-                BtnFinishPing.ToolTip = "网络延迟";
+                BtnFinishExit.Text = LauncherText.Get("关闭");
+                BtnFinishPing.ToolTip = LauncherText.Get("网络延迟");
                 BtnFinishCopy.Visibility = Visibility.Visible;
                 Copy(); // 立即复制邀请码
                         // 下边栏
@@ -385,10 +385,10 @@ namespace PCL
             }
             else
             {
-                LabFinishTitle.Text = "已加入房间";
+                LabFinishTitle.Text = LauncherText.Get("已加入房间");
                 LabFinishDesc.Text = $"在多人游戏页面的最下方就能找到联机房间！{Constants.vbCrLf}注意：使用离线登录时不要手动输入 IP！";
-                BtnFinishExit.Text = "离开";
-                BtnFinishPing.ToolTip = "与房主的延迟";
+                BtnFinishExit.Text = LauncherText.Get("离开");
+                BtnFinishPing.ToolTip = LauncherText.Get("与房主的延迟");
                 BtnFinishCopy.Visibility = Visibility.Collapsed;
                 // 下边栏
                 BtnFinishPort.Visibility = Visibility.Collapsed;
@@ -440,7 +440,7 @@ namespace PCL
             string CodeText = $"在 PCL 启动器中输入邀请码【{GetInviteCode()}】，即可加入联机房间！";
             ModBase.ClipboardSet(CodeText, false);
             Settings.Set("LinkLastAutoJoinInviteCode", CodeText);
-            ModMain.Hint("已复制邀请码！", ModMain.HintType.Green);
+            ModMain.Hint(LauncherText.Get("已复制邀请码！"), ModMain.HintType.Green);
         }
         private string GetInviteCode()
         {
@@ -451,7 +451,7 @@ namespace PCL
         private void BtnFinishIp_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
         {
             ModBase.ClipboardSet(ClientAddress, false);
-            ModMain.Hint("已复制服务器地址！", ModMain.HintType.Green);
+            ModMain.Hint(LauncherText.Get("已复制服务器地址！"), ModMain.HintType.Green);
         }
 
         #endregion
@@ -1303,7 +1303,7 @@ namespace PCL
             bool Connecting = Ping % 500d == 0d || $"{Ping:0.0}" == "1.0" || FailCount > 0;
             if (Connecting)
             {
-                LabFinishPing.Text = "连接优化中";
+                LabFinishPing.Text = LauncherText.Get("连接优化中");
             }
             else
             {
@@ -1380,7 +1380,7 @@ namespace PCL
             }
             if (!IsServerSide && !Peers.Any(p => p.Type == Peer.Types.Server))
             {
-                ModMain.MyMsgBox("房主已离开房间！", "联机结束");
+                ModMain.MyMsgBox(LauncherText.Get("房主已离开房间！"), LauncherText.Get("联机结束"));
                 ChangeState(LinkStates.Waiting);
                 return;
             }

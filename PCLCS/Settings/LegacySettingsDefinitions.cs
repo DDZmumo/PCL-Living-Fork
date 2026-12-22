@@ -196,6 +196,7 @@ public static class LegacySettingsDefinitions {
         // The interface to start with lives in the LF registry key (per Windows user), not in Setup.ini: no value
         // there means the user has not chosen yet, and the launcher asks at startup.
         Add("UiShellStyle", 1, LegacySettingSource.Registry);
+        Add(LauncherText.Setting, LauncherText.Chinese, LegacySettingSource.Registry);
         Add("UiOnboardingStep", 0, LegacySettingSource.Registry);
         Add("UiOnboardingTour", 0, LegacySettingSource.Registry);
         Add("UiOnboardingShellHistory", 0, LegacySettingSource.Registry);

@@ -16,21 +16,22 @@ internal static class GlassSettingsSidebar {
     internal static IReadOnlyList<GlassSidebarItem> Build(FormMain window) {
         bool pack = ModModpackMode.Enabled;
         var choices = new List<GlassSidebarItem> {
-            Header("游戏"),
-            Item("启动选项", SetupLaunch, GlassSidebarIcons.Launch, reset: !pack),
+            Header(LauncherText.Get("游戏")),
+            Item(LauncherText.Get("启动选项"), SetupLaunch, GlassSidebarIcons.Launch, reset: !pack),
             Item("Java", SetupJava, GlassJavaGraphics.Icon),
-            Item("游戏设置同步", SetupPersonal, ModBase.Logo.IconButtonPersonalSettings)
+            Item(LauncherText.Get("游戏设置同步"), SetupPersonal, ModBase.Logo.IconButtonPersonalSettings)
         };
         if (!pack) {
-            choices.Add(Header("资源与存档"));
-            choices.Add(Item("下载与资源", SetupDownload, GlassSidebarIcons.Download, reset: true));
-            choices.Add(Item("备份与还原", SetupBackup, ModBase.Logo.IconButtonSave, reset: true));
+            choices.Add(Header(LauncherText.Get("资源与存档")));
+            choices.Add(Item(LauncherText.Get("下载与资源"), SetupDownload, GlassSidebarIcons.Download, reset: true));
+            choices.Add(Item(LauncherText.Get("备份与还原"), SetupBackup, ModBase.Logo.IconButtonSave, reset: true));
         }
-        choices.Add(Header("启动器"));
-        if (!pack) choices.Add(Item("个性化", SetupUI, GlassSidebarIcons.Personalization, reset: true));
-        choices.Add(Item(pack ? "启动器" : "通用", SetupSystem, GlassSidebarIcons.System, reset: !pack));
-        if (!pack) choices.Add(Item("实验功能", SetupExperiments, LauncherExperiments.Icon, reset: true));
-        choices.Add(Item("更新", SetupUpdate, ModBase.Logo.IconButtonRefresh));
+        choices.Add(Header(LauncherText.Get("启动器")));
+        if (!pack) choices.Add(Item(LauncherText.Get("个性化"), SetupUI, GlassSidebarIcons.Personalization, reset: true));
+        choices.Add(Item(pack ? LauncherText.Get("启动器") : LauncherText.Get("通用"), SetupSystem, GlassSidebarIcons.System, reset: !pack));
+        choices.Add(Item(LauncherText.Get("语言"), SetupLanguage, LauncherLanguage.Icon));
+        if (!pack) choices.Add(Item(LauncherText.Get("实验功能"), SetupExperiments, LauncherExperiments.Icon, reset: true));
+        choices.Add(Item(LauncherText.Get("更新"), SetupUpdate, ModBase.Logo.IconButtonRefresh));
         return choices;
 
         static GlassSidebarItem Header(string text) => new() { Label = text, IsHeader = true };
@@ -41,7 +42,7 @@ internal static class GlassSettingsSidebar {
             IsSelected = window.GlassSettingsSubPage == route,
             Invoked = () => window.PageChange(FormMain.PageType.Setup, route),
             Actions = reset ? [new GlassSidebarAction {
-                ToolTip = "初始化本页设置", IconData = ModBase.Logo.IconButtonRefresh,
+                ToolTip = LauncherText.Get("初始化本页设置"), IconData = ModBase.Logo.IconButtonRefresh,
                 Invoked = () => Reset(window, route, text)
             }] : Array.Empty<GlassSidebarAction>()
         };

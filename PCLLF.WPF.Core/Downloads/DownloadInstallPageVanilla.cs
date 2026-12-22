@@ -43,15 +43,15 @@ public sealed partial class DownloadInstallPageController<TOptiFine, TForgeLike,
             JObject? snapshot = groups["预览版"].FirstOrDefault();
             void AddPinned(JObject version, string channel) {
                 var row = (JObject)version.DeepClone();
-                row["lore"] = "最新" + channel + "，发布于 " + version["releaseTime"]!.Value<DateTime>().ToString("yyyy'/'MM'/'dd HH':'mm");
+                row["lore"] = LauncherText.Get(channel == "正式版" ? "最新正式版，发布于" : "最新预览版，发布于") + " " + version["releaseTime"]!.Value<DateTime>().ToString("yyyy'/'MM'/'dd HH':'mm");
                 pinned.Add(row);
             }
             if (release is not null) AddPinned(release, "正式版");
             if (snapshot is not null && (release is null || snapshot["releaseTime"]!.Value<DateTime>() > release["releaseTime"]!.Value<DateTime>()))
                 AddPinned(snapshot, "预览版");
             if (pinned.Count != 0)
-                view.Minecraft.Children.Add(host.MinecraftCard("最新版本", view.Minecraft, pinned, (row, args) => host.SelectMinecraft(row, args), true));
-            foreach (var pair in groups) if (pair.Value.Any()) view.Minecraft.Children.Add(host.MinecraftCard(pair.Key, view.Minecraft, pair.Value, (row, args) => host.SelectMinecraft(row, args), false));
+                view.Minecraft.Children.Add(host.MinecraftCard(LauncherText.Get("最新版本"), view.Minecraft, pinned, (row, args) => host.SelectMinecraft(row, args), true));
+            foreach (var pair in groups) if (pair.Value.Any()) view.Minecraft.Children.Add(host.MinecraftCard(LauncherText.Get(pair.Key), view.Minecraft, pair.Value, (row, args) => host.SelectMinecraft(row, args), false));
         } catch (Exception error) { Logger.Error(error, "可视化安装版本列表出错"); }
     }
     public void TrySelectWaitingVersion() {

@@ -67,8 +67,8 @@ public sealed partial class LegacyLaunchLeft<TInstance, TAnimation> where TInsta
         RefreshPage(false, false); host.ChangeAnimationControl(-1);
     }
     public void PageChangeToLaunching() {
-        switch (host.LoginType()) { case 0: view.Method().Text = "离线登录"; break; case 5: view.Method().Text = "正版登录"; break; case 2: view.Method().Text = "统一通行证"; break; case 3: view.Method().Text = "Authlib-Injector"; break; }
-        view.Name().Text = host.InstanceName(host.Selected()!); view.Stage().Text = "初始化"; view.Title().Text = host.ExportScriptSafe() ? "正在导出启动脚本" : "正在启动游戏";
+        switch (host.LoginType()) { case 0: view.Method().Text = PCLCS.LauncherText.Get("离线登录"); break; case 5: view.Method().Text = PCLCS.LauncherText.Get("正版登录"); break; case 2: view.Method().Text = PCLCS.LauncherText.Get("统一通行证"); break; case 3: view.Method().Text = "Authlib-Injector"; break; }
+        view.Name().Text = host.InstanceName(host.Selected()!); view.Stage().Text = PCLCS.LauncherText.Get("正在初始化"); view.Title().Text = host.ExportScriptSafe() ? PCLCS.LauncherText.Get("正在导出启动脚本") : PCLCS.LauncherText.Get("正在启动游戏");
         view.Progress().Text = "0.00 %"; view.Progress().Opacity = 1; view.Download().Visibility = Visibility.Visible; view.ProgressLeft().Opacity = 0.6;
         view.Download().Visibility = Visibility.Visible; view.Download().Text = "0 B/s"; view.Download().Opacity = 0; view.Download().Visibility = Visibility.Collapsed; view.DownloadLeft().Opacity = 0; view.DownloadLeft().Visibility = Visibility.Collapsed;
         view.FinishedColumn().Width = new GridLength(0, GridUnitType.Star); view.UnfinishedColumn().Width = new GridLength(1, GridUnitType.Star);
@@ -140,7 +140,9 @@ public sealed partial class LegacyLaunchLeft<TInstance, TAnimation> where TInsta
     public void LaunchButtonClick() {
         if (host.LaunchState() == LegacyLaunchPanelState.Loading || !view.LaunchButtonEnabled() || !host.RightPageAllowsLaunch()) return;
         if (host.AprilEnabled() && !host.AprilGiveUp()) { host.SetAprilGiveUp(true); host.WriteSetting("AprilYear", DateTime.Now.Year); host.ResetGlobalAprilTransforms(); host.RefreshAprilButton(); }
-        if (view.LaunchButtonText() == "启动游戏") host.StartGame(); else if (view.LaunchButtonText() == "下载游戏") host.NavigateDownloadInstall();
+        // Button labels are localized. Use the same state that controls their enabled status.
+        if (launchButtonState == 3) host.StartGame();
+        else if (launchButtonState == 2) host.NavigateDownloadInstall();
     }
     public void RefreshButtonsUI() {
         if (!view.LaunchButtonLoaded()) return;
@@ -151,10 +153,10 @@ public sealed partial class LegacyLaunchLeft<TInstance, TAnimation> where TInsta
         if (state == launchButtonState && (host.Selected() is null ? "" : host.InstancePath(host.Selected()!) ?? "") == (launchButtonInstance is null ? "" : host.InstancePath(launchButtonInstance) ?? "")) goto ExitRefresh;
         launchButtonInstance = host.Selected(); launchButtonState = state;
         switch (state) {
-            case 0: Logger.Info("启动按钮：正在加载 Minecraft 版本"); host.GlobalButtons.Text("正在加载"); host.GlobalButtons.EnableLaunch(false); host.GlobalButtons.VersionText("正在加载中，请稍候"); host.GlobalButtons.EnableVersion(false); host.GlobalButtons.MoreVisibility(Visibility.Collapsed); break;
-            case 1: Logger.Info("启动按钮：无 Minecraft 版本，下载已禁用"); host.GlobalButtons.Text("启动游戏"); host.GlobalButtons.EnableLaunch(false); host.GlobalButtons.VersionText("未找到可用的游戏版本"); host.GlobalButtons.EnableVersion(true); host.GlobalButtons.MoreVisibility(Visibility.Collapsed); break;
-            case 2: Logger.Info("启动按钮：无 Minecraft 版本，要求下载"); host.GlobalButtons.Text("下载游戏"); host.GlobalButtons.EnableLaunch(true); host.GlobalButtons.VersionText("未找到可用的游戏版本"); host.GlobalButtons.EnableVersion(true); host.GlobalButtons.MoreVisibility(Visibility.Collapsed); break;
-            case 3: Logger.Info($"启动按钮：Minecraft 版本：{host.InstancePath(host.Selected()!)}"); host.GlobalButtons.Text("启动游戏"); host.GlobalButtons.EnableVersion(true); host.GlobalButtons.EnableLaunch(true); host.GlobalButtons.VersionText(host.InstanceName(host.Selected()!)); break;
+            case 0: Logger.Info("启动按钮：正在加载 Minecraft 版本"); host.GlobalButtons.Text(PCLCS.LauncherText.Get("正在加载")); host.GlobalButtons.EnableLaunch(false); host.GlobalButtons.VersionText(PCLCS.LauncherText.Get("正在加载中，请稍候")); host.GlobalButtons.EnableVersion(false); host.GlobalButtons.MoreVisibility(Visibility.Collapsed); break;
+            case 1: Logger.Info("启动按钮：无 Minecraft 版本，下载已禁用"); host.GlobalButtons.Text(PCLCS.LauncherText.Get("启动游戏")); host.GlobalButtons.EnableLaunch(false); host.GlobalButtons.VersionText(PCLCS.LauncherText.Get("未找到可用的游戏版本")); host.GlobalButtons.EnableVersion(true); host.GlobalButtons.MoreVisibility(Visibility.Collapsed); break;
+            case 2: Logger.Info("启动按钮：无 Minecraft 版本，要求下载"); host.GlobalButtons.Text(PCLCS.LauncherText.Get("下载游戏")); host.GlobalButtons.EnableLaunch(true); host.GlobalButtons.VersionText(PCLCS.LauncherText.Get("未找到可用的游戏版本")); host.GlobalButtons.EnableVersion(true); host.GlobalButtons.MoreVisibility(Visibility.Collapsed); break;
+            case 3: Logger.Info($"启动按钮：Minecraft 版本：{host.InstancePath(host.Selected()!)}"); host.GlobalButtons.Text(PCLCS.LauncherText.Get("启动游戏")); host.GlobalButtons.EnableVersion(true); host.GlobalButtons.EnableLaunch(true); host.GlobalButtons.VersionText(host.InstanceName(host.Selected()!)); break;
         }
     ExitRefresh:
         host.ApplyModpackLayout(); host.GlobalButtons.VersionVisibility(host.ModpackMode() || host.HiddenForceShow() || !host.ReadBoolean("UiHiddenFunctionSelect") ? Visibility.Visible : Visibility.Collapsed);

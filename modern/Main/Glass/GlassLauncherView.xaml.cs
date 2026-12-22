@@ -240,12 +240,12 @@ public partial class GlassLauncherView : UserControl, IDisposable
         InitializeAmbient();
         InitializeAccountCard();
 #if !OFFICIAL_RELEASE
-        DevelopmentBaseline.Text = "基线版本 " + global::PCL.ModBase.ReleaseBaselineVersion;
+        DevelopmentBaseline.Text = LauncherText.Get("基线版本") + " " + global::PCL.ModBase.ReleaseBaselineVersion;
         var stamp = typeof(GlassLauncherView).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
             .FirstOrDefault(attribute => attribute.Key == "PCL.DevelopmentBuildUtc")?.Value;
         if (DateTimeOffset.TryParseExact(stamp, "yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture,
             System.Globalization.DateTimeStyles.AssumeUniversal, out var built))
-            DevelopmentBuildTime.Text = "构建于 " + built.ToLocalTime().ToString("yyyy.MM.dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
+            DevelopmentBuildTime.Text = LauncherText.Get("构建于") + " " + built.ToLocalTime().ToString("yyyy.MM.dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
         DevelopmentMark.Visibility = Visibility.Visible;
 #endif
         SecondarySurface.RenderTransform = new TransformGroup { Children = { _secondaryWidthScale, _sidebarFlipOffset, _secondaryShift } };
@@ -378,14 +378,14 @@ public partial class GlassLauncherView : UserControl, IDisposable
 
             InstanceImage.Source = state.InstanceIcon ?? GetFallbackInstanceIcon();
             InstanceImage.Visibility = Visibility.Visible;
-            InstanceNameText.Text = string.IsNullOrWhiteSpace(state.InstanceName) ? "选择实例" : state.InstanceName;
+            InstanceNameText.Text = string.IsNullOrWhiteSpace(state.InstanceName) ? LauncherText.Get("选择实例") : state.InstanceName;
             InstanceNameText.ToolTip = InstanceNameText.Text;
             InstanceDescriptionText.Text = state.InstanceDescription ?? string.Empty;
             InstanceDescriptionText.Visibility = state.IsLaunching || string.IsNullOrWhiteSpace(state.InstanceDescription) ? Visibility.Collapsed : Visibility.Visible;
             InstanceSettingsButton.IsEnabled = state.HasInstance && !state.IsLaunching;
             SelectInstanceButton.IsEnabled = !state.IsLaunching;
             LaunchButton.IsEnabled = state.IsLaunching || state.CanLaunch;
-            LaunchButtonText.Text = state.IsLaunching ? "取消启动" : string.IsNullOrWhiteSpace(state.LaunchText) ? "启动游戏" : state.LaunchText;
+            LaunchButtonText.Text = state.IsLaunching ? LauncherText.Get("取消启动") : string.IsNullOrWhiteSpace(state.LaunchText) ? LauncherText.Get("启动游戏") : state.LaunchText;
             LaunchGlyph.Data = state.IsLaunching ? StopGlyph : (Geometry)Resources["IconPlay"];
             AutomationProperties.SetName(LaunchButton, LaunchButtonText.Text);
             ApplyLaunchProgress();
@@ -410,14 +410,14 @@ public partial class GlassLauncherView : UserControl, IDisposable
             // Without a recent world the row simply disappears instead of showing an empty placeholder under the launch button.
             NoRecentWorldText.Visibility = Visibility.Collapsed;
             RecentWorldCard.Visibility = state.RecentWorldAvailable ? Visibility.Visible : Visibility.Collapsed;
-            RecentWorldButton.ToolTip = string.IsNullOrWhiteSpace(state.RecentWorldDetail) ? "继续游玩" : state.RecentWorldDetail;
+            RecentWorldButton.ToolTip = string.IsNullOrWhiteSpace(state.RecentWorldDetail) ? LauncherText.Get("继续游玩") : state.RecentWorldDetail;
             RecentWorldNameText.Text = state.RecentWorldName ?? string.Empty;
-            RecentWorldDetailText.Text = string.IsNullOrWhiteSpace(state.RecentWorldDetail) ? "继续游玩" : "继续游玩 · " + state.RecentWorldDetail;
+            RecentWorldDetailText.Text = string.IsNullOrWhiteSpace(state.RecentWorldDetail) ? LauncherText.Get("继续游玩") : "继续游玩 · " + state.RecentWorldDetail;
             RecentWorldImage.Source = state.RecentWorldIcon;
             WorldFallbackGlyph.Visibility = state.RecentWorldIcon is null ? Visibility.Visible : Visibility.Collapsed;
             AutomationProperties.SetName(RecentWorldButton, "继续游玩：" + (state.RecentWorldName ?? string.Empty));
             ApplyPalette(state.UseDarkText);
-            WorkspaceHint.Text = "页面选项";
+            WorkspaceHint.Text = LauncherText.Get("页面选项");
             SetSelectedNavigation(ShouldSnapMotion);
             if (ShouldSnapMotion)
             {
@@ -456,7 +456,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
         LaunchStatusText.Text = stage;
         LaunchStatusText.Visibility = _state.IsLaunching && !string.IsNullOrWhiteSpace(stage) ? Visibility.Visible : Visibility.Collapsed;
         if (ShowsLaunchProgress) EnsureLaunchTide();
-        _launchTide?.Update(ShowsLaunchProgress, _state.LaunchProgress, string.IsNullOrWhiteSpace(stage) ? "正在启动游戏" : stage);
+        _launchTide?.Update(ShowsLaunchProgress, _state.LaunchProgress, string.IsNullOrWhiteSpace(stage) ? LauncherText.Get("正在启动游戏") : stage);
         LaunchProgressBar.Visibility = Visibility.Collapsed;
         double progress = Math.Clamp(_state.LaunchProgress ?? 0, 0, 1);
         LaunchProgressBar.Value = progress;
@@ -486,7 +486,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
     private void ApplySidebarLayout()
     {
         bool home = _shownSidebar.Home;
-        SecondaryTitleText.Text = home ? "主页" : NavigationTitle(_shownSidebar.Page);
+        SecondaryTitleText.Text = home ? LauncherText.Get("主页") : NavigationTitle(_shownSidebar.Page);
         SecondaryTitleText.FontSize = home ? 24 : 20;
         // On the home page the player stands in for the title: their head, name and how they sign in.
         HomeIdentity.Visibility = home ? Visibility.Visible : Visibility.Collapsed;
@@ -1325,12 +1325,12 @@ public partial class GlassLauncherView : UserControl, IDisposable
         return expanded;
     }
 
-    private static string NavigationTitle(int page) => page switch
+    private static string NavigationTitle(int page) => LauncherText.Get(page switch
     {
         0 => "主页", 1 => "资源中心", 2 => "联机", 3 => "设置", 4 => "更多",
         5 => "选择实例", 6 => "任务管理", 7 => "实例管理", 8 => "资源详情", 9 => "帮助详情", 10 => "收藏",
         _ => "页面选项",
-    };
+    });
     private double Radius(string resource) => ((CornerRadius)Resources[resource]).TopLeft;
     private bool ShouldSnapMotion => _state.ReduceMotion || !IsLoaded || _keyboardInteraction;
     internal bool AnimateInnerPageChanges => !ShouldSnapMotion;
@@ -1957,7 +1957,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
         _splashTideShown = 0;
         _splashFigure = default;
         SplashProgress = 0;
-        if (_skipSplashIntro) SplashStageText = "正在加载";
+        if (_skipSplashIntro) SplashStageText = LauncherText.Get("正在加载");
         SettleRailForWindowMotion();
         _splashRequested = true;
         // The splash uses a rectangular envelope for its moving surfaces. Only the
@@ -2956,8 +2956,8 @@ public partial class GlassLauncherView : UserControl, IDisposable
     {
         if (!_shownSidebar.Home || !_state.IsHome || !_state.LaunchOptionsAvailable) return;
         _expanded = !_expanded;
-        ExpandButton.ToolTip = _expanded ? "收起启动选项" : "更多启动选项";
-        AutomationProperties.SetName(ExpandButton, _expanded ? "收起启动选项" : "展开启动选项");
+        ExpandButton.ToolTip = _expanded ? LauncherText.Get("收起启动选项") : LauncherText.Get("更多启动选项");
+        AutomationProperties.SetName(ExpandButton, _expanded ? LauncherText.Get("收起启动选项") : LauncherText.Get("展开启动选项"));
         _expansionMotion.Retarget(_expanded ? 1 : 0, ShouldSnapMotion);
     }
 
@@ -2966,7 +2966,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
     private global::PCL.GlassTideProgress EnsureLaunchTide()
     {
         if (_launchTide is not null) return _launchTide;
-        _launchTide = new global::PCL.GlassTideProgress(11, "终止启动") { Margin = new Thickness(-12, 0, -12, 0), Covers = InstanceCenter };
+        _launchTide = new global::PCL.GlassTideProgress(11, LauncherText.Get("终止启动")) { Margin = new Thickness(-12, 0, -12, 0), Covers = InstanceCenter };
         _launchTide.StopRequested += (_, _) => { if (_state.IsLaunching) CancelRequested?.Invoke(this, EventArgs.Empty); };
         if (SecondarySurface.Child is Grid card)
         {

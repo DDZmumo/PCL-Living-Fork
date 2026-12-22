@@ -42,7 +42,7 @@ public partial class PageInstanceRestorePoints {
 
     private void InitMmcHistory() {
         SearchBox.HintText = "搜索环境记录 / 备注 / 时间";
-        BtnCreate.Text = "创建环境记录";
+        BtnCreate.Text = LauncherText.Get("创建环境记录");
         CardRetention.Visibility = Visibility.Collapsed;
         FilterHealthy.Visibility = Visibility.Collapsed;
         BtnDelete.Visibility = Visibility.Collapsed;
@@ -72,9 +72,9 @@ public partial class PageInstanceRestorePoints {
         PointButtons = MmcPointButtons,
         CanRestoreSelection = CanWriteMmcHistory,
         SelectionText = count => $"已选择 {count} 个环境记录",
-        EmptyText = any => any ? "没有找到符合条件的环境记录。" : MmcMayRead
-            ? "暂无 MMC 环境记录。可以手动创建；还原前也会自动保存当前环境。"
-            : "当前环境记录不可用。请核对实例状态后重新打开此页面。"
+        EmptyText = any => any ? LauncherText.Get("没有找到符合条件的环境记录。") : MmcMayRead
+            ? LauncherText.Get("暂无 MMC 环境记录。可以手动创建；还原前也会自动保存当前环境。")
+            : LauncherText.Get("当前环境记录不可用。请核对实例状态后重新打开此页面。")
     };
 
     private bool IsCurrentMmcOwner() => ReferenceEquals(PageInstanceLeft.Instance, MmcOwner)

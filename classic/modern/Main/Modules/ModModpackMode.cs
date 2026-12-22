@@ -77,7 +77,7 @@ namespace PCL
                 Setup = View.BtnTitleSelect3,
                 Other = View.BtnTitleSelect4,
                 Favorites = View.BtnTitleSelect5,
-                SetupText = new Action<global::System.String>(Value => View.BtnTitleSelect3.Text = Value)
+                SetupText = new Action<global::System.String>(Value => View.BtnTitleSelect3.Text = LauncherText.Get(Value))
             };
         }
         private static global::PCLCS.ModpackModeSetupView SetupView()
@@ -93,7 +93,7 @@ namespace PCL
                 Link = View.ItemLink,
                 ItemsPanel = View.PanItem,
                 // The launcher settings entry is 通用 in the grouped sidebar (the shared controller still says 其他).
-                SystemTitle = new Action<global::System.String>(Value => View.ItemSystem.Title = Value == "其他" ? "通用" : Value),
+                SystemTitle = new Action<global::System.String>(Value => View.ItemSystem.Title = LauncherText.Get(Value == "其他" ? "通用" : Value)),
                 SystemButtons = new Func<global::System.Collections.Generic.IEnumerable<global::System.Windows.UIElement>>(() => View.ItemSystem.Buttons)
             };
         }
@@ -152,7 +152,7 @@ namespace PCL
         }
         internal static global::PCL.FormMain.PageSubType NormalizeSetupPage(global::PCL.FormMain.PageSubType Page)
         {
-            if (Page is FormMain.PageSubType.SetupUpdate or FormMain.PageSubType.SetupPersonal or FormMain.PageSubType.SetupJava) return Page;
+            if (Page is FormMain.PageSubType.SetupUpdate or FormMain.PageSubType.SetupPersonal or FormMain.PageSubType.SetupJava or FormMain.PageSubType.SetupLanguage) return Page;
             return ((global::PCL.FormMain.PageSubType)(global::PCL.ModModpackMode.Service.NormalizeSetupPage((global::System.Int32)Page)));
         }
         internal static global::System.Boolean BlocksPage(global::PCL.FormMain.PageType Page)
@@ -212,7 +212,7 @@ namespace PCL
                 Link = Link,
                 Setup = Setup,
                 Other = Other,
-                SetupText = new Action<global::System.String>(Value => Setup.Text = Value)
+                SetupText = new Action<global::System.String>(Value => Setup.Text = LauncherText.Get(Value))
             });
         }
         internal static void ApplyLaunchLayout(global::PCL.PageLaunchLeft Target)

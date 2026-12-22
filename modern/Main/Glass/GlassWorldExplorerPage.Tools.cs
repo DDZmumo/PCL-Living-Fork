@@ -185,12 +185,12 @@ internal partial class GlassWorldExplorerPage
     void Display()
     {
         Option("自动切换 2D / 3D", map!.Mode == WorldCameraMode.Auto, on => map.SelectMode(on ? WorldCameraMode.Auto : map.Is3D ? WorldCameraMode.ThreeD : WorldCameraMode.Plan));
-        Option("平滑光照", smoothLighting, value => smoothLighting = value);
-        Option("方向阴影", shading, value => shading = value);
-        Option("群系名称", biomeLabels, value => biomeLabels = value);
-        Option("群系边界", borders, value => borders = value);
-        Option("区块网格", gridLines, value => gridLines = value);
-        if (forecast != null) Option("史莱姆区块（主世界）", slime, value => slime = value);
+        Option(LauncherText.Get("平滑光照"), smoothLighting, value => smoothLighting = value);
+        Option(LauncherText.Get("方向阴影"), shading, value => shading = value);
+        Option(LauncherText.Get("群系名称"), biomeLabels, value => biomeLabels = value);
+        Option(LauncherText.Get("群系边界"), borders, value => borders = value);
+        Option(LauncherText.Get("区块网格"), gridLines, value => gridLines = value);
+        if (forecast != null) Option(LauncherText.Get("史莱姆区块（主世界）"), slime, value => slime = value);
         if (composite != null)
         {
             var label = Label($"预测层不透明度   {overlayDensity:P0}", 13); Row(label);
@@ -204,7 +204,7 @@ internal partial class GlassWorldExplorerPage
             };
             Row(density);
         }
-        Option("截图附带种子和坐标", watermark, value => watermark = value);
+        Option(LauncherText.Get("截图附带种子和坐标"), watermark, value => watermark = value);
         if (entry == null && owner != null)
         {
             Option("加载存档与实例的世界生成数据（实验）", usePackData, value =>
@@ -215,7 +215,7 @@ internal partial class GlassWorldExplorerPage
             Note("进入 3D 后会读取已启用的数据包和模组内的数据文件。依赖模组代码的自定义生成器可能无法还原。");
             if (request?.Version == versionName)
             {
-                var loader = GlassDialogControls.Check("运行实例模组（实验）", runLoader);
+                var loader = GlassDialogControls.Check(LauncherText.Get("运行实例模组（实验）"), runLoader);
                 loader.Click += (_, _) =>
                 {
                     bool enabled = loader.IsChecked == true;
@@ -251,7 +251,7 @@ internal partial class GlassWorldExplorerPage
     void Biomes()
     {
         var input = GlassDialogControls.TextBox();
-        Row(GlassDialogControls.WithPlaceholder(input, "搜索名称或群系 ID"));
+        Row(GlassDialogControls.WithPlaceholder(input, LauncherText.Get("搜索名称或群系 ID")));
         var clear = Command("取消高亮", () => { highlight = null; ApplyDisplay(); });
         Row(clear);
         var list = new StackPanel();
@@ -322,7 +322,7 @@ internal partial class GlassWorldExplorerPage
     void Search()
     {
         if (forecast == null) { Note("未找到种子，只能查看已生成的区块。"); return; }
-        Note(map!.Selection != null ? "从选中位置开始查找" : "从视野中心开始查找");
+        Note(map!.Selection != null ? LauncherText.Get("从选中位置开始查找") : LauncherText.Get("从视野中心开始查找"));
         var types = Types(Dim);
         var structure = Picker("结构", double.NaN, types.Select(i => SeedWorldSource.Structures[i]));
         Row(structure);
@@ -342,13 +342,13 @@ internal partial class GlassWorldExplorerPage
         var token = search.Token;
         var dim = Dim;
         int x = map.Selection?.X ?? map.X, z = map.Selection?.Z ?? map.Z;
-        drawerTitle.Text = "正在查找…";
+        drawerTitle.Text = LauncherText.Get("正在查找…");
         try
         {
             var result = biome == null ? await generator.FindStructureAsync(dim, x, z, type, token)
                 : await generator.FindBiomeAsync(dim, x, z, map.Slice, biome, token);
             if (token.IsCancellationRequested || dim != Dim || generator != forecast) return;
-            if (result is not { } pin) { drawerTitle.Text = "附近未找到匹配项"; return; }
+            if (result is not { } pin) { drawerTitle.Text = LauncherText.Get("附近未找到匹配项"); return; }
             if (biome != null) pin = pin with { Label = Translated(biome) };
             found.RemoveAll(p => p.Type == pin.Type && p.X == pin.X && p.Z == pin.Z);
             found.Insert(0, pin);
@@ -357,7 +357,7 @@ internal partial class GlassWorldExplorerPage
             ApplyDisplay();
             Travel(pin.X, null, pin.Z, pin.Label);
         }
-        catch (Exception ex) { if (!token.IsCancellationRequested) { drawerTitle.Text = "查找失败"; Fail(ex); } }
+        catch (Exception ex) { if (!token.IsCancellationRequested) { drawerTitle.Text = LauncherText.Get("查找失败"); Fail(ex); } }
     }
     void Travel(int x, int? y, int z, string label)
     {
@@ -379,7 +379,7 @@ internal partial class GlassWorldExplorerPage
         var x = onlyY ? null : Input("X", map.X);
         var z = onlyY ? null : Input("Z", map.Z);
         var y = Input($"Y（{map.Limits.Min} 到 {map.Limits.Max}）", map.Slice);
-        if (!onlyY) { y.Text = ""; y.ToolTip = "留空保留当前切片"; }
+        if (!onlyY) { y.Text = ""; y.ToolTip = LauncherText.Get("留空保留当前切片"); }
         void Commit()
         {
             int bx = 0, bz = 0, by = 0;
@@ -388,7 +388,7 @@ internal partial class GlassWorldExplorerPage
                Math.Abs((long)bx) > 29999984 || Math.Abs((long)bz) > 29999984)) { drawerTitle.Text = "X / Z 超出地图范围"; return; }
             if ((onlyY || y.Text.Length != 0) && (!int.TryParse(y.Text, out by) || by < map.Limits.Min || by > map.Limits.Max))
             {
-                drawerTitle.Text = "请检查高度范围"; return;
+                drawerTitle.Text = LauncherText.Get("请检查高度范围"); return;
             }
             if (onlyY) { slice.Value = by; CloseDrawer(); }
             else Travel(bx, y.Text.Length == 0 ? null : by, bz, "目标");
@@ -452,7 +452,7 @@ internal partial class GlassWorldExplorerPage
     void CopyPosition()
     {
         if (map?.Selection is not { } p) return;
-        try { Clipboard.SetText($"/tp {p.X} {p.Y} {p.Z}"); picked.Text = "坐标已复制"; }
+        try { Clipboard.SetText($"/tp {p.X} {p.Y} {p.Z}"); picked.Text = LauncherText.Get("坐标已复制"); }
         catch (Exception e) { Fail(e); }
     }
     async void Capture()
@@ -485,7 +485,7 @@ internal partial class GlassWorldExplorerPage
                 var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap));
                 using var stream = File.Create(path); encoder.Save(stream);
             });
-            if (!disposed) status.Text = "截图已保存";
+            if (!disposed) status.Text = LauncherText.Get("截图已保存");
         }
         catch (Exception ex) { Fail(ex); }
     }

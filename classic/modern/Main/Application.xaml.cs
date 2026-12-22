@@ -100,6 +100,7 @@ namespace PCL
                 {
                     Logger.Warn(ex, "检查 .NET 运行时版本失败");
                 }
+                LauncherText.Initialize(Settings.Get<string>(LauncherText.Setting));
                 StartupFontWarmup.Run();
                 // 检查参数调用
                 if (e.Args.Length > 0)
@@ -132,7 +133,7 @@ namespace PCL
                         }
                         catch (Exception ex)
                         {
-                            Interaction.MsgBox(ex.Message, MsgBoxStyle.Critical, "内存优化失败");
+                            Interaction.MsgBox(ex.Message, MsgBoxStyle.Critical, LauncherText.Get("内存优化失败"));
                             Environment.Exit(MemoryOptimizationOperation.FailedExitCode);
                         }
                     }
@@ -146,7 +147,7 @@ namespace PCL
                 }
                 catch (Exception ex)
                 {
-                    Interaction.MsgBox($@"PCL 没有对当前文件夹的权限（{Paths.Base}PCL\），请尝试：" + Constants.vbCrLf + "1. 将 PCL 移动到其他文件夹" + (PathUtils.GetDiskName(Paths.Base) is { } arg1 && arg1 == 'C' ? "，例如 C 盘和桌面以外的其他位置。" : "。") + Constants.vbCrLf + "2. 删除当前目录中的 PCL 文件夹，然后再试。" + Constants.vbCrLf + "3. 右键 PCL 选择属性，打开 兼容性 中的 以管理员身份运行此程序。", MsgBoxStyle.Critical, "运行环境错误");
+                    Interaction.MsgBox($@"PCL 没有对当前文件夹的权限（{Paths.Base}PCL\），请尝试：" + Constants.vbCrLf + "1. 将 PCL 移动到其他文件夹" + (PathUtils.GetDiskName(Paths.Base) is { } arg1 && arg1 == 'C' ? "，例如 C 盘和桌面以外的其他位置。" : "。") + Constants.vbCrLf + "2. 删除当前目录中的 PCL 文件夹，然后再试。" + Constants.vbCrLf + "3. 右键 PCL 选择属性，打开 兼容性 中的 以管理员身份运行此程序。", MsgBoxStyle.Critical, LauncherText.Get("运行环境错误"));
                     Environment.Exit((int)ModBase.ProcessReturnValues.Cancel);
                 }
 
@@ -162,11 +163,11 @@ namespace PCL
                 {
                     if (PathUtils.IsSame(ModBase.PathTemp, LauncherRuntimePaths.DefaultTempFolder))
                     {
-                        ModMain.MyMsgBox("PCL 无法访问缓存文件夹，可能导致程序出错或无法正常使用！" + Constants.vbCrLf + Constants.vbCrLf + "错误原因：" + ex.GetDisplay(true), "缓存文件夹不可用");
+                        ModMain.MyMsgBox("PCL 无法访问缓存文件夹，可能导致程序出错或无法正常使用！" + Constants.vbCrLf + Constants.vbCrLf + "错误原因：" + ex.GetDisplay(true), LauncherText.Get("缓存文件夹不可用"));
                     }
                     else
                     {
-                        ModMain.MyMsgBox("手动设置的缓存文件夹不可用，PCL 将使用默认缓存文件夹。" + Constants.vbCrLf + Constants.vbCrLf + "错误原因：" + ex.GetDisplay(true), "缓存文件夹不可用");
+                        ModMain.MyMsgBox("手动设置的缓存文件夹不可用，PCL 将使用默认缓存文件夹。" + Constants.vbCrLf + Constants.vbCrLf + "错误原因：" + ex.GetDisplay(true), LauncherText.Get("缓存文件夹不可用"));
                         ModBase.PathTemp = LauncherRuntimePaths.DefaultTempFolder;
                         goto RetryCacheCheck;
                     }
@@ -194,12 +195,12 @@ namespace PCL
                 // 检测异常环境
                 if (Paths.Base.Contains(Path.GetTempPath()) || Paths.Base.Contains(@"AppData\Local\Temp\"))
                 {
-                    ModMain.MyMsgBox("请将 PCL 从压缩包中解压后再使用！" + Constants.vbCrLf + "如果不会解压，可以在网上寻找教程。", "需要解压！", "我知道了", IsWarn: true, ForceWait: true);
+                    ModMain.MyMsgBox("请将 PCL 从压缩包中解压后再使用！" + Constants.vbCrLf + "如果不会解压，可以在网上寻找教程。", LauncherText.Get("需要解压！"), LauncherText.Get("我知道了"), IsWarn: true, ForceWait: true);
                     FormMain.EndProgramForce(ModBase.ProcessReturnValues.Cancel);
                 }
                 if (!Environment.Is64BitOperatingSystem)
                 {
-                    ModMain.MyMsgBox("PCL 和新版 Minecraft 均不再支持 32 位系统，请重装为 64 位系统后再进行游戏！", "环境警告", "我知道了", IsWarn: true, ForceWait: true);
+                    ModMain.MyMsgBox("PCL 和新版 Minecraft 均不再支持 32 位系统，请重装为 64 位系统后再进行游戏！", LauncherText.Get("环境警告"), LauncherText.Get("我知道了"), IsWarn: true, ForceWait: true);
                     FormMain.EndProgramForce(ModBase.ProcessReturnValues.Cancel);
                 }
                 // 计时
@@ -217,7 +218,7 @@ namespace PCL
                 catch
                 {
                 }
-                Interaction.MsgBox(ex.GetDisplay(true) + Constants.vbCrLf + "PCL 所在路径：" + (string.IsNullOrEmpty(FilePath) ? "获取失败" : FilePath), MsgBoxStyle.Critical, "PCL 初始化错误");
+                Interaction.MsgBox(ex.GetDisplay(true) + Constants.vbCrLf + "PCL 所在路径：" + (string.IsNullOrEmpty(FilePath) ? "获取失败" : FilePath), MsgBoxStyle.Critical, LauncherText.Get("PCL 初始化错误"));
                 FormMain.EndProgramForce(ModBase.ProcessReturnValues.Exception);
             }
         }

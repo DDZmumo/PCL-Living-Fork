@@ -125,7 +125,7 @@ public sealed partial class GlassPresentationSession
             }
             else if (source is MyIconTextButtonView && !FloatingCommandBarContext(source))
             {
-                ButtonTone tone = text.Text == "删除" || source.Name.Contains("Delete", StringComparison.Ordinal) ? ButtonTone.Danger : ButtonTone.Neutral;
+                ButtonTone tone = text.Text == LauncherText.Get("删除") || source.Name.Contains("Delete", StringComparison.Ordinal) ? ButtonTone.Danger : ButtonTone.Neutral;
                 if (lastColor != (int)tone)
                 {
                     lastColor = (int)tone;

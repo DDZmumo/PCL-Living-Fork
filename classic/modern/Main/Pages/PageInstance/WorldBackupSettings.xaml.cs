@@ -128,7 +128,7 @@ namespace PCL
             }
 
             if (!Valid)
-                ModMain.Hint("每个世界保留的备份份数必须为 1 到 50。", ModMain.HintType.Red);
+                ModMain.Hint(LauncherText.Get("每个世界保留的备份份数必须为 1 到 50。"), ModMain.HintType.Red);
             return Valid;
         }
     }

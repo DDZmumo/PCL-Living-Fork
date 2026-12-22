@@ -830,7 +830,7 @@ public sealed partial class GlassPresentationSession
             bool all = selected?.Tag is not string;
             _selectedVendor.Text = all ? "" : selected?.Content?.ToString() ?? "";
             _selectedVendor.Visibility = Shown(_selectedVendor.Text.Length > 0);
-            AutomationProperties.SetName(_chooseVendor, all ? "选择发行版" : $"选择发行版，当前为 {_selectedVendor.Text}");
+            AutomationProperties.SetName(_chooseVendor, all ? LauncherText.Get("选择发行版") : $"选择发行版，当前为 {_selectedVendor.Text}");
             SetTileChosen(_allVendors, all);
             SetTileChosen(_chooseVendor, !all);
             if (_vendorPicker.IsExpanded) SyncVendorTiles();
@@ -1058,7 +1058,7 @@ public sealed partial class GlassPresentationSession
         }
 
         private MyButton? ManageButton() =>
-            Descend(_page.CardInstanceJava).OfType<MyButton>().FirstOrDefault(button => button.Text == "管理本机 Java");
+            Descend(_page.CardInstanceJava).OfType<MyButton>().FirstOrDefault(button => button.Text == LauncherText.Get("管理本机 Java"));
 
         private static IEnumerable<DependencyObject> Descend(DependencyObject root)
         {

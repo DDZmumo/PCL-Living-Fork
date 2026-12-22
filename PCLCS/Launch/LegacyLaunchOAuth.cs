@@ -40,12 +40,12 @@ public (string OAuthAccessToken, string OAuthRefreshToken) MsLoginStep1Refresh(s
             }
             else if (Response.Contains("Account security interrupt"))
             {
-                MyMsgBox("该账号由于安全问题无法登陆，请前往微软账户页获取更多信息。", "登录失败", "我知道了", IsWarn: true);
+                MyMsgBox(LauncherText.Get("该账号由于安全问题无法登陆，请前往微软账户页获取更多信息。"), LauncherText.Get("登录失败"), LauncherText.Get("我知道了"), IsWarn: true);
                 throw new OperationCanceledException();
             }
             else if (Response.Contains("service abuse"))
             {
-                MyMsgBox("非常抱歉，该账号已被微软封禁，无法登录。", "登录失败", "我知道了", IsWarn: true);
+                MyMsgBox(LauncherText.Get("非常抱歉，该账号已被微软封禁，无法登录。"), LauncherText.Get("登录失败"), LauncherText.Get("我知道了"), IsWarn: true);
                 throw new OperationCanceledException();
             }
             else
@@ -85,12 +85,12 @@ public (string XSTSToken, string UHS) MsLoginStep3(string XBLToken)
             // 参考 https://github.com/PrismarineJS/prismarine-auth/blob/master/src/common/Constants.js
             if (ex.Response.Contains("2148916227"))
             {
-                MyMsgBox("该账号似乎已被微软封禁，无法登录。", "登录失败", "我知道了", IsWarn: true);
+                MyMsgBox(LauncherText.Get("该账号似乎已被微软封禁，无法登录。"), LauncherText.Get("登录失败"), LauncherText.Get("我知道了"), IsWarn: true);
                 throw new OperationCanceledException();
             }
             else if (ex.Response.Contains("2148916233"))
             {
-                if (MyMsgBox("你尚未注册 Xbox 账户，请在注册后再登录。", "登录提示", "注册", "取消") == 1)
+                if (MyMsgBox(LauncherText.Get("你尚未注册 Xbox 账户，请在注册后再登录。"), LauncherText.Get("登录提示"), LauncherText.Get("注册"), LauncherText.Get("取消")) == 1)
                 {
                     host.OpenWebsite("https://signup.live.com/signup");
                 }
@@ -98,20 +98,20 @@ public (string XSTSToken, string UHS) MsLoginStep3(string XBLToken)
             }
             else if (ex.Response.Contains("2148916235"))
             {
-                MyMsgBox($"你的网络所在的国家或地区无法登录微软账号。{Constants.vbCrLf}请使用加速器或 VPN，然后再试。", "登录失败", "我知道了");
+                MyMsgBox(LauncherText.Get("你的网络所在的国家或地区无法登录微软账号。\r\n请使用加速器或 VPN，然后再试。"), LauncherText.Get("登录失败"), LauncherText.Get("我知道了"));
                 throw new OperationCanceledException();
             }
             else if (ex.Response.Contains("2148916238"))
             {
-                if (MyMsgBox("该账号年龄不足，你需要先修改出生日期，然后才能登录。" + Constants.vbCrLf + "该账号目前填写的年龄是否在 13 岁以上？", "登录提示", "13 岁以上", "12 岁以下", "我不知道") == 1)
+                if (MyMsgBox("该账号年龄不足，你需要先修改出生日期，然后才能登录。" + Constants.vbCrLf + "该账号目前填写的年龄是否在 13 岁以上？", LauncherText.Get("登录提示"), "13 岁以上", "12 岁以下", "我不知道") == 1)
                 {
                     host.OpenWebsite("https://account.live.com/editprof.aspx");
-                    MyMsgBox("请在打开的网页中修改账号的出生日期（至少改为 18 岁以上）。" + Constants.vbCrLf + "在修改成功后等待一分钟，然后再回到 PCL，就可以正常登录了！", "登录提示");
+                    MyMsgBox("请在打开的网页中修改账号的出生日期（至少改为 18 岁以上）。" + Constants.vbCrLf + "在修改成功后等待一分钟，然后再回到 PCL，就可以正常登录了！", LauncherText.Get("登录提示"));
                 }
                 else
                 {
                     host.OpenWebsite("https://support.microsoft.com/zh-cn/account-billing/如何更改-microsoft-帐户上的出生日期-837badbc-999e-54d2-2617-d19206b9540a");
-                    MyMsgBox("请根据打开的网页的说明，修改账号的出生日期（至少改为 18 岁以上）。" + Constants.vbCrLf + "在修改成功后等待一分钟，然后再回到 PCL，就可以正常登录了！", "登录提示");
+                    MyMsgBox("请根据打开的网页的说明，修改账号的出生日期（至少改为 18 岁以上）。" + Constants.vbCrLf + "在修改成功后等待一分钟，然后再回到 PCL，就可以正常登录了！", LauncherText.Get("登录提示"));
                 }
                 throw new OperationCanceledException();
             }
@@ -160,7 +160,7 @@ public (string AccessToken, int ExpiresAt) MsLoginStep4((string XSTSToken, strin
             }
             else if (ex.Response?.Contains("ACCOUNT_SUSPENDED") == true) // #8655
             {
-                MyMsgBox("该账号似乎已被微软封禁，无法登录。", "登录失败", "我知道了", IsWarn: true);
+                MyMsgBox(LauncherText.Get("该账号似乎已被微软封禁，无法登录。"), LauncherText.Get("登录失败"), LauncherText.Get("我知道了"), IsWarn: true);
                 throw new OperationCanceledException();
             }
             else
@@ -184,7 +184,7 @@ public void MsLoginStep5(string AccessToken)
             JObject ResultJson = (JObject)Result.DeserializeJson();
             if (!(ResultJson.ContainsKey("items") && ResultJson["items"].Any()))
             {
-                switch (MyMsgBox("你尚未购买正版 Minecraft，或者 Xbox Game Pass 已到期。", "登录失败", "购买 Minecraft", "取消"))
+                switch (MyMsgBox(LauncherText.Get("你尚未购买正版 Minecraft，或者 Xbox Game Pass 已到期。"), LauncherText.Get("登录失败"), LauncherText.Get("购买 Minecraft"), LauncherText.Get("取消")))
                 {
                     case 1:
                         {
@@ -224,7 +224,7 @@ public (string UUID, string UserName, string ProfileJson) MsLoginStep6(string Ac
                 case HttpStatusCode.NotFound:
                     {
                         Logger.Warn(ex, "微软登录第 6 步汇报 404");
-                        host.NewThread(() => { switch (MyMsgBox("请先创建 Minecraft 玩家档案，然后再重新登录。", "登录失败", "创建档案", "取消")) { case 1: { host.OpenWebsite("https://www.minecraft.net/zh-hans/msaprofile/mygames/editprofile"); break; } } }, "Login Failed: Create Profile");
+                        host.NewThread(() => { switch (MyMsgBox(LauncherText.Get("请先创建 Minecraft 玩家档案，然后再重新登录。"), LauncherText.Get("登录失败"), LauncherText.Get("创建档案"), LauncherText.Get("取消"))) { case 1: { host.OpenWebsite("https://www.minecraft.net/zh-hans/msaprofile/mygames/editprofile"); break; } } }, "Login Failed: Create Profile");
                         throw new OperationCanceledException();
                     }
 
@@ -295,7 +295,7 @@ public object McLoginLegacyUuid(string Name)
             while ((result = prompt()) == null) Thread.Sleep(100);
             if (result.Kind == LegacyLaunchDeviceResultKind.Restart) {
                 if (MyMsgBox("请在登录时选择 “其他登录方法”，然后选择 “使用我的密码”。\r\n如果没有该选项，请选择 “设置密码”，设置完毕后再登录。",
-                    "需要使用密码登录", "重新登录", "设置密码", "取消", Button2Action: () => host.OpenWebsite("https://account.live.com/password/Change")) == 1) continue;
+                    "需要使用密码登录", "重新登录", "设置密码", LauncherText.Get("取消"), Button2Action: () => host.OpenWebsite("https://account.live.com/password/Change")) == 1) continue;
                 throw new OperationCanceledException();
             }
             if (result.Kind == LegacyLaunchDeviceResultKind.Error) throw result.Error;

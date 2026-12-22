@@ -85,7 +85,7 @@ public sealed class PageDownloadModify : PageDownloadInstall
         header.Children.Add(restore);
 
         _minecraftSearch = Part("MinecraftVersionSearch", new TextBox());
-        var search = new GlassSearchField(_minecraftSearch, "搜索版本", FillVersionChoices, frosted: true) {
+        var search = new GlassSearchField(_minecraftSearch, LauncherText.Get("搜索版本"), FillVersionChoices, frosted: true) {
             Margin = new Thickness(0, 0, 0, 8)
         };
         AutomationProperties.SetName(_minecraftSearch, "搜索 Minecraft 版本");
@@ -160,7 +160,7 @@ public sealed class PageDownloadModify : PageDownloadInstall
             _choices.Where(choice => choice.Name.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
         _minecraftOptions.ItemsSource = visible;
         _minecraftOptions.Visibility = visible.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        _noVersions.Text = _choices.Length == 0 ? "版本列表暂不可用" : "没有符合条件的版本";
+        _noVersions.Text = _choices.Length == 0 ? LauncherText.Get("版本列表暂不可用") : LauncherText.Get("没有符合条件的版本");
         _noVersions.Visibility = visible.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 

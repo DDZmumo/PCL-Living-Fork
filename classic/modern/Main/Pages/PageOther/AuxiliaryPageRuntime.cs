@@ -88,11 +88,13 @@ namespace PCL
         // cannot replace itself in the page transition); 通用 is the page itself. The modpack page has no sections.
         private static global::PCL.PageSetupSystem _downloadSettings, _backupSettings;
         private static PageSetupExperiments _experiments;
+        private static PageSetupLanguage _language;
         private static global::PCLLF.Presentation.Controls.MyPageRightView SystemSection(global::System.Int32 ID)
         {
             var Section = (global::PCL.FormMain.PageSubType)ID;
             global::PCLLF.Presentation.Controls.MyPageRightView Page = Section switch
             {
+                FormMain.PageSubType.SetupLanguage => _language ??= new PageSetupLanguage(),
                 FormMain.PageSubType.SetupExperiments => _experiments ??= new PageSetupExperiments(),
                 global::PCL.FormMain.PageSubType.SetupDownload => _downloadSettings ??= new global::PCL.PageSetupSystem(),
                 global::PCL.FormMain.PageSubType.SetupBackup => _backupSettings ??= new global::PCL.PageSetupSystem(),

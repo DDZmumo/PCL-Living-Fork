@@ -73,8 +73,8 @@ internal sealed partial class GlassShellIntegration
         SubPage selected = favorites ? _owner.GlassFavoritesSubPage : _owner.GlassDownloadsSubPage;
         var rows = new List<GlassSidebarItem>();
         // Favorites open straight into one resource type; a mixed "all" list was hard to scan.
-        if (!favorites) rows.Add(Item("原版游戏", SubPage.Default, ResourceBrowserCatalog.InstallIcon));
-        rows.Add(new GlassSidebarItem { Label = favorites ? "收藏资源" : "社区资源", IsHeader = true });
+        if (!favorites) rows.Add(Item(LauncherText.Get("原版游戏"), SubPage.Default, ResourceBrowserCatalog.InstallIcon));
+        rows.Add(new GlassSidebarItem { Label = favorites ? LauncherText.Get("收藏资源") : LauncherText.Get("社区资源"), IsHeader = true });
         foreach (var category in ResourceBrowserCatalog.Categories)
             rows.Add(Item(category.Title, category.Route, category.Icon));
         return rows;
@@ -83,7 +83,7 @@ internal sealed partial class GlassShellIntegration
             Label = label, IconData = icon, IsSelected = route == selected,
             Invoked = () => _owner.PageChange(page, route),
             Actions = favorites || route == SubPage.DownloadInstall ? Array.Empty<GlassSidebarAction>() : [
-                new GlassSidebarAction { ToolTip = "刷新", IconData = ModBase.Logo.IconButtonRefresh,
+                new GlassSidebarAction { ToolTip = LauncherText.Get("刷新"), IconData = ModBase.Logo.IconButtonRefresh,
                     Invoked = () =>
                     {
                         _owner.PageChange(page, route);

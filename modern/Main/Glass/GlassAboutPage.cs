@@ -26,11 +26,11 @@ internal sealed class GlassAboutPage : ContentControl
         _resources = new GlassPageResources(this);
         var stack = new StackPanel { Margin = new Thickness(0, 10, 0, 10) };
         stack.Children.Add(Section("关于 PCL Living Fork", () => Credits(AboutContent.Authors), expanded: true, collapsible: false));
-        stack.Children.Add(Section("本项目", () => TextSection(AboutContent.ProjectText, AboutContent.ProjectLinks), expanded: true, collapsible: false));
-        stack.Children.Add(Section("原项目鸣谢", () => Credits(AboutContent.Credits)));
-        stack.Children.Add(Section("法律信息", () => TextSection(AboutContent.LegalText, AboutContent.LegalLinks)));
-        stack.Children.Add(Section("许可与版权声明", Licenses));
-        stack.Children.Add(Section("离线许可与来源", () => {
+        stack.Children.Add(Section(LauncherText.Get("本项目"), () => TextSection(AboutContent.ProjectText, AboutContent.ProjectLinks), expanded: true, collapsible: false));
+        stack.Children.Add(Section(LauncherText.Get("原项目鸣谢"), () => Credits(AboutContent.Credits)));
+        stack.Children.Add(Section(LauncherText.Get("法律信息"), () => TextSection(AboutContent.LegalText, AboutContent.LegalLinks)));
+        stack.Children.Add(Section(LauncherText.Get("许可与版权声明"), Licenses));
+        stack.Children.Add(Section(LauncherText.Get("离线许可与来源"), () => {
             var offline = TextSection(AboutContent.OfflineText, AboutContent.OfflineLinks);
             offline.Children.Add(LicenseText("ThirdParty.txt"));
             return offline;
@@ -71,7 +71,7 @@ internal sealed class GlassAboutPage : ContentControl
                 catch (Exception error)
                 {
                     Logger.Warn(error, "加载关于页内容失败");
-                    expander.Content = _resources.Note("无法读取此内容。", 13);
+                    expander.Content = _resources.Note(LauncherText.Get("无法读取此内容。"), 13);
                 }
             }, DispatcherPriority.Background);
         }
@@ -146,7 +146,7 @@ internal sealed class GlassAboutPage : ContentControl
                     "HMCLTransformerDiscoveryService/LICENSE", "HMCLTransformerDiscoveryService/ADDITIONAL_TERMS.md"],
                 "Markdig" => ["Markdig.txt"], "MeloongCore" => ["MeloongCore.txt"], ".NET runtime / CoreCLR" => ["dotnet-runtime.txt"], _ => []
             };
-            if (files.Length > 0) text.Children.Add(Section("随程序附带的许可", () => LicenseText(files)));
+            if (files.Length > 0) text.Children.Add(Section(LauncherText.Get("随程序附带的许可"), () => LicenseText(files)));
             stack.Children.Add(text);
         }
         return stack;

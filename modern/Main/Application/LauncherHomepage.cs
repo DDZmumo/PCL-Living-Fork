@@ -88,7 +88,7 @@ internal sealed partial class LauncherHomepage(Panel outlet, Action scrollToTop)
                 }
             }
             bool needsContent = content is null;
-            if (needsContent) ModMain.Hint("正在加载主页……");
+            if (needsContent) ModMain.Hint(LauncherText.Get("正在加载主页……"));
             Show(revision, content, prepared);
             _online.Start((url, needsContent || force, needsContent || force, settingsRevision), IsForceRestart: force);
             return;

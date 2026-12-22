@@ -91,20 +91,20 @@ public sealed class LegacyToolboxPageRuntime<TFile, TDownload, TSave, TCombo>
         {
             case 2:
                 session.Complete(true);
-                Common.Hint(Host.ComboName(loader) + "完成！", LegacySetupHint.Green, true);
+                Common.Hint(LauncherText.Format("{0}完成！", Host.ComboName(loader)), LegacySetupHint.Green, true);
                 break;
             case 4:
                 session.Complete(false);
                 if (session.RecoveryPath is not null)
-                    Common.Hint("下载已取消，原文件备份保留在：" + session.RecoveryPath, LegacySetupHint.Red, true);
+                    Common.Hint(LauncherText.Format("下载已取消，原文件备份保留在：{0}", session.RecoveryPath), LegacySetupHint.Red, true);
                 else if (session.UnrevertedPath is not null)
-                    Common.Hint("下载已取消，但保存的文件因占用或权限问题未能撤回：" + session.UnrevertedPath, LegacySetupHint.Red, true);
+                    Common.Hint(LauncherText.Format("下载已取消，但保存的文件因占用或权限问题未能撤回：{0}", session.UnrevertedPath), LegacySetupHint.Red, true);
                 else
-                    Common.Hint("自定义下载已取消。", LegacySetupHint.Blue, true);
+                    Common.Hint(LauncherText.Get("自定义下载已取消。"), LegacySetupHint.Blue, true);
                 break;
             case 3:
                 session.Complete(false);
-                Logger.Error(Host.ComboError(loader), session.RecoveryPath is not null ? "自定义下载失败，原文件备份保留在：" + session.RecoveryPath : session.UnrevertedPath is not null ? "自定义下载失败，保存的文件未能撤回：" + session.UnrevertedPath : "自定义下载失败，原文件已保留。", LogBehavior.Toast);
+                Logger.Error(Host.ComboError(loader), session.RecoveryPath is not null ? LauncherText.Format("自定义下载失败，原文件备份保留在：{0}", session.RecoveryPath) : session.UnrevertedPath is not null ? LauncherText.Format("自定义下载失败，保存的文件未能撤回：{0}", session.UnrevertedPath) : LauncherText.Get("自定义下载失败，原文件已保留。"), LogBehavior.Toast);
                 break;
         }
     }

@@ -152,7 +152,7 @@ public sealed partial class GlassPresentationSession
 
             // ---------- Installed component ----------
             _version.Text = "v" + selected.Version;
-            _origin.Text = selected.IsBundled ? "启动器适配版本" : "手动安装的版本";
+            _origin.Text = selected.IsBundled ? LauncherText.Get("启动器适配版本") : LauncherText.Get("手动安装的版本");
             _origin.SetResourceReference(TextBlock.ForegroundProperty, selected.IsBundled ? "GlassPresentationAccent" : "GlassPresentationCautionText");
             TerracottaHealth? health = page.Health;
             _health.Text = health switch
@@ -170,10 +170,10 @@ public sealed partial class GlassPresentationSession
             });
             _workCaption.Text = page.ActivityLabel ?? "";
             ShowLoader(_workLoader, _workSpinner, working);
-            _repair.Content = health == TerracottaHealth.Missing ? "下载组件" : "修复组件";
+            _repair.Content = health == TerracottaHealth.Missing ? LauncherText.Get("下载组件") : LauncherText.Get("修复组件");
             _repair.Visibility = Shown(health is TerracottaHealth.Damaged or TerracottaHealth.Missing);
             _repair.IsEnabled = canChange;
-            _repair.ToolTip = canChange ? null : "请先退出房间";
+            _repair.ToolTip = canChange ? null : LauncherText.Get("请先退出房间");
             _verify.IsEnabled = idle;
             _bundled.Content = $"改回 {TerracottaComponent.Version}";
             AutomationProperties.SetName(_bundled, $"改回 {TerracottaComponent.Version}");
@@ -183,14 +183,14 @@ public sealed partial class GlassPresentationSession
             // ---------- Upstream ----------
             ShowLoader(_checkLoader, _checkSpinner, checking);
             _check.IsEnabled = idle;
-            _check.Content = page.Upstream is null ? "检查更新" : "重新检查";
+            _check.Content = page.Upstream is null ? LauncherText.Get("检查更新") : LauncherText.Get("重新检查");
             TerracottaUpstream? upstream = page.Upstream;
             _result.Visibility = Shown(upstream is not null && !checking);
             if (upstream is not null)
             {
                 bool newer = upstream.IsNewerThan(selected.Version);
                 string date = upstream.Published is { } published ? " · 发布于 " + published.LocalDateTime.ToString("yyyy-MM-dd") : "";
-                _resultTitle.Text = newer ? $"发现新版本 v{upstream.Version}" : selected.Version == upstream.Version ? "已在使用最新版本" : "当前版本不低于上游最新版";
+                _resultTitle.Text = newer ? $"发现新版本 v{upstream.Version}" : selected.Version == upstream.Version ? LauncherText.Get("已在使用最新版本") : "当前版本不低于上游最新版";
                 _resultTitle.SetResourceReference(TextBlock.ForegroundProperty, newer ? "GlassPresentationAccent" : "GlassPresentationText");
                 _resultMeta.Text = $"上游最新 v{upstream.Version}{date} · 当前使用 v{selected.Version}";
                 _newer.Visibility = Shown(newer);
@@ -204,7 +204,7 @@ public sealed partial class GlassPresentationSession
                 _unavailable.Visibility = Shown(upstream.Unavailable is not null);
                 _install.Visibility = Shown(upstream.Package is not null);
                 _install.IsEnabled = canChange;
-                _install.ToolTip = canChange ? null : "请先退出房间";
+                _install.ToolTip = canChange ? null : LauncherText.Get("请先退出房间");
             }
             _checkedAt.Text = page.CheckedAt is { } at ? "上次检查 · " + at.ToString("HH:mm") : "";
             _checkedAt.Visibility = Shown(page.CheckedAt is not null && !checking);

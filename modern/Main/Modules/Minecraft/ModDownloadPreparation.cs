@@ -214,7 +214,7 @@ internal static partial class ModDownloadInstaller
             if (state == ModBase.LoadState.Loading && previous == ModBase.LoadState.Waiting) {
                 ModLoader.LoaderTaskbarAdd(loader);
                 refresh();
-                ModMain.Hint(count == 1 ? "开始下载 Mod：" + fileName : $"开始下载 {count} 个 Mod 文件。");
+                ModMain.Hint(count == 1 ? LauncherText.Format("开始下载 Mod：{0}", fileName) : LauncherText.Format("开始下载 {0} 个 Mod 文件。", count));
             } else if (state == current.State) {
                 ModDownloadLib.LoaderStateChangedHintOnly(current);
             }

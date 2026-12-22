@@ -156,7 +156,7 @@ internal static class GlassSkinSites
 
     internal static async Task<ModLaunch.McLoginResult> LoginForLaunch(SkinSiteCharacter requested, Func<bool> canceled, HttpClient? transport = null) {
         var character = CurrentForLaunch();
-        if (character is null || !SameCharacter(character, requested)) throw new SkinSiteException("外置登录角色已改变，请重新启动。");
+        if (character is null || !SameCharacter(character, requested)) throw new SkinSiteException(LauncherText.Get("外置登录角色已改变，请重新启动。"));
         if (canceled()) throw new OperationCanceledException();
         string previousAccess = character.Account.AccessToken, previousClient = character.Account.ClientToken;
         await Select(character.Site, character.Account, character.Profile, transport).ConfigureAwait(false);
@@ -167,7 +167,7 @@ internal static class GlassSkinSites
 
     internal static async Task UseCharacter(SkinSiteCharacter requested, Dispatcher dispatcher, Func<bool> canceled, HttpClient? transport) {
         RequireSecureUri(requested.Site.Server);
-        var character = Find(Load(), Identity(requested)) ?? throw new SkinSiteException("找不到该站点的角色，请重新登录。");
+        var character = Find(Load(), Identity(requested)) ?? throw new SkinSiteException(LauncherText.Get("找不到该站点的角色，请重新登录。"));
         string previousAccess = character.Account.AccessToken, previousClient = character.Account.ClientToken;
         await Select(character.Site, character.Account, character.Profile, transport).ConfigureAwait(false);
         // Launch admission also takes place on this dispatcher. Publish both parts of the selection before it can run again.
@@ -182,9 +182,9 @@ internal static class GlassSkinSites
             if (canceled()) throw new OperationCanceledException();
             var sites = Load();
             var saved = activate ? Find(sites, Identity(character)) : Current(sites);
-            if (saved is null || !SameCharacter(saved, character)) throw new SkinSiteException("外置登录角色已改变，请重试。");
+            if (saved is null || !SameCharacter(saved, character)) throw new SkinSiteException(LauncherText.Get("外置登录角色已改变，请重试。"));
             if (saved.Account.AccessToken != previousAccess || saved.Account.ClientToken != previousClient || saved.Account.Password != character.Account.Password)
-                throw new SkinSiteException("外置登录会话已更新，请重试。");
+                throw new SkinSiteException(LauncherText.Get("外置登录会话已更新，请重试。"));
             if (saved.Account.AccessToken != character.Account.AccessToken || saved.Account.ClientToken != character.Account.ClientToken || saved.Account.SelectedId != character.Account.SelectedId) {
                 saved.Account.AccessToken = character.Account.AccessToken;
                 saved.Account.ClientToken = character.Account.ClientToken;
@@ -203,13 +203,13 @@ internal static class GlassSkinSites
 
     private static Uri RequireSecureUri(string address) {
         if (AuthlibEndpoint.TryParse(address, out Uri uri) && uri.Scheme == Uri.UriSchemeHttps) return uri;
-        throw new SkinSiteException("外置登录需要有效的 HTTPS 验证地址。");
+        throw new SkinSiteException(LauncherText.Get("外置登录需要有效的 HTTPS 验证地址。"));
     }
 
     private static Uri EnteredEndpoint(string input)
     {
         string address = input.Trim();
-        if (address.Length == 0) throw new SkinSiteException("请填写 Yggdrasil 地址。");
+        if (address.Length == 0) throw new SkinSiteException(LauncherText.Get("请填写 Yggdrasil 地址。"));
         return RequireSecureUri(address.Contains("://", StringComparison.Ordinal) ? address : "https://" + address);
     }
 
@@ -225,20 +225,20 @@ internal static class GlassSkinSites
                 string? location = (int)response.StatusCode is >= 300 and < 400 ? response.Headers.Location?.OriginalString :
                     response.Headers.TryGetValues("X-Authlib-Injector-API-Location", out var locations) ? locations.FirstOrDefault() : null;
                 if (!string.IsNullOrWhiteSpace(location)) {
-                    if (!Uri.TryCreate(uri, location, out Uri? next)) throw new SkinSiteException("验证服务器返回的跳转地址无效。");
+                    if (!Uri.TryCreate(uri, location, out Uri? next)) throw new SkinSiteException(LauncherText.Get("验证服务器返回的跳转地址无效。"));
                     next = RequireSecureUri(next.AbsoluteUri);
                     if (next != uri) { uri = next; continue; }
                 }
                 response.EnsureSuccessStatusCode();
                 JObject root = JObject.Parse(Encoding.UTF8.GetString(await ReadBounded(response.Content, MaxProfileBytes, deadline.Token).ConfigureAwait(false)));
-                if (root["meta"] is not JObject meta) throw new SkinSiteException("这个地址不是 Yggdrasil 验证服务器。");
+                if (root["meta"] is not JObject meta) throw new SkinSiteException(LauncherText.Get("这个地址不是 Yggdrasil 验证服务器。"));
                 return (uri.AbsoluteUri.TrimEnd('/'), meta["serverName"]?.ToString() ?? "", meta["links"]?["register"]?.ToString() ?? "");
             }
-            throw new SkinSiteException("验证服务器跳转次数过多。");
+            throw new SkinSiteException(LauncherText.Get("验证服务器跳转次数过多。"));
         }
         catch (SkinSiteException) { throw; }
-        catch (JsonException error) { throw new SkinSiteException("这个地址不是 Yggdrasil 验证服务器。", error); }
-        catch (Exception error) { throw new SkinSiteException("无法连接到验证服务器：" + error.Message, error); }
+        catch (JsonException error) { throw new SkinSiteException(LauncherText.Get("这个地址不是 Yggdrasil 验证服务器。"), error); }
+        catch (Exception error) { throw new SkinSiteException(LauncherText.Format("无法连接到验证服务器：{0}", error.Message), error); }
     }
 
     internal static bool ConfirmCrossOriginDestination(Uri original, Uri destination)
@@ -287,8 +287,8 @@ internal static class GlassSkinSites
                 .Select(profile => new SkinSiteProfile { Id = profile["id"]?.ToString() ?? "", Name = profile["name"]?.ToString() ?? "" })
                 .Where(profile => profile.Id.Length > 0).ToList()
         };
-        if (account.AccessToken.Length == 0 || account.ClientToken.Length == 0) throw new SkinSiteException("验证服务器未返回完整的登录会话。");
-        if (account.Profiles.Count == 0) throw new SkinSiteException("这个账号还没有角色，请先在网站上创建角色。");
+        if (account.AccessToken.Length == 0 || account.ClientToken.Length == 0) throw new SkinSiteException(LauncherText.Get("验证服务器未返回完整的登录会话。"));
+        if (account.Profiles.Count == 0) throw new SkinSiteException(LauncherText.Get("这个账号还没有角色，请先在网站上创建角色。"));
         return account;
     }
 
@@ -319,7 +319,7 @@ internal static class GlassSkinSites
         };
         JObject response = await Post(server, "refresh", request, transport).ConfigureAwait(false);
         string? selected = response["selectedProfile"]?["id"]?.ToString();
-        if (!string.IsNullOrEmpty(selected) && selected != profile.Id) throw new SkinSiteException("验证服务器没有绑定所选角色。");
+        if (!string.IsNullOrEmpty(selected) && selected != profile.Id) throw new SkinSiteException(LauncherText.Get("验证服务器没有绑定所选角色。"));
         account.AccessToken = response["accessToken"]?.ToString() ?? account.AccessToken;
         account.ClientToken = response["clientToken"]?.ToString() ?? account.ClientToken;
         account.SelectedId = profile.Id;
@@ -349,21 +349,21 @@ internal static class GlassSkinSites
                 Content = new StringContent(body.ToString(Formatting.None), Encoding.UTF8, "application/json")
             };
             using HttpResponseMessage response = await (transport ?? Http).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false);
-            if ((int)response.StatusCode is >= 300 and < 400) throw new SkinSiteException("验证服务器重定向了登录请求，请填写最终的 HTTPS API 地址。");
+            if ((int)response.StatusCode is >= 300 and < 400) throw new SkinSiteException(LauncherText.Get("验证服务器重定向了登录请求，请填写最终的 HTTPS API 地址。"));
             string text = Encoding.UTF8.GetString(await ReadBounded(response.Content, 4 * MaxProfileBytes, deadline.Token).ConfigureAwait(false));
             JObject? json = null;
             try { json = JObject.Parse(text); } catch (JsonException) { }
             if (!response.IsSuccessStatusCode || json is null)
             {
-                string message = json?["errorMessage"]?.ToString() ?? json?["error"]?.ToString() ?? $"验证服务器返回了错误（{(int)response.StatusCode}）";
+                string message = json?["errorMessage"]?.ToString() ?? json?["error"]?.ToString() ?? LauncherText.Format("验证服务器返回了错误（{0}）", (int)response.StatusCode);
                 if (message.Contains("Invalid credentials", StringComparison.OrdinalIgnoreCase) || message.Contains("Incorrect username or password", StringComparison.OrdinalIgnoreCase))
-                    message = "账号或密码错误。";
+                    message = LauncherText.Get("账号或密码错误。");
                 throw new SkinSiteException(message);
             }
             return json;
         }
         catch (SkinSiteException) { throw; }
-        catch (Exception error) { throw new SkinSiteException("无法连接到验证服务器：" + error.Message, error); }
+        catch (Exception error) { throw new SkinSiteException(LauncherText.Format("无法连接到验证服务器：{0}", error.Message), error); }
     }
 
     // ---------- Heads ----------
@@ -427,7 +427,7 @@ internal static class GlassSkinSites
 
     private static async Task<byte[]> ReadBounded(HttpContent content, int maximum, CancellationToken cancellationToken)
     {
-        if (content.Headers.ContentLength > maximum) throw new SkinSiteException("验证服务器返回的数据太大。");
+        if (content.Headers.ContentLength > maximum) throw new SkinSiteException(LauncherText.Get("验证服务器返回的数据太大。"));
         using Stream input = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
         using var output = new MemoryStream();
         byte[] buffer = new byte[8192];
@@ -435,7 +435,7 @@ internal static class GlassSkinSites
         {
             int count = await input.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
             if (count == 0) return output.ToArray();
-            if (output.Length + count > maximum) throw new SkinSiteException("验证服务器返回的数据太大。");
+            if (output.Length + count > maximum) throw new SkinSiteException(LauncherText.Get("验证服务器返回的数据太大。"));
             output.Write(buffer, 0, count);
         }
     }

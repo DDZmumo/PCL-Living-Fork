@@ -40,7 +40,7 @@ namespace PCL
             BtnFavorite.Visibility = ResourceFavorites.CanFavorite(FavoriteProject) ? Visibility.Visible : Visibility.Collapsed;
             bool saved = ResourceFavorites.IsFavorite(FavoriteProject);
             BtnFavorite.Logo = saved ? ModBase.Logo.IconButtonLikeFill : ModBase.Logo.IconButtonLikeLine;
-            BtnFavorite.ToolTip = saved ? "取消收藏此项目" : "收藏此项目";
+            BtnFavorite.ToolTip = saved ? LauncherText.Get("取消收藏此项目") : LauncherText.Get("收藏此项目");
             BtnFavorite.IsEnabled = !ResourceFavorites.IsBusy(FavoriteProject);
         }
         // Let MyIconButton receive its native mouse event, but prevent the parent

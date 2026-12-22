@@ -266,7 +266,7 @@ internal sealed partial class MinecraftLaunchLogWindow
         var title = new TextBlock { FontSize = 15, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
             Margin = new Thickness(10, 0, 0, 0) };
         title.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationText");
-        title.Inlines.Add(new System.Windows.Documents.Run("游戏日志") { FontWeight = FontWeights.SemiBold });
+        title.Inlines.Add(new System.Windows.Documents.Run(LauncherText.Get("游戏日志")) { FontWeight = FontWeights.SemiBold });
         var instance = new System.Windows.Documents.Run("   " + _instance) { FontSize = 13 };
         instance.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "GlassPresentationSecondary");
         title.Inlines.Add(instance);
@@ -322,11 +322,11 @@ internal sealed partial class MinecraftLaunchLogWindow
         _exportButton = export;
         _setExportText = text => caption.Text = text;
 
-        Button copy = ActionButton(root, CopyGlyph, "复制", "复制全部保留的日志，包含已筛掉的内容。按 Ctrl+C 复制选中文字。", out _copyText);
+        Button copy = ActionButton(root, CopyGlyph, LauncherText.Get("复制"), "复制全部保留的日志，包含已筛掉的内容。按 Ctrl+C 复制选中文字。", out _copyText);
         copy.Click += (_, _) => CopyLines();
-        Button launcher = ActionButton(root, LauncherGlyph, "显示启动器", "将启动器窗口调至前台", out _);
+        Button launcher = ActionButton(root, LauncherGlyph, LauncherText.Get("显示启动器"), LauncherText.Get("将启动器窗口调至前台"), out _);
         launcher.Click += (_, _) => BringLauncherToFront();
-        _stopButton = ActionButton(root, StopGlyph, "结束游戏", "强制结束正在运行的游戏，未保存的进度会丢失", out _stopText);
+        _stopButton = ActionButton(root, StopGlyph, LauncherText.Get("结束游戏"), "强制结束正在运行的游戏，未保存的进度会丢失", out _stopText);
         _stopButton.Margin = new Thickness(0);
         _stopButton.Click += (_, _) => StopGame();
         var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Children = { export, copy, launcher, _stopButton } };
@@ -557,7 +557,7 @@ internal sealed partial class MinecraftLaunchLogWindow
     private partial void ShowStopArmed(bool armed)
     {
         if (_stopButton is null || _stopText is null) return;
-        _stopText.Text = armed ? "再按一次结束" : "结束游戏";
+        _stopText.Text = armed ? LauncherText.Get("再按一次结束") : LauncherText.Get("结束游戏");
         if (armed) {
             _stopButton.SetResourceReference(BackgroundProperty, "GlassPresentationDanger");
             _stopButton.SetResourceReference(ForegroundProperty, "GlassPresentationOnDanger");
@@ -583,6 +583,6 @@ internal sealed partial class MinecraftLaunchLogWindow
 
     private partial void ShowCopied(bool copied)
     {
-        if (_copyText is not null) _copyText.Text = copied ? "已复制" : "复制";
+        if (_copyText is not null) _copyText.Text = copied ? LauncherText.Get("已复制") : LauncherText.Get("复制");
     }
 }

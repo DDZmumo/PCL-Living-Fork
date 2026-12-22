@@ -18,12 +18,17 @@ public sealed partial class LegacyLaunchLeft<TInstance, TAnimation> where TInsta
                 bool found = false;
                 foreach (LegacyLaunchItemPort item in host.RealLaunch().Items()) {
                     if (item.State() == LegacyLaunchPanelState.Loading || item.State() == LegacyLaunchPanelState.Waiting) {
-                        view.Stage().Text = item.Name(); launched = item.Name() == "等待游戏窗口出现" || item.Name() == "结束处理"; found = true; break;
+                        string stage = item.Name();
+                        view.Stage().Text = PCLCS.LauncherText.Get(stage);
+                        launched = stage is "等待游戏窗口出现" or "结束处理";
+                        found = true;
+                        break;
                     }
                 }
-                if (!found) view.Stage().Text = "已完成";
+                if (!found) view.Stage().Text = PCLCS.LauncherText.Get("已完成");
             } catch (Exception error) { Logger.Warn(error, "获取是否启动完成失败，可能是由于启动状态改变导致集合已修改"); return; }
-            view.Title().Text = launched || host.RealLaunch().State() == LegacyLaunchPanelState.Finished ? "已启动游戏" : host.ExportScript() ? "正在导出启动脚本" : "正在启动游戏";
+            view.Title().Text = PCLCS.LauncherText.Get(launched || host.RealLaunch().State() == LegacyLaunchPanelState.Finished
+                ? "已启动游戏" : host.ExportScript() ? "正在导出启动脚本" : "正在启动游戏");
             if (animation.IsRunning("Launch State Page")) launched = false;
             double actual = host.RealLaunch().Progress();
             if (actual >= showProgress) showProgress += (actual - showProgress) * 0.1 + 0.0025;

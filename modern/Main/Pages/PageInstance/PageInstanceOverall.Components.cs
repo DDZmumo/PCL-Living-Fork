@@ -189,7 +189,7 @@ namespace PCL
             PanComponentsLoad.Visibility = loading || failed ? Visibility.Visible : Visibility.Collapsed;
             LoadComponents.IsActive = loading && IsLoaded;
             LoadComponents.Visibility = loading ? Visibility.Visible : Visibility.Collapsed;
-            LabComponentsLoad.Text = failed ? "读取已安装组件失败。" : "正在读取已安装组件";
+            LabComponentsLoad.Text = failed ? LauncherText.Get("读取已安装组件失败。") : LauncherText.Get("正在读取已安装组件");
             BtnComponentsRetry.Visibility = failed ? Visibility.Visible : Visibility.Collapsed;
         }
 

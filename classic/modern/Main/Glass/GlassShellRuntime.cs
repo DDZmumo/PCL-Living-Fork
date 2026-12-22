@@ -150,7 +150,7 @@ internal sealed class GlassShellRuntime : IDisposable {
             InstanceIcon = _instanceIcon,
             CanLaunch = canLaunch,
             IsLaunching = launching,
-            LaunchText = waitingForRole ? "请先选择角色" : loadingInstances ? "正在加载" : downloadRequired ? "下载游戏" : "启动游戏",
+            LaunchText = waitingForRole ? LauncherText.Get("请先选择角色") : loadingInstances ? LauncherText.Get("正在加载") : downloadRequired ? LauncherText.Get("下载游戏") : LauncherText.Get("启动游戏"),
             LaunchStatus = launchStatus,
             LaunchProgress = progress,
             DependencyCheckEnabled = Settings.Get<bool>("LaunchModDependencyCheck"),
@@ -371,7 +371,7 @@ internal sealed class GlassShellRuntime : IDisposable {
 
     private void OpenInstanceSettings(McInstance instance) {
         if (ModMinecraft.McInstanceLock.BlocksNavigation(instance)) {
-            ModMain.Hint("该版本正在被修改，暂时无法进入版本设置！", ModMain.HintType.Red);
+            ModMain.Hint(LauncherText.Get("该版本正在被修改，暂时无法进入版本设置！"), ModMain.HintType.Red);
             return;
         }
         if (!instance.IsLoaded) {
@@ -398,7 +398,7 @@ internal sealed class GlassShellRuntime : IDisposable {
             LauncherApplicationServices.IsLaunchActive() || LauncherApplicationServices.Launch.ReadSnapshot().HasRunningGame) return;
         if (!SamePath(instance.PathVersion, world.VersionPath) || !SamePath(instance.PathIndie, world.GameFolder)) {
             InvalidateRecent();
-            ModMain.Hint("此版本的游戏目录已经变化，请从存档管理页重新选择存档。", ModMain.HintType.Red);
+            ModMain.Hint(LauncherText.Get("此版本的游戏目录已经变化，请从存档管理页重新选择存档。"), ModMain.HintType.Red);
         } else {
             QuickPlayWorlds.Start(instance, world.Identifier!);
         }

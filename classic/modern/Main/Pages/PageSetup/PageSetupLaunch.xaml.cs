@@ -202,12 +202,12 @@ namespace PCL
                 string version = entry.Version is { } detected ? $"Java {detected}" : "Java（待检测）";
                 string title = string.Join(" · ", new[] { version, entry.Distribution, entry.Architecture, entry.VirtualMachine }
                     .Where(value => !string.IsNullOrWhiteSpace(value)));
-                var open = new MyIconButton { Logo = ModBase.Logo.IconButtonOpen, ToolTip = "打开 Java 所在文件夹", Width = 26, Height = 26 };
+                var open = new MyIconButton { Logo = ModBase.Logo.IconButtonOpen, ToolTip = LauncherText.Get("打开 Java 所在文件夹"), Width = 26, Height = 26 };
                 open.Click += (_, _) => ModBase.OpenExplorer(entry.Folder);
                 List<MyIconButton> actions = [open];
                 if (JavaRuntimeDownloads.IsManaged(entry))
                 {
-                    var uninstall = new MyIconButton { Logo = ModBase.Logo.IconButtonDelete, ToolTip = "卸载此 Java", Width = 26, Height = 26 };
+                    var uninstall = new MyIconButton { Logo = ModBase.Logo.IconButtonDelete, ToolTip = LauncherText.Get("卸载此 Java"), Width = 26, Height = 26 };
                     uninstall.Click += (_, _) => JavaRuntimeDownloads.StartUninstall(entry);
                     actions.Add(uninstall);
                 }
@@ -222,7 +222,7 @@ namespace PCL
                     Tag = entry,
                     Buttons = actions,
                 };
-                row.Click += (_, _) => ModMain.MyMsgBox($"{title}\n\n{entry.JavaExePath}", "Java 详情");
+                row.Click += (_, _) => ModMain.MyMsgBox($"{title}\n\n{entry.JavaExePath}", LauncherText.Get("Java 详情"));
                 PanJavaRows.Children.Add(row);
             }
             FilterJavaManagement(searching);
@@ -244,8 +244,8 @@ namespace PCL
                 row.Visibility = matches ? Visibility.Visible : Visibility.Collapsed;
                 hasMatch |= matches;
             }
-            LabJavaManagementStatus.Text = searching ? "正在搜索 Java…" :
-                PanJavaRows.Children.Count == 0 ? "尚未找到 Java，可以刷新搜索或手动导入。" : "没有符合筛选条件的 Java。";
+            LabJavaManagementStatus.Text = searching ? LauncherText.Get("正在搜索 Java…") :
+                PanJavaRows.Children.Count == 0 ? LauncherText.Get("尚未找到 Java，可以刷新搜索或手动导入。") : LauncherText.Get("没有符合筛选条件的 Java。");
             LabJavaManagementStatus.Visibility = searching || !hasMatch ? Visibility.Visible : Visibility.Collapsed;
             RaiseJavaViewsChanged();
         }
@@ -257,7 +257,7 @@ namespace PCL
         {
             if (ComboJavaDownloadDistribution.Items.Count == 0)
             {
-                ComboJavaDownloadDistribution.Items.Add(new MyComboBoxItem { Content = "全部" });
+                ComboJavaDownloadDistribution.Items.Add(new MyComboBoxItem { Content = LauncherText.Get("全部") });
                 foreach (var distribution in JavaRuntimeCatalog.Distributions)
                     ComboJavaDownloadDistribution.Items.Add(new MyComboBoxItem { Content = distribution.Value, Tag = distribution.Key });
                 ComboJavaDownloadDistribution.SelectedIndex = 0;
@@ -278,7 +278,7 @@ namespace PCL
                 }
             }
             BtnSearchJavaDownload.IsEnabled = ComboJavaDownloadArchitecture.SelectedIndex >= 0;
-            LabJavaDownloadStatus.Text = BtnSearchJavaDownload.IsEnabled ? JavaDownloadSearchPrompt : "当前系统架构暂无 Java 下载选项。";
+            LabJavaDownloadStatus.Text = BtnSearchJavaDownload.IsEnabled ? JavaDownloadSearchPrompt : LauncherText.Get("当前系统架构暂无 Java 下载选项。");
             PanJavaDownload.Visibility = Visibility.Visible;
             RaiseJavaViewsChanged();
         }
@@ -341,7 +341,7 @@ namespace PCL
                 if (!ReferenceEquals(_javaDownloadSearch, request)) return;
                 foreach (var package in packages)
                     PanJavaDownloadResults.Children.Add(CreateJavaDownloadRow(package));
-                LabJavaDownloadStatus.Text = packages.Count == 0 ? "没有符合条件的 Java 安装包。" : $"找到 {packages.Count} 个安装包。";
+                LabJavaDownloadStatus.Text = packages.Count == 0 ? LauncherText.Get("没有符合条件的 Java 安装包。") : $"找到 {packages.Count} 个安装包。";
                 if (ReferenceEquals(ModMain.FrmSetupLaunch, this)) ModMain.FrmMain?.RefreshGlassShell();
             }
             catch (OperationCanceledException) when (request.IsCancellationRequested) { }
@@ -371,7 +371,7 @@ namespace PCL
             string title = $"{distribution} · Java {package.Version}";
             string size = package.Size > 0 ? StringUtils.FormatByteSize(package.Size) : "大小未知";
             string details = $"{package.PackageType.ToUpperInvariant()} · {package.Architecture} · {size}";
-            var download = new MyIconButton { Logo = ModBase.Logo.IconButtonSave, ToolTip = "下载此 Java", Width = 26, Height = 26 };
+            var download = new MyIconButton { Logo = ModBase.Logo.IconButtonSave, ToolTip = LauncherText.Get("下载此 Java"), Width = 26, Height = 26 };
             var row = new MyListItem
             {
                 Title = title,
@@ -388,7 +388,7 @@ namespace PCL
                 if (row.Parent == PanJavaDownloadResults && PanJavaDownload.Visibility == Visibility.Visible)
                     JavaRuntimeDownloads.StartInstall(package);
             };
-            row.Click += (_, _) => ModMain.MyMsgBox($"{title}\n{details}\n\n{package.FileName}", "Java 下载详情");
+            row.Click += (_, _) => ModMain.MyMsgBox($"{title}\n{details}\n\n{package.FileName}", LauncherText.Get("Java 下载详情"));
             return row;
         }
 

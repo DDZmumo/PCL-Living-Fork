@@ -1,4 +1,5 @@
 using System;
+using PCLCS;
 using System.Net.Http;
 using System.Threading;
 using System.Windows;
@@ -75,8 +76,8 @@ public sealed class LegacyDeviceLoginDialog<TConverter> {
     }
     private void Init() {
         userCode = (string)data["user_code"]!; deviceCode = (string)data["device_code"]!; website = (string)data["verification_uri"]!;
-        host.SetTitle("登录 Minecraft");
-        host.SetCaption($"登录网页将自动开启，请在网页中输入 {userCode}（已自动复制）。\r\n\r\n如果网络环境不佳，网页可能一直加载不出来，届时请使用加速器或 VPN 改善网络环境。\r\n你也可以用其他设备打开 {website} 并输入上述代码。");
+        host.SetTitle(LauncherText.Get("登录 Minecraft"));
+        host.SetCaption(LauncherText.Format("登录网页将自动开启，请在网页中输入 {0}（已自动复制）。\r\n\r\n如果网络环境不佳，网页可能一直加载不出来，届时请使用加速器或 VPN 改善网络环境。\r\n你也可以用其他设备打开 {1} 并输入上述代码。", userCode, website));
         host.SetWebEvent(website); host.SetCopyEvent(userCode); host.RunInNewThread(WorkThread, "MyMsgLogin");
     }
     private void WorkThread() {
@@ -89,7 +90,7 @@ public sealed class LegacyDeviceLoginDialog<TConverter> {
                 string result = host.Request("https://login.microsoftonline.com/consumers/oauth2/v2.0/token", HttpMethod.Post,
                     "grant_type=urn:ietf:params:oauth:grant-type:device_code&client_id=" + host.OAuthClientId() + "&device_code=" + deviceCode + "&scope=XboxLive.signin%20offline_access",
                     "application/x-www-form-urlencoded", checked(5000 + failures * 5000), false, true);
-                JObject json = (JObject)result.DeserializeJson()!; host.LaunchLog($"令牌过期时间：{json["expires_in"]} 秒"); host.Hint("网页登录成功！", LegacyLoginHint.Green);
+                JObject json = (JObject)result.DeserializeJson()!; host.LaunchLog($"令牌过期时间：{json["expires_in"]} 秒"); host.Hint(LauncherText.Get("网页登录成功！"), LegacyLoginHint.Green);
                 Finished(new[] { json["access_token"]!.ToString(), json["refresh_token"]!.ToString() }); return;
             } catch (Exception error) {
                 if (error is HttpRequestCodeException request) {

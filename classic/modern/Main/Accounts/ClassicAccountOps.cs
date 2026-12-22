@@ -39,8 +39,8 @@ internal static class ClassicAccountOps
         ImageSource? avatar = string.IsNullOrWhiteSpace(name) ? null : LaunchPageRuntime.Avatar(kind, skinRequest);
         string siteName = siteCharacter?.Site.Name ?? "";
         string method = siteMode
-            ? (siteName.Length > 0 ? siteName + " · 外置登录" : "外置登录账号")
-            : microsoft ? (microsoftSignedIn ? "正版账号 · Microsoft" : "正版账号 · 未登录") : "离线账号";
+            ? (siteName.Length > 0 ? siteName + " · " + LauncherText.Get("外置登录") : LauncherText.Get("外置登录账号"))
+            : microsoft ? (microsoftSignedIn ? LauncherText.Get("正版账号 · Microsoft") : LauncherText.Get("正版账号 · 未登录")) : LauncherText.Get("离线账号");
         string shownName = string.IsNullOrWhiteSpace(name) ? "未登录" : name;
         string key = siteCharacter?.Key ?? string.Join("|", kind, shownName, method, skinRequest.Server, skinRequest.Id);
         return new AccountIdentity(shownName, avatar, method, !string.IsNullOrWhiteSpace(name), key, microsoft, siteCharacter, name);
@@ -259,7 +259,7 @@ internal static class ClassicAccountOps
             PageLaunchLeft.SkinAuth.Start(IsForceRestart: true);
             return true;
         }
-        catch (SkinSiteException failure) { ModMain.Hint("切换外置登录角色失败：" + failure.Message, ModMain.HintType.Red); }
+        catch (SkinSiteException failure) { ModMain.Hint(LauncherText.Format("切换外置登录角色失败：{0}", failure.Message), ModMain.HintType.Red); }
         catch (Exception failure) { Logger.Error(failure, "切换外置登录角色失败", LogBehavior.Toast); }
         return false;
     }

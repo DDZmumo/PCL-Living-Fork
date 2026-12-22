@@ -61,13 +61,13 @@ internal sealed class TerracottaLobbyPage : MyPageRight
     {
         bool lobby = Controller.Section == TerracottaLobbyController.LobbySection.Lobby;
         return [
-            new() { Label = "创建房间", IconData = "M11,2 H13 V11 H22 V13 H13 V22 H11 V13 H2 V11 H11 Z", IsEnabled = Controller.CanChooseFlow,
+            new() { Label = LauncherText.Get("创建房间"), IconData = "M11,2 H13 V11 H22 V13 H13 V22 H11 V13 H2 V11 H11 Z", IsEnabled = Controller.CanChooseFlow,
                 IsSelected = lobby && Controller.Flow == TerracottaLobbyController.LobbyFlow.Create,
                 Invoked = () => Controller.ChooseFlow(TerracottaLobbyController.LobbyFlow.Create) },
-            new() { Label = "加入房间", IconData = ModBase.Logo.IconButtonOpen, IsEnabled = Controller.CanChooseFlow,
+            new() { Label = LauncherText.Get("加入房间"), IconData = ModBase.Logo.IconButtonOpen, IsEnabled = Controller.CanChooseFlow,
                 IsSelected = lobby && Controller.Flow == TerracottaLobbyController.LobbyFlow.Join,
                 Invoked = () => Controller.ChooseFlow(TerracottaLobbyController.LobbyFlow.Join) },
-            new() { Label = "组件更新", IconData = ModBase.Logo.IconButtonRefresh, IsEnabled = true, IsSelected = !lobby,
+            new() { Label = LauncherText.Get("组件更新"), IconData = ModBase.Logo.IconButtonRefresh, IsEnabled = true, IsSelected = !lobby,
                 Invoked = () => Controller.ShowSection(TerracottaLobbyController.LobbySection.Updates) }
         ];
     }

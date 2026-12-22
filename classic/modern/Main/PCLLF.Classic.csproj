@@ -440,6 +440,9 @@
     <Compile Include="Pages/PageSetup/ClassicJavaViews.cs" />
     <Compile Include="Pages/PageSetup/PageSetupJava.cs" />
     <Compile Include="../../../modern/Main/Application/LauncherExperiments.cs" Link="Application/LauncherExperiments.cs" />
+    <Compile Include="../../../modern/Main/Application/LauncherLanguage.cs" Link="Application/LauncherLanguage.cs" />
+    <Compile Include="Pages/PageSetup/PageSetupLanguage.xaml.cs" />
+    <Page Include="Pages/PageSetup/PageSetupLanguage.xaml" />
     <Compile Include="Pages/PageSetup/PageSetupExperiments.xaml.cs" />
     <Compile Include="Pages/PageSetup/PageSetupSystem.xaml.cs" />
     <Compile Include="Pages/PageSetup/PageSetupSystem.BackupStorage.cs" />

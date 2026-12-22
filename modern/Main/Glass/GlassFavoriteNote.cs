@@ -34,7 +34,7 @@ internal sealed class GlassFavoriteNote : Panel
         Cursor = Cursors.Hand;
         _plate.SetResourceReference(Border.BackgroundProperty, "GlassPresentationSelected");
         _icon.SetResourceReference(Shape.StrokeProperty, "GlassPresentationAccent");
-        _summary = Label("备注", "GlassPresentationSecondary", TextWrapping.NoWrap);
+        _summary = Label(LauncherText.Get("备注"), "GlassPresentationSecondary", TextWrapping.NoWrap);
         _body = Label(ResourceNotes.Quote(note), "GlassPresentationText", TextWrapping.Wrap);
         Children.Add(_plate);
         Children.Add(_icon);
@@ -60,7 +60,7 @@ internal sealed class GlassFavoriteNote : Panel
         _motion.Retarget(expanded ? 1 : 0);
     }
 
-    private void SetToolTip() => ToolTip = IsExpanded ? "点击收起备注" : "点击展开备注";
+    private void SetToolTip() => ToolTip = IsExpanded ? LauncherText.Get("点击收起备注") : LauncherText.Get("点击展开备注");
 
     private void ApplyProgress(double value)
     {

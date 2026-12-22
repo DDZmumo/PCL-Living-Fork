@@ -530,8 +530,8 @@ internal sealed partial class GlassShellIntegration : IDisposable {
                 bool ready = selectionReady && workspaceReady;
                 View.SplashProgress = WindowMotion.LoadingProgress(foldersReady, selectionReady, workspaceReady);
                 View.SplashStageText = !selectionReady
-                    ? foldersReady ? "正在读取本地游戏实例" : "正在查找游戏文件夹"
-                    : GlassStartupPreload.CheckingForUpdate ? "正在检查启动器更新" : "正在进入主界面";
+                    ? foldersReady ? LauncherText.Get("正在读取本地游戏实例") : LauncherText.Get("正在查找游戏文件夹")
+                    : GlassStartupPreload.CheckingForUpdate ? LauncherText.Get("正在检查启动器更新") : LauncherText.Get("正在进入主界面");
                 if (ready) View.CompleteSplash();
                 if (View.IsSplashLoading) GlassStartupPreload.Step();
             }
@@ -883,7 +883,7 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         return null;
     }
     private async void ChooseWallpaper() {
-        var picker = new OpenFileDialog { Title = "选择启动器壁纸", Filter = "图片或视频|*.png;*.jpg;*.jpeg;*.bmp;*.webp;*.mp4;*.webm;*.wmv;*.mov;*.m4v;*.avi;*.mkv|图片|*.png;*.jpg;*.jpeg;*.bmp;*.webp|视频|*.mp4;*.webm;*.wmv;*.mov;*.m4v;*.avi;*.mkv|所有文件|*.*", CheckFileExists = true };
+        var picker = new OpenFileDialog { Title = LauncherText.Get("选择启动器壁纸"), Filter = "图片或视频|*.png;*.jpg;*.jpeg;*.bmp;*.webp;*.mp4;*.webm;*.wmv;*.mov;*.m4v;*.avi;*.mkv|图片|*.png;*.jpg;*.jpeg;*.bmp;*.webp|视频|*.mp4;*.webm;*.wmv;*.mov;*.m4v;*.avi;*.mkv|所有文件|*.*", CheckFileExists = true };
         if (picker.ShowDialog(_owner) != true) return;
         int choice = ++_wallpaperChoice;
         string path = picker.FileName;

@@ -68,8 +68,8 @@ internal sealed class GlassInstanceJavaPage : GlassJavaRuntimePage
         }
         panel.Children.Add(tiles);
         _range = new TextBox { Style = Theme.Style("GlassPresentationTextBox") };
-        AutomationProperties.SetName(_range, "Java 版本区间");
-        _rangeEditor.Children.Add(Theme.Section("版本区间", "例如 [17, 22) 表示 Java 17 至 21。"));
+        AutomationProperties.SetName(_range, LauncherText.Get("Java 版本区间"));
+        _rangeEditor.Children.Add(Theme.Section(LauncherText.Get("版本区间"), "例如 [17, 22) 表示 Java 17 至 21。"));
         _rangeEditor.Children.Add(_range);
         panel.Children.Add(_rangeEditor);
         _range.TextChanged += (_, _) => { if (!_syncing && _active) _rangeDirty = true; };
@@ -80,13 +80,13 @@ internal sealed class GlassInstanceJavaPage : GlassJavaRuntimePage
         editors.ColumnDefinitions.Add(new ColumnDefinition());
         editors.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _picker = new ComboBox { Style = Theme.Style("GlassPresentationComboBox"), Margin = new Thickness(0, 0, 9, 0) };
-        AutomationProperties.SetName(_picker, "指定 Java");
+        AutomationProperties.SetName(_picker, LauncherText.Get("指定 Java"));
         _picker.SelectionChanged += (_, _) => SetForcedJava();
         editors.Children.Add(_picker);
         _search = Icon(ModBase.Logo.IconButtonRefresh, "搜索本机 Java", () => ModJava.ManuallySearchJava());
         Grid.SetColumn(_search, 1);
         editors.Children.Add(_search);
-        _chooser.Children.Add(Theme.Section("使用的 Java", ""));
+        _chooser.Children.Add(Theme.Section(LauncherText.Get("使用的 Java"), ""));
         _chooser.Children.Add(editors);
         var options = new WrapPanel { Margin = new Thickness(0, 7, 0, 0) };
         options.Children.Add(Command("导入已有 Java", ModJava.ManuallyImportJava));
@@ -109,7 +109,7 @@ internal sealed class GlassInstanceJavaPage : GlassJavaRuntimePage
         var actions = new Grid();
         actions.ColumnDefinitions.Add(new ColumnDefinition());
         actions.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var managementLabel = Theme.Section("本机 Java", "查看已安装的 Java，导入或下载新的发行版。");
+        var managementLabel = Theme.Section(LauncherText.Get("本机 Java"), "查看已安装的 Java，导入或下载新的发行版。");
         managementLabel.Margin = new Thickness();
         managementLabel.VerticalAlignment = VerticalAlignment.Center;
         actions.Children.Add(managementLabel);
@@ -291,10 +291,10 @@ internal sealed class GlassInstanceJavaPage : GlassJavaRuntimePage
             MmcJavaDiscovery.Start(instance, _worker);
         }
         if (_previewPending || _worker.Running && MmcJavaDiscovery.IsCurrentRequest(instance, _worker))
-            _preview.Text = "正在查找 Java……";
+            _preview.Text = LauncherText.Get("正在查找 Java……");
         else if (MmcJavaDiscovery.Preview(instance, _worker) is { } managed) _preview.Text = managed.Message;
         else if (_mode == 3) _preview.Text = _picker.SelectedItem is null ? "请选择要使用的 Java。" : "";
-        else if (_worker.Running || !MmcJavaDiscovery.IsCurrentRequest(instance, _worker)) _preview.Text = "正在查找 Java……";
+        else if (_worker.Running || !MmcJavaDiscovery.IsCurrentRequest(instance, _worker)) _preview.Text = LauncherText.Get("正在查找 Java……");
         else if (_worker.LastSucceeded && _worker.LastResult is { } selected) _preview.Text = $"将会使用：{selected}";
         else _preview.Text = _mode == 2 ? "在实例文件夹中未找到兼容的 Java。" : "未找到兼容的 Java。启动时将尝试获取兼容的运行时。";
         _preview.Visibility = _preview.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;

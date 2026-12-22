@@ -31,6 +31,7 @@ internal static class CoreBoundaryTests {
         Require(core.GetTypes().All(type => type.Namespace is null || !type.Namespace.StartsWith("PCLLF.Presentation", StringComparison.Ordinal)),
             "Presentation types leaked into Core.");
         string[] resources = [
+            "PCLCS.Localization.en-US.json",
             @"Launch\JavaWrapper.jar", @"Launch\LwjglUnsafeAgent.jar", @"Launch\ModKeybindPatch.jar",
             @"Launch\authlib-injector.jar",
             @"Resource\WikiEntries.txt", @"Minecraft\OptiFineHashes.json"

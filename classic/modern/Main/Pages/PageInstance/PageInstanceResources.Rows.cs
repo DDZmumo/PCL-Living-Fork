@@ -115,13 +115,13 @@ namespace PCL
 
             if (Kind == InstanceResourceKind.Saves)
             {
-                var map = previewButton = new MyIconButton { Logo = ClassicTools.MapGlyph, LogoScale = .9, ToolTip = "地图预览" };
+                var map = previewButton = new MyIconButton { Logo = ClassicTools.MapGlyph, LogoScale = .9, ToolTip = LauncherText.Get("地图预览") };
                 map.Click += (_, _) => page.PreviewSave(Row.ResourceEntry);
                 Buttons.Add(map);
             }
             if (Kind == InstanceResourceKind.Schematics)
             {
-                var preview = previewButton = new MyIconButton { Visibility = Visibility.Collapsed, Logo = LocalResourceUi.PlayLogo, ToolTip = "3D 投影预览" };
+                var preview = previewButton = new MyIconButton { Visibility = Visibility.Collapsed, Logo = LocalResourceUi.PlayLogo, ToolTip = LauncherText.Get("3D 投影预览") };
                 preview.Click += (_, _) => {
                     if (Row.ResourceEntry is { IsDirectory: false } entry && PageInstanceLeft.Instance is { } instance)
                         ClassicOverlay.ShowSchematic(ModMain.FrmMain, entry, token => LauncherSchematicApplication.PreviewAsync(instance, entry, token));
@@ -131,7 +131,7 @@ namespace PCL
             var Details = new MyIconButton()
             {
                 Logo = ModBase.Logo.IconButtonInfo,
-                ToolTip = Kind == InstanceResourceKind.Screenshots ? "预览截图" : "详情"
+                ToolTip = Kind == InstanceResourceKind.Screenshots ? LauncherText.Get("预览截图") : LauncherText.Get("详情")
             };
             Details.Click += (Sender, Args) => Actions.Details(Row.ResourceEntry);
             Buttons.Add(Details);
@@ -139,21 +139,21 @@ namespace PCL
             {
                 Logo = ModBase.Logo.IconButtonOpen,
                 LogoScale = 1.05d,
-                ToolTip = "打开文件位置"
+                ToolTip = LauncherText.Get("打开文件位置")
             };
             Open.Click += (Sender, Args) => Actions.Open(Row.ResourceEntry);
             Buttons.Add(Open);
             var Rename = new MyIconButton()
             {
                 Logo = ModBase.Logo.IconButtonEdit,
-                ToolTip = "重命名"
+                ToolTip = LauncherText.Get("重命名")
             };
             Rename.Click += (Sender, Args) => Actions.Rename(Row.ResourceEntry);
             Buttons.Add(Rename);
             var Delete = new MyIconButton()
             {
                 Logo = ModBase.Logo.IconButtonDelete,
-                ToolTip = "删除"
+                ToolTip = LauncherText.Get("删除")
             };
             Delete.Click += (Sender, Args) => Actions.Delete(Row.ResourceEntry);
             Buttons.Add(Delete);

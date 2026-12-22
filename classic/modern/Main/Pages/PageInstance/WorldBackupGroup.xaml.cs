@@ -117,7 +117,7 @@ namespace PCL
             this.BtnCreate.IsEnabled = Available;
             this.BtnCreate.ToolTip = Available ? "立即备份此存档；备份完成并校验后才会清理它的旧备份。" : "原存档已不存在，仍可恢复已有备份。";
             this.LabState.Text = Available ? "按备份时间从新到旧排列。" : "原存档已不存在，可从以下备份恢复。";
-            this.LabEmpty.Text = Available ? "暂无备份，可先备份此存档。" : "此存档当前没有可用备份。";
+            this.LabEmpty.Text = Available ? LauncherText.Get("暂无备份，可先备份此存档。") : "此存档当前没有可用备份。";
             this.LabEmpty.Visibility = Entries.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             this.CardBackups.Title = "备份（" + Entries.Count + "）";
             if (SameWorld && PreviousEntries.Count == Entries.Count && PreviousEntries.Zip(Entries, (Left, Right) => JToken.DeepEquals(Left, Right)).All(Same => Same))
@@ -205,23 +205,23 @@ namespace PCL
             {
                 Logo = ModBase.Logo.IconButtonRefresh,
                 LogoScale = 0.85d,
-                ToolTip = "恢复此世界"
+                ToolTip = LauncherText.Get("恢复此世界")
             };
             var Details = new MyIconButton()
             {
                 Logo = ModBase.Logo.IconButtonInfo,
-                ToolTip = "备份详情"
+                ToolTip = LauncherText.Get("备份详情")
             };
             var Open = new MyIconButton()
             {
                 Logo = ModBase.Logo.IconButtonOpen,
                 LogoScale = 1.05d,
-                ToolTip = "打开备份文件夹"
+                ToolTip = LauncherText.Get("打开备份文件夹")
             };
             var Delete = new MyIconButton()
             {
                 Logo = ModBase.Logo.IconButtonDelete,
-                ToolTip = "移除此备份"
+                ToolTip = LauncherText.Get("移除此备份")
             };
             Restore.Click += (Sender, Args) => WorldBackupsUi.Start(Owner, RestoreId: Point["id"].ToString());
             Details.Click += (Sender, Args) => ShowDetails(Point);
@@ -239,7 +239,7 @@ namespace PCL
         private void ShowDetails(JObject Point)
         {
             int FileCount = Point["fileCount"]?.ToObject<int>() ?? ((JObject)Point["files"]).Count;
-            ModMain.MyMsgBox("世界：" + Point["label"].ToString() + Constants.vbCrLf + "文件夹：" + Identifier + Constants.vbCrLf + "备份时间：" + Point["created"].ToObject<DateTime>().ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") + Constants.vbCrLf + "备份原因：" + Point["reason"].ToString() + Constants.vbCrLf + "存档大小：" + StringUtils.FormatByteSize(Point["bytes"].ToObject<long>()) + Constants.vbCrLf + "压缩大小：" + StringUtils.FormatByteSize(Point["archiveBytes"].ToObject<long>()) + Constants.vbCrLf + "文件数量：" + FileCount + Constants.vbCrLf + Constants.vbCrLf + "恢复时会校验完整备份，并先自动保存当前世界。", "存档备份详情");
+            ModMain.MyMsgBox("世界：" + Point["label"].ToString() + Constants.vbCrLf + "文件夹：" + Identifier + Constants.vbCrLf + "备份时间：" + Point["created"].ToObject<DateTime>().ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") + Constants.vbCrLf + "备份原因：" + Point["reason"].ToString() + Constants.vbCrLf + "存档大小：" + StringUtils.FormatByteSize(Point["bytes"].ToObject<long>()) + Constants.vbCrLf + "压缩大小：" + StringUtils.FormatByteSize(Point["archiveBytes"].ToObject<long>()) + Constants.vbCrLf + "文件数量：" + FileCount + Constants.vbCrLf + Constants.vbCrLf + "恢复时会校验完整备份，并先自动保存当前世界。", LauncherText.Get("存档备份详情"));
         }
 
         private void OpenBackup(string Id)

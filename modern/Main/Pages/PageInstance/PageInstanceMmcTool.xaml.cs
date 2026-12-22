@@ -44,7 +44,7 @@ public partial class PageInstanceMmcTool : GlassWorkspacePage, IRefreshable
 
         var cloneGrid = (Grid)TextCloneName.Parent;
         cloneGrid.Children.Remove(TextCloneName);
-        var editor = GlassDialogControls.WithPlaceholder(TextCloneName, "输入新的实例名称");
+        var editor = GlassDialogControls.WithPlaceholder(TextCloneName, LauncherText.Get("输入新的实例名称"));
         Grid.SetColumn(editor, 1);
         cloneGrid.Children.Add(editor);
         TextCloneName.TextChanged += (_, _) => ValidateCloneNameInput(showWhenEmpty: false);
@@ -152,20 +152,20 @@ public partial class PageInstanceMmcTool : GlassWorkspacePage, IRefreshable
         switch (_route)
         {
             case FormMain.PageSubType.InstanceClone:
-                LabActionTitle.Text = "克隆 MMC 实例";
-                BtnPrimaryAction.Content = "创建独立副本";
+                LabActionTitle.Text = LauncherText.Get("克隆 MMC 实例");
+                BtnPrimaryAction.Content = LauncherText.Get("创建独立副本");
                 GlassDialogControls.UpdateNotice(HintStatus, "将该 MMC 实例完整复制为独立管理的新实例，不会改动原实例内容。", DialogTone.Information);
                 HintStatus.Visibility = Visibility.Visible;
                 break;
             case FormMain.PageSubType.InstanceMmcMove:
-                LabActionTitle.Text = "移动 MMC 实例";
-                BtnPrimaryAction.Content = "移动实例目录";
+                LabActionTitle.Text = LauncherText.Get("移动 MMC 实例");
+                BtnPrimaryAction.Content = LauncherText.Get("移动实例目录");
                 GlassDialogControls.UpdateNotice(HintStatus, "将实例移动到同一磁盘卷中已添加的游戏文件夹，保留实例名称、组件配置与存档。", DialogTone.Information);
                 HintStatus.Visibility = Visibility.Visible;
                 break;
             default:
-                LabActionTitle.Text = "MMC 实例工具";
-                BtnPrimaryAction.Content = "打开工具";
+                LabActionTitle.Text = LauncherText.Get("MMC 实例工具");
+                BtnPrimaryAction.Content = LauncherText.Get("打开工具");
                 HintStatus.Visibility = Visibility.Collapsed;
                 break;
         }
@@ -203,7 +203,7 @@ public partial class PageInstanceMmcTool : GlassWorkspacePage, IRefreshable
         switch (_route)
         {
             case FormMain.PageSubType.InstanceClone:
-                LabToolDescription.Text = "请输入新实例名称并选择需要一并复制的用户数据目录。";
+                LabToolDescription.Text = LauncherText.Get("请输入新实例名称并选择需要一并复制的用户数据目录。");
                 if (string.IsNullOrWhiteSpace(TextCloneName.Text))
                     TextCloneName.Text = _capturedOwner.Name + "-副本";
                 ValidateCloneNameInput(showWhenEmpty: false);
@@ -222,7 +222,7 @@ public partial class PageInstanceMmcTool : GlassWorkspacePage, IRefreshable
         {
             if (showWhenEmpty)
             {
-                LabCloneValidation.Text = "请输入新实例名称。";
+                LabCloneValidation.Text = LauncherText.Get("请输入新实例名称。");
                 LabCloneValidation.Visibility = Visibility.Visible;
             }
             else
@@ -263,14 +263,14 @@ public partial class PageInstanceMmcTool : GlassWorkspacePage, IRefreshable
         if (active is null || !ReferenceEquals(active, _capturedOwner) || !PathUtils.IsSame(active.PathVersion, _capturedRoot))
         {
             RefreshState(updateBaselineIdentity: false);
-            ModMain.Hint("当前页面对应的实例已切换，已阻止操作，请重新选择对应实例。", ModMain.HintType.Red);
+            ModMain.Hint(LauncherText.Get("当前页面对应的实例已切换，已阻止操作，请重新选择对应实例。"), ModMain.HintType.Red);
             return false;
         }
 
         if (!freshState.IsMmcFamily)
         {
             LauncherInstanceContext.SyncInstanceContextIfLoaded();
-            ModMain.Hint("该实例当前不再处于 MMC 管理状态，已阻止执行 MMC 操作。", ModMain.HintType.Red);
+            ModMain.Hint(LauncherText.Get("该实例当前不再处于 MMC 管理状态，已阻止执行 MMC 操作。"), ModMain.HintType.Red);
             return false;
         }
 
@@ -280,7 +280,7 @@ public partial class PageInstanceMmcTool : GlassWorkspacePage, IRefreshable
             (freshState.InstanceId != Guid.Empty && freshState.InstanceId != _capturedInstanceId))
         {
             RefreshState(updateBaselineIdentity: false);
-            ModMain.Hint("实例身份已变化或尚未确认，请重新选择实例后再操作。", ModMain.HintType.Red);
+            ModMain.Hint(LauncherText.Get("实例身份已变化或尚未确认，请重新选择实例后再操作。"), ModMain.HintType.Red);
             return false;
         }
 
@@ -290,7 +290,7 @@ public partial class PageInstanceMmcTool : GlassWorkspacePage, IRefreshable
                 freshState.Inspection.Paths is null || string.IsNullOrEmpty(freshState.Inspection.PrimarySha256))
             {
                 RefreshState(updateBaselineIdentity: false);
-                ModMain.Hint("该 MMC 实例需要先恢复或修复，当前不能执行此操作。", ModMain.HintType.Red);
+                ModMain.Hint(LauncherText.Get("该 MMC 实例需要先恢复或修复，当前不能执行此操作。"), ModMain.HintType.Red);
                 return false;
             }
 
@@ -300,7 +300,7 @@ public partial class PageInstanceMmcTool : GlassWorkspacePage, IRefreshable
                  !string.Equals(freshState.Inspection.PrimarySha256, _capturedPrimarySha256, StringComparison.OrdinalIgnoreCase)))
             {
                 RefreshState(updateBaselineIdentity: true);
-                ModMain.Hint("实例配置刚刚发生了变化，已自动刷新状态，请确认后再试。", ModMain.HintType.Red);
+                ModMain.Hint(LauncherText.Get("实例配置刚刚发生了变化，已自动刷新状态，请确认后再试。"), ModMain.HintType.Red);
                 return false;
             }
         }
@@ -308,7 +308,7 @@ public partial class PageInstanceMmcTool : GlassWorkspacePage, IRefreshable
                  freshState.InstanceId != _capturedInstanceId)
         {
             RefreshState(updateBaselineIdentity: false);
-            ModMain.Hint("实例身份不一致，已阻止修复操作。", ModMain.HintType.Red);
+            ModMain.Hint(LauncherText.Get("实例身份不一致，已阻止修复操作。"), ModMain.HintType.Red);
             return false;
         }
 
@@ -361,7 +361,7 @@ public partial class PageInstanceMmcTool : GlassWorkspacePage, IRefreshable
         if (!TryVerifyOwnerForAction(requireConsistent: false, out var owner, out var state)) return false;
         if (!state.IsRepairRequired)
         {
-            ModMain.Hint("当前状态暂不支持通过此处自动修复，请先核实状态。", ModMain.HintType.Red);
+            ModMain.Hint(LauncherText.Get("当前状态暂不支持通过此处自动修复，请先核实状态。"), ModMain.HintType.Red);
             return false;
         }
         try

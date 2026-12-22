@@ -129,8 +129,8 @@ internal sealed class GlassTaskManagerPage : ContentControl
             _state = owner.PlainText(string.Empty); _state.FontSize = 12; _state.Margin = new Thickness(10, 0, 0, 0); _state.VerticalAlignment = VerticalAlignment.Center; _state.TextWrapping = TextWrapping.NoWrap;
             _state.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationSecondary");
             _percent = owner.PlainText(string.Empty); _percent.FontSize = 13; _percent.FontWeight = FontWeights.SemiBold; _percent.VerticalAlignment = VerticalAlignment.Center; _percent.Margin = new Thickness(12, 0, 8, 0);
-            _cancel = GlassControls.Command("取消", size: GlassControls.Size.Inline);
-            AutomationProperties.SetName(_cancel, "取消任务：" + task.Name);
+            _cancel = GlassControls.Command(LauncherText.Get("取消"), size: GlassControls.Size.Inline);
+            AutomationProperties.SetName(_cancel, LauncherText.Format("取消任务：{0}", task.Name));
             _cancel.Click += (_, _) => { owner._service.CloseOrCancel(_taskId); owner.Refresh(); };
 
             var heading = new DockPanel { HorizontalAlignment = HorizontalAlignment.Left };
@@ -149,9 +149,9 @@ internal sealed class GlassTaskManagerPage : ContentControl
             _progress = new SlimBar { Margin = new Thickness(0, 12, 0, 0) };
 
             _error = owner.PlainText(string.Empty); _error.TextWrapping = TextWrapping.Wrap; _error.Margin = new Thickness(0, 12, 0, 0); _error.Cursor = System.Windows.Input.Cursors.Hand;
-            _error.ToolTip = "单击复制错误详情";
+            _error.ToolTip = LauncherText.Get("单击复制错误详情");
             _error.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationDangerText");
-            _error.MouseLeftButtonDown += (_, _) => { ModBase.ClipboardSet(_error.Text, false); ModMain.Hint("已复制错误详情！", ModMain.HintType.Green); };
+            _error.MouseLeftButtonDown += (_, _) => { ModBase.ClipboardSet(_error.Text, false); ModMain.Hint(LauncherText.Get("已复制错误详情！"), ModMain.HintType.Green); };
 
             var stack = new StackPanel();
             stack.Children.Add(header); stack.Children.Add(_progress); stack.Children.Add(_error); stack.Children.Add(_rows);
@@ -173,18 +173,18 @@ internal sealed class GlassTaskManagerPage : ContentControl
             _progress.Value = progress;
             bool failed = task.State == ApplicationTaskState.Failed;
             _percent.Text = failed ? string.Empty : Math.Floor(progress * 100) + "%";
-            _state.Text = item.Cancelling ? "取消中" : task.State switch
+            _state.Text = item.Cancelling ? LauncherText.Get("取消中") : task.State switch
             {
-                ApplicationTaskState.Waiting => "等待中",
-                ApplicationTaskState.Running => "进行中",
-                ApplicationTaskState.Failed => "失败",
-                ApplicationTaskState.Succeeded => "已完成",
-                _ => "已取消"
+                ApplicationTaskState.Waiting => LauncherText.Get("等待中"),
+                ApplicationTaskState.Running => LauncherText.Get("进行中"),
+                ApplicationTaskState.Failed => LauncherText.Get("失败"),
+                ApplicationTaskState.Succeeded => LauncherText.Get("已完成"),
+                _ => LauncherText.Get("已取消")
             };
             _progress.Visibility = failed ? Visibility.Collapsed : Visibility.Visible;
             _error.Visibility = failed ? Visibility.Visible : Visibility.Collapsed;
             _error.Text = item.Error ?? string.Empty;
-            _cancel.Content = failed ? "关闭" : "取消";
+            _cancel.Content = failed ? LauncherText.Get("关闭") : LauncherText.Get("取消");
             _cancel.IsEnabled = item.CanClose;
             _cancel.ToolTip = item.ActionHint;
 
@@ -252,12 +252,12 @@ internal sealed class GlassTaskManagerPage : ContentControl
             string? badge = stage.State switch
             {
                 TaskStageState.Running when stage.Progress is double progress => Math.Floor(Math.Clamp(progress, 0, 1) * 100) + "%",
-                TaskStageState.Running => "进行中",
-                TaskStageState.AwaitingConfirmation => "待确认",
-                TaskStageState.Cancelling => "取消中",
-                TaskStageState.Canceled => "已取消",
-                TaskStageState.Skipped => "跳过",
-                TaskStageState.NotRun => "未执行",
+                TaskStageState.Running => LauncherText.Get("进行中"),
+                TaskStageState.AwaitingConfirmation => LauncherText.Get("待确认"),
+                TaskStageState.Cancelling => LauncherText.Get("取消中"),
+                TaskStageState.Canceled => LauncherText.Get("已取消"),
+                TaskStageState.Skipped => LauncherText.Get("跳过"),
+                TaskStageState.NotRun => LauncherText.Get("未执行"),
                 _ => null
             };
             bool done = stage.State == TaskStageState.Succeeded;
@@ -319,7 +319,7 @@ internal sealed class GlassTaskSidebar : Grid
         RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         RowDefinitions.Add(new RowDefinition());
         var head = new StackPanel();
-        head.Children.Add(Caption("总进度"));
+        head.Children.Add(Caption(LauncherText.Get("总进度")));
         _percent = Value(28); _percent.Margin = new Thickness(0, 2, 0, 0);
         head.Children.Add(_percent);
         var bar = new Grid { Height = 4, Margin = new Thickness(0, 10, 0, 14) };
@@ -342,7 +342,7 @@ internal sealed class GlassTaskSidebar : Grid
             var content = new Grid { VerticalAlignment = VerticalAlignment.Center };
             content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            content.Children.Add(Caption(names[index]));
+            content.Children.Add(Caption(LauncherText.Get(names[index])));
             TextBlock value = Value(20); value.Margin = new Thickness(0, 2, 0, 0); value.TextTrimming = TextTrimming.CharacterEllipsis;
             Grid.SetRow(value, 1); content.Children.Add(value);
             tile.Child = content;

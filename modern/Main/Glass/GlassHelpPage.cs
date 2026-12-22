@@ -44,7 +44,7 @@ internal sealed class GlassHelpPage : ContentControl, IDisposable
         frame.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         frame.RowDefinitions.Add(new RowDefinition());
         _query = new TextBox();
-        frame.Children.Add(new GlassSearchField(_query, "搜索帮助", ScheduleSearch, frosted: true) { Margin = new Thickness(0, 0, 0, 15) });
+        frame.Children.Add(new GlassSearchField(_query, LauncherText.Get("搜索帮助"), ScheduleSearch, frosted: true) { Margin = new Thickness(0, 0, 0, 15) });
         _query.TextChanged += (_, _) => ScheduleSearch();
 
         _status = _resources.Note("", 13);
@@ -111,7 +111,7 @@ internal sealed class GlassHelpPage : ContentControl, IDisposable
         _loading.IsActive = loading;
         _loading.Visibility = loading ? Visibility.Visible : Visibility.Collapsed;
         _retry.Visibility = failed ? Visibility.Visible : Visibility.Collapsed;
-        _status.Text = loading ? "正在加载帮助列表" : _loader.Error?.Message ?? "加载帮助列表失败";
+        _status.Text = loading ? LauncherText.Get("正在加载帮助列表") : _loader.Error?.Message ?? "加载帮助列表失败";
         _loadCard.Visibility = loading || failed ? Visibility.Visible : Visibility.Collapsed;
         if (_loader.State == ModBase.LoadState.Finished && _loader.Output is { } entries && !ReferenceEquals(entries, _displayed))
         {
@@ -158,7 +158,7 @@ internal sealed class GlassHelpPage : ContentControl, IDisposable
             if (query.Length == 0 || _displayed is null) return;
             var matches = LauncherHelpCatalog.Find(_displayed, query);
             var stack = new StackPanel();
-            if (matches.Count == 0) stack.Children.Add(_resources.Note("无搜索结果", 14));
+            if (matches.Count == 0) stack.Children.Add(_resources.Note(LauncherText.Get("无搜索结果"), 14));
             foreach (var item in matches)
             {
                 string? note = ModBase.ModeDebug ? (item.AbsoluteRight ? "完全匹配，" : "") + $"相似度：{item.Similarity:0.###}，" + item.Item.Desc : item.Item.Desc;
@@ -259,7 +259,7 @@ internal sealed class GlassHelpDetailPage : ContentControl
         catch (Exception error)
         {
             Logger.Error(error, "加载帮助内容失败", LogBehavior.Toast);
-            if (_content.Children.Count == 0) _content.Children.Add(_resources.Note("加载帮助内容失败。", 14));
+            if (_content.Children.Count == 0) _content.Children.Add(_resources.Note(LauncherText.Get("加载帮助内容失败。"), 14));
         }
     }
 

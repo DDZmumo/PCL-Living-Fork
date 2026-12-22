@@ -121,7 +121,7 @@ namespace PCL
                 XmlReplace = PCLLF.Classic.ClassicFrontend.ExpandContentTokens,
                 Request = address => LauncherContentDownload.FetchTextAsync(address, LauncherContentDownload.MarkupBytes).GetAwaiter().GetResult(),
                 ParseXaml = PCLLF.Classic.ClassicFrontend.RenderCustomContent,
-                RetryMessage = new Func<string, string, int>((Text, Title) => ModMain.MyMsgBox(Text, Title, "重试", "取消")),
+                RetryMessage = new Func<string, string, int>((Text, Title) => ModMain.MyMsgBox(Text, Title, LauncherText.Get("重试"), LauncherText.Get("取消"))),
                 StartOnline = new Action<(string Address, bool ShouldRefresh)>(Input => OnlineLoader.Start(Input)),
                 ResetOnlineInput = new Action<(string Address, bool ShouldRefresh)>(Input => OnlineLoader.Input = Input)
             };

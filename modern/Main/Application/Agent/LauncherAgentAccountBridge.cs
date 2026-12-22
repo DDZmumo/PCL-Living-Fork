@@ -311,9 +311,9 @@ internal sealed class LauncherAgentAccountBridge : ILauncherAccountBridge
                 ? _promptSkinSiteCredentials(name ?? endpoint, endpoint)
                 : await LauncherAgentSettingsBridge.InvokeUiAsync(() =>
                 {
-                    string? user = ModMain.MyMsgBoxInput("外置皮肤站账号（本地直连，不会发送给 AI）", $"登录 {name ?? endpoint}", "", Button1: "下一步", Button2: "取消");
+                    string? user = ModMain.MyMsgBoxInput("外置皮肤站账号（本地直连，不会发送给 AI）", $"登录 {name ?? endpoint}", "", Button1: LauncherText.Get("下一步"), Button2: LauncherText.Get("取消"));
                     if (string.IsNullOrWhiteSpace(user)) return ((string?)null, (string?)null);
-                    string? pass = ModMain.MyMsgBoxInput("外置皮肤站密码（仅发往皮肤站认证服，不会进入对话记录）", $"输入 {user} 的密码", "", Button1: "登录", Button2: "取消");
+                    string? pass = ModMain.MyMsgBoxInput("外置皮肤站密码（仅发往皮肤站认证服，不会进入对话记录）", $"输入 {user} 的密码", "", Button1: LauncherText.Get("登录"), Button2: LauncherText.Get("取消"));
                     return (user.Trim(), pass);
                 }).ConfigureAwait(false);
 

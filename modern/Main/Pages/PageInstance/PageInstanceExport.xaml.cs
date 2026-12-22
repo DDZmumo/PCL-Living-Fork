@@ -183,7 +183,7 @@ namespace PCL
             }
             var caption = HintExportConfiguration.Child;
             HintExportConfiguration.Child = null;
-            var dismiss = GlassDialogControls.Button("关闭");
+            var dismiss = GlassDialogControls.Button(LauncherText.Get("关闭"));
             var notice = new DockPanel();
             DockPanel.SetDock(dismiss, Dock.Right);
             dismiss.Margin = new Thickness(8, 0, 0, 0);

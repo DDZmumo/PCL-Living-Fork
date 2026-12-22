@@ -199,13 +199,13 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
         toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _layout.Children.Add(toolbar);
         _query = new TextBox { Name = "ResourceSearchInput" };
-        var searchBox = new GlassSearchField(_query, "搜索", () => Search(), frosted: true,
+        var searchBox = new GlassSearchField(_query, LauncherText.Get("搜索"), () => Search(), frosted: true,
             afterClear: () => Search(closeFilters: false));
-        AutomationProperties.SetName(_query, "搜索资源");
+        AutomationProperties.SetName(_query, LauncherText.Get("搜索资源"));
         toolbar.Children.Add(searchBox);
         var filterSlot = new Grid { Margin = new Thickness(12, 0, 0, 0) };
         filterSlot.Children.Add(Frost(null, 8));
-        _filter = ActionButton("筛选设置", (_, _) => ToggleFilters(!_filterOpen), size: GlassControls.Size.Search);
+        _filter = ActionButton(LauncherText.Get("筛选设置"), (_, _) => ToggleFilters(!_filterOpen), size: GlassControls.Size.Search);
         _filter.Name = "ResourceFilterButton";
         filterSlot.Children.Add(_filter);
         Grid.SetColumn(filterSlot, 1);
@@ -215,12 +215,12 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
             toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var notesSlot = new Grid { Margin = new Thickness(12, 0, 0, 0), Visibility = Visibility.Collapsed };
             notesSlot.Children.Add(Frost(null, 8));
-            _notesToggle = ActionButton("收起备注", (_, _) => {
+            _notesToggle = ActionButton(LauncherText.Get("收起备注"), (_, _) => {
                 _notesExpanded = !_notesExpanded;
                 foreach (ProjectSlot slot in _displayedRows) slot.Note?.SetExpanded(_notesExpanded);
                 UpdateNotesCaption();
             }, size: GlassControls.Size.Search);
-            _notesToggle.ToolTip = "展开或收起本页所有收藏的备注";
+            _notesToggle.ToolTip = LauncherText.Get("展开或收起本页所有收藏的备注");
             notesSlot.Children.Add(_notesToggle);
             Grid.SetColumn(notesSlot, 2);
             toolbar.Children.Add(notesSlot);
@@ -235,21 +235,21 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
         _source = Choice();
         _tags = Choice();
         _loader = Choice();
-        fields.Children.Add(Field("版本", _version));
-        fields.Children.Add(Field("来源", _source));
-        fields.Children.Add(Field("类型", _tags));
-        _loaderField = Field("加载器", _loader);
+        fields.Children.Add(Field(LauncherText.Get("版本"), _version));
+        fields.Children.Add(Field(LauncherText.Get("来源"), _source));
+        fields.Children.Add(Field(LauncherText.Get("类型"), _tags));
+        _loaderField = Field(LauncherText.Get("加载器"), _loader);
         fields.Children.Add(_loaderField);
         _filterContent.Children.Add(fields);
         var actions = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
         if (_category == ResourceTypes.ModPack && _search is not null)
-            actions.Children.Add(ActionButton("安装已有整合包", (_, _) => ModModpack.ModpackInstall()));
-        actions.Children.Add(ActionButton("重置条件", (_, _) => {
+            actions.Children.Add(ActionButton(LauncherText.Get("安装已有整合包"), (_, _) => ModModpack.ModpackInstall()));
+        actions.Children.Add(ActionButton(LauncherText.Get("重置条件"), (_, _) => {
             ResetFilters();
             if (_search is null) Search(closeFilters: false);
             MeasureFilter();
         }));
-        actions.Children.Add(ActionButton("应用筛选", (_, _) => Search(), GlassControls.Tone.Primary));
+        actions.Children.Add(ActionButton(LauncherText.Get("应用筛选"), (_, _) => Search(), GlassControls.Tone.Primary));
         foreach (FrameworkElement action in actions.Children) action.Margin = new Thickness(8, 0, 0, 0);
         _filterContent.Children.Add(actions);
         _filterScroll = new ScrollViewer { Content = _filterContent, Style = _resources.Style("GlassPresentationScrollViewer"),
@@ -284,7 +284,7 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
         _status.TextAlignment = TextAlignment.Center;
         _status.Margin = new Thickness(0, 10, 0, 0);
         _status.MaxWidth = 475;
-        _retry = ActionButton("重试", (_, _) => Reload());
+        _retry = ActionButton(LauncherText.Get("重试"), (_, _) => Reload());
         _retry.HorizontalAlignment = HorizontalAlignment.Center;
         _retry.Margin = new Thickness(0, 12, 0, 0);
         foreach (UIElement element in new UIElement[] { _loading, _failed, _empty, _progress, _status, _retry }) status.Children.Add(element);
@@ -445,8 +445,8 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
         ResourceSearchSnapshot snapshot = search.Snapshot;
         SetWarning(snapshot.Warning);
         SetStatus(snapshot.Loading && snapshot.Results.Count < LauncherResourceBrowser.PageSize, snapshot.Error,
-            snapshot.Request is not null && !snapshot.Loading && snapshot.Results.Count == 0 && snapshot.Error is null ? "没有符合条件的结果" : null,
-            snapshot.Results.Count == 0 ? "正在获取列表" : $"已显示 {snapshot.Results.Count} 项，正在补充…", search.Progress,
+            snapshot.Request is not null && !snapshot.Loading && snapshot.Results.Count == 0 && snapshot.Error is null ? LauncherText.Get("没有符合条件的结果") : null,
+            snapshot.Results.Count == 0 ? LauncherText.Get("正在获取列表") : LauncherText.Format("已显示 {0} 项，正在补充…", snapshot.Results.Count), search.Progress,
             partial: snapshot.Results.Count > 0);
         UpdatePager(snapshot.Page, snapshot.CanPrevious, snapshot.CanNext, true);
         if (snapshot.Request is { } request)
@@ -554,19 +554,19 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
             var pageStates = (_filteredFavoriteStates ?? Array.Empty<ResourceFavoriteCompatibilityState>()).Skip(skip).Take(_favoritesPerPage).ToArray();
             _favoriteProjects = pageEntries.Select(entry => new ResourceProject(entry.ProjectJson)).ToArray();
             _favoriteCompatibilityNotices = pageStates
-                .Select(state => state == ResourceFavoriteCompatibilityState.Unverified ? "兼容性待确认" : null)
+                .Select(state => state == ResourceFavoriteCompatibilityState.Unverified ? LauncherText.Get("兼容性待确认") : null)
                 .ToArray();
         }
         bool hasUnverified = _filteredFavoriteStates?.Any(state => state == ResourceFavoriteCompatibilityState.Unverified) == true;
         SetWarning(_favoriteError is not null
-            ? "无法读取或保存收藏，原文件已保留。点击搜索可重试。\n" + _favoriteError.Message
+            ? LauncherText.Format("无法读取或保存收藏，原文件已保留。点击搜索可重试。\n{0}", _favoriteError.Message)
             : hasUnverified
-                ? "部分收藏仅有项目级标签，尚未核对文件级版本与加载器组合，已标为「兼容性待确认」；打开详情获取文件列表后可自动核实。"
+                ? LauncherText.Get("部分收藏仅有项目级标签，尚未核对文件级版本与加载器组合，已标为「兼容性待确认」；打开详情获取文件列表后可自动核实。")
                 : null);
         SetStatus(_readingFavorites, null, _filteredFavorites.Length > 0 || _readingFavorites ? null :
-            _favoriteError is not null && entries.Count == 0 ? "收藏暂时不可用。修复收藏文件后点击搜索重试。" :
-            entries.Count == 0 ? "还没有收藏。点击资源项目旁的收藏按钮即可添加。" : "没有符合当前筛选条件的收藏。",
-            "正在读取收藏", null);
+            _favoriteError is not null && entries.Count == 0 ? LauncherText.Get("收藏暂时不可用。修复收藏文件后点击搜索重试。") :
+            entries.Count == 0 ? LauncherText.Get("还没有收藏。点击资源项目旁的收藏按钮即可添加。") : LauncherText.Get("没有符合当前筛选条件的收藏。"),
+            LauncherText.Get("正在读取收藏"), null);
         UpdatePager(_favoritePage, !_readingFavorites && _favoritePage > 0, !_readingFavorites && _favoritePage + 1 < pages, _filteredFavorites.Length > 0);
         UpdateFavoriteActions();
         // A store reload can rebuild the result array without changing the current view's filters or page.
@@ -606,10 +606,10 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
             foreach (var entry in SelectableFavoritesOnPage()) _selectedFavorites.Add(entry.Identity);
             UpdateFavoriteActions();
         });
-        _downloadFavorites = Command("批量下载", async (_, _) => await RunFavoriteBatchAsync(remove: false));
+        _downloadFavorites = Command(LauncherText.Get("批量下载"), async (_, _) => await RunFavoriteBatchAsync(remove: false));
         _removeFavorites = Command("移出收藏", async (_, _) => await RunFavoriteBatchAsync(remove: true));
-        // Like "取消选择" in instance resource management: drop the selection and let the dock leave.
-        _clearFavoriteSelection = Command("取消选择", (_, _) => ClearFavoriteSelection());
+        // Like LauncherText.Get("取消选择") in instance resource management: drop the selection and let the dock leave.
+        _clearFavoriteSelection = Command(LauncherText.Get("取消选择"), (_, _) => ClearFavoriteSelection());
         dock.AddCommand(_selectFavoritePage, ModBase.Logo.IconButtonCheck);
         dock.AddCommand(_downloadFavorites, GlassSidebarIcons.Download);
         dock.AddCommand(_removeFavorites, GlassSelectionDock.DeleteIcon, danger: true);
@@ -638,7 +638,7 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
         bool available = !_readingFavorites && !_favoriteBatchBusy;
         var page = SelectableFavoritesOnPage();
         int count = _selectedFavorites.Count;
-        dock.Status.Text = $"已选 {count} 项";
+        dock.Status.Text = LauncherText.Format("已选 {0} 项", count);
         _selectFavoritePage!.IsEnabled = available && page.Any(entry => !_selectedFavorites.Contains(entry.Identity));
         // Modpacks each install as a whole instance, so they can be removed together but not downloaded together.
         bool downloadable = _category is { } type && FavoriteModBatch.CanBatchDownload(type);
@@ -833,7 +833,7 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
         if (any) ScheduleViewport();
     }
 
-    private void UpdateNotesCaption() => _notesToggle!.Content = _notesExpanded ? "收起备注" : "展开备注";
+    private void UpdateNotesCaption() => _notesToggle!.Content = _notesExpanded ? LauncherText.Get("收起备注") : LauncherText.Get("展开备注");
 
     private void OpenDetail(ResourceProject project, SearchRequest? request)
     {
@@ -851,7 +851,7 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
 
     private void InitializeChoices()
     {
-        _source.Items.Add(Item("全部", ResourcePlatforms.Any));
+        _source.Items.Add(Item(LauncherText.Get("全部"), ResourcePlatforms.Any));
         _source.Items.Add(Item("CurseForge", ResourcePlatforms.CurseForge));
         _source.Items.Add(Item("Modrinth", ResourcePlatforms.Modrinth));
         foreach (var (label, loader) in new[] { ("任意 Mod 加载器", ModLoaders.None), ("Forge", ModLoaders.Forge),
@@ -866,7 +866,7 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
             foreach (string version in versions) _version.Items.Add(Item(version));
             foreach (var tag in ResourceBrowserCatalog.Tags(_category!.Value))
             {
-                var item = Item(tag.Label, tag.Value);
+                var item = Item(LauncherText.Get(tag.Label), tag.Value);
                 item.IsEnabled = !tag.Heading;
                 item.Padding = new Thickness(tag.Indent + 10, 5, 10, 5);
                 _tags.Items.Add(item);
@@ -900,7 +900,7 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
             else _version.SelectedIndex = 0;
             if (!string.IsNullOrEmpty(version)) _version.Text = version;
             _tags.Items.Clear();
-            _tags.Items.Add(Item("全部", ""));
+            _tags.Items.Add(Item(LauncherText.Get("全部"), ""));
             var tags = scope.SelectMany(entry => entry.Tags);
             if (_favoriteFilter.Category == _category && _favoriteFilter.Tag is { Length: > 0 } appliedTag) tags = tags.Append(appliedTag);
             foreach (var value in tags.Distinct(StringComparer.Ordinal).OrderBy(value => value, StringComparer.Ordinal))

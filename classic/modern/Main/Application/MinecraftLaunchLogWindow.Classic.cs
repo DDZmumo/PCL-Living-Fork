@@ -155,15 +155,15 @@ internal sealed partial class MinecraftLaunchLogWindow
             _kindChecks[kind] = check;
             filters.Children.Add(check);
         }
-        var follow = new MyCheckBox { Text = "自动滚动", Checked = _autoScroll, Height = 26,
+        var follow = new MyCheckBox { Text = LauncherText.Get("自动滚动"), Checked = _autoScroll, Height = 26,
             VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 6, 14, 6),
             ToolTip = "跟随最新日志，上翻时暂停，回到底部后恢复" };
         follow.Change += (_, _) => SetAutoScroll(follow.Checked);
         var row = new DockPanel();
         DockPanel.SetDock(follow, Dock.Right);
         row.Children.Add(follow);
-        _wrapCheck = new MyCheckBox { Text = "自动换行", Height = 26, Margin = new Thickness(4, 6, 14, 6),
-            VerticalAlignment = VerticalAlignment.Center, ToolTip = "长行在窗口宽度处换行" };
+        _wrapCheck = new MyCheckBox { Text = LauncherText.Get("自动换行"), Height = 26, Margin = new Thickness(4, 6, 14, 6),
+            VerticalAlignment = VerticalAlignment.Center, ToolTip = LauncherText.Get("长行在窗口宽度处换行") };
         _wrapCheck.Change += (_, _) => { if (_wrapCheck.Checked != _wrap) SetWrap(_wrapCheck.Checked); };
         DockPanel.SetDock(_wrapCheck, Dock.Right);
         row.Children.Add(_wrapCheck);
@@ -216,7 +216,7 @@ internal sealed partial class MinecraftLaunchLogWindow
         var title = new TextBlock { FontSize = 15, Margin = new Thickness(18, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis };
         title.SetResourceReference(TextBlock.ForegroundProperty, "ColorBrushTitleForeground");
-        title.Inlines.Add(new Run("游戏日志") { FontWeight = FontWeights.SemiBold });
+        title.Inlines.Add(new Run(LauncherText.Get("游戏日志")) { FontWeight = FontWeights.SemiBold });
         title.Inlines.Add(new Run("   " + _instance) { FontSize = 13 });
         ((Run)title.Inlines.LastInline).SetBinding(TextElement.ForegroundProperty, new Binding("Foreground") { Source = title, Converter = new FadeBrush(.8) });
         caption.Children.Add(title);
@@ -324,7 +324,7 @@ internal sealed partial class MinecraftLaunchLogWindow
 
     private partial void ShowStopArmed(bool armed)
     {
-        if (_stopButton is not null) _stopButton.Text = armed ? "再按一次结束" : "结束游戏";
+        if (_stopButton is not null) _stopButton.Text = armed ? LauncherText.Get("再按一次结束") : LauncherText.Get("结束游戏");
     }
 
     private partial void ShowWrap(bool wrap)
@@ -334,7 +334,7 @@ internal sealed partial class MinecraftLaunchLogWindow
 
     private partial void ShowCopied(bool copied)
     {
-        if (_copyButton is not null) _copyButton.Text = copied ? "已复制" : "复制日志";
+        if (_copyButton is not null) _copyButton.Text = copied ? LauncherText.Get("已复制") : LauncherText.Get("复制日志");
     }
 
     /// <summary>The title's colour, fainter, for the instance name beside it.</summary>

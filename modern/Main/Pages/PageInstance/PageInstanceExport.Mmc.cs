@@ -66,12 +66,12 @@ public partial class PageInstanceExport {
         MmcInactiveNotice.Tag = DialogTone.Warning;
         GlassDialogControls.Callout(MmcJavaNotice);
         GlassDialogControls.Callout(MmcInactiveNotice);
-        CardAdvanced.Header = "可移植设置";
+        CardAdvanced.Header = LauncherText.Get("可移植设置");
         CardAdvanced.IsExpanded = true;
-        LabOptionsTitle.Text = "导出内容列表";
-        LabExportVersion.Text = "文件名版本";
-        _versionHint.Text = "可留空";
-        TextExportVersion.ToolTip = "仅作为导出 ZIP 文件名的版本标记；组件版本与补丁按当前配置保留。";
+        LabOptionsTitle.Text = LauncherText.Get("导出内容列表");
+        LabExportVersion.Text = LauncherText.Get("文件名版本");
+        _versionHint.Text = LauncherText.Get("可留空");
+        TextExportVersion.ToolTip = LauncherText.Get("仅作为导出 ZIP 文件名的版本标记；组件版本与补丁按当前配置保留。");
         GlassPageLayout.Frost(BtnExport, "预览并导出", InstanceSidebarIcons.Export);
 
         // Reparent the actual original checkboxes and file-list panels. The ordinary
@@ -88,7 +88,7 @@ public partial class PageInstanceExport {
         ConfigureMmcCheck(CheckOptionsSaves, "存档与地图个人数据", false);
         ConfigureMmcCheck(CheckOptionsScreenshots, "截图", false);
         ConfigureMmcCheck(CheckOptionsServers, "服务器列表及自动加入设置", false);
-        _mmcOtherGameFiles = GlassDialogControls.Check("允许携带未识别的游戏文件（可能含个人信息）", false);
+        _mmcOtherGameFiles = GlassDialogControls.Check(LauncherText.Get("允许携带未识别的游戏文件（可能含个人信息）"), false);
         _mmcOtherGameFiles.Name = "CheckMmcOtherGameFiles";
         RegisterName(_mmcOtherGameFiles.Name, _mmcOtherGameFiles);
         _mmcRequiredFiles = MmcFilePanel();

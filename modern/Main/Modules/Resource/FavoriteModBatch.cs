@@ -52,7 +52,7 @@ internal static class FavoriteModBatch {
         });
         if (!result.success) {
             Logger.Warn(result.error!, "批量移出收藏失败");
-            ModMain.Hint("移出收藏失败，原收藏已保留。", ModMain.HintType.Red);
+            ModMain.Hint(LauncherText.Get("移出收藏失败，原收藏已保留。"), ModMain.HintType.Red);
             return false;
         }
         ModMain.Hint($"已移出 {result.count} 个收藏。", ModMain.HintType.Green);
@@ -484,7 +484,7 @@ internal static class FavoriteModBatch {
             if (lateSkips.Count > 0) {
                 string reasons = string.Join("\r\n", lateSkips.Take(3).Select(skip => skip.Project.TranslatedName + " · " + skip.Reason));
                 if (remaining.Count == 0) throw new IOException("下载后复核发现冲突，已跳过所有选中的 Mod。\r\n" + reasons);
-                ModBase.RunInUi(() => ModMain.Hint($"下载后复核跳过了 {lateSkips.Count} 个有冲突的 Mod。\r\n" + reasons, ModMain.HintType.Red));
+                ModBase.RunInUi(() => ModMain.Hint(LauncherText.Format("下载后复核跳过了 {0} 个有冲突的 Mod。\r\n", lateSkips.Count) + reasons, ModMain.HintType.Red));
             }
             return DownloadsFor(remaining, mods, out _).Select(file => file.Target).ToHashSet(StringComparer.OrdinalIgnoreCase);
         };

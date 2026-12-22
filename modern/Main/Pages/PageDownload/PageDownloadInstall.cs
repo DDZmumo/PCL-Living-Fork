@@ -101,7 +101,7 @@ public class PageDownloadInstall : GlassWorkspacePage, IRefreshable
         BtnStart.Margin = new Thickness(0, 0, 0, 14);
         PanAllBack.Children.Add(BtnStart);
 
-        BtnBack = Part("BtnBack", GlassLocalModRow.CreateButton("返回版本列表", "M12,2 L3,11 12,20 14,18 8,12 H22 V10 H8 L14,4 Z"));
+        BtnBack = Part("BtnBack", GlassLocalModRow.CreateButton(LauncherText.Get("返回版本列表"), "M12,2 L3,11 12,20 14,18 8,12 H22 V10 H8 L14,4 Z"));
         BtnBack.Margin = new Thickness(0, 0, 8, 0);
         BtnBack.Visibility = modify ? Visibility.Collapsed : Visibility.Visible;
         BtnBack.Click += (_, _) => ExitSelectPage();
@@ -109,7 +109,7 @@ public class PageDownloadInstall : GlassWorkspacePage, IRefreshable
         TextSelectName = Part("TextSelectName", new GlassValidatedTextBox {
             MaxLength = 70, Style = Theme.Style("GlassPresentationTextBox")
         });
-        AutomationProperties.SetName(TextSelectName, "版本名称");
+        AutomationProperties.SetName(TextSelectName, LauncherText.Get("版本名称"));
         var name = new DockPanel();
         DockPanel.SetDock(BtnBack, Dock.Left);
         DockPanel.SetDock(_instanceIcon, Dock.Left);
@@ -117,7 +117,7 @@ public class PageDownloadInstall : GlassWorkspacePage, IRefreshable
         name.Children.Add(_instanceIcon);
         if (modify) {
             OriginalNameLabel = Part("LabSelectName", Theme.Note("", 12));
-            OriginalNameRestore = Part("BtnOriginalNameRestore", GlassLocalModRow.CreateButton("恢复原名", ModBase.Logo.IconButtonRefresh));
+            OriginalNameRestore = Part("BtnOriginalNameRestore", GlassLocalModRow.CreateButton(LauncherText.Get("恢复原名"), ModBase.Logo.IconButtonRefresh));
             OriginalNameRestore.Visibility = OriginalNameLabel.Visibility = Visibility.Collapsed;
             OriginalNameLabel.VerticalAlignment = VerticalAlignment.Center;
             DockPanel.SetDock(OriginalNameRestore, Dock.Right);
@@ -148,7 +148,7 @@ public class PageDownloadInstall : GlassWorkspacePage, IRefreshable
         _loaderLabel.TextAlignment = TextAlignment.Center;
         _loaderLabel.Margin = new Thickness(0, 8, 0, 0);
         AutomationProperties.SetLiveSetting(_loaderLabel, AutomationLiveSetting.Polite);
-        _retry = GlassDialogControls.Button("重试");
+        _retry = GlassDialogControls.Button(LauncherText.Get("重试"));
         _retry.Visibility = Visibility.Collapsed;
         _retry.HorizontalAlignment = HorizontalAlignment.Center;
         _retry.Margin = new Thickness(0, 10, 0, 0);
@@ -318,7 +318,7 @@ public class PageDownloadInstall : GlassWorkspacePage, IRefreshable
         version.TextTrimming = TextTrimming.CharacterEllipsis;
         var info = Theme.Note(row.Info, 12.5);
         info.Margin = new Thickness(0, 3, 0, 0);
-        var install = Theme.Note("安装 →", 13);
+        var install = Theme.Note(LauncherText.Get("安装 →"), 13);
         install.FontWeight = FontWeights.SemiBold;
         install.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationText");
         install.Margin = new Thickness(0, 10, 0, 0);

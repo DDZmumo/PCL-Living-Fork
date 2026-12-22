@@ -64,7 +64,7 @@ public partial class PageSetupUpdate : MyPageRight
         {
             if (refreshing || ComboChannel.SelectedIndex < 0) return;
             if (!ModLauncherUpdate.ChangeUpdateChannel(ComboChannel.SelectedIndex, () =>
-                ModMain.MyMsgBox("预发布版本可能包含尚未完成验证的改动。确定接收正式版和预发布版更新吗？", "启用预发布更新", "继续开启", "取消", IsWarn: true) == 1))
+                ModMain.MyMsgBox(LauncherText.Get("预发布版本可能包含尚未完成验证的改动。确定接收正式版和预发布版更新吗？"), LauncherText.Get("启用预发布更新"), LauncherText.Get("继续开启"), LauncherText.Get("取消"), IsWarn: true) == 1))
                 RefreshSelection();
             ApplyFilters();
         };
@@ -170,7 +170,7 @@ public partial class PageSetupUpdate : MyPageRight
         cardBackground.Ambience.Energy = loading ? 1 : 0;
         if (loading)
         {
-            LabBuildStatus.Text = "正在检查更新……";
+            LabBuildStatus.Text = LauncherText.Get("正在检查更新……");
             SetStatusTone(0);
             RefreshReleaseCard();
             return;
@@ -212,17 +212,17 @@ public partial class PageSetupUpdate : MyPageRight
                 if (newer) UpdateRelease(release);
                 else ModMain.MyMsgBoxContent(
                     outsideChannel ? "当前仅接收正式版更新。可在上方更新通道中开启预发布版更新。" : !installable ? "此发布没有可用于自动更新的完整附件。" : "当前没有比此构建更新的版本。",
-                    tag + " 更新说明", () => new ReleaseNotesView(release["body"]?.ToString()));
+                    LauncherText.Format("{0} 更新说明", tag), () => new ReleaseNotesView(release["body"]?.ToString()));
             };
             visibleRows.Add(row);
         }
         foreach (MyListItem row in visibleRows.OrderByDescending(value => value.Title, Comparer<string>.Create(ModLauncherUpdate.CompareReleaseVersions)))
             PanVersions.Children.Add(row);
-        LabResultCount.Text = $"共 {total} 个版本，显示 {PanVersions.Children.Count} 个";
+        LabResultCount.Text = LauncherText.Format("共 {0} 个版本，显示 {1} 个", total, PanVersions.Children.Count);
         LabNoResults.Visibility = PanVersions.Children.Count == 0 && catalogLoaded && catalogError is null ? Visibility.Visible : Visibility.Collapsed;
         bool anyNewer = LatestUpdateRelease is not null;
-        HintStatus.Text = catalogError is not null ? "读取版本列表失败：" + catalogError : !catalogLoaded ? "点击“检查更新”获取完整版本列表。" : anyNewer ? "有可用更新，点击版本下载并更新。" : "当前更新通道没有更新的版本。";
-        LabBuildStatus.Text = catalogError is not null ? "检查更新未完成" : !catalogLoaded ? "尚未检查更新" : development ? "本机开发构建" : anyNewer ? "有新版本可用" : "已是最新版本";
+        HintStatus.Text = catalogError is not null ? LauncherText.Format("读取版本列表失败：{0}", catalogError) : !catalogLoaded ? LauncherText.Get("点击“检查更新”获取完整版本列表。") : anyNewer ? LauncherText.Get("有可用更新，点击版本下载并更新。") : LauncherText.Get("当前更新通道没有更新的版本。");
+        LabBuildStatus.Text = catalogError is not null ? LauncherText.Get("检查更新未完成") : !catalogLoaded ? LauncherText.Get("尚未检查更新") : development ? LauncherText.Get("本机开发构建") : anyNewer ? LauncherText.Get("有新版本可用") : LauncherText.Get("已是最新版本");
         SetStatusTone(catalogError is not null ? 3 : !catalogLoaded || development ? 0 : anyNewer ? 2 : 1);
         cardBackground.Ambience.Energy = anyNewer ? .45 : 0;
         RefreshReleaseCard();
@@ -279,7 +279,7 @@ public partial class PageSetupUpdate : MyPageRight
 
     private void BuildReleaseCard()
     {
-        releaseCard = new MyCard { Title = "更新内容", Margin = new Thickness(0, 0, 0, 15), Visibility = Visibility.Collapsed };
+        releaseCard = new MyCard { Title = LauncherText.Get("更新内容"), Margin = new Thickness(0, 0, 0, 15), Visibility = Visibility.Collapsed };
         releaseCard.BorderChild = new UpdateAmbience { Circuits = false, Density = .5, Radius = 5,
             Ink = () => ModTheme.IsDarkTheme ? Color.FromRgb(226, 236, 255) : Color.FromRgb(26, 54, 104),
             Accent = () => ModTheme.IsDarkTheme ? Color.FromRgb(120, 178, 255) : Color.FromRgb(34, 108, 232),
@@ -288,14 +288,14 @@ public partial class PageSetupUpdate : MyPageRight
         releaseMore.SetResourceReference(TextBlock.ForegroundProperty, "ColorBrushGray3");
         var rule = new Rectangle { Width = 3, RadiusX = 1.5, RadiusY = 1.5, HorizontalAlignment = HorizontalAlignment.Left, Opacity = .8 };
         rule.SetResourceReference(Shape.FillProperty, "ColorBrush3");
-        var install = new MyButton { Text = "下载并更新", MinWidth = 140, Height = 35, Padding = new Thickness(13, 0, 13, 0), Margin = new Thickness(0, 0, 16, 0),
+        var install = new MyButton { Text = LauncherText.Get("下载并更新"), MinWidth = 140, Height = 35, Padding = new Thickness(13, 0, 13, 0), Margin = new Thickness(0, 0, 16, 0),
             ColorType = MyButton.ColorState.Highlight };
         install.Click += (_, _) => { if (LatestUpdateRelease is { } release) UpdateRelease(release); };
-        var notes = new MyButton { Text = "查看完整更新说明", MinWidth = 140, Height = 35, Padding = new Thickness(13, 0, 13, 0) };
+        var notes = new MyButton { Text = LauncherText.Get("查看完整更新说明"), MinWidth = 140, Height = 35, Padding = new Thickness(13, 0, 13, 0) };
         notes.Click += (_, _) =>
         {
             if (LatestUpdateRelease is not { } release) return;
-            ModMain.MyMsgBoxContent("点击“下载并更新”即可下载此版本并更新启动器。", release["tag_name"] + " 更新说明", () => new ReleaseNotesView(release["body"]?.ToString()));
+            ModMain.MyMsgBoxContent(LauncherText.Get("点击“下载并更新”即可下载此版本并更新启动器。"), LauncherText.Format("{0} 更新说明", release["tag_name"]), () => new ReleaseNotesView(release["body"]?.ToString()));
         };
         var body = new StackPanel { Margin = new Thickness(25, 40, 25, 20), Children = {
             releaseMeta,
@@ -320,8 +320,8 @@ public partial class PageSetupUpdate : MyPageRight
             .Where(asset => asset["name"]?.ToString().EndsWith(".exe", StringComparison.OrdinalIgnoreCase) == true)
             .Select(asset => (long?)asset["size"] ?? 0).DefaultIfEmpty(0).Max() ?? 0;
         string date = release["published_at"]?.ToString() is { Length: >= 10 } published ? " · " + published.Substring(0, 10) : "";
-        releaseCard.Title = tag + " 更新内容";
-        releaseMeta.Text = "新版本 · " + (preview ? "预发布版" : "正式版") + (size > 0 ? " · " + (size >= 1 << 20 ? $"{size / 1048576d:0.#} MB" : $"{Math.Max(1, size / 1024)} KB") : "") + date;
+        releaseCard.Title = LauncherText.Format("{0} 更新内容", tag);
+        releaseMeta.Text = LauncherText.Get("新版本") + " · " + (preview ? LauncherText.Get("预发布版") : LauncherText.Get("正式版")) + (size > 0 ? " · " + (size >= 1 << 20 ? $"{size / 1048576d:0.#} MB" : $"{Math.Max(1, size / 1024)} KB") : "") + date;
         releaseNotes.Children.Clear();
         List<(bool Bullet, string Text)> lines = NotesLines(release["body"]?.ToString() ?? "");
         foreach (var (bullet, text) in lines.Take(NotesShown))
@@ -340,7 +340,7 @@ public partial class PageSetupUpdate : MyPageRight
             releaseNotes.Children.Add(line);
         }
         int more = lines.Count - NotesShown;
-        releaseMore.Text = more > 0 ? $"还有 {more} 条，查看完整更新说明" : "";
+        releaseMore.Text = more > 0 ? LauncherText.Format("还有 {0} 条，查看完整更新说明", more) : "";
         releaseMore.Visibility = more > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -378,7 +378,7 @@ public partial class PageSetupUpdate : MyPageRight
         Grid.SetColumnSpan(frame, 5); Grid.SetRowSpan(frame, 4); Panel.SetZIndex(frame, 1); row.Children.Add(frame);
         var badge = new Border { Tag = "current-version-badge", CornerRadius = new CornerRadius(9), Padding = new Thickness(8, 2, 8, 3), Margin = new Thickness(8, 0, 0, 0),
             Background = new SolidColorBrush(fill), IsHitTestVisible = false,
-            Child = new TextBlock { Text = "当前版本", FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = green } };
+            Child = new TextBlock { Text = LauncherText.Get("当前版本"), FontSize = 11, FontWeight = FontWeights.SemiBold, Foreground = green } };
         row.Inlines.InsertBefore(row.Inlines.LastInline, new InlineUIContainer(badge) { BaselineAlignment = BaselineAlignment.Center });
     }
 
@@ -392,7 +392,7 @@ public partial class PageSetupUpdate : MyPageRight
             canvas.Background = new ImageBrush(ImgLauncher.Source) { Stretch = Stretch.Uniform };
             RenderOptions.SetBitmapScalingMode(canvas, BitmapScalingMode.HighQuality);
         }
-        var label = new TextBlock { Text = type == 3 ? "开发版" : type == 2 ? "预发布版" : "正式版", FontSize = 11, FontWeight = FontWeights.SemiBold };
+        var label = new TextBlock { Text = type == 3 ? LauncherText.Get("开发版") : type == 2 ? LauncherText.Get("预发布版") : LauncherText.Get("正式版"), FontSize = 11, FontWeight = FontWeights.SemiBold };
         var badge = new Border { Tag = "release-channel", Child = label, CornerRadius = new CornerRadius(9), Padding = new Thickness(8, 2, 8, 3),
             Margin = new Thickness(8, 0, 0, 0), IsHitTestVisible = false };
         if (type == 1) { label.SetResourceReference(TextBlock.ForegroundProperty, "ColorBrush3"); badge.SetResourceReference(Border.BackgroundProperty, "ColorBrush8"); }

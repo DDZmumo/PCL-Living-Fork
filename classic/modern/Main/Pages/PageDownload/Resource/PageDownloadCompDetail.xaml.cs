@@ -50,7 +50,7 @@ namespace PCL
                 if(result is null){ModMain.Hint("此项目暂时没有可用的中文简介。",ModMain.HintType.Blue);return;}
                 string text="原文：\n"+project.Description+"\n\n中文译文（MCIM）：\n"+result.Translated;
                 if(!result.IsCurrent)text+="\n\n译文基于较早的简介，请以当前原文为准。\n对应原文：\n"+result.Original;
-                ModMain.MyMsgBox(text,"资源简介翻译");
+                ModMain.MyMsgBox(text,LauncherText.Get("资源简介翻译"));
             } catch(OperationCanceledException) when(cancellation.IsCancellationRequested) { }
             catch(Exception error){if(!cancellation.IsCancellationRequested&&IsLoaded&&ReferenceEquals(project,Service.Project)){Logger.Warn(error,"翻译资源简介失败");ModMain.Hint("简介翻译暂不可用，请稍后重试。",ModMain.HintType.Red);}}
             finally{if(ReferenceEquals(descriptionCancellation,cancellation)){BtnIntroTranslate.IsEnabled=true;descriptionCancellation=null;}cancellation.Dispose();}
@@ -75,11 +75,11 @@ namespace PCL
             __LfAttachOwnHandles();
             ResourceFileLoader = new global::PCL.ModLoader.LoaderTask<global::System.Int32, global::System.Collections.Generic.List<global::PCL.ResourceVersion>>("Resource File", Task => this.Service.LoadFiles(() => Task.IsCanceled, Value => Task.Output = Value));
             this.InitializeComponent();
-            var notes = new MyButton { Text = "资源备注", Height = 35, Padding = BtnIntroCopy.Padding, Margin = new Thickness(0, 0, 0, 8) };
+            var notes = new MyButton { Text = LauncherText.Get("资源备注"), Height = 35, Padding = BtnIntroCopy.Padding, Margin = new Thickness(0, 0, 0, 8) };
             notes.Click += (_, _) => {
                 var project = GlassProject;
                 if (!ResourceNotes.CanNote(project)) return;
-                string value = ModMain.MyMsgBoxInput("资源备注", "留空可移除备注。", ResourceNotes.Get(project) ?? "");
+                string value = ModMain.MyMsgBoxInput(LauncherText.Get("资源备注"), LauncherText.Get("留空可移除备注。"), ResourceNotes.Get(project) ?? "");
                 if (value is not null) ResourceNotes.Set(project, value);
             };
             ((WrapPanel)BtnIntroCopy.Parent).Children.Add(notes);
@@ -149,7 +149,7 @@ namespace PCL
                 SelectedInstance = new Func<global::PCL.ModMinecraft.McInstance>(() => global::PCL.ModMinecraft.McInstanceSelected),
                 Worlds = FavoriteModBatch.Worlds,
                 ChooseWorld = names => ModMain.MyMsgBoxSelect(names.Select(name => (IMyRadio)new MyRadioBox { Text = name }),
-                    "选择安装数据包的存档", "安装", "取消"),
+                    LauncherText.Get("选择安装数据包的存档"), LauncherText.Get("安装"), LauncherText.Get("取消")),
                 RefreshDownload = new Action(() => global::PCL.ModMain.FrmMain.BtnExtraDownload.ShowRefresh()),
                 RibbleDownload = new Action(() => global::PCL.ModMain.FrmMain.BtnExtraDownload.Ribble()),
                 TaskManager = new Action(() => global::PCL.ModMain.FrmMain.PageChange((global::PCL.FormMain.PageStackData)global::PCL.FormMain.PageType.TaskManager)),
@@ -193,7 +193,7 @@ namespace PCL
             return new global::PCLCS.DownloadNameValidator()
             {
                 Validate = new Func<global::System.String, global::System.String>(Name => Rule.Validate(Name)),
-                Prompt = new Func<global::System.String, global::System.String>(DefaultInput => global::PCL.ModMain.MyMsgBoxInput("输入版本名称", "", DefaultInput, new global::System.Collections.ObjectModel.Collection<global::PCL.Validate>() { Rule }))
+                Prompt = new Func<global::System.String, global::System.String>(DefaultInput => global::PCL.ModMain.MyMsgBoxInput(LauncherText.Get("输入版本名称"), "", DefaultInput, new global::System.Collections.ObjectModel.Collection<global::PCL.Validate>() { Rule }))
             };
         }
 

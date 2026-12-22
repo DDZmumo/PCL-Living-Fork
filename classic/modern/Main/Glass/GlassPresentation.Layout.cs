@@ -307,7 +307,7 @@ public sealed partial class GlassPresentationSession
                     Grid.SetColumn(count, 1); header.Children.Add(count);
                     var items = new UniformGrid { Columns = 2, Margin = new Thickness(30, 0, 0, 4) };
                     var expander = new Expander { Style = Style("GlassPresentationExpander"), Header = header, Content = items, IsExpanded = false, Margin = new Thickness(0, 2, 0, 2) };
-                    AutomationProperties.SetName(expander, "导出选项分组");
+                    AutomationProperties.SetName(expander, LauncherText.Get("导出选项分组"));
                     // A group without sub-options is just its own row (no chevron to open).
                     var plain = new Grid { MinHeight = 36 };
                     group = (expander, header, count, items, plain);
@@ -360,7 +360,7 @@ public sealed partial class GlassPresentationSession
                 {
                     Child = status, CornerRadius = new CornerRadius(6), Padding = new Thickness(7, 1, 7, 1),
                     HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
-                    ToolTip = profile.Participates ? "参与同步" : "未参与同步"
+                    ToolTip = profile.Participates ? LauncherText.Get("参与同步") : LauncherText.Get("未参与同步")
                 };
                 badge.SetResourceReference(Border.BackgroundProperty, profile.Participates ? "GlassPresentationSelected" : "GlassPresentationField");
                 Grid.SetColumn(badge, 2);
@@ -1319,7 +1319,7 @@ public sealed partial class GlassPresentationSession
                     caption is "取消选择" or "取消修改";
                 bool isDanger = !isDismiss && (
                     name.Contains("Delete", StringComparison.Ordinal) ||
-                    caption == "删除" ||
+                    caption == LauncherText.Get("删除") ||
                     btnSource is MyButtonView { ColorType: MyButtonView.ColorState.Red });
 
                 if (projectedElement is Button dockButton)
@@ -1582,7 +1582,7 @@ public sealed partial class GlassPresentationSession
             string query = search.Text.Trim();
             var filtered = query.Length == 0 ? choices : choices.Where(choice => choice.Name.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
             list.ItemsSource = filtered;
-            empty.Text = choices.Length == 0 ? "版本列表暂不可用" : "没有符合条件的版本";
+            empty.Text = choices.Length == 0 ? LauncherText.Get("版本列表暂不可用") : LauncherText.Get("没有符合条件的版本");
             empty.Visibility = filtered.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         }
         void Choose(MinecraftVersionChoice choice)
@@ -1722,7 +1722,7 @@ public sealed partial class GlassPresentationSession
         var placeholder = PlainText(source.HintText); placeholder.Margin = new Thickness(35, 0, 32, 0); placeholder.VerticalAlignment = VerticalAlignment.Center; placeholder.IsHitTestVisible = false; placeholder.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationSecondary"); host.Children.Add(placeholder);
         BindTextPlaceholder(input, placeholder);
         var clear = new Button { Content = "×", Style = Style("GlassPresentationRowButton"), Width = 30, Height = 30, MinHeight = 30, Padding = new Thickness(), HorizontalAlignment = HorizontalAlignment.Right };
-        AutomationProperties.SetName(clear, "清空搜索"); clear.Click += (_, _) => { if (!Live(clear)) return; source.BtnClear.PerformClick(); Refresh(); }; host.Children.Add(clear);
+        AutomationProperties.SetName(clear, LauncherText.Get("清空搜索")); clear.Click += (_, _) => { if (!Live(clear)) return; source.BtnClear.PerformClick(); Refresh(); }; host.Children.Add(clear);
         var node = new Node(host);
         node.Pull = () =>
         {
@@ -1863,7 +1863,7 @@ public sealed partial class GlassPresentationSession
         var close = new Button { Style = Style("GlassPresentationRowButton"), Width = 28, Height = 28, MinHeight = 28, Padding = new Thickness(8), Margin = new Thickness(12, -4, -6, -4), VerticalAlignment = VerticalAlignment.Top,
             Content = new Path { Data = Geometry.Parse("M0,0 L10,10 M10,0 L0,10"), Stretch = Stretch.Uniform, StrokeThickness = 1.4, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round } };
         ((Path)close.Content).SetResourceReference(Shape.StrokeProperty, "GlassPresentationSecondary");
-        AutomationProperties.SetName(close, "关闭提示"); close.Click += (_, _) => { if (!Live(close)) return; source.BtnClose.PerformClick(); Refresh(); }; Grid.SetColumn(close, 2); grid.Children.Add(close);
+        AutomationProperties.SetName(close, LauncherText.Get("关闭提示")); close.Click += (_, _) => { if (!Live(close)) return; source.BtnClose.PerformClick(); Refresh(); }; Grid.SetColumn(close, 2); grid.Children.Add(close);
         var body = new Border { Padding = new Thickness(14, 10, 12, 10), Child = grid };
         var surface = new GlassSurface { CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(.7), BlurRadius = 24, Child = body };
         surface.MouseLeftButtonUp += (_, args) => { if (Live(surface) && args.OriginalSource is not Button) { source.PerformClick(); Refresh(); } };
@@ -1935,7 +1935,7 @@ public sealed partial class GlassPresentationSession
         string localName = resourceRow ? System.IO.Path.GetFileNameWithoutExtension(source.Entry?.EnabledName ?? source.ResourceEntry?.Name ?? "") : "";
         var row = new Grid { MinHeight = 52 }; row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); row.ColumnDefinitions.Add(new ColumnDefinition()); row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var checkbox = new CheckBox { Style = Style("GlassPresentationRowSelector"), Width = 28, Margin = new Thickness(0, 0, 4, 0) };
-        AutomationProperties.SetName(checkbox, "选择资源"); row.Children.Add(checkbox);
+        AutomationProperties.SetName(checkbox, LauncherText.Get("选择资源")); row.Children.Add(checkbox);
         var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center }; var title = PlainText(source.Title); var description = PlainText(source.Description);
         title.FontSize = 15; title.FontWeight = FontWeights.SemiBold; title.TextWrapping = TextWrapping.NoWrap; title.TextTrimming = TextTrimming.CharacterEllipsis;
         description.FontSize = 12; description.Margin = new Thickness(0, 2, 0, 0); description.TextWrapping = TextWrapping.NoWrap; description.TextTrimming = TextTrimming.CharacterEllipsis; description.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationSecondary");
@@ -1960,7 +1960,7 @@ public sealed partial class GlassPresentationSession
             VerticalAlignment = VerticalAlignment.Center,
             Visibility = Visibility.Collapsed
         };
-        AutomationProperties.SetName(actions, "资源操作");
+        AutomationProperties.SetName(actions, LauncherText.Get("资源操作"));
         Grid.SetColumn(actions, 2); row.Children.Add(actions);
         var separator = RowSeparator(76); Grid.SetColumnSpan(separator, 3); row.Children.Add(separator);
         RoutedEventHandler selection = (_, _) => { if (!Live(checkbox) || source.Checked == (checkbox.IsChecked == true)) return; source.EnsureActions(); source.Checked = checkbox.IsChecked == true; Refresh(); };
@@ -2000,7 +2000,7 @@ public sealed partial class GlassPresentationSession
         {
             title.Text = string.IsNullOrWhiteSpace(source.Title) ? localName : source.Title;
             title.TextDecorations = source.LabTitle.TextDecorations;
-            description.Text = waitingForDetails && string.IsNullOrWhiteSpace(source.Title) ? "正在加载资源信息…" :
+            description.Text = waitingForDetails && string.IsNullOrWhiteSpace(source.Title) ? LauncherText.Get("正在加载资源信息…") :
                 string.Join(" · ", new[] { CleanLead(source.SubTitle), CleanLead(source.Description) }.Where(value => !string.IsNullOrWhiteSpace(value)));
             details.ToolTip = source.ToolTip as string ?? description.Text;
             AutomationProperties.SetName(details, title.Text);

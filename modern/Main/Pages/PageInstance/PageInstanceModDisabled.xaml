@@ -1,6 +1,6 @@
 <local:GlassWorkspacePage x:Class="PCL.PageInstanceModDisabled"
       xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:lang="clr-namespace:PCL"
       xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
       xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
       xmlns:local="clr-namespace:PCL"
@@ -23,11 +23,11 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="1*" />
             </Grid.ColumnDefinitions>
-            <TextBlock Grid.Row="0" Grid.ColumnSpan="4" Margin="0,0,0,9" HorizontalAlignment="Center" Text="该版本不可使用 Mod" FontSize="19" UseLayoutRounding="True" SnapsToDevicePixels="True" />
+            <TextBlock Grid.Row="0" Grid.ColumnSpan="4" Margin="0,0,0,9" HorizontalAlignment="Center" Text="{lang:Tr '该版本不可使用 Mod'}" FontSize="19" UseLayoutRounding="True" SnapsToDevicePixels="True" />
             <Rectangle Grid.Row="1" Grid.ColumnSpan="4" HorizontalAlignment="Stretch" Height="1" Fill="{DynamicResource GlassPresentationSeparator}" />
             <TextBlock x:Name="LabModHint" Grid.Row="2" Grid.ColumnSpan="4" Margin="10,15,10,5" Text="你需要先安装 Forge、Fabric 等 Mod 加载器才能使用 Mod，请在下载页面安装这些版本。&#xa;如果你已经安装过了 Mod 加载器，那么你很可能选择了错误的版本，请点击版本选择按钮切换版本。" TextWrapping="Wrap" />
-            <Button Grid.Row="3" Grid.Column="1" Height="35" HorizontalAlignment="Center" x:Name="BtnDownload" MinWidth="140" Content="转到下载页面" Margin="10,10,10,0" Padding="13,0" Style="{DynamicResource GlassPresentationAccentButton}" />
-            <Button Grid.Row="3" Grid.Column="2" Height="35" HorizontalAlignment="Center" x:Name="BtnVersion" MinWidth="140" Content="版本选择" Margin="10,10,10,0" Padding="13,0" Style="{DynamicResource GlassPresentationButton}" />
+            <Button Grid.Row="3" Grid.Column="1" Height="35" HorizontalAlignment="Center" x:Name="BtnDownload" MinWidth="140" Content="{lang:Tr '转到下载页面'}" Margin="10,10,10,0" Padding="13,0" Style="{DynamicResource GlassPresentationAccentButton}" />
+            <Button Grid.Row="3" Grid.Column="2" Height="35" HorizontalAlignment="Center" x:Name="BtnVersion" MinWidth="140" Content="{lang:Tr '版本选择'}" Margin="10,10,10,0" Padding="13,0" Style="{DynamicResource GlassPresentationButton}" />
         </Grid>
     </glass:GlassSurface>
 </local:GlassWorkspacePage>

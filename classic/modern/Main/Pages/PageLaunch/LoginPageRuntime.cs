@@ -190,7 +190,7 @@ namespace PCL
             var Controls = new global::System.Collections.Generic.List<global::PCL.IMyRadio>();
             foreach (var Choice in Choices)
                 Controls.Add(new global::PCL.MyRadioBox() { Text = Choice.Text, Checked = Choice.Checked });
-            return global::PCL.ModMain.MyMsgBoxSelect((global::System.Collections.Generic.IEnumerable<global::PCL.IMyRadio>)Controls, "选择披风", "确定", "取消");
+            return global::PCL.ModMain.MyMsgBoxSelect((global::System.Collections.Generic.IEnumerable<global::PCL.IMyRadio>)Controls, LauncherText.Get("选择披风"), LauncherText.Get("确定"), LauncherText.Get("取消"));
         }
         internal static global::PCLLF.Presentation.Accounts.LegacySelectedSkin SelectSkin()
         {

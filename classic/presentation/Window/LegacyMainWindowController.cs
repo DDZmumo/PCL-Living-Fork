@@ -48,11 +48,11 @@ public sealed partial class LegacyMainWindowController<TStack, TInstance, TAnima
     private static object AdditionalAt(TStack stack, int index) => NewLateBinding.LateIndexGet(stack.Additional!, new object[] { index }, null)!;
     public static bool StackEquals(TStack self, object? other) => LegacyMainPageIdentity.Equals(self, other);
     public string? PageNameGet(TStack stack) => (LegacyMainPage)stack.PageCode switch {
-        LegacyMainPage.InstanceSelect => "版本选择",
-        LegacyMainPage.TaskManager => "任务管理",
+        LegacyMainPage.InstanceSelect => PCLCS.LauncherText.Get("版本选择"),
+        LegacyMainPage.TaskManager => PCLCS.LauncherText.Get("任务管理"),
         LegacyMainPage.InstanceSetup => (host.SettingsInstance() is not { } settingsInstance
-            ? "版本设置 - 未知版本"
-            : (host.InstanceSettingsTitlePrefix?.Invoke(settingsInstance) ?? "版本设置") + " - " + host.InstanceName(settingsInstance)),
+            ? PCLCS.LauncherText.Get("版本设置 - 未知版本")
+            : (host.InstanceSettingsTitlePrefix?.Invoke(settingsInstance) ?? PCLCS.LauncherText.Get("版本设置")) + " - " + host.InstanceName(settingsInstance)),
         LegacyMainPage.ResourceDetail => ((ResourceProjectModelData)AdditionalAt(stack, 0)).TranslatedName,
         LegacyMainPage.HelpDetail => host.HelpTitle(AdditionalAt(stack, 0)),
         _ => ""

@@ -35,7 +35,7 @@ internal sealed class GlassWallpaperSettingRow : Grid {
         ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 16, 0) };
-        var title = new TextBlock { Text = "启动器壁纸", FontSize = 14, TextWrapping = TextWrapping.NoWrap };
+        var title = new TextBlock { Text = LauncherText.Get("启动器壁纸"), FontSize = 14, TextWrapping = TextWrapping.NoWrap };
         title.SetResourceReference(StyleProperty, "GlassPresentationTextStyle");
         _detail = new TextBlock { FontSize = 12, Margin = new Thickness(0, 2, 0, 0), TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis };
         _detail.SetResourceReference(StyleProperty, "GlassPresentationTextStyle");
@@ -46,10 +46,10 @@ internal sealed class GlassWallpaperSettingRow : Grid {
 
         var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         SetColumn(actions, 1);
-        _clear = ActionButton("清除", "清除启动器壁纸", clear);
+        _clear = ActionButton(LauncherText.Get("清除"), LauncherText.Get("清除启动器壁纸"), clear);
         _clear.Margin = new Thickness(0, 0, 8, 0);
         actions.Children.Add(_clear);
-        actions.Children.Add(ActionButton("选择文件…", "选择启动器壁纸图片或视频", choose));
+        actions.Children.Add(ActionButton(LauncherText.Get("选择文件…"), "选择启动器壁纸图片或视频", choose));
         Children.Add(actions);
         Refresh();
     }

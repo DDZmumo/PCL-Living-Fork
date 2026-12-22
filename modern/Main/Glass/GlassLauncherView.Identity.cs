@@ -140,7 +140,7 @@ public partial class GlassLauncherView
         _homeEyebrowDot = new Ellipse { Width = 6, Height = 6, Margin = new Thickness(1, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
         _homeEyebrowDot.SetResourceReference(Shape.FillProperty, "GlassAccentBrush");
         global::PCL.ModTheme.WatchPulse(_homeEyebrowDot, .25, .8);
-        var caption = _homeCaption = new TextBlock { Text = "本次游戏使用", FontSize = 11, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        var caption = _homeCaption = new TextBlock { Text = LauncherText.Get("本次游戏使用"), FontSize = 11, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
         caption.SetResourceReference(TextBlock.ForegroundProperty, "GlassSecondaryTextBrush");
         _homeEyebrow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 3), Visibility = Visibility.Collapsed,
             Children = { _homeEyebrowDot, caption } };

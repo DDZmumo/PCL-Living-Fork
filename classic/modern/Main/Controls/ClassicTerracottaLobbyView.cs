@@ -93,14 +93,14 @@ internal sealed class ClassicTerracottaLobbyView : IDisposable
         _ticket.SetResourceReference(Border.BorderBrushProperty, "ColorBrush6");
         _ticket.SetResourceReference(Border.BackgroundProperty, "ColorBrush7");
         _ticket.CornerRadius = new CornerRadius(PCLLF.Presentation.Controls.ClassicTheme.ControlRadius);
-        _copy = Button("复制", () => { if (_page.CopyShare()) { _copiedAt = DateTime.UtcNow; Refresh(); } });
+        _copy = Button(LauncherText.Get("复制"), () => { if (_page.CopyShare()) { _copiedAt = DateTime.UtcNow; Refresh(); } });
         _copy.Width = 80; _copy.VerticalAlignment = VerticalAlignment.Center; _copy.Margin = new Thickness(12, 0, 0, 0);
         var ticket = new Grid { ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } } };
         ticket.Children.Add(new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { _shareLabel, _shareText } });
         Grid.SetColumn(_copy, 1); ticket.Children.Add(_copy);
         _ticket.Child = ticket;
 
-        AutomationProperties.SetName(_codeBox, "房间码");
+        AutomationProperties.SetName(_codeBox, LauncherText.Get("房间码"));
         _codeRow.ColumnDefinitions.Add(new ColumnDefinition());
         _codeRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _codeBox.TextChanged += (_, _) => { if (_page.Code == _codeBox.Text) return; _page.Code = _codeBox.Text; Refresh(); };
@@ -109,68 +109,68 @@ internal sealed class ClassicTerracottaLobbyView : IDisposable
             args.Handled = true;
             _ = _page.JoinAsync();
         };
-        _paste = Button("粘贴", _page.PasteCode);
+        _paste = Button(LauncherText.Get("粘贴"), _page.PasteCode);
         _paste.Width = 80; _paste.Margin = new Thickness(10, 0, 0, 0);
         _codeRow.Children.Add(_codeBox);
         Grid.SetColumn(_paste, 1); _codeRow.Children.Add(_paste);
 
-        _enable = Button("下载并启用", () => _ = _page.EnableAsync(), primary: true);
-        _create = Button("创建房间", () => _ = _page.CreateAsync(), primary: true);
-        _join = Button("加入房间", () => _ = _page.JoinAsync(), primary: true);
-        _back = Button("返回大厅", () => _ = _page.LeaveAsync(), primary: true);
-        _launchGuest = Button("启动游戏", _page.LaunchGame, primary: true);
-        _cancel = Button("取消连接", () => _ = _page.LeaveAsync());
-        _leave = Button("退出房间", () => _ = _page.LeaveAsync(), danger: true);
+        _enable = Button(LauncherText.Get("下载并启用"), () => _ = _page.EnableAsync(), primary: true);
+        _create = Button(LauncherText.Get("创建房间"), () => _ = _page.CreateAsync(), primary: true);
+        _join = Button(LauncherText.Get("加入房间"), () => _ = _page.JoinAsync(), primary: true);
+        _back = Button(LauncherText.Get("返回大厅"), () => _ = _page.LeaveAsync(), primary: true);
+        _launchGuest = Button(LauncherText.Get("启动游戏"), _page.LaunchGame, primary: true);
+        _cancel = Button(LauncherText.Get("取消连接"), () => _ = _page.LeaveAsync());
+        _leave = Button(LauncherText.Get("退出房间"), () => _ = _page.LeaveAsync(), danger: true);
         foreach (MyButton action in new[] { _enable, _create, _join, _back, _launchGuest, _cancel, _leave }) _actions.Children.Add(action);
 
-        var (statusCard, statusBody) = Card("陶瓦联机");
+        var (statusCard, statusBody) = Card(LauncherText.Get("陶瓦联机"));
         foreach (UIElement part in new UIElement[] { status, _headline, _detail, _busy, _error, _ticket, _codeRow, _actions }) statusBody.Children.Add(part);
         _lobby.Children.Add(statusCard);
 
         // ---------- Steps ----------
         _hostSteps = [
-            new StepRow(1, "选择游戏实例", Button("选择实例", _page.ChooseInstance)),
-            new StepRow(2, "进入存档并对局域网开放", Button("启动游戏", _page.LaunchGame)),
+            new StepRow(1, "选择游戏实例", Button(LauncherText.Get("选择实例"), _page.ChooseInstance)),
+            new StepRow(2, "进入存档并对局域网开放", Button(LauncherText.Get("启动游戏"), _page.LaunchGame)),
             new StepRow(3, "创建房间并分享房间码", null)
         ];
         _hostGuide = GuideCard("开房准备", "按顺序完成，陶瓦会自动找到你对局域网开放的世界。", _hostSteps);
         _joinSteps = [
             new StepRow(1, "获取房间码", null),
             new StepRow(2, "粘贴并加入", null),
-            new StepRow(3, "进入多人游戏", Button("启动游戏", _page.LaunchGame))
+            new StepRow(3, "进入多人游戏", Button(LauncherText.Get("启动游戏"), _page.LaunchGame))
         ];
         _joinGuide = GuideCard("加入好友的房间", "支持独立陶瓦、HMCL 与 PCL CE 创建的标准 U/ 房间码。", _joinSteps);
-        (_membersCard, StackPanel membersBody) = Card("房间成员");
+        (_membersCard, StackPanel membersBody) = Card(LauncherText.Get("房间成员"));
         membersBody.Children.Add(_members);
         _lobby.Children.Add(_hostGuide); _lobby.Children.Add(_joinGuide); _lobby.Children.Add(_membersCard);
 
         // ---------- Footer ----------
-        _uninstall = Link("卸载组件", () => _ = _page.RequestUninstallAsync());
+        _uninstall = Link(LauncherText.Get("卸载组件"), () => _ = _page.RequestUninstallAsync());
         var attribution = Secondary(TerracottaLobbyController.Attribution, 12);
         attribution.HorizontalAlignment = HorizontalAlignment.Center;
         var links = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 2, 0, 0),
-            Children = { Link("联机帮助", TerracottaLobbyController.OpenHelp), Secondary(" · ", 12), Link("项目与许可", TerracottaLobbyController.OpenLicense), _uninstallDot, _uninstall } };
+            Children = { Link(LauncherText.Get("联机帮助"), TerracottaLobbyController.OpenHelp), Secondary(" · ", 12), Link(LauncherText.Get("项目与许可"), TerracottaLobbyController.OpenLicense), _uninstallDot, _uninstall } };
         _lobby.Children.Add(new StackPanel { Margin = new Thickness(0, 18, 0, 0), Children = { attribution, links } });
 
         // ---------- Component page ----------
-        _verify = Button("校验文件", () => _ = _page.VerifyComponentAsync());
-        _repair = Button("修复组件", () => _ = _page.RepairComponentAsync(), primary: true);
+        _verify = Button(LauncherText.Get("校验文件"), () => _ = _page.VerifyComponentAsync());
+        _repair = Button(LauncherText.Get("修复组件"), () => _ = _page.RepairComponentAsync(), primary: true);
         _bundled = Button("", () => _ = _page.UseBundledAsync());
-        _check = Button("检查更新", () => _ = _page.CheckUpdatesAsync(), primary: true);
-        _install = Button("安装并使用", () => _ = _page.InstallUpstreamAsync(), primary: true);
-        _releasePage = Button("查看发布页", () => { if (_page.Upstream is { } release) ModBase.OpenWebsite(release.Page); });
+        _check = Button(LauncherText.Get("检查更新"), () => _ = _page.CheckUpdatesAsync(), primary: true);
+        _install = Button(LauncherText.Get("安装并使用"), () => _ = _page.InstallUpstreamAsync(), primary: true);
+        _releasePage = Button(LauncherText.Get("查看发布页"), () => { if (_page.Upstream is { } release) ModBase.OpenWebsite(release.Page); });
         _updates.Children.Add(_updateError); _updates.Children.Add(_updateNotice);
 
-        var (componentCard, component) = Card("陶瓦联机组件");
+        var (componentCard, component) = Card(LauncherText.Get("陶瓦联机组件"));
         component.Children.Add(Secondary("联机由陶瓦联机组件完成；启动器默认使用经过适配验证的版本。", 13));
         _version.SetResourceReference(TextBlock.ForegroundProperty, "ColorBrush2");
         component.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 12, 0, 0), Children = { _version, _origin } });
         component.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0), Children = { _healthDot, _health } });
         component.Children.Add(_work);
-        component.Children.Add(Row(_repair, _verify, _bundled, Button("返回联机大厅", () => _page.ShowSection(TerracottaLobbyController.LobbySection.Lobby))));
+        component.Children.Add(Row(_repair, _verify, _bundled, Button(LauncherText.Get("返回联机大厅"), () => _page.ShowSection(TerracottaLobbyController.LobbySection.Lobby))));
         _updates.Children.Add(componentCard);
 
-        var (upstreamCard, upstream) = Card("上游更新");
+        var (upstreamCard, upstream) = Card(LauncherText.Get("上游更新"));
         upstream.Children.Add(Secondary("查询陶瓦联机在 GitHub 上的最新发布。", 13));
         upstream.Children.Add(Row(_check));
         upstream.Children.Add(_checking);
@@ -235,7 +235,7 @@ internal sealed class ClassicTerracottaLobbyView : IDisposable
         string? activity = _page.ActivityLabel, error = _page.ErrorText, share = _page.ShareValue;
         int players = _page.Players.Count;
 
-        _headline.Text = activity is not null && stage == TerracottaLobbyController.LobbyStage.Setup ? "正在准备陶瓦联机" : stage switch {
+        _headline.Text = activity is not null && stage == TerracottaLobbyController.LobbyStage.Setup ? LauncherText.Get("正在准备陶瓦联机") : stage switch {
             TerracottaLobbyController.LobbyStage.Setup => "和好友一起联机",
             TerracottaLobbyController.LobbyStage.Lobby => joinFlow ? "加入好友的世界" : "邀请好友来你的世界",
             TerracottaLobbyController.LobbyStage.Connecting => host ? "正在开设房间" : "正在连接房主",
@@ -259,9 +259,9 @@ internal sealed class ClassicTerracottaLobbyView : IDisposable
         Show(_busy, activity is not null || connecting);
 
         Show(_ticket, room && share is not null);
-        _shareLabel.Text = host ? "房间码" : "直连地址";
+        _shareLabel.Text = host ? LauncherText.Get("房间码") : LauncherText.Get("直连地址");
         _shareText.Text = share ?? "";
-        _copy.Text = DateTime.UtcNow - _copiedAt < TimeSpan.FromSeconds(1.6) ? "已复制" : "复制";
+        _copy.Text = DateTime.UtcNow - _copiedAt < TimeSpan.FromSeconds(1.6) ? LauncherText.Get("已复制") : LauncherText.Get("复制");
         _copy.IsEnabled = idle && share is not null;
 
         Show(_codeRow, joinFlow);
@@ -269,7 +269,7 @@ internal sealed class ClassicTerracottaLobbyView : IDisposable
         _codeBox.IsEnabled = _paste.IsEnabled = joinFlow && idle;
 
         Show(_enable, stage == TerracottaLobbyController.LobbyStage.Setup);
-        _enable.Text = _page.ComponentCached ? "启用陶瓦联机" : "下载并启用";
+        _enable.Text = _page.ComponentCached ? LauncherText.Get("启用陶瓦联机") : LauncherText.Get("下载并启用");
         _enable.IsEnabled = idle;
         Show(_create, createFlow); _create.IsEnabled = idle;
         Show(_join, joinFlow); _join.IsEnabled = idle && !string.IsNullOrWhiteSpace(_page.Code);
@@ -341,7 +341,7 @@ internal sealed class ClassicTerracottaLobbyView : IDisposable
         if (!string.IsNullOrWhiteSpace(player.Vendor)) text.Children.Add(Secondary(player.Vendor, 12));
         Grid.SetColumn(text, 1); row.Children.Add(text);
         var tag = new Border { CornerRadius = new CornerRadius(9), Padding = new Thickness(9, 1, 9, 2), VerticalAlignment = VerticalAlignment.Center,
-            Child = new TextBlock { Text = hostRow ? "房主" : player.Kind == "LOCAL" ? "本机" : "成员", FontSize = 12 } };
+            Child = new TextBlock { Text = hostRow ? LauncherText.Get("房主") : player.Kind == "LOCAL" ? LauncherText.Get("本机") : LauncherText.Get("成员"), FontSize = 12 } };
         tag.SetResourceReference(Border.BackgroundProperty, hostRow ? "ColorBrush6" : "ColorBrushBg1");
         Grid.SetColumn(tag, 2); row.Children.Add(tag);
         return row;
@@ -354,7 +354,7 @@ internal sealed class ClassicTerracottaLobbyView : IDisposable
         TerracottaRelease selected = page.SelectedRelease;
 
         _version.Text = "v" + selected.Version;
-        _origin.Text = selected.IsBundled ? "启动器适配版本" : "手动安装的版本";
+        _origin.Text = selected.IsBundled ? LauncherText.Get("启动器适配版本") : LauncherText.Get("手动安装的版本");
         _origin.SetResourceReference(TextBlock.ForegroundProperty, selected.IsBundled ? "ColorBrush3" : "ColorBrushWarningText");
         TerracottaHealth? health = page.Health;
         _health.Text = health switch {
@@ -370,10 +370,10 @@ internal sealed class ClassicTerracottaLobbyView : IDisposable
         });
         _work.Text = page.ActivityLabel ?? "";
         Show(_work, working);
-        _repair.Text = health == TerracottaHealth.Missing ? "下载组件" : "修复组件";
+        _repair.Text = health == TerracottaHealth.Missing ? LauncherText.Get("下载组件") : LauncherText.Get("修复组件");
         Show(_repair, health is TerracottaHealth.Damaged or TerracottaHealth.Missing);
         _repair.IsEnabled = canChange;
-        _repair.ToolTip = canChange ? null : "请先退出房间";
+        _repair.ToolTip = canChange ? null : LauncherText.Get("请先退出房间");
         _verify.IsEnabled = idle;
         _bundled.Text = $"改回 {TerracottaComponent.Version}";
         Show(_bundled, !selected.IsBundled);
@@ -381,13 +381,13 @@ internal sealed class ClassicTerracottaLobbyView : IDisposable
 
         Show(_checking, checking);
         _check.IsEnabled = idle;
-        _check.Text = page.Upstream is null ? "检查更新" : "重新检查";
+        _check.Text = page.Upstream is null ? LauncherText.Get("检查更新") : LauncherText.Get("重新检查");
         TerracottaUpstream? upstream = page.Upstream;
         Show(_result, upstream is not null && !checking);
         if (upstream is not null) {
             bool newer = upstream.IsNewerThan(selected.Version);
             string date = upstream.Published is { } published ? " · 发布于 " + published.LocalDateTime.ToString("yyyy-MM-dd") : "";
-            _resultTitle.Text = newer ? $"发现新版本 v{upstream.Version}" : selected.Version == upstream.Version ? "已在使用最新版本" : "当前版本不低于上游最新版";
+            _resultTitle.Text = newer ? $"发现新版本 v{upstream.Version}" : selected.Version == upstream.Version ? LauncherText.Get("已在使用最新版本") : "当前版本不低于上游最新版";
             _resultTitle.SetResourceReference(TextBlock.ForegroundProperty, newer ? "ColorBrush2" : "ColorBrush1");
             _resultMeta.Text = $"上游最新 v{upstream.Version}{date} · 当前使用 v{selected.Version}";
             Show(_newer, newer);
@@ -398,7 +398,7 @@ internal sealed class ClassicTerracottaLobbyView : IDisposable
             SetHint(_unavailable, upstream.Unavailable);
             Show(_install, upstream.Package is not null);
             _install.IsEnabled = canChange;
-            _install.ToolTip = canChange ? null : "请先退出房间";
+            _install.ToolTip = canChange ? null : LauncherText.Get("请先退出房间");
         }
         _checkedAt.Text = page.CheckedAt is { } at ? "上次检查 · " + at.ToString("HH:mm") : "";
         Show(_checkedAt, page.CheckedAt is not null && !checking);

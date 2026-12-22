@@ -41,19 +41,19 @@ public partial class PageSetupSystem {
         "将世界备份和环境还原点从：\r\n" + oldRoot + "\r\n\r\n迁移到：\r\n" + newRoot +
         "\r\n\r\n数据复制并校验成功后才切换位置，随后清理旧目录。请选择空文件夹，并等待当前游戏和文件任务结束。",
         "更改备份存储位置", "取消", "迁移", IsWarn: true, HighLight: false) == 2;
-    internal Action<string> ReportBackupStorageError = message => ModMain.MyMsgBox(message, "备份迁移未完成", IsWarn: true);
+    internal Action<string> ReportBackupStorageError = message => ModMain.MyMsgBox(message, LauncherText.Get("备份迁移未完成"), IsWarn: true);
 
     private void RefreshBackupStorage() {
         try { TextBackupStoragePath.Text = BackupStorage.Root; }
         catch (Exception error) { TextBackupStoragePath.Text = "无法读取存储位置：" + error.Message; }
         bool changing = BackupStorage.IsChanging;
         BtnBackupStorageChoose.IsEnabled = !changing;
-        LabBackupStorageStatus.Text = changing ? "正在迁移，请在任务列表中查看进度。" : "";
+        LabBackupStorageStatus.Text = changing ? LauncherText.Get("正在迁移，请在任务列表中查看进度。") : "";
         LabBackupStorageStatus.Visibility = changing ? Visibility.Visible : Visibility.Collapsed;
     }
     private void BtnBackupStorageChoose_Click(object sender, RoutedEventArgs e) {
         try {
-            if (BackupStorage.IsChanging) { ModMain.Hint("备份数据正在迁移，请稍候。"); return; }
+            if (BackupStorage.IsChanging) { ModMain.Hint(LauncherText.Get("备份数据正在迁移，请稍候。")); return; }
             string selected = SelectBackupFolder();
             if (string.IsNullOrWhiteSpace(selected)) return;
             string target = Path.GetFullPath(selected), current = BackupStorage.Root;
@@ -64,18 +64,18 @@ public partial class PageSetupSystem {
                 RefreshBackupStorage();
                 if (failure is not null) { Logger.Warn(failure, "迁移备份存储位置失败"); ReportBackupStorageError(failure.Message); }
                 else if (result is not null) {
-                    ModMain.Hint(result.CleanupComplete ? "备份与还原点已迁移，新位置已生效。" : "新位置已生效，旧目录部分文件未清理，请保留并检查：" + result.PreviousRoot,
+                    ModMain.Hint(result.CleanupComplete ? LauncherText.Get("备份与还原点已迁移，新位置已生效。") : "新位置已生效，旧目录部分文件未清理，请保留并检查：" + result.PreviousRoot,
                         result.CleanupComplete ? ModMain.HintType.Green : ModMain.HintType.Red);
-                } else if (canceled) ModMain.Hint("迁移已取消，原备份位置保持有效。");
-            })) ModMain.Hint("备份数据正在迁移，请稍候。");
+                } else if (canceled) ModMain.Hint(LauncherText.Get("迁移已取消，原备份位置保持有效。"));
+            })) ModMain.Hint(LauncherText.Get("备份数据正在迁移，请稍候。"));
             RefreshBackupStorage();
         } catch (Exception error) { Logger.Warn(error, "更改备份存储位置失败"); ReportBackupStorageError(error.Message); RefreshBackupStorage(); }
     }
     private void BtnBackupStorageOpen_Click(object sender, RoutedEventArgs e) {
         try {
             string root = BackupStorage.Root;
-            if (!Directory.Exists(root)) { ModMain.Hint("当前备份目录尚未创建。"); return; }
+            if (!Directory.Exists(root)) { ModMain.Hint(LauncherText.Get("当前备份目录尚未创建。")); return; }
             ModBase.OpenExplorer(root);
-        } catch (Exception error) { ModMain.MyMsgBox(error.Message, "无法打开备份目录", IsWarn: true); }
+        } catch (Exception error) { ModMain.MyMsgBox(error.Message, LauncherText.Get("无法打开备份目录"), IsWarn: true); }
     }
 }

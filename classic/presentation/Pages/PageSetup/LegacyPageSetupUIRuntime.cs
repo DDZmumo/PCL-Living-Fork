@@ -121,11 +121,11 @@ public sealed class LegacyPageSetupUIRuntime {
                 Host.Shell(LegacySetupShellElement.OtherTest).Visibility = Hidden(!HiddenForceShow && Read("UiHiddenOtherTest"));
                 Host.Shell(LegacySetupShellElement.OtherNavigation).Visibility = Visibility.Visible;
             }
-            ((MyRadioButtonView)Host.Shell(LegacySetupShellElement.TitleOther)).Text = "更多";
+            ((MyRadioButtonView)Host.Shell(LegacySetupShellElement.TitleOther)).Text = LauncherText.Get("更多");
             if (Host.IsPage(LegacySetupShellPage.InstanceSelect)) Host.RefreshEmptyDownload();
             if (Host.IsPage(LegacySetupShellPage.Launch)) Host.RefreshLaunchButtons();
             if (Host.IsPage(LegacySetupShellPage.InstanceSetup) && Host.HasDisabledModsPage()) Host.RefreshDisabledModsDownload();
-            if (Host.CurrentUI() is not null) Host.CurrentUI()!.View.CardSwitch().Title = HiddenForceShow ? "功能隐藏（已暂时关闭，按 F12 以重新启用）" : "功能隐藏";
+            if (Host.CurrentUI() is not null) Host.CurrentUI()!.View.CardSwitch().Title = HiddenForceShow ? LauncherText.Get("功能隐藏（已暂时关闭，按 F12 以重新启用）") : LauncherText.Get("功能隐藏");
             Host.ApplyModpackVisibility();
         } catch (Exception error) { Logger.Error(error, "刷新功能隐藏项目失败"); }
     }
