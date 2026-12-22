@@ -118,10 +118,13 @@ internal sealed partial class GlassAudioVisualizer {
         }
         Smooth(dt, count, valid);
         stage = Started();
+        var previous = Effect;
         RefreshEffect();
         Finished("upload", stage);
         stage = Started();
-        InvalidateVisual();
+        // The shader reads a retained transparent rectangle. WPF propagates sampler and
+        // constant changes directly. Only CPU geometry and a path switch need a fresh drawing.
+        if (Effect == null || !ReferenceEquals(previous, Effect)) InvalidateVisual();
         Finished("invalidate", stage);
         if (!_active && _presence < .002) { _presence = 0; Array.Clear(_levels); Unhook(); }
     }

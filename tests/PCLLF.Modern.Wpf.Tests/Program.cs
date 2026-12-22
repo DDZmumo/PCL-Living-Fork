@@ -103,6 +103,7 @@ internal static class Program {
             BackdropCloakChecks.Run();
             UiEffectSessionChecks.Run(forced: false);
             WallpaperBlurChecks.Run();
+            DevCompositionChecks.SpectrumUploads();
             GlassPixelChecks.Run();
             PopupBackdropChecks.Run();
             CheckEmbeddedResources(repositoryRoot);

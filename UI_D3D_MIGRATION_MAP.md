@@ -6,7 +6,9 @@
 
 **目标**　在现代工作台和经典界面减少操作后的等待、滚动和转场中的长帧。保持两套界面的样式、控件、染色规则、动画曲线和键鼠行为。首轮限 Dev 实验，沿用现有选项。默认渲染策略、地图和投影后端独立演进。
 
-**Dev 实现进度**　阶段 2 至 5 已有可独立启用的实验。双界面共用[视频与磨砂成对提交](PCLLF.WPF.Core/Glass/VideoWallpaperPlayback.D3D.cs)，现代工作台试用[退出页合成](PCLLF.WPF.Core/Glass/Effects/ComposedPageExit.cs)。[四组对照脚本](native/ui_effects/Test-Local.ps1)会检查实际挂载与 DXGI 导入。现代侧栏和账户卡片试用[动态圆角和描边](native/ui_effects/RailReveal.hlsl)，双界面普通弹窗背景复用 [SceneBlur](native/ui_effects/SceneBlur.hlsl)。这些实验默认关闭。后两项通过 WPF 的 HLSL 通道处理背景，交互控件仍使用原动画时钟。静态玻璃、频谱和装饰仍需测量后决定下一步。
+**Dev 实现进度**　阶段 2 至 5 已有可独立启用的实验。双界面共用[视频与磨砂成对提交](PCLLF.WPF.Core/Glass/VideoWallpaperPlayback.D3D.cs)，现代工作台试用[退出页合成](PCLLF.WPF.Core/Glass/Effects/ComposedPageExit.cs)。[四组对照脚本](native/ui_effects/Test-Local.ps1)会检查实际挂载与 DXGI 导入。现代侧栏和账户卡片试用[动态圆角和描边](native/ui_effects/RailReveal.hlsl)，双界面普通弹窗背景复用 [SceneBlur](native/ui_effects/SceneBlur.hlsl)。这些实验默认关闭。后两项通过 WPF 的 HLSL 通道处理背景，交互控件仍使用原动画时钟。
+
+**静态磨砂和频谱**　双界面调整窗口尺寸期间，透明度变化沿用[正在生成的背景](PCLLF.WPF.Core/Glass/WallpaperBlurCache.Work.cs)，尺寸或来源改变时放弃过期计算。普通版也使用这项修复。Dev 版现有的[频谱着色器](PCLLF.WPF.Core/Glass/Effects/GlassCompositeEffect.cs)复用绘制区域，跳过相同的频带和曲线系数写入。装饰粒子、实际呈现收益和高负载设备的回退仍待测量。
 
 **下一步**　在同一台 Windows 机器上完成阶段 1，先比较自动与优先 GPU 的实际呈现。若瓶颈是页面构建或同步 I/O，先处理 UI 线程阻塞。若瓶颈集中在画面拷贝和材质合成，再推进共享表面实验。各阶段进度以 #159 的勾选和关联 PR 为准。
 
@@ -40,7 +42,7 @@ flowchart TD
 
 | 证据 | 当前结论 | 还需确认 |
 | --- | --- | --- |
-| [实验资源](native/ui_effects/UiEffects.targets)与[窗口策略](PCLLF.WPF.Core/Glass/Effects/UiEffectSession.cs) | 实验版有玻璃、场景模糊、柱状与曲线频谱、环境光五种 WPF 像素着色器。自动沿用 WPF，强制 CPU 会关闭自定义着色器 | WPF 仍可能使用硬件加速。逐窗口核对实际挂载效果和回退原因 |
+| [实验资源](native/ui_effects/UiEffects.targets)与[窗口策略](PCLLF.WPF.Core/Glass/Effects/UiEffectSession.cs) | 实验版有玻璃、场景模糊、柱状与曲线频谱、环境光、侧栏轮廓六种 WPF 像素着色器。自动沿用 WPF，强制 CPU 会关闭自定义着色器 | WPF 仍可能使用硬件加速。逐窗口核对实际挂载效果和回退原因 |
 | [共享取景](PCLLF.WPF.Core/Glass/GlassSurface.Preparation.cs)与[切页回放](tests/PCLLF.Native.Facade.Tests/RailAllocationChecks.cs) | #160 在 Wine 下对比 `c392a0b8` 与 `ed7f74a7`。50 张卡片、80 个位置，自动模式每版 3 个进程各 6 次，整段中位耗时 63.01 → 51.56 ms | 测量包含布局及坐标校验。尚无真机显示帧率结论 |
 | [视频提交对照](https://github.com/DDZmumo/PCL-Living-Fork/blob/c392a0b844e5b727ec4ad4db2a18bb1ffd472ac2/UI_RENDERING_DESIGN_MAP.md?plain=1#L71-L74)与[原生探针](native/ui_effects/bridge.cpp) | 既有单机 CPU/GPU 提交中位耗时为 1080p 片源 2.019/1.960 ms，4K 片源 2.014/2.058 ms。两种片源均按 1920×1080 原画、320×180 磨砂输出 | 原型仍需从内存上传原画。先量化硬件解码表面复用能减少多少传输和等待 |
 | [桌面背景宿主](PCLLF.WPF.Core/Glass/GlassCompositionHost.cs)与[合成树](PCLLF.WPF.Core/Glass/GlassDesktopComposition.cs) | Windows 11 路径已在 WPF 窗口下方维护无激活伴随窗口，使用 `Windows.UI.Composition`。Windows 10 有[独立兼容入口](PCLLF.WPF.Core/Glass/GlassWin10AccentHost.cs) | 现有宿主只证明桌面背景的可行性。应用内视频、任意控件层级和独立动画尚需验证 |
@@ -103,6 +105,8 @@ flowchart LR
 
 **验收**　1、10、50 张卡片，同源同半径滚动无额外静态重建。核对两个半径、隐藏后恢复、换父容器、负坐标弹窗与混合 DPI。连续开合普通和警告弹窗各 30 次，检查输入释放、首个可见帧和收尾跳动。
 
+[缩放回放](tests/PCLLF.Native.Facade.Tests/RenderingMapChecks.cs)使用 50 张卡片，连续调整 21 次宽度并移除 9 张卡片。随后占用两个像素工作线程，连续调整 8 次宿主透明度，检查同一任务和上一张磨砂是否保留。再次改变宽度必须替换旧任务，完成后所有卡片共用新尺寸的图像。
+
 ### 5　合成动画与交互
 
 **入口**　[工作台转场](modern/Main/Glass/GlassLauncherView.xaml.cs) · [平滑滚动](PCLLF.WPF.Core/Motion/SmoothScroll.cs) · [动画回归](tests/PCLLF.Native.Facade.Tests/GlassMotionChecks.cs)
@@ -118,7 +122,9 @@ flowchart LR
 
 **入口**　[频谱绘制](modern/Main/Glass/GlassAudioVisualizer.Frame.cs) · [更新卡片](modern/Main/Controls/LauncherUpdateCardBackground.cs) · [装饰回放](tests/PCLLF.Native.Facade.Tests/DecorationChecks.cs)
 
-CPU 保留音频采样和 FFT，比较只上传频带或曲线系数的成本。分开测试 0、12、16、256 粒子，记录批绘准备和合成时间。低密度星点没有稳定收益时保留原实现。经典主页保持原有功能范围。
+CPU 保留音频采样和 FFT。柱状和曲线频谱以最后一次成功写入的数据为准，纹理忙时在下一帧重试。颜色和透明度常量独立更新。[组件检查](tests/PCLLF.Modern.Wpf.Tests/DevCompositionChecks.cs)覆盖重复静音、各行变更和恢复，[像素回放](tests/PCLLF.Modern.Wpf.Tests/GlassPixelChecks.cs)核对幅度和染色。[启动器回放](tests/PCLLF.Native.Facade.Tests/RenderingAudioChecks.cs)在着色器实际挂载后检查同一绘制区域内的变化和恢复。
+
+分开测试 0、12、16、256 粒子，记录批绘准备和合成时间。低密度星点没有稳定收益时保留原实现。经典主页保持原有功能范围。
 
 **验收**　暂停、换歌、跳转、隐藏、最小化和关停动效后没有残留绘制订阅。空闲 60 秒无新增周期性上传、读回或模糊图重建。
 

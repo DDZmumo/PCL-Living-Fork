@@ -192,6 +192,21 @@ internal static class RenderingAudioChecks {
                         $"coverage={coverage} meanAlphaError={mean:F3} p95Alpha={deltas[(int)(.95*deltas.Length)]} drawUs={draw[draw.Length/2]*1000:F1}");
                     Native.Check(coverage > 5000 && enabled == (view.Effect != null) && (enabled ? mean < 7 : mean == 0),
                         "Spectrum did not preserve geometry, fallback or visual coverage.");
+                    if (enabled) {
+                        // Keep the existing drawing and change only the sampler. No InvalidateVisual
+                        // here: a retained shader plane must show the new data and recover exactly.
+                        var shader = view.Effect;
+                        var saved = levels.ToArray();
+                        Array.Fill(levels, .2);
+                        Native.Call(view.GetType(), "RefreshEffect", view);
+                        var changed = Paint();
+                        saved.CopyTo(levels, 0);
+                        Native.Call(view.GetType(), "RefreshEffect", view);
+                        var restored = Paint();
+                        Native.Check(ReferenceEquals(shader, view.Effect) && !changed.AsSpan().SequenceEqual(output) &&
+                            restored.AsSpan().SequenceEqual(output), "Retained spectrum failed to track changed or restored bands.");
+                        Console.WriteLine($"PASS retained spectrum classic={legacy} style={style}");
+                    }
                 }
             }
             int prior = stages["snapshot"].Count;

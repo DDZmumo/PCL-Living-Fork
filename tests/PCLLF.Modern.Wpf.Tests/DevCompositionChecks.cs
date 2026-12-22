@@ -59,11 +59,33 @@ internal static class DevCompositionChecks {
         } finally { exit.Dispose(); window.Close(); }
     }
 
+    internal static void SpectrumUploads() {
+        foreach (var (width, rows) in new[] { (80, 1), (20, 3) }) {
+            var texture = new SpectrumTexture(width, rows);
+            var copy = new int[width * rows];
+            Check(texture.Upload(), "First silent frame was skipped.");
+            for (int i = 0; i < 60; ++i) Check(!texture.Upload(), "Repeated silence dirtied the spectrum.");
+            for (int row = 0; row < rows; ++row) {
+                texture.Pixels[(row + 1) * width - 1] = 0x123400 + row;
+                Check(texture.Upload() && !texture.Upload(), "Changed spectrum coefficient did not upload exactly once.");
+                texture.Image.CopyPixels(copy, width * 4, 0);
+                Check(copy.Select(value => value & 0xffffff).SequenceEqual(texture.Pixels), "Stale spectrum bytes.");
+            }
+            Array.Clear(texture.Pixels);
+            Check(texture.Upload() && !texture.Upload(), "Returning to silence left old spectrum data.");
+            Console.WriteLine($"PASS spectrum {width}x{rows} repeated=60 extraWrites=0 changedRows={rows}");
+        }
+    }
+
     internal static void MotionPlanes(bool requireHardware) {
+        SpectrumUploads();
         Check(DevComposition.RailRequested == UiEffects.Available &&
               DevComposition.ModalRequested == UiEffects.Available &&
               !DevComposition.PageRequested && !DevComposition.VideoRequested, "Unexpected motion switches.");
-        if (UiEffects.Available && !UiEffects.ForceCpu) GlassPixelChecks.CheckReveal();
+        if (UiEffects.Available && !UiEffects.ForceCpu) {
+            GlassPixelChecks.CheckSpectrum();
+            GlassPixelChecks.CheckReveal();
+        }
         var original = new DropShadowEffect();
         var blur = new BlurEffect { Radius = 3 };
         var body = new Border { Background = Brushes.SteelBlue, Effect = original };

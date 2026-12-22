@@ -36,6 +36,29 @@ internal static class GlassPixelChecks {
 
     // RenderTargetBitmap runs the shader through WPF's software rasterizer.
     // This tests coverage and premultiplied color, not hardware throughput.
+    internal static void CheckSpectrum() {
+        foreach (bool line in new[] { false, true }) {
+            var effect = new SpectrumBarsEffect(line);
+            var layer = new Border { Width = 200, Height = 80, Background = Brushes.Transparent, Effect = effect };
+            byte[] Frame(double level, Color ink) {
+                if (line) {
+                    var points = Enumerable.Range(0, 6).Select(i => new Point(i * 40, 78 - level * 72)).ToArray();
+                    effect.SetLine(points, 1, ink, 200, 80, 74, 1);
+                } else effect.SetBars(Enumerable.Repeat(level, 20).ToArray(), 1, ink, 200, 80, 5, 1);
+                return Paint(layer, 1);
+            }
+            var high = Frame(.8, Colors.White);
+            var low = Frame(.2, Colors.White);
+            var tint = Frame(.2, Colors.Red);
+            var restored = Frame(.8, Colors.White);
+            static int Coverage(byte[] bytes) => bytes.Where((_, i) => i % 4 == 3).Count(v => v > 8);
+            if (Coverage(low) < 500 || Coverage(high) <= Coverage(low) * 2 || low.AsSpan().SequenceEqual(tint) ||
+                Coverage(tint) != Coverage(low) || !restored.AsSpan().SequenceEqual(high))
+                throw new InvalidOperationException($"Spectrum sampler or ink failed to update, line={line}.");
+            Console.WriteLine($"PASS retained spectrum pixels line={line} high={Coverage(high)} low={Coverage(low)}");
+        }
+    }
+
     internal static void CheckReveal() {
         if (RailRevealEffect.Shader.Value == null) throw new InvalidOperationException("Missing RailReveal bytecode.");
         var effect = new RailRevealEffect();

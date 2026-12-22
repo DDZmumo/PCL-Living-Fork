@@ -320,6 +320,26 @@ internal sealed class SceneBlurEffect : ShaderEffect {
     }
 }
 
+// The sampler consumes quantized data. Even while smoothing is still running, many frames
+// (especially silence) have identical bytes. Compare against the last successful write, not
+// the last attempt: a busy WPF texture must be retried next frame.
+internal sealed class SpectrumTexture(int columns, int rows) {
+    internal WriteableBitmap Image { get; } = new(columns, rows, 96, 96, PixelFormats.Bgr32, null);
+    internal int[] Pixels { get; } = new int[columns * rows];
+    private readonly int[] _committed = new int[columns * rows];
+    private bool _hasFrame;
+
+    internal bool Upload() {
+        if (_hasFrame && Pixels.AsSpan().SequenceEqual(_committed)) return false;
+        if (!Image.TryLock(new Duration(TimeSpan.Zero))) return false;
+        try { Image.WritePixels(new Int32Rect(0, 0, columns, rows), Pixels, columns * 4, 0); }
+        finally { Image.Unlock(); }
+        Pixels.CopyTo(_committed, 0);
+        _hasFrame = true;
+        return true;
+    }
+}
+
 internal sealed class SpectrumBarsEffect : ShaderEffect {
     internal static readonly Lazy<PixelShader?> Shader = new(() => UiEffects.Load("SpectrumBars",
         "F007C9F557BB2C9A038A324DB51BB25B938313AEDF1E1EB08D2BF56CE726B037"));
@@ -332,11 +352,10 @@ internal sealed class SpectrumBarsEffect : ShaderEffect {
     private static readonly DependencyProperty SizeData = Constant("SizeData", 0);
     private static readonly DependencyProperty Ink = Constant("Ink", 1);
     private static readonly DependencyProperty Mapping = Constant("Mapping", 2);
-    private WriteableBitmap? _data;
-    private int[] _pixels = [];
+    private SpectrumTexture? _texture;
     internal UiShader Kind => LineShader.IsValueCreated && PixelShader == LineShader.Value ? UiShader.Line : UiShader.Bars;
     public SpectrumBarsEffect() : this(false) { }
-    private SpectrumBarsEffect(bool line) {
+    internal SpectrumBarsEffect(bool line) {
         PixelShader = line ? LineShader.Value : Shader.Value;
         UpdateShaderValue(Bands);
         UpdateShaderValue(SizeData);
@@ -351,32 +370,34 @@ internal sealed class SpectrumBarsEffect : ShaderEffect {
             width < barWidth || presence <= .001 || Shader.Value == null) return null;
         var effect = target.Effect is SpectrumBarsEffect current && current.PixelShader == Shader.Value
             ? current : new SpectrumBarsEffect();
-        effect.EnsureBuffer(count, 1);
-        for (int i = 0; i < count; i++) {
-            double edge = Math.Min(i + 1, count - i) / Math.Min(5d, count / 2d);
-            double level = levels[i] * presence * Math.Min(1, .55 + .45 * edge);
-            effect._pixels[i] = (int)Math.Round(255 * Math.Clamp(level, 0, 1)) << 16;
-        }
-        effect.Upload();
-        double pitch = count == 1 ? width : (width - barWidth) / (count - 1);
-        effect.SetValue(SizeData, new Point4D(width, height, pitch, barWidth/2));
-        effect.SetValue(Ink, new Point4D(color.R/255d, color.G/255d, color.B/255d, presence));
-        effect.SetValue(Mapping, new Point4D(count, 1d/count, (count == 1 ? width : barWidth)/2, VisualTreeHelper.GetDpi(target).DpiScaleX));
+        effect.SetBars(levels, presence, color, width, height, barWidth, VisualTreeHelper.GetDpi(target).DpiScaleX);
         return effect;
     }
 
-    private void EnsureBuffer(int columns, int rows) {
-        if (_data?.PixelWidth == columns && _data.PixelHeight == rows) return;
-        _pixels = new int[columns * rows];
-        _data = new WriteableBitmap(columns, rows, 96, 96, PixelFormats.Bgr32, null);
-        SetValue(Bands, new ImageBrush(_data) { Stretch = Stretch.Fill });
+    internal void SetBars(double[] levels, double presence, Color color, double width, double height, double barWidth, double dpi) {
+        int count = levels.Length;
+        var texture = EnsureBuffer(count, 1);
+        for (int i = 0; i < count; i++) {
+            double edge = Math.Min(i + 1, count - i) / Math.Min(5d, count / 2d);
+            double level = levels[i] * presence * Math.Min(1, .55 + .45 * edge);
+            texture.Pixels[i] = (int)Math.Round(255 * Math.Clamp(level, 0, 1)) << 16;
+        }
+        texture.Upload();
+        double pitch = count == 1 ? width : (width - barWidth) / (count - 1);
+        SetConstant(SizeData, new Point4D(width, height, pitch, barWidth/2));
+        SetConstant(Ink, new Point4D(color.R/255d, color.G/255d, color.B/255d, presence));
+        SetConstant(Mapping, new Point4D(count, 1d/count, (count == 1 ? width : barWidth)/2, dpi));
     }
 
-    private void Upload() {
-        var data = _data!;
-        if (!data.TryLock(new Duration(TimeSpan.Zero))) return;
-        try { data.WritePixels(new Int32Rect(0, 0, data.PixelWidth, data.PixelHeight), _pixels, data.PixelWidth * 4, 0); }
-        finally { data.Unlock(); }
+    private SpectrumTexture EnsureBuffer(int columns, int rows) {
+        if (_texture is { } current && current.Image.PixelWidth == columns && current.Image.PixelHeight == rows) return current;
+        var next = new SpectrumTexture(columns, rows);
+        SetValue(Bands, new ImageBrush(next.Image) { Stretch = Stretch.Fill });
+        return _texture = next;
+    }
+
+    private void SetConstant(DependencyProperty property, Point4D value) {
+        if ((Point4D)GetValue(property) != value) SetValue(property, value);
     }
 
     internal static SpectrumBarsEffect? ConfigureLine(FrameworkElement target, Point[] points, double presence, Color color,
@@ -387,7 +408,13 @@ internal sealed class SpectrumBarsEffect : ShaderEffect {
             presence <= .001 || LineShader.Value == null) return null;
         var effect = target.Effect is SpectrumBarsEffect current && current.PixelShader == LineShader.Value
             ? current : new SpectrumBarsEffect(true);
-        effect.EnsureBuffer(n, 3);
+        effect.SetLine(points, presence, color, width, height, amplitude, VisualTreeHelper.GetDpi(target).DpiScaleY);
+        return effect;
+    }
+
+    internal void SetLine(Point[] points, double presence, Color color, double width, double height, double amplitude, double dpi) {
+        int n = points.Length - 1;
+        var texture = EnsureBuffer(n, 3);
         // Compute cubic terms once per segment rather than once per pixel. 255*256 is
         // exactly representable by a normalized high byte and a low byte divided by 256.
         static int Pack(double value) => (int)Math.Round(Math.Clamp(value, 0, 1) * 65280);
@@ -398,16 +425,15 @@ internal sealed class SpectrumBarsEffect : ShaderEffect {
             double c = .5 * (p2 - p0);
             double b = p2 - p1 - c - a;
             int r = Pack(a / 4 + .5), g = Pack(b / 5 + .5), blue = Pack(c + .5);
-            effect._pixels[i] = ((r >> 8) << 16) | (g & 0xff00) | (blue >> 8);
-            effect._pixels[n + i] = ((r & 255) << 16) | ((g & 255) << 8) | (blue & 255);
-            effect._pixels[2 * n + i] = Pack(p1) << 8;
+            texture.Pixels[i] = ((r >> 8) << 16) | (g & 0xff00) | (blue >> 8);
+            texture.Pixels[n + i] = ((r & 255) << 16) | ((g & 255) << 8) | (blue & 255);
+            texture.Pixels[2 * n + i] = Pack(p1) << 8;
         }
-        effect.Upload();
+        texture.Upload();
         double span = amplitude - 2;
-        effect.SetValue(SizeData, new Point4D(width, 1 / amplitude, span * n / width, VisualTreeHelper.GetDpi(target).DpiScaleY));
-        effect.SetValue(Ink, new Point4D(color.R / 255d, color.G / 255d, color.B / 255d, presence));
-        effect.SetValue(Mapping, new Point4D(n, 1d / n, Math.Min(height, amplitude + 6), span));
-        return effect;
+        SetConstant(SizeData, new Point4D(width, 1 / amplitude, span * n / width, dpi));
+        SetConstant(Ink, new Point4D(color.R / 255d, color.G / 255d, color.B / 255d, presence));
+        SetConstant(Mapping, new Point4D(n, 1d / n, Math.Min(height, amplitude + 6), span));
     }
 }
 
