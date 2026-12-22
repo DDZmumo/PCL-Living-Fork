@@ -11,6 +11,7 @@ namespace PCLLF.Native.Facade.Tests;
 // Inspect the actual uncompressed LF single-file image in place. Never execute the candidate
 // or load its assemblies. The product's reader validates all manifest entries before use.
 internal static class RenderingBundleChecks {
+    private const string Runtime = "PCLLF.Native.pcllf_composition.dll";
     private const string Prefix = "PCLLF.Shaders.";
     internal static void Run(bool prototype) {
         string file = Environment.GetEnvironmentVariable("PCLLF_UI_BUNDLE") ?? "";
@@ -31,6 +32,10 @@ internal static class RenderingBundleChecks {
                 expected.Add(name, copy.ToArray());
             }
             Native.Check(expected.Count == 5, "Run the prototype check with the shader-enabled test fixture.");
+            using var runtime = core.GetManifestResourceStream(Runtime) ?? throw new InvalidDataException("Missing Dev component.");
+            using var image = new MemoryStream();
+            runtime.CopyTo(image);
+            expected.Add(Runtime, image.ToArray());
         }
         // Read the v6 entry spans from the already validated manifest, keeping the file locked for reading.
         input.Position = identity.HeaderOffset;
@@ -44,6 +49,7 @@ internal static class RenderingBundleChecks {
             byte kind = reader.ReadByte();
             string entry = reader.ReadString();
             Native.Check(!Path.GetFileName(entry).Equals("ui_effects.dll", StringComparison.OrdinalIgnoreCase) &&
+                !Path.GetFileName(entry).Equals("pcllf_composition.dll", StringComparison.OrdinalIgnoreCase) &&
                 !entry.EndsWith(".ps", StringComparison.OrdinalIgnoreCase), "Standalone test asset in launcher payload.");
             if (!assemblies.Remove(entry, out var reference)) continue;
             Native.Check(kind == 1 && compressed == 0 && size is > 0 and < 64 * 1024 * 1024, "Unexpected WPF assembly entry.");
@@ -54,7 +60,7 @@ internal static class RenderingBundleChecks {
             input.Position = position;
         }
         Native.Check(assemblies.Count == 0, "A WPF backend was omitted from the package.");
-        Console.WriteLine($"PASS bundle product={identity.ProductVersion} both WPF assemblies, {expected.Count} shaders each, no loose bytecode or probe.");
+        Console.WriteLine($"PASS bundle product={identity.ProductVersion} both WPF assemblies, {expected.Count} Dev resources each, no loose bytecode or probe.");
     }
 
     private static bool IsShader(string value) => value.StartsWith(Prefix, StringComparison.Ordinal);
@@ -66,7 +72,8 @@ internal static class RenderingBundleChecks {
         foreach (var handle in metadata.ManifestResources) {
             var resource = metadata.GetManifestResource(handle);
             var name = metadata.GetString(resource.Name);
-            if (!IsShader(name)) continue;
+            Native.Check(!name.EndsWith("ui_effects.dll", StringComparison.OrdinalIgnoreCase), "Embedded test probe.");
+            if (!IsShader(name) && name != Runtime) continue;
             Native.Check(names.Add(name) && resource.Implementation.IsNil, "Duplicate or external shader resource.");
             if (!expected.TryGetValue(name, out byte[]? bytes)) throw new InvalidDataException($"Unexpected {name}");
             var resources = image.PEHeaders.CorHeader!.ResourcesDirectory;

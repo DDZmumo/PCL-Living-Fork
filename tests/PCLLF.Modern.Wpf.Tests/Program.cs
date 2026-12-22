@@ -24,6 +24,15 @@ internal static class Program {
             return UiEffectsProbe.Run(repository, mode);
         bool animationChild = arguments.Length == 2 && arguments[1] == "--animation-driver-child";
         try {
+            if (arguments is [_, "--ui-composition-hardware"]) {
+                _ = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                DevCompositionChecks.Hardware();
+                return 0;
+            }
+            if (arguments is [_, "--ui-composition"]) {
+                DevCompositionChecks.Run();
+                return 0;
+            }
             if (arguments is [_, "--ui-software"]) {
                 System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
                 _ = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };

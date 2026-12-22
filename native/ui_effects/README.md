@@ -51,7 +51,8 @@
 | Sleep | 需要 Media 中的 4K 文件。复现最小化、隐藏、模拟游戏运行后失焦、恢复和窗口关闭。POWER 行包括进程 CPU、内存、帧回调以及视频队列和缓冲池长度 |
 | FirstSwitch | 两个方向各用新进程，先渲染来源窗口再建目标页，保留经典侧栏和个性化页的实际加载事件，交错比较同一构建有无方法预热。另验实例选择先于或晚于启动页显示、账号轮询和重复切换。SWCOST 行按阶段记录毫秒、累计毫秒、UI 分配字节、JIT 方法数和编译时间。预热另计，未接入真实登录或磁盘扫描 |
 | Profile | 5 轮交错测量约需 1 小时。A 为自动，B 为强制 CPU，C 为优先 GPU，D 为性能模式。记录静置、竖栏、滚动、换页及最小化的 CPU、分配、GC、帧回调、进程和 DWM 引擎计数 |
-| Package | 用 `-Bundle` 指定已构建、未压缩的 Windows x64 LF 单文件包。[只读检查](../../tests/PCLLF.Native.Facade.Tests/RenderingBundleChecks.cs) 会解析清单和两套 WPF 资源，确认实验包字节一致，常规包未带着色器。两种包均不得夹带探针 |
+| Composition | 需可见桌面、支持 D3D11 共享纹理与 DirectComposition 的设备和 Media 套件片源。分别测试视频和退出页实验。用 `-Upload` 单测内存上传 |
+| Package | 用 `-Bundle` 指定已构建、未压缩的 Windows x64 LF 单文件包。[只读检查](../../tests/PCLLF.Native.Facade.Tests/RenderingBundleChecks.cs) 会解析清单和两套 WPF 资源，确认实验包字节一致，常规包未带着色器与原生合成组件。两种包均不得夹带探针 |
 
 ### 在桌面上对比流畅度
 
@@ -64,9 +65,32 @@
 - 先检查 `PROFILE` 行。C 组必须支持自定义着色器，且测试列表中实际挂载玻璃着色器的数量 `cardPlanes` 必须大于零。窗口的 `backend=1` 仅表示请求优先 GPU。回退时测试失败，不能把该轮当作 GPU 样本。
 - 对照 A 和 C 的 `STRESS` 行。第 14 至 17 列依次是相邻 WPF 渲染回调的间隔 P50、P95、P99 和最大值（毫秒），相同渲染时间戳只计一次。短测用于排查，正式对比应多轮交错运行。回调间隔不能直接换算为显示器实际帧率，仍需用呈现跟踪工具核实。
 
+### Dev 视频磨砂与退出页合成
+
+执行上面的实验构建，选择「优先 GPU」，退出后从同一个 PowerShell 窗口重新启动。两个实验默认关闭，可分别设为 `video`、`page`，或设为 `both` 一起开启。
+
+```powershell
+$env:PCLLF_D3D = 'both'
+& ./modern/Main/bin/ui-prototype/Release/net10.0-windows/LivingPCL.exe
+Remove-Item Env:PCLLF_D3D -ErrorAction SilentlyContinue
+```
+
+- 两套界面共用[视频播放路径](../../PCLLF.WPF.Core/Glass/VideoWallpaperPlayback.D3D.cs)。首帧仍由原路径提交。需要磨砂时，后台在同一适配器上创建 D3D11 与 D3D9Ex 共享表面。支持的 Media Foundation RGB32 纹理直接在显存中复制，其他来源退回内存上传。DXGI 实验需要在进程内打开本地视频，使用可信测试片源。设置 `PCLLF_D3D_DECODE=upload` 可跳过该步骤。
+- [退出页合成](../../PCLLF.WPF.Core/Glass/Effects/ComposedPageExit.cs)仅用于现代工作台。切页时 WPF 对旧页做一次快照和像素复制，DirectComposition 播放平移、缩放和透明度动画。进入页继续接受 WPF 输入。快速反向、尺寸或 DPI 改变时取消旧图层。首次捕获和上传可能增加切页延迟。
+- 普通构建不嵌入原生组件。自动、强制 CPU、性能模式与不支持的设备均跳过两项实验。`--ui-effects=cpu` 可临时关闭实验。
+
+在 Windows x64 可见桌面上准备与 Media 套件相同的两段视频。测试先检查共享表面和合成层的挂载与取消，再在优先 GPU 模式下交错跑关闭两项、仅视频、仅切页、同时开启四组。
+
+```powershell
+./native/ui_effects/Test-Local.ps1 -Suite Composition -Short -Rounds 1
+./native/ui_effects/Test-Local.ps1 -Suite Composition -Short -Rounds 1 -Upload
+```
+
+正式对比去掉 `-Short -Rounds 1`。查看 `COMPOSITION` 中的实际提交数、DXGI 帧数、上传字节、丢帧和快照耗时。默认对照中没有成功导入 DXGI 帧时该组失败，可单独测试上传方案。`WPF-GAPS` 反映回调间隔，实际呈现、视觉一致性与输入延迟需另行核实。
+
 ### 原生性能对照
 
-[Frost.hlsl](Frost.hlsl)、[Variants.hlsl](Variants.hlsl) 和 [bridge.cpp](bridge.cpp) 只供本地对照。实验 DLL 及清单位于 `artifacts/ui-rendering-local/native/`。原生视频和批绘未接入主进程。探针包含 D3D9Ex / D3D11 共享面、四点缩采样、六遍分离滤波、Dual Kawase 与有序四边形。读取像素校验时单独计量。普通显示循环不做 GPU 读回。
+[bridge.cpp](bridge.cpp) 与 [Frost.hlsl](Frost.hlsl) 供两种目标共用。只有 Dev 构建嵌入带 [page.cpp](page.cpp) 的 `pcllf_composition.dll`。本地探针 `ui_effects.dll` 独立运行，包含像素读回校验、[Variants.hlsl](Variants.hlsl) 的 Dual Kawase 和有序四边形。两个 DLL 及清单位于 `artifacts/ui-rendering-local/native/`。
 
 ```powershell
 $runner = 'tests/PCLLF.Modern.Wpf.Tests/bin/ui-prototype/Release/PCLLF.Modern.Wpf.Tests.exe'
