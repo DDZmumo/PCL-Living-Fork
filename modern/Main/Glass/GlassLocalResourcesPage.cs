@@ -156,7 +156,9 @@ internal sealed class GlassLocalResourcesPage : ContentControl, IDisposable
         view.FilterUpdates = Filter("可更新", 1, GlassSelectionDock.UpdateIcon);
         view.FilterFiles = Filter("文件", 2, "F0 M4,2 H14 L20,8 V22 H4 Z M6,4 V20 H18 V10 H12 V4 Z M14,5 V8 H17 Z");
         view.FilterFolders = Filter("文件夹", 3, ModBase.Logo.IconButtonOpen);
-        view.Filters = new[] { view.FilterAll, view.FilterUpdates, view.FilterFiles, view.FilterFolders };
+        view.FilterLocked = Filter(LauncherText.Get("已锁定"), 4, ResourceLockArtwork.LockIcon);
+        view.FilterLocked.Visibility = Visibility.Collapsed;
+        view.Filters = new[] { view.FilterAll, view.FilterUpdates, view.FilterLocked, view.FilterFiles, view.FilterFolders };
         foreach (var filter in view.Filters) filters.Children.Add(filter.Element);
         header.Children.Add(filters);
         ResourcePageButton? sortHandle = null;
@@ -199,11 +201,16 @@ internal sealed class GlassLocalResourcesPage : ContentControl, IDisposable
         Scroll.SizeChanged += (_, _) => RefreshSelectionTail();
 
         view.BtnUpdate = Action("更新", () => _controller.UpdateSelected());
+        view.BtnLock = Action(LauncherText.Get("锁定"), () => _controller.SetSelectedLock(true));
+        view.BtnUnlock = Action(LauncherText.Get("解锁"), () => _controller.SetSelectedLock(false));
+        view.BtnLock.Visibility = view.BtnUnlock.Visibility = Visibility.Collapsed;
         view.BtnBackupRestore = Action("恢复", () => _controller.RestoreWorldBackup());
         view.BtnExport = Action("导出", () => _controller.ExportSelected());
         view.BtnDelete = Action("删除", () => _controller.DeleteSelected());
         view.BtnDeselect = Action("取消选择", () => _controller.DeselectClick());
         _selection.AddCommand((Button)view.BtnUpdate.Element, GlassSelectionDock.UpdateIcon);
+        _selection.AddCommand((Button)view.BtnLock.Element, ResourceLockArtwork.LockIcon);
+        _selection.AddCommand((Button)view.BtnUnlock.Element, ResourceLockArtwork.UnlockIcon);
         _selection.AddCommand((Button)view.BtnBackupRestore.Element, ModBase.Logo.IconButtonRefresh);
         _selection.AddCommand((Button)view.BtnExport.Element, ModBase.Logo.IconButtonSave);
         _selection.AddCommand((Button)view.BtnDelete.Element, GlassSelectionDock.DeleteIcon, danger: true);

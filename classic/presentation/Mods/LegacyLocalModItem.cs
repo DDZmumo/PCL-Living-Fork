@@ -134,10 +134,11 @@ public sealed class LegacyLocalModItem<TMod,TProject,TVersion,TEntry,TInfo,TButt
         TEntry resource=host.Resource()!;string? localName=resource.IsDirectory?resource.Name:System.IO.Path.GetFileNameWithoutExtension(resource.Name);
         Title=string.IsNullOrWhiteSpace(resourceInfo?.ProjectName)?localName:resourceInfo!.ProjectName;
         SubTitle=resourceInfo?.CurrentVersion is null?"":"  |  "+(resourceInfo.CurrentVersion.Version??resourceInfo.CurrentVersion.Display);
+        if (!resource.IsDirectory && ResourceUpdateLocks.IsLocked(resource.FullPath)) SubTitle += "  |  " + LauncherText.Get("已锁定更新");
         Description=localName+": "+resource.Description;
         view.Root().ToolTip=resource.Name+"\r\n"+resource.Description+(resourceInfo is null?"":"\r\n"+resourceInfo.Status);
         view.UpdateButton().Visibility=resourceInfo is not null&&resourceInfo.HasUpdate?Visibility.Visible:Visibility.Collapsed;
-        view.UpdateButton().ToolTip=resourceInfo is null?"":resourceInfo.Status+"\r\n点击以更新，右键查看资源详情。";
+        view.UpdateButton().ToolTip=resourceInfo?.HasUpdate == true ? resourceInfo.Status+"\r\n点击以更新，右键查看资源详情。" : null;
         SetTags(resourceInfo?.Tags??new List<string>());view.Title().SetResourceReference(TextBlock.ForegroundProperty,Checked?"ColorBrush2":"ColorBrush1");
         bool remote=Uri.TryCreate(resourceInfo?.IconUrl,UriKind.Absolute,out Uri? address)&&address.Scheme=="https"&&address.UserInfo=="";
         if(remote&&enteredViewport){view.ResourceLogoElement().Visibility=Visibility.Collapsed;view.ResourceLogo().Source=null;view.PathLogoElement().Visibility=Visibility.Visible;view.SetPathLogo(address!.AbsoluteUri);}
@@ -202,11 +203,12 @@ public sealed class LegacyLocalModItem<TMod,TProject,TVersion,TEntry,TInfo,TButt
         if(host.Resource() is not null){RefreshResource();return;}
         if(!enteredViewport)return;
         TMod entry=host.Entry()!;
-        if(entry.HasUpdate){view.UpdateButton().Visibility=Visibility.Visible;view.UpdateButton().ToolTip=GetUpdateCompareDescription()+"\r\n点击以更新，右键查看更新日志。";}else view.UpdateButton().Visibility=Visibility.Collapsed;
+        if(entry.HasUpdate){view.UpdateButton().Visibility=Visibility.Visible;view.UpdateButton().ToolTip=GetUpdateCompareDescription()+"\r\n点击以更新，右键查看更新日志。";}else {view.UpdateButton().Visibility=Visibility.Collapsed;view.UpdateButton().ToolTip=null;}
         string fileName=PathUtils.GetFileNameWithoutExtension(entry.EnabledName),description;
         if(host.NameStyle()==1){Title=fileName;SubTitle="";if(entry.Project is null)description=entry.Display;else{var titles=entry.Project.GetControlTitle(false);description=titles.Title+titles.SubTitle;}description=description.Replace("  |  "," / ");if(entry.Version is not null)description+=$" ({entry.Version})";}
         else{if(entry.Project is null){Title=entry.Display;SubTitle=entry.Version is null?"":"  |  "+entry.Version;}else{var titles=entry.Project.GetControlTitle(false);Title=titles.Title;SubTitle=titles.SubTitle+(entry.Version is null?"":"  |  "+entry.Version);}description=fileName;}
         if(entry.Project is not null)description+=": "+MeloongCore.Extensions.StringExtensions.ReplaceLineEndings(entry.Project.Description!,"");else if(entry.Description is not null)description+=": "+MeloongCore.Extensions.StringExtensions.ReplaceLineEndings(entry.Description,"");Description=description;
+        if(entry.UpdateLocked) SubTitle += "  |  " + LauncherText.Get("已锁定更新");
         view.Title().SetResourceReference(TextBlock.ForegroundProperty,Checked?(entry.IsEnabled?"ColorBrush2":"ColorBrush5"):(entry.IsEnabled?"ColorBrush1":"ColorBrushGray4"));
         if(entry.Project is not null)ResourcePresentation.ApplyLogo(entry.Project,view.SetPathLogo,view.SetPathFallback);else view.SetPathLogo(host.ImagePath()+"Icons/NoIcon.png");
         if(entry.IsEnabled){if(stateImage is not null){view.Root().Children.Remove(stateImage);stateImage=null;}}
@@ -229,6 +231,7 @@ public sealed class LegacyLocalModItem<TMod,TProject,TVersion,TEntry,TInfo,TButt
     }
     public void UpdateClick(){
         if(host.Point() is not null)return;if(host.Resource() is not null){host.ResourceUpdate();return;}
+        if (host.Entry()?.HasUpdate != true) return;
         switch(host.Message($"是否要更新 {host.Entry()!.Display}？\r\n\r\n{GetUpdateCompareDescription()}","Mod 更新确认","更新","查看更新日志","取消")){case 1:host.UpdateMods(new[]{host.Entry()!});break;case 2:ShowUpdateLog();break;}
     }
     public void ReleaseResourceInteraction(){

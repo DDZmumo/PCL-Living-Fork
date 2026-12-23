@@ -256,6 +256,14 @@ public sealed partial class PackUpdateEngine<TFile, TPackage, TChange, TPlan, TN
             change.Reason = DisabledFile(path) ? "保留本地禁用文件，不自动启用，不纳入作者归属" : "保留本地新增文件（可能由玩家添加或运行生成），不纳入作者归属";
             result.Changes.Add(change);
         }
+        foreach (var change in result.Changes.Where(item => item.AllowAuthor && !item.DisplayOnly)) {
+            if (!(change.LocalRelative is { } localPath && ResourceUpdateLocks.IsLocked(Target(root, localPath))) &&
+                !ResourceUpdateLocks.IsLocked(Target(root, change.DestinationRelative))) continue;
+            change.AllowAuthor = false;
+            change.Conflict = true;
+            change.Choice = PackUpdateChoice.PreservePersonal;
+            change.Reason = LauncherText.Get("已锁定更新");
+        }
         return result;
     }
     private static string Reason(TChange change) => IsRuntimeData(change.Relative!) ? "保留玩家运行数据，整包更新不替换、删除或注入世界／服务器状态文件" : change.Ownership switch {

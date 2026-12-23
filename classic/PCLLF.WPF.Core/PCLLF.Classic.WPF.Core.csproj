@@ -293,6 +293,7 @@
       <Link>Resources/ResourceItemController.cs</Link>
     </Compile>
     <Compile Include="Resources/ResourcePageContracts.cs" />
+    <Compile Include="../../PCLLF.WPF.Core/Resources/ResourceLockArtwork.cs" Link="Resources/ResourceLockArtwork.cs" />
     <Compile Include="Resources/ResourcePageController.Backups.cs" />
     <Compile Include="Resources/ResourcePageController.cs" />
     <Compile Include="Resources/ResourcePageController.Toolbar.cs" />

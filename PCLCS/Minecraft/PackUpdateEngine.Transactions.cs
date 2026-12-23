@@ -105,6 +105,7 @@ public sealed partial class PackUpdateEngine<TFile, TPackage, TChange, TPlan, TN
         var operations = BuildFileOperations(plan, token, stageMergedConfigurations: true);
         if (extraFiles is not null) foreach (var pair in extraFiles)
             operations.Add(Tuple.Create(Target(versionFolder, pair.Key), (string?)pair.Value, Digest(Target(versionFolder, pair.Key))));
+        using var replacing = ResourceUpdateLocks.BeginReplace(operations.Select(operation => operation.Item1));
         string box = Target(versionFolder, "PCL/PackUpdateBackups/" + Guid.NewGuid().ToString("N") + "/transaction.json");
         Directory.CreateDirectory(Path.GetDirectoryName(box)!);
         string statePayload = Path.Combine(Path.GetDirectoryName(box)!, "next-manifest.json");

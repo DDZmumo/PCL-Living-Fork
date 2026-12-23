@@ -49,7 +49,8 @@ public sealed partial class LocalResourceLoaderEngine<TLocal, TProject, TVersion
     public void LoadFiles(LocalResourceFileTask<TLocal> task) {
         try {
             host.SetShowProgress(false);
-            if (host.IsUpdatingFolder(task.Input())) {
+            bool afterUpdate = host.IsUpdatingFolder(task.Input());
+            if (afterUpdate) {
                 host.Info($"等待 Mod 更新完成后才能继续加载 Mod 列表：{task.Input()}");
                 try {
                     host.SetLoadText("正在更新 Mod");
@@ -96,8 +97,22 @@ public sealed partial class LocalResourceLoaderEngine<TLocal, TProject, TVersion
                 catch (Exception ex) { host.Warn(ex, "检查 Mod 列表的加载器兼容性失败，仍显示本地文件"); }
             }
             if (task.IsCanceled()) return;
+            var target = host.CurrentVersion() ?? throw new NullReferenceException();
+            // Keep the current list visible until its replacement has the local metadata.
+            // Otherwise CanUpdate briefly sees no rows and unloads every active control.
+            if (afterUpdate) {
+                try {
+                    var pending = RestoreCache(mods, cache, target, task.IsCanceled);
+                    cache.AddAnnotation(new PendingLookup(pending));
+                } catch (OperationCanceledException) { throw; }
+                catch (System.Threading.ThreadInterruptedException) { throw; }
+                catch (Exception ex) {
+                    host.Warn(ex, "更新后预读 Mod 缓存失败，仍显示本地文件");
+                }
+                if (task.IsCanceled()) return;
+            }
             task.SetOutput(mods);
-            host.StartOnline(mods, cache, host.CurrentVersion() ?? throw new NullReferenceException());
+            host.StartOnline(mods, cache, target);
         } catch (Exception ex) { host.Warn(ex, "Mod 列表加载失败"); throw; }
     }
     private static bool IsModFile(string? fullName) {
@@ -105,15 +120,14 @@ public sealed partial class LocalResourceLoaderEngine<TLocal, TProject, TVersion
         if (new[] { "disabled", "old" }.Contains(PathUtils.GetExtension(fullName))) fullName = PathUtils.GetFileNameWithoutExtension(fullName);
         return new[] { "jar", "zip", "litemod" }.Contains(PathUtils.GetExtension(fullName));
     }
-    public void LoadOnline(LocalResourceOnlineTask<TLocal> task) {
+    private sealed record PendingLookup(List<TLocal> Entries);
+
+    private List<TLocal> RestoreCache(List<TLocal> entries, JObject cache, McVersion target, Func<bool> canceled) {
         List<TLocal> mods = new();
-        JObject cache = task.Input().Cache;
-        LocalModCacheSync.Generation generation;
-        lock (LocalModCacheSync.Gate) generation = cache.Annotation<LocalModCacheSync.Generation>() ?? LocalModCacheSync.Current;
-        ModLoaders loaders = task.Input().Target.ModLoaders;
-        foreach (TLocal entry in task.Input().ModList) {
-            if (task.IsCanceled()) return;
-            string prefix = entry.ModrinthHash + task.Input().Target.VanillaName;
+        ModLoaders loaders = target.ModLoaders;
+        foreach (TLocal entry in entries) {
+            if (canceled()) break;
+            string prefix = entry.ModrinthHash + target.VanillaName;
             string key = prefix + ((int)loaders).ToString(CultureInfo.InvariantCulture);
             JToken? cached = cache[key] ?? cache[prefix + loaders];
             if (cached is not null) {
@@ -125,9 +139,18 @@ public sealed partial class LocalResourceLoaderEngine<TLocal, TProject, TVersion
             }
             mods.Add(entry);
         }
+        return mods;
+    }
+
+    public void LoadOnline(LocalResourceOnlineTask<TLocal> task) {
+        var (entries, cache, target) = task.Input();
+        LocalModCacheSync.Generation generation;
+        lock (LocalModCacheSync.Gate) generation = cache.Annotation<LocalModCacheSync.Generation>() ?? LocalModCacheSync.Current;
+        var mods = cache.Annotation<PendingLookup>()?.Entries ?? RestoreCache(entries, cache, target, task.IsCanceled);
+        if (task.IsCanceled()) return;
+        ModLoaders loaders = target.ModLoaders;
         host.Info($"有 {mods.Count(m => m.Project is null)} 个 Mod 需要联网获取信息，{mods.Count(m => m.Project is not null)} 个 Mod 需要更新信息");
         if (!mods.Any()) return;
-        McVersion target = task.Input().Target;
         string vanillaVersion = target.VanillaName;
         host.Info($"正在检查 Mod 信息的版本：{vanillaVersion}，加载器 {loaders}");
         int endedThreadCount = 0;

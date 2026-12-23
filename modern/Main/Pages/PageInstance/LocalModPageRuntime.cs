@@ -72,7 +72,10 @@ namespace PCL
                 LoaderRun = Type => {
                     bool started = ModLoader.LoaderFolderRun(LocalResourceLoaders.LocalResourceLoader,
                         LauncherInstanceContext.Instance.PathIndie + @"mods\", (ModLoader.LoaderFolderRunType)Type);
-                    if ((ModLoader.LoaderFolderRunType)Type == ModLoader.LoaderFolderRunType.UpdateOnly) Owner?.QueueLoaderWarnings();
+                    // LoadFiles also updates the folder stamp on its worker. Its completed
+                    // snapshot already schedules the warning refresh on the dispatcher.
+                    if ((ModLoader.LoaderFolderRunType)Type == ModLoader.LoaderFolderRunType.UpdateOnly &&
+                        Owner?.Dispatcher.CheckAccess() == true) Owner.QueueLoaderWarnings();
                     return started;
                 },
                 ForceFolderLoader = new Action<global::System.String>(Folder => global::PCL.ModLoader.LoaderFolderRun(global::PCL.LocalResourceLoaders.LocalResourceLoader, Folder, global::PCL.ModLoader.LoaderFolderRunType.ForceRun)),
@@ -102,7 +105,7 @@ namespace PCL
                 DispatchWait = ModBase.RunInUiWait,
                 Background = new Action<global::System.Action, global::System.String, global::System.Threading.ThreadPriority>((Work, Name, Priority) => global::PCL.ModBase.RunInNewThread(Work, Name, Priority)),
                 NewItem = new Func<global::PCL.LocalResourceFile, global::System.Boolean, global::PCL.GlassLocalModRow>((Entry, Selected) => Owner.CreateItem(Entry, Selected)),
-                BindUpdate = global::PCL.LocalModPageRuntime.BindUpdate,
+                BindUpdate = (entry, row) => row.Rebind(entry),
                 Entry = new Func<global::PCL.GlassLocalModRow, global::PCL.LocalResourceFile>(Item => Item.Entry),
                 Checked = new Func<global::PCL.GlassLocalModRow, global::System.Boolean>(Item => Item.Checked),
                 SetChecked = new Action<global::PCL.GlassLocalModRow, global::System.Boolean>((Item, Value) => Item.Checked = Value),
@@ -152,21 +155,6 @@ namespace PCL
         {
             if (global::PCL.ModMain.FrmInstanceMod is not null)
                 global::PCL.ModMain.FrmInstanceMod.ReloadModList(Force);
-        }
-        private static void BindUpdate(global::PCL.LocalResourceFile Entry, global::PCL.GlassLocalModRow Item)
-        {
-            bool listening = false;
-            void OnUpdate(LocalResourceFile _) => ModBase.RunInUi(() => { if (listening) Item.Refresh(); });
-            Item.Loaded += (_, _) => {
-                if (listening) return;
-                listening = true;
-                Entry.OnUpdate += OnUpdate;
-            };
-            Item.Unloaded += (_, _) => {
-                if (!listening) return;
-                listening = false;
-                Entry.OnUpdate -= OnUpdate;
-            };
         }
         private static global::System.Windows.Controls.Button CreateButton(global::System.Double Scale, global::System.String Icon, global::System.String Description, global::PCL.GlassLocalModRow Item, global::System.Action<global::System.Object> Work)
         {

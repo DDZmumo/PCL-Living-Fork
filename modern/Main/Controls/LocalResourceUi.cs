@@ -12,6 +12,15 @@ namespace PCL
 {
     internal static class LocalResourceUi
     {
+        internal static void SetUpdateLock(Button button, bool locked)
+        {
+            string label = PCLCS.LauncherText.Get(locked ? "解除更新锁定" : "锁定更新");
+            string icon = locked ? PCLCS.ResourceLockArtwork.LockIcon : PCLCS.ResourceLockArtwork.UnlockIcon;
+            ((System.Windows.Shapes.Path)button.Content).Data = Geometry.Parse(icon);
+            button.ToolTip = label;
+            AutomationProperties.SetName(button, label);
+        }
+
         // Sort modes shared by the resource pages: 1/2 added time newest/oldest first, 3/4 last played newest/oldest first,
         // 5/6 file name A→Z / Z→A.
         private static string SortLabel(int mode) => mode switch

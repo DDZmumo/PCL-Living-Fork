@@ -93,7 +93,10 @@ public sealed partial class LegacyModPage<TMod,TProject,TVersion,TItem,TInstance
                 view.SetSearch("");
                 Filter = LegacyModFilter.All;
             }
-            else UpdateSearchResult();
+            else {
+                view.BeforeReload?.Invoke();
+                UpdateSearchResult();
+            }
             RefreshUI();
             ListRebuildSerial++;
         }catch(Exception error){Logger.Error(error,"加载 Mod 列表 UI 失败");}
@@ -103,7 +106,6 @@ public sealed partial class LegacyModPage<TMod,TProject,TVersion,TItem,TInstance
         try {
             TItem item = host.NewItem(entry, host.Selected().Contains(entry.StorageKey));
             host.BindRowEvents(item);
-            host.BindUpdate(entry, item);
             if (host.Instance() is { } target) host.RefreshLoaderWarning(item, target);
             return item;
         } finally { host.ChangeAnimationControl(-1); }
@@ -254,14 +256,25 @@ public sealed partial class LegacyModPage<TMod,TProject,TVersion,TItem,TInstance
             var rows = new List<TItem>(visible.Length);
             foreach (TMod mod in visible) {
                 string path = mod.StorageKey;
-                if (!items.TryGetValue(path, out TItem? row) || !ReferenceEquals(host.Entry(row), mod))
+                if (!items.TryGetValue(path, out TItem? row))
                     items[path] = row = MakeItem(mod);
+                else if (!ReferenceEquals(host.Entry(row), mod)) {
+                    host.BindUpdate(mod, row);
+                    if (host.Instance() is { } target) host.RefreshLoaderWarning(row, target);
+                }
                 host.SetChecked(row, selected.Contains(path));
                 rows.Add(row);
             }
+            // Keep unchanged rows attached across a file rescan, including the hovered/focused row.
             if (!list.Items.Cast<object>().SequenceEqual(rows, ReferenceEqualityComparer.Instance)) {
-                list.Items.Clear();
-                foreach (TItem row in rows) list.Items.Add(row);
+                var retained = new HashSet<TItem>(rows, ReferenceEqualityComparer.Instance);
+                for (int i = list.Items.Count - 1; i >= 0; --i)
+                    if (!retained.Contains((TItem)list.Items[i])) list.Items.RemoveAt(i);
+                for (int i = 0; i < rows.Count; ++i) {
+                    if (i < list.Items.Count && ReferenceEquals(list.Items[i], rows[i])) continue;
+                    if (list.Items.Contains(rows[i])) list.Items.Remove(rows[i]);
+                    list.Items.Insert(i, rows[i]);
+                }
             }
             list.Visibility = visible.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         } finally {
@@ -275,12 +288,18 @@ public sealed partial class LegacyModPage<TMod,TProject,TVersion,TItem,TInstance
         int any=0,enabled=0,updates=0;foreach(TMod mod in Current){any++;if(mod.HasUpdate)updates++;if(mod.IsEnabled)enabled++;}int disabled=any-enabled;
         ResourcePageFilter[] filters=view.Filters();filters[0].Text=(IsSearching?"搜索结果":"全部")+$" ({any})";filters[3].Text=$"可更新 ({updates})";filters[3].Visibility=Filter==LegacyModFilter.CanUpdate||updates>0?Visibility.Visible:Visibility.Collapsed;
         filters[1].Text=$"启用 ({enabled})";filters[1].Visibility=Filter==LegacyModFilter.Enabled||(enabled>0&&enabled<any)?Visibility.Visible:Visibility.Collapsed;filters[2].Text=$"禁用 ({disabled})";filters[2].Visibility=Filter==LegacyModFilter.Disabled||disabled>0?Visibility.Visible:Visibility.Collapsed;
+        if (filters.Length > 5) {
+            int locked = Current.Count(mod => mod.UpdateLocked);
+            filters[5].Text = LauncherText.Get("已锁定") + $" ({locked})";
+            filters[5].Visibility = locked > 0 || Filter == LegacyModFilter.Locked ? Visibility.Visible : Visibility.Collapsed;
+        }
         if(filters.Length>4){int duplicates=Current.Count(mod=>duplicateFiles.Contains(mod.StorageKey));filters[4].Text=$"重复 ({duplicates})";filters[4].Visibility=Filter==LegacyModFilter.Duplicate||duplicates>0?Visibility.Visible:Visibility.Collapsed;}
         RefreshSelectionBar();
     }
     private void RefreshSelectionBar() {
         int count=host.Selected().Count;bool selected=count>0;if(selected)view.SetSelectionText($"已选择 {count} 个文件");
         if(selected){var selectedPaths=host.Selected().ToHashSet(StringComparer.Ordinal);bool hasUpdate=false,hasEnabled=false,hasDisabled=false;foreach(TMod mod in host.Output()!){if(!selectedPaths.Contains(mod.StorageKey))continue;if(mod.HasUpdate)hasUpdate=true;if(mod.IsEnabled)hasEnabled=true;if(!mod.IsEnabled)hasDisabled=true;}view.EnableDisable(hasEnabled);view.EnableEnable(hasDisabled);view.EnableUpdate(hasUpdate);}
+        RefreshLockActions();
         view.SelectionBar(count,ref bottomCount,view.Root().IsLoaded&&host.AnimationControl()==0);
     }
     public void OpenFolder(){try{DirectoryUtils.Create(host.GameFolder(host.Instance()!)+@"mods\");host.Explorer(host.GameFolder(host.Instance()!)+@"mods\");}catch(Exception error){Logger.Error(error,"打开 Mods 文件夹失败",LogBehavior.Alert);}}
@@ -354,7 +373,7 @@ public sealed partial class LegacyModPage<TMod,TProject,TVersion,TItem,TInstance
     public void MainKey(KeyEventArgs e){if(!host.IsCurrentPage())return;if(host.CtrlDown()&&e.Key==Key.A)ChangeAllSelected(true);}
     public void SearchKey(KeyEventArgs e){if(view.Search().Any())return;if(host.CtrlDown()&&e.Key==Key.A)view.FocusBack();}
     public LegacyModFilter Filter {get=>filter;set{if(filter==value)return;if(!Enum.IsDefined(typeof(LegacyModFilter),value)||(int)value>=view.Filters().Length)return;filter=value;view.Filters()[(int)value].Checked=true;ResetPage();RefreshUI();}}
-    private bool CanPassFilter(TMod mod)=>Filter switch{LegacyModFilter.All=>true,LegacyModFilter.Enabled=>mod.IsEnabled,LegacyModFilter.Disabled=>!mod.IsEnabled,LegacyModFilter.CanUpdate=>mod.HasUpdate,LegacyModFilter.Duplicate=>duplicateFiles.Contains(mod.StorageKey),_=>false};
+    private bool CanPassFilter(TMod mod)=>Filter switch{LegacyModFilter.All=>true,LegacyModFilter.Enabled=>mod.IsEnabled,LegacyModFilter.Disabled=>!mod.IsEnabled,LegacyModFilter.CanUpdate=>mod.HasUpdate,LegacyModFilter.Duplicate=>duplicateFiles.Contains(mod.StorageKey),LegacyModFilter.Locked=>mod.UpdateLocked,_=>false};
     public void FilterChanged(int value){Filter=Enum.IsDefined(typeof(LegacyModFilter),value)&&value<view.Filters().Length?(LegacyModFilter)value:LegacyModFilter.All;}
     public void SelectED(bool enable){EDMods(host.Output()!.Where(mod=>host.Selected().Contains(mod.StorageKey)),enable);ChangeAllSelected(false);}
     private void EDMods(IEnumerable<TMod> mods,bool enable){

@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using PCL;
+using PCLCS;
 
 namespace PCLLF.Native.Facade.Tests;
 
@@ -10,6 +13,7 @@ internal static class LocalModUpdateMarkerChecks
     internal static void Run(FixtureEnvironment environment)
     {
         using var scope = new VisualAssetChecks.Scope(environment, "mod-update-marker");
+        CheckLockArtwork();
         var previous = LauncherInstanceContext.Instance;
         try {
             var owner = new ModMinecraft.McInstance(scope.Root);
@@ -42,6 +46,40 @@ internal static class LocalModUpdateMarkerChecks
         } finally { LauncherInstanceContext.Instance = previous; }
         environment.AssertNoForbiddenIo();
         Console.WriteLine("PASS local mod upgrade marker: title, arrow and version chip alignment in Chinese and English.");
+    }
+
+    private static void CheckLockArtwork()
+    {
+        const int size = 32, stride = size * 4;
+        var pixels = new byte[size * stride];
+        for (int y = 0; y < size; ++y)
+            for (int x = 8; x < 24; ++x) {
+                int i = y * stride + x * 4;
+                pixels[i + 1] = 204;
+                pixels[i + 3] = x < 12 ? (byte)128 : (byte)255;
+            }
+        var icon = new Image { Source = BitmapSource.Create(size, size, 96, 96, PixelFormats.Bgra32, null, pixels, stride) };
+        var panel = new Grid { Width = size, Height = size, Children = { icon } };
+        byte[] Render() {
+            panel.Measure(new Size(size, size));
+            panel.Arrange(new Rect(0, 0, size, size));
+            panel.UpdateLayout();
+            var bitmap = new RenderTargetBitmap(size, size, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(panel);
+            var bytes = new byte[pixels.Length];
+            bitmap.CopyPixels(bytes, stride, 0);
+            return bytes;
+        }
+        var original = Render();
+        ResourceLockArtwork.Set(panel, icon, size);
+        var locked = Render();
+        int edge = 14 * stride + 9 * 4, center = 14 * stride + 15 * 4;
+        Native.Check(locked[14 * stride + 4 * 4 + 3] == 0 &&
+            locked[edge + 3] == original[edge + 3] && locked[edge] == locked[edge + 1] && locked[edge] == locked[edge + 2] &&
+            Math.Abs(locked[center] - 120) <= 1 && locked[center + 3] == 255,
+            "Lock artwork added a background, double-composited transparent edges or darkened the thumbnail.");
+        ResourceLockArtwork.Set(panel, null, size);
+        Native.Check(original.SequenceEqual(Render()), "Unlock did not restore the original thumbnail pixels.");
     }
 
     private static double CenterY(FrameworkElement item, FrameworkElement row) =>

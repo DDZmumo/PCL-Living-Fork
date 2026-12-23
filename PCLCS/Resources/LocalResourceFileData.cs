@@ -89,7 +89,8 @@ public class LocalResourceFileData<TProject, TVersion>
         if (json.ContainsKey("Version")) ProjectVersion = services.ReadVersion((JObject)json["Version"]!);
         if (json.ContainsKey("UpdateFile")) UpdateFile = services.ReadVersion((JObject)json["UpdateFile"]!);
     }
-    public bool HasUpdate => !services.HideUpdates() && !services.DisableInstanceUpdates() && UpdateFile is not null;
+    public bool UpdateLocked => ResourceUpdateLocks.IsLocked(StorageKey);
+    public bool HasUpdate => UpdateFile is not null && !UpdateLocked && !services.HideUpdates() && !services.DisableInstanceUpdates();
     private uint? _CurseForgeHash;
     public uint CurseForgeHash {
         get {

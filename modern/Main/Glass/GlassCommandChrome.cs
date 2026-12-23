@@ -67,6 +67,8 @@ internal static class GlassCommandChrome {
     // Install the class handlers before application startup can show its first WPF window.
     internal static void InitializeToolTips() { }
 
+    internal static void DismissToolTipWithin(Visual root) => WpfToolTipHover.DismissWithin(root);
+
     internal static void SetToolTipScrollTracking(FrameworkElement root, bool enabled) {
         if (enabled) {
             root.SetValue(ToolTipScrollScopeProperty, new ToolTipScrollScope(root));
@@ -378,6 +380,12 @@ internal static class GlassCommandChrome {
             object? service = Service?.GetValue(null);
             return service is not null && ReferenceEquals(Current?.GetValue(service), tooltip)
                 ? GetOwner?.Invoke(service, [tooltip]) as DependencyObject : null;
+        }
+
+        internal static void DismissWithin(Visual root) {
+            object? service = Service?.GetValue(null);
+            if (service is not null && Current?.GetValue(service) is ToolTip { IsOpen: true, PlacementTarget: Visual target }
+                && root.IsAncestorOf(target)) Dismiss(service);
         }
 
         internal static bool DismissInScope(ToolTipScrollScope scope) {

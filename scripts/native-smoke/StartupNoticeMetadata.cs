@@ -40,6 +40,7 @@ internal sealed record StartupNoticeMetadata(string Title, string Style, string 
         Expect("1.7.1", 50, false, true, true, "markdown-suppress", "published-or-local");
         Expect("1.8.1", 50, false, true, true, "markdown-suppress", "published-or-local");
         Expect("1.8.2", 50, false, true, true, "markdown-suppress", "published-or-local");
+        Expect("1.8.3", 50, false, true, true, "markdown-suppress", "published-or-local");
         Expect("1.8.0", 50, false, true, true, "markdown-suppress", "published-or-local");
         Expect("1.8.0-pre-1", 50, true, true, true, "markdown-suppress", "local");
         Expect("1.4.0-pre-4", 50, true, true, true, "markdown-suppress", "local");

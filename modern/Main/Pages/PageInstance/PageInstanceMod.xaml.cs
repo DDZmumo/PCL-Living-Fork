@@ -41,7 +41,7 @@ namespace PCL
         private GlassLocalModRow _rangeAnchor;
         private readonly DispatcherTimer _rangeScroll = new() { Interval = TimeSpan.FromMilliseconds(40) };
 
-        private readonly Button BtnSelectUpdate, BtnSelectEnable, BtnSelectDisable, BtnSelectDelete, BtnSelectCancel;
+        private readonly Button BtnSelectLock, BtnSelectUnlock, BtnSelectUpdate, BtnSelectEnable, BtnSelectDisable, BtnSelectDelete, BtnSelectCancel;
 
         public PageInstanceMod()
         {
@@ -74,6 +74,10 @@ namespace PCL
             };
             CardSelect.SetBackdropSource(PanAllBack);
             BtnSelectUpdate = CardSelect.AddCommand(new Button { Content = LauncherText.Get("更新"), Name = "BtnSelectUpdate" }, GlassSelectionDock.UpdateIcon);
+            BtnSelectLock = CardSelect.AddCommand(new Button { Content = LauncherText.Get("锁定"), Name = "BtnSelectLock" }, ResourceLockArtwork.LockIcon);
+            BtnSelectUnlock = CardSelect.AddCommand(new Button { Content = LauncherText.Get("解锁"), Name = "BtnSelectUnlock" }, ResourceLockArtwork.UnlockIcon);
+            BtnSelectLock.Click += (_, _) => SetSelectedLock(true);
+            BtnSelectUnlock.Click += (_, _) => SetSelectedLock(false);
             BtnSelectEnable = CardSelect.AddCommand(new Button { Content = LauncherText.Get("启用"), Name = "BtnSelectEnable" }, GlassSelectionDock.EnableIcon);
             BtnSelectDisable = CardSelect.AddCommand(new Button { Content = LauncherText.Get("禁用"), Name = "BtnSelectDisable" }, GlassSelectionDock.DisableIcon);
             BtnSelectDelete = CardSelect.AddCommand(new Button { Content = LauncherText.Get("删除"), Name = "BtnSelectDelete" }, GlassSelectionDock.DeleteIcon, danger: true);
@@ -115,6 +119,7 @@ namespace PCL
                     FilterType.Disabled => GlassSelectionDock.DisableIcon,
                     FilterType.CanUpdate => GlassSelectionDock.UpdateIcon,
                     FilterType.Duplicate => InstanceSidebarIcons.Copy,
+                    FilterType.Locked => ResourceLockArtwork.LockIcon,
                     _ => ModBase.Logo.IconButtonList
                 });
                 button.Checked += (_, _) => Native.FilterChanged(filter.Value);
@@ -179,6 +184,12 @@ namespace PCL
                 Back = new Func<FrameworkElement>(() => this.PanBack),
                 Empty = new Func<FrameworkElement>(() => this.PanEmpty),
                 List = () => PanList,
+                BeforeReload = () => {
+                    // Close WPF's popup while its placement target is still connected.
+                    GlassCommandChrome.DismissToolTipWithin(PanList);
+                    EndSelectionRange();
+                    PCLLF.Wpf.Motion.SmoothScroll.Stop(RowsScroll);
+                },
                 Search = new Func<string>(() => this.SearchBox.Text),
                 SetSearch = new Action<string>(Value => this.SearchBox.Text = Value),
                 SetSelectionText = new Action<string>(Value => this.CardSelect.Status.Text = Value),
@@ -190,6 +201,10 @@ namespace PCL
                 },
                 FocusBack = new Action(() => this.PanBack.Focus()),
                 Filters = ReadFilterViews,
+                ShowLockActions = (canLock, canUnlock) => {
+                    BtnSelectLock.Visibility = canLock ? Visibility.Visible : Visibility.Collapsed;
+                    BtnSelectUnlock.Visibility = canUnlock ? Visibility.Visible : Visibility.Collapsed;
+                },
                 EnableDisable = new Action<bool>(Value => this.BtnSelectDisable.IsEnabled = Value),
                 EnableEnable = new Action<bool>(Value => this.BtnSelectEnable.IsEnabled = Value),
                 EnableUpdate = new Action<bool>(Value => this.BtnSelectUpdate.IsEnabled = Value),
@@ -233,7 +248,8 @@ namespace PCL
                 new ResourcePageFilter(this.BtnFilterEnabled, 1, () => this.BtnFilterEnabled.IsChecked == true, Value => this.BtnFilterEnabled.IsChecked = Value, Value => this.BtnFilterEnabled.Content = Value),
                 new ResourcePageFilter(this.BtnFilterDisabled, 2, () => this.BtnFilterDisabled.IsChecked == true, Value => this.BtnFilterDisabled.IsChecked = Value, Value => this.BtnFilterDisabled.Content = Value),
                 new ResourcePageFilter(this.BtnFilterCanUpdate, 3, () => this.BtnFilterCanUpdate.IsChecked == true, Value => this.BtnFilterCanUpdate.IsChecked = Value, Value => this.BtnFilterCanUpdate.Content = Value),
-                new ResourcePageFilter(this.BtnFilterDuplicate, 4, () => this.BtnFilterDuplicate.IsChecked == true, Value => this.BtnFilterDuplicate.IsChecked = Value, Value => this.BtnFilterDuplicate.Content = Value)
+                new ResourcePageFilter(this.BtnFilterDuplicate, 4, () => this.BtnFilterDuplicate.IsChecked == true, Value => this.BtnFilterDuplicate.IsChecked = Value, Value => this.BtnFilterDuplicate.Content = Value),
+                new ResourcePageFilter(this.BtnFilterLocked, 5, () => this.BtnFilterLocked.IsChecked == true, Value => this.BtnFilterLocked.IsChecked = Value, Value => this.BtnFilterLocked.Content = Value)
             };
         }
 
@@ -505,6 +521,21 @@ namespace PCL
             Native.ItemContent(sender);
         }
 
+        private void SetSelectedLock(bool locked)
+        {
+            if (!Native.SetSelectedLock(locked)) return;
+            foreach (string path in SelectedMods)
+                if (ModItems.TryGetValue(path, out var row)) row.Refresh();
+            RefreshUI();
+        }
+
+        internal void ToggleUpdateLock(GlassLocalModRow row)
+        {
+            if (!Native.ToggleUpdateLock(row.Entry)) return;
+            row.Refresh();
+            RefreshUI();
+        }
+
         public void RefreshUI()
         {
             Native.RefreshUI();
@@ -616,7 +647,8 @@ namespace PCL
             Enabled = 1,
             Disabled = 2,
             CanUpdate = 3,
-            Duplicate = 4
+            Duplicate = 4,
+            Locked = 5
         }
 
 

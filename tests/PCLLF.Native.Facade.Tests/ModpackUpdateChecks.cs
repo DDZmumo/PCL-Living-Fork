@@ -78,6 +78,13 @@ internal static class ModpackUpdateChecks
             ["config/author.txt"] = "new", ["config/custom.txt"] = "new-author", ["options.txt"] = "keys-new",
             ["xaerowaypoints/server/map.txt"] = "new-waypoint", ["mods/disabled.jar"] = "new-disabled"
         }, new() { ["mods/stable.jar"] = "stable", ["mods/new.jar"] = "download-new" }), Path.Combine(root, "new-stage"));
+        string lockedMod = Path.Combine(game, "mods/disabled.jar.disabled");
+        ResourceUpdateLocks.Toggle(lockedMod);
+        object protectedPlan = Update("Plan", game, baseline, next)!;
+        object protectedChange = Changes(protectedPlan).Single(change => Text(change, "Relative") == "mods/disabled.jar");
+        Native.Check(!(bool)Native.Property(protectedChange.GetType(), "ApplyAuthor").GetValue(protectedChange)! &&
+            !(bool)Get(protectedChange, "AllowAuthor")!, "Pack update offered to replace a locked mod.");
+        ResourceUpdateLocks.Toggle(lockedMod);
         object plan = Update("Plan", game, baseline, next)!;
         Check(plan.GetType().Assembly == Native.Main, "MP-identity", "plan must be the real Main DTO, not a fixture model");
         string[] originalPreserved = { "config/custom.txt", "options.txt", "xaerowaypoints/server/map.txt" };

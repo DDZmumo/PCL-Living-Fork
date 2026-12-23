@@ -38,6 +38,11 @@ namespace PCL
                 _pageMemory.Leave();
             };
             BtnHintRefresh.Click += (_, _) => RefreshModFiles();
+            BtnSelectLock.Logo = ResourceLockArtwork.LockIcon;
+            BtnSelectUnlock.Logo = ResourceLockArtwork.UnlockIcon;
+            BtnSelectLock.Click += (_, _) => SetSelectedLock(true);
+            BtnSelectUnlock.Click += (_, _) => SetSelectedLock(false);
+            BtnFilterLocked.Check += (sender, user) => ChangeFilter((MyRadioButton)sender, user);
             BtnFilterDuplicate.Check += (sender, user) => ChangeFilter((MyRadioButton)sender,user);
             LocalResourceUi.InitializeSortButton(BtnSort, PanSortHeader, PanFilter, lastPlayed: false, () => SortMode, mode =>
             {
@@ -74,6 +79,10 @@ namespace PCL
                 ScrollHome = new Action(() => this.PanBack.ScrollToHome()),
                 FocusBack = new Action(() => this.PanBack.Focus()),
                 Filters = ReadFilterViews,
+                ShowLockActions = (canLock, canUnlock) => {
+                    BtnSelectLock.Visibility = canLock ? Visibility.Visible : Visibility.Collapsed;
+                    BtnSelectUnlock.Visibility = canUnlock ? Visibility.Visible : Visibility.Collapsed;
+                },
                 EnableDisable = new Action<bool>(Value => this.BtnSelectDisable.IsEnabled = Value),
                 EnableEnable = new Action<bool>(Value => this.BtnSelectEnable.IsEnabled = Value),
                 EnableUpdate = new Action<bool>(Value => this.BtnSelectUpdate.IsEnabled = Value),
@@ -93,7 +102,8 @@ namespace PCL
                 new ResourcePageFilter(this.BtnFilterEnabled, 1, () => this.BtnFilterEnabled.Checked, Value => this.BtnFilterEnabled.Checked = Value, Value => this.BtnFilterEnabled.Text = Value),
                 new ResourcePageFilter(this.BtnFilterDisabled, 2, () => this.BtnFilterDisabled.Checked, Value => this.BtnFilterDisabled.Checked = Value, Value => this.BtnFilterDisabled.Text = Value),
                 new ResourcePageFilter(this.BtnFilterCanUpdate, 3, () => this.BtnFilterCanUpdate.Checked, Value => this.BtnFilterCanUpdate.Checked = Value, Value => this.BtnFilterCanUpdate.Text = Value),
-                new ResourcePageFilter(this.BtnFilterDuplicate, 4, () => this.BtnFilterDuplicate.Checked, Value => this.BtnFilterDuplicate.Checked = Value, Value => this.BtnFilterDuplicate.Text = Value)
+                new ResourcePageFilter(this.BtnFilterDuplicate, 4, () => this.BtnFilterDuplicate.Checked, Value => this.BtnFilterDuplicate.Checked = Value, Value => this.BtnFilterDuplicate.Text = Value),
+                new ResourcePageFilter(this.BtnFilterLocked, 5, () => this.BtnFilterLocked.Checked, Value => this.BtnFilterLocked.Checked = Value, Value => this.BtnFilterLocked.Text = Value)
             };
         }
 
@@ -217,6 +227,22 @@ namespace PCL
             Native.ItemContent(sender);
         }
 
+        private void SetSelectedLock(bool locked)
+        {
+            if (!Native.SetSelectedLock(locked)) return;
+            foreach (string path in SelectedMods)
+                if (ModItems.TryGetValue(path, out var row)) row.Refresh();
+            RefreshUI();
+        }
+
+        internal bool ToggleUpdateLock(MyLocalModItem row)
+        {
+            if (!Native.ToggleUpdateLock(row.Entry)) return false;
+            row.Refresh();
+            RefreshUI();
+            return true;
+        }
+
         public void RefreshUI()
         {
             Native.RefreshUI();
@@ -291,7 +317,8 @@ namespace PCL
             Enabled = 1,
             Disabled = 2,
             CanUpdate = 3,
-            Duplicate = 4
+            Duplicate = 4,
+            Locked = 5
         }
 
 

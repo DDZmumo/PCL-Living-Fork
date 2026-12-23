@@ -9,7 +9,7 @@ using PCLCS;
 
 namespace PCLLF.Presentation.Mods;
 
-public enum LegacyModFilter { All, Enabled, Disabled, CanUpdate, Duplicate }
+public enum LegacyModFilter { All, Enabled, Disabled, CanUpdate, Duplicate, Locked }
 public delegate void LegacyModSelectionBar(int count,ref int previous,bool animate);
 public sealed class LegacyModPageView {
     public Func<FrameworkElement> Root = null!, Back = null!, Empty = null!, ListBack = null!;
@@ -19,6 +19,7 @@ public sealed class LegacyModPageView {
     public Action ScrollHome = null!, FocusBack = null!;
     public Action<bool> EnableIndex = null!;
     public Action<string> IndexText = null!;
+    public Action<bool, bool>? ShowLockActions;
     public Func<ResourcePageFilter[]> Filters = null!;
     public Action<string> SetEmptyTitle = null!, SetEmptyHint = null!;
     public Action<bool> EnableDisable = null!, EnableEnable = null!, EnableUpdate = null!;

@@ -518,7 +518,7 @@ internal static partial class ModFavoriteChecks {
         Native.Set(host, "Output", new Func<List<LocalResourceFile>>(() => new() { a, b, unknown }));
         Native.Set(host, "Instance", new Func<ModMinecraft.McInstance?>(() => null)); // Unrelated dependency inspection has its own family.
         Native.Call(controller.GetType(), "LoadUI", controller);
-        Native.Check(page.ModItems.Count == 3 && page.FindName("BtnFilterFavorite") is null && Part<Panel>(page, "PanFilter").Children.Count == 5, "Original local filters or the new duplicate filter/rows changed");
+        Native.Check(page.ModItems.Count == 3 && page.FindName("BtnFilterFavorite") is null && Part<Panel>(page, "PanFilter").Children.Count == 6 && page.FindName("BtnFilterLocked") is RadioButton, "Local mod filters or rows changed");
         Native.Call(controller.GetType(),"FilterChanged",controller,4);
         Native.Check(Part<ItemsControl>(page,"PanList").Items.Count==2,"Exact same-project duplicates were not grouped in the native page.");
         Native.Call(controller.GetType(),"FilterChanged",controller,0);

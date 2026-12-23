@@ -39,6 +39,7 @@
                                 <RadioButton x:Name="BtnFilterDisabled" Content="{lang:Tr '已禁用'}" Style="{DynamicResource GlassLocalResourceFilter}" />
                                 <RadioButton x:Name="BtnFilterCanUpdate" Content="{lang:Tr '可更新'}" Style="{DynamicResource GlassLocalResourceFilter}" />
                                 <RadioButton x:Name="BtnFilterDuplicate" Content="{lang:Tr '重复'}" Style="{DynamicResource GlassLocalResourceFilter}" />
+                                <RadioButton x:Name="BtnFilterLocked" Content="{lang:Tr '已锁定'}" Style="{DynamicResource GlassLocalResourceFilter}" Visibility="Collapsed" />
                             </WrapPanel>
                         </DockPanel>
                         <ItemsControl x:Name="PanList" Margin="4,0" />

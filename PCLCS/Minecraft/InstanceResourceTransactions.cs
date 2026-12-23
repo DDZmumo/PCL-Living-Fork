@@ -48,7 +48,7 @@ public sealed class InstanceResourceTransactions {
             throw new IOException("已存在同名资源，未覆盖原文件。");
         token.ThrowIfCancellationRequested();
         if (entry.IsDirectory) Directory.Move(entry.FullPath!, destination);
-        else File.Move(entry.FullPath!, destination);
+        else ResourceUpdateLocks.Rename(entry.FullPath!, destination);
         return destination;
     }
 
