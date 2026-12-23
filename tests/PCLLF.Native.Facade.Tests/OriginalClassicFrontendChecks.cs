@@ -46,7 +46,7 @@ internal static class OriginalClassicFrontendChecks
         CheckLaunchSettings();
         CheckSettingsSections();
         CheckClassicInstanceTools(environment);
-        CheckResourceSortMenus();
+        CheckResourceSortMenus(environment);
         CheckFavoritesReentry(environment);
         CheckRetiredHomepagePreset(classic);
         CheckContentShellRouting();
@@ -662,13 +662,41 @@ internal static class OriginalClassicFrontendChecks
         finally { application.Resources = originalResources; }
     }
 
-    private static void CheckResourceSortMenus()
+    private static void CheckResourceSortMenus(FixtureEnvironment environment)
     {
         var application = Application.Current;
         var originalResources = application.Resources;
         try {
             application.Resources = new classic::PCL.ClassicApplicationResources();
             var mods = new classic::PCL.PageInstanceMod();
+            string folder = Directory.CreateDirectory(Path.Combine(environment.Root, "classic-lock", "mods")).FullName;
+            string path = Path.Combine(folder, "example.jar");
+            File.WriteAllText(path, "classic update lock fixture");
+            var row = new classic::PCL.MyLocalModItem { Entry = new classic::PCL.LocalResourceFile(path) };
+            Native.Call(mods.GetType(), "McModContent", mods, row, EventArgs.Empty);
+            var lockAction = row.Buttons.Single(button => Equals(button.ToolTip, LauncherText.Get("锁定更新")));
+            lockAction.PerformClick();
+            Native.Check(row.Entry.UpdateLocked && Equals(lockAction.ToolTip, LauncherText.Get("解除更新锁定")),
+                "Classic hover action did not lock the mod.");
+            lockAction.PerformClick();
+            Native.Check(!row.Entry.UpdateLocked, "Classic hover action did not unlock the mod.");
+            var host = Native.Get(Native.Get(mods, "Native")!, "host")!;
+            var other = Path.Combine(folder, "other.jar");
+            File.WriteAllText(other, "second");
+            var entries = new List<classic::PCL.LocalResourceFile> { row.Entry, new(other) };
+            Native.Set(host, "Output", (Func<List<classic::PCL.LocalResourceFile>>)(() => entries));
+            mods.ModItems[path] = row;
+            mods.ModItems[other] = new classic::PCL.MyLocalModItem { Entry = entries[1] };
+            mods.SelectedMods.AddRange([path, other]);
+            mods.RefreshBars();
+            Native.Call(mods.GetType(), "SetSelectedLock", mods, true);
+            ((classic::PCL.MyRadioButton)mods.FindName("BtnFilterLocked")).Checked = true;
+            Native.Check(entries.All(entry => entry.UpdateLocked) && (int)mods.Filter == 5 &&
+                ((Grid)((Image)row.FindName("PathLogo")).Parent).Children.OfType<classicWpf::PCLCS.ResourceLockArtwork>().Single().Visibility == Visibility.Visible,
+                "Classic batch lock, artwork or lock filter failed.");
+            Native.Call(mods.GetType(), "SetSelectedLock", mods, false);
+            Native.Check(entries.All(entry => !entry.UpdateLocked) && mods.SelectedMods.Count == 0,
+                "Classic batch unlock left a stale selection.");
             var sidebar = new classic::PCL.PageInstanceLeft();
             var modEntry = (classic::PCL.MyListItem)sidebar.FindName("ItemMod");
             Native.Check(mods.FindName("BtnManageRefresh") is null &&

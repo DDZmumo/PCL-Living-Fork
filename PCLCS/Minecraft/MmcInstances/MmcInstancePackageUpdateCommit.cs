@@ -63,6 +63,7 @@ public sealed partial class MmcInstancePackageUpdateBackend<TNetFile> where TNet
                 .Select(value => new MmcHistoryFile(value.TargetRelativePath, value.Sha256, value.SizeBytes)).OrderBy(value => value.RelativePath, StringComparer.Ordinal).ToArray();
             if (!mapped.OrderBy(value => value.RelativePath, StringComparer.Ordinal).SequenceEqual(actualMapped)) throw new IOException("Prepared mappings differ from the guarded new-package sources.");
             operations = engine.ManagedFileOperations(preview.Plan, token);
+            using var replacing = ResourceUpdateLocks.BeginReplace(operations.Select(operation => operation.Item1));
             if (!requiredUndo.SequenceEqual(PackageUndoPaths(currentPaths, operations))) throw new IOException("Selected package operations changed their exact undo coverage.");
             byte[] ownershipBytes = PackUpdateEngine<MmcPackageUpdateFile, MmcPackageUpdatePackage, MmcPackageUpdateChange, MmcPackageUpdatePlan, TNetFile>
                 .SerializeManifest(engine.BuildNextManifest(preview.Plan, token));

@@ -294,6 +294,120 @@ internal static class LocalModSortChecks
             enabled.IsChecked = true;
             Native.Check(list.Items.OfType<GlassLocalModRow>().Count(row => row.Entry.StorageKey == current.StorageKey) == 1,
                 "A repeated file in the loader output was attached to the list twice.");
+
+            search.Clear();
+            all.IsChecked = true;
+            List<LocalResourceFile> Snapshot(int updated) => Enumerable.Range(0, 165).Select(index => {
+                string name = $"Reload{index:D3}-{(index < updated ? 2 : 1)}.jar";
+                string path = Path.Combine(mods, name);
+                var mod = File.Exists(path) ? new LocalResourceFile(path) : Create(name);
+                mod.ProjectVersion = current.ProjectVersion;
+                if (index >= updated && index < 12) mod.UpdateFile = current.UpdateFile;
+                return mod;
+            }).ToList();
+            void Reload(int updated) {
+                entries = Snapshot(updated);
+                Native.Call(controller.GetType(), "RefreshFromOutput", controller);
+                window.UpdateLayout();
+                VisualAssetChecks.Drain();
+            }
+            Native.Call(controller.GetType(), "SortChanged", controller, (int)LocalResourceSortOrder.NameAscending);
+            Reload(0);
+            var retained = page.ModItems[entries[10].StorageKey];
+            retained.Checked = true;
+            var original = retained.Entry;
+            var chips = (StackPanel)Native.Get(retained, "_chips")!;
+            var versionChip = chips.Children[0];
+            var outgoingButton = (Button)Native.Get(page.ModItems[entries[0].StorageKey], "_body")!;
+            var tip = new ToolTip { Content = "Mod", Style = GlassCommandChrome.ToolTipStyle(false) };
+            outgoingButton.ToolTip = tip;
+            ToolTipService.SetInitialShowDelay(outgoingButton, 0);
+            object popup = Native.Property(typeof(FrameworkElement), "PopupControlService").GetValue(null)!;
+            object mouse = Enum.Parse(typeof(ToolTipService).GetNestedType("TriggerAction", System.Reflection.BindingFlags.NonPublic)!, "Mouse");
+            Native.Call(popup.GetType(), "BeginShowToolTip", popup, outgoingButton, mouse);
+            VisualAssetChecks.Pump(() => tip.IsOpen, "The outgoing mod did not open its tooltip.");
+            bool openAtUnload = false;
+            outgoingButton.Unloaded += (_, _) => openAtUnload = tip.IsOpen;
+            int unloads = 0;
+            retained.Unloaded += (_, _) => unloads++;
+            Reload(1);
+            Native.Check(!openAtUnload && !tip.IsOpen, "The updated mod was detached with a live tooltip.");
+            Native.Check(unloads == 0 && ReferenceEquals(retained.Entry, entries[10]) && retained.Checked,
+                "A single update detached an unrelated selected mod or kept its old loader entry.");
+            Native.Check(ReferenceEquals(chips.Children[0], versionChip), "The unchanged mod lost its version badge on reload.");
+            Native.Check(Native.Get(original, "OnUpdate") is null && Native.Get(retained.Entry, "OnUpdate") is not null,
+                "A retained row did not move its online update subscription to the new snapshot.");
+            Native.Call(typeof(GlassLocalModRow), "RefreshActionVisibility", retained, true);
+            var updateLock = (Button)Native.Get(retained, "_updateLock")!;
+            var arrow = (Button)Native.Get(retained, "_update")!;
+            updateLock.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, updateLock));
+            Native.Check(!retained.Entry.HasUpdate && arrow.Visibility == Visibility.Collapsed &&
+                new LocalResourceFile(retained.Entry.StorageKey).UpdateLocked,
+                "Locking a mod did not suppress its update arrow or survive a new file snapshot.");
+            updates.IsChecked = true;
+            Native.Check(list.Items.Count == 10 && !page.ModItems.ContainsKey(retained.Entry.StorageKey),
+                "The updates filter still included a locked mod.");
+            all.IsChecked = true;
+            window.UpdateLayout(); VisualAssetChecks.Drain();
+            retained = page.ModItems[entries[10].StorageKey];
+            Native.Call(typeof(GlassLocalModRow), "RefreshActionVisibility", retained, true);
+            updateLock = (Button)Native.Get(retained, "_updateLock")!;
+            updateLock.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, updateLock));
+            Native.Check(retained.Entry.HasUpdate && ((Button)Native.Get(retained, "_update")!).Visibility == Visibility.Visible,
+                "Unlock did not immediately restore the cached update.");
+            retained.Checked = true;
+            retained.Unloaded += (_, _) => unloads++;
+            updates.IsChecked = true;
+            Native.Check(list.Items.Count == 11, "The update filter did not reflect the installed file.");
+            unloads = 0;
+            Reload(5);
+            Native.Check(unloads == 0 && ReferenceEquals(retained.Entry, entries[10]) && retained.Checked && list.Items.Count == 7,
+                "Batch update rebuilt unrelated rows or lost the active update filter.");
+            Reload(12);
+            Native.Check(list.Items.Count == 0 && page.SelectedMods.Count == 0, "Completing all updates left stale rows or selections.");
+            all.IsChecked = true;
+            window.UpdateLayout(); VisualAssetChecks.Drain();
+            Native.Check(list.Items.Count > 0, "The mod page did not respond after the last update.");
+            var firstMod = (GlassLocalModRow)list.Items[0];
+            var secondMod = (GlassLocalModRow)list.Items[1];
+            var lockSelected = (Button)Native.Get(page, "BtnSelectLock")!;
+            var unlockSelected = (Button)Native.Get(page, "BtnSelectUnlock")!;
+            var locked = (RadioButton)page.FindName("BtnFilterLocked");
+            firstMod.Checked = true;
+            lockSelected.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, lockSelected));
+            secondMod.Checked = true;
+            Native.Check(lockSelected.Visibility == Visibility.Visible && unlockSelected.Visibility == Visibility.Visible,
+                "Mixed mod selection must allow either bulk action.");
+            lockSelected.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, lockSelected));
+            locked.IsChecked = true;
+            window.UpdateLayout(); VisualAssetChecks.Drain();
+            Native.Check(list.Items.Count == 2 && firstMod.Entry.UpdateLocked && secondMod.Entry.UpdateLocked &&
+                locked.Content.ToString()!.Contains("(2)"), "Batch lock inverted an already locked mod or lost the filter count.");
+            var art = (Image)Native.Get(firstMod, "_art")!;
+            var overlay = ((Grid)art.Parent).Children.OfType<ResourceLockArtwork>().Single();
+            var originalArt = art.Source;
+            art.Source = System.Windows.Media.Imaging.BitmapSource.Create(1, 1, 96, 96,
+                System.Windows.Media.PixelFormats.Bgra32, null, new byte[] { 20, 175, 255, 255 }, 4);
+            VisualAssetChecks.Drain();
+            var gray = (System.Windows.Media.Imaging.BitmapSource)((Image)overlay.Children[0]).Source;
+            byte[] sample = new byte[4];
+            gray.CopyPixels(sample, 4, 0);
+            Native.Check(sample[0] == sample[1] && sample[1] == sample[2] && sample[0] > 0 && sample[3] == 255,
+                "Late mod artwork must become grayscale while locked.");
+            art.Source = originalArt;
+            unlockSelected.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, unlockSelected));
+            Native.Check(!firstMod.Entry.UpdateLocked && !secondMod.Entry.UpdateLocked && list.Items.Count == 0 &&
+                page.SelectedMods.Count == 0, "Bulk unlock left a locked row or stale selection.");
+            all.IsChecked = true;
+            Native.Call(controller.GetType(), "SelectAll", controller);
+            lockSelected.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, lockSelected));
+            Native.Check(entries.All(entry => entry.UpdateLocked), "Bulk lock stopped at the first visible page.");
+            locked.IsChecked = true;
+            unlockSelected.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, unlockSelected));
+            Native.Check(entries.All(entry => !entry.UpdateLocked), "Bulk unlock stopped at the first visible page.");
+            all.IsChecked = true;
+            Console.WriteLine("PASS mixed mod locks, late grayscale artwork, lock filter, and 165-item cross-page selection.");
+            Console.WriteLine("PASS 165-mod rescan with hover, single and batch updates, filter, selection and final empty update list.");
         } finally {
             window.Content = null;
             window.Close();

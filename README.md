@@ -29,7 +29,7 @@
 [![QQ 交流群](https://img.shields.io/badge/QQ%20%E4%BA%A4%E6%B5%81%E7%BE%A4-%E7%82%B9%E5%87%BB%E5%8A%A0%E5%85%A5-12B7F5?style=flat-square&logo=tencentqq&logoColor=white)](https://qm.qq.com/q/MX1RivlHeE)
 
 [下载最新正式版](https://github.com/DDZmumo/PCL-Living-Fork/releases/latest) ·
-[上一正式版 1.8.0](https://github.com/DDZmumo/PCL-Living-Fork/releases/tag/v1.8.0) ·
+[上一正式版 1.8.2](https://github.com/DDZmumo/PCL-Living-Fork/releases/tag/v1.8.2) ·
 [CNB 国内镜像](https://cnb.cool/ddzmumo/PCL-Living-Fork/-/releases) ·
 [历史版本](https://github.com/DDZmumo/PCL-Living-Fork/releases) ·
 [问题反馈](https://github.com/DDZmumo/PCL-Living-Fork/issues/new/choose) ·
@@ -37,9 +37,9 @@
 
 </div>
 
-> **✨ 1.8.2 正式版**<br>
-> 经典版和现代版都可以**分步克隆和导出整合包**。随包启动器支持自定义玩家权限，首次安装可查看下载和准备进度。两套界面均支持切换到英文。<br>
-> Windows x64 需要 [.NET 10 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/10.0) · [查看 1.8.2 完整更新说明 →](https://github.com/DDZmumo/PCL-Living-Fork/releases/tag/v1.8.2)
+> **✨ 1.8.3 正式版**<br>
+> 经典版和现代版都支持**锁定模组、资源包和光影包**。锁定后不再提醒更新，批量更新也会跳过它们。可用「已锁定」筛选集中管理，支持跨页批量解锁。<br>
+> Windows x64 需要 [.NET 10 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/10.0) · [查看 1.8.3 完整更新说明 →](https://github.com/DDZmumo/PCL-Living-Fork/releases/tag/v1.8.3)
 
 <div align="center">
 

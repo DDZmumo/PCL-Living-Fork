@@ -23,6 +23,7 @@ namespace PCL
         {
             private readonly MyLocalModItem Row;
             private readonly MyIconButton Preview;
+            private readonly MyIconButton UpdateLock;
             private readonly bool SaveRow;
             public RowAdapter(PageInstanceResources Page, ResourceRowActions Actions)
             {
@@ -51,7 +52,13 @@ namespace PCL
                 Row.ResourceDetailsRequested = new Action(() => Actions.Details(Row.ResourceEntry));
                 if (Page.Kind == InstanceResourceKind.Schematics)
                     Row.ResourceFolderRequested = () => Actions.EnterFolder(Row.ResourceEntry);
-                Row.Buttons = NativeRowButtons(Page, Row, Actions, out Preview);
+                var buttons = NativeRowButtons(Page, Row, Actions, out Preview);
+                if (InstanceResourceUpdates.Supported(Page.Kind)) {
+                    UpdateLock = new MyIconButton();
+                    UpdateLock.Click += (_, _) => Actions.ToggleUpdateLock(Row.ResourceEntry);
+                    buttons.Insert(0, UpdateLock);
+                }
+                Row.Buttons = buttons;
                 Row.MouseLeftButtonDown += (Sender, e) =>
                 {
                     if (!SaveRow && e.ClickCount == 2)
@@ -91,6 +98,10 @@ namespace PCL
             public void Bind(InstanceResourceEntry Value, InstanceResourceOnlineInfo Info)
             {
                 Row.BindResource(Value, Info);
+                if (UpdateLock != null) {
+                    UpdateLock.Visibility = Value.IsDirectory ? Visibility.Collapsed : Visibility.Visible;
+                    LocalResourceUi.SetUpdateLock(UpdateLock, PCLCS.ResourceUpdateLocks.IsLocked(Value.FullPath));
+                }
                 if (Preview != null) Preview.Visibility = (SaveRow ? Value.IsDirectory : !Value.IsDirectory && SchematicKit.SchematicFormats.IsSchematicFile(Value.FullPath))
                     ? Visibility.Visible : Visibility.Collapsed;
             }

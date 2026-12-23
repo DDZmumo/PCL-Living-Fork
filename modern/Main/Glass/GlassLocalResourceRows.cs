@@ -30,7 +30,7 @@ internal sealed class GlassLocalResourceRow : Grid, IResourcePageRow<InstanceRes
     private InstanceResourceOnlineInfo? _online;
     private string? _artworkAddress, _requestedArtwork;
     private ImageSource? _fallback;
-    private Button? _update, _favorite, _previewButton;
+    private Button? _update, _favorite, _previewButton, _updateLock;
     public FrameworkElement Element => this;
     public InstanceResourceEntry Entry { get; private set; } = null!;
     public bool Checked
@@ -65,10 +65,12 @@ internal sealed class GlassLocalResourceRow : Grid, IResourcePageRow<InstanceRes
         _check.Click += (_, _) => { if (_actions.SelectionChanged(this)) _check.IsChecked = !Checked; };
         Children.Add(_check);
         var body = new DockPanel();
-        _icon = new Image { Width = 32, Height = 32, Stretch = Stretch.Uniform, Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
+        _icon = new Image { Width = 32, Height = 32, Stretch = Stretch.Uniform };
         _icon.Clip = new RectangleGeometry(new Rect(0, 0, 32, 32), 7, 7);
-        DockPanel.SetDock(_icon, Dock.Left);
-        body.Children.Add(_icon);
+        var artwork = new Grid { Width = 32, Height = 32, Margin = new Thickness(0, 0, 12, 0),
+            VerticalAlignment = VerticalAlignment.Center, Children = { _icon } };
+        DockPanel.SetDock(artwork, Dock.Left);
+        body.Children.Add(artwork);
         _name = resources.Text("");
         _name.FontSize = 14;
         _name.FontWeight = FontWeights.SemiBold;
@@ -177,7 +179,14 @@ internal sealed class GlassLocalResourceRow : Grid, IResourcePageRow<InstanceRes
         _chips.Children.Clear();
         if (online?.CurrentVersion is { } version && (version.Version ?? version.Display) is { Length: > 0 } versionText)
             AddChip(versionText, "GlassPresentationField", "GlassPresentationSecondary");
-        if (online?.HasUpdate == true) AddChip("可更新", "GlassPresentationSelected", "GlassPresentationText");
+        bool locked = !entry.IsDirectory && InstanceResourceUpdates.Supported(_kind) && ResourceUpdateLocks.IsLocked(entry.FullPath);
+        ResourceLockArtwork.Set((Grid)_icon.Parent, locked ? _icon : null, 32);
+        if (locked) AddChip(LauncherText.Get("已锁定更新"), "GlassPresentationField", "GlassPresentationText");
+        else if (online?.HasUpdate == true) AddChip("可更新", "GlassPresentationSelected", "GlassPresentationText");
+        if (_updateLock is not null) {
+            _updateLock.Visibility = entry.IsDirectory ? Visibility.Collapsed : Visibility.Visible;
+            LocalResourceUi.SetUpdateLock(_updateLock, locked);
+        }
         string description = entry.Description?.ReplaceLineEndings(" ") ?? "";
         _description.Text = localName == _name.Text ? description :
             description.Length == 0 ? localName : $"{localName} · {description}";
@@ -228,6 +237,11 @@ internal sealed class GlassLocalResourceRow : Grid, IResourcePageRow<InstanceRes
             }
             _update = Add("更新资源", ModBase.Logo.IconButtonArrowUp, _actions.Update);
             _update.Visibility = _online?.HasUpdate == true ? Visibility.Visible : Visibility.Collapsed;
+            if (InstanceResourceUpdates.Supported(_kind)) {
+                _updateLock = Add("", ModBase.Logo.IconButtonCheck, _actions.ToggleUpdateLock);
+                _updateLock.Visibility = Entry.IsDirectory ? Visibility.Collapsed : Visibility.Visible;
+                LocalResourceUi.SetUpdateLock(_updateLock, ResourceUpdateLocks.IsLocked(Entry.FullPath));
+            }
             _favorite = Add("收藏", ModBase.Logo.IconButtonLikeLine, _ => {
                 if (_online?.Project is { } project) ResourceFavorites.Toggle(project, _online.CurrentVersion);
             });

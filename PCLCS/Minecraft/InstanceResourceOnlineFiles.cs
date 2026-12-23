@@ -32,8 +32,10 @@ public class InstanceResourceOnlineInfoData<TEntry, TVersion>
     public List<string> Tags = new();
     public TVersion? CurrentVersion;
     public TVersion? UpdateVersion;
-    public string Status = "未匹配到在线项目";
-    public bool HasUpdate => UpdateVersion is not null;
+    private string status = "未匹配到在线项目";
+    public string Status { get => UpdateLocked ? LauncherText.Get("已锁定更新") : status; set => status = value; }
+    private bool UpdateLocked => ResourceUpdateLocks.IsLocked(Entry?.FullPath);
+    public bool HasUpdate => UpdateVersion is not null && !UpdateLocked;
 }
 
 /// <summary>仅原平台版本、网络与下载器跨越宿主边界；不引用主程序集。</summary>
@@ -154,7 +156,7 @@ public sealed class InstanceResourceOnlineFiles<TEntry, TVersion, TDownload, TIn
             catch (Exception error) { failed.Add("CurseForge"); host.Warn(error, "检查本地资源的 CurseForge 更新失败"); }
         }
         foreach (TInfo info in result) {
-            if (info.HasUpdate) info.Status = "可更新至 " + (host.Version(info.UpdateVersion!) ?? host.Display(info.UpdateVersion!));
+            if (info.UpdateVersion is not null) info.Status = "可更新至 " + (host.Version(info.UpdateVersion!) ?? host.Display(info.UpdateVersion!));
             else if (info.CurrentVersion is not null) info.Status = "未发现适用于 Minecraft " + gameVersion + " 的更新";
             if (failed.Any()) info.Status += "（" + string.Join("、", failed.Distinct()) + " 查询失败，可重试）";
         }
@@ -283,6 +285,7 @@ public sealed class InstanceResourceOnlineFiles<TEntry, TVersion, TDownload, TIn
             for (int index = 0; index < items.Count; index++) {
                 TInfo info = items[index];
                 ValidateEntry(root, info.Entry);
+                ResourceUpdateLocks.Check(info.Entry.FullPath!);
                 if (info.Entry.IsDirectory || !info.HasUpdate || !ValidFile(info.UpdateVersion) ||
                         !SameText(FileHash(info.Entry.FullPath!), info.Sha1))
                     throw new IOException("资源已变化，请重新检查更新。");
@@ -300,6 +303,7 @@ public sealed class InstanceResourceOnlineFiles<TEntry, TVersion, TDownload, TIn
                     throw new IOException("资源更新文件校验失败，原文件已保留。");
                 InstanceResourcePackageRules.ValidatePackage(fileName, kind);
             }
+            using var replacing = ResourceUpdateLocks.BeginReplace(items.Select(info => info.Entry.FullPath!));
             for (int index = 0; index < items.Count; index++) {
                 token.ThrowIfCancellationRequested();
                 TInfo info = items[index];

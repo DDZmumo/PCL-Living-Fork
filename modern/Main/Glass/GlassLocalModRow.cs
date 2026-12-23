@@ -36,13 +36,15 @@ public sealed class GlassLocalModRow : Grid
     private readonly Button _update;
     private readonly Button _favorite;
     private readonly Button _body;
-    private ResourceProject? _displayedProject;
-    private ResourceProject? _requestedArtwork;
+    private string? _artworkUrl;
+    private (string? Version, bool Update, bool Locked, bool Enabled, string? Label, string? Tip, bool Connector)? _chipState;
+    private Button? _updateLock;
     private string? _loaderWarning;
     private string? _loaderLabel, _loaderTip;
     private bool _viaConnector;
     private bool _actionsInitialized;
-    public LocalResourceFile Entry { get; }
+    public LocalResourceFile Entry { get; private set; }
+    private LocalResourceFile? _observed;
     public bool Checked { get => _check.IsChecked == true; set => _check.IsChecked = value; }
     internal event Action<GlassLocalModRow>? SelectionChanged;
 
@@ -142,8 +144,29 @@ public sealed class GlassLocalModRow : Grid
         MouseEnter += (_, _) => RefreshActionVisibility(true);
         MouseLeave += (_, _) => RefreshActionVisibility(IsKeyboardFocusWithin);
         IsKeyboardFocusWithinChanged += (_, _) => RefreshActionVisibility(IsMouseOver || IsKeyboardFocusWithin);
-        Loaded += (_, _) => Refresh();
+        Loaded += (_, _) => { Observe(Entry); Refresh(); };
+        Unloaded += (_, _) => Observe(null);
     }
+
+    internal void Rebind(LocalResourceFile entry)
+    {
+        Entry = entry;
+        if (_observed is null) return;
+        Observe(entry);
+        Refresh();
+    }
+
+    private void Observe(LocalResourceFile? entry)
+    {
+        if (ReferenceEquals(_observed, entry)) return;
+        if (_observed is not null) _observed.OnUpdate -= OnUpdate;
+        _observed = entry;
+        if (entry is not null) entry.OnUpdate += OnUpdate;
+    }
+
+    private void OnUpdate(LocalResourceFile entry) => ModBase.RunInUi(() => {
+        if (ReferenceEquals(_observed, entry)) Refresh();
+    });
 
     private void OpenDetails(object sender, MouseButtonEventArgs args)
     {
@@ -155,6 +178,10 @@ public sealed class GlassLocalModRow : Grid
     internal void SetButtons(IEnumerable<Button> buttons)
     {
         _actions.Children.Clear();
+        _updateLock = CreateButton("", ModBase.Logo.IconButtonCheck);
+        LocalResourceUi.SetUpdateLock(_updateLock, Entry.UpdateLocked);
+        _updateLock.Click += (_, _) => _owner.ToggleUpdateLock(this);
+        _actions.Children.Add(_updateLock);
         foreach (var button in buttons) _actions.Children.Add(button);
     }
 
@@ -216,6 +243,11 @@ public sealed class GlassLocalModRow : Grid
 
     private void RefreshChips(bool canUpdate)
     {
+        bool locked = Entry.UpdateLocked;
+        ResourceLockArtwork.Set((Grid)_art.Parent, locked ? _art : null, 32, disabled: !Entry.IsEnabled);
+        var state = (Entry.Version, canUpdate, locked, Entry.IsEnabled, _loaderLabel, _loaderTip, _viaConnector);
+        if (_chipState == state) return;
+        _chipState = state;
         _chips.Children.Clear();
         void Add(string text, string fill, string foreground, string? tip = null)
         {
@@ -229,7 +261,9 @@ public sealed class GlassLocalModRow : Grid
             _chips.Children.Add(chip);
         }
         if (!string.IsNullOrEmpty(Entry.Version)) Add(Entry.Version, "GlassPresentationField", "GlassPresentationSecondary");
-        if (canUpdate) Add("可更新", "GlassPresentationSelected", "GlassPresentationText");
+        if (locked) Add(LauncherText.Get("已锁定更新"), "GlassPresentationField", "GlassPresentationText");
+        else if (canUpdate) Add("可更新", "GlassPresentationSelected", "GlassPresentationText");
+        if (_updateLock is not null) LocalResourceUi.SetUpdateLock(_updateLock, locked);
         if (!Entry.IsEnabled) Add("已禁用", "GlassPresentationField", "GlassPresentationSecondary");
         else if (_loaderLabel != null)
             Add(_loaderLabel, _viaConnector ? "GlassPresentationSelected" : "GlassPresentationCautionFill",
@@ -255,26 +289,29 @@ public sealed class GlassLocalModRow : Grid
         _disabledBadge.Visibility = Entry.IsEnabled ? Visibility.Collapsed : Visibility.Visible;
         bool canUpdate = LauncherInstanceContext.Instance is not null && Entry.HasUpdate;
         AutomationProperties.SetItemStatus(_body, string.Join(" · ", new[] {
-            Entry.IsEnabled ? _loaderLabel ?? "" : "已禁用", canUpdate ? "可更新" : ""
+            Entry.IsEnabled ? _loaderLabel ?? "" : "已禁用", Entry.UpdateLocked ? LauncherText.Get("已锁定更新") : canUpdate ? "可更新" : ""
         }.Where(value => value.Length > 0)));
         _update.Visibility = canUpdate ? Visibility.Visible : Visibility.Collapsed;
         RefreshChips(canUpdate);
         _update.ToolTip = canUpdate ? UpdateDescription() + "\n点击以更新，右键查看更新日志。" : null;
         RefreshFavorite();
-        if (!ReferenceEquals(_displayedProject, project) || _art.Source is null) {
-            _displayedProject = project;
+        // A cache restore creates new project objects even when the logo did not change.
+        if (_artworkUrl != project?.LogoUrl || (_artworkUrl is null && _art.Source is null)) {
+            _artworkUrl = null;
             _art.Source = GlassResourceProjectRow.PlaceholderIcon;
         }
-        if (project is not null && IsLoaded && !ReferenceEquals(_requestedArtwork, project)) {
-            _requestedArtwork = project;
-            _ = RefreshArtwork(project);
+        if (IsLoaded && project?.LogoUrl is { Length: > 0 } url && _artworkUrl != url) {
+            _artworkUrl = url;
+            _ = RefreshArtwork(project, url);
         }
     }
 
-    private async System.Threading.Tasks.Task RefreshArtwork(ResourceProject project)
+    private async System.Threading.Tasks.Task RefreshArtwork(ResourceProject project, string url)
     {
         var image = await ResourceThumbnails.ReadAsync(project);
-        if (ReferenceEquals(Entry.Project, project) && image is not null) _art.Source = image;
+        if (_artworkUrl != url) return;
+        if (image is null) _artworkUrl = null;
+        else _art.Source = image;
     }
 
     private string UpdateDescription() =>

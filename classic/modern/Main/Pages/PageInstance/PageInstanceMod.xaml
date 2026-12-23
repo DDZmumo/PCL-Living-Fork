@@ -23,13 +23,14 @@
                           <DockPanel x:Name="PanSortHeader" Margin="15,13,15,0" LastChildFill="True">
                            <local:MyIconTextButton x:Name="BtnSort" DockPanel.Dock="Right" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="8,2,0,0"
                                                   ToolTip="选择排序方式。添加时间取本地创建时间，复制、解压和迁移可能改变它。" />
-                           <StackPanel x:Name="PanFilter" Orientation="Horizontal" VerticalAlignment="Top" MinHeight="28">
+                           <WrapPanel x:Name="PanFilter" Orientation="Horizontal" VerticalAlignment="Top" MinHeight="28">
                             <local:MyRadioButton Tag="0" ColorType="Highlight" VerticalAlignment="Center" Margin="2,0" Text="{lang:Tr '全部'}" x:Name="BtnFilterAll" Checked="True" />
                             <local:MyRadioButton Tag="1" ColorType="Highlight" VerticalAlignment="Center" Margin="2,0" Text="{lang:Tr '已启用'}" x:Name="BtnFilterEnabled" />
                             <local:MyRadioButton Tag="2" ColorType="Highlight" VerticalAlignment="Center" Margin="2,0" Text="{lang:Tr '已禁用'}" x:Name="BtnFilterDisabled" />
                             <local:MyRadioButton Tag="3" ColorType="Highlight" VerticalAlignment="Center" Margin="2,0" Text="{lang:Tr '可更新'}" x:Name="BtnFilterCanUpdate" />
                             <local:MyRadioButton Tag="4" ColorType="Highlight" VerticalAlignment="Center" Margin="2,0" Text="{lang:Tr '重复'}" x:Name="BtnFilterDuplicate" />
-                           </StackPanel>
+                            <local:MyRadioButton Tag="5" ColorType="Highlight" VerticalAlignment="Center" Margin="2,0" Text="{lang:Tr '已锁定'}" x:Name="BtnFilterLocked" Visibility="Collapsed" />
+                           </WrapPanel>
                           </DockPanel>
                           <StackPanel Margin="20,7,18,22" Name="PanList" VerticalAlignment="Top" />
                         </StackPanel>
@@ -59,9 +60,11 @@
                 <TranslateTransform x:Name="TransSelect" Y="-10" />
             </local:MyCard.RenderTransform>
             <TextBlock x:Name="LabSelect" Text="{lang:Tr '已选择 8 个文件'}" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="9" Foreground="{DynamicResource ColorBrush2}" />
-            <StackPanel Orientation="Horizontal" Margin="5,28,5,5">
+            <WrapPanel HorizontalAlignment="Center" Margin="5,28,5,5">
                 <local:MyIconTextButton x:Name="BtnSelectUpdate" Text="{lang:Tr '更新'}"
                                         LogoScale="1" Logo="M640 768H384l-32-32V509H213L190 454l298-298h45l298 298L810 509h-138v226z m-224-64h192V477l32-32h93L512 223 290 445H384l32 32zM352 831h320v64h-320z" />
+                <local:MyIconTextButton x:Name="BtnSelectLock" Text="{lang:Tr '锁定'}" Visibility="Collapsed" />
+                <local:MyIconTextButton x:Name="BtnSelectUnlock" Text="{lang:Tr '解锁'}" Visibility="Collapsed" />
                 <local:MyIconTextButton x:Name="BtnSelectEnable" Text="{lang:Tr '启用'}"
                                         LogoScale="1.05" Logo="M512 0a512 512 0 1 0 512 512A512 512 0 0 0 512 0z m0 921.6a409.6 409.6 0 1 1 409.6-409.6 409.6 409.6 0 0 1-409.6 409.6z M716.8 339.968l-256 253.44L328.192 460.8A51.2 51.2 0 0 0 256 532.992l168.448 168.96a51.2 51.2 0 0 0 72.704 0l289.28-289.792A51.2 51.2 0 0 0 716.8 339.968z" />
                 <local:MyIconTextButton x:Name="BtnSelectDisable" Text="{lang:Tr '禁用'}"
@@ -70,7 +73,7 @@
                                         LogoScale="0.96" Logo="M520.192 0C408.43 0 317.44 82.87 313.563 186.734H52.736c-29.038 0-52.663 21.943-52.663 49.079s23.625 49.152 52.663 49.152h58.075v550.473c0 103.35 75.118 187.757 167.717 187.757h472.43c92.599 0 167.716-83.894 167.716-187.757V285.477h52.59c29.038 0 52.59-21.943 52.663-49.08-0.073-27.135-23.625-49.151-52.663-49.151H726.235C723.237 83.017 631.955 0 520.192 0zM404.846 177.957c3.803-50.03 50.176-89.015 107.447-89.015 57.197 0 103.57 38.985 106.788 89.015H404.92zM284.379 933.669c-33.353 0-69.997-39.351-69.997-95.525v-549.01H833.39v549.522c0 56.247-36.645 95.525-69.998 95.525H284.379v-0.512z M357.23 800.695a48.274 48.274 0 0 0 47.616-49.006V471.7a48.274 48.274 0 0 0-47.543-49.08 48.274 48.274 0 0 0-47.69 49.006V751.69c0 27.282 20.846 49.006 47.617 49.006z m166.62 0a48.274 48.274 0 0 0 47.688-49.006V471.7a48.274 48.274 0 0 0-47.689-49.08 48.274 48.274 0 0 0-47.543 49.006V751.69c0 27.282 21.431 49.006 47.543 49.006z m142.92 0a48.274 48.274 0 0 0 47.543-49.006V471.7a48.274 48.274 0 0 0-47.543-49.08 48.274 48.274 0 0 0-47.616 49.006V751.69c0 27.282 20.773 49.006 47.543 49.006z" />
                 <local:MyIconTextButton x:Name="BtnSelectCancel" Text="{lang:Tr '取消选择'}"
                                         LogoScale="0.8" Logo="M867.648 951.296 512 595.648l-355.648 355.648c-11.52 11.52-30.272 11.52-41.856 0L72.64 909.44c-11.52-11.52-11.52-30.272 0-41.856L428.352 512 72.64 156.352c-11.52-11.52-11.52-30.272 0-41.856l41.856-41.856c11.52-11.52 30.272-11.52 41.856 0L512 428.288l355.648-355.648c11.52-11.52 30.272-11.52 41.856 0l41.856 41.856c11.52 11.52 11.52 30.272 0 41.856L595.648 512l355.648 355.648c11.52 11.52 11.52 30.272 0 41.856l-41.856 41.856C897.984 962.88 879.168 962.88 867.648 951.296L867.648 951.296z" />
-            </StackPanel>
+            </WrapPanel>
         </local:MyCard>
     </Grid>
 </local:MyPageRight>

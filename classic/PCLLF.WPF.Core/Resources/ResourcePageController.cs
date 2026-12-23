@@ -184,6 +184,8 @@ public sealed partial class ResourcePageController<TInstance, TEntry, TOnline>
     }
     private string OnlineSearchText(TEntry entry) => Online.TryGetValue(entry.FullPath!, out TOnline? info)
         ? Host.ProjectName(info) + " " + string.Join(" ", Host.Tags(info)) : "";
+    private bool CanLock(TEntry entry) => Host.UpdatesSupported(Kind) && !entry.IsDirectory;
+    private bool IsLocked(TEntry entry) => CanLock(entry) && ResourceUpdateLocks.IsLocked(entry.FullPath);
     private bool HasUpdate(TEntry entry) => Online.TryGetValue(entry.FullPath!, out TOnline? info) && Host.HasUpdate(info);
     private void RenderList() {
         if (View.PanList is null) return;
@@ -192,11 +194,16 @@ public sealed partial class ResourcePageController<TInstance, TEntry, TOnline>
             foreach (var button in View.Filters) button.Checked = button.Value == Filter;
             string query = View.GetSearch().Trim();
             List<TEntry> matches = Entries.Where(item => query == "" || (item.Name + " " + item.Description + " " + OnlineSearchText(item)).IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0).ToList();
-            List<TEntry> visible = matches.Where(item => Filter == 0 || (Filter == 1 && HasUpdate(item)) || (Filter == 2 && !item.IsDirectory) || (Filter == 3 && item.IsDirectory)).ToList();
+            List<TEntry> visible = matches.Where(item => Filter == 0 || (Filter == 1 && HasUpdate(item)) || (Filter == 2 && !item.IsDirectory) || (Filter == 3 && item.IsDirectory) || (Filter == 4 && IsLocked(item))).ToList();
             visible = SortVisible(visible);
             View.FilterAll.Text = (query == "" ? "全部" : "搜索结果") + $" ({matches.Count})";
             View.FilterUpdates.Text = $"可更新 ({matches.Count(HasUpdate)})";
             View.FilterUpdates.Visibility = Host.UpdatesSupported(Kind) && (Filter == 1 || matches.Any(HasUpdate)) ? Visibility.Visible : Visibility.Collapsed;
+            if (View.FilterLocked is { } lockedFilter) {
+                int locked = matches.Count(IsLocked);
+                lockedFilter.Text = LauncherText.Get("已锁定") + $" ({locked})";
+                lockedFilter.Visibility = Host.UpdatesSupported(Kind) && (locked != 0 || Filter == 4) ? Visibility.Visible : Visibility.Collapsed;
+            }
             View.FilterFiles.Text = $"文件 ({matches.Count(item => !item.IsDirectory)})";
             View.FilterFolders.Text = $"文件夹 ({matches.Count(item => item.IsDirectory)})";
             bool mixed = Entries.Any(item => item.IsDirectory) && Entries.Any(item => !item.IsDirectory);
@@ -289,6 +296,7 @@ public sealed partial class ResourcePageController<TInstance, TEntry, TOnline>
             SelectionChanged = SelectionChanged, Click = row => row.Checked = !row.Checked,
             Details = ShowDetails, Open = OpenEntry, Rename = RenameEntry,
             Delete = entry => DeleteResources(new[] { entry }), Update = entry => UpdateResources(new[] { entry }),
+            ToggleUpdateLock = ToggleUpdateLock,
             Play = entry => { if (CanChange(true)) Host.QuickPlay(Owner!, entry.Name!); },
             CanPlay = () => Kind == 0 && Host.QuickPlaySupported(Owner!),
             EnterFolder = entry => { if (Busy || Kind != 4 || !entry.IsDirectory) return; CurrentFolder = entry.FullPath; SelectedPaths.Clear(); Filter = 0; Refresh(); }
@@ -337,6 +345,13 @@ public sealed partial class ResourcePageController<TInstance, TEntry, TOnline>
         View.BtnImportFile.IsEnabled = !Busy && !ReadOnlyResource; View.BtnUp.IsEnabled = !Busy; View.BtnDownload.IsEnabled = !Busy;
         View.BtnSelectAll.IsEnabled = !Busy && (Kind == 1 ? View.PanScreenshots.Children.Count : VisibleResourceRows().Count()) > 0;
         View.BtnExport.IsEnabled = !Busy && SelectedPaths.Count > 0; View.BtnDelete.IsEnabled = View.BtnExport.IsEnabled && !ReadOnlyResource;
+        if (View.BtnLock is { } add && View.BtnUnlock is { } remove) {
+            var files = Selection().Where(CanLock).ToList();
+            int locked = files.Count(IsLocked);
+            add.Visibility = locked < files.Count ? Visibility.Visible : Visibility.Collapsed;
+            remove.Visibility = locked > 0 ? Visibility.Visible : Visibility.Collapsed;
+            add.IsEnabled = remove.IsEnabled = !Busy;
+        }
         View.BtnDeselect.IsEnabled = !Busy; View.BtnUpdate.IsEnabled = !Busy && !ReadOnlyResource && Selection().Any(HasUpdate);
         View.BtnCancel.Visibility = Busy ? Visibility.Visible : Visibility.Collapsed;
         View.PanOperations.Visibility = View.BtnUp.Visibility == Visibility.Visible || View.LabOperation.Visibility == Visibility.Visible || Busy ? Visibility.Visible : Visibility.Collapsed;
@@ -380,6 +395,23 @@ public sealed partial class ResourcePageController<TInstance, TEntry, TOnline>
         Host.Navigate(Kind == 4 ? 1 : Kind == 2 ? 2 : 3, Owner, Kind == 4 ? "Litematica" : View.GetSearch());
     }
     public void UpdateSelected() => UpdateResources(Selection());
+    public void SetSelectedLock(bool locked) {
+        if (Busy) return;
+        var paths = Selection().Where(CanLock).Select(entry => entry.FullPath!).ToArray();
+        if (paths.Length == 0) return;
+        ChangeLocks(() => ResourceUpdateLocks.SetLocked(paths, locked));
+    }
+    private void ToggleUpdateLock(TEntry entry) {
+        if (entry.IsDirectory || !Host.UpdatesSupported(Kind) || !Entries.Contains(entry)) return;
+        ChangeLocks(() => ResourceUpdateLocks.Toggle(entry.FullPath!));
+    }
+    private void ChangeLocks(Action change) {
+        try { change(); }
+        catch (Exception ex) { Host.Hint(LauncherText.Format("无法更改更新锁定：{0}", ex.Message), false); return; }
+        View.FilterUpdates.ToolTip = $"已找到 {Entries.Count(HasUpdate)} 个兼容更新。";
+        RenderList();
+        UpdateButtons();
+    }
     private void UpdateResources(IEnumerable<TEntry> resources) {
         if (!CanChange()) return;
         if (Host.HasRunningGame()) { Host.Hint("请先关闭游戏，再更新资源包或光影包。", false); return; }

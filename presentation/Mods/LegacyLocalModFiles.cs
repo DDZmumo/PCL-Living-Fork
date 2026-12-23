@@ -32,6 +32,7 @@ public sealed class LegacyLocalModFiles<TMod,TProject,TVersion,TDownload>
         stage = Path.Combine(tempPath(), "mods", Guid.NewGuid().ToString("N"));
         var destinations = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach(TMod entry in mods){
+            ResourceUpdateLocks.Check(entry.StorageKey);
             TVersion version = entry.UpdateFile ?? throw new IOException("更新信息已变化，请重新检查更新：" + entry.File.Name);
             if (!version.DownloadAvailable) continue;
             string current=PathUtils.GetFileNameWithoutExtension(entry.ProjectVersion!.FileName!),newest=PathUtils.GetFileNameWithoutExtension(version.FileName!);
@@ -78,6 +79,7 @@ public sealed class LegacyLocalModFiles<TMod,TProject,TVersion,TDownload>
             var candidates = new List<Candidate>(copies.Count);
             var backedUp = new List<Original>(originals.Count);
             var installed = new List<Candidate>(copies.Count);
+            using var replacing = ResourceUpdateLocks.BeginReplace(originals.Concat(copies.Values));
             bool committed = false;
             try {
                 // Copy all candidates beside their destinations before taking any Mod out of service.

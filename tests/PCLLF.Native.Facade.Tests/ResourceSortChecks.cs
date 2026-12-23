@@ -58,6 +58,35 @@ internal static class ResourceSortChecks
         scanned[0].Description = string.Concat(Enumerable.Repeat("长资源描述 Resource information. ", 24));
         controller.ShowResources(folder, folder, scanned);
         AssertOrder(view.PanList, newest, middle, oldest);
+        var lockRow = (GlassLocalResourceRow)view.PanList.Children[0];
+        var actions = (Panel)Native.Get(lockRow, "_tools")!;
+        Native.Check(actions.Visibility == Visibility.Collapsed, "Resource lock should be a hover action.");
+        Native.Call(typeof(GlassLocalResourceRow), "ShowActions", lockRow);
+        var updateLock = (Button)Native.Get(lockRow, "_updateLock")!;
+        Click(updateLock);
+        Native.Call(typeof(GlassLocalResourceRow), "HideActions", lockRow);
+        Native.Check(ResourceUpdateLocks.IsLocked(lockRow.Entry.FullPath) &&
+            ((Panel)Native.Get(lockRow, "_chips")!).Children.Count != 0 && actions.Visibility == Visibility.Collapsed,
+            "Locked resource lost its persistent badge when the hover actions closed.");
+        var icon = (Image)Native.Get(lockRow, "_icon")!;
+        var overlay = ((Grid)icon.Parent).Children.OfType<ResourceLockArtwork>().Single();
+        Native.Check(overlay.Visibility == Visibility.Visible && !overlay.IsHitTestVisible, "Missing lock over the package thumbnail.");
+        Native.Call(typeof(GlassLocalResourceRow), "ShowActions", lockRow);
+        Click(updateLock);
+        Native.Check(!ResourceUpdateLocks.IsLocked(lockRow.Entry.FullPath), "Unlocking a package failed.");
+        Native.Call(typeof(GlassLocalResourceRow), "HideActions", lockRow);
+        Native.Check(overlay.Visibility == Visibility.Collapsed, "Unlock kept the icon overlay.");
+        controller.ChangeAllSelected(true);
+        Click((Button)view.BtnLock!.Element);
+        Native.Check(!ResourceUpdateLocks.IsLocked(Path.Combine(folder, middle)), "A folder was locked as an archive.");
+        Click((ButtonBase)view.FilterLocked!.Element);
+        AssertOrder(view.PanList, newest, oldest);
+        Native.Check(controller.SelectedPaths.Count == 2 && view.BtnUnlock!.Visibility == Visibility.Visible,
+            "The lock filter lost the batch selection.");
+        Click((Button)view.BtnUnlock!.Element);
+        AssertOrder(view.PanList);
+        Click((ButtonBase)view.FilterAll.Element);
+        AssertOrder(view.PanList, newest, middle, oldest);
         AssertSort(sort, "添加时间 · 倒序", 1, controller);
         string descendingGlyph = SortGlyph(sort);
         Select(view.PanList.Children.OfType<GlassLocalResourceRow>().First());

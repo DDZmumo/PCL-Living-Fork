@@ -78,6 +78,7 @@ public interface IResourcePageCard {
 }
 
 public sealed class ResourcePageRowActions<TEntry, TOnline> where TEntry : InstanceResourceEntryData where TOnline : class {
+    public Action<TEntry> ToggleUpdateLock = null!;
     public Func<IResourcePageRow<TEntry, TOnline>, bool> SelectionChanged = null!;
     public Action<IResourcePageRow<TEntry, TOnline>> Click = null!;
     public Action<TEntry> Details = null!, Open = null!, Rename = null!, Delete = null!, Update = null!, Play = null!, EnterFolder = null!;
@@ -103,6 +104,8 @@ public sealed class ResourcePageView<TInstance, TEntry, TOnline>
     public Action<TInstance?> BindBackupOwner = null!;
     public Func<bool> CommitBackupSettings = null!;
     public ResourcePageButton BtnOpenFolder = null!, BtnImportFile = null!, BtnDownload = null!, BtnSelectAll = null!, BtnBackupAll = null!, BtnUp = null!, BtnCancel = null!, BtnHintDownload = null!, BtnUpdate = null!, BtnBackupRestore = null!, BtnExport = null!, BtnDelete = null!, BtnDeselect = null!;
+    public ResourcePageFilter? FilterLocked;
+    public ResourcePageButton? BtnLock, BtnUnlock;
     public ResourcePageFilter FilterAll = null!, FilterUpdates = null!, FilterFiles = null!, FilterFolders = null!;
     public IEnumerable<ResourcePageFilter> Filters = null!;
     public Func<ResourcePageRowActions<TEntry, TOnline>, IResourcePageRow<TEntry, TOnline>> CreateRow = null!;

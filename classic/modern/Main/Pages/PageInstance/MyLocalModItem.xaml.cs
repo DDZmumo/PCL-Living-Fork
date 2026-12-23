@@ -18,6 +18,7 @@ namespace PCL
     {
         public int Uuid;
         internal InstanceResourceEntry ResourceEntry;
+        internal MyIconButton UpdateLockButton;
         private InstanceResourceOnlineInfo ResourceInfo;
         private ResourceProject FavoriteProject => RestorePoint is not null ? null : ResourceEntry is null ? Entry?.Project : ResourceInfo?.Project;
         private ResourceVersion FavoriteVersion => ResourceEntry is null ? Entry?.ProjectVersion : ResourceInfo?.CurrentVersion;
@@ -122,6 +123,7 @@ namespace PCL
         {
             ResourceInfo = Info;
             Controller.BindResource(Value, Info);
+            RefreshLockArtwork();
         }
 
         public string Title
@@ -308,11 +310,24 @@ namespace PCL
         private void FirstEnterScrollViewerViewport()
         {
             Controller.FirstViewport();
+            RefreshLockArtwork();
         }
 
         public void Refresh()
         {
             Controller.Refresh();
+            RefreshLockArtwork();
+        }
+
+        private void RefreshLockArtwork()
+        {
+            bool locked = ResourceEntry is { } resource
+                ? !resource.IsDirectory && ResourceUpdateLocks.IsLocked(resource.FullPath)
+                : Tag is LocalResourceFile mod && mod.UpdateLocked;
+            if (UpdateLockButton != null) LocalResourceUi.SetUpdateLock(UpdateLockButton, locked);
+            Image logo = ResourceLogo.Visibility == Visibility.Visible ? ResourceLogo : PathLogo;
+            ResourceLockArtwork.Set((Grid)PathLogo.Parent, locked ? logo : null, 34,
+                disabled: Tag is LocalResourceFile { IsEnabled: false });
         }
 
         public void RefreshColor(object sender, EventArgs e)

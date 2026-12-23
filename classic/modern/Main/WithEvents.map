@@ -267,7 +267,7 @@ PCL.PageInstanceMod	BtnManageInstall	global::PCL.MyButton
 PCL.PageInstanceMod	BtnManageDownload	global::PCL.MyButton
 PCL.PageInstanceMod	BtnManageSelectAll	global::PCL.MyButton
 PCL.PageInstanceMod	PanListBack	global::PCL.MyCard
-PCL.PageInstanceMod	PanFilter	global::System.Windows.Controls.StackPanel
+PCL.PageInstanceMod	PanFilter	global::System.Windows.Controls.WrapPanel
 PCL.PageInstanceMod	BtnFilterAll	global::PCL.MyRadioButton
 PCL.PageInstanceMod	BtnFilterEnabled	global::PCL.MyRadioButton
 PCL.PageInstanceMod	BtnFilterDisabled	global::PCL.MyRadioButton
@@ -335,7 +335,7 @@ PCL.PageInstanceResources	BtnUp	global::PCL.MyTextButton
 PCL.PageInstanceResources	LabOperation	global::System.Windows.Controls.TextBlock
 PCL.PageInstanceResources	BtnCancel	global::PCL.MyButton
 PCL.PageInstanceResources	CardList	global::PCL.MyCard
-PCL.PageInstanceResources	PanFilter	global::System.Windows.Controls.StackPanel
+PCL.PageInstanceResources	PanFilter	global::System.Windows.Controls.WrapPanel
 PCL.PageInstanceResources	BtnFilterAll	global::PCL.MyRadioButton
 PCL.PageInstanceResources	BtnFilterUpdates	global::PCL.MyRadioButton
 PCL.PageInstanceResources	BtnFilterFiles	global::PCL.MyRadioButton

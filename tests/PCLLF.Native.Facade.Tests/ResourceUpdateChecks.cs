@@ -47,6 +47,28 @@ internal static class ResourceUpdateChecks
         Action<List<ModNet.NetFile>,CancellationToken> downloader=(files,token)=>{foreach(ModNet.NetFile file in files){token.ThrowIfCancellationRequested();File.Copy(download,file.LocalPath);}};
         void Install(IList infos,Action<List<ModNet.NetFile>,CancellationToken>? transfer=null,CancellationToken token=default)=>Updates("Install",packs,infos,packKind,"1.20.1",token,transfer??downloader);
         IList result=Check();C(82,result.Count==1&&Has(result[0]!)&&(string)Value(Value(result[0]!,"UpdateVersion")!,"Hash")! ==newHash);
+        Native.Check(ResourceUpdateLocks.Toggle(original) && !Has(result[0]!) && !Has(Check()[0]!) &&
+            !((string)Value(result[0]!, "Status")!).Contains("可更新"), "Locked resource still advertises an update.");
+        bool transferred = false;
+        Native.Check(Rejected(() => Install(result, (_, _) => transferred = true)) is IOException && !transferred,
+            "An old resource selection started a download after locking.");
+        Native.Check(!ResourceUpdateLocks.Toggle(original) && Has(result[0]!), "Unlock did not restore the cached candidate.");
+        Native.Check(Rejected(() => Install(result, (files, token) => {
+            downloader(files, token);
+            ResourceUpdateLocks.Toggle(original);
+        })) is IOException && Hash(original) == oldHash, "Locking during download failed to protect the original.");
+        ResourceUpdateLocks.Toggle(original);
+        string shaders = Directory.CreateDirectory(Path.Combine(scope.Root, "shaderpacks")).FullName;
+        string shader = Path.Combine(shaders, Path.GetFileName(original));
+        File.Copy(original, shader);
+        ResourceUpdateLocks.Toggle(shader);
+        var transactions = new InstanceResourceTransactions(MeloongCore.PathUtils.RemoveExtendedPrefix);
+        string renamed = transactions.Rename(shaders, new InstanceResourceEntryData {
+            Name = Path.GetFileName(shader), FullPath = shader, Length = oldBytes.Length, ModifiedUtc = File.GetLastWriteTimeUtc(shader)
+        }, "Renamed.zip");
+        Native.Check(!ResourceUpdateLocks.IsLocked(shader) && ResourceUpdateLocks.IsLocked(renamed) && Has(result[0]!),
+            "Renaming a locked shader lost its lock or affected a same-named pack.");
+        Console.WriteLine("PASS resource locks: stale selection, in-flight download, rename, folder isolation and unlock.");
         foreach(string field in new[]{"game_versions","loaders","project_id","version_type","date_published"}){JToken saved=candidate[field]!.DeepClone();candidate[field]=field switch{"game_versions"=>new JArray("1.21.1"),"loaders"=>new JArray("fabric"),"project_id"=>new JValue("foreign"),"version_type"=>new JValue("alpha"),_=>new JValue("2024-01-01T00:00:00Z")};C(87,!Has(Check()[0]!));candidate[field]=saved;}
         projectType="mod";C(90,!Has(Check()[0]!));projectType="resourcepack";
         old["files"]![0]!["primary"]=false;((JArray)old["files"]!).Add(new JObject{["filename"]="Primary.zip",["primary"]=true,["hashes"]=new JObject{["sha1"]=new string('a',40)}});C(92,!Has(Check()[0]!));old["files"]=new JArray(old["files"]![0]!.DeepClone());old["files"]![0]!["primary"]=true;
@@ -97,6 +119,17 @@ internal static class ResourceUpdateChecks
             ModJar(files[0], "first", "2");
             ModJar(files[1], "second", "2");
             string firstHash = Hash(files[0]), secondHash = Hash(files[1]);
+            Native.Check(Rejected(() => ResourceUpdateLocks.SetLocked([first, Path.Combine(mods, "missing.jar")], true)) is IOException &&
+                !ResourceUpdateLocks.IsLocked(first), "Failed batch lock wrote a partial selection.");
+            ResourceUpdateLocks.Toggle(second);
+            var stores = Native.Field(typeof(ResourceUpdateLocks), "Stores").GetValue(null)!;
+            Native.Call(stores.GetType(), "Clear", stores);
+            Native.Check(Update(second).UpdateLocked && !Update(first).UpdateLocked &&
+                ResourceUpdateLocks.IsLocked(second + ".disabled") && ResourceUpdateLocks.IsLocked(second + ".old"),
+                "A mod lock did not follow enable/disable or leaked to another directory.");
+            Native.Check(Rejected(() => plan.Replace(() => { }, () => { }, CancellationToken.None)) is IOException &&
+                File.Exists(first) && File.Exists(second), "A locked member allowed a partial batch update.");
+            ResourceUpdateLocks.Toggle(second);
             plan.Replace(() => { }, () => { }, CancellationToken.None);
             Native.Check(!File.Exists(first) && !File.Exists(second) &&
                 Hash(Path.Combine(mods, "shared-2.jar")) == firstHash &&

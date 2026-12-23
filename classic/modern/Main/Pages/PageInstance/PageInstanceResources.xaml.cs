@@ -64,6 +64,11 @@ namespace PCL
             this.Kind = Kind;
             this.InitializeComponent();
             global::PCL.LocalResourceUi.ApplySelectionIcons(this.BtnUpdate, this.BtnDelete, this.BtnDeselect);
+            BtnLock.Logo = ResourceLockArtwork.LockIcon;
+            BtnUnlock.Logo = ResourceLockArtwork.UnlockIcon;
+            BtnLock.Click += (_, _) => Controller.SetSelectedLock(true);
+            BtnUnlock.Click += (_, _) => Controller.SetSelectedLock(false);
+            BtnFilterLocked.Check += (sender, user) => FilterChanged((MyRadioButton)sender, user);
             this.BtnExport.Logo = global::PCL.ModBase.Logo.IconButtonSave;
             this.BtnBackupRestore.Logo = global::PCL.ModBase.Logo.IconButtonRefresh;
             foreach (global::PCL.MyRadioButton Button in this.PanFilter.Children)
@@ -123,12 +128,15 @@ namespace PCL
             View.BtnCancel = global::PCL.PageInstanceResources.NativeButton(this.BtnCancel);
             View.BtnHintDownload = global::PCL.PageInstanceResources.NativeButton(this.BtnHintDownload);
             View.BtnUpdate = global::PCL.PageInstanceResources.NativeButton(this.BtnUpdate);
+            View.BtnLock = NativeButton(BtnLock);
+            View.BtnUnlock = NativeButton(BtnUnlock);
             View.BtnBackupRestore = global::PCL.PageInstanceResources.NativeButton(this.BtnBackupRestore);
             View.BtnExport = global::PCL.PageInstanceResources.NativeButton(this.BtnExport);
             View.BtnDelete = global::PCL.PageInstanceResources.NativeButton(this.BtnDelete);
             View.BtnDeselect = global::PCL.PageInstanceResources.NativeButton(this.BtnDeselect);
             View.FilterAll = global::PCL.PageInstanceResources.NativeFilter(this.BtnFilterAll);
             View.FilterUpdates = global::PCL.PageInstanceResources.NativeFilter(this.BtnFilterUpdates);
+            View.FilterLocked = NativeFilter(BtnFilterLocked);
             View.FilterFiles = global::PCL.PageInstanceResources.NativeFilter(this.BtnFilterFiles);
             View.FilterFolders = global::PCL.PageInstanceResources.NativeFilter(this.BtnFilterFolders);
             View.Filters = new[]
@@ -136,7 +144,8 @@ namespace PCL
                 View.FilterAll,
                 View.FilterUpdates,
                 View.FilterFiles,
-                View.FilterFolders
+                View.FilterFolders,
+                View.FilterLocked
             };
             View.CreateRow = new Func<global::PCLCS.ResourcePageRowActions<global::PCL.InstanceResourceEntry, global::PCL.InstanceResourceOnlineInfo>, global::PCLCS.IResourcePageRow<global::PCL.InstanceResourceEntry, global::PCL.InstanceResourceOnlineInfo>>(Actions => new global::PCL.PageInstanceResources.RowAdapter(this, Actions));
             View.CreateThumbnail = new Func<global::System.Action<global::PCLCS.IResourcePageThumbnail<global::PCL.InstanceResourceEntry>>, global::System.Action<global::PCL.InstanceResourceEntry, global::System.Int32>, global::PCLCS.IResourcePageThumbnail<global::PCL.InstanceResourceEntry>>((Changed, Clicked) => new global::PCL.PageInstanceResources.ThumbnailAdapter(Changed, Clicked, this.PanBack));

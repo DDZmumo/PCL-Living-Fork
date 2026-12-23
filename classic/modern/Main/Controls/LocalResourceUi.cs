@@ -15,7 +15,16 @@ namespace PCL
     // 模组页与游戏资源页共用的原生选择栏图标和动画。
     internal static class LocalResourceUi
     {
-        internal static void InitializeSortButton(MyIconTextButton button, DockPanel header, StackPanel filters,
+        internal static void SetUpdateLock(MyIconButton button, bool locked)
+        {
+            string label = PCLCS.LauncherText.Get(locked ? "解除更新锁定" : "锁定更新");
+            string icon = locked ? PCLCS.ResourceLockArtwork.LockIcon : PCLCS.ResourceLockArtwork.UnlockIcon;
+            button.Logo = icon;
+            button.ToolTip = label;
+            AutomationProperties.SetName(button, label);
+        }
+
+        internal static void InitializeSortButton(MyIconTextButton button, DockPanel header, Panel filters,
             bool lastPlayed, Func<int> currentMode, Action<int> choose)
         {
             button.MinHeight = button.MaxHeight = button.Height = 24;

@@ -13,6 +13,29 @@ namespace PCLLF.Presentation.Mods;
 public sealed partial class LegacyModPage<TMod,TProject,TVersion,TItem,TInstance,TDownload,TButton,TImpact>
     where TMod : LocalResourceFileData<TProject,TVersion> where TProject : ResourceProjectModelData where TVersion : ResourceVersionModelData
     where TItem : FrameworkElement where TInstance : class where TDownload : class where TButton : FrameworkElement where TImpact : ModDependencyImpactItemData {
+    private void RefreshLockActions() {
+        if (view.ShowLockActions is null) return;
+        bool canLock = false, canUnlock = false;
+        foreach (string path in host.Selected()) {
+            if (ResourceUpdateLocks.IsLocked(path)) canUnlock = true;
+            else canLock = true;
+            if (canLock && canUnlock) break;
+        }
+        view.ShowLockActions(canLock, canUnlock);
+    }
+
+    public bool SetSelectedLock(bool locked) {
+        string[] paths = host.Selected().ToArray();
+        if (paths.Length == 0) return false;
+        try { ResourceUpdateLocks.SetLocked(paths, locked); return true; }
+        catch (Exception ex) { host.Hint(LauncherText.Format("无法更改更新锁定：{0}", ex.Message), 1, true); return false; }
+    }
+
+    public bool ToggleUpdateLock(TMod entry) {
+        try { ResourceUpdateLocks.Toggle(entry.StorageKey); return true; }
+        catch (Exception ex) { host.Hint(LauncherText.Format("无法更改更新锁定：{0}", ex.Message), 1, true); return false; }
+    }
+
     public void UpdateMods(IEnumerable<TMod> mods, bool ModeConfirmed = false) {
         if (!AllowModWrite(host)) return;
         if (host.HistoryBusy()) { host.Hint("请等待环境还原操作完成。", 0, true); return; }
@@ -20,7 +43,8 @@ public sealed partial class LegacyModPage<TMod,TProject,TVersion,TItem,TInstance
         if (snapshot is null) return;
         if (host.GameBlockReason(snapshot) is { } blocked) { host.Hint(blocked, 1, true); return; }
         if (host.UpdateRefusal(snapshot) is { } refusal) { host.Hint(refusal, 1, true); return; }
-        var selected = mods.ToList();
+        var selected = mods.Where(mod => !mod.UpdateLocked).ToList();
+        if (selected.Count == 0) return;
         string gameFolder = host.GameFolder(snapshot);
         string pathMods = Path.Combine(gameFolder, "mods") + Path.DirectorySeparatorChar;
         if (host.UpdatingFolders().Contains(pathMods, StringComparer.OrdinalIgnoreCase)) {

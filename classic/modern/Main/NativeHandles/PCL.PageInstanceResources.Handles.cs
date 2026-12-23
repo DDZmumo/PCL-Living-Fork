@@ -399,8 +399,8 @@ namespace PCL
             }
         }
 
-        private global::System.Windows.Controls.StackPanel __LfPart_PanFilter;
-        internal virtual global::System.Windows.Controls.StackPanel PanFilter
+        private global::System.Windows.Controls.WrapPanel __LfPart_PanFilter;
+        internal virtual global::System.Windows.Controls.WrapPanel PanFilter
         {
             get
             {

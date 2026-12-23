@@ -103,7 +103,15 @@ namespace PCL
                 SetChecked = new Action<global::PCL.MyLocalModItem, global::System.Boolean>((Item, Value) => Item.Checked = Value),
                 BindRowEvents = new Action<global::PCL.MyLocalModItem>(Item => Owner.BindRowEvents(Item)),
                 CreateButton = global::PCL.LocalModPageRuntime.CreateButton,
-                SetButtons = new Action<global::PCL.MyLocalModItem, global::System.Collections.Generic.IEnumerable<global::PCL.MyIconButton>>((Item, Buttons) => Item.Buttons = Buttons),
+                SetButtons = (item, buttons) => {
+                    var updateLock = item.UpdateLockButton = new MyIconButton();
+                    LocalResourceUi.SetUpdateLock(updateLock, item.Entry.UpdateLocked);
+                    updateLock.Click += (_, _) => {
+                        if (!Owner.ToggleUpdateLock(item)) return;
+                        LocalResourceUi.SetUpdateLock(updateLock, item.Entry.UpdateLocked);
+                    };
+                    item.Buttons = buttons.Prepend(updateLock).ToArray();
+                },
                 OpenLogo = new Func<global::System.String>(() => global::PCL.ModBase.Logo.IconButtonOpen),
                 InfoLogo = new Func<global::System.String>(() => global::PCL.ModBase.Logo.IconButtonInfo),
                 DeleteLogo = new Func<global::System.String>(() => global::PCL.ModBase.Logo.IconButtonDelete),

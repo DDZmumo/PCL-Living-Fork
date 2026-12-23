@@ -53,6 +53,42 @@ internal static class LocalResourceCacheCompatibilityChecks
             selection.LoadOnline(new LocalResourceOnlineTask<Local> { Input = () => (new List<Local> { preferred }, both, version), IsCanceled = () => false });
             Require(preferred.Project?.RawName == "numeric winner", "Legacy numeric key did not win when both formats exist.");
         }
+        CheckAfterUpdate(folder, file, services);
+    }
+
+    private static void CheckAfterUpdate(string folder, string file, LocalResourceFileServices<ResourceProjectModel, ResourceVersionModel> services)
+    {
+        var version = new McVersion("1.20.1", true);
+        string temp = Directory.CreateDirectory(Path.Combine(folder, "temp")).FullName + Path.DirectorySeparatorChar;
+        Directory.CreateDirectory(Path.Combine(temp, "Cache"));
+        var cache = new JObject {
+            ["version"] = Versions.LocalModCacheVersion,
+            ["fixture-sha11.20.10"] = Payload(file, services, "retained")
+        };
+        File.WriteAllText(Path.Combine(temp, "Cache", "LocalMod.json"), cache.ToString());
+        bool updating = true, finished = false;
+        ResourceProjectModel? published = null;
+        var host = new LocalResourceLoaderHost<Local, ResourceProjectModel, ResourceVersionModel> {
+            TempPath = () => temp, CacheVersion = () => Versions.LocalModCacheVersion, CurrentVersion = () => version,
+            CreateLocal = path => new Local(new FileInfo(path), services), ReadCompatibility = () => null,
+            IsUpdatingFolder = _ => updating, SetLoadText = _ => updating = false, SetShowProgress = _ => { },
+            Info = _ => { }, ReloadFolder = () => { }, Warn = (error, _) => throw error,
+            StartThread = (_, _) => throw new InvalidOperationException("Fresh post-update cache started network access.")
+        };
+        var engine = new LocalResourceLoaderEngine<Local, ResourceProjectModel, ResourceVersionModel>(host);
+        host.StartOnline = (entries, data, target) => {
+            engine.LoadOnline(new LocalResourceOnlineTask<Local> { Input = () => (entries, data, target), IsCanceled = () => false });
+            Require(ReferenceEquals(published, entries.Single().Project), "The online worker reapplied cached data to a live row.");
+            finished = true;
+        };
+        engine.LoadFiles(new LocalResourceFileTask<Local> {
+            Input = () => folder + Path.DirectorySeparatorChar, IsCanceled = () => false,
+            SetOutput = entries => {
+                published = entries.Single().Project;
+                Require(published?.RawName == "retained", "The post-update list was published before its cache was restored.");
+            }
+        });
+        Require(finished, "Post-update cache handoff did not finish.");
     }
     private static ResourceProjectServices ProjectServices() => new() { StoreCache = _ => { } };
     private static JObject Payload(string file, LocalResourceFileServices<ResourceProjectModel, ResourceVersionModel> services, string title)
