@@ -94,14 +94,19 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
 
         public static TReport InspectReplacementSet(string modsFolder, TContext context,
             IReadOnlyDictionary<string, string> enabledReplacements, CancellationToken token, out List<string> unverified)
+            => InspectReplacementSet(modsFolder, context, enabledReplacements, token, out unverified, out _);
+
+        public static TReport InspectReplacementSet(string modsFolder, TContext context,
+            IReadOnlyDictionary<string, string> enabledReplacements, CancellationToken token, out List<string> unverified, out TReport before)
         {
+            context ??= new TContext();
             var pending = enabledReplacements.ToDictionary(pair => FilePathKey(pair.Key), pair => pair.Value,
                 StringComparer.OrdinalIgnoreCase);
             var unreadable = new List<string>();
-            var report = ScanRawCore(modsFolder, context, token, true, path =>
+            var report = Index.ProjectUpdate(modsFolder, context, token, out before, path =>
             {
                 if (!pending.Remove(FilePathKey(path), out string staged))
-                    return ReadFileMetadata(path, context, token, true);
+                    return null;
                 var candidate = ReadSingleArchive(staged, context, token);
                 if (candidate.MetadataIncomplete)
                     unreadable.Add("无法完整核对新版模组 " + Path.GetFileName(staged) + " 的元数据。");

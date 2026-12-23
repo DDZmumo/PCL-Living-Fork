@@ -461,7 +461,8 @@ namespace PCL
                 double offset = sameFolder ? _rowsScroll?.VerticalOffset ?? 0 : 0;
                 if (sameFolder) Native.RefreshFromOutput();
                 else Native.LoadUI();
-                QueueLoaderWarnings();
+                // The file loader has already indexed this snapshot and published its warnings.
+                // In-place enable/disable operations still schedule QueueLoaderWarnings separately.
                 if (offset > 0 && !_returningFromDetails) _rowsScroll?.ScrollToVerticalOffset(offset);
             } else Native.RefreshUI();
             RefreshUpdateBanner();

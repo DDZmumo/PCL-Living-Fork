@@ -75,6 +75,36 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
             }
         }
 
+        // Project the full dependency graph from the same checked inventory. Keep staged
+        // declarations and derived provider decisions out of both the baseline and disk index.
+        internal static TReport ProjectUpdate(string root, TContext context, CancellationToken token,
+            out TReport before, Func<string, TReport> replacement) {
+            token.ThrowIfCancellationRequested();
+            before = InspectCore(root, context, token, false, IndexPath(root, context), true, out var snapshot);
+            if (!CanReuse(snapshot, root, context))
+                return ScanRawCore(root, context, token, true, path =>
+                    replacement(path) ?? ReadFileMetadata(path, context, token, true));
+
+            var result = new TReport { Context = context, Builtins = CreateBuiltins(context) };
+            foreach (var archive in snapshot.Archives) {
+                token.ThrowIfCancellationRequested();
+                var candidate = replacement(archive.File.Path);
+                if (candidate is not null) {
+                    result.IndexArchivesRead++;
+                    result.Mods.AddRange(candidate.Mods);
+                    result.Notices.AddRange(candidate.Notices);
+                    result.MetadataIncomplete |= candidate.MetadataIncomplete;
+                } else {
+                    result.IndexArchivesReused++;
+                    result.Mods.AddRange(archive.Mods.Select(mod => mod.CopyWithEnabled(mod.Enabled)));
+                    result.Notices.AddRange(archive.Notices);
+                    result.MetadataIncomplete |= archive.MetadataIncomplete;
+                }
+            }
+            BuildReport(result, token);
+            return result;
+        }
+
         private static TReport ScanIncremental(string root, TContext context, CancellationToken token, bool force,
             Inventory before, Document saved, out List<ArchiveSnapshot> archives) {
             var previous = !force && CanReuse(saved, root, context) ? saved.Archives : new List<ArchiveSnapshot>();

@@ -88,7 +88,7 @@ public sealed partial class LocalResourceLoaderEngine<TLocal, TProject, TVersion
                 try {
                     if (compatibility.ReadIds is null) compatibility.Inspect(task.Input(), task.CreateCancellationToken());
                     else {
-                        var identities = compatibility.ReadIds(task.Input(), task.CreateCancellationToken());
+                        var identities = compatibility.ReadIds(task.Input(), task.CreateCancellationToken(), afterUpdate);
                         foreach (var mod in mods)
                             if (identities.TryGetValue(mod.StorageKey,out var ids)) mod.DeclaredModIds = ids;
                     }

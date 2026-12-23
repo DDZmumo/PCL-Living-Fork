@@ -128,13 +128,25 @@ internal static class PackDependencyOriginTests {
         f.Declare("mods/author.jar", author, "modrinth:author", "modrinth:v1"); f.Save();
         PackDependencyOrigin first = f.Read();
         Require(first.Fingerprint == first.Refresh().Fingerprint, "Unchanged source state generated unstable acceptance fingerprints.");
+        int archiveDigests = 0;
+        var guard = PackDependencyOrigin.ReadForModUpdate(f.Version, f.Game, false, _ => f.Manifest, (path, algorithm, token) => {
+            if (path.EndsWith(".jar", StringComparison.OrdinalIgnoreCase)) archiveDigests++;
+            return Fixture.Hash(path, algorithm, token);
+        });
+        Require(guard.IsPack && !guard.Complete && !guard.IsPersonal(player) && guard.Files.Count == 0 &&
+            guard.Refresh().Fingerprint == guard.Fingerprint, "Lightweight update check inferred ownership or changed its baseline.");
+        if (OperatingSystem.IsWindows() && new DriveInfo(Path.GetPathRoot(player)!).DriveFormat == "NTFS")
+            Require(archiveDigests == 0, "Update guard hashed the full contents of installed JARs.");
         byte[] bytes = File.ReadAllBytes(player); DateTime write = File.GetLastWriteTimeUtc(player);
         bytes[bytes.Length / 2] ^= 1; File.WriteAllBytes(player, bytes); File.SetLastWriteTimeUtc(player, write);
         PackDependencyOrigin changed = first.Refresh();
+        Require(guard.Refresh().Fingerprint != guard.Fingerprint, "Update guard missed changed bytes with restored length and mtime.");
+        var updated = guard.Refresh();
         Require(changed.Fingerprint != first.Fingerprint && changed.IsPersonal(player), "Same-length same-mtime content replacement did not invalidate the accepted state.");
         string manifest = f.ManifestPath; DateTime stamp = File.GetLastWriteTimeUtc(manifest);
         f.Manifest["files"]!["mods/author.jar"]!["fileIdentity"] = "modrinth:v2"; f.Save(); File.SetLastWriteTimeUtc(manifest, stamp);
         Require(changed.Refresh().Fingerprint != changed.Fingerprint, "Manifest bytes did not participate in the fingerprint.");
+        Require(updated.Refresh().Fingerprint != updated.Fingerprint, "Update guard missed the changed author manifest.");
     }
     private static void UntrustedOrigins() {
         using (Fixture f = new()) {

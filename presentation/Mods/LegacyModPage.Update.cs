@@ -98,7 +98,7 @@ public sealed partial class LegacyModPage<TMod,TProject,TVersion,TItem,TInstance
                     }, () => {
                         host.CaptureHistory(snapshot, "更新模组前", token);
                         if (!PathUtils.IsSame(gameFolder, host.GameFolder(snapshot)) || DependencyStamp(gameFolder) != stamp ||
-                            origin?.IsPack == true && origin.Refresh(token).Fingerprint != origin.Fingerprint)
+                            origin is not null && origin.Refresh(token).Fingerprint != origin.Fingerprint)
                             throw new IOException("检查期间 Mod 文件或游戏目录已变化，请重新检查更新。");
                         EnsureUpdateAllowed();
                     }, token);
