@@ -189,7 +189,7 @@ internal sealed partial class GlassShellIntegration : IDisposable {
             _backButton = Add("BackToTop", "返回顶部", GlassFloatingAction.BackToTopIcon,
                 () => ProjectedBackShowCheck() == true, _owner.BackToTop);
             _taskButton = Add("TasksButton", "任务管理", ModBase.Logo.IconButtonList,
-                () => _owner.PageCurrent.Page != FormMain.PageType.TaskManager && ModNet.HasDownloadingTask(),
+                () => !View.IsSplashing && _owner.PageCurrent.Page != FormMain.PageType.TaskManager && ModNet.HasDownloadingTask(),
                 () => _owner.PageChange(FormMain.PageType.TaskManager));
             _taskButton.TotalProgress = () => {
                 if (ModLoader.LoaderTaskbar.Count == 0) return null;
@@ -459,12 +459,12 @@ internal sealed partial class GlassShellIntegration : IDisposable {
                 paletteChanged = true;
             }
             RefreshNavigation();
-            if (View.IsSplashing || View.HoldsBackdrop) View.SetDownloadThreads(0, 0);
-            else {
+            bool pageChanged = ShowDirectPage((_owner.PageCurrent.Page, _owner.PageCurrentSub));
+            if (_directPage?.Page == FormMain.PageType.TaskManager && View.PageContentHost.Content is GlassTaskManagerPage &&
+                !View.IsSplashing && !View.HoldsBackdrop) {
                 var threads = TaskManagerApplicationService.ReadDownloadThreads();
                 View.SetDownloadThreads(threads.Active, threads.Limit);
-            }
-            bool pageChanged = ShowDirectPage((_owner.PageCurrent.Page, _owner.PageCurrentSub));
+            } else View.SetDownloadThreads(0, 0);
             RefreshHeaderVisibility();
             bool pagePending = View.IsAwaitingSection;
             bool motionBusy = View.IsTransitioning || PCLLF.Wpf.Motion.SmoothScroll.IsScrolling ||
@@ -529,9 +529,26 @@ internal sealed partial class GlassShellIntegration : IDisposable {
                 bool selectionReady = _owner.GlassInitialSelectionComplete;
                 bool workspaceReady = _directPage is not null;
                 bool foldersReady = ModMinecraft.McFolderListLoader.State is not (ModBase.LoadState.Loading or ModBase.LoadState.Waiting);
-                bool ready = selectionReady && workspaceReady;
-                View.SplashProgress = WindowMotion.LoadingProgress(foldersReady, selectionReady, workspaceReady);
-                View.SplashStageText = !selectionReady
+                var preparation = _owner.StartupPack;
+                var installer = preparation?.Installer;
+                bool ready = preparation == null && selectionReady && workspaceReady;
+                double progress = 0;
+                if (installer != null) {
+                    _startupTasks ??= new StartupPackTimeline((Brush)View.FindResource("GlassTextBrush"),
+                        (Brush)View.FindResource("GlassMainBrush"),
+                        cancel => {
+                            var button = GlassControls.Command(LauncherText.Get("取消"), cancel, size: GlassControls.Size.Inline);
+                            // The splash lives outside the page palette. Use the same ink as the timeline.
+                            button.SetResourceReference(Control.ForegroundProperty, "GlassTextBrush");
+                            button.SetResourceReference(Control.BackgroundProperty, "GlassControlBrush");
+                            button.SetResourceReference(Control.BorderBrushProperty, "GlassOutlineBrush");
+                            return button;
+                        });
+                    progress = _startupTasks.Refresh(installer);
+                } else _startupTasks = null;
+                View.SetPackPreparation(preparation != null, _startupTasks);
+                View.SplashProgress = preparation != null ? progress : WindowMotion.LoadingProgress(foldersReady, selectionReady, workspaceReady);
+                View.SplashStageText = preparation != null ? LauncherText.Get("正在准备整合包") : !selectionReady
                     ? foldersReady ? LauncherText.Get("正在读取本地游戏实例") : LauncherText.Get("正在查找游戏文件夹")
                     : GlassStartupPreload.CheckingForUpdate ? LauncherText.Get("正在检查启动器更新") : LauncherText.Get("正在进入主界面");
                 if (ready) View.CompleteSplash();
@@ -549,6 +566,7 @@ internal sealed partial class GlassShellIntegration : IDisposable {
     private GlassHomePage? _homePage;
     private GlassTaskManagerPage TaskManager => _taskManager ??= new GlassTaskManagerPage(LauncherApplicationServices.TaskManager);
     private GlassTaskManagerPage? _taskManager;
+    private StartupPackTimeline? _startupTasks;
     private GlassTerracottaPage TerracottaPage => _terracottaPage ??= new GlassTerracottaPage(_owner, QueuePageRefresh);
     private GlassTerracottaPage? _terracottaPage;
     private GlassLauncherUpdatePage UpdatePage => _updatePage ??= new GlassLauncherUpdatePage();
@@ -756,6 +774,7 @@ internal sealed partial class GlassShellIntegration : IDisposable {
     ];
     private bool _headerRowsInitialized;
     private void RefreshHeaderVisibility() {
+        View.SetPackMode(ModModpackMode.Enabled);
         bool changed = !_headerRowsInitialized;
         foreach (var (name, route) in HeaderRoutes) {
             if (View.FindName(name) is not FrameworkElement button) continue;

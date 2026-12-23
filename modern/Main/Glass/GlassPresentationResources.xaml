@@ -160,10 +160,10 @@
     <DataTemplate x:Key="GlassResourceSelectionCommand">
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
             <Path Width="13.5" Height="13.5" Margin="0,0,5.5,0" Stretch="Uniform" VerticalAlignment="Center"
-                  Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                  Data="{Binding Tag, RelativeSource={RelativeSource AncestorType=Button}}" />
+                  Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ButtonBase}}"
+                  Data="{Binding Tag, RelativeSource={RelativeSource AncestorType=ButtonBase}}" />
             <TextBlock Text="{Binding}" Style="{StaticResource GlassPresentationTextStyle}" FontSize="12.5" FontWeight="Medium" VerticalAlignment="Center"
-                       Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                       Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ButtonBase}}" />
         </StackPanel>
     </DataTemplate>
     <DataTemplate x:Key="GlassResourceCommandLabel">

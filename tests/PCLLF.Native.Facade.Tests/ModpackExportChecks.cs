@@ -22,6 +22,14 @@ internal static class ModpackExportChecks {
         Console.WriteLine("PASS native modpack export (8 combinations): actual Copy/Online/Archive handle readonly hosted mods/packs and unmatched overrides, preserve every source byte/attribute, validate manifest hashes/URLs/paths and both direct/nested packages; no network or Explorer launched.");
     }
 
+    internal static string IconFile(string root) {
+        var bitmap = System.Windows.Media.Imaging.BitmapSource.Create(96, 48, 96, 96,
+            System.Windows.Media.PixelFormats.Bgra32, null, Enumerable.Repeat(unchecked((int)0xFF327AC2), 96 * 48).ToArray(), 96 * 4);
+        string path = Path.Combine(root, "test-icon.png");
+        VisualAssetChecks.Save(bitmap, path);
+        return path;
+    }
+
     private static void RunCase(FixtureEnvironment environment, bool hosted, bool launcher, bool readOnly) {
         string root=Path.Combine(environment.Data,$"readonly-export-{hosted}-{launcher}-{readOnly}");
         Native.Check(!Directory.Exists(root),"Refusing an existing export fixture.");
@@ -40,6 +48,7 @@ internal static class ModpackExportChecks {
         File.WriteAllText(executable,"Synthetic launcher payload, never executed.");
         var request=new ModpackExportRequest<ModMinecraft.McInstance> {
             Instance=instance,GameRoot=game,CacheFolder=cache,OverridesFolder=overrides,
+            IconPng=readOnly ? File.ReadAllBytes(IconFile(root)) : null,
             Name="Readonly export fixture",Version="1.0",LoaderName="Isolated export",
             PackPath=Path.Combine(root,"result.zip"),Rules=new List<string>{"*"},ExtraFiles=new(),
             CheckHostedAssets=hosted,IncludeLauncher=launcher,
@@ -61,7 +70,8 @@ internal static class ModpackExportChecks {
                 VersionFolder=_=>game,Version=_=>new McVersion("1.21.1",true),Info=_=>"Synthetic pack",
                 SelectedMinecraftFolder=()=>Path.Combine(root,"minecraft"),CreateLocal=path=>new LocalResourceFile(path),
                 Executable=()=>executable,ExecutableName=()=>Path.GetFileName(executable),
-                WriteBoolIni=(path,_,_)=>{Directory.CreateDirectory(Path.GetDirectoryName(path)!);File.WriteAllText(path,"IsStar:False");},
+                WriteBoolIni=(path,key,value)=>{Directory.CreateDirectory(Path.GetDirectoryName(path)!);ModBase.WriteIni(path,key,value.ToString());},
+                WriteStringIni=ModBase.WriteIni,
                 ConfigureIsolation=(_,_,_)=>{},ConfigureMode=(_,_,_)=>{},InfoLog=_=>{},
                 Explorer=path=>{Native.Check(path==request.PackPath,"Explorer received a foreign path.");explorer++;},
                 StartThread=(work,_)=>{work();return new Thread(()=>{});},
@@ -113,6 +123,18 @@ internal static class ModpackExportChecks {
             }
 
             void ValidatePack(ZipArchive pack) {
+                if (request.IconPng != null) {
+                    foreach (string path in new[] { "icon.png", "overrides/PCL/Logo.png" }) {
+                        using var icon = pack.GetEntry(path)!.Open();
+                        using var content = new MemoryStream();
+                        icon.CopyTo(content);
+                        Native.Check(content.ToArray().SequenceEqual(request.IconPng), "Custom icon missing from " + path);
+                    }
+                    using var settings = new StreamReader(pack.GetEntry("overrides/PCL/Setup.ini")!.Open());
+                    string ini = settings.ReadToEnd();
+                    Native.Check(ini.Contains(@"Logo:PCL\Logo.png") && ini.Contains("LogoCustom:True") &&
+                        !File.Exists(Path.Combine(game, "PCL", "Logo.png")), "Export lost icon settings or modified its source.");
+                } else Native.Check(pack.GetEntry("icon.png") == null, "Export added an unselected icon.");
                 using var text=new StreamReader(pack.GetEntry("modrinth.index.json")!.Open());
                 var manifest=JObject.Parse(text.ReadToEnd());var files=(JArray)manifest["files"]!;
                 Native.Check(files.Count==(hosted?2:0),"Export manifest lost hosted resource entries.");

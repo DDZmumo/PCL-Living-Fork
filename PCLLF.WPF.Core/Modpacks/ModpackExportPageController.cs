@@ -100,7 +100,7 @@ public sealed partial class ModpackExportPageController<TInstance, TOption, TChe
             view.Inlines(check).Add(new Run(option.Title));
             if (!string.IsNullOrEmpty(option.Description)) view.Inlines(check).Add(new Run("   " + option.Description) { Foreground = view.Gray() });
         }
-        view.RefreshGroups();
+        view.RefreshGroups(root.FullName, entries);
     }
     public void RefreshJavaInfo() {
         int javaType = host.JavaType(host.Instance()); RedoableWorker<Java> worker = host.JavaWorker();
@@ -125,5 +125,4 @@ public sealed partial class ModpackExportPageController<TInstance, TOption, TChe
         if (view.Checked(view.IncludeAssets)) view.SetChecked(view.Modrinth, false);
         view.Modrinth.IsEnabled = !view.Checked(view.IncludeAssets);
     }
-    public void ModrinthChanged() { view.HintModrinth.Visibility = view.Checked(view.Modrinth) && view.Checked(view.Launcher) ? Visibility.Visible : Visibility.Collapsed; }
 }

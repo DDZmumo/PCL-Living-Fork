@@ -42,6 +42,9 @@ internal sealed class GlassLauncherUpdatePage : ContentControl, IDisposable
         Loaded += (_, _) => Refresh();
     }
 
+    // The modpack settings page only needs the installed identity, not a live update catalog.
+    internal static FrameworkElement InstalledVersionCard(StackPanel contents) => LauncherUpdateView.InstalledVersionCard(contents);
+
     internal ScrollViewer Scroll => _view.Root;
 
     internal void Open()
@@ -831,8 +834,18 @@ internal sealed class GlassLauncherUpdatePage : ContentControl, IDisposable
             return plate;
         }
 
+        internal static FrameworkElement InstalledVersionCard(StackPanel contents)
+        {
+            var track = new Ellipse { StrokeThickness = 3, Opacity = .55 };
+            track.SetResourceReference(Shape.StrokeProperty, "GlassPresentationTrack");
+            var halo = new Grid { Width = 114, Height = 114, Children = { track, Mark(ModBase.VersionBaseName, 80) } };
+            contents.Children.Insert(0, halo);
+            var ambience = new UpdateAmbience { AllowsMotion = () => MotionPreferences.AllowsAnimation, Margin = new Thickness(-24, -20, -24, -22) };
+            return Plate(new Grid { Children = { ambience, contents } }, new Thickness(0));
+        }
+
         // The launcher's mark for a version: the WPF edition's mark in the theme's text colour, or the classic icon.
-        private FrameworkElement Mark(string version, double size)
+        private static FrameworkElement Mark(string version, double size)
         {
             if (LauncherEdition.IsWpf(version) && LauncherEdition.WpfMark is { } mark)
             {

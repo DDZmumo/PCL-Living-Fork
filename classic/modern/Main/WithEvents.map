@@ -193,7 +193,7 @@ PCL.PageInstanceClone	CheckScreenshots	global::PCL.MyCheckBox
 PCL.PageInstanceClone	CheckServers	global::PCL.MyCheckBox
 PCL.PageInstanceClone	LabValidation	global::System.Windows.Controls.TextBlock
 PCL.PageInstanceClone	BtnClone	global::PCL.MyButton
-PCL.PageInstanceClone	CardOrigin	global::PCL.MyCard
+PCL.PageInstanceClone	CardOrigin	global::System.Windows.Controls.StackPanel
 PCL.PageInstanceClone	LabOrigin	global::System.Windows.Controls.TextBlock
 PCL.PageInstanceClone	BtnMigrate	global::PCL.MyButton
 PCL.PageInstanceExport	PanAllBack	global::System.Windows.Controls.Grid
@@ -226,7 +226,7 @@ PCL.PageInstanceExport	HintModrinthFormat	global::PCL.MyHint
 PCL.PageInstanceExport	BtnAdvancedImport	global::PCL.MyButton
 PCL.PageInstanceExport	BtnAdvancedExport	global::PCL.MyButton
 PCL.PageInstanceExport	BtnAdvancedHelp	global::PCL.MyButton
-PCL.PageInstanceExport	BtnExport	global::PCL.MyExtraTextButton
+PCL.PageInstanceExport	BtnExport	global::PCL.MyButton
 PCL.PageInstanceKeybindings	PanBack	global::PCL.MyScrollViewer
 PCL.PageInstanceKeybindings	SearchBox	global::PCL.MySearchBox
 PCL.PageInstanceKeybindings	CardBindings	global::PCL.MyCard

@@ -144,7 +144,12 @@ public abstract class MessageDialogController<TKind, TValidation> : IMessageDial
             Animations.Opacity(Parts.Root, -Parts.Root.Opacity, new(80, 20)),
             Animations.Double(delta => Parts.Position().Y += delta, 20 - Parts.Position().Y, new(150, ease: ControlEase.OutFluent)),
             Animations.Double(delta => Parts.Rotation().Angle += delta, 6 - Parts.Rotation().Angle, new(150, ease: ControlEase.InFluent, power: ControlEasePower.Weak)),
-            Animations.Code(() => ((Grid)Parts.Root.Parent).Children.Remove(Parts.Root), after: true)
+            Animations.Code(() => {
+                if (Parts.Root.Parent is not Grid panel) return;
+                panel.Children.Remove(Parts.Root);
+                // The idle timer may not tick for several seconds. An empty PanMsg is a full-window drag surface.
+                if (panel.Children.Count == 0 && !Host.HasWaiting()) panel.Visibility = Visibility.Collapsed;
+            }, after: true)
         }, "MyMsgBox " + Conversions.ToString(uuid()));
     }
     public abstract void Button1Click();

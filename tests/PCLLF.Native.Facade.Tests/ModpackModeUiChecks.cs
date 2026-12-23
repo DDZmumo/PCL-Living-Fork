@@ -69,6 +69,8 @@ internal static partial class ModpackModeChecks {
                 M(129, !ModModpackMode.BlocksPage(route));
             var page = scope.Keep(service.LauncherSettingsPage());
             M(133, page is PageSetupModpack);
+            Native.Check(ModModpackMode.NormalizeSetupPage(FormMain.PageSubType.SetupUpdate) == FormMain.PageSubType.SetupSystem,
+                "Pack mode still routes to launcher updates.");
             var folders = (System.Collections.IEnumerable)Native.Static("PCL.GlassShellIntegration", "GameFolderSidebar")!;
             var folder = folders.Cast<object>().Single(x => !(bool)Native.State(x.GetType(),"IsHeader").GetValue(x)!);
             M(137, Native.State(folder.GetType(),"ContextRequested").GetValue(folder) is null && !((System.Collections.IEnumerable)Native.State(folder.GetType(),"Actions").GetValue(folder)!).Cast<object>().Any());
@@ -79,18 +81,24 @@ internal static partial class ModpackModeChecks {
             object? shared = Cached("LaunchFolders");
             M(146, service.CreatePackFolderList().Count == 1 && Equals(shared, Cached("LaunchFolders")));
             Native.Call(page.GetType(), "PageLoaded", page);
-            var check = Part<CheckBox>(page,"CheckModpackMode");
-            M(149, check.IsChecked == true && Part<TextBlock>(page,"LabVersion").Text.StartsWith(ModBase.LauncherDisplayName + " "));
+            M(149, Enabled && Part<TextBlock>(page, "LabBrand").Text == ModBase.LauncherDisplayName &&
+                Part<TextBlock>(page, "LabVersion").Text == ModBase.VersionBaseName);
             var inline = Part<ContentControl>(page, "PackPolicySlot");
             int windows = System.Windows.Application.Current.Windows.Count;
-            Native.Call(page.GetType(), "ViewPackPolicy", page, page, new RoutedEventArgs());
+            var versionPanel = Part<StackPanel>(page, "VersionContents");
+            var actions = versionPanel.Children.OfType<WrapPanel>().Single();
+            var detailsButton = Part<Button>(page, "BtnViewPackPolicy");
+            var unlockButton = Part<Button>(page, "BtnUnlockPack");
+            Native.Check(actions.Children.Contains(detailsButton) && actions.Children.Contains(unlockButton) &&
+                versionPanel.Children.Contains(inline), "Modpack actions must stay inside the launcher version card.");
+            detailsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var details = inline.Content;
-            Native.Call(page.GetType(), "UnlockPack", page, page, new RoutedEventArgs());
+            unlockButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Native.Check(details is FrameworkElement && inline.Content is FrameworkElement &&
                 !ReferenceEquals(details, inline.Content) && Enabled && windows == System.Windows.Application.Current.Windows.Count,
                 "Viewing a rule or opening unlock must remain on this page and leave restrictions enabled");
             M(150, Part<GlassSettingGroup>(page, "CardLauncher").Title.Length > 0);
-            M(151, check.Parent is GlassSettingRow && Grid.GetColumn(check) == 1);
+            M(151, page.FindName("CheckModpackMode") == null && unlockButton.IsEnabled);
             foreach (string name in new[] { "BtnSystemUpdate","ComboSystemActivity","BtnSystemSettingImp","BtnSystemSettingExp","CardDebug" })
                 M(152, page.FindName(name) is null);
             M(153, page.FindName("TextSystemCache") is not null);

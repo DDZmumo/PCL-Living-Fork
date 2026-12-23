@@ -21,12 +21,14 @@ public partial class PageSetupModpack : GlassWorkspacePage
     public PageSetupModpack()
     {
         InitializeComponent();
+        LabBrand.Text = ModBase.LauncherDisplayName;
+        LabVersion.Text = ModBase.VersionBaseName;
+        VersionCard.Content = null;
+        VersionCard.Content = GlassLauncherUpdatePage.InstalledVersionCard(VersionContents);
         AttachScroll(PanBack);
         AttachPlaceholder(TextSystemCache, LauncherText.Get("默认"));
         SettingService.BindNativeControls(this);
         Loaded += (_, _) => PageLoaded();
-        CheckModpackMode.Checked += ModeChanged;
-        CheckModpackMode.Unchecked += ModeChanged;
         TextSystemCache.TextChanged += (_, _) => {
             if (IsLoaded && !_refreshing && ModAnimation.AniControlEnabled == 0 && TextSystemCache.IsValidated)
                 ModMain.Hint(LauncherText.Get("缓存文件夹将在重启启动器后生效。"), Log: false);
@@ -39,23 +41,8 @@ public partial class PageSetupModpack : GlassWorkspacePage
         try
         {
             PackPolicySlot.Content = null;
-            LabVersion.Text = ModBase.LauncherDisplayName + " " + ModBase.VersionBaseName;
             SettingService.RefreshSettings(this);
-            CheckModpackMode.IsChecked = ModModpackMode.Enabled;
             PanBack.ScrollToTop();
-        }
-        finally { _refreshing = false; }
-    }
-
-    private void ModeChanged(object sender, RoutedEventArgs args)
-    {
-        if (!IsLoaded || _refreshing) return;
-        _refreshing = true;
-        try {
-            if (ModModpackMode.Enabled && CheckModpackMode.IsChecked != true) {
-                CheckModpackMode.IsChecked = true;
-                ShowPolicy(true);
-            } else ModModpackMode.Toggle(CheckModpackMode);
         }
         finally { _refreshing = false; }
     }

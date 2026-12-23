@@ -121,3 +121,33 @@ namespace PCL
         }
     }
 }
+
+namespace PCL
+{
+    // Keep the card a direct Grid child so classic page entrance and exit animations can discover it.
+    public sealed class ClassicWorkflowStep : System.Windows.Controls.Grid
+    {
+        public int Number { get; set; }
+        public bool IsLast { get; set; }
+
+        protected override void OnInitialized(System.EventArgs e)
+        {
+            base.OnInitialized(e);
+            var card = (System.Windows.FrameworkElement)Children[0];
+            card.Margin = new System.Windows.Thickness(40, 0, 0, 15);
+            if (!IsLast) {
+                var line = new System.Windows.Controls.Border { Width = 1, HorizontalAlignment = System.Windows.HorizontalAlignment.Left,
+                    Margin = new System.Windows.Thickness(14, 29, 0, 0) };
+                line.SetResourceReference(BackgroundProperty, "ColorBrushGray5");
+                Children.Add(line);
+            }
+            var label = new System.Windows.Controls.TextBlock { Text = Number.ToString(), FontWeight = System.Windows.FontWeights.SemiBold,
+                HorizontalAlignment = System.Windows.HorizontalAlignment.Center, VerticalAlignment = System.Windows.VerticalAlignment.Center };
+            label.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, "ColorBrushOnAccent");
+            var marker = new System.Windows.Controls.Border { Width = 29, Height = 29, CornerRadius = new System.Windows.CornerRadius(15),
+                HorizontalAlignment = System.Windows.HorizontalAlignment.Left, VerticalAlignment = System.Windows.VerticalAlignment.Top, Child = label };
+            marker.SetResourceReference(BackgroundProperty, "ColorBrush3");
+            Children.Add(marker);
+        }
+    }
+}

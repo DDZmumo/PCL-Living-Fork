@@ -457,7 +457,7 @@
             <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.42" /></Trigger>
         </ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
     </Style>
-    <Style x:Key="GlassJavaVendorExpander" TargetType="Expander">
+    <Style x:Key="GlassInlineExpander" TargetType="Expander">
         <Setter Property="Focusable" Value="False" />
         <Setter Property="local:GlassExpandMotion.Enabled" Value="True" />
         <Setter Property="local:GlassExpandMotion.CascadeAllItems" Value="True" />
@@ -474,6 +474,7 @@
             </ControlTemplate>
         </Setter.Value></Setter>
     </Style>
+    <Style x:Key="GlassJavaVendorExpander" TargetType="Expander" BasedOn="{StaticResource GlassInlineExpander}"/>
     <Style x:Key="GlassPresentationScrollBar" TargetType="ScrollBar">
         <Setter Property="Width" Value="12" /><Setter Property="MinWidth" Value="0" />
         <Setter Property="Background" Value="Transparent" /><Setter Property="Foreground" Value="{DynamicResource GlassPresentationSecondary}" />

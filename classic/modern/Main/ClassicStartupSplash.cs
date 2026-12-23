@@ -48,6 +48,11 @@ internal sealed class ClassicStartupSplash
     private readonly WindowMotion _deadline = new();
     private readonly Func<(bool Folders, bool Selection, bool Workspace)> _readiness;
 
+    private readonly Grid _packPanel = new() { Visibility = Visibility.Collapsed, Opacity = 0 };
+    private readonly TranslateTransform _packShift = new();
+    private StartupPackTimeline? _timeline;
+    private double _split, _packProgress, _selectionStarted;
+    private bool _wasPreparing;
     private readonly Grid _root = new() { ClipToBounds = true };
     private readonly Path _waterBack = new() { IsHitTestVisible = false }, _waterFront = new() { IsHitTestVisible = false };
     private readonly RectangleGeometry _waterPlane = new();
@@ -199,6 +204,10 @@ internal sealed class ClassicStartupSplash
         _root.Children.Add(_foam);
         _root.Children.Add(_heading);
         _root.Children.Add(_figure);
+        _heading.RenderTransform = _packShift;
+        _packPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2, GridUnitType.Star) });
+        _packPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3, GridUnitType.Star) });
+        _root.Children.Add(_packPanel);
 
         // Over the whole frame (title bar included), under the message boxes.
         Grid.SetRowSpan(_root, 2);
@@ -208,10 +217,19 @@ internal sealed class ClassicStartupSplash
         _root.SizeChanged += (_, _) => _fit.ScaleX = _fit.ScaleY = Math.Clamp(_root.ActualHeight / 720, .72, 1.35);
         window.Closed += OnClosed;
         CompositionTarget.Rendering += OnFrame;
-        _deadline.Arm(window.Dispatcher, MaxSeconds + 5, () => {
-            WindowMotion.Mark("start-timeout", _shown);
-            Finish();
-        }, () => Finish());
+        ArmDeadline();
+    }
+
+    private void ArmDeadline() => _deadline.Arm(_window.Dispatcher, MaxSeconds + 5, OnDeadline, () => Finish());
+
+    private void OnDeadline() {
+        // A timer tick can arrive between the worker clearing the flag and the next rendered frame.
+        if (_window.PreparingPack || _wasPreparing) {
+            ArmDeadline();
+            return;
+        }
+        WindowMotion.Mark("start-timeout", _shown);
+        Finish();
     }
 
     private static Brush Frozen(Brush brush) { brush.Freeze(); return brush; }
@@ -239,6 +257,21 @@ internal sealed class ClassicStartupSplash
 
         if (!_painted) { _painted = true; WindowMotion.Mark("start-visible"); }
         if (_exitAt < 0) UpdateLoading(now);
+        if (_timeline != null) {
+            bool show = _window.PreparingPack && _exitAt < 0;
+            _split = Math.Clamp(_split + (show ? step : -step) / .36, 0, 1);
+            double slide = EaseOut(_split);
+            _packShift.X = -.29 * width * slide;
+            _packPanel.Opacity = Segment(slide, .4, 1);
+            _packPanel.IsHitTestVisible = show;
+            _packPanel.Margin = new Thickness(0, 30, 18, Math.Min(160, height * .28));
+            _fit.ScaleX = _fit.ScaleY = Math.Clamp(height / 720, .72, 1.35) * (1 - .42 * slide);
+            if (!show && _split == 0) {
+                _packPanel.Children.Clear();
+                _packPanel.Visibility = Visibility.Collapsed;
+                _timeline = null;
+            }
+        }
         double exit = _exitAt < 0 ? 0 : _time - _exitAt;
         // Water/particles are independent of the logo transform and bubble reveal. Limit only
         // this decorative geometry; the handoff still runs on the original frame clock.
@@ -269,17 +302,43 @@ internal sealed class ClassicStartupSplash
 
     private void UpdateLoading(double now) {
         var (folders, selection, workspace) = _readiness();
-        bool ready = selection && workspace;
+        bool preparing = _window.PreparingPack;
+        if (_wasPreparing && !preparing) {
+            // Give instance selection and the full reveal their own budget after the installation.
+            _selectionStarted = now;
+            ArmDeadline();
+        }
+        _wasPreparing = preparing;
+        bool ready = !preparing && selection && workspace;
         double progress = WindowMotion.LoadingProgress(folders, selection, workspace);
-        SetStage(!selection
+        var installer = _window.StartupInstaller;
+        if (preparing && installer != null) {
+            if (_timeline == null) {
+                _timeline = new StartupPackTimeline(_stage.Foreground, _root.Background, cancel => {
+                    var button = new MyButton { Text = LauncherText.Get("取消"), Height = 30, Padding = new Thickness(14, 0, 14, 0) };
+                    button.Click += (_, _) => cancel();
+                    return button;
+                }) { MaxWidth = 510, VerticalAlignment = VerticalAlignment.Center };
+                Grid.SetColumn(_timeline, 1);
+                _packPanel.Children.Add(_timeline);
+                _packPanel.Visibility = Visibility.Visible;
+                _packProgress = _timeline.Refresh(installer);
+            }
+        }
+        if (preparing) progress = _packProgress;
+        SetStage(preparing ? LauncherText.Get("正在准备整合包") : !selection
             ? folders ? LauncherText.Get("正在读取本地游戏实例") : LauncherText.Get("正在查找游戏文件夹")
             : GlassStartupPreload.CheckingForUpdate ? LauncherText.Get("正在检查启动器更新") : LauncherText.Get("正在进入主界面"));
         // Small UI-thread preloads (the dialogs' bodies, the next pages), at the workbench's refresh pace.
-        if (now - _lastStep >= .2 && _time > .3) { _lastStep = now; GlassStartupPreload.Step(); }
+        if (now - _lastStep >= .2 && _time > .3) {
+            _lastStep = now;
+            if (_timeline != null && installer != null) _packProgress = progress = _timeline.Refresh(installer);
+            GlassStartupPreload.Step();
+        }
         // Never display more progress than the game folders, selection and workspace have reached.
         _shown = Math.Min(progress, Math.Max(0, (_time - FillDelay) / FillSeconds));
         SetFigure(_shown);
-        if (ready && _shown >= .995 || now > MaxSeconds) BeginExit();
+        if (!preparing && _timeline == null && (ready && _shown >= .995 || now - _selectionStarted > MaxSeconds)) BeginExit();
     }
 
     private void BeginExit()

@@ -152,6 +152,7 @@ internal static class MmcExportPageChecks {
             Start(page);
             Native.Check(tasks.IsEmpty && defaultOutputName == "Shared managed-2.4", "Cancelling the picker created a task or version did not identify only the default ZIP filename.");
 
+            page.SetPackIcon(ModpackExportChecks.IconFile(files.Root));
             output = Path.Combine(files.Root, "managed-defaults.zip");
             accept = false;
             int before = tasks.Count;
@@ -166,7 +167,9 @@ internal static class MmcExportPageChecks {
                     !zip.Entries.Any(entry => entry.FullName.Contains("/saves/", StringComparison.OrdinalIgnoreCase) || entry.FullName.Contains("/screenshots/", StringComparison.OrdinalIgnoreCase) || entry.FullName.EndsWith("servers.dat", StringComparison.OrdinalIgnoreCase)),
                     "Original page did not preserve MMC structure and private defaults.");
                 using var reader = new StreamReader(zip.GetEntry("instance.cfg")!.Open());
-                Native.Check(reader.ReadToEnd().Contains("Shared managed", StringComparison.Ordinal), "The original name field did not control exported instance metadata.");
+                string cfg = reader.ReadToEnd();
+                Native.Check(cfg.Contains("Shared managed", StringComparison.Ordinal), "The original name field did not control exported instance metadata.");
+                Native.Check(cfg.Contains("iconKey=", StringComparison.Ordinal) && zip.GetEntry("icon.png")?.Length > 0, "MMC custom icon missing.");
             }
             byte[] kept = File.ReadAllBytes(output);
             before = tasks.Count;

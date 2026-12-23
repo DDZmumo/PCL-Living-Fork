@@ -147,8 +147,8 @@ namespace PCL
             }
         }
 
-        private global::PCL.MyCard __LfPart_CardOrigin;
-        internal virtual global::PCL.MyCard CardOrigin
+        private global::System.Windows.Controls.StackPanel __LfPart_CardOrigin;
+        internal virtual global::System.Windows.Controls.StackPanel CardOrigin
         {
             get
             {

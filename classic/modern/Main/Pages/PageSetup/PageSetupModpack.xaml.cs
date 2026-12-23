@@ -1,13 +1,12 @@
 using System;
+using System.Windows;
+using System.Windows.Controls;
 using PCLCS;
 
 namespace PCL
 {
     public partial class PageSetupModpack
     {
-        private void ViewPackPolicy(object sender, System.Windows.RoutedEventArgs args) => ShowPolicy(false);
-        private void UnlockPack(object sender, System.Windows.RoutedEventArgs args) => ShowPolicy(true);
-
         private void ShowPolicy(bool unlock)
         {
             PackPolicySlot.Content = WorkbenchPackPolicyPanel.Shared.Restrictions(ModModpackMode.Policy,
@@ -23,7 +22,7 @@ namespace PCL
             get
             {
                 if (PageController is null)
-                    PageController = new ModpackSetupPageController<MyCheckBox>(new ModpackSetupPageHost<MyCheckBox>() { Refreshing = new Func<bool>(() => Refreshing), SetRefreshing = new Action<bool>(Value => Refreshing = Value), AdjustAnimation = new Action<int>(Value => ModAnimation.AniControlEnabled += Value), Animation = new Func<int>(() => ModAnimation.AniControlEnabled), TouchTitle = TouchTitle, VersionText = LabVersion, Brand = new Func<string>(() => ModBase.LauncherDisplayName), Version = new Func<string>(() => ModBase.VersionBaseName), RefreshSettings = new Action(() => SettingService.RefreshSettings(this)), Enabled = new Func<bool>(() => ModModpackMode.Enabled), SetChecked = new Action<bool>(Value => this.CheckModpackMode.Checked = Value), ScrollHome = new Action(() => this.PanBack.ScrollToHome()), Toggle = new Action<MyCheckBox, bool>((Sender, User) => ModModpackMode.Toggle(Sender, User)), HintWithoutLog = new Action<string>(Message => ModMain.Hint(Message, Log: false)) });
+                    PageController = new ModpackSetupPageController<MyCheckBox>(new ModpackSetupPageHost<MyCheckBox>() { Refreshing = new Func<bool>(() => Refreshing), SetRefreshing = new Action<bool>(Value => Refreshing = Value), AdjustAnimation = new Action<int>(Value => ModAnimation.AniControlEnabled += Value), Animation = new Func<int>(() => ModAnimation.AniControlEnabled), TouchTitle = TouchTitle, BrandText = LabBrand, VersionText = LabVersion, Brand = new Func<string>(() => ModBase.LauncherDisplayName), Version = new Func<string>(() => ModBase.VersionBaseName), RefreshSettings = new Action(() => SettingService.RefreshSettings(this)), Enabled = new Func<bool>(() => ModModpackMode.Enabled), SetChecked = new Action<bool>(Value => this.CheckModpackMode.Checked = Value), ScrollHome = new Action(() => this.PanBack.ScrollToHome()), Toggle = new Action<MyCheckBox, bool>((Sender, User) => ModModpackMode.Toggle(Sender, User)), HintWithoutLog = new Action<string>(Message => ModMain.Hint(Message, Log: false)) });
                 return PageController;
             }
         }
@@ -32,7 +31,21 @@ namespace PCL
         {
             __LfAttachOwnHandles();
             this.InitializeComponent();
+            CardVersion.BorderChild = new LauncherUpdateCardBackground();
+            ImgLauncher.Source = PageSetupUpdate.LauncherIcon();
+            LabBuildStatus.Text = LauncherText.Get(ModBase.VersionBaseName == "dev_edition" ? "本机开发构建" : "当前版本");
+            VersionContents.SizeChanged += (_, e) => {
+                if (!e.WidthChanged) return;
+                bool narrow = e.NewSize.Width < 510;
+                Grid.SetRow(PolicyActions, narrow ? 1 : 0);
+                Grid.SetColumn(PolicyActions, narrow ? 0 : 2);
+                Grid.SetColumnSpan(PolicyActions, narrow ? 3 : 1);
+                PolicyActions.HorizontalAlignment = narrow ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+                PolicyActions.Margin = narrow ? new Thickness(0, 12, 0, 0) : new Thickness();
+            };
             ModModpackMode.StylePackPanel(PackPolicySlot);
+            BtnViewPackPolicy.Click += (_, _) => ShowPolicy(false);
+            BtnUnlockPack.Click += (_, _) => ShowPolicy(true);
         }
 
         private void TouchTitle()

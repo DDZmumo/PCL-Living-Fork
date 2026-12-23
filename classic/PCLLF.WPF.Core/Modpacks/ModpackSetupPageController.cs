@@ -16,7 +16,7 @@ public sealed class ModpackSetupPageHost<TCheck> where TCheck : FrameworkElement
     public Action<int> AdjustAnimation = null!;
     public Func<int> Animation = null!;
     public Action TouchTitle = null!, RefreshSettings = null!, ScrollHome = null!;
-    public TextBlock VersionText = null!;
+    public TextBlock BrandText = null!, VersionText = null!;
     public Func<string> Brand = null!, Version = null!;
     public Action<TCheck, bool> Toggle = null!;
     public Action<string> HintWithoutLog = null!;
@@ -26,7 +26,7 @@ public sealed class ModpackSetupPageController<TCheck> where TCheck : FrameworkE
     public ModpackSetupPageController(ModpackSetupPageHost<TCheck> host) { this.host = host; }
     public void Loaded() {
         host.SetRefreshing(true); host.AdjustAnimation(1);
-        try { host.TouchTitle(); host.VersionText.Text = host.Brand() + " " + host.Version(); host.RefreshSettings(); host.SetChecked(host.Enabled()); host.ScrollHome(); }
+        try { host.TouchTitle(); host.BrandText.Text = host.Brand(); host.VersionText.Text = host.Version(); host.RefreshSettings(); host.SetChecked(host.Enabled()); host.ScrollHome(); }
         finally { host.AdjustAnimation(-1); host.SetRefreshing(false); }
     }
     public void ModeChanged(TCheck sender, bool user) => host.Toggle(sender, user);

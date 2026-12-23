@@ -45,12 +45,7 @@ public partial class PageSetupUpdate : MyPageRight
         BuildStatusPill();
         BuildReleaseCard();
         ModTheme.WatchTheme(this, ApplyFilters); // the chips and the status pill follow light and dark
-        using (Stream icon = System.Windows.Application.GetResourceStream(new Uri(ModBase.PathImage + "Branding/LivingPCL.ico")).Stream)
-        {
-            var decoder = new IconBitmapDecoder(icon, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
-            BitmapFrame frame = decoder.Frames.OrderByDescending(value => value.PixelWidth * value.PixelHeight).First();
-            frame.Freeze(); ImgLauncher.Source = frame;
-        }
+        ImgLauncher.Source = LauncherIcon();
         HeaderGrid.SizeChanged += (_, args) => RefreshHeaderLayout(args.NewSize.Width);
         RefreshSelection();
         ComboSource.SelectionChanged += (_, _) =>
@@ -229,6 +224,16 @@ public partial class PageSetupUpdate : MyPageRight
     }
 
     // ---------- Status pill: the build status with a dot, coloured by what it says ----------
+
+    internal static BitmapFrame LauncherIcon()
+    {
+        using (Stream icon = System.Windows.Application.GetResourceStream(new Uri(ModBase.PathImage + "Branding/LivingPCL.ico")).Stream)
+        {
+            var decoder = new IconBitmapDecoder(icon, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+            BitmapFrame frame = decoder.Frames.OrderByDescending(value => value.PixelWidth * value.PixelHeight).First();
+            frame.Freeze(); return frame;
+        }
+    }
 
     private void BuildStatusPill()
     {

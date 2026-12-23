@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 
 namespace PCLCS;
 
@@ -12,6 +13,31 @@ public abstract class PackPolicyPanel {
     protected abstract FrameworkElement Heading(string title);
     protected abstract Panel AddCard(Panel parent);
     protected abstract void AddRow(Panel rows, string title, FrameworkElement value);
+
+    protected virtual bool CompactEditor => false;
+    protected sealed record RuleSelection(FrameworkElement Control, Func<int> Read, Action<int> Select);
+    protected virtual RuleSelection CreateRuleSelector(string[] labels, int initial, Action changed) {
+        var box = Styled(new ComboBox { ItemsSource = labels, SelectedIndex = initial }, "ComboBox");
+        box.SelectionChanged += (_, _) => changed();
+        return new(box, () => box.SelectedIndex, index => box.SelectedIndex = index);
+    }
+
+    protected virtual Action<bool> AddCategory(Panel nav, string name, Action select) {
+        var tab = Styled(new Button { Content = CategoryLabel(name), HorizontalContentAlignment = HorizontalAlignment.Left,
+            Height = 38, Padding = new Thickness(17, 0, 0, 0) }, "RowButton");
+        System.Windows.Automation.AutomationProperties.SetName(tab, name);
+        tab.Click += (_, _) => select();
+        var marker = new Border { Width = 3, Height = 18, CornerRadius = new CornerRadius(2),
+            HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(4, 0, 0, 0), IsHitTestVisible = false };
+        marker.SetResourceReference(Border.BackgroundProperty, "GlassPresentationAccent");
+        var item = new Grid { Margin = new Thickness(0, 1, 0, 1), Children = { tab, marker } };
+        nav.Children.Add(item);
+        return selected => {
+            tab.SetResourceReference(Control.BackgroundProperty, selected ? "GlassPresentationSelected" : "GlassPresentationPopup");
+            tab.FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal;
+            marker.Visibility = selected ? Visibility.Visible : Visibility.Hidden;
+        };
+    }
 
     private static readonly DependencyProperty WasEnabled = DependencyProperty.RegisterAttached(
         "WasEnabled", typeof(bool?), typeof(PackPolicyPanel), new PropertyMetadata(null));
@@ -93,7 +119,8 @@ public abstract class PackPolicyPanel {
 
     // Keep the preset in sync with the expanded editor. Cancel restores the initial snapshot.
     public FrameworkElement Editor(ModpackPolicy source, Action<ModpackPolicy> changed, Action close) {
-        var header = Create("整合包限制", "修改会立即用于本次导出。要复用这些规则，请在“高级选项”中保存配置。", out var root);
+        var header = Create(CompactEditor ? "玩家权限" : "整合包限制",
+            CompactEditor ? "选择要调整的分类。取消会撤销本次修改。" : "修改会立即用于本次导出。要复用这些规则，请在“高级选项”中保存配置。", out var root);
         var picker = Styled(new ComboBox { Visibility = Visibility.Collapsed,
             ItemsSource = ModpackPolicy.Rules.Select(x => x.Group).Distinct().ToList(), SelectedIndex = 0,
             Margin = new Thickness(0, 0, 0, 10) }, "ComboBox");
@@ -101,8 +128,10 @@ public abstract class PackPolicyPanel {
         root.Children.Add(picker);
         var main = new DockPanel();
         root.Children.Add(main);
-        var nav = new StackPanel { Width = 148, Margin = new Thickness(0, 0, 16, 0) };
-        DockPanel.SetDock(nav, Dock.Left);
+        Panel nav = CompactEditor
+            ? new UniformGrid { Columns = 5, Margin = new Thickness(0, 0, 0, 4) }
+            : new StackPanel { Width = 148, Margin = new Thickness(0, 0, 16, 0) };
+        DockPanel.SetDock(nav, CompactEditor ? Dock.Top : Dock.Left);
         main.Children.Add(nav);
         root.SizeChanged += (_, _) => {
             bool narrow = root.ActualWidth < 570;
@@ -112,52 +141,41 @@ public abstract class PackPolicyPanel {
         var pages = new Grid();
         main.Children.Add(pages);
 
-        var choices = new Dictionary<PackRule, ComboBox>();
-        var tabs = new List<(Button Button, Border Marker, StackPanel Page)>();
+        bool refreshing = true;
+        var choices = new Dictionary<PackRule, RuleSelection>();
+        var tabs = new List<(Action<bool> SetActive, StackPanel Page)>();
         var protect = Styled(new CheckBox { Content = "允许整包更新修改受保护内容" }, "CheckBox");
         void SelectGroup(int index) {
             for (int i = 0; i < tabs.Count; ++i) {
-                var (button, marker, page) = tabs[i];
+                var (setActive, page) = tabs[i];
                 bool selected = i == index;
-                button.SetResourceReference(Control.BackgroundProperty, selected ? "GlassPresentationSelected" : "GlassPresentationPopup");
-                button.FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal;
-                marker.Visibility = selected ? Visibility.Visible : Visibility.Hidden;
+                setActive(selected);
                 page.Visibility = selected ? Visibility.Visible : Visibility.Collapsed;
             }
         }
         foreach (var group in ModpackPolicy.Rules.GroupBy(rule => rule.Group)) {
             int index = tabs.Count;
-            var tab = Styled(new Button { Content = CategoryLabel(group.Key), HorizontalContentAlignment = HorizontalAlignment.Left,
-                Height = 38, Padding = new Thickness(17, 0, 0, 0) }, "RowButton");
-            System.Windows.Automation.AutomationProperties.SetName(tab, group.Key);
-            tab.Click += (_, _) => picker.SelectedIndex = index;
-            var marker = new Border { Width = 3, Height = 18, CornerRadius = new CornerRadius(2),
-                HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(4, 0, 0, 0), IsHitTestVisible = false };
-            marker.SetResourceReference(Border.BackgroundProperty, "GlassPresentationAccent");
-            var item = new Grid { Margin = new Thickness(0, 1, 0, 1) };
-            item.Children.Add(tab);
-            item.Children.Add(marker);
-            nav.Children.Add(item);
-
+            var setActive = AddCategory(nav, group.Key, () => picker.SelectedIndex = index);
             var body = new StackPanel { Margin = new Thickness(0, 2, 5, 0) };
-            tabs.Add((tab, marker, body));
+            tabs.Add((setActive, body));
             pages.Children.Add(body);
-            var heading = Heading(group.Key);
-            heading.SetBinding(UIElement.VisibilityProperty,
-                new System.Windows.Data.Binding(nameof(nav.Visibility)) { Source = nav });
-            body.Children.Add(heading);
+            if (!CompactEditor) {
+                var heading = Heading(group.Key);
+                heading.SetBinding(UIElement.VisibilityProperty,
+                    new System.Windows.Data.Binding(nameof(nav.Visibility)) { Source = nav });
+                body.Children.Add(heading);
+            }
             var help = Text(Descriptions[group.Key], 13, "Secondary");
             help.Margin = new Thickness(0, 6, 0, 14);
             body.Children.Add(help);
             var rows = AddCard(body);
             foreach (var rule in group) {
-                var box = Styled(new ComboBox {
-                    ItemsSource = rule.Choices.Select(Label).ToArray(),
-                    SelectedIndex = rule.Choices.ToList().IndexOf(source[rule.Feature])
-                }, "ComboBox");
-                System.Windows.Automation.AutomationProperties.SetName(box, rule.Title);
-                choices.Add(rule, box);
-                AddRow(rows, rule.Title, box);
+                bool navigation = CompactEditor && rule.Choices.Contains(PackAccess.Hidden);
+                var labels = rule.Choices.Select(value => navigation && value == PackAccess.Allow ? "显示" : Label(value)).ToArray();
+                var choice = CreateRuleSelector(labels, rule.Choices.ToList().IndexOf(source[rule.Feature]), Commit);
+                System.Windows.Automation.AutomationProperties.SetName(choice.Control, rule.Title);
+                choices.Add(rule, choice);
+                AddRow(rows, rule.Title, choice.Control);
                 if (rule.Feature == PackFeature.LocalUpdate) {
                     protect.Margin = new Thickness(0, 15, 0, 6);
                     body.Children.Add(protect);
@@ -169,29 +187,28 @@ public abstract class PackPolicyPanel {
         SelectGroup(0);
         void Refresh() {
             protect.IsEnabled = choices.Any(x => (x.Key.Feature is PackFeature.OnlineUpdate or PackFeature.LocalUpdate)
-                && x.Value.SelectedIndex >= 0 && x.Key.Choices[x.Value.SelectedIndex] == PackAccess.Allow);
+                && x.Value.Read() >= 0 && x.Key.Choices[x.Value.Read()] == PackAccess.Allow);
             if (!protect.IsEnabled) protect.IsChecked = false;
         }
-        bool refreshing = false;
         void Commit() {
-            if (refreshing || choices.Values.Any(box => box.SelectedIndex < 0)) return;
+            if (refreshing || choices.Values.Any(box => box.Read() < 0)) return;
             refreshing = true;
             try {
                 Refresh();
                 var result = new ModpackPolicy { UpdateProtected = protect.IsChecked == true };
-                foreach (var pair in choices) result[pair.Key.Feature] = pair.Key.Choices[pair.Value.SelectedIndex];
+                foreach (var pair in choices) result[pair.Key.Feature] = pair.Key.Choices[pair.Value.Read()];
                 changed(result);
             } finally { refreshing = false; }
         }
         protect.IsChecked = source.UpdateProtected;
         Refresh();
-        foreach (var box in choices.Values) box.SelectionChanged += (_, _) => Commit();
+        refreshing = false;
         protect.Checked += (_, _) => Commit();
         protect.Unchecked += (_, _) => Commit();
         AddAction(header, ActionButton("恢复推荐", () => {
             refreshing = true;
             try {
-                foreach (var pair in choices) pair.Value.SelectedIndex = pair.Key.Choices.ToList().IndexOf(pair.Key.Default);
+                foreach (var pair in choices) pair.Value.Select(pair.Key.Choices.ToList().IndexOf(pair.Key.Default));
                 protect.IsChecked = false;
             } finally { refreshing = false; }
             Commit();

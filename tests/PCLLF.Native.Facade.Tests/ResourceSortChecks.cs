@@ -272,6 +272,20 @@ internal static class ResourceSortChecks
         Native.Call(selector.GetType(), "OnClick", selector);
     }
 
+    internal static void CheckFilterIcons(FrameworkElement filters)
+    {
+        foreach (var filter in ((Panel)filters).Children.OfType<RadioButton>()) {
+            Native.Check(filter.Tag is Geometry icon && !icon.Bounds.IsEmpty &&
+                filter.ContentTemplate == filter.FindResource("GlassResourceSelectionCommand"),
+                "Missing shared resource filter icon for " + filter.Content);
+            if (!filter.IsVisible) continue;
+            Native.Check(GlassFeedbackChecks.Visuals(filter).OfType<System.Windows.Shapes.Path>().Any(path =>
+                    path.Data != null && path.Fill != null && path.ActualWidth > 0) &&
+                AutomationProperties.GetName(filter) == filter.Content?.ToString(),
+                "Resource filter lost its glyph or live count: " + filter.Content);
+        }
+    }
+
     internal static void CheckCompactLayout(GlassLocalResourcesPage page, View view, Panel rows)
     {
         var window = new Window { Content = page, Width = 360, Height = 420, Left = -30000, Top = -30000,
@@ -282,6 +296,7 @@ internal static class ResourceSortChecks
             window.Show();
             window.UpdateLayout();
             VisualAssetChecks.Drain();
+            CheckFilterIcons(view.PanFilter);
             var rowElements = GlassFeedbackChecks.Visuals(rows).OfType<FrameworkElement>()
                 .Where(element => element is GlassLocalResourceRow or GlassResourceScreenshot).Distinct().ToArray();
             Native.Check(rowElements.Length > 0 && rowElements.All(row => Math.Abs(row.ActualHeight - 44) < 1),

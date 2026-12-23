@@ -20,7 +20,7 @@ namespace PCLLF.Presentation.Windowing;
 
 public sealed partial class LegacyMainWindowController<TStack, TInstance, TAnimation>
     where TStack : class, ILegacyMainPageStack, new() where TInstance : class where TAnimation : struct {
-    private const string ForkReleaseHighlights = "- 现代工作台的实例选择支持卡片和列表视图，可按名称、版本或加载器搜索\r\n- 测试副本可在原实例下展开，下载时侧栏显示当前线程数和上限\r\n- 加快新旧界面读取实例列表和刷新版本信息的速度\r\n- 修复 CurseForge 下载地址错误及 LivingAgent 发送按钮被遮挡的问题\r\n- Windows x64 正式版需 .NET 10 Desktop Runtime";
+    private const string ForkReleaseHighlights = "- 两套界面更新了克隆与导出流程，可选择整合包图标、资源和随包启动器\r\n- 整合包作者可配置玩家权限，玩家可查看限制或临时解锁\r\n- 首次安装随包整合包时显示下载进度和准备步骤\r\n- 新增英文界面，改进模组依赖图、信雅互联识别和资源列表切换\r\n- Windows x64 正式版需 .NET 10 Desktop Runtime";
     // The updater shares the completion of the session's one automatic release notice.
     private TaskCompletionSource<bool>? automaticUpdateLog;
     private volatile bool isStarting;

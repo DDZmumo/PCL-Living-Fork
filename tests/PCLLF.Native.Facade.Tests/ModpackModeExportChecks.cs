@@ -46,23 +46,24 @@ internal static partial class ModpackModeChecks {
         foreach (var setting in settings.Reverse()) setting.IsChecked = true;
         if (slot.Content is null) button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
         var policy = Native.Property(type, "Policy");
-        System.Windows.Controls.ComboBox ModRule() {
-            var editor = (FrameworkElement)slot.Content;
-            return Fields(editor).Single(x => System.Windows.Automation.AutomationProperties.GetName(x) ==
-                ModpackPolicy.Rules.Single(rule => rule.Feature == PackFeature.Mods).Title);
-            static IEnumerable<System.Windows.Controls.ComboBox> Fields(DependencyObject parent) {
-                foreach (var child in LogicalTreeHelper.GetChildren(parent).OfType<DependencyObject>()) {
-                    if (child is System.Windows.Controls.ComboBox combo) yield return combo;
-                    foreach (var other in Fields(child)) yield return other;
-                }
+        static IEnumerable<T> Fields<T>(DependencyObject parent) where T : DependencyObject {
+            foreach (var child in LogicalTreeHelper.GetChildren(parent).OfType<DependencyObject>()) {
+                if (child is T control) yield return control;
+                foreach (var other in Fields<T>(child)) yield return other;
             }
         }
-        ModRule().SelectedItem = "只读";
+        GlassSegmentBar ModRule() => Fields<GlassSegmentBar>((FrameworkElement)slot.Content!).Single(x =>
+            System.Windows.Automation.AutomationProperties.GetName(x) == ModpackPolicy.Rules.Single(rule => rule.Feature == PackFeature.Mods).Title);
+        void SelectModRule(string label) {
+            var button = Fields<System.Windows.Controls.Button>(ModRule()).Single(b => System.Windows.Automation.AutomationProperties.GetName(b) == label);
+            button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        }
+        SelectModRule("只读");
         var original = (ModpackPolicy)policy.GetValue(controller)!;
         Native.Check(original[PackFeature.Mods] == PackAccess.ReadOnly, "Inline editor did not update export policy");
         Native.Property(type, "RulesOverrides").SetValue(controller, new List<string> { "config/*" });
         Native.Call(type, "ExportConfig", controller);
-        ModRule().SelectedItem = "允许";
+        SelectModRule("允许");
         object? draft = slot.Content;
         string saved = File.ReadAllText(path);
         var errors = host.ErrorAlert;
@@ -83,7 +84,7 @@ internal static partial class ModpackModeChecks {
             slot.Content is null && Part<StackPanel>(export, "PanOptions").Visibility == Visibility.Collapsed,
             "Preset did not restore policy and file list together");
         button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
-        Native.Check(slot.Content is FrameworkElement && Equals(ModRule().SelectedItem, "只读") && Part<FrameworkElement>(export, "CardPackLauncher").Visibility == Visibility.Visible,
+        Native.Check(slot.Content is FrameworkElement && Equals(ModRule().SelectedLabel, "只读") && Part<FrameworkElement>(export, "CardPackLauncher").Visibility == Visibility.Visible,
             "Editor unavailable with imported rules");
         if (Environment.GetEnvironmentVariable("PCLLF_MODPACK_PREVIEW") is { Length: > 0 } dir) {
             var card = Part<FrameworkElement>(export, "CardPackLauncher");

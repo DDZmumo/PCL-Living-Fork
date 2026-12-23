@@ -10,6 +10,37 @@ internal sealed class WorkbenchPackPolicyPanel : PackPolicyPanel
 {
     internal static WorkbenchPackPolicyPanel Shared { get; } = new();
 
+    protected override bool CompactEditor => true;
+
+    protected override Action<bool> AddCategory(Panel nav, string name, Action select)
+    {
+        var button = new RadioButton { Content = name, Margin = new Thickness(2), Padding = new Thickness(8, 4, 8, 4),
+            Style = ExportVisuals.Style("GlassPresentationRadioButton") };
+        System.Windows.Automation.AutomationProperties.SetName(button, name);
+        button.Checked += (_, _) => select();
+        nav.Children.Add(button);
+        return active => button.IsChecked = active;
+    }
+
+    internal sealed class AccessChoices : WrapPanel { }
+
+    protected override RuleSelection CreateRuleSelector(string[] labels, int initial, Action changed)
+    {
+        var choices = new AccessChoices();
+        int index = initial;
+        var options = new RadioButton[labels.Length];
+        for (int i = 0; i < labels.Length; i++) {
+            int current = i;
+            var button = options[i] = new RadioButton {
+                Content = labels[i], Style = ExportVisuals.Style("GlassPresentationRadioButton"),
+                Padding = new Thickness(10, 4, 10, 4), MinHeight = 28, IsChecked = i == initial
+            };
+            button.Checked += (_, _) => { index = current; changed(); };
+            choices.Children.Add(button);
+        }
+        return new(choices, () => index, selected => options[selected].IsChecked = true);
+    }
+
     protected override FrameworkElement ActionButton(string caption, Action click, CommandTone tone)
     {
         var button = new MyButton {
@@ -34,7 +65,26 @@ internal sealed class WorkbenchPackPolicyPanel : PackPolicyPanel
 
     protected override void AddRow(Panel rows, string title, FrameworkElement value)
     {
-        if (value is ComboBox) value.Width = 144;
+        if (value is AccessChoices) {
+            var grid = new Grid { Margin = new Thickness(0, 4, 0, 4) };
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition());
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var caption = Text(title);
+            grid.Children.Add(caption);
+            Grid.SetColumn(value, 1);
+            grid.Children.Add(value);
+            grid.SizeChanged += (_, e) => {
+                if (!e.WidthChanged) return;
+                bool narrow = e.NewSize.Width < 405;
+                Grid.SetColumn(value, narrow ? 0 : 1);
+                Grid.SetRow(value, narrow ? 1 : 0);
+                value.Margin = narrow ? new Thickness(0, 5, 0, 0) : new Thickness();
+            };
+            rows.Children.Add(grid);
+            return;
+        }
         DockPanel.SetDock(value, Dock.Right);
         var label = Text(title);
         label.Margin = new Thickness(0, 0, 10, 0);

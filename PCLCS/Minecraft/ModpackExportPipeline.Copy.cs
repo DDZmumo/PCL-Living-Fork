@@ -85,6 +85,18 @@ public sealed partial class ModpackExportPipeline<TInstance, TLocal, TProject, T
             FileUtils.Copy(file, request.OverridesFolder + @"PCL\" + relative);
         }
         host.WriteBoolIni(request.OverridesFolder + @"PCL\Setup.ini", "IsStar", false);
+        if (request.IconPng is { Length: > 0 } icon) {
+            // The pack root is for external launchers. PCL reads its per-instance logo in overrides.
+            string folder = Path.Combine(request.OverridesFolder, "PCL");
+            Directory.CreateDirectory(folder);
+            foreach (string path in new[] { Path.Combine(request.CacheFolder, "modpack", "icon.png"), Path.Combine(folder, "Logo.png") }) {
+                if (File.Exists(path)) File.SetAttributes(path, FileAttributes.Normal);
+                File.WriteAllBytes(path, icon);
+            }
+            string setup = Path.Combine(folder, "Setup.ini");
+            host.WriteStringIni(setup, "Logo", @"PCL\Logo.png");
+            host.WriteBoolIni(setup, "LogoCustom", true);
+        }
         host.ConfigureIsolation(request.OverridesFolder, request.VersionIsolation, versionOnlyFolders);
         if (request.IncludeLauncher) {
             FileUtils.Copy(host.Executable(), request.CacheFolder + host.ExecutableName());

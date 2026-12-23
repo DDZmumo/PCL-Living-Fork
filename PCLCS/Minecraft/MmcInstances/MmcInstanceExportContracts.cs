@@ -15,6 +15,7 @@ public sealed record MmcInstanceExportOptions(bool IncludeSaves = false, bool In
 public sealed record MmcInstanceExportRequest(string SourceRoot, string OutputZipPath, string DisplayName,
     Guid ExpectedSourceInstanceId, long ExpectedSourceGeneration, string ExpectedSourcePrimarySha256,
     MmcInstanceExportOptions Options) {
+    public byte[]? IconPng { get; init; }
     public string? ExpectedPreviewFingerprint { get; init; }
     public ImmutableArray<MmcRuntimeEnvironment> LegacyEnvironmentCandidates { get; init; } = [];
     public Action<MmcInstanceExportCheckpoint, int>? Checkpoint { get; init; }

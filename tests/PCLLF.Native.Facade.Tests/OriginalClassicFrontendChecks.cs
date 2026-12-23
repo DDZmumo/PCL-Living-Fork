@@ -45,6 +45,7 @@ internal static class OriginalClassicFrontendChecks
         CheckJavaVendors();
         CheckLaunchSettings();
         CheckSettingsSections();
+        CheckClassicInstanceTools(environment);
         CheckResourceSortMenus();
         CheckFavoritesReentry(environment);
         CheckRetiredHomepagePreset(classic);
@@ -182,6 +183,14 @@ internal static class OriginalClassicFrontendChecks
                 bridges.Accounts?.GetType().Assembly == typeof(classic::PCL.FormMain).Assembly, "Classic Agent targeted the wrong shell.");
             panel.Child = home;
             config.SetValue(null, disabled with { Enabled = true });
+            var previousMode = PCLCS.PackGuard.ModeEnabled;
+            try {
+                PCLCS.PackGuard.ModeEnabled = () => true;
+                home.RefreshAgentAvailability();
+                home.SetActiveMode(true);
+                Native.Check(bar.Visibility == Visibility.Collapsed && Native.Get(home, "_agentChatView") == null,
+                    "Pack mode still exposed Living despite the shared home guard.");
+            } finally { PCLCS.PackGuard.ModeEnabled = previousMode; }
             home.RefreshAgentAvailability();
             home.SetActiveMode(true);
             var chat = (PCL.GlassAgentChatView)Native.Get(home, "_agentChatView")!;
@@ -465,6 +474,144 @@ internal static class OriginalClassicFrontendChecks
         finally { application.Resources = originalResources; }
     }
 
+    private static void CheckClassicInstanceTools(FixtureEnvironment environment)
+    {
+        var app = Application.Current;
+        var previous = app.Resources;
+        var oldInstance = classic::PCL.PageInstanceLeft.Instance;
+        var oldLeft = classic::PCL.ModMain.FrmInstanceLeft;
+        Window? window = null;
+        try {
+            app.Resources = new classic::PCL.ClassicApplicationResources();
+            string game = Path.Combine(environment.Root, "classic-tools", "versions", "风暴恋人（新）");
+            Directory.CreateDirectory(Path.Combine(game, "config"));
+            Directory.CreateDirectory(Path.Combine(game, "mods"));
+            Directory.CreateDirectory(Path.Combine(game, "resourcepacks"));
+            Directory.CreateDirectory(Path.Combine(game, "saves", "新世界"));
+            File.WriteAllText(Path.Combine(game, "config", "sample.cfg"), "fixture");
+            File.WriteAllText(Path.Combine(game, "options.txt"), "fixture");
+            File.WriteAllText(Path.Combine(game, "saves", "新世界", "level.dat"), "fixture");
+            File.WriteAllText(Path.Combine(game, "servers.dat"), "fixture");
+            var icon = ModpackExportChecks.IconFile(game);
+            Directory.CreateDirectory(Path.Combine(game, "shaderpacks"));
+            for (int i = 1; i <= 6; i++) {
+                using var zip = System.IO.Compression.ZipFile.Open(Path.Combine(game, "resourcepacks", $"Pack-{i}.zip"),
+                    System.IO.Compression.ZipArchiveMode.Create);
+                System.IO.Compression.ZipFileExtensions.CreateEntryFromFile(zip, icon, "pack.png");
+            }
+            File.WriteAllText(Path.Combine(game, "shaderpacks", "Aurora.zip"), "fixture");
+            File.WriteAllText(Path.Combine(game, "mods", "demo.jar"), "fixture");
+            var version = new McVersion("1.20.1");
+            version.ModLoaderVersions[ModLoaders.Forge] = "47.4.18";
+            var instance = new classic::PCL.ModMinecraft.McInstance(game) {
+                Version = version, State = classic::PCL.ModMinecraft.McInstance.McInstanceState.Forge,
+                Logo = classic::PCL.ModBase.PathImage + "Blocks/Anvil.png"
+            };
+            classic::PCL.PageInstanceLeft.Instance = instance;
+            classic::PCL.ModMain.FrmInstanceLeft = new classic::PCL.PageInstanceLeft();
+            var clone = new classic::PCL.PageInstanceClone();
+            var export = new classic::PCL.PageInstanceExport();
+            var controller = Native.Property(typeof(classic::PCL.PageInstanceExport), "Controller").GetValue(export)!;
+            var host = Native.Get(controller, "host")!;
+            Native.Set(host, "GameRoot", (Func<classic::PCL.ModMinecraft.McInstance,string>)(_ => game + Path.DirectorySeparatorChar));
+            Native.Set(host, "JavaType", (Func<classic::PCL.ModMinecraft.McInstance,int>)(_ => 0));
+            Native.Set(host, "Info", (Action<string>)(_ => {}));
+            int saveRequests = 0;
+            Native.Set(host, "ModpackEnabled", (Func<bool>)(() => false));
+            Native.Set(host, "TaskNames", (Func<IEnumerable<string>>)(() => Array.Empty<string>()));
+            Native.Set(host, "SaveFile", (Func<string, string, string?, List<(string, string)>, string?>)((_, _, _, formats) => {
+                Native.Check(formats.Count == 1 && formats[0].Item1 == "zip", "Bundled launcher allowed a standalone format.");
+                saveRequests++;
+                return null;
+            }));
+            var canvas = new Grid { Background = new SolidColorBrush(Color.FromRgb(232, 240, 250)) };
+            window = new Window { Content = canvas, WindowStyle = WindowStyle.None, Width = 820, Height = 940,
+                ShowActivated = false, ShowInTaskbar = false, Left = -30000, Top = -30000 };
+            void Layout(string name) {
+                window.UpdateLayout();
+                VisualAssetChecks.Observe(320);
+                if (Environment.GetEnvironmentVariable("PCLLF_EXPORT_PREVIEW") is { Length: > 0 } dir) {
+                    var image = new RenderTargetBitmap((int)canvas.ActualWidth, (int)canvas.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+                    image.Render(canvas);
+                    VisualAssetChecks.Save(image, Path.Combine(dir, "classic-" + name + ".png"));
+                }
+            }
+            canvas.Children.Add(clone);
+            window.Show();
+            Layout("clone");
+            Native.Check(GlassFeedbackChecks.Visuals(clone).OfType<classic::PCL.ClassicWorkflowStep>().Count() == 3,
+                "Classic clone lost a workflow step.");
+            canvas.Children.Clear();
+            canvas.Children.Add(export);
+            Layout("export");
+            Native.Check(!GlassFeedbackChecks.Visuals(export).OfType<TextBlock>().Any(label => label.IsVisible && label.Text == "未选择文件"),
+                "Classic setting checkboxes were mistaken for a resource inventory.");
+            var choices = ((System.Windows.Controls.Primitives.UniformGrid)export.FindName("ShareChoices")).Children.OfType<RadioButton>().ToArray();
+            Native.Check(choices.Length == 3 && choices[2].IsChecked == true, "Classic default sharing choice is missing.");
+            choices[0].IsChecked = true;
+            Native.Check(!export.CheckOptionsPcl.Checked && export.CheckAdvancedModrinth.IsVisible, "Classic standalone choice was ignored.");
+            choices[1].IsChecked = true;
+            Native.Check(export.CheckOptionsPcl.Checked && !export.CheckOptionsModpackMode.Checked, "Classic free launcher selection was ignored.");
+            choices[2].IsChecked = true;
+            export.BtnExport.PerformClick();
+            Native.Check(saveRequests == 1, "The fixed export command must reach the save dialog exactly once.");
+            var picker = GlassFeedbackChecks.Visuals(export).OfType<Expander>().First(e => e.Content is Panel body &&
+                body.Children.Contains((UIElement)export.PanOptionsResourcePacks.Parent));
+            picker.IsExpanded = true;
+            Layout("export-expanded");
+            var rows = GlassFeedbackChecks.Visuals(picker).OfType<CheckBox>().Where(c => c.Content is DockPanel).ToArray();
+            Native.Check(rows.Length == 4 && !export.CheckOptionsSaves.Checked && !export.CheckOptionsServers.Checked,
+                "Classic resource paging or private defaults are wrong.");
+            rows[0].IsChecked = false;
+            VisualAssetChecks.Drain();
+            Native.Check(export.PanOptionsResourcePacks.Children.OfType<classic::PCL.MyCheckBox>().Count(c => c.Checked) == 5,
+                "The classic file choice did not reach the real export controller.");
+            var resourceToggle = GlassFeedbackChecks.Visuals(export).OfType<CheckBox>().Single(check =>
+                AutomationProperties.GetName(check) == "资源包");
+            resourceToggle.IsChecked = false;
+            VisualAssetChecks.Drain();
+            Native.Check(!export.CheckOptionsResourcePacks.Checked && export.PanOptionsResourcePacks.Visibility == Visibility.Collapsed,
+                "Classic resource toggle did not exclude all file rules.");
+            resourceToggle.IsChecked = true;
+            VisualAssetChecks.Drain();
+            Native.Check(export.CheckOptionsResourcePacks.Checked && export.PanOptionsResourcePacks.Visibility == Visibility.Visible,
+                "Classic resource toggle failed to restore file choices.");
+            window.Width = 430;
+            Layout("export-narrow");
+            Native.Check(((System.Windows.Controls.Primitives.UniformGrid)export.FindName("ShareChoices")).Columns == 1, "Narrow classic share choices did not stack.");
+            window.Width = 820;
+            picker.IsExpanded = false;
+            ((classic::PCL.MyButton)export.FindName("BtnEditPackPolicy")).PerformClick();
+            export.PanBack.ScrollToBottom();
+            Layout("export-policy");
+            Native.Check(export.PackPolicySlot.IsExpanded && export.PackPolicySlot.ActualHeight > 100 &&
+                !export.BtnEditPackPolicy.IsVisible, "Classic policy editor failed to expand.");
+            choices[1].IsChecked = true;
+            choices[2].IsChecked = true;
+            Native.Check(export.PackPolicySlot.Content == null, "Changing the export mode retained an inactive policy editor.");
+            VisualAssetChecks.Observe(400);
+            foreach (var (role, color) in new Dictionary<string, string> {
+                ["1"] = "#E0E5EF", ["2"] = "#A2C0FF", ["3"] = "#93B6FF", ["7"] = "#334560", ["Gray5"] = "#606C80", ["Gray6"] = "#404757",
+                ["OnAccent"] = "#101621", ["Card"] = "#FF222831", ["TextSecondary"] = "#C0CAD9", ["HalfWhite"] = "#44212A37",
+                ["White"] = "#242B35", ["Popup"] = "#252D39", ["Background"] = "#171C24"
+            }) app.Resources["ColorBrush" + role] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(color));
+            canvas.Background = new SolidColorBrush(Color.FromRgb(23,28,36));
+            classic::PCL.ModTheme.NotifyThemeChanged();
+            export.PanBack.ScrollToTop();
+            Layout("export-dark");
+            Native.Check(export.PanAllBack.FindResource("GlassPresentationText") is SolidColorBrush { Color.R: 224 } || SystemParameters.HighContrast,
+                "Classic export did not follow the active text palette.");
+            canvas.Children.Clear();
+            canvas.Children.Add(clone);
+            Layout("clone-dark");
+        } finally {
+            if (window != null) { window.Content = null; window.Close(); }
+            classic::PCL.PageInstanceLeft.Instance = oldInstance;
+            classic::PCL.ModMain.FrmInstanceLeft = oldLeft;
+            app.Resources = previous;
+        }
+    }
+
     private static void CheckSettingsSections()
     {
         var application = Application.Current;
@@ -472,6 +619,14 @@ internal static class OriginalClassicFrontendChecks
         try
         {
             application.Resources = new classic::PCL.ClassicApplicationResources();
+            var pack = new classic::PCL.PageSetupModpack();
+            var slot = (ContentControl)pack.FindName("PackPolicySlot");
+            ((classic::PCL.MyButton)pack.FindName("BtnViewPackPolicy")).PerformClick();
+            var details = slot.Content;
+            ((classic::PCL.MyButton)pack.FindName("BtnUnlockPack")).PerformClick();
+            Native.Check(details is FrameworkElement && slot.Content is FrameworkElement && !ReferenceEquals(details, slot.Content),
+                "The classic modpack settings buttons did not open the details and unlock confirmation panels.");
+            slot.Content = null;
             var sidebar = new classic::PCL.PageSetupLeft();
             var items = (Panel)sidebar.FindName("PanItem");
             Native.Check(items.Children.OfType<TextBlock>().Select(label => label.Text).SequenceEqual(new[] { "游戏", "资源与存档", "启动器" }),

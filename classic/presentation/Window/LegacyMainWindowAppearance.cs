@@ -89,7 +89,8 @@ public sealed partial class LegacyMainWindowController<TStack, TInstance, TAnima
         host.LogoSettings()!.CheckLeft.Visibility = check; host.LogoSettings()!.Text.Visibility = text; host.LogoSettings()!.Change.Visibility = change;
     }
     public void UpdateTitleBar() {
-        int logoType = host.ReadInteger("UiLogoType"); if (host.PackEnabled() && logoType != 2) logoType = 1;
+        bool pack = host.PackEnabled();
+        int logoType = host.ReadInteger("UiLogoType"); if (pack && logoType != 2) logoType = 1;
         switch (logoType) {
             case 0:
                 view.ShapeTitleLogo().Visibility = Visibility.Collapsed; view.LabTitleLogo().Visibility = Visibility.Collapsed; view.ImageTitleLogo().Visibility = Visibility.Collapsed;
@@ -108,7 +109,8 @@ public sealed partial class LegacyMainWindowController<TStack, TInstance, TAnima
                 break;
         }
         host.LogoSettings()?.ForceResize();
-        view.LabTitleLogo().Text = host.DisplayPackTitle(logoType == 1 ? "PCL-LF" : host.ReadString("UiLogoText"));
+        view.LabTitleLogo().Text = logoType == 1 ? "PCL-LF" : host.ReadString("UiLogoText");
+        host.ShowPackModeBadge(pack);
         view.PanTitleMain().ColumnDefinitions[0].Width = new GridLength(host.ReadBoolean("UiLogoLeft") && logoType == 0 ? 0 : 1, GridUnitType.Star);
     }
     public IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled) {

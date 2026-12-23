@@ -62,6 +62,13 @@ internal static class GlassPageLayout
         button.SetValue(DoneProperty, true);
     }
 
+    internal static void ConfigureResourceFilter(RadioButton filter, string icon)
+    {
+        filter.Tag = Geometry.Parse(icon);
+        filter.SetResourceReference(ContentControl.ContentTemplateProperty, "GlassResourceSelectionCommand");
+        filter.SetBinding(AutomationProperties.NameProperty, new Binding(nameof(ContentControl.Content)) { Source = filter });
+    }
+
     internal static void ConfigureResourceToolbarAction(Button button, string icon)
     {
         SizeToolbarAction(button);

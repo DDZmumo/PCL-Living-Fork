@@ -65,7 +65,7 @@ internal static class MmcDownloadChecks {
         Task run = MmcDownloads.RunBatchAsync(files, onLoaderCreated: loader => { Interlocked.Increment(ref loaders); actual = loader; });
         scope.Until(() => first.IsSet && second.IsSet, "both HTTP requests in the one native batch");
         Native.Check(TaskManagerApplicationService.ReadDownloadThreads() == (2, ModNet.NetTaskThreadLimit),
-            "The rail does not report the two active native workers and their configured limit.");
+            "The task manager does not report the two active native workers and their configured limit.");
         Native.Check(loaders == 1 && actual!.Files.Count == 2 && actual.GetType().Assembly == Native.Main, "MMC batch was split into serial/fake loaders.");
         releaseFirst.Set();
         scope.Until(() => !ModNet.NetManager.AllFiles.ContainsKey(files[0].LocalPath), "finished file retires while the second download is blocked");
@@ -415,7 +415,7 @@ internal static class MmcDownloadChecks {
         Directory.CreateDirectory(root); Program.ValidateRoot(root); Process? child = null;
         Task<string>? stdout = null, stderr = null; bool stopped = false;
         try {
-            string output = Path.Combine(root, "output"); Native.Call(typeof(Program), "CopyOutput", null, AppContext.BaseDirectory, output);
+            string output = Path.Combine(root, "output"); Native.Call(typeof(Program), "CopyOutput", null, AppContext.BaseDirectory, output, true);
             var start = new ProcessStartInfo(Path.Combine(output, Path.GetFileNameWithoutExtension(Assembly.GetExecutingAssembly().Location) + ".exe")) {
                 UseShellExecute = false, WorkingDirectory = root, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true
             };

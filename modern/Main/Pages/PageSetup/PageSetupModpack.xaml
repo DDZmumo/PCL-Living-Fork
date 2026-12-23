@@ -5,24 +5,32 @@
     xmlns:glass="clr-namespace:PCLLF.Wpf.Glass;assembly=PCLLF.WPF.Core">
     <ScrollViewer x:Name="PanBack" Style="{DynamicResource GlassPresentationScrollViewer}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Margin="25,10">
+            <ContentControl x:Name="VersionCard" HorizontalContentAlignment="Stretch" Focusable="False"
+                            Margin="0,15,0,0" AutomationProperties.Name="{lang:Tr '启动器版本'}">
+                <StackPanel x:Name="VersionContents">
+                    <Viewbox StretchDirection="DownOnly" Margin="0,12,0,0">
+                        <StackPanel>
+                            <TextBlock x:Name="LabBrand" TextAlignment="Center" FontSize="30" FontWeight="Bold"
+                                       FontFamily="{DynamicResource GlassPresentationDisplayFont}" Foreground="{DynamicResource GlassPresentationText}"/>
+                            <TextBlock x:Name="LabVersion" TextAlignment="Center" FontSize="20" FontWeight="SemiBold" Margin="0,2,0,0"
+                                       FontFamily="{DynamicResource GlassPresentationDisplayFont}" Foreground="{DynamicResource GlassPresentationSecondary}"/>
+                        </StackPanel>
+                    </Viewbox>
+                    <WrapPanel HorizontalAlignment="Center" Margin="0,14,0,0">
+                        <Button x:Name="BtnViewPackPolicy" Content="{lang:Tr '查看当前限制'}" Style="{DynamicResource GlassCommand}" Click="ViewPackPolicy" Margin="4,2"/>
+                        <Button x:Name="BtnUnlockPack" Content="{lang:Tr '解除限制'}" Style="{DynamicResource GlassCautionCommand}" Click="UnlockPack" Margin="4,2"/>
+                    </WrapPanel>
+                    <Expander x:Name="PackPolicySlot" Style="{DynamicResource GlassInstanceCopies}"
+                              IsExpanded="{Binding HasContent, RelativeSource={RelativeSource Self}, Mode=OneWay}"/>
+                </StackPanel>
+            </ContentControl>
             <local:GlassSettingGroup x:Name="CardLauncher" Title="{lang:Tr '启动器'}" Margin="0,15,0,22">
-                <local:GlassSettingItem Title="{lang:Tr '启动器版本'}" Description="{lang:Tr '当前运行的启动器版本。'}">
-                    <TextBlock x:Name="LabVersion" FontWeight="SemiBold" />
-                </local:GlassSettingItem>
                 <local:GlassSettingItem Title="{lang:Tr '缓存文件夹'}" Description="{lang:Tr '下载、皮肤等缓存文件的位置。留空使用默认值，重启启动器后生效。'}">
                     <glass:GlassValidatedTextBox Style="{DynamicResource GlassPresentationTextBox}" x:Name="TextSystemCache" local:SettingService.Key="SystemSystemCache">
                         <glass:GlassValidatedTextBox.ValidateRules><local:ValidateNullable /><local:ValidateFolderPath UseMinecraftCharCheck="False" /></glass:GlassValidatedTextBox.ValidateRules>
                     </glass:GlassValidatedTextBox>
                 </local:GlassSettingItem>
-                <local:GlassSettingItem Title="{lang:Tr '整合包模式'}" Description="{lang:Tr '作者的限制适用于此启动器中的所有实例。'}">
-                    <CheckBox Style="{DynamicResource GlassPresentationSwitch}" x:Name="CheckModpackMode" />
-                </local:GlassSettingItem>
             </local:GlassSettingGroup>
-                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                    <Button Content="查看当前限制" Style="{DynamicResource GlassCommand}" Click="ViewPackPolicy" />
-                    <Button Content="解除限制" Style="{DynamicResource GlassCautionCommand}" Click="UnlockPack" Margin="8,0,0,0" />
-                </StackPanel>
-                <ContentControl x:Name="PackPolicySlot" HorizontalContentAlignment="Stretch" Focusable="False" />
         </StackPanel>
     </ScrollViewer>
 </local:GlassWorkspacePage>

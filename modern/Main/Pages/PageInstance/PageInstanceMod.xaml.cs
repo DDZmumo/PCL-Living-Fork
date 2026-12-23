@@ -6,7 +6,6 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
-using Microsoft.VisualBasic.CompilerServices;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -108,8 +107,18 @@ namespace PCL
             BtnRetry.Click += (_, _) => Native.LoadClick();
             SearchBox.TextChanged += (_, _) => SearchRun();
             SearchBox.PreviewKeyDown += SearchBox_PreviewKeyDown;
-            foreach (RadioButton filter in PanFilter.Children)
-                filter.Checked += (_, _) => ChangeFilter(filter, true);
+            foreach (var filter in ReadFilterViews())
+            {
+                var button = (RadioButton)filter.Element;
+                GlassPageLayout.ConfigureResourceFilter(button, (FilterType)filter.Value switch {
+                    FilterType.Enabled => GlassSelectionDock.EnableIcon,
+                    FilterType.Disabled => GlassSelectionDock.DisableIcon,
+                    FilterType.CanUpdate => GlassSelectionDock.UpdateIcon,
+                    FilterType.Duplicate => InstanceSidebarIcons.Copy,
+                    _ => ModBase.Logo.IconButtonList
+                });
+                button.Checked += (_, _) => Native.FilterChanged(filter.Value);
+            }
             CardSelect.SizeChanged += (_, _) => RefreshSelectionTail();
             RowsScroll.SizeChanged += (_, _) => RefreshSelectionTail();
             Loaded += (_, _) => PageOther_Loaded();
@@ -610,11 +619,6 @@ namespace PCL
             Duplicate = 4
         }
 
-
-        private void ChangeFilter(RadioButton sender, bool raiseByMouse)
-        {
-            Native.FilterChanged(Conversions.ToInteger(sender.Tag));
-        }
 
         private void BtnSelectUpdate_Click()
         {

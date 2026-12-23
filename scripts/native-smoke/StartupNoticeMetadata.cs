@@ -39,6 +39,7 @@ internal sealed record StartupNoticeMetadata(string Title, string Style, string 
         Expect("1.7.0", 50, false, true, true, "markdown-suppress", "published-or-local");
         Expect("1.7.1", 50, false, true, true, "markdown-suppress", "published-or-local");
         Expect("1.8.1", 50, false, true, true, "markdown-suppress", "published-or-local");
+        Expect("1.8.2", 50, false, true, true, "markdown-suppress", "published-or-local");
         Expect("1.8.0", 50, false, true, true, "markdown-suppress", "published-or-local");
         Expect("1.8.0-pre-1", 50, true, true, true, "markdown-suppress", "local");
         Expect("1.4.0-pre-4", 50, true, true, true, "markdown-suppress", "local");
@@ -57,6 +58,6 @@ internal sealed record StartupNoticeMetadata(string Title, string Style, string 
         try { Describe("PCL Living Fork", "dev_edition", 50, false, true, false); }
         catch (InvalidOperationException) { refused = true; }
         if (!refused) throw new InvalidOperationException("Inconsistent prompt/renderer metadata was accepted.");
-        Console.WriteLine("PASS 31 metadata-only startup notice checks: new Markdown/suppression, earlier stable Markdown, legacy plain and inconsistent-type refusal; no product code or profile loaded.");
+        Console.WriteLine("PASS 32 metadata-only startup notice checks: new Markdown/suppression, earlier stable Markdown, legacy plain and inconsistent-type refusal; no product code or profile loaded.");
     }
 }

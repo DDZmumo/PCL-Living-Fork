@@ -19,8 +19,8 @@ public sealed class ModpackExportPageView<TCheck> where TCheck : FrameworkElemen
     public StackPanel Options = null!;
     public Panel ResourcePacks = null!, Saves = null!, Shaders = null!;
     public Func<bool, IEnumerable<TCheck>> ReadOptions = null!;
-    public Action RefreshGroups = null!;
-    public FrameworkElement OverrideCancel = null!, CardOptions = null!, HintOptiFine = null!, HintJava = null!, HintModrinth = null!, Export = null!;
+    public Action<string, IReadOnlyList<string>> RefreshGroups = null!;
+    public FrameworkElement OverrideCancel = null!, CardOptions = null!, HintOptiFine = null!, HintJava = null!, Export = null!;
     public Func<InlineCollection> CardInlines = null!;
     public Action ScrollHome = null!;
     public Func<TCheck, bool> Checked = null!;

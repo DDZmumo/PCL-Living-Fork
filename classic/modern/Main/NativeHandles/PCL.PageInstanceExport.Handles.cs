@@ -537,8 +537,8 @@ namespace PCL
             }
         }
 
-        private global::PCL.MyExtraTextButton __LfPart_BtnExport;
-        internal virtual global::PCL.MyExtraTextButton BtnExport
+        private global::PCL.MyButton __LfPart_BtnExport;
+        internal virtual global::PCL.MyButton BtnExport
         {
             get
             {
@@ -548,15 +548,15 @@ namespace PCL
             [global::System.Runtime.CompilerServices.MethodImpl(global::System.Runtime.CompilerServices.MethodImplOptions.Synchronized)]
             set
             {
-                global::PCL.MyExtraTextButton.ClickEventHandler hook0 = new global::PCL.MyExtraTextButton.ClickEventHandler(this.__LfHandle_4);
-                global::PCL.MyExtraTextButton previous = __LfPart_BtnExport;
+                global::PCL.MyButton.ClickEventHandler hook0 = new global::PCL.MyButton.ClickEventHandler(this.__LfHandle_4);
+                global::PCL.MyButton previous = __LfPart_BtnExport;
                 if (previous != null)
                 {
                     previous.Click -= hook0;
                 }
 
                 __LfPart_BtnExport = value;
-                global::PCL.MyExtraTextButton current = __LfPart_BtnExport;
+                global::PCL.MyButton current = __LfPart_BtnExport;
                 if (current != null)
                 {
                     current.Click += hook0;

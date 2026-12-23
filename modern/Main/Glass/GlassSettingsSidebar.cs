@@ -31,7 +31,7 @@ internal static class GlassSettingsSidebar {
         choices.Add(Item(pack ? LauncherText.Get("启动器") : LauncherText.Get("通用"), SetupSystem, GlassSidebarIcons.System, reset: !pack));
         choices.Add(Item(LauncherText.Get("语言"), SetupLanguage, LauncherLanguage.Icon));
         if (!pack) choices.Add(Item(LauncherText.Get("实验功能"), SetupExperiments, LauncherExperiments.Icon, reset: true));
-        choices.Add(Item(LauncherText.Get("更新"), SetupUpdate, ModBase.Logo.IconButtonRefresh));
+        if (!pack) choices.Add(Item(LauncherText.Get("更新"), SetupUpdate, ModBase.Logo.IconButtonRefresh));
         return choices;
 
         static GlassSidebarItem Header(string text) => new() { Label = text, IsHeader = true };

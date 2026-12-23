@@ -23,6 +23,7 @@ using ThemeTransition = PCL.ThemeTransition;
 using GlassMusicSurface = PCL.GlassMusicSurface;
 using GlassSidebarPalette = PCL.GlassSidebarPalette;
 using WindowMotion = PCL.WindowMotion;
+using WindowFigure = PCL.WindowFigure;
 
 namespace PCLLF.Wpf.Glass;
 
@@ -1658,7 +1659,8 @@ public partial class GlassLauncherView : UserControl, IDisposable
         _railPaintedExpanded = _railExpanded;
         if (NavigationSurface.Width != layoutWidth) NavigationSurface.Width = layoutWidth;
         RailToggleRotation.Angle = 180 * value;
-        DownloadThreadsOffset.X = RailExpandDelta * value / 2;
+        RailPackShift.X = (width - layoutWidth) / 2;
+        ApplyPackLetters(value);
         // Labels: expanding, they follow the growing width one after another from top to bottom (each slides in and
         // settles); collapsing, they all leave quickly in the first part of the travel so the rail shrinks clean.
         for (int index = 0; index < _railLabels.Length; index++)
@@ -1735,7 +1737,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
             if (RailPresentation.Clip is null) return;
             RailPresentation.Clip = null;
             RailPresentationOffset.X = 0;
-            RailToggleShift.Y = DownloadThreadsOffset.Y = 0;
+            RailToggleShift.Y = RailPackShift.Y = 0;
             NavigationSurface.SetPaintWidth(null);
             foreach (var (element, _) in _railButtonClips) element.Clip = null;
             return;
@@ -1746,8 +1748,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
         RailPresentationOffset.X = hidden;
         double shrink = _railSliding ? _accountHeight - AccountCardCollapsedHeight : 0;
         double visibleHeight = Math.Max(0, NavigationSurface.ActualHeight - shrink);
-        RailToggleShift.Y = -shrink;
-        DownloadThreadsOffset.Y = -.5 * shrink;
+        RailToggleShift.Y = RailPackShift.Y = -shrink;
         _railReveal.Rect = new Rect(0, 0, _railVisibleWidth, visibleHeight);
         _railReveal.RadiusX = _railReveal.RadiusY = NavigationSurface.CornerRadius.TopLeft;
         if (!ReferenceEquals(RailPresentation.Clip, _railReveal)) RailPresentation.Clip = _railReveal;
@@ -2316,8 +2317,30 @@ public partial class GlassLauncherView : UserControl, IDisposable
         } else AbortSplash();
     }
 
+    private bool _preparingPack;
+    private SpringMotion _packSplit;
+    internal void SetPackPreparation(bool active, FrameworkElement tasks)
+    {
+        if (_preparingPack == active && ReferenceEquals(SplashPackTasks.Content, tasks)) return;
+        _preparingPack = active;
+        SplashPackTasks.Content = tasks;
+        SplashPackPanel.Visibility = tasks == null ? Visibility.Collapsed : Visibility.Visible;
+        if (_packSplit == null) {
+            _packSplit = new SpringMotion(this, 0, ApplyPackSplit, MotionTokens.Reveal);
+            SplashLayer.SizeChanged += (_, _) => ApplyPackSplit(_packSplit.Value);
+        }
+        _packSplit.Retarget(tasks == null ? 0 : 1, ShouldSnapMotion || !_splashActive);
+    }
+
+    private void ApplyPackSplit(double value)
+    {
+        double progress = Math.Clamp(value, 0, 1);
+        SplashPackShift.X = -SplashLayer.ActualWidth * .29 * progress;
+        SplashPackPanel.Opacity = Math.Clamp((progress - .4) / .6, 0, 1);
+    }
+
     private void EnsureSplashCompletes() {
-        if (!_splashActive || _disposed || IsSplashHeld) return;
+        if (!_splashActive || _disposed || IsSplashHeld || _preparingPack) return;
         WindowMotion.Mark("start-timeout", _splashTideShown);
         AbortSplash();
     }
@@ -2375,7 +2398,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
         bool entered = _splashLoader.Value > .85;
         bool filled = _splashTideShown >= .995; // the rail's water shows the interface is ready
         // The first-run guide may hold the splash here and show its pages on it (see GlassLauncherView.Onboarding).
-        if (!_splashExiting && (entered && _splashReady && filled || now > SplashMaxSeconds + 4) && !HoldSplash())
+        if (!_preparingPack && !_splashExiting && (entered && _splashReady && filled || now > SplashMaxSeconds + 4) && !HoldSplash())
         {
             // Only the window entrance is optional. The loading scene always hands off to the workspace.
             _splashExiting = true;
@@ -2502,6 +2525,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
         CompositionTarget.Rendering -= OnSplashFrame;
         if (!_splashRequested && !_splashActive && SplashLayer.Visibility != Visibility.Visible) return;
         _splashRequested = _splashActive = _splashExiting = false;
+        SetPackPreparation(false, null);
         UiEffects.EndMotion(SplashLogo, 0);
         _splashRailTone = null;
         SplashLayer.Visibility = Visibility.Collapsed;
@@ -2632,7 +2656,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
 
     // The rail's own items, top to bottom: page icons, the selection box and the collapse toggle.
     // The account card is its own surface with its own entrance (it settles in as the splash rail arrives) and exit.
-    private FrameworkElement[] RailItems => new FrameworkElement[] { NavLaunch, NavDownload, NavFavorites, NavLink, NavSettings, NavOther, NavSelectionPresentation, RailToggleButton };
+    private FrameworkElement[] RailItems => new FrameworkElement[] { NavLaunch, NavDownload, NavFavorites, NavLink, NavSettings, NavOther, NavSelectionPresentation, RailPackMode, RailToggleButton };
 
     // One after another from the top, each settles from slightly in front of the rail (larger, transparent) to its
     // place on an iOS-like spring; elements that already carry their own transform only fade.
@@ -2801,6 +2825,49 @@ public partial class GlassLauncherView : UserControl, IDisposable
         ScheduleLayout();
     }
 
+    internal void SetPackMode(bool active)
+    {
+        if (active && RailPackLetters.Children.Count == 0) {
+            string caption = LauncherText.Get("整合包模式");
+            var face = new Typeface(FontFamily, FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
+            var elements = System.Globalization.StringInfo.GetTextElementEnumerator(caption);
+            while (elements.MoveNext()) {
+                var text = new FormattedText(elements.GetTextElement(), System.Globalization.CultureInfo.CurrentUICulture,
+                    FlowDirection.LeftToRight, face, 19, Brushes.Black, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+                var outline = text.BuildGeometry(new Point());
+                outline.Freeze();
+                var echo = new Path { Data = outline, StrokeThickness = .8, Opacity = .35,
+                    RenderTransform = new TranslateTransform(2.5, 2.5) };
+                echo.SetResourceReference(Shape.StrokeProperty, "GlassTextBrush");
+                var ink = new Path { Data = outline };
+                ink.SetResourceReference(Shape.FillProperty, "GlassTextBrush");
+                RailPackLetters.Children.Add(new Grid {
+                    Width = text.WidthIncludingTrailingWhitespace, Height = text.Height,
+                    RenderTransform = new TranslateTransform(), Children = { echo, ink }
+                });
+            }
+            AutomationProperties.SetName(RailPackMode, caption);
+            ApplyPackLetters((_railVisibleWidth - RailCollapsedWidth) / RailExpandDelta);
+        }
+        RailPackMode.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void ApplyPackLetters(double expansion)
+    {
+        int count = RailPackLetters.Children.Count;
+        if (count == 0) return;
+        // Both directions meet at zero opacity. Scrubbing the rail spring also reverses the stagger.
+        RailPackTurn.Angle = expansion >= .5 ? 0 : -90;
+        double reveal = Math.Clamp((Math.Abs(expansion - .5) - .025) / .475, 0, 1);
+        for (int i = 0; i < count; i++) {
+            double delay = .65 * i / Math.Max(1, count - 1);
+            double t = Math.Clamp((reveal - delay) / .35, 0, 1);
+            var letter = RailPackLetters.Children[i];
+            letter.Opacity = t * t * (3 - 2 * t);
+            ((TranslateTransform)letter.RenderTransform).Y = 5 * (1 - letter.Opacity);
+        }
+    }
+
     private (int Active, int Limit) _downloadThreads;
     private SpringMotion _downloadPop;
 
@@ -2811,15 +2878,17 @@ public partial class GlassLauncherView : UserControl, IDisposable
         if (limit <= 0) {
             DownloadThreads.Visibility = Visibility.Collapsed;
             ThreadFigure.Data = null;
+            AutomationProperties.SetName(DownloadThreads, "");
+            _downloadPop?.Snap(1);
             return;
         }
         DownloadThreads.Visibility = Visibility.Visible;
-        ThreadFigure.Data = global::PCL.GlassTideProgress.CreateRailFigure(this, active.ToString(), "/" + limit);
-        AutomationProperties.SetName(DownloadThreads, $"下载线程 {active} / {limit}");
+        ThreadFigure.Data = WindowFigure.Create(ThreadFigure, active.ToString(), "/" + limit, "", classic: true);
+        AutomationProperties.SetName(DownloadThreads, $"{ThreadCaption.Text} {active} / {limit}");
         if (!ShouldSnapMotion && IsLoaded) {
             _downloadPop ??= new SpringMotion(this, 1, v => DownloadThreadsPop.ScaleX = DownloadThreadsPop.ScaleY = v,
                 new SpringParameters(.28, .55));
-            _downloadPop.Snap(1.09);
+            _downloadPop.Snap(1.055);
             _downloadPop.Retarget(1);
         }
     }
@@ -3441,6 +3510,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
         _expansionMotion.Dispose();
         _railMotion.Dispose();
         _railExpandMotion.Dispose();
+        _packSplit?.Dispose();
         _downloadPop?.Dispose();
         _navigationMotion.Dispose();
         _navSelectionFade.Dispose();

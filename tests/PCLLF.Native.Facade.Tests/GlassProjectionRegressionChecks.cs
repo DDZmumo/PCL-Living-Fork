@@ -457,14 +457,49 @@ internal static class GlassProjectionRegressionChecks
         var instance = BackupResourceChecks.Instance(game);
         File.WriteAllText(Path.Combine(game, "options.txt"), "fixture options");
         Directory.CreateDirectory(Path.Combine(game, "mods"));
-        File.WriteAllText(Path.Combine(game, "mods", "fixture.jar"), "synthetic mod");
+        void WriteResource(string folder, string file, string metadata, string content, Color color) {
+            using var archive = ZipFile.Open(Path.Combine(game, folder, file), ZipArchiveMode.Create);
+            using (var writer = new StreamWriter(archive.CreateEntry(metadata).Open())) writer.Write(content);
+            using var output = archive.CreateEntry("pack.png").Open();
+            var icon = new DrawingVisual();
+            using (var dc = icon.RenderOpen()) {
+                dc.DrawRectangle(new SolidColorBrush(color), null, new Rect(0, 0, 32, 32));
+                dc.DrawRectangle(Brushes.White, null, new Rect(7, 7, 18, 8));
+                dc.DrawRectangle(Brushes.White, null, new Rect(7, 18, 8, 7));
+            }
+            var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(32, 32, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(icon);
+            var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+            encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
+            using var buffer = new MemoryStream();
+            encoder.Save(buffer);
+            buffer.WriteTo(output);
+        }
+        WriteResource("mods", "fixture.jar", "fabric.mod.json",
+            """{"schemaVersion":1,"id":"fixture","name":"Fixture Mod","version":"1.2.3","icon":"pack.png"}""", Colors.SteelBlue);
+        foreach (var (id, color) in new[] { ("forest", Colors.ForestGreen), ("dawn", Colors.Coral), ("sky", Colors.Teal),
+            ("violet", Colors.MediumPurple), ("amber", Colors.Goldenrod) })
+            WriteResource("mods", id + ".jar", "fabric.mod.json",
+                $$$"""{"schemaVersion":1,"id":"{{{id}}}","name":"{{{id}}}","version":"1.2.3","icon":"pack.png"}""", color);
+        File.WriteAllText(Path.Combine(game, "mods", "extra.jar.disabled"), "disabled fixture");
+        Directory.CreateDirectory(Path.Combine(game, "config"));
+        File.WriteAllText(Path.Combine(game, "config", "fixture.cfg"), "true");
         Directory.CreateDirectory(Path.Combine(game, "resourcepacks"));
-        File.WriteAllText(Path.Combine(game, "resourcepacks", "Fixture Pack.zip"), "synthetic resource pack");
+        WriteResource("resourcepacks", "Fixture Pack.zip", "pack.mcmeta",
+            """{"pack":{"pack_format":34,"description":"Fixture resources"}}""", Colors.Teal);
+        Directory.CreateDirectory(Path.Combine(game, "shaderpacks"));
+        WriteResource("shaderpacks", "Aurora.zip", "pack.mcmeta", "{}", Colors.DarkOrchid);
+        WriteResource("shaderpacks", "Sunrise.zip", "pack.mcmeta", "{}", Colors.OrangeRed);
+        Directory.CreateDirectory(Path.Combine(game, "saves", "新世界"));
+        File.WriteAllText(Path.Combine(game, "saves", "新世界", "level.dat"), "fixture");
+        using (var archive = ZipFile.OpenRead(Path.Combine(game, "resourcepacks", "Fixture Pack.zip")))
+            archive.GetEntry("pack.png")!.ExtractToFile(Path.Combine(game, "saves", "新世界", "icon.png"));
+        File.WriteAllText(Path.Combine(game, "servers.dat"), "fixture");
         var page = new PageInstanceExport();
         var controller = (ExportController)Native.Property(typeof(PageInstanceExport), "Controller").GetValue(page)!;
         var host = (ExportHost)Native.Get(controller, "host")!;
         host.Instance = () => instance; host.GameRoot = _ => game + Path.DirectorySeparatorChar;
-        host.Name = _ => "导出显示夹具"; host.VersionFolder = _ => game;
+        host.Name = _ => "风暴恋人（新）"; host.VersionFolder = _ => game;
         host.VersionDescription = _ => "1.21.1 · Fabric"; host.Version = _ => new McVersion("1.21.1");
         host.Modable = _ => true; host.JavaType = _ => 0; host.Info = _ => { };
         host.ModpackEnabled = () => false; host.TaskNames = () => Array.Empty<string>();
@@ -472,13 +507,162 @@ internal static class GlassProjectionRegressionChecks
         host.SaveFile = (_, _, _, _) => { saveRequests++; return null; };
         host.ErrorToast = (error, message) => throw new InvalidOperationException(message, error);
         controller.RefreshAll();
+        GlassPageLayout.Attach(page);
         var layout = (FrameworkElement)page.Child;
         page.Child = null;
         NameScope.SetNameScope(layout, NameScope.GetNameScope(page));
         layout.Resources.MergedDictionaries.Add(page.Resources);
         Window? window = null;
         try {
-            window = Host(layout);
+            var canvas = new Grid { Background = new SolidColorBrush(Color.FromRgb(230, 234, 241)), Children = { layout } };
+            window = Host(canvas);
+            var scroll = (ScrollViewer)page.FindName("PanBack");
+            var footer = (FrameworkElement)page.FindName("ExportBar");
+            var summary = (TextBlock)page.FindName("ExportSummary");
+            var preview = (TextBlock)page.FindName("ExportPreview");
+            var launcher = (CheckBox)page.FindName("CheckOptionsPcl");
+            var version = (TextBox)page.FindName("TextExportVersion");
+            Native.Check(Visuals(layout).OfType<GlassStepCard>().Count() == 3 && preview.Text == host.Name(instance),
+                "Export step cards or initial filename missing.");
+            void Capture(string name, int width, int height) {
+                if (Environment.GetEnvironmentVariable("PCLLF_EXPORT_PREVIEW") is not { Length: > 0 } dir) return;
+                Directory.CreateDirectory(dir);
+                window.WindowStyle = WindowStyle.None;
+                window.Width = width; window.Height = height;
+                window.UpdateLayout(); VisualAssetChecks.Drain();
+                VisualAssetChecks.Render(canvas, Path.Combine(dir, name + ".png"), width, height);
+                canvas.ClearValue(FrameworkElement.WidthProperty);
+                canvas.ClearValue(FrameworkElement.HeightProperty);
+                window.UpdateLayout();
+            }
+            var resetIcon = (Button)page.FindName("BtnResetPackIcon");
+            var image = (Image)page.FindName("PackIconPreview");
+            var nameField = (FrameworkElement)page.FindName("NameField");
+            var versionField = (FrameworkElement)page.FindName("VersionField");
+            Native.Check(Grid.GetRow(nameField) < Grid.GetRow(versionField) && Grid.GetColumn(nameField) == Grid.GetColumn(versionField),
+                "Pack name and version did not stack on the desktop.");
+            var original = image.Source;
+            string iconPath = ModpackExportChecks.IconFile(game);
+            page.SetPackIcon(iconPath);
+            File.Delete(iconPath);
+            window.UpdateLayout();
+            Native.Check(resetIcon.IsVisible && image.Source is System.Windows.Media.Imaging.BitmapSource { PixelWidth: 256, PixelHeight: 256 } &&
+                Native.Get(page, "_packIconPng") is byte[] { Length: > 0 }, "The custom icon did not survive removal of its source.");
+            Invoke(resetIcon);
+            window.UpdateLayout();
+            Native.Check(!resetIcon.IsVisible && Native.Get(page, "_packIconPng") == null && (original == null || image.Source != null),
+                "Reset failed to recover the instance icon.");
+            Capture("wide", 850, 970);
+            if (Environment.GetEnvironmentVariable("PCLLF_EXPORT_PREVIEW") != null) {
+                canvas.Background = new SolidColorBrush(Color.FromRgb(26, 27, 33));
+                canvas.Resources[GlassTheme.ResourceKey] = GlassTheme.For(true);
+                GlassMaterial.SetFallbackColor(canvas, GlassTheme.For(true).Main);
+                new GlassPageResources(layout).ApplyPalette();
+                VisualAssetChecks.Observe(400);
+                Capture("dark", 850, 970);
+            }
+            var pack = (RadioButton)page.FindName("SharePack");
+            var bundled = (RadioButton)page.FindName("ShareLauncher");
+            var managed = (RadioButton)page.FindName("ShareManaged");
+            var mode = (CheckBox)page.FindName("CheckOptionsModpackMode");
+            var custom = (CheckBox)page.FindName("CheckOptionsPclCustom");
+            var policy = (Button)page.FindName("BtnEditPackPolicy");
+            var slot = (ContentControl)page.FindName("PackPolicySlot");
+            Native.Check(managed.IsChecked == true && policy.IsVisible, "Default sharing mode must reflect the export policy.");
+            var heights = new List<double>();
+            slot.SizeChanged += (_, e) => heights.Add(e.NewSize.Height);
+            Invoke(policy);
+            Native.Check(slot.Content != null && slot is Expander { IsExpanded: true } reveal &&
+                GlassExpandMotion.GetEnabled(reveal), "The sharing mode did not trigger the shared policy reveal.");
+            VisualAssetChecks.Pump(() => slot.ActualHeight > 180, "Policy editor stayed collapsed.");
+            VisualAssetChecks.Observe(450);
+            if (PCLLF.Wpf.Motion.MotionPreferences.AllowsAnimation && !GlassExpandMotion.GetReduceMotion((Expander)slot))
+                Native.Check(heights.Any(h => h > 1 && h < slot.ActualHeight - 1), "Policy editor skipped its reveal frames.");
+            if (Environment.GetEnvironmentVariable("PCLLF_EXPORT_PREVIEW") != null) {
+                Console.WriteLine($"Export policy reveal: {heights.Count} height samples, final height {slot.ActualHeight}.");
+                scroll.ScrollToBottom();
+                window.UpdateLayout(); VisualAssetChecks.Drain();
+                Capture("policy", 850, 820);
+            }
+            custom.IsChecked = false;
+            bundled.IsChecked = true;
+            window.UpdateLayout();
+            Native.Check(launcher.IsChecked == true && mode.IsChecked == false && !policy.IsVisible && slot.Content == null &&
+                !summary.Text.Contains("MRPACK"), "The unrestricted launcher retained managed controls.");
+            pack.IsChecked = true;
+            window.UpdateLayout();
+            Native.Check(launcher.IsChecked == false && !custom.IsVisible && summary.Text.Contains("MRPACK"),
+                "Standalone export still includes launcher options.");
+            var onlyModrinth = (CheckBox)page.FindName("CheckAdvancedModrinth");
+            var includeAssets = (CheckBox)page.FindName("CheckAdvancedInclude");
+            var actualView = (ModpackExportPageView<CheckBox>)Native.Get(controller, "view")!;
+            Native.Check(onlyModrinth.IsVisible && summary.Text.StartsWith("ZIP / MRPACK"), "Missing standalone download choice.");
+            onlyModrinth.IsChecked = true;
+            Native.Check(summary.Text.StartsWith("MRPACK / ZIP") && actualView.Checked(onlyModrinth), "Modrinth preference was ignored.");
+            scroll.ScrollToBottom();
+            window.UpdateLayout(); VisualAssetChecks.Drain();
+            if (Environment.GetEnvironmentVariable("PCLLF_EXPORT_PREVIEW") != null) VisualAssetChecks.Observe(400);
+            Capture("standalone", 850, 650);
+            managed.IsChecked = true;
+            window.UpdateLayout();
+            Native.Check(!onlyModrinth.IsVisible && !actualView.Checked(onlyModrinth) && !summary.Text.Contains("MRPACK"),
+                "A hidden resource preference leaked into a launcher bundle.");
+            pack.IsChecked = true;
+            Native.Check(actualView.Checked(onlyModrinth), "Standalone download source was lost when switching back.");
+            includeAssets.IsChecked = true;
+            Native.Check(!onlyModrinth.IsEnabled && !actualView.Checked(onlyModrinth), "Bundling assets should override online downloads.");
+            includeAssets.IsChecked = false;
+            Native.Check(onlyModrinth.IsEnabled, "Standalone source did not recover when direct bundling was disabled.");
+            managed.IsChecked = true;
+            window.UpdateLayout();
+            Native.Check(mode.IsChecked == true && launcher.IsChecked == true && custom.IsChecked == false && policy.IsVisible,
+                "Switching modes lost customization choices.");
+            custom.IsChecked = true;
+            var saves = (CheckBox)page.FindName("CheckOptionsSaves");
+            var worlds = (Panel)page.FindName("PanOptionsSaves");
+            Expander PickerFor(Panel source) => Visuals(layout).OfType<Expander>().First(e =>
+                e.Content is Panel panel && panel.Children.Contains((UIElement)source.Parent));
+            static Image[] Covers(Expander group) => Visuals((FrameworkElement)group.Header).OfType<Image>().ToArray();
+            var world = worlds.Children.OfType<CheckBox>().Single();
+            Native.Check(!controller.AllOptions(false).Contains(world), "A private world was enabled by default.");
+            saves.IsChecked = true;
+            window.UpdateLayout(); VisualAssetChecks.Drain();
+            Native.Check(controller.AllOptions(false).Contains(world) && Visuals(layout).OfType<TextBlock>()
+                .Any(x => x.Text == "新世界" && x.IsVisible), "The selected world's name is absent from the summary.");
+            var worldPicker = PickerFor(worlds);
+            Native.Check(Covers(worldPicker).Length == 0 && Visuals((FrameworkElement)worldPicker.Header)
+                .OfType<System.Windows.Shapes.Path>().Any(glyph => glyph.IsVisible), "The save group lost its original map glyph.");
+            saves.IsChecked = false;
+            window.UpdateLayout(); VisualAssetChecks.Drain();
+            Native.Check(!controller.AllOptions(false).Contains(world), "A disabled world would still be exported.");
+            version.Text = "2.1";
+            launcher.IsChecked = false;
+            window.UpdateLayout();
+            Native.Check(preview.Text.EndsWith("2.1") && summary.Text.Contains("MRPACK") &&
+                pack.IsChecked == true && !((FrameworkElement)page.FindName("LauncherOptions")).IsVisible, "Export preview failed to track launch options.");
+            launcher.IsChecked = true;
+            version.Clear();
+            window.Width = 410;
+            window.UpdateLayout(); VisualAssetChecks.Drain();
+            Native.Check(!summary.Text.Contains("MRPACK") && Grid.GetRow((FrameworkElement)page.FindName("VersionField")) == 1 &&
+                scroll.TranslatePoint(new Point(0, scroll.ActualHeight), layout).Y <= footer.TranslatePoint(default, layout).Y + 1,
+                "Compact export fields did not stack or the footer obscured the viewport.");
+            Capture("compact", 390, 650);
+            scroll.ScrollToBottom();
+            window.UpdateLayout(); VisualAssetChecks.Drain();
+            Capture("compact-sharing", 390, 650);
+            Native.Check(((UniformGrid)page.FindName("ShareChoices")).Columns == 1 && managed.IsChecked == true,
+                "Narrow share choices did not stack or lost their selected mode.");
+            window.Width = 1000;
+            window.UpdateLayout();
+            Native.Check(((UniformGrid)page.FindName("ShareChoices")).Columns == 3, "Share choices stayed stacked on desktop.");
+            ((Expander)page.FindName("CardAdvanced")).IsExpanded = true;
+            VisualAssetChecks.Observe(600);
+            scroll.ScrollToBottom();
+            window.UpdateLayout(); VisualAssetChecks.Drain();
+            Capture("advanced", 830, 650);
+            scroll.ScrollToTop();
+            window.UpdateLayout();
             foreach (CheckBox option in controller.AllOptions(false)) {
                 var caption = option.Content as TextBlock;
                 string expected = caption is null ? "" : new TextRange(caption.ContentStart, caption.ContentEnd).Text;
@@ -492,6 +676,40 @@ internal static class GlassProjectionRegressionChecks
             File.WriteAllText(Path.Combine(game, "resourcepacks", "Added Pack.zip"), "another synthetic resource pack");
             controller.ReloadAllSubOptions(); controller.RefreshOptions(); window.UpdateLayout(); VisualAssetChecks.Drain();
             var packs = (Panel)page.FindName("PanOptionsResourcePacks");
+            var picker = PickerFor(packs);
+            var shaderPicker = PickerFor((Panel)page.FindName("PanOptionsShaderPacks"));
+            var resources = ((Panel)picker.Content).Children.OfType<GlassExportResources>().Single();
+            var modPicker = Visuals(layout).OfType<Expander>().First(e => e.Content is Panel p &&
+                p.Children.OfType<UniformGrid>().Any(panel => panel.Children.Contains((CheckBox)page.FindName("CheckOptionsDisabledMods"))));
+            modPicker.IsExpanded = true;
+            picker.IsExpanded = true;
+            VisualAssetChecks.Observe(420);
+            window.Width = 410;
+            window.UpdateLayout(); VisualAssetChecks.Drain();
+            Native.Check(Visuals(resources).OfType<UniformGrid>().Single().Columns == 1, "Narrow export files were squeezed into two columns.");
+            Native.Check(Covers(modPicker).Length <= 3, "Cover strip crowded out narrow export labels.");
+            window.Width = 1000;
+            window.UpdateLayout(); VisualAssetChecks.Drain();
+            Native.Check(Visuals(resources).OfType<UniformGrid>().Single().Columns == 2, "Wide export files failed to recover the two-column layout.");
+            controller.RefreshJavaInfo();
+            VisualAssetChecks.Pump(() => Visuals(resources).OfType<TextBlock>().Any(text => text.Text.Contains("Fixture resources"))
+                && Visuals((Panel)modPicker.Content).OfType<TextBlock>().Any(text => text.Text.Contains("1.2.3")),
+                "Selected resources did not load metadata.");
+            VisualAssetChecks.Pump(() => Covers(modPicker).Length == 5 && Covers(shaderPicker).Length == 2,
+                "Mod or shader header failed to stack the selected icons.");
+            var modOptions = (CheckBox)page.FindName("CheckOptionsDisabledMods");
+            var modList = ((Panel)modPicker.Content).Children.OfType<GlassExportResources>().Single();
+            Native.Check(modOptions.IsVisible && modOptions.TranslatePoint(default, modList).Y < 0,
+                "Mod settings were not placed above the file filter.");
+            Capture("resources", 850, 1240);
+            Native.Check(Visuals(resources).OfType<TextBlock>().Any(text => text.Text.Contains("Fixture resources")) &&
+                Visuals(resources).OfType<Image>().Any(icon => icon.Source != null && icon.Source != GlassResourceProjectRow.PlaceholderIcon),
+                "The export resource list lost local pack metadata or artwork.");
+            Native.Check(Visuals((Panel)modPicker.Content).OfType<TextBlock>().Any(text => text.Text.Contains("1.2.3")) &&
+                Visuals((Panel)modPicker.Content).OfType<Image>().Any(icon => icon.Source != null && icon.Source != GlassResourceProjectRow.PlaceholderIcon),
+                "Mod preview did not read its local version or artwork.");
+            picker.IsExpanded = false;
+            modPicker.IsExpanded = false;
             var added = packs.Children.OfType<CheckBox>().SingleOrDefault(option => option.Tag is ExportOption { Title: "Added Pack.zip" });
             string? addedCaption = added?.Content is TextBlock text
                 ? new TextRange(text.ContentStart, text.ContentEnd).Text
@@ -499,6 +717,41 @@ internal static class GlassProjectionRegressionChecks
             Native.Check(added is { Visibility: Visibility.Visible } && packs.Visibility == Visibility.Visible &&
                 addedCaption == "Added Pack.zip",
                 $"Refreshing export resources did not update the native labels. Rows={packs.Children.Count}, group={packs.Visibility}, option={added?.Visibility}, caption={addedCaption}.");
+            foreach (var (name, description, color) in new[] {
+                ("云海", "轻薄的高空云层", Colors.CornflowerBlue), ("晨光", "暖色界面", Colors.DarkOrange),
+                ("青苔", "森林材质", Colors.SeaGreen), ("夜色", "深色菜单", Colors.SlateBlue) })
+                WriteResource("resourcepacks", name + ".zip", "pack.mcmeta",
+                    $$$"""{"pack":{"pack_format":34,"description":"{{{description}}}"}}""", color);
+            controller.ReloadAllSubOptions(); controller.RefreshOptions(); controller.RefreshJavaInfo();
+            picker.IsExpanded = true;
+            window.UpdateLayout(); VisualAssetChecks.Drain();
+            VisualAssetChecks.Pump(() => Covers(picker).Length >= 4 && Covers(modPicker).Length == 5 &&
+                Covers(shaderPicker).Length == 2, "Header artwork did not recover after refreshing the export list.");
+            var firstPage = Visuals(resources).OfType<CheckBox>().ToArray();
+            Native.Check(firstPage.Length == 4, "Export preview failed to bound its visible rows.");
+            if (Environment.GetEnvironmentVariable("PCLLF_EXPORT_PREVIEW") != null) {
+                VisualAssetChecks.Observe(640);
+                Capture("paging", 850, 1080);
+            }
+            var uncheckedName = AutomationProperties.GetName(firstPage[0]);
+            firstPage[0].IsChecked = false;
+            window.UpdateLayout(); VisualAssetChecks.Drain();
+            Invoke(Visuals(resources).OfType<Button>().Single(b => b.IsEnabled));
+            window.UpdateLayout(); VisualAssetChecks.Drain();
+            Native.Check(Visuals(resources).OfType<CheckBox>().Count() == 2 &&
+                controller.AllOptions(false).Count(x => x.Parent == packs && x.IsChecked == true) == 5 &&
+                !controller.Rules().Contains("resourcepacks/" + uncheckedName),
+                "Paging failed to preserve file selections across pages.");
+            var filter = Visuals(resources).OfType<TextBox>().Single();
+            filter.Text = uncheckedName;
+            window.UpdateLayout(); VisualAssetChecks.Drain();
+            Native.Check(Visuals(resources).OfType<CheckBox>().Single().IsChecked == false &&
+                controller.AllOptions(false).Count(x => x.Parent == packs && x.IsChecked == true) == 5,
+                "Filtering changed export selections or lost the off-page choice.");
+            filter.Clear();
+            foreach (var check in packs.Children.OfType<CheckBox>()) check.IsChecked = false;
+            window.UpdateLayout(); VisualAssetChecks.Drain();
+            Native.Check(Covers(picker).Length == 0, "Deselected resources still appear in the header.");
             controller.RulesOverrides = new List<string> { "options.txt" }; window.UpdateLayout();
             Native.Check(Visuals(layout).OfType<TextBlock>().Any(text => text.IsVisible && text.Text.Contains("从配置文件中读取", StringComparison.Ordinal)),
                 "The export override heading did not follow the actual controller's inline update.");

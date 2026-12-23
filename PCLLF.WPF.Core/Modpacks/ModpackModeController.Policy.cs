@@ -45,7 +45,7 @@ public sealed partial class ModpackModeController<TPage, TFolder, TInstance> {
     public int NormalizeSetupPage(int page) {
         var routes = host.Routes;
         if (!Enabled || page == routes.SetupLaunch || page == routes.SetupSystem ||
-            page == routes.Java || page == routes.Personal || page == routes.LauncherUpdate ||
+            page == routes.Java || page == routes.Personal ||
             (page == routes.SetupUi && Policy is not null)) return page;
         return routes.SetupSystem;
     }

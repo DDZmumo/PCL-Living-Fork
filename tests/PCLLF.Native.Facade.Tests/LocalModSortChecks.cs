@@ -240,6 +240,35 @@ internal static class LocalModSortChecks
             entries.Add(disabled);
             Native.Call(controller.GetType(), "LoadUI", controller);
             search.Text = "CustomSkinLoader";
+            window.UpdateLayout(); VisualAssetChecks.Drain();
+            var filters = (Panel)page.FindName("PanFilter");
+            ResourceSortChecks.CheckFilterIcons(filters);
+            if (Environment.GetEnvironmentVariable("PCLLF_EXPORT_PREVIEW") is { Length: > 0 } dir) {
+                void CaptureFilters(string file) {
+                    var plate = new Border {
+                        Background = (System.Windows.Media.Brush)filters.FindResource("GlassPresentationPopup"),
+                        Padding = new Thickness(8),
+                        Child = new Border { Background = new System.Windows.Media.VisualBrush(filters) {
+                            ViewboxUnits = System.Windows.Media.BrushMappingMode.Absolute,
+                            Viewbox = new Rect(filters.RenderSize), Stretch = System.Windows.Media.Stretch.None,
+                            AlignmentX = System.Windows.Media.AlignmentX.Left
+                        } }
+                    };
+                    VisualAssetChecks.Render(plate, Path.Combine(dir, file),
+                        (int)Math.Ceiling(filters.ActualWidth) + 16, (int)Math.Ceiling(filters.ActualHeight) + 16);
+                }
+                CaptureFilters("mod-filters-narrow.png");
+                double width = window.Width;
+                string query = search.Text;
+                window.Width = 980;
+                search.Clear();
+                window.UpdateLayout(); VisualAssetChecks.Drain();
+                ResourceSortChecks.CheckFilterIcons(filters);
+                CaptureFilters("mod-filters.png");
+                search.Text = query;
+                window.Width = width;
+                window.UpdateLayout(); VisualAssetChecks.Drain();
+            }
             var targetRow = page.ModItems[current.StorageKey];
             Native.Check(list.Items.OfType<GlassLocalModRow>().Count(row => row.Entry.EnabledName == current.EnabledName) == 2,
                 "The two separate files must have independent rows before the move.");

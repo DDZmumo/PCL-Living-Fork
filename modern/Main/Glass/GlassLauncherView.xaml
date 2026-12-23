@@ -389,18 +389,13 @@
                                 </Button>
                             </Grid>
                         </ScrollViewer>
-                        <Grid x:Name="DownloadThreads" Grid.Row="2" Width="62" HorizontalAlignment="Left" Margin="0,4,0,52"
-                              Visibility="Collapsed" IsHitTestVisible="False" ClipToBounds="True">
-                            <Grid.RenderTransform><TranslateTransform x:Name="DownloadThreadsOffset" /></Grid.RenderTransform>
-                            <Viewbox StretchDirection="DownOnly" Margin="4">
-                                <Grid RenderTransformOrigin="0.5,0.5" Margin="5">
-                                    <Grid.LayoutTransform><RotateTransform Angle="-90" /></Grid.LayoutTransform>
-                                    <Grid.RenderTransform><ScaleTransform x:Name="DownloadThreadsPop" /></Grid.RenderTransform>
-                                    <Path Stroke="{DynamicResource GlassTextBrush}" StrokeThickness="1.1" Opacity="0.4" Data="{Binding Data, ElementName=ThreadFigure}">
-                                        <Path.RenderTransform><TranslateTransform X="4" Y="4" /></Path.RenderTransform>
-                                    </Path>
-                                    <Path x:Name="ThreadFigure" Fill="{DynamicResource GlassTextBrush}" />
-                                </Grid>
+                        <Grid x:Name="RailPackMode" Grid.Row="2" Visibility="Collapsed" IsHitTestVisible="False"
+                              Margin="0,6,0,56" ClipToBounds="True">
+                            <Viewbox x:Name="RailPackPoster" StretchDirection="DownOnly" HorizontalAlignment="Center" VerticalAlignment="Bottom">
+                                <Viewbox.RenderTransform><TranslateTransform x:Name="RailPackShift"/></Viewbox.RenderTransform>
+                                <StackPanel x:Name="RailPackLetters" Orientation="Horizontal" Margin="4" Opacity="0.9">
+                                    <StackPanel.LayoutTransform><RotateTransform x:Name="RailPackTurn" Angle="-90"/></StackPanel.LayoutTransform>
+                                </StackPanel>
                             </Viewbox>
                         </Grid>
                         <!-- The rail toggle stays at the foot of the rail, above the separate account card. -->
@@ -493,6 +488,35 @@
                                 </Border>
                             </Grid>
                             <glass:GlassSurface x:Name="ApplicationBackdrop" Background="{DynamicResource GlassMainBrush}" BorderThickness="0" CornerRadius="11" BlurRadius="0" TintOpacity="1" HighlightOpacity="0" PaintsWallpaper="False" IsBackdropSurface="True" IsHitTestVisible="False" />
+                            <!-- Behind the task cards, above the wallpaper. Constrain both axes on small windows. -->
+                            <Grid x:Name="DownloadThreads" Visibility="Collapsed" IsHitTestVisible="False">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="3*"/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions><RowDefinition Height="2*"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                                <Viewbox x:Name="ThreadPoster" Grid.Column="1" Grid.Row="1" MaxWidth="212" MaxHeight="100"
+                                         HorizontalAlignment="Right" VerticalAlignment="Bottom" Stretch="Uniform" Opacity="0.52">
+                                    <Viewbox.Style>
+                                        <Style TargetType="Viewbox">
+                                            <Setter Property="Margin" Value="0,0,36,24"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Visibility, ElementName=DevelopmentMark}" Value="Visible">
+                                                    <Setter Property="Margin" Value="0,0,36,60"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Viewbox.Style>
+                                    <StackPanel Margin="0,0,12,12">
+                                        <TextBlock x:Name="ThreadCaption" Text="{lang:Tr '下载线程'}" FontSize="20" FontWeight="SemiBold"
+                                                   HorizontalAlignment="Right" Foreground="{DynamicResource GlassTextBrush}" Margin="0,0,4,6"/>
+                                        <Grid HorizontalAlignment="Right" RenderTransformOrigin="1,1">
+                                            <Grid.RenderTransform><ScaleTransform x:Name="DownloadThreadsPop"/></Grid.RenderTransform>
+                                            <Path Stroke="{DynamicResource GlassTextBrush}" StrokeThickness="1.8" Opacity="0.34" Data="{Binding Data, ElementName=ThreadFigure}">
+                                                <Path.RenderTransform><TranslateTransform X="9" Y="9"/></Path.RenderTransform>
+                                            </Path>
+                                            <Path x:Name="ThreadFigure" Fill="{DynamicResource GlassTextBrush}"/>
+                                        </Grid>
+                                    </StackPanel>
+                                </Viewbox>
+                            </Grid>
                             <StackPanel x:Name="DevelopmentMark" HorizontalAlignment="Right" VerticalAlignment="Bottom"
                                         Margin="0,0,14,10" IsHitTestVisible="False" Visibility="Collapsed">
                                 <TextBlock Text="DevEdition" Style="{StaticResource GlassText}" FontSize="13" FontWeight="SemiBold" TextAlignment="Right" />
@@ -507,6 +531,7 @@
                         <Grid x:Name="SplashLayer" Panel.ZIndex="60" Visibility="Collapsed">
                             <glass:GlassSurface x:Name="SplashGlass" CornerRadius="11" BorderThickness="0" BlurRadius="48" TintOpacity="1" HighlightOpacity="0" Background="{DynamicResource GlassSplashBrush}" IsBackdropSurface="True" />
                             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                                <StackPanel.RenderTransform><TranslateTransform x:Name="SplashPackShift"/></StackPanel.RenderTransform>
                                 <Image x:Name="SplashLogo" Width="96" Height="96" Stretch="Uniform" Opacity="0" RenderTransformOrigin="0.5,0.5">
                                     <Image.RenderTransform><ScaleTransform x:Name="SplashLogoScale" ScaleX="0.6" ScaleY="0.6" /></Image.RenderTransform>
                                 </Image>
@@ -518,6 +543,11 @@
                                     <TextBlock x:Name="SplashStage" FontSize="13" Margin="0,14,0,0" HorizontalAlignment="Center" Opacity="0" Foreground="{DynamicResource GlassSecondaryTextBrush}" />
                                 </StackPanel>
                             </StackPanel>
+                            <Grid x:Name="SplashPackPanel" Margin="0,46,0,32" Visibility="Collapsed">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="3*"/></Grid.ColumnDefinitions>
+                                <ContentControl Grid.Column="1" x:Name="SplashPackTasks" Margin="8,0,36,0" MaxWidth="530"
+                                                VerticalAlignment="Center" HorizontalContentAlignment="Stretch" Focusable="False"/>
+                            </Grid>
                         </Grid>
                         <Grid x:Name="WorkspaceContentLayer">
                             <Grid.ColumnDefinitions>

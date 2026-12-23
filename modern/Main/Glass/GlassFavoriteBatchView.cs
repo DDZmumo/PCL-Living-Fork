@@ -268,19 +268,8 @@ internal sealed class GlassFavoriteBatchView : Grid, IGlassDialogContent, IGlass
     private FrameworkElement SelectionStrip()
     {
         var icons = new Grid { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
-        var shown = _entries.Take(5).ToArray();
-        for (int index = 0; index < shown.Length; index++) {
-            var image = new Image { Width = 26, Height = 26, Stretch = Stretch.UniformToFill,
-                Source = NoIcon(), Clip = new RectangleGeometry(new Rect(0, 0, 26, 26), 7, 7) };
-            RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
-            var ring = new Border { Child = image, CornerRadius = new CornerRadius(9), BorderThickness = new Thickness(2),
-                HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(index * 19, 0, 0, 0) };
-            ring.SetResourceReference(Border.BorderBrushProperty, "GlassPresentationDialogFill");
-            ring.SetResourceReference(Border.BackgroundProperty, "GlassPresentationField");
-            SetZIndex(ring, shown.Length - index);
-            icons.Children.Add(ring);
-            LoadThumbnail(image, new ResourceProject(shown[index].ProjectJson));
-        }
+        foreach (var entry in _entries.Take(ExportVisuals.MaxStackedIcons))
+            LoadThumbnail(ExportVisuals.AddStackedIcon(icons, NoIcon()), new ResourceProject(entry.ProjectJson));
         var title = new TextBlock { Text = "已选 " + CountText(_entries.Length, _kind), FontSize = 14.5, FontWeight = FontWeights.SemiBold };
         title.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationText");
         string names = string.Join("、", _entries.Take(3).Select(entry => entry.Name)) + (_entries.Length > 3 ? " 等" : "");
