@@ -18,6 +18,7 @@ public partial class FormMain {
     private GlassShellIntegration glassShell;
     private bool _glassResizing, _saveGlassResize;
     private bool _glassLaunchStarted;
+    internal volatile LauncherStartupSelection.Preparation StartupPack;
     internal bool GlassInitialSelectionComplete { get; private set; }
     internal static bool GlassShellPreferred => true;
     internal bool GlassShellActive => glassShell is not null;
@@ -57,7 +58,7 @@ public partial class FormMain {
         catch (Exception error) { Logger.Error(error, "读取上次登录方式失败", LogBehavior.Toast); }
         ModBase.RunInNewThread(() => {
             try {
-                var selection = LauncherStartupSelection.Resolve(checkStartupPack: !IsShellReplacement);
+                var selection = LauncherStartupSelection.Resolve(checkStartupPack: !IsShellReplacement, showPreparation: state => StartupPack = state);
                 ModBase.RunInUi(() => {
                     if (!IsLoaded) return;
                     try {

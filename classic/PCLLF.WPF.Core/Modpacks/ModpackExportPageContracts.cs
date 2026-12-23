@@ -18,6 +18,8 @@ public sealed class ModpackExportPageView<TCheck> where TCheck : FrameworkElemen
     public TCheck Basic = null!, Java = null!, Launcher = null!, Custom = null!, ModpackMode = null!, Isolation = null!, IncludeAssets = null!, Modrinth = null!, ShaderSettings = null!;
     public StackPanel Options = null!, ResourcePacks = null!, Saves = null!, Shaders = null!;
     public FrameworkElement OverrideCancel = null!, CardOptions = null!, HintOptiFine = null!, HintJava = null!, HintModrinth = null!, Export = null!;
+    public Func<bool, IEnumerable<TCheck>> ReadOptions = null!;
+    public Action<string, IReadOnlyList<string>> RefreshGroups = null!;
     public Func<InlineCollection> CardInlines = null!;
     public Action ScrollHome = null!;
     public Func<TCheck, bool> Checked = null!;

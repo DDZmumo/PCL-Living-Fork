@@ -12,10 +12,22 @@ using McInstance = PCL.ModMinecraft.McInstance;
 namespace PCL;
 
 internal static class LauncherStartupSelection {
-    internal static McInstance? Resolve(bool checkStartupPack = true) {
+    internal sealed class Preparation {
+        internal volatile ModLoader.LoaderBase? Installer;
+    }
+
+    internal static McInstance? Resolve(bool checkStartupPack = true, Action<Preparation?>? showPreparation = null) {
         string mrpack = Path.Combine(Paths.Base, "modpack.mrpack");
         string zip = Path.Combine(Paths.Base, "modpack.zip");
         string? pack = !checkStartupPack ? null : FileUtils.Exists(mrpack) ? mrpack : FileUtils.Exists(zip) ? zip : null;
+        if (pack is null || showPreparation is null || !ModModpackMode.Enabled) return ResolveCore(pack, null);
+        var preparation = new Preparation();
+        showPreparation(preparation);
+        try { return ResolveCore(pack, preparation); }
+        finally { showPreparation(null); }
+    }
+
+    private static McInstance? ResolveCore(string? pack, Preparation? preparation) {
         if (pack is not null) {
             Logger.Warn($"需自动安装整合包：{pack}");
             LauncherGameFolders.CreateStartupFolder();
@@ -31,7 +43,7 @@ internal static class LauncherStartupSelection {
         }
 
         if (Settings.Get<bool>("SystemDebugDelay")) Thread.Sleep(ModBase.RandomInteger(500, 3000));
-        if (pack is not null) InstallStartupPack(pack);
+        if (pack is not null) InstallStartupPack(pack, preparation);
 
         folder = ModMinecraft.McFolderSelected;
         // The other frontend can have changed the persisted selection since our last window.
@@ -46,7 +58,7 @@ internal static class LauncherStartupSelection {
                 MaxDepth: 1, ExtraPath: @"versions\", WaitForExit: true);
         }
         instance = ModMinecraft.McInstanceList.Values.FirstOrDefault()?.FirstOrDefault();
-        if (instance is null || instance.Logo.Contains("RedstoneBlock")) {
+        if (instance is null || instance.Logo?.Contains("RedstoneBlock") == true) {
             Logger.Info("无可用 Minecraft 版本");
             return null;
         }
@@ -54,9 +66,10 @@ internal static class LauncherStartupSelection {
         return instance;
     }
 
-    private static void InstallStartupPack(string pack) {
+    private static void InstallStartupPack(string pack, Preparation? preparation) {
         try {
-            var installer = ModModpack.ModpackInstall(pack);
+            var installer = ModModpack.ModpackInstall(pack, OnInstallerCreated: preparation is null ? null : task => preparation.Installer = task);
+            if (preparation != null) preparation.Installer = installer;
             Logger.Info($"自动安装整合包已开始：{pack}");
             installer.WaitForExit();
             if (installer.State == ModBase.LoadState.Finished) {

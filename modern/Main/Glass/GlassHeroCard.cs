@@ -219,6 +219,7 @@ internal static class GlassTiles
 /// </summary>
 public sealed class GlassStepCard : ContentControl
 {
+    public FrameworkElement? HeaderContent { get; set; }
     public int Number { get; set; } = 1;
     public string Title { get; set; } = "";
     public string Description { get; set; } = "";
@@ -262,7 +263,7 @@ public sealed class GlassStepCard : ContentControl
 
         var title = new TextBlock { Text = Title, FontSize = 16, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
         title.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationText");
-        var stack = new StackPanel { Children = { title } };
+        var stack = new StackPanel { Children = { HeaderContent ?? title } };
         if (Description.Length > 0)
         {
             var note = new TextBlock { Text = Description, FontSize = 12.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) };

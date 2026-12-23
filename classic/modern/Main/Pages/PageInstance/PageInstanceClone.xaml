@@ -10,30 +10,40 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:lang="clr-namespace:PCL"
  xmlns:local="clr-namespace:PCL" PanScroll="PanBack">
  <local:MyScrollViewer x:Name="PanBack" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-  <StackPanel Margin="25,10">
-   <local:MyHint Margin="0,15" Text="把当前环境复制为独立测试版本，在副本中升级并试运行。确认效果后，可预览变更并迁移回原版本。" Theme="Blue" />
-   <local:MyCard Title="{lang:Tr '克隆为测试版本'}" Margin="0,0,0,15">
-    <StackPanel Margin="25,40,25,20">
-     <TextBlock x:Name="LabSource" TextWrapping="Wrap" Margin="0,0,0,15" />
-     <Grid Margin="0,0,0,17">
-      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-      <TextBlock Text="{lang:Tr '测试版本名称'}" VerticalAlignment="Center" Margin="0,0,20,0" />
-      <local:MyTextBox x:Name="TextName" Grid.Column="1" MaxLength="100" HintText="{lang:Tr '输入新的版本名称'}" />
-     </Grid>
-     <TextBlock Text="游戏本体、加载器、模组、配置、按键、资源包和光影包会复制到独立目录。" TextWrapping="Wrap" Opacity="0.65" Margin="0,0,0,13" />
-     <local:MyCheckBox x:Name="CheckSaves" Text="{lang:Tr '复制存档'}" Height="27" ToolTip="复制当前世界，用副本测试。副本中的世界进度不会自动迁移回原版。" />
-     <local:MyCheckBox x:Name="CheckScreenshots" Text="{lang:Tr '复制截图'}" Height="27" Margin="0,5,0,0" />
-     <local:MyCheckBox x:Name="CheckServers" Text="{lang:Tr '复制服务器列表'}" Height="27" Margin="0,5,0,0" ToolTip="仅复制 servers.dat 和 servers.dat_old。账号登录资料不会复制。" />
-     <TextBlock x:Name="LabValidation" TextWrapping="Wrap" Foreground="{DynamicResource ColorBrushRedLight}" Margin="0,12,0,0" />
-     <local:MyButton x:Name="BtnClone" Text="{lang:Tr '创建测试副本'}" ColorType="Highlight" Height="35" MinWidth="150" Padding="15,0" HorizontalAlignment="Left" Margin="0,16,0,0" />
-    </StackPanel>
-   </local:MyCard>
-   <local:MyCard x:Name="CardOrigin" Title="{lang:Tr '测试完成后'}" Visibility="Collapsed" Margin="0,0,0,15">
-    <StackPanel Margin="25,40,25,20">
-     <TextBlock x:Name="LabOrigin" TextWrapping="Wrap" Margin="0,0,0,15" />
-     <local:MyButton x:Name="BtnMigrate" Text="{lang:Tr '预览迁移到原版本'}" Height="35" MinWidth="170" Padding="15,0" HorizontalAlignment="Left" />
-    </StackPanel>
-   </local:MyCard>
+  <StackPanel Margin="25,25,25,10" MaxWidth="830">
+   <local:ClassicWorkflowStep Number="1">
+    <local:MyCard Title="{lang:Tr '创建测试副本'}">
+     <StackPanel Margin="22,42,22,20">
+      <TextBlock x:Name="LabSource" TextWrapping="Wrap" FontWeight="SemiBold"/>
+      <TextBlock Text="游戏本体、加载器、模组、配置、按键、资源包和光影包会复制到独立目录。" TextWrapping="Wrap" Foreground="{DynamicResource ColorBrushTextSecondary}" Margin="0,5,0,16"/>
+      <TextBlock Text="{lang:Tr '副本名称'}" Margin="0,0,0,6"/>
+      <local:MyTextBox x:Name="TextName" MaxLength="100" HintText="{lang:Tr '输入新的版本名称'}"/>
+      <local:MyCheckBox x:Name="CheckSaves" Text="{lang:Tr '复制存档'}" Height="27" Margin="0,14,0,0"/>
+      <TextBlock Text="用副本测试当前世界。副本中的世界进度不会自动迁移回原版本。" Margin="26,0,0,6" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource ColorBrushTextSecondary}"/>
+      <local:MyCheckBox x:Name="CheckScreenshots" Text="{lang:Tr '复制截图'}" Height="27"/>
+      <local:MyCheckBox x:Name="CheckServers" Text="{lang:Tr '复制服务器列表'}" Height="27" Margin="0,6,0,0"/>
+      <TextBlock Text="只复制 servers.dat 和 servers.dat_old，不复制账号登录资料。" Margin="26,0,0,0" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource ColorBrushTextSecondary}"/>
+      <TextBlock x:Name="LabValidation" TextWrapping="Wrap" Foreground="{DynamicResource ColorBrushRedLight}" Margin="0,8,0,0"/>
+      <local:MyButton x:Name="BtnClone" Text="{lang:Tr '创建测试副本'}" ColorType="Highlight" Height="34" MinWidth="132" Padding="15,0" HorizontalAlignment="Left" Margin="0,10,0,0"/>
+     </StackPanel>
+    </local:MyCard>
+   </local:ClassicWorkflowStep>
+   <local:ClassicWorkflowStep Number="2">
+    <local:MyCard Title="{lang:Tr '在副本中测试'}">
+     <TextBlock Margin="22,42,22,18" Text="在版本列表中选择副本并启动。可以在副本中升级模组、更换加载器或调整配置。" TextWrapping="Wrap" Foreground="{DynamicResource ColorBrushTextSecondary}"/>
+    </local:MyCard>
+   </local:ClassicWorkflowStep>
+   <local:ClassicWorkflowStep Number="3" IsLast="True">
+    <local:MyCard Title="{lang:Tr '迁移回原版本'}">
+     <StackPanel Margin="22,42,22,18">
+      <TextBlock Text="在测试副本中预览模组、配置和游戏组件的差异。迁移前会为原版本创建还原点。" TextWrapping="Wrap" Foreground="{DynamicResource ColorBrushTextSecondary}"/>
+      <StackPanel x:Name="CardOrigin" Visibility="Collapsed">
+       <TextBlock x:Name="LabOrigin" TextWrapping="Wrap" Margin="0,12,0,12"/>
+       <local:MyButton x:Name="BtnMigrate" Text="{lang:Tr '预览迁移到原版本'}" ColorType="Highlight" Height="34" MinWidth="150" Padding="15,0" HorizontalAlignment="Left"/>
+      </StackPanel>
+     </StackPanel>
+    </local:MyCard>
+   </local:ClassicWorkflowStep>
   </StackPanel>
  </local:MyScrollViewer>
 </local:MyPageRight>

@@ -80,6 +80,8 @@ public sealed partial class ModpackExportPipeline<TInstance, TLocal, TProject, T
         if (host.Version(request.Instance).ModLoaders.HasFlagF(ModLoaders.Fabric)) dependencies.Add("fabric-loader", host.Version(request.Instance).ModLoaderVersions[ModLoaders.Fabric]);
         if (host.Version(request.Instance).ModLoaders.HasFlagF(ModLoaders.NeoForge)) dependencies.Add("neoforge", host.Version(request.Instance).ModLoaderVersions[ModLoaders.NeoForge]);
         JObject result = new() { ["game"] = "minecraft", ["formatVersion"] = 1, ["versionId"] = request.Version, ["name"] = request.Name, ["summary"] = host.Info(request.Instance), ["files"] = files, ["dependencies"] = dependencies };
+        // Optional launcher hint. Keep icon.png for clients that discover the file by convention.
+        if (request.IconPng is { Length: > 0 }) result["icon"] = "icon.png";
         FileUtils.Write(request.CacheFolder + @"modpack\modrinth.index.json", result.ToString(Formatting.Indented));
         if (request.IncludeLauncher) {
             FileUtils.CreateZipFromDirectory(request.CacheFolder + "modpack.mrpack", request.CacheFolder + @"modpack\"); task.SetProgress(0.5);

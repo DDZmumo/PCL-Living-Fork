@@ -23,9 +23,9 @@
 
 </div>
 
-> **✨ 1.8.1 正式版已发布**<br>
-> 现代工作台的**实例选择**支持卡片和列表视图、即时搜索与测试副本折叠。新旧界面读取实例更快，修复了 CurseForge 下载和 LivingAgent 界面问题。<br>
-> Windows x64 需要 [.NET 10 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/10.0) · [查看 1.8.1 完整更新说明 →](https://github.com/DDZmumo/PCL-Living-Fork/releases/tag/v1.8.1)
+> **✨ 1.8.2 正式版**<br>
+> 经典版和现代版都可以**分步克隆和导出整合包**。随包启动器支持自定义玩家权限，首次安装可查看下载和准备进度。两套界面均支持切换到英文。<br>
+> Windows x64 需要 [.NET 10 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/10.0) · [查看 1.8.2 完整更新说明 →](https://github.com/DDZmumo/PCL-Living-Fork/releases/tag/v1.8.2)
 
 <div align="center">
 
@@ -95,7 +95,9 @@
 ### 整合包、日志与兜底 · 随便折腾不怕炸
 - **独立游戏日志窗口**：开启「显示启动日志」后在同屏右下角展开，默认不抢焦点。日志按时间、线程和级别分色，支持按类型筛选，实时盯紧游戏进程的 **CPU / GPU / 内存占用**，支持复制全部日志或一键**导出「运行栈」ZIP**，启动前的模组检查和修复过程也会记录在内。
 - **MultiMC / Prism 实例 & 启动提速**：直接导入兼容实例并在专用侧栏管理组件、Java、历史与导出（边界见 [MMC 兼容范围](docs/mmc-compatibility-scope.md)）；复用已验证的运行文件。普通实例使用「调优 G1GC」时，会根据 Java 版本与内存分配调整分区大小，启动更利落。
-- **整合包三方更新、测试副本与导出**：支持从本地或 CurseForge / Modrinth 按「新增 / 更新 / 移除 / 保留个人修改」分类更新，也支持附带启动器导出与整合包界面模式；想加 Mod 试水就一键克隆测试副本，崩了还能自动对照环境变化快速定位。
+- **克隆和导出**：先克隆独立副本测试，再预览差异并迁移回原实例。导出时可选择整合包图标、筛选资源，按需附带启动器。存档、截图和服务器列表默认不勾选。
+- **整合包模式**：作者可以设置哪些功能隐藏、只读或在修改前提醒。玩家可以从启动器版本卡片查看限制，选择临时解除或记住选择。首次安装时，启动画面会显示整合包的准备步骤。
+- **整合包更新**：从本地、CurseForge 或 Modrinth 更新，按新增、更新、移除和保留个人修改分类查看变更。
 - **环境还原点 + 存档自动备份**：改坏环境一键整套回滚且**绝不回退存档进度**；正常退出与更新前自动备份世界，在「设置 → 备份与还原」可按全局或实例配置保留策略与专用备份目录。
 - **内置陶瓦联机 & Java 一键管理**：开黑直接用内置陶瓦联机（Terracotta），带分步引导、成员列表与组件 SHA-256 校验更新（异常自动回退适配版）；「设置 → Java」按主版本分组呈现本机 Java，并内置多发行版一键筛选下载（支持 8 / 17 / 21 / 25 等版本）。
 
@@ -133,7 +135,7 @@
 
 <a href="https://github.com/DDZmumo"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/dev-ddzmumo-dark.svg"><source media="(prefers-color-scheme: light)" srcset="docs/assets/dev-ddzmumo-light.svg"><img src="docs/assets/dev-ddzmumo-light.svg" alt="DDZmumo - PCL-LF 主开发者" width="412"></picture></a>&nbsp;&nbsp;<a href="https://github.com/Hydrogen-Peroxide"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/dev-hydrogen-peroxide-dark.svg"><source media="(prefers-color-scheme: light)" srcset="docs/assets/dev-hydrogen-peroxide-light.svg"><img src="docs/assets/dev-hydrogen-peroxide-light.svg" alt="过氧化氢 (@Hydrogen-Peroxide) - 协助开发者 / PCL-SE 主开发者" width="412"></picture></a>
 <br />
-<a href="https://github.com/CosmicComplier"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/dev-cosmic-complier-dark.svg"><source media="(prefers-color-scheme: light)" srcset="docs/assets/dev-cosmic-complier-light.svg"><img src="docs/assets/dev-cosmic-complier-light.svg" alt="宇宙编译器 (@CosmicComplier) - PCL-LF 贡献者" width="412"></picture></a>
+<a href="https://github.com/CosmicComplier"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/dev-cosmic-complier-dark.svg"><source media="(prefers-color-scheme: light)" srcset="docs/assets/dev-cosmic-complier-light.svg"><img src="docs/assets/dev-cosmic-complier-light.svg" alt="宇宙编译器 (@CosmicComplier) - 资源收藏、更新偏好、MMC 验收与整合包权限" width="412"></picture></a>
 
 </div>
 

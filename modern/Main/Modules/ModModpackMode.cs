@@ -127,7 +127,7 @@ namespace PCL
         }
         internal static global::PCL.FormMain.PageSubType NormalizeSetupPage(global::PCL.FormMain.PageSubType Page)
         {
-            if (Page is FormMain.PageSubType.SetupUpdate or FormMain.PageSubType.SetupPersonal or FormMain.PageSubType.SetupJava or FormMain.PageSubType.SetupLanguage) return Page;
+            if (Page is FormMain.PageSubType.SetupPersonal or FormMain.PageSubType.SetupJava or FormMain.PageSubType.SetupLanguage) return Page;
             return ((global::PCL.FormMain.PageSubType)(global::PCL.ModModpackMode.Service.NormalizeSetupPage((global::System.Int32)Page)));
         }
         internal static bool BlocksRoute(FormMain.PageType page, int subPage) => Service.BlocksRoute((int)page, subPage);

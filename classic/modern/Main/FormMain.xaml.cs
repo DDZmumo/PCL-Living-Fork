@@ -22,6 +22,8 @@ namespace PCL
     {
         private bool IsWindowLoadFinished = false;
         private readonly WindowCore Controller;
+        internal volatile bool PreparingPack;
+        internal volatile ModLoader.LoaderBase StartupInstaller;
         private readonly bool _switchingShell;
         private bool _closingForShellSwitch;
         internal bool IsShellReplacement => _switchingShell;
@@ -356,7 +358,7 @@ namespace PCL
         private void BtnExtraMusic_Click(object sender, EventArgs e) => Controller.MusicClick();
         private void BtnExtraMusic_RightClick(object sender, EventArgs e) => Controller.MusicRightClick();
         private void BtnExtraDownload_Click(object sender, EventArgs e) => Controller.DownloadClick();
-        private bool BtnExtraDownload_ShowCheck() => Controller.DownloadShowCheck();
+        private bool BtnExtraDownload_ShowCheck() => !PreparingPack && Controller.DownloadShowCheck();
         public void AprilGiveup() => Controller.AprilGiveup();
         public bool BtnExtraApril_ShowCheck() => Controller.AprilShowCheck();
         public void BtnExtraShutdown_Click() => Controller.ShutdownClick();
@@ -446,7 +448,8 @@ namespace PCL
                 PackBlocksRoute = (page, subPage) => ModModpackMode.BlocksRoute((PageType)page, subPage),
                 NormalizeSetupPage = value => (int)ModModpackMode.NormalizeSetupPage((PageSubType)value),
                 NormalizeInstancePage = value => (int)ModModpackMode.NormalizeInstancePage((PageSubType)value),
-                DisplayPackTitle = value => ModModpackMode.DisplayTitle(value), LogoSettings = LogoSettingsPort,
+                ShowPackModeBadge = active => PackModeBadge.Visibility = active ? Visibility.Visible : Visibility.Collapsed,
+                LogoSettings = LogoSettingsPort,
                 BuildType = (int)ModBase.BuildType, VersionCode = ModBase.VersionCode, Dpi = () => ModBase.DPI,
                 VersionBaseName = () => ModBase.VersionBaseName, VersionBranchMain = () => ModSecret.VersionBranchMain,
                 LauncherName = () => ModBase.LauncherDisplayName, ReleasesUrl = () => ModBase.LauncherReleasesUrl, IssuesUrl = () => ModBase.LauncherIssuesUrl,

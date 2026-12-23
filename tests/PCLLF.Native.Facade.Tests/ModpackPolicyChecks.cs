@@ -2,6 +2,7 @@
 extern alias classicWpf;
 extern alias classic;
 using PCLCS;
+using GlassSegmentBar = PCL.GlassSegmentBar;
 using System.Windows;
 using Button = System.Windows.Controls.Button;
 using CheckBox = System.Windows.Controls.CheckBox;
@@ -42,10 +43,28 @@ internal static class ModpackPolicyChecks {
             Native.Check(Descendants<PCL.GlassSettingRow>(surface).Count() == ModpackPolicy.Rules.Count &&
                 Descendants<Button>(surface).Single(b => Equals(b.Content, "完成")).Style == PCL.GlassDialogControls.Style("GlassPrimaryCommand"),
                 "Modern policy editor lost its shared settings rows or command style");
+            var categories = Descendants<System.Windows.Controls.RadioButton>(surface).ToArray();
+            Native.Check(categories.Length == ModpackPolicy.Rules.Select(rule => rule.Group).Distinct().Count() &&
+                categories.All(item => item.Tag is System.Windows.Media.Geometry icon && !icon.Bounds.IsEmpty &&
+                    item.ContentTemplate == surface.FindResource("GlassResourceSelectionCommand")),
+                "Policy category icons or shared labels are missing.");
+            void CheckCategoryRows() {
+                var positions = categories.Select(item => item.TranslatePoint(default, surface)).ToArray();
+                Native.Check(positions.GroupBy(point => point.Y).Select(row => row.Count()).SequenceEqual(new[] { 5, 4 }) &&
+                    positions.Skip(5).Select(point => point.X).SequenceEqual(positions.Take(4).Select(point => point.X)) &&
+                    categories.All(item => Equals(item.Content, System.Windows.Automation.AutomationProperties.GetName(item))),
+                    "Policy categories should show full names in two aligned rows.");
+            }
+            CheckCategoryRows();
+            Layout("editor-compact", 606);
+            CheckCategoryRows();
         }
-        var fields = Descendants<ComboBox>(surface).ToDictionary(System.Windows.Automation.AutomationProperties.GetName);
-        Native.Check(fields.Count == ModpackPolicy.Rules.Count + 1, "Missing inline options");
-        var picker = fields["规则分类"];
+        var picker = Descendants<ComboBox>(surface).Single(field =>
+            System.Windows.Automation.AutomationProperties.GetName(field) == "规则分类");
+        var fields = Descendants<FrameworkElement>(surface).Where(element =>
+            classic ? element is classic::PCL.WorkbenchPackPolicyPanel.AccessChoices : element is GlassSegmentBar)
+            .ToDictionary(System.Windows.Automation.AutomationProperties.GetName);
+        Native.Check(fields.Count == ModpackPolicy.Rules.Count, "Missing inline options");
         var protect = Descendants<CheckBox>(surface).Single();
         Native.Check(!protect.IsEnabled && protect.IsChecked == false, "Preview-only mode may not authorize changes");
         foreach (string name in ModpackPolicy.Rules.Select(r => r.Group).Distinct()) {
@@ -58,12 +77,19 @@ internal static class ModpackPolicyChecks {
                 Native.Check(shown == (rule.Group == name), "Incorrect visible group for " + rule.Title);
             }
         }
+        Click(surface, "模组管理");
+        Layout("mods", 324);
         Click(surface, "整包更新");
         Layout("updates", 485);
         Native.Check(picker.Visibility == Visibility.Visible && Equals(picker.SelectedItem, "整包更新"), "Narrow picker lost selection");
         var online = fields["在线更新"];
-        Native.Check(online.Style is not null, "Combo box not styled");
-        online.SelectedItem = "允许";
+        if (online is classic::PCL.WorkbenchPackPolicyPanel.AccessChoices choices) {
+            choices.Children.OfType<System.Windows.Controls.RadioButton>().Single(choice => Equals(choice.Content, "允许")).IsChecked = true;
+        } else {
+            var bar = (GlassSegmentBar)online;
+            Click(bar, "允许");
+            Native.Check(bar.SelectedLabel == "允许", "Permission segment did not update.");
+        }
         Native.Check(protect.IsEnabled, "Update override is not configurable");
         protect.IsChecked = true;
         Native.Check(current.UpdateProtected && !source.UpdateProtected, "Live changes mutated the initial policy");
@@ -90,6 +116,16 @@ internal static class ModpackPolicyChecks {
         bool opened = false;
         ShowRestrictions(null, () => opened = true);
         Layout("restrictions", 608);
+        if (!classic) {
+            var rows = Descendants<PCL.GlassSettingRow>(surface).ToArray();
+            Native.Check(rows.Length > 0 && rows.All(row => {
+                var center = row.ActualHeight / 2;
+                var status = row.Children.OfType<System.Windows.Controls.TextBlock>().Single();
+                return row.Margin.Top >= 8 && row.Margin.Top == row.Margin.Bottom &&
+                    Math.Abs(row.Title.TranslatePoint(new Point(0, row.Title.ActualHeight / 2), row).Y - center) < 1 &&
+                    Math.Abs(status.TranslatePoint(new Point(0, status.ActualHeight / 2), row).Y - center) < 1;
+            }), "Restriction labels must be centered between row separators.");
+        }
         Click(surface, "打开可用的个性化设置");
         Native.Check(opened, "Allowed personalization has no direct route");
         Native.Check(windowCount == System.Windows.Application.Current.Windows.Count, "Inline panel opened another window");
@@ -109,6 +145,8 @@ internal static class ModpackPolicyChecks {
         static void Click(FrameworkElement dialog, string caption) {
             if (Descendants<classic::PCL.MyButton>(dialog).SingleOrDefault(b => b.Text == caption) is { } button)
                 button.PerformClick();
+            else if (Descendants<System.Windows.Controls.RadioButton>(dialog).SingleOrDefault(b =>
+                System.Windows.Automation.AutomationProperties.GetName(b) == caption) is { } filter) filter.IsChecked = true;
             else Descendants<Button>(dialog).Single(x => Equals(x.Content, caption) ||
                 System.Windows.Automation.AutomationProperties.GetName(x) == caption).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         }
@@ -259,7 +297,7 @@ internal static class ModpackPolicyChecks {
         bool marker = true, enabled = true;
         int prompts = 0;
         var host = new ModpackModeHost<object, string, object> {
-            Routes = new ModpackModeRoutes { Download = 2, Other = 3, Link = 4, Favorites = 5, InstanceExport = 8, InstanceOverall = 9 },
+            Routes = new ModpackModeRoutes { SetupSystem = 3, LauncherUpdate = 4, Download = 2, Other = 3, Link = 4, Favorites = 5, InstanceExport = 8, InstanceOverall = 9 },
             Setting = key => key == Modern.ExportMarkerKey ? marker : enabled,
             SetSetting = (_, value) => enabled = value, BaseFolder = () => root,
             MainWindow = () => null, Message = _ => 1,
@@ -268,10 +306,12 @@ internal static class ModpackPolicyChecks {
         var controller = new Modern(host);
         var classic = new Classic(new() {
             Setting = host.Setting, BaseFolder = host.BaseFolder, MainWindow = host.MainWindow,
-            Routes = new() { Download = 2, Other = 3, Link = 4, Favorites = 5 }
+            Routes = new() { SetupSystem = 3, LauncherUpdate = 4, Download = 2, Other = 3, Link = 4, Favorites = 5 }
         });
         Native.Check(!controller.BlocksPage(2) && controller.BlocksPage(3) && !classic.BlocksPage(2) &&
             classic.BlocksPage(3), "Navigation differs between shells");
+        Native.Check(controller.NormalizeSetupPage(4) == 3 && classic.NormalizeSetupPage(4) == 3,
+            "Pack mode should route launcher updates to the version card in both shells.");
         Native.Check(!controller.ConfirmModAction("安装", _ => true) && !controller.CanChangeMinecraft("1", "2"),
             "Read-only mutation was accepted");
         Native.Check(controller.NormalizeInstancePage(8) == 9, "Disabled export route left open");

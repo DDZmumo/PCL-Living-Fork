@@ -66,7 +66,11 @@ public sealed class LegacyDeviceLoginDialog<TConverter> {
         Animations.Opacity(host.Control(), -host.Control().Opacity, new(80, 20)),
         Animations.Double(delta => host.Position().Y += delta, 20 - host.Position().Y, new(150, ease: ControlEase.OutFluent)),
         Animations.Double(delta => host.Rotation().Angle += delta, 6 - host.Rotation().Angle, new(150, ease: ControlEase.InFluent, power: ControlEasePower.Weak)),
-        Animations.Code(host.RemoveControl, after: true)
+        Animations.Code(() => {
+            var panel = host.Control().Parent as Grid;
+            host.RemoveControl();
+            if (panel?.Children.Count == 0 && !host.HasWaitingMessages()) panel.Visibility = Visibility.Collapsed;
+        }, after: true)
     }, "MyMsgBox " + uuid);
     public void CancelClick() => Finished(new OperationCanceledException());
     public static bool ShouldDrag(double PositionY) => PositionY <= 2;

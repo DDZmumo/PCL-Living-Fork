@@ -59,7 +59,6 @@ public partial class PageInstanceExport {
 
     private void InitializeMmcExport() {
         HintOptiFine.Visibility = Visibility.Collapsed;
-        HintModrinthFormat.Visibility = Visibility.Collapsed;
         BtnOverrideCancel.Visibility = Visibility.Collapsed;
         PanAdvancedStandard.Visibility = Visibility.Collapsed;
         PanMmcPortability.Visibility = Visibility.Visible;
@@ -72,7 +71,8 @@ public partial class PageInstanceExport {
         LabExportVersion.Text = LauncherText.Get("文件名版本");
         _versionHint.Text = LauncherText.Get("可留空");
         TextExportVersion.ToolTip = LauncherText.Get("仅作为导出 ZIP 文件名的版本标记；组件版本与补丁按当前配置保留。");
-        GlassPageLayout.Frost(BtnExport, "预览并导出", InstanceSidebarIcons.Export);
+        ExportCaption.Text = LauncherText.Get("预览并导出");
+        System.Windows.Automation.AutomationProperties.SetName(BtnExport, ExportCaption.Text);
 
         // Reparent the actual original checkboxes and file-list panels. The ordinary
         // page's complete layout stays in the same BAML for ordinary instances.
@@ -183,6 +183,7 @@ public partial class PageInstanceExport {
         _mmcFileListCancellation = new CancellationTokenSource();
         if (!VerifyMmcExportOwner(updateBaseline: true, out var state)) return;
         _nameHint.Text = ExportOwner.Name;
+        UpdateExportPreview();
         GlassDialogControls.UpdateNotice(HintJava, "以 MMC / Prism 格式导出当前环境。现有同名 ZIP 不会被覆盖；文件名版本只用于 ZIP 名称。", DialogTone.Information);
         HintJava.Visibility = Visibility.Visible;
         PanOptions.IsEnabled = true;
@@ -305,7 +306,7 @@ public partial class PageInstanceExport {
             // the instance. Recheck the same immutable owner before starting the real worker.
             if (!VerifyMmcExportOwner(updateBaseline: false, out state)) return;
             MmcExportUi.Start(new(state.Inspection.Paths.InstanceRoot, output, name, _mmcExportInstanceId,
-                _mmcExportGeneration, _mmcExportPrimarySha256, options));
+                _mmcExportGeneration, _mmcExportPrimarySha256, options) { IconPng = _packIconPng });
         } catch (Exception error) { MmcExportUi.Report(error, "无法开始导出 MMC 整合包"); }
     }
 }

@@ -4,26 +4,35 @@
     xmlns:local="clr-namespace:PCL" PanScroll="PanBack">
     <local:MyScrollViewer x:Name="PanBack" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Margin="25,10">
+            <local:MyCard x:Name="CardVersion" Title="{lang:Tr '启动器版本'}" Margin="0,15,0,0">
+                <Grid x:Name="VersionContents" Margin="25,40,25,20">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                    <Image x:Name="ImgLauncher" Width="82" Height="82" Margin="0,0,20,0" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock x:Name="LabBrand" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,2"/>
+                        <TextBlock x:Name="LabVersion" FontSize="26" FontWeight="SemiBold" Margin="0,0,0,3"/>
+                        <TextBlock x:Name="LabBuildStatus" FontSize="13" Foreground="{DynamicResource ColorBrushTextSecondary}"/>
+                    </StackPanel>
+                    <WrapPanel x:Name="PolicyActions" Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right">
+                        <local:MyButton Text="{lang:Tr '查看当前限制'}" x:Name="BtnViewPackPolicy" Height="32" Padding="14,0" Margin="4,2"/>
+                        <local:MyButton Text="{lang:Tr '解除限制'}" x:Name="BtnUnlockPack" Height="32" Padding="14,0" Margin="4,2" ColorType="Highlight"/>
+                    </WrapPanel>
+                    <ContentControl x:Name="PackPolicySlot" Grid.Row="2" Grid.ColumnSpan="3" HorizontalContentAlignment="Stretch" Focusable="False" />
+                </Grid>
+            </local:MyCard>
             <local:MyCard x:Name="CardLauncher" Title="{lang:Tr '启动器'}" Margin="0,15,0,15">
                 <StackPanel Margin="25,40,25,20">
                     <Grid>
                         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition /></Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions><RowDefinition Height="28" /><RowDefinition Height="12" /><RowDefinition Height="Auto" /><RowDefinition Height="16" /><RowDefinition Height="22" /></Grid.RowDefinitions>
-                        <TextBlock Text="{lang:Tr '启动器版本'}" VerticalAlignment="Center" Margin="0,0,25,0" />
-                        <TextBlock x:Name="LabVersion" Grid.Column="1" VerticalAlignment="Center" />
-                        <TextBlock Text="{lang:Tr '缓存文件夹'}" Grid.Row="2" VerticalAlignment="Center" Margin="0,0,25,0" />
-                        <local:MyTextBox x:Name="TextSystemCache" Grid.Row="2" Grid.Column="1" HintText="{lang:Tr '默认'}" local:SettingService.Key="SystemSystemCache"
+                        <Grid.RowDefinitions><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                        <TextBlock Text="{lang:Tr '缓存文件夹'}" Grid.Row="0" VerticalAlignment="Center" Margin="0,0,25,0" />
+                        <local:MyTextBox x:Name="TextSystemCache" Grid.Row="0" Grid.Column="1" HintText="{lang:Tr '默认'}" local:SettingService.Key="SystemSystemCache"
                             ToolTip="{lang:Tr '下载、皮肤等缓存文件的存储位置。留空使用默认值，重启启动器后生效。'}">
                             <local:MyTextBox.ValidateRules><local:ValidateNullable /><local:ValidateFolderPath UseMinecraftCharCheck="False" /></local:MyTextBox.ValidateRules>
                         </local:MyTextBox>
-                        <TextBlock Text="{lang:Tr '整合包模式'}" Grid.Row="4" VerticalAlignment="Center" Margin="0,0,25,0" />
-                        <local:MyCheckBox x:Name="CheckModpackMode" Text="{lang:Tr '启用'}" Grid.Row="4" Grid.Column="1" VerticalAlignment="Center" />
+                        <local:MyCheckBox x:Name="CheckModpackMode" Visibility="Collapsed" IsEnabled="False" />
                     </Grid>
-                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                    <local:MyButton Text="查看当前限制" Click="ViewPackPolicy" Height="32" Padding="14,0" />
-                    <local:MyButton Text="解除限制" Click="UnlockPack" Height="32" Padding="14,0" Margin="8,0,0,0" ColorType="Highlight" />
-                </StackPanel>
-                <ContentControl x:Name="PackPolicySlot" HorizontalContentAlignment="Stretch" Focusable="False" />
                 </StackPanel>
             </local:MyCard>
         </StackPanel>

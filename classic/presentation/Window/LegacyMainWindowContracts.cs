@@ -116,7 +116,7 @@ public sealed class LegacyMainWindowHost<TStack, TInstance, TAnimation>
     public Action<Window> ApplyPackVisibility = null!;
     public Func<int, int, bool> PackBlocksRoute = null!;
     public Func<int, int> NormalizeSetupPage = null!, NormalizeInstancePage = null!;
-    public Func<string, string> DisplayPackTitle = null!;
+    public Action<bool> ShowPackModeBadge = null!;
     public Func<LegacyMainLogoSettings?> LogoSettings = null!;
     public int BuildType, VersionCode;
     public Func<int> Dpi = null!;

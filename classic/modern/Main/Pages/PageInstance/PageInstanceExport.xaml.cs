@@ -63,9 +63,120 @@ namespace PCL
             }
         }
 
-        private void EditPackPolicy(object sender, System.Windows.RoutedEventArgs args)
+        private GlassExportGroups _groups;
+        private byte[] _packIconPng;
+        private readonly RadioButton[] _share = new RadioButton[3];
+        private bool _syncing;
+
+        private void InitializeExportPresentation()
         {
-            if (!IsMmcExport) Controller.EditPolicy();
+            ClassicGlassBridge.Apply(PanAllBack);
+            ClassicGlassBridge.AdoptPage(PanAllBack);
+            BtnOverrideCancel.Logo = ModBase.Logo.IconButtonReset;
+            BtnPickPackIcon.Click += (_, _) => PickPackIcon();
+            BtnResetPackIcon.Click += (_, _) => UseInstanceIcon();
+            UseInstanceIcon();
+            TextExportName.TextChanged += (_, _) => UpdateExportPreview();
+            TextExportVersion.TextChanged += (_, _) => UpdateExportPreview();
+            if (IsMmcExport) return;
+            _groups = new GlassExportGroups(PanOptions);
+            BtnEditPackPolicy.Click += (_, _) => Controller.EditPolicy();
+            PackPolicySlot.SizeChanged += (_, e) => {
+                if (!PackPolicySlot.IsExpanded || !PackPolicySlot.IsVisible || e.NewSize.Height <= e.PreviousSize.Height) return;
+                double top = PackPolicySlot.TranslatePoint(new Point(), PanBack).Y;
+                double overflow = top + e.NewSize.Height + 8 - PanBack.ViewportHeight;
+                if (top > 0 && overflow > 0) PanBack.ScrollToVerticalOffset(PanBack.VerticalOffset + Math.Min(top, overflow));
+            };
+            AddShareChoice(0, "仅整合包", "用自己的启动器导入 ZIP 或 MRPACK");
+            AddShareChoice(1, "附带启动器", "附带 PCL，玩家可自由调整设置");
+            AddShareChoice(2, "整合包模式", "附带 PCL，按你的规则限制修改");
+            ShareChoices.SizeChanged += (_, e) => {
+                if (e.WidthChanged) ShareChoices.Columns = e.NewSize.Width < 535 ? 1 : 3;
+            };
+            CheckOptionsModpackMode.Change += (_, _) => SyncShareChoices();
+            CheckAdvancedInclude.Change += (_, _) => SyncShareChoices();
+            SyncShareChoices();
+        }
+
+        private void AddShareChoice(int index, string title, string description)
+        {
+            var heading = new TextBlock { Text = LauncherText.Get(title), FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
+            var hint = new TextBlock { Text = LauncherText.Get(description), TextWrapping = TextWrapping.Wrap, FontSize = 12, Margin = new Thickness(0, 4, 0, 0) };
+            hint.SetResourceReference(TextBlock.ForegroundProperty, "ColorBrushTextSecondary");
+            var choice = _share[index] = new RadioButton {
+                Style = ExportVisuals.Style("GlassPresentationRadioBox"), Margin = new Thickness(2), Padding = new Thickness(0, 6, 5, 6),
+                Content = new StackPanel { Children = { heading, hint } }
+            };
+            System.Windows.Automation.AutomationProperties.SetName(choice, heading.Text);
+            choice.Checked += (_, _) => {
+                if (_syncing) return;
+                _syncing = true;
+                try {
+                    CheckOptionsPcl.Checked = index != 0;
+                    if (index != 0) CheckOptionsModpackMode.Checked = index == 2;
+                } finally { _syncing = false; }
+                SyncShareChoices();
+            };
+            ShareChoices.Children.Add(choice);
+        }
+
+        private void SyncShareChoices()
+        {
+            if (_syncing || IsMmcExport || _share[2] == null) return;
+            int index = !CheckOptionsPcl.Checked ? 0 : CheckOptionsModpackMode.Checked ? 2 : 1;
+            _syncing = true;
+            try { _share[index].IsChecked = true; }
+            finally { _syncing = false; }
+            StandaloneOptions.Visibility = index == 0 ? Visibility.Visible : Visibility.Collapsed;
+            LauncherOptions.Visibility = index != 0 ? Visibility.Visible : Visibility.Collapsed;
+            if (index != 2) PackPolicySlot.Content = null;
+            ModrinthDetail.Text = CheckAdvancedInclude.Checked
+                ? LauncherText.Get("已选择直接打包资源文件，可在高级选项中关闭。")
+                : CheckAdvancedModrinth.Checked
+                    ? LauncherText.Get("默认保存为 MRPACK。未在 Modrinth 托管的资源会直接打包。")
+                    : LauncherText.Get("默认保存为 ZIP。资源可从 Modrinth 和 CurseForge 下载。");
+            UpdateExportPreview();
+        }
+
+        private void UpdateExportPreview()
+        {
+            var name = string.IsNullOrWhiteSpace(TextExportName.Text) ? TextExportName.HintText : TextExportName.Text;
+            string version = TextExportVersion.Text;
+            bool fixedPath = !IsMmcExport && !string.IsNullOrWhiteSpace(ConfigPackPath) && !Path.EndsInDirectorySeparator(ConfigPackPath);
+            ExportPreview.Text = fixedPath ? Path.GetFileName(ConfigPackPath) :
+                name + (version.Length == 0 ? "" : (IsMmcExport ? "-" : " ") + version);
+            ExportPreview.ToolTip = fixedPath ? ConfigPackPath : ExportPreview.Text;
+            string format = IsMmcExport || CheckOptionsPcl.Checked ? "ZIP" : CheckAdvancedModrinth.Checked ? "MRPACK / ZIP" : "ZIP / MRPACK";
+            string detail = IsMmcExport ? "导出前核对文件清单" : !CheckOptionsPcl.Checked ? "不含启动器" :
+                CheckOptionsModpackMode.Checked ? "随包启动器 · 整合包模式" : "随包启动器";
+            ExportSummary.Text = (fixedPath ? LauncherText.Get("使用配置文件指定的路径") : format) + "  ·  " + LauncherText.Get(detail);
+        }
+
+        private void UseInstanceIcon()
+        {
+            _packIconPng = null;
+            var logo = ExportOwner?.Logo;
+            if (!string.IsNullOrWhiteSpace(logo) && !logo.Contains("://") && !Path.IsPathRooted(logo))
+                logo = Path.Combine(ExportOwner.PathVersion, logo);
+            try { PackIconPreview.Source = new MyBitmap(string.IsNullOrWhiteSpace(logo) ? ModBase.PathImage + "Blocks/Grass.png" : logo); }
+            catch (Exception) { PackIconPreview.Source = ExportVisuals.PlaceholderIcon; }
+            BtnResetPackIcon.Visibility = Visibility.Collapsed;
+        }
+
+        private void PickPackIcon()
+        {
+            var file = MeloongCore.Wpf.Dialogs.SelectFile(LauncherText.Get("选择整合包图标"), false, "",
+                new[] { (new[] { "png", "jpg", "jpeg", "bmp" }, LauncherText.Get("图片文件")) }).FirstOrDefault();
+            if (string.IsNullOrEmpty(file)) return;
+            try {
+                var (bitmap, png) = ExportVisuals.DecodeIcon(file);
+                _packIconPng = png;
+                PackIconPreview.Source = bitmap;
+                BtnResetPackIcon.Visibility = Visibility.Visible;
+            } catch (Exception error) {
+                MeloongCore.Logger.Warn(error, "读取整合包图标失败");
+                ModMain.Hint(LauncherText.Get("无法读取整合包图标，请选择有效的 PNG、JPEG 或 BMP 图片。"), ModMain.HintType.Red);
+            }
         }
 
         public PageInstanceExport() : this(global::PCL.PageInstanceLeft.Instance, false, global::System.Guid.Empty)
@@ -94,8 +205,8 @@ namespace PCL
             if (!this.IsMmcExport)
                 this.Pipeline = new global::PCLCS.ModpackExportPipeline<global::PCL.ModMinecraft.McInstance, global::PCL.LocalResourceFile, global::PCL.ResourceProject, global::PCL.ResourceVersion>(global::PCL.PageInstanceExport.CreatePipelineHost());
             this.InitializeComponent();
-            ModModpackMode.StylePackPanel(PackPolicySlot);
-            CheckOptionsModpackMode.Change += (_, _) => PackPolicySlot.Content = null;
+            InitializeExportPresentation();
+            Loaded += (_, _) => { SyncShareChoices(); UpdateExportPreview(); };
             // The new presentation invokes this button directly instead of the old card's mouse event.
             this.BtnOverrideCancel.Click += (_, _) => { if (!this.IsMmcExport && this.CanUseOrdinaryExport()) this.Controller.OptionsMouseDown(); };
             if (this.IsMmcExport) this.InitializeMmcExport();
@@ -108,12 +219,18 @@ namespace PCL
                 Name = TextExportName,
                 Version = TextExportVersion,
                 NameHint = new Func<global::System.String>(() => this.TextExportName.HintText),
-                SetNameHint = new Action<global::System.String>(Value => this.TextExportName.HintText = Value),
+                SetNameHint = value => { TextExportName.HintText = value; UpdateExportPreview(); },
                 SetVersionHint = new Action<global::System.String>(Value => this.TextExportVersion.HintText = Value),
                 Basic = CheckOptionsBasic,
                 Java = CheckOptionsJava,
                 Launcher = CheckOptionsPcl,
-                PolicySummary = text => LabPackPolicy.Text = text,
+                PolicySummary = text => {
+                    var policy = Controller.Policy;
+                    bool defaults = !policy.UpdateProtected && ModpackPolicy.Rules.All(rule => policy[rule.Feature] == rule.Default);
+                    LabPackPolicy.Text = LauncherText.Get(defaults ? "固定游戏版本和加载器，修改模组前提醒" : "已应用自定义规则");
+                    LabPackPolicy.ToolTip = text;
+                    SyncShareChoices();
+                },
                 PolicyPanel = WorkbenchPackPolicyPanel.Shared,
                 PolicySlot = PackPolicySlot,
                 Custom = CheckOptionsPclCustom,
@@ -123,6 +240,8 @@ namespace PCL
                 Modrinth = CheckAdvancedModrinth,
                 ShaderSettings = CheckOptionsShaderPackSettings,
                 Options = PanOptions,
+                ReadOptions = includeHidden => _groups.ReadOptions(includeHidden),
+                RefreshGroups = (root, entries) => _groups.Reload(root, entries),
                 ResourcePacks = PanOptionsResourcePacks,
                 Saves = PanOptionsSaves,
                 Shaders = PanOptionsShaderPacks,
@@ -134,7 +253,7 @@ namespace PCL
                 Export = BtnExport,
                 CardInlines = new Func<global::System.Windows.Documents.InlineCollection>(() => this.CardOptions.Inlines),
                 ScrollHome = new Action(() => this.PanBack.ScrollToHome()),
-                Checked = new Func<global::PCL.MyCheckBox, global::System.Boolean>(Check => Check.Checked),
+                Checked = check => check.Checked && (check != CheckAdvancedModrinth || (!CheckOptionsPcl.Checked && !CheckAdvancedInclude.Checked)),
                 SetChecked = new Action<global::PCL.MyCheckBox, global::System.Boolean>((Check, Value) => Check.Checked = Value),
                 Inlines = new Func<global::PCL.MyCheckBox, global::System.Windows.Documents.InlineCollection>(Check => Check.Inlines),
                 CreateCheck = new Func<global::PCLCS.ModpackExportOptionData, global::PCL.MyCheckBox>(Data => new global::PCL.MyCheckBox() { Tag = Data }),
@@ -159,7 +278,7 @@ namespace PCL
                 Extra = new Func<global::System.Collections.Generic.List<global::System.String>>(() => this.ExtraFiles),
                 SetExtra = new Action<global::System.Collections.Generic.List<global::System.String>>(Value => this.ExtraFiles = Value),
                 PackPath = new Func<global::System.String>(() => this.ConfigPackPath),
-                SetPackPath = new Action<global::System.String>(Value => this.ConfigPackPath = Value)
+                SetPackPath = value => { ConfigPackPath = value; UpdateExportPreview(); }
             };
         }
 
@@ -221,6 +340,7 @@ namespace PCL
                 BaseFolder = new Func<global::System.String>(() => global::MeloongCore.Paths.Base),
                 CreateLocal = new Func<global::System.String, global::PCL.LocalResourceFile>(FileName => new global::PCL.LocalResourceFile(FileName)),
                 SelectJava = new Func<global::PCL.ModMinecraft.McInstance, global::System.Boolean, global::System.Threading.CancellationToken, global::MeloongCore.ProgressProvider, global::PCLCS.Java>((Instance, Prompt, Token, Progress) => global::PCL.ModJava.SelectOrDownloadJava(Instance, Prompt, Token, Progress)),
+                WriteStringIni = (file, key, value) => ModBase.WriteIni(file, key, value),
                 WriteBoolIni = new Action<global::System.String, global::System.String, global::System.Boolean>((FileName, Key, Value) => global::PCL.ModBase.WriteIni(FileName, Key, Conversions.ToString(Value))),
                 ConfigureIsolation = new Action<global::System.String, global::System.Boolean, global::System.Collections.Generic.List<global::System.String>>((Folder, Enabled, Dirs) => global::PCL.ExportedVersionIsolation.ConfigureExport(Folder, Enabled, Dirs)),
                 ConfigureMode = new Action<global::System.String, global::System.Boolean, global::System.Boolean>((Folder, Include, Enabled) => global::PCL.ModModpackMode.ConfigureExport(Folder, Include, Enabled)),
@@ -237,6 +357,7 @@ namespace PCL
         // 三个原类型 Loader，只把实际 Input/Output/取消/进度面适配到 C#。
         private global::PCL.ModLoader.LoaderCombo<global::System.String> CreateExportLoader(global::PCLCS.ModpackExportRequest<global::PCL.ModMinecraft.McInstance> Request)
         {
+            Request.IconPng = _packIconPng;
             var Copy = new global::PCL.ModLoader.LoaderTask<global::System.Int32, global::System.Collections.Generic.List<global::PCL.LocalResourceFile>>(Request.CopyStepName, Loader => this.Pipeline.Copy(Request, new global::PCLCS.ModpackExportCopyTask<global::PCL.LocalResourceFile>() { Output = new Func<global::System.Collections.Generic.List<global::PCL.LocalResourceFile>>(() => Loader.Output), SetOutput = new Action<global::System.Collections.Generic.List<global::PCL.LocalResourceFile>>(Value => Loader.Output = Value), Progress = new Func<global::System.Double>(() => Loader.Progress), SetProgress = new Action<global::System.Double>(Value => Loader.Progress = Value), Cancellation = new Func<global::System.Threading.CancellationToken>(() => Loader.CreateCancellationToken()), ProgressProvider = new Func<global::System.Double, global::System.Double, global::MeloongCore.ProgressProvider>((Start, Finish) => Loader.CreateSyncProgressProvider(Start, Finish)) }))
             {
                 ProgressWeight = Request.CopyWeight
@@ -374,7 +495,7 @@ namespace PCL
 
         private void CheckAdvancedModrinth_Change(global::System.Object sender, global::System.Boolean user)
         {
-            if (!this.IsMmcExport && this.CanUseOrdinaryExport()) this.Controller.ModrinthChanged();
+            SyncShareChoices();
         }
     }
 }

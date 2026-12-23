@@ -162,6 +162,7 @@ public partial class PageInstanceExport {
         _mmcFileListCancellation = new CancellationTokenSource();
         if (!VerifyMmcExportOwner(updateBaseline: true, out var state)) return;
         TextExportName.HintText = ExportOwner.Name;
+        UpdateExportPreview();
         HintJava.Text = "以 MMC / Prism 格式导出当前环境。现有同名 ZIP 不会被覆盖；文件名版本只用于 ZIP 名称。";
         HintJava.Theme = MyHint.Themes.Blue;
         HintJava.Visibility = Visibility.Visible;
@@ -285,7 +286,7 @@ public partial class PageInstanceExport {
             // the instance. Recheck the same immutable owner before starting the real worker.
             if (!VerifyMmcExportOwner(updateBaseline: false, out state)) return;
             MmcExportUi.Start(new(state.Inspection.Paths.InstanceRoot, output, name, _mmcExportInstanceId,
-                _mmcExportGeneration, _mmcExportPrimarySha256, options));
+                _mmcExportGeneration, _mmcExportPrimarySha256, options) { IconPng = _packIconPng });
         } catch (Exception error) { MmcExportUi.Report(error, "无法开始导出 MMC 整合包"); }
     }
 }

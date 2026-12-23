@@ -200,6 +200,7 @@ internal sealed class GlassHomePage : ContentControl, IDisposable
         Content = rootGrid;
 
         LauncherAgentConfigStore.Changed += OnAgentConfigChanged;
+        Loaded += (_, _) => { if (!_disposed) RefreshAgentAvailability(); };
         _resources.ApplyPalette();
         RefreshAgentAvailability();
     }
@@ -223,9 +224,12 @@ internal sealed class GlassHomePage : ContentControl, IDisposable
         // replace their bindings or retarget the indicator animation.
     }
 
+    // The classic and modern home pages share this view. Keep the user's preference across temporary unlocks.
+    private static bool AgentAvailable => !PCLCS.PackGuard.ModeEnabled() && LauncherAgentConfigStore.Current.Enabled;
+
     internal void RefreshAgentAvailability()
     {
-        bool enabled = LauncherAgentConfigStore.Current.Enabled;
+        bool enabled = AgentAvailable;
         _topBar.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
         if (!enabled && _showingAi)
         {
@@ -240,7 +244,7 @@ internal sealed class GlassHomePage : ContentControl, IDisposable
     internal void SetActiveMode(bool showAi)
     {
         if (_disposed) return;
-        if (showAi && !LauncherAgentConfigStore.Current.Enabled)
+        if (showAi && !AgentAvailable)
         {
             showAi = false;
         }
@@ -297,7 +301,7 @@ internal sealed class GlassHomePage : ContentControl, IDisposable
 
     internal void OpenCrashDiagnosis(string crashReportText)
     {
-        if (_disposed || !LauncherAgentConfigStore.Current.Enabled) return;
+        if (_disposed || !AgentAvailable) return;
         RefreshAgentAvailability();
         SetActiveMode(showAi: true);
         _agentChatView?.StartCrashDiagnosis(crashReportText);

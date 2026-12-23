@@ -34,11 +34,11 @@
                             <Button x:Name="BtnSort" DockPanel.Dock="Right" Margin="8,0,0,0" Style="{DynamicResource GlassPresentationButton}"
                                 ToolTip="切换本地创建时间的正序与倒序。" />
                             <WrapPanel x:Name="PanFilter">
-                                <RadioButton x:Name="BtnFilterAll" Content="{lang:Tr '全部'}" Tag="0" IsChecked="True" Style="{DynamicResource GlassLocalResourceFilter}" />
-                                <RadioButton x:Name="BtnFilterEnabled" Content="{lang:Tr '已启用'}" Tag="1" Style="{DynamicResource GlassLocalResourceFilter}" />
-                                <RadioButton x:Name="BtnFilterDisabled" Content="{lang:Tr '已禁用'}" Tag="2" Style="{DynamicResource GlassLocalResourceFilter}" />
-                                <RadioButton x:Name="BtnFilterCanUpdate" Content="{lang:Tr '可更新'}" Tag="3" Style="{DynamicResource GlassLocalResourceFilter}" />
-                                <RadioButton x:Name="BtnFilterDuplicate" Content="{lang:Tr '重复'}" Tag="4" Style="{DynamicResource GlassLocalResourceFilter}" />
+                                <RadioButton x:Name="BtnFilterAll" Content="{lang:Tr '全部'}" IsChecked="True" Style="{DynamicResource GlassLocalResourceFilter}" />
+                                <RadioButton x:Name="BtnFilterEnabled" Content="{lang:Tr '已启用'}" Style="{DynamicResource GlassLocalResourceFilter}" />
+                                <RadioButton x:Name="BtnFilterDisabled" Content="{lang:Tr '已禁用'}" Style="{DynamicResource GlassLocalResourceFilter}" />
+                                <RadioButton x:Name="BtnFilterCanUpdate" Content="{lang:Tr '可更新'}" Style="{DynamicResource GlassLocalResourceFilter}" />
+                                <RadioButton x:Name="BtnFilterDuplicate" Content="{lang:Tr '重复'}" Style="{DynamicResource GlassLocalResourceFilter}" />
                             </WrapPanel>
                         </DockPanel>
                         <ItemsControl x:Name="PanList" Margin="4,0" />

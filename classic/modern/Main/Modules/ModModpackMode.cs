@@ -96,7 +96,10 @@ namespace PCL
                 Link = View.ItemLink,
                 ItemsPanel = View.PanItem,
                 // The launcher settings entry is 通用 in the grouped sidebar (the shared controller still says 其他).
-                SystemTitle = new Action<global::System.String>(Value => View.ItemSystem.Title = LauncherText.Get(Value == "其他" ? "通用" : Value)),
+                SystemTitle = Value => {
+                    View.ItemSystem.Title = LauncherText.Get(Value == "其他" ? "通用" : Value);
+                    View.RefreshSections();
+                },
                 SystemButtons = new Func<global::System.Collections.Generic.IEnumerable<global::System.Windows.UIElement>>(() => View.ItemSystem.Buttons)
             };
         }
@@ -178,7 +181,7 @@ namespace PCL
         }
         internal static global::PCL.FormMain.PageSubType NormalizeSetupPage(global::PCL.FormMain.PageSubType Page)
         {
-            if (Page is FormMain.PageSubType.SetupUpdate or FormMain.PageSubType.SetupPersonal or FormMain.PageSubType.SetupJava or FormMain.PageSubType.SetupLanguage) return Page;
+            if (Page is FormMain.PageSubType.SetupPersonal or FormMain.PageSubType.SetupJava or FormMain.PageSubType.SetupLanguage) return Page;
             return ((global::PCL.FormMain.PageSubType)(global::PCL.ModModpackMode.Service.NormalizeSetupPage((global::System.Int32)Page)));
         }
         internal static bool BlocksRoute(FormMain.PageType page, int subPage) => Service.BlocksRoute((int)page, subPage);

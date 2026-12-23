@@ -93,7 +93,7 @@ internal sealed class GlassAgentSettingsPage : ContentControl
     private Border? _headerGlyphBadge;
     private readonly Ellipse _statusDot = new() { Width = 8, Height = 8, Margin = new Thickness(0, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _statusText;
-    private readonly SegmentBar _tabs;
+    private readonly GlassSegmentBar _tabs;
     private readonly StackPanel[] _pages;
     private readonly ContentControl _pageHost = new() { Focusable = false, HorizontalContentAlignment = HorizontalAlignment.Stretch };
     private readonly TranslateTransform _pageShift = new();
@@ -124,7 +124,7 @@ internal sealed class GlassAgentSettingsPage : ContentControl
     private readonly GlassSettingRow _modelRow;
 
     // Conversation
-    private readonly SegmentBar _effortBar;
+    private readonly GlassSegmentBar _effortBar;
     private readonly TextBox _contextLimit;
     private readonly CheckBox _personaVisualsSwitch;
     private readonly TextBox _customInstructionsBox;
@@ -198,7 +198,7 @@ internal sealed class GlassAgentSettingsPage : ContentControl
         _statusText = _resources.Note("", 12.5);
         _statusText.TextTrimming = TextTrimming.CharacterEllipsis;
         _statusText.TextWrapping = TextWrapping.NoWrap;
-        _tabs = new SegmentBar(TabLabels, 76, "LivingAgent 设置分类", _classic);
+        _tabs = new GlassSegmentBar(TabLabels, 76, "LivingAgent 设置分类", _classic);
 
         // ---- Model service: Java-style collapsible official picker + local + custom.
         var model = new StackPanel();
@@ -314,7 +314,7 @@ internal sealed class GlassAgentSettingsPage : ContentControl
         // ---- Conversation: how the model answers.
         var conversation = new StackPanel();
         var answer = Group(conversation, LauncherText.Get("回答"));
-        _effortBar = new SegmentBar(ReasoningLabels, 58, "推理强度", _classic);
+        _effortBar = new GlassSegmentBar(ReasoningLabels, 58, "推理强度", _classic);
         GlassSettingRows.Row(answer, LauncherText.Get("推理强度"), LauncherText.Get("回答前思考的深度。越高越慢、用量越多。不确定时选「自动」。"),
             new StackPanel { Children = { _effortBar } }, wide: true);
         _contextLimit = FullWidthTextBox();
@@ -1434,98 +1434,4 @@ internal sealed class GlassAgentSettingsPage : ContentControl
     }
 
     #endregion
-
-    /// <summary>
-    /// A pill of equal-width segments with a sliding thumb, like the home page's 主页 / Living switch. Each segment can
-    /// carry a small marker dot (unsaved edits on a settings tab).
-    /// </summary>
-    private sealed class SegmentBar : Decorator
-    {
-        private static readonly ControlTemplate ClassicTemplate = CreateTemplate(ClassicPageStyle.ControlRadius);
-        private readonly TextBlock[] _captions;
-        private readonly Ellipse[] _markers;
-        private readonly TranslateTransform _shift = new();
-        private readonly SpringMotion _motion;
-        private readonly double _width;
-
-        internal int SelectedIndex { get; private set; } = -1;
-        /// <summary>Raised when the user picks a segment.</summary>
-        internal event Action<int>? Selected;
-
-        internal SegmentBar(IReadOnlyList<string> labels, double width, string name, bool classic)
-        {
-            _width = width;
-            HorizontalAlignment = HorizontalAlignment.Left;
-            AutomationProperties.SetName(this, name);
-            var surface = GlassControls.SegmentTrack(width, labels.Count, _shift, out var grid,
-                classic ? new CornerRadius(ClassicPageStyle.CardRadius) : null,
-                classic ? new CornerRadius(ClassicPageStyle.ControlRadius) : null);
-            _captions = new TextBlock[labels.Count];
-            _markers = new Ellipse[labels.Count];
-            for (int index = 0; index < labels.Count; index++)
-            {
-                int segment = index;
-                _captions[index] = new TextBlock { Text = labels[index], FontSize = 13, VerticalAlignment = VerticalAlignment.Center };
-                _markers[index] = new Ellipse { Width = 5, Height = 5, Margin = new Thickness(5, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
-                    Visibility = Visibility.Collapsed };
-                _markers[index].SetResourceReference(Shape.FillProperty, "GlassPresentationAccent");
-                var content = new StackPanel { Orientation = Orientation.Horizontal, Children = { _captions[index], _markers[index] } };
-                Button button;
-                if (classic)
-                {
-                    button = new Button { Template = ClassicTemplate, Content = content, Height = 28, Cursor = Cursors.Hand };
-                    button.SetResourceReference(FocusVisualStyleProperty, "GlassPresentationFocus");
-                    AutomationProperties.SetName(button, labels[index]);
-                }
-                else button = GlassControls.Segment(content, labels[index]);
-                button.Click += (_, _) =>
-                {
-                    if (segment == SelectedIndex) return;
-                    Select(segment, animate: true);
-                    Selected?.Invoke(segment);
-                };
-                Grid.SetColumn(button, index);
-                grid.Children.Add(button);
-            }
-            Child = surface;
-            _motion = new SpringMotion(this, 0, x => _shift.X = x, MotionTokens.Toggle);
-        }
-
-        internal void Select(int index, bool animate)
-        {
-            if (index == SelectedIndex) return;
-            SelectedIndex = index;
-            for (int segment = 0; segment < _captions.Length; segment++)
-            {
-                bool active = segment == index;
-                _captions[segment].FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
-                _captions[segment].SetResourceReference(TextBlock.ForegroundProperty, active ? "GlassPresentationText" : "GlassPresentationSecondary");
-            }
-            if (animate) _motion.Retarget(index * _width);
-            else _motion.Snap(index * _width);
-        }
-
-        internal void SetMarker(int index, bool visible) =>
-            _markers[index].Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-
-        private static ControlTemplate CreateTemplate(double radius)
-        {
-            var hover = new FrameworkElementFactory(typeof(Border), "Hover");
-            hover.SetValue(Border.CornerRadiusProperty, new CornerRadius(radius));
-            hover.SetValue(Border.BackgroundProperty, Brushes.Transparent);
-            var presenter = new FrameworkElementFactory(typeof(ContentPresenter));
-            presenter.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Center);
-            presenter.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
-            var root = new FrameworkElementFactory(typeof(Grid));
-            root.SetValue(Panel.BackgroundProperty, Brushes.Transparent);
-            root.AppendChild(hover);
-            root.AppendChild(presenter);
-            var template = new ControlTemplate(typeof(Button)) { VisualTree = root };
-            var trigger = new Trigger { Property = IsMouseOverProperty, Value = true };
-            trigger.Setters.Add(new Setter(Border.BackgroundProperty, new DynamicResourceExtension("GlassPresentationHoverBand"), "Hover"));
-            template.Triggers.Add(trigger);
-            template.Seal();
-            return template;
-        }
-    }
 }

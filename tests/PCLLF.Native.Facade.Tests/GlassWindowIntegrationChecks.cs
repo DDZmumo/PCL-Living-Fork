@@ -210,20 +210,19 @@ internal static class GlassWindowIntegrationChecks {
             Native.Check(window.IsLoaded && window.AllowsTransparency && window.Opacity == 1,
                 "Actual glass FormMain lost its alpha-enabled HWND or opaque foreground content.");
             var home = (ContentControl)view.PageContentHost.Content;
-            var counter = Part<Grid>(view, "DownloadThreads");
-            view.SetDownloadThreads(12, 64);
-            window.UpdateLayout();
-            Native.Check(counter.IsVisible && AutomationProperties.GetName(counter) == "下载线程 12 / 64" &&
-                counter.ActualHeight > 0 && counter.TranslatePoint(new Point(0, counter.ActualHeight), view).Y <=
-                Part<Button>(view, "RailToggleButton").TranslatePoint(new Point(), view).Y, "Download thread figure overlaps rail controls.");
-            if (Environment.GetEnvironmentVariable("PCLLF_SELECTION_PREVIEW") is { Length: > 0 } preview) {
-                var rail = Part<FrameworkElement>(view, "NavigationSurface");
-                var image = new RenderTargetBitmap((int)Math.Ceiling(rail.ActualWidth), (int)Math.Ceiling(rail.ActualHeight), 96, 96, PixelFormats.Pbgra32);
-                image.Render(rail);
-                VisualAssetChecks.Save(image, Path.Combine(preview, "download-rail.png"));
+            view.SetPackMode(true);
+            var letters = Part<StackPanel>(view, "RailPackLetters").Children.Cast<UIElement>().ToArray();
+            double[] SampleLetters(double progress) {
+                Native.Call(typeof(GlassLauncherView), "ApplyPackLetters", view, progress);
+                return letters.Select(item => item.Opacity).ToArray();
             }
-            view.SetDownloadThreads(0, 0);
-            Native.Check(!counter.IsVisible, "Idle rail retained download figures.");
+            var letterFrame = SampleLetters(.75);
+            Native.Check(letterFrame.Length > 1 && letterFrame.First() > .99 && letterFrame.Last() < .01 &&
+                SampleLetters(.5).All(x => x == 0) && SampleLetters(.25).SequenceEqual(letterFrame) &&
+                SampleLetters(1).All(x => x > .99) && SampleLetters(0).All(x => x > .99),
+                "Pack mode lettering lost its reversible per-character reveal.");
+            view.SetPackMode(false);
+            CheckThreadPoster(window, view, page => previewPage = (int)page);
             Native.Cache("UiSkipWindowAnimations", true);
             try {
                 var windowView = (PCLLF.Presentation.Windowing.LegacyMainWindowView)Native.Call(typeof(FormMain), "CreateWindowView", window)!;
@@ -266,7 +265,10 @@ internal static class GlassWindowIntegrationChecks {
                 return;
             }
             if (!interactive) {
+                previewDarkText = false;
                 CheckStartupWithRestoredInstance(window, view, animate => { previewMotion = animate; Refresh(window); });
+                previewDarkText = true;
+                Refresh(window);
                 CheckDirectTransitions(window, view, home);
             }
             if (!interactive) {
@@ -606,6 +608,39 @@ internal static class GlassWindowIntegrationChecks {
             Refresh(window);
             Native.Check(view.IsSplashing && view.SplashProgress < 1, "The splash finished before the initial selection was ready.");
 
+            var downloading = new ModLoader.LoaderTask<string, int>("下载游戏资源", _ => { });
+            var installer = new ModLoader.LoaderCombo<string>("整合包安装", [
+                new ModLoader.LoaderTask<string, int>("读取整合包配置", _ => { }) { State = ModBase.LoadState.Finished },
+                downloading,
+                new ModLoader.LoaderTask<string, int>("应用整合包设置", _ => { }),
+                new ModLoader.LoaderTask<string, int>("整理实例文件", _ => { })
+            ]);
+            installer.State = ModBase.LoadState.Loading;
+            downloading.State = ModBase.LoadState.Loading;
+            downloading.Progress = .6;
+            window.StartupPack = new LauncherStartupSelection.Preparation { Installer = installer };
+            Refresh(window);
+            VisualAssetChecks.Pump(() => view.IsSplashLoading, "show the startup installer");
+            VisualAssetChecks.Observe(650);
+            var tasks = Part<ContentControl>(view, "SplashPackTasks");
+            var cancel = Descendants<Button>(tasks).Single(button => Equals(button.Content, "取消"));
+            Native.Check(ReferenceEquals(cancel.Foreground, view.FindResource("GlassTextBrush")) &&
+                ReferenceEquals(cancel.Background, view.FindResource("GlassControlBrush")), "Cancel button lost the splash palette.");
+            var logo = Part<Image>(view, "SplashLogo");
+            Native.Call(typeof(GlassLauncherView), "EnsureSplashCompletes", view);
+            Native.Check(view.IsSplashing && tasks.Content is StartupPackTimeline &&
+                view.SplashStageText == "正在准备整合包" && logo.TranslatePoint(new Point(logo.ActualWidth,0), view).X <
+                tasks.TranslatePoint(default, view).X && Descendants<TextBlock>(tasks).Any(label => label.Text == downloading.Name),
+                "Startup did not keep the installer beside the splash logo.");
+            if (Environment.GetEnvironmentVariable("PCLLF_TASK_PREVIEW") is { Length: > 0 } dir) {
+                var image = new RenderTargetBitmap((int)view.ActualWidth, (int)view.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+                image.Render(view);
+                VisualAssetChecks.Save(image, Path.Combine(dir, "pack-preparation.png"));
+            }
+            window.StartupPack = null;
+            Refresh(window);
+            Native.Check(tasks.Content == null && !tasks.IsVisible, "Startup installer survived the preparation phase.");
+
             clock.Restart(); // Optional preloads have only just begun.
             var fetched = new TaskCompletionSource<Newtonsoft.Json.Linq.JObject>(TaskCreationOptions.RunContinuationsAsynchronously);
             releaseSlot.SetValue(null, fetched.Task);
@@ -619,12 +654,65 @@ internal static class GlassWindowIntegrationChecks {
             Console.WriteLine($"Restored-instance splash completed in {elapsed.Elapsed.TotalSeconds:0.00}s in the WPF fixture.");
         }
         finally {
+            window.StartupPack = null;
             clock.Reset();
             releaseSlot.SetValue(null, previousRelease);
             if (view.IsSplashing) Native.Call(typeof(GlassLauncherView), "FinishSplash", view);
             selectionComplete.SetValue(window, previousSelection);
             list.State = previousListState;
             animate(false);
+        }
+    }
+
+    private static void CheckThreadPoster(FormMain window, GlassLauncherView view, Action<FormMain.PageType> preview)
+    {
+        var counter = Part<Grid>(view, "DownloadThreads");
+        var backdrop = Part<Grid>(view, "BodyBackdropLayer");
+        var poster = Part<Viewbox>(view, "ThreadPoster");
+        var digits = Part<System.Windows.Shapes.Path>(view, "ThreadFigure");
+        var task = new ModLoader.LoaderCombo<string>("下载游戏资源", [
+            new ModLoader.LoaderTask<string, int>("下载文件", _ => { })
+        ]);
+        int previous = ModNet.NetTaskThreadCount;
+        try {
+            ModLoader.LoaderTaskbar.Add(task);
+            ModNet.NetTaskThreadCount = 12;
+            Refresh(window);
+            Native.Check(!counter.IsVisible && digits.Data == null, "A background download leaked into the home page.");
+            preview(FormMain.PageType.TaskManager);
+            window.PageChange(FormMain.PageType.TaskManager);
+            Refresh(window); window.UpdateLayout(); VisualAssetChecks.Drain();
+            Native.Check(view.PageContentHost.Content is GlassTaskManagerPage && counter.IsVisible &&
+                AutomationProperties.GetName(counter) == $"下载线程 12 / {ModNet.NetTaskThreadLimit}" &&
+                counter.Parent == backdrop && !counter.IsHitTestVisible && digits.Data != null,
+                "The live thread counter did not move to the task manager backdrop.");
+            var bounds = poster.TransformToAncestor(backdrop).TransformBounds(new Rect(poster.RenderSize));
+            var mark = Part<StackPanel>(view, "DevelopmentMark");
+            Native.Check(bounds.Width > bounds.Height && bounds.Width <= 213 && bounds.Height <= 101 &&
+                bounds.Left > backdrop.ActualWidth / 2 &&
+                bounds.Top > backdrop.ActualHeight / 2 && bounds.Right <= backdrop.ActualWidth &&
+                bounds.Bottom <= backdrop.ActualHeight && (!mark.IsVisible || bounds.Bottom <= mark.TranslatePoint(default, backdrop).Y),
+                $"Thread poster misplaced or overlapping the development mark: {bounds}.");
+            if (Environment.GetEnvironmentVariable("PCLLF_TASK_PREVIEW") is { Length: > 0 } dir) {
+                Directory.CreateDirectory(dir);
+                var image = new RenderTargetBitmap((int)Math.Ceiling(view.ActualWidth), (int)Math.Ceiling(view.ActualHeight), 96, 96, PixelFormats.Pbgra32);
+                image.Render(view);
+                VisualAssetChecks.Save(image, Path.Combine(dir, "task-threads.png"));
+            }
+            ModNet.NetTaskThreadCount = 0;
+            Refresh(window);
+            Native.Check(!counter.IsVisible && digits.Data == null, "An idle task manager retained the thread figure.");
+            ModNet.NetTaskThreadCount = 1;
+            Refresh(window);
+            Native.Check(counter.IsVisible, "A new download did not reactivate the thread count.");
+            preview(FormMain.PageType.Launch);
+            window.PageBack();
+            Refresh(window); window.UpdateLayout(); VisualAssetChecks.Drain();
+            Native.Check(!counter.IsVisible && digits.Data == null && view.PageContentHost.Content is GlassHomePage,
+                "Leaving the task manager retained a live thread count.");
+        } finally {
+            ModNet.NetTaskThreadCount = previous;
+            ModLoader.LoaderTaskbar.Remove(task);
         }
     }
 

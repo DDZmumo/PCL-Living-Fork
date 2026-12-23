@@ -152,10 +152,10 @@ internal sealed class GlassLocalResourcesPage : ContentControl, IDisposable
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var filters = new WrapPanel();
         view.PanFilter = filters;
-        view.FilterAll = Filter("全部", 0);
-        view.FilterUpdates = Filter("可更新", 1);
-        view.FilterFiles = Filter("文件", 2);
-        view.FilterFolders = Filter("文件夹", 3);
+        view.FilterAll = Filter("全部", 0, ModBase.Logo.IconButtonList);
+        view.FilterUpdates = Filter("可更新", 1, GlassSelectionDock.UpdateIcon);
+        view.FilterFiles = Filter("文件", 2, "F0 M4,2 H14 L20,8 V22 H4 Z M6,4 V20 H18 V10 H12 V4 Z M14,5 V8 H17 Z");
+        view.FilterFolders = Filter("文件夹", 3, ModBase.Logo.IconButtonOpen);
         view.Filters = new[] { view.FilterAll, view.FilterUpdates, view.FilterFiles, view.FilterFolders };
         foreach (var filter in view.Filters) filters.Children.Add(filter.Element);
         header.Children.Add(filters);
@@ -473,9 +473,10 @@ internal sealed class GlassLocalResourcesPage : ContentControl, IDisposable
         return new ResourcePageButton(button, () => button.Content?.ToString() ?? "", value => button.Content = value, logo => GlassSelectionDock.SetIcon(button, logo));
     }
 
-    private ResourcePageFilter Filter(string text, int index)
+    private ResourcePageFilter Filter(string text, int index, string icon)
     {
         var button = new RadioButton { Content = text, Style = _resources.Style("GlassLocalResourceFilter") };
+        GlassPageLayout.ConfigureResourceFilter(button, icon);
         button.Click += (_, _) => _controller.FilterChanged(index);
         return new ResourcePageFilter(button, index, () => button.IsChecked == true, value => button.IsChecked = value,
             value => button.Content = value);

@@ -83,10 +83,11 @@ namespace PCL
             RefreshSections();
         }
 
-        private void RefreshSections()
+        internal void RefreshSections()
         {
             var shown = !ModModpackMode.Enabled && ItemSystem.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
             ItemLanguage.Visibility = ItemSystem.Visibility;
+            ItemUpdate.Visibility = ModModpackMode.Enabled ? Visibility.Collapsed : Visibility.Visible;
             ItemExperiments.Visibility = ItemDownload.Visibility = ItemBackup.Visibility = _resourcesCaption.Visibility = shown;
         }
 

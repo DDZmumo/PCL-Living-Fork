@@ -71,6 +71,10 @@
     <Compile Include="Glass/GlassAccountPanel.cs" />
     <Compile Include="Glass/GlassAccountWorkspace.cs" />
     <Compile Include="Glass/GlassActionMenu.cs" />
+    <Compile Include="../../../modern/Main/Glass/StartupPackTimeline.cs" Link="Glass/StartupPackTimeline.cs" />
+    <Compile Include="../../../modern/Main/Glass/GlassExportGroups.cs" Link="Glass/GlassExportGroups.cs" />
+    <Compile Include="../../../modern/Main/Glass/GlassExportResources.cs" Link="Glass/GlassExportResources.cs" />
+    <Compile Include="../../../modern/Main/Glass/ExportVisuals.cs" Link="Glass/ExportVisuals.cs" />
     <Compile Include="../../../modern/Main/Glass/WindowFigure.cs" Link="Glass/WindowFigure.cs" />
     <Compile Include="../../../modern/Main/Glass/WindowMotion.cs" Link="Glass/WindowMotion.cs" />
     <Compile Include="../../../modern/Main/Glass/DecorationClock.cs" Link="Glass/DecorationClock.cs" />

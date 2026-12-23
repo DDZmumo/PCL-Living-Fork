@@ -158,6 +158,8 @@ internal static class ClassicMaterialChecks {
                         "Classic close left a dialog or modal wait behind.");
                     Console.WriteLine($"PANMSG,{round},{ReferenceEquals(expected, next)},{open:F3},{Stopwatch.GetElapsedTime(started).TotalMilliseconds:F3}");
                 }
+                Native.Check(panel.Visibility == Visibility.Collapsed && !panel.IsVisible,
+                    "An empty drag layer still blocks classic window clicks until the next message tick.");
                 Shell.MyMsgBoxTick();
                 Native.Check(panel.Visibility == Visibility.Collapsed, "Classic scrim survived the queue.");
             }

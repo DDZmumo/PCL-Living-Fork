@@ -63,7 +63,7 @@ internal static class WindowMotionChecks {
         try {
             foreach (var mode in new[] { "normal", "skip", "performance", "reduced", "stalled", "interrupt", "guide", "guide-motion" })
                 retired.Add(Modern(mode));
-            foreach (var mode in new[] { "normal", "slow", "stalled", "interrupt", "cancel" }) {
+            foreach (var mode in new[] { "normal", "pack", "slow", "stalled", "interrupt", "cancel" }) {
                 var recording = new Recording("classic-" + mode);
                 classic::PCL.WindowMotion.Trace = recording.Add;
                 try {
@@ -262,8 +262,34 @@ internal static class WindowMotionChecks {
         var clock = Stopwatch.StartNew();
         var splash = new classic::PCL.ClassicStartupSplash(window, () => (true, mode != "slow" || clock.ElapsedMilliseconds > 3000, window.IsLoaded));
         var token = new WeakReference(splash);
+        if (mode == "pack") {
+            window.PreparingPack = true;
+            window.StartupInstaller = new classic::PCL.ModLoader.LoaderCombo<string>("整合包安装", [
+                new classic::PCL.ModLoader.LoaderTask<string, int>("读取整合包配置", _ => { }) { State = classic::PCL.ModBase.LoadState.Finished },
+                new classic::PCL.ModLoader.LoaderTask<string, int>("下载游戏资源", _ => { }) { State = classic::PCL.ModBase.LoadState.Loading, Progress = .6 },
+                new classic::PCL.ModLoader.LoaderTask<string, int>("应用整合包设置", _ => { }),
+                new classic::PCL.ModLoader.LoaderTask<string, int>("整理实例文件", _ => { })
+            ]) { State = classic::PCL.ModBase.LoadState.Loading };
+        }
         window.Show();
         window.UpdateLayout();
+        if (mode == "pack") {
+            VisualAssetChecks.Observe(Environment.GetEnvironmentVariable("PCLLF_PACK_LONG_WAIT") == "1" ? 15100 : 1100);
+            var timeline = (FrameworkElement)Native.Get(splash, "_timeline")!;
+            var logo = (Image)Native.Get(splash, "_logo")!;
+            Native.Check(timeline.IsVisible && logo.TranslatePoint(new Point(logo.ActualWidth, 0), window).X <
+                timeline.TranslatePoint(default, window).X && recording.Count("start-handoff") == 0,
+                "The classic splash skipped the bundled installer.");
+            if (Environment.GetEnvironmentVariable("PCLLF_TASK_PREVIEW") is { Length: > 0 } folder) {
+                var image = new System.Windows.Media.Imaging.RenderTargetBitmap((int)window.ActualWidth, (int)window.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+                image.Render(window);
+                VisualAssetChecks.Save(image, System.IO.Path.Combine(folder, "classic-preparation.png"));
+            }
+            window.StartupInstaller = null;
+            window.PreparingPack = false;
+            Native.Call(splash.GetType(), "OnDeadline", splash);
+            Native.Check(recording.Count("start-finish") == 0, "An expired startup deadline skipped the pack handoff.");
+        }
         if (mode == "normal" && Environment.GetEnvironmentVariable("PCLLF_TEST_TRANSITIONS_GPU") == "1") {
             classicWpf::PCLLF.Wpf.Glass.UiEffects.SetBackend(window, 1);
             var water = (FrameworkElement)Native.Get(splash, "_waterBack")!;
@@ -279,6 +305,8 @@ internal static class WindowMotionChecks {
         VisualAssetChecks.Pump(() => recording.Count("start-finish") == 1, "classic handoff " + mode, 18000);
         Native.Check(panel.Children.Count == baseline && !((classic::PCL.WindowMotion)Native.Get(splash, "_deadline")!).Armed &&
             (mode is "stalled" or "interrupt" || recording.Count("start-handoff") == 1), "Classic splash retained a layer or missed a transition.");
+        if (mode == "pack") Native.Check(recording.Count("bubbles") > 1 && recording.Count("start-timeout") == 0,
+            "The pack splash closed without animating into the main window.");
         if (mode == "normal") {
             Classic.PrepareSwitchEnter(window);
             var enter = Classic.PlaySwitch(window, true);
