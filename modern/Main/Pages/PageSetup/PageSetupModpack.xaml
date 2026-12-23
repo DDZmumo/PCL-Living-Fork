@@ -14,7 +14,7 @@
                         <glass:GlassValidatedTextBox.ValidateRules><local:ValidateNullable /><local:ValidateFolderPath UseMinecraftCharCheck="False" /></glass:GlassValidatedTextBox.ValidateRules>
                     </glass:GlassValidatedTextBox>
                 </local:GlassSettingItem>
-                <local:GlassSettingItem Title="{lang:Tr '整合包模式'}" Description="作者的限制适用于此启动器中的所有实例。">
+                <local:GlassSettingItem Title="{lang:Tr '整合包模式'}" Description="{lang:Tr '作者的限制适用于此启动器中的所有实例。'}">
                     <CheckBox Style="{DynamicResource GlassPresentationSwitch}" x:Name="CheckModpackMode" />
                 </local:GlassSettingItem>
             </local:GlassSettingGroup>
