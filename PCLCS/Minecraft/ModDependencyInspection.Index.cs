@@ -353,6 +353,9 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
             return InspectCore(Root, Context, Token, false, IndexPath(Root, Context), true, out _);
         }
 
+        internal static TReport InspectForUpdate(string root, TContext context, CancellationToken token) =>
+            InspectCore(root, context, token, false, IndexPath(root, context), true, out _, verifyChanges: true);
+
         private static void Commit(string fileName, Document value, CancellationToken token, bool forImpact, string observedStamp)
         {
             if (!forImpact) { Save(fileName, value, token); return; }
@@ -367,7 +370,7 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
             ImpactMemory[fileName] = new MemoryEntry { Json = json, DiskStamp = observedStamp };
         }
 
-        private static TReport InspectCore(string Root, TContext Context, CancellationToken Token, bool Force, string FileName, bool ForImpact, out Document snapshot)
+        private static TReport InspectCore(string Root, TContext Context, CancellationToken Token, bool Force, string FileName, bool ForImpact, out Document snapshot, bool verifyChanges = false)
         {
             snapshot = null;
             string overridesFingerprint = FabricOverridesFingerprint(Context);
@@ -391,7 +394,17 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
                         Saved = JsonConvert.DeserializeObject<Document>(Cached.Json, JsonOptions);
                     else Saved = ReadDocument(FileName);
                 }
-                if (Index.Valid(Saved, Root, Index.ParseScope(Context), Before))
+                if (verifyChanges) {
+                    foreach (var stamp in Before.Stamps.Values) {
+                        Token.ThrowIfCancellationRequested();
+                        stamp.VerifyChange = true;
+                        stamp.Change = ModArchiveChangeStamp.Read(stamp.Path);
+                    }
+                }
+                if (Index.Valid(Saved, Root, Index.ParseScope(Context), Before) &&
+                    (!verifyChanges || Saved.Archives?.Count == Before.Stamps.Count &&
+                        Saved.Archives.All(archive => archive?.File?.Path is { } path &&
+                            Before.Stamps.TryGetValue(path, out var stamp) && stamp.SameContent(archive.File))))
                 {
                     var Result = Saved.Tree;
                     Result.IndexHit = true;

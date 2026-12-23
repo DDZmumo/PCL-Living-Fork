@@ -52,6 +52,15 @@ internal static partial class ModDependencyInspectorPipelineTests {
         Equal("modern_bundle", problem.Owner.Id);
         True(problem.RelatedMods.All(mod => mod.Id != "legacy"), "An unrelated existing error must not own the new selection conflict.");
 
+        string peer = Path.Combine(installed, "legacy.jar");
+        var peerInfo = new FileInfo(peer);
+        DateTime modified = peerInfo.LastWriteTimeUtc;
+        File.WriteAllBytes(peer, new byte[peerInfo.Length]);
+        File.SetLastWriteTimeUtc(peer, modified);
+        Inspector.InspectReplacementSet(installed, context, changes, CancellationToken.None, out _, out var changed);
+        True(changed.MetadataIncomplete && changed.IndexArchivesRead == 1 && changed.IndexArchivesReused == 1 &&
+            !changed.Mods.Any(mod => mod.Id == "legacy"), "Same-size replacement with restored mtime reused stale peer declarations.");
+
         string MakeBundle(string folder, bool requireMissingChildren) {
             const string first = "META-INF/jars/shared-one.jar";
             const string second = "META-INF/jars/shared-two.jar";

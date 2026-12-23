@@ -47,6 +47,11 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
             RememberLoaderWarnings(modsFolder, result);
             return result;
         }
+        public static TReport InspectForUpdate(string modsFolder, TContext context, CancellationToken token) {
+            var report = Index.InspectForUpdate(modsFolder, context, token);
+            RememberLoaderWarnings(modsFolder, report);
+            return report;
+        }
         /// <summary>Read one archive with the shared loader parser, without folder scans, disk indexes or legacy caches.</summary>
         public static TReport ReadSingleArchive(string fileName, TContext context, CancellationToken token = default)
         {

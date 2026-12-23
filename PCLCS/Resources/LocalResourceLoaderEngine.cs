@@ -86,9 +86,11 @@ public sealed partial class LocalResourceLoaderEngine<TLocal, TProject, TVersion
             LocalResourceCompatibilityContext? compatibility = host.ReadCompatibility();
             if (compatibility is not null && PathUtils.IsSame(task.Input(), compatibility.Folder)) {
                 try {
-                    if (compatibility.ReadIds is null) compatibility.Inspect(task.Input(), task.CreateCancellationToken());
+                    var token = task.CreateCancellationToken();
+                    var identities = compatibility.ReadIdsWithUpdate?.Invoke(task.Input(), token, afterUpdate)
+                        ?? compatibility.ReadIds?.Invoke(task.Input(), token);
+                    if (identities is null) compatibility.Inspect(task.Input(), token);
                     else {
-                        var identities = compatibility.ReadIds(task.Input(), task.CreateCancellationToken(), afterUpdate);
                         foreach (var mod in mods)
                             if (identities.TryGetValue(mod.StorageKey,out var ids)) mod.DeclaredModIds = ids;
                     }

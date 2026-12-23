@@ -409,30 +409,13 @@ public sealed class PackDependencyOrigin {
                 if ((file.Attributes & FileAttributes.ReparsePoint) != 0) throw new IOException("拒绝链接路径");
                 // ChangeTime also changes when a writer restores the original file timestamp.
                 // If the filesystem cannot supply it, retain the original full digest check.
-                string stamp = ChangeStamp(file) ?? Hash(file.FullName, "sha1", token)
+                string stamp = ModArchiveChangeStamp.Read(file.FullName) is { } change
+                    ? $"{file.Length}:{file.CreationTimeUtc.Ticks}:{file.LastWriteTimeUtc.Ticks}:{change}"
+                    : Hash(file.FullName, "sha1", token)
                     ?? throw new IOException("无法核对模组：" + file.Name);
                 stamps.Add("local:" + file.FullName + ":" + stamp);
             }
         }
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct FileBasicInfo {
-        public long Creation, Access, Write, Change;
-        public uint Attributes;
-    }
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetFileInformationByHandleEx(Microsoft.Win32.SafeHandles.SafeFileHandle file,
-        int infoClass, out FileBasicInfo info, uint size);
-
-    private static string? ChangeStamp(FileInfo file) {
-        if (!OperatingSystem.IsWindows()) return null;
-        using var handle = File.OpenHandle(file.FullName, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-        if (!GetFileInformationByHandleEx(handle, 0, out var info, (uint)Marshal.SizeOf<FileBasicInfo>()) || info.Change <= 0)
-            return null;
-        return $"{file.Length}:{info.Creation}:{info.Write}:{info.Change}";
     }
 
     private string? Hash(string path, string algorithm, CancellationToken token) {
@@ -498,5 +481,33 @@ public sealed class PackDependencyOrigin {
         public string? Identity, FileIdentity, LocalRelative, LocalOwnership;
         public bool Optional;
         public JObject Record = null!;
+    }
+}
+
+// Metadata access only. Never request read access to the contents of an unchanged archive.
+internal static class ModArchiveChangeStamp {
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FileBasicInfo {
+        public long Creation, Access, Write, Change;
+        public uint Attributes;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    private static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFileW(string path, uint access, FileShare share,
+        IntPtr security, FileMode disposition, uint flags, IntPtr template);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetFileInformationByHandleEx(Microsoft.Win32.SafeHandles.SafeFileHandle file,
+        int infoClass, out FileBasicInfo info, uint size);
+
+    internal static long? Read(string path) {
+        if (!OperatingSystem.IsWindows()) return null;
+        const uint readAttributes = 0x80, openReparsePoint = 0x00200000;
+        using var handle = CreateFileW(path, readAttributes, FileShare.ReadWrite | FileShare.Delete,
+            IntPtr.Zero, FileMode.Open, openReparsePoint, IntPtr.Zero);
+        if (handle.IsInvalid || !GetFileInformationByHandleEx(handle, 0, out var info, (uint)Marshal.SizeOf<FileBasicInfo>()) ||
+            info.Change <= 0 || (info.Attributes & (uint)FileAttributes.ReparsePoint) != 0) return null;
+        return info.Change;
     }
 }

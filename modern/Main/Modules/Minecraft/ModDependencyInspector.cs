@@ -176,10 +176,13 @@ namespace PCL
             return InspectionCore.Inspect(ModsFolder, Context, Token);
         }
 
+        internal static InspectionReport InspectForUpdate(string modsFolder, InspectionContext context, CancellationToken token) =>
+            InspectionCore.InspectForUpdate(modsFolder, context, token);
+
         internal static IReadOnlyList<ModUpdateDependencyFinding> FindNewUpdateProblems(string modsFolder, InspectionContext context,
             IReadOnlyDictionary<string, string> replacements, CancellationToken token)
         {
-            var before = InspectForImpact(modsFolder, context, token);
+            var before = InspectForUpdate(modsFolder, context, token);
             var replaced = replacements.Keys.Select(FilePathKey).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var originalByStagedPath = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var after = new InspectionReport {
