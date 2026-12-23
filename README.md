@@ -1,3 +1,17 @@
+> [!WARNING]
+>
+> <table>
+> <tr>
+> <td valign="middle"><img src="docs/assets/finals-week.gif" alt="双手托脸、眼含泪光的小表情" width="96" height="96"></td>
+> <td valign="middle">
+> <strong>📚 主维护者的期末周通知</strong><br>
+> 我已经进入期末考试周啦！1.8.2 发布后，PCL-LF 的开发可能会暂缓约一个月。谢谢大家的理解，考完试见！<br>
+> 可惜了，没能在本月之内赶出 PCL-LF 2.0，我还是去新宿打一架吧。<br>
+> —— 2026年12月23日
+> </td>
+> </tr>
+> </table>
+
 <div align="center">
 
 <a href="https://github.com/DDZmumo/PCL-Living-Fork/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/pcllf-preview-dark.svg"><img src="modern/Main/Images/Branding/PCLLF.svg" alt="PCL Living Fork 正式版图标" width="90" height="90"></picture></a>
