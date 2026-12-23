@@ -100,8 +100,6 @@ namespace PCL
                 {
                     Logger.Warn(ex, "检查 .NET 运行时版本失败");
                 }
-                LauncherText.Initialize(Settings.Get<string>(LauncherText.Setting));
-                StartupFontWarmup.Run();
                 // 检查参数调用
                 if (e.Args.Length > 0)
                 {
@@ -138,6 +136,9 @@ namespace PCL
                         }
                     }
                 }
+                // Reading UiLanguage can migrate LF account keys. Utility processes must exit before this read.
+                LauncherText.Initialize(Settings.Get<string>(LauncherText.Setting));
+                StartupFontWarmup.Run();
                 // 初始化文件结构
                 try
                 {
