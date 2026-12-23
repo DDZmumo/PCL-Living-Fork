@@ -80,7 +80,8 @@ internal static partial class ModpackModeChecks {
                 Replace(Host, "Message", new Func<ModpackMessage,int>(_ => Forbidden<int>("unexpected mode confirmation")));
                 Replace(Host, "RunInNewThread", new Action<Action,string>((_,_) => Forbidden<int>("unexpected mode scope worker")));
                 SaveField(service, "CompactSettings"); Native.Set(service, "CompactSettings", null);
-                foreach (string name in new[] { "FrmMain", "FrmSetupLeft", "FrmLaunchLeft", "FrmInstanceLeft", "FrmInstanceOverall", "FrmInstanceMod", "FrmInstanceModDisabled", "FrmInstanceSetup", "FrmSetupLaunch", "FrmSetupSystem", "FrmSelectLeft", "FrmSelectRight", "FrmInstanceExport", "FrmDownloadModify" }) Global(name, null);
+                // Modern pages without a ModMain field are owned by the Glass workspace.
+                foreach (string name in new[] { "FrmMain", "FrmInstanceOverall", "FrmInstanceMod", "FrmInstanceModDisabled", "FrmSetupSystem", "FrmInstanceExport", "FrmDownloadModify" }) Global(name, null);
                 SaveStatic(typeof(LauncherInstanceContext), "Instance"); LauncherInstanceContext.Instance = null!;
                 SaveStatic(typeof(ModMinecraft), "McFolderList");
                 SaveStatic(typeof(ModMinecraft), "_McInstanceSelected"); Native.State(typeof(ModMinecraft), "_McInstanceSelected").SetValue(null, null);

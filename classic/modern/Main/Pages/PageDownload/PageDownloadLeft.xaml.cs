@@ -408,6 +408,7 @@ namespace PCL
                 if (FavoriteReady) { PageID = (FormMain.PageSubType)Convert.ToInt32(sender.Tag); FavoritePage.ChooseCategory(FavoriteCategory((int)PageID)); }
                 return;
             }
+            if (ModModpackMode.BlocksRoute(FormMain.PageType.Download, Convert.ToInt32(sender.Tag))) return;
             Service.Check(sender);
         }
 
@@ -420,6 +421,15 @@ namespace PCL
         public object PageGet(PCL.FormMain.PageSubType ID = (PCL.FormMain.PageSubType)(-1))
         {
             if (FavoritePage is not null) { if ((int)ID >= 0) PageChange(FavoriteRoute(ID)); return FavoritePage; }
+            var policy = ModModpackMode.Policy;
+            foreach (int code in new[] { 0, 2, 3, 4, 5, 6, 7 })
+                NativeItem(code).Visibility = policy?.AllowsDownload(code) == false ? Visibility.Collapsed : Visibility.Visible;
+            if (policy is not null && !policy.AllowsDownload((int)ID < 0 ? (int)PageID : (int)ID)) {
+                int first = policy.FirstDownloadRoute();
+                if (first < 0) return null;
+                ID = (FormMain.PageSubType)first;
+                NativeItem(first).Checked = true;
+            }
             return Service.Get(ID);
         }
 
@@ -432,7 +442,7 @@ namespace PCL
                 FavoritePage.ChooseCategory(FavoriteCategory((int)ID));
                 return;
             }
-            Service.Change(ID);
+            if (!ModModpackMode.BlocksRoute(FormMain.PageType.Download, (int)ID)) Service.Change(ID);
         }
 
         private static void PageChangeRun(PCL.MyPageRight Target)

@@ -13,6 +13,7 @@ namespace PCL
                 {
                     Download = BtnDownload,
                     Version = BtnVersion,
+                    Hint = LabModHint,
                     Modpack = new Func<bool>(() => ModModpackMode.Enabled),
                     DownloadHidden = new Func<bool>(() => Settings.Get<bool>("UiHiddenPageDownload")),
                     HiddenForceShow = new Func<bool>(() => LauncherAppearanceSettings.HiddenForceShow),

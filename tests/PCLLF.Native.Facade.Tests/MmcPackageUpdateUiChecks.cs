@@ -24,6 +24,8 @@ internal static class MmcPackageUpdateUiChecks {
         "actual Main unstarted cancellation creates no producer or candidate and fences late Start");
     internal static void RunCancellationPreview(FixtureEnvironment environment) => Execute(environment, scope => scope.CancellationPreview(),
         "actual Main preview cancellation discards its owned candidate after drain and preserves a foreign neighbor");
+    internal static void RunPolicyChange(FixtureEnvironment environment) => Execute(environment, scope => scope.PolicyChange(),
+        "restoring restrictions during publication rolls back the pending transaction");
     internal static void RunCancellationBeforeDecision(FixtureEnvironment environment) => Execute(environment, scope => scope.CancellationAtDecision(false),
         "actual Main predecision cancellation preserves the primary and drains its owned candidate");
     internal static void RunCancellationAfterDecision(FixtureEnvironment environment) => Execute(environment, scope => scope.CancellationAtDecision(true),
@@ -144,6 +146,33 @@ internal static class MmcPackageUpdateUiChecks {
             string? owned = null; choose = preview => { owned = preview.WorkingRoot; return null; }; Start(canceled, zip); Wait(ModBase.LoadState.Canceled);
             Native.Check(owned is not null && !Directory.Exists(owned) && discarded.Single().Status == MmcInstanceBackendStatus.Succeeded && File.ReadAllText(neighbor) == "unknown residual" && canceled.Primary.PrimarySha256 == before,
                 "Preview cancellation failed to discard only its own candidate after drain.");
+        }
+        internal void PolicyChange() {
+            var data = New("restore-restrictions");
+            var before = data.Primary;
+            var previous = PCLCS.PackGuard.ReadPolicy;
+            bool tightened = false, committed = false;
+            checkpoint = phase => {
+                if (phase == PCLCS.MmcTransactionCheckpoint.CommitDecided) committed = true;
+                if (phase != PCLCS.MmcTransactionCheckpoint.BeforeDecision) return;
+                tightened = true;
+                PCLCS.PackGuard.ReadPolicy = () => new PCLCS.ModpackPolicy();
+            };
+            try {
+                Start(data, data.Pack("B"));
+                Wait(ModBase.LoadState.Failed);
+                Native.Check(tightened && !committed && published.Count == 0 && data.Primary.PrimarySha256 == before.PrimarySha256 &&
+                    data.Primary.Definition!.Generation == before.Definition!.Generation, "Restriction change crossed the durable decision");
+            } finally { PCLCS.PackGuard.ReadPolicy = previous; }
+            var previousEnabled = PackGuard.ModeEnabled;
+            try {
+                PackGuard.ReadPolicy = () => null;
+                PackGuard.ModeEnabled = () => true;
+                var refusal = selected!.CreatePolicyCheck(false, hadPolicy: true);
+                Native.Check(refusal() is not null, "An update lost its starting policy before preview");
+                PackGuard.ModeEnabled = () => false;
+                Native.Check(refusal() is null, "An explicit unlock was treated as a missing policy");
+            } finally { PackGuard.ReadPolicy = previous; PackGuard.ModeEnabled = previousEnabled; }
         }
         internal void CancellationAtDecision(bool decided) {
             var data = New(decided ? "after-decision" : "before-decision"); string before = data.Primary.PrimarySha256!;

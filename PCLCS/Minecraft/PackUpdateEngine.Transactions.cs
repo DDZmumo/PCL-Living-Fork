@@ -97,7 +97,7 @@ public sealed partial class PackUpdateEngine<TFile, TPackage, TChange, TPlan, TN
 
     // The complete original transaction boundary: persist backups/log before writing,
     // keep the current before/after guards and reverse rollback under the caller's real workload lock.
-    public string Commit(TPlan plan, string versionFolder, CancellationToken token, Dictionary<string, string>? extraFiles = null, Action<int>? beforeApply = null, Action<double>? progress = null) {
+    public string Commit(TPlan plan, string versionFolder, CancellationToken token, Dictionary<string, string>? extraFiles = null, Action<int>? beforeApply = null, Action<double>? progress = null, Action? validatePolicy = null) {
         MmcInstanceCapabilities.RequireLegacy(versionFolder, "旧整合包更新");
         token.ThrowIfCancellationRequested();
         using var gameLock = AcquireGameLock(plan.Root!);
@@ -112,14 +112,14 @@ public sealed partial class PackUpdateEngine<TFile, TPackage, TChange, TPlan, TN
         File.WriteAllBytes(statePayload, SerializeManifest(nextManifest));
         string statePath = Target(versionFolder, ManifestName);
         operations.Add(Tuple.Create(statePath, (string?)statePayload, Digest(statePath)));
-        return ApplyUnderLock(plan.Root!, versionFolder, operations, token, progress, beforeApply, box);
+        return ApplyUnderLock(plan.Root!, versionFolder, operations, token, progress, beforeApply, box, validatePolicy);
     }
     public string ApplyTransaction(string gameRoot, string versionFolder, List<Tuple<string, string?, string?>> operations, CancellationToken token, Action<int>? beforeApply = null, string? box = null) =>
         ApplyTransactionWithProgress(gameRoot, versionFolder, operations, token, null, beforeApply, box);
 
-    public string ApplyTransactionWithProgress(string gameRoot, string versionFolder, List<Tuple<string, string?, string?>> operations, CancellationToken token, Action<double>? progress, Action<int>? beforeApply = null, string? box = null) {
+    public string ApplyTransactionWithProgress(string gameRoot, string versionFolder, List<Tuple<string, string?, string?>> operations, CancellationToken token, Action<double>? progress, Action<int>? beforeApply = null, string? box = null, Action? validatePolicy = null) {
         using var gameLock = AcquireGameLock(gameRoot);
-        return ApplyUnderLock(gameRoot, versionFolder, operations, token, progress, beforeApply, box);
+        return ApplyUnderLock(gameRoot, versionFolder, operations, token, progress, beforeApply, box, validatePolicy);
     }
 
     // Ownership lasts as long as the named kernel object exists. A nested recovery
@@ -135,7 +135,7 @@ public sealed partial class PackUpdateEngine<TFile, TPackage, TChange, TPlan, TN
         throw new IOException("另一个更新或恢复任务正在占用此游戏目录，请稍后重试。");
     }
 
-    private string ApplyUnderLock(string gameRoot, string versionFolder, List<Tuple<string, string?, string?>> operations, CancellationToken token, Action<double>? progress, Action<int>? beforeApply, string? box) {
+    private string ApplyUnderLock(string gameRoot, string versionFolder, List<Tuple<string, string?, string?>> operations, CancellationToken token, Action<double>? progress, Action<int>? beforeApply, string? box, Action? validatePolicy = null) {
         MmcInstanceCapabilities.RequireLegacy(versionFolder, "旧环境文件事务");
         MmcInstanceCapabilities.RequireLegacyContainingInstance(gameRoot, "旧环境文件事务");
         foreach (var operation in operations) MmcInstanceCapabilities.RequireLegacyContainingInstance(operation.Item1, "旧环境文件事务");
@@ -188,6 +188,7 @@ public sealed partial class PackUpdateEngine<TFile, TPackage, TChange, TPlan, TN
                 string? restoreDisplaced = OptionalString(entry["restoreDisplaced"]);
                 Action<double>? fileProgress = FileTaskProgress.Slice(progress, 0.45 + 0.54 * index / count, 0.45 + 0.54 * checked(index + 1) / count);
                 if (!Same(FileTaskProgress.Digest(op.Item1, token, FileTaskProgress.Slice(fileProgress, 0, 0.5)), op.Item3)) throw new IOException("提交期间文件发生变化，已停止更新。");
+                validatePolicy?.Invoke();
                 bool destinationMutated = false;
                 bool handledMutation = false;
                 try {
@@ -220,8 +221,17 @@ public sealed partial class PackUpdateEngine<TFile, TPackage, TChange, TPlan, TN
                 fileProgress?.Invoke(1);
             }
             token.ThrowIfCancellationRequested();
-            log["complete"] = true;
-            host.AtomicWrite(box, Encoding.UTF8.GetBytes(log.ToString()));
+            // Serialize completion with re-enabling pack mode. A late refusal is still
+            // inside the rollback scope, including a change during the final file swap.
+            void Complete() {
+                validatePolicy?.Invoke();
+                log["complete"] = true;
+                host.AtomicWrite(box, Encoding.UTF8.GetBytes(log.ToString()));
+                // An external replacement of the policy file need not take the session lock.
+                validatePolicy?.Invoke();
+            }
+            if (validatePolicy is null) Complete();
+            else lock (PackGuard.Session) Complete();
             progress?.Invoke(1);
         } catch (Exception failure) {
             List<string> rollbackErrors = new(unrecoveredConflicts);

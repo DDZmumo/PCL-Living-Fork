@@ -18,7 +18,9 @@ public sealed partial class LegacyMainWindowController<TStack, TInstance, TAnima
         if (!host.LegacyLink) {
             if (stack.PageCode == (int)LegacyMainPage.Setup && subType == 1) subType = 0;
         }
-        if (host.PackBlocksPage(stack.PageCode)) { Hint("整合包模式已隐藏此功能，可在 设置 → 启动器 中关闭整合包模式。"); return; }
+        if (stack.PageCode == (int)LegacyMainPage.Download && PackGuard.ReadPolicy() is { } policy)
+            subType = policy.ResolveDownloadRoute(subType);
+        if (host.PackBlocksRoute(stack.PageCode, subType)) { Hint("整合包模式已隐藏此功能，可在 设置 → 启动器 中关闭整合包模式。"); return; }
         if (stack.PageCode == (int)LegacyMainPage.Setup) subType = host.NormalizeSetupPage(subType);
         if (stack.PageCode == (int)LegacyMainPage.InstanceSetup) subType = host.NormalizeInstancePage(subType);
         if (stack.PageCode == (int)LegacyMainPage.Other) subType = LegacyAuxiliaryNavigationHost.NormalizeOther(subType);
@@ -44,7 +46,9 @@ public sealed partial class LegacyMainWindowController<TStack, TInstance, TAnima
     }
     public void PageBack() { if (PageStack.Any()) PageChangeActual(PageStack[0]); else PageChange(Stack((int)LegacyMainPage.Launch)); }
     public void PageChangeActual(TStack stack, int subType = -1) {
-        if (host.PackBlocksPage(stack.PageCode)) return;
+        if (stack.PageCode == (int)LegacyMainPage.Download && PackGuard.ReadPolicy() is { } policy)
+            subType = policy.ResolveDownloadRoute(subType);
+        if (host.PackBlocksRoute(stack.PageCode, subType)) return;
         if (stack.PageCode == (int)LegacyMainPage.Setup && subType >= 0) subType = host.NormalizeSetupPage(subType);
         LegacyMainLeftPage? instanceLeft = null;
         if (stack.PageCode == (int)LegacyMainPage.InstanceSetup) {

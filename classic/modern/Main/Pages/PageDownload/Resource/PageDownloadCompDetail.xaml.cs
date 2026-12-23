@@ -157,6 +157,7 @@ namespace PCL
                 TranslateSetting = new Func<global::System.Int32>(() => global::PCL.Settings.Get<int>("ToolDownloadTranslateV2")),
                 NameValidator = global::PCL.PageDownloadResourceDetail.CreateNameValidator,
                 NetFile = new Func<global::PCL.ResourceVersion, global::System.String, global::PCLCS.ResourceDownloadReason, global::System.String, global::PCLCS.ModLoaders, global::PCL.ModNet.NetFile>((Version, Target, Reason, GameVersion, Loaders) => Version.ToNetFile(Target, (global::PCL.ResourceVersion.DownloadReason)(((global::System.Int32)Reason)), GameVersion, Loaders)),
+                ConfirmModAction = action => ModModpackMode.ConfirmModAction(action),
                 InstallMod = ModDownloadInstaller.Start,
                 ConfirmCompatibility = text => ModMain.MyMsgBox(text, "资源版本兼容性", "继续下载", "取消", IsWarn: true) == 1,
                 RequestTempFolder = () => ModMain.RequestTaskTempFolder(),
@@ -429,6 +430,7 @@ namespace PCL
                 global::PCL.ModLoader.LoaderTaskbarAdd((global::PCL.ModLoader.LoaderCombo<TInput>)Loader);
             }
 
+            public void Cancel(global::PCL.ModLoader.LoaderBase loader) => loader.Cancel();
             public void OnStateChanged(global::PCL.ModLoader.LoaderBase Loader, global::System.Action<global::PCL.ModLoader.LoaderBase> Changed)
             {
                 Loader.OnStateChanged = Changed;

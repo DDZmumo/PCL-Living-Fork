@@ -638,10 +638,13 @@ public sealed partial class WorldBackupEngine<TInstance> where TInstance : class
                 Directory.Move(stage, world);
                 installed = true;
                 beforeCommit?.Invoke(2);
-                token.ThrowIfCancellationRequested();
-                journal["complete"] = true;
-                WriteJson(journalFile, journal);
-                completed = true;
+                lock (PackGuard.Session) {
+                    PackGuard.ThrowIfLocked(PackFeature.Maps);
+                    token.ThrowIfCancellationRequested();
+                    journal["complete"] = true;
+                    WriteJson(journalFile, journal);
+                    completed = true;
+                }
                 progress?.Invoke(0.98);
             } catch (Exception ex) {
                 Exception? preservedWriteError = null;
@@ -710,6 +713,7 @@ public sealed partial class WorldBackupEngine<TInstance> where TInstance : class
                 if (selected.Contains(journal["point"]?.ToString()!) || selected.Contains(journal["undo"]?.ToString()!))
                     throw new IOException("选中的备份仍被存档恢复事务使用，请先完成恢复后再删除。");
             }
+            PackGuard.ThrowIfLocked(PackFeature.Maps);
             PermanentResourceDeletion.Delete(root, selected.Select(id => PointFolder(gameFolder, id)), token);
             NotifyChanged();
             return root;

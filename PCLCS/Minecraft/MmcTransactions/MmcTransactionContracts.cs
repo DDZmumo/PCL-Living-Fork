@@ -10,6 +10,7 @@ namespace PCLCS;
 public sealed record MmcFileMutation(string RelativePath, string? ExpectedOldSha256, byte[]? NewContent, string? ExpectedNewSha256,
     string? NewSourceRelativePath = null);
 public sealed record MmcFileTransactionRequest(Guid InstanceId, long ExpectedGeneration, long NewGeneration, IReadOnlyList<MmcFileMutation> Mutations) {
+    internal Action? ValidateCommit { get; init; }
     internal Action<MmcTransactionProducedFile>? ProducedRecoveryFile { get; init; }
 }
 internal sealed record MmcTransactionProducedFile(Guid TransactionId, Guid InstanceId, string CanonicalRoot,

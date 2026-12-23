@@ -604,7 +604,11 @@ public sealed partial class GlassPresentationSession
             if (managed) tags.Add(_owner.JavaTag("启动器安装", TagTone.Accent));
 
             var actions = new List<Button> { _owner.JavaIconAction(ModBase.Logo.IconButtonOpen, "打开 Java 所在文件夹", () => ModBase.OpenExplorer(java.Folder)) };
-            if (managed) actions.Add(_owner.JavaIconAction(ModBase.Logo.IconButtonDelete, "卸载此 Java", () => JavaRuntimeDownloads.StartUninstall(java)));
+            if (managed) {
+                var uninstall = _owner.JavaIconAction(ModBase.Logo.IconButtonDelete, "卸载此 Java", () => JavaRuntimeDownloads.StartUninstall(java));
+                uninstall.IsEnabled = JavaRuntimeDownloads.CanManage;
+                actions.Add(uninstall);
+            }
             FrameworkElement row = _owner.JavaRow(VendorOf(java.Distribution), java.RuntimeVersion ?? java.Version?.ToString() ?? "版本待检测", tags, java.Folder.TrimEnd('\\'), actions);
             row.ToolTip = Is32Bit(java.Architecture)
                 ? java.JavaExePath + $"\n32 位 Java 的启动堆内存上限为 {Java.X86MaxHeapMiB} MiB，适用于支持 x86 的游戏版本。"
@@ -927,6 +931,7 @@ public sealed partial class GlassPresentationSession
                 if (ReferenceEquals(source.Parent, _page.PanJavaDownloadResults) && _page.PanJavaDownload.Visibility == Visibility.Visible)
                     JavaRuntimeDownloads.StartInstall(package);
             }, accent: true);
+            install.IsEnabled = JavaRuntimeDownloads.CanManage;
             install.Margin = new Thickness(8, 0, 0, 0);
             AutomationProperties.SetName(install, $"下载 {vendor.Name} Java {package.Version}");
             FrameworkElement row = _owner.JavaRow(vendor, "Java " + package.Version, tags, package.FileName, new[] { install });

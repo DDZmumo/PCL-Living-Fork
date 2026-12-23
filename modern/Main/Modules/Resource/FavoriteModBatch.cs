@@ -179,6 +179,9 @@ internal static class FavoriteModBatch {
 
     /// <summary>Start downloading a confirmed preview. Rechecks that the instance still matches what was shown.</summary>
     internal static void Start(FavoriteBatchPreview preview, Action? installed = null) {
+        var resource = PCLCS.ModpackPolicy.Resource(preview.Type);
+        if (resource is { } feature && ModModpackMode.Locked(feature))
+            throw new InvalidOperationException(PCLCS.PackGuard.Reason(feature));
         if (!preview.CanStart) throw new InvalidOperationException("没有可下载的项目。");
         Instance target = preview.Target;
         string kind = KindName(preview.Type);
@@ -201,18 +204,24 @@ internal static class FavoriteModBatch {
         if (preview.Type == ResourceTypes.Map)
             tasks.Add(new ModLoader.LoaderTask<int, int>("解压安装地图存档", task => {
                 foreach (var file in files) {
+                    PCLCS.PackGuard.ThrowIfLocked(PCLCS.PackFeature.Maps);
                     try { MapDownloadInstaller.Install(file.Target, preview.Saves, task.CreateCancellationToken()); }
                     catch (OperationCanceledException) { throw; }
                     catch (Exception error) { throw new IOException("地图已下载，但自动解压安装失败，原 ZIP 已保留：" + file.Target + "\r\n" + error.Message, error); }
                 }
             }) { ProgressWeight = 2, InterruptOnCancel = false });
+        IDisposable? writer = null;
         var loader = new ModLoader.LoaderCombo<int>($"收藏{kind}下载：{target.Name}（{files.Count} 个）", tasks) {
             OnStateChanged = current => {
+                if (current.State is ModBase.LoadState.Finished or ModBase.LoadState.Failed or ModBase.LoadState.Canceled)
+                    writer?.Dispose();
                 ModDownloadLib.LoaderStateChangedHintOnly(current);
                 if (current.State == ModBase.LoadState.Finished && installed is not null) ModBase.RunInUi(installed);
             }
         };
-        loader.Start(1);
+        if (resource is { } action) writer = PCLCS.PackGuard.TrackWriter(action, () => loader.Cancel());
+        try { loader.Start(1); }
+        catch { writer?.Dispose(); throw; }
         ModLoader.LoaderTaskbarAdd(loader);
         ModMain.FrmMain?.RefreshTaskButton(pulse: true);
     }

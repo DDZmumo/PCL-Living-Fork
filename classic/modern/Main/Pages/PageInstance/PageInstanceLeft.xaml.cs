@@ -284,6 +284,14 @@ namespace PCL
                     ItemExport.Visibility = ModModpackMode.Enabled ? Visibility.Collapsed : Visibility.Visible;
                 }
 
+                if (ModModpackMode.Policy is { } policy) {
+                    ItemExport.Visibility = policy.Locked(PCLCS.PackFeature.Export) ? Visibility.Collapsed : Visibility.Visible;
+                    ItemClone.Visibility = policy.Locked(PCLCS.PackFeature.Clone) ? Visibility.Collapsed : Visibility.Visible;
+                    ItemPackUpdate.Visibility = policy.Locked(PCLCS.PackFeature.LocalUpdate) && policy.Locked(PCLCS.PackFeature.OnlineUpdate) ? Visibility.Collapsed : Visibility.Visible;
+                } else {
+                    ItemClone.Visibility = ItemPackUpdate.Visibility = Visibility.Visible;
+                }
+
                 if (!isMmc && global::PCLCS.InstanceSidebarContext.IsMmcOnlyRoute((int)PageID))
                     Controller.SyncSelection(FormMain.PageSubType.InstanceOverall);
                 else if ((int)PageID == 17) Controller.SyncSelection(FormMain.PageSubType.InstancePackUpdate);

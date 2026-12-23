@@ -114,7 +114,7 @@ public sealed class LegacyMainWindowHost<TStack, TInstance, TAnimation>
     public Func<double, double> PixelToWpf = null!;
     public Func<bool> IsAdmin = null!, IsDebug = null!, PackEnabled = null!;
     public Action<Window> ApplyPackVisibility = null!;
-    public Func<int, bool> PackBlocksPage = null!;
+    public Func<int, int, bool> PackBlocksRoute = null!;
     public Func<int, int> NormalizeSetupPage = null!, NormalizeInstancePage = null!;
     public Func<string, string> DisplayPackTitle = null!;
     public Func<LegacyMainLogoSettings?> LogoSettings = null!;

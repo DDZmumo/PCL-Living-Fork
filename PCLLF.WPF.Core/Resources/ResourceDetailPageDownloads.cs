@@ -103,6 +103,10 @@ public sealed partial class ResourceDetailPageController<TProject, TVersion, TCa
                 return;
             }
 
+            if (ModpackPolicy.Resource(type) is { } feature && PackGuard.Locked(feature)) {
+                download.Hint(PackGuard.Reason(feature), 1);
+                return;
+            }
             // Pin the instance before resolving its isolation mode or enumerating worlds.
             var owner = DownloadTargetInstance ?? download.SelectedInstance();
             if (owner is null) {
@@ -110,6 +114,9 @@ public sealed partial class ResourceDetailPageController<TProject, TVersion, TCa
                 return;
             }
             if (type == ResourceTypes.Mod) {
+                if (download.ConfirmModAction is { } confirm) {
+                    if (!confirm("安装 Mod")) return;
+                } else if (PackGuard.ReadPolicy()?[PackFeature.Mods] == PackAccess.Warn) return;
                 download.InstallMod(Project, file, name, reason, owner);
                 return;
             }
@@ -163,6 +170,10 @@ public sealed partial class ResourceDetailPageController<TProject, TVersion, TCa
             throw new IOException("实例目录已变化，请重新下载。");
         if (world is not null && !File.Exists(Path.Combine(world, "level.dat")))
             throw new IOException("所选存档已不存在，请重新选择。");
+        if (ModpackPolicy.Resource(type) is { } feature && PackGuard.Locked(feature)) {
+            download.Hint(PackGuard.Reason(feature), 1);
+            return;
+        }
         InstanceResourcePaths.EnsureWithin(root, folder, false, PathUtils.RemoveExtendedPrefix);
         if (saves is not null) folder = download.MapDownloadFolder(saves);
         else Directory.CreateDirectory(folder);
@@ -173,7 +184,7 @@ public sealed partial class ResourceDetailPageController<TProject, TVersion, TCa
             target = Path.Combine(folder, $"{Path.GetFileNameWithoutExtension(name)} ({i}).zip");
         }
         InstanceResourcePaths.EnsureWithin(root, target, false, PathUtils.RemoveExtendedPrefix);
-        StartFile(file, target, reason, kind, false, saves);
+        StartFile(file, target, reason, kind, false, saves, ModpackPolicy.Resource(type));
     }
 
     private void SaveCopy(TVersion file, ResourceTypes type, string kind, string name, ResourceDownloadReason reason) {
@@ -197,7 +208,7 @@ public sealed partial class ResourceDetailPageController<TProject, TVersion, TCa
         StartFile(file, target, reason, kind, true, null);
     }
 
-    private void StartFile(TVersion file, string target, ResourceDownloadReason reason, string kind, bool saveAs, string? saves) {
+    private void StartFile(TVersion file, string target, ResourceDownloadReason reason, string kind, bool saveAs, string? saves, PackFeature? feature = null) {
         List<TLoader> tasks = [download.Loaders.Download("下载文件", new() { download.NetFile(file, target, reason, null, ModLoaders.None) },
             new MinecraftDownloadLoaderSettings { ProgressWeight = 6, Block = true })];
         if (saves is not null) tasks.Add(CreateMapInstallLoader(download, target, saves));
@@ -205,13 +216,12 @@ public sealed partial class ResourceDetailPageController<TProject, TVersion, TCa
         string name = pack ? "整合包下载：" + Path.GetFileNameWithoutExtension(target) + " " :
             kind + (saveAs ? "另存为：" : "下载：") + Path.GetFileName(target) + " ";
         TLoader loader = download.Loaders.Combo<int>(name, tasks, new MinecraftDownloadLoaderSettings());
-        download.Loaders.OnStateChanged(loader, current => {
+        download.Loaders.StartGuarded(loader, 1, download.States, feature, current => {
             download.StateHint(current);
             if (download.Loaders.State(current) != download.States.Finished) return;
             if (pack) download.Explorer(target);
             else if (!saveAs && saves is null) download.RefreshCurrentResources();
         });
-        download.Loaders.Start(loader, 1);
         download.Loaders.AddTaskbar<int>(loader);
         if (!pack) download.Hint((saveAs ? "开始另存为：" : "开始下载" + kind + "：") + Path.GetFileName(target), 0);
         download.RefreshDownload();

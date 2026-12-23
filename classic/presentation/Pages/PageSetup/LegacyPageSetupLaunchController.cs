@@ -179,7 +179,7 @@ public sealed class LegacyPageSetupLaunchController<TInstance> where TInstance :
         if (ComboAdvanceJava is null || LabAdvanceJava is null || !ComboAdvanceJava.IsLoaded) return;
         ComboAdvanceJava.Items.Clear();
         if (Host.JavaRefreshRunning()) { BtnAdvanceJavaSearch.IsEnabled = false; ComboAdvanceJava.IsEnabled = false; LabAdvanceJava.Text = "搜索中 …"; return; }
-        BtnAdvanceJavaSearch.IsEnabled = true; ComboAdvanceJava.IsEnabled = true;
+        BtnAdvanceJavaSearch.IsEnabled = ComboAdvanceJava.IsEnabled = !PackGuard.Locked(PackFeature.Java);
         int count = Configs.JavaList.Get()!.Count; LabAdvanceJava.Text = count > 0 ? $"共有 {count} 个 Java …" : "未找到 Java，点击以导入已有的 Java";
         try {
             ConcurrentList<Java> entries = Configs.JavaList.Get()!;
@@ -193,7 +193,7 @@ public sealed class LegacyPageSetupLaunchController<TInstance> where TInstance :
                 MyIconButtonView up = Host.NewJavaButton(); up.Logo = Host.JavaUpLogo; up.LogoScale = 0.95; up.Height = 24; up.Width = 24; up.IsEnabled = i > 0; up.ToolTip = "提高优先级"; ToolTipService.SetShowOnDisabled(up, true); Host.ConnectIconClick(up, () => MoveJavaInList(entry, -1)); buttons.Add(up);
                 MyIconButtonView down = Host.NewJavaButton(); down.Logo = Host.JavaDownLogo; down.LogoScale = 0.95; down.Height = 24; down.Width = 24; down.IsEnabled = i < entries.Count - 1; down.ToolTip = "降低优先级"; ToolTipService.SetShowOnDisabled(down, true); Host.ConnectIconClick(down, () => MoveJavaInList(entry, 1)); buttons.Add(down);
                 bool official = PathUtils.IsParentOf(Common.AppData() + ".minecraft\\runtime\\", entry.Folder);
-                MyIconButtonView delete = Host.NewJavaButton(); delete.Logo = Host.JavaDeleteLogo; delete.Height = 24; delete.Width = 24; delete.IsEnabled = !official; delete.ToolTip = delete.IsEnabled ? "从列表中移除" : "无法移除官方 Java"; Host.ConnectIconClick(delete, () => Host.RemoveJava(entry)); ToolTipService.SetShowOnDisabled(delete, true); buttons.Add(delete);
+                MyIconButtonView delete = Host.NewJavaButton(); delete.Logo = Host.JavaDeleteLogo; delete.Height = 24; delete.Width = 24; delete.IsEnabled = !official && !PackGuard.Locked(PackFeature.Java); delete.ToolTip = delete.IsEnabled ? "从列表中移除" : "无法移除官方 Java"; Host.ConnectIconClick(delete, () => Host.RemoveJava(entry)); ToolTipService.SetShowOnDisabled(delete, true); buttons.Add(delete);
                 MyIconButtonView open = Host.NewJavaButton(); open.Logo = Host.JavaOpenLogo; open.LogoScale = 1.1; open.Height = 24; open.Width = 24; open.ToolTip = "打开文件夹"; Host.ConnectIconClick(open, () => Common.OpenExplorer(entry.JavaExePath)); buttons.Add(open);
                 Host.SetJavaButtons(item, buttons);
             }
@@ -203,6 +203,7 @@ public sealed class LegacyPageSetupLaunchController<TInstance> where TInstance :
         } catch (Exception error) { Logger.Error(error, "更新 Java 列表下拉框失败"); }
     }
     public void MoveJavaInList(Java entry, int offset) {
+        if (PackGuard.Locked(PackFeature.Java)) return;
         lock (Configs.JavaList) Configs.JavaList.Edit((ref ConcurrentList<Java>? values) => {
             int index = values!.IndexOf(entry), next = checked(index + offset);
             if (index < 0 || next < 0 || next >= values.Count) return;

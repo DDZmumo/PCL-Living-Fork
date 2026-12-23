@@ -27,7 +27,7 @@ public sealed partial class GlassPresentationSession : IDisposable
     [ThreadStatic]
     private static ResourceDictionary _sharedResources;
 
-    private static ResourceDictionary GetSharedResources() =>
+    internal static ResourceDictionary GetSharedResources() =>
         _sharedResources ??= new ResourceDictionary { Source = new Uri("/PCLLF.Classic;component/Glass/GlassPresentationResources.xaml", UriKind.Relative) };
 
     internal static Style ShellScrollStyle => (Style)GetSharedResources()["GlassPresentationScrollViewer"];

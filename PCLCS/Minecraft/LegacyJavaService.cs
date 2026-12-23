@@ -54,6 +54,7 @@ public sealed partial class LegacyJavaService<TInstance>(LegacyJavaHost<TInstanc
     }
 
     public void ManuallyImportJava() {
+        if (PackGuard.Locked(PackFeature.Java)) return;
         string? newJavaPath = host.SelectJavaExecutable();
         if (string.IsNullOrEmpty(newJavaPath)) return;
         Java newJava = new(PathUtils.RemoveLastPart(newJavaPath!));
@@ -61,6 +62,7 @@ public sealed partial class LegacyJavaService<TInstance>(LegacyJavaHost<TInstanc
             host.Hint("该 Java 存在异常，无法使用", LegacyJavaHintKind.Red);
             return;
         }
+        if (PackGuard.Locked(PackFeature.Java)) return;
         lock (Configs.JavaList) {
             Configs.JavaRemovedList.Edit((ref List<string>? list) =>
                 list!.RemoveIf(f => PathUtils.IsSame(f, newJava.Folder)));
@@ -74,6 +76,7 @@ public sealed partial class LegacyJavaService<TInstance>(LegacyJavaHost<TInstanc
     }
 
     public void ManuallyRemoveJava(Java javaEntry) {
+        if (PackGuard.Locked(PackFeature.Java)) return;
         lock (Configs.JavaList) {
             Configs.JavaRemovedList.Edit(list => MeloongCore.Extensions.EnumerableExtensions
                 .DistinctBy(list!.Append(javaEntry.Folder), s => s.Lower()).ToList());

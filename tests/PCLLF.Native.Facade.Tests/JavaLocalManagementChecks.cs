@@ -165,6 +165,22 @@ internal static class JavaLocalManagementChecks {
         Native.Check(!up.IsEnabled && down.IsEnabled && combo.SelectedIndex == -1, "Invalid boundary actions or retained Java selection.");
         down.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Native.Check(Configs.JavaList.Get()!.ElementAt(1).Folder == runtime.Folder, "The menu command did not persist the new runtime order.");
+
+        var provider = PackGuard.ReadPolicy;
+        var before = Configs.JavaList.Get()!.ToArray();
+        try {
+            var policy = new ModpackPolicy { [PackFeature.Java] = PackAccess.ReadOnly };
+            PackGuard.ReadPolicy = () => policy;
+            page.Refresh();
+            Native.Check(!JavaRuntimeDownloads.CanManage && !combo.IsEnabled &&
+                !Descendants(page).OfType<Button>().Single(button => Equals(button.Content, "导入")).IsEnabled,
+                "Read-only Java management remained editable");
+            ModJava.ManuallyRemoveJava(runtime);
+            Native.Check(before.SequenceEqual(Configs.JavaList.Get()!), "Read-only Java was removed from the list");
+            policy[PackFeature.Java] = PackAccess.Allow;
+            page.Refresh();
+            Native.Check(JavaRuntimeDownloads.CanManage && combo.IsEnabled, "Java management stayed disabled after unlock");
+        } finally { PackGuard.ReadPolicy = provider; }
     }
 
     private static Type DiscoveryType() => typeof(Java).Assembly.GetType("PCLCS.WindowsJavaDiscovery", throwOnError: true)!;

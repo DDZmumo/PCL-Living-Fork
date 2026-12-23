@@ -5,6 +5,17 @@ namespace PCL
 {
     public partial class PageSetupModpack
     {
+        private void ViewPackPolicy(object sender, System.Windows.RoutedEventArgs args) => ShowPolicy(false);
+        private void UnlockPack(object sender, System.Windows.RoutedEventArgs args) => ShowPolicy(true);
+
+        private void ShowPolicy(bool unlock)
+        {
+            PackPolicySlot.Content = WorkbenchPackPolicyPanel.Shared.Restrictions(ModModpackMode.Policy,
+                () => PackPolicySlot.Content = null, unlock ? ModModpackMode.ConfirmUnlock : null,
+                () => ModMain.FrmMain.PageChange(FormMain.PageType.Setup, FormMain.PageSubType.SetupUI));
+            PackPolicySlot.Dispatcher.InvokeAsync(() => PackPolicySlot.BringIntoView(), System.Windows.Threading.DispatcherPriority.Loaded);
+        }
+
         private bool Refreshing;
         private ModpackSetupPageController<MyCheckBox> PageController;
         private ModpackSetupPageController<MyCheckBox> Controller
@@ -21,6 +32,7 @@ namespace PCL
         {
             __LfAttachOwnHandles();
             this.InitializeComponent();
+            ModModpackMode.StylePackPanel(PackPolicySlot);
         }
 
         private void TouchTitle()
@@ -30,11 +42,17 @@ namespace PCL
 
         private void PageLoaded()
         {
+            PackPolicySlot.Content = null;
             Controller.Loaded();
         }
 
         private void ModeChanged(object sender, bool User)
         {
+            if (User && !Refreshing && ModModpackMode.Enabled && !CheckModpackMode.Checked) {
+                CheckModpackMode.Checked = true;
+                ShowPolicy(true);
+                return;
+            }
             Controller.ModeChanged(this.CheckModpackMode, User);
         }
 

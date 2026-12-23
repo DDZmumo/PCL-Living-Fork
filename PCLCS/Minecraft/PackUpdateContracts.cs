@@ -59,6 +59,14 @@ public class PackUpdateChangeData<TFile> where TFile : PackUpdateFileData {
     public bool PersonalComponentMatched;
     public bool PreviewOnly, DisableAfterUpdate, PreviewAuthorRepair;
     public string? DisabledDestination;
+    public IEnumerable<string?> AffectedPaths() {
+        if (!ApplyAuthor && !DisableAfterUpdate) yield break;
+        yield return Relative;
+        yield return LocalRelative;
+        yield return Incoming?.Relative;
+        yield return DisabledDestination;
+        yield return DestinationRelative;
+    }
     public string? Reason;
     public PackUpdateOwnership Ownership;
     public bool DisplayOnly, AllowAuthor = true;
@@ -82,6 +90,7 @@ public class PackUpdateChangeData<TFile> where TFile : PackUpdateFileData {
 public class PackUpdatePlanData<TPackage, TChange> where TPackage : class where TChange : class {
     public string? Root;
     internal string? ConfigurationStage;
+    public bool PolicyPreviewOnly { get; internal set; }
     public TPackage? Package;
     public List<TChange> Changes = new();
     // Unchanged author files remain outside the normal delta, but can be enabled/disabled explicitly in the preview.

@@ -42,7 +42,8 @@ internal static class ModpackExportChecks {
             Instance=instance,GameRoot=game,CacheFolder=cache,OverridesFolder=overrides,
             Name="Readonly export fixture",Version="1.0",LoaderName="Isolated export",
             PackPath=Path.Combine(root,"result.zip"),Rules=new List<string>{"*"},ExtraFiles=new(),
-            CheckHostedAssets=hosted,IncludeLauncher=launcher
+            CheckHostedAssets=hosted,IncludeLauncher=launcher,
+            IncludeModpackMode=hosted,PolicyJson=new ModpackPolicy { [PackFeature.Mods] = PackAccess.ReadOnly }.Serialize()
         };
         try { RunExport(); }
         finally {
@@ -91,6 +92,12 @@ internal static class ModpackExportChecks {
             try {
                 pipeline.Archive(request,new ModpackExportArchiveTask<LocalResourceFile>{Input=()=>matches,SetProgress=value=>progress=value});
                 using var outer=ZipFile.OpenRead(request.PackPath);
+                var policyEntry = outer.GetEntry("PCL/ModpackPolicy.json");
+                Native.Check((policyEntry is not null) == (launcher && hosted), "Policy should only accompany an enabled launcher");
+                if (policyEntry is not null) {
+                    using var reader = new StreamReader(policyEntry.Open());
+                    Native.Check(ModpackPolicy.Parse(reader.ReadToEnd()).Locked(PackFeature.Mods), "Package lost custom protection");
+                }
                 if(launcher) {
                     Native.Check(outer.GetEntry("fixture-launcher.exe") is not null,"Launcher package lost its payload.");
                     using var inner=outer.GetEntry("modpack.mrpack")!.Open();using var bytes=new MemoryStream();inner.CopyTo(bytes);bytes.Position=0;

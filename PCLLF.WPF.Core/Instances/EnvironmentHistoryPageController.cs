@@ -208,13 +208,15 @@ public sealed class EnvironmentHistoryPageController<TInstance> where TInstance 
         EnvironmentHistoryPageIcon details = view.CreateIcon(view.DetailsLogo, null, "详情");
         EnvironmentHistoryPageIcon open = view.CreateIcon(view.OpenLogo, 1.05, "打开还原点文件夹");
         EnvironmentHistoryPageIcon delete = view.CreateIcon(view.DeleteLogo, null, "删除此还原点");
-        restore.Subscribe(() => host.Start(Owner, true, point["id"]!.ToString(), null));
+        restore.Subscribe(() => { if (!PackGuard.Locked(PackFeature.Restore)) host.Start(Owner, true, point["id"]!.ToString(), null); });
         details.Subscribe(() => host.ShowDetails(point["label"]!.ToString() + "\r\n" + ((DateTime)point["created"]!).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") + "\r\n" +
             point["description"]?.ToString() + "\r\n" + ((bool)point["healthy"]! ? "正常运行记录" : "尚未标记正常运行") + "\r\n" +
             $"包含 {(point["files"] as JObject)?.Count ?? 0} 个环境文件", "还原点详情"));
         open.Subscribe(OpenFolder);
         delete.Subscribe(() => host.Start(Owner, false, null, new[] { point["id"]!.ToString() }));
-        return new List<EnvironmentHistoryPageIcon> { restore, details, open, delete };
+        return PackGuard.Locked(PackFeature.Restore)
+            ? new List<EnvironmentHistoryPageIcon> { details, open, delete }
+            : new List<EnvironmentHistoryPageIcon> { restore, details, open, delete };
     }
     public void SelectionChanged(object sender) {
         if (Rendering) return;
@@ -224,7 +226,7 @@ public sealed class EnvironmentHistoryPageController<TInstance> where TInstance 
         RefreshSelection();
     }
     public void RefreshSelection() {
-        view.RestoreButton.IsEnabled = SelectedIds.Count == 1 && (host.CanRestoreSelection?.Invoke() ?? true);
+        view.RestoreButton.IsEnabled = !PackGuard.Locked(PackFeature.Restore) && SelectedIds.Count == 1 && (host.CanRestoreSelection?.Invoke() ?? true);
         view.Select.Text = host.SelectionText?.Invoke(SelectedIds.Count) ?? $"已选择 {SelectedIds.Count} 个还原点";
         view.CardList.Margin = new Thickness(0, 0, 0, SelectedIds.Count > 0 ? 95 : 14);
         BarCount = view.RefreshSelectionBar(SelectedIds.Count, BarCount, view.Root.IsLoaded && host.AnimationEnabled());
@@ -248,7 +250,7 @@ public sealed class EnvironmentHistoryPageController<TInstance> where TInstance 
     }
     public void DeleteSelected() { if (SelectedIds.Count > 0) host.Start(Owner, false, null, SelectedIds.ToArray()); }
     public void CreatePoint() => host.Start(Owner, false, null, null);
-    public void RestorePoint() { if (SelectedIds.Count == 1) host.Start(Owner, true, SelectedIds.Single(), null); }
+    public void RestorePoint() { if (!PackGuard.Locked(PackFeature.Restore) && SelectedIds.Count == 1) host.Start(Owner, true, SelectedIds.Single(), null); }
     public void OpenFolder() { if (Owner is not null) host.OpenFolder(host.VersionPath(Owner)); }
     public void Retry() { if (host.LoaderFailed()) Refresh(); }
 }

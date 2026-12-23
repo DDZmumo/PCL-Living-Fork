@@ -24,6 +24,7 @@ public class ModpackExportOptionData {
     public bool RequireModLoaderOrOptiFine { get; set; }
 }
 public sealed class ModpackExportRequest<TInstance> where TInstance : class {
+    public string? PolicyJson;
     public string Name = null!, Version = null!, LoaderName = null!, PackPath = null!, CacheFolder = null!, OverridesFolder = null!, GameRoot = null!;
     public TInstance Instance = null!;
     public bool IncludeJava, CheckHostedAssets, ModrinthUploadMode, IncludeLauncher, IncludeCustom, IncludeModpackMode, VersionIsolation;

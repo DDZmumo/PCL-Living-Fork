@@ -165,7 +165,9 @@ public sealed partial class MmcInstanceDefinitionChangeBackend<TNetFile> where T
             _ = MmcInstanceHistoryStore.Read(paths, undo.PointId, undo.ManifestSha256, token);
             using var scope = quiet.OpenStructuralWrite(lease, current.Generation);
             SetManifest(scope, resolution.Profile!, compiled, current.InstanceId, next);
-            var result = scope.Execute(new(current.InstanceId, current.Generation, next, Merge(mutations)), token, (phase, index) => {
+            var result = scope.Execute(new(current.InstanceId, current.Generation, next, Merge(mutations)) {
+                ValidateCommit = request.ValidateCommitPolicy
+            }, token, (phase, index) => {
                 if (phase == MmcTransactionCheckpoint.CommitDecided) decided = true;
                 request.TransactionCheckpoint?.Invoke(phase, index);
                 if (phase == MmcTransactionCheckpoint.BeforeDecision) {

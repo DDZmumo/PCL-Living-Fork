@@ -143,7 +143,11 @@ internal sealed class ClassicJavaManagementView
 
         var open = ClassicAccountsPage.RowButton(ModBase.Logo.IconButtonOpen, "打开 Java 所在文件夹", () => ModBase.OpenExplorer(java.Folder));
         var actions = new List<MyIconButton> { open };
-        if (managed) actions.Add(ClassicAccountsPage.RowButton(ModBase.Logo.IconButtonDelete, "卸载此 Java", () => JavaRuntimeDownloads.StartUninstall(java)));
+        if (managed) {
+            var uninstall = ClassicAccountsPage.RowButton(ModBase.Logo.IconButtonDelete, "卸载此 Java", () => JavaRuntimeDownloads.StartUninstall(java));
+            uninstall.IsEnabled = JavaRuntimeDownloads.CanManage;
+            actions.Add(uninstall);
+        }
         string title = vendorName + " " + version;
         MyListItem row = ClassicAccountsPage.Row(title, string.Join(" · ", facts),
             () => ModMain.MyMsgBox($"{title}\n{string.Join(" · ", facts.Take(facts.Count - 1))}\n\n{java.JavaExePath}", LauncherText.Get("Java 详情")));
@@ -354,6 +358,7 @@ internal sealed class ClassicJavaDownloadView
         ClassicJavaParts.SetLogo(row, logo);
         row.ToolTip = package.FileName;
         row.Buttons = [ClassicAccountsPage.RowButton(ModBase.Logo.IconButtonSave, "下载此 Java", Install)];
+        row.IsEnabled = JavaRuntimeDownloads.CanManage;
         return row;
     }
 }

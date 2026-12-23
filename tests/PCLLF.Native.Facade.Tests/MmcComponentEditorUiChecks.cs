@@ -21,6 +21,8 @@ internal static class MmcComponentEditorUiChecks {
     internal static void RunPatch(FixtureEnvironment environment) => Execute(environment, scope => scope.Patch(), "selected JSON bytes, mainClass/JVM preview and publication without ordinary Forge rewrite");
     internal static void RunCancellationUnstarted(FixtureEnvironment environment) => Execute(environment, scope => scope.CancelUnstarted(), "unstarted cancel has no producer and late Start is fenced");
     internal static void RunCancellationPreview(FixtureEnvironment environment) => Execute(environment, scope => scope.CancelPreview(), "preview cancel leaves the publication unchanged and drains the real worker");
+    internal static void RunPolicyChange(FixtureEnvironment environment) => Execute(environment, scope => scope.PolicyChange(),
+        "restoring restrictions during publication rolls back the pending transaction");
     internal static void RunCancellationBeforeDecision(FixtureEnvironment environment) => Execute(environment, scope => scope.CancelDecision(false), "predecision cancel rolls back and releases busy after the worker returns");
     internal static void RunCancellationFinalValidation(FixtureEnvironment environment) => Execute(environment, scope => scope.CancelFinalValidation(), "cancel after final world/source validation still rolls back before the durable decision");
     internal static void RunCancellationAfterDecision(FixtureEnvironment environment) => Execute(environment, scope => scope.CancelDecision(true), "postdecision cancel finishes the decided publication");
@@ -174,6 +176,24 @@ internal static class MmcComponentEditorUiChecks {
             var data = New("preview-cancel"); string before = data.Primary.PrimarySha256!;
             confirm = _ => 2; Start(data); Wait(ModBase.LoadState.Canceled);
             Native.Check(selected?.CanCommit == true && published.Count == 0 && data.Primary.PrimarySha256 == before, "Preview cancellation published or skipped actual Preview.");
+        }
+        internal void PolicyChange() {
+            var data = New("restore-restrictions");
+            var before = data.Primary;
+            var previous = PCLCS.PackGuard.ReadPolicy;
+            bool tightened = false, committed = false;
+            checkpoint = phase => {
+                if (phase == PCLCS.MmcTransactionCheckpoint.CommitDecided) committed = true;
+                if (phase != PCLCS.MmcTransactionCheckpoint.BeforeDecision) return;
+                tightened = true;
+                PCLCS.PackGuard.ReadPolicy = () => new PCLCS.ModpackPolicy();
+            };
+            try {
+                Start(data);
+                Wait(ModBase.LoadState.Failed);
+                Native.Check(tightened && !committed && published.Count == 0 && data.Primary.PrimarySha256 == before.PrimarySha256 &&
+                    data.Primary.Definition!.Generation == before.Definition!.Generation, "Restriction change crossed the durable decision");
+            } finally { PCLCS.PackGuard.ReadPolicy = previous; }
         }
         internal void CancelDecision(bool decided) {
             var data = New(decided ? "after-decision" : "before-decision"); string before = data.Primary.PrimarySha256!;

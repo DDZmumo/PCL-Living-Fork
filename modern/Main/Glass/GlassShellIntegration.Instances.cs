@@ -77,7 +77,11 @@ internal sealed partial class GlassShellIntegration
                 ]
             });
         }
-        if (packMode) return rows;
+        if (packMode) {
+            if (ModModpackMode.Policy?.Locked(PCLCS.PackFeature.Import) == false)
+                rows.Add(Command("安装整合包", ResourceBrowserCatalog.Find(FormMain.PageSubType.DownloadPack)!.Icon, ModModpack.ModpackInstall));
+            return rows;
+        }
         rows.Add(new GlassSidebarItem { Label = LauncherText.Get("添加或导入"), IsHeader = true });
         const string plus = "M11,3 H13 V11 H21 V13 H13 V21 H11 V13 H3 V11 H11 Z";
         if (!Directory.Exists(Path.Combine(Paths.Base, ".minecraft")))

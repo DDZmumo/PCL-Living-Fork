@@ -305,7 +305,7 @@ internal sealed class GlassLaunchOptionsPage : GlassWorkspacePage
     private void RefreshMemory()
     {
         if (_reading || !IsLoaded || (_instance is not null && !ReferenceEquals(_instance, LauncherInstanceContext.Instance))) return;
-        _memory.IsEnabled = Settings.Get<int>(_prefix + "RamType", Instance: _instance) == 1;
+        _memory.IsEnabled = !ModModpackMode.Locked(PCLCS.PackFeature.Memory) && Settings.Get<int>(_prefix + "RamType", Instance: _instance) == 1;
         var system = My.MyWpfExtension.Computer.Info;
         const double units = 1024d * 1024 * 1024;
         double available = system.AvailablePhysicalMemory / units;

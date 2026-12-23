@@ -82,7 +82,7 @@ public sealed class InstanceNavigationController<TInstance, TId, TItem, TButton,
         id = NormalizeId(id);
         int code = Code(id);
         bool isMmc = host.IsMmcContext?.Invoke() == true;
-        if (!isMmc && host.ModpackEnabled() && code == 5) return;
+        if (code == 5 && (PackGuard.ReadPolicy()?.Locked(PackFeature.Export) ?? (!isMmc && host.ModpackEnabled()))) return;
         if (host.Instance() is not null && host.BlocksNavigation(host.Instance()!)) { host.HintRed("该版本正在被修改，请稍后再刷新！"); return; }
         if (isMmc && host.RefreshContextPage is not null && host.RefreshContextPage(code)) { host.SetChecked(NavigationItem(id), true); return; }
         switch (code) {

@@ -9,8 +9,14 @@ namespace PCLCS;
 public sealed partial class DownloadModifyPageController<TInstance, TState, TCard, TOptiFine, TForgeLike, TForge, TNeo, TLite, TResource, TRequest, TLoader, TLoading, TAnimation> {
     public void StartInstall(TRequest request) {
         if (!host.CanChangeMinecraft(State.InitialTarget?.MinecraftVersion, request.Components?.MinecraftVersion)) { host.Hint("整合包模式下不允许修改 Minecraft 主版本。", SelectionPageHint.Red); return; }
+        if (PackGuard.Locked(PackFeature.Loader) && (request.Components is not { } requested || State.InitialTarget is not { } original ||
+            !(original with { MinecraftVersion = requested.MinecraftVersion }).IsEquivalentTo(requested))) {
+            host.Hint(PackGuard.Reason(PackFeature.Loader), SelectionPageHint.Red);
+            return;
+        }
         UpdateStartButton(); if (!host.View().Start.IsEnabled) return;
         TInstance targetInstance = host.InitInput(); McComponents target = request.Components!; string name = request.NewInstanceName; bool changedName = !string.Equals(name, targetInstance.Name, StringComparison.Ordinal);
+        request.OriginalComponents = State.InitialTarget;
         request.NewInstanceName = changedName ? name : null!; request.InstanceFolder = targetInstance.PathVersion;
         List<string> warnings = new();
         if (host.ModpackEnabled() && !State.InitialTarget!.IsEquivalentTo(target)) warnings.Add("正在修改整合包的已安装组件。加载器、OptiFine 或辅助组件的版本变化可能导致 Mod 不兼容、整合包无法启动，请确认后继续。");

@@ -129,6 +129,7 @@ public static class MmcLaunchPreferences {
         return true;
     }
     public static void SetForcedJava(ModMinecraft.McInstance instance, Java java) {
+        if (ModModpackMode.Locked(PCLCS.PackFeature.Java)) return;
         if (instance.Config.ContextStamp.Kind != MmcConfigurationContextKind.Managed) {
             if (java is null) Configs.JavaForced.Reset(instance.Config); else Configs.JavaForced.Set(java, instance.Config);
             return;

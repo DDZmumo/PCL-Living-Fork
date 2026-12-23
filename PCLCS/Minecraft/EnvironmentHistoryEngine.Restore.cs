@@ -80,7 +80,11 @@ public sealed partial class EnvironmentHistoryEngine<TInstance> where TInstance 
                                 FileTaskProgress.Copy(pair.Value, temporary, token, FileTaskProgress.Slice(libraryProgress, 0, 0.8));
                                 if (!SameText(FileTaskProgress.Digest(temporary, token, FileTaskProgress.Slice(libraryProgress, 0.8, 1)), point["files"]![pair.Key]!.ToString())) throw new IOException("共享支持库复制校验失败，当前版本未修改。");
                                 token.ThrowIfCancellationRequested();
-                                File.Move(temporary, destination);
+                                lock (PackGuard.Session) {
+                                    PackGuard.ThrowIfLocked(PackFeature.Restore);
+                                    token.ThrowIfCancellationRequested();
+                                    File.Move(temporary, destination);
+                                }
                             } finally { if (File.Exists(temporary)) File.Delete(temporary); }
                         }
                         libraryProgress?.Invoke(1);

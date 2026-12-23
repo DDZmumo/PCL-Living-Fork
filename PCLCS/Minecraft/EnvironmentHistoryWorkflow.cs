@@ -32,6 +32,7 @@ public sealed class EnvironmentHistoryWorkflow<TInstance> where TInstance : clas
             host.HintError("请先关闭游戏并等待版本任务完成。");
             return;
         }
+        if (restore && PackGuard.Locked(PackFeature.Restore)) { host.HintError(PackGuard.Reason(PackFeature.Restore)); return; }
         if (Interlocked.CompareExchange(ref BusyCount, 1, 0) != 0) return;
         bool removing = deleteIds is not null;
         List<string>? ids = deleteIds?.ToList();
@@ -40,6 +41,9 @@ public sealed class EnvironmentHistoryWorkflow<TInstance> where TInstance : clas
             SnapshotReservation = () => !restore && (removing || !host.HasPending(host.VersionPath(instance))),
             StepName = removing ? "删除还原点" : restore ? "恢复游戏环境" : "创建环境还原点",
             Execute = (token, setOutput) => {
+                using var linked = CancellationTokenSource.CreateLinkedTokenSource(token);
+                using var writer = restore ? PackGuard.TrackWriter(PackFeature.Restore, linked.Cancel) : null;
+                token = linked.Token;
                 Action<double>? progress = work.Progress;
                 if (removing) {
                     if (host.Confirm($"永久删除选中的 {ids!.Count} 个还原点？\r\n还原点记录及不再使用的数据将直接删除，无法还原。不会删除游戏文件或其他还原点。", "删除还原点", "删除", "取消", true) != 1) throw new OperationCanceledException();
@@ -49,6 +53,8 @@ public sealed class EnvironmentHistoryWorkflow<TInstance> where TInstance : clas
                 }
                 if (host.HasPending(host.VersionPath(instance))) {
                     if (host.Confirm("上次环境修改被中断，需要先恢复到修改前。", "恢复未完成的操作", "恢复", "取消", true) != 1) throw new OperationCanceledException();
+                    token.ThrowIfCancellationRequested();
+                    if (restore) PackGuard.ThrowIfLocked(PackFeature.Restore);
                     instance = host.RecoverInstance(instance);
                 }
                 if (!restore) {
@@ -74,8 +80,10 @@ public sealed class EnvironmentHistoryWorkflow<TInstance> where TInstance : clas
                     "存档、截图和地图标记保持当前内容；恢复旧游戏版本后，请确认它仍支持你的存档。\r\n\r\n" +
                     (host.SamePath(host.VersionPath(instance), host.GameFolder(instance)) ? "" : "此版本未使用独立目录，恢复模组和配置也会影响共用目录的其他版本。\r\n\r\n") +
                     "恢复前会自动保存当前环境。\r\n" + point["description"]?.ToString(), "恢复游戏环境", "恢复", "取消", true) != 1) throw new OperationCanceledException();
+                PackGuard.ThrowIfLocked(PackFeature.Restore);
                 string mcRoot = Path.GetDirectoryName(Path.GetDirectoryName(host.VersionPath(instance).TrimEnd('\\'))) + "\\";
                 string output = engine.RestoreWithProgress(host.VersionPath(instance), host.GameFolder(instance), mcRoot, point["id"]!.ToString(), token, progress,
+                    beforeApply: _ => PackGuard.ThrowIfLocked(PackFeature.Restore),
                     captureBefore: () => engine.CaptureInstanceWithProgress(instance, "恢复前自动保存", token, FileTaskProgress.Slice(progress, 0.32, 0.62)));
                 setOutput(output);
                 engine.ApplyRetention(instance, output, token);

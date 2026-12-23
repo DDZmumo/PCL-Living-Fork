@@ -241,7 +241,9 @@
     <Compile Include="../../PCLLF.WPF.Core/Modpacks/ModpackModeContracts.cs">
       <Link>Modpacks/ModpackModeContracts.cs</Link>
     </Compile>
+    <Compile Include="../../PCLLF.WPF.Core/Modpacks/PackPolicyPanel.cs" Link="Modpacks/PackPolicyPanel.cs" />
     <Compile Include="Modpacks/ModpackModeController.cs" />
+    <Compile Include="../../PCLLF.WPF.Core/Modpacks/ModpackModeController.Policy.cs" Link="Modpacks/ModpackModeController.Policy.cs" />
     <Compile Include="Modpacks/ModpackSetupPageController.cs" />
     <Compile Include="../../PCLLF.WPF.Core/Modpacks/ModpackUpdatePreviewController.cs">
       <Link>Modpacks/ModpackUpdatePreviewController.cs</Link>

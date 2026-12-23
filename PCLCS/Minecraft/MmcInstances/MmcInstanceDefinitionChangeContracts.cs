@@ -45,6 +45,7 @@ public sealed record MmcInstanceDefinitionChangeCommitRequest(MmcInstanceDefinit
     public Action<MmcTransactionCheckpoint, int>? TransactionCheckpoint { get; init; }
     public Action? BeforeTransaction { get; init; }
     /// <summary>Runs after final source/world validation, immediately before the transaction's durable decision.</summary>
+    public Action? ValidateCommitPolicy { get; init; }
     public Action? BeforeCommitDecision { get; init; }
 }
 public sealed record MmcInstanceDefinitionChangeResult(MmcInstanceBackendStatus Status, MmcInstanceDefinition? Definition = null,

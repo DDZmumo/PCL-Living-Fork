@@ -81,7 +81,9 @@ namespace PCL
                 IsParentOf = new Func<global::System.String, global::System.String, global::System.Boolean>((Parent, Child) => global::MeloongCore.PathUtils.IsParentOf(Parent, Child)),
                 SamePath = new Func<global::System.String, global::System.String, global::System.Boolean>((Left, Right) => global::MeloongCore.PathUtils.IsSame(Left, Right)),
                 ApplyTransaction = new Action<global::System.String, global::System.String, global::System.Collections.Generic.List<global::System.Tuple<global::System.String, global::System.String, global::System.String>>, global::System.Threading.CancellationToken, global::System.Action<global::System.Int32>>((GameRoot, VersionFolder, Operations, Token, BeforeApply) => global::PCL.ModpackUpdate.ApplyTransaction(GameRoot, VersionFolder, Operations, Token, BeforeApply)),
-                ApplyTransactionWithProgress = (GameRoot, VersionFolder, Operations, Token, Progress, BeforeApply) => global::PCL.ModpackUpdate.ApplyTransactionWithProgress(GameRoot, VersionFolder, Operations, Token, Progress, BeforeApply),
+                ApplyTransactionWithProgress = (GameRoot, VersionFolder, Operations, Token, Progress, BeforeApply) => global::PCL.ModpackUpdate.Engine.ApplyTransactionWithProgress(
+                    GameRoot, VersionFolder, Operations, Token, Progress, BeforeApply,
+                    validatePolicy: () => PCLCS.PackGuard.ThrowIfLocked(PCLCS.PackFeature.Restore)),
                 VersionPath = new Func<global::PCL.ModMinecraft.McInstance, global::System.String>(Instance => Instance.PathVersion),
                 GameFolder = new Func<global::PCL.ModMinecraft.McInstance, global::System.String>(Instance => Instance.PathIndie),
                 VanillaName = new Func<global::PCL.ModMinecraft.McInstance, global::System.String>(Instance => Instance.Version.VanillaName),
@@ -249,6 +251,10 @@ namespace PCL
         }
         internal static void Start(global::PCL.ModMinecraft.McInstance Instance, global::System.Boolean Restore, global::System.String PointId = null, global::System.Collections.Generic.IEnumerable<global::System.String> DeleteIds = null)
         {
+            if (Restore && ModModpackMode.Locked(PCLCS.PackFeature.Restore)) {
+                ModMain.Hint(PCLCS.PackGuard.Reason(PCLCS.PackFeature.Restore), ModMain.HintType.Red);
+                return;
+            }
             global::PCL.EnvironmentHistoryUi.Service.Start(Instance, Restore, PointId, DeleteIds);
         }
         private static global::System.Boolean StartWork(global::PCL.ModMinecraft.McInstance Instance, global::PCLCS.EnvironmentHistoryWork Work)

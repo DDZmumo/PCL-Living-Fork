@@ -229,6 +229,7 @@ namespace PCL
             {
                 global::PCL.ModLoader.LoaderTaskbarAdd((global::PCL.ModLoader.LoaderCombo<TInput>)Loader);
             }
+            public void Cancel(global::PCL.ModLoader.LoaderBase loader) => loader.Cancel();
             public void OnStateChanged(global::PCL.ModLoader.LoaderBase Loader, global::System.Action<global::PCL.ModLoader.LoaderBase> Changed)
             {
                 Loader.OnStateChanged = Changed;

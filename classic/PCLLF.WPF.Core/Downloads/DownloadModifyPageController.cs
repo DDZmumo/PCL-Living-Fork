@@ -55,14 +55,14 @@ public sealed partial class DownloadModifyPageController<TInstance, TState, TCar
     }
     public string? GetSelectLogo() => State.CustomLogo ?? host.BaseLogo();
     public void ShowMinecraftVersionList() {
-        if (host.ModpackEnabled()) return;
+        if (MinecraftLocked) return;
         if (Selection.IsInSelectPage) RememberSelectedComponents();
         host.BaseShowMinecraftList();
     }
 
     public bool ChooseMinecraftInPlace(JObject version) {
         string? id = (string?)version["id"];
-        if (host.ModpackEnabled() || !Selection.IsInSelectPage || State.InitialTarget is null ||
+        if (MinecraftLocked || !Selection.IsInSelectPage || State.InitialTarget is null ||
             string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace((string?)version["url"]) ||
             !host.CanChangeMinecraft(State.InitialTarget.MinecraftVersion, id)) return false;
         if (Same((string?)Selection.VanillaData?["id"], id)) return true;
@@ -87,7 +87,11 @@ public sealed partial class DownloadModifyPageController<TInstance, TState, TCar
         }
     }
     private object? Selected(int kind) => kind switch { 0 => Selection.SelectedOptiFine, 1 => Selection.SelectedLiteLoader, 2 => Selection.SelectedForge, 3 => Selection.SelectedNeoForge, 4 => Selection.SelectedFabric, 5 => Selection.SelectedFabricApi, 6 => Selection.SelectedOptiFabric, _ => Selection.VanillaData };
-    public void RefreshModpackRestrictions() { host.Comparison(-1).Card.IsHitTestVisible = !host.ModpackEnabled(); host.View().ChangeMinecraft.Visibility = host.ModpackEnabled() ? Visibility.Collapsed : Visibility.Visible; }
+    private bool MinecraftLocked => PackGuard.ReadPolicy()?.Locked(PackFeature.Minecraft) ?? host.ModpackEnabled();
+    public void RefreshModpackRestrictions() {
+        host.Comparison(-1).Card.IsHitTestVisible = !MinecraftLocked;
+        host.View().ChangeMinecraft.Visibility = MinecraftLocked ? Visibility.Collapsed : Visibility.Visible;
+    }
     public void UpdateStartButton() {
         DownloadModifyPageView view = host.View(); view.Start.IsEnabled = view.NameValidated() && State.InitialTarget is not null && !State.PendingComponents.Any() && (!State.IsVanillaVersionReliable || !State.InitialTarget.IsEquivalentTo(host.Components()) || !string.Equals(view.Name.Text, State.OriginalName, StringComparison.Ordinal));
     }

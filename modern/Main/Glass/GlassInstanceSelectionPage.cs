@@ -103,7 +103,7 @@ internal sealed class GlassInstanceSelectionPage : ContentControl, IDisposable
         _emptyText = _resources.Note("", 14);
         _emptyText.Margin = new Thickness(0, 8, 0, 12);
         _emptyText.MaxWidth = 480;
-        _download = Button(LauncherText.Get("下载游戏"), () => window.PageChange(FormMain.PageType.Download), "GlassPresentationAccentButton");
+        _download = Button(LauncherText.Get("下载游戏"), OpenDownload, "GlassPresentationAccentButton");
         _empty.Children.Add(_emptyTitle);
         _empty.Children.Add(_emptyText);
         _empty.Children.Add(_download);
@@ -148,6 +148,8 @@ internal sealed class GlassInstanceSelectionPage : ContentControl, IDisposable
         _controller = new Selection(host, new CloneSelection(InstanceCloneGroups.Service, cloneHost));
         _instanceLoader.OnStateChangedUi += OnLoaderChanged;
     }
+
+    private void OpenDownload() => _controller.OpenDownload();
 
     private Button ViewButton(string label, string data, bool compact)
     {
@@ -276,7 +278,7 @@ internal sealed class GlassInstanceSelectionPage : ContentControl, IDisposable
         AllowsInstance = ModModpackMode.AllowsInstance,
         ForceRefresh = () => ModMinecraft.McInstanceListForceRefresh = true,
         PageBack = _window.PageBack,
-        OpenDownload = () => _window.PageChange(FormMain.PageType.Download),
+        OpenDownload = () => _window.PageChange(FormMain.PageType.Download, FormMain.PageSubType.DownloadInstall),
         OpenInstanceFolder = PageInstanceOverall.OpenInstanceFolder,
         OpenInstanceSetup = instance => {
             LauncherInstanceContext.Instance = instance;

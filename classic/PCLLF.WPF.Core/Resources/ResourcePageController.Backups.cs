@@ -197,13 +197,13 @@ public sealed partial class ResourcePageController<TInstance, TEntry, TOnline>
     private void RefreshBackupActions() {
         List<string> ids = SelectedBackupIds();
         bool isBackup = ids.Count > 0;
-        View.BtnBackupAll.IsEnabled = !Busy && !Host.BackupBusy() && Owner is not null && Entries.Count > 0;
+        View.BtnBackupAll.IsEnabled = !ReadOnlyResource && !Busy && !Host.BackupBusy() && Owner is not null && Entries.Count > 0;
         View.BtnBackupRestore.Visibility = isBackup ? Visibility.Visible : Visibility.Collapsed;
-        View.BtnBackupRestore.IsEnabled = !Busy && !Host.BackupBusy() && ids.Count == 1;
+        View.BtnBackupRestore.IsEnabled = !ReadOnlyResource && !Busy && !Host.BackupBusy() && ids.Count == 1;
         View.BtnExport.Visibility = isBackup ? Visibility.Collapsed : Visibility.Visible;
         if (isBackup) {
             View.BtnUpdate.Visibility = Visibility.Collapsed;
-            View.BtnDelete.IsEnabled = !Busy && !Host.BackupBusy();
+            View.BtnDelete.IsEnabled = !ReadOnlyResource && !Busy && !Host.BackupBusy();
         }
         int count = isBackup ? ids.Count : SelectedPaths.Count;
         View.LabSelect.Text = isBackup ? "已选择 " + count + " 份存档备份" : "已选择 " + count + " 个资源";
@@ -212,10 +212,12 @@ public sealed partial class ResourcePageController<TInstance, TEntry, TOnline>
     }
 
     public void BackupAll() {
+        if (ReadOnlyResource) { Host.Hint(PackGuard.Reason(PackFeature.Maps), false); return; }
         if (Owner is not null && View.CommitBackupSettings()) Host.StartBackup(Owner, null, null);
     }
 
     public void RestoreWorldBackup() {
+        if (ReadOnlyResource) { Host.Hint(PackGuard.Reason(PackFeature.Maps), false); return; }
         List<string> ids = SelectedBackupIds();
         if (ids.Count == 1) Host.StartBackup(Owner!, null, ids.Single());
     }

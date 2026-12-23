@@ -67,9 +67,22 @@ internal static class MmcHistoryUiChecks {
             Native.Static("PCL.MmcHistoryUi", "StartRestore", restore); Wait();
             Native.Check(Current.State == ModBase.LoadState.Canceled && File.ReadAllText(configuration) == "current personal config B" && restores.IsEmpty,
                 "Before-decision history cancellation replaced the current environment.");
+            var previousPolicy = PackGuard.ReadPolicy;
+            try {
+                checkpoint = phase => {
+                    if (phase != MmcTransactionCheckpoint.AfterMutation) return;
+                    PackGuard.ReadPolicy = () => new ModpackPolicy { [PackFeature.Restore] = PackAccess.Disabled };
+                    PackGuard.CancelRestrictedWriters();
+                };
+                Native.Static("PCL.MmcHistoryUi", "StartRestore", restore); Wait();
+                Native.Check(Current.State == ModBase.LoadState.Canceled && File.ReadAllText(configuration) == "current personal config B" &&
+                    restores.IsEmpty, "Restoring restrictions did not roll back history changes");
+            } finally { PackGuard.ReadPolicy = previousPolicy; }
+            bool validated = false;
+            restore = restore with { ValidateCommitPolicy = () => validated = Monitor.IsEntered(PackGuard.Session) };
             checkpoint = phase => { if (phase == MmcTransactionCheckpoint.CommitDecided) Current.Cancel(); };
             Native.Static("PCL.MmcHistoryUi", "StartRestore", restore); Wait();
-            Native.Check(Current.State == ModBase.LoadState.Finished && restores.Count == 1, "Decided restore was interrupted or lost its outcome.");
+            Native.Check(validated && Current.State == ModBase.LoadState.Finished && restores.Count == 1, "Decided restore was interrupted or lost its outcome.");
             var restored = MmcInstanceInspector.Read(source); var result = restores.Single();
             Native.Check(restored.Definition!.InstanceId == before.Definition.InstanceId && restored.Definition.Generation == before.Definition.Generation + 1 &&
                 File.ReadAllText(configuration) == "author data" && File.ReadAllText(world) == "player world v2" && result.UndoPoint is not null, "Restore lost identity/generation, current worlds or complete undo.");

@@ -32,6 +32,38 @@
                         <glass:GlassValidatedTextBox Style="{DynamicResource GlassPresentationTextBox}" Grid.Row="0" Grid.Column="3" x:Name="TextExportVersion" Tag="VersionArgumentTitle" MaxLength="100" />
                     </Grid>
                 </glass:GlassSurface>
+                <glass:GlassSurface x:Name="CardPackLauncher" Margin="0,0,0,15" Padding="{DynamicResource GlassCardSettingsPadding}"
+                                    CornerRadius="{DynamicResource GlassCardSettingsRadius}" Background="{DynamicResource GlassPresentationFill}"
+                                    BorderBrush="{DynamicResource GlassPresentationEdge}" BorderThickness="0.7" BlurRadius="24" TintOpacity="1" HighlightOpacity="0">
+                    <StackPanel>
+                        <TextBlock Text="随包启动器" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,10" />
+                        <CheckBox Style="{DynamicResource GlassPresentationCheckBox}" x:Name="CheckOptionsPcl" IsChecked="True">
+                            <CheckBox.Tag>
+                                <local:ExportOption Title="PCL 启动器程序" DefaultChecked="True" />
+                            </CheckBox.Tag>
+                        </CheckBox>
+                        <Grid Margin="24,4,0,0" Visibility="{Binding IsChecked, ElementName=CheckOptionsPcl, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                            <CheckBox Style="{DynamicResource GlassPresentationCheckBox}" x:Name="CheckOptionsPclCustom" Grid.Row="0">
+                                <CheckBox.Tag>
+                                    <local:ExportOption Title="PCL 个性化内容" Description="主页、背景和音乐等" DefaultChecked="True" />
+                                </CheckBox.Tag>
+                            </CheckBox>
+                            <CheckBox Style="{DynamicResource GlassPresentationCheckBox}" x:Name="CheckOptionsModpackMode" Grid.Row="1" IsChecked="True">
+                                <CheckBox.Tag>
+                                    <local:ExportOption Title="整合包模式" DefaultChecked="True" />
+                                </CheckBox.Tag>
+                            </CheckBox>
+                            <Button Content="编辑限制" Style="{DynamicResource GlassPrimaryCommand}" x:Name="BtnEditPackPolicy" Grid.Row="1" Grid.Column="1" Click="EditPackPolicy"
+                                    MinWidth="98" Margin="12,0,0,0" IsEnabled="{Binding IsChecked, ElementName=CheckOptionsModpackMode}" />
+                            <TextBlock Grid.Row="2" Grid.ColumnSpan="2" x:Name="LabPackPolicy" TextWrapping="Wrap" Margin="0,6,0,2" FontSize="13"
+                                       Foreground="{DynamicResource GlassPresentationSecondary}" Text="限制仅在导出后生效，玩家可在设置中解除。" />
+                        </Grid>
+                        <ContentControl x:Name="PackPolicySlot" HorizontalContentAlignment="Stretch" Focusable="False"
+                                        Visibility="{Binding IsChecked, ElementName=CheckOptionsPcl, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                    </StackPanel>
+                </glass:GlassSurface>
                 <glass:GlassSurface Margin="0,0,0,15" x:Name="CardOptions" MinHeight="39" Padding="{DynamicResource GlassCardSettingsPadding}" CornerRadius="{DynamicResource GlassCardSettingsRadius}" Background="{DynamicResource GlassPresentationFill}" BorderBrush="{DynamicResource GlassPresentationEdge}" BorderThickness="0.7" BlurRadius="24" TintOpacity="1" HighlightOpacity="0">
                     <StackPanel>
                     <DockPanel Margin="0,0,0,10">
@@ -261,32 +293,6 @@
                                 DefaultChecked="True" />
                             </CheckBox.Tag>
                         </CheckBox>
-                        <CheckBox Style="{DynamicResource GlassPresentationCheckBox}" x:Name="CheckOptionsPcl">
-                            <CheckBox.Tag>
-                                <local:ExportOption 
-                                Title="{lang:Tr 'PCL 启动器程序'}"
-                                Description="打包当前 PCL Living Fork，以便没有启动器的玩家安装整合包"
-                                DefaultChecked="True" />
-                            </CheckBox.Tag>
-                        </CheckBox>
-                        <UniformGrid Columns="2" Margin="30,0,0,0"
-                                Visibility="{Binding IsChecked, ElementName=CheckOptionsPcl, Converter={StaticResource BooleanToVisibilityConverter}}">
-                            <CheckBox Style="{DynamicResource GlassPresentationCheckBox}" x:Name="CheckOptionsPclCustom">
-                                <CheckBox.Tag>
-                                    <local:ExportOption 
-                                Title="{lang:Tr 'PCL 个性化内容'}"
-                                Description="{lang:Tr '功能隐藏设置、主页、背景音乐和图片等'}"
-                                DefaultChecked="True" />
-                                </CheckBox.Tag>
-                            </CheckBox>
-                            <CheckBox Style="{DynamicResource GlassPresentationCheckBox}" x:Name="CheckOptionsModpackMode" IsChecked="True">
-                                <CheckBox.Tag>
-                                    <local:ExportOption Title="{lang:Tr 'PCL Living Fork 整合包模式'}"
-                                        Description="{lang:Tr '精简导航与设置，隐藏版本选择；可在启动器设置中关闭'}"
-                                        DefaultChecked="True" />
-                                </CheckBox.Tag>
-                            </CheckBox>
-                        </UniformGrid>
                     </StackPanel>
                     </StackPanel>
                 </glass:GlassSurface>
@@ -302,16 +308,16 @@
                         <CheckBox Style="{DynamicResource GlassPresentationCheckBox}" Content="{lang:Tr '仅从 Modrinth 下载资源文件'}" x:Name="CheckAdvancedModrinth"
                                           ToolTip="若资源未在 Modrinth 上托管，则将其原始文件直接放入整合包中。&#xa;如果你想将整合包上传到 Modrinth，这能帮助你分辨哪些文件未在 Modrinth 上托管。" />
                         <Border x:Name="HintModrinthFormat" Margin="26,2,0,2" Background="{DynamicResource GlassPresentationWarnFill}" BorderBrush="{DynamicResource GlassPresentationWarnEdge}" CornerRadius="8" BorderThickness="0.7" Padding="10,7"><TextBlock Text="若不勾选 “PCL 启动器程序”，导出时才能在 “保存类型” 中选择 .mrpack 格式！" Foreground="{DynamicResource GlassPresentationWarnText}" /></Border>
-                        <Border Margin="0,20,0,2" x:Name="HintExportConfiguration" Background="{DynamicResource GlassPresentationField}" BorderBrush="{DynamicResource GlassPresentationEdge}" CornerRadius="8" BorderThickness="0.7" Padding="10,7"><TextBlock Text="配置文件中含有更多高级选项，例如精准控制导出的文件、设置整合包存放位置等。&#xa;要修改这些选项，请先点击 “保存配置”，在编辑配置文件后再导入。" Foreground="{DynamicResource GlassPresentationText}" /></Border>
+                        <Border Margin="0,20,0,2" x:Name="HintExportConfiguration" Background="{DynamicResource GlassPresentationField}" BorderBrush="{DynamicResource GlassPresentationEdge}" CornerRadius="8" BorderThickness="0.7" Padding="10,7"><TextBlock TextWrapping="Wrap" Text="保存配置会一并保存随包启动器选项、整合包限制和文件列表。下次可读取配置继续编辑，也可以在文件中指定导出路径。" Foreground="{DynamicResource GlassPresentationText}" /></Border>
                         <Grid Height="35" Margin="0,12,0,0">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" SharedSizeGroup="Button" />
                                 <ColumnDefinition Width="Auto" SharedSizeGroup="Button" />
                                 <ColumnDefinition Width="Auto" SharedSizeGroup="Button" />
                             </Grid.ColumnDefinitions>
-                            <Button Style="{DynamicResource GlassPresentationButton}" Grid.Column="0" x:Name="BtnAdvancedImport" MinWidth="140" Content="{lang:Tr '读取配置'}" Padding="13,0" Margin="0,0,20,0" />
-                            <Button Style="{DynamicResource GlassPresentationButton}" Grid.Column="1" x:Name="BtnAdvancedExport" MinWidth="140" Content="{lang:Tr '保存配置'}" Padding="13,0" Margin="0,0,20,0" />
-                            <Button Style="{DynamicResource GlassPresentationButton}" Grid.Column="2" MinWidth="140" Content="{lang:Tr '整合包制作指南'}" Padding="13,0" Margin="0,0,20,0" x:Name="BtnAdvancedHelp"
+                            <Button Style="{DynamicResource GlassCommand}" Grid.Column="0" x:Name="BtnAdvancedImport" MinWidth="140" Content="{lang:Tr '读取配置'}" Margin="0,0,20,0" />
+                            <Button Style="{DynamicResource GlassCommand}" Grid.Column="1" x:Name="BtnAdvancedExport" MinWidth="140" Content="{lang:Tr '保存配置'}" Margin="0,0,20,0" />
+                            <Button Style="{DynamicResource GlassCommand}" Grid.Column="2" MinWidth="140" Content="{lang:Tr '整合包制作指南'}" Margin="0,0,20,0" x:Name="BtnAdvancedHelp"
                                             local:CustomEventService.EventType="打开帮助" />
                         </Grid>
                     </StackPanel>

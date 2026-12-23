@@ -339,7 +339,13 @@ public sealed partial class WorldBackupEngine<TInstance> where TInstance : class
             RequireStopped(gameFolder);
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
             NoLinks(destination);
-            Directory.Move(stage, destination);
+            if (ManualReason(reason)) {
+                lock (PackGuard.Session) {
+                    PackGuard.ThrowIfLocked(PackFeature.Maps);
+                    token.ThrowIfCancellationRequested();
+                    Directory.Move(stage, destination);
+                }
+            } else Directory.Move(stage, destination);
             progress?.Invoke(1);
             return id;
         } finally {

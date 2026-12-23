@@ -77,7 +77,7 @@ public sealed class InstanceClonePageController<TInstance, TOptions> where TInst
         } catch (IOException error) { errorText = error.Message; }
         view.Validation.Text = errorText ?? "";
         view.Validation.Visibility = errorText is null ? Visibility.Collapsed : Visibility.Visible;
-        view.CloneButton.IsEnabled = errorText is null && !host.IsBusy();
+        view.CloneButton.IsEnabled = !PackGuard.Locked(PackFeature.Clone) && errorText is null && !host.IsBusy();
     }
     public void CloneVersion() {
         ValidateName();
@@ -86,6 +86,7 @@ public sealed class InstanceClonePageController<TInstance, TOptions> where TInst
         string name = view.NameText();
         TOptions options = host.CreateOptions();
         options.CopySaves = view.CopySaves(); options.CopyScreenshots = view.CopyScreenshots(); options.CopyServers = view.CopyServers();
+        if (PackGuard.Locked(PackFeature.Clone)) { view.CloneButton.IsEnabled = false; return; }
         host.Start(owner, name, options);
         UpdateTaskState();
     }

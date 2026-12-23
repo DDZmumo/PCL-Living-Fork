@@ -48,6 +48,8 @@ namespace PCL
         }
         private static void RefreshControl(DependencyObject Target, object NewValue)
         {
+            if (Target is FrameworkElement control)
+                PackPolicyPanel.ApplySetting(control, GetKey(Target));
             if (Target is ISettingControl)
             {
                 ((ISettingControl)Target).RefreshSetting(Conversions.ToString(NewValue));

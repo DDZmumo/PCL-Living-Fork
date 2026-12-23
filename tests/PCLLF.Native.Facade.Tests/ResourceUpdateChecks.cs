@@ -200,6 +200,7 @@ internal static class ResourceUpdateChecks
             LauncherInstanceContext.Instance = owner;
             var page = new PageInstanceMod();
             object host = Native.Get(Native.Get(page, "Native")!, "host")!;
+            int cancellations = 0;
             Action<CancellationToken>? replace = null;
             Action<LegacyModUpdateJob>? onStateChanged = null;
             string? dialogue = null;
@@ -230,7 +231,7 @@ internal static class ResourceUpdateChecks
                 Directory.CreateDirectory(Path.GetDirectoryName(staged)!);
                 File.Copy(candidate, staged, true);
                 replace = apply;
-                return new LegacyModUpdateJob { Start = () => { }, AddTaskbar = () => { }, SetOnStateChanged = changed => onStateChanged = changed };
+                return new LegacyModUpdateJob { Cancel = () => cancellations++, Start = () => { }, AddTaskbar = () => { }, SetOnStateChanged = changed => onStateChanged = changed };
             }));
             // Replay a restart after a failed session write. No launcher watcher
             // survives, but both a damaged journal and an old PID are still on disk.
@@ -248,6 +249,13 @@ internal static class ResourceUpdateChecks
                 "A genuinely conflicting update plan must show the destination before any download. Hint: " + hint);
             page.UpdateMods([selected]);
             Native.Check(replace is not null, "The real bulk update entry did not plan a downloaded replacement.");
+            var provider = PackGuard.ReadPolicy;
+            try {
+                PackGuard.ReadPolicy = () => new ModpackPolicy { [PackFeature.Mods] = PackAccess.ReadOnly };
+                PackGuard.CancelRestrictedWriters();
+                Native.Check(cancellations == 1 && Rejected(() => replace!(CancellationToken.None)) is OperationCanceledException &&
+                    Hash(old) == originalHash, "Queued Mod replacement ignored restored restrictions");
+            } finally { PackGuard.ReadPolicy = provider; }
             record["started"] = started;
             File.WriteAllText(journal, record.ToString());
             Native.Check(Rejected(() => replace!(CancellationToken.None)).Message.Contains("PID") &&

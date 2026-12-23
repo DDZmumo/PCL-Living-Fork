@@ -443,7 +443,7 @@ namespace PCL
                 WorkingAreaWidth = () => My.MyWpfExtension.Computer.Screen.WorkingArea.Width, PixelToWpf = value => ModBase.GetWPFSize(value),
                 IsAdmin = () => WindowsUtils.HasAdminRole(), IsDebug = () => ModBase.ModeDebug,
                 PackEnabled = () => ModModpackMode.Enabled, ApplyPackVisibility = target => ModModpackMode.ApplyVisibility((FormMain)target),
-                PackBlocksPage = value => ModModpackMode.BlocksPage((PageType)value),
+                PackBlocksRoute = (page, subPage) => ModModpackMode.BlocksRoute((PageType)page, subPage),
                 NormalizeSetupPage = value => (int)ModModpackMode.NormalizeSetupPage((PageSubType)value),
                 NormalizeInstancePage = value => (int)ModModpackMode.NormalizeInstancePage((PageSubType)value),
                 DisplayPackTitle = value => ModModpackMode.DisplayTitle(value), LogoSettings = LogoSettingsPort,

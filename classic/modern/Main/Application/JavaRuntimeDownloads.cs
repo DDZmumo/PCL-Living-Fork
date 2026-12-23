@@ -19,8 +19,11 @@ internal static class JavaRuntimeDownloads
 
     internal static bool IsManaged(Java java) => ManagedJavaRuntimeStore.IsManaged(ManagedJavaRuntimeStore.DefaultRoot, java);
 
+    internal static bool CanManage => !ModModpackMode.Locked(PackFeature.Java);
+
     internal static void StartInstall(JavaRuntimePackage package)
     {
+        if (!CanManage) { ModMain.Hint(PackGuard.Reason(PackFeature.Java)); return; }
         string vendor = JavaRuntimeCatalog.Distributions.GetValueOrDefault(package.Distribution, package.Distribution);
         string key = "install:" + package.Id;
         var store = Store();
@@ -46,6 +49,7 @@ internal static class JavaRuntimeDownloads
 
     internal static void StartUninstall(Java java)
     {
+        if (!CanManage) { ModMain.Hint(PackGuard.Reason(PackFeature.Java)); return; }
         if (!IsManaged(java)) return;
         if (!CanUninstall()) { ModMain.Hint("请在游戏退出、启动任务结束后再卸载 Java。"); return; }
         if (ModMain.MyMsgBox($"卸载 {java.Distribution ?? "Java"} {java.Version}？使用这套 Java 的实例需要重新选择。",
@@ -69,8 +73,10 @@ internal static class JavaRuntimeDownloads
         new(fence, name, work =>
         {
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(work.CreateCancellationToken(), fence.Token);
+            using var writer = PackGuard.TrackWriter(PackFeature.Java, linked.Cancel);
             body(work, linked.Token, action =>
             {
+                if (!CanManage) throw new IOException(PackGuard.Reason(PackFeature.Java));
                 fence.EnterDecision(linked.Token);
                 action();
             });

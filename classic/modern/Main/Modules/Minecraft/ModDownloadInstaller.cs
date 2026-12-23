@@ -64,7 +64,9 @@ internal static partial class ModDownloadInstaller {
         return new ModLoader.LoaderTask<string,string>("检查并替换已有模组", task => {
             if (approved is not null && !approved()) { task.Output = target; return; }
             var context = Context(owner, version);
-            CancellationToken token = task.CreateCancellationToken();
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(task.CreateCancellationToken());
+            using var writer = PCLCS.PackGuard.TrackWriter(PCLCS.PackFeature.Mods, linked.Cancel);
+            CancellationToken token = linked.Token;
             ModFileInstallResult result = null;
             Exception failure = null;
             // The worker owns the synchronous mutation and rollback. Canceling the UI task

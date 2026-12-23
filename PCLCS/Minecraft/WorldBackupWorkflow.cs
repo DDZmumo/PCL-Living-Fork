@@ -29,6 +29,7 @@ public sealed class WorldBackupWorkflow<TInstance> where TInstance : class {
             _host.Hint("请先关闭游戏并等待版本任务完成。", true);
             return;
         }
+        if (PackGuard.Locked(PackFeature.Maps)) { _host.Hint(PackGuard.Reason(PackFeature.Maps), true); return; }
         if (Interlocked.CompareExchange(ref BusyCount, 1, 0) != 0) return;
         bool removing = deleteIds is not null;
         string[]? ids = deleteIds?.ToArray();
@@ -38,11 +39,15 @@ public sealed class WorldBackupWorkflow<TInstance> where TInstance : class {
             SnapshotReservation = () => !restoring && (removing || !_engine.HasPendingRecovery(_host.GameFolder(instance))),
             StepName = removing ? "删除存档备份" : restoring ? "恢复世界" : "备份世界",
             Execute = (token, setOutput) => {
+                using var linked = CancellationTokenSource.CreateLinkedTokenSource(token);
+                using var writer = PackGuard.TrackWriter(PackFeature.Maps, linked.Cancel);
+                token = linked.Token;
                 Action<double>? progress = work.Progress;
                 if (removing) {
                     if (_host.Confirm($"永久删除选中的 {ids!.Length} 份存档备份？\r\n备份文件将直接删除，无法还原。不会删除当前存档。",
                         "删除存档备份", "删除") != 1) throw new OperationCanceledException();
                     token.ThrowIfCancellationRequested();
+                    PackGuard.ThrowIfLocked(PackFeature.Maps);
                     setOutput(_engine.DeletePointsWithCancellation(_host.GameFolder(instance), ids!, token));
                     return;
                 }
@@ -54,7 +59,9 @@ public sealed class WorldBackupWorkflow<TInstance> where TInstance : class {
                     if (!_host.SamePath(_host.VersionPath(instance), _host.GameFolder(instance)))
                         text += "\r\n此版本使用共用目录，恢复结果也会影响使用该存档目录的其他版本。";
                     if (_host.Confirm(text, "恢复存档备份", "恢复") != 1) throw new OperationCanceledException();
-                    setOutput(_engine.RestoreWithProgress(_host.GameFolder(instance), restoreId!, _host.Retention(instance), token, progress));
+                    PackGuard.ThrowIfLocked(PackFeature.Maps);
+                    setOutput(_engine.RestoreWithProgress(_host.GameFolder(instance), restoreId!, _host.Retention(instance), token, progress,
+                        beforeCommit: _ => PackGuard.ThrowIfLocked(PackFeature.Maps)));
                     return;
                 }
                 List<string> saved;

@@ -144,7 +144,7 @@
                         <Button Style="{DynamicResource GlassPresentationButton}" x:Name="BtnSystemSettingImp" Content="{lang:Tr '导入设置'}"/>
                     </StackPanel>
                 </local:GlassSettingItem>
-                <local:GlassSettingItem x:Name="LabModpackMode" Title="{lang:Tr '整合包模式'}" Description="{lang:Tr '只显示当前整合包的实例和相关设置。'}" Visibility="Collapsed">
+                <local:GlassSettingItem x:Name="LabModpackMode" Title="{lang:Tr '整合包模式'}" Description="重新开启作者为此启动器设置的限制，保留已完成的修改。" Visibility="Collapsed">
                     <CheckBox Style="{DynamicResource GlassPresentationSwitch}" x:Name="CheckModpackMode" Visibility="Collapsed"/>
                 </local:GlassSettingItem>
             </local:GlassSettingGroup>

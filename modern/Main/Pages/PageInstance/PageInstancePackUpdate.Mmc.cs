@@ -98,8 +98,10 @@ public partial class PageInstancePackUpdate {
                 LabSource.Text = mmcVerified is null ? LauncherText.Get("MMC / Prism 本地整合包 · 平台来源未核实") : mmcVerified.Identity.Platform + " · 项目 " + mmcVerified.Identity.ProjectId + " · 来源已核实";
                 if (mmcMinecraft.Length > 0) LabSource.Text += " · Minecraft " + mmcMinecraft;
                 BtnOrigin.Content = mmcVerified is null ? LauncherText.Get("核实平台来源") : LauncherText.Get("重新核实来源");
-                BtnLocal.IsEnabled = BtnBackups.IsEnabled = BtnOrigin.IsEnabled = true;
-                BtnOnline.IsEnabled = mmcVerified is not null;
+                BtnBackups.IsEnabled = true;
+            BtnLocal.IsEnabled = !ModModpackMode.Locked(PCLCS.PackFeature.LocalUpdate);
+            BtnOrigin.IsEnabled = !ModModpackMode.Locked(PCLCS.PackFeature.OnlineUpdate);
+                BtnOnline.IsEnabled = mmcVerified is not null && !ModModpackMode.Locked(PCLCS.PackFeature.OnlineUpdate);
                 GlassDialogControls.UpdateNotice(HintState, mmcVerified is null
                     ? "选择最初导入的原 ZIP 核实平台来源后，可在此选择同一项目的在线版本；也可直接从新版 MMC / Prism ZIP 更新。"
                     : "在线文件将核对同一平台项目、下载内容和 MMC 容器；确认前可预览文件与组件变更，个人存档会受到保护。",
@@ -159,7 +161,7 @@ public partial class PageInstancePackUpdate {
                 if (current != revision) return;
                 catalogLoading = false;
                 if (!MmcOwnerCurrent()) { ApplyMmcBlocked("实例状态已变化，请刷新页面后重新选择。"); return; }
-                BtnOnline.IsEnabled = true; RenderVersions();
+                BtnOnline.IsEnabled = !ModModpackMode.Locked(PCLCS.PackFeature.OnlineUpdate); RenderVersions();
             });
         }
     }

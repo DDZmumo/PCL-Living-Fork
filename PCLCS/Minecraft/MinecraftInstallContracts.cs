@@ -12,6 +12,7 @@ public class MinecraftInstallRequestData<TForge, TNeo, TResource, TLite>
     where TForge : class where TNeo : class where TResource : class where TLite : class {
     public string NewInstanceName = null!, InstanceFolder = null!;
     public McComponents Components = null!;
+    public McComponents? OriginalComponents;
     public string? MinecraftJson;
     public TForge? ForgeEntry;
     public TNeo? NeoForgeEntry;
@@ -51,6 +52,7 @@ public interface IMinecraftInstallLoaders<TLoader, TNetFile> {
     TLoader Combo<TInput>(string name, List<TLoader> steps, MinecraftDownloadLoaderSettings options);
     TLoader Download(string name, List<TNetFile> files, MinecraftDownloadLoaderSettings options);
     void Start<TInput>(TLoader loader, TInput input);
+    void Cancel(TLoader loader);
     void AddTaskbar<TInput>(TLoader loader);
     void OnStateChanged(TLoader loader, Action<TLoader> changed);
     string Name(TLoader loader);
@@ -59,6 +61,21 @@ public interface IMinecraftInstallLoaders<TLoader, TNetFile> {
     IEnumerable<TLoader> Children(TLoader loader);
     IEnumerable<string> TaskbarNames();
 }
+public static class PackInstallLoader {
+    public static void StartGuarded<TLoader, TNetFile, TInput>(this IMinecraftInstallLoaders<TLoader, TNetFile> loaders,
+        TLoader loader, TInput input, MinecraftInstallStates states, PackFeature? feature, Action<TLoader> changed) {
+        IDisposable? writer = feature is { } action ? PackGuard.TrackWriter(action, () => loaders.Cancel(loader)) : null;
+        try {
+            loaders.OnStateChanged(loader, current => {
+                int state = loaders.State(current);
+                if (state == states.Finished || state == states.Canceled || state == states.Failed) writer?.Dispose();
+                changed(current);
+            });
+            loaders.Start(loader, input);
+        } catch { writer?.Dispose(); throw; }
+    }
+}
+
 public sealed class MinecraftInstallHost<TLoader, TNetFile, TInstance, TForge, TNeo, TResource, TLib>
     where TLoader : class where TNetFile : class where TInstance : class where TLib : LegacyMinecraftLibrary {
     public IMinecraftInstallLoaders<TLoader, TNetFile> Loaders = null!;

@@ -97,5 +97,10 @@ public sealed partial class ModpackExportPipeline<TInstance, TLocal, TProject, T
                 if (FileUtils.Exists(host.BaseFolder() + file)) FileUtils.Copy(host.BaseFolder() + file, request.CacheFolder + file);
         }
         host.ConfigureMode(request.CacheFolder, request.IncludeLauncher, request.IncludeModpackMode);
+        if (request.IncludeLauncher && request.IncludeModpackMode && request.PolicyJson is not null) {
+            string path = ModpackPolicy.PathIn(request.CacheFolder);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, request.PolicyJson);
+        }
     }
 }

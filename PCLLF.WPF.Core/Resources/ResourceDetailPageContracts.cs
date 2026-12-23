@@ -82,6 +82,7 @@ public sealed class ResourceDetailDownloadHost<TLoader, TNetFile, TVersion, TIns
     public Action<string, int> Hint = null!;
     // The third argument is a safe file name. Resolve the pinned instance directory after showing progress.
     public Action<ResourceProjectModelData, TVersion, string, ResourceDownloadReason, TInstance> InstallMod = null!;
+    public Func<string, bool>? ConfirmModAction;
     public Func<string, bool>? ConfirmCompatibility;
     public Func<string?, string?, string, string?, string?> SaveFile = null!;
     public Action<string> Explorer = null!;

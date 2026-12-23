@@ -139,6 +139,20 @@ internal static class ModpackUpdateChecks
         catch (IOException error) when (ReferenceEquals(error, failure)) { failed = true; }
         Check(failed, "MP-09", "injected commit failure ignored or reclassified");
         Check(File.ReadAllText(Path.Combine(clean, "a.txt")) == "old-a" && File.ReadAllText(Path.Combine(clean, "b.txt")) == "old-b", "MP-10", "reverse rollback did not restore both original files");
+        // Tighten the policy after the last file is applied, just before the journal is finalized.
+        var rules = new ModpackPolicy { [PackFeature.LocalUpdate] = PackAccess.Allow };
+        bool blocked = false;
+        try {
+            ModpackUpdate.Engine.Commit((PackUpdatePlan)rollback, rollbackVersion, CancellationToken.None,
+                progress: value => { if (value >= 0.989) rules[PackFeature.LocalUpdate] = PackAccess.Disabled; },
+                validatePolicy: () => {
+                    if (rules.UpdateRefusal(false, false, false, Array.Empty<string>()) is not null) throw failure;
+                });
+        } catch (IOException error) when (ReferenceEquals(error, failure)) { blocked = true; }
+        Check(blocked && File.ReadAllText(Path.Combine(clean, "a.txt")) == "old-a" &&
+            File.ReadAllText(Path.Combine(clean, "b.txt")) == "old-b" &&
+            !File.Exists(Path.Combine(rollbackVersion, ModpackUpdate.ManifestName)),
+            "MP-10-policy", "Late restriction change did not roll back the complete transaction");
         foreach (string path in new[] { "a.txt", "b.txt" })
         { using FileStream exclusive = new(Path.Combine(clean, path), FileMode.Open, FileAccess.ReadWrite, FileShare.None); }
         Check(!Directory.EnumerateFiles(clean, "*.pcl-update-*", SearchOption.AllDirectories).Any(), "MP-10-handles", "rollback left staged files");

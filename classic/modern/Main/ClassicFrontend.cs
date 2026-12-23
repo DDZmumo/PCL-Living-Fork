@@ -125,6 +125,7 @@ public static partial class ClassicFrontend
 
     internal static bool TryRequestStyle(string value)
     {
+        if (PCLCS.PackGuard.ProtectsSetting("UiShellStyle")) return true;
         if (RequestSwitch is not { } request) return false;
         if (value == "1") request(1);
         return true;

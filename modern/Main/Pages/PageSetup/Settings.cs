@@ -251,15 +251,18 @@ namespace PCL
 
         public static void Set(string Key, object Value, ModMinecraft.McInstance Instance = null)
         {
+            if (PCLCS.PackGuard.ProtectsSetting(Key)) return;
             Key = Scope(Key);
             if (RetiredLoginDefault(Key) is null) Backend.Set(Key, Value, Instance);
         }
         public static void SetInstanceUserPreference(string Key, object Value, ModMinecraft.McInstance Instance = null)
         {
+            if (PCLCS.PackGuard.ProtectsSetting(Key)) return;
             if (!MmcLaunchPreferences.TrySaveUserPreference(Instance, Key, Value, reset: false)) Backend.Set(Key, Value, Instance);
         }
         public static void ResetInstanceUserPreference(string Key, ModMinecraft.McInstance Instance = null)
         {
+            if (PCLCS.PackGuard.ProtectsSetting(Key)) return;
             if (!MmcLaunchPreferences.TrySaveUserPreference(Instance, Key, null, reset: true)) Backend.Reset(Key, Instance);
         }
         private static void SetCore(string Key, object Value, ModMinecraft.McInstance Instance)
@@ -268,6 +271,7 @@ namespace PCL
         }
         public static void SetSafe(string Key, object Value, ModMinecraft.McInstance Instance = null)
         {
+            if (PCLCS.PackGuard.ProtectsSetting(Key)) return;
             Key = Scope(Key);
             if (RetiredLoginDefault(Key) is null) Backend.SetSafe(Key, Value, Instance);
         }
@@ -303,6 +307,7 @@ namespace PCL
         }
         public static void Reset(string Key, ModMinecraft.McInstance Instance = null)
         {
+            if (PCLCS.PackGuard.ProtectsSetting(Key)) return;
             if (ShellScopedSettings.IsScoped(Key)) Backend.ResetSavedPreference(Scope(Key));
             else Backend.Reset(Key, Instance);
         }

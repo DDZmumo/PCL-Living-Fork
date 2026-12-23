@@ -55,6 +55,12 @@ namespace PCL
             {
                 SetupLaunch = (global::System.Int32)global::PCL.FormMain.PageSubType.SetupLaunch,
                 SetupSystem = (global::System.Int32)global::PCL.FormMain.PageSubType.SetupSystem,
+                Java = (int)FormMain.PageSubType.SetupJava,
+                Personal = (int)FormMain.PageSubType.SetupPersonal,
+                LauncherUpdate = (int)FormMain.PageSubType.SetupUpdate,
+                SetupUi = (int)FormMain.PageSubType.SetupUI,
+                Clone = (int)FormMain.PageSubType.InstanceClone,
+                Update = (int)FormMain.PageSubType.InstancePackUpdate,
                 Download = (global::System.Int32)global::PCL.FormMain.PageType.Download,
                 Other = (global::System.Int32)global::PCL.FormMain.PageType.Other,
                 Favorites = (global::System.Int32)global::PCL.FormMain.PageType.Favorites,
@@ -69,7 +75,7 @@ namespace PCL
         private static global::PCLCS.ModpackModeInstanceView InstanceView()
         {
             global::PCLCS.ModpackModeInstanceView @init = new global::PCLCS.ModpackModeInstanceView();
-            return (@init.Export = null, @init.ModDownload = global::PCL.ModMain.FrmInstanceMod?.BtnManageDownload, @init.ModHintDownload = global::PCL.ModMain.FrmInstanceMod?.BtnHintDownload, @init.DisabledVersion = global::PCL.ModMain.FrmInstanceModDisabled?.BtnVersion, @init.RefreshOverview = new Action(() => global::PCL.ModMain.FrmInstanceOverall?.RefreshModpackVisibility()), @init.RefreshModify = new Action(() => global::PCL.ModMain.FrmDownloadModify?.RefreshModpackRestrictions()), @init.ModEmptyHint = new Action<global::System.String>(Text => global::PCL.ModMain.FrmInstanceMod.LabEmptyHint.Text = Text), @init.DisabledHint = new Action<global::System.String>(Text => global::PCL.ModMain.FrmInstanceModDisabled.LabModHint.Text = Text), @init.RefreshDisabledDownload = new Action(() => global::PCL.ModMain.FrmInstanceModDisabled.BtnDownload_Loaded()), @init.IsMmcContext = () => global::PCL.LauncherInstanceContext.IsMmcNavigationContext, @init.RefreshInstanceSidebar = () => LauncherInstanceContext.SyncInstanceContextIfLoaded(), @init).@init;
+            return (@init.Export = null, @init.ModDownload = global::PCL.ModMain.FrmInstanceMod?.BtnManageDownload, @init.ModHintDownload = global::PCL.ModMain.FrmInstanceMod?.BtnHintDownload, @init.RefreshOverview = new Action(() => global::PCL.ModMain.FrmInstanceOverall?.RefreshModpackVisibility()), @init.RefreshModify = new Action(() => global::PCL.ModMain.FrmDownloadModify?.RefreshModpackRestrictions()), @init.ModEmptyHint = new Action<global::System.String>(Text => global::PCL.ModMain.FrmInstanceMod.LabEmptyHint.Text = Text), @init.RefreshDisabledDownload = new Action(() => global::PCL.ModMain.FrmInstanceModDisabled?.BtnDownload_Loaded()), @init.IsMmcContext = () => global::PCL.LauncherInstanceContext.IsMmcNavigationContext, @init.RefreshInstanceSidebar = () => LauncherInstanceContext.SyncInstanceContextIfLoaded(), @init).@init;
         }
 
         private static global::PCL.PageSetupModpack CompactSettings
@@ -101,6 +107,13 @@ namespace PCL
                 return global::PCL.ModModpackMode.Service.CanEnable;
             }
         }
+        static ModModpackMode() {
+            global::PCLCS.PackGuard.ReadPolicy = () => Service.Policy;
+            global::PCLCS.PackGuard.ModeEnabled = () => Service.Enabled;
+        }
+        internal static global::PCLCS.ModpackPolicy Policy => Service.Policy;
+        internal static void ConfirmUnlock(bool remember) => Service.ConfirmUnlock(remember);
+        internal static bool Locked(global::PCLCS.PackFeature feature) => global::PCLCS.PackGuard.Locked(feature);
         internal static bool Enabled
         {
             get
@@ -117,6 +130,8 @@ namespace PCL
             if (Page is FormMain.PageSubType.SetupUpdate or FormMain.PageSubType.SetupPersonal or FormMain.PageSubType.SetupJava or FormMain.PageSubType.SetupLanguage) return Page;
             return ((global::PCL.FormMain.PageSubType)(global::PCL.ModModpackMode.Service.NormalizeSetupPage((global::System.Int32)Page)));
         }
+        internal static bool BlocksRoute(FormMain.PageType page, int subPage) => Service.BlocksRoute((int)page, subPage);
+
         internal static global::System.Boolean BlocksPage(global::PCL.FormMain.PageType Page)
         {
             return global::PCL.ModModpackMode.Service.BlocksPage((global::System.Int32)Page);

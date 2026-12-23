@@ -71,10 +71,14 @@ public sealed partial class DownloadInstallPageController<TOptiFine, TForgeLike,
         host.StartRequested(request);
     }
     public void StartInstall(TRequest request) {
+        if (PackGuard.Locked(PackFeature.Create)) {
+            host.Message(new ModpackMessage { Text = PackGuard.Reason(PackFeature.Create), Title = "整合包模式", Button1 = "确定" });
+            return;
+        }
         if ((State.SelectedForge is not null || State.SelectedNeoForge is not null || State.SelectedFabric is not null) && (host.IsolationSetting() == 0 || host.IsolationSetting() == 2)) {
             if (host.Message(new ModpackMessage { Text = "你尚未开启版本隔离，多个 MC 版本会共用同一个 Mod 文件夹。\r\n因此，游戏可能会因为读取到与当前版本不符的 Mod 而崩溃。\r\n推荐先在 设置 → 启动选项 → 默认版本隔离 中开启版本隔离！", Title = "版本隔离提示", Button1 = "取消下载", Button2 = "继续" }) == 1) return;
         }
-        if (!host.Install(request)) return;
+        if (PackGuard.Locked(PackFeature.Create) || !host.Install(request)) return;
         ExitSelectPage();
     }
 }

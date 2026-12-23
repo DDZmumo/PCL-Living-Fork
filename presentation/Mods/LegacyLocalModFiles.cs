@@ -91,6 +91,7 @@ public sealed class LegacyLocalModFiles<TMod,TProject,TVersion,TDownload>
                 }
                 foreach (var (path, expectedHash) in originalHashes.OrderBy(item => item.Key, StringComparer.OrdinalIgnoreCase)) {
                     token.ThrowIfCancellationRequested();
+                    PackGuard.ThrowIfLocked(PackFeature.Mods);
                     if (ReadHash(path, token) != expectedHash)
                         throw new IOException("原有 Mod 文件已变化，请重新检查更新：" + Path.GetFileName(path));
                     string backup = Path.Combine(WorkDirectory(path), Path.GetFileName(path));
@@ -99,12 +100,16 @@ public sealed class LegacyLocalModFiles<TMod,TProject,TVersion,TDownload>
                 }
                 foreach (Candidate candidate in candidates) {
                     token.ThrowIfCancellationRequested();
+                    PackGuard.ThrowIfLocked(PackFeature.Mods);
                     // The no-overwrite move also rejects a target created during the transaction.
                     File.Move(candidate.Temporary, candidate.Destination);
                     installed.Add(candidate);
                 }
-                token.ThrowIfCancellationRequested();
-                committed = true;
+                lock (PackGuard.Session) {
+                    PackGuard.ThrowIfLocked(PackFeature.Mods);
+                    token.ThrowIfCancellationRequested();
+                    committed = true;
+                }
             } catch (Exception error) {
                 var recovery = new List<string>();
                 foreach (Candidate candidate in Enumerable.Reverse(installed)) {

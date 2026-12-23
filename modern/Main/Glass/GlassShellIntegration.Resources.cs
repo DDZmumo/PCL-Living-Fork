@@ -73,10 +73,16 @@ internal sealed partial class GlassShellIntegration
         SubPage selected = favorites ? _owner.GlassFavoritesSubPage : _owner.GlassDownloadsSubPage;
         var rows = new List<GlassSidebarItem>();
         // Favorites open straight into one resource type; a mixed "all" list was hard to scan.
-        if (!favorites) rows.Add(Item(LauncherText.Get("原版游戏"), SubPage.Default, ResourceBrowserCatalog.InstallIcon));
-        rows.Add(new GlassSidebarItem { Label = favorites ? LauncherText.Get("收藏资源") : LauncherText.Get("社区资源"), IsHeader = true });
-        foreach (var category in ResourceBrowserCatalog.Categories)
+        var policy = favorites ? null : ModModpackMode.Policy;
+        if (!favorites && policy?.AllowsDownload(0) != false)
+            rows.Add(Item(LauncherText.Get("原版游戏"), SubPage.Default, ResourceBrowserCatalog.InstallIcon));
+        bool header = false;
+        foreach (var category in ResourceBrowserCatalog.Categories) {
+            if (policy?.AllowsDownload((int)category.Route) == false) continue;
+            if (!header) rows.Add(new GlassSidebarItem { Label = favorites ? LauncherText.Get("收藏资源") : LauncherText.Get("社区资源"), IsHeader = true });
+            header = true;
             rows.Add(Item(category.Title, category.Route, category.Icon));
+        }
         return rows;
 
         GlassSidebarItem Item(string label, SubPage route, string icon) => new() {

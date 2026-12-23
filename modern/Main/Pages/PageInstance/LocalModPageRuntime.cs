@@ -240,6 +240,7 @@ namespace PCL
                 State = new Func<global::System.Int32>(() => (global::System.Int32)Loader.State),
                 Error = new Func<global::System.Exception>(() => Loader.Error),
                 Start = new Action(() => Loader.Start()),
+                Cancel = () => Loader.Cancel(),
                 AddTaskbar = new Action(() => global::PCL.ModLoader.LoaderTaskbarAdd(Loader))
             };
             Port.SetOnStateChanged = new Action<global::System.Action<global::PCLLF.Presentation.Mods.LegacyModUpdateJob>>(Work => Loader.OnStateChanged = new Action<global::PCL.ModLoader.LoaderBase>(_ => Work(Port)));

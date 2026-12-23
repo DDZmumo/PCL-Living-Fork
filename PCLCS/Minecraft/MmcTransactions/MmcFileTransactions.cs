@@ -69,8 +69,15 @@ public static class MmcFileTransactions {
             }
             ValidateTargets(paths, journal, forward: true);
             checkpoint?.Invoke(MmcTransactionCheckpoint.BeforeDecision, -1);
-            cancellationToken.ThrowIfCancellationRequested();
-            WriteMarker(directory, journal, preparedHash, "CommitDecided"); decided = true;
+            // Keep scans, UI callbacks and the cancellation fence outside the session lock.
+            // Re-enabling restrictions and publishing the decision must be ordered.
+            void Decide() {
+                request.ValidateCommit?.Invoke();
+                cancellationToken.ThrowIfCancellationRequested();
+                WriteMarker(directory, journal, preparedHash, "CommitDecided"); decided = true;
+            }
+            if (request.ValidateCommit is null) Decide();
+            else lock (PackGuard.Session) Decide();
             checkpoint?.Invoke(MmcTransactionCheckpoint.CommitDecided, -1);
             // Cancellation after the durable decision completes the commit rather than reporting cancel.
             return Finish(paths, directory, journal, preparedHash, committed: true, checkpoint);

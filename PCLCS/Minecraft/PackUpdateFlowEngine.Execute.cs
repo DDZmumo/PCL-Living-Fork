@@ -16,7 +16,10 @@ public sealed partial class PackUpdateFlowEngine<TFile, TPackage, TChange, TPlan
     where TFile : PackUpdateFileData where TPackage : PackUpdatePackageData<TFile>
     where TChange : PackUpdateChangeData<TFile> where TPlan : PackUpdatePlanData<TPackage, TChange>
     where TVersion : ResourceVersionModelData where TInstance : class where TTask : class where TCombo : class where TWorker : class where TProgress : class {
-    public void Execute(TInstance instance, bool online, string? archivePath, TTask task, string? requestedVersion = null) {
+    public void Execute(TInstance instance, bool online, string? archivePath, TTask task, string? requestedVersion = null) =>
+        ExecuteCore(instance, online, archivePath, task, requestedVersion, PackGuard.ReadPolicy() is not null);
+
+    private void ExecuteCore(TInstance instance, bool online, string? archivePath, TTask task, string? requestedVersion, bool hadPolicy) {
         MmcInstanceCapabilities.RequireLegacy(host.VersionFolder(instance), "旧整合包更新");
         CancellationToken token = host.Cancellation(task); string stage = host.TempFolder();
         void Stage(PackUpdateStage phase, string? detail = null) => host.SetStage(task, phase, PackUpdateStageState.Running, detail);
@@ -86,8 +89,19 @@ public sealed partial class PackUpdateFlowEngine<TFile, TPackage, TChange, TPlan
             }
         }
         host.SetProgress(task, 0.65);
-        bool runtimeChanged = !Same(host.Version(instance).VanillaName, package.Minecraft) || host.Version(instance).ModLoaderVersions.Count != package.Loaders.Count ||
+        bool minecraftChanged = !Same(host.Version(instance).VanillaName, package.Minecraft);
+        bool loaderChanged = host.Version(instance).ModLoaderVersions.Count != package.Loaders.Count ||
             package.Loaders.Any(pair => !host.Version(instance).ModLoaderVersions.ContainsKey(pair.Key) || !Same(host.Version(instance).ModLoaderVersions[pair.Key], pair.Value));
+        bool runtimeChanged = minecraftChanged || loaderChanged;
+        HashSet<PackFeature> AffectedFeatures() {
+            // Inspect the current choices on every check. Rebuilding the install manifest below
+            // preserves local launch preferences and is not a replacement of the settings file.
+            var paths = plan.Changes.Concat(plan.PreviewChanges)
+                .SelectMany(change => change.AffectedPaths())
+                .ToArray();
+            return ModpackPolicy.UpdateFeatures(minecraftChanged, loaderChanged, paths,
+                runtimeSettings: paths.Any(ModpackPolicy.ReplacesLaunchSettings));
+        }
         Dictionary<string, string?> runtimeBefore = new(StringComparer.OrdinalIgnoreCase);
         foreach (string relative in new[] { host.Name(instance) + ".json", host.Name(instance) + ".jar", "PCL/config.json" })
             runtimeBefore[relative] = PackUpdateEngine<TFile, TPackage, TChange, TPlan, TNetFile>.Digest(update.Target(host.VersionFolder(instance), relative), token: token);
@@ -95,7 +109,19 @@ public sealed partial class PackUpdateFlowEngine<TFile, TPackage, TChange, TPlan
             (runtimeChanged ? "Minecraft 或加载器将更新；存档会保留，请确认新版本兼容。" : "");
         Done(PackUpdateStage.PrepareFiles);
         host.SetStage(task, PackUpdateStage.ConfirmPreview, PackUpdateStageState.AwaitingConfirmation, "等待玩家确认，尚未应用文件");
-        if (host.Preview(summary, plan, () => host.Version(instance)) != 1) throw new OperationCanceledException();
+        ModpackPolicy? ReadUpdatePolicy() {
+            var current = PackGuard.ReadPolicy();
+            if (current is null && hadPolicy && PackGuard.ModeEnabled())
+                throw new IOException("整合包限制配置已失效，已停止更新。请重新检查更新。");
+            hadPolicy |= current is not null;
+            return current;
+        }
+        var previewPolicy = ReadUpdatePolicy();
+        plan.PolicyPreviewOnly = previewPolicy?[online ? PackFeature.OnlineUpdate : PackFeature.LocalUpdate] == PackAccess.Preview;
+        if (previewPolicy?.UpdateRefusal(online, AffectedFeatures()) is { } notice) summary = notice + "\r\n" + summary;
+        if (host.Preview(summary, plan, () => host.Version(instance)) != 1 || plan.PolicyPreviewOnly) throw new OperationCanceledException();
+        var confirmedPolicy = ReadUpdatePolicy();
+        if (confirmedPolicy?.UpdateRefusal(online, AffectedFeatures()) is { } reason) { host.HintRed(reason); throw new OperationCanceledException(); }
         Done(PackUpdateStage.ConfirmPreview);
         Stage(PackUpdateStage.ValidateChoices);
         PackDependencyGraphResult dependencies = update.CheckDependencies(plan, token);
@@ -149,6 +175,14 @@ public sealed partial class PackUpdateFlowEngine<TFile, TPackage, TChange, TPlan
         update.ValidateChoices(plan, token);
         int operationCount = update.PlannedOperationCount(plan, token) + extras.Count + 1;
         bool applying = false;
+        // The choices are final. Cache only what the transaction touches, never the
+        // authorization decision. A late refusal must propagate into transaction rollback.
+        var affected = AffectedFeatures();
+        void ValidateCommitPolicy() {
+            var current = ReadUpdatePolicy();
+            if (current?.UpdateRefusal(online, affected) is { } changed) throw new IOException(changed);
+        }
+        ValidateCommitPolicy();
         string backup = update.Commit(plan, host.VersionFolder(instance), token, extras,
             index => {
                 // The first callback runs only after all original files and the
@@ -161,7 +195,7 @@ public sealed partial class PackUpdateFlowEngine<TFile, TPackage, TChange, TPlan
                 host.SetProgress(task, 0.9 + 0.08 * Math.Min(1, Math.Max(0, value)));
                 host.SetStageProgress(task, applying ? PackUpdateStage.ApplyFiles : PackUpdateStage.BackupFiles,
                     applying ? (value - 0.45) / 0.55 : value / 0.45);
-            });
+            }, validatePolicy: ValidateCommitPolicy);
         Done(PackUpdateStage.ApplyFiles);
         host.SetProgress(task, 0.98); host.SetOutput(task, backup);
         Stage(PackUpdateStage.RefreshInstance);

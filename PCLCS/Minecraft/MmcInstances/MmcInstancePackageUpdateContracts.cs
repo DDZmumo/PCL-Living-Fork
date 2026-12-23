@@ -50,6 +50,21 @@ public sealed class MmcInstancePackageUpdatePreview {
     internal ImmutableDictionary<string, ImmutableArray<byte>> SourceObjects { get; }
     internal ImmutableArray<MmcDefinitionChangeSourceCopy> SourceCopies { get; }
     internal MmcPackageUpdatePlan Plan { get; }
+
+    // Display rows omit some mutations, including the destination of disabled files.
+    // Freeze only the affected categories. Permissions may change during the transaction.
+    public Func<string?> CreatePolicyCheck(bool online, bool hadPolicy = false) {
+        var paths = Plan.Changes.Concat(Plan.PreviewChanges).SelectMany(change => change.AffectedPaths()).ToArray();
+        var affected = ModpackPolicy.UpdateFeatures(ChangesMinecraftVersion,
+            Components.Any(c => c.Uid != "net.minecraft" && (c.Before != c.AuthorAfter || c.Removed)),
+            paths, !RuntimeChanges.IsEmpty || paths.Any(ModpackPolicy.ReplacesLaunchSettings));
+        return () => {
+            var current = PackGuard.ReadPolicy();
+            if (current is null && hadPolicy && PackGuard.ModeEnabled()) return "整合包限制配置已失效，请重新检查更新。";
+            hadPolicy |= current is not null;
+            return current?.UpdateRefusal(online, affected);
+        };
+    }
     internal ImmutableArray<MmcDefinitionChangeLocalFact> LocalInputs { get; }
     internal MmcInstancePackageUpdatePreview(MmcInstancePackageUpdateRequest selection, MmcInstancePackageUpdateChoices choices,
         string hash, string packageHash, ImmutableArray<MmcPackageComponentDifference> components, ImmutableArray<MmcPackageFileDifference> files, ImmutableArray<MmcInstanceDefinitionDifference> runtimeChanges,
@@ -71,6 +86,8 @@ public sealed record MmcInstancePackageUpdatePreviewResult(MmcInstanceBackendSta
 public sealed record MmcInstancePackageUpdateCommitRequest(MmcInstancePackageUpdatePreview Preview, string ExpectedPreviewSha256) {
     public Action<MmcTransactionCheckpoint, int>? TransactionCheckpoint { get; init; }
     public Action? BeforeTransaction { get; init; }
+    public Action? ValidateCommitPolicy { get; init; }
+    public Action? BeforeCommitDecision { get; init; }
 }
 public sealed record MmcInstancePackageUpdateResult(MmcInstanceBackendStatus Status, MmcInstanceDefinition? Definition = null,
     MmcBoundLaunchPlan? BoundPlan = null, MmcInstanceHistoryPoint? UndoPoint = null, ImmutableArray<string> WorldBackupIds = default, string? Failure = null);

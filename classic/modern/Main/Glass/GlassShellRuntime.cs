@@ -308,8 +308,8 @@ internal sealed class GlassShellRuntime : IDisposable {
         _emptyRecentRetries = 0;
     }
 
-    private static bool CanOfferInstall() => !ModModpackMode.Enabled &&
-        (!Settings.Get<bool>("UiHiddenPageDownload") || PageSetupUI.HiddenForceShow);
+    private static bool CanOfferInstall() => PCLCS.PackGuard.CanOfferInstall(
+        ModModpackMode.Enabled, !Settings.Get<bool>("UiHiddenPageDownload") || PageSetupUI.HiddenForceShow);
 
     private void OnStartRequested(object? sender, EventArgs arguments) {
         VerifyUsable();
@@ -409,7 +409,11 @@ internal sealed class GlassShellRuntime : IDisposable {
         ShowLegacyHome = false;
         VerifyUsable();
         if (page is not (0 or 1 or 10 or 2 or 3 or 4)) return;
-        _owner.PageChange((FormMain.PageType)page);
+        if ((FormMain.PageType)page == FormMain.PageType.Download && ModModpackMode.Policy is { } policy) {
+            int route = policy.FirstDownloadRoute();
+            if (route < 0) return;
+            _owner.PageChange(FormMain.PageType.Download, (FormMain.PageSubType)route);
+        } else _owner.PageChange((FormMain.PageType)page);
         _requestWorkspaceRefresh();
     }
     private void OnDependencyCheckChanged(bool value) => SetDependencySetting("LaunchModDependencyCheck", value);

@@ -99,6 +99,11 @@ public sealed partial class FolderSelectionPageController<TFolder, TKind, TInsta
     public void RenderPackFolderList() {
         TFolder folder = host.PackFolder(); host.OwnerPanel().Children.Clear(); host.OwnerPanel().Children.Add(Heading("文件夹列表"));
         FrameworkElement row = host.FolderRow(folder, null); host.CheckRow(row, true, true); host.OwnerPanel().Children.Add(row);
+        if (PackGuard.ReadPolicy()?.Locked(PackFeature.Import) == false) {
+            FrameworkElement install = host.ActionRow(2);
+            host.OwnerPanel().Children.Add(install);
+            host.BindClick(install, host.InstallPack);
+        }
     }
     public static void Add(FolderSelectionPageHost<TFolder, TInstance> host) {
         if (host.ModpackEnabled()) return;

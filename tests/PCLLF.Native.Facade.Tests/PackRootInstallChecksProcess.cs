@@ -44,7 +44,7 @@ internal static partial class PackRootInstallChecks
         Process? child=null;Task<string>? stdout=null,stderr=null;bool complete=false;
         Exception? primaryFailure=null;
         try{
-            string output=Path.Combine(root,"output");Native.Call(typeof(Program),"CopyOutput",null,AppContext.BaseDirectory,output);
+            string output=Path.Combine(root,"output");Native.Call(typeof(Program),"CopyOutput",null,AppContext.BaseDirectory,output,true);
             string executable=Path.Combine(output,Path.GetFileNameWithoutExtension(Assembly.GetExecutingAssembly().Location)+".exe");Native.Check(File.Exists(executable),"Actual Windows fixture apphost is missing.");
             ProcessStartInfo start=new(executable){UseShellExecute=false,WorkingDirectory=root,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};
             foreach(string argument in new[]{"--groups",Group,ChildSwitch,nonce,"--isolated","--fixture",root})start.ArgumentList.Add(argument);

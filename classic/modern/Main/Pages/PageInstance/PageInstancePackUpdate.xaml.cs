@@ -79,12 +79,13 @@ public partial class PageInstancePackUpdate : IRefreshable {
             LabName.Text = string.IsNullOrWhiteSpace(recordedName) || recordedName == LabVersion.Text ? owner.Name : recordedName;
             var source = record?["source"] as JObject;
             LabSource.Text = (source?["platform"]?.ToString() ?? "本地整合包") + (record?["minecraft"] is null ? "" : " · Minecraft " + record["minecraft"]);
-            BtnOnline.IsEnabled = source is not null;
-            BtnLocal.IsEnabled = BtnBackups.IsEnabled = true;
+            BtnOnline.IsEnabled = source is not null && !ModModpackMode.Locked(PCLCS.PackFeature.OnlineUpdate);
+            BtnBackups.IsEnabled = true;
+            BtnLocal.IsEnabled = !ModModpackMode.Locked(PCLCS.PackFeature.LocalUpdate);
             HintState.Theme = record is null ? MyHint.Themes.Yellow : MyHint.Themes.Blue;
             HintState.Text = record is null ? "尚未找到整合包记录。从文件更新时，可选择正确的原始整合包补全记录。" : "以整合包新版为准，保留兼容的个人修改；确认更新前可查看全部文件变更。";
             RenderVersions();
-            if (source is not null) _ = LoadVersionsAsync((JObject)record.DeepClone(), current);
+            if (BtnOnline.IsEnabled) _ = LoadVersionsAsync((JObject)record.DeepClone(), current);
             });
         } catch (Exception error) {
             if (Dispatcher.HasShutdownStarted) return;
@@ -105,7 +106,7 @@ public partial class PageInstancePackUpdate : IRefreshable {
             if (!Dispatcher.HasShutdownStarted) await Dispatcher.InvokeAsync(() => { if (current == revision) catalogError = error.Message; });
         } finally {
             if (!Dispatcher.HasShutdownStarted) await Dispatcher.InvokeAsync(() => {
-                if (current == revision && Current()) { catalogLoading = false; BtnOnline.IsEnabled = true; RenderVersions(); }
+                if (current == revision && Current()) { catalogLoading = false; BtnOnline.IsEnabled = !ModModpackMode.Locked(PCLCS.PackFeature.OnlineUpdate); RenderVersions(); }
             });
         }
     }

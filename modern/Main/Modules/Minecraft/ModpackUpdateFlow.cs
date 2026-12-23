@@ -188,7 +188,7 @@ namespace PCL
         {
             global::PCL.ModpackUpdatePreviewView preview = null;
             try {
-                return global::PCL.ModMain.MyMsgBoxConfirmContent(Summary, "整合包更新预览", "按以上选择更新", () => preview = new global::PCL.ModpackUpdatePreviewView(Plan, Version().VanillaName, Version().ModLoaderVersions, true), IsWarn: false);
+                return global::PCL.ModMain.MyMsgBoxConfirmContent(Summary, "整合包更新预览", Plan.PolicyPreviewOnly ? "关闭预览" : "按以上选择更新", () => preview = new global::PCL.ModpackUpdatePreviewView(Plan, Version().VanillaName, Version().ModLoaderVersions, true), IsWarn: false);
             } finally {
                 // Preview runs on the update worker. Wait for readers before its staging
                 // directory or instance lock can be released; this never waits for UI callbacks.

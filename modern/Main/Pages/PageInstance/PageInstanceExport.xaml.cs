@@ -66,6 +66,11 @@ namespace PCL
             }
         }
 
+        private void EditPackPolicy(object sender, System.Windows.RoutedEventArgs args)
+        {
+            if (!IsMmcExport) Controller.EditPolicy();
+        }
+
         public PageInstanceExport() : this(global::PCL.LauncherInstanceContext.Instance, false, global::System.Guid.Empty)
         {
         }
@@ -91,6 +96,7 @@ namespace PCL
             if (!this.IsMmcExport)
                 this.Pipeline = new global::PCLCS.ModpackExportPipeline<global::PCL.ModMinecraft.McInstance, global::PCL.LocalResourceFile, global::PCL.ResourceProject, global::PCL.ResourceVersion>(global::PCL.PageInstanceExport.CreatePipelineHost());
             InitializeComponent();
+            CheckOptionsModpackMode.Unchecked += (_, _) => PackPolicySlot.Content = null;
             GlassDialogControls.Callout(HintJava);
             if (!IsMmcExport) _groups = new GlassExportGroups(PanOptions);
             // The export action floats over the wallpaper at the bottom of the page, frosted like the other page actions.
@@ -128,6 +134,9 @@ namespace PCL
                 Basic = CheckOptionsBasic,
                 Java = CheckOptionsJava,
                 Launcher = CheckOptionsPcl,
+                PolicySummary = text => LabPackPolicy.Text = text,
+                PolicyPanel = WorkbenchPackPolicyPanel.Shared,
+                PolicySlot = PackPolicySlot,
                 Custom = CheckOptionsPclCustom,
                 ModpackMode = CheckOptionsModpackMode,
                 Isolation = CheckAdvancedVersionIsolation,
@@ -183,7 +192,7 @@ namespace PCL
             }
             var caption = HintExportConfiguration.Child;
             HintExportConfiguration.Child = null;
-            var dismiss = GlassDialogControls.Button(LauncherText.Get("关闭"));
+            var dismiss = GlassControls.Command(LauncherText.Get("关闭"), size: GlassControls.Size.Compact);
             var notice = new DockPanel();
             DockPanel.SetDock(dismiss, Dock.Right);
             dismiss.Margin = new Thickness(8, 0, 0, 0);
@@ -229,7 +238,7 @@ namespace PCL
                 AdjustAnimation = new Action<global::System.Int32>(Value => global::PCL.ModAnimation.AniControlEnabled += Value),
                 Animation = new Func<global::System.Int32>(() => global::PCL.ModAnimation.AniControlEnabled),
                 ReleaseBuild = new Func<global::System.Boolean>(() => (global::PCL.ModBase.BuildType == global::PCL.ModBase.BuildTypes.Release)),
-                ModpackEnabled = new Func<global::System.Boolean>(() => global::PCL.ModModpackMode.Enabled),
+                ModpackEnabled = new Func<global::System.Boolean>(() => ModModpackMode.Enabled && (ModModpackMode.Policy?.Locked(global::PCLCS.PackFeature.Export) ?? true)),
                 SetHelpEvent = new Action<global::System.String>(Value => global::PCL.CustomEventService.SetEventData(this.BtnAdvancedHelp, Value)),
                 CreateOption = new Func<global::PCL.ExportOption>(() => new global::PCL.ExportOption()),
                 TaskNames = new Func<global::System.Collections.Generic.IEnumerable<global::System.String>>(() => global::PCL.ModLoader.LoaderTaskbar.Select(Loader => Loader.Name)),

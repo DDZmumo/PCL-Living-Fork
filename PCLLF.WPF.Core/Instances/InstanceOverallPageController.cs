@@ -27,7 +27,9 @@ public sealed class InstanceOverallPageController<TInstance, TState, TCard, TIte
     public void Loaded() { view.ScrollHome(); Reload(); if (view.IsLoaded()) return; view.SetLoaded(true); view.ResizeDisplay(); }
     public void RefreshModpackVisibility() {
         Visibility hidden = host.ModpackEnabled() ? Visibility.Collapsed : Visibility.Visible;
-        view.Delete.Visibility = hidden; view.Star.Visibility = hidden; view.Installed.Visibility = host.ModpackEnabled() ? Visibility.Visible : Visibility.Collapsed;
+        view.Delete.Visibility = PackGuard.ReadPolicy()?.Locked(PackFeature.Delete) == false ? Visibility.Visible : hidden;
+        view.Star.Visibility = hidden;
+        view.Installed.Visibility = host.ModpackEnabled() ? Visibility.Visible : Visibility.Collapsed;
         if (view.Header() is not null) {
             view.SetHeaderInfo(view.Header()!, host.ModpackEnabled() ? "" : view.OriginalHeaderInfo());
             foreach (Canvas logo in view.Header()!.Children.OfType<Canvas>()) {
@@ -141,7 +143,7 @@ public sealed class InstanceOverallPageController<TInstance, TState, TCard, TIte
         } catch (Exception ex) { host.ErrorAlert(ex, $"尝试补全文件失败（{host.Instance().Name}）"); }
     }
     public void Delete() {
-        if (host.ModpackEnabled()) return;
+        if (PackGuard.ReadPolicy()?.Locked(PackFeature.Delete) ?? host.ModpackEnabled()) return;
         TInstance? target = null;
         try {
             target = host.Instance();

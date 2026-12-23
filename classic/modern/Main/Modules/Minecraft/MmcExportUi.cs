@@ -57,6 +57,7 @@ internal static class MmcExportUi {
         MeloongCore.Wpf.Dialogs.SaveFile("导出 MMC 整合包（已有文件不会覆盖）", defaultName + ".zip", filter: new[] { ("zip", "MMC / Prism 整合包") });
 
     internal static ModLoader.LoaderCombo<string> Start(MmcInstanceExportRequest request) {
+        if (ModModpackMode.Locked(PCLCS.PackFeature.Export)) throw new IOException(PCLCS.PackGuard.Reason(PCLCS.PackFeature.Export));
         if (Interlocked.CompareExchange(ref busy, 1, 0) != 0) throw new IOException("另一项 MMC 导出任务尚未完成。");
         var fence = new MmcOperationCancellationFence(() => Interlocked.Exchange(ref busy, 0));
         var worker = new MmcOperationWorker<string, MmcInstanceExportResult>(fence, "核对导出内容", task => {

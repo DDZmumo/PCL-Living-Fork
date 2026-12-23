@@ -47,7 +47,7 @@ namespace PCL
         {
             return new global::PCLCS.ModpackInstallHost<global::PCL.ModLoader.LoaderBase, global::PCL.ModNet.NetFile, global::PCL.ResourceVersion, global::PCL.ResourceProject, global::PCL.ExportedVersionIsolation.Choice, global::PCL.ModDownload.DlOptiFineListEntry>()
             {
-                PackMode = new Func<global::System.Boolean>(() => global::PCL.ModModpackMode.Enabled),
+                PackMode = new Func<global::System.Boolean>(() => ModModpackMode.Enabled && (ModModpackMode.Policy?.Locked(PCLCS.PackFeature.Import) ?? true)),
                 BaseFolder = new Func<global::System.String>(() => global::MeloongCore.Paths.Base),
                 MinecraftFolder = new Func<global::System.String>(() => global::PCL.ModMinecraft.McFolderSelected),
                 RequestTempFolder = new Func<global::System.String>(() => global::PCL.ModMain.RequestTaskTempFolder()),

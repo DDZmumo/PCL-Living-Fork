@@ -62,7 +62,7 @@ internal static partial class LauncherShellSession
 
     internal static void RequestSwitch(int style)
     {
-        if (_application is null || _switching || style is not (0 or 1)) return;
+        if (_application is null || _switching || style is not (0 or 1) || PCLCS.PackGuard.ProtectsSetting("UiShellStyle")) return;
         _switching = true;
         _application.Dispatcher.InvokeAsync(() => Switch(style), DispatcherPriority.Input);
     }

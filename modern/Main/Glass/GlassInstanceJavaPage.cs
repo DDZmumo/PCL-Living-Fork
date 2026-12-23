@@ -170,6 +170,7 @@ internal sealed class GlassInstanceJavaPage : GlassJavaRuntimePage
 
     private void ReadSettings()
     {
+        IsEnabled = !ModModpackMode.Locked(PCLCS.PackFeature.Java);
         if (_instance is not { } instance) return;
         _mode = Math.Clamp(Settings.Get<int>("VersionArgumentJavaV2", instance), 0, 3);
         _syncing = true;

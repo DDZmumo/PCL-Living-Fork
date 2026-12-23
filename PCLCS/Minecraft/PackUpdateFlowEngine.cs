@@ -25,6 +25,9 @@ public sealed partial class PackUpdateFlowEngine<TFile, TPackage, TChange, TPlan
     private static bool Same(string? left, string? right) => (left ?? "") == (right ?? "");
     public bool IsUpdating => host.ReadActive() != 0;
     public void Start(TInstance? instance, bool online, string? requestedVersion = null) {
+        var source = online ? PackFeature.OnlineUpdate : PackFeature.LocalUpdate;
+        var initialPolicy = PackGuard.ReadPolicy();
+        if (initialPolicy?.Locked(source) == true) { host.HintRed(PackGuard.Reason(source)); return; }
         if (instance is not null) {
             var capability = MmcInstanceCapabilities.LegacyOperation(host.VersionFolder(instance), "旧整合包更新");
             if (!capability.Allowed) { host.HintRed(capability.RefusalReason!); return; }
@@ -35,7 +38,7 @@ public sealed partial class PackUpdateFlowEngine<TFile, TPackage, TChange, TPlan
         string? archivePath = null;
         if (!online) { archivePath = host.SelectFile("选择新版整合包"); if (string.IsNullOrEmpty(archivePath)) return; }
         if (host.CompareExchangeActive(1, 0) != 0) { host.Hint("请等待当前整合包更新完成。"); return; }
-        TTask step = host.CreateStep("比较并更新整合包文件", task => Execute(instance, online, archivePath!, task, requestedVersion));
+        TTask step = host.CreateStep("比较并更新整合包文件", task => ExecuteCore(instance, online, archivePath!, task, requestedVersion, initialPolicy is not null));
         TCombo loader = host.CreateCombo("更新整合包：" + host.Name(instance), step);
         TWorker worker = host.CreateWorker(loader, host.VersionFolder(instance));
         if (!host.TryAcquire(worker, host.VersionFolder(instance))) { host.ExchangeActive(0); return; }

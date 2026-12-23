@@ -10,12 +10,26 @@ namespace PCLCS;
 
 public sealed partial class MinecraftInstallEngine<TLoader, TNetFile, TInstance, TState, TCard, TOptiFine, TForgeLike, TForge, TNeo, TLite, TLib, TResource, TRequest> {
     public bool McInstallStart(TRequest request) {
-        try { TLoader loader = Combo<string>(request.NewInstanceName + " 安装", McInstallLoadersGet(request)); Begin(loader, request.InstanceFolder, true); return true; }
+        if (PackGuard.Locked(PackFeature.Create)) { Hint(PackGuard.Reason(PackFeature.Create), 1); return false; }
+        try {
+            TLoader loader = Combo<string>(request.NewInstanceName + " 安装", McInstallLoadersGet(request));
+            Begin(loader, request.InstanceFolder, installState: true);
+            return true;
+        }
         catch (Exception error) { Logger.Error(error, "开始合并安装失败"); return false; }
     }
     public bool McModificationStart(TRequest request, TInstance instance) {
         try {
             MmcInstanceInspector.AssertLegacyOperationAllowed(instance.PathVersion, "组件修改");
+            var original = request.OriginalComponents ?? Configs.McInstallManifest.Get(instance.Config)?.Components;
+            var requested = request.Components;
+            bool minecraft = (original?.MinecraftVersion ?? instance.Version.VanillaName) != requested.MinecraftVersion;
+            bool components = original is null || !(original with { MinecraftVersion = requested.MinecraftVersion }).IsEquivalentTo(requested);
+            void ValidateModification() {
+                if (minecraft) PackGuard.ThrowIfLocked(PackFeature.Minecraft);
+                if (components) PackGuard.ThrowIfLocked(PackFeature.Loader);
+            }
+            ValidateModification();
             string targetFolder = instance.PathIndie;
             List<TLoader> loaders = new() { Task<int, int>("检查 Natives 文件占用", _ => {
                 foreach (string file in DirectoryUtils.EnumerateFiles(host.NativesFolder(instance), includeSubDirectories: true, searchPattern: "*.dll"))
@@ -27,7 +41,8 @@ public sealed partial class MinecraftInstallEngine<TLoader, TNetFile, TInstance,
             loaders.AddRange(McInstallLoadersGet(build));
             bool renameFailed = false;
             loaders.Add(Task<int, int>("修改版本", _ => {
-                McInstallCommit(instance, Configs.McInstallManifest.Get(host.NewInstance(buildFolder).Config)!, buildFolder, targetFolder);
+                ValidateModification();
+                CommitModification(instance, Configs.McInstallManifest.Get(host.NewInstance(buildFolder).Config)!, buildFolder, targetFolder, ValidateModification);
                 TInstance? updated;
                 if (request.NewInstanceName is null) updated = host.NewInstance(instance.PathVersion).Load();
                 else {
@@ -53,7 +68,13 @@ public sealed partial class MinecraftInstallEngine<TLoader, TNetFile, TInstance,
                 else if (state == host.States.Failed) Message(host.Loaders.Error(current)!.GetDisplay(true), host.Loaders.Name(current) + "失败", true);
                 else if (state == host.States.Canceled) Hint(host.Loaders.Name(current) + "已取消！");
             });
-            RedoableWorker worker = new(host.FileWorkload(loader, instance.PathVersion));
+            var workload = host.FileWorkload(loader, instance.PathVersion);
+            RedoableWorker worker = new(() => {
+                void Cancel() => host.Loaders.Cancel(loader);
+                using var gameWriter = minecraft ? PackGuard.TrackWriter(PackFeature.Minecraft, Cancel) : null;
+                using var loaderWriter = components ? PackGuard.TrackWriter(PackFeature.Loader, Cancel) : null;
+                workload();
+            });
             if (host.TryAcquire(worker, instance.PathVersion)) {
                 worker.Stopped += () => host.RunInUi(host.RefreshInstanceList);
                 worker.Start(); host.RefreshInstanceList();
@@ -61,7 +82,9 @@ public sealed partial class MinecraftInstallEngine<TLoader, TNetFile, TInstance,
             host.Loaders.AddTaskbar<string>(loader); host.RefreshDownload(); host.RibbleDownload(); return true;
         } catch (Exception error) { host.RefreshInstanceList(); Logger.Error(error, "开始修改版本失败", LogBehavior.Toast); return false; }
     }
-    public void McInstallCommit(TInstance instance, McInstallManifest newManifest, string buildFolder, string targetFolder) {
+    public void McInstallCommit(TInstance instance, McInstallManifest newManifest, string buildFolder, string targetFolder) =>
+        CommitModification(instance, newManifest, buildFolder, targetFolder, null);
+    private void CommitModification(TInstance instance, McInstallManifest newManifest, string buildFolder, string targetFolder, Action? validate) {
         MmcInstanceCapabilities.RequireLegacy(instance.PathVersion, "组件修改");
         MmcInstanceCapabilities.RequireLegacyContainingInstance(targetFolder, "组件修改");
         host.BeforeMinecraftChange(instance, instance.Version.VanillaName, newManifest.Components.MinecraftVersion, CancellationToken.None);
@@ -72,6 +95,7 @@ public sealed partial class MinecraftInstallEngine<TLoader, TNetFile, TInstance,
         foreach (var file in newFiles) moves.Add((Path.Combine(buildFolder, file.RelativePath), Path.Combine(targetFolder, file.RelativePath)));
         HashSet<string> newPaths = new(newFiles.Select(file => file.RelativePath));
         foreach (var file in oldFiles) if (!newPaths.Contains(file.RelativePath)) deletes.Add(PathUtils.ForCompare(Path.Combine(targetFolder, file.RelativePath)));
+        validate?.Invoke();
         if (DirectoryUtils.Exists(buildFolder + "resources\\")) DirectoryUtils.Copy(buildFolder + "resources\\", targetFolder + "resources\\");
         string oldJson = instance.GetJsonPath();
         deletes.Add(oldJson); deletes.Add(Path.ChangeExtension(oldJson, ".jar")); deletes.Add(instance.PathVersion + instance.Name + ".jar");

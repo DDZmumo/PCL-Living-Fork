@@ -19,6 +19,11 @@
                         <TextBlock Text="{lang:Tr '整合包模式'}" Grid.Row="4" VerticalAlignment="Center" Margin="0,0,25,0" />
                         <local:MyCheckBox x:Name="CheckModpackMode" Text="{lang:Tr '启用'}" Grid.Row="4" Grid.Column="1" VerticalAlignment="Center" />
                     </Grid>
+                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                    <local:MyButton Text="查看当前限制" Click="ViewPackPolicy" Height="32" Padding="14,0" />
+                    <local:MyButton Text="解除限制" Click="UnlockPack" Height="32" Padding="14,0" Margin="8,0,0,0" ColorType="Highlight" />
+                </StackPanel>
+                <ContentControl x:Name="PackPolicySlot" HorizontalContentAlignment="Stretch" Focusable="False" />
                 </StackPanel>
             </local:MyCard>
         </StackPanel>

@@ -47,8 +47,9 @@ public sealed partial class MinecraftInstallEngine<TLoader, TNetFile, TInstance,
         Hint(message, 1); return true;
     }
     private void Begin<TInput>(TLoader loader, TInput input, bool installState = false) {
-        host.Loaders.OnStateChanged(loader, installState ? McInstallState : LoaderStateChangedHintOnly);
-        host.Loaders.Start(loader, input); host.Loaders.AddTaskbar<TInput>(loader);
+        host.Loaders.StartGuarded(loader, input, host.States, installState ? PackFeature.Create : null,
+            installState ? McInstallState : LoaderStateChangedHintOnly);
+        host.Loaders.AddTaskbar<TInput>(loader);
         host.RefreshDownload(); host.RibbleDownload();
     }
     public List<TLoader> McDownloadClientLoader(string id, string? jsonUrl, string versionFolder, string? minecraftFolder = null) {

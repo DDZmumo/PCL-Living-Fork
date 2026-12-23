@@ -114,7 +114,9 @@ public sealed class MmcInstanceHistoryBackend {
             if (!currentEnvironment.SequenceEqual(fullSafe ? ObserveScope(paths, restoreScope, token) : MmcInstanceHistoryFiles.Environment(paths, current, token, additional))) throw new IOException("Current environment changed while restore was preparing.");
             using var scope = quiet.OpenStructuralWrite(lease, current.Generation);
             SetManifest(scope, point.Saved.Resolved.Resolution.Profile!, compiled, current.InstanceId, next);
-            var result = scope.Execute(new(current.InstanceId, current.Generation, next, Merge(mutations)), token, (phase, index) => {
+            var result = scope.Execute(new(current.InstanceId, current.Generation, next, Merge(mutations)) {
+                ValidateCommit = request.ValidateCommitPolicy
+            }, token, (phase, index) => {
                 if (phase == MmcTransactionCheckpoint.CommitDecided) decided = true;
                 request.TransactionCheckpoint?.Invoke(phase, index);
                 if (phase == MmcTransactionCheckpoint.BeforeDecision) {

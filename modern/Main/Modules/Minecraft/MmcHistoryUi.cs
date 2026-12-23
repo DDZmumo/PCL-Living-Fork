@@ -83,9 +83,17 @@ internal static class MmcHistoryUi {
     });
 
     internal static ModLoader.LoaderCombo<string> StartRestore(MmcInstanceHistoryRestoreRequest request) => Start("还原 MMC 环境", request.VersionRoot, (task, token, fence) => {
+        if (ModModpackMode.Locked(PCLCS.PackFeature.Restore))
+            throw new IOException(PCLCS.PackGuard.Reason(PCLCS.PackFeature.Restore));
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(token);
+        using var writer = PCLCS.PackGuard.TrackWriter(PCLCS.PackFeature.Restore, linked.Cancel);
+        token = linked.Token;
+        void ValidatePolicy() => PCLCS.PackGuard.ThrowIfLocked(PCLCS.PackFeature.Restore);
         var result = new MmcInstanceHistoryBackend().RestoreAsync(request with {
+            ValidateCommitPolicy = request.ValidateCommitPolicy + ValidatePolicy,
             TransactionCheckpoint = (phase, index) => {
                 CheckpointObserved?.Invoke(phase, index); request.TransactionCheckpoint?.Invoke(phase, index);
+                if (phase is MmcTransactionCheckpoint.BeforeMutation or MmcTransactionCheckpoint.BeforeDecision) ValidatePolicy();
                 if (phase == MmcTransactionCheckpoint.BeforeDecision) fence.EnterDecision(token);
             }
         }, token).GetAwaiter().GetResult(); task.Output = result;

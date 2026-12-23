@@ -77,7 +77,7 @@ public sealed class InstanceSelectionPageController<TInstance, TState, TCard, TN
                 else {
                     view.EmptyTitle.Text = "无可用版本"; view.EmptyContent.Text = "未找到任何版本的游戏，请先下载任意版本的游戏。\r\n若有已存在的游戏，请在左边的列表中选择添加文件夹，选择 .minecraft 文件夹将其导入。";
                     if (host.ModpackEnabled()) view.EmptyContent.Text = "当前整合包目录中没有可用的游戏版本。请确认整合包已完整解压，或重新运行附带安装文件的启动器完成安装。";
-                    view.Download.Visibility = host.ModpackEnabled() || (host.HiddenDownload() && !host.HiddenForceShow()) ? Visibility.Collapsed : Visibility.Visible;
+                    view.Download.Visibility = CanOfferInstall ? Visibility.Visible : Visibility.Collapsed;
                 }
             } else { view.Back.Visibility = Visibility.Visible; view.Empty.Visibility = Visibility.Collapsed; }
 
@@ -114,7 +114,7 @@ public sealed class InstanceSelectionPageController<TInstance, TState, TCard, TN
         FrameworkElement star = host.Button(instance.IsStar ? "like-fill" : "like-line", instance.IsStar ? "取消收藏" : "收藏", 1.1, host.ModpackEnabled() ? Visibility.Collapsed : Visibility.Visible, () => {
             host.WriteIni(instance.PathVersion + "PCL\\Setup.ini", "IsStar", !instance.IsStar); host.ForceRefresh(); host.RefreshInstances(true);
         });
-        FrameworkElement delete = host.Button("delete", "删除", 1.1, host.ModpackEnabled() ? Visibility.Collapsed : Visibility.Visible, () => Delete(row, instance, host));
+        FrameworkElement delete = host.Button("delete", "删除", 1.1, (PackGuard.ReadPolicy()?.Locked(PackFeature.Delete) ?? host.ModpackEnabled()) ? Visibility.Collapsed : Visibility.Visible, () => Delete(row, instance, host));
         FrameworkElement content;
         if (Convert.ToInt32(instance.State) != 0) {
             content = host.Button("setup", "设置", 1.1, Visibility.Visible, () => host.OpenInstanceSetup(instance));
@@ -127,13 +127,14 @@ public sealed class InstanceSelectionPageController<TInstance, TState, TCard, TN
     }
     public static void ItemClick(FrameworkElement row, InstanceSelectionPageHost<TInstance, TCard> host) {
         TInstance instance = (TInstance)row.Tag;
+        if (!PackGuard.CanSelectInstance(host.SelectedInstance()?.PathVersion, instance.PathVersion)) { host.Hint(PackGuard.Reason(PackFeature.Switch), SelectionPageHint.Red); return; }
         if (!host.AllowsInstance(instance.PathVersion)) return;
         if (host.BlocksNavigation(instance)) { host.Hint("该版本正在被修改，请稍后再选择！", SelectionPageHint.Red); return; }
         if (host.NewInstance(instance.PathVersion).Check()) { host.SetSelectedInstance(instance); host.PageBack(); }
         else host.OpenInstanceFolder(instance);
     }
     public static void Delete(FrameworkElement? item, TInstance? instance, InstanceSelectionPageHost<TInstance, TCard> host) {
-        if (host.ModpackEnabled()) return;
+        if (PackGuard.ReadPolicy()?.Locked(PackFeature.Delete) ?? host.ModpackEnabled()) return;
         try {
             instance = ResolveDeleteTarget(item, instance);
             if (instance.Config.ContextStamp.Kind == MmcConfigurationContextKind.Managed && host.BeginManagedDelete is not null) {
@@ -180,9 +181,13 @@ public sealed class InstanceSelectionPageController<TInstance, TState, TCard, TN
         return result;
     }
     public static TInstance? SelectionAfterDelete(TInstance? current, string deletedFolder) => current is not null && PathUtils.IsSame(current.PathVersion, deletedFolder) ? null : current;
-    public void OpenDownload() => host.OpenDownload();
+    private bool CanOfferInstall => !host.ShowHidden() &&
+        PackGuard.CanOfferInstall(host.ModpackEnabled(), !host.HiddenDownload() || host.HiddenForceShow());
+    public void OpenDownload() {
+        if (CanOfferInstall) host.OpenDownload();
+    }
     public void EmptyDownloadLoaded() {
-        Visibility visibility = (host.HiddenDownload() && !host.HiddenForceShow()) || host.ShowHidden() ? Visibility.Collapsed : Visibility.Visible;
+        Visibility visibility = CanOfferInstall ? Visibility.Visible : Visibility.Collapsed;
         InstanceSelectionPageView view = host.View(); if (view.Download.Visibility != visibility) { view.Download.Visibility = visibility; view.ForceResize(); }
     }
 }

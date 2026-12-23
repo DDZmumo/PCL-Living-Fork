@@ -282,6 +282,7 @@
       <Link>Modules/ModernBundleIdentity.cs</Link>
     </Compile>
     <Compile Include="Modules/ModModpackMode.cs" />
+    <Compile Include="Glass/WorkbenchPackPolicyPanel.cs" />
     <Compile Include="../../../modern/Main/Modules/Minecraft/InstalledComponentSummary.cs">
       <Link>Modules/Minecraft/InstalledComponentSummary.cs</Link>
     </Compile>

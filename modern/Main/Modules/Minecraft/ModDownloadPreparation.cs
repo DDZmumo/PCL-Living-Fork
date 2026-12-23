@@ -106,7 +106,8 @@ internal static partial class ModDownloadInstaller
     internal static void Start(ResourceProjectModelData project, ResourceVersion version, string fileName,
         ResourceDownloadReason reason, Instance? owner)
     {
-        if (!ModModpackMode.ConfirmModAction("安装 Mod")) return;
+        // The resource detail controller already obtained the player’s confirmation.
+        if (ModModpackMode.Locked(PackFeature.Mods)) return;
         if (owner is null) { ModMain.Hint("请先选择游戏实例。", ModMain.HintType.Red); return; }
         // Each shell presents the check in its own modal (ShowCheck).
         PrepareAndStart(project, version, fileName, reason, owner, (panel, full) => ShowCheck(panel, full, project, version, owner));

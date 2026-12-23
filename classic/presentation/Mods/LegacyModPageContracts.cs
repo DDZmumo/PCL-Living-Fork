@@ -37,6 +37,7 @@ public sealed class LegacyModUpdateJob {
     public Func<int> State = null!;
     public Func<Exception?> Error = null!;
     public Action Start = null!, AddTaskbar = null!;
+    public Action? Cancel;
     public Action<Action<LegacyModUpdateJob>> SetOnStateChanged = null!;
 }
 public sealed class LegacyModPageHost<TMod,TProject,TVersion,TItem,TInstance,TDownload,TButton,TImpact>

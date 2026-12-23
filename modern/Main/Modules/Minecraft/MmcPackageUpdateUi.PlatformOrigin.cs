@@ -14,7 +14,7 @@ internal static partial class MmcPackageUpdateUi {
         ArgumentNullException.ThrowIfNull(catalog); var source = ReadCapturedSource(instance, expected);
         if (ModMinecraft.McInstanceLock.IsLocked(instance)) throw new IOException("该实例正在被修改，请稍后再更新。");
         var services = ServicesFactory?.Invoke(instance) ?? CreateServices(source.Paths.InstanceRoot);
-        return StartPrepared(instance, source, services, "读取已核实项目的官方发布文件", (backend, task, token) => {
+        return StartPrepared(instance, source, services, true, "读取已核实项目的官方发布文件", (backend, task, token) => {
             var selection = new MmcPlatformInstanceSelection(source.Paths.InstanceRoot, source.Definition.InstanceId, source.Definition.Generation, source.PrimarySha256);
             var selected = selectedRelease;
             if (selected is null) {

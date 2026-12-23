@@ -60,6 +60,7 @@ internal static class ClassicShellStyleCard
                 Logger.Info("选择界面样式：" + title);
                 PCLLF.Classic.ClassicFrontend.TryRequestStyle(value.ToString());
             }
+            tile.Loaded += (_, _) => PCLCS.PackPolicyPanel.ApplySetting(tile, "UiShellStyle");
             tile.Activate = Choose;
             tile.MouseEnter += (_, _) => Paint();
             tile.MouseLeave += (_, _) => Paint();

@@ -40,12 +40,13 @@ public sealed class InstanceResourceTransactions {
         Directory.Delete(stage, true);
     }
 
-    public string Rename(string root, InstanceResourceEntryData entry, string newName) {
+    public string Rename(string root, InstanceResourceEntryData entry, string newName, CancellationToken token = default) {
         ValidateEntry(root, entry);
         string destination = Path.Combine(Path.GetDirectoryName(entry.FullPath!)!, SafeName(newName));
         EnsureWithin(root, destination);
         if (File.Exists(destination) || Directory.Exists(destination))
             throw new IOException("已存在同名资源，未覆盖原文件。");
+        token.ThrowIfCancellationRequested();
         if (entry.IsDirectory) Directory.Move(entry.FullPath!, destination);
         else File.Move(entry.FullPath!, destination);
         return destination;

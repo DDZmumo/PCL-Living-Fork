@@ -40,6 +40,7 @@ internal static class ResourceDownloadOperations
         },
         NetFile = (version, target, reason, gameVersion, loaders) => version.ToNetFile(target,
             (ResourceVersion.DownloadReason)reason, gameVersion, loaders),
+        ConfirmModAction = action => ModModpackMode.ConfirmModAction(action),
         InstallMod = ModDownloadInstaller.Start,
         ConfirmCompatibility = text => ModMain.MyMsgBox(text, "资源版本兼容性", "继续下载", "取消", IsWarn: true) == 1,
         DownloadPackArchive = ModDownloadLib.DownloadPackArchive,

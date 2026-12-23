@@ -194,7 +194,7 @@ namespace PCL
         {
             if (PanJavaManagement?.Visibility != Visibility.Visible) return;
             bool searching = ModJava.JavaListRefreshWorker.Running;
-            BtnRefreshJavaManagement.IsEnabled = BtnImportJavaManagement.IsEnabled = !searching;
+            BtnRefreshJavaManagement.IsEnabled = BtnImportJavaManagement.IsEnabled = !searching && JavaRuntimeDownloads.CanManage;
 
             PanJavaRows.Children.Clear();
             foreach (Java entry in Configs.JavaList.Get()!)
@@ -208,6 +208,7 @@ namespace PCL
                 if (JavaRuntimeDownloads.IsManaged(entry))
                 {
                     var uninstall = new MyIconButton { Logo = ModBase.Logo.IconButtonDelete, ToolTip = LauncherText.Get("卸载此 Java"), Width = 26, Height = 26 };
+                    uninstall.IsEnabled = JavaRuntimeDownloads.CanManage;
                     uninstall.Click += (_, _) => JavaRuntimeDownloads.StartUninstall(entry);
                     actions.Add(uninstall);
                 }
@@ -383,6 +384,7 @@ namespace PCL
                 Tag = package,
                 Buttons = [download],
             };
+            download.IsEnabled = JavaRuntimeDownloads.CanManage;
             download.Click += (_, _) =>
             {
                 if (row.Parent == PanJavaDownloadResults && PanJavaDownload.Visibility == Visibility.Visible)

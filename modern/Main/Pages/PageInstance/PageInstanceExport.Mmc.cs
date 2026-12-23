@@ -76,6 +76,7 @@ public partial class PageInstanceExport {
 
         // Reparent the actual original checkboxes and file-list panels. The ordinary
         // page's complete layout stays in the same BAML for ordinary instances.
+        CardPackLauncher.Visibility = Visibility.Collapsed;
         PanOptions.Children.Clear();
         PanOptionsResourcePacks.Columns = PanOptionsSaves.Columns = 1;
         PanOptionsResourcePacks.Children.Clear();

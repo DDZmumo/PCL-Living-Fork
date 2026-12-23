@@ -32,6 +32,35 @@
                         <local:MyTextBox Grid.Row="0" Grid.Column="3" x:Name="TextExportVersion" Tag="VersionArgumentTitle" MaxLength="100" />
                     </Grid>
                 </local:MyCard>
+                <local:MyCard Title="随包启动器" x:Name="CardPackLauncher" Margin="0,0,0,15">
+                    <StackPanel Margin="25,40,25,18">
+                        <local:MyCheckBox x:Name="CheckOptionsPcl" Checked="True">
+                            <local:MyCheckBox.Tag>
+                                <local:ExportOption Title="PCL 启动器程序" DefaultChecked="True" />
+                            </local:MyCheckBox.Tag>
+                        </local:MyCheckBox>
+                        <Grid Margin="24,4,0,0" Visibility="{Binding Checked, ElementName=CheckOptionsPcl, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                            <local:MyCheckBox x:Name="CheckOptionsPclCustom" Grid.Row="0">
+                                <local:MyCheckBox.Tag>
+                                    <local:ExportOption Title="PCL 个性化内容" Description="主页、背景和音乐等" DefaultChecked="True" />
+                                </local:MyCheckBox.Tag>
+                            </local:MyCheckBox>
+                            <local:MyCheckBox x:Name="CheckOptionsModpackMode" Grid.Row="1" Checked="True">
+                                <local:MyCheckBox.Tag>
+                                    <local:ExportOption Title="整合包模式" DefaultChecked="True" />
+                                </local:MyCheckBox.Tag>
+                            </local:MyCheckBox>
+                            <local:MyButton Text="编辑限制" ColorType="Highlight" Height="33" x:Name="BtnEditPackPolicy" Grid.Row="1" Grid.Column="1" Click="EditPackPolicy"
+                                    MinWidth="98" Margin="12,0,0,0" IsEnabled="{Binding Checked, ElementName=CheckOptionsModpackMode}" />
+                            <TextBlock Grid.Row="2" Grid.ColumnSpan="2" x:Name="LabPackPolicy" TextWrapping="Wrap" Margin="0,6,0,2" FontSize="13"
+                                       Foreground="{DynamicResource ColorBrushTextSecondary}" Text="限制仅在导出后生效，玩家可在设置中解除。" />
+                        </Grid>
+                        <ContentControl x:Name="PackPolicySlot" HorizontalContentAlignment="Stretch" Focusable="False"
+                                        Visibility="{Binding Checked, ElementName=CheckOptionsPcl, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                    </StackPanel>
+                </local:MyCard>
                 <local:MyCard Margin="0,0,0,15" x:Name="CardOptions" MinHeight="39">
                     <local:MyIconTextButton x:Name="BtnOverrideCancel" Height="24" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,5,0"
                                             IsHitTestVisible="False" Opacity="0.5"
@@ -259,32 +288,6 @@
                                 DefaultChecked="True" />
                             </local:MyCheckBox.Tag>
                         </local:MyCheckBox>
-                        <local:MyCheckBox x:Name="CheckOptionsPcl">
-                            <local:MyCheckBox.Tag>
-                                <local:ExportOption
-                                Title="{lang:Tr 'PCL 启动器程序'}"
-                                Description="打包当前 PCL Living Fork，以便没有启动器的玩家安装整合包"
-                                DefaultChecked="True" />
-                            </local:MyCheckBox.Tag>
-                        </local:MyCheckBox>
-                        <StackPanel Margin="30,0,0,0"
-                                Visibility="{Binding Checked, ElementName=CheckOptionsPcl, Converter={StaticResource BooleanToVisibilityConverter}}">
-                            <local:MyCheckBox x:Name="CheckOptionsPclCustom">
-                                <local:MyCheckBox.Tag>
-                                    <local:ExportOption
-                                Title="{lang:Tr 'PCL 个性化内容'}"
-                                Description="{lang:Tr '功能隐藏设置、主页、背景音乐和图片等'}"
-                                DefaultChecked="True" />
-                                </local:MyCheckBox.Tag>
-                            </local:MyCheckBox>
-                            <local:MyCheckBox x:Name="CheckOptionsModpackMode" Checked="True">
-                                <local:MyCheckBox.Tag>
-                                    <local:ExportOption Title="{lang:Tr 'PCL Living Fork 整合包模式'}"
-                                        Description="{lang:Tr '精简导航与设置，隐藏版本选择；可在启动器设置中关闭'}"
-                                        DefaultChecked="True" />
-                                </local:MyCheckBox.Tag>
-                            </local:MyCheckBox>
-                        </StackPanel>
                     </StackPanel>
                 </local:MyCard>
                 <local:MyCard x:Name="CardAdvanced" Title="{lang:Tr '高级选项'}" Margin="0,0,0,15" CanSwap="True" IsSwapped="True">
@@ -301,7 +304,7 @@
                         <local:MyHint Theme="Yellow" x:Name="HintModrinthFormat" Margin="26,2,0,2"
                                       Text="若不勾选 “PCL 启动器程序”，导出时才能在 “保存类型” 中选择 .mrpack 格式！" />
                         <local:MyHint Theme="Blue" RelativeSetup="HintExportConfig" CanClose="True" Margin="0,20,0,2"
-                                      Text="配置文件中含有更多高级选项，例如精准控制导出的文件、设置整合包存放位置等。&#xa;要修改这些选项，请先点击 “保存配置”，在编辑配置文件后再导入。" />
+                                      Text="保存配置会一并保存随包启动器选项、整合包限制和文件列表。下次可读取配置继续编辑，也可以在文件中指定导出路径。" />
                         <Grid Height="35" Margin="0,12,0,0">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" SharedSizeGroup="Button" />

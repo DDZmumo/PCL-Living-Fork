@@ -80,14 +80,18 @@ public sealed partial class LegacyModPage<TMod,TProject,TVersion,TItem,TInstance
                     }, token);
                 }));
             void EnsureUpdateAllowed() {
+                PackGuard.ThrowIfLocked(PackFeature.Mods);
                 if (host.GameBlockReason(snapshot) is { } reason) throw new IOException(reason + "已保留原有 Mod。");
                 if (host.HistoryBusy()) throw new IOException("正在还原实例，已保留原有 Mod。");
             }
+            IDisposable? writer = null;
             loader.SetOnStateChanged(Finished);
             Logger.Info($"开始更新 {plan.Files.Count} 个 Mod：{string.Join("，", selected.Select(mod => mod.File.Name))}");
             host.UpdatingFolders().Add(pathMods);
-            try { loader.Start(); }
-            catch { host.UpdatingFolders().Remove(pathMods); throw; }
+            try {
+                writer = PackGuard.TrackWriter(PackFeature.Mods, () => loader.Cancel?.Invoke());
+                loader.Start();
+            } catch { writer?.Dispose(); host.UpdatingFolders().Remove(pathMods); throw; }
             loader.AddTaskbar();
             host.RefreshDownloadButton();
             host.RibbleDownloadButton();
@@ -96,6 +100,7 @@ public sealed partial class LegacyModPage<TMod,TProject,TVersion,TItem,TInstance
             void Finished(LegacyModUpdateJob job) {
                 int state = job.State();
                 if (state is not (2 or 3 or 4)) return;
+                writer?.Dispose();
                 Logger.Info($"已从正在进行 Mod 更新的文件夹列表移除：{pathMods}");
                 host.UpdatingFolders().Remove(pathMods);
                 host.Background(plan.Clean, "Clean Mod Update Cache", ThreadPriority.BelowNormal);

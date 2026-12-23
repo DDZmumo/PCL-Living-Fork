@@ -16,6 +16,7 @@ public sealed record MmcInstanceHistoryRestoreRequest(string VersionRoot, Guid E
     long ExpectedGeneration, string ExpectedPrimarySha256, Guid PointId, string ExpectedPointManifestSha256) {
     public ImmutableArray<MmcRuntimeEnvironment> LegacyEnvironmentCandidates { get; init; } = [];
     public Action<MmcInstanceHistoryCheckpoint>? Checkpoint { get; init; }
+    public Action? ValidateCommitPolicy { get; init; }
     public Action<MmcTransactionCheckpoint, int>? TransactionCheckpoint { get; init; }
 }
 public enum MmcInstanceHistoryCheckpoint { SourcesCaptured, PointPublished, BeforeRestorePreparation, BeforeRestoreTransaction, RestoreCompleted }

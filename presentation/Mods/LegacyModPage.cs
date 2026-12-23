@@ -131,7 +131,15 @@ public sealed partial class LegacyModPage<TMod,TProject,TVersion,TItem,TInstance
             finally{host.Dispatch(()=>{Interlocked.Exchange(ref dependencyChecking,0);view.EnableIndex(true);view.IndexText("更新依赖索引");});}
         },"Rebuild Mod Dependency Index",ThreadPriority.BelowNormal);
     }
-    private static bool AllowModWrite(LegacyModPageHost<TMod,TProject,TVersion,TItem,TInstance,TDownload,TButton,TImpact> host){if(!host.AnyLocked())return true;host.Hint("文件任务进行中，请稍后再修改 Mod。",1,true);return false;}
+    private static bool AllowModWrite(LegacyModPageHost<TMod,TProject,TVersion,TItem,TInstance,TDownload,TButton,TImpact> host) {
+        if (PCLCS.PackGuard.Locked(PCLCS.PackFeature.Mods)) {
+            host.Hint(PCLCS.PackGuard.Reason(PCLCS.PackFeature.Mods),1,true);
+            return false;
+        }
+        if (!host.AnyLocked()) return true;
+        host.Hint("文件任务进行中，请稍后再修改 Mod。", 1, true);
+        return false;
+    }
     private static string DependencyStamp(string folder) {
         string? overrides = FabricDependencyOverrideFile.Read(FabricDependencyOverrideFile.PathIn(folder));
         string mods = Path.Combine(folder, "mods");
@@ -331,7 +339,8 @@ public sealed partial class LegacyModPage<TMod,TProject,TVersion,TItem,TInstance
             } catch (Exception error) { Logger.Error(error, "复制 Mod 文件失败", LogBehavior.Alert); }
         }
     }
-    public void Download(){if(host.ModpackMode())return;host.NavigateDownload(host.Instance()!,view.Search());}
+    public void Download(){if(PCLCS.PackGuard.ReadPolicy() is { } policy ?
+        policy.Locked(PCLCS.PackFeature.Mods) || policy.Locked(PCLCS.PackFeature.Download) : host.ModpackMode())return;host.NavigateDownload(host.Instance()!,view.Search());}
     public void CheckChanged(TItem item){if(host.AnimationControl()!=0)return;string key=host.Entry(item).StorageKey;if(host.Checked(item)){if(!host.Selected().Contains(key))host.Selected().Add(key);}else host.Selected().Remove(key);RefreshSelectionBar();}
     private void ChangeAllSelected(bool value) {
         host.SetSelected(value ? filteredMods.Select(mod => mod.StorageKey).ToList() : []);
@@ -348,7 +357,9 @@ public sealed partial class LegacyModPage<TMod,TProject,TVersion,TItem,TInstance
     private bool CanPassFilter(TMod mod)=>Filter switch{LegacyModFilter.All=>true,LegacyModFilter.Enabled=>mod.IsEnabled,LegacyModFilter.Disabled=>!mod.IsEnabled,LegacyModFilter.CanUpdate=>mod.HasUpdate,LegacyModFilter.Duplicate=>duplicateFiles.Contains(mod.StorageKey),_=>false};
     public void FilterChanged(int value){Filter=Enum.IsDefined(typeof(LegacyModFilter),value)&&value<view.Filters().Length?(LegacyModFilter)value:LegacyModFilter.All;}
     public void SelectED(bool enable){EDMods(host.Output()!.Where(mod=>host.Selected().Contains(mod.StorageKey)),enable);ChangeAllSelected(false);}
-    private void EDMods(IEnumerable<TMod> mods,bool enable){List<TMod> frozen=mods.ToList();if(enable)ApplyModState(frozen,true);else BeginDependencyMutation(frozen.Where(mod=>mod.IsEnabled).Select(mod=>mod.File.FullName!),"禁用",()=>ApplyModState(frozen,false));}
+    private void EDMods(IEnumerable<TMod> mods,bool enable){
+        if (!host.ConfirmMode(enable ? "启用 Mod" : "禁用 Mod")) return;
+        List<TMod> frozen=mods.ToList();if(enable)ApplyModState(frozen,true);else BeginDependencyMutation(frozen.Where(mod=>mod.IsEnabled).Select(mod=>mod.File.FullName!),"禁用",()=>ApplyModState(frozen,false));}
     private void ApplyModState(IEnumerable<TMod> mods, bool enable) {
         if (!AllowModWrite(host)) return;
         bool success = true, changed = false;

@@ -251,7 +251,16 @@ internal static class ResourceDetailLoaderFilterChecks
         void Install() => ((Button)row.Children[0]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Install();
         Native.Set(controller, "DownloadTargetInstance", target);
-        Install();
+        var previous = PackGuard.ReadPolicy;
+        int prompts = 0;
+        try {
+            PackGuard.ReadPolicy = () => new ModpackPolicy { [PackFeature.Mods] = PackAccess.Warn };
+            downloads.ConfirmModAction = _ => ++prompts == 2;
+            Install();
+            Native.Check(prompts == 1 && installs.Count == 1, "Canceling the Mod warning still started installation");
+            Install();
+            Native.Check(prompts == 2, "The detail page must ask exactly once per attempt");
+        } finally { downloads.ConfirmModAction = null; PackGuard.ReadPolicy = previous; }
         Native.Check(picked == 0 && installs.SequenceEqual([selected, target]), "Click did not directly use the selected or explicit instance.");
         row.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount) { RoutedEvent = Mouse.MouseEnterEvent });
         var save = row.Children.OfType<Button>().Single(button => AutomationProperties.GetName(button) == "另存为");

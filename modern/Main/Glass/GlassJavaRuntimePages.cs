@@ -172,7 +172,7 @@ internal sealed class GlassJavaManagementPage : GlassJavaRuntimePage
     private readonly Button _refresh, _import;
     private readonly Dictionary<string, string> _detectedPackages = new(StringComparer.OrdinalIgnoreCase);
     private Java[] _entries = [];
-    private bool _loadData, _primed, _busy;
+    private bool _loadData, _primed, _busy, _editable;
     private string _query = "";
 
     internal GlassJavaManagementPage(Action download)
@@ -265,10 +265,12 @@ internal sealed class GlassJavaManagementPage : GlassJavaRuntimePage
         if (!_loadData) return;
         var next = Configs.JavaList.Get()?.ToArray() ?? [];
         bool busy = ModJava.JavaListRefreshWorker.Running;
-        _refresh.IsEnabled = _import.IsEnabled = _priorityRefresh.IsEnabled = !busy;
+        bool editable = JavaRuntimeDownloads.CanManage;
+        _refresh.IsEnabled = _import.IsEnabled = _priorityRefresh.IsEnabled = !busy && editable;
         string query = _filter.Text.Trim();
-        if (_primed && busy == _busy && next.SequenceEqual(_entries, ReferenceEqualityComparer.Instance) && query == _query) return;
+        if (_primed && editable == _editable && busy == _busy && next.SequenceEqual(_entries, ReferenceEqualityComparer.Instance) && query == _query) return;
         _entries = next;
+        _editable = editable;
         _busy = busy;
         _query = query;
         _primed = true;
@@ -308,7 +310,7 @@ internal sealed class GlassJavaManagementPage : GlassJavaRuntimePage
             }
             _groups.Children.Add(GlassPageResources.FormPlate(pane));
         }
-        _priority.IsEnabled = !busy;
+        _priority.IsEnabled = !busy && editable;
         _prioritySummary.Text = busy ? LauncherText.Get("搜索中 …") : next.Length == 0 ? LauncherText.Get("未找到 Java，点击以导入已有的 Java") : LauncherText.Format("共有 {0} 个 Java …", next.Length);
         if (_priority.IsDropDownOpen) RenderPriority();
     }
@@ -317,7 +319,11 @@ internal sealed class GlassJavaManagementPage : GlassJavaRuntimePage
     {
         bool managed = JavaRuntimeDownloads.IsManaged(java);
         var actions = new List<Button> { Icon(ModBase.Logo.IconButtonOpen, LauncherText.Get("打开 Java 所在文件夹"), () => ModBase.OpenExplorer(java.Folder)) };
-        if (managed) actions.Add(Icon(ModBase.Logo.IconButtonDelete, LauncherText.Get("卸载此 Java"), () => JavaRuntimeDownloads.StartUninstall(java)));
+        if (managed) {
+            var uninstall = Icon(ModBase.Logo.IconButtonDelete, LauncherText.Get("卸载此 Java"), () => JavaRuntimeDownloads.StartUninstall(java));
+            uninstall.IsEnabled = _editable;
+            actions.Add(uninstall);
+        }
         string architecture = Graphics.ArchitectureLabel(java.Architecture);
         return Row(java.Distribution, java.RuntimeVersion ?? java.Version?.ToString() ?? LauncherText.Get("版本待检测"), java.Folder.TrimEnd('\\'),
             [ReadPackageType(java), architecture, java.VirtualMachine ?? "", managed ? "启动器安装" : ""],
@@ -344,7 +350,7 @@ internal sealed class GlassJavaManagementPage : GlassJavaRuntimePage
             down.IsEnabled = index + 1 < _entries.Length && !_busy;
             var folder = PriorityAction(ModBase.Logo.IconButtonOpen, LauncherText.Get("打开文件夹"), () => ModBase.OpenExplorer(java.Folder));
             var remove = PriorityAction(ModBase.Logo.IconButtonDelete, LauncherText.Get("从列表中移除"), () => { ModJava.ManuallyRemoveJava(java); Refresh(); });
-            remove.IsEnabled = !_busy && !PathUtils.IsParentOf($@"{Paths.AppData}.minecraft\runtime\", java.Folder);
+            remove.IsEnabled = _editable && !_busy && !PathUtils.IsParentOf($@"{Paths.AppData}.minecraft\runtime\", java.Folder);
             var line = new Grid();
             line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             line.ColumnDefinitions.Add(new ColumnDefinition());
@@ -397,6 +403,7 @@ internal sealed class GlassJavaManagementPage : GlassJavaRuntimePage
 
     private void Move(Java java, int amount)
     {
+        if (!JavaRuntimeDownloads.CanManage) return;
         JavaRuntimePriority.Move(java, amount);
         ModJava.UpdateJavaLists();
         Refresh();
@@ -730,6 +737,7 @@ internal sealed class GlassJavaDownloadPage : GlassJavaRuntimePage, IDisposable
                 var size = item.Size <= 0 ? LauncherText.Get("大小未知") : StringUtils.FormatByteSize(item.Size);
                 var download = GlassControls.Command(LauncherText.Get("开始下载"), () => JavaRuntimeDownloads.StartInstall(item),
                     GlassControls.Tone.Primary, GlassControls.Size.Inline);
+                download.IsEnabled = JavaRuntimeDownloads.CanManage;
                 download.Margin = new Thickness(8, 0, 0, 0);
                 download.MinWidth = 72;
                 _results.Children.Add(_results.Children.Count == 0 ? new Border { Height = 4 } : Divider());
