@@ -36,10 +36,10 @@
                                     CornerRadius="{DynamicResource GlassCardSettingsRadius}" Background="{DynamicResource GlassPresentationFill}"
                                     BorderBrush="{DynamicResource GlassPresentationEdge}" BorderThickness="0.7" BlurRadius="24" TintOpacity="1" HighlightOpacity="0">
                     <StackPanel>
-                        <TextBlock Text="随包启动器" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,10" />
+                        <TextBlock Text="{lang:Tr '随包启动器'}" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,10" />
                         <CheckBox Style="{DynamicResource GlassPresentationCheckBox}" x:Name="CheckOptionsPcl" IsChecked="True">
                             <CheckBox.Tag>
-                                <local:ExportOption Title="PCL 启动器程序" DefaultChecked="True" />
+                                <local:ExportOption Title="{lang:Tr 'PCL 启动器程序'}" DefaultChecked="True" />
                             </CheckBox.Tag>
                         </CheckBox>
                         <Grid Margin="24,4,0,0" Visibility="{Binding IsChecked, ElementName=CheckOptionsPcl, Converter={StaticResource BooleanToVisibilityConverter}}">
@@ -47,18 +47,18 @@
                             <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
                             <CheckBox Style="{DynamicResource GlassPresentationCheckBox}" x:Name="CheckOptionsPclCustom" Grid.Row="0">
                                 <CheckBox.Tag>
-                                    <local:ExportOption Title="PCL 个性化内容" Description="主页、背景和音乐等" DefaultChecked="True" />
+                                    <local:ExportOption Title="{lang:Tr 'PCL 个性化内容'}" Description="{lang:Tr '主页、背景和音乐等'}" DefaultChecked="True" />
                                 </CheckBox.Tag>
                             </CheckBox>
                             <CheckBox Style="{DynamicResource GlassPresentationCheckBox}" x:Name="CheckOptionsModpackMode" Grid.Row="1" IsChecked="True">
                                 <CheckBox.Tag>
-                                    <local:ExportOption Title="整合包模式" DefaultChecked="True" />
+                                    <local:ExportOption Title="{lang:Tr '整合包模式'}" DefaultChecked="True" />
                                 </CheckBox.Tag>
                             </CheckBox>
-                            <Button Content="编辑限制" Style="{DynamicResource GlassPrimaryCommand}" x:Name="BtnEditPackPolicy" Grid.Row="1" Grid.Column="1" Click="EditPackPolicy"
+                            <Button Content="{lang:Tr '编辑限制'}" Style="{DynamicResource GlassPrimaryCommand}" x:Name="BtnEditPackPolicy" Grid.Row="1" Grid.Column="1" Click="EditPackPolicy"
                                     MinWidth="98" Margin="12,0,0,0" IsEnabled="{Binding IsChecked, ElementName=CheckOptionsModpackMode}" />
                             <TextBlock Grid.Row="2" Grid.ColumnSpan="2" x:Name="LabPackPolicy" TextWrapping="Wrap" Margin="0,6,0,2" FontSize="13"
-                                       Foreground="{DynamicResource GlassPresentationSecondary}" Text="限制仅在导出后生效，玩家可在设置中解除。" />
+                                       Foreground="{DynamicResource GlassPresentationSecondary}" Text="{lang:Tr '限制仅在导出后生效，玩家可在设置中解除。'}" />
                         </Grid>
                         <ContentControl x:Name="PackPolicySlot" HorizontalContentAlignment="Stretch" Focusable="False"
                                         Visibility="{Binding IsChecked, ElementName=CheckOptionsPcl, Converter={StaticResource BooleanToVisibilityConverter}}" />
