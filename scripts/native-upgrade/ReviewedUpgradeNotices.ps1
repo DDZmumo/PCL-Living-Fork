@@ -4,7 +4,7 @@ function Get-ReviewedUpgradeCaption([string]$NativeVersion) {
  if($NativeVersion -cnotin @('dev_edition','1.4.0-pre-4','1.4.0','1.4.1','1.4.2-pre-1','1.4.3','1.5.0','1.5.1','1.6.0-pre-1','1.6.0-pre-2','1.6.0-pre-3','1.6.0-pre-4','1.6.0','1.6.1','1.6.2','1.7.0','1.7.1','1.8.0-pre-1','1.8.0','1.8.1','1.8.2','1.8.3')){throw 'PENDING: Native upgrade notice version has not been reviewed.'}
  $nl=[string][char]13+[char]10
  if($NativeVersion -cin @('dev_edition','1.8.3')){
-  $highlights='- 经典版和现代版均可锁定模组、资源包和光影包，锁定后不再提醒或安装更新'+$nl+'- 支持按已锁定筛选、跨页批量锁定和解锁，灰度图标保留原有透明度'+$nl+'- 优化模组更新完成后的列表刷新，减少界面卡顿并保留未更新项的选择状态'+$nl+'- 修复工具命令退出前意外触发账号配置迁移的问题'+$nl+'- Windows x64 正式版需 .NET 10 Desktop Runtime'
+  $highlights='- 经典版和现代版均可锁定模组、资源包和光影包，锁定后不再提醒或安装更新'+$nl+'- 支持按已锁定筛选、跨页批量锁定和解锁，灰度图标保留原有透明度'+$nl+'- 更新模组时复用未变化的依赖索引，减少硬盘读取并优化更新后的列表刷新'+$nl+'- 修复工具命令退出前意外触发账号配置迁移的问题'+$nl+'- Windows x64 正式版需 .NET 10 Desktop Runtime'
   return 'PCL Living Fork '+$NativeVersion+$nl+$nl+$highlights
  }
  if($NativeVersion -ceq '1.8.2'){

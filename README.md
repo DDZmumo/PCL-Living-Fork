@@ -38,7 +38,7 @@
 </div>
 
 > **✨ 1.8.3 正式版**<br>
-> 经典版和现代版都支持**锁定模组、资源包和光影包**。锁定后不再提醒更新，批量更新也会跳过它们。可用「已锁定」筛选集中管理，支持跨页批量解锁。<br>
+> 经典版和现代版都支持**锁定模组、资源包和光影包**。锁定后不再提醒更新，批量更新也会跳过它们。可用「已锁定」筛选集中管理，支持跨页批量解锁。更新模组时复用未变化的依赖信息，减少硬盘读取。<br>
 > Windows x64 需要 [.NET 10 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/10.0) · [查看 1.8.3 完整更新说明 →](https://github.com/DDZmumo/PCL-Living-Fork/releases/tag/v1.8.3)
 
 <div align="center">

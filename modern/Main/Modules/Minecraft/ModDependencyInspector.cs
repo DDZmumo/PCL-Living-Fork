@@ -176,10 +176,13 @@ namespace PCL
             return InspectionCore.Inspect(ModsFolder, Context, Token);
         }
 
+        internal static InspectionReport InspectForUpdate(string modsFolder, InspectionContext context, CancellationToken token) =>
+            InspectionCore.InspectForUpdate(modsFolder, context, token);
+
         internal static IReadOnlyList<ModUpdateDependencyFinding> FindNewUpdateProblems(string modsFolder, InspectionContext context,
             IReadOnlyDictionary<string, string> replacements, CancellationToken token)
         {
-            var before = Inspect(modsFolder, context, token);
+            var before = InspectForUpdate(modsFolder, context, token);
             var replaced = replacements.Keys.Select(FilePathKey).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var originalByStagedPath = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var after = new InspectionReport {
@@ -275,8 +278,7 @@ namespace PCL
         internal static IReadOnlyList<ModUpdateDependencyFinding> CheckPackUpdate(string modsFolder, InspectionContext context,
             IReadOnlyDictionary<string, string> replacements, CancellationToken token)
         {
-            var before = ScanRaw(modsFolder, context, token, true);
-            var after = InspectionCore.InspectReplacementSet(modsFolder, context, replacements, token, out var unverified);
+            var after = InspectionCore.InspectReplacementSet(modsFolder, context, replacements, token, out var unverified, out var before);
             var originalPath = replacements.ToDictionary(pair => FilePathKey(pair.Value), pair => FilePathKey(pair.Key),
                 StringComparer.OrdinalIgnoreCase);
             var replacedPaths = originalPath.Values.ToHashSet(StringComparer.OrdinalIgnoreCase);

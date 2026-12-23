@@ -28,8 +28,11 @@ namespace PCL
             return new LocalResourceCompatibilityContext {
                 Folder = System.IO.Path.Combine(Target.PathIndie, "mods"),
                 Inspect = (Folder, Token) => PCL.ModDependencyInspector.Inspect(Folder, PCL.ModDependencyInspector.ContextForInstance(Target), Token),
-                ReadIds = (Folder, Token) => {
-                    var report = ModDependencyInspector.Inspect(Folder, ModDependencyInspector.ContextForInstance(Target), Token);
+                ReadIdsWithUpdate = (Folder, Token, afterUpdate) => {
+                    var context = ModDependencyInspector.ContextForInstance(Target);
+                    var report = afterUpdate
+                        ? ModDependencyInspector.InspectForUpdate(Folder, context, Token)
+                        : ModDependencyInspector.Inspect(Folder, context, Token);
                     return report.Mods.Where(mod => !mod.IsNested && !mod.IsBuiltin && !mod.IsMetadataOnly && !string.IsNullOrWhiteSpace(mod.Id))
                         .GroupBy(mod => MeloongCore.PathUtils.RemoveExtendedPrefix(mod.RootPath),StringComparer.OrdinalIgnoreCase)
                         .ToDictionary(group => group.Key,group => group.Select(mod => mod.Id).Distinct(StringComparer.Ordinal).ToArray(),StringComparer.OrdinalIgnoreCase);

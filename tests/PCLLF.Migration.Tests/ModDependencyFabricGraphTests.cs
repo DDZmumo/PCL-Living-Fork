@@ -36,13 +36,30 @@ internal static partial class ModDependencyInspectorPipelineTests {
         } });
         string originalBundle = MakeBundle(installed, requireMissingChildren: false);
         string stagedBundle = MakeBundle(staged, requireMissingChildren: true);
-        var installedReport = Inspector.ScanRaw(installed, context, CancellationToken.None);
+        var installedReport = Inspector.Inspect(installed, context, CancellationToken.None);
+        var indexBytes = File.ReadAllBytes(installedReport.IndexFile!);
         Equal("legacy", installedReport.Issues.Single(issue => issue.IsError).Owner.Id);
-        var projectedReport = Inspector.InspectReplacementSet(installed, context,
-            new Dictionary<string, string> { [originalBundle] = stagedBundle }, CancellationToken.None, out _);
+        var changes = new Dictionary<string, string> { [originalBundle] = stagedBundle };
+        Report projectedReport;
+        using (File.Open(Path.Combine(installed, "legacy.jar"), FileMode.Open, FileAccess.Read, FileShare.None)) {
+            projectedReport = Inspector.InspectReplacementSet(installed, context, changes, CancellationToken.None, out var misses, out var before);
+            True(before.IndexHit && before.IndexArchivesRead == 0 && projectedReport.IndexArchivesRead == 1 &&
+                projectedReport.IndexArchivesReused == 1 && misses.Count == 0, "Update preview reopened unchanged archives.");
+            Equal("legacy", before.Issues.Single(issue => issue.IsError).Owner.Id);
+        }
+        True(File.ReadAllBytes(installedReport.IndexFile!).SequenceEqual(indexBytes), "Staged metadata reached the disk index.");
         var problem = projectedReport.Issues.Single(issue => issue.IsError && issue.KindValue == ModDependencyIssueKind.DependencySelection);
         Equal("modern_bundle", problem.Owner.Id);
         True(problem.RelatedMods.All(mod => mod.Id != "legacy"), "An unrelated existing error must not own the new selection conflict.");
+
+        string peer = Path.Combine(installed, "legacy.jar");
+        var peerInfo = new FileInfo(peer);
+        DateTime modified = peerInfo.LastWriteTimeUtc;
+        File.WriteAllBytes(peer, new byte[peerInfo.Length]);
+        File.SetLastWriteTimeUtc(peer, modified);
+        Inspector.InspectReplacementSet(installed, context, changes, CancellationToken.None, out _, out var changed);
+        True(changed.MetadataIncomplete && changed.IndexArchivesRead == 1 && changed.IndexArchivesReused == 1 &&
+            !changed.Mods.Any(mod => mod.Id == "legacy"), "Same-size replacement with restored mtime reused stale peer declarations.");
 
         string MakeBundle(string folder, bool requireMissingChildren) {
             const string first = "META-INF/jars/shared-one.jar";

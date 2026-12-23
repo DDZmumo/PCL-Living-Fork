@@ -126,7 +126,7 @@ namespace PCL
                 CreateUpdateJob = global::PCL.LocalModPageRuntime.CreateUpdateJob,
                 UpdateRefusal = instance => MmcInstanceCapabilities.LegacyOperation(instance.PathVersion, "更新 Mod").RefusalReason,
                 WithUpdateLock = ModDependencyInspector.WithUpdateLock,
-                ReadPackOrigin = (instance, token) => PackDependencyOrigin.Read(instance.PathVersion, instance.PathIndie, ModModpackMode.Enabled,
+                ReadPackOrigin = (instance, token) => PackDependencyOrigin.ReadForModUpdate(instance.PathVersion, instance.PathIndie, ModModpackMode.Enabled,
                     ModpackUpdate.ReadManifest, ModpackUpdate.DigestForInspection, token),
                 CheckUpdateDependencies = (instance, replacements, protectPack, token) => protectPack
                     ? ModDependencyInspector.CheckPackUpdate(Path.Combine(instance.PathIndie, "mods"),

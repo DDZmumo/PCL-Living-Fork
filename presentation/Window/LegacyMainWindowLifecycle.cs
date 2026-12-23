@@ -20,7 +20,7 @@ namespace PCLLF.Presentation.Windowing;
 
 public sealed partial class LegacyMainWindowController<TStack, TInstance, TAnimation>
     where TStack : class, ILegacyMainPageStack, new() where TInstance : class where TAnimation : struct {
-    private const string ForkReleaseHighlights = "- 经典版和现代版均可锁定模组、资源包和光影包，锁定后不再提醒或安装更新\r\n- 支持按已锁定筛选、跨页批量锁定和解锁，灰度图标保留原有透明度\r\n- 优化模组更新完成后的列表刷新，减少界面卡顿并保留未更新项的选择状态\r\n- 修复工具命令退出前意外触发账号配置迁移的问题\r\n- Windows x64 正式版需 .NET 10 Desktop Runtime";
+    private const string ForkReleaseHighlights = "- 经典版和现代版均可锁定模组、资源包和光影包，锁定后不再提醒或安装更新\r\n- 支持按已锁定筛选、跨页批量锁定和解锁，灰度图标保留原有透明度\r\n- 更新模组时复用未变化的依赖索引，减少硬盘读取并优化更新后的列表刷新\r\n- 修复工具命令退出前意外触发账号配置迁移的问题\r\n- Windows x64 正式版需 .NET 10 Desktop Runtime";
     // The updater shares the completion of the session's one automatic release notice.
     private TaskCompletionSource<bool>? automaticUpdateLog;
     private volatile bool isStarting;

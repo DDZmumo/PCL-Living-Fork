@@ -18,8 +18,11 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
         private sealed class ArchiveStamp {
             public string Path;
             public long Length, LastWrite, Created;
+            public long? Change;
+            [Newtonsoft.Json.JsonIgnore] public bool VerifyChange;
             public int Reparse;
             public bool SameContent(ArchiveStamp other) => other is not null && Reparse == 0 && other.Reparse == 0 &&
+                (!VerifyChange || Change.HasValue && Change == other.Change) &&
                 Length == other.Length && LastWrite == other.LastWrite && Created == other.Created;
         }
         private sealed class ArchiveSnapshot {
@@ -75,6 +78,36 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
             }
         }
 
+        // Project the full dependency graph from the same checked inventory. Keep staged
+        // declarations and derived provider decisions out of both the baseline and disk index.
+        internal static TReport ProjectUpdate(string root, TContext context, CancellationToken token,
+            out TReport before, Func<string, TReport> replacement) {
+            token.ThrowIfCancellationRequested();
+            before = InspectCore(root, context, token, false, IndexPath(root, context), true, out var snapshot, verifyChanges: true);
+            if (!CanReuse(snapshot, root, context))
+                return ScanRawCore(root, context, token, true, path =>
+                    replacement(path) ?? ReadFileMetadata(path, context, token, true));
+
+            var result = new TReport { Context = context, Builtins = CreateBuiltins(context) };
+            foreach (var archive in snapshot.Archives) {
+                token.ThrowIfCancellationRequested();
+                var candidate = replacement(archive.File.Path);
+                if (candidate is not null) {
+                    result.IndexArchivesRead++;
+                    result.Mods.AddRange(candidate.Mods);
+                    result.Notices.AddRange(candidate.Notices);
+                    result.MetadataIncomplete |= candidate.MetadataIncomplete;
+                } else {
+                    result.IndexArchivesReused++;
+                    result.Mods.AddRange(archive.Mods.Select(mod => mod.CopyWithEnabled(mod.Enabled)));
+                    result.Notices.AddRange(archive.Notices);
+                    result.MetadataIncomplete |= archive.MetadataIncomplete;
+                }
+            }
+            BuildReport(result, token);
+            return result;
+        }
+
         private static TReport ScanIncremental(string root, TContext context, CancellationToken token, bool force,
             Inventory before, Document saved, out List<ArchiveSnapshot> archives) {
             var previous = !force && CanReuse(saved, root, context) ? saved.Archives : new List<ArchiveSnapshot>();
@@ -114,7 +147,8 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
                         metadata.Notices = metadata.Notices.Select(value => value.Replace(Path.GetFileName(prior.File.Path), Path.GetFileName(stamp.Path))).ToList();
                     reused++;
                 } else {
-                    metadata = ReadFileMetadata(path, context, token, force);
+                    stamp.Change ??= ModArchiveChangeStamp.Read(path);
+                    metadata = ReadFileMetadata(path, context, token, force || stamp.VerifyChange);
                     completeEnabledMetadata = ArchiveEnabled(path) && !metadata.MetadataIncomplete && !metadata.IndexReadFailed;
                     read++;
                 }

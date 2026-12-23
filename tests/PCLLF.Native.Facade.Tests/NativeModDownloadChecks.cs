@@ -46,7 +46,8 @@ internal static class NativeModDownloadChecks {
             Native.Check(page.ModItems.Count==3&&((ItemsControl)page.FindName("PanList")).Items.Count==3,"Enabled and disabled files with the same basename collided in the real page row dictionary.");
             var item=page.ModItems[first.StorageKey];item.Checked=true;page.CheckChanged(item,new ModBase.RouteEventArgs());
             Native.Check(page.SelectedMods.Count==1&&page.SelectedMods[0]==first.StorageKey,"Selecting one duplicate also selected its disabled sibling.");
-            var filter=(RadioButton)page.FindName("BtnFilterDuplicate");Native.Call(typeof(PageInstanceMod),"ChangeFilter",page,filter,true);
+            var filter=(RadioButton)page.FindName("BtnFilterDuplicate");
+            filter.IsChecked = true;
             Native.Check(((ItemsControl)page.FindName("PanList")).Items.Count==2,"Actual native duplicate filter missed root-ID conflicts.");
             var project=new ResourceProject(new JObject{["Platform"]=(int)ResourcePlatforms.Modrinth,["Types"]=(int)ResourceTypes.Mod,["Id"]="fixture-project",["Slug"]="fixture-project",["RawName"]="Fixture",["Description"]="Fixture summary",["Website"]="https://example.invalid",["LastUpdate"]=DateTime.UtcNow,["DownloadCount"]=0,["Tags"]=new JArray()});
             var version=(ResourceVersion)Activator.CreateInstance(typeof(ResourceVersion))!;

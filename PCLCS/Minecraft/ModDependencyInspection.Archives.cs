@@ -47,6 +47,11 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
             RememberLoaderWarnings(modsFolder, result);
             return result;
         }
+        public static TReport InspectForUpdate(string modsFolder, TContext context, CancellationToken token) {
+            var report = Index.InspectForUpdate(modsFolder, context, token);
+            RememberLoaderWarnings(modsFolder, report);
+            return report;
+        }
         /// <summary>Read one archive with the shared loader parser, without folder scans, disk indexes or legacy caches.</summary>
         public static TReport ReadSingleArchive(string fileName, TContext context, CancellationToken token = default)
         {
@@ -94,14 +99,19 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
 
         public static TReport InspectReplacementSet(string modsFolder, TContext context,
             IReadOnlyDictionary<string, string> enabledReplacements, CancellationToken token, out List<string> unverified)
+            => InspectReplacementSet(modsFolder, context, enabledReplacements, token, out unverified, out _);
+
+        public static TReport InspectReplacementSet(string modsFolder, TContext context,
+            IReadOnlyDictionary<string, string> enabledReplacements, CancellationToken token, out List<string> unverified, out TReport before)
         {
+            context ??= new TContext();
             var pending = enabledReplacements.ToDictionary(pair => FilePathKey(pair.Key), pair => pair.Value,
                 StringComparer.OrdinalIgnoreCase);
             var unreadable = new List<string>();
-            var report = ScanRawCore(modsFolder, context, token, true, path =>
+            var report = Index.ProjectUpdate(modsFolder, context, token, out before, path =>
             {
                 if (!pending.Remove(FilePathKey(path), out string staged))
-                    return ReadFileMetadata(path, context, token, true);
+                    return null;
                 var candidate = ReadSingleArchive(staged, context, token);
                 if (candidate.MetadataIncomplete)
                     unreadable.Add("无法完整核对新版模组 " + Path.GetFileName(staged) + " 的元数据。");

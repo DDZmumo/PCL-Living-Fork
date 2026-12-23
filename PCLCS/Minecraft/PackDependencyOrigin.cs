@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -37,7 +38,7 @@ public sealed class PackDependencyOrigin {
     public List<PackDependencyFile> Files = new();
     private readonly HashSet<string> projects = new(StringComparer.Ordinal);
     private string versionFolder = "", gameRoot = "";
-    private bool packMode;
+    private bool packMode, updateGuardOnly;
     private Func<string, JObject?> readManifest = null!;
     private Func<string, string, CancellationToken, string?> digest = null!;
     private JObject? validatedManifest;
@@ -47,19 +48,29 @@ public sealed class PackDependencyOrigin {
 
     public static PackDependencyOrigin Read(string versionFolder, string gameRoot, bool packMode,
         Func<string, JObject?> readManifest, Func<string, string, CancellationToken, string?> digest,
-        CancellationToken token = default) {
+        CancellationToken token = default) => Read(versionFolder, gameRoot, packMode, readManifest, digest, token, false);
+
+    // Updating individual mods needs pack detection and a before/after change guard,
+    // never ownership inference. A guard cannot authorize edits to author files.
+    public static PackDependencyOrigin ReadForModUpdate(string versionFolder, string gameRoot, bool packMode,
+        Func<string, JObject?> readManifest, Func<string, string, CancellationToken, string?> digest,
+        CancellationToken token = default) => Read(versionFolder, gameRoot, packMode, readManifest, digest, token, true);
+
+    private static PackDependencyOrigin Read(string versionFolder, string gameRoot, bool packMode,
+        Func<string, JObject?> readManifest, Func<string, string, CancellationToken, string?> digest,
+        CancellationToken token, bool updateGuardOnly) {
         if (readManifest is null) throw new ArgumentNullException(nameof(readManifest));
         if (digest is null) throw new ArgumentNullException(nameof(digest));
         token.ThrowIfCancellationRequested();
         PackDependencyOrigin result = new() {
             versionFolder = Path.GetFullPath(versionFolder), gameRoot = Path.GetFullPath(gameRoot),
-            packMode = packMode, readManifest = readManifest, digest = digest, IsPack = packMode
+            packMode = packMode, readManifest = readManifest, digest = digest, IsPack = packMode, updateGuardOnly = updateGuardOnly
         };
         result.ReadCore(token);
         return result;
     }
     public PackDependencyOrigin Refresh(CancellationToken token = default) =>
-        Read(versionFolder, gameRoot, packMode, readManifest, digest, token);
+        Read(versionFolder, gameRoot, packMode, readManifest, digest, token, updateGuardOnly);
 
     public bool IsPersonal(string fullPath) {
         if (!Complete) return false;
@@ -222,6 +233,12 @@ public sealed class PackDependencyOrigin {
             SetFingerprint(stamps);
             return;
         }
+        if (updateGuardOnly) {
+            Complete = legacyRestore = false;
+            CaptureUpdateInventory(stamps, token);
+            SetFingerprint(stamps);
+            return;
+        }
         if (manifest is null || !Complete) {
             NeedsAttention = true;
             Notes.Add("作者基线缺失、旧版或不完整；未列出的本地文件来源未知，不视作个人新增。");
@@ -374,6 +391,33 @@ public sealed class PackDependencyOrigin {
         }
         return string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase);
     }
+    private void CaptureUpdateInventory(List<string> stamps, CancellationToken token) {
+        string mods = Path.Combine(gameRoot, "mods");
+        EnsureSafe(gameRoot, mods);
+        if (!Directory.Exists(mods)) return;
+        Visit(mods);
+        foreach (string folder in Directory.EnumerateDirectories(mods)) {
+            if (!Regex.IsMatch(Path.GetFileName(folder), @"\A[0-9.]+\z")) continue;
+            EnsureSafe(gameRoot, folder);
+            Visit(folder);
+        }
+
+        void Visit(string folder) {
+            foreach (var file in new DirectoryInfo(folder).EnumerateFiles()) {
+                token.ThrowIfCancellationRequested();
+                if (!ModName(file.Name)) continue;
+                if ((file.Attributes & FileAttributes.ReparsePoint) != 0) throw new IOException("拒绝链接路径");
+                // ChangeTime also changes when a writer restores the original file timestamp.
+                // If the filesystem cannot supply it, retain the original full digest check.
+                string stamp = ModArchiveChangeStamp.Read(file.FullName) is { } change
+                    ? $"{file.Length}:{file.CreationTimeUtc.Ticks}:{file.LastWriteTimeUtc.Ticks}:{change}"
+                    : Hash(file.FullName, "sha1", token)
+                    ?? throw new IOException("无法核对模组：" + file.Name);
+                stamps.Add("local:" + file.FullName + ":" + stamp);
+            }
+        }
+    }
+
     private string? Hash(string path, string algorithm, CancellationToken token) {
         token.ThrowIfCancellationRequested();
         string? value = digest(path, algorithm, token);
@@ -437,5 +481,33 @@ public sealed class PackDependencyOrigin {
         public string? Identity, FileIdentity, LocalRelative, LocalOwnership;
         public bool Optional;
         public JObject Record = null!;
+    }
+}
+
+// Metadata access only. Never request read access to the contents of an unchanged archive.
+internal static class ModArchiveChangeStamp {
+    [StructLayout(LayoutKind.Sequential)]
+    private struct FileBasicInfo {
+        public long Creation, Access, Write, Change;
+        public uint Attributes;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    private static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFileW(string path, uint access, FileShare share,
+        IntPtr security, FileMode disposition, uint flags, IntPtr template);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetFileInformationByHandleEx(Microsoft.Win32.SafeHandles.SafeFileHandle file,
+        int infoClass, out FileBasicInfo info, uint size);
+
+    internal static long? Read(string path) {
+        if (!OperatingSystem.IsWindows()) return null;
+        const uint readAttributes = 0x80, openReparsePoint = 0x00200000;
+        using var handle = CreateFileW(path, readAttributes, FileShare.ReadWrite | FileShare.Delete,
+            IntPtr.Zero, FileMode.Open, openReparsePoint, IntPtr.Zero);
+        if (handle.IsInvalid || !GetFileInformationByHandleEx(handle, 0, out var info, (uint)Marshal.SizeOf<FileBasicInfo>()) ||
+            info.Change <= 0 || (info.Attributes & (uint)FileAttributes.ReparsePoint) != 0) return null;
+        return info.Change;
     }
 }

@@ -120,11 +120,12 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
                 Lines.Add((("directory|" + Folder.ToUpperInvariant()) + "|") + ((global::System.Int32)(Attributes & global::System.IO.FileAttributes.ReparsePoint)));
                 if (((global::System.Int32)(((Attributes & global::System.IO.FileAttributes.ReparsePoint))) != (0)))
                     continue;
-                foreach (var FullPath in global::System.IO.Directory.EnumerateFiles(Folder, "*", global::System.IO.SearchOption.TopDirectoryOnly).Where(IsModFile).OrderBy(Value => Value, global::System.StringComparer.OrdinalIgnoreCase))
+                // Directory enumeration already returns size, timestamps and attributes on Windows.
+                foreach (var Info in new DirectoryInfo(Folder).EnumerateFiles()
+                    .Where(file => IsModFile(file.FullName)).OrderBy(file => file.FullName, StringComparer.OrdinalIgnoreCase))
                 {
                     Token.ThrowIfCancellationRequested();
-                    var Info = new global::System.IO.FileInfo(FullPath);
-                    global::System.String Key = FilePathKey(FullPath);
+                    global::System.String Key = FilePathKey(Info.FullName);
                     Result.Files.Add(Key);
                     Result.Stamps.Add(Key, new ArchiveStamp { Path = Key, Length = Info.Length,
                         LastWrite = Info.LastWriteTimeUtc.Ticks, Created = Info.CreationTimeUtc.Ticks,
@@ -334,7 +335,7 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
             {
                 using (var Lease = new Index.IndexLease(Index.Digest(FileName.ToUpperInvariant()), Token))
                 {
-                    return InspectCore(Root, Context, Token, Force, FileName, false);
+                    return InspectCore(Root, Context, Token, Force, FileName, false, out _);
                 }
             }
             finally
@@ -349,8 +350,11 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
         public static TReport InspectForImpact(string Root, TContext Context, CancellationToken Token = default)
         {
             Token.ThrowIfCancellationRequested();
-            return InspectCore(Root, Context, Token, false, IndexPath(Root, Context), true);
+            return InspectCore(Root, Context, Token, false, IndexPath(Root, Context), true, out _);
         }
+
+        internal static TReport InspectForUpdate(string root, TContext context, CancellationToken token) =>
+            InspectCore(root, context, token, false, IndexPath(root, context), true, out _, verifyChanges: true);
 
         private static void Commit(string fileName, Document value, CancellationToken token, bool forImpact, string observedStamp)
         {
@@ -366,8 +370,9 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
             ImpactMemory[fileName] = new MemoryEntry { Json = json, DiskStamp = observedStamp };
         }
 
-        private static TReport InspectCore(string Root, TContext Context, CancellationToken Token, bool Force, string FileName, bool ForImpact)
+        private static TReport InspectCore(string Root, TContext Context, CancellationToken Token, bool Force, string FileName, bool ForImpact, out Document snapshot, bool verifyChanges = false)
         {
+            snapshot = null;
             string overridesFingerprint = FabricOverridesFingerprint(Context);
             for (global::System.Int32 Attempt = 0; Attempt <= 1; Attempt++)
             {
@@ -389,7 +394,17 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
                         Saved = JsonConvert.DeserializeObject<Document>(Cached.Json, JsonOptions);
                     else Saved = ReadDocument(FileName);
                 }
-                if (Index.Valid(Saved, Root, Index.ParseScope(Context), Before))
+                if (verifyChanges) {
+                    foreach (var stamp in Before.Stamps.Values) {
+                        Token.ThrowIfCancellationRequested();
+                        stamp.VerifyChange = true;
+                        stamp.Change = ModArchiveChangeStamp.Read(stamp.Path);
+                    }
+                }
+                if (Index.Valid(Saved, Root, Index.ParseScope(Context), Before) &&
+                    (!verifyChanges || Saved.Archives?.Count == Before.Stamps.Count &&
+                        Saved.Archives.All(archive => archive?.File?.Path is { } path &&
+                            Before.Stamps.TryGetValue(path, out var stamp) && stamp.SameContent(archive.File))))
                 {
                     var Result = Saved.Tree;
                     Result.IndexHit = true;
@@ -421,6 +436,7 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
                     if (((Index.Capture(Root, Context, Token).Signature ?? "") != (Before.Signature ?? "")))
                         continue;
                     Index.Bind(Result, Saved, FileName);
+                    snapshot = Saved;
                     return Result;
                 }
                 TReport Tree;
@@ -443,6 +459,7 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
                 };
                 Commit(FileName, Value, Token, ForImpact, ObservedStamp);
                 Index.Bind(Tree, Value, FileName);
+                snapshot = Value;
                 return Tree;
             }
             throw new global::System.IO.IOException("模组文件在建立依赖索引期间发生变化，请稍后重试。");

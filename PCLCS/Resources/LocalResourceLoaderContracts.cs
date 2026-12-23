@@ -11,6 +11,7 @@ public sealed class LocalResourceCompatibilityContext {
     public string Folder = null!;
     public Action<string, CancellationToken> Inspect = null!;
     public Func<string,CancellationToken,IReadOnlyDictionary<string,string[]>>? ReadIds;
+    public Func<string,CancellationToken,bool,IReadOnlyDictionary<string,string[]>>? ReadIdsWithUpdate;
 }
 public sealed class LocalResourceLoaderHost<TLocal, TProject, TVersion>
     where TLocal : LocalResourceFileData<TProject, TVersion>
