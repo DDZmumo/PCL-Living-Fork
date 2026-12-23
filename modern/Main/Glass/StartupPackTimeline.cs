@@ -110,8 +110,6 @@ internal sealed class StartupPackTimeline : Grid
             _rows.RemoveRange(children.Count, _rows.Count - children.Count);
         }
         string summary = children.Count > 0 ? LauncherText.Format("已完成 {0} / {1} 步", done, children.Count) : "";
-        long speed = ModNet.NetManager.Speed;
-        if (speed > 0) summary += "    ·    " + StringUtils.FormatByteSize(speed) + "/s";
         _summary.Text = summary;
         return progress;
     }

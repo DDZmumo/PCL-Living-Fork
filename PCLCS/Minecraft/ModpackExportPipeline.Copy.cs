@@ -94,7 +94,9 @@ public sealed partial class ModpackExportPipeline<TInstance, TLocal, TProject, T
                 File.WriteAllBytes(path, icon);
             }
             string setup = Path.Combine(folder, "Setup.ini");
-            host.WriteStringIni(setup, "Logo", @"PCL\Logo.png");
+            const string logo = @"PCL\Logo.png";
+            if (host.WriteStringIni is { } write) write(setup, "Logo", logo);
+            else LegacyBaseOperations.UpdateIniValue(setup, "Logo", _ => logo, new());
             host.WriteBoolIni(setup, "LogoCustom", true);
         }
         host.ConfigureIsolation(request.OverridesFolder, request.VersionIsolation, versionOnlyFolders);

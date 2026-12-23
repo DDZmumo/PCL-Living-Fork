@@ -66,7 +66,7 @@ public sealed class ModpackExportHost<TInstance, TLocal, TProject, TVersion>
     public Func<string> SelectedMinecraftFolder = null!, Executable = null!, ExecutableName = null!, BaseFolder = null!;
     public Func<string, TLocal> CreateLocal = null!;
     public Func<TInstance, bool, CancellationToken, ProgressProvider, Java?> SelectJava = null!;
-    public Action<string, string, string> WriteStringIni = null!;
+    public Action<string, string, string>? WriteStringIni;
     public Action<string, string, bool> WriteBoolIni = null!;
     public Action<string, bool, List<string>> ConfigureIsolation = null!;
     public Action<string, bool, bool> ConfigureMode = null!;

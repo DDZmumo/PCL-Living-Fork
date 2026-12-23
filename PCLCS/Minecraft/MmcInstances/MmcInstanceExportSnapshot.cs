@@ -55,10 +55,11 @@ internal static class MmcInstanceExportSnapshot {
         Walk(paths.GameRootLeaf,true,0); Walk("libraries",false,0);
         foreach(var path in activeLocal.Keys) if(!zipped.ContainsKey(path)) throw new InvalidDataException("An active private library is missing; repair it before export.");
         var icon = request.IconPng is { Length: > 0 } png ? png.ToArray() : null;
-        if (icon != null) preferences = preferences with { Values = preferences.Values.SetItem("iconKey", "pcl-" + Hash(icon)[..16]) };
+        string? iconKey = icon == null ? null : "pcl-" + Hash(icon)[..16];
+        if (iconKey != null) preferences = preferences with { Values = preferences.Values.SetItem("iconKey", iconKey) };
         var metadata=MmcInstanceExportMetadata.Create(saved,compiled,preferences,pins);
         // Include the binary after text metadata validation, before sizing, preview hashing and publication.
-        if (icon != null) metadata = metadata with { Files = metadata.Files.Add("icon.png", icon) };
+        if (icon != null) metadata = metadata with { Files = metadata.Files.Add(iconKey + ".png", icon).Add("icon.png", icon) };
         long bytes=metadata.Files.Sum(pair=>(long)pair.Value.Length)+zipped.Values.Sum(file=>file.SizeBytes);
         if(bytes>Limits.MaxArchiveBytes-16L*1024*1024) throw new IOException("Export exceeds the MMC archive byte budget.");
         var entries=metadata.Files.Select(pair=>new MmcArchiveEntry(pair.Key,pair.Value.Length)).Concat(zipped.Select(pair=>new MmcArchiveEntry(pair.Key,pair.Value.SizeBytes)))

@@ -169,7 +169,9 @@ internal static class MmcExportPageChecks {
                 using var reader = new StreamReader(zip.GetEntry("instance.cfg")!.Open());
                 string cfg = reader.ReadToEnd();
                 Native.Check(cfg.Contains("Shared managed", StringComparison.Ordinal), "The original name field did not control exported instance metadata.");
-                Native.Check(cfg.Contains("iconKey=", StringComparison.Ordinal) && zip.GetEntry("icon.png")?.Length > 0, "MMC custom icon missing.");
+                var key = cfg.Split('\n').Single(line => line.StartsWith("iconKey=", StringComparison.Ordinal))[8..].Trim().Trim('"');
+                Native.Check(key.StartsWith("pcl-", StringComparison.Ordinal) && zip.GetEntry(key + ".png") is { Length: > 0 } icon &&
+                    zip.GetEntry("icon.png")?.Length == icon.Length, "MMC icon key does not resolve to a packaged image.");
             }
             byte[] kept = File.ReadAllBytes(output);
             before = tasks.Count;

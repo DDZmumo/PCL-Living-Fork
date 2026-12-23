@@ -71,7 +71,7 @@ internal static class ModpackExportChecks {
                 SelectedMinecraftFolder=()=>Path.Combine(root,"minecraft"),CreateLocal=path=>new LocalResourceFile(path),
                 Executable=()=>executable,ExecutableName=()=>Path.GetFileName(executable),
                 WriteBoolIni=(path,key,value)=>{Directory.CreateDirectory(Path.GetDirectoryName(path)!);ModBase.WriteIni(path,key,value.ToString());},
-                WriteStringIni=ModBase.WriteIni,
+                WriteStringIni=launcher ? ModBase.WriteIni : null,
                 ConfigureIsolation=(_,_,_)=>{},ConfigureMode=(_,_,_)=>{},InfoLog=_=>{},
                 Explorer=path=>{Native.Check(path==request.PackPath,"Explorer received a foreign path.");explorer++;},
                 StartThread=(work,_)=>{work();return new Thread(()=>{});},
@@ -137,6 +137,7 @@ internal static class ModpackExportChecks {
                 } else Native.Check(pack.GetEntry("icon.png") == null, "Export added an unselected icon.");
                 using var text=new StreamReader(pack.GetEntry("modrinth.index.json")!.Open());
                 var manifest=JObject.Parse(text.ReadToEnd());var files=(JArray)manifest["files"]!;
+                Native.Check((string?)manifest["icon"] == (readOnly ? "icon.png" : null), "Pack icon hint did not match the export selection.");
                 Native.Check(files.Count==(hosted?2:0),"Export manifest lost hosted resource entries.");
                 foreach(var original in originals) {
                     bool matched=hosted&&Path.GetFileName(original.Key).StartsWith("matched.",StringComparison.Ordinal);
