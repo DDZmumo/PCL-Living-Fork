@@ -204,7 +204,8 @@ internal sealed class ClassicJavaDownloadView
     private string _resultSignature = "", _searched = "", _pending = "";
     private bool _syncing, _active;
 
-    internal ClassicJavaDownloadView(PageSetupLaunch page)
+    internal ClassicJavaDownloadView(PageSetupLaunch page,
+        Func<int, string, string?, string?, CancellationToken, Task<IReadOnlyList<JavaRuntimePackage>>>? search = null)
     {
         _page = page;
         Root = new MyScrollViewer { Content = _stack, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
@@ -251,7 +252,7 @@ internal sealed class ClassicJavaDownloadView
         status.Opacity = .7; status.VerticalAlignment = VerticalAlignment.Center; status.Margin = new Thickness(0);
         header.Children.Add(status);
         var actions = new StackPanel { Orientation = Orientation.Horizontal };
-        _retry = ClassicAccountsPage.Button(LauncherText.Get("重新搜索"), () => { _searched = Filters(); _ = _page.SearchJavaDownloadCatalogAsync(JavaRuntimeDownloads.SearchAsync); });
+        _retry = ClassicAccountsPage.Button(LauncherText.Get("重新搜索"), Search);
         _retry.Height = 30; _retry.Margin = new Thickness(0);
         var cancel = ClassicJavaParts.Take(page.BtnCancelJavaDownloadSearch);
         cancel.Height = 30; cancel.Margin = new Thickness(8, 0, 0, 0);
@@ -266,14 +267,18 @@ internal sealed class ClassicJavaDownloadView
 
         // Search again a moment after the filters settle, so several quick choices make one request.
         _debounce = new DispatcherTimer(DispatcherPriority.Background, Root.Dispatcher) { Interval = TimeSpan.FromMilliseconds(400) };
-        _debounce.Tick += (_, _) =>
-        {
-            _debounce.Stop();
-            if (!_active || _pending.Length == 0) return;
-            _searched = _pending;
-            _ = _page.SearchJavaDownloadCatalogAsync(JavaRuntimeDownloads.SearchAsync);
-        };
+        _debounce.Tick += (_, _) => { if (_pending.Length != 0) Search(); };
         page.JavaViewsChanged += () => { if (_active) Refresh(); };
+
+        void Search()
+        {
+            // A manual retry consumes the pending search too, so cancel cannot restart it.
+            _debounce.Stop();
+            _pending = "";
+            if (!_active) return;
+            _searched = Filters();
+            _ = _page.SearchJavaDownloadCatalogAsync(search ?? JavaRuntimeDownloads.SearchAsync);
+        }
     }
 
     internal void Start() { _active = true; Root.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(Refresh)); }

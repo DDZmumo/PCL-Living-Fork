@@ -43,6 +43,7 @@ internal static class OriginalClassicFrontendChecks
         CheckMicrosoftCapePreview();
         CheckHighResolutionCapeSelection(environment);
         CheckJavaVendors();
+        CheckJavaSearchCancel(environment);
         CheckLaunchSettings();
         CheckSettingsSections();
         CheckClassicInstanceTools(environment);
@@ -448,6 +449,47 @@ internal static class OriginalClassicFrontendChecks
         var bitmap = new RenderTargetBitmap((int)Math.Ceiling(bounds.Width), (int)Math.Ceiling(bounds.Height), 96, 96, PixelFormats.Pbgra32);
         bitmap.Render(visual);
         VisualAssetChecks.Save(bitmap, System.IO.Path.Combine(dir, name + ".png"));
+    }
+
+    internal static void CheckJavaSearchCancel(FixtureEnvironment environment)
+    {
+        var app = Application.Current;
+        var original = app.Resources;
+        var context = SynchronizationContext.Current;
+        try {
+            app.Resources = new classic::PCL.ClassicApplicationResources();
+            SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext(app.Dispatcher));
+            var page = new classic::PCL.PageSetupLaunch();
+            var response = new TaskCompletionSource<IReadOnlyList<JavaRuntimePackage>>();
+            int requests = 0;
+            CancellationToken current = default;
+            var view = new classic::PCL.ClassicJavaDownloadView(page, (_, _, _, _, token) => {
+                requests++;
+                current = token;
+                return response.Task;
+            });
+            var timer = (System.Windows.Threading.DispatcherTimer)Native.Get(view, "_debounce")!;
+            page.OpenJavaDownloadPanel();
+            view.Start();
+            try {
+                page.TextJavaDownloadMajor.Text = "17";
+                Native.Check(timer.IsEnabled && requests == 0, "Changing the Java filter did not schedule a search.");
+                ((classic::PCL.MyButton)Native.Get(view, "_retry")!).PerformClick();
+                Native.Check(requests == 1 && !current.IsCancellationRequested, "Manual Java search did not start.");
+                page.BtnCancelJavaDownloadSearch.PerformClick();
+                response.SetResult([]);
+                VisualAssetChecks.Drain();
+                Native.Check(current.IsCancellationRequested && !timer.IsEnabled && requests == 1 &&
+                    page.BtnCancelJavaDownloadSearch.Visibility == Visibility.Collapsed,
+                    "Canceling a manual Java search left a second request scheduled.");
+                page.TextJavaDownloadMajor.Text = "21";
+                VisualAssetChecks.Pump(() => requests == 2, "Resume automatic Java search after a new filter");
+            } finally { view.Stop(); page.CloseJavaDownloadPanel(); }
+        } finally {
+            SynchronizationContext.SetSynchronizationContext(context);
+            app.Resources = original;
+        }
+        environment.AssertNoForbiddenIo();
     }
 
     private static void CheckLaunchSettings()
