@@ -204,6 +204,8 @@ public static class LegacySettingsDefinitions {
         Add("UiGlassSidebarColor", "wallpaper");
         Add("UiGlassSidebarColorStrength", 75);
         Add("UiGlassSidebarCustomColors", "", LegacySettingSource.Registry);
+        // Workbench primary navigation: 0 keeps the floating left sidebar (default), 1 uses the horizontal top bar.
+        Add("UiGlassNavigationPlacement", 0);
         Add("UiBackgroundColorful", true);
         Add("UiBackgroundOpacity", hostDefault("UiBackgroundOpacity"));
         Add("UiBackgroundBlur", 0);

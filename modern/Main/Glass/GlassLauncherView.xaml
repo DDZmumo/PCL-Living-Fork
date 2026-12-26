@@ -292,12 +292,91 @@
         </Border.OpacityMask>
         <Grid x:Name="ShellRoot" Background="{DynamicResource GlassWindowBrush}">
             <Grid x:Name="WorkspaceGrid" Margin="0,10,10,10">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition x:Name="NavigationColumn" Width="Auto" />
-                    <ColumnDefinition Width="12" />
+                    <ColumnDefinition x:Name="NavigationGapColumn" Width="12" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <Grid x:Name="RailPresentation" HorizontalAlignment="Right">
+                <!-- Optional horizontal primary navigation. The sidebar below remains the default; switching placement only
+                     changes this top-level chrome, so every page, its contextual sidebar and account workspace stay shared. -->
+                <glass:GlassSurface x:Name="TopNavigationSurface" Grid.Row="0" Grid.ColumnSpan="3" Height="52" Margin="0,0,128,10"
+                                    Visibility="Collapsed" CornerRadius="12" Background="{DynamicResource GlassChromeBrush}" BorderBrush="{DynamicResource GlassOutlineBrush}"
+                                    BorderThickness="1" BlurRadius="0" TintOpacity="0.48" HighlightOpacity="0" PaintsWallpaper="False" IsBackdropSurface="True"
+                                    MouseLeftButtonDown="Chrome_MouseLeftButtonDown">
+                    <Grid Margin="0,0,8,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,8,0" IsHitTestVisible="False">
+                            <Image x:Name="TopAppLogoImage" Width="28" Height="32" Stretch="Uniform" />
+                            <TextBlock x:Name="TopBrandText" Style="{StaticResource GlassText}" FontFamily="{StaticResource GlassBrandFont}" Text="PCL-LF"
+                                       FontSize="15.5" FontWeight="SemiBold" TextOptions.TextFormattingMode="Ideal" VerticalAlignment="Center" Margin="8,0,0,0" />
+                        </StackPanel>
+                        <Grid x:Name="TopNavigationTabs" Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <Border x:Name="TopNavSelection" Height="38" Width="76" HorizontalAlignment="Left" VerticalAlignment="Center" CornerRadius="8"
+                                    Background="{DynamicResource GlassSelectedBrush}" Opacity="0" IsHitTestVisible="False">
+                                <Border.RenderTransform><TranslateTransform x:Name="TopNavigationTranslation" /></Border.RenderTransform>
+                            </Border>
+                            <StackPanel x:Name="TopNavigationButtons" Orientation="Horizontal" VerticalAlignment="Center" SizeChanged="TopNavigationButtons_SizeChanged">
+                                <Button x:Name="TopNavLaunch" Style="{StaticResource GlassNavButton}" Height="38" MinWidth="68" Padding="11,0" HorizontalContentAlignment="Center" Tag="0" Click="NavigationButton_Click" ToolTip="{lang:Tr '启动'}" AutomationProperties.Name="{lang:Tr '启动'}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Path Style="{StaticResource GlassPath}" Data="{StaticResource IconPlay}" Width="17" Height="17" />
+                                        <TextBlock x:Name="TopNavLaunchText" Text="{lang:Tr '启动'}" FontSize="13.5" VerticalAlignment="Center" Margin="7,0,0,0" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                                    </StackPanel>
+                                </Button>
+                                <Button x:Name="TopNavDownload" Style="{StaticResource GlassNavButton}" Height="38" MinWidth="68" Padding="11,0" HorizontalContentAlignment="Center" Tag="1" Click="NavigationButton_Click" ToolTip="{lang:Tr '下载'}" AutomationProperties.Name="{lang:Tr '下载'}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Path Style="{StaticResource GlassPath}" Data="{StaticResource IconDownload}" Width="17" Height="17" />
+                                        <TextBlock x:Name="TopNavDownloadText" Text="{lang:Tr '下载'}" FontSize="13.5" VerticalAlignment="Center" Margin="7,0,0,0" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                                    </StackPanel>
+                                </Button>
+                                <Button x:Name="TopNavFavorites" Style="{StaticResource GlassNavButton}" Height="38" MinWidth="68" Padding="11,0" HorizontalContentAlignment="Center" Tag="10" Click="NavigationButton_Click" ToolTip="{lang:Tr '收藏'}" AutomationProperties.Name="{lang:Tr '收藏'}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Path Style="{StaticResource GlassPath}" Data="{StaticResource IconHeart}" Width="17" Height="17" />
+                                        <TextBlock x:Name="TopNavFavoritesText" Text="{lang:Tr '收藏'}" FontSize="13.5" VerticalAlignment="Center" Margin="7,0,0,0" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                                    </StackPanel>
+                                </Button>
+                                <Button x:Name="TopNavLink" Style="{StaticResource GlassNavButton}" Height="38" MinWidth="68" Padding="11,0" HorizontalContentAlignment="Center" Tag="2" Click="NavigationButton_Click" ToolTip="{lang:Tr '联机'}" AutomationProperties.Name="{lang:Tr '联机'}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Path Style="{StaticResource GlassPath}" Data="M10,13 L14,9 M8,16 L7,17 C5.5,18.5 3,18.5 1.5,17 C0,15.5 0,13 1.5,11.5 L6.5,6.5 C8,5 10.5,5 12,6.5 M12,15.5 C13.5,17 16,17 17.5,15.5 L22.5,10.5 C24,9 24,6.5 22.5,5 C21,3.5 18.5,3.5 17,5 L16,6" Width="17" Height="17" />
+                                        <TextBlock x:Name="TopNavLinkText" Text="{lang:Tr '联机'}" FontSize="13.5" VerticalAlignment="Center" Margin="7,0,0,0" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                                    </StackPanel>
+                                </Button>
+                                <Button x:Name="TopNavSettings" Style="{StaticResource GlassNavButton}" Height="38" MinWidth="68" Padding="11,0" HorizontalContentAlignment="Center" Tag="3" Click="NavigationButton_Click" ToolTip="{lang:Tr '设置'}" AutomationProperties.Name="{lang:Tr '设置'}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Path Style="{StaticResource GlassPath}" Data="{StaticResource IconSettings}" Width="17" Height="17" />
+                                        <TextBlock x:Name="TopNavSettingsText" Text="{lang:Tr '设置'}" FontSize="13.5" VerticalAlignment="Center" Margin="7,0,0,0" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                                    </StackPanel>
+                                </Button>
+                                <Button x:Name="TopNavOther" Style="{StaticResource GlassNavButton}" Height="38" MinWidth="68" Padding="11,0" HorizontalContentAlignment="Center" Tag="4" Click="NavigationButton_Click" ToolTip="{lang:Tr '更多'}" AutomationProperties.Name="{lang:Tr '更多'}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Path Style="{StaticResource GlassPath}" Data="{StaticResource IconMore}" Width="17" Height="17" />
+                                        <TextBlock x:Name="TopNavOtherText" Text="{lang:Tr '更多'}" FontSize="13.5" VerticalAlignment="Center" Margin="7,0,0,0" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+                        <Button x:Name="TopAccountButton" Grid.Column="2" Style="{StaticResource GlassButton}" Height="36" MinHeight="36" Padding="8,0" Margin="8,0,4,0" Background="Transparent" BorderThickness="0"
+                                Click="AccountButton_Click" ToolTip="{lang:Tr '当前账户'}" AutomationProperties.Name="{lang:Tr '当前账户'}">
+                            <StackPanel Orientation="Horizontal">
+                                <Grid Width="24" Height="24">
+                                    <TextBlock x:Name="TopAccountFallbackGlyph" Text="?" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource GlassSecondaryTextBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    <Image x:Name="TopAccountAvatarImage" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="NearestNeighbor">
+                                        <Image.Clip><RectangleGeometry x:Name="TopAccountAvatarClip" Rect="0,0,24,24" RadiusX="6" RadiusY="6" /></Image.Clip>
+                                    </Image>
+                                </Grid>
+                                <TextBlock x:Name="TopAccountNameText" Style="{StaticResource GlassText}" FontSize="13.5" FontWeight="Medium" MaxWidth="96" Margin="7,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+                </glass:GlassSurface>
+                <Grid x:Name="RailPresentation" Grid.Row="1" HorizontalAlignment="Right">
                     <Grid.RenderTransform><TranslateTransform x:Name="RailPresentationOffset" /></Grid.RenderTransform>
                 <glass:GlassSurface x:Name="NavigationSurface" Width="64" HorizontalAlignment="Right" CornerRadius="12" Background="{DynamicResource GlassChromeBrush}" BorderBrush="{DynamicResource GlassOutlineBrush}" BorderThickness="1" BlurRadius="0" TintOpacity="0.48" HighlightOpacity="0" PaintsWallpaper="False" IsBackdropSurface="True" MouseLeftButtonDown="Chrome_MouseLeftButtonDown">
                     <Grid x:Name="NavigationRailContent" ClipToBounds="True">
@@ -423,7 +502,7 @@
                 <!-- The account is its own surface under the rail, as wide as the rail and separated from it by a gap.
                      Collapsed it is a small frosted square with the avatar; expanded it opens into a card with the avatar, the
                      name and how the player signed in, over the glass or over a custom picture that covers the whole card. -->
-                <Grid x:Name="AccountRevealHost" Grid.Column="0" HorizontalAlignment="Right" VerticalAlignment="Bottom">
+                <Grid x:Name="AccountRevealHost" Grid.Row="1" Grid.Column="0" HorizontalAlignment="Right" VerticalAlignment="Bottom">
                     <Grid.RenderTransform><TranslateTransform x:Name="AccountRevealOffset" /></Grid.RenderTransform>
                 <glass:GlassSurface x:Name="AccountCardSurface" Width="64" Height="64" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="12"
                                     Background="{DynamicResource GlassChromeBrush}" BorderBrush="{DynamicResource GlassOutlineBrush}" BorderThickness="1" BlurRadius="0" TintOpacity="0.48" HighlightOpacity="0"
@@ -475,7 +554,7 @@
                     </Border>
                 </glass:GlassSurface>
                 </Grid>
-                <Grid x:Name="BodyPresentation" Grid.Column="2">
+                <Grid x:Name="BodyPresentation" Grid.Row="1" Grid.Column="2">
                 <Border x:Name="BodyFrame" CornerRadius="12" Background="Transparent" BorderBrush="{DynamicResource GlassOutlineBrush}" BorderThickness="1">
                     <Grid x:Name="BodyContentRoot" Background="Transparent" MouseLeftButtonDown="AccountWorkspace_MouseLeftButtonDown">
                         <Grid x:Name="BodyBackdropLayer" Background="Transparent" IsHitTestVisible="False">

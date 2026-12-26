@@ -352,6 +352,7 @@ internal static class GlassShellChecks
             ContextTitlesAndCaption(window, view, icon);
             TaskSidebarWater(window, view, icon);
             Events(view, icon);
+            TopNavigationPlacement(window, view, icon);
             Expansion(view, icon);
             Portals(window, view, icon);
             ContentHost(view, icon);
@@ -2650,6 +2651,85 @@ internal static class GlassShellChecks
             Native.Check(calls.GetValueOrDefault(name) == 1, "Actual shell action was lost or duplicated: " + name);
         view.SetState(State(image));
         view.NavigationRequested -= navigation.Add;
+    }
+
+    private static void TopNavigationPlacement(Window window, GlassLauncherView view, ImageSource image)
+    {
+        // Sidebar remains the default. Switching placement keeps the same page identities and hit targets while
+        // replacing only the primary navigation surface; switching back restores the floating rail/account shapes.
+        view.SetState(State(image));
+        Flush(window);
+        Native.Check(!view.IsTopNavigation && Part<FrameworkElement>(view, "NavigationSurface").IsVisible &&
+            !Part<FrameworkElement>(view, "TopNavigationSurface").IsVisible, "The default workbench navigation was not the floating sidebar.");
+
+        var navigation = new List<int>();
+        view.NavigationRequested += navigation.Add;
+        int accountRequests = 0;
+        view.AccountRequested += (_, _) => accountRequests++;
+        try
+        {
+            view.SetNavigationPlacement(true);
+            Flush(window);
+            var top = Part<FrameworkElement>(view, "TopNavigationSurface");
+            var rail = Part<FrameworkElement>(view, "NavigationSurface");
+            var body = Part<FrameworkElement>(view, "BodyFrame");
+            var controls = Part<FrameworkElement>(view, "WindowControlsSurface");
+            Native.Check(view.IsTopNavigation && top.IsVisible && !rail.IsVisible &&
+                !Part<FrameworkElement>(view, "AccountRevealHost").IsVisible,
+                "Choosing the top bar left the vertical navigation chrome painted.");
+            Rect topBounds = Bounds(top, view), bodyBounds = Bounds(body, view), controlBounds = Bounds(controls, view);
+            Native.Check(topBounds.Width > topBounds.Height * 4 && bodyBounds.Top >= topBounds.Bottom &&
+                !topBounds.IntersectsWith(controlBounds), "Top navigation overlaps the workspace or window controls.");
+            var regions = view.GetSurfaceRegions();
+            Native.Check(regions.Count == 3 && Same(regions[0].Bounds, topBounds) && Same(regions[1].Bounds, bodyBounds),
+                "Native window regions did not follow the top bar, body and window buttons.");
+
+            view.SetState(State(image, home: false, navigation: 1, pageTitle: "下载"));
+            Flush(window);
+            Button selected = Part<Button>(view, "TopNavDownload");
+            Native.Check(AutomationProperties.GetItemStatus(selected) == "当前页面" &&
+                AutomationProperties.GetItemStatus(Part<Button>(view, "TopNavSettings")) != "当前页面" &&
+                Part<FrameworkElement>(view, "TopNavSelection").Opacity > .99 &&
+                Math.Abs(Part<FrameworkElement>(view, "TopNavSelection").ActualWidth - selected.ActualWidth) < .5,
+                "The top bar did not mirror the active page and its moving selection.");
+            Native.Check(ReferenceEquals(Part<Image>(view, "TopAccountAvatarImage").Source, image) &&
+                Part<TextBlock>(view, "TopAccountNameText").Text.Length > 0,
+                "The account entry in the top bar did not receive the current account identity.");
+
+            foreach (string name in new[] { "TopNavDownload", "TopNavFavorites", "TopNavLink", "TopNavSettings", "TopNavOther", "TopNavLaunch" })
+            {
+                Button button = Part<Button>(view, name);
+                Native.Check(button.ActualHeight >= 36 && button.ActualWidth >= 36 && !string.IsNullOrWhiteSpace(AutomationProperties.GetName(button)),
+                    "A top navigation target is too small or lacks an accessibility name: " + name);
+                Click(button);
+            }
+            Native.Check(navigation.SequenceEqual(new[] { 1, 10, 2, 3, 4, 0 }), "Top navigation emitted altered or missing page identities.");
+            Click(Part<Button>(view, "TopAccountButton"));
+            Native.Check(accountRequests == 1, "The top-bar account entry did not invoke the shared account action.");
+
+            // At the compact window width all six routes remain visible; secondary brand/name captions yield instead.
+            view.Width = 810; view.Height = 470;
+            Flush(window);
+            Rect compactTop = Bounds(top, view), compactControls = Bounds(controls, view);
+            Native.Check(top.IsVisible && compactTop.Width > 500 && !compactTop.IntersectsWith(compactControls) &&
+                new[] { "TopNavLaunch", "TopNavDownload", "TopNavFavorites", "TopNavLink", "TopNavSettings", "TopNavOther" }
+                    .All(name => Part<Button>(view, name).IsVisible && Part<Button>(view, name).ActualWidth >= 36),
+                "Compact top navigation lost a route or collided with the window controls.");
+
+            view.SetNavigationPlacement(false);
+            view.Width = 1120; view.Height = 720;
+            view.SetState(State(image));
+            Flush(window);
+            Native.Check(!view.IsTopNavigation && !top.IsVisible && rail.IsVisible &&
+                Part<FrameworkElement>(view, "AccountRevealHost").IsVisible && view.GetSurfaceRegions().Count == 4,
+                "Returning to the sidebar did not restore its rail, account card and window shapes.");
+        }
+        finally
+        {
+            view.NavigationRequested -= navigation.Add;
+            view.SetNavigationPlacement(false);
+            view.Width = 1120; view.Height = 720;
+        }
     }
 
     private static void Expansion(GlassLauncherView view, ImageSource image)

@@ -42,6 +42,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
     private readonly SpringMotion _railMotion;
     private readonly SpringMotion _railExpandMotion;
     private readonly SpringMotion _navigationMotion;
+    private readonly SpringMotion _topNavigationMotion;
     private readonly SpringMotion _navSelectionFade;
     private readonly SpringMotion _sidebarSelectionMotion;
     private bool _sidebarSelectionVisible;
@@ -81,6 +82,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
     private bool _updatingState;
     private bool _expanded;
     private bool _railExpanded;
+    private bool _topNavigation;
     private readonly RectangleGeometry _railReveal = new();
     private readonly TextBlock[] _railLabels;
     private readonly (FrameworkElement Element, RectangleGeometry Clip)[] _railButtonClips;
@@ -150,7 +152,9 @@ public partial class GlassLauncherView : UserControl, IDisposable
     public ContentControl PageContentHost => _currentPage.Host;
     public bool IsRailExpanded => _railExpanded;
     public bool IsRailAnimating => _railExpandMotion.IsRunning;
-    internal bool ReserveRailInset => IsRailAnimating && LeftExpansionAllowance > 0 && !IsClosing && !IsSplashing;
+    /// <summary>True while the primary navigation is shown as the horizontal top bar.</summary>
+    public bool IsTopNavigation => _topNavigation;
+    internal bool ReserveRailInset => !_topNavigation && IsRailAnimating && LeftExpansionAllowance > 0 && !IsClosing && !IsSplashing;
     public double LeftExpansionAllowance => _leftExpansionAllowance;
     private const double CompactWorkspaceWidth = 900, StandardWorkspaceWidth = 960;
     private bool IsCompactViewport => ActualWidth - _leftExpansionAllowance < StandardWorkspaceWidth;
@@ -173,20 +177,50 @@ public partial class GlassLauncherView : UserControl, IDisposable
         double clamped = Math.Max(0, allowance);
         if (Math.Abs(_leftExpansionAllowance - clamped) < .01) return;
         _leftExpansionAllowance = clamped;
-        NavigationColumn.Width = clamped > 0 ? new GridLength(RailCollapsedWidth + clamped) : GridLength.Auto;
+        if (!_topNavigation) NavigationColumn.Width = clamped > 0 ? new GridLength(RailCollapsedWidth + clamped) : GridLength.Auto;
         ApplyRailExpansion(_railExpandMotion.Value);
-        AccountPopover.Margin = new Thickness(84 + clamped, 0, 0, 16);
+        if (!_topNavigation) AccountPopover.Margin = new Thickness(84 + clamped, 0, 0, 16);
         UpdateWorkspaceSize();
+        SyncSurfaceRegions();
+        ScheduleLayout();
+    }
+
+    /// <summary>
+    /// Switches between the floating left rail and the horizontal top bar. Both use the same page links and state;
+    /// only the outer navigation chrome changes. The owner recalculates the window's rail overhang afterwards.
+    /// </summary>
+    public void SetNavigationPlacement(bool top)
+    {
+        if (_topNavigation == top) return;
+        if (top) {
+            SetAccountOpenCore(false, true);
+            if (_workspaceOpen) SetAccountWorkspaceOpen(false, immediate: true);
+            SetRailExpanded(false, immediate: true);
+        }
+        _topNavigation = top;
+        TopNavigationSurface.Visibility = top ? Visibility.Visible : Visibility.Collapsed;
+        RailPresentation.Visibility = top ? Visibility.Collapsed : Visibility.Visible;
+        AccountRevealHost.Visibility = top ? Visibility.Collapsed : Visibility.Visible;
+        NavigationColumn.Width = top ? new GridLength(0) : _leftExpansionAllowance > 0
+            ? new GridLength(RailCollapsedWidth + _leftExpansionAllowance) : GridLength.Auto;
+        NavigationGapColumn.Width = top ? new GridLength(0) : new GridLength(12);
+        AccountPopover.RenderTransformOrigin = top ? new Point(1, 0) : new Point(0, 1);
+        if (!top) ApplyRailExpansion(_railExpandMotion.Value);
+        PositionAccountPopover();
+        UpdateWorkspaceSize();
+        ApplyNavigationResponsiveLayout();
+        SetSelectedNavigation(true);
         SyncSurfaceRegions();
         ScheduleLayout();
     }
 
     internal void SetRailExpansionAvailable(bool available)
     {
-        if (_railExpansionAvailable == available) return;
-        _railExpansionAvailable = available;
-        RailToggleButton.Visibility = available ? Visibility.Visible : Visibility.Collapsed;
-        if (!available) SetRailExpanded(false, immediate: true);
+        bool effective = available && !_topNavigation;
+        if (_railExpansionAvailable == effective) return;
+        _railExpansionAvailable = effective;
+        RailToggleButton.Visibility = effective ? Visibility.Visible : Visibility.Collapsed;
+        if (!effective) SetRailExpanded(false, immediate: true);
         UpdateNavigationRows();
     }
 
@@ -264,7 +298,13 @@ public partial class GlassLauncherView : UserControl, IDisposable
         _railMotion = new SpringMotion(this, 0, ApplyRail, MotionTokens.Spatial);
         _railExpandMotion = new SpringMotion(this, 0, ApplyRailExpansion, RailExpandSpring);
         _navigationMotion = new SpringMotion(this, 0, value => NavigationTranslation.Y = value, MotionTokens.Reveal);
-        _navSelectionFade = new SpringMotion(this, 1, value => NavSelection.Opacity = Math.Clamp(value, 0, 1), MotionTokens.Reveal);
+        _topNavigationMotion = new SpringMotion(this, 0, value => TopNavigationTranslation.X = value, MotionTokens.Reveal);
+        _navSelectionFade = new SpringMotion(this, 1, value =>
+        {
+            double opacity = Math.Clamp(value, 0, 1);
+            NavSelection.Opacity = opacity;
+            TopNavSelection.Opacity = opacity;
+        }, MotionTokens.Reveal);
         _sidebarSelectionMotion = new SpringMotion(this, 0, value => SidebarSelectionTranslation.Y = value, SelectionSpring);
         // The sidebar list fades out softly at its top and bottom edges while it can scroll, like the page content.
         SideRail.Child = null;
@@ -371,11 +411,16 @@ public partial class GlassLauncherView : UserControl, IDisposable
                 RefreshAccountCardPicture(accountName, state.AccountPictureKey, state.AccountUuid);
                 AccountButton.ToolTip = method.Length == 0 ? accountName : accountName + "\n" + method;
                 AutomationProperties.SetName(AccountButton, "当前账户：" + accountName + (method.Length == 0 ? "" : "，" + method));
+                TopAccountNameText.Text = accountName;
+                TopAccountButton.ToolTip = AccountButton.ToolTip;
+                AutomationProperties.SetName(TopAccountButton, AutomationProperties.GetName(AccountButton));
             }
             if (avatarChanged)
             {
                 AccountAvatarImage.Source = state.AccountAvatar;
                 AccountFallbackGlyph.Visibility = state.AccountAvatar is null ? Visibility.Visible : Visibility.Collapsed;
+                TopAccountAvatarImage.Source = state.AccountAvatar;
+                TopAccountFallbackGlyph.Visibility = state.AccountAvatar is null ? Visibility.Visible : Visibility.Collapsed;
             }
             if (avatarChanged || launchChanged) ShowHomeIdentity(accountName, method, state.AccountAvatar, state.IsLaunching);
 
@@ -1085,6 +1130,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
         AccountPopover.IsHitTestVisible = _accountOpen;
         _accountMotion.Retarget(_accountOpen ? 1 : 0, immediate);
         AutomationProperties.SetHelpText(AccountButton, _accountOpen ? "账户面板已展开" : "打开账户面板");
+        AutomationProperties.SetHelpText(TopAccountButton, _accountOpen ? "账户面板已展开" : "打开账户面板");
         if (_accountOpen)
             AccountPopover.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
         ScheduleLayout();
@@ -1158,7 +1204,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
     private void SetSidebarFallback(Color? tint)
     {
         // The account card under the rail is the rail's own material: it takes the same tint.
-        foreach (GlassSurface surface in new[] { NavigationSurface, AccountCardSurface })
+        foreach (GlassSurface surface in new[] { NavigationSurface, TopNavigationSurface, AccountCardSurface })
         {
             object current = surface.ReadLocalValue(GlassMaterial.FallbackColorProperty);
             if (tint is Color color)
@@ -1233,6 +1279,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
         if (_systemWallpaper is { } previous) GlassMaterial.ReleaseWallpaperCache(this, previous);
         _systemWallpaper = source;
         SetSystemWallpaperSurface(NavigationSurface, 0);
+        SetSystemWallpaperSurface(TopNavigationSurface, 0);
         SetSystemWallpaperSurface(AccountCardSurface, 0);
         SetSystemWallpaperSurface(WindowControlsChrome, 0);
         SetSystemWallpaperSurface(MusicDockSurface.Chrome, 24);
@@ -1264,7 +1311,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
         ApplicationBackdrop.BlurRadius = useSystemWallpaper ? SystemWallpaperBlurRadius : 0;
         ApplicationBackdrop.PaintsWallpaper = useSystemWallpaper;
         // Keep detached surfaces on their own material even while the main panel plays a custom wallpaper.
-        foreach (GlassSurface surface in new[] { NavigationSurface, AccountCardSurface })
+        foreach (GlassSurface surface in new[] { NavigationSurface, TopNavigationSurface, AccountCardSurface })
         {
             GlassMaterial.SetWallpaperSource(surface, _systemWallpaper);
             GlassMaterial.SetWallpaperHost(surface, _systemWallpaper is null ? null : this);
@@ -1281,18 +1328,19 @@ public partial class GlassLauncherView : UserControl, IDisposable
     /// <summary>The painted rounded surfaces; transparent gaps and corners stay outside the window shape.</summary>
     public IReadOnlyList<GlassWindowRegion> GetSurfaceRegions()
     {
-        if (NavigationSurface.ActualWidth <= 0 || BodyFrame.ActualWidth <= 0 || WindowControlsSurface.ActualWidth <= 0 || ActualHeight <= 0)
+        GlassSurface navigation = _topNavigation ? TopNavigationSurface : NavigationSurface;
+        if (navigation.ActualWidth <= 0 || BodyFrame.ActualWidth <= 0 || WindowControlsSurface.ActualWidth <= 0 || ActualHeight <= 0)
             return Array.Empty<GlassWindowRegion>();
         if (_splashActive || _splashRequested) return new[] { new GlassWindowRegion(new Rect(RenderSize), 0) };
 
         var surfaces = new List<GlassWindowRegion>(5) {
-            new GlassWindowRegion(NavigationSurface.TransformToAncestor(this).TransformBounds(
-                ReferenceEquals(RailPresentation.Clip, _railReveal) ? _railReveal.Rect : new Rect(NavigationSurface.RenderSize)), NavigationSurface.CornerRadius.TopLeft),
+            new GlassWindowRegion(navigation.TransformToAncestor(this).TransformBounds(
+                !_topNavigation && ReferenceEquals(RailPresentation.Clip, _railReveal) ? _railReveal.Rect : new Rect(navigation.RenderSize)), navigation.CornerRadius.TopLeft),
             new GlassWindowRegion(BodyFrame.TransformToAncestor(this).TransformBounds(new Rect(BodyFrame.RenderSize)), BodyFrame.CornerRadius.TopLeft),
             new GlassWindowRegion(WindowControlsSurface.TransformToAncestor(this).TransformBounds(new Rect(WindowControlsSurface.RenderSize)), WindowControlsChrome.CornerRadius.TopLeft)
         };
         // The account card under the rail is a surface of its own (AccountRegionIndex), anchored to the bottom left.
-        if (AccountCardSurface.ActualWidth > 0 && AccountCardSurface.ActualHeight > 0)
+        if (!_topNavigation && AccountCardSurface.ActualWidth > 0 && AccountCardSurface.ActualHeight > 0)
             surfaces.Add(new GlassWindowRegion(AccountCardSurface.TransformToAncestor(this).TransformBounds(
                 ReferenceEquals(AccountRevealHost.Clip, _accountReveal) ? _accountReveal.Rect : new Rect(AccountCardSurface.RenderSize)),
                 // The shell switch fades the layer through its own depth opacity; elsewhere the region fades with the card.
@@ -1351,15 +1399,17 @@ public partial class GlassLauncherView : UserControl, IDisposable
         double widthDelta = clientSize.Width - RenderSize.Width;
         double heightDelta = clientSize.Height - RenderSize.Height;
         if (WallpaperImage.Source is null && Math.Abs(widthDelta) <= .5 && Math.Abs(heightDelta) <= .5) return surfaces;
-        // The rail and body stretch vertically. The window controls keep their size and follow the right edge.
+        // The rail and body stretch vertically; the top bar and body stretch horizontally. The window controls keep
+        // their size and follow the right edge.
         if (Math.Abs(widthDelta) > 0.5) {
             Rect bounds = controls.Bounds;
             bounds.Offset(widthDelta, 0);
             controls = controls with { Bounds = bounds };
             body = body with { Bounds = ResizeBounds(body.Bounds, widthDelta, 0) };
+            if (_topNavigation) rail = rail with { Bounds = ResizeBounds(rail.Bounds, widthDelta, 0) };
         }
         if (Math.Abs(heightDelta) > 0.5) {
-            rail = rail with { Bounds = ResizeBounds(rail.Bounds, 0, heightDelta) };
+            if (!_topNavigation) rail = rail with { Bounds = ResizeBounds(rail.Bounds, 0, heightDelta) };
             body = body with { Bounds = ResizeBounds(body.Bounds, 0, heightDelta) };
         }
         var backdrop = new List<GlassWindowRegion>(surfaces.Count) { rail };
@@ -1370,7 +1420,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
             GlassWindowRegion surface = surfaces[index];
             Rect moved = surface.Bounds;
             // The account card is anchored to the bottom left; the music dock and playlist to the bottom right.
-            if (index == AccountRegionIndex) { if (Math.Abs(heightDelta) > .5) moved.Offset(0, heightDelta); }
+            if (!_topNavigation && index == AccountRegionIndex) { if (Math.Abs(heightDelta) > .5) moved.Offset(0, heightDelta); }
             else if (Math.Abs(widthDelta) > .5 || Math.Abs(heightDelta) > .5) moved.Offset(widthDelta, heightDelta);
             backdrop.Add(surface with { Bounds = moved });
         }
@@ -1484,7 +1534,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
             UpdateWallpaperClip();
             return;
         }
-        NavigationSurface.TintOpacity = AccountCardSurface.TintOpacity = wallpaper && !systemWallpaper ? 1 : .48;
+        NavigationSurface.TintOpacity = TopNavigationSurface.TintOpacity = AccountCardSurface.TintOpacity = wallpaper && !systemWallpaper ? 1 : .48;
         WindowControlsChrome.TintOpacity = wallpaper ? .66 : .52;
         // Let WPF render an empty Image after clearing Source. A collapsed Image
         // keeps the last draw command and its bitmap alive without redrawing.
@@ -1764,7 +1814,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
         double p = Math.Clamp(value, 0, 1);
         AccountPopover.Opacity = p;
         AccountPopoverScale.ScaleX = AccountPopoverScale.ScaleY = 1;
-        AccountPopoverTranslation.Y = MotionTokens.PopoverTravel * (1 - p);
+        AccountPopoverTranslation.Y = (_topNavigation ? -1 : 1) * MotionTokens.PopoverTravel * (1 - p);
         AccountPopover.Visibility = _accountOpen || p > MotionTokens.VisibilityThreshold ? Visibility.Visible : Visibility.Collapsed;
         AccountPopover.IsHitTestVisible = _accountOpen;
     }
@@ -1883,9 +1933,11 @@ public partial class GlassLauncherView : UserControl, IDisposable
     private void SetSelectedNavigation(bool immediate)
     {
         int index = Math.Max(0, Array.IndexOf(NavigationOrder, _state.SelectedNavigationId));
-        Button[] buttons = [NavLaunch, NavDownload, NavFavorites, NavLink, NavSettings, NavOther];
-        TextBlock[] labels = [NavLaunchText, NavDownloadText, NavFavoritesText, NavLinkText, NavSettingsText, NavOtherText];
-        Button selected = buttons[index];
+        Button[] railButtons = [NavLaunch, NavDownload, NavFavorites, NavLink, NavSettings, NavOther];
+        Button[] topButtons = [TopNavLaunch, TopNavDownload, TopNavFavorites, TopNavLink, TopNavSettings, TopNavOther];
+        TextBlock[] railLabels = [NavLaunchText, NavDownloadText, NavFavoritesText, NavLinkText, NavSettingsText, NavOtherText];
+        TextBlock[] topLabels = [TopNavLaunchText, TopNavDownloadText, TopNavFavoritesText, TopNavLinkText, TopNavSettingsText, TopNavOtherText];
+        Button selected = (_topNavigation ? topButtons : railButtons)[index];
         // The account page lives on its own card, outside the rail: while it is open the highlight simply fades out where
         // it is. The next page's highlight then fades in on its item instead of sliding back up from the account.
         if (_workspaceOpen)
@@ -1893,7 +1945,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
             index = -1;
             _navSelectionFade.Retarget(0, immediate);
         }
-        else if (selected.ActualHeight > 0 && NavigationButtons.ActualHeight > 0)
+        else if (!_topNavigation && selected.ActualHeight > 0 && NavigationButtons.ActualHeight > 0)
         {
             bool hidden = _navSelectionFade.Target < .5;
             NavSelectionPresentation.Height = selected.ActualHeight;
@@ -1901,19 +1953,33 @@ public partial class GlassLauncherView : UserControl, IDisposable
             _navigationMotion.Retarget(slot.Top + (slot.Height - selected.ActualHeight) / 2, immediate || hidden);
             _navSelectionFade.Retarget(1, immediate);
         }
-        for (int i = 0; i < buttons.Length; i++)
+        else if (_topNavigation && selected.ActualWidth > 0 && TopNavigationButtons.ActualWidth > 0)
         {
-            if (_styledNavigation != -2 && (_styledNavigation == index || (i != index && i != _styledNavigation)))
+            bool hidden = _navSelectionFade.Target < .5;
+            TopNavSelection.Width = selected.ActualWidth;
+            Rect slot = System.Windows.Controls.Primitives.LayoutInformation.GetLayoutSlot(selected);
+            _topNavigationMotion.Retarget(slot.Left, immediate || hidden);
+            _navSelectionFade.Retarget(1, immediate);
+        }
+        for (int i = 0; i < railButtons.Length; i++)
+        {
+            if (_styledNavigation != -2 && i != index && i != _styledNavigation)
             {
-                if (immediate) UpdateNavigationHover(buttons[i], true);
+                if (immediate) {
+                    UpdateNavigationHover(railButtons[i], true);
+                    UpdateNavigationHover(topButtons[i], true);
+                }
                 continue;
             }
             FontWeight weight = i == index ? FontWeights.Medium : FontWeights.Normal;
-            buttons[i].FontWeight = weight;
-            labels[i].FontWeight = weight;
-            AutomationProperties.SetItemStatus(buttons[i], i == index ? "当前页面" : string.Empty);
-            buttons[i].SetResourceReference(Control.ForegroundProperty, i == index ? "GlassRailAccentBrush" : "GlassTextBrush");
-            UpdateNavigationHover(buttons[i], immediate);
+            railLabels[i].FontWeight = topLabels[i].FontWeight = weight;
+            foreach (Button button in new[] { railButtons[i], topButtons[i] })
+            {
+                button.FontWeight = weight;
+                AutomationProperties.SetItemStatus(button, i == index ? "当前页面" : string.Empty);
+                button.SetResourceReference(Control.ForegroundProperty, i == index ? "GlassRailAccentBrush" : "GlassTextBrush");
+                UpdateNavigationHover(button, immediate);
+            }
         }
         _styledNavigation = index;
     }
@@ -2029,6 +2095,9 @@ public partial class GlassLauncherView : UserControl, IDisposable
     {
         if (_disposed || _splashActive || _splashRequested) return;
         WindowMotion.Mark("start-request");
+        // The startup choreography builds the floating left rail from the logo. A saved top navigation opens
+        // directly (like reduced motion); switching back to the sidebar later keeps the normal page transitions.
+        if (_topNavigation) { WindowMotion.Mark("start-skip"); return; }
         _skipSplashIntro = skipIntro || PerformanceMode;
         if (!MotionPreferences.AllowsStartupAnimation ||
             (!_skipSplashIntro && (_state.ReduceMotion || !MotionPreferences.AllowsAnimation))) {
@@ -2073,6 +2142,9 @@ public partial class GlassLauncherView : UserControl, IDisposable
     public bool BeginFarewell(Action done)
     {
         if (_farewellActive) return true;
+        // The fold animation collapses the workspace into the vertical rail. The top-bar layout has no such tile,
+        // so its window closes normally without playing that sidebar-only choreography.
+        if (_topNavigation) return false;
         if (_disposed || _splashActive || _splashRequested || !MotionPreferences.AllowsAnimation || !IsLoaded || BodyFrame.ActualWidth <= 0) return false;
         SettleRailForWindowMotion();
         _farewellSurfaces = GetSurfaceRegions();
@@ -2251,6 +2323,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
             try { AppLogoImage.Source = (ImageSource)Application.LoadComponent(new Uri("/LivingPCL;component/Images/Branding/PCLLF.Logo.xaml", UriKind.Relative)); }
             catch (Exception error) when (error is System.IO.IOException or InvalidOperationException or NotSupportedException) { }
         }
+        TopAppLogoImage.Source = AppLogoImage.Source;
         // A separate instance: the logo's colour is a DynamicResource, which resolves through the one element a drawing is
         // attached to — sharing the rail's instance left the large logo without a brush (invisible).
         try { SplashLogo.Source = (ImageSource)Application.LoadComponent(new Uri("/LivingPCL;component/Images/Branding/PCLLF.Logo.xaml", UriKind.Relative)); }
@@ -2813,14 +2886,41 @@ public partial class GlassLauncherView : UserControl, IDisposable
         UpdateHeaderLayout();
     }
 
+    private void PositionAccountPopover()
+    {
+        if (_topNavigation) {
+            AccountPopover.HorizontalAlignment = HorizontalAlignment.Right;
+            AccountPopover.VerticalAlignment = VerticalAlignment.Top;
+            AccountPopover.Margin = new Thickness(0, 72, (WindowControlsSurface.ActualWidth > 0 ? WindowControlsSurface.ActualWidth : 126) + 24, 0);
+            AccountPopover.MaxHeight = Math.Max(160, ActualHeight - 84);
+        } else {
+            AccountPopover.HorizontalAlignment = HorizontalAlignment.Left;
+            AccountPopover.VerticalAlignment = VerticalAlignment.Bottom;
+            AccountPopover.Margin = new Thickness(84 + _leftExpansionAllowance, 0, 0, 16);
+            AccountPopover.MaxHeight = Math.Max(160, ActualHeight - 40);
+        }
+    }
+
+    private void ApplyNavigationResponsiveLayout()
+    {
+        TopNavigationSurface.Margin = new Thickness(0, 0,
+            (WindowControlsSurface.ActualWidth > 0 ? WindowControlsSurface.ActualWidth : 126) + 2, 10);
+        if (!_topNavigation) {
+            TopBrandText.Visibility = Visibility.Visible;
+            TopAccountNameText.Visibility = Visibility.Visible;
+            return;
+        }
+        // Keep all six routes visible at the compact window widths; secondary brand/account text yields first.
+        TopBrandText.Visibility = ActualWidth >= 960 ? Visibility.Visible : Visibility.Collapsed;
+        TopAccountNameText.Visibility = ActualWidth >= 880 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     private void OnSizeChanged(object sender, SizeChangedEventArgs e)
     {
         UpdateNavigationRows();
         UpdateWorkspaceSize();
-        AccountPopover.HorizontalAlignment = HorizontalAlignment.Left;
-        AccountPopover.VerticalAlignment = VerticalAlignment.Bottom;
-        AccountPopover.Margin = new Thickness(84 + _leftExpansionAllowance, 0, 0, 16);
-        AccountPopover.MaxHeight = Math.Max(160, ActualHeight - 40);
+        ApplyNavigationResponsiveLayout();
+        PositionAccountPopover();
         SyncSurfaceRegions();
         ScheduleLayout();
     }
@@ -3105,9 +3205,17 @@ public partial class GlassLauncherView : UserControl, IDisposable
         while (clip.Children.Count > regions.Count) clip.Children.RemoveAt(clip.Children.Count - 1);
     }
 
-    private void OnSurfaceGeometryChanged(object sender, SizeChangedEventArgs e) => SyncSurfaceRegions();
+    private void OnSurfaceGeometryChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (ReferenceEquals(sender, WindowControlsSurface)) {
+            ApplyNavigationResponsiveLayout();
+            PositionAccountPopover();
+        }
+        SyncSurfaceRegions();
+    }
     private void HomeDeck_SizeChanged(object sender, SizeChangedEventArgs e) => ArrangeHomeDeck();
     private void NavigationButtons_SizeChanged(object sender, SizeChangedEventArgs e) => SetSelectedNavigation(ShouldSnapMotion);
+    private void TopNavigationButtons_SizeChanged(object sender, SizeChangedEventArgs e) => SetSelectedNavigation(ShouldSnapMotion);
 
     private void ExpandButton_Click(object sender, RoutedEventArgs e)
     {
@@ -3160,6 +3268,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
     }
 
     private bool _workspaceOpen;
+    private Button ActiveAccountButton => _topNavigation ? TopAccountButton : AccountButton;
     private readonly TranslateTransform _secondaryShift = new();
     private SpringMotion _workspaceMotion;
 
@@ -3344,6 +3453,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
         _workspaceMotion ??= new SpringMotion(this, 0, ApplyAccountWorkspace, SidebarFlipSpring) { MaxFrameSeconds = TransitionFrameCap };
         _workspaceMotion.Retarget(open ? 1 : 0, immediate || ShouldSnapMotion);
         AutomationProperties.SetHelpText(AccountButton, open ? "账号页面已打开" : "打开账号页面");
+        AutomationProperties.SetHelpText(TopAccountButton, open ? "账号页面已打开" : "打开账号页面");
         AccountSideSurface.IsHitTestVisible = AccountSceneHost.IsHitTestVisible = open;
         // The page underneath is not just hidden but inert: no clicks, focus or keyboard activation reach it.
         MainColumn.IsHitTestVisible = !open; MainColumn.IsEnabled = !open;
@@ -3383,14 +3493,14 @@ public partial class GlassLauncherView : UserControl, IDisposable
         if (e.Key == Key.Escape && _workspaceOpen)
         {
             SetAccountWorkspaceOpen(false);
-            AccountButton.Focus();
+            ActiveAccountButton.Focus();
             e.Handled = true;
             return;
         }
         if (e.Key == Key.Escape && _accountOpen)
         {
             SetAccountOpenCore(false, true);
-            AccountButton.Focus();
+            ActiveAccountButton.Focus();
             e.Handled = true;
         }
     }
@@ -3399,7 +3509,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
     {
         _keyboardInteraction = false;
         if (e.OriginalSource is not DependencyObject source) return;
-        if (_accountOpen && !IsWithin(source, AccountPopover) && !IsWithin(source, AccountButton)) SetAccountOpen(false);
+        if (_accountOpen && !IsWithin(source, AccountPopover) && !IsWithin(source, AccountButton) && !IsWithin(source, TopAccountButton)) SetAccountOpen(false);
     }
 
     private static bool IsWithin(DependencyObject source, DependencyObject ancestor)
@@ -3476,7 +3586,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
 
     private void BackButton_Click(object sender, RoutedEventArgs e) => BackRequested?.Invoke(this, EventArgs.Empty);
     private void RailToggleButton_Click(object sender, RoutedEventArgs e) => SetRailExpanded(!_railExpanded);
-    private void CloseAccountButton_Click(object sender, RoutedEventArgs e) { SetAccountOpen(false); AccountButton.Focus(); }
+    private void CloseAccountButton_Click(object sender, RoutedEventArgs e) { SetAccountOpen(false); ActiveAccountButton.Focus(); }
 
     public void Dispose()
     {
@@ -3513,6 +3623,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
         _packSplit?.Dispose();
         _downloadPop?.Dispose();
         _navigationMotion.Dispose();
+        _topNavigationMotion.Dispose();
         _navSelectionFade.Dispose();
         _sidebarSelectionMotion.Dispose();
         _accountMotion.Dispose();

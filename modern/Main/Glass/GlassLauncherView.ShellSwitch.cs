@@ -40,7 +40,9 @@ public partial class GlassLauncherView
     private Action? _depthCompleted;
     private IReadOnlyList<GlassWindowRegion> _lastDepthBackdrop = Array.Empty<GlassWindowRegion>();
 
-    private FrameworkElement[] DepthLayers => _depthLayers ??= [BodyFrame, NavigationSurface, WindowControlsSurface, AccountCardSurface];
+    private FrameworkElement[] DepthLayers => _depthLayers ??= IsTopNavigation
+        ? [BodyFrame, TopNavigationSurface, WindowControlsSurface, TopAccountButton]
+        : [BodyFrame, NavigationSurface, WindowControlsSurface, AccountCardSurface];
     private FrameworkElement[] InnerDepthLayers => _innerDepthLayers ??= [SecondaryContent, PageScene];
     private static double InnerOpacity(double p) => Math.Clamp((p - .08) / .55, 0, 1);
 

@@ -38,6 +38,9 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
         BuildShellStyleChoice();
         var basic = GlassSettingRows.Group(_sections, LauncherText.Get("基础"));
         GlassSettingRows.Row(basic, LauncherText.Get("外观主题"), LauncherText.Get("启动器使用浅色或深色界面。"), Choice("UiLauncherColorMode", (0, "浅色"), (1, "深色")));
+        var navigationPlacement = Choice(GlassNavigationPlacement.SettingKey, (0, "侧边栏"), (1, "顶部栏"));
+        navigationPlacement.SelectionChanged += (_, _) => { if (_active && !_syncing) ApplyShellNow(); };
+        GlassSettingRows.Row(basic, LauncherText.Get("主导航位置"), LauncherText.Get("选择新版工作台的主导航显示在左侧边栏或顶部栏。切换后立即生效。"), navigationPlacement);
         GlassSettingRows.Row(basic, LauncherText.Get("跳过启动和关闭动画"), LauncherText.Get("启动时直接显示加载进度，退出时跳过关闭动画。经典界面也会跳过关闭动画。"),
             Toggle("UiSkipWindowAnimations"));
         GlassSettingRows.Row(basic, LauncherText.Get("面板不透明度"), LauncherText.Get("降低不透明度可更清楚地看到窗后的磨砂背景。文字和图标仍保持清晰。"),
@@ -324,6 +327,7 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
         Settings.Reset("UiLauncherTheme");
         ModMain.Hint(LauncherText.Get("已初始化个性化设置"), ModMain.HintType.Green);
         Refresh();
+        ApplyShellNow();
     }
 
     private static Visibility Visible(bool value) => value ? Visibility.Visible : Visibility.Collapsed;

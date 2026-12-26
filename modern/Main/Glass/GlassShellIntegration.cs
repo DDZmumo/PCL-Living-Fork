@@ -163,6 +163,7 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         _root.Children.Add(_contentLayer);
         Panel.SetZIndex(_modalScrim, 25); _root.Children.Add(_modalScrim);
         View.SetSurfaceMaskHost(_root);
+        View.SetNavigationPlacement(GlassNavigationPlacement.TopBarSelected);
         View.SetSidebarPalette(Settings.Get<string>(GlassSidebarPalette.SettingKey), Settings.Get<int>(GlassSidebarPalette.StrengthKey));
         GlassCommandChrome.SetToolTipScrollTracking(_root, true);
         _owner.Content = new Grid { Children = { _root, _resizeLayer } };
@@ -254,8 +255,8 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         View.DragRequested += OnDrag;
         View.RegionsChanged += OnRegionsChanged;
         View.PageContentReleased += OnContentReleased;
-        View.NavDownload.MouseEnter += PrepareResources;
-        View.NavFavorites.MouseEnter += PrepareResources;
+        foreach (Button button in new[] { View.NavDownload, View.TopNavDownload, View.NavFavorites, View.TopNavFavorites })
+            button.MouseEnter += PrepareResources;
         View.WorkspaceSurface.MouseWheel += OnWorkspaceGutterWheel;
         View.SplashFinished += (_, _) => OnStartupInterfaceShown();
         View.FarewellOverlayFade += OnFarewellOverlayFade;
@@ -419,6 +420,7 @@ internal sealed partial class GlassShellIntegration : IDisposable {
             _owner.Opacity = 1;
             bool previousPerformance = _performance;
             ApplyPerformanceMode(Settings.Get<bool>(PerformanceModeKey));
+            RefreshNavigationPlacement();
             double opacityMultiplier = Math.Clamp(Settings.Get<int>("UiPanelOpacity") / 1000d, 0, 1);
             if (_lastOpacityMultiplier != opacityMultiplier) {
                 _lastOpacityMultiplier = opacityMultiplier;
@@ -719,6 +721,17 @@ internal sealed partial class GlassShellIntegration : IDisposable {
 
     internal UIElement ResizeGrip(int index) => _resizeParts[index];
 
+    private void RefreshNavigationPlacement() {
+        bool top = GlassNavigationPlacement.TopBarSelected;
+        if (View.IsTopNavigation == top) return;
+        View.SetNavigationPlacement(top);
+        // The sidebar's expansion overhang exists only in sidebar mode. Re-fit the same screen footprint after
+        // removing or restoring it, keeping the visible workspace anchored where it was.
+        _lastWorkArea = Rect.Empty;
+        UpdateWorkArea();
+        RefreshRegions();
+    }
+
     internal void BeginNavigation() {
         GlassVideoWallpaper.SetNavigationActive(true);
         if (!View.IsSplashing && !View.HoldsBackdrop) View.BeginPageExit();
@@ -777,11 +790,13 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         View.SetPackMode(ModModpackMode.Enabled);
         bool changed = !_headerRowsInitialized;
         foreach (var (name, route) in HeaderRoutes) {
-            if (View.FindName(name) is not FrameworkElement button) continue;
             var visibility = ModModpackMode.BlocksPage(route) ? Visibility.Collapsed : Visibility.Visible;
-            if (button.Visibility == visibility) continue;
-            button.Visibility = visibility;
-            changed = true;
+            foreach (string elementName in new[] { name, "Top" + name })
+            {
+                if (View.FindName(elementName) is not FrameworkElement button || button.Visibility == visibility) continue;
+                button.Visibility = visibility;
+                changed = true;
+            }
         }
         if (changed) View.UpdateNavigationRows();
         _headerRowsInitialized = true;
@@ -1230,7 +1245,14 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         if (_disposed || _windowResizing || !CanRenderWindow || _owner.GlassPreviewState is not null ||
             !WindowResizer.TryGetMonitorLayout(_owner, out Rect work, out Rect bounds) || work == _lastWorkArea) return;
         _lastWorkArea = work;
-        var (minimum, allowance) = FitWorkArea(_preferredMinimum, work.Size);
+        var (minimum, fittedAllowance) = FitWorkArea(_preferredMinimum, work.Size);
+        // A horizontal top bar needs no transparent left overhang. Switching placements therefore changes both the
+        // button's minimum width and the preserved screen footprint by the same rail allowance.
+        double allowance = View.IsTopNavigation ? 0 : fittedAllowance;
+        if (View.IsTopNavigation) {
+            double topMinimum = Math.Min(_preferredMinimum.Width, 810);
+            minimum = new Size(Math.Min(topMinimum, work.Width), Math.Min(_preferredMinimum.Height, work.Height));
+        }
         double delta = allowance - View.LeftExpansionAllowance;
         bool wasSaveable = _owner.IsSizeSaveable;
         _owner.IsSizeSaveable = false;
@@ -1307,7 +1329,13 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         Rect rail = surfaces[0].Bounds, body = surfaces[1].Bounds;
         Rect controls = surfaces.Count > 2 ? surfaces[2].Bounds : Rect.Empty;
         // The account card under the rail shares its left edge: the grips run along both, down to the window's foot.
-        if (surfaces.Count > GlassLauncherView.AccountRegionIndex) rail.Union(surfaces[GlassLauncherView.AccountRegionIndex].Bounds);
+        if (!View.IsTopNavigation) {
+            if (surfaces.Count > GlassLauncherView.AccountRegionIndex) rail.Union(surfaces[GlassLauncherView.AccountRegionIndex].Bounds);
+        } else {
+            // The horizontal bar is too short to host the vertical resize edges. Use the workspace's own left edge for
+            // those grips; the bar still followed the window correctly in the painted surface list.
+            rail = body;
+        }
         UpdateResizeGrips(rail, body, controls, hitRegions);
         _windowRegion?.SetRegions(hitRegions);
     }
