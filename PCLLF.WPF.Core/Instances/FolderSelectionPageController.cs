@@ -120,7 +120,9 @@ public sealed partial class FolderSelectionPageController<TFolder, TKind, TInsta
             AddFolder(newFolder, name!, true, host);
         } catch (Exception error) { Logger.Error(error, $"添加文件夹失败（{newFolder}）"); }
     }
-    public static void AddFolder(string folderPath, string displayName, bool showHint, FolderSelectionPageHost<TFolder, TInstance> host) {
+    public static void AddFolder(string folderPath, string displayName, bool showHint, FolderSelectionPageHost<TFolder, TInstance> host) =>
+        RegisterFolder(folderPath, displayName, showHint, host, select: true);
+    private static void RegisterFolder(string folderPath, string displayName, bool showHint, FolderSelectionPageHost<TFolder, TInstance> host, bool select) {
         if (host.ModpackEnabled()) return;
         host.RunThread(() => {
             try {
@@ -135,7 +137,15 @@ public sealed partial class FolderSelectionPageController<TFolder, TKind, TInsta
                     folders[i] = displayName + ">" + folderPath; replace = true; if (showHint) host.Hint("文件夹名称已更新为 " + displayName + " ！", SelectionPageHint.Green); break;
                 }
                 if (!added) folders.Add(displayName + ">" + folderPath); if (host.ModpackEnabled()) return;
-                host.WriteFolders(string.Join("|", folders)); host.SetSelectedFolder(folderPath); host.RefreshFolders(); if (replace) return;
+                host.WriteFolders(string.Join("|", folders));
+                // The modern sidebar does not run the classic Render callback on folder changes.
+                void SelectAdded() {
+                    if (!host.ModpackEnabled()) ApplyFolder(folderPath, host);
+                }
+                if (!select) host.RefreshFolders();
+                else if (host.UiWait is not null) host.UiWait(SelectAdded);
+                else SelectAdded();
+                if (replace) return;
                 if (showHint) host.Hint("文件夹 " + displayName + " 已添加！", SelectionPageHint.Green);
                 DirectoryInfo mods = DirectoryUtils.GetInfo(folderPath + "mods\\"); if (!(mods.Exists && mods.EnumerateFiles().Count() >= 3)) return;
                 DirectoryInfo versions = DirectoryUtils.GetInfo(folderPath + "versions\\"); if (!(versions.Exists && versions.EnumerateDirectories().Count() <= 3)) return;
@@ -152,11 +162,12 @@ public sealed partial class FolderSelectionPageController<TFolder, TKind, TInsta
     public static void Create(FolderSelectionPageHost<TFolder, TInstance> host) {
         if (host.ModpackEnabled()) return;
         if (host.AnyLocked() || host.Downloading(false)) { host.Hint("请在其他任务完成后，再创建游戏文件夹！", SelectionPageHint.Red); return; }
-        CreateInCurrentPath(host); host.Hint("新建 .minecraft 文件夹成功！", SelectionPageHint.Green);
+        CreateInCurrentPath(host); host.RefreshInstances(false); host.Hint("新建 .minecraft 文件夹成功！", SelectionPageHint.Green);
     }
     public static void CreateInCurrentPath(FolderSelectionPageHost<TFolder, TInstance> host) {
         host.SetSelectedFolder(host.BaseFolder() + ".minecraft\\"); if (!DirectoryUtils.Exists(host.SelectedFolder())) { DirectoryUtils.Create(host.SelectedFolder() + "versions\\"); host.CreateProfiles(host.SelectedFolder()); }
-        AddFolder(host.SelectedFolder(), PathUtils.GetLastPart(host.BaseFolder()), false, host);
+        // Startup and Create already selected the root and own the initial instance scan.
+        RegisterFolder(host.SelectedFolder(), PathUtils.GetLastPart(host.BaseFolder()), false, host, select: false);
     }
     public static void Remove(object sender, FolderSelectionPageHost<TFolder, TInstance> host) =>
         RemoveCore(() => (TFolder)host.MenuRow(sender).Tag, host);
@@ -227,14 +238,14 @@ public sealed partial class FolderSelectionPageController<TFolder, TKind, TInsta
     public static void ChangeFolder(FrameworkElement sender, bool mouse, Action cancel, FolderSelectionPageHost<TFolder, TInstance> host) {
         if (host.ModpackEnabled()) return; if (!mouse || !host.RowChecked(sender)) return;
         if (host.AnyLocked() || host.Downloading(true)) { host.Hint("请在其他任务完成后，再切换游戏文件夹！", SelectionPageHint.Red); cancel(); return; }
-        ApplyFolder((TFolder)sender.Tag, host);
+        ApplyFolder(((TFolder)sender.Tag).Location, host);
     }
     public static void SelectFolder(TFolder folder, FolderSelectionPageHost<TFolder, TInstance> host) {
         if (host.ModpackEnabled() || PathUtils.IsSame(host.SelectedFolder(), folder.Location)) return;
         if (host.AnyLocked() || host.Downloading(true)) { host.Hint("请在其他任务完成后，再切换游戏文件夹！", SelectionPageHint.Red); return; }
-        ApplyFolder(folder, host);
+        ApplyFolder(folder.Location, host);
     }
-    private static void ApplyFolder(TFolder folder, FolderSelectionPageHost<TFolder, TInstance> host) {
-        host.SetSelectedFolder(folder.Location); host.RefreshFolders(); host.RefreshInstances(false);
+    private static void ApplyFolder(string location, FolderSelectionPageHost<TFolder, TInstance> host) {
+        host.SetSelectedFolder(location); host.RefreshFolders(); host.RefreshInstances(false);
     }
 }
