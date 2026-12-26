@@ -12,6 +12,7 @@ namespace PCL;
 
 /// <summary>Interruptible body motion for the native Expander; expansion semantics stay on IsExpanded.</summary>
 public static class GlassExpandMotion {
+    internal interface ICascadePanel { void PlayEntrance(); }
     public static readonly DependencyProperty EnabledProperty = DependencyProperty.RegisterAttached(
         "Enabled", typeof(bool), typeof(GlassExpandMotion), new PropertyMetadata(false, OnEnabledChanged));
     public static readonly DependencyProperty ReduceMotionProperty = DependencyProperty.RegisterAttached(
@@ -150,6 +151,7 @@ public static class GlassExpandMotion {
             if (_body is null || GetReduceMotion(_owner)) return;
             _body.UpdateLayout();
             if (StaggeredEntrance.FindItemsPanel(_body) is System.Windows.Controls.Panel rows) {
+                if (rows is ICascadePanel grid) { grid.PlayEntrance(); return; }
                 var visible = rows.Children.OfType<UIElement>().Where(row => row.Visibility == Visibility.Visible);
                 StaggeredEntrance.Play(GetCascadeAllItems(_owner) ? visible : visible.Take(CascadeRows));
             }
