@@ -17,6 +17,7 @@ internal static class EnvironmentHistoryPipelineTests {
         if (OperatingSystem.IsWindows()) yield return ("environment history deferred object cleanup retries locked data after record deletion", LockedDeletionRetry);
         yield return ("environment history pipeline restore rejects isolation cancellation and corrupt payloads before its retained transaction host", RestoreGuards);
         yield return ("environment history pipeline plans legacy and current coverage without simulating the retained VB transaction", CoveragePlans);
+        yield return ("environment history covers waypoint mod archives while preserving map data", WaypointCoverage);
         yield return ("environment history pipeline canceled capture and unstable or canceled comparisons release owned temporary files", ScanAndCancellation);
         foreach (var check in FileTaskProgressTests.EnvironmentCases()) yield return check;
     }
@@ -257,6 +258,7 @@ internal static class EnvironmentHistoryPipelineTests {
         point.Remove("coverageVersion");
         context.WritePoint(id, point);
         context.Put("coremods/new.jar", "untracked by legacy coverage");
+        context.Put("mods/waypoints.jar", "untracked by v1 and v2");
         Report legacy = context.Changes.BuildInstance(context.Owner, CancellationToken.None);
         Equal(true, legacy.HasBaseline);
         Equal(0, legacy.Changes.Count);
@@ -280,8 +282,35 @@ internal static class EnvironmentHistoryPipelineTests {
         Throws<IOException>(() => context.Changes.BuildInstance(context.Owner, CancellationToken.None));
         Throws<IOException>(() => context.Engine.Restore(context.Owner.VersionPath, context.Owner.GameFolder, context.MinecraftRoot, id, CancellationToken.None));
         Equal(2, plans.Count);
+        Equal("untracked by v1 and v2", File.ReadAllText(context.GamePath("mods/waypoints.jar")));
         Equal("untracked by legacy coverage", File.ReadAllText(context.GamePath("coremods/new.jar")));
         Equal("unchanged payload", File.ReadAllText(context.GamePath("config/pack.toml")));
+        AssertClean(context);
+    }
+
+    private static void WaypointCoverage() {
+        using Fixture fixture = new();
+        Context context = new(fixture);
+        string[] mods = ["mods/Waypoints-1.0.jar", "mods/1.12.2/waypoint.jar.disabled", "coremods/waypoint.jar.old"];
+        string[] markers = ["config/xaero/waypoints.txt", "config/waypoints/world.json", "mods/waypoints/data.zip"];
+        foreach (string name in mods.Concat(markers)) context.Put(name, "original");
+        string id = context.Capture("waypoint coverage");
+        context.Engine.MarkHealthy(context.Owner.VersionPath, id, true);
+        JObject point = context.Point(id);
+        Equal(3, (int)point["coverageVersion"]!);
+        foreach (string name in mods) Equal("original", File.ReadAllText(context.Blob(id, "g/" + name)));
+        foreach (string name in markers) Equal(true, point["files"]!["g/" + name] is null);
+        foreach (string name in mods.Concat(markers)) context.Put(name, "changed");
+        File.Delete(context.GamePath(mods[1]));
+        var report = context.Changes.BuildInstance(context.Owner, CancellationToken.None);
+        Sequence(mods.Select(name => "g/" + name).Order(), report.Changes.Select(change => change.Relative!).Order());
+        context.Host.ApplyTransaction = (_, _, operations, _, _) => {
+            context.TransactionCalls++;
+            Sequence(mods.Select(context.GamePath).Order(), operations.Select(op => op.Item1).Order());
+            foreach (var op in operations) Equal("original", File.ReadAllText(op.Item2!));
+        };
+        context.Engine.Restore(context.Owner.VersionPath, context.Owner.GameFolder, context.MinecraftRoot, id, CancellationToken.None);
+        Equal(1, context.TransactionCalls);
         AssertClean(context);
     }
 

@@ -17,7 +17,7 @@ using Newtonsoft.Json.Linq;
 namespace PCLCS;
 
 public static class EnvironmentHistoryRules {
-    public const int CurrentCoverageVersion = 2;
+    public const int CurrentCoverageVersion = 3;
     internal const string BeforeLaunchLabel = "游戏启动前";
     internal static readonly string[] AutomaticLabels = { BeforeLaunchLabel, "修改游戏组件前", "更新模组前", "整合包更新前", "恢复前自动保存", "测试副本迁移前" };
     private static readonly string[] LegacyGameFolders = { "mods", "config", "defaultconfigs", "kubejs", "scripts", "resources" };
@@ -33,17 +33,24 @@ public static class EnvironmentHistoryRules {
     }
     public static IEnumerable<string> FoldersForCoverage(int version) => version switch {
         1 => LegacyGameFolders,
-        2 => GameEnvironmentFolders,
+        2 or 3 => GameEnvironmentFolders,
         _ => throw new IOException("不支持此还原点的覆盖范围。")
     };
     public static bool IsGameFile(string relative) => IsGameFileCovered(relative, CurrentCoverageVersion);
     public static bool IsGameFileCovered(string relative, int version) {
         string lower = relative.Replace("\\", "/").ToLowerInvariant(), top = lower.Split('/')[0];
-        if (lower.Contains("waypoint") || lower.StartsWith("config/xaero") || lower.StartsWith("config/journeymap") || lower.StartsWith("config/voxelmap")) return false;
+        if (lower.StartsWith("config/xaero") || lower.StartsWith("config/journeymap") || lower.StartsWith("config/voxelmap")) return false;
+        // Older manifests never captured these archives. Their absence cannot authorize deletion.
+        if (lower.Contains("waypoint") && (version < 3 || !IsWaypointModArchive(lower, top))) return false;
         if (FoldersForCoverage(version).Contains(top)) return true;
         if (lower.Contains("/")) return false;
         return lower == "options.txt" || lower.StartsWith("optionsof") || lower.StartsWith("optionsshaders") ||
             new[] { ".cfg", ".toml", ".properties" }.Contains(Path.GetExtension(lower));
+    }
+    private static bool IsWaypointModArchive(string lower, string top) {
+        if (top is not ("mods" or "coremods") || lower[..(lower.LastIndexOf('/') + 1)].Contains("waypoint")) return false;
+        if (Path.GetExtension(lower) is ".disabled" or ".old") lower = Path.GetFileNameWithoutExtension(lower);
+        return Path.GetExtension(lower) is ".jar" or ".zip" or ".litemod";
     }
 }
 
@@ -98,23 +105,23 @@ public sealed partial class EnvironmentHistoryEngine<TInstance> where TInstance 
         string path = ObjectPath(Store(versionFolder), sha1);
         return File.Exists(path) ? path : null;
     }
-    private void Walk(string root, string folder, Dictionary<string, string> result) {
+    private void Walk(string root, string folder, Dictionary<string, string> result, int version) {
         host.EnsureWithin(root, folder);
         if (!Directory.Exists(folder)) return;
         foreach (string fileName in Directory.GetFiles(folder)) {
             host.EnsureWithin(root, fileName);
             string relative = fileName.Substring(host.AddSlashSuffix(root).Length).Replace("\\", "/");
-            if (IsGameFile(relative)) result["g/" + relative] = fileName;
+            if (IsGameFileCovered(relative, version)) result["g/" + relative] = fileName;
         }
-        foreach (string child in Directory.GetDirectories(folder)) Walk(root, child, result);
+        foreach (string child in Directory.GetDirectories(folder)) Walk(root, child, result, version);
     }
     public Dictionary<string, string> Files(string versionFolder, string gameRoot) => FilesWithCoverage(versionFolder, gameRoot, EnvironmentHistoryRules.CurrentCoverageVersion);
     public Dictionary<string, string> FilesWithCoverage(string versionFolder, string gameRoot, int version) {
         Dictionary<string, string> result = new(StringComparer.OrdinalIgnoreCase);
-        foreach (string name in FoldersForCoverage(version)) Walk(gameRoot, Path.Combine(gameRoot, name), result);
+        foreach (string name in FoldersForCoverage(version)) Walk(gameRoot, Path.Combine(gameRoot, name), result, version);
         if (Directory.Exists(gameRoot)) {
             foreach (string fileName in Directory.GetFiles(gameRoot)) {
-                if (IsGameFile(Path.GetFileName(fileName))) result["g/" + Path.GetFileName(fileName)] = host.Target(gameRoot, Path.GetFileName(fileName));
+                if (IsGameFileCovered(Path.GetFileName(fileName), version)) result["g/" + Path.GetFileName(fileName)] = host.Target(gameRoot, Path.GetFileName(fileName));
             }
         }
         if (Directory.Exists(versionFolder)) {

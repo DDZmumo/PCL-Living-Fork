@@ -72,12 +72,12 @@ public sealed class RecentEnvironmentChangesEngine<TInstance, TChange, TReport>
         this.history = history; this.host = host; this.createChange = createChange; this.createReport = createReport;
     }
     private static bool SameText(string? first, string? second) => string.Equals(first ?? "", second ?? "", StringComparison.Ordinal);
-    private bool IsGameFile(string relative, int coverage = 2) {
+    private bool IsGameFile(string relative, int coverage) {
         string lower = relative.ToLowerInvariant();
         if (Regex.IsMatch(Path.GetFileName(lower), @"\A(?:accounts?|credentials?|access[_-]?tokens?|auth[_-]?tokens?|launcher_accounts|usercache|usernamecache|launcher_profiles)(?:\.|$)", RegexOptions.IgnoreCase)) return false;
         return history.IsGameFileCovered(relative, coverage);
     }
-    private bool SafeLogical(string? key, int coverage = 2) {
+    private bool SafeLogical(string? key, int coverage) {
         if (key is null || key.Length < 3 || key.Length > 500) return false;
         host.RelativePath(key.Substring(2));
         if (key.StartsWith("g/", StringComparison.Ordinal)) return IsGameFile(key.Substring(2), coverage);
@@ -87,7 +87,7 @@ public sealed class RecentEnvironmentChangesEngine<TInstance, TChange, TReport>
         }
         return false;
     }
-    private void Walk(string root, string folder, Dictionary<string, string> entries, CancellationToken token, int depth = 0) {
+    private void Walk(string root, string folder, Dictionary<string, string> entries, CancellationToken token, int coverage, int depth = 0) {
         token.ThrowIfCancellationRequested();
         host.EnsureNoLinks(folder);
         if (!Directory.Exists(folder)) return;
@@ -97,8 +97,8 @@ public sealed class RecentEnvironmentChangesEngine<TInstance, TChange, TReport>
             host.EnsureWithin(root, address);
             host.EnsureNoLinks(address);
             string relative = address.Substring(root.Length + 1).Replace("\\", "/");
-            if (!IsGameFile(relative)) continue;
-            if (Directory.Exists(address)) Walk(root, address, entries, token, depth + 1);
+            if (!IsGameFile(relative, coverage)) continue;
+            if (Directory.Exists(address)) Walk(root, address, entries, token, coverage, depth + 1);
             else {
                 entries.Add("g/" + relative, address);
                 if (entries.Count > MaximumFiles) throw new IOException("环境文件超过 100000 个，已停止变更对照。");
@@ -107,14 +107,14 @@ public sealed class RecentEnvironmentChangesEngine<TInstance, TChange, TReport>
     }
     private Dictionary<string, string> CurrentFiles(string versionFolder, string gameRoot, CancellationToken token, int coverage) {
         Dictionary<string, string> result = new(StringComparer.OrdinalIgnoreCase);
-        foreach (string name in history.FoldersForCoverage(coverage)) Walk(gameRoot, Path.Combine(gameRoot, name), result, token);
+        foreach (string name in history.FoldersForCoverage(coverage)) Walk(gameRoot, Path.Combine(gameRoot, name), result, token, coverage);
         foreach (string address in Directory.EnumerateFiles(gameRoot)) {
             token.ThrowIfCancellationRequested();
-            if (IsGameFile(Path.GetFileName(address))) { host.EnsureNoLinks(address); result.Add("g/" + Path.GetFileName(address), address); }
+            if (IsGameFile(Path.GetFileName(address), coverage)) { host.EnsureNoLinks(address); result.Add("g/" + Path.GetFileName(address), address); }
         }
         foreach (string address in Directory.EnumerateFiles(versionFolder)) {
             token.ThrowIfCancellationRequested();
-            if (SafeLogical("v/" + Path.GetFileName(address))) { host.EnsureNoLinks(address); result.Add("v/" + Path.GetFileName(address), address); }
+            if (SafeLogical("v/" + Path.GetFileName(address), coverage)) { host.EnsureNoLinks(address); result.Add("v/" + Path.GetFileName(address), address); }
         }
         foreach (string name in new[] { "PCL/Setup.ini", "PCL/config.json", "PCL/ModpackOrigin.json" }) {
             string address = host.Target(versionFolder, name);

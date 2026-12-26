@@ -16,13 +16,18 @@ internal static class EnvironmentCoverageChecks
         Check("C031", File.ReadAllText(Path.Combine(legacy, "config/setting.toml")) == "old-setting" && !File.Exists(Path.Combine(legacy, "mods/added.jar")));
         Check("C033", Changes(Build(legacy, legacy)).Count == 0);
         string modern = Path.Combine(mc, "versions/modern"); Put(Path.Combine(modern, "modern.json"), "{\"id\":\"modern\"}");
+        string mod = Path.Combine(modern, "mods/waypoints-1.0.jar"), marker = Path.Combine(modern, "config/waypoints/world.json");
+        Put(mod, "original mod"); Put(marker, "original marker");
         string newId = Capture(modern, modern, "empty extra directories", description: "modern"), newRecord = PointFile(modern, newId); JObject newPoint = JObject.Parse(File.ReadAllText(newRecord));
-        Check("C037", (int)newPoint["coverageVersion"]! == 2); History("MarkHealthy", modern, newId, true);
+        Check("C037", (int)newPoint["coverageVersion"]! == 3); History("MarkHealthy", modern, newId, true);
+        File.Delete(mod); Put(marker, "new marker");
         foreach (string folder in extra) Put(Path.Combine(modern, folder, "added.dat"), "added-" + folder);
         object report = Build(modern, modern); foreach (string folder in extra) Check("C041", Changes(report).Any(change => change.Relative == "g/" + folder + "/added.dat"));
         Restore(modern, modern, mc, newId); foreach (string folder in extra) Check("C043", !File.Exists(Path.Combine(modern, folder, "added.dat")));
+        Native.Check(File.ReadAllText(mod) == "original mod" && File.ReadAllText(marker) == "new marker",
+            "Restoring a waypoint mod lost the archive or reverted map markers.");
         newPoint["coverageVersion"] = 99; Put(newRecord, newPoint.ToString()); Put(Path.Combine(modern, "coremods/preserve-unknown.jar"), "do-not-touch");
         Reject("C046", () => Restore(modern, modern, mc, newId)); Check("C047", File.ReadAllText(Path.Combine(modern, "coremods/preserve-unknown.jar")) == "do-not-touch"); NotRestoring();
-        Console.WriteLine("PASS environment-history coverage: old implicit scope, explicit v2 empty directories, baseline-specific comparisons and unknown coverage rejected without mutation.");
+        Console.WriteLine("PASS environment-history coverage: old implicit scope, v3 empty directories and waypoint mods, baseline-specific comparisons and unknown coverage rejected without mutation.");
     }
 }
