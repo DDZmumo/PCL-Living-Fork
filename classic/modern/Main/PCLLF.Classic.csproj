@@ -49,6 +49,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Application/JavaRuntimeDownloads.cs" />
+    <Compile Include="../../../modern/Main/Application/JavaRuntimeChoices.cs" Link="Application/JavaRuntimeChoices.cs" />
     <Compile Include="../../../modern/Main/Application/MinecraftLaunchLogWindow.cs" Link="Application/MinecraftLaunchLogWindow.cs" />
     <Compile Include="../../../modern/Main/Application/LaunchLogLines.cs" Link="Application/LaunchLogLines.cs" />
     <Compile Include="../../../modern/Main/Application/LaunchLogSelection.cs" Link="Application/LaunchLogSelection.cs" />

@@ -7,7 +7,7 @@ using PCLCS;
 
 namespace PCL;
 
-internal static class JavaRuntimeDownloads
+internal static partial class JavaRuntimeDownloads
 {
     private static readonly HttpClient client = CreateClient();
     private static readonly JavaRuntimeCatalog catalog = new(client);
@@ -21,13 +21,13 @@ internal static class JavaRuntimeDownloads
 
     internal static bool CanManage => !ModModpackMode.Locked(PackFeature.Java);
 
-    internal static void StartInstall(JavaRuntimePackage package)
+    private static void StartPortableInstall(JavaRuntimePackage package)
     {
         if (!CanManage) { ModMain.Hint(PackGuard.Reason(PackFeature.Java)); return; }
         string vendor = JavaRuntimeCatalog.Distributions.GetValueOrDefault(package.Distribution, package.Distribution);
         string key = "install:" + package.Id;
         var store = Store();
-        if (!pending.TryAdd(key, 0)) { ModMain.Hint("这个 Java 任务已在进行中。"); return; }
+        if (!pending.TryAdd(key, 0)) { ModMain.Hint(LauncherText.Get("这个 Java 任务已在进行中。")); return; }
 
         ManagedJavaRuntimeStore.PreparedInstall? prepared = null;
         var fence = new MmcOperationCancellationFence(() =>
@@ -35,27 +35,27 @@ internal static class JavaRuntimeDownloads
             try { prepared?.Dispose(); }
             finally { pending.TryRemove(key, out _); }
         }, workerCount: 2);
-        var download = Worker(fence, "下载 Java 安装包", (work, token, _) =>
+        var download = Worker(fence, LauncherText.Get("下载 Java 安装包"), (work, token, _) =>
         {
             var archive = catalog.ResolveAsync(package, token).GetAwaiter().GetResult();
             prepared = store.PrepareInstallAsync(package, archive, token, value => work.Progress = value).GetAwaiter().GetResult();
         });
         download.ProgressWeight = 7;
-        var install = Worker(fence, "校验并安装 Java", (work, token, commit) =>
+        var install = Worker(fence, LauncherText.Get("校验并安装 Java"), (work, token, commit) =>
             store.InstallPreparedAsync(prepared!, token, value => work.Progress = value, commit).GetAwaiter().GetResult());
         install.ProgressWeight = 3;
-        StartTask(fence, $"下载并安装 Java {package.Version} · {vendor}", download, install);
+        StartTask(fence, LauncherText.Format("下载并安装 Java {0} · {1}", package.Version, vendor), download, install);
     }
 
     internal static void StartUninstall(Java java)
     {
         if (!CanManage) { ModMain.Hint(PackGuard.Reason(PackFeature.Java)); return; }
         if (!IsManaged(java)) return;
-        if (!CanUninstall()) { ModMain.Hint("请在游戏退出、启动任务结束后再卸载 Java。"); return; }
-        if (ModMain.MyMsgBox($"卸载 {java.Distribution ?? "Java"} {java.Version}？使用这套 Java 的实例需要重新选择。",
-            "卸载 Java", "卸载", "取消", IsWarn: true) != 1) return;
+        if (!CanUninstall()) { ModMain.Hint(LauncherText.Get("请在游戏退出、启动任务结束后再卸载 Java。")); return; }
+        if (ModMain.MyMsgBox(LauncherText.Format("卸载 {0} {1}？使用这套 Java 的实例需要重新选择。", java.Distribution ?? "Java", java.Version),
+            LauncherText.Get("卸载 Java"), LauncherText.Get("卸载"), LauncherText.Get("取消"), IsWarn: true) != 1) return;
 
-        Queue("uninstall:" + java.JavaExePath, $"卸载 Java {java.Version}", (_, token, commit) =>
+        Queue("uninstall:" + java.JavaExePath, LauncherText.Format("卸载 Java {0}", java.Version), (_, token, commit) =>
         {
             Store().UninstallAsync(java, CanUninstall, token, commit).GetAwaiter().GetResult();
         });
@@ -63,7 +63,7 @@ internal static class JavaRuntimeDownloads
 
     private static void Queue(string key, string name, Action<ModLoader.LoaderTask<int, int>, CancellationToken, Action<Action>> body)
     {
-        if (!pending.TryAdd(key, 0)) { ModMain.Hint("这个 Java 任务已在进行中。"); return; }
+        if (!pending.TryAdd(key, 0)) { ModMain.Hint(LauncherText.Get("这个 Java 任务已在进行中。")); return; }
         var fence = new MmcOperationCancellationFence(() => pending.TryRemove(key, out _));
         StartTask(fence, name, Worker(fence, name, body));
     }
