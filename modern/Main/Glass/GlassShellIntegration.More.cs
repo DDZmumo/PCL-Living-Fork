@@ -18,6 +18,7 @@ internal sealed partial class GlassShellIntegration
     private GlassWorldExplorerPage? _worldExplorer;
     private GlassLogsPage? _logs;
     private GlassAgentSettingsPage? _agentSettings;
+    private GlassLaunchPresetsPage? _launchPresets;
 
     private void OpenMorePage(Page route, Sub sub)
     {
@@ -45,6 +46,12 @@ internal sealed partial class GlassShellIntegration
             _agentSettings ??= new GlassAgentSettingsPage(() => _homePage?.RefreshAgentAvailability(), () => HomePage.ClearAgentHistoryAsync());
             _agentSettings.Open();
             View.SetPageContent(_agentSettings);
+        }
+        else if (sub == Sub.OtherPresets)
+        {
+            _launchPresets ??= new GlassLaunchPresetsPage();
+            _launchPresets.Open();
+            View.SetPageContent(_launchPresets);
         }
         else if (sub == Sub.OtherWorldExplorer)
         {
@@ -76,6 +83,7 @@ internal sealed partial class GlassShellIntegration
     {
         var items = new List<GlassSidebarItem> { new() { Label = LauncherText.Get("工具"), IsHeader = true } };
         items.Add(Item("LivingAgent", Sub.OtherAgent, GlassSidebarIcons.Agent));
+        items.Add(Item(LauncherText.Get("多预设启动 · Beta"), Sub.OtherPresets, GlassSidebarIcons.Launch));
         items.Add(Item(LauncherText.Get("投影管理"), Sub.OtherSchematics, ResourceBrowserCatalog.Find(Sub.DownloadDataPack)!.Icon));
         items.Add(Item(LauncherText.Get("种子探索器"), Sub.OtherWorldExplorer, ResourceBrowserCatalog.Find(Sub.DownloadMap)!.Icon));
         if (FormMain.ShowMorePage(Sub.OtherTest)) items.Add(Item(LauncherText.Get("工具百宝箱"), Sub.OtherTest, GlassSidebarIcons.Toolbox));

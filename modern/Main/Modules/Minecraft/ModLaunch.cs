@@ -936,7 +936,18 @@ namespace PCL
         {
             return LauncherApplicationServices.Launch.Start(Options);
         }
-        internal static bool StartFromApplication(McLaunchOptions options) => Service.McLaunchStart(options);
+        internal static bool StartFromApplication(McLaunchOptions options) {
+            try {
+                // Presets write into the existing per-instance setting/mod stores before the unchanged launch engine
+                // takes its snapshot. A failed preset application must never fall through and launch another environment.
+                if (!LaunchPresetService.PrepareForLaunch(options?.Instance ?? ModMinecraft.McInstanceSelected)) return false;
+            } catch (Exception error) {
+                MeloongCore.Logger.Warn(error, "无法应用多预设启动配置");
+                ModMain.Hint("无法应用所选启动预设：" + error.Message, ModMain.HintType.Red);
+                return false;
+            }
+            return Service.McLaunchStart(options);
+        }
         internal static PCLCS.MinecraftLaunchLog CurrentLaunchLog => Service.CurrentLaunchLog;
         public static void McLaunchLog(global::System.String Text, global::MeloongCore.LogLevel Level = global::MeloongCore.LogLevel.Info)
         {

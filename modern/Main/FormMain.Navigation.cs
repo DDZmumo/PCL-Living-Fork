@@ -54,7 +54,7 @@ public partial class FormMain
         else if (target.Page == PageType.Setup)
             subPage = ModModpackMode.NormalizeSetupPage(subPage == PageSubType.SetupLink ? PageSubType.SetupLaunch : subPage);
         else if (target.Page == PageType.Other) {
-            if (subPage is not (PageSubType.OtherHelp or PageSubType.OtherAbout or PageSubType.OtherTest or PageSubType.OtherSchematics or PageSubType.OtherWorldExplorer or PageSubType.OtherLogs or PageSubType.OtherAgent)) subPage = PageSubType.OtherAbout;
+            if (subPage is not (PageSubType.OtherHelp or PageSubType.OtherAbout or PageSubType.OtherTest or PageSubType.OtherSchematics or PageSubType.OtherWorldExplorer or PageSubType.OtherLogs or PageSubType.OtherAgent or PageSubType.OtherPresets)) subPage = PageSubType.OtherAbout;
             if (!ShowMorePage(subPage))
                 subPage = ShowMorePage(PageSubType.OtherHelp) ? PageSubType.OtherHelp :
                     ShowMorePage(PageSubType.OtherAbout) ? PageSubType.OtherAbout : PageSubType.OtherTest;
