@@ -243,7 +243,7 @@ internal sealed class GlassLocalResourceRow : Grid, IResourcePageRow<InstanceRes
                 LocalResourceUi.SetUpdateLock(_updateLock, ResourceUpdateLocks.IsLocked(Entry.FullPath));
             }
             _favorite = Add("收藏", ModBase.Logo.IconButtonLikeLine, _ => {
-                if (_online?.Project is { } project) ResourceFavorites.Toggle(project, _online.CurrentVersion);
+                if (_online?.Project is { } project) FavoriteFolders.Click(_favorite!, project, _online.CurrentVersion);
             });
             RefreshFavorite();
             Add("详情", ModBase.Logo.IconButtonInfo, _actions.Details);

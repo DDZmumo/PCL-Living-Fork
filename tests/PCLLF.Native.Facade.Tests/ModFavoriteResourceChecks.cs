@@ -334,6 +334,31 @@ internal static partial class ModFavoriteChecks {
                 Hits().SequenceEqual(["ForgeC1", "ForgeD1"]),
                 "Removing a Mod favorite reset the loader dropdown while keeping the list filtered by Forge.");
 
+            // Group membership and platform filters must intersect, even when the project snapshots are identical.
+            var folders = (ComboBox)Native.Get(page, "_favoriteFolders")!;
+            var selection = (HashSet<ResourceFavoriteIdentity>)Native.Get(page, "_selectedFavorites")!;
+            var selectPage = (Button)Native.Get(page, "_selectFavoritePage")!;
+            var removeFromFolder = (Button)Native.Get(page, "_removeFromFolder")!;
+            scope.Store.CreateGroup("Mixed", scope.Store.Snapshot.Select(entry => entry.Identity)
+                .Where(id => id.ProjectId is "FabricB1" or "ForgeC1"));
+            Wait(() => folders.Items.Count == 3);
+            selectPage.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Native.Check(selection.Count == 2, "Select page ignored the active Forge filter.");
+            folders.SelectedItem = folders.Items.OfType<ComboBoxItem>().Single(item => Equals(item.Tag, "Mixed"));
+            Native.Check(selection.Count == 0 && Hits().SequenceEqual(["ForgeC1"]) &&
+                removeFromFolder.Visibility == Visibility.Visible && !removeFromFolder.IsEnabled,
+                "Selecting a folder retained a hidden selection or dropped the loader filter.");
+            selectPage.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Native.Check(selection.Single().ProjectId == "ForgeC1" && removeFromFolder.IsEnabled,
+                "The folder batch actions did not use the filtered page.");
+            folders.SelectedItem = folders.Items.OfType<ComboBoxItem>().Single(item => Equals(item.Tag, ""));
+            Native.Check(selection.Count == 0 && Hits().SequenceEqual(["ForgeD1"]) && removeFromFolder.Visibility == Visibility.Collapsed,
+                "The default folder must contain only ungrouped favorites and cannot remove membership.");
+            scope.Store.DeleteGroup("Mixed");
+            Wait(() => folders.Items.Count == 2 && Hits().SequenceEqual(["ForgeC1", "ForgeD1"]));
+            folders.SelectedIndex = 0;
+            Console.WriteLine("PASS modern favorites: named and default folders, loader intersection, selection reset and membership-only refresh.");
+
             // Directly editing the version to hide the loader selector must reset the applied loader filter in lockstep.
             version.Text = ResourceBrowserCatalog.AnyVersion;
             window.UpdateLayout();

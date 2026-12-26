@@ -184,6 +184,7 @@
     <Compile Include="../../../modern/Main/Modules/Resource/ResourceFavorites.cs">
       <Link>Modules/Resource/ResourceFavorites.cs</Link>
     </Compile>
+    <Compile Include="../../../modern/Main/Modules/Resource/FavoriteFolders.cs" Link="Modules/Resource/FavoriteFolders.cs" />
     <Compile Include="../../../modern/Main/Modules/Resource/FavoriteModBatch.cs">
       <Link>Modules/Resource/FavoriteModBatch.cs</Link>
     </Compile>

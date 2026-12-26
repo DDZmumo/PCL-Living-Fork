@@ -42,6 +42,7 @@
 <Compile Include="Modules/Resource/LocalResourceFile.cs" />
 <Compile Include="Modules/Resource/ResourceProject.cs" />
 <Compile Include="Modules/Resource/ResourceFavorites.cs" />
+<Compile Include="Modules/Resource/FavoriteFolders.cs" />
 <Compile Include="Modules/Resource/FavoriteModBatch.cs" />
 <Compile Include="Modules/Resource/ResourceNotes.cs" />
 <Compile Include="Modules/Resource/ResourceVersion.cs" />

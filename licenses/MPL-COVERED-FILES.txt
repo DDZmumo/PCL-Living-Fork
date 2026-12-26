@@ -166,6 +166,7 @@ modern/Main/Modules/ModLauncherUpdate.cs
 modern/Main/Modules/ModModpackMode.cs
 modern/Main/Modules/Resource/ResourceFavorites.cs
 modern/Main/Modules/Resource/FavoriteModBatch.cs
+modern/Main/Modules/Resource/FavoriteFolders.cs
 classic/modern/Main/Pages/PageDownload/Resource/PageDownloadMap.xaml
 classic/modern/Main/Pages/PageDownload/Resource/PageDownloadMap.xaml.cs
 classic/modern/Main/Pages/PageInstance/MyScreenshotItem.xaml

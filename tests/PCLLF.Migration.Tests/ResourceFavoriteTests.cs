@@ -15,6 +15,9 @@ internal static class ResourceFavoriteTests {
         yield return ("resource favorites publish only after successful atomic persistence", SaveFailure);
         yield return ("resource favorites remove selections in one save and retain concurrent additions", BatchRemoval);
         yield return ("resource favorites serialize concurrent stores without losing projects", ConcurrentStores);
+        yield return ("resource favorites support overlapping groups without changing legacy projects", Groups);
+        yield return ("resource favorite groups merge imports atomically and keep existing offline data", GroupImports);
+        yield return ("resource favorite groups retain the last good document after invalid edits or failed writes", GroupFailures);
         yield return ("resource favorites refuse overflow and malformed project identities", Limits);
     }
     private static ResourceFavorite Project(string id = "AbCd1234", ResourceTypes type = ResourceTypes.Mod, ResourcePlatforms platform = ResourcePlatforms.Modrinth, string name = "Fixture project") =>
@@ -611,6 +614,101 @@ internal static class ResourceFavoriteTests {
             ReferenceEquals(snapshot, failing.Snapshot) && File.ReadAllBytes(scope.File).SequenceEqual(savedFile),
             "Failed batch removal changed the original file or published a partially removed snapshot");
     }
+    private static void Groups() {
+        using Scope scope = new();
+        var first = Project("123");
+        var second = Project("123", platform: ResourcePlatforms.CurseForge);
+        var store = new ResourceFavoriteStore(scope.File);
+        Check(store.TryToggle(first, out _, out _) && store.TryToggle(second, out _, out _), "Seed failed");
+        byte[] legacy = File.ReadAllBytes(scope.File);
+        var reader = new ResourceFavoriteStore(scope.File);
+        var previous = reader.Snapshot;
+        Check(reader.Groups.Count == 0 && reader.InGroup("", first.Identity) && reader.InGroup(null, second.Identity)
+            && !reader.InGroup("", Project("Absent").Identity) && File.ReadAllBytes(scope.File).SequenceEqual(legacy),
+            "A legacy read altered the file, hid an existing favorite or included a missing one");
+
+        store.CreateGroup("  Test  ", [first.Identity, first.Identity]);
+        Check(reader.Reload() && !ReferenceEquals(reader.Snapshot, previous) && reader.Groups.Single().Name == "Test"
+            && reader.Groups.Single().Members.Single() == first.Identity && reader.InGroup("TEST", first.Identity)
+            && !reader.InGroup("", first.Identity) && reader.InGroup("", second.Identity), "Group-only change lost a platform key or retained a stale view");
+        var stable = reader.Snapshot;
+        Check(reader.Reload() && ReferenceEquals(reader.Snapshot, stable), "Unchanged groups invalidated the list");
+        store.CreateGroup("联机");
+        reader.SetGroupMembers("联机", [first.Identity, second.Identity, Project("Gone").Identity], true);
+        store.RenameGroup("Test", "TEST");
+        Check(store.InGroup("联机", first.Identity) && store.InGroup("TEST", first.Identity)
+            && store.Groups.Single(group => group.Name == "联机").Members.Count == 2, "Concurrent changes or overlapping memberships were lost");
+        reader.SetGroupMembers("联机", [first.Identity], false);
+        Check(!reader.InGroup("", first.Identity) && !reader.InGroup("联机", first.Identity), "Other memberships were cleared");
+        store.DeleteGroup("test");
+        Check(store.InGroup("", first.Identity) && store.Contains(first.Identity), "Deleting the last group removed a favorite");
+        Check(store.TryToggle(second, out bool saved, out _) && !saved && reader.Reload() && reader.Groups.Single().Members.Count == 0,
+            "Unfavoriting left a stale member or deleted an empty group");
+        reader.SetGroupMembers("联机", [first.Identity], true);
+        Check(store.TryRemove([first.Identity], out int count, out _) && count == 1 && reader.Reload()
+            && reader.Groups.Single().Members.Count == 0 && reader.Snapshot.Count == 0, "Batch removal left stale memberships");
+    }
+
+    private static void GroupImports() {
+        using Scope scope = new();
+        int writes = 0;
+        var store = new ResourceFavoriteStore(scope.File, (path, json) => { writes++; File.WriteAllText(path, json); });
+        var first = Project("ProjectA");
+        var second = Project("Projecta");
+        var third = Project("Third");
+        store.ImportGroup("A", [first, second, first]);
+        Check(writes == 1 && store.Groups.Single().Members.Count == 2 && store.Snapshot.Count == 2, "Import was not atomic or merged case-sensitive IDs");
+        var before = store.Snapshot;
+        store.ImportGroup("a", [Project("ProjectA", name: "Changed")]);
+        Check(writes == 1 && ReferenceEquals(store.Snapshot, before) && store.Snapshot.First().Name == first.Name,
+            "Import replaced existing metadata or rewrote an unchanged group");
+        store.ImportGroup("", [third, first]);
+        Check(writes == 2 && store.InGroup("", third.Identity) && store.InGroup("A", first.Identity), "Default import changed existing memberships");
+        store.ImportGroup("B", [first]);
+        store.ImportGroup("b", [third]);
+        var reader = new ResourceFavoriteStore(scope.File);
+        Check(writes == 4 && reader.Groups.Count == 2 && reader.InGroup("A", first.Identity) && reader.InGroup("B", first.Identity)
+            && reader.InGroup("B", third.Identity) && !reader.InGroup("", third.Identity), "Import lost an existing group");
+    }
+
+    private static void GroupFailures() {
+        using Scope scope = new();
+        var store = new ResourceFavoriteStore(scope.File);
+        var first = Project();
+        store.ImportGroup("First", [first]);
+        store.CreateGroup("Other");
+        var previous = store.Snapshot;
+        var groups = store.Groups;
+        byte[] valid = File.ReadAllBytes(scope.File);
+        foreach (string name in new[] { "", " ", "GROUP\nBREAK", "默认收藏夹", "全部收藏", "ALL favorites", "default Folder", new string('x', 65) }) {
+            try { store.CreateGroup(name); throw new InvalidDataException("Invalid group name accepted"); }
+            catch (ArgumentException) { }
+        }
+        try { store.RenameGroup("Other", " FIRST "); throw new InvalidDataException("Duplicate name accepted"); }
+        catch (InvalidOperationException) { }
+        Check(ReferenceEquals(store.Groups, groups) && File.ReadAllBytes(scope.File).SequenceEqual(valid), "Failed rename changed memberships");
+
+        var failing = new ResourceFavoriteStore(scope.File, (_, _) => throw new IOException("synthetic save failure"));
+        var snapshot = failing.Snapshot;
+        try { failing.ImportGroup("Other", [Project("New")]); throw new InvalidOperationException("Failed import returned success"); }
+        catch (IOException) { }
+        Check(ReferenceEquals(snapshot, failing.Snapshot) && !failing.Contains(Project("New").Identity)
+            && File.ReadAllBytes(scope.File).SequenceEqual(valid), "Failed import published partial results");
+        foreach (var malformed in new[] {
+            new JObject { ["First"] = new JArray("missing") },
+            new JObject { ["A"] = new JArray(), ["a"] = new JArray() },
+            new JObject { ["First"] = new JArray(first.Identity.ToString(), first.Identity.ToString()) }
+        }) {
+            var data = JObject.Parse(File.ReadAllText(scope.File));
+            data["Groups"] = malformed;
+            File.WriteAllText(scope.File, data.ToString());
+            var damaged = File.ReadAllBytes(scope.File);
+            Check(!store.Reload() && !store.TryToggle(first, out _, out _) && ReferenceEquals(previous, store.Snapshot)
+                && ReferenceEquals(groups, store.Groups) && damaged.SequenceEqual(File.ReadAllBytes(scope.File)),
+                "Malformed groups were silently rewritten");
+        }
+    }
+
     private static void ConcurrentStores() {
         using Scope scope = new();
         var first = new ResourceFavoriteStore(scope.File); var second = new ResourceFavoriteStore(scope.File);
