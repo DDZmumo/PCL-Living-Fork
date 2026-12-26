@@ -17,6 +17,8 @@ using Provider = PCL.ModLaunch.McLoginType;
 
 namespace PCLLF.Native.Facade.Tests;
 
+using WpfInput = System.Windows.Input;
+
 internal static class InstanceLoginChecks {
     private const string FirstSite = "https://example.invalid/root";
     private const string SecondSite = "https://example.invalid/alternate";
@@ -28,6 +30,34 @@ internal static class InstanceLoginChecks {
                 ["Profiles"] = new JArray(new JObject { ["Id"] = "id" + i, ["Name"] = i == 0 ? "Player" : "Alex" })
             })
         })).ToString();
+
+    private static void CheckServerDeleteFocus() {
+        using var view = new GlassLauncherView();
+        using var accounts = new GlassAccountWorkspace(view);
+        var row = (Grid)Native.Call(typeof(GlassAccountWorkspace), "ServerRow", accounts, GlassSkinSites.Load().First(), false)!;
+        var main = (Button)row.Children[0];
+        var badge = (Button)row.Children[1];
+        var outside = new Button();
+        using var display = new Display(new StackPanel { Children = { row, outside } }, false);
+        Window.GetWindow(row)!.Activate();
+        void Hidden() {
+            Native.Check(!badge.IsTabStop && !badge.IsEnabled && !badge.Focus(), "A hidden server delete button accepted focus.");
+            badge.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            badge.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Native.Check(Settings.Get<string>("LfSkinSites") == Sites, "Hidden server deletion changed saved accounts.");
+        }
+        outside.Focus();
+        Hidden();
+        for (int attempt = 0; attempt < 2; attempt++) {
+            Native.Check(main.Focus() && main.MoveFocus(new WpfInput.TraversalRequest(WpfInput.FocusNavigationDirection.Next)) &&
+                badge.IsKeyboardFocused && badge.Opacity > .5, "Tab reached an invisible server delete action.");
+            badge.RaiseEvent(new WpfInput.KeyEventArgs(WpfInput.Keyboard.PrimaryDevice,
+                PresentationSource.FromVisual(badge)!, Environment.TickCount, WpfInput.Key.Return) { RoutedEvent = WpfInput.Keyboard.KeyDownEvent });
+            Native.Check(Settings.Get<string>("LfSkinSites") == Sites, "One Enter deleted a server or reused an old confirmation.");
+            outside.Focus();
+            Hidden();
+        }
+    }
 
     internal static void Run(FixtureEnvironment environment) {
         using var scope = new FileTaskScope(environment);
@@ -60,6 +90,7 @@ internal static class InstanceLoginChecks {
             ModMinecraft.McInstanceSelected = other;
             Native.Check(LauncherAccountSession.Current == Provider.Ms && InstanceLogin.Active == InstanceLogin.Follow,
                 "Unconfigured instance should follow the stored primary method.");
+            CheckServerDeleteFocus();
             var page = new PageInstanceLogin();
             var opened = new List<Provider>();
             page.OpenAccounts = opened.Add;
