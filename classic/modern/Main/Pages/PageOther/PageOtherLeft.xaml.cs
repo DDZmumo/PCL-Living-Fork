@@ -37,9 +37,12 @@ namespace PCL
         {
             __LfAttachOwnHandles();
             this.InitializeComponent();
-            Controller.InitializePageId();
             ClassicTools.AddEntries(PanItem, Controller.PageCheck);
+            Controller.InitializePageId();
+            RefreshSections();
         }
+
+        internal void RefreshSections() => Controller.RefreshSections(PanItem);
 
         internal MyListItem NavigationItem(FormMain.PageSubType route) =>
             PanItem.Children.OfType<MyListItem>().First(item => item.Tag?.ToString() == ((int)route).ToString());

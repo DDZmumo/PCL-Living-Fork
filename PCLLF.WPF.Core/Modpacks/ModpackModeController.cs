@@ -97,7 +97,7 @@ public sealed partial class ModpackModeController<TPage, TFolder, TInstance>
         bool active = Enabled, force = host.ForceShow();
         view.Panel.Visibility = active || force || !(host.Setting("UiHiddenPageDownload") && host.Setting("UiHiddenPageLink") && host.Setting("UiHiddenPageSetup") && host.Setting("UiHiddenPageOther") && host.Setting("UiHiddenPageFavorites")) ? Visibility.Visible : Visibility.Collapsed;
         view.Download.Visibility = BlocksPage(host.Routes.Download) || (!force && host.Setting("UiHiddenPageDownload")) ? Visibility.Collapsed : Visibility.Visible;
-        view.Link.Visibility = Policy is not null && !BlocksPage(host.Routes.Link) ? Visibility.Visible : Visibility.Collapsed;
+        view.Link.Visibility = BlocksPage(host.Routes.Link) || (!force && host.Setting("UiHiddenPageLink")) ? Visibility.Collapsed : Visibility.Visible;
         view.Other.Visibility = BlocksPage(host.Routes.Other) || (!force && host.Setting("UiHiddenPageOther")) ? Visibility.Collapsed : Visibility.Visible;
         if (view.Favorites is not null) view.Favorites.Visibility = BlocksPage(host.Routes.Favorites) || (!force && host.Setting("UiHiddenPageFavorites")) ? Visibility.Collapsed : Visibility.Visible;
         view.Setup.Visibility = active || force || !host.Setting("UiHiddenPageSetup") ? Visibility.Visible : Visibility.Collapsed;

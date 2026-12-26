@@ -74,15 +74,24 @@ internal sealed partial class GlassShellIntegration
     // Grouped like the settings sidebar: 工具 (things to use) and 帮助与信息 (help, records, about).
     private IReadOnlyList<GlassSidebarItem> MoreSidebar()
     {
-        var items = new List<GlassSidebarItem> { new() { Label = LauncherText.Get("工具"), IsHeader = true } };
-        items.Add(Item("LivingAgent", Sub.OtherAgent, GlassSidebarIcons.Agent));
-        items.Add(Item(LauncherText.Get("投影管理"), Sub.OtherSchematics, ResourceBrowserCatalog.Find(Sub.DownloadDataPack)!.Icon));
-        items.Add(Item(LauncherText.Get("种子探索器"), Sub.OtherWorldExplorer, ResourceBrowserCatalog.Find(Sub.DownloadMap)!.Icon));
-        if (FormMain.ShowMorePage(Sub.OtherTest)) items.Add(Item(LauncherText.Get("工具百宝箱"), Sub.OtherTest, GlassSidebarIcons.Toolbox));
-        items.Add(new GlassSidebarItem { Label = LauncherText.Get("帮助与信息"), IsHeader = true });
-        if (FormMain.ShowMorePage(Sub.OtherHelp)) items.Add(Item(LauncherText.Get("帮助"), Sub.OtherHelp, GlassSidebarIcons.Help, refresh: true));
-        items.Add(Item(LauncherText.Get("日志"), Sub.OtherLogs, GlassSidebarIcons.Logs, refresh: true));
-        if (FormMain.ShowMorePage(Sub.OtherAbout)) items.Add(Item(LauncherText.Get("关于与鸣谢"), Sub.OtherAbout, GlassSidebarIcons.About));
+        var items = new List<GlassSidebarItem>();
+        string? section = "工具";
+        void Add(string title, Sub sub, string icon, bool refresh = false) {
+            if (!FormMain.ShowMorePage(sub)) return;
+            if (section is not null) {
+                items.Add(new GlassSidebarItem { Label = LauncherText.Get(section), IsHeader = true });
+                section = null;
+            }
+            items.Add(Item(LauncherText.Get(title), sub, icon, refresh));
+        }
+        Add("LivingAgent", Sub.OtherAgent, GlassSidebarIcons.Agent);
+        Add("投影管理", Sub.OtherSchematics, ResourceBrowserCatalog.Find(Sub.DownloadDataPack)!.Icon);
+        Add("种子探索器", Sub.OtherWorldExplorer, ResourceBrowserCatalog.Find(Sub.DownloadMap)!.Icon);
+        Add("工具百宝箱", Sub.OtherTest, GlassSidebarIcons.Toolbox);
+        section = "帮助与信息";
+        Add("帮助", Sub.OtherHelp, GlassSidebarIcons.Help, true);
+        Add("日志", Sub.OtherLogs, GlassSidebarIcons.Logs, true);
+        Add("关于与鸣谢", Sub.OtherAbout, GlassSidebarIcons.About);
         return items;
 
         GlassSidebarItem Item(string title, Sub sub, string icon, bool refresh = false) => new() {

@@ -14,6 +14,15 @@ namespace PCLLF.Presentation.Windowing;
 
 public sealed partial class LegacyMainWindowController<TStack, TInstance, TAnimation>
     where TStack : class, ILegacyMainPageStack, new() where TInstance : class where TAnimation : struct {
+    // Resolve before checking a radio item as well as before mounting a page through a title click or Back.
+    private int VisibleAuxiliaryRoute(int page, int subType) {
+        bool setup = page == (int)LegacyMainPage.Setup;
+        if (subType < 0) subType = EnsureLeft(page).PageId();
+        subType = setup ? host.NormalizeSetupPage(subType) : LegacyAuxiliaryNavigationHost.NormalizeOther(subType);
+        return LegacyAuxiliaryNavigationController.ResolveRoute(setup, subType, setup && PackGuard.ModeEnabled(),
+            host.HiddenForceShow(), host.ReadBoolean);
+    }
+
     public void PageChange(TStack stack, int subType = 0) {
         if (!host.LegacyLink) {
             if (stack.PageCode == (int)LegacyMainPage.Setup && subType == 1) subType = 0;
@@ -21,9 +30,11 @@ public sealed partial class LegacyMainWindowController<TStack, TInstance, TAnima
         if (stack.PageCode == (int)LegacyMainPage.Download && PackGuard.ReadPolicy() is { } policy)
             subType = policy.ResolveDownloadRoute(subType);
         if (host.PackBlocksRoute(stack.PageCode, subType)) { Hint("整合包模式已隐藏此功能，可在 设置 → 启动器 中关闭整合包模式。"); return; }
-        if (stack.PageCode == (int)LegacyMainPage.Setup) subType = host.NormalizeSetupPage(subType);
+        if ((LegacyMainPage)stack.PageCode is LegacyMainPage.Setup or LegacyMainPage.Other) {
+            subType = VisibleAuxiliaryRoute(stack.PageCode, subType);
+            if (subType < 0) return;
+        }
         if (stack.PageCode == (int)LegacyMainPage.InstanceSetup) subType = host.NormalizeInstancePage(subType);
-        if (stack.PageCode == (int)LegacyMainPage.Other) subType = LegacyAuxiliaryNavigationHost.NormalizeOther(subType);
         if (stack.PageCode != (int)LegacyMainPage.InstanceSetup && string.IsNullOrEmpty(PageNameGet(stack))) {
             PageChangeExit(); host.WriteChangingPage(true);
             // Page codes are stable persisted identities, not title-panel indexes.
@@ -49,7 +60,11 @@ public sealed partial class LegacyMainWindowController<TStack, TInstance, TAnima
         if (stack.PageCode == (int)LegacyMainPage.Download && PackGuard.ReadPolicy() is { } policy)
             subType = policy.ResolveDownloadRoute(subType);
         if (host.PackBlocksRoute(stack.PageCode, subType)) return;
-        if (stack.PageCode == (int)LegacyMainPage.Setup && subType >= 0) subType = host.NormalizeSetupPage(subType);
+        if ((LegacyMainPage)stack.PageCode is LegacyMainPage.Setup or LegacyMainPage.Other) {
+            if (Same(PageCurrent, stack) && subType < 0) return;
+            subType = VisibleAuxiliaryRoute(stack.PageCode, subType);
+            if (subType < 0) return;
+        }
         LegacyMainLeftPage? instanceLeft = null;
         if (stack.PageCode == (int)LegacyMainPage.InstanceSetup) {
             if (host.InstanceBlocksNavigation(host.SettingsInstance())) { Hint("该版本正在被修改，暂时无法进入版本设置！", LegacyMainHint.Red); return; }

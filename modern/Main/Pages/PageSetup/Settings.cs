@@ -287,7 +287,6 @@ namespace PCL
 
         public static object Get(string Key, ModMinecraft.McInstance Instance = null)
         {
-            if (GlassClientUiPolicy.IgnoresHiddenSetting(Key)) return false;
             Key = Scope(Key);
             return RetiredLoginDefault(Key) ?? Backend.Get(Key, Instance);
         }
@@ -301,7 +300,6 @@ namespace PCL
         }
         public static object GetSafe(string Key, ModMinecraft.McInstance Instance = null)
         {
-            if (GlassClientUiPolicy.IgnoresHiddenSetting(Key)) return false;
             Key = Scope(Key);
             return RetiredLoginDefault(Key) ?? Backend.GetSafe(Key, Instance);
         }

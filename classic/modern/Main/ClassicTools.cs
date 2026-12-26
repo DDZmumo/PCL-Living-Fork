@@ -16,7 +16,8 @@ internal static class ClassicTools
         Caption("工具", true);
         Add("LivingAgent", "M8,0 L10,6 16,8 10,10 8,16 6,10 0,8 6,6 Z M14,0 L14.5,1.5 16,2 14.5,2.5 14,4 13.5,2.5 12,2 13.5,1.5 Z",
             .83, FormMain.PageSubType.OtherAgent);
-        Add("投影管理", ModBase.Logo.IconButtonOpen, .76, action: ChooseSchematicInstance);
+        // This uses the shared visibility key for route 3, but remains an instance-picker command.
+        Add("投影管理", ModBase.Logo.IconButtonOpen, .76, action: ChooseSchematicInstance).Tag = 3;
         Add("种子探索器", MapGlyph, .81, FormMain.PageSubType.OtherWorldExplorer).ToolTip = "地图预览 · 输入种子探索世界";
         Add("账号与皮肤库", ModBase.Logo.IconButtonEdit, .78, action: OpenAccounts);
         Restore(FormMain.PageSubType.OtherTest);

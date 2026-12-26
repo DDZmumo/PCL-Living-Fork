@@ -262,6 +262,8 @@ namespace PCL
                 LabVersionConfiguration.Text = nextState.ConfigSectionTitle;
                 LabVersionTools.Text = nextState.ToolsSectionTitle;
                 ItemModify.Title = nextState.ModifyTitle;
+                ItemModify.Visibility = !PageSetupUI.HiddenForceShow && Settings.Get<bool>("UiHiddenFunctionInstanceModify")
+                    ? Visibility.Collapsed : Visibility.Visible;
                 ItemRestorePoints.Title = nextState.HistoryTitle;
                 ItemMmcMove.Visibility = isMmc ? Visibility.Visible : Visibility.Collapsed;
 
@@ -269,18 +271,12 @@ namespace PCL
                 {
                     ItemModify.Logo = LegacyBaseIcons.IconButtonList;
                     ItemModify.LogoScale = 0.88;
-                    ItemModify.Visibility = Visibility.Visible;
                     ItemExport.Visibility = Visibility.Visible;
                 }
                 else
                 {
                     ItemModify.Logo = _ordinaryModifyLogo;
                     ItemModify.LogoScale = _ordinaryModifyLogoScale;
-                    if (wasMmc)
-                    {
-                        bool hideModify = !PageSetupUI.HiddenForceShow && Settings.Get<bool>("UiHiddenFunctionInstanceModify");
-                        ItemModify.Visibility = hideModify ? Visibility.Collapsed : Visibility.Visible;
-                    }
                     ItemExport.Visibility = ModModpackMode.Enabled ? Visibility.Collapsed : Visibility.Visible;
                 }
 

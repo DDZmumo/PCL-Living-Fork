@@ -45,6 +45,7 @@ namespace PCL
             ItemPersonal.Check += (sender, args) => PageCheck((MyListItem)sender, args);
             ArrangeGroups();
             Controller.InitializePageId();
+            RefreshSections();
         }
 
         // ---------- Groups ----------
@@ -55,7 +56,6 @@ namespace PCL
         internal MyListItem ItemBackup { get; private set; }
         internal MyListItem ItemLanguage { get; private set; }
         internal MyListItem ItemExperiments { get; private set; }
-        private TextBlock _resourcesCaption;
         private const string DownloadLogo = "M955 610h-59c-15 0-29 13-29 29v196c0 15-13 29-29 29h-649c-15 0-29-13-29-29v-196c0-15-13-29-29-29h-59c-15 0-29 13-29 29V905c0 43 35 78 78 78h787c43 0 78-35 78-78V640c0-15-13-29-29-29zM492 740c11 11 29 11 41 0l265-265c11-11 11-29 0-41l-41-41c-11-11-29-11-41 0l-110 110c-11 11-33 3-33-13V68C571 53 555 39 541 39h-59c-15 0-29 13-29 29v417c0 17-21 25-33 13l-110-110c-11-11-29-11-41 0L226 433c-11 11-11 29 0 41L492 740z";
 
         private void ArrangeGroups()
@@ -69,27 +69,15 @@ namespace PCL
             ItemLanguage.Check += (sender, args) => PageCheck((MyListItem)sender, args);
             ItemExperiments = SectionItem(LauncherText.Get("实验功能"), FormMain.PageSubType.SetupExperiments, LauncherExperiments.Icon, .9);
             ItemBackup = SectionItem(LauncherText.Get("备份与还原"), FormMain.PageSubType.SetupBackup, ModBase.Logo.IconButtonSave, .85);
-            _resourcesCaption = Caption(LauncherText.Get("资源与存档"), first: false);
             PanItem.Children.Clear();
             foreach (UIElement element in new UIElement[] {
                 Caption(LauncherText.Get("游戏"), first: true), ItemLaunch, ItemJava, ItemPersonal, ItemLink,
-                _resourcesCaption, ItemDownload, ItemBackup,
+                Caption(LauncherText.Get("资源与存档"), first: false), ItemDownload, ItemBackup,
                 Caption(LauncherText.Get("启动器"), first: false), ItemUI, ItemSystem, ItemLanguage, ItemExperiments, ItemUpdate })
                 PanItem.Children.Add(element);
-            // The two sections follow the launcher settings entry (hidden with it, and in the modpack mode).
-            var visibility = global::System.ComponentModel.DependencyPropertyDescriptor.FromProperty(VisibilityProperty, typeof(UIElement));
-            visibility.AddValueChanged(ItemSystem, (_, _) => RefreshSections());
-            visibility.AddValueChanged(ItemUI, (_, _) => RefreshSections());
-            RefreshSections();
         }
 
-        internal void RefreshSections()
-        {
-            var shown = !ModModpackMode.Enabled && ItemSystem.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
-            ItemLanguage.Visibility = ItemSystem.Visibility;
-            ItemUpdate.Visibility = ModModpackMode.Enabled ? Visibility.Collapsed : Visibility.Visible;
-            ItemExperiments.Visibility = ItemDownload.Visibility = ItemBackup.Visibility = _resourcesCaption.Visibility = shown;
-        }
+        internal void RefreshSections() => Controller.RefreshSections(PanItem);
 
         private MyListItem SectionItem(string title, FormMain.PageSubType route, string logo, double scale)
         {

@@ -213,6 +213,7 @@ namespace PCL
         internal static void ApplyVisibility(global::PCL.FormMain Main = null)
         {
             global::PCL.ModModpackMode.Service.ApplyVisibility(Main);
+            ModMain.FrmOtherLeft?.RefreshSections();
         }
         internal static global::PCL.FormMain.PageSubType NormalizeInstancePage(global::PCL.FormMain.PageSubType Page)
         {

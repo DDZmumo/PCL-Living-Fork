@@ -106,6 +106,7 @@ PCLLF.WPF.Core/Resources/ResourceThumbnailController.cs
 PCLLF.WPF.Core/Settings/BackupStorageRegistryStore.cs
 PCLLF.WPF.Core/Toolbox/LegacyNativeMemoryOptimizer.cs
 PCLCS/Resources/ResourceFavorites.cs
+PCLCS/Settings/LauncherVisibility.cs
 PCLCS/Settings/LfRegistryStorage.cs
 PCLCS/Startup/LauncherSessionLease.cs
 PCLCS/Startup/LauncherWindowActivation.cs

@@ -63,9 +63,6 @@ namespace PCL
                 Settings.Set("UiMusicRepeatOne", false);
                 ModBase.RunInUi(ModMusic.MusicReshuffle, true);
             };
-            CheckHiddenPageFavorites.Change += (_, user) => {
-                if (user) ModBase.RunInUi(() => HiddenRefresh(), true);
-            };
         }
 
         private static MyComboBox FindShellStyleSelector(DependencyObject root)

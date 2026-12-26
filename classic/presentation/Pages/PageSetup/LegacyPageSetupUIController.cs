@@ -223,18 +223,11 @@ public sealed class LegacyPageSetupUIController {
     public void RefreshCustom() { Host.RefreshHome(); Common.Hint("已刷新主页！", LegacySetupHint.Green, true); }
     public void CustomTutorial() => Common.Message("1. 点击 生成教学文件 按钮，这会在 PCL 文件夹下生成 Custom.xaml 布局文件。\r\n2. 使用记事本等工具打开这个文件并进行修改，修改完记得保存。\r\n3. 点击 刷新主页 按钮，查看主页现在长啥样了。\r\n\r\n你可以在生成教学文件后直接刷新主页，对照着进行修改，更有助于理解。\r\n直接将主页文件拖进 PCL 窗口也可以快捷加载。", "主页自定义教程");
     public void OpenCustomFolder() { string path = Common.BaseFolder() + "PCL\\Custom.xaml"; Common.OpenExplorer(FileUtils.Exists(path) ? path : Common.BaseFolder() + "PCL\\"); }
-    public void HiddenSetupMain() {
-        if (CheckHiddenPageSetup.Checked) { CheckHiddenSetupLaunch.Checked = true; CheckHiddenSetupSystem.Checked = true; CheckHiddenSetupLink.Checked = true; CheckHiddenSetupUI.Checked = true; }
-        else if (Conversions.ToBoolean(Common.Read("UiHiddenSetupLaunch")) && Conversions.ToBoolean(Common.Read("UiHiddenSetupUi")) && Conversions.ToBoolean(Common.Read("UiHiddenSetupSystem")) && Conversions.ToBoolean(Common.Read("UiHiddenSetupLink"))) {
-            CheckHiddenSetupLaunch.Checked = false; CheckHiddenSetupSystem.Checked = false; CheckHiddenSetupLink.Checked = false; CheckHiddenSetupUI.Checked = false;
-        }
-    }
-    public void HiddenSetupSub() => CheckHiddenPageSetup.Checked = Conversions.ToBoolean(Common.Read("UiHiddenSetupLaunch")) && Conversions.ToBoolean(Common.Read("UiHiddenSetupUi")) && Conversions.ToBoolean(Common.Read("UiHiddenSetupSystem")) && Conversions.ToBoolean(Common.Read("UiHiddenSetupLink"));
-    public void HiddenOtherMain() {
-        if (CheckHiddenPageOther.Checked) { CheckHiddenOtherAbout.Checked = true; CheckHiddenOtherHelp.Checked = true; CheckHiddenOtherTest.Checked = true; }
-        else if (Conversions.ToBoolean(Common.Read("UiHiddenOtherHelp")) && Conversions.ToBoolean(Common.Read("UiHiddenOtherAbout")) && Conversions.ToBoolean(Common.Read("UiHiddenOtherTest"))) { CheckHiddenOtherAbout.Checked = false; CheckHiddenOtherHelp.Checked = false; CheckHiddenOtherTest.Checked = false; }
-    }
-    public void HiddenOtherSub(object sender, bool user) => CheckHiddenPageOther.Checked = Conversions.ToBoolean(Common.Read("UiHiddenOtherHelp")) && Conversions.ToBoolean(Common.Read("UiHiddenOtherAbout")) && Conversions.ToBoolean(Common.Read("UiHiddenOtherTest"));
+    // The main entry and its subpages are independent. Restoring a main entry preserves the user's subpage choices.
+    public void HiddenSetupMain() => runtime.HiddenRefresh();
+    public void HiddenSetupSub() => runtime.HiddenRefresh();
+    public void HiddenOtherMain() => runtime.HiddenRefresh();
+    public void HiddenOtherSub(object sender, bool user) { if (user) runtime.HiddenRefresh(); }
     public void HiddenHint(object sender, bool user) {
         if (Common.AnimationSuppression() == 0 && Conversions.ToBoolean(NewLateBinding.LateGet(sender, null, "Checked", Array.Empty<object>(), null, null, null))) Common.Hint("按 F12 即可暂时关闭功能隐藏设置。千万别忘了，要不然设置就改不回来了……", LegacySetupHint.Blue, true);
     }

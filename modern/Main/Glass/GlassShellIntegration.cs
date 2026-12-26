@@ -739,13 +739,10 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         if (!taskPage) View.SetSidebarProgress(null);
         (FormMain.PageType, FormMain.PageSubType, int)? staticSidebar = route switch {
             FormMain.PageType.Launch => (route, default, 0),
-            FormMain.PageType.Setup => (route, _owner.GlassSettingsSubPage, ModModpackMode.Enabled ? 1 : 0),
+            FormMain.PageType.Setup => (route, _owner.GlassSettingsSubPage, HashCode.Combine(ModModpackMode.Enabled, LauncherAppearanceSettings.VisibilityRevision)),
             FormMain.PageType.Download => (route, _owner.GlassDownloadsSubPage, 0),
             FormMain.PageType.Favorites => (route, _owner.GlassFavoritesSubPage, 0),
-            FormMain.PageType.Other => (route, _owner.GlassMoreSubPage,
-                (FormMain.ShowMorePage(FormMain.PageSubType.OtherHelp) ? 1 : 0) |
-                (FormMain.ShowMorePage(FormMain.PageSubType.OtherAbout) ? 2 : 0) |
-                (FormMain.ShowMorePage(FormMain.PageSubType.OtherTest) ? 4 : 0)),
+            FormMain.PageType.Other => (route, _owner.GlassMoreSubPage, LauncherAppearanceSettings.VisibilityRevision),
             _ => null
         };
         // Static menus only change with navigation, pack mode or hidden-page settings.
@@ -768,17 +765,21 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         _staticSidebar = staticSidebar;
     }
 
-    private static readonly (string Name, FormMain.PageType Route)[] HeaderRoutes = [
-            ("NavDownload", FormMain.PageType.Download), ("NavFavorites", FormMain.PageType.Favorites),
-            ("NavSettings", FormMain.PageType.Setup), ("NavOther", FormMain.PageType.Other), ("NavLink", FormMain.PageType.Link)
+    private static readonly (string Name, FormMain.PageType Route, string Key)[] HeaderRoutes = [
+            ("NavDownload", FormMain.PageType.Download, "UiHiddenPageDownload"), ("NavFavorites", FormMain.PageType.Favorites, "UiHiddenPageFavorites"),
+            ("NavSettings", FormMain.PageType.Setup, "UiHiddenPageSetup"), ("NavOther", FormMain.PageType.Other, "UiHiddenPageOther"), ("NavLink", FormMain.PageType.Link, "UiHiddenPageLink")
     ];
     private bool _headerRowsInitialized;
     private void RefreshHeaderVisibility() {
         View.SetPackMode(ModModpackMode.Enabled);
         bool changed = !_headerRowsInitialized;
-        foreach (var (name, route) in HeaderRoutes) {
+        View.PrimaryActions.Visibility = LauncherAppearanceSettings.Hidden("UiHiddenFunctionSelect")
+            ? Visibility.Collapsed : Visibility.Visible;
+        foreach (var (name, route, key) in HeaderRoutes) {
             if (View.FindName(name) is not FrameworkElement button) continue;
-            var visibility = ModModpackMode.BlocksPage(route) ? Visibility.Collapsed : Visibility.Visible;
+            bool hidden = !(route == FormMain.PageType.Setup && ModModpackMode.Enabled) &&
+                PCLCS.LauncherVisibility.PageHidden(key, LauncherAppearanceSettings.Hidden);
+            var visibility = hidden || ModModpackMode.BlocksPage(route) ? Visibility.Collapsed : Visibility.Visible;
             if (button.Visibility == visibility) continue;
             button.Visibility = visibility;
             changed = true;

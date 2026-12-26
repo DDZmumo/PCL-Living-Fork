@@ -12,7 +12,15 @@ internal static class LauncherAppearanceSettings
     private static string CustomFile => Paths.Base + @"PCL\Custom.xaml";
 
     internal static bool HiddenForceShow { get; set; }
-    internal static void HiddenRefresh() => ModMain.FrmMain?.RefreshGlassShell();
+    internal static bool Hidden(string key) => !HiddenForceShow && Settings.Get<bool>(key);
+    internal static bool HideSetup(int route) => !(ModModpackMode.Enabled && route == (int)FormMain.PageSubType.SetupSystem) &&
+        PCLCS.LauncherVisibility.Hidden(PCLCS.LauncherVisibility.Setup, route, Hidden);
+    internal static int VisibilityRevision { get; private set; }
+    internal static void HiddenRefresh()
+    {
+        VisibilityRevision++;
+        ModMain.FrmMain?.RefreshGlassShell();
+    }
     internal static void BackgroundRefresh(bool hint, bool refresh) => ModMain.FrmMain?.UpdateBackgroundAndTitleBar();
 
     internal static void OpenMusic() => ModBase.OpenExplorer(MusicFolder);

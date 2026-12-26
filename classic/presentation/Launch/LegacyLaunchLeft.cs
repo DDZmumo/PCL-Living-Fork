@@ -159,8 +159,11 @@ public sealed partial class LegacyLaunchLeft<TInstance, TAnimation> where TInsta
             case 3: Logger.Info($"启动按钮：Minecraft 版本：{host.InstancePath(host.Selected()!)}"); host.GlobalButtons.Text(PCLCS.LauncherText.Get("启动游戏")); host.GlobalButtons.EnableVersion(true); host.GlobalButtons.EnableLaunch(true); host.GlobalButtons.VersionText(host.InstanceName(host.Selected()!)); break;
         }
     ExitRefresh:
-        host.ApplyModpackLayout(); host.GlobalButtons.VersionVisibility(host.ModpackMode() || host.HiddenForceShow() || !host.ReadBoolean("UiHiddenFunctionSelect") ? Visibility.Visible : Visibility.Collapsed);
-        if (state == 3) host.GlobalButtons.MoreVisibility(host.ModpackMode() ? Visibility.Visible : host.GlobalButtons.ReadVersionVisibility());
+        host.ApplyModpackLayout();
+        bool showManagement = host.HiddenForceShow() || !host.ReadBoolean("UiHiddenFunctionSelect");
+        host.GlobalButtons.VersionVisibility(showManagement && PCLCS.PackGuard.ReadPolicy()?.Locked(PCLCS.PackFeature.Switch) != true
+            ? Visibility.Visible : Visibility.Collapsed);
+        if (state == 3) host.GlobalButtons.MoreVisibility(showManagement ? Visibility.Visible : Visibility.Collapsed);
     }
     public void CancelClick() {
         if (host.CancelLaunch is not null) { host.CancelLaunch(); return; }

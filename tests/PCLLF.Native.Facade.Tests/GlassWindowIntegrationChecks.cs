@@ -106,9 +106,7 @@ internal static class GlassWindowIntegrationChecks {
                     });
                 host.LaunchButton = () => { }; host.CancelLaunch = () => { };
                 host.IsLaunching = () => false; host.IsInstallSelection = () => false;
-                host.CanRefresh = _ => false; host.RefreshHidden = () => { };
-                bool hidden = false;
-                host.HiddenForceShow = () => hidden; host.WriteHiddenForceShow = value => hidden = value;
+                host.CanRefresh = _ => false;
                 host.Animations.Code = (work, _, _) => { work(); return default; };
                 host.Animations.Start = (_, _, _) => { }; host.Animations.Stop = _ => { };
                 host.Animations.Opacity = (_, _, _, _, _, _) => default;
@@ -1748,6 +1746,40 @@ internal static class GlassWindowIntegrationChecks {
             VisualAssetChecks.Pump(() => view.PageContentHost.Content is GlassPersonalizationPage, "open wallpaper personalization");
             var page = (GlassPersonalizationPage)view.PageContentHost.Content;
             window.UpdateLayout();
+            var visibility = Descendants<StackPanel>(page).Single(panel => AutomationProperties.GetName(panel) == "功能隐藏");
+            var checks = Descendants<CheckBox>(visibility).ToDictionary(box => (string)box.Tag);
+            Native.Check(checks.Count == 27 && checks["UiHiddenPageLink"].IsEnabled &&
+                Equals(checks["UiHiddenPageLink"].Content, "联机"), "Modern visibility preferences missing or unavailable.");
+            var link = checks["UiHiddenPageLink"];
+            var previousLink = Settings.Get<bool>("UiHiddenPageLink");
+            try {
+                Native.Cache("UiHiddenPageLink", true);
+                page.Refresh();
+                window.UpdateLayout();
+                var active = (FrameworkElement)link.Template.FindName("TrackActive", link);
+                VisualAssetChecks.Pump(() => active.Opacity > .99, "hidden multiplayer button reveals its active state");
+                OriginalClassicFrontendChecks.PreviewVisibility(visibility, "modern");
+            } finally {
+                Native.Cache("UiHiddenPageLink", previousLink);
+                page.Refresh();
+            }
+            var hiddenCard = Settings.Get<bool>("UiHiddenFunctionHidden");
+            var force = LauncherAppearanceSettings.HiddenForceShow;
+            try {
+                Native.Cache("UiHiddenFunctionHidden", true);
+                LauncherAppearanceSettings.HiddenForceShow = false;
+                page.Refresh();
+                Native.Check(!visibility.IsVisible, "Hidden features did not hide itself.");
+                LauncherAppearanceSettings.HiddenForceShow = true;
+                page.Refresh();
+                Native.Check(visibility.IsVisible && checks["UiHiddenFunctionHidden"].IsChecked == true,
+                    "Temporary reveal did not restore hidden feature settings.");
+            } finally {
+                Native.Cache("UiHiddenFunctionHidden", hiddenCard);
+                LauncherAppearanceSettings.HiddenForceShow = force;
+                page.Refresh();
+                window.UpdateLayout();
+            }
             var editor = Descendants<GlassSidebarColorEditor>(page)
                 .Single(candidate => AutomationProperties.GetName(candidate) == "导航栏配色");
             var picker = Descendants<GlassVisualColorPicker>(editor).Single();
@@ -2309,6 +2341,42 @@ internal static class GlassWindowIntegrationChecks {
             selection.SetValue(window, FormMain.PageSubType.SetupLaunch);
             refresh();
             Native.Check(HasRow("个性化"), "The regular settings sidebar did not mount.");
+            var header = Native.Method(integration.GetType(), "RefreshHeaderVisibility").CreateDelegate<Action>(integration);
+            var link = Part<Button>(view, "NavLink");
+            var favorites = Part<Button>(view, "NavFavorites");
+            var keys = new[] { "UiHiddenPageLink", "UiHiddenSetupJava", "UiHiddenOtherAgent", "UiHiddenFunctionSelect" };
+            bool previousForce = LauncherAppearanceSettings.HiddenForceShow;
+            var saved = keys.ToDictionary(key => key, key => Settings.Get<bool>(key));
+            void F12() {
+                var key = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(window)!, Environment.TickCount, Key.F12) {
+                    RoutedEvent = Keyboard.KeyDownEvent
+                };
+                window.RaiseEvent(key);
+                Native.Check(key.Handled, "The modern shell did not handle F12.");
+                refresh(); header();
+            }
+            try {
+                foreach (var key in keys) Native.Cache(key, true);
+                LauncherAppearanceSettings.HiddenForceShow = false;
+                LauncherAppearanceSettings.HiddenRefresh();
+                refresh(); header();
+                Native.Check(link.Visibility == Visibility.Collapsed && favorites.Visibility == Visibility.Visible &&
+                    !HasRow("Java") && !FormMain.ShowMorePage(FormMain.PageSubType.OtherAgent) &&
+                    Part<Grid>(view, "PrimaryActions").Visibility == Visibility.Collapsed,
+                    "Modern visibility controls did not affect the selected pages and launch actions.");
+                F12();
+                Native.Check(link.Visibility == Visibility.Visible && HasRow("Java") &&
+                    FormMain.ShowMorePage(FormMain.PageSubType.OtherAgent) && Settings.Get<bool>("UiHiddenPageLink"),
+                    "F12 did not temporarily reveal hidden entries without overwriting preferences.");
+                F12();
+                Native.Check(link.Visibility == Visibility.Collapsed && !HasRow("Java"), "Second F12 did not restore visibility.");
+                Console.WriteLine("PASS visibility preferences and F12 round trip.");
+            } finally {
+                foreach (var pair in saved) Native.Cache(pair.Key, pair.Value);
+                LauncherAppearanceSettings.HiddenForceShow = previousForce;
+                LauncherAppearanceSettings.HiddenRefresh();
+                refresh(); header();
+            }
             int selected = (int)Native.Get(view, "_sidebarSelectedIndex")!;
             long start = GC.GetAllocatedBytesForCurrentThread();
             for (int i = 0; i < 300; i++) refresh();

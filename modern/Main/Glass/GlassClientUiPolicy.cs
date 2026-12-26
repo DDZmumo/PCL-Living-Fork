@@ -11,11 +11,6 @@ namespace PCL;
 /// <summary>Client-only presentation choices; source data and download implementations remain intact.</summary>
 internal static class GlassClientUiPolicy
 {
-    // Check the key first: GlassShellPreferred itself reads the non-hidden UiShellStyle setting.
-    // This changes the modern presentation's read policy without changing stored preferences.
-    internal static bool IgnoresHiddenSetting(string key)
-        => key?.StartsWith("UiHidden", StringComparison.Ordinal) == true && FormMain.GlassShellPreferred;
-
     internal static bool Excludes(DependencyObject source) => source switch
     {
         MenuItem item => ServerAction(Caption(item.Header)),

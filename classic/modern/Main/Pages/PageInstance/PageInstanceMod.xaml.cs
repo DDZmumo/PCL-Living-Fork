@@ -163,6 +163,9 @@ namespace PCL
             bool rebuild = _rowsReleased;
             _rowsReleased = false;
             Native.Loaded();
+            bool hideUpdates = Settings.Get<bool>("UiHiddenFunctionModUpdate");
+            BtnSelectUpdate.Visibility = hideUpdates ? Visibility.Collapsed : Visibility.Visible;
+            if (hideUpdates && Filter == FilterType.CanUpdate) Filter = FilterType.All;
             if (rebuild && ModItems.Count == 0 && LocalResourceLoaders.LocalResourceLoader.State == ModBase.LoadState.Finished)
                 LoadUIFromLoaderOutput();
             foreach (MyLocalModItem item in ModItems.Values) item.Controller.RefreshFavorite();

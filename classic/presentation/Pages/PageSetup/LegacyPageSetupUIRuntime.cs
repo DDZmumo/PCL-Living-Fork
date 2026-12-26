@@ -91,36 +91,10 @@ public sealed class LegacyPageSetupUIRuntime {
     public void HiddenRefresh() {
         if (Host.Shell(LegacySetupShellElement.TitlePanel) is null || !Host.Shell(LegacySetupShellElement.TitlePanel).IsLoaded) return;
         try {
-            if (!HiddenForceShow && Read("UiHiddenPageDownload") && Read("UiHiddenPageLink") && Read("UiHiddenPageSetup") && Read("UiHiddenPageOther") && Read("UiHiddenPageFavorites")) Host.Shell(LegacySetupShellElement.TitlePanel).Visibility = Visibility.Collapsed;
-            else {
-                Host.Shell(LegacySetupShellElement.TitlePanel).Visibility = Visibility.Visible;
-                Host.Shell(LegacySetupShellElement.TitleDownload).Visibility = Hidden(!HiddenForceShow && Read("UiHiddenPageDownload"));
-                Host.Shell(LegacySetupShellElement.TitleLink).Visibility = Hidden(!HiddenForceShow && Read("UiHiddenPageLink"));
-                Host.Shell(LegacySetupShellElement.TitleSetup).Visibility = Hidden(!HiddenForceShow && Read("UiHiddenPageSetup"));
-                Host.Shell(LegacySetupShellElement.TitleOther).Visibility = Hidden(!HiddenForceShow && Read("UiHiddenPageOther"));
-                Host.Shell(LegacySetupShellElement.TitleFavorites).Visibility = Hidden(!HiddenForceShow && Read("UiHiddenPageFavorites"));
-            }
+            // The header and both complete sidebars are resolved once by ApplyModpackVisibility below.
             Host.RefreshLaunchButtons();
             if (Host.CurrentUI() is not null) Host.CurrentUI()!.View.CardSwitch().Visibility = Hidden(!HiddenForceShow && Read("UiHiddenFunctionHidden"));
             if (Host.HasShell(LegacySetupShellPart.InstanceLeft)) Host.Shell(LegacySetupShellElement.ModifyInstance).Visibility = Hidden(!HiddenForceShow && Read("UiHiddenFunctionInstanceModify"));
-            if (Host.HasShell(LegacySetupShellPart.SetupLeft)) {
-                Host.Shell(LegacySetupShellElement.SetupLaunch).Visibility = Hidden(!HiddenForceShow && Read("UiHiddenSetupLaunch"));
-                Host.Shell(LegacySetupShellElement.SetupUI).Visibility = Hidden(!HiddenForceShow && Read("UiHiddenSetupUi"));
-                Host.Shell(LegacySetupShellElement.SetupLink).Visibility = Visibility.Collapsed;
-                Host.Shell(LegacySetupShellElement.SetupSystem).Visibility = Hidden(!HiddenForceShow && Read("UiHiddenSetupSystem"));
-                int available = 0;
-                if (!Read("UiHiddenSetupLaunch")) available = checked(available + 1);
-                if (!Read("UiHiddenSetupUi")) available = checked(available + 1);
-                if (!Read("UiHiddenSetupSystem")) available = checked(available + 1);
-                Host.Shell(LegacySetupShellElement.SetupNavigation).Visibility = Hidden(available < 2 && !HiddenForceShow);
-            }
-            // Logs, maps and LivingAgent remain available independently of the legacy optional items.
-            if (Host.HasShell(LegacySetupShellPart.OtherLeft)) {
-                Host.Shell(LegacySetupShellElement.OtherHelp).Visibility = Hidden(!HiddenForceShow && Read("UiHiddenOtherHelp"));
-                Host.Shell(LegacySetupShellElement.OtherAbout).Visibility = Hidden(!HiddenForceShow && Read("UiHiddenOtherAbout"));
-                Host.Shell(LegacySetupShellElement.OtherTest).Visibility = Hidden(!HiddenForceShow && Read("UiHiddenOtherTest"));
-                Host.Shell(LegacySetupShellElement.OtherNavigation).Visibility = Visibility.Visible;
-            }
             ((MyRadioButtonView)Host.Shell(LegacySetupShellElement.TitleOther)).Text = LauncherText.Get("更多");
             if (Host.IsPage(LegacySetupShellPage.InstanceSelect)) Host.RefreshEmptyDownload();
             if (Host.IsPage(LegacySetupShellPage.Launch)) Host.RefreshLaunchButtons();

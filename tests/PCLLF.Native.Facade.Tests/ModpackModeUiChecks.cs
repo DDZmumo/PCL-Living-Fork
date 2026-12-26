@@ -53,7 +53,7 @@ internal static partial class ModpackModeChecks {
             M(102, service.CanChangeMinecraft("26.2", "26.2") && !service.CanChangeMinecraft("26.2", "26.1"));
             M(104, service.DisplayTitle("LivingPCL") == "LivingPCL - 整合包模式" && service.DisplayTitle("Custom") == "Custom - 整合包模式");
             service.ApplyVisibility(); service.ApplyHeader(header);
-            M(107, Hidden(header.Download) && Hidden(header.Other) && Visible(header.Setup) && Visible(header.Panel));
+            M(107, Hidden(header.Download) && Hidden(header.Link) && Hidden(header.Other) && Visible(header.Setup) && Visible(header.Panel));
             M(108, Hidden(setup.UI) && Hidden(setup.Link) && Visible(setup.Launch) && Visible(setup.System));
             M(109, Visible(launch.Version)); M(110, Grid.GetColumnSpan(launch.More) == 1);
             M(111, Hidden(Part<UIElement>(overview,"BtnManageDelete")) && Hidden(Part<UIElement>(overview,"BtnDisplayStar")) && lead.Info == "");
