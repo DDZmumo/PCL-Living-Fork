@@ -60,6 +60,7 @@ namespace PCL
             InitializeComponent();
             ModTheme.BindEffectPolicy(this);
             ClassicFrost.SetBackdrop(PanForm, ImgBack);
+            BindClassicVisualProfile();
             PrepareGlassShell();
             BtnTitleSelect5.Logo = ModBase.Logo.IconButtonLikeLine;
             ConfigureThemeToggle(BtnTitleTheme);
@@ -233,7 +234,7 @@ namespace PCL
             try { Close(); }
             finally {
                 if (ImgBack is not null) ImgBack.Background = null;
-                try { GlassVideoWallpaper.Stop(); }
+                try { GlassVideoWallpaper.ReleaseWindow(); }
                 catch (Exception error) { Logger.Warn(error, "释放经典界面的动态壁纸失败"); }
                 if (ReferenceEquals(ModMain.FrmMain, this)) {
                     ModAnimation.AniGroups.Clear();
@@ -262,6 +263,7 @@ namespace PCL
         public void UpdateBackgroundAndTitleBar()
         {
             Controller.UpdateBackgroundAndTitleBar();
+            RefreshClassicVideoMaterial();
             glassShell?.RefreshWallpaper(true);
         }
         internal void UpdateTitleBar() => Controller.UpdateTitleBar();
@@ -391,7 +393,7 @@ namespace PCL
             UsesGlassShell = () => GlassShellActive,
             PlayClose = done => {
                 if (_farewell != null) return true;
-                if (Settings.Get<bool>("UiSkipWindowAnimations") || !PCLLF.Wpf.Motion.MotionPreferences.AllowsStartupAnimation ||
+                if (Settings.Get<bool>("UiSkipWindowAnimations") || !PCLLF.Wpf.Motion.MotionPreferences.AllowsAnimation ||
                     WindowState == WindowState.Minimized || !IsVisible) {
                     // Returning false would fall back to the legacy rotation and fade.
                     done();
@@ -423,7 +425,7 @@ namespace PCL
                 Hidden = () => _Hidden, WriteHidden = value => _Hidden = value,
                 ChangingPage = () => IsChangingPage, WriteChangingPage = value => IsChangingPage = value,
                 WriteSystemTimeChanged = value => IsSystemTimeChanged = value,
-                CurrentPage = () => PageCurrent, WriteCurrentPage = value => PageCurrent = value,
+                CurrentPage = () => PageCurrent, WriteCurrentPage = value => { PageCurrent = value; RefreshClassicSpectrum(); },
                 LastPage = () => PageLast, WriteLastPage = value => PageLast = value, PageStack = () => PageStack,
                 CurrentLeft = () => PageLeft, WriteLeft = value => PageLeft = (MyPageLeft)value,
                 CurrentRight = () => PageRight, WriteRight = value => PageRight = (MyPageRight)value,

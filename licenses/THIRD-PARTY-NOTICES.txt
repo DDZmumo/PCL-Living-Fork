@@ -789,6 +789,7 @@ PCLLF.WPF.Core/ModDependencies/ModDependencyCheckViewController.cs
 PCLCS/Minecraft/ModStarNetwork.cs
 PCLLF.WPF.Core/ModDependencies/ModStarMap.cs
 modern/Main/Controls/ModStarDialog.cs
+modern/Main/Controls/VisualProfilePicker.cs
 PCLLF.WPF.Core/ModDependencies/ModDependencyGraphContracts.cs
 PCLLF.WPF.Core/ModDependencies/ModDependencyGraphController.cs
 PCLLF.WPF.Core/ModDependencies/ModDependencyGraphRenderer.cs
@@ -808,6 +809,7 @@ PCLLF.WPF.Core/Settings/BackupStorageRegistryStore.cs
 PCLLF.WPF.Core/Toolbox/LegacyNativeMemoryOptimizer.cs
 PCLCS/Resources/ResourceFavorites.cs
 PCLCS/Settings/LauncherVisibility.cs
+PCLCS/Settings/VisualProfiles.cs
 PCLCS/Settings/LfRegistryStorage.cs
 PCLCS/Startup/LauncherSessionLease.cs
 PCLCS/Startup/LauncherWindowActivation.cs
@@ -818,6 +820,7 @@ PCLCS/Toolbox/SymbioLauncherSwitch.cs
 modern/Main/Controls/LauncherUpdateCardBackground.cs
 modern/Main/Controls/LocalResourceUi.cs
 classic/modern/Main/Controls/ModDependencyCheckView.cs
+classic/modern/Main/ClassicVisualProfile.cs
 modern/Main/Controls/ModDependencyGraphView.cs
 modern/Main/Controls/ModDependencyIcon.cs
 modern/Main/Controls/ModDependencyImpactView.cs

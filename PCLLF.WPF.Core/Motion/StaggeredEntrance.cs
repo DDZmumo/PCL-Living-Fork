@@ -37,11 +37,33 @@ public static class StaggeredEntrance {
     /// <summary>True while any entrance is still playing.</summary>
     public static bool IsPlaying => Active.Count > 0;
 
+    // Layout can still be pending on first entry. Never force a synchronous measure just to
+    // decide which rows to animate. Once placed, skip rows clipped by the owning scroll viewer.
+    public static bool ShouldAnimate(UIElement item, int index = 0) {
+        if (!MotionPreferences.AllowsAnimation || item.Visibility != Visibility.Visible) return false;
+        if (MotionPreferences.Profile == PCLCS.VisualProfile.Quality) return true;
+        if (!item.IsArrangeValid || item.RenderSize.Width <= 0 || item.RenderSize.Height <= 0)
+            return index < 16;
+        for (var parent = VisualTreeHelper.GetParent(item); parent is Visual; parent = VisualTreeHelper.GetParent(parent)) {
+            if (parent is not ScrollContentPresenter viewport || !viewport.IsArrangeValid) continue;
+            var bounds = PCLLF.Wpf.Glass.GlassBackdropSampling.ViewportBounds(item, viewport, new Rect(item.RenderSize));
+            if (!bounds.IntersectsWith(new Rect(viewport.RenderSize))) return false;
+        }
+        return true;
+    }
+
+    /// <summary>Columns lead the reveal. In a single-column view the rows take over.</summary>
+    public static void PlayGridItem(UIElement item, int row, int column, int columns) {
+        if (!ShouldAnimate(item)) return;
+        double delay = columns == 1 ? row * .026 : column * .055 + row * .014;
+        Start(item, Math.Min(.21, delay), null);
+    }
+
     public static void Play(IEnumerable<UIElement> items) {
         if (!MotionPreferences.AllowsAnimation) return;
         int index = 0;
         foreach (UIElement item in items) {
-            if (item.Visibility != Visibility.Visible) continue;
+            if (!ShouldAnimate(item, index)) continue;
             // Long lists only stagger the first screenful; later items enter with the last step.
             Start(item, Step.TotalSeconds * Math.Min(index, MaxSteps), null);
             index++;
@@ -53,7 +75,7 @@ public static class StaggeredEntrance {
         private readonly List<Entry> _rows = new();
 
         public void Append(UIElement item, int screenRows) {
-            if (!MotionPreferences.AllowsAnimation || item.Visibility != Visibility.Visible) return;
+            if (!ShouldAnimate(item)) return;
             // Use the actual frame clock, including its stall clamp. A late batch never has to
             // wait for earlier rows that have already appeared, and cannot overtake pending rows.
             double gap = Math.Min(.026, .30 / Math.Max(1, screenRows - 1));
@@ -128,8 +150,7 @@ public static class StaggeredEntrance {
         private readonly Transform _transform;
         private readonly Point _origin;
         private readonly Transform _motion;
-        private readonly ScaleTransform? _scale;
-        private readonly TranslateTransform _rise;
+        private readonly MatrixTransform _pose;
         private readonly double _distance, _duration;
         private readonly double _delay;
         private double _elapsed;
@@ -144,25 +165,18 @@ public static class StaggeredEntrance {
             _delay = delay;
             _duration = sequence is null ? Duration.TotalSeconds : .24;
             _distance = sequence is null ? Rise : 8;
-            _rise = new TranslateTransform(0, _distance);
+            double scale = sequence is null ? StartScale : 1;
+            _pose = new MatrixTransform(scale, 0, 0, scale, 0, _distance);
             _localOpacity = element.ReadLocalValue(UIElement.OpacityProperty);
             _targetOpacity = element.Opacity; // disabled or dimmed items keep their own resting opacity
             _transform = element.RenderTransform;
             _origin = element.RenderTransformOrigin;
-            // Text-heavy rows only translate. Scaling each row blurs glyphs and shifts the columns.
-            if (sequence is not null && _transform?.Value.IsIdentity != false) _motion = _rise;
-            else {
-                var group = new TransformGroup();
-                if (_transform?.Value.IsIdentity == false) group.Children.Add(_transform);
-                if (sequence is null) {
-                    _scale = new ScaleTransform(StartScale, StartScale);
-                    group.Children.Add(_scale);
-                    element.RenderTransformOrigin = new Point(.5, .5);
-                }
-                group.Children.Add(_rise);
-                _motion = group;
-            }
-            element.RenderTransform = _motion;
+            // Publish scale and rise together. A wallpaper reader now sees one complete
+            // transform instead of realigning its blur after each of three property writes.
+            _motion = _transform?.Value.IsIdentity == false
+                ? new TransformGroup { Children = { _transform, _pose } } : _pose;
+            if (sequence is null) element.SetCurrentValue(UIElement.RenderTransformOriginProperty, new Point(.5, .5));
+            element.SetCurrentValue(UIElement.RenderTransformProperty, _motion);
             element.Opacity = 0;
             if (element is FrameworkElement framework) framework.Unloaded += OnUnloaded;
         }
@@ -178,8 +192,8 @@ public static class StaggeredEntrance {
             double t = Math.Min((_elapsed - _delay) / _duration, 1);
             double eased = 1 - (1 - t) * (1 - t) * (1 - t);
             Element.Opacity = _targetOpacity * eased;
-            if (_scale is not null) _scale.ScaleX = _scale.ScaleY = StartScale + (1 - StartScale) * eased;
-            _rise.Y = _distance * (1 - eased);
+            double scale = Sequence is null ? StartScale + (1 - StartScale) * eased : 1;
+            _pose.Matrix = new Matrix(scale, 0, 0, scale, 0, _distance * (1 - eased));
             if (t < 1) return true;
             Restore();
             return false;
@@ -195,8 +209,8 @@ public static class StaggeredEntrance {
                 System.Windows.Data.BindingOperations.SetBinding(Element, UIElement.OpacityProperty, binding.ParentBindingBase);
             else Element.SetValue(UIElement.OpacityProperty, _localOpacity);
             if (!ReferenceEquals(Element.RenderTransform, _motion)) return;
-            Element.RenderTransform = _transform;
-            if (_scale is not null) Element.RenderTransformOrigin = _origin;
+            Element.SetCurrentValue(UIElement.RenderTransformProperty, _transform);
+            if (Sequence is null) Element.SetCurrentValue(UIElement.RenderTransformOriginProperty, _origin);
         }
     }
 }

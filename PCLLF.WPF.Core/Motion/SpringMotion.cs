@@ -14,6 +14,14 @@ namespace PCLLF.Wpf.Motion;
 /// mode (<see cref="Suppressed"/>), which turns motion off as Windows' "animation effects" switch would.
 /// </summary>
 public static class MotionPreferences {
+    public static PCLCS.VisualProfile Profile { get; private set; } = PCLCS.VisualProfiles.Default;
+    public static event EventHandler? ProfileChanged;
+    public static void SetProfile(PCLCS.VisualProfile value) {
+        bool changed = Profile != value;
+        Profile = value;
+        Suppressed = value == PCLCS.VisualProfile.Performance;
+        if (changed) ProfileChanged?.Invoke(null, EventArgs.Empty);
+    }
     /// <summary>Set by the launcher's performance mode: no motion while true.</summary>
     public static bool Suppressed {
         get => _suppressed;

@@ -9,6 +9,9 @@ using PCL;
 using System.Diagnostics;
 using NAudio.Wave;
 using PCLLF.Wpf.Glass;
+using ClassicMotion = classicWpf::PCLLF.Wpf.Motion.MotionPreferences;
+using PCLLF.Wpf.Motion;
+using VisualProfile = PCLCS.VisualProfile;
 
 namespace PCLLF.Native.Facade.Tests;
 
@@ -89,7 +92,6 @@ internal static class RenderingAudioChecks {
 
     internal static void Run(Grid root) {
         foreach (bool legacy in new[] { false, true }) {
-            // The classic project includes the component but its standard homepage does not mount it.
             FrameworkElement view = legacy ? new classic::PCL.GlassAudioVisualizer() : new GlassAudioVisualizer();
             object input = legacy ? classic::PCL.ModMusic.MusicSamples : ModMusic.MusicSamples;
             Check(root, view, input, legacy);
@@ -123,6 +125,10 @@ internal static class RenderingAudioChecks {
             return bytes;
         }
 
+        var original = legacy ? ClassicMotion.Profile : MotionPreferences.Profile;
+        void Select(VisualProfile profile) {
+            if (legacy) ClassicMotion.SetProfile(profile); else MotionPreferences.SetProfile(profile);
+        }
         view.HorizontalAlignment = HorizontalAlignment.Left;
         view.VerticalAlignment = VerticalAlignment.Top;
         view.Width = 800;
@@ -131,6 +137,7 @@ internal static class RenderingAudioChecks {
         root.UpdateLayout();
         VisualAssetChecks.Drain();
         try {
+            Select(VisualProfile.Balanced);
             Update(true);
             Native.Check(!view.IsHitTestVisible && (bool)Native.Get(view, "_hooked")!, "Visible audio component did not subscribe.");
             var sample = new float[30720];
@@ -147,18 +154,34 @@ internal static class RenderingAudioChecks {
             Tone(80);
             var start = TimeSpan.FromSeconds(1000);
             for (int i = 0; i < 144; i++) step(start + TimeSpan.FromSeconds(i / 144d));
-            Native.Check(stages["analyse"].Count == 1 && stages["snapshot"].Count is >= 59 and <= 61,
-                "Constant audio cursor was recomputed or 144 Hz pacing drifted.");
+            int balanced = stages["snapshot"].Count;
+            Native.Check(stages["analyse"].Count == 1 && balanced is >= 29 and <= 31,
+                "Balanced audio reanalysed unchanged samples or missed its 30 Hz limit.");
+            Select(VisualProfile.Performance);
+            Native.Check(!(bool)Native.Get(view, "_hooked")! && !(bool)Native.Property(tap.GetType(), "CaptureEnabled").GetValue(tap)!,
+                "Performance mode retained the spectrum clock or sample tap.");
+            Select(VisualProfile.Quality);
+            Native.Check((bool)Native.Get(view, "_hooked")!, "The spectrum did not restart in quality mode.");
+            Tone(80);
+            start += TimeSpan.FromSeconds(1);
+            for (int i = 0; i < 144; i++) step(start + TimeSpan.FromSeconds(i / 144d));
+            int quality = stages["snapshot"].Count - balanced;
+            int rate = PCLCS.VisualProfiles.SpectrumRate(VisualProfile.Quality,
+                RenderCapability.Tier == 0 || RenderOptions.ProcessRenderMode == System.Windows.Interop.RenderMode.SoftwareOnly ||
+                (legacy ? classicWpf::PCLLF.Wpf.Glass.UiEffects.IsCpu(view) : UiEffects.IsCpu(view)));
+            Native.Check(Math.Abs(quality - rate) <= 1, "Quality audio missed its refresh budget.");
+            Console.WriteLine($"PASS audio profiles classic={legacy} balanced={balanced} quality={quality} idle=0");
             double[] Targets() => (double[])Native.Get(view, "_targets")!;
             static int Peak(double[] x) => Array.IndexOf(x, x.Max());
             Native.Check(Targets().Length == 80 && Peak(Targets()) < 30 && Targets().Max() > .2, "Bass did not reach the low-frequency bands.");
             int analysis = stages["analyse"].Count;
             for (int i = 0; i < 40; ++i) {
                 Tone(200 + i * 195);
-                step(start + TimeSpan.FromSeconds(1 + i / 60d));
+                step(start + TimeSpan.FromSeconds(1 + i / (double)rate));
             }
             Native.Check(stages["analyse"].Count == analysis + 40 && Peak(Targets()) > 55, "Sweep missed an analysis frame or reversed direction.");
             Tone(0);
+            start += TimeSpan.FromSeconds(40d / rate);
             step(start + TimeSpan.FromSeconds(2));
             Native.Check(Targets().All(x => x == 0), "Stale frequency energy on silent replacement.");
             Tone(820);
@@ -227,6 +250,7 @@ internal static class RenderingAudioChecks {
         } finally {
             root.Children.Remove(view);
             VisualAssetChecks.Drain();
+            Select(original);
         }
     }
 

@@ -56,14 +56,21 @@ public static class GlassBackdropSampling
         GlassSurface.TryToAncestor(item, viewport, out var matrix)
             ? Rect.Transform(bounds, matrix) : item.TransformToVisual(viewport).TransformBounds(bounds);
 
-    public static Rect MapBounds(Visual item, Visual target, Rect bounds) {
+    public static Rect MapBounds(Visual item, Visual target, Rect bounds) =>
+        TryMap(item, target, out var map) ? Rect.Transform(bounds, map) : item.TransformToVisual(target).TransformBounds(bounds);
+
+    // Let a mask project all its regions through a single matrix, without allocating a
+    // GeneralTransform per surface. Unknown effects and 3D mappings stay on WPF's path.
+    public static bool TryMap(Visual item, Visual target, out Matrix map) {
         if (item.FindCommonVisualAncestor(target) is Visual common &&
             GlassSurface.TryToAncestor(item, common, out var from) &&
             GlassSurface.TryToAncestor(target, common, out var to) && to.HasInverse) {
             to.Invert();
-            return Rect.Transform(bounds, from * to);
+            map = from * to;
+            return true;
         }
-        return item.TransformToVisual(target).TransformBounds(bounds);
+        map = default;
+        return false;
     }
 
     public static Rect VisibleContentBounds(Visual content, FrameworkElement viewport) {

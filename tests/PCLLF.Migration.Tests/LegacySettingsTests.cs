@@ -13,6 +13,7 @@ internal static class LegacySettingsTests {
     internal static IEnumerable<(string Name, Action Run)> Cases() {
         yield return ("launcher language is shared, previews without switching and falls back safely", Language);
         yield return ("settings schema keeps all LF keys and old default types", Definitions);
+        yield return ("shared visual profiles migrate the old switch, clamp invalid values and reset across restarts", ProfileSettings);
         yield return ("visibility preferences are shared, persisted and refresh navigation", VisibilityPreferences);
         yield return ("hidden routes fall back in menu order and empty sections leave navigation", VisibilityRoutes);
         yield return ("settings DES retains independently computed LF wire-format vectors", DesWireFormat);
@@ -26,6 +27,47 @@ internal static class LegacySettingsTests {
         yield return ("settings Microsoft upgrade preserves explicit V2 logout and corrupt originals", LegacyMicrosoftUpgrade);
         yield return ("settings preferences respect explicit empty PCL values and rollback", PreferenceRollback);
     }
+    private static void ProfileSettings() {
+        int changes = 0;
+        var f = new Fixture(onChanged: new Dictionary<string, Action<object>> { [VisualProfiles.Key] = _ => changes++ });
+        var entry = f.Entries[VisualProfiles.Key];
+        int Reload() { entry.ValueCache.Clear(); return (int)f.Engine.Get(VisualProfiles.Key)!; }
+        Equal(false, ShellScopedSettings.IsScoped(VisualProfiles.Key));
+        Equal((int)VisualProfile.Balanced, entry.DefaultValue);
+        Equal(1, Reload());
+        Equal(0, f.Ini.Count);
+        f.Ini[("Setup", VisualProfiles.LegacyKey)] = "True";
+        Equal(2, Reload());
+        Equal(true, f.Engine.Get(VisualProfiles.LegacyKey));
+        Equal(false, f.Ini.ContainsKey(("Setup", VisualProfiles.Key)));
+        f.Engine.Set(VisualProfiles.Key, 0);
+        Equal(0, Reload());
+        Equal(false, f.Engine.Get(VisualProfiles.LegacyKey));
+        f.Engine.Set(VisualProfiles.LegacyKey, false);
+        Equal(0, Reload());
+        f.Engine.Set(VisualProfiles.LegacyKey, true);
+        Equal(2, Reload());
+        f.Engine.Reset(VisualProfiles.Key);
+        Equal(1, Reload());
+        Equal(3, changes);
+        foreach (string unsupported in new[] { "-1", "33", "invalid" }) {
+            f.Ini[("Setup", VisualProfiles.Key)] = unsupported;
+            Equal(1, Reload());
+        }
+        Equal(60, VisualProfiles.VideoRate(VisualProfile.Quality, true, false, false));
+        Equal(30, VisualProfiles.VideoRate(VisualProfile.Balanced, true, false, false));
+        foreach (var mode in new[] { VisualProfile.Quality, VisualProfile.Balanced }) {
+            Equal(12, VisualProfiles.VideoRate(mode, false, false, false));
+            Equal(15, VisualProfiles.VideoRate(mode, true, true, false));
+            Equal(20, VisualProfiles.VideoRate(mode, true, false, true));
+        }
+        Equal(0, VisualProfiles.VideoRate(VisualProfile.Performance, true, false, false));
+        Equal(0, VisualProfiles.SpectrumRate(VisualProfile.Performance, false));
+        Equal(30, VisualProfiles.SpectrumRate(VisualProfile.Balanced, false));
+        Equal(60, VisualProfiles.SpectrumRate(VisualProfile.Quality, false));
+        Equal(30, VisualProfiles.SpectrumRate(VisualProfile.Quality, true));
+    }
+
     private static void Language() {
         var fixture = new Fixture();
         var culture = CultureInfo.CurrentCulture;
@@ -61,7 +103,7 @@ internal static class LegacySettingsTests {
         // Notes use a version dismissal. Project favorites own their global JSON store;
         // the obsolete per-file favorite key is deliberately absent from active settings.
         // Base entries and the workbench's own copies of the personalisation settings.
-        Equal(267 + ShellScopedSettings.Keys.Count, fixture.Entries.Count);
+        Equal(268 + ShellScopedSettings.Keys.Count, fixture.Entries.Count);
         Equal(false, fixture.Entries["UiMusicRepeatOne"].DefaultValue);
         Equal(false, fixture.Entries["UiSkipWindowAnimations"].DefaultValue);
         Equal(false, ShellScopedSettings.IsScoped("UiSkipWindowAnimations"));

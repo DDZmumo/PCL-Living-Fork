@@ -91,10 +91,11 @@ internal static class RenderingProfile {
 
     internal static void Run(Window window, Grid root, BitmapSource picture) {
         string mode = Environment.GetEnvironmentVariable("PCLLF_PROFILE_MODE") ?? "C";
-        Native.Check(mode is "A" or "B" or "C" or "D", "Invalid profile mode.");
+        Native.Check(mode is "A" or "B" or "C" or "D" or "Q", "Invalid profile mode.");
         bool quick = Environment.GetEnvironmentVariable("PCLLF_PROFILE_SHORT") == "1";
         using var process = Process.GetCurrentProcess();
         using var counters = new Counters();
+        var previousProfile = MotionPreferences.Profile;
         bool suppressed = MotionPreferences.Suppressed;
         bool oldPerf = GlassPerformance.Enabled;
         using var view = new GlassLauncherView();
@@ -115,7 +116,11 @@ internal static class RenderingProfile {
         var cache = typeof(GlassMaterial).Assembly.GetType("PCLLF.Wpf.Glass.WallpaperBlurCache", true)!;
         long Builds() => (long)Native.Property(cache, "BuildCount").GetValue(null)!;
         try {
-            MotionPreferences.Suppressed = GlassPerformance.Enabled = mode == "D";
+            MotionPreferences.SetProfile(mode switch {
+                "Q" => PCLCS.VisualProfile.Quality, "D" => PCLCS.VisualProfile.Performance, _ => PCLCS.VisualProfile.Balanced
+            });
+            video?.SetWindowActivity(true, false, RenderCapability.Tier == 0 || mode == "B", MotionPreferences.Profile);
+            GlassPerformance.Enabled = mode == "D";
             view.SetPerformanceMode(mode == "D");
             UiEffects.SetBackend(window, mode switch { "C" => 1, "B" => 2, _ => 0 });
             view.SetState(GlassShellChecks.State(picture, reduceMotion: mode == "D", home: false, pageTitle: "Profile"));
@@ -202,6 +207,7 @@ internal static class RenderingProfile {
         } finally {
             root.Children.Clear();
             layout.Child = null;
+            MotionPreferences.SetProfile(previousProfile);
             MotionPreferences.Suppressed = suppressed;
             GlassPerformance.Enabled = oldPerf;
             UiEffects.SetBackend(window, 0);

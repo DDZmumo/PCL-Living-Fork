@@ -16,10 +16,69 @@ using ClassicWindow = classic::PCL.FormMain;
 using Shell = classic::PCL.ModMain;
 using Motion = classic::PCL.ModAnimation;
 using Frost = classicPresentation::PCLLF.Presentation.Controls.ClassicFrost;
+using ClassicMotion = classicWpf::PCLLF.Wpf.Motion.MotionPreferences;
+using ClassicVideo = classic::PCL.GlassVideoWallpaper;
+using PCLCS;
 
 namespace PCLLF.Native.Facade.Tests;
 
 internal static class ClassicMaterialChecks {
+    private static void CheckVideoProfile(ClassicWindow window, Panel host, Border slice, string path) {
+        var cache = classic::PCL.Settings.Entries[VisualProfiles.Key].ValueCache;
+        bool hadValue = cache.TryGetValue("", out var original);
+        var service = typeof(ClassicVideo);
+        var reader = Native.Field(service, "_synchronized");
+        void Switch(VisualProfile mode) {
+            cache[""] = (int)mode;
+            Native.Call(typeof(ClassicWindow), "ApplyClassicVisualProfile", window);
+            ClassicVideo.SetWindowActivity(true, false);
+            window.UpdateLayout();
+        }
+        try {
+            host.Background = ClassicVideo.Create(path, true);
+            Switch(VisualProfile.Balanced);
+            VisualAssetChecks.Pump(() => ClassicVideo.PairedFrost is { Width: > 0 } && slice.Background is ImageBrush &&
+                slice.Effect == null, "classic paired video frost", 10000);
+            var decoder = reader.GetValue(null)!;
+            var material = ((ImageBrush)slice.Background).ImageSource;
+            var drawing = (GeometryDrawing)((DrawingImage)material).Drawing;
+            var sample = (ImageBrush)drawing.Brush;
+            Native.Check(ReferenceEquals(sample.ImageSource, ClassicVideo.PairedFrost), "Classic card decoded a separate video.");
+            var brush = (ImageBrush)host.Background;
+            brush.Stretch = Stretch.None;
+            brush.TileMode = TileMode.Tile;
+            brush.ViewportUnits = BrushMappingMode.Absolute;
+            brush.Viewport = new Rect(0, 0, 420, 200);
+            window.UpdateLayout();
+            Native.Check(sample.Stretch == brush.Stretch && sample.TileMode == brush.TileMode && sample.Viewport == brush.Viewport &&
+                sample.ViewportUnits == brush.ViewportUnits, "Classic video material lost its tile layout.");
+            int changed = 0;
+            void Count(object? sender, EventArgs args) => ++changed;
+            ClassicVideo.PairedFrost!.Changed += Count;
+            try { VisualAssetChecks.Pump(() => changed > 3, "classic paired frame updates"); }
+            finally { ClassicVideo.PairedFrost!.Changed -= Count; }
+            Native.Check(ReferenceEquals(material, ((ImageBrush)slice.Background).ImageSource),
+                "Classic video rebuilt the drawing on each frame.");
+            Switch(VisualProfile.Quality);
+            Native.Check(ReferenceEquals(decoder, reader.GetValue(null)) && (int)Native.Get(decoder, "_windowRate")! ==
+                VisualProfiles.VideoRate(VisualProfile.Quality, true, false, RenderCapability.Tier == 0 ||
+                    RenderOptions.ProcessRenderMode == RenderMode.SoftwareOnly || ClassicEffects.IsCpu(window)), "Quality profile restarted playback or ignored its rate.");
+            Switch(VisualProfile.Performance);
+            Native.Check(reader.GetValue(null) == null && !slice.IsVisible && ClassicVideo.Source is BitmapSource { PixelWidth: > 0 },
+                "Classic performance mode retained the decoder or lost the wallpaper.");
+            Switch(VisualProfile.Balanced);
+            VisualAssetChecks.Pump(() => reader.GetValue(null) is { } resumed && !ReferenceEquals(decoder, resumed) &&
+                ClassicVideo.PairedFrost is { Width: > 0 } && slice.IsVisible && slice.Background is ImageBrush,
+                "classic video resumed with frost", 10000);
+            Console.WriteLine("PASS classic video: paired frost, tiles, live quality change, freeze, release and resume.");
+        } finally {
+            ClassicVideo.Stop();
+            host.Background = null;
+            if (hadValue) cache[""] = original!; else cache.TryRemove("", out _);
+            Native.Call(typeof(ClassicWindow), "ApplyClassicVisualProfile", window);
+        }
+    }
+
     internal static void Run(ClassicWindow window) {
         var previous = Shell.FrmMain;
         var queue = Shell.WaitingMyMsgBox;
@@ -66,6 +125,33 @@ internal static class ClassicMaterialChecks {
             VisualAssetChecks.Pump(() => slice.IsVisible && slice.Background is ImageBrush resumed &&
                 resumed.ImageSource == first, "reattach the original shared picture on a classic card");
             Console.WriteLine("PASS suspended classic card listeners and resume without another blur.");
+            if (RenderCapability.Tier > 0 && RenderOptions.ProcessRenderMode != RenderMode.SoftwareOnly &&
+                !ClassicEffects.IsCpu(host) && !SystemParameters.HighContrast) {
+                int standard = ((BitmapSource)first).PixelWidth;
+                ClassicMotion.SetProfile(VisualProfile.Quality);
+                VisualAssetChecks.Pump(() => slice.Background is ImageBrush { ImageSource: BitmapSource detail } &&
+                    detail.PixelWidth > standard, "classic higher-detail frost");
+                ClassicMotion.SetProfile(VisualProfile.Balanced);
+                VisualAssetChecks.Pump(() => slice.Background is ImageBrush balanced && balanced.ImageSource == first,
+                    "restore classic cached balanced sample");
+            }
+            ClassicMotion.SetProfile(VisualProfile.Performance);
+            Native.Check(!slice.IsVisible && material.TintOpacity == 1 && Native.Get(material, "_backdrop") == null &&
+                !(bool)Native.Get(material, "_attached")!, "Performance mode still watches the classic wallpaper.");
+            ClassicMotion.SetProfile(VisualProfile.Balanced);
+            window.UpdateLayout();
+            VisualAssetChecks.Pump(() => slice.IsVisible && slice.Background is ImageBrush shared &&
+                shared.ImageSource != null, "reattach classic blur on profile change");
+            Console.WriteLine("PASS live classic wallpaper detachment and restoration.");
+            if (Environment.GetEnvironmentVariable("PCLLF_CLASSIC_VIDEO_PROFILE") is { Length: > 0 } path) {
+                CheckVideoProfile(window, host, slice, path);
+                host.Effect = null;
+                host.Opacity = .75;
+                host.Background = brush;
+                window.UpdateLayout();
+                VisualAssetChecks.Pump(() => slice.Background is ImageBrush shared && shared.ImageSource != null, "restore classic test image");
+                first = ((ImageBrush)slice.Background).ImageSource;
+            }
             brush.TileMode = TileMode.FlipXY;
             window.UpdateLayout();
             VisualAssetChecks.Pump(() => slice.Background is VisualBrush live && live.Visual == host, "tiled fallback on ImgBack");
@@ -164,6 +250,26 @@ internal static class ClassicMaterialChecks {
                 Native.Check(panel.Visibility == Visibility.Collapsed, "Classic scrim survived the queue.");
             }
             Console.WriteLine("PASS PanMsg two-step confirmation, long crash report and input release, 16 dialogs.");
+            var appearance = new classic::PCL.PageSetupUI();
+            var profiles = appearance.PanMain.Children.OfType<classic::PCL.MyCard>().Single(card => card.Title == "视觉效果");
+            appearance.PanMain.Children.Remove(profiles);
+            var picker = LogicalTreeHelper.GetChildren(profiles).OfType<classic::PCL.VisualProfilePicker>().Single();
+            container.Child = new StackPanel { Margin = new Thickness(12), MaxWidth = 720, Children = { profiles } };
+            window.UpdateLayout();
+            VisualAssetChecks.Pump(() => picker.IsLoaded && picker.ActualWidth > 0, "classic loaded profile choices");
+            var choices = ((Panel)picker.Children[0]).Children.OfType<RadioButton>().ToArray();
+            foreach (var mode in new[] { VisualProfile.Quality, VisualProfile.Performance, VisualProfile.Balanced }) {
+                var button = choices[(int)mode];
+                button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                window.UpdateLayout();
+                Native.Check(button.IsChecked == true && ClassicMotion.Profile == mode &&
+                    classic::PCL.Settings.Get<int>(VisualProfiles.Key) == (int)mode, "Classic profile click did not update the running frontend.");
+                PCL.ModBase.IniClearCache("Setup");
+                PCL.Settings.Entries[VisualProfiles.Key].ValueCache.Clear();
+                Native.Check(PCL.Settings.Get<int>(VisualProfiles.Key) == (int)mode, "Modern cold read missed the classic setting.");
+            }
+            OriginalClassicFrontendChecks.PreviewVisibility(profiles, "profiles-classic-loaded");
+            Console.WriteLine("PASS classic profile clicks and a cold read from the modern shell.");
             container.Child = null;
         } finally {
             Shell.FrmMain = previous;

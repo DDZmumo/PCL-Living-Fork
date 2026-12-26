@@ -114,12 +114,19 @@ internal static partial class WallpaperBlurCache {
         return frame;
     }
 
+    // The higher resolution changes sampling density only. Radius, fit, DIP padding and
+    // the per-host pixel budget stay identical so switching profiles never moves the image.
+    internal static bool HighDetail(FrameworkElement host) =>
+        PCLLF.Wpf.Motion.MotionPreferences.Profile == PCLCS.VisualProfile.Quality &&
+        RenderCapability.Tier > 0 && RenderOptions.ProcessRenderMode != System.Windows.Interop.RenderMode.SoftwareOnly &&
+        !UiEffects.IsCpu(host) && !SystemParameters.HighContrast;
+
     private static bool TryBuildKey(FrameworkElement host, ImageSource source, Stretch stretch, double radius, out Key key) {
         Size size = host.RenderSize;
         if (!double.IsFinite(radius) || radius < 0 || !Positive(size.Width) || !Positive(size.Height)) { key = default; return false; }
         DpiScale dpi = VisualTreeHelper.GetDpi(host);
         if (!Positive(dpi.DpiScaleX) || !Positive(dpi.DpiScaleY)) { key = default; return false; }
-        key = new Key(source, SourceRevision(source), size, dpi.DpiScaleX, dpi.DpiScaleY, stretch, radius);
+        key = new Key(source, SourceRevision(source), size, dpi.DpiScaleX, dpi.DpiScaleY, stretch, radius, HighDetail(host));
         return true;
     }
 
@@ -139,7 +146,7 @@ internal static partial class WallpaperBlurCache {
                 return true;
             }
         }
-        var image = StaticPlane(bitmap, key.Size, stretch, radius);
+        var image = StaticPlane(bitmap, key.Size, stretch, radius, key.Detail);
         if (planes.Count == 2) planes.RemoveAt(0);
         planes.Add((key, new(image)));
         frame = new(image, 2 * radius);
@@ -148,7 +155,7 @@ internal static partial class WallpaperBlurCache {
 
     // Keep a single detached, mirrored wallpaper plane. WPF can cache its Gaussian
     // blur on the composition device. No window capture or UI-thread pixel readback.
-    private static DrawingImage StaticPlane(BitmapSource source, Size size, Stretch stretch, double radius) {
+    private static DrawingImage StaticPlane(BitmapSource source, Size size, Stretch stretch, double radius, bool detail) {
         double pad = 2 * radius;
         var bounds = new Rect(0, 0, size.Width + 2 * pad, size.Height + 2 * pad);
         var brush = new ImageBrush(source) {
@@ -162,7 +169,7 @@ internal static partial class WallpaperBlurCache {
         using (var dc = plane.RenderOpen()) dc.DrawRectangle(brush, null, bounds);
         var clip = new ContainerVisual { Clip = new RectangleGeometry(bounds) };
         clip.Children.Add(plane);
-        var cache = new BitmapCacheBrush(clip) { BitmapCache = new BitmapCache { RenderAtScale = .5 } };
+        var cache = new BitmapCacheBrush(clip) { BitmapCache = new BitmapCache { RenderAtScale = detail ? .75 : .5 } };
         return new DrawingImage(new GeometryDrawing(cache, null, new RectangleGeometry(bounds)));
     }
 
@@ -173,6 +180,7 @@ internal static partial class WallpaperBlurCache {
         double wantedWidth = Math.Ceiling(width * key.DpiX), wantedHeight = Math.Ceiling(height * key.DpiY);
         if (!Positive(wantedWidth) || !Positive(wantedHeight)) return null;
         double blurScale = key.Radius >= 30 ? 0.28 : key.Radius >= 18 ? 0.35 : key.Radius >= 10 ? 0.5 : 1;
+        if (key.Detail) blurScale = Math.Min(1, blurScale * 1.4);
         double minScale = Math.Min(1, 64 / Math.Min(wantedWidth, wantedHeight));
         double reduction = Math.Min(1, Math.Min(MaxDimension / wantedWidth, MaxDimension / wantedHeight));
         reduction = Math.Min(reduction, Math.Sqrt((double)MaxPixels / wantedWidth / wantedHeight));
@@ -458,9 +466,9 @@ internal static partial class WallpaperBlurCache {
         }
     }
     private sealed record Entry(Key Key, Frame Frame, long Pixels);
-    private readonly record struct Key(ImageSource Source, long Revision, Size Size, double DpiX, double DpiY, Stretch Stretch, double Radius) {
+    private readonly record struct Key(ImageSource Source, long Revision, Size Size, double DpiX, double DpiY, Stretch Stretch, double Radius, bool Detail) {
         internal bool Matches(Key other) => ReferenceEquals(Source, other.Source) && Revision == other.Revision &&
-            Size == other.Size && DpiX == other.DpiX && DpiY == other.DpiY && Stretch == other.Stretch && Radius == other.Radius;
+            Size == other.Size && DpiX == other.DpiX && DpiY == other.DpiY && Stretch == other.Stretch && Radius == other.Radius && Detail == other.Detail;
     }
     private sealed class SourceStamp {
         private long _revision;

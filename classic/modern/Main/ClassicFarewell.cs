@@ -37,7 +37,7 @@ internal sealed class ClassicFarewell
     /// <summary>Starts the closing motion if the classic window can animate.</summary>
     internal static ClassicFarewell? TryPlay(FormMain window, Action done)
     {
-        if (!PCLLF.Wpf.Motion.MotionPreferences.AllowsStartupAnimation || !window.IsLoaded || !window.IsVisible || window.WindowState == WindowState.Minimized) return null;
+        if (!PCLLF.Wpf.Motion.MotionPreferences.AllowsAnimation || !window.IsLoaded || !window.IsVisible || window.WindowState == WindowState.Minimized) return null;
         try { return new ClassicFarewell(window, done); }
         catch (Exception error) { Logger.Warn(error, "无法播放经典界面关闭动画"); return null; }
     }

@@ -1287,14 +1287,14 @@ public partial class GlassLauncherView : UserControl, IDisposable
         if (_splashActive || _splashRequested) return new[] { new GlassWindowRegion(new Rect(RenderSize), 0) };
 
         var surfaces = new List<GlassWindowRegion>(5) {
-            new GlassWindowRegion(NavigationSurface.TransformToAncestor(this).TransformBounds(
+            new GlassWindowRegion(GlassBackdropSampling.ViewportBounds(NavigationSurface, this,
                 ReferenceEquals(RailPresentation.Clip, _railReveal) ? _railReveal.Rect : new Rect(NavigationSurface.RenderSize)), NavigationSurface.CornerRadius.TopLeft),
-            new GlassWindowRegion(BodyFrame.TransformToAncestor(this).TransformBounds(new Rect(BodyFrame.RenderSize)), BodyFrame.CornerRadius.TopLeft),
-            new GlassWindowRegion(WindowControlsSurface.TransformToAncestor(this).TransformBounds(new Rect(WindowControlsSurface.RenderSize)), WindowControlsChrome.CornerRadius.TopLeft)
+            new GlassWindowRegion(GlassBackdropSampling.ViewportBounds(BodyFrame, this, new Rect(BodyFrame.RenderSize)), BodyFrame.CornerRadius.TopLeft),
+            new GlassWindowRegion(GlassBackdropSampling.ViewportBounds(WindowControlsSurface, this, new Rect(WindowControlsSurface.RenderSize)), WindowControlsChrome.CornerRadius.TopLeft)
         };
         // The account card under the rail is a surface of its own (AccountRegionIndex), anchored to the bottom left.
         if (AccountCardSurface.ActualWidth > 0 && AccountCardSurface.ActualHeight > 0)
-            surfaces.Add(new GlassWindowRegion(AccountCardSurface.TransformToAncestor(this).TransformBounds(
+            surfaces.Add(new GlassWindowRegion(GlassBackdropSampling.ViewportBounds(AccountCardSurface, this,
                 ReferenceEquals(AccountRevealHost.Clip, _accountReveal) ? _accountReveal.Rect : new Rect(AccountCardSurface.RenderSize)),
                 // The shell switch fades the layer through its own depth opacity; elsewhere the region fades with the card.
                 AccountCardSurface.CornerRadius.TopLeft, _depthActive ? 1 : AccountCardSurface.Opacity));
@@ -1305,7 +1305,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
         return surfaces;
 
         GlassWindowRegion MusicRegion(GlassMusicSurface surface) {
-            Rect bounds = surface.TransformToAncestor(this).TransformBounds(new Rect(surface.RenderSize));
+            Rect bounds = GlassBackdropSampling.ViewportBounds(surface, this, new Rect(surface.RenderSize));
             double scale = Math.Min(bounds.Width / surface.ActualWidth, bounds.Height / surface.ActualHeight);
             return new(bounds, surface.Chrome.CornerRadius.TopLeft * scale, surface.Opacity);
         }
@@ -2708,7 +2708,13 @@ public partial class GlassLauncherView : UserControl, IDisposable
         if (_lastRailAnimating == animating && _lastRegions.Count == regions.Count && _lastRegions.SequenceEqual(regions)) return;
         _lastRailAnimating = animating;
         _lastRegions = regions;
-        RegionsChanged?.Invoke(this, EventArgs.Empty);
+        RegionsChanged?.Invoke(this, new SurfaceChange(regions));
+    }
+
+    // Keep the native hit mask on the exact geometry just painted, including spring overshoot.
+    internal sealed class SurfaceChange(IReadOnlyList<GlassWindowRegion> regions) : EventArgs
+    {
+        internal IReadOnlyList<GlassWindowRegion> Regions { get; } = regions;
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
@@ -3085,25 +3091,23 @@ public partial class GlassLauncherView : UserControl, IDisposable
 
     private void UpdateSurfaceMask(IReadOnlyList<GlassWindowRegion> regions)
     {
-        GeneralTransform transform = TransformToVisual(_surfaceMaskHost);
-        UpdateClip(FrameClip, regions, transform);
-        Rect viewport = transform.TransformBounds(new Rect(RenderSize));
-        if (FrameMask.Viewbox != viewport) FrameMask.Viewbox = viewport;
-        if (FrameMask.Viewport != viewport) FrameMask.Viewport = viewport;
-    }
-
-    private static void UpdateClip(GeometryGroup clip, IReadOnlyList<GlassWindowRegion> regions, GeneralTransform transform)
-    {
+        var fallback = GlassBackdropSampling.TryMap(this, _surfaceMaskHost, out var matrix)
+            ? null : TransformToVisual(_surfaceMaskHost);
+        Rect Project(Rect bounds) => fallback == null ? Rect.Transform(bounds, matrix) : fallback.TransformBounds(bounds);
+        var shapes = FrameClip.Children;
         for (int index = 0; index < regions.Count; index++)
         {
             GlassWindowRegion region = regions[index];
-            Rect bounds = transform.TransformBounds(region.Bounds);
-            if (index >= clip.Children.Count) clip.Children.Add(new RectangleGeometry());
-            var rectangle = (RectangleGeometry)clip.Children[index];
+            Rect bounds = Project(region.Bounds);
+            if (index >= shapes.Count) shapes.Add(new RectangleGeometry());
+            var rectangle = (RectangleGeometry)shapes[index];
             if (rectangle.Rect != bounds) rectangle.Rect = bounds;
             if (rectangle.RadiusX != region.CornerRadius) rectangle.RadiusX = rectangle.RadiusY = region.CornerRadius;
         }
-        while (clip.Children.Count > regions.Count) clip.Children.RemoveAt(clip.Children.Count - 1);
+        while (shapes.Count > regions.Count) shapes.RemoveAt(shapes.Count - 1);
+        Rect viewport = Project(new Rect(RenderSize));
+        if (FrameMask.Viewbox != viewport) FrameMask.Viewbox = viewport;
+        if (FrameMask.Viewport != viewport) FrameMask.Viewport = viewport;
     }
 
     private void OnSurfaceGeometryChanged(object sender, SizeChangedEventArgs e) => SyncSurfaceRegions();

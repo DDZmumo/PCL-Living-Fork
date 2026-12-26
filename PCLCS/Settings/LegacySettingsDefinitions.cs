@@ -223,8 +223,9 @@ public static class LegacySettingsDefinitions {
         Add("UiMusicVisualizerStyle", 0);
         // "wallpaper" follows the wallpaper's main colour, "default" keeps the theme's text colour, "#RRGGBB" is chosen.
         Add("UiMusicVisualizerColor", "wallpaper");
-        // The workbench's performance mode: opaque surfaces, no motion, a still video wallpaper, no audio spectrum.
-        Add("UiPerformanceMode", false);
+        // Both shells read the same visual profile. The previous switch remains a compatibility alias.
+        Add(VisualProfiles.LegacyKey, false); // Compatibility alias for pre-profile callers.
+        Add(VisualProfiles.Key, (int)VisualProfiles.Default);
         Add("UiEffectsBackend", 0);
         Add("UiPreviewForceCpu", false);
         foreach (var options in new[] { LauncherVisibility.Main, LauncherVisibility.Setup, LauncherVisibility.More, LauncherVisibility.Features })

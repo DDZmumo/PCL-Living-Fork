@@ -63,7 +63,7 @@ internal static class WindowMotionChecks {
         try {
             foreach (var mode in new[] { "normal", "skip", "performance", "reduced", "stalled", "interrupt", "guide", "guide-motion" })
                 retired.Add(Modern(mode));
-            foreach (var mode in new[] { "normal", "pack", "slow", "stalled", "interrupt", "cancel" }) {
+            foreach (var mode in new[] { "normal", "pack", "pack-performance", "slow", "stalled", "interrupt", "cancel" }) {
                 var recording = new Recording("classic-" + mode);
                 classic::PCL.WindowMotion.Trace = recording.Add;
                 try {
@@ -260,9 +260,11 @@ internal static class WindowMotionChecks {
         var panel = (Grid)window.FindName("PanForm");
         int baseline = panel.Children.Count;
         var clock = Stopwatch.StartNew();
+        bool minimal = mode == "pack-performance";
+        if (minimal) classicWpf::PCLLF.Wpf.Motion.MotionPreferences.SetProfile(PCLCS.VisualProfile.Performance);
         var splash = new classic::PCL.ClassicStartupSplash(window, () => (true, mode != "slow" || clock.ElapsedMilliseconds > 3000, window.IsLoaded));
         var token = new WeakReference(splash);
-        if (mode == "pack") {
+        if (mode == "pack" || minimal) {
             window.PreparingPack = true;
             window.StartupInstaller = new classic::PCL.ModLoader.LoaderCombo<string>("整合包安装", [
                 new classic::PCL.ModLoader.LoaderTask<string, int>("读取整合包配置", _ => { }) { State = classic::PCL.ModBase.LoadState.Finished },
@@ -273,7 +275,7 @@ internal static class WindowMotionChecks {
         }
         window.Show();
         window.UpdateLayout();
-        if (mode == "pack") {
+        if (mode == "pack" || minimal) {
             VisualAssetChecks.Observe(Environment.GetEnvironmentVariable("PCLLF_PACK_LONG_WAIT") == "1" ? 15100 : 1100);
             var timeline = (FrameworkElement)Native.Get(splash, "_timeline")!;
             var logo = (Image)Native.Get(splash, "_logo")!;
@@ -305,6 +307,9 @@ internal static class WindowMotionChecks {
         VisualAssetChecks.Pump(() => recording.Count("start-finish") == 1, "classic handoff " + mode, 18000);
         Native.Check(panel.Children.Count == baseline && !((classic::PCL.WindowMotion)Native.Get(splash, "_deadline")!).Armed &&
             (mode is "stalled" or "interrupt" || recording.Count("start-handoff") == 1), "Classic splash retained a layer or missed a transition.");
+        if (minimal) Native.Check(recording.Count("bubbles") == 0 && recording.Count("water") == 0 &&
+            recording.Count("fireworks") == 0 && recording.Count("start-timeout") == 0,
+            "Performance mode continued drawing startup decoration or skipped the installer.");
         if (mode == "pack") Native.Check(recording.Count("bubbles") > 1 && recording.Count("start-timeout") == 0,
             "The pack splash closed without animating into the main window.");
         if (mode == "normal") {

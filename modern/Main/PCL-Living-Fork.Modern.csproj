@@ -32,6 +32,7 @@
 <Compile Include="Controls/Behaviors/Interfaces.cs" />
 <Compile Include="Controls/Behaviors/LazyLoadBehavior.cs" />
 <Compile Include="Controls/LocalResourceUi.cs" />
+<Compile Include="Controls/VisualProfilePicker.cs" />
 <Compile Include="Controls/ModDependencyGraphView.cs" />
 <Compile Include="Controls/ModStarDialog.cs" />
 <Compile Include="Controls/ModDependencyIcon.cs" />

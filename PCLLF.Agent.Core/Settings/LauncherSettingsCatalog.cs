@@ -247,7 +247,7 @@ public sealed class LauncherSettingsCatalog
         // --- Appearance / Glass Workbench (L1) ---
         new("UiLauncherColorMode", "外观", "深浅色模式", "启动器深色/浅色主题模式（全局共享）", LauncherSettingValueKind.Integer, LauncherSettingScope.Global, AgentApprovalTier.L1ScopedWrite,
             EnumChoices: new Dictionary<int, string> { [0] = "跟随系统/浅色", [1] = "浅色/默认", [2] = "深色" }),
-        new("UiPerformanceMode", "外观", "性能模式", "关闭模糊、动画、动态壁纸与音频频谱以降低占用", LauncherSettingValueKind.Boolean, LauncherSettingScope.Global, AgentApprovalTier.L1ScopedWrite),
+        new("UiVisualProfile", "外观", "视觉效果", "两套界面共用。0=极致视觉，1=均衡模式（默认），2=性能模式", LauncherSettingValueKind.Integer, LauncherSettingScope.Global, AgentApprovalTier.L1ScopedWrite, 0, 2),
         new("UiSkipWindowAnimations", "外观", "跳过窗口动画", "关闭窗口打开/切换动效", LauncherSettingValueKind.Boolean, LauncherSettingScope.Global, AgentApprovalTier.L1ScopedWrite),
         new("UiPanelOpacity", "外观", "卡片不透明度", "主面板/卡片透明度 (0-1000)", LauncherSettingValueKind.Integer, LauncherSettingScope.Global, AgentApprovalTier.L1ScopedWrite, 0, 1000),
         new("UiLauncherTransparent", "外观", "窗口透明度", "主窗口透明度 (0-1000)", LauncherSettingValueKind.Integer, LauncherSettingScope.Global, AgentApprovalTier.L1ScopedWrite, 0, 1000),

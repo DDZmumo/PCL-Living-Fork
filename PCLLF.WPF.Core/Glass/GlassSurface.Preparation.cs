@@ -23,6 +23,7 @@ public sealed partial class GlassSurface {
         return index == path.Count;
     }
     private ScrollContentPresenter? _scrollClip;
+    private bool _outsideViewport;
     private Visual? _sharedAncestor;
     private readonly List<TransformWatch> _transformWatches = new();
     private void ClearTransformWatches() {
@@ -31,6 +32,7 @@ public sealed partial class GlassSurface {
         _surfacePath.Clear();
         _hostPath.Clear();
         _scrollClip = null;
+        _outsideViewport = false;
         _sharedAncestor = null;
     }
 
@@ -49,10 +51,21 @@ public sealed partial class GlassSurface {
         while (a > 0 && b > 0 && ReferenceEquals(_surfacePath[a - 1], _hostPath[b - 1])) { --a; --b; }
         _sharedAncestor = a < _surfacePath.Count ? _surfacePath[a] as Visual : null;
         Action changed = RelativeTransformChanged;
-        for (int i = 0; i < a; ++i)
+        Action outer = _scrollClip == null ? changed : OuterTransformChanged;
+        for (int i = 0; i < a; ++i) {
+            if (ReferenceEquals(_surfacePath[i], _scrollClip)) changed = outer;
             if (_surfacePath[i] is UIElement element) _transformWatches.Add(new TransformWatch(element, changed));
+        }
         for (int i = 0; i < b; ++i)
-            if (_hostPath[i] is UIElement element) _transformWatches.Add(new TransformWatch(element, changed));
+            if (_hostPath[i] is UIElement element) _transformWatches.Add(new TransformWatch(element, outer));
+    }
+
+    // A page-level slide moves the clip and its children together. It cannot reveal
+    // a clipped card. Scroll, layout and transforms below the clip always test again.
+    private void OuterTransformChanged() {
+        if (_layoutSubscribed && _outsideViewport && _scrollClip is { IsArrangeValid: true } viewport &&
+            (viewport.ClipToBounds || VisualTreeHelper.GetClip(viewport) is RectangleGeometry)) return;
+        RelativeTransformChanged();
     }
 
     // A page transition changes the coordinates of every card, including hundreds
@@ -213,7 +226,7 @@ public sealed partial class GlassSurface {
                 }
             }
         }
-        private (FrameworkElement Host, ImageSource Source, Size Size, double Radius, Stretch Stretch, DpiScale Dpi)? _prepared;
+        private (FrameworkElement Host, ImageSource Source, Size Size, double Radius, Stretch Stretch, DpiScale Dpi, bool Detail)? _prepared;
 
         internal void PrepareWallpaper() {
             if (!_owner.IsLoaded || !_owner.PaintsWallpaper || !_owner.CanUseTransparency || _owner.WallpaperSource is not { } source) { ReleaseWallpaper(); return; }
@@ -234,7 +247,8 @@ public sealed partial class GlassSurface {
             if (host.RenderSize.Width <= 0 || host.RenderSize.Height <= 0) return;
             double radius = _owner.EffectiveBlurRadius;
             Stretch stretch = _owner.ImageStretch;
-            var key = (Host: host, Source: source, Size: host.RenderSize, Radius: radius, Stretch: stretch, Dpi: VisualTreeHelper.GetDpi(host));
+            var key = (Host: host, Source: source, Size: host.RenderSize, Radius: radius, Stretch: stretch,
+                Dpi: VisualTreeHelper.GetDpi(host), Detail: WallpaperBlurCache.HighDetail(host));
             if (_prepared is { } previous && previous.Equals(key) && (!usePlane || _staticPlane)) { CancelPreparation(); return; }
             if (usePlane) {
                 try {
@@ -282,6 +296,7 @@ public sealed partial class GlassSurface {
             var dpi = VisualTreeHelper.GetDpi(host);
             double radius = _owner.EffectiveBlurRadius;
             Stretch stretch = _owner.ImageStretch;
+            bool detail = WallpaperBlurCache.HighDetail(host);
             var version = ++_version;
             void Apply(WallpaperBlurCache.Frame frame) {
                 if (version != _version) return;
@@ -291,11 +306,11 @@ public sealed partial class GlassSurface {
                     !_owner.CanUseTransparency || !ReferenceEquals(source, _owner.WallpaperSource) ||
                     !ReferenceEquals(host, _owner.WallpaperCoordinateHost) || size != host.RenderSize ||
                     radius != _owner.EffectiveBlurRadius || stretch != _owner.ImageStretch ||
-                    !dpi.Equals(VisualTreeHelper.GetDpi(host))) return;
+                    !dpi.Equals(VisualTreeHelper.GetDpi(host)) || detail != WallpaperBlurCache.HighDetail(host)) return;
                 if (frame.Padding == 0 && radius > 0 && _prepared is { } last && ReferenceEquals(last.Source, source)
                     && _wallpaper.Frame is { Padding: > 0 }) return;
                 _wallpaper.Frame = frame;
-                _prepared = (host, source, size, radius, stretch, dpi);
+                _prepared = (host, source, size, radius, stretch, dpi, detail);
                 _wallpaper.InvalidateVisual();
             }
             if (_prepared is { } prior && ReferenceEquals(prior.Host, host) && ReferenceEquals(prior.Source, source) &&

@@ -14,6 +14,8 @@ using System.Windows.Media;
 using System.Windows.Media.Effects;
 using System.Windows.Threading;
 using PCLLF.Wpf.Glass;
+using PCLLF.Wpf.Motion;
+using PCLCS;
 
 namespace PCLLF.Presentation.Controls;
 
@@ -28,6 +30,39 @@ public sealed class ClassicFrost : Canvas
     private const double CardBlurRadius = 24, SidebarBlurRadius = 36;
     private const double CardTintOpacity = .80, SidebarTintOpacity = .72;
     private static readonly ConditionalWeakTable<Panel, Group> Samples = new();
+
+    // The decoder publishes two planes together. Lay its blurred plane out once using exactly the
+    // same placement as the clear brush, then let each card crop that drawing in host coordinates.
+    private static readonly ConditionalWeakTable<Panel, VideoSample> Videos = new();
+    private sealed class VideoSample(ImageSource clear, ImageSource blurred)
+    {
+        internal readonly ImageSource Clear = clear, Blurred = blurred;
+        private readonly ImageBrush _brush = new(blurred);
+        private readonly RectangleGeometry _bounds = new();
+        private DrawingImage? _sample;
+
+        internal ImageSource Frame(ImageBrush original, Size size)
+        {
+            if (_bounds.Rect.Size != size) _bounds.Rect = new Rect(size);
+            if (_brush.Stretch != original.Stretch) _brush.Stretch = original.Stretch;
+            if (_brush.AlignmentX != original.AlignmentX) _brush.AlignmentX = original.AlignmentX;
+            if (_brush.AlignmentY != original.AlignmentY) _brush.AlignmentY = original.AlignmentY;
+            if (_brush.TileMode != original.TileMode) _brush.TileMode = original.TileMode;
+            if (_brush.ViewportUnits != original.ViewportUnits) _brush.ViewportUnits = original.ViewportUnits;
+            if (_brush.Viewport != original.Viewport) _brush.Viewport = original.Viewport;
+            return _sample ??= new DrawingImage(new GeometryDrawing(_brush, null, _bounds));
+        }
+    }
+
+    public static void SetVideo(Panel host, ImageSource? clear, ImageSource? blurred)
+    {
+        if (Videos.TryGetValue(host, out var old)) {
+            if (ReferenceEquals(old.Clear, clear) && ReferenceEquals(old.Blurred, blurred)) return;
+            Videos.Remove(host);
+        } else if (clear == null || blurred == null) return;
+        if (clear != null && blurred != null) Videos.Add(host, new VideoSample(clear, blurred));
+        if (Samples.TryGetValue(host, out var group)) group.Refresh();
+    }
 
     // One subscription and one outstanding raster request per wallpaper, including
     // when a ScrollViewer reveals a whole page of cards during a single layout.
@@ -102,6 +137,10 @@ public sealed class ClassicFrost : Canvas
                 HasCurrentJob(host, CardBlurRadius);
                 HasCurrentJob(host, SidebarBlurRadius);
             }
+            Refresh();
+        }
+
+        public void Refresh() {
             foreach (var frost in new List<ClassicFrost>(this)) frost.Sync();
         }
 
@@ -151,6 +190,7 @@ public sealed class ClassicFrost : Canvas
     private Panel? _backdrop;
     private ScrollContentPresenter? _viewport;
     private bool _attached;
+    private Window? _profileOwner;
 
     internal static readonly DependencyProperty TintSourceProperty = DependencyProperty.Register(
         "TintSource", typeof(Brush), typeof(ClassicFrost), new PropertyMetadata(null, SyncPolicy));
@@ -180,9 +220,34 @@ public sealed class ClassicFrost : Canvas
         Children.Add(_slice);
         // A collapsed page can stay loaded. Do not leave its cards on LayoutUpdated
         // or keep their host's raster jobs alive until the whole window is closed.
-        Loaded += (_, _) => Attach(IsVisible);
-        Unloaded += (_, _) => Attach(false);
-        IsVisibleChanged += (_, _) => Attach(IsLoaded && IsVisible);
+        Loaded += (_, _) => {
+            _profileOwner = Window.GetWindow(this);
+            if (_profileOwner != null) _profileOwner.Closed += DetachProfile;
+            MotionPreferences.ProfileChanged += OnProfileChanged;
+            UpdateAttachment();
+        };
+        Unloaded += DetachProfile;
+        IsVisibleChanged += (_, _) => UpdateAttachment();
+    }
+
+    // Closing a presentation source can skip Unloaded. The static profile event must not
+    // keep the old window or material alive across a shell switch.
+    private void DetachProfile(object? sender, EventArgs args)
+    {
+        if (_profileOwner != null) _profileOwner.Closed -= DetachProfile;
+        _profileOwner = null;
+        MotionPreferences.ProfileChanged -= OnProfileChanged;
+        Attach(false);
+    }
+
+    private void UpdateAttachment() =>
+        Attach(IsLoaded && IsVisible && MotionPreferences.Profile != VisualProfile.Performance);
+
+    private void OnProfileChanged(object? sender, EventArgs args)
+    {
+        bool attached = _attached;
+        UpdateAttachment();
+        if (attached && _attached) Sync();
     }
 
     /// <summary>The surface's corner radius (the frost is clipped to it).</summary>
@@ -292,7 +357,21 @@ public sealed class ClassicFrost : Canvas
         catch (InvalidOperationException) { Hide(); return; } // not in the same window (yet)
         var brush = backdrop.Background as ImageBrush;
         var dpi = VisualTreeHelper.GetDpi(backdrop);
-        bool shared = GlassBackdropSampling.TryWallpaper(backdrop, _blur.Radius, build, out var image, out var padding, out bool pending);
+        ImageSource? image;
+        double padding = 0;
+        bool pending = false;
+        bool shared;
+        if (brush != null && Videos.TryGetValue(backdrop, out var video) &&
+            ReferenceEquals(video.Clear, brush.ImageSource) && video.Blurred.Width > 0 &&
+            backdrop.Children.Count == 0 && backdrop.Clip == null && backdrop.OpacityMask == null &&
+            brush.ViewboxUnits == BrushMappingMode.RelativeToBoundingBox && brush.Viewbox == new Rect(0, 0, 1, 1) &&
+            brush.Transform.Value.IsIdentity && brush.RelativeTransform.Value.IsIdentity &&
+            (!IsSidebar || MotionPreferences.Profile == VisualProfile.Balanced)) {
+            image = video.Frame(brush, backdrop.RenderSize);
+            shared = true;
+        } else {
+            shared = GlassBackdropSampling.TryWallpaper(backdrop, _blur.Radius, build, out image, out padding, out pending);
+        }
         bool resizing = pending && _shared?.ImageSource != null && brush != null && ReferenceEquals(_wallpaper, brush.ImageSource) &&
             _sampleKey.Stretch == brush.Stretch && _sampleKey.Radius == _blur.Radius &&
             (_sampleKey.Size != backdrop.RenderSize || !_sampleKey.Dpi.Equals(dpi)) &&

@@ -72,7 +72,7 @@ internal sealed class ClassicShellFade
         Stop();
         _window.IsHitTestVisible = false;
         WindowMotion.Mark(entering ? "enter-start" : "leave-start");
-        bool animate = ModAnimation.AniControlEnabled == 0 && PCLLF.Wpf.Motion.MotionPreferences.AllowsStartupAnimation && _window.IsLoaded && _window.IsVisible &&
+        bool animate = ModAnimation.AniControlEnabled == 0 && PCLLF.Wpf.Motion.MotionPreferences.AllowsAnimation && _window.IsLoaded && _window.IsVisible &&
             _window.WindowState != WindowState.Minimized;
         if (!animate)
         {

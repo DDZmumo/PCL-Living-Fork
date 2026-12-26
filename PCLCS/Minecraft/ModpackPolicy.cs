@@ -117,7 +117,7 @@ public sealed class ModpackPolicy {
         if (key is "UiShellStyle" or "UiLauncherTheme" or "UiLauncherColorMode" or "UiLauncherHue" or "UiLauncherSat" or "UiLauncherDelta" or "UiLauncherLight" ||
             key.StartsWith("UiGlassSidebar", StringComparison.Ordinal)) return PackFeature.Theme;
         if (key.StartsWith("UiLogo", StringComparison.Ordinal) || key.StartsWith("UiMusic", StringComparison.Ordinal) ||
-            key is "UiPanelOpacity" or "UiSkipWindowAnimations" or "UiLauncherTransparent" or "UiPreviewForceCpu" or "UiGlassPerformanceMode" ||
+            key is "UiPanelOpacity" or "UiSkipWindowAnimations" or "UiLauncherTransparent" or "UiPreviewForceCpu" or VisualProfiles.Key or VisualProfiles.LegacyKey or "UiGlassPerformanceMode" ||
             key.StartsWith("UiHidden", StringComparison.Ordinal))
             return PackFeature.Custom;
         if (key.StartsWith("Version", StringComparison.Ordinal)) key = key.Substring(7);

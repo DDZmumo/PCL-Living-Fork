@@ -169,7 +169,7 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         _windowRegion = GlassWindowRegionClip.Attach(_owner);
         GlassMaterial.SetIsEnabled(_root, true);
         // Before anything animates: the startup splash and the shell switch already follow it.
-        ApplyPerformanceMode(Settings.Get<bool>(PerformanceModeKey));
+        ApplyVisualProfile();
         _toasts = new GlassToastHost();
         _toasts.SizeChanged += OnToastObstacleSizeChanged;
         Panel.SetZIndex(_toasts, 20); _contentLayer.Children.Add(_toasts);
@@ -418,7 +418,7 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         try {
             _owner.Opacity = 1;
             bool previousPerformance = _performance;
-            ApplyPerformanceMode(Settings.Get<bool>(PerformanceModeKey));
+            ApplyVisualProfile();
             double opacityMultiplier = Math.Clamp(Settings.Get<int>("UiPanelOpacity") / 1000d, 0, 1);
             if (_lastOpacityMultiplier != opacityMultiplier) {
                 _lastOpacityMultiplier = opacityMultiplier;
@@ -983,7 +983,7 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         var wallpaperViewport = View.FindName("WallpaperViewport") as FrameworkElement;
         int fit = Settings.Get<int>("UiBackgroundSuit");
         int opacity = Settings.Get<int>("UiBackgroundOpacity");
-        int blur = Settings.Get<int>("UiBackgroundBlur");
+        int blur = _performance ? 0 : Settings.Get<int>("UiBackgroundBlur");
         double width = Math.Max(1, wallpaperViewport?.ActualWidth > 0 ? wallpaperViewport.ActualWidth : wallpaper?.ActualWidth > 0 ? wallpaper.ActualWidth : View.ActualWidth);
         double height = Math.Max(1, wallpaperViewport?.ActualHeight > 0 ? wallpaperViewport.ActualHeight : wallpaper?.ActualHeight > 0 ? wallpaper.ActualHeight : View.ActualHeight);
         ImageSource? source = null;
@@ -1117,7 +1117,7 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         GlassMaterial.SetWallpaperHost(_root, View.ActiveWallpaperHost);
     }
     private void OnRegionsChanged(object? sender, EventArgs args) {
-        RefreshRegions();
+        RefreshRegions((args as GlassLauncherView.SurfaceChange)?.Regions);
         if (!View.IsClosing) UpdateToastPlacement();
     }
 
@@ -1158,32 +1158,31 @@ internal sealed partial class GlassShellIntegration : IDisposable {
 
     // ---------- Performance mode ----------
 
-    internal const string PerformanceModeKey = "UiPerformanceMode";
-    private bool _performance, _performanceApplied;
+    private bool _performance;
+    private PCLCS.VisualProfile? _profile;
 
-    /// <summary>
-    /// Performance mode keeps startup motion but suppresses routine effects, video playback and the audio spectrum.
-    /// </summary>
-    private void ApplyPerformanceMode(bool enabled) {
-        if (_performanceApplied && _performance == enabled) return;
-        bool first = !_performanceApplied;
-        _performanceApplied = true;
-        _performance = enabled;
+    private void ApplyVisualProfile()
+    {
+        var profile = PCLCS.VisualProfiles.Normalize(Settings.Get<int>(PCLCS.VisualProfiles.Key));
+        if (_profile == profile) return;
+        bool first = _profile is null;
+        _profile = profile;
+        bool enabled = _performance = profile == PCLCS.VisualProfile.Performance;
         _nextWallpaperRefresh = 0;
         if (enabled && !first) PCLCS.PageMemoryScope.ScheduleTrim();
-        PCLLF.Wpf.Motion.MotionPreferences.Suppressed = enabled;
+        PCLLF.Wpf.Motion.MotionPreferences.SetProfile(profile);
         ModTheme.RefreshDecorations();
         GlassPerformance.Enabled = enabled;
         _modalEffects?.BackendChanged();
         View.SetPerformanceMode(enabled);
-        GlassVideoWallpaper.SetFrozen(enabled);
+        GlassVideoWallpaper.SetProfile(profile);
         _backdrop?.SetPresence(enabled ? 0 : _backdropPresence?.Value ?? _backdrop.Presence);
         UpdateBackdropState();
         RefreshSystemWallpaper();
         UpdateAmbientWallpaper();
         RefreshAudioVisualization();
         RefreshRegions();
-        if (!first || enabled) Logger.Info($"性能模式：{(enabled ? "已开启" : "已关闭")}");
+        if (!first || enabled) Logger.Info($"视觉效果：{profile}");
     }
 
     // The spectrum's colour: the wallpaper's (toned), the theme's text colour, or one the player chose.
@@ -1290,11 +1289,11 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         };
         System.Windows.Media.CompositionTarget.Rendering += onFrame;
     }
-    private void RefreshRegions() {
+    private void RefreshRegions(IReadOnlyList<GlassWindowRegion>? surfaces = null) {
         if (View.ActualWidth <= 0 || View.ActualHeight <= 0) return;
         // Both HWNDs reserve the motion envelope only during the spring. At rest the
         // blur HWND must also clear the empty strip so clicks can reach other apps.
-        var surfaces = View.GetSurfaceRegions();
+        surfaces ??= View.GetSurfaceRegions();
         _backdrop?.SetRegions(View.GetDesktopBackdropRegions(View.RenderSize, surfaces), reserveLeftInset: View.ReserveRailInset);
         if (View.IsClosing) return;
         var hitRegions = new List<GlassWindowRegion>(surfaces.Count + _resizeParts.Length);
@@ -1721,10 +1720,10 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         _owner.DpiChanged -= OnWindowDpiChanged;
         if (_workAreaCheck?.Status == DispatcherOperationStatus.Pending) _workAreaCheck.Abort();
         _workAreaCheck = null;
-        GlassVideoWallpaper.Stop();
-        GlassVideoWallpaper.SetFrozen(false);
-        // Performance mode belongs to this workbench window; the next one applies the setting again when it attaches.
-        if (_performance) { PCLLF.Wpf.Motion.MotionPreferences.Suppressed = false; GlassPerformance.Enabled = false; }
+        GlassVideoWallpaper.ReleaseWindow();
+        // Only the preference is shared. Drop the retired workbench's active rendering state.
+        PCLLF.Wpf.Motion.MotionPreferences.SetProfile(PCLCS.VisualProfiles.Default);
+        GlassPerformance.Enabled = false;
         if (_startupPreload) GlassStartupPreload.Cancel();
         _backdropPresence?.Dispose();
         View.Dispose();
