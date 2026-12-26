@@ -57,7 +57,12 @@ public sealed class ResourceDescriptionTranslation {
             JObject? response = request("https://mod.mcimirror.top/translate/"+source+"/"+Uri.EscapeDataString(id),token);
             token.ThrowIfCancellationRequested();
             if (response is null) return null;
-            if ((string?)response["project_id"] != id) throw new InvalidDataException("翻译服务返回了其他项目的数据。");
+            // MCIM uses a numeric modid for CurseForge and a case-sensitive project_id for Modrinth.
+            bool curseForge = platform == ResourcePlatforms.CurseForge;
+            JToken? returnedId = response[curseForge ? "modid" : "project_id"];
+            bool validType = returnedId?.Type == JTokenType.String || (curseForge && returnedId?.Type == JTokenType.Integer);
+            if (!validType || !string.Equals((string?)returnedId, id, StringComparison.Ordinal))
+                throw new InvalidDataException("翻译服务返回了其他项目的数据。");
             string? translated = response["translated"]?.Type == JTokenType.String ? (string?)response["translated"] : null;
             if (string.IsNullOrWhiteSpace(translated)) return null;
             string original = (string?)response["original"] ?? description;
