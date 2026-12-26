@@ -178,7 +178,7 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
                 // The same flat row selector as instance resource management: the thumb sits in a full-height hit band.
                 var check = new CheckBox { Style = style, Width = 28, MinHeight = GlassResourceProjectRow.RowHeight,
                     Margin = new Thickness(6, 0, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
-                AutomationProperties.SetName(check, "选择 " + Project.TranslatedName);
+                AutomationProperties.SetName(check, LauncherText.Get("选择 ") + Project.TranslatedName);
                 check.Click += (_, _) => change(check.IsChecked == true);
                 Children.Add(check);
                 _selection = check;

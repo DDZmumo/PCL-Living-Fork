@@ -14,7 +14,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
         <ScrollViewer x:Name="PanBack" Style="{DynamicResource GlassPresentationScrollViewer}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <StackPanel Margin="25,10">
                 <Grid x:Name="SearchHost" Margin="0,15">
-                    <TextBox x:Name="SearchBox" Style="{DynamicResource GlassPresentationTextBox}" ToolTip="点击右侧键位按钮后重新绑定，Esc 取消。模组归属依据本地语言资源识别。" />
+                    <TextBox x:Name="SearchBox" Style="{DynamicResource GlassPresentationTextBox}" ToolTip="{lang:Tr '点击右侧键位按钮后重新绑定，Esc 取消。模组归属依据本地语言资源识别。'}" />
                 </Grid>
                 <glass:GlassSurface x:Name="CardBindings" Padding="{DynamicResource GlassCardSettingsPadding}" CornerRadius="{DynamicResource GlassCardSettingsRadius}" Background="{DynamicResource GlassPresentationFill}" BorderBrush="{DynamicResource GlassPresentationEdge}" BorderThickness="0.7" BlurRadius="24" TintOpacity="1" HighlightOpacity="0" Margin="0,0,0,15" MinHeight="80">
                     <StackPanel>

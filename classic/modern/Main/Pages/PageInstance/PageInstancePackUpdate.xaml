@@ -29,9 +29,9 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
                     </WrapPanel>
                 </StackPanel>
             </local:MyCard>
-            <local:MyHint x:Name="HintState" Margin="0,0,0,15" Text="选择新版本后，可以预览文件变更并检查模组兼容性。"/>
+            <local:MyHint x:Name="HintState" Margin="0,0,0,15" Text="{lang:Tr '选择新版本后，可以预览文件变更并检查模组兼容性。'}"/>
             <local:MyCard Title="{lang:Tr '搜索版本'}" Margin="0,0,0,15">
-                <local:MySearchBox x:Name="TextSearchVersion" Margin="20,40,20,18" HintText="搜索版本名称或 Minecraft 版本" />
+                <local:MySearchBox x:Name="TextSearchVersion" Margin="20,40,20,18" HintText="{lang:Tr '搜索版本名称或 Minecraft 版本'}" />
             </local:MyCard>
             <local:MyCard Title="{lang:Tr '版本列表'}" Margin="0,0,0,15">
                 <StackPanel Margin="15,40,15,15">

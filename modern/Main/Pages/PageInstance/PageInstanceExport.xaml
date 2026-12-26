@@ -49,7 +49,7 @@
                                 <glass:GlassValidatedTextBox x:Name="TextExportVersion" Tag="VersionArgumentTitle" MaxLength="100" AutomationProperties.LabeledBy="{Binding ElementName=LabExportVersion}" Style="{DynamicResource GlassPresentationTextBox}" />
                             </StackPanel>
                         </Grid>
-                        <Border Margin="0,15,0,0" x:Name="HintOptiFine" Background="{DynamicResource GlassPresentationWarnFill}" BorderBrush="{DynamicResource GlassPresentationWarnEdge}" CornerRadius="8" BorderThickness="0.7" Padding="10,7"><TextBlock TextWrapping="Wrap" Text="受 Modrinth 整合包规范限制，导出的整合包中不会包含 OptiFine。" Foreground="{DynamicResource GlassPresentationWarnText}" /></Border>
+                        <Border Margin="0,15,0,0" x:Name="HintOptiFine" Background="{DynamicResource GlassPresentationWarnFill}" BorderBrush="{DynamicResource GlassPresentationWarnEdge}" CornerRadius="8" BorderThickness="0.7" Padding="10,7"><TextBlock TextWrapping="Wrap" Text="{lang:Tr '受 Modrinth 整合包规范限制，导出的整合包中不会包含 OptiFine。'}" Foreground="{DynamicResource GlassPresentationWarnText}" /></Border>
                         <glass:GlassSurface BlurRadius="24" Margin="0,15,0,0" x:Name="HintJava" Background="{DynamicResource GlassPresentationWarnFill}" BorderBrush="{DynamicResource GlassPresentationWarnEdge}" CornerRadius="8" BorderThickness="0.7" Padding="10,7"><TextBlock TextWrapping="Wrap" Text="" Foreground="{DynamicResource GlassPresentationWarnText}" /></glass:GlassSurface>
                     </StackPanel>
                 </local:GlassStepCard>
@@ -381,15 +381,15 @@
                             <StackPanel>
                                 <StackPanel x:Name="PanAdvancedStandard" Margin="0,8,0,0">
                                     <CheckBox Margin="0,5" Style="{DynamicResource GlassPresentationCheckBox}"  x:Name="CheckAdvancedVersionIsolation" IsChecked="True"
-                                                      ToolTip="导入后，该版本的 Mod、存档等使用独立目录。取消勾选后使用共享游戏目录，不改变全局默认隔离设置。">
+                                                      ToolTip="{lang:Tr '导入后，该版本的 Mod、存档等使用独立目录。取消勾选后使用共享游戏目录，不改变全局默认隔离设置。'}">
                                         <TextBlock Text="{lang:Tr '开启该版本的版本隔离'}" Foreground="{DynamicResource GlassPresentationText}" TextWrapping="Wrap"/>
                                     </CheckBox>
-                                    <Border Margin="0,2,0,8" Visibility="{Binding IsChecked, ElementName=CheckAdvancedInclude, Converter={StaticResource BooleanToVisibilityConverter}}" Background="{DynamicResource GlassPresentationWarnFill}" BorderBrush="{DynamicResource GlassPresentationWarnEdge}" CornerRadius="8" BorderThickness="0.7" Padding="10,7"><TextBlock TextWrapping="Wrap" Text="建议仅在无法稳定连接 CurseForge 或 Modrinth 时才打包资源文件。&#xa;请不要公开发布含资源文件的整合包，这会违反部分 Mod 的使用协议！" Foreground="{DynamicResource GlassPresentationWarnText}" /></Border>
+                                    <Border Margin="0,2,0,8" Visibility="{Binding IsChecked, ElementName=CheckAdvancedInclude, Converter={StaticResource BooleanToVisibilityConverter}}" Background="{DynamicResource GlassPresentationWarnFill}" BorderBrush="{DynamicResource GlassPresentationWarnEdge}" CornerRadius="8" BorderThickness="0.7" Padding="10,7"><TextBlock TextWrapping="Wrap" Text="{lang:Tr '建议仅在无法稳定连接 CurseForge 或 Modrinth 时才打包资源文件。&#xa;请不要公开发布含资源文件的整合包，这会违反部分 Mod 的使用协议！'}" Foreground="{DynamicResource GlassPresentationWarnText}" /></Border>
                                     <CheckBox Margin="0,5" Style="{DynamicResource GlassPresentationCheckBox}"  x:Name="CheckAdvancedInclude"
-                                                      ToolTip="将 Mod、资源包、光影包的文件直接放入整合包中，这样在导入时就无需联网下载它们。&#xa;建议仅在无法稳定连接 CurseForge 或 Modrinth 时才考虑勾选。">
+                                                      ToolTip="{lang:Tr '将 Mod、资源包、光影包的文件直接放入整合包中，这样在导入时就无需联网下载它们。&#xa;建议仅在无法稳定连接 CurseForge 或 Modrinth 时才考虑勾选。'}">
                                         <TextBlock Text="{lang:Tr '打包资源文件，以避免在导入时下载'}" Foreground="{DynamicResource GlassPresentationText}" TextWrapping="Wrap"/>
                                     </CheckBox>
-                                    <Border Margin="0,12,0,2" x:Name="HintExportConfiguration" Background="{DynamicResource GlassPresentationField}" BorderBrush="{DynamicResource GlassPresentationEdge}" CornerRadius="8" BorderThickness="0.7" Padding="10,7"><TextBlock TextWrapping="Wrap" Text="保存配置会一并保存随包启动器选项、整合包限制和文件列表。下次可读取配置继续编辑，也可以在文件中指定导出路径。" Foreground="{DynamicResource GlassPresentationText}" /></Border>
+                                    <Border Margin="0,12,0,2" x:Name="HintExportConfiguration" Background="{DynamicResource GlassPresentationField}" BorderBrush="{DynamicResource GlassPresentationEdge}" CornerRadius="8" BorderThickness="0.7" Padding="10,7"><TextBlock TextWrapping="Wrap" Text="{lang:Tr '保存配置会一并保存随包启动器选项、整合包限制和文件列表。下次可读取配置继续编辑，也可以在文件中指定导出路径。'}" Foreground="{DynamicResource GlassPresentationText}" /></Border>
                                     <WrapPanel Margin="0,12,0,0">
                                         <Button Style="{DynamicResource GlassCommand}" x:Name="BtnAdvancedImport" Content="{lang:Tr '读取配置'}" Margin="0,0,8,6" />
                                         <Button Style="{DynamicResource GlassCommand}" x:Name="BtnAdvancedExport" Content="{lang:Tr '保存配置'}" Margin="0,0,8,6" />
@@ -398,7 +398,7 @@
                                     </WrapPanel>
                                 </StackPanel>
                                 <StackPanel x:Name="PanMmcPortability" Margin="0,12,0,16" Visibility="Collapsed">
-                                    <glass:GlassSurface x:Name="MmcJavaNotice" BlurRadius="24" Margin="0,0,0,10" Background="{DynamicResource GlassPresentationField}" BorderBrush="{DynamicResource GlassPresentationEdge}" CornerRadius="8" BorderThickness="0.7" Padding="10,7"><TextBlock TextWrapping="Wrap" Text="本机 Java 路径和自动内存不能直接用于其他电脑。需要转换时，请明确选择下面的处理方式；组件声明的 Java 版本要求会随包保留。" Foreground="{DynamicResource GlassPresentationText}" /></glass:GlassSurface>
+                                    <glass:GlassSurface x:Name="MmcJavaNotice" BlurRadius="24" Margin="0,0,0,10" Background="{DynamicResource GlassPresentationField}" BorderBrush="{DynamicResource GlassPresentationEdge}" CornerRadius="8" BorderThickness="0.7" Padding="10,7"><TextBlock TextWrapping="Wrap" Text="{lang:Tr '本机 Java 路径和自动内存不能直接用于其他电脑。需要转换时，请明确选择下面的处理方式；组件声明的 Java 版本要求会随包保留。'}" Foreground="{DynamicResource GlassPresentationText}" /></glass:GlassSurface>
                                     <CheckBox Style="{DynamicResource GlassPresentationCheckBox}" x:Name="CheckMmcPortableJava" Content="{lang:Tr '移除本机 Java 选择，保留整合包的 Java 要求'}" />
                                     <CheckBox Style="{DynamicResource GlassPresentationCheckBox}" x:Name="CheckMmcFixedMemory" Content="{lang:Tr '将自动内存改为下方固定值（MiB）'}" />
                                     <StackPanel Orientation="Horizontal" Margin="24,6,0,10" IsEnabled="{Binding IsChecked, ElementName=CheckMmcFixedMemory}">
@@ -408,7 +408,7 @@
                                         <glass:GlassValidatedTextBox Style="{DynamicResource GlassPresentationTextBox}" x:Name="TextMmcMaximumMemory" Text="4096" Width="90" Margin="8,0,0,0" />
                                     </StackPanel>
                                     <CheckBox Style="{DynamicResource GlassPresentationCheckBox}" x:Name="CheckMmcExcludeInactive" Content="{lang:Tr '不导出未启用的另一游戏目录'}" />
-                                    <glass:GlassSurface x:Name="MmcInactiveNotice" BlurRadius="24" Margin="0,8,0,0" Background="{DynamicResource GlassPresentationWarnFill}" BorderBrush="{DynamicResource GlassPresentationWarnEdge}" CornerRadius="8" BorderThickness="0.7" Padding="10,7"><TextBlock TextWrapping="Wrap" Text="如果另一游戏目录中有文件，需要明确选择排除后才能导出。模组自己的配置可能含个人信息，请在分享前核对。" Foreground="{DynamicResource GlassPresentationWarnText}" /></glass:GlassSurface>
+                                    <glass:GlassSurface x:Name="MmcInactiveNotice" BlurRadius="24" Margin="0,8,0,0" Background="{DynamicResource GlassPresentationWarnFill}" BorderBrush="{DynamicResource GlassPresentationWarnEdge}" CornerRadius="8" BorderThickness="0.7" Padding="10,7"><TextBlock TextWrapping="Wrap" Text="{lang:Tr '如果另一游戏目录中有文件，需要明确选择排除后才能导出。模组自己的配置可能含个人信息，请在分享前核对。'}" Foreground="{DynamicResource GlassPresentationWarnText}" /></glass:GlassSurface>
                                 </StackPanel>
                             </StackPanel>
                         </Expander>

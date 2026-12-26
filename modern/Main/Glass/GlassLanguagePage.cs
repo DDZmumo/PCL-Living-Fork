@@ -37,11 +37,11 @@ internal sealed class GlassLanguagePage : GlassWorkspacePage
         }.Built();
         content.Children.Add(preview);
 
-        LauncherLanguage.Bind(picker, choice.Description, code => {
+        group.Children.Add(LauncherLanguage.Bind(picker, choice.Description, code => {
             welcome.Text = LauncherText.Get(LauncherLanguage.Welcome, code);
             instruction.Text = LauncherText.Get(LauncherLanguage.Instruction, code);
             locale.Text = code;
             AutomationProperties.SetName(preview, welcome.Text);
-        });
+        }));
     }
 }

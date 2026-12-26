@@ -67,7 +67,6 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
     {
         _kind = capes ? SkinTextureKind.Cape : SkinTextureKind.Skin;
         _source = source;
-        string noun = capes ? "披风" : "皮肤";
 
         // ---------- Preview ----------
         var (previewCard, preview) = ClassicAccountsPage.Card(capes ? LauncherText.Get("披风预览") : LauncherText.Get("皮肤预览"));
@@ -86,7 +85,7 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
         details.Children.Add(_meta);
         _classic.Check += (_, _) => { if (!_syncing && SelectedEntry is { } entry) SetModel(entry, SkinModel.Classic); };
         _slim.Check += (_, _) => { if (!_syncing && SelectedEntry is { } entry) SetModel(entry, SkinModel.Slim); };
-        _modelRow = ClassicAccountsPage.FormRow("模型", new StackPanel { Orientation = Orientation.Horizontal, Children = { _classic, _slim } });
+        _modelRow = ClassicAccountsPage.FormRow(LauncherText.Get("模型"), new StackPanel { Orientation = Orientation.Horizontal, Children = { _classic, _slim } });
         _modelRow.ColumnDefinitions[0].Width = new GridLength(80);
         details.Children.Add(_modelRow);
         AutomationProperties.SetName(_role, LauncherText.Get("离线角色"));
@@ -95,10 +94,10 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
             _offlinePlayer = player;
             RefreshAccount();
         };
-        _roleRow = ClassicAccountsPage.FormRow("离线角色", _role);
+        _roleRow = ClassicAccountsPage.FormRow(LauncherText.Get("离线角色"), _role);
         _roleRow.ColumnDefinitions[0].Width = new GridLength(80);
         details.Children.Add(_roleRow);
-        _targetRow = ClassicAccountsPage.FormRow("应用到", _target);
+        _targetRow = ClassicAccountsPage.FormRow(LauncherText.Get("应用到"), _target);
         _targetRow.ColumnDefinitions[0].Width = new GridLength(80);
         details.Children.Add(_targetRow);
         _apply = ClassicAccountsPage.Button(LauncherText.Get("应用到账号"), () => _ = ApplyAsync(), primary: true);
@@ -111,11 +110,11 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
 
         // ---------- Library ----------
         StackPanel library;
-        (_gridCard, library) = ClassicAccountsPage.Card(noun + "库", list: true);
+        (_gridCard, library) = ClassicAccountsPage.Card(capes ? LauncherText.Get("披风库") : LauncherText.Get("皮肤库"), list: true);
         // A batch can add thousands of pixels in one pass. Let the scroll host size it immediately.
         _gridCard.UseAnimation = false;
         var tools = new WrapPanel { Margin = new Thickness(13, 0, 0, 8) };
-        tools.Children.Add(ClassicAccountsPage.Button("导入" + noun, Import, primary: true));
+        tools.Children.Add(ClassicAccountsPage.Button(capes ? LauncherText.Get("导入披风") : LauncherText.Get("导入皮肤"), Import, primary: true));
         if (!capes) tools.Children.Add(ClassicAccountsPage.Button(LauncherText.Get("导入当前账号的皮肤"), ImportCurrent));
         tools.Children.Add(ClassicAccountsPage.Button(LauncherText.Get("打开文件夹"), () => ModBase.OpenExplorer(_library.DirectoryFor(_kind))));
         tools.Children.Add(ClassicAccountsPage.Button(LauncherText.Get("刷新"), () => Reload(refreshMicrosoftCapes: true)));
@@ -127,8 +126,8 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
         _gridCard.Drop += (_, args) => { if (args.Data.GetData(DataFormats.FileDrop) is string[] files) _ = ImportFilesAsync(files); };
 
         var hint = new MyHint { Theme = MyHint.Themes.Blue, Margin = new Thickness(0, 0, 0, 15), Text = capes
-            ? "导入 64×32（或其整数倍）的 PNG 披风。正版账号只能使用账号自己拥有的披风；离线角色的披风在启动游戏后生效。"
-            : "导入 64×64 或 64×32 的 PNG 皮肤，也可以把文件拖到上面的卡片里。离线角色的皮肤在启动游戏后生效。" };
+            ? LauncherText.Get("导入 64×32（或其整数倍）的 PNG 披风。正版账号只能使用账号自己拥有的披风；离线角色的披风在启动游戏后生效。")
+            : LauncherText.Get("导入 64×64 或 64×32 的 PNG 皮肤，也可以把文件拖到上面的卡片里。离线角色的皮肤在启动游戏后生效。") };
         Cards = [previewCard, _gridCard, hint];
     }
 
@@ -195,14 +194,14 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
 
     private void BuildTiles(CancellationToken token)
     {
-        string noun = _kind == SkinTextureKind.Skin ? "皮肤" : "披风";
-        _gridCard.Title = _entries.Length == 0 ? noun + "库" : $"{noun}库 ({_entries.Length})";
+        string title = _kind == SkinTextureKind.Skin ? LauncherText.Get("皮肤库") : LauncherText.Get("披风库");
+        _gridCard.Title = _entries.Length == 0 ? title : $"{title} ({_entries.Length})";
         _grid.Children.Clear();
         _empty.Children.Clear();
         _empty.Visibility = _entries.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (_entries.Length == 0)
         {
-            _empty.Children.Add(new TextBlock { Text = _kind == SkinTextureKind.Skin ? "皮肤库是空的。导入 PNG 皮肤后会显示在这里。" : "还没有披风。导入 PNG 披风后会显示在这里。",
+            _empty.Children.Add(new TextBlock { Text = _kind == SkinTextureKind.Skin ? LauncherText.Get("皮肤库是空的。导入 PNG 皮肤后会显示在这里。") : LauncherText.Get("还没有披风。导入 PNG 披风后会显示在这里。"),
                 Opacity = .6, TextWrapping = TextWrapping.Wrap });
             if (_kind == SkinTextureKind.Cape && _account.Target?.Provider == AccountProvider.Offline)
                 _grid.Children.Add(NoCapeTile(_account.OfflineAppearance.CapeId is null, () => ApplyOfflineCape(null)));
@@ -220,8 +219,8 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
         bool selected = skin ? _selectedSkin == entry.Id : _selectedCape == entry.Id;
         var picture = new Image { Width = skin ? 62 : 60, Height = skin ? 120 : 96, Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Center };
         RenderOptions.SetBitmapScalingMode(picture, skin ? BitmapScalingMode.HighQuality : BitmapScalingMode.NearestNeighbor);
-        string detail = skin ? (entry.Model == SkinModel.Slim ? "纤细" : "经典") + " · " + entry.Width + "×" + entry.Height : entry.Width + "×" + entry.Height;
-        Border tile = Tile(picture, entry.Name, inUse ? "使用中 · " + detail : detail, selected, () => Select(entry));
+        string detail = skin ? (entry.Model == SkinModel.Slim ? LauncherText.Get("纤细") : LauncherText.Get("经典")) + " · " + entry.Width + "×" + entry.Height : entry.Width + "×" + entry.Height;
+        Border tile = Tile(picture, entry.Name, inUse ? LauncherText.Format("使用中 · {0}", detail) : detail, selected, () => Select(entry));
         var menu = new ContextMenu();
         menu.Items.Add(MenuItem(LauncherText.Get("重命名"), ModBase.Logo.IconButtonEdit, () => Rename(entry)));
         if (skin) menu.Items.Add(MenuItem(entry.Model == SkinModel.Slim ? LauncherText.Get("改为经典模型") : LauncherText.Get("改为纤细模型"), ModBase.Logo.IconButtonUser,
@@ -271,7 +270,7 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } };
         slot.SetResourceReference(Border.BorderBrushProperty, "ColorBrushGray5");
         ((Path)slot.Child).SetResourceReference(Shape.FillProperty, "ColorBrush1");
-        return Tile(slot, "不显示披风", active ? "使用中" : "隐藏披风", active && (MicrosoftCapes || _selectedCape is null), choose);
+        return Tile(slot, LauncherText.Get("不显示披风"), active ? LauncherText.Get("使用中") : LauncherText.Get("隐藏披风"), active && (MicrosoftCapes || _selectedCape is null), choose);
     }
 
     private async Task LoadMicrosoftCapes(CancellationToken token, bool refresh)
@@ -292,7 +291,7 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
         catch (OperationCanceledException) { }
         catch (Exception error)
         {
-            if (!token.IsCancellationRequested && _account.Target == target) ModMain.Hint("读取正版披风失败：" + error.Message, ModMain.HintType.Red);
+            if (!token.IsCancellationRequested && _account.Target == target) ModMain.Hint(LauncherText.Format("读取正版披风失败：{0}", error.Message), ModMain.HintType.Red);
         }
     }
 
@@ -300,7 +299,7 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
     {
         _grid.Children.Clear();
         IReadOnlyList<MicrosoftCape> capes = _microsoftCapes ?? Array.Empty<MicrosoftCape>();
-        _gridCard.Title = $"正版披风 ({capes.Count})";
+        _gridCard.Title = LauncherText.Format("正版披风 ({0})", capes.Count);
         _grid.Children.Add(NoCapeTile(capes.All(cape => !cape.Active), () => _ = ApplyMicrosoftCape(target, null)));
         foreach (MicrosoftCape cape in capes)
         {
@@ -308,7 +307,7 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
             RenderOptions.SetBitmapScalingMode(picture, BitmapScalingMode.NearestNeighbor);
             if (cape.Texture is { } uri) _ = LoadRemoteCape(uri, picture, token);
             MicrosoftCape chosen = cape;
-            _grid.Children.Add(Tile(picture, cape.Name, cape.Active ? "使用中" : "正版披风", cape.Active, () => _ = ApplyMicrosoftCape(target, chosen.Id)));
+            _grid.Children.Add(Tile(picture, cape.Name, cape.Active ? LauncherText.Get("使用中") : LauncherText.Get("正版披风"), cape.Active, () => _ = ApplyMicrosoftCape(target, chosen.Id)));
         }
         RefreshSide();
     }
@@ -339,7 +338,7 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
     private static void SetTileSelected(Border tile, bool selected)
     {
         Selector.SetIsSelected(tile, selected);
-        AutomationProperties.SetItemStatus(tile, selected ? "已选择" : "");
+        AutomationProperties.SetItemStatus(tile, selected ? LauncherText.Get("已选择") : "");
         tile.BorderThickness = new Thickness(selected ? 1.5 : 1);
         tile.SetResourceReference(Border.BorderBrushProperty, selected ? "ColorBrush3" : "ColorBrushTransparent");
         UpdateTileBackground(tile);
@@ -361,7 +360,7 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
         _entries.FirstOrDefault(entry => entry.Id == (_kind == SkinTextureKind.Skin ? _selectedSkin : _selectedCape));
 
     private static string ProviderLabel(AccountProvider provider) => provider switch {
-        AccountProvider.Offline => "离线", AccountProvider.Microsoft => "正版", AccountProvider.Auth => "外置登录", AccountProvider.Nide => "统一通行证", _ => ""
+        AccountProvider.Offline => LauncherText.Get("离线"), AccountProvider.Microsoft => LauncherText.Get("正版"), AccountProvider.Auth => LauncherText.Get("外置登录"), AccountProvider.Nide => LauncherText.Get("统一通行证"), _ => ""
     };
 
     private void RefreshSide()
@@ -371,10 +370,15 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
         bool skin = _kind == SkinTextureKind.Skin;
         if (entry is not null) {
             _name.Text = entry.Name;
-            _meta.Text = (skin ? "皮肤" : "披风") + " · " + entry.Width + "×" + entry.Height +
-                ((skin ? _account.OfflineAppearance.SkinId : _account.OfflineAppearance.CapeId) == entry.Id ? " · 使用中" : "");
+            _meta.Text = (skin ? LauncherText.Get("皮肤") : LauncherText.Get("披风")) + " · " + entry.Width + "×" + entry.Height +
+                ((skin ? _account.OfflineAppearance.SkinId : _account.OfflineAppearance.CapeId) == entry.Id ? " · " + LauncherText.Get("使用中") : "");
         } else if (MicrosoftCapes) { _name.Text = LauncherText.Get("正版披风"); _meta.Text = LauncherText.Get("在下方选择要显示的披风"); }
-        else { _name.Text = _entries.Length == 0 ? "还没有" + (skin ? "皮肤" : "披风") : "选择一个" + (skin ? "皮肤" : "披风"); _meta.Text = ""; }
+        else {
+            _name.Text = _entries.Length == 0
+                ? (skin ? LauncherText.Get("还没有皮肤") : LauncherText.Get("还没有披风"))
+                : (skin ? LauncherText.Get("选择一个皮肤") : LauncherText.Get("选择一个披风"));
+            _meta.Text = "";
+        }
 
         _syncing = true;
         try {
@@ -397,22 +401,22 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
             _target.Text = target is null ? LauncherText.Get("当前没有可以应用的角色") : target.Name + " · " + ProviderLabel(target.Provider);
 
             _apply.Text = _busy ? LauncherText.Get("正在应用…") : target?.Provider switch {
-                AccountProvider.Auth => "在网站衣柜中上传",
-                AccountProvider.Nide => "由统一通行证网站管理",
-                AccountProvider.Microsoft when !skin => "在下方选择正版披风",
-                AccountProvider.Microsoft => "上传到正版账号",
-                AccountProvider.Offline => "应用到此角色",
-                _ => "应用到账号"
+                AccountProvider.Auth => LauncherText.Get("在网站衣柜中上传"),
+                AccountProvider.Nide => LauncherText.Get("由统一通行证网站管理"),
+                AccountProvider.Microsoft when !skin => LauncherText.Get("在下方选择正版披风"),
+                AccountProvider.Microsoft => LauncherText.Get("上传到正版账号"),
+                AccountProvider.Offline => LauncherText.Get("应用到此角色"),
+                _ => LauncherText.Get("应用到账号")
             };
             _apply.IsEnabled = !_busy && target is not null && target.Provider != AccountProvider.Nide && !MicrosoftCapes &&
                 (target.Provider == AccountProvider.Auth || entry is not null);
             _reset.Visibility = skin && offline && _account.OfflineAppearance.SkinId is not null ? Visibility.Visible : Visibility.Collapsed;
             _reset.IsEnabled = !_busy;
             _applyNote.Text = target?.Provider switch {
-                AccountProvider.Offline => "离线角色的" + (skin ? "皮肤" : "披风") + "保存在本机，启动游戏后生效。",
-                AccountProvider.Microsoft when skin => "上传会替换这个正版账号现在的皮肤，上传前会再次确认。",
-                AccountProvider.Microsoft => "正版账号只能显示自己拥有的披风。",
-                AccountProvider.Auth => "外置登录的" + (skin ? "皮肤" : "披风") + "由验证服务器的网站管理，会打开网站衣柜。",
+                AccountProvider.Offline => skin ? LauncherText.Get("离线角色的皮肤保存在本机，启动游戏后生效。") : LauncherText.Get("离线角色的披风保存在本机，启动游戏后生效。"),
+                AccountProvider.Microsoft when skin => LauncherText.Get("上传会替换这个正版账号现在的皮肤，上传前会再次确认。"),
+                AccountProvider.Microsoft => LauncherText.Get("正版账号只能显示自己拥有的披风。"),
+                AccountProvider.Auth => skin ? LauncherText.Get("外置登录的皮肤由验证服务器的网站管理，会打开网站衣柜。") : LauncherText.Get("外置登录的披风由验证服务器的网站管理，会打开网站衣柜。"),
                 _ => ""
             };
             _applyNote.Visibility = _applyNote.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
@@ -533,7 +537,7 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
         if (index < 0 || _entries[index].Model == model) return;
         SkinLibraryEntry updated;
         try { updated = _library.SetModel(entry.Id, model); }
-        catch (Exception error) { ModMain.Hint("切换模型失败：" + error.Message, ModMain.HintType.Red); RefreshSide(); return; }
+        catch (Exception error) { ModMain.Hint(LauncherText.Format("切换模型失败：{0}", error.Message), ModMain.HintType.Red); RefreshSide(); return; }
 
         _selectionRevision++;
         _entries[index] = updated;
@@ -565,14 +569,14 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
             if (_selectedCape == entry.Id) _selectedCape = renamed.Id;
             _accountKey = ""; RefreshAccount(updateContent: false); Reload();
         }
-        catch (Exception error) { ModMain.Hint("重命名失败：" + error.Message, ModMain.HintType.Red); }
+        catch (Exception error) { ModMain.Hint(LauncherText.Format("重命名失败：{0}", error.Message), ModMain.HintType.Red); }
     }
 
     private void Remove(SkinLibraryEntry entry)
     {
-        if (!ClassicAccountsPage.Confirm($"要从{(entry.Kind == SkinTextureKind.Skin ? "皮肤" : "披风")}库中删除「{entry.Name}」吗？", LauncherText.Get("删除"), LauncherText.Get("删除"))) return;
+        if (!ClassicAccountsPage.Confirm(LauncherText.Format(entry.Kind == SkinTextureKind.Skin ? "要从皮肤库中删除「{0}」吗？" : "要从披风库中删除「{0}」吗？", entry.Name), LauncherText.Get("删除"), LauncherText.Get("删除"))) return;
         try { _library.Remove(entry.Id, entry.Kind); }
-        catch (Exception error) { ModMain.Hint("删除失败：" + error.Message, ModMain.HintType.Red); return; }
+        catch (Exception error) { ModMain.Hint(LauncherText.Format("删除失败：{0}", error.Message), ModMain.HintType.Red); return; }
         if (entry.Kind == SkinTextureKind.Skin)
         {
             if (_selectedSkin == entry.Id) _selectedSkin = null;
@@ -588,7 +592,7 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
 
     private void Import()
     {
-        var picker = new OpenFileDialog { Title = _kind == SkinTextureKind.Skin ? LauncherText.Get("导入皮肤") : LauncherText.Get("导入披风"), Filter = "PNG 图片|*.png", Multiselect = true, CheckFileExists = true };
+        var picker = new OpenFileDialog { Title = _kind == SkinTextureKind.Skin ? LauncherText.Get("导入皮肤") : LauncherText.Get("导入披风"), Filter = LauncherText.Get("PNG 图片") + "|*.png", Multiselect = true, CheckFileExists = true };
         if (picker.ShowDialog(ModMain.FrmMain) == true) _ = ImportFilesAsync(picker.FileNames);
     }
 
@@ -612,7 +616,7 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
     {
         if (_account.Target is not { } target || !_account.CanImportCurrent)
         {
-            ModMain.Hint("当前账号的皮肤还没有加载，或者没有可以导入的皮肤", ModMain.HintType.Red);
+            ModMain.Hint(LauncherText.Get("当前账号的皮肤还没有加载，或者没有可以导入的皮肤"), ModMain.HintType.Red);
             return;
         }
         try
@@ -626,9 +630,9 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
             }
             catch (Exception error) { Logger.Info(error, "判断皮肤模型失败"); }
             _selectedSkin = entry.Id;
-            ModMain.Hint("已把 " + target.Name + " 的皮肤导入皮肤库", ModMain.HintType.Green);
+            ModMain.Hint(LauncherText.Format("已把 {0} 的皮肤导入皮肤库", target.Name), ModMain.HintType.Green);
         }
-        catch (Exception error) { ModMain.Hint("导入失败：" + error.Message, ModMain.HintType.Red); }
+        catch (Exception error) { ModMain.Hint(LauncherText.Format("导入失败：{0}", error.Message), ModMain.HintType.Red); }
         Reload();
     }
 
@@ -645,18 +649,18 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
                 if (entry is null) return;
                 _library.SetOfflineTexture(target, _kind, entry.Id);
                 RefreshAccountSkin(target.Provider);
-                ModMain.Hint("已应用到 " + target.Name + "，启动游戏后生效", ModMain.HintType.Green);
+                ModMain.Hint(LauncherText.Format("已应用到 {0}，启动游戏后生效", target.Name), ModMain.HintType.Green);
             }
             else if (target.Provider == AccountProvider.Auth && _kind == SkinTextureKind.Cape)
             {
-                if (_account.Wardrobe is { } wardrobe) { ModBase.OpenWebsite(wardrobe.AbsoluteUri); ModMain.Hint("请在网站的衣柜中更换披风"); }
+                if (_account.Wardrobe is { } wardrobe) { ModBase.OpenWebsite(wardrobe.AbsoluteUri); ModMain.Hint(LauncherText.Get("请在网站的衣柜中更换披风")); }
             }
             else
             {
                 if (entry is null && target.Provider != AccountProvider.Auth) return;
                 // Uploading replaces the skin on the real Microsoft account: always ask first.
                 if (target.Provider == AccountProvider.Microsoft && entry is not null &&
-                    ModMain.MyMsgBox($"要把「{entry.Name}」上传为正版账号 {target.Name} 的皮肤吗？" + Environment.NewLine + "上传后会替换这个账号现在的皮肤。", "上传皮肤", "上传", "取消") != 1)
+                    ModMain.MyMsgBox(LauncherText.Format("要把「{0}」上传为正版账号 {1} 的皮肤吗？", entry.Name, target.Name) + Environment.NewLine + LauncherText.Get("上传后会替换这个账号现在的皮肤。"), LauncherText.Get("上传皮肤"), LauncherText.Get("上传"), LauncherText.Get("取消")) != 1)
                     return;
                 SetBusy(true);
                 using var cancel = new CancellationTokenSource(TimeSpan.FromMinutes(2));
@@ -665,13 +669,13 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
                 {
                     ModBase.OpenWebsite(wardrobe.AbsoluteUri);
                     if (entry is not null) ModBase.OpenExplorer(_library.DirectoryFor(SkinTextureKind.Skin));
-                    ModMain.Hint("已打开网站衣柜，请在那里上传这个皮肤（皮肤文件夹也已打开）");
+                    ModMain.Hint(LauncherText.Get("已打开网站衣柜，请在那里上传这个皮肤（皮肤文件夹也已打开）"));
                 }
                 else { RefreshAccountSkin(target.Provider); ModMain.Hint(LauncherText.Get("皮肤已上传到正版账号"), ModMain.HintType.Green); }
             }
         }
         catch (OperationCanceledException) { ModMain.Hint(LauncherText.Get("应用超时，请稍后再试"), ModMain.HintType.Red); }
-        catch (Exception error) { ModMain.Hint("应用失败：" + error.Message, ModMain.HintType.Red); }
+        catch (Exception error) { ModMain.Hint(LauncherText.Format("应用失败：{0}", error.Message), ModMain.HintType.Red); }
         finally { SetBusy(false); }
         _accountKey = ""; RefreshAccount(updateContent: false); Reload();
     }
@@ -684,9 +688,9 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
             _library.SetOfflineTexture(target, SkinTextureKind.Skin, null);
             _selectedSkin = null;
             RefreshAccountSkin(target.Provider);
-            ModMain.Hint("已恢复 " + target.Name + " 的默认皮肤", ModMain.HintType.Green);
+            ModMain.Hint(LauncherText.Format("已恢复 {0} 的默认皮肤", target.Name), ModMain.HintType.Green);
         }
-        catch (Exception error) { ModMain.Hint("恢复失败：" + error.Message, ModMain.HintType.Red); }
+        catch (Exception error) { ModMain.Hint(LauncherText.Format("恢复失败：{0}", error.Message), ModMain.HintType.Red); }
         _accountKey = ""; RefreshAccount(updateContent: false); Reload();
     }
 
@@ -697,9 +701,9 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
         {
             _library.SetOfflineTexture(target, SkinTextureKind.Cape, id);
             _selectedCape = id;
-            ModMain.Hint(id is null ? "已隐藏 " + target.Name + " 的披风" : "已应用披风，启动游戏后生效", ModMain.HintType.Green);
+            ModMain.Hint(id is null ? LauncherText.Format("已隐藏 {0} 的披风", target.Name) : LauncherText.Get("已应用披风，启动游戏后生效"), ModMain.HintType.Green);
         }
-        catch (Exception error) { ModMain.Hint("应用失败：" + error.Message, ModMain.HintType.Red); }
+        catch (Exception error) { ModMain.Hint(LauncherText.Format("应用失败：{0}", error.Message), ModMain.HintType.Red); }
         _accountKey = ""; RefreshAccount(updateContent: false); Reload();
     }
 
@@ -715,7 +719,7 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
             ModMain.Hint(capeId is null ? LauncherText.Get("已隐藏正版披风") : LauncherText.Get("已更换正版披风"), ModMain.HintType.Green);
             ShowMicrosoftCapes(target, CancellationToken.None);
         }
-        catch (Exception error) { ModMain.Hint("更换披风失败：" + error.Message, ModMain.HintType.Red); }
+        catch (Exception error) { ModMain.Hint(LauncherText.Format("更换披风失败：{0}", error.Message), ModMain.HintType.Red); }
         finally { SetBusy(false); }
     }
 

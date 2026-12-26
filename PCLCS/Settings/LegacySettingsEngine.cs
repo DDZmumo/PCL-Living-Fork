@@ -77,6 +77,20 @@ public sealed partial class LegacySettingsEngine<TInstance, TEntry, TPlan>
         IsRetiredSetting(entry) ? defaultValue :
         host.ReadRegistry("HKEY_CURRENT_USER\\Software\\" + RegistryFolderFor(entry), RegistryValueName(entry), null) ?? defaultValue;
 
+    // A restart prompt must only be offered for the value another process will actually read.
+    public void SaveLanguage(string code) {
+        if (code != LauncherText.Chinese && code != LauncherText.English)
+            throw new ArgumentOutOfRangeException(nameof(code));
+        var entry = Find(LauncherText.Setting);
+        if (entry.GetSourceCode() != LegacySettingSource.Registry || entry.Encrypted || entry.Type != typeof(string))
+            throw new InvalidOperationException("Invalid language setting.");
+        host.WriteRegistry("HKEY_CURRENT_USER\\Software\\" + RegistryFolderFor(entry), RegistryValueName(entry), code);
+        if (ReadRegistrySetting(entry, null) != code)
+            throw new System.IO.IOException("The launcher language could not be verified.");
+        entry.Set(code, null);
+        entry.OnChanged?.Invoke(code);
+    }
+
     // Both colour pickers share this preference. Publish only after the registry
     // write succeeds so the caller can keep its original swatches on failure.
     public void SaveCustomColors(string value) {

@@ -219,7 +219,7 @@
                         <local:MyRadioBox Text="{lang:Tr '联网更新'}" x:Name="RadioCustomType2" Height="22" local:SettingService.Key="UiCustomType" local:SettingService.Value="2" Grid.Column="3" />
                     </Grid>
                     <local:MyHint Margin="0,15,0,-4" Text="{lang:Tr '内容见 ModSetup'}" Theme="Blue" x:Name="HintCustom" />
-                    <local:MyHint Margin="0,15,0,6" Text="请谨慎使用陌生人提供的主页，恶意代码可能会造成损害！" Theme="Yellow" x:Name="HintCustomWarn"
+                    <local:MyHint Margin="0,15,0,6" Text="{lang:Tr '请谨慎使用陌生人提供的主页，恶意代码可能会造成损害！'}" Theme="Yellow" x:Name="HintCustomWarn"
                                   CanClose="True" RelativeSetup="HintCustomWarn" />
                     <WrapPanel x:Name="PanCustomLocal" Visibility="Collapsed" Margin="0,0,0,5">
                         <local:MyButton x:Name="BtnCustomRefresh" Text="{lang:Tr '刷新主页'}"
@@ -238,7 +238,7 @@
                         </Grid.ColumnDefinitions>
                         <TextBlock VerticalAlignment="Center" HorizontalAlignment="Left" Text="{lang:Tr '下载地址'}" Margin="0,0,25,0" />
                         <local:MyTextBox x:Name="TextCustomNet" local:SettingService.Key="UiCustomNet" Grid.Column="1" MaxHeight="28"
-                                         ToolTip="你可以用替换标记动态改变网址，以传入参数或变量。&#xa;在 更多 → 帮助 中搜索 “替换标记” 以了解用法。">
+                                         ToolTip="{lang:Tr '你可以用替换标记动态改变网址，以传入参数或变量。&#xa;在 更多 → 帮助 中搜索 “替换标记” 以了解用法。'}">
                             <local:MyTextBox.ValidateRules>
                                 <local:ValidateNullable />
                                 <local:ValidateHttp />

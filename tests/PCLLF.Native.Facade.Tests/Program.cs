@@ -22,6 +22,7 @@ internal static class Program
         ["glass-choice-menu"] = GlassFeedbackChecks.ChoiceMenu,
         ["glass-onboarding-contrast"] = GlassFeedbackChecks.OnboardingContrast,
         ["shell-personalization"] = ShellPersonalizationChecks.Run,
+        ["shell-language"] = LanguageChecks.Run,
         ["classic-frost"] = _ => ShellPersonalizationChecks.ClassicFrostSamplesWallpaper(),
         ["shell-style-chooser"] = ShellPersonalizationChecks.ChooserSavesBothStyles,
         ["glass-window"] = environment => GlassWindowIntegrationChecks.Run(environment),

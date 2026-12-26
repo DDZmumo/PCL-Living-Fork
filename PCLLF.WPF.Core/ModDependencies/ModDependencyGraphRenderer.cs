@@ -47,10 +47,12 @@ public partial class ModDependencyGraphController<TContext, TMod, TDependency, T
             List<string> ids = ModDependencyInspection<TContext, TMod, TDependency, TEdge, TIssue, TImpact, TReport, TOnlineProject, TOnlineDependency, TOnlineFile>.Identities(primary).Keys.ToList();
             foreach (TMod provider in report.Mods.Where(item => item.Enabled && !item.IsMetadataOnly && !item.IsCandidate && !item.IncompatibleLoader && ids.Intersect(ModDependencyInspection<TContext, TMod, TDependency, TEdge, TIssue, TImpact, TReport, TOnlineProject, TOnlineDependency, TOnlineFile>.Identities(item).Keys).Any())) {
                 TMod container = ContainerMod(report, provider);
-                string description = provider.Name + " " + provider.Version + (provider.IsNested ? "（由 " + container.Name + " 内嵌提供）" : "（已启用）");
+                string description = provider.IsNested
+                    ? LauncherText.Format("{0} {1}（由 {2} 内嵌提供）", provider.Name, provider.Version, container.Name)
+                    : LauncherText.Format("{0} {1}（已启用）", provider.Name, provider.Version);
                 if (!alternatives.Contains(description)) alternatives.Add(description);
             }
-            if (alternatives.Count > 0) center.Details = "此文件已禁用。当前可用的同类前置：\r\n" + string.Join("\r\n", alternatives);
+            if (alternatives.Count > 0) center.Details = LauncherText.Format("此文件已禁用。当前可用的同类前置：\r\n{0}", string.Join("\r\n", alternatives));
         }
         foreach (TNode node in leftNodes.Concat(rightNodes).Concat(embeddedNodes).Concat(conflictNodes).Concat(new[] { center })) {
             Grid content = NodeContent(node);
@@ -83,12 +85,12 @@ public partial class ModDependencyGraphController<TContext, TMod, TDependency, T
         if (embeddedNodes.Count > 0) {
             double embeddedTop = middle + center.Height + 34;
             Connector(new Point(centerX + NodeWidth / 2, middle + center.Height), new Point(centerX + NodeWidth / 2, embeddedTop - 6), false, down: true);
-            Header("内嵌在其中（" + embeddedNodes.Count + "）", centerX + 4, embeddedTop);
+            Header(LauncherText.Format("内嵌在其中（{0}）", embeddedNodes.Count), centerX + 4, embeddedTop);
             y = embeddedTop + 24;
             foreach (TNode node in embeddedNodes) { AddNode(node, centerX, y); y += node.Height + RowGap; }
             conflictTop = y + 14;
         }
-        Header(conflictNodes.Count == 0 ? "冲突" : "与它冲突（" + conflictNodes.Count + "）", centerX + 4, conflictTop);
+        Header(conflictNodes.Count == 0 ? LauncherText.Get("冲突") : LauncherText.Format("与它冲突（{0}）", conflictNodes.Count), centerX + 4, conflictTop);
         y = conflictTop + 24;
         foreach (TNode node in conflictNodes) {
             Connector(new Point(centerX + NodeWidth, middle + center.Height / 2), new Point(centerX + NodeWidth, y + node.Height / 2), true);
@@ -106,7 +108,7 @@ public partial class ModDependencyGraphController<TContext, TMod, TDependency, T
             background.SetResourceReference(Shape.FillProperty, "GlassPresentationField");
             Canvas.SetLeft(background, lane.X - LanePad); Canvas.SetTop(background, 4);
             GraphCanvas.Children.Insert(laneIndex++, background);
-            Header(lane.Title, lane.X + 4, 13);
+            Header(LauncherText.Get(lane.Title), lane.X + 4, 13);
         }
         view.Height = Math.Min(680, Math.Max(480, GraphCanvas.Height + 190));
 
@@ -114,30 +116,30 @@ public partial class ModDependencyGraphController<TContext, TMod, TDependency, T
         int candidateCount = leftNodes.Count(item => item.IsCandidate);
         int attention = rightNodes.Count(item => item.NeedsAttention);
         ModDependencyTone tone = conflictNodes.Count > 0 ? ModDependencyTone.Danger : attention > 0 ? ModDependencyTone.Caution : ModDependencyTone.Accent;
-        string headline = conflictNodes.Count > 0 ? "与 " + conflictNodes.Count + " 个模组冲突" :
-            attention > 0 ? attention + " 个前置已禁用，需要启用" : "依赖关系一览";
+        string headline = conflictNodes.Count > 0 ? LauncherText.Format("与 {0} 个模组冲突", conflictNodes.Count) :
+            attention > 0 ? LauncherText.Format("{0} 个前置已禁用，需要启用", attention) : LauncherText.Get("依赖关系一览");
         var chips = new List<Border> {
-            ModDependencyVisuals.Chip(connector ? $"运行环境 {neededCount} 项" : translated ? "通过信雅互联加载" :
-                "需要 " + neededCount + " 个前置", neededCount > 0 ? ModDependencyTone.Accent : ModDependencyTone.Neutral)
+            ModDependencyVisuals.Chip(connector ? LauncherText.Format("运行环境 {0} 项", neededCount) : translated ? LauncherText.Get("通过信雅互联加载") :
+                LauncherText.Format("需要 {0} 个前置", neededCount), neededCount > 0 ? ModDependencyTone.Accent : ModDependencyTone.Neutral)
         };
-        if (connector) chips.Add(ModDependencyVisuals.Chip($"支持 {bridged} 个 Fabric 模组", ModDependencyTone.Accent));
+        if (connector) chips.Add(ModDependencyVisuals.Chip(LauncherText.Format("支持 {0} 个 Fabric 模组", bridged), ModDependencyTone.Accent));
         if (!connector || leftNodes.Count > bridged)
-            chips.Add(ModDependencyVisuals.Chip("被 " + (leftNodes.Count - candidateCount - bridged) + " 个模组依赖", ModDependencyTone.Neutral));
-        if (candidateCount > 0) chips.Add(ModDependencyVisuals.Chip(candidateCount + " 个关联待确认", ModDependencyTone.Neutral));
-        if (embeddedNodes.Count > 0) chips.Add(ModDependencyVisuals.Chip("内嵌 " + embeddedNodes.Count + " 个", ModDependencyTone.Neutral));
-        chips.Add(ModDependencyVisuals.Chip(conflictNodes.Count == 0 ? "无冲突" : "冲突 " + conflictNodes.Count, conflictNodes.Count > 0 ? ModDependencyTone.Danger : ModDependencyTone.Neutral));
+            chips.Add(ModDependencyVisuals.Chip(LauncherText.Format("被 {0} 个模组依赖", leftNodes.Count - candidateCount - bridged), ModDependencyTone.Neutral));
+        if (candidateCount > 0) chips.Add(ModDependencyVisuals.Chip(LauncherText.Format("{0} 个关联待确认", candidateCount), ModDependencyTone.Neutral));
+        if (embeddedNodes.Count > 0) chips.Add(ModDependencyVisuals.Chip(LauncherText.Format("内嵌 {0} 个", embeddedNodes.Count), ModDependencyTone.Neutral));
+        chips.Add(ModDependencyVisuals.Chip(conflictNodes.Count == 0 ? LauncherText.Get("无冲突") : LauncherText.Format("冲突 {0}", conflictNodes.Count), conflictNodes.Count > 0 ? ModDependencyTone.Danger : ModDependencyTone.Neutral));
         Border lead = ModDependencyVisuals.Lead(conflictNodes.Count > 0 ? "✕" : attention > 0 ? "!" : "⇄", tone, headline, chips);
         lead.Margin = new Thickness(0, 0, 0, 10);
         StackPanel top = new() { Children = { lead, Legend() } };
 
         List<string> notes = new();
-        if (translated) notes.Add("按 Fabric 声明显示本地前置。别名匹配不保证跨加载器兼容，平台声明可在文字详情中查看。");
-        if (connector) notes.Add("信雅互联为 Fabric 模组提供加载支持，右侧是信雅互联自身的运行要求。");
-        if (alternatives.Count > 0) notes.Add("此文件已禁用，当前可用：" + string.Join("、", alternatives));
-        if (rightNodes.Any(item => item.IsPlatformRequirement)) notes.Add("依赖是否满足按本地加载声明核对，平台信息作为补充。");
-        if (report.OnlineAttempted && !hasPlatform) notes.Add("未查到精确的平台声明，当前以本地声明作为参考。");
-        if (report.OnlineTimedOut) notes.Add("网络查询超时，当前以本地声明作为主要参考。");
-        if (report.OnlineTimedOut || report.OnlineCancelled) notes.Add("平台查询未完成，已显示的结果可能不全。");
+        if (translated) notes.Add(LauncherText.Get("按 Fabric 声明显示本地前置。别名匹配不保证跨加载器兼容，平台声明可在文字详情中查看。"));
+        if (connector) notes.Add(LauncherText.Get("信雅互联为 Fabric 模组提供加载支持，右侧是信雅互联自身的运行要求。"));
+        if (alternatives.Count > 0) notes.Add(LauncherText.Format("此文件已禁用，当前可用：{0}", string.Join(LauncherText.Active == LauncherText.English ? ", " : "、", alternatives)));
+        if (rightNodes.Any(item => item.IsPlatformRequirement)) notes.Add(LauncherText.Get("依赖是否满足按本地加载声明核对，平台信息作为补充。"));
+        if (report.OnlineAttempted && !hasPlatform) notes.Add(LauncherText.Get("未查到精确的平台声明，当前以本地声明作为参考。"));
+        if (report.OnlineTimedOut) notes.Add(LauncherText.Get("网络查询超时，当前以本地声明作为主要参考。"));
+        if (report.OnlineTimedOut || report.OnlineCancelled) notes.Add(LauncherText.Get("平台查询未完成，已显示的结果可能不全。"));
         TextBlock summary = ModDependencyVisuals.Text(string.Join("\r\n", notes), 12, false, "GlassPresentationSecondary");
         summary.Margin = new Thickness(4, notes.Count == 0 ? 0 : 8, 4, 0);
         // The notes stay the view's second child (hosts read it); the lead follows.
@@ -152,7 +154,7 @@ public partial class ModDependencyGraphController<TContext, TMod, TDependency, T
             Line sample = new() { X1 = 0, Y1 = 6, X2 = 22, Y2 = 6, StrokeThickness = 2, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) };
             sample.SetResourceReference(Shape.StrokeProperty, key);
             if (dashed) sample.StrokeDashArray = new DoubleCollection(new[] { 3.0, 2.0 });
-            TextBlock text = ModDependencyVisuals.Text(caption, 12, false, "GlassPresentationSecondary");
+            TextBlock text = ModDependencyVisuals.Text(LauncherText.Get(caption), 12, false, "GlassPresentationSecondary");
             text.VerticalAlignment = VerticalAlignment.Center;
             legend.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 18, 0), Children = { sample, text } });
         }
@@ -168,7 +170,7 @@ public partial class ModDependencyGraphController<TContext, TMod, TDependency, T
         Canvas.SetLeft(label, x); Canvas.SetTop(label, y); GraphCanvas.Children.Add(label);
     }
     private void EmptyLabel(string text, double x, double y) {
-        TextBlock label = new() { Text = text, FontSize = 12 };
+        TextBlock label = new() { Text = LauncherText.Get(text), FontSize = 12 };
         label.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationSecondary");
         Canvas.SetLeft(label, x); Canvas.SetTop(label, y); GraphCanvas.Children.Add(label);
     }
@@ -182,8 +184,39 @@ public partial class ModDependencyGraphController<TContext, TMod, TDependency, T
         node.IsConflict ? ("✕", ModDependencyTone.Danger) :
         node.NeedsAttention ? ("!", ModDependencyTone.Caution) :
         node.IsCandidate ? ("?", ModDependencyTone.Neutral) : null;
-    // Provenance prefixes stay in the data and tooltip; the node itself shows only what differs between nodes.
-    private static string? ShownCondition(string? condition) => condition?.Replace("本地参考 · ", "").Replace("平台前置 · ", "平台 · ");
+    // Translate only graph-owned labels. Keep the original condition, IDs, versions and report evidence intact.
+    private static string? ShownCondition(TNode node, bool tooltip = false) {
+        string? value = node.Condition;
+        if (string.IsNullOrEmpty(value) || node.IsEmbedded) return value;
+        const string separator = " · ";
+        string prefix = "", suffix = "";
+        int split = value.IndexOf(separator, StringComparison.Ordinal);
+        if (split >= 0) {
+            string label = value[..split];
+            if (label is "本地参考" or "平台前置" or "平台声明" or "平台冲突" or "信雅互联" or "候选") {
+                value = value[(split + separator.Length)..];
+                if (tooltip || label != "本地参考")
+                    prefix = LauncherText.Get(!tooltip && label == "平台前置" ? "平台" : label) + separator;
+            }
+        }
+        const string review = " · 指定版本待核对";
+        if (node.IsPlatformRequirement && (node.NeedsVersionReview || node.IsCandidate) && value.EndsWith(review, StringComparison.Ordinal)) {
+            suffix = separator + LauncherText.Get("指定版本待核对");
+            value = value[..^review.Length];
+        }
+        const string embedded = "内嵌提供 ", satisfied = " · 已满足";
+        int at = value.IndexOf(separator, StringComparison.Ordinal);
+        if (value is "未识别本地声明" or "提供方待确认" or "加载器内置支持" or "安装状态待确认" or "跨加载器支持")
+            value = LauncherText.Get(value);
+        else if (node.IsPlatformRequirement && value.Length >= embedded.Length + satisfied.Length &&
+                 value.StartsWith(embedded, StringComparison.Ordinal) && value.EndsWith(satisfied, StringComparison.Ordinal))
+            value = LauncherText.Format("内嵌提供 {0} · 已满足", value[embedded.Length..^satisfied.Length]);
+        else if (at > 0 && value[..at] is "已禁用" or "跨加载器支持" or "宿主加载器" or "运行环境")
+            value = LauncherText.Get(value[..at]) + value[at..];
+        return prefix + value + suffix;
+    }
+    private static string? ShownTitle(TNode node) => node.IsBridgeLink && node.Identity != null && node.Title == "信雅互联 (Connector)"
+        ? LauncherText.Get("信雅互联 (Connector)") : node.Title;
     private ImageSource DefaultIcon(TNode node) {
         if (node.IsEmbedded) return ModDependencyVisuals.Monogram(node.Title ?? node.CandidateId ?? "");
         string name = node.Identity switch {
@@ -205,8 +238,8 @@ public partial class ModDependencyGraphController<TContext, TMod, TDependency, T
             Clip = new RectangleGeometry(new Rect(0, 0, 30, 30), 6, 6) };
         RenderOptions.SetBitmapScalingMode(icon, BitmapScalingMode.HighQuality); content.Children.Add(icon);
         StackPanel text = new() { VerticalAlignment = VerticalAlignment.Center };
-        string? shown = ShownCondition(node.Condition);
-        text.Children.Add(new TextBlock { Text = node.Title, FontSize = 13, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Foreground = ModDependencyVisualTheme.Brush("ColorBrushTextSecondary") });
+        string? shown = ShownCondition(node);
+        text.Children.Add(new TextBlock { Text = ShownTitle(node), FontSize = 13, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Foreground = ModDependencyVisualTheme.Brush("ColorBrushTextSecondary") });
         text.Children.Add(new TextBlock { Tag = node, Text = shown, FontSize = 11.5, Foreground = Accent(node.IsConflict || node.NeedsAttention, node.IsCandidate),
             TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 0), Visibility = SameText(shown, "") ? Visibility.Collapsed : Visibility.Visible });
         Grid.SetColumn(text, 2); content.Children.Add(text);
@@ -222,7 +255,7 @@ public partial class ModDependencyGraphController<TContext, TMod, TDependency, T
         Grid content = NodeContent(node);
         Border box = new() { Width = NodeWidth, Height = node.Height, CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(focus ? 2 : 1),
             BorderBrush = Accent(node.IsConflict || node.NeedsAttention, node.IsCandidate), Background = ModDependencyVisualTheme.Brush("ColorBrushWhite"), Padding = new Thickness(9, 7, 9, 7), Tag = node,
-            ToolTip = node.Title + (SameText(node.Condition, "") ? "" : "\r\n" + node.Condition) + (string.IsNullOrEmpty(node.Details) ? "" : "\r\n" + node.Details), Child = content };
+            ToolTip = ShownTitle(node) + (SameText(node.Condition, "") ? "" : "\r\n" + ShownCondition(node, tooltip: true)) + (string.IsNullOrEmpty(node.Details) ? "" : "\r\n" + node.Details), Child = content };
         if (focus) box.SetResourceReference(Border.BackgroundProperty, "ColorBrush8");
         Canvas.SetLeft(box, x); Canvas.SetTop(box, y); GraphCanvas.Children.Add(box);
         if (!string.IsNullOrEmpty(node.FileName) && !string.IsNullOrEmpty(node.IconPath)) iconImages.Add(box, (Image)content.Children[0]);

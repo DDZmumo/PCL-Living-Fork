@@ -53,9 +53,9 @@ public sealed class ModCandidateBrowser : Grid {
         int contentRows = view.RowDefinitions.Count;
         FrameworkElement back = null!, open = null!;
         FrameworkElement? text = null;
-        back = Command(makeButton, "Back", "返回关系图", () => Show(false, false));
-        open = Command(makeButton, "Open", "查看候选版本", () => Show(true, false));
-        text = details == null ? null : Command(makeButton, "Text", "查看文字详情", () => Show(false, true));
+        back = Command(makeButton, "Back", LauncherText.Get("返回关系图"), () => Show(false, false));
+        open = Command(makeButton, "Open", LauncherText.Get("查看候选版本"), () => Show(true, false));
+        text = details == null ? null : Command(makeButton, "Text", LauncherText.Get("查看文字详情"), () => Show(false, true));
         commands.Children.Add(back);
         if (stars != null) {
             starButton = Command(makeButton, "Stars", LauncherText.Get("模组星图"), () => Show(false, false, asStars: true));
@@ -102,7 +102,7 @@ public sealed class ModCandidateBrowser : Grid {
             if (tile.Tag is not ModDependencyGraphNodeData { CandidateId: { Length: > 0 } id } node) continue;
             tile.Cursor = Cursors.Hand;
             tile.Focusable = true;
-            AutomationProperties.SetName(tile, $"查看 {node.Title} 的候选版本");
+            AutomationProperties.SetName(tile, LauncherText.Format("查看 {0} 的候选版本", node.Title));
             tile.MouseLeftButtonUp += (_, e) => {
                 if (e.Handled) return;
                 e.Handled = true;
@@ -139,17 +139,17 @@ public sealed class ModCandidateBrowser : Grid {
         RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
         RowDefinitions.Add(new() { Height = GridLength.Auto });
         var toolbar = new DockPanel { Margin = new Thickness(2, 2, 2, 10) };
-        var title = Label("候选版本", 16, true);
+        var title = Label(LauncherText.Get("候选版本"), 16, true);
         title.VerticalAlignment = VerticalAlignment.Center;
         title.Margin = new Thickness(0, 0, 14, 0);
         toolbar.Children.Add(title);
         picker.MaxDropDownHeight = 300;
         picker.IsTextSearchEnabled = true;
-        AutomationProperties.SetName(picker, "按模组 ID 选择候选组");
+        AutomationProperties.SetName(picker, LauncherText.Get("按模组 ID 选择候选组"));
         AutomationProperties.SetAutomationId(picker, "Candidates.Group");
-        verify = Command(makeButton, "Prove", "试算替代", CheckAlternative);
+        verify = Command(makeButton, "Prove", LauncherText.Get("试算替代"), CheckAlternative);
         verify.Margin = new Thickness(8, 0, 0, 0);
-        verify.ToolTip = "仅在内存中模拟移除当前提供方，检查其他版本能否接替。不会改动或禁用文件。";
+        verify.ToolTip = LauncherText.Get("仅在内存中模拟移除当前提供方，检查其他版本能否接替。不会改动或禁用文件。");
         DockPanel.SetDock(verify, Dock.Right);
         toolbar.Children.Add(verify);
         toolbar.Children.Add(picker);
@@ -176,8 +176,8 @@ public sealed class ModCandidateBrowser : Grid {
         }
         SetRow(scroll, 1);
         Children.Add(scroll);
-        previous = Command(makeButton, "Previous", "上一页", () => { if (page > 0) { page--; RenderPage(); } });
-        next = Command(makeButton, "Next", "下一页", () => {
+        previous = Command(makeButton, "Previous", LauncherText.Get("上一页"), () => { if (page > 0) { page--; RenderPage(); } });
+        next = Command(makeButton, "Next", LauncherText.Get("下一页"), () => {
             if (picker.SelectedIndex >= 0 && (page + 1) * PageSize < groups[picker.SelectedIndex].Candidates.Count) {
                 page++; RenderPage();
             }
@@ -215,15 +215,15 @@ public sealed class ModCandidateBrowser : Grid {
         Close();
         reading = new CancellationTokenSource();
         picker.IsEnabled = false;
-        rows.Children.Add(Label("正在整理本地候选版本…", 13));
+        rows.Children.Add(Label(LauncherText.Get("正在整理本地候选版本…"), 13));
         _ = QueryAsync(query, reading.Token, result => {
             rows.Children.Clear();
             groups = result;
             if (groups.Count == 0) {
-                rows.Children.Add(Label("未找到这个文件对应的本地模组声明。", 13));
+                rows.Children.Add(Label(LauncherText.Get("未找到这个文件对应的本地模组声明。"), 13));
                 return;
             }
-            picker.ItemsSource = groups.Select(group => $"{group.Id}  ·  {group.Candidates.Count} 份").ToArray();
+            picker.ItemsSource = groups.Select(group => LauncherText.Format("{0}  ·  {1} 份", group.Id, group.Candidates.Count)).ToArray();
             picker.IsEnabled = true;
             int active = 0;
             if (!string.IsNullOrEmpty(id))
@@ -232,7 +232,7 @@ public sealed class ModCandidateBrowser : Grid {
             picker.SelectedIndex = active;
         }, () => {
             rows.Children.Clear();
-            rows.Children.Add(Label("无法整理候选版本，请返回关系图并重新检查。", 13));
+            rows.Children.Add(Label(LauncherText.Get("无法整理候选版本，请返回关系图并重新检查。"), 13));
         });
     }
 
@@ -243,7 +243,7 @@ public sealed class ModCandidateBrowser : Grid {
         verifying = new CancellationTokenSource();
         verify.IsEnabled = false;
         trialText.Visibility = Visibility.Visible;
-        trialText.Text = "正在用当前声明试算，不会改动文件…";
+        trialText.Text = LauncherText.Get("正在用当前声明试算，不会改动文件…");
         scroll.ScrollToTop();
         _ = QueryAsync(token => preview(id, token), verifying.Token, result => {
             trialText.Text = result.Message;
@@ -257,7 +257,7 @@ public sealed class ModCandidateBrowser : Grid {
                 RenderPage();
             }
         }, () => {
-            trialText.Text = "无法完成本次试算，请重新检查。";
+            trialText.Text = LauncherText.Get("无法完成本次试算，请重新检查。");
             verify.IsEnabled = true;
         });
     }
@@ -288,7 +288,7 @@ public sealed class ModCandidateBrowser : Grid {
             text.Margin = new Thickness(2, 0, 0, 8);
             rows.Children.Add(text);
             if (requirements.Count > 3) {
-                var expand = Command(makeButton, "Rules", $"展开全部 {requirements.Count} 条约束", () => {
+                var expand = Command(makeButton, "Rules", LauncherText.Format("展开全部 {0} 条约束", requirements.Count), () => {
                     text.Text = string.Join("\n", requirements);
                     rows.Children.RemoveAt(1);
                 });
@@ -301,11 +301,11 @@ public sealed class ModCandidateBrowser : Grid {
         var visible = ordered.Skip(page * PageSize).Take(PageSize).ToArray();
         if (renderCandidates != null) rows.Children.Add(renderCandidates(group, visible, replacement));
         else {
-            if (entries.Count == 0) rows.Children.Add(Label("当前未找到提供该 ID 的本地模组。", 13));
+            if (entries.Count == 0) rows.Children.Add(Label(LauncherText.Get("当前未找到提供该 ID 的本地模组。"), 13));
             foreach (var candidate in visible) rows.Children.Add(Card(group.Id, candidate));
         }
         pager.Visibility = entries.Count > PageSize ? Visibility.Visible : Visibility.Collapsed;
-        range.Text = entries.Count == 0 ? "" : $"第 {page + 1} / {(entries.Count + PageSize - 1) / PageSize} 页";
+        range.Text = entries.Count == 0 ? "" : LauncherText.Format("第 {0} / {1} 页", page + 1, (entries.Count + PageSize - 1) / PageSize);
         previous.IsEnabled = page > 0;
         next.IsEnabled = (page + 1) * PageSize < entries.Count;
         scroll.ScrollToTop();
@@ -324,8 +324,8 @@ public sealed class ModCandidateBrowser : Grid {
         var lines = new StackPanel();
         var head = new DockPanel();
         bool fallback = ReferenceEquals(candidate, replacement);
-        var state = Label(fallback ? "可替代" : candidate.Status switch {
-            ModCandidateStatus.Selected => "已选中", ModCandidateStatus.Excluded => "已排除", _ => "未确定"
+        var state = Label(fallback ? LauncherText.Get("可替代") : candidate.Status switch {
+            ModCandidateStatus.Selected => LauncherText.Get("已选中"), ModCandidateStatus.Excluded => LauncherText.Get("已排除"), _ => LauncherText.Get("未确定")
         }, 12, true, candidate.Status == ModCandidateStatus.Excluded);
         var badge = new Border { Child = state, Padding = new Thickness(8, 2, 8, 2), CornerRadius = new CornerRadius(6),
             Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top };
@@ -335,16 +335,16 @@ public sealed class ModCandidateBrowser : Grid {
         if (chosen) state.SetResourceReference(TextBlock.ForegroundProperty, modern ? "GlassPresentationOnAccent" : "ColorBrushWhite");
         DockPanel.SetDock(badge, Dock.Right);
         head.Children.Add(badge);
-        string version = string.IsNullOrWhiteSpace(candidate.Version) ? "版本未知" : candidate.Version;
+        string version = string.IsNullOrWhiteSpace(candidate.Version) ? LauncherText.Get("版本未知") : candidate.Version;
         head.Children.Add(Label($"{candidate.ModId}  ·  {version}", 14, true));
         lines.Children.Add(head);
-        var origin = Label((candidate.IsNested ? "内嵌  ·  " : "独立  ·  ") + candidate.FileName +
+        var origin = Label((candidate.IsNested ? LauncherText.Get("内嵌  ·  ") : LauncherText.Get("独立  ·  ")) + candidate.FileName +
             (candidate.IsNested ? "  ›  " + candidate.MetadataPath.Replace("!", "  ›  ") : ""), 12, secondary: true);
         origin.Margin = new Thickness(0, 3, 0, 3);
         lines.Children.Add(origin);
         if (candidate.ModId != id)
-            lines.Children.Add(Label($"提供 {id}  ·  {candidate.ProvidedVersion ?? "版本未知"}", 12, secondary: true));
-        lines.Children.Add(Label(fallback ? "当前未选用，试算移除后可接替。" : candidate.Reason, 13));
+            lines.Children.Add(Label(LauncherText.Format("提供 {0}  ·  {1}", id, candidate.ProvidedVersion ?? LauncherText.Get("版本未知")), 12, secondary: true));
+        lines.Children.Add(Label(fallback ? LauncherText.Get("当前未选用，试算移除后可接替。") : candidate.Reason, 13));
         box.Child = lines;
         return box;
     }

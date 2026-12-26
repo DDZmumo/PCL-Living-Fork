@@ -28,9 +28,9 @@
         </local:MyCard.RenderTransform>
         <StackPanel x:Name="PanDependencyChecks" Margin="14,12">
             <local:MyCheckBox x:Name="CheckModDependencies" local:SettingService.Key="LaunchModDependencyCheck" Text="{lang:Tr '启动时检查模组依赖'}" Height="22"
-                              ToolTip="关闭后跳过启动前的依赖检查。手动查看模组依赖不受影响。" />
+                              ToolTip="{lang:Tr '关闭后跳过启动前的依赖检查。手动查看模组依赖不受影响。'}" />
             <local:MyCheckBox x:Name="CheckAutoFillDependencies" local:SettingService.Key="LaunchModDependencyAutoFill" Text="{lang:Tr '自动补全模组依赖'}" Height="22" Margin="0,9,0,0"
-                              ToolTip="发现缺失的必需前置后先确认，再下载匹配当前版本和加载器的模组，复查后启动。" Visibility="Collapsed" />
+                              ToolTip="{lang:Tr '发现缺失的必需前置后先确认，再下载匹配当前版本和加载器的模组，复查后启动。'}" Visibility="Collapsed" />
             <local:MyCheckBox x:Name="CheckLaunchLog" local:SettingService.Key="LaunchShowLog" Text="{lang:Tr '显示启动日志'}" Height="22" Margin="0,9,0,0" />
         </StackPanel>
     </local:MyCard>

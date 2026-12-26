@@ -108,7 +108,7 @@ internal sealed class TerracottaLobbyController : IDisposable
 
     internal LobbyFlow Flow => _flow;
     internal bool IsHost => _room?.State is "host-ok" or "host-scanning" or "host-starting";
-    internal string? ActivityLabel => _activeLabel;
+    internal string? ActivityLabel => CheckingUpdates ? LauncherText.Get(CheckLabel) : _activeLabel;
     internal bool IsIdle => !_disposed && _activeLabel is null;
     internal string ErrorText => _error;
     internal bool ComponentCached => TerracottaComponent.HasCachedComponent(_componentDirectory);
@@ -135,12 +135,12 @@ internal sealed class TerracottaLobbyController : IDisposable
     internal bool CanLaunch => InstanceName is not null && CanChooseInstance;
 
     /// <summary>One-line description of the current state, or of the operation in progress.</summary>
-    internal string StatusText => _activeLabel ?? (_room?.State switch
+    internal string StatusText => ActivityLabel ?? (_room?.State switch
     {
-        "waiting" => "陶瓦联机已就绪",
-        "host-scanning" => "正在查找已对局域网开放的 Minecraft 存档…",
-        "host-starting" => "已找到存档，正在创建房间…",
-        "host-ok" => "把房间码发给好友，对方在陶瓦、HMCL 或 PCL CE 中输入即可加入。",
+        "waiting" => LauncherText.Get("陶瓦联机已就绪"),
+        "host-scanning" => LauncherText.Get("正在查找已对局域网开放的 Minecraft 存档…"),
+        "host-starting" => LauncherText.Get("已找到存档，正在创建房间…"),
+        "host-ok" => LauncherText.Get("把房间码发给好友，对方在陶瓦、HMCL 或 PCL CE 中输入即可加入。"),
         "guest-connecting" => LauncherText.Get("正在联系房主，等待房间响应…"),
         "guest-starting" => LauncherText.Format("正在建立联机通道 · 直连难度：{0}", LauncherText.Get(DifficultyText(_difficulty))) +
             (_difficulty == "TOUGH" ? LauncherText.Get("。若连接超时，可尝试交换房主或更换网络。") : ""),
@@ -155,8 +155,8 @@ internal sealed class TerracottaLobbyController : IDisposable
             5 => "房间未能完成协议协商。请双方核对陶瓦版本后重试。",
             _ => "陶瓦联机会话遇到异常。"
         }),
-        null => ComponentCached ? "组件已在本机，启用后即可创建或加入房间。" : "陶瓦联机为可选组件，下载启用后即可创建或加入房间。",
-        _ => "正在等待陶瓦联机返回状态…"
+        null => ComponentCached ? LauncherText.Get("组件已在本机，启用后即可创建或加入房间。") : LauncherText.Get("陶瓦联机为可选组件，下载启用后即可创建或加入房间。"),
+        _ => LauncherText.Get("正在等待陶瓦联机返回状态…")
     });
 
     // ---------- Navigation ----------
@@ -186,10 +186,10 @@ internal sealed class TerracottaLobbyController : IDisposable
 
     // ---------- Actions ----------
 
-    internal Task EnableAsync() => RunAsync("正在准备陶瓦联机组件…", EnableAsync);
-    internal Task CreateAsync() => RunAsync("正在发起建房…", token => _connection!.CreateAsync(PlayerName(), token));
-    internal Task JoinAsync() => RunAsync("正在加入房间…", token => _connection!.JoinAsync(Code, PlayerName(), token));
-    internal Task LeaveAsync() => RunAsync(Stage == LobbyStage.Room ? "正在退出房间…" : "正在返回大厅…", token => _connection!.LeaveAsync(token));
+    internal Task EnableAsync() => RunAsync(LauncherText.Get("正在准备陶瓦联机组件…"), EnableAsync);
+    internal Task CreateAsync() => RunAsync(LauncherText.Get("正在发起建房…"), token => _connection!.CreateAsync(PlayerName(), token));
+    internal Task JoinAsync() => RunAsync(LauncherText.Get("正在加入房间…"), token => _connection!.JoinAsync(Code, PlayerName(), token));
+    internal Task LeaveAsync() => RunAsync(Stage == LobbyStage.Room ? LauncherText.Get("正在退出房间…") : LauncherText.Get("正在返回大厅…"), token => _connection!.LeaveAsync(token));
 
     internal void PasteCode()
     {
@@ -218,9 +218,9 @@ internal sealed class TerracottaLobbyController : IDisposable
     internal Task RequestUninstallAsync()
     {
         if (_disposed || _activeLabel is not null) return Task.CompletedTask;
-        if (Stage == LobbyStage.Room && ModMain.MyMsgBox("卸载组件会退出当前联机房间。", "卸载陶瓦组件", "卸载", "取消", IsWarn: true) != 1)
+        if (Stage == LobbyStage.Room && ModMain.MyMsgBox(LauncherText.Get("卸载组件会退出当前联机房间。"), LauncherText.Get("卸载陶瓦组件"), LauncherText.Get("卸载"), LauncherText.Get("取消"), IsWarn: true) != 1)
             return Task.CompletedTask;
-        return RunAsync("正在卸载陶瓦联机组件…", UninstallAsync);
+        return RunAsync(LauncherText.Get("正在卸载陶瓦联机组件…"), UninstallAsync);
     }
 
     // ---------- Component page actions ----------
@@ -235,18 +235,18 @@ internal sealed class TerracottaLobbyController : IDisposable
         _checkedAt = DateTime.Now;
     }, updates: true);
 
-    internal Task VerifyComponentAsync() => RunAsync("正在校验组件文件…", async token =>
+    internal Task VerifyComponentAsync() => RunAsync(LauncherText.Get("正在校验组件文件…"), async token =>
         _health = await TerracottaComponent.VerifyAsync(_componentDirectory, token), updates: true);
 
     internal Task RepairComponentAsync()
     {
         if (!CanChangeComponent) return Task.CompletedTask;
-        return RunAsync("正在修复陶瓦联机组件…", async token =>
+        return RunAsync(LauncherText.Get("正在修复陶瓦联机组件…"), async token =>
         {
             await StopConnectionAsync();
             await TerracottaComponent.EnsureAsync(_componentDirectory, token, QueueDownloadAsync);
             _health = await TerracottaComponent.VerifyAsync(_componentDirectory, token);
-            _updateNotice = _health == TerracottaHealth.Intact ? "组件文件已修复。" : "";
+            _updateNotice = _health == TerracottaHealth.Intact ? LauncherText.Get("组件文件已修复。") : "";
         }, updates: true);
     }
 
@@ -254,30 +254,30 @@ internal sealed class TerracottaLobbyController : IDisposable
     {
         if (!CanChangeComponent || _upstream?.Package is not { } package) return Task.CompletedTask;
         if (ModMain.MyMsgBox(
-                $"陶瓦联机 {package.Version} 尚未由启动器适配。安装包会按上游提供的 SHA-256 校验，但新版本的功能或接口可能有变化。" +
-                $"\n\n安装后会停用当前的陶瓦联机；如果新版本无法正常启动，会自动改回 {TerracottaComponent.Version}。",
-                $"安装陶瓦联机 {package.Version}", "安装并使用", "取消") != 1)
+                LauncherText.Format("陶瓦联机 {0} 尚未由启动器适配。安装包会按上游提供的 SHA-256 校验，但新版本的功能或接口可能有变化。", package.Version) +
+                LauncherText.Format("\n\n安装后会停用当前的陶瓦联机；如果新版本无法正常启动，会自动改回 {0}。", TerracottaComponent.Version),
+                LauncherText.Format("安装陶瓦联机 {0}", package.Version), LauncherText.Get("安装并使用"), LauncherText.Get("取消")) != 1)
             return Task.CompletedTask;
-        return RunAsync($"正在安装陶瓦联机 {package.Version}…", async token =>
+        return RunAsync(LauncherText.Format("正在安装陶瓦联机 {0}…", package.Version), async token =>
         {
             await StopConnectionAsync();
             TerracottaRelease installed = await TerracottaComponent.InstallReleaseAsync(_componentDirectory, package, token, QueueDownloadAsync);
             _selected = installed;
             _health = await TerracottaComponent.VerifyAsync(_componentDirectory, token);
-            _updateNotice = $"已安装陶瓦联机 {installed.Version}，回到联机大厅启用即可使用。";
+            _updateNotice = LauncherText.Format("已安装陶瓦联机 {0}，回到联机大厅启用即可使用。", installed.Version);
         }, updates: true);
     }
 
     internal Task UseBundledAsync()
     {
         if (!CanChangeComponent || SelectedRelease.IsBundled) return Task.CompletedTask;
-        return RunAsync($"正在改回陶瓦联机 {TerracottaComponent.Version}…", async token =>
+        return RunAsync(LauncherText.Format("正在改回陶瓦联机 {0}…", TerracottaComponent.Version), async token =>
         {
             await StopConnectionAsync();
             await TerracottaComponent.UseBundledAsync(_componentDirectory, removeSelected: true, token);
             _selected = null;
             _health = await TerracottaComponent.VerifyAsync(_componentDirectory, token);
-            _updateNotice = $"已改回启动器适配的 {TerracottaComponent.Version}。";
+            _updateNotice = LauncherText.Format("已改回启动器适配的 {0}。", TerracottaComponent.Version);
         }, updates: true);
     }
 
@@ -303,7 +303,7 @@ internal sealed class TerracottaLobbyController : IDisposable
             await TerracottaComponent.UseBundledAsync(_componentDirectory, removeSelected: false, CancellationToken.None);
             _selected = null;
             _health = null;
-            throw new IOException($"陶瓦联机 {failed} 未能正常启动，已改回启动器适配的 {TerracottaComponent.Version}，请重新启用。", error);
+            throw new IOException(LauncherText.Format("陶瓦联机 {0} 未能正常启动，已改回启动器适配的 {1}，请重新启用。", failed, TerracottaComponent.Version), error);
         }
         if (_disposed)
         {
@@ -350,7 +350,7 @@ internal sealed class TerracottaLobbyController : IDisposable
         }
         catch (OperationCanceledException error) when (_disposed || error.InnerException is not TimeoutException)
         {
-            if (!_disposed) Report("操作已取消，可以重试。");
+            if (!_disposed) Report(LauncherText.Get("操作已取消，可以重试。"));
         }
         catch (Exception error)
         {
@@ -373,7 +373,7 @@ internal sealed class TerracottaLobbyController : IDisposable
         {
             HttpRequestException { StatusCode: null, InnerException: null } own when updates => own.Message,
             HttpRequestException or JsonException or OperationCanceledException =>
-                updates ? "无法连接 GitHub，请检查网络后重试。" : "陶瓦联机暂时没有响应，请稍后重试。",
+                updates ? LauncherText.Get("无法连接 GitHub，请检查网络后重试。") : LauncherText.Get("陶瓦联机暂时没有响应，请稍后重试。"),
             _ => error.Message
         };
     }
@@ -398,7 +398,7 @@ internal sealed class TerracottaLobbyController : IDisposable
                 connection.Dispose();
                 _connection = null;
                 ResetRoom();
-                _error = "与陶瓦联机组件的连接已中断，请重新启用。";
+                _error = LauncherText.Get("与陶瓦联机组件的连接已中断，请重新启用。");
                 NotifyChanged();
             }
         }

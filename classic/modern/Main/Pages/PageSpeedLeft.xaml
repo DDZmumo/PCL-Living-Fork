@@ -58,12 +58,12 @@
             <TextBlock Style="{StaticResource Split}" />
             <TextBlock Text="0 B/s" Name="LabSpeed" Style="{StaticResource MetricValue}" />
         </StackPanel>
-        <StackPanel Grid.Row="2" Style="{StaticResource Metric}" ToolTip="启动器文件任务的实际读写字节统计，包含系统缓存。">
+        <StackPanel Grid.Row="2" Style="{StaticResource Metric}" ToolTip="{lang:Tr '启动器文件任务的实际读写字节统计，包含系统缓存。'}">
             <TextBlock Text="{lang:Tr '读取速度'}" Style="{StaticResource MetricTitle}" />
             <TextBlock Style="{StaticResource Split}" />
             <TextBlock Text="0 B/s" Name="LabReadSpeed" Style="{StaticResource MetricValue}" />
         </StackPanel>
-        <StackPanel Grid.Row="3" Style="{StaticResource Metric}" ToolTip="启动器文件任务的实际读写字节统计，包含系统缓存。">
+        <StackPanel Grid.Row="3" Style="{StaticResource Metric}" ToolTip="{lang:Tr '启动器文件任务的实际读写字节统计，包含系统缓存。'}">
             <TextBlock Text="{lang:Tr '写入速度'}" Style="{StaticResource MetricTitle}" />
             <TextBlock Style="{StaticResource Split}" />
             <TextBlock Text="0 B/s" Name="LabWriteSpeed" Style="{StaticResource MetricValue}" />

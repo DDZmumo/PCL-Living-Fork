@@ -79,7 +79,12 @@ internal static class LegacySettingsTests {
             LauncherText.Select(LauncherText.English);
             Equal("设置", LauncherText.Get("设置"));
             Equal("Settings", LauncherText.Get("设置", LauncherText.Selected));
-            fixture.Engine.Set(LauncherText.Setting, LauncherText.Selected);
+            Equal(LauncherText.Chinese, fixture.Engine.Get(LauncherText.Setting));
+            fixture.Pcl.FailAfterSetOnce = LauncherText.Setting;
+            Throws<InvalidOperationException>(() => fixture.Engine.SaveLanguage(LauncherText.English));
+            Equal(LauncherText.Chinese, fixture.Engine.Get(LauncherText.Setting));
+            Throws<ArgumentOutOfRangeException>(() => fixture.Engine.SaveLanguage("not-a-locale"));
+            fixture.Engine.SaveLanguage(LauncherText.Selected);
             fixture.Entries[LauncherText.Setting].ValueCache.Clear();
             LauncherText.Initialize(fixture.Engine.Get(LauncherText.Setting) as string);
             Equal("Language", LauncherText.Get("语言"));

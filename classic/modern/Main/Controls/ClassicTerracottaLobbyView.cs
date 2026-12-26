@@ -46,7 +46,7 @@ internal sealed class ClassicTerracottaLobbyView : IDisposable
     private readonly MyButton _copy;
     private DateTime _copiedAt = DateTime.MinValue;
     private readonly Grid _codeRow = new() { Margin = new Thickness(0, 16, 0, 0) };
-    private readonly MyTextBox _codeBox = new() { Height = 35, MaxLength = 512, HintText = "粘贴房主分享的 U/ 开头房间码", FontSize = 14 };
+    private readonly MyTextBox _codeBox = new() { Height = 35, MaxLength = 512, HintText = LauncherText.Get("粘贴房主分享的 U/ 开头房间码"), FontSize = 14 };
     private readonly MyButton _paste;
 
     // ---- Actions ----
@@ -73,7 +73,7 @@ internal sealed class ClassicTerracottaLobbyView : IDisposable
     private readonly TextBlock _health = Secondary("", 13);
     private readonly MyLoading _work = Spinner();
     private readonly MyButton _verify, _repair, _bundled, _check, _install, _releasePage;
-    private readonly MyLoading _checking = Spinner("正在查询 GitHub…");
+    private readonly MyLoading _checking = Spinner(LauncherText.Get("正在查询 GitHub…"));
     private readonly StackPanel _result = new() { Margin = new Thickness(0, 12, 0, 0) }, _newer = new();
     private readonly TextBlock _resultTitle = new() { FontSize = 16, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _resultMeta = Secondary("", 12);
@@ -128,23 +128,23 @@ internal sealed class ClassicTerracottaLobbyView : IDisposable
         var controls = new StackPanel();
         foreach (UIElement part in new UIElement[] { status, _headline, _detail, _busy, _error, _ticket, _codeRow, _actions }) controls.Children.Add(part);
         _lobby.Children.Add(statusCard);
-        var diagnose = Button("开始检测", () => _ = _page.DiagnoseAsync());
+        var diagnose = Button(LauncherText.Get("开始检测"), () => _ = _page.DiagnoseAsync());
         _diagnostics = new TerracottaDiagnosticPanel(diagnose, text => diagnose.Text = text, Secondary, classic: true);
         statusBody.Children.Add(new TerracottaLobbyLayout(controls, _diagnostics, "ColorBrush6"));
 
         // ---------- Steps ----------
         _hostSteps = [
-            new StepRow(1, "选择游戏实例", Button(LauncherText.Get("选择实例"), _page.ChooseInstance)),
-            new StepRow(2, "进入存档并对局域网开放", Button(LauncherText.Get("启动游戏"), _page.LaunchGame)),
-            new StepRow(3, "创建房间并分享房间码", null)
+            new StepRow(1, LauncherText.Get("选择游戏实例"), Button(LauncherText.Get("选择实例"), _page.ChooseInstance)),
+            new StepRow(2, LauncherText.Get("进入存档并对局域网开放"), Button(LauncherText.Get("启动游戏"), _page.LaunchGame)),
+            new StepRow(3, LauncherText.Get("创建房间并分享房间码"), null)
         ];
-        _hostGuide = GuideCard("开房准备", "按顺序完成，陶瓦会自动找到你对局域网开放的世界。", _hostSteps);
+        _hostGuide = GuideCard(LauncherText.Get("开房准备"), LauncherText.Get("按顺序完成，陶瓦会自动找到你对局域网开放的世界。"), _hostSteps);
         _joinSteps = [
-            new StepRow(1, "获取房间码", null),
-            new StepRow(2, "粘贴并加入", null),
-            new StepRow(3, "进入多人游戏", Button(LauncherText.Get("启动游戏"), _page.LaunchGame))
+            new StepRow(1, LauncherText.Get("获取房间码"), null),
+            new StepRow(2, LauncherText.Get("粘贴并加入"), null),
+            new StepRow(3, LauncherText.Get("进入多人游戏"), Button(LauncherText.Get("启动游戏"), _page.LaunchGame))
         ];
-        _joinGuide = GuideCard("加入好友的房间", "支持独立陶瓦、HMCL 与 PCL CE 创建的标准 U/ 房间码。", _joinSteps);
+        _joinGuide = GuideCard(LauncherText.Get("加入好友的房间"), LauncherText.Get("支持独立陶瓦、HMCL 与 PCL CE 创建的标准 U/ 房间码。"), _joinSteps);
         (_membersCard, StackPanel membersBody) = Card(LauncherText.Get("房间成员"));
         membersBody.Children.Add(_members);
         _lobby.Children.Add(_hostGuide); _lobby.Children.Add(_joinGuide); _lobby.Children.Add(_membersCard);
@@ -167,7 +167,7 @@ internal sealed class ClassicTerracottaLobbyView : IDisposable
         _updates.Children.Add(_updateError); _updates.Children.Add(_updateNotice);
 
         var (componentCard, component) = Card(LauncherText.Get("陶瓦联机组件"));
-        component.Children.Add(Secondary("联机由陶瓦联机组件完成；启动器默认使用经过适配验证的版本。", 13));
+        component.Children.Add(Secondary(LauncherText.Get("联机由陶瓦联机组件完成；启动器默认使用经过适配验证的版本。"), 13));
         _version.SetResourceReference(TextBlock.ForegroundProperty, "ColorBrush2");
         component.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 12, 0, 0), Children = { _version, _origin } });
         component.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0), Children = { _healthDot, _health } });
@@ -176,13 +176,13 @@ internal sealed class ClassicTerracottaLobbyView : IDisposable
         _updates.Children.Add(componentCard);
 
         var (upstreamCard, upstream) = Card(LauncherText.Get("上游更新"));
-        upstream.Children.Add(Secondary("查询陶瓦联机在 GitHub 上的最新发布。", 13));
+        upstream.Children.Add(Secondary(LauncherText.Get("查询陶瓦联机在 GitHub 上的最新发布。"), 13));
         upstream.Children.Add(Row(_check));
         upstream.Children.Add(_checking);
         _result.Children.Add(_resultTitle); _result.Children.Add(_resultMeta);
         _newer.Children.Add(_notes);
         _newer.Children.Add(new MyHint { Theme = MyHint.Themes.Yellow, Margin = new Thickness(0, 12, 0, 0),
-            Text = $"这个版本尚未由启动器适配。安装包会按上游提供的 SHA-256 校验；如果安装后无法正常启动，会自动改回 {TerracottaComponent.Version}。" });
+            Text = LauncherText.Format("这个版本尚未由启动器适配。安装包会按上游提供的 SHA-256 校验；如果安装后无法正常启动，会自动改回 {0}。", TerracottaComponent.Version) });
         _newer.Children.Add(_unavailable);
         _newer.Children.Add(Row(_install, _releasePage));
         _result.Children.Add(_newer);
@@ -242,22 +242,22 @@ internal sealed class ClassicTerracottaLobbyView : IDisposable
         int players = _page.Players.Count;
 
         _headline.Text = activity is not null && stage == TerracottaLobbyController.LobbyStage.Setup ? LauncherText.Get("正在准备陶瓦联机") : stage switch {
-            TerracottaLobbyController.LobbyStage.Setup => "和好友一起联机",
-            TerracottaLobbyController.LobbyStage.Lobby => joinFlow ? "加入好友的世界" : "邀请好友来你的世界",
-            TerracottaLobbyController.LobbyStage.Connecting => host ? "正在开设房间" : "正在连接房主",
-            TerracottaLobbyController.LobbyStage.Room => host ? "房间已就绪" : "已加入房间",
-            _ => "联机已中断"
+            TerracottaLobbyController.LobbyStage.Setup => LauncherText.Get("和好友一起联机"),
+            TerracottaLobbyController.LobbyStage.Lobby => joinFlow ? LauncherText.Get("加入好友的世界") : LauncherText.Get("邀请好友来你的世界"),
+            TerracottaLobbyController.LobbyStage.Connecting => host ? LauncherText.Get("正在开设房间") : LauncherText.Get("正在连接房主"),
+            TerracottaLobbyController.LobbyStage.Room => host ? LauncherText.Get("房间已就绪") : LauncherText.Get("已加入房间"),
+            _ => LauncherText.Get("联机已中断")
         };
         _headline.SetResourceReference(TextBlock.ForegroundProperty, failed ? "ColorBrushDangerText" : "ColorBrush2");
         _detail.Text = activity ?? (lobby
-            ? joinFlow ? "粘贴房主分享的房间码，即可加入对方的世界。" : "在游戏中对局域网开放存档后创建房间，再把房间码发给好友。"
+            ? joinFlow ? LauncherText.Get("粘贴房主分享的房间码，即可加入对方的世界。") : LauncherText.Get("在游戏中对局域网开放存档后创建房间，再把房间码发给好友。")
             : _page.StatusText);
         _statusText.Text = stage switch {
-            TerracottaLobbyController.LobbyStage.Setup => "未启用",
-            TerracottaLobbyController.LobbyStage.Lobby => "陶瓦联机已就绪",
-            TerracottaLobbyController.LobbyStage.Connecting => "连接中",
-            TerracottaLobbyController.LobbyStage.Room => players > 0 ? $"在线 · {players} 人" : "在线",
-            _ => "已中断"
+            TerracottaLobbyController.LobbyStage.Setup => LauncherText.Get("未启用"),
+            TerracottaLobbyController.LobbyStage.Lobby => LauncherText.Get("陶瓦联机已就绪"),
+            TerracottaLobbyController.LobbyStage.Connecting => LauncherText.Get("连接中"),
+            TerracottaLobbyController.LobbyStage.Room => players > 0 ? LauncherText.Format("在线 · {0} 人", players) : LauncherText.Get("在线"),
+            _ => LauncherText.Get("已中断")
         };
         _statusDot.SetResourceReference(Shape.FillProperty, failed ? "ColorBrushDangerText" :
             room ? "ColorBrushSuccessText" : lobby ? "ColorBrush3" : "ColorBrushGray4");
@@ -303,27 +303,27 @@ internal sealed class ClassicTerracottaLobbyView : IDisposable
         string? instance = _page.InstanceName;
         bool running = _page.GameRunning, chosen = instance is not null;
         int current = scanning ? 3 : !chosen ? 1 : !running ? 2 : 3;
-        _hostSteps[0].Show(chosen ? StepState.Done : StepState.Current, chosen ? "当前实例 · " + instance : "尚未选择游戏实例", true, idle && _page.CanChooseInstance);
+        _hostSteps[0].Show(chosen ? StepState.Done : StepState.Current, chosen ? LauncherText.Get("当前实例 · ") + instance : LauncherText.Get("尚未选择游戏实例"), true, idle && _page.CanChooseInstance);
         _hostSteps[1].Show(running ? StepState.Done : current == 2 ? StepState.Current : StepState.Pending,
-            running ? "游戏运行中 · 进入存档后按 Esc，选择「对局域网开放」" : "启动游戏，进入存档后按 Esc，选择「对局域网开放」", !running, idle && _page.CanLaunch);
+            running ? LauncherText.Get("游戏运行中 · 进入存档后按 Esc，选择「对局域网开放」") : LauncherText.Get("启动游戏，进入存档后按 Esc，选择「对局域网开放」"), !running, idle && _page.CanLaunch);
         _hostSteps[2].Show(current == 3 ? StepState.Current : StepState.Pending,
-            scanning ? _page.StatusText : "点击上方“创建房间”，陶瓦会生成房间码", false, false);
+            scanning ? _page.StatusText : LauncherText.Get("点击上方“创建房间”，陶瓦会生成房间码"), false, false);
     }
 
     private void UpdateJoinSteps(bool idle, bool connecting)
     {
         bool hasCode = !string.IsNullOrWhiteSpace(_page.Code), running = _page.GameRunning;
-        _joinSteps[0].Show(hasCode || connecting ? StepState.Done : StepState.Current, "向房主索要以 U/ 开头的房间码", false, false);
+        _joinSteps[0].Show(hasCode || connecting ? StepState.Done : StepState.Current, LauncherText.Get("向房主索要以 U/ 开头的房间码"), false, false);
         _joinSteps[1].Show(connecting || hasCode ? StepState.Current : StepState.Pending,
-            connecting ? _page.StatusText : "粘贴到上方输入框，点击“加入房间”", false, false);
+            connecting ? _page.StatusText : LauncherText.Get("粘贴到上方输入框，点击“加入房间”"), false, false);
         _joinSteps[2].Show(running ? StepState.Done : StepState.Pending,
-            running ? "游戏运行中 · 加入后在多人游戏列表中进入房间" : "加入后启动游戏，在多人游戏列表中进入房间", !running, idle && _page.CanLaunch);
+            running ? LauncherText.Get("游戏运行中 · 加入后在多人游戏列表中进入房间") : LauncherText.Get("加入后启动游戏，在多人游戏列表中进入房间"), !running, idle && _page.CanLaunch);
     }
 
     private void UpdateMembers()
     {
         IReadOnlyList<TerracottaPlayer> players = _page.Players;
-        _membersCard.Title = $"房间成员 · {players.Count} 人";
+        _membersCard.Title = LauncherText.Format("房间成员 · {0} 人", players.Count);
         string signature = string.Join("\n", players.Select(player => player.Name + "\t" + player.Kind + "\t" + player.Vendor));
         if (signature == _membersSignature) return;
         _membersSignature = signature;
@@ -333,7 +333,7 @@ internal sealed class ClassicTerracottaLobbyView : IDisposable
 
     private static FrameworkElement MemberRow(TerracottaPlayer player)
     {
-        string name = string.IsNullOrWhiteSpace(player.Name) ? "玩家" : player.Name.Trim();
+        string name = string.IsNullOrWhiteSpace(player.Name) ? LauncherText.Get("玩家") : player.Name.Trim();
         bool hostRow = player.Kind == "HOST";
         var row = new Grid { MinHeight = 44, ColumnDefinitions = { new ColumnDefinition { Width = GridLength.Auto }, new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } } };
         var avatar = new Grid { Width = 30, Height = 30, Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
@@ -364,10 +364,10 @@ internal sealed class ClassicTerracottaLobbyView : IDisposable
         _origin.SetResourceReference(TextBlock.ForegroundProperty, selected.IsBundled ? "ColorBrush3" : "ColorBrushWarningText");
         TerracottaHealth? health = page.Health;
         _health.Text = health switch {
-            TerracottaHealth.Intact => "组件文件完好，SHA-256 校验通过",
-            TerracottaHealth.Damaged => "组件文件与记录的 SHA-256 不符，建议修复",
-            TerracottaHealth.Missing => "组件尚未下载，启用联机或点击下载时安装",
-            _ => "尚未校验组件文件"
+            TerracottaHealth.Intact => LauncherText.Get("组件文件完好，SHA-256 校验通过"),
+            TerracottaHealth.Damaged => LauncherText.Get("组件文件与记录的 SHA-256 不符，建议修复"),
+            TerracottaHealth.Missing => LauncherText.Get("组件尚未下载，启用联机或点击下载时安装"),
+            _ => LauncherText.Get("尚未校验组件文件")
         };
         _healthDot.SetResourceReference(Shape.FillProperty, health switch {
             TerracottaHealth.Intact => "ColorBrushSuccessText",
@@ -381,7 +381,7 @@ internal sealed class ClassicTerracottaLobbyView : IDisposable
         _repair.IsEnabled = canChange;
         _repair.ToolTip = canChange ? null : LauncherText.Get("请先退出房间");
         _verify.IsEnabled = idle;
-        _bundled.Text = $"改回 {TerracottaComponent.Version}";
+        _bundled.Text = LauncherText.Format("改回 {0}", TerracottaComponent.Version);
         Show(_bundled, !selected.IsBundled);
         _bundled.IsEnabled = canChange;
 
@@ -392,10 +392,10 @@ internal sealed class ClassicTerracottaLobbyView : IDisposable
         Show(_result, upstream is not null && !checking);
         if (upstream is not null) {
             bool newer = upstream.IsNewerThan(selected.Version);
-            string date = upstream.Published is { } published ? " · 发布于 " + published.LocalDateTime.ToString("yyyy-MM-dd") : "";
-            _resultTitle.Text = newer ? $"发现新版本 v{upstream.Version}" : selected.Version == upstream.Version ? LauncherText.Get("已在使用最新版本") : "当前版本不低于上游最新版";
+            string date = upstream.Published is { } published ? LauncherText.Get(" · 发布于 ") + published.LocalDateTime.ToString("yyyy-MM-dd") : "";
+            _resultTitle.Text = newer ? LauncherText.Format("发现新版本 v{0}", upstream.Version) : selected.Version == upstream.Version ? LauncherText.Get("已在使用最新版本") : LauncherText.Get("当前版本不低于上游最新版");
             _resultTitle.SetResourceReference(TextBlock.ForegroundProperty, newer ? "ColorBrush2" : "ColorBrush1");
-            _resultMeta.Text = $"上游最新 v{upstream.Version}{date} · 当前使用 v{selected.Version}";
+            _resultMeta.Text = LauncherText.Format("上游最新 v{0}{1} · 当前使用 v{2}", upstream.Version, date, selected.Version);
             Show(_newer, newer);
             if (!ReferenceEquals(_shownUpstream, upstream)) {
                 _shownUpstream = upstream;
@@ -406,7 +406,7 @@ internal sealed class ClassicTerracottaLobbyView : IDisposable
             _install.IsEnabled = canChange;
             _install.ToolTip = canChange ? null : LauncherText.Get("请先退出房间");
         }
-        _checkedAt.Text = page.CheckedAt is { } at ? "上次检查 · " + at.ToString("HH:mm") : "";
+        _checkedAt.Text = page.CheckedAt is { } at ? LauncherText.Get("上次检查 · ") + at.ToString("HH:mm") : "";
         Show(_checkedAt, page.CheckedAt is not null && !checking);
         SetHint(_updateError, page.UpdateError);
         SetHint(_updateNotice, page.UpdateNotice);

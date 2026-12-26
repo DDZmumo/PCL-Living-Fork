@@ -1214,6 +1214,7 @@ native/ui_effects/MotionFade.hlsl
 native/ui_effects/Tide.hlsl
 tests/PCLLF.Native.Facade.Tests/ConnectorChecks.cs
 tests/PCLLF.Native.Facade.Tests/ResourceSwitchChecks.cs
+tests/PCLLF.Native.Facade.Tests/LanguageChecks.cs
 
 
 ========================================================================

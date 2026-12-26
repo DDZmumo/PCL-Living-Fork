@@ -195,7 +195,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
         if (expanded && !_railExpansionAvailable) return;
         if (_railExpanded == expanded && !immediate) return;
         _railExpanded = expanded;
-        string actionText = expanded ? "收起导航栏" : "展开导航栏";
+        string actionText = expanded ? LauncherText.Get("收起导航栏") : LauncherText.Get("展开导航栏");
         RailToggleButton.ToolTip = actionText;
         AutomationProperties.SetName(RailToggleButton, actionText);
         UpdateRailToolTips();
@@ -370,7 +370,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
                 ShowAccountLabel(accountName, method);
                 RefreshAccountCardPicture(accountName, state.AccountPictureKey, state.AccountUuid);
                 AccountButton.ToolTip = method.Length == 0 ? accountName : accountName + "\n" + method;
-                AutomationProperties.SetName(AccountButton, "当前账户：" + accountName + (method.Length == 0 ? "" : "，" + method));
+                AutomationProperties.SetName(AccountButton, LauncherText.Get("当前账户：") + accountName + (method.Length == 0 ? "" : "，" + method));
             }
             if (avatarChanged)
             {
@@ -415,10 +415,10 @@ public partial class GlassLauncherView : UserControl, IDisposable
             RecentWorldCard.Visibility = state.RecentWorldAvailable ? Visibility.Visible : Visibility.Collapsed;
             RecentWorldButton.ToolTip = string.IsNullOrWhiteSpace(state.RecentWorldDetail) ? LauncherText.Get("继续游玩") : state.RecentWorldDetail;
             RecentWorldNameText.Text = state.RecentWorldName ?? string.Empty;
-            RecentWorldDetailText.Text = string.IsNullOrWhiteSpace(state.RecentWorldDetail) ? LauncherText.Get("继续游玩") : "继续游玩 · " + state.RecentWorldDetail;
+            RecentWorldDetailText.Text = string.IsNullOrWhiteSpace(state.RecentWorldDetail) ? LauncherText.Get("继续游玩") : LauncherText.Get("继续游玩 · ") + state.RecentWorldDetail;
             RecentWorldImage.Source = state.RecentWorldIcon;
             WorldFallbackGlyph.Visibility = state.RecentWorldIcon is null ? Visibility.Visible : Visibility.Collapsed;
-            AutomationProperties.SetName(RecentWorldButton, "继续游玩：" + (state.RecentWorldName ?? string.Empty));
+            AutomationProperties.SetName(RecentWorldButton, LauncherText.Get("继续游玩：") + (state.RecentWorldName ?? string.Empty));
             ApplyPalette(state.UseDarkText);
             WorkspaceHint.Text = LauncherText.Get("页面选项");
             SetSelectedNavigation(ShouldSnapMotion);
@@ -1085,7 +1085,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
         if (_accountOpen) AccountPopover.Visibility = Visibility.Visible;
         AccountPopover.IsHitTestVisible = _accountOpen;
         _accountMotion.Retarget(_accountOpen ? 1 : 0, immediate);
-        AutomationProperties.SetHelpText(AccountButton, _accountOpen ? "账户面板已展开" : "打开账户面板");
+        AutomationProperties.SetHelpText(AccountButton, _accountOpen ? LauncherText.Get("账户面板已展开") : LauncherText.Get("打开账户面板"));
         if (_accountOpen)
             AccountPopover.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
         ScheduleLayout();
@@ -1912,7 +1912,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
             FontWeight weight = i == index ? FontWeights.Medium : FontWeights.Normal;
             buttons[i].FontWeight = weight;
             labels[i].FontWeight = weight;
-            AutomationProperties.SetItemStatus(buttons[i], i == index ? "当前页面" : string.Empty);
+            AutomationProperties.SetItemStatus(buttons[i], i == index ? LauncherText.Get("当前页面") : string.Empty);
             buttons[i].SetResourceReference(Control.ForegroundProperty, i == index ? "GlassRailAccentBrush" : "GlassTextBrush");
             UpdateNavigationHover(buttons[i], immediate);
         }
@@ -1950,7 +1950,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
     {
         if (_navigationHoverMotions.TryGetValue(button, out SpringMotion motion))
         {
-            bool selected = AutomationProperties.GetItemStatus(button) == "当前页面";
+            bool selected = AutomationProperties.GetItemStatus(button) == LauncherText.Get("当前页面");
             double target = button.IsEnabled && button.IsMouseOver ? (selected ? .45 : 1) : 0;
             motion.Retarget(target, immediate || _state.ReduceMotion || !button.IsLoaded);
         }
@@ -3348,7 +3348,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
         if (open) { SetAccountOpen(false); AccountSideSurface.Visibility = AccountSceneHost.Visibility = Visibility.Visible; }
         _workspaceMotion ??= new SpringMotion(this, 0, ApplyAccountWorkspace, SidebarFlipSpring) { MaxFrameSeconds = TransitionFrameCap };
         _workspaceMotion.Retarget(open ? 1 : 0, immediate || ShouldSnapMotion);
-        AutomationProperties.SetHelpText(AccountButton, open ? "账号页面已打开" : "打开账号页面");
+        AutomationProperties.SetHelpText(AccountButton, open ? LauncherText.Get("账号页面已打开") : LauncherText.Get("打开账号页面"));
         AccountSideSurface.IsHitTestVisible = AccountSceneHost.IsHitTestVisible = open;
         // The page underneath is not just hidden but inert: no clicks, focus or keyboard activation reach it.
         MainColumn.IsHitTestVisible = !open; MainColumn.IsEnabled = !open;
