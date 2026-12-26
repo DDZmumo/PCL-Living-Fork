@@ -884,9 +884,20 @@ internal sealed partial class GlassShellIntegration : IDisposable {
     }
     private void OnDrag(object? sender, EventArgs args) {
         if (Mouse.LeftButton != MouseButtonState.Pressed) return;
-        try { _owner.DragMove(); }
-        catch (InvalidOperationException) { }
+        nint handle = new WindowInteropHelper(_owner).Handle;
+        if (handle == 0) return;
+        // A custom GlassSurface can consume its direct mouse event before WPF starts DragMove (and DragMove also
+        // requires an already-active window). Enter the native window-move loop instead; it works for borderless
+        // windows, across both navigation layouts, without changing hit testing inside the page content.
+        ReleaseCapture();
+        SendMessage(handle, 0xA1, (nint)2, 0);
     }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool ReleaseCapture();
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern nint SendMessage(nint hWnd, uint message, nint wParam, nint lParam);
     internal static string ReadSelectedWallpaper() => Settings.Get<int>("UiBackgroundMode") == 0
         ? Settings.Get<string>("UiGlassWallpaperPath") ?? ""
         : "";
