@@ -18,6 +18,7 @@ internal static class JavaRuntimeDownloadChecks
 {
     internal static void Run(FixtureEnvironment environment)
     {
+        CheckInstallBadge(environment);
         using var scope = new VisualAssetChecks.Scope(environment, "java-runtime-download");
         var previous = ConfigProviders.Default;
         ConfigProviders.Default = new JsonConfigProvider(Path.Combine(scope.Root, "java-profile.json"));
@@ -210,6 +211,46 @@ internal static class JavaRuntimeDownloadChecks
         Native.Check(picker.IsExpanded, "Choosing a distribution unexpectedly closed the list.");
         Action("全部可下载").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Native.Check(!picker.IsExpanded, "Showing all downloads did not close the chooser.");
+    }
+
+    internal static void CheckInstallBadge(FixtureEnvironment environment)
+    {
+        using var scope = new VisualAssetChecks.Scope(environment, "java-install-badge");
+        var previous = ConfigProviders.Default;
+        ConfigProviders.Default = new JsonConfigProvider(Path.Combine(scope.Root, "java-profile.json"));
+        try {
+            Configs.JavaList.Set([]);
+            string target = Path.Combine(scope.Root, "installed");
+            byte[] zip = MakeZip();
+            string digest = Convert.ToHexString(SHA256.HashData(zip));
+            var requests = new RuntimeResponses(zip, digest);
+            using var client = new HttpClient(requests);
+            var store = new ManagedJavaRuntimeStore(target, client, new MmcJavaPinStore(Path.Combine(scope.Root, "pins")));
+            var package = new JavaRuntimePackage("aa", "temurin", "21.0.7+6", 21, "x64", "jdk", "runtime.zip", zip.Length);
+            var archive = new JavaRuntimeArchive(new Uri("https://runtime.invalid/runtime.zip"), digest);
+
+            using var page = new GlassJavaDownloadPage(target);
+            page.Open(loadData: false);
+            Native.Call(page.GetType(), "AddPackage", page, package);
+            Native.Call(page.GetType(), "AddPackage", page, package with { Id = "bb", Architecture = "arm64" });
+            var shell = (GlassShellIntegration)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(GlassShellIntegration));
+            Native.Set(shell, "_activeJava", page);
+            var results = (StackPanel)Native.Get(page, "_results")!;
+            var rows = results.Children.OfType<Grid>().ToArray();
+            bool Marked(Grid row) => Children(row).OfType<TextBlock>().Any(t => t.Text == LauncherText.Get("本机已有"));
+            shell.RefreshJavaPages();
+            Native.Check(rows.Length == 2 && !rows.Any(Marked), "New catalogue rows were marked installed.");
+
+            ((Task<Java>)Native.Call(typeof(ManagedJavaRuntimeStore), "InstallCoreAsync", store, package, archive,
+                CancellationToken.None, null, null, (Func<Java, CancellationToken, Task<bool>>)SyntheticProbe)!).GetAwaiter().GetResult();
+            shell.RefreshJavaPages();
+            Native.Check(Marked(rows[0]) && !Marked(rows[1]) && requests.Downloads == 1 &&
+                results.Children.OfType<Grid>().SequenceEqual(rows), "Installation did not update only the matching row in place.");
+            Configs.JavaList.Set([]);
+            shell.RefreshJavaPages();
+            Native.Check(!rows.Any(Marked), "The download page kept a stale installation marker.");
+        } finally { try { ConfigProviders.Default.Save(); } finally { ConfigProviders.Default = previous; } }
+        environment.AssertNoForbiddenIo();
     }
 
     private static void TaskStepsAndLayout()

@@ -106,9 +106,9 @@ internal abstract class GlassJavaRuntimePage : ContentControl
         return button;
     }
 
-    private enum TagTone { Neutral, Accent, Warn }
+    protected enum TagTone { Neutral, Accent, Warn }
 
-    private FrameworkElement JavaTag(string text, TagTone tone)
+    protected FrameworkElement JavaTag(string text, TagTone tone)
     {
         var tag = new Grid { Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
         var fill = new Border { CornerRadius = new CornerRadius(6), Opacity = tone == TagTone.Neutral ? .08 : .15 };
@@ -120,7 +120,7 @@ internal abstract class GlassJavaRuntimePage : ContentControl
     }
 
     protected FrameworkElement Row(string? vendorKey, string version, string path, IEnumerable<string> tags, IEnumerable<Button> actions,
-        bool x86 = false, Func<TextBlock, FrameworkElement>? header = null)
+        bool x86 = false, Func<TextBlock, FrameworkElement>? header = null, Border? installation = null)
     {
         var vendor = Graphics.VendorOf(vendorKey);
         var row = new Grid { MinHeight = 72, Background = Brushes.Transparent };
@@ -147,6 +147,7 @@ internal abstract class GlassJavaRuntimePage : ContentControl
             if (warn) tag.ToolTip = LauncherText.Format("32 位 Java 的启动堆内存上限为 {0} MiB。", Java.X86MaxHeapMiB);
             tagRow.Children.Add(tag);
         }
+        if (installation != null) tagRow.Children.Add(installation);
         if (tagRow.Children.Count > 0) text.Children.Add(tagRow);
         TextBlock pathText = Theme.Note(path, 11.5); pathText.TextWrapping = TextWrapping.NoWrap; pathText.TextTrimming = TextTrimming.CharacterEllipsis;
         pathText.Margin = new Thickness(0, 5, 0, 0); pathText.Opacity = .85; pathText.ToolTip = path;
@@ -431,6 +432,8 @@ internal sealed class GlassJavaDownloadPage : GlassJavaRuntimePage, IDisposable
 
     private readonly DispatcherTimer _debounce;
     private readonly StackPanel _results = new();
+    private readonly string? _managedRoot;
+    private readonly List<(JavaRuntimePackage Package, Border Slot)> _installations = new();
     private readonly TextBlock _status;
     private readonly Button _cancel, _search;
     private readonly BlockCurveLoader _loader = new() { Width = 48, Height = 48, IsActive = false };
@@ -446,8 +449,9 @@ internal sealed class GlassJavaDownloadPage : GlassJavaRuntimePage, IDisposable
     private string? _vendor, _architecture, _package;
     private bool _active, _loadData, _disposed;
 
-    internal GlassJavaDownloadPage()
+    internal GlassJavaDownloadPage(string? managedRoot = null)
     {
+        _managedRoot = managedRoot;
         _major = GlassDialogControls.TextBox("21");
         _major.Width = 120;
         var versions = new StackPanel();
@@ -713,9 +717,10 @@ internal sealed class GlassJavaDownloadPage : GlassJavaRuntimePage, IDisposable
     private async void Search()
     {
         if (!_active || !_loadData || _disposed) return;
+        _results.Children.Clear();
+        _installations.Clear();
         if (!int.TryParse(_major.Text, out int major) || major is < JavaRuntimeCatalog.MinimumMajor or > JavaRuntimeCatalog.MaximumMajor)
         {
-            _results.Children.Clear();
             _status.Text = LauncherText.Format("请输入 {0} 至 {1} 的 Java 主版本。", JavaRuntimeCatalog.MinimumMajor, JavaRuntimeCatalog.MaximumMajor);
             return;
         }
@@ -726,29 +731,13 @@ internal sealed class GlassJavaDownloadPage : GlassJavaRuntimePage, IDisposable
         }
         _request?.Cancel();
         using var next = _request = new CancellationTokenSource();
-        _results.Children.Clear();
         SetSearching(true);
         try
         {
             var items = await JavaRuntimeDownloads.SearchAsync(major, architecture, _vendor, _package, next.Token);
             if (!ReferenceEquals(next, _request)) return;
-            var installations = items.Count == 0 ? [] : (Configs.JavaList.Get()?.ToArray() ?? [])
-                .Select(java => (Runtime: java, Package: ManagedJavaRuntimeStore.GetInstalledPackage(ManagedJavaRuntimeStore.DefaultRoot, java))).ToArray();
-            foreach (JavaRuntimePackage item in items)
-            {
-                var installed = installations.Any(entry => entry.Package?.IsSameArchive(item) == true) ? LauncherText.Get("本机已有") :
-                    installations.Any(entry => entry.Package is null && JavaRuntimeCatalog.MatchesLocalRuntime(item, entry.Runtime)) ? LauncherText.Get("本机同版本") : "";
-                var size = item.Size <= 0 ? LauncherText.Get("大小未知") : StringUtils.FormatByteSize(item.Size);
-                var download = GlassControls.Command(LauncherText.Get("开始下载"), () => JavaRuntimeDownloads.StartInstall(item),
-                    GlassControls.Tone.Primary, GlassControls.Size.Inline);
-                download.IsEnabled = JavaRuntimeDownloads.CanManage;
-                download.Margin = new Thickness(8, 0, 0, 0);
-                download.MinWidth = 72;
-                _results.Children.Add(_results.Children.Count == 0 ? new Border { Height = 4 } : Divider());
-                _results.Children.Add(Row(item.Distribution, "Java " + item.Version, item.FileName,
-                    [item.PackageType.ToUpperInvariant(), Graphics.ArchitectureLabel(item.Architecture), size, installed],
-                    [download], Graphics.Is32Bit(item.Architecture)));
-            }
+            foreach (var item in items) AddPackage(item);
+            RefreshInstallations();
             _status.Text = items.Count > 0 ? LauncherText.Format("找到 {0} 个安装包。", items.Count) : LauncherText.Get("没有符合条件的 Java 安装包。");
             StaggeredEntrance.Play(_results.Children.OfType<UIElement>().Take(15));
         }
@@ -768,6 +757,36 @@ internal sealed class GlassJavaDownloadPage : GlassJavaRuntimePage, IDisposable
                 _request = null;
                 SetSearching(false);
             }
+        }
+    }
+
+    private void AddPackage(JavaRuntimePackage item)
+    {
+        var size = item.Size <= 0 ? LauncherText.Get("大小未知") : StringUtils.FormatByteSize(item.Size);
+        var download = GlassControls.Command(LauncherText.Get("开始下载"), () => JavaRuntimeDownloads.StartInstall(item),
+            GlassControls.Tone.Primary, GlassControls.Size.Inline);
+        download.IsEnabled = JavaRuntimeDownloads.CanManage;
+        download.Margin = new Thickness(8, 0, 0, 0);
+        download.MinWidth = 72;
+        var slot = new Border();
+        _installations.Add((item, slot));
+        _results.Children.Add(_results.Children.Count == 0 ? new Border { Height = 4 } : Divider());
+        _results.Children.Add(Row(item.Distribution, "Java " + item.Version, item.FileName,
+            [item.PackageType.ToUpperInvariant(), Graphics.ArchitectureLabel(item.Architecture), size],
+            [download], Graphics.Is32Bit(item.Architecture), installation: slot));
+    }
+
+    // Update only the local badges. Keep the current catalogue, scroll position and download buttons.
+    internal void RefreshInstallations()
+    {
+        if (!_active || _installations.Count == 0) return;
+        var installations = (Configs.JavaList.Get()?.ToArray() ?? [])
+            .Select(java => (Runtime: java, Package: ManagedJavaRuntimeStore.GetInstalledPackage(_managedRoot ?? ManagedJavaRuntimeStore.DefaultRoot, java))).ToArray();
+        foreach (var (item, slot) in _installations)
+        {
+            string? label = installations.Any(entry => entry.Package?.IsSameArchive(item) == true) ? "本机已有" :
+                installations.Any(entry => entry.Package is null && JavaRuntimeCatalog.MatchesLocalRuntime(item, entry.Runtime)) ? "本机同版本" : null;
+            slot.Child = label is null ? null : JavaTag(LauncherText.Get(label), TagTone.Accent);
         }
     }
 

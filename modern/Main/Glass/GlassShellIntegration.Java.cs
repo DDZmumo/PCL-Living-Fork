@@ -12,6 +12,7 @@ internal sealed partial class GlassShellIntegration
     {
         if (_activeJava is GlassInstanceJavaPage instance) instance.Reload();
         else if (_activeJava is GlassJavaManagementPage management) management.Refresh();
+        else if (_activeJava is GlassJavaDownloadPage download) download.RefreshInstallations();
     }
 }
 
