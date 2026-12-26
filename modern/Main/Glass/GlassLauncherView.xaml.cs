@@ -2354,20 +2354,19 @@ public partial class GlassLauncherView : UserControl, IDisposable
     {
         if (_disposed || !_splashActive) return;
         long start = WindowMotion.Begin();
-        try { SplashFrame(); }
+        try { SplashFrame(_splashClock.Elapsed.TotalSeconds); }
         catch (Exception error) {
             Logger.Warn(error, "恢复启动加载画面");
             AbortSplash();
         } finally { WindowMotion.Mark("start-frame", _splashTideShown, start); }
     }
 
-    private void SplashFrame()
+    private void SplashFrame(double now)
     {
-        // Splash time counts rendered frames (each at most 1/40 s), not wall-clock time.
-        double now = _splashClock.Elapsed.TotalSeconds;
+        // Keep the rail and logo on one frame clock even when window motion is skipped.
+        // The safety deadline below still uses real elapsed time.
         double frameStep = WindowMotion.Step(now, ref _splashLastFrame);
-        if (_skipSplashIntro) _splashTime = now;
-        else _splashTime += frameStep;
+        _splashTime += frameStep;
         double t = _splashTime;
         if (t > .04 && _splashFade.Target < 1) _splashFade.Retarget(1);
         if (_splashFade.Value > .55 && _splashRise.Target < 1) _splashRise.Retarget(1);
