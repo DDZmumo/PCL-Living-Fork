@@ -1160,6 +1160,8 @@ public sealed partial class LegacyCrashAnalyzer<TInstance, TChanges> : ILegacyCr
                 }
             }
         }
+        public Func<string, string>? LinkReport { get; set; }
+
         public void Output(bool IsManualAnalyze, List<string>? ExtraFiles = null) {
             Host.ShowWindowToTop();
             string detail = GetAnalyzeResult(IsManualAnalyze);
@@ -1171,6 +1173,10 @@ public sealed partial class LegacyCrashAnalyzer<TInstance, TChanges> : ILegacyCr
                     string path = Path.Combine(Host.TempPath(), "RecentEnvironmentChanges-" + Host.NewUuid() + ".txt");
                     FileUtils.Write(path, Host.ChangesText(changes, 200)); OutputFiles.Add(path);
                 } catch (Exception error) { Logger.Warn(error, "读取崩溃前的环境变更失败，继续显示原有分析"); }
+            }
+            if (!IsManualAnalyze && LinkReport != null) {
+                try { detail = LinkReport(detail); }
+                catch (Exception error) { Logger.Warn(error, "绑定本次启动实例失败，保留原有错误报告"); }
             }
             bool hasRestorePoint = changes is not null && Host.HasBaseline(changes);
             switch (Host.MessageBox(detail, IsManualAnalyze ? "错误报告分析结果" : "Minecraft 出现错误", "确定",

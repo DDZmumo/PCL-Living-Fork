@@ -188,6 +188,8 @@ public sealed class LegacyLaunchDeviceResult {
 public sealed class LegacyLaunchDependencyContext { public Func<CancellationToken, LegacyLaunchDependencyReport> Inspect = null!; }
 public sealed class LegacyLaunchDependencyReport {
     public object Source = null!;
+    // This callback captures the launch target. It is never inferred from the later UI selection.
+    public Action? OpenDiagnosis;
     public Func<IEnumerable<string>>? ReadDetails;
     public Func<bool> ReadHasErrors = null!, WasAccepted = null!;
     public Func<bool>? ReadNeedsAttention;

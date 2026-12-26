@@ -8,9 +8,12 @@ using MeloongCore;
 
 namespace PCLCS;
 
-// Hosted by each shell's own modal. Only this dialog can finish itself.
-public interface IDownloadCheckDialog {
+// Hosted by each shell's own modal. A content action may close it only through the cancel path.
+public interface IDialogCancelHost {
     Action? CompleteDialog { get; set; }
+}
+
+public interface IDownloadCheckDialog : IDialogCancelHost {
     bool SkipCompatibility();
 }
 

@@ -46,7 +46,8 @@ public partial class FormMain {
     internal Func<GlassLauncherViewState> GlassPreviewState { get; set; }
     internal GlassLauncherView GlassView => glassShell?.View;
     internal void OpenShellPersonalization() => PageChange(PageType.Setup, PageSubType.SetupUI);
-    internal void OpenAgentCrashDiagnosis(string crashReportText) => glassShell?.OpenAgentCrashDiagnosis(crashReportText);
+    internal void OpenAgentCrashDiagnosis(string crashReportText, PCLLF.Agent.Core.Bridges.ILauncherRepairSession repair = null) =>
+        glassShell?.OpenAgentCrashDiagnosis(crashReportText, repair);
     internal void ShowClassicSwitchIntroduction() => glassShell?.ShowClassicSwitchIntroduction();
     internal void RefreshShellSwitcher() => glassShell?.RefreshPersonalization();
     internal void RefreshGlassSidebarPalette() => glassShell?.View.SetSidebarPalette(

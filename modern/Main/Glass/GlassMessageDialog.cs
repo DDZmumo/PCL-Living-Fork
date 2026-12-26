@@ -139,7 +139,7 @@ internal sealed class GlassMessageDialog : Grid, IGlassModalState, IGlassModalTo
             _confirmation = customContent as IGlassDialogConfirmation;
             _flow = customContent as IGlassDialogFlow;
             _downloadCheck = customContent as PCLCS.IDownloadCheckDialog;
-            if (_downloadCheck is not null) _downloadCheck.CompleteDialog = () => Invoke(2);
+            if (customContent is PCLCS.IDialogCancelHost cancelHost) cancelHost.CompleteDialog = () => Invoke(2);
             _nativeContentHost = new DialogContentHost(customContent);
             _nativeContentHost.Resources[typeof(CheckBox)] = _resources.Style("GlassPresentationCheckBox");
             _nativeContentHost.Resources[typeof(ComboBox)] = _resources.Style("GlassPresentationComboBox");
@@ -207,7 +207,7 @@ internal sealed class GlassMessageDialog : Grid, IGlassModalState, IGlassModalTo
         }
         // A stepped flow keeps "back" next to the primary action and leaves cancel at the end.
         foreach (Button button in _flow is null ? _buttons : [_buttons[0], _buttons[2], _buttons[1]]) actions.Children.Add(button);
-        if (request.Title == "Minecraft 出现错误" && LauncherAgentConfigStore.Current.Enabled) {
+        if (request.Title == "Minecraft 出现错误" && GlassHomePage.AgentAvailable) {
             // Same size and spacing as the dialog's own buttons (CreateButton), so the row stays on one baseline.
             var aiDiagnose = _agentDiagnosis = new Button {
                 Content = CreateAgentDiagnosisButtonContent(),
@@ -215,17 +215,18 @@ internal sealed class GlassMessageDialog : Grid, IGlassModalState, IGlassModalTo
                 MinWidth = 88,
                 Padding = new Thickness(13, 0, 13, 0),
                 Margin = new Thickness(8, 5, 0, 0),
-                ToolTip = "关闭弹窗，让 LivingAgent 结合最新日志和 Mod 环境排查这次崩溃"
+                ToolTip = LauncherText.Get("关闭弹窗，让 LivingAgent 结合最新日志和 Mod 环境排查这次崩溃")
             };
             System.Windows.Automation.AutomationProperties.SetName(aiDiagnose, LauncherText.Get("Agent 审查"));
             LauncherAgentConfigStore.Changed += UpdateAgentDiagnosis;
             aiDiagnose.Click += (_, _) => {
-                if (_request.IsExited || _disposed || !LauncherAgentConfigStore.Current.Enabled) return;
+                if (_request.IsExited || _disposed || !GlassHomePage.AgentAvailable) return;
                 string crashDetail = _request.Text ?? string.Empty;
+                var repair = LauncherRepairService.ForReport(crashDetail);
                 _request.Result = 1;
                 _request.IsExited = true;
                 BeginClose();
-                ModMain.FrmMain?.OpenAgentCrashDiagnosis(crashDetail);
+                ModMain.FrmMain?.OpenAgentCrashDiagnosis(crashDetail, repair);
             };
             actions.Children.Add(aiDiagnose);
         }
@@ -369,6 +370,7 @@ internal sealed class GlassMessageDialog : Grid, IGlassModalState, IGlassModalTo
         }
         else if (key == Key.Escape) {
             if (IsDeviceLogin) CancelDeviceLogin();
+            else if (_confirmation is GlassModDependencyCheckView) Invoke(2);
             else {
                 _request.Dismiss();
                 BeginClose();
@@ -421,14 +423,14 @@ internal sealed class GlassMessageDialog : Grid, IGlassModalState, IGlassModalTo
             return;
         }
         if (!_disposed && _agentDiagnosis != null) {
-            _agentDiagnosis.Visibility = LauncherAgentConfigStore.Current.Enabled ? Visibility.Visible : Visibility.Collapsed;
+            _agentDiagnosis.Visibility = GlassHomePage.AgentAvailable ? Visibility.Visible : Visibility.Collapsed;
             _agentDiagnosis.Content = CreateAgentDiagnosisButtonContent();
         }
     }
 
     private static object CreateAgentDiagnosisButtonContent() {
         if (!GlassLivingPersonaAssets.IsEnabled || GlassLivingPersonaAssets.CreateAvatarBadge(18, 0.75, new Thickness(0, 0, 6, 0)) is not { } avatar)
-            return "Agent 审查";
+            return LauncherText.Get("Agent 审查");
         return new StackPanel {
             Orientation = Orientation.Horizontal,
             VerticalAlignment = VerticalAlignment.Center,

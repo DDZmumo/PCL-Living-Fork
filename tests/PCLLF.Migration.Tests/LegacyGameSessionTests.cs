@@ -99,8 +99,11 @@ internal static class LegacyGameSessionTests {
             group.Dispose(); // The launcher releases its last job handle.
             Check(!game.HasExited && MmcSessionProcessTree.ObserveNamedJob(identity.JobName).State == MmcNamedJobState.Missing,
                 "Closing the observation job did not reproduce a live successor with no job name.");
-            Check(LegacyJavaLaunchIdentity.ReadJournal(data.ReadJson(recentJournal)) == GameSessionProcessState.Active,
-                "The surviving owned JVM was not identified after the launcher released its job.");
+            var liveJournal = data.ReadJson(recentJournal);
+            var checkClock = Stopwatch.StartNew();
+            var observed = LegacyJavaLaunchIdentity.ReadJournal(liveJournal);
+            Check(observed == GameSessionProcessState.Active,
+                $"Expected the surviving JVM after job release, got {observed} after {checkClock.Elapsed.TotalMilliseconds:F1} ms.");
             CheckRunning();
 
             JObject original = data.ReadJson(recentJournal);

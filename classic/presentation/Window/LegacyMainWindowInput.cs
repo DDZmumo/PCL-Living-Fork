@@ -20,7 +20,8 @@ public sealed partial class LegacyMainWindowController<TStack, TInstance, TAnima
             if (args.Key == Key.Enter) host.FirstDialog().First();
             else if (args.Key == Key.Escape) {
                 LegacyMainDialog dialog = host.FirstDialog();
-                if (!dialog.IsInputOrSelect && dialog.ThirdVisibility() == Visibility.Visible) dialog.Third();
+                if (dialog.EscapeCancelsLaunch) dialog.Second();
+                else if (!dialog.IsInputOrSelect && dialog.ThirdVisibility() == Visibility.Visible) dialog.Third();
                 else if (dialog.SecondVisibility() == Visibility.Visible) dialog.Second();
                 else dialog.First();
             }

@@ -106,10 +106,10 @@ internal sealed partial class GlassShellIntegration : IDisposable {
     internal void RefreshHomepage() => HomePage.Loader.ForceRefresh();
     internal void ClearLaunchLog() => HomePage.ClearLaunchLog();
     internal void AppendLaunchLog(string text) => HomePage.AppendLaunchLog(text);
-    internal void OpenAgentCrashDiagnosis(string crashReportText) {
-        if (!LauncherAgentConfigStore.Current.Enabled) return;
+    internal void OpenAgentCrashDiagnosis(string crashReportText, PCLLF.Agent.Core.Bridges.ILauncherRepairSession? repair = null) {
+        if (!GlassHomePage.AgentAvailable) return;
         _owner.PageChange(FormMain.PageType.Launch);
-        HomePage.OpenCrashDiagnosis(crashReportText);
+        HomePage.OpenCrashDiagnosis(crashReportText, repair);
     }
     internal void RefreshRecentWorlds() => _runtime?.RequestRecentWorldRefresh();
     internal bool HandleHomepageException(Exception error) =>

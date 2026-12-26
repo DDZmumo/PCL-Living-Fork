@@ -477,7 +477,10 @@ namespace PCL
                 StoreCanceledHint = new Action<global::System.String>(Value => global::PCL.ModLaunch.CanceledHint = Value),
                 Encoding = new Func<global::System.Text.Encoding>(() => global::PCL.ModLaunch.McLaunchEncoding),
                 StoreEncoding = new Action<global::System.Text.Encoding>(Value => global::PCL.ModLaunch.McLaunchEncoding = Value),
-                StoreProcess = new Action<global::System.Diagnostics.Process>(Value => global::PCL.ModLaunch.McLaunchProcess = Value),
+                StoreProcess = process => {
+                    McLaunchProcess = process;
+                    LauncherRepairService.ProcessStarted(CurrentLaunchOptions, process);
+                },
                 StoreWatcher = new Action<global::PCL.ModWatcher.Watcher>(Value => global::PCL.ModLaunch.McLaunchWatcher = Value),
                 ReadString = new Func<global::System.String, global::PCL.ModMinecraft.McInstance, global::System.String>((Key, Instance) => global::PCL.Settings.Get<string>(Key, Instance: Instance)),
                 ReadInteger = (key, instance) => key switch
@@ -899,7 +902,7 @@ namespace PCL
                         ComparePlatformDependencies = true, MaxSearchFiles = 0, MaxFiles = 512
                     });
                 Token.ThrowIfCancellationRequested();
-                return DependencyReport(ModsFolder, report, Token);
+                return LaunchDependencyCheck.ForInstance(Instance, DependencyReport(ModsFolder, report, Token));
             } };
         }
         private static global::PCLCS.LegacyLaunchDependencyReport DependencyReport(global::System.String Folder, global::PCL.ModDependencyInspector.InspectionReport Report, CancellationToken token)
@@ -978,10 +981,11 @@ namespace PCL
         private static global::System.Int32 ConfirmDependencies(global::PCLCS.LegacyLaunchDependencyReport Report, global::PCLCS.LegacyLaunchDependencyPlan Plan, global::System.Boolean AfterRepair)
         {
             global::PCL.ModDependencyInspector.InspectionReport Original = (global::PCL.ModDependencyInspector.InspectionReport)Report.Source;
-            if (AfterRepair)
-                return global::PCL.ModMain.MyMsgBoxConfirmContent("前置已处理，仍有模组问题需要核对。", "启动前模组检查", "返回 Mod 管理", () => new global::PCL.ModDependencyCheckView(Original), "取消启动", "仍然启动", WarningButton: 3);
-            global::PCL.ModDependencyAutoFill.Plan OriginalPlan = (global::PCL.ModDependencyAutoFill.Plan)Plan.Source;
-            return global::PCL.ModMain.MyMsgBoxConfirmContent("请检查以下模组问题。", "启动前模组检查", OriginalPlan.ActionText, () => new global::PCL.ModDependencyCheckView(Original, OriginalPlan), "取消启动", "仍然启动", WarningButton: 3);
+            var originalPlan = AfterRepair ? null : (ModDependencyAutoFill.Plan)Plan.Source;
+            string caption = AfterRepair ? "前置已处理，仍有模组问题需要核对。" : "请检查以下模组问题。";
+            return LaunchDependencyCheck.Confirm(Report, review => ModMain.MyMsgBoxConfirmContent(caption, "启动前模组检查",
+                AfterRepair ? "返回 Mod 管理" : originalPlan.ActionText, () => new ModDependencyCheckView(Original, originalPlan, review),
+                "取消启动", "仍然启动", WarningButton: 3));
         }
         private static void OpenDependencyMods(global::PCL.ModMinecraft.McInstance Instance)
         {

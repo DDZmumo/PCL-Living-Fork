@@ -463,12 +463,16 @@ public static class MmcCommandOperations {
 
     internal static TokenScanResult ProbeLiveJavaProcessesForToken(string variableName, string token, long startedTicks, int windowsSession) {
         if (!OperatingSystem.IsWindows()) return TokenScanResult.Unobservable;
-        long began = Stopwatch.GetTimestamp();
+        long began = 0;
         int probes = 0;
         // If a relay exits while we inspect it, its successor may already be
         // running but missing from this snapshot. Recheck once, then defer.
         for (int pass = 0; pass < 2; pass++) {
             if (!TrySnapshotLiveProcesses(out var snapshot, windowsSession)) return TokenScanResult.Unobservable;
+            // Obtaining the initial system snapshot can exceed the entire probe budget.
+            // Start the clock once the candidates are available. A refresh shares the
+            // same time and count limits, and an incomplete check remains unobservable.
+            if (pass == 0) began = Stopwatch.GetTimestamp();
             bool refresh = false, uncertain = false;
             foreach (var entry in snapshot) {
                 if (entry.StartTicks < startedTicks) continue;

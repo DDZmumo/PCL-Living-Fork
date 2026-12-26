@@ -174,7 +174,7 @@ public sealed class MessageTextController<TKind, TValidation> : MessageDialogCon
         text.CaptionText().Text = Converter.Text;
         if (Converter.ContentFactory is not null) {
             text.Caption().Content = Converter.ContentFactory();
-            if (text.Caption().Content is PCLCS.IDownloadCheckDialog check) check.CompleteDialog = Button2Click;
+            if (text.Caption().Content is PCLCS.IDialogCancelHost body) body.CompleteDialog = Button2Click;
             text.Caption().VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
             text.Caption().Padding = new Thickness(0); Parts.Root.MinWidth = 0;
             RefreshContentBounds();

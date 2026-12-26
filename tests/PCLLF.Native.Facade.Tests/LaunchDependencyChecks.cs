@@ -170,6 +170,35 @@ internal static partial class DependencyCases<TContext, TMod, TDependency, TEdge
                     "Unexpected post-install findings: " + after.ToSummary());
                 Console.WriteLine("PASS Photon + nested KilaGraph and LDLib2 from real archives, install and recheck.");
             }
+            var exact = new LaunchFixture(Path.Combine(scope.Root, "reviewed-repair"));
+            var approved = (PCL.ModDependencyAutoFill.Plan)exact.Plan();
+            var proposal = LauncherRepairService.Target.DescribePlan(approved);
+            Native.Check(proposal?.Edits.Count == 2 && proposal.Edits.All(edit => edit.Change.AfterSha1?.Length == 40),
+                "The repair preview lost an exact transitive file.");
+            int commits = 0;
+            void Stage(IReadOnlyList<string> files) {
+                Native.Check(files.Count == 2 && File.ReadAllBytes(files[0]).SequenceEqual(File.ReadAllBytes(exact.Library)) &&
+                    File.ReadAllBytes(files[1]).SequenceEqual(File.ReadAllBytes(exact.Base)), "Wrong candidate content reached the reviewed commit.");
+                commits++;
+            }
+            var approvedService = PCL.ModDependencyAutoFill.Service;
+            int count = approvedService.InstallReviewed(approved, Stage, default, (files, _) => {
+                File.Copy(exact.Library, files[0].LocalPath);
+                File.Copy(exact.Base, files[1].LocalPath);
+            });
+            Native.Check(count == 2 && commits == 1 && Directory.EnumerateFiles(exact.Mods).Count() == 1,
+                "The reviewed staging engine published files outside the approved transaction.");
+            try {
+                approvedService.InstallReviewed(approved, Stage, default, (files, _) => {
+                    File.Copy(exact.Library, files[0].LocalPath);
+                    File.Copy(exact.Library, files[1].LocalPath);
+                });
+                throw new InvalidOperationException("Stale download was accepted.");
+            } catch (IOException) { }
+            Native.Check(commits == 1 && Directory.EnumerateFiles(exact.Mods).Count() == 1,
+                "Downloaded content differed from preview and still committed.");
+            Console.WriteLine("PASS reviewed dependency downloads: exact two-file preview, transitive validation and changed-file rejection.");
+
             LaunchFixture fixture = new(scope.Root);
             object unavailable = LaunchRepair(fixture);
             LaunchViews(fixture, unavailable);

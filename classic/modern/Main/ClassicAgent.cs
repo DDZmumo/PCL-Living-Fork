@@ -14,7 +14,7 @@ namespace PCLLF.Classic
         FrameworkElement CreateHome(ScrollViewer original);
         FrameworkElement SettingsView { get; }
         void OpenSettings();
-        void OpenCrashDiagnosis(string text);
+        void OpenCrashDiagnosis(string text, ILauncherRepairSession? repair = null);
         bool IsBusy { get; }
     }
 

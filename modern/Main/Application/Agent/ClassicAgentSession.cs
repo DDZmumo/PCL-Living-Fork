@@ -24,7 +24,7 @@ internal sealed class ClassicAgentSession(LauncherAgentChatHistoryStore history)
 
     internal static void Configure()
     {
-        Classic.ConfigureAgent(() => new ClassicAgentSession(new LauncherAgentChatHistoryStore(LauncherAgentConfigStore.DataDirectory)), () => LauncherAgentConfigStore.Current.Enabled);
+        Classic.ConfigureAgent(() => new ClassicAgentSession(new LauncherAgentChatHistoryStore(LauncherAgentConfigStore.DataDirectory)), () => GlassHomePage.AgentAvailable);
         LauncherAgentConfigStore.Changed -= Classic.NotifyAgentConfigChanged;
         LauncherAgentConfigStore.Changed += Classic.NotifyAgentConfigChanged;
     }
@@ -36,7 +36,7 @@ internal sealed class ClassicAgentSession(LauncherAgentChatHistoryStore history)
     public FrameworkElement SettingsView => _settings ??= ClassicPageStyle.Adopt(new GlassAgentSettingsPage(
         () => _home?.RefreshAgentAvailability(), ClearHistoryAsync, classicStyle: true) { Margin = new Thickness(25) });
     public void OpenSettings() => _settings?.Open();
-    public void OpenCrashDiagnosis(string text) => _home?.OpenCrashDiagnosis(text);
+    public void OpenCrashDiagnosis(string text, ILauncherRepairSession? repair = null) => _home?.OpenCrashDiagnosis(text, repair);
     public bool IsBusy => _home?.AgentBusy == true;
 
     private Task ClearHistoryAsync()
