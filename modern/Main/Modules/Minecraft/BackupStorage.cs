@@ -33,13 +33,22 @@ internal static class BackupStorage {
         }
     }
     internal static string Root => Location.Root;
+    internal static BackupStorageLocation ForSettings() {
+        try { return Location; }
+        catch (BackupStorageLinkException) {
+            return BackupStorageLocation.OpenForSettings(LocalGameData.Root, PreferenceFactory());
+        }
+    }
     private static void EnsureIdle(ModLoader.LoaderBase ownTask = null) {
         if (ModWatcher.HasRunningMinecraft || ModLaunch.McLaunchLoader.State == ModBase.LoadState.Loading ||
             WorldBackups.IsBusy || EnvironmentHistoryUi.IsBusy || InstanceDeletionOperation.HasActiveOperations ||
             ModLoader.LoaderTaskbar.Any(task => task.Show && task.State == ModBase.LoadState.Loading && !ReferenceEquals(task, ownTask)))
             throw new IOException("请等待游戏和文件任务结束后，再更改备份存储位置。");
     }
-    internal static BackupStorageMoveResult MoveTo(string target, CancellationToken token, Action<double> progress = null, ModLoader.LoaderBase ownTask = null) {
+    internal static BackupStorageMoveResult MoveTo(string target, CancellationToken token, Action<double> progress = null, ModLoader.LoaderBase ownTask = null) =>
+        ChangeUnderGates(() => Location.MoveTo(target, token, progress), ownTask);
+
+    private static BackupStorageMoveResult ChangeUnderGates(Func<BackupStorageMoveResult> change, ModLoader.LoaderBase ownTask) {
         // Both engines are serialized before the root changes. New work resolves
         // the committed root only after these gates have been released.
         if (!Monitor.TryEnter(WorldBackups.Service.Gate)) throw new IOException("世界备份正在处理，请稍后再试。");
@@ -47,20 +56,27 @@ internal static class BackupStorage {
             if (!Monitor.TryEnter(EnvironmentHistory.Service.Gate)) throw new IOException("环境还原点正在处理，请稍后再试。");
             try {
                 EnsureIdle(ownTask);
-                var result = Location.MoveTo(target, token, progress);
+                var result = change();
                 WorldBackups.ClearSummaryCache();
                 return result;
             } finally { Monitor.Exit(EnvironmentHistory.Service.Gate); }
         } finally { Monitor.Exit(WorldBackups.Service.Gate); }
     }
-    internal static bool StartMove(string target, Action<BackupStorageMoveResult, Exception, bool> stopped) {
+    internal static bool StartMove(string target, Action<BackupStorageMoveResult, Exception, bool> stopped) =>
+        StartChange(target, stopped, null, null);
+
+    internal static bool StartChange(string target, Action<BackupStorageMoveResult, Exception, bool> stopped,
+        BackupStorageLocation source, BackupStorageLinkException obstruction) {
         if (Interlocked.CompareExchange(ref changing, 1, 0) != 0) return false;
         try {
             EnsureIdle(); BackupStorageMoveResult result = null; Exception failure = null; bool canceled = false;
             ModLoader.LoaderCombo<string> loader = null;
-            var step = new ModLoader.LoaderTask<string, string>("复制并校验备份数据", task => {
+            var step = new ModLoader.LoaderTask<string, string>(obstruction is null ? "复制并校验备份数据" : LauncherText.Get("启用新备份目录"), task => {
                 try {
-                    result = MoveTo(target, task.CreateCancellationToken(), PCLCS.FileTaskProgress.ForTask(() => task.Progress, value => task.Progress = value), loader);
+                    var token = task.CreateCancellationToken();
+                    result = obstruction is null
+                        ? MoveTo(target, token, PCLCS.FileTaskProgress.ForTask(() => task.Progress, value => task.Progress = value), loader)
+                        : ChangeUnderGates(() => source.UseEmptyFolder(target, obstruction, token), loader);
                     task.Output = result.Root;
                 } catch (Exception error) when (!error.IsCanceled()) { failure = error; throw; }
             });

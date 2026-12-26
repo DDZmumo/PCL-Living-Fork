@@ -23,6 +23,19 @@ public sealed class BackupStoragePreferenceUncertainException : IOException {
     public BackupStoragePreferenceUncertainException(Exception error) : base("存储位置保存结果无法确认，原目录和新目录的数据均已保留，请重启后检查。", error) { }
 }
 
+public sealed class BackupStorageLinkException : IOException {
+    public string BlockedPath { get; }
+    internal BackupStorageLinkException(string path) : base(LauncherText.Format(
+        IsProfileRedirect(path) ? "本机用户资料路径经过重定向，无法安全访问备份：{0}" : "备份路径中存在链接或重解析点：{0}", path)) {
+        BlockedPath = path;
+    }
+    private static bool IsProfileRedirect(string path) {
+        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        return local.Equals(path, StringComparison.OrdinalIgnoreCase) ||
+            local.StartsWith(path.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+    }
+}
+
 public sealed class BackupStorageMoveResult {
     public string PreviousRoot = "", Root = "";
     public int Files;
@@ -41,15 +54,31 @@ public sealed class BackupStorageLocation {
     private byte[]? configuration;
     private readonly IBackupStoragePreference? preference;
     private string? expectedPreference;
-    public string Root => Volatile.Read(ref currentRoot);
+    private volatile BackupStorageLinkException? blocked;
+    public string Root => blocked is { } error ? throw error : Volatile.Read(ref currentRoot);
+
+    // Only settings may inspect a blocked location. Engines still fail closed.
+    public static BackupStorageLocation OpenForSettings(string profileRoot, IBackupStoragePreference? preference) =>
+        new(profileRoot, preference, true);
 
     public BackupStorageLocation(string profileRoot) : this(profileRoot, null) { }
-    public BackupStorageLocation(string profileRoot, IBackupStoragePreference? preference) {
+    public BackupStorageLocation(string profileRoot, IBackupStoragePreference? preference) : this(profileRoot, preference, false) { }
+    private BackupStorageLocation(string profileRoot, IBackupStoragePreference? preference, bool forSettings) {
         this.profileRoot = Full(profileRoot);
         this.preference = preference;
         configPath = Path.Combine(this.profileRoot, "backup-storage.json");
-        string? saved = preference?.Read();
-        if (saved is not null) { currentRoot = Full(saved); expectedPreference = saved; return; }
+        currentRoot = this.profileRoot;
+        expectedPreference = preference?.Read();
+        try { Load(); }
+        catch (BackupStorageLinkException error) when (forSettings && preference is not null) { blocked = error; }
+    }
+
+    private void Load() {
+        if (expectedPreference is not null) {
+            currentRoot = Full(expectedPreference);
+            NoLinks(currentRoot);
+            return;
+        }
         NoLinks(configPath);
         if (Directory.Exists(configPath)) throw new IOException("备份位置配置被同名文件夹占用，请检查 backup-storage.json。");
         if (File.Exists(configPath)) {
@@ -60,6 +89,7 @@ public sealed class BackupStorageLocation {
             catch (Exception error) when (error is Newtonsoft.Json.JsonException or DecoderFallbackException) { throw new IOException("备份位置配置损坏，请检查 backup-storage.json。", error); }
             if ((int?)data["schema"] != 1 || data["root"]?.Type != JTokenType.String) throw new IOException("备份位置配置无效。");
             currentRoot = Full(data["root"]!.ToString());
+            NoLinks(currentRoot);
             // Read the former JSON once for compatibility. The dedicated store
             // is authoritative after import; future moves never rewrite JSON.
             if (preference is not null) { preference.Write(currentRoot, null); expectedPreference = currentRoot; }
@@ -74,12 +104,15 @@ public sealed class BackupStorageLocation {
     private static bool Same(string left, string right) => string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
     private static bool Inside(string path, string parent) => path.StartsWith(parent.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
     private static void NoLinks(string path) {
-        string? current = Path.GetFullPath(path);
-        while (!string.IsNullOrEmpty(current)) {
-            if ((File.Exists(current) || Directory.Exists(current)) && (File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0) throw new IOException("备份目录不能包含链接或重解析点。");
-            string? parent = Path.GetDirectoryName(current.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
-            if (Same(parent ?? "", current)) break;
-            current = parent;
+        // Inspect parents first, without probing any child through a link.
+        var chain = new Stack<string>();
+        for (string? item = Path.GetFullPath(path); !string.IsNullOrEmpty(item); item = Path.GetDirectoryName(item))
+            chain.Push(item!);
+        foreach (string current in chain) {
+            try {
+                if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0) throw new BackupStorageLinkException(current);
+            } catch (FileNotFoundException) { return; }
+              catch (DirectoryNotFoundException) { return; }
         }
     }
     private sealed class Item {
@@ -169,18 +202,60 @@ public sealed class BackupStorageLocation {
         Volatile.Write(ref currentRoot, target);
     }
 
+    public string CheckedRoot() {
+        string root = Root;
+        NoLinks(root);
+        foreach (string category in Categories) NoLinks(Path.Combine(root, category));
+        return root;
+    }
+
+    private static string EmptyDestination(string source, string destination) {
+        string target = Full(destination);
+        if (Same(target, Path.GetPathRoot(target)!))
+            throw new IOException("不能直接使用磁盘根目录作为备份位置。请先新建一个专用空文件夹，例如 " + Path.Combine(target, "PCLLF-Backups") + "，再选择该文件夹。");
+        if (Same(source, target) || Inside(source, target) || Inside(target, source)) throw new IOException("新旧备份位置不能互相包含。");
+        NoLinks(target);
+        if (!Directory.Exists(target) || Directory.EnumerateFileSystemEntries(target).Any())
+            throw new IOException("请选择一个已存在的空文件夹，已有数据不会被覆盖。");
+        return target;
+    }
+
     public string ValidateDestination(string destination) {
         lock (gate) {
-            string source = Root, target = Full(destination);
-            if (Same(source, target)) return target;
-            if (Same(target, Path.GetPathRoot(target)!))
-                throw new IOException("不能直接使用磁盘根目录作为备份位置。请先新建一个专用空文件夹，例如 " + Path.Combine(target, "PCLLF-Backups") + "，再选择该文件夹。");
-            if (Inside(source, target) || Inside(target, source)) throw new IOException("新旧备份位置不能互相包含。");
-            NoLinks(source); NoLinks(target);
+            string source = Root;
+            if (Same(source, Full(destination))) return source;
+            NoLinks(source);
             if (!Directory.Exists(source) && !Same(source, profileRoot)) throw new IOException("当前备份目录不可用，请先连接原存储设备。");
-            if (!Directory.Exists(target) || Directory.EnumerateFileSystemEntries(target).Any())
-                throw new IOException("请选择一个已存在的空文件夹，已有数据不会被覆盖。");
-            return target;
+            return EmptyDestination(source, destination);
+        }
+    }
+
+    // Recheck the exact obstruction shown at confirmation. Never follow it to
+    // read old metadata, copy files or perform cleanup during recovery.
+    public string ValidateRecovery(string destination, BackupStorageLinkException obstruction) {
+        lock (gate) {
+            if (preference is null) throw obstruction;
+            string path = obstruction.BlockedPath;
+            if (Same(path, configPath) || Inside(configPath, path) || Same(path, currentRoot) ||
+                Inside(currentRoot, path) || Inside(path, currentRoot)) {
+                try { NoLinks(path); }
+                catch (BackupStorageLinkException error) when (Same(error.BlockedPath, path)) {
+                    return EmptyDestination(currentRoot, destination);
+                }
+            }
+            throw new IOException(LauncherText.Get("备份路径已变化，请重新选择。"));
+        }
+    }
+
+    public BackupStorageMoveResult UseEmptyFolder(string destination, BackupStorageLinkException obstruction, CancellationToken token) {
+        lock (gate) {
+            token.ThrowIfCancellationRequested();
+            string target = ValidateRecovery(destination, obstruction);
+            string previous = currentRoot;
+            token.ThrowIfCancellationRequested();
+            Persist(target);
+            blocked = null;
+            return new BackupStorageMoveResult { PreviousRoot = previous, Root = target };
         }
     }
 
