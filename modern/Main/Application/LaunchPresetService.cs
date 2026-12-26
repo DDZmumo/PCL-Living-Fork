@@ -59,6 +59,7 @@ internal static class LaunchPresetService
         {
             LaunchPresetDocument document = Load();
             List<LaunchPreset> presets = Normalize(document, instance);
+            EnsureUniqueName(presets, name, null);
             var preset = new LaunchPreset { Name = name };
             Capture(instance, preset);
             presets.Add(preset);
@@ -88,25 +89,28 @@ internal static class LaunchPresetService
             List<LaunchPreset> presets = Normalize(document, instance);
             LaunchPreset source = presets.First(item => item.Id == presetId);
             LaunchPreset copy = source.Clone(UniqueName(presets, source.Name + " 副本"));
+            ConfigPresetStorage.DuplicateBackup(instance, source.Name, copy.Name);
             presets.Add(copy);
             Save(document);
             return copy;
         }
     }
 
-    internal static void Edit(string instanceKey, LaunchPreset edited)
+    internal static void Edit(ModMinecraft.McInstance instance, LaunchPreset edited)
     {
         lock (Gate)
         {
             LaunchPresetDocument document = Load();
-            List<LaunchPreset> presets = NormalizeList(document, instanceKey);
+            List<LaunchPreset> presets = Normalize(document, instance);
             LaunchPreset target = presets.FirstOrDefault(item => item.Id == edited.Id)
                 ?? throw new InvalidOperationException("要编辑的启动预设已经不存在。");
             string name = ValidateName(edited.Name);
+            EnsureUniqueName(presets, name, edited.Id);
             if (edited.MemoryMb is < 128 or > 131072 && edited.MemoryMb.HasValue)
                 throw new ArgumentOutOfRangeException(nameof(edited.MemoryMb), "内存必须在 128 MB 到 131072 MB 之间，或留空跟随当前设置。");
             if ((edited.JvmArguments?.Length ?? 0) > 4000 || edited.JvmArguments?.IndexOf('\0') >= 0)
                 throw new ArgumentException("JVM 参数不能超过 4000 个字符，也不能包含空字符。");
+            if (!string.Equals(target.Name, name, StringComparison.Ordinal)) ConfigPresetStorage.RenameBackup(instance, target.Name, name);
             target.Name = name;
             target.MemoryMb = edited.MemoryMb;
             target.JvmArguments = edited.JvmArguments ?? "";
@@ -135,7 +139,8 @@ internal static class LaunchPresetService
             LaunchPresetDocument document = Load();
             LaunchPreset target = Find(document, instance, presetId);
             EnsureWritable();
-            Apply(instance, target);
+            LaunchPreset? previous = document.ActivePresets.TryGetValue(InstanceKey(instance), out string? previousId) ? FindOrNull(document, instance, previousId) : null;
+            Apply(instance, target, previous?.Name);
             document.ActivePresets[InstanceKey(instance)] = target.Id;
             Save(document);
         }
@@ -156,11 +161,12 @@ internal static class LaunchPresetService
             {
                 LaunchPreset next = document.DefaultPresets.GetValueOrDefault(key) == presetId
                     ? presets[0] : presets.FirstOrDefault(item => item.Id == document.DefaultPresets.GetValueOrDefault(key)) ?? presets[0];
-                Apply(instance, next);
+                Apply(instance, next, target.Name);
                 document.ActivePresets[key] = next.Id;
             }
             if (document.DefaultPresets.GetValueOrDefault(key) == presetId) document.DefaultPresets[key] = presets[0].Id;
             Save(document);
+            ConfigPresetStorage.RetireBackup(instance, target.Name);
         }
     }
 
@@ -183,9 +189,18 @@ internal static class LaunchPresetService
                 return true;
             }
             string wanted = document.ActivePresets.GetValueOrDefault(key) ?? document.DefaultPresets.GetValueOrDefault(key) ?? presets[0].Id;
+            if (presets.Count > 1)
+            {
+                int? choice = ModBase.RunInUiWait(() => ModMain.SelectChoice(
+                    presets.Select(item => new DialogChoice(item.Name, $"内存 {(item.MemoryMb is { } mb ? mb + " MB" : "跟随当前")} · Config config-{ConfigPresetStorage.SafeName(item.Name)}")),
+                    "选择本次启动预设", "使用此预设", "取消"));
+                if (choice is null || choice.Value < 0 || choice.Value >= presets.Count) return false;
+                wanted = presets[choice.Value].Id;
+            }
             LaunchPreset preset = presets.FirstOrDefault(item => item.Id == wanted) ?? presets[0];
             EnsureWritable();
-            Apply(instance, preset);
+            LaunchPreset? previous = document.ActivePresets.TryGetValue(key, out string? previousId) ? presets.FirstOrDefault(item => item.Id == previousId) : null;
+            Apply(instance, preset, previous?.Name);
             document.ActivePresets[key] = preset.Id;
             Save(document);
             Logger.Info($"多预设启动：为 {instance.Name} 应用预设“{preset.Name}”。");
@@ -199,8 +214,9 @@ internal static class LaunchPresetService
         if (ModMinecraft.McInstanceLock.IsLocked(ModMinecraft.McInstanceSelected)) throw new InvalidOperationException("实例正在执行文件任务，请稍后再切换启动预设。");
     }
 
-    private static void Apply(ModMinecraft.McInstance instance, LaunchPreset preset)
+    private static void Apply(ModMinecraft.McInstance instance, LaunchPreset preset, string? previousPreset = null)
     {
+        ConfigPresetStorage.Switch(instance, previousPreset, preset.Name);
         foreach ((string key, string raw) in preset.LaunchOptions)
         {
             if (!Settings.Entries.TryGetValue(key, out var entry)) continue;
@@ -234,6 +250,7 @@ internal static class LaunchPresetService
             ? Math.Max(128, Convert.ToInt32(ramGb, CultureInfo.InvariantCulture) * 1024) : null;
         preset.JvmArguments = Convert.ToString(Settings.Get("VersionAdvanceJvm", instance), CultureInfo.InvariantCulture) ?? "";
         preset.ModStates = ScanMods(instance);
+        ConfigPresetStorage.Snapshot(instance, preset.Name);
         preset.UpdatedUtc = DateTime.UtcNow;
     }
 
@@ -311,6 +328,8 @@ internal static class LaunchPresetService
 
     private static LaunchPreset Find(LaunchPresetDocument document, ModMinecraft.McInstance instance, string id) =>
         Normalize(document, instance).FirstOrDefault(item => item.Id == id) ?? throw new InvalidOperationException("启动预设不存在或已被删除。");
+    private static LaunchPreset? FindOrNull(LaunchPresetDocument document, ModMinecraft.McInstance instance, string? id) =>
+        id is null ? null : Normalize(document, instance).FirstOrDefault(item => item.Id == id);
     private static string? DefaultId(LaunchPresetDocument document, ModMinecraft.McInstance instance) => document.DefaultPresets.GetValueOrDefault(InstanceKey(instance));
 
     private static string ValidateName(string? name)
@@ -318,6 +337,14 @@ internal static class LaunchPresetService
         name = (name ?? "").Trim();
         if (name.Length is < 1 or > 40 || name.IndexOfAny(['\r', '\n', '\0']) >= 0) throw new ArgumentException("预设名称需为 1 到 40 个字符，且不能包含换行。");
         return name;
+    }
+
+    private static void EnsureUniqueName(List<LaunchPreset> presets, string name, string? exceptId)
+    {
+        if (presets.Any(item => item.Id != exceptId && string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException("同一版本下预设名称不能重复；Config 备份按预设名称保存。");
+        if (presets.Any(item => item.Id != exceptId && string.Equals(ConfigPresetStorage.SafeName(item.Name), ConfigPresetStorage.SafeName(name), StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException("预设名称清理非法路径字符后与现有预设冲突，请调整名称。");
     }
 
     private static string UniqueName(List<LaunchPreset> presets, string wanted)

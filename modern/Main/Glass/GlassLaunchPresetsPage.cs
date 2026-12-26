@@ -15,10 +15,12 @@ namespace PCL;
 internal sealed class GlassLaunchPresetsPage : GlassWorkspacePage
 {
     private readonly StackPanel _sections = new() { Margin = new Thickness(0, 10, 0, 18) };
+    private readonly ModMinecraft.McInstance? _fixedInstance;
     private string? _selectedId;
 
-    internal GlassLaunchPresetsPage()
+    internal GlassLaunchPresetsPage(ModMinecraft.McInstance? instance = null)
     {
+        _fixedInstance = instance;
         var scroll = GlassDialogControls.Scroll();
         scroll.Content = _sections;
         Child = scroll;
@@ -31,13 +33,13 @@ internal sealed class GlassLaunchPresetsPage : GlassWorkspacePage
         Scroll?.ScrollToTop();
     }
 
-    private ModMinecraft.McInstance? Current => LauncherInstanceContext.Instance ?? ModMinecraft.McInstanceSelected;
+    private ModMinecraft.McInstance? Current => _fixedInstance ?? LauncherInstanceContext.Instance ?? ModMinecraft.McInstanceSelected;
 
     private void Refresh()
     {
         _sections.Children.Clear();
         _sections.Children.Add(GlassDialogControls.Notice(
-            "Beta：多预设启动会把所选预设写回 PCL 现有的实例启动参数与模组启用状态，再交给原启动引擎执行。每个预设单独保存，切换前请退出正在运行的游戏。",
+            "Beta：每个版本拥有独立预设。切换时会先保存当前 config，再把目标预设的 config-预设名称 恢复为正常 config，并写回 JVM 与模组启停状态；删除预设不会删除 Config 备份。请先退出正在运行的游戏。",
             DialogTone.Information));
         ModMinecraft.McInstance? instance = Current;
         if (instance is null)
@@ -57,7 +59,7 @@ internal sealed class GlassLaunchPresetsPage : GlassWorkspacePage
         name.Width = 260; name.Height = 36; name.Margin = new Thickness(0, 0, 8, 0);
         AutomationProperties.SetName(name, "新启动预设名称");
         create.Children.Add(GlassDialogControls.WithPlaceholder(name, LauncherText.Get("例如：低内存测试")));
-        var createButton = GlassControls.Command("从当前状态新建", null, GlassControls.Tone.Primary);
+        var createButton = GlassControls.Command("从当前状态快速生成", null, GlassControls.Tone.Primary);
         createButton.Click += (_, _) => Act(() =>
         {
             LaunchPreset created = LaunchPresetService.CreateFromCurrent(instance, name.Text);
@@ -65,6 +67,14 @@ internal sealed class GlassLaunchPresetsPage : GlassWorkspacePage
             ModMain.Hint($"已创建独立预设“{created.Name}”。", ModMain.HintType.Green);
         }, "创建启动预设失败");
         create.Children.Add(createButton);
+        var manualButton = GlassControls.Command("手动新建（以当前为底稿）", null, GlassControls.Tone.Normal);
+        manualButton.Margin = new Thickness(8, 0, 0, 0);
+        manualButton.Click += (_, _) => Act(() =>
+        {
+            LaunchPreset created = LaunchPresetService.CreateFromCurrent(instance, name.Text);
+            _selectedId = created.Id; ModMain.Hint("已创建预设，请在下方手动编辑 JVM、模组与 Config 对应环境。", ModMain.HintType.Green);
+        }, "创建启动预设失败");
+        create.Children.Add(manualButton);
         GlassSettingRows.Row(list, LauncherText.Get("保存当前启动环境"),
             LauncherText.Get("记录内存、JVM 参数、游戏参数及每个模组的启停状态。新预设不会覆盖其他预设。"), null, wide: true).AddBelow(create);
 
@@ -78,7 +88,7 @@ internal sealed class GlassLaunchPresetsPage : GlassWorkspacePage
             string tags = (preset.Id == active ? "当前使用 · " : "") + (preset.Id == defaultId ? "默认 · " : "");
             string memory = preset.MemoryMb is { } mb ? $"{mb} MB" : "跟随当前配置";
             int enabled = preset.ModStates.Values.Count(value => value);
-            string summary = $"{tags}{preset.GameVersion} · {preset.Loader} · 内存 {memory} · 模组 {enabled}/{preset.ModStates.Count} 启用" +
+            string summary = $"{tags}{preset.GameVersion} · {preset.Loader} · 内存 {memory} · 模组 {enabled}/{preset.ModStates.Count} 启用 · Config config-{ConfigPresetStorage.SafeName(preset.Name)}" +
                 (string.IsNullOrWhiteSpace(preset.JvmArguments) ? " · 无额外 JVM 参数" : " · 已保存 JVM 参数");
             var row = GlassSettingRows.Row(list, preset.Name, summary,
                 GlassControls.Command(preset.Id == _selectedId ? "正在编辑" : "编辑", () => { _selectedId = preset.Id; Refresh(); }, GlassControls.Tone.Normal, GlassControls.Size.Compact));
@@ -159,7 +169,7 @@ internal sealed class GlassLaunchPresetsPage : GlassWorkspacePage
                 ModStates = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase) };
             edited.LaunchOptions["VersionAdvanceGame"] = extra.Text;
             foreach ((string mod, CheckBox box) in modChecks) edited.ModStates[mod] = box.IsChecked == true;
-            LaunchPresetService.Edit(LaunchPresetService.InstanceKey(instance), edited);
+            LaunchPresetService.Edit(instance, edited);
             if (active) LaunchPresetService.SwitchTo(instance, edited.Id);
             ModMain.Hint(active ? "预设已保存并应用到当前实例。" : "预设已保存；切换使用后生效。", ModMain.HintType.Green);
         }, "保存预设失败");

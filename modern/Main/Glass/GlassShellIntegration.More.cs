@@ -97,7 +97,6 @@ internal sealed partial class GlassShellIntegration
     {
         var items = new List<GlassSidebarItem> { new() { Label = LauncherText.Get("工具"), IsHeader = true } };
         items.Add(Item("LivingAgent", Sub.OtherAgent, GlassSidebarIcons.Agent));
-        items.Add(Item(LauncherText.Get("多预设启动 · Beta"), Sub.OtherPresets, GlassSidebarIcons.Launch));
         items.Add(Item(LauncherText.Get("模板实例 · Beta"), Sub.OtherTemplates, GlassSidebarIcons.Download));
         // IPv6联机 is a peer of the existing 联机 module below, not an isolated More-only feature. The More link remains only as
         // a direct compatibility shortcut for manual source addresses; the primary entry is installed beside Terracotta.

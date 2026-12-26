@@ -118,6 +118,7 @@ internal sealed class GlassInstanceWorkspace
             Route.InstanceClone => new PageInstanceClone(),
             Route.InstancePackUpdate => new PageInstancePackUpdate(),
             Route.InstancePersonal => new PageSetupPersonal { IsInstanceContext = true },
+            Route.InstancePresets => new GlassLaunchPresetsPage(_owner ?? throw new InvalidOperationException("尚未选择实例")),
             _ => throw new ArgumentOutOfRangeException(nameof(route))
         };
         _pages.Add(route, page);
@@ -145,6 +146,7 @@ internal sealed class GlassInstanceWorkspace
         items.Add(Item(LauncherText.Get("按键管理"), Route.InstanceKeybindings, InstanceSidebarIcons.Keyboard, refresh: true));
         items.Add(Item(LauncherText.Get("基础设置同步"), Route.InstancePersonal, ModBase.Logo.IconButtonPersonalSettings));
         items.Add(Header(_context.ToolsSectionTitle));
+        items.Add(Item(LauncherText.Get("预设设置 · Beta"), Route.InstancePresets, InstanceSidebarIcons.Copy, refresh: true));
         if (!ModModpackMode.Locked(PCLCS.PackFeature.LocalUpdate) || !ModModpackMode.Locked(PCLCS.PackFeature.OnlineUpdate)) items.Add(Item(LauncherText.Get("整合包更新"), Route.InstancePackUpdate, ModBase.Logo.IconButtonRefresh));
         if (ModModpackMode.Policy is { } policy ? !policy.Locked(PCLCS.PackFeature.Export) : !pack || mmc) items.Add(Item(LauncherText.Get("导出"), Route.InstanceExport, InstanceSidebarIcons.Export, refresh: true));
         items.Add(Item(_context.HistoryTitle, Route.InstanceRestorePoints, InstanceSidebarIcons.History, refresh: true));

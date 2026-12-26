@@ -44,7 +44,8 @@ public partial class FormMain {
     internal int GlassPageCode => (int)PageCurrent.Page;
     internal string GlassPageTitle => PageCurrent.Page == PageType.Other && PageCurrentSub == PageSubType.OtherPresets ? "多预设启动"
         : PageCurrent.Page == PageType.Other && PageCurrentSub == PageSubType.OtherTemplates ? "模板实例"
-        : PageCurrent.Page == PageType.Other && PageCurrentSub == PageSubType.OtherIpv6 ? "IPv6 联机" : PageNameGet(PageCurrent);
+        : PageCurrent.Page == PageType.Other && PageCurrentSub == PageSubType.OtherIpv6 ? "IPv6 联机"
+        : PageCurrent.Page == PageType.InstanceSetup && PageCurrentSub == PageSubType.InstancePresets ? "预设设置" : PageNameGet(PageCurrent);
     internal Func<GlassLauncherViewState> GlassPreviewState { get; set; }
     internal GlassLauncherView GlassView => glassShell?.View;
     internal void OpenShellPersonalization() => PageChange(PageType.Setup, PageSubType.SetupUI);
