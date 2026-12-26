@@ -8,6 +8,7 @@ using PCLCS;
 internal static class JavaInstallerChecks {
     internal static IEnumerable<(string Name, Action Run)> Cases() {
         yield return ("Java updates match distribution, major, architecture, type and build", Compare);
+        yield return ("Java updates recheck replacements at the same path", () => ReplacedRuntime().GetAwaiter().GetResult());
         yield return ("MSI resolves the exact installer and its own metadata", () => Catalog().GetAwaiter().GetResult());
         yield return ("Zulu MSI checksum is bound to the exact Azul CDN asset", () => Zulu().GetAwaiter().GetResult());
         yield return ("MSI publication requires verification and explicit consent", () => Save().GetAwaiter().GetResult());
@@ -54,6 +55,42 @@ internal static class JavaInstallerChecks {
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(output(req.RequestUri!)), RequestMessage = req });
         }
     }
+    private static async Task ReplacedRuntime() {
+        var cached = new Java(Path.Combine(Path.GetTempPath(), "lf-java-update-" + Guid.NewGuid().ToString("N")));
+        var folder = Directory.CreateDirectory(cached.Folder);
+        int queries = 0;
+        using var client = new HttpClient(new Handler(uri => {
+            queries++;
+            Check(uri.Query.Contains("version=17&"), "Queried the wrong Java release.");
+            return JsonSerializer.SerializeToUtf8Bytes(new { result = new[] {
+                new { id = "aa", operating_system = "windows", architecture = "x64", distribution = "temurin",
+                    archive_type = "zip", package_type = "jdk", release_status = "ga", directly_downloadable = true,
+                    free_use_in_production = true, major_version = 17, java_version = "17.0.15+6", filename = "jdk.zip", size = 42 } } });
+        }));
+        var catalog = new JavaRuntimeCatalog(client);
+        void Replace(string version) => File.WriteAllText(cached.JavaExePath, $$"""
+            openjdk version "{{version}}"
+            java.runtime.version = {{version}}+6-LTS
+            java.vendor = Eclipse Adoptium
+            os.arch = amd64
+            sun.arch.data.model = 64
+            """);
+        try {
+            File.WriteAllText(Path.Combine(cached.Folder, "javac.exe"), "fixture");
+            Directory.CreateDirectory(Path.Combine(cached.Folder, "server"));
+            File.WriteAllText(Path.Combine(cached.Folder, "server", "jvm.dll"), "fixture");
+            Replace("17.0.8");
+            Check(await cached.CheckForDiscoveryAsync(default, File.ReadAllTextAsync), "Initial discovery failed.");
+            Replace("21.0.12");
+            var changed = await catalog.CheckUpdateAsync(cached, default, File.ReadAllTextAsync);
+            Check(changed.State == JavaUpdateState.Unknown && queries == 0, "Offered an update for a replaced major version.");
+            Replace("17.0.15");
+            var current = await catalog.CheckUpdateAsync(cached, default, File.ReadAllTextAsync);
+            Check(current.State == JavaUpdateState.Current && queries == 1, "Ignored an in-place patch update.");
+            Check(cached.RuntimeVersion == "17.0.8+6-LTS", "The update check changed the selected launch runtime.");
+        } finally { folder.Delete(recursive: true); }
+    }
+
     private static async Task Catalog() {
         var p = Msi;
         var zip = p with { Id = "acca", FileName = Path.ChangeExtension(p.FileName, ".zip") };
