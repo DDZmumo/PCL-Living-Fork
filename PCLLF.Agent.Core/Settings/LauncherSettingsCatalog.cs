@@ -259,6 +259,8 @@ public sealed class LauncherSettingsCatalog
         new("UiGlassSidebarColorStrength", "外观", "工作台侧栏色强度", "侧栏着色强度 (0-100)", LauncherSettingValueKind.Integer, LauncherSettingScope.Global, AgentApprovalTier.L1ScopedWrite, 0, 100),
         new("UiGlassNavigationPlacement", "外观", "工作台主导航位置", "0=左侧边栏, 1=顶部栏", LauncherSettingValueKind.Integer, LauncherSettingScope.Global, AgentApprovalTier.L1ScopedWrite,
             EnumChoices: new Dictionary<int, string> { [0] = "左侧边栏", [1] = "顶部栏" }),
+        new("UiGlassNavigationIntegration", "外观", "顶部栏与主面板融合", "0=独立卡片, 1=一体融合, 2=一体融合并显示细分隔线", LauncherSettingValueKind.Integer, LauncherSettingScope.Global, AgentApprovalTier.L1ScopedWrite,
+            EnumChoices: new Dictionary<int, string> { [0] = "独立卡片", [1] = "一体融合", [2] = "融合并显示分隔线" }),
         new("UiShellStyle", "外观", "启动器界面风格", "0=经典界面, 1=Glass 工作台", LauncherSettingValueKind.Integer, LauncherSettingScope.Global, AgentApprovalTier.L1ScopedWrite,
             EnumChoices: new Dictionary<int, string> { [0] = "经典界面", [1] = "Glass 工作台" }),
         new("UiShowModUpdateBanner", "外观", "显示 Mod 更新提示条", "实例页面是否显示模组可更新横幅", LauncherSettingValueKind.Boolean, LauncherSettingScope.Global, AgentApprovalTier.L1ScopedWrite),

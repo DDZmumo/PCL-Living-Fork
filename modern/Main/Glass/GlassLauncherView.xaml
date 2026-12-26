@@ -307,7 +307,7 @@
                                     Visibility="Collapsed" CornerRadius="12" Background="{DynamicResource GlassChromeBrush}" BorderBrush="{DynamicResource GlassOutlineBrush}"
                                     BorderThickness="1" BlurRadius="0" TintOpacity="0.48" HighlightOpacity="0" PaintsWallpaper="False" IsBackdropSurface="True"
                                     MouseLeftButtonDown="Chrome_MouseLeftButtonDown">
-                    <Grid Margin="0,0,8,0">
+                    <Grid x:Name="TopNavigationContent" Margin="0,0,8,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />

@@ -83,6 +83,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
     private bool _expanded;
     private bool _railExpanded;
     private bool _topNavigation;
+    private int _navigationIntegration;
     private readonly RectangleGeometry _railReveal = new();
     private readonly TextBlock[] _railLabels;
     private readonly (FrameworkElement Element, RectangleGeometry Clip)[] _railButtonClips;
@@ -154,6 +155,9 @@ public partial class GlassLauncherView : UserControl, IDisposable
     public bool IsRailAnimating => _railExpandMotion.IsRunning;
     /// <summary>True while the primary navigation is shown as the horizontal top bar.</summary>
     public bool IsTopNavigation => _topNavigation;
+    /// <summary>True when the top bar is joined to the workspace as one continuous surface.</summary>
+    public bool IsNavigationIntegrated => _topNavigation && _navigationIntegration != 0;
+    public int NavigationIntegrationStyle => _navigationIntegration;
     internal bool ReserveRailInset => !_topNavigation && IsRailAnimating && LeftExpansionAllowance > 0 && !IsClosing && !IsSplashing;
     public double LeftExpansionAllowance => _leftExpansionAllowance;
     private const double CompactWorkspaceWidth = 900, StandardWorkspaceWidth = 960;
@@ -206,12 +210,54 @@ public partial class GlassLauncherView : UserControl, IDisposable
         NavigationGapColumn.Width = top ? new GridLength(0) : new GridLength(12);
         AccountPopover.RenderTransformOrigin = top ? new Point(1, 0) : new Point(0, 1);
         if (!top) ApplyRailExpansion(_railExpandMotion.Value);
+        ApplyNavigationIntegration();
         PositionAccountPopover();
         UpdateWorkspaceSize();
         ApplyNavigationResponsiveLayout();
         SetSelectedNavigation(true);
         SyncSurfaceRegions();
         ScheduleLayout();
+    }
+
+    /// <summary>
+    /// 0 keeps the floating navigation cards, 1 joins the top bar to the workspace without a seam, and 2 keeps the
+    /// joined geometry with one optional hairline. The floating rail stays independent because its expansion deck and
+    /// account card deliberately move as separate glass surfaces.
+    /// </summary>
+    public void SetNavigationIntegration(int style)
+    {
+        style = Math.Clamp(style, 0, 2);
+        if (_navigationIntegration == style) return;
+        _navigationIntegration = style;
+        ApplyNavigationIntegration();
+        UpdateWorkspaceSize();
+        ApplyNavigationResponsiveLayout();
+        SyncSurfaceRegions();
+        ScheduleLayout();
+    }
+
+    private void ApplyNavigationIntegration()
+    {
+        bool integrated = IsNavigationIntegrated;
+        if (integrated)
+        {
+            bool divider = _navigationIntegration == 2;
+            TopNavigationSurface.CornerRadius = new CornerRadius(12, 12, 0, 0);
+            TopNavigationSurface.BorderThickness = new Thickness(1, 1, 1, divider ? 1 : 0);
+            TopNavigationSurface.SetResourceReference(Border.BackgroundProperty, "GlassMainBrush");
+            TopNavigationSurface.TintOpacity = 1;
+            BodyFrame.CornerRadius = new CornerRadius(0, 0, 12, 12);
+            BodyFrame.BorderThickness = new Thickness(1, 0, 1, 1);
+        }
+        else
+        {
+            TopNavigationSurface.CornerRadius = new CornerRadius(12);
+            TopNavigationSurface.BorderThickness = new Thickness(1);
+            TopNavigationSurface.SetResourceReference(Border.BackgroundProperty, "GlassChromeBrush");
+            TopNavigationSurface.TintOpacity = WallpaperImage.Source is not null && _systemWallpaper is null ? 1 : .48;
+            BodyFrame.CornerRadius = new CornerRadius(12);
+            BodyFrame.BorderThickness = new Thickness(1);
+        }
     }
 
     internal void SetRailExpansionAvailable(bool available)
@@ -1333,10 +1379,16 @@ public partial class GlassLauncherView : UserControl, IDisposable
             return Array.Empty<GlassWindowRegion>();
         if (_splashActive || _splashRequested) return new[] { new GlassWindowRegion(new Rect(RenderSize), 0) };
 
+        Rect navigationBounds = navigation.TransformToAncestor(this).TransformBounds(
+            !_topNavigation && ReferenceEquals(RailPresentation.Clip, _railReveal) ? _railReveal.Rect : new Rect(navigation.RenderSize));
+        Rect bodyBounds = BodyFrame.TransformToAncestor(this).TransformBounds(new Rect(BodyFrame.RenderSize));
+        double bodyRadius = BodyFrame.CornerRadius.BottomLeft;
+        // Publish the joined silhouette as one rounded outer shape for the native hit/backdrop regions. The WPF mask
+        // still paints the bar and body separately, so during resize both children continue to arrange normally.
+        if (IsNavigationIntegrated) navigationBounds.Union(bodyBounds);
         var surfaces = new List<GlassWindowRegion>(5) {
-            new GlassWindowRegion(navigation.TransformToAncestor(this).TransformBounds(
-                !_topNavigation && ReferenceEquals(RailPresentation.Clip, _railReveal) ? _railReveal.Rect : new Rect(navigation.RenderSize)), navigation.CornerRadius.TopLeft),
-            new GlassWindowRegion(BodyFrame.TransformToAncestor(this).TransformBounds(new Rect(BodyFrame.RenderSize)), BodyFrame.CornerRadius.TopLeft),
+            new GlassWindowRegion(navigationBounds, navigation.CornerRadius.TopLeft),
+            new GlassWindowRegion(bodyBounds, bodyRadius),
             new GlassWindowRegion(WindowControlsSurface.TransformToAncestor(this).TransformBounds(new Rect(WindowControlsSurface.RenderSize)), WindowControlsChrome.CornerRadius.TopLeft)
         };
         // The account card under the rail is a surface of its own (AccountRegionIndex), anchored to the bottom left.
@@ -1409,7 +1461,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
             if (_topNavigation) rail = rail with { Bounds = ResizeBounds(rail.Bounds, widthDelta, 0) };
         }
         if (Math.Abs(heightDelta) > 0.5) {
-            if (!_topNavigation) rail = rail with { Bounds = ResizeBounds(rail.Bounds, 0, heightDelta) };
+            if (!_topNavigation || IsNavigationIntegrated) rail = rail with { Bounds = ResizeBounds(rail.Bounds, 0, heightDelta) };
             body = body with { Bounds = ResizeBounds(body.Bounds, 0, heightDelta) };
         }
         var backdrop = new List<GlassWindowRegion>(surfaces.Count) { rail };
@@ -1534,7 +1586,8 @@ public partial class GlassLauncherView : UserControl, IDisposable
             UpdateWallpaperClip();
             return;
         }
-        NavigationSurface.TintOpacity = TopNavigationSurface.TintOpacity = AccountCardSurface.TintOpacity = wallpaper && !systemWallpaper ? 1 : .48;
+        NavigationSurface.TintOpacity = AccountCardSurface.TintOpacity = wallpaper && !systemWallpaper ? 1 : .48;
+        TopNavigationSurface.TintOpacity = IsNavigationIntegrated ? 1 : wallpaper && !systemWallpaper ? 1 : .48;
         WindowControlsChrome.TintOpacity = wallpaper ? .66 : .52;
         // Let WPF render an empty Image after clearing Source. A collapsed Image
         // keeps the last draw command and its bitmap alive without redrawing.
@@ -2903,8 +2956,12 @@ public partial class GlassLauncherView : UserControl, IDisposable
 
     private void ApplyNavigationResponsiveLayout()
     {
-        TopNavigationSurface.Margin = new Thickness(0, 0,
-            (WindowControlsSurface.ActualWidth > 0 ? WindowControlsSurface.ActualWidth : 126) + 2, 10);
+        double controls = WindowControlsSurface.ActualWidth > 0 ? WindowControlsSurface.ActualWidth : 126;
+        bool integrated = IsNavigationIntegrated;
+        // Joined mode spans the exact width of the workspace underneath the floating window buttons. Independent
+        // mode keeps the original gap before those buttons. Both reserve the same right-hand input space.
+        TopNavigationSurface.Margin = new Thickness(0, 0, integrated ? 0 : controls + 2, integrated ? 0 : 10);
+        TopNavigationContent.Margin = new Thickness(0, 0, integrated ? controls + 6 : 8, 0);
         if (!_topNavigation) {
             TopBrandText.Visibility = Visibility.Visible;
             TopAccountNameText.Visibility = Visibility.Visible;

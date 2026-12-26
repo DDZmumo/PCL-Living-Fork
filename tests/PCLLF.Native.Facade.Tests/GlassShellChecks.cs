@@ -2670,9 +2670,9 @@ internal static class GlassShellChecks
         {
             view.SetNavigationPlacement(true);
             Flush(window);
-            var top = Part<FrameworkElement>(view, "TopNavigationSurface");
+            var top = Part<Border>(view, "TopNavigationSurface");
             var rail = Part<FrameworkElement>(view, "NavigationSurface");
-            var body = Part<FrameworkElement>(view, "BodyFrame");
+            var body = Part<Border>(view, "BodyFrame");
             var controls = Part<FrameworkElement>(view, "WindowControlsSurface");
             Native.Check(view.IsTopNavigation && top.IsVisible && !rail.IsVisible &&
                 !Part<FrameworkElement>(view, "AccountRevealHost").IsVisible,
@@ -2683,6 +2683,27 @@ internal static class GlassShellChecks
             var regions = view.GetSurfaceRegions();
             Native.Check(regions.Count == 3 && Same(regions[0].Bounds, topBounds) && Same(regions[1].Bounds, bodyBounds),
                 "Native window regions did not follow the top bar, body and window buttons.");
+
+            // Integrated mode joins the two glass surfaces without a gap. The optional hairline is the only separator;
+            // native regions publish the union as one rounded outline.
+            view.SetNavigationIntegration(1);
+            Flush(window);
+            topBounds = Bounds(top, view); bodyBounds = Bounds(body, view);
+            Native.Check(view.IsNavigationIntegrated && Math.Abs(topBounds.Bottom - bodyBounds.Top) < .1 &&
+                Math.Abs(topBounds.Left - bodyBounds.Left) < .1 && Math.Abs(topBounds.Right - bodyBounds.Right) < .1 &&
+                top.CornerRadius == new CornerRadius(12, 12, 0, 0) && body.CornerRadius == new CornerRadius(0, 0, 12, 12) &&
+                top.BorderThickness.Bottom == 0 && body.BorderThickness.Top == 0 && top.Margin.Bottom == 0,
+                "Integrated top bar and workspace still expose a gap, mismatched width or seam border.");
+            regions = view.GetSurfaceRegions();
+            Native.Check(regions.Count == 3 && Same(regions[0].Bounds, Rect.Union(topBounds, bodyBounds)) && regions[0].CornerRadius == 12,
+                "The integrated window did not publish one continuous rounded native silhouette.");
+            view.SetNavigationIntegration(2);
+            Flush(window);
+            Native.Check(view.IsNavigationIntegrated && top.BorderThickness.Bottom == 1 && body.BorderThickness.Top == 0 &&
+                Math.Abs(Bounds(top, view).Bottom - Bounds(body, view).Top) < .1,
+                "The optional integrated divider was not confined to the shared boundary.");
+            view.SetNavigationIntegration(0);
+            Flush(window);
 
             view.SetState(State(image, home: false, navigation: 1, pageTitle: "下载"));
             Flush(window);
@@ -2728,6 +2749,7 @@ internal static class GlassShellChecks
         {
             view.NavigationRequested -= navigation.Add;
             view.SetNavigationPlacement(false);
+            view.SetNavigationIntegration(0);
             view.Width = 1120; view.Height = 720;
         }
     }

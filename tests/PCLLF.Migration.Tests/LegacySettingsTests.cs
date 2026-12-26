@@ -59,7 +59,7 @@ internal static class LegacySettingsTests {
         // Notes use a version dismissal. Project favorites own their global JSON store;
         // the obsolete per-file favorite key is deliberately absent from active settings.
         // Base entries and the workbench's own copies of the personalisation settings.
-        Equal(257 + ShellScopedSettings.Keys.Count, fixture.Entries.Count);
+        Equal(258 + ShellScopedSettings.Keys.Count, fixture.Entries.Count);
         Equal(false, fixture.Entries["UiMusicRepeatOne"].DefaultValue);
         Equal(false, fixture.Entries["UiSkipWindowAnimations"].DefaultValue);
         Equal(false, ShellScopedSettings.IsScoped("UiSkipWindowAnimations"));
@@ -99,6 +99,9 @@ internal static class LegacySettingsTests {
         Equal(0, fixture.Entries["UiGlassNavigationPlacement"].DefaultValue);
         Equal(typeof(int), fixture.Entries["UiGlassNavigationPlacement"].Type);
         Equal(LegacySettingSource.Normal, fixture.Entries["UiGlassNavigationPlacement"].Source);
+        Equal(1, fixture.Entries["UiGlassNavigationIntegration"].DefaultValue);
+        Equal(typeof(int), fixture.Entries["UiGlassNavigationIntegration"].Type);
+        Equal(LegacySettingSource.Normal, fixture.Entries["UiGlassNavigationIntegration"].Source);
         Equal(true, fixture.Entries["UiMusicVisualizerEnabled"].DefaultValue);
         Equal(typeof(bool), fixture.Entries["UiMusicVisualizerEnabled"].Type);
         Equal(LegacySettingSource.Normal, fixture.Entries["UiMusicVisualizerEnabled"].Source);

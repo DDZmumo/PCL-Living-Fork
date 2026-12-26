@@ -163,6 +163,7 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         _root.Children.Add(_contentLayer);
         Panel.SetZIndex(_modalScrim, 25); _root.Children.Add(_modalScrim);
         View.SetSurfaceMaskHost(_root);
+        View.SetNavigationIntegration(GlassNavigationPlacement.IntegrationStyle);
         View.SetNavigationPlacement(GlassNavigationPlacement.TopBarSelected);
         View.SetSidebarPalette(Settings.Get<string>(GlassSidebarPalette.SettingKey), Settings.Get<int>(GlassSidebarPalette.StrengthKey));
         GlassCommandChrome.SetToolTipScrollTracking(_root, true);
@@ -723,8 +724,10 @@ internal sealed partial class GlassShellIntegration : IDisposable {
 
     private void RefreshNavigationPlacement() {
         bool top = GlassNavigationPlacement.TopBarSelected;
-        if (View.IsTopNavigation == top) return;
-        View.SetNavigationPlacement(top);
+        int integration = GlassNavigationPlacement.IntegrationStyle;
+        if (View.IsTopNavigation == top && View.NavigationIntegrationStyle == integration) return;
+        if (View.IsTopNavigation != top) View.SetNavigationPlacement(top);
+        View.SetNavigationIntegration(integration);
         // The sidebar's expansion overhang exists only in sidebar mode. Re-fit the same screen footprint after
         // removing or restoring it, keeping the visible workspace anchored where it was.
         _lastWorkArea = Rect.Empty;

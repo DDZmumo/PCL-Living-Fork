@@ -115,7 +115,7 @@ public sealed class ModpackPolicy {
         if (key.StartsWith("UiBackground", StringComparison.Ordinal) || key == "UiGlassWallpaperPath") return PackFeature.Background;
         if (key.StartsWith("UiCustom", StringComparison.Ordinal) || key == "LaunchRecentWorlds") return PackFeature.Home;
         if (key is "UiShellStyle" or "UiLauncherTheme" or "UiLauncherColorMode" or "UiLauncherHue" or "UiLauncherSat" or "UiLauncherDelta" or "UiLauncherLight" ||
-            key.StartsWith("UiGlassSidebar", StringComparison.Ordinal) || key == "UiGlassNavigationPlacement") return PackFeature.Theme;
+            key.StartsWith("UiGlassSidebar", StringComparison.Ordinal) || key is "UiGlassNavigationPlacement" or "UiGlassNavigationIntegration") return PackFeature.Theme;
         if (key.StartsWith("UiLogo", StringComparison.Ordinal) || key.StartsWith("UiMusic", StringComparison.Ordinal) ||
             key is "UiPanelOpacity" or "UiSkipWindowAnimations" or "UiLauncherTransparent" or "UiPreviewForceCpu" or "UiGlassPerformanceMode" ||
             key.StartsWith("UiHidden", StringComparison.Ordinal))
