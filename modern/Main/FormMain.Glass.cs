@@ -43,7 +43,8 @@ public partial class FormMain {
     internal PageSubType GlassMoreSubPage { get; private set; } = PageSubType.OtherHelp;
     internal int GlassPageCode => (int)PageCurrent.Page;
     internal string GlassPageTitle => PageCurrent.Page == PageType.Other && PageCurrentSub == PageSubType.OtherPresets ? "多预设启动"
-        : PageCurrent.Page == PageType.Other && PageCurrentSub == PageSubType.OtherTemplates ? "模板实例" : PageNameGet(PageCurrent);
+        : PageCurrent.Page == PageType.Other && PageCurrentSub == PageSubType.OtherTemplates ? "模板实例"
+        : PageCurrent.Page == PageType.Other && PageCurrentSub == PageSubType.OtherIpv6 ? "IPv6 网络" : PageNameGet(PageCurrent);
     internal Func<GlassLauncherViewState> GlassPreviewState { get; set; }
     internal GlassLauncherView GlassView => glassShell?.View;
     internal void OpenShellPersonalization() => PageChange(PageType.Setup, PageSubType.SetupUI);
@@ -202,7 +203,7 @@ public partial class FormMain {
     internal bool HasOpenGlassDialog => glassShell?.HasOpenNativeDialog == true;
     internal void RefreshInstanceKeybindings() => (glassShell?.ActiveKeybindings ?? PageRight as PageInstanceKeybindings)?.RefreshBindings();
     internal void RefreshInstanceWorkspacePage(PageSubType route) => glassShell?.RequestPageRefresh();
-    internal static bool ShowMorePage(PageSubType sub) => sub is PageSubType.OtherSchematics or PageSubType.OtherWorldExplorer or PageSubType.OtherLogs or PageSubType.OtherAgent or PageSubType.OtherPresets or PageSubType.OtherTemplates || LauncherAppearanceSettings.HiddenForceShow || !Settings.Get<bool>(sub switch {
+    internal static bool ShowMorePage(PageSubType sub) => sub is PageSubType.OtherSchematics or PageSubType.OtherWorldExplorer or PageSubType.OtherLogs or PageSubType.OtherAgent or PageSubType.OtherPresets or PageSubType.OtherTemplates or PageSubType.OtherIpv6 || LauncherAppearanceSettings.HiddenForceShow || !Settings.Get<bool>(sub switch {
         PageSubType.OtherHelp => "UiHiddenOtherHelp",
         PageSubType.OtherAbout => "UiHiddenOtherAbout",
         _ => "UiHiddenOtherTest"
