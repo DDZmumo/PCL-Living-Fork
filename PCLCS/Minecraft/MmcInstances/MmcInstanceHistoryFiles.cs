@@ -65,12 +65,14 @@ internal static class MmcInstanceHistoryFiles {
         return result.ToImmutable();
     }
 
-    internal static bool IsEnvironment(MmcInstancePaths paths, string relative) {
+    internal static bool IsEnvironment(MmcInstancePaths paths, string relative, bool readingManifest = false) {
         paths.ResolveRelative(MmcPathRole.Instance, relative);
         string prefix = paths.GameRootLeaf + "/";
         if (!relative.StartsWith(prefix, StringComparison.Ordinal)) return false;
         string gameRelative = relative[prefix.Length..];
-        return !AccountFiles.Contains(Path.GetFileName(gameRelative)) && EnvironmentHistoryRules.IsGameFileCovered(gameRelative, 2);
+        // Older fixed-scope manifests include these payloads. Validate them without adopting them in new captures.
+        return !AccountFiles.Contains(Path.GetFileName(gameRelative)) && (EnvironmentHistoryRules.IsGameFileCovered(gameRelative, 2) ||
+            readingManifest && GameRuntimeData.IsLitematicaState(gameRelative));
     }
     internal static ImmutableArray<string> NormalizeAdditionalPaths(MmcInstancePaths paths, ImmutableArray<string> additional, bool inspectFilesystem = true) {
         if (additional.IsDefaultOrEmpty) return [];

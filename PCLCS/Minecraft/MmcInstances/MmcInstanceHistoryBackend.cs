@@ -59,7 +59,9 @@ public sealed class MmcInstanceHistoryBackend {
             var additional = point.Manifest.AdditionalCoverage?.Paths ?? [];
             var restoreScope = RestoreScope(paths, current, currentSaved, point, token);
             bool fullSafe = point.Manifest.FullSafeCoverage is not null;
-            var desiredEnvironment = fullSafe ? point.Manifest.EnvironmentFiles.Where(value => restoreScope.Contains(value.RelativePath, StringComparer.OrdinalIgnoreCase)).ToImmutableArray() : point.Manifest.EnvironmentFiles;
+            var desiredEnvironment = fullSafe
+                ? point.Manifest.EnvironmentFiles.Where(value => restoreScope.Contains(value.RelativePath, StringComparer.OrdinalIgnoreCase)).ToImmutableArray()
+                : RestorableFiles(point).ToImmutableArray();
             undo = MmcInstanceHistoryStore.Capture(lease, primary, currentSaved, "恢复前自动保存", token, request.Checkpoint,
                 fullSafe ? restoreScope : additional, fullSafe, fullSafe ? restoreScope : default);
             request.Checkpoint?.Invoke(MmcInstanceHistoryCheckpoint.BeforeRestorePreparation); token.ThrowIfCancellationRequested();
@@ -167,6 +169,10 @@ public sealed class MmcInstanceHistoryBackend {
             yield return new(relative, old?.Sha256, null, next?.Sha256, staged is null ? null : Relative(paths, staged));
         }
     }
+    // The store has already verified both the game-root prefix and the original payloads.
+    private static IEnumerable<MmcHistoryFile> RestorableFiles(MmcHistoryLoadedPoint point) =>
+        point.Manifest.EnvironmentFiles.Where(file => !GameRuntimeData.IsLitematicaState(file.RelativePath[(point.Manifest.GameRootLeaf.Length + 1)..]));
+
     private static ImmutableArray<string> RestoreScope(MmcInstancePaths paths, MmcInstanceDefinition current,
         MmcSavedInstanceSources saved, MmcHistoryLoadedPoint point, CancellationToken token) {
         AssertNoMappedRoleMigration(paths, current, saved, point, token);
@@ -185,7 +191,7 @@ public sealed class MmcInstanceHistoryBackend {
         foreach (string path in union) if (!MmcInstanceHistoryFiles.IsEnvironment(paths, path) && !explicitPaths.Contains(path))
             throw new IOException("This older history coverage cannot prove the required author-path state; complete safe inventory is required.");
         return MmcInstanceHistoryFiles.Environment(paths, current, token, point.Manifest.AdditionalCoverage?.Paths ?? []).Select(value => value.RelativePath)
-            .Concat(point.Manifest.EnvironmentFiles.Select(value => value.RelativePath)).Concat(explicitPaths).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal).ToImmutableArray();
+            .Concat(RestorableFiles(point).Select(value => value.RelativePath)).Concat(explicitPaths).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal).ToImmutableArray();
     }
     private static void AssertNoMappedRoleMigration(MmcInstancePaths paths, MmcInstanceDefinition current,
         MmcSavedInstanceSources saved, MmcHistoryLoadedPoint point, CancellationToken token) {
@@ -194,7 +200,7 @@ public sealed class MmcInstanceHistoryBackend {
         var currentMapped = Mapped(current); var selectedMapped = Mapped(point.Definition);
         var selectedOrdinary = MmcInstanceHistoryFiles.AuthorPaths(point.SourcePaths, point.Definition, point.Saved)
             .Concat(point.Manifest.FullSafeCoverage?.ManagedPaths ?? point.Manifest.AdditionalCoverage?.Paths ?? [])
-            .Concat(point.Manifest.FullSafeCoverage is null ? point.Manifest.EnvironmentFiles.Select(value => value.RelativePath) : [])
+            .Concat(point.Manifest.FullSafeCoverage is null ? RestorableFiles(point).Select(value => value.RelativePath) : [])
             .Where(path => !selectedMapped.Contains(path)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var currentOrdinary = MmcInstanceHistoryFiles.AuthorPaths(paths, current, saved)
             .Concat(MmcInstanceHistoryFiles.Environment(paths, current, token).Select(value => value.RelativePath))
