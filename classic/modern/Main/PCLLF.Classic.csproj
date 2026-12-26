@@ -166,6 +166,8 @@
     <Compile Include="Controls/LocalResourceUi.cs" />
     <Compile Include="Controls/PresentationRuntime.cs" />
     <Compile Include="Controls/ModDependencyGraphView.cs" />
+    <Compile Include="../../../modern/Main/Controls/ModStarDialog.cs" Link="Controls/ModStarDialog.cs" />
+    <Compile Include="../../../modern/Main/Application/ResourceThumbnails.cs" Link="Application/ResourceThumbnails.cs" />
     <Compile Include="Controls/ModDependencyIcon.cs" />
     <Compile Include="Controls/ModDependencyImpactView.cs" />
     <Compile Include="Controls/ReleaseNotesView.cs" />

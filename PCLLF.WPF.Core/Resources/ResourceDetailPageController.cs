@@ -155,6 +155,12 @@ public sealed partial class ResourceDetailPageController<TProject, TVersion, TCa
         List<TVersion> versions = LegacyMinecraftListOrder.SortByComparison((List<TVersion>)stack.Tag, (a, b) => a.ReleaseDate > b.ReleaseDate);
         bool duplicates = versions.Select(file => file.Display).Distinct().Count() != versions.Count;
         List<string> dependencies = TargetResourceType == ResourceTypes.ModPack ? new() : versions.SelectMany(file => file.Dependencies).Distinct().Ordered().ToList();
+        if (host.StarButton != null && TargetResourceType is 0 or ResourceTypes.Any or ResourceTypes.Mod or ResourceTypes.ModOrDataPack &&
+            Project.Types.HasFlagF(ResourceTypes.Mod)) {
+            var modFiles = versions.Where(v => v.ResourceType.HasFlagF(ResourceTypes.Mod)).ToList();
+            if (modFiles.Any(v => v.Dependencies.Count > 0 || v.RequiredDependencyReferences?.Count > 0))
+                stack.Children.Add(host.StarButton(Project, modFiles));
+        }
         if (dependencies.Any()) {
             dependencies = dependencies.Where(id => { if (!host.HasProject(id)) Logger.Warn("未找到 ID " + id + " 的前置信息"); return host.HasProject(id); }).ToList();
             stack.Children.Add(new TextBlock { Text = "前置资源", FontSize = 14, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(6, 2, 0, 5) });

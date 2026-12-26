@@ -2051,5 +2051,17 @@
   "龙腾猫跃": "龙腾猫跃",
   "（已停止生成）": "Generation stopped",
   "（已完成，无文本输出）": "Completed without text output",
-  "＋   导入电脑中已有的 Java…": "＋   Import an installed Java runtime…"
+  "＋   导入电脑中已有的 Java…": "＋   Import an installed Java runtime…",
+  "模组星图": "Mod graph",
+  "回到当前模组": "Back to original mod",
+  "节点上限": "Node limit",
+  "前置模组": "Prerequisites",
+  "依赖它的模组": "Dependents",
+  "间接关联": "Related",
+  "显示 {0} / {1} 个模组": "Showing {0} of {1} mods",
+  "没有可展示的依赖关系": "No dependencies to show",
+  "箭头指向前置 · 点击换中心 · 拖动平移 · 滚轮缩放": "Arrows point to prerequisites · Click to focus · Drag to pan · Scroll to zoom",
+  "虚线待核实": "Dashed links are unverified",
+  "选择模组版本": "Choose a mod version",
+  "仅展示所选文件的平台前置声明，不代表本地安装状态。": "Only the selected file’s declared prerequisites are shown. Installation status is not checked."
 }

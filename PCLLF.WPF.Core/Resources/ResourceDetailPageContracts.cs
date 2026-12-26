@@ -48,6 +48,7 @@ public sealed class ResourceDetailPageHost<TProject, TVersion, TCard, TResourceI
     public Func<string, bool> HasProject = null!;
     public Func<string, TProject> CachedProject = null!;
     public Func<TProject, FrameworkElement> ProjectRow = null!;
+    public Func<TProject, IReadOnlyList<TVersion>, FrameworkElement>? StarButton;
     public Func<string, Thickness, FrameworkElement> YellowHint = null!;
     public Func<FrameworkElement, bool> IsVersionRow = null!;
     public Func<TVersion, Action<FrameworkElement, EventArgs>, Action<object, EventArgs>?, bool, FrameworkElement> VersionRow = null!;

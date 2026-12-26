@@ -80,7 +80,7 @@ namespace PCL
                 return button;
             }, token => Inspector.CandidateGroups(inspection, fullPath, token),
                 (id, token) => Inspector.PreviewReplacement(inspection, id, token), text,
-                new GlassModCandidateList(inspection, GraphCanvas).Render);
+                new GlassModCandidateList(inspection, GraphCanvas).Render, () => inspection.Stars(fullPath));
         }
 
         private void ApplyGraphPalette()

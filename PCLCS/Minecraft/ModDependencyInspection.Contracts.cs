@@ -170,6 +170,7 @@ public sealed partial class ModDependencyInspection<TContext, TMod, TDependency,
         [JsonIgnore] public Func<TOnlineFile, TOnlineDependency, bool>? LaunchPlatformFilter;
         public List<string> OnlineNotes = new();
         public Dictionary<string, List<TEdge>> ReverseDependencies = new(StringComparer.Ordinal);
+        public ModStarNetwork Stars(string fullPath) => BuildStars((TReport)this, fullPath);
         public bool HasErrors => Issues.Any(issue => issue.IsError);
         public IEnumerable<string> LaunchLogDetails() {
             int files = Mods.Where(mod => mod.Enabled && !mod.IsNested).Select(mod => mod.RootPath).Distinct(StringComparer.OrdinalIgnoreCase).Count();

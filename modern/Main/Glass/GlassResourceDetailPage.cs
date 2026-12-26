@@ -254,6 +254,7 @@ internal sealed class GlassResourceDetailPage : ContentControl, IDisposable
         SwapCard = (card, swapped) => card.SetExpanded(!swapped),
         HasProject = id => ResourceProject.Cache.ContainsKey(ResourceProjectKey.Get(_project.Platform, id)),
         CachedProject = id => ResourceProject.Cache[ResourceProjectKey.Get(_project.Platform, id)],
+        StarButton = ModStarDialog.Button,
         ProjectRow = project => CreateProjectRow(project, false, false, () => OpenDependency(project)),
         YellowHint = (text, margin) => {
             var notice = _resources.Note(text, 13);

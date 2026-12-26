@@ -71,7 +71,7 @@ internal static class MessageDialogPlatform {
         ModpackWidth = body => (body as ModpackDialogView)?.PreferredWidth ?? (body as MmcProjectionReviewView)?.PreferredWidth,
         DependenciesWidth = body => (body as ModDependencyCheckView)?.PreferredWidth ?? (body as ModDownloadDependencyView)?.PreferredWidth ??
             (body as IClassicDialogBody)?.PreferredWidth,
-        GraphWidth = body => (body as ModDependencyGraphView)?.PreferredWidth,
+        GraphWidth = body => (body as ModDependencyGraphView)?.PreferredWidth ?? (body as ModStarDialog)?.PreferredWidth,
         ImpactsWidth = body => (body as ModDependencyImpactView)?.PreferredWidth,
         VersionSelection = VersionSelection, Radio = Radio
     };
