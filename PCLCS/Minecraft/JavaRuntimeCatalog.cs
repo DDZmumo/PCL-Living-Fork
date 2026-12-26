@@ -65,7 +65,7 @@ public sealed partial class JavaRuntimeCatalog(HttpClient client) {
             !string.Equals(java.Distribution, distribution, StringComparison.OrdinalIgnoreCase) ||
             NormalizeArchitecture(java.Architecture) != package.Architecture || java.PackageType != package.PackageType ||
             !File.Exists(java.JavaExePath)) return false;
-        return ParseRuntimeVersion(package.Version) is { } expected && ParseRuntimeVersion(java.RuntimeVersion) == expected;
+        return ParseUpdateVersion(package.Version) is { } expected && ParseUpdateVersion(java.RuntimeVersion) == expected;
     }
 
     private static (Version Core, int? Build)? ParseRuntimeVersion(string? value) {
