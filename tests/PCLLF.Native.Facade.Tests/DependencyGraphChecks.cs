@@ -83,11 +83,14 @@ internal static partial class DependencyCases<TContext,TMod,TDependency,TEdge,TI
         frame.Resources.MergedDictionaries.Add(PCL.GlassPageResources.GetSharedResources());
         var limit = (ComboBox)Native.Get(map, "limit")!;
         var scene = (Canvas)Native.Get(map, "scene")!;
+        Native.Check(Equals(limit.SelectedItem, 50), "Expected fifty nodes in the default star overview.");
         foreach (int size in new[] { 100, 50, 30, 15 }) {
             limit.SelectedItem = size;
             GMeasure(frame, 850, 480);
             var boxes = scene.Children.OfType<Border>().ToArray();
             Native.Check(boxes.Length == Math.Min(size, sample.Total), "Wrong number of nodes in the viewport.");
+            if (size == 50 && Environment.GetEnvironmentVariable("PCLLF_STAR_PREVIEW") is { Length: > 0 } folder)
+                VisualAssetChecks.Render(frame, Path.Combine(folder, "hub-50.png"), 850, 480);
             foreach (var box in boxes) {
                 var slot = new Rect(Canvas.GetLeft(box), Canvas.GetTop(box), box.Width, box.Height);
                 Native.Check(!boxes.Any(b => b != box && slot.IntersectsWith(new Rect(Canvas.GetLeft(b), Canvas.GetTop(b), b.Width, b.Height))),

@@ -24,6 +24,7 @@ public sealed class DownloadNameValidator {
 public sealed class ResourceDetailPageView {
     public Panel Filter = null!, LoaderFilter = null!, Results = null!, Intro = null!;
     public FrameworkElement FilterCard = null!, Alternative = null!, Wiki = null!;
+    public FrameworkElement? StarAction;
     public Action<string> AlternativeText = null!, WebText = null!;
     public Action ScrollHome = null!;
 }

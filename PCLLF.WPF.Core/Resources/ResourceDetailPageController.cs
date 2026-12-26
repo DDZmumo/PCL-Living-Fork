@@ -31,6 +31,26 @@ public sealed partial class ResourceDetailPageController<TProject, TVersion, TCa
     public ModLoaders TargetLoaders;
     public ModLoaders LoaderFilter { get; private set; }
     public bool GroupedDrop, GroupedOld;
+    private volatile TProject? loadedProject;
+    private TProject? starProject;
+    private IReadOnlyList<TVersion> starFiles = Array.Empty<TVersion>();
+    public IReadOnlyList<TVersion> StarVersions => ReferenceEquals(starProject, Project) && IsModPage && !host.Failed()
+        ? starFiles : Array.Empty<TVersion>();
+    private bool IsModPage => Project is { Types: ResourceTypes.Mod or ResourceTypes.ModOrDataPack,
+            Platform: ResourcePlatforms.Modrinth or ResourcePlatforms.CurseForge } && !string.IsNullOrWhiteSpace(Project.Id) &&
+        TargetResourceType is 0 or ResourceTypes.Any or ResourceTypes.Mod or ResourceTypes.ModOrDataPack;
+    private TVersion[] StarCandidates(IEnumerable<TVersion> files) => files.Where(file =>
+        file.ResourceType is ResourceTypes.Mod or ResourceTypes.ModOrDataPack &&
+        (string.IsNullOrEmpty(file.ProjectId) || file.ProjectId == Project.Id) && !string.IsNullOrWhiteSpace(file.Id))
+        .GroupBy(file => file.Id, StringComparer.Ordinal).Select(group => group.First()).ToArray();
+    public void RefreshStars(IEnumerable<TVersion>? files = null) {
+        starProject = Project;
+        starFiles = IsModPage && files != null && !host.Failed()
+            ? StarCandidates(files).OrderByDescending(v => v.ReleaseDate).ToArray() : Array.Empty<TVersion>();
+        if (host.View().StarAction is not { } action) return;
+        action.Visibility = IsModPage ? Visibility.Visible : Visibility.Collapsed;
+        action.IsEnabled = starFiles.Count != 0;
+    }
     private bool firstInit = true;
     public ResourceDetailPageController(ResourceDetailPageHost<TProject, TVersion, TCard, TResourceItem> host, ResourceDetailDownloadHost<TLoader, TNetFile, TVersion, TInstance> download, DownloadPageAnimationHost<TAnimation> animation) { this.host = host; this.download = download; this.animation = animation; }
     private static bool Same(string? a, string? b) => string.Equals(a ?? "", b ?? "", StringComparison.Ordinal);
@@ -43,10 +63,18 @@ public sealed partial class ResourceDetailPageController<TProject, TVersion, TCa
         object[]? arguments = host.Arguments();
         DownloadTargetInstance = arguments is not null && arguments.Length > 5 ? arguments[5] as TInstance : null;
     }
-    public void LoadFiles(Func<bool> canceled, Action<List<TVersion>> output) { LoadPageArguments(); List<TVersion> result = host.ProjectFiles(Project.Id, Project.Platform); if (!canceled()) output(result); }
+    public void LoadFiles(Func<bool> canceled, Action<List<TVersion>> output) {
+        // A reused classic page may already be showing another project when the worker finishes.
+        var project = Project;
+        var result = host.ProjectFiles(project.Id, project.Platform);
+        if (canceled() || !ReferenceEquals(project, Project)) return;
+        loadedProject = project;
+        output(result);
+    }
     public void Initialized() { LoadPageArguments(); host.Initialize(); }
     public void LoadState() {
         if (!host.Failed()) return;
+        RefreshStars();
         if ((host.Error()?.Message ?? "").Contains("不是有效的 json 文件")) { Logger.Warn("下载的文件 json 列表损坏，已自动重试"); host.Restart(false); }
     }
     public List<TVersion> GetResults() {
@@ -59,7 +87,9 @@ public sealed partial class ResourceDetailPageController<TProject, TVersion, TCa
         }
     }
     public void LoadOnFinish() {
+        if (loadedProject != null && !ReferenceEquals(loadedProject, Project)) return;
         List<TVersion> results = GetResults(); List<string> filters = null!;
+        RefreshStars(results);
         foreach (var grouping in new[] { (Drop: false, Old: false), (Drop: true, Old: false), (Drop: false, Old: true), (Drop: true, Old: true) }) {
             GroupedDrop = grouping.Drop; GroupedOld = grouping.Old;
             filters = results.SelectMany(file => file.GameVersions).Select(version => GetGroupedVersionName(version, GroupedDrop, GroupedOld)).Distinct().OrderByDescending(value => value, Comparer<string>.Create((x, y) => McUtils.CompareVersion(x, y))).ToList();
@@ -155,9 +185,8 @@ public sealed partial class ResourceDetailPageController<TProject, TVersion, TCa
         List<TVersion> versions = LegacyMinecraftListOrder.SortByComparison((List<TVersion>)stack.Tag, (a, b) => a.ReleaseDate > b.ReleaseDate);
         bool duplicates = versions.Select(file => file.Display).Distinct().Count() != versions.Count;
         List<string> dependencies = TargetResourceType == ResourceTypes.ModPack ? new() : versions.SelectMany(file => file.Dependencies).Distinct().Ordered().ToList();
-        if (host.StarButton != null && TargetResourceType is 0 or ResourceTypes.Any or ResourceTypes.Mod or ResourceTypes.ModOrDataPack &&
-            Project.Types.HasFlagF(ResourceTypes.Mod)) {
-            var modFiles = versions.Where(v => v.ResourceType.HasFlagF(ResourceTypes.Mod)).ToList();
+        if (host.StarButton != null && IsModPage) {
+            var modFiles = StarCandidates(versions);
             if (modFiles.Any(v => v.Dependencies.Count > 0 || v.RequiredDependencyReferences?.Count > 0))
                 stack.Children.Add(host.StarButton(Project, modFiles));
         }
@@ -182,7 +211,8 @@ public sealed partial class ResourceDetailPageController<TProject, TVersion, TCa
         return byDrop ? McVersion.DropToVersion(drop) : name;
     }
     public void Init() {
-        animation.SetDisabled(checked(animation.Disabled() + 1)); Project = (TProject)host.Argument(0)!; ResourceDetailPageView view = host.View(); view.ScrollHome();
+        animation.SetDisabled(checked(animation.Disabled() + 1)); LoadPageArguments(); ResourceDetailPageView view = host.View(); view.ScrollHome();
+        if (!firstInit || !ReferenceEquals(starProject, Project)) RefreshStars();
         if (firstInit) firstInit = false; else host.Restart(true);
         if (ResourceItem is not null) view.Intro.Children.Remove(ResourceItem);
         ResourceItem = host.Header(Project); host.HeaderInteractive(ResourceItem, false); ResourceItem.Margin = host.HeaderMargin; view.Intro.Children.Insert(0, ResourceItem);
@@ -192,7 +222,7 @@ public sealed partial class ResourceDetailPageController<TProject, TVersion, TCa
     public void IntroWeb() => host.Website(Project.Website!);
     public void IntroWiki() => host.Website("https://www.mcmod.cn/class/" + Project.WikiId + ".html");
     public void IntroCopy() { var name = host.HeaderName(ResourceItem!); host.Clipboard(name.Title + name.Raw); }
-    public void AlternativeClick() { TargetResourceType = TargetResourceType == ResourceTypes.Mod ? ResourceTypes.DataPack : ResourceTypes.Mod; host.SetArgument(4, TargetResourceType); host.Restart(true); }
+    public void AlternativeClick() { TargetResourceType = TargetResourceType == ResourceTypes.Mod ? ResourceTypes.DataPack : ResourceTypes.Mod; host.SetArgument(4, TargetResourceType); RefreshStars(); host.Restart(true); }
 }
 public class ResourceFileCardSorter : IComparer<string> {
     public string Topmost = "";

@@ -86,6 +86,7 @@ internal static class Program
         ["local-features"] = LocalFeatureChecks.Run,
         ["launch-dependencies"] = LaunchDependencyChecks.Run,
         ["dependency-graph"] = DependencyGraphChecks.Run,
+        ["mod-star-relations"] = ModStarRelationChecks.Run,
         ["mod-connector"] = ConnectorChecks.Run,
         ["toolbox"] = ToolboxChecks.Run,
         ["visual-assets"] = VisualAssetChecks.Run,
@@ -259,8 +260,11 @@ internal static class Program
             Native.Check(Native.Full(AppContext.BaseDirectory) == Native.Full(Path.Combine(root, "output")), "The child is not running from the complete GUID output directory.");
             DisplayHandoffChecks.Configure();
             using FixtureEnvironment environment = new(root);
-            exitWithNativeDownloadManagers = selected.Contains("terracotta-lobby", StringComparer.Ordinal) &&
-                !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("PCLLF_TERRACOTTA_TEST_COMPONENTS"));
+            exitWithNativeDownloadManagers =
+                (selected.Contains("terracotta-lobby", StringComparer.Ordinal) &&
+                    !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("PCLLF_TERRACOTTA_TEST_COMPONENTS"))) ||
+                (selected.Contains("mod-star-relations", StringComparer.Ordinal) &&
+                    !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("PCLLF_STAR_PUBLIC_VERSION")));
             if (args.Contains("--dependency-index-child", StringComparer.Ordinal))
                 return NativeDependencyChecks.IndexChild(environment, args);
             foreach (string group in selected)

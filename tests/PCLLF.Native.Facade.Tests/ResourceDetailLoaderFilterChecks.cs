@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 extern alias classic;
+extern alias classicWpf;
 using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Automation;
@@ -21,25 +22,29 @@ internal static class ResourceDetailLoaderFilterChecks
     {
         CheckModern(environment);
         CheckClassic();
+        CheckStarExpansion();
+        CheckStarLimit();
         CheckDownloadProgress();
         CheckModernVersionActions();
         CheckModernDeepScrollWallpaper();
         environment.AssertNoForbiddenIo();
     }
 
-    private static void CheckDualFile<TVersion>(object controller, List<TVersion> files, Panel loaders)
+    private static void CheckDualFile<TVersion>(object controller, List<TVersion> files, Panel loaders, FrameworkElement stars)
         where TVersion : ResourceVersionModelData {
         var dual = files.Single(file => file.Id == "both");
         dual.ResourceType = ResourceTypes.ModOrDataPack;
         Native.Set(controller, "TargetResourceType", ResourceTypes.DataPack);
         Native.Call(controller.GetType(), "LoadOnFinish", controller);
         var packs = (List<TVersion>)Native.Call(controller.GetType(), "GetResults", controller)!;
-        Native.Check(packs.Count == 1 && ReferenceEquals(packs[0], dual) && loaders.Visibility == Visibility.Collapsed,
+        Native.Check(packs.Count == 1 && ReferenceEquals(packs[0], dual) && loaders.Visibility == Visibility.Collapsed &&
+            stars.Visibility == Visibility.Collapsed && !stars.IsEnabled,
             "Data pack detail must include dual files, exclude mod-only files and hide mod loaders.");
         Native.Set(controller, "TargetResourceType", ResourceTypes.Mod);
         Native.Call(controller.GetType(), "LoadOnFinish", controller);
         var mods = (List<TVersion>)Native.Call(controller.GetType(), "GetResults", controller)!;
-        Native.Check(mods.Count == files.Count && mods.Contains(dual) && loaders.Visibility == Visibility.Visible,
+        Native.Check(mods.Count == files.Count && mods.Contains(dual) && loaders.Visibility == Visibility.Visible &&
+            stars.Visibility == Visibility.Visible && stars.IsEnabled,
             "Returning to mod detail must retain dual files and restore the loader choices.");
     }
 
@@ -208,6 +213,7 @@ internal static class ResourceDetailLoaderFilterChecks
 
     private static void StarEntry<TVersion>(object controller) where TVersion : ResourceVersionModelData, new() {
         var files = Files<TVersion>();
+        files[0].Display = files[1].Display = "Same title";
         files[0].RequiredDependencyReferences = [new("FirstLib", null)];
         files[1].RequiredDependencyReferences = [new("SecondLib", null)];
         var project = new ResourceProject(ProjectMetadata());
@@ -224,6 +230,7 @@ internal static class ResourceDetailLoaderFilterChecks
             : new classic::PCL.ModStarDialog(new classic::PCL.ResourceProject(ProjectMetadata()),
                 files.Cast<classic::PCL.ResourceVersion>().ToList());
         var picker = ((StackPanel)dialog.Children[0]).Children.OfType<ComboBox>().Single();
+        Native.Check(picker.Items.Count == 3 && !Equals(picker.Items[0], picker.Items[1]), "Ambiguous version names in the star picker.");
         var scene = (Canvas)Native.Get(dialog.Children[1], "scene")!;
         string[] Shown() => scene.Children.OfType<Border>().Select(b => ((ModStarNetwork.Node)b.Tag).Name).ToArray();
         Native.Check(Shown().Contains("FirstLib") && !Shown().Contains("SecondLib"), "Wrong initial star version.");
@@ -231,6 +238,191 @@ internal static class ResourceDetailLoaderFilterChecks
         Native.Check(!Shown().Contains("FirstLib") && Shown().Contains("SecondLib"), "The star picker kept stale dependencies.");
         picker.SelectedIndex = 2;
         Native.Check(Shown().Length == 1, "A file without dependencies reused another file's graph.");
+    }
+
+    private static void CheckProjectAction<TVersion>(object controller, FrameworkElement stars, List<TVersion> files)
+        where TVersion : ResourceVersionModelData, new() {
+        IReadOnlyList<TVersion> Current() => (IReadOnlyList<TVersion>)Native.Property(controller.GetType(), "StarVersions").GetValue(controller)!;
+        Native.Check(AutomationProperties.GetAutomationId(stars) == "Resource.ProjectStars" &&
+            stars.Visibility == Visibility.Visible && stars.IsEnabled && Current().SequenceEqual(files),
+            "The project action was absent or restricted to the selected loader, Minecraft version or expanded card.");
+        var foreign = Files<TVersion>()[0];
+        foreign.ProjectId = "another-project";
+        foreign.Id = "foreign";
+        Native.Call(controller.GetType(), "RefreshStars", controller, new List<TVersion> { files[0], files[0], foreign });
+        Native.Check(Current().Count == 1 && Current()[0] == files[0], "A duplicate or unrelated file leaked into the star picker.");
+        Native.Call(controller.GetType(), "RefreshStars", controller, new List<TVersion>());
+        Native.Check(!stars.IsEnabled && Current().Count == 0, "An empty reply left the previous project's graph enabled.");
+        Native.Set(controller, "TargetResourceType", ResourceTypes.ModPack);
+        Native.Call(controller.GetType(), "RefreshStars", controller, files);
+        Native.Check(stars.Visibility == Visibility.Collapsed && Current().Count == 0, "A modpack exposed a Mod star map.");
+        Native.Set(controller, "TargetResourceType", ResourceTypes.Mod);
+        Native.Call(controller.GetType(), "RefreshStars", controller, files);
+    }
+
+    private static void CheckStarExpansion() {
+        var project = new ResourceProject(ProjectMetadata());
+        var files = Files<ResourceVersion>();
+        files[0].RequiredDependencyReferences = [new("shared", "pinned")];
+        var edges = Enumerable.Range(1, 64).Select(i => new ModStarNetwork.Relation("Extension" + i, "shared", "Fixture source")).ToList();
+        edges.Add(new("shared", "optional", "Fixture association", Related: true));
+        edges.Add(new(project.Id!, "stale", "Wrong version"));
+        var graph = ModStarNetwork.ForVersion(project, files[0], _ => null, edges);
+        var all = graph.Select(graph.Origin, 100);
+        Native.Check(all.Total == 67 && all.Nodes.All(n => n.Name != "stale") &&
+            all.Nodes.Single(n => n.Name == "shared").Detail.Contains("pinned") &&
+            all.Links.Count(l => l.Related) == 1 && graph.Select(graph.Origin, 50).Nodes.Count == 50,
+            "Platform expansion discarded exact-file evidence or mixed in another version.");
+
+        var slow = new TaskCompletionSource<ModStarRelations.Page>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var started = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var unloading = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var detached = new TaskCompletionSource<ModStarRelations.Page>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pages = 0;
+        int attempts = 0;
+        Action<IReadOnlyList<ModStarNetwork.Relation>>? stale = null;
+        var dialog = new ModStarDialog(project, files, (owner, file, previous, publish, token) => {
+            if (file == files[0]) {
+                if (started.TrySetResult(token)) {
+                    stale = publish;
+                    publish([new("Preview", owner.Id!, "Fixture source"), new("Sibling", "shared", "Fixture library")]);
+                    return slow.Task;
+                }
+                unloading.TrySetResult(token);
+                return detached.Task;
+            }
+            if (file == files[2]) {
+                if (++attempts == 1) throw new IOException("Synthetic graph lookup error.");
+                if (attempts == 2) return Task.FromResult(new ModStarRelations.Page(
+                    [new("Retained", owner.Id!, "First partial response")], Incomplete: true));
+                Native.Check(previous?.Incomplete == true && previous.Relations.Any(r => r.OwnerId == "Retained"),
+                    "The dialog forgot a partial first page.");
+                return Task.FromResult(new ModStarRelations.Page(
+                    [.. previous!.Relations, new("Recovered", owner.Id!, "Retried source")]));
+            }
+            if (previous != null) return Task.FromResult(++pages switch {
+                1 => previous with { Incomplete = true },
+                2 => previous with { NextOffset = 72 },
+                _ => new ModStarRelations.Page([.. previous.Relations, new("Added", owner.Id!, "Fixture file")])
+            });
+            return Task.FromResult(new ModStarRelations.Page([new("Active", owner.Id!, "Fixture source")], NextOffset: 36));
+        });
+        dialog.Resources.MergedDictionaries.Add(GlassPageResources.GetSharedResources());
+        var picker = ((StackPanel)dialog.Children[0]).Children.OfType<ComboBox>().Single();
+        var note = ((StackPanel)dialog.Children[0]).Children.OfType<TextBlock>().Single();
+        var map = (ModStarMap)dialog.Children[1];
+        var scene = (Canvas)Native.Get(map, "scene")!;
+        var actions = ((WrapPanel)map.Children[0]).Children.OfType<StackPanel>().Single();
+        var retry = actions.Children.OfType<Button>().Single();
+        Native.Check(AutomationProperties.GetAutomationId(retry) == "ModStars.Retry", "Manual paging is still present.");
+        string failed = LauncherText.Get("部分查询未完成，已保留查到的关系。");
+        var count = (TextBlock)Native.Get(map, "summary")!;
+        bool Has(string name) => scene.Children.OfType<Border>().Any(n => ((ModStarNetwork.Node)n.Tag).Name == name);
+        var window = new Window { Width = 960, Height = 540, Left = -26000, Top = -26000, WindowStyle = WindowStyle.None,
+            ShowInTaskbar = false, ShowActivated = false, Content = dialog };
+        try {
+            window.Show();
+            VisualAssetChecks.Pump(() => Has("Preview"), "the first batch without waiting for the whole query");
+            Native.Check(count.Text == LauncherText.Format("已找到 {0} 个模组", 4), "The initial graph presented an incomplete count as final.");
+            Border Node(string name) => scene.Children.OfType<Border>().Single(n => ((ModStarNetwork.Node)n.Tag).Name == name);
+            Native.Check(Node("Preview").BorderBrush != Node("Sibling").BorderBrush &&
+                Node("Sibling").ToolTip.ToString()!.Contains(LauncherText.Format("需要 {0}", "shared")),
+                "An unrelated consumer of the same library looked like a direct add-on.");
+            // Programmatic selection does not necessarily provide a WPF synchronization context.
+            var context = SynchronizationContext.Current;
+            try {
+                SynchronizationContext.SetSynchronizationContext(null);
+                picker.SelectedIndex = 1;
+            } finally { SynchronizationContext.SetSynchronizationContext(context); }
+            VisualAssetChecks.Pump(() => Has("Active"), "the current file's reverse dependencies");
+            stale!(edges);
+            slow.TrySetResult(new(edges));
+            VisualAssetChecks.Observe(80);
+            Native.Check(started.Task.Result.IsCancellationRequested && Has("Active") && !Has("shared"),
+                "A late graph reply replaced the selected file.");
+            VisualAssetChecks.Pump(() => note.Text.Contains(failed), "automatic page failure notice");
+            Native.Check(pages == 1 && Has("Active") && retry.IsVisible && retry.IsEnabled && !map.IsSearching,
+                "A failed automatic page erased results or started an unbounded retry.");
+            Native.Call(typeof(ModStarMap), "Zoom", map, new Point(120, 100), 1.4);
+            var camera = (MatrixTransform)Native.Get(map, "camera")!;
+            double scale = camera.Matrix.M11;
+            retry.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            VisualAssetChecks.Pump(() => Has("Added") && !map.IsSearching, "retry and advance past a duplicate-only page");
+            Native.Check(pages == 3 && Has("Active") && !retry.IsVisible && Math.Abs(scale - camera.Matrix.M11) < .001,
+                "Retry did not resume at the failed cursor, preserve earlier results and keep the zoom.");
+            picker.SelectedIndex = 2;
+            VisualAssetChecks.Pump(() => note.Text.Contains(failed), "failed expansion fallback");
+            Native.Check(scene.Children.OfType<Border>().Count() == 1, "A lookup failure kept a previous version's associations.");
+            retry.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            VisualAssetChecks.Pump(() => Has("Retained") && !map.IsSearching, "partial first page");
+            retry.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            VisualAssetChecks.Pump(() => !map.IsSearching, "first-page retry completion");
+            Native.Check(Has("Retained") && Has("Recovered") && !retry.IsVisible, "Retry lost a confirmed first-page relationship.");
+            picker.SelectedIndex = 0;
+            VisualAssetChecks.Pump(() => unloading.Task.IsCompleted, "the next graph expansion");
+            window.Content = null;
+            VisualAssetChecks.Pump(() => unloading.Task.Result.IsCancellationRequested, "graph unload cancels the old request");
+            detached.TrySetResult(new(edges));
+            VisualAssetChecks.Observe(80);
+            Native.Check(Has("shared") && !Has("Extension1"), "A detached graph accepted network results.");
+            picker.SelectedIndex = 1;
+            window.Content = dialog;
+            VisualAssetChecks.Pump(() => Has("Active"), "a reloaded graph retrieves the active version");
+        } finally {
+            slow.TrySetResult(new(edges));
+            detached.TrySetResult(new(edges));
+            window.Content = null;
+            window.Close();
+            VisualAssetChecks.Drain();
+        }
+    }
+
+    private static void CheckStarLimit() {
+        var project = new ResourceProject(ProjectMetadata());
+        var files = Files<ResourceVersion>();
+        var inFlight = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var delayed = new TaskCompletionSource<ModStarRelations.Page>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var offsets = new System.Collections.Concurrent.ConcurrentQueue<int>();
+        var dialog = new ModStarDialog(project, files, (owner, file, previous, publish, token) => {
+            int offset = previous?.NextOffset ?? 0;
+            offsets.Enqueue(offset);
+            if (offset == 108 && inFlight.TrySetResult(token)) return delayed.Task;
+            int count = offset switch { 0 => 18, 36 => 41, 72 => 62, 108 => 80, _ => 105 };
+            var rows = Enumerable.Range(1, count - 1).Select(i =>
+                new ModStarNetwork.Relation("Consumer" + i, owner.Id!, "Fixture")).ToArray();
+            return Task.FromResult(new ModStarRelations.Page(rows, NextOffset: offset + 36));
+        });
+        dialog.Resources.MergedDictionaries.Add(GlassPageResources.GetSharedResources());
+        var map = (ModStarMap)dialog.Children[1];
+        var limit = (ComboBox)Native.Get(map, "limit")!;
+        var scene = (Canvas)Native.Get(map, "scene")!;
+        int Shown() => scene.Children.OfType<Border>().Count();
+        var host = new Window { Width = 960, Height = 540, Left = -26000, Top = -26000,
+            WindowStyle = WindowStyle.None, ShowInTaskbar = false, ShowActivated = false, Content = dialog };
+        try {
+            host.Show();
+            VisualAssetChecks.Pump(() => Shown() == 50 && !map.IsSearching, "automatic fill to default cap");
+            Native.Check(map.TotalNodes == 62 && offsets.SequenceEqual([0, 36, 72]), "Continued past the default cap.");
+            limit.SelectedItem = 15;
+            limit.SelectedItem = 30;
+            Native.Check(Shown() == 30 && offsets.Count == 3 && !map.IsSearching, "A covered limit restarted the search.");
+            limit.SelectedItem = 100;
+            VisualAssetChecks.Pump(() => inFlight.Task.IsCompleted, "resume at cursor 108");
+            limit.SelectedItem = 50;
+            Native.Check(inFlight.Task.Result.IsCancellationRequested && !map.IsSearching && Shown() == 50,
+                "Lowering the limit did not cancel the excess request.");
+            limit.SelectedItem = 100;
+            VisualAssetChecks.Pump(() => Shown() == 100 && !map.IsSearching, "auto-fill the raised limit");
+            delayed.TrySetResult(new([]));
+            VisualAssetChecks.Observe(80);
+            Native.Check(map.TotalNodes == 105 && Shown() == 100 && offsets.SequenceEqual([0, 36, 72, 108, 108, 144]),
+                "Stale result leaked through, extra request was started or the canceled cursor was skipped.");
+        } finally {
+            delayed.TrySetResult(new([]));
+            host.Close();
+            VisualAssetChecks.Drain();
+        }
+        Console.WriteLine("PASS automatic star paging: fill, reuse, cancel, resume and reject stale results.");
     }
 
     private static void CheckModern(FixtureEnvironment environment)
@@ -252,10 +444,12 @@ internal static class ResourceDetailLoaderFilterChecks
                 button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             },
             panel => panel.Children.OfType<GlassResourceVersionCard>().Select(card => card.Title).ToArray());
+        var stars = (FrameworkElement)Native.Get(page, "_stars")!;
+        CheckProjectAction(controller, stars, loader.Output);
         loader.Output.RemoveAll(file => file.Id == "older");
         Native.Call(controller.GetType(), "LoadOnFinish", controller);
         CheckSingleVersion(versions, loaders, (FrameworkElement)Native.Get(page, "_filterCard")!);
-        CheckDualFile(controller, loader.Output, loaders);
+        CheckDualFile(controller, loader.Output, loaders, stars);
         StarEntry<ResourceVersion>(controller);
         var downloads = (ResourceDetailDownloadHost<ModLoader.LoaderBase, ModNet.NetFile, ResourceVersion, ModMinecraft.McInstance>)
             Native.Get(controller, "download")!;
@@ -300,6 +494,35 @@ internal static class ResourceDetailLoaderFilterChecks
                 Path.Combine(selected.PathIndie, "mods")), "Save As did not enforce the mods directory boundary.");
     }
 
+    private static void CheckClassicStarLimit() {
+        int calls = 0;
+        var project = new classic::PCL.ResourceProject(ProjectMetadata());
+        var dialog = new classic::PCL.ModStarDialog(project, Files<classic::PCL.ResourceVersion>(), (owner, file, previous, _, _) => {
+            int n = Interlocked.Increment(ref calls);
+            var rows = Enumerable.Range(1, n == 1 ? 20 : 53)
+                .Select(i => new ModStarNetwork.Relation("Test" + i, owner.Id!, "Fixture")).ToArray();
+            return Task.FromResult(new classic::PCL.ModStarRelations.Page(rows, NextOffset: 36 * n));
+        });
+        var map = (classicWpf::PCLCS.ModStarMap)dialog.Children[1];
+        var limit = (ComboBox)Native.Get(map, "limit")!;
+        var scene = (Canvas)Native.Get(map, "scene")!;
+        var host = new Window { Width = 930, Height = 510, Left = -26000, Top = -26000,
+            WindowStyle = WindowStyle.None, ShowInTaskbar = false, ShowActivated = false, Content = dialog };
+        try {
+            host.Show();
+            VisualAssetChecks.Pump(() => !map.IsSearching && map.TotalNodes == 54, "classic automatic paging");
+            Native.Check(calls == 2 && scene.Children.OfType<Border>().Count() == 50, "Classic missed the default cap.");
+            limit.SelectedItem = 100;
+            VisualAssetChecks.Pump(() => !map.IsSearching && calls >= 3, "classic no-progress stop");
+            Native.Check(calls == 5 && scene.Children.OfType<Border>().Count() == 54,
+                "Duplicate pages produced extra nodes or an unbounded lookup.");
+            Console.WriteLine("PASS classic star paging and duplicate-only stopping condition.");
+        } finally {
+            host.Close();
+            VisualAssetChecks.Drain();
+        }
+    }
+
     private static void CheckClassic()
     {
         var application = Application.Current;
@@ -335,11 +558,14 @@ internal static class ResourceDetailLoaderFilterChecks
                 panel => panel.Children.OfType<classic::PCL.MyRadioButton>().Single(button => button.Checked).Text,
                 (panel, text) => panel.Children.OfType<classic::PCL.MyRadioButton>().Single(button => button.Text == text).PerformClick(),
                 panel => panel.Children.OfType<classic::PCL.MyCard>().Select(card => card.Title).ToArray());
+            var stars = (FrameworkElement)page.FindName("BtnIntroStars");
+            CheckProjectAction(controller, stars, loader.Output);
             loader.Output.RemoveAll(file => file.Id == "older");
             Native.Call(controller.GetType(), "LoadOnFinish", controller);
             CheckSingleVersion(page.PanFilter, loaders, page.CardFilter);
-            CheckDualFile(controller, loader.Output, loaders);
+            CheckDualFile(controller, loader.Output, loaders, stars);
             StarEntry<classic::PCL.ResourceVersion>(controller);
+            CheckClassicStarLimit();
             foreach (var type in new[] { ResourceTypes.Mod, ResourceTypes.Map, ResourceTypes.DataPack, ResourceTypes.Shader, ResourceTypes.ResourcePack, ResourceTypes.ModPack }) {
                 var file = Files<classic::PCL.ResourceVersion>()[0];
                 file.ResourceType = type;
