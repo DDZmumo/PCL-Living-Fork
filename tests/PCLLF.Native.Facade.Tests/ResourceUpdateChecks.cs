@@ -130,7 +130,20 @@ internal static class ResourceUpdateChecks
             Native.Check(Rejected(() => plan.Replace(() => { }, () => { }, CancellationToken.None)) is IOException &&
                 File.Exists(first) && File.Exists(second), "A locked member allowed a partial batch update.");
             ResourceUpdateLocks.Toggle(second);
-            plan.Replace(() => { }, () => { }, CancellationToken.None);
+            // Real before-replace callback with a corrupt object shared by the old and new restore points.
+            var previousHistory = PCL.EnvironmentHistory.TestRoot;
+            try {
+                PCL.EnvironmentHistory.TestRoot = Path.Combine(root, "mod-update-history");
+                string id = EnvironmentHistoryChecks.Capture(fixture, fixture, "manual");
+                string stored = EnvironmentHistoryChecks.Blob(fixture,
+                    EnvironmentHistoryChecks.Points(fixture).Single(point => (string?)point["id"] == id), "g/mods/shared-1.jar");
+                byte[] oldBytes = File.ReadAllBytes(first);
+                File.WriteAllText(stored, "damaged");
+                plan.Replace(() => { }, () => EnvironmentHistoryChecks.Capture(fixture, fixture, "更新模组前"), CancellationToken.None);
+                Native.Check(File.ReadAllBytes(stored).SequenceEqual(oldBytes) && EnvironmentHistoryChecks.Points(fixture).Count == 2,
+                    "Mod update bypassed the restore point or lost the previous bytes.");
+                Console.WriteLine("PASS real mod replacement after verified restore object repair.");
+            } finally { PCL.EnvironmentHistory.TestRoot = previousHistory; }
             Native.Check(!File.Exists(first) && !File.Exists(second) &&
                 Hash(Path.Combine(mods, "shared-2.jar")) == firstHash &&
                 Hash(Path.Combine(versionMods, "shared-2.jar")) == secondHash,
