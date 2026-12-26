@@ -57,6 +57,7 @@ public sealed class GlassSidebarItem
     public Action Invoked { get; init; }
     /// <summary>A small category caption (for example 社区资源) rather than a selectable row.</summary>
     public bool IsHeader { get; init; }
+    internal FrameworkElement HeaderContent { get; init; }
     /// <summary>A one-shot command row (for example 添加已有文件夹) that never shows a selected state.</summary>
     public bool IsCommand { get; init; }
     /// <summary>Row accessories from the original page (refresh, configure) shown while the row is hovered or focused.</summary>

@@ -2287,12 +2287,19 @@ internal static class GlassWindowIntegrationChecks {
             window.PageCurrent = FormMain.PageType.Favorites;
             refresh();
             Native.Check(HasRow("Mod") && !HasRow("原版游戏"), "Favorites reused the downloads commands.");
+            var browser = (GlassResourceBrowserPage)Native.Get(integration, "_favoritesBrowser")!;
+            var folders = browser.FavoriteFolderBar;
+            var picker = Descendants<ComboBox>(sidebar).Single(box => box.Name == "FavoriteFolders");
+            Native.Check(ReferenceEquals(sidebar.Children[0], folders) && HasRow("新建收藏夹") && HasRow("管理收藏夹") &&
+                !Descendants<ComboBox>(browser).Contains(picker), "Folder tools must be above the sidebar categories only.");
             window.PageCurrent = FormMain.PageType.Launch;
             refresh();
-            Native.Check(!HasRow("Mod"), "Leaving a static sidebar retained its rows.");
+            Native.Check(!HasRow("Mod") && folders.Parent is null, "Leaving a static sidebar retained its rows.");
             window.PageCurrent = FormMain.PageType.Favorites;
             refresh();
-            Native.Check(HasRow("Mod") && !HasRow("原版游戏"), "Returning from another route failed to restore favorites.");
+            Native.Check(HasRow("Mod") && !HasRow("原版游戏") && ReferenceEquals(sidebar.Children[0], folders),
+                "Returning from another route failed to restore favorites.");
+            Console.WriteLine("PASS favorite folder picker and actions mount only in the favorites sidebar and survive navigation.");
         } finally {
             Native.Cache(ModModpackMode.SettingKey, previousPack);
             Native.Cache(ModModpackMode.ExportMarkerKey, previousExport);

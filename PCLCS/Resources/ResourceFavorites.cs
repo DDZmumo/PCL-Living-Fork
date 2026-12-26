@@ -257,6 +257,17 @@ public sealed class ResourceFavoriteFilter {
          System.Text.RegularExpressions.Regex.IsMatch(value, @"^\d{2}w\d{2}[a-z]$", System.Text.RegularExpressions.RegexOptions.IgnoreCase));
 }
 
+/// <summary>A named, read-only collection of project identities. A project can appear in more than one group.</summary>
+public sealed class ResourceFavoriteGroup {
+    public string Name { get; }
+    public IReadOnlyCollection<ResourceFavoriteIdentity> Members { get; }
+
+    internal ResourceFavoriteGroup(string name, HashSet<ResourceFavoriteIdentity> members) {
+        Name = name;
+        Members = Array.AsReadOnly(members.ToArray());
+    }
+}
+
 /// <summary>
 /// One launcher-wide JSON store. Reads are cached; a mutation re-reads under a process/file
 /// lock and only publishes its snapshot after an atomic save. A corrupt file is never replaced.
@@ -275,6 +286,9 @@ public sealed class ResourceFavoriteStore {
     private int activeToggles;
     private IReadOnlyList<ResourceFavorite> snapshot = Array.Empty<ResourceFavorite>();
     private HashSet<ResourceFavoriteIdentity> identities = new();
+    private IReadOnlyList<ResourceFavoriteGroup> groups = Array.Empty<ResourceFavoriteGroup>();
+    private Dictionary<string, HashSet<ResourceFavoriteIdentity>> groupIndex = new(StringComparer.OrdinalIgnoreCase);
+    private HashSet<ResourceFavoriteIdentity> grouped = new();
     private bool loaded;
     public Exception? LoadError { get; private set; }
     public Exception? LastOperationError { get; private set; }
@@ -296,6 +310,19 @@ public sealed class ResourceFavoriteStore {
     }
 
     public IReadOnlyList<ResourceFavorite> Snapshot { get { lock (cacheGate) { EnsureLoaded(); return snapshot; } } }
+    public IReadOnlyList<ResourceFavoriteGroup> Groups { get { lock (cacheGate) { EnsureLoaded(); return groups; } } }
+
+    /// <summary>Null selects all favorites. The empty string selects favorites outside all named groups.</summary>
+    public bool InGroup(string? name, ResourceFavoriteIdentity id) {
+        lock (cacheGate) {
+            EnsureLoaded();
+            if (!identities.Contains(id)) return false;
+            if (name is null) return true;
+            if (name.Length == 0) return !grouped.Contains(id);
+            return groupIndex.TryGetValue(name, out var members) && members.Contains(id);
+        }
+    }
+
     public bool TryGetCachedSnapshot(out IReadOnlyList<ResourceFavorite> entries, out Exception? error) {
         lock (cacheGate) {
             entries = snapshot;
@@ -308,16 +335,7 @@ public sealed class ResourceFavoriteStore {
         bool success;
         lock (gate) {
             try {
-                var entries = Read();
-                IReadOnlyList<ResourceFavorite> previous;
-                lock (cacheGate) previous = snapshot;
-                bool unchanged = SameSnapshot(previous, entries);
-                lock (cacheGate) {
-                    if (!unchanged || !ReferenceEquals(snapshot, previous)) Publish(entries);
-                    loaded = true;
-                    LoadError = null;
-                    LastOperationError = null;
-                }
+                UpdateCache(Read(), changed: false);
                 success = true;
             } catch (Exception error) {
                 lock (cacheGate) { loaded = true; LoadError = error; }
@@ -327,6 +345,21 @@ public sealed class ResourceFavoriteStore {
         NotifyChanged();
         return success;
     }
+    // Keep the view's snapshot stable when a reload or repeated import is a no-op.
+    // Comparing immutable views outside cacheGate keeps UI reads independent of deep metadata comparison.
+    private void UpdateCache(Document data, bool changed) {
+        IReadOnlyList<ResourceFavorite> previous;
+        IReadOnlyList<ResourceFavoriteGroup> previousGroups;
+        lock (cacheGate) { previous = snapshot; previousGroups = groups; }
+        bool publish = changed || !SameSnapshot(previous, data.Projects) || !data.HasSameGroups(previousGroups);
+        lock (cacheGate) {
+            if (publish || !ReferenceEquals(snapshot, previous)) Publish(data);
+            loaded = true;
+            LoadError = null;
+            LastOperationError = null;
+        }
+    }
+
     private static bool SameSnapshot(IReadOnlyList<ResourceFavorite> previous, IReadOnlyList<ResourceFavorite> current) {
         if (previous.Count != current.Count) return false;
         for (int index = 0; index < current.Count; index++)
@@ -339,34 +372,130 @@ public sealed class ResourceFavoriteStore {
         catch (Exception error) { LoadError = error; } // Preserve the last good in-memory view too.
         loaded = true;
     }
-    public bool TryToggle(ResourceFavorite project, out bool favorited, out Exception? error) {
-        lock (gate) {
-            lock (cacheGate) { EnsureLoaded(); favorited = identities.Contains(project.Identity); }
-            error = null;
-            try {
-                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                using FileStream lease = AcquireFileLock();
-                // Never save over unrecognized/malformed data, including external edits.
-                var current = Read().ToList();
-                int index = current.FindIndex(value => value.Identity == project.Identity);
-                bool next = index < 0;
-                if (next) {
-                    if (current.Count >= MaxCount) throw new InvalidDataException("收藏数量已达上限。");
-                    current.Insert(0, project);
-                } else current.RemoveAt(index);
-                string serialized = Serialize(current);
-                if (Encoding.UTF8.GetByteCount(serialized) > MaxBytes) throw new InvalidDataException("收藏数据已达上限。");
-                write(path, serialized);
-                lock (cacheGate) { Publish(current); loaded = true; LoadError = null; LastOperationError = null; }
-                favorited = next;
-            } catch (Exception failure) {
-                error = failure;
-                lock (cacheGate) { LastOperationError = failure; favorited = identities.Contains(project.Identity); }
-                return false;
+    private sealed class Document {
+        public readonly List<ResourceFavorite> Projects = new();
+        public readonly Dictionary<string, HashSet<ResourceFavoriteIdentity>> Groups = new(StringComparer.OrdinalIgnoreCase);
+
+        public bool HasSameGroups(IReadOnlyList<ResourceFavoriteGroup> previous) {
+            if (Groups.Count != previous.Count) return false;
+            int i = 0;
+            foreach (var pair in Groups) {
+                var group = previous[i++];
+                if (pair.Key != group.Name || !pair.Value.SetEquals(group.Members)) return false;
             }
+            return true;
         }
-        NotifyChanged();
-        return true;
+        public HashSet<ResourceFavoriteIdentity> RequireGroup(string name) =>
+            Groups.TryGetValue(name, out var members) ? members : throw new InvalidOperationException("收藏夹不存在。");
+
+        public HashSet<ResourceFavoriteIdentity> AddGroup(string name) {
+            if (Groups.ContainsKey(name)) throw new InvalidOperationException("收藏夹名称已存在。");
+            if (Groups.Count >= MaxGroups) throw new InvalidOperationException("收藏夹数量已达上限。");
+            var members = new HashSet<ResourceFavoriteIdentity>();
+            Groups.Add(name, members);
+            return members;
+        }
+    }
+
+    public const int MaxGroups = 200;
+    public const int MaxGroupNameLength = 64;
+    private static readonly HashSet<string> ReservedNames = new(StringComparer.OrdinalIgnoreCase) {
+        "全部收藏", "默认收藏夹", "All favorites", "Default folder"
+    };
+    public static string ValidateGroupName(string name) {
+        string value = name?.Trim() ?? "";
+        if (value.Length == 0 || value.Length > MaxGroupNameLength || value.Any(char.IsControl))
+            throw new ArgumentException("收藏夹名称应为 1 至 64 个字符，不能包含控制字符。");
+        if (ReservedNames.Contains(value)) throw new ArgumentException("不能使用系统收藏夹的名称。");
+        return value;
+    }
+
+    public void CreateGroup(string name) => CreateGroup(name, Array.Empty<ResourceFavoriteIdentity>());
+
+    public void CreateGroup(string name, IEnumerable<ResourceFavoriteIdentity> ids) {
+        name = ValidateGroupName(name);
+        var selection = ids.ToHashSet();
+        Change(data => {
+            selection.IntersectWith(data.Projects.Select(project => project.Identity));
+            data.AddGroup(name).UnionWith(selection);
+            return true;
+        });
+    }
+
+    public void RenameGroup(string name, string newName) {
+        name = ValidateGroupName(name);
+        newName = ValidateGroupName(newName);
+        Change(data => {
+            var members = data.RequireGroup(name);
+            if (data.Groups.Keys.Contains(newName, StringComparer.Ordinal) && name.Equals(newName, StringComparison.OrdinalIgnoreCase)) return false;
+            data.Groups.Remove(name);
+            if (data.Groups.ContainsKey(newName)) throw new InvalidOperationException("收藏夹名称已存在。");
+            data.Groups.Add(newName, members);
+            return true;
+        });
+    }
+
+    public void DeleteGroup(string name) {
+        name = ValidateGroupName(name);
+        Change(data => {
+            if (!data.Groups.Remove(name)) throw new InvalidOperationException("收藏夹不存在。");
+            return true;
+        });
+    }
+
+    public void SetGroupMembers(string name, IEnumerable<ResourceFavoriteIdentity> ids, bool add) {
+        name = ValidateGroupName(name);
+        var selection = ids.ToHashSet();
+        Change(data => {
+            var members = data.RequireGroup(name);
+            int before = members.Count;
+            if (add) {
+                // Recheck on disk: another launcher may have removed these favorites since selection.
+                selection.IntersectWith(data.Projects.Select(project => project.Identity));
+                members.UnionWith(selection);
+            } else members.ExceptWith(selection);
+            return before != members.Count;
+        });
+    }
+
+    /// <summary>Merge without overwriting existing offline metadata, notes or unrelated memberships.</summary>
+    public void ImportGroup(string name, IEnumerable<ResourceFavorite> entries) {
+        if (name != "") name = ValidateGroupName(name);
+        var imported = entries.ToArray();
+        Change(data => {
+            var known = data.Projects.Select(project => project.Identity).ToHashSet();
+            var added = imported.Where(project => known.Add(project.Identity)).ToArray();
+            data.Projects.InsertRange(0, added);
+            if (name == "") return added.Length > 0;
+            bool create = !data.Groups.TryGetValue(name, out var members);
+            members ??= data.AddGroup(name);
+            int before = members.Count;
+            members.UnionWith(imported.Select(project => project.Identity));
+            return create || before != members.Count;
+        });
+    }
+
+    public bool TryToggle(ResourceFavorite project, out bool favorited, out Exception? error) {
+        bool next = false;
+        try {
+            Change(data => {
+                int index = data.Projects.FindIndex(value => value.Identity == project.Identity);
+                next = index < 0;
+                if (next) data.Projects.Insert(0, project);
+                else {
+                    data.Projects.RemoveAt(index);
+                    foreach (var group in data.Groups.Values) group.Remove(project.Identity);
+                }
+                return true;
+            });
+            favorited = next;
+            error = null;
+            return true;
+        } catch (Exception failure) {
+            error = failure;
+            favorited = Contains(project.Identity);
+            return false;
+        }
     }
 
     /// <summary>Remove the selected identities in a single save, including concurrent on-disk changes.</summary>
@@ -375,23 +504,44 @@ public sealed class ResourceFavoriteStore {
         removed = 0;
         error = null;
         if (selected.Count == 0) return true;
+        try {
+            int count = 0;
+            Change(data => {
+                count = data.Projects.RemoveAll(entry => selected.Contains(entry.Identity));
+                if (count == 0) return false;
+                foreach (var group in data.Groups.Values) group.ExceptWith(selected);
+                return true;
+            });
+            removed = count;
+            return true;
+        } catch (Exception failure) {
+            error = failure;
+            NotifyChanged();
+            return false;
+        }
+    }
+
+    // Mutate a private document. Never publish a partially updated project/group pair on failure.
+    private void Change(Func<Document, bool> apply) {
         lock (gate) {
             try {
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 using FileStream lease = AcquireFileLock();
-                var current = Read();
-                var remaining = current.Where(entry => !selected.Contains(entry.Identity)).ToArray();
-                int count = current.Count - remaining.Length;
-                if (count > 0) write(path, Serialize(remaining));
-                lock (cacheGate) { Publish(remaining); loaded = true; LoadError = null; LastOperationError = null; }
-                removed = count;
+                var data = Read();
+                bool changed = apply(data);
+                if (changed) {
+                    if (data.Projects.Count > MaxCount) throw new InvalidDataException("收藏数量已达上限。");
+                    string serialized = Serialize(data);
+                    if (Encoding.UTF8.GetByteCount(serialized) > MaxBytes) throw new InvalidDataException("收藏数据已达上限。");
+                    write(path, serialized);
+                }
+                UpdateCache(data, changed);
             } catch (Exception failure) {
-                error = failure;
-                lock (cacheGate) { LastOperationError = failure; }
+                lock (cacheGate) LastOperationError = failure;
+                throw;
             }
         }
         NotifyChanged();
-        return error is null;
     }
 
     private void NotifyChanged() {
@@ -411,34 +561,58 @@ public sealed class ResourceFavoriteStore {
             finally { Interlocked.Decrement(ref current.activeToggles); }
         }
     }
-    private void Publish(IEnumerable<ResourceFavorite> entries) {
-        ResourceFavorite[] items = entries.ToArray();
-        snapshot = new ReadOnlyCollection<ResourceFavorite>(items);
-        identities = new HashSet<ResourceFavoriteIdentity>(items.Select(value => value.Identity));
+    private void Publish(Document data) {
+        snapshot = data.Projects.AsReadOnly();
+        identities = data.Projects.Select(value => value.Identity).ToHashSet();
+        groupIndex = data.Groups;
+        grouped = data.Groups.Values.SelectMany(members => members).ToHashSet();
+        groups = Array.AsReadOnly(data.Groups.Select(pair => new ResourceFavoriteGroup(pair.Key, pair.Value)).ToArray());
     }
-    private IReadOnlyList<ResourceFavorite> Read() {
-        if (!File.Exists(path)) return Array.Empty<ResourceFavorite>();
+    private Document Read() {
+        var result = new Document();
+        if (!File.Exists(path)) return result;
         if (new FileInfo(path).Length > MaxBytes) throw new InvalidDataException("收藏文件过大。");
         JObject root;
         using (var reader = new JsonTextReader(new StreamReader(path, Encoding.UTF8)) { DateParseHandling = DateParseHandling.DateTime }) {
             root = JObject.Load(reader, new JsonLoadSettings { DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error });
             if (reader.Read()) throw new InvalidDataException("收藏文件包含多余内容。");
         }
-        if (root["Schema"]?.Type != JTokenType.Integer || (int)root["Schema"]! != 1 || root["Projects"] is not JArray projects || projects.Count > MaxCount)
+        int schema = root["Schema"]?.Type == JTokenType.Integer ? (int)root["Schema"]! : 0;
+        if (schema is not (1 or 2) || root["Projects"] is not JArray projects || projects.Count > MaxCount ||
+            (schema == 1 ? root["Groups"] is not null : root["Groups"] is not JObject))
             throw new InvalidDataException("无法识别收藏文件格式。");
-        List<ResourceFavorite> result = new(); HashSet<ResourceFavoriteIdentity> seen = new();
+        var known = new Dictionary<string, ResourceFavoriteIdentity>(StringComparer.Ordinal);
         foreach (JToken item in projects) {
             if (item is not JObject value || value["Project"] is not JObject project || value["SavedAt"] is null) throw new InvalidDataException("收藏项目数据损坏。");
             ResourceFavorite entry = ResourceFavorite.FromMetadata(project, value["SavedAt"]!.ToObject<DateTime>());
-            if (!seen.Add(entry.Identity)) throw new InvalidDataException("收藏文件包含重复项目。");
-            result.Add(entry);
+            string key = entry.Identity.ToString();
+            if (known.ContainsKey(key)) throw new InvalidDataException("收藏文件包含重复项目。");
+            known.Add(key, entry.Identity);
+            result.Projects.Add(entry);
+        }
+        if (root["Groups"] is JObject savedGroups) {
+            foreach (var group in savedGroups.Properties()) {
+                if (ValidateGroupName(group.Name) != group.Name || group.Value is not JArray list || list.Count > MaxCount)
+                    throw new InvalidDataException("收藏夹数据损坏。");
+                var members = result.AddGroup(group.Name);
+                foreach (var item in list) {
+                    if (item.Type != JTokenType.String || !known.TryGetValue(item.ToString(), out var id) || !members.Add(id))
+                        throw new InvalidDataException("收藏夹包含未知或重复的项目。");
+                }
+            }
         }
         return result;
     }
-    private static string Serialize(IEnumerable<ResourceFavorite> entries) => new JObject {
-        ["Schema"] = 1,
-        ["Projects"] = new JArray(entries.Select(entry => new JObject { ["SavedAt"] = entry.SavedAt, ["Project"] = entry.ProjectJson }))
-    }.ToString(Formatting.Indented);
+    private static string Serialize(Document data) {
+        // Old writers must reject a grouped document rather than silently deleting its folders.
+        var root = new JObject {
+            ["Schema"] = data.Groups.Count == 0 ? 1 : 2,
+            ["Projects"] = new JArray(data.Projects.Select(entry => new JObject { ["SavedAt"] = entry.SavedAt, ["Project"] = entry.ProjectJson }))
+        };
+        if (data.Groups.Count != 0)
+            root["Groups"] = new JObject(data.Groups.Select(pair => new JProperty(pair.Key, new JArray(pair.Value.Select(id => id.ToString())))));
+        return root.ToString(Formatting.Indented);
+    }
     private FileStream AcquireFileLock() {
         for (int attempt = 0; ; attempt++) {
             try { return new FileStream(path + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }

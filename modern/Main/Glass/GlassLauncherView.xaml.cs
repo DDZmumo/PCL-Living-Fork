@@ -981,6 +981,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
     // Category caption: small secondary text that groups the rows below it (Fluent NavigationView header style).
     private FrameworkElement SidebarHeader(GlassSidebarItem item, bool first)
     {
+        if (item.HeaderContent is not null) return item.HeaderContent;
         var caption = new TextBlock
         {
             Text = item.Label ?? string.Empty, FontSize = 12, Margin = new Thickness(12, first ? 2 : 10, 12, 4),

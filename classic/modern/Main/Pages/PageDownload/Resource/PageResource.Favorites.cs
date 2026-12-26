@@ -19,6 +19,11 @@ public partial class PageResource {
     private ResourceFavoriteStore FavoriteStore;
     private Action FavoriteReload;
     private ResourceTypes? FavoriteCategory;
+    private IReadOnlyList<ResourceFavorite> favoriteSnapshot;
+    private MyComboBox favoriteFolderPicker;
+    private DockPanel favoriteFolderBar;
+    // null shows all favorites, "" shows ungrouped favorites.
+    private string favoriteFolder;
     private IReadOnlyList<ResourceFavorite> FavoriteEntries;
     private Exception FavoriteError;
     private long FavoriteVersionCacheRevision = -1;
@@ -41,6 +46,7 @@ public partial class PageResource {
     private int favoriteBarCount;
     private TextBlock favoriteSelectionCount;
     private MyIconTextButton selectFavoritePage, clearFavoriteSelection, downloadFavorites, removeFavorites;
+    private MyIconTextButton addToFolder, removeFromFolder;
     internal FrameworkElement FavoriteSelectionBar => favoriteBar;
     private const string DownloadLogo = "M955 610h-59c-15 0-29 13-29 29v196c0 15-13 29-29 29h-649c-15 0-29-13-29-29v-196c0-15-13-29-29-29h-59c-15 0-29 13-29 29V905c0 43 35 78 78 78h787c43 0 78-35 78-78V640c0-15-13-29-29-29zM492 740c11 11 29 11 41 0l265-265c11-11 11-29 0-41l-41-41c-11-11-29-11-41 0l-110 110c-11 11-33 3-33-13V68C571 53 555 39 541 39h-59c-15 0-29 13-29 29v417c0 17-21 25-33 13l-110-110c-11-11-29-11-41 0L226 433c-11 11-11 29 0 41L492 740z";
     private bool favoriteBatchBusy;
@@ -68,6 +74,7 @@ public partial class PageResource {
             favoriteNotesButton.Text = showNotes ? LauncherText.Get("收起备注") : LauncherText.Get("展开备注");
             RenderFavorites();
         };
+        BuildFavoriteFolders();
         BuildFavoriteActions();
         TextSearchVersion.ToolTip = "按已缓存的项目兼容信息筛选；未知信息不匹配，具体文件以详情为准。";
         ComboSearchLoader.ToolTip = TextSearchVersion.ToolTip;
@@ -76,6 +83,107 @@ public partial class PageResource {
         PanLoad.Visibility = Visibility.Collapsed; PanContent.Visibility = Visibility.Visible;
         FavoritesChanged(true);
     }
+
+    private void BuildFavoriteFolders() {
+        var label = new TextBlock { Text = LauncherText.Get("收藏夹"), VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 12, 0) };
+        favoriteFolderPicker = new MyComboBox { Name = "FavoriteFolderPicker", MaxDropDownHeight = 320 };
+        AutomationProperties.SetLabeledBy(favoriteFolderPicker, label);
+        favoriteFolderPicker.SelectionChanged += (_, _) => {
+            if (favoriteFolderPicker.SelectedItem is not MyComboBoxItem item) return;
+            favoriteFolderPicker.ToolTip = item.ToolTip;
+            if (!FavoriteRebuilding) ChooseFavoriteFolder(item.Tag as string, fromPicker: true);
+        };
+        var create = new MyButton { Text = LauncherText.Get("新建"), Margin = new Thickness(10, 0, 0, 0), Padding = new Thickness(14, 0, 14, 0) };
+        var manage = new MyButton { Text = LauncherText.Get("管理"), ToolTip = LauncherText.Get("管理收藏夹"),
+            Margin = new Thickness(8, 0, 0, 0), Padding = new Thickness(14, 0, 14, 0) };
+        create.Click += async (_, _) => await ManageFavoriteFolder("create");
+        manage.Click += (_, _) => {
+            var menu = new ContextMenu();
+            void Command(string title, string icon, string action) {
+                var item = new MyMenuItem { Header = LauncherText.Get(title), Icon = icon };
+                item.Click += async (_, _) => await ManageFavoriteFolder(action);
+                menu.Items.Add(item);
+            }
+            Command("导入分享码", ModBase.Logo.IconButtonOpen, "import");
+            Command("导出分享码", ModBase.Logo.IconButtonSave, "export");
+            if (SelectingFavorites) {
+                var export = new MyMenuItem { Header = LauncherText.Get("导出所选"), Icon = ModBase.Logo.IconButtonList };
+                export.Click += (_, _) => FavoriteFolders.CopyCode(selectedFavorites.ToArray());
+                menu.Items.Add(export);
+            }
+            if (!string.IsNullOrEmpty(favoriteFolder)) {
+                menu.Items.Add(new Separator());
+                Command("重命名", ModBase.Logo.IconButtonEdit, "rename");
+                Command("删除", ModBase.Logo.IconButtonDelete, "delete");
+            }
+            ClassicAccountOps.ShowMenu(menu, manage);
+        };
+        DockPanel.SetDock(create, Dock.Right);
+        DockPanel.SetDock(manage, Dock.Right);
+        favoriteFolderBar = new DockPanel { Height = 28, Margin = new Thickness(0, 0, 0, 11), IsEnabled = false,
+            Children = { label, manage, create, favoriteFolderPicker } };
+        var searchButtons = (Grid)BtnSearchRun.Parent;
+        ((StackPanel)searchButtons.Parent).Children.Insert(0, favoriteFolderBar);
+    }
+
+    private async Task ManageFavoriteFolder(string action) {
+        if (favoriteBatchBusy || FavoriteLoading || favoriteCategorySwitching) return;
+        favoriteBatchBusy = true;
+        UpdateFavoriteActions();
+        try {
+            var next = await FavoriteFolders.ManageAsync(FavoriteStore, favoriteFolder, action);
+            ChooseFavoriteFolder(next);
+        } catch (Exception error) {
+            Logger.Error(error, "收藏夹操作失败", LogBehavior.Toast);
+        } finally {
+            favoriteBatchBusy = false;
+            UpdateFavoriteActions();
+        }
+    }
+
+    private void ChooseFavoriteFolder(string name, bool fromPicker = false) {
+        if (favoriteFolder == name) return;
+        favoriteFolder = name;
+        Page = 0;
+        selectedFavorites.Clear();
+        if (fromPicker) {
+            // Keep the dropdown and its items intact during WPF's SelectionChanged event.
+            FavoriteEntries = FilterFavoriteFolder(favoriteSnapshot);
+            PresentFavoriteEntries();
+        } else FavoritesChanged(force: true);
+        ScrollToHome();
+    }
+
+    private IReadOnlyList<ResourceFavorite> FilterFavoriteFolder(IReadOnlyList<ResourceFavorite> entries) =>
+        favoriteFolder is null ? entries : entries.Where(entry => FavoriteStore.InGroup(favoriteFolder, entry.Identity)).ToArray();
+
+    private void RefreshFavoriteFolders(IReadOnlyList<ResourceFavorite> entries) {
+        var groups = FavoriteStore.Groups;
+        if (!string.IsNullOrEmpty(favoriteFolder) && !groups.Any(group => group.Name == favoriteFolder)) {
+            favoriteFolder = null;
+            selectedFavorites.Clear();
+            Page = 0;
+        }
+        FavoriteEntries = FilterFavoriteFolder(entries);
+        int ungrouped = favoriteFolder == "" ? FavoriteEntries.Count : entries.Count(entry => FavoriteStore.InGroup("", entry.Identity));
+        FavoriteRebuilding = true;
+        try {
+            favoriteFolderPicker.Items.Clear();
+            void Add(string name, string title, int count) {
+                var label = new StringInfo(title);
+                string display = label.LengthInTextElements > 20 ? label.SubstringByTextElements(0, 19) + "…" : title;
+                var item = new MyComboBoxItem { Content = $"{display} ({count})", Tag = name, ToolTip = title };
+                AutomationProperties.SetName(item, $"{title} ({count})");
+                favoriteFolderPicker.Items.Add(item);
+                if (name == favoriteFolder) favoriteFolderPicker.SelectedItem = item;
+            }
+            Add(null, LauncherText.Get("全部收藏"), entries.Count);
+            Add("", LauncherText.Get("默认收藏夹"), ungrouped);
+            foreach (var group in groups) Add(group.Name, group.Name, group.Members.Count);
+        } finally { FavoriteRebuilding = false; }
+    }
+
     internal void ChooseFavoriteCategory(ResourceTypes? category) {
         if (FavoriteCategory == category) return;
         FavoriteCategory = category; Page = 0;
@@ -161,10 +269,12 @@ public partial class PageResource {
             return;
         }
         bool versionCacheChanged = FavoriteVersionCacheRevision != ResourceVersion.ProjectFilesCache.Revision;
-        if (!force && !versionCacheChanged && ReferenceEquals(entries, FavoriteEntries) && ReferenceEquals(error, FavoriteError)) return;
-        FavoriteEntries = entries; FavoriteError = error;
+        bool changed = !ReferenceEquals(entries, favoriteSnapshot);
+        if (!force && !versionCacheChanged && !changed && ReferenceEquals(error, FavoriteError)) return;
+        favoriteSnapshot = entries; FavoriteError = error;
+        if (changed || force) RefreshFavoriteFolders(entries);
         if (selectedFavorites.Count > 0)
-            selectedFavorites.IntersectWith(entries.Where(IsSelectableFavorite).Select(entry => entry.Identity));
+            selectedFavorites.IntersectWith(FavoriteEntries.Where(IsSelectableFavorite).Select(entry => entry.Identity));
         PresentFavoriteEntries();
     }
     private void PresentFavoriteEntries() {
@@ -179,7 +289,7 @@ public partial class PageResource {
                 ResourceTypes.Mod => "收藏的 Mod", ResourceTypes.ModPack => "收藏的整合包", ResourceTypes.Map => "收藏的地图",
                 ResourceTypes.DataPack => "收藏的数据包", ResourceTypes.ResourcePack => "收藏的资源包", ResourceTypes.Shader => "收藏的光影包", _ => "全部收藏"
             };
-            PanAlways.Title = "搜索" + title;
+            PanAlways.Title = LauncherText.Get("搜索" + title);
             var scope = (FavoriteEntries ?? Array.Empty<ResourceFavorite>()).Where(entry => entry.Matches(FavoriteCategory, null)).ToArray();
             ComboSearchTag.Items.Clear(); ComboSearchTag.Items.Add(new MyComboBoxItem { Content = LauncherText.Get("全部"), Tag = "" });
             foreach (string value in scope.SelectMany(entry => entry.Tags).Distinct(StringComparer.Ordinal).OrderBy(value => value, StringComparer.Ordinal))
@@ -196,7 +306,7 @@ public partial class PageResource {
     }
     private string FavoriteVersion() {
         string value = TextSearchVersion.Text?.Trim();
-        return string.IsNullOrEmpty(value) || value == "全部 (也可自行输入)" ? null : value;
+        return string.IsNullOrEmpty(value) || value == LauncherText.Get("全部 (也可自行输入)") ? null : value;
     }
     private string FavoriteTag() => (ComboSearchTag.SelectedItem as ComboBoxItem)?.Tag as string ?? "";
     private ResourceFavoriteFilter ReadFavoriteQuery() => new() {
@@ -246,10 +356,13 @@ public partial class PageResource {
     }
 
     private void BuildFavoriteActions() {
-        MyIconTextButton Command(string name, string text, string logo, double scale) => new() { Name = name, Text = text, Logo = logo, LogoScale = scale };
+        MyIconTextButton Command(string name, string text, string logo, double scale) => new() { Name = name, Text = LauncherText.Get(text), Logo = logo, LogoScale = scale };
         selectFavoritePage = Command("SelectFavoritePage", "全选本页", ModBase.Logo.IconButtonCheck, 1);
         downloadFavorites = Command("DownloadSelectedFavorites", "批量下载", DownloadLogo, 0.92);
-        removeFavorites = Command("RemoveSelectedFavorites", "移出收藏", ModBase.Logo.IconButtonDelete, 0.96);
+        addToFolder = Command("AddToFavoriteFolder", "添加到收藏夹", ModBase.Logo.IconButtonOpen, 0.96);
+        removeFromFolder = Command("RemoveFromFavoriteFolder", "移出收藏夹", ModBase.Logo.IconButtonCross, 0.8);
+        removeFavorites = Command("RemoveSelectedFavorites", "取消收藏", ModBase.Logo.IconButtonDelete, 0.96);
+        removeFavorites.ToolTip = LauncherText.Get("取消收藏会从所有收藏夹移除");
         clearFavoriteSelection = Command("ClearFavoriteSelection", "取消选择", ModBase.Logo.IconButtonCross, 0.8);
         favoriteSelectionCount = new TextBlock { Name = "FavoriteSelectionCount", HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(9) };
@@ -259,8 +372,9 @@ public partial class PageResource {
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(25, 25, 25, 0),
             RenderTransform = favoriteBarShift };
         favoriteBar.Children.Add(favoriteSelectionCount);
-        favoriteBar.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(5, 28, 5, 5),
-            Children = { selectFavoritePage, downloadFavorites, removeFavorites, clearFavoriteSelection } });
+        favoriteBar.Children.Add(new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(5, 28, 5, 5),
+            Children = { selectFavoritePage, downloadFavorites, addToFolder, removeFromFolder, removeFavorites, clearFavoriteSelection } });
+        favoriteBar.SizeChanged += (_, _) => ReserveFavoriteSelectionSpace();
         selectFavoritePage.Click += (_, _) => {
             selectedFavorites.UnionWith(favoriteChecks.Keys);
             UpdateFavoriteActions();
@@ -272,7 +386,21 @@ public partial class PageResource {
         downloadFavorites.Click += async (_, _) => {
             if (FavoriteBatchType() is { } type) await RunFavoriteBatch(items => ClassicFavoriteBatch.RunAsync(items, type));
         };
+        addToFolder.Click += async (_, _) => await RunFavoriteBatch(async items => {
+            if (await FavoriteFolders.AddAsync(FavoriteStore, items.Select(item => item.Identity).ToArray()))
+                selectedFavorites.Clear();
+        });
+        removeFromFolder.Click += async (_, _) => await RunFavoriteBatch(async items => {
+            if (!string.IsNullOrEmpty(favoriteFolder) &&
+                await FavoriteFolders.RemoveAsync(FavoriteStore, favoriteFolder, items.Select(item => item.Identity).ToArray()))
+                selectedFavorites.Clear();
+        });
         removeFavorites.Click += async (_, _) => await RunFavoriteBatch(items => FavoriteModBatch.RemoveAsync(items, FavoriteStore));
+    }
+
+    private void ReserveFavoriteSelectionSpace() {
+        if (Content is FrameworkElement root)
+            root.Margin = new Thickness(25, 25, 25, SelectingFavorites ? Math.Max(100, favoriteBar.ActualHeight + 40) : 25);
     }
 
     private async Task RunFavoriteBatch(Func<IReadOnlyList<ResourceFavorite>, Task> action) {
@@ -302,19 +430,21 @@ public partial class PageResource {
         bool enabled = BtnSearchRun.IsEnabled && !favoriteBatchBusy;
         int count = selectedFavorites.Count;
         // Pops up from the bottom like the instance pages' selection card; the list keeps room for it while it is shown.
-        if (count > 0) favoriteSelectionCount.Text = $"已选择 {count} 项";
+        if (count > 0) favoriteSelectionCount.Text = LauncherText.Format("已选 {0} 项", count);
         // The pop-up moves the card relative to this transform; if anything replaced it, reattach so the offset cannot accumulate.
         if (!ReferenceEquals(favoriteBar.RenderTransform, favoriteBarShift)) {
             favoriteBarShift = new TranslateTransform { Y = count > 0 && favoriteBarCount > 0 ? -25 : -10 };
             favoriteBar.RenderTransform = favoriteBarShift;
         }
         LocalResourceUi.RefreshSelectionBar(favoriteBar, favoriteBarShift, count, ref favoriteBarCount, "Favorite Selection Bar", IsLoaded);
-        if (Content is FrameworkElement root) root.Margin = new Thickness(25, 25, 25, count > 0 ? 100 : 25);
+        ReserveFavoriteSelectionSpace();
+        favoriteFolderBar.IsEnabled = enabled && FavoriteEntries is not null && FavoriteStore.LoadError is null;
         selectFavoritePage.IsEnabled = enabled && favoriteChecks.Keys.Any(identity => !selectedFavorites.Contains(identity));
         var type = FavoriteBatchType();
         downloadFavorites.Visibility = FavoriteCategory == ResourceTypes.ModPack ? Visibility.Collapsed : Visibility.Visible;
         downloadFavorites.IsEnabled = enabled && count > 0 && type is not null;
-        removeFavorites.IsEnabled = clearFavoriteSelection.IsEnabled = enabled && count > 0;
+        removeFromFolder.Visibility = string.IsNullOrEmpty(favoriteFolder) ? Visibility.Collapsed : Visibility.Visible;
+        addToFolder.IsEnabled = removeFromFolder.IsEnabled = removeFavorites.IsEnabled = clearFavoriteSelection.IsEnabled = enabled && count > 0;
         foreach (var (identity, check) in favoriteChecks) {
             check.IsEnabled = enabled;
             check.Checked = selectedFavorites.Contains(identity);
@@ -373,7 +503,7 @@ public partial class PageResource {
         foreach (var (entry, state, project) in projects) {
             var row = project.ToResourceItem(FavoriteQuery.GameVersion is null, FavoriteQuery.Loader == ModLoaders.None,
                 FavoriteCategory, ShowStatistics: false,
-                CompatibilityNotice: state == ResourceFavoriteCompatibilityState.Unverified ? "兼容性待确认" : null);
+                CompatibilityNotice: state == ResourceFavoriteCompatibilityState.Unverified ? LauncherText.Get("兼容性待确认") : null);
             PanProjects.Children.Add(FavoriteRow(entry, row));
             if (showNotes && ResourceNotes.Get(project) is { } note) {
                 PanProjects.Children.Add(new TextBlock { Text = ResourceNotes.Quote(note), Margin = new Thickness(48 + FavoriteSelectionColumnWidth, 0, 16, 6),
@@ -383,11 +513,14 @@ public partial class PageResource {
         if (shown.Length == 0) {
             FavoriteStatus.Text = FavoriteEntries is null ? LauncherText.Get("正在读取收藏……") :
                 FavoriteError is not null && all.Count == 0 ? LauncherText.Get("收藏暂时不可用。修复收藏文件后点击搜索重试。") :
-                all.Count == 0 ? LauncherText.Get("还没有收藏。点击资源项目旁的收藏按钮即可添加。") : "没有符合当前条件的收藏；未知版本信息不会计入版本筛选。";
+                favoriteFolder is not null && !all.Any(IsSelectableFavorite)
+                    ? favoriteFolder.Length == 0 ? LauncherText.Get("尚未分组的收藏会显示在这里。")
+                    : LauncherText.Get("此收藏夹暂无当前类型的资源。请在全部收藏中勾选资源，再点击「添加到收藏夹」。") :
+                all.Count == 0 ? LauncherText.Get("还没有收藏。点击资源项目旁的收藏按钮即可添加。") : LauncherText.Get("没有符合当前筛选条件的收藏。");
             PanProjects.Children.Add(FavoriteStatus);
         }
         HintError.Visibility = FavoriteError is null ? Visibility.Collapsed : Visibility.Visible;
-        HintError.Text = "无法读取或保存收藏，原文件已保留。点击搜索可重试。" + (FavoriteError is null ? "" : "\n" + FavoriteError.Message);
+        HintError.Text = FavoriteError is null ? "" : LauncherText.Format("无法读取或保存收藏，原文件已保留。点击搜索可重试。\n{0}", FavoriteError.Message);
         // Same pager and page size as the downloads pages, shown whenever there is a list.
         CardPages.Visibility = ComboResultPageSize.Visibility = shown.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         LabPage.Text = (Page + 1).ToString(CultureInfo.InvariantCulture);

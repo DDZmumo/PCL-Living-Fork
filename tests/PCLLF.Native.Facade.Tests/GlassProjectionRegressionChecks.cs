@@ -782,6 +782,8 @@ internal static class GlassProjectionRegressionChecks
         var label = dock.Status;
         var actions = Tree(dock).OfType<Button>().ToDictionary(button => button.Name);
         var update = actions["BtnSelectUpdate"];
+        var lockAction = actions["BtnSelectLock"];
+        var unlockAction = actions["BtnSelectUnlock"];
         var enable = actions["BtnSelectEnable"];
         var disable = actions["BtnSelectDisable"];
         var delete = actions["BtnSelectDelete"];
@@ -808,7 +810,7 @@ internal static class GlassProjectionRegressionChecks
                 double Center(FrameworkElement element) => element.TranslatePoint(new Point(0, element.ActualHeight / 2), dock).Y;
                 var status = compactCount.IsVisible ? compactCount : label;
                 double right = status.TranslatePoint(new Point(status.ActualWidth, 0), dock).X;
-                foreach (var button in new[] { update, enable, disable, delete, cancel })
+                foreach (var button in new[] { update, lockAction, unlockAction, enable, disable, delete, cancel })
                 {
                     Point p = button.TranslatePoint(new Point(), dock);
                     Native.Check(button.IsVisible && button.ActualWidth >= 20 && p.X >= right - .5 &&
@@ -823,7 +825,7 @@ internal static class GlassProjectionRegressionChecks
                         "The narrow selection dock did not preserve its count and icon actions.");
                 if (width >= 620)
                     Native.Check(label.IsVisible && !ReferenceEquals(cancel.ContentTemplate, icon),
-                        "The selection dock did not restore its labels at full width.");
+                        $"The selection dock did not restore its labels at {width}: full={Native.Get(dock, "_fullWidth")}, available={layout.ActualWidth}, dock={dock.ActualWidth}.");
                 Native.Check(delete.Foreground is SolidColorBrush fill &&
                     delete.FindResource("GlassPresentationDangerText") is SolidColorBrush danger && fill.Color == danger.Color,
                     "The destructive command lost its danger color.");
@@ -834,7 +836,7 @@ internal static class GlassProjectionRegressionChecks
             Invoke(cancel);
             Native.Check(cancelClicks == 1, "The compact Cancel button failed to trigger its command once.");
             dock.ShowSelection(3, false);
-            foreach (var mutation in new[] { update, enable, disable, delete }) mutation.Visibility = Visibility.Collapsed;
+            foreach (var mutation in new[] { update, lockAction, unlockAction, enable, disable, delete }) mutation.Visibility = Visibility.Collapsed;
             window.UpdateLayout();
             int dividers = Visuals(dock).OfType<Border>().Count(border => border.Width == 1 && border.IsVisible);
             Native.Check(dividers == 1, $"Expected one divider before Cancel, found {dividers}.");

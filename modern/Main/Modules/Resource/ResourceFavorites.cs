@@ -27,50 +27,7 @@ internal static class ResourceFavorites {
         using var operation = Store.TryBeginToggle(identity);
         if (operation is null) return;
         try {
-            var metadata = project.ToJson(); metadata["FavoriteDisplayName"] = project.TranslatedName;
-            bool hasCachedFiles = ResourceVersion.ProjectFilesCache.TryGetValue(ResourceProjectKey.Get(project.Platform, project.Id), out var values);
-            var cached = hasCachedFiles ? values.ToArray() : Array.Empty<ResourceVersion>();
-            static IEnumerable<string> VersionLabels(ResourceVersion value) =>
-                value is null ? Array.Empty<string>() :
-                value.ExactGameVersions is { Count: > 0 } exact ? exact :
-                value.GameVersions ?? (IEnumerable<string>)Array.Empty<string>();
-            var gameVersions = project.KnownGameVersions
-                .Concat(cached.SelectMany(VersionLabels))
-                .Concat(VersionLabels(knownLocalVersion))
-                .Where(ResourceFavoriteFilter.IsGameVersionLabel).Distinct(StringComparer.Ordinal).ToArray();
-            if (gameVersions.Length > 0) metadata["KnownGameVersions"] = new JArray(gameVersions);
-            ModLoaders loaders = cached.Aggregate(project.ModLoaders, (current, value) => current | value.ModLoaders) | (knownLocalVersion?.ModLoaders ?? ModLoaders.None);
-            if (loaders != ModLoaders.None) metadata["ModLoaders"] = (int)loaders;
-            Dictionary<string, ModLoaders> versionLoaders = new(StringComparer.Ordinal);
-            bool partialVersionLoaders = false;
-            if (hasCachedFiles) {
-                var cachedPairs = ResourceFavorite.BuildVersionLoaders(cached, out bool cachedPartial);
-                foreach (var pair in cachedPairs)
-                    versionLoaders[pair.Key] = pair.Value;
-                partialVersionLoaders = cachedPartial;
-                if (knownLocalVersion is not null) {
-                    var localPairs = ResourceFavorite.BuildVersionLoaders(new[] { knownLocalVersion }, out bool localPartial, requireDownloadAvailable: false);
-                    foreach (var pair in localPairs)
-                        versionLoaders[pair.Key] = versionLoaders.TryGetValue(pair.Key, out ModLoaders existing) ? existing | pair.Value : pair.Value;
-                    if (localPartial) partialVersionLoaders = true;
-                }
-            } else {
-                foreach (var pair in project.KnownVersionLoaders)
-                    versionLoaders[pair.Key] = pair.Value;
-                partialVersionLoaders = project.KnownVersionLoadersPartial;
-                if (knownLocalVersion is not null) {
-                    var localPairs = ResourceFavorite.BuildVersionLoaders(new[] { knownLocalVersion }, out bool localPartial, requireDownloadAvailable: false);
-                    if (localPartial) partialVersionLoaders = true;
-                    if (localPairs.Count > 0) {
-                        bool hadProjectOnly = project.KnownVersionLoaders.Count == 0 && (project.KnownGameVersions.Count > 0 || project.ModLoaders != ModLoaders.None);
-                        if (hadProjectOnly) partialVersionLoaders = true;
-                        foreach (var pair in localPairs)
-                            versionLoaders[pair.Key] = versionLoaders.TryGetValue(pair.Key, out ModLoaders existing) ? existing | pair.Value : pair.Value;
-                    }
-                }
-            }
-            ResourceFavorite.WriteVersionLoaders(metadata, versionLoaders, partialVersionLoaders);
-            ResourceFavorite value = ResourceFavorite.FromMetadata(metadata, DateTime.UtcNow);
+            var value = Capture(project, knownLocalVersion);
             var result = await Task.Run(() => {
                 bool success = Store.TryToggle(value, out _, out Exception error);
                 return (success, error);
@@ -82,6 +39,53 @@ internal static class ResourceFavorites {
                 ModMain.Hint(LauncherText.Get("收藏保存失败，已保留原收藏。可在收藏页查看详情。"), ModMain.HintType.Red, false));
         }
     }
+    internal static ResourceFavorite Capture(ResourceProject project, ResourceVersion knownLocalVersion = null) {
+        var metadata = project.ToJson(); metadata["FavoriteDisplayName"] = project.TranslatedName;
+        bool hasCachedFiles = ResourceVersion.ProjectFilesCache.TryGetValue(ResourceProjectKey.Get(project.Platform, project.Id), out var values);
+        var cached = hasCachedFiles ? values.ToArray() : Array.Empty<ResourceVersion>();
+        static IEnumerable<string> VersionLabels(ResourceVersion value) =>
+            value is null ? Array.Empty<string>() :
+            value.ExactGameVersions is { Count: > 0 } exact ? exact :
+            value.GameVersions ?? (IEnumerable<string>)Array.Empty<string>();
+        var gameVersions = project.KnownGameVersions
+            .Concat(cached.SelectMany(VersionLabels))
+            .Concat(VersionLabels(knownLocalVersion))
+            .Where(ResourceFavoriteFilter.IsGameVersionLabel).Distinct(StringComparer.Ordinal).ToArray();
+        if (gameVersions.Length > 0) metadata["KnownGameVersions"] = new JArray(gameVersions);
+        ModLoaders loaders = cached.Aggregate(project.ModLoaders, (current, value) => current | value.ModLoaders) | (knownLocalVersion?.ModLoaders ?? ModLoaders.None);
+        if (loaders != ModLoaders.None) metadata["ModLoaders"] = (int)loaders;
+        Dictionary<string, ModLoaders> versionLoaders = new(StringComparer.Ordinal);
+        bool partialVersionLoaders = false;
+        if (hasCachedFiles) {
+            var cachedPairs = ResourceFavorite.BuildVersionLoaders(cached, out bool cachedPartial);
+            foreach (var pair in cachedPairs)
+                versionLoaders[pair.Key] = pair.Value;
+            partialVersionLoaders = cachedPartial;
+            if (knownLocalVersion is not null) {
+                var localPairs = ResourceFavorite.BuildVersionLoaders(new[] { knownLocalVersion }, out bool localPartial, requireDownloadAvailable: false);
+                foreach (var pair in localPairs)
+                    versionLoaders[pair.Key] = versionLoaders.TryGetValue(pair.Key, out ModLoaders existing) ? existing | pair.Value : pair.Value;
+                if (localPartial) partialVersionLoaders = true;
+            }
+        } else {
+            foreach (var pair in project.KnownVersionLoaders)
+                versionLoaders[pair.Key] = pair.Value;
+            partialVersionLoaders = project.KnownVersionLoadersPartial;
+            if (knownLocalVersion is not null) {
+                var localPairs = ResourceFavorite.BuildVersionLoaders(new[] { knownLocalVersion }, out bool localPartial, requireDownloadAvailable: false);
+                if (localPartial) partialVersionLoaders = true;
+                if (localPairs.Count > 0) {
+                    bool hadProjectOnly = project.KnownVersionLoaders.Count == 0 && (project.KnownGameVersions.Count > 0 || project.ModLoaders != ModLoaders.None);
+                    if (hadProjectOnly) partialVersionLoaders = true;
+                    foreach (var pair in localPairs)
+                        versionLoaders[pair.Key] = versionLoaders.TryGetValue(pair.Key, out ModLoaders existing) ? existing | pair.Value : pair.Value;
+                }
+            }
+        }
+        ResourceFavorite.WriteVersionLoaders(metadata, versionLoaders, partialVersionLoaders);
+        return ResourceFavorite.FromMetadata(metadata, DateTime.UtcNow);
+    }
+
     // Loaded/unloaded subscriptions keep all visible copies of a project synchronized,
     // without retaining recycled rows or rebuilding the local mod list.
     internal static void Observe(FrameworkElement owner, EventHandler<EventArgs> refresh) {

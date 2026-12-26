@@ -128,7 +128,7 @@ public sealed class GlassLocalModRow : Grid
         Children.Add(_body);
 
         _favorite = CreateButton(LauncherText.Get("收藏"), ModBase.Logo.IconButtonLikeLine);
-        _favorite.Click += (_, _) => { if (Entry.Project is { } project) ResourceFavorites.Toggle(project, Entry.ProjectVersion); };
+        _favorite.Click += (_, _) => { if (Entry.Project is { } project) FavoriteFolders.Click(_favorite, project, Entry.ProjectVersion); };
         ResourceFavorites.Observe(this, (_, _) => RefreshFavorite());
         SetColumn(_favorite, 3);
         Children.Add(_favorite);
@@ -235,7 +235,7 @@ public sealed class GlassLocalModRow : Grid
         button.IsEnabled = !ResourceFavorites.IsBusy(project);
         bool selected = ResourceFavorites.IsFavorite(project);
         button.Content = Glyph(selected ? ModBase.Logo.IconButtonLikeFill : ModBase.Logo.IconButtonLikeLine, 15);
-        button.ToolTip = selected ? LauncherText.Get("取消收藏") : LauncherText.Get("收藏");
+        button.ToolTip = ResourceFavorites.Store.Groups.Count > 0 ? LauncherText.Get("管理收藏夹") : selected ? LauncherText.Get("取消收藏") : LauncherText.Get("收藏");
         AutomationProperties.SetName(button, (string)button.ToolTip);
     }
 

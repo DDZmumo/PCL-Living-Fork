@@ -60,6 +60,14 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
     private const double NoteIndent = 52; // the row's padding + icon + gap, so a note lines up with the project name
     private readonly HashSet<ResourceFavoriteIdentity> _selectedFavorites = new();
     private Button? _selectFavoritePage, _clearFavoriteSelection, _downloadFavorites, _removeFavorites;
+    private Button? _addToFolder, _removeFromFolder, _exportSelection;
+    private ComboBox? _favoriteFolders;
+    private readonly FrameworkElement? _favoriteFolderBar;
+    internal FrameworkElement FavoriteFolderBar => _favoriteFolderBar ?? throw new InvalidOperationException("Not a favorites page.");
+    private string? _favoriteFolder;
+    private bool _changingFolders;
+    private IReadOnlyList<ResourceFavorite>? _folderEntries;
+    private IReadOnlyList<ResourceFavorite> FolderEntries => _folderEntries ?? _favorites ?? Array.Empty<ResourceFavorite>();
     private GlassSelectionDock? _favoriteDock;
     private Border? _favoriteDockTail;
     private bool _favoriteBatchBusy;
@@ -243,6 +251,7 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
             _notesSlot = notesSlot;
             ResourceNotes.Observe(this, () => { if (!_disposed) SyncNotes(); });
             AddFavoriteActions();
+            _favoriteFolderBar = BuildFavoriteFolderBar();
         }
 
         _filterContent = new StackPanel { Margin = new Thickness(14, 12, 14, 12) };
@@ -336,7 +345,8 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
         background.SetResourceReference(Border.BackgroundProperty, "GlassPresentationFill");
         var resultsPlate = new Grid { Name = "ResourceResultsPlate", ClipToBounds = true };
         resultsPlate.Children.Add(background);
-        resultsPlate.Children.Add(new ScrollEdgeFade(Scroll) { Margin = new Thickness(6, 4, 2, 4) });
+        var fade = new ScrollEdgeFade(Scroll) { Margin = new Thickness(6, 4, 2, 4) };
+        resultsPlate.Children.Add(fade);
         Grid.SetRow(resultsPlate, 2);
         _layout.Children.Add(resultsPlate);
         if (_favoriteDock is { } dock)
@@ -441,6 +451,7 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
     internal void Leave()
     {
         _active = false;
+        if (_favoriteFolderBar is not null) _favoriteFolderBar.IsEnabled = false;
         _loading.IsActive = false;
         _filterMotion.Snap(_filterOpen ? 1 : 0);
         _viewportTimer.Stop();
@@ -550,7 +561,7 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
 
     private void UpdateFavorites(bool force = false)
     {
-        if (!_active || _readingFavorites) return;
+        if (!_active || _readingFavorites || _changingFolders) return;
         var store = ResourceFavorites.Store;
         var list = store.Snapshot;
         Exception? error = store.LoadError ?? store.LastOperationError;
@@ -562,9 +573,13 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
             if (force) { PresentFavorites(); SyncNotes(); }
             return;
         }
-        _favorites = list;
+        if (!ReferenceEquals(list, _favorites))
+        {
+            _favorites = list;
+            RefreshFavoriteFolders(store);
+        }
         if (_selectedFavorites.Count > 0)
-            _selectedFavorites.IntersectWith(list.Where(IsSelectableFavorite).Select(entry => entry.Identity));
+            _selectedFavorites.IntersectWith(FolderEntries.Where(IsSelectableFavorite).Select(entry => entry.Identity));
         _favoriteError = error;
         _filteredFavorites = null;
         UpdateFavoriteChoices();
@@ -584,7 +599,7 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
     private void PresentFavorites()
     {
         if (!_active) return;
-        var entries = _favorites ?? Array.Empty<ResourceFavorite>();
+        var entries = FolderEntries;
         long versionCacheRevision = ResourceVersion.ProjectFilesCache.Revision;
         if (_filteredFavorites is not null && _filteredVersionCacheRevision != versionCacheRevision)
             _filteredFavorites = null;
@@ -618,15 +633,22 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
             : hasUnverified
                 ? LauncherText.Get("部分收藏仅有项目级标签，尚未核对文件级版本与加载器组合，已标为「兼容性待确认」；打开详情获取文件列表后可自动核实。")
                 : null);
-        SetStatus(_readingFavorites, null, _filteredFavorites.Length > 0 || _readingFavorites ? null :
-            _favoriteError is not null && entries.Count == 0 ? LauncherText.Get("收藏暂时不可用。修复收藏文件后点击搜索重试。") :
-            entries.Count == 0 ? LauncherText.Get("还没有收藏。点击资源项目旁的收藏按钮即可添加。") : LauncherText.Get("没有符合当前筛选条件的收藏。"),
+        SetStatus(_readingFavorites, null, _filteredFavorites.Length > 0 || _readingFavorites ? null : EmptyFavoritesMessage(entries),
             LauncherText.Get("正在读取收藏"), null);
         UpdatePager(_favoritePage, !_readingFavorites && _favoritePage > 0, !_readingFavorites && _favoritePage + 1 < pages, _filteredFavorites.Length > 0);
         UpdateFavoriteActions();
         // A store reload can rebuild the result array without changing the current view's filters or page.
         Present(new(_favoriteFilter, _favoritePage, _favoriteProjects!,
             null, _favoriteFilter.GameVersion is null, _favoriteFilter.Loader == ModLoaders.None, _favoriteCompatibilityNotices));
+    }
+
+    private string EmptyFavoritesMessage(IReadOnlyList<ResourceFavorite> entries)
+    {
+        if (_favoriteError is not null && entries.Count == 0) return LauncherText.Get("收藏暂时不可用。修复收藏文件后点击搜索重试。");
+        if (_favoriteFolder is not null && !entries.Any(IsSelectableFavorite))
+            return _favoriteFolder.Length == 0 ? LauncherText.Get("尚未分组的收藏会显示在这里。")
+                : LauncherText.Get("此收藏夹暂无当前类型的资源。请在全部收藏中勾选资源，再点击「添加到收藏夹」。");
+        return entries.Count == 0 ? LauncherText.Get("还没有收藏。点击资源项目旁的收藏按钮即可添加。") : LauncherText.Get("没有符合当前筛选条件的收藏。");
     }
 
     // Keep the first favorite of the current page in view when the page size changes.
@@ -648,6 +670,132 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
     // Each favorites category selects only its own type, so one batch never mixes resource kinds.
     private bool IsSelectableFavorite(ResourceFavorite entry) => _category is not { } type || (entry.Types & type) != 0;
 
+    private FrameworkElement BuildFavoriteFolderBar()
+    {
+        // The selector lives outside this page's visual tree. Share its live palette and control styles.
+        var bar = new StackPanel { Resources = Resources, Margin = new Thickness(6, 0, 6, 4), IsEnabled = false };
+        var heading = new DockPanel { Margin = new Thickness(6, 0, 0, 5) };
+        Button Tool(string label, string geometry)
+        {
+            var glyph = new Path { Data = Geometry.Parse(geometry), Width = 16, Height = 16, Stretch = Stretch.None,
+                StrokeThickness = 1.6, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
+            glyph.SetResourceReference(Shape.StrokeProperty, "GlassPresentationText");
+            var button = GlassControls.Icon(glyph, LauncherText.Get(label), 28);
+            DockPanel.SetDock(button, Dock.Right);
+            heading.Children.Add(button);
+            return button;
+        }
+        var menu = Tool("管理收藏夹", "M2,8 h1 M7.5,8 h1 M13,8 h1");
+        menu.Click += (_, _) => ShowFavoriteFolderMenu(menu);
+        var create = Tool("新建收藏夹", "M2,8 H14 M8,2 V14");
+        create.Click += async (_, _) => await ManageFavoriteFolderAsync("create");
+        var title = _resources.Text(LauncherText.Get("收藏夹"));
+        title.FontSize = 12;
+        title.VerticalAlignment = VerticalAlignment.Center;
+        title.SetResourceReference(TextBlock.ForegroundProperty, "GlassSecondaryTextBrush");
+        AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level3);
+        heading.Children.Add(title);
+        bar.Children.Add(heading);
+        _favoriteFolders = Choice();
+        _favoriteFolders.Name = "FavoriteFolders";
+        _favoriteFolders.Padding = new Thickness(34, 0, 30, 0);
+        AutomationProperties.SetLabeledBy(_favoriteFolders, title);
+        _favoriteFolders.SelectionChanged += OnFavoriteFolderChanged;
+        var icon = new Path { Data = Geometry.Parse(ModBase.Logo.IconButtonOpen), Stretch = Stretch.Uniform,
+            Width = 16, Height = 16, HorizontalAlignment = HorizontalAlignment.Left,
+            Margin = new Thickness(10, 0, 0, 0), IsHitTestVisible = false };
+        icon.SetResourceReference(Shape.FillProperty, "GlassPresentationSecondary");
+        bar.Children.Add(new Grid { Children = { _favoriteFolders, icon } });
+        return bar;
+    }
+
+    private void ShowFavoriteFolderMenu(Button target)
+    {
+        var options = new List<GlassChoicePopup.Option> {
+            new(LauncherText.Get("导入分享码"), async () => await ManageFavoriteFolderAsync("import"), GlassSidebarIcons.Download),
+            new(LauncherText.Get("导出分享码"), async () => await ManageFavoriteFolderAsync("export"), ModBase.Logo.IconButtonSave)
+        };
+        if (_favoriteFolder is { Length: > 0 })
+        {
+            options.Add(new(LauncherText.Get("重命名"), async () => await ManageFavoriteFolderAsync("rename"), ModBase.Logo.IconButtonEdit));
+            options.Add(new(LauncherText.Get("删除"), async () => await ManageFavoriteFolderAsync("delete"), ModBase.Logo.IconButtonDelete));
+        }
+        GlassChoicePopup.Show(target, options);
+    }
+
+    private async Task ManageFavoriteFolderAsync(string action)
+    {
+        if (_changingFolders || _favoriteBatchBusy || _readingFavorites) return;
+        _changingFolders = true;
+        UpdateFavoriteActions();
+        try
+        {
+            // A rename also raises Store.Changed. Wait for the new name before selecting a fallback.
+            var next = await FavoriteFolders.ManageAsync(ResourceFavorites.Store, _favoriteFolder, action);
+            if (!_disposed && next != _favoriteFolder)
+            {
+                ResetFolderSelection(next);
+                // Importing IDs that already exist can select a different folder without changing the store.
+                _favorites = _folderEntries = null;
+            }
+        }
+        finally
+        {
+            _changingFolders = false;
+            if (!_disposed) UpdateFavorites(force: true);
+        }
+    }
+
+    private void RefreshFavoriteFolders(ResourceFavoriteStore store)
+    {
+        var picker = _favoriteFolders!;
+        picker.SelectionChanged -= OnFavoriteFolderChanged;
+        try
+        {
+            picker.Items.Clear();
+            void Add(string label, string? folder, int count)
+            {
+                var item = Item(LauncherText.Format("{0} ({1})", label, count), folder);
+                item.ToolTip = item.Content;
+                picker.Items.Add(item);
+            }
+            Add(LauncherText.Get("全部收藏"), null, _favorites!.Count);
+            Add(LauncherText.Get("默认收藏夹"), "", _favorites.Count(entry => store.InGroup("", entry.Identity)));
+            foreach (var group in store.Groups) Add(group.Name, group.Name, group.Members.Count);
+            var selected = picker.Items.OfType<ComboBoxItem>().FirstOrDefault(item =>
+                string.Equals((string?)item.Tag, _favoriteFolder, StringComparison.OrdinalIgnoreCase)) ?? (ComboBoxItem)picker.Items[0];
+            picker.SelectedItem = selected;
+            if (_favoriteFolder != (string?)selected.Tag) ResetFolderSelection((string?)selected.Tag);
+            ApplyFolderScope(store);
+        }
+        finally { picker.SelectionChanged += OnFavoriteFolderChanged; }
+    }
+
+    private void ResetFolderSelection(string? name)
+    {
+        _favoriteFolder = name;
+        _selectedFavorites.Clear();
+        _favoritePage = 0;
+        _filteredFavorites = null;
+        Scroll.ScrollToTop();
+    }
+
+    private void ApplyFolderScope(ResourceFavoriteStore store)
+    {
+        _favoriteFolders!.ToolTip = (_favoriteFolders.SelectedItem as ComboBoxItem)?.Content;
+        _folderEntries = _favoriteFolder is null ? null : _favorites?.Where(entry => store.InGroup(_favoriteFolder, entry.Identity)).ToArray();
+    }
+
+    private void OnFavoriteFolderChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_favoriteFolders?.SelectedItem is not ComboBoxItem item || _favoriteFolder == (string?)item.Tag) return;
+        ResetFolderSelection((string?)item.Tag);
+        ApplyFolderScope(ResourceFavorites.Store);
+        UpdateFavoriteChoices();
+        _favoriteFilter = ReadFavoriteFilter();
+        PresentFavorites();
+    }
+
     private void AddFavoriteActions()
     {
         var dock = new GlassSelectionDock { KeepSingleRow = true };
@@ -657,16 +805,23 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
             button.Click += click;
             return button;
         }
-        _selectFavoritePage = Command("全选本页", (_, _) => {
+        _selectFavoritePage = Command(LauncherText.Get("全选本页"), (_, _) => {
             foreach (var entry in SelectableFavoritesOnPage()) _selectedFavorites.Add(entry.Identity);
             UpdateFavoriteActions();
         });
-        _downloadFavorites = Command(LauncherText.Get("批量下载"), async (_, _) => await RunFavoriteBatchAsync(remove: false));
-        _removeFavorites = Command("移出收藏", async (_, _) => await RunFavoriteBatchAsync(remove: true));
+        _downloadFavorites = Command(LauncherText.Get("批量下载"), async (_, _) => await RunFavoriteBatchAsync(FavoriteAction.Download));
+        _addToFolder = Command(LauncherText.Get("添加到收藏夹"), async (_, _) => await RunFavoriteBatchAsync(FavoriteAction.AddToFolder));
+        _removeFromFolder = Command(LauncherText.Get("移出收藏夹"), async (_, _) => await RunFavoriteBatchAsync(FavoriteAction.RemoveFromFolder));
+        _exportSelection = Command(LauncherText.Get("导出所选"), (_, _) => FavoriteFolders.CopyCode(_selectedFavorites));
+        _removeFavorites = Command(LauncherText.Get("取消收藏"), async (_, _) => await RunFavoriteBatchAsync(FavoriteAction.Unfavorite));
+        _removeFavorites.ToolTip = LauncherText.Get("取消收藏会从所有收藏夹移除");
         // Like LauncherText.Get("取消选择") in instance resource management: drop the selection and let the dock leave.
         _clearFavoriteSelection = Command(LauncherText.Get("取消选择"), (_, _) => ClearFavoriteSelection());
         dock.AddCommand(_selectFavoritePage, ModBase.Logo.IconButtonCheck);
         dock.AddCommand(_downloadFavorites, GlassSidebarIcons.Download);
+        dock.AddCommand(_addToFolder, ModBase.Logo.IconButtonOpen);
+        dock.AddCommand(_removeFromFolder, GlassSelectionDock.DisableIcon);
+        dock.AddCommand(_exportSelection, ModBase.Logo.IconButtonSave);
         dock.AddCommand(_removeFavorites, GlassSelectionDock.DeleteIcon, danger: true);
         dock.AddCommand(_clearFavoriteSelection, GlassSelectionDock.CancelIcon, dismiss: true);
         _favoriteDock = dock;
@@ -690,7 +845,8 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
     private void UpdateFavoriteActions()
     {
         if (_favoriteDock is not { } dock) return;
-        bool available = !_readingFavorites && !_favoriteBatchBusy;
+        bool available = !_readingFavorites && !_favoriteBatchBusy && !_changingFolders;
+        _favoriteFolderBar!.IsEnabled = _active && available;
         var page = SelectableFavoritesOnPage();
         int count = _selectedFavorites.Count;
         dock.Status.Text = LauncherText.Format("已选 {0} 项", count);
@@ -698,6 +854,8 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
         // Modpacks each install as a whole instance, so they can be removed together but not downloaded together.
         bool downloadable = _category is { } type && FavoriteModBatch.CanBatchDownload(type);
         _downloadFavorites!.Visibility = VisibilityFor(downloadable);
+        _removeFromFolder!.Visibility = VisibilityFor(_favoriteFolder is { Length: > 0 });
+        _addToFolder!.IsEnabled = _removeFromFolder.IsEnabled = _exportSelection!.IsEnabled = available && count > 0;
         _downloadFavorites.IsEnabled = _removeFavorites!.IsEnabled = available && count > 0;
         _clearFavoriteSelection!.IsEnabled = !_favoriteBatchBusy && count > 0;
         // Keep the dock up while a batch runs, even if the store reload trims the selection underneath it.
@@ -716,7 +874,7 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
     private void SyncFavoriteSelection(ProjectSlot slot)
     {
         bool selectable = TrySelectIdentity(slot.Project, out var identity);
-        slot.SetSelection(selectable ? _selectedFavorites.Contains(identity) : null, _favoriteBatchBusy || _readingFavorites,
+        slot.SetSelection(selectable ? _selectedFavorites.Contains(identity) : null, _favoriteBatchBusy || _readingFavorites || _changingFolders,
             SelectingFavorites, _resources.Style("GlassPresentationRowSelector"), selected => ChooseFavorite(identity, selected));
     }
 
@@ -728,16 +886,26 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
         UpdateFavoriteActions();
     }
 
-    private async Task RunFavoriteBatchAsync(bool remove)
+    private enum FavoriteAction { AddToFolder, RemoveFromFolder, Download, Unfavorite }
+
+    private async Task RunFavoriteBatchAsync(FavoriteAction action)
     {
-        if (_favoriteBatchBusy || _readingFavorites || _favorites is null) return;
-        var selected = _favorites.Where(entry => _selectedFavorites.Contains(entry.Identity)).ToArray();
+        if (_favoriteBatchBusy || _readingFavorites || _changingFolders) return;
+        var selected = FolderEntries.Where(entry => _selectedFavorites.Contains(entry.Identity)).ToArray();
         if (selected.Length == 0) return;
         _favoriteBatchBusy = true;
         UpdateFavoriteActions();
         try
         {
-            if (remove) await FavoriteModBatch.RemoveAsync(selected, ResourceFavorites.Store);
+            if (action == FavoriteAction.Unfavorite) await FavoriteModBatch.RemoveAsync(selected, ResourceFavorites.Store);
+            else if (action is FavoriteAction.AddToFolder or FavoriteAction.RemoveFromFolder)
+            {
+                var ids = selected.Select(entry => entry.Identity).ToArray();
+                bool saved = action == FavoriteAction.AddToFolder
+                    ? await FavoriteFolders.AddAsync(ResourceFavorites.Store, ids)
+                    : _favoriteFolder is { Length: > 0 } name && await FavoriteFolders.RemoveAsync(ResourceFavorites.Store, name, ids);
+                if (saved) _selectedFavorites.Clear();
+            }
             else if (_category is { } type && FavoriteModBatch.CanBatchDownload(type))
                 await GlassFavoriteBatchView.RunAsync(selected, type, () => _window?.RefreshGlassLocalResources());
         }
@@ -978,7 +1146,7 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
         string version = _version.Text;
         string tag = Value(_tags, "");
         ModLoaders loader = Value(_loader, ModLoaders.None);
-        var scope = (_favorites ?? Array.Empty<ResourceFavorite>()).Where(entry => entry.Matches(_category, null)).ToArray();
+        var scope = FolderEntries.Where(entry => entry.Matches(_category, null)).ToArray();
         _synchronizingChoices = true;
         try
         {

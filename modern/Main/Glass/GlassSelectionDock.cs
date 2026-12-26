@@ -31,6 +31,7 @@ public sealed class GlassSelectionDock : Grid, IDisposable
     private readonly CommandRow _items = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     private readonly Border _leading = Divider(), _trailing = Divider();
     private readonly Border _statusBadge;
+    private readonly Ellipse _statusDot = new() { Width = 6, Height = 6, Margin = new Thickness(0, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center };
     private readonly Border _surface;
     private readonly TextBlock _compactStatus = new() { FontSize = 12.5, FontWeight = FontWeights.SemiBold,
         VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
@@ -50,6 +51,9 @@ public sealed class GlassSelectionDock : Grid, IDisposable
         {
             if (KeepSingleRow == value) return;
             _items.KeepSingleRow = value;
+            // Leave room for all seven actions on small work areas, including the cancel command.
+            double inset = value ? 6 : 20;
+            Margin = new Thickness(inset, 0, inset, 18);
             _items.InvalidateMeasure();
             _fullWidth = _iconsWidth = double.NaN;
             if (!value) ApplyDensity(CommandDensity.Full);
@@ -85,15 +89,14 @@ public sealed class GlassSelectionDock : Grid, IDisposable
         _surface.SetResourceReference(Border.BackgroundProperty, "GlassPresentationDockFill");
         _surface.SetResourceReference(Border.BorderBrushProperty, "GlassPresentationDockEdge");
         Children.Add(_surface);
-        var dot = new Ellipse { Width = 6, Height = 6, Margin = new Thickness(0, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center };
-        dot.SetResourceReference(Shape.FillProperty, "GlassPresentationAccent");
+        _statusDot.SetResourceReference(Shape.FillProperty, "GlassPresentationAccent");
         Status.SetResourceReference(FrameworkElement.StyleProperty, "GlassPresentationTextStyle");
         Status.TextWrapping = TextWrapping.NoWrap;
         Status.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationText");
         _compactStatus.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationText");
         _statusBadge = new Border { CornerRadius = new CornerRadius(9), Height = 32, Padding = new Thickness(10, 0, 11, 0),
             Margin = new Thickness(0, 0, 2, 0), VerticalAlignment = VerticalAlignment.Center,
-            Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { dot, Status, _compactStatus } } };
+            Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { _statusDot, Status, _compactStatus } } };
         _statusBadge.SetResourceReference(Border.BackgroundProperty, "GlassPresentationDockBadgeFill");
         _items.Children.Add(_statusBadge);
         _items.Children.Add(_leading);
@@ -221,6 +224,8 @@ public sealed class GlassSelectionDock : Grid, IDisposable
         if (_density == density) return;
         _density = density;
         bool icons = density == CommandDensity.Icons;
+        _statusDot.Visibility = icons ? Visibility.Collapsed : Visibility.Visible;
+        _statusBadge.Padding = icons ? new Thickness(4, 0, 4, 0) : new Thickness(10, 0, 11, 0);
         Status.Visibility = icons ? Visibility.Collapsed : Visibility.Visible;
         _compactStatus.Visibility = icons ? Visibility.Visible : Visibility.Collapsed;
         foreach (Button action in _items.Children.OfType<Button>()) SetCommandDensity(action, density);
@@ -233,7 +238,7 @@ public sealed class GlassSelectionDock : Grid, IDisposable
             icons ? "GlassResourceCommandIcon" : "GlassResourceSelectionCommand");
         action.Width = icons ? IconButtonWidth : double.NaN;
         action.Padding = density == CommandDensity.Full ? FullPadding : icons ? new Thickness() : TightPadding;
-        action.Margin = density == CommandDensity.Full ? FullMargin : TightMargin;
+        action.Margin = density == CommandDensity.Full ? FullMargin : icons ? new Thickness() : TightMargin;
     }
 
     private sealed class CommandRow : WrapPanel

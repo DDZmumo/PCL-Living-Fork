@@ -77,6 +77,61 @@ internal static partial class ModFavoriteChecks {
         before = modernEvents;
         Native.Check(classicStore.Reload() && ResourceFavorites.IsFavorite(project) && modernEvents > before,
             "Reloading favorites from classic did not publish the new snapshot to modern.");
+        var ids = FavoriteShare.Parse("""["AcrossShells","123456","abcXYZ","abcXYZ","ABCxyz"]""");
+        Native.Check(ids.Length == 4 && ids[1].Platform == ResourcePlatforms.CurseForge &&
+            FavoriteShare.Parse(FavoriteShare.Encode(ids)).SequenceEqual(ids), "CE code did not preserve distinct IDs.");
+        foreach (string invalid in new[] { "[]", "[123]", "[null]", "[\"a/b\"]", "{}", "[\"1\"] []" }) {
+            try { FavoriteShare.Parse(invalid); throw new Exception("Accepted invalid share code."); }
+            catch (Exception ex) when (ex is InvalidDataException or System.Text.Json.JsonException) { }
+        }
+        try {
+            FavoriteShare.Encode([new ResourceFavoriteIdentity(ResourcePlatforms.Modrinth, "123")]);
+            throw new Exception("Ambiguous numeric ID was exported to the wrong provider.");
+        } catch (InvalidDataException) { }
+        var fetches = new List<string>();
+        var resolved = FavoriteShare.Resolve(ids, scope.Store.Snapshot, (missing, platform) => {
+            fetches.AddRange(missing);
+            return missing.Where(key => key != "ABCxyz").Select(key => Project(key, platform: platform)).Append(Project("Unexpected"));
+        });
+        Native.Check(resolved.Select(e => e.Identity).SequenceEqual(ids.Take(3)) && fetches.Count == 3 &&
+            !fetches.Contains("AcrossShells"), "Unexpected project, wrong case, or redundant lookup in CE import.");
+        classicStore.ImportGroup("Tools", resolved.Take(2));
+        classicStore.ImportGroup("", resolved);
+        Native.Check(scope.Store.InGroup("Tools", ids[0]) && !scope.Store.InGroup("Tools", ids[2]) &&
+            scope.Store.InGroup("", ids[2]), "Named and default folders did not span both shells.");
+        var previousResources = Application.Current.Resources;
+        try {
+            Application.Current.Resources = new classic::PCL.ClassicApplicationResources();
+            var view = new classic::PCL.PageFavorites();
+            var list = (FrameworkElement)Native.Get(view, "Content")!;
+            var picker = (ComboBox)Native.Get(list, "favoriteFolderPicker")!;
+            int Count() => ((IReadOnlyList<ResourceFavorite>)Native.Get(list, "FavoriteEntries")!).Count;
+            Native.Check(picker.Items.Count == 3 && Count() == 3, "Missing classic favorite folders.");
+            picker.SelectedIndex = 2;
+            Native.Check(Count() == 2, "Classic named folder leaked ungrouped entries.");
+            picker.SelectedIndex = 1;
+            Native.Check(Count() == 1, "Classic default folder lost ungrouped entries.");
+        } finally { Application.Current.Resources = previousResources; }
+        var anchor = new Button();
+        var window = new Window { Content = anchor, ShowInTaskbar = false, ShowActivated = false,
+            Top = -28000, Left = -28000, Width = 230, Height = 90 };
+        try {
+            window.Show();
+            var item = Project("abcXYZ");
+            foreach (bool add in new[] { true, false }) {
+                FavoriteFolders.Click(anchor, item);
+                var popup = GlassChoicePopup.Current(anchor) ?? throw new InvalidOperationException("Heart did not offer folder choices.");
+                var option = GlassFeedbackChecks.Visuals(popup.Child).OfType<UIElement>().Single(element =>
+                    System.Windows.Automation.AutomationProperties.GetName(element) == (add ? "加入「Tools」" : "移出「Tools」"));
+                option.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(option), Environment.TickCount, Key.Enter) {
+                    RoutedEvent = Keyboard.KeyDownEvent
+                });
+                AssertIdle();
+                Native.Check(!popup.IsOpen && classicStore.InGroup("Tools", ids[2]) == add && classicStore.Contains(ids[2]),
+                    "The favorite menu confused group membership with global removal.");
+            }
+        } finally { window.Close(); Drain(); }
+        Console.WriteLine("PASS CE code, offline merge, provider and case fidelity, classic folder selection and heart menu.");
         environment.AssertNoForbiddenIo();
     }
 

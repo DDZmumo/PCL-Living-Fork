@@ -98,7 +98,7 @@ internal sealed class GlassResourceProjectRow : Grid
 
         _heart = new Path { Data = Heart, Width = 17, Height = 17, Stretch = Stretch.Uniform };
         _heart.SetResourceReference(Shape.FillProperty, "GlassPresentationText");
-        _favorite = GlassControls.Icon(_heart, "收藏", 42, 36, () => ResourceFavorites.Toggle(project));
+        _favorite = GlassControls.Icon(_heart, "收藏", 42, 36, () => FavoriteFolders.Click(_favorite!, project));
         _favorite.VerticalAlignment = VerticalAlignment.Center;
         _favorite.Visibility = ResourceFavorites.CanFavorite(project) ? Visibility.Visible : Visibility.Collapsed;
         SetColumn(_favorite, 1);
@@ -120,7 +120,7 @@ internal sealed class GlassResourceProjectRow : Grid
         bool saved = ResourceFavorites.IsFavorite(Project);
         _favorite.IsEnabled = !ResourceFavorites.IsBusy(Project);
         _heart.Data = saved ? FilledHeart : Heart;
-        string action = saved ? "取消收藏" : "收藏";
+        string action = ResourceFavorites.Store.Groups.Count > 0 ? LauncherText.Get("管理收藏夹") : saved ? "取消收藏" : "收藏";
         _favorite.ToolTip = action;
         AutomationProperties.SetName(_favorite, action + " " + Project.TranslatedName);
     }
