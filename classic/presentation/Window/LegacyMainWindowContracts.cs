@@ -28,6 +28,7 @@ public sealed class LegacyMainExtraButton {
 }
 public sealed class LegacyMainDialog {
     public bool IsInputOrSelect;
+    public bool EscapeCancelsLaunch;
     public Func<Visibility> SecondVisibility = null!, ThirdVisibility = null!;
     public Action First = null!, Second = null!, Third = null!;
 }

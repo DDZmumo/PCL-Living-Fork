@@ -8,8 +8,9 @@ using CheckController = PCLCS.ModDependencyCheckViewController<PCL.ModDependency
 
 namespace PCL;
 
-internal sealed class GlassModDependencyCheckView : DockPanel, IGlassDialogContent, IGlassDialogConfirmation
+internal sealed class GlassModDependencyCheckView : DockPanel, IGlassDialogContent, IGlassDialogConfirmation, PCLCS.IDialogCancelHost
 {
+    public System.Action? CompleteDialog { get; set; }
     public double PreferredWidth => CheckController.PreferredWidth;
     private readonly ModDependencyAutoFill.Plan? _plan;
     public bool CanConfirm => _plan == null || _plan.DisableOptions.Count == 0 || _plan.SelectedDisable != null;
@@ -19,6 +20,10 @@ internal sealed class GlassModDependencyCheckView : DockPanel, IGlassDialogConte
     }
 
     internal GlassModDependencyCheckView(string caption, ModDependencyInspector.InspectionReport report, ModDependencyAutoFill.Plan? plan)
+        : this(caption, report, plan, null) { }
+
+    internal GlassModDependencyCheckView(string caption, ModDependencyInspector.InspectionReport report, ModDependencyAutoFill.Plan? plan,
+        System.Action? requestDiagnosis)
     {
         _plan = plan;
         var introduction = new TextBlock { Text = caption, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(3, 0, 3, 9) };
@@ -28,7 +33,8 @@ internal sealed class GlassModDependencyCheckView : DockPanel, IGlassDialogConte
 
         var body = new Grid();
         var styles = GlassPageResources.GetSharedResources();
-        CheckController.Build(body, new StackPanel(), report, plan, new()
+        var groups = new StackPanel();
+        CheckController.Build(body, groups, report, plan, new()
         {
             VersionDisplay = version => version.Display,
             IssueKey = ModDependencyActivation.IssueKey,
@@ -53,6 +59,7 @@ internal sealed class GlassModDependencyCheckView : DockPanel, IGlassDialogConte
             CreateWarningHint = CreateWarning,
             DefaultIcon = () => (ImageSource)new MyBitmap(ModBase.PathImage + "Icons/NoIcon.png")
         });
+        if (requestDiagnosis != null) LaunchDependencyCheck.OfferDiagnosis(groups, this, requestDiagnosis);
         Children.Add(body);
     }
 

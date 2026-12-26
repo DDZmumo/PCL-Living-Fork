@@ -45,6 +45,7 @@ internal static class Program
         ["agent-privacy"] = AgentPrivacyChecks.Run,
         ["agent-settings"] = AgentPrivacyChecks.CheckSettings,
         ["agent-chat-ui"] = AgentChatUiChecks.Run,
+        ["agent-repair"] = LauncherRepairChecks.Run,
         ["workbench-commands"] = WorkbenchCommandChecks.Run,
         ["instance-delete"] = InstanceDeletionChecks.Run,
         ["launcher-update-page"] = LauncherUpdatePageChecks.Run,

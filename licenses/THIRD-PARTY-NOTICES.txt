@@ -1064,6 +1064,14 @@ modern/Main/Application/Agent/LauncherAgentChatHistoryStore.cs
 modern/Main/Application/Agent/LauncherAgentConfigStore.cs
 modern/Main/Application/Agent/LauncherAgentDiagnosticsBridge.cs
 modern/Main/Application/Agent/LauncherAgentRuntimeHost.cs
+PCLCS/Minecraft/DependencyRepairJournal.cs
+PCLLF.Agent.Core/Bridges/ILauncherRepairSession.cs
+PCLLF.Agent.Core/Tools/LauncherRepairTools.cs
+modern/Main/Application/Agent/LauncherAgentRepairBridge.cs
+modern/Main/Application/Agent/LauncherAgentRepairTargetBridge.cs
+modern/Main/Glass/GlassDependencyRepairCard.cs
+tests/PCLLF.Migration.Tests/DependencyRepairJournalTests.cs
+tests/PCLLF.Native.Facade.Tests/LauncherRepairChecks.cs
 modern/Main/Application/Agent/LauncherAgentSettingsBridge.cs
 modern/Main/Application/Agent/LauncherAgentWorkspaceBridge.cs
 modern/Main/Glass/GlassAgentBrandIcons.cs

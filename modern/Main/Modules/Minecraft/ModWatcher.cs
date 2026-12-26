@@ -60,6 +60,7 @@ namespace PCL
                 CrashHint = new Action(() => PCL.ModMain.Hint("检测到 Minecraft 出现错误，错误分析已开始……", PCL.ModMain.HintType.Red)),
                 FeedbackInfo = new Action(() => PCL.ModMain.FeedbackInfo()),
                 CreateCrashAnalyzer = new Func<PCL.ModMinecraft.McInstance, ILegacyCrashAnalyzer>(Instance => new PCL.CrashAnalyzer(Instance)),
+                CreateProcessAnalyzer = (instance, process) => new CrashAnalyzer(instance, process),
                 EnumWindows = NativeEnumWindows,
                 GetClassName = new Func<IntPtr, StringBuilder, int, int>((Handle, Buffer, Count) => GetClassName(Handle, Buffer, Count)),
                 GetWindowText = new Func<IntPtr, StringBuilder, int, int>((Handle, Buffer, Count) => GetWindowText(Handle, Buffer, Count)),

@@ -144,7 +144,7 @@ internal sealed class GlassHomePage : ContentControl, IDisposable
             MotionTokens.Toggle);
 
         // Top-right minimal frosted pill for AI actions
-        _undoSettingsButton = GlassControls.Circle(UndoGlyph, "撤销 LivingAgent 上次修改的设置");
+        _undoSettingsButton = GlassControls.Circle(UndoGlyph, LauncherText.Get("撤销 LivingAgent 上次修改的设置"));
         _undoSettingsButton.Visibility = Visibility.Collapsed;
         _undoSettingsButton.Margin = new Thickness(0, 0, 2, 0);
         _undoSettingsButton.Click += async (_, _) =>
@@ -225,7 +225,7 @@ internal sealed class GlassHomePage : ContentControl, IDisposable
     }
 
     // The classic and modern home pages share this view. Keep the user's preference across temporary unlocks.
-    private static bool AgentAvailable => !PCLCS.PackGuard.ModeEnabled() && LauncherAgentConfigStore.Current.Enabled;
+    internal static bool AgentAvailable => !PCLCS.PackGuard.ModeEnabled() && LauncherAgentConfigStore.Current.Enabled;
 
     internal void RefreshAgentAvailability()
     {
@@ -299,12 +299,12 @@ internal sealed class GlassHomePage : ContentControl, IDisposable
         }
     }
 
-    internal void OpenCrashDiagnosis(string crashReportText)
+    internal void OpenCrashDiagnosis(string crashReportText, PCLLF.Agent.Core.Bridges.ILauncherRepairSession? repair = null)
     {
         if (_disposed || !AgentAvailable) return;
         RefreshAgentAvailability();
         SetActiveMode(showAi: true);
-        _agentChatView?.StartCrashDiagnosis(crashReportText);
+        _agentChatView?.StartCrashDiagnosis(crashReportText, repair);
     }
 
     private void AlignModeSwitcher()
@@ -358,8 +358,8 @@ internal sealed class GlassHomePage : ContentControl, IDisposable
         _undoSettingsButton.IsEnabled = !_agentChatView.IsBusy;
         _undoSettingsButton.Visibility = undoCount > 0 ? Visibility.Visible : Visibility.Collapsed;
         _undoSettingsButton.ToolTip = undoCount > 0
-            ? $"撤销 LivingAgent 上次修改的设置（共 {undoCount} 批）"
-            : "撤销 LivingAgent 上次修改的设置";
+            ? LauncherText.Format("撤销 LivingAgent 上次修改的设置（共 {0} 批）", undoCount)
+            : LauncherText.Get("撤销 LivingAgent 上次修改的设置");
 
         if (_agentChatView.IsHistoryDrawerOpen)
         {

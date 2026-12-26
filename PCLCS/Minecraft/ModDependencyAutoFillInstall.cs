@@ -53,7 +53,18 @@ public sealed partial class ModDependencyAutoFillEngine<TContext, TMod, TDepende
         }
         return -1;
     }
-    private int InstallAttempt(TPlan plan, CancellationToken token, Action<List<TNetFile>, CancellationToken>? download) {
+    // The repair card approves exact filenames and hashes. It must never try an alternate
+    // file behind the user's back, skip a duplicate or update a pack manifest on its own.
+    public int InstallReviewed(TPlan plan, Action<IReadOnlyList<string>> commit, CancellationToken token,
+        Action<List<TNetFile>, CancellationToken>? download = null) {
+        ArgumentNullException.ThrowIfNull(commit);
+        if (plan.DisableOptions.Count != 0 || plan.Restores.Count != 0 || plan.Items.Any(i => i.Replacement != null))
+            throw new InvalidOperationException("This action requires the pack repair workflow.");
+        return InstallAttempt(plan, token, download, commit);
+    }
+
+    private int InstallAttempt(TPlan plan, CancellationToken token, Action<List<TNetFile>, CancellationToken>? download,
+        Action<IReadOnlyList<string>>? reviewed = null) {
         token.ThrowIfCancellationRequested();
         if (plan.Items.Count == 0 && plan.Enables.Count == 0 && plan.Restores.Count == 0 && plan.DisableOptions.Count == 0) return 0;
         TReport before = plan.Report.PackOrigin?.IsPack == true
@@ -181,6 +192,13 @@ public sealed partial class ModDependencyAutoFillEngine<TContext, TMod, TDepende
             foreach (TActivation entry in plan.Enables) {
                 host.EnsureWithin(plan.Root, entry.Source); host.EnsureWithin(plan.Root, entry.Destination);
                 if (File.Exists(entry.Destination) || Directory.Exists(entry.Destination) || !SameText(host.FileHash(entry.Source, false), entry.Sha1)) throw new IOException("已禁用的前置或目标文件已变化，未自动启用。");
+            }
+            if (reviewed != null) {
+                if (chosen.Count != plan.Items.Count)
+                    throw new IOException(LauncherText.Get("候选文件与确认的方案不一致，请重新检查。"));
+                token.ThrowIfCancellationRequested();
+                reviewed(chosen.Select(i => StagedFile(plan, stage, i)).ToArray());
+                return checked(chosen.Count + plan.Enables.Count);
             }
             if (current.PackOrigin?.IsPack == true) return CommitPackPlan(plan, stage, chosen, current.PackOrigin, token);
             foreach (TActivation entry in plan.Enables) {

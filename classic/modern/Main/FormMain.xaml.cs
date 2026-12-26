@@ -723,6 +723,7 @@ namespace PCL
             if (Row is MyMsgText text)
                 return new LegacyMainDialog
                 {
+                    EscapeCancelsLaunch = text.PanCaption.Content is ModDependencyCheckView,
                     First = () => text.Btn1_Click(), Second = () => text.Btn2_Click(), Third = () => text.Btn3_Click(),
                     SecondVisibility = () => text.Btn2.Visibility, ThirdVisibility = () => text.Btn3.Visibility
                 };

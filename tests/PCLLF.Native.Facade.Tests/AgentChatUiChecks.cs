@@ -9,6 +9,7 @@ using System.Windows.Media.Imaging;
 using PCL;
 using PCLLF.Wpf.Motion;
 using Microsoft.Extensions.AI;
+using PCLLF.Agent.Core.Bridges;
 using PCLLF.Agent.Core.Security;
 
 namespace PCLLF.Native.Facade.Tests;
@@ -31,6 +32,7 @@ internal static class AgentChatUiChecks
                 CachedModels = ["deepseek-flash", "deepseek-chat", "deepseek-reasoner"] });
             CheckActions(environment);
             CheckCrashButton(field);
+            CheckPreflightReview(field);
             CheckLiveText();
             Check(environment, false, 790, 524);
             Check(environment, true, 475, 394);
@@ -40,6 +42,48 @@ internal static class AgentChatUiChecks
             field.SetValue(null, prior);
         }
         environment.AssertNoForbiddenIo();
+    }
+
+    private sealed class PreflightBody : StackPanel, IGlassDialogContent, PCLCS.IDialogCancelHost
+    {
+        public double PreferredWidth => 540;
+        public Action? CompleteDialog { get; set; }
+    }
+
+    private static void CheckPreflightReview(System.Reflection.FieldInfo field)
+    {
+        var findings = new ModDependencyInspector.InspectionReport();
+        findings.Issues.Add(new ModDependencyInspector.InspectionIssue {
+            IsError = true, Kind = ModDependencyInspector.IssueKind.MissingRequired,
+            Message = @"secret C:\Users\server-private\mods", Owner = new() { Id = "private-name", RootPath = "private-path" }
+        });
+        var summary = LaunchDependencyCheck.DiagnosisSummary(findings);
+        Native.Check(summary.Contains('1') && !summary.Contains("private") && !summary.Contains("secret"),
+            "The preflight summary exposed unreviewed file metadata.");
+        int opens = 0;
+        var report = new PCLCS.LegacyLaunchDependencyReport { OpenDiagnosis = () => opens++ };
+        foreach (int regularChoice in new[] { 1, 2, 3 })
+            Native.Check(LaunchDependencyCheck.Confirm(report, _ => regularChoice) == regularChoice && opens == 0,
+                "Ordinary launch choices triggered Agent.");
+        int choice = LaunchDependencyCheck.Confirm(report, ask => {
+            var body = new PreflightBody();
+            LaunchDependencyCheck.OfferDiagnosis(body, body, ask!);
+            var request = new ModMain.MyMsgBoxConverter { Title = "启动前模组检查", Text = "",
+                ContentFactory = () => body, Button1 = "修复", Button2 = "取消启动", Button3 = "仍然启动" };
+            using var dialog = new GlassMessageDialog(request, () => { }, _ => { });
+            var action = body.Children.OfType<Button>().Single();
+            action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Native.Check(request.IsExited && request.Result is 2 && opens == 0 && !action.IsEnabled,
+                "Preflight diagnosis did not dismiss through the cancellation path.");
+            return (int)request.Result!;
+        });
+        Native.Check(choice == 2 && opens == 1, "The preflight handoff did not cancel exactly once.");
+        var cfg = LauncherAgentConfigStore.Current;
+        try {
+            field.SetValue(null, cfg with { Enabled = false });
+            Native.Check(LaunchDependencyCheck.Confirm(report, ask => ask == null ? 1 : 0) == 1 && opens == 1,
+                "Disabled Agent still offered a preflight review.");
+        } finally { field.SetValue(null, cfg); }
     }
 
     private static void CheckCrashButton(System.Reflection.FieldInfo field)
@@ -710,8 +754,128 @@ internal static class AgentChatUiChecks
             var composer = (SpringMotion)Native.Get(view, "_composerStateSpring")!;
             VisualAssetChecks.Pump(() => !composer.IsRunning && suggestions.IsVisible, "return composer to center");
             MotionPreferences.Suppressed = true;
+            CheckRepair(view, Capture);
             home.SetActiveMode(false);
             Native.Check(!view.IsVisible && !view.IsHistoryDrawerOpen, "Hidden chat retained its overlay.");
         } finally { window.Content = null; window.Close(); }
+    }
+
+    private sealed class RepairFixture : ILauncherRepairSession, IDisposable
+    {
+        public RepairSnapshot Snapshot { get; private set; } = new("Forge 1.20.1", "缺少前置 Core", RepairStage.Ready, "检查已禁用的模组。");
+        public event Action? Changed;
+        public int Subscriptions => Changed?.GetInvocationList().Length ?? 0;
+        public int Applies, Undos, Starts;
+        public int Disposals;
+        public void Dispose() => Disposals++;
+        public readonly TaskCompletionSource Applied = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public void Emit(RepairSnapshot snapshot) { Snapshot = snapshot; Changed?.Invoke(); }
+        public Task PreviewAsync(CancellationToken token) => Task.Run(() => Emit(Snapshot with {
+            Stage = RepairStage.Preview, Message = "启用已安装的前置，无需重新下载。", PlanId = "P-7", Changes = ["启用 Core-1.20.1.jar"]
+        }), token);
+        public async Task ApplyAsync(string id, CancellationToken token)
+        {
+            if (id != "P-8") throw new InvalidOperationException("Mismatched repair ID.");
+            Applies++;
+            await Applied.Task;
+            Emit(Snapshot with { Stage = RepairStage.Verified, Message = "依赖复查已通过，可选择重新启动游戏。", CanUndo = true, CanRetry = true });
+        }
+        public Task UndoAsync(string id, CancellationToken token) {
+            Undos++;
+            Emit(Snapshot with { Stage = RepairStage.Undone, CanUndo = false, CanRetry = false });
+            return Task.CompletedTask;
+        }
+        public Task RelaunchAsync(string id, CancellationToken token) {
+            Starts++;
+            Emit(Snapshot with { Stage = RepairStage.ProcessStarted, Message = "游戏进程已启动。进入游戏后请手动确认。", CanRetry = false });
+            return Task.CompletedTask;
+        }
+        public void ConfirmInGame(string id) => Emit(Snapshot with { Stage = RepairStage.InGame });
+    }
+
+    private static void CheckRepair(GlassAgentChatView view, Action<string> capture)
+    {
+        static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var fixture = new RepairFixture();
+        var composer = (TextBox)Native.Get(view, "_inputBox")!;
+        var previous = (AgentChatThreadRecord)Native.Get(view, "_activeThread")!;
+        var local = (Button)Native.Get(view, "_localRepairBtn")!;
+        var host = (Border)Native.Get(view, "_repairHost")!;
+        composer.Text = "preserve my draft";
+        Native.Set(view, "_isBusy", true);
+        view.StartCrashDiagnosis("sensitive synthetic report", fixture);
+        Native.Check(view.CurrentRepair is null && !local.IsEnabled && !((Button)Native.Get(view, "_diagnosticConfirmBtn")!).IsEnabled,
+            "A new incident could be queued in an unrelated, busy conversation.");
+        Native.Call(view.GetType(), "SetBusyUi", view, false);
+        capture("repair-review");
+        var accidental = (Task)Native.Call(view.GetType(), "SubmitInputAsync", view)!;
+        Native.Check(accidental.IsCompletedSuccessfully && !view.IsBusy && Native.Get(view, "_runtime") == null,
+            "Ordinary composer submission bypassed the explicit incident review action.");
+        Native.Check(local.IsVisible && local.IsEnabled && composer.Text.Contains(fixture.Snapshot.InstanceName),
+            "The local entry or incident owner is missing from the review.");
+        Click(local);
+        var conversation = (AgentChatThreadRecord)Native.Get(view, "_activeThread")!;
+        VisualAssetChecks.Pump(() => fixture.Subscriptions == 1, "attach local repair card");
+        Native.Check(view.CurrentRepair == fixture && !view.IsBusy && conversation.Messages.Count == 0 && composer.Text.Length == 0 &&
+            previous != conversation && Native.Get(view, "_runtime") == null, "Local repair exposed the original report or started a model turn.");
+        view.StartNewThread();
+        Native.Check(view.CurrentRepair == null && fixture.Subscriptions == 0 && fixture.Disposals == 0, "Switching threads leaked or destroyed a repair.");
+        Native.Call(view.GetType(), "SelectThread", view, previous);
+        Native.Check(composer.Text == "preserve my draft" && view.CurrentRepair == null, "The previous draft was lost.");
+        Native.Call(view.GetType(), "SelectThread", view, conversation);
+        VisualAssetChecks.Pump(() => fixture.Subscriptions == 1, "return to repair");
+        var resources = (GlassPageResources)Native.Get(view, "_resources")!;
+        bool accept = false, replacePlan = false;
+        // Exercise the production record with a local approval stub, without opening a real dialog.
+        var card = new GlassDependencyRepairCard(fixture, resources, () => view.CurrentRepair == fixture, (_, _, _) => {
+            if (replacePlan) fixture.Emit(fixture.Snapshot with { PlanId = "P-8" });
+            return accept;
+        });
+        // Match SyncRepairCard when replacing the just-mounted view in the same dispatcher turn:
+        // WPF may coalesce its Loaded/Unloaded events before the renderer presents a frame.
+        ((GlassDependencyRepairCard)host.Child).Detach();
+        host.Child = card;
+        capture("repair-ready");
+        Native.Check(fixture.Subscriptions == 1, "The repair preview has more than one active event listener.");
+        var details = (StackPanel)Native.Get(card, "_details")!;
+        Button? Find(string name) => details.Children.OfType<WrapPanel>().SelectMany(panel => panel.Children.OfType<Button>()).SingleOrDefault(b => b.Name == name);
+        Click(Find("PreviewRepair")!);
+        VisualAssetChecks.Pump(() => Find("ApplyRepair") is { IsEnabled: true }, "background repair preview");
+        capture("repair-plan");
+        Click(Find("ApplyRepair")!);
+        Native.Check(fixture.Applies == 0, "Declined repair executed.");
+        replacePlan = accept = true;
+        Click(Find("ApplyRepair")!);
+        Native.Check(fixture.Applies == 0, "The plan changed during confirmation but still ran.");
+        replacePlan = false;
+        var apply = Find("ApplyRepair")!;
+        Click(apply);
+        Click(apply);
+        Native.Check(fixture.Applies == 1, "Double-clicked repair ran twice or never started.");
+        fixture.Applied.SetResult();
+        VisualAssetChecks.Pump(() => Find("RetryGame") is { IsEnabled: true }, "offer optional relaunch");
+        int Completed() => details.Children.OfType<WrapPanel>().Single(p => p.Name == "RepairMilestones")
+            .Children.OfType<Border>().Count(chip => ((TextBlock)chip.Child).Text.StartsWith('✓'));
+        Native.Check(fixture.Starts == 0 && Find("ConfirmInGame") == null && Completed() == 1, "Dependency verification implied a launch.");
+        Click(Find("RetryGame")!);
+        Native.Check(fixture.Starts == 1 && fixture.Snapshot.Stage == RepairStage.ProcessStarted && Completed() == 2,
+            "Relaunch did not stop at process creation.");
+        capture("repair-process");
+        Click(Find("ConfirmInGame")!);
+        Native.Check(fixture.Snapshot.Stage == RepairStage.InGame && Completed() == 3, "Entry confirmation failed.");
+        accept = false;
+        Click(Find("UndoRepair")!);
+        Native.Check(fixture.Undos == 0, "Declined undo executed.");
+        accept = true;
+        Click(Find("UndoRepair")!);
+        Native.Check(fixture.Undos == 1 && Find("UndoRepair") == null, "Undo was repeatable.");
+        view.StartNewThread();
+        VisualAssetChecks.Pump(() => fixture.Subscriptions == 0 && view.CurrentRepair is null, "detach repair record");
+        var canceled = new RepairFixture();
+        view.StartCrashDiagnosis("canceled preview", canceled);
+        Click((Button)Native.Get(view, "_diagnosticCancelBtn")!);
+        Native.Check(canceled.Disposals == 1 && fixture.Disposals == 0, "Canceling a preview released the wrong session.");
+        view.ClearAllHistoryAsync().GetAwaiter().GetResult();
+        Native.Check(fixture.Disposals == 1 && view.CurrentRepair == null, "History deletion kept a live repair.");
     }
 }

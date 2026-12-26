@@ -14,8 +14,9 @@ using CheckHost = PCLCS.ModDependencyCheckViewHost<PCL.ResourceVersion, PCL.ModD
 namespace PCL
 {
 
-    internal sealed class ModDependencyCheckView : Grid, IClassicDialogBody
+    internal sealed class ModDependencyCheckView : Grid, IClassicDialogBody, PCLCS.IDialogCancelHost
     {
+        public Action CompleteDialog { get; set; }
 
         internal double PreferredWidth { get; private set; } = CheckController.PreferredWidth;
         double IClassicDialogBody.PreferredWidth => PreferredWidth;
@@ -29,9 +30,13 @@ namespace PCL
         internal readonly MyCard Details;
 
         internal ModDependencyCheckView(Inspector.InspectionReport Report, ModDependencyAutoFill.Plan Plan = null)
+            : this(Report, Plan, null) { }
+
+        internal ModDependencyCheckView(Inspector.InspectionReport Report, ModDependencyAutoFill.Plan Plan, Action requestDiagnosis)
         {
             _plan = Plan;
             Details = CheckController.Build(this, Groups, Report, Plan, CreateHost());
+            if (requestDiagnosis != null) LaunchDependencyCheck.OfferDiagnosis(Groups, this, requestDiagnosis);
         }
 
         // 仅原 LF 自定义控件、实际旧 DTO 及资源平台原语，不保留第二份分组／确认逻辑。

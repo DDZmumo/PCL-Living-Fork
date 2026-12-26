@@ -419,7 +419,9 @@ public sealed class LegacyWatcher<TWatcher, TInstance, TLoader, TState>
         State = host.Crashed; WatcherLog("Minecraft 已崩溃，将在 2 秒后开始崩溃分析", LogLevel.Error); host.CrashHint(); host.FeedbackInfo();
         host.RunInNewThread(() => {
             try {
-                Thread.Sleep(2000); WatcherLog("崩溃分析开始"); ILegacyCrashAnalyzer analyzer = host.CreateCrashAnalyzer(owner.CoreInstance);
+                Thread.Sleep(2000); WatcherLog("崩溃分析开始");
+                ILegacyCrashAnalyzer analyzer = host.CreateProcessAnalyzer?.Invoke(owner.CoreInstance, entryProcess)
+                    ?? host.CreateCrashAnalyzer(owner.CoreInstance);
                 analyzer.Collect(host.IndiePath(owner.CoreInstance), owner.CoreLatestLog.ToList()); analyzer.Prepare(); analyzer.Analyze();
                 string launcherFolder = host.BasePath();
                 analyzer.Output(false, new List<string> { host.InstancePath(owner.CoreInstance) + host.InstanceName(owner.CoreInstance) + ".json",

@@ -477,7 +477,10 @@ namespace PCL
                 StoreCanceledHint = new Action<global::System.String>(Value => global::PCL.ModLaunch.CanceledHint = Value),
                 Encoding = new Func<global::System.Text.Encoding>(() => global::PCL.ModLaunch.McLaunchEncoding),
                 StoreEncoding = new Action<global::System.Text.Encoding>(Value => global::PCL.ModLaunch.McLaunchEncoding = Value),
-                StoreProcess = new Action<global::System.Diagnostics.Process>(Value => global::PCL.ModLaunch.McLaunchProcess = Value),
+                StoreProcess = process => {
+                    McLaunchProcess = process;
+                    LauncherRepairService.ProcessStarted(CurrentLaunchOptions, process);
+                },
                 StoreWatcher = new Action<global::PCL.ModWatcher.Watcher>(Value => global::PCL.ModLaunch.McLaunchWatcher = Value),
                 ReadString = new Func<global::System.String, global::PCL.ModMinecraft.McInstance, global::System.String>((Key, Instance) => global::PCL.Settings.Get<string>(Key, Instance: Instance)),
                 ReadInteger = (key, instance) => key switch
@@ -840,7 +843,7 @@ namespace PCL
                         ComparePlatformDependencies = true, MaxSearchFiles = 0, MaxFiles = 512
                     });
                 Token.ThrowIfCancellationRequested();
-                return DependencyReport(ModsFolder, report, Token);
+                return LaunchDependencyCheck.ForInstance(Instance, DependencyReport(ModsFolder, report, Token));
             } };
         }
         private static global::PCLCS.LegacyLaunchDependencyReport DependencyReport(global::System.String Folder, global::PCL.ModDependencyInspector.InspectionReport Report, CancellationToken token)
@@ -923,8 +926,8 @@ namespace PCL
             string caption = AfterRepair ? "前置已处理，仍有模组问题需要核对。" : "请检查以下模组问题。";
             string action = AfterRepair ? "返回 Mod 管理" : plan.ActionText;
             const string title = "启动前模组检查";
-            return ModMain.MyMsgBoxConfirmContent(caption, title, action, () => new GlassModDependencyCheckView(caption, report, plan),
-                "取消启动", "仍然启动", WarningButton: 3);
+            return LaunchDependencyCheck.Confirm(Report, review => ModMain.MyMsgBoxConfirmContent(caption, title, action,
+                () => new GlassModDependencyCheckView(caption, report, plan, review), "取消启动", "仍然启动", WarningButton: 3));
         }
         private static void OpenDependencyMods(global::PCL.ModMinecraft.McInstance Instance)
         {

@@ -29,7 +29,7 @@ public partial class MyMsgText : Grid {
     private void AddAgentDiagnosis()
     {
         var button = new MyButton { Text = LauncherText.Get("Agent 审查"), Margin = new Thickness(12, 0, 0, 0),
-            ToolTip = "让 LivingAgent 结合最新日志和 Mod 环境排查这次崩溃" };
+            ToolTip = LauncherText.Get("让 LivingAgent 结合最新日志和 Mod 环境排查这次崩溃") };
         PanBtn.Margin = new Thickness(8, 0, 8, 0);
         PanBtn.Children.Add(button);
         void Refresh() => button.Visibility = PCLLF.Classic.ClassicFrontend.AgentEnabled?.Invoke() == true
@@ -41,9 +41,10 @@ public partial class MyMsgText : Grid {
             if (MyConverter.IsExited || PCLLF.Classic.ClassicFrontend.AgentEnabled?.Invoke() != true) return;
             var owner = ModMain.FrmMain;
             string detail = MyConverter.Text ?? "";
+            var repair = LauncherRepairService.ForReport(detail);
             Btn1_Click();
             owner.PageChange(FormMain.PageType.Launch);
-            owner.AgentSession?.OpenCrashDiagnosis(detail);
+            owner.AgentSession?.OpenCrashDiagnosis(detail, repair);
         };
     }
 
