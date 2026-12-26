@@ -60,7 +60,7 @@ public sealed class MainMessageRuntime<TMessage, TKind, TValidation>
         converter.Text = caption; converter.IsWarn = isWarn; converter.Title = title;
         converter.HighLight = highLight; converter.ForceWait = true;
         converter.Button1Action = button1Action; converter.Button2Action = button2Action; converter.Button3Action = button3Action;
-        if (button2.Length > 0 || forceWait) {
+        if (button2.Length > 0 || button3.Length > 0 || forceWait) {
             // Preserve LF's exact precedence and background-thread fallback boundary.
             if (host.Window() is null || host.Panel() is null && host.IsUiThread()) {
                 if (button2.Length > 0) {
@@ -72,6 +72,12 @@ public sealed class MainMessageRuntime<TMessage, TKind, TValidation>
                         case MsgBoxResult.No: converter.Result = 2; break;
                         case MsgBoxResult.Cancel: converter.Result = 3; break;
                     }
+                } else if (button3.Length > 0) {
+                    // With no middle action, offer the third action explicitly and default to dismissal.
+                    MsgBoxResult result = Interaction.MsgBox(caption + Environment.NewLine + Environment.NewLine + converter.Button3 + "?",
+                        MsgBoxStyle.YesNo | MsgBoxStyle.DefaultButton2 | (isWarn ? MsgBoxStyle.Critical : MsgBoxStyle.Question),
+                        LauncherText.DialogLabel(title));
+                    converter.Result = result == MsgBoxResult.Yes ? 3 : 1;
                 } else {
                     Interaction.MsgBox(caption, MsgBoxStyle.OkOnly + (isWarn ? (int)MsgBoxStyle.Critical : (int)MsgBoxStyle.Question), LauncherText.DialogLabel(title));
                     converter.Result = 1;
