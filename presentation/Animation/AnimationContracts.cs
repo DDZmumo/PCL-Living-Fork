@@ -41,7 +41,7 @@ public sealed class AnimationHost {
     public Func<long> Clock = null!, ReadLastTick = null!;
     public Action<long> WriteLastTick = null!;
     public Func<bool> ReadRunning = null!, DebugMode = null!;
-    public Func<bool>? IsBackgroundSleeping;
+    public Func<bool>? IsBackgroundSleeping, ReduceMotion;
     public Action<bool> WriteRunning = null!;
     public Func<int> ReadFps = null!, AnimationSetting = null!, DownloadRemaining = null!, NewUuid = null!;
     public Action<int> WriteFps = null!, Sleep = null!;

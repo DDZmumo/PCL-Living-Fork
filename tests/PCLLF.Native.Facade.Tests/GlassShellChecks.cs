@@ -71,11 +71,19 @@ internal static class GlassShellChecks
             settings.Open();
             window.Show();
             Flush(window);
+            var picker = Descendants(settings).OfType<PCL.VisualProfilePicker>().Single();
+            // Keep the three choices and the basic settings under them inside the real
+            // viewport, even when the shell chooser above has expanded to two lines.
+            settings.Scroll.ScrollToVerticalOffset(Math.Max(0, Bounds(picker, settings.Scroll).Top - 54));
+            Flush(window);
             var probes = new (string Name, FrameworkElement Element, double Minimum)[] {
                 ("page heading", Part<TextBlock>(view, "PageTitleText"), 4.5),
                 ("setting label", Descendants(settings).OfType<TextBlock>().First(text => text.IsVisible && text.Text == "外观主题"), 4.5),
                 ("setting caption", Descendants(settings).OfType<TextBlock>().First(text => text.IsVisible && text.Text == "启动器使用浅色或深色界面。"), 4.5),
                 ("selected sidebar label", Descendants(Part<FrameworkElement>(view, "SideRail")).OfType<TextBlock>().First(text => text.Text == "个性化"), 4.5),
+                ("profile option", Descendants(picker).OfType<TextBlock>().First(t => t.Text == "极致视觉"), 4.5),
+                ("selected profile", Descendants(picker).OfType<TextBlock>().First(t => t.Text == "均衡模式"), 4.5),
+                ("profile caption", (TextBlock)picker.Children[1], 4.5),
                 ("rail logo", Part<FrameworkElement>(view, "AppLogoImage"), 3),
                 ("rail icon", Descendants(Part<Button>(view, "NavSettings")).OfType<System.Windows.Shapes.Path>().First(), 3),
                 ("window control", Part<FrameworkElement>(view, "ThemeToggleGlyph"), 3)
@@ -121,7 +129,10 @@ internal static class GlassShellChecks
                             probes[index].Element.SetCurrentValue(UIElement.OpacityProperty, originalOpacity[index]);
                         double smallestTextContrast = double.PositiveInfinity;
                         foreach (var (name, element, minimum) in probes) {
-                            double contrast = Contrast(image, backdrop, Bounds(element, viewport));
+                            var bounds = Bounds(element, viewport);
+                            Native.Check(bounds.Top >= 0 && bounds.Bottom <= viewport.ActualHeight && bounds.Width > 0 && bounds.Height > 0,
+                                $"{name} is outside the contrast fixture: {bounds}.");
+                            double contrast = Contrast(image, backdrop, bounds);
                             Native.Check(contrast >= minimum,
                                 $"{material} at {opacity:P0}, dark ink={useDarkText}, {name}: {contrast:0.00}:1.");
                             if (minimum == 4.5) smallestTextContrast = Math.Min(smallestTextContrast, contrast);

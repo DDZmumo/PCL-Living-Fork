@@ -130,8 +130,9 @@ public sealed partial class VideoWallpaperPlayback : IDisposable {
 
     // Pace before the full-resolution copy, frost pass and WPF upload, using the source clock.
     // Background sleep / performance mode remain stronger policies and stop playback altogether.
-    public void SetWindowActivity(bool focused, bool playing, bool softwareRendering) =>
-        _windowRate = !focused ? 12 : playing ? 15 : softwareRendering ? 20 : 30;
+    public void SetWindowActivity(bool focused, bool playing, bool softwareRendering,
+        PCLCS.VisualProfile profile = PCLCS.VisualProfiles.Default) =>
+        _windowRate = PCLCS.VisualProfiles.VideoRate(profile, focused, playing, softwareRendering);
 
     // Compare source timestamps so 24/25/30 fps clips keep all their frames. Allow for rounded media timestamps.
     internal static bool ShouldPrepareFrame(bool navigating, long offset, long? previous) =>
@@ -307,9 +308,14 @@ public sealed partial class VideoWallpaperPlayback : IDisposable {
                 previousOffset = offset;
                 // Keep the media clock moving on dropped frames without copying their pixels.
                 int rate = _limit;
-                if (rate == 0) rate = _windowRate;
+                bool navigating = _navigationActive;
+                if (rate == 0) {
+                    rate = _windowRate;
+                    // Protect the foreground transition even when the wallpaper normally runs at 60 fps.
+                    if (navigating && rate > 30) rate = 30;
+                }
                 if (!(rate > 0 ? InNewTimeSlot(rate, offset, lastPreparedOffset)
-                               : ShouldPrepareFrame(_navigationActive, offset, lastPreparedOffset))) {
+                               : ShouldPrepareFrame(navigating, offset, lastPreparedOffset))) {
                     if (_timings != null) _timings.Skipped++;
                     return false;
                 }

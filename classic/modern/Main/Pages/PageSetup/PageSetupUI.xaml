@@ -6,6 +6,9 @@
     PanScroll="PanBack">
     <local:MyScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" x:Name="PanBack">
         <StackPanel x:Name="PanMain" Margin="25,10">
+            <local:MyCard Margin="0,15,0,0" Title="{lang:Tr '视觉效果'}">
+                <local:VisualProfilePicker local:SettingService.Key="UiVisualProfile" Margin="25,41,25,16" />
+            </local:MyCard>
             <local:MyCard Margin="0,15" Title="{lang:Tr '基础'}" x:Name="CardLauncher">
                 <Grid Margin="25,40,25,17">
                     <StackPanel>
@@ -146,13 +149,14 @@
                         <local:MyCheckBox Text="{lang:Tr '游戏启动后自动开始播放，游戏退出后自动暂停播放'}" Margin="0,0,0,5" Height="22" x:Name="CheckMusicStart" local:SettingService.Key="UiMusicStart" />
                         <local:MyCheckBox Text="{lang:Tr '游戏启动后自动暂停播放，游戏退出后自动开始播放'}" Margin="0,0,0,5" Height="22" x:Name="CheckMusicStop" local:SettingService.Key="UiMusicStop" />
                     </StackPanel>
-                    <StackPanel Visibility="Collapsed">
-                        <local:MyCheckBox x:Name="CheckMusicVisualizer" Text="{lang:Tr '音频可视化'}" local:SettingService.Key="UiMusicVisualizerEnabled" />
-                        <local:MyComboBox x:Name="ComboMusicVisualizerStyle" local:SettingService.Key="UiMusicVisualizerStyle">
+                    <DockPanel x:Name="PanVisualizerControls" Margin="-1,0,0,9" LastChildFill="False">
+                        <local:MyCheckBox x:Name="CheckMusicVisualizer" Text="{lang:Tr '音频可视化'}" VerticalAlignment="Center" Height="22" local:SettingService.Key="UiMusicVisualizerEnabled" />
+                        <local:MyComboBox x:Name="ComboMusicVisualizerStyle" DockPanel.Dock="Right" Width="150" Height="28" ToolTip="{lang:Tr '可视化样式'}" local:SettingService.Key="UiMusicVisualizerStyle">
                             <local:MyComboBoxItem Content="{lang:Tr '柱状'}" local:SettingService.Value="0" />
                             <local:MyComboBoxItem Content="{lang:Tr '线式'}" local:SettingService.Value="1" />
                         </local:MyComboBox>
-                    </StackPanel>
+                    </DockPanel>
+                    <TextBlock x:Name="LabVisualizerUnavailable" Margin="0,-3,0,9" Foreground="{DynamicResource ColorBrushGray2}" Visibility="Collapsed" TextWrapping="Wrap" Text="{lang:Tr '性能模式已开启，音频可视化不可用。'}" />
                     <Grid Height="35">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" SharedSizeGroup="Button" />

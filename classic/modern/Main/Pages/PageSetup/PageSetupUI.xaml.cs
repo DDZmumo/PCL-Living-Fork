@@ -58,11 +58,19 @@ namespace PCL
                 ((MyComboBoxItem)ComboBackgroundMode.Items[0]).Content = LauncherText.Get("自定义壁纸");
                 ((MyComboBoxItem)ComboBackgroundMode.Items[1]).Content = LauncherText.Get("默认背景");
             }
+            Loaded += (_, _) => RefreshProfileControls();
             CheckMusicRandom.Change += (_, user) => {
                 if (!user) return;
                 Settings.Set("UiMusicRepeatOne", false);
                 ModBase.RunInUi(ModMusic.MusicReshuffle, true);
             };
+        }
+
+        internal void RefreshProfileControls()
+        {
+            bool light = VisualProfiles.Normalize(Settings.Get<int>(VisualProfiles.Key)) == VisualProfile.Performance;
+            PanVisualizerControls.IsEnabled = !light;
+            LabVisualizerUnavailable.Visibility = light ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private static MyComboBox FindShellStyleSelector(DependencyObject root)

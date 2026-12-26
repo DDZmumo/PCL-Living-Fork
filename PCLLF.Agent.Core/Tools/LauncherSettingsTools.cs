@@ -152,7 +152,7 @@ public sealed class LauncherSettingsTools
     }
 
     public async Task<string> PatchSettingsAsync(
-        [Description("JSON object mapping setting keys to new values, e.g. '{\"UiPerformanceMode\": true, \"ToolDownloadThread\": 64}'.")] string changesJson,
+        [Description("JSON object mapping setting keys to new values, e.g. '{\"UiVisualProfile\": 2, \"ToolDownloadThread\": 64}'.")] string changesJson,
         [Description("Short explanation shown to the user in approval dialog and undo card.")] string reason,
         [Description("Optional instanceId when modifying instance-scoped Version* settings.")] string? instanceId = null,
         CancellationToken cancellationToken = default)

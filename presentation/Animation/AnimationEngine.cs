@@ -56,6 +56,9 @@ public sealed partial class AnimationEngine<TData, TGroup>
     public void AniTimer(double deltaTick) {
         try {
             if (deltaTick / AniSpeed > 100) host.Info($"两个动画帧间隔 {deltaTick} ms");
+            // The engine also schedules delayed commands. Snap only visual frames and
+            // keep the elapsed time and After ordering of every non-visual callback.
+            bool snap = host.ReduceMotion?.Invoke() == true;
             int index = -1;
             while (index + 1 < groups().Count) {
                 index = checked(index + 1);
@@ -67,7 +70,8 @@ public sealed partial class AnimationEngine<TData, TGroup>
                     TData frame = entry.Frames[frameIndex];
                     if (!frame.After) {
                         canRemoveAfter = false;
-                        frame.Elapsed += deltaTick;
+                        if (snap && frame.Kind != AnimationKind.Code) frame.Elapsed = Math.Max(1, frame.Duration);
+                        else frame.Elapsed += deltaTick;
                         if (frame.Elapsed > 0) {
                             frame = AniRun(frame);
                             frameCount = checked(frameCount + 1);

@@ -137,6 +137,12 @@ public sealed partial class LegacySettingsEngine<TInstance, TEntry, TPlan>
                 host.ValidateInstanceConfiguration?.Invoke(instance); host.ValidateInstanceSettingWrite?.Invoke(instance, key);
             }
             value = Coerce(value, entry.Type);
+            if (key == VisualProfiles.LegacyKey) {
+                if ((bool)value != (bool)Get(key)!)
+                    SetCore(VisualProfiles.Key, (int)((bool)value ? VisualProfile.Performance : VisualProfiles.Default), null);
+                return;
+            }
+            if (key == VisualProfiles.Key) value = (int)VisualProfiles.Normalize((int)value);
             if (entry.GetCache(instance) is null) Get(key, instance);
             if (VbEqual(entry.GetCache(instance), value)) return;
             entry.Set(value, instance);
@@ -145,7 +151,7 @@ public sealed partial class LegacySettingsEngine<TInstance, TEntry, TPlan>
             // Persist before callbacks: VersionServerLogin and its peers read back here.
             entry.OnChanged?.Invoke(value);
         } catch (Exception error) {
-            if (changedCache && entry.Encrypted) entry.ValueCache.Clear();
+            if (changedCache && (entry.Encrypted || key == VisualProfiles.Key)) entry.ValueCache.Clear();
             else if (changedCache && entry.GetSourceCode() == LegacySettingSource.Instance && instance is not null && host.InstanceCacheKey is not null)
                 entry.ValueCache.TryRemove(entry.GetInstanceCacheKey(instance), out _);
             Log(entry.Encrypted ? null : error, $"设置设置项时出错（{key}）", LegacySettingsLogLevel.Error);
@@ -175,6 +181,8 @@ public sealed partial class LegacySettingsEngine<TInstance, TEntry, TPlan>
     public object? GetCore(string key, TInstance? instance, Func<TEntry, string?>? readRaw = null, string? deviceIdentify = null) {
         TEntry entry = Find(key);
         if (IsRetiredSetting(entry)) return entry.DefaultValue;
+        if (key == VisualProfiles.LegacyKey && readRaw is null)
+            return (int)Get(VisualProfiles.Key)! == (int)VisualProfile.Performance;
         if (entry.GetSourceCode() == LegacySettingSource.Instance && instance is not null) host.ValidateInstanceConfiguration?.Invoke(instance);
         object? value = entry.GetCache(instance);
         if (value is not null && !IsAccountSetting(entry)) return value;
@@ -184,6 +192,12 @@ public sealed partial class LegacySettingsEngine<TInstance, TEntry, TPlan>
         }
         bool valueConversionFailed = false;
         try {
+            if (key == VisualProfiles.Key && readRaw is null) {
+                int mode = VisualProfiles.Read(host.ReadIni("Setup", key, null),
+                    () => host.ReadIni("Setup", VisualProfiles.LegacyKey, null));
+                entry.Set(mode, null);
+                return mode;
+            }
             string? gotValue = null;
             string encryptionIdentify = deviceIdentify ?? host.Identify();
             string? defaultValue = entry.Encrypted ? LegacySettingsCrypto.Encrypt(VbString(entry.DefaultValue)!, "PCL" + encryptionIdentify) : VbString(entry.DefaultValue);
@@ -246,6 +260,9 @@ public sealed partial class LegacySettingsEngine<TInstance, TEntry, TPlan>
     public void ResetSavedPreference(string key) => ResetCoreImpl(key, null, keepSavedValue: true);
 
     private void ResetCoreImpl(string key, TInstance? instance, bool keepSavedValue) {
+        // Reset must not resurrect an old UiPerformanceMode=True after the next shell switch.
+        if (key == VisualProfiles.LegacyKey) key = VisualProfiles.Key;
+        if (key == VisualProfiles.Key) keepSavedValue = true;
         TEntry entry = Find(key);
         if (IsRetiredSetting(entry)) return;
         bool changedCache = false;

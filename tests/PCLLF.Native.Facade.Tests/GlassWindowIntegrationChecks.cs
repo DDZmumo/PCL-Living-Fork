@@ -20,6 +20,8 @@ using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
 using Newtonsoft.Json.Linq;
 using PCL;
+using VisualProfile = PCLCS.VisualProfile;
+using VisualProfiles = PCLCS.VisualProfiles;
 using PCLLF.Presentation.Controls;
 using PCLLF.Presentation.Windowing;
 using PCLLF.Wpf.Glass;
@@ -1720,6 +1722,49 @@ internal static class GlassWindowIntegrationChecks {
         return image.Source;
     }
 
+    private static void CheckVisualProfiles(FormMain window, GlassLauncherView view, GlassPersonalizationPage page)
+    {
+        var picker = Descendants<VisualProfilePicker>(page).Single();
+        VisualAssetChecks.Pump(() => picker.IsLoaded && picker.ActualWidth > 0, "visual profile selector layout");
+        var buttons = Descendants<RadioButton>(picker).ToArray();
+        Native.Check(buttons.Length == 3, $"Expected 3 visual profile options, found {buttons.Length}.");
+        int original = Settings.Get<int>(VisualProfiles.Key);
+        bool wanted = Settings.Get<bool>("UiMusicVisualizerEnabled");
+        int blur = Settings.Get<int>("UiBackgroundBlur");
+        var music = Descendants<GlassSettingRow>(page).Single(row => row.Title.Text == "音频可视化");
+        var spectrum = Descendants<CheckBox>(music).Single();
+        try {
+            Native.Cache("UiMusicVisualizerEnabled", true);
+            Native.Cache("UiBackgroundBlur", 12);
+            foreach (var mode in new[] { VisualProfile.Quality, VisualProfile.Performance, VisualProfile.Balanced }) {
+                var button = buttons.Single(b => AutomationProperties.GetAutomationId(b) == VisualProfiles.Key + "." + mode);
+                button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                window.UpdateLayout();
+                bool light = mode == VisualProfile.Performance;
+                Native.Check(button.IsChecked == true && buttons.Count(b => b.IsChecked == true) == 1 &&
+                    Settings.Get<int>(VisualProfiles.Key) == (int)mode && PCLLF.Wpf.Motion.MotionPreferences.Profile == mode &&
+                    view.PerformanceMode == light && GlassPerformance.Enabled == light, "The profile was not applied live: " + mode);
+                Native.Check(Settings.Get<bool>("UiMusicVisualizerEnabled") && spectrum.IsChecked == !light &&
+                    spectrum.IsEnabled == !light && Settings.Get<int>("UiBackgroundBlur") == 12,
+                    "Profile switching changed a saved preference or left a stale switch: " + mode);
+                Native.Check(button.ActualWidth > 85 && Descendants<TextBlock>(button).Any(t => t.ActualWidth > 0),
+                    "Missing profile option label.");
+                if (mode == VisualProfile.Balanced)
+                    OriginalClassicFrontendChecks.PreviewVisibility(picker, "profiles-modern");
+            }
+            Settings.Entries[VisualProfiles.Key].ValueCache.Clear();
+            Native.Check(Settings.Get<int>(VisualProfiles.Key) == (int)VisualProfile.Balanced &&
+                !PCLCS.ShellScopedSettings.IsScoped(VisualProfiles.Key), "Profile did not persist as a shared setting.");
+        } finally {
+            Native.Cache("UiMusicVisualizerEnabled", wanted);
+            Native.Cache("UiBackgroundBlur", blur);
+            Settings.Set(VisualProfiles.Key, original);
+            Refresh(window);
+            page.Refresh();
+        }
+        Console.WriteLine("PASS visual profiles: live three-way picker, saved choice, spectrum and blur preferences.");
+    }
+
     private static void CheckSidebarPaletteSettings(FormMain window, GlassLauncherView view, Action<int> previewPage, Action<bool> setDarkInk)
     {
         Native.Check(view.WallpaperColors.Count > 0, "The launcher did not extract a palette from the selected image.");
@@ -1746,6 +1791,7 @@ internal static class GlassWindowIntegrationChecks {
             VisualAssetChecks.Pump(() => view.PageContentHost.Content is GlassPersonalizationPage, "open wallpaper personalization");
             var page = (GlassPersonalizationPage)view.PageContentHost.Content;
             window.UpdateLayout();
+            CheckVisualProfiles(window, view, page);
             var visibility = Descendants<StackPanel>(page).Single(panel => AutomationProperties.GetName(panel) == "功能隐藏");
             var checks = Descendants<CheckBox>(visibility).ToDictionary(box => (string)box.Tag);
             Native.Check(checks.Count == 27 && checks["UiHiddenPageLink"].IsEnabled &&
@@ -1944,11 +1990,11 @@ internal static class GlassWindowIntegrationChecks {
             static Color Fill(GlassSurface surface) => ((SolidColorBrush)surface.Background).Color;
             if (!SystemParameters.HighContrast) {
                 int oldOpacity = Settings.Get<int>("UiPanelOpacity");
-                bool oldMode = Settings.Get<bool>("UiPerformanceMode");
+                int oldMode = Settings.Get<int>(VisualProfiles.Key);
                 try {
                     setDarkInk(true);
                     Native.Cache("UiPanelOpacity", 405);
-                    Native.Cache("UiPerformanceMode", true);
+                    Native.Cache(VisualProfiles.Key, (int)VisualProfile.Performance);
                     Refresh(window);
                     double opacity = Fill(contentCard).A / 255d * contentCard.TintOpacity * GlassMaterial.GetOpacityMultiplier(contentCard);
                     Native.Check(view.PerformanceMode && opacity is > .50 and < 1,
@@ -1965,7 +2011,7 @@ internal static class GlassWindowIntegrationChecks {
                     setDarkInk(true);
                 } finally {
                     Native.Cache("UiPanelOpacity", oldOpacity);
-                    Native.Cache("UiPerformanceMode", oldMode);
+                    Native.Cache(VisualProfiles.Key, oldMode);
                     Refresh(window);
                 }
             }
@@ -2143,6 +2189,7 @@ internal static class GlassWindowIntegrationChecks {
     private static void CheckSelectedVideoWallpaper(FormMain window, GlassLauncherView view, string path)
     {
         string previous = Settings.Get<string>("UiGlassWallpaperPath");
+        int previousProfile = Settings.Get<int>(VisualProfiles.Key);
         var image = Part<Image>(view, "WallpaperImage");
         bool HasColoredPalette() => view.WallpaperColors.Any(color =>
             Math.Max(color.R, Math.Max(color.G, color.B)) - Math.Min(color.R, Math.Min(color.G, color.B)) >= 14);
@@ -2151,10 +2198,21 @@ internal static class GlassWindowIntegrationChecks {
             string? soak = Environment.GetEnvironmentVariable("PCLLF_VIDEO_SOAK");
             AppContext.SetSwitch("PCLLF.Rendering.MeasureVideo", soak is "idle" or "loop" or "quick" or "matrix" ||
                 Environment.GetEnvironmentVariable("PCLLF_VIDEO_STEADY") == "1");
+            bool foreground = Enum.TryParse<VisualProfile>(Environment.GetEnvironmentVariable("PCLLF_VIDEO_PROFILE"), out var profile)
+                && profile is VisualProfile.Quality or VisualProfile.Balanced;
+            if (foreground) Native.Cache(VisualProfiles.Key, (int)profile);
             Native.Cache("UiGlassWallpaperPath", path);
             Refresh(window);
             var service = Native.Type("PCL.GlassVideoWallpaper");
             var decoder = (VideoWallpaperPlayback)Native.Field(service, "_synchronized").GetValue(null)!;
+            if (foreground) {
+                // Offscreen test window. Exercise the real profile as though the launcher held focus.
+                GlassVideoWallpaper.SetWindowActivity(true, false);
+                var rate = (int)Native.Get(decoder, "_windowRate")!;
+                Native.Check(rate == VisualProfiles.VideoRate(profile, true, false, RenderCapability.Tier == 0 ||
+                    RenderOptions.ProcessRenderMode == RenderMode.SoftwareOnly || UiEffects.IsCpu(window)), "Wrong foreground wallpaper rate.");
+                Console.WriteLine($"PROFILE video {profile} {rate} fps");
+            }
             if (soak is "idle" or "loop" or "quick") {
                 VideoSoakChecks.Run(soak, decoder, image, () => {
                     Native.Cache("UiGlassWallpaperPath", previous);
@@ -2290,9 +2348,9 @@ internal static class GlassWindowIntegrationChecks {
                     root.Children.Remove(extra);
                 }
             }
-            var priorMode = Settings.Get<bool>("UiPerformanceMode");
+            int priorMode = Settings.Get<int>(VisualProfiles.Key);
             try {
-                Native.Cache("UiPerformanceMode", true);
+                Native.Cache(VisualProfiles.Key, (int)VisualProfile.Performance);
                 Refresh(window);
                 VisualAssetChecks.Pump(() => image.Source is BitmapSource { PixelWidth: > 0 } &&
                     Native.Field(service, "_synchronized").GetValue(null) == null, "still video frame and no decoder");
@@ -2301,7 +2359,7 @@ internal static class GlassWindowIntegrationChecks {
                 Native.Check(decoder.Source.Width == 0 || decoder.Source is DrawingImage { Drawing: ImageDrawing { ImageSource: null } },
                     "The outgoing video decoder held its image.");
             } finally {
-                Native.Cache("UiPerformanceMode", priorMode);
+                Native.Cache(VisualProfiles.Key, priorMode);
                 Refresh(window);
             }
             VisualAssetChecks.Pump(() => Native.Field(service, "_synchronized").GetValue(null) is VideoWallpaperPlayback resumed &&
@@ -2322,6 +2380,7 @@ internal static class GlassWindowIntegrationChecks {
         finally
         {
             Native.Cache("UiGlassWallpaperPath", previous);
+            Native.Cache(VisualProfiles.Key, previousProfile);
             Refresh(window);
         }
     }

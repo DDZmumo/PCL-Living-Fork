@@ -40,6 +40,22 @@ internal static class GlassVideoWallpaper
     internal static ImageSource? Source => Brush?.ImageSource;
     internal static ImageSource? FrostedSource => _mediaFrost?.Source ?? _synchronized?.FrostedSource;
 
+#if PCLLF_CLASSIC
+    internal static ImageSource? PairedFrost => _synchronized is { } decoder && ReferenceEquals(Source, decoder.Source)
+        ? decoder.FrostedSource : null;
+#endif
+
+    private static void RefreshHost()
+    {
+#if PCLLF_CLASSIC
+        // The first real size determines automatic placement and the tile rectangle.
+        if (ModMain.FrmMain is { IsLoaded: true } owner && ReferenceEquals(owner.ImgBack.Background, Brush))
+            owner.UpdateBackgroundAndTitleBar();
+#else
+        ModMain.FrmMain?.RefreshGlassShell();
+#endif
+    }
+
     /// <summary>Starts <paramref name="path"/> as the background video (stopping the previous one) and returns its brush.</summary>
     internal static ImageBrush Create(string path, bool useSynchronizedFrames = false, Size viewportPixels = default)
     {
@@ -84,10 +100,18 @@ internal static class GlassVideoWallpaper
 
     internal static void AttachFrostHost(System.Windows.Controls.Image? image) => _mediaFrost?.Attach(image);
 
+    internal static void SetProfile(PCLCS.VisualProfile profile)
+    {
+        SetFrozen(profile == PCLCS.VisualProfile.Performance);
+        SetWindowActivity(ModMain.FrmMain?.IsActive ?? true, ModWatcher.HasRunningMinecraft);
+    }
+
     internal static void SetWindowActivity(bool focused, bool playing)
     {
         _synchronized?.SetWindowActivity(focused, playing, RenderCapability.Tier == 0 ||
-            RenderOptions.ProcessRenderMode == System.Windows.Interop.RenderMode.SoftwareOnly);
+            RenderOptions.ProcessRenderMode == System.Windows.Interop.RenderMode.SoftwareOnly ||
+            (ModMain.FrmMain is { } window && UiEffects.IsCpu(window)),
+            PCLLF.Wpf.Motion.MotionPreferences.Profile);
     }
 
     internal static void SetNavigationActive(bool active) => _synchronized?.SetNavigationActive(active);
@@ -96,20 +120,21 @@ internal static class GlassVideoWallpaper
         if (sender is not VideoWallpaperPlayback playback || !ReferenceEquals(playback, _synchronized) || Brush is null) return;
         playback.FirstFramePresented -= OnFirstFramePresented;
         StopFirstFrameWatch();
-        if (_still) {
-            _still = false;
-            Brush.ImageSource = playback.Source;
-            ModMain.FrmMain?.RefreshGlassShell();
-        }
+        bool changed = _still || _player != null;
+        _still = false;
         if (_player is { } temporary) {
             _player = null;
             _mediaFrost?.Dispose();
             _mediaFrost = null;
             _lastViewport = default;
-            Brush.ImageSource = playback.Source;
-            ModMain.FrmMain?.RefreshGlassShell();
             temporary.Close();
         }
+        if (changed) Brush.ImageSource = playback.Source;
+#if PCLLF_CLASSIC
+        RefreshHost();
+#else
+        if (changed) RefreshHost();
+#endif
         // A frozen wallpaper stops on the frame it has just shown.
         ApplyPause();
     }
@@ -125,7 +150,7 @@ internal static class GlassVideoWallpaper
         try {
             _still = false;
             Brush.ImageSource = StartMediaPlayer(path);
-            ModMain.FrmMain?.RefreshGlassShell();
+            RefreshHost();
         } catch (Exception fallbackError) { UiEffectDiagnostics.Report(UiEffectFailure.Player, fallbackError); }
     }
 
@@ -141,7 +166,7 @@ internal static class GlassVideoWallpaper
             if (_paused || !ReferenceEquals(_synchronized, playback) || playback.Source.Width > 0 || _path is not { } path || Brush is null) return;
             try {
                 Brush.ImageSource = StartMediaPlayer(path);
-                ModMain.FrmMain?.RefreshGlassShell();
+                RefreshHost();
             } catch (Exception error) { UiEffectDiagnostics.Report(UiEffectFailure.FirstFrame, error); }
         };
         watch.Start();
@@ -199,6 +224,14 @@ internal static class GlassVideoWallpaper
         // Stop is also called by every static-wallpaper refresh. Reclaim once,
         // only when an actual video was removed and its visual has been replaced.
         if (hadVideo) PCLCS.PageMemoryScope.ScheduleTrim();
+    }
+
+    // Stop() also runs when replacing an image in a sleeping window. Only disposal
+    // of the window may forget the hold and the old shell's frozen-frame policy.
+    internal static void ReleaseWindow()
+    {
+        try { Stop(); }
+        finally { _paused = _held = _frozen = false; }
     }
 
     /// <summary>Holds the displayed video frame or resumes playback.</summary>
@@ -262,7 +295,7 @@ internal static class GlassVideoWallpaper
             Brush.ImageSource = frame;
             playback.FirstFramePresented -= OnFirstFramePresented;
             playback.Dispose();
-            ModMain.FrmMain?.RefreshGlassShell();
+            RefreshHost();
         }
         bool paused = _held || _frozen && (_still || HasFrame);
         if (_paused == paused) return;

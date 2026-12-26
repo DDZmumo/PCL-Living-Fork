@@ -29,9 +29,14 @@ internal sealed partial class GlassAudioVisualizer {
             _host = Window.GetWindow(this);
             if (_host != null) { _host.StateChanged += WindowChanged; _host.Closed += Detach; }
             SystemParameters.StaticPropertyChanged += AccessibilityChanged;
+            MotionPreferences.ProfileChanged += ProfileChanged;
             UpdateHook();
         };
         Unloaded += Detach;
+    }
+    private void ProfileChanged(object? sender, EventArgs args) {
+        _cadence = default;
+        UpdateHook();
     }
     private void WindowChanged(object? sender, EventArgs args) => UpdateHook();
     private void AccessibilityChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args) {
@@ -42,6 +47,7 @@ internal sealed partial class GlassAudioVisualizer {
         _observing = false;
         if (_host != null) { _host.StateChanged -= WindowChanged; _host.Closed -= Detach; _host = null; }
         SystemParameters.StaticPropertyChanged -= AccessibilityChanged;
+        MotionPreferences.ProfileChanged -= ProfileChanged;
         Unhook();
     }
     internal void Update(bool enabled, bool playing, SpectrumStyle style)
@@ -90,7 +96,9 @@ internal sealed partial class GlassAudioVisualizer {
     }
 
     internal void Advance(TimeSpan now) {
-        if (!_cadence.Take(now, UiEffects.IsCpu(this) ? 30 : 60, out double dt)) return;
+        int hz = PCLCS.VisualProfiles.SpectrumRate(MotionPreferences.Profile, UiEffects.IsCpu(this) ||
+            RenderCapability.Tier == 0 || RenderOptions.ProcessRenderMode == System.Windows.Interop.RenderMode.SoftwareOnly);
+        if (hz == 0 || !_cadence.Take(now, hz, out double dt)) return;
         if (dt == 0) dt = 1 / 60d;
         int count = BarCount(ActualWidth);
         if (_levels.Length != count) {

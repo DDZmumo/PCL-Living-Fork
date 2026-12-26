@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Media;
+using PCLLF.Wpf.Motion;
 
 namespace PCLLF.Presentation.Controls;
 
@@ -195,6 +196,7 @@ public class MyPageRightView : AdornerDecorator {
             foreach (FrameworkElement control in GetAllAnimControls(element, true)) { control.IsHitTestVisible = true; if (control.RenderTransform is TranslateTransform) control.RenderTransform = null!; }
             foreach (FrameworkElement control in GetAllAnimControls(element)) {
                 if (control is MyExtraTextButtonView extra) extra.Show = true;
+                else if (!StaggeredEntrance.ShouldAnimate(control, delay / 25)) control.Opacity = 1;
                 else { control.Opacity = 0; control.RenderTransform = new TranslateTransform(0, -16);
                     frames.Add(Animations.Opacity(control, 1, new(100, delay, ControlEase.OutFluent, ControlEasePower.Weak)));
                     frames.Add(Animations.TranslateY(control, 5, new(250, delay, ControlEase.OutFluent)));
@@ -202,17 +204,21 @@ public class MyPageRightView : AdornerDecorator {
             }
         }
         MyScrollBarView? scroll = FirstScrollBar(real);
-        if (scroll is not null) { if (scroll.RenderTransform is not TranslateTransform) scroll.RenderTransform = new TranslateTransform(10, 0); frames.Add(Animations.TranslateX(scroll, -((TranslateTransform)scroll.RenderTransform).X, new(350, ease: ControlEase.OutFluent))); }
+        if (scroll is not null && !MotionPreferences.AllowsAnimation) scroll.RenderTransform = Transform.Identity;
+        else if (scroll is not null) { if (scroll.RenderTransform is not TranslateTransform) scroll.RenderTransform = new TranslateTransform(10, 0); frames.Add(Animations.TranslateX(scroll, -((TranslateTransform)scroll.RenderTransform).X, new(350, ease: ControlEase.OutFluent))); }
         frames.Add(Animations.Code(PageOnEnterAnimationFinished, after: true)); Animations.Start(frames, "PageRight PageChange " + PageUuid, true);
     }
     public void TriggerExitAnimation(params FrameworkElement?[] elements) {
         var real = elements.Where(element => element is not null).Select(element => element!); List<ControlAnimation> frames = new(); int delay = 0;
         foreach (FrameworkElement element in real) foreach (FrameworkElement control in GetAllAnimControls(element)) {
             if (control is MyExtraTextButtonView extra) extra.Show = false;
-            else { control.IsHitTestVisible = false; frames.Add(Animations.Opacity(control, -1, new(70, delay))); frames.Add(Animations.TranslateY(control, -6, new(70, delay))); delay = checked(delay + 15); }
+            else {
+                control.IsHitTestVisible = false;
+                if (!StaggeredEntrance.ShouldAnimate(control, delay / 15)) continue;
+                frames.Add(Animations.Opacity(control, -1, new(70, delay))); frames.Add(Animations.TranslateY(control, -6, new(70, delay))); delay = checked(delay + 15); }
         }
         MyScrollBarView? scroll = FirstScrollBar(real);
-        if (scroll is not null) { if (scroll.RenderTransform is not TranslateTransform) scroll.RenderTransform = new TranslateTransform(); frames.Add(Animations.TranslateX(scroll, 10 - ((TranslateTransform)scroll.RenderTransform).X, new(90, ease: ControlEase.InFluent))); }
+        if (scroll is not null && MotionPreferences.AllowsAnimation) { if (scroll.RenderTransform is not TranslateTransform) scroll.RenderTransform = new TranslateTransform(); frames.Add(Animations.TranslateX(scroll, 10 - ((TranslateTransform)scroll.RenderTransform).X, new(90, ease: ControlEase.InFluent))); }
         frames.Add(Animations.Code(() => { foreach (FrameworkElement element in real) element.Visibility = Visibility.Collapsed; PageOnExitAnimationFinished(); }, after: true));
         Animations.Start(frames, "PageRight PageChange " + PageUuid);
     }

@@ -178,6 +178,7 @@ public sealed partial class GlassSurface : Border {
         _observingPreferences = true;
         _ownerWindow = Window.GetWindow(this);
         if (_ownerWindow != null) _ownerWindow.Closed += OnOwnerClosed;
+        PCLLF.Wpf.Motion.MotionPreferences.ProfileChanged += OnProfileChanged;
         SystemParameters.StaticPropertyChanged += OnSystemParameterChanged;
         SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
         InvalidateMaterial();
@@ -191,6 +192,7 @@ public sealed partial class GlassSurface : Border {
         if (_ownerWindow != null) _ownerWindow.Closed -= OnOwnerClosed;
         _ownerWindow = null;
         _observingPreferences = false;
+        PCLLF.Wpf.Motion.MotionPreferences.ProfileChanged -= OnProfileChanged;
         SystemParameters.StaticPropertyChanged -= OnSystemParameterChanged;
         SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
         SetLayoutSubscription(false);
@@ -277,6 +279,11 @@ public sealed partial class GlassSurface : Border {
         InvalidateMaterial();
     }
 
+    private void OnProfileChanged(object? sender, EventArgs args) {
+        if (PCLLF.Wpf.Motion.MotionPreferences.Profile != PCLCS.VisualProfile.Performance && ReadsWallpaper &&
+            WallpaperSource is { } source && !WallpaperBlurCache.IsVideoFrame(source)) _material.PrepareWallpaper();
+    }
+
     private void OnSystemParameterChanged(object? sender, PropertyChangedEventArgs args) => QueuePreferenceRefresh();
     private void OnUserPreferenceChanged(object sender, UserPreferenceChangedEventArgs args) => QueuePreferenceRefresh();
     private void QueuePreferenceRefresh() {
@@ -298,7 +305,8 @@ public sealed partial class GlassSurface : Border {
     public void RefreshWallpaperSample() {
         if (!IsLoaded || !IsVisible || !PaintsWallpaper || WallpaperSource is not { } source ||
             !GlassMaterial.AllowsTransparency(this)) return;
-        if (!OutsideScrollClip(out var toViewport)) _material.RefreshWallpaperSample(source, toViewport);
+        _outsideViewport = OutsideScrollClip(out var toViewport);
+        if (!_outsideViewport) _material.RefreshWallpaperSample(source, toViewport);
     }
     private void OnLayoutUpdated(object? sender, EventArgs args) => RefreshWallpaperSample();
 

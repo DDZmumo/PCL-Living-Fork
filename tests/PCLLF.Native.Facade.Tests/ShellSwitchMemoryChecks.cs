@@ -167,9 +167,14 @@ internal static class ShellSwitchMemoryChecks {
                     replay(window);
                 }
                 if (checkFarewell && SystemParameters.ClientAreaAnimation) CheckClassicFarewell(window, background);
-            } finally { Classic.CloseForSwitch(window); }
-            Native.Check(video.GetValue(null) is null && background.Background is null,
-                "Closing the classic frontend retained an outgoing wallpaper brush.");
+            } finally {
+                classic::PCL.GlassVideoWallpaper.SetPaused(true);
+                Classic.CloseForSwitch(window);
+            }
+            Native.Check(video.GetValue(null) is null && background.Background is null &&
+                !(bool)Native.Field(typeof(classic::PCL.GlassVideoWallpaper), "_held").GetValue(null)! &&
+                !(bool)Native.Field(typeof(classic::PCL.GlassVideoWallpaper), "_paused").GetValue(null)!,
+                "Closing the classic frontend retained the old wallpaper or paused the next window.");
             return new WeakReference(window);
         } finally {
             application.Resources = resources;

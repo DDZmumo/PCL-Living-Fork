@@ -18,6 +18,26 @@ public partial class FormMain {
     internal bool IsBackgroundSleeping => _backgroundSleeping;
 
     private void BindBackgroundActivity() {
+        // Both shells keep their own window and cache. Subscribe only for this window's lifetime.
+        var profile = Settings.Entries[VisualProfiles.Key];
+        void ProfileChanged(object value) {
+            if (_activityClosed || Dispatcher.HasShutdownStarted) return;
+            if (!Dispatcher.CheckAccess()) {
+                Dispatcher.InvokeAsync(() => ProfileChanged(value));
+                return;
+            }
+            if (!ReferenceEquals(ModMain.FrmMain, this)) return;
+#if PCLLF_CLASSIC
+            ApplyClassicVisualProfile();
+#else
+            RefreshGlassShell();
+            RefreshShellSwitcher();
+#endif
+        }
+        Loaded += (_, _) => {
+            profile.OnChanged -= ProfileChanged;
+            if (!_activityClosed) profile.OnChanged += ProfileChanged;
+        };
         PreviewMouseDown += (_, _) => _lastInput = Environment.TickCount64;
         PreviewMouseWheel += (_, _) => _lastInput = Environment.TickCount64;
         PreviewKeyDown += (_, _) => _lastInput = Environment.TickCount64;
@@ -34,6 +54,7 @@ public partial class FormMain {
         IsVisibleChanged += (_, _) => UpdateGameSleep();
         Closed += (_, _) => {
             _activityClosed = true;
+            profile.OnChanged -= ProfileChanged;
             _cleanup?.Stop();
             _cleanup = null;
             ModWatcher.GameActivityChanged -= QueueGameSleep;
@@ -100,6 +121,9 @@ public partial class FormMain {
         if (_backgroundSleeping == next) return;
         _backgroundSleeping = next;
         ModMain.SetBackgroundSleep(next);
+#if PCLLF_CLASSIC
+        RefreshClassicSpectrum();
+#endif
         ModTheme.RefreshDecorations();
         if (glassShell != null) glassShell.UpdateGameActivity();
         else GlassVideoWallpaper.SetPaused(next);

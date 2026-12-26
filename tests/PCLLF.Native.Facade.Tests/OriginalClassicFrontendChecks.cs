@@ -437,11 +437,13 @@ internal static class OriginalClassicFrontendChecks
             element.UpdateLayout();
         }
         var bounds = new Rect(element.RenderSize);
+        var viewbox = VisualTreeHelper.GetParent(element) is Visual parent
+            ? element.TransformToAncestor(parent).TransformBounds(bounds) : bounds;
         var visual = new DrawingVisual();
         using (var drawing = visual.RenderOpen()) {
             drawing.DrawRectangle(Brushes.WhiteSmoke, null, bounds);
             drawing.DrawRectangle(new VisualBrush(element) { AutoLayoutContent = false, ViewboxUnits = BrushMappingMode.Absolute,
-                Viewbox = bounds }, null, bounds);
+                Viewbox = viewbox }, null, bounds);
         }
         var bitmap = new RenderTargetBitmap((int)Math.Ceiling(bounds.Width), (int)Math.Ceiling(bounds.Height), 96, 96, PixelFormats.Pbgra32);
         bitmap.Render(visual);
@@ -462,6 +464,24 @@ internal static class OriginalClassicFrontendChecks
             Native.Check(cards.Contains("内存分配") && cards.Contains("高级选项"),
                 "The classic launch page must retain the cards beside the old skin editor.");
             var appearance = new classic::PCL.PageSetupUI();
+            var effects = appearance.PanMain.Children.OfType<classic::PCL.MyCard>().Single(card => card.Title == "视觉效果");
+            var picker = LogicalTreeHelper.GetChildren(effects).OfType<classic::PCL.VisualProfilePicker>().Single();
+            var profiles = classic::PCL.Settings.Entries[VisualProfiles.Key].ValueCache;
+            bool cached = profiles.TryGetValue("", out var savedProfile);
+            try {
+                foreach (var mode in new[] { VisualProfile.Performance, VisualProfile.Quality, VisualProfile.Balanced }) {
+                    profiles[""] = (int)mode;
+                    classic::PCL.SettingService.RefreshSettings(effects);
+                    appearance.RefreshProfileControls();
+                    var choices = ((Panel)picker.Children[0]).Children.OfType<RadioButton>().ToArray();
+                    Native.Check(choices.Length == 3 && AutomationProperties.GetAutomationId(choices.Single(c => c.IsChecked == true)) ==
+                        VisualProfiles.Key + "." + mode && appearance.PanVisualizerControls.IsEnabled == (mode != VisualProfile.Performance),
+                        "Classic visual settings not refreshed: " + mode);
+                }
+                PreviewVisibility(effects, "profiles-classic");
+            } finally {
+                if (cached) profiles[""] = savedProfile!; else profiles.TryRemove("", out _);
+            }
             var originalTracks = classic::PCL.ModMusic.MusicAllList;
             try {
                 var card = (classic::PCL.MyCard)appearance.FindName("CardMusic");

@@ -36,6 +36,11 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
         Content = new ScrollEdgeFade(Scroll);
 
         BuildShellStyleChoice();
+        var profiles = GlassSettingRows.Group(_sections, LauncherText.Get("视觉效果"));
+        var profile = new VisualProfilePicker { Margin = new Thickness(0, 16, 0, 14) };
+        profiles.Children.Add(profile);
+        _keys.Add(PCLCS.VisualProfiles.Key);
+        _readers.Add(profile.Refresh);
         var basic = GlassSettingRows.Group(_sections, LauncherText.Get("基础"));
         GlassSettingRows.Row(basic, LauncherText.Get("外观主题"), LauncherText.Get("启动器使用浅色或深色界面。"), Choice("UiLauncherColorMode", (0, "浅色"), (1, "深色")));
         GlassSettingRows.Row(basic, LauncherText.Get("跳过启动和关闭动画"), LauncherText.Get("启动时直接显示加载进度，退出时跳过关闭动画。经典界面也会跳过关闭动画。"),
@@ -43,11 +48,6 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
         GlassSettingRows.Row(basic, LauncherText.Get("面板不透明度"), LauncherText.Get("降低不透明度可更清楚地看到窗后的磨砂背景。文字和图标仍保持清晰。"),
             Valued(SliderEditor("UiPanelOpacity", 1000, value => $"{value / 10:0.#}%"), value => $"{value / 10:0.#}%"));
         // Apply immediately, including the unblurred panel contrast.
-        var performance = Toggle(GlassShellIntegration.PerformanceModeKey);
-        performance.Checked += (_, _) => ApplyShellNow();
-        performance.Unchecked += (_, _) => ApplyShellNow();
-        GlassSettingRows.Row(basic, LauncherText.Get("性能模式"), LauncherText.Get("启动时仅显示加载进度，跳过开场动画。关闭日常动效、面板模糊和音频可视化，暂停动态壁纸。"),
-            performance);
         GlassSettingRows.Row(basic, LauncherText.Get("投影与地图预览强制使用 CPU"), LauncherText.Get("重新打开预览后生效。遇到显卡兼容问题时可开启，可能降低 3D 预览帧率。"),
             Toggle("UiPreviewForceCpu"));
 
@@ -100,8 +100,7 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
         // Performance mode switches the spectrum off and keeps it off: shown unchecked and locked (the setting is kept).
         _readers.Add(() => {
             bool on = PerformanceOn;
-            visualizer.IsEnabled = !on;
-            if (on) visualizer.IsChecked = false;
+            visualizer.IsEnabled = !on && !PCLCS.PackGuard.ProtectsSetting("UiMusicVisualizerEnabled");
             visualizerRow.Description.Text = on ? LauncherText.Get("性能模式已开启，音频可视化不可用。") : visualizerNote;
         });
         var musicActions = new WrapPanel();
@@ -222,13 +221,7 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
         _ => "M1.5,8 A6.5,6.5 0 1 1 14.5,8 A6.5,6.5 0 1 1 1.5,8 M8,7 V11.5 M8,4.5 v.1"
     };
 
-    private static bool PerformanceOn => Settings.Get<bool>(GlassShellIntegration.PerformanceModeKey);
-
-    // The workbench refreshes on a short timer; a performance-mode switch is applied at once instead.
-    private void ApplyShellNow()
-    {
-        if (_active && !_syncing) ModMain.FrmMain?.RefreshGlassShell();
-    }
+    private static bool PerformanceOn => PCLLF.Wpf.Motion.MotionPreferences.Profile == PCLCS.VisualProfile.Performance;
 
     // 音频可视化配色: the rail's colour editor, colouring the spectrum (follow the wallpaper, the theme's colour, or one's own).
     private void BuildVisualizerPalette(Func<IReadOnlyList<Color>> readColors)
@@ -465,7 +458,7 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
         control.Checked += (_, _) => Write(key, true);
         control.Unchecked += (_, _) => Write(key, false);
         _keys.Add(key);
-        _readers.Add(() => control.IsChecked = Settings.Get<bool>(key));
+        _readers.Add(() => control.IsChecked = (key != "UiMusicVisualizerEnabled" || !PerformanceOn) && Settings.Get<bool>(key));
         _readers.Add(() => PCLCS.PackPolicyPanel.ApplySetting(control, key));
         return control;
     }

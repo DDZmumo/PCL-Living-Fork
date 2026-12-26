@@ -585,6 +585,7 @@ namespace PCL
                 WriteRunning = new Action<bool>(Value => AniRunning = Value),
                 ReadFps = new Func<int>(() => AniFPS),
                 WriteFps = new Action<int>(Value => AniFPS = Value),
+                ReduceMotion = () => PCLLF.Wpf.Motion.MotionPreferences.Profile == PCLCS.VisualProfile.Performance,
                 AnimationSetting = new Func<int>(() => Settings.Get<int>("SystemDebugAnim")),
                 DebugMode = new Func<bool>(() => ModBase.ModeDebug),
                 DownloadRemaining = new Func<int>(() => ModNet.NetManager.FileRemain),

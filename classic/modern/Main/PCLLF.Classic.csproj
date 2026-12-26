@@ -165,6 +165,7 @@
     <Compile Include="Controls/ClassicTerracottaLobbyView.cs" />
     <Compile Include="Controls/LocalResourceUi.cs" />
     <Compile Include="Controls/PresentationRuntime.cs" />
+    <Compile Include="../../../modern/Main/Controls/VisualProfilePicker.cs" Link="Controls/VisualProfilePicker.cs" />
     <Compile Include="Controls/ModDependencyGraphView.cs" />
     <Compile Include="../../../modern/Main/Controls/ModStarDialog.cs" Link="Controls/ModStarDialog.cs" />
     <Compile Include="../../../modern/Main/Application/ResourceThumbnails.cs" Link="Application/ResourceThumbnails.cs" />
@@ -470,6 +471,7 @@
     <Compile Include="ClassicFrontend.cs" />
     <Compile Include="ClassicShellFade.cs" />
     <Compile Include="ClassicStartupSplash.cs" />
+    <Compile Include="ClassicVisualProfile.cs" />
     <Compile Include="ClassicFarewell.cs" />
     <Compile Include="../../../modern/Main/Application/LauncherSchematicApplication.cs" Link="Application/LauncherSchematicApplication.cs" />
     <Compile Include="ClassicTools.cs" />

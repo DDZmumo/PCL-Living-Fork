@@ -26,13 +26,15 @@ namespace PCL;
 /// parallel to the surface, and small firework rockets streak up from the depths towards the top-left, trailing sparks.
 /// It follows the workbench's loading flow: folders 25 %, the instance selection 50 % and the window 25 %; the
 /// release notes and the latest release are fetched meanwhile (<see cref="GlassStartupPreload"/>); the figure rises
-/// at a steady pace but never above the real progress, and the splash stays at least 2.2 s and at most 10 s. Once
+/// at a steady pace but never above the real progress, and the splash has a short fill and a 10 s readiness timeout outside pack preparation. Once
 /// loaded, the rockets in flight burst into fireworks with a volley of others over the poster, the logo swells into
 /// depth, and bubbles burst out from the centre one ring after another and open the poster onto the interface; only
 /// then do the release notes and the update prompt open. Message boxes (the user agreement) stay above it.
 /// </summary>
 internal sealed class ClassicStartupSplash
 {
+    // Performance mode still owns progress, cancellation and the installer handoff.
+    private readonly bool _minimal = PCLLF.Wpf.Motion.MotionPreferences.Profile == PCLCS.VisualProfile.Performance;
     private const double MaxSeconds = 10, FillSeconds = .6, FillDelay = .18;
     private const double RevealSpread = .31, RevealGrow = .25;
     // The fireworks burst first; the poster starts opening this much later.
@@ -257,9 +259,10 @@ internal sealed class ClassicStartupSplash
 
         if (!_painted) { _painted = true; WindowMotion.Mark("start-visible"); }
         if (_exitAt < 0) UpdateLoading(now);
+        if (_minimal && _exitAt >= 0) { Finish(); return; }
         if (_timeline != null) {
             bool show = _window.PreparingPack && _exitAt < 0;
-            _split = Math.Clamp(_split + (show ? step : -step) / .36, 0, 1);
+            _split = _minimal ? (show ? 1 : 0) : Math.Clamp(_split + (show ? step : -step) / .36, 0, 1);
             double slide = EaseOut(_split);
             _packShift.X = -.29 * width * slide;
             _packPanel.Opacity = Segment(slide, .4, 1);
@@ -275,7 +278,8 @@ internal sealed class ClassicStartupSplash
         double exit = _exitAt < 0 ? 0 : _time - _exitAt;
         // Water/particles are independent of the logo transform and bubble reveal. Limit only
         // this decorative geometry; the handoff still runs on the original frame clock.
-        if (_decoration.Take(TimeSpan.FromSeconds(_time), 60, out double decorationStep)) {
+        int hz = PCLLF.Wpf.Motion.MotionPreferences.Profile == PCLCS.VisualProfile.Quality ? 60 : 30;
+        if (!_minimal && _decoration.Take(TimeSpan.FromSeconds(_time), hz, out double decorationStep)) {
             long water = WindowMotion.Begin();
             UpdateWater(decorationStep, width, height, exit);
             WindowMotion.Mark("water", _shown, water);
@@ -336,7 +340,7 @@ internal sealed class ClassicStartupSplash
             GlassStartupPreload.Step();
         }
         // Never display more progress than the game folders, selection and workspace have reached.
-        _shown = Math.Min(progress, Math.Max(0, (_time - FillDelay) / FillSeconds));
+        _shown = _minimal ? progress : Math.Min(progress, Math.Max(0, (_time - FillDelay) / FillSeconds));
         SetFigure(_shown);
         if (!preparing && _timeline == null && (ready && _shown >= .995 || now - _selectionStarted > MaxSeconds)) BeginExit();
     }
@@ -345,7 +349,7 @@ internal sealed class ClassicStartupSplash
     {
         WindowMotion.Mark("start-handoff", _shown);
         _exitAt = _time;
-        ScheduleFinale(_root.ActualWidth, _root.ActualHeight);
+        if (!_minimal) ScheduleFinale(_root.ActualWidth, _root.ActualHeight);
         SetFigure(1);
         _root.IsHitTestVisible = false;
         Logger.Info($"经典界面启动动画结束（{_time:0.00} s）");
@@ -356,7 +360,7 @@ internal sealed class ClassicStartupSplash
         if (text == _stageText) return;
         bool first = _stageText.Length == 0;
         _stageText = text;
-        if (first) { _stage.Text = text; return; }
+        if (first || _minimal) { _stage.Text = text; return; }
         var fadeOut = new DoubleAnimation(0, TimeSpan.FromMilliseconds(120));
         fadeOut.Completed += (_, _) =>
         {
@@ -388,7 +392,7 @@ internal sealed class ClassicStartupSplash
 
     private void UpdateContent(double exit)
     {
-        double t = _time;
+        double t = _minimal ? 1 : _time;
         double logo = EaseOut(Segment(t, .03, .32)), name = EaseOut(Segment(t, .1, .42)), figure = EaseOut(Segment(t, .14, .5));
         // Leaving, the words go first; the logo swells towards the viewer as the bubbles burst out around it.
         double words = Segment(exit, 0, .15), depth = Segment(exit, 0, .36);
@@ -402,7 +406,7 @@ internal sealed class ClassicStartupSplash
         _figure.Opacity = figure * (1 - figureLeave);
         _figureShift.Y = 34 * (1 - figure) - 18 * figureLeave;
         // A short pop whenever the whole percent changes.
-        double pop = Math.Max(0, 1 - (t - _popAt) / .26);
+        double pop = _minimal ? 0 : Math.Max(0, 1 - (t - _popAt) / .26);
         _pop.ScaleX = _pop.ScaleY = 1 + .055 * pop * pop;
     }
 

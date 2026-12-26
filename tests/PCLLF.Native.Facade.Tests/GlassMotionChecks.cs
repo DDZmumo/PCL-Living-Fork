@@ -114,6 +114,26 @@ internal static class GlassMotionChecks
 
     internal static void LegacyScheduler(FixtureEnvironment environment)
     {
+        // Profile changes must not turn delayed application commands into instant actions.
+        bool command = false, after = false;
+        var visual = new Border { Opacity = 0 };
+        var reduced = new AnimationNativeRuntime(new AnimationHost {
+            Clock = () => 0, AnimationSetting = () => 9, NewUuid = () => 1,
+            ReduceMotion = () => true, Number = Convert.ToDouble,
+            NewLinearEasing = () => new AnimationEaseLinear(), Error = (e, _) => throw e
+        });
+        reduced.Engine.AniStart(new[] {
+            reduced.Factories.AaOpacity(visual, 1, time: 500),
+            reduced.Factories.AaCode(() => command = true, delay: 40),
+            reduced.Factories.AaCode(() => after = true, after: true)
+        }, "profile");
+        reduced.Engine.AniTimer(8);
+        Check(visual.Opacity == 1 && !command && !after, "Reduced motion changed command delay.");
+        reduced.Engine.AniTimer(34);
+        Check(command && !after, "A deferred command skipped its ordering.");
+        reduced.Engine.AniTimer(8);
+        Check(after && !reduced.Engine.AniIsRun("profile"), "Reduced motion lost the final callback.");
+
         using var firstDispatch = new ManualResetEventSlim();
         using var animationRan = new AutoResetEvent(false);
         var gate = new object();
@@ -157,6 +177,43 @@ internal static class GlassMotionChecks
         }
         Check(error is null, $"The animation worker threw: {error}");
         environment.AssertNoForbiddenIo();
+    }
+
+    private static void ProfileEntrance()
+    {
+        if (!MotionPreferences.AllowsAnimation) return;
+        var prior = MotionPreferences.Profile;
+        var panel = new StackPanel();
+        var rows = Enumerable.Range(0, 100).Select(_ => new Border { Height = 44, Opacity = .8 }).ToArray();
+        foreach (var item in rows) panel.Children.Add(item);
+        var scroll = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden };
+        var window = new Window { Content = scroll, Width = 350, Height = 300, WindowStyle = WindowStyle.None,
+            ShowInTaskbar = false, ShowActivated = false, Top = -30000, Left = -30000 };
+        try {
+            window.Show();
+            window.UpdateLayout();
+            VisualAssetChecks.Drain();
+            MotionPreferences.SetProfile(PCLCS.VisualProfile.Balanced);
+            scroll.ScrollToVerticalOffset(44 * 40 + 10);
+            window.UpdateLayout();
+            StaggeredEntrance.Play(rows);
+            int count = rows.Count(item => item.Opacity == 0);
+            Check(count is >= 6 and <= 9 && rows[40].Opacity == 0 && rows[0].Opacity == .8 && rows[^1].Opacity == .8,
+                $"Balanced started {count} animations for a scrolled 300 DIP list.");
+            Check(rows[40].RenderTransform is MatrixTransform, "The entrance updated multiple transform properties.");
+            MotionPreferences.SetProfile(PCLCS.VisualProfile.Performance);
+            VisualAssetChecks.Pump(() => rows.All(item => item.Opacity == .8), "interrupted row recovery");
+            StaggeredEntrance.Play(rows);
+            Check(rows.All(item => item.Opacity == .8), "Performance mode started row animations.");
+            MotionPreferences.SetProfile(PCLCS.VisualProfile.Quality);
+            StaggeredEntrance.Play(rows);
+            Check(rows.All(item => item.Opacity == 0), "Full motion skipped an existing row.");
+            Console.WriteLine($"PASS list profiles: 100 rows, {count} animated in the scrolled viewport, 100 in quality, 0 in performance.");
+        } finally {
+            window.Close();
+            VisualAssetChecks.Drain();
+            MotionPreferences.SetProfile(prior);
+        }
     }
 
     private static void WallpaperSamplingDuringTransform()
@@ -255,6 +312,7 @@ internal static class GlassMotionChecks
 
     internal static void Run(Window window, GlassLauncherView view, ImageSource icon)
     {
+        ProfileEntrance();
         WallpaperSamplingDuringTransform();
         ResetPointerIntent(view);
         view.SetState(State(icon, true));
