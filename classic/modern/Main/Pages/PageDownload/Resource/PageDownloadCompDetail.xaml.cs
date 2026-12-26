@@ -70,8 +70,12 @@ namespace PCL
             }
         }
 
-        public PageDownloadResourceDetail()
+        private readonly bool autoRun;
+        public PageDownloadResourceDetail() : this(autoRun: true) { }
+
+        internal PageDownloadResourceDetail(bool autoRun)
         {
+            this.autoRun = autoRun;
             __LfAttachOwnHandles();
             ResourceFileLoader = new ModLoader.LoaderTask<int, List<ResourceVersion>>("Resource File", task => {
                 var worker = Thread.CurrentThread;
@@ -108,7 +112,7 @@ namespace PCL
                 Error = new Func<global::System.Exception>(() => this.ResourceFileLoader.Error),
                 Files = new Func<global::System.Collections.Generic.List<global::PCL.ResourceVersion>>(() => this.ResourceFileLoader.Output),
                 ProjectFiles = new Func<global::System.String, global::PCLCS.ResourcePlatforms, global::System.Collections.Generic.List<global::PCL.ResourceVersion>>((Id, Platform) => global::PCL.ResourceVersion.FromProjectId(Id, Platform)),
-                Initialize = new Action(() => this.PageLoaderInit(this.Load, this.PanLoad, this.PanMain, this.CardIntro, this.ResourceFileLoader, (_) => this.Load_OnFinish())),
+                Initialize = new Action(() => this.PageLoaderInit(this.Load, this.PanLoad, this.PanMain, this.CardIntro, this.ResourceFileLoader, (_) => this.Load_OnFinish(), AutoRun: autoRun)),
                 Restart = new Action<global::System.Boolean>(Force => this.PageLoaderRestart(IsForceRestart: Force)),
                 FilterButton = global::PCL.PageDownloadResourceDetail.CreateFilterButton,
                 FilterChecked = new Action<global::System.Windows.FrameworkElement, global::System.Boolean>((Button, Value) => ((global::PCL.MyRadioButton)Button).Checked = Value),
