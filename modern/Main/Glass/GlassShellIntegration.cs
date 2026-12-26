@@ -10,6 +10,7 @@ using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -255,6 +256,7 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         View.MinimizeRequested += OnMinimize;
         View.CloseRequested += OnClose;
         View.DragRequested += OnDrag;
+        View.PreviewMouseDown += OnWindowPreviewDrag;
         View.RegionsChanged += OnRegionsChanged;
         View.PageContentReleased += OnContentReleased;
         foreach (Button button in new[] { View.NavDownload, View.TopNavDownload, View.NavFavorites, View.TopNavFavorites })
@@ -787,7 +789,7 @@ internal sealed partial class GlassShellIntegration : IDisposable {
 
     private void SelectLinkMode(bool ipv6) {
         if (_linkIpv6Active == ipv6) return;
-        _linkIpv6Active = ipv6; _staticSidebar = null; _owner.PageNameRefresh(); RequestPageRefresh();
+        _linkIpv6Active = ipv6; _staticSidebar = null; _directPage = null; _owner.PageNameRefresh(); RequestPageRefresh();
     }
 
     private static readonly (string Name, FormMain.PageType Route)[] HeaderRoutes = [
@@ -897,6 +899,19 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         // windows, across both navigation layouts, without changing hit testing inside the page content.
         ReleaseCapture();
         SendMessage(handle, 0xA1, (nint)2, 0);
+    }
+
+    private void OnWindowPreviewDrag(object sender, MouseButtonEventArgs e) {
+        if (e.Handled || e.ChangedButton != MouseButton.Left || e.OriginalSource is not DependencyObject source) return;
+        bool inDragChrome = false;
+        for (DependencyObject? item = source; item is not null && !ReferenceEquals(item, View); item = item is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(item) : LogicalTreeHelper.GetParent(item)) {
+            if (item is System.Windows.Controls.Primitives.ButtonBase or System.Windows.Controls.Primitives.TextBoxBase or PasswordBox or Selector or System.Windows.Controls.Primitives.RangeBase or Thumb or System.Windows.Documents.Hyperlink) return;
+            if (ReferenceEquals(item, View.FindName("TopNavigationSurface")) || ReferenceEquals(item, View.FindName("Header")) || ReferenceEquals(item, View.FindName("NavigationSurface"))) inDragChrome = true;
+            if (ReferenceEquals(item, View.FindName("ShellRoot"))) break;
+        }
+        if (!inDragChrome) return;
+        OnDrag(this, EventArgs.Empty);
+        e.Handled = true;
     }
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
@@ -1754,6 +1769,7 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         View.ThemeToggleRequested -= OnThemeToggle;
         View.MinimizeRequested -= OnMinimize; View.CloseRequested -= OnClose;
         View.DragRequested -= OnDrag;
+        View.PreviewMouseDown -= OnWindowPreviewDrag;
         View.RegionsChanged -= OnRegionsChanged;
         View.PageContentReleased -= OnContentReleased;
         View.NavDownload.MouseEnter -= PrepareResources;

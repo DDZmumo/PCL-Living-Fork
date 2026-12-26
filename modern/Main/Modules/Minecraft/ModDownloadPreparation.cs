@@ -111,7 +111,7 @@ internal static partial class ModDownloadInstaller
         if (owner is null) { ModMain.Hint("请先选择游戏实例。", ModMain.HintType.Red); return; }
         try {
             string reuseTarget = ModTarget(Path.Combine(owner.PathIndie, "mods"), fileName);
-            if (LocalResourceReuseService.TryReuse(reuseTarget, version.Hash, version.Size, out string localSource, out _)) {
+            if (LocalResourceReuseService.TryReuse(reuseTarget, version.Hash, version.Size, out string localSource, out _, "下载模组：" + (project.TranslatedName ?? fileName))) {
                 ModBase.RunInUi(() => ModMain.Hint($"已从本地校验并复用 {Path.GetFileName(localSource)}，未重复下载。", ModMain.HintType.Green));
                 return;
             }

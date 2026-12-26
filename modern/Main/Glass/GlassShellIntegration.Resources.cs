@@ -85,7 +85,7 @@ internal sealed partial class GlassShellIntegration
         }
         if (!favorites) {
             rows.Add(new GlassSidebarItem { Label = LauncherText.Get("实例模板"), IsHeader = true });
-            rows.Add(Item(LauncherText.Get("以模板创建 · Beta"), SubPage.DownloadTemplates, GlassSidebarIcons.Download));
+            rows.Add(Item(LauncherText.Get("实例模板 · Beta"), SubPage.DownloadTemplates, GlassSidebarIcons.Download));
         }
         return rows;
 

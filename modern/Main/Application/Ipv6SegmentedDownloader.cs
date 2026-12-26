@@ -115,6 +115,9 @@ internal static class Ipv6SegmentedDownloadService
                 if (sources.Count == 0) return Fail("服务器支持分片，但所有候选公网源都无法通过绑定地址访问该目标：" + diagnostic.Summary, null);
                 int distinct = sources.Select(address => address.ToString()).Distinct(StringComparer.OrdinalIgnoreCase).Count();
                 _degraded = distinct < 2; _multi = distinct >= 2;
+                // Never create more than two concurrent range connections per verified reachable source. High shard
+                // counts on a single-NIC/NAT path previously amplified retries and timeouts without adding capacity.
+                count = Math.Min(count, Math.Max(2, distinct * 2));
                 Logger.Info("多 IP 多路径下载：诊断排序=" + string.Join(" > ", diagnostic.Paths.Where(path => path.Reachable).Select(path => $"{path.SourceAddress}({path.AverageLatencyMs:0}ms/抖动{path.JitterMs:0}ms/评分{path.Score:0})")));
                 if (_degraded) Logger.Warn("多 IP 多路径下载：诊断后只有 1 条可达路径，当前只能同源多线程降级，不能宣称多 IP 加速。");
                 Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(destination))!);

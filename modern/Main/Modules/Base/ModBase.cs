@@ -28,7 +28,7 @@ namespace PCL
         #region 声明
 
         // 下列版本信息由更新器自动修改
-        public const string ReleaseBaselineVersion = "1.9.0-beta.2";
+        public const string ReleaseBaselineVersion = "1.9.0-beta.3";
         public const bool ReleaseBaselineIsPrerelease = true;
 #if OFFICIAL_RELEASE
         public const string VersionBaseName = ReleaseBaselineVersion;

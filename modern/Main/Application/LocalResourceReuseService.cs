@@ -13,9 +13,15 @@ namespace PCL;
 /// <summary>Reuses a local artifact only when its content digest and length match the provider's expected values.</summary>
 internal static class LocalResourceReuseService
 {
+    internal sealed record ReuseRecord(DateTime TimeUtc, string Operation, string Source, string Destination, string Hash, long Bytes);
+    private static readonly object RecordsGate = new();
+    private static readonly List<ReuseRecord> Records = new();
+    internal static event Action? Changed;
+    internal static IReadOnlyList<ReuseRecord> CurrentReuseList { get { lock (RecordsGate) return Records.ToArray(); } }
+    internal static void ClearReuseList() { lock (RecordsGate) Records.Clear(); Changed?.Invoke(); }
     internal static bool Enabled => Settings.Get<bool>("ToolLocalResourceReuse");
 
-    internal static bool TryReuse(string destination, string? expectedHash, long expectedSize, out string sourcePath, out string reason)
+    internal static bool TryReuse(string destination, string? expectedHash, long expectedSize, out string sourcePath, out string reason, string operation = "资源下载")
     {
         sourcePath = ""; reason = "";
         if (!Enabled) { reason = "本地资源复用已关闭"; return false; }
@@ -25,7 +31,7 @@ internal static class LocalResourceReuseService
         string target = Path.GetFullPath(destination);
         try
         {
-            if (File.Exists(target) && Verified(target, expected, expectedSize, algorithm.Value)) { sourcePath = target; reason = "目标位置已有校验一致的文件"; return true; }
+            if (File.Exists(target) && Verified(target, expected, expectedSize, algorithm.Value)) { sourcePath = target; reason = "目标位置已有校验一致的文件"; Record(operation, target, target, expected, expectedSize); return true; }
             foreach (string candidate in Candidates(target, expectedSize).OrderByDescending(path => CommonRootScore(path, target)))
             {
                 if (PathUtils.IsSame(candidate, target) || !Verified(candidate, expected, expectedSize, algorithm.Value)) continue;
@@ -39,6 +45,7 @@ internal static class LocalResourceReuseService
                 }
                 finally { try { if (File.Exists(staged)) File.Delete(staged); } catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { } }
                 sourcePath = candidate;
+                Record(operation, candidate, target, expected, expectedSize);
                 Logger.Info($"本地资源复用：{candidate} → {target}，内容哈希 {algorithm.Value.Name}:{expected.ToLowerInvariant()} 校验一致，已跳过网络下载。");
                 return true;
             }
@@ -46,6 +53,14 @@ internal static class LocalResourceReuseService
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or CryptographicException)
         { Logger.Warn(error, "本地资源复用失败，将回退网络下载"); reason = error.Message; return false; }
+    }
+
+    private static void Record(string operation, string source, string destination, string hash, long expectedSize)
+    {
+        var record = new ReuseRecord(DateTime.UtcNow, string.IsNullOrWhiteSpace(operation) ? "资源操作" : operation, source, destination, hash.ToLowerInvariant(), expectedSize);
+        lock (RecordsGate) Records.Add(record);
+        Logger.Info($"本地复用清单：[{record.Operation}] {record.Source} → {record.Destination}，{record.Hash}，{record.Bytes} 字节");
+        try { Changed?.Invoke(); } catch (Exception error) { Logger.Warn(error, "通知本地复用清单变化失败"); }
     }
 
     internal static bool Matches(string path, string expectedHash, long expectedSize = -1)

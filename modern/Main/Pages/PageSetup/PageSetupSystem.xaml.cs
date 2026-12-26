@@ -34,7 +34,7 @@ public partial class PageSetupSystem : GlassWorkspacePage
         BtnSystemSettingImp.Click += (_, _) => ModMain.Hint(LauncherText.Get("该功能尚在开发中！"), Log: false);
         RefreshBackupRetention();
         _multiPathTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromMilliseconds(500) };
-        _multiPathTimer.Tick += (_, _) => RefreshMultiPathLive();
+        _multiPathTimer.Tick += (_, _) => { RefreshMultiPathLive(); RefreshLocalReuseLog(); };
         RefreshMultiPathControls();
         Loaded += (_, _) => {
             PanBack.ScrollToTop();
@@ -42,6 +42,7 @@ public partial class PageSetupSystem : GlassWorkspacePage
             RefreshBackupStorage();
             _multiPathTimer.Start();
             RefreshMultiPathLive();
+            RefreshLocalReuseLog();
         };
         Unloaded += (_, _) => _multiPathTimer.Stop();
     }
@@ -202,6 +203,17 @@ public partial class PageSetupSystem : GlassWorkspacePage
         foreach (SegmentedShardStatus shard in status.Shards ?? Array.Empty<SegmentedShardStatus>())
             lines.Add($"分片 {shard.Index + 1}: {shard.SourceAddress} -> {(status.Source?.Authority ?? "目标")} · {shard.State} · {shard.BytesReceived}/{shard.Length} 字节 · {shard.BytesPerSecond / 1024d / 1024d:0.00} MiB/s · 尝试 {shard.Attempts} · 绑定={shard.SourceBound}" + (shard.LastError is null ? "" : " · " + shard.LastError));
         LabMultiPathLive.Text = string.Join(Environment.NewLine, lines);
+    }
+
+    private void ClearLocalReuseLog_Click(object sender, RoutedEventArgs args) { LocalResourceReuseService.ClearReuseList(); RefreshLocalReuseLog(); }
+
+    private void RefreshLocalReuseLog()
+    {
+        if (LabLocalReuseLog is null) return;
+        var records = LocalResourceReuseService.CurrentReuseList;
+        if (records.Count == 0) { LabLocalReuseLog.Text = "本次运行尚未复用本地资源（或开关已关闭）。"; return; }
+        LabLocalReuseLog.Text = $"本次运行共复用 {records.Count} 项：" + Environment.NewLine + string.Join(Environment.NewLine, records.AsEnumerable().Reverse().Select(item =>
+            $"[{item.TimeUtc.ToLocalTime():HH:mm:ss}] {item.Operation} · {Path.GetFileName(item.Source)} → {item.Destination} · {item.Hash} · {item.Bytes} 字节"));
     }
 
     private void QueueThreadWarning()

@@ -110,7 +110,7 @@ internal static class GlassPageLayout
 
     internal static Mode ModeOf(object page) => page.GetType().Name switch {
         "PageInstanceMmcComponents" => Mode.Cards,
-        "GlassLaunchOptionsPage" or "GlassLocalResourcesPage" or "GlassPersonalizationPage" => Mode.Settings,
+        "GlassLaunchOptionsPage" or "GlassLocalResourcesPage" or "GlassPersonalizationPage" or "GlassLaunchPresetsPage" or "GlassTemplatesPage" or "GlassIpv6NetworkPage" => Mode.Settings,
         string name when name.StartsWith("PageSetup", StringComparison.Ordinal) => Mode.Settings,
         string name when name.StartsWith("PageInstance", StringComparison.Ordinal) => Mode.Settings,
         "PageDownloadInstall" or "PageDownloadModify" or "PageOtherTest" or "GlassHelpPage" or "GlassHelpDetailPage" or

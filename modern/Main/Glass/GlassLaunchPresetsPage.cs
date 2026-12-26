@@ -25,6 +25,7 @@ internal sealed class GlassLaunchPresetsPage : GlassWorkspacePage
         scroll.Content = _sections;
         Child = scroll;
         AttachScroll(scroll);
+        Loaded += (_, _) => Refresh();
     }
 
     internal void Open()

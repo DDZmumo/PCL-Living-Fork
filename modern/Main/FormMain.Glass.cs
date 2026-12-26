@@ -42,7 +42,7 @@ public partial class FormMain {
     internal PageSubType GlassFavoritesSubPage { get; private set; } = PageSubType.Default;
     internal PageSubType GlassMoreSubPage { get; private set; } = PageSubType.OtherHelp;
     internal int GlassPageCode => (int)PageCurrent.Page;
-    internal string GlassPageTitle => PageCurrent.Page == PageType.Download && PageCurrentSub == PageSubType.DownloadTemplates ? "以模板创建"
+    internal string GlassPageTitle => PageCurrent.Page == PageType.Download && PageCurrentSub == PageSubType.DownloadTemplates ? "实例模板"
         : PageCurrent.Page == PageType.Other && PageCurrentSub == PageSubType.OtherPresets ? "多预设启动"
         : PageCurrent.Page == PageType.Other && PageCurrentSub == PageSubType.OtherTemplates ? "模板实例"
         : PageCurrent.Page == PageType.Other && PageCurrentSub == PageSubType.OtherIpv6 ? "IPv6 联机"

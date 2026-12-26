@@ -39,7 +39,7 @@
                 </local:GlassSettingItem>
                 <local:GlassSettingItem Title="并行分片路径" Description="分片会先对实际下载目标做逐路径诊断，再优先分配给延迟低、抖动小、连通稳定的源地址。">
                     <ComboBox Style="{DynamicResource GlassPresentationComboBox}" x:Name="ComboMultiPathShards" SelectionChanged="MultiPathOptionChanged">
-                        <ComboBoxItem Content="2 个" Tag="2" /><ComboBoxItem Content="4 个" Tag="4" /><ComboBoxItem Content="8 个" Tag="8" /><ComboBoxItem Content="16 个" Tag="16" />
+                        <ComboBoxItem Content="2 个（保守）" Tag="2" /><ComboBoxItem Content="4 个（推荐）" Tag="4" /><ComboBoxItem Content="6 个" Tag="6" /><ComboBoxItem Content="8 个（诊断后自动限流）" Tag="8" />
                     </ComboBox>
                 </local:GlassSettingItem>
                 <local:GlassSettingItem Title="每连接超时" Description="单分片连接或读取超时后只重试该分片尚未完成的字节区间。">
@@ -55,6 +55,10 @@
                 </local:GlassSettingItem>
                 <local:GlassSettingItem Title="本地资源复用" Description="创建实例、安装模板内容或下载资源前，按文件哈希在所有已知实例与缓存中查找完全一致的文件；只比对文件名相同不会复用。">
                     <CheckBox Style="{DynamicResource GlassPresentationSwitch}" x:Name="CheckLocalResourceReuse" local:SettingService.Key="ToolLocalResourceReuse" />
+                </local:GlassSettingItem>
+                <local:GlassSettingItem Title="本次复用清单" Description="每次实际复用时记录操作、来源、目标、校验算法与完整哈希；网络下载失败回退或未通过哈希校验的资源不会出现在这里。">
+                    <Button Style="{DynamicResource GlassPresentationButton}" x:Name="BtnClearLocalReuseLog" Content="清空本次清单" Click="ClearLocalReuseLog_Click" />
+                    <local:GlassSettingItem.Extra><TextBlock x:Name="LabLocalReuseLog" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource GlassPresentationSecondary}" /></local:GlassSettingItem.Extra>
                 </local:GlassSettingItem>
                 <local:GlassSettingItem Title="路径诊断" Description="对每条候选源地址绑定本地接口并探测下载目标，记录连通性、平均延迟、抖动和评分；不会把失败或未绑定地址计为可用路径。">
                     <StackPanel Orientation="Horizontal">

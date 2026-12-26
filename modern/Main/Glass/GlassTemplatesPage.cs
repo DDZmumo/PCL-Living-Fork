@@ -28,6 +28,7 @@ internal sealed class GlassTemplatesPage : GlassWorkspacePage
     internal GlassTemplatesPage()
     {
         var scroll = GlassDialogControls.Scroll(); scroll.Content = _sections; Child = scroll; AttachScroll(scroll);
+        Loaded += (_, _) => Refresh();
     }
 
     internal void Open() { Refresh(); Scroll?.ScrollToTop(); }
