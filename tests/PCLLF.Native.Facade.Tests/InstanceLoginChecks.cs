@@ -4,6 +4,7 @@ using Microsoft.Win32;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Newtonsoft.Json.Linq;
@@ -225,6 +226,7 @@ internal static class InstanceLoginChecks {
     private static void CheckWorkbenchPicker(ImageSource avatar) {
         using var view = new GlassLauncherView();
         using var accounts = new GlassAccountWorkspace(view);
+        CheckDeleteConfirmation(accounts);
         view.SetAccountWorkspace(accounts.Side, accounts.Scene);
         var state = new GlassLauncherViewState { AccountName = "Alex", AccountAvatar = avatar, AccountMethod = "示例皮肤站 2",
             AccountMethodLocked = true, InstanceName = "Fabric 1.21.1", HasInstance = true };
@@ -338,6 +340,33 @@ internal static class InstanceLoginChecks {
             Application.Current.Resources = resources;
             foreach ((string key, var value) in original) Native.Set(host, key, value);
         }
+    }
+
+    private static void CheckDeleteConfirmation(GlassAccountWorkspace accounts) {
+        int deletes = 0;
+        var panel = (Grid)Native.Call(typeof(GlassAccountWorkspace), "DeleteButton", accounts, new Action(() => deletes++))!;
+        using var display = new Display(panel, false);
+        var confirm = (Button)panel.Children[0];
+        var trash = (Button)panel.Children[1];
+        void Enter(Button button) => button.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,
+            PresentationSource.FromVisual(button)!, Environment.TickCount, Key.Return) { RoutedEvent = Keyboard.KeyDownEvent });
+        void CheckCollapsed() {
+            Native.Check(!confirm.IsTabStop && !confirm.IsEnabled && !confirm.Focus() && trash.IsEnabled && trash.IsTabStop,
+                "Hidden delete confirmation was available to the keyboard.");
+            confirm.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Native.Check(deletes == 0, "A hidden confirmation deleted an account.");
+        }
+        CheckCollapsed();
+        Enter(trash);
+        Native.Check(confirm.IsEnabled && confirm.IsTabStop && !trash.IsEnabled && !trash.IsTabStop,
+            "Keyboard activation did not expose the confirmation button.");
+        VisualAssetChecks.Pump(() => !confirm.IsEnabled, "Expire account delete confirmation");
+        CheckCollapsed();
+        Enter(trash);
+        Enter(confirm);
+        Enter(confirm);
+        Native.Check(deletes == 1 && !confirm.IsEnabled && trash.IsEnabled,
+            "An explicit keyboard confirmation must delete exactly once.");
     }
 
     private sealed class ClassicAccountStore : ILegacySettingsStore {
