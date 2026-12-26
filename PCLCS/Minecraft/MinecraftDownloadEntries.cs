@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Linq;
 using Microsoft.VisualBasic;
 using Microsoft.VisualBasic.CompilerServices;
@@ -14,6 +15,55 @@ public class MinecraftOptiFineEntryData {
     public string Inherit { get => inherit; set { if (value.EndsWithF(".0")) value = Strings.Left(value, value.Length - 2); inherit = value; } }
     public string ReleaseTime = null!;
     public string? RequiredForgeVersion;
+    public string? RequiredNeoForgeVersion;
+
+    internal void SetForgeRequirement(string raw) {
+        // The upstream "forge" column also carries NeoForge labels. Never strip
+        // "Forge " from the middle of a loader name or interpret Neo118 as #118.
+        string value = raw.Trim();
+        RequiredNeoForgeVersion = null;
+        if (NeoRequirement(value) is { } neo) {
+            RequiredNeoForgeVersion = neo;
+            RequiredForgeVersion = null;
+            return;
+        }
+        if (value.StartsWith("Forge ", StringComparison.OrdinalIgnoreCase))
+            value = value["Forge ".Length..].TrimStart();
+        if (value.StartsWith("#", StringComparison.Ordinal)) value = value[1..].TrimStart();
+        RequiredForgeVersion = string.IsNullOrWhiteSpace(raw) || TryRevision(value, out _) || Version.TryParse(value, out _)
+            ? value : null;
+    }
+
+    private static bool TryRevision(string value, out int revision) =>
+        int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out revision);
+
+    private static string? NeoRequirement(string? value) {
+        if (value is null) return null;
+        if (value.StartsWith("NeoForge ", StringComparison.OrdinalIgnoreCase))
+            return value["NeoForge ".Length..].Trim();
+        // Manifests written by 1.8.3 stripped the "Forge " and "#" inside "NeoForge #118".
+        if (value.StartsWith("Neo", StringComparison.OrdinalIgnoreCase) && TryRevision(value[3..], out _))
+            return "#" + value[3..];
+        return null;
+    }
+
+    public bool MatchesNeoForge(MinecraftForgelikeEntryData neo) {
+        if (!neo.IsNeoForge || Inherit != neo.Inherit || neo.Version is null) return false;
+        string? requirement = RequiredNeoForgeVersion ?? NeoRequirement(RequiredForgeVersion);
+        if (string.IsNullOrWhiteSpace(requirement)) return false;
+        if (requirement.StartsWith("#", StringComparison.Ordinal))
+            return TryRevision(requirement[1..].Trim(), out int revision) &&
+                revision == (neo.Version.Revision >= 0 ? neo.Version.Revision : neo.Version.Build);
+        return Version.TryParse(requirement, out var exact) && Version.TryParse(neo.VersionName, out var actual) && actual == exact;
+    }
+
+    public bool MatchesForge(MinecraftForgelikeEntryData forge) {
+        if (forge.IsNeoForge || Inherit != forge.Inherit || RequiredForgeVersion is null || RequiredNeoForgeVersion is not null) return false;
+        string requirement = RequiredForgeVersion.Trim();
+        if (requirement.Length == 0) return true;
+        if (TryRevision(requirement, out int revision)) return forge.Version.Revision == revision;
+        return Version.TryParse(requirement, out var version) && forge.Version == version;
+    }
 }
 public abstract class MinecraftForgelikeEntryData : IComparable<MinecraftForgelikeEntryData> {
     public bool IsNeoForge;

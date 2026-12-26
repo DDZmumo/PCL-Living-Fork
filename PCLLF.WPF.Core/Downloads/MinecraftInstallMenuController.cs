@@ -55,7 +55,8 @@ public sealed partial class MinecraftInstallMenuController<TView, TVirtual, TCli
     public void McDownloadMenuSave(object sender, RoutedEventArgs args) { TView view = View(sender); host.SaveMinecraft(() => (host.Title(view), (JToken)view.Tag), false); }
     public TVirtual OptiFineDownloadListItem(TOptiFine entry, TClick click, bool saveOnly) => Virtual(() => new() {
         Title = entry.DisplayName, Info = (entry.IsPreview ? "测试版" : "正式版") + (Same(entry.ReleaseTime, "") ? "" : "，发布于 " + entry.ReleaseTime) +
-            (entry.RequiredForgeVersion is null ? "，不兼容 Forge" : Same(entry.RequiredForgeVersion, "") ? "" : "，兼容 Forge " + entry.RequiredForgeVersion),
+            (entry.RequiredNeoForgeVersion is { Length: > 0 } neo ? "，NeoForge " + neo :
+                entry.RequiredForgeVersion is null ? "，不兼容 Forge" : Same(entry.RequiredForgeVersion, "") ? "" : "，兼容 Forge " + entry.RequiredForgeVersion),
         Logo = host.ImageRoot() + "Blocks/GrassPath.png", Tag = entry
     }, click, saveOnly ? OptiFineSaveContMenuBuild : OptiFineContMenuBuild);
     public void OptiFineSaveContMenuBuild(object sender, EventArgs args) => host.SetButtons(sender, new() { Button(MinecraftInstallMenuIcon.Info, "更新日志", OptiFineLog_Click, 1.05) });

@@ -35,8 +35,7 @@ public sealed class MinecraftDownloadCatalog<TOptiFine, TForge, TNeoForge, TLite
                 entry.ReleaseTime = string.Join("/", new[] { releaseTime[index].Split('.')[2], releaseTime[index].Split('.')[1], releaseTime[index].Split('.')[0] });
                 entry.IsPreview = name[index].ContainsIgnoreCase("pre"); entry.Inherit = name[index].ToString().Split(' ')[0];
                 entry.FileName = (name[index].ContainsIgnoreCase("pre") ? "preview_" : "") + "OptiFine_" + name[index].Replace(" ", "_") + ".jar";
-                entry.RequiredForgeVersion = forge[index].Replace("Forge ", "").Replace("#", "");
-                if (entry.RequiredForgeVersion.Contains("N/A")) entry.RequiredForgeVersion = null;
+                entry.SetForgeRequirement(forge[index]);
                 entry.InstanceName = entry.Inherit + "-OptiFine_" + name[index].AfterFirst(" ").Replace(" ", "_"); versions.Add(entry);
             }
             return new("OptiFine 官方源", true, versions);
@@ -50,8 +49,8 @@ public sealed class MinecraftDownloadCatalog<TOptiFine, TForge, TNeoForge, TLite
                 TOptiFine entry = host.OptiFine();
                 entry.DisplayName = (token["mcversion"]!.ToString() + token["type"]!.ToString().Replace("HD_U", "").Replace("_", " ") + " " + token["patch"]!.ToString()).Replace(".0 ", " ");
                 entry.ReleaseTime = ""; entry.IsPreview = token["patch"]!.ToString().ContainsIgnoreCase("pre"); entry.Inherit = token["mcversion"]!.ToString();
-                entry.FileName = token["filename"]!.ToString(); entry.RequiredForgeVersion = (token["forge"] ?? new JValue("")).ToString().Replace("Forge ", "").Replace("#", "");
-                if (entry.RequiredForgeVersion.Contains("N/A")) entry.RequiredForgeVersion = null;
+                entry.FileName = token["filename"]!.ToString();
+                entry.SetForgeRequirement(token["forge"]?.ToString() ?? "");
                 entry.InstanceName = entry.Inherit + "-OptiFine_" + (token["type"]!.ToString() + " " + token["patch"]!.ToString()).Replace(".0 ", " ").Replace(" ", "_").Replace(entry.Inherit + "_", ""); versions.Add(entry);
             }
             return new("BMCLAPI", false, versions);

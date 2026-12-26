@@ -65,6 +65,11 @@ public sealed partial class DownloadInstallPageController<TOptiFine, TForgeLike,
         State.SelectedOptiFabric?.Version ?? State.SelectedOptiFabric?.Id ?? State.SelectedOptiFabric?.Display, State.SelectedLiteLoader?.JsonToken?["version"]!.ToString());
     public void NameKeyDown(Key key) { if (key == Key.Enter && State.IsInSelectPage && host.View().Start.IsEnabled) StartClick(); }
     public void StartClick() {
+        if (State.SelectedNeoForge is { } neo && State.SelectedOptiFine is { } opti &&
+            (!opti.MatchesNeoForge(neo) || !Same(neo.Inherit, State.VanillaName))) {
+            host.Message(new ModpackMessage { Text = LauncherText.Get("所选 OptiFine 与 NeoForge 版本不匹配，请重新选择。"), Title = LauncherText.Get("提示"), Button1 = LauncherText.Get("确定") });
+            return;
+        }
         string name = host.View().Name.Text;
         TRequest request = new() { NewInstanceName = name, InstanceFolder = host.MinecraftFolder() + "versions\\" + name + "\\", Components = GetSelectedComponents(),
             MinecraftJson = State.VanillaData!["url"]!.ToString(), ForgeEntry = State.SelectedForge, NeoForgeEntry = State.SelectedNeoForge, FabricApi = State.SelectedFabricApi, OptiFabric = State.SelectedOptiFabric, LiteLoaderEntry = State.SelectedLiteLoader };

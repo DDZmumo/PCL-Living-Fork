@@ -431,8 +431,95 @@ internal static class GlassPresentationChecks
         }
         Invoke(Descendants(section).OfType<Button>().Single(button => AutomationProperties.GetName(button) == "安装 26.4-pre-2"));
         Native.Check(selected.SequenceEqual(new[] { "26.4-pre-2" }), "The preview tile did not select its own version.");
+        CheckOptiFineForgeFiltering(page, environment.Root);
         environment.AssertNoForbiddenIo();
         Console.WriteLine("PASS latest download tiles: wrapped release dates, visible install actions, equal height and version selection.");
+    }
+
+    private static void CheckOptiFineForgeFiltering(PageDownloadInstall page, string root)
+    {
+        string[] requirements = ["NeoForge #118", "Forge #118", "Forge 26.3.0.118", "Forge #119",
+            "Forge N/A", "", "Neo118", "unknown", "9999999999999999999", "Forge 26.3.0.119", "NeoForge #119"];
+        string html = string.Concat(requirements.Select((label, i) =>
+            $"<td class='colForge'>{label}</td><td class='colDate'>01.12.2026</td><a href=\"OptiFine_26.3_HD_U_K{i}.jar\">"));
+        string json = new JArray(requirements.Select((label, i) => new JObject {
+            ["mcversion"] = "26.3", ["type"] = "HD_U", ["patch"] = $"K{i}",
+            ["filename"] = $"OptiFine_26.3_HD_U_K{i}.jar", ["forge"] = label
+        })).ToString();
+        var sources = new MinecraftDownloadSources(new() { RetryRequest = request => request.RequireJson ? json : html });
+        var catalog = new MinecraftDownloadCatalog<ModDownload.DlOptiFineListEntry, ModDownload.DlForgeVersionEntry,
+            ModDownload.DlNeoForgeListEntry, ModDownload.DlLiteLoaderListEntry>(sources, new() { OptiFine = () => new() });
+        object host = InstallHost(page);
+        FreezeInstallFeeds(host);
+        var feed = (DownloadInstallSource<List<ModDownload.DlOptiFineListEntry>>)Native.Get(host, "OptiFine")!;
+        feed.Finished = () => true;
+        var component = (Func<DownloadInstallComponent, DownloadInstallComponentView>)Native.Get(host, "Component")!;
+        var panel = component(DownloadInstallComponent.OptiFine).Versions;
+        var controller = Native.Property(typeof(PageDownloadInstall), "Service").GetValue(page)!;
+        page.VanillaName = "26.3";
+        var neoFeed = (DownloadInstallSource<List<ModDownload.DlNeoForgeListEntry>>)Native.Get(host, "NeoForge")!;
+        var neo118 = new ModDownload.DlNeoForgeListEntry("26.3.0.118");
+        var neo119 = new ModDownload.DlNeoForgeListEntry("26.3.0.119");
+        var other = new ModDownload.DlNeoForgeListEntry("26.2.0.119");
+        neoFeed.Finished = () => true;
+        neoFeed.Output = () => [neo119, neo118, other];
+        Native.Set(host, "Loading", (Func<DownloadInstallComponent, DownloadInstallLoadingView?>)(kind =>
+            new() { IsLoader = () => kind != DownloadInstallComponent.Forge, LoadingState = () => 999 }));
+        Native.Set(host, "ReloadSelected", (Action)(() => { }));
+        var neoPanel = component(DownloadInstallComponent.NeoForge).Versions;
+        object? Call(string method, params object?[] args) => Native.Call(controller.GetType(), method, controller, args);
+        foreach (var entries in new[] { catalog.DlOptiFineListOfficialMain().Value, catalog.DlOptiFineListBmclapiMain().Value }) {
+            Native.Check(entries[0].RequiredForgeVersion is null && entries[0].RequiredNeoForgeVersion == "#118",
+                "The NeoForge label was parsed as a Forge requirement.");
+            entries.Add(new() { Inherit = "26.3", DisplayName = "26.3 cached", RequiredForgeVersion = "Neo118" });
+            feed.Output = () => entries;
+            page.SelectedForge = new ModDownload.DlForgeVersionEntry("26.3.0.118", null, "26.3");
+            Native.Call(controller.GetType(), "OptiFineLoaded", controller);
+            Native.Check(panel.Children.Count == 3 && entries.Where((_, i) => i is 1 or 2 or 5)
+                .All(entry => panel.Children.OfType<FrameworkElement>().Any(row => ReferenceEquals(row.Tag, entry))),
+                "A NeoForge or malformed requirement interrupted the Forge list or matched the wrong build.");
+            page.SelectedForge = null;
+            Native.Call(controller.GetType(), "OptiFineLoaded", controller);
+            Native.Check(panel.Children.Count == entries.Count, "Clearing Forge did not restore all standalone OptiFine entries.");
+            var k3 = entries[10];
+            Native.Check(k3.MatchesNeoForge(neo119) && !k3.MatchesNeoForge(other) && !k3.MatchesNeoForge(neo118) &&
+                entries.Last().MatchesNeoForge(neo118) && !entries[1].MatchesNeoForge(neo118),
+                "NeoForge match lost the Minecraft, build or loader boundary.");
+            Call("NeoForgeSelected", new Button { Tag = neo119 }, null);
+            Native.Check(Call("LoadOptiFineGetError") is null && panel.Children.Count == 1 &&
+                ReferenceEquals(((FrameworkElement)panel.Children[0]).Tag, k3), "NeoForge-first selection exposed incompatible OptiFine rows.");
+            Call("OptiFineSelected", panel.Children[0], null);
+            Native.Check(ReferenceEquals(page.SelectedNeoForge, neo119) && ReferenceEquals(page.SelectedOptiFine, k3),
+                "Choosing the advertised OptiFine build removed NeoForge.");
+            Call("NeoForgeClear");
+            Call("OptiFineClear");
+            Call("OptiFineSelected", new Button { Tag = k3 }, null);
+            var neoRows = neoPanel.Children.OfType<FrameworkElement>().Where(r => r.Tag is ModDownload.DlNeoForgeListEntry).ToList();
+            Native.Check(Call("LoadNeoForgeGetError") is null && neoRows.Count > 0 && neoRows.All(r => ReferenceEquals(r.Tag, neo119)),
+                "OptiFine-first selection exposed incompatible NeoForge rows.");
+            Call("NeoForgeSelected", neoRows[0], null);
+            var components = (McComponents)Call("GetSelectedComponents")!;
+            Native.Check(components.ModLoaderVersions[ModLoaders.NeoForge] == neo119.VersionName &&
+                components.OptiFineEntry?.ToObject<ModDownload.DlOptiFineListEntry>()?.MatchesNeoForge(neo119) == true,
+                "The selected pair did not round-trip through the installation manifest.");
+            var request = new ModDownloadLib.McInstallRequest { NewInstanceName = "NeoOpti", MinecraftFolder = root,
+                InstanceFolder = Path.Combine(root, "versions", "NeoOpti"), MinecraftJson = "https://example.invalid/client.json",
+                Components = components, NeoForgeEntry = neo119 };
+            var loaders = ModDownloadLib.McInstallLoadersGet(request);
+            Native.Check(loaders.Any(loader => loader.Name.StartsWith("下载 NeoForge ")) &&
+                loaders.Any(loader => loader.Name.StartsWith("下载 OptiFine ")), "The install plan lost one component.");
+            request.NeoForgeEntry = neo118;
+            bool rejected = false;
+            try { ModDownloadLib.McInstallLoadersGet(request); }
+            catch (InvalidOperationException error) when (error.Message.Contains("OptiFine")) { rejected = true; }
+            Native.Check(rejected, "The installer accepted a stale NeoForge build.");
+            Call("OptiFineSelected", new Button { Tag = entries[1] }, null);
+            Native.Check(page.SelectedNeoForge is null && neoPanel.Children.Count == 0 && Call("LoadNeoForgeGetError") is not null,
+                "A stale NeoForge selection or row survived filtering.");
+            page.SelectedOptiFine = null;
+            page.SelectedNeoForge = null;
+        }
+        Console.WriteLine("PASS OptiFine catalog and installation list: official/BMCLAPI, NeoForge #118, cached Neo118 and numeric Forge builds.");
     }
 
     private static void NativeInstallStart(FixtureEnvironment environment)
