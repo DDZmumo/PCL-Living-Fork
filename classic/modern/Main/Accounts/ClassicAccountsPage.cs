@@ -511,6 +511,7 @@ internal sealed class ClassicAccountsPage : MyPageRight
         private bool _busy, _choosing;
         private string _sitesSignature = "", _charactersSignature = "";
         private CancellationTokenSource _heads = new();
+        private readonly CancellationTokenSource _roleLifetime = new();
 
         internal ExternalView(ClassicAccountsPage page, string? externalServer)
         {
@@ -643,11 +644,12 @@ internal sealed class ClassicAccountsPage : MyPageRight
 
         private async Task UseAsync(SkinSiteCharacter character)
         {
-            if (_busy || !_page.CanUse(this)) return;
+            if (_busy || _roleLifetime.IsCancellationRequested || !_page.CanUse(this)) return;
             SetBusy(true, "正在切换到 " + character.Profile.Name + "…");
-            bool used = await ClassicAccountOps.UseCharacterAsync(_page._source, character, chooseSite: _page._selection is { ChooseServer: true });
+            var request = character with { SelectionLifetime = _roleLifetime.Token };
+            bool used = await ClassicAccountOps.UseCharacterAsync(_page._source, request, chooseSite: _page._selection is { ChooseServer: true });
             SetBusy(false);
-            if (!_page.CanUse(this)) return;
+            if (_roleLifetime.IsCancellationRequested || !_page.CanUse(this)) return;
             if (used) {
                 EndChoosing();
                 ModMain.Hint(LauncherText.Format("已切换到外置登录角色 {0}", character.Profile.Name), ModMain.HintType.Green);
@@ -711,6 +713,7 @@ internal sealed class ClassicAccountsPage : MyPageRight
 
         public void Leave()
         {
+            _roleLifetime.Cancel();
             _heads.Cancel();
             EndChoosing();
         }
