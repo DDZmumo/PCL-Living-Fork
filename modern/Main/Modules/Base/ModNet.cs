@@ -141,6 +141,7 @@ namespace PCL
         }
         public static void NetDownloadByClient(global::System.String Url, global::System.String LocalPath, global::System.Boolean SimulateBrowserHeaders = false)
         {
+            if (PCL.Ipv6DirectDownloadRouter.TryDownload(Url, LocalPath)) return;
             global::PCL.ModNet.NativeRuntime.NetDownloadByClient(Url, LocalPath, SimulateBrowserHeaders);
         }
         public static void NetDownloadByLoader(global::System.String Url, global::System.String LocalPath, global::PCL.ModLoader.LoaderBase LoaderToSyncProgress = null, global::MeloongCore.FileChecker Check = null, global::System.Boolean SimulateBrowserHeaders = false)
