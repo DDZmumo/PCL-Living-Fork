@@ -60,7 +60,6 @@
                     <StackPanel Orientation="Horizontal">
                         <TextBox Style="{DynamicResource GlassPresentationTextBox}" x:Name="TextMultiPathDiagnosticUrl" Width="310" Height="36" Text="https://speed.cloudflare.com/__down?bytes=1048576" ToolTip="用于诊断的实际 HTTPS 文件地址；目标需允许 Range。" />
                         <Button Style="{DynamicResource GlassPresentationButton}" x:Name="BtnMultiPathDiagnose" Content="开始诊断" Margin="8,0,0,0" Click="MultiPathDiagnose_Click" />
-                        <Button Style="{DynamicResource GlassPresentationButton}" x:Name="BtnMultiPathNetworkDetails" Content="手动源地址 / 联机" Margin="8,0,0,0" Click="MultiPathNetworkDetails_Click" />
                     </StackPanel>
                     <local:GlassSettingItem.Extra><TextBlock x:Name="LabMultiPathDiagnostic" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource GlassPresentationSecondary}" Margin="0,8,0,0" /></local:GlassSettingItem.Extra>
                 </local:GlassSettingItem>
