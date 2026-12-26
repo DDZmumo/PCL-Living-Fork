@@ -122,6 +122,7 @@ public sealed class ResourcePageHost<TInstance, TEntry, TOnline>
     public Func<TInstance?> CurrentInstance = null!;
     public Func<TInstance, string> GameFolder = null!, VersionPath = null!, GameVersion = null!;
     public Func<TInstance, bool> AllowsInstance = null!, IsLocked = null!, NeedsSchematicLoader = null!, QuickPlaySupported = null!;
+    public Func<bool> HideInstanceModify = static () => false;
     public Func<bool> HasRunningGame = null!, ModpackEnabled = null!, IsCurrentPage = null!, AnimationEnabled = null!, BackupBusy = null!;
     public Func<string, string, bool> SamePath = null!;
     public Func<string, string> RemoveExtendedPrefix = null!;

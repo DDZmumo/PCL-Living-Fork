@@ -14,7 +14,7 @@ public sealed class LegacyAuxiliaryNavigationController
     private readonly LegacyAuxiliaryNavigationHost host;
     private readonly LegacyAuxiliaryNavigationView view;
     private readonly bool setup;
-    private bool isLoad, isPageSwitched;
+    private bool loaded, syncing;
     private LegacySetupPageHost Common => host.Common;
 
     private bool Read(string key) => Conversions.ToBoolean(Common.Read(key));
@@ -25,12 +25,66 @@ public sealed class LegacyAuxiliaryNavigationController
         this.setup = setup;
     }
 
-    public void InitializePageId()
+    // The schematic item is a command. Even when visible it cannot host a right-hand page.
+    internal static int ResolveRoute(bool setup, int id, bool pack, bool force, Func<string, bool> read)
     {
-        if (setup)
-            host.SetPageId(host.ModpackEnabled() || !Read("UiHiddenSetupLaunch") ? 0 : !Read("UiHiddenSetupUi") ? 2 : !Read("UiHiddenSetupSystem") ? 3 : !Read("UiHiddenSetupLink") ? 1 : 0);
-        else
-            host.SetPageId(!Read("UiHiddenOtherHelp") ? 0 : !Read("UiHiddenOtherAbout") ? 1 : !Read("UiHiddenOtherTest") ? 2 : 5);
+        var options = setup ? LauncherVisibility.Setup : LauncherVisibility.More;
+        if (setup && pack) {
+            if (id == 3) return id;
+            if (id is 4 or 7 or 8 or 9 || id == 2 && PackGuard.Locked(PackFeature.Personalization)) return 3;
+        }
+        if ((!setup && id == 3) || (!force && LauncherVisibility.Hidden(options, id, read)))
+            return setup && pack ? 3 : LauncherVisibility.FirstVisible(options, key => !force && read(key), classic: true);
+        return id;
+    }
+
+    public void InitializePageId() => host.SetPageId(Math.Max(0, Normalize(0)));
+
+    public void RefreshSections(Panel menu)
+    {
+        bool force = host.HiddenForceShow(), pack = setup && host.ModpackEnabled();
+        TextBlock? heading = null;
+        bool any = false;
+        MyListItemView? first = null, current = null;
+        foreach (UIElement element in menu.Children)
+        {
+            if (element is TextBlock label) {
+                heading = label;
+                heading.Visibility = Visibility.Collapsed;
+                continue;
+            }
+            if (element is not MyListItemView item) continue;
+            if (item.Tag is not null) {
+                int route = host.ParseTag(item.Tag);
+                bool show = !setup && route == 3
+                    ? force || !LauncherVisibility.Hidden(LauncherVisibility.More, route, Read)
+                    : (!setup || route != 1 || host.LegacyLink()) && ResolveRoute(setup, route, pack, force, Read) == route;
+                item.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            }
+            if (item.Visibility != Visibility.Visible) continue;
+            if (heading is not null) {
+                heading.Margin = new Thickness(13, any ? 16 : 2, 5, 4);
+                heading.Visibility = Visibility.Visible;
+                heading = null;
+            }
+            any = true;
+            if (item.Tag is null || item.Type != MyListItemView.CheckType.RadioBox) continue;
+            first ??= item;
+            if (host.ParseTag(item.Tag) == host.PageId()) current = item;
+        }
+        menu.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
+        if (first is null) return;
+        // Let the user finish editing visibility in Personalization. Normalize again on re-entry.
+        if (loaded && current is null && setup && host.PageId() == 2 &&
+            (!pack || !PackGuard.Locked(PackFeature.Personalization))) return;
+        var target = current ?? (pack ? view.System() : first);
+        int id = host.ParseTag(target.Tag);
+        if (loaded && current is null) PageChange(id);
+        else host.SetPageId(id);
+        if (target.Checked) return;
+        syncing = true;
+        try { target.SetChecked(true, false, false); }
+        finally { syncing = false; }
     }
 
     // Select the page before the replacement HWND is shown. Its parent will mount both
@@ -39,83 +93,25 @@ public sealed class LegacyAuxiliaryNavigationController
     {
         if (!setup || Normalize(2) != 2) throw new InvalidOperationException("Personalization is not available.");
         host.SetPageId(2);
-        isPageSwitched = true;
         view.UI().SetChecked(true, false, false);
     }
 
     public void Loaded()
     {
-        if (setup && host.ModpackEnabled())
-        {
-            isLoad = true;
-            host.HiddenRefresh();
-            host.ApplyModpackVisibility();
-            if (!isPageSwitched)
-                view.Launch().SetChecked(true, false, false);
-            return;
-        }
-
-        bool hidden = false;
-        if (setup)
-        {
-            if (view.Launch().Checked && Read("UiHiddenSetupLaunch"))
-                hidden = true;
-            if (view.UI().Checked && Read("UiHiddenSetupUi"))
-                hidden = true;
-            if (view.System().Checked && Read("UiHiddenSetupSystem"))
-                hidden = true;
-            if (view.Link().Checked && Read("UiHiddenSetupLink"))
-                hidden = true;
-        }
-        else
-        {
-            if (view.Help().Checked && Read("UiHiddenOtherHelp"))
-                hidden = true;
-            if (view.About().Checked && Read("UiHiddenOtherAbout"))
-                hidden = true;
-            if (view.Test().Checked && Read("UiHiddenOtherTest"))
-                hidden = true;
-        }
-
-        if (host.HiddenForceShow())
-            hidden = false;
-        if (isLoad && !hidden)
-            return;
-        isLoad = true;
         host.HiddenRefresh();
-        if (isPageSwitched)
-            return;
-        if (setup)
-        {
-            if (!Read("UiHiddenSetupLaunch"))
-                view.Launch().SetChecked(true, false, false);
-            else if (!Read("UiHiddenSetupUi"))
-                view.UI().SetChecked(true, false, false);
-            else if (!Read("UiHiddenSetupSystem"))
-                view.System().SetChecked(true, false, false);
-            else if (!Read("UiHiddenSetupLink"))
-                view.Link().SetChecked(true, false, false);
-            else
-                view.Launch().SetChecked(true, false, false);
-        }
-        else
-        {
-            if (!Read("UiHiddenOtherHelp"))
-                view.Help().SetChecked(true, false, false);
-            else if (!Read("UiHiddenOtherAbout"))
-                view.About().SetChecked(true, false, false);
-            else if (!Read("UiHiddenOtherTest"))
-                view.Test().SetChecked(true, false, false);
-            else
-                view.Agent?.Invoke().SetChecked(true, false, false);
-        }
+        loaded = true;
     }
 
-    public void Unloaded() => isPageSwitched = false;
+    public void Unloaded() => loaded = false;
     public void PageCheck(FrameworkElement sender)
     {
-        if (sender.Tag is not null)
-            PageChange(host.ParseTag(sender.Tag));
+        if (syncing || sender.Tag is null) return;
+        int route = host.ParseTag(sender.Tag);
+        if (loaded) PageChange(route);
+        else {
+            int id = Normalize(route);
+            if (id >= 0) host.SetPageId(id);
+        }
     }
 
     private int Normalize(int id)
@@ -128,7 +124,7 @@ public sealed class LegacyAuxiliaryNavigationController
         }
         else
             id = LegacyAuxiliaryNavigationHost.NormalizeOther(id);
-        return id;
+        return ResolveRoute(setup, id, setup && host.ModpackEnabled(), host.HiddenForceShow(), Read);
     }
 
     public MyPageRightView PageGet(int id = -1)
@@ -183,10 +179,9 @@ public sealed class LegacyAuxiliaryNavigationController
     public void PageChange(int id, bool force = false)
     {
         id = Normalize(id);
-        if (host.PageId() == id && (!setup || !force))
+        if (id < 0 || host.PageId() == id && (!setup || !force))
             return;
         Common.AddAnimationSuppression(1);
-        isPageSwitched = true;
         try
         {
             PageChangeRun(PageGet(id));

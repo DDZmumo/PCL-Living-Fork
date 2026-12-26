@@ -413,6 +413,46 @@
     <Style x:Key="GlassPresentationSettingsCheckBox" TargetType="CheckBox" BasedOn="{StaticResource GlassPresentationCheckBox}">
         <Setter Property="FontSize" Value="14" />
     </Style>
+    <!-- The active layer fades using the same motion driver as the settings switches. -->
+    <Style x:Key="GlassVisibilityChoice" TargetType="CheckBox" BasedOn="{StaticResource GlassPresentationSettingsCheckBox}">
+        <Setter Property="MinHeight" Value="32" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="Margin" Value="0,0,8,8" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="CheckBox">
+                    <Grid>
+                        <Border x:Name="Surface" Background="{DynamicResource GlassPresentationField}" CornerRadius="9"
+                                BorderBrush="{DynamicResource GlassPresentationControlStroke}" BorderThickness="1" />
+                        <StackPanel Orientation="Horizontal" Margin="11,0,12,0" VerticalAlignment="Center">
+                            <Path Width="16" Height="16" Data="{Binding}" Stroke="{TemplateBinding Foreground}"
+                                  StrokeThickness="1.35" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                            <TextBlock Margin="7,0,0,0" VerticalAlignment="Center" Text="{TemplateBinding Content}"
+                                       Foreground="{TemplateBinding Foreground}" Style="{x:Null}" />
+                        </StackPanel>
+                        <Border x:Name="TrackActive" Background="{DynamicResource GlassPresentationAccent}" CornerRadius="9"
+                                Opacity="0" IsHitTestVisible="False">
+                            <StackPanel Orientation="Horizontal" Margin="11,0,12,0" VerticalAlignment="Center">
+                                <Path Width="16" Height="16" Stroke="{DynamicResource GlassPresentationOnAccent}"
+                                      StrokeThickness="1.35" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                      Data="M1.5,1.5 L14.5,14.5 M6,3.5 Q11,2 15,8 Q14.4,9.3 13,10.6 M3,5 Q1.8,6.2 1,8 Q5,14.6 11,12 M6.3,6.3 A2.4,2.4 0 0 0 9.7,9.7" />
+                                <TextBlock Margin="7,0,0,0" VerticalAlignment="Center" Text="{TemplateBinding Content}"
+                                           Foreground="{DynamicResource GlassPresentationOnAccent}" Style="{x:Null}" />
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Surface" Property="Background" Value="{DynamicResource GlassPresentationHover}" />
+                            <Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource GlassPresentationFocusEdge}" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True"><Setter Property="Opacity" Value=".74" /></Trigger>
+                        <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".45" /><Setter Property="Cursor" Value="Arrow" /></Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
     <Style x:Key="GlassPresentationSwitch" TargetType="CheckBox" BasedOn="{StaticResource GlassPresentationCheckBox}">
         <Setter Property="Width" Value="44" />
         <Setter Property="motion:ToggleFeedback.Travel" Value="20" />

@@ -1230,7 +1230,7 @@ internal sealed class GlassAccountWorkspace : IDisposable
             });
         panel.Children.Add(slot);
         var title = Text(LauncherText.Get("等待选择角色"), 19, FontWeights.SemiBold); title.HorizontalAlignment = HorizontalAlignment.Center; title.Margin = new Thickness(0, 14, 0, 0);
-        var note = Text(account is null ? site.Name : (site.Name.Length > 0 ? site.Name + " · " : "") + account.Username, 12.5, FontWeights.Normal, secondary: true);
+        var note = Text(account is null || Settings.Get<bool>("UiLauncherEmail") ? site.Name : (site.Name.Length > 0 ? site.Name + " · " : "") + account.Username, 12.5, FontWeights.Normal, secondary: true);
         note.HorizontalAlignment = HorizontalAlignment.Center; note.Margin = new Thickness(0, 4, 0, 0); note.TextTrimming = TextTrimming.CharacterEllipsis; note.MaxWidth = 220;
         var hint = Text(LauncherText.Get("在右侧选择要使用的角色"), 12, FontWeights.Normal, secondary: true);
         hint.HorizontalAlignment = HorizontalAlignment.Center; hint.Margin = new Thickness(0, 18, 0, 0); hint.Opacity = .8;

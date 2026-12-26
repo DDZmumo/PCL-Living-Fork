@@ -201,11 +201,8 @@ public partial class FormMain {
     internal bool HasOpenGlassDialog => glassShell?.HasOpenNativeDialog == true;
     internal void RefreshInstanceKeybindings() => (glassShell?.ActiveKeybindings ?? PageRight as PageInstanceKeybindings)?.RefreshBindings();
     internal void RefreshInstanceWorkspacePage(PageSubType route) => glassShell?.RequestPageRefresh();
-    internal static bool ShowMorePage(PageSubType sub) => sub is PageSubType.OtherSchematics or PageSubType.OtherWorldExplorer or PageSubType.OtherLogs or PageSubType.OtherAgent || LauncherAppearanceSettings.HiddenForceShow || !Settings.Get<bool>(sub switch {
-        PageSubType.OtherHelp => "UiHiddenOtherHelp",
-        PageSubType.OtherAbout => "UiHiddenOtherAbout",
-        _ => "UiHiddenOtherTest"
-    });
+    internal static bool ShowMorePage(PageSubType sub) =>
+        !PCLCS.LauncherVisibility.Hidden(PCLCS.LauncherVisibility.More, (int)sub, LauncherAppearanceSettings.Hidden);
     internal void ReloadGlassHelp() => glassShell?.ReloadHelp();
     internal void OpenGlassJavaCatalogue() => glassShell?.OpenJavaCatalogue();
     internal bool GlassMessageActive => glassShell?.HasDirectMessage == true;

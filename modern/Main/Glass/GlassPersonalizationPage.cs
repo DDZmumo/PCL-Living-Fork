@@ -121,8 +121,106 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
         BuildVisualizerPalette(readWallpaperColors);
 
         BuildHomepageSettings();
+        BuildVisibilitySettings();
         Loaded += (_, _) => Refresh();
     }
+
+    private void BuildVisibilitySettings()
+    {
+        var section = new StackPanel();
+        _sections.Children.Add(section);
+        var rows = GlassSettingRows.Group(section, LauncherText.Get("功能隐藏"), out var heading);
+        var help = new DockPanel { Margin = new Thickness(0, 13, 0, 13) };
+        var shortcut = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(12, 0, 0, 0) };
+        var key = new Border { Child = _resources.Text("F12"), Padding = new Thickness(7, 2, 7, 2),
+            CornerRadius = new CornerRadius(5), BorderThickness = new Thickness(1, 1, 1, 2), Margin = new Thickness(0, 0, 7, 0) };
+        key.SetResourceReference(Border.BackgroundProperty, "GlassPresentationField");
+        key.SetResourceReference(Border.BorderBrushProperty, "GlassPresentationEdge");
+        shortcut.Children.Add(key);
+        var reveal = _resources.Note("", 12);
+        reveal.VerticalAlignment = VerticalAlignment.Center;
+        shortcut.Children.Add(reveal);
+        DockPanel.SetDock(shortcut, Dock.Right);
+        help.Children.Add(shortcut);
+        var description = _resources.Note(LauncherText.Get("点击项目即可隐藏，再次点击恢复。"), 13);
+        description.TextWrapping = TextWrapping.Wrap;
+        description.VerticalAlignment = VerticalAlignment.Center;
+        help.Children.Add(description);
+        rows.Children.Add(help);
+        Add("主页面", PCLCS.LauncherVisibility.Main);
+        Add("设置子页面", PCLCS.LauncherVisibility.Setup);
+        Add("更多子页面", PCLCS.LauncherVisibility.More);
+        Add("特定功能", PCLCS.LauncherVisibility.Features);
+        _readers.Add(() => {
+            section.Visibility = Visible(!LauncherAppearanceSettings.Hidden("UiHiddenFunctionHidden"));
+            bool forced = LauncherAppearanceSettings.HiddenForceShow;
+            heading.Text = LauncherText.Get(forced ? "功能隐藏 · 暂时显示中" : "功能隐藏");
+            reveal.Text = LauncherText.Get(forced ? "恢复隐藏" : "暂时显示");
+            description.Text = LauncherText.Get(ModModpackMode.Enabled
+                ? "整合包限制仍然生效。" : "点击项目即可隐藏，再次点击恢复。");
+        });
+
+        void Add(string name, IReadOnlyList<PCLCS.LauncherVisibility.Option> options)
+        {
+            var title = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
+            var count = _resources.Note("", 12);
+            DockPanel.SetDock(count, Dock.Right);
+            count.VerticalAlignment = VerticalAlignment.Center;
+            title.Children.Add(count);
+            var label = _resources.Text(LauncherText.Get(name));
+            label.FontWeight = FontWeights.SemiBold;
+            title.Children.Add(label);
+            var choices = new WrapPanel { Margin = new Thickness(0, 0, -8, 0) };
+            foreach (var option in options) {
+                var check = Toggle(option.Key);
+                check.Style = _resources.Style("GlassVisibilityChoice");
+                check.Content = LauncherText.Get(option.Label);
+                check.Tag = option.Key;
+                check.DataContext = Geometry.Parse(VisibilityGlyph(option.Key));
+                AutomationProperties.SetName(check, (string)check.Content);
+                if (option.Hint is not null) check.ToolTip = LauncherText.Get(option.Hint);
+                choices.Children.Add(check);
+            }
+            _readers.Add(() => {
+                int hidden = 0;
+                foreach (CheckBox check in choices.Children) if (check.IsChecked == true) hidden++;
+                count.Text = LauncherText.Format("已隐藏 {0} / {1}", hidden, options.Count);
+            });
+            rows.Children.Add(new StackPanel { Margin = new Thickness(0, 14, 0, 6), Children = { title, choices } });
+        }
+    }
+
+    // 16 DIP outline glyphs. Keep the icon slot fixed when it changes to the crossed eye.
+    private static string VisibilityGlyph(string key) => key switch {
+        "UiHiddenPageDownload" => "M8,1.5 V10 M4.5,6.5 L8,10 11.5,6.5 M2,10 V14 H14 V10",
+        "UiHiddenPageFavorites" => "M8,14 L2.5,8.5 C-1,4.2 4,0 8,4.1 C12,0 17,4.2 13.5,8.5 Z",
+        "UiHiddenPageLink" => "M5.5,6 L9,2.5 A3.2,3.2 0 0 1 13.5,7 L11.8,8.7 M10.5,10 L7,13.5 A3.2,3.2 0 0 1 2.5,9 L4.2,7.3 M6,10 L10,6",
+        "UiHiddenPageSetup" => "M8,1 L14,4.5 V11.5 L8,15 2,11.5 V4.5 Z M5.5,8 A2.5,2.5 0 1 0 10.5,8 A2.5,2.5 0 1 0 5.5,8",
+        "UiHiddenPageOther" => "M2,8 h1 M7.5,8 h1 M13,8 h1",
+        "UiHiddenSetupLaunch" => "M4,2 L14,8 4,14 Z",
+        "UiHiddenSetupJava" => "M2,6 H12 V9 Q12,14 7,14 Q2,14 2,9 Z M12,7 H13 A2,2 0 0 1 13,11 H12 M5,1 V3 M9,1 V3",
+        "UiHiddenSetupPersonal" => "M1.5,4 H14 L11,1 M14.5,12 H2 L5,15 M6,8 H10",
+        "UiHiddenSetupDownload" => "M2,5 H14 V14 H2 Z M1,2 H15 V5 H1 Z M6,8 H10",
+        "UiHiddenSetupBackup" => "M2,6 A6.2,6.2 0 1 1 2.5,11 M1.5,2.5 V6 H5 M8,4.5 V8 L11,10",
+        "UiHiddenSetupUi" => "M2,10 L10.5,1.5 14.5,5.5 6,14 1.5,14.5 Z M8.5,3.5 L12.5,7.5",
+        "UiHiddenSetupSystem" => "M2,4 H14 M2,12 H14 M5,2 V6 M11,10 V14",
+        "UiHiddenSetupLanguage" => "M1.5,8 A6.5,6.5 0 1 1 14.5,8 A6.5,6.5 0 1 1 1.5,8 M1.5,8 H14.5 M8,1.5 Q2,8 8,14.5 Q14,8 8,1.5",
+        "UiHiddenSetupExperiments" => "M5,1.5 H11 M6,2 V6 L2,13 Q2,14.5 4,14.5 H12 Q14,14.5 14,13 L10,6 V2 M4.5,9 H11.5",
+        "UiHiddenSetupUpdate" => "M2,6 A6,6 0 0 1 13.5,5 L14,6 M14,2 V6 H10 M14,10 A6,6 0 0 1 2,10 M2,14 V10 H6",
+        "UiHiddenOtherAgent" => "M7,1 Q7,7 1,8 Q7,9 7,15 Q8,9 14,8 Q8,7 7,1 M13,1 V5 M11,3 H15",
+        "UiHiddenOtherSchematics" => "M1.5,4.5 L8,1 14.5,4.5 V11.5 L8,15 1.5,11.5 Z M1.5,4.5 L8,8 14.5,4.5 M8,8 V15",
+        "UiHiddenOtherWorldExplorer" => "M1.5,3 L6,1.5 10,3 14.5,1.5 V13 L10,14.5 6,13 1.5,14.5 Z M6,1.5 V13 M10,3 V14.5",
+        "UiHiddenOtherTest" => "M2,5 H14 V14 H2 Z M5,5 V2 H11 V5 M2,8.5 H14 M8,7 V10",
+        "UiHiddenOtherLogs" => "M2,1.5 H14 V14.5 H2 Z M5,5 H11 M5,8 H11 M5,11 H8",
+        "UiLauncherEmail" => "M1.5,3 H14.5 V13 H1.5 Z M1.5,3 L8,8.5 14.5,3",
+        "UiHiddenFunctionSelect" => "M2,2 H6.5 V6.5 H2 Z M9.5,2 H14 V6.5 H9.5 Z M2,9.5 H6.5 V14 H2 Z M9.5,9.5 H14 V14 H9.5 Z",
+        "UiHiddenFunctionInstanceModify" => "M9,6 A4,4 0 0 1 13,1.5 L10.5,4 12,5.5 14.5,3 A4,4 0 0 1 10,8 L4,14 A1.5,1.5 0 0 1 2,12 Z",
+        "UiHiddenFunctionModUpdate" => "M2,11 V14 H14 V11 M8,11 V2 M4,6 L8,2 12,6",
+        "UiHiddenFunctionHidden" => "M1,8 Q8,-2 15,8 Q8,18 1,8 Z M6,8 A2,2 0 1 0 10,8 A2,2 0 1 0 6,8",
+        "UiHiddenOtherHelp" => "M1.5,8 A6.5,6.5 0 1 1 14.5,8 A6.5,6.5 0 1 1 1.5,8 M6,6 A2,2 0 1 1 9,7.7 Q8,8 8,9.5 M8,12 v.1",
+        _ => "M1.5,8 A6.5,6.5 0 1 1 14.5,8 A6.5,6.5 0 1 1 1.5,8 M8,7 V11.5 M8,4.5 v.1"
+    };
 
     private static bool PerformanceOn => Settings.Get<bool>(GlassShellIntegration.PerformanceModeKey);
 

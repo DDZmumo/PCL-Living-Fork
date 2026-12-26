@@ -13,6 +13,8 @@ internal static class LegacySettingsTests {
     internal static IEnumerable<(string Name, Action Run)> Cases() {
         yield return ("launcher language is shared, previews without switching and falls back safely", Language);
         yield return ("settings schema keeps all LF keys and old default types", Definitions);
+        yield return ("visibility preferences are shared, persisted and refresh navigation", VisibilityPreferences);
+        yield return ("hidden routes fall back in menu order and empty sections leave navigation", VisibilityRoutes);
         yield return ("settings DES retains independently computed LF wire-format vectors", DesWireFormat);
         yield return ("settings saves before callbacks and caches only ordinary values", CacheAndCallbackOrder);
         yield return ("unreadable account settings warn once per failure and recover external writes", DecryptionWarning);
@@ -59,7 +61,7 @@ internal static class LegacySettingsTests {
         // Notes use a version dismissal. Project favorites own their global JSON store;
         // the obsolete per-file favorite key is deliberately absent from active settings.
         // Base entries and the workbench's own copies of the personalisation settings.
-        Equal(256 + ShellScopedSettings.Keys.Count, fixture.Entries.Count);
+        Equal(267 + ShellScopedSettings.Keys.Count, fixture.Entries.Count);
         Equal(false, fixture.Entries["UiMusicRepeatOne"].DefaultValue);
         Equal(false, fixture.Entries["UiSkipWindowAnimations"].DefaultValue);
         Equal(false, ShellScopedSettings.IsScoped("UiSkipWindowAnimations"));
@@ -171,6 +173,85 @@ internal static class LegacySettingsTests {
         Equal(true, fixture.Entries["LoginMsJson"].Encrypted);
         Equal(false, fixture.Entries["CacheMsV2Migrated"].Encrypted);
     }
+    private static void VisibilityPreferences() {
+        int refreshes = 0, emailChanges = 0;
+        var fixture = new Fixture(onChanged: new Dictionary<string, Action<object>> {
+            ["UiHiddenPageLink"] = _ => refreshes++,
+            ["UiLauncherEmail"] = _ => emailChanges++
+        });
+        var active = LauncherVisibility.Main.Concat(LauncherVisibility.Setup)
+            .Concat(LauncherVisibility.More).Concat(LauncherVisibility.Features).ToArray();
+        Sequence(new[] { "UiHiddenPageDownload", "UiHiddenPageFavorites", "UiHiddenPageLink", "UiHiddenPageSetup", "UiHiddenPageOther" },
+            LauncherVisibility.Main.Select(item => item.Key));
+        Sequence(new[] { "UiLauncherEmail", "UiHiddenFunctionSelect", "UiHiddenFunctionInstanceModify", "UiHiddenFunctionModUpdate", "UiHiddenFunctionHidden" },
+            LauncherVisibility.Features.Select(item => item.Key));
+        foreach (var option in active) {
+            var entry = fixture.Entries[option.Key];
+            Equal(typeof(bool), entry.Type);
+            Equal(false, entry.DefaultValue);
+            Equal(LegacySettingSource.Normal, entry.Source);
+            Equal(false, ShellScopedSettings.IsScoped(option.Key));
+            Equal(false, fixture.Engine.Get(option.Key));
+            fixture.Engine.Set(option.Key, true);
+            entry.ValueCache.Clear();
+            Equal(true, fixture.Engine.Get(option.Key));
+        }
+        Equal(active.Length - 1, refreshes);
+        Equal(1, emailChanges);
+        Equal(0, fixture.Pcl.Writes.Count);
+        foreach (string key in new[] { "UiHiddenSetupLink", "UiHiddenOtherFeedback", "UiHiddenOtherVote" }) {
+            Equal(true, fixture.Entries.ContainsKey(key));
+            Equal(false, active.Any(option => option.Key == key));
+        }
+        bool Read(string key) => (bool)fixture.Engine.Get(key)!;
+        foreach (var page in LauncherVisibility.Main) {
+            Equal(true, LauncherVisibility.PageHidden(page.Key, Read));
+            Equal(true, LauncherVisibility.PageHidden(page.Key, Read, classic: true));
+            // Temporarily bypassing hidden preferences must not mutate the saved values.
+            Equal(false, LauncherVisibility.PageHidden(page.Key, _ => false));
+            Equal(true, Read(page.Key));
+        }
+    }
+
+    private static void VisibilityRoutes() {
+        // PageSubType numbers differ from display order. Classic projection management opens
+        // an instance picker and must never be selected as a navigation fallback.
+        Sequence(new[] {
+            ("UiHiddenSetupLaunch", 0), ("UiHiddenSetupJava", 6), ("UiHiddenSetupPersonal", 5),
+            ("UiHiddenSetupDownload", 7), ("UiHiddenSetupBackup", 8), ("UiHiddenSetupUi", 2),
+            ("UiHiddenSetupSystem", 3), ("UiHiddenSetupLanguage", 10), ("UiHiddenSetupExperiments", 9),
+            ("UiHiddenSetupUpdate", 4)
+        }, LauncherVisibility.Setup.Select(item => (item.Key, item.Route)));
+        Sequence(new[] {
+            ("UiHiddenOtherAgent", 5), ("UiHiddenOtherSchematics", 3), ("UiHiddenOtherWorldExplorer", 6),
+            ("UiHiddenOtherTest", 2), ("UiHiddenOtherHelp", 0), ("UiHiddenOtherLogs", 4), ("UiHiddenOtherAbout", 1)
+        }, LauncherVisibility.More.Select(item => (item.Key, item.Route)));
+        foreach (var (items, parent) in new[] {
+            (LauncherVisibility.Setup, "UiHiddenPageSetup"), (LauncherVisibility.More, "UiHiddenPageOther")
+        }) {
+            foreach (bool classic in new[] { false, true }) {
+                var hidden = new HashSet<string>(StringComparer.Ordinal) { parent };
+                Equal(true, LauncherVisibility.PageHidden(parent, hidden.Contains, classic));
+                hidden.Clear();
+                foreach (var option in items) {
+                    if (classic && option.Key == "UiHiddenOtherSchematics") continue;
+                    Equal(false, LauncherVisibility.PageHidden(parent, hidden.Contains, classic));
+                    Equal(option.Route, LauncherVisibility.FirstVisible(items, hidden.Contains, classic));
+                    Equal(false, LauncherVisibility.Hidden(items, option.Route, hidden.Contains));
+                    hidden.Add(option.Key);
+                    Equal(true, LauncherVisibility.Hidden(items, option.Route, hidden.Contains));
+                }
+                Equal(-1, LauncherVisibility.FirstVisible(items, hidden.Contains, classic));
+                Equal(true, LauncherVisibility.PageHidden(parent, hidden.Contains, classic));
+                Equal(false, LauncherVisibility.PageHidden("UiHiddenPageDownload", hidden.Contains, classic));
+                Equal(false, LauncherVisibility.Hidden(items, int.MaxValue, _ => true));
+                hidden.Remove(items[0].Key);
+                Equal(false, LauncherVisibility.PageHidden(parent, hidden.Contains, classic));
+                Equal(items[0].Route, LauncherVisibility.FirstVisible(items, hidden.Contains, classic));
+            }
+        }
+    }
+
     private static void DesWireFormat() {
         // Independent OpenSSL 3 DES-CBC/PKCS7 output, using the literal LF IV
         // UTF8("95168702") and old key bytes. These are fixed input/output
@@ -440,13 +521,14 @@ internal static class LegacySettingsTests {
         public readonly Store Pcl = new();
         public int OpenCount;
         public readonly LegacySettingsEngine<Instance, Entry, Plan> Engine;
-        public Fixture(Action<Exception?, string, LegacySettingsLogLevel, bool>? log = null) {
+        public Fixture(Action<Exception?, string, LegacySettingsLogLevel, bool>? log = null,
+            Dictionary<string, Action<object>>? onChanged = null) {
             Entries = LegacySettingsDefinitions.Create((key, value, source, encrypted, changed) => new Entry(key, value, source, encrypted, changed),
                 key => key switch {
                     "LoginType" => LoginKind.Legacy, "UiLauncherHue" => 225, "UiLauncherSat" => 100,
                     "UiLauncherDelta" => 115, "UiLauncherLight" => 40, "UiBackgroundOpacity" => 748,
                     _ => throw new Exception("Unexpected host default: " + key)
-                }, new Dictionary<string, Action<object>>());
+                }, onChanged ?? new Dictionary<string, Action<object>>());
             Engine = new LegacySettingsEngine<Instance, Entry, Plan>(() => Entries, () => this, () => new Plan(), new LegacySettingsHost<Instance> {
                 InstancePath = instance => instance.Path, Identify = () => "synthetic-device", RegistryFolder = () => "LivingPCL",
                 ReadIni = (file, key, fallback) => Ini.TryGetValue((file, key), out string? value) ? value : fallback,

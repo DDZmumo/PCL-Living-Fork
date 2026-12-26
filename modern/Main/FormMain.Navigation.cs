@@ -51,13 +51,22 @@ public partial class FormMain
         else if (target.Page == PageType.Favorites && ResourceBrowserCatalog.Find(subPage) is null)
             // There is no mixed favorites list: reopen the last category, starting with Mod.
             subPage = ResourceBrowserCatalog.Find(GlassFavoritesSubPage) is null ? PageSubType.DownloadMod : GlassFavoritesSubPage;
-        else if (target.Page == PageType.Setup)
+        else if (target.Page == PageType.Setup) {
             subPage = ModModpackMode.NormalizeSetupPage(subPage == PageSubType.SetupLink ? PageSubType.SetupLaunch : subPage);
+            if (LauncherAppearanceSettings.HideSetup((int)subPage)) {
+                int fallback = ModModpackMode.Enabled ? (int)PageSubType.SetupSystem :
+                    LauncherVisibility.FirstVisible(LauncherVisibility.Setup, LauncherAppearanceSettings.Hidden);
+                if (fallback < 0) return;
+                subPage = (PageSubType)fallback;
+            }
+        }
         else if (target.Page == PageType.Other) {
             if (subPage is not (PageSubType.OtherHelp or PageSubType.OtherAbout or PageSubType.OtherTest or PageSubType.OtherSchematics or PageSubType.OtherWorldExplorer or PageSubType.OtherLogs or PageSubType.OtherAgent)) subPage = PageSubType.OtherAbout;
-            if (!ShowMorePage(subPage))
-                subPage = ShowMorePage(PageSubType.OtherHelp) ? PageSubType.OtherHelp :
-                    ShowMorePage(PageSubType.OtherAbout) ? PageSubType.OtherAbout : PageSubType.OtherTest;
+            if (!ShowMorePage(subPage)) {
+                int fallback = LauncherVisibility.FirstVisible(LauncherVisibility.More, LauncherAppearanceSettings.Hidden);
+                if (fallback < 0) return;
+                subPage = (PageSubType)fallback;
+            }
         }
 
         if (glassShell is null || !glassShell.OwnsPage(target, subPage)) {

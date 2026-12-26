@@ -155,14 +155,18 @@ public sealed partial class ResourcePageController<TInstance, TEntry, TOnline>
         View.BtnHintDownload.Text = needsLoader ? "先安装 Mod 加载器" : View.BtnDownload.Text;
         View.BtnDownload.ToolTip = schematic ? (needsLoader ? "当前版本尚未安装 Mod 加载器，点击前往此版本的修改页面。" : "前往 Mod 下载页面搜索 Litematica（投影），使用当前游戏版本及加载器筛选。") : null;
         View.BtnHintDownload.ToolTip = View.BtnDownload.ToolTip;
-        View.BtnDownload.Visibility = !ReadOnlyResource && (needsLoader || ((Host.UpdatesSupported(Kind) || schematic) && !HideDownload)) ? Visibility.Visible : Visibility.Collapsed;
+        bool showDownload = needsLoader ? !Host.HideInstanceModify() : (Host.UpdatesSupported(Kind) || schematic) && !HideDownload;
+        View.BtnDownload.Visibility = !ReadOnlyResource && showDownload ? Visibility.Visible : Visibility.Collapsed;
         View.PanManageButtons.ColumnDefinitions[2].SharedSizeGroup = View.BtnDownload.Visibility == Visibility.Visible ? "Button" : null;
         View.BtnUpdate.Visibility = Host.UpdatesSupported(Kind) ? Visibility.Visible : Visibility.Collapsed;
         View.BtnHintDownload.Visibility = View.BtnDownload.Visibility;
         View.LabEmptyTitle.Text = "暂无" + Title;
         View.LabEmptyHint.Text = (Host.UpdatesSupported(Kind) ? "你可以下载新的" + Title + "，或者从已经下载好的文件安装。" : "可以从本地文件安装，或将文件拖入此页面。") + NewLine + "如果资源已经存在，请在版本设置中检查版本隔离选项。";
-        if (schematic) View.LabEmptyHint.Text = "投影/原理图文件需要配合投影 Mod（如 Litematica）在游戏内使用。" + NewLine +
-            (needsLoader ? "当前版本还没有 Mod 加载器，请先前往修改页面安装加载器。" : "可以前往 Mod 下载页面获取投影 Mod，再安装或拖入原理图文件。");
+        if (schematic) {
+            View.LabEmptyHint.Text = "投影/原理图文件需要配合投影 Mod（如 Litematica）在游戏内使用。";
+            if (View.BtnDownload.Visibility == Visibility.Visible)
+                View.LabEmptyHint.Text += NewLine + (needsLoader ? "当前版本还没有 Mod 加载器，请先前往修改页面安装加载器。" : "可以前往 Mod 下载页面获取投影 Mod，再安装或拖入原理图文件。");
+        }
         View.BtnUp.Visibility = schematic && !SamePath(root, folder) ? Visibility.Visible : Visibility.Collapsed;
         ApplyResourceLayout(); RenderList();
     }
@@ -390,7 +394,10 @@ public sealed partial class ResourcePageController<TInstance, TEntry, TOnline>
     private void SetStatus(string? text) { View.LabOperation.Text = text; View.LabOperation.Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible; UpdateButtons(); }
     public void DownloadNew() {
         if (Busy || Owner is null || ReadOnlyResource) return;
-        if (NeedsSchematicLoader) { Host.Navigate(0, Owner, ""); return; }
+        if (NeedsSchematicLoader) {
+            if (!Host.HideInstanceModify()) Host.Navigate(0, Owner, "");
+            return;
+        }
         if (HideDownload || (!Host.UpdatesSupported(Kind) && Kind != 4)) return;
         Host.Navigate(Kind == 4 ? 1 : Kind == 2 ? 2 : 3, Owner, Kind == 4 ? "Litematica" : View.GetSearch());
     }

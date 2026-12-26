@@ -134,14 +134,14 @@ internal sealed class GlassInstanceWorkspace
     {
         EnsureContext();
         bool mmc = _context.IsMmcFamily, pack = ModModpackMode.Enabled;
-        bool hideModify = !LauncherAppearanceSettings.HiddenForceShow && Settings.Get<bool>("UiHiddenFunctionInstanceModify");
+        bool hideModify = LauncherAppearanceSettings.Hidden("UiHiddenFunctionInstanceModify");
         var items = new List<GlassSidebarItem> {
             Item(LauncherText.Get("概览"), Route.InstanceOverall, "M2,7 L12,2 22,7 V17 L12,22 2,17 Z M2,7 L12,12 22,7 M12,12 V22"),
             Header(_context.ConfigSectionTitle),
             Item(LauncherText.Get("设置"), Route.InstanceSetup, ModBase.Logo.IconButtonSetup, reset: !pack && !mmc),
             Item("Java", Route.InstanceJava, GlassJavaGraphics.Icon)
         };
-        if (mmc || !hideModify) items.Add(Item(_context.ModifyTitle, Route.InstanceModify, mmc ? ModBase.Logo.IconButtonList : ModBase.Logo.IconButtonEdit, refresh: true));
+        if (!hideModify) items.Add(Item(_context.ModifyTitle, Route.InstanceModify, mmc ? ModBase.Logo.IconButtonList : ModBase.Logo.IconButtonEdit, refresh: true));
         items.Add(Item(LauncherText.Get("按键管理"), Route.InstanceKeybindings, InstanceSidebarIcons.Keyboard, refresh: true));
         items.Add(Item(LauncherText.Get("基础设置同步"), Route.InstancePersonal, ModBase.Logo.IconButtonPersonalSettings));
         items.Add(Header(_context.ToolsSectionTitle));

@@ -254,7 +254,7 @@ namespace PCL
                 ResetSetting = key => Settings.Reset(key),
                 IsUpdateLogSuppressed = () => IsCurrentUpdateLogSuppressed,
                 HasIniKey = (file, key) => ModBase.HasIniKey(file, key), ThemeRefresh = value => ModSecret.ThemeRefresh(value),
-                ThemeRefreshMain = RefreshGlassShell, RefreshHidden = RefreshGlassShell,
+                ThemeRefreshMain = RefreshGlassShell, RefreshHidden = LauncherAppearanceSettings.HiddenRefresh,
                 RefreshBackground = (first, second) => LauncherAppearanceSettings.BackgroundRefresh(first, second), RefreshMusic = (first, second) => ModMusic.MusicRefreshPlay(first, second),
                 CreateResizer = target => new MyResizer(target), WorkingAreaHeight = () => My.MyWpfExtension.Computer.Screen.WorkingArea.Height,
                 WorkingAreaWidth = () => My.MyWpfExtension.Computer.Screen.WorkingArea.Width, PixelToWpf = value => ModBase.GetWPFSize(value),

@@ -55,19 +55,22 @@ public sealed partial class ModpackModeController<TPage, TFolder, TInstance>
         if (main is not null) ApplyHeader(host.Header(main));
         ModpackModeSetupView? setup = host.Setup();
         if (setup is not null) {
-            setup.SystemTitle(active ? "启动器" : "其他");
             setup.Launch.Visibility = active || force || !host.Setting("UiHiddenSetupLaunch") ? Visibility.Visible : Visibility.Collapsed;
             setup.System.Visibility = active || force || !host.Setting("UiHiddenSetupSystem") ? Visibility.Visible : Visibility.Collapsed;
             setup.UI.Visibility = Restricted(PackFeature.Personalization) || (!force && host.Setting("UiHiddenSetupUi")) ? Visibility.Collapsed : Visibility.Visible;
             setup.Link.Visibility = Visibility.Collapsed;
             int visible = new[] { setup.Launch, setup.System, setup.UI }.Count(item => item.Visibility == Visibility.Visible);
             setup.ItemsPanel.Visibility = active || force || visible >= 2 ? Visibility.Visible : Visibility.Collapsed;
+            // The classic title adapter also resolves LF's extra sections after the legacy rows.
+            setup.SystemTitle(active ? "启动器" : "其他");
             IEnumerable<UIElement>? buttons = setup.SystemButtons();
             if (buttons is not null) foreach (UIElement button in buttons) button.Visibility = active ? Visibility.Collapsed : Visibility.Visible;
         }
         ModpackModeLaunchView? launch = host.Launch();
         if (launch is not null) {
-            launch.Version.Visibility = Policy?.Locked(PackFeature.Switch) == true ? Visibility.Collapsed : active || force || !host.Setting("UiHiddenFunctionSelect") ? Visibility.Visible : Visibility.Collapsed;
+            bool showManagement = force || !host.Setting("UiHiddenFunctionSelect");
+            launch.Version.Visibility = showManagement && Policy?.Locked(PackFeature.Switch) != true ? Visibility.Visible : Visibility.Collapsed;
+            if (!showManagement) launch.More.Visibility = Visibility.Collapsed;
             ApplyLaunchLayout(launch.More);
         }
         ApplyInstanceVisibility();
@@ -95,12 +98,15 @@ public sealed partial class ModpackModeController<TPage, TFolder, TInstance>
     }
     public void ApplyHeader(ModpackModeHeaderView view) {
         bool active = Enabled, force = host.ForceShow();
-        view.Panel.Visibility = active || force || !(host.Setting("UiHiddenPageDownload") && host.Setting("UiHiddenPageLink") && host.Setting("UiHiddenPageSetup") && host.Setting("UiHiddenPageOther") && host.Setting("UiHiddenPageFavorites")) ? Visibility.Visible : Visibility.Collapsed;
-        view.Download.Visibility = BlocksPage(host.Routes.Download) || (!force && host.Setting("UiHiddenPageDownload")) ? Visibility.Collapsed : Visibility.Visible;
-        view.Link.Visibility = BlocksPage(host.Routes.Link) || (!force && host.Setting("UiHiddenPageLink")) ? Visibility.Collapsed : Visibility.Visible;
-        view.Other.Visibility = BlocksPage(host.Routes.Other) || (!force && host.Setting("UiHiddenPageOther")) ? Visibility.Collapsed : Visibility.Visible;
-        if (view.Favorites is not null) view.Favorites.Visibility = BlocksPage(host.Routes.Favorites) || (!force && host.Setting("UiHiddenPageFavorites")) ? Visibility.Collapsed : Visibility.Visible;
-        view.Setup.Visibility = active || force || !host.Setting("UiHiddenPageSetup") ? Visibility.Visible : Visibility.Collapsed;
+        bool Hidden(string key) => !force && LauncherVisibility.PageHidden(key, host.Setting, classic: true);
+        view.Download.Visibility = BlocksPage(host.Routes.Download) || Hidden("UiHiddenPageDownload") ? Visibility.Collapsed : Visibility.Visible;
+        view.Link.Visibility = BlocksPage(host.Routes.Link) || Hidden("UiHiddenPageLink") ? Visibility.Collapsed : Visibility.Visible;
+        view.Other.Visibility = BlocksPage(host.Routes.Other) || Hidden("UiHiddenPageOther") ? Visibility.Collapsed : Visibility.Visible;
+        if (view.Favorites is not null) view.Favorites.Visibility = BlocksPage(host.Routes.Favorites) || Hidden("UiHiddenPageFavorites") ? Visibility.Collapsed : Visibility.Visible;
+        view.Setup.Visibility = active || !Hidden("UiHiddenPageSetup") ? Visibility.Visible : Visibility.Collapsed;
+        view.Panel.Visibility = active || view.Download.Visibility == Visibility.Visible || view.Link.Visibility == Visibility.Visible ||
+            view.Setup.Visibility == Visibility.Visible || view.Other.Visibility == Visibility.Visible || view.Favorites?.Visibility == Visibility.Visible
+            ? Visibility.Visible : Visibility.Collapsed;
         view.SetupText("设置");
     }
     public static void ApplyLaunchLayout(FrameworkElement more) { Grid.SetColumn(more, 3); Grid.SetColumnSpan(more, 1); }

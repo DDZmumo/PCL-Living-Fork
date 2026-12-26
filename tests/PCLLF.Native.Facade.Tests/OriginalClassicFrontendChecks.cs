@@ -429,6 +429,25 @@ internal static class OriginalClassicFrontendChecks
         } finally { view.Leave(); window.Close(); }
     }
 
+    internal static void PreviewVisibility(FrameworkElement element, string name) {
+        if (Environment.GetEnvironmentVariable("PCLLF_VISIBILITY_PREVIEW") is not { Length: > 0 } dir) return;
+        if (!element.IsLoaded) {
+            element.Measure(new Size(680, double.PositiveInfinity));
+            element.Arrange(new Rect(0, 0, 680, element.DesiredSize.Height));
+            element.UpdateLayout();
+        }
+        var bounds = new Rect(element.RenderSize);
+        var visual = new DrawingVisual();
+        using (var drawing = visual.RenderOpen()) {
+            drawing.DrawRectangle(Brushes.WhiteSmoke, null, bounds);
+            drawing.DrawRectangle(new VisualBrush(element) { AutoLayoutContent = false, ViewboxUnits = BrushMappingMode.Absolute,
+                Viewbox = bounds }, null, bounds);
+        }
+        var bitmap = new RenderTargetBitmap((int)Math.Ceiling(bounds.Width), (int)Math.Ceiling(bounds.Height), 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(visual);
+        VisualAssetChecks.Save(bitmap, System.IO.Path.Combine(dir, name + ".png"));
+    }
+
     private static void CheckLaunchSettings()
     {
         var application = Application.Current;
@@ -464,10 +483,21 @@ internal static class OriginalClassicFrontendChecks
                 control is classic::PCL.MyCheckBox box && classic::PCL.SettingService.GetKey(box) == "UiPreviewForceCpu" ||
                 LogicalTreeHelper.GetChildren(control).OfType<DependencyObject>().Any(HasCpuSwitch);
             Native.Check(HasCpuSwitch(appearance), "Missing classic CPU preview toggle.");
-            appearance.CardSwitch.Visibility = Visibility.Visible;
-            Native.Check(appearance.CardSwitch.Parent is Border { Visibility: Visibility.Collapsed } &&
-                classic::PCL.SettingService.GetKey(appearance.CheckHiddenFunctionHidden) == "UiHiddenFunctionHidden",
-                "Refreshing visibility exposed the hidden settings card or lost its bindings.");
+            Native.Check(appearance.CardSwitch.Parent is StackPanel && appearance.CardSwitch.Visibility == Visibility.Visible &&
+                appearance.CheckHiddenPageLink.Visibility == Visibility.Visible && appearance.CheckHiddenPageLink.IsEnabled &&
+                classic::PCL.SettingService.GetKey(appearance.CheckHiddenPageLink) == "UiHiddenPageLink",
+                "The classic visibility card or multiplayer preference is inaccessible.");
+            static IEnumerable<string> Keys(DependencyObject root) {
+                if (root is classic::PCL.MyCheckBox box && classic::PCL.SettingService.GetKey(box) is { Length: > 0 } key)
+                    yield return key;
+                foreach (var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
+                    foreach (string name in Keys(child)) yield return name;
+            }
+            PreviewVisibility(appearance.CardSwitch, "classic");
+            var keys = Keys(appearance.CardSwitch).ToArray();
+            var expected = PCLCS.LauncherVisibility.Main.Concat(PCLCS.LauncherVisibility.Setup)
+                .Concat(PCLCS.LauncherVisibility.More).Concat(PCLCS.LauncherVisibility.Features).Select(item => item.Key);
+            Native.Check(keys.Order().SequenceEqual(expected.Order()), "The classic and modern visibility controls use different settings.");
             Native.Check(!Native.Entries.Contains("UiLauncherLogo") && !Native.Entries.Contains("GlassUiLauncherLogo") &&
                 !PCLCS.ShellScopedSettings.IsScoped("UiLauncherLogo"), "The retired logo splash setting is still registered.");
         }
@@ -634,6 +664,21 @@ internal static class OriginalClassicFrontendChecks
             var labels = items.Children.OfType<classic::PCL.MyListItem>().Select(item => item.Title).ToArray();
             Native.Check(labels.Contains("下载与资源") && labels.Contains("备份与还原") && labels.Contains("通用") && labels.Contains("实验功能"),
                 "The classic settings sidebar lost a launcher settings section.");
+
+            var oldPrefs = LauncherVisibility.Setup.ToDictionary(o => o.Key, o => classic::PCL.Settings.Get<bool>(o.Key));
+            try {
+                foreach (var item in LauncherVisibility.Setup)
+                    classic::PCL.Settings.Entries[item.Key].ValueCache[""] = item.Key != "UiHiddenSetupJava";
+                sidebar.RefreshSections();
+                var remaining = items.Children.OfType<classic::PCL.MyListItem>().Where(item => item.Visibility == Visibility.Visible).ToList();
+                Native.Check(items.Visibility == Visibility.Visible && remaining.Count == 1 && remaining[0].Title == "Java" &&
+                    remaining[0].Checked && items.Children.OfType<TextBlock>().Count(t => t.Visibility == Visibility.Visible) == 1,
+                    "Classic settings did not recover a visible Java-only sidebar.");
+                Console.WriteLine("PASS classic visibility fallback and empty section headings.");
+            } finally {
+                foreach (var item in oldPrefs) classic::PCL.Settings.Entries[item.Key].ValueCache[""] = item.Value;
+                sidebar.RefreshSections();
+            }
 
             var downloads = (FrameworkElement)sidebar.PageGet(classic::PCL.FormMain.PageSubType.SetupDownload);
             var backups = (FrameworkElement)sidebar.PageGet(classic::PCL.FormMain.PageSubType.SetupBackup);

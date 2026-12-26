@@ -26,6 +26,7 @@ internal static class InstanceResourceApplication
         AllowsInstance = instance => ModModpackMode.AllowsInstance(instance.PathVersion),
         IsLocked = ModMinecraft.McInstanceLock.IsLocked,
         NeedsSchematicLoader = instance => instance.Version.ModLoaders == ModLoaders.None,
+        HideInstanceModify = () => LauncherAppearanceSettings.Hidden("UiHiddenFunctionInstanceModify"),
         QuickPlaySupported = QuickPlayWorlds.Supported,
         HasRunningGame = () => ModWatcher.HasRunningMinecraft,
         ModpackEnabled = () => ModModpackMode.Enabled,

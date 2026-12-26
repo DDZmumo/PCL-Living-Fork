@@ -277,54 +277,52 @@
                     <local:MyCheckBox x:Name="CheckRecentWorlds" Text="{lang:Tr '在首页显示最近游玩的存档'}" local:SettingService.Key="LaunchRecentWorlds" Height="22" Margin="0,15,0,0" ToolTip="{lang:Tr '需要支持 Quick Play 的 Java 1.20 或更新版本，记录仅保存在此电脑。'}" />
                 </StackPanel>
             </local:MyCard>
-            <!-- The visibility controller (including F12) still updates CardSwitch itself. Hide only its host. -->
-            <Border Visibility="Collapsed">
             <local:MyCard x:Name="CardSwitch" Margin="0,0,0,15" Title="{lang:Tr '功能隐藏'}">
                 <StackPanel Margin="25,38,15,15">
-                    <TextBlock Margin="0,1,0,1" Text="{lang:Tr '你可以隐藏不需要的页面或关闭特定功能。在任意界面按 F12 可以暂时显示被隐藏的功能。'}" TextWrapping="Wrap" />
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="18" />
-                            <ColumnDefinition Width="0.8*" />
-                            <ColumnDefinition Width="0.9*" />
-                            <ColumnDefinition Width="0.8*" />
-                            <ColumnDefinition Width="0.8*" />
-                            <ColumnDefinition Width="1.0*" />
-                        </Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="4" />
-                            <RowDefinition Height="30" />
-                            <RowDefinition Height="30" />
-                            <RowDefinition Height="30" />
-                            <RowDefinition Height="30" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
-                        <TextBlock Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Left" Text="{lang:Tr '主页面'}" />
-                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="1" Grid.Column="2" Text="{lang:Tr '下载'}" x:Name="CheckHiddenPageDownload" local:SettingService.Key="UiHiddenPageDownload" />
-                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="1" Grid.Column="3" Text="{lang:Tr '联机'}" x:Name="CheckHiddenPageLink" local:SettingService.Key="UiHiddenPageLink" IsEnabled="False" Visibility="Collapsed" />
-                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="1" Grid.Column="3" Text="{lang:Tr '收藏'}" x:Name="CheckHiddenPageFavorites" local:SettingService.Key="UiHiddenPageFavorites" />
-                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="1" Grid.Column="4" Text="{lang:Tr '设置'}" x:Name="CheckHiddenPageSetup" local:SettingService.Key="UiHiddenPageSetup" />
-                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="1" Grid.Column="5" Text="{lang:Tr '更多'}" x:Name="CheckHiddenPageOther" local:SettingService.Key="UiHiddenPageOther" />
-                        <TextBlock Grid.Row="2" VerticalAlignment="Center" HorizontalAlignment="Left" Text="{lang:Tr '设置 子页面'}" />
-                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="2" Grid.Column="2" Text="{lang:Tr '启动'}" x:Name="CheckHiddenSetupLaunch" local:SettingService.Key="UiHiddenSetupLaunch" />
-                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="2" Grid.Column="3" Text="{lang:Tr '联机'}" x:Name="CheckHiddenSetupLink" local:SettingService.Key="UiHiddenSetupLink" IsEnabled="False" />
-                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="2" Grid.Column="4" Text="{lang:Tr '个性化'}" x:Name="CheckHiddenSetupUI" local:SettingService.Key="UiHiddenSetupUi" />
-                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="2" Grid.Column="5" Text="{lang:Tr '其他'}" x:Name="CheckHiddenSetupSystem" local:SettingService.Key="UiHiddenSetupSystem" />
-                        <TextBlock Grid.Row="3" VerticalAlignment="Center" HorizontalAlignment="Left" Text="{lang:Tr '更多 子页面'}" />
-                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="3" Grid.Column="2" Text="{lang:Tr '帮助'}" x:Name="CheckHiddenOtherHelp" local:SettingService.Key="UiHiddenOtherHelp" />
-                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="3" Grid.Column="3" Text="{lang:Tr '关于与鸣谢'}" x:Name="CheckHiddenOtherAbout" local:SettingService.Key="UiHiddenOtherAbout" />
-                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="3" Grid.Column="4" Text="{lang:Tr '工具百宝箱'}" x:Name="CheckHiddenOtherTest" local:SettingService.Key="UiHiddenOtherTest" />
-                        <TextBlock Grid.Row="4" VerticalAlignment="Center" HorizontalAlignment="Left" Text="{lang:Tr '特定功能'}" />
-                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="4" Grid.Column="2" Text="{lang:Tr '邮箱隐藏'}" x:Name="CheckLauncherEmail" local:SettingService.Key="UiLauncherEmail" ToolTip="隐藏第三方登录的账号邮箱显示，以避免隐私泄露。&#xa;此选项的更改将在重启启动器后生效。" />
-                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="4" Grid.Column="3" Text="{lang:Tr '版本管理'}" x:Name="CheckHiddenFunctionSelect" local:SettingService.Key="UiHiddenFunctionSelect" ToolTip="{lang:Tr '隐藏启动按钮下方的版本选择与版本设置入口。'}" />
-                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="4" Grid.Column="4" Text="{lang:Tr 'Mod 更新'}" x:Name="CheckHiddenFunctionModUpdate" local:SettingService.Key="UiHiddenFunctionModUpdate" ToolTip="{lang:Tr '禁止在 Mod 管理页面更新 Mod。'}" />
-                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="4" Grid.Column="5" Text="{lang:Tr '功能隐藏'}" x:Name="CheckHiddenFunctionHidden" local:SettingService.Key="UiHiddenFunctionHidden" ToolTip="仅隐藏本选项卡，设置的禁用内容依然有效。&#xa;可以在保留个性化设置页面的情况下避免隐藏设置被修改。" />
-                        <local:MyCheckBox Height="22" VerticalAlignment="Center" Grid.Row="4" Grid.Column="6" Text="{lang:Tr '版本修改'}" x:Name="CheckHiddenFunctionModify" local:SettingService.Key="UiHiddenFunctionInstanceModify" ToolTip="{lang:Tr '隐藏版本设置中的版本修改功能。'}" />
-                    </Grid>
+                    <TextBlock Text="{lang:Tr '勾选要隐藏的项目。按 F12 暂时显示，再按一次恢复。整合包限制仍然生效。'}" TextWrapping="Wrap" />
+                    <TextBlock Margin="0,12,0,4" FontWeight="SemiBold" Text="{lang:Tr '主页面'}" />
+                    <WrapPanel>
+                        <local:MyCheckBox x:Name="CheckHiddenPageDownload" local:SettingService.Key="UiHiddenPageDownload" Text="{lang:Tr '下载'}" MinWidth="106" Height="28" Margin="0,0,12,0" />
+                        <local:MyCheckBox x:Name="CheckHiddenPageFavorites" local:SettingService.Key="UiHiddenPageFavorites" Text="{lang:Tr '收藏'}" MinWidth="106" Height="28" Margin="0,0,12,0" />
+                        <local:MyCheckBox x:Name="CheckHiddenPageLink" local:SettingService.Key="UiHiddenPageLink" Text="{lang:Tr '联机'}" MinWidth="106" Height="28" Margin="0,0,12,0" />
+                        <local:MyCheckBox x:Name="CheckHiddenPageSetup" local:SettingService.Key="UiHiddenPageSetup" Text="{lang:Tr '设置'}" MinWidth="106" Height="28" Margin="0,0,12,0" />
+                        <local:MyCheckBox x:Name="CheckHiddenPageOther" local:SettingService.Key="UiHiddenPageOther" Text="{lang:Tr '更多'}" MinWidth="106" Height="28" Margin="0,0,12,0" />
+                    </WrapPanel>
+                    <TextBlock Margin="0,12,0,4" FontWeight="SemiBold" Text="{lang:Tr '设置子页面'}" />
+                    <WrapPanel>
+                        <local:MyCheckBox x:Name="CheckHiddenSetupLaunch" local:SettingService.Key="UiHiddenSetupLaunch" Text="{lang:Tr '启动选项'}" MinWidth="106" Height="28" Margin="0,0,12,0" />
+                        <local:MyCheckBox local:SettingService.Key="UiHiddenSetupJava" Text="{lang:Tr 'Java'}" MinWidth="106" Height="28" Margin="0,0,12,0" />
+                        <local:MyCheckBox local:SettingService.Key="UiHiddenSetupPersonal" Text="{lang:Tr '游戏设置同步'}" MinWidth="106" Height="28" Margin="0,0,12,0" />
+                        <local:MyCheckBox local:SettingService.Key="UiHiddenSetupDownload" Text="{lang:Tr '下载与资源'}" MinWidth="106" Height="28" Margin="0,0,12,0" />
+                        <local:MyCheckBox local:SettingService.Key="UiHiddenSetupBackup" Text="{lang:Tr '备份与还原'}" MinWidth="106" Height="28" Margin="0,0,12,0" />
+                        <local:MyCheckBox x:Name="CheckHiddenSetupUI" local:SettingService.Key="UiHiddenSetupUi" Text="{lang:Tr '个性化'}" MinWidth="106" Height="28" Margin="0,0,12,0" />
+                        <local:MyCheckBox x:Name="CheckHiddenSetupSystem" local:SettingService.Key="UiHiddenSetupSystem" Text="{lang:Tr '通用'}" MinWidth="106" Height="28" Margin="0,0,12,0" />
+                        <local:MyCheckBox local:SettingService.Key="UiHiddenSetupLanguage" Text="{lang:Tr '语言'}" MinWidth="106" Height="28" Margin="0,0,12,0" />
+                        <local:MyCheckBox local:SettingService.Key="UiHiddenSetupExperiments" Text="{lang:Tr '实验功能'}" MinWidth="106" Height="28" Margin="0,0,12,0" />
+                        <local:MyCheckBox local:SettingService.Key="UiHiddenSetupUpdate" Text="{lang:Tr '更新'}" MinWidth="106" Height="28" Margin="0,0,12,0" />
+                    </WrapPanel>
+                    <TextBlock Margin="0,12,0,4" FontWeight="SemiBold" Text="{lang:Tr '更多子页面'}" />
+                    <WrapPanel>
+                        <local:MyCheckBox local:SettingService.Key="UiHiddenOtherAgent" Text="{lang:Tr 'LivingAgent'}" MinWidth="106" Height="28" Margin="0,0,12,0" />
+                        <local:MyCheckBox local:SettingService.Key="UiHiddenOtherSchematics" Text="{lang:Tr '投影管理'}" MinWidth="106" Height="28" Margin="0,0,12,0" />
+                        <local:MyCheckBox local:SettingService.Key="UiHiddenOtherWorldExplorer" Text="{lang:Tr '种子探索器'}" MinWidth="106" Height="28" Margin="0,0,12,0" />
+                        <local:MyCheckBox x:Name="CheckHiddenOtherTest" local:SettingService.Key="UiHiddenOtherTest" Text="{lang:Tr '工具百宝箱'}" MinWidth="106" Height="28" Margin="0,0,12,0" />
+                        <local:MyCheckBox x:Name="CheckHiddenOtherHelp" local:SettingService.Key="UiHiddenOtherHelp" Text="{lang:Tr '帮助'}" MinWidth="106" Height="28" Margin="0,0,12,0" />
+                        <local:MyCheckBox local:SettingService.Key="UiHiddenOtherLogs" Text="{lang:Tr '日志'}" MinWidth="106" Height="28" Margin="0,0,12,0" />
+                        <local:MyCheckBox x:Name="CheckHiddenOtherAbout" local:SettingService.Key="UiHiddenOtherAbout" Text="{lang:Tr '关于与鸣谢'}" MinWidth="106" Height="28" Margin="0,0,12,0" />
+                    </WrapPanel>
+                    <TextBlock Margin="0,12,0,4" FontWeight="SemiBold" Text="{lang:Tr '特定功能'}" />
+                    <WrapPanel>
+                        <local:MyCheckBox x:Name="CheckLauncherEmail" local:SettingService.Key="UiLauncherEmail" Text="{lang:Tr '邮箱隐藏'}" MinWidth="106" Height="28" Margin="0,0,12,0" ToolTip="{lang:Tr '隐藏第三方登录账号的邮箱。'}" />
+                        <local:MyCheckBox x:Name="CheckHiddenFunctionSelect" local:SettingService.Key="UiHiddenFunctionSelect" Text="{lang:Tr '实例管理'}" MinWidth="106" Height="28" Margin="0,0,12,0" ToolTip="{lang:Tr '隐藏启动页上的实例列表与实例设置入口。'}" />
+                        <local:MyCheckBox x:Name="CheckHiddenFunctionModify" local:SettingService.Key="UiHiddenFunctionInstanceModify" Text="{lang:Tr '版本修改'}" MinWidth="106" Height="28" Margin="0,0,12,0" ToolTip="{lang:Tr '隐藏实例设置中的版本修改入口。'}" />
+                        <local:MyCheckBox x:Name="CheckHiddenFunctionModUpdate" local:SettingService.Key="UiHiddenFunctionModUpdate" Text="{lang:Tr 'Mod 更新'}" MinWidth="106" Height="28" Margin="0,0,12,0" ToolTip="{lang:Tr '禁止在 Mod 管理页面更新 Mod。'}" />
+                        <local:MyCheckBox x:Name="CheckHiddenFunctionHidden" local:SettingService.Key="UiHiddenFunctionHidden" Text="{lang:Tr '功能隐藏'}" MinWidth="106" Height="28" Margin="0,0,12,0" ToolTip="{lang:Tr '隐藏本组设置。按 F12 可暂时显示。'}" />
+                    </WrapPanel>
+                    <!-- Compatibility handle for the retired standalone link settings page. -->
+                    <local:MyCheckBox x:Name="CheckHiddenSetupLink" Visibility="Collapsed" IsEnabled="False" />
                 </StackPanel>
             </local:MyCard>
-            </Border>
         </StackPanel>
     </local:MyScrollViewer>
 </local:MyPageRight>

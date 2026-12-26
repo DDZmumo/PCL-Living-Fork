@@ -15,23 +15,31 @@ namespace PCL;
 internal static class GlassSettingsSidebar {
     internal static IReadOnlyList<GlassSidebarItem> Build(FormMain window) {
         bool pack = ModModpackMode.Enabled;
-        var choices = new List<GlassSidebarItem> {
-            Header(LauncherText.Get("游戏")),
-            Item(LauncherText.Get("启动选项"), SetupLaunch, GlassSidebarIcons.Launch, reset: !pack),
-            Item("Java", SetupJava, GlassJavaGraphics.Icon),
-            Item(LauncherText.Get("游戏设置同步"), SetupPersonal, ModBase.Logo.IconButtonPersonalSettings)
-        };
-        if (!pack) {
-            choices.Add(Header(LauncherText.Get("资源与存档")));
-            choices.Add(Item(LauncherText.Get("下载与资源"), SetupDownload, GlassSidebarIcons.Download, reset: true));
-            choices.Add(Item(LauncherText.Get("备份与还原"), SetupBackup, ModBase.Logo.IconButtonSave, reset: true));
+        var choices = new List<GlassSidebarItem>();
+        string section = null;
+        void Add(string label, FormMain.PageSubType route, string icon, bool reset = false) {
+            if (LauncherAppearanceSettings.HideSetup((int)route)) return;
+            if (section is not null) { choices.Add(Header(LauncherText.Get(section))); section = null; }
+            choices.Add(Item(LauncherText.Get(label), route, icon, reset));
         }
-        choices.Add(Header(LauncherText.Get("启动器")));
-        if (!pack || ModModpackMode.Policy?.Locked(PCLCS.PackFeature.Personalization) == false) choices.Add(Item(LauncherText.Get("个性化"), SetupUI, GlassSidebarIcons.Personalization, reset: true));
-        choices.Add(Item(pack ? LauncherText.Get("启动器") : LauncherText.Get("通用"), SetupSystem, GlassSidebarIcons.System, reset: !pack));
-        choices.Add(Item(LauncherText.Get("语言"), SetupLanguage, LauncherLanguage.Icon));
-        if (!pack) choices.Add(Item(LauncherText.Get("实验功能"), SetupExperiments, LauncherExperiments.Icon, reset: true));
-        if (!pack) choices.Add(Item(LauncherText.Get("更新"), SetupUpdate, ModBase.Logo.IconButtonRefresh));
+        section = "游戏";
+        Add("启动选项", SetupLaunch, GlassSidebarIcons.Launch, !pack);
+        Add("Java", SetupJava, GlassJavaGraphics.Icon);
+        Add("游戏设置同步", SetupPersonal, ModBase.Logo.IconButtonPersonalSettings);
+        if (!pack) {
+            section = "资源与存档";
+            Add("下载与资源", SetupDownload, GlassSidebarIcons.Download, true);
+            Add("备份与还原", SetupBackup, ModBase.Logo.IconButtonSave, true);
+        }
+        section = "启动器";
+        if (!pack || ModModpackMode.Policy?.Locked(PCLCS.PackFeature.Personalization) == false)
+            Add("个性化", SetupUI, GlassSidebarIcons.Personalization, true);
+        Add(pack ? "启动器" : "通用", SetupSystem, GlassSidebarIcons.System, !pack);
+        Add("语言", SetupLanguage, LauncherLanguage.Icon);
+        if (!pack) {
+            Add("实验功能", SetupExperiments, LauncherExperiments.Icon, true);
+            Add("更新", SetupUpdate, ModBase.Logo.IconButtonRefresh);
+        }
         return choices;
 
         static GlassSidebarItem Header(string text) => new() { Label = text, IsHeader = true };

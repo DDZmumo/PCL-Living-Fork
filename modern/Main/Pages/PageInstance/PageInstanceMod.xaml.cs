@@ -370,6 +370,9 @@ namespace PCL
             _returningFromDetails = ModMain.FrmMain?.PageLast.Page == FormMain.PageType.ResourceDetail;
             if (!_returningFromDetails) _detailsPosition = null;
             Native.Initialize();
+            bool hideUpdates = Settings.Get<bool>("UiHiddenFunctionModUpdate");
+            BtnSelectUpdate.Visibility = hideUpdates ? Visibility.Collapsed : Visibility.Visible;
+            if (hideUpdates && Filter == FilterType.CanUpdate) Filter = FilterType.All;
             BindMainKey();
             LocalResourceLoaders.LocalResourceLoader.OnStateChangedUi -= LoaderStateChanged;
             LocalResourceLoaders.LocalResourceLoader.OnStateChangedUi += LoaderStateChanged;

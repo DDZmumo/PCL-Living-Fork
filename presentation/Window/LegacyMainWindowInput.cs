@@ -22,6 +22,13 @@ public sealed partial class LegacyMainWindowController<TStack, TInstance, TAnima
             TriggerPageBack();
         }
         if (args.Key == Key.F11 && IsPage(PageCurrent, LegacyMainPage.InstanceSelect)) { host.WriteHiddenVersions(!host.HiddenVersions()); host.ReloadInstanceList(true); return; }
+        if (args.Key == Key.F12) {
+            host.WriteHiddenForceShow(!host.HiddenForceShow());
+            host.RefreshHidden();
+            Hint(LauncherText.Get(host.HiddenForceShow() ? "功能隐藏设置已暂时关闭！" : "功能隐藏设置已重新开启！"), LegacyMainHint.Green);
+            args.Handled = true;
+            return;
+        }
         if (args.Key == Key.F5) { view.RefreshDirectPage?.Invoke(); return; }
         if (args.Key == Key.Enter && IsPage(PageCurrent, LegacyMainPage.Launch) && view.SuppressesLaunchKey?.Invoke() != true) { if (host.AprilEnabled() && !host.AprilGivenUp()) Hint("木大！"); else host.LaunchButton(); }
     }

@@ -522,7 +522,8 @@ internal sealed class ClassicAccountsPage : MyPageRight
                 ? account.Profiles.Select(profile => new SkinSiteCharacter(_selected, account, profile)).ToList()
                 : GlassSkinSites.Characters(_selected).ToList();
             _charactersCard.Visibility = _selected is null ? Visibility.Collapsed : Visibility.Visible;
-            string signature = string.Join("|", characters.Select(character => character.Key)) + "#" + active?.Key + "#" + _choosing;
+            bool hideEmail = Settings.Get<bool>("UiLauncherEmail");
+            string signature = string.Join("|", characters.Select(character => character.Key)) + "#" + active?.Key + "#" + _choosing + "#" + hideEmail;
             if (signature == _charactersSignature) return;
             _charactersSignature = signature;
             _heads.Cancel();
@@ -536,7 +537,8 @@ internal sealed class ClassicAccountsPage : MyPageRight
             {
                 bool inUse = active is not null && GlassSkinSites.SameCharacter(active, character);
                 SkinSiteCharacter chosen = character;
-                MyListItem row = Row(character.Profile.Name, character.Account.Username + (inUse ? " · 正在使用" : ""), inUse ? null : () => _ = UseAsync(chosen));
+                string detail = hideEmail ? SiteLabel(character.Site) : character.Account.Username;
+                MyListItem row = Row(character.Profile.Name, detail + (inUse ? " · 正在使用" : ""), inUse ? null : () => _ = UseAsync(chosen));
                 row.Logo = PersonLogo; row.LogoScale = .7;
                 ShowHead(row, GlassSkinSites.Head(character.Site.Server, character.Profile.Id, token));
                 _characters.Children.Add(row);

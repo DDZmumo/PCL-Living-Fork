@@ -191,7 +191,6 @@ public static class LegacySettingsDefinitions {
         Add("UiLauncherTheme", 0);
         Add("UiLauncherThemeHide", "0|1|2|3|4", LegacySettingSource.Registry, true);
         Add("UiLauncherThemeHide2", "0|1|2|3|4", LegacySettingSource.Registry, true);
-        Add("UiLauncherEmail", false);
         Add("UiBackgroundMode", 0);
         // The interface to start with lives in the LF registry key (per Windows user), not in Setup.ini: no value
         // there means the user has not chosen yet, and the launcher asks at startup.
@@ -228,25 +227,14 @@ public static class LegacySettingsDefinitions {
         Add("UiPerformanceMode", false);
         Add("UiEffectsBackend", 0);
         Add("UiPreviewForceCpu", false);
-        Add("UiHiddenPageDownload", false);
-        Add("UiHiddenPageFavorites", false);
-        Add("UiHiddenPageLink", false);
-        Add("UiHiddenPageSetup", false);
-        Add("UiHiddenPageOther", false);
-        Add("UiHiddenFunctionSelect", false);
-        Add("UiHiddenFunctionModUpdate", false);
+        foreach (var options in new[] { LauncherVisibility.Main, LauncherVisibility.Setup, LauncherVisibility.More, LauncherVisibility.Features })
+            foreach (var option in options)
+                Add(option.Key, false, callbackKey: onChanged.ContainsKey(option.Key) ? option.Key : "UiHiddenPageLink");
         Add("UiShowModUpdateBanner", true);
-        Add("UiHiddenFunctionInstanceModify", false);
-        Add("UiHiddenFunctionHidden", false);
-        Add("UiHiddenSetupLaunch", false);
-        Add("UiHiddenSetupUi", false);
+        // Retired preferences still occur in older setup files.
         Add("UiHiddenSetupLink", false);
-        Add("UiHiddenSetupSystem", false);
-        Add("UiHiddenOtherHelp", false);
         Add("UiHiddenOtherFeedback", false);
         Add("UiHiddenOtherVote", false);
-        Add("UiHiddenOtherAbout", false);
-        Add("UiHiddenOtherTest", false);
         Add("VersionAdvanceJvm", "", LegacySettingSource.Instance);
         Add("VersionAdvanceGame", "", LegacySettingSource.Instance);
         Add("VersionAdvanceAssets", 0, LegacySettingSource.Instance);
