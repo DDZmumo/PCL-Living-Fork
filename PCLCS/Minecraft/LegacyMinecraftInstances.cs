@@ -18,7 +18,8 @@ public sealed partial class LegacyMinecraftService<TInstance, TFolder, TLibrary,
     public void InitMcInstanceList(string pathMc, Func<bool> isCanceled) {
         var elapsed = Stopwatch.StartNew();
         try {
-            host.StoreInstances(new Dictionary<TCard, List<TInstance>>());
+            // Keep a canceled folder scan from publishing its rows over the new folder.
+            Dictionary<TCard, List<TInstance>> instances = new();
             List<string> folderList = [];
             if (DirectoryUtils.Exists(pathMc + "versions")) {
                 try {
@@ -35,40 +36,38 @@ public sealed partial class LegacyMinecraftService<TInstance, TFolder, TLibrary,
                 if (!host.ForceRefresh() && Conversion.Val(ReadIni(pathMc + "PCL.ini", "InstanceCache")) == folderListCheck)
                     result = InitMcInstanceListWithCache(pathMc);
                 if (result != null) {
-                    host.StoreInstances(result);
+                    instances = result;
                 } else {
                     host.StoreForceRefresh(false);
                     Logger.Info("文件夹列表变更，重载所有版本");
                     WriteIni(pathMc + "PCL.ini", "InstanceCache", Conversions.ToString(folderListCheck));
-                    host.StoreInstances(InitMcInstanceListWithoutCache(pathMc));
+                    instances = InitMcInstanceListWithoutCache(pathMc);
                 }
                 host.StoreFirstLoad(false);
             }
             if (isCanceled()) return;
-            if (host.Instances().Any(v => LegacyMinecraftCodes.Number(v.Key) != 6)) {
+            TInstance? selected = null;
+            if (instances.Any(v => LegacyMinecraftCodes.Number(v.Key) != 6)) {
                 string? savedSelection = ReadIni(pathMc + "PCL.ini", "Version");
                 if (!string.IsNullOrEmpty(savedSelection)) {
-                    foreach (KeyValuePair<TCard, List<TInstance>> card in host.Instances()) {
-                        foreach (TInstance instance in card.Value) {
-                            if (Operators.CompareString(instance.Name, savedSelection, false) == 0 && instance.StateCode != 0) {
-                                SelectInstance(instance);
-                                Logger.Info($"选择该文件夹储存的 Minecraft 版本：{host.SelectedInstance()!.PathVersion}");
-                                return;
-                            }
-                        }
-                    }
+                    selected = instances.Values.SelectMany(items => items)
+                        .FirstOrDefault(item => item.Name == savedSelection && item.StateCode != 0);
                 }
-                if (host.Instances().First().Value[0].StateCode != 0) {
-                    SelectInstance(host.Instances().First().Value[0]);
-                    Logger.Info($"自动选择 Minecraft 版本：{host.SelectedInstance()!.PathVersion}");
-                }
-            } else {
-                SelectInstance(null);
-                Logger.Info("未找到可用 Minecraft 版本");
+                selected ??= instances.Where(pair => LegacyMinecraftCodes.Number(pair.Key) != 6)
+                    .SelectMany(pair => pair.Value).FirstOrDefault(item => item.StateCode != 0);
             }
+            if (isCanceled()) return;
+            host.StoreInstances(instances);
+            SelectInstance(selected);
+            if (selected is null) Logger.Info("未找到可用 Minecraft 版本");
             if (ReadBoolean("SystemDebugDelay")) host.RandomDelay(200, 3000);
         } catch (Exception ex) {
             if (isCanceled() || ex.IsCanceled()) return;
+            host.StoreInstances(new Dictionary<TCard, List<TInstance>>());
+            // A failed scan must not erase the folder's persisted selection.
+            host.StoreSelectedInstance(null);
+            selectedInstanceLast = null;
+            host.RefreshRecentWorlds();
             WriteIni(pathMc + "PCL.ini", "InstanceCache", "");
             Logger.Error(ex, "加载 .minecraft 版本列表失败");
         } finally {

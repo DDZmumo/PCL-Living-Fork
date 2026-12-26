@@ -7,6 +7,8 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using Instance = PCL.ModMinecraft.McInstance;
 using Card = PCL.ModMinecraft.McInstanceCardType;
+using FolderRules = PCLCS.FolderSelectionPageController<PCL.ModMinecraft.McFolder, PCL.ModMinecraft.McFolder.Types,
+    PCL.ModMinecraft.McInstance, PCL.ModMinecraft.McInstance.McInstanceState, PCL.ModMinecraft.McInstanceCardType>;
 
 namespace PCLLF.Native.Facade.Tests;
 
@@ -48,6 +50,41 @@ internal static class ShellInstanceSelectionChecks {
             Native.Cache("LivingModpackMode", previousPackMode);
             ModBase.IniClearCache(ini);
             classic::PCL.ModBase.IniClearCache(ini);
+        }
+    }
+
+    private static void CheckAddedFolder(GlassInstanceSelectionPage page, string game) {
+        var runtime = LauncherApplicationServices.SelectionOwner.Runtime;
+        var groups = (StackPanel)Native.Get(page, "_groups")!;
+        Native.Check(groups.Children.Count > 0, "Missing old folder rows.");
+        string? previous = runtime.FolderCache;
+        string saved = "";
+        int refreshes = 0;
+        var host = new FolderSelectionPageHost<ModMinecraft.McFolder, Instance> {
+            ModpackEnabled = () => false, Permission = _ => true, RunThread = work => work(), UiWait = work => work(),
+            SelectedFolder = () => runtime.FolderCache!, SetSelectedFolder = path => runtime.FolderCache = path,
+            ReadFolders = () => saved, WriteFolders = value => saved = value,
+            RefreshFolders = () => { }, Hint = (_, _) => { },
+            RefreshInstances = force => { refreshes++; LauncherGameFolders.RefreshInstances(force); }
+        };
+        Native.Set(page, "_loadData", true);
+        try {
+            foreach (string name in new[] { "empty-B", "empty-C" }) {
+                string folder = Directory.CreateDirectory(Path.Combine(game, name)).FullName;
+                FolderRules.AddFolder(folder, name, true, host);
+                var loader = ModMinecraft.McInstanceListLoader;
+                Native.Check(MeloongCore.PathUtils.IsSame(loader.Input, folder), "Adding a folder did not start its instance scan.");
+                VisualAssetChecks.Pump(() => loader.State == ModBase.LoadState.Finished && groups.Children.Count == 0 &&
+                    ((FrameworkElement)((StackPanel)Native.Get(page, "_empty")!).Parent).IsVisible, "Refresh to the empty folder.");
+                Native.Check(ModMinecraft.McInstanceList.Count == 0 && runtime.Instance is null,
+                    "New folder retained the old instance list or selection.");
+                FolderRules.AddFolder(folder, name, true, host);
+            }
+            Native.Check(refreshes == 2, "Duplicate folder registration reloaded the instance list.");
+            Console.WriteLine("PASS #172: populated folder to two empty roots without versions directories, no stale rows or selection.");
+        } finally {
+            Native.Set(page, "_loadData", false);
+            runtime.FolderCache = previous;
         }
     }
 
@@ -258,6 +295,7 @@ internal static class ShellInstanceSelectionChecks {
                 }
             }
             Capture("group-centers", 1060);
+            CheckAddedFolder(page, game);
         } finally {
             window.Content = null;
             window.Close();

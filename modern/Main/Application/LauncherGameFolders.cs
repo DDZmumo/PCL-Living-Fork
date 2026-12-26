@@ -28,6 +28,7 @@ internal static class LauncherGameFolders
         ReadFolders = () => Settings.Get<string>("LaunchFolders"),
         WriteFolders = folders => Settings.Set("LaunchFolders", folders),
         RunThread = work => ModBase.RunInThread(work),
+        UiWait = ModBase.RunInUiWait,
         RunNewThread = (work, name, priority) => ModBase.RunInNewThread(work, name, priority),
         RefreshFolders = () => ModMinecraft.McFolderListLoader.Start(IsForceRestart: true),
         RefreshInstances = RefreshInstances,

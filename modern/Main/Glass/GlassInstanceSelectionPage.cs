@@ -241,6 +241,10 @@ internal sealed class GlassInstanceSelectionPage : ContentControl, IDisposable
         _status.Visibility = Display(busy || error);
         if (busy || error || !_loadData)
         {
+            _render?.Abort();
+            _render = null;
+            _groups.Children.Clear();
+            _packIcons.Clear();
             _noMatch.Visibility = _toolbar.Visibility = Visibility.Collapsed;
             ((FrameworkElement)_empty.Parent).Visibility = Scroll.Visibility = Visibility.Collapsed;
             return;

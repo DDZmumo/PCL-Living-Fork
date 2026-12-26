@@ -67,11 +67,9 @@ public sealed class LegacyLoaderFolders<TLoader, TState, TLoadingState>
         try {
             DirectoryInfo info = DirectoryUtils.GetInfo(FolderPath + ExtraPath);
             value.LastCheckTime = info.Exists ? GetActualLastWriteTimeUtc(info, MaxDepth) : null;
-            if (Type == LegacyLoaderFolderRunType.RunOnUpdated && stamps.ContainsKey(Loader)) {
-                if (info.Exists) {
-                    if (stamps[Loader].LastCheckTime is not null && value.Equals(stamps[Loader])) return false;
-                } else if (stamps[Loader].LastCheckTime is null) return false;
-            }
+            // Two folders without a versions directory still represent different inventories.
+            if (Type == LegacyLoaderFolderRunType.RunOnUpdated && stamps.TryGetValue(Loader, out var previous) && value.Equals(previous))
+                return false;
         } catch (Exception error) { Logger.Warn(error, "文件夹加载器启动检测出错"); }
         stamps[Loader] = value;
         if (Type == LegacyLoaderFolderRunType.UpdateOnly) return false;
