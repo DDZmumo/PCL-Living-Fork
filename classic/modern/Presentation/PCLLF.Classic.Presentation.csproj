@@ -102,6 +102,7 @@
     <Compile Include="../../../presentation/Shell/MainSystemRuntime.cs" />
     <Compile Include="../../../presentation/Shell/MainTimerRuntime.cs" />
     <Compile Include="../../presentation/Shell/MusicRuntime.cs" />
+    <Compile Include="../../../presentation/Shell/MusicFileReader.cs" Link="Shell/MusicFileReader.cs" />
     <Compile Include="../../../presentation/Shell/MusicSampleTap.cs" Link="Shell/MusicSampleTap.cs" />
     <Compile Include="../../../presentation/Window/LegacyDragHelper.cs" />
     <Compile Include="../../presentation/Window/LegacyMainWindowAppearance.cs" />
@@ -169,6 +170,7 @@
       <HintPath>../../../Plain Craft Launcher 2/Resources/NAudio.dll</HintPath>
       <Private>true</Private>
     </Reference>
+    <PackageReference Include="NVorbis" Version="0.10.5" />
     <PackageReference Include="PolySharp" Version="1.15.0">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>

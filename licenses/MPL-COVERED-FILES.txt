@@ -469,6 +469,7 @@ native/ui_effects/Test-Local.ps1
 native/ui_effects/UiEffects.targets
 native/ui_effects/Variants.hlsl
 native/ui_effects/bridge.cpp
+presentation/Shell/MusicFileReader.cs
 presentation/Shell/MusicSampleTap.cs
 scripts/Check-GlassControls.py
 tests/PCLLF.Modern.Wpf.Tests/GlassPixelChecks.cs

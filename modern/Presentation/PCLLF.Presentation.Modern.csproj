@@ -44,6 +44,7 @@
       <HintPath>../../Plain Craft Launcher 2/Resources/NAudio.dll</HintPath>
       <Private>true</Private>
     </Reference>
+    <PackageReference Include="NVorbis" Version="0.10.5" />
     <PackageReference Include="PolySharp" Version="1.15.0">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>

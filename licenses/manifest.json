@@ -122,6 +122,14 @@
       ]
     },
     {
+      "id": "NVorbis",
+      "license": "MIT",
+      "scope": "Unmodified NuGet package for Ogg Vorbis music playback in both launcher interfaces.",
+      "version": "0.10.5",
+      "source": "https://www.nuget.org/packages/NVorbis/0.10.5",
+      "texts": ["licenses/texts/NVorbis-MIT.txt"]
+    },
+    {
       "id": "NAudio",
       "license": "MS-PL",
       "scope": "runtime; inherited DLL",

@@ -1655,6 +1655,8 @@
   "背景样式": "Background style",
   "背景模糊": "Wallpaper blur",
   "背景音乐": "Music",
+  "无法识别「{0}」的音频格式。请检查文件是否完整，或转换为 MP3、WAV、FLAC 或 Ogg Vorbis。": "Could not identify the audio format of “{0}”. Check the file or convert it to MP3, WAV, FLAC or Ogg Vorbis.",
+  "无法解码「{0}」。检测到的格式为 {1}。请检查文件是否完整，或重新编码后再试。": "Could not decode “{0}”. Detected format: {1}. Check the file or re-encode it and try again.",
   "背景音乐已删除！": "Music deleted.",
   "背景音乐音量": "Music volume",
   "能源": "Energy",
