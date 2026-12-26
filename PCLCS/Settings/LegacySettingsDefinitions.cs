@@ -232,6 +232,17 @@ public static class LegacySettingsDefinitions {
         Add("UiPerformanceMode", false);
         Add("UiEffectsBackend", 0);
         Add("UiPreviewForceCpu", false);
+        // Beta IPv6 experiments: persisted before the network layers start; manual source addresses stay in PCL\Advanced.
+        Add("UiIpv6DownloadEnabled", true);
+        Add("UiIpv6DownloadShards", 4);
+        Add("UiIpv6DownloadTimeoutSeconds", 20);
+        Add("UiIpv6DownloadForceIpv6", false);
+        Add("UiIpv6DownloadAllowIpv4Fallback", true);
+        Add("UiIpv6ConnectionEnabled", false);
+        Add("UiIpv6ConnectionTarget", "");
+        Add("UiIpv6ConnectionPort", 25565);
+        Add("UiIpv6ConnectionTimeoutSeconds", 10);
+        Add("UiIpv6ConnectionAutoReconnect", false);
         Add("UiHiddenPageDownload", false);
         Add("UiHiddenPageFavorites", false);
         Add("UiHiddenPageLink", false);
