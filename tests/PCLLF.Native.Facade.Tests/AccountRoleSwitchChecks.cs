@@ -35,6 +35,24 @@ internal static class AccountRoleSwitchChecks {
         var clients = new List<HttpClient>();
         var requests = new List<Task>();
         try {
+            // Cancel both an ongoing refresh and a successful refresh queued for publication on the dispatcher.
+            foreach (bool replied in new[] { false, true }) {
+                var beforeCancel = scope.Store.Snapshot();
+                using var cancel = new CancellationTokenSource();
+                var refreshReply = new DeferredReply("refresh");
+                if (replied) refreshReply.Respond(HttpStatusCode.OK, """{"accessToken":"late-access","selectedProfile":{"id":"two"}}""");
+                var bridge = new LauncherAgentAccountBridge(skinSiteHttpClient: Connect(refreshReply));
+                var switching = bridge.ManageSkinSiteAsync("select", "two", null, cancel.Token);
+                requests.Add(switching);
+                Native.Check(refreshReply.Started && LauncherApplicationServices.IsLaunchAccountPending,
+                    "Agent role switch did not start verification.");
+                cancel.Cancel();
+                VisualAssetChecks.Pump(() => switching.IsCompleted, "Cancel agent role switch");
+                Native.Check(switching.IsCanceled && !LauncherApplicationServices.IsLaunchAccountPending &&
+                    scope.Store.EqualsSnapshot(beforeCancel) && Active().Profile.Id == "one",
+                    "Canceled agent role switch wrote a session, changed the active role, or kept its reservation.");
+            }
+
             var reply = new DeferredReply("refresh");
             Task<bool> toSecond = Select(workspace, view, "two", reply);
             Native.Check(!GlassSkinSites.RoleSelectionPending, "The identity card path unexpectedly opened the role chooser.");

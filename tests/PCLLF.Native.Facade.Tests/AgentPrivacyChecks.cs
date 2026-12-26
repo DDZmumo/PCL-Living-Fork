@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
+extern alias classic;
 using System.Buffers.Binary;
+using System.Net.Http;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -311,10 +313,70 @@ internal static class AgentPrivacyChecks
                 "Default cross-origin confirmation path must fail closed without modal host.");
         }
 
+        CheckSkinSiteCancellation(environment);
+
         // Workspace bridge: junction/symlink physical path matching & EnvironmentHistory coverage enforcement.
         CheckWorkspaceBridgeSafeguards(environment);
 
         environment.AssertNoForbiddenIo();
+    }
+
+    internal static void CheckSkinSiteCancellation(FixtureEnvironment environment)
+    {
+        const string endpoint = "https://auth.example.invalid/api/yggdrasil";
+        foreach (bool useClassic in new[] { false, true })
+        foreach (string stage in new[] { "prompt", "resolve", "approval", "authenticate", "response" })
+        {
+            using var cancel = new CancellationTokenSource();
+            int getCount = 0, postCount = 0, persistCount = 0;
+            using var handler = new DelegatingMockHandler(request =>
+            {
+                if (request.Method == HttpMethod.Get)
+                {
+                    getCount++;
+                    if (stage == "resolve") cancel.Cancel();
+                    var meta = new HttpResponseMessage { Content = new StringContent("""{"meta":{"serverName":"MockSite"}}""") };
+                    if (stage == "approval" && request.RequestUri?.AbsoluteUri == endpoint)
+                        meta.Headers.Add("X-Authlib-Injector-API-Location", "https://other.example.invalid/api/yggdrasil");
+                    return meta;
+                }
+                postCount++;
+                if (stage == "authenticate") cancel.Cancel();
+                HttpResponseMessage reply = stage == "response" ? new CancelOnDisposeResponse(cancel) : new HttpResponseMessage();
+                reply.Content = new StringContent("""{"accessToken":"tok","clientToken":"cli","availableProfiles":[{"id":"1","name":"Steve"}]}""");
+                return reply;
+            });
+            using var client = new HttpClient(handler);
+            (string?, string?) Prompt(string name, string address)
+            {
+                if (stage == "prompt") cancel.Cancel();
+                return ("tester", "fixture-pass");
+            }
+            bool Approve(Uri from, Uri to) { cancel.Cancel(); return true; }
+            ILauncherAccountBridge bridge = useClassic
+                ? new classic::PCL.LauncherAgentAccountBridge(Prompt, Approve, client, (_, _, _, _, _) => persistCount++)
+                : new LauncherAgentAccountBridge(Prompt, Approve, client, (_, _, _, _, _) => persistCount++);
+            string context = (useClassic ? "Classic " : "Modern ") + stage;
+            var task = bridge.ManageSkinSiteAsync("signin", "MockSite", endpoint, cancel.Token);
+            VisualAssetChecks.Pump(() => task.IsCompleted, "Cancel skin-site sign-in at " + context);
+            Native.Check(task.IsCanceled && persistCount == 0 &&
+                getCount == (stage == "prompt" ? 0 : stage == "approval" ? 2 : 1) &&
+                postCount == (stage is "authenticate" or "response" ? 1 : 0),
+                "Canceled skin-site sign-in continued after " + context);
+            if (stage is "resolve" or "authenticate")
+                Native.Check(handler.RequestToken.IsCancellationRequested, "Cancellation did not reach HTTP at " + context);
+        }
+        environment.AssertNoForbiddenIo();
+    }
+
+    // Cancel after the valid reply has been fully read, before the bridge can publish the account.
+    private sealed class CancelOnDisposeResponse(CancellationTokenSource cancel) : HttpResponseMessage
+    {
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) cancel.Cancel();
+            base.Dispose(disposing);
+        }
     }
 
     private static void CheckWorkspaceBridgeSafeguards(FixtureEnvironment environment)
@@ -437,8 +499,12 @@ internal static class AgentPrivacyChecks
     private sealed class DelegatingMockHandler(Func<System.Net.Http.HttpRequestMessage, System.Net.Http.HttpResponseMessage> responder)
         : System.Net.Http.HttpMessageHandler
     {
+        internal CancellationToken RequestToken { get; private set; }
         protected override Task<System.Net.Http.HttpResponseMessage> SendAsync(
-            System.Net.Http.HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(responder(request));
+            System.Net.Http.HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            RequestToken = cancellationToken;
+            return Task.FromResult(responder(request));
+        }
     }
 }

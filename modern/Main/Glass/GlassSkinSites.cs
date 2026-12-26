@@ -175,21 +175,22 @@ internal static class GlassSkinSites
     }
 
     internal static async Task UseCharacter(SkinSiteCharacter requested, Dispatcher dispatcher, Func<bool> canceled, HttpClient? transport,
-        InstanceLogin.SiteChoice? choice = null) {
+        InstanceLogin.SiteChoice? choice = null, CancellationToken cancellationToken = default) {
         var login = InstanceLogin.Active;
         if (!login.Allows(ModLaunch.McLoginType.Auth, choice == null ? requested.Site.Server : null))
             throw new SkinSiteException(LauncherText.Get("此实例已固定登录方式。请在实例设置的「登录方式」中更改。"));
         RequireSecureUri(requested.Site.Server);
         var character = Find(Load(), Identity(requested)) ?? throw new SkinSiteException(LauncherText.Get("找不到该站点的角色，请重新登录。"));
         string previousAccess = character.Account.AccessToken, previousClient = character.Account.ClientToken;
-        await Select(character.Site, character.Account, character.Profile, transport).ConfigureAwait(false);
+        await Select(character.Site, character.Account, character.Profile, transport, cancellationToken).ConfigureAwait(false);
         // Launch admission also takes place on this dispatcher. Publish both parts of the selection before it can run again.
         await dispatcher.InvokeAsync(() => {
             choice?.Validate();
-            CommitCharacter(character, previousAccess, previousClient, activate: true, () => canceled() || login != InstanceLogin.Active, choice != null);
+            CommitCharacter(character, previousAccess, previousClient, activate: true,
+                () => cancellationToken.IsCancellationRequested || canceled() || login != InstanceLogin.Active, choice != null);
             choice?.Complete(character.Site.Server);
             LauncherAccountSession.ApplyExternalSelection();
-        }).Task.ConfigureAwait(false);
+        }, DispatcherPriority.Normal, cancellationToken).Task.ConfigureAwait(false);
     }
 
     private static void CommitCharacter(SkinSiteCharacter character, string previousAccess, string previousClient, bool activate, Func<bool> canceled,
@@ -233,14 +234,17 @@ internal static class GlassSkinSites
         return RequireSecureUri(address.Contains("://", StringComparison.Ordinal) ? address : "https://" + address);
     }
 
-    internal static async Task<(string Server, string Name, string Register)> Resolve(string input, HttpClient? transport = null)
+    internal static async Task<(string Server, string Name, string Register)> Resolve(string input, HttpClient? transport = null,
+        CancellationToken cancellationToken = default)
     {
         Uri uri = EnteredEndpoint(input);
         transport ??= Http;
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(TimeSpan.FromSeconds(20));
         try
         {
             for (int hop = 0; hop < 6; hop++) {
+                deadline.Token.ThrowIfCancellationRequested();
                 using HttpResponseMessage response = await transport.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false);
                 string? location = (int)response.StatusCode is >= 300 and < 400 ? response.Headers.Location?.OriginalString :
                     response.Headers.TryGetValues("X-Authlib-Injector-API-Location", out var locations) ? locations.FirstOrDefault() : null;
@@ -256,6 +260,7 @@ internal static class GlassSkinSites
             }
             throw new SkinSiteException(LauncherText.Get("验证服务器跳转次数过多。"));
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (SkinSiteException) { throw; }
         catch (JsonException error) { throw new SkinSiteException(LauncherText.Get("这个地址不是 Yggdrasil 验证服务器。"), error); }
         catch (Exception error) { throw new SkinSiteException(LauncherText.Format("无法连接到验证服务器：{0}", error.Message), error); }
@@ -276,20 +281,23 @@ internal static class GlassSkinSites
     }
 
     internal static async Task<(string Server, string Name, string Register, SkinSiteAccount Account)?> SignIn(
-        string input, string username, string password, bool rememberPassword, Func<Uri, Uri, bool> approveCrossOrigin, HttpClient? transport = null)
+        string input, string username, string password, bool rememberPassword, Func<Uri, Uri, bool> approveCrossOrigin, HttpClient? transport = null,
+        CancellationToken cancellationToken = default)
     {
         var initial = EnteredEndpoint(input);
-        var (server, name, register) = await Resolve(initial.AbsoluteUri, transport);
+        var (server, name, register) = await Resolve(initial.AbsoluteUri, transport, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
         var resolved = RequireSecureUri(server);
         if ((!string.Equals(initial.IdnHost, resolved.IdnHost, StringComparison.OrdinalIgnoreCase) || initial.Port != resolved.Port) &&
             !approveCrossOrigin(initial, resolved)) return null;
-        SkinSiteAccount account = await Authenticate(server, username, password, transport);
+        SkinSiteAccount account = await Authenticate(server, username, password, transport, cancellationToken);
         if (rememberPassword) account.Password = password;
         return (server, name, register, account);
     }
 
     /// <summary>Signs in with the account's credentials; the result lists its characters.</summary>
-    internal static async Task<SkinSiteAccount> Authenticate(string server, string username, string password, HttpClient? transport = null)
+    internal static async Task<SkinSiteAccount> Authenticate(string server, string username, string password, HttpClient? transport = null,
+        CancellationToken cancellationToken = default)
     {
         var request = new JObject
         {
@@ -297,7 +305,7 @@ internal static class GlassSkinSites
             ["username"] = username, ["password"] = password, ["requestUser"] = true,
             ["clientToken"] = Guid.NewGuid().ToString("N")
         };
-        JObject response = await Post(server, "authenticate", request, transport).ConfigureAwait(false);
+        JObject response = await Post(server, "authenticate", request, transport, cancellationToken).ConfigureAwait(false);
         var account = new SkinSiteAccount
         {
             Username = username,
@@ -313,31 +321,33 @@ internal static class GlassSkinSites
     }
 
     /// <summary>Binds the account's token to <paramref name="profile"/> (refresh with a selected profile); signs in again when the token has expired.</summary>
-    private static async Task Select(SkinSite site, SkinSiteAccount account, SkinSiteProfile profile, HttpClient? transport)
+    private static async Task Select(SkinSite site, SkinSiteAccount account, SkinSiteProfile profile, HttpClient? transport,
+        CancellationToken cancellationToken = default)
     {
         RequireSecureUri(site.Server);
-        if (account.SelectedId == profile.Id && account.AccessToken.Length > 0 && await Validate(site.Server, account, transport).ConfigureAwait(false)) return;
+        if (account.SelectedId == profile.Id && account.AccessToken.Length > 0 &&
+            await Validate(site.Server, account, transport, cancellationToken).ConfigureAwait(false)) return;
         try
         {
-            await Refresh(site.Server, account, profile, transport).ConfigureAwait(false);
+            await Refresh(site.Server, account, profile, transport, cancellationToken).ConfigureAwait(false);
         }
-        catch (SkinSiteException) when (account.Password.Length > 0)
+        catch (SkinSiteException) when (account.Password.Length > 0 && !cancellationToken.IsCancellationRequested)
         {
-            SkinSiteAccount fresh = await Authenticate(site.Server, account.Username, account.Password, transport).ConfigureAwait(false);
+            SkinSiteAccount fresh = await Authenticate(site.Server, account.Username, account.Password, transport, cancellationToken).ConfigureAwait(false);
             account.AccessToken = fresh.AccessToken; account.ClientToken = fresh.ClientToken; account.SelectedId = fresh.SelectedId;
             account.Profiles = fresh.Profiles;
-            if (account.SelectedId != profile.Id) await Refresh(site.Server, account, profile, transport).ConfigureAwait(false);
+            if (account.SelectedId != profile.Id) await Refresh(site.Server, account, profile, transport, cancellationToken).ConfigureAwait(false);
         }
     }
 
-    private static async Task Refresh(string server, SkinSiteAccount account, SkinSiteProfile profile, HttpClient? transport)
+    private static async Task Refresh(string server, SkinSiteAccount account, SkinSiteProfile profile, HttpClient? transport, CancellationToken cancellationToken)
     {
         var request = new JObject
         {
             ["accessToken"] = account.AccessToken, ["clientToken"] = account.ClientToken, ["requestUser"] = true,
             ["selectedProfile"] = new JObject { ["id"] = profile.Id, ["name"] = profile.Name }
         };
-        JObject response = await Post(server, "refresh", request, transport).ConfigureAwait(false);
+        JObject response = await Post(server, "refresh", request, transport, cancellationToken).ConfigureAwait(false);
         string? selected = response["selectedProfile"]?["id"]?.ToString();
         if (!string.IsNullOrEmpty(selected) && selected != profile.Id) throw new SkinSiteException(LauncherText.Get("验证服务器没有绑定所选角色。"));
         account.AccessToken = response["accessToken"]?.ToString() ?? account.AccessToken;
@@ -345,25 +355,27 @@ internal static class GlassSkinSites
         account.SelectedId = profile.Id;
     }
 
-    private static async Task<bool> Validate(string server, SkinSiteAccount account, HttpClient? transport)
+    private static async Task<bool> Validate(string server, SkinSiteAccount account, HttpClient? transport, CancellationToken cancellationToken)
     {
         try
         {
             using var content = new StringContent(new JObject { ["accessToken"] = account.AccessToken, ["clientToken"] = account.ClientToken }.ToString(Formatting.None), Encoding.UTF8, "application/json");
-            using HttpResponseMessage response = await (transport ?? Http).PostAsync(CredentialUri(server, "validate"), content).ConfigureAwait(false);
+            using HttpResponseMessage response = await (transport ?? Http).PostAsync(CredentialUri(server, "validate"), content, cancellationToken).ConfigureAwait(false);
             return response.IsSuccessStatusCode;
         }
-        catch (Exception) { return false; }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested) { return false; }
     }
 
     private static Uri CredentialUri(string server, string operation) => new(AuthlibEndpoint.ForServer(RequireSecureUri(server).AbsoluteUri) + "/" + operation);
 
-    private static async Task<JObject> Post(string server, string operation, JObject body, HttpClient? transport = null)
+    private static async Task<JObject> Post(string server, string operation, JObject body, HttpClient? transport, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         Uri url = CredentialUri(server, operation);
         try
         {
-            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            deadline.CancelAfter(TimeSpan.FromSeconds(20));
             using var request = new HttpRequestMessage(HttpMethod.Post, url)
             {
                 Content = new StringContent(body.ToString(Formatting.None), Encoding.UTF8, "application/json")
@@ -382,6 +394,7 @@ internal static class GlassSkinSites
             }
             return json;
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
         catch (SkinSiteException) { throw; }
         catch (Exception error) { throw new SkinSiteException(LauncherText.Format("无法连接到验证服务器：{0}", error.Message), error); }
     }

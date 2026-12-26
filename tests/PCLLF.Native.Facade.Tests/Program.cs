@@ -43,6 +43,7 @@ internal static class Program
         ["glass-wallpaper-fit"] = GlassModalLifecycleChecks.WallpaperFit,
         ["custom-content-security"] = CustomContentSecurityChecks.Run,
         ["agent-privacy"] = AgentPrivacyChecks.Run,
+        ["agent-skin-cancellation"] = AgentPrivacyChecks.CheckSkinSiteCancellation,
         ["agent-settings"] = AgentPrivacyChecks.CheckSettings,
         ["agent-chat-ui"] = AgentChatUiChecks.Run,
         ["agent-repair"] = LauncherRepairChecks.Run,
