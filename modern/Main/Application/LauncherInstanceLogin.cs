@@ -60,6 +60,9 @@ internal sealed record InstanceLogin(Provider? Method, string? SiteId = null)
         return false;
     }
 
+    internal static bool AllowExternalServer(string address) =>
+        Picking is { Current: true, Method: Provider.Auth, ChooseServer: true } || AllowSwitch(Provider.Auth, address);
+
     // Do not overwrite the global primary tab or the external-login activation flag.
     // This also covers legacy account readers, launch preflight, MMC and skin requests.
     internal static object? Override(string key)
@@ -78,8 +81,7 @@ internal sealed record InstanceLogin(Provider? Method, string? SiteId = null)
         if (SiteId == null) return null; // The user has not confirmed a server and role yet.
         var choices = sites.Where(site => SiteKey(site.Server) == SiteId)
             .SelectMany(GlassSkinSites.Characters).ToList();
-        var preferred = choices.Where(c => c.Account.PreferredForSite && c.Profile.Id.Length > 0 &&
-            c.Profile.Id == c.Account.SelectedId).Take(2).ToArray();
+        var preferred = choices.Where(c => c.Profile.Id.Length > 0 && c.Profile.Id == c.Account.PreferredProfileId).Take(2).ToArray();
         if (preferred.Length == 1) return preferred[0];
         if (selected != null && Allows(Provider.Auth, selected.Site.Server)) return selected;
         // A site with multiple accounts or characters needs an explicit choice. Never
@@ -155,26 +157,18 @@ internal sealed record InstanceLogin(Provider? Method, string? SiteId = null)
 
     // Only an explicit selection in the account UI can replace the bound server.
     // A late authentication response is never applied to the next selected instance.
-    internal sealed class SiteChoice
+    internal sealed class SiteChoice(AccountChoice selection, Instance owner)
     {
-        private readonly Instance _owner;
-        private readonly object _stamp;
-        private readonly InstanceLogin _choice;
-
-        private SiteChoice(Instance owner) {
-            _owner = owner;
-            _stamp = owner.Config.ContextStamp;
-            _choice = Active;
-        }
+        private readonly InstanceLogin _choice = Active;
 
         internal static SiteChoice? Capture() =>
-            Active.Method == Provider.Auth && Picking is not { ChooseServer: false } &&
-            ModMinecraft.McInstanceSelected is { } owner ? new(owner) : null;
+            Active.Method == Provider.Auth && Picking is { Current: true, ChooseServer: true } selection &&
+            ModMinecraft.McInstanceSelected is { } owner ? new(selection, owner) : null;
 
         internal void Validate() {
-            if (!ReferenceEquals(_owner, ModMinecraft.McInstanceSelected) || !Equals(_stamp, _owner.Config.ContextStamp) ||
-                !ReferenceEquals(_choice, Active) || Read(_owner) != (Picking?.Original ?? _choice) || LauncherApplicationServices.IsLaunchActive() ||
-                ModMinecraft.McInstanceLock.IsLocked(_owner) || PackGuard.ProtectsSetting(Setting))
+            if (!selection.Current || !ReferenceEquals(_choice, Active) || Read(owner) != selection.Original ||
+                LauncherApplicationServices.IsLaunchActive() || ModMinecraft.McInstanceLock.IsLocked(owner) ||
+                PackGuard.ProtectsSetting(Setting))
                 throw new OperationCanceledException();
         }
 
@@ -182,15 +176,7 @@ internal sealed record InstanceLogin(Provider? Method, string? SiteId = null)
             Validate();
             string key = SiteKey(server) ?? throw new SkinSiteException(LauncherText.Get("外置登录需要有效的 HTTPS 验证地址。"));
             if (_choice.SiteId == key) return;
-            var choice = new InstanceLogin(Provider.Auth, key);
-            if (Picking is { } picker) {
-                if (!picker.Current || !picker.ChooseServer) throw new OperationCanceledException();
-                Apply(choice);
-                return;
-            }
-            Settings.Set(Setting, choice.Value, _owner);
-            if (Read(_owner) != choice) throw new SkinSiteException(LauncherText.Get("登录方式未能保存，请重新打开实例设置。"));
-            Selected(_owner);
+            Apply(new InstanceLogin(Provider.Auth, key));
         }
     }
 
@@ -200,12 +186,23 @@ internal sealed record InstanceLogin(Provider? Method, string? SiteId = null)
     {
         bool changed = false;
         foreach (var account in saved.Site.Accounts) {
-            bool preferred = siteOnly && ReferenceEquals(account, saved.Account);
-            if (account.PreferredForSite == preferred) continue;
-            account.PreferredForSite = preferred;
+            // SelectedId follows token refreshes, including launches of a default instance.
+            string? preferred = siteOnly && ReferenceEquals(account, saved.Account) ? saved.Profile.Id : null;
+            if (account.PreferredProfileId == preferred) continue;
+            account.PreferredProfileId = preferred;
             changed = true;
         }
         return changed;
+    }
+
+    internal static void ReplaceSiteAccount(SkinSite site, SkinSiteAccount account)
+    {
+        // Re-authenticating refreshes credentials before the user confirms a role.
+        bool Matches(SkinSiteAccount old) => string.Equals(old.Username, account.Username, StringComparison.OrdinalIgnoreCase);
+        string? previous = site.Accounts.Find(Matches)?.PreferredProfileId;
+        account.PreferredProfileId = account.Profiles.Any(p => p.Id == previous) ? previous : null;
+        site.Accounts.RemoveAll(Matches);
+        site.Accounts.Add(account);
     }
 
     internal static void Selected(Instance? instance)

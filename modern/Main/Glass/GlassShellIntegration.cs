@@ -803,6 +803,7 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         if (AccountWorkspace().ShowInstanceSelection(method)) View.SetAccountWorkspaceOpen(true);
     }
     internal void OpenExternalLogin(string address) {
+        if (!InstanceLogin.AllowExternalServer(address)) return;
         if (!View.IsAccountWorkspaceOpen) AccountWorkspace().Open();
         if (!_accountWorkspace!.TryOpenDraggedSite(address)) {
             ModMain.Hint("请等当前外置登录操作结束后再添加验证服务器。", ModMain.HintType.Red);

@@ -78,6 +78,7 @@ internal sealed class GlassAccountWorkspace : IDisposable
     private readonly SpringMotion _deckMotion;
     private string _typeSignature = string.Empty, _deckSignature = string.Empty;
     private InstanceLogin.AccountChoice? _selection;
+    private bool _fromLauncher;
     private int _front;
     private double _deckPosition;
     private Point? _dragStart;
@@ -419,15 +420,16 @@ internal sealed class GlassAccountWorkspace : IDisposable
             ModMain.Hint(LauncherText.Get("当前无法更改登录方式，请等待任务结束后重试。"), ModMain.HintType.Red);
             return false;
         }
-        return ShowInstanceSelection(method);
+        return ShowInstanceSelection(method, fromLauncher: true);
     }
 
-    internal bool ShowInstanceSelection(ModLaunch.McLoginType method)
+    internal bool ShowInstanceSelection(ModLaunch.McLoginType method, bool fromLauncher = false)
     {
         var request = InstanceLogin.Picking;
         if (request == null || request.Method != method) return false;
         if (_disposed || _siteBusy || !request.Current) { request.Cancel(); return false; }
         _selection = request;
+        _fromLauncher = fromLauncher;
         try {
             _typeSignature = string.Empty;
             if (_sideMode != SideMode.Identity) CloseSideFlow();
@@ -454,6 +456,7 @@ internal sealed class GlassAccountWorkspace : IDisposable
         if (_selection == null) return;
         var request = _selection;
         _selection = null;
+        _fromLauncher = false;
         LauncherAccountSession.CancelExternalCharacterSwitch(this);
         request.Cancel();
         if (!_disposed) {
@@ -473,6 +476,10 @@ internal sealed class GlassAccountWorkspace : IDisposable
     internal void Refresh()
     {
         if (_disposed) return;
+        if (_choosing != null && !GlassSkinSites.OwnsRoleSelection(this)) {
+            CloseSideFlow();
+            return;
+        }
         if (_selection is { Current: false }) {
             if (_view.IsAccountWorkspaceOpen) _view.SetAccountWorkspaceOpen(false);
             else EndSelection();
@@ -510,11 +517,12 @@ internal sealed class GlassAccountWorkspace : IDisposable
             _sideMethod.Text = method;
             _sideAvatar.Show(avatar);
         }
-        _skin.Visibility = _selection == null && (siteCharacter != null || microsoft && MicrosoftSignedIn) ? Visibility.Visible : Visibility.Hidden;
-        _libraryButton.Visibility = _selection == null ? Visibility.Visible : Visibility.Collapsed;
+        bool manage = _selection == null || _fromLauncher;
+        _skin.Visibility = manage && (siteCharacter != null || microsoft && MicrosoftSignedIn) ? Visibility.Visible : Visibility.Hidden;
+        _libraryButton.Visibility = manage ? Visibility.Visible : Visibility.Collapsed;
         if (_libraryOpen) _library.Refresh();
-        _edit.Visibility = _selection == null && microsoft && MicrosoftSignedIn ? Visibility.Visible : Visibility.Collapsed;
-        _exit.Visibility = _selection == null && (siteMode || microsoft && MicrosoftSignedIn) ? Visibility.Visible : Visibility.Hidden;
+        _edit.Visibility = manage && microsoft && MicrosoftSignedIn ? Visibility.Visible : Visibility.Collapsed;
+        _exit.Visibility = (_selection == null && siteMode || manage && microsoft && MicrosoftSignedIn) ? Visibility.Visible : Visibility.Hidden;
         string exitTip = siteMode ? LauncherText.Get("切换外置登录服务器") : LauncherText.Get("切换账号");
         if (!Equals(_exit.ToolTip, exitTip)) { _exit.ToolTip = exitTip; AutomationProperties.SetName(_exit, exitTip); }
         RefreshTypes();
@@ -1520,7 +1528,7 @@ internal sealed class GlassAccountWorkspace : IDisposable
 
     internal bool TryOpenDraggedSite(string address)
     {
-        if (_disposed || _siteBusy || _selection is { ChooseServer: false }) return false;
+        if (_disposed || _siteBusy || _selection is { ChooseServer: false } || !InstanceLogin.AllowExternalServer(address)) return false;
         ShowLibrary(false, instant: true);
         if (_choosing is not null) CloseSideFlow();
         SkinSite? saved = GlassSkinSites.Load().FirstOrDefault(site => GlassSkinSites.SameServer(site.Server, address));
@@ -1568,6 +1576,7 @@ internal sealed class GlassAccountWorkspace : IDisposable
             string user = userBox.Text.Trim(), password = passBox.Password;
             string address = serverBox.Text.Trim(), typedName = nameBox.Text.Trim();
             if (address.Length == 0) { ShowError(error, LauncherText.Get("请填写 Yggdrasil 地址。")); return; }
+            if (!InstanceLogin.AllowExternalServer(address)) return;
             if (user.Length == 0 || password.Length == 0) { ShowError(error, LauncherText.Get("请填写账号和密码。")); return; }
             login.IsEnabled = false;
             try
@@ -1579,13 +1588,13 @@ internal sealed class GlassAccountWorkspace : IDisposable
                 if (_disposed || !ReferenceEquals(_stageCurrent, form) || result is null ||
                     chooser != _selection || chooser is { Current: false }) return;
                 var (server, metaName, register, account) = result.Value;
+                if (!InstanceLogin.AllowExternalServer(server)) return;
                 List<SkinSite> sites = GlassSkinSites.Load();
                 SkinSite? saved = sites.FirstOrDefault(item => GlassSkinSites.SameServer(item.Server, server));
                 if (saved is null) { saved = new SkinSite { Server = server }; sites.Add(saved); }
                 saved.Name = typedName.Length > 0 ? typedName : saved.Name.Length > 0 ? saved.Name : metaName.Length > 0 ? metaName : new Uri(server).Host;
                 if (register.Length > 0) saved.Register = register;
-                saved.Accounts.RemoveAll(item => string.Equals(item.Username, user, StringComparison.OrdinalIgnoreCase));
-                saved.Accounts.Add(account);
+                InstanceLogin.ReplaceSiteAccount(saved, account);
                 GlassSkinSites.Save(sites);
                 passBox.Clear();
                 BeginChoosing(saved, account);
@@ -1661,7 +1670,11 @@ internal sealed class GlassAccountWorkspace : IDisposable
         hint.HorizontalAlignment = HorizontalAlignment.Center; hint.Margin = new Thickness(0, 18, 0, 0); hint.Opacity = .8;
         panel.Children.Add(title); panel.Children.Add(note); panel.Children.Add(hint);
 
-        var back = IconButton(ChevronLeft, LauncherText.Get("返回外置登录"), () => { if (!_siteBusy) OpenServers(forward: false); }, 30);
+        var back = IconButton(ChevronLeft, LauncherText.Get(_selection is { ChooseServer: false } ? "返回" : "返回外置登录"), () => {
+            if (_siteBusy) return;
+            if (_selection is { ChooseServer: false }) _view.SetAccountWorkspaceOpen(false);
+            else OpenServers(forward: false);
+        }, 30);
         back.HorizontalAlignment = HorizontalAlignment.Left;
         back.VerticalAlignment = VerticalAlignment.Top;
         back.Margin = new Thickness(4, 26, 0, 0);

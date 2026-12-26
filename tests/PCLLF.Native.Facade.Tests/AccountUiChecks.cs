@@ -84,6 +84,31 @@ internal static class AccountUiChecks
                     LauncherAccountSession.MicrosoftSignedIn && Settings.Get<string>("CacheMsV2Name") == saved.UserName,
                     "Trying a different account signed the player out before the replacement session was ready.");
                 view.SetAccountWorkspaceOpen(false, immediate: true);
+                foreach (bool changeInstance in new[] { false, true }) {
+                    BeginPicker();
+                    scope.BeginScenario(AccountUiChecksScope.Scenario.LateProfile);
+                    var lateSwitch = SignIn("FixtureA");
+                    scope.AwaitRequest();
+                    Native.Check(scope.RequestCount == 6, "Did not hold the final Microsoft profile response.");
+                    var selected = Native.State(typeof(ModMinecraft), "_McInstanceSelected");
+                    if (changeInstance) {
+                        string path = Path.Combine(environment.Data, "login-choice", "versions", "other-ms");
+                        Directory.CreateDirectory(path);
+                        var other = new ModMinecraft.McInstance(path);
+                        Settings.Set(InstanceLogin.Setting, "microsoft", other);
+                        selected.SetValue(null, other);
+                        accountPage.Refresh();
+                    } else view.SetAccountWorkspaceOpen(false, immediate: true);
+                    Native.Check(InstanceLogin.Picking == null && !view.IsAccountWorkspaceOpen,
+                        "The abandoned picker still owns the login request.");
+                    scope.ReleaseRequest();
+                    scope.AwaitCompletion(ModBase.LoadState.Canceled, () => lateSwitch.IsCompleted);
+                    lateSwitch.GetAwaiter().GetResult();
+                    Native.Check(scope.Store.EqualsSnapshot(priorSession) && LauncherAccountSession.MicrosoftSignedIn &&
+                        Settings.Get<string>("CacheMsV2Name") == saved.UserName,
+                        "A late Microsoft profile displaced the current player after dismissing the picker or changing instances.");
+                    if (changeInstance) selected.SetValue(null, owner);
+                }
                 Native.Check(LauncherAccountSession.Current == ModLaunch.McLoginType.Ms &&
                     !scope.Store.Writes.Contains(PCLCS.LfRegistryStorage.LoginTypeName), "The pinned login changed the global sign-in method.");
                 Native.State(typeof(ModMinecraft), "_McInstanceSelected").SetValue(null, null);
@@ -154,6 +179,8 @@ internal static class AccountUiChecks
                 source.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Native.Check(view.IsAccountWorkspaceOpen && InstanceLogin.Picking is { Method: ModLaunch.McLoginType.Ms } &&
                     ((Panel)Native.Get(workspace, "_types")!).Children.Count == 1, "A home entry bypassed the fixed login method.");
+                Native.Check(((Button)Native.Get(workspace, "_libraryButton")!).Visibility == Visibility.Visible,
+                    "The only skin library shortcut disappeared on a fixed instance.");
                 var cards = (List<FrameworkElement>)Native.Get(workspace, "_cards")!;
                 var current = cards.Single(card => AutomationProperties.GetName(card) == name);
                 var button = FindUse(current);

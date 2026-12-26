@@ -121,6 +121,7 @@ internal sealed class ClassicAccountsPage : MyPageRight
         InstanceLogin.AccountChoice? selection = null)
     {
         if (owner is null) { selection?.Cancel(); return; }
+        if (externalServer != null && !InstanceLogin.AllowExternalServer(externalServer)) return;
         if (_current is null || _current._disposed || !ReferenceEquals(_current._owner, owner)) _current = new ClassicAccountsPage(owner);
         ClassicAccountsPage page = _current;
         if (page._selection != null && selection == null) return;
@@ -333,7 +334,18 @@ internal sealed class ClassicAccountsPage : MyPageRight
         private void Login(string? name)
         {
             if (!_page.CanUse(this)) return;
-            void SignedIn() => _page.CompleteSelection(this);
+            // When changing accounts in place the original MsSkin page stays mounted,
+            // so neither RefreshPage nor the page's Loaded event will refresh it.
+            bool inPlace = _page._selection != null && ClassicAccountOps.MicrosoftSignedIn(_page._source);
+            void SignedIn()
+            {
+                if (!_page.CanUse(this)) return;
+                if (inPlace && ClassicAccountOps.MicrosoftSignedIn(_page._source)) {
+                    ModMain.FrmLoginMsSkin.Reload(false);
+                    PageLaunchLeft.SkinMs.Start(IsForceRestart: true);
+                }
+                _page.CompleteSelection(this);
+            }
             if (name == null) ClassicAccountOps.AddMicrosoft(_page._source, Refresh, SignedIn);
             else ClassicAccountOps.UseMicrosoft(_page._source, name, Refresh, SignedIn);
         }
@@ -650,6 +662,7 @@ internal sealed class ClassicAccountsPage : MyPageRight
             _error.Visibility = Visibility.Collapsed;
             string address = _server.Text.Trim(), user = _user.Text.Trim(), password = _password.Password, typedName = _siteName.Text.Trim();
             if (address.Length == 0) { ShowError(LauncherText.Get("请填写验证服务器地址。")); return; }
+            if (!InstanceLogin.AllowExternalServer(address)) return;
             if (user.Length == 0 || password.Length == 0) { ShowError(LauncherText.Get("请填写账号和密码。")); return; }
             SetBusy(true, "正在连接验证服务器…");
             try
@@ -659,7 +672,7 @@ internal sealed class ClassicAccountsPage : MyPageRight
                         "确认外置登录接收方", "取消", "继续登录", IsWarn: true) == 2);
                 if (result is null || !_page.CanUse(this)) return;
                 var (server, metaName, register, account) = result.Value;
-                if (_page._selection is { ChooseServer: false } && !InstanceLogin.Active.Allows(ModLaunch.McLoginType.Auth, server)) return;
+                if (!InstanceLogin.AllowExternalServer(server)) return;
                 SkinSite saved = ClassicAccountOps.SaveSiteAccount(server, typedName, metaName, register, account);
                 _password.Clear();
                 _selected = saved;

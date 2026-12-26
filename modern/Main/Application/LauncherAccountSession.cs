@@ -136,6 +136,7 @@ internal static class LauncherAccountSession {
         if (Current != LoginType.Ms || !CanChangeAccount()) return false;
         try {
             var input = new ModLaunch.McLoginMs();
+            if (InstanceLogin.Picking is { } picker) input.Picker = new(picker);
             if (accountName is not null) {
                 var saved = ReadMicrosoftAccounts()?.Property(accountName, StringComparison.OrdinalIgnoreCase);
                 if (saved?.Value is not JValue { Type: JTokenType.String } token || string.IsNullOrWhiteSpace((string?)token)) {
@@ -147,7 +148,7 @@ internal static class LauncherAccountSession {
             }
             // Forced sign-in uses the chosen input. Keep the current session until the
             // provider successfully saves its replacement in an instance picker.
-            if (InstanceLogin.Picking == null && MicrosoftSignedIn)
+            if (input.Picker == null && MicrosoftSignedIn)
                 LauncherApplicationServices.Accounts.SignOut(AccountProvider.Microsoft);
             var loader = ModLaunch.McLoginMsLoader;
             loader.Start(input, IsForceRestart: true);

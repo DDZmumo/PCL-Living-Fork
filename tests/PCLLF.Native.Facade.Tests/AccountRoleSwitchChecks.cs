@@ -89,21 +89,43 @@ internal static class AccountRoleSwitchChecks {
                 Active().Profile.Id == "two" && scope.Store.Writes.Skip(beforeRefresh).SequenceEqual(new[] { "LfSkinSites" }),
                 "Launch authentication did not limit its write to the current role's saved session.");
             if (instance != null) {
-                Settings.Set(InstanceLogin.Setting, "external", instance);
+                var original = new InstanceLogin(ModLaunch.McLoginType.Auth, InstanceLogin.SiteKey("https://different.invalid"));
+                Settings.Set(InstanceLogin.Setting, original.Value, instance);
                 var selection = Native.State(typeof(ModMinecraft), "_McInstanceSelected");
+                GlassSkinSites.BeginRoleSelection(nextWorkspace);
                 selection.SetValue(null, instance);
                 try {
+                    Native.Check(!GlassSkinSites.RoleSelectionPending, "A hidden role chooser blocked the newly selected instance.");
+                    var crossSite = new DeferredReply("refresh");
+                    var role = GlassSkinSites.Characters(GlassSkinSites.Load().Single()).First();
+                    Native.Check(!nextWorkspace.TryOpenDraggedSite(Server) && InstanceLogin.SiteChoice.Capture() == null &&
+                        !Await(LauncherAccountSession.SelectExternalCharacterAsync(nextWorkspace, role, nextView.Dispatcher, () => false, Connect(crossSite))) &&
+                        !crossSite.Started && InstanceLogin.Read(instance) == original,
+                        "A drag or an unscoped role choice could change the fixed server.");
+                    var picker = InstanceLogin.AccountChoice.Begin(new InstanceLogin(ModLaunch.McLoginType.Auth), chooseServer: true);
+                    Native.Check(picker is { Current: true, ChooseServer: true }, "Could not start an explicit server change.");
                     Native.Check(GlassSkinSites.CurrentForLaunch() == null, "A new server pin borrowed a global character.");
                     var bind = new DeferredReply("refresh");
                     var choosing = Select(nextWorkspace, nextView, "one", bind);
                     AssertBlocked(1);
-                    Native.Check(InstanceLogin.Read(instance).SiteId == null, "A server was saved before authentication.");
+                    Native.Check(InstanceLogin.Read(instance) == original, "A server was saved before authentication.");
                     bind.Respond(HttpStatusCode.OK, """{"accessToken":"bound-token","selectedProfile":{"id":"one"}}""");
-                    Native.Check(Await(choosing) && Active().Profile.Id == "one" &&
+                    Native.Check(Await(choosing) && Active().Profile.Id == "one" && InstanceLogin.Read(instance) == original &&
+                        picker!.Accept() &&
                         InstanceLogin.Read(instance).SiteId == InstanceLogin.SiteKey(Server),
                         "The verified character did not bind its own server.");
-                } finally { selection.SetValue(null, null); }
+                } finally { InstanceLogin.Picking?.Cancel(); selection.SetValue(null, null); }
                 Native.Check(Active().Profile.Id == "two", "The instance changed the global character.");
+                var defaultLaunch = new DeferredReply("refresh");
+                var launching = GlassSkinSites.LoginForLaunch(Active(), () => false, Connect(defaultLaunch));
+                requests.Add(launching);
+                defaultLaunch.Respond(HttpStatusCode.OK, """{"accessToken":"default-token","selectedProfile":{"id":"two"}}""");
+                Native.Check(Await(launching).AccessToken == "default-token", "Default launch did not refresh the shared session.");
+                selection.SetValue(null, instance);
+                try {
+                    Native.Check(Active().Profile.Id == "one" && Active().Account.SelectedId == "two",
+                        "A token refresh for the default profile changed the fixed site's chosen character.");
+                } finally { selection.SetValue(null, null); }
                 Console.WriteLine("PASS verified per-instance site, preserving the global profile.");
             }
             Console.WriteLine("PASS external role switching: shared launch admission, success, failure, stale completion after disposal, and launch-only cache refresh.");

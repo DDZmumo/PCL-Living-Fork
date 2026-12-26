@@ -59,7 +59,15 @@ namespace PCL
 
         internal void StartLogin(Action succeeded)
         {
-            if (BtnLogin.IsEnabled) Native.LoginClick(GetLoginData, succeeded);
+            if (!BtnLogin.IsEnabled) return;
+            // Capture on the UI thread. LoginClick obtains its input later on a worker.
+            var picker = InstanceLogin.Picking;
+            Native.LoginClick(() => {
+                if (picker != null && !ReferenceEquals(picker, InstanceLogin.Picking)) throw new OperationCanceledException();
+                var input = GetLoginData();
+                if (picker != null) input.Picker = new(picker);
+                return input;
+            }, succeeded);
         }
     }
 }

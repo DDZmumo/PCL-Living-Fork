@@ -75,6 +75,11 @@ internal static class InstanceLoginChecks {
             Native.Check(InstanceLogin.Read(primary) == InstanceLogin.Follow && InstanceLogin.Picking?.Accept() == true,
                 "Confirm saved an unverified method or failed to apply a selected offline role.");
             page.Refresh();
+            var denied = new OnboardingBackend().SignInMicrosoftAsync(_ => throw new InvalidOperationException("Unexpected sign-in prompt."),
+                CancellationToken.None);
+            VisualAssetChecks.Pump(() => denied.IsCompleted, "Checking onboarding against a fixed provider.");
+            Native.Check(denied.Result is { Success: false } && denied.Result.Message.Contains("固定") && writes == 0,
+                "Onboarding attempted to replace the global session before checking the fixed provider.");
             Settings.Set("LoginType", Provider.Legacy);
             Native.Check(!LauncherAccountSession.SelectPrimary(Provider.Ms) && writes == 0,
                 "A conflicting selection overwrote the global method.");
@@ -128,6 +133,8 @@ internal static class InstanceLoginChecks {
                 ModLaunch.McLoginInput() is ModLaunch.McLoginServer login && login.BaseUrl == SecondSite + "/authserver",
                 "External server pin selected another server.");
             string stored = Settings.Get<string>(InstanceLogin.Setting, primary);
+            Native.Check(InstanceLogin.SiteChoice.Capture() == null && !InstanceLogin.AllowExternalServer(FirstSite) &&
+                InstanceLogin.AllowExternalServer(SecondSite), "An unsolicited server could replace the saved selection.");
             Native.Check(stored == "external:" + InstanceLogin.SiteKey(SecondSite) &&
                 InstanceLogin.SiteKey(SecondSite) == InstanceLogin.SiteKey(SecondSite.ToUpperInvariant().Replace("/ALTERNATE", "/alternate") + "/") &&
                 InstanceLogin.SiteKey(SecondSite) != InstanceLogin.SiteKey(SecondSite.ToUpperInvariant()) &&
@@ -141,7 +148,7 @@ internal static class InstanceLoginChecks {
             GlassSkinHead.NotifyAvatar("Auth", request with { Server = FirstSite }, skin);
             preview.CheckLayout(head);
             preview.ClickAccount();
-            Native.Check(InstanceLogin.Picking is { Method: Provider.Auth, ChooseServer: false } &&
+            Native.Check(InstanceLogin.Picking is { Method: Provider.Auth, ChooseServer: false } && InstanceLogin.SiteChoice.Capture() == null &&
                 GlassSkinSites.CurrentForLaunch()?.Profile.Name == "Alex",
                 "The instance account shortcut reopened the server picker or chose another role.");
             InstanceLogin.Picking!.Cancel();
@@ -158,7 +165,11 @@ internal static class InstanceLoginChecks {
                 InstanceLogin.Active.ResolveSite(contact, null)?.Profile.Id == "other" &&
                 !InstanceLogin.Active.Allows(Provider.Auth, FirstSite) &&
                 InstanceLogin.Active.Allows(Provider.Auth, SecondSite), "The last site choice was lost or bypassed its server.");
-            Native.Check(InstanceLogin.RememberSelection(chosen, false) && !otherSite.PreferredForSite,
+            var reauthenticated = new SkinSiteAccount { Username = otherSite.Username.ToUpperInvariant(), Profiles = otherSite.Profiles };
+            InstanceLogin.ReplaceSiteAccount(contact[1], reauthenticated);
+            Native.Check(reauthenticated.PreferredProfileId == "other" && InstanceLogin.Active.ResolveSite(contact, null)?.Profile.Id == "other",
+                "Signing in again discarded a site's preferred profile.");
+            Native.Check(InstanceLogin.RememberSelection(chosen, false) && reauthenticated.PreferredProfileId == null,
                 "The global site choice did not supersede an older choice.");
             Native.Cache("LfSkinSites", "[]");
             Native.Check(LauncherAccountSession.Current == Provider.Auth && GlassSkinSites.CurrentForLaunch() == null &&
@@ -301,6 +312,7 @@ internal static class InstanceLoginChecks {
                 "Classic launch provider did not follow its setting.");
             Native.Check(Classic.InstanceLogin.Read(owner).Method == Classic.ModLaunch.McLoginType.Legacy &&
                 Classic.InstanceLogin.Picking?.Accept() == true, "Classic provider saved before an explicit account selection.");
+            Native.Check(!Classic.InstanceLogin.AllowExternalServer(FirstSite), "Classic server drag could override the pinned provider.");
             page.Refresh();
             preview.Capture("classic");
             preview.ClickAccount();

@@ -371,8 +371,7 @@ internal sealed class LauncherAgentAccountBridge : ILauncherAccountBridge
                             sites.Add(site);
                         }
 
-                        site.Accounts.RemoveAll(a => string.Equals(a.Username, account.Username, StringComparison.OrdinalIgnoreCase));
-                        site.Accounts.Add(account);
+                        InstanceLogin.ReplaceSiteAccount(site, account);
                         GlassSkinSites.Save(sites);
                         return true;
                     }).ConfigureAwait(false);

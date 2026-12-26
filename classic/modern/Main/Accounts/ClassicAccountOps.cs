@@ -89,8 +89,8 @@ internal static class ClassicAccountOps
     }
 
     /// <summary>
-    /// Switching to another saved Microsoft account signs out of the current one (it stays saved and the original page
-    /// reloads its list), then selects that account in the original list and logs in.
+    /// Selects a saved Microsoft account in the original login page. An instance
+    /// picker keeps the current session available until the new sign-in succeeds.
     /// </summary>
     internal static void UseMicrosoft(PageLaunchLeft source, string name, Action? after = null, Action? succeeded = null) => ViaLoginPage(source, page =>
     {
@@ -259,8 +259,7 @@ internal static class ClassicAccountOps
         if (saved is null) { saved = new SkinSite { Server = server }; sites.Add(saved); }
         saved.Name = typedName.Length > 0 ? typedName : saved.Name.Length > 0 ? saved.Name : metaName.Length > 0 ? metaName : new Uri(server).Host;
         if (register.Length > 0) saved.Register = register;
-        saved.Accounts.RemoveAll(item => string.Equals(item.Username, account.Username, StringComparison.OrdinalIgnoreCase));
-        saved.Accounts.Add(account);
+        InstanceLogin.ReplaceSiteAccount(saved, account);
         GlassSkinSites.Save(sites);
         return saved;
     }

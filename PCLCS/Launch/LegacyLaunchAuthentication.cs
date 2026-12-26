@@ -174,6 +174,7 @@ public void McLoginMsStart(LegacyLaunchTask<TMicrosoft, ILegacyLaunchLoginResult
         if (string.IsNullOrEmpty(Input.OAuthRefreshToken)) OAuthTokens = MsLoginStep1New(Data);
         else {
             OAuthTokens = MsLoginStep1Refresh(Input.OAuthRefreshToken);
+            if (Data.IsCanceled) throw new OperationCanceledException();
             if (OAuthTokens.OAuthAccessToken == "Relogin") OAuthTokens = MsLoginStep1New(Data);
         }
         if (Data.IsCanceled)

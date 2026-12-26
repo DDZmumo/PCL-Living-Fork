@@ -41,7 +41,7 @@ internal sealed class SkinSiteAccount
     public string ClientToken { get; set; } = "";
     public string SelectedId { get; set; } = "";
     [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
-    public bool PreferredForSite { get; set; }
+    public string? PreferredProfileId { get; set; }
     public List<SkinSiteProfile> Profiles { get; set; } = new();
 }
 
@@ -80,10 +80,12 @@ internal static class GlassSkinSites
     private const int MaxSkinBytes = 8 * 1024 * 1024;
     private static readonly SemaphoreSlim HeadSlots = new(3);
     private static readonly ConcurrentDictionary<string, Lazy<Task<BitmapSource?>>> Heads = new();
-    private static object? _roleSelectionOwner;
+    private static volatile object? _roleSelectionOwner;
 
-    // The selection is an in-session UI operation. It stays pending even if the account page is hidden.
+    // Hiding the account page keeps a pending role for this instance only.
     internal static bool RoleSelectionPending => _roleSelectionOwner is not null;
+    internal static bool OwnsRoleSelection(object owner) => ReferenceEquals(_roleSelectionOwner, owner);
+    internal static void OnInstanceChanged() => _roleSelectionOwner = null;
     internal static void BeginRoleSelection(object owner) => _roleSelectionOwner = owner;
     internal static void EndRoleSelection(object owner) {
         if (ReferenceEquals(_roleSelectionOwner, owner)) _roleSelectionOwner = null;

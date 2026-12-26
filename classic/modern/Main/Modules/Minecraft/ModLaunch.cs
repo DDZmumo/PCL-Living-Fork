@@ -339,6 +339,8 @@ namespace PCL
 
         public class McLoginMs : global::PCL.ModLaunch.McLoginData, global::PCLCS.ILegacyLaunchMicrosoftData
         {
+            // A cached loader input must not keep an old instance alive.
+            internal WeakReference<InstanceLogin.AccountChoice> Picker;
 
             /// <summary>
         /// 缓存的 OAuth Refresh Token。若没有则为空字符串。
@@ -1050,7 +1052,14 @@ namespace PCL
         }
         private static void McLoginMsStart(global::PCL.ModLoader.LoaderTask<global::PCL.ModLaunch.McLoginMs, global::PCL.ModLaunch.McLoginResult> Data)
         {
-            global::PCL.ModLaunch.Service.McLoginMsStart(LoginPort(Data));
+            var task = LoginPort(Data);
+            if (Data.Input.Picker is { } picker) {
+                // The provider checks this predicate again inside the account-store transaction.
+                var canceled = task.ReadCanceled;
+                task.ReadCanceled = () => canceled() || !picker.TryGetTarget(out var owner) || !ReferenceEquals(owner, InstanceLogin.Picking);
+                if (task.IsCanceled) throw new OperationCanceledException();
+            }
+            global::PCL.ModLaunch.Service.McLoginMsStart(task);
         }
         private static void McLoginServerStart(global::PCL.ModLoader.LoaderTask<global::PCL.ModLaunch.McLoginServer, global::PCL.ModLaunch.McLoginResult> Data)
         {

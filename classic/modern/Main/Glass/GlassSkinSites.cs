@@ -40,7 +40,7 @@ internal sealed class SkinSiteAccount
     public string ClientToken { get; set; } = "";
     public string SelectedId { get; set; } = "";
     [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
-    public bool PreferredForSite { get; set; }
+    public string? PreferredProfileId { get; set; }
     public List<SkinSiteProfile> Profiles { get; set; } = new();
 }
 
