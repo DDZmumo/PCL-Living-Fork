@@ -149,6 +149,25 @@ internal static class AccountUiChecks
                 CheckNoLegacyLoginControls();
             }
             AccountRoleSwitchChecks.Run(scope, owner);
+            if (!pinned) {
+                var bridge = new LauncherAgentAccountBridge();
+                Native.Cache("LfSkinSites", """
+                    [{"Name":"Shared","Server":"https://one.invalid/api","Accounts":[{"Username":"one"}]},
+                     {"Name":"Shared","Server":"https://two.invalid/api","Accounts":[{"Username":"two","Profiles":[{"Name":"Two","Id":"b"}]}]},
+                     {"Name":"Other","Server":"https://other.invalid/api","Accounts":[{"Username":"other"}]}]
+                    """);
+                Native.Cache("LfSkinSiteActive", 1);
+                Native.Cache("LfSkinSiteSelection", """{"Server":"https://two.invalid/api","Username":"two","ProfileId":"b"}""");
+                var beforeRemoval = scope.Store.Snapshot();
+                bool Remove(string name, string? url) =>
+                    bridge.ManageSkinSiteAsync("remove", name, url).GetAwaiter().GetResult().Success;
+                Native.Check(!Remove("Shared", null) && !Remove("Other", "https://one.invalid/api") &&
+                    scope.Store.EqualsSnapshot(beforeRemoval), "An ambiguous or mismatched site removal changed the store.");
+                Native.Check(Remove("Shared", "https://one.invalid/api") &&
+                    GlassSkinSites.CurrentForLaunch()?.Profile.Id == "b" &&
+                    GlassSkinSites.Load().Select(site => site.Server).SequenceEqual(["https://two.invalid/api", "https://other.invalid/api"]),
+                    "Removing a named site also deleted a different server.");
+            }
             scope.AssertIdle();
             Console.WriteLine("PASS glass-account-ui: saved account, real provider loader, encrypted session, avatar identity, sign-out, error and cancellation without the old login controls.");
         } catch (Exception error) { scope.ReportPrimary(error); throw; }
