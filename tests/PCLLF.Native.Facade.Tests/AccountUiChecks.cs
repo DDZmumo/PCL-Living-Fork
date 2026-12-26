@@ -148,6 +148,32 @@ internal static class AccountUiChecks
                 }
                 CheckNoLegacyLoginControls();
             }
+            if (!pinned) {
+                var agent = new LauncherAgentAccountBridge();
+                var original = scope.Store.Snapshot();
+                Native.Check(!agent.SwitchAccountAsync("microsoft", "Missing").GetAwaiter().GetResult().Success &&
+                    scope.Store.EqualsSnapshot(original), "Unknown Microsoft account reported success or changed the active provider.");
+                scope.BeginScenario(AccountUiChecksScope.Scenario.LateProfile);
+                var switching = agent.SwitchAccountAsync("microsoft", "fixturea");
+                scope.AwaitRequest();
+                Native.Check(scope.Loader.Input.UserName == "FixtureA" && scope.Loader.Input.OAuthRefreshToken == "fixture-refresh-a" &&
+                    !switching.IsCompleted, "Agent did not wait for the specified Microsoft account.");
+                scope.ReleaseRequest();
+                scope.AwaitCompletion(ModBase.LoadState.Finished, () => switching.IsCompleted);
+                Native.Check(switching.Result is { Success: true, ActiveDisplayName: "FixtureA" } &&
+                    Settings.Get<string>("CacheMsV2Name") == "FixtureA" &&
+                    agent.SwitchAccountAsync("microsoft", AccountUiChecksScope.ProfileId).GetAwaiter().GetResult().Success,
+                    "Agent reported a different Microsoft account from the published session.");
+                var keepSession = scope.Store.Snapshot();
+                scope.BeginScenario(AccountUiChecksScope.Scenario.Failure);
+                var rejected = agent.SwitchAccountAsync("microsoft", saved.UserName);
+                scope.AwaitRequest();
+                scope.ReleaseRequest();
+                scope.AwaitCompletion(ModBase.LoadState.Failed, () => rejected.IsCompleted);
+                Native.Check(!rejected.Result.Success && scope.Store.EqualsSnapshot(keepSession),
+                    "A rejected agent switch cleared the previous session.");
+                Native.Call(type, "SignOut", workspace);
+            }
             AccountRoleSwitchChecks.Run(scope, owner);
             scope.AssertIdle();
             Console.WriteLine("PASS glass-account-ui: saved account, real provider loader, encrypted session, avatar identity, sign-out, error and cancellation without the old login controls.");

@@ -341,6 +341,7 @@ namespace PCL
         {
             // A cached loader input must not keep an old instance alive.
             internal WeakReference<InstanceLogin.AccountChoice> Picker;
+            internal System.Threading.CancellationToken AgentCancellation;
 
             /// <summary>
         /// 缓存的 OAuth Refresh Token。若没有则为空字符串。
@@ -995,6 +996,12 @@ namespace PCL
         private static void McLoginMsStart(global::PCL.ModLoader.LoaderTask<global::PCL.ModLaunch.McLoginMs, global::PCL.ModLaunch.McLoginResult> Data)
         {
             var task = LoginPort(Data);
+            if (Data.Input.AgentCancellation.CanBeCanceled) {
+                var token = Data.Input.AgentCancellation;
+                token.ThrowIfCancellationRequested();
+                var canceled = task.ReadCanceled;
+                task.ReadCanceled = () => canceled() || token.IsCancellationRequested;
+            }
             if (Data.Input.Picker is { } picker) {
                 // The provider checks this predicate again inside the account-store transaction.
                 var canceled = task.ReadCanceled;
