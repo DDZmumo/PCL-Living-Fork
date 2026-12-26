@@ -50,8 +50,10 @@ namespace PCL
         private static McInstance _McInstanceSelected {
             get => LauncherApplicationServices.SelectionOwner.Runtime.Instance;
             set {
-                if (!ReferenceEquals(LauncherApplicationServices.SelectionOwner.Runtime.Instance, value))
+                if (!ReferenceEquals(LauncherApplicationServices.SelectionOwner.Runtime.Instance, value)) {
+                    LauncherAccountSession.OnInstanceChanged();
                     GlassSkinSites.OnInstanceChanged();
+                }
                 LauncherApplicationServices.SelectionOwner.Runtime.Instance = value;
                 // Also runs when the folder scan restores a selection or clears a failed scan.
                 InstanceLogin.Selected(value);

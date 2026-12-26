@@ -64,6 +64,10 @@ internal static class LauncherAccountSession {
         Interlocked.CompareExchange(ref _externalCharacterSwitch, null, request);
     }
 
+    // A role request belongs to the instance that started it. A matching provider
+    // and server do not transfer the request to a different instance.
+    internal static void OnInstanceChanged() => Interlocked.Exchange(ref _externalCharacterSwitch, null);
+
     internal static void LoadActiveSkin(bool force = false) {
         switch (Current) {
             case LoginType.Legacy: LauncherSkinLoaders.SkinLegacy.Start(IsForceRestart: force); break;
