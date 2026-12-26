@@ -61,6 +61,13 @@ runtime
 来源：https://github.com/Cubitect/cubiomes/tree/53b86c8bee85806347d3051b2f43d7ca206f7aba
 
 
+Stun.Net.Protocol
+MIT
+11.0.0
+NatTypeTester STUN protocol and NAT discovery state machines for the optional Terracotta network check.
+来源：https://github.com/HMBSbige/NatTypeTester/tree/11c4a3eb7cbdcd4a870389763f1147b3296a6638/src/STUN.Protocol
+
+
 Tomlyn
 BSD-2-Clause
 2.11.2
@@ -1004,6 +1011,9 @@ PCLCS/Launch/LegacyServerAddress.cs
 PCLCS/Minecraft/LegacyJavaLaunchIdentity.cs
 modern/Main/Application/TerracottaComponent.cs
 modern/Main/Application/TerracottaConnection.cs
+modern/Main/Application/TerracottaDiagnostics.cs
+modern/Main/Glass/TerracottaDiagnosticPanel.cs
+PCLCS/Application/LauncherHints.cs
 modern/Main/Application/TerracottaUpdates.cs
 classic/modern/Main/Glass/GlassPresentation.Lobby.cs
 classic/modern/Main/Glass/GlassPresentation.LobbyUpdates.cs
@@ -2770,6 +2780,33 @@ licenses/texts/cubiomes-MIT.txt
 MIT License
 
 Copyright (c) 2020 Cubitect
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+========================================================================
+licenses/texts/Stun.Net.Protocol-MIT.txt
+========================================================================
+
+MIT License
+
+Copyright (c) Bruce Wayne
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

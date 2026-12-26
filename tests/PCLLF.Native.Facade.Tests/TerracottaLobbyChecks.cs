@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
+extern alias classic;
 using System.Net;
 using System.Net.Http;
+using System.Net.Sockets;
+using System.Text;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using PCL;
@@ -34,6 +37,26 @@ internal static class TerracottaLobbyChecks
             throw new InvalidOperationException("The upstream rejection did not reach the launcher.");
         } catch (InvalidDataException) { }
 
+        CheckDiagnostics();
+        ShellSwitchMemoryChecks.CheckClassicRelease(false, window => {
+            using var controller = new classic::PCL.TerracottaLobbyController(window);
+            using var view = new classic::PCL.ClassicTerracottaLobbyView(controller);
+            var diagnostics = (classic::PCL.TerracottaDiagnosticPanel)Native.Get(view, "_diagnostics")!;
+            var button = (classic::PCL.MyButton)Native.Get(diagnostics, "_action")!;
+            Native.Check(button.Text == "开始检测" && !controller.IsDiagnosing && controller.Diagnosis is null,
+                "Classic lobby did not make preflight explicitly opt-in.");
+            Native.Set(controller, "<Diagnosis>k__BackingField", classic::PCL.TerracottaDiagnostics.Evaluate(true, true, true,
+                classic::PCL.TerracottaDiagnostics.Mapping.Stable, [true, true, true], classic::PCL.TerracottaDiagnostics.Filtering.PortLikely));
+            diagnostics.Refresh(controller);
+            CheckLayout((System.Windows.Controls.Panel)diagnostics.Parent, diagnostics, "classic");
+            using var ipc = new classic::PCL.TerracottaConnection(http);
+            Native.Set(controller, "_connection", ipc);
+            try {
+                Native.Call(controller.GetType(), "SetRoom", controller, new classic::PCL.TerracottaRoom("guest-ok", 1, null, "127.0.0.1", null, null));
+                Native.Call(view.GetType(), "Refresh", view);
+                Native.Check(button.Text == "检测游戏端口" && !controller.IsDiagnosing, "Classic lobby did not switch to game verification.");
+            } finally { Native.Set(controller, "_connection", null); }
+        });
         CheckUpdateCatalogue();
         CheckReleaseReceipt(Path.Combine(environment.Data, "terracotta-receipt"));
         string? components = Environment.GetEnvironmentVariable("PCLLF_TERRACOTTA_TEST_COMPONENTS");
@@ -41,6 +64,133 @@ internal static class TerracottaLobbyChecks
         environment.AssertNoForbiddenIo();
         Console.WriteLine("PASS Terracotta lobby IPC contract: standard U/ room codes, escaped names, state mapping, host and exit commands; " +
             "update catalogue accepts only digested project assets and a tampered release receipt falls back to the bundled release.");
+    }
+
+    internal static void CheckLayout(System.Windows.Controls.Panel split, System.Windows.FrameworkElement diagnostics, string name)
+    {
+        var room = (System.Windows.FrameworkElement)split.Children[0];
+        foreach (int width in new[] { 850, 410, 650 }) {
+            split.Measure(new System.Windows.Size(width, double.PositiveInfinity));
+            split.Arrange(new System.Windows.Rect(0, 0, width, split.DesiredSize.Height));
+            var bounds = System.Windows.Controls.Primitives.LayoutInformation.GetLayoutSlot(diagnostics);
+            var left = System.Windows.Controls.Primitives.LayoutInformation.GetLayoutSlot(room);
+            Native.Check(bounds.Right <= width + .1 && (width == 410 ? bounds.Top > left.Bottom : bounds.Left > left.Right),
+                $"Unexpected {name} lobby layout at {width} DIP.");
+            if (Environment.GetEnvironmentVariable("PCLLF_DIAGNOSTIC_PREVIEW") is { Length: > 0 } dir) {
+                var boundsToDraw = new System.Windows.Rect(0, 0, width, split.ActualHeight);
+                var surface = new System.Windows.Media.DrawingVisual();
+                using (var drawing = surface.RenderOpen()) {
+                    drawing.DrawRectangle(name == "classic" ? System.Windows.Media.Brushes.White : System.Windows.Media.Brushes.SlateGray, null, boundsToDraw);
+                    drawing.DrawRectangle(new System.Windows.Media.VisualBrush(split) { AutoLayoutContent = false,
+                        Viewbox = boundsToDraw, ViewboxUnits = System.Windows.Media.BrushMappingMode.Absolute }, null, boundsToDraw);
+                }
+                var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(width, (int)Math.Ceiling(split.ActualHeight), 96, 96,
+                    System.Windows.Media.PixelFormats.Pbgra32);
+                bitmap.Render(surface);
+                VisualAssetChecks.Save(bitmap, Path.Combine(dir, $"{name}-{width}.png"));
+            }
+        }
+        split.InvalidateMeasure();
+        split.UpdateLayout();
+    }
+
+    private static void CheckDiagnostics()
+    {
+        var starting = JsonSerializer.Deserialize<TerracottaRoom>("""{"state":"guest-starting","index":3,"difficulty":"TOUGH"}""")!;
+        Native.Check(starting.Difficulty == "TOUGH" && TerracottaLobbyController.DifficultyText(starting.Difficulty) == "较困难" &&
+            TerracottaLobbyController.DifficultyText(null) == TerracottaLobbyController.DifficultyText("FUTURE"), "Guest difficulty was not read safely.");
+        Native.Check(TerracottaDiagnostics.GamePort("127.0.0.1") == 25565 &&
+            TerracottaDiagnostics.GamePort("127.0.0.1:34567") == 34567 &&
+            new[] { "localhost:1234", "127.0.0.1:0", "127.0.0.1:65536", "127.0.0.1:80/path", "192.0.2.1:1234" }
+                .All(value => TerracottaDiagnostics.GamePort(value) is null), "Game check accepted an untrusted destination.");
+        var server = new STUN.Server.StunServer();
+        var mapped = IPEndPoint.Parse("192.0.2.1:4352");
+        var endpoint = IPEndPoint.Parse("192.0.2.2:3478");
+        var other = IPEndPoint.Parse("192.0.2.3:3479");
+        var local = IPEndPoint.Parse("10.0.0.1:12345");
+        foreach (var (expected, number) in new[] { (STUN.Enums.NatType.FullCone, 1), (STUN.Enums.NatType.RestrictedCone, 2),
+            (STUN.Enums.NatType.PortRestrictedCone, 3), (STUN.Enums.NatType.Symmetric, 4) }) {
+            var session = new STUN.Client.Stun3489NatTypeDiscovery(endpoint);
+            for (int step = 0; session.Request is { } request && step < 6; step++) {
+                var translated = expected == STUN.Enums.NatType.Symmetric && request.SendTo.Equals(other)
+                    ? new IPEndPoint(mapped.Address, mapped.Port + 1) : mapped;
+                var reply = server.Handle(request.Message, translated, request.SendTo,
+                    request.SendTo.Equals(other) ? endpoint : other)!;
+                if (step == 1 && expected != STUN.Enums.NatType.FullCone ||
+                    step == 3 && expected == STUN.Enums.NatType.PortRestrictedCone) session.HandleTimeout();
+                else session.Receive(reply.Message, reply.SendFrom, local);
+            }
+            Native.Check(session.Result.NatType == expected && TerracottaDiagnostics.Classify(expected).Item1 != TerracottaDiagnostics.Mapping.Unknown,
+                "NatTypeTester classification failed for " + expected + ": " + session.Result.NatType);
+            var (mode, filtering) = TerracottaDiagnostics.Classify(session.Result.NatType);
+            var result = TerracottaDiagnostics.Evaluate(true, true, true, mode, [true, true, true], filtering);
+            Native.Check(result.Checks.Single(x => x.Label == "NAT 类型").Value.StartsWith($"NAT{number} · ", StringComparison.Ordinal),
+                $"Missing NAT{number} for {expected}.");
+        }
+        Native.Check(!TerracottaDiagnostics.AllowDestination(endpoint, IPEndPoint.Parse("127.0.0.1:3478")) &&
+            !TerracottaDiagnostics.AllowDestination(endpoint, IPEndPoint.Parse("10.0.0.1:3479")) &&
+            !TerracottaDiagnostics.AllowDestination(endpoint, IPEndPoint.Parse("192.0.2.3:80")), "Untrusted alternate destination.");
+        using (var limit = new CancellationTokenSource(TimeSpan.FromSeconds(8)))
+        using (var client = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0)))
+        using (var primary = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0)))
+        using (var alternate = new UdpClient(new IPEndPoint(IPAddress.Parse("127.0.0.2"), 0))) {
+            var origin = (IPEndPoint)primary.Client.LocalEndPoint!;
+            var secondary = (IPEndPoint)alternate.Client.LocalEndPoint!;
+            foreach (bool honorsChange in new[] { true, false }) {
+                var session = new STUN.Client.Stun5389NatBehaviorDiscovery(origin, STUN.Client.StunTest.Filtering);
+                var probe = TerracottaDiagnostics.RunDiscoveryAsync(client, origin, session, limit.Token);
+                for (int step = 0; step < 2; step++) {
+                    var datagram = primary.ReceiveAsync(limit.Token).AsTask().GetAwaiter().GetResult();
+                    if (!STUN.Messages.StunMessage.TryParse(datagram.Buffer, out var packet))
+                        throw new InvalidOperationException("Invalid STUN request.");
+                    var reply = server.Handle(packet, mapped, origin, secondary)!;
+                    var target = step == 1 && honorsChange ? alternate : primary;
+                    if (step == 0) target.Send(new byte[5], 5, datagram.RemoteEndPoint);
+                    target.Send(reply.Message.Bytes.Span, datagram.RemoteEndPoint);
+                }
+                var result = probe.GetAwaiter().GetResult();
+                Native.Check(mapped.Equals(result.PublicEndPoint) && result.FilteringBehavior == (honorsChange
+                    ? STUN.Enums.FilteringBehavior.EndpointIndependent : STUN.Enums.FilteringBehavior.UnsupportedServer),
+                    "Filtering test did not verify the reply endpoint.");
+            }
+        }
+        NetworkDiagnosis Assess(TerracottaDiagnostics.Mapping mapping) =>
+            TerracottaDiagnostics.Evaluate(true, false, false, mapping, [true, false, true]);
+        Native.Check(!Assess(TerracottaDiagnostics.Mapping.Stable).Checks.Single(x => x.Label == "NAT 类型").Value.StartsWith("NAT", StringComparison.Ordinal),
+            "Stable mapping alone cannot determine a NAT number.");
+        Native.Check(Assess(TerracottaDiagnostics.Mapping.Variable).Title == "直连可能困难" &&
+            Assess(TerracottaDiagnostics.Mapping.Stable).Title == "直连条件良好" &&
+            Assess(TerracottaDiagnostics.Mapping.OneReply).Title == "暂无法判断" &&
+            Assess(TerracottaDiagnostics.Mapping.Unknown).Title == "暂无法判断", "Reachability assessment overclaimed the available evidence.");
+        using var canceled = new CancellationTokenSource();
+        canceled.Cancel();
+        try {
+            TerracottaDiagnostics.AssessAsync(canceled.Token).GetAwaiter().GetResult();
+            throw new InvalidOperationException("Canceled diagnosis ran.");
+        } catch (OperationCanceledException) { }
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        string address = listener.LocalEndpoint.ToString()!;
+        foreach (bool valid in new[] { true, false }) {
+            var check = TerracottaDiagnostics.CheckGameAsync(address, timeout.Token);
+            using var peer = listener.AcceptTcpClientAsync(timeout.Token).AsTask().GetAwaiter().GetResult();
+            var stream = peer.GetStream();
+            byte[] query = new byte[22];
+            stream.ReadExactly(query);
+            Native.Check(query[0] == 19 && query[19] == 1 && query[20] == 1 && query[21] == 0, "Expected only a status query.");
+            byte[] json = Encoding.UTF8.GetBytes(valid ? """{"version":{"name":"fixture","protocol":765}}""" : "{}");
+            stream.Write([(byte)(json.Length + 2), 0, (byte)json.Length, ..json]);
+            Native.Check((check.GetAwaiter().GetResult().Title == "游戏端口可达") == valid, "A listening socket was mistaken for a Minecraft response.");
+        }
+        using (var stop = new CancellationTokenSource()) {
+            var check = TerracottaDiagnostics.CheckGameAsync(address, stop.Token);
+            using var peer = listener.AcceptTcpClientAsync(timeout.Token).AsTask().GetAwaiter().GetResult();
+            stop.Cancel();
+            try { check.GetAwaiter().GetResult(); throw new InvalidOperationException("Canceled game check completed."); }
+            catch (OperationCanceledException) { }
+        }
+        Console.WriteLine("PASS Terracotta network assessment, STUN binding, guest difficulty, local game status and cancellation.");
     }
 
     private const string Digest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";

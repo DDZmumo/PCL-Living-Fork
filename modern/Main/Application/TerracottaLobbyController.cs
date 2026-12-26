@@ -3,6 +3,7 @@
 using System.IO;
 using System.Net.Http;
 using System.Windows.Threading;
+using PCLCS;
 using JsonException = System.Text.Json.JsonException;
 
 namespace PCL;
@@ -35,6 +36,55 @@ internal sealed class TerracottaLobbyController : IDisposable
     private string _error = string.Empty;
     private int _pollFailures;
     private bool _polling, _disposed;
+    private CancellationTokenSource? _diagnosing;
+    private string? _difficulty;
+    internal NetworkDiagnosis? Diagnosis { get; private set; }
+    internal bool IsDiagnosing => _diagnosing is not null;
+    private bool GuestConnected => _room?.State == "guest-ok";
+    internal string DiagnosisAction => IsDiagnosing ? "取消检测" : GuestConnected ? "检测游戏端口" :
+        Diagnosis is null ? "开始检测" : "重新检测";
+    internal string DiagnosisHint => IsDiagnosing ? GuestConnected ? "正在通过本机转发查询 Minecraft 状态…" : "正在检测 IPv4、IPv6、UDP 和公共节点…" :
+        Diagnosis?.Advice ?? (GuestConnected ? "通过陶瓦的本机转发地址查询游戏状态，不会登录游戏。" :
+            "点击后访问陶瓦公共节点和多个公共 STUN 服务，使用 NatTypeTester 检测 NAT 类型。不修改网络设置。");
+
+    internal static string DifficultyText(string? value) => value switch {
+        "EASIEST" => "很容易", "SIMPLE" => "较容易", "MEDIUM" => "中等", "TOUGH" => "较困难", _ => "暂无法判断"
+    };
+
+    private void CancelDiagnosis() {
+        var current = _diagnosing;
+        _diagnosing = null;
+        current?.Cancel();
+    }
+
+    internal async Task DiagnoseAsync() {
+        if (_disposed) return;
+        if (IsDiagnosing) {
+            CancelDiagnosis();
+            NotifyChanged();
+            return;
+        }
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        _diagnosing = request;
+        Diagnosis = null;
+        string? address = _room?.Address;
+        bool game = GuestConnected;
+        NotifyChanged();
+        try {
+            var result = await Task.Run(() => game ? TerracottaDiagnostics.CheckGameAsync(address, request.Token)
+                : TerracottaDiagnostics.AssessAsync(request.Token), request.Token);
+            if (ReferenceEquals(request, _diagnosing)) Diagnosis = result;
+        } catch (OperationCanceledException) when (request.IsCancellationRequested) {
+        } catch (Exception) {
+            if (ReferenceEquals(request, _diagnosing))
+                Diagnosis = new NetworkDiagnosis("暂无法判断", "无法完成网络检测，请检查网络连接后重试。");
+        } finally {
+            if (ReferenceEquals(request, _diagnosing)) {
+                _diagnosing = null;
+                NotifyChanged();
+            }
+        }
+    }
 
     /// <summary>Raised whenever the lobby state changes, so the presentation can refresh without waiting for its tick.</summary>
     internal event Action? Changed;
@@ -91,17 +141,20 @@ internal sealed class TerracottaLobbyController : IDisposable
         "host-scanning" => "正在查找已对局域网开放的 Minecraft 存档…",
         "host-starting" => "已找到存档，正在创建房间…",
         "host-ok" => "把房间码发给好友，对方在陶瓦、HMCL 或 PCL CE 中输入即可加入。",
-        "guest-connecting" or "guest-starting" => "正在连接房主…",
-        "guest-ok" => "在 Minecraft 的多人游戏中添加下面的地址，或直接从列表进入。",
-        "exception" => _room.Error switch
+        "guest-connecting" => LauncherText.Get("正在联系房主，等待房间响应…"),
+        "guest-starting" => LauncherText.Format("正在建立联机通道 · 直连难度：{0}", LauncherText.Get(DifficultyText(_difficulty))) +
+            (_difficulty == "TOUGH" ? LauncherText.Get("。若连接超时，可尝试交换房主或更换网络。") : ""),
+        "guest-ok" => (_difficulty is null ? "" : LauncherText.Format("直连难度：{0}。", LauncherText.Get(DifficultyText(_difficulty)))) +
+            LauncherText.Get("在 Minecraft 的多人游戏中添加下面的地址，或直接从列表进入。"),
+        "exception" => LauncherText.Get(_room.Error switch
         {
-            0 => "无法连接房主，请确认房间还在开放。",
-            1 => "与房主的连接已中断。",
-            2 or 3 => "联机组网进程已退出。",
-            4 => "房主的 Minecraft 存档已关闭。",
-            5 => "房间未能完成 Scaffolding 协议协商。",
+            0 => "无法联系房主。请确认房间码和房间状态，再检测公共节点是否可达。",
+            1 => "与房主的连接已中断。请双方检查网络，必要时交换房主重试。",
+            2 or 3 => "联机组网进程已退出。请在组件页校验本机组件并重试。",
+            4 => "房主的游戏端口已断开。请重新对局域网开放存档。",
+            5 => "房间未能完成协议协商。请双方核对陶瓦版本后重试。",
             _ => "陶瓦联机会话遇到异常。"
-        },
+        }),
         null => ComponentCached ? "组件已在本机，启用后即可创建或加入房间。" : "陶瓦联机为可选组件，下载启用后即可创建或加入房间。",
         _ => "正在等待陶瓦联机返回状态…"
     });
@@ -123,6 +176,7 @@ internal sealed class TerracottaLobbyController : IDisposable
     internal void ShowSection(LobbySection section)
     {
         if (_disposed || _section == section) return;
+        CancelDiagnosis();
         _section = section;
         NotifyChanged();
         _owner.RefreshGlassShell();
@@ -231,7 +285,7 @@ internal sealed class TerracottaLobbyController : IDisposable
     {
         var connection = _connection;
         _connection = null;
-        _room = null;
+        ResetRoom();
         _pollFailures = 0;
         if (connection is not null) await connection.StopAsync();
     }
@@ -257,7 +311,7 @@ internal sealed class TerracottaLobbyController : IDisposable
             return;
         }
         _connection = connection;
-        _room = null;
+        ResetRoom();
         _pollFailures = 0;
     }
 
@@ -273,7 +327,7 @@ internal sealed class TerracottaLobbyController : IDisposable
     {
         var connection = _connection;
         _connection = null;
-        _room = null;
+        ResetRoom();
         _pollFailures = 0;
         if (connection is not null) await connection.StopAsync();
         await TerracottaComponent.UninstallAsync(_componentDirectory, token);
@@ -343,7 +397,7 @@ internal sealed class TerracottaLobbyController : IDisposable
             {
                 connection.Dispose();
                 _connection = null;
-                _room = null;
+                ResetRoom();
                 _error = "与陶瓦联机组件的连接已中断，请重新启用。";
                 NotifyChanged();
             }
@@ -351,9 +405,23 @@ internal sealed class TerracottaLobbyController : IDisposable
         finally { _polling = false; }
     }
 
+    private void ResetRoom()
+    {
+        CancelDiagnosis();
+        _room = null;
+        _difficulty = null;
+        Diagnosis = null;
+    }
+
     private void SetRoom(TerracottaRoom room)
     {
         if (_disposed || _room is { } prior && room.Index <= prior.Index) return;
+        if (_room is null || _room.State != room.State || _room.Address != room.Address || _room.Code != room.Code) {
+            CancelDiagnosis();
+            Diagnosis = null;
+        }
+        if (room.State == "guest-starting") _difficulty = room.Difficulty ?? "UNKNOWN";
+        else if (room.State != "guest-ok") _difficulty = null;
         _room = room;
         NotifyChanged();
     }
@@ -371,6 +439,7 @@ internal sealed class TerracottaLobbyController : IDisposable
 
     internal void EndObserving()
     {
+        CancelDiagnosis();
         ModWatcher.GameActivityChanged -= OnGameActivityChanged;
         _poll.Stop();
     }

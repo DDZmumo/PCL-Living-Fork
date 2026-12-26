@@ -67,6 +67,7 @@
   </ItemGroup>
   <ItemGroup>
     <Reference Include="NAudio" HintPath="../../Plain Craft Launcher 2/Resources/NAudio.dll" />
+    <PackageReference Include="Stun.Net.Protocol" Version="11.0.0" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
     <!-- Prebuilt Main references do not carry its transitive runtime-target graph.
          Keep the same Windows caching asset as the actual product metadata client. -->
