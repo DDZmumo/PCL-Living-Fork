@@ -61,9 +61,12 @@ public sealed partial class VideoWallpaperPlayback : IDisposable {
     private volatile bool _navigationActive;
     private volatile bool _needsFrost = true;
     private volatile int _limit;
+    // Zero is reserved for unhosted readers and explicit cadence measurements.
+    private volatile int _windowRate;
+
     internal int SampleCount => _timings == null ? 0 : Volatile.Read(ref _timings.Sampled);
 
-    // Diagnostics may request a fixed cadence. Normal playback follows source timestamps.
+    // Diagnostics may request a fixed cadence. Window budgets use source timestamps when no measurement override is active.
     internal int TestRateLimit {
         get => _limit;
         set => _limit = _timings != null && value is 15 or 20 or 30 ? value : 0;
@@ -124,6 +127,11 @@ public sealed partial class VideoWallpaperPlayback : IDisposable {
     }
 
     public void SetNavigationActive(bool active) => _navigationActive = active;
+
+    // Pace before the full-resolution copy, frost pass and WPF upload, using the source clock.
+    // Background sleep / performance mode remain stronger policies and stop playback altogether.
+    public void SetWindowActivity(bool focused, bool playing, bool softwareRendering) =>
+        _windowRate = !focused ? 12 : playing ? 15 : softwareRendering ? 20 : 30;
 
     // Compare source timestamps so 24/25/30 fps clips keep all their frames. Allow for rounded media timestamps.
     internal static bool ShouldPrepareFrame(bool navigating, long offset, long? previous) =>
@@ -299,6 +307,7 @@ public sealed partial class VideoWallpaperPlayback : IDisposable {
                 previousOffset = offset;
                 // Keep the media clock moving on dropped frames without copying their pixels.
                 int rate = _limit;
+                if (rate == 0) rate = _windowRate;
                 if (!(rate > 0 ? InNewTimeSlot(rate, offset, lastPreparedOffset)
                                : ShouldPrepareFrame(_navigationActive, offset, lastPreparedOffset))) {
                     if (_timings != null) _timings.Skipped++;
