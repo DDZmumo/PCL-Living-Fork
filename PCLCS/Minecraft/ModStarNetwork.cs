@@ -10,7 +10,10 @@ namespace PCLCS;
 public sealed class ModStarNetwork {
     public sealed record Node(string Key, string Name, string Detail, string? Archive = null,
         string? Entry = null, ResourceProjectModelData? Project = null);
-    public sealed record Link(string Owner, string Provider, bool Uncertain);
+    /// <summary>Platform project IDs, not filenames. Related is an undirected association, not a required dependency.</summary>
+    public sealed record Relation(string OwnerId, string ProviderId, string Source, bool Related = false,
+        ResourceProjectModelData? Owner = null, ResourceProjectModelData? Provider = null);
+    public sealed record Link(string Owner, string Provider, bool Uncertain, bool Related = false, string? Source = null);
     public sealed record Selection(IReadOnlyList<Node> Nodes, IReadOnlyList<Link> Links, int Total);
     private readonly Dictionary<string, Node> nodes = new(StringComparer.Ordinal);
     private readonly Dictionary<(string Owner, string Provider), Link> links = new();
@@ -24,14 +27,16 @@ public sealed class ModStarNetwork {
         nodes.Add(id, new Node(id, name, detail, archive, entry, project));
         adjacent.Add(id, new List<string>());
     }
-    internal void Connect(string owner, string provider, bool uncertain) {
+    internal void Connect(string owner, string provider, bool uncertain, bool related = false, string? source = null) {
         if (owner == provider || !nodes.ContainsKey(owner) || !nodes.ContainsKey(provider)) return;
         var pair = (owner, provider);
+        if (related && links.ContainsKey((provider, owner))) return;
         if (links.TryGetValue(pair, out var previous)) {
-            if (previous.Uncertain && !uncertain) links[pair] = previous with { Uncertain = false };
+            if (previous.Related && !related || previous.Uncertain && !uncertain)
+                links[pair] = new Link(owner, provider, uncertain, related, source);
             return;
         }
-        links.Add(pair, new Link(owner, provider, uncertain));
+        links.Add(pair, new Link(owner, provider, uncertain, related, source));
         adjacent[owner].Add(provider);
         adjacent[provider].Add(owner);
     }
@@ -53,8 +58,11 @@ public sealed class ModStarNetwork {
     }
 
     public static ModStarNetwork ForVersion(ResourceProjectModelData project, ResourceVersionModelData version,
-        Func<string, ResourceProjectModelData?> lookup) {
+        Func<string, ResourceProjectModelData?> lookup, IReadOnlyList<Relation>? relations = null) {
         string Key(string id) => ResourceProjectKey.Get(project.Platform, id);
+        bool Matches(ResourceProjectModelData? item, string id) =>
+            item is not null && item.Platform == project.Platform && item.Id == id;
+        ResourceProjectModelData? Find(string id) => lookup(id) is { } item && Matches(item, id) ? item : null;
         var result = new ModStarNetwork(Key(project.Id!));
         result.Add(result.Origin, project.RawName ?? project.Id!, version.FileName ?? version.Display ?? "", project: project);
         var declared = version.RequiredDependencyReferences;
@@ -62,7 +70,7 @@ public sealed class ModStarNetwork {
         var pins = declared?.Where(r => !string.IsNullOrWhiteSpace(r.VersionId)).ToLookup(r => r.ProjectId, r => r.VersionId);
         foreach (string? id in ids.Distinct(StringComparer.Ordinal)) {
             if (string.IsNullOrWhiteSpace(id)) continue;
-            var item = lookup(id!);
+            var item = Find(id!);
             string key = Key(id!);
             string detail = $"{project.Platform} · {id}";
             if (pins != null && pins.Contains(id)) detail += " · " + string.Join(", ", pins[id].Distinct());
@@ -70,9 +78,35 @@ public sealed class ModStarNetwork {
             result.Connect(result.Origin, key, false);
         }
         if (pins != null) foreach (var pin in pins[null].Distinct()) {
+            if (string.IsNullOrWhiteSpace(pin)) continue;
             string key = "version:" + pin;
             result.Add(key, pin!, project.Platform.ToString());
             result.Connect(result.Origin, key, false);
+        }
+        if (relations is not null) {
+            void ProjectNode(string id, ResourceProjectModelData? model) {
+                string key = Key(id);
+                model ??= Find(id);
+                if (result.nodes.TryGetValue(key, out var existing)) {
+                    if (existing.Project == null && model != null)
+                        result.nodes[key] = existing with { Name = model.RawName ?? existing.Name, Project = model };
+                } else result.Add(key, model?.RawName ?? id, $"{project.Platform} · {id}", project: model);
+            }
+            foreach (var relation in relations.OrderBy(edge => edge.Related)) {
+                if (string.IsNullOrWhiteSpace(relation.Source) || string.IsNullOrWhiteSpace(relation.OwnerId) ||
+                    string.IsNullOrWhiteSpace(relation.ProviderId) || relation.OwnerId == relation.ProviderId ||
+                    relation.Owner != null && !Matches(relation.Owner, relation.OwnerId) ||
+                    relation.Provider != null && !Matches(relation.Provider, relation.ProviderId)) continue;
+                // Only this exact file can declare its own required dependencies. Other versions'
+                // declarations can supply labels/icons or expand neighbors, never change that first hop.
+                if (!relation.Related && relation.OwnerId == project.Id) {
+                    if (result.nodes.ContainsKey(Key(relation.ProviderId))) ProjectNode(relation.ProviderId, relation.Provider);
+                    continue;
+                }
+                ProjectNode(relation.OwnerId, relation.Owner);
+                ProjectNode(relation.ProviderId, relation.Provider);
+                result.Connect(Key(relation.OwnerId), Key(relation.ProviderId), false, relation.Related, relation.Source);
+            }
         }
         return result;
     }

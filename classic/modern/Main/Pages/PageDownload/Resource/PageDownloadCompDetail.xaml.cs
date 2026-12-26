@@ -73,7 +73,10 @@ namespace PCL
         public PageDownloadResourceDetail()
         {
             __LfAttachOwnHandles();
-            ResourceFileLoader = new global::PCL.ModLoader.LoaderTask<global::System.Int32, global::System.Collections.Generic.List<global::PCL.ResourceVersion>>("Resource File", Task => this.Service.LoadFiles(() => Task.IsCanceled, Value => Task.Output = Value));
+            ResourceFileLoader = new ModLoader.LoaderTask<int, List<ResourceVersion>>("Resource File", task => {
+                var worker = Thread.CurrentThread;
+                Service.LoadFiles(() => task.IsCanceledWithThread(worker), files => task.Output = files);
+            });
             this.InitializeComponent();
             var notes = new MyButton { Text = LauncherText.Get("资源备注"), Height = 35, Padding = BtnIntroCopy.Padding, Margin = new Thickness(0, 0, 0, 8) };
             notes.Click += (_, _) => {
@@ -93,7 +96,7 @@ namespace PCL
                 View = () => new ResourceDetailPageView
                 {
                     Filter = PanFilter, LoaderFilter = PanLoaderFilter, Results = PanResults, Intro = PanIntro,
-                    FilterCard = CardFilter, Alternative = HintAlternative, Wiki = BtnIntroWiki,
+                    FilterCard = CardFilter, Alternative = HintAlternative, Wiki = BtnIntroWiki, StarAction = BtnIntroStars,
                     AlternativeText = value => HintAlternative.Text = value, WebText = value => BtnIntroWeb.Text = value,
                     ScrollHome = () => PanBack.ScrollToHome()
                 },
@@ -352,6 +355,11 @@ namespace PCL
         internal static global::PCL.ModLoader.LoaderTask<global::System.Int32, global::System.String> CreateMapInstallLoader(global::System.String Target, global::System.String SavesFolder)
         {
             return (global::PCL.ModLoader.LoaderTask<global::System.Int32, global::System.String>)global::PCLCS.ResourceDetailPageController<global::PCL.ResourceProject, global::PCL.ResourceVersion, global::PCL.MyCard, global::PCL.MyResourceItem, global::PCL.ModMinecraft.McInstance, global::PCL.ModMinecraft.McInstance.McInstanceState, global::PCL.ModMinecraft.McInstanceCardType, global::PCL.ModLoader.LoaderBase, global::PCL.ModNet.NetFile, global::PCL.ModAnimation.AniData>.CreateMapInstallLoader(global::PCL.PageDownloadResourceDetail.CreateDownloadHost(), Target, SavesFolder);
+        }
+
+        private void IntroStarsClick(object sender, MouseButtonEventArgs args)
+        {
+            ModStarDialog.Open(Service.Project, Service.StarVersions);
         }
 
         private void BtnIntroWeb_Click(global::System.Object sender, global::System.EventArgs e)

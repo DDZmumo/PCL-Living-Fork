@@ -34,7 +34,7 @@ internal sealed class GlassResourceDetailPage : ContentControl, IDisposable
     private readonly WrapPanel _filtration = new();
     private readonly WrapPanel _loaderFiltration = new() { Margin = new Thickness(0, 8, 0, 0) };
     private readonly GlassSurface _filterCard;
-    private readonly Button _alternate, _website, _wiki, _noteAction;
+    private readonly Button _alternate, _website, _wiki, _noteAction, _stars;
     private readonly GlassSurface _noteCard;
     private readonly StackPanel _noteContent = new();
     private bool _editingNote;
@@ -68,11 +68,14 @@ internal sealed class GlassResourceDetailPage : ContentControl, IDisposable
         Content = new ScrollEdgeFade(Scroll);
         body.Children.Add(GlassPageResources.Card(_summary, GlassPageLayout.CardRole.Content));
         var actions = new WrapPanel();
-        _website = Button("转到 " + _project.Platform, () => _detail!.IntroWeb());
+        _website = Button(LauncherText.Get("转到 ") + _project.Platform, () => _detail!.IntroWeb());
         _wiki = Button(LauncherText.Get("转到 MC 百科"), () => _detail!.IntroWiki());
+        _stars = Button(LauncherText.Get("模组星图"), () => ModStarDialog.Open(_project, _detail!.StarVersions));
+        AutomationProperties.SetAutomationId(_stars, "Resource.ProjectStars");
+        _stars.Visibility = Visibility.Collapsed;
         _noteAction = Button(LauncherText.Get("添加备注"), () => EditNote(true));
-        _noteAction.ToolTip = "给这个资源写一段只有自己看得到的备注，比如兼容情况或使用心得";
-        var buttons = new List<Button> { _website, _wiki, Button(LauncherText.Get("复制名称"), () => _detail!.IntroCopy()) };
+        _noteAction.ToolTip = LauncherText.Get("给这个资源写一段只有自己看得到的备注，比如兼容情况或使用心得");
+        var buttons = new List<Button> { _website, _stars, _wiki, Button(LauncherText.Get("复制名称"), () => _detail!.IntroCopy()) };
         if (ResourceNotes.CanNote(_project)) buttons.Add(_noteAction);
         foreach (var button in buttons)
         {
@@ -115,7 +118,7 @@ internal sealed class GlassResourceDetailPage : ContentControl, IDisposable
         _statusCard = plate;
         body.Children.Add(_statusCard);
 
-        _loader = new("下载资源版本列表", task => {
+        _loader = new(LauncherText.Get("下载资源版本列表"), task => {
             Thread worker = Thread.CurrentThread;
             var files = ResourceVersion.FromProjectId(_project.Id, _project.Platform);
             if (!task.IsCanceledWithThread(worker)) task.Output = files;
@@ -196,6 +199,7 @@ internal sealed class GlassResourceDetailPage : ContentControl, IDisposable
     {
         if (!_loadData || _disposed) return;
         _detail.LoadPageArguments();
+        _detail.RefreshStars();
         _groups.Children.Clear();
         _filterCard.Visibility = Visibility.Collapsed;
         _alternate.Visibility = Visibility.Collapsed;
@@ -231,7 +235,7 @@ internal sealed class GlassResourceDetailPage : ContentControl, IDisposable
     {
         View = () => new ResourceDetailPageView {
             Filter = _filtration, LoaderFilter = _loaderFiltration, Results = _groups, Intro = _summary,
-            FilterCard = _filterCard, Alternative = _alternate, Wiki = _wiki,
+            FilterCard = _filterCard, Alternative = _alternate, Wiki = _wiki, StarAction = _stars,
             AlternativeText = text => _alternate.Content = text, WebText = text => _website.Content = text, ScrollHome = Scroll.ScrollToTop
         },
         Argument = index => _arguments[index], Arguments = () => _arguments, SetArgument = (index, value) => _arguments[index] = value,
@@ -324,9 +328,9 @@ internal sealed class GlassResourceDetailPage : ContentControl, IDisposable
                 VerticalContentAlignment = VerticalAlignment.Top, Padding = new Thickness(8, 6, 8, 6) };
             System.Windows.Automation.AutomationProperties.SetName(editor, LauncherText.Get("备注内容"));
             _noteContent.Children.Add(editor);
-            var hint = _resources.Note("备注只保存在本机，会显示在详情页和收藏列表里。", 12);
+            var hint = _resources.Note(LauncherText.Get("备注只保存在本机，会显示在详情页和收藏列表里。"), 12);
             hint.Margin = new Thickness(0, 8, 0, 0);
-            var save = GlassControls.Command("保存", () => { if (ResourceNotes.Set(_project, editor.Text)) { _editingNote = false; RenderNote(); } }, GlassControls.Tone.Primary);
+            var save = GlassControls.Command(LauncherText.Get("保存"), () => { if (ResourceNotes.Set(_project, editor.Text)) { _editingNote = false; RenderNote(); } }, GlassControls.Tone.Primary);
             var cancel = Button(LauncherText.Get("取消"), () => { _editingNote = false; RenderNote(); });
             cancel.Margin = new Thickness(8, 0, 0, 0);
             var commands = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0), Children = { save, cancel } };
@@ -335,8 +339,8 @@ internal sealed class GlassResourceDetailPage : ContentControl, IDisposable
             editor.Loaded += (_, _) => { editor.Focus(); editor.CaretIndex = editor.Text.Length; };
             return;
         }
-        var edit = GlassControls.Command("编辑", () => EditNote(true), size: GlassControls.Size.Inline);
-        var remove = GlassControls.Command("删除", () => { if (ResourceNotes.Set(_project, null)) RenderNote(); },
+        var edit = GlassControls.Command(LauncherText.Get("编辑"), () => EditNote(true), size: GlassControls.Size.Inline);
+        var remove = GlassControls.Command(LauncherText.Get("删除"), () => { if (ResourceNotes.Set(_project, null)) RenderNote(); },
             GlassControls.Tone.Danger, GlassControls.Size.Inline);
         edit.Margin = new Thickness(8, 0, 0, 0);
         remove.Margin = new Thickness(8, 0, 0, 0);
@@ -453,7 +457,7 @@ internal sealed class GlassResourceVersionRow : Grid
     internal void Describe(string info, DateTime releaseDate)
     {
         _info.Text = info;
-        _open.ToolTip = Title + "\n" + info + "\n发布时间 " + releaseDate.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
+        _open.ToolTip = Title + "\n" + info + LauncherText.Get("\n发布时间 ") + releaseDate.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
     }
 
     internal void ShowSave(Action<object, EventArgs> save)
