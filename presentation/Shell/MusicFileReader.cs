@@ -18,7 +18,13 @@ internal static class MusicFileReader {
             switch (format) {
                 case "Ogg Vorbis": return new VorbisWaveStream(path);
                 case "WAV" when !extension.Equals(".wav", StringComparison.OrdinalIgnoreCase):
-                    return new WaveFileReader(path);
+                    // ToSampleProvider only accepts PCM and IEEE float tags. Let Media
+                    // Foundation normalize extensible or compressed WAV before playback.
+                    var wav = new WaveFileReader(path);
+                    if (wav.WaveFormat.Encoding is WaveFormatEncoding.Pcm or WaveFormatEncoding.IeeeFloat)
+                        return wav;
+                    wav.Dispose();
+                    break;
                 case "MP3":
                 case null when extension.Equals(".mp3", StringComparison.OrdinalIgnoreCase):
                     return new Mp3WaveStream(path);

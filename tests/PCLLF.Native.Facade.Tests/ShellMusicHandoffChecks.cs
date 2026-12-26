@@ -202,8 +202,20 @@ internal static class ShellMusicHandoffChecks {
         // One second of stereo silence generated with FFmpeg anullsrc=r=16000:cl=stereo.
         string original = Path.Combine(AppContext.BaseDirectory, "assets", "silence.ogg");
         string path = Path.Combine(environment.Root, "音乐.mp3");
+        string extensible = Path.Combine(environment.Root, "extensible.flac");
+        using (var writer = new NAudio.Wave.WaveFileWriter(extensible, new NAudio.Wave.WaveFormatExtensible(48000, 24, 2))) {
+            byte[] silence = new byte[4800 * 6];
+            writer.Write(silence, 0, silence.Length);
+        }
         foreach (var shell in new[] { typeof(MusicRuntime), typeof(ClassicMusicRuntime) }) {
             var reader = shell.Assembly.GetType("PCLLF.Presentation.Shell.MusicFileReader", true)!;
+            object?[] wavArgs = [extensible, null];
+            using (var stream = (NAudio.Wave.WaveStream)Native.Call(reader, "Open", null, wavArgs)!) {
+                var samples = NAudio.Wave.WaveExtensionMethods.ToSampleProvider(stream);
+                Native.Check(wavArgs[1] as string == "WAV" && samples.WaveFormat.SampleRate == 48000 &&
+                    samples.WaveFormat.Channels == 2 && samples.Read(new float[1024], 0, 1024) == 1024,
+                    "Extensible WAV with a misleading suffix was not decoded to playable samples.");
+            }
             // One second of mono silence, 44.1 kHz, encoded with libmp3lame at 32 kbps.
             string mp3 = Path.Combine(AppContext.BaseDirectory, "assets", "end-seek.mp3");
             object?[] mp3Args = [mp3, null];
