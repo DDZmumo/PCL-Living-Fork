@@ -23,6 +23,7 @@ public sealed partial class DownloadInstallPageController<TOptiFine, TForgeLike,
             List<TOptiFine> versions = new();
             foreach (TOptiFine version in host.OptiFine.Output() ?? []) {
                 if (State.SelectedForge is not null && !IsOptiFineSuitForForge(version, State.SelectedForge)) continue;
+                if (State.SelectedNeoForge is not null && !version.MatchesNeoForge(State.SelectedNeoForge)) continue;
                 if (version.DisplayName.StartsWithF(State.VanillaName + " ")) versions.Add(version);
             }
             if (!versions.Any()) return;
@@ -30,7 +31,16 @@ public sealed partial class DownloadInstallPageController<TOptiFine, TForgeLike,
             foreach (TOptiFine version in versions) panel.Children.Add(host.OptiFineRow(version, OptiFineSelected));
         } catch (Exception error) { Logger.Error(error, "可视化 OptiFine 安装版本列表出错"); }
     }
-    public void OptiFineSelected(FrameworkElement row, EventArgs? args) { State.SelectedOptiFine = (TOptiFine)row.Tag; if (State.SelectedForge is not null && !IsOptiFineSuitForForge(State.SelectedOptiFine, State.SelectedForge)) State.SelectedForge = null; OptiFabricLoaded(); ForgeLoaded(); NeoForgeLoaded(); Component(DownloadInstallComponent.OptiFine).SetSwapped(true); host.ReloadSelected(); }
+    public void OptiFineSelected(FrameworkElement row, EventArgs? args) {
+        State.SelectedOptiFine = (TOptiFine)row.Tag;
+        if (State.SelectedForge is not null && !IsOptiFineSuitForForge(State.SelectedOptiFine, State.SelectedForge)) State.SelectedForge = null;
+        if (State.SelectedNeoForge is not null && !State.SelectedOptiFine.MatchesNeoForge(State.SelectedNeoForge)) State.SelectedNeoForge = null;
+        OptiFabricLoaded();
+        ForgeLoaded();
+        NeoForgeLoaded();
+        Component(DownloadInstallComponent.OptiFine).SetSwapped(true);
+        host.ReloadSelected();
+    }
     public void OptiFineClear() { State.SelectedOptiFine = null; State.SelectedOptiFabric = null; Component(DownloadInstallComponent.OptiFabric).Clear.Visibility = Visibility.Collapsed; State.AutoSelectedOptiFabric = false; Component(DownloadInstallComponent.OptiFine).SetSwapped(true); ForgeLoaded(); NeoForgeLoaded(); host.ReloadSelected(); }
     public void LiteLoaderLoaded() {
         try {
@@ -60,15 +70,26 @@ public sealed partial class DownloadInstallPageController<TOptiFine, TForgeLike,
     public void ForgeClear() { State.SelectedForge = null; Component(DownloadInstallComponent.Forge).SetSwapped(true); OptiFineLoaded(); host.ReloadSelected(); }
     public void NeoForgeLoaded() {
         try {
-            Panel panel = ClearComponentVersions(DownloadInstallComponent.NeoForge);
+            Panel panel = Component(DownloadInstallComponent.NeoForge).Versions;
+            panel.Children.Clear();
             if (State.VanillaName is null || !host.NeoForge.Finished()) return;
-            List<TNeo> versions = (host.NeoForge.Output() ?? []).Where(version => Same(version.Inherit, State.VanillaName)).ToList();
+            List<TNeo> versions = (host.NeoForge.Output() ?? [])
+                .Where(version => Same(version.Inherit, State.VanillaName))
+                .Where(version => State.SelectedOptiFine is null || State.SelectedOptiFine.MatchesNeoForge(version))
+                .ToList();
             if (versions.Count == 0) return;
             host.NeoForgePreload(panel, versions, NeoForgeSelected);
             foreach (TNeo version in versions) panel.Children.Add(host.NeoForgeRow(version, NeoForgeSelected));
         } catch (Exception error) { Logger.Error(error, "可视化 NeoForge 安装版本列表出错"); }
     }
-    public void NeoForgeSelected(FrameworkElement row, EventArgs? args) { State.SelectedNeoForge = (TNeo)row.Tag; Component(DownloadInstallComponent.NeoForge).SetSwapped(true); OptiFineLoaded(); host.ReloadSelected(); }
+    public void NeoForgeSelected(FrameworkElement row, EventArgs? args) {
+        State.SelectedNeoForge = (TNeo)row.Tag;
+        if (State.SelectedOptiFine is not null && !State.SelectedOptiFine.MatchesNeoForge(State.SelectedNeoForge))
+            State.SelectedOptiFine = null;
+        Component(DownloadInstallComponent.NeoForge).SetSwapped(true);
+        OptiFineLoaded();
+        host.ReloadSelected();
+    }
     public void NeoForgeClear() { State.SelectedNeoForge = null; Component(DownloadInstallComponent.NeoForge).SetSwapped(true); OptiFineLoaded(); host.ReloadSelected(); }
     public void FabricLoaded() {
         try {

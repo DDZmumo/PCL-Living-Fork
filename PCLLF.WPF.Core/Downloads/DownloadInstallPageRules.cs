@@ -1,6 +1,5 @@
 using System;
 using System.Linq;
-using Microsoft.VisualBasic.CompilerServices;
 using MeloongCore;
 using MeloongCore.Extensions;
 using Newtonsoft.Json.Linq;
@@ -17,7 +16,6 @@ public sealed partial class DownloadInstallPageController<TOptiFine, TForgeLike,
     }
     private string? LoaderError(DownloadInstallComponent kind) => GetLoaderError(host.Loading(kind));
     public string? LoadOptiFineGetError() {
-        if (State.SelectedNeoForge is not null) return "与 NeoForge 不兼容";
         if (State.SelectedForge is not null && McUtils.CompareVersionGE(State.VanillaName!, "1.13") && McUtils.CompareVersionGE("1.14.3", State.VanillaName!)) return "与 Forge 不兼容";
         if (State.SelectedFabric is not null && McUtils.CompareVersion(State.VanillaName!, "1.20.4") > 0) return "与 Fabric 不兼容";
         if (LoaderError(DownloadInstallComponent.OptiFine) is { } error) return error;
@@ -25,16 +23,14 @@ public sealed partial class DownloadInstallPageController<TOptiFine, TForgeLike,
         bool any = false, required = false;
         foreach (TOptiFine version in host.OptiFine.Output() ?? []) {
             if (!version.DisplayName.StartsWithF(State.VanillaName + " ")) continue; any = true;
+            if (State.SelectedNeoForge is not null && !version.MatchesNeoForge(State.SelectedNeoForge)) continue;
             if (State.SelectedForge is null || IsOptiFineSuitForForge(version, State.SelectedForge)) return null;
             if (version.RequiredForgeVersion is not null) required = true;
         }
+        if (any && State.SelectedNeoForge is not null) return LauncherText.Get("与当前 NeoForge 版本不兼容");
         return !any ? "无" : required ? "仅兼容特定版本的 Forge" : "与 Forge 不兼容";
     }
-    public static bool IsOptiFineSuitForForge(TOptiFine optiFine, TForge forge) {
-        if (!Same(forge.Inherit, optiFine.Inherit) || optiFine.RequiredForgeVersion is null) return false;
-        if (string.IsNullOrWhiteSpace(optiFine.RequiredForgeVersion)) return true;
-        return optiFine.RequiredForgeVersion!.Contains(".") ? McUtils.CompareVersion(forge.Version.ToString(), optiFine.RequiredForgeVersion) == 0 : Operators.ConditionalCompareObjectEqual(forge.Version.Revision, optiFine.RequiredForgeVersion, false);
-    }
+    public static bool IsOptiFineSuitForForge(TOptiFine optiFine, TForge forge) => optiFine.MatchesForge(forge);
     public string? LoadLiteLoaderGetError() {
         if (LoaderError(DownloadInstallComponent.LiteLoader) is { } error) return error;
         if (!host.LiteLoader.Finished()) return "获取中……";
@@ -63,12 +59,17 @@ public sealed partial class DownloadInstallPageController<TOptiFine, TForgeLike,
         return any ? "与 OptiFine 不兼容" : "无";
     }
     public string? LoadNeoForgeGetError() {
-        if (State.SelectedOptiFine is not null) return "与 OptiFine 不兼容";
         if (State.SelectedForge is not null) return "与 Forge 不兼容";
         if (State.SelectedFabric is not null) return "与 Fabric 不兼容";
         if (LoaderError(DownloadInstallComponent.NeoForge) is { } error) return error;
         if (!host.NeoForge.Finished()) return "获取中……";
-        return host.NeoForge.Output()?.Any(version => Same(version.Inherit, State.VanillaName)) == true ? null : "无";
+        bool any = false;
+        foreach (var version in host.NeoForge.Output() ?? []) {
+            if (!Same(version.Inherit, State.VanillaName)) continue;
+            any = true;
+            if (State.SelectedOptiFine is null || State.SelectedOptiFine.MatchesNeoForge(version)) return null;
+        }
+        return any ? LauncherText.Get("与当前 OptiFine 版本不兼容") : "无";
     }
 
     private System.Collections.Generic.IEnumerable<JObject> FabricLoaders() {

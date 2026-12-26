@@ -150,7 +150,7 @@ public sealed partial class DownloadInstallPageController<TOptiFine, TForgeLike,
         if (State.SelectedFabric is not null && State.SelectedOptiFine is not null && State.SelectedOptiFabric is null) {
             bool old = VanillaDrop >= 140 && VanillaDrop <= 150; view.HintOptiFabric.Visibility = old ? Visibility.Collapsed : Visibility.Visible; view.HintOptiFabricOld.Visibility = old ? Visibility.Visible : Visibility.Collapsed;
         } else { view.HintOptiFabric.Visibility = Visibility.Collapsed; view.HintOptiFabricOld.Visibility = Visibility.Collapsed; }
-        view.HintModOptiFine.Visibility = VanillaDrop >= 160 && State.SelectedOptiFine is not null && (State.SelectedForge is not null || State.SelectedFabric is not null) ? Visibility.Visible : Visibility.Collapsed;
+        view.HintModOptiFine.Visibility = VanillaDrop >= 160 && State.SelectedOptiFine is not null && (State.SelectedForge is not null || State.SelectedNeoForge is not null || State.SelectedFabric is not null) ? Visibility.Visible : Visibility.Collapsed;
         ongoing = false;
     }
     public string? GetSelectLogo() => State.SelectedFabric is not null ? "pack://application:,,,/images/Blocks/Fabric.png" : State.SelectedForge is not null ? "pack://application:,,,/images/Blocks/Anvil.png" : State.SelectedNeoForge is not null ? "pack://application:,,,/images/Blocks/NeoForge.png" : State.SelectedLiteLoader is not null ? "pack://application:,,,/images/Blocks/Egg.png" : State.SelectedOptiFine is not null ? "pack://application:,,,/images/Blocks/GrassPath.png" : State.VanillaIcon;

@@ -28,6 +28,12 @@ public sealed partial class MinecraftInstallEngine<TLoader, TNetFile, TInstance,
         string? forgeVersion = request.Components.ModLoaderVersions.TryGetValue(ModLoaders.Forge, out string? forgeValue) ? forgeValue : null;
         string? forgeFolder = forgeVersion is null ? null : temp + "versions\\forge-" + forgeVersion;
         string? neoVersion = request.Components.ModLoaderVersions.TryGetValue(ModLoaders.NeoForge, out string? neoValue) ? neoValue : null;
+        if (optiFine is not null && neoVersion is not null) {
+            MinecraftForgelikeEntryData neo = request.NeoForgeEntry is { } selected ? selected : new MinecraftNeoForgeEntry(neoVersion);
+            if (!Same(request.Components.MinecraftVersion, neo.Inherit) || !optiFine.MatchesNeoForge(neo) ||
+                (!Same(neo.VersionName, neoVersion) && !Same(request.NeoForgeEntry?.ApiName, neoVersion)))
+                throw new InvalidOperationException(LauncherText.Get("所选 OptiFine 与 NeoForge 版本不匹配，请重新选择。"));
+        }
         string? neoFolder = neoVersion is null ? null : temp + "versions\\neoforge-" + neoVersion;
         string? liteVersion = request.Components.ModLoaderVersions.TryGetValue(ModLoaders.LiteLoader, out string? liteValue) ? liteValue : null;
         string? liteFolder = liteVersion is null ? null : temp + "versions\\" + request.Components.MinecraftVersion + "-LiteLoader";
