@@ -400,6 +400,7 @@ public sealed class MusicRuntime {
     private void Loop(PlaybackRequest request) {
         WaveOutEvent? wave = null;
         WaveStream? reader = null;
+        string? format = null;
         Exception? failure = null;
         bool ended = false;
         int sampleGeneration = -1;
@@ -409,11 +410,7 @@ public sealed class MusicRuntime {
             if (!IsCurrent(request)) return;
 
             wave = new WaveOutEvent { DeviceNumber = -1 };
-            try { reader = new AudioFileReader(request.Path); }
-            catch (Exception ex) {
-                Logger.Warn(ex, "使用 AudioFileReader 加载音频文件失败，换用 MediaFoundationReader 重试");
-                reader = new MediaFoundationReader(request.Path);
-            }
+            reader = MusicFileReader.Open(request.Path, out format);
             reader.CurrentTime = TimeSpan.FromTicks(Math.Clamp(request.Position.Ticks, 0L, reader.TotalTime.Ticks));
             ISampleProvider source = reader.ToSampleProvider();
             sampleGeneration = Samples.Reset(source.WaveFormat.SampleRate);
@@ -479,7 +476,7 @@ public sealed class MusicRuntime {
         }
 
         if (!IsCurrent(request)) return;
-        if (failure is not null) HandlePlaybackFailure(request, failure);
+        if (failure is not null) HandlePlaybackFailure(request, failure, reader is null ? format : null);
         else {
             if (ended) AdvanceAfterEnd(request);
             RefreshUi();
@@ -499,7 +496,7 @@ public sealed class MusicRuntime {
         lock (startGate) return ReferenceEquals(playbackRequest, request);
     }
 
-    private void HandlePlaybackFailure(PlaybackRequest request, Exception error) {
+    private void HandlePlaybackFailure(PlaybackRequest request, Exception error, string? format) {
         Logger.Warn(error, $"播放音乐出现内部错误（{request.Path}）");
         RefreshUi();
         if (error is MmException && error.Message.Contains("AlreadyAllocated")) {
@@ -510,8 +507,8 @@ public sealed class MusicRuntime {
             Hint("由于音频设备变更，音乐播放功能在重启 PCL 后才能恢复！", 2);
             return;
         }
-        if (!new[] { "wav", "mp3", "flac" }.Contains(PathUtils.GetExtension(request.Path)) || error.Message.Contains("0xC00D36C4"))
-            Hint("播放音乐失败（" + PathUtils.GetLastPart(request.Path) + "）：PCL 可能不支持此音乐格式，请将格式转换为 .wav、.mp3 或 .flac 后再试", 2);
+        if (error.HResult == unchecked((int)0xC00D36C4) || format is not null && error is System.Runtime.InteropServices.COMException)
+            Hint(MusicFileReader.FailureHint(request.Path, format), 2);
         else Logger.Error(error, $"播放音乐失败（{PathUtils.GetLastPart(request.Path)}）", LogBehavior.Toast);
 
         lock (startGate) {

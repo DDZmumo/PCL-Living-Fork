@@ -24,6 +24,7 @@ PCL、第三方代码、字体图标与其他资产保留各自许可；整个�
 | [Tomlyn](https://github.com/xoofx/Tomlyn/tree/fcfe30f3887390cefb45a7c29adf8d2d79b137b9) | 2.11.2 | BSD-2-Clause；[Tomlyn-BSD-2-Clause.txt](licenses/texts/Tomlyn-BSD-2-Clause.txt) |
 | [Newtonsoft.Json](https://github.com/JamesNK/Newtonsoft.Json/tree/0a2e291c0d9c0c7675d445703e51750363a549ef) | 13.0.3 | MIT；[Newtonsoft.Json-MIT.txt](licenses/texts/Newtonsoft.Json-MIT.txt) |
 | [Ookii.Dialogs.Wpf](https://github.com/ookii-dialogs/ookii-dialogs-wpf/tree/edf9e7a07044ba72d69da9f41b52dd7964e79125) | 5.0.1 | BSD-3-Clause；[Ookii.Dialogs-BSD-3-Clause.txt](licenses/texts/Ookii.Dialogs-BSD-3-Clause.txt) |
+| [NVorbis](https://www.nuget.org/packages/NVorbis/0.10.5) | 0.10.5 | MIT；[NVorbis-MIT.txt](licenses/texts/NVorbis-MIT.txt) |
 | [NAudio](https://github.com/naudio/NAudio/blob/f98664ba3d5966a736dd5cf45329e542be5fece8/license.txt) | 1.7.3.0 | MS-PL；[NAudio-Ms-PL.txt](licenses/texts/NAudio-Ms-PL.txt) |
 | [CacheCow](https://github.com/aliostad/CacheCow/tree/d979a288f2ae8b32336b9d9067ecc197223a3d39) | 2.13.1.0 | MIT；[CacheCow-MIT.txt](licenses/texts/CacheCow-MIT.txt) |
 | [ThrottleDebounce](https://github.com/Aldaviva/ThrottleDebounce/tree/1c11c61abc41eddc2ea8107d0dd0800eb73d56b9) | 2.0.2 | Apache-2.0；[ThrottleDebounce-Apache-2.0.txt](licenses/texts/ThrottleDebounce-Apache-2.0.txt) |

@@ -8,6 +8,7 @@ namespace PCLLF.Native.Facade.Tests;
 
 internal static class ShellMusicHandoffChecks {
     internal static void Run(FixtureEnvironment environment) {
+        CheckMusicReaders(environment);
         CheckModeButton();
         string path = Path.Combine(environment.Root, "music-handoff.wav");
         File.WriteAllBytes(path, []);
@@ -194,6 +195,84 @@ internal static class ShellMusicHandoffChecks {
                 $"{label}: shuffle PlayTrack(C) altered the remaining shuffled queue.");
             next();
             Native.Check(capture().Path == b, $"{label}: Next after shuffle PlayTrack(C) did not consume the front of the shuffled queue.");
+        }
+    }
+
+    private static void CheckMusicReaders(FixtureEnvironment environment) {
+        // One second of stereo silence generated with FFmpeg anullsrc=r=16000:cl=stereo.
+        string original = Path.Combine(AppContext.BaseDirectory, "assets", "silence.ogg");
+        string path = Path.Combine(environment.Root, "音乐.mp3");
+        string extensible = Path.Combine(environment.Root, "extensible.flac");
+        using (var writer = new NAudio.Wave.WaveFileWriter(extensible, new NAudio.Wave.WaveFormatExtensible(48000, 24, 2))) {
+            byte[] silence = new byte[4800 * 6];
+            writer.Write(silence, 0, silence.Length);
+        }
+        foreach (var shell in new[] { typeof(MusicRuntime), typeof(ClassicMusicRuntime) }) {
+            var reader = shell.Assembly.GetType("PCLLF.Presentation.Shell.MusicFileReader", true)!;
+            object?[] wavArgs = [extensible, null];
+            using (var stream = (NAudio.Wave.WaveStream)Native.Call(reader, "Open", null, wavArgs)!) {
+                var samples = NAudio.Wave.WaveExtensionMethods.ToSampleProvider(stream);
+                Native.Check(wavArgs[1] as string == "WAV" && samples.WaveFormat.SampleRate == 48000 &&
+                    samples.WaveFormat.Channels == 2 && samples.Read(new float[1024], 0, 1024) == 1024,
+                    "Extensible WAV with a misleading suffix was not decoded to playable samples.");
+            }
+            // One second of mono silence, 44.1 kHz, encoded with libmp3lame at 32 kbps.
+            string mp3 = Path.Combine(AppContext.BaseDirectory, "assets", "end-seek.mp3");
+            object?[] mp3Args = [mp3, null];
+            using (var stream = (NAudio.Wave.WaveStream)Native.Call(reader, "Open", null, mp3Args)!) {
+                byte[] pcm = new byte[4096];
+                Native.Check(mp3Args[1] as string == "MP3" && stream.Read(pcm, 0, pcm.Length) > 0,
+                    "Could not decode the MP3 fixture.");
+                foreach (double fraction in new[] { 0.2, 0.0 }) {
+                    Native.Call(shell, "ReaderSeek", null, stream, 1.0);
+                    Native.Check(stream.CurrentTime == stream.TotalTime && stream.Position == stream.Length &&
+                        stream.Read(pcm, 0, pcm.Length) == 0 && stream.CurrentTime == stream.TotalTime,
+                        "Seeking MP3 to 100% kept the previous playback position.");
+                    Native.Call(shell, "ReaderSeek", null, stream, fraction);
+                    Native.Check(Math.Abs(stream.CurrentTime.TotalSeconds - stream.TotalTime.TotalSeconds * fraction) < 0.04 &&
+                        stream.Read(pcm, 0, pcm.Length) > 0, "MP3 failed to resume after seeking back from EOF.");
+                }
+                Native.Call(shell, "ReaderSeek", null, stream, 0.99);
+                Native.Check(stream.Position > stream.Length * 0.98 && stream.Position < stream.Length &&
+                    stream.Read(pcm, 0, pcm.Length) > 0, "MP3 seek skipped the last frame.");
+            }
+            File.Copy(original, path, overwrite: true);
+            foreach (string file in new[] { original, path }) {
+                object?[] args = [file, null];
+                using var stream = (NAudio.Wave.WaveStream)Native.Call(reader, "Open", null, args)!;
+                Native.Check(args[1] as string == "Ogg Vorbis" && stream.WaveFormat.SampleRate == 16000 &&
+                    stream.WaveFormat.Channels == 2 && stream.TotalTime == TimeSpan.FromSeconds(1),
+                    $"{shell.Assembly}: Vorbis detection or duration depended on file extension.");
+                byte[] buffer = new byte[1024];
+                stream.CurrentTime = TimeSpan.FromMilliseconds(500);
+                Native.Check(stream.Position == stream.Length / 2 && stream.Read(buffer, 0, buffer.Length) > 0,
+                    "Vorbis playback could not resume at the saved position.");
+                stream.CurrentTime = TimeSpan.FromMilliseconds(980);
+                Native.Check(stream.Read(buffer, 0, buffer.Length) == 1024 &&
+                    stream.Read(buffer, 0, buffer.Length) == 1024 && stream.Read(buffer, 0, buffer.Length) == 512 &&
+                    stream.Read(buffer, 0, buffer.Length) == 0, "Vorbis reads must stop at the last frame after seeking.");
+                stream.CurrentTime = TimeSpan.FromMilliseconds(995);
+                Native.Check(stream.Read(buffer, 0, buffer.Length) == 640, "Repeated final-packet seek failed.");
+                stream.Position = stream.Length;
+                Native.Check(stream.Read(buffer, 0, buffer.Length) == 0, "Seeking to the end must return EOF.");
+                stream.Position = 0;
+                long total = 0;
+                int read;
+                while ((read = stream.Read(buffer, 0, buffer.Length)) > 0 && total <= stream.Length) total += read;
+                Native.Check(total == stream.Length, "Vorbis replay had an incorrect sample count.");
+            }
+            File.WriteAllBytes(path, "OggS"u8.ToArray());
+            Native.Check(Native.Call(reader, "Detect", null, path) as string == "Ogg", "Truncated Ogg was mistaken for Vorbis.");
+            byte[] opus = new byte[36];
+            "OggS"u8.CopyTo(opus);
+            opus[26] = 1;
+            opus[27] = 8;
+            "OpusHead"u8.CopyTo(opus.AsSpan(28));
+            File.WriteAllBytes(path, opus);
+            Native.Check(Native.Call(reader, "Detect", null, path) as string == "Ogg Opus", "Opus was mistaken for Vorbis.");
+            Native.Check(((string)Native.Call(reader, "FailureHint", null, path, "Ogg Opus")!).Contains("Ogg Opus"),
+                "Audio failure omitted the actual codec.");
+            File.Delete(path);
         }
     }
 
