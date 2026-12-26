@@ -41,6 +41,7 @@
   <!-- Main-only generated C# credential source/intermediate; before other build imports. -->
   <Import Project="../../../modern/Main/CredentialBuild.targets" />
   <ItemGroup>
+    <Compile Include="ClassicAdvancedHub.cs" />
     <ProjectReference Include="../../../modern/Core/PCLLF.Core.csproj" />
     <ProjectReference Include="../../../PCLLF.Agent.Core/PCLLF.Agent.Core.csproj" />
     <ProjectReference Include="../../../SchematicKit/SchematicKit.csproj" />

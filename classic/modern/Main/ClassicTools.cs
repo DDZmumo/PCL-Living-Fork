@@ -19,6 +19,10 @@ internal static class ClassicTools
         Add("投影管理", ModBase.Logo.IconButtonOpen, .76, action: ChooseSchematicInstance);
         Add("种子探索器", MapGlyph, .81, FormMain.PageSubType.OtherWorldExplorer).ToolTip = "地图预览 · 输入种子探索世界";
         Add("账号与皮肤库", ModBase.Logo.IconButtonEdit, .78, action: OpenAccounts);
+        Add("预设设置 · Beta", ModBase.Logo.IconButtonList, .78, action: () => ClassicAdvancedHub.Show("presets"));
+        Add("实例模板 · Beta", ModBase.Logo.IconButtonOpen, .78, action: () => ClassicAdvancedHub.Show("templates"));
+        Add("多 IP 与本地复用 · Beta", ModBase.Logo.IconButtonRefresh, .78, action: () => ClassicAdvancedHub.Show("download"));
+        Add("IPv6 联机 · Beta", ModBase.Logo.IconButtonSetup, .78, action: () => ClassicAdvancedHub.Show("ipv6"));
         Restore(FormMain.PageSubType.OtherTest);
         Caption("帮助与信息", false);
         Restore(FormMain.PageSubType.OtherHelp);
