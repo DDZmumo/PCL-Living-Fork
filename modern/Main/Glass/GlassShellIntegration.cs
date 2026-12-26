@@ -787,16 +787,24 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         if (changed) View.UpdateNavigationRows();
         _headerRowsInitialized = true;
     }
-    private void OnAccountRequested(object? sender, EventArgs args) {
+    private GlassAccountWorkspace AccountWorkspace() {
         if (_accountWorkspace is null) {
             _accountWorkspace = new GlassAccountWorkspace(View);
             View.SetAccountWorkspace(_accountWorkspace.Side, _accountWorkspace.Scene);
         }
+        return _accountWorkspace;
+    }
+    private void OnAccountRequested(object? sender, EventArgs args) {
         if (View.IsAccountWorkspaceOpen) return;
-        _accountWorkspace.Open();
+        if (!AccountWorkspace().OpenFromLauncher() && args is System.ComponentModel.CancelEventArgs request)
+            request.Cancel = true;
+    }
+    internal void OpenInstanceAccounts(ModLaunch.McLoginType method) {
+        if (AccountWorkspace().ShowInstanceSelection(method)) View.SetAccountWorkspaceOpen(true);
     }
     internal void OpenExternalLogin(string address) {
-        OnAccountRequested(this, EventArgs.Empty);
+        if (!InstanceLogin.AllowExternalServer(address)) return;
+        if (!View.IsAccountWorkspaceOpen) AccountWorkspace().Open();
         if (!_accountWorkspace!.TryOpenDraggedSite(address)) {
             ModMain.Hint("请等当前外置登录操作结束后再添加验证服务器。", ModMain.HintType.Red);
             return;

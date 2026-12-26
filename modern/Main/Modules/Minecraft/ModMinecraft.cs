@@ -47,7 +47,16 @@ namespace PCL
         static ModMinecraft() { }
         internal static void EnsureApplicationServicesInitialized() { }
         private static string _McFolderSelected { get => LauncherApplicationServices.SelectionOwner.Runtime.FolderCache; set => LauncherApplicationServices.SelectionOwner.Runtime.FolderCache = value; }
-        private static McInstance _McInstanceSelected { get => LauncherApplicationServices.SelectionOwner.Runtime.Instance; set => LauncherApplicationServices.SelectionOwner.Runtime.Instance = value; }
+        private static McInstance _McInstanceSelected {
+            get => LauncherApplicationServices.SelectionOwner.Runtime.Instance;
+            set {
+                if (!ReferenceEquals(LauncherApplicationServices.SelectionOwner.Runtime.Instance, value))
+                    GlassSkinSites.OnInstanceChanged();
+                LauncherApplicationServices.SelectionOwner.Runtime.Instance = value;
+                // Also runs when the folder scan restores a selection or clears a failed scan.
+                InstanceLogin.Selected(value);
+            }
+        }
         internal static event Action InstanceSelectionChanged {
             add => LauncherApplicationServices.SelectionOwner.Changed += value;
             remove => LauncherApplicationServices.SelectionOwner.Changed -= value;

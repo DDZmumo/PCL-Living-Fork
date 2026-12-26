@@ -64,7 +64,7 @@ namespace PCL
         {
             __LfAttachOwnHandles();
             this.Native = new global::PCLLF.Presentation.Launch.LegacyLaunchLeft<global::PCL.ModMinecraft.McInstance, global::PCL.ModAnimation.AniData>(this.CreateView(), this.CreateHost(), global::PCL.LaunchPageRuntime.Animations(),
-                () => GlassSkinSites.CurrentForLaunch() is not null);
+                () => ClassicAccountOps.SiteMode);
             this.InitializeComponent();
             // Accounts are signed in and managed on the account page; the launch page shows the account in use.
             ClassicAccountPanel.Install(this);

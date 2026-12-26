@@ -253,7 +253,7 @@ namespace PCL
         {
             if (PCLCS.PackGuard.ProtectsSetting(Key)) return;
             Key = Scope(Key);
-            if (RetiredLoginDefault(Key) is null) Backend.Set(Key, Value, Instance);
+            if (RetiredLoginDefault(Key) is null && InstanceLogin.Override(Key) is null) Backend.Set(Key, Value, Instance);
         }
         public static void SetInstanceUserPreference(string Key, object Value, ModMinecraft.McInstance Instance = null)
         {
@@ -273,11 +273,10 @@ namespace PCL
         {
             if (PCLCS.PackGuard.ProtectsSetting(Key)) return;
             Key = Scope(Key);
-            if (RetiredLoginDefault(Key) is null) Backend.SetSafe(Key, Value, Instance);
+            if (RetiredLoginDefault(Key) is null && InstanceLogin.Override(Key) is null) Backend.SetSafe(Key, Value, Instance);
         }
 
-        // These values remain in the schema for existing profiles. Current launch and
-        // account pages use the global account selection regardless of their stored values.
+        // Imported legacy login values must never reactivate a server or overwrite LF accounts.
         private static object RetiredLoginDefault(string key) => key switch
         {
             "VersionServerLogin" or "LoginPageType" => 0,
@@ -288,7 +287,7 @@ namespace PCL
         public static object Get(string Key, ModMinecraft.McInstance Instance = null)
         {
             Key = Scope(Key);
-            return RetiredLoginDefault(Key) ?? Backend.Get(Key, Instance);
+            return InstanceLogin.Override(Key) ?? RetiredLoginDefault(Key) ?? Backend.Get(Key, Instance);
         }
         private static object GetCore(string Key, ModMinecraft.McInstance Instance, Func<Setting, string> ReadRaw = null, string DeviceIdentify = null)
         {
@@ -301,7 +300,7 @@ namespace PCL
         public static object GetSafe(string Key, ModMinecraft.McInstance Instance = null)
         {
             Key = Scope(Key);
-            return RetiredLoginDefault(Key) ?? Backend.GetSafe(Key, Instance);
+            return InstanceLogin.Override(Key) ?? RetiredLoginDefault(Key) ?? Backend.GetSafe(Key, Instance);
         }
         public static void Reset(string Key, ModMinecraft.McInstance Instance = null)
         {

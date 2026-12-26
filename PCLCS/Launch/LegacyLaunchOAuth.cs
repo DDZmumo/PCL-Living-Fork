@@ -289,10 +289,12 @@ public object McLoginLegacyUuid(string Name)
             JObject prepared = (JObject)SendRequest("https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode", HttpMethod.Post,
                 Content: $"client_id={host.OAuthClientId()}&tenant=/consumers&scope=XboxLive.signin%20offline_access",
                 ContentType: "application/x-www-form-urlencoded", RequireJson: true).DeserializeJson();
+            if (data.IsCanceled) throw new OperationCanceledException();
             McLaunchLog("网页登录地址：" + prepared["verification_uri"].ToString());
             Func<LegacyLaunchDeviceResult> prompt = host.DeviceLoginPrompt(prepared);
             LegacyLaunchDeviceResult result;
             while ((result = prompt()) == null) Thread.Sleep(100);
+            if (data.IsCanceled) throw new OperationCanceledException();
             if (result.Kind == LegacyLaunchDeviceResultKind.Restart) {
                 if (MyMsgBox("请在登录时选择 “其他登录方法”，然后选择 “使用我的密码”。\r\n如果没有该选项，请选择 “设置密码”，设置完毕后再登录。",
                     "需要使用密码登录", "重新登录", "设置密码", LauncherText.Get("取消"), Button2Action: () => host.OpenWebsite("https://account.live.com/password/Change")) == 1) continue;

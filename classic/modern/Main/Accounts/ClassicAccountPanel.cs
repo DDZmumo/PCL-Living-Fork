@@ -38,6 +38,11 @@ internal sealed class ClassicAccountPanel : Grid
     private readonly Path _placeholder = new() { Data = Geometry.Parse(PersonLogo), Width = 40, Stretch = Stretch.Uniform, Opacity = .7 };
     private const string SwitchLogo = "M7,7 H17 V4 L21,8 L17,12 V9 H7 Z M17,17 H7 V20 L3,16 L7,12 V15 H17 Z";
     private readonly TextBlock _name = new() { FontSize = 17, TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(8, 12, 8, 0) };
+    private readonly Path _methodLock = new() {
+        Data = Geometry.Parse(PageInstanceLogin.LockGlyph),
+        Width = 13, Height = 15, Stretch = Stretch.Uniform, StrokeThickness = 1.5,
+        VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 12, 0, 0), Visibility = Visibility.Collapsed
+    };
     private readonly TextBlock _method = new() { FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(8, 8, 8, 0) };
     private readonly TextBlock _progress = new() { FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 8, 0, 0), Visibility = Visibility.Collapsed };
     private readonly MyButton _primary = new() { Height = 32, MinWidth = 150, Padding = new Thickness(14, 0, 14, 0), HorizontalAlignment = HorizontalAlignment.Center,
@@ -91,13 +96,22 @@ internal sealed class ClassicAccountPanel : Grid
         _name.SetResourceReference(TextBlock.ForegroundProperty, "ColorBrush1");
         _method.SetResourceReference(TextBlock.ForegroundProperty, "ColorBrushGray3");
         _progress.SetResourceReference(TextBlock.ForegroundProperty, "ColorBrush3");
-        stack.Children.Add(_name);
+        _methodLock.SetResourceReference(Shape.StrokeProperty, "ColorBrush2");
+        AutomationProperties.SetAutomationId(_methodLock, "Home.Login.Lock");
+        DockPanel.SetDock(_methodLock, Dock.Right);
+        var player = new DockPanel { HorizontalAlignment = HorizontalAlignment.Center, Cursor = System.Windows.Input.Cursors.Hand,
+            Children = { _methodLock, _name } };
+        player.MouseLeftButtonUp += (_, args) => { args.Handled = true; OpenPage(); };
+        stack.Children.Add(player);
 
         // ---------- Icon capsule right under the name (the original PanButtons) ----------
         // 皮肤: the skin library plus the account's own skin menu; 修改信息: Microsoft only; 切换账号: saved accounts.
         _skin = IconButton(WardrobeLogo, LauncherText.Get("皮肤与披风"), .9, () => ClassicAccountMenu.BuildSkinMenu(_source).IsOpenAt(_skin!));
         _edit = IconButton(ModBase.Logo.IconButtonEdit, LauncherText.Get("修改信息"), 1, () => { if (ClassicAccountOps.EditMenu(_source) is { } menu) ClassicAccountOps.ShowMenu(menu, _edit!); });
-        _switch = IconButton(SwitchLogo, LauncherText.Get("切换账号"), .85, () => ClassicAccountMenu.Build(_source, Refresh).IsOpenAt(_switch!));
+        _switch = IconButton(SwitchLogo, LauncherText.Get("切换账号"), .85, () => {
+            if (InstanceLogin.Fixed) OpenPage();
+            else ClassicAccountMenu.Build(_source, Refresh).IsOpenAt(_switch!);
+        });
         var capsule = new Border { CornerRadius = new CornerRadius(5), Padding = new Thickness(10, 3, 1, 3), HorizontalAlignment = HorizontalAlignment.Center,
             Margin = new Thickness(0, 10, 0, 0), Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { _skin, _edit, _switch } } };
         capsule.SetResourceReference(Border.BackgroundProperty, "ColorBrush8");
@@ -151,7 +165,7 @@ internal sealed class ClassicAccountPanel : Grid
         AccountIdentity identity;
         try { identity = ClassicAccountOps.ReadIdentity(_source); }
         catch (Exception error) { Logger.Warn(error, "读取当前账号失败"); return; }
-        AccountMethod method = identity.Site is not null ? AccountMethod.External :
+        AccountMethod method = identity.Site is not null || InstanceLogin.Active.Method == ModLaunch.McLoginType.Auth ? AccountMethod.External :
             identity.Microsoft ? AccountMethod.Microsoft : AccountMethod.Offline;
         SyncTabs(method);
 
@@ -170,12 +184,15 @@ internal sealed class ClassicAccountPanel : Grid
             AccountMethod.Offline => ("添加离线账号", (Action)(() => ClassicAccountMenu.AddOffline(_source, Refresh))),
             _ => ("选择外置登录角色", (Action)(() => ClassicAccountsPage.Open(ModMain.FrmMain, ClassicAccountsPage.Section.External)))
         };
-        _primaryAction = action;
+        _primaryAction = InstanceLogin.Fixed ? OpenPage : action;
         _primary.Visibility = label is null || progress is not null ? Visibility.Collapsed : Visibility.Visible;
         if (label is not null && _primary.Text != label) _primary.Text = label;
         _edit.Visibility = ClassicAccountOps.EditMenu(_source) is null ? Visibility.Collapsed : Visibility.Visible;
 
-        if (_shownKey == identity.Key) return;
+        bool locked = InstanceLogin.Fixed;
+        if (_shownKey == identity.Key && locked == (_methodLock.Visibility == Visibility.Visible)) return;
+        _methodLock.Visibility = locked ? Visibility.Visible : Visibility.Collapsed;
+        _methodLock.ToolTip = _head.ToolTip = locked ? LauncherText.Get("登录方式已固定，可切换同一方式下的账号或角色。") : LauncherText.Get("管理账号");
         _shownKey = identity.Key;
         _name.Text = identity.Name;
         _method.Text = identity.Method;
@@ -186,6 +203,10 @@ internal sealed class ClassicAccountPanel : Grid
     {
         _syncingTabs = true;
         try {
+            var choice = InstanceLogin.Active;
+            _tabMicrosoft.Visibility = choice.Allows(ModLaunch.McLoginType.Ms) ? Visibility.Visible : Visibility.Collapsed;
+            _tabOffline.Visibility = choice.Allows(ModLaunch.McLoginType.Legacy) ? Visibility.Visible : Visibility.Collapsed;
+            _tabExternal.Visibility = choice.Allows(ModLaunch.McLoginType.Auth) ? Visibility.Visible : Visibility.Collapsed;
             MyRadioButton current = method switch { AccountMethod.Microsoft => _tabMicrosoft, AccountMethod.Offline => _tabOffline, _ => _tabExternal };
             if (!current.Checked) current.Checked = true;
         }
@@ -215,6 +236,12 @@ internal sealed class ClassicAccountPanel : Grid
 
     private void OpenPage()
     {
+        if (InstanceLogin.Active.Method is { } method) {
+            if (ModMain.FrmMain != null && InstanceLogin.AccountChoice.Begin(InstanceLogin.Active) != null)
+                ClassicAccountsPage.OpenForInstance(ModMain.FrmMain, method);
+            else ModMain.Hint(LauncherText.Get("当前无法更改登录方式，请等待任务结束后重试。"), ModMain.HintType.Red);
+            return;
+        }
         ClassicAccountsPage.Section section = ClassicAccountOps.CurrentMethod(_source) switch {
             AccountMethod.Microsoft => ClassicAccountsPage.Section.Microsoft,
             AccountMethod.Offline => ClassicAccountsPage.Section.Offline,
@@ -254,7 +281,7 @@ internal static class ClassicAccountMenu
                 menu.Items.Add(Item(LauncherText.Get("管理离线账号…"), null, () => ClassicAccountsPage.Open(ModMain.FrmMain, ClassicAccountsPage.Section.Offline)));
                 break;
             default:
-                foreach (SkinSite site in GlassSkinSites.Load())
+                foreach (SkinSite site in GlassSkinSites.Load().Where(s => InstanceLogin.Active.Allows(ModLaunch.McLoginType.Auth, s.Server)))
                     foreach (SkinSiteCharacter character in GlassSkinSites.Characters(site)) {
                         bool current = identity.Site is { } active && GlassSkinSites.SameCharacter(active, character);
                         string label = character.Profile.Name + (site.Name.Length > 0 ? " · " + site.Name : "");
@@ -309,7 +336,7 @@ internal static class ClassicAccountMenu
 
     private static async Task UseCharacter(PageLaunchLeft source, SkinSiteCharacter character, Action refresh)
     {
-        await ClassicAccountOps.UseCharacterAsync(source, character);
+        await ClassicAccountOps.UseCharacterAsync(source, character, chooseSite: true);
         refresh();
     }
 

@@ -39,6 +39,8 @@ internal sealed class SkinSiteAccount
     public string AccessToken { get; set; } = "";
     public string ClientToken { get; set; } = "";
     public string SelectedId { get; set; } = "";
+    [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
+    public string? PreferredProfileId { get; set; }
     public List<SkinSiteProfile> Profiles { get; set; } = new();
 }
 
@@ -124,10 +126,15 @@ internal static class GlassSkinSites
     internal static SkinSiteCharacter? Current(List<SkinSite> sites)
     {
         if (!IsActive) return null;
+        return ForMethod(sites, InstanceLogin.Active);
+    }
+
+    internal static SkinSiteCharacter? ForMethod(List<SkinSite> sites, InstanceLogin choice)
+    {
         try {
             string saved = Settings.Get<string>("LfSkinSiteSelection");
-            if (!IsActive || saved.Length == 0 || JsonConvert.DeserializeObject<Selection>(saved) is not { } selected) return null;
-            return Find(sites, selected);
+            var selected = saved.Length == 0 ? null : JsonConvert.DeserializeObject<Selection>(saved);
+            return choice.ResolveSite(sites, selected == null ? null : Find(sites, selected));
         } catch (JsonException) { return null; }
     }
 
@@ -164,30 +171,42 @@ internal static class GlassSkinSites
             AccessToken = character.Account.AccessToken, ClientToken = character.Account.ClientToken };
     }
 
-    internal static async Task UseCharacter(SkinSiteCharacter requested) {
+    internal static async Task UseCharacter(SkinSiteCharacter requested, InstanceLogin.SiteChoice? choice = null) {
+        var login = InstanceLogin.Active;
+        var selection = InstanceLogin.Picking;
+        if (!login.Allows(ModLaunch.McLoginType.Auth, choice == null ? requested.Site.Server : null))
+            throw new SkinSiteException(LauncherText.Get("此实例已固定登录方式。请在实例设置的「登录方式」中更改。"));
         RequireSecureUri(requested.Site.Server);
         var character = Find(Load(), Identity(requested)) ?? throw new SkinSiteException(LauncherText.Get("找不到该站点的角色，请重新登录。"));
         string previousAccess = character.Account.AccessToken, previousClient = character.Account.ClientToken;
-        await Select(character.Site, character.Account, character.Profile).ConfigureAwait(false);
-        CommitCharacter(character, previousAccess, previousClient, activate: true);
+        await Select(character.Site, character.Account, character.Profile);
+        choice?.Validate();
+        CommitCharacter(character, previousAccess, previousClient, activate: true, () => login != InstanceLogin.Active ||
+            !ReferenceEquals(selection, InstanceLogin.Picking) || selection is { Current: false }, choice != null);
+        choice?.Complete(character.Site.Server);
     }
 
-    private static void CommitCharacter(SkinSiteCharacter character, string previousAccess, string previousClient, bool activate, Func<bool>? canceled = null) {
+    private static void CommitCharacter(SkinSiteCharacter character, string previousAccess, string previousClient, bool activate, Func<bool>? canceled = null,
+        bool choosingSite = false) {
         lock (StoreGate) {
             if (canceled?.Invoke() == true) throw new OperationCanceledException();
             var sites = Load();
+            if (activate && !choosingSite && !InstanceLogin.Active.Allows(ModLaunch.McLoginType.Auth, character.Site.Server))
+                throw new OperationCanceledException();
             var saved = activate ? Find(sites, Identity(character)) : Current(sites);
             if (saved is null || !SameCharacter(saved, character)) throw new SkinSiteException(LauncherText.Get("外置登录角色已改变，请重试。"));
             if (saved.Account.AccessToken != previousAccess || saved.Account.ClientToken != previousClient || saved.Account.Password != character.Account.Password)
                 throw new SkinSiteException(LauncherText.Get("外置登录会话已更新，请重试。"));
-            if (saved.Account.AccessToken != character.Account.AccessToken || saved.Account.ClientToken != character.Account.ClientToken || saved.Account.SelectedId != character.Account.SelectedId) {
+            bool siteOnly = activate && (choosingSite || InstanceLogin.Active.SiteId != null);
+            bool changed = activate && InstanceLogin.RememberSelection(saved, siteOnly);
+            if (changed || saved.Account.AccessToken != character.Account.AccessToken || saved.Account.ClientToken != character.Account.ClientToken || saved.Account.SelectedId != character.Account.SelectedId) {
                 saved.Account.AccessToken = character.Account.AccessToken;
                 saved.Account.ClientToken = character.Account.ClientToken;
                 saved.Account.SelectedId = character.Account.SelectedId;
                 saved.Account.Profiles = character.Account.Profiles;
                 Save(sites);
             }
-            if (activate) Activate(saved);
+            if (activate && !siteOnly) Activate(saved);
         }
     }
 

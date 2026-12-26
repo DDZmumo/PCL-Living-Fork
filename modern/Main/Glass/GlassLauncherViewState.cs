@@ -22,6 +22,7 @@ public sealed record GlassLauncherViewState
     public ImageSource AccountAvatar { get; init; }
     /// <summary>How the account signs in: 正版登录, 离线登录, or the external server's name.</summary>
     public string AccountMethod { get; init; } = "";
+    public bool AccountMethodLocked { get; init; }
     internal string AccountPictureKey { get; init; }
     internal string AccountUuid { get; init; }
     public bool HasInstance { get; init; }

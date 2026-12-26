@@ -226,6 +226,9 @@ PCLCS/Application/LocalYggdrasilServer.cs
 PCLCS/Application/SkinLibraryStore.cs
 PCLCS/Application/TaskApplicationService.cs
 modern/Main/Application/LauncherApplicationServices.cs
+modern/Main/Application/LauncherInstanceLogin.cs
+modern/Main/Application/PageInstanceLogin.cs
+modern/Main/Glass/PageInstanceLogin.Appearance.cs
 modern/Main/Application/LauncherEntryPoint.cs
 modern/Main/Application/JavaRuntimeDownloads.cs
 PCLCS/Minecraft/JavaRuntimeUpdates.cs
@@ -525,3 +528,4 @@ native/ui_effects/Tide.hlsl
 tests/PCLLF.Native.Facade.Tests/ConnectorChecks.cs
 tests/PCLLF.Native.Facade.Tests/ResourceSwitchChecks.cs
 tests/PCLLF.Native.Facade.Tests/LanguageChecks.cs
+tests/PCLLF.Native.Facade.Tests/InstanceLoginChecks.cs

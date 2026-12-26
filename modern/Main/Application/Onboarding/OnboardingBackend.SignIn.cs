@@ -18,16 +18,19 @@ internal sealed partial class OnboardingBackend
 {
     private static readonly SemaphoreSlim OnboardingSignInGate = new(1);
     private static readonly OnboardingResult AccountBusy = new(false, "登录或启动任务尚未结束，请稍后再试。");
+    private static OnboardingResult MethodLocked => new(false, LauncherText.Get("此实例已固定登录方式。请在实例设置的「登录方式」中更改。"));
 
     public Task<OnboardingResult> SignInMicrosoftAsync(Action<OnboardingDeviceCode> showCode, CancellationToken cancellation) =>
         RunOnboardingSignInAsync(async dispatcher =>
         {
             if (OnboardingAccountBusy()) return AccountBusy;
+            if (!InstanceLogin.Active.Allows(ModLaunch.McLoginType.Ms)) return MethodLocked;
             var session = await Task.Run(() => AuthenticateOnboardingMicrosoft(showCode, cancellation), cancellation)
                 .WaitAsync(cancellation).ConfigureAwait(false);
             return await RunOnboardingAccountCommand(dispatcher, () =>
             {
                 if (OnboardingAccountBusy()) return AccountBusy;
+                if (!InstanceLogin.Active.Allows(ModLaunch.McLoginType.Ms)) return MethodLocked;
                 Settings.SaveMicrosoftSession(session, "", () => cancellation.IsCancellationRequested);
                 if (!LauncherAccountSession.SelectPrimary(ModLaunch.McLoginType.Ms)) return AccountBusy;
                 Settings.Set("HintBuy", true);
@@ -45,6 +48,7 @@ internal sealed partial class OnboardingBackend
             if (validation.Length > 0) return new OnboardingResult(false, validation);
 
             cancellation.ThrowIfCancellationRequested();
+            if (!InstanceLogin.Active.Allows(ModLaunch.McLoginType.Legacy)) return MethodLocked;
             if (OnboardingAccountBusy() || !LauncherAccountSession.SelectPrimary(ModLaunch.McLoginType.Legacy)) return AccountBusy;
             LauncherAccountSession.SelectOffline(name);
             if (LauncherAccountSession.Current != ModLaunch.McLoginType.Legacy || LauncherAccountSession.OfflineName != name)
@@ -61,6 +65,7 @@ internal sealed partial class OnboardingBackend
             string user = username.Trim();
             if (user.Length == 0 || string.IsNullOrEmpty(password)) return new OnboardingResult(false, "请填写账号和密码。");
             if (OnboardingAccountBusy()) return AccountBusy;
+            if (!InstanceLogin.Active.Allows(ModLaunch.McLoginType.Auth, server)) return MethodLocked;
 
             using var transport = CreateOnboardingSignInClient();
             // GlassSkinSites accepts a transport. Disposing this attempt's client also stops follow-up requests.
@@ -99,6 +104,7 @@ internal sealed partial class OnboardingBackend
     {
         cancellation.ThrowIfCancellationRequested();
         if (OnboardingAccountBusy()) return AccountBusy;
+        if (!InstanceLogin.Active.Allows(ModLaunch.McLoginType.Auth, server)) return MethodLocked;
 
         var profile = account.Profiles[0];
         if (string.IsNullOrWhiteSpace(profile.Name)) return new(false, "验证服务器没有返回角色名称。");
@@ -113,8 +119,7 @@ internal sealed partial class OnboardingBackend
         }
         if (site.Name.Length == 0) site.Name = name.Length > 0 ? name : new Uri(server).Host;
         if (register.Length > 0) site.Register = register;
-        site.Accounts.RemoveAll(item => string.Equals(item.Username, account.Username, StringComparison.OrdinalIgnoreCase));
-        site.Accounts.Add(account);
+        InstanceLogin.ReplaceSiteAccount(site, account);
 
         // Character selection reads the saved account. Roll back this staging write if the switch fails.
         cancellation.ThrowIfCancellationRequested();
@@ -145,7 +150,7 @@ internal sealed partial class OnboardingBackend
     }
 
     private static bool OnboardingAccountBusy() =>
-        LauncherApplicationServices.IsLaunchActive() || LauncherApplicationServices.IsAccountOperationActive();
+        InstanceLogin.Picking != null || LauncherApplicationServices.IsLaunchActive() || LauncherApplicationServices.IsAccountOperationActive();
 
     private static Task<T> RunOnboardingAccountCommand<T>(Dispatcher dispatcher, Func<T> command, CancellationToken cancellation)
     {

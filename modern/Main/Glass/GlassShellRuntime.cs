@@ -144,6 +144,7 @@ internal sealed class GlassShellRuntime : IDisposable {
             AccountName = account.Name,
             AccountAvatar = account.Avatar,
             AccountMethod = account.Method,
+            AccountMethodLocked = InstanceLogin.Fixed,
             AccountPictureKey = account.PictureKey,
             AccountUuid = account.Uuid,
             HasInstance = hasInstance,
@@ -420,7 +421,7 @@ internal sealed class GlassShellRuntime : IDisposable {
     private void OnAccountRequested(object? sender, EventArgs arguments) {
         VerifyUsable();
         CancelPendingInstanceSettings();
-        AccountRequested?.Invoke(this, EventArgs.Empty);
+        AccountRequested?.Invoke(this, arguments);
         _requestWorkspaceRefresh();
     }
     private void OnRecentWorldRequested(object? sender, EventArgs arguments) {

@@ -77,6 +77,8 @@ internal sealed class GlassAccountWorkspace : IDisposable
     private readonly List<FrameworkElement> _cards = new();
     private readonly SpringMotion _deckMotion;
     private string _typeSignature = string.Empty, _deckSignature = string.Empty;
+    private InstanceLogin.AccountChoice? _selection;
+    private bool _fromLauncher;
     private int _front;
     private double _deckPosition;
     private Point? _dragStart;
@@ -159,6 +161,7 @@ internal sealed class GlassAccountWorkspace : IDisposable
         _scenePalette = new GlassPageResources(Scene, view);
         _deckMotion = new SpringMotion(_deck, 0, value => { _deckPosition = value; LayoutDeck(); }, new SpringParameters(.42, .82));
         AccountCardPictures.Changed += OnAccountPictureChanged;
+        view.AccountWorkspaceClosed += EndSelection;
     }
 
     // ---------- Layout ----------
@@ -410,17 +413,86 @@ internal sealed class GlassAccountWorkspace : IDisposable
     /// <summary>Rebuild and bring the account in use to the front.</summary>
     internal void Open() { RefreshPalette(); _offlineHeads.Clear(); ShowLibrary(false, instant: true); _deckSignature = string.Empty; _front = -1; _rebuildInstantly = true; Refresh(); }
 
+    internal bool OpenFromLauncher()
+    {
+        if (InstanceLogin.Active.Method is not { } method) { Open(); return true; }
+        if (InstanceLogin.AccountChoice.Begin(InstanceLogin.Active) == null) {
+            ModMain.Hint(LauncherText.Get("当前无法更改登录方式，请等待任务结束后重试。"), ModMain.HintType.Red);
+            return false;
+        }
+        return ShowInstanceSelection(method, fromLauncher: true);
+    }
+
+    internal bool ShowInstanceSelection(ModLaunch.McLoginType method, bool fromLauncher = false)
+    {
+        var request = InstanceLogin.Picking;
+        if (request == null || request.Method != method) return false;
+        if (_disposed || _siteBusy || !request.Current) { request.Cancel(); return false; }
+        _selection = request;
+        _fromLauncher = fromLauncher;
+        try {
+            _typeSignature = string.Empty;
+            if (_sideMode != SideMode.Identity) CloseSideFlow();
+            Open();
+            if (method == ModLaunch.McLoginType.Auth) {
+                if (request.ChooseServer) OpenServers();
+                else if (GlassSkinSites.CurrentForLaunch() == null) {
+                    var site = GlassSkinSites.Load().FirstOrDefault(item => InstanceLogin.Active.Allows(method, item.Server));
+                    if (site == null) {
+                        ModMain.Hint(LauncherText.Get("找不到已固定的验证服务器，请在实例的「登录方式」中重新选择。"), ModMain.HintType.Red);
+                        EndSelection();
+                        return false;
+                    }
+                    BeginChoosing(site, null);
+                }
+            }
+            return true;
+        }
+        catch { EndSelection(); throw; }
+    }
+
+    private void EndSelection()
+    {
+        if (_selection == null) return;
+        var request = _selection;
+        _selection = null;
+        _fromLauncher = false;
+        LauncherAccountSession.CancelExternalCharacterSwitch(this);
+        request.Cancel();
+        if (!_disposed) {
+            if (_siteBusy) SetSiteBusy(false);
+            CloseSideFlow();
+        }
+        _deckSignature = _typeSignature = string.Empty;
+    }
+
+    private void CompleteSelection(InstanceLogin.AccountChoice? request)
+    {
+        if (request == null || !ReferenceEquals(_selection, request) || _disposed || !_view.IsAccountWorkspaceOpen ||
+            !request.Current || !request.Accept()) return;
+        _view.SetAccountWorkspaceOpen(false);
+    }
+
     internal void Refresh()
     {
         if (_disposed) return;
+        if (_choosing != null && !GlassSkinSites.OwnsRoleSelection(this)) {
+            CloseSideFlow();
+            return;
+        }
+        if (_selection is { Current: false }) {
+            if (_view.IsAccountWorkspaceOpen) _view.SetAccountWorkspaceOpen(false);
+            else EndSelection();
+            return;
+        }
         List<SkinSite> sites = GlassSkinSites.Load();
         SkinSiteCharacter? siteCharacter = GlassSkinSites.Current(sites);
-        bool siteMode = siteCharacter is not null;
+        bool siteMode = siteCharacter is not null || InstanceLogin.Active.Method == ModLaunch.McLoginType.Auth;
         bool microsoft = !siteMode && LauncherAccountSession.Current == ModLaunch.McLoginType.Ms;
         string kind = siteMode ? "Auth" : microsoft ? "Ms" : "Legacy";
         var skinRequest = siteCharacter is null ? LauncherSkinSessions.Skins.Input(kind) : LauncherSkinSessions.SkinSiteRequest(siteCharacter);
         string name = kind == "Legacy" ? LauncherAccountSession.OfflineName :
-            siteMode || microsoft && MicrosoftSignedIn ? skinRequest.Name : "";
+            siteCharacter != null || microsoft && MicrosoftSignedIn ? skinRequest.Name : "";
         ImageSource? avatar = string.IsNullOrWhiteSpace(name) ? null : LauncherSkinSessions.Avatar(kind, skinRequest);
         string siteName = siteCharacter?.Site.Name ?? "";
         string method = siteMode
@@ -445,10 +517,12 @@ internal sealed class GlassAccountWorkspace : IDisposable
             _sideMethod.Text = method;
             _sideAvatar.Show(avatar);
         }
-        _skin.Visibility = siteMode || (microsoft && MicrosoftSignedIn) ? Visibility.Visible : Visibility.Hidden;
+        bool manage = _selection == null || _fromLauncher;
+        _skin.Visibility = manage && (siteCharacter != null || microsoft && MicrosoftSignedIn) ? Visibility.Visible : Visibility.Hidden;
+        _libraryButton.Visibility = manage ? Visibility.Visible : Visibility.Collapsed;
         if (_libraryOpen) _library.Refresh();
-        _edit.Visibility = microsoft && MicrosoftSignedIn ? Visibility.Visible : Visibility.Collapsed;
-        _exit.Visibility = siteMode || (microsoft && MicrosoftSignedIn) ? Visibility.Visible : Visibility.Hidden;
+        _edit.Visibility = manage && microsoft && MicrosoftSignedIn ? Visibility.Visible : Visibility.Collapsed;
+        _exit.Visibility = (_selection == null && siteMode || manage && microsoft && MicrosoftSignedIn) ? Visibility.Visible : Visibility.Hidden;
         string exitTip = siteMode ? LauncherText.Get("切换外置登录服务器") : LauncherText.Get("切换账号");
         if (!Equals(_exit.ToolTip, exitTip)) { _exit.ToolTip = exitTip; AutomationProperties.SetName(_exit, exitTip); }
         RefreshTypes();
@@ -456,24 +530,26 @@ internal sealed class GlassAccountWorkspace : IDisposable
         RefreshLoginProgress();
     }
 
-    private bool SiteMode => GlassSkinSites.CurrentForLaunch() is not null;
+    private bool SiteMode => InstanceLogin.Active.Method == ModLaunch.McLoginType.Auth || GlassSkinSites.CurrentForLaunch() is not null;
     private bool MicrosoftSignedIn => LauncherAccountSession.MicrosoftSignedIn;
 
     private void RefreshTypes()
     {
         bool external = SiteMode || _sideMode != SideMode.Identity;
         ModLaunch.McLoginType provider = LauncherAccountSession.Current;
-        string signature = $"{provider}:{external}";
+        var choice = InstanceLogin.Active;
+        string signature = $"{provider}:{external}:{choice.Value}";
         if (signature == _typeSignature) return;
         _typeSignature = signature;
         _types.Children.Clear();
-        AddType("正版", ModLaunch.McLoginType.Ms);
-        AddType("离线", ModLaunch.McLoginType.Legacy);
+        bool Visible(ModLaunch.McLoginType type) => choice.Allows(type) && (_selection == null || _selection.Method == type);
+        if (Visible(ModLaunch.McLoginType.Ms)) AddType("正版", ModLaunch.McLoginType.Ms);
+        if (Visible(ModLaunch.McLoginType.Legacy)) AddType("离线", ModLaunch.McLoginType.Legacy);
         // One bubble for every third-party (Yggdrasil) server: it opens the server list on the side card.
         var externalPill = Pill("外置登录", external ? PillKind.Primary : PillKind.Plain, () => { if (!_siteBusy && _sideMode != SideMode.Servers) OpenServers(); });
         externalPill.Margin = new Thickness(0, 0, 6, 0);
         externalPill.ToolTip = LauncherText.Get("Yggdrasil 外置登录（如 LittleSkin）");
-        _types.Children.Add(externalPill);
+        if (Visible(ModLaunch.McLoginType.Auth)) _types.Children.Add(externalPill);
         _plusSlot.Content = null;
         _typesScroll.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(RefreshTypeChevrons));
 
@@ -487,6 +563,7 @@ internal sealed class GlassAccountWorkspace : IDisposable
     // Side card: the saved servers as a vertical list (the one in use ticked), and a + bubble that opens the form.
     private void OpenServers(bool forward = true)
     {
+        if (_selection is { ChooseServer: false }) return;
         bool cancelRoleSelection = _choosing is not null;
         if (cancelRoleSelection) { _choosing = null; _deckSignature = string.Empty; }
         List<SkinSite> sites = GlassSkinSites.Load();
@@ -597,6 +674,7 @@ internal sealed class GlassAccountWorkspace : IDisposable
 
         var host = new Grid { Margin = new Thickness(0, 0, 0, 8) };
         host.Children.Add(button);
+        if (_selection != null) return host;
         // Delete badge: dark disc with a white ×, popping in at the row's right end on hover.
         var cross = Glyph("M7,7 L17,17 M17,7 L7,17", 8);
         cross.StrokeThickness = 2.4; cross.Stroke = Brushes.White;
@@ -672,7 +750,9 @@ internal sealed class GlassAccountWorkspace : IDisposable
     private void RefreshDeck(bool microsoft, SkinSiteCharacter? selected, string currentName, ImageSource? avatar)
     {
         SkinSite? site = selected?.Site;
-        SetDeckTitle(_choosing is null && site is null ? LauncherText.Get("切换账号") : LauncherText.Get("切换角色"));
+        bool needsSite = site == null && InstanceLogin.Active.Method == ModLaunch.McLoginType.Auth;
+        bool roles = _choosing != null || site != null || needsSite;
+        SetDeckTitle(LauncherText.Get(_selection != null ? (roles ? "选择角色" : "选择账号") : (roles ? "切换角色" : "切换账号")));
         if (_choosing is { } choosing) { RefreshChoosingDeck(choosing.Site, choosing.Account); return; }
         var accounts = new List<DeckAccount>();
         if (site is not null)
@@ -690,7 +770,7 @@ internal sealed class GlassAccountWorkspace : IDisposable
                 accounts.Add(new(saved, saved, () => UseMicrosoft(chosen)));
             }
         }
-        else
+        else if (!needsSite)
         {
             foreach (string player in SkinLibraryApplicationService.ReadOfflinePlayers())
             {
@@ -702,7 +782,7 @@ internal sealed class GlassAccountWorkspace : IDisposable
         // The account in use always has its card, even before the original page has saved it to its list.
         if (currentSignedIn && !accounts.Any(account => account.Key == current))
             accounts.Insert(0, new(current, currentName, () => { }));
-        string signature = (site is not null ? "site:" + site.Server : microsoft.ToString()) + "|" + string.Join("|", accounts.Select(account => account.Key + "=" + account.Name));
+        string signature = (needsSite ? "choose-site" : site is not null ? "site:" + site.Server : microsoft.ToString()) + "|" + string.Join("|", accounts.Select(account => account.Key + "=" + account.Name));
         if (signature == _deckSignature)
         {
             _pendingSignature = null;
@@ -763,7 +843,15 @@ internal sealed class GlassAccountWorkspace : IDisposable
                 microsoft ? null : () => OfflineHead(chosen), pictureKey: AccountCardPictures.KeyFor(microsoft ? "ms" : "offline", account.Key),
                 uuid: microsoft ? MicrosoftUuid(chosen) : AccountCardPictures.OfflineUuid(chosen)));
         }
-        if (site is null) _cards.Add(microsoft ? AddMicrosoftCard() : AddOfflineCard());
+        if (needsSite) {
+            var choose = AddCardHead(LauncherText.Get("外置登录"), LauncherText.Get("此实例需要外置登录，请先选择皮肤站角色。"));
+            var select = Pill(LauncherText.Get("选择角色"), PillKind.Primary, () => OpenServers());
+            select.HorizontalAlignment = HorizontalAlignment.Center;
+            select.Margin = new Thickness(0, 16, 0, 0);
+            choose.Children.Add(select);
+            _cards.Add(DeckCard(choose, LauncherText.Get("选择角色")));
+        }
+        else if (site is null) _cards.Add(microsoft ? AddMicrosoftCard() : AddOfflineCard());
         foreach (FrameworkElement card in _cards) _deck.Children.Add(card);
         // Incoming cards rise from below, front first, then the stack around it.
         for (int index = 0; index < _cards.Count; index++)
@@ -1104,12 +1192,12 @@ internal sealed class GlassAccountWorkspace : IDisposable
         LayeredHead? inUseHead;
         Action? choosePicture = pictureKey is null ? null : () => _ = AccountCardPictures.ChooseAsync(pictureKey, name);
         Action? clearPicture = pictureKey is null ? null : () => AccountCardPictures.Clear(pictureKey);
-        FrameworkElement card = DeckCard(AccountBody(name, method, current, use, delete, microsoft, head, deletable, picture, choosePicture, clearPicture, uuid, out inUseHead), name);
+        FrameworkElement card = DeckCard(AccountBody(key, name, method, current, use, delete, microsoft, head, deletable, picture, choosePicture, clearPicture, uuid, out inUseHead), name);
         inUseHead?.Show(avatar);
         ImageSource? shownAvatar = avatar;
         void Rebuild()
         {
-            FrameworkElement body = AccountBody(name, method, current, use, delete, microsoft, head, deletable, picture, choosePicture, clearPicture, uuid, out inUseHead);
+            FrameworkElement body = AccountBody(key, name, method, current, use, delete, microsoft, head, deletable, picture, choosePicture, clearPicture, uuid, out inUseHead);
             var layer = (Grid)card.Tag;
             layer.Children.Clear(); layer.Children.Add(body);
             inUseHead?.Show(shownAvatar);
@@ -1126,7 +1214,7 @@ internal sealed class GlassAccountWorkspace : IDisposable
             _pictureCards[card] = (pictureKey, updated => { picture = updated; Rebuild(); });
             if (!known) _ = LoadPicture();
             // Right-click works too: pick or clear the picture of that account, not only the one in use.
-            card.MouseRightButtonUp += (_, args) => { args.Handled = true; choosePicture!(); };
+            if (_selection == null) card.MouseRightButtonUp += (_, args) => { args.Handled = true; choosePicture!(); };
         }
         return card;
 
@@ -1220,7 +1308,7 @@ internal sealed class GlassAccountWorkspace : IDisposable
         }
     }
 
-    private FrameworkElement AccountBody(string name, string method, bool current, Action use, Action delete, bool microsoft, Func<System.Threading.Tasks.Task<System.Windows.Media.Imaging.BitmapSource?>>? head, bool deletable, ImageSource? picture, Action? choosePicture, Action? clearPicture, string? uuid, out LayeredHead? inUseHead)
+    private FrameworkElement AccountBody(string key, string name, string method, bool current, Action use, Action delete, bool microsoft, Func<System.Threading.Tasks.Task<System.Windows.Media.Imaging.BitmapSource?>>? head, bool deletable, ImageSource? picture, Action? choosePicture, Action? clearPicture, string? uuid, out LayeredHead? inUseHead)
     {
         var body = new DeckProfile();
         inUseHead = null;
@@ -1247,8 +1335,29 @@ internal sealed class GlassAccountWorkspace : IDisposable
             title.Effect = new DropShadowEffect { BlurRadius = 8, ShadowDepth = 0, Opacity = .55, Color = Colors.Black, RenderingBias = RenderingBias.Performance };
             subtitle.Effect = new DropShadowEffect { BlurRadius = 6, ShadowDepth = 0, Opacity = .5, Color = Colors.Black, RenderingBias = RenderingBias.Performance };
         }
-        var action = Pill(current ? LauncherText.Get("正在使用") : LauncherText.Get("使用此账号"), current ? PillKind.Selected : PillKind.Primary, () => { if (!current) { use(); Refresh(); } });
-        action.HorizontalAlignment = HorizontalAlignment.Center; action.Margin = new Thickness(0, 22, 0, 0); action.IsEnabled = !current;
+        var request = _selection;
+        string actionText = current && request == null ? "正在使用" :
+            request?.Method is ModLaunch.McLoginType.Auth or ModLaunch.McLoginType.Legacy ? "使用此角色" : "使用此账号";
+        var action = Pill(LauncherText.Get(actionText), current && request == null ? PillKind.Selected : PillKind.Primary, () => {
+            if (!ReferenceEquals(request, _selection) || request is { Current: false }) return;
+            if (current) {
+                if (request == null || _siteBusy || !LauncherAccountSession.CanChangeAccount()) return;
+                // Display names are not unique across skin-site accounts.
+                bool matches = request.Method switch {
+                    ModLaunch.McLoginType.Auth => GlassSkinSites.CurrentForLaunch()?.Key == key,
+                    ModLaunch.McLoginType.Ms => MicrosoftSignedIn && Settings.Get<string>("CacheMsV2Name") == key,
+                    _ => LauncherAccountSession.OfflineName == key
+                };
+                if (matches) CompleteSelection(request);
+                else Refresh();
+                return;
+            }
+            use();
+            Refresh();
+        });
+        AutomationProperties.SetAutomationId(action, "Account.Use");
+        action.HorizontalAlignment = HorizontalAlignment.Center; action.Margin = new Thickness(0, 22, 0, 0);
+        action.IsEnabled = !current || request != null;
         body.Children.Add(action);
         var layered = new Grid { Tag = body };
         if (picture is not null) layered.Children.Add(CardPicture(picture));
@@ -1262,7 +1371,7 @@ internal sealed class GlassAccountWorkspace : IDisposable
             else uuidText.SetResourceReference(TextBlock.ForegroundProperty, "GlassSecondaryTextBrush");
             layered.Children.Add(new DeckFooter { Child = uuidText, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(-4, 0, -4, -12) });
         }
-        if (choosePicture is not null)
+        if (request == null && choosePicture is not null)
         {
             // Top left, mirroring the delete button at the top right.
             var pictureButton = IconButton(PictureGlyph, LauncherText.Get("自定义卡片背景"), choosePicture, 32);
@@ -1280,7 +1389,7 @@ internal sealed class GlassAccountWorkspace : IDisposable
                 layered.Children.Add(clearButton);
             }
         }
-        if (deletable && !(current && microsoft)) layered.Children.Add(DeleteButton(delete));
+        if (request == null && deletable && !(current && microsoft)) layered.Children.Add(DeleteButton(delete));
         return layered;
     }
 
@@ -1419,7 +1528,7 @@ internal sealed class GlassAccountWorkspace : IDisposable
 
     internal bool TryOpenDraggedSite(string address)
     {
-        if (_disposed || _siteBusy) return false;
+        if (_disposed || _siteBusy || _selection is { ChooseServer: false } || !InstanceLogin.AllowExternalServer(address)) return false;
         ShowLibrary(false, instant: true);
         if (_choosing is not null) CloseSideFlow();
         SkinSite? saved = GlassSkinSites.Load().FirstOrDefault(site => GlassSkinSites.SameServer(site.Server, address));
@@ -1433,6 +1542,7 @@ internal sealed class GlassAccountWorkspace : IDisposable
 
     private void ShowSiteForm(SkinSite? site, string? draggedAddress)
     {
+        var chooser = _selection;
         var form = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 4, 0, 0) };
         form.Children.Add(FlowHeading(site is null ? LauncherText.Get("添加验证服务器") : LauncherText.Get("登录 ") + site.Name, LauncherText.Get("Yggdrasil 外置登录"), () => OpenServers(forward: false)));
         var nameBox = GlassDialogControls.TextBox(site?.Name ?? "");
@@ -1461,11 +1571,12 @@ internal sealed class GlassAccountWorkspace : IDisposable
         form.Children.Add(login);
         async void Submit()
         {
-            if (_siteBusy) return;
+            if (_siteBusy || chooser != _selection || chooser is { Current: false }) return;
             error.Visibility = Visibility.Collapsed;
             string user = userBox.Text.Trim(), password = passBox.Password;
             string address = serverBox.Text.Trim(), typedName = nameBox.Text.Trim();
             if (address.Length == 0) { ShowError(error, LauncherText.Get("请填写 Yggdrasil 地址。")); return; }
+            if (!InstanceLogin.AllowExternalServer(address)) return;
             if (user.Length == 0 || password.Length == 0) { ShowError(error, LauncherText.Get("请填写账号和密码。")); return; }
             login.IsEnabled = false;
             try
@@ -1474,15 +1585,16 @@ internal sealed class GlassAccountWorkspace : IDisposable
                 var result = await GlassSkinSites.SignIn(address, user, password, remember.IsChecked == true,
                     (original, destination) => !_disposed && ReferenceEquals(_stageCurrent, form) &&
                         GlassSkinSites.ConfirmCrossOriginDestination(original, destination));
-                if (_disposed || !ReferenceEquals(_stageCurrent, form) || result is null) return;
+                if (_disposed || !ReferenceEquals(_stageCurrent, form) || result is null ||
+                    chooser != _selection || chooser is { Current: false }) return;
                 var (server, metaName, register, account) = result.Value;
+                if (!InstanceLogin.AllowExternalServer(server)) return;
                 List<SkinSite> sites = GlassSkinSites.Load();
                 SkinSite? saved = sites.FirstOrDefault(item => GlassSkinSites.SameServer(item.Server, server));
                 if (saved is null) { saved = new SkinSite { Server = server }; sites.Add(saved); }
                 saved.Name = typedName.Length > 0 ? typedName : saved.Name.Length > 0 ? saved.Name : metaName.Length > 0 ? metaName : new Uri(server).Host;
                 if (register.Length > 0) saved.Register = register;
-                saved.Accounts.RemoveAll(item => string.Equals(item.Username, user, StringComparison.OrdinalIgnoreCase));
-                saved.Accounts.Add(account);
+                InstanceLogin.ReplaceSiteAccount(saved, account);
                 GlassSkinSites.Save(sites);
                 passBox.Clear();
                 BeginChoosing(saved, account);
@@ -1491,7 +1603,7 @@ internal sealed class GlassAccountWorkspace : IDisposable
             catch (Exception failure) { Logger.Warn(failure, "外置登录登录失败"); ShowError(error, LauncherText.Format("登录失败：{0}", failure.Message)); }
             finally
             {
-                if (!_disposed) SetSiteBusy(false);
+                if (!_disposed && chooser == _selection) SetSiteBusy(false);
                 login.IsEnabled = true;
             }
         }
@@ -1558,7 +1670,11 @@ internal sealed class GlassAccountWorkspace : IDisposable
         hint.HorizontalAlignment = HorizontalAlignment.Center; hint.Margin = new Thickness(0, 18, 0, 0); hint.Opacity = .8;
         panel.Children.Add(title); panel.Children.Add(note); panel.Children.Add(hint);
 
-        var back = IconButton(ChevronLeft, LauncherText.Get("返回外置登录"), () => { if (!_siteBusy) OpenServers(forward: false); }, 30);
+        var back = IconButton(ChevronLeft, LauncherText.Get(_selection is { ChooseServer: false } ? "返回" : "返回外置登录"), () => {
+            if (_siteBusy) return;
+            if (_selection is { ChooseServer: false }) _view.SetAccountWorkspaceOpen(false);
+            else OpenServers(forward: false);
+        }, 30);
         back.HorizontalAlignment = HorizontalAlignment.Left;
         back.VerticalAlignment = VerticalAlignment.Top;
         back.Margin = new Thickness(4, 26, 0, 0);
@@ -1638,7 +1754,7 @@ internal sealed class GlassAccountWorkspace : IDisposable
 
     private void UseSite(SkinSite site)
     {
-        if (_siteBusy) return;
+        if (_siteBusy || _selection is { Current: false } or { ChooseServer: false }) return;
         List<SkinSite> sites = GlassSkinSites.Load();
         SkinSite? saved = sites.FirstOrDefault(item => GlassSkinSites.SameServer(item.Server, site.Server));
         if (saved is null) return;
@@ -1650,7 +1766,8 @@ internal sealed class GlassAccountWorkspace : IDisposable
     // Bind the saved session to the selected role before exposing it as the launch account.
     private async System.Threading.Tasks.Task<bool> UseCharacterAsync(SkinSiteCharacter character, bool fromSideFlow)
     {
-        bool OwnerClosed() => _disposed || _view.IsClosing;
+        var request = _selection;
+        bool OwnerClosed() => _disposed || _view.IsClosing || request != _selection || request is { Current: false };
         if (_siteBusy || OwnerClosed()) return false;
         try
         {
@@ -1661,6 +1778,7 @@ internal sealed class GlassAccountWorkspace : IDisposable
             SetSiteBusy(false);
             if (fromSideFlow) CloseSideFlow();
             else Refresh();
+            CompleteSelection(request);
             return true;
         }
         catch (SkinSiteException failure) {
@@ -1680,15 +1798,24 @@ internal sealed class GlassAccountWorkspace : IDisposable
     private void AddMicrosoft() => _ = SignInMicrosoft(null);
 
     private async Task SignInMicrosoft(string? name) {
-        if (_siteBusy) return;
-        await LauncherAccountSession.SignInMicrosoftAsync(name);
-        Refresh();
+        if (_siteBusy || _selection is { Current: false }) return;
+        var request = _selection;
+        bool signedIn = await LauncherAccountSession.SignInMicrosoftAsync(name).ConfigureAwait(false);
+        if (_view.Dispatcher.HasShutdownStarted) return;
+        await _view.Dispatcher.InvokeAsync(() => {
+            if (_disposed || request != _selection || request is { Current: false }) return;
+            Refresh();
+            if (signedIn) CompleteSelection(request);
+        }).Task.ConfigureAwait(false);
     }
 
     private void UseOffline(string name) {
         try {
-            LauncherAccountSession.SelectOffline(name);
+            var request = _selection;
+            if (request is { Current: false }) return;
+            bool selected = LauncherAccountSession.SelectOffline(name);
             Refresh();
+            if (selected) CompleteSelection(request);
         } catch (Exception error) { Logger.Error(error, "切换离线账号失败", LogBehavior.Toast); }
     }
 
@@ -1847,6 +1974,8 @@ internal sealed class GlassAccountWorkspace : IDisposable
         if (_disposed) return;
         _disposed = true;
         AccountCardPictures.Changed -= OnAccountPictureChanged;
+        _view.AccountWorkspaceClosed -= EndSelection;
+        EndSelection();
         LauncherAccountSession.CancelExternalCharacterSwitch(this);
         CancelChoosingHeads();
         GlassSkinSites.EndRoleSelection(this);

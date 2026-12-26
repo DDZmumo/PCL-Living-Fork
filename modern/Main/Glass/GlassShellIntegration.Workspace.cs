@@ -20,7 +20,7 @@ internal sealed partial class GlassShellIntegration {
         Page.Download => route == Route.DownloadInstall,
         Page.Setup => route is Route.SetupLaunch or Route.SetupSystem or Route.SetupDownload or Route.SetupBackup or Route.SetupExperiments or Route.SetupLanguage or Route.SetupPersonal,
         Page.Other => route == Route.OtherTest,
-        Page.InstanceSetup => route is Route.InstanceOverall or Route.InstanceSetup or Route.InstanceModify or Route.InstancePersonal or Route.InstancePackUpdate or Route.InstanceKeybindings or Route.InstanceClone or Route.InstanceRestorePoints or Route.InstanceExport or Route.InstanceMod or Route.InstanceModDisabled ||
+        Page.InstanceSetup => route is Route.InstanceOverall or Route.InstanceSetup or Route.InstanceLogin or Route.InstanceModify or Route.InstancePersonal or Route.InstancePackUpdate or Route.InstanceKeybindings or Route.InstanceClone or Route.InstanceRestorePoints or Route.InstanceExport or Route.InstanceMod or Route.InstanceModDisabled ||
             route is Route.InstanceMmcMove or Route.InstanceMmcPlatformOrigin &&
             _owner.GlassInstanceNavigation.Context.IsMmcFamily,
         _ => false

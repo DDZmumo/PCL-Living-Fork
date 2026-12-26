@@ -1155,8 +1155,7 @@ internal sealed class GlassAccountWorkspace : IDisposable
                 if (saved is null) { saved = new SkinSite { Server = server }; sites.Add(saved); }
                 saved.Name = typedName.Length > 0 ? typedName : saved.Name.Length > 0 ? saved.Name : metaName.Length > 0 ? metaName : new Uri(server).Host;
                 if (register.Length > 0) saved.Register = register;
-                saved.Accounts.RemoveAll(item => string.Equals(item.Username, user, StringComparison.OrdinalIgnoreCase));
-                saved.Accounts.Add(account);
+                InstanceLogin.ReplaceSiteAccount(saved, account);
                 GlassSkinSites.Save(sites);
                 passBox.Clear();
                 BeginChoosing(saved, account);

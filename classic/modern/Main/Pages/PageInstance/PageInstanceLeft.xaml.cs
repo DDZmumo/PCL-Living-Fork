@@ -46,6 +46,7 @@ namespace PCL
         private PageInstancePackUpdate PackUpdatePage;
         private PageSetupPersonal PersonalPage;
         private PageSetupJava InstanceJavaPage;
+        private PageInstanceLogin InstanceLoginPage;
         private readonly global::System.Collections.Generic.Dictionary<(global::PCL.ModMinecraft.McInstance Owner, string PathVersion, int Route), MyPageRight> _mmcToolPages = new();
         private readonly string _ordinaryModifyLogo;
         private readonly double _ordinaryModifyLogoScale;
@@ -109,6 +110,7 @@ namespace PCL
             this.ItemPersonal.Logo = ModBase.Logo.IconButtonPersonalSettings;
             this.ItemPersonal.Check += (sender, _) => this.Controller.Check((FrameworkElement)sender);
             this.ItemJava.Check += (sender, _) => this.Controller.Check((FrameworkElement)sender);
+            this.ItemLogin.Check += (sender, _) => this.Controller.Check((FrameworkElement)sender);
             this.ItemMmcMove.Logo = LegacyBaseIcons.IconButtonOpen;
             this.ItemMmcMove.Check += (sender, _) => this.Controller.Check((FrameworkElement)sender);
             this.SyncInstanceContext();
@@ -130,6 +132,10 @@ namespace PCL
             result.ReadPage[javaRoute] = () => InstanceJavaPage;
             result.WritePage[javaRoute] = page => InstanceJavaPage = (PageSetupJava)page;
             result.CreatePage[javaRoute] = () => (ModMain.FrmInstanceSetup ??= new PageInstanceSetup()).JavaPage;
+            int loginRoute = (int)FormMain.PageSubType.InstanceLogin;
+            result.ReadPage[loginRoute] = () => InstanceLoginPage;
+            result.WritePage[loginRoute] = page => InstanceLoginPage = (PageInstanceLogin)page;
+            result.CreatePage[loginRoute] = () => new PageInstanceLogin();
             result.SyncContext = EnsureInstanceContext;
             result.IsMmcContext = () => { EnsureInstanceContext(); return _currentSidebarState.IsMmcFamily; };
             result.NormalizeForContext = code => { EnsureInstanceContext(); return global::PCLCS.InstanceSidebarContext.NormalizeRoute(code, _currentSidebarState.IsMmcFamily); };
@@ -295,6 +301,7 @@ namespace PCL
                 if (ModMain.FrmMain is { } main && main.PageCurrent.Page == FormMain.PageType.InstanceSetup && ReferenceEquals(main.PageLeft, this))
                 {
                     if (ownerChanged || familyChanged) main.PageNameRefresh();
+                    if ((ownerChanged || familyChanged) && main.PageRight is PageInstanceLogin login) login.Refresh();
                     Guid identity = owner?.Config.ContextStamp.Kind == MmcConfigurationContextKind.Managed
                         ? owner.Config.ContextStamp.InstanceId : nextState.InstanceId;
                     bool wrongRightPage =

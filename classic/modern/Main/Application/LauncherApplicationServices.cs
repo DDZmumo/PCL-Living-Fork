@@ -29,6 +29,10 @@ public static class LauncherApplicationServices {
         Read = ReadLaunch
     });
     private static bool CheckLaunchAccount() {
+        if (InstanceLogin.Picking != null) {
+            ModMain.Hint(LauncherText.Get("请先选择账号或返回，再启动游戏。"), ModMain.HintType.Red);
+            return false;
+        }
         if (!GlassSkinSites.RoleSelectionPending) return true;
         ModMain.Hint("请先在账号页选择皮肤站角色。", ModMain.HintType.Red);
         return false;

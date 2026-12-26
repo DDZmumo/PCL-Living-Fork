@@ -25,7 +25,7 @@ REVIEW = (
     "application-services", "launcher-lifecycle", "launch-dependencies", "launch-process",
     "glass-shell", "glass-window", "glass-context-navigation", "glass-presentation",
     "glass-projection-regressions", "glass-reported-regressions", "glass-modal-lifecycle",
-    "theme-transition", "workbench-commands", "account-ui", "glass-account-ui",
+    "theme-transition", "workbench-commands", "account-ui", "glass-account-ui", "instance-login",
     "skin-site-authentication", "skin-library", "updater", "launcher-update-page",
     "classic-shell", "onboarding-backend", "resource-detail-loader-filters",
     "pack-root-install", "mmc-managed-import", "modpack-update", "resource-updates",

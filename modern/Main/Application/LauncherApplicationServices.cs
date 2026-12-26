@@ -31,6 +31,10 @@ public static class LauncherApplicationServices {
     });
     internal static bool IsLaunchAccountPending => LauncherAccountSession.ExternalCharacterSwitchPending || GlassSkinSites.RoleSelectionPending;
     private static bool CheckLaunchAccount() {
+        if (InstanceLogin.Picking != null) {
+            ModMain.Hint(LauncherText.Get("请先选择账号或返回，再启动游戏。"), ModMain.HintType.Red);
+            return false;
+        }
         if (!IsLaunchAccountPending) return true;
         string message = LauncherAccountSession.ExternalCharacterSwitchPending
             ? "正在验证皮肤站角色，请稍候。" : "请先在账号页选择皮肤站角色。";

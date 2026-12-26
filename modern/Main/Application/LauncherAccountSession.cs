@@ -28,11 +28,12 @@ internal static class LauncherAccountSession {
     internal static bool ExternalCharacterSwitchPending => Volatile.Read(ref _externalCharacterSwitch) is not null;
 
     internal static void Initialize() {
-        _primary = Current == LoginType.Ms ? LoginType.Ms : LoginType.Legacy;
+        _primary = Settings.StoredLoginType == LoginType.Ms ? LoginType.Ms : LoginType.Legacy;
         ApplyExternalSelection();
     }
 
     internal static void ApplyExternalSelection() {
+        if (InstanceLogin.Active.Method != null) return;
         LoginType provider = GlassSkinSites.CurrentForLaunch() is null ? _primary : LoginType.Auth;
         if (Current != provider) Settings.Set("LoginType", provider);
     }
@@ -40,13 +41,14 @@ internal static class LauncherAccountSession {
     internal static async Task<bool> SelectExternalCharacterAsync(object owner, SkinSiteCharacter character, Dispatcher dispatcher,
         Func<bool> ownerClosed, HttpClient? transport = null) {
         dispatcher.VerifyAccess();
-        if (ownerClosed() || !CanChangeAccount()) return false;
+        var choice = owner is GlassAccountWorkspace ? InstanceLogin.SiteChoice.Capture() : null;
+        if (ownerClosed() || !CanChangeAccount() || !InstanceLogin.AllowSwitch(LoginType.Auth, choice == null ? character.Site.Server : null)) return false;
         var request = new ExternalCharacterSwitch(owner, dispatcher);
         Volatile.Write(ref _externalCharacterSwitch, request);
         try {
             await GlassSkinSites.UseCharacter(character, dispatcher,
                 () => !OwnsRequest() || ownerClosed() || LauncherApplicationServices.IsLaunchActive() ||
-                    LauncherApplicationServices.IsAccountLoaderActive(), transport).ConfigureAwait(false);
+                    LauncherApplicationServices.IsAccountLoaderActive(), transport, choice).ConfigureAwait(false);
             return true;
         } catch (OperationCanceledException) { return false; }
         catch (Exception) when (!OwnsRequest()) { return false; }
@@ -66,13 +68,14 @@ internal static class LauncherAccountSession {
         switch (Current) {
             case LoginType.Legacy: LauncherSkinLoaders.SkinLegacy.Start(IsForceRestart: force); break;
             case LoginType.Ms when MicrosoftSignedIn: LauncherSkinLoaders.SkinMs.Start(IsForceRestart: force); break;
-            case LoginType.Auth when GlassSkinSites.IsActive: LauncherSkinLoaders.SkinAuth.Start(IsForceRestart: force); break;
+            case LoginType.Auth when GlassSkinSites.CurrentForLaunch() != null: LauncherSkinLoaders.SkinAuth.Start(IsForceRestart: force); break;
         }
     }
 
     internal static bool SelectPrimary(LoginType provider) {
         if (provider is not (LoginType.Legacy or LoginType.Ms)) throw new ArgumentOutOfRangeException(nameof(provider));
-        if (!CanChangeAccount()) return false;
+        if (!CanChangeAccount() || !InstanceLogin.AllowSwitch(provider)) return false;
+        if (InstanceLogin.Active.Method == provider) return true;
         if (Current != provider) Settings.Set("LoginType", provider);
         _primary = provider;
         if (GlassSkinSites.IsActive) GlassSkinSites.Deactivate();
@@ -80,14 +83,15 @@ internal static class LauncherAccountSession {
         return true;
     }
 
-    internal static void SelectOffline(string name) {
+    internal static bool SelectOffline(string name) {
         string player = name.Replace("¨", "").Trim();
-        if (player.Length == 0 || Current != LoginType.Legacy || !CanChangeAccount()) return;
+        if (player.Length == 0 || Current != LoginType.Legacy || !CanChangeAccount()) return false;
         Settings.UpdateLegacyNames(items => {
             items.RemoveAll(item => item.Equals(player, StringComparison.OrdinalIgnoreCase));
             items.Insert(0, player);
         });
         LauncherSkinLoaders.SkinLegacy.Start();
+        return string.Equals(player, OfflineName, StringComparison.Ordinal);
     }
 
     internal static bool RemoveSavedAccount(string name, bool microsoft) {
@@ -128,31 +132,38 @@ internal static class LauncherAccountSession {
     internal static string ValidateMicrosoft(ModLaunch.McLoginMs login) =>
         string.IsNullOrEmpty(login.OAuthRefreshToken) ? "请在登录账号后再启动游戏！" : "";
 
-    internal static async Task SignInMicrosoftAsync(string? accountName) {
-        if (Current != LoginType.Ms || !CanChangeAccount()) return;
+    internal static async Task<bool> SignInMicrosoftAsync(string? accountName) {
+        if (Current != LoginType.Ms || !CanChangeAccount()) return false;
         try {
             var input = new ModLaunch.McLoginMs();
+            if (InstanceLogin.Picking is { } picker) input.Picker = new(picker);
             if (accountName is not null) {
                 var saved = ReadMicrosoftAccounts()?.Property(accountName, StringComparison.OrdinalIgnoreCase);
                 if (saved?.Value is not JValue { Type: JTokenType.String } token || string.IsNullOrWhiteSpace((string?)token)) {
                     ModMain.Hint("此账号的登录信息已失效，请重新登录。", ModMain.HintType.Red);
-                    return;
+                    return false;
                 }
                 input.UserName = saved.Name;
                 input.OAuthRefreshToken = (string?)token;
             }
-            if (MicrosoftSignedIn) LauncherApplicationServices.Accounts.SignOut(AccountProvider.Microsoft);
+            // Forced sign-in uses the chosen input. Keep the current session until the
+            // provider successfully saves its replacement in an instance picker.
+            if (input.Picker == null && MicrosoftSignedIn)
+                LauncherApplicationServices.Accounts.SignOut(AccountProvider.Microsoft);
             var loader = ModLaunch.McLoginMsLoader;
             loader.Start(input, IsForceRestart: true);
             await Task.Run(() => loader.WaitForExit(StartIfNeeded: false));
-            if (Current == LoginType.Ms && MicrosoftSignedIn) LoadActiveSkin(force: true);
+            if (loader.State != ModBase.LoadState.Finished || Current != LoginType.Ms || !MicrosoftSignedIn) return false;
+            LoadActiveSkin(force: true);
+            return true;
         } catch (Exception error) {
-            if (error.IsCanceled()) return;
+            if (error.IsCanceled()) return false;
             Exception cause = error.GetBaseException();
             if (cause.Message.StartsWith('$')) ModMain.Hint(cause.Message.TrimStart('$'), ModMain.HintType.Red);
             else if (cause is AuthenticationException && cause.Message.Contains("SSL/TLS", StringComparison.Ordinal))
                 Logger.Error(cause, "正版登录验证失败，请考虑在 [设置 → 其他] 中关闭 [在正版登录时验证 SSL 证书]，然后再试。", LogBehavior.Alert);
             else Logger.Error(error, "正版登录尝试失败", LogBehavior.Alert);
+            return false;
         }
     }
 

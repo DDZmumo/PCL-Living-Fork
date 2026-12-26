@@ -266,6 +266,8 @@ public static class LegacySettingsDefinitions {
         Add("VersionArgumentJavaV2", 0, LegacySettingSource.Instance);
         Add("VersionArgumentJavaRange", "", LegacySettingSource.Instance);
         Add("VersionServerEnter", "", LegacySettingSource.Instance);
+        // LF's user preference is separate from retired PCL server and login-page settings.
+        Add("VersionLoginMethod", "", LegacySettingSource.Instance);
         Add("VersionServerLogin", 0, LegacySettingSource.Instance);
         Add("VersionServerNide", "", LegacySettingSource.Instance);
         Add("VersionServerAuthRegister", "", LegacySettingSource.Instance);

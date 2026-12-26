@@ -115,6 +115,7 @@ namespace PCL
             _avatar = (ImageSource)bitmap ?? GlassShellRuntime.ComposeAccountAvatar(ImgBack.Source, ImgFore.Source);
             _avatarRequest = request;
             if (fetched || kind == "Legacy" && request.Name != "3") _texturePath = path;
+            GlassSkinHead.NotifyAvatar(kind, request, _avatar);
         }
 
         internal ImageSource AvatarFor(LegacySkinRequest request) => _avatarRequest == request ? _avatar : null;

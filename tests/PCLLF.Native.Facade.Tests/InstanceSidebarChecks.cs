@@ -24,6 +24,10 @@ internal static class InstanceSidebarChecks
             "The mod sidebar row does not use the shared resource refresh action.");
         Native.Check(main.GlassInstanceNavigation.GetPage(FormMain.PageSubType.InstanceKeybindings) is PageInstanceKeybindings,
             "The sidebar does not mount the native keybinding page.");
+        main.PageChange(FormMain.PageType.InstanceSetup, FormMain.PageSubType.InstanceLogin);
+        Native.Check(main.GlassInstanceNavigation.Sidebar().Any(item => item.Label == "登录方式" && item.IsSelected) &&
+            main.GlassInstanceNavigation.GetPage(FormMain.PageSubType.InstanceLogin) is PageInstanceLogin,
+            "The instance sign-in tab did not route to its own page.");
         environment.AssertNoForbiddenIo();
     }
 }

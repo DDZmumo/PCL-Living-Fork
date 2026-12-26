@@ -20,7 +20,7 @@ namespace PCLLF.Native.Facade.Tests;
 // account transaction and page-navigation delegates remain the subjects.
 internal sealed class AccountUiChecksScope : IDisposable
 {
-    internal enum Scenario { None, Success, Failure, Cancel }
+    internal enum Scenario { None, Success, Failure, Cancel, LateProfile }
     internal enum Checkpoint { Constructing, Ready, Navigation, AccountSelection, BeforeScenario, WaitingRequest, WaitingCompletion, SessionChecks, Logout, PostLogout, FinalChecks, CleanupFreeze, CleanupThreads, CleanupUi, CleanupIdle }
     private volatile Checkpoint checkpoint = Checkpoint.Constructing;
     private int reportedForbidden;
@@ -363,6 +363,9 @@ internal sealed class AccountUiChecksScope : IDisposable
         if (step == 0)
         {
             if (!content.Contains("client_id=native-account-fixture-client&refresh_token=fixture-refresh-", StringComparison.Ordinal) || !content.EndsWith("&grant_type=refresh_token&scope=XboxLive.signin%20offline_access", StringComparison.Ordinal)) return Forbidden<string>("unexpected OAuth refresh input");
+        }
+        if (step == (scenario == Scenario.LateProfile ? 5 : 0))
+        {
             entered.Set();
             if (!release.Wait(5000)) throw new TimeoutException("Actual account request gate was not released/canceled.");
             if (scenario == Scenario.Failure) throw new Exception("$native account fixture denied");
@@ -379,7 +382,7 @@ internal sealed class AccountUiChecksScope : IDisposable
             2 => "{\"Token\":\"fixture-xsts\",\"DisplayClaims\":{\"xui\":[{\"uhs\":\"fixture-uhs\"}]}}",
             3 => "{\"access_token\":\"fixture-minecraft-access\",\"expires_in\":86400}",
             4 => "{\"items\":[{\"name\":\"synthetic-entitlement-only\"}]}",
-            5 => Profile,
+            5 => scenario == Scenario.LateProfile ? Profile.Replace("FixtureBUpdated", "FixtureA", StringComparison.Ordinal) : Profile,
             _ => Forbidden<string>("unexpected OAuth response step")
         };
     }
