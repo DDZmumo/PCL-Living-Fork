@@ -117,6 +117,7 @@ namespace PCL
                 SwapCard = new Action<global::PCL.MyCard, global::System.Boolean>((Card, Value) => Card.IsSwapped = Value),
                 HasProject = new Func<global::System.String, global::System.Boolean>(Id => global::PCL.ResourceProject.Cache.ContainsKey(ResourceProjectKey.Get(Service.Project.Platform, Id))),
                 CachedProject = new Func<global::System.String, global::PCL.ResourceProject>(Id => global::PCL.ResourceProject.Cache[ResourceProjectKey.Get(Service.Project.Platform, Id)]),
+                StarButton = ModStarDialog.Button,
                 ProjectRow = new Func<global::PCL.ResourceProject, global::System.Windows.FrameworkElement>(Project => Project.ToResourceItem(false, false)),
                 YellowHint = new Func<global::System.String, global::System.Windows.Thickness, global::System.Windows.FrameworkElement>((Text, Margin) => new global::PCL.MyHint() { Text = Text, Theme = global::PCL.MyHint.Themes.Yellow, Margin = Margin }),
                 IsVersionRow = new Func<global::System.Windows.FrameworkElement, global::System.Boolean>(Item => Item is global::PCL.MyListItem),

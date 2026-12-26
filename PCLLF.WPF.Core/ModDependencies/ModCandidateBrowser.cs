@@ -40,12 +40,15 @@ public sealed class ModCandidateBrowser : Grid {
     public static void Attach(Grid view, Canvas canvas, bool modern, Func<ComboBox> makePicker,
         Func<string, Action, FrameworkElement> makeButton, Func<CancellationToken, IReadOnlyList<ModCandidateGroup>> query,
         Func<string, CancellationToken, ModReplacementEvidence> preview, ScrollViewer? details = null,
-        Func<ModCandidateGroup, IReadOnlyList<ModProviderCandidate>, ModProviderCandidate?, FrameworkElement>? renderCandidates = null) {
+        Func<ModCandidateGroup, IReadOnlyList<ModProviderCandidate>, ModProviderCandidate?, FrameworkElement>? renderCandidates = null,
+        Func<ModStarNetwork>? stars = null) {
         var graph = (ScrollViewer)view.Children[0];
         var summary = (TextBlock)view.Children[1];
         var originalSummary = summary.Visibility;
         var lead = modern ? view.Children[2] : null;
         ModCandidateBrowser? browser = null;
+        ModStarMap? map = null;
+        FrameworkElement? starButton = null;
         var commands = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
         int contentRows = view.RowDefinitions.Count;
         FrameworkElement back = null!, open = null!;
@@ -54,6 +57,10 @@ public sealed class ModCandidateBrowser : Grid {
         open = Command(makeButton, "Open", "查看候选版本", () => Show(true, false));
         text = details == null ? null : Command(makeButton, "Text", "查看文字详情", () => Show(false, true));
         commands.Children.Add(back);
+        if (stars != null) {
+            starButton = Command(makeButton, "Stars", LauncherText.Get("模组星图"), () => Show(false, false, asStars: true));
+            commands.Children.Add(starButton);
+        }
         commands.Children.Add(open);
         if (text != null) commands.Children.Add(text);
         back.Visibility = Visibility.Collapsed;
@@ -61,12 +68,20 @@ public sealed class ModCandidateBrowser : Grid {
         SetRow(commands, contentRows);
         view.Children.Add(commands);
 
-        void Show(bool candidates, bool asText, string? id = null) {
-            graph.Visibility = candidates || asText ? Visibility.Hidden : Visibility.Visible;
-            summary.Visibility = candidates || asText ? Visibility.Hidden : originalSummary;
-            if (lead != null) lead.Visibility = candidates ? Visibility.Collapsed : Visibility.Visible;
+        void Show(bool candidates, bool asText, string? id = null, bool asStars = false) {
+            bool overlay = candidates || asText || asStars;
+            graph.Visibility = overlay ? Visibility.Hidden : Visibility.Visible;
+            summary.Visibility = overlay ? Visibility.Hidden : originalSummary;
+            if (lead != null) lead.Visibility = candidates || asStars ? Visibility.Collapsed : Visibility.Visible;
             if (details != null) details.Visibility = asText ? Visibility.Visible : Visibility.Collapsed;
-            back.Visibility = candidates || asText ? Visibility.Visible : Visibility.Collapsed;
+            back.Visibility = overlay ? Visibility.Visible : Visibility.Collapsed;
+            if (starButton != null) starButton.Visibility = asStars ? Visibility.Collapsed : Visibility.Visible;
+            if (asStars && map == null) {
+                map = new ModStarMap(stars!(), modern, makePicker, makeButton);
+                SetRowSpan(map, contentRows);
+                view.Children.Add(map);
+            }
+            if (map != null) map.Visibility = asStars ? Visibility.Visible : Visibility.Collapsed;
             open.Visibility = candidates ? Visibility.Collapsed : Visibility.Visible;
             if (text != null) text.Visibility = asText ? Visibility.Collapsed : Visibility.Visible;
             if (candidates) {

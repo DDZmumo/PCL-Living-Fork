@@ -45,7 +45,7 @@ namespace PCL
                 button.Click += (_, _) => action();
                 return button;
             }, token => Inspector.CandidateGroups(Report, FullPath, token),
-                (id, token) => Inspector.PreviewReplacement(Report, id, token));
+                (id, token) => Inspector.PreviewReplacement(Report, id, token), stars: () => Report.Stars(FullPath));
         }
 
         internal void LoadIconsForPreview()

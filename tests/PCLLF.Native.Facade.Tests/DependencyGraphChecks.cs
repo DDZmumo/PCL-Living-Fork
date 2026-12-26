@@ -27,6 +27,7 @@ internal static partial class DependencyCases<TContext,TMod,TDependency,TEdge,TI
         GraphRoot = scope.Folder("mods");
         try {
             var fixture = GraphLocal();
+            StarChecks(fixture.Report, fixture.Selected);
             var peer = GraphPlatform(fixture.Report, fixture.Selected, fixture.Config);
             GraphPinned(fixture.Report.Context);
             GraphBundles(fixture.Report.Context);
@@ -44,6 +45,69 @@ internal static partial class DependencyCases<TContext,TMod,TDependency,TEdge,TI
             }
             GraphViews.Clear(); GraphRoot = "";
         }
+    }
+    private static void StarChecks(TReport report, string path) {
+        var local = report.Stars(path);
+        var selection = local.Select(local.Origin, 50);
+        Native.Check(selection.Nodes.Count(n => n.Name == "Consumer") == 1 &&
+            selection.Nodes.Any(n => n.Name == "Unrelated renderer user") &&
+            selection.Nodes.All(n => n.Name != "Optional consumer"),
+            "Stars must include the renderer's other dependents without counting aliases or optional mods.");
+        var dense = new TReport { Context = GContext() };
+        var center = GModel("world", "World Explorer");
+        dense.Mods.Add(center);
+        foreach (var id in new[] { "renderer", "platform", "library" }) {
+            var provider = GModel(id, char.ToUpperInvariant(id[0]) + id.Substring(1));
+            if (id == "renderer") provider.IconPath = "icon.png";
+            dense.Mods.Add(provider);
+            center.Dependencies.Add(GRequired(id));
+        }
+        var names = new[] { "Overlays", "Minimap", "Camera", "Lighting", "Map Tools", "Waypoints", "Preview", "Compass", "Blocks", "Paths", "Entity HUD" };
+        for (int i = 0; i < 62; i++) {
+            var consumer = GModel("extra" + i, i < names.Length ? names[i] : "Extension " + i);
+            consumer.Dependencies.Add(GRequired(i < 5 ? "world" : "renderer"));
+            dense.Mods.Add(consumer);
+        }
+        GRebuild(dense);
+        var data = dense.Stars(center.RootPath);
+        var sample = data.Select(data.Origin, 15);
+        Native.Check(sample.Total == 66 && sample.Nodes.Count == 15 && sample.Nodes[0].Name == "World Explorer" &&
+            sample.Links.Count(e => e.Owner == data.Origin) == 3 && sample.Links.Count(e => e.Provider == data.Origin) == 5,
+            "Star limits or direction is incorrect.");
+        var map = new ModStarMap(data, true, () => new ComboBox { Style = (Style)PCL.GlassPageResources.GetSharedResources()["GlassPresentationComboBox"] }, (s, action) => {
+            var btn = PCL.GlassControls.Command(s);
+            btn.Click += (_, _) => action();
+            return btn;
+        });
+        var frame = new Border { Background = Brushes.WhiteSmoke, Child = map, Padding = new Thickness(14) };
+        frame.Resources.MergedDictionaries.Add(PCL.GlassPageResources.GetSharedResources());
+        var limit = (ComboBox)Native.Get(map, "limit")!;
+        var scene = (Canvas)Native.Get(map, "scene")!;
+        foreach (int size in new[] { 100, 50, 30, 15 }) {
+            limit.SelectedItem = size;
+            GMeasure(frame, 850, 480);
+            var boxes = scene.Children.OfType<Border>().ToArray();
+            Native.Check(boxes.Length == Math.Min(size, sample.Total), "Wrong number of nodes in the viewport.");
+            foreach (var box in boxes) {
+                var slot = new Rect(Canvas.GetLeft(box), Canvas.GetTop(box), box.Width, box.Height);
+                Native.Check(!boxes.Any(b => b != box && slot.IntersectsWith(new Rect(Canvas.GetLeft(b), Canvas.GetTop(b), b.Width, b.Height))),
+                    "Overlapping star nodes.");
+            }
+        }
+        var renderer = scene.Children.OfType<Border>().Single(b => b.Tag is ModStarNetwork.Node { Name: "Renderer" });
+        var icon = (Border)((DockPanel)renderer.Child).Children[0];
+        icon.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
+        VisualAssetChecks.Pump(() => icon.Background is ImageBrush { ImageSource: BitmapSource { IsFrozen: true } },
+            "the star node loads its real JAR icon");
+        if (Environment.GetEnvironmentVariable("PCLLF_STAR_PREVIEW") is { Length: > 0 } dir)
+            VisualAssetChecks.Render(frame, Path.Combine(dir, "local.png"), 850, 480);
+        var other = scene.Children.OfType<Border>().Single(b => b.Tag is ModStarNetwork.Node { Name: "Renderer" });
+        other.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0,
+            System.Windows.Input.MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
+        Native.Check(((ModStarNetwork.Node)scene.Children.OfType<Border>().First().Tag).Name == "Renderer", "Star refocus failed.");
+        ((WrapPanel)map.Children[0]).Children.OfType<Button>().Single().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Native.Check(((ModStarNetwork.Node)scene.Children.OfType<Border>().First().Tag).Key == data.Origin, "Star reset failed.");
+        Console.WriteLine("PASS multi-hop mod graph, deduplication, limits, refocus, reset and non-overlapping nodes.");
     }
     private static void G(int id, bool condition) => DependencyGraphSourceChecks.Check(id, condition);
     private static Grid GView(TReport report, string file) {

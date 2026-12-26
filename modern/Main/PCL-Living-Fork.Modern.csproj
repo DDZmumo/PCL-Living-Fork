@@ -33,6 +33,7 @@
 <Compile Include="Controls/Behaviors/LazyLoadBehavior.cs" />
 <Compile Include="Controls/LocalResourceUi.cs" />
 <Compile Include="Controls/ModDependencyGraphView.cs" />
+<Compile Include="Controls/ModStarDialog.cs" />
 <Compile Include="Controls/ModDependencyIcon.cs" />
 <Compile Include="Controls/ModDependencyImpactView.cs" />
 <Compile Include="Controls/ReleaseNotesView.cs" />

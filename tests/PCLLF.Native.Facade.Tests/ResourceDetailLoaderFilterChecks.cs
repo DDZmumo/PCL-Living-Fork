@@ -206,6 +206,33 @@ internal static class ResourceDetailLoaderFilterChecks
             "A dismissed check started late or submitted a download.");
     }
 
+    private static void StarEntry<TVersion>(object controller) where TVersion : ResourceVersionModelData, new() {
+        var files = Files<TVersion>();
+        files[0].RequiredDependencyReferences = [new("FirstLib", null)];
+        files[1].RequiredDependencyReferences = [new("SecondLib", null)];
+        var project = new ResourceProject(ProjectMetadata());
+        var first = ModStarNetwork.ForVersion(project, files[0], _ => null);
+        var second = ModStarNetwork.ForVersion(project, files[1], _ => null);
+        Native.Check(first.Select(first.Origin, 50).Nodes.Last().Name == "FirstLib" &&
+            second.Select(second.Origin, 50).Nodes.Last().Name == "SecondLib", "Different file requirements were merged.");
+        var rows = new StackPanel { Tag = files.ToList() };
+        Native.Call(controller.GetType(), "InitializeStackResourceVersions", controller, rows);
+        Native.Check(rows.Children.OfType<FrameworkElement>().Count(row =>
+            AutomationProperties.GetAutomationId(row) == "Resource.ModStars") == 1, "Missing download star map.");
+        Grid dialog = files is List<ResourceVersion> modern
+            ? new ModStarDialog(project, modern)
+            : new classic::PCL.ModStarDialog(new classic::PCL.ResourceProject(ProjectMetadata()),
+                files.Cast<classic::PCL.ResourceVersion>().ToList());
+        var picker = ((StackPanel)dialog.Children[0]).Children.OfType<ComboBox>().Single();
+        var scene = (Canvas)Native.Get(dialog.Children[1], "scene")!;
+        string[] Shown() => scene.Children.OfType<Border>().Select(b => ((ModStarNetwork.Node)b.Tag).Name).ToArray();
+        Native.Check(Shown().Contains("FirstLib") && !Shown().Contains("SecondLib"), "Wrong initial star version.");
+        picker.SelectedIndex = 1;
+        Native.Check(!Shown().Contains("FirstLib") && Shown().Contains("SecondLib"), "The star picker kept stale dependencies.");
+        picker.SelectedIndex = 2;
+        Native.Check(Shown().Length == 1, "A file without dependencies reused another file's graph.");
+    }
+
     private static void CheckModern(FixtureEnvironment environment)
     {
         using var page = new GlassResourceDetailPage(null!, Arguments(new ResourceProject(ProjectMetadata())));
@@ -229,6 +256,7 @@ internal static class ResourceDetailLoaderFilterChecks
         Native.Call(controller.GetType(), "LoadOnFinish", controller);
         CheckSingleVersion(versions, loaders, (FrameworkElement)Native.Get(page, "_filterCard")!);
         CheckDualFile(controller, loader.Output, loaders);
+        StarEntry<ResourceVersion>(controller);
         var downloads = (ResourceDetailDownloadHost<ModLoader.LoaderBase, ModNet.NetFile, ResourceVersion, ModMinecraft.McInstance>)
             Native.Get(controller, "download")!;
         var selected = BackupResourceChecks.Instance(Path.Combine(environment.Data, "versions", "selected"));
@@ -311,6 +339,7 @@ internal static class ResourceDetailLoaderFilterChecks
             Native.Call(controller.GetType(), "LoadOnFinish", controller);
             CheckSingleVersion(page.PanFilter, loaders, page.CardFilter);
             CheckDualFile(controller, loader.Output, loaders);
+            StarEntry<classic::PCL.ResourceVersion>(controller);
             foreach (var type in new[] { ResourceTypes.Mod, ResourceTypes.Map, ResourceTypes.DataPack, ResourceTypes.Shader, ResourceTypes.ResourcePack, ResourceTypes.ModPack }) {
                 var file = Files<classic::PCL.ResourceVersion>()[0];
                 file.ResourceType = type;

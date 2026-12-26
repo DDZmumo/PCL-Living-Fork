@@ -47,6 +47,29 @@ internal static class DependencyEvidenceChecks {
         ArchiveRequirements(root);
         VersionNetwork(root);
         OtherLoaderNetworks(root);
+        if (Environment.GetEnvironmentVariable("PCLLF_STAR_JAR") is { Length: > 0 } jar &&
+            Environment.GetEnvironmentVariable("PCLLF_STAR_PREVIEW") is { Length: > 0 } output) {
+            var context = new Modern.InspectionContext { LoaderKnown = true, MinecraftVersion = "1.21.11" };
+            context.LoaderVersions["fabricloader"] = "0.19.3";
+            var report = Modern.ScanRaw(Path.GetDirectoryName(jar)!, context, default, true);
+            var graph = new PCL.ModDependencyGraphView(report, jar);
+            var host = new Border { Child = graph, Padding = new Thickness(16), Background = new SolidColorBrush(Color.FromRgb(29, 30, 34)) };
+            host.Resources.MergedDictionaries.Add(PCL.GlassPageResources.GetSharedResources());
+            host.Resources[PCL.GlassTheme.ResourceKey] = PCL.GlassTheme.For(true);
+            new PCL.GlassPageResources(host).ApplyPalette();
+            var open = Elements(graph).OfType<Button>().Single(b => AutomationProperties.GetAutomationId(b) == "Candidates.Stars");
+            open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var map = Elements(graph).OfType<PCLCS.ModStarMap>().Single();
+            var limit = Elements(map).OfType<ComboBox>().Single();
+            limit.SelectedItem = 15;
+            var scene = (Canvas)Native.Get(map, "scene")!;
+            var icons = scene.Children.OfType<Border>().Select(b => (Border)((DockPanel)b.Child).Children[0]).ToArray();
+            foreach (var icon in icons) icon.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
+            VisualAssetChecks.Pump(() => icons.Count(i => i.Background is ImageBrush) >= Math.Min(4, icons.Length), "mod archive icons in graph");
+            VisualAssetChecks.Observe(200);
+            VisualAssetChecks.Render(host, Path.Combine(output, "instance.png"), 900, 590);
+            Console.WriteLine($"PASS local star preview: {icons.Count(i => i.Background is ImageBrush)}/{icons.Length} archive icons.");
+        }
         if (Environment.GetEnvironmentVariable("PCLLF_TEST_SODIUM") is { Length: > 0 } sodium) {
             var context = new Modern.InspectionContext { LoaderKnown = true, MinecraftVersion = "1.21.11" };
             context.LoaderVersions["fabricloader"] = "0.19.3";
@@ -287,6 +310,13 @@ internal static class DependencyEvidenceChecks {
             host.UpdateLayout();
         }
         Layout();
+        Press("Candidates.Stars");
+        Layout();
+        Native.Check(viewport.Visibility != Visibility.Visible && Elements(graph).Any(item =>
+            AutomationProperties.GetAutomationId(item) == "ModStars.View" && item.Visibility == Visibility.Visible),
+            "The star map was not mounted.");
+        Press("Candidates.Back");
+        Native.Check(viewport.Visibility == Visibility.Visible, "The star map did not restore the original graph.");
         Press("Candidates.Open");
         VisualAssetChecks.Pump(() => Labels(graph).Contains("已选中"), "version choices on " + (legacy ? "classic" : "modern"));
         Layout();
