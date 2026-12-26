@@ -172,7 +172,7 @@ namespace PCL
         }
         public enum PageSubType
         {
-            Default = 0, DownloadInstall = 0, DownloadMod = 2, DownloadPack = 3,
+            Default = 0, DownloadInstall = 0, DownloadMod = 2, DownloadPack = 3, DownloadTemplates = 11,
             DownloadDataPack = 4, DownloadResourcePack = 5, DownloadShader = 6, DownloadMap = 7,
             SetupLaunch = 0, SetupLink = 1, SetupUI = 2, SetupSystem = 3, SetupUpdate = 4, SetupPersonal = 5, SetupJava = 6, SetupDownload = 7, SetupBackup = 8, SetupExperiments = 9, SetupLanguage = 10, LinkMain = 0,
             OtherHelp = 0, OtherAbout = 1, OtherTest = 2, OtherSchematics = 3, OtherLogs = 4, OtherAgent = 5, OtherWorldExplorer = 6, OtherPresets = 7, OtherTemplates = 8, OtherIpv6 = 9, InstanceOverall = 0,

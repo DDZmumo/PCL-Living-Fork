@@ -17,7 +17,7 @@ internal sealed partial class GlassShellIntegration {
         _directPage is { } route && route.Page == _owner.PageCurrent.Page && route.SubPage == _owner.PageCurrentSub;
 
     private bool IsWorkspaceRoute(Page page, Route route) => page switch {
-        Page.Download => route == Route.DownloadInstall,
+        Page.Download => route is Route.DownloadInstall or Route.DownloadTemplates,
         Page.Setup => route is Route.SetupLaunch or Route.SetupSystem or Route.SetupDownload or Route.SetupBackup or Route.SetupExperiments or Route.SetupLanguage or Route.SetupPersonal,
         Page.Other => route == Route.OtherTest,
         Page.InstanceSetup => route is Route.InstanceOverall or Route.InstanceSetup or Route.InstanceModify or Route.InstancePersonal or Route.InstancePackUpdate or Route.InstanceKeybindings or Route.InstanceClone or Route.InstanceRestorePoints or Route.InstanceExport or Route.InstanceMod or Route.InstanceModDisabled or Route.InstancePresets ||
@@ -28,6 +28,7 @@ internal sealed partial class GlassShellIntegration {
 
     private GlassWorkspacePage GetWorkspacePage(Page page, Route route) => (page, route) switch {
         (Page.Download, Route.DownloadInstall) => ModMain.FrmDownloadInstall ??= new PageDownloadInstall(),
+        (Page.Download, Route.DownloadTemplates) => _templates ??= new GlassTemplatesPage(),
         (Page.Setup, Route.SetupLaunch) => GlobalLaunchOptions,
         (Page.Setup, Route.SetupSystem) => SystemSection((GlassWorkspacePage)ModModpackMode.LauncherSettingsPage(), Route.SetupSystem),
         (Page.Setup, Route.SetupDownload) => SystemSection(_downloadSettings ??= new PageSetupSystem(), Route.SetupDownload),
