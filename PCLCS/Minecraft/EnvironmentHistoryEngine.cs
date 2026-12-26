@@ -226,18 +226,37 @@ public sealed partial class EnvironmentHistoryEngine<TInstance> where TInstance 
 
     private void EnsureCaptureObject(string storeRoot, string source, string hash, CancellationToken token, Action<double>? progress) {
         string blob = ObjectPath(storeRoot, hash);
-        if (File.Exists(blob)) {
-            if (!SameText(FileTaskProgress.Digest(blob, token, FileTaskProgress.Slice(progress, 0.25, 0.75)), hash))
-                throw new IOException("已有还原点内容校验失败，请保留备份并检查磁盘。");
+        bool repair = File.Exists(blob);
+        if (repair && SameText(FileTaskProgress.Digest(blob, token, FileTaskProgress.Slice(progress, 0.25, 0.5)), hash)) {
+            progress?.Invoke(0.75);
             return;
         }
         Directory.CreateDirectory(Path.GetDirectoryName(blob)!);
         string temporary = blob + ".tmp-" + Guid.NewGuid().ToString("N");
         try {
-            FileTaskProgress.Copy(source, temporary, token, FileTaskProgress.Slice(progress, 0.25, 0.5));
-            if (!SameText(FileTaskProgress.Digest(temporary, token, FileTaskProgress.Slice(progress, 0.5, 0.75)), hash))
-                throw new IOException("创建还原点期间文件发生变化。");
-            File.Move(temporary, blob);
+            FileTaskProgress.Copy(source, temporary, token, FileTaskProgress.Slice(progress, repair ? 0.5 : 0.25, repair ? 0.625 : 0.5));
+            if (!SameText(FileTaskProgress.Digest(temporary, token, FileTaskProgress.Slice(progress, repair ? 0.625 : 0.5, 0.75)), hash))
+                throw new IOException("创建还原点期间文件发生变化：" + Path.GetFileName(source));
+            token.ThrowIfCancellationRequested();
+            if (!repair) {
+                File.Move(temporary, blob);
+                return;
+            }
+
+            // Only capture has a live source with this exact digest. Never guess a replacement during restore.
+            // Keep the old bytes outside the object sweeper, even when several manifests share the object.
+            string backup = Safe(storeRoot, $"quarantine/{Path.GetFileName(blob)}-{Guid.NewGuid():N}.bak");
+            Directory.CreateDirectory(Path.GetDirectoryName(backup)!);
+            host.EnsureNoLinks(backup);
+            host.EnsureNoLinks(blob);
+            host.EnsureNoLinks(temporary);
+            token.ThrowIfCancellationRequested();
+            File.Replace(temporary, blob, backup);
+            if (!SameText(FileTaskProgress.Digest(blob, token, null), hash))
+                throw new IOException("替换后的还原点文件仍未通过校验，原件已隔离：" + backup);
+            host.Info($"已从当前文件重建还原点内容：{Path.GetFileName(source)}，原件已隔离至 {backup}");
+        } catch (Exception error) when (repair && error is IOException or UnauthorizedAccessException) {
+            throw new IOException($"无法安全修复还原点文件 {Path.GetFileName(source)}，已停止创建还原点。请检查文件占用和磁盘状态。", error);
         } finally {
             if (File.Exists(temporary)) File.Delete(temporary);
         }

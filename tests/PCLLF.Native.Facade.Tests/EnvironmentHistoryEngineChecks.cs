@@ -107,11 +107,19 @@ internal static class EnvironmentHistoryEngineChecks
 
         Put(library, "library-old");
         Put(shared, new string('b', duplicate.Length));
-        Native.Check(Failure(() => Capture(version, version, label, dependencies),
-            "corrupted object in an automatic point") is IOException,
-            "Automatic capture reused an existing corrupted object.");
-        Native.Check(Points(version).Count == 1 && !Directory.EnumerateFiles(store, "*.tmp-*", SearchOption.AllDirectories).Any(),
-            "Rejected automatic capture left a point or temporary object behind.");
+        string repaired = Capture(version, version, label, dependencies);
+        string isolated = Directory.GetFiles(Path.Combine(store, "quarantine")).Single();
+        Native.Check(File.ReadAllText(shared) == duplicate && File.ReadAllText(isolated) == new string('b', duplicate.Length) &&
+            Blob(version, Points(version).Single(p => (string?)p["id"] == repaired), "g/mods/second.jar") == shared,
+            "Automatic capture did not repair the exact shared object and preserve the damaged bytes.");
+        Native.Check(Points(version).Count == 2 && !Directory.EnumerateFiles(store, "*.tmp-*", SearchOption.AllDirectories).Any(),
+            "Automatic repair left temporary objects or duplicate manifests.");
+        Put(Path.Combine(version, "mods/first.jar"), "updated");
+        Restore(version, version, mc, id);
+        Native.Check(File.ReadAllText(Path.Combine(version, "mods/first.jar")) == duplicate &&
+            File.ReadAllText(isolated) == new string('b', duplicate.Length),
+            "The original point could not restore after repair.");
+        Console.WriteLine("PASS automatic repair and restore from an earlier shared point.");
     }
 
     private static void FileLocksAndCancellation(string version, string mc, string first)

@@ -8,6 +8,8 @@ internal static class EnvironmentHistoryPipelineTests {
     private static readonly UTF8Encoding Utf8 = new(false);
 
     internal static IEnumerable<(string Name, Action Run)> Cases() {
+        yield return ("mod updates repair damaged restore objects without losing shared history or the damaged copy", RepairSharedObject);
+        yield return ("repair refuses unstable sources and preserves history on cancellation or a locked object", RepairFailure);
         yield return ("environment history pipeline shares real payloads and compares only healthy private-value-free changes", CaptureAndHealthyChanges);
         yield return ("environment history pipeline opt-in retention protects legacy manual points after permanent deletion", RetentionReferences);
         yield return ("environment history permanent deletion reclaims unique data and preserves shared payloads", PermanentDeletion);
@@ -17,6 +19,60 @@ internal static class EnvironmentHistoryPipelineTests {
         yield return ("environment history pipeline plans legacy and current coverage without simulating the retained VB transaction", CoveragePlans);
         yield return ("environment history pipeline canceled capture and unstable or canceled comparisons release owned temporary files", ScanAndCancellation);
         foreach (var check in FileTaskProgressTests.EnvironmentCases()) yield return check;
+    }
+
+    private static void RepairSharedObject() {
+        using Fixture fixture = new(); Context context = new(fixture);
+        context.Put("mods/adventure.jar", "good");
+        context.Put("mods/duplicate.jar", "good");
+        string original = context.Capture("manual");
+        string path = context.Blob(original, "g/mods/adventure.jar");
+        string manifest = context.Point(original).ToString();
+        File.WriteAllText(path, "oops", Utf8);
+        var progress = new List<double>();
+        string updated = context.Engine.CaptureInstanceWithProgress(context.Owner, "更新模组前", CancellationToken.None, progress.Add);
+        Equal(path, context.Blob(updated, "g/mods/duplicate.jar"));
+        Equal("good", File.ReadAllText(path));
+        Equal(manifest, context.Point(original).ToString());
+        Equal("good", File.ReadAllText(context.GamePath("mods/adventure.jar")));
+        Equal(true, progress.SequenceEqual(progress.OrderBy(f => f)) && progress.Last() == 1);
+        string damaged = Directory.GetFiles(Path.Combine(context.Store, "quarantine")).Single();
+        Equal("oops", File.ReadAllText(damaged));
+        context.Capture("更新模组前");
+        Equal(1, Directory.GetFiles(Path.Combine(context.Store, "quarantine")).Length);
+        context.Engine.DeletePoints(context.Owner.VersionPath, new[] { original, updated });
+        Equal("good", File.ReadAllText(path));
+        Equal("oops", File.ReadAllText(damaged));
+        AssertClean(context);
+    }
+
+    private static void RepairFailure() {
+        using Fixture fixture = new(); Context context = new(fixture);
+        context.Put("mods/adventure.jar", "before");
+        string original = context.Capture("manual");
+        string path = context.Blob(original, "g/mods/adventure.jar");
+        File.WriteAllText(path, "damaged", Utf8);
+        if (OperatingSystem.IsWindows()) {
+            using var held = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            Throws<IOException>(() => context.Capture("更新模组前"));
+        }
+        using var cancel = new CancellationTokenSource();
+        Throws<OperationCanceledException>(() => context.Engine.CaptureWithProgress(context.Owner.VersionPath, context.Owner.GameFolder,
+            "更新模组前", cancel.Token, _ => {
+                if (Directory.EnumerateFiles(Path.GetDirectoryName(path)!, "*.tmp-*").Any()) cancel.Cancel();
+            }));
+        var target = context.Host.Target;
+        context.Host.Target = (root, relative) => {
+            string result = target(root, relative);
+            if (SamePath(result, path)) context.Put("mods/adventure.jar", "during");
+            return result;
+        };
+        Throws<IOException>(() => context.Capture("更新模组前"));
+        context.Host.Target = target;
+        Equal("damaged", File.ReadAllText(path));
+        Equal("during", File.ReadAllText(context.GamePath("mods/adventure.jar")));
+        Equal(1, context.Points().Count);
+        AssertClean(context);
     }
 
     private static void PermanentDeletion() {
