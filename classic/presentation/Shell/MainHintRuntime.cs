@@ -1,4 +1,5 @@
 using System;
+using PCLCS;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Windows;
@@ -11,12 +12,6 @@ using PCLLF.Presentation.Controls;
 using PCLLF.Presentation.Foundation;
 
 namespace PCLLF.Presentation.Shell;
-
-public struct MainHintData<TKind> {
-    public string Text;
-    public TKind Type;
-    public bool Log;
-}
 
 public sealed class MainHintHost<TKind> {
     public Func<ConcurrentQueue<MainHintData<TKind>>> Queue = null!;
@@ -34,15 +29,11 @@ public sealed class MainHintRuntime<TKind> {
     public void Enqueue(string? text, TKind type, bool log = true) =>
         host.Queue().Enqueue(new MainHintData<TKind> { Text = text ?? "", Type = type, Log = log });
 
-    public void Tick() {
-        try {
-            while (host.Queue().TryDequeue(out MainHintData<TKind> current)) {
-                current.Text = StringExtensions.ReplaceLineEndings(current.Text, " ", mergeMultiple: true);
-                if (host.Panel().Children.Count < 20) Show(current);
-                if (current.Log) Logger.Info($"弹出提示：{current.Text}");
-            }
-        } catch (Exception ex) { Logger.Info(ex, "显示弹出提示失败"); }
-    }
+    public void Tick() => LauncherHints.Drain(host.Queue(), current => {
+        if (host.Panel() is not { } panel || panel.Children.Count >= 20) return false;
+        Show(current);
+        return true;
+    }, Environment.TickCount64);
 
     private void Show(MainHintData<TKind> current) {
         Border? duplicate = null;

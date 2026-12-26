@@ -1,4 +1,7 @@
+extern alias classic;
 using System.Collections;
+using System.Collections.Concurrent;
+using PCLCS;
 using System.Globalization;
 using System.Net.Security;
 using System.Windows.Threading;
@@ -9,6 +12,48 @@ namespace PCLLF.Native.Facade.Tests;
 internal static partial class LauncherLifecycleChecks
 {
     private static readonly HashSet<string> Seen = new(StringComparer.Ordinal);
+    private static void VerifyHintHandoff()
+    {
+        var queue = new ConcurrentQueue<MainHintData<int>>();
+        foreach (string text in new[] { "bad", "not-ready", "success" })
+            queue.Enqueue(new() { Text = text });
+        int failures = 0, delayed = 0;
+        var seen = new List<string>();
+        bool Deliver(MainHintData<int> item) {
+            if (item.Text == "bad") { failures++; throw new InvalidOperationException("synthetic"); }
+            if (item.Text == "not-ready" && delayed++ == 0) return false;
+            seen.Add(item.Text);
+            return true;
+        }
+        LauncherHints.Drain(queue, Deliver, 0);
+        LauncherHints.Drain(queue, Deliver, 1);
+        Native.Check(failures == 1 && delayed == 1 && seen.SequenceEqual(["success"]), "A failed hint blocked or spun ahead of its successor.");
+        foreach (long now in new long[] { 250, 750, 1750, 3750, 10000 }) LauncherHints.Drain(queue, Deliver, now);
+        Native.Check(failures == 5 && queue.IsEmpty && seen.SequenceEqual(["success", "not-ready"]), "Hint retries were unbounded or duplicated a delivery.");
+        var shared = LauncherHints.Pending;
+        var prior = shared.ToArray();
+        int modern = 0, classicCount = 0;
+        Action modernWake = () => modern++, classicWake = () => classicCount++;
+        try {
+            shared.Clear();
+            LauncherHints.Activate(modernWake);
+            ModMain.Hint("before", ModMain.HintType.Green, false);
+            LauncherHints.Deactivate(modernWake);
+            LauncherHints.Activate(classicWake);
+            ModMain.Hint("late", ModMain.HintType.Red, false);
+            classic::PCL.ModMain.Hint("current", classic::PCL.ModMain.HintType.Blue, false);
+            LauncherHints.Deactivate(modernWake);
+            Native.Check(modern == 1 && classicCount == 3 && LauncherHints.IsActive(classicWake) &&
+                shared.Select(x => x.Text).SequenceEqual(["before", "late", "current"]) &&
+                shared.Select(x => x.Type).SequenceEqual([1, 2, 0]), "Switch lost a queued or late hint, changed its tone, or woke the retired timer.");
+        } finally {
+            LauncherHints.Deactivate(classicWake);
+            LauncherHints.Deactivate(modernWake);
+            shared.Clear();
+            foreach (var item in prior) shared.Enqueue(item);
+        }
+        Console.WriteLine("PASS bounded retries, temporary rejection, exception isolation and cross-shell hint routing.");
+    }
     private static int assertions;
     private static void Check(string id, bool condition, string? detail = null)
     {
@@ -22,6 +67,7 @@ internal static partial class LauncherLifecycleChecks
     internal static void Run(FixtureEnvironment environment)
     {
         VerifyLifecycleChild();
+        VerifyHintHandoff();
         Seen.Clear(); assertions = 0;
         string root = Path.Combine(environment.Data, "launcher-lifecycle-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(root);
         try
