@@ -11,6 +11,7 @@ internal static class Program
         ["application-services"] = ApplicationServiceChecks.Run,
         ["glass-context-navigation"] = GlassContextNavigationChecks.Run,
         ["ipv6-download-foundation"] = Ipv6NetworkChecks.DownloadFoundation,
+        ["advanced-features"] = AdvancedFeatureChecks.TemplatesAndModels,
         ["glass-shell"] = GlassShellChecks.Run,
         ["glass-startup-rail"] = GlassShellChecks.StartupRail,
         ["glass-rail-layout"] = GlassShellChecks.RailLayout,
