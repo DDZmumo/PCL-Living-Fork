@@ -37,7 +37,8 @@ namespace PCL
         {
         }
 
-        private static ConcurrentQueue<MainHintData<HintType>> HintWaiting = new ConcurrentQueue<MainHintData<HintType>>();
+        private static readonly ConcurrentQueue<PCLCS.MainHintData<int>> HintWaiting = PCLCS.LauncherHints.Pending;
+        private static readonly Action HintWake = WakeMainTimer;
         public static ConcurrentQueue<MyMsgBoxConverter> WaitingMyMsgBox = new ConcurrentQueue<MyMsgBoxConverter>();
         public static bool IsAprilGiveup = false;
         public static object DragControl = null;
@@ -101,15 +102,15 @@ namespace PCL
         public static PageFavorites FrmFavorites;
         public static PageDownloadLeft FrmFavoritesLeft;
 
-        private readonly static MainHintRuntime<HintType> NativeHints = new MainHintRuntime<HintType>(new MainHintHost<HintType>()
+        private readonly static MainHintRuntime<int> NativeHints = new MainHintRuntime<int>(new MainHintHost<int>()
         {
-            Queue = new Func<ConcurrentQueue<MainHintData<HintType>>>(() => HintWaiting),
-            Panel = new Func<Panel>(() => FrmMain.PanHint),
+            Queue = new Func<ConcurrentQueue<PCLCS.MainHintData<int>>>(() => HintWaiting),
+            Panel = new Func<Panel>(() => FrmMain?.PanHint),
             NewUuid = ModBase.GetUuid,
             Animations = ReadAnimations,
             IsAnimationRunning = ModAnimation.AniIsRun,
-            Blue = HintType.Blue,
-            Green = HintType.Green
+            Blue = (int)HintType.Blue,
+            Green = (int)HintType.Green
         });
 
         // Same LF single queue/model and actual constructors, now ordinary C# initializers.
@@ -150,7 +151,7 @@ namespace PCL
             MessageTick = MyMsgBoxTick,
             DragTick = new Action(() => FrmMain.DragTick()),
             HasActiveDrag = () => System.Threading.Volatile.Read(ref DragControl) != null,
-            HasBackgroundWork = () => !HintWaiting.IsEmpty || !WaitingMyMsgBox.IsEmpty || ModLoader.LoaderTaskbar.Count > 0,
+            HasBackgroundWork = () => PCLCS.LauncherHints.Ready || !WaitingMyMsgBox.IsEmpty || ModLoader.LoaderTaskbar.Count > 0,
             TaskbarRefresh = ModLoader.LoaderTaskbarProgressRefresh,
             Ui = new Action<Action>(Work => ModBase.RunInUi(Work)),
             UiWait = new Action<Action>(Work => ModBase.RunInUiWait(Work)),
@@ -252,12 +253,12 @@ namespace PCL
         }
         public static void Hint(string Text, HintType Type = HintType.Blue, bool Log = true)
         {
-            NativeHints.Enqueue(Text, Type, Log);
-            WakeMainTimer();
+            NativeHints.Enqueue(Text, (int)Type, Log);
+            PCLCS.LauncherHints.Signal();
         }
         private static void HintTick()
         {
-            NativeHints.Tick();
+            if (PCLCS.LauncherHints.IsActive(HintWake)) NativeHints.Tick();
         }
         private static void HideAllHint()
         {
@@ -307,8 +308,12 @@ namespace PCL
         public static void TimerMainStart()
         {
             NativeTimers.Start();
+            PCLCS.LauncherHints.Activate(HintWake);
         }
-        internal static void StopShellTimer() => NativeTimers.Stop();
+        internal static void StopShellTimer() {
+            PCLCS.LauncherHints.Deactivate(HintWake);
+            NativeTimers.Stop();
+        }
         public static void ShowWindowToTop(IntPtr Handle)
         {
             MainWindowInterop.ShowToTop(Handle);
