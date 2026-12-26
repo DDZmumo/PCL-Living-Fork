@@ -4,6 +4,8 @@ using PCLCS;
 
 internal static class BackupStorageLocationTests {
     internal static IEnumerable<(string Name, Action Run)> Cases() {
+        yield return ("backup storage redirected profile offers guarded empty-folder recovery", RedirectedProfile);
+        yield return ("backup storage linked saved root and category stay protected", LinkedBackupDirectory);
         yield return ("backup storage default preserves legacy stores without creating config", Legacy);
         yield return ("backup storage moves both stores verifies bytes and keeps other personal data", RoundTrip);
         yield return ("backup storage refuses occupied nested relative and unavailable locations", Guards);
@@ -15,6 +17,75 @@ internal static class BackupStorageLocationTests {
         yield return ("backup storage imports legacy JSON once and gives dedicated preferences priority", DedicatedPreference);
         yield return ("backup storage preference write failure preserves source and rolls back copies", PreferenceFailure);
         yield return ("backup storage uncertain preference commits keep both complete data copies", UncertainPreference);
+    }
+    private static void Link(string path, string target) {
+        if (!OperatingSystem.IsWindows()) { Directory.CreateSymbolicLink(path, target); return; }
+        var start = new System.Diagnostics.ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe")) {
+            UseShellExecute = false, CreateNoWindow = true,
+            ArgumentList = { "-NoProfile", "-NonInteractive", "-Command",
+                "New-Item -ItemType Junction -Path $env:LF_LINK -Target $env:LF_TARGET -ErrorAction Stop | Out-Null" }
+        };
+        start.Environment["LF_LINK"] = path;
+        start.Environment["LF_TARGET"] = target;
+        using var process = System.Diagnostics.Process.Start(start)!;
+        if (!process.WaitForExit(15000) || process.ExitCode != 0) throw new Exception("Could not create test junction.");
+    }
+    private static BackupStorageLinkException Blocked(BackupStorageLocation location, string path) {
+        try { location.CheckedRoot(); throw new Exception("Linked source accepted."); }
+        catch (BackupStorageLinkException error) {
+            Equal(path, error.BlockedPath);
+            Equal(true, error.Message.Contains(path, StringComparison.Ordinal));
+            return error;
+        }
+    }
+    private static void RedirectedProfile() {
+        using Fixture f = new(); f.Seed();
+        f.Directory("original");
+        Directory.Move(f.Profile, Path.Combine(f.Root, "original", "GameData"));
+        string link = Path.Combine(f.Root, "redirected");
+        Link(link, f.Directory("original"));
+        try {
+            string profile = Path.Combine(link, "GameData");
+            var preference = new Preference();
+            Throws(() => new BackupStorageLocation(profile, preference));
+            var settings = BackupStorageLocation.OpenForSettings(profile, preference);
+            var error = Blocked(settings, link);
+            Equal(f.Target, settings.ValidateRecovery(f.Target, error));
+            Equal(0, preference.Writes);
+            Throws(() => settings.UseEmptyFolder(Path.Combine(link, "target"), error, CancellationToken.None));
+            try { settings.UseEmptyFolder(f.Target, error, new CancellationToken(true)); throw new Exception("Cancellation ignored."); }
+            catch (OperationCanceledException) { }
+            f.Put("target/keep", "foreign");
+            Throws(() => settings.UseEmptyFolder(f.Target, error, CancellationToken.None));
+            Equal(0, preference.Writes);
+            preference.Value = f.Directory("concurrent");
+            Throws(() => settings.UseEmptyFolder(f.Directory("empty"), error, CancellationToken.None));
+            Equal(0, preference.Writes);
+            preference.Value = null;
+            string next = f.Directory("new");
+            settings.UseEmptyFolder(next, error, CancellationToken.None);
+            Equal(next, new BackupStorageLocation(profile, preference).Root);
+            Equal(0, Directory.GetFileSystemEntries(next).Length);
+            Equal("world", File.ReadAllText(Path.Combine(f.Root, "original/GameData/world-backups/game/points/one/world.zip")));
+            Equal("object", File.ReadAllText(Path.Combine(f.Root, "original/GameData/environment-history/version/objects/hash")));
+        } finally { Directory.Delete(link); }
+    }
+    private static void LinkedBackupDirectory() {
+        using Fixture f = new();
+        string link = Path.Combine(f.Profile, "world-backups");
+        string other = f.Directory("other");
+        Link(link, other);
+        var preference = new Preference { Value = f.Profile };
+        var settings = new BackupStorageLocation(f.Profile, preference);
+        var error = Blocked(settings, link);
+        Throws(() => settings.MoveTo(f.Target, CancellationToken.None));
+        var saved = new Preference { Value = link };
+        var blocked = BackupStorageLocation.OpenForSettings(f.Profile, saved);
+        blocked.UseEmptyFolder(f.Target, Blocked(blocked, link), CancellationToken.None);
+        Equal(f.Target, saved.Value);
+        Directory.Delete(link);
+        Throws(() => settings.UseEmptyFolder(f.Target, error, CancellationToken.None));
+        Equal(0, preference.Writes);
     }
     private static void DestinationPreflight() {
         using Fixture f = new(); f.Seed(); var store = new BackupStorageLocation(f.Profile);

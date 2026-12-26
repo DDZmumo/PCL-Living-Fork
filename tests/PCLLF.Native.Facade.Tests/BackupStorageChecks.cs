@@ -13,6 +13,15 @@ using static PCLLF.Native.Facade.Tests.BackupResourceChecks;
 namespace PCLLF.Native.Facade.Tests;
 
 internal static class BackupStorageChecks {
+    private sealed class TestPreference : IBackupStoragePreference {
+        internal string? Value;
+        public string? Read() => Value;
+        public void Write(string root, string? expected) {
+            if (expected != Value) throw new IOException("Stale preference.");
+            Value = root;
+        }
+    }
+
     internal static void Run(Scope scope) {
         var profileProperty=Native.Property(Native.Type("PCL.LocalGameData"),"TestRoot");
         var worldProperty=Native.Property(Native.Type("PCL.WorldBackups"),"TestRoot");
@@ -85,6 +94,49 @@ internal static class BackupStorageChecks {
                 page.Measure(new Size(850,650));page.Arrange(new Rect(0,0,850,650));page.UpdateLayout();
                 RenderTargetBitmap bitmap=new(850,650,96,96,PixelFormats.Pbgra32);bitmap.Render(page);PngBitmapEncoder encoder=new();encoder.Frames.Add(BitmapFrame.Create(bitmap));
                 using FileStream file=File.Create(Path.Combine(preview,"backup-storage-settings.png"));encoder.Save(file);
+            }
+            string link = Path.Combine(root, "redirected"), empty = Path.Combine(root, "new-location");
+            Directory.CreateDirectory(empty);
+            var start = new System.Diagnostics.ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe")) {
+                UseShellExecute = false, CreateNoWindow = true,
+                ArgumentList = { "-NoProfile", "-NonInteractive", "-Command",
+                    "New-Item -ItemType Junction -Path $env:LF_LINK -Target $env:LF_TARGET -ErrorAction Stop | Out-Null" }
+            };
+            start.Environment["LF_LINK"] = link;
+            start.Environment["LF_TARGET"] = profile;
+            using var child = System.Diagnostics.Process.Start(start)!;
+            Native.Check(child.WaitForExit(15000) && child.ExitCode == 0, "Could not set up the redirected profile.");
+            var factory = Native.Field(Native.Type("PCL.BackupStorage"), "PreferenceFactory");
+            object? originalFactory = factory.GetValue(null);
+            var pref = new TestPreference();
+            try {
+                factory.SetValue(null, new Func<IBackupStoragePreference>(() => pref));
+                profileProperty.SetValue(null, link);
+                Native.Call(typeof(PageSetupSystem), "RefreshBackupStorage", page);
+                var open = Part<Button>(page, "BtnBackupStorageOpen");
+                Native.Check(label.Text == link && !open.IsEnabled && button.IsEnabled, "Blocked path or recovery controls are incorrect.");
+                bool accepted = false;
+                int prompts = 0;
+                validationError = null;
+                Native.Set(page, "SelectBackupFolder", new Func<string>(() => empty));
+                Native.Set(page, "ConfirmBackupRecovery", new Func<string, string, bool>((message, path) => {
+                    Native.Check(message.Contains(link) && path == empty, "Recovery confirmation did not identify both paths.");
+                    prompts++;
+                    return accepted;
+                }));
+                Click();
+                Native.Check(prompts == 1 && pref.Value is null, "Canceling recovery changed the location.");
+                accepted = true;
+                Click();
+                VisualAssetChecks.Pump(() => label.Text == empty || validationError is not null, "Recovery did not complete.", 15000);
+                Native.Check(pref.Value == empty && open.IsEnabled && validationError is null && prompts == 2,
+                    "Failed to switch to the empty folder: " + validationError);
+                Native.Static("PCL.WorldBackups", "RecoverBeforeLaunch", game, None);
+                Native.Check(!Directory.EnumerateFileSystemEntries(empty).Any(), "Recovery copied old files.");
+            } finally {
+                factory.SetValue(null, originalFactory);
+                profileProperty.SetValue(null, profile);
+                Directory.Delete(link);
             }
         } finally {loaderHost.RefreshExtraDownload=oldRefresh;profileProperty.SetValue(null,oldProfile);worldProperty.SetValue(null,oldWorld);historyProperty.SetValue(null,oldHistory);}
         Console.WriteLine("PASS backup storage: real native settings button/picker cancellation, both actual engines relocate, persisted root, preserved personal settings and successful world/environment restoration from the chosen folder.");
