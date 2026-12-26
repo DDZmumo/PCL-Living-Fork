@@ -59,7 +59,7 @@ internal static class LegacySettingsTests {
         // Notes use a version dismissal. Project favorites own their global JSON store;
         // the obsolete per-file favorite key is deliberately absent from active settings.
         // Base entries and the workbench's own copies of the personalisation settings.
-        Equal(268 + ShellScopedSettings.Keys.Count, fixture.Entries.Count);
+        Equal(269 + ShellScopedSettings.Keys.Count, fixture.Entries.Count);
         Equal(false, fixture.Entries["UiMusicRepeatOne"].DefaultValue);
         Equal(false, fixture.Entries["UiSkipWindowAnimations"].DefaultValue);
         Equal(false, ShellScopedSettings.IsScoped("UiSkipWindowAnimations"));
@@ -106,6 +106,7 @@ internal static class LegacySettingsTests {
         Equal(4, fixture.Entries["UiIpv6DownloadShards"].DefaultValue);
         Equal(true, fixture.Entries["UiIpv6DownloadAllowIpv4Fallback"].DefaultValue);
         Equal(false, fixture.Entries["UiIpv6ConnectionEnabled"].DefaultValue);
+        Equal(true, fixture.Entries["ToolLocalResourceReuse"].DefaultValue);
         Equal(true, fixture.Entries["UiMusicVisualizerEnabled"].DefaultValue);
         Equal(typeof(bool), fixture.Entries["UiMusicVisualizerEnabled"].Type);
         Equal(LegacySettingSource.Normal, fixture.Entries["UiMusicVisualizerEnabled"].Source);

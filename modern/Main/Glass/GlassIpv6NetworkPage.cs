@@ -41,10 +41,9 @@ internal sealed class GlassIpv6NetworkPage : GlassWorkspacePage
     {
         _sections.Children.Clear(); _downloadStatus = null; _connectionStatus = null;
         _sections.Children.Add(GlassDialogControls.Notice(
-            "Beta 实验功能：IPv6 分片下载已实现独立网络层与多源绑定策略；IPv6 联机已实现直接 TCP 连接与状态机。开发环境无法提供真实的公网多 IPv6/对端环境，因此尚未完成真实公网下载、真实联机或运营商穿透验证，不能把本地构建通过视为联机成功。",
+            "Beta 实验功能：IPv6 联机已实现公网 IPv6 直连 TCP、状态机与超时/重连。开发环境无法提供真实的公网 IPv6 对端，因此尚未完成真实联机或运营商穿透验证；TCP 握手不等于 Minecraft 联机成功。多 IP 多路径下载配置位于“设置 → 下载与资源”。",
             DialogTone.Warning));
         BuildConnection();
-        BuildDownloadStatus();
         BuildSources();
     }
 
@@ -95,7 +94,7 @@ internal sealed class GlassIpv6NetworkPage : GlassWorkspacePage
 
     private void BuildDownloadStatus()
     {
-        var group = GlassSettingRows.Group(_sections, LauncherText.Get("IPv6 分片下载 · Beta"));
+        var group = GlassSettingRows.Group(_sections, LauncherText.Get("多 IP 多路径 · 源地址 · Beta"));
         GlassSettingRows.Row(group, "配置入口", "启用开关、分片数量、每连接超时、强制 IPv6 与是否允许回退 IPv4 位于“设置 → 个性化 → IPv6 分片下载 · Beta”。", null);
         _downloadStatus = new StackPanel();
         var statusRow = GlassSettingRows.Row(group, LauncherText.Get("当前下载状态"), LauncherText.Get("这里显示独立分片网络层的实时状态、不同公网源计数、各分片进度与仅针对失败分片的重试次数。"), null, wide: true);

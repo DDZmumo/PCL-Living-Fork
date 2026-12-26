@@ -61,20 +61,6 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
         GlassSettingRows.Row(basic, LauncherText.Get("投影与地图预览强制使用 CPU"), LauncherText.Get("重新打开预览后生效。遇到显卡兼容问题时可开启，可能降低 3D 预览帧率。"),
             Toggle("UiPreviewForceCpu"));
 
-        var ipv6Download = GlassSettingRows.Group(_sections, LauncherText.Get("IPv6 分片下载 · Beta"));
-        GlassSettingRows.Row(ipv6Download, LauncherText.Get("优先使用公网 IPv6 分片"),
-            LauncherText.Get("默认开启。只有每个分片绑定到不同的本机公网源地址，才会计为真正的多公网 IP 下载；仅多线程但源地址相同会明确显示为降级。"), Toggle(Ipv6SettingKeys.DownloadEnabled));
-        GlassSettingRows.Row(ipv6Download, LauncherText.Get("分片数量"),
-            LauncherText.Get("每个分片只重试失败的字节区间，不会重新下载整个文件。可用公网源地址少于分片数时，同一地址可能承担多个分片。"),
-            Choice(Ipv6SettingKeys.DownloadShards, (2, "2 个"), (4, "4 个"), (8, "8 个"), (16, "16 个")));
-        GlassSettingRows.Row(ipv6Download, LauncherText.Get("每连接超时"),
-            LauncherText.Get("单个分片连接或读取超时后仅重试该分片。"),
-            Choice(Ipv6SettingKeys.DownloadTimeout, (10, "10 秒"), (20, "20 秒"), (30, "30 秒"), (60, "60 秒"), (120, "120 秒")));
-        GlassSettingRows.Row(ipv6Download, LauncherText.Get("强制使用 IPv6"),
-            LauncherText.Get("开启且允许回退 IPv4 关闭时，没有可用公网 IPv6 会直接提示并停止，不会偷偷改用 IPv4。"), Toggle(Ipv6SettingKeys.DownloadForceIpv6));
-        GlassSettingRows.Row(ipv6Download, LauncherText.Get("允许回退 IPv4"),
-            LauncherText.Get("IPv6 不可用时尝试本机公网 IPv4。多数家庭网络没有可绑定的公网 IPv4，因此失败时会明确提示。手动源地址在“更多 → IPv6 网络 · Beta”中配置。"), Toggle(Ipv6SettingKeys.DownloadAllowIpv4Fallback));
-
         var wallpaper = GlassSettingRows.Group(_sections, LauncherText.Get("背景图片"));
         _readers.Add(() => PCLCS.PackPolicyPanel.ApplySetting(wallpaper, "UiGlassWallpaperPath"));
         var wallpaperRow = new GlassWallpaperSettingRow(chooseWallpaper, clearWallpaper, readWallpaper) { Margin = new Thickness(0, 12, 0, 12) };

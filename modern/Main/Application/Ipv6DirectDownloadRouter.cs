@@ -17,7 +17,7 @@ internal static class Ipv6DirectDownloadRouter
     {
         Ipv6DownloadOptions options;
         try { options = Ipv6SettingKeys.ReadDownloadOptions(); }
-        catch (Exception error) { Logger.Warn(error, "读取 IPv6 分片下载配置失败，使用普通下载"); return false; }
+        catch (Exception error) { Logger.Warn(error, "读取多 IP 多路径下载配置失败，使用普通下载"); return false; }
         if (!options.Enabled) return false;
         if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? source) || source.Scheme is not ("http" or "https")) return false;
         bool strict = options.ForceIpv6 || !options.AllowIpv4Fallback;
@@ -25,9 +25,9 @@ internal static class Ipv6DirectDownloadRouter
         try { result = Ipv6SegmentedDownloadService.DownloadAsync(source, destination, options).GetAwaiter().GetResult(); }
         catch (Exception error)
         {
-            Logger.Warn(error, "IPv6 分片下载发生未处理异常");
-            if (strict) throw new IOException("IPv6 分片下载失败：" + error.Message, error);
-            Notify("IPv6 分片下载初始化异常，已改用原有下载路径。", true); return false;
+            Logger.Warn(error, "多 IP 多路径下载发生未处理异常");
+            if (strict) throw new IOException("多 IP 多路径下载失败：" + error.Message, error);
+            Notify("多 IP 多路径下载初始化异常，已改用原有下载路径。", true); return false;
         }
         if (result.Succeeded)
         {
@@ -42,12 +42,12 @@ internal static class Ipv6DirectDownloadRouter
         {
             Notify(result.Message + " 已改用原有下载路径。", true); return false;
         }
-        throw new IOException("IPv6 分片下载失败：" + result.Message);
+        throw new IOException("多 IP 多路径下载失败：" + result.Message);
     }
 
     private static void Notify(string message, bool warning)
     {
-        Logger.Warn("IPv6 分片下载：" + message);
+        Logger.Warn("多 IP 多路径下载：" + message);
         ModBase.RunInUi(() => ModMain.Hint(message, warning ? ModMain.HintType.Blue : ModMain.HintType.Green));
     }
 }

@@ -22,7 +22,7 @@ internal enum SegmentedShardState { Pending, Connecting, Downloading, Retrying, 
 internal enum SegmentedDownloadPhase { Idle, Discovering, Probing, Downloading, Verifying, Completed, Failed, Canceled }
 
 internal sealed record SegmentedShardStatus(int Index, long Start, long End, long BytesReceived, int Attempts, string SourceAddress,
-    SegmentedShardState State, string? LastError = null, bool SourceBound = false)
+    SegmentedShardState State, string? LastError = null, bool SourceBound = false, double BytesPerSecond = 0)
 {
     internal long Length => End - Start + 1;
     internal int RetryCount => Math.Max(0, Attempts - 1);
@@ -30,7 +30,7 @@ internal sealed record SegmentedShardStatus(int Index, long Start, long End, lon
 
 internal sealed record SegmentedDownloadStatus(SegmentedDownloadPhase Phase, string Message, Uri? Source = null, string? Destination = null,
     long TotalBytes = 0, long BytesDownloaded = 0, IReadOnlyList<SegmentedShardStatus>? Shards = null, bool DegradedSingleSource = false,
-    bool UsesMultiplePublicSources = false, string? Integrity = null, DateTime? UpdatedUtc = null)
+    bool UsesMultiplePublicSources = false, string? Integrity = null, double BytesPerSecond = 0, DateTime? UpdatedUtc = null)
 {
     internal double Progress => TotalBytes > 0 ? Math.Clamp((double)BytesDownloaded / TotalBytes, 0, 1) : 0;
     internal int RetryCount => Shards?.Sum(shard => shard.RetryCount) ?? 0;
@@ -48,7 +48,7 @@ internal sealed record SegmentedDownloadResult(bool Succeeded, string Message, s
 /// </summary>
 internal static class Ipv6SegmentedDownloadService
 {
-    private static SegmentedDownloadStatus _current = new(SegmentedDownloadPhase.Idle, "尚无分片下载任务");
+    private static SegmentedDownloadStatus _current = new(SegmentedDownloadPhase.Idle, "尚无可观测的多路径下载任务");
     internal static SegmentedDownloadStatus Current => Volatile.Read(ref _current);
 
     internal static Task<SegmentedDownloadResult> DownloadAsync(Uri source, string destination, Ipv6DownloadOptions options,
@@ -65,6 +65,7 @@ internal static class Ipv6SegmentedDownloadService
         private Uri _source = null!, _finalSource = null!;
         private string _destination = null!;
         private long _total, _lastReport;
+        private long _downloadStarted;
         private EntityTagHeaderValue? _etag;
         private IReadOnlyList<SegmentedShardStatus> _shards = Array.Empty<SegmentedShardStatus>();
         private SegmentedDownloadPhase _phase = SegmentedDownloadPhase.Idle;
@@ -76,9 +77,9 @@ internal static class Ipv6SegmentedDownloadService
 
         internal async Task<SegmentedDownloadResult> DownloadAsync(Uri source, string destination, string? expectedHash, CancellationToken cancellation)
         {
-            if (!_options.Enabled) return Fail("IPv6 分片下载未启用，请使用普通下载。", null);
+            if (!_options.Enabled) return Fail("多 IP 多路径下载未启用，请使用普通下载。", null);
             if (!source.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) && !source.Scheme.Equals(Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase))
-                return Fail("分片下载只支持 HTTP 或 HTTPS 地址。", null);
+                return Fail("多 IP 多路径下载只支持 HTTP 或 HTTPS 地址。", null);
             _source = source; _destination = destination;
             string temporary = destination + ".ipv6part-" + Guid.NewGuid().ToString("N")[..8];
             try
@@ -96,12 +97,7 @@ internal static class Ipv6SegmentedDownloadService
                     return Fail(missing, null);
                 }
                 int count = Math.Clamp(_options.Shards, 2, 32);
-                int distinct = sources.Select(address => address.ToString()).Distinct(StringComparer.OrdinalIgnoreCase).Count();
-                _degraded = distinct < 2; _multi = distinct >= 2;
-                Update(SegmentedDownloadPhase.Probing, _degraded
-                    ? $"只发现 1 个可绑定公网源地址。将降级为同一公网 IP 的多线程分片，无法实现多个不同公网 IP。"
-                    : $"发现 {sources.Count(IsV6)} 个公网 IPv6、{sources.Count(address => !IsV6(address))} 个公网 IPv4 候选，正在探测服务器分片能力…");
-                if (_degraded) Logger.Warn("IPv6 分片下载：只有一个可绑定的公网源地址，当前仅为同 IP 多线程降级，不是多公网 IP 下载。");
+                Update(SegmentedDownloadPhase.Probing, $"发现 {sources.Count(IsV6)} 个公网 IPv6、{sources.Count(address => !IsV6(address))} 个公网 IPv4 候选，正在探测服务器分片能力…");
 
                 using (HttpClient probe = CreateClient(null, cancellation, sources[0].AddressFamily))
                 using (var probeRequest = new HttpRequestMessage(HttpMethod.Get, source)) {
@@ -113,6 +109,14 @@ internal static class Ipv6SegmentedDownloadService
                     _etag = response.Headers.ETag is { IsWeak: false } strong ? strong : null;
                 }
                 if (_total <= 0) return Fail("服务器报告的文件长度无效。", null);
+                Update(SegmentedDownloadPhase.Probing, "正在逐条绑定本地公网地址，探测真实下载目标的连通性、延迟与稳定性并排序…");
+                MultiPathDiagnosticReport diagnostic = await MultiPathNetworkDiagnostics.RunAsync(_finalSource, _options, samples: 2, cancellation).ConfigureAwait(false);
+                sources = diagnostic.Paths.Where(path => path.Reachable).Select(path => IPAddress.Parse(path.SourceAddress)).ToList();
+                if (sources.Count == 0) return Fail("服务器支持分片，但所有候选公网源都无法通过绑定地址访问该目标：" + diagnostic.Summary, null);
+                int distinct = sources.Select(address => address.ToString()).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+                _degraded = distinct < 2; _multi = distinct >= 2;
+                Logger.Info("多 IP 多路径下载：诊断排序=" + string.Join(" > ", diagnostic.Paths.Where(path => path.Reachable).Select(path => $"{path.SourceAddress}({path.AverageLatencyMs:0}ms/抖动{path.JitterMs:0}ms/评分{path.Score:0})")));
+                if (_degraded) Logger.Warn("多 IP 多路径下载：诊断后只有 1 条可达路径，当前只能同源多线程降级，不能宣称多 IP 加速。");
                 Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(destination))!);
                 await using (var init = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.Read, 1, FileOptions.Asynchronous))
                     init.SetLength(_total);
@@ -126,9 +130,12 @@ internal static class Ipv6SegmentedDownloadService
                     statuses[index] = new(index, start, end, 0, 0, assignments[index].ToString(), SegmentedShardState.Pending);
                 }
                 lock (_gate) _shards = statuses;
+                for (int index = 0; index < assignments.Length; index++)
+                    Logger.Info($"多 IP 多路径：分片 {index + 1}/{count} 计划路径 {assignments[index]} -> {_finalSource.Host}:{_finalSource.Port}；分片并非只是线程数，路径是否真正绑定成功以响应后的 SourceBound 与界面实时统计为准。");
                 Update(SegmentedDownloadPhase.Downloading, _multi
                     ? $"正在通过 {distinct} 个不同公网源地址下载 {count} 个分片。"
                     : $"降级模式：{count} 个分片共用 1 个公网源地址，仅为多线程，不是多公网 IP。");
+                _downloadStarted = Stopwatch.GetTimestamp();
                 using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
                 Task[] workers = Enumerable.Range(0, count).Select(index => Task.Run(async () =>
                 {
@@ -158,15 +165,17 @@ internal static class Ipv6SegmentedDownloadService
                 File.Move(temporary, destination, overwrite: true);
                 int actualDistinct = statuses.Where(shard => shard.SourceBound).Select(shard => shard.SourceAddress).Distinct(StringComparer.OrdinalIgnoreCase).Count();
                 bool actuallyMultiple = actualDistinct >= 2;
+                foreach (SegmentedShardStatus shard in statuses)
+                    Logger.Info($"多 IP 多路径实测路径：分片 {shard.Index + 1}，本地源 {shard.SourceAddress} -> {_finalSource.Host}:{_finalSource.Port}，{shard.Length} 字节，平均 {shard.BytesPerSecond / 1024d / 1024d:0.00} MiB/s，尝试 {shard.Attempts}");
                 SetPhase(SegmentedDownloadPhase.Completed, actuallyMultiple ? $"完成：实际使用 {actualDistinct} 个不同公网源地址。" : "完成：实际只使用 1 个公网源地址（同 IP 多线程降级，不是多公网 IP）。");
-                Logger.Info($"IPv6 分片下载完成：{count} 分片，实际不同源地址 {actualDistinct} 个，多公网源={actuallyMultiple}，{"SHA-256 " + digest}");
+                Logger.Info($"多 IP 多路径下载完成：{count} 分片，实际不同源地址 {actualDistinct} 个，多公网源={actuallyMultiple}，{"SHA-256 " + digest}");
                 return Finish(true, actuallyMultiple ? "下载完成，并已使用多个不同公网源地址。" : "下载完成，但实际仅使用单一公网源，属于同 IP 多线程降级。");
             }
             catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
             { SetPhase(SegmentedDownloadPhase.Canceled, "分片下载已取消。"); return Finish(false, "下载已取消。"); }
             catch (Exception error)
             {
-                Logger.Warn(error, "IPv6 分片下载失败"); SetPhase(SegmentedDownloadPhase.Failed, "下载失败：" + error.Message); return Finish(false, error.Message);
+                Logger.Warn(error, "多 IP 多路径下载失败"); SetPhase(SegmentedDownloadPhase.Failed, "下载失败：" + error.Message); return Finish(false, error.Message);
             }
             finally
             {
@@ -214,7 +223,7 @@ internal static class Ipv6SegmentedDownloadService
                 {
                     string reason = error is TaskCanceledException ? $"连接/读取超过 {_options.ConnectionTimeoutSeconds} 秒。" : error.Message;
                     current = current with { State = attempt == MaximumAttempts ? SegmentedShardState.Failed : SegmentedShardState.Retrying, LastError = reason }; Replace(index, current);
-                    Logger.Warn(error, $"IPv6 分片 #{index + 1} 第 {attempt} 次尝试失败，仅重试范围 {offset}-{current.End}：{reason}");
+                    Logger.Warn(error, $"多 IP 多路径分片 #{index + 1} 第 {attempt} 次尝试失败，仅重试范围 {offset}-{current.End}：{reason}");
                     if (attempt == MaximumAttempts) return false;
                     await Task.Delay(TimeSpan.FromMilliseconds(250 * attempt), cancellation).ConfigureAwait(false);
                 }
@@ -252,6 +261,11 @@ internal static class Ipv6SegmentedDownloadService
 
         private void Replace(int index, SegmentedShardStatus status)
         {
+            if (_downloadStarted != 0 && status.BytesReceived > 0)
+            {
+                double elapsed = Stopwatch.GetElapsedTime(_downloadStarted).TotalSeconds;
+                if (elapsed > .05) status = status with { BytesPerSecond = status.BytesReceived / elapsed };
+            }
             lock (_gate) { var copy = _shards.ToArray(); copy[index] = status; _shards = copy; }
             Report(force: status.State != SegmentedShardState.Downloading);
         }
@@ -266,7 +280,7 @@ internal static class Ipv6SegmentedDownloadService
             lock (_gate) { shards = _shards.ToArray(); phase = _phase; message = _message; }
             long bytes = shards.Sum(shard => shard.BytesReceived); IReadOnlyList<string> sources = shards.Where(shard => shard.SourceBound).Select(shard => shard.SourceAddress).Where(value => value.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             bool actualDegraded = _degraded || (sources.Count == 1 && shards.Any(shard => shard.SourceBound));
-            Ipv6SegmentedDownloadService.Publish(new(phase, message, _source, _destination, _total, bytes, shards, actualDegraded, sources.Count >= 2, _integrity));
+            Ipv6SegmentedDownloadService.Publish(new(phase, message, _source, _destination, _total, bytes, shards, actualDegraded, sources.Count >= 2, _integrity, shards.Sum(shard => shard.BytesPerSecond)));
         }
 
         private SegmentedDownloadResult Fail(string message, Exception? error)

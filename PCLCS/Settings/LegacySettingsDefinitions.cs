@@ -175,6 +175,8 @@ public static class LegacySettingsDefinitions {
         Add("ToolDownloadModDependenciesSkipConfirmation", false);
         Add("ToolDownloadResourcePageSize", 15);
         Add("ToolLocalModPageSize", 30);
+        // Reuse only after cryptographic equality checks; filename equality is never sufficient.
+        Add("ToolLocalResourceReuse", true);
         Add("ToolModLocalNameStyle", 0, LegacySettingSource.Registry);
         Add("ToolLauncherUpdateIgnoredTag", "", LegacySettingSource.Registry);
         Add("ToolLauncherUpdateAutoCheck", true);
