@@ -24,6 +24,8 @@ public sealed class GlassHeroCard : ContentControl
     public TextBlock? TitleContent { get; set; }
     /// <summary>Status under the title: text or any element (chips, a summary line).</summary>
     public object? Status { get; set; }
+    /// <summary>Optional inline control next to the title. It gets its own row in a narrow window.</summary>
+    internal FrameworkElement? InlineAction { get; set; }
     /// <summary>The main actions, right-aligned beside the title.</summary>
     public UIElement? Actions { get; set; }
     /// <summary>A row under the header across the full card (details, secondary actions).</summary>
@@ -98,10 +100,29 @@ public sealed class GlassHeroCard : ContentControl
         }
         Grid.SetColumn(labels, 1);
         header.Children.Add(labels);
+        if (InlineAction is { } extra)
+        {
+            header.ColumnDefinitions.Insert(2, new ColumnDefinition());
+            header.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            header.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            extra.VerticalAlignment = VerticalAlignment.Center;
+            header.Children.Add(extra);
+            void ArrangeInline(bool stacked)
+            {
+                header.ColumnDefinitions[1].MaxWidth = stacked ? double.PositiveInfinity : 200;
+                Grid.SetColumnSpan(labels, stacked ? 2 : 1);
+                Grid.SetRow(extra, stacked ? 1 : 0);
+                Grid.SetColumn(extra, stacked ? 0 : 2);
+                Grid.SetColumnSpan(extra, stacked ? 4 : 1);
+                extra.Margin = stacked ? new Thickness(0, 12, 0, 0) : new Thickness(0, 0, 12, 0);
+            }
+            ArrangeInline(false);
+            header.SizeChanged += (_, e) => { if (e.WidthChanged) ArrangeInline(e.NewSize.Width < 505); };
+        }
         if (Actions is FrameworkElement actions)
         {
             actions.VerticalAlignment = VerticalAlignment.Center;
-            Grid.SetColumn(actions, 2);
+            Grid.SetColumn(actions, header.ColumnDefinitions.Count - 1);
             header.Children.Add(actions);
         }
 

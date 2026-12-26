@@ -24,6 +24,10 @@ namespace PCL;
 /// </summary>
 internal static class GlassSkinHead
 {
+    internal static event Action<string, LegacySkinRequest, ImageSource>? AvatarChanged;
+    internal static void NotifyAvatar(string kind, LegacySkinRequest request, ImageSource image) =>
+        AvatarChanged?.Invoke(kind, request, image);
+
     // Face cell 16 px; the hat cell is 18 px (9/8), centred so it overhangs the face by 8 px on each side.
     private const int Cell = 16, HatCell = 18, Overhang = 8, Depth = 4, ShadowX = 1, ShadowY = 6;
     private const int Size = 8 * HatCell + Depth + 2; // 150

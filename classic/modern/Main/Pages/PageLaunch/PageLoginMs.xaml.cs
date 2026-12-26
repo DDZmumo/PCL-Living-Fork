@@ -55,9 +55,11 @@ namespace PCL
             return IsVaild(GetLoginData());
         }
 
-        private void BtnLogin_Click(object sender, EventArgs e)
+        private void BtnLogin_Click(object sender, EventArgs e) => StartLogin(null);
+
+        internal void StartLogin(Action succeeded)
         {
-            Native.LoginClick(GetLoginData);
+            if (BtnLogin.IsEnabled) Native.LoginClick(GetLoginData, succeeded);
         }
     }
 }

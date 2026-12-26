@@ -14,9 +14,66 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
 using System.Windows.Shapes;
+using Path = System.Windows.Shapes.Path;
 using PCLLF.Wpf.Motion;
 
 namespace PCLLF.Wpf.Glass;
+
+/// <summary>Shared player identity for the home header and the instance login preview.</summary>
+internal sealed class GlassAccountBadge : DockPanel
+{
+    private readonly Image _avatar = new() { Stretch = Stretch.UniformToFill, SnapsToDevicePixels = true, UseLayoutRounding = true };
+    private readonly Border _fallback = new() { CornerRadius = new CornerRadius(8) };
+    private readonly Path? _lock;
+    internal TextBlock Player { get; } = new() { FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
+    internal TextBlock Method { get; } = new() { FontSize = 12, Margin = new Thickness(0, 1, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
+
+    internal GlassAccountBadge(FrameworkElement? eyebrow = null, bool compact = false)
+    {
+        string secondary = compact ? "GlassPresentationSecondary" : "GlassSecondaryTextBrush";
+        RenderOptions.SetBitmapScalingMode(_avatar, BitmapScalingMode.NearestNeighbor);
+        var glyph = new TextBlock { Text = "?", FontSize = 18, FontWeight = FontWeights.SemiBold,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        glyph.SetResourceReference(TextBlock.ForegroundProperty, secondary);
+        _fallback.Child = glyph;
+        _fallback.SetResourceReference(Border.BackgroundProperty, compact ? "GlassPresentationSelected" : "GlassSelectedBrush");
+        double size = compact ? 34 : 38;
+        var head = new Grid { Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center, Children = { _fallback, _avatar } };
+        SetDock(head, Dock.Left);
+        Children.Add(head);
+        Player.FontSize = compact ? 15 : 18;
+        Player.SetResourceReference(TextBlock.ForegroundProperty, compact ? "GlassPresentationText" : "GlassTextBrush");
+        Method.SetResourceReference(TextBlock.ForegroundProperty, secondary);
+        if (!compact)
+        {
+            _lock = new Path {
+                Data = Geometry.Parse(global::PCL.PageInstanceLogin.LockGlyph),
+                StrokeThickness = 1.6, StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round, Stretch = Stretch.Uniform, Width = 14, Height = 16,
+                VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(9, 0, 0, 0), Visibility = Visibility.Collapsed
+            };
+            _lock.SetBinding(Shape.StrokeProperty, new System.Windows.Data.Binding(nameof(TextBlock.Foreground)) { Source = Player });
+            AutomationProperties.SetAutomationId(_lock, "Home.Login.Lock");
+            SetDock(_lock, Dock.Right);
+            Children.Add(_lock);
+        }
+        var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(compact ? 9 : 11, 0, 0, 0) };
+        if (eyebrow != null) words.Children.Add(eyebrow);
+        words.Children.Add(Player);
+        words.Children.Add(Method);
+        Children.Add(words);
+    }
+
+    internal void Show(string name, string method, ImageSource? avatar, bool locked = false)
+    {
+        Player.Text = name;
+        Method.Text = method;
+        Method.Visibility = method.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        _avatar.Source = avatar;
+        _fallback.Visibility = avatar is null ? Visibility.Visible : Visibility.Collapsed;
+        if (_lock != null) _lock.Visibility = locked ? Visibility.Visible : Visibility.Collapsed;
+    }
+}
 
 /// <summary>
 /// The player on the home page and on the rail: the home sidebar's title shows the account's head, name and sign-in
@@ -28,9 +85,8 @@ namespace PCLLF.Wpf.Glass;
 public partial class GlassLauncherView
 {
     private Button? _homeIdentity;
-    private Image? _homeAvatar;
-    private Border? _homeFallback;
-    private TextBlock? _homeName, _homeMethod, _homeCaption;
+    private GlassAccountBadge? _homeBadge;
+    private TextBlock? _homeCaption;
     private ImageSource? _homePicture;
     private Border? _homePictureFill;
     private RectangleGeometry? _homePictureClip;
@@ -56,7 +112,7 @@ public partial class GlassLauncherView
         ApplyAccountCardTone();
     }
 
-    private void ShowHomeIdentity(string name, string method, ImageSource? avatar, bool launching)
+    private void ShowHomeIdentity(string name, string method, ImageSource? avatar, bool launching, bool locked)
     {
         Button identity = HomeIdentity;
         bool wasLaunching = Equals(identity.Tag, LaunchTag), changed = launching != wasLaunching;
@@ -64,14 +120,11 @@ public partial class GlassLauncherView
         // Where it is on screen now (mid-glide included), before anything about it changes.
         Point? from = animate ? IdentityOrigin(identity) : null;
 
-        _homeName!.Text = name;
-        _homeMethod!.Text = method;
-        _homeMethod.Visibility = method.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        _homeAvatar!.Source = avatar;
-        _homeFallback!.Visibility = avatar is null ? Visibility.Visible : Visibility.Collapsed;
+        _homeBadge!.Show(name, method, avatar, locked);
         // During a launch the account cannot change: the title only states who plays, and takes no input.
-        identity.ToolTip = launching ? null : method.Length == 0 ? name : name + "\n" + method;
-        AutomationProperties.SetName(identity, (launching ? "本次游戏使用：" : "当前账户：") + name + (method.Length == 0 ? "" : "，" + method));
+        identity.ToolTip = launching ? null : AccountButton.ToolTip;
+        AutomationProperties.SetName(identity, LauncherText.Get(launching ? "本次游戏使用：" : "当前账户：") + name + (method.Length == 0 ? "" : "，" + method));
+        AutomationProperties.SetHelpText(identity, locked && !launching ? LauncherText.Get("登录方式已固定，可切换同一方式下的账号或角色。") : "");
         if (!changed) return;
 
         identity.Tag = launching ? LaunchTag : null;
@@ -122,20 +175,6 @@ public partial class GlassLauncherView
 
     private Button BuildHomeIdentity()
     {
-        _homeAvatar = new Image { Stretch = Stretch.UniformToFill, SnapsToDevicePixels = true, UseLayoutRounding = true };
-        RenderOptions.SetBitmapScalingMode(_homeAvatar, BitmapScalingMode.NearestNeighbor);
-        var glyph = new TextBlock { Text = "?", FontSize = 18, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        glyph.SetResourceReference(TextBlock.ForegroundProperty, "GlassSecondaryTextBrush");
-        _homeFallback = new Border { CornerRadius = new CornerRadius(8), Child = glyph };
-        _homeFallback.SetResourceReference(Border.BackgroundProperty, "GlassSelectedBrush");
-        var head = new Grid { Width = 38, Height = 38, VerticalAlignment = VerticalAlignment.Center,
-            Children = { _homeFallback, _homeAvatar } };
-        _homeName = new TextBlock { FontSize = 18, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
-        _homeName.SetResourceReference(TextBlock.ForegroundProperty, "GlassTextBrush");
-        if (TryFindResource("GlassDisplayFont") is FontFamily display) _homeName.FontFamily = display;
-        _homeMethod = new TextBlock { FontSize = 12, Margin = new Thickness(0, 1, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
-        _homeMethod.SetResourceReference(TextBlock.ForegroundProperty, "GlassSecondaryTextBrush");
-
         // 本次游戏使用, shown only while a game launches: a breathing accent dot and a caption above the name.
         _homeEyebrowDot = new Ellipse { Width = 6, Height = 6, Margin = new Thickness(1, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
         _homeEyebrowDot.SetResourceReference(Shape.FillProperty, "GlassAccentBrush");
@@ -144,9 +183,8 @@ public partial class GlassLauncherView
         caption.SetResourceReference(TextBlock.ForegroundProperty, "GlassSecondaryTextBrush");
         _homeEyebrow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 3), Visibility = Visibility.Collapsed,
             Children = { _homeEyebrowDot, caption } };
-        var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(11, 0, 0, 0), Children = { _homeEyebrow, _homeName, _homeMethod } };
-        var row = new DockPanel { Children = { head, words } };
-        DockPanel.SetDock(head, Dock.Left);
+        var row = _homeBadge = new GlassAccountBadge(_homeEyebrow);
+        if (TryFindResource("GlassDisplayFont") is FontFamily display) row.Player.FontFamily = display;
 
         var button = new Button { Template = IdentityTemplate(), Content = row, Cursor = Cursors.Hand, HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Top, Margin = RestingMargin, Focusable = true, Visibility = Visibility.Collapsed,
@@ -209,10 +247,10 @@ public partial class GlassLauncherView
         else layer.BeginAnimation(OpacityProperty, new DoubleAnimation(shown ? 1 : 0, duration) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
         // The words turn white over the picture and back to the theme's colours without it, at the picture's pace.
         Color soft = Color.FromArgb(0xD9, 255, 255, 255);
-        TintHomeWords(_homeName!, shown ? Colors.White : null, "GlassTextBrush", duration, animate);
-        TintHomeWords(_homeMethod!, shown ? soft : null, "GlassSecondaryTextBrush", duration, animate);
+        TintHomeWords(_homeBadge!.Player, shown ? Colors.White : null, "GlassTextBrush", duration, animate);
+        TintHomeWords(_homeBadge.Method, shown ? soft : null, "GlassSecondaryTextBrush", duration, animate);
         TintHomeWords(_homeCaption!, shown ? soft : null, "GlassSecondaryTextBrush", duration, animate);
-        _homeName!.Effect = shown
+        _homeBadge.Player.Effect = shown
             ? new DropShadowEffect { BlurRadius = 6, ShadowDepth = 0, Opacity = .5, Color = Colors.Black, RenderingBias = RenderingBias.Performance }
             : null;
     }

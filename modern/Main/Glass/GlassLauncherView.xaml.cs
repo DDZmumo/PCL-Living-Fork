@@ -257,6 +257,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
         AccountSideSurface.RenderTransform = new TransformGroup { Children = { _secondaryWidthScale, AccountSideTranslation } };
         AccountSideHost.RenderTransform = _accountContentUnstretch;
         MainColumn.RenderTransform = _mainColumnWidthOffset;
+        AccountMethodLock.Data = Geometry.Parse(global::PCL.PageInstanceLogin.LockGlyph);
         SidebarScroller.Style = (Style)global::PCL.GlassPageResources.GetSharedResources()["GlassPresentationScrollViewer"];
         SidebarScroller.SetResourceReference(Control.ForegroundProperty, "GlassSecondaryTextBrush");
         _surfaceMaskHost = MainSurface;
@@ -320,6 +321,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
             return;
         }
         bool identityChanged = !_stateApplied || state.AccountName != _state.AccountName || state.AccountMethod != _state.AccountMethod ||
+            state.AccountMethodLocked != _state.AccountMethodLocked ||
             state.AccountPictureKey != _state.AccountPictureKey || state.AccountUuid != _state.AccountUuid;
         bool avatarChanged = identityChanged || !ReferenceEquals(state.AccountAvatar, _state.AccountAvatar);
         bool launchChanged = !_stateApplied || state.IsLaunching != _state.IsLaunching;
@@ -369,7 +371,9 @@ public partial class GlassLauncherView : UserControl, IDisposable
                 BeginAccountCardShuffle();
                 ShowAccountLabel(accountName, method);
                 RefreshAccountCardPicture(accountName, state.AccountPictureKey, state.AccountUuid);
-                AccountButton.ToolTip = method.Length == 0 ? accountName : accountName + "\n" + method;
+                AccountMethodLock.Visibility = state.AccountMethodLocked ? Visibility.Visible : Visibility.Collapsed;
+                AccountButton.ToolTip = accountName + (method.Length == 0 ? "" : "\n" + method) +
+                    (state.AccountMethodLocked ? "\n" + LauncherText.Get("登录方式已固定，可切换同一方式下的账号或角色。") : "");
                 AutomationProperties.SetName(AccountButton, LauncherText.Get("当前账户：") + accountName + (method.Length == 0 ? "" : "，" + method));
             }
             if (avatarChanged)
@@ -377,7 +381,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
                 AccountAvatarImage.Source = state.AccountAvatar;
                 AccountFallbackGlyph.Visibility = state.AccountAvatar is null ? Visibility.Visible : Visibility.Collapsed;
             }
-            if (avatarChanged || launchChanged) ShowHomeIdentity(accountName, method, state.AccountAvatar, state.IsLaunching);
+            if (avatarChanged || launchChanged) ShowHomeIdentity(accountName, method, state.AccountAvatar, state.IsLaunching, state.AccountMethodLocked);
 
             InstanceImage.Source = state.InstanceIcon ?? GetFallbackInstanceIcon();
             InstanceImage.Visibility = Visibility.Visible;
@@ -3154,7 +3158,9 @@ public partial class GlassLauncherView : UserControl, IDisposable
 
     private void AccountButton_Click(object sender, RoutedEventArgs e)
     {
-        AccountRequested?.Invoke(this, EventArgs.Empty);
+        var request = new System.ComponentModel.CancelEventArgs();
+        AccountRequested?.Invoke(this, request);
+        if (request.Cancel) return;
         // With a full account workspace supplied by the shell, the avatar opens that page instead of the small popover.
         if (AccountSideHost.Content is not null && AccountSceneHost.Content is not null)
         {
@@ -3175,6 +3181,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
 
     /// <summary>True while the account workspace is shown over the secondary panel and main column.</summary>
     public bool IsAccountWorkspaceOpen => _workspaceOpen;
+    internal event Action AccountWorkspaceClosed;
 
     /// <summary>Supplies the account workspace: a side card (replaces the secondary panel) and a main scene.</summary>
     // ---------- Bottom-right dock (music) ----------
@@ -3344,7 +3351,9 @@ public partial class GlassLauncherView : UserControl, IDisposable
     {
         open &= AccountSideHost.Content is not null && AccountSceneHost.Content is not null;
         if (_workspaceOpen == open && !immediate) return;
+        bool closing = _workspaceOpen && !open;
         _workspaceOpen = open;
+        if (closing) AccountWorkspaceClosed?.Invoke();
         if (open) { SetAccountOpen(false); AccountSideSurface.Visibility = AccountSceneHost.Visibility = Visibility.Visible; }
         _workspaceMotion ??= new SpringMotion(this, 0, ApplyAccountWorkspace, SidebarFlipSpring) { MaxFrameSeconds = TransitionFrameCap };
         _workspaceMotion.Retarget(open ? 1 : 0, immediate || ShouldSnapMotion);

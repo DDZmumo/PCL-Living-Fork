@@ -39,6 +39,7 @@ internal static class LauncherSkinAvatars {
             heads[kind] = new Head(request, image, hasTexture ? path : null);
             if (kind == "Legacy") System.Threading.Interlocked.Increment(ref offlineRevision);
             if (fetched) GlassSkinHead.Remember(kind, request, image);
+            GlassSkinHead.NotifyAvatar(kind, request, image);
         } catch (Exception error) {
             Logger.Warn(error, "载入账号头像失败");
         }

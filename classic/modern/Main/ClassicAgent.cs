@@ -108,7 +108,7 @@ namespace PCL
         internal static IReadOnlyList<string> SavedMicrosoftNames() => ClassicAccountOps.SavedMicrosoftAccounts();
         internal static bool SelectPrimary(LoginType type)
         {
-            if (ModMain.FrmLaunchLeft is not { } source) return false;
+            if (ModMain.FrmLaunchLeft is not { } source || !InstanceLogin.AllowSwitch(type)) return false;
             ClassicAccountOps.UseMethod(source, type == LoginType.Ms ? AccountMethod.Microsoft : AccountMethod.Offline);
             return true;
         }

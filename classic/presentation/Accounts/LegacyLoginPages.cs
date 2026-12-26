@@ -144,13 +144,16 @@ public sealed class LegacyMicrosoftLoginPage<TLegacy, TMs, TServer> {
         return result;
     }
     public string IsVaild(TMs LoginData) => string.IsNullOrEmpty(host.MsRefreshToken(LoginData)) ? "请在登录账号后再启动游戏！" : "";
-    public void LoginClick(Func<TMs> GetLoginData) {
+    public void LoginClick(Func<TMs> GetLoginData, Action? succeeded = null) {
         view.EnableAccounts(false); view.EnableLogin(false); view.SetLoginText("0%");
         host.RunInNewThread(() => {
             try {
                 host.MsLogin.Start(GetLoginData(), true);
                 while (host.MsLogin.State() == LegacyLoginTaskState.Loading) { host.RunInUi(() => view.SetLoginText(Math.Round(host.MsLogin.Progress() * 100) + "%")); Thread.Sleep(50); }
-                if (host.MsLogin.State() == LegacyLoginTaskState.Finished) host.RunInUi(() => host.RefreshLaunchPage(false, true));
+                if (host.MsLogin.State() == LegacyLoginTaskState.Finished) host.RunInUi(() => {
+                    host.RefreshLaunchPage(false, true);
+                    succeeded?.Invoke();
+                });
                 else if (host.MsLogin.State() == LegacyLoginTaskState.Canceled) throw new OperationCanceledException();
                 else if (host.MsLogin.Error() is null) throw new Exception("未知错误！");
                 else throw new Exception(host.MsLogin.Error()!.Message, host.MsLogin.Error());

@@ -21,19 +21,38 @@ internal static class AccountUiChecks
     internal static T Part<T>(FrameworkElement owner, string name) where T : class =>
         owner.FindName(name) as T ?? throw new MissingMemberException(owner.GetType().FullName, name);
 
-    internal static void Run(FixtureEnvironment environment, bool glassPortal = true) => RunGlass(environment);
+    internal static void Run(FixtureEnvironment environment, bool pinned = false) => RunGlass(environment, pinned);
 
-    private static void RunGlass(FixtureEnvironment environment) {
+    private static void RunGlass(FixtureEnvironment environment, bool pinned) {
         Native.Cache("UiShellStyle", 1);
         using var scope = new AccountUiChecksScope(environment, createLegacyPage: false);
         using var view = new GlassLauncherView();
         Type type = Native.Type("PCL.GlassAccountWorkspace");
         using var workspace = (IDisposable)Activator.CreateInstance(type, Native.Flags, null, [view], null)!;
+        var accountPage = (GlassAccountWorkspace)workspace;
+        ModMinecraft.McInstance? owner = null;
         try {
+            if (pinned) {
+                string path = Path.Combine(environment.Data, "login-choice", "versions", "fixed-ms");
+                Directory.CreateDirectory(path);
+                owner = new ModMinecraft.McInstance(path);
+                Settings.Set(InstanceLogin.Setting, "microsoft", owner);
+                Native.State(typeof(ModMinecraft), "_McInstanceSelected").SetValue(null, owner);
+                Native.Check(InstanceLogin.Active.Method == ModLaunch.McLoginType.Ms, "The sample instance did not force Microsoft login.");
+            }
             Native.Call(type, "UseMethod", workspace, ModLaunch.McLoginType.Ms);
             Native.Call(type, "Open", workspace);
+            var methods = (Panel)Native.Get(workspace, "_types")!;
+            Native.Check(methods.Children.Count == (pinned ? 1 : 3), "The account page offered a disallowed method.");
             CheckNoLegacyLoginControls();
 
+            if (pinned) {
+                view.SetAccountWorkspace(accountPage.Side, accountPage.Scene);
+                view.AccountRequested += (_, _) => {
+                    if (!view.IsAccountWorkspaceOpen) Native.Check(accountPage.OpenFromLauncher(), "Could not show the account picker.");
+                };
+                BeginPicker();
+            }
             scope.BeginScenario(AccountUiChecksScope.Scenario.Success);
             Task login = SignIn("FixtureB");
             scope.AwaitRequest();
@@ -41,6 +60,7 @@ internal static class AccountUiChecks
                 "The native workspace did not send the saved account to the real provider loader.");
             scope.ReleaseRequest();
             scope.AwaitCompletion(ModBase.LoadState.Finished, () => login.IsCompleted);
+            login.GetAwaiter().GetResult();
             var saved = (ModLaunch.McLoginMs)Native.Static("PCL.LauncherAccountSession", "MicrosoftLaunchInput")!;
             Native.Check(scope.RequestCount == 6 && saved.UserName == "FixtureBUpdated" && saved.OAuthRefreshToken == "fixture-refresh-new" &&
                 saved.AccessToken == "fixture-minecraft-access" && saved.Uuid == AccountUiChecksScope.ProfileId &&
@@ -48,6 +68,28 @@ internal static class AccountUiChecks
                 "The native launch input did not read the completed provider session.");
             CheckNoLegacyLoginControls();
             scope.AssertPurchaseHintSaved();
+            if (pinned) {
+                Native.Check(!view.IsAccountWorkspaceOpen && InstanceLogin.Picking == null,
+                    $"The Microsoft login completed without returning to the page that requested it. Open={view.IsAccountWorkspaceOpen}, request={InstanceLogin.Picking?.Current}, active={InstanceLogin.Active.Method}, signedIn={LauncherAccountSession.MicrosoftSignedIn}.");
+                CheckCardEntrances(saved.UserName);
+                BeginPicker();
+                var priorSession = scope.Store.Snapshot();
+                scope.BeginScenario(AccountUiChecksScope.Scenario.Failure);
+                var failedSwitch = SignIn("FixtureA");
+                scope.AwaitRequest();
+                scope.ReleaseRequest();
+                scope.AwaitCompletion(ModBase.LoadState.Failed, () => failedSwitch.IsCompleted);
+                failedSwitch.GetAwaiter().GetResult();
+                Native.Check(view.IsAccountWorkspaceOpen && scope.Store.EqualsSnapshot(priorSession) &&
+                    LauncherAccountSession.MicrosoftSignedIn && Settings.Get<string>("CacheMsV2Name") == saved.UserName,
+                    "Trying a different account signed the player out before the replacement session was ready.");
+                view.SetAccountWorkspaceOpen(false, immediate: true);
+                Native.Check(LauncherAccountSession.Current == ModLaunch.McLoginType.Ms &&
+                    !scope.Store.Writes.Contains(PCLCS.LfRegistryStorage.LoginTypeName), "The pinned login changed the global sign-in method.");
+                Native.State(typeof(ModMinecraft), "_McInstanceSelected").SetValue(null, null);
+                // The original avatar / role tests deliberately switch freely between providers.
+                Native.Call(type, "UseMethod", workspace, ModLaunch.McLoginType.Ms);
+            }
             CheckAvatars(environment, saved.UserName, saved.Uuid);
 
             JObject history = JObject.Parse(Settings.Get<string>("LoginMsJson"));
@@ -57,6 +99,10 @@ internal static class AccountUiChecks
                 "Native sign-out retained the active session or removed saved accounts.");
 
             foreach (var scenario in new[] { AccountUiChecksScope.Scenario.Failure, AccountUiChecksScope.Scenario.Cancel }) {
+                if (pinned) {
+                    Native.State(typeof(ModMinecraft), "_McInstanceSelected").SetValue(null, owner);
+                    BeginPicker();
+                }
                 var before = scope.Store.Snapshot();
                 scope.BeginScenario(scenario);
                 login = SignIn("FixtureA");
@@ -65,14 +111,68 @@ internal static class AccountUiChecks
                 else scope.ReleaseRequest();
                 var terminal = scenario == AccountUiChecksScope.Scenario.Cancel ? ModBase.LoadState.Canceled : ModBase.LoadState.Failed;
                 scope.AwaitCompletion(terminal, () => login.IsCompleted);
+                login.GetAwaiter().GetResult();
                 Native.Check(scope.RequestCount == 1 && scope.Store.EqualsSnapshot(before),
                     "A failed or canceled native sign-in changed saved sessions.");
+                if (pinned) {
+                    Native.Check(view.IsAccountWorkspaceOpen && InstanceLogin.Picking is { Current: true },
+                        "Failed or canceled authentication falsely accepted the account.");
+                    view.SetAccountWorkspaceOpen(false, immediate: true);
+                    Native.Check(InstanceLogin.Picking == null, "Dismissed picker prevented a later selection.");
+                    Native.State(typeof(ModMinecraft), "_McInstanceSelected").SetValue(null, null);
+                }
                 CheckNoLegacyLoginControls();
             }
-            AccountRoleSwitchChecks.Run(scope);
+            AccountRoleSwitchChecks.Run(scope, owner);
             scope.AssertIdle();
             Console.WriteLine("PASS glass-account-ui: saved account, real provider loader, encrypted session, avatar identity, sign-out, error and cancellation without the old login controls.");
         } catch (Exception error) { scope.ReportPrimary(error); throw; }
+        finally { if (pinned) { InstanceLogin.Picking?.Cancel(); InstanceLogin.Selected(null); } }
+
+        void BeginPicker() {
+            var request = InstanceLogin.AccountChoice.Begin(InstanceLogin.Active);
+            Native.Check(request != null && accountPage.ShowInstanceSelection(request.Method), "Account selection did not start.");
+            view.SetAccountWorkspaceOpen(true, immediate: true);
+        }
+
+        void CheckCardEntrances(string name) {
+            var identity = (Button)view.HomeIdentityElement;
+            var rail = Part<Button>(view, "AccountButton");
+            var glyph = ((DockPanel)identity.Content).Children.OfType<FrameworkElement>().Single(
+                c => AutomationProperties.GetAutomationId(c) == "Home.Login.Lock");
+            void Show(bool locked) => view.SetState(new GlassLauncherViewState {
+                AccountName = name, AccountMethod = "正版登录", AccountMethodLocked = locked, IsHome = true
+            });
+            Show(false);
+            Native.Check(glyph.Visibility == Visibility.Collapsed, "The default account was marked as locked.");
+            Show(true);
+            Native.Check(glyph.Visibility == Visibility.Visible && rail.ToolTip?.ToString()?.Contains("固定") == true,
+                "Locking the same provider did not refresh the title and rail tooltip.");
+            int requests = scope.RequestCount;
+            var before = scope.Store.Snapshot();
+            foreach (var source in new[] { identity, rail }) {
+                source.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Native.Check(view.IsAccountWorkspaceOpen && InstanceLogin.Picking is { Method: ModLaunch.McLoginType.Ms } &&
+                    ((Panel)Native.Get(workspace, "_types")!).Children.Count == 1, "A home entry bypassed the fixed login method.");
+                var cards = (List<FrameworkElement>)Native.Get(workspace, "_cards")!;
+                var current = cards.Single(card => AutomationProperties.GetName(card) == name);
+                var button = FindUse(current);
+                Native.Check(button is { IsEnabled: true }, "An already signed-in account was not explicitly selectable.");
+                button!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Native.Check(!view.IsAccountWorkspaceOpen && InstanceLogin.Picking == null &&
+                    scope.Store.EqualsSnapshot(before) && scope.RequestCount == requests && LauncherAccountSession.MicrosoftSignedIn,
+                    "Reusing the signed-in account reauthenticated, rewrote the session or failed to return.");
+            }
+            Show(false);
+            Native.Check(glyph.Visibility == Visibility.Collapsed, "Removing a pin left the lock on the header.");
+        }
+
+        static Button? FindUse(DependencyObject root) {
+            if (root is Button button && AutomationProperties.GetAutomationId(button) == "Account.Use") return button;
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+                if (FindUse(VisualTreeHelper.GetChild(root, i)) is { } result) return result;
+            return null;
+        }
 
         Task SignIn(string name) => (Task)Native.Call(type, "SignInMicrosoft", workspace, name)!;
         static void CheckNoLegacyLoginControls() => Native.Check(typeof(ModMain).GetField("FrmLoginMs") is null,

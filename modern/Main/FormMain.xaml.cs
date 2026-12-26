@@ -180,7 +180,7 @@ namespace PCL
             InstanceExport = 5, InstanceSaves = 6, InstanceScreenshots = 7,
             InstanceResourcePacks = 8, InstanceShaderPacks = 9, InstanceSchematics = 10,
             InstanceKeybindings = 11, InstanceRestorePoints = 12, InstanceBackups = 13, InstanceClone = 14, InstancePackUpdate = 15,
-            InstancePersonal = 16, InstanceMmcPlatformOrigin = 17, InstanceMmcMove = 18, InstanceJava = 19
+            InstancePersonal = 16, InstanceMmcPlatformOrigin = 17, InstanceMmcMove = 18, InstanceJava = 19, InstanceLogin = 20
         }
         private string PageNameGet(PageStackData Stack) => Controller.PageNameGet(Stack);
         public void PageNameRefresh(PageStackData type) => glassShell?.RequestPageRefresh();

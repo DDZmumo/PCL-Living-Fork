@@ -109,6 +109,7 @@ internal sealed class GlassInstanceWorkspace
         else page = route switch {
             Route.InstanceOverall => ModMain.FrmInstanceOverall ??= new PageInstanceOverall(),
             Route.InstanceSetup => new GlassLaunchOptionsPage(_window, _owner ?? throw new InvalidOperationException("尚未选择实例")),
+            Route.InstanceLogin => new PageInstanceLogin(),
             Route.InstanceModify => ModMain.FrmDownloadModify ??= new PageDownloadModify(_owner),
             Route.InstanceMod => ModMain.FrmInstanceMod ??= new PageInstanceMod(),
             Route.InstanceModDisabled => ModMain.FrmInstanceModDisabled ??= new PageInstanceModDisabled(),
@@ -139,6 +140,7 @@ internal sealed class GlassInstanceWorkspace
             Item(LauncherText.Get("概览"), Route.InstanceOverall, "M2,7 L12,2 22,7 V17 L12,22 2,17 Z M2,7 L12,12 22,7 M12,12 V22"),
             Header(_context.ConfigSectionTitle),
             Item(LauncherText.Get("设置"), Route.InstanceSetup, ModBase.Logo.IconButtonSetup, reset: !pack && !mmc),
+            Item(LauncherText.Get("登录方式"), Route.InstanceLogin, PageInstanceLogin.Icon),
             Item("Java", Route.InstanceJava, GlassJavaGraphics.Icon)
         };
         if (!hideModify) items.Add(Item(_context.ModifyTitle, Route.InstanceModify, mmc ? ModBase.Logo.IconButtonList : ModBase.Logo.IconButtonEdit, refresh: true));

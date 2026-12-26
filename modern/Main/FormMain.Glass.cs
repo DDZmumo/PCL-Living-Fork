@@ -37,6 +37,11 @@ public partial class FormMain {
     /// <summary>The first-run guide is on screen (its pages or its tour).</summary>
     internal bool GlassOnboardingActive => glassShell?.OnboardingActive == true;
     internal bool GlassAccountPageOpen => glassShell?.View.IsAccountWorkspaceOpen == true;
+    internal void OpenInstanceAccounts(ModLaunch.McLoginType method)
+    {
+        if (glassShell == null) { InstanceLogin.Picking?.Cancel(); return; }
+        glassShell.OpenInstanceAccounts(method);
+    }
     internal PageSubType GlassSettingsSubPage { get; private set; } = PageSubType.SetupLaunch;
     internal PageSubType GlassDownloadsSubPage { get; private set; } = PageSubType.DownloadInstall;
     internal PageSubType GlassFavoritesSubPage { get; private set; } = PageSubType.Default;

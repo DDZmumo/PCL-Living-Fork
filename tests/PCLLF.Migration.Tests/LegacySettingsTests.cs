@@ -108,7 +108,11 @@ internal static class LegacySettingsTests {
         // Notes use a version dismissal. Project favorites own their global JSON store;
         // the obsolete per-file favorite key is deliberately absent from active settings.
         // Base entries and the workbench's own copies of the personalisation settings.
-        Equal(268 + ShellScopedSettings.Keys.Count, fixture.Entries.Count);
+        Equal(269 + ShellScopedSettings.Keys.Count, fixture.Entries.Count);
+        Equal(LegacySettingSource.Instance, fixture.Entries["VersionLoginMethod"].Source);
+        Equal("", fixture.Entries["VersionLoginMethod"].DefaultValue);
+        Equal(typeof(string), fixture.Entries["VersionLoginMethod"].Type);
+        Equal(false, ShellScopedSettings.IsScoped("VersionLoginMethod"));
         Equal(false, fixture.Entries["UiMusicRepeatOne"].DefaultValue);
         Equal(false, fixture.Entries["UiSkipWindowAnimations"].DefaultValue);
         Equal(false, ShellScopedSettings.IsScoped("UiSkipWindowAnimations"));

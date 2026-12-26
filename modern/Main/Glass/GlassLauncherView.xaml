@@ -463,6 +463,11 @@
                                         <glass:BlockCurveLoader x:Name="SplashAccountLoader" IsStartupLoader="True" Width="26" Height="26" Foreground="{DynamicResource GlassTextBrush}"
                                                                 HorizontalAlignment="Center" VerticalAlignment="Center" IsActive="False" Visibility="Collapsed" Opacity="0" />
                                     </Grid>
+                                    <Path x:Name="AccountMethodLock" Width="14" Height="16" Margin="0,18,25,0"
+                                          HorizontalAlignment="Right" VerticalAlignment="Top" IsHitTestVisible="False"
+                                          Stretch="Uniform" StrokeThickness="1.6" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                          Stroke="{Binding Foreground, ElementName=AccountNameText}" Opacity="{Binding Opacity, ElementName=AccountNameText}"
+                                          Visibility="Collapsed" AutomationProperties.AutomationId="Rail.Login.Lock" />
                                     <TextBlock x:Name="AccountNameText" Style="{StaticResource GlassText}" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Top" Margin="8,62,20,0" TextTrimming="CharacterEllipsis" Opacity="0" Visibility="Collapsed" />
                                 </Grid>
                             </Button>

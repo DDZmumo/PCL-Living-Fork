@@ -13,6 +13,7 @@
             <TextBlock.Visibility>
                 <MultiBinding Converter="{StaticResource SidebarGroupVisibility}">
                     <Binding ElementName="ItemSetup" Path="Visibility" />
+                    <Binding ElementName="ItemLogin" Path="Visibility" />
                     <Binding ElementName="ItemJava" Path="Visibility" />
                     <Binding ElementName="ItemModify" Path="Visibility" />
                     <Binding ElementName="ItemKeybindings" Path="Visibility" />
@@ -28,6 +29,8 @@
                 </x:Array>
             </local:MyListItem.Buttons>
         </local:MyListItem>
+        <local:MyListItem x:Name="ItemLogin" IsScaleAnimationEnabled="False" Type="RadioBox" Tag="20" MinPaddingRight="35"
+                          Height="36" VerticalAlignment="Top" Title="{lang:Tr '登录方式'}" Logo="{x:Static local:PageInstanceLogin.Icon}" />
         <local:MyListItem x:Name="ItemJava" IsScaleAnimationEnabled="False" Type="RadioBox" Tag="19" MinPaddingRight="35"
                           Height="36" VerticalAlignment="Top" Title="Java" Logo="{x:Static local:PageSetupJava.Icon}" />
         <local:MyListItem x:Name="ItemModify" IsScaleAnimationEnabled="False" Type="RadioBox" Tag="2" MinPaddingRight="35" Height="36" VerticalAlignment="Top" Title="{lang:Tr '修改'}" LogoScale="0.95"

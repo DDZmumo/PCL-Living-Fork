@@ -166,6 +166,7 @@ internal static class Program
         ["glass-resource-entrance"] = ModFavoriteChecks.ResourceEntrance,
         ["update-log-prompt"] = UpdateLogPromptChecks.Run,
         ["instance-sidebar"] = InstanceSidebarChecks.Run,
+        ["instance-login"] = InstanceLoginChecks.Run,
         ["mmc-sidebar"] = MmcSidebarChecks.Run,
         ["mmc-java-controls"] = MmcJavaControlsChecks.Run,
         ["mmc-java-selector"] = MmcJavaControlsChecks.RunSelector,

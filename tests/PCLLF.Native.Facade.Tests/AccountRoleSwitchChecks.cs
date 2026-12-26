@@ -10,7 +10,7 @@ namespace PCLLF.Native.Facade.Tests;
 internal static class AccountRoleSwitchChecks {
     private const string Server = "https://role-switch.invalid/api";
 
-    internal static void Run(AccountUiChecksScope scope) {
+    internal static void Run(AccountUiChecksScope scope, ModMinecraft.McInstance? instance = null) {
         Native.Cache("LfSkinSiteActive", 1);
         Native.Cache("LfSkinSiteSelection", $$"""{"Server":"{{Server}}","Username":"fixture","ProfileId":"one"}""");
         Native.Cache("LfSkinSites", $$"""
@@ -88,6 +88,24 @@ internal static class AccountRoleSwitchChecks {
             Native.Check(Await(login).AccessToken == "launch-access" && Active().Account.AccessToken == "launch-access" &&
                 Active().Profile.Id == "two" && scope.Store.Writes.Skip(beforeRefresh).SequenceEqual(new[] { "LfSkinSites" }),
                 "Launch authentication did not limit its write to the current role's saved session.");
+            if (instance != null) {
+                Settings.Set(InstanceLogin.Setting, "external", instance);
+                var selection = Native.State(typeof(ModMinecraft), "_McInstanceSelected");
+                selection.SetValue(null, instance);
+                try {
+                    Native.Check(GlassSkinSites.CurrentForLaunch() == null, "A new server pin borrowed a global character.");
+                    var bind = new DeferredReply("refresh");
+                    var choosing = Select(nextWorkspace, nextView, "one", bind);
+                    AssertBlocked(1);
+                    Native.Check(InstanceLogin.Read(instance).SiteId == null, "A server was saved before authentication.");
+                    bind.Respond(HttpStatusCode.OK, """{"accessToken":"bound-token","selectedProfile":{"id":"one"}}""");
+                    Native.Check(Await(choosing) && Active().Profile.Id == "one" &&
+                        InstanceLogin.Read(instance).SiteId == InstanceLogin.SiteKey(Server),
+                        "The verified character did not bind its own server.");
+                } finally { selection.SetValue(null, null); }
+                Native.Check(Active().Profile.Id == "two", "The instance changed the global character.");
+                Console.WriteLine("PASS verified per-instance site, preserving the global profile.");
+            }
             Console.WriteLine("PASS external role switching: shared launch admission, success, failure, stale completion after disposal, and launch-only cache refresh.");
         } finally {
             workspace.Dispose();

@@ -29,13 +29,14 @@ internal static class ClassicAccountOps
     internal static AccountIdentity ReadIdentity(PageLaunchLeft source)
     {
         SkinSiteCharacter? siteCharacter = GlassSkinSites.Current(GlassSkinSites.Load());
-        bool siteMode = siteCharacter is not null;
-        bool microsoft = !siteMode && source.RadioLoginType5.Checked;
+        bool siteMode = siteCharacter is not null || InstanceLogin.Active.Method == ModLaunch.McLoginType.Auth;
+        bool microsoft = !siteMode && (InstanceLogin.Active.Method == ModLaunch.McLoginType.Ms ||
+            InstanceLogin.Active.Method == null && source.RadioLoginType5.Checked);
         bool microsoftSignedIn = MicrosoftSignedIn(source);
         string kind = siteMode ? "Auth" : microsoft ? "Ms" : "Legacy";
         var skinRequest = siteCharacter is null ? LaunchPageRuntime.Skins.Input(kind) : LaunchPageRuntime.SkinSiteRequest(siteCharacter);
         string name = kind == "Legacy" ? LaunchPageRuntime.Skins.OfflineAccountName() :
-            siteMode || microsoft && microsoftSignedIn ? skinRequest.Name : "";
+            siteCharacter != null || microsoft && microsoftSignedIn ? skinRequest.Name : "";
         ImageSource? avatar = string.IsNullOrWhiteSpace(name) ? null : LaunchPageRuntime.Avatar(kind, skinRequest);
         string siteName = siteCharacter?.Site.Name ?? "";
         string method = siteMode
@@ -46,18 +47,23 @@ internal static class ClassicAccountOps
         return new AccountIdentity(shownName, avatar, method, !string.IsNullOrWhiteSpace(name), key, microsoft, siteCharacter, name);
     }
 
-    internal static bool SiteMode => GlassSkinSites.CurrentForLaunch() is not null;
+    internal static bool SiteMode => InstanceLogin.Active.Method == ModLaunch.McLoginType.Auth || GlassSkinSites.CurrentForLaunch() is not null;
 
     internal static bool MicrosoftSignedIn(PageLaunchLeft source) =>
         ModMain.FrmLoginMsSkin is { } skin && source.PanLogin.Children.Contains(skin);
 
-    internal static AccountMethod CurrentMethod(PageLaunchLeft source) =>
-        SiteMode ? AccountMethod.External : source.RadioLoginType5.Checked ? AccountMethod.Microsoft : AccountMethod.Offline;
+    internal static AccountMethod CurrentMethod(PageLaunchLeft source) => InstanceLogin.Active.Method switch {
+        ModLaunch.McLoginType.Auth => AccountMethod.External,
+        ModLaunch.McLoginType.Ms => AccountMethod.Microsoft,
+        ModLaunch.McLoginType.Legacy => AccountMethod.Offline,
+        _ => SiteMode ? AccountMethod.External : source.RadioLoginType5.Checked ? AccountMethod.Microsoft : AccountMethod.Offline
+    };
 
     /// <summary>Microsoft or offline: leaves a skin-site character first, then switches the original method tab.</summary>
     internal static void UseMethod(PageLaunchLeft source, AccountMethod method)
     {
         if (method == AccountMethod.External) return;
+        if (!InstanceLogin.AllowSwitch(method == AccountMethod.Microsoft ? ModLaunch.McLoginType.Ms : ModLaunch.McLoginType.Legacy)) return;
         MyRadioButton target = method == AccountMethod.Microsoft ? source.RadioLoginType5 : source.RadioLoginType0;
         if (GlassSkinSites.IsActive)
         {
@@ -86,32 +92,44 @@ internal static class ClassicAccountOps
     /// Switching to another saved Microsoft account signs out of the current one (it stays saved and the original page
     /// reloads its list), then selects that account in the original list and logs in.
     /// </summary>
-    internal static void UseMicrosoft(PageLaunchLeft source, string name, Action? after = null) => ViaLoginPage(source, page =>
+    internal static void UseMicrosoft(PageLaunchLeft source, string name, Action? after = null, Action? succeeded = null) => ViaLoginPage(source, page =>
     {
         int index = page.ComboAccounts.Items.Cast<object>().ToList().FindIndex(item => item is MyListItem row && row.Title == name);
         if (index < 0) return;
         page.ComboAccounts.SelectedIndex = index;
-        page.BtnLogin.PerformClick();
+        page.StartLogin(succeeded);
     }, after);
 
     /// <summary>Starts the original Microsoft sign-in for a new account.</summary>
-    internal static void AddMicrosoft(PageLaunchLeft source, Action? after = null) => ViaLoginPage(source, page =>
+    internal static void AddMicrosoft(PageLaunchLeft source, Action? after = null, Action? succeeded = null) => ViaLoginPage(source, page =>
     {
         int index = page.ComboAccounts.Items.Cast<object>().ToList().FindIndex(item => item is MyComboBoxItem);
         if (index >= 0) page.ComboAccounts.SelectedIndex = index;
-        page.BtnLogin.PerformClick();
+        page.StartLogin(succeeded);
     }, after);
 
     private static void ViaLoginPage(PageLaunchLeft source, Action<PageLoginMs> act, Action? after)
     {
+        if (!InstanceLogin.AllowSwitch(ModLaunch.McLoginType.Ms) || MicrosoftLoginProgress() != null) return;
+        var selection = InstanceLogin.Picking;
         bool switching = CurrentMethod(source) != AccountMethod.Microsoft;
         UseMethod(source, AccountMethod.Microsoft);
+        if (selection != null && MicrosoftSignedIn(source)) {
+            // Populate the original selector without discarding the working session.
+            var selector = ModMain.FrmLoginMs ??= new PageLoginMs();
+            if (!selector.BtnLogin.IsEnabled) return;
+            selector.Reload(false);
+            act(selector);
+            after?.Invoke();
+            return;
+        }
         if (MicrosoftSignedIn(source) && ModMain.FrmLoginMsSkin is { } skin) skin.BtnExit.PerformClick();
         else if (!switching && ModMain.FrmLoginMs is PageLoginMs loginPage) { act(loginPage); after?.Invoke(); return; }
         // Signing out or changing the method swaps the original login page; act once it is in place.
         source.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
         {
-            if (ModMain.FrmLoginMs is PageLoginMs page) act(page);
+            if (!ReferenceEquals(selection, InstanceLogin.Picking) || selection is { Current: false }) return;
+            if (InstanceLogin.Active.Allows(ModLaunch.McLoginType.Ms) && ModMain.FrmLoginMs is PageLoginMs page) act(page);
             after?.Invoke();
         }));
     }
@@ -147,10 +165,11 @@ internal static class ClassicAccountOps
     /// The offline account in use is the first entry of the original saved name list (LoginLegacyName); switching
     /// moves the name to the front of that list, selects the offline method and updates the page.
     /// </summary>
-    internal static void UseOffline(PageLaunchLeft source, string name)
+    internal static bool UseOffline(PageLaunchLeft source, string name)
     {
+        if (!InstanceLogin.AllowSwitch(ModLaunch.McLoginType.Legacy)) return false;
         name = name.Replace("¨", string.Empty).Trim();
-        if (name.Length == 0) return;
+        if (name.Length == 0) return false;
         try
         {
             var names = Settings.UpdateLegacyNames(items =>
@@ -166,8 +185,9 @@ internal static class ClassicAccountOps
             UseMethod(source, AccountMethod.Offline);
             source.RefreshPage(false, false);
             PageLaunchLeft.SkinLegacy.Start();
+            return CurrentMethod(source) == AccountMethod.Offline && LaunchPageRuntime.Skins.OfflineAccountName() == name;
         }
-        catch (Exception error) { Logger.Error(error, "切换离线账号失败", LogBehavior.Toast); }
+        catch (Exception error) { Logger.Error(error, "切换离线账号失败", LogBehavior.Toast); return false; }
     }
 
     /// <summary>Why an offline name cannot be used, or null when it can.</summary>
@@ -249,17 +269,18 @@ internal static class ClassicAccountOps
     /// Binds the account's token to the character, saves it and makes it the account in use through the original
     /// Authlib-Injector login page (which then loads its skin like any other account).
     /// </summary>
-    internal static async Task<bool> UseCharacterAsync(PageLaunchLeft source, SkinSiteCharacter character)
+    internal static async Task<bool> UseCharacterAsync(PageLaunchLeft source, SkinSiteCharacter character, bool chooseSite = false)
     {
         try
         {
-            await GlassSkinSites.UseCharacter(character);
+            await GlassSkinSites.UseCharacter(character, chooseSite ? InstanceLogin.SiteChoice.Capture() : null);
             source.RefreshPage(false, false);
             ModMain.FrmLoginAuthSkin?.Reload(false);
             PageLaunchLeft.SkinAuth.Start(IsForceRestart: true);
             return true;
         }
         catch (SkinSiteException failure) { ModMain.Hint(LauncherText.Format("切换外置登录角色失败：{0}", failure.Message), ModMain.HintType.Red); }
+        catch (OperationCanceledException) { return false; }
         catch (Exception failure) { Logger.Error(failure, "切换外置登录角色失败", LogBehavior.Toast); }
         return false;
     }
