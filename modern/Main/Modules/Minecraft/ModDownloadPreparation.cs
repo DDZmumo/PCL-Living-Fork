@@ -109,6 +109,13 @@ internal static partial class ModDownloadInstaller
         // The resource detail controller already obtained the player’s confirmation.
         if (ModModpackMode.Locked(PackFeature.Mods)) return;
         if (owner is null) { ModMain.Hint("请先选择游戏实例。", ModMain.HintType.Red); return; }
+        try {
+            string reuseTarget = ModTarget(Path.Combine(owner.PathIndie, "mods"), fileName);
+            if (LocalResourceReuseService.TryReuse(reuseTarget, version.Hash, version.Size, out string localSource, out _)) {
+                ModBase.RunInUi(() => ModMain.Hint($"已从本地校验并复用 {Path.GetFileName(localSource)}，未重复下载。", ModMain.HintType.Green));
+                return;
+            }
+        } catch (Exception error) when (error is IOException or UnauthorizedAccessException) { Logger.Warn(error, "检查本地模组复用失败，将继续正常下载"); }
         // Each shell presents the check in its own modal (ShowCheck).
         PrepareAndStart(project, version, fileName, reason, owner, (panel, full) => ShowCheck(panel, full, project, version, owner));
     }
