@@ -25,6 +25,7 @@ public partial class MyHintView : Border {
         else if (!_contentLoaded) { _contentLoaded = true; CompiledControlLoader.Load(this, typeof(MyHintView), "controls/myhintview.xaml"); }
         Loaded += (_, _) => UpdateUI();
         Loaded += (_, _) => { if (CanClose && ReadDismissed(RelativeSetup)) Visibility = Visibility.Collapsed; };
+        BtnClose.ToolTip = PCLCS.LauncherText.Get("不再提示");
         BtnClose.Click += (_, _) => { WriteDismissed(RelativeSetup); DisposeAnimated(false); };
         MouseLeftButtonUp += MouseUpHint;
         MouseLeftButtonDown += (_, _) => isMouseDown = true;

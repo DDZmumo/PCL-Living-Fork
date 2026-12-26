@@ -27,7 +27,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <local:MyButton x:Name="BtnOpenFolder" Grid.Column="0" Text="{lang:Tr '打开文件夹'}" ColorType="Highlight" MinWidth="110" Padding="13,0" Margin="0,0,15,0" HorizontalAlignment="Left" />
-                        <local:MyButton x:Name="BtnImportFile" Grid.Column="1" Text="{lang:Tr '从文件安装'}" MinWidth="110" Padding="13,0" Margin="0,0,15,0" HorizontalAlignment="Left" ToolTip="选择本地资源文件安装，也可将文件或资源文件夹拖入列表。" />
+                        <local:MyButton x:Name="BtnImportFile" Grid.Column="1" Text="{lang:Tr '从文件安装'}" MinWidth="110" Padding="13,0" Margin="0,0,15,0" HorizontalAlignment="Left" ToolTip="{lang:Tr '选择本地资源文件安装，也可将文件或资源文件夹拖入列表。'}" />
                         <local:MyButton x:Name="BtnDownload" Grid.Column="2" Text="{lang:Tr '下载新资源'}" MinWidth="110" Padding="13,0" Margin="0,0,15,0" HorizontalAlignment="Left" Visibility="Collapsed" />
                         <local:MyButton x:Name="BtnSelectAll" Grid.Column="3" Text="{lang:Tr '全选'}" MinWidth="110" Padding="13,0" Margin="0,0,15,0" HorizontalAlignment="Left" />
                         <local:MyButton x:Name="BtnBackupAll" Grid.Column="4" Text="{lang:Tr '立即备份'}" MinWidth="110" Padding="13,0" Margin="0,0,15,0" HorizontalAlignment="Left" Visibility="Collapsed" />
@@ -51,7 +51,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
                       </WrapPanel>
                     </DockPanel>
                     <StackPanel x:Name="PanResourceList" Margin="20,7,18,22">
-                        <TextBlock x:Name="LabEmpty" Text="此目录中暂无资源，可从本地文件安装。" Margin="5,2,5,8" Opacity="0.6" TextWrapping="Wrap" />
+                        <TextBlock x:Name="LabEmpty" Text="{lang:Tr '此目录中暂无资源，可从本地文件安装。'}" Margin="5,2,5,8" Opacity="0.6" TextWrapping="Wrap" />
                         <StackPanel x:Name="PanList" />
                         <StackPanel x:Name="PanWorlds" Visibility="Collapsed" />
                         <UniformGrid x:Name="PanScreenshots" Columns="2" Visibility="Collapsed" Margin="-5,0,-5,0" />

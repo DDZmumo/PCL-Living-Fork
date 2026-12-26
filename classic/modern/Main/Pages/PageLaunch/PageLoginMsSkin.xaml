@@ -28,7 +28,7 @@
                             <Separator />
                             <local:MyMenuItem Click="BtnSkinCape_Click" Header="{lang:Tr '修改披风'}"/>
                             <local:MyMenuItem Click="BtnSkinCapeRefresh_Click" Header="{lang:Tr '刷新披风列表'}"/>
-                            <local:MyMenuItem Header="使用 CDKEY 兑换奖励"
+                            <local:MyMenuItem Header="{lang:Tr '使用 CDKEY 兑换奖励'}"
                                               local:CustomEventService.EventType="打开网页" local:CustomEventService.EventData="https://www.minecraft.net/zh-hans/redeem" />
                         </ContextMenu>
                     </local:MyIconButton.ContextMenu>

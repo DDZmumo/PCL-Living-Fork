@@ -25,7 +25,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
      <TextBlock TextWrapping="Wrap" />
     </Border>
     <local:GlassSettingGroup x:Name="CardRetention" Title="{lang:Tr '还原点设置'}" IsEnabled="False">
-     <local:GlassSettingItem Description="跟随“设置 → 其他”中的全局默认，或为这个实例单独设置。">
+     <local:GlassSettingItem Description="{lang:Tr '跟随“设置 → 其他”中的全局默认，或为这个实例单独设置。'}">
       <local:GlassSettingItem.TitleContent><TextBlock x:Name="LabHistorySource" Text="{lang:Tr '配置来源'}" /></local:GlassSettingItem.TitleContent>
       <ComboBox Style="{DynamicResource GlassPresentationComboBox}" x:Name="ComboRetentionMode" SelectionChanged="RetentionModeChanged">
        <ComboBoxItem Content="{lang:Tr '跟随全局设置'}" />
@@ -33,7 +33,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
       </ComboBox>
      </local:GlassSettingItem>
      <local:GlassSettingRowStack x:Name="PanIndependentRetention" Visibility="Collapsed">
-      <local:GlassSettingItem Description="启动游戏或修改环境前记录一个还原点。">
+      <local:GlassSettingItem Description="{lang:Tr '启动游戏或修改环境前记录一个还原点。'}">
        <local:GlassSettingItem.TitleContent><TextBlock x:Name="LabHistoryAutoCreate" Text="{lang:Tr '自动创建'}" /></local:GlassSettingItem.TitleContent>
        <CheckBox Style="{DynamicResource GlassPresentationSwitch}" x:Name="CheckHistoryAutoCreate" />
       </local:GlassSettingItem>
@@ -45,7 +45,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
        </ComboBox>
       </local:GlassSettingItem>
       <local:GlassSettingRowStack x:Name="PanRetention" Visibility="Collapsed">
-       <local:GlassSettingItem Description="保留的自动还原点数量，范围 1 到 100。">
+       <local:GlassSettingItem Description="{lang:Tr '保留的自动还原点数量，范围 1 到 100。'}">
         <local:GlassSettingItem.TitleContent><TextBlock x:Name="LabHistoryCount" Text="{lang:Tr '保留份数'}" /></local:GlassSettingItem.TitleContent>
         <StackPanel Orientation="Horizontal">
          <glass:GlassValidatedTextBox Style="{DynamicResource GlassPresentationTextBox}" x:Name="TextRetention" Width="72" MaxLength="3" Text="10">

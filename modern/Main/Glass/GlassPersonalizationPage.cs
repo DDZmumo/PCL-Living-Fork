@@ -112,7 +112,7 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
         GlassSettingRows.Row(music, LauncherText.Get("音乐文件夹"), LauncherText.Get("把音乐文件放进 PCL 文件夹下的 Musics 文件夹即可播放。"), null).AddBelow(musicActions);
         _readers.Add(() => {
             int count = ModMusic.MusicCount;
-            musicTitle.Text = count == 0 ? LauncherText.Get("背景音乐") : $"背景音乐（{count} 首）";
+            musicTitle.Text = count == 0 ? LauncherText.Get("背景音乐") : PCLCS.LauncherText.Format("背景音乐（{0} 首）", count);
             foreach (var row in playback) row.Visibility = Visible(count > 0);
             clear.Visibility = Visible(count > 0);
         });
@@ -409,8 +409,8 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
     internal void RefreshPalette() => _resources.ApplyPalette();
 
     internal void Reset() {
-        if (ModMain.MyMsgBox("是否要初始化个性化设置？背景图片、背景音乐和主页文件会保留。",
-            "初始化确认", "初始化", "取消", IsWarn: true) != 1) return;
+        if (ModMain.MyMsgBox(PCLCS.LauncherText.Get("是否要初始化个性化设置？背景图片、背景音乐和主页文件会保留。"),
+            PCLCS.LauncherText.Get("初始化确认"), PCLCS.LauncherText.Get("初始化"), PCLCS.LauncherText.Get("取消"), IsWarn: true) != 1) return;
         foreach (string key in _keys) Settings.Reset(key);
         Settings.Reset("UiLauncherTheme");
         ModMain.Hint(LauncherText.Get("已初始化个性化设置"), ModMain.HintType.Green);

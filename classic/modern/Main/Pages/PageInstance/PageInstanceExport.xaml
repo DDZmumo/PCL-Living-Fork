@@ -14,7 +14,7 @@
         </Grid.Resources>
         <local:MyScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" x:Name="PanBack">
             <StackPanel Margin="25,25,25,0">
-                <local:MyHint Margin="40,0,0,12" Text="受 Modrinth 整合包规范限制，导出的整合包中不会包含 OptiFine。" Theme="Yellow" x:Name="HintOptiFine" />
+                <local:MyHint Margin="40,0,0,12" Text="{lang:Tr '受 Modrinth 整合包规范限制，导出的整合包中不会包含 OptiFine。'}" Theme="Yellow" x:Name="HintOptiFine" />
                 <local:MyHint Margin="40,0,0,12" Theme="Yellow" x:Name="HintJava" />
                 <local:ClassicWorkflowStep Number="1">
                     <local:MyCard Title="{lang:Tr '整合包信息'}">
@@ -329,13 +329,13 @@
                             <StackPanel>
                             <StackPanel x:Name="PanAdvancedStandard" Margin="25,37,23,20">
                                 <local:MyCheckBox Text="{lang:Tr '开启该版本的版本隔离'}" x:Name="CheckAdvancedVersionIsolation" Checked="True"
-                                                  ToolTip="导入后，该版本的 Mod、存档等使用独立目录。取消勾选后使用共享游戏目录，不改变全局默认隔离设置。" />
-                                <local:MyHint Text="建议仅在无法稳定连接 CurseForge 或 Modrinth 时才打包资源文件。&#xa;请不要公开发布含资源文件的整合包，这会违反部分 Mod 的使用协议！"
+                                                  ToolTip="{lang:Tr '导入后，该版本的 Mod、存档等使用独立目录。取消勾选后使用共享游戏目录，不改变全局默认隔离设置。'}" />
+                                <local:MyHint Text="{lang:Tr '建议仅在无法稳定连接 CurseForge 或 Modrinth 时才打包资源文件。&#xa;请不要公开发布含资源文件的整合包，这会违反部分 Mod 的使用协议！'}"
                                               Theme="Yellow" Margin="0,2,0,8" Visibility="{Binding Checked, ElementName=CheckAdvancedInclude, Converter={StaticResource BooleanToVisibilityConverter}}" />
                                 <local:MyCheckBox Text="{lang:Tr '打包资源文件，以避免在导入时下载'}" x:Name="CheckAdvancedInclude"
-                                                  ToolTip="将 Mod、资源包、光影包的文件直接放入整合包中，这样在导入时就无需联网下载它们。&#xa;建议仅在无法稳定连接 CurseForge 或 Modrinth 时才考虑勾选。" />
+                                                  ToolTip="{lang:Tr '将 Mod、资源包、光影包的文件直接放入整合包中，这样在导入时就无需联网下载它们。&#xa;建议仅在无法稳定连接 CurseForge 或 Modrinth 时才考虑勾选。'}" />
                                 <local:MyHint Theme="Blue" RelativeSetup="HintExportConfig" CanClose="True" Margin="0,20,0,2"
-                                              Text="保存配置会一并保存随包启动器选项、整合包限制和文件列表。下次可读取配置继续编辑，也可以在文件中指定导出路径。" />
+                                              Text="{lang:Tr '保存配置会一并保存随包启动器选项、整合包限制和文件列表。下次可读取配置继续编辑，也可以在文件中指定导出路径。'}" />
                                 <WrapPanel Margin="0,12,0,0">
                                     <local:MyButton Grid.Column="0" x:Name="BtnAdvancedImport" MinWidth="106" Text="{lang:Tr '读取配置'}" Padding="13,0" Margin="0,0,8,6" ColorType="Highlight" />
                                     <local:MyButton Grid.Column="1" x:Name="BtnAdvancedExport" MinWidth="106" Text="{lang:Tr '保存配置'}" Padding="13,0" Margin="0,0,8,6" />
@@ -344,7 +344,7 @@
                                 </WrapPanel>
                             </StackPanel>
                             <StackPanel x:Name="PanMmcPortability" Margin="25,37,23,20" Visibility="Collapsed">
-                                <local:MyHint Text="本机 Java 路径和自动内存不能直接用于其他电脑。需要转换时，请明确选择下面的处理方式；组件声明的 Java 版本要求会随包保留。" Theme="Blue" Margin="0,0,0,10" />
+                                <local:MyHint Text="{lang:Tr '本机 Java 路径和自动内存不能直接用于其他电脑。需要转换时，请明确选择下面的处理方式；组件声明的 Java 版本要求会随包保留。'}" Theme="Blue" Margin="0,0,0,10" />
                                 <local:MyCheckBox x:Name="CheckMmcPortableJava" Text="{lang:Tr '移除本机 Java 选择，保留整合包的 Java 要求'}" />
                                 <local:MyCheckBox x:Name="CheckMmcFixedMemory" Text="{lang:Tr '将自动内存改为下方固定值（MiB）'}" />
                                 <StackPanel Orientation="Horizontal" Margin="26,6,0,10" IsEnabled="{Binding Checked, ElementName=CheckMmcFixedMemory}">
@@ -354,7 +354,7 @@
                                     <local:MyTextBox x:Name="TextMmcMaximumMemory" Text="4096" Width="90" Margin="8,0,0,0" />
                                 </StackPanel>
                                 <local:MyCheckBox x:Name="CheckMmcExcludeInactive" Text="{lang:Tr '不导出未启用的另一游戏目录'}" />
-                                <local:MyHint Text="如果另一游戏目录中有文件，需要明确选择排除后才能导出。模组自己的配置可能含个人信息，请在分享前核对。" Theme="Yellow" Margin="0,8,0,0" />
+                                <local:MyHint Text="{lang:Tr '如果另一游戏目录中有文件，需要明确选择排除后才能导出。模组自己的配置可能含个人信息，请在分享前核对。'}" Theme="Yellow" Margin="0,8,0,0" />
                             </StackPanel>
                             </StackPanel>
                         </local:MyCard>

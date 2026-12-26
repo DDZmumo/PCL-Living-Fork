@@ -282,7 +282,7 @@ public sealed class GlassLocalModRow : Grid
         string tags = project is null ? "" : string.Join(" / ", project.Tags ?? []);
         _subtitle.Text = string.Join(" · ", new[] { metadata, useFileName ? title : name, tags, description.ReplaceLineEndings(" ") }.Where(value => value.Length > 0));
         AutomationProperties.SetName(_body, _title.Text);
-        AutomationProperties.SetName(_check, "选择 " + _title.Text);
+        AutomationProperties.SetName(_check, LauncherText.Get("选择 ") + _title.Text);
         _body.ToolTip = _title.Text + "\n" + _subtitle.Text;
         _title.TextDecorations = Entry.IsEnabled ? null : TextDecorations.Strikethrough;
         _title.SetResourceReference(TextBlock.ForegroundProperty, Entry.IsEnabled ? "GlassPresentationText" : "GlassPresentationSecondary");
@@ -293,7 +293,7 @@ public sealed class GlassLocalModRow : Grid
         }.Where(value => value.Length > 0)));
         _update.Visibility = canUpdate ? Visibility.Visible : Visibility.Collapsed;
         RefreshChips(canUpdate);
-        _update.ToolTip = canUpdate ? UpdateDescription() + "\n点击以更新，右键查看更新日志。" : null;
+        _update.ToolTip = canUpdate ? UpdateDescription() + LauncherText.Get("\n点击以更新，右键查看更新日志。") : null;
         RefreshFavorite();
         // A cache restore creates new project objects even when the logo did not change.
         if (_artworkUrl != project?.LogoUrl || (_artworkUrl is null && _art.Source is null)) {
@@ -320,7 +320,7 @@ public sealed class GlassLocalModRow : Grid
     private void Update()
     {
         if (LauncherInstanceContext.Instance is null || !Entry.HasUpdate) return;
-        int action = ModMain.MyMsgBox($"是否要更新 {Entry.Display}？\r\n\r\n{UpdateDescription()}", LauncherText.Get("Mod 更新确认"), LauncherText.Get("更新"), LauncherText.Get("查看更新日志"), LauncherText.Get("取消"));
+        int action = ModMain.MyMsgBox(LauncherText.Format("是否要更新 {0}？\r\n\r\n{1}", Entry.Display, UpdateDescription()), LauncherText.Get("Mod 更新确认"), LauncherText.Get("更新"), LauncherText.Get("查看更新日志"), LauncherText.Get("取消"));
         if (action == 1) _owner.UpdateMods([Entry]);
         else if (action == 2) OpenChangelog();
     }
@@ -331,7 +331,7 @@ public sealed class GlassLocalModRow : Grid
         string? curseforge = Entry.ChangelogUrls.FirstOrDefault(url => url.Contains("curseforge.com", StringComparison.OrdinalIgnoreCase));
         string? address;
         if (modrinth is null || curseforge is null) address = Entry.ChangelogUrls.FirstOrDefault();
-        else address = ModMain.MyMsgBox("要在哪个网站上查看更新日志？", LauncherText.Get("查看更新日志"), "Modrinth", "CurseForge", LauncherText.Get("取消")) switch {
+        else address = ModMain.MyMsgBox(LauncherText.Get("要在哪个网站上查看更新日志？"), LauncherText.Get("查看更新日志"), "Modrinth", "CurseForge", LauncherText.Get("取消")) switch {
             1 => modrinth, 2 => curseforge, _ => null
         };
         if (address is not null) ModBase.OpenWebsite(address);

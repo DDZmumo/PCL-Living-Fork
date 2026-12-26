@@ -26,7 +26,7 @@
                 <Button x:Name="BtnFolderScreen" Content="{lang:Tr '截图文件夹'}" />
             </UniformGrid>
             <local:GlassSettingGroup x:Name="PanDisplay" Title="{lang:Tr '个性化'}">
-                <local:GlassSettingItem Title="{lang:Tr '图标'}" Description="在版本列表和主页上显示的图标。">
+                <local:GlassSettingItem Title="{lang:Tr '图标'}" Description="{lang:Tr '在版本列表和主页上显示的图标。'}">
                     <ComboBox Style="{DynamicResource GlassPresentationComboBox}" x:Name="ComboDisplayLogo">
                                 <ComboBoxItem Content="{lang:Tr '自动'}" IsSelected="True" Tag="" />
                                 <ComboBoxItem Content="{lang:Tr '自定义...'}" x:Name="ItemDisplayLogoCustom" Tag="PCL\Logo.png" />
@@ -44,17 +44,17 @@
                                 <ComboBoxItem Content="{lang:Tr '狐狸（NeoForge）'}" Tag="pack://application:,,,/images/Blocks/NeoForge.png" />
                             </ComboBox>
                 </local:GlassSettingItem>
-                <local:GlassSettingItem Title="{lang:Tr '分类'}" Description="版本在列表中归入哪一组，也可以隐藏它。">
+                <local:GlassSettingItem Title="{lang:Tr '分类'}" Description="{lang:Tr '版本在列表中归入哪一组，也可以隐藏它。'}">
                     <ComboBox Style="{DynamicResource GlassPresentationComboBox}" x:Name="ComboDisplayType">
                                 <ComboBoxItem Content="{lang:Tr '自动'}" IsSelected="True" />
-                                <ComboBoxItem Content="{lang:Tr '从版本列表中隐藏'}" ToolTip="该版本默认将不会在版本列表中显示。&#xa;在版本列表页面按下 F11，即可查看所有隐藏的版本。" />
+                                <ComboBoxItem Content="{lang:Tr '从版本列表中隐藏'}" ToolTip="{lang:Tr '该版本默认将不会在版本列表中显示。&#xa;在版本列表页面按下 F11，即可查看所有隐藏的版本。'}" />
                                 <ComboBoxItem Content="{lang:Tr '可安装 Mod 的版本'}" />
                                 <ComboBoxItem Content="{lang:Tr '常规版本'}" />
                                 <ComboBoxItem Content="{lang:Tr '不常用版本'}" />
                                 <ComboBoxItem Content="{lang:Tr '愚人节版本'}" />
                             </ComboBox>
                 </local:GlassSettingItem>
-                <local:GlassSettingItem Title="{lang:Tr '名称与描述'}" Description="修改版本名会重命名版本文件夹。">
+                <local:GlassSettingItem Title="{lang:Tr '名称与描述'}" Description="{lang:Tr '修改版本名会重命名版本文件夹。'}">
                     <StackPanel Orientation="Horizontal">
                         <Button Style="{DynamicResource GlassCommand}" x:Name="BtnDisplayRename" Content="{lang:Tr '重命名'}" Margin="0,0,8,0" />
                         <Button Style="{DynamicResource GlassCommand}" x:Name="BtnDisplayDesc" Content="{lang:Tr '修改描述'}" Margin="0,0,8,0" />
@@ -63,19 +63,19 @@
                 </local:GlassSettingItem>
             </local:GlassSettingGroup>
             <local:GlassSettingGroup x:Name="PanManage" Title="{lang:Tr '管理'}">
-                <local:GlassSettingItem Title="{lang:Tr '补全文件'}" Description="校验依赖文件，重新下载缺失或损坏的文件和资源索引。游戏缺少音效时可以试试。">
+                <local:GlassSettingItem Title="{lang:Tr '补全文件'}" Description="{lang:Tr '校验依赖文件，重新下载缺失或损坏的文件和资源索引。游戏缺少音效时可以试试。'}">
                     <Button Style="{DynamicResource GlassCautionCommand}" x:Name="BtnManageCheck" Content="{lang:Tr '开始补全'}" />
                 </local:GlassSettingItem>
-                <local:GlassSettingItem Title="{lang:Tr '导出启动脚本'}" Description="生成一个批处理文件，不打开启动器也能启动这个版本。">
+                <local:GlassSettingItem Title="{lang:Tr '导出启动脚本'}" Description="{lang:Tr '生成一个批处理文件，不打开启动器也能启动这个版本。'}">
                     <Button Style="{DynamicResource GlassCommand}" x:Name="BtnManageScript" Content="{lang:Tr '导出'}" />
                 </local:GlassSettingItem>
-                <local:GlassSettingItem Title="{lang:Tr '从原 MMC 包创建副本'}" Description="选择对应的原始 MMC ZIP，核对差异后创建管理副本。当前实例及其存档、设置会保留。">
+                <local:GlassSettingItem Title="{lang:Tr '从原 MMC 包创建副本'}" Description="{lang:Tr '选择对应的原始 MMC ZIP，核对差异后创建管理副本。当前实例及其存档、设置会保留。'}">
                     <Button Style="{DynamicResource GlassCommand}" x:Name="BtnMmcLegacyAdoption" Content="{lang:Tr '选择文件'}" Visibility="Collapsed" Click="BtnMmcLegacyAdoption_Click" />
                 </local:GlassSettingItem>
             </local:GlassSettingGroup>
             <!-- Destructive actions sit apart, at the end, in their own tinted group. -->
             <local:GlassSettingGroup x:Name="PanDanger" Title="{lang:Tr '危险操作'}" IsDanger="True">
-                <local:GlassSettingItem Title="{lang:Tr '删除版本'}" Description="删除版本文件夹，其中的存档、Mod 和设置会一并移除。">
+                <local:GlassSettingItem Title="{lang:Tr '删除版本'}" Description="{lang:Tr '删除版本文件夹，其中的存档、Mod 和设置会一并移除。'}">
                     <Button Style="{DynamicResource GlassDangerCommand}" x:Name="BtnManageDelete" Content="{lang:Tr '删除'}" />
                 </local:GlassSettingItem>
             </local:GlassSettingGroup>

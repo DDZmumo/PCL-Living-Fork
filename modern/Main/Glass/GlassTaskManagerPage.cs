@@ -41,7 +41,7 @@ internal sealed class GlassTaskManagerPage : ContentControl
         VerticalContentAlignment = VerticalAlignment.Stretch;
         Resources.MergedDictionaries.Add(GlassPageResources.GetSharedResources());
         _resources = new GlassPageResources(this);
-        _empty = PlainText("当前没有进行中的任务");
+        _empty = PlainText(LauncherText.Get("当前没有进行中的任务"));
         _empty.HorizontalAlignment = HorizontalAlignment.Center;
         _empty.Margin = new Thickness(0, 24, 0, 0);
         _empty.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationSecondary");
@@ -167,7 +167,7 @@ internal sealed class GlassTaskManagerPage : ContentControl
                 _title.Text = task.Name;
                 _title.ToolTip = task.Name;
                 AutomationProperties.SetName(View, task.Name);
-                AutomationProperties.SetName(_cancel, "管理任务：" + task.Name);
+                AutomationProperties.SetName(_cancel, LauncherText.Get("管理任务：") + task.Name);
             }
             double progress = Math.Clamp(task.Progress, 0, 1);
             _progress.Value = progress;

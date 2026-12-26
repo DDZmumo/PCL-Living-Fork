@@ -186,9 +186,9 @@ internal sealed partial class GlassAgentChatView
         return button;
     }
 
-    private static string ApprovalName(AgentApprovalMode mode) => mode switch {
+    private static string ApprovalName(AgentApprovalMode mode) => LauncherText.Get(mode switch {
         AgentApprovalMode.Full => "完全访问", AgentApprovalMode.Assisted => "帮我批准", _ => "请求批准"
-    };
+    });
 
     private void ApplyApprovalMode()
     {
@@ -199,32 +199,32 @@ internal sealed partial class GlassAgentChatView
         var tone = _approvalMode == AgentApprovalMode.Full && !SystemParameters.HighContrast ? "GlassPresentationCautionText" : "GlassPresentationText";
         _approvalLabel.SetResourceReference(TextBlock.ForegroundProperty, tone);
         _approvalIcon.SetResourceReference(WpfPath.StrokeProperty, tone);
-        _approvalButton.ToolTip = "批准模式 · " + _approvalLabel.Text;
+        _approvalButton.ToolTip = LauncherText.Get("批准模式") + " · " + _approvalLabel.Text;
         AutomationProperties.SetName(_approvalButton, (string)_approvalButton.ToolTip);
     }
 
     private StackPanel ApprovalMenu()
     {
-        var panel = MenuPanel("如何批准 LivingAgent 的操作？", 304);
+        var panel = MenuPanel(LauncherText.Get("如何批准 LivingAgent 的操作？"), 304);
         var heading = (TextBlock)panel.Children[0];
         panel.Children.Clear();
         var learn = new Button { Style = _resources.Style("GlassPresentationRowButton"), Content = Caption(LauncherText.Get("了解更多"), true, 12),
             Padding = new Thickness(7, 3, 7, 3), Margin = new Thickness(0, 0, 4, 0) };
         learn.Click += (_, _) => {
             CloseModelPickerPopup();
-            AgentUi.MyMsgBox("本地只读查询通常直接执行。选择「请求批准」时，修改内容或使用网页工具前会询问你。\n\n" +
-                "「帮我批准」会放行网页查询、常规设置、模组开关和打开文件位置。写入文件和高风险操作仍需确认。\n\n" +
-                "「完全访问」允许免确认使用当前已启用的工具。所选批准模式会持久保存，新建对话和下次启动后仍保持当前模式。模型服务自带的联网功能在 LivingAgent 设置中单独控制。",
+            AgentUi.MyMsgBox(LauncherText.Get("本地只读查询通常直接执行。选择「请求批准」时，修改内容或使用网页工具前会询问你。") + "\n\n" +
+                LauncherText.Get("「帮我批准」会放行网页查询、常规设置、模组开关和打开文件位置。写入文件和高风险操作仍需确认。") + "\n\n" +
+                LauncherText.Get("「完全访问」允许免确认使用当前已启用的工具。所选批准模式会持久保存，新建对话和下次启动后仍保持当前模式。模型服务自带的联网功能在 LivingAgent 设置中单独控制。"),
                 LauncherText.Get("操作批准范围"), LauncherText.Get("知道了"));
         };
         DockPanel.SetDock(learn, Dock.Right);
         panel.Children.Add(new DockPanel { Children = { learn, heading } });
         void Add(AgentApprovalMode mode, string glyph, string help) {
-            panel.Children.Add(Option(ApprovalName(mode), help, mode == _approvalMode, () => {
+            panel.Children.Add(Option(ApprovalName(mode), LauncherText.Get(help), mode == _approvalMode, () => {
                 if (_isBusy || _approvalMode == mode) return;
                 if (mode == AgentApprovalMode.Full && AgentUi.MyMsgBox(
-                    "开启后，LivingAgent 可以直接调用已启用的工具，包括写入或删除工作区文件、修改账号和设置；如果已开启系统工具，命令还可能访问工作区之外的数据。该模式会持久保存并在新建对话中沿用，仅在信任模型和任务时开启。",
-                    "允许完全访问？", "启用完全访问", "取消", IsWarn: true) != 1) return;
+                    LauncherText.Get("开启后，LivingAgent 可以直接调用已启用的工具，包括写入或删除工作区文件、修改账号和设置；如果已开启系统工具，命令还可能访问工作区之外的数据。该模式会持久保存并在新建对话中沿用，仅在信任模型和任务时开启。"),
+                    LauncherText.Get("允许完全访问？"), LauncherText.Get("启用完全访问"), LauncherText.Get("取消"), IsWarn: true) != 1) return;
                 _approvalMode = mode;
                 if (_gate is not null) _gate.Mode = mode;
                 ApplyApprovalMode();
@@ -236,22 +236,22 @@ internal sealed partial class GlassAgentChatView
         Add(AgentApprovalMode.Ask, Hand, "修改内容或使用网页工具前先询问");
         Add(AgentApprovalMode.Assisted, Assisted, "自动批准网页查询、常规设置和模组开关，文件写入和高风险操作仍需确认");
         Add(AgentApprovalMode.Full, Shield, "免确认使用已启用的工具（新建对话保持此模式）");
-        var note = Caption("模型服务自身的联网功能由 LivingAgent 设置控制。", true, 11.5);
+        var note = Caption(LauncherText.Get("模型服务自身的联网功能由 LivingAgent 设置控制。"), true, 11.5);
         note.TextWrapping = TextWrapping.Wrap;
         note.Margin = new Thickness(10, 8, 10, 6);
         panel.Children.Add(note);
         return panel;
     }
 
-    private static string EffortName(AgentReasoningEffortLevel level) => level switch {
+    private static string EffortName(AgentReasoningEffortLevel level) => LauncherText.Get(level switch {
         AgentReasoningEffortLevel.Low => "低", AgentReasoningEffortLevel.Medium => "中",
         AgentReasoningEffortLevel.High => "高", AgentReasoningEffortLevel.ExtraHigh => "超高",
         AgentReasoningEffortLevel.Max => "最高", _ => "自动"
-    };
+    });
 
     private StackPanel EffortMenu()
     {
-        var panel = MenuPanel("推理强度", 220);
+        var panel = MenuPanel(LauncherText.Get("推理强度"), 220);
         var cfg = LauncherAgentConfigStore.Current;
         foreach (var level in Enum.GetValues<AgentReasoningEffortLevel>()) {
             string name = EffortName(level);

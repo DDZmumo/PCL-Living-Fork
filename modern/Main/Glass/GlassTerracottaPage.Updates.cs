@@ -54,7 +54,7 @@ internal sealed partial class GlassTerracottaPage
 
             // ---------- Installed component ----------
             var component = new StackPanel();
-            component.Children.Add(owner.Section(LauncherText.Get("陶瓦联机组件"), "联机由陶瓦联机组件完成；启动器默认使用经过适配验证的版本。"));
+            component.Children.Add(owner.Section(LauncherText.Get("陶瓦联机组件"), LauncherText.Get("联机由陶瓦联机组件完成；启动器默认使用经过适配验证的版本。")));
             var versionRow = new StackPanel { Orientation = Orientation.Horizontal };
             _version = owner.PlainText(""); _version.FontSize = 28; _version.FontWeight = FontWeights.Bold; _version.VerticalAlignment = VerticalAlignment.Center;
             _version.SetResourceReference(TextBlock.FontFamilyProperty, "GlassPresentationDisplayFont");
@@ -81,13 +81,13 @@ internal sealed partial class GlassTerracottaPage
             var header = new Grid();
             header.ColumnDefinitions.Add(new ColumnDefinition());
             header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            StackPanel title = owner.Section(LauncherText.Get("上游更新"), "查询陶瓦联机在 GitHub 上的最新发布。");
+            StackPanel title = owner.Section(LauncherText.Get("上游更新"), LauncherText.Get("查询陶瓦联机在 GitHub 上的最新发布。"));
             header.Children.Add(title);
             _check = owner.ActionButton(LauncherText.Get("检查更新"), () => _ = _page.CheckUpdatesAsync(), accent: true);
             _check.VerticalAlignment = VerticalAlignment.Top;
             Grid.SetColumn(_check, 1); header.Children.Add(_check);
             upstream.Children.Add(header);
-            (_checkLoader, _checkSpinner, _) = Loader(40, "正在查询 GitHub…");
+            (_checkLoader, _checkSpinner, _) = Loader(40, LauncherText.Get("正在查询 GitHub…"));
             upstream.Children.Add(_checkLoader);
 
             _resultTitle = owner.PlainText(""); _resultTitle.FontSize = 18; _resultTitle.FontWeight = FontWeights.SemiBold;
@@ -97,7 +97,7 @@ internal sealed partial class GlassTerracottaPage
             _notes = owner.PlainText(""); _notes.FontSize = 13; _notes.TextWrapping = TextWrapping.Wrap; _notes.LineHeight = 21;
             _notes.MaxHeight = 21 * 10; _notes.TextTrimming = TextTrimming.CharacterEllipsis; _notes.Margin = new Thickness(0, 12, 0, 0);
             _newer.Children.Add(_notes);
-            var caution = owner.PlainText($"这个版本尚未由启动器适配。安装包会按上游提供的 SHA-256 校验；如果安装后无法正常启动，会自动改回 {TerracottaComponent.Version}。");
+            var caution = owner.PlainText(LauncherText.Format("这个版本尚未由启动器适配。安装包会按上游提供的 SHA-256 校验；如果安装后无法正常启动，会自动改回 {0}。", TerracottaComponent.Version));
             caution.FontSize = 12.5; caution.TextWrapping = TextWrapping.Wrap;
             caution.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationCautionText");
             _caution = new Border { CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1), Padding = new Thickness(12, 9, 12, 10), Margin = new Thickness(0, 14, 0, 0), Child = caution };
@@ -157,10 +157,10 @@ internal sealed partial class GlassTerracottaPage
             TerracottaHealth? health = page.Health;
             _health.Text = health switch
             {
-                TerracottaHealth.Intact => "组件文件完好，SHA-256 校验通过",
-                TerracottaHealth.Damaged => "组件文件与记录的 SHA-256 不符，建议修复",
-                TerracottaHealth.Missing => "组件尚未下载，启用联机或点击下载时安装",
-                _ => "尚未校验组件文件"
+                TerracottaHealth.Intact => LauncherText.Get("组件文件完好，SHA-256 校验通过"),
+                TerracottaHealth.Damaged => LauncherText.Get("组件文件与记录的 SHA-256 不符，建议修复"),
+                TerracottaHealth.Missing => LauncherText.Get("组件尚未下载，启用联机或点击下载时安装"),
+                _ => LauncherText.Get("尚未校验组件文件")
             };
             _healthDot.SetResourceReference(Shape.FillProperty, health switch
             {
@@ -175,8 +175,8 @@ internal sealed partial class GlassTerracottaPage
             _repair.IsEnabled = canChange;
             _repair.ToolTip = canChange ? null : LauncherText.Get("请先退出房间");
             _verify.IsEnabled = idle;
-            _bundled.Content = $"改回 {TerracottaComponent.Version}";
-            AutomationProperties.SetName(_bundled, $"改回 {TerracottaComponent.Version}");
+            _bundled.Content = LauncherText.Format("改回 {0}", TerracottaComponent.Version);
+            AutomationProperties.SetName(_bundled, LauncherText.Format("改回 {0}", TerracottaComponent.Version));
             _bundled.Visibility = Shown(!selected.IsBundled);
             _bundled.IsEnabled = canChange;
 
@@ -189,10 +189,10 @@ internal sealed partial class GlassTerracottaPage
             if (upstream is not null)
             {
                 bool newer = upstream.IsNewerThan(selected.Version);
-                string date = upstream.Published is { } published ? " · 发布于 " + published.LocalDateTime.ToString("yyyy-MM-dd") : "";
-                _resultTitle.Text = newer ? $"发现新版本 v{upstream.Version}" : selected.Version == upstream.Version ? LauncherText.Get("已在使用最新版本") : "当前版本不低于上游最新版";
+                string date = upstream.Published is { } published ? LauncherText.Get(" · 发布于 ") + published.LocalDateTime.ToString("yyyy-MM-dd") : "";
+                _resultTitle.Text = newer ? LauncherText.Format("发现新版本 v{0}", upstream.Version) : selected.Version == upstream.Version ? LauncherText.Get("已在使用最新版本") : LauncherText.Get("当前版本不低于上游最新版");
                 _resultTitle.SetResourceReference(TextBlock.ForegroundProperty, newer ? "GlassPresentationAccent" : "GlassPresentationText");
-                _resultMeta.Text = $"上游最新 v{upstream.Version}{date} · 当前使用 v{selected.Version}";
+                _resultMeta.Text = LauncherText.Format("上游最新 v{0}{1} · 当前使用 v{2}", upstream.Version, date, selected.Version);
                 _newer.Visibility = Shown(newer);
                 if (!ReferenceEquals(_shown, upstream))
                 {
@@ -206,7 +206,7 @@ internal sealed partial class GlassTerracottaPage
                 _install.IsEnabled = canChange;
                 _install.ToolTip = canChange ? null : LauncherText.Get("请先退出房间");
             }
-            _checkedAt.Text = page.CheckedAt is { } at ? "上次检查 · " + at.ToString("HH:mm") : "";
+            _checkedAt.Text = page.CheckedAt is { } at ? LauncherText.Get("上次检查 · ") + at.ToString("HH:mm") : "";
             _checkedAt.Visibility = Shown(page.CheckedAt is not null && !checking);
 
             _error.Text = page.UpdateError;

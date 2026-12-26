@@ -261,7 +261,7 @@ internal sealed partial class GlassTerracottaPage : ContentControl, IDisposable
             _shareText.FontFamily = GlassControls.MonoFont; _shareText.Margin = new Thickness(0, 2, 0, 0);
             var shareStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { _shareLabel, _shareText } };
             ticket.Children.Add(shareStack);
-            _copy = Action("复制", () => { if (_page.CopyShare()) _copiedAt = DateTime.UtcNow; });
+            _copy = Action(LauncherText.Get("复制"), () => { if (_page.CopyShare()) _copiedAt = DateTime.UtcNow; });
             _copy.MinWidth = 80; _copy.Margin = new Thickness(16, 0, 0, 0); _copy.VerticalAlignment = VerticalAlignment.Center;
             Grid.SetColumn(_copy, 1); ticket.Children.Add(_copy);
             _ticket.Child = ticket;
@@ -271,7 +271,7 @@ internal sealed partial class GlassTerracottaPage : ContentControl, IDisposable
             _codeRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             _codeBox = new TextBox { Style = owner.StyleOf("GlassPresentationTextBox"), Height = 44, FontSize = 15, MaxLength = 512 };
             AutomationProperties.SetName(_codeBox, LauncherText.Get("房间码"));
-            var placeholder = new TextBlock { Text = "粘贴房主分享的 U/ 开头房间码", Margin = new Thickness(15, 0, 15, 0), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false, FontSize = 14 };
+            var placeholder = new TextBlock { Text = LauncherText.Get("粘贴房主分享的 U/ 开头房间码"), Margin = new Thickness(15, 0, 15, 0), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false, FontSize = 14 };
             owner.TextStyle(placeholder); placeholder.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationSecondary");
             GlassPageResources.BindTextPlaceholder(_codeBox, placeholder);
             _codeBox.TextChanged += (_, _) =>
@@ -288,48 +288,48 @@ internal sealed partial class GlassTerracottaPage : ContentControl, IDisposable
             };
             var field = new Grid { Children = { _codeBox, placeholder } };
             _codeRow.Children.Add(field);
-            _paste = Action("粘贴", _page.PasteCode);
+            _paste = Action(LauncherText.Get("粘贴"), _page.PasteCode);
             _paste.MinWidth = 80; _paste.Height = 44; _paste.Margin = new Thickness(8, 0, 0, 0);
             Grid.SetColumn(_paste, 1); _codeRow.Children.Add(_paste);
 
             // ---------- Actions ----------
-            _enable = Primary("下载并启用", () => _ = _page.EnableAsync());
-            _create = Primary("创建房间", () => _ = _page.CreateAsync());
-            _join = Primary("加入房间", () => _ = _page.JoinAsync());
-            _back = Primary("返回大厅", () => _ = _page.LeaveAsync());
-            _launchGuest = Primary("启动游戏", _page.LaunchGame);
-            _cancel = Secondary("取消连接", () => _ = _page.LeaveAsync());
-            _leave = Secondary("退出房间", () => _ = _page.LeaveAsync());
+            _enable = Primary(LauncherText.Get("下载并启用"), () => _ = _page.EnableAsync());
+            _create = Primary(LauncherText.Get("创建房间"), () => _ = _page.CreateAsync());
+            _join = Primary(LauncherText.Get("加入房间"), () => _ = _page.JoinAsync());
+            _back = Primary(LauncherText.Get("返回大厅"), () => _ = _page.LeaveAsync());
+            _launchGuest = Primary(LauncherText.Get("启动游戏"), _page.LaunchGame);
+            _cancel = Secondary(LauncherText.Get("取消连接"), () => _ = _page.LeaveAsync());
+            _leave = Secondary(LauncherText.Get("退出房间"), () => _ = _page.LeaveAsync());
             foreach (Button action in new[] { _enable, _create, _join, _back, _launchGuest, _cancel, _leave }) _actions.Children.Add(action);
 
             foreach (UIElement part in new UIElement[] { _halo, _chip, _title, _detail, _error, _ticket, _codeRow, _actions }) _hero.Children.Add(part);
-            var diagnose = Action("开始检测", () => _ = _page.DiagnoseAsync());
+            var diagnose = Action(LauncherText.Get("开始检测"), () => _ = _page.DiagnoseAsync());
             _diagnostics = new TerracottaDiagnosticPanel(diagnose, text => diagnose.Content = text,
                 (text, size) => { var label = owner.PlainText(text); label.FontSize = size; return label; });
             _stack.Children.Add(HeroPlate(new TerracottaLobbyLayout(_hero, _diagnostics, "GlassPresentationEdge")));
 
             // ---------- Host guide ----------
             _hostSteps = new[] {
-                new StepRow(owner, 1, "选择游戏实例", Action("选择实例", _page.ChooseInstance)),
-                new StepRow(owner, 2, "进入存档并对局域网开放", Action("启动游戏", _page.LaunchGame)),
-                new StepRow(owner, 3, "创建房间并分享房间码", null)
+                new StepRow(owner, 1, LauncherText.Get("选择游戏实例"), Action(LauncherText.Get("选择实例"), _page.ChooseInstance)),
+                new StepRow(owner, 2, LauncherText.Get("进入存档并对局域网开放"), Action(LauncherText.Get("启动游戏"), _page.LaunchGame)),
+                new StepRow(owner, 3, LauncherText.Get("创建房间并分享房间码"), null)
             };
-            _hostGuide = GuidePlate("开房准备", "按顺序完成，陶瓦会自动找到你对局域网开放的世界。", _hostSteps);
+            _hostGuide = GuidePlate(LauncherText.Get("开房准备"), LauncherText.Get("按顺序完成，陶瓦会自动找到你对局域网开放的世界。"), _hostSteps);
 
             // ---------- Join guide ----------
             _joinSteps = new[] {
-                new StepRow(owner, 1, "获取房间码", null),
-                new StepRow(owner, 2, "粘贴并加入", null),
-                new StepRow(owner, 3, "进入多人游戏", Action("启动游戏", _page.LaunchGame))
+                new StepRow(owner, 1, LauncherText.Get("获取房间码"), null),
+                new StepRow(owner, 2, LauncherText.Get("粘贴并加入"), null),
+                new StepRow(owner, 3, LauncherText.Get("进入多人游戏"), Action(LauncherText.Get("启动游戏"), _page.LaunchGame))
             };
-            _joinGuide = GuidePlate("加入好友的房间", "支持独立陶瓦、HMCL 与 PCL CE 创建的标准 U/ 房间码。", _joinSteps);
+            _joinGuide = GuidePlate(LauncherText.Get("加入好友的房间"), LauncherText.Get("支持独立陶瓦、HMCL 与 PCL CE 创建的标准 U/ 房间码。"), _joinSteps);
 
             // ---------- Members ----------
             var members = new StackPanel();
             var membersHeader = new Grid { Margin = new Thickness(0, 0, 0, 6) };
             membersHeader.ColumnDefinitions.Add(new ColumnDefinition());
             membersHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var membersTitle = owner.PlainText("房间成员"); membersTitle.FontSize = 16; membersTitle.FontWeight = FontWeights.SemiBold;
+            var membersTitle = owner.PlainText(LauncherText.Get("房间成员")); membersTitle.FontSize = 16; membersTitle.FontWeight = FontWeights.SemiBold;
             _membersCount = owner.PlainText(""); _membersCount.FontSize = 12; _membersCount.VerticalAlignment = VerticalAlignment.Center;
             _membersCount.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationSecondary");
             Grid.SetColumn(_membersCount, 1);
@@ -406,16 +406,16 @@ internal sealed partial class GlassTerracottaPage : ContentControl, IDisposable
             int players = _page.Players.Count;
 
             // Headline and detail.
-            string headline = activity is not null && stage is TerracottaLobbyController.LobbyStage.Setup ? "正在准备陶瓦联机" : stage switch
+            string headline = activity is not null && stage is TerracottaLobbyController.LobbyStage.Setup ? LauncherText.Get("正在准备陶瓦联机") : stage switch
             {
-                TerracottaLobbyController.LobbyStage.Setup => "和好友一起联机",
-                TerracottaLobbyController.LobbyStage.Lobby => joinFlow ? "加入好友的世界" : "邀请好友来你的世界",
-                TerracottaLobbyController.LobbyStage.Connecting => host ? "正在开设房间" : "正在连接房主",
-                TerracottaLobbyController.LobbyStage.Room => host ? "房间已就绪" : "已加入房间",
-                _ => "联机已中断"
+                TerracottaLobbyController.LobbyStage.Setup => LauncherText.Get("和好友一起联机"),
+                TerracottaLobbyController.LobbyStage.Lobby => joinFlow ? LauncherText.Get("加入好友的世界") : LauncherText.Get("邀请好友来你的世界"),
+                TerracottaLobbyController.LobbyStage.Connecting => host ? LauncherText.Get("正在开设房间") : LauncherText.Get("正在连接房主"),
+                TerracottaLobbyController.LobbyStage.Room => host ? LauncherText.Get("房间已就绪") : LauncherText.Get("已加入房间"),
+                _ => LauncherText.Get("联机已中断")
             };
             string detail = activity ?? (lobby
-                ? joinFlow ? "粘贴房主分享的房间码，即可加入对方的世界。" : "在游戏中对局域网开放存档后创建房间，再把房间码发给好友。"
+                ? joinFlow ? LauncherText.Get("粘贴房主分享的房间码，即可加入对方的世界。") : LauncherText.Get("在游戏中对局域网开放存档后创建房间，再把房间码发给好友。")
                 : _page.StatusText);
             SetHeadline(headline, stage == TerracottaLobbyController.LobbyStage.Failed);
             _detail.Text = detail;
@@ -426,10 +426,10 @@ internal sealed partial class GlassTerracottaPage : ContentControl, IDisposable
             _chip.Visibility = Visible(stage != TerracottaLobbyController.LobbyStage.Setup);
             _chipText.Text = stage switch
             {
-                TerracottaLobbyController.LobbyStage.Lobby => "陶瓦联机已就绪",
-                TerracottaLobbyController.LobbyStage.Connecting => "连接中",
-                TerracottaLobbyController.LobbyStage.Room => players > 0 ? $"在线 · {players} 人" : "在线",
-                _ => "已中断"
+                TerracottaLobbyController.LobbyStage.Lobby => LauncherText.Get("陶瓦联机已就绪"),
+                TerracottaLobbyController.LobbyStage.Connecting => LauncherText.Get("连接中"),
+                TerracottaLobbyController.LobbyStage.Room => players > 0 ? LauncherText.Format("在线 · {0} 人", players) : LauncherText.Get("在线"),
+                _ => LauncherText.Get("已中断")
             };
             _chipDot.SetResourceReference(Shape.FillProperty, stage == TerracottaLobbyController.LobbyStage.Failed ? "GlassPresentationDanger" :
                 connecting ? "GlassPresentationSecondary" : "GlassPresentationAccent");
@@ -590,29 +590,29 @@ internal sealed partial class GlassTerracottaPage : ContentControl, IDisposable
             string? instance = _page.InstanceName;
             bool running = _page.GameRunning, chosen = instance is not null;
             int current = scanning ? 3 : !chosen ? 1 : !running ? 2 : 3;
-            _hostSteps[0].Show(chosen ? StepState.Done : StepState.Current, chosen ? "当前实例 · " + instance : "尚未选择游戏实例", true,
+            _hostSteps[0].Show(chosen ? StepState.Done : StepState.Current, chosen ? LauncherText.Get("当前实例 · ") + instance : LauncherText.Get("尚未选择游戏实例"), true,
                 idle && _page.CanChooseInstance);
             _hostSteps[1].Show(running ? StepState.Done : current == 2 ? StepState.Current : StepState.Pending,
-                running ? "游戏运行中 · 进入存档后按 Esc，选择「对局域网开放」" : "启动游戏，进入存档后按 Esc，选择「对局域网开放」",
+                running ? LauncherText.Get("游戏运行中 · 进入存档后按 Esc，选择「对局域网开放」") : LauncherText.Get("启动游戏，进入存档后按 Esc，选择「对局域网开放」"),
                 !running, idle && _page.CanLaunch);
             _hostSteps[2].Show(current == 3 ? StepState.Current : StepState.Pending,
-                scanning ? _page.StatusText : "点击上方“创建房间”，陶瓦会生成房间码", false, false);
+                scanning ? _page.StatusText : LauncherText.Get("点击上方“创建房间”，陶瓦会生成房间码"), false, false);
         }
 
         private void UpdateJoinSteps(bool idle, bool connecting)
         {
             bool hasCode = !string.IsNullOrWhiteSpace(_page.Code), running = _page.GameRunning;
-            _joinSteps[0].Show(hasCode || connecting ? StepState.Done : StepState.Current, "向房主索要以 U/ 开头的房间码", false, false);
+            _joinSteps[0].Show(hasCode || connecting ? StepState.Done : StepState.Current, LauncherText.Get("向房主索要以 U/ 开头的房间码"), false, false);
             _joinSteps[1].Show(connecting ? StepState.Current : hasCode ? StepState.Current : StepState.Pending,
-                connecting ? _page.StatusText : "粘贴到上方输入框，点击“加入房间”", false, false);
+                connecting ? _page.StatusText : LauncherText.Get("粘贴到上方输入框，点击“加入房间”"), false, false);
             _joinSteps[2].Show(running ? StepState.Done : StepState.Pending,
-                running ? "游戏运行中 · 加入后在多人游戏列表中进入房间" : "加入后启动游戏，在多人游戏列表中进入房间", !running, idle && _page.CanLaunch);
+                running ? LauncherText.Get("游戏运行中 · 加入后在多人游戏列表中进入房间") : LauncherText.Get("加入后启动游戏，在多人游戏列表中进入房间"), !running, idle && _page.CanLaunch);
         }
 
         private void UpdateMembers()
         {
             IReadOnlyList<TerracottaPlayer> players = _page.Players;
-            _membersCount.Text = players.Count + " 人";
+            _membersCount.Text = LauncherText.Format("{0} 人", players.Count);
             string signature = string.Join("\n", players.Select(player => player.Name + "\t" + player.Kind + "\t" + player.Vendor));
             if (signature == _membersSignature) return;
             _membersSignature = signature;
@@ -626,9 +626,9 @@ internal sealed partial class GlassTerracottaPage : ContentControl, IDisposable
 
         private FrameworkElement MemberRow(TerracottaPlayer player)
         {
-            string name = string.IsNullOrWhiteSpace(player.Name) ? "玩家" : player.Name.Trim();
+            string name = string.IsNullOrWhiteSpace(player.Name) ? LauncherText.Get("玩家") : player.Name.Trim();
             bool hostRow = player.Kind == "HOST";
-            string role = hostRow ? "房主" : player.Kind == "LOCAL" ? "本机" : "成员";
+            string role = hostRow ? LauncherText.Get("房主") : player.Kind == "LOCAL" ? LauncherText.Get("本机") : LauncherText.Get("成员");
             var row = new Grid { MinHeight = 54 };
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             row.ColumnDefinitions.Add(new ColumnDefinition());

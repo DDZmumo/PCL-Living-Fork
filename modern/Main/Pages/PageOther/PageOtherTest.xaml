@@ -13,9 +13,9 @@
                     <TextBlock Text="{lang:Tr '工具百宝箱'}" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,12" />
                     <Grid>
                         <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="15" /><ColumnDefinition /><ColumnDefinition Width="15" /><ColumnDefinition /><ColumnDefinition Width="15" /><ColumnDefinition /></Grid.ColumnDefinitions>
-                        <Button Style="{DynamicResource GlassPresentationButton}" x:Name="BtnJrrp" Content="{lang:Tr '今日人品'}" Height="36" Grid.Column="0" Click="BtnJrrp_Click" ToolTip="看看今天的运气；同一天、同一设备的结果保持一致。" />
-                        <Button Style="{DynamicResource GlassPresentationButton}" x:Name="BtnMemory" Content="{lang:Tr '内存优化'}" Height="36" Grid.Column="2" ToolTip="整理系统工作集和缓存，需要管理员权限，可能短暂影响系统响应。" />
-                        <Button Style="{DynamicResource GlassPresentationButton}" Foreground="{DynamicResource GlassPresentationCautionText}" x:Name="BtnClear" Content="{lang:Tr '清理游戏垃圾'}" Height="36" Grid.Column="4" ToolTip="清理已添加游戏目录中的日志、崩溃报告和可重建的临时文件。" />
+                        <Button Style="{DynamicResource GlassPresentationButton}" x:Name="BtnJrrp" Content="{lang:Tr '今日人品'}" Height="36" Grid.Column="0" Click="BtnJrrp_Click" ToolTip="{lang:Tr '看看今天的运气；同一天、同一设备的结果保持一致。'}" />
+                        <Button Style="{DynamicResource GlassPresentationButton}" x:Name="BtnMemory" Content="{lang:Tr '内存优化'}" Height="36" Grid.Column="2" ToolTip="{lang:Tr '整理系统工作集和缓存，需要管理员权限，可能短暂影响系统响应。'}" />
+                        <Button Style="{DynamicResource GlassPresentationButton}" Foreground="{DynamicResource GlassPresentationCautionText}" x:Name="BtnClear" Content="{lang:Tr '清理游戏垃圾'}" Height="36" Grid.Column="4" ToolTip="{lang:Tr '清理已添加游戏目录中的日志、崩溃报告和可重建的临时文件。'}" />
                         <Button Style="{DynamicResource GlassPresentationButton}" x:Name="BtnSurprise" Content="{lang:Tr '千万别点'}" Foreground="{DynamicResource GlassPresentationWarnText}" BorderBrush="{DynamicResource GlassPresentationWarnEdge}" Height="36" Grid.Column="6" Click="BtnSurprise_Click" />
                     </Grid>
                 </StackPanel>
@@ -24,7 +24,7 @@
                 <StackPanel>
                     <TextBlock Text="{lang:Tr '下载自定义文件'}" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,12" />
                     <StackPanel>
-                        <TextBlock FontSize="13" Text="使用 PCL 的多线程下载引擎下载文件。需要登录或不提供直链的网站可能无法下载。" TextWrapping="Wrap" Margin="0,0,0,12" />
+                        <TextBlock FontSize="13" Text="{lang:Tr '使用 PCL 的多线程下载引擎下载文件。需要登录或不提供直链的网站可能无法下载。'}" TextWrapping="Wrap" Margin="0,0,0,12" />
                         <Grid>
                             <Grid.ColumnDefinitions><ColumnDefinition Width="75" /><ColumnDefinition /><ColumnDefinition Width="10" /><ColumnDefinition Width="60" /></Grid.ColumnDefinitions>
                             <Grid.RowDefinitions><RowDefinition Height="Auto" MinHeight="38" /><RowDefinition Height="12" /><RowDefinition Height="Auto" MinHeight="38" /><RowDefinition Height="12" /><RowDefinition Height="Auto" MinHeight="38" /></Grid.RowDefinitions>

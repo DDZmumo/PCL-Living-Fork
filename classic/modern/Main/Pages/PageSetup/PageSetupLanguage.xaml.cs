@@ -6,6 +6,6 @@ public partial class PageSetupLanguage : MyPageRight
     public PageSetupLanguage()
     {
         InitializeComponent();
-        LauncherLanguage.Bind(Picker, Status, code => Sample.Text = LauncherText.Get(LauncherLanguage.Sample, code));
+        PendingLanguage.Children.Add(LauncherLanguage.Bind(Picker, Status, code => Sample.Text = LauncherText.Get(LauncherLanguage.Sample, code)));
     }
 }

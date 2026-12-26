@@ -45,7 +45,7 @@
                                 <Setter Property="HorizontalAlignment" Value="Right" />
                                 <Setter Property="VerticalAlignment" Value="Top" />
                                 <Setter Property="Margin" Value="0,5,32,0" />
-                                <Setter Property="ToolTip" Value="撤销更改" />
+                                <Setter Property="ToolTip" Value="{lang:Tr '撤销更改'}" />
                                 <Setter Property="Cursor" Value="Hand" />
                             </Style>
                             <Style x:Key="ModifyClearButton" TargetType="{x:Type local:MyIconButton}">
@@ -54,7 +54,7 @@
                                 <Setter Property="HorizontalAlignment" Value="Right" />
                                 <Setter Property="VerticalAlignment" Value="Top" />
                                 <Setter Property="Margin" Value="0,5,32,0" />
-                                <Setter Property="ToolTip" Value="取消安装" />
+                                <Setter Property="ToolTip" Value="{lang:Tr '取消安装'}" />
                             </Style>
                         </StackPanel.Resources>
                         <StackPanel.RenderTransform>
@@ -70,10 +70,10 @@
                                                 Theme="Black" LogoScale="0.55" Logo="{StaticResource ModifyRestoreLogo}" />
                         </local:MyCard>
                         <local:MyHint x:Name="HintSelectName" Theme="Red" Visibility="Collapsed" />
-                        <local:MyHint Text="如果不安装 Fabric API，大多数 Mod 都会无法使用！" Margin="0,10,0,0" x:Name="HintFabricAPI" Theme="Red" />
-                        <local:MyHint Text="必须安装 OptiFabric 才能正常使用 OptiFine！" Margin="0,10,0,0" x:Name="HintOptiFabric" Theme="Red" />
-                        <local:MyHint Text="安装结束后，请在 Mod 下载中搜索 OptiFabric Origins 并下载，否则 OptiFine 会无法使用！" Margin="0,10,0,0" x:Name="HintOptiFabricOld" Theme="Yellow" />
-                        <local:MyHint Text="OptiFine 与一部分 Mod 的兼容性不佳，请谨慎安装。" Margin="0,10,0,0" x:Name="HintModOptiFine" Theme="Yellow" />
+                        <local:MyHint Text="{lang:Tr '如果不安装 Fabric API，大多数 Mod 都会无法使用！'}" Margin="0,10,0,0" x:Name="HintFabricAPI" Theme="Red" />
+                        <local:MyHint Text="{lang:Tr '必须安装 OptiFabric 才能正常使用 OptiFine！'}" Margin="0,10,0,0" x:Name="HintOptiFabric" Theme="Red" />
+                        <local:MyHint Text="{lang:Tr '安装结束后，请在 Mod 下载中搜索 OptiFabric Origins 并下载，否则 OptiFine 会无法使用！'}" Margin="0,10,0,0" x:Name="HintOptiFabricOld" Theme="Yellow" />
+                        <local:MyHint Text="{lang:Tr 'OptiFine 与一部分 Mod 的兼容性不佳，请谨慎安装。'}" Margin="0,10,0,0" x:Name="HintModOptiFine" Theme="Yellow" />
                         <local:MyCard Title="Minecraft" Height="40" Margin="0,12,0,0" x:Name="CardMinecraft" Visibility="Collapsed">
                             <Grid x:Name="PanMinecraftInfo" Height="18" Margin="132,11,35,0" VerticalAlignment="Top">
                                 <Grid.ColumnDefinitions>

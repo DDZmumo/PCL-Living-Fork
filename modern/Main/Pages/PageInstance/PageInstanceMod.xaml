@@ -32,7 +32,7 @@
                     <StackPanel>
                         <DockPanel x:Name="PanSortHeader" Margin="4,0,4,3">
                             <Button x:Name="BtnSort" DockPanel.Dock="Right" Margin="8,0,0,0" Style="{DynamicResource GlassPresentationButton}"
-                                ToolTip="切换本地创建时间的正序与倒序。" />
+                                ToolTip="{lang:Tr '切换本地创建时间的正序与倒序。'}" />
                             <WrapPanel x:Name="PanFilter">
                                 <RadioButton x:Name="BtnFilterAll" Content="{lang:Tr '全部'}" IsChecked="True" Style="{DynamicResource GlassLocalResourceFilter}" />
                                 <RadioButton x:Name="BtnFilterEnabled" Content="{lang:Tr '已启用'}" Style="{DynamicResource GlassLocalResourceFilter}" />

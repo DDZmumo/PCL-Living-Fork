@@ -12,7 +12,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
  <Grid>
   <local:MyScrollViewer x:Name="PanBack" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
    <StackPanel Margin="25,10">
-    <local:MySearchBox x:Name="SearchBox" Margin="0,15" HintText="搜索还原点 / 版本 / 时间" />
+    <local:MySearchBox x:Name="SearchBox" Margin="0,15" HintText="{lang:Tr '搜索还原点 / 版本 / 时间'}" />
     <local:MyHint x:Name="HintMmcHistory" Visibility="Collapsed" Margin="0,0,0,15" />
     <local:MyCard Margin="0,0,0,15">
      <Grid Margin="15,15,0,15" Height="35" Grid.IsSharedSizeScope="True">
@@ -52,7 +52,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" SharedSizeGroup="HistorySettingsLabel" /><ColumnDefinition /></Grid.ColumnDefinitions>
         <TextBlock x:Name="LabHistoryCount" Text="{lang:Tr '保留份数'}" VerticalAlignment="Center" Margin="0,0,25,0" />
         <StackPanel Grid.Column="1" Orientation="Horizontal">
-       <local:MyTextBox x:Name="TextRetention" Width="65" MaxLength="3" Text="10" ShowValidateResult="False" ToolTip="允许 1 到 100 个自动还原点，手动还原点不计入。">
+       <local:MyTextBox x:Name="TextRetention" Width="65" MaxLength="3" Text="10" ShowValidateResult="False" ToolTip="{lang:Tr '允许 1 到 100 个自动还原点，手动还原点不计入。'}">
         <local:MyTextBox.ValidateRules><local:ValidateInteger Min="1" Max="100" /></local:MyTextBox.ValidateRules>
        </local:MyTextBox>
        <TextBlock Text="{lang:Tr '个自动还原点'}" VerticalAlignment="Center" Margin="10,0,0,0" />
