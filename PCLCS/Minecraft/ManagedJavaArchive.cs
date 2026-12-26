@@ -68,7 +68,14 @@ internal static class ManagedJavaArchive
         MmcInstancePaths.EnsureNoLinks(file);
         await using var archive = new FileStream(file, FileMode.Open, FileAccess.Read,
             FileShare.None, 131_072, FileOptions.Asynchronous | FileOptions.SequentialScan);
-        if (archive.Length is <= 0 or > MaximumBytes || package.Size > 0 && archive.Length != package.Size)
+        byte[] buffer = await VerifyAsync(archive, package, source, progress, token).ConfigureAwait(false);
+        await ExtractAsync(archive, payload, buffer, progress, token).ConfigureAwait(false);
+    }
+
+    internal static async Task<byte[]> VerifyAsync(FileStream archive, JavaRuntimePackage package,
+        JavaRuntimeArchive source, Action<double>? progress, CancellationToken token)
+    {
+        if (!source.HasValidChecksum || archive.Length is <= 0 or > MaximumBytes || package.Size > 0 && archive.Length != package.Size)
             throw new InvalidDataException("Java 安装包的大小与目录记录不符。");
 
         using IncrementalHash hash = IncrementalHash.CreateHash(source.Sha512 is null ? HashAlgorithmName.SHA256 : HashAlgorithmName.SHA512);
@@ -87,7 +94,7 @@ internal static class ManagedJavaArchive
 
         token.ThrowIfCancellationRequested();
         archive.Position = 0;
-        await ExtractAsync(archive, payload, buffer, progress, token).ConfigureAwait(false);
+        return buffer;
     }
 
     private static async Task ExtractAsync(FileStream file, string payload, byte[] buffer, Action<double>? progress, CancellationToken token)

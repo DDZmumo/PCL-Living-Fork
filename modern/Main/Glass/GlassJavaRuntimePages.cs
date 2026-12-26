@@ -119,7 +119,8 @@ internal abstract class GlassJavaRuntimePage : ContentControl
         return tag;
     }
 
-    protected FrameworkElement Row(string? vendorKey, string version, string path, IEnumerable<string> tags, IEnumerable<Button> actions, bool x86 = false)
+    protected FrameworkElement Row(string? vendorKey, string version, string path, IEnumerable<string> tags, IEnumerable<Button> actions,
+        bool x86 = false, Func<TextBlock, FrameworkElement>? header = null)
     {
         var vendor = Graphics.VendorOf(vendorKey);
         var row = new Grid { MinHeight = 72, Background = Brushes.Transparent };
@@ -138,7 +139,7 @@ internal abstract class GlassJavaRuntimePage : ContentControl
         var versionRun = new System.Windows.Documents.Run("   " + version) { FontSize = 13 };
         versionRun.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "GlassPresentationSecondary");
         title.Inlines.Add(versionRun);
-        text.Children.Add(title);
+        text.Children.Add(header?.Invoke(title) ?? title);
         var tagRow = new WrapPanel { Margin = new Thickness(0, 5, 0, 0) };
         foreach (string tagText in tags.Where(tag => !string.IsNullOrWhiteSpace(tag))) {
             bool warn = x86 && tagText is "x86" or "32 位";
@@ -170,6 +171,7 @@ internal sealed class GlassJavaManagementPage : GlassJavaRuntimePage
     private readonly TextBlock _prioritySummary;
     private readonly Button _priorityRefresh;
     private readonly Button _refresh, _import;
+    private readonly JavaUpdatePanel _updates = new() { Margin = new Thickness(0, 10, 0, 0) };
     private readonly Dictionary<string, string> _detectedPackages = new(StringComparer.OrdinalIgnoreCase);
     private Java[] _entries = [];
     private bool _loadData, _primed, _busy, _editable;
@@ -246,6 +248,7 @@ internal sealed class GlassJavaManagementPage : GlassJavaRuntimePage
         AutomationProperties.SetName(_filter, LauncherText.Get("筛选本机 Java"));
         _filter.TextChanged += (_, _) => Refresh();
         body.Children.Add(input);
+        body.Children.Add(_updates);
         _status = Theme.Note("", 13);
         _status.Margin = new Thickness(2, 10, 0, 0);
         body.Children.Add(_status);
@@ -277,6 +280,7 @@ internal sealed class GlassJavaManagementPage : GlassJavaRuntimePage
         string[] words = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         var rows = next.Where(java => words.All(word => (java.Folder + " " + java.Version + " " + java.Distribution + " " + java.Architecture)
             .Contains(word, StringComparison.OrdinalIgnoreCase))).ToArray();
+        _updates.SetEntries(rows, busy, editable);
         _count.Text = next.Length == 0 ? "" : rows.Length == next.Length ? LauncherText.Format("{0} 个", next.Length) : LauncherText.Format("{0} / {1} 个", rows.Length, next.Length);
         _status.Text = busy ? LauncherText.Get("正在搜索本机 Java……") : next.Length == 0 ? LauncherText.Get("尚未找到 Java，可以刷新搜索或手动导入。") :
             rows.Length == 0 ? LauncherText.Get("没有符合筛选条件的 Java。") : "";
@@ -326,8 +330,8 @@ internal sealed class GlassJavaManagementPage : GlassJavaRuntimePage
         }
         string architecture = Graphics.ArchitectureLabel(java.Architecture);
         return Row(java.Distribution, java.RuntimeVersion ?? java.Version?.ToString() ?? LauncherText.Get("版本待检测"), java.Folder.TrimEnd('\\'),
-            [ReadPackageType(java), architecture, java.VirtualMachine ?? "", managed ? "启动器安装" : ""],
-            actions, Graphics.Is32Bit(java.Architecture));
+            [ReadPackageType(java), architecture, java.VirtualMachine ?? "", managed ? LauncherText.Get("启动器安装") : ""],
+            actions, Graphics.Is32Bit(java.Architecture), title => _updates.Header(java, title));
     }
 
     private string ReadPackageType(Java java)
@@ -732,8 +736,8 @@ internal sealed class GlassJavaDownloadPage : GlassJavaRuntimePage, IDisposable
                 .Select(java => (Runtime: java, Package: ManagedJavaRuntimeStore.GetInstalledPackage(ManagedJavaRuntimeStore.DefaultRoot, java))).ToArray();
             foreach (JavaRuntimePackage item in items)
             {
-                var installed = installations.Any(entry => entry.Package?.IsSameArchive(item) == true) ? "本机已有" :
-                    installations.Any(entry => entry.Package is null && JavaRuntimeCatalog.MatchesLocalRuntime(item, entry.Runtime)) ? "本机同版本" : "";
+                var installed = installations.Any(entry => entry.Package?.IsSameArchive(item) == true) ? LauncherText.Get("本机已有") :
+                    installations.Any(entry => entry.Package is null && JavaRuntimeCatalog.MatchesLocalRuntime(item, entry.Runtime)) ? LauncherText.Get("本机同版本") : "";
                 var size = item.Size <= 0 ? LauncherText.Get("大小未知") : StringUtils.FormatByteSize(item.Size);
                 var download = GlassControls.Command(LauncherText.Get("开始下载"), () => JavaRuntimeDownloads.StartInstall(item),
                     GlassControls.Tone.Primary, GlassControls.Size.Inline);

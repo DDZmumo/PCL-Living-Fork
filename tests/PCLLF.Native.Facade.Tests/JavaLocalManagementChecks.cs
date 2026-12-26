@@ -1,5 +1,7 @@
+extern alias classic;
 using System.Diagnostics;
 using System.Windows;
+using Application = System.Windows.Application;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Data;
@@ -24,6 +26,8 @@ internal static class JavaLocalManagementChecks {
             X86Libraries();
             VendorMarks();
             ManagementView();
+            UpdatePanel(false);
+            UpdatePanel(true);
             environment.AssertNoForbiddenIo();
             Console.WriteLine("PASS local Java management: discovery, cached probes, launch validation and native priority menu ordering.");
         } finally { try { ConfigProviders.Default.Save(); } finally { ConfigProviders.Default = previous; } }
@@ -181,6 +185,128 @@ internal static class JavaLocalManagementChecks {
             page.Refresh();
             Native.Check(JavaRuntimeDownloads.CanManage && combo.IsEnabled, "Java management stayed disabled after unlock");
         } finally { PackGuard.ReadPolicy = provider; }
+    }
+
+    // Exercise the actual WPF controls. Only the catalogue response is synthetic.
+    private static void UpdatePanel(bool classicShell) {
+        var original = Application.Current.Resources;
+        var window = new Window { Width = 460, Height = 360, Left = -30000, Top = -30000, ShowActivated = false, ShowInTaskbar = false };
+        var context = SynchronizationContext.Current;
+        var provider = PackGuard.ReadPolicy;
+        try {
+            SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext(window.Dispatcher));
+            if (classicShell) Application.Current.Resources = new classic::PCL.ClassicApplicationResources();
+            var rows = Configs.JavaList.Get()!.ToArray();
+            Native.Check(rows.Length == 2, "Missing isolated local runtimes.");
+            var package = new JavaRuntimePackage("abcdef", "temurin", "21.0.12+7", 21, "x64", "jre", "fixture.zip", 10);
+            Func<Java, CancellationToken, Task<JavaUpdateResult>> query = (row, _) =>
+                Task.FromResult(ReferenceEquals(row, rows[0]) ? new JavaUpdateResult(JavaUpdateState.Available, package) : new(JavaUpdateState.Current));
+            Task<JavaUpdateResult> Fetch(Java java, CancellationToken token) => query(java, token);
+            StackPanel panel = classicShell ? new classic::PCL.JavaUpdatePanel(Fetch) : new JavaUpdatePanel(Fetch);
+            void Configure(Java[] entries, bool scanning = false, bool editable = true) {
+                if (panel is JavaUpdatePanel glass) glass.SetEntries(entries, scanning, editable);
+                else ((classic::PCL.JavaUpdatePanel)panel).SetEntries(entries, scanning, editable);
+            }
+            var body = new StackPanel { Children = { panel } };
+            var frame = new Border { Child = body, Padding = new Thickness(14), Background = Brushes.White };
+            if (!classicShell) {
+                frame.Background = new SolidColorBrush(Color.FromRgb(39, 40, 43));
+                frame.Resources.MergedDictionaries.Add(GlassPageResources.GetSharedResources());
+                frame.Resources[GlassTheme.ResourceKey] = GlassTheme.For(true);
+                new GlassPageResources(frame).ApplyPalette();
+            }
+            FrameworkElement Command(string id) => Descendants(body).OfType<FrameworkElement>()
+                .Single(x => AutomationProperties.GetAutomationId(x) == id);
+            static void Click(FrameworkElement button) {
+                if (button is Button glass) glass.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                else ((classic::PCL.MyButton)button).PerformClick();
+            }
+            var summary = (TextBlock)Native.Get(panel, "_summary")!;
+            var check = Command("Java.CheckUpdates");
+            Configure(rows);
+            // Use the real per-installation row builders. The classic settings shell itself
+            // is detached so it cannot launch a discovery pass during this isolated check.
+            object view = classicShell
+                ? System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(classic::PCL.ClassicJavaManagementView))
+                : new GlassJavaManagementPage(() => { });
+            if (classicShell) Native.Set(view, "_jdk", new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase));
+            Native.Set(view, "_updates", panel);
+            foreach (var row in rows)
+                body.Children.Add((FrameworkElement)Native.Call(view.GetType(), classicShell ? "Row" : "Installed", view, row)!);
+            Border Slot(int index) => Descendants(body.Children[index + 1]).OfType<Border>()
+                .Single(b => AutomationProperties.GetAutomationId(b) == "Java.UpdateStatus");
+            bool Cleared() => Slot(0).Child == null && Slot(1).Child == null;
+            window.Content = frame;
+            window.Show();
+            window.UpdateLayout();
+            Click(check);
+            VisualAssetChecks.Pump(() => check.IsEnabled && Slot(0).IsVisible && Slot(1).IsVisible, "inline Java catalogue result");
+            window.UpdateLayout();
+            Native.Check(summary.Text == LauncherText.Format("可更新 {0} · 已是最新 {1} · 未确认 {2}", 1, 1, 0) &&
+                panel.Children.Count == 1 && Slot(0).Child == Command("Java.DownloadUpdate") &&
+                AutomationProperties.GetName(Slot(1).Child) == LauncherText.Get("已是最新") &&
+                Slot(0).ActualWidth > 0 && Slot(1).ActualWidth > 0,
+                "The result list was duplicated above the installed rows, or the wrong row received the update.");
+            if (Environment.GetEnvironmentVariable("PCLLF_JAVA_UPDATE_PREVIEW") is { Length: > 0 } path) {
+                window.Width = 770;
+                window.UpdateLayout();
+                frame.HorizontalAlignment = HorizontalAlignment.Left;
+                frame.VerticalAlignment = VerticalAlignment.Top;
+                window.UpdateLayout();
+                VisualAssetChecks.Render(frame, Path.Combine(path, classicShell ? "classic-java.png" : "modern-java.png"),
+                    730, classicShell ? 180 : 235);
+            }
+            query = (row, _) => ReferenceEquals(row, rows[0]) ? Task.FromResult(new JavaUpdateResult(JavaUpdateState.Available, package)) :
+                throw new InvalidDataException("Incomplete metadata");
+            Click(check);
+            VisualAssetChecks.Pump(() => check.IsEnabled && Slot(1).IsVisible, "partial Java result");
+            Native.Check(summary.Text == LauncherText.Format("可更新 {0} · 已是最新 {1} · 未确认 {2}", 1, 0, 1) &&
+                Slot(0).Child == Command("Java.DownloadUpdate") &&
+                AutomationProperties.GetName(Slot(1).Child) == LauncherText.Get("查询失败"),
+                "A single catalogue error discarded other updates.");
+            Configure(rows, editable: false);
+            Native.Check(!check.IsEnabled && Cleared(), "A read-only pack retained a Java update action.");
+            Configure(rows, scanning: true);
+            Native.Check(!check.IsEnabled, "Checked updates during a Java scan.");
+            Configure([]);
+            Native.Check(!check.IsEnabled, "An empty Java list allowed an update check.");
+
+            foreach (var change in new[] { "cancel", "filter", "rescan", "lock", "policy", "detach" }) {
+                Configure([rows[0]]);
+                var response = new TaskCompletionSource<JavaUpdateResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var started = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+                query = (_, token) => { started.SetResult(token); return response.Task; };
+                var work = panel is JavaUpdatePanel glass ? glass.CheckAsync() : ((classic::PCL.JavaUpdatePanel)panel).CheckAsync();
+                VisualAssetChecks.Pump(() => started.Task.IsCompleted, "Java update request");
+                switch (change) {
+                    case "cancel": Click(Command("Java.CancelCheck")); break;
+                    case "filter": Configure([rows[1]]); break;
+                    case "rescan": Configure(rows, scanning: true); break;
+                    case "lock": Configure(rows, editable: false); break;
+                    case "policy":
+                        var policy = new ModpackPolicy { [PackFeature.Java] = PackAccess.ReadOnly };
+                        PackGuard.ReadPolicy = () => policy;
+                        response.SetResult(new(JavaUpdateState.Available, package));
+                        break;
+                    case "detach": window.Content = null; break;
+                }
+                VisualAssetChecks.Pump(() => started.Task.Result.IsCancellationRequested, "Java update cancellation: " + change);
+                response.TrySetResult(new(JavaUpdateState.Available, package));
+                VisualAssetChecks.Pump(() => work.IsCompleted, "late Java update response");
+                work.GetAwaiter().GetResult();
+                Native.Check(Cleared(), "Stale Java update after " + change);
+                if (change == "policy") {
+                    Native.Check(!check.IsEnabled, "A policy change during a check left the UI editable.");
+                    PackGuard.ReadPolicy = provider;
+                }
+            }
+            Console.WriteLine($"PASS {(classicShell ? "classic" : "modern")} Java update results, cancellation, filter, scan, lock and unload.");
+        } finally {
+            window.Close();
+            SynchronizationContext.SetSynchronizationContext(context);
+            PackGuard.ReadPolicy = provider;
+            Application.Current.Resources = original;
+        }
     }
 
     private static Type DiscoveryType() => typeof(Java).Assembly.GetType("PCLCS.WindowsJavaDiscovery", throwOnError: true)!;

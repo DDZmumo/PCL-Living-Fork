@@ -24,15 +24,17 @@ namespace PCL;
 /// </summary>
 internal sealed class ClassicJavaManagementView
 {
+    private readonly JavaUpdatePanel _updates = new() { Margin = new Thickness(13, 8, 13, 2) };
     private readonly PageSetupLaunch _page;
     internal StackPanel Root { get; } = new() { Margin = new Thickness(25, 10, 25, 25) };
     private readonly MyCard _installedCard;
     private readonly StackPanel _groups = new();
-    private readonly MyLoading _searching = ClassicJavaParts.Spinner("正在搜索本机 Java…");
+    private readonly MyLoading _searching = ClassicJavaParts.Spinner(LauncherText.Get("正在搜索本机 Java…"));
     private readonly Dictionary<string, bool> _jdk = new(StringComparer.OrdinalIgnoreCase);
     private readonly DispatcherTimer _poll;
     private bool _queued;
     private string _signature = "";
+    private bool _editable;
 
     internal ClassicJavaManagementView(PageSetupLaunch page)
     {
@@ -69,6 +71,7 @@ internal sealed class ClassicJavaManagementView
         Grid.SetColumn(buttons, 1);
         tools.Children.Add(buttons);
         installed.Children.Add(tools);
+        installed.Children.Add(_updates);
         var status = ClassicJavaParts.Take(page.LabJavaManagementStatus);
         status.Margin = new Thickness(13, 6, 13, 2);
         status.Opacity = .7;
@@ -82,7 +85,7 @@ internal sealed class ClassicJavaManagementView
         _poll = new DispatcherTimer(DispatcherPriority.Background, Root.Dispatcher) { Interval = TimeSpan.FromMilliseconds(500) };
         _poll.Tick += (_, _) => {
             bool searching = ModJava.JavaListRefreshWorker.Running;
-            if (searching != (_searching.Visibility == Visibility.Visible)) Refresh();
+            if (searching != (_searching.Visibility == Visibility.Visible) || _editable != JavaRuntimeDownloads.CanManage) Refresh();
         };
         PCLLF.Wpf.Motion.WindowActivity.TrackTimer(Root, _poll, Refresh);
     }
@@ -108,10 +111,12 @@ internal sealed class ClassicJavaManagementView
         // The original rows carry each Java and the filter result.
         List<Java> shown = _page.PanJavaRows.Children.OfType<MyListItem>()
             .Where(row => row.Visibility == Visibility.Visible && row.Tag is Java).Select(row => (Java)row.Tag).ToList();
+        _editable = JavaRuntimeDownloads.CanManage;
+        bool changed = _updates.SetEntries(shown, searching, _editable);
         int total = _page.PanJavaRows.Children.Count;
-        _installedCard.Title = total == 0 ? LauncherText.Get("本机 Java") : shown.Count == total ? $"本机 Java ({total})" : $"本机 Java ({shown.Count} / {total})";
-        string signature = string.Join("|", shown.Select(java => java.JavaExePath + ":" + java.Version + ":" + JavaRuntimeDownloads.IsManaged(java)));
-        if (signature == _signature) return;
+        _installedCard.Title = total == 0 ? LauncherText.Get("本机 Java") : shown.Count == total ? LauncherText.Format("本机 Java ({0})", total) : LauncherText.Format("本机 Java ({0} / {1})", shown.Count, total);
+        string signature = _editable + ":" + string.Join("|", shown.Select(java => java.JavaExePath + ":" + java.RuntimeVersion + ":" + java.Version + ":" + JavaRuntimeDownloads.IsManaged(java)));
+        if (!changed && signature == _signature) return;
         _signature = signature;
         _groups.Children.Clear();
         foreach (var group in shown.GroupBy(java => GlassPresentationSession.ClassicJavaMajor(java.Version)).OrderByDescending(group => group.Key ?? -1))
@@ -121,8 +126,8 @@ internal sealed class ClassicJavaManagementView
     private MyCard GroupCard(int? major, IReadOnlyList<Java> javas)
     {
         string range = GlassPresentationSession.ClassicMinecraftRange(major);
-        string title = (major is { } value ? "Java " + value.ToString(CultureInfo.InvariantCulture) : "版本待检测") +
-            (range.Length > 0 ? " · 适用于 " + range : "") + $" ({javas.Count})";
+        string title = (major is { } value ? "Java " + value.ToString(CultureInfo.InvariantCulture) : LauncherText.Get("版本待检测")) +
+            (range.Length > 0 ? " · " + LauncherText.Format("适用于 {0}", range) : "") + $" ({javas.Count})";
         var (card, body) = ClassicAccountsPage.Card(title, list: true);
         foreach (Java java in javas) body.Children.Add(Row(java));
         return card;
@@ -132,29 +137,35 @@ internal sealed class ClassicJavaManagementView
     {
         var (vendorName, logo) = GlassPresentationSession.ClassicJavaVendor(java.Distribution);
         bool managed = JavaRuntimeDownloads.IsManaged(java);
-        string version = java.RuntimeVersion ?? java.Version?.ToString() ?? "版本待检测";
+        string version = java.RuntimeVersion ?? java.Version?.ToString() ?? LauncherText.Get("版本待检测");
         var facts = new List<string>();
         if (java.PackageType is { } packageType) facts.Add(packageType.ToUpperInvariant());
         else if (IsJdk(java) is { } jdk) facts.Add(jdk ? "JDK" : "JRE");
         if (GlassPresentationSession.ClassicArchitectureLabel(java.Architecture) is { Length: > 0 } architecture) facts.Add(architecture);
         if (!string.IsNullOrWhiteSpace(java.VirtualMachine)) facts.Add(java.VirtualMachine!);
-        if (managed) facts.Add("启动器安装");
+        if (managed) facts.Add(LauncherText.Get("启动器安装"));
         facts.Add(java.Folder.TrimEnd('\\'));
 
-        var open = ClassicAccountsPage.RowButton(ModBase.Logo.IconButtonOpen, "打开 Java 所在文件夹", () => ModBase.OpenExplorer(java.Folder));
+        var open = ClassicAccountsPage.RowButton(ModBase.Logo.IconButtonOpen, LauncherText.Get("打开 Java 所在文件夹"), () => ModBase.OpenExplorer(java.Folder));
         var actions = new List<MyIconButton> { open };
         if (managed) {
-            var uninstall = ClassicAccountsPage.RowButton(ModBase.Logo.IconButtonDelete, "卸载此 Java", () => JavaRuntimeDownloads.StartUninstall(java));
+            var uninstall = ClassicAccountsPage.RowButton(ModBase.Logo.IconButtonDelete, LauncherText.Get("卸载此 Java"), () => JavaRuntimeDownloads.StartUninstall(java));
             uninstall.IsEnabled = JavaRuntimeDownloads.CanManage;
             actions.Add(uninstall);
         }
         string title = vendorName + " " + version;
         MyListItem row = ClassicAccountsPage.Row(title, string.Join(" · ", facts),
             () => ModMain.MyMsgBox($"{title}\n{string.Join(" · ", facts.Take(facts.Count - 1))}\n\n{java.JavaExePath}", LauncherText.Get("Java 详情")));
+        row.Children.Remove(row.LabTitle);
+        var header = _updates.Header(java, row.LabTitle);
+        Grid.SetRow(header, Grid.GetRow(row.LabTitle));
+        Grid.SetColumn(header, Grid.GetColumn(row.LabTitle));
+        row.Children.Add(header);
+        row.Height = 54;
         ClassicJavaParts.SetLogo(row, logo);
         row.Buttons = actions;
         row.ToolTip = GlassPresentationSession.ClassicIs32Bit(java.Architecture)
-            ? java.JavaExePath + $"\n32 位 Java 的启动堆内存上限为 {Java.X86MaxHeapMiB} MiB，只适用于支持 x86 的游戏版本。"
+            ? java.JavaExePath + "\n" + LauncherText.Format("32 位 Java 的启动堆内存上限为 {0} MiB，只适用于支持 x86 的游戏版本。", Java.X86MaxHeapMiB)
             : java.JavaExePath;
         return row;
     }
@@ -187,7 +198,7 @@ internal sealed class ClassicJavaDownloadView
     private readonly StackPanel _architectures = new() { Orientation = Orientation.Horizontal }, _types = new() { Orientation = Orientation.Horizontal };
     private readonly MyCard _resultsCard;
     private readonly StackPanel _results = new();
-    private readonly MyLoading _searching = ClassicJavaParts.Spinner("正在搜索可下载的 Java…");
+    private readonly MyLoading _searching = ClassicJavaParts.Spinner(LauncherText.Get("正在搜索可下载的 Java…"));
     private readonly MyButton _retry;
     private readonly DispatcherTimer _debounce;
     private string _resultSignature = "", _searched = "", _pending = "";
@@ -204,7 +215,7 @@ internal sealed class ClassicJavaDownloadView
         var majors = new UniformGrid { Columns = Majors.Length, Margin = new Thickness(0, 0, 0, 4) };
         foreach ((string major, string note) in Majors)
         {
-            var row = new MyListItem { Title = "Java " + major, Info = note, Height = 42, Type = MyListItem.CheckType.RadioBox, IsScaleAnimationEnabled = true,
+            var row = new MyListItem { Title = "Java " + major, Info = LauncherText.Get(note), Height = 42, Type = MyListItem.CheckType.RadioBox, IsScaleAnimationEnabled = true,
                 Logo = PageSetupJava.Icon, LogoScale = .8 };
             string chosen = major;
             row.Check += (_, _) => { if (!_syncing) _page.TextJavaDownloadMajor.Text = chosen; };
@@ -214,7 +225,7 @@ internal sealed class ClassicJavaDownloadView
         version.Children.Add(majors);
         var other = ClassicJavaParts.Take(page.TextJavaDownloadMajor);
         other.Height = 30; other.Width = 120; other.HorizontalAlignment = HorizontalAlignment.Left;
-        Grid otherRow = ClassicAccountsPage.FormRow("其他主版本", other, top: 6);
+        Grid otherRow = ClassicAccountsPage.FormRow(LauncherText.Get("其他主版本"), other, top: 6);
         otherRow.Margin = new Thickness(13, 6, 13, 6);
         version.Children.Add(otherRow);
         _stack.Children.Add(versionCard);
@@ -223,9 +234,9 @@ internal sealed class ClassicJavaDownloadView
         var (filterCard, filters) = ClassicAccountsPage.Card(LauncherText.Get("筛选"));
         var distribution = ClassicJavaParts.Take(page.ComboJavaDownloadDistribution);
         distribution.Height = 30;
-        filters.Children.Add(ClassicAccountsPage.FormRow("发行版", distribution));
-        filters.Children.Add(ClassicAccountsPage.FormRow("架构", _architectures));
-        filters.Children.Add(ClassicAccountsPage.FormRow("包类型", _types));
+        filters.Children.Add(ClassicAccountsPage.FormRow(LauncherText.Get("发行版"), distribution));
+        filters.Children.Add(ClassicAccountsPage.FormRow(LauncherText.Get("架构"), _architectures));
+        filters.Children.Add(ClassicAccountsPage.FormRow(LauncherText.Get("包类型"), _types));
         filters.Children.Add(new TextBlock { Text = LauncherText.Get("各发行版都基于 OpenJDK，运行 Minecraft 没有明显差别；只玩游戏选择 JRE 即可，JDK 额外包含开发工具，体积更大。"),
             TextWrapping = TextWrapping.Wrap, Opacity = .6, FontSize = 12, Margin = new Thickness(0, 2, 0, 0) });
         _stack.Children.Add(filterCard);
@@ -291,9 +302,10 @@ internal sealed class ClassicJavaDownloadView
         _retry.Visibility = searching ? Visibility.Collapsed : Visibility.Visible;
         _retry.IsEnabled = _page.BtnSearchJavaDownload.IsEnabled;
         var packages = _page.PanJavaDownloadResults.Children.OfType<MyListItem>().Select(row => row.Tag).OfType<JavaRuntimePackage>().ToList();
-        _resultsCard.Title = packages.Count == 0 ? LauncherText.Get("可下载的安装包") : $"可下载的安装包 ({packages.Count})";
+        _resultsCard.Title = packages.Count == 0 ? LauncherText.Get("可下载的安装包") : LauncherText.Format("可下载的安装包 ({0})", packages.Count);
         Java[] runtimes = packages.Count == 0 ? [] : Configs.JavaList.Get()?.ToArray() ?? [];
-        string signature = string.Join("|", packages.Select(package => package.FileName)) + "#" + string.Join("|", runtimes.Select(java => java.JavaExePath));
+        string signature = JavaRuntimeDownloads.CanManage + ":" + string.Join("|", packages.Select(package => package.Id)) + "#" +
+            string.Join("|", runtimes.Select(java => java.JavaExePath + ":" + java.RuntimeVersion));
         if (signature != _resultSignature)
         {
             _resultSignature = signature;
@@ -302,8 +314,8 @@ internal sealed class ClassicJavaDownloadView
             _results.Children.Clear();
             foreach (JavaRuntimePackage package in packages)
             {
-                string? installed = installations.Any(entry => entry.Package?.IsSameArchive(package) == true) ? "本机已有" :
-                    installations.Any(entry => entry.Package is null && JavaRuntimeCatalog.MatchesLocalRuntime(package, entry.Runtime)) ? "本机已有同版本" : null;
+                string? installed = installations.Any(entry => entry.Package?.IsSameArchive(package) == true) ? LauncherText.Get("本机已有") :
+                    installations.Any(entry => entry.Package is null && JavaRuntimeCatalog.MatchesLocalRuntime(package, entry.Runtime)) ? LauncherText.Get("本机已有同版本") : null;
                 _results.Children.Add(PackageRow(package, installed));
             }
         }
@@ -345,19 +357,18 @@ internal sealed class ClassicJavaDownloadView
         if (JavaRuntimeCatalog.Distributions.TryGetValue(package.Distribution, out string? name)) vendorName = name;
         var facts = new List<string> { package.PackageType.ToUpperInvariant() };
         if (GlassPresentationSession.ClassicArchitectureLabel(package.Architecture) is { Length: > 0 } architecture) facts.Add(architecture);
-        facts.Add(package.Size > 0 ? StringUtils.FormatByteSize(package.Size) : "大小未知");
+        facts.Add(package.Size > 0 ? StringUtils.FormatByteSize(package.Size) : LauncherText.Get("大小未知"));
         if (installed is not null) facts.Add(installed);
         string title = $"{vendorName} · Java {package.Version}";
         void Install()
         {
-            if (ModMain.MyMsgBox($"要下载并安装 {title} 吗？\n{string.Join(" · ", facts)}\n\n安装完成后会出现在本机 Java 列表中。", "下载 Java", "下载", "取消") != 1) return;
             // Same guard as the original row: only a result still on the open panel installs.
             if (_page.PanJavaDownload.Visibility == Visibility.Visible) JavaRuntimeDownloads.StartInstall(package);
         }
         MyListItem row = ClassicAccountsPage.Row(title, string.Join(" · ", facts), Install);
         ClassicJavaParts.SetLogo(row, logo);
         row.ToolTip = package.FileName;
-        row.Buttons = [ClassicAccountsPage.RowButton(ModBase.Logo.IconButtonSave, "下载此 Java", Install)];
+        row.Buttons = [ClassicAccountsPage.RowButton(ModBase.Logo.IconButtonSave, LauncherText.Get("下载此 Java"), Install)];
         row.IsEnabled = JavaRuntimeDownloads.CanManage;
         return row;
     }

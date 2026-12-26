@@ -226,6 +226,10 @@ PCLCS/Application/TaskApplicationService.cs
 modern/Main/Application/LauncherApplicationServices.cs
 modern/Main/Application/LauncherEntryPoint.cs
 modern/Main/Application/JavaRuntimeDownloads.cs
+PCLCS/Minecraft/JavaRuntimeUpdates.cs
+PCLCS/Minecraft/JavaWindowsInstaller.cs
+modern/Main/Application/JavaRuntimeChoices.cs
+tests/PCLLF.Migration.Tests/JavaInstallerChecks.cs
 modern/Main/Application/LocalSkinLaunchSupport.cs
 modern/Main/Application/SkinLibraryApplicationService.cs
 tests/PCLLF.Migration.Tests/ApplicationServiceTests.cs
