@@ -279,6 +279,7 @@ internal static class ResourceDetailLoaderFilterChecks
         var unloading = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
         var detached = new TaskCompletionSource<ModStarRelations.Page>(TaskCreationOptions.RunContinuationsAsynchronously);
         var pages = 0;
+        int attempts = 0;
         Action<IReadOnlyList<ModStarNetwork.Relation>>? stale = null;
         var dialog = new ModStarDialog(project, files, (owner, file, previous, publish, token) => {
             if (file == files[0]) {
@@ -290,7 +291,15 @@ internal static class ResourceDetailLoaderFilterChecks
                 unloading.TrySetResult(token);
                 return detached.Task;
             }
-            if (file == files[2]) throw new IOException("Synthetic graph lookup error.");
+            if (file == files[2]) {
+                if (++attempts == 1) throw new IOException("Synthetic graph lookup error.");
+                if (attempts == 2) return Task.FromResult(new ModStarRelations.Page(
+                    [new("Retained", owner.Id!, "First partial response")], Incomplete: true));
+                Native.Check(previous?.Incomplete == true && previous.Relations.Any(r => r.OwnerId == "Retained"),
+                    "The dialog forgot a partial first page.");
+                return Task.FromResult(new ModStarRelations.Page(
+                    [.. previous!.Relations, new("Recovered", owner.Id!, "Retried source")]));
+            }
             if (previous != null) return Task.FromResult(++pages switch {
                 1 => previous with { Incomplete = true },
                 2 => previous with { NextOffset = 72 },
@@ -344,6 +353,11 @@ internal static class ResourceDetailLoaderFilterChecks
             picker.SelectedIndex = 2;
             VisualAssetChecks.Pump(() => note.Text.Contains(failed), "failed expansion fallback");
             Native.Check(scene.Children.OfType<Border>().Count() == 1, "A lookup failure kept a previous version's associations.");
+            retry.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            VisualAssetChecks.Pump(() => Has("Retained") && !map.IsSearching, "partial first page");
+            retry.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            VisualAssetChecks.Pump(() => !map.IsSearching, "first-page retry completion");
+            Native.Check(Has("Retained") && Has("Recovered") && !retry.IsVisible, "Retry lost a confirmed first-page relationship.");
             picker.SelectedIndex = 0;
             VisualAssetChecks.Pump(() => unloading.Task.IsCompleted, "the next graph expansion");
             window.Content = null;

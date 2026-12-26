@@ -42,7 +42,7 @@ internal static class ModStarRelations {
 
     internal static Task<Page> LoadAsync(ResourceProject project, ResourceVersion version, Page? previous,
         Action<IReadOnlyList<Relation>> publish, CancellationToken token) =>
-        QueryAsync(project, version, previous == null ? ResourceVersion.ProjectFilesCache.Snapshot() : [],
+        QueryAsync(project, version, previous is null or { Incomplete: true } ? ResourceVersion.ProjectFilesCache.Snapshot() : [],
             ReadAsync, token, publish, previous);
 
     private static async Task<JToken> ReadAsync(string url, CancellationToken token) {
@@ -216,11 +216,13 @@ internal static class ModStarRelations {
         // prerequisite's name or a different, already verified, group of neighbors.
         bool cf = platform == ResourcePlatforms.CurseForge;
         var pending = new List<Task<SamplesFor>>();
-        if (previous == null) {
+        // An incomplete first page is evidence, not a continuation. Seed the graph with
+        // its confirmed edges above, then retry the first-page sources from offset zero.
+        if (previous is null or { Incomplete: true }) {
             foreach (string id in providers.Take(2).Append(root))
                 pending.Add(ProjectAsync(platform, id, root, version.Id!, Get));
         }
-        int offset = previous?.NextOffset ?? 0;
+        int offset = previous is { Incomplete: false } ? previous.NextOffset : 0;
         int next = -1;
         if (offset >= 0 && offset < PageSize * MaxPages && Target.From(version) is { } target)
             pending.Add(SearchAsync(platform, root, version.Id!, null, target, offset, Get));
@@ -263,8 +265,17 @@ internal static class ModStarRelations {
         var seed = Model(platform, cf ? response?["data"] as JObject : response);
         var files = new List<FileSample>();
         if (seed?.Id != id) return new(null, files, Incomplete: true);
-        if (id == root && cf && response?["data"]?["latestFiles"] is JArray latest)
-            files.AddRange(latest.OfType<JObject>().Where(f => Field(f, "id") == selected).Select(f => new FileSample(seed, f)));
+        if (id == root && cf) {
+            bool Matches(JObject? f) => f != null && Field(f, "id") == selected && Field(f, "modId") == root &&
+                Field(f, "gameId") == "432" && f["dependencies"] is JArray;
+            var exact = (response?["data"]?["latestFiles"] as JArray)?.OfType<JObject>().FirstOrDefault(Matches);
+            if (exact == null) {
+                var detail = await get($"{CurseForge}{root}/files/{selected}").ConfigureAwait(false) as JObject;
+                exact = detail?["data"] as JObject;
+                if (!Matches(exact)) return new(seed, files, Incomplete: true);
+            }
+            files.Add(new FileSample(seed, exact!));
+        }
         return new(seed, files);
     }
 

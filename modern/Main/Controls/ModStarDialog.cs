@@ -147,7 +147,8 @@ internal sealed class ModStarDialog : Grid
                     if (pending == null || !Current()) return;
                     pending.Dispose();
                     pending = null;
-                    if (result == null || previous != null && result.Incomplete) {
+                    bool continuation = previous is { Incomplete: false };
+                    if (result == null || continuation && result.Incomplete) {
                         // Retry the same cursor without discarding the completed pages.
                         Finish(failed: true);
                         return;
@@ -159,13 +160,16 @@ internal sealed class ModStarDialog : Grid
                         summary = Describe(network);
                     }
                     if (result.Incomplete) {
+                        // The initial sources need another attempt, but their verified
+                        // edges and names must survive even if different sources fail.
+                        page = result;
                         Finish(failed: true);
                         return;
                     }
                     // An empty page may be followed by useful matches. Avoid cycling on
                     // repeated pages, and never advance a cursor that went backwards.
-                    emptyPages = previous != null && map.TotalNodes <= before ? emptyPages + 1 : 0;
-                    page = emptyPages >= 3 || previous != null && result.NextOffset <= previous.NextOffset
+                    emptyPages = continuation && map.TotalNodes <= before ? emptyPages + 1 : 0;
+                    page = emptyPages >= 3 || continuation && result.NextOffset <= previous!.NextOffset
                         ? result with { NextOffset = -1 } : result;
                     FillToLimit();
                 }, DispatcherPriority.Normal, token).Task.ConfigureAwait(false);

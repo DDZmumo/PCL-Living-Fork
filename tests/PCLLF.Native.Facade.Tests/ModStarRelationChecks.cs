@@ -14,6 +14,7 @@ internal static class ModStarRelationChecks {
     internal static void Run(FixtureEnvironment environment) {
         Modrinth().GetAwaiter().GetResult();
         CurseForge().GetAwaiter().GetResult();
+        OlderFileAndRetry().GetAwaiter().GetResult();
         SearchPages().GetAwaiter().GetResult();
         ProgressiveLookup().GetAwaiter().GetResult();
         MirrorFallback().GetAwaiter().GetResult();
@@ -223,6 +224,48 @@ internal static class ModStarRelationChecks {
             "CurseForge required and optional relations were not distinguished.");
     }
 
+    private static async Task OlderFileAndRetry() {
+        var root = Project(ResourcePlatforms.CurseForge);
+        var selected = File("100", "200", "101");
+        int fileCalls = 0, attempt = 0;
+        object FileData(int id, int owner, int dependency) => new { id, modId = owner, gameId = 432,
+            dependencies = new[] { new { modId = dependency, relationType = 2 } } };
+        Task<JToken> Fetch(string url, CancellationToken _) {
+            var path = new Uri(url).AbsolutePath;
+            object result;
+            if (path.EndsWith("/100/files/200", StringComparison.Ordinal)) {
+                fileCalls++;
+                if (attempt == 1) throw new HttpRequestException("selected file unavailable on retry");
+                result = FileData(200, attempt == 2 ? 999 : 100, 102);
+            } else if (path.EndsWith("/search", StringComparison.Ordinal)) {
+                if (attempt == 0) throw new HttpRequestException("first search unavailable");
+                result = new[] { new { id = 303, name = "Add-on", gameId = 432, classId = 6,
+                    latestFiles = new[] { FileData(304, 303, 100) } } };
+            } else {
+                result = new { id = path.Split('/')[^1], name = "Root", gameId = 432, classId = 6,
+                    latestFiles = new[] { FileData(attempt == 3 ? 200 : 201, 100, 103) } };
+            }
+            return Task.FromResult<JToken>(new JObject { ["data"] = JToken.FromObject(result) });
+        }
+        bool Optional(IReadOnlyList<ModStarNetwork.Relation> edges) =>
+            edges.Any(e => e is { OwnerId: "100", ProviderId: "102", Related: true });
+        var first = await ModStarRelations.QueryAsync(root, selected, [], Fetch, default);
+        Native.Check(first.Incomplete && fileCalls == 1 && Optional(first.Relations) &&
+            first.Relations.All(e => e.ProviderId != "103"), "An older file lost its exact optional dependency.");
+        attempt = 1;
+        var retry = await ModStarRelations.QueryAsync(root, selected, [], Fetch, default, batch =>
+            Native.Check(Optional(batch), "A progressive retry discarded the prior file."), first);
+        Native.Check(retry.Incomplete && fileCalls == 2 && Optional(retry.Relations) &&
+            retry.Relations.Any(e => e.OwnerId == "303"), "The first-page retry either skipped its sources or lost evidence.");
+        attempt = 2;
+        var invalid = await ModStarRelations.QueryAsync(root, selected, [], Fetch, default);
+        Native.Check(invalid.Incomplete && !Optional(invalid.Relations), "Accepted a mismatched file owner.");
+        attempt = 3;
+        var latest = await ModStarRelations.QueryAsync(root, selected, [], Fetch, default);
+        Native.Check(!latest.Incomplete && fileCalls == 3 && latest.Relations.Any(e => e.ProviderId == "103"),
+            "Fetched the selected file twice or missed an existing latestFiles entry.");
+    }
+
     private static async Task SearchPages() {
         var root = Project(ResourcePlatforms.CurseForge);
         var file = File("100", "200", "101");
@@ -241,7 +284,8 @@ internal static class ModStarRelationChecks {
             };
             object result;
             if (!uri.AbsolutePath.EndsWith("/search", StringComparison.Ordinal))
-                result = new { id = uri.Segments[^1], name = "Lib", gameId = 432, classId = 6 };
+                result = new { id = uri.Segments[^1], name = "Lib", gameId = 432, classId = 6,
+                    latestFiles = new[] { new { id = 200, modId = 100, gameId = 432, dependencies = Array.Empty<object>() } } };
             else if (uri.Query.Contains("searchFilter=")) result = Array.Empty<object>();
             else {
                 Native.Check(uri.Query.Contains("gameVersion=26.4&modLoaderType=4"), "Missing exact release/loader filter.");
