@@ -16,6 +16,7 @@ namespace PCLLF.Native.Facade.Tests;
 
 internal static class JavaLocalManagementChecks {
     internal static void Run(FixtureEnvironment environment) {
+        CheckVersionFilter(environment);
         using var scope = new VisualAssetChecks.Scope(environment, "java-local-management");
         var previous = ConfigProviders.Default;
         ConfigProviders.Default = new JsonConfigProvider(Path.Combine(scope.Root, "java-profile.json"));
@@ -31,6 +32,46 @@ internal static class JavaLocalManagementChecks {
             environment.AssertNoForbiddenIo();
             Console.WriteLine("PASS local Java management: discovery, cached probes, launch validation and native priority menu ordering.");
         } finally { try { ConfigProviders.Default.Save(); } finally { ConfigProviders.Default = previous; } }
+    }
+
+    internal static void CheckVersionFilter(FixtureEnvironment environment) {
+        using var scope = new VisualAssetChecks.Scope(environment, "java-version-filter");
+        var previous = ConfigProviders.Default;
+        var resources = Application.Current.Resources;
+        ConfigProviders.Default = new JsonConfigProvider(Path.Combine(scope.Root, "java-profile.json"));
+        try {
+            var runtime = new Java(Path.Combine(scope.Root, "runtime", "bin"));
+            Directory.CreateDirectory(runtime.Folder);
+            File.WriteAllText(runtime.JavaExePath, "fixture");
+            const string probe = """
+                openjdk version "21.0.12"
+                java.runtime.version = 21.0.12+7-LTS
+                java.vendor = Eclipse Adoptium
+                os.arch = amd64
+                """;
+            Native.Check(runtime.CheckAsync(default, (_, _) => Task.FromResult(probe)).GetAwaiter().GetResult(),
+                "Could not probe the local filter fixture.");
+            Configs.JavaList.Set([runtime]);
+            var glass = new GlassJavaManagementPage(() => { });
+            glass.Open(loadData: true);
+            var input = (TextBox)Native.Get(glass, "_filter")!;
+            var groups = (StackPanel)Native.Get(glass, "_groups")!;
+            bool Matches(string query) { input.Text = query; return groups.Children.Count == 1; }
+            Native.Check(Matches("21.0.12+7-LTS") && Matches("temurin 21.0.12+7-lts") &&
+                Matches("21.0.12.0") && !Matches("21.0.12+8"), "Modern Java filtering lost the displayed build or normalized version.");
+
+            Application.Current.Resources = new classic::PCL.ClassicApplicationResources();
+            var page = new classic::PCL.PageSetupLaunch();
+            Native.Call(page.GetType(), "RefreshJavaManagement", page);
+            var row = page.PanJavaRows.Children.OfType<classic::PCL.MyListItem>().Single();
+            bool ClassicMatches(string query) { page.TextJavaFilter.Text = query; return row.Visibility == Visibility.Visible; }
+            Native.Check(ClassicMatches("21.0.12+7-LTS") && ClassicMatches("temurin 21.0.12+7-lts") &&
+                ClassicMatches("21.0.12.0") && !ClassicMatches("21.0.12+8"), "Classic Java filtering lost the displayed build or normalized version.");
+        } finally {
+            Application.Current.Resources = resources;
+            try { ConfigProviders.Default.Save(); } finally { ConfigProviders.Default = previous; }
+        }
+        environment.AssertNoForbiddenIo();
     }
 
     private static void Discovery(string root) {

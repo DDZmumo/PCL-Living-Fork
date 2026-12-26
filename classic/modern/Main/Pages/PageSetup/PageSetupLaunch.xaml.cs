@@ -241,7 +241,8 @@ namespace PCL
             foreach (MyListItem row in PanJavaRows.Children)
             {
                 bool matches = words.All(word => row.Title.Contains(word, StringComparison.OrdinalIgnoreCase) ||
-                    row.Info.Contains(word, StringComparison.OrdinalIgnoreCase));
+                    row.Info.Contains(word, StringComparison.OrdinalIgnoreCase) ||
+                    row.Tag is Java java && java.RuntimeVersion?.Contains(word, StringComparison.OrdinalIgnoreCase) == true);
                 row.Visibility = matches ? Visibility.Visible : Visibility.Collapsed;
                 hasMatch |= matches;
             }
