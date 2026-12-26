@@ -123,8 +123,18 @@ internal static class ShellInstanceSelectionChecks {
             ModMinecraft.McInstanceList = new() { [Card.Star] = [a, b], [Card.API] = [c, e], [Card.OriginalLike] = [d, f] };
             page.Open(false);
             page.RenderInstances();
+            bool depthSeen = false;
+            void ObserveColumns(object? sender, EventArgs args) {
+                if (depthSeen) return;
+                var pair = Descendants(root).OfType<Grid>().Where(g => g.Tag is Instance).Take(2).ToArray();
+                depthSeen = pair.Length == 2 && pair[0].Opacity > pair[1].Opacity && pair[0].Opacity < 1 &&
+                    pair[0].RenderTransform.Value.M11 < 1;
+            }
+            CompositionTarget.Rendering += ObserveColumns;
             window.Show();
-            VisualAssetChecks.Observe(430);
+            try { VisualAssetChecks.Observe(550); }
+            finally { CompositionTarget.Rendering -= ObserveColumns; }
+            Native.Check(!PCLLF.Wpf.Motion.MotionPreferences.AllowsAnimation || depthSeen, "Instance columns did not stagger with depth.");
             var rows = Descendants(root).OfType<Grid>().Where(g => g.Tag is Instance).ToArray();
             Native.Check(rows.Length == 6, $"Expected 6 instance rows, found {rows.Length}.");
             Point Position(int i) => rows[i].TranslatePoint(new Point(), page);
@@ -296,6 +306,21 @@ internal static class ShellInstanceSelectionChecks {
             }
             Capture("group-centers", 1060);
             CheckAddedFolder(page, game);
+            var originalLoader = Native.Get(page, "_instanceLoader")!;
+            try {
+                var busy = new ModLoader.LoaderTask<string, int>("Fixture", _ => { }) { State = ModBase.LoadState.Loading };
+                Native.Set(page, "_instanceLoader", busy);
+                Native.Set(page, "_loadData", true);
+                Native.Call(page.GetType(), "Regenerate", page);
+                window.UpdateLayout();
+                var plate = (PCLLF.Wpf.Glass.GlassSurface)Native.Get(page, "_status")!;
+                Native.Check(plate.IsVisible && plate.BlurRadius > 0 && plate.ActualWidth > 130 &&
+                    plate.ActualWidth < 520 && plate.ActualHeight > 72, "Missing compact instance loading backdrop.");
+                Capture("instance-loading", 1060);
+            } finally {
+                Native.Set(page, "_instanceLoader", originalLoader);
+                Native.Set(page, "_loadData", false);
+            }
         } finally {
             window.Content = null;
             window.Close();

@@ -38,7 +38,8 @@ internal sealed class GlassInstanceSelectionPage : ContentControl, IDisposable
     private readonly Dictionary<string, Geometry> _actionIcons = new();
     private readonly Dictionary<string, ImageSource> _packIcons = new(StringComparer.Ordinal);
     private readonly Selection _controller;
-    private readonly StackPanel _groups = new(), _empty = new(), _status = new();
+    private readonly StackPanel _groups = new(), _empty = new();
+    private readonly GlassSurface _status;
     private readonly TextBlock _emptyTitle, _emptyText, _statusText;
     private readonly BlockCurveLoader _loader = new() { Width = 48, Height = 48, HorizontalAlignment = HorizontalAlignment.Center };
     private readonly GlassStatusGlyph _failed = new(GlassStatusGlyph.Kind.Failed) { HorizontalAlignment = HorizontalAlignment.Center };
@@ -72,8 +73,8 @@ internal sealed class GlassInstanceSelectionPage : ContentControl, IDisposable
             e.Handled = true;
         };
         _toolbar.Children.Add(search);
-        _tiles = ViewButton("卡片视图", "M1,1H8V8H1Z M12,1H19V8H12Z M1,12H8V19H1Z M12,12H19V19H12Z", false);
-        _list = ViewButton("列表视图", "M1,2H4V5H1Z M7,2H19V5H7Z M1,9H4V12H1Z M7,9H19V12H7Z M1,16H4V19H1Z M7,16H19V19H7Z", true);
+        _tiles = ViewButton(LauncherText.Get("卡片视图"), "M1,1H8V8H1Z M12,1H19V8H12Z M1,12H8V19H1Z M12,12H19V19H12Z", false);
+        _list = ViewButton(LauncherText.Get("列表视图"), "M1,2H4V5H1Z M7,2H19V5H7Z M1,9H4V12H1Z M7,9H19V12H7Z M1,16H4V19H1Z M7,16H19V19H7Z", true);
         var switcher = GlassPageResources.Plate(new StackPanel {
             Orientation = Orientation.Horizontal, Children = { _tiles, _list }
         }, new Thickness(10, 0, 0, 0));
@@ -113,15 +114,24 @@ internal sealed class GlassInstanceSelectionPage : ContentControl, IDisposable
         results.Children.Add(emptyPlate);
         ((FrameworkElement)_empty.Parent).VerticalAlignment = VerticalAlignment.Top;
 
+        var statusContent = new StackPanel();
+        _status = GlassPageResources.Plate(statusContent, new Thickness(12));
+        _status.Padding = new Thickness(28, 20, 28, 21);
+        _status.CornerRadius = new CornerRadius(18);
         _status.HorizontalAlignment = HorizontalAlignment.Center;
         _status.VerticalAlignment = VerticalAlignment.Center;
-        _statusText = _resources.Note("", 14);
-        _statusText.Margin = new Thickness(0, 10, 0, 10);
+        _status.Visibility = Visibility.Collapsed;
+        _statusText = _resources.Text("");
+        _statusText.FontSize = 14;
+        _statusText.FontWeight = FontWeights.Medium;
+        _statusText.TextWrapping = TextWrapping.Wrap;
+        _statusText.Margin = new Thickness(0, 12, 0, 0);
         _statusText.TextAlignment = TextAlignment.Center;
         _statusText.MaxWidth = 450;
         _retry = Button(LauncherText.Get("重试"), () => Reload(force: true));
+        _retry.Margin = new Thickness(0, 14, 0, 0);
         _loader.SetResourceReference(BlockCurveLoader.ForegroundProperty, "GlassPresentationAccent");
-        foreach (var element in new UIElement[] { _loader, _failed, _statusText, _retry }) _status.Children.Add(element);
+        foreach (var element in new UIElement[] { _loader, _failed, _statusText, _retry }) statusContent.Children.Add(element);
         results.Children.Add(_status);
         Content = root;
 
@@ -167,7 +177,7 @@ internal sealed class GlassInstanceSelectionPage : ContentControl, IDisposable
             bool active = (button == _list) == compact;
             if (active) button.SetResourceReference(Control.BackgroundProperty, "GlassPresentationSelected");
             else button.Background = Brushes.Transparent;
-            AutomationProperties.SetItemStatus(button, active ? "当前视图" : "");
+            AutomationProperties.SetItemStatus(button, active ? LauncherText.Get("当前视图") : "");
         }
         foreach (ChoiceCard card in _groups.Children) card.SetView(compact);
     }
@@ -237,7 +247,7 @@ internal sealed class GlassInstanceSelectionPage : ContentControl, IDisposable
         _loader.IsActive = busy;
         _loader.Visibility = Display(busy);
         _failed.Visibility = _retry.Visibility = Display(error);
-        _statusText.Text = error ? _instanceLoader.Error?.Message ?? "加载实例列表失败" : LauncherText.Get("正在读取本地游戏实例");
+        _statusText.Text = error ? _instanceLoader.Error?.Message ?? LauncherText.Get("加载实例列表失败") : LauncherText.Get("正在读取本地游戏实例");
         _status.Visibility = Display(busy || error);
         if (busy || error || !_loadData)
         {
@@ -364,7 +374,7 @@ internal sealed class GlassInstanceSelectionPage : ContentControl, IDisposable
         public FrameworkElement Element => this;
         public bool IsSwapped { get => !_expander.IsExpanded; set { if (!value) BuildContent(); else _expander.IsExpanded = false; } }
         private readonly GlassInstanceSelectionPage _owner;
-        private readonly InstanceGrid _items = new();
+        private readonly InstanceGrid _items;
         private readonly bool _nested;
         private Action<int>? _updateCopies;
         private bool? _wasExpanded;
@@ -377,6 +387,7 @@ internal sealed class GlassInstanceSelectionPage : ContentControl, IDisposable
             Focusable = false;
             _owner = owner;
             _nested = nested;
+            _items = new InstanceGrid(owner);
             _items.Compact = nested || owner._compact;
             _expander = new Expander { Style = resources.Style(nested ? "GlassInstanceCopies" : "GlassPresentationExpander") };
             _expander.Expanded += (_, e) => { if (ReferenceEquals(e.OriginalSource, _expander)) BuildContent(); };
@@ -414,7 +425,7 @@ internal sealed class GlassInstanceSelectionPage : ContentControl, IDisposable
         {
             int total = InstanceCloneGroups.Flatten(node).Count - 1;
             var toggle = new GlassGroupToggle(_owner._resources, _expander, "M5,5 H15 V15 H5 Z M2,11 V2 H11",
-                LauncherText.Get("副本"), (open, count) => (open ? "收起" : "展开") + $"测试副本（{count}）");
+                LauncherText.Get("副本"), (open, count) => LauncherText.Format(open ? "收起测试副本（{0}）" : "展开测试副本（{0}）", count));
             source.AddCopiesButton(toggle, toggle.Caption);
             _updateCopies = matches => {
                 toggle.Visibility = Display(matches > 0);
@@ -492,17 +503,52 @@ internal sealed class GlassInstanceSelectionPage : ContentControl, IDisposable
 
     // Anchor each source to its column throughout the expand animation.
     // Only cards below that source should move.
-    private sealed class InstanceGrid : Panel
+    private sealed class InstanceGrid : Panel, GlassExpandMotion.ICascadePanel
     {
         private const double Gap = 10;
+        private readonly GlassInstanceSelectionPage _owner;
+        private int _columns = 1;
+        private bool _viewChanged;
+
+        internal InstanceGrid(GlassInstanceSelectionPage owner)
+        {
+            _owner = owner;
+            Loaded += (_, _) => PlayEntrance();
+        }
+
+        public void PlayEntrance()
+        {
+            var scroll = _owner.Scroll;
+            if (!MotionPreferences.AllowsAnimation || !_owner._active || !IsVisible ||
+                _owner._query.Text.Length != 0 || scroll.ActualHeight <= 0) return;
+            // Only animate the visible part of each group. A family moves as a unit.
+            double top = TranslatePoint(new Point(), scroll).Y;
+            if (top >= scroll.ActualHeight || top + ActualHeight <= 0) return;
+            int index = 0;
+            foreach (UIElement child in InternalChildren) {
+                if (child.Visibility != Visibility.Visible) continue;
+                double y = top + VisualTreeHelper.GetOffset(child).Y;
+                if (y < scroll.ActualHeight && y + child.RenderSize.Height > 0)
+                    StaggeredEntrance.PlayGridItem(child, index / _columns, index % _columns, _columns);
+                index++;
+            }
+        }
+
         private bool _compact;
         internal bool Compact {
             get => _compact;
-            set { if (_compact != value) { _compact = value; InvalidateMeasure(); } }
+            set { if (_compact != value) { _compact = value; _viewChanged = IsLoaded; InvalidateMeasure(); } }
         }
 
         protected override Size MeasureOverride(Size availableSize) => Layout(availableSize.Width, false);
-        protected override Size ArrangeOverride(Size finalSize) { Layout(finalSize.Width, true); return finalSize; }
+        protected override Size ArrangeOverride(Size finalSize) {
+            Layout(finalSize.Width, true);
+            if (_viewChanged) {
+                _viewChanged = false;
+                PlayEntrance();
+            }
+            return finalSize;
+        }
 
         private Size Layout(double width, bool arrange)
         {
@@ -511,6 +557,7 @@ internal sealed class GlassInstanceSelectionPage : ContentControl, IDisposable
             foreach (UIElement child in InternalChildren)
                 if (child.Visibility != Visibility.Collapsed) count++;
             int columns = Compact ? 1 : Math.Clamp((int)((width + Gap) / 288), 1, Math.Clamp(count, 1, 4));
+            if (arrange) _columns = columns;
             double cell = Math.Max(0, (width - Gap * (columns - 1)) / columns);
             Span<double> heights = stackalloc double[4];
             heights.Clear();
@@ -600,7 +647,7 @@ internal sealed class GlassInstanceSelectionPage : ContentControl, IDisposable
             Info.TextWrapping = TextWrapping.NoWrap;
             Info.TextTrimming = TextTrimming.CharacterEllipsis;
             if (current || error) {
-                var badge = GlassControls.GroupChip(error ? "需要修复" : "已选择");
+                var badge = GlassControls.GroupChip(error ? LauncherText.Get("需要修复") : LauncherText.Get("已选择"));
                 badge.Margin = new Thickness(6, 0, 0, 0);
                 badge.SetResourceReference(Border.BackgroundProperty, error ? "GlassPresentationWarnFill" : "GlassPresentationAccent");
                 ((TextBlock)badge.Child).SetResourceReference(TextBlock.ForegroundProperty, error ? "GlassPresentationWarnText" : "GlassPresentationOnAccent");
@@ -611,7 +658,7 @@ internal sealed class GlassInstanceSelectionPage : ContentControl, IDisposable
             _description.Children.Add(labels);
             _content.Children.Add(_description);
             foreach (var tag in tags) {
-                var chip = GlassControls.GroupChip(tag);
+                var chip = GlassControls.GroupChip(tag == "原版" ? LauncherText.Get(tag) : tag);
                 chip.Margin = new Thickness(0, 2, 6, 2);
                 chip.MaxWidth = 139;
                 var label = (TextBlock)chip.Child;
@@ -638,7 +685,7 @@ internal sealed class GlassInstanceSelectionPage : ContentControl, IDisposable
             _content.Children.Add(_footer);
             Select = new Button { Content = _content, Style = resources.Style("GlassPresentationBandRow") };
             AutomationProperties.SetName(Select, instance.Name);
-            AutomationProperties.SetItemStatus(Select, error ? "需要修复" : current ? "已选择" : "");
+            AutomationProperties.SetItemStatus(Select, error ? LauncherText.Get("需要修复") : current ? LauncherText.Get("已选择") : "");
             SetInfo(instance.Info);
             Children.Add(Select);
             Children.Add(Actions);
@@ -683,7 +730,7 @@ internal sealed class GlassInstanceSelectionPage : ContentControl, IDisposable
                 (text == _generated || text.StartsWith(_generated + " · 来源：", StringComparison.Ordinal) ||
                     text.StartsWith(_generated + ", ", StringComparison.Ordinal)))
                 text = text[_generated.Length..].TrimStart(' ', '·', ',');
-            string origin = _origin.Length > 0 ? "来源：" + _origin : "";
+            string origin = _origin.Length > 0 ? LauncherText.Get("来源：") + _origin : "";
             Info.Text = !_copy && origin.Length > 0 && text.Length == 0 ? origin : text;
             Info.Visibility = Display(Info.Text.Length > 0);
             Select.ToolTip = string.Join(Environment.NewLine, new[] { _instance.Name, origin, text, _generated, _instance.PathVersion }
@@ -691,7 +738,7 @@ internal sealed class GlassInstanceSelectionPage : ContentControl, IDisposable
         }
 
         internal bool Matches(string[] words) => words.All(word => _instance.Name.Contains(word, StringComparison.OrdinalIgnoreCase) ||
-            _origin.Contains(word, StringComparison.OrdinalIgnoreCase) || (_copy && "测试副本".Contains(word, StringComparison.Ordinal)) ||
+            _origin.Contains(word, StringComparison.OrdinalIgnoreCase) || (_copy && (LauncherText.Get("测试副本").Contains(word, StringComparison.OrdinalIgnoreCase) || "测试副本".Contains(word, StringComparison.Ordinal))) ||
             Info.Text.Contains(word, StringComparison.OrdinalIgnoreCase) || _metadata.Contains(word, StringComparison.OrdinalIgnoreCase) ||
             _generated.Contains(word, StringComparison.OrdinalIgnoreCase));
 
