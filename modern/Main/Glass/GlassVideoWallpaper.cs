@@ -52,6 +52,7 @@ internal static class GlassVideoWallpaper
             _viewportPixels = viewportPixels;
             _synchronized = new VideoWallpaperPlayback(path, Application.Current.Dispatcher, _paused,
                 OnSynchronizedPlaybackFailed, viewportPixels);
+            SetWindowActivity(ModMain.FrmMain?.IsActive ?? true, ModWatcher.HasRunningMinecraft);
             _highContrast = SystemParameters.HighContrast;
             _synchronized.SetFrostNeeded(!_highContrast && !_frozen);
             _synchronized.RefreshComposition(ModMain.FrmMain);
@@ -82,6 +83,12 @@ internal static class GlassVideoWallpaper
     }
 
     internal static void AttachFrostHost(System.Windows.Controls.Image? image) => _mediaFrost?.Attach(image);
+
+    internal static void SetWindowActivity(bool focused, bool playing)
+    {
+        _synchronized?.SetWindowActivity(focused, playing, RenderCapability.Tier == 0 ||
+            RenderOptions.ProcessRenderMode == System.Windows.Interop.RenderMode.SoftwareOnly);
+    }
 
     internal static void SetNavigationActive(bool active) => _synchronized?.SetNavigationActive(active);
 

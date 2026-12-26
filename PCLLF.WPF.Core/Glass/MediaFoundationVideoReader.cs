@@ -87,7 +87,10 @@ internal sealed unsafe class MediaFoundationVideoReader : IWallpaperReader {
             viewportPixels.Height > 0 && double.IsFinite(viewportPixels.Height)) {
             // Cover the viewport without stretching one axis, and retain the existing maximum output size.
             double cover = Math.Max(viewportPixels.Width / width, viewportPixels.Height / height);
-            scale = Math.Min(scale, cover);
+            // MF's resize transform processes every source sample, even ones we skip before WPF upload.
+            // Let the compositor do modest downscales of already bounded frames. Keep the decoder
+            // limit for UHD sources, portrait/square inputs and genuinely small viewports.
+            if (scale < 1 || cover < .60) scale = Math.Min(scale, cover);
         }
         return scale >= 1 ? (width, height) :
             (Math.Max(2, (int)(width * scale / 2) * 2), Math.Max(2, (int)(height * scale / 2) * 2));

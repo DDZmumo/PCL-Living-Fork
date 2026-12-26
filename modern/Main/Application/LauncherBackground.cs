@@ -93,8 +93,10 @@ public partial class FormMain {
     // Never suspend that group, the dispatcher, or a separate log window.
     private void UpdateGameSleep() {
         if (_activityClosed || !IsLoaded || !ReferenceEquals(ModMain.FrmMain, this)) return;
-        bool next = _switchSuspended || LauncherActivity.ShouldSleep(IsVisible, WindowState == WindowState.Minimized, IsActive,
-            Volatile.Read(ref ModWatcher.HasRunningMinecraft));
+        bool playing = Volatile.Read(ref ModWatcher.HasRunningMinecraft);
+        // Losing focus alone does not put the UI to sleep, but the wallpaper can still do less work.
+        GlassVideoWallpaper.SetWindowActivity(IsActive, playing);
+        bool next = _switchSuspended || LauncherActivity.ShouldSleep(IsVisible, WindowState == WindowState.Minimized, IsActive, playing);
         if (_backgroundSleeping == next) return;
         _backgroundSleeping = next;
         ModMain.SetBackgroundSleep(next);

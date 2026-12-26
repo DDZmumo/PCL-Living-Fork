@@ -81,6 +81,7 @@ internal static partial class VideoSoakChecks {
         decoder.FrostedSource.Changed += Frost;
         CompositionTarget.Rendering += Render;
         try {
+            Console.WriteLine($"VIDEO window budget={Native.Get(decoder, "_windowRate")} source={decoder.Source.Width}x{decoder.Source.Height}");
             Sample("play", 0, main, worker);
             int seconds = mode == "loop" ? 300 : 10;
             while (clock.Elapsed.TotalSeconds < seconds) {

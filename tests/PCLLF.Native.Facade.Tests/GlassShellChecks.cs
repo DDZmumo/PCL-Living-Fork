@@ -464,6 +464,9 @@ internal static class GlassShellChecks
         var choose = reader.GetMethod("SelectOutputSize",
             System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
             .CreateDelegate<Func<int, int, Size, (int, int)>>();
+        Native.Check(choose(1920, 1080, new Size(1408, 896)) == (1920, 1080) &&
+            choose(1920, 1080, new Size(640, 360)) == (640, 360),
+            "Avoid the per-sample resize transform only for modest reductions of bounded video.");
         Native.Check(choose(3840, 2160, new Size(1120, 720)) == (1280, 720),
             "A windowed UHD video must decode enough pixels to cover the viewport.");
         Native.Check(choose(3840, 2160, new Size(3840, 2160)) == (1920, 1080) &&
