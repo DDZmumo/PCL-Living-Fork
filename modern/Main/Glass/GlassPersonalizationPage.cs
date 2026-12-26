@@ -41,6 +41,13 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
         var navigationPlacement = Choice(GlassNavigationPlacement.SettingKey, (0, "侧边栏"), (1, "顶部栏"));
         navigationPlacement.SelectionChanged += (_, _) => { if (_active && !_syncing) ApplyShellNow(); };
         GlassSettingRows.Row(basic, LauncherText.Get("主导航位置"), LauncherText.Get("选择新版工作台的主导航显示在左侧边栏或顶部栏。切换后立即生效。"), navigationPlacement);
+        var navigationIntegration = Choice(GlassNavigationPlacement.IntegrationSettingKey,
+            (GlassNavigationPlacement.Independent, "独立卡片"),
+            (GlassNavigationPlacement.Integrated, "一体融合"),
+            (GlassNavigationPlacement.IntegratedWithDivider, "融合并显示分隔线"));
+        navigationIntegration.SelectionChanged += (_, _) => { if (_active && !_syncing) ApplyShellNow(); };
+        GlassSettingRows.Row(basic, LauncherText.Get("顶部栏与主面板"),
+            LauncherText.Get("一体融合会让顶部栏与主面板共用连续背景和圆角，可选细分隔线。浮动侧边栏、展开动画与账户卡片保持独立，避免破坏现有交互。"), navigationIntegration);
         GlassSettingRows.Row(basic, LauncherText.Get("跳过启动和关闭动画"), LauncherText.Get("启动时直接显示加载进度，退出时跳过关闭动画。经典界面也会跳过关闭动画。"),
             Toggle("UiSkipWindowAnimations"));
         GlassSettingRows.Row(basic, LauncherText.Get("面板不透明度"), LauncherText.Get("降低不透明度可更清楚地看到窗后的磨砂背景。文字和图标仍保持清晰。"),
