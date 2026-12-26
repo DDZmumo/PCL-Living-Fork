@@ -475,6 +475,8 @@
     <Compile Include="../../../modern/Main/Application/Agent/LauncherAgent*Bridge.cs" Link="Application/Agent/%(Filename)%(Extension)" />
     <Compile Include="../../../modern/Main/Application/LauncherHomepage*.cs" Link="Application/%(Filename)%(Extension)" />
     <Compile Include="../../../modern/Main/Application/TerracottaLobbyController.cs" Link="Application/TerracottaLobbyController.cs" />
+    <Compile Include="../../../modern/Main/Application/TerracottaDiagnostics.cs" Link="Application/TerracottaDiagnostics.cs" />
+    <Compile Include="../../../modern/Main/Glass/TerracottaDiagnosticPanel.cs" Link="Glass/TerracottaDiagnosticPanel.cs" />
     <Compile Include="../../../modern/Main/Modules/Resource/ResourceNotes.cs" Link="Modules/Resource/ResourceNotes.cs" />
     <Compile Include="../../../modern/Main/Application/LauncherContentDownload.cs" Link="Application/LauncherContentDownload.cs" />
     <Compile Include="../../../modern/Main/Application/LauncherContentActions.cs" Link="Application/LauncherContentActions.cs" />
@@ -1023,6 +1025,7 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Markdig" Version="1.6.0" />
+    <PackageReference Include="Stun.Net.Protocol" Version="11.0.0" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
     <PackageReference Include="System.Runtime.Caching" Version="10.0.0" />
     <PackageReference Include="Ookii.Dialogs.Wpf" Version="5.0.1" />

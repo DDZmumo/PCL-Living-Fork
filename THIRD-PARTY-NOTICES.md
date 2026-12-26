@@ -20,6 +20,7 @@ PCL、第三方代码、字体图标与其他资产保留各自许可；整个�
 | [fNbt](https://github.com/mstefarov/fNbt) | 1.0.0 | BSD-3-Clause；[fNbt-BSD-3-Clause.txt](licenses/texts/fNbt-BSD-3-Clause.txt) |
 | [Markdig](https://github.com/xoofx/markdig/tree/8b4ffd59be3c5d7e80b5c097ec384e7c583ceb0f) | 1.6.0 | BSD-2-Clause；[Markdig-BSD-2-Clause.txt](licenses/texts/Markdig-BSD-2-Clause.txt) |
 | [cubiomes](https://github.com/Cubitect/cubiomes/tree/53b86c8bee85806347d3051b2f43d7ca206f7aba) | 53b86c8bee85806347d3051b2f43d7ca206f7aba + btree215.h (ca9fcb4e2b4f29a88b15a19fe1f00a73bf503ec2) | MIT；[cubiomes-MIT.txt](licenses/texts/cubiomes-MIT.txt) |
+| [Stun.Net.Protocol](https://github.com/HMBSbige/NatTypeTester/tree/11c4a3eb7cbdcd4a870389763f1147b3296a6638/src/STUN.Protocol) | 11.0.0 | MIT；[Stun.Net.Protocol-MIT.txt](licenses/texts/Stun.Net.Protocol-MIT.txt) |
 | [Tomlyn](https://github.com/xoofx/Tomlyn/tree/fcfe30f3887390cefb45a7c29adf8d2d79b137b9) | 2.11.2 | BSD-2-Clause；[Tomlyn-BSD-2-Clause.txt](licenses/texts/Tomlyn-BSD-2-Clause.txt) |
 | [Newtonsoft.Json](https://github.com/JamesNK/Newtonsoft.Json/tree/0a2e291c0d9c0c7675d445703e51750363a549ef) | 13.0.3 | MIT；[Newtonsoft.Json-MIT.txt](licenses/texts/Newtonsoft.Json-MIT.txt) |
 | [Ookii.Dialogs.Wpf](https://github.com/ookii-dialogs/ookii-dialogs-wpf/tree/edf9e7a07044ba72d69da9f41b52dd7964e79125) | 5.0.1 | BSD-3-Clause；[Ookii.Dialogs-BSD-3-Clause.txt](licenses/texts/Ookii.Dialogs-BSD-3-Clause.txt) |

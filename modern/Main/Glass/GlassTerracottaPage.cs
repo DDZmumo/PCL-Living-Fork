@@ -174,8 +174,9 @@ internal sealed partial class GlassTerracottaPage : ContentControl, IDisposable
         private readonly Button _paste;
 
         // ---- Hero: actions ----
-        private readonly StackPanel _actions = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 22, 0, 0) };
+        private readonly WrapPanel _actions = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 22, 0, 0) };
         private readonly Button _enable, _create, _join, _cancel, _back, _launchGuest, _leave;
+        private readonly TerracottaDiagnosticPanel _diagnostics;
 
         // ---- Guide and members ----
         private readonly FrameworkElement _hostGuide, _joinGuide, _membersPlate;
@@ -302,7 +303,10 @@ internal sealed partial class GlassTerracottaPage : ContentControl, IDisposable
             foreach (Button action in new[] { _enable, _create, _join, _back, _launchGuest, _cancel, _leave }) _actions.Children.Add(action);
 
             foreach (UIElement part in new UIElement[] { _halo, _chip, _title, _detail, _error, _ticket, _codeRow, _actions }) _hero.Children.Add(part);
-            _stack.Children.Add(HeroPlate(_hero));
+            var diagnose = Action("开始检测", () => _ = _page.DiagnoseAsync());
+            _diagnostics = new TerracottaDiagnosticPanel(diagnose, text => diagnose.Content = text,
+                (text, size) => { var label = owner.PlainText(text); label.FontSize = size; return label; });
+            _stack.Children.Add(HeroPlate(new TerracottaLobbyLayout(_hero, _diagnostics, "GlassPresentationEdge")));
 
             // ---------- Host guide ----------
             _hostSteps = new[] {
@@ -389,6 +393,7 @@ internal sealed partial class GlassTerracottaPage : ContentControl, IDisposable
                 return;
             }
             TerracottaLobbyController.LobbyStage stage = _page.Stage;
+            _diagnostics.Refresh(_page);
             bool lobby = stage == TerracottaLobbyController.LobbyStage.Lobby;
             if (!PrepareFlow(lobby)) return;
             TerracottaLobbyController.LobbyFlow flow = _shownFlow;

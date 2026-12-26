@@ -313,6 +313,8 @@ PCLCS/Launch/LegacyServerAddress.cs
 PCLCS/Minecraft/LegacyJavaLaunchIdentity.cs
 modern/Main/Application/TerracottaComponent.cs
 modern/Main/Application/TerracottaConnection.cs
+modern/Main/Application/TerracottaDiagnostics.cs
+modern/Main/Glass/TerracottaDiagnosticPanel.cs
 modern/Main/Application/TerracottaUpdates.cs
 classic/modern/Main/Glass/GlassPresentation.Lobby.cs
 classic/modern/Main/Glass/GlassPresentation.LobbyUpdates.cs

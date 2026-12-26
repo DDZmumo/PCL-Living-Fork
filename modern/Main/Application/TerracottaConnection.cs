@@ -22,7 +22,10 @@ internal sealed record TerracottaRoom(
     [property: JsonPropertyName("room")] string? Code,
     [property: JsonPropertyName("url")] string? Address,
     [property: JsonPropertyName("type")] int? Error,
-    [property: JsonPropertyName("profiles")] TerracottaPlayer[]? Players);
+    [property: JsonPropertyName("profiles")] TerracottaPlayer[]? Players)
+{
+    [JsonPropertyName("difficulty")] public string? Difficulty { get; init; }
+}
 
 // Owns a local upstream Terracotta session. The upstream helper owns the room protocol and port forwarding.
 internal sealed class TerracottaConnection(HttpClient client) : IDisposable

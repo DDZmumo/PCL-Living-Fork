@@ -82,6 +82,16 @@
       "texts": ["licenses/texts/cubiomes-MIT.txt"]
     },
     {
+      "id": "Stun.Net.Protocol",
+      "license": "MIT",
+      "scope": "NatTypeTester STUN protocol and NAT discovery state machines for the optional Terracotta network check.",
+      "version": "11.0.0",
+      "source": "https://github.com/HMBSbige/NatTypeTester/tree/11c4a3eb7cbdcd4a870389763f1147b3296a6638/src/STUN.Protocol",
+      "texts": [
+        "licenses/texts/Stun.Net.Protocol-MIT.txt"
+      ]
+    },
+    {
       "id": "Tomlyn",
       "license": "BSD-2-Clause",
       "scope": "runtime",

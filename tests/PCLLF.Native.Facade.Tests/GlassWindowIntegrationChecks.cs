@@ -493,6 +493,7 @@ internal static class GlassWindowIntegrationChecks {
 
         Native.Check(ShowsAction("下载并启用") || ShowsAction("启用陶瓦联机"),
             "The lobby did not offer an explicit optional component action.");
+        Native.Check(ShowsAction("开始检测"), "Network diagnostics must be available before installing Terracotta.");
         Native.Check(!SidebarAction("创建房间").IsEnabled && !SidebarAction("加入房间").IsEnabled && !ShowsCodeInput(),
             "The component stage exposed a lobby flow before Terracotta was enabled.");
         foreach (string action in new[] { "创建房间", "加入房间" })
@@ -518,6 +519,26 @@ internal static class GlassWindowIntegrationChecks {
         try
         {
             SetState("waiting", 1);
+            if (Environment.GetEnvironmentVariable("PCLLF_DIAGNOSTIC_PREVIEW") is { Length: > 0 }) VisualAssetChecks.Observe(700);
+            var network = TerracottaDiagnostics.Evaluate(true, true, true, TerracottaDiagnostics.Mapping.Stable,
+                [true, true, true], TerracottaDiagnostics.Filtering.PortLikely);
+            Native.Set(source, "<Diagnosis>k__BackingField", network);
+            var split = Descendants<TerracottaLobbyLayout>(lobby).Single();
+            var results = Descendants<TerracottaDiagnosticPanel>(split).Single();
+            results.Refresh((TerracottaLobbyController)source);
+            window.UpdateLayout();
+            var rows = (StackPanel)Native.Get(results, "_rows")!;
+            var first = rows.Children[0];
+            var last = rows.Children[rows.Children.Count - 1];
+            if (PCLLF.Wpf.Motion.MotionPreferences.AllowsAnimation)
+            {
+                Native.Check(first.Opacity == 0 && last.Opacity == 0, "Network results appeared without a transition.");
+                VisualAssetChecks.Pump(() => first.Opacity is > 0 and < 1 && first.Opacity > last.Opacity, "network checks stagger in");
+                VisualAssetChecks.Pump(() => last.Opacity == 1, "network results settle");
+            }
+            results.Refresh((TerracottaLobbyController)source);
+            Native.Check(first == rows.Children[0] && first.Opacity == 1, "An unchanged diagnosis replayed its transition.");
+            TerracottaLobbyChecks.CheckLayout(split, results, "modern");
             Native.Check(SidebarAction("创建房间").IsEnabled && SidebarAction("加入房间").IsEnabled &&
                 ShowsAction("创建房间") && !ShowsCodeInput(), "The ready lobby did not show only the create flow.");
             if (!SystemParameters.HighContrast)
@@ -582,9 +603,34 @@ internal static class GlassWindowIntegrationChecks {
             Native.Check(!ShowsCodeInput() && ShowsAction("退出房间") && ShowsAction("复制") &&
                 Descendants<TextBlock>(lobby).Any(label => label.IsVisible && label.Text == code),
                 "Created rooms did not use the shared lobby with an adjacent copy action.");
-            SetState("guest-ok", 3, address: "127.0.0.1:25565");
-            Native.Check(ShowsAction("退出房间") && Descendants<TextBlock>(lobby).Any(label =>
+            SetState("guest-connecting", 3, code);
+            Native.Check(ShowsAction("取消连接") && Descendants<TextBlock>(lobby).Any(label =>
+                label.Text.Contains("正在联系房主")), "Guest negotiation phase was not shown.");
+            Native.Call(source.GetType(), "SetRoom", source, new TerracottaRoom("guest-starting", 4, code, null, null, null) { Difficulty = "TOUGH" });
+            Refresh(window);
+            window.UpdateLayout();
+            Native.Check(((TerracottaLobbyController)source).StatusText.Contains("较困难"), "Controller lost the difficulty.");
+            VisualAssetChecks.Pump(() => Descendants<TextBlock>(lobby).Any(label => label.IsVisible && label.Text.Contains("较困难")),
+                "the deferred lobby refresh shows the reported guest difficulty");
+            SetState("guest-ok", 5, address: "127.0.0.1:25565");
+            Native.Check(ShowsAction("退出房间") && ShowsAction("检测游戏端口") && Descendants<TextBlock>(lobby).Any(label =>
                 label.IsVisible && label.Text == "127.0.0.1:25565"), "Joined rooms did not reuse the shared lobby for the direct address.");
+            using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+            listener.Start();
+            var controller = (TerracottaLobbyController)source;
+            SetState("guest-ok", 6, address: listener.LocalEndpoint.ToString());
+            var probe = controller.DiagnoseAsync();
+            VisualAssetChecks.Pump(() => listener.Pending() && ShowsAction("取消检测"), "independent cancelable lobby probe");
+            using var peer = listener.AcceptTcpClient();
+            Native.Check(ShowsAction("退出房间") && controller.IsIdle, "Diagnostics blocked room actions.");
+            controller.DiagnoseAsync().GetAwaiter().GetResult();
+            VisualAssetChecks.Pump(() => probe.IsCompleted && ShowsAction("检测游戏端口"), "cancel game probe");
+            Native.Check(controller.Diagnosis is null && controller.ShareValue == listener.LocalEndpoint.ToString(),
+                "Canceling a check changed the active room or published stale data.");
+            var oldProbe = controller.DiagnoseAsync();
+            SetState("waiting", 7);
+            VisualAssetChecks.Pump(() => oldProbe.IsCompleted && ShowsAction("开始检测"), "discard result after leaving a room");
+            Native.Check(controller.Diagnosis is null, "Old room probe leaked into lobby.");
         }
         finally { Native.Set(source, "_connection", null); }
     }

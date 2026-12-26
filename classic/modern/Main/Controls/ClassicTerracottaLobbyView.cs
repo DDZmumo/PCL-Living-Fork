@@ -52,6 +52,7 @@ internal sealed class ClassicTerracottaLobbyView : IDisposable
     // ---- Actions ----
     private readonly WrapPanel _actions = new() { Margin = new Thickness(0, 16, 0, 0) };
     private readonly MyButton _enable, _create, _join, _back, _launchGuest, _cancel, _leave;
+    private readonly TerracottaDiagnosticPanel _diagnostics;
 
     // ---- Steps and members ----
     private readonly MyCard _hostGuide, _joinGuide, _membersCard;
@@ -124,8 +125,12 @@ internal sealed class ClassicTerracottaLobbyView : IDisposable
         foreach (MyButton action in new[] { _enable, _create, _join, _back, _launchGuest, _cancel, _leave }) _actions.Children.Add(action);
 
         var (statusCard, statusBody) = Card(LauncherText.Get("陶瓦联机"));
-        foreach (UIElement part in new UIElement[] { status, _headline, _detail, _busy, _error, _ticket, _codeRow, _actions }) statusBody.Children.Add(part);
+        var controls = new StackPanel();
+        foreach (UIElement part in new UIElement[] { status, _headline, _detail, _busy, _error, _ticket, _codeRow, _actions }) controls.Children.Add(part);
         _lobby.Children.Add(statusCard);
+        var diagnose = Button("开始检测", () => _ = _page.DiagnoseAsync());
+        _diagnostics = new TerracottaDiagnosticPanel(diagnose, text => diagnose.Text = text, Secondary, classic: true);
+        statusBody.Children.Add(new TerracottaLobbyLayout(controls, _diagnostics, "ColorBrush6"));
 
         // ---------- Steps ----------
         _hostSteps = [
@@ -227,6 +232,7 @@ internal sealed class ClassicTerracottaLobbyView : IDisposable
     private void RefreshLobby()
     {
         TerracottaLobbyController.LobbyStage stage = _page.Stage;
+        _diagnostics.Refresh(_page);
         TerracottaLobbyController.LobbyFlow flow = _page.Flow;
         bool lobby = stage == TerracottaLobbyController.LobbyStage.Lobby, room = stage == TerracottaLobbyController.LobbyStage.Room;
         bool connecting = stage == TerracottaLobbyController.LobbyStage.Connecting, failed = stage == TerracottaLobbyController.LobbyStage.Failed;
