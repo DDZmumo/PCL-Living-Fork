@@ -61,6 +61,7 @@ internal sealed class GlassFloatingAction : IDisposable {
             Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 8, ShadowDepth = 0, Opacity = .9, Color = Colors.White } };
         _ringHead.SetBinding(Shape.FillProperty, new Binding(nameof(Control.Foreground)) { Source = _button });
         _ringHeadLayer = new Canvas { Margin = new Thickness(-16), IsHitTestVisible = false };
+        _ringHead.RenderTransform = _ringHeadPosition;
         _ringHeadLayer.Children.Add(_ringHead);
         content.Children.Add(_ringHeadLayer);
         _ringHead.Visibility = Visibility.Collapsed;
@@ -171,6 +172,7 @@ internal sealed class GlassFloatingAction : IDisposable {
     private readonly Ellipse[] _waves = new Ellipse[2];
     private Ellipse _ringTrack = null!;
     private Ellipse _ringHead = null!;
+    private readonly TranslateTransform _ringHeadPosition = new();
     private Canvas _ringHeadLayer = null!;
     private SpringMotion _ringMotion = null!;
     private double _ringValue = -1;
@@ -275,8 +277,8 @@ internal sealed class GlassFloatingAction : IDisposable {
         if (_ringHead is not null)
         {
             SetRingHeadActive(_ringDrawn < .999);
-            Canvas.SetLeft(_ringHead, end.X - _ringHead.Width / 2);
-            Canvas.SetTop(_ringHead, end.Y - _ringHead.Height / 2);
+            _ringHeadPosition.X = end.X - _ringHead.Width / 2;
+            _ringHeadPosition.Y = end.Y - _ringHead.Height / 2;
         }
     }
     private double _ringDrawn;

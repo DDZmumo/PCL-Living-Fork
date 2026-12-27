@@ -33,13 +33,14 @@ namespace PCLLF.Native.Facade.Tests;
 // Genuine FormMain constructor, BAML and GlassShellIntegration. Only pre-existing platform ports
 // and explicit presentation inputs are fixture-owned; original startup/termination never run.
 internal static class GlassWindowIntegrationChecks {
-    internal static void Run(FixtureEnvironment environment, bool onboardingOnly = false, bool sidebarRefreshOnly = false) {
+    internal static void Run(FixtureEnvironment environment, bool onboardingOnly = false, bool sidebarRefreshOnly = false,
+        Action<FormMain, GlassLauncherView, string, Action<int>>? instanceCheck = null) {
         VisualAssetChecks.VerifyChild(environment);
         string? modalProbe = Environment.GetEnvironmentVariable("PCLLF_MODAL_PROBE");
         if (modalProbe is "immediate" or "deferred")
             AppContext.SetSwitch("PCLLF.Rendering.ImmediateReport", modalProbe == "immediate");
-        using var scope = new VisualAssetChecks.Scope(environment, "glass-window");
-        if (Environment.GetEnvironmentVariable("PCLLF_VIDEO_OPENING") is { Length: > 0 } opening) {
+        using var scope = new VisualAssetChecks.Scope(environment, instanceCheck?.Method.DeclaringType?.Name ?? "glass-window");
+        if (instanceCheck == null && Environment.GetEnvironmentVariable("PCLLF_VIDEO_OPENING") is { Length: > 0 } opening) {
             CheckFirstFrameRecovery(opening);
             environment.AssertNoForbiddenIo();
             return;
@@ -54,8 +55,8 @@ internal static class GlassWindowIntegrationChecks {
         string? linksPreview = Environment.GetEnvironmentVariable("PCLLF_LINKS_PREVIEW");
         bool captureLinks = !string.IsNullOrWhiteSpace(linksPreview);
         string? morePreview = captureLinks ? linksPreview : Environment.GetEnvironmentVariable("PCLLF_ABOUT_PREVIEW");
-        bool captureMore = !string.IsNullOrWhiteSpace(morePreview);
-        bool interactive = !captureMore && Environment.GetEnvironmentVariable("PCLLF_GLASS_INTERACTIVE") == "1";
+        bool captureMore = instanceCheck == null && !string.IsNullOrWhiteSpace(morePreview);
+        bool interactive = instanceCheck == null && !captureMore && Environment.GetEnvironmentVariable("PCLLF_GLASS_INTERACTIVE") == "1";
         object? previousMain = Native.State(typeof(ModMain), "FrmMain").GetValue(null);
         FormMain? window = null;
         MainHost? windowPorts = null;
@@ -68,9 +69,11 @@ internal static class GlassWindowIntegrationChecks {
         Native.Cache("UiGlassWallpaperPath", "");
         string wallpaper = Path.Combine(scope.Root, "preview-wallpaper.png");
         WriteWallpaper(wallpaper);
-        string legacyPictures = Path.Combine(AppContext.BaseDirectory, "PCL", "Pictures");
-        Directory.CreateDirectory(legacyPictures);
-        File.Copy(wallpaper, Path.Combine(legacyPictures, "legacy-wallpaper.png"));
+        if (instanceCheck == null) {
+            string legacyPictures = Path.Combine(AppContext.BaseDirectory, "PCL", "Pictures");
+            Directory.CreateDirectory(legacyPictures);
+            File.Copy(wallpaper, Path.Combine(legacyPictures, "legacy-wallpaper.png"));
+        }
         int previewPage = 0;
         bool previewDependencies = true, previewAutoFill = true;
         bool previewMotion = interactive;
@@ -124,7 +127,7 @@ internal static class GlassWindowIntegrationChecks {
                 host.Animations.Width = (_, _, _, _, _, _) => default;
                 host.Animations.Double = (_, _, _, _, _, _) => default;
             };
-            var switchTarget = Environment.GetEnvironmentVariable("PCLLF_SHELL_COST");
+            var switchTarget = instanceCheck == null ? Environment.GetEnvironmentVariable("PCLLF_SHELL_COST") : null;
             var cost = switchTarget is "classic" or "modern" ? new ShellCostChecks(switchTarget) : null;
             if (switchTarget == "modern") {
                 if (Environment.GetEnvironmentVariable("PCLLF_SWITCH_PREVIOUS") == "1")
@@ -183,6 +186,12 @@ internal static class GlassWindowIntegrationChecks {
             previewResizer = windowPorts!.CreateResizer(window);
             RegisterResizeGrips(window, previewResizer);
             window.UpdateLayout(); VisualAssetChecks.Observe(550); Refresh(window); VisualAssetChecks.Drain();
+            if (instanceCheck != null) {
+                previewMotion = true;
+                instanceCheck(window, view, scope.Root, value => previewPage = value);
+                environment.AssertNoForbiddenIo();
+                return;
+            }
             if (switchTarget == "classic") {
                 cost!.ClassicShell();
                 environment.AssertNoForbiddenIo();
