@@ -114,6 +114,21 @@ internal static class AccountRoleSwitchChecks {
                         picker!.Accept() &&
                         InstanceLogin.Read(instance).SiteId == InstanceLogin.SiteKey(Server),
                         "The verified character did not bind its own server.");
+
+                    string siblingPath = Path.Combine(Directory.GetParent(Path.TrimEndingDirectorySeparator(instance.PathVersion))!.FullName, "same-site");
+                    Directory.CreateDirectory(siblingPath);
+                    var sibling = new ModMinecraft.McInstance(siblingPath);
+                    Settings.Set(InstanceLogin.Setting, InstanceLogin.Read(instance).Value, sibling);
+                    var late = new DeferredReply("refresh");
+                    var switchingRole = Select(nextWorkspace, nextView, "two", late);
+                    AssertBlocked(1);
+                    selection.SetValue(null, sibling);
+                    Native.Check(InstanceLogin.Active == InstanceLogin.Read(instance) && !LauncherApplicationServices.IsLaunchAccountPending,
+                        "Switching to an instance pinned to the same server retained the previous role request.");
+                    var beforeLateRole = scope.Store.Snapshot();
+                    late.Respond(HttpStatusCode.OK, """{"accessToken":"late-bound-token","selectedProfile":{"id":"two"}}""");
+                    Native.Check(!Await(switchingRole) && scope.Store.EqualsSnapshot(beforeLateRole) && Active().Profile.Id == "one",
+                        "A late role binding changed the next instance's launch character or saved session.");
                 } finally { InstanceLogin.Picking?.Cancel(); selection.SetValue(null, null); }
                 Native.Check(Active().Profile.Id == "two", "The instance changed the global character.");
                 var defaultLaunch = new DeferredReply("refresh");
