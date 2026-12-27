@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 extern alias classic;
+using System.Net.Http;
 using Microsoft.Win32;
 using System.Windows;
 using System.Windows.Automation;
@@ -185,6 +186,8 @@ internal static class InstanceLoginChecks {
                 "The instance account shortcut reopened the server picker or chose another role.");
             InstanceLogin.Picking!.Cancel();
             page.Refresh();
+            GlassSkinHead.Remember("Auth", request, head);
+            CheckDraggedSite(primary, other);
             CheckWorkbenchPicker(head);
             var contact = GlassSkinSites.Load();
             var otherSite = new SkinSiteAccount { Username = "a different account", SelectedId = "other",
@@ -299,6 +302,65 @@ internal static class InstanceLoginChecks {
         view.SetAccountWorkspaceOpen(false, immediate: true);
         Native.Check(page.IsEnabled && display.Selected("Auth") && InstanceLogin.Active.Method == Provider.Auth,
             "Backing out kept the draft or left the page disabled.");
+    }
+
+    private static void CheckDraggedSite(Instance primary, Instance other) {
+        using var view = new GlassLauncherView();
+        using var accounts = new GlassAccountWorkspace(view);
+        view.SetAccountWorkspace(accounts.Side, accounts.Scene);
+        accounts.Open();
+        Native.Check(!accounts.TryOpenDraggedSite(FirstSite) && accounts.TryOpenDraggedSite(SecondSite),
+            "A fixed external instance must only accept drops for its own server.");
+        view.SetAccountWorkspaceOpen(true, immediate: true);
+        var site = GlassSkinSites.Load().Single(item => item.Server == SecondSite);
+        Native.Call(typeof(GlassAccountWorkspace), "BeginChoosing", accounts, site, site.Accounts.Single());
+        view.SetAccountWorkspaceOpen(false, immediate: true);
+        Native.Check(LauncherApplicationServices.IsLaunchAccountPending && accounts.OpenFromLauncher() &&
+            InstanceLogin.Picking == null && Native.Get(accounts, "_sideMode")!.ToString() == "Characters",
+            "The rail could not resume the hidden role choice for a dropped, pinned server.");
+        view.SetAccountWorkspaceOpen(true, immediate: true);
+        var chooser = (Grid)Native.Get(accounts, "_stageCurrent")!;
+        chooser.Children.OfType<Button>().Single().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Native.Check(!LauncherApplicationServices.IsLaunchAccountPending && GlassSkinSites.CurrentForLaunch()?.Profile.Name == "Alex",
+            "Canceling the resumed choice did not restore the previous launch account.");
+        view.SetAccountWorkspaceOpen(false, immediate: true);
+
+        var reply = new DeferredLogin();
+        using var client = new HttpClient(reply);
+        accounts.Open();
+        Native.Check(accounts.TryOpenDraggedSite(SecondSite, client), "Could not reopen the dropped server form.");
+        view.SetAccountWorkspaceOpen(true, immediate: true);
+        var form = (StackPanel)Native.Get(accounts, "_stageCurrent")!;
+        var fields = form.Children.OfType<Grid>().SelectMany(row => row.Children.OfType<Control>()).ToList();
+        fields.OfType<TextBox>().Last().Text = "synthetic-user";
+        fields.OfType<PasswordBox>().Single().Password = "fixture";
+        var submit = form.Children.OfType<Button>().Single();
+        submit.Dispatcher.BeginInvoke(new Action(() => submit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent))));
+        VisualAssetChecks.Pump(() => reply.Started, "Wait for the dropped server sign-in request");
+        view.SetAccountWorkspaceOpen(false, immediate: true);
+        try {
+            ModMinecraft.McInstanceSelected = other;
+            reply.Finish();
+            VisualAssetChecks.Pump(() => submit.IsEnabled, "Complete the previous instance's sign-in");
+            Native.Check(!LauncherApplicationServices.IsLaunchAccountPending && Native.Get(accounts, "_choosing") == null &&
+                Settings.Get<string>("LfSkinSites") == Sites && InstanceLogin.Active == InstanceLogin.Follow,
+                "A late login from the previous instance saved an account or started a new role choice.");
+        } finally { ModMinecraft.McInstanceSelected = primary; }
+    }
+
+    private sealed class DeferredLogin : HttpMessageHandler {
+        private readonly TaskCompletionSource<HttpResponseMessage> response = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal bool Started { get; private set; }
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) {
+            if (request.Method == HttpMethod.Get && request.RequestUri?.AbsoluteUri == SecondSite)
+                return Task.FromResult(new HttpResponseMessage { Content = new StringContent("""{"meta":{}}""") });
+            Native.Check(request.Method == HttpMethod.Post && request.RequestUri?.AbsoluteUri == SecondSite + "/authserver/authenticate",
+                "Unexpected dropped server sign-in endpoint.");
+            Started = true;
+            return response.Task.WaitAsync(cancellationToken);
+        }
+        internal void Finish() => response.SetResult(new HttpResponseMessage { Content = new StringContent(
+            """{"accessToken":"fixture","clientToken":"client","availableProfiles":[{"id":"id1","name":"Alex"}]}""") });
     }
 
     private static void CheckClassic(string path) {

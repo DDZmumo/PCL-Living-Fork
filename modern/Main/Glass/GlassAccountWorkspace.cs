@@ -415,8 +415,15 @@ internal sealed class GlassAccountWorkspace : IDisposable
 
     internal bool OpenFromLauncher()
     {
-        if (InstanceLogin.Active.Method is not { } method) { Open(); return true; }
-        if (InstanceLogin.AccountChoice.Begin(InstanceLogin.Active) == null) {
+        var active = InstanceLogin.Active;
+        if (active.Method is not { } method) { Open(); return true; }
+        // A dropped server can start a role choice outside the instance picker. Resume
+        // that choice instead of trying to start a second picker while launch is blocked.
+        if (_selection == null && _choosing is { } pending && GlassSkinSites.OwnsRoleSelection(this)) {
+            if (active.Allows(ModLaunch.McLoginType.Auth, pending.Site.Server)) { Open(); return true; }
+            CloseSideFlow();
+        }
+        if (InstanceLogin.AccountChoice.Begin(active) == null) {
             ModMain.Hint(LauncherText.Get("当前无法更改登录方式，请等待任务结束后重试。"), ModMain.HintType.Red);
             return false;
         }
@@ -1554,13 +1561,13 @@ internal sealed class GlassAccountWorkspace : IDisposable
         Refresh();
     }
 
-    internal bool TryOpenDraggedSite(string address)
+    internal bool TryOpenDraggedSite(string address, HttpClient? transport = null)
     {
         if (_disposed || _siteBusy || _selection is { ChooseServer: false } || !InstanceLogin.AllowExternalServer(address)) return false;
         ShowLibrary(false, instant: true);
         if (_choosing is not null) CloseSideFlow();
         SkinSite? saved = GlassSkinSites.Load().FirstOrDefault(site => GlassSkinSites.SameServer(site.Server, address));
-        ShowSiteForm(saved, address);
+        ShowSiteForm(saved, address, transport);
         return true;
     }
 
@@ -1568,7 +1575,7 @@ internal sealed class GlassAccountWorkspace : IDisposable
     // card where the head was; the fields arrive one after another.
     private void OpenSiteForm(SkinSite? site) => ShowSiteForm(site, null);
 
-    private void ShowSiteForm(SkinSite? site, string? draggedAddress)
+    private void ShowSiteForm(SkinSite? site, string? draggedAddress, HttpClient? transport = null)
     {
         var chooser = _selection;
         var form = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 4, 0, 0) };
@@ -1606,15 +1613,20 @@ internal sealed class GlassAccountWorkspace : IDisposable
             if (address.Length == 0) { ShowError(error, LauncherText.Get("请填写 Yggdrasil 地址。")); return; }
             if (!InstanceLogin.AllowExternalServer(address)) return;
             if (user.Length == 0 || password.Length == 0) { ShowError(error, LauncherText.Get("请填写账号和密码。")); return; }
+            // A dragged form has no AccountChoice to invalidate when the instance changes.
+            var owner = ModMinecraft.McInstanceSelected;
+            var stamp = owner?.Config.ContextStamp;
+            bool Current() => !_disposed && ReferenceEquals(_stageCurrent, form) &&
+                chooser == _selection && chooser is not { Current: false } &&
+                ReferenceEquals(owner, ModMinecraft.McInstanceSelected) && Equals(stamp, owner?.Config.ContextStamp);
             login.IsEnabled = false;
             try
             {
                 SetSiteBusy(true, .25, LauncherText.Get("正在连接验证服务器"));
                 var result = await GlassSkinSites.SignIn(address, user, password, remember.IsChecked == true,
-                    (original, destination) => !_disposed && ReferenceEquals(_stageCurrent, form) &&
-                        GlassSkinSites.ConfirmCrossOriginDestination(original, destination));
-                if (_disposed || !ReferenceEquals(_stageCurrent, form) || result is null ||
-                    chooser != _selection || chooser is { Current: false }) return;
+                    (original, destination) => Current() && GlassSkinSites.ConfirmCrossOriginDestination(original, destination),
+                    transport);
+                if (result is null || !Current()) return;
                 var (server, metaName, register, account) = result.Value;
                 if (!InstanceLogin.AllowExternalServer(server)) return;
                 List<SkinSite> sites = GlassSkinSites.Load();
@@ -1782,7 +1794,8 @@ internal sealed class GlassAccountWorkspace : IDisposable
 
     private void UseSite(SkinSite site)
     {
-        if (_siteBusy || _selection is { Current: false } or { ChooseServer: false }) return;
+        if (_siteBusy || _selection is { Current: false } or { ChooseServer: false } ||
+            !InstanceLogin.AllowExternalServer(site.Server)) return;
         List<SkinSite> sites = GlassSkinSites.Load();
         SkinSite? saved = sites.FirstOrDefault(item => GlassSkinSites.SameServer(item.Server, site.Server));
         if (saved is null) return;
