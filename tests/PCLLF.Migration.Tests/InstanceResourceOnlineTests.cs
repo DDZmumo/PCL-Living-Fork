@@ -12,6 +12,7 @@ internal static class InstanceResourceOnlineTests {
     private static readonly UTF8Encoding Utf8 = new(false);
 
     internal static IEnumerable<(string Name, Action Run)> Cases() {
+        yield return ("CurseForge requests use only MCIM without a key and retain configured retries with a key", CurseForgeRouting);
         yield return ("resource online unsupported kinds empty versions and directory-only checks remain lazy", LazyChecks);
         yield return ("resource online hash helper reads actual ZIP bytes and releases its input", RealHashes);
         if (OperatingSystem.IsWindows()) {
@@ -21,6 +22,68 @@ internal static class InstanceResourceOnlineTests {
             yield return ("resource online Windows all downloads validate before replacement and failure cleans staging", InstallPrecommitFailures);
             yield return ("resource online Windows stale content hash stops installation before downloader", StaleBeforeDownload);
             yield return ("resource online Windows failed staged move preserves the original in place", ReplacementRollback);
+        }
+    }
+
+    private static void CurseForgeRouting() {
+        const string api = "https://api.curseforge.com/v1/mods";
+        const string mirror = "https://mod.mcimirror.top/curseforge/v1/mods";
+        const string search = "/search?gameId=432&searchFilter=JEI%20test";
+        const string body = "{\"modIds\":[238222]}";
+        int mode = 0;
+        bool keyed = false;
+        var calls = new List<MinecraftDownloadRequest>();
+        var sources = new MinecraftDownloadSources(new() {
+            SettingInteger = _ => mode,
+            HasCurseForgeApiKey = () => keyed,
+            Request = request => { calls.Add(request); throw new IOException("Simulated outage"); }
+        });
+        void Expect(string url, HttpMethod method, params (string Url, int Timeout)[] expected) {
+            calls.Clear();
+            string? data = method == HttpMethod.Post ? body : null;
+            string? type = data == null ? null : "application/json";
+            try { sources.DlModRequest(url, method, data, type); }
+            catch (AggregateException error) { Equal(expected.Length, error.InnerExceptions.Count); }
+            Sequence(expected, calls.Select(r => (r.Url, r.Timeout)));
+            Equal(true, calls.All(r => r.Method == method && r.Content == data && r.ContentType == type));
+        }
+        for (mode = 0; mode <= 2; mode++) {
+            keyed = false;
+            Expect(api + search, HttpMethod.Get, (mirror + search, 4000));
+            Expect(api, HttpMethod.Post, (mirror, 10000), (mirror, 30000));
+            keyed = true;
+            Expect(api + search, HttpMethod.Get, ((mode == 0 ? mirror : api) + search, 4000),
+                ((mode == 0 ? api : mirror) + search, 6000));
+            if (mode == 0) Expect(api, HttpMethod.Post, (mirror, 10000), (mirror, 10000), (api, 30000));
+            if (mode == 1) Expect(api, HttpMethod.Post, (api, 10000), (mirror, 10000), (api, 30000), (mirror, 30000));
+            if (mode == 2) Expect(api, HttpMethod.Post, (api, 10000), (api, 30000), (mirror, 30000));
+        }
+        mode = 2;
+        keyed = false;
+        const string modrinth = "https://api.modrinth.com/v2/search?query=api.curseforge.com";
+        const string explicitPort = "https://API.CURSEFORGE.COM:443/v1/mods";
+        Expect(explicitPort + search, HttpMethod.Get, (mirror + search, 4000));
+        Expect(modrinth, HttpMethod.Get, (modrinth, 4000),
+            ("https://mod.mcimirror.top/modrinth/v2/search?query=api.curseforge.com", 6000));
+        const string other = "https://api.curseforge.com.example/v1/mods";
+        Expect(other, HttpMethod.Get, (other, 10000), (other, 30000));
+        foreach (var url in new[] { "https://api.curseforge.com:8443/v1/mods", "https://user@api.curseforge.com/v1/mods",
+                                   "https://example.com/api.curseforge.com", "http://api.curseforge.com/v1/mods" })
+            Equal(url, sources.DlSourceModGet(url));
+        Equal("https://mod.mcimirror.top/files/1/2/demo.jar", sources.DlSourceModGet("https://edge.forgecdn.net/files/1/2/demo.jar"));
+        Equal("https://mod.mcimirror.top/modrinth/v2/project/test", sources.DlSourceModGet("https://staging-api.modrinth.com/v2/project/test"));
+        foreach (string endpoint in new[] { api, explicitPort })
+        foreach (bool hasKey in new[] { false, true }) {
+            string? signed = null;
+            try {
+                ModDependencyTransport.DefaultRequest(endpoint, HttpMethod.Post, body, CancellationToken.None,
+                    (address, request) => {
+                        Equal(new Uri(address), request.RequestUri);
+                        signed = address;
+                        throw new OperationCanceledException(); // Stop before sending a real request.
+                    }, (code, retry) => new ModDependencyHttpFailure(code, retry), () => hasKey);
+            } catch (OperationCanceledException) { }
+            Equal(hasKey ? endpoint : mirror, signed);
         }
     }
 

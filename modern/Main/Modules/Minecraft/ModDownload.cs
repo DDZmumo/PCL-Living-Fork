@@ -55,6 +55,7 @@ namespace PCL
         {
             return new global::PCLCS.MinecraftDownloadSourceHost()
             {
+                HasCurseForgeApiKey = BuildCredentials.HasCurseForgeApiKey,
                 SettingInteger = new Func<global::System.String, global::System.Int32>(Name => global::PCL.Settings.Get<int>(Name)),
                 SettingString = new Func<global::System.String, global::System.String>(Name => global::PCL.Settings.Get<string>(Name)),
                 SetSetting = new Action<global::System.String, global::System.String>((Name, Value) => global::PCL.Settings.Set(Name, Value)),

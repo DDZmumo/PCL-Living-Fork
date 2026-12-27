@@ -55,7 +55,8 @@ namespace PCL
         }
         internal static JToken DefaultRequest(string Url, HttpMethod Method, string Body, CancellationToken Token)
         {
-            return ModDependencyTransport.DefaultRequest(Url, Method, Body, Token, SignRequest, (Code, RetrySeconds) => new HttpFailure(Code, RetrySeconds));
+            return ModDependencyTransport.DefaultRequest(Url, Method, Body, Token, SignRequest,
+                (Code, RetrySeconds) => new HttpFailure(Code, RetrySeconds), BuildCredentials.HasCurseForgeApiKey);
         }
         private static void SignRequest(string Url, HttpRequestMessage Request)
         {

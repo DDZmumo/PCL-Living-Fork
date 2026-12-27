@@ -33,6 +33,7 @@ public sealed class MinecraftDownloadSourceTask<TOutput> {
     public Action SetWaiting = null!, Cancel = null!;
 }
 public sealed class MinecraftDownloadSourceHost {
+    public Func<bool> HasCurseForgeApiKey = static () => false;
     public Func<string, int> SettingInteger = null!;
     public Func<string, string?> SettingString = null!;
     public Action<string, string> SetSetting = null!;

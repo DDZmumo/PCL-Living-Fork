@@ -47,8 +47,12 @@ public static class ModDependencyTransport {
             (address.Host.Equals("api.curseforge.com", StringComparison.OrdinalIgnoreCase) && address.AbsolutePath.StartsWith("/v1/", StringComparison.Ordinal));
     }
     public static JToken DefaultRequest(string url, HttpMethod method, string? body, CancellationToken token,
-        Action<string, HttpRequestMessage> signRequest, Func<int, int, ModDependencyHttpFailure> httpFailure) {
+        Action<string, HttpRequestMessage> signRequest, Func<int, int, ModDependencyHttpFailure> httpFailure,
+        Func<bool>? hasCurseForgeApiKey = null) {
         if (!IsAllowedApi(url)) throw new ArgumentException("Unsupported dependency API address.");
+        // Validate the original endpoint, then sign only the address that will actually be contacted.
+        if (hasCurseForgeApiKey != null)
+            url = MinecraftDownloadSources.DependencyApiUrl(url, hasCurseForgeApiKey);
         // Original signed headers never follow redirects; signing does not replace the request being sent.
         using HttpClientHandler handler = new() { AllowAutoRedirect = false, UseCookies = false, AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate };
         using HttpClient client = new(handler);

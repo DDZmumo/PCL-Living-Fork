@@ -230,7 +230,6 @@
 <Resource Include="Images/Links/bakaxl.ico" />
 <Resource Include="Images/Links/bedrockboot.png" />
 <Resource Include="Images/Links/blockbench.png" />
-<Resource Include="Images/Links/chunkbase.png" />
 <Resource Include="Images/Links/curseforge.ico" />
 <Resource Include="Images/Links/fabric.png" />
 <Resource Include="Images/Links/fcl.png" />
@@ -242,9 +241,6 @@
 <Resource Include="Images/Links/mcstacker.ico" />
 <Resource Include="Images/Links/minecraft.png" />
 <Resource Include="Images/Links/misode.png" />
-<Resource Include="Images/Links/modrinth.png" />
-<Resource Include="Images/Links/multimc.png" />
-<Resource Include="Images/Links/namemc.png" />
 <Resource Include="Images/Links/neoforge.png" />
 <Resource Include="Images/Links/paper.png" />
 <Resource Include="Images/Links/pcl.png" />
