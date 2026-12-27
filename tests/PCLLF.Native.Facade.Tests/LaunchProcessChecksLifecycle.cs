@@ -114,10 +114,13 @@ internal sealed partial class LaunchProcessChecksScope
             Interlocked.Increment(ref AnalysisDialogs); return 1;
         }));
         foreach (string name in new[] { "SaveReportPath", "StartProcess", "OpenExplorer", "OpenRestorePoint", "ExportedHint" }) Guard(crashHost, name);
-        var create = watcher.CreateCrashAnalyzer;
-        Set(watcher, "CreateCrashAnalyzer", new Func<ModMinecraft.McInstance, ILegacyCrashAnalyzer>(owner =>
+        // Watcher prefers the process-aware factory. Observe that path without
+        // replacing its process, classification or fallback with a test double.
+        var create = watcher.CreateProcessAnalyzer ?? throw new InvalidOperationException("Missing process-aware crash factory.");
+        Set(watcher, "CreateProcessAnalyzer", new Func<ModMinecraft.McInstance, Process, ILegacyCrashAnalyzer>((owner, process) =>
         {
-            ILegacyCrashAnalyzer actual = create(owner); Native.Check(actual.GetType() == typeof(CrashAnalyzer), "Crash factory did not return the real Main analyzer.");
+            Native.Check(process.Id == Child.Id, "Crash analysis observed a different process.");
+            ILegacyCrashAnalyzer actual = create(owner, process); Native.Check(actual.GetType() == typeof(CrashAnalyzer), "Crash factory did not return the real Main analyzer.");
             Interlocked.Increment(ref Analyzers); return new ObservedAnalyzer(this, actual);
         }));
     }

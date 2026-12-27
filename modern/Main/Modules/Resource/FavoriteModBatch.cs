@@ -281,6 +281,13 @@ internal static class FavoriteModBatch {
     private sealed record CachedVersions(DateTime Created, Lazy<IReadOnlyList<ResourceVersion>> List);
     private static readonly ConcurrentDictionary<string, CachedVersions> VersionLists = new(StringComparer.Ordinal);
 
+    internal static void TrimExpired(DateTime now) {
+        foreach (var pair in VersionLists) {
+            if (now - pair.Value.Created > VersionListLifetime && pair.Value.List.IsValueCreated)
+                VersionLists.TryRemove(pair);
+        }
+    }
+
     private static IReadOnlyList<ResourceVersion> FilteredVersions(ResourcePlatforms platform, string projectId, ResourceTypes types,
         string? game, ModLoaders loaders) {
         string key = $"{platform}|{projectId}|{(int)types}|{game}|{(int)loaders}";

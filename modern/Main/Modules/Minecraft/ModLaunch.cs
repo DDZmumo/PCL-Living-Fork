@@ -66,7 +66,7 @@ namespace PCL
         private static bool InitializeApplicationTasks()
         {
             McLaunchLoader = new("Loader Launch", McLaunchStart) { OnStateChanged = loader => McLaunchState((ModLoader.LoaderTask<McLaunchOptions, object>)loader) };
-            McLoginLoader = new("登录", McLoginStart, McLoginInput, ThreadPriority.BelowNormal) { ReloadTimeout = 1, ProgressWeight = 15d, Block = false };
+            McLoginLoader = new("登录", McLoginStart, McLoginInput, ThreadPriority.BelowNormal) { ReloadTimeout = 1, ProgressWeight = 15d, Block = false, SharedAcrossCombos = true };
             McLoginMsLoader = new("Loader Login Ms", McLoginMsStart) { ReloadTimeout = 1 };
             McLoginLegacyLoader = new("Loader Login Legacy", McLoginLegacyStart);
             McLoginNideLoader = new("Loader Login Nide", McLoginServerStart) { ReloadTimeout = 1000 * 60 * 10 };

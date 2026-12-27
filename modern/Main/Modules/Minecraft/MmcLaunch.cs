@@ -130,7 +130,6 @@ public static class MmcLaunch {
         private MmcLaunchPreferenceSnapshot preferences;
         private MmcLaunchJavaSelection java;
         private MmcLaunchAuthentication authentication;
-        private MmcRuntimeLaunchPlan runtime;
         private MmcInstanceLaunchSupport[] support;
         private volatile ModWatcher.Watcher watcher;
         private MmcRunningSession session;
@@ -305,6 +304,8 @@ public static class MmcLaunch {
         public void Start(LegacyLaunchTask<int, Process> task) {
             CancellationToken token = task.CreateCancellationToken(); token.ThrowIfCancellationRequested();
             QuiescedAdmission admission = null;
+            MmcRuntimeLaunchPlan runtime = null;
+            ExitCommand exit = null;
             var login = ModLaunch.McLoginLoader.Output;
             authentication.Revalidate(instance, login, java.Java);
             using var localSkin = authentication.OpenLocalSession(token);
@@ -366,6 +367,14 @@ public static class MmcLaunch {
                 MmcLaunchPreferences.Revalidate(instance, preferences);
                 authentication.Revalidate(instance, ModLaunch.McLoginLoader.Output, java.Java);
                 ProcessStartInfo startInfo = runtime.CreateStartInfo(out int nonceArgumentIndex);
+                // Project only the immutable values needed after exit. Prepare these before
+                // starting the process so no failure can leave a live session unmonitored.
+                if (MmcRuntimeCommandExecution.Read(commandContext, MmcRuntimeCommandStage.PostExit) != null) {
+                    exit = new ExitCommand(runtime.RuntimeBinding, commandContext with {
+                        RedactionSecrets = RedactionSecrets(runtime),
+                        TemporaryDirectory = runtime.MutableDirectories.TemporaryDirectory
+                    }, CommandRedactionSecrets(), MmcRuntimeLaunchBuilder.CommandVariables(runtime));
+                }
                 MmcExecutableIdentity wrapperIdentity = wrapperManaged
                     ? MmcSessions.ObserveExecutable(MmcSessions.ResolveExecutablePath(startInfo.FileName, startInfo.WorkingDirectory))
                     : null;
@@ -407,11 +416,7 @@ public static class MmcLaunch {
                 throw;
             } finally { admission?.Dispose(); }
             Active.TryAdd(sessionId, session);
-            _ = MonitorExitAsync(session, instance, prepared.Paths.InstanceRoot, prepared.Definition.InstanceId, monitoringFinished.Task, runtime,
-                commandContext with {
-                    RedactionSecrets = RedactionSecrets(runtime),
-                    TemporaryDirectory = runtime.MutableDirectories.TemporaryDirectory
-                }, CommandRedactionSecrets());
+            _ = MonitorExitAsync(session, instance, prepared.Paths.InstanceRoot, prepared.Definition.InstanceId, monitoringFinished.Task, exit);
             ModLaunch.McLaunchProcess = session.Process;
             try {
                 localSkin?.Attach(session.Process, token);
@@ -424,7 +429,7 @@ public static class MmcLaunch {
                 }, () => {
                     TryOptional(() => PersonalGameSettings.Finish((PersonalOptionsSession)options.PersonalOptions), "保存 MMC 个人游戏设置失败");
                     TryOptional(() => QuickPlayWorlds.Finish((QuickPlaySession)options.QuickPlay), "保存 MMC 最近存档记录失败");
-                }, LogRedactor: runtime.Redact, WindowTypeOverride: preferences.MaximizeWindow ? 4 : 0,
+                }, LogRedactor: runtime.LogRedactor, WindowTypeOverride: preferences.MaximizeWindow ? 4 : 0,
                     OnMonitoringFinished: () => monitoringFinished.TrySetResult(), RequireVerifiedExit: true,
                     AttachPipeOutput: session.HasOwnedPipes ? (onOut, onErr) => session.BeginReadPipes(onOut, onErr) : null,
                     ArePipesDrained: session.HasOwnedPipes ? () => session.PipeDrainTask.IsCompleted : null,
@@ -458,6 +463,17 @@ public static class MmcLaunch {
         }
 
         public void Wait(LegacyLaunchTask<Process, int> task) {
+            // The watcher and the launch task may both survive until the next launch.
+            // Keep the crash diagnostics, not the resolved package and artifact graph.
+            var version = java.Java.Version;
+            string gameRoot = prepared.Paths.GameRoot;
+            saved = null;
+            prepared = null;
+            preferences = null;
+            java = null;
+            authentication = null;
+            support = null;
+            commandContext = null;
             var state = watcher.State;
             while (state == ModWatcher.Watcher.MinecraftState.Loading) {
                 if (task.IsCanceled || Volatile.Read(ref canceled) != 0) TriggerCancellation();
@@ -465,14 +481,14 @@ public static class MmcLaunch {
             }
             if (state == ModWatcher.Watcher.MinecraftState.Canceled) throw new OperationCanceledException();
             if (state == ModWatcher.Watcher.MinecraftState.Crashed) {
-                string detail = "Java " + java.Java.Version;
+                string detail = "Java " + version;
                 bool exited = session.Process.HasExited;
                 if (exited) {
                     int code = session.Process.ExitCode;
                     detail += "，退出码 " + code + "（0x" + unchecked((uint)code).ToString("X8") + "）";
                 }
                 throw new IOException((exited ? "MMC 游戏在启动完成前退出" : "MMC 游戏报告启动失败") + "（" + detail + "）。\n游戏日志：" +
-                    Path.Combine(prepared.Paths.GameRoot, "logs"));
+                    Path.Combine(gameRoot, "logs"));
             }
         }
         /// <summary>
@@ -635,8 +651,13 @@ public static class MmcLaunch {
         }
     }
 
+    private sealed record ExitCommand(MmcSessionRuntimeBinding Binding, MmcRuntimeCommandContext Context,
+        ImmutableArray<string> Secrets, IReadOnlyDictionary<string, string> Variables) {
+        public override string ToString() => "MMC post-exit command [redacted]";
+    }
+
     private static async Task MonitorExitAsync(MmcRunningSession session, ModMinecraft.McInstance instance, string root, Guid instanceId,
-        Task monitoringFinished, MmcRuntimeLaunchPlan runtime, MmcRuntimeCommandContext commandContext, ImmutableArray<string> commandSecrets) {
+        Task monitoringFinished, ExitCommand exit) {
         if (session.IsWrapperManaged && session.WrapperProcess is Process wrapperProcess) {
             _ = wrapperProcess.WaitForExitAsync().ContinueWith(_ => {
                 try {
@@ -655,18 +676,18 @@ public static class MmcLaunch {
                 await monitoringFinished.ConfigureAwait(false);
                 // PostExit runs after Exited.record is persisted, outside the admission lock, and strictly
                 // BEFORE retiring mutable runtime directories (TEMP/TMP) or releasing the pin (contract §1.2, D9, D15).
-                if (!postExitDone) {
+                if (!postExitDone && exit != null) {
                     postExitDone = true;
+                    var commandContext = exit.Context;
                     string command = MmcRuntimeCommandExecution.Read(commandContext, MmcRuntimeCommandStage.PostExit);
                     if (command is not null) try {
-                        var summary = MmcLaunchPreferences.CaptureActivePackageCommands(commandContext.PackageConfiguration!, commandSecrets);
+                        var summary = MmcLaunchPreferences.CaptureActivePackageCommands(commandContext.PackageConfiguration!, exit.Secrets);
                         if (summary is null || !MmcLaunchPreferences.IsPackageCommandsConfirmed(instance, summary))
                             throw new OperationCanceledException("PostExitCommand 缺少有效的命令集确认签名。");
                         // A PostExit failure is a diagnostic only. It neither rolls back the finished session
                         // nor rewrites its exit receipt, so it can never turn a clean exit into a failed one.
                         RunTrackedStageCommand(MmcRuntimeCommandStage.PostExit, instanceId,
-                            session.Receipt.SessionId, runtime.RuntimeBinding, commandContext,
-                            MmcRuntimeLaunchBuilder.CommandVariables(runtime), command, _ => {
+                            session.Receipt.SessionId, exit.Binding, commandContext, exit.Variables, command, _ => {
                                 var a = MmcAdmissionGate.Acquire(root, instanceId, TimeSpan.FromSeconds(10));
                                 return (a, a);
                             }, text => ModLaunch.McLaunchLog(text), CancellationToken.None);

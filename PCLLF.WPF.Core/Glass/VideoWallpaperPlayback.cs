@@ -57,7 +57,7 @@ public sealed partial class VideoWallpaperPlayback : IDisposable {
     private readonly VideoWallpaperBuffers _colorBuffers = new(BufferedFrameLimit + 3);
     private WriteableBitmap? _pictureBitmap, _frostBitmap;
     private FramePair? _pending;
-    private bool _paused, _disposed, _queued, _decodeFailed, _presenterFinished;
+    private bool _paused, _disposed, _queued, _decodeFailed, _presenterFinished, _releasePausedDecoder;
     private volatile bool _navigationActive;
     private volatile bool _needsFrost = true;
     private volatile int _limit;
@@ -150,6 +150,7 @@ public sealed partial class VideoWallpaperPlayback : IDisposable {
         lock (_gate) {
             if (_disposed || _paused == paused) return;
             _paused = paused;
+            _releasePausedDecoder = false;
             if (paused) { _clock.Stop(); ReleasePending(); }
             else _clock.Start();
             SignalStateChange();
@@ -427,14 +428,25 @@ public sealed partial class VideoWallpaperPlayback : IDisposable {
         }
     }
 
+    // The decoder thread owns the reader. Retain both displayed bitmaps and
+    // the resume timestamp, just as for a long ordinary background interval.
+    public void ReleasePausedDecoder() {
+        lock (_gate) {
+            if (_disposed || !_paused || _decodeFailed) return;
+            _releasePausedDecoder = true;
+            Monitor.PulseAll(_gate);
+        }
+    }
+
     private bool WaitForDecodeSlot(bool hasReader, out bool retire) {
         retire = false;
         lock (_gate) {
             while (!_disposed && !_decodeFailed) {
                 if (_paused && hasReader) {
-                    if (!Monitor.Wait(_gate, 5000) && _paused && !_disposed && !_decodeFailed) {
+                    if ((_releasePausedDecoder || !Monitor.Wait(_gate, 5000)) && _paused && !_disposed && !_decodeFailed) {
                         // The two displayed WriteableBitmaps remain stable. Do not keep
                         // decoded frames and scratch buffers for a long background interval.
+                        _releasePausedDecoder = false;
                         ReleaseBuffer();
                         retire = true;
                         return true;

@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: MPL-2.0
 #nullable enable
 using System;
+using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Threading;
+using MeloongCore;
 using PCLCS;
 
 namespace PCL;
@@ -13,6 +17,9 @@ public partial class FormMain {
     private bool _activityClosed, _switchSuspended;
     private volatile bool _backgroundSleeping;
     private DispatcherTimer? _cleanup;
+    private DispatcherTimer? _gameMemoryTimer;
+    private CancellationTokenSource? _gameIdle;
+    private long _lastGameReclaim;
     private long _allocatedAtLastPass = GC.GetTotalAllocatedBytes();
     private long _lastInput;
     internal bool IsBackgroundSleeping => _backgroundSleeping;
@@ -54,6 +61,7 @@ public partial class FormMain {
         IsVisibleChanged += (_, _) => UpdateGameSleep();
         Closed += (_, _) => {
             _activityClosed = true;
+            StopGameReclaim();
             profile.OnChanged -= ProfileChanged;
             _cleanup?.Stop();
             _cleanup = null;
@@ -96,6 +104,89 @@ public partial class FormMain {
 
     partial void ReleaseDetachedPages();
 
+    // A window can already be asleep when the game process appears. Keep this
+    // lifetime independent from ordinary minimization and from a shell handoff.
+    private void UpdateGameReclaim(bool playing, bool sleeping) {
+        if (!playing) _lastGameReclaim = 0;
+        if (!playing || !sleeping || _switchSuspended || IsActive) {
+            StopGameReclaim();
+            return;
+        }
+        if (_gameIdle != null) return;
+        _gameIdle = new CancellationTokenSource();
+        if (_gameMemoryTimer == null) {
+            _gameMemoryTimer = new DispatcherTimer(DispatcherPriority.ApplicationIdle, Dispatcher);
+            _gameMemoryTimer.Tick += ReclaimForGame;
+        }
+        // Debounce short focus changes. A rapid series of Alt-Tab switches
+        // must not repeatedly force a collection and refault the same pages.
+        long delay = _lastGameReclaim == 0 ? 0 : 30000 - (Environment.TickCount64 - _lastGameReclaim);
+        _gameMemoryTimer.Interval = TimeSpan.FromMilliseconds(Math.Max(1500, delay));
+        _gameMemoryTimer.Start();
+    }
+
+    private void StopGameReclaim() {
+        _gameMemoryTimer?.Stop();
+        _gameIdle?.Cancel();
+        _gameIdle?.Dispose();
+        _gameIdle = null;
+    }
+
+    private bool CanReclaimForGame(CancellationToken token) {
+        if (token.IsCancellationRequested || _activityClosed || _switchSuspended || !_backgroundSleeping ||
+            IsActive || !IsLoaded || Dispatcher.HasShutdownStarted ||
+            !Volatile.Read(ref ModWatcher.HasRunningMinecraft) || !ReferenceEquals(ModMain.FrmMain, this)) return false;
+        // Keep the launcher responsive while it is still preparing the game,
+        // transferring files, or interacting with the user in another window.
+        if (LauncherApplicationServices.IsLaunchActive() || LauncherApplicationServices.IsAccountOperationActive() ||
+            ModLoader.LoaderTaskbar.Any(task => task.State == ModBase.LoadState.Loading) ||
+            Application.Current.Windows.OfType<Window>().Any(w => w.IsActive)) {
+            _gameMemoryTimer!.Interval = TimeSpan.FromSeconds(3);
+            _gameMemoryTimer.Start();
+            return false;
+        }
+        return true;
+    }
+
+    private void ReclaimForGame(object? sender, EventArgs args) {
+        _gameMemoryTimer!.Stop();
+        try {
+            if (_gameIdle == null || !CanReclaimForGame(_gameIdle.Token)) return;
+            var token = _gameIdle.Token;
+            ReleaseDetachedPages();
+            PCLLF.Wpf.Glass.UiEffects.TrimGameBackgroundCache(this);
+            GlassVideoWallpaper.ReleasePausedDecoder();
+            _ = ReclaimGameCachesAsync(token);
+        } catch (Exception error) { Logger.Warn(error, "释放游戏后台界面缓存失败", LogBehavior.None); }
+    }
+
+    private async Task ReclaimGameCachesAsync(CancellationToken token) {
+        try {
+            // Let the dispatcher and decoder release their last references first.
+            await Task.Delay(400, token).ConfigureAwait(false);
+            if (!await StillIdle().ConfigureAwait(false)) return;
+            ModDependencyInspector.TrimIdleMemory();
+            // The log window can become active without activating its owner.
+            // Re-check it and task activity before each process-wide operation.
+            if (!await StillIdle().ConfigureAwait(false) || token.IsCancellationRequested) return;
+            PageMemoryScope.ReclaimForGame();
+            await Dispatcher.InvokeAsync(() => {
+                if (!CanReclaimForGame(token)) return;
+                _lastGameReclaim = Environment.TickCount64;
+                // The pseudo-handle denotes this process only. No changes to Java,
+                // other processes, system caches or working-set limits.
+                if (OperatingSystem.IsWindows()) _ = EmptyLauncherWorkingSet(new IntPtr(-1));
+            }, DispatcherPriority.ApplicationIdle, token).Task.ConfigureAwait(false);
+        } catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception error) { Logger.Warn(error, "回收启动器后台内存失败", LogBehavior.None); }
+        Task<bool> StillIdle() => Dispatcher.InvokeAsync(() => CanReclaimForGame(token),
+            DispatcherPriority.ApplicationIdle, token).Task;
+    }
+
+    [DllImport("kernel32.dll", EntryPoint = "K32EmptyWorkingSet", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool EmptyLauncherWorkingSet(IntPtr currentProcess);
+
     internal void SuspendForShellSwitch(bool pending) {
         if (_switchSuspended == pending) return;
         _switchSuspended = pending;
@@ -118,6 +209,7 @@ public partial class FormMain {
         // Losing focus alone does not put the UI to sleep, but the wallpaper can still do less work.
         GlassVideoWallpaper.SetWindowActivity(IsActive, playing);
         bool next = _switchSuspended || LauncherActivity.ShouldSleep(IsVisible, WindowState == WindowState.Minimized, IsActive, playing);
+        UpdateGameReclaim(playing, next);
         if (_backgroundSleeping == next) return;
         _backgroundSleeping = next;
         ModMain.SetBackgroundSleep(next);
@@ -131,7 +223,7 @@ public partial class FormMain {
         activity.SetSleeping(next);
         if (next && !_switchSuspended) {
             PCLLF.Wpf.Glass.UiEffects.TrimBackgroundCache(this);
-            PageMemoryScope.ScheduleBackgroundTrim(activity);
+            if (!playing) PageMemoryScope.ScheduleBackgroundTrim(activity);
         }
     }
 }

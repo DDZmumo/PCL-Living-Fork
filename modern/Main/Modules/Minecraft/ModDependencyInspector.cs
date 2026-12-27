@@ -24,6 +24,18 @@ namespace PCL
         {
         }
 
+        // Both shells call this on game sleep. Keep project/version metadata used
+        // by offline favourites, the current scan and all requests in progress.
+        internal static void TrimIdleMemory()
+        {
+            var now = DateTime.UtcNow;
+            InspectionCore.Index.TrimIdleMemory();
+            ModDependencyOnline.TrimExpired(now);
+            ModDependencyAutoFill.Service.TrimExpired(now);
+            FavoriteModBatch.TrimExpired(now);
+            ModStarRelations.TrimExpired(Environment.TickCount64);
+        }
+
         internal enum MatchState
         {
             Unknown,

@@ -148,6 +148,7 @@ internal static partial class ModFavoriteChecks {
     }
 
     internal static void Batch(FixtureEnvironment environment) {
+        TrimBatchVersions();
         BatchCompatibleFiles();
         BatchSelectionPaging();
         BatchPickerDuringScan(environment);
@@ -156,6 +157,27 @@ internal static partial class ModFavoriteChecks {
         DownloadCompatibilityControls();
         environment.AssertNoForbiddenIo();
         Console.WriteLine("PASS favorite batch selection across pages and exact compatible release selection.");
+    }
+
+    private static void TrimBatchVersions() {
+        var cache = (IDictionary)Native.Field(typeof(FavoriteModBatch), "VersionLists").GetValue(null)!;
+        var entry = cache.GetType().GenericTypeArguments[1];
+        var key = Guid.NewGuid().ToString("N");
+        var completed = new Lazy<IReadOnlyList<ResourceVersion>>(() => new List<ResourceVersion>());
+        var pending = new Lazy<IReadOnlyList<ResourceVersion>>(() => throw new InvalidOperationException("Idle trim initiated a fetch."));
+        var result = completed.Value;
+        try {
+            var now = DateTime.UtcNow;
+            cache[key] = Activator.CreateInstance(entry, now.AddMinutes(-11), completed);
+            cache[key + "-pending"] = Activator.CreateInstance(entry, now.AddMinutes(-11), pending);
+            cache[key + "-recent"] = Activator.CreateInstance(entry, now, completed);
+            FavoriteModBatch.TrimExpired(now);
+            Native.Check(!cache.Contains(key) && cache.Contains(key + "-pending") && !pending.IsValueCreated &&
+                cache.Contains(key + "-recent") && ReferenceEquals(result, completed.Value),
+                "Batch idle trim removed a recent/in-flight lookup or mutated its result.");
+        } finally {
+            cache.Remove(key); cache.Remove(key + "-pending"); cache.Remove(key + "-recent");
+        }
     }
 
     private static void BatchPickerDuringScan(FixtureEnvironment environment) {

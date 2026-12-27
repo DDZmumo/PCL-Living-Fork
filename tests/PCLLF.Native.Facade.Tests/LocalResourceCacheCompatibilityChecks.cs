@@ -77,7 +77,9 @@ internal static class LocalResourceCacheCompatibilityChecks
         };
         var engine = new LocalResourceLoaderEngine<Local, ResourceProjectModel, ResourceVersionModel>(host);
         host.StartOnline = (entries, data, target) => {
-            engine.LoadOnline(new LocalResourceOnlineTask<Local> { Input = () => (entries, data, target), IsCanceled = () => false });
+            engine.LoadOnline(new LocalResourceOnlineTask<Local> { Input = () => (entries, data, target), OwnsSnapshot = true, IsCanceled = () => false });
+            Require(!data.HasValues && JToken.DeepEquals(cache, JObject.Parse(File.ReadAllText(Path.Combine(temp, "Cache", "LocalMod.json")))),
+                "Completed loader retained a full document or changed a fresh local cache on disk.");
             Require(ReferenceEquals(published, entries.Single().Project), "The online worker reapplied cached data to a live row.");
             finished = true;
         };

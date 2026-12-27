@@ -30,6 +30,9 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
         private static readonly global::System.Collections.Concurrent.ConcurrentDictionary<global::System.String, global::System.Threading.SemaphoreSlim> Gates = new global::System.Collections.Concurrent.ConcurrentDictionary<global::System.String, global::System.Threading.SemaphoreSlim>(global::System.StringComparer.Ordinal);
         private static readonly global::System.Collections.Concurrent.ConcurrentDictionary<global::System.String, Index.MemoryEntry> Memory = new global::System.Collections.Concurrent.ConcurrentDictionary<global::System.String, Index.MemoryEntry>(global::System.StringComparer.Ordinal);
         private static readonly ConcurrentDictionary<string, MemoryEntry> ImpactMemory = new(StringComparer.Ordinal);
+        private static readonly object TrimGate = new();
+        private static int activeAccesses;
+        private static volatile string recentDocument, recentPreview;
         private static readonly global::Newtonsoft.Json.JsonSerializerSettings JsonOptions = new global::Newtonsoft.Json.JsonSerializerSettings()
         {
             PreserveReferencesHandling = global::Newtonsoft.Json.PreserveReferencesHandling.Objects,
@@ -97,6 +100,33 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
         {
             Index.Memory.Clear();
             ImpactMemory.Clear();
+            recentDocument = recentPreview = null;
+        }
+
+        // Count readers too: update/removal previews intentionally bypass the per-file
+        // writer gates. Never hold the trim lock during I/O, parsing or an index lease.
+        private readonly struct CacheAccess : IDisposable
+        {
+            public CacheAccess() { lock (TrimGate) activeAccesses++; }
+            public void Dispose() { lock (TrimGate) activeAccesses--; }
+        }
+
+        // Retain the last opened disk document and the last read-only update snapshot.
+        // A failed save leaves the only usable copy in Memory; never evict it here.
+        public static void TrimIdleMemory()
+        {
+            lock (TrimGate) {
+                if (activeAccesses != 0) return;
+                foreach (var pair in Memory) {
+                    if (!pair.Value.Persisted || pair.Key == recentDocument) continue;
+                    if (Gates.TryGetValue(pair.Key, out var writer) && writer.CurrentCount == 0) continue;
+                    Memory.TryRemove(pair.Key, out _);
+                }
+                foreach (var pair in ImpactMemory) {
+                    if (pair.Key == recentPreview) continue;
+                    ImpactMemory.TryRemove(pair.Key, out _);
+                }
+            }
         }
 
         private static Index.Inventory Capture(global::System.String Root, TContext Context, global::System.Threading.CancellationToken Token)
@@ -190,6 +220,7 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
                     Index.Memory[FileName] = new Index.MemoryEntry() { Json = Content, DiskStamp = Stamp, Persisted = true };
                 }
                 var Result = global::Newtonsoft.Json.JsonConvert.DeserializeObject<Document>(Content, Index.JsonOptions);
+                if (Persisted) recentDocument = FileName;
                 if (Result?.Tree is not null)
                     Result.Tree.IndexPersisted = Persisted;
                 return Result;
@@ -317,6 +348,7 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
             if (((Index.Memory.Count) > (16)))
                 Index.Memory.Clear();
             Index.Memory[FileName] = new Index.MemoryEntry() { Json = Content, DiskStamp = Index.DiskStamp(FileName), Persisted = Value.Tree.IndexPersisted };
+            if (Value.Tree.IndexPersisted) recentDocument = FileName;
         }
         private static void Bind(TReport Tree, Index.Document Value, global::System.String FileName)
         {
@@ -368,10 +400,12 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
             // Keep the stamp observed before reading. A concurrent writer may have committed
             // newer metadata while this read-only preview was evaluating its private tree.
             ImpactMemory[fileName] = new MemoryEntry { Json = json, DiskStamp = observedStamp };
+            recentPreview = fileName;
         }
 
         private static TReport InspectCore(string Root, TContext Context, CancellationToken Token, bool Force, string FileName, bool ForImpact, out Document snapshot, bool verifyChanges = false)
         {
+            using var access = new CacheAccess();
             snapshot = null;
             string overridesFingerprint = FabricOverridesFingerprint(Context);
             for (global::System.Int32 Attempt = 0; Attempt <= 1; Attempt++)
@@ -390,8 +424,10 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
                 Document Saved = null;
                 if (!Force)
                 {
-                    if (ForImpact && ImpactMemory.TryGetValue(FileName, out var Cached) && Cached.DiskStamp == ObservedStamp)
+                    if (ForImpact && ImpactMemory.TryGetValue(FileName, out var Cached) && Cached.DiskStamp == ObservedStamp) {
+                        recentPreview = FileName;
                         Saved = JsonConvert.DeserializeObject<Document>(Cached.Json, JsonOptions);
+                    }
                     else Saved = ReadDocument(FileName);
                 }
                 if (verifyChanges) {
@@ -469,6 +505,7 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
         {
             if (((Token.IsCancellationRequested) || (global::System.String.IsNullOrEmpty(Tree.IndexFile))))
                 return;
+            using var access = new CacheAccess();
             var Gate = Index.Gates.GetOrAdd(Tree.IndexFile, Key => new global::System.Threading.SemaphoreSlim(1, 1));
             global::System.Boolean Acquired = false;
             try

@@ -291,6 +291,11 @@ internal static partial class ModDependencyOnlinePipelineTests {
         cache.Write("clone", payload, initial, TimeSpan.FromSeconds(5)); payload["nested"]!["value"] = "writer mutation";
         JToken read = cache.Read("clone", initial)!; Equal("original", (string?)read["nested"]!["value"]); read["nested"]!["value"] = "reader mutation";
         Equal("original", (string?)cache.Read("clone", initial)!["nested"]!["value"]); Equal<JToken?>(null, cache.Read("clone", initial.AddSeconds(5)));
+        cache.Write("stale", payload, initial, TimeSpan.FromSeconds(5));
+        cache.Write("fresh", payload, initial, TimeSpan.FromMinutes(1));
+        cache.TrimExpired(initial.AddSeconds(5));
+        Equal<JToken?>(null, cache.Read("stale", initial));
+        True(cache.Read("fresh", initial) is not null, "Idle cleanup discarded a reusable offline result.");
         cache.Write("clear", new JValue(true), initial, TimeSpan.FromMinutes(1)); cache.Clear(); Equal<JToken?>(null, cache.Read("clear", initial)); network.Healthy();
     }
 

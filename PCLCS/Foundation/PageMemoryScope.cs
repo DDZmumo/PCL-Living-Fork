@@ -12,6 +12,7 @@ public sealed class PageMemoryScope
     private static int revision;
     private static int pending;
     private static long previousIdleCollection;
+    private static long previousGameCollection;
     private long? start;
     private bool postponed;
 
@@ -52,6 +53,7 @@ public sealed class PageMemoryScope
     {
         await Task.Delay(6000).ConfigureAwait(false);
         if (!owner.TryGetTarget(out var activity) || activity.Revision != expected ||
+            Environment.TickCount64 - Volatile.Read(ref previousGameCollection) < 6000 ||
             Volatile.Read(ref pending) != 0) return;
         ReclaimLargeAllocations();
     }
@@ -83,6 +85,17 @@ public sealed class PageMemoryScope
     {
         if (Math.Max(GC.GetTotalMemory(false), GC.GetGCMemoryInfo().TotalCommittedBytes) < 80 * MiB) return;
         // Normal collections can leave the now empty large-object segments committed.
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+    }
+
+    // This is a one-shot transition after launch, not a periodic GC. Even light
+    // launchers can retain tens of MiB of committed segments below the page limit.
+    public static void ReclaimForGame()
+    {
+        long live = GC.GetTotalMemory(false);
+        long committed = GC.GetGCMemoryInfo().TotalCommittedBytes;
+        if (live < 16 * MiB && committed - live < 4 * MiB) return;
+        Volatile.Write(ref previousGameCollection, Environment.TickCount64);
         GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
     }
 }

@@ -241,6 +241,8 @@ internal static class GlassVideoWallpaper
         ApplyPause();
     }
 
+    internal static void ReleasePausedDecoder() => _synchronized?.ReleasePausedDecoder();
+
     /// <summary>
     /// Performance mode: the wallpaper becomes a still picture. It stops on the frame it shows; a video that has not
     /// shown one yet plays until it has, so it is never left blank.

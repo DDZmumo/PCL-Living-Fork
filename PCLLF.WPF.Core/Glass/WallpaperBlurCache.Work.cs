@@ -12,17 +12,18 @@ using System.Windows.Threading;
 namespace PCLLF.Wpf.Glass;
 
 internal static partial class WallpaperBlurCache {
-    // A window can remember several historical surfaces after resizing. Keep just
-    // the current host/source and the two most recent filter radii while asleep.
-    internal static long TrimInactive(Window window) {
+    // The ordinary pass keeps two current radii. A long game sleep may drop
+    // the entire cache without changing the view's displayed frame or wallpaper.
+    internal static long TrimInactive(Window window, bool deep = false) {
         window.Dispatcher.VerifyAccess();
+        if (deep && (window.IsActive || (window.IsVisible && window.WindowState != WindowState.Minimized &&
+            !PCLCS.LauncherActivity.For(window).Sleeping))) return 0;
         long released = 0;
         foreach (var (host, cache) in Hosts) {
-            if (host.Dispatcher != window.Dispatcher || Window.GetWindow(host) != window || cache.Building ||
-                cache.Entries.Count == 0) continue;
-            var first = cache.Entries[0].Key;
+            if (host.Dispatcher != window.Dispatcher || Window.GetWindow(host) != window || cache.Building) continue;
             long prior = cache.Pixels;
-            cache.TrimToCurrent(host, first);
+            if (deep) cache.ReleaseFrames();
+            else cache.TrimToCurrent(host);
             released += prior - cache.Pixels;
         }
         return released * 4;
@@ -66,14 +67,16 @@ internal static partial class WallpaperBlurCache {
             !_finished && ReferenceEquals(host, owner) && Input.Matches(key);
 
         internal sealed class Lease(PendingRaster job, Action<Frame> callback) : IDisposable {
+            private PendingRaster? _job = job;
             internal Action<Frame>? Publish = callback;
-            internal bool Matches(FrameworkElement owner, Key key) => Publish != null && job.Matches(owner, key);
+            internal bool Matches(FrameworkElement owner, Key key) => _job?.Matches(owner, key) == true;
             public void Dispose() {
-                if (Publish == null) return;
+                var owner = _job;
+                _job = null;
                 Publish = null;
-                if (job._finished) return;
-                job._readers.Remove(this);
-                if (job._readers.Count == 0) job.Cancel();
+                if (owner == null || owner._finished) return;
+                owner._readers.Remove(this);
+                if (owner._readers.Count == 0) owner.Cancel();
             }
         }
 
@@ -89,6 +92,9 @@ internal static partial class WallpaperBlurCache {
             Start?.Abort();
             _stop.Cancel();
             _stop.Dispose();
+            // A hidden card can retain a lease until its next layout. Detach both
+            // the callback and the job so it cannot retain the old input bitmap.
+            foreach (var reader in _readers) reader.Dispose();
             _readers.Clear();
             cache.Pending.Remove(this);
         }

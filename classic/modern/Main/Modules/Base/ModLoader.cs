@@ -193,6 +193,9 @@ namespace PCL
             {
                 return Native.ShouldStartForCombo(Input, IgnoreReloadTimeout);
             }
+            protected override LegacySharedTaskUpdate ScheduleSharedTask(object input, bool blocked, bool force,
+                Action<LoaderBase, PCL.ModBase.LoadState, PCL.ModBase.LoadState> listener) =>
+                Native.UpdateSharedTask(input, blocked, force, listener);
 
             protected override object ReadTaskOutput()
             {

@@ -19,6 +19,7 @@ internal static class ModDependencyIndexCompatibilityTests {
         yield return ("dependency index reuses unchanged archives after a disable rename", RenameReusesArchives);
         yield return ("dependency index reads only added or modified archives and drops deleted providers", IncrementalChanges);
         yield return ("dependency removal preview avoids index locks and preserves immutable cold and warm snapshots", ImpactWithoutIndexLocks);
+        yield return ("game idle trim releases cold dependency snapshots but preserves active, recent and memory-only indexes", TrimIdleIndexes);
         yield return ("dependency inventory reuse preserves nested providers and rejects ambiguous renames", NestedRenames);
         yield return ("dependency incremental snapshots recover old and malformed caches and honor forced rebuilds", SnapshotCompatibility);
         yield return ("dependency index persists graph identity and reuses locked archives while reevaluating Java", PersistAndReevaluate);
@@ -147,6 +148,50 @@ internal static class ModDependencyIndexCompatibilityTests {
         try { Local.InspectForImpact(folder, context, canceled.Token); } catch (OperationCanceledException) { stopped = true; }
         Check(stopped && File.ReadAllText(index) == bytes, "Canceled removal inspection published a snapshot or changed the disk index.");
     }
+    private static void TrimIdleIndexes() {
+        using Fixture fixture = new();
+        var context = EnvironmentFor();
+        string Folder(string id) {
+            var folder = fixture.Folder(id);
+            Mod(folder, id + ".jar", id);
+            return folder;
+        }
+        var keep = Folder("recent");
+        var recent = Local.Inspect(keep, context);
+        var other = Folder("cold");
+        var cold = Local.Inspect(other, context);
+        var busy = Local.Inspect(Folder("writing"), context);
+        Check(Local.Inspect(keep, context).IndexHit, "The last index read missed its snapshot.");
+        var oldPreview = Local.InspectForImpact(Folder("preview_old"), context);
+        var preview = Local.InspectForImpact(Folder("preview_new"), context);
+        string disk = File.ReadAllText(cold.IndexFile!);
+        var cache = Local.Index.CacheDirectory;
+        Local.Index.CacheDirectory = Path.Combine(fixture.Root, "unwritable");
+        File.WriteAllText(Local.Index.CacheDirectory, "file");
+        var failed = Local.Inspect(Folder("fallback"), context);
+        Local.Index.CacheDirectory = cache;
+
+        object Field(string name) => typeof(Local.Index).GetField(name,
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+        var memory = (System.Collections.IDictionary)Field("Memory");
+        var previews = (System.Collections.IDictionary)Field("ImpactMemory");
+        var gates = (System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim>)Field("Gates");
+        var writer = gates[busy.IndexFile!];
+        writer.Wait();
+        try {
+            Local.Index.TrimIdleMemory();
+            Check(memory.Contains(busy.IndexFile!) && memory.Contains(recent.IndexFile!) && !memory.Contains(cold.IndexFile!),
+                "Trim retained cold data or evicted the most recent or busy index.");
+            Check(!failed.IndexPersisted && memory.Contains(failed.IndexFile!), "Trim discarded the only copy after a failed disk save.");
+            Check(!previews.Contains(oldPreview.IndexFile!) && previews.Contains(preview.IndexFile!), "Trim lost the newest update preview.");
+        } finally { writer.Release(); }
+        Local.Index.TrimIdleMemory();
+        Check(!memory.Contains(busy.IndexFile!) && File.ReadAllText(cold.IndexFile!) == disk &&
+            !File.Exists(preview.IndexFile!) && !File.Exists(oldPreview.IndexFile!), "Idle trimming altered persistent index storage.");
+        using var lockedArchive = File.Open(Path.Combine(other, "cold.jar"), FileMode.Open, FileAccess.Read, FileShare.None);
+        Check(Local.Inspect(other, context).IndexHit && cold.Mods.Count == 1, "Trimming invalidated the caller's graph or reopened an archive.");
+    }
+
     private static void NestedRenames() {
         using Fixture fixture = new(); string folder = fixture.Folder("nested"); Context context = EnvironmentFor();
         string inner = Mod(fixture.Folder("payload"), "inner.jar", "library");

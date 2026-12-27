@@ -65,7 +65,10 @@ namespace PCL
 
         private static void LocalResourceOnlineLoad(PCL.ModLoader.LoaderTask<(List<PCL.LocalResourceFile> ModList, JObject Cache, McVersion Target), int> Loader)
         {
-            Engine.LoadOnline(new LocalResourceOnlineTask<PCL.LocalResourceFile>() { Input = new Func<(List<PCL.LocalResourceFile> ModList, JObject Cache, McVersion Target)>(() => Loader.Input), IsCanceled = new Func<bool>(() => Loader.IsCanceled), IsCanceledWithThread = new Func<Thread, bool>(Thread => Loader.IsCanceledWithThread(Thread)) });
+            Engine.LoadOnline(new LocalResourceOnlineTask<PCL.LocalResourceFile> {
+                Input = () => Loader.Input, OwnsSnapshot = true,
+                IsCanceled = () => Loader.IsCanceled, IsCanceledWithThread = Loader.IsCanceledWithThread
+            });
         }
     }
 }
