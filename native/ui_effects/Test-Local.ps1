@@ -3,7 +3,7 @@
 # Run from a restored checkout. Use only test executables; never start an interactive user profile.
 [CmdletBinding()]
 param(
-    [ValidateSet('Core', 'Gpu', 'Motion', 'Media', 'Idle', 'Sleep', 'FirstSwitch', 'Profile', 'Composition', 'Package')]
+    [ValidateSet('Core', 'Gpu', 'Motion', 'Media', 'Idle', 'Sleep', 'GameMemory', 'FirstSwitch', 'Profile', 'Composition', 'Package')]
     [string] $Suite = 'Core',
     [switch] $Standard,
     [switch] $Build,
@@ -138,6 +138,17 @@ switch ($Suite) {
     }
     Idle {
         Invoke-RenderGroup workbench 'glass-window' @{PCLLF_LAUNCHER_IDLE=1;PCLLF_IDLE_REPEAT=1}
+    }
+    GameMemory {
+        # No game, credentials or external wallpaper required. Keep foreground/background
+        # comparisons in separate processes so a previous working-set trim cannot bias them.
+        Invoke-RenderGroup 'pending-transfer' 'glass-window' @{PCLLF_GAME_MEMORY_REPLAY='busy'}
+        Invoke-RenderGroup 'sustained' 'glass-window' @{PCLLF_GAME_MEMORY_REPLAY='sustained'}
+        for ($round=1; $round -le $Rounds; $round++) {
+            foreach ($state in 'visible','hidden') {
+                Invoke-RenderGroup "memory-$state-$round" 'glass-window' @{PCLLF_GAME_MEMORY_REPLAY=$state}
+            }
+        }
     }
     Sleep {
         $sample = (Get-Item -LiteralPath (Join-Path $root 'artifacts/idle-investigation/perf-uhd.mp4')).FullName

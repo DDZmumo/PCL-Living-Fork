@@ -293,6 +293,10 @@ public final class TestLoader extends ClassLoader {
     }
     private static string Flag(Output output, string name) { int i = output.Arguments.IndexOf(name); Require(i >= 0 && i + 1 < output.Arguments.Length, "Expected controlled game flag missing."); return output.Arguments[i + 1]; }
     private static void MacrosAndPrivacy() {
+        var (weak, redactor, token) = LogRedactorFixture();
+        GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
+        Require(!weak.IsAlive && redactor("game " + token) == "game [redacted]",
+            "A live log redactor retained the full runtime plan or stopped masking credentials.");
         using Fixture fixture = new(); var first = MmcRuntimeLaunchBuilder.BuildAsync(fixture.Request).GetAwaiter().GetResult(); var observed = Run(first);
         Require(Flag(observed, "--profile") == "Instance Display" && Flag(observed, "--mc") == "1.7.10" && Flag(observed, "--type") == "release" && Flag(observed, "--session") == fixture.Request.Account.Session, "MMC version/profile/auth_session semantics were flattened.");
         Require(Flag(observed, "--libraries").Contains("/PCL/MmcRuntime/", StringComparison.Ordinal) && Flag(observed, "--gameDir") == fixture.Request.Paths.GameRoot.Replace('\\', '/'), "Runtime macro used a global library/game root.");
@@ -302,6 +306,12 @@ public final class TestLoader extends ClassLoader {
         var second = MmcRuntimeLaunchBuilder.BuildAsync(fixture.Request with { Account = new("Player${not_reparsed}", new string('2', 32), "synthetic-secret-token-two", "different-session-token", "msa", "{\"literal\":\"${not_reparsed}\"}") }).GetAwaiter().GetResult();
         Require(first.NonSensitiveArgumentFingerprint == second.NonSensitiveArgumentFingerprint && first.RuntimeInputFingerprint == second.RuntimeInputFingerprint, "Account values influenced a persisted non-sensitive runtime fingerprint.");
         Require(!first.CreateStartInfo().Environment.ContainsKey("JDK_JAVA_OPTIONS") && !first.CreateStartInfo().Environment.ContainsKey("JAVA_TOOL_OPTIONS"), "Unobserved environment JVM options were inherited.");
+    }
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static (WeakReference, Func<string, string>, string) LogRedactorFixture() {
+        using Fixture fixture = new();
+        var plan = MmcRuntimeLaunchBuilder.BuildAsync(fixture.Request).GetAwaiter().GetResult();
+        return (new WeakReference(plan), plan.LogRedactor, fixture.Request.Account.AccessToken);
     }
     private static void Refusals() {
         using (Fixture unknown = new(unknownArgument: "${unknown_critical}")) Expect("MMC_RUNTIME_VARIABLE", () => MmcRuntimeLaunchBuilder.BuildAsync(unknown.Request).GetAwaiter().GetResult());

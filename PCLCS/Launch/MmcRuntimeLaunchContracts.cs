@@ -73,7 +73,9 @@ public sealed record MmcRuntimeMutableDirectories(string SessionRoot, string Tem
 /// <summary>No Start method: the existing instance/session admission service must revalidate and create the process.</summary>
 public sealed class MmcRuntimeLaunchPlan {
     private readonly ImmutableArray<string> arguments;
-    private readonly ImmutableArray<string> secrets;
+    // Watchers outlive preparation. This delegate must never close over the plan,
+    // its input observations, credentials object or the compiled package graph.
+    public Func<string, string> LogRedactor { get; }
     private readonly string encodingName;
     public MmcRuntimeLaunchRequest Request { get; }
     public ImmutableArray<string> RedactedArguments { get; }
@@ -99,7 +101,7 @@ public sealed class MmcRuntimeLaunchPlan {
         NonSensitiveAdditionalJvmArguments = additionalJvm; RequiredClassNames = requiredClasses;
         OrderedGameClasspath = classpath; Inputs = inputs; MutableDirectories = mutable;
         NonSensitiveArgumentFingerprint = argumentFingerprint; RuntimeInputFingerprint = inputFingerprint;
-        this.secrets = secrets; encodingName = request.Settings.StreamEncodingName;
+        LogRedactor = CreateRedactor(secrets); encodingName = request.Settings.StreamEncodingName;
         EffectiveJvmArguments = effectiveJvmArguments;
     }
     public ProcessStartInfo CreateStartInfo() => CreateStartInfo(out _);
@@ -136,9 +138,13 @@ public sealed class MmcRuntimeLaunchPlan {
         }
         return wrapped;
     }
-    public string Redact(string text) {
-        foreach (string secret in secrets.Where(s => s.Length >= 4).OrderByDescending(s => s.Length)) text = text.Replace(secret, "[redacted]", StringComparison.Ordinal);
-        return text;
+    private static Func<string, string> CreateRedactor(ImmutableArray<string> secrets) {
+        var ordered = secrets.Where(s => s.Length >= 4).OrderByDescending(s => s.Length).ToArray();
+        return text => {
+            foreach (string secret in ordered) text = text.Replace(secret, "[redacted]", StringComparison.Ordinal);
+            return text;
+        };
     }
+    public string Redact(string text) => LogRedactor(text);
     public override string ToString() => "MMC runtime launch plan [arguments redacted], input " + RuntimeInputFingerprint;
 }

@@ -6,6 +6,8 @@ using Microsoft.VisualBasic.CompilerServices;
 
 namespace PCLCS.Loaders;
 
+public enum LegacySharedTaskUpdate { Detached, Finished, Running, Pending }
+
 /// <summary>LF Thread-based task algorithm; actual legacy fields remain behind the constrained data interface.</summary>
 public sealed class LegacyLoaderTaskEngine<TTask, TIn, TOut, TLoader, TState, TLoadingState>
     where TLoader : LegacyLoaderBase<TLoader, TState, TLoadingState>
@@ -34,6 +36,9 @@ public sealed class LegacyLoaderTaskEngine<TTask, TIn, TOut, TLoader, TState, TL
             owner.Error = error;
             lock (owner.LockState) owner.State = Host.Failed;
         }
+        return ShouldStartResolved(Input, IsForceRestart, IgnoreReloadTimeout);
+    }
+    private bool ShouldStartResolved(TIn Input, bool IsForceRestart, bool IgnoreReloadTimeout) {
         if (IsForceRestart) return true;
         if ((Input is null) != (owner.CoreInput is null) || (Input is not null && !Input.Equals(owner.CoreInput))) return true;
         if ((owner.IsState(owner.State, Host.Loading) || owner.IsState(owner.State, Host.Finished)) &&
@@ -46,11 +51,40 @@ public sealed class LegacyLoaderTaskEngine<TTask, TIn, TOut, TLoader, TState, TL
     }
     public void Start(object? Input = null, bool IsForceRestart = false) {
         TIn typed = ConvertInput(Input);
-        if (ShouldStart(ref typed, IsForceRestart)) {
-            if (owner.IsState(owner.State, Host.Loading)) TriggerThreadInterrupt();
-            owner.CoreInput = typed;
-            lock (owner.LockState) { owner.State = Host.Loading; owner.Progress = -1; }
-        } else return;
+        if (ShouldStart(ref typed, IsForceRestart)) StartResolved(typed, IsForceRestart);
+    }
+    public LegacySharedTaskUpdate UpdateSharedTask(object? input, bool blocked, bool force, Action<TLoader, TState, TState> listener) {
+        bool OwnsTask() => ReferenceEquals(Volatile.Read(ref owner.ComboListener), listener) &&
+            owner.Parent is { AtOrAfterFinished: false };
+        if (!OwnsTask()) return LegacySharedTaskUpdate.Detached;
+        if (blocked && !owner.IsState(owner.State, Host.Finished) && !owner.IsState(owner.State, Host.Loading))
+            return LegacySharedTaskUpdate.Pending;
+        TIn typed;
+        try {
+            // This can synchronously dispatch to the UI that cancels the launch.
+            // Do not call ShouldStart: its failure path also publishes Error/State.
+            typed = StartGetInput(ConvertInput(input));
+        } catch (Exception error) {
+            lock (owner.LockState) {
+                if (!OwnsTask()) return LegacySharedTaskUpdate.Detached;
+                owner.Error = error;
+                owner.State = Host.Failed;
+            }
+            Logger.Error(error, $"加载输入获取失败（{owner.Name}）", LogBehavior.Toast);
+            return LegacySharedTaskUpdate.Detached;
+        }
+        lock (owner.LockState) {
+            if (!OwnsTask()) return LegacySharedTaskUpdate.Detached;
+            if (!ShouldStartResolved(typed, false, true))
+                return owner.IsState(owner.State, Host.Finished) ? LegacySharedTaskUpdate.Finished : LegacySharedTaskUpdate.Running;
+            if (!blocked) StartResolved(typed, force);
+            return LegacySharedTaskUpdate.Pending;
+        }
+    }
+    private void StartResolved(TIn typed, bool IsForceRestart) {
+        if (owner.IsState(owner.State, Host.Loading)) TriggerThreadInterrupt();
+        owner.CoreInput = typed;
+        lock (owner.LockState) { owner.State = Host.Loading; owner.Progress = -1; }
         int registered = 1;
         void ReleaseWorkload() { if (Interlocked.Exchange(ref registered, 0) != 0) Interlocked.Decrement(ref activeWorkloads); }
         Thread thread = new(() => {

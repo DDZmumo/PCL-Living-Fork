@@ -186,6 +186,13 @@ internal static class GlassWindowIntegrationChecks {
                 environment.AssertNoForbiddenIo();
                 return;
             }
+            if (Environment.GetEnvironmentVariable("PCLLF_GAME_MEMORY_REPLAY") is { Length: > 0 } scenario) {
+                previewMotion = true;
+                Refresh(window);
+                LauncherBackgroundChecks.RunMemory(window, view, wallpaper, scenario);
+                environment.AssertNoForbiddenIo();
+                return;
+            }
             if (Environment.GetEnvironmentVariable("PCLLF_BACKGROUND_REPLAY") is { Length: > 0 } movie) {
                 previewMotion = true;
                 Refresh(window);

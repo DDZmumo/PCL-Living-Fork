@@ -449,7 +449,17 @@ internal static partial class WallpaperBlurCache {
             Pixels += pixels;
         }
 
-        internal void TrimToCurrent(FrameworkElement host, Key first) {
+        internal void ReleaseFrames() {
+            for (int i = Pending.Count - 1; i >= 0; --i) Pending[i].Cancel();
+            Planes?.Clear();
+            while (Entries.Count != 0) RemoveAt(Entries.Count - 1);
+        }
+
+        internal void TrimToCurrent(FrameworkElement host) {
+            // Plane images are weak but their keys still reference the decoded source.
+            Planes?.RemoveAll(static plane => !plane.Image.TryGetTarget(out _));
+            if (Entries.Count == 0) return;
+            var first = Entries[0].Key;
             for (int i = Entries.Count - 1; i >= 0; --i) {
                 var key = Entries[i].Key;
                 if (!ReferenceEquals(key.Source, first.Source) || key.Stretch != first.Stretch ||

@@ -3,6 +3,7 @@
 // This Source Code Form is subject to the terms of the Mozilla Public
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
+using System;
 using System.Net.Http;
 using System.Threading;
 using Newtonsoft.Json.Linq;
@@ -65,6 +66,7 @@ namespace PCL
         {
             Pipeline.ResetIndexLookups();
         }
+        internal static void TrimExpired(DateTime now) => SharedCache.TrimExpired(now);
         internal static ModDependencyInspector.InspectionReport RebuildWithOnline(string ModsFolder, ModDependencyInspector.InspectionContext Context, CancellationToken Token = default, LookupOptions Options = null)
         {
             return Pipeline.RebuildWithOnline(ModsFolder, Context, Token, Options);

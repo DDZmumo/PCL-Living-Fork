@@ -14,6 +14,9 @@ internal static class LegacyValidationLoaderTests {
         yield return ("legacy filename validation retains Object parent requirement and real duplicate policy", FileNameParentOption);
         yield return ("legacy folder validation defers real discovery and preserves live ignore and error ordering", FolderDiscovery);
         yield return ("legacy loader chain forwards null restarts changed input and preserves VB conversion failures", LoaderChain);
+        yield return ("shared login does not retain old launch combos or forward stale callbacks", SharedLoginLifetime);
+        yield return ("shared login reports consecutive input failures to each launch combo", SharedLoginInputFailures);
+        yield return ("shared login drops canceled UI input and errors before replacing another login", SharedLoginInputBarrier);
         yield return ("legacy loader discards abandoned thread completion without completing its replacement twice", AbandonedThread);
         yield return ("legacy file loader cancellation retains real worker until flat payload cleanup and rejects late work", () => FileCancellation(false));
         yield return ("legacy file loader cancellation retains mixed generic nested payload through cleanup", () => FileCancellation(true));
@@ -126,6 +129,137 @@ internal static class LegacyValidationLoaderTests {
         Equal(0, enumerations);
         Equal("错误：fixture folder enumeration", broken.Validate("candidate"));
         Equal(1, enumerations);
+    }
+
+    private static void SharedLoginLifetime() {
+        int completions = 0;
+        var login = new TestTask<string, string>("shared login", task => task.CoreOutput = task.CoreInput) { SharedAcrossCombos = true };
+        login.ObserveThread((_, next, _) => { if (next == State.Finished) Interlocked.Increment(ref completions); });
+        var launches = Enumerable.Range(0, 8).Select(i => RunSharedLaunch(login, i)).ToArray();
+        login.Start("independent");
+        Finish(login, State.Finished);
+        Join(login.CoreLastRunningThread);
+        Equal(17, completions);
+        Equal<Root?>(null, login.Parent);
+        GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
+        True(launches.All(launch => !launch.IsAlive), "The shared login loader retained a previous launch tree.");
+        GC.KeepAlive(login);
+
+        // Queue a late failed-state notification and the old launch's cancellation
+        // sweep, then assign the same login task to the next launch before dispatch.
+        var dispatch = Host.RunInThread;
+        Queue<Action> pending = new();
+        try {
+            Host.RunInThread = pending.Enqueue;
+            var first = new TestCombo<string>("old launch", login);
+            first.Start("first");
+            login.State = State.Failed;
+            first.Cancel();
+            var next = new TestCombo<string>("new launch", login);
+            next.Start("second");
+            login.State = State.Loading;
+            pending.Dequeue()(); // the first scheduler wake-up
+            pending.Dequeue()(); // the first failure
+            pending.Dequeue()(); // the first cancellation sweep
+            Same(next, login.Parent);
+            Equal(State.Loading, login.State);
+            Equal(State.Loading, next.State);
+            next.Cancel();
+            Equal(State.Canceled, login.State);
+            Equal<Root?>(null, login.Parent);
+            login.State = State.Loading; // a standalone login starts before the old sweep
+            while (pending.TryDequeue(out var callback)) callback();
+            Equal(State.Loading, login.State);
+            Equal<Root?>(null, login.Parent);
+            var failed = new TestCombo<string>("failed launch", login);
+            failed.Start("third");
+            failed.Failed(new IOException("fixture"));
+            while (pending.TryDequeue(out var failureCallback)) failureCallback();
+            Equal(State.Failed, failed.State);
+            Equal(State.Canceled, login.State);
+            Equal<Root?>(null, login.Parent);
+        } finally { Host.RunInThread = dispatch; }
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static WeakReference RunSharedLaunch(TestTask<string, string> login, int number) {
+        var post = new TestTask<string, string>("post-login", task => task.CoreOutput = task.CoreInput + "-ready");
+        var combo = new TestCombo<string>("launch", login, post);
+        foreach (string input in new[] { "first-" + number, "retry-" + number }) {
+            combo.Start(input);
+            Finish(combo, State.Finished);
+            Join(login.CoreLastRunningThread);
+            Join(post.CoreLastRunningThread);
+            Equal(input + "-ready", post.CoreOutput);
+            Equal<Root?>(null, login.Parent);
+            Same(combo, post.Parent);
+        }
+        return new WeakReference(combo);
+    }
+
+    private static void SharedLoginInputFailures() {
+        var login = new TestTask<string, string>("shared login", _ => throw new InvalidOperationException("Unexpected login."))
+            { SharedAcrossCombos = true };
+        for (int attempt = 1; attempt <= 2; attempt++) {
+            var failure = new InvalidOperationException($"Login input failed on attempt {attempt}.");
+            login.CoreInputDelegate = new Func<string>(() => throw failure);
+            var combo = new TestCombo<string>("launch", login);
+            combo.Start();
+            Equal(State.Failed, combo.State);
+            Same(failure, combo.Error?.InnerException);
+            Equal(State.Failed, login.State);
+            Equal<Root?>(null, login.Parent);
+        }
+    }
+
+    private static void SharedLoginInputBarrier() {
+        foreach (bool failRead in new[] { false, true })
+        foreach (bool restartCombo in new[] { false, true }) {
+            using ManualResetEventSlim reading = new(), release = new(), running = new(), finish = new();
+            int staleRuns = 0;
+            var login = new TestTask<string, string>("shared login", task => {
+                if (task.CoreInput != "replacement") { Interlocked.Increment(ref staleRuns); return; }
+                running.Set();
+                if (!finish.Wait(5000)) throw new TimeoutException("Replacement login was not released.");
+                task.CoreOutput = task.CoreInput;
+            }) { SharedAcrossCombos = true };
+            // A finished task takes the scheduler's reuse probe. A waiting task
+            // resolves its input at startup. Both must recheck after UI dispatch.
+            if (restartCombo) login.State = State.Finished;
+            login.CoreInputDelegate = new Func<string>(() => {
+                reading.Set();
+                if (!release.Wait(5000)) throw new TimeoutException("Input barrier was not released.");
+                if (failRead) throw new InvalidOperationException("Abandoned login input failed.");
+                return "abandoned";
+            });
+            var combo = new TestCombo<string>("launch", login);
+            var oldStart = Task.Run(() => combo.Start());
+            try {
+                True(reading.Wait(5000), "The shared login did not request UI input.");
+                True(Task.Run(combo.Cancel).Wait(2000), "Cancellation waited on a lock held across UI input.");
+                Equal(State.Canceled, combo.State);
+                login.CoreInputDelegate = null;
+                if (restartCombo) combo.Start("replacement");
+                else login.Start("replacement");
+                True(running.Wait(5000), "The replacement did not start.");
+                Thread worker = login.CoreLastRunningThread ?? throw new InvalidOperationException("Replacement worker missing.");
+                release.Set();
+                True(oldStart.Wait(5000), "A canceled input request never returned.");
+                Equal(0, staleRuns);
+                Equal("replacement", login.CoreInput);
+                Equal(State.Loading, login.State);
+                Same(worker, login.CoreLastRunningThread);
+                Equal<Exception?>(null, login.Error);
+            } finally {
+                release.Set();
+                finish.Set();
+                Join(login.CoreLastRunningThread);
+            }
+            Finish(login, State.Finished);
+            Equal("replacement", login.CoreOutput);
+            Equal(restartCombo ? State.Finished : State.Canceled, combo.State);
+            Equal<Root?>(null, login.Parent);
+        }
     }
 
     private static void LoaderChain() {
@@ -267,6 +401,7 @@ internal static class LegacyValidationLoaderTests {
         private event Action<Root, State, State>? UiChanged, ThreadChanged;
         internal int PreviewFinishes;
         protected Root() : base(LegacyValidationLoaderTests.Host) { }
+        internal void ObserveThread(Action<Root, State, State> callback) => ThreadChanged += callback;
         protected override void ConnectUiHandler(Action<Root, State, State> handler) => UiChanged += handler;
         protected override void ConnectThreadHandler(Action<Root, State, State> handler) => ThreadChanged += handler;
         protected override void RaiseStateUi(Root loader, State next, State before) => UiChanged?.Invoke(loader, next, before);
@@ -293,6 +428,8 @@ internal static class LegacyValidationLoaderTests {
         public override void Cancel() => Engine.Cancel();
         public override void Failed(Exception Ex) => Engine.Failed(Ex);
         protected override bool ProbeTaskStart(object? input, bool ignoreReloadTimeout) => Engine.ShouldStartForCombo(input, ignoreReloadTimeout);
+        protected override LegacySharedTaskUpdate ScheduleSharedTask(object? input, bool blocked, bool force,
+            Action<Root, State, State> listener) => Engine.UpdateSharedTask(input, blocked, force, listener);
         protected override object? ReadTaskOutput() => CoreOutput;
         protected override void ApplyFileWorkloadGuard(Func<Action, Action> wrap) => Engine.GuardFileWorkload(wrap);
     }

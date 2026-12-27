@@ -12,6 +12,7 @@ namespace PCLLF.Native.Facade.Tests;
 
 internal static class ModStarRelationChecks {
     internal static void Run(FixtureEnvironment environment) {
+        TrimIdleResponses();
         Modrinth().GetAwaiter().GetResult();
         CurseForge().GetAwaiter().GetResult();
         OlderFileAndRetry().GetAwaiter().GetResult();
@@ -30,6 +31,27 @@ internal static class ModStarRelationChecks {
         }
         environment.AssertNoForbiddenIo();
         Console.WriteLine("PASS star map: exact file edges, pins, progressive batches, paging, loader/game matching, mirror outage, offline and cancellation.");
+    }
+
+    private static void TrimIdleResponses() {
+        var cache = (Dictionary<string, (long Until, string Text)>)Native.Field(typeof(ModStarRelations), "Cache").GetValue(null)!;
+        var key = Guid.NewGuid().ToString("N");
+        var versions = ResourceVersion.ProjectFilesCache;
+        lock (cache) {
+            cache[key] = (long.MinValue, "expired");
+            cache[key + "-current"] = (long.MaxValue, "cached");
+        }
+        try {
+            var result = versions.GetOrFetch(key, () => { ModDependencyInspector.TrimIdleMemory(); return new List<ResourceVersion>(); });
+            ModDependencyInspector.TrimIdleMemory();
+            Native.Check(versions.TryGetValue(key, out var stored) && ReferenceEquals(result, stored),
+                "Idle cleanup invalidated an active fetch or offline version list.");
+            lock (cache) Native.Check(!cache.ContainsKey(key) && cache.ContainsKey(key + "-current"),
+                "Idle cleanup must release only expired star map responses.");
+        } finally {
+            versions.InvalidateProject(key);
+            lock (cache) { cache.Remove(key); cache.Remove(key + "-current"); }
+        }
     }
 
     // An optional local capture of public platform responses, keyed by full request URL.

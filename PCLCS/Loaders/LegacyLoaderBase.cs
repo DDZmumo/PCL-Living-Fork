@@ -31,6 +31,10 @@ public abstract class LegacyLoaderBase<TLoader, TState, TLoadingState>
         }
     }
     public virtual void InitParent(TLoader? Parent) => this.Parent = Parent;
+    // A process-wide task (the launcher's login loader) must not retain every
+    // combo that ever borrowed it. Ordinary children still use their events.
+    public bool SharedAcrossCombos { get; init; }
+    internal Action<TLoader, TState, TState>? ComboListener;
     public bool HasOnStateChangedThread;
     public Action<TLoader> OnStateChanged { set => ConnectUiHandler((loader, _, _) => value(loader)); }
     protected abstract void ConnectUiHandler(Action<TLoader, TState, TState> handler);
@@ -42,6 +46,12 @@ public abstract class LegacyLoaderBase<TLoader, TState, TLoadingState>
     protected abstract void RaisePreviewFinishCore(TLoader Loader);
     protected abstract void ApplyFileWorkloadGuard(Func<Action, Action> Wrap);
     protected virtual bool ProbeTaskStart(object? Input, bool IgnoreReloadTimeout) => throw new MissingMethodException();
+    // Shared tasks resolve their UI input before checking and committing the
+    // owning subscription under LockState. A detached request stops this pass.
+    protected virtual LegacySharedTaskUpdate ScheduleSharedTask(object? input, bool blocked, bool force,
+        Action<TLoader, TState, TState> listener) => throw new NotSupportedException();
+    internal LegacySharedTaskUpdate UpdateSharedTask(object? input, bool blocked, bool force,
+        Action<TLoader, TState, TState> listener) => ScheduleSharedTask(input, blocked, force, listener);
     protected virtual object? ReadTaskOutput() => throw new MissingFieldException();
     protected void RaisePreviewFinish() => RaisePreviewFinishCore(Self);
     internal void NotifyPreviewFinish() => RaisePreviewFinish();
@@ -68,6 +78,9 @@ public abstract class LegacyLoaderBase<TLoader, TState, TLoadingState>
             if (IsState(state, value)) return;
             TState previous = state;
             if (IsState(value, Host.Finished) && Host.DebugFinishDelay()) Thread.Sleep(Host.RandomInteger(100, 2000));
+            // Capture before publishing the state. A late callback from an earlier
+            // launch must neither complete nor cancel a new combo.
+            var listener = Volatile.Read(ref ComboListener);
             state = value;
             if (Volatile.Read(ref progressGate) is { } gate) {
                 lock (gate) Monitor.PulseAll(gate);
@@ -78,7 +91,11 @@ public abstract class LegacyLoaderBase<TLoader, TState, TLoadingState>
                 LoadingState = IsState(value, Host.Loading) ? Host.UiRun : IsState(value, Host.Failed) ? Host.UiError : Host.UiStop;
                 RaiseStateUi(Self, value, previous);
             });
-            if (HasOnStateChangedThread) Host.RunInThread(() => RaiseStateThread(Self, value, previous));
+            if (HasOnStateChangedThread) Host.RunInThread(() => {
+                RaiseStateThread(Self, value, previous);
+                if (listener != null && ReferenceEquals(listener, Volatile.Read(ref ComboListener)))
+                    listener(Self, value, previous);
+            });
         }
     }
     private TLoadingState loadingState;

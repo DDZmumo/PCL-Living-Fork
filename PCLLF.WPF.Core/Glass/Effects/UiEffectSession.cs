@@ -245,6 +245,9 @@ public static partial class UiEffects {
     public static readonly DependencyProperty StatusProperty = DependencyProperty.RegisterAttached(
         "Status", typeof(string), typeof(UiEffects), new PropertyMetadata("自动 · 沿用 WPF 渲染"));
     public static long TrimBackgroundCache(Window window) => WallpaperBlurCache.TrimInactive(window);
+    /// <summary>Drop rebuildable blur entries while the launcher sleeps during gameplay.
+    /// Returns cached raster bytes removed, excluding live views and native textures.</summary>
+    public static long TrimGameBackgroundCache(Window window) => WallpaperBlurCache.TrimInactive(window, deep: true);
     public static string GetStatus(DependencyObject element) => (string)element.GetValue(StatusProperty);
     public static void BindStatus(TextBlock description) => description.SetBinding(TextBlock.TextProperty, new Binding {
         Path = new PropertyPath(StatusProperty),

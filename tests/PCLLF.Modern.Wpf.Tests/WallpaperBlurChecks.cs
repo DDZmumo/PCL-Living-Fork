@@ -12,6 +12,7 @@ internal static class WallpaperBlurChecks {
     internal static void Run() {
         CheckVideoSampling();
         CheckRasterOwnership();
+        CheckGameBackgroundTrim();
         CheckComposite();
         foreach (var (width, height) in new[] { (1, 9), (3, 1), (3, 13), (16, 2), (17, 11), (320, 180) }) {
             var actual = new byte[width * height * 4];
@@ -177,6 +178,69 @@ internal static class WallpaperBlurChecks {
         if (retained.Count is < 1 or > 2 || retained.Bytes > 32_000_000)
             throw new InvalidOperationException("Host retained more than one maximum-size image budget.");
         Console.WriteLine($"PASS shared raster lifetime, revision and budget: {retained.Count} large entries, {retained.Bytes} bytes.");
+    }
+
+    private static void CheckGameBackgroundTrim() {
+        static Window Owner(FrameworkElement content) => new() {
+            Content = content, ShowActivated = false, ShowInTaskbar = false, Left = -30000, Top = -30000,
+            Width = 220, Height = 130, ResizeMode = ResizeMode.NoResize, WindowStyle = WindowStyle.None
+        };
+        var host = new Border();
+        var planeHost = new Border();
+        var other = new Border();
+        var window = Owner(new Grid { Children = { host, planeHost } });
+        var second = Owner(other);
+        var source = BitmapSource.Create(2, 2, 96, 96, PixelFormats.Pbgra32, null, new int[] { -1, -1, -1, -1 }, 8);
+        source.Freeze();
+        try {
+            window.Show(); window.UpdateLayout();
+            second.Show(); second.UpdateLayout();
+            var untouched = WallpaperBlurCache.GetOrCreate(other, source, Stretch.Fill, 22);
+            WallpaperBlurCache.GetOrCreate(host, source, Stretch.Fill, 18);
+            WallpaperBlurCache.GetOrCreate(host, source, Stretch.Fill, 20);
+            var displayed = WallpaperBlurCache.GetOrCreate(host, source, Stretch.Fill, 22);
+            if (!WallpaperBlurCache.TryStaticPlane(planeHost, source, Stretch.Fill, 22, out var plane))
+                throw new InvalidOperationException("Could not prepare the plane-only host.");
+            var before = WallpaperBlurCache.Statistics(host);
+            long idle = UiEffects.TrimBackgroundCache(window);
+            var kept = WallpaperBlurCache.Statistics(host);
+            if (kept.Count != 2 || idle <= 0 || idle + kept.Bytes != before.Bytes || UiEffects.TrimGameBackgroundCache(window) != 0 ||
+                !WallpaperBlurCache.TryStaticPlane(planeHost, source, Stretch.Fill, 22, out var active) ||
+                !ReferenceEquals(active.Source, plane.Source))
+                throw new InvalidOperationException("A light background pass dropped current glass material.");
+
+            window.Hide();
+            bool published = false;
+            using var pending = WallpaperBlurCache.PrepareResize(host, source, Stretch.Fill, 24, _ => published = true);
+            if (pending == null || UiEffects.TrimGameBackgroundCache(window) != kept.Bytes ||
+                UiEffects.TrimGameBackgroundCache(window) != 0 || WallpaperBlurCache.Statistics(host).Count != 0 ||
+                WallpaperBlurCache.IsCurrentResize(pending, host, source, Stretch.Fill, 24))
+                throw new InvalidOperationException("Deep trim retained raster storage or a stale resize.");
+            if (!WallpaperBlurCache.TryGet(other, source, Stretch.Fill, 22, out var retained) ||
+                !ReferenceEquals(retained.Source, untouched.Source))
+                throw new InvalidOperationException("The game window dropped a different window's cache.");
+
+            window.Show(); window.UpdateLayout();
+            var rebuilt = WallpaperBlurCache.GetOrCreate(host, source, Stretch.Fill, 22);
+            if (published || rebuilt.Padding <= 0 || ReferenceEquals(displayed.Source, rebuilt.Source) ||
+                !WallpaperBlurCache.TryStaticPlane(planeHost, source, Stretch.Fill, 22, out var fresh) ||
+                ReferenceEquals(plane.Source, fresh.Source))
+                throw new InvalidOperationException("A recovered window reused stale glass frames.");
+            var activity = PCLCS.LauncherActivity.For(window);
+            var visibleBytes = WallpaperBlurCache.Statistics(host).Bytes;
+            activity.SetSleeping(true);
+            try {
+                if (window.IsActive || !window.IsVisible || visibleBytes <= 0 ||
+                    UiEffects.TrimGameBackgroundCache(window) != visibleBytes ||
+                    WallpaperBlurCache.TryGet(host, source, Stretch.Fill, 22, out _) ||
+                    rebuilt.Source is not BitmapSource { PixelWidth: > 0 })
+                    throw new InvalidOperationException("Visible game sleep failed to evict the cache while preserving the displayed frame.");
+            } finally { activity.SetSleeping(false); }
+            var awake = WallpaperBlurCache.GetOrCreate(host, source, Stretch.Fill, 22);
+            if (awake.Padding <= 0 || ReferenceEquals(awake.Source, rebuilt.Source) || UiEffects.TrimGameBackgroundCache(window) != 0)
+                throw new InvalidOperationException("A stale game trim disturbed a restored window.");
+            Console.WriteLine($"PASS game background trim: {kept.Bytes} cached raster bytes, visible game sleep, plane-only host, canceled resize, isolated recovery.");
+        } finally { second.Close(); window.Close(); }
     }
 
     private static byte[] ReferencePass(byte[] source, int width, int height, int radius, bool vertical) {

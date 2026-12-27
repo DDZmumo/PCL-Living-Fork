@@ -46,10 +46,19 @@ public class ModDependencyLookupCache {
     }
     public void Write(string key, JToken data, DateTime now, TimeSpan lifetime) {
         lock (Gate) {
-            foreach (string expired in Entries.Where(pair => pair.Value.Expires <= now).Select(pair => pair.Key).ToArray()) Entries.Remove(expired);
+            RemoveExpired(now);
             if (Entries.Count >= 512 && !Entries.ContainsKey(key)) Entries.Remove(Entries.OrderBy(pair => pair.Value.Created).First().Key);
             Entries[key] = new CacheEntry { Data = data.DeepClone(), Created = now, Expires = now.Add(lifetime) };
         }
+    }
+    private void RemoveExpired(DateTime now) {
+        foreach (string expired in Entries.Where(pair => pair.Value.Expires <= now).Select(pair => pair.Key).ToArray()) Entries.Remove(expired);
+    }
+    public void TrimExpired(DateTime now) {
+        // A large clone may already own this lock. Let the next pass handle it.
+        if (!Monitor.TryEnter(Gate)) return;
+        try { RemoveExpired(now); }
+        finally { Monitor.Exit(Gate); }
     }
     public void Clear() { lock (Gate) Entries.Clear(); }
 }

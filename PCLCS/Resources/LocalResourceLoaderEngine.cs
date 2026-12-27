@@ -150,6 +150,14 @@ public sealed partial class LocalResourceLoaderEngine<TLocal, TProject, TVersion
         lock (LocalModCacheSync.Gate) generation = cache.Annotation<LocalModCacheSync.Generation>() ?? LocalModCacheSync.Current;
         var mods = cache.Annotation<PendingLookup>()?.Entries ?? RestoreCache(entries, cache, target, task.IsCanceled);
         if (task.IsCanceled()) return;
+        if (task.OwnsSnapshot) {
+            // The shared loader retains its last input. Once rows have their typed
+            // metadata, release the full LocalMod.json graph, even on a cache hit.
+            cache.RemoveAnnotations<PendingLookup>();
+            cache.RemoveAll();
+            // Only changed records are needed until the locked merge with the latest file.
+            cache = new JObject();
+        }
         ModLoaders loaders = target.ModLoaders;
         host.Info($"有 {mods.Count(m => m.Project is null)} 个 Mod 需要联网获取信息，{mods.Count(m => m.Project is not null)} 个 Mod 需要更新信息");
         if (!mods.Any()) return;

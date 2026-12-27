@@ -99,7 +99,7 @@ internal static class LocalResourceUpdateDiscoveryChecks {
                 Info=_=>{},Warning=_=>{},WarnQuiet=_=>{},Trace=_=>{},Warn=(error,_)=>warnings.Add(error),IsUpdateFilter=()=>false,RefreshBars=()=>{},RefreshUi=()=>{}
             };
             new LocalResourceLoaderEngine<Local,ResourceProjectModel,ResourceVersionModel>(host).LoadOnline(new LocalResourceOnlineTask<Local> {
-                Input=()=>(new List<Local> {entry},cache,target),IsCanceled=()=>canceled,IsCanceledWithThread=_=>false });
+                Input=()=>(new List<Local> {entry},cache,target),OwnsSnapshot=true,IsCanceled=()=>canceled,IsCanceledWithThread=_=>false });
             Native.Check(warnings.Count==(offline ? 1 : 0),"Update discovery failed for "+scenario+": "+string.Join(";",warnings.Select(error=>error.Message)));
             if (scenario is "cf-clear-cache" or "cf-canceled-write") {
                 Native.Check(!File.Exists(cachePath), "An obsolete request repopulated the cache for " + scenario);
@@ -113,7 +113,8 @@ internal static class LocalResourceUpdateDiscoveryChecks {
                     entry.UpdateFile.DownloadUrls!.Count == sources, "Incorrect platform selection for " + scenario);
             }
             if (cachedUpdate) {
-                // Read the file back into a fresh entry. LoadOnline also mutates its input cache before writing.
+                // The singleton loader no longer owns the whole document after restoring a row.
+                Native.Check(!cache.HasValues, "The transient online snapshot was retained.");
                 var saved = JObject.Parse(MeloongCore.FileUtils.TryReadAsString(cachePath)!);
                 var restored = new Local(new FileInfo(file), services);
                 restored.FromJson((JObject)saved[cacheKey]!);

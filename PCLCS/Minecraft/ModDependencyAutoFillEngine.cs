@@ -104,6 +104,12 @@ public sealed partial class ModDependencyAutoFillEngine<TContext, TMod, TDepende
         return Regex.IsMatch(text, @"[<>~^*]|(?:^|\.)[xX](?:$|\.)") || (text.Contains(",") && (text.StartsWith("[") || text.StartsWith("(")));
     }
     public void ResetIndexLookups() => cached.Clear();
+    public void TrimExpired(DateTime now) {
+        // Conditional removal keeps a newer result published under the same URL.
+        var entries = (ICollection<KeyValuePair<string, Tuple<DateTime, JToken>>>)cached;
+        foreach (var pair in cached)
+            if (pair.Value.Item1 <= now) entries.Remove(pair);
+    }
     private static DependencyReplacementData? FindAuthorReplacement(TReport report, string platform, string project) {
         PackDependencyOrigin? origin = report.PackOrigin;
         if (origin?.IsPack != true || !origin.Complete) return null;

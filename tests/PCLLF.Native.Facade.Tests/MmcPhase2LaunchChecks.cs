@@ -194,8 +194,8 @@ internal static class MmcPhase2LaunchChecks {
                 "");
             WritePackArchive(archive, cfg);
 
-            object queue = Native.Field(typeof(ModMain), "HintWaiting").GetValue(null)!;
-            Native.Call(queue.GetType(), "Clear", queue);
+            var queue = LauncherHints.Pending;
+            queue.Clear();
 
             var task = ImportViaMain(archive, "phase2-pack");
             Until(() => task.State is not (ModBase.LoadState.Waiting or ModBase.LoadState.Loading) &&
@@ -205,12 +205,10 @@ internal static class MmcPhase2LaunchChecks {
             Until(() => ModMinecraft.McInstanceListLoader.State != ModBase.LoadState.Loading, "instance refresh finish");
             DrainUi(DateTime.UtcNow.AddSeconds(10));
 
-            Array hints = (Array)Native.Call(queue.GetType(), "ToArray", queue)!;
-            object? diffHint = hints.Cast<object>().FirstOrDefault(h =>
-                ((string?)Value(h, "Text"))?.Contains("Multiline package JVM arguments remain in source", StringComparison.Ordinal) == true);
-            Native.Check(diffHint is not null && Value(diffHint, "Type")?.ToString() == "Blue",
+            Native.Check(queue.Any(h => h.Type == (int)ModMain.HintType.Blue &&
+                    h.Text.Contains("Multiline package JVM arguments remain in source", StringComparison.Ordinal)),
                 "MmcInstances.ImportAsync did not surface MMC_PACKAGE_JVM_UI_DIFFERENCE Warning through ModMain.Hint.");
-            Native.Call(queue.GetType(), "Clear", queue);
+            queue.Clear();
 
             string instanceRoot = Path.Combine(game, "versions", "phase2-pack");
             Native.Check(Directory.Exists(instanceRoot), "Imported phase2 instance directory missing.");
@@ -424,8 +422,8 @@ internal static class MmcPhase2LaunchChecks {
                         "Cancelled wrapped launch unexpectedly triggered crash analysis.");
                     Native.Check(wrapperProc.HasExited && javaProc.HasExited && running.AreAllProcessesExited,
                         "CancelGame did not terminate both persistent wrapper and managed Java.");
-                    var runtime = (MmcRuntimeLaunchPlan)Native.Get(context, "runtime")!;
-                    Native.Check(!Directory.Exists(runtime.MutableDirectories.SessionRoot),
+                    var runtime = RuntimePaths(running, context);
+                    Native.Check(!Directory.Exists(runtime.SessionRoot),
                         "Cancelled wrapped launch leaked mutable runtime directory.");
                     string historyExited = Path.Combine(versionRoot, "PCL", "MmcSessionHistory", sessionId.ToString("N"), "Exited.record");
                     Native.Check(File.Exists(historyExited) && File.ReadAllText(historyExited).Contains(MmcSessionExitProof.WrapperManagedExit, StringComparison.Ordinal),
@@ -489,7 +487,7 @@ internal static class MmcPhase2LaunchChecks {
                 var (combo, session, plan) = RunActiveLaunch("phase2-dotmc-launch", instance, ["--ready", ready, "--stop", stop], ready);
                 Native.Check(confirmed, "dotmc launch did not prompt package command confirmation.");
                 Native.Check(combo.State == ModBase.LoadState.Finished, "dotmc launch failed: " + combo.Error);
-                Native.Check(SamePath(plan.Request.Paths.GameRoot, activeGameRoot), "Runtime plan GameRoot did not match active .minecraft.");
+                Native.Check(SamePath(plan.GameRoot, activeGameRoot), "Running JVM did not use the active .minecraft.");
 
                 File.WriteAllText(stop, "stop");
                 string postexitOut = Path.Combine(traceDir, "dotmc-postexit.txt");
@@ -531,7 +529,7 @@ internal static class MmcPhase2LaunchChecks {
                 string readyRecreate = Path.Combine(traceDir, "dotmc-recreate-ready.txt"), stopRecreate = Path.Combine(traceDir, "dotmc-recreate-stop.txt");
                 var (comboRecreate, sessionRecreate, planRecreate) = RunActiveLaunch("phase2-dotmc-recreate", instance, ["--ready", readyRecreate, "--stop", stopRecreate], readyRecreate);
                 Native.Check(comboRecreate.State == ModBase.LoadState.Finished, "dotmc recreate launch failed: " + comboRecreate.Error);
-                Native.Check(Directory.Exists(activeGameRoot) && SamePath(planRecreate.Request.Paths.GameRoot, activeGameRoot),
+                Native.Check(Directory.Exists(activeGameRoot) && SamePath(planRecreate.GameRoot, activeGameRoot),
                     "Missing active .minecraft was not recreated as active GameRoot.");
                 File.WriteAllText(stopRecreate, "stop");
                 Until(() => sessionRecreate.Process.HasExited && !MmcLaunch.HasActiveSessions && File.Exists(Path.Combine(traceDir, "dotmc-postexit.txt")) &&
@@ -657,7 +655,16 @@ internal static class MmcPhase2LaunchChecks {
             finally { hook.SetValue(null, old); }
         }
 
-        private (ModLoader.LoaderCombo<object> Combo, MmcRunningSession Session, MmcRuntimeLaunchPlan Plan) RunActiveLaunch(
+        // Verify the running JVM and its durable session identity without pinning the
+        // preparation graph that must now be collectible before the game exits.
+        private sealed record LaunchPaths(string GameRoot, MmcMutableRuntimePaths MutableDirectories);
+        private static MmcMutableRuntimePaths RuntimePaths(MmcRunningSession session, object context) {
+            var receipt = session.Receipt;
+            return (MmcMutableRuntimePaths)Native.Call(typeof(MmcSessionRuntimeDirectories), "Paths", null,
+                MmcInstancePaths.Resolve(receipt.CanonicalRoot), receipt.InstanceId, receipt.SessionId,
+                receipt.RuntimeBinding, Native.Get(context, "runtimeAuthority"))!;
+        }
+        private (ModLoader.LoaderCombo<object> Combo, MmcRunningSession Session, LaunchPaths Plan) RunActiveLaunch(
             string name, ModMinecraft.McInstance instance, string[] extraGameArgs, string readyFile) {
             MmcRunningSession? captured = null;
             var createdProp = Native.Property(typeof(MmcLaunch), "ProcessCreated");
@@ -672,8 +679,9 @@ internal static class MmcPhase2LaunchChecks {
                 WaitComboTerminal(combo);
                 Native.Check(captured is not null, $"Launch completed without registering an MmcRunningSession. State={combo.State}, Error={combo.Error}");
                 Until(() => File.Exists(readyFile), "Java ready file written");
-                var runtime = (MmcRuntimeLaunchPlan)Native.Get(context, "runtime")!;
-                return (combo, captured!, runtime);
+                Native.Check(Native.Get(context, "prepared") == null && Native.Get(context, "saved") == null,
+                    "The running MMC game held on to preparation data.");
+                return (combo, captured!, new LaunchPaths(ParseProps(readyFile)["cwd"], RuntimePaths(captured!, context)));
             } finally {
                 createdProp.SetValue(null, oldCreated);
             }
@@ -830,6 +838,7 @@ public final class GameMain {
         System.out.flush();
         if (ready != null) {
             String text = "pid=" + ProcessHandle.current().pid() + "\n"
+                + "cwd=" + System.getProperty("user.dir") + "\n"
                 + "nonce=" + nonce + "\n"
                 + "pkg=" + (pkg == null ? "" : pkg) + "\n"
                 + "temp=" + (temp == null ? "" : temp) + "\n";
@@ -884,7 +893,6 @@ public final class GameMain {
             string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(a)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(b)), StringComparison.OrdinalIgnoreCase);
 
         private static string Forward(string path) => path.Replace('\\', '/');
-        private static object? Value(object item, string name) => item.GetType().GetField(name, Native.Flags) is { } f ? f.GetValue(item) : Native.Property(item.GetType(), name).GetValue(item);
         private static void DrainUi(DateTime deadline) => Native.Call(typeof(FileTaskScope), "DrainPostedUi", null, deadline);
         private static void Until(Func<bool> condition, string what) {
             var timer = Stopwatch.StartNew();
@@ -915,7 +923,7 @@ public final class GameMain {
         Process? child = null; Task<string>? stdout = null, stderr = null; bool stopped = false;
         try {
             string output = Path.Combine(root, "output");
-            Native.Call(typeof(Program), "CopyOutput", null, AppContext.BaseDirectory, output);
+            Native.Call(typeof(Program), "CopyOutput", null, AppContext.BaseDirectory, output, true);
             var start = new ProcessStartInfo(Path.Combine(output, Path.GetFileNameWithoutExtension(Assembly.GetExecutingAssembly().Location) + ".exe")) {
                 UseShellExecute = false, WorkingDirectory = root, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true
             };

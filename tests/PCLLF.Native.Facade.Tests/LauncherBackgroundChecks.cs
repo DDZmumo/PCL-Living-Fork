@@ -23,6 +23,79 @@ internal static class LauncherBackgroundChecks {
     [DllImport("user32.dll")]
     private static extern bool IsIconic(nint handle);
 
+    // Run the same real, inactive WPF window before and after a change. Never force
+    // collection in the measurement: report private commit separately from residency.
+    internal static void RunMemory(FormMain window, GlassLauncherView view, string wallpaper, string scenario) {
+        Native.Check(scenario is "visible" or "hidden" or "busy" or "sustained", "Unknown game-memory scenario.");
+        var host = Native.Field(typeof(ModWatcher), "Host").GetValue(null)!;
+        var notify = (Action<bool>)Native.Get(host, "WriteHasRunningMinecraft")!;
+        var old = ModWatcher.HasRunningMinecraft;
+        var path = Settings.Get<string>("UiGlassWallpaperPath");
+        var image = (Image)view.FindName("WallpaperImage");
+        using var process = Process.GetCurrentProcess();
+        var transfer = scenario == "busy" ? new ModLoader.LoaderTask<int, int>("Isolated pending transfer", _ => { }) : null;
+        void Sample(string phase) {
+            process.Refresh();
+            var gc = GC.GetGCMemoryInfo();
+            Console.WriteLine(FormattableString.Invariant(
+                $"MEMORY,{scenario},{phase},{process.WorkingSet64},{process.PrivateMemorySize64},{GC.GetTotalMemory(false)},{gc.TotalCommittedBytes},{GC.CollectionCount(2)},{process.HandleCount},{process.TotalProcessorTime.TotalMilliseconds:F0}"));
+        }
+        void Wait(int millis) => VideoSoakChecks.Wait(TimeSpan.FromMilliseconds(millis));
+        try {
+            Native.Check(!window.IsActive && !old, "Expected isolated inactive launcher.");
+            Native.Cache("UiGlassWallpaperPath", wallpaper);
+            Native.Call(typeof(FormMain), "RefreshGlassShell", window);
+            VisualAssetChecks.Pump(() => image.Source != null && !view.IsTransitioning, "Static wallpaper ready.");
+            Wait(1500);
+            var content = view.PageContentHost.Content;
+            Sample("ready");
+            if (scenario == "hidden") window.Hide();
+            if (scenario == "hidden") Wait(300);
+            if (transfer != null) {
+                transfer.State = ModBase.LoadState.Loading;
+                ModLoader.LoaderTaskbar.Add(transfer);
+            }
+            notify(true);
+            VisualAssetChecks.Pump(() => window.IsBackgroundSleeping, "Game sleep starts.");
+            for (int i = 0; i < 32; i++) notify(true);
+            Wait(2500); Sample("game-early");
+            if (transfer != null) {
+                Native.Check((long)Native.Get(window, "_lastGameReclaim")! == 0 && transfer.State == ModBase.LoadState.Loading,
+                    "A background transfer was interrupted or trimmed mid-request.");
+                ModLoader.LoaderTaskbar.Remove(transfer);
+            }
+            Wait(6000); Sample("game");
+            Native.Check((long)Native.Get(window, "_lastGameReclaim")! > 0, "The game-only cleanup did not run.");
+            if (scenario == "sustained") {
+                var lastPass = Native.Get(window, "_lastGameReclaim");
+                Wait(23500); Sample("game-steady");
+                Native.Check(Equals(lastPass, Native.Get(window, "_lastGameReclaim")), "An idle game repeatedly trimmed the working set.");
+            }
+            if (scenario != "hidden") Native.Check(image.Source != null, "Background window lost its visible frame.");
+            Native.Check(window.IsBackgroundSleeping && ReferenceEquals(content, view.PageContentHost.Content),
+                "The active page was released or woken by the game.");
+            var watch = Stopwatch.StartNew();
+            notify(false);
+            if (!window.IsVisible) window.Show();
+            VisualAssetChecks.Pump(() => !window.IsBackgroundSleeping && image.Source != null &&
+                view.PageContentHost.IsVisible, "The game window did not return to the original page.");
+            Console.WriteLine(FormattableString.Invariant($"RESUME,{scenario},{watch.Elapsed.TotalMilliseconds:F1}"));
+            Wait(900); Sample("awake");
+            Native.Check(ReferenceEquals(content, view.PageContentHost.Content), "Wake rebuilt the active page.");
+            notify(true);
+            VisualAssetChecks.Pump(() => window.IsBackgroundSleeping, "Second game sleep.");
+            notify(false);
+            VisualAssetChecks.Pump(() => !window.IsBackgroundSleeping, "Rapid return.");
+            Wait(2600);
+            Native.Check(!window.IsBackgroundSleeping && image.Source != null && Native.Get(window, "_gameIdle") == null &&
+                (long)Native.Get(window, "_lastGameReclaim")! == 0, "Late sleep damaged a reactivated window.");
+        } finally {
+            if (transfer != null) ModLoader.LoaderTaskbar.Remove(transfer);
+            notify(old);
+            Native.Cache("UiGlassWallpaperPath", path);
+        }
+    }
+
     internal static void Run(FormMain window, GlassLauncherView view, string video) {
         for (int bits = 0; bits < 16; bits++) {
             bool visible = (bits & 1) != 0, minimized = (bits & 2) != 0;
@@ -50,7 +123,11 @@ internal static class LauncherBackgroundChecks {
         var sink = (MinecraftLaunchLog)Native.Get(log, "_log")!;
         int changes = 0;
         var handle = new WindowInteropHelper(window).Handle;
-        void Transition(bool _) => changes++;
+        void Transition(bool sleeping) {
+            changes++;
+            if (measure && changes <= 4)
+                Console.WriteLine($"TRANSITION sleeping={sleeping} active={window.IsActive} visible={window.IsVisible} game={ModWatcher.HasRunningMinecraft}");
+        }
         void WaitState(bool minimized) {
             long stable = 0;
             VisualAssetChecks.Pump(() => {
@@ -100,7 +177,7 @@ internal static class LauncherBackgroundChecks {
                 Console.WriteLine(FormattableString.Invariant($"POWER,{name},{wall:F1},{cpuMs:F2},{app.WorkingSet64},{app.PrivateMemorySize64},{GC.GetTotalMemory(false)},{GC.GetTotalAllocatedBytes()-allocated},{produced},{queue},{pooled},{app.HandleCount}"));
                 Native.Check(state.Sleeping == asleep && (name != "minimized" || IsIconic(handle)) &&
                     (asleep ? produced == 0 && queue == 0 && pooled == 0 : produced > 8),
-                    $"Background sample {name}: frames={produced} queued={queue} pooled={pooled} wpf={window.WindowState} " +
+                    $"Background sample {name}: frames={produced} queued={queue} pooled={pooled} wpf={window.WindowState} active={window.IsActive} game={ModWatcher.HasRunningMinecraft} " +
                     $"iconic={IsIconic(handle)} sleeping={state.Sleeping} paused={Native.Get(decoder, "_paused")}.");
             }
             decoder.Source.Changed += Changed;
@@ -208,6 +285,13 @@ internal static class LauncherBackgroundChecks {
                 classic::PCL.ModWatcher.HasRunningMinecraft = true;
                 Native.Call(classicWindow.GetType(), "UpdateGameSleep", classicWindow);
                 Native.Check(!classicWindow.IsActive && classicState.Sleeping, "Inactive classic window ignored game start.");
+                if (measure) {
+                    VideoSoakChecks.Wait(TimeSpan.FromSeconds(3));
+                    Native.Check((long)Native.Get(classicWindow, "_lastGameReclaim")! > 0,
+                        "Classic did not start the deep memory pass.");
+                    using var app = Process.GetCurrentProcess();
+                    Console.WriteLine($"CLASSIC-GAME ws={app.WorkingSet64} private={app.PrivateMemorySize64} managed={GC.GetTotalMemory(false)}");
+                }
                 classic::PCL.ModWatcher.HasRunningMinecraft = false;
                 Native.Call(classicWindow.GetType(), "UpdateGameSleep", classicWindow);
                 Native.Check(!classicState.Sleeping, "Classic window ignored final game exit.");

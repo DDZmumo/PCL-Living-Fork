@@ -25,15 +25,22 @@ internal static class ModStarRelations {
     // The launcher's public CurseForge mirror requires no account or API key.
     private const string CurseForge = "https://mod.mcimirror.top/curseforge/v1/mods/";
     private const string Official = "https://api.curseforge.com/v1/mods/";
-    private static readonly HttpClient Client = new(new HttpClientHandler {
+    private static readonly Lazy<HttpClient> Client = new(() => new HttpClient(new HttpClientHandler {
         AllowAutoRedirect = false, UseCookies = false,
         AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate | DecompressionMethods.Brotli
     }) {
         MaxResponseContentBufferSize = 3 * 1024 * 1024,
         DefaultRequestHeaders = { { "User-Agent", "PCL-Living-Fork/1.0 (https://github.com/DDZmumo/PCL-Living-Fork)" } }
-    };
+    });
     private static readonly SemaphoreSlim Slots = new(3);
     private static readonly Dictionary<string, (long Until, string Text)> Cache = new(StringComparer.Ordinal);
+
+    internal static void TrimExpired(long now) {
+        lock (Cache) {
+            foreach (var key in Cache.Where(pair => pair.Value.Until <= now).Select(pair => pair.Key).ToArray())
+                Cache.Remove(key);
+        }
+    }
 
     internal sealed record Page(IReadOnlyList<Relation> Relations, bool Incomplete = false, int NextOffset = -1,
         string? FileKey = null);
@@ -52,7 +59,7 @@ internal static class ModStarRelations {
             string? saved;
             lock (Cache) saved = Cache.TryGetValue(url, out var hit) && hit.Until > now ? hit.Text : null;
             if (saved != null) return JToken.Parse(saved);
-            string text = await RequestAsync(Client, url, request =>
+            string text = await RequestAsync(Client.Value, url, request =>
                 ModSecret.SecretHeadersSign(request.RequestUri!.AbsoluteUri, ref request), token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             var result = JToken.Parse(text);
