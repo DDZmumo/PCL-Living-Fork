@@ -189,8 +189,8 @@ internal static class SkinSiteAuthenticationChecks {
     private static void HttpsTransport() {
         const string insecure = "http://skins-a.invalid/api/yggdrasil";
         using var untouched = new HttpClient(new ResponseHandler(_ => throw new InvalidOperationException("HTTP credentials reached the transport.")));
-        Rejected((Task)Native.Static("PCL.GlassSkinSites", "Authenticate", insecure, "mock", "mock-password", untouched)!, "HTTPS");
-        Rejected((Task)Native.Static("PCL.GlassSkinSites", "Resolve", insecure, untouched)!, "HTTPS");
+        Rejected(GlassSkinSites.Authenticate(insecure, "mock", "mock-password", untouched), "HTTPS");
+        Rejected(GlassSkinSites.Resolve(insecure, untouched), "HTTPS");
 
         int requests = 0;
         using var discovery = new HttpClient(new ResponseHandler(request => {
@@ -199,7 +199,7 @@ internal static class SkinSiteAuthenticationChecks {
             response.Headers.Add("X-Authlib-Injector-API-Location", insecure);
             return response;
         }));
-        Rejected((Task)Native.Static("PCL.GlassSkinSites", "Resolve", SavedSite, discovery)!, "HTTPS");
+        Rejected(GlassSkinSites.Resolve(SavedSite, discovery), "HTTPS");
         Native.Check(requests == 1, "Insecure API discovery was not rejected immediately.");
 
         requests = 0;
@@ -210,7 +210,7 @@ internal static class SkinSiteAuthenticationChecks {
             response.Headers.Location = new Uri(OtherSite);
             return response;
         }));
-        Rejected((Task)Native.Static("PCL.GlassSkinSites", "Authenticate", SavedSite, "mock", "mock-password", redirect)!, "重定向");
+        Rejected(GlassSkinSites.Authenticate(SavedSite, "mock", "mock-password", redirect), "重定向");
         Native.Check(requests == 1, "A credential POST was repeated after the site redirected it.");
     }
 
@@ -236,23 +236,18 @@ internal static class SkinSiteAuthenticationChecks {
                 if (request.RequestUri?.AbsoluteUri == SavedSite) response.Headers.Add("X-Authlib-Injector-API-Location", OtherSite);
                 return response;
             }));
-            var task = (Task)Native.Static("PCL.GlassSkinSites", "SignIn", SavedSite, "mock", "fixture-password", remember,
-                new Func<Uri, Uri, bool>((from, to) =>
+            var task = GlassSkinSites.SignIn(SavedSite, "mock", "fixture-password", remember,
+                (from, to) =>
                 {
                     confirmations++;
                     Native.Check(from.AbsoluteUri == SavedSite && to.AbsoluteUri == OtherSite, "Consent did not include both endpoints.");
                     return confirm;
-                }), client)!;
+                }, client);
             VisualAssetChecks.Pump(() => task.IsCompleted, "Skin site consent did not complete.");
-            task.GetAwaiter().GetResult();
-            object? result = task.GetType().GetProperty("Result")!.GetValue(task);
+            var result = task.GetAwaiter().GetResult();
             Native.Check(confirmations == 1 && posts == (confirm ? 1 : 0) && (result is not null) == confirm, "Declining delegated login did not prevent the credential request.");
-            if (result is not null)
-            {
-                object account = result.GetType().GetField("Item4")!.GetValue(result)!;
-                string password = (string)account.GetType().GetProperty("Password")!.GetValue(account)!;
-                Native.Check(password == (remember ? "fixture-password" : ""), "Password retention did not respect the sign-in choice.");
-            }
+            if (result is { } signedIn)
+                Native.Check(signedIn.Account.Password == (remember ? "fixture-password" : ""), "Password retention did not respect the sign-in choice.");
         }
     }
 

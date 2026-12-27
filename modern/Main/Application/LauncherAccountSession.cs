@@ -40,8 +40,9 @@ internal static class LauncherAccountSession {
     }
 
     internal static async Task<bool> SelectExternalCharacterAsync(object owner, SkinSiteCharacter character, Dispatcher dispatcher,
-        Func<bool> ownerClosed, HttpClient? transport = null) {
+        Func<bool> ownerClosed, HttpClient? transport = null, CancellationToken cancellationToken = default) {
         dispatcher.VerifyAccess();
+        cancellationToken.ThrowIfCancellationRequested();
         var choice = owner is GlassAccountWorkspace ? InstanceLogin.SiteChoice.Capture() : null;
         if (ownerClosed() || !CanChangeAccount() || !InstanceLogin.AllowSwitch(LoginType.Auth, choice == null ? character.Site.Server : null)) return false;
         var request = new ExternalCharacterSwitch(owner, dispatcher);
@@ -49,9 +50,9 @@ internal static class LauncherAccountSession {
         try {
             await GlassSkinSites.UseCharacter(character, dispatcher,
                 () => !OwnsRequest() || ownerClosed() || LauncherApplicationServices.IsLaunchActive() ||
-                    LauncherApplicationServices.IsAccountLoaderActive(), transport, choice).ConfigureAwait(false);
+                    LauncherApplicationServices.IsAccountLoaderActive(), transport, choice, cancellationToken).ConfigureAwait(false);
             return true;
-        } catch (OperationCanceledException) { return false; }
+        } catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { return false; }
         catch (Exception) when (!OwnsRequest()) { return false; }
         finally { Interlocked.CompareExchange(ref _externalCharacterSwitch, null, request); }
 

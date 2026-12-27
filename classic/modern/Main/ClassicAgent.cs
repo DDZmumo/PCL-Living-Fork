@@ -115,7 +115,8 @@ namespace PCL
         internal static void SelectOffline(string name) => ClassicAccountOps.UseOffline(ModMain.FrmLaunchLeft, name);
         internal static bool RemoveSavedAccount(string name, bool microsoft) => ClassicAccountOps.DeleteAccount(name, microsoft);
         internal static Task<bool> SelectExternalCharacterAsync(object owner, SkinSiteCharacter target,
-            Dispatcher dispatcher, Func<bool> cancelled) => ClassicAccountOps.UseCharacterAsync(ModMain.FrmLaunchLeft, target);
+            Dispatcher dispatcher, Func<bool> cancelled, HttpClient? transport = null, CancellationToken cancellationToken = default) =>
+            ClassicAccountOps.UseCharacterAsync(ModMain.FrmLaunchLeft, target, transport: transport, cancellationToken: cancellationToken);
         internal static void ApplyExternalSelection() => ModMain.FrmLaunchLeft?.RefreshPage(true, false);
     }
 }

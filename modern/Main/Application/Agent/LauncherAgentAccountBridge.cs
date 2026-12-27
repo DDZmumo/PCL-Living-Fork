@@ -147,6 +147,7 @@ internal sealed class LauncherAgentAccountBridge : ILauncherAccountBridge
         if (provider.Equals("skinsite", StringComparison.OrdinalIgnoreCase))
         {
             List<SkinSite> sites = await LauncherAgentSettingsBridge.InvokeUiAsync(GlassSkinSites.Load).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
             SkinSiteCharacter? target = sites
                 .SelectMany(GlassSkinSites.Characters)
                 .FirstOrDefault(ch =>
@@ -164,8 +165,8 @@ internal sealed class LauncherAgentAccountBridge : ILauncherAccountBridge
             }
 
             var owner = new object();
-            bool ok = await LauncherAgentSettingsBridge.InvokeUiAsync(async () =>
-                await LauncherAccountSession.SelectExternalCharacterAsync(owner, target, dispatcher, () => false).ConfigureAwait(false)
+            bool ok = await LauncherAgentSettingsBridge.InvokeUiAsync(() =>
+                LauncherAccountSession.SelectExternalCharacterAsync(owner, target, dispatcher, () => false, _skinSiteHttpClient, cancellationToken)
             ).Unwrap().ConfigureAwait(false);
 
             return ok
@@ -283,7 +284,8 @@ internal sealed class LauncherAgentAccountBridge : ILauncherAccountBridge
         {
             try
             {
-                var (server, serverName, _) = await GlassSkinSites.Resolve(apiUrl!).ConfigureAwait(false);
+                var (server, serverName, _) = await GlassSkinSites.Resolve(apiUrl!, _skinSiteHttpClient, cancellationToken).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
                 string finalName = !string.IsNullOrWhiteSpace(name) ? name! : (string.IsNullOrWhiteSpace(serverName) ? server : serverName);
                 return new LauncherAccountActionResult(
                     true,
@@ -291,6 +293,7 @@ internal sealed class LauncherAgentAccountBridge : ILauncherAccountBridge
             }
             catch (Exception ex)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 return new LauncherAccountActionResult(false, $"解析外置皮肤站失败：{ex.Message}");
             }
         }
@@ -301,6 +304,7 @@ internal sealed class LauncherAgentAccountBridge : ILauncherAccountBridge
             if (string.IsNullOrWhiteSpace(endpoint) && !string.IsNullOrWhiteSpace(name))
             {
                 List<SkinSite> existing = await LauncherAgentSettingsBridge.InvokeUiAsync(GlassSkinSites.Load).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
                 endpoint = existing.FirstOrDefault(s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase))?.Server;
             }
 
@@ -314,12 +318,15 @@ internal sealed class LauncherAgentAccountBridge : ILauncherAccountBridge
                 ? _promptSkinSiteCredentials(name ?? endpoint, endpoint)
                 : await LauncherAgentSettingsBridge.InvokeUiAsync(() =>
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     string? user = ModMain.MyMsgBoxInput("外置皮肤站账号（本地直连，不会发送给 AI）", $"登录 {name ?? endpoint}", "", Button1: LauncherText.Get("下一步"), Button2: LauncherText.Get("取消"));
+                    cancellationToken.ThrowIfCancellationRequested();
                     if (string.IsNullOrWhiteSpace(user)) return ((string?)null, (string?)null);
                     string? pass = ModMain.MyMsgBoxInput("外置皮肤站密码（仅发往皮肤站认证服，不会进入对话记录）", $"输入 {user} 的密码", "", Button1: LauncherText.Get("登录"), Button2: LauncherText.Get("取消"));
                     return (user.Trim(), pass);
                 }).ConfigureAwait(false);
 
+            cancellationToken.ThrowIfCancellationRequested();
             if (string.IsNullOrWhiteSpace(username) || string.IsNullOrEmpty(password))
             {
                 return new LauncherAccountActionResult(false, "用户取消了本地凭据输入。");
@@ -332,7 +339,7 @@ internal sealed class LauncherAgentAccountBridge : ILauncherAccountBridge
                     if (_approveSkinSiteCrossOrigin is not null)
                         return _approveSkinSiteCrossOrigin(original, destination);
                     return LauncherAgentSettingsBridge.InvokeUiAsync(
-                        () => GlassSkinSites.ConfirmCrossOriginDestination(original, destination)).GetAwaiter().GetResult();
+                        () => !cancellationToken.IsCancellationRequested && GlassSkinSites.ConfirmCrossOriginDestination(original, destination)).GetAwaiter().GetResult();
                 }
                 catch
                 {
@@ -348,8 +355,10 @@ internal sealed class LauncherAgentAccountBridge : ILauncherAccountBridge
                     password,
                     rememberPassword: true,
                     approveCrossOrigin: ApproveCrossOrigin,
-                    transport: _skinSiteHttpClient).ConfigureAwait(false);
+                    transport: _skinSiteHttpClient,
+                    cancellationToken: cancellationToken).ConfigureAwait(false);
 
+                cancellationToken.ThrowIfCancellationRequested();
                 if (signed is null)
                 {
                     return new LauncherAccountActionResult(false, "皮肤站跨域跳转未获批准，登录中止，未发送密码也未保存账号。");
@@ -374,6 +383,7 @@ internal sealed class LauncherAgentAccountBridge : ILauncherAccountBridge
                             sites.Add(site);
                         }
 
+                        cancellationToken.ThrowIfCancellationRequested();
                         InstanceLogin.ReplaceSiteAccount(site, account);
                         GlassSkinSites.Save(sites);
                         return true;
@@ -387,6 +397,7 @@ internal sealed class LauncherAgentAccountBridge : ILauncherAccountBridge
             }
             catch (Exception ex)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 return new LauncherAccountActionResult(false, $"外置皮肤站认证失败：{ex.Message}");
             }
         }

@@ -266,18 +266,19 @@ internal static class ClassicAccountOps
     /// Binds the account's token to the character, saves it and makes it the account in use through the original
     /// Authlib-Injector login page (which then loads its skin like any other account).
     /// </summary>
-    internal static async Task<bool> UseCharacterAsync(PageLaunchLeft source, SkinSiteCharacter character, bool chooseSite = false)
+    internal static async Task<bool> UseCharacterAsync(PageLaunchLeft source, SkinSiteCharacter character, bool chooseSite = false,
+        HttpClient? transport = null, CancellationToken cancellationToken = default)
     {
         try
         {
-            await GlassSkinSites.UseCharacter(character, chooseSite ? InstanceLogin.SiteChoice.Capture() : null);
+            await GlassSkinSites.UseCharacter(character, chooseSite ? InstanceLogin.SiteChoice.Capture() : null, transport, cancellationToken);
             source.RefreshPage(false, false);
             ModMain.FrmLoginAuthSkin?.Reload(false);
             PageLaunchLeft.SkinAuth.Start(IsForceRestart: true);
             return true;
         }
         catch (SkinSiteException failure) { ModMain.Hint(LauncherText.Format("切换外置登录角色失败：{0}", failure.Message), ModMain.HintType.Red); }
-        catch (OperationCanceledException) { return false; }
+        catch (OperationCanceledException) { cancellationToken.ThrowIfCancellationRequested(); return false; }
         catch (Exception failure) { Logger.Error(failure, "切换外置登录角色失败", LogBehavior.Toast); }
         return false;
     }
