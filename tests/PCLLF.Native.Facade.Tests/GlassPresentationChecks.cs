@@ -24,6 +24,7 @@ internal static class GlassPresentationChecks
     internal static void Run(FixtureEnvironment environment)
     {
         WorkbenchControls();
+        SettingsSeparators();
         WorkbenchTint();
         WorkbenchActions();
         HomepageCards();
@@ -33,6 +34,38 @@ internal static class GlassPresentationChecks
         ModNoticeColors();
         environment.AssertNoForbiddenIo();
         Console.WriteLine("PASS native pages and authored homepage content.");
+    }
+
+    private static void SettingsSeparators()
+    {
+        var first = new Border { Height = 10 };
+        var second = new Border { Height = 30 };
+        var rows = new GlassSettingRowStack { Children = { first, second, new Border { Height = 20 } } };
+        void CheckLines(int width, uint color, params int[] expected)
+        {
+            // This off-window panel does not have a dispatcher layout pass.
+            rows.InvalidateMeasure();
+            rows.Measure(new Size(width, 60));
+            rows.Arrange(new Rect(0, 0, width, 60));
+            var bitmap = new RenderTargetBitmap(width, 60, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(rows);
+            var pixels = new uint[60];
+            bitmap.CopyPixels(new Int32Rect(width - 1, 0, 1, 60), pixels, 4, 0);
+            for (int y = 0; y < pixels.Length; y++)
+                Native.Check(pixels[y] == (expected.Contains(y) ? color : 0u),
+                    "Settings separators did not follow row geometry or theme.");
+        }
+        rows.Resources["GlassPresentationSeparator"] = Brushes.Red;
+        CheckLines(80, 0xffff0000, 10, 40);
+        first.Height = second.Height = 20;
+        CheckLines(80, 0xffff0000, 20, 40);
+        CheckLines(100, 0xffff0000, 20, 40);
+        rows.Resources["GlassPresentationSeparator"] = Brushes.Blue;
+        CheckLines(100, 0xff0000ff, 20, 40);
+        second.Visibility = Visibility.Collapsed;
+        CheckLines(100, 0xff0000ff, 20);
+        first.Visibility = Visibility.Collapsed;
+        CheckLines(100, 0xff0000ff);
     }
 
     private static void WorkbenchControls()

@@ -61,7 +61,7 @@ public partial class FormMain
             }
         }
         else if (target.Page == PageType.Other) {
-            if (subPage is not (PageSubType.OtherHelp or PageSubType.OtherAbout or PageSubType.OtherTest or PageSubType.OtherSchematics or PageSubType.OtherWorldExplorer or PageSubType.OtherLogs or PageSubType.OtherAgent)) subPage = PageSubType.OtherAbout;
+            if (subPage is not (PageSubType.OtherHelp or PageSubType.OtherAbout or PageSubType.OtherTest or PageSubType.OtherSchematics or PageSubType.OtherWorldExplorer or PageSubType.OtherLogs or PageSubType.OtherAgent or PageSubType.OtherLinks)) subPage = PageSubType.OtherAbout;
             if (!ShowMorePage(subPage)) {
                 int fallback = LauncherVisibility.FirstVisible(LauncherVisibility.More, LauncherAppearanceSettings.Hidden);
                 if (fallback < 0) return;

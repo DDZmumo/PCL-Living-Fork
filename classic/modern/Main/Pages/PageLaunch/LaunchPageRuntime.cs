@@ -105,7 +105,8 @@ namespace PCL
             PageExists = kind => Skin(kind) is not null,
             RenderSkin = (kind, request, path, fetched) => Skin(kind)?.Load(kind, request, path, fetched),
             ImagePath = () => ModBase.PathImage,
-            OfflineUuid = name => global::Microsoft.VisualBasic.CompilerServices.Conversions.ToString(ModLaunch.McLoginLegacyUuid(name)),
+            OfflineUuid = global::PCLCS.OfflinePlayerUuid.GetDefault,
+            OfflineOverride = global::PCLCS.OfflinePlayerUuid.GetCustom,
             SkinSex = ModMinecraft.McSkinSex,
             DownloadSkin = ModMinecraft.McSkinDownload,
             SkinAddress = (kind, request) => request.UsesSkinSite

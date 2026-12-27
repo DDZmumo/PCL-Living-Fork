@@ -94,10 +94,18 @@ internal static class VisualAssetThumbnailChecks
             foreach (Tile tile in tiles) { work.Expected++; tile.Controller.UpdateViewport(viewport); }
             Wait(121, () => Volatile.Read(ref work.Active) == 2, "two blocked thumbnail decodes"); VisualAssetChecks.Observe(100);
             VisualAssetChecks.Check("thumbnail", 123, Volatile.Read(ref work.Calls) == 2 && Volatile.Read(ref work.Maximum) == 2);
+            // Recycle a visible tile while both slots are occupied. Only its final
+            // revision should reach the decoder, keeping the six actual loads intact.
+            Tile recycled = tiles[3];
+            for (int i = 0; i < 32; i++) {
+                recycled.Controller.Bind(new InstanceResourceEntryData { FullPath = "scroll-" + i, Name = "scroll" });
+                recycled.Controller.UpdateViewport(viewport);
+            }
             Tile first = tiles[0]; first.Controller.ReleaseThumbnail(); first.Controller.Bind(new InstanceResourceEntryData { FullPath = "replacement", Name = "new", ModifiedUtc = DateTime.UtcNow });
             work.Expected++; first.Controller.UpdateViewport(viewport); work.Initial.Set();
             Wait(130, () => Volatile.Read(ref work.Completed) >= 4 && Volatile.Read(ref work.ReplacementStarted) == 1 && first.Dispatches >= 1 && ReferenceEquals(tiles[1].Thumbnail.Source, work.Normal) && ReferenceEquals(tiles[2].Thumbnail.Source, work.Normal) && ReferenceEquals(tiles[3].Thumbnail.Source, work.Normal), "queued actual decoder requests complete", 6000);
             VisualAssetChecks.Check("thumbnail", 133, first.Thumbnail.Source is null);
+            Native.Check(work.Calls == 5 && recycled.Dispatches == 1, "Superseded screenshots consumed decode slots or dispatched stale completions.");
             work.Replacement.Set(); Wait(135, () => ReferenceEquals(first.Thumbnail.Source, work.NewImage), "new revision paints");
             VisualAssetChecks.Check("thumbnail", 137, work.Maximum == 2 && work.BadWidth == 0 && work.Warnings == 0);
             first.Controller.Checked = true; first.Controller.CheckChanged(); VisualAssetChecks.Check("thumbnail", 140, first.Controller.Checked && first.Changes == 1 && first.Selection.Opacity == 1);

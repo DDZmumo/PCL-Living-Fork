@@ -25,11 +25,13 @@ namespace PCL
     public partial class FormMain
     {
         private ClassicLogsPage? _logs;
+        private ClassicLinksPage? _links;
         private ClassicWorldPage? _worldPage;
 
         internal MyPageRight OtherSection(PageSubType route) => route switch
         {
             PageSubType.OtherLogs => _logs ??= new ClassicLogsPage(this),
+            PageSubType.OtherLinks => _links ??= new ClassicLinksPage(),
             PageSubType.OtherAgent => AgentSettingsPage(),
             PageSubType.OtherWorldExplorer => _worldPage ??= new ClassicWorldPage(),
             _ => throw new ArgumentOutOfRangeException(nameof(route))

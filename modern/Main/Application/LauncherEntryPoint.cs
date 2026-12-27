@@ -21,6 +21,8 @@ internal static class LauncherEntryPoint {
     internal static void ConfigureClassic() {
         classic::PCLLF.Classic.ClassicFrontend.PrepareWorkbench = () => LauncherShellSession.OfferSwitchPreparation(classicMode: false);
         ClassicAgentSession.Configure();
+        classic::PCLLF.Classic.ClassicFrontend.CreateAbout = host => ClassicPageStyle.Adopt(new GlassAboutPage(host));
+        classic::PCLLF.Classic.ClassicFrontend.CreateLinks = (scroll, openSite) => ClassicPageStyle.Adopt(new GlassLinksPage(scroll, openSite));
         classic::PCLLF.Classic.ClassicFrontend.ConfigureWorld(CreateClassicWorld);
         classic::PCLLF.Classic.ClassicFrontend.Configure(CreateSchematicPreview, LauncherMarkup.PrepareFragment, LoadClassicMarkup,
             LauncherMarkup.ExpandPublicTokens, Application.PrepareWebP);

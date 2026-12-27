@@ -173,25 +173,42 @@ internal sealed class GlassSettingRow : Grid
 /// <summary>A column of setting rows that draws a hairline between neighbouring visible rows.</summary>
 public sealed class GlassSettingRowStack : StackPanel
 {
+    private static readonly DependencyProperty SeparatorBrushProperty = DependencyProperty.Register(
+        "SeparatorBrush", typeof(Brush), typeof(GlassSettingRowStack),
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+    private double[] _separators = Array.Empty<double>();
+    private int _separatorCount;
+
+    public GlassSettingRowStack() => SetResourceReference(SeparatorBrushProperty, "GlassPresentationSeparator");
+
     protected override Size ArrangeOverride(Size arrangeSize)
     {
         Size size = base.ArrangeOverride(arrangeSize);
-        InvalidateVisual();
+        // Retain the drawing across identical arrangements. Comparing the actual
+        // offsets also catches a row growing while the next one shrinks.
+        bool changed = false, first = true;
+        int count = 0;
+        for (int i = 0; i < Children.Count; i++)
+        {
+            UIElement child = Children[i];
+            if (child.Visibility != Visibility.Visible) continue;
+            if (first) { first = false; continue; }
+            double top = Math.Round(VisualTreeHelper.GetOffset(child).Y - (child is FrameworkElement element ? element.Margin.Top : 0));
+            if (count == _separators.Length) Array.Resize(ref _separators, Children.Count - 1);
+            if (_separators[count] != top) { _separators[count] = top; changed = true; }
+            count++;
+        }
+        if (changed || count != _separatorCount) InvalidateVisual();
+        _separatorCount = count;
         return size;
     }
 
     protected override void OnRender(DrawingContext context)
     {
         base.OnRender(context);
-        if (TryFindResource("GlassPresentationSeparator") is not Brush brush) return;
-        bool first = true;
-        foreach (UIElement child in Children.OfType<UIElement>())
-        {
-            if (child.Visibility != Visibility.Visible) continue;
-            if (first) { first = false; continue; }
-            double top = VisualTreeHelper.GetOffset(child).Y - (child is FrameworkElement element ? element.Margin.Top : 0);
-            context.DrawRectangle(brush, null, new Rect(0, Math.Round(top), ActualWidth, 1));
-        }
+        if (GetValue(SeparatorBrushProperty) is not Brush brush) return;
+        for (int i = 0; i < _separatorCount; i++)
+            context.DrawRectangle(brush, null, new Rect(0, _separators[i], ActualWidth, 1));
     }
 }
 

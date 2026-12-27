@@ -27,6 +27,7 @@ internal static class ClassicTools
         var refresh = new MyIconButton { ToolTip = "刷新", Logo = ModBase.Logo.IconButtonRefresh, LogoScale = .85 };
         refresh.Click += (_, _) => ModMain.FrmMain?.RefreshLogs();
         logs.Buttons = new[] { refresh };
+        Add(LauncherText.Get("友情链接"), ClassicLinksPage.Glyph, .86, FormMain.PageSubType.OtherLinks);
         Restore(FormMain.PageSubType.OtherAbout);
 
         void Restore(FormMain.PageSubType route)
@@ -95,6 +96,28 @@ internal static class ClassicTools
     private static void OpenAccounts() => ClassicAccountsPage.Open(ModMain.FrmMain);
 }
 
+internal sealed class ClassicLinksPage : MyPageRight
+{
+    internal const string Glyph =
+        "M8,5 L11,2 A5,5 0 0 1 18,9 L15,12 L13.6,10.6 L16.6,7.6 A3,3 0 0 0 12.4,3.4 L9.4,6.4 Z " +
+        "M5,8 L2,11 A5,5 0 0 0 9,18 L12,15 L10.6,13.6 L7.6,16.6 A3,3 0 0 1 3.4,12.4 L6.4,9.4 Z " +
+        "M6,12.6 L12.6,6 L14,7.4 L7.4,14 Z";
+
+    internal ClassicLinksPage()
+    {
+        var scroll = new MyScrollViewer {
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            PanningMode = PanningMode.VerticalOnly
+        };
+        PanScroll = "PanLinks";
+        NameScope.SetNameScope(this, new NameScope());
+        RegisterName(PanScroll, scroll);
+        Child = PCLLF.Classic.ClassicFrontend.CreateLinks(scroll, address => ModBase.OpenWebsite(address));
+        AnimationSections = scroll.Content as Panel;
+        PageEntering += scroll.ScrollToHome;
+    }
+}
 
 internal static class LauncherMarkup
 {

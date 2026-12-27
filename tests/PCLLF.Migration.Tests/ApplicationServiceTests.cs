@@ -5,6 +5,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 using Newtonsoft.Json;
 using PCLCS.Applications;
+using OfflinePlayerUuid = PCLCS.OfflinePlayerUuid;
 using LaunchService = PCLCS.Applications.LaunchApplicationService<object, object, object, object, object>;
 
 internal static class ApplicationServiceTests {
@@ -15,6 +16,7 @@ internal static class ApplicationServiceTests {
         yield return ("application selection publishes one committed instance and observes the effective folder", Selection);
         yield return ("application selection refusal and failed persistence never publish a false completion", SelectionFailures);
         yield return ("application account commands validate explicit input and expose no credential payload", Accounts);
+        yield return ("offline UUID overrides persist per player and reject malformed identities without modifying defaults", OfflineUuids);
         yield return ("application logout keeps one atomic provider transaction and stops after failed save", Logout);
         yield return ("application task observers retain the real canceled workload after taskbar removal", TaskObservation);
         yield return ("application task completion remains unknown without workload evidence", UnknownCompletion);
@@ -177,6 +179,50 @@ internal static class ApplicationServiceTests {
         LaunchCancellationActions.Cancel(host);
         Require(order.SequenceEqual(new[] { "cancel", "log", "kill" }), "Cancellation changed operation/log/watcher order.");
     }
+    private static void OfflineUuids() {
+        const string dashed = "05A5826F-70B7-4CEC-9AE6-3E9DB9261BD6", compact = "05a5826f70b74cec9ae63e9db9261bd6";
+        const string second = "a213541ba9ff46de98f13ac36b88a994";
+        var saved = ConfigProviders.Default;
+        var folder = Directory.CreateTempSubdirectory("PclOfflineUuid-");
+        string path = Path.Combine(folder.FullName, "settings.json");
+        try {
+            ConfigProviders.Default = new JsonConfigProvider(path);
+            Require(OfflinePlayerUuid.Get("Steve") == "0000000000003005998F503099DCF29B" &&
+                OfflinePlayerUuid.Get("玩家") == "0000000000003002998F501BC6DE5F15" && !File.Exists(path),
+                "Default algorithm changed or just reading an offline name wrote to disk.");
+            ConfigProviders.Default.Set("Unrelated", 33, false);
+            int before = OfflinePlayerUuid.Revision;
+            OfflinePlayerUuid.Set(" Steve ", " " + dashed + " ");
+            Require(OfflinePlayerUuid.Get("steve") == compact && OfflinePlayerUuid.Revision != before &&
+                OfflinePlayerUuid.GetDefault("Steve") == "0000000000003005998F503099DCF29B",
+                "Custom UUID did not follow the saved offline name or changed the official fallback.");
+            foreach (string invalid in new[] { "", Guid.Empty.ToString("N"), "{" + dashed + "}", compact[..31], compact[..31] + "z" }) {
+                Require(!OfflinePlayerUuid.TryNormalize(invalid, out _), "Accepted invalid UUID.");
+                Throws<ArgumentException>(() => OfflinePlayerUuid.Set("Steve", invalid));
+            }
+            Throws<ArgumentException>(() => OfflinePlayerUuid.Set(" ", compact));
+            OfflinePlayerUuid.Set("玩家", second);
+            ConfigProviders.Default = new JsonConfigProvider(path);
+            Require(OfflinePlayerUuid.Get("Steve") == compact && OfflinePlayerUuid.Get("玩家") == second &&
+                !File.ReadAllText(path).Contains("Steve", StringComparison.OrdinalIgnoreCase), "Saved identity failed to round-trip.");
+            OfflinePlayerUuid.Reset("STEVE");
+            ConfigProviders.Default = new JsonConfigProvider(path);
+            Require(OfflinePlayerUuid.GetCustom("Steve") is null && OfflinePlayerUuid.Get("steve") == "0000000000003005998F50309BDCF2BB" &&
+                OfflinePlayerUuid.Get("玩家") == second && ConfigProviders.Default.Read("Unrelated", 0, false) == 33,
+                "Reset changed another player's identity, settings or legacy defaults.");
+            var json = JObject.Parse(File.ReadAllText(path));
+            json[json.Properties().Single(p => p.Name.StartsWith("PCLLF.OfflineUuid.", StringComparison.Ordinal)).Name] = new JObject();
+            File.WriteAllText(path, json.ToString());
+            ConfigProviders.Default = new JsonConfigProvider(path);
+            Require(OfflinePlayerUuid.Get("玩家") == OfflinePlayerUuid.GetDefault("玩家"), "Corrupt override blocked login.");
+            OfflinePlayerUuid.Set("玩家", dashed);
+            Require(OfflinePlayerUuid.Get("玩家") == compact, "Could not replace a corrupt UUID.");
+        } finally {
+            ConfigProviders.Default = saved;
+            folder.Delete(true);
+        }
+    }
+
     private static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
     private static void Throws<T>(Action action) where T : Exception {
         try { action(); } catch (T) { return; }

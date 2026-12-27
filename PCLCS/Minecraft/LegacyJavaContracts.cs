@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Threading;
+using System.Threading.Tasks;
 using MeloongCore;
 using Newtonsoft.Json.Linq;
 
@@ -44,6 +46,7 @@ public sealed class LegacyJavaRuntime {
     public string ComponentName = null!;
     public JObject Java = null!;
     public Version JavaVersion = null!;
+    internal string BaseDirectory => $"{Paths.AppData}.minecraft\\runtime\\{ComponentName}\\";
 }
 
 /// <summary>One original raw manifest download, retaining source order, size and SHA-1 checks.</summary>
@@ -57,6 +60,29 @@ public sealed class LegacyJavaDownloadFile {
 public sealed class LegacyJavaDownloadPlan {
     public string BaseDirectory = null!;
     public List<LegacyJavaDownloadFile> Files = [];
+    internal string Bin => Path.Combine(BaseDirectory, "bin");
+    internal string Executable => Path.Combine(Bin, "java.exe");
+    internal bool IncludesExecutable {
+        get {
+            string path = Executable;
+            return Files.Exists(file => PathUtils.IsSame(file.Destination, path));
+        }
+    }
+    internal Java? InstalledJava { get; private set; }
+
+    // Called with the same maintenance lease that covered the manifest download,
+    // after all writers have stopped. Never run an unlisted, leftover executable.
+    public Task ProbeInstalledAsync(CancellationToken token) => ProbeInstalledAsync(token, null);
+
+    internal async Task ProbeInstalledAsync(CancellationToken token, Func<string, CancellationToken, Task<string>>? runProbe) {
+        token.ThrowIfCancellationRequested();
+        InstalledJava = null;
+        if (!IncludesExecutable || !File.Exists(Executable)) return;
+        MmcJavaPinStore.ValidateMaintenanceTarget(BaseDirectory);
+        var java = new Java(Bin);
+        if (await (runProbe == null ? java.CheckAsync(token) : java.CheckAsync(token, runProbe)).ConfigureAwait(false))
+            InstalledJava = java;
+    }
 
     /// <summary>Cleanup after download writers have drained and while the Java maintenance lease is held.</summary>
     public void Incomplete() {

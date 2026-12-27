@@ -11,6 +11,7 @@ public static partial class ClassicFrontend
 {
     private static Action<int> RequestSwitch { get; set; }
     public static Action PrepareWorkbench { internal get; set; }
+    public static Func<System.Windows.Controls.ScrollViewer, Action<string>, FrameworkElement> CreateLinks { internal get; set; }
     /// <summary>Builds the workbench 3D schematic viewer (entry, loader, close, open details); the classic window hosts it in-window.</summary>
     internal static Func<InstanceResourceEntryData, Func<CancellationToken, Task<SchematicKit.SchematicSession>>, Action, Action<Func<FrameworkElement>>, FrameworkElement> CreateSchematicPreview { get; private set; }
     internal static Func<string, System.Xml.Linq.XElement> PrepareMarkup { get; private set; }

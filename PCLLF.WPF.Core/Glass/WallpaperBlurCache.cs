@@ -251,8 +251,11 @@ internal static partial class WallpaperBlurCache {
         byte[] scratch = System.Buffers.ArrayPool<byte>.Shared.Rent(length);
         int[]? verticalAcc = null;
         try {
-            if (width * 4 > 4096) verticalAcc = System.Buffers.ArrayPool<int>.Shared.Rent(width * 4);
-            Span<int> acc = verticalAcc is not null ? verticalAcc.AsSpan(0, width * 4) : stackalloc int[width * 4];
+            // Private captures continue through the cleared-scratch path.
+            bool small = Avx2.IsSupported && !clear && width >= 8;
+            int accLength = small && Math.Max(ry0, Math.Max(ry1, ry2)) <= 7 ? 0 : width * 4;
+            if (accLength > 4096) verticalAcc = System.Buffers.ArrayPool<int>.Shared.Rent(accLength);
+            Span<int> acc = verticalAcc is not null ? verticalAcc.AsSpan(0, accLength) : stackalloc int[accLength];
             fixed (byte* pA = pixels)
             fixed (byte* pB = scratch)
             fixed (int* pAcc = acc) {
@@ -263,12 +266,17 @@ internal static partial class WallpaperBlurCache {
                 for (int pass = 0; pass < 3; pass++) {
                     int hRadius = rx[pass];
                     if (hRadius > 0 && width > 1) {
-                        BoxBlurHorizontal(cur, tmp, width, height, Math.Min(hRadius, width - 1), token);
+                        // Bound the padded scanline on the stack to just over 4 KiB.
+                        if (small && hRadius <= 7 && width <= 1024)
+                            BoxBlurSmall(cur, tmp, width, height, hRadius, true, token);
+                        else BoxBlurHorizontal(cur, tmp, width, height, Math.Min(hRadius, width - 1), token);
                         byte* swap = cur; cur = tmp; tmp = swap;
                     }
                     int vRadius = ry[pass];
                     if (vRadius > 0 && height > 1) {
-                        BoxBlurVertical(cur, tmp, pAcc, width, height, Math.Min(vRadius, height - 1), token);
+                        if (small && vRadius <= 7)
+                            BoxBlurSmall(cur, tmp, width, height, Math.Min(vRadius, height - 1), false, token);
+                        else BoxBlurVertical(cur, tmp, pAcc, width, height, Math.Min(vRadius, height - 1), token);
                         byte* swap = cur; cur = tmp; tmp = swap;
                     }
                 }
@@ -298,6 +306,50 @@ internal static partial class WallpaperBlurCache {
         r0 = m > 0 ? rl : ru;
         r1 = m > 1 ? rl : ru;
         r2 = m > 2 ? rl : ru;
+    }
+
+    // The reduced-resolution video frost usually has 3- to 9-tap kernels.
+    // Eight BGRA pixels fit per iteration. For k <= 15, rounding the reciprocal
+    // up to 16 bits cannot change the integer quotient: (255*k + k/2)*(k-1)
+    // is below 65536, even for an all-white input. Larger radii use sliding sums.
+    private static unsafe void BoxBlurSmall(byte* src, byte* dst, int width, int height, int radius, bool horizontal, CancellationToken token) {
+        int stride = width * 4, taps = radius * 2 + 1;
+        var rounding = Vector256.Create((ushort)radius);
+        var inverse = Vector256.Create((ushort)((65536 + taps - 1) / taps));
+        byte** rows = stackalloc byte*[15];
+        byte* padded = stackalloc byte[horizontal ? stride + 8 * radius : 0];
+        if (horizontal)
+            for (int k = 0; k < taps; k++) rows[k] = padded + k * 4;
+
+        for (int y = 0; y < height; y++) {
+            if ((y & 31) == 0) token.ThrowIfCancellationRequested();
+            if (horizontal) {
+                // Extend both edges by the exact clamped pixel, including alpha.
+                byte* row = src + y * stride;
+                Buffer.MemoryCopy(row, padded + radius * 4, stride, stride);
+                for (int k = 0; k < radius; k++) {
+                    ((uint*)padded)[k] = *(uint*)row;
+                    ((uint*)padded)[radius + width + k] = ((uint*)row)[width - 1];
+                }
+            } else {
+                for (int k = 0; k < taps; k++)
+                    rows[k] = src + Math.Clamp(y + k - radius, 0, height - 1) * stride;
+            }
+            // The final vector may overlap the preceding output, never the source.
+            for (int i = 0; ; i = Math.Min(i + 32, stride - 32)) {
+                var lo = rounding;
+                var hi = rounding;
+                for (int k = 0; k < taps; k++) {
+                    var pixels = Avx.LoadVector256(rows[k] + i);
+                    lo = Avx2.Add(lo, Avx2.UnpackLow(pixels, Vector256<byte>.Zero).AsUInt16());
+                    hi = Avx2.Add(hi, Avx2.UnpackHigh(pixels, Vector256<byte>.Zero).AsUInt16());
+                }
+                var left = Avx2.MultiplyHigh(lo, inverse).AsInt16();
+                var right = Avx2.MultiplyHigh(hi, inverse).AsInt16();
+                Avx.Store(dst + y * stride + i, Avx2.PackUnsignedSaturate(left, right));
+                if (i == stride - 32) break;
+            }
+        }
     }
 
     private static unsafe void BoxBlurHorizontal(byte* src, byte* dst, int width, int height, int radius, CancellationToken token) {

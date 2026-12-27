@@ -6,7 +6,34 @@ using Local = PCLCS.LocalResourceFileData<PCLCS.ResourceProjectModel,PCLCS.Resou
 namespace PCLLF.Native.Facade.Tests;
 
 internal static class LocalResourceUpdateDiscoveryChecks {
+    private static void CheckFingerprint(string root) {
+        var file = new FileInfo(Path.Combine(root, "fingerprint.JAR"));
+        byte[] source = new byte[2 * 1024 * 1024 + 3];
+        new Random(72).NextBytes(source);
+        File.WriteAllBytes(file.FullName, source);
+        byte[] original = source.ToArray();
+        uint expected = Local.Fingerprint(source.Where(b => b is not (9 or 10 or 13 or 32)).ToArray());
+        int opens = 0;
+        var services = new LocalResourceFileServices<ResourceProjectModel, ResourceVersionModel> {
+            ReadHashCache = _ => "", WriteHashCache = (_, _) => { },
+            OpenFingerprintStream = path => { opens++; return MeloongCore.FileUtils.ReadAsStream(path); },
+            ReadBytes = _ => source
+        };
+        var entry = new Local(file, services);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        uint actual = entry.CurseForgeHash;
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Native.Check(entry.IsEnabled && actual == expected && entry.CurseForgeHash == expected && opens == 1,
+            "Resource fingerprint changed or re-opened an unchanged JAR.");
+        Native.Check(allocated < 2L * source.Length, "Fingerprint allocated another JAR-sized copy.");
+        services.OpenFingerprintStream = null;
+        Native.Check(new Local(file, services).CurseForgeHash == expected && original.SequenceEqual(source),
+            "The fallback reader mutated an injected byte array.");
+        Console.WriteLine($"PASS resource fingerprint: {source.Length} input bytes, {allocated} thread-allocated bytes, {opens} file pass.");
+    }
+
     internal static void Run(string fixtureRoot) {
+        CheckFingerprint(fixtureRoot);
         foreach (string scenario in new[] { "mr-narrower", "mr-broader", "mr-wrong-loader", "mr-wrong-game", "mr-secondary-file", "cross-platform-dates", "cf-broader", "cf-wrong-loader", "cf-null-url", "cf-empty-url", "cf-whitespace-url", "cf-missing-url", "cf-unavailable", "cf-cached-null-url", "cf-cached-unavailable", "cf-cached-offline", "both-newest", "both-reversed", "both-identical", "cf-clear-cache", "cf-canceled-write" }) {
             string folder=Path.Combine(fixtureRoot,"mod-update-discovery",scenario); Directory.CreateDirectory(Path.Combine(folder,"Cache"));
             string file=Path.Combine(folder,"installed.jar"); File.WriteAllText(file,"owned update fixture");

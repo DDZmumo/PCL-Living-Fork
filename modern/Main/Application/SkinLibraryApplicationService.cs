@@ -224,12 +224,13 @@ public sealed class SkinLibraryApplicationService {
     }
 
     private static void VerifyAccess() => System.Windows.Application.Current?.Dispatcher.VerifyAccess();
-    private static SkinLibraryTarget OfflineTarget(string player) => new(AccountProvider.Offline, player, "", "");
+    private static SkinLibraryTarget OfflineTarget(string player) => new(AccountProvider.Offline, player, PCLCS.OfflinePlayerUuid.Get(player), "");
 
     private static void RequireTarget(SkinLibraryTarget target) {
         VerifyAccess();
         ArgumentNullException.ThrowIfNull(target);
-        if (target == OfflineTarget(target.Name) && ReadOfflinePlayers().Contains(target.Name, StringComparer.Ordinal)) return;
+        if (target.Provider == AccountProvider.Offline && target == OfflineTarget(target.Name) &&
+            ReadOfflinePlayers().Contains(target.Name, StringComparer.Ordinal)) return;
         if (ReadTarget() != target) throw new InvalidOperationException("游戏账号或角色已切换，请重新选择。");
     }
 

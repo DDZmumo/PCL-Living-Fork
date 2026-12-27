@@ -18,7 +18,7 @@ namespace PCL
                 Settings.Get<bool>("VersionAdvanceDisableModUpdate", Instance: instance),
             ReadHashCache = new Func<string, string>(Key => ModBase.ReadIni(ModBase.PathTemp + @"Cache\ModHash.ini", Key)),
             WriteHashCache = new Action<string, string>((Key, Value) => ModBase.WriteIni(ModBase.PathTemp + @"Cache\ModHash.ini", Key, Value)),
-            ReadBytes = new Func<string, byte[]>(Path => FileUtils.ReadAsBytes(Path)),
+            OpenFingerprintStream = path => FileUtils.ReadAsStream(path),
             Sha1 = new Func<string, string>(Path => CryptographyUtils.ComputeFileHash(Path, CryptographyUtils.HashMethod.Sha1))
         };
 

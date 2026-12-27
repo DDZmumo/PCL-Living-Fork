@@ -212,6 +212,7 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
         "UiHiddenOtherWorldExplorer" => "M1.5,3 L6,1.5 10,3 14.5,1.5 V13 L10,14.5 6,13 1.5,14.5 Z M6,1.5 V13 M10,3 V14.5",
         "UiHiddenOtherTest" => "M2,5 H14 V14 H2 Z M5,5 V2 H11 V5 M2,8.5 H14 M8,7 V10",
         "UiHiddenOtherLogs" => "M2,1.5 H14 V14.5 H2 Z M5,5 H11 M5,8 H11 M5,11 H8",
+        "UiHiddenOtherLinks" => "M6,5 L8.5,2.5 A3.5,3.5 0 0 1 13.5,7.5 L11,10 M10,11 L7.5,13.5 A3.5,3.5 0 0 1 2.5,8.5 L5,6 M5.5,10.5 L10.5,5.5",
         "UiLauncherEmail" => "M1.5,3 H14.5 V13 H1.5 Z M1.5,3 L8,8.5 14.5,3",
         "UiHiddenFunctionSelect" => "M2,2 H6.5 V6.5 H2 Z M9.5,2 H14 V6.5 H9.5 Z M2,9.5 H6.5 V14 H2 Z M9.5,9.5 H14 V14 H9.5 Z",
         "UiHiddenFunctionInstanceModify" => "M9,6 A4,4 0 0 1 13,1.5 L10.5,4 12,5.5 14.5,3 A4,4 0 0 1 10,8 L4,14 A1.5,1.5 0 0 1 2,12 Z",
@@ -240,6 +241,7 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
                 editor = new GlassSidebarColorEditor(_resources, value => Write(GlassVisualizerPalette.SettingKey, value),
                     use: GlassSidebarColorEditor.Use.Visualizer) { Margin = new Thickness(0, 14, 0, 12) };
                 rows.Children.Add(editor);
+                GlassPageLayout.PrepareSettingsEditor(this, editor);
             }
             editor.Refresh(Settings.Get<string>(GlassVisualizerPalette.SettingKey), readColors());
         });
@@ -271,6 +273,7 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
                     Margin = new Thickness(0, 14, 0, 12)
                 };
                 rows.Children.Insert(0, editor);
+                GlassPageLayout.PrepareSettingsEditor(this, editor);
             }
             string value = Settings.Get<string>(GlassSidebarPalette.SettingKey);
             editor.Refresh(value, readColors());

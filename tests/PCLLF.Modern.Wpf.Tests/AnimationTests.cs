@@ -48,7 +48,7 @@ internal static class AnimationTests {
         Assembly assembly = typeof(AnimationNativeRuntime).Assembly;
         Require(assembly.GetName().Name == "PCLLF.Presentation" && assembly.GetCustomAttribute<TargetFrameworkAttribute>()?.FrameworkName == ".NETCoreApp,Version=v10.0",
             "Native animation or controls did not come from the actual modern LF presentation assembly.");
-        NumericAndCancel(); DelaysAndReplacement(); ColorsAndResources(); CallbackFailure();
+        NumericAndCancel(); DelaysAndReplacement(); ConcurrentGroups(); ColorsAndResources(); CallbackFailure();
     }
 
     internal static void RunThreadDriverProcess(string repositoryRoot) =>
@@ -105,6 +105,9 @@ internal static class AnimationTests {
             (error, message) => faults.Enqueue(message + ": " + error),
             (error, message) => faults.Enqueue(message + ": " + error));
         Thread observedWorker = null;
+        int uiTicks = 0;
+        Action<Action> dispatch = host.UiWait;
+        host.UiWait = work => { Interlocked.Increment(ref uiTicks); dispatch(work); };
         Action<Action, string, ThreadPriority> nativeStart = host.StartThread;
         host.StartThread = (work, name, priority) => nativeStart(() => {
             Volatile.Write(ref observedWorker, Thread.CurrentThread);
@@ -139,6 +142,24 @@ internal static class AnimationTests {
                 worker.ManagedThreadId != uiThread && runtime.Running, "The native animation worker did not run on a normal-priority foreground thread.");
             Near(1, target.Opacity, "The actual ThreadDriver did not reach its terminal WPF value");
             Require(middle && frames >= 2 && callbacks == 1 && faults.IsEmpty, "The real driver skipped middle frames, repeated its callback or logged a fault: " + string.Join("\n", faults));
+            int before = Volatile.Read(ref uiTicks);
+            bool complete = false;
+            runtime.Engine.AniStart(runtime.Factories.AaCode(() => complete = true, 700), "deferred-only");
+            PumpUntil(() => complete);
+            int deferred = Volatile.Read(ref uiTicks) - before;
+            Require(deferred > 0 && deferred < 32 && faults.IsEmpty,
+                "A delayed callback used the visual frame cadence or failed.");
+            Console.WriteLine($"PASS 700 ms deferred callback used {deferred} UI dispatches.");
+            // New visual work must interrupt an existing delayed-only queue.
+            target.Opacity = 0;
+            middle = false;
+            runtime.Engine.AniStart(runtime.Factories.AaCode(() => callbacks++, 3000), "later");
+            PumpUntil(() => runtime.Groups["later"].Data[0].TimeFinished > -2900);
+            runtime.Engine.AniStart(runtime.Factories.AaOpacity(target, 1.25, 240), "interrupt");
+            PumpUntil(() => !runtime.Engine.AniIsRun("interrupt"));
+            runtime.Engine.AniStop("later");
+            Require(middle && target.Opacity == 1 && callbacks == 1 && faults.IsEmpty,
+                "A visual queued during a delayed wait lost its intermediate frames or triggered the pending callback.");
             Console.WriteLine(DriverPass);
         } finally { opacity.RemoveValueChanged(target, changed); }
     }
@@ -184,6 +205,26 @@ internal static class AnimationTests {
         session.Frame(20); Near(1, target.Opacity, "The callback-created group did not finish");
         Require(!runtime.Engine.AniIsRun("rebuild") && rebuilds == 1, "A replacement callback ran twice or left its group behind.");
         session.Healthy(); Console.WriteLine("PASS native animation 2/5: delay and After boundaries plus live same-name callback rebuilding.");
+    }
+
+    private static void ConcurrentGroups() {
+        Session session = new();
+        var runtime = session.Runtime;
+        var order = new List<int>();
+        for (int i = 0; i < 128; i++) {
+            int id = i;
+            runtime.Engine.AniStart(runtime.Factories.AaCode(() => order.Add(id), 640), id.ToString());
+        }
+        session.Frames(8);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        session.Frames(32);
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        Require(bytes < 16384 && order.Count == 0, "Delayed frames allocated per group or ran early.");
+        session.Frame(1);
+        Require(runtime.Groups.Count == 0 && order.SequenceEqual(Enumerable.Range(0, 128)),
+            "Finishing concurrent groups skipped or reordered a callback.");
+        session.Healthy();
+        Console.WriteLine($"PASS 128 concurrent groups, 32 delayed ticks allocated {bytes} bytes.");
     }
 
     private static void ColorsAndResources() {

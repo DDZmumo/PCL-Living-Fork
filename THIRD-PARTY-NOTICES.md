@@ -12,6 +12,7 @@ PCL、第三方代码、字体图标与其他资产保留各自许可；整个�
 
 | 组件 | 版本／范围 | 适用许可 |
 | --- | --- | --- |
+| [友情链接图标](modern/Main/Images/Links/SOURCES.md) | 用于标识外部项目的官网或仓库原始图标 | NOASSERTION；[SOURCES.md](modern/Main/Images/Links/SOURCES.md) |
 | [authlib-injector](https://github.com/yushijinhun/authlib-injector/tree/5437f5b465ee3f5be0a1e5e1ae3c50978114f6fb) | 1.2.8 (build 56) | AGPL-3.0-or-later WITH AUTHLIB-INJECTOR exception；[authlib-injector-AGPL-3.0-exception.txt](licenses/texts/authlib-injector-AGPL-3.0-exception.txt) |
 | [PCL](https://github.com/Meloong-Git/PCL/tree/5ef81e490ae46b1100d61e33d0183094c7a80ca8) | inherited source/assets; PCL 2.99 daily-luck reconstruction (see modern/Main/SOURCE_PROVENANCE.md) | LicenseRef-PCL；[LICENCE](LICENCE) |
 | [PCL-CE](https://github.com/PCL-Community/PCL-CE/tree/1a7653127d578efdb2a9388999a3fdc67d9e49d5) | reference/selectively adapted source; license depends on path | Apache-2.0 AND LicenseRef-PCL-CE-Application；[PCL-CE-Apache-2.0.txt](licenses/texts/PCL-CE-Apache-2.0.txt)、[PCL-CE-Application-LICENCE.txt](licenses/texts/PCL-CE-Application-LICENCE.txt) |

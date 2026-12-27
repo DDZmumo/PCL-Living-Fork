@@ -8,12 +8,12 @@ internal static class AboutContent
     internal sealed record Credit(string Name, string Info, string? Image, Link? Action);
     internal sealed record License(string Name, string Copyright, Link[] Actions);
 
-    internal static readonly Credit[] Authors = [
-        new("龙腾猫跃", "PCL 原作者", "/LivingPCL;component/Images/Heads/LTCat.jpg", new("支持原作者", "https://meloong.com/afd/a/LTCat")),
-        new("HerobrineXia", "PCL 协力开发者", "/LivingPCL;component/Images/Heads/HerobrineXia.png", null),
-        new("DDZmumo", "PCL Living Fork 维护者 · 功能与体验改进", "/LivingPCL;component/Images/Heads/DDZmumo.png", new("GitHub 主页", "https://github.com/DDZmumo")),
-        new("PCL Living Fork", "当前版本：%VERSION%", "/LivingPCL;component/Images/Branding/LivingPCL-256.png", new("检查更新", null)),
-    ];
+    internal static readonly Credit Author = new("龙腾猫跃", "PCL 原作者", "/LivingPCL;component/Images/Heads/LTCat.jpg",
+        new("支持原作者", "https://meloong.com/afd/a/LTCat"));
+    internal static readonly Credit Contributor = new("HerobrineXia", "PCL 协力开发者", "/LivingPCL;component/Images/Heads/HerobrineXia.png", null);
+    internal static readonly Credit Maintainer = new("DDZmumo", "PCLLF 维护者", "/LivingPCL;component/Images/Heads/DDZmumo.png",
+        new("GitHub 主页", "https://github.com/DDZmumo"));
+    internal static readonly Link Repository = new("项目仓库", "https://github.com/DDZmumo/PCL-Living-Fork");
 
     internal static readonly Credit[] Credits = [
         new("bangbang93", "提供 BMCLAPI 镜像源和 Forge 安装工具，详见 https://bmclapi.bangbang93.com", "/LivingPCL;component/Images/Heads/bangbang93.png", new("赞助镜像源", "https://meloong.com/afd/a/bangbang93")),
@@ -34,7 +34,6 @@ internal static class AboutContent
         "CurseForge 第三方 API 申请已获批。\n本版已接入正式 API Key。",
     ];
     internal static readonly Link[] ProjectLinks = [
-        new("项目仓库", "https://github.com/DDZmumo/PCL-Living-Fork"),
         new("PCL 原作仓库", "https://github.com/Meloong-Git/PCL"),
     ];
 

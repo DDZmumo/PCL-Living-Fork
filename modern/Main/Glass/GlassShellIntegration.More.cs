@@ -11,6 +11,7 @@ namespace PCL;
 internal sealed partial class GlassShellIntegration
 {
     private GlassAboutPage? _about;
+    private GlassLinksPage? _links;
     private GlassHelpPage? _help;
     private GlassHelpDetailPage? _helpDetail;
     private FormMain.PageStackData? _helpDetailRoute;
@@ -27,6 +28,12 @@ internal sealed partial class GlassShellIntegration
             _helpDetail = new GlassHelpDetailPage((ModMain.HelpEntry)((object[])_helpDetailRoute.Additional)[0]);
             _helpDetail.Open();
             View.SetPageContent(_helpDetail);
+        }
+        else if (sub == Sub.OtherLinks)
+        {
+            _links ??= new GlassLinksPage();
+            _links.Open();
+            View.SetPageContent(_links);
         }
         else if (sub == Sub.OtherAbout)
         {
@@ -91,6 +98,7 @@ internal sealed partial class GlassShellIntegration
         section = "帮助与信息";
         Add("帮助", Sub.OtherHelp, GlassSidebarIcons.Help, true);
         Add("日志", Sub.OtherLogs, GlassSidebarIcons.Logs, true);
+        Add("友情链接", Sub.OtherLinks, GlassSidebarIcons.Links);
         Add("关于与鸣谢", Sub.OtherAbout, GlassSidebarIcons.About);
         return items;
 

@@ -313,6 +313,7 @@
                         <local:MyCheckBox x:Name="CheckHiddenOtherTest" local:SettingService.Key="UiHiddenOtherTest" Text="{lang:Tr '工具百宝箱'}" MinWidth="106" Height="28" Margin="0,0,12,0" />
                         <local:MyCheckBox x:Name="CheckHiddenOtherHelp" local:SettingService.Key="UiHiddenOtherHelp" Text="{lang:Tr '帮助'}" MinWidth="106" Height="28" Margin="0,0,12,0" />
                         <local:MyCheckBox local:SettingService.Key="UiHiddenOtherLogs" Text="{lang:Tr '日志'}" MinWidth="106" Height="28" Margin="0,0,12,0" />
+                        <local:MyCheckBox local:SettingService.Key="UiHiddenOtherLinks" Text="{lang:Tr '友情链接'}" MinWidth="106" Height="28" Margin="0,0,12,0" />
                         <local:MyCheckBox x:Name="CheckHiddenOtherAbout" local:SettingService.Key="UiHiddenOtherAbout" Text="{lang:Tr '关于与鸣谢'}" MinWidth="106" Height="28" Margin="0,0,12,0" />
                     </WrapPanel>
                     <TextBlock Margin="0,12,0,4" FontWeight="SemiBold" Text="{lang:Tr '特定功能'}" />

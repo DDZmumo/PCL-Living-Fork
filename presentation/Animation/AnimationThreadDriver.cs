@@ -37,6 +37,23 @@ public sealed partial class AnimationEngine<TData, TGroup>
                 host.Info("动画线程开始");
                 var signals = new WaitHandle[] { run.Token.WaitHandle, animationQueued };
                 bool hasGroups = true;
+                long deltaTime = 0;
+                int delayMs = 0;
+                Action advanceFrame = () => {
+                    if (run.IsCancellationRequested) return;
+                    if (groups().Count == 0) { hasGroups = false; delayMs = 0; return; }
+                    frameCount = 0;
+                    double speed = AniSpeed;
+                    double delay = Advance(deltaTime * speed, delayMs > 0 ? speed : 0);
+                    hasGroups = groups().Count != 0;
+                    // Wait only when every live frame is delayed. Keep headroom
+                    // for timer granularity and changes to the animation speed.
+                    delayMs = hasGroups && delay / speed > 2 * MinimumFrameInterval
+                        ? (int)Math.Min(80, delay / speed - MinimumFrameInterval) : 0;
+                    if (host.RandomInteger(0, 64 * (host.DebugMode() ? 5 : 30)) == 0 &&
+                        ((host.ReadFps() < 62 && host.ReadFps() > 0) || frameCount > 4 || host.DownloadRemaining() != 0))
+                        host.ReportDiagnostics(host.ReadFps(), frameCount);
+                };
                 while (!run.IsCancellationRequested) {
                     if (!hasGroups) {
                         if (WaitHandle.WaitAny(signals) != 1 || run.IsCancellationRequested) return;
@@ -46,10 +63,18 @@ public sealed partial class AnimationEngine<TData, TGroup>
                         hasGroups = true;
                     }
                     long now = host.Clock();
-                    long deltaTime = AnimationMath.Clamp(checked(now - host.ReadLastTick()), 0L, 100000L);
+                    deltaTime = AnimationMath.Clamp(checked(now - host.ReadLastTick()), 0L, 100000L);
                     // Some legacy groups also deliver completion callbacks. Keep their
                     // elapsed-time semantics without a 125 Hz background dispatcher loop.
                     int interval = host.IsBackgroundSleeping?.Invoke() == true ? 125 : MinimumFrameInterval;
+                    if (delayMs > deltaTime && interval == MinimumFrameInterval) {
+                        int signal = WaitHandle.WaitAny(signals, delayMs - (int)deltaTime);
+                        if (run.IsCancellationRequested) return;
+                        // Re-read the clock after both a timeout and a new group.
+                        // A producer may also have explicitly reset LastTick.
+                        if (signal != WaitHandle.WaitTimeout) delayMs = MinimumFrameInterval;
+                        continue;
+                    }
                     if (deltaTime < interval) {
                         host.Sleep(interval - (int)deltaTime);
                         continue;
@@ -63,16 +88,7 @@ public sealed partial class AnimationEngine<TData, TGroup>
                         }
                         fpsCounter = checked(fpsCounter + 2);
                     }
-                    host.UiWait(() => {
-                        if (run.IsCancellationRequested) return;
-                        if (groups().Count == 0) { hasGroups = false; return; }
-                        frameCount = 0;
-                        AniTimer(deltaTime * AniSpeed);
-                        hasGroups = groups().Count != 0;
-                        if (host.RandomInteger(0, 64 * (host.DebugMode() ? 5 : 30)) == 0 &&
-                            ((host.ReadFps() < 62 && host.ReadFps() > 0) || frameCount > 4 || host.DownloadRemaining() != 0))
-                            host.ReportDiagnostics(host.ReadFps(), frameCount);
-                    });
+                    host.UiWait(advanceFrame);
                 }
             } catch (Exception error) { host.Fatal(error, "动画帧执行失败"); }
         }, "Animation", ThreadPriority.Normal);

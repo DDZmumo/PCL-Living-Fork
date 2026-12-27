@@ -51,7 +51,11 @@ internal static class GlassWindowIntegrationChecks {
         Native.Check(small.RailAllowance == 0 && small.MinSize.Width <= 911 && small.MinSize.Height <= 486 &&
             wide.RailAllowance > 0 && wide.MinSize.Height == 620 && wide.MinSize.Width == 980 + wide.RailAllowance,
             "Compact monitor bounds cannot contain the window or the normal monitor lost its rail allowance.");
-        bool interactive = Environment.GetEnvironmentVariable("PCLLF_GLASS_INTERACTIVE") == "1";
+        string? linksPreview = Environment.GetEnvironmentVariable("PCLLF_LINKS_PREVIEW");
+        bool captureLinks = !string.IsNullOrWhiteSpace(linksPreview);
+        string? morePreview = captureLinks ? linksPreview : Environment.GetEnvironmentVariable("PCLLF_ABOUT_PREVIEW");
+        bool captureMore = !string.IsNullOrWhiteSpace(morePreview);
+        bool interactive = !captureMore && Environment.GetEnvironmentVariable("PCLLF_GLASS_INTERACTIVE") == "1";
         object? previousMain = Native.State(typeof(ModMain), "FrmMain").GetValue(null);
         FormMain? window = null;
         MainHost? windowPorts = null;
@@ -71,7 +75,11 @@ internal static class GlassWindowIntegrationChecks {
         bool previewDependencies = true, previewAutoFill = true;
         bool previewMotion = interactive;
         bool previewDarkText = true;
+        string activeLanguage = PCLCS.LauncherText.Active, selectedLanguage = PCLCS.LauncherText.Selected;
         try {
+            if (captureMore)
+                PCLCS.LauncherText.Initialize(Environment.GetEnvironmentVariable(captureLinks
+                    ? "PCLLF_LINKS_PREVIEW_LANGUAGE" : "PCLLF_ABOUT_PREVIEW_LANGUAGE"));
             Action<MainHost> configure = host => {
                 windowPorts = host;
                 void Unexpected(string port) { unexpectedPorts.Add(port); throw new InvalidOperationException("Glass fixture attempted a forbidden startup/platform port: " + port); }
@@ -134,7 +142,8 @@ internal static class GlassWindowIntegrationChecks {
             window.Closing -= (CancelEventHandler)Delegate.CreateDelegate(typeof(CancelEventHandler), window, Native.Method(typeof(FormMain), "FormMain_Closing"));
             var state = new Func<GlassLauncherViewState>(() => new GlassLauncherViewState {
                 IsHome = previewPage == 0, SelectedNavigationId = previewPage,
-                PageTitle = previewPage == 0 ? "" : Environment.GetEnvironmentVariable("PCLLF_LAUNCHER_IDLE") == "1"
+                PageTitle = previewPage == 0 ? "" : captureMore ? PCLCS.LauncherText.Get("更多") :
+                    Environment.GetEnvironmentVariable("PCLLF_LAUNCHER_IDLE") == "1"
                     ? "实验功能" : "界面预览 · 原生页面容器",
                 AccountName = "界面预览", HasInstance = true, InstanceName = "Minecraft 1.21.4",
                 InstanceDescription = "预览数据 · 未连接游戏", CanLaunch = false, LaunchText = "预览模式",
@@ -176,6 +185,13 @@ internal static class GlassWindowIntegrationChecks {
             window.UpdateLayout(); VisualAssetChecks.Observe(550); Refresh(window); VisualAssetChecks.Drain();
             if (switchTarget == "classic") {
                 cost!.ClassicShell();
+                environment.AssertNoForbiddenIo();
+                return;
+            }
+            if (captureMore) {
+                previewPage = (int)FormMain.PageType.Other;
+                CaptureMore(window, view, morePreview!, light => previewDarkText = light, captureLinks);
+                Native.Check(unexpectedPorts.Count == 0, "More preview touched a guarded launcher service.");
                 environment.AssertNoForbiddenIo();
                 return;
             }
@@ -474,6 +490,10 @@ internal static class GlassWindowIntegrationChecks {
             Native.Check(unexpectedPorts.Count == 0, "Actual FormMain entered guarded original startup/termination: " + string.Join(",", unexpectedPorts));
             environment.AssertNoForbiddenIo();
         } finally {
+            if (captureMore) {
+                PCLCS.LauncherText.Initialize(activeLanguage);
+                PCLCS.LauncherText.Select(selectedLanguage);
+            }
             if (previewResizer is not null) {
                 foreach (string flag in new[] { "resizeRight", "resizeLeft", "resizeUp", "resizeDown" })
                     Native.Field(typeof(WindowResizer), flag).SetValue(previewResizer, false);
@@ -487,6 +507,77 @@ internal static class GlassWindowIntegrationChecks {
             environment.AssertNoForbiddenIo();
         }
         Console.WriteLine("PASS workspace FormMain: single native workspace; original commands and resize handlers, launcher wallpaper/opaque background, zero desktop composition windows, minimize/restore and cleanup; startup/account/game/profile access guarded.");
+    }
+
+    // Local visual review only: capture actual More routes in the guarded, offscreen shell.
+    private static void CaptureMore(FormMain window, GlassLauncherView view, string directory, Action<bool> setLight, bool links)
+    {
+        Directory.CreateDirectory(directory);
+        int oldMode = Settings.Get<int>("UiLauncherColorMode");
+        window.MinWidth = 810;
+        view.SetLeftExpansionAllowance(0);
+        string key = links ? "links" : "about";
+        window.PageChange(FormMain.PageType.Other, links ? FormMain.PageSubType.OtherLinks : FormMain.PageSubType.OtherAbout);
+        Refresh(window);
+        VisualAssetChecks.Pump(() => !view.IsTransitioning && (links
+            ? view.PageContentHost.Content is GlassLinksPage { IsLoaded: true }
+            : view.PageContentHost.Content is GlassAboutPage { IsLoaded: true }), $"{key} page mounted in the native workspace");
+        if (links) Native.Check(Descendants<Button>(Part<StackPanel>(view, "SidebarPanel")).Any(b =>
+            AutomationProperties.GetName(b) == PCLCS.LauncherText.Get("友情链接")), "Missing dedicated Links navigation item.");
+        try {
+            foreach (bool light in new[] { false, true }) {
+                setLight(light);
+                Native.Cache("UiLauncherColorMode", light ? 0 : 1);
+                Native.Static("PCL.ModSecret", "ThemeRefresh", 0);
+                VisualAssetChecks.Pump(() => PCLLF.Presentation.Foundation.LegacyThemePalette.IsDarkTheme == !light,
+                    $"{key} preview palette");
+                foreach (var (width, height) in new[] { (810, 620), (1000, 620), (1360, 840) }) {
+                    window.Width = width;
+                    window.Height = height;
+                    Refresh(window);
+                    window.UpdateLayout();
+                    VisualAssetChecks.Observe(560);
+                    VisualAssetChecks.Drain();
+                    var page = (FrameworkElement)view.PageContentHost.Content;
+                    var scroll = page is GlassLinksPage linksPage ? linksPage.Scroll : ((GlassAboutPage)page).Scroll;
+                    var image = new RenderTargetBitmap((int)Math.Ceiling(view.ActualWidth), (int)Math.Ceiling(view.ActualHeight),
+                        96, 96, PixelFormats.Pbgra32);
+                    image.Render(view);
+                    string name = $"{key}-{PCLCS.LauncherText.Active}-{(light ? "light" : "dark")}-{width}.png";
+                    VisualAssetChecks.Save(image, Path.Combine(directory, name));
+                    Console.WriteLine($"{name} {image.PixelWidth}x{image.PixelHeight}, page={page.RenderSize}, scroll={scroll.ScrollableHeight:F1}");
+                    if (links) LinksPageChecks.CheckCards(page);
+                }
+            }
+            if (links) {
+                LinksPageChecks.CheckClicks();
+                return;
+            }
+            var about = (GlassAboutPage)view.PageContentHost.Content;
+            var rows = Descendants<Expander>(about).ToArray();
+            Native.Check(rows.Length == 4, "About details were not grouped.");
+            foreach (var row in rows)
+            {
+                row.IsExpanded = true;
+                VisualAssetChecks.Pump(() => row.Content is FrameworkElement { IsLoaded: true }, "load About detail");
+                VisualAssetChecks.Drain();
+                if (AutomationProperties.GetName(row) == PCLCS.LauncherText.Get("许可与版权声明"))
+                {
+                    Native.Check(Descendants<Button>(row).Any(b => Equals(b.Content, PCLCS.LauncherText.Get("保存对应源码"))),
+                        "The source export action was not localized.");
+                    var offline = Descendants<Expander>(row).Single(e =>
+                        AutomationProperties.GetName(e) == PCLCS.LauncherText.Get("离线许可与来源"));
+                    offline.IsExpanded = true;
+                    VisualAssetChecks.Pump(() => Descendants<TextBox>(offline).Any(text => text.IsReadOnly && text.Text.Contains("MPL")),
+                        "read the bundled third-party notices");
+                }
+                row.IsExpanded = false;
+            }
+            Console.WriteLine("PASS About disclosures, source export entry and offline notices.");
+        } finally {
+            Native.Cache("UiLauncherColorMode", oldMode);
+            Native.Static("PCL.ModSecret", "ThemeRefresh", 0);
+        }
     }
 
     private static void CheckTerracottaStages(FormMain window, GlassLauncherView view, FrameworkElement lobby,
@@ -1190,6 +1281,8 @@ internal static class GlassWindowIntegrationChecks {
             CheckExperimentForeground(experiments);
             Console.WriteLine("PASS dedicated modern experiments page and setting bindings.");
             var downloads = OpenSection("下载与资源", FormMain.PageSubType.SetupDownload, "GroupDownload");
+            Native.Check(downloads.FindName("TextBackupStoragePath") is TextBox { Text.Length: 0 },
+                "Opening download preferences unnecessarily inspected backup storage.");
             Native.Check(downloads.FindName("GroupCommunity") is FrameworkElement { IsVisible: true } &&
                 downloads.FindName("CardBackupSettings") is FrameworkElement { Visibility: Visibility.Collapsed },
                 "Download settings displayed groups from another category.");
@@ -1480,10 +1573,27 @@ internal static class GlassWindowIntegrationChecks {
     {
         try
         {
+            Show(FormMain.PageType.Other, FormMain.PageSubType.OtherLinks, "GlassLinksPage");
+            LinksPageChecks.CheckCards((GlassLinksPage)view.PageContentHost.Content);
             Show(FormMain.PageType.Other, FormMain.PageSubType.OtherAbout, "GlassAboutPage");
             var about = (FrameworkElement)view.PageContentHost.Content;
             Native.Check(Descendants<TextBlock>(about).Any(text => text.Text == "龙腾猫跃"),
                 "The native About page lost the original credits.");
+            var names = Descendants<TextBlock>(about).Select(text => text.Text).ToList();
+            Native.Check(names.IndexOf("龙腾猫跃") < names.IndexOf("PCL Living Fork") &&
+                names.Contains("HerobrineXia") && names.Contains("DDZmumo") && !names.Contains("dev_edition"),
+                "About identity, original author ordering or developer credits changed.");
+            var links = Descendants<Button>(about).Select(AutomationProperties.GetName).ToList();
+            Native.Check(new[] { "支持原作者", "检查更新", "项目仓库", "GitHub 主页" }.All(links.Contains),
+                "About action labels are missing.");
+            var sections = Descendants<Expander>(about).ToArray();
+            Native.Check(sections.Length == 4 && sections.All(section => !section.IsExpanded && section.Content is null),
+                "About details must load only on request.");
+            var credits = sections.Single(section => section.Header is TextBlock { Text: "原项目鸣谢" });
+            credits.IsExpanded = true;
+            VisualAssetChecks.Pump(() => Descendants<TextBlock>(about).Any(block => block.Text == "bangbang93"),
+                "About credits must appear on expansion");
+            credits.IsExpanded = false;
             var licenses = Descendants<Expander>(about).Single(expander => expander.Header is TextBlock { Text: "许可与版权声明" });
             licenses.IsExpanded = true;
             VisualAssetChecks.Pump(() => Descendants<Button>(about).Any(button => Equals(button.Content, "保存对应源码")),
@@ -1801,7 +1911,8 @@ internal static class GlassWindowIntegrationChecks {
             CheckVisualProfiles(window, view, page);
             var visibility = Descendants<StackPanel>(page).Single(panel => AutomationProperties.GetName(panel) == "功能隐藏");
             var checks = Descendants<CheckBox>(visibility).ToDictionary(box => (string)box.Tag);
-            Native.Check(checks.Count == 27 && checks["UiHiddenPageLink"].IsEnabled &&
+            Native.Check(checks.Count == 28 && checks["UiHiddenOtherLinks"].IsEnabled &&
+                Equals(checks["UiHiddenOtherLinks"].Content, "友情链接") && checks["UiHiddenPageLink"].IsEnabled &&
                 Equals(checks["UiHiddenPageLink"].Content, "联机"), "Modern visibility preferences missing or unavailable.");
             var link = checks["UiHiddenPageLink"];
             var previousLink = Settings.Get<bool>("UiHiddenPageLink");
@@ -2454,9 +2565,13 @@ internal static class GlassWindowIntegrationChecks {
                 $"Steady sidebar refresh allocated {steadyBytes} bytes vs {buildBytes} for the row builder alone.");
             Console.WriteLine($"300 static settings sidebar refreshes: {steadyBytes} B; 300 uncached row builds alone: {buildBytes} B.");
 
+            var javaButton = Descendants<Button>(sidebar).Single(b => AutomationProperties.GetName(b) == "Java");
             selection.SetValue(window, FormMain.PageSubType.SetupJava);
             refresh();
             Native.Check((int)Native.Get(view, "_sidebarSelectedIndex")! != selected, "Subpage selection was cached across settings pages.");
+            Native.Check(Descendants<Button>(sidebar).Contains(javaButton) &&
+                sidebar.Children.OfType<Grid>().Single(row => Equals(row.Tag, "SidebarSelectedRow")).Children.Contains(javaButton),
+                "Selection must move without recreating unchanged sidebar controls.");
             Native.Cache(ModModpackMode.SettingKey, true);
             refresh();
             Native.Check(!HasRow("个性化") && HasRow("启动器"), "Pack mode did not rebuild settings commands.");
@@ -2480,6 +2595,19 @@ internal static class GlassWindowIntegrationChecks {
             Native.Check(HasRow("Mod") && !HasRow("原版游戏") && ReferenceEquals(sidebar.Children[0], folders),
                 "Returning from another route failed to restore favorites.");
             Console.WriteLine("PASS favorite folder picker and actions mount only in the favorites sidebar and survive navigation.");
+            int invoked = 0;
+            GlassSidebarItem Item(int revision) => new() {
+                Label = "Test", IsSelected = revision == 2,
+                Invoked = () => invoked = revision,
+                Actions = [new GlassSidebarAction { ToolTip = "Refresh", Invoked = () => invoked += revision * 10 }]
+            };
+            view.SetSidebar([Item(1)]);
+            var buttons = Descendants<Button>(sidebar).ToArray();
+            view.SetSidebar([Item(2)]);
+            Native.Check(buttons.Length == 2 && Descendants<Button>(sidebar).SequenceEqual(buttons),
+                "Unchanged navigation buttons were rebuilt.");
+            foreach (var button in buttons) button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Native.Check(invoked == 22, "Sidebar reused a previous row or accessory callback.");
         } finally {
             Native.Cache(ModModpackMode.SettingKey, previousPack);
             Native.Cache(ModModpackMode.ExportMarkerKey, previousExport);
@@ -2661,9 +2789,11 @@ internal static class GlassWindowIntegrationChecks {
         var controller = (GlassWindowRegionClip)Native.Get(integration, "_windowRegion")!;
         var root = (FrameworkElement)Native.Get(integration, "_root")!;
         var resizeLayer = (FrameworkElement)Native.Get(integration, "_resizeLayer")!;
-        Native.Check(controller.LastRegionError == 0 && root.Clip is null && ReferenceEquals(root.OpacityMask, view.SurfaceOpacityMask) &&
-            Part<Border>(view, "MainSurface").OpacityMask is null && resizeLayer.OpacityMask is null,
-            "The presentation mask did not follow the painted surfaces or clipped the resize grips.");
+        Native.Check(controller.LastRegionError == 0 && root.Clip is StreamGeometry contour &&
+            ReferenceEquals(view.FindName("FrameContour"), contour) && root.OpacityMask is null &&
+            Part<Border>(view, "MainSurface") is { Clip: null, OpacityMask: null } &&
+            resizeLayer.Clip is null && resizeLayer.OpacityMask is null,
+            "The presentation clip did not follow the painted surfaces or clipped the resize grips.");
         nint hwnd = new WindowInteropHelper(window).Handle;
         nint shape = CreateRectRgn(0, 0, 0, 0);
         Native.Check(shape != 0, "Could not allocate the independent native region observation.");

@@ -1123,6 +1123,10 @@ internal static class GlassShellChecks
             probe.Measures = probe.Arranges = 0;
             int updates = 0;
             view.RegionsChanged += (_, _) => updates++;
+            var contour = Part<StreamGeometry>(view, "FrameContour");
+            int frameWrites = 0;
+            contour.Changed += (_, _) => frameWrites++;
+            int movingStart = 0;
             long allocated = GC.GetAllocatedBytesForCurrentThread();
             for (int direction = 0; direction < 2; direction++) {
                 Native.Set(view, "_railExpanded", direction == 0);
@@ -1140,6 +1144,35 @@ internal static class GlassShellChecks
                         }
                     }
                     Rect visible = view.GetSurfaceRegions()[0].Bounds;
+                    if (frame == 2) movingStart = frameWrites;
+                    if (frame > 2 && frame < 20)
+                        Native.Check(frameWrites == movingStart, "A moving rail rewrote the full window clip.");
+                    if (frame == 10)
+                    {
+                        var regions = view.GetSurfaceRegions();
+                        Rect account = regions[GlassLauncherView.AccountRegionIndex].Bounds;
+                        Native.Check(Part<Border>(view, "RailMotionBodyBase").IsVisible &&
+                            Part<Grid>(view, "ShellRoot").Background == null, "The rail base was not isolated.");
+                        var image = new RenderTargetBitmap((int)view.Width, (int)view.Height, 96, 96, PixelFormats.Pbgra32);
+                        image.Render(view);
+                        byte Alpha(double x, double y) {
+                            byte[] pixel = new byte[4];
+                            image.CopyPixels(new Int32Rect((int)x, (int)y, 1, 1), pixel, 4, 0);
+                            return pixel[3];
+                        }
+                        double mid = visible.Left + visible.Width / 2;
+                        Native.Check(Alpha(mid, visible.Top + 20) > 0 && Alpha(mid, account.Top + 20) > 0 &&
+                            Alpha(visible.Left + 1, visible.Top + 1) == 0 &&
+                            Alpha(mid, (visible.Bottom + account.Top) / 2) == 0 &&
+                            Alpha(visible.Right + 4, visible.Top + 20) == 0 &&
+                            Alpha(visible.Left - 4, visible.Top + 20) == 0,
+                            "Rail motion filled a transparent gap or lost a visible surface.");
+                    }
+                    if (frame == 20)
+                        Native.Check(!Part<Border>(view, "RailMotionBodyBase").IsVisible &&
+                            Part<Grid>(view, "ShellRoot").Background != null &&
+                            !contour.FillContains(new Point(visible.Right + 4, visible.Top + 20)),
+                            "The resting clip and backdrop were not restored.");
                     Native.Check(Math.Abs(visible.Width - (64 + 104 * progress)) <= 1 && Math.Abs(visible.Right - initial.Right) <= 1,
                         "Rail presentation did not keep its right edge and intermediate spring width.");
                     var blur = view.GetDesktopBackdropRegions()[0].Bounds;
@@ -2531,8 +2564,10 @@ internal static class GlassShellChecks
         Native.Check(ReferenceEquals(image.Source, wallpaper) && image.IsVisible && !image.IsHitTestVisible &&
             clip != null && clip.Children.Count == 4 && clip.Children.Cast<RectangleGeometry>().Select((shape, index) =>
                 Same(shape.Rect, regions[index].Bounds) && shape.RadiusX == regions[index].CornerRadius && shape.RadiusY == regions[index].CornerRadius).All(value => value) &&
-            image.Clip is null && Part<Border>(view, "MainSurface").Clip is null &&
-            ReferenceEquals(Part<Border>(view, "MainSurface").OpacityMask, view.SurfaceOpacityMask),
+            image.Clip is null && Part<Border>(view, "MainSurface").Clip is StreamGeometry contour &&
+            contour.FillRule == FillRule.Nonzero && Same(contour.Bounds, clip.Bounds) &&
+            Geometry.Combine(clip, contour, GeometryCombineMode.Xor, null, .02, ToleranceType.Absolute).GetArea() < 2 &&
+            Part<Border>(view, "MainSurface").OpacityMask is null,
             "The custom wallpaper clip must match all four rounded surfaces and preserve their transparent gaps.");
         var wallpaperPixels = new RenderTargetBitmap((int)Math.Ceiling(view.ActualWidth), (int)Math.Ceiling(view.ActualHeight), 96, 96, PixelFormats.Pbgra32);
         wallpaperPixels.Render(view);

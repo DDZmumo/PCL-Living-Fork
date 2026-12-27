@@ -262,7 +262,7 @@ public object McLoginMojangUuid(string Name, bool ThrowOnNotFound)
             Logger.Warn(ex, $"从官网获取正版 Uuid 失败（{Name}）");
             if (!ThrowOnNotFound && ex.GetType().Name == "FileNotFoundException")
             {
-                Uuid = Conversions.ToString(McLoginLegacyUuid(Name)); // 玩家档案不存在
+                Uuid = OfflinePlayerUuid.GetDefault(Name); // 玩家档案不存在，不能把同名离线角色的自定义 UUID 写入正版缓存
             }
             else
             {
@@ -277,11 +277,7 @@ public object McLoginMojangUuid(string Name, bool ThrowOnNotFound)
     }
 
 
-public object McLoginLegacyUuid(string Name)
-    {
-        string FullUuid = Name.Length.ToString("X").EnsureLength('0', 16) + Name.GetStableHashCode().ToString("X").EnsureLength('0', 16);
-        return FullUuid.Substring(0, 12) + "3" + FullUuid.Substring(13, 3) + "9" + FullUuid.Substring(17, 15);
-    }
+    public object McLoginLegacyUuid(string Name) => OfflinePlayerUuid.Get(Name);
 
     public (string OAuthAccessToken, string OAuthRefreshToken) MsLoginStep1New(LegacyLaunchTask<TMicrosoft, ILegacyLaunchLoginResult> data) {
         while (true) {

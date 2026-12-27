@@ -165,8 +165,16 @@ public partial class GlassLauncherView : UserControl, IDisposable
     /// <summary>True between a section change and the arrival of that section's page; the current page should stay as displayed.</summary>
     public bool IsAwaitingSection => _titlesPending;
     internal bool IsAwaitingPageContent => _awaitingPageContent;
+    private readonly GeometryGroup FrameClip = new() { FillRule = FillRule.Nonzero };
     public Geometry SurfaceClip => FrameClip;
-    public Brush SurfaceOpacityMask => FrameMask;
+    // External consumers can still request the brush. The live window uses the
+    // geometry directly, avoiding a window-sized opacity layer on every repaint.
+    private DrawingBrush _frameMask;
+    private Rect _maskBounds;
+    public Brush SurfaceOpacityMask => _frameMask ??= new DrawingBrush(new GeometryDrawing(Brushes.White, null, FrameClip)) {
+        ViewboxUnits = BrushMappingMode.Absolute, ViewportUnits = BrushMappingMode.Absolute,
+        Viewbox = _maskBounds, Viewport = _maskBounds, Stretch = Stretch.Fill
+    };
 
     public void SetLeftExpansionAllowance(double allowance)
     {
@@ -216,7 +224,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
         if (_surfaceMaskHost != null && !ReferenceEquals(_surfaceMaskHost, host))
         {
             if (_depthActive) _surfaceMaskHost.Opacity = 1;
-            _surfaceMaskHost.OpacityMask = null;
+            if (ReferenceEquals(_surfaceMaskHost.Clip, FrameContour)) _surfaceMaskHost.Clip = null;
             if (_materialFallbackBrush is not null)
             {
                 _surfaceMaskHost.ClearValue(GlassMaterial.FallbackBrushProperty);
@@ -225,7 +233,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
         }
         _surfaceMaskHost = host;
         if (_depthActive) host.Opacity = Math.Clamp(_depth[0] / .3, 0, 1);
-        host.OpacityMask = FrameMask;
+        host.Clip = FrameContour;
         if (ThemeTransition.PaletteTarget(_materialFallbackBrush) is Color color) SetMaterialFallback(color);
         UpdateWallpaperClip();
     }
@@ -878,6 +886,12 @@ public partial class GlassLauncherView : UserControl, IDisposable
 
         // An empty interim list (the original left page swapping) is not the new section arriving.
         if (newSection && list.Length > 0) ReleaseTitles();
+        if (!newSection && TryUpdateSidebarRows(list))
+        {
+            UpdateSidebarAvailability();
+            UpdateSidebarSelection(ShouldSnapMotion);
+            return;
+        }
         SidebarPanel.Children.Clear();
         bool first = true;
         foreach (GlassSidebarItem item in list)
@@ -889,6 +903,58 @@ public partial class GlassLauncherView : UserControl, IDisposable
         UpdateSidebarAvailability();
         ScheduleLayout();
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() => UpdateSidebarSelection(ShouldSnapMotion)));
+    }
+
+    // A change of selection need not detach every button, focus scope and hover animation.
+    // Keep the incoming actions even when two different contexts look identical.
+    private sealed class SidebarEntry : Grid
+    {
+        internal GlassSidebarItem Item;
+        internal TextBlock Label;
+
+        internal bool Matches(GlassSidebarItem next)
+        {
+            if (Item.Label != next.Label || Item.IconData != next.IconData || Item.Image != next.Image ||
+                Item.ToolTip != next.ToolTip || Item.IsEnabled != next.IsEnabled || Item.IsCommand != next.IsCommand ||
+                (Item.ContextRequested is null) != (next.ContextRequested is null) ||
+                Item.Actions.Count != next.Actions.Count) return false;
+            for (int i = 0; i < Item.Actions.Count; i++)
+                if (Item.Actions[i].IconData != next.Actions[i].IconData || Item.Actions[i].ToolTip != next.Actions[i].ToolTip)
+                    return false;
+            return true;
+        }
+
+        internal void Rebind(GlassSidebarItem next)
+        {
+            if (Item.IsSelected != next.IsSelected)
+            {
+                Tag = next.IsSelected ? SelectedRowTag : null;
+                if (!next.IsCommand)
+                {
+                    if (next.IsSelected) Label.SetResourceReference(TextBlock.ForegroundProperty, "GlassAccentBrush");
+                    else Label.ClearValue(TextBlock.ForegroundProperty);
+                }
+            }
+            Item = next;
+        }
+    }
+
+    private bool TryUpdateSidebarRows(GlassSidebarItem[] items)
+    {
+        if (_sidebarCustom != null || items.Length == 0 || SidebarPanel.Children.Count != items.Length) return false;
+        for (int i = 0; i < items.Length; i++)
+        {
+            var child = SidebarPanel.Children[i];
+            var item = items[i];
+            if (item.IsHeader)
+            {
+                if (item.HeaderContent != null || child is not TextBlock caption || caption.Text != item.Label) return false;
+            }
+            else if (child is not SidebarEntry row || !row.Matches(item)) return false;
+        }
+        for (int i = 0; i < items.Length; i++)
+            if (SidebarPanel.Children[i] is SidebarEntry row) row.Rebind(items[i]);
+        return true;
     }
 
     // iOS-style spring for the sidebar flip: response 0.42 s, damping 0.8 (a short, soft settle with a hint of overshoot).
@@ -1027,23 +1093,25 @@ public partial class GlassLauncherView : UserControl, IDisposable
         else if (item.IsSelected) label.SetResourceReference(TextBlock.ForegroundProperty, "GlassAccentBrush");
         contents.Children.Add(label);
         button.Content = contents;
-        button.Click += (_, _) => item.Invoked?.Invoke();
-        if (item.ContextRequested is { } context)
-            button.MouseRightButtonUp += (_, args) => { args.Handled = true; context(button); };
-
-        var row = new Grid { Margin = new Thickness(0, 0, 0, 2), Tag = item.IsSelected ? SelectedRowTag : null };
+        var row = new SidebarEntry { Item = item, Label = label, Margin = new Thickness(0, 0, 0, 2), Tag = item.IsSelected ? SelectedRowTag : null };
+        button.Click += (_, _) => row.Item.Invoked?.Invoke();
+        if (item.ContextRequested != null)
+            button.MouseRightButtonUp += (_, args) => { args.Handled = true; row.Item.ContextRequested?.Invoke(button); };
         row.Children.Add(button);
         if (item.Actions.Count > 0)
         {
             // Accessories (refresh, configure) appear while the row is hovered or keyboard-focused, like the original list.
             var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 4, 0), Opacity = 0 };
-            foreach (GlassSidebarAction action in item.Actions)
+            for (int i = 0; i < item.Actions.Count; i++)
             {
+                int index = i;
+                var action = item.Actions[index];
                 var accessory = new Button { Style = (Style)Resources["GlassCircleButton"], Width = 28, Height = 28, MinHeight = 28, Padding = new Thickness(6), ToolTip = action.ToolTip, Content = SidebarGlyph(action.IconData, 14) };
                 AutomationProperties.SetName(accessory, $"{item.Label}：{action.ToolTip}");
                 accessory.Click += (_, _) => {
-                    if (action.TargetInvoked is { } invoke) invoke(accessory);
-                    else action.Invoked?.Invoke();
+                    var current = row.Item.Actions[index];
+                    if (current.TargetInvoked is { } invoke) invoke(accessory);
+                    else current.Invoked?.Invoke();
                 };
                 actions.Children.Add(accessory);
             }
@@ -2738,6 +2806,8 @@ public partial class GlassLauncherView : UserControl, IDisposable
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
+        if (_localRailBackground) _maskBounds = Rect.Empty;
+        SetLocalRailBackground(false);
         StopComposedExit();
         ReleasePageLayers();
         _composition?.Dispose();
@@ -3092,25 +3162,77 @@ public partial class GlassLauncherView : UserControl, IDisposable
         return new Rect(dockInBody.Left + 1, dockInBody.Top + 1, Math.Max(0, dockInBody.Width + 2), Math.Max(0, dockInBody.Height + 1));
     }
 
+    private bool _localRailBackground;
+
+    private void SetLocalRailBackground(bool enabled)
+    {
+        if (enabled == _localRailBackground) return;
+        _localRailBackground = enabled;
+        if (enabled)
+        {
+            ShellRoot.Background = null;
+            RailMotionBodyBase.Visibility = Visibility.Visible;
+            RailPresentation.SetResourceReference(Panel.BackgroundProperty, "GlassWindowBrush");
+            AccountRevealHost.SetResourceReference(Panel.BackgroundProperty, "GlassWindowBrush");
+        }
+        else
+        {
+            RailPresentation.ClearValue(Panel.BackgroundProperty);
+            AccountRevealHost.ClearValue(Panel.BackgroundProperty);
+            RailMotionBodyBase.Visibility = Visibility.Hidden;
+            if (!_splashRequested && !_splashActive)
+                ShellRoot.SetResourceReference(Panel.BackgroundProperty, "GlassWindowBrush");
+        }
+    }
+
     private void UpdateSurfaceMask(IReadOnlyList<GlassWindowRegion> regions)
     {
         var fallback = GlassBackdropSampling.TryMap(this, _surfaceMaskHost, out var matrix)
             ? null : TransformToVisual(_surfaceMaskHost);
         Rect Project(Rect bounds) => fallback == null ? Rect.Transform(bounds, matrix) : fallback.TransformBounds(bounds);
         var shapes = FrameClip.Children;
+        // Updating a complex ancestor clip repaints the entire workspace. The
+        // two reveal hosts already clip both their children and their backgrounds.
+        // Keep the exact rectangles for native regions, but don't send changing
+        // rail geometry to the compositor while the right pane stays put.
+        bool local = _railSliding && IsLoaded && !_splashRequested && !_splashActive &&
+            !_farewellActive && !_depthActive && fallback == null && matrix.IsIdentity &&
+            regions.Count > AccountRegionIndex && ReferenceEquals(RailPresentation.Clip, _railReveal) &&
+            ReferenceEquals(AccountRevealHost.Clip, _accountReveal);
+        Rect viewport = Project(new Rect(RenderSize));
+        bool changed = shapes.Count != regions.Count || local != _localRailBackground || viewport != _maskBounds;
+        SetLocalRailBackground(local);
         for (int index = 0; index < regions.Count; index++)
         {
             GlassWindowRegion region = regions[index];
             Rect bounds = Project(region.Bounds);
             if (index >= shapes.Count) shapes.Add(new RectangleGeometry());
             var rectangle = (RectangleGeometry)shapes[index];
-            if (rectangle.Rect != bounds) rectangle.Rect = bounds;
-            if (rectangle.RadiusX != region.CornerRadius) rectangle.RadiusX = rectangle.RadiusY = region.CornerRadius;
+            bool partOfFrame = !local || index is not (0 or AccountRegionIndex);
+            if (rectangle.Rect != bounds) { rectangle.Rect = bounds; changed |= partOfFrame; }
+            if (rectangle.RadiusX != region.CornerRadius) {
+                rectangle.RadiusX = rectangle.RadiusY = region.CornerRadius;
+                changed |= partOfFrame;
+            }
         }
         while (shapes.Count > regions.Count) shapes.RemoveAt(shapes.Count - 1);
-        Rect viewport = Project(new Rect(RenderSize));
-        if (FrameMask.Viewbox != viewport) FrameMask.Viewbox = viewport;
-        if (FrameMask.Viewport != viewport) FrameMask.Viewport = viewport;
+        // Keep the public region descriptions but feed WPF one compact path.
+        // Clipping with a GeometryGroup would rebuild its child paths on hit tests.
+        if (changed)
+        {
+            using var path = FrameContour.Open();
+            if (local)
+                GlassSurface.WriteContour(path, new Rect(0, 0, Math.Max(0, regions[1].Bounds.Left), viewport.Height), default);
+            for (int i = 0; i < shapes.Count; ++i)
+            {
+                if (local && i is 0 or AccountRegionIndex) continue;
+                var shape = (RectangleGeometry)shapes[i];
+                GlassSurface.WriteContour(path, shape.Rect, new CornerRadius(shape.RadiusX));
+            }
+        }
+        _maskBounds = viewport;
+        if (_frameMask != null && _frameMask.Viewbox != _maskBounds)
+            _frameMask.Viewbox = _frameMask.Viewport = _maskBounds;
     }
 
     private void OnSurfaceGeometryChanged(object sender, SizeChangedEventArgs e) => SyncSurfaceRegions();

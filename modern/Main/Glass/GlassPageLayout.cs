@@ -123,9 +123,9 @@ internal static class GlassPageLayout
     {
         Mode mode = ModeOf(page);
         if (mode == Mode.None) return;
-        // The browser toolbar and filters are built in its constructor. Dynamic result
-        // rows have their own styles and don't need three tree walks on every tab switch.
-        if (page is GlassResourceBrowserPage)
+        // These pages have a fixed layout. Browser rows carry their own styles,
+        // and personalization normalizes its lazy color editors as they are added.
+        if (page is GlassResourceBrowserPage or PageSetupSystem or GlassPersonalizationPage)
         {
             if ((bool)page.GetValue(AttachedProperty)) return;
             page.SetValue(AttachedProperty, true);
@@ -151,7 +151,14 @@ internal static class GlassPageLayout
     internal static void Apply(FrameworkElement page, Mode mode)
     {
         if (mode == Mode.Settings) ConstrainColumn(page);
-        Walk(page, mode, 0);
+        Walk(page, mode, 0, new List<DependencyObject>());
+    }
+
+    internal static void PrepareSettingsEditor(FrameworkElement page, FrameworkElement editor)
+    {
+        // Editors created during the first Open are covered by Attach itself.
+        if ((bool)page.GetValue(AttachedProperty))
+            Walk(editor, Mode.Settings, 0, new List<DependencyObject>());
     }
 
     // ---- Page column --------------------------------------------------------------------------------------------
@@ -207,7 +214,7 @@ internal static class GlassPageLayout
 
     // ---- Tree walk ----------------------------------------------------------------------------------------------
 
-    private static void Walk(DependencyObject element, Mode mode, int depth)
+    private static void Walk(DependencyObject element, Mode mode, int depth, List<DependencyObject> pending)
     {
         if (depth > 40 || element is GlassSelectionDock) return;
         switch (element)
@@ -222,8 +229,14 @@ internal static class GlassPageLayout
                 check.Style = Shared("GlassPresentationSettingsCheckBox");
                 break;
         }
-        foreach (object child in LogicalTreeHelper.GetChildren(element).Cast<object>().ToArray())
-            if (child is DependencyObject next) Walk(next, mode, depth + 1);
+        // Card and EmptyState can replace or insert siblings. Finish enumerating
+        // each parent first, reusing one scratch list for the whole traversal.
+        int start = pending.Count;
+        foreach (object child in LogicalTreeHelper.GetChildren(element))
+            if (child is DependencyObject next) pending.Add(next);
+        int end = pending.Count;
+        for (int i = start; i < end; i++) Walk(pending[i], mode, depth + 1, pending);
+        if (end > start) pending.RemoveRange(start, end - start);
     }
 
     private static Style? Shared(string key) => GlassPageResources.GetSharedResources()[key] as Style;

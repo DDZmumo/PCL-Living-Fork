@@ -26,6 +26,15 @@ internal static class OriginalClassicFrontendChecks
 {
     internal static void Run(FixtureEnvironment environment)
     {
+        string? linksPath = Environment.GetEnvironmentVariable("PCLLF_LINKS_PREVIEW");
+        bool links = !string.IsNullOrWhiteSpace(linksPath);
+        string? output = links ? linksPath : Environment.GetEnvironmentVariable("PCLLF_CLASSIC_ABOUT_PREVIEW");
+        if (!string.IsNullOrWhiteSpace(output))
+        {
+            CaptureClassicMore(environment, output, links);
+            environment.AssertNoForbiddenIo();
+            return;
+        }
         var classic = Assembly.Load("PCLLF.Classic");
         Native.Check(classic.GetType("PCL.FormMain")?.BaseType == typeof(Window) &&
             classic.GetType("PCL.FormMain") != typeof(PCL.FormMain), "The classic window must come from the restored frontend.");
@@ -55,6 +64,123 @@ internal static class OriginalClassicFrontendChecks
         CheckHomepageTheme();
         CheckClassicAgent(environment);
         environment.AssertNoForbiddenIo();
+    }
+
+    // Render the real classic page under its own resources. The isolated child
+    // deliberately avoids starting the launcher's account, update or game services.
+    private static void CaptureClassicMore(FixtureEnvironment environment, string output, bool links)
+    {
+        VisualAssetChecks.VerifyChild(environment);
+        Directory.CreateDirectory(output);
+        var app = Application.Current;
+        var resources = app.Resources;
+        var shell = Native.Field(typeof(PCL.LauncherShellSession), "_usesClassic");
+        var previousShell = shell.GetValue(null);
+        var active = LauncherText.Active;
+        var selected = LauncherText.Selected;
+        var settings = classic::PCL.Settings.Entries.Values.Select(entry => (entry.ValueCache, Saved: entry.ValueCache.ToArray())).ToArray();
+        int animation = ClassicAnimation.AniControlEnabled;
+        try
+        {
+            shell.SetValue(null, true);
+            PCL.LauncherEntryPoint.ConfigureClassic();
+            ClassicAnimation.AniControlEnabled = animation + 1;
+            void Cache(string key, object value) => classic::PCL.Settings.Entries[key].ValueCache[""] = value;
+            Cache("UiBackgroundMode", 0);
+            Cache("UiBackgroundColorful", true);
+            Cache("UiBackgroundOpacity", 1000);
+            Cache("UiPanelOpacity", 1000);
+            string key = links ? "links" : "about";
+            string[] languages = links
+                ? [LauncherText.Normalize(Environment.GetEnvironmentVariable("PCLLF_LINKS_PREVIEW_LANGUAGE"))]
+                : ["zh-CN", "en-US"];
+            foreach (var language in languages)
+            {
+                LauncherText.Initialize(language);
+                app.Resources = new classic::PCL.ClassicApplicationResources();
+                Cache("UiLauncherColorMode", 0);
+                classic::PCL.ModSecret.ThemeRefresh(0);
+                FrameworkElement page = links ? new classic::PCL.ClassicLinksPage() : new classic::PCL.PageOtherAbout();
+                var root = new Grid { Children = { page } };
+                root.SetResourceReference(Panel.BackgroundProperty, "ColorBrushBackground");
+                var window = new Window { Content = root, Width = 540, Height = 600, Left = -30000, Top = -30000,
+                    WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, ShowActivated = false, ShowInTaskbar = false };
+                try
+                {
+                    window.Show();
+                    foreach (bool dark in new[] { false, true })
+                    {
+                        Cache("UiLauncherColorMode", dark ? 1 : 0);
+                        classic::PCL.ModSecret.ThemeRefresh(0);
+                        VisualAssetChecks.Pump(() => classic::PCL.ModTheme.IsDarkTheme == dark, $"classic {key} palette");
+                        foreach (int width in new[] { 540, 820 })
+                        {
+                            window.Width = width;
+                            window.Height = width == 540 ? 600 : 720;
+                            window.UpdateLayout();
+                            VisualAssetChecks.Observe(350);
+                            VisualAssetChecks.Drain();
+                            var image = new RenderTargetBitmap((int)Math.Ceiling(root.ActualWidth), (int)Math.Ceiling(root.ActualHeight),
+                                96, 96, PixelFormats.Pbgra32);
+                            image.Render(root);
+                            string name = $"classic-{key}-{language}-{(dark ? "dark" : "light")}-{width}.png";
+                            VisualAssetChecks.Save(image, Path.Combine(output, name));
+                            Console.WriteLine($"{name} {image.PixelWidth}x{image.PixelHeight}");
+                            var elements = GlassFeedbackChecks.Visuals(page).ToArray();
+                            if (links)
+                            {
+                                Native.Check(elements.OfType<classic::PCL.MyScrollViewer>().Any(),
+                                    "Classic Links must use the classic scroll viewer.");
+                                LinksPageChecks.CheckCards(page);
+                                continue;
+                            }
+                            var names = elements.OfType<TextBlock>().Where(label => label.IsVisible).Select(label => label.Text).ToList();
+                            Native.Check(names.Contains("龙腾猫跃") && names.IndexOf("龙腾猫跃") < names.IndexOf("PCL Living Fork") &&
+                                names.Contains("HerobrineXia") && names.Contains("DDZmumo"), "Classic About credits or author order changed.");
+                            Native.Check(elements.OfType<classic::PCL.MyCard>().Count(card => card.IsVisible) >= 2 &&
+                                elements.OfType<classic::PCL.MyScrollViewer>().Any(), "Classic About did not use the classic page controls.");
+                            var actions = elements.OfType<Button>().Where(button => button.IsVisible).Select(AutomationProperties.GetName).ToList();
+                            foreach (string text in new[] { "支持原作者", "项目仓库" })
+                                Native.Check(actions.Contains(LauncherText.Get(text)) || names.Contains(LauncherText.Get(text)),
+                                    "Missing classic About action " + text);
+                        }
+                    }
+                    if (links)
+                    {
+                        LinksPageChecks.CheckClicks(useClassic: true);
+                        continue;
+                    }
+                    var headers = GlassFeedbackChecks.Visuals(page).OfType<Expander>().ToArray();
+                    Native.Check(headers.Length == 4 && headers.All(e => !e.IsExpanded && e.Content is null),
+                        "Classic About must defer the four detail sections.");
+                    var licenses = headers.Single(e => AutomationProperties.GetName(e) == LauncherText.Get("许可与版权声明"));
+                    licenses.IsExpanded = true;
+                    VisualAssetChecks.Pump(() => GlassFeedbackChecks.Visuals(licenses).OfType<Button>()
+                        .Any(b => Equals(b.Content, LauncherText.Get("保存对应源码"))), "classic About source export action");
+                    var offline = GlassFeedbackChecks.Visuals(licenses).OfType<Expander>()
+                        .Single(e => AutomationProperties.GetName(e) == LauncherText.Get("离线许可与来源"));
+                    offline.IsExpanded = true;
+                    VisualAssetChecks.Pump(() => GlassFeedbackChecks.Visuals(offline).OfType<TextBox>().Any(t =>
+                        t.IsReadOnly && t.Text.Contains("MPL")), "classic About bundled notices");
+                }
+                finally { window.Content = null; window.Close(); VisualAssetChecks.Drain(); }
+            }
+        }
+        finally
+        {
+            LauncherText.Initialize(active);
+            LauncherText.Select(selected);
+            app.Resources = resources;
+            shell.SetValue(null, previousShell);
+            ClassicAnimation.AniControlEnabled = animation;
+            foreach (var (cache, saved) in settings)
+            {
+                cache.Clear();
+                foreach (var pair in saved) cache[pair.Key] = pair.Value;
+            }
+        }
+        Console.WriteLine(links ? "PASS classic Links cards and classic theme changes."
+            : "PASS classic About bilingual credits, actions, classic controls, lazy licenses and bundled notices.");
     }
 
 
@@ -90,7 +216,7 @@ internal static class OriginalClassicFrontendChecks
             var menu = more.PanItem;
             Native.Check(menu.Children.OfType<TextBlock>().Select(t => t.Text).SequenceEqual(["工具", "帮助与信息"]),
                 "Classic More sections missing.");
-            foreach (var (id, title) in new[] { (0, "帮助"), (1, "关于与鸣谢"), (2, "工具百宝箱"), (4, "日志"), (5, "LivingAgent"), (6, "种子探索器") })
+            foreach (var (id, title) in new[] { (0, "帮助"), (1, "关于与鸣谢"), (2, "工具百宝箱"), (4, "日志"), (5, "LivingAgent"), (6, "种子探索器"), (7, "友情链接") })
             {
                 var item = more.NavigationItem((classic::PCL.FormMain.PageSubType)id);
                 Native.Check(item.Title == title && item.Type == classic::PCL.MyListItem.CheckType.RadioBox &&

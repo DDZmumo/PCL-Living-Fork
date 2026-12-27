@@ -95,7 +95,7 @@ public sealed partial class GlassSurface {
         internal TransformWatch(UIElement element, Action changed) {
             _source = Sources.GetValue(element, static item => new Source(item));
             _changed = changed;
-            _source.Readers += changed;
+            _source.Add(changed);
         }
         public void Dispose() => _source.Remove(_changed);
 
@@ -103,7 +103,8 @@ public sealed partial class GlassSurface {
             private static readonly DependencyPropertyDescriptor? TransformProperty = DependencyPropertyDescriptor.FromProperty(UIElement.RenderTransformProperty, typeof(UIElement));
             private static readonly DependencyPropertyDescriptor? OriginProperty = DependencyPropertyDescriptor.FromProperty(UIElement.RenderTransformOriginProperty, typeof(UIElement));
             private readonly UIElement _element;
-            internal Action? Readers;
+            private Action? _single;
+            private List<Action>? _readers, _dispatching;
             internal Source(UIElement element) {
                 _element = element;
                 // WPF forwards non-frozen transform subproperty changes through
@@ -112,13 +113,42 @@ public sealed partial class GlassSurface {
                 TransformProperty?.AddValueChanged(element, Changed);
                 OriginProperty?.AddValueChanged(element, Changed);
             }
+            // Most transforms have one card. Shared ancestors can have hundreds;
+            // multicast delegate removal used to copy the whole list on each unload.
+            internal void Add(Action changed) {
+                if (_readers != null) Writable().Add(changed);
+                else if (_single == null) _single = changed;
+                else {
+                    _readers = new List<Action>(4) { _single, changed };
+                    _single = null;
+                }
+            }
+
+            // Only mutations during notification need a copy. Nested notifications
+            // see the latest readers, while the outer one finishes its original list.
+            private List<Action> Writable() {
+                if (ReferenceEquals(_readers, _dispatching)) _readers = new List<Action>(_readers!);
+                return _readers!;
+            }
             private void Changed(object? sender, EventArgs args) {
-                Readers?.Invoke();
+                if (_readers is not { } readers) { _single?.Invoke(); return; }
+                var outer = _dispatching;
+                _dispatching = readers;
+                try { foreach (var reader in readers) reader(); }
+                finally { _dispatching = outer; }
             }
             internal void Remove(Action changed) {
-                if (Readers == null) return;
-                Readers -= changed;
-                if (Readers != null) return;
+                if (_readers != null) {
+                    int index = _readers.LastIndexOf(changed);
+                    if (index < 0) return;
+                    if (_readers.Count == 2) {
+                        _single = _readers[1 - index];
+                        _readers = null;
+                    } else Writable().RemoveAt(index);
+                    return;
+                }
+                if (_single != changed) return;
+                _single = null;
                 TransformProperty?.RemoveValueChanged(_element, Changed);
                 OriginProperty?.RemoveValueChanged(_element, Changed);
                 Sources.Remove(_element);

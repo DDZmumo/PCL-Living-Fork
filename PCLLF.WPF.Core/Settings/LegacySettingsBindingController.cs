@@ -1,5 +1,4 @@
 using System;
-using System.Linq;
 using System.Windows;
 
 namespace PCLCS;
@@ -10,13 +9,15 @@ public static class LegacySettingsBindingController {
     public static void SetAttached(DependencyObject target, DependencyProperty property, string? value) => target.SetValue(property, value);
 
     public static void ResetSettings(DependencyObject target, DependencyProperty keyProperty, Action<string> reset) {
-        foreach (DependencyObject child in LogicalTreeHelper.GetChildren(target).OfType<DependencyObject>()) ResetSettings(child, keyProperty, reset);
+        foreach (object child in LogicalTreeHelper.GetChildren(target))
+            if (child is DependencyObject node) ResetSettings(node, keyProperty, reset);
         string? key = GetAttached(target, keyProperty);
         if (key is null) return;
         reset(key);
     }
     public static void RefreshSettings(DependencyObject target, DependencyProperty keyProperty, Func<string, object?> read, Action<DependencyObject, object?> refreshIfControl) {
-        foreach (DependencyObject child in LogicalTreeHelper.GetChildren(target).OfType<DependencyObject>()) RefreshSettings(child, keyProperty, read, refreshIfControl);
+        foreach (object child in LogicalTreeHelper.GetChildren(target))
+            if (child is DependencyObject node) RefreshSettings(node, keyProperty, read, refreshIfControl);
         string? key = GetAttached(target, keyProperty);
         if (key is null) return;
         object? newValue = read(key);

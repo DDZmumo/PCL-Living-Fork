@@ -6,7 +6,9 @@ using MeloongCore.Extensions;
 
 namespace PCLLF.Presentation.Launch;
 
-public readonly record struct LegacySkinRequest(string Name, string Id, string Server = "", bool UsesSkinSite = false);
+public readonly record struct LegacySkinRequest(string Name, string Id, string Server = "", bool UsesSkinSite = false) {
+    public string? OfflineProfileId { get; init; }
+}
 
 // LF f4aa0fae62c3ee8af24c81e61844c8fdd13c8983 PageLaunchLeft.xaml.vb;
 // PCL 5ef81e490ae46b1100d61e33d0183094c7a80ca8 is the source baseline.
@@ -30,6 +32,7 @@ public sealed class LegacyLaunchSkinHost<TTask> {
     public Action<string, LegacySkinRequest, string, bool> RenderSkin = null!;
     public Func<string> ImagePath = null!;
     public Func<string, string> OfflineUuid = null!, SkinSex = null!, DownloadSkin = null!;
+    public Func<string, string?>? OfflineOverride;
     public Func<string, LegacySkinRequest, string> SkinAddress = null!;
 }
 public sealed class LegacyLaunchSkins<TTask> {
@@ -39,15 +42,17 @@ public sealed class LegacyLaunchSkins<TTask> {
     public string OfflineAccountName() => (host.OfflinePageReloaded() ? host.OfflineName() : host.ReadString("LoginLegacyName").BeforeFirst("¨")).Replace("¨", "").Trim();
     private LegacySkinRequest OfflineInput() {
         string player = OfflineAccountName();
-        return host.OfflineLibrarySkin?.Invoke(player) is { } file ? new("4", file) : new("0", player);
+        return host.OfflineLibrarySkin?.Invoke(player) is { } file ? new("4", file) :
+            new("0", player) { OfflineProfileId = host.OfflineOverride?.Invoke(player) };
     }
-    public string OfflineDefaultSkin(string player) => host.ImagePath() + "Skins/" + host.SkinSex(host.OfflineUuid(player)) + ".png";
+    private string DefaultSkin(string uuid) => host.ImagePath() + "Skins/" + host.SkinSex(uuid) + ".png";
+    public string OfflineDefaultSkin(string player) => DefaultSkin(host.OfflineOverride?.Invoke(player) ?? host.OfflineUuid(player));
     public void Official(TTask Data, string Kind) {
         Thread worker = Thread.CurrentThread;
         LegacySkinRequest request = host.Input(Data);
         ClearWhileCurrent(Data, Kind, request, worker);
         string user = request.Name;
-        string fallback = Kind == "Auth" ? host.ImagePath() + "Skins/Steve.png" : OfflineDefaultSkin(user);
+        string fallback = Kind == "Auth" ? host.ImagePath() + "Skins/Steve.png" : DefaultSkin(host.OfflineUuid(user));
         string path;
         bool fetched = false;
         string description = Kind == "Ms" ? "微软正版" : Kind == "Nide" ? "统一通行证" : " Authlib-Injector";

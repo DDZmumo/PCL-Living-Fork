@@ -19,6 +19,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using PCLLF.Wpf.Glass;
 using PCLLF.Wpf.Motion;
+using OfflinePlayerUuid = PCLCS.OfflinePlayerUuid;
 using Path = System.Windows.Shapes.Path;
 
 namespace PCL;
@@ -1160,6 +1161,7 @@ internal sealed class GlassAccountWorkspace : IDisposable
         {
             if (layers.Children[i] is DeckFooter footer)
             {
+                footer.IsEnabled = content.IsHitTestVisible;
                 footer.Opacity = profile.Opacity;
                 footer.Side = Math.Clamp(rank, 0, 1);
             }
@@ -1180,6 +1182,9 @@ internal sealed class GlassAccountWorkspace : IDisposable
         {
             SetFront(index); args.Handled = true; return;
         }
+        // A UUID command owns its entire press, even if the pointer moves.
+        for (var source = args.OriginalSource as DependencyObject; source is Visual; source = VisualTreeHelper.GetParent(source))
+            if (source is DeckFooter) { _dragStart = null; return; }
         _dragStart = at; _dragOrigin = _deckPosition;
         // A card's glass can be hit-transparent where there is no foreground content.
         if (ReferenceEquals(args.OriginalSource, _deck)) args.Handled = true;
@@ -1221,10 +1226,19 @@ internal sealed class GlassAccountWorkspace : IDisposable
             inUseHead?.Show(shownAvatar);
             LayoutDeck();
         }
+        int uuidRevision = microsoft ? 0 : OfflinePlayerUuid.Revision;
         _inUse[card] = (key, (isCurrent, currentAvatar) =>
         {
             shownAvatar = currentAvatar;
-            if (current != isCurrent) { current = isCurrent; Rebuild(); }
+            bool rebuild = current != isCurrent;
+            if (!microsoft && uuidRevision != OfflinePlayerUuid.Revision)
+            {
+                uuidRevision = OfflinePlayerUuid.Revision;
+                string? updated = AccountCardPictures.OfflineUuid(name);
+                rebuild |= updated != uuid;
+                uuid = updated;
+            }
+            if (rebuild) { current = isCurrent; Rebuild(); }
             else inUseHead?.Show(currentAvatar);
         });
         if (pictureKey is not null)
@@ -1380,14 +1394,11 @@ internal sealed class GlassAccountWorkspace : IDisposable
         var layered = new Grid { Tag = body };
         if (picture is not null) layered.Children.Add(CardPicture(picture));
         layered.Children.Add(body);
-        if (AccountCardPictures.ShortUuid(uuid) is { } shortUuid)
+        if (!string.IsNullOrWhiteSpace(uuid))
         {
-            // The profile UUID, shortened, at the bottom left; hover shows it whole.
-            var uuidText = new TextBlock { Text = "UUID  " + shortUuid, FontSize = 11, FontFamily = GlassControls.MonoFont,
-                ToolTip = uuid, Background = Brushes.Transparent };
-            if (picture is not null) uuidText.Foreground = new SolidColorBrush(Color.FromArgb(0xB3, 255, 255, 255));
-            else uuidText.SetResourceReference(TextBlock.ForegroundProperty, "GlassSecondaryTextBrush");
-            layered.Children.Add(new DeckFooter { Child = uuidText, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(-4, 0, -4, -12) });
+            var actions = UuidActions(uuid, picture != null, text => ModBase.ClipboardSet(text),
+                microsoft ? null : () => EditOfflineUuid(name));
+            layered.Children.Add(new DeckFooter { Child = actions, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(-7, 0, -7, -16) });
         }
         if (request == null && choosePicture is not null)
         {
@@ -1409,6 +1420,98 @@ internal sealed class GlassAccountWorkspace : IDisposable
         }
         if (request == null && deletable && !(current && microsoft)) layered.Children.Add(DeleteButton(delete));
         return layered;
+    }
+
+    internal static StackPanel UuidActions(string uuid, bool picture, Action<string> copy, Action? edit)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        string label = LauncherText.Get("复制完整 UUID");
+        var text = new TextBlock { Text = "UUID  " + AccountCardPictures.ShortUuid(uuid), FontSize = 11, FontFamily = GlassControls.MonoFont };
+        if (picture) text.Foreground = Brushes.White;
+        else text.SetResourceReference(TextBlock.ForegroundProperty, "GlassSecondaryTextBrush");
+        var copyButton = GlassControls.Icon(text, label, double.NaN, 24, () => copy(uuid));
+        copyButton.Padding = new Thickness(4, 0, 4, 0);
+        copyButton.ToolTip = label + Environment.NewLine + uuid;
+        AutomationProperties.SetAutomationId(copyButton, "Account.CopyUuid");
+        row.Children.Add(copyButton);
+        if (edit != null)
+        {
+            var pencil = Glyph(EditGlyph, 13);
+            if (picture) pencil.Stroke = Brushes.White;
+            else pencil.SetResourceReference(Shape.StrokeProperty, "GlassSecondaryTextBrush");
+            var editButton = GlassControls.Icon(pencil, LauncherText.Get("编辑离线 UUID"), 24, edit);
+            AutomationProperties.SetAutomationId(editButton, "Account.EditUuid");
+            row.Children.Add(editButton);
+        }
+        return row;
+    }
+
+    private void EditOfflineUuid(string player)
+    {
+        bool CanEdit() => !_disposed && !_siteBusy && !SiteMode &&
+            LauncherAccountSession.Current == ModLaunch.McLoginType.Legacy &&
+            (LauncherAccountSession.OfflineName == player ||
+             SkinLibraryApplicationService.ReadOfflinePlayers().Contains(player, StringComparer.Ordinal)) &&
+            LauncherAccountSession.CanChangeAccount();
+        if (!CanEdit()) return;
+        var editor = new OfflineUuidEditor(player);
+        if (ModMain.MyMsgBoxConfirmContent("", LauncherText.Format("{0} 的离线 UUID", player),
+            LauncherText.Get("保存"), () => editor, LauncherText.Get("取消"), IsWarn: false) != 1 ||
+            !editor.CanConfirm || !CanEdit()) return;
+        try { editor.Save(); }
+        catch (Exception error) { Logger.Warn(error, LauncherText.Get("未能保存离线 UUID。"), LogBehavior.Toast); return; }
+        _offlineHeads.Remove(player);
+        if (LauncherAccountSession.OfflineName == player) LauncherAccountSession.LoadActiveSkin(force: true);
+        Refresh();
+        ModMain.Hint(LauncherText.Get("离线 UUID 已更新。"), ModMain.HintType.Green);
+    }
+
+    internal sealed class OfflineUuidEditor : StackPanel, IGlassDialogContent, IGlassDialogConfirmation
+    {
+        private readonly string _player;
+        private readonly TextBox _input;
+        private readonly string _original, _default;
+        public double PreferredWidth => 490;
+        public bool CanConfirm { get; private set; }
+        public event EventHandler? ConfirmationChanged;
+
+        internal OfflineUuidEditor(string player)
+        {
+            _player = player;
+            _original = OfflinePlayerUuid.Get(player);
+            _default = OfflinePlayerUuid.GetDefault(player);
+            _input = GlassDialogControls.TextBox(_original);
+            _input.FontFamily = GlassControls.MonoFont;
+            AutomationProperties.SetName(_input, "UUID");
+            Children.Add(_input);
+            var bottom = new DockPanel { Margin = new Thickness(0, 8, 0, 4) };
+            var reset = GlassControls.Command(LauncherText.Get("恢复默认"), () => _input.Text = _default,
+                size: GlassControls.Size.Compact);
+            DockPanel.SetDock(reset, Dock.Right);
+            bottom.Children.Add(reset);
+            var feedback = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12,
+                VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
+            bottom.Children.Add(feedback);
+            Children.Add(bottom);
+            Children.Add(GlassDialogControls.Notice(LauncherText.Get("更改 UUID 后，原存档或服务器可能将你视为新玩家，背包和进度可能不同。建议先备份存档。"), DialogTone.Warning));
+            _input.TextChanged += (_, _) => Validate();
+            Validate();
+            void Validate()
+            {
+                bool valid = OfflinePlayerUuid.TryNormalize(_input.Text, out string value);
+                feedback.Text = LauncherText.Get(valid ? "修改将在下次启动时生效，所有使用此离线角色的实例都会受影响。" : "请输入 32 位十六进制 UUID，可带连字符。");
+                feedback.SetResourceReference(TextBlock.ForegroundProperty, valid ? "GlassPresentationSecondary" : "GlassPresentationDangerText");
+                CanConfirm = valid && !string.Equals(value, _original, StringComparison.OrdinalIgnoreCase);
+                ConfirmationChanged?.Invoke(this, EventArgs.Empty);
+            }
+        }
+
+        internal void Save()
+        {
+            if (!CanConfirm || !OfflinePlayerUuid.TryNormalize(_input.Text, out string value)) return;
+            if (string.Equals(value, _default, StringComparison.OrdinalIgnoreCase)) OfflinePlayerUuid.Reset(_player);
+            else OfflinePlayerUuid.Set(_player, value);
+        }
     }
 
     private static async System.Threading.Tasks.Task ShowFetchedHead(Border slot, Func<System.Threading.Tasks.Task<System.Windows.Media.Imaging.BitmapSource?>> load, CancellationToken cancellationToken = default)

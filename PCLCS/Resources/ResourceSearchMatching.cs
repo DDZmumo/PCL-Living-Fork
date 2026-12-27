@@ -1,45 +1,50 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text;
 using Microsoft.VisualBasic;
 using MeloongCore.Extensions;
 
 namespace PCLCS;
 
-// Private resource matcher copied from LF ModBase.Search, including its destructive
-// selection-sort/tie order. The shared public VB helper is neither changed nor used
-// as a resource-business callback, so modern hosts execute the real matching in C#.
-internal sealed class ResourceSearchSource {
-    internal string[] Aliases;
-    internal double Weight;
-    internal ResourceSearchSource(string[] aliases, double weight) { Aliases = aliases; Weight = weight; }
-    internal ResourceSearchSource(string text, double weight) : this(new[] { text }, weight) { }
+// Keep index values independent of the query. A canceled worker can overlap the
+// next search on the same launcher, including its direct Modrinth lookup.
+internal readonly record struct ResourceSearchEntry<T>(T Item, string[]? Names, string Keywords, double KeywordWeight) {
+    internal bool HasExactAlias(string query) => Keywords == query || (Names != null && Array.IndexOf(Names, query) >= 0);
 }
-internal sealed class ResourceSearchEntry<T> {
-    internal T Item = default!;
-    internal List<ResourceSearchSource> Sources = null!;
-    internal double Similarity;
-    internal bool AbsoluteRight;
+internal readonly record struct ResourceSearchMatch<T>(ResourceSearchEntry<T> Entry, double Similarity, bool AbsoluteRight) {
+    internal T Item => Entry.Item;
 }
+
 internal static class ResourceSearchMatching {
+    // LF scores pairs of sources: optional translated names (weight 1) and
+    // slug / description (weight 0.5 or 0.05). Keep these inline in the index
+    // instead of retaining a list and several wrapper objects per project.
+    private static int RemoveSpaces(Span<char> text) {
+        int used = 0;
+        foreach (char c in text) if (c != ' ') text[used++] = c;
+        return used;
+    }
+
     private static double Similarity(string source, string query) {
-        if (string.IsNullOrEmpty(source) || string.IsNullOrEmpty(query)) return 0;
-        int qp = 0; double lenSum = 0;
-        StringBuilder str = new StringBuilder(source.Length).Append(source.Lower().Replace(" ", ""));
-        query = query.Lower().Replace(" ", "");
-        int sourceLength = str.Length, queryLength = query.Length;
-        if (queryLength == 0) return 0;
+        if (string.IsNullOrEmpty(source) || query.Length == 0) return 0;
+        Span<char> str = source.Length <= 256 ? stackalloc char[source.Length] : new char[source.Length];
+        int written = source.AsSpan().ToLowerInvariant(str);
+        int sourceLength = RemoveSpaces(str[..written]), queryLength = query.Length;
+        int remaining = sourceLength;
+        int qp = 0;
+        double lenSum = 0;
         while (qp < queryLength) {
-            int sp = 0, lenMax = 0, spMax = 0, currentSourceLength = str.Length;
-            while (sp < currentSourceLength) {
+            int sp = 0, lenMax = 0, spMax = 0;
+            while (sp < remaining) {
                 int len = 0;
-                while (qp + len < queryLength && sp + len < currentSourceLength && str[sp + len] == query[qp + len]) len++;
+                while (qp + len < queryLength && sp + len < remaining && str[sp + len] == query[qp + len]) len++;
                 if (len > lenMax) { lenMax = len; spMax = sp; }
                 sp += len > 0 ? len : 1;
             }
             if (lenMax > 0) {
-                str.Remove(spMax, lenMax);
+                // Remove the first longest match, preserving the original scoring order.
+                str[(spMax + lenMax)..remaining].CopyTo(str[spMax..]);
+                remaining -= lenMax;
                 double incWeight = Math.Pow(1.4, 3 + lenMax) - 3.6;
                 incWeight *= 1 + 0.3 * Math.Max(0, 3 - Math.Abs(qp - spMax));
                 lenSum += incWeight;
@@ -48,38 +53,51 @@ internal static class ResourceSearchMatching {
         }
         return lenSum / queryLength * (3 / Math.Sqrt(sourceLength + 15)) * (queryLength <= 2 ? 3 - queryLength : 1);
     }
-    internal static List<ResourceSearchEntry<T>> Search<T>(List<ResourceSearchEntry<T>> entries, string query, int maxBlurCount, double minBlurSimilarity) {
-        List<ResourceSearchEntry<T>> results = new();
-        if (!entries.Any()) return results;
+
+    private static bool ContainsPart(string alias, string part) {
+        if (alias.IndexOf(' ') < 0) return alias.ContainsIgnoreCase(part);
+        Span<char> text = alias.Length <= 256 ? stackalloc char[alias.Length] : new char[alias.Length];
+        alias.AsSpan().CopyTo(text);
+        int count = RemoveSpaces(text);
+        ReadOnlySpan<char> compact = text[..count];
+        return compact.Contains(part.AsSpan(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool ContainsAll<T>(ResourceSearchEntry<T> entry, string[] parts) {
+        foreach (string part in parts) {
+            bool found = false;
+            if (entry.Names != null) foreach (string name in entry.Names) {
+                if (ContainsPart(name, part)) { found = true; break; }
+            }
+            if (!found && !ContainsPart(entry.Keywords, part)) return false;
+        }
+        return true;
+    }
+
+    internal static List<ResourceSearchMatch<T>> Search<T>(List<ResourceSearchEntry<T>> entries, string query, int maxBlurCount, double minBlurSimilarity) {
         string[] parts = query.Split(" ", true);
-        List<ResourceSearchEntry<T>> candidates = new();
-        foreach (ResourceSearchEntry<T> entry in entries) {
-            double sum = 0, totalWeight = 0;
-            foreach (ResourceSearchSource source in entry.Sources) {
-                if (source.Aliases.Any()) sum += source.Aliases.Max(alias => Similarity(alias, query)) * source.Weight;
-                totalWeight += source.Weight;
-            }
-            entry.Similarity = sum / totalWeight;
-            entry.AbsoluteRight = parts.All(part => entry.Sources.Any(source => source.Aliases.Any(alias => alias.Replace(" ", "").ContainsIgnoreCase(part))));
-            if (entry.AbsoluteRight || entry.Similarity >= minBlurSimilarity) candidates.Add(entry);
+        string normalized = query.Lower().Replace(" ", "");
+        List<ResourceSearchMatch<T>> candidates = new();
+        foreach (var entry in entries) {
+            double best = 0;
+            if (entry.Names != null) foreach (string alias in entry.Names)
+                best = Math.Max(best, Similarity(alias, normalized));
+            double sum = best + Similarity(entry.Keywords, normalized) * entry.KeywordWeight;
+            double score = sum / ((entry.Names != null ? 1 : 0) + entry.KeywordWeight);
+            bool exact = ContainsAll(entry, parts);
+            if (exact || score >= minBlurSimilarity) candidates.Add(new(entry, score, exact));
         }
-        List<ResourceSearchEntry<T>> sorted = new();
-        while (candidates.Any()) {
-            ResourceSearchEntry<T> highest = candidates[0];
-            for (int i = 1; i < candidates.Count; i++) {
-                ResourceSearchEntry<T> next = candidates[i];
-                if (next.AbsoluteRight != highest.AbsoluteRight ? next.AbsoluteRight : next.Similarity > highest.Similarity) highest = next;
-            }
-            candidates.Remove(highest); sorted.Add(highest);
-        }
+        // Stable ordering preserves LF's first-in-list tie break. Exact matches
+        // do not count towards the fuzzy result limit.
+        List<ResourceSearchMatch<T>> results = new();
         int blurCount = 0;
-        foreach (ResourceSearchEntry<T> entry in sorted) {
-            if (entry.AbsoluteRight) results.Add(entry);
-            else { if (blurCount == maxBlurCount) break; results.Add(entry); blurCount++; }
+        foreach (var entry in candidates.OrderByDescending(e => e.AbsoluteRight).ThenByDescending(e => e.Similarity)) {
+            if (!entry.AbsoluteRight && blurCount++ == maxBlurCount) break;
+            results.Add(entry);
         }
         return results;
     }
-    internal static IEnumerable<string> ExtractWords(ResourceSearchEntry<WikiEntry> result, ResourcePlatforms source) {
+    internal static IEnumerable<string> ExtractWords(ResourceSearchMatch<WikiEntry> result, ResourcePlatforms source) {
         List<string> candidates = new();
         string english = ResourceWikiIdentity.EnglishName(result.Item);
         if (english.Any(c => c is >= 'A' and <= 'Z' or >= 'a' and <= 'z'))
@@ -98,16 +116,18 @@ internal static class ResourceSearchMatching {
         return candidates;
     }
     internal static List<ResourceSearchEntry<WikiEntry>> WikiEntries(IEnumerable<WikiEntry> entries, ResourcePlatforms source, Func<string, string> simplify) {
-        List<ResourceSearchEntry<WikiEntry>> result = new();
+        List<ResourceSearchEntry<WikiEntry>> result = new(entries is ICollection<WikiEntry> sourceRows ? sourceRows.Count : 0);
         foreach (WikiEntry entry in entries) {
             string slug = entry.Slugs.GetOrDefault(source) ?? "";
             string english = ResourceWikiIdentity.EnglishName(entry);
             if (string.IsNullOrWhiteSpace(slug) && string.IsNullOrWhiteSpace(english)) continue;
-            result.Add(new ResourceSearchEntry<WikiEntry> { Item = entry, Sources = entry.ChineseName is not null ? new() {
-                new ResourceSearchSource(simplify(entry.ChineseName.BeforeFirst(" (")).Split('/', true), 1),
-                new ResourceSearchSource(simplify(english) + " " + slug, 0.5)
-            } : new() { new ResourceSearchSource(slug, 0.5) } });
+            if (entry.ChineseName == null) result.Add(new(entry, null, slug, 0.5));
+            else {
+                var names = simplify(entry.ChineseName.BeforeFirst(" (")).Split('/', true);
+                result.Add(new(entry, names, simplify(english) + " " + slug, 0.5));
+            }
         }
+        result.TrimExcess();
         return result;
     }
 }

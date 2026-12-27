@@ -33,7 +33,7 @@ public partial class PageSetupSystem : GlassWorkspacePage
         Loaded += (_, _) => {
             PanBack.ScrollToTop();
             Reload();
-            RefreshBackupStorage();
+            if (ShowsBackup) RefreshBackupStorage();
         };
     }
 
@@ -42,9 +42,12 @@ public partial class PageSetupSystem : GlassWorkspacePage
         ModAnimation.AniControlEnabled++;
         try
         {
-            SettingService.RefreshSettings(this);
-            RefreshModpackSwitch();
-            RefreshBackupRetention();
+            // Each settings route owns a page for its transition. Leave hidden
+            // sections alone, including backup path validation on the UI thread.
+            if (_section is null) SettingService.RefreshSettings(this);
+            else foreach (var group in SectionGroups(_section)) SettingService.RefreshSettings(group);
+            if (_section is null or FormMain.PageSubType.SetupSystem) RefreshModpackSwitch();
+            if (ShowsBackup) RefreshBackupRetention();
         }
         finally { ModAnimation.AniControlEnabled--; }
     }
@@ -73,6 +76,7 @@ public partial class PageSetupSystem : GlassWorkspacePage
     // 下载与资源 (下载, 社区资源), 备份与还原 (世界备份与环境还原点) and 通用 (辅助功能, 启动器, 调试选项).
     // Without a section (the modpack mode's layout) every group shows.
     private FormMain.PageSubType? _section;
+    private bool ShowsBackup => _section is null or FormMain.PageSubType.SetupBackup;
 
     private FrameworkElement[] SectionGroups(FormMain.PageSubType? section) => section switch {
         FormMain.PageSubType.SetupDownload => new FrameworkElement[] { GroupDownload, GroupCommunity },
