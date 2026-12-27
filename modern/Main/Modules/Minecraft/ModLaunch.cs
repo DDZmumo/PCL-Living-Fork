@@ -484,10 +484,7 @@ namespace PCL
                 StoreCanceledHint = new Action<global::System.String>(Value => global::PCL.ModLaunch.CanceledHint = Value),
                 Encoding = new Func<global::System.Text.Encoding>(() => global::PCL.ModLaunch.McLaunchEncoding),
                 StoreEncoding = new Action<global::System.Text.Encoding>(Value => global::PCL.ModLaunch.McLaunchEncoding = Value),
-                StoreProcess = process => {
-                    McLaunchProcess = process;
-                    LauncherRepairService.ProcessStarted(CurrentLaunchOptions, process);
-                },
+                StoreProcess = new Action<global::System.Diagnostics.Process>(Value => global::PCL.ModLaunch.McLaunchProcess = Value),
                 StoreWatcher = new Action<global::PCL.ModWatcher.Watcher>(Value => global::PCL.ModLaunch.McLaunchWatcher = Value),
                 ReadString = new Func<global::System.String, global::PCL.ModMinecraft.McInstance, global::System.String>((Key, Instance) => global::PCL.Settings.Get<string>(Key, Instance: Instance)),
                 ReadInteger = (key, instance) => key switch
@@ -600,8 +597,8 @@ namespace PCL
                 CreateWatcher = new Func<global::PCLCS.LegacyLaunchTask<global::System.Diagnostics.Process, global::System.Int32>, global::PCL.ModMinecraft.McInstance, global::System.String, global::System.Action<global::System.Diagnostics.Process>, global::System.Action, global::System.String, global::PCL.ModWatcher.Watcher>((Loader, Instance, Title, BeforeMonitor, Stopped, Point) => new global::PCL.ModWatcher.Watcher((global::PCL.ModLoader.LoaderTask<global::System.Diagnostics.Process, global::System.Int32>)Loader.Source, Instance, Title, BeforeMonitor, Stopped, Point)),
                 WatcherState = new Func<global::PCL.ModWatcher.Watcher, global::System.Int32>(Value => (global::System.Int32)Value.State),
                 WaitForWatcherStartup = (value, milliseconds) => (int)value.WaitForStartupState(milliseconds),
-                MusicPause = new Func<global::System.Boolean>(() => global::PCL.ModMusic.MusicPause()),
-                MusicResume = new Func<global::System.Boolean>(() => global::PCL.ModMusic.MusicResume()),
+                MusicPause = new Func<global::System.Boolean>(() => global::PCL.ModMusic.MusicSetGameActive(global::System.Threading.Volatile.Read(ref global::PCL.ModWatcher.HasRunningMinecraft))),
+                MusicResume = new Func<global::System.Boolean>(() => global::PCL.ModMusic.MusicSetGameActive(global::System.Threading.Volatile.Read(ref global::PCL.ModWatcher.HasRunningMinecraft))),
                 EndProgram = new Action(() => global::PCL.ModMain.FrmMain.EndProgram(false)),
                 HideLauncher = new Action(() => global::PCL.ModMain.FrmMain.Hidden = true),
                 MinimizeLauncher = new Action(() => global::PCL.ModMain.FrmMain.WindowState = global::System.Windows.WindowState.Minimized),
@@ -858,7 +855,7 @@ namespace PCL
                         ComparePlatformDependencies = true, MaxSearchFiles = 0, MaxFiles = 512
                     });
                 Token.ThrowIfCancellationRequested();
-                return LaunchDependencyCheck.ForInstance(Instance, DependencyReport(ModsFolder, report, Token));
+                return DependencyReport(ModsFolder, report, Token);
             } };
         }
         private static global::PCLCS.LegacyLaunchDependencyReport DependencyReport(global::System.String Folder, global::PCL.ModDependencyInspector.InspectionReport Report, CancellationToken token)
@@ -941,8 +938,8 @@ namespace PCL
             string caption = AfterRepair ? "前置已处理，仍有模组问题需要核对。" : "请检查以下模组问题。";
             string action = AfterRepair ? "返回 Mod 管理" : plan.ActionText;
             const string title = "启动前模组检查";
-            return LaunchDependencyCheck.Confirm(Report, review => ModMain.MyMsgBoxConfirmContent(caption, title, action,
-                () => new GlassModDependencyCheckView(caption, report, plan, review), "取消启动", "仍然启动", WarningButton: 3));
+            return ModMain.MyMsgBoxConfirmContent(caption, title, action, () => new GlassModDependencyCheckView(caption, report, plan),
+                "取消启动", "仍然启动", WarningButton: 3);
         }
         private static void OpenDependencyMods(global::PCL.ModMinecraft.McInstance Instance)
         {

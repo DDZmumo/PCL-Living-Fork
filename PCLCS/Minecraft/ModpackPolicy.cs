@@ -79,7 +79,7 @@ public sealed class ModpackPolicy {
     public bool CanApply => this[PackFeature.OnlineUpdate] == PackAccess.Allow || this[PackFeature.LocalUpdate] == PackAccess.Allow;
     public bool UpdateProtected { get; set; }
     public bool Locked(PackFeature feature) => this[feature] is PackAccess.Disabled or PackAccess.ReadOnly or PackAccess.Hidden;
-    // Shared PageSubType values in the classic and modern download browsers.
+    // PageSubType values in the download browser.
     private static readonly int[] DownloadRoutes = { 0, 2, 3, 4, 5, 6, 7 };
     public bool AllowsDownload(int route) => route switch {
         0 => !Locked(PackFeature.Create),
@@ -114,7 +114,7 @@ public sealed class ModpackPolicy {
         if (key!.StartsWith("GlassUi", StringComparison.Ordinal)) key = key.Substring(5);
         if (key.StartsWith("UiBackground", StringComparison.Ordinal) || key == "UiGlassWallpaperPath") return PackFeature.Background;
         if (key.StartsWith("UiCustom", StringComparison.Ordinal) || key == "LaunchRecentWorlds") return PackFeature.Home;
-        if (key is "UiShellStyle" or "UiLauncherTheme" or "UiLauncherColorMode" or "UiLauncherHue" or "UiLauncherSat" or "UiLauncherDelta" or "UiLauncherLight" ||
+        if (key is "UiLauncherTheme" or "UiLauncherColorMode" or "UiLauncherHue" or "UiLauncherSat" or "UiLauncherDelta" or "UiLauncherLight" ||
             key.StartsWith("UiGlassSidebar", StringComparison.Ordinal)) return PackFeature.Theme;
         if (key.StartsWith("UiLogo", StringComparison.Ordinal) || key.StartsWith("UiMusic", StringComparison.Ordinal) ||
             key is "UiPanelOpacity" or "UiSkipWindowAnimations" or "UiLauncherTransparent" or "UiPreviewForceCpu" or VisualProfiles.Key or VisualProfiles.LegacyKey or "UiGlassPerformanceMode" ||
@@ -198,9 +198,9 @@ public sealed class ModpackPolicy {
     public static string PathIn(string root) => Path.Combine(root, "PCL", FileName);
 }
 
-// Both front ends install the same policy provider. A missing provider is the ordinary launcher.
+// A missing provider is the ordinary launcher.
 public static class PackGuard {
-    // Shared by the two WPF assemblies during a live shell switch. Never serialized.
+    // Shared by the active launcher services. Never serialized.
     public static PackSession Session { get; } = new();
     public static Func<ModpackPolicy?> ReadPolicy { get; set; } = () => null;
     // Outside a pack keep the launcher's usual visibility preference. In a configured

@@ -12,8 +12,6 @@ using System.Windows.Threading;
 
 namespace PCLLF.Wpf.Glass;
 
-// Shared by the classic and modern surfaces. Both assemblies reuse the same lifecycle rules
-// without passing mutable WPF objects between their dispatchers.
 public sealed partial class GlassSurface {
     private static DependencyObject? MaterialParent(DependencyObject element) => element is Visual ? VisualTreeHelper.GetParent(element) : LogicalTreeHelper.GetParent(element);
     private static bool SamePath(DependencyObject? first, List<DependencyObject> path) {
@@ -210,7 +208,7 @@ public sealed partial class GlassSurface {
     internal static bool TryToAncestor(Visual node, Visual ancestor, out Matrix matrix) {
         matrix = Matrix.Identity;
         while (!ReferenceEquals(node, ancestor)) {
-            if (VisualTreeHelper.GetEffect(node) is not (null or BlurEffect or DropShadowEffect or GlassCompositeEffect or SceneBlurEffect or MotionFadeEffect or BubbleDissolveEffect) ||
+            if (VisualTreeHelper.GetEffect(node) is not (null or BlurEffect or DropShadowEffect or GlassCompositeEffect or SceneBlurEffect or MotionFadeEffect) ||
                 VisualTreeHelper.GetParent(node) is not Visual parent) return false;
             // The wallpaper is fixed in window space, including during GPU page transitions.
             if (VisualTreeHelper.GetTransform(node) is { } transform) matrix.Append(transform.Value);

@@ -32,7 +32,7 @@ internal static class UpdateLogPromptChecks
         string identity = (string)Native.Property(typeof(FormMain), "CurrentUpdateLogIdentity").GetValue(null)!;
         Native.Check(identity == LegacyUpdateLogPrompt.BuildIdentity(ModBase.VersionBaseName, ModBase.ReleaseBaselineVersion,
             ModBase.ReleaseBaselineIsPrerelease, ModBase.VersionCode, (int)ModBase.BuildType), "The dismissal did not use the actual Main build identity.");
-        CheckCrossShellDismissal(file, identity);
+        CheckStoredDismissal(file, identity);
 
         object runtime = Native.Field(typeof(ModMain), "NativeMessages").GetValue(null)!;
         var host = (MainMessageHost<ModMain.MyMsgBoxConverter, ModMain.MyMsgBoxType>)Native.Get(runtime, "host")!;
@@ -148,23 +148,17 @@ internal static class UpdateLogPromptChecks
         }
     }
 
-    private static void CheckCrossShellDismissal(string file, string identity)
+    private static void CheckStoredDismissal(string file, string identity)
     {
-        Type classic = Assembly.Load("PCLLF.Classic").GetType("PCL.FormMain", throwOnError: true)!;
         Type modern = typeof(FormMain);
         bool IsSuppressed(Type shell) => (bool)Native.Property(shell, "IsCurrentUpdateLogSuppressed").GetValue(null)!;
         bool Save(Type shell, bool suppress) => (bool)Native.Method(shell, "PersistUpdateLogSuppression").Invoke(null, [suppress])!;
 
-        Native.Check(Equals(Native.Property(classic, "CurrentUpdateLogIdentity").GetValue(null), identity),
-            "The installed classic and modern shells must use the same startup notice identity.");
-        Native.Check(!IsSuppressed(modern) && !IsSuppressed(classic), "A fresh notice unexpectedly started suppressed.");
+        Native.Check(!IsSuppressed(modern), "A fresh notice unexpectedly started suppressed.");
         Native.Check(Save(modern, true) && File.ReadAllText(file).Contains(identity, StringComparison.Ordinal),
             "Modern did not persist the suppression to the shared setup file.");
-        Native.Check(IsSuppressed(modern) && IsSuppressed(classic), "An already initialized classic shell ignored the modern suppression.");
-        Native.Check(Save(classic, false) && !IsSuppressed(classic) && !IsSuppressed(modern),
-            "An already initialized modern shell ignored a classic manual restore.");
-        Native.Check(Save(classic, true) && IsSuppressed(modern), "Classic suppression was not visible to modern.");
-        Native.Check(Save(modern, false) && !IsSuppressed(classic), "Modern manual restore was not visible to classic.");
+        Native.Check(IsSuppressed(modern), "Notice suppression did not take effect.");
+        Native.Check(Save(modern, false) && !IsSuppressed(modern), "Manual notice restore did not take effect.");
         Native.Check(ModBase.ReadIni("Setup", "Keep", "") == "原设置", "Saving notice preferences replaced unrelated setup data.");
     }
 

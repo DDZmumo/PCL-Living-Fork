@@ -3,7 +3,7 @@ using System.Windows;
 
 namespace PCLCS;
 
-// The two shells share the persisted policy, while UI handles stay local to their controller.
+// UI handles stay local to the controller.
 public sealed partial class ModpackModeController<TPage, TFolder, TInstance> {
     private readonly object policyLock = new();
     private string? loadedPath, loadedJson;
@@ -55,7 +55,7 @@ public sealed partial class ModpackModeController<TPage, TFolder, TInstance> {
         page == host.Routes.Link && Restricted(PackFeature.Link) ||
         page == host.Routes.Favorites && Restricted(PackFeature.Favorites);
 
-    // Both shells persist the same download page IDs. Hiding the navigation tab does
+    // Hiding the navigation tab does
     // not remove context actions for individually allowed installs.
     public bool BlocksRoute(int page, int subPage) {
         // Legacy packs have no separate navigation and action rules.

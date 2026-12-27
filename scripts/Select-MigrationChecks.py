@@ -72,10 +72,8 @@ NATIVE_UPGRADE_INDEPENDENT_PREFIXES = (
     "PCLCS/Minecraft/ModDependency", "PCLCS/Minecraft/PackDependencyGraph",
     "PCLCS/Minecraft/PackLaunchDependencyProjection", "PCLCS/Minecraft/PackUpdate",
     "PCLCS/Minecraft/ModpackInstall", "modern/Main/Pages/PageDownload/",
-    "classic/modern/Main/Pages/PageDownload/",
     "modern/Main/Modules/Minecraft/ModDependencyInspector", "modern/Main/Modules/Minecraft/ModpackUpdate",
-    "classic/modern/Main/Modules/Minecraft/ModpackUpdate",
-    "PCLLF.WPF.Core/ModDependencies/", "classic/PCLLF.WPF.Core/ModDependencies/",
+    "PCLLF.WPF.Core/ModDependencies/",
     "tests/PCLLF.Migration.Tests/ModDependency", "tests/PCLLF.Migration.Tests/PackUpdate",
 )
 # These files belong only to the real C#/.NET10 launcher/tooling. They have

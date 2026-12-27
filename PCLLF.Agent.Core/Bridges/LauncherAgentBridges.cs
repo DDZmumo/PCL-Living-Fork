@@ -10,7 +10,6 @@ namespace PCLLF.Agent.Core.Bridges;
 
 public enum LauncherShellKind
 {
-    Classic = 0,
     GlassWorkbench = 1
 }
 

@@ -6,6 +6,7 @@
     [switch]$NativePayload,
     [switch]$Slim,
     [switch]$OfficialRelease,
+    [switch]$NeuroScene,
     [switch]$EnableLegacyLink
 )
 $ErrorActionPreference = 'Stop'
@@ -39,11 +40,23 @@ try {
             '-p:PublishSingleFile=true', '-p:IncludeNativeLibrariesForSelfExtract=true', '-p:EnableCompressionInSingleFile=false',
             '-p:PublishReadyToRun=false', '-p:PublishTrimmed=false', '-p:DebugType=none', '-p:DebugSymbols=false')
     }
+    if ($NeuroScene) { $publishArgs += '-p:EnableNeuroScene=true' }
     if ($EnableLegacyLink) { $publishArgs += '-p:EnableLegacyLink=true' }
     if ($OfficialRelease) { $publishArgs += '-p:LFOfficialRelease=true' }
     if ($OutputPath) { $publishArgs += @('--output', $OutputPath) }
     & $DotnetPath @publishArgs
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed with exit code $LASTEXITCODE" }
+    if ($NeuroScene -and ($Slim -or $NativePayload) -and $OutputPath) {
+        # Keep the embedded LivingPCL assembly identity and name only the
+        # finished special-edition executable after its release version.
+        $destination = (Get-Item -LiteralPath $OutputPath).FullName
+        $payload = Get-Item -LiteralPath (Join-Path $destination 'LivingPCL.exe')
+        if ($payload.VersionInfo.ProductVersion -cnotmatch '^neuro-v([0-9]+\.[0-9]+)$') {
+            throw 'The Neuro build is missing its special edition tag.'
+        }
+        $fileName = 'PCL-Living-Fork-neurosamasp-' + $Matches[1] + '.exe'
+        Move-Item -LiteralPath $payload.FullName -Destination (Join-Path $destination $fileName) -Force
+    }
     # The C# product project owns its apphost/bundle identity and publish layout.
 }
 finally {

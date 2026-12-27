@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: MPL-2.0
-extern alias classic;
-extern alias classicPresentation;
-extern alias classicWpf;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
@@ -9,27 +6,25 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using PCL;
 using PCLLF.Wpf.Glass;
-using ClassicFrost = classicPresentation::PCLLF.Presentation.Controls.ClassicFrost;
 
 namespace PCLLF.Native.Facade.Tests;
 
 // Opt-in, isolated WPF replay. Times are synchronous work on this dispatcher, not GPU frame times.
 internal static class RenderingMapChecks {
     internal static void VerifyCpuOnly() {
-        foreach (var assembly in new[] { typeof(UiEffects).Assembly, typeof(classicWpf::PCLLF.Wpf.Glass.UiEffects).Assembly }) {
-            var policy = assembly.GetType("PCLLF.Wpf.Glass.UiEffects", true)!;
-            Native.Check((bool)Native.Property(policy, "ForceCpu").GetValue(null)!, "CPU startup argument ignored.");
-            foreach (string type in new[] { "GlassCompositeEffect", "SceneBlurEffect", "SpectrumBarsEffect", "GlowEffect" }) {
-                var shader = assembly.GetType("PCLLF.Wpf.Glass." + type, true)!;
-                var lazies = shader.GetFields(Native.Flags).Where(f => f.FieldType == typeof(Lazy<System.Windows.Media.Effects.PixelShader>));
-                Native.Check(lazies.Any() && lazies.All(f => !((Lazy<System.Windows.Media.Effects.PixelShader>)f.GetValue(null)!).IsValueCreated),
-                    "An effect loaded bytecode in CPU mode.");
-            }
+        var assembly = typeof(UiEffects).Assembly;
+        var policy = assembly.GetType("PCLLF.Wpf.Glass.UiEffects", true)!;
+        Native.Check((bool)Native.Property(policy, "ForceCpu").GetValue(null)!, "CPU startup argument ignored.");
+        foreach (string type in new[] { "GlassCompositeEffect", "SceneBlurEffect", "SpectrumBarsEffect", "GlowEffect" }) {
+            var shader = assembly.GetType("PCLLF.Wpf.Glass." + type, true)!;
+            var lazies = shader.GetFields(Native.Flags).Where(f => f.FieldType == typeof(Lazy<System.Windows.Media.Effects.PixelShader>));
+            Native.Check(lazies.Any() && lazies.All(f => !((Lazy<System.Windows.Media.Effects.PixelShader>)f.GetValue(null)!).IsValueCreated),
+                "An effect loaded bytecode in CPU mode.");
         }
         using var current = Process.GetCurrentProcess();
         Native.Check(current.Modules.Cast<ProcessModule>().All(m => !string.Equals(m.ModuleName, "ui_effects.dll", StringComparison.OrdinalIgnoreCase)),
             "CPU mode loaded the native probe.");
-        Console.WriteLine("PASS CPU process override for both assemblies, no shader or native UI probe loaded.");
+        Console.WriteLine("PASS CPU process override for the WPF assembly, no shader or native UI probe loaded.");
     }
 
     internal static void Run(string mode) {
@@ -41,9 +36,7 @@ internal static class RenderingMapChecks {
         AppContext.SetSwitch("PCLLF.Rendering.FullSizeSnapshot", baseline);
         AppContext.SetSwitch("PCLLF.Rendering.ImmediateReport", baseline || mode == "immediate");
         AppContext.SetSwitch("PCLLF.Rendering.SmallSnapshot", mode == "small");
-        AppContext.SetSwitch("PCLLF.Rendering.LegacyCardFrost", baseline);
         AppContext.SetSwitch("PCLLF.Rendering.DisablePaletteCache", baseline);
-        AppContext.SetSwitch("PCLLF.Rendering.FailSharedFrost", mode == "fallback");
         var root = new Grid { Width = 1200, Height = 720, Background = Brushes.Black };
         var window = new Window { WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize,
             ShowActivated = false, ShowInTaskbar = false, Left = -30000, Top = -30000,
@@ -133,9 +126,7 @@ internal static class RenderingMapChecks {
                 return;
             }
             if (mode == "resize") {
-                Resize(root, picture, false);
-                Reset(root);
-                Resize(root, picture, true);
+                Resize(root, picture);
                 return;
             }
             if (mode == "shader") {
@@ -145,8 +136,6 @@ internal static class RenderingMapChecks {
             Console.WriteLine($"Rendering {mode}, {VisualTreeHelper.GetDpi(root).PixelsPerInchX} DPI");
             Measure("palette", () => GlassSidebarPalette.Sample(picture));
             foreach (int count in new[] { 1, 10, 50 }) {
-                ClassicCards(root, picture, !baseline && mode != "fallback", count);
-                Reset(root);
                 ModernCards(root, picture, count);
                 Reset(root);
             }
@@ -154,21 +143,19 @@ internal static class RenderingMapChecks {
         } finally { window.Close(); VisualAssetChecks.Drain(); }
     }
 
-    private static void Resize(Grid root, BitmapSource picture, bool classic) {
-        var cache = (classic ? typeof(classicWpf::PCLLF.Wpf.Glass.GlassMaterial) : typeof(GlassMaterial))
+    private static void Resize(Grid root, BitmapSource picture) {
+        var cache = typeof(GlassMaterial)
             .Assembly.GetType("PCLLF.Wpf.Glass.WallpaperBlurCache", true)!;
         long Builds() => (long)Native.Property(cache, "BuildCount").GetValue(null)!;
         var host = new Grid { Width = 1100, Height = 670, Background = new ImageBrush(picture) { Stretch = Stretch.Fill } };
         root.Resources["ColorBrushBackground"] = Brushes.Black;
         root.Children.Add(host);
-        if (classic) ClassicFrost.SetBackdrop(root, host);
         var stack = new System.Windows.Controls.Primitives.UniformGrid { Rows = 5, Columns = 10 };
         root.Children.Add(stack);
         _ = Stats(cache, host);
         var start = Builds();
         for (int i = 0; i < 50; ++i) {
-            FrameworkElement item = classic ? new ClassicFrost { CornerRadius = new CornerRadius(9) }
-                : new GlassSurface { WallpaperSource = picture, WallpaperHost = host, BlurRadius = 24,
+            var item = new GlassSurface { WallpaperSource = picture, WallpaperHost = host, BlurRadius = 24,
                     Background = Brushes.Gray, TintOpacity = .2, CornerRadius = new CornerRadius(9) };
             item.Margin = new Thickness(4);
             stack.Children.Add(item);
@@ -177,7 +164,6 @@ internal static class RenderingMapChecks {
         VisualAssetChecks.Drain();
         Native.Check(Builds() == start + 1, "Resize fixture did not start with one shared image.");
         BitmapSource? Current(UIElement item) {
-            if (item is ClassicFrost old) return ((old.Children[0] as Border)?.Background as ImageBrush)?.ImageSource as BitmapSource;
             var plane = VisualTreeHelper.GetChild(VisualTreeHelper.GetChild(item, 0), 0);
             var frame = Native.Get(plane, "Frame");
             return frame == null ? null : Native.Property(frame.GetType(), "Source").GetValue(frame) as BitmapSource;
@@ -189,7 +175,7 @@ internal static class RenderingMapChecks {
             host.Width = 1000 - change;
             root.UpdateLayout();
             if (change == 10) stack.Children.RemoveRange(10, 9);
-            if (!classic) ((GlassSurface)stack.Children[0]).TintOpacity = .1 + change * .01;
+            ((GlassSurface)stack.Children[0]).TintOpacity = .1 + change * .01;
         }
         Native.Check(Current(stack.Children[0]) == first, "Resize removed the previous blur before the replacement arrived.");
         VisualAssetChecks.Pump(() => Current(stack.Children[0]) is { } next && next != first, "coalesced CPU resize");
@@ -197,7 +183,7 @@ internal static class RenderingMapChecks {
         var last = Current(stack.Children[0]);
         Native.Check(Builds() == start + 2 && last!.IsFrozen && Math.Abs(last.Width - (host.ActualWidth + 96)) < .01 &&
             stack.Children.Cast<UIElement>().All(item => ReferenceEquals(Current(item), last)),
-            $"Resize fan-out failed: classic={classic}, builds={Builds()-start}, host={host.ActualWidth}, raster={last?.Width}.");
+            $"Resize fan-out failed:, builds={Builds()-start}, host={host.ActualWidth}, raster={last?.Width}.");
         // Keep both pixel workers occupied so the dispatcher can drain without racing a completed
         // blur. Presentation-only changes must leave the original job (and its capture) intact.
         using (var resume = new ManualResetEventSlim()) {
@@ -211,13 +197,13 @@ internal static class RenderingMapChecks {
                 object?[] args = [host, null];
                 Native.Check((bool)Native.Call(hosts.GetType(), "TryGetValue", hosts, args)!, "Missing host cache.");
                 var jobs = (System.Collections.IList)Native.Get(args[1]!, "Pending")!;
-                Native.Check(jobs.Count == 1, $"Expected one pending blur, classic={classic}, got {jobs.Count}.");
+                Native.Check(jobs.Count == 1, $"Expected one pending blur, got {jobs.Count}.");
                 var original = jobs[0];
                 for (int i = 0; i < 8; ++i) {
                     host.Opacity = .8 + i * .02;
                     VisualAssetChecks.Drain();
                     Native.Check(jobs.Count == 1 && ReferenceEquals(original, jobs[0]) && Current(stack.Children[0]) == last,
-                        $"Opacity animation restarted or dropped the resize blur, classic={classic}.");
+                        $"Opacity animation restarted or dropped the resize blur.");
                 }
                 host.Width -= 1;
                 root.UpdateLayout();
@@ -232,7 +218,7 @@ internal static class RenderingMapChecks {
         last = Current(stack.Children[0]);
         Native.Check(Builds() == start + 3 && last != null && Math.Abs(last.Width - (host.ActualWidth + 96)) < .01 &&
             stack.Children.Cast<UIElement>().All(item => ReferenceEquals(Current(item), last)), "Obsolete blur was published.");
-        Console.WriteLine($"PASS resize opacity classic={classic} updates=8 restarts=0 staleReplaced=True");
+        Console.WriteLine($"PASS resize opacity updates=8 restarts=0 staleReplaced=True");
         // A physical size change creates a fresh key. Evict old sizes while staying within both limits.
         for (int i = 0; i < 7; ++i) {
             host.Width -= 1;
@@ -248,20 +234,17 @@ internal static class RenderingMapChecks {
         var stats = Stats(cache, host);
         Native.Check(stats.Evictions >= 3 && stats.Count <= 6 && stats.Bytes <= 32_000_000 && Builds() == before,
             "Blur pool exceeded its cap or published after the last card detached.");
-        Console.WriteLine($"PASS resize classic={classic} layers=50 areaDip2={area:F1} changes=21 replacements=1 " +
+        Console.WriteLine($"PASS resize layers=50 areaDip2={area:F1} changes=21 replacements=1 " +
             $"hits={stats.Hits} evictions={stats.Evictions} bytes={stats.Bytes} entries={stats.Count}");
     }
 
     private static void CheckShaderSwitch(Window window, Grid root, BitmapSource source) {
-        Native.Check(UiEffects.Available && classicWpf::PCLLF.Wpf.Glass.UiEffects.Available,
-            "Build both WPF assemblies with EnableUiEffectsPrototype=true for this test.");
+        Native.Check(UiEffects.Available,
+            "Build the WPF assembly with EnableUiEffectsPrototype=true for this test.");
         var card = new GlassSurface { WallpaperSource = source, BlurRadius = 24, Background = Brushes.Navy,
             Width = 280, Height = 120, TintOpacity = .5, Child = new TextBlock { Text = "UI" } };
-        var oldCard = new classicWpf::PCLLF.Wpf.Glass.GlassSurface { WallpaperSource = source, BlurRadius = 24,
-            Background = Brushes.Navy, Width = 280, Height = 120, TintOpacity = .5 };
         var glow = new LauncherUpdateCardBackground { Width = 320, Height = 140 };
-        var oldGlow = new classic::PCL.LauncherUpdateCardBackground { Width = 320, Height = 140 };
-        var ui = new StackPanel { Children = { card, oldCard, glow, oldGlow } };
+        var ui = new StackPanel { Children = { card, glow } };
         root.Children.Add(ui);
         root.UpdateLayout();
         VisualAssetChecks.Drain();
@@ -269,29 +252,24 @@ internal static class RenderingMapChecks {
             ((UIElement)VisualTreeHelper.GetChild(VisualTreeHelper.GetChild(control, 0), 0)).Effect?.GetType().Name == "GlassCompositeEffect";
         foreach (int mode in new[] { 0, 1, 2, 1, 2 }) {
             UiEffects.SetBackend(window, mode);
-            classicWpf::PCLLF.Wpf.Glass.UiEffects.SetBackend(window, mode);
             ModTheme.RefreshDecorations();
-            classic::PCL.ModTheme.RefreshDecorations();
             VisualAssetChecks.Drain();
             bool expected = UiEffects.CanUseShader(card);
-            Native.Check(Shading(card) == expected && Shading(oldCard) == expected && card.Child.Effect == null,
-                "Glass effect missed a shell switch or affected foreground.");
-            foreach (var surface in new Grid[] { glow, oldGlow }) {
-                bool enabled = expected && PCLLF.Wpf.Motion.MotionPreferences.AllowsAnimation;
-                Native.Check((surface.Children[0].Effect != null) == enabled &&
-                    (surface.Children[1].Visibility == Visibility.Collapsed) == enabled,
-                    "Glow fallback left a duplicate or missing layer.");
-            }
-            Console.WriteLine($"SHADER mode={mode} hardwareEligible={expected} modern={Shading(card)} classic={Shading(oldCard)}");
+            Native.Check(Shading(card) == expected && card.Child.Effect == null,
+                "Glass effect missed a backend change or affected foreground.");
+            bool enabled = expected && PCLLF.Wpf.Motion.MotionPreferences.AllowsAnimation;
+            Native.Check((glow.Children[0].Effect != null) == enabled &&
+                (glow.Children[1].Visibility == Visibility.Collapsed) == enabled,
+                "Glow fallback left a duplicate or missing layer.");
+            Console.WriteLine($"SHADER mode={mode} hardwareEligible={expected} modern={Shading(card)}");
         }
         root.Children.Clear();
         VisualAssetChecks.Drain();
-        Native.Check(!(bool)Native.Get(glow, "moving")! && !(bool)Native.Get(oldGlow, "moving")!, "Detached glow kept animating.");
+        Native.Check(!(bool)Native.Get(glow, "moving")!, "Detached glow kept animating.");
     }
 
     private static void Reset(Grid root) {
         root.Children.Clear();
-        ClassicFrost.SetBackdrop(root, null);
         root.UpdateLayout();
         VisualAssetChecks.Drain();
     }
@@ -311,59 +289,6 @@ internal static class RenderingMapChecks {
 
     private static (long Hits, long Evictions, long Bytes, int Count) Stats(Type type, FrameworkElement host) =>
         ((long, long, long, int))Native.Call(type, "Statistics", null, host)!;
-
-    private static void ClassicCards(Grid root, BitmapSource picture, bool shared, int count) {
-        var cache = typeof(classicWpf::PCLLF.Wpf.Glass.GlassMaterial).Assembly
-            .GetType("PCLLF.Wpf.Glass.WallpaperBlurCache", true)!;
-        long Builds() => (long)Native.Property(cache, "BuildCount").GetValue(null)!;
-        long start = Builds();
-        var backdrop = new Canvas { Background = new ImageBrush(picture) { Stretch = Stretch.UniformToFill } };
-        _ = Stats(cache, backdrop);
-        var stack = new StackPanel { MinHeight = 756 };
-        for (int i = 0; i < count; i++) stack.Children.Add(new ClassicFrost {
-            Height = 64, Margin = new Thickness(20, 4, 20, 4), CornerRadius = new CornerRadius(8)
-        });
-        var scroll = new ScrollViewer { Content = stack, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden };
-        root.Resources["ColorBrushBackground"] = Brushes.Black;
-        root.Children.Add(backdrop);
-        root.Children.Add(scroll);
-        ClassicFrost.SetBackdrop(root, backdrop);
-        root.UpdateLayout();
-        VisualAssetChecks.Drain();
-        long prepared = Builds();
-        var raster = new RenderTargetBitmap(1200, 720, 96, 96, PixelFormats.Pbgra32);
-        int offset = 0;
-        Measure($"scroll{count}", () => {
-            scroll.ScrollToVerticalOffset(count == 50 ? offset : offset % 72);
-            offset += 36;
-            root.UpdateLayout();
-            raster.Render(root);
-        });
-        var stats = Stats(cache, backdrop);
-        Console.WriteLine($"CACHE classic n={count} built={prepared - start} scrollRebuilds={Builds() - prepared} hits={stats.Hits} bytes={stats.Bytes} entries={stats.Count}");
-        Native.Check(prepared - start == (shared ? 1 : 0) && Builds() == prepared, "Unexpected card raster rebuild count.");
-        var sample = new byte[4];
-        raster.CopyPixels(new Int32Rect(599, 36, 1, 1), sample, 4, 0);
-        Native.Check(sample[0] > 40 && sample[2] > 40, "Card did not blur the red/blue seam.");
-        Console.WriteLine($"Card seam BGR={sample[0]},{sample[1]},{sample[2]}");
-        var card = (ClassicFrost)stack.Children[count == 50 ? 15 : 0];
-        var slice = (Border)card.Children[0];
-        if (shared) {
-            Native.Check(slice.Background is ImageBrush { ImageSource: BitmapSource } && slice.Effect == null,
-                "Visible card still uses its own blur.");
-            var first = ((ImageBrush)slice.Background).ImageSource;
-            card.IsSidebar = true;
-            VisualAssetChecks.Drain();
-            Native.Check(Builds() == prepared + 1 && slice.Background is ImageBrush sidebar &&
-                !ReferenceEquals(first, sidebar.ImageSource), "Sidebar did not use a distinct radius.");
-            card.IsSidebar = false;
-            backdrop.Opacity = .4;
-            Native.Check(slice.Background is ImageBrush faded && ReferenceEquals(faded.ImageSource, first) &&
-                Math.Abs(faded.Opacity - .4) < .001, "Opacity change rebuilt or lost the shared frame.");
-            backdrop.Background = new ImageBrush(picture) { TileMode = TileMode.Tile };
-            Native.Check(slice.Background is VisualBrush && slice.Effect != null, "A tiled wallpaper used the wrong sampling path.");
-        }
-    }
 
     private static void ModernCards(Grid root, BitmapSource picture, int count) {
         var cache = typeof(GlassSurface).Assembly.GetType("PCLLF.Wpf.Glass.WallpaperBlurCache", true)!;

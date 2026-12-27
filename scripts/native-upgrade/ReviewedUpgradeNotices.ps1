@@ -8,7 +8,7 @@ function Get-ReviewedUpgradeCaption([string]$NativeVersion) {
   return 'PCL Living Fork '+$NativeVersion+$nl+$nl+$highlights
  }
  if($NativeVersion -ceq '1.8.3'){
-  $highlights='- 经典版和现代版均可锁定模组、资源包和光影包，锁定后不再提醒或安装更新'+$nl+'- 支持按已锁定筛选、跨页批量锁定和解锁，灰度图标保留原有透明度'+$nl+'- 更新模组时复用未变化的依赖索引，减少硬盘读取并优化更新后的列表刷新'+$nl+'- 修复工具命令退出前意外触发账号配置迁移的问题'+$nl+'- Windows x64 正式版需 .NET 10 Desktop Runtime'
+  $highlights='- 可锁定模组、资源包和光影包，锁定后不再提醒或安装更新'+$nl+'- 支持按已锁定筛选、跨页批量锁定和解锁，灰度图标保留原有透明度'+$nl+'- 更新模组时复用未变化的依赖索引，减少硬盘读取并优化更新后的列表刷新'+$nl+'- 修复工具命令退出前意外触发账号配置迁移的问题'+$nl+'- Windows x64 正式版需 .NET 10 Desktop Runtime'
   return 'PCL Living Fork '+$NativeVersion+$nl+$nl+$highlights
  }
  if($NativeVersion -ceq '1.8.2'){

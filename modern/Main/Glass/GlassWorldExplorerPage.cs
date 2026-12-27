@@ -27,7 +27,6 @@ internal partial class GlassWorldExplorerPage : Grid, IDisposable
     readonly GlassPageResources theme;
     readonly WrapPanel header = new();
     readonly GlassVoxelStage stage;
-    readonly bool classic;
     Grid scene => stage.Scene;
     readonly TextBlock title, status, probe, sourceNote;
     readonly TextBox seed = GlassDialogControls.TextBox("0");
@@ -61,10 +60,9 @@ internal partial class GlassWorldExplorerPage : Grid, IDisposable
         : this(WorldPreviewInstance.From(owner), entry, close, explore: explore) { }
 
     internal GlassWorldExplorerPage(WorldPreviewInstance? owner = null, InstanceResourceEntryData? entry = null, Action? close = null,
-        WorldSeedRequest? request = null, Action<WorldSeedRequest>? explore = null, bool classicStyle = false)
+        WorldSeedRequest? request = null, Action<WorldSeedRequest>? explore = null)
     {
-        classic = classicStyle;
-        stage = classic ? new GlassVoxelStage(ClassicPageStyle.CardRadius, ClassicPageStyle.ControlRadius) : new GlassVoxelStage();
+        stage = new GlassVoxelStage();
         this.owner = owner ?? request?.Instance;
         this.entry = entry;
         this.request = request;
@@ -74,7 +72,7 @@ internal partial class GlassWorldExplorerPage : Grid, IDisposable
         Margin = new Thickness(0, 10, 0, 14);
         RowDefinitions.Add(new() { Height = GridLength.Auto });
         RowDefinitions.Add(new());
-        title = Label(entry?.Name ?? "种子探索器", classic ? 15 : 18);
+        title = Label(entry?.Name ?? "种子探索器", 18);
         title.MaxWidth = 175;
         title.FontWeight = FontWeights.SemiBold;
         probe = Label(LauncherText.Get("移动鼠标查看方块和群系"), 12);
@@ -91,16 +89,11 @@ internal partial class GlassWorldExplorerPage : Grid, IDisposable
         var versions = SeedWorldSource.Versions.Concat(WorldGenRuntime.Versions).Distinct()
             .OrderByDescending(s => Version.Parse(s)).ToList();
         if (request?.Version is { Length: > 0 } v && !versions.Contains(v)) versions.Insert(0, v);
-        version = Picker("Java 版本", classic ? 106 : 114, versions);
+        version = Picker("Java 版本", 114, versions);
         version.SelectedItem = SeedWorldSource.Versions[0];
         if (entry == null)
         {
-            seed.Width = classic ? 150 : 182;
-            if (classic) header.SizeChanged += (_, args) =>
-            {
-                double width = Math.Clamp(args.NewSize.Width - 448, 115, 182);
-                if (Math.Abs(seed.Width - width) >= 1) seed.Width = width;
-            };
+            seed.Width = 182;
             seed.MaxLength = 256;
             seed.Text = request?.Seed.ToString() ?? "0";
             AutomationProperties.SetName(seed, LauncherText.Get("世界种子"));
@@ -128,10 +121,10 @@ internal partial class GlassWorldExplorerPage : Grid, IDisposable
             Add(header, exploreButton);
             Add(header, Icon("M20,4 V10 H14 M19.5,10 A7,7 0 1 0 20,15", "刷新存档", () => ReadSave(true)));
         }
-        var bar = classic ? ClassicPageStyle.Card(header, new Thickness(12, 8, 12, 8)) : Plate(header, new Thickness(9, 6, 9, 6));
-        bar.Margin = new(0, 0, 0, classic ? 15 : 10);
+        var bar = Plate(header, new Thickness(9, 6, 9, 6));
+        bar.Margin = new(0, 0, 0, 10);
         Children.Add(bar);
-        var body = classic ? ClassicPageStyle.Card(stage, new Thickness(0)) : Plate(stage, new Thickness(0));
+        var body = Plate(stage, new Thickness(0));
         SetRow(body, 1);
         Children.Add(body);
         stage.SizeChanged += (_, e) => FitHud(e.NewSize);

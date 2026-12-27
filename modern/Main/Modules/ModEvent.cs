@@ -264,10 +264,6 @@ namespace PCL
                 ModMain.Hint("自定义页面的操作已被安全限制拦截。", ModMain.HintType.Red);
                 return;
             }
-            if (LauncherEntryPoint.ClassicContentAction is { } dispatch) {
-                dispatch(Type.ToString(), Arg);
-                return;
-            }
             if (Type == EventType.打开帮助) {
                 LauncherHelpCatalog.Open(Arg);
                 return;

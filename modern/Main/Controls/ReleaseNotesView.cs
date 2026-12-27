@@ -30,7 +30,7 @@ internal sealed class ReleaseNotesView : FlowDocumentScrollViewer, IGlassDialogC
         VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
         HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
         Background = Brushes.Transparent;
-        Height = Math.Clamp((ModMain.FrmMain?.ActualHeight ?? 640) - 220, 180, 440);
+        Height = Math.Clamp((NeuroSceneOptions.Workbench?.ActualHeight ?? ModMain.FrmMain?.ActualHeight ?? 640) - 220, 180, 440);
         Document = new FlowDocument { FontSize = 14, FontFamily = new FontFamily("Microsoft YaHei UI"), PagePadding = new Thickness(0, 0, 10, 0),
             ColumnWidth = double.PositiveInfinity, Background = Brushes.Transparent };
         Document.SetResourceReference(TextElement.ForegroundProperty, "GlassPresentationText");

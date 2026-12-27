@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MPL-2.0
-extern alias classic;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
@@ -38,25 +37,6 @@ internal static class TerracottaLobbyChecks
         } catch (InvalidDataException) { }
 
         CheckDiagnostics();
-        ShellSwitchMemoryChecks.CheckClassicRelease(false, window => {
-            using var controller = new classic::PCL.TerracottaLobbyController(window);
-            using var view = new classic::PCL.ClassicTerracottaLobbyView(controller);
-            var diagnostics = (classic::PCL.TerracottaDiagnosticPanel)Native.Get(view, "_diagnostics")!;
-            var button = (classic::PCL.MyButton)Native.Get(diagnostics, "_action")!;
-            Native.Check(button.Text == "开始检测" && !controller.IsDiagnosing && controller.Diagnosis is null,
-                "Classic lobby did not make preflight explicitly opt-in.");
-            Native.Set(controller, "<Diagnosis>k__BackingField", classic::PCL.TerracottaDiagnostics.Evaluate(true, true, true,
-                classic::PCL.TerracottaDiagnostics.Mapping.Stable, [true, true, true], classic::PCL.TerracottaDiagnostics.Filtering.PortLikely));
-            diagnostics.Refresh(controller);
-            CheckLayout((System.Windows.Controls.Panel)diagnostics.Parent, diagnostics, "classic");
-            using var ipc = new classic::PCL.TerracottaConnection(http);
-            Native.Set(controller, "_connection", ipc);
-            try {
-                Native.Call(controller.GetType(), "SetRoom", controller, new classic::PCL.TerracottaRoom("guest-ok", 1, null, "127.0.0.1", null, null));
-                Native.Call(view.GetType(), "Refresh", view);
-                Native.Check(button.Text == "检测游戏端口" && !controller.IsDiagnosing, "Classic lobby did not switch to game verification.");
-            } finally { Native.Set(controller, "_connection", null); }
-        });
         CheckUpdateCatalogue();
         CheckReleaseReceipt(Path.Combine(environment.Data, "terracotta-receipt"));
         string? components = Environment.GetEnvironmentVariable("PCLLF_TERRACOTTA_TEST_COMPONENTS");
@@ -80,7 +60,7 @@ internal static class TerracottaLobbyChecks
                 var boundsToDraw = new System.Windows.Rect(0, 0, width, split.ActualHeight);
                 var surface = new System.Windows.Media.DrawingVisual();
                 using (var drawing = surface.RenderOpen()) {
-                    drawing.DrawRectangle(name == "classic" ? System.Windows.Media.Brushes.White : System.Windows.Media.Brushes.SlateGray, null, boundsToDraw);
+                    drawing.DrawRectangle(System.Windows.Media.Brushes.SlateGray, null, boundsToDraw);
                     drawing.DrawRectangle(new System.Windows.Media.VisualBrush(split) { AutoLayoutContent = false,
                         Viewbox = boundsToDraw, ViewboxUnits = System.Windows.Media.BrushMappingMode.Absolute }, null, boundsToDraw);
                 }

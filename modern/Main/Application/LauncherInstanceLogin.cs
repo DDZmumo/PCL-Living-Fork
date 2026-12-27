@@ -250,18 +250,9 @@ internal sealed record InstanceLogin(Provider? Method, string? SiteId = null)
 
     private static void RefreshAccount()
     {
-#if PCLLF_CLASSIC
-        if (ModMain.FrmLaunchLeft is not { } source) return;
-        var provider = Settings.Get<Provider>("LoginType");
-        if (provider == Provider.Ms) source.RadioLoginType5.Checked = true;
-        if (provider == Provider.Legacy) source.RadioLoginType0.Checked = true;
-        source.RefreshPage(true, false);
-        foreach (var panel in source.PanInput.Children.OfType<ClassicAccountPanel>()) panel.Refresh();
-#else
         FormMain.RefreshLaunchAccount(true, false);
         if (ModMain.FrmMain.IsLoaded && ModMain.FrmMain.GlassInitialSelectionComplete)
             LauncherAccountSession.LoadActiveSkin();
-#endif
     }
 }
 
@@ -277,11 +268,7 @@ public partial class Settings
             Backend.WriteAccountValues(new Dictionary<string, object?> { ["LfSkinSites"] = json });
             return;
         }
-#if PCLLF_CLASSIC
-        const Provider primary = Provider.Legacy;
-#else
         var primary = LauncherAccountSession.Primary;
-#endif
         Backend.WriteWithoutSelectedSite(json, StoredLoginType == Provider.Auth ? primary : null);
     }
 }

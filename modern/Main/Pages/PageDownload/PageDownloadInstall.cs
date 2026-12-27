@@ -210,7 +210,8 @@ public class PageDownloadInstall : GlassWorkspacePage, IRefreshable
     private protected GlassInstallComponentCard GetCard(InstallKind kind) => _cards[kind];
     private protected ModLoader.LoaderBase? GetComponentLoader(InstallKind kind) => _componentLoaders.GetValueOrDefault(kind);
     private protected void ScrollHome() => Scroll?.ScrollToTop();
-    private protected void SetInstanceIcon(string? address) => _instanceIcon.Source = GlassShellRuntime.LoadInstanceIcon(address);
+    private protected void SetInstanceIcon(string? address) => _instanceIcon.Source =
+        !_modify && NeuroSceneOptions.Enabled ? GlassInstallRow.MinecraftIcon(address) : GlassShellRuntime.LoadInstanceIcon(address);
 
     private InstallHost CreateHost()
     {
@@ -309,7 +310,7 @@ public class PageDownloadInstall : GlassWorkspacePage, IRefreshable
 
     private Button LatestTile(GlassInstallRow row, Action<FrameworkElement, MouseButtonEventArgs?> click)
     {
-        var icon = new Image { Source = GlassInstallRow.Icon(row.Logo), Width = 44, Height = 44, Stretch = Stretch.Uniform,
+        var icon = new Image { Source = GlassInstallRow.MinecraftIcon(row.Logo), Width = 44, Height = 44, Stretch = Stretch.Uniform,
             Margin = new Thickness(0, 0, 16, 0), VerticalAlignment = VerticalAlignment.Center };
         var version = Theme.Text(row.Title);
         version.FontSize = 24;
@@ -325,6 +326,9 @@ public class PageDownloadInstall : GlassWorkspacePage, IRefreshable
         var labels = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { version, info, install } };
         var content = new DockPanel { Children = { icon, labels } };
         DockPanel.SetDock(icon, Dock.Left);
+#if NEURO_SCENE
+        if (NeuroSceneOptions.Enabled) NeuroPostcards.DecorateRelease(content, row.Tag is JObject data && (string?)data["type"] == "snapshot");
+#endif
         var tile = new Button { Style = Theme.Style("GlassPresentationButton"), MinHeight = 112, Margin = new Thickness(0, 0, 12, 0), ToolTip = row.Info };
         tile.SetResourceReference(BorderBrushProperty, "GlassPresentationEdge");
         // The tiles sit on the wallpaper without a card, so each carries its own frosted layer.

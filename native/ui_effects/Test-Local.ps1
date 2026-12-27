@@ -3,7 +3,7 @@
 # Run from a restored checkout. Use only test executables; never start an interactive user profile.
 [CmdletBinding()]
 param(
-    [ValidateSet('Core', 'Gpu', 'Motion', 'Media', 'Idle', 'Sleep', 'GameMemory', 'FirstSwitch', 'Profile', 'Composition', 'Package')]
+    [ValidateSet('Core', 'Gpu', 'Motion', 'Media', 'Idle', 'Sleep', 'GameMemory', 'Profile', 'Composition', 'Package')]
     [string] $Suite = 'Core',
     [switch] $Standard,
     [switch] $Build,
@@ -96,7 +96,6 @@ switch ($Suite) {
         foreach ($mode in 'scene','resize','B','decor','audio') {
             Invoke-RenderGroup $mode 'glass-modal-lifecycle' @{PCLLF_RENDER_BENCH=$mode}
         }
-        Invoke-RenderGroup classic 'shell-switch-memory' @{PCLLF_CLASSIC_MATERIAL=1}
         Invoke-RenderGroup safe-shell 'glass-shell' -Cpu
     }
     Gpu {
@@ -119,11 +118,10 @@ switch ($Suite) {
         Invoke-RenderGroup contrast 'glass-low-opacity-contrast' @{PCLLF_RENDER_PALETTE=1}
     }
     Motion {
-        Invoke-RenderGroup motion 'shell-switch-memory' @{PCLLF_MOTION_REPLAY=1}
+        Invoke-RenderGroup motion 'glass-launch-log' @{PCLLF_MOTION_REPLAY=1}
         Invoke-RenderGroup edges 'glass-window' @{PCLLF_MODAL_PROBE='edges'}
         Invoke-RenderGroup alloc 'glass-modal-lifecycle' @{PCLLF_RENDER_BENCH='alloc'}
         Invoke-RenderGroup page 'glass-modal-lifecycle' @{PCLLF_RENDER_BENCH='page'}
-        Invoke-RenderGroup switches 'shell-switch-memory' @{PCLLF_RENDER_SWITCH_SOAK=1;PCLLF_SHELL_MEMORY=1}
         foreach ($group in 'glass-startup-rail','glass-rail-layout','glass-onboarding-tour','glass-favorite-note-motion') {
             Invoke-RenderGroup $group $group
         }
@@ -133,7 +131,6 @@ switch ($Suite) {
             $sample = (Get-Item -LiteralPath (Join-Path $root "artifacts/idle-investigation/$clip.mp4")).FullName
             Invoke-RenderGroup $clip 'glass-window' @{PCLLF_VIDEO_WALLPAPER_SAMPLE=$sample;PCLLF_VIDEO_SOAK='matrix';PCLLF_CLOSE_REPLAY=1}
         }
-        Invoke-RenderGroup handoff 'glass-window' @{PCLLF_RENDER_HANDOFF=(Join-Path $root 'artifacts/idle-investigation/perf-video.mp4')}
         Invoke-RenderGroup audio-device 'glass-modal-lifecycle' @{PCLLF_RENDER_BENCH='audio-device'}
     }
     Idle {
@@ -154,18 +151,6 @@ switch ($Suite) {
         $sample = (Get-Item -LiteralPath (Join-Path $root 'artifacts/idle-investigation/perf-uhd.mp4')).FullName
         for ($round=1; $round -le $Rounds; $round++) {
             Invoke-RenderGroup "suspend-$round" 'glass-window' @{PCLLF_BACKGROUND_REPLAY=$sample;PCLLF_BACKGROUND_BENCH=1}
-        }
-    }
-    FirstSwitch {
-        Invoke-RenderGroup return 'glass-window' @{PCLLF_SHELL_COST='classic';PCLLF_SHELL_VERIFY=1;PCLLF_HOT_SHELL=1}
-        for ($round=1; $round -le $Rounds; $round++) {
-            foreach ($targetShell in 'classic','modern') {
-                foreach ($warm in @((($round+1)%2), ($round%2))) {
-                    Invoke-RenderGroup "$targetShell-$round-$warm" 'glass-window' @{
-                        PCLLF_SHELL_COST=$targetShell;PCLLF_HOT_SHELL=$warm;PCLLF_SWITCH_PREVIOUS=1
-                    }
-                }
-            }
         }
     }
     Composition {

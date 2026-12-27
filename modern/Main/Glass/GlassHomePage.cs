@@ -18,14 +18,14 @@ namespace PCL;
 
 internal sealed class GlassHomePage : ContentControl, IDisposable
 {
-    private const double SegmentWidth = 78;
+    private static double SegmentWidth => NeuroSceneOptions.Enabled ? 90 : 78;
     private bool _disposed;
     private const string NewChatGlyph = "M12,5 V19 M5,12 H19";
     private const string HistorySidebarGlyph = "M4,5 H20 A1.5,1.5 0 0 1 21.5,6.5 V17.5 A1.5,1.5 0 0 1 20,19 H4 A1.5,1.5 0 0 1 2.5,17.5 V6.5 A1.5,1.5 0 0 1 4,5 Z M15,5 V19";
     private const string UndoGlyph = "M9,14 L4,9 L9,4 M4,9 H14.5 A4.5,4.5 0 0 1 14.5,18 H11";
 
-    private readonly TextBox? _launchLog;
-    private readonly GlassSurface? _logCard;
+    private readonly TextBox _launchLog;
+    private readonly GlassSurface _logCard;
     private readonly GlassPageResources _resources;
     private readonly FrameworkElement _homeSurface;
     private readonly ScaleTransform _homeDepthScale = new(1, 1);
@@ -33,6 +33,7 @@ internal sealed class GlassHomePage : ContentControl, IDisposable
     private readonly SpringMotion _depthTransitionSpring;
     private readonly Grid _topBar;
     private readonly GlassSurface _modeSwitcherBar;
+    internal GlassSurface ModeSwitcherBar => _modeSwitcherBar;
     private readonly TranslateTransform _activePillTransform;
     private readonly SpringMotion _activePillSpring;
     private readonly Button _homeTabButton;
@@ -44,6 +45,10 @@ internal sealed class GlassHomePage : ContentControl, IDisposable
     private readonly Grid _bodyHost;
     private GlassAgentChatView? _agentChatView;
     private bool _showingAi;
+#if NEURO_SCENE
+    internal bool ShowingAgent => _showingAi;
+    internal event Action? ModeChanged;
+#endif
     private bool _refreshOnHome;
 
     internal ScrollViewer Scroll { get; }
@@ -57,75 +62,67 @@ internal sealed class GlassHomePage : ContentControl, IDisposable
     private readonly LauncherAgentChatHistoryStore _history;
     internal GlassHomePage() : this(new LauncherAgentChatHistoryStore(LauncherAgentConfigStore.DataDirectory)) { }
 
-    internal bool AgentBusy => _agentChatView?.IsBusy == true;
-    private readonly bool _classic;
-    private readonly TranslateTransform _classicReveal = new();
-
-    internal GlassHomePage(LauncherAgentChatHistoryStore history) : this(history, null) { }
-
-    internal GlassHomePage(LauncherAgentChatHistoryStore history, ScrollViewer? classicHome)
+    internal GlassHomePage(LauncherAgentChatHistoryStore history)
     {
         _history = history;
-        _classic = classicHome != null;
         Focusable = false;
         HorizontalContentAlignment = HorizontalAlignment.Stretch;
         VerticalContentAlignment = VerticalAlignment.Stretch;
         Resources.MergedDictionaries.Add(GlassPageResources.GetSharedResources());
-        _resources = new GlassPageResources(this, paletteChanged: _classic ? null : Homepage.ApplyPalette);
+        _resources = new GlassPageResources(this, paletteChanged: Homepage.ApplyPalette);
         LegacyThemePalette.Watch(this, RefreshAppearance);
         SetResourceReference(FontFamilyProperty, "GlassPresentationFont");
 
-        // Classic already owns the custom homepage, loader, scroll position and launch log.
-        if (classicHome != null)
+        var sections = new StackPanel { Margin = new Thickness(25, 25, 25, 10) };
+        Grid.SetIsSharedSizeScope(sections, true);
+        Scroll = new ScrollViewer
         {
-            Scroll = classicHome;
-            _homeSurface = new Grid { Children = { classicHome } };
-        }
-        else
+            Content = sections,
+            Style = (Style)FindResource("GlassPresentationScrollViewer"),
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            PanningMode = PanningMode.VerticalOnly
+        };
+        SmoothScroll.SetIsEnabled(Scroll, true);
+        _homeSurface = new ScrollEdgeFade(Scroll);
+
+        sections.Children.Add(Homepage);
+
+        var log = new StackPanel { Margin = new Thickness(20, 16, 20, 14) };
+        var title = new TextBlock { Text = LauncherText.Get("启动日志"), FontSize = 17, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 9) };
+        title.SetResourceReference(TextElement.ForegroundProperty, "GlassPresentationText");
+        log.Children.Add(title);
+        _launchLog = new TextBox
         {
-            var sections = new StackPanel { Margin = new Thickness(25, 25, 25, 10) };
-            Grid.SetIsSharedSizeScope(sections, true);
-            Scroll = new ScrollViewer
-            {
-                Content = sections,
-                Style = (Style)FindResource("GlassPresentationScrollViewer"),
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-                PanningMode = PanningMode.VerticalOnly
-            };
-            SmoothScroll.SetIsEnabled(Scroll, true);
-            _homeSurface = new ScrollEdgeFade(Scroll);
-
-            sections.Children.Add(Homepage);
-
-            var log = new StackPanel { Margin = new Thickness(20, 16, 20, 14) };
-            var title = new TextBlock { Text = LauncherText.Get("启动日志"), FontSize = 17, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 9) };
-            title.SetResourceReference(TextElement.ForegroundProperty, "GlassPresentationText");
-            log.Children.Add(title);
-            _launchLog = new TextBox
-            {
-                IsReadOnly = true,
-                IsUndoEnabled = false,
-                TextWrapping = TextWrapping.Wrap,
-                AcceptsReturn = true,
-                Background = Brushes.Transparent,
-                BorderThickness = new Thickness(0),
-                VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
-            };
-            _launchLog.SetResourceReference(ForegroundProperty, "GlassPresentationText");
-            log.Children.Add(_launchLog);
-            _logCard = GlassPageResources.Plate(log, new Thickness(0, 0, 0, 12));
-            _logCard.Visibility = Visibility.Collapsed;
-            sections.Children.Add(_logCard);
-        }
+            IsReadOnly = true,
+            IsUndoEnabled = false,
+            TextWrapping = TextWrapping.Wrap,
+            AcceptsReturn = true,
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
+        };
+        _launchLog.SetResourceReference(ForegroundProperty, "GlassPresentationText");
+        log.Children.Add(_launchLog);
+        _logCard = GlassPageResources.Plate(log, new Thickness(0, 0, 0, 12));
+        _logCard.Visibility = Visibility.Collapsed;
+        sections.Children.Add(_logCard);
         _homeSurface.RenderTransformOrigin = new Point(0.5, 0.5);
         _homeSurface.RenderTransform = _homeDepthScale;
 
         // Top centered Codex-style frosted pill switcher: 「主页 | AI」
         _activePillTransform = new TranslateTransform();
-        _modeSwitcherBar = GlassControls.SegmentTrack(SegmentWidth, 2, _activePillTransform, out var pillGrid,
-            trackRadius: _classic ? new CornerRadius(18) : null);
+        _modeSwitcherBar = GlassControls.SegmentTrack(SegmentWidth, 2, _activePillTransform, out var pillGrid);
+        if (NeuroSceneOptions.Enabled) {
+            _modeSwitcherBar.CornerRadius = new CornerRadius(11);
+            _modeSwitcherBar.TintOpacity = 1;
+            if (pillGrid.Children[0] is Border selected) {
+                selected.CornerRadius = new CornerRadius(8);
+                selected.BorderThickness = new Thickness(0);
+                selected.SetResourceReference(Border.BackgroundProperty, "NeuroActiveRow");
+            }
+        }
         _modeSwitcherBar.HorizontalAlignment = HorizontalAlignment.Center;
         _modeSwitcherBar.VerticalAlignment = VerticalAlignment.Center;
         _homeTabButton = CreatePillSegmentButton("主页");
@@ -144,7 +141,7 @@ internal sealed class GlassHomePage : ContentControl, IDisposable
             MotionTokens.Toggle);
 
         // Top-right minimal frosted pill for AI actions
-        _undoSettingsButton = GlassControls.Circle(UndoGlyph, LauncherText.Get("撤销 LivingAgent 上次修改的设置"));
+        _undoSettingsButton = GlassControls.Circle(UndoGlyph, "撤销 LivingAgent 上次修改的设置");
         _undoSettingsButton.Visibility = Visibility.Collapsed;
         _undoSettingsButton.Margin = new Thickness(0, 0, 2, 0);
         _undoSettingsButton.Click += async (_, _) =>
@@ -164,7 +161,7 @@ internal sealed class GlassHomePage : ContentControl, IDisposable
         actionsRow.Children.Add(_newChatButton);
         actionsRow.Children.Add(_historyToggleButton);
 
-        _aiHeaderActionsPlate = GlassControls.Pill(actionsRow, _classic ? new CornerRadius(18) : null);
+        _aiHeaderActionsPlate = GlassControls.Pill(actionsRow);
         _aiHeaderActionsPlate.HorizontalAlignment = HorizontalAlignment.Right;
         _aiHeaderActionsPlate.VerticalAlignment = VerticalAlignment.Center;
         _aiHeaderActionsPlate.Visibility = Visibility.Collapsed;
@@ -172,7 +169,7 @@ internal sealed class GlassHomePage : ContentControl, IDisposable
         _topBar = new Grid
         {
             Height = 40,
-            Margin = new Thickness(10, _classic ? 9 : 2, 10, 8),
+            Margin = new Thickness(10, 2, 10, 8),
             Visibility = Visibility.Collapsed
         };
         _topBar.SizeChanged += (_, _) => AlignModeSwitcher();
@@ -209,7 +206,6 @@ internal sealed class GlassHomePage : ContentControl, IDisposable
     {
         RefreshAppearance();
         RefreshAgentAvailability();
-        if (_classic) return;
         if (_showingAi) { _refreshOnHome = true; return; }
         Scroll.ScrollToTop();
         Loader.Refresh();
@@ -218,14 +214,14 @@ internal sealed class GlassHomePage : ContentControl, IDisposable
     internal void RefreshAppearance()
     {
         _resources.ApplyPalette();
-        if (_logCard != null) _logCard.Visibility = ModBase.ModeDebug ? Visibility.Visible : Visibility.Collapsed;
+        _logCard.Visibility = ModBase.ModeDebug ? Visibility.Visible : Visibility.Collapsed;
         if (_showingAi) _agentChatView?.RefreshAppearance();
         // The tab brushes are dynamic resources. Only a mode change needs to
         // replace their bindings or retarget the indicator animation.
     }
 
-    // The classic and modern home pages share this view. Keep the user's preference across temporary unlocks.
-    internal static bool AgentAvailable => !PCLCS.PackGuard.ModeEnabled() && LauncherAgentConfigStore.Current.Enabled;
+    // Keep the user's preference across temporary unlocks.
+    private static bool AgentAvailable => !PCLCS.PackGuard.ModeEnabled() && LauncherAgentConfigStore.Current.Enabled;
 
     internal void RefreshAgentAvailability()
     {
@@ -251,6 +247,9 @@ internal sealed class GlassHomePage : ContentControl, IDisposable
 
         if (_showingAi == showAi) return;
         _showingAi = showAi;
+#if NEURO_SCENE
+        ModeChanged?.Invoke();
+#endif
         if (showAi)
         {
             if (_agentChatView is null)
@@ -258,17 +257,10 @@ internal sealed class GlassHomePage : ContentControl, IDisposable
                 _agentChatView = new GlassAgentChatView(_history, SyncAiHeaderChrome)
                 {
                     RenderTransformOrigin = new Point(0.5, 0.5),
-                    RenderTransform = _classic ? _classicReveal : _aiDepthScale,
+                    RenderTransform = _aiDepthScale,
                     Opacity = 0,
                     Visibility = Visibility.Collapsed
                 };
-                if (_classic)
-                {
-                    // FormMain overlays 40 DIP actions 15 DIP from the right. Keep their
-                    // column free even before a game starts so the composer stays put.
-                    const double actionInset = 15 + 40;
-                    ClassicPageStyle.Adopt(_agentChatView).Margin = new Thickness(5, 0, actionInset, 9);
-                }
                 _bodyHost.Children.Add(_agentChatView);
             }
 
@@ -299,12 +291,12 @@ internal sealed class GlassHomePage : ContentControl, IDisposable
         }
     }
 
-    internal void OpenCrashDiagnosis(string crashReportText, PCLLF.Agent.Core.Bridges.ILauncherRepairSession? repair = null)
+    internal void OpenCrashDiagnosis(string crashReportText)
     {
         if (_disposed || !AgentAvailable) return;
         RefreshAgentAvailability();
         SetActiveMode(showAi: true);
-        _agentChatView?.StartCrashDiagnosis(crashReportText, repair);
+        _agentChatView?.StartCrashDiagnosis(crashReportText);
     }
 
     private void AlignModeSwitcher()
@@ -319,7 +311,7 @@ internal sealed class GlassHomePage : ContentControl, IDisposable
 
         // A long preset can contain hundreds of frosted cards. Scaling their common
         // ancestor re-aligns every wallpaper brush on every frame of the transition.
-        bool heavy = _classic || Loader.HasLargePage;
+        bool heavy = Loader.HasLargePage;
         double homeScale = heavy ? 1 : 1.0 - .035 * t;
         double homeOpacity = Math.Clamp(1.0 - t * 1.6, 0.0, 1.0);
         _homeDepthScale.ScaleX = homeScale;
@@ -332,7 +324,6 @@ internal sealed class GlassHomePage : ContentControl, IDisposable
 
         if (_agentChatView is not null)
         {
-            if (_classic) _classicReveal.Y = -16 * (1 - t);
             double aiScale = 1.0 + .025 * (1 - t);
             double aiOpacity = Math.Clamp((t - .22) / .78, 0, 1);
             _aiDepthScale.ScaleX = aiScale;
@@ -358,8 +349,8 @@ internal sealed class GlassHomePage : ContentControl, IDisposable
         _undoSettingsButton.IsEnabled = !_agentChatView.IsBusy;
         _undoSettingsButton.Visibility = undoCount > 0 ? Visibility.Visible : Visibility.Collapsed;
         _undoSettingsButton.ToolTip = undoCount > 0
-            ? LauncherText.Format("撤销 LivingAgent 上次修改的设置（共 {0} 批）", undoCount)
-            : LauncherText.Get("撤销 LivingAgent 上次修改的设置");
+            ? $"撤销 LivingAgent 上次修改的设置（共 {undoCount} 批）"
+            : "撤销 LivingAgent 上次修改的设置";
 
         if (_agentChatView.IsHistoryDrawerOpen)
         {
@@ -378,7 +369,28 @@ internal sealed class GlassHomePage : ContentControl, IDisposable
         {
             RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.FindAncestor, typeof(Button), 1)
         });
-        return GlassControls.Segment(caption, label);
+        if (!NeuroSceneOptions.Enabled) return GlassControls.Segment(caption, label);
+#if NEURO_SCENE
+        if (label == "Living" && !SystemParameters.HighContrast) {
+            var gear = new Image { Width = 17, Height = 16, VerticalAlignment = VerticalAlignment.Center,
+                IsHitTestVisible = false, Stretch = Stretch.Uniform, Margin = new Thickness(0, 0, 5, 0) };
+            gear.SetResourceReference(Image.SourceProperty, "NeuroHeartGear");
+            RenderOptions.SetBitmapScalingMode(gear, BitmapScalingMode.HighQuality);
+            caption.VerticalAlignment = VerticalAlignment.Center;
+            return GlassControls.Segment(new StackPanel { Orientation = Orientation.Horizontal, Children = { gear, caption } }, label);
+        }
+#endif
+        var glyph = new System.Windows.Shapes.Path {
+            Data = Geometry.Parse(label == "主页"
+                ? "M2,9 L10,2 L18,9 V17 H13 V11 H7 V17 H2 Z"
+                : "M9,1 Q10,9 17,10 Q10,11 9,19 Q8,11 1,10 Q8,9 9,1 Z M17,1 V6 M14.5,3.5 H19.5"),
+            Width = 14, Height = 14, Stretch = Stretch.Uniform, StrokeThickness = 1.45,
+            StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0)
+        };
+        glyph.SetBinding(System.Windows.Shapes.Shape.StrokeProperty, new System.Windows.Data.Binding(nameof(Control.Foreground)) { Source = caption });
+        caption.VerticalAlignment = VerticalAlignment.Center;
+        return GlassControls.Segment(new StackPanel { Orientation = Orientation.Horizontal, Children = { glyph, caption } }, label);
     }
 
     private void UpdateModeButtonStyles(bool animate)
@@ -397,14 +409,14 @@ internal sealed class GlassHomePage : ContentControl, IDisposable
         if (!_disposed) RefreshAgentAvailability();
     }));
 
-    internal void ClearLaunchLog() => _launchLog?.Clear();
+    internal void ClearLaunchLog() => _launchLog.Clear();
     internal Task ClearAgentHistoryAsync()
     {
         if (_agentChatView != null) return _agentChatView.ClearAllHistoryAsync();
         _history.ClearAll();
         return Task.CompletedTask;
     }
-    internal void AppendLaunchLog(string text) => _launchLog?.AppendText(text);
+    internal void AppendLaunchLog(string text) => _launchLog.AppendText(text);
 
     public void Dispose()
     {

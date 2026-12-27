@@ -9,16 +9,14 @@ using System.Collections.Generic;
 namespace PCLCS;
 
 /// <summary>
-/// Personalisation settings each interface keeps for itself, so adjusting one never changes the other. The classic
-/// interface keeps the original keys; the workbench reads and writes its own copy, named <see cref="WorkbenchKey"/>
-/// (its <c>Settings</c> facade maps the original names, so its code keeps using them). The initial copy is taken before
-/// either shell opens. Light and dark (UiLauncherColorMode) stay shared on purpose.
+/// Preserve the existing Glass-prefixed storage keys for workbench preferences.
+/// Unprefixed values still supply the first-run migration defaults.
 /// </summary>
 public static class ShellScopedSettings
 {
     public const string WorkbenchPrefix = "Glass";
 
-    /// <summary>The appearance and home display preferences that each interface can control independently.</summary>
+    /// <summary>The appearance and home display preferences stored with the workbench prefix.</summary>
     public static readonly IReadOnlyList<string> Keys = [
         "UiPanelOpacity", "UiLauncherTheme", "UiLauncherTransparent",
         "UiBackgroundMode", "UiBackgroundColorful", "UiBackgroundOpacity", "UiBackgroundBlur", "UiBackgroundSuit",

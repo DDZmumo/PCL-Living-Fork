@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-extern alias classic;
 using System.Net.Http;
-using Microsoft.Win32;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -12,8 +10,6 @@ using Newtonsoft.Json.Linq;
 using PCL;
 using PCLCS;
 using PCLLF.Wpf.Glass;
-using Classic = classic::PCL;
-using Application = System.Windows.Application;
 using Instance = PCL.ModMinecraft.McInstance;
 using Provider = PCL.ModLaunch.McLoginType;
 
@@ -40,7 +36,7 @@ internal static class InstanceLoginChecks {
         var main = (Button)row.Children[0];
         var badge = (Button)row.Children[1];
         var outside = new Button();
-        using var display = new Display(new StackPanel { Children = { row, outside } }, false);
+        using var display = new Display(new StackPanel { Children = { row, outside } });
         Window.GetWindow(row)!.Activate();
         void Hidden() {
             Native.Check(!badge.IsTabStop && !badge.IsEnabled && !badge.Focus(), "A hidden server delete button accepted focus.");
@@ -96,7 +92,7 @@ internal static class InstanceLoginChecks {
             var page = new PageInstanceLogin();
             var opened = new List<Provider>();
             page.OpenAccounts = opened.Add;
-            using var preview = new Display(page, false);
+            using var preview = new Display(page);
             preview.Pick("Legacy");
             Native.Check(InstanceLogin.Read(primary) == InstanceLogin.Follow && LauncherAccountSession.Current == Provider.Ms &&
                 opened.Count == 0 && ReferenceEquals(ModMinecraft.McInstanceSelected, other),
@@ -240,7 +236,6 @@ internal static class InstanceLoginChecks {
             Native.Check(InstanceLogin.Active.Method == Provider.Legacy, "A folder scan did not restore the stored method.");
             store.SetValue(null, null);
             Native.Check(InstanceLogin.Active == InstanceLogin.Follow, "A cleared instance kept the previous method.");
-            CheckClassic(primary.PathVersion);
         } finally {
             InstanceLogin.Picking?.Cancel();
             InstanceLogin.Selected(null);
@@ -254,7 +249,7 @@ internal static class InstanceLoginChecks {
             ModAnimation.AniControlEnabled = oldAnimation;
         }
         environment.AssertNoForbiddenIo();
-        Console.WriteLine("PASS instance login: actual launch inputs, provider pinning, saved-site boundaries, both shells and global selection preservation.");
+        Console.WriteLine("PASS instance login: actual launch inputs, provider pinning, saved-site boundaries, account picker and global selection preservation.");
     }
 
     private static void CheckWorkbenchPicker(ImageSource avatar) {
@@ -265,7 +260,7 @@ internal static class InstanceLoginChecks {
         var state = new GlassLauncherViewState { AccountName = "Alex", AccountAvatar = avatar, AccountMethod = "示例皮肤站 2",
             AccountMethodLocked = true, InstanceName = "Fabric 1.21.1", HasInstance = true };
         view.SetState(state);
-        using var display = new Display(view, false, shell: true);
+        using var display = new Display(view, shell: true);
         VisualAssetChecks.Observe(360);
         display.CaptureIdentity(view.HomeIdentityElement, "home-lock");
         var rail = AccountUiChecks.Part<Button>(view, "AccountButton");
@@ -363,82 +358,10 @@ internal static class InstanceLoginChecks {
             """{"accessToken":"fixture","clientToken":"client","availableProfiles":[{"id":"id1","name":"Alex"}]}""") });
     }
 
-    private static void CheckClassic(string path) {
-        var resources = Application.Current.Resources;
-        var host = Native.Get(Native.Field(typeof(Classic.Settings), "Backend").GetValue(null)!, "host")!;
-        var store = new ClassicAccountStore();
-        var original = new Dictionary<string, object?>();
-        void Replace(string name, Delegate value) {
-            original.Add(name, Native.Get(host, name));
-            Native.Set(host, name, value);
-        }
-        var old = Classic.PageInstanceLeft.Instance;
-        var selection = Native.State(typeof(Classic.ModMinecraft), "_McInstanceSelected");
-        var oldSelection = selection.GetValue(null);
-        try {
-            Replace("Identify", new Func<string>(() => "classic-sign-in-fixture"));
-            Replace("ReadRegistry", new Func<string, string, string?, string?>((_, key, fallback) => store.GetValue(key, fallback) as string));
-            Replace("WriteRegistry", new Action<string, string, string?>((_, key, value) => store.SetValue(key, value ?? "", RegistryValueKind.String)));
-            Replace("HasRegistry", new Func<string, string, bool>((_, key) => store.GetValue(key) != null));
-            Replace("OpenRegistry", new Func<string, bool, bool, ILegacySettingsStore?>((_, _, _) => store));
-            Replace("ReadIni", new Func<string, string, string?, string?>((_, _, fallback) => fallback));
-            Replace("WriteIni", new Action<string, string, string?>((_, _, _) => { }));
-            Classic.Settings.SaveAccountGroup(new Dictionary<string, object> {
-                ["LoginMsJson"] = """{"SkyPlayer":"synthetic-session"}""", ["CacheMsV2OAuthRefresh"] = "synthetic-session",
-                ["CacheMsV2Uuid"] = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", ["CacheMsV2Name"] = "SkyPlayer",
-                ["LoginLegacyName"] = "Alex¨Steve", ["CacheMsV2Migrated"] = true
-            });
-            Application.Current.Resources = new Classic.ClassicApplicationResources();
-            var owner = Classic.PageInstanceLeft.Instance = new Classic.ModMinecraft.McInstance(path);
-            selection.SetValue(null, owner);
-            var left = new Classic.PageInstanceLeft();
-            const Classic.FormMain.PageSubType route = Classic.FormMain.PageSubType.InstanceLogin;
-            Native.Check(left.NavigationItem(route).Title == "登录方式", "Classic instance navigation has no login page.");
-            var page = (Classic.PageInstanceLogin)left.PageGet(route);
-            var opened = new List<Classic.ModLaunch.McLoginType>();
-            page.OpenAccounts = opened.Add;
-            using var preview = new Display(page, true);
-            Native.Check(preview.Selected("Legacy"), "Classic and modern did not share the instance preference.");
-            preview.Pick("Ms");
-            Native.Check(opened.Count == 0 && Classic.InstanceLogin.Active.Method == Classic.ModLaunch.McLoginType.Legacy,
-                "A classic draft switched account providers.");
-            preview.Confirm();
-            Native.Check(Classic.Settings.Get<Classic.ModLaunch.McLoginType>("LoginType") == Classic.ModLaunch.McLoginType.Ms,
-                "Classic launch provider did not follow its setting.");
-            Native.Check(Classic.InstanceLogin.Read(owner).Method == Classic.ModLaunch.McLoginType.Legacy &&
-                Classic.InstanceLogin.Picking?.Accept() == true, "Classic provider saved before an explicit account selection.");
-            Native.Check(!Classic.InstanceLogin.AllowExternalServer(FirstSite), "Classic server drag could override the pinned provider.");
-            page.Refresh();
-            preview.Capture("classic");
-            preview.ClickAccount();
-            Native.Check(Classic.InstanceLogin.Picking is { Method: Classic.ModLaunch.McLoginType.Ms },
-                "Classic instance account row did not open a provider-specific picker.");
-            Classic.InstanceLogin.Picking!.Cancel();
-            page.Refresh();
-            preview.Pick("Auth");
-            preview.Confirm();
-            Native.Check(opened.SequenceEqual([Classic.ModLaunch.McLoginType.Ms, Classic.ModLaunch.McLoginType.Ms, Classic.ModLaunch.McLoginType.Auth]),
-                "Classic confirmation did not open the requested account section.");
-            Classic.InstanceLogin.Picking!.Cancel();
-            page.Refresh();
-            Native.Check(preview.Selected("Ms"), "Classic cancellation did not restore the previous sign-in method.");
-            CheckClassicPicker();
-            preview.Pick("Default");
-            preview.Confirm();
-            Native.Check(Classic.InstanceLogin.Read(owner) == Classic.InstanceLogin.Follow, "Classic default was not restored.");
-        } finally {
-            Classic.InstanceLogin.Picking?.Cancel();
-            selection.SetValue(null, oldSelection);
-            Classic.PageInstanceLeft.Instance = old;
-            Application.Current.Resources = resources;
-            foreach ((string key, var value) in original) Native.Set(host, key, value);
-        }
-    }
-
     private static void CheckDeleteConfirmation(GlassAccountWorkspace accounts) {
         int deletes = 0;
         var panel = (Grid)Native.Call(typeof(GlassAccountWorkspace), "DeleteButton", accounts, new Action(() => deletes++))!;
-        using var display = new Display(panel, false);
+        using var display = new Display(panel);
         var confirm = (Button)panel.Children[0];
         var trash = (Button)panel.Children[1];
         void Enter(Button button) => button.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,
@@ -462,139 +385,22 @@ internal static class InstanceLoginChecks {
             "An explicit keyboard confirmation must delete exactly once.");
     }
 
-    private sealed class ClassicAccountStore : ILegacySettingsStore {
-        private readonly Dictionary<string, object> entries = new();
-        public object? GetValue(string name, object? defaultValue = null, bool doNotExpandEnvironmentNames = false) =>
-            entries.GetValueOrDefault(name, defaultValue!);
-        public void SetValue(string name, object value, RegistryValueKind kind) => entries[name] = value;
-        public RegistryValueKind GetValueKind(string name) => RegistryValueKind.String;
-        public void DeleteValue(string name, bool throwOnMissingValue) => entries.Remove(name);
-        public void Dispose() { }
-    }
-
-    private static void CheckClassicRoleLifetime(Classic.ClassicAccountsPage page) {
-        var type = typeof(Classic.ClassicAccountsPage).GetNestedType("ExternalView", Native.Flags)!;
-        var view = (Classic.ClassicAccountsPage.ISectionView)Activator.CreateInstance(type, Native.Flags, null, [page, SecondSite], null)!;
-        var token = ((CancellationTokenSource)Native.Get(view, "_roleLifetime")!).Token;
-        var pending = new Classic.SkinSiteCharacter(new() { Server = SecondSite }, new() { Username = "fixture" },
-            new() { Id = "id1", Name = "Alex" }) { SelectionLifetime = token };
-        Native.Check(!token.IsCancellationRequested, "The classic external login view started canceled.");
-        view.Leave();
-        string before = Classic.Settings.Get<string>("LfSkinSites");
-        try {
-            Native.Call(typeof(Classic.GlassSkinSites), "CommitCharacter", null, pending, "old-access", "client", true, null, false);
-            throw new InvalidOperationException("A late role response committed after leaving the classic login page.");
-        } catch (OperationCanceledException canceled) when (canceled.CancellationToken == token) { }
-        Native.Check(token.IsCancellationRequested && Classic.Settings.Get<string>("LfSkinSites") == before,
-            "Leaving the classic login page did not invalidate the pending role switch.");
-    }
-
-    private static void CheckClassicPicker() {
-        var main = Classic.ModMain.FrmMain;
-        var left = Classic.ModMain.FrmLaunchLeft;
-        var right = Classic.ModMain.FrmLaunchRight;
-        var settings = Classic.ModMain.FrmInstanceLeft;
-        var signedIn = Classic.ModMain.FrmLoginMsSkin;
-        var selector = Classic.ModMain.FrmLoginMs;
-        Classic.FormMain? window = null;
-        try {
-            window = new Classic.FormMain(host => {
-                host.ReadInteger = key => key == "SystemLastVersionReg" ? host.VersionCode : Classic.Settings.Get<int>(key);
-                host.HasSaved = _ => true;
-                host.ThemeRefresh = _ => { };
-                host.IsAdmin = () => false;
-                host.IsDebug = () => false;
-                host.ApplyPackVisibility = _ => { };
-                host.StartFolderLoader = () => { };
-                host.Hint = (_, _) => { };
-                host.Animations.Code = (work, _, _) => { work(); return default; };
-                host.Animations.Start = (_, _, _) => { };
-                host.Animations.Stop = _ => { };
-                host.Animations.Opacity = (_, _, _, _, _, _) => default;
-                host.Animations.X = (_, _, _, _, _, _) => default;
-                host.Animations.Width = (_, _, _, _, _, _) => default;
-                host.Animations.Double = (_, _, _, _, _, _) => default;
-            });
-            var source = Classic.ModMain.FrmLaunchLeft;
-            source.PanLogin.Children.Clear();
-            source.PanLogin.Children.Add(Classic.ModMain.FrmLoginMsSkin = new Classic.PageLoginMsSkin());
-            var panel = source.PanInput.Children.OfType<Classic.ClassicAccountPanel>().Single();
-            panel.Refresh();
-            Native.Check(((FrameworkElement)Native.Get(panel, "_methodLock")!).Visibility == Visibility.Visible,
-                "The classic account title did not show a lock.");
-            window.PageChange(Classic.FormMain.PageType.InstanceSetup, Classic.FormMain.PageSubType.InstanceLogin);
-            Native.Check(window.PageRight is Classic.PageInstanceLogin, "Classic sign-in navigation did not reach instance settings.");
-            var request = Classic.InstanceLogin.AccountChoice.Begin(Classic.InstanceLogin.Active)!;
-            Classic.ClassicAccountsPage.OpenForInstance(window, request.Method);
-            Native.Check(window.PageRight is Classic.ClassicAccountsPage && request.Current, "Classic picker did not open.");
-            var picker = (Classic.ClassicAccountsPage)window.PageRight;
-            CheckClassicRoleLifetime(picker);
-            var items = (Dictionary<Classic.ClassicAccountsPage.Section, Classic.MyListItem>)Native.Get(picker, "_items")!;
-            Native.Check(items.Values.Count(item => item.Visibility == Visibility.Visible) == 1, "Another login method remained accessible.");
-            bool prepared = false;
-            Native.Call(typeof(Classic.ClassicAccountOps), "ViaLoginPage", null, source,
-                new Action<Classic.PageLoginMs>(form => prepared = form.ComboAccounts.Items.OfType<Classic.MyListItem>().Any(row => row.Title == "SkyPlayer")), null);
-            Native.Check(prepared && Classic.ClassicAccountOps.MicrosoftSignedIn(source),
-                "Preparing another classic account discarded the active Microsoft session.");
-            var use = (Classic.MyButton)Native.Get(Native.Get(picker, "_view")!, "_login")!;
-            Native.Check(use.Text == "使用此账号" && use.Visibility == Visibility.Visible, "Classic signed-in account lacks an explicit confirmation.");
-            use.PerformClick();
-            Native.Check(Classic.InstanceLogin.Picking == null && window.PageRight is Classic.PageInstanceLogin &&
-                Classic.ClassicAccountOps.MicrosoftSignedIn(source), "Classic account confirmation did not return to instance settings.");
-            CheckClassicReauthentication(picker);
-        } finally {
-            if (window != null) {
-                window.Closing -= (System.ComponentModel.CancelEventHandler)Delegate.CreateDelegate(
-                    typeof(System.ComponentModel.CancelEventHandler), window, Native.Method(typeof(Classic.FormMain), "FormMain_Closing"));
-                window.Close();
-            }
-            Classic.ModMain.FrmMain = main;
-            Classic.ModMain.FrmLaunchLeft = left;
-            Classic.ModMain.FrmLaunchRight = right;
-            Classic.ModMain.FrmInstanceLeft = settings;
-            Classic.ModMain.FrmLoginMsSkin = signedIn;
-            Classic.ModMain.FrmLoginMs = selector;
-        }
-    }
-
-    private static void CheckClassicReauthentication(Classic.ClassicAccountsPage page) {
-        Native.Call(page.GetType(), "Show", page, Classic.ClassicAccountsPage.Section.External, false);
-        var view = (Classic.ClassicAccountsPage.ISectionView)Native.Get(page, "_view")!;
-        var site = new Classic.SkinSite { Server = SecondSite, Accounts = [new Classic.SkinSiteAccount {
-            Username = "fixture", Profiles = [new Classic.SkinSiteProfile { Id = "id1", Name = "Alex" }] }] };
-        var current = Classic.GlassSkinSites.Characters(site).Single();
-        Classic.MyListItem Row() => (Classic.MyListItem)Native.Call(view.GetType(), "CharacterRow", view, current, true, false)!;
-        Native.Check(!Row().HasClickAction, "An active role offered a redundant switch outside a chooser.");
-        try {
-            Classic.GlassSkinSites.BeginRoleSelection(view);
-            Native.Set(view, "_choosing", true);
-            Native.Set(view, "_choosingAccount", current.Account);
-            var row = Row();
-            Native.Check(row.HasClickAction && row.Type == Classic.MyListItem.CheckType.Clickable && row.Info.Contains("使用此角色"),
-                "Signing in again left the only active character unavailable for confirmation.");
-        } finally { view.Leave(); }
-        Native.Check(!Classic.GlassSkinSites.RoleSelectionPending, "Leaving the reauthentication chooser kept launch blocked.");
-    }
-
     private sealed class Display : IDisposable {
         private readonly FrameworkElement page;
         private readonly Window window;
-        internal Display(FrameworkElement content, bool classicShell, bool shell = false) {
+        internal Display(FrameworkElement content, bool shell = false) {
             page = content;
             window = new Window { Content = page, Width = shell ? 1140 : 730, Height = shell ? 700 : 510,
                 Left = -26000, Top = -26000, WindowStyle = WindowStyle.None, ShowInTaskbar = false, ShowActivated = false,
-                Background = classicShell ? Brushes.WhiteSmoke : new SolidColorBrush(Color.FromRgb(29, 30, 34)) };
-            if (!classicShell) {
-                page.Resources[GlassTheme.ResourceKey] = GlassTheme.For(true);
-                PCLLF.Wpf.Glass.GlassMaterial.SetFallbackColor(window, Color.FromRgb(42, 45, 52));
-            }
+                Background = new SolidColorBrush(Color.FromRgb(29, 30, 34)) };
+            page.Resources[GlassTheme.ResourceKey] = GlassTheme.For(true);
+            GlassMaterial.SetFallbackColor(window, Color.FromRgb(42, 45, 52));
             window.Show();
             window.UpdateLayout();
         }
         internal void Confirm() {
             var action = Children(page).Single(c => AutomationProperties.GetAutomationId(c) == "Instance.Login.Confirm");
-            if (action is Classic.MyButton classic) classic.PerformClick();
-            else ((Button)action).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            ((Button)action).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             window.UpdateLayout();
         }
         private static IEnumerable<DependencyObject> Children(DependencyObject root) {
@@ -604,8 +410,7 @@ internal static class InstanceLoginChecks {
         }
         private DependencyObject Row(string key) => Children(page).Single(c => AutomationProperties.GetAutomationId(c) == "Instance.Login." + key);
         internal void ClickAccount() {
-            if (Row("Account") is Classic.MyListItem classic) classic.PerformClick();
-            else ((Button)Row("Account")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            ((Button)Row("Account")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             window.UpdateLayout();
         }
         internal void UseCurrent() {
@@ -613,10 +418,9 @@ internal static class InstanceLoginChecks {
                 .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             window.UpdateLayout();
         }
-        internal bool Selected(string key) => Row(key) is Classic.MyListItem item ? item.Checked : ((RadioButton)Row(key)).IsChecked == true;
+        internal bool Selected(string key) => ((RadioButton)Row(key)).IsChecked == true;
         internal void Pick(string key) {
-            if (Row(key) is Classic.MyListItem classicRow) classicRow.SetChecked(true, true, false);
-            else ((RadioButton)Row(key)).IsChecked = true;
+            ((RadioButton)Row(key)).IsChecked = true;
             window.UpdateLayout();
             Native.Check(Selected(key), "Did not select " + key);
         }
@@ -641,7 +445,7 @@ internal static class InstanceLoginChecks {
             window.Width = 730;
             window.Height = 510;
             page.Resources[GlassTheme.ResourceKey] = GlassTheme.For(false);
-            PCLLF.Wpf.Glass.GlassMaterial.SetFallbackColor(window, Color.FromRgb(243, 246, 250));
+            GlassMaterial.SetFallbackColor(window, Color.FromRgb(243, 246, 250));
             window.Background = Brushes.WhiteSmoke;
             ((PageInstanceLogin)page).RefreshPalette();
             window.UpdateLayout();

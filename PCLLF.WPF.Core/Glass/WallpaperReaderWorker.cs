@@ -98,11 +98,11 @@ public sealed class WallpaperReaderWorker {
     private static string MapName(Guid id) => "Local\\PCLLF-Wallpaper-" + id.ToString("N");
 
     internal static IWallpaperReader Open(string path, Size viewport, VideoWallpaperBuffers buffers,
-        bool software, CancellationToken stop) {
+        bool software, CancellationToken stop, bool scene709 = false) {
         if (!software || Environment.ProcessPath is not { } exe ||
             Assembly.GetEntryAssembly()?.GetName().Name is not ("LivingPCL" or "PCLLF.Native.Facade.Tests") ||
             Path.GetFileName(exe).Equals("dotnet.exe", StringComparison.OrdinalIgnoreCase))
-            return new MediaFoundationVideoReader(path, viewport, buffers, software);
+            return new MediaFoundationVideoReader(path, viewport, buffers, software, scene709: scene709);
         return new Client(exe, path, viewport, buffers, stop);
     }
 

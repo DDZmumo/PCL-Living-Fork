@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: MPL-2.0
-extern alias classic;
-extern alias classicWpf;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -9,7 +7,6 @@ using PCL;
 using System.Diagnostics;
 using NAudio.Wave;
 using PCLLF.Wpf.Glass;
-using ClassicMotion = classicWpf::PCLLF.Wpf.Motion.MotionPreferences;
 using PCLLF.Wpf.Motion;
 using VisualProfile = PCLCS.VisualProfile;
 
@@ -91,15 +88,11 @@ internal static class RenderingAudioChecks {
     }
 
     internal static void Run(Grid root) {
-        foreach (bool legacy in new[] { false, true }) {
-            FrameworkElement view = legacy ? new classic::PCL.GlassAudioVisualizer() : new GlassAudioVisualizer();
-            object input = legacy ? classic::PCL.ModMusic.MusicSamples : ModMusic.MusicSamples;
-            Check(root, view, input, legacy);
-        }
+        Check(root, new GlassAudioVisualizer(), ModMusic.MusicSamples);
         CheckConcurrentSamples();
     }
 
-    private static void Check(Grid root, FrameworkElement view, object tap, bool legacy) {
+    private static void Check(Grid root, FrameworkElement view, object tap) {
         var reset = Native.Method(tap.GetType(), "Reset").CreateDelegate<Func<int, int>>(tap);
         var write = Native.Method(tap.GetType(), "Write").CreateDelegate<Action<int, float[], int, int, int>>(tap);
         var setClock = Native.Method(tap.GetType(), "SetClock").CreateDelegate<Action<int, Func<long>>>(tap);
@@ -113,8 +106,7 @@ internal static class RenderingAudioChecks {
         void Update(bool playing, int style = 0) => Native.Call(view.GetType(), "Update", view, true, playing,
             Enum.ToObject(view.GetType().GetNestedType("SpectrumStyle", Native.Flags)!, style));
         void Backend(int mode) {
-            if (legacy) classicWpf::PCLLF.Wpf.Glass.UiEffects.SetBackend(view, mode);
-            else UiEffects.SetBackend(view, mode);
+            UiEffects.SetBackend(view, mode);
         }
         byte[] Paint() {
             view.UpdateLayout();
@@ -125,9 +117,9 @@ internal static class RenderingAudioChecks {
             return bytes;
         }
 
-        var original = legacy ? ClassicMotion.Profile : MotionPreferences.Profile;
+        var original = MotionPreferences.Profile;
         void Select(VisualProfile profile) {
-            if (legacy) ClassicMotion.SetProfile(profile); else MotionPreferences.SetProfile(profile);
+            MotionPreferences.SetProfile(profile);
         }
         view.HorizontalAlignment = HorizontalAlignment.Left;
         view.VerticalAlignment = VerticalAlignment.Top;
@@ -168,9 +160,9 @@ internal static class RenderingAudioChecks {
             int quality = stages["snapshot"].Count - balanced;
             int rate = PCLCS.VisualProfiles.SpectrumRate(VisualProfile.Quality,
                 RenderCapability.Tier == 0 || RenderOptions.ProcessRenderMode == System.Windows.Interop.RenderMode.SoftwareOnly ||
-                (legacy ? classicWpf::PCLLF.Wpf.Glass.UiEffects.IsCpu(view) : UiEffects.IsCpu(view)));
+                (UiEffects.IsCpu(view)));
             Native.Check(Math.Abs(quality - rate) <= 1, "Quality audio missed its refresh budget.");
-            Console.WriteLine($"PASS audio profiles classic={legacy} balanced={balanced} quality={quality} idle=0");
+            Console.WriteLine($"PASS audio profiles balanced={balanced} quality={quality} idle=0");
             double[] Targets() => (double[])Native.Get(view, "_targets")!;
             static int Peak(double[] x) => Array.IndexOf(x, x.Max());
             Native.Check(Targets().Length == 80 && Peak(Targets()) < 30 && Targets().Max() > .2, "Bass did not reach the low-frequency bands.");
@@ -209,9 +201,9 @@ internal static class RenderingAudioChecks {
                     var deltas = Enumerable.Range(0, 800 * 110).Select(i => Error((i + 800*170)*4+3)).Order().ToArray();
                     double mean = deltas.Average();
                     int coverage = Enumerable.Range(0, 800 * 280).Count(i => output[i * 4 + 3] > 8);
-                    bool enabled = legacy ? classicWpf::PCLLF.Wpf.Glass.UiEffects.CanUseShader(view) : UiEffects.CanUseShader(view);
+                    bool enabled = UiEffects.CanUseShader(view);
                     var draw = stages["draw"].Order().ToArray();
-                    Console.WriteLine($"AUDIO classic={legacy} style={style} backend={backend} shader={view.Effect != null} " +
+                    Console.WriteLine($"AUDIO style={style} backend={backend} shader={view.Effect != null} " +
                         $"coverage={coverage} meanAlphaError={mean:F3} p95Alpha={deltas[(int)(.95*deltas.Length)]} drawUs={draw[draw.Length/2]*1000:F1}");
                     Native.Check(coverage > 5000 && enabled == (view.Effect != null) && (enabled ? mean < 7 : mean == 0),
                         "Spectrum did not preserve geometry, fallback or visual coverage.");
@@ -228,7 +220,7 @@ internal static class RenderingAudioChecks {
                         var restored = Paint();
                         Native.Check(ReferenceEquals(shader, view.Effect) && !changed.AsSpan().SequenceEqual(output) &&
                             restored.AsSpan().SequenceEqual(output), "Retained spectrum failed to track changed or restored bands.");
-                        Console.WriteLine($"PASS retained spectrum classic={legacy} style={style}");
+                        Console.WriteLine($"PASS retained spectrum style={style}");
                     }
                 }
             }
@@ -245,7 +237,7 @@ internal static class RenderingAudioChecks {
             Native.Check(before == stages["snapshot"].Count, "Idle spectrum still updates.");
             foreach (var entry in stages) {
                 var values = entry.Value.Skip(1).Order().ToArray();
-                if (values.Length > 0) Console.WriteLine($"AUDIO-STAGE {legacy} {entry.Key} n={values.Length} medianUs={values[values.Length/2]*1000:F2} p95Us={values[(int)(.95*values.Length)]*1000:F2}");
+                if (values.Length > 0) Console.WriteLine($"AUDIO-STAGE {entry.Key} n={values.Length} medianUs={values[values.Length/2]*1000:F2} p95Us={values[(int)(.95*values.Length)]*1000:F2}");
             }
         } finally {
             root.Children.Remove(view);

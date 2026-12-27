@@ -59,7 +59,7 @@ internal sealed class TerracottaLobbyLayout : Panel
     }
 }
 
-/// <summary>Shared content; each shell supplies its own card, button and themed text.</summary>
+/// <summary>Diagnostic content with host-provided cards, buttons and themed text.</summary>
 internal sealed class TerracottaDiagnosticPanel : StackPanel
 {
     private readonly TextBlock _summary, _hint;
@@ -70,16 +70,14 @@ internal sealed class TerracottaDiagnosticPanel : StackPanel
     private readonly StaggeredEntrance.RowSequence _reveal = new();
     private NetworkDiagnosis? _result;
     private string? _lastCaption;
-    private readonly bool _classic;
 
     internal TerracottaDiagnosticPanel(FrameworkElement action, Action<string> caption,
-        Func<string, double, TextBlock> text, bool classic = false)
+        Func<string, double, TextBlock> text)
     {
         Unloaded += (_, _) => _reveal.Stop();
         _action = action;
         _caption = caption;
         _text = text;
-        _classic = classic;
         var title = text(LauncherText.Get("网络诊断"), 16);
         title.FontWeight = FontWeights.SemiBold;
         title.VerticalAlignment = VerticalAlignment.Center;
@@ -98,19 +96,16 @@ internal sealed class TerracottaDiagnosticPanel : StackPanel
         var pulse = new Path { Data = Geometry.Parse("M1,12 H6 L9,3 L14,21 L17,12 H23"),
             StrokeThickness = 2, StrokeLineJoin = PenLineJoin.Round, Stretch = Stretch.Uniform,
             Width = 20, Height = 18, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
-        pulse.SetResourceReference(Path.StrokeProperty, classic ? "ColorBrush3" : "GlassPresentationAccent");
+        pulse.SetResourceReference(Path.StrokeProperty, "GlassPresentationAccent");
         header.Children.Add(pulse);
         header.Children.Add(title);
-        if (classic) {
-            title.SetResourceReference(TextBlock.ForegroundProperty, "ColorBrush2");
-            _summary.SetResourceReference(TextBlock.ForegroundProperty, "ColorBrush2");
-        } else _hint.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationSecondary");
+        _hint.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationSecondary");
         Children.Add(header);
         Children.Add(_summary);
         Children.Add(_hint);
         var inset = new Border { Child = _rows, CornerRadius = new CornerRadius(10), Margin = new Thickness(0, 9, 0, 0),
             Padding = new Thickness(12, 5, 12, 5) };
-        inset.SetResourceReference(BackgroundProperty, classic ? "ColorBrush7" : "GlassPresentationField");
+        inset.SetResourceReference(BackgroundProperty, "GlassPresentationField");
         Children.Add(inset);
     }
 
@@ -153,8 +148,7 @@ internal sealed class TerracottaDiagnosticPanel : StackPanel
             var label = _text(LauncherText.Get(check.Label), 12.5);
             label.TextWrapping = TextWrapping.Wrap;
             var value = _text(LauncherText.Get(check.Value), 12.5);
-            if (_classic) value.SetResourceReference(TextBlock.ForegroundProperty, "ColorBrush1");
-            else label.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationSecondary");
+            label.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationSecondary");
             label.VerticalAlignment = value.VerticalAlignment = VerticalAlignment.Center;
             value.Margin = new Thickness(6, 0, 0, 0);
             value.TextWrapping = TextWrapping.Wrap;

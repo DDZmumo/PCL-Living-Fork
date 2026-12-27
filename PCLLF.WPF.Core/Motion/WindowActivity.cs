@@ -7,7 +7,7 @@ using PCLCS;
 
 namespace PCLLF.Wpf.Motion;
 
-/// <summary>Associate each visual with its own window, even on a page embedded by the other shell.</summary>
+/// <summary>Associate each visual with its own window.</summary>
 public static class WindowActivity {
     public static bool Sleeping(DependencyObject element) =>
         Window.GetWindow(element) is { } window && LauncherActivity.For(window).Sleeping;

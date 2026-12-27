@@ -55,7 +55,7 @@ public static class MmcLaunchPreferences {
     internal static Func<ulong> AvailableMemoryBytes { get; set; } = () => My.MyWpfExtension.Computer.Info.AvailablePhysicalMemory;
     internal static Func<(int Width, int Height)> LauncherSize { get; set; } = () => ModBase.RunInUiWait(() => {
         if (ModMain.FrmMain is null) throw new InvalidOperationException("无法读取启动器窗口尺寸。");
-        return ((int)Math.Round(ModMain.FrmMain.ActualWidth), (int)Math.Round(ModMain.FrmMain.ActualHeight - 29.5 * ModBase.DPI / 96));
+        return ((int)Math.Round(ModMain.FrmMain.ActualWidth - NeuroSceneOptions.ExtraWidth), (int)Math.Round(ModMain.FrmMain.ActualHeight - NeuroSceneOptions.ExtraHeight - 29.5 * ModBase.DPI / 96));
     });
 
     /// <summary>Read only the Java preference path; settings previews need no RAM/window/UI or custom-command capture.</summary>

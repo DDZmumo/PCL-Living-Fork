@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MPL-2.0
-extern alias classic;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -32,20 +31,19 @@ internal static class SchematicPreviewChecks
                 jarPath = Environment.GetEnvironmentVariable("PCLLF_MAP_CLIENT") ?? jarPath;
                 ModFavoriteChecks.SamplePreview("initial");
             }
-            LauncherEntryPoint.ConfigureClassic();
             using var host = new System.Windows.Interop.HwndSource(new System.Windows.Interop.HwndSourceParameters("schematic memory", 860, 580) {
                 WindowStyle = unchecked((int)0x80000000), PositionX = -30000, PositionY = -30000
             });
             var prior = SynchronizationContext.Current;
             SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(host.Dispatcher));
             try {
-                foreach (bool legacy in new[] { true, false }) {
+                {
                     var refs = new List<WeakReference>();
                     var pages = new List<WeakReference>();
                     var viewers = new List<WeakReference>();
                     for (int round = 1; round <= (ModFavoriteChecks.HeavyPreview ? 3 : 10); round++) {
-                        Cycle(legacy, refs, pages, viewers);
-                        ModFavoriteChecks.ReportRetention(legacy ? "classic schematic" : "modern schematic", round, refs);
+                        Cycle(refs, pages, viewers);
+                        ModFavoriteChecks.ReportRetention("modern schematic", round, refs);
                     }
                     VisualAssetChecks.Observe(900);
                     GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
@@ -55,12 +53,11 @@ internal static class SchematicPreviewChecks
             } finally { host.RootVisual = null; SynchronizationContext.SetSynchronizationContext(prior); }
             return;
             [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-            void Cycle(bool legacy, List<WeakReference> refs, List<WeakReference> pages, List<WeakReference> viewers) {
+            void Cycle(List<WeakReference> refs, List<WeakReference> pages, List<WeakReference> viewers) {
                 var entry = new InstanceResourceEntry { Name = "model.litematic", FullPath = litematic };
                 Task<SchematicSession> Load(CancellationToken ct) => SchematicService.LoadAsync(litematic, jarPath, ct);
-                using var page = legacy
-                    ? (GlassSchematicPreview)classic::PCLLF.Classic.ClassicFrontend.CreateSchematicPreview(entry, Load, () => { }, _ => { })
-                    : new GlassSchematicPreview(entry, () => { }, Load, null);
+                using var page =
+                    new GlassSchematicPreview(entry, () => { }, Load, null);
                 host.RootVisual = page;
                 VisualAssetChecks.Pump(() => Native.Get(page, "_session") != null, "schematic load", 45000);
                 var viewer = ((Grid)Native.Get(page, "_viewport")!).Children.OfType<SchematicViewer3D>().Single();

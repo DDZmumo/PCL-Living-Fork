@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using MeloongCore;
 using PCLLF.Presentation.Shell;
@@ -29,7 +30,32 @@ public static class ModMusic {
     /// <summary>The latest samples sent to the audio device (for the background visualiser).</summary>
     public static MusicSampleTap MusicSamples => Native.Samples;
     public static int MusicCount => Native.Count;
+    public static bool MusicPlayerAvailable => Native.PlayerAvailable;
+    public static bool MusicIsLoading => Native.IsLoading;
+    public static void MusicClosePlayer() => Native.ClosePlayer();
     public static IReadOnlyList<string> MusicTracks => Native.Tracks;
+    public static IReadOnlyList<string> MusicLibrary => Native.Library;
+    public static long MusicCacheBytes => Native.CacheBytes;
+    public static void MusicSetCacheLimit(int mebibytes) => Native.SetCacheLimit(mebibytes);
+    public static void MusicClearCache() => Native.ClearCache();
+    public static void MusicEnableOnline() => Native.EnableOnline();
+    public static bool MusicIsLocalTrack(string path) => MusicRuntime.IsLocalTrack(path);
+    public static bool MusicIsOnlineTrack(string path) => Native.IsOnlineTrack(path);
+    public static bool MusicPlayQueue(IReadOnlyList<string> paths, string first) => Native.PlayQueue(paths, first);
+    public static bool MusicPlayQueue(IReadOnlyList<MusicTrack> tracks, string first) => Native.PlayQueue(tracks, first);
+    internal static Func<bool> MusicPrepareQueue(IReadOnlyList<string> paths, string first) => Native.PrepareQueue(paths, first);
+    internal static Func<bool> MusicPrepareQueue(IReadOnlyList<MusicTrack> tracks, string first) => Native.PrepareQueue(tracks, first);
+    public static void MusicRegisterTracks(IEnumerable<MusicTrack> tracks) => Native.RegisterTracks(tracks);
+    public static MusicTrack? MusicTrack(string? path) => Native.FindTrack(path);
+    public static string MusicTrackName(string? path) => Native.TrackName(path);
+    public static void MusicDisableOnline() => Native.DisableOnline();
+    public static void MusicRescanLibrary() => Native.RescanLibrary();
+    internal static bool MusicClearLocalLibrary() => Native.ClearLocalLibrary(System.IO.File.Delete);
+    public static bool MusicSetGameActive(bool playing) => Native.SetGameActive(playing);
+    public static event Action<string> MusicTrackStarted {
+        add => Native.TrackStarted += value;
+        remove => Native.TrackStarted -= value;
+    }
     public static string MusicCurrentPath => Native.CurrentPath;
     public static System.TimeSpan MusicPosition => Native.Position;
     public static System.TimeSpan MusicDuration => Native.Duration;
@@ -41,8 +67,5 @@ public static class ModMusic {
     public static void MusicControlNext() => Native.ControlNext();
     public static void MusicRefreshPlay(bool ShowHint, bool IsFirstLoad = false) => Native.RefreshPlay(ShowHint, IsFirstLoad);
     public static bool MusicPause() => Native.Pause();
-    internal static void SetShellAudioActive(bool active) => Native.SetShellAudioActive(active);
-    internal static PCLCS.ShellMusicSnapshot CaptureShellAudio() => Native.CaptureShellAudio();
-    internal static void RestoreShellAudio(PCLCS.ShellMusicSnapshot snapshot) => Native.RestoreShellAudio(snapshot);
     public static bool MusicResume() => Native.Resume();
 }

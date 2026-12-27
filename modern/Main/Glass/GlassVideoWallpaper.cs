@@ -38,22 +38,16 @@ internal static class GlassVideoWallpaper
 
     /// <summary>The live video frame source of the active video background.</summary>
     internal static ImageSource? Source => Brush?.ImageSource;
+#if NEURO_SCENE
+    internal static bool HasVideoFrame => _player is { NaturalVideoWidth: > 0, NaturalVideoHeight: > 0 } ||
+        (_synchronized != null && _synchronized.Source.Width > 0 && (_frozen || _synchronized.FrostedSource.Width > 0));
+#endif
     internal static ImageSource? FrostedSource => _mediaFrost?.Source ?? _synchronized?.FrostedSource;
 
-#if PCLLF_CLASSIC
-    internal static ImageSource? PairedFrost => _synchronized is { } decoder && ReferenceEquals(Source, decoder.Source)
-        ? decoder.FrostedSource : null;
-#endif
 
     private static void RefreshHost()
     {
-#if PCLLF_CLASSIC
-        // The first real size determines automatic placement and the tile rectangle.
-        if (ModMain.FrmMain is { IsLoaded: true } owner && ReferenceEquals(owner.ImgBack.Background, Brush))
-            owner.UpdateBackgroundAndTitleBar();
-#else
         ModMain.FrmMain?.RefreshGlassShell();
-#endif
     }
 
     /// <summary>Starts <paramref name="path"/> as the background video (stopping the previous one) and returns its brush.</summary>
@@ -130,11 +124,7 @@ internal static class GlassVideoWallpaper
             temporary.Close();
         }
         if (changed) Brush.ImageSource = playback.Source;
-#if PCLLF_CLASSIC
-        RefreshHost();
-#else
         if (changed) RefreshHost();
-#endif
         // A frozen wallpaper stops on the frame it has just shown.
         ApplyPause();
     }
@@ -227,7 +217,7 @@ internal static class GlassVideoWallpaper
     }
 
     // Stop() also runs when replacing an image in a sleeping window. Only disposal
-    // of the window may forget the hold and the old shell's frozen-frame policy.
+    // of the window may forget the hold and the frozen-frame policy.
     internal static void ReleaseWindow()
     {
         try { Stop(); }

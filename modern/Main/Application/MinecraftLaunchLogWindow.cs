@@ -22,10 +22,9 @@ internal enum LaunchLogGameState { Starting, Running, Exited, NotStarted }
 
 /// <summary>
 /// The live Minecraft log in a window of its own, beside the launcher. This part reads and shows the log, samples the
-/// game's resource use and carries the actions (wrap, copy, show the launcher, end the game); each shell
-/// (MinecraftLaunchLogWindow.Modern / .Classic) dresses it in its own look.
+/// game's resource use and carries the actions (wrap, copy, show the launcher, end the game).
 /// </summary>
-internal sealed partial class MinecraftLaunchLogWindow : Window, IMinecraftLaunchLogWindow
+internal sealed partial class MinecraftLaunchLogWindow : Window
 {
     // Characters and lines kept on screen; beyond either, the oldest third goes.
     private const int DisplayLimit = 384 * 1024;
@@ -69,7 +68,7 @@ internal sealed partial class MinecraftLaunchLogWindow : Window, IMinecraftLaunc
     {
         // Called on the UI dispatcher. Closing mutates the application's Windows collection.
         if (System.Windows.Application.Current is not { } app) return;
-        foreach (var window in app.Windows.OfType<Window>().Where(w => w is IMinecraftLaunchLogWindow).ToArray())
+        foreach (var window in app.Windows.OfType<MinecraftLaunchLogWindow>().ToArray())
             window.Close();
     }
 
@@ -634,9 +633,30 @@ internal sealed partial class MinecraftLaunchLogWindow : Window, IMinecraftLaunc
     {
         if (_entranceHost is not { } root || !SystemParameters.ClientAreaAnimation || SystemParameters.HighContrast) return;
         FrameworkElement[] layers = EntranceLayers();
-        ImageSource logo;
-        try { logo = (ImageSource)Application.LoadComponent(new Uri("/LivingPCL;component/Images/Branding/PCLLF.Logo.xaml", UriKind.Relative)); }
-        catch (Exception error) when (error is System.IO.IOException or InvalidOperationException or NotSupportedException) { return; }
+        FrameworkElement image;
+        ScaleTransform? logoScale = null;
+#if NEURO_SCENE
+        if (NeuroSceneOptions.Enabled) {
+            if (!EntranceAllowed()) return;
+            // The paired marks exist only in the temporary opening overlay.
+            // The separate log surface keeps its own single, faint wordmark.
+            image = new Viewbox {
+                Child = NeuroUpdateArt.LogMarks(), Stretch = Stretch.Uniform,
+                StretchDirection = StretchDirection.DownOnly, MaxWidth = 320, Height = 94,
+                HorizontalAlignment = HorizontalAlignment.Center, Opacity = 0, IsHitTestVisible = false
+            };
+            System.Windows.Automation.AutomationProperties.SetAutomationId(image, "Neuro.Log.Intro");
+        } else
+#endif
+        {
+            ImageSource logo;
+            try { logo = (ImageSource)Application.LoadComponent(new Uri("/LivingPCL;component/Images/Branding/PCLLF.Logo.xaml", UriKind.Relative)); }
+            catch (Exception error) when (error is System.IO.IOException or InvalidOperationException or NotSupportedException) { return; }
+            logoScale = new ScaleTransform(.6, .6);
+            image = new Image { Source = logo, Width = 92, Height = 92, Opacity = 0,
+                RenderTransformOrigin = new Point(.5, .5), RenderTransform = logoScale };
+            RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
+        }
 
         var overlay = new Grid { IsHitTestVisible = false };
         Grid.SetRowSpan(overlay, Math.Max(1, root.RowDefinitions.Count));
@@ -644,9 +664,6 @@ internal sealed partial class MinecraftLaunchLogWindow : Window, IMinecraftLaunc
         Panel.SetZIndex(overlay, 100);
         // The logo's drawing paints with this key; each look says which of its brushes the logo wears.
         if (root.TryFindResource(EntranceLogoBrushKey) is Brush logoBrush) overlay.Resources["GlassTextBrush"] = logoBrush;
-        var logoScale = new ScaleTransform(.6, .6);
-        var image = new Image { Source = logo, Width = 92, Height = 92, Opacity = 0, RenderTransformOrigin = new Point(.5, .5), RenderTransform = logoScale };
-        RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
         var name = new TextBlock { Text = LauncherText.Get("游戏日志"), FontSize = 17, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center };
         var detail = new TextBlock { Text = _instance, FontSize = 12.5, Opacity = .72, Margin = new Thickness(0, 3, 0, 0), HorizontalAlignment = HorizontalAlignment.Center };
         name.SetResourceReference(TextBlock.ForegroundProperty, EntranceTextBrushKey);
@@ -675,16 +692,18 @@ internal sealed partial class MinecraftLaunchLogWindow : Window, IMinecraftLaunc
             return animation;
         }
         var settle = new CubicEase { EasingMode = EasingMode.EaseOut };
-        var swell = new CubicEase { EasingMode = EasingMode.EaseInOut };
-        var arrive = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = .3 };
         const double exit = 1000;
         AddEntranceBackdrop(overlay, Tween(1, 0, exit + 160, 420, settle));
         root.Children.Add(overlay);
-        // The logo grows in from 0.6 with a soft overshoot, holds, then swells into depth and fades.
+        // Both marks fade as one. Only the original single mark uses the scale animation.
         image.BeginAnimation(OpacityProperty, Keys((0, 0, null), (380, 1, settle), (exit + 100, 1, null), (exit + 520, 0, settle)));
-        var scale = Keys((0, .6, null), (520, 1, arrive), (exit, 1, null), (exit + 520, 1.68, swell));
-        logoScale.BeginAnimation(ScaleTransform.ScaleXProperty, scale);
-        logoScale.BeginAnimation(ScaleTransform.ScaleYProperty, scale);
+        if (logoScale != null) {
+            var swell = new CubicEase { EasingMode = EasingMode.EaseInOut };
+            var arrive = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = .3 };
+            var scale = Keys((0, .6, null), (520, 1, arrive), (exit, 1, null), (exit + 520, 1.68, swell));
+            logoScale.BeginAnimation(ScaleTransform.ScaleXProperty, scale);
+            logoScale.BeginAnimation(ScaleTransform.ScaleYProperty, scale);
+        }
         // The name follows it up, and leaves first.
         caption.BeginAnimation(OpacityProperty, Keys((0, 0, null), (200, 0, null), (560, 1, settle), (exit, 1, null), (exit + 240, 0, settle)));
         captionShift.BeginAnimation(TranslateTransform.YProperty, Keys((0, 14, null), (200, 14, null), (620, 0, settle)));
@@ -707,7 +726,7 @@ internal sealed partial class MinecraftLaunchLogWindow : Window, IMinecraftLaunc
         _entranceDone.Start();
     }
 
-    // ---------- Shell look (MinecraftLaunchLogWindow.Modern / .Classic) ----------
+    // ---------- Shell look (MinecraftLaunchLogWindow.Modern) ----------
 
     partial void AddEntranceBackdrop(Grid overlay, DoubleAnimation fade);
 

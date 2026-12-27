@@ -137,14 +137,13 @@ internal static class GlassControls
     }
 
     // The owner drives the selected index and motion. The highlight spans all columns so it can slide freely.
-    internal static GlassSurface SegmentTrack(double width, int count, TranslateTransform shift, out Grid cells,
-        CornerRadius? trackRadius = null, CornerRadius? thumbRadius = null)
+    internal static GlassSurface SegmentTrack(double width, int count, TranslateTransform shift, out Grid cells)
     {
         cells = new Grid { Height = (double)Resources["GlassInlineHeight"] };
         for (int index = 0; index < count; index++)
             cells.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(width) });
         var thumb = new Border {
-            Width = width, CornerRadius = thumbRadius ?? (CornerRadius)Resources["GlassSegmentRadius"],
+            Width = width, CornerRadius = (CornerRadius)Resources["GlassSegmentRadius"],
             HorizontalAlignment = HorizontalAlignment.Left, IsHitTestVisible = false, RenderTransform = shift,
             BorderThickness = new Thickness(.8)
         };
@@ -152,13 +151,13 @@ internal static class GlassControls
         thumb.SetResourceReference(Border.BorderBrushProperty, "GlassPresentationEdge");
         Grid.SetColumnSpan(thumb, count);
         cells.Children.Add(thumb);
-        return Pill(cells, trackRadius);
+        return Pill(cells);
     }
 
-    internal static GlassSurface Pill(UIElement child, CornerRadius? radius = null)
+    internal static GlassSurface Pill(UIElement child)
     {
         var track = new GlassSurface {
-            Child = child, CornerRadius = radius ?? (CornerRadius)Resources["GlassSegmentTrackRadius"],
+            Child = child, CornerRadius = (CornerRadius)Resources["GlassSegmentTrackRadius"],
             Padding = (Thickness)Resources["GlassSegmentInset"], BorderThickness = new Thickness(.8),
             BlurRadius = 24, TintOpacity = 1, HighlightOpacity = 0
         };

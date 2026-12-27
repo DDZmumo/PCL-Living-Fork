@@ -4,7 +4,7 @@ using System.Collections.Generic;
 
 namespace PCLCS;
 
-/// <summary>Shared visibility preferences. Route numbers follow the two shells' PageSubType values.</summary>
+/// <summary>Shared visibility preferences. Route numbers follow workbench PageSubType values.</summary>
 public static class LauncherVisibility {
     public sealed record Option(string Key, string Label, int Route = -1, string? Hint = null);
     public static IReadOnlyList<Option> Main { get; } = [
@@ -33,9 +33,9 @@ public static class LauncherVisibility {
     ];
     public const string Description = "勾选要隐藏的项目。按 F12 暂时显示，再按一次恢复。整合包限制仍然生效。";
 
-    public static bool PageHidden(string key, Func<string, bool> read, bool classic = false) =>
+    public static bool PageHidden(string key, Func<string, bool> read) =>
         read(key) || key == "UiHiddenPageSetup" && FirstVisible(Setup, read) < 0 ||
-        key == "UiHiddenPageOther" && FirstVisible(More, read, classic) < 0;
+        key == "UiHiddenPageOther" && FirstVisible(More, read) < 0;
 
     public static bool Hidden(IReadOnlyList<Option> items, int route, Func<string, bool> read) {
         foreach (var item in items)
@@ -43,10 +43,9 @@ public static class LauncherVisibility {
         return false;
     }
 
-    public static int FirstVisible(IReadOnlyList<Option> items, Func<string, bool> read, bool classic = false) {
-        // In classic, schematic management is a command that opens a separate instance picker.
+    public static int FirstVisible(IReadOnlyList<Option> items, Func<string, bool> read) {
         foreach (var item in items)
-            if (!(classic && items == More && item.Route == 3) && !read(item.Key)) return item.Route;
+            if (!read(item.Key)) return item.Route;
         return -1;
     }
 }

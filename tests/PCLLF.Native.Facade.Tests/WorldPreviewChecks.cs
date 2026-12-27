@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MPL-2.0
-extern alias classic;
 using System.Buffers.Binary;
 using System.Windows;
 using System.Windows.Controls;
@@ -109,15 +108,14 @@ internal static class WorldPreviewChecks
         try
         {
             if (Environment.GetEnvironmentVariable("PCLLF_PAGE_MEMORY") == "1") {
-                LauncherEntryPoint.ConfigureClassic();
                 ModFavoriteChecks.SamplePreview("initial");
-                foreach (bool classicStyle in new[] { true, false }) {
+                {
                     var refs = new List<WeakReference>();
                     var pages = new List<WeakReference>();
                     var viewers = new List<WeakReference>();
                     for (int round = 1; round <= (ModFavoriteChecks.HeavyPreview ? 3 : 10); round++) {
-                        CycleMap(classicStyle, refs, pages, viewers);
-                        ModFavoriteChecks.ReportRetention(classicStyle ? "classic map" : "modern map", round, refs);
+                        CycleMap(refs, pages, viewers);
+                        ModFavoriteChecks.ReportRetention("modern map", round, refs);
                     }
                     Console.WriteLine($"MEM map surviving pages={pages.Count(r => r.IsAlive)}, viewers={viewers.Count(r => r.IsAlive)}");
                     Native.Check(!refs.Any(reference => reference.IsAlive), "Detached world volume retained");
@@ -125,10 +123,8 @@ internal static class WorldPreviewChecks
                 return;
             }
             [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-            void CycleMap(bool classicStyle, List<WeakReference> refs, List<WeakReference> pages, List<WeakReference> viewers) {
-                using var page = classicStyle
-                    ? (GlassWorldExplorerPage)classic::PCLLF.Classic.ClassicFrontend.WorldFactory!(new(instance.Name, instance.PathVersion, instance.PathIndie, () => null, entry, () => { }))
-                    : new GlassWorldExplorerPage(instance, entry, () => { });
+            void CycleMap(List<WeakReference> refs, List<WeakReference> pages, List<WeakReference> viewers) {
+                using var page = new GlassWorldExplorerPage(instance, entry, () => { });
                 window.RootVisual = page;
                 VisualAssetChecks.Pump(() => Status(page) == "存档实景", "map load", 10000);
                 var viewport = (HybridMapViewport)Native.Get(page, "map")!;
@@ -264,23 +260,6 @@ internal static class WorldPreviewChecks
             }
             preview.Dispose();
             Native.Check(local.TileBytes == 0 && local.ChunkBytes == 0, "released scene memory");
-            LauncherEntryPoint.ConfigureClassic();
-            var factory = classic::PCLLF.Classic.ClassicFrontend.WorldFactory!;
-            using (var save = (GlassWorldExplorerPage)factory(new(instance.Name, instance.PathVersion, instance.PathIndie, () => null, entry, () => { })))
-            {
-                window.RootVisual = save;
-                VisualAssetChecks.Pump(() => Status(save) == "存档实景", "classic save preview", 15000);
-                Native.Check(((TextBlock)Native.Get(save, "title")!).Text == "测试地图", "Classic save picked the wrong instance.");
-            }
-            var classicPage = new classic::PCL.ClassicWorldPage();
-            classicPage.Open();
-            window.RootVisual = classicPage;
-            var classicExplorer = (GlassWorldExplorerPage)classicPage.Child;
-            VisualAssetChecks.Pump(() => Status(classicExplorer) == "群系预测", "classic seed explorer", 20000);
-            Native.Check(classicExplorer.Children.OfType<classic::PCL.MyCard>().Count() == 2, "Classic map needs native cards.");
-            Capture(classicExplorer, "classic-seed");
-            CheckSliceHint(classicExplorer);
-            OriginalClassicFrontendChecks.CheckClassicMotion(classicPage, 2);
             var cpuMode = Settings.Entries["UiPreviewForceCpu"].ValueCache;
             bool hadMode = cpuMode.TryGetValue("", out var oldMode);
             GlassWorldExplorerPage CreateForcedPreview()
@@ -296,7 +275,6 @@ internal static class WorldPreviewChecks
             window.RootVisual = explorer;
             VisualAssetChecks.Pump(() => Status(explorer) == "群系预测" && ((TextBlock)Native.Get(explorer, "probe")!).Text.Contains("X "),
                 "predict biomes in WPF", timeout: 20000);
-            Native.Check(classicPage.Child == null && (bool)Native.Get(classicExplorer, "disposed")!, "Classic explorer remained active after leaving.");
             Capture(explorer, "seed");
             var seed = (HybridMapViewport)Native.Get(explorer, "map")!;
             Native.Check(ReferenceEquals(seed.Renderer, PCLLF.WorldPreview.Core.VoxelEngine.VoxelRayRenderer.Shared) &&

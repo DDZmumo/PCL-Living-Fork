@@ -109,8 +109,10 @@ internal sealed class GlassFavoriteBatchView : Grid, IGlassDialogContent, IGlass
     private ImageSource? IconOf(Instance instance)
     {
         if (_icons.TryGetValue(instance, out var icon) && icon is not null) return icon;
-        if (!IsPackIcon(instance.Logo)) return null;
-        if (!PackIcons.TryGetValue(instance.Logo!, out icon)) PackIcons[instance.Logo!] = icon = GlassShellRuntime.LoadInstanceIcon(instance.Logo, instance.PathVersion);
+        string? address = instance.Logo;
+        if (!IsPackIcon(address)) return null;
+        if (GlassShellRuntime.AutomaticInstanceIcon(instance, address) is { } themed) return themed;
+        if (!PackIcons.TryGetValue(address!, out icon)) PackIcons[address!] = icon = GlassShellRuntime.LoadInstanceIcon(address, instance.PathVersion);
         return icon;
     }
 

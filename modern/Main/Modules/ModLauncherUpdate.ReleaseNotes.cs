@@ -29,11 +29,12 @@ public static partial class ModLauncherUpdate
         var result = new CurrentReleaseNotes { Version = version, Markdown = summary ?? "", Url = ModBase.LauncherReleasesUrl };
         Version core = null; string preview = null;
         if (version == "dev_edition" || !ParseReleaseVersion(version, ref core, ref preview) || preview != "") return result;
-        string tag = "v" + version;
+        string tag = NeuroRelease.Special ? version : "v" + version;
         result.Url += "/tag/" + Uri.EscapeDataString(tag);
         transport ??= new UpdateTransport();
         string exact = "https://api.github.com/repos/" + Repository + "/releases/tags/" + Uri.EscapeDataString(tag);
-        foreach (string endpoint in source == UpdateSource.Cnb ? new[] { CnbManifestUrl, exact } : new[] { exact, CnbManifestUrl })
+        foreach (string endpoint in NeuroRelease.Special ? new[] { exact } :
+            source == UpdateSource.Cnb ? new[] { CnbManifestUrl, exact } : new[] { exact, CnbManifestUrl })
         {
             try
             {
@@ -64,7 +65,7 @@ public static partial class ModLauncherUpdate
             : new CurrentReleaseNotes { Version = ModBase.VersionBaseName, Markdown = summary ?? "", Url = ModBase.LauncherReleasesUrl };
         string caption = "基于 PCL 官方开源版的第三方版本。\r\n" +
             (notes.FromRelease ? "以下为当前版本的完整发布说明。" : "以下为当前版本的本地简述。");
-        int choice = ModMain.MyMsgBoxConfirmContent(caption, ModBase.LauncherDisplayName + " " + notes.Version + " 更新说明", "确定",
+        int choice = ModMain.MyMsgBoxConfirmContent(caption, ModBase.LauncherDisplayName + " " + NeuroRelease.Display(notes.Version) + " 更新说明", "确定",
             () => prebuilt ?? new ReleaseNotesPromptView(notes.Markdown, FormMain.IsCurrentUpdateLogSuppressed, FormMain.PersistUpdateLogSuppression),
             CancelText: "查看发布页", IsWarn: false);
         if (choice == 2) ModBase.OpenWebsite(notes.Url);

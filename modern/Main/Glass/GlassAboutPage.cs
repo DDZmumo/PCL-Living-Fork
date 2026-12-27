@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
 #nullable enable
-extern alias classic;
-using ClassicAboutHost = classic::PCLLF.Classic.ClassicAboutHost;
 using System;
 using System.Collections.Generic;
 using System.Windows;
@@ -20,7 +18,6 @@ internal sealed class GlassAboutPage : ContentControl
 {
     private readonly GlassPageResources _resources;
     private readonly Button _update;
-    private readonly ClassicAboutHost? _classic;
     internal ScrollViewer Scroll { get; }
 
     private const string Heart = "M10,17 L2.7,9.8 C-2,4.5 5,-1 10,4.2 C15,-1 22,4.5 17.3,9.8 Z";
@@ -31,15 +28,14 @@ internal sealed class GlassAboutPage : ContentControl
     private const string Privacy = "M10,1 L18,4 V9 Q18,15 10,19 Q2,15 2,9 V4 Z M6.5,10 L9,12.5 L14,7.5";
     private const string Document = "M3,1 H12 L17,6 V19 H3 Z M12,1 V6 H17 M7,10 H13 M7,14 H12";
 
-    internal GlassAboutPage(ClassicAboutHost? classicHost = null)
+    internal GlassAboutPage()
     {
-        _classic = classicHost;
         Focusable = false;
         HorizontalContentAlignment = HorizontalAlignment.Stretch;
         VerticalContentAlignment = VerticalAlignment.Stretch;
         Resources.MergedDictionaries.Add(GlassPageResources.GetSharedResources());
         _resources = new GlassPageResources(this);
-        _update = Command(LauncherText.Get("检查更新"), Refresh, classicHost?.CheckUpdate ?? ModSecret.UpdateCheckByButton, primary: true);
+        _update = Command(LauncherText.Get("检查更新"), Refresh, ModSecret.UpdateCheckByButton, primary: true);
 
         // Keep the original author's credit and support link first, including on narrow screens.
         var overview = new StackPanel();
@@ -59,18 +55,24 @@ internal sealed class GlassAboutPage : ContentControl
         details.Children.Add(Detail("许可与版权声明", Document, Licenses));
 
         var main = Plate(overview, new Thickness(18, 0, 18, 0));
-        main.Margin = new Thickness(0, 0, 0, classicHost == null ? 12 : 15);
+        main.Margin = new Thickness(0, 0, 0, 12);
         var more = Plate(details, new Thickness(18, 3, 18, 3));
-        var stack = new StackPanel { Margin = classicHost == null ? new Thickness(0, 8, 10, 10) : new Thickness(25),
-            MaxWidth = classicHost == null ? 800 : 850, Children = { main, more } };
-        if (classicHost != null)
+        var stack = new StackPanel { Margin = new Thickness(0, 8, 10, 10), MaxWidth = 800, Children = { main } };
+#if NEURO_SCENE
+        var platforms = Plate(NeuroAboutLinks.Build(_resources, ModBase.OpenWebsite), new Thickness(8, 6, 8, 6));
+        platforms.Margin = new Thickness(0, 0, 0, 12);
+        stack.Children.Add(platforms);
+#endif
+        stack.Children.Add(more);
+#if NEURO_SCENE
+        if (NeuroSceneOptions.Enabled)
         {
-            Scroll = classicHost.Scroll;
-            Scroll.Content = stack;
-            Content = Scroll;
-            Loaded += (_, _) => Open();
-            return;
+            var credits = Detail("Neuro-sama 主题鸣谢", Heart, () => NeuroCredits.Build(_resources), expanded: true);
+            var theme = Plate(credits, new Thickness(18, 3, 18, 3));
+            theme.Margin = new Thickness(0, 12, 0, 0);
+            stack.Children.Add(theme);
         }
+#endif
         Scroll = new ScrollViewer { Content = stack, Style = _resources.Style("GlassPresentationScrollViewer"),
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             PanningMode = PanningMode.VerticalOnly };
@@ -79,25 +81,18 @@ internal sealed class GlassAboutPage : ContentControl
         Loaded += (_, _) => RefreshPalette();
     }
 
-    private FrameworkElement Plate(UIElement body, Thickness padding)
+    private static FrameworkElement Plate(UIElement body, Thickness padding)
     {
-        if (_classic != null) return ClassicPageStyle.Card(body, padding);
         var plate = GlassPageResources.Plate(body, new Thickness());
         plate.Padding = padding;
         return plate;
     }
 
-    private void OpenSite(string address)
-    {
-        if (_classic != null) _classic.OpenWebsite(address);
-        else ModBase.OpenWebsite(address);
-    }
-
     internal void Open()
     {
         // The page is cached across changes to the modpack and visibility settings.
-        bool showUpdate = _classic?.CanUpdate() ?? (!ModModpackMode.Enabled && !LauncherAppearanceSettings.Hidden("UiHiddenPageSetup") &&
-            !LauncherAppearanceSettings.HideSetup((int)FormMain.PageSubType.SetupUpdate));
+        bool showUpdate = !ModModpackMode.Enabled && !LauncherAppearanceSettings.Hidden("UiHiddenPageSetup") &&
+            !LauncherAppearanceSettings.HideSetup((int)FormMain.PageSubType.SetupUpdate);
         _update.Visibility = showUpdate ? Visibility.Visible : Visibility.Collapsed;
         RefreshPalette();
         Scroll.ScrollToTop();
@@ -126,13 +121,22 @@ internal sealed class GlassAboutPage : ContentControl
         var identity = new Grid { Margin = new Thickness(0, 14, 0, 14) };
         identity.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3, GridUnitType.Star) });
         identity.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2, GridUnitType.Star), MaxWidth = 240 });
+#if NEURO_SCENE
+        var artwork = NeuroAboutDiagram.Build();
+        AutomationProperties.SetAutomationId(artwork, "Neuro.About.Diagram");
+#else
         var artwork = Skyline();
+#endif
         Grid.SetColumn(artwork, 1);
         identity.Children.Add(artwork);
 
         var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         identity.Children.Add(info);
         var brand = new DockPanel();
+#if NEURO_SCENE
+        var marks = NeuroUpdateArt.AboutMarks();
+        brand.Children.Add(marks);
+#else
         if (LauncherEdition.WpfMark is { } mark)
         {
             var logo = new Path { Data = mark, Width = 56, Height = 56, Stretch = Stretch.Uniform,
@@ -140,15 +144,29 @@ internal sealed class GlassAboutPage : ContentControl
             logo.SetResourceReference(Path.FillProperty, "GlassPresentationText");
             brand.Children.Add(logo);
         }
+#endif
         var title = Label("PCL Living Fork", 23);
         AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level2);
+#if NEURO_SCENE
+        var build = _resources.Note(ModBase.NeuroVersionDisplay, 12.5);
+        build.Margin = new Thickness(0, 4, 0, 0);
+        build.TextWrapping = TextWrapping.Wrap;
+#else
         var version = _resources.Note(ModBase.VersionBaseName == "dev_edition"
             ? $"{LauncherText.Get("基线版本")} {ModBase.ReleaseBaselineVersion}" : ModBase.VersionBaseName, 12);
         version.VerticalAlignment = VerticalAlignment.Center;
         version.Margin = new Thickness(8, 0, 0, 0);
         var build = new WrapPanel { Margin = new Thickness(0, 4, 0, 0),
             Children = { GlassControls.GroupChip(LauncherText.Get(ModBase.BuildTypeDisplay)), version } };
-        brand.Children.Add(new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { title, build } });
+#endif
+        var captions = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { title, build } };
+#if NEURO_SCENE
+        var core = _resources.Note(ModBase.NeuroCoreDisplay, 12);
+        core.Margin = new Thickness(0, 2, 0, 0);
+        core.TextWrapping = TextWrapping.Wrap;
+        captions.Children.Add(core);
+#endif
+        brand.Children.Add(captions);
         info.Children.Add(brand);
         var description = _resources.Note(LauncherText.Get("基于 PCL 的第三方修改版"), 13);
         description.Margin = new Thickness(0, 10, 0, 8);
@@ -156,14 +174,21 @@ internal sealed class GlassAboutPage : ContentControl
         var repo = AboutContent.Repository;
         var actions = new WrapPanel { Margin = new Thickness(0, 0, -8, -4) };
         actions.Children.Add(_update);
-        actions.Children.Add(Command(LauncherText.Get(repo.Caption), Arrow, () => OpenSite(repo.Address!)));
+        actions.Children.Add(Command(LauncherText.Get(repo.Caption), Arrow, () => ModBase.OpenWebsite(repo.Address!)));
         info.Children.Add(actions);
         identity.SizeChanged += (_, args) => {
             if (!args.WidthChanged) return;
-            // The classic sidebar leaves less room for the content. Reserve
-            // enough for both English commands before fitting the artwork.
-            bool compact = args.NewSize.Width < (_classic == null ? 475 : 430);
+            // Reserve enough room for both commands before fitting the artwork.
+#if NEURO_SCENE
+            bool stacked = args.NewSize.Width < 580;
+            bool compact = args.NewSize.Width < 380;
+            DockPanel.SetDock(marks, stacked ? Dock.Top : Dock.Left);
+            marks.Margin = stacked ? new Thickness(0, 0, 0, 10) : new Thickness(0, 0, 18, 0);
+            identity.ColumnDefinitions[0].MinWidth = compact ? 0 : stacked ? 242 : 426;
+#else
+            bool compact = args.NewSize.Width < 475;
             identity.ColumnDefinitions[0].MinWidth = compact ? 0 : 288;
+#endif
             artwork.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
             Grid.SetColumnSpan(info, compact ? 2 : 1);
         };
@@ -212,12 +237,12 @@ internal sealed class GlassAboutPage : ContentControl
         {
             Button button;
             if (original)
-                button = Command(LauncherText.Get(link.Caption), Heart, () => OpenSite(link.Address!));
+                button = Command(LauncherText.Get(link.Caption), Heart, () => ModBase.OpenWebsite(link.Address!));
             else if (details) button = Link(link);
             else
             {
                 button = GlassControls.Circle(Arrow, LauncherText.Get(link.Caption), GlassControls.CircleKind.Subtle);
-                button.Click += (_, _) => OpenSite(link.Address!);
+                button.Click += (_, _) => ModBase.OpenWebsite(link.Address!);
             }
             button.Margin = new Thickness(6, 0, 0, 0);
             DockPanel.SetDock(button, Dock.Right);
@@ -258,9 +283,10 @@ internal sealed class GlassAboutPage : ContentControl
         return button;
     }
 
-    private Grid Detail(string title, string icon, Func<UIElement> build, bool showAvatars = false)
+    private Grid Detail(string title, string icon, Func<UIElement> build, bool showAvatars = false, bool expanded = false)
     {
         var section = Section(LauncherText.Get(title), build);
+        if (expanded) section.IsExpanded = true;
         var header = (TextBlock)section.Header;
         header.Margin = new Thickness(30, 0, showAvatars ? 98 : 0, 0);
         header.VerticalAlignment = VerticalAlignment.Center;
@@ -404,12 +430,8 @@ internal sealed class GlassAboutPage : ContentControl
         button.Margin = new Thickness(0, 0, 8, 4);
         button.Click += (_, _) =>
         {
-            if (link.Address is { Length: > 0 } address) OpenSite(address);
-            else if (link.Caption == "保存对应源码")
-            {
-                if (_classic != null) _classic.SaveSource();
-                else AboutLicenses.SaveTransformerSource();
-            }
+            if (link.Address is { Length: > 0 } address) ModBase.OpenWebsite(address);
+            else if (link.Caption == "保存对应源码") AboutLicenses.SaveTransformerSource();
         };
         return button;
     }

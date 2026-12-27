@@ -174,23 +174,23 @@ internal static class GlassPageLayout
         AlignSettingsColumn(column, Ancestor<ScrollViewer>(column, page) ?? page);
     }
 
-    internal static void AlignSettingsColumn(FrameworkElement column, FrameworkElement host)
+    internal static void AlignSettingsColumn(FrameworkElement column, FrameworkElement host, double maximum = ColumnWidth)
     {
         column.SetValue(ColumnProperty, true);
         column.HorizontalAlignment = HorizontalAlignment.Left;
-        column.MaxWidth = ColumnWidth;
+        column.MaxWidth = maximum;
         // Keep the scrollbar lane even when it is collapsed. The shared scroll template also insets its viewport by Padding.
         void Fit()
         {
             double inset = 12;
             if (host is ScrollViewer scroll) inset += scroll.Padding.Left + scroll.Padding.Right;
-            column.Width = host.ActualWidth > inset ? Math.Min(ColumnWidth, host.ActualWidth - inset) : double.NaN;
+            column.Width = host.ActualWidth > inset ? Math.Min(maximum, host.ActualWidth - inset) : double.NaN;
         }
         host.SizeChanged += (_, args) => { if (args.WidthChanged) Fit(); };
         Fit();
     }
 
-    // The page body is the first panel that keeps the classic 25 px page gutter on both sides.
+    // The page body is the first panel that keeps the 25 px page gutter on both sides.
     private static FrameworkElement? FindColumn(DependencyObject parent, int depth)
     {
         if (depth > 5) return null;
@@ -428,7 +428,7 @@ internal static class GlassPageLayout
         if ((bool)button.GetValue(DoneProperty)) return;
         button.SetValue(DoneProperty, true);
         string label = button.Content as string ?? (button.Content as TextBlock)?.Text ?? string.Empty;
-        // Compact Fluent-sized commands: the classic fixed 35-55 px heights and wide minimums made every action a slab.
+        // Compact Fluent-sized commands: fixed 35-55 px heights and wide minimums made every action a slab.
         bool fixedCell = button.Parent is Grid grid && Grid.GetColumn(button) < grid.ColumnDefinitions.Count &&
             grid.ColumnDefinitions[Grid.GetColumn(button)].Width.IsAbsolute;
         double height = double.IsNaN(button.Height) ? 0 : button.Height;

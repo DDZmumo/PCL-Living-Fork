@@ -108,7 +108,7 @@ internal static class LegacySettingsTests {
         // Notes use a version dismissal. Project favorites own their global JSON store;
         // the obsolete per-file favorite key is deliberately absent from active settings.
         // Base entries and the workbench's own copies of the personalisation settings.
-        Equal(270 + ShellScopedSettings.Keys.Count, fixture.Entries.Count);
+        Equal(268 + ShellScopedSettings.Keys.Count, fixture.Entries.Count);
         Equal(false, fixture.Entries["UiHiddenOtherLinks"].DefaultValue);
         Equal(LegacySettingSource.Instance, fixture.Entries["VersionLoginMethod"].Source);
         Equal("", fixture.Entries["VersionLoginMethod"].DefaultValue);
@@ -142,7 +142,8 @@ internal static class LegacySettingsTests {
         Equal(15, fixture.Entries["ToolDownloadResourcePageSize"].DefaultValue);
         Equal(30, fixture.Entries["ToolLocalModPageSize"].DefaultValue);
         Equal(true, fixture.Entries["ToolLauncherUpdateAutoCheck"].DefaultValue);
-        Equal(1, fixture.Entries["UiShellStyle"].DefaultValue);
+        Equal(false, fixture.Entries.ContainsKey("UiShellStyle"));
+        Equal(false, fixture.Entries.ContainsKey("UiOnboardingShellHistory"));
         Equal(LauncherText.Chinese, fixture.Entries[LauncherText.Setting].DefaultValue);
         Equal(true, LfRegistryStorage.IsOwned(LauncherText.Setting));
         Equal(false, ShellScopedSettings.IsScoped(LauncherText.Setting));
@@ -258,7 +259,6 @@ internal static class LegacySettingsTests {
         bool Read(string key) => (bool)fixture.Engine.Get(key)!;
         foreach (var page in LauncherVisibility.Main) {
             Equal(true, LauncherVisibility.PageHidden(page.Key, Read));
-            Equal(true, LauncherVisibility.PageHidden(page.Key, Read, classic: true));
             // Temporarily bypassing hidden preferences must not mutate the saved values.
             Equal(false, LauncherVisibility.PageHidden(page.Key, _ => false));
             Equal(true, Read(page.Key));
@@ -266,8 +266,7 @@ internal static class LegacySettingsTests {
     }
 
     private static void VisibilityRoutes() {
-        // PageSubType numbers differ from display order. Classic projection management opens
-        // an instance picker and must never be selected as a navigation fallback.
+        // PageSubType numbers differ from display order.
         Sequence(new[] {
             ("UiHiddenSetupLaunch", 0), ("UiHiddenSetupJava", 6), ("UiHiddenSetupPersonal", 5),
             ("UiHiddenSetupDownload", 7), ("UiHiddenSetupBackup", 8), ("UiHiddenSetupUi", 2),
@@ -282,26 +281,23 @@ internal static class LegacySettingsTests {
         foreach (var (items, parent) in new[] {
             (LauncherVisibility.Setup, "UiHiddenPageSetup"), (LauncherVisibility.More, "UiHiddenPageOther")
         }) {
-            foreach (bool classic in new[] { false, true }) {
-                var hidden = new HashSet<string>(StringComparer.Ordinal) { parent };
-                Equal(true, LauncherVisibility.PageHidden(parent, hidden.Contains, classic));
-                hidden.Clear();
-                foreach (var option in items) {
-                    if (classic && option.Key == "UiHiddenOtherSchematics") continue;
-                    Equal(false, LauncherVisibility.PageHidden(parent, hidden.Contains, classic));
-                    Equal(option.Route, LauncherVisibility.FirstVisible(items, hidden.Contains, classic));
-                    Equal(false, LauncherVisibility.Hidden(items, option.Route, hidden.Contains));
-                    hidden.Add(option.Key);
-                    Equal(true, LauncherVisibility.Hidden(items, option.Route, hidden.Contains));
-                }
-                Equal(-1, LauncherVisibility.FirstVisible(items, hidden.Contains, classic));
-                Equal(true, LauncherVisibility.PageHidden(parent, hidden.Contains, classic));
-                Equal(false, LauncherVisibility.PageHidden("UiHiddenPageDownload", hidden.Contains, classic));
-                Equal(false, LauncherVisibility.Hidden(items, int.MaxValue, _ => true));
-                hidden.Remove(items[0].Key);
-                Equal(false, LauncherVisibility.PageHidden(parent, hidden.Contains, classic));
-                Equal(items[0].Route, LauncherVisibility.FirstVisible(items, hidden.Contains, classic));
+            var hidden = new HashSet<string>(StringComparer.Ordinal) { parent };
+            Equal(true, LauncherVisibility.PageHidden(parent, hidden.Contains));
+            hidden.Clear();
+            foreach (var option in items) {
+                Equal(false, LauncherVisibility.PageHidden(parent, hidden.Contains));
+                Equal(option.Route, LauncherVisibility.FirstVisible(items, hidden.Contains));
+                Equal(false, LauncherVisibility.Hidden(items, option.Route, hidden.Contains));
+                hidden.Add(option.Key);
+                Equal(true, LauncherVisibility.Hidden(items, option.Route, hidden.Contains));
             }
+            Equal(-1, LauncherVisibility.FirstVisible(items, hidden.Contains));
+            Equal(true, LauncherVisibility.PageHidden(parent, hidden.Contains));
+            Equal(false, LauncherVisibility.PageHidden("UiHiddenPageDownload", hidden.Contains));
+            Equal(false, LauncherVisibility.Hidden(items, int.MaxValue, _ => true));
+            hidden.Remove(items[0].Key);
+            Equal(false, LauncherVisibility.PageHidden(parent, hidden.Contains));
+            Equal(items[0].Route, LauncherVisibility.FirstVisible(items, hidden.Contains));
         }
     }
 

@@ -21,6 +21,7 @@ internal static class LauncherEdition
     {
         if (string.IsNullOrWhiteSpace(version)) return false;
         string text = version.Trim();
+        if (NeuroRelease.Special && NeuroRelease.TryVersion(text, out _)) return true;
         if (text.Equals("dev_edition", StringComparison.OrdinalIgnoreCase)) return true;
         if (text.StartsWith("v", StringComparison.OrdinalIgnoreCase)) text = text.Substring(1);
         int dash = text.IndexOf('-');

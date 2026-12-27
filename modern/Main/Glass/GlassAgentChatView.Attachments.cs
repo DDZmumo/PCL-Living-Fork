@@ -854,7 +854,6 @@ internal sealed partial class GlassAgentChatView
     private void ClearDraft()
     {
         _draftRevision++;
-        ReplaceDiagnosticPreview(null);
         _diagnosticReviewPending = false;
         _startNewThreadForDiagnostic = false;
         _savedComposerDraftBeforeDiagnostic = null;

@@ -200,7 +200,6 @@ internal sealed class FixtureEnvironment : IDisposable
         }
 
         Native.Cache("Identify", "native-facade-synthetic-seed");
-        Native.Cache("UiShellStyle", 1);
         Native.Cache("UiGlassWallpaperPath", "");
         Native.Cache("SystemSystemCache", Path.Combine(Root, "cache") + Path.DirectorySeparatorChar);
         Native.Cache("LaunchFolderSelect", Path.Combine(Root, "minecraft") + Path.DirectorySeparatorChar);

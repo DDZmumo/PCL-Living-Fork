@@ -10,7 +10,7 @@ namespace PCLLF.Native.Facade.Tests;
 internal static class AccountRoleSwitchChecks {
     private const string Server = "https://role-switch.invalid/api";
 
-    internal static void Run(AccountUiChecksScope scope, ModMinecraft.McInstance? instance = null) {
+    internal static void Run(AccountUiChecksScope scope, ModMinecraft.McInstance? instance) {
         Native.Cache("LfSkinSiteActive", 1);
         Native.Cache("LfSkinSiteSelection", $$"""{"Server":"{{Server}}","Username":"fixture","ProfileId":"one"}""");
         Native.Cache("LfSkinSites", $$"""

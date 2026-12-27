@@ -9,7 +9,33 @@ using PCLLF.Wpf.Glass;
 namespace PCLLF.Modern.Wpf.Tests;
 
 internal static class WallpaperBlurChecks {
+    private static void CheckSceneVideoConversion() {
+        // Non-aligned widths exercise both the vector loop and its scalar tail.
+        foreach (int width in new[] { 2, 8, 18, 1762 }) {
+            const int height = 6;
+            int count = width * height;
+            var bytes = new byte[count * 3 / 2];
+            new Random(width).NextBytes(bytes);
+            bytes[0] = 16; bytes[1] = 235;
+            bytes[count] = bytes[count + 1] = 128;
+            var result = new byte[count * 4];
+            MediaFoundationVideoReader.ConvertScene709(bytes, result, width, height);
+            for (int i = 0; i < count; i++) {
+                int chroma = count + i / width / 2 * width + (i % width & ~1);
+                double y = (bytes[i] - 16) * 255.0 / 219;
+                double u = (bytes[chroma] - 128) * 255.0 / 224;
+                double v = (bytes[chroma + 1] - 128) * 255.0 / 224;
+                static bool Near(byte channel, double value) => Math.Abs(channel - Math.Clamp(value, 0, 255)) <= 1.1;
+                if (!Near(result[i * 4], y + 1.8556 * u) || !Near(result[i * 4 + 1], y - .187324 * u - .468124 * v) ||
+                    !Near(result[i * 4 + 2], y + 1.5748 * v) || result[i * 4 + 3] != 255)
+                    throw new InvalidOperationException($"BT.709 frame conversion mismatch at {width}/{i}");
+            }
+        }
+        Console.WriteLine("PASS BT.709 NV12 to BGRA conversion and scalar tail.");
+    }
+
     internal static void Run() {
+        CheckSceneVideoConversion();
         CheckVideoSampling();
         CheckRasterOwnership();
         CheckGameBackgroundTrim();

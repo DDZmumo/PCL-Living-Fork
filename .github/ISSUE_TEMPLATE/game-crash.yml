@@ -48,15 +48,13 @@ body:
   - type: dropdown
     id: instance-context
     attributes:
-      label: 实例来源与界面形态
+      label: 实例来源
       default: 0
       options:
         - 暂不确定 / 其他情况
-        - 普通实例 · 现代工作台
-        - 普通实例 · 经典界面
+        - 普通实例
         - MultiMC / Prism 导入实例
         - 整合包新装或三方更新后的实例
-        - 两种界面都会以同样方式崩溃
     validations:
       required: true
 

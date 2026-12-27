@@ -90,7 +90,7 @@ internal static class LauncherMarkupImages
         return image;
     }
 
-    private static BitmapSource DecodeWebP(byte[] bytes)
+    internal static BitmapSource DecodeWebP(byte[] bytes)
     {
         Application.PrepareWebP();
         int width = 0, height = 0;

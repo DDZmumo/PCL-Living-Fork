@@ -5,7 +5,7 @@ using System.Threading.Tasks;
 
 namespace PCLCS;
 
-/// <summary>Shared by the two presentation assemblies. Never enqueue a UI thread wait for a pixel worker.</summary>
+/// <summary>Never enqueue a UI thread wait for a pixel worker.</summary>
 public static class UiComputation {
     private static readonly SemaphoreSlim Slots = new(2, 2);
 

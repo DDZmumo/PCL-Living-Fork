@@ -19,7 +19,10 @@ concurrency:
 
 jobs:
   sync:
-    if: github.repository == 'DDZmumo/PCL-Living-Fork' && (github.event_name == 'workflow_dispatch' || !github.event.release.draft)
+    if: >-
+      github.repository == 'DDZmumo/PCL-Living-Fork' &&
+      (github.event_name == 'workflow_dispatch' || !github.event.release.draft) &&
+      !startsWith(github.event.release.tag_name || inputs.tag || '', 'neuro-v')
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:

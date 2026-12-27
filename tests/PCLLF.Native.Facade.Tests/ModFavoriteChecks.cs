@@ -1,4 +1,3 @@
-extern alias classic;
 using System.Collections;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -31,53 +30,43 @@ namespace PCLLF.Native.Facade.Tests;
 internal static partial class ModFavoriteChecks {
     private static int Pending => (int)Native.Property(Native.Type("PCL.ResourceFavorites"), "PendingCount").GetValue(null)!;
 
-    internal static void CrossShell(FixtureEnvironment environment) {
+    internal static void Sharing(FixtureEnvironment environment) {
         using var scope = new Scope(environment);
         var modern = typeof(ResourceFavorites);
-        var classic = typeof(classic::PCL.PageFavorites).Assembly.GetType("PCL.ResourceFavorites", throwOnError: true)!;
-        var classicStore = (ResourceFavoriteStore)Native.Property(classic, "Store").GetValue(null)!;
-        Native.Check(ReferenceEquals(scope.Store, classicStore), "The two frontend assemblies use different favorite snapshots.");
-
-        var project = Project("AcrossShells");
-        var classicToggle = Native.Method(classic, "Toggle");
-        var classicProject = Activator.CreateInstance(classicToggle.GetParameters()[0].ParameterType, project.ToJson())!;
-        bool ClassicHasFavorite() => (bool)Native.Method(classic, "IsFavorite").Invoke(null, [classicProject])!;
-        void AssertIdle() => Wait(() => Pending == 0 && (int)Native.Property(classic, "PendingCount").GetValue(null)! == 0);
+        var project = Project("SharedProject");
+        void AssertIdle() => Wait(() => Pending == 0);
 
         var modernRow = new Border();
-        var classicRow = new Border();
-        int modernEvents = 0, classicEvents = 0;
+        int modernEvents = 0;
         Native.Method(modern, "Observe").Invoke(null, [modernRow, (EventHandler<EventArgs>)((_, _) => modernEvents++)]);
-        Native.Method(classic, "Observe").Invoke(null, [classicRow, (EventHandler<EventArgs>)((_, _) => classicEvents++)]);
         scope.Observe(modernRow);
-        scope.Observe(classicRow);
-        int before = classicEvents;
+        int before = modernEvents;
 
         Directory.CreateDirectory(Path.GetDirectoryName(scope.File)!);
         using (var held = new FileStream(scope.File + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None)) {
             ResourceFavorites.Toggle(project);
-            Native.Check((bool)Native.Method(classic, "IsBusy").Invoke(null, [classicProject])!,
-                "The classic row did not see the pending modern favorite.");
-            classicToggle.Invoke(null, [classicProject, null]);
-            Native.Check(Pending == 1, "Switching frontends admitted a duplicate toggle.");
+            Native.Check(ResourceFavorites.IsBusy(project),
+                "A pending favorite was not marked busy.");
+            ResourceFavorites.Toggle(project);
+            Native.Check(Pending == 1, "ResourceFavorites admitted a duplicate toggle.");
         }
         AssertIdle();
-        Native.Check(ClassicHasFavorite() && classicEvents > before && classicStore.Snapshot.Count == 1,
-            "The classic frontend missed a favorite added by modern.");
+        Native.Check(ResourceFavorites.IsFavorite(project) && modernEvents > before && scope.Store.Snapshot.Count == 1,
+            "Adding a favorite failed to notify its observer.");
 
         before = modernEvents;
-        classicToggle.Invoke(null, [classicProject, null]);
+        ResourceFavorites.Toggle(project);
         AssertIdle();
         Native.Check(!ResourceFavorites.IsFavorite(project) && modernEvents > before && scope.Store.Snapshot.Count == 0,
-            "The modern frontend missed a favorite removed by classic.");
+            "Removing a favorite failed to notify its observer.");
 
         var external = new ResourceFavoriteStore(scope.File);
         Native.Check(external.TryToggle(ResourceFavorite.FromMetadata(project.ToJson(), DateTime.UtcNow), out bool saved, out _) && saved,
             "The external writer fixture could not update favorites.");
         before = modernEvents;
-        Native.Check(classicStore.Reload() && ResourceFavorites.IsFavorite(project) && modernEvents > before,
-            "Reloading favorites from classic did not publish the new snapshot to modern.");
-        var ids = FavoriteShare.Parse("""["AcrossShells","123456","abcXYZ","abcXYZ","ABCxyz"]""");
+        Native.Check(scope.Store.Reload() && ResourceFavorites.IsFavorite(project) && modernEvents > before,
+            "Reloading externally modified favorites did not publish a new snapshot.");
+        var ids = FavoriteShare.Parse("""["SharedProject","123456","abcXYZ","abcXYZ","ABCxyz"]""");
         Native.Check(ids.Length == 4 && ids[1].Platform == ResourcePlatforms.CurseForge &&
             FavoriteShare.Parse(FavoriteShare.Encode(ids)).SequenceEqual(ids), "CE code did not preserve distinct IDs.");
         foreach (string invalid in new[] { "[]", "[123]", "[null]", "[\"a/b\"]", "{}", "[\"1\"] []" }) {
@@ -94,24 +83,11 @@ internal static partial class ModFavoriteChecks {
             return missing.Where(key => key != "ABCxyz").Select(key => Project(key, platform: platform)).Append(Project("Unexpected"));
         });
         Native.Check(resolved.Select(e => e.Identity).SequenceEqual(ids.Take(3)) && fetches.Count == 3 &&
-            !fetches.Contains("AcrossShells"), "Unexpected project, wrong case, or redundant lookup in CE import.");
-        classicStore.ImportGroup("Tools", resolved.Take(2));
-        classicStore.ImportGroup("", resolved);
+            !fetches.Contains("SharedProject"), "Unexpected project, wrong case, or redundant lookup in CE import.");
+        scope.Store.ImportGroup("Tools", resolved.Take(2));
+        scope.Store.ImportGroup("", resolved);
         Native.Check(scope.Store.InGroup("Tools", ids[0]) && !scope.Store.InGroup("Tools", ids[2]) &&
-            scope.Store.InGroup("", ids[2]), "Named and default folders did not span both shells.");
-        var previousResources = Application.Current.Resources;
-        try {
-            Application.Current.Resources = new classic::PCL.ClassicApplicationResources();
-            var view = new classic::PCL.PageFavorites();
-            var list = (FrameworkElement)Native.Get(view, "Content")!;
-            var picker = (ComboBox)Native.Get(list, "favoriteFolderPicker")!;
-            int Count() => ((IReadOnlyList<ResourceFavorite>)Native.Get(list, "FavoriteEntries")!).Count;
-            Native.Check(picker.Items.Count == 3 && Count() == 3, "Missing classic favorite folders.");
-            picker.SelectedIndex = 2;
-            Native.Check(Count() == 2, "Classic named folder leaked ungrouped entries.");
-            picker.SelectedIndex = 1;
-            Native.Check(Count() == 1, "Classic default folder lost ungrouped entries.");
-        } finally { Application.Current.Resources = previousResources; }
+            scope.Store.InGroup("", ids[2]), "Named and default folders lost imported entries.");
         var anchor = new Button();
         var window = new Window { Content = anchor, ShowInTaskbar = false, ShowActivated = false,
             Top = -28000, Left = -28000, Width = 230, Height = 90 };
@@ -127,11 +103,11 @@ internal static partial class ModFavoriteChecks {
                     RoutedEvent = Keyboard.KeyDownEvent
                 });
                 AssertIdle();
-                Native.Check(!popup.IsOpen && classicStore.InGroup("Tools", ids[2]) == add && classicStore.Contains(ids[2]),
+                Native.Check(!popup.IsOpen && scope.Store.InGroup("Tools", ids[2]) == add && scope.Store.Contains(ids[2]),
                     "The favorite menu confused group membership with global removal.");
             }
         } finally { window.Close(); Drain(); }
-        Console.WriteLine("PASS CE code, offline merge, provider and case fidelity, classic folder selection and heart menu.");
+        Console.WriteLine("PASS CE code, offline merge, provider and case fidelity, favorite groups and heart menu.");
         environment.AssertNoForbiddenIo();
     }
 
@@ -209,7 +185,7 @@ internal static partial class ModFavoriteChecks {
             var watch = Stopwatch.StartNew();
             picker.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
             VisualAssetChecks.Pump(() => picker.CanConfirm, "current target selectable during instance scan", 3500);
-            long modernMs = watch.ElapsedMilliseconds;
+            Console.WriteLine($"DIAG held scan, Loaded to current target ready: {watch.ElapsedMilliseconds} ms.");
             Native.Check(scan.State == ModBase.LoadState.Loading && list.Children.Count == 1 &&
                 ReferenceEquals(Native.Get(picker, "_target"), current), "Picker waited for or restarted the full list.");
             scan.State = ModBase.LoadState.Finished;
@@ -221,33 +197,7 @@ internal static partial class ModFavoriteChecks {
             canceled.Close();
             VisualAssetChecks.Drain();
             Native.Check(!canceled.CanConfirm, "Canceled instance scan reopened the picker.");
-            Application.Current.Resources = new classic::PCL.ClassicApplicationResources();
-            var classicPicker = new classic::PCL.ClassicFavoriteTargetView(ResourceTypes.Mod, null, null);
-            Native.Check(!classicPicker.CanConfirm && classicPicker.Children[0] is classic::PCL.MyLoading,
-                "Classic batch download did not show the loading state.");
-            classicPicker.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
-            classicPicker.Stop();
-            VisualAssetChecks.Drain();
-            Native.Check(!classicPicker.CanConfirm, "Classic picker ran after cancellation.");
-            var oldLoader = classic::PCL.ModMinecraft.McInstanceListLoader;
-            var classicScan = new classic::PCL.ModLoader.LoaderTask<string, int>("Held classic scan", _ => throw new Exception("Restarted the classic instance scan"));
-            var preferred = new classic::PCL.ModMinecraft.McInstance(current.PathVersion) { IsLoaded = true, Version = current.Version };
-            var first = new classic::PCL.ClassicFavoriteTargetView(ResourceTypes.Mod, preferred, null);
-            try {
-                classic::PCL.ModMinecraft.McInstanceListLoader = classicScan;
-                classicScan.State = classic::PCL.ModBase.LoadState.Loading;
-                watch.Restart();
-                first.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
-                VisualAssetChecks.Pump(() => first.CanConfirm, "classic current target selectable during instance scan", 3500);
-                Native.Check(ReferenceEquals(first.Selected, preferred) && classicScan.State == classic::PCL.ModBase.LoadState.Loading,
-                    "Classic picker waited on a held scan or lost the preferred target.");
-                Console.WriteLine($"DIAG held scan, Loaded to current target ready: modern {modernMs} ms, classic {watch.ElapsedMilliseconds} ms.");
-            } finally {
-                first.Stop();
-                classicScan.State = classic::PCL.ModBase.LoadState.Finished;
-                classic::PCL.ModMinecraft.McInstanceListLoader = oldLoader;
-            }
-            Console.WriteLine("PASS current instance selectable before held scan completes, deduplication and both shell loading states.");
+            Console.WriteLine("PASS current instance selectable before held scan completes, deduplication and the loading state.");
         } finally {
             picker?.Close();
             Application.Current.Resources = resources;
@@ -260,18 +210,11 @@ internal static partial class ModFavoriteChecks {
     private static void DownloadCompatibilityControls() {
         const string key = "ToolDownloadModCompatibility";
         object previous = Settings.Get(key);
-        var resources = Application.Current.Resources;
         try {
             var modern = new PageSetupSystem();
             modern.ShowSection(FormMain.PageSubType.SetupDownload);
             var modernCheck = (CheckBox)modern.FindName("CheckModDownloadCompatibility");
             Native.Check(SettingService.GetKey(modernCheck) == key, "The workbench switch uses a different setting.");
-            Application.Current.Resources = new classic::PCL.ClassicApplicationResources();
-            var classicPage = new classic::PCL.PageSetupSystem();
-            classicPage.ShowSection(classic::PCL.FormMain.PageSubType.SetupDownload);
-            var classicCheck = (classic::PCL.MyCheckBox)classicPage.FindName("CheckModDownloadCompatibility");
-            Native.Check(classic::PCL.SettingService.GetKey(classicCheck) == key, "The classic switch uses a different setting.");
-            Application.Current.Resources = resources;
             foreach (bool enabled in new[] { false, true }) {
                 Settings.Set(key, enabled);
                 SettingService.RefreshSettings(modernCheck);
@@ -279,7 +222,6 @@ internal static partial class ModFavoriteChecks {
                     "The download compatibility preference did not reach the switch and the download path.");
             }
         } finally {
-            Application.Current.Resources = resources;
             Settings.Set(key, previous);
         }
     }
@@ -506,11 +448,8 @@ internal static partial class ModFavoriteChecks {
     }
 
     private static void MeasureModRows(Scope scope) {
-        LauncherEntryPoint.ConfigureClassic();
         var mods = Enumerable.Range(0, 40).Select(i => scope.Mod("mod-" + i + ".jar")).ToList();
-        var oldMods = mods.Select(m => new classic::PCL.LocalResourceFile(m.File.FullName) { Display = m.Display }).ToList();
         var modern = new PageInstanceMod();
-        var classicPage = new classic::PCL.PageInstanceMod();
         void Bind<T, TInstance>(object page, List<T> entries) where TInstance : class {
             var controller = Native.Get(page, "Native")!;
             var host = Native.Get(controller, "host")!;
@@ -518,26 +457,23 @@ internal static partial class ModFavoriteChecks {
             Native.Set(host, "Instance", new Func<TInstance?>(() => null));
         }
         Bind<LocalResourceFile, ModMinecraft.McInstance>(modern, mods);
-        Bind<classic::PCL.LocalResourceFile, classic::PCL.ModMinecraft.McInstance>(classicPage, oldMods);
-        foreach (bool legacy in new[] { true, false }) {
+        {
             var refs = new List<WeakReference>();
-            var page = legacy ? (FrameworkElement)classicPage : modern;
+            var page = modern;
             for (int round = 1; round <= 10; round++) {
-                Cycle(page, legacy, refs);
-                if (round is 1 or 5 or 10) ReportRetention(legacy ? "classic mods" : "modern mods", round, refs);
+                Cycle(page, refs);
+                if (round is 1 or 5 or 10) ReportRetention("modern mods", round, refs);
             }
             Native.Check(!refs.Any(reference => reference.IsAlive), "Detached Mod rows retained by a cached page or file");
             GC.KeepAlive(page);
         }
         GC.KeepAlive(mods);
-        GC.KeepAlive(oldMods);
 
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-        static void Cycle(FrameworkElement page, bool legacy, List<WeakReference> refs) {
+        static void Cycle(FrameworkElement page, List<WeakReference> refs) {
             var controller = Native.Get(page, "Native")!;
             Native.Call(controller.GetType(), "LoadUI", controller);
-            FrameworkElement[] rows = legacy ? ((classic::PCL.PageInstanceMod)page).ModItems.Values.Cast<FrameworkElement>().ToArray()
-                : ((PageInstanceMod)page).ModItems.Values.Cast<FrameworkElement>().ToArray();
+            FrameworkElement[] rows = ((PageInstanceMod)page).ModItems.Values.Cast<FrameworkElement>().ToArray();
             Native.Check(rows.Length > 0, "No mod rows realized");
             foreach (var row in rows) {
                 row.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));

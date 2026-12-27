@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: MPL-2.0
-extern alias classic;
-extern alias classicWpf;
 using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Automation;
@@ -21,7 +19,6 @@ internal static class ResourceDetailLoaderFilterChecks
     internal static void Run(FixtureEnvironment environment)
     {
         CheckModern(environment);
-        CheckClassic();
         CheckStarExpansion();
         CheckStarLimit();
         CheckDownloadProgress();
@@ -211,8 +208,8 @@ internal static class ResourceDetailLoaderFilterChecks
             "A dismissed check started late or submitted a download.");
     }
 
-    private static void StarEntry<TVersion>(object controller) where TVersion : ResourceVersionModelData, new() {
-        var files = Files<TVersion>();
+    private static void StarEntry(object controller) {
+        var files = Files<ResourceVersion>();
         files[0].Display = files[1].Display = "Same title";
         files[0].RequiredDependencyReferences = [new("FirstLib", null)];
         files[1].RequiredDependencyReferences = [new("SecondLib", null)];
@@ -225,10 +222,7 @@ internal static class ResourceDetailLoaderFilterChecks
         Native.Call(controller.GetType(), "InitializeStackResourceVersions", controller, rows);
         Native.Check(rows.Children.OfType<FrameworkElement>().Count(row =>
             AutomationProperties.GetAutomationId(row) == "Resource.ModStars") == 1, "Missing download star map.");
-        Grid dialog = files is List<ResourceVersion> modern
-            ? new ModStarDialog(project, modern)
-            : new classic::PCL.ModStarDialog(new classic::PCL.ResourceProject(ProjectMetadata()),
-                files.Cast<classic::PCL.ResourceVersion>().ToList());
+        Grid dialog = new ModStarDialog(project, files);
         var picker = ((StackPanel)dialog.Children[0]).Children.OfType<ComboBox>().Single();
         Native.Check(picker.Items.Count == 3 && !Equals(picker.Items[0], picker.Items[1]), "Ambiguous version names in the star picker.");
         var scene = (Canvas)Native.Get(dialog.Children[1], "scene")!;
@@ -244,9 +238,8 @@ internal static class ResourceDetailLoaderFilterChecks
         where TVersion : ResourceVersionModelData, new() {
         IReadOnlyList<TVersion> Current() => (IReadOnlyList<TVersion>)Native.Property(controller.GetType(), "StarVersions").GetValue(controller)!;
         Native.Check(AutomationProperties.GetAutomationId(stars) == "Resource.ProjectStars" &&
-            stars.Visibility == Visibility.Visible, "The project star action is missing or hidden.");
-        Native.Check(stars.IsEnabled, "A successful file list left the project star action disabled.");
-        Native.Check(Current().SequenceEqual(files), "The star picker was restricted to a filter or expanded card.");
+            stars.Visibility == Visibility.Visible && stars.IsEnabled && Current().SequenceEqual(files),
+            "The project action was absent or restricted to the selected loader, Minecraft version or expanded card.");
         var foreign = Files<TVersion>()[0];
         foreign.ProjectId = "another-project";
         foreign.Id = "foreign";
@@ -451,7 +444,7 @@ internal static class ResourceDetailLoaderFilterChecks
         Native.Call(controller.GetType(), "LoadOnFinish", controller);
         CheckSingleVersion(versions, loaders, (FrameworkElement)Native.Get(page, "_filterCard")!);
         CheckDualFile(controller, loader.Output, loaders, stars);
-        StarEntry<ResourceVersion>(controller);
+        StarEntry(controller);
         var downloads = (ResourceDetailDownloadHost<ModLoader.LoaderBase, ModNet.NetFile, ResourceVersion, ModMinecraft.McInstance>)
             Native.Get(controller, "download")!;
         var selected = BackupResourceChecks.Instance(Path.Combine(environment.Data, "versions", "selected"));
@@ -493,111 +486,6 @@ internal static class ResourceDetailLoaderFilterChecks
         Native.Check(picked == 2 && blocked == 2 && installs.Count == 2 && submitted == 0 &&
             !ResourceDownloadFolderHistory.IsModDestination(Path.Combine(selected.PathIndie, "mods-old", "test.jar"),
                 Path.Combine(selected.PathIndie, "mods")), "Save As did not enforce the mods directory boundary.");
-    }
-
-    private static void CheckClassicStarLimit() {
-        int calls = 0;
-        var project = new classic::PCL.ResourceProject(ProjectMetadata());
-        var dialog = new classic::PCL.ModStarDialog(project, Files<classic::PCL.ResourceVersion>(), (owner, file, previous, _, _) => {
-            int n = Interlocked.Increment(ref calls);
-            var rows = Enumerable.Range(1, n == 1 ? 20 : 53)
-                .Select(i => new ModStarNetwork.Relation("Test" + i, owner.Id!, "Fixture")).ToArray();
-            return Task.FromResult(new classic::PCL.ModStarRelations.Page(rows, NextOffset: 36 * n));
-        });
-        var map = (classicWpf::PCLCS.ModStarMap)dialog.Children[1];
-        var limit = (ComboBox)Native.Get(map, "limit")!;
-        var scene = (Canvas)Native.Get(map, "scene")!;
-        var host = new Window { Width = 930, Height = 510, Left = -26000, Top = -26000,
-            WindowStyle = WindowStyle.None, ShowInTaskbar = false, ShowActivated = false, Content = dialog };
-        try {
-            host.Show();
-            VisualAssetChecks.Pump(() => !map.IsSearching && map.TotalNodes == 54, "classic automatic paging");
-            Native.Check(calls == 2 && scene.Children.OfType<Border>().Count() == 50, "Classic missed the default cap.");
-            limit.SelectedItem = 100;
-            VisualAssetChecks.Pump(() => !map.IsSearching && calls >= 3, "classic no-progress stop");
-            Native.Check(calls == 5 && scene.Children.OfType<Border>().Count() == 54,
-                "Duplicate pages produced extra nodes or an unbounded lookup.");
-            Console.WriteLine("PASS classic star paging and duplicate-only stopping condition.");
-        } finally {
-            host.Close();
-            VisualAssetChecks.Drain();
-        }
-    }
-
-    private static void CheckClassic()
-    {
-        var application = Application.Current;
-        var originalResources = application.Resources;
-        var originalWindow = classic::PCL.ModMain.FrmMain;
-        try {
-            application.Resources = new classic::PCL.ClassicApplicationResources();
-            var window = (classic::PCL.FormMain)RuntimeHelpers.GetUninitializedObject(typeof(classic::PCL.FormMain));
-            window.PageCurrent = new classic::PCL.FormMain.PageStackData {
-                Page = classic::PCL.FormMain.PageType.ResourceDetail,
-                Additional = Arguments(new classic::PCL.ResourceProject(ProjectMetadata()))
-            };
-            classic::PCL.ModMain.FrmMain = window;
-            var page = new classic::PCL.PageDownloadResourceDetail(autoRun: false);
-            var translate = (FrameworkElement)page.FindName("BtnIntroTranslate");
-            var actions = (WrapPanel)translate.Parent;
-            var notes = actions.Children.OfType<classic::PCL.MyButton>().Single(button => button.Text == "资源备注");
-            foreach (int width in new[] { 850, 640 }) {
-                actions.Measure(new Size(width, double.PositiveInfinity));
-                actions.Arrange(new Rect(0, 0, width, actions.DesiredSize.Height));
-                var end = translate.TranslatePoint(new Point(translate.ActualWidth, translate.ActualHeight), actions);
-                var start = notes.TranslatePoint(new Point(), actions);
-                Native.Check(width == 850 ? start.X - end.X >= 19 : start.Y - end.Y >= 7,
-                    $"Translate and note actions are too close at width {width}.");
-            }
-            var loader = (classic::PCL.ModLoader.LoaderTask<int, List<classic::PCL.ResourceVersion>>)Native.Get(page, "ResourceFileLoader")!;
-            Native.Check(loader.State == classic::PCL.ModBase.LoadState.Waiting, "The offline fixture started a real resource request.");
-            loader.Output = Files<classic::PCL.ResourceVersion>();
-            object controller = Native.Property(page.GetType(), "Service").GetValue(page)!;
-            Native.Call(controller.GetType(), "LoadPageArguments", controller);
-            Native.Call(controller.GetType(), "LoadOnFinish", controller);
-            var loaders = (Panel)page.FindName("PanLoaderFilter");
-            Check(page.PanFilter, loaders, page.PanResults,
-                panel => panel.Children.OfType<classic::PCL.MyRadioButton>().Single(button => button.Checked).Text,
-                (panel, text) => panel.Children.OfType<classic::PCL.MyRadioButton>().Single(button => button.Text == text).PerformClick(),
-                panel => panel.Children.OfType<classic::PCL.MyCard>().Select(card => card.Title).ToArray());
-            var stars = (FrameworkElement)page.FindName("BtnIntroStars");
-            CheckProjectAction(controller, stars, loader.Output);
-            loader.State = classic::PCL.ModBase.LoadState.Failed;
-            Native.Call(controller.GetType(), "LoadState", controller);
-            Native.Check(!stars.IsEnabled, "A failed request left the previous star action enabled.");
-            loader.State = classic::PCL.ModBase.LoadState.Finished;
-            Native.Call(controller.GetType(), "LoadOnFinish", controller);
-            CheckProjectAction(controller, stars, loader.Output);
-            loader.Output.RemoveAll(file => file.Id == "older");
-            Native.Call(controller.GetType(), "LoadOnFinish", controller);
-            CheckSingleVersion(page.PanFilter, loaders, page.CardFilter);
-            CheckDualFile(controller, loader.Output, loaders, stars);
-            StarEntry<classic::PCL.ResourceVersion>(controller);
-            CheckClassicStarLimit();
-            foreach (var type in new[] { ResourceTypes.Mod, ResourceTypes.Map, ResourceTypes.DataPack, ResourceTypes.Shader, ResourceTypes.ResourcePack, ResourceTypes.ModPack }) {
-                var file = Files<classic::PCL.ResourceVersion>()[0];
-                file.ResourceType = type;
-                var rows = new StackPanel { Tag = new List<classic::PCL.ResourceVersion> { file } };
-                Native.Set(controller, "TargetResourceType", type);
-                Native.Call(controller.GetType(), "InitializeStackResourceVersions", controller, rows);
-                var row = rows.Children.OfType<classic::PCL.MyVirtualizingElement<classic::PCL.MyListItem>>().First().Init();
-                Native.Check(row.Buttons.Single().ToolTip?.ToString() == "另存为", $"Classic {type} row lost Save As.");
-            }
-            var progress = new classic::PCL.ModDownloadProgressView("Fixture", true, true, _ => Task.CompletedTask);
-            Native.Check(progress.Children[0] is classic::PCL.MyLoading { ShowProgress: false } && !progress.Children.OfType<ProgressBar>().Any(),
-                "Classic Mod checks must reuse the classic loading icon.");
-            var request = new classic::PCL.ModMain.MyMsgBoxConverter { Title = "正在检测 Mod", Text = "",
-                Button1 = "跳过兼容性检测", Button2 = "取消下载", ContentFactory = () => progress };
-            var dialog = new classic::PCL.MyMsgText(request);
-            dialog.Btn1_Click();
-            Native.Check(!request.IsExited && progress.CompleteDialog is not null && progress.Compatibility.IsCancellationRequested &&
-                !progress.Cancellation.IsCancellationRequested, "Classic Skip must keep the prerequisite dialog active.");
-            progress.Detach();
-        }
-        finally {
-            classic::PCL.ModMain.FrmMain = originalWindow;
-            application.Resources = originalResources;
-        }
     }
 
     private static void CheckSingleVersion(Panel versions, Panel loaders, FrameworkElement card)

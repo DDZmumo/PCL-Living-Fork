@@ -137,9 +137,34 @@
       ]
     },
     {
+      "id": "Microsoft.Web.WebView2",
+      "license": "BSD-3-Clause and included notices",
+      "scope": "Windows WebView2 SDK for the optional NeuroScene wallpaper renderer.",
+      "version": "1.0.4402.50",
+      "runtimeNames": ["Microsoft.Web.WebView2.Core", "Microsoft.Web.WebView2.Wpf", "Microsoft.Web.WebView2.WinForms"],
+      "source": "https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4402.50",
+      "texts": ["licenses/texts/WebView2-LICENSE.txt", "licenses/texts/WebView2-NOTICE.txt"]
+    },
+    {
+      "id": "K4os.Compression.LZ4",
+      "license": "MIT",
+      "scope": "Unmodified LZ4 decoder used by the optional NeuroScene wallpaper reader.",
+      "version": "1.3.8",
+      "source": "https://github.com/MiloszKrajewski/K4os.Compression.LZ4/tree/1.3.8",
+      "texts": ["licenses/texts/K4os.Compression.LZ4-MIT.txt"]
+    },
+    {
+      "id": "WebWallGL",
+      "license": "MIT",
+      "scope": "Local WebGL wallpaper renderer in the optional NeuroScene build.",
+      "version": "3.5.1",
+      "source": "https://www.npmjs.com/package/webwallgl/v/3.5.1",
+      "texts": ["licenses/texts/WebWallGL-LICENSE.txt"]
+    },
+    {
       "id": "NVorbis",
       "license": "MIT",
-      "scope": "Unmodified NuGet package for Ogg Vorbis music playback in both launcher interfaces.",
+      "scope": "Unmodified NuGet package for Ogg Vorbis music playback in the launcher.",
       "version": "0.10.5",
       "source": "https://www.nuget.org/packages/NVorbis/0.10.5",
       "texts": ["licenses/texts/NVorbis-MIT.txt"]

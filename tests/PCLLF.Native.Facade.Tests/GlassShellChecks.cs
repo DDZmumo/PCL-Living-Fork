@@ -368,7 +368,6 @@ internal static class GlassShellChecks
             ContentHost(view, icon);
             GlassMotionChecks.Run(window, view, icon);
             StartupSplash(window, view, icon);
-            SwitchFrameColor(window, view, icon);
             environment.AssertNoForbiddenIo();
         }
         finally
@@ -385,33 +384,6 @@ internal static class GlassShellChecks
         }
         Native.Check(app.Windows.Count == previousWindowCount, "Glass shell checks left an owned window open.");
         Console.WriteLine("PASS glass shell: genuine WPF workbench, two rounded surfaces and transparent gap, internal wallpaper, crisp layered pixel avatar, vertical navigation, three-pane single-instance launch pane, default/minimum layout and targets, events, snapshots/toggles, reversible options and accessible panels.");
-    }
-
-    private static void SwitchFrameColor(Window window, GlassLauncherView view, ImageSource icon)
-    {
-        if (SystemParameters.HighContrast) return;
-        view.SetState(State(icon, useDarkText: true));
-        view.SetWallpaper(null!);
-        Flush(window);
-        view.PrepareShellSwitchEnter();
-        try {
-            var body = Part<FrameworkElement>(view, "BodyFrame");
-            var depth = (double[])Native.Get(view, "_depth")!;
-            Array.Fill(depth, .35);
-            Native.Call(typeof(GlassLauncherView), "ApplyDepth", view);
-            Flush(window);
-            Point point = body.TranslatePoint(new Point(body.ActualWidth * .8, body.ActualHeight * .65), view);
-            var frame = new RenderTargetBitmap((int)view.ActualWidth, (int)view.ActualHeight, 96, 96, PixelFormats.Pbgra32);
-            frame.Render(view);
-            var pixel = new byte[4];
-            frame.CopyPixels(new Int32Rect((int)point.X, (int)point.Y, 1, 1), pixel, 4, 0);
-            Native.Check(pixel[3] > 0 && pixel[2] > pixel[3] * .65,
-                $"The light workbench turned black while switching: BGRA {string.Join(",", pixel)}.");
-            Console.WriteLine($"PASS rendered switch frame: BGRA {string.Join(",", pixel)}.");
-        } finally {
-            view.ResetShellSwitch();
-            Flush(window);
-        }
     }
 
     private static void VideoFrameContinuity(Window window)

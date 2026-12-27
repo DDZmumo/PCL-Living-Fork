@@ -261,7 +261,7 @@ namespace PCL
         // 结束
         private void Application_SessionEnding(object sender, SessionEndingCancelEventArgs e)
         {
-            if (!LauncherShellSession.EndClassicSession()) ModMain.FrmMain?.EndProgram(false);
+            ModMain.FrmMain?.EndProgram(false);
         }
 
         // 异常
@@ -294,7 +294,6 @@ namespace PCL
                             break;
                         case 3:
                             next = 4;
-                            if (LauncherShellSession.HandleClassicException(e)) return;
                             if (ModMain.FrmMain?.TryHandleHomepageException(e.Exception) == true) { e.Handled = true; return; }
                             if (!(ModMain.FrmMain?.PageRight is not null && ModMain.FrmMain.PageRight is IDispatcherUnhandledException)) next = 6;
                             break;

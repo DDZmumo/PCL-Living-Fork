@@ -22,7 +22,6 @@ using System.Windows.Shapes;
 using System.Windows.Threading;
 using Microsoft.Agents.AI;
 using Microsoft.Extensions.AI;
-using PCLLF.Agent.Core.Bridges;
 using PCLLF.Agent.Core.Mcp;
 using PCLLF.Agent.Core.Runtime;
 using PCLLF.Agent.Core.Security;
@@ -179,7 +178,6 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
     private readonly TextBlock _diagnosticReviewSummary;
     private readonly Button _diagnosticConfirmBtn;
     private readonly Button _diagnosticCancelBtn;
-    private readonly Button _localRepairBtn;
     private bool _diagnosticReviewPending;
     private bool _startNewThreadForDiagnostic;
     private string? _savedComposerDraftBeforeDiagnostic;
@@ -233,12 +231,8 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
         };
         SmoothScroll.SetIsEnabled(_messagesScroll, true);
         var messageFadeHost = new ScrollEdgeFade(_messagesScroll);
-        var stream = new DockPanel();
-        DockPanel.SetDock(_repairHost, Dock.Top);
-        stream.Children.Add(_repairHost);
-        stream.Children.Add(messageFadeHost);
-        stream.SizeChanged += (_, _) => SizeRepairCard(stream.ActualHeight);
-        _conversationLayer.Children.Add(stream);
+        Grid.SetRow(messageFadeHost, 0);
+        _conversationLayer.Children.Add(messageFadeHost);
 
         // Inline L1/L2 approval frosted card
         var approvalStack = new StackPanel();
@@ -264,11 +258,11 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
         approvalStack.Children.Add(_approvalDetailBox);
 
         var approvalBtns = new WrapPanel { Orientation = Orientation.Horizontal };
-        _approveOnceBtn = GlassControls.Command(LauncherText.Get("允许一次"), () => ResolvePendingApproval(AgentApprovalOutcome.ApprovedOnce),
+        _approveOnceBtn = GlassControls.Command("允许一次", () => ResolvePendingApproval(AgentApprovalOutcome.ApprovedOnce),
             GlassControls.Tone.Primary, GlassControls.Size.Compact);
-        _approveSessionBtn = GlassControls.Command(LauncherText.Get("本会话允许"), () => ResolvePendingApproval(AgentApprovalOutcome.ApprovedForSession),
+        _approveSessionBtn = GlassControls.Command("本会话允许", () => ResolvePendingApproval(AgentApprovalOutcome.ApprovedForSession),
             size: GlassControls.Size.Compact);
-        _denyApprovalBtn = GlassControls.Command(LauncherText.Get("拒绝"), () => ResolvePendingApproval(AgentApprovalOutcome.Denied),
+        _denyApprovalBtn = GlassControls.Command("拒绝", () => ResolvePendingApproval(AgentApprovalOutcome.Denied),
             size: GlassControls.Size.Compact);
         _approveOnceBtn.Margin = _approveSessionBtn.Margin = new Thickness(0, 0, 8, 0);
 
@@ -420,7 +414,7 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
 
         _inputPlaceholder = new TextBlock
         {
-            Text = LauncherText.Get("询问启动器、模组或游戏问题…"),
+            Text = "询问启动器、模组或游戏问题…",
             FontSize = 14,
             IsHitTestVisible = false,
             VerticalAlignment = VerticalAlignment.Center,
@@ -433,18 +427,18 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
         inputHost.Children.Add(_inputBox);
         inputHost.Children.Add(_inputPlaceholder);
 
-        _plusButton = GlassControls.Circle(PlusGlyph, LauncherText.Get("添加文件等内容 (@)"), GlassControls.CircleKind.Subtle);
+        _plusButton = GlassControls.Circle(PlusGlyph, "添加文件等内容 (@)", GlassControls.CircleKind.Subtle);
         _plusButton.Click += (_, _) => OpenQuickActionsMenu();
 
-        _approvalButton = Pill(LauncherText.Get("批准模式"), _approvalLabel, _approvalIcon);
+        _approvalButton = Pill("批准模式", _approvalLabel, _approvalIcon);
         _approvalButton.Click += (_, _) => OpenPicker(_approvalButton, ApprovalMenu);
-        _modelSelectorButton = Pill(LauncherText.Get("选择模型"), _modelLabel, _modelIconHost);
+        _modelSelectorButton = Pill("选择模型", _modelLabel, _modelIconHost);
         _modelSelectorButton.Click += (_, _) => OpenModels();
-        _effortButton = Pill(LauncherText.Get("推理强度"), _effortLabel);
+        _effortButton = Pill("推理强度", _effortLabel);
         _effortButton.Click += (_, _) => OpenPicker(_effortButton, EffortMenu);
         _usageButton = MakeUsageButton();
 
-        _actionCircleButton = GlassControls.Circle(SendArrowGlyph, LauncherText.Get("发送 (Enter)"), GlassControls.CircleKind.Primary);
+        _actionCircleButton = GlassControls.Circle(SendArrowGlyph, "发送 (Enter)", GlassControls.CircleKind.Primary);
         _actionCircleGlyph = (WpfPath)_actionCircleButton.Content;
         _actionCircleButton.VerticalAlignment = VerticalAlignment.Center;
         _actionCircleButton.Click += async (_, _) => await OnActionCircleClickedAsync();
@@ -478,19 +472,15 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
         };
         _diagnosticReviewSummary.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationSecondary");
 
-        _diagnosticConfirmBtn = GlassControls.Command(LauncherText.Get("确认发送"), tone: GlassControls.Tone.Primary, size: GlassControls.Size.Inline);
+        _diagnosticConfirmBtn = GlassControls.Command("确认发送", tone: GlassControls.Tone.Primary, size: GlassControls.Size.Inline);
         _diagnosticConfirmBtn.Margin = new Thickness(8, 0, 0, 0);
         AutomationProperties.SetName(_diagnosticConfirmBtn, LauncherText.Get("确认发送崩溃诊断"));
-        _diagnosticConfirmBtn.Click += async (_, _) => await SendReviewedInputAsync();
+        _diagnosticConfirmBtn.Click += async (_, _) => await SubmitInputAsync();
 
-        _diagnosticCancelBtn = GlassControls.Command(LauncherText.Get("取消"), size: GlassControls.Size.Inline);
+        _diagnosticCancelBtn = GlassControls.Command("取消", size: GlassControls.Size.Inline);
         _diagnosticCancelBtn.Margin = new Thickness(6, 0, 0, 0);
         AutomationProperties.SetName(_diagnosticCancelBtn, LauncherText.Get("取消发送崩溃诊断"));
         _diagnosticCancelBtn.Click += (_, _) => CancelDiagnosticPreview();
-        _localRepairBtn = GlassControls.Command(LauncherText.Get("仅本地检查"), OpenLocalRepair, size: GlassControls.Size.Inline);
-        _localRepairBtn.ToolTip = LauncherText.Get("在启动器中查看修复方案，不向模型发送报告。");
-        _localRepairBtn.Margin = new Thickness(0, 5, 0, 0);
-        _localRepairBtn.HorizontalAlignment = HorizontalAlignment.Left;
 
         var diagActions = new StackPanel
         {
@@ -499,7 +489,7 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
             Children = { _diagnosticConfirmBtn, _diagnosticCancelBtn }
         };
         DockPanel.SetDock(diagActions, Dock.Right);
-        var diagBody = new StackPanel { Children = { _diagnosticReviewTitle, _diagnosticReviewSummary, _localRepairBtn } };
+        var diagBody = new StackPanel { Children = { _diagnosticReviewTitle, _diagnosticReviewSummary } };
         var diagDock = new DockPanel { LastChildFill = true, Children = { diagActions, diagBody } };
         _diagnosticReviewBar = new Border
         {
@@ -706,12 +696,12 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
             Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Bottom, RenderTransform = _suggestionShift
         };
-        _suggestions.Children.Add(Suggestion(LauncherText.Get("分析报错"), DiagnosisGlyph, DiagnosePrompt));
-        _suggestions.Children.Add(Suggestion(LauncherText.Get("检查模组"), BlocksGlyph, ModsPrompt));
-        _suggestions.Children.Add(Suggestion(LauncherText.Get("查看目录"), FolderGlyph, FoldersPrompt));
+        _suggestions.Children.Add(Suggestion("分析报错", DiagnosisGlyph, DiagnosePrompt));
+        _suggestions.Children.Add(Suggestion("检查模组", BlocksGlyph, ModsPrompt));
+        _suggestions.Children.Add(Suggestion("查看目录", FolderGlyph, FoldersPrompt));
         _mainStage.Children.Add(_suggestions);
         _messagesScroll.ScrollChanged += OnMessagesScrolled;
-        _inputBox.ToolTip = LauncherText.Get("Enter 发送，Shift + Enter 换行。回复期间可追加问题。");
+        _inputBox.ToolTip = "Enter 发送，Shift + Enter 换行。回复期间可追加问题。";
 
         _composerStateSpring = new SpringMotion(
             _composerShell,
@@ -942,12 +932,12 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
 
     internal void StartNewThread() => StartNewThreadCore(clearDraft: true);
 
-    private void StartNewThreadCore(bool clearDraft, ILauncherRepairSession? repair = null)
+    private void StartNewThreadCore(bool clearDraft)
     {
         if (!IsHistoryReady || _disposed) return;
         if (_isBusy)
         {
-            AgentUi.Hint(LauncherText.Get("请先等待当前回复完成或点击停止。"), ModMain.HintType.Blue);
+            AgentUi.Hint("请先等待当前回复完成或点击停止。", ModMain.HintType.Blue);
             return;
         }
 
@@ -959,33 +949,21 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
         }
 
         InvalidateRuntime();
-        if (_activeThread.Messages.Count > 0 || CurrentRepair is not null || _savedRepairDrafts.TryGetValue(_activeThread, out _))
+        if (_activeThread.Messages.Count > 0)
         {
             _activeThread = new AgentChatThreadRecord();
             _threads.Insert(0, _activeThread);
         }
-        if (repair is not null) BindRepair(repair);
 
         RenderHistoryList();
         RenderActiveThreadMessages(animateComposerTransition: true);
         FocusComposer();
     }
 
-    internal void StartCrashDiagnosis(string crashReportText, ILauncherRepairSession? repair = null)
+    internal void StartCrashDiagnosis(string crashReportText)
     {
-        if (_disposed || _clearingHistory || !LauncherAgentConfigStore.Current.Enabled) {
-            (repair as IDisposable)?.Dispose();
-            return;
-        }
-        if (repair is not null) {
-            foreach (var thread in _threads) {
-                if (!_repairCards.TryGetValue(thread, out var card) || !ReferenceEquals(card.Session, repair)) continue;
-                if (thread != _activeThread) SelectThread(thread);
-                return;
-            }
-        }
-        ReplaceDiagnosticPreview(repair);
-        string prompt = BuildCrashDiagnosisPrompt(crashReportText, repair);
+        if (_disposed || !LauncherAgentConfigStore.Current.Enabled) return;
+        string prompt = BuildCrashDiagnosisPrompt(crashReportText);
         if (!IsHistoryReady)
         {
             _pendingDiagnosticPrompt = prompt;
@@ -1001,8 +979,8 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
         if (!_diagnosticReviewPending)
         {
             _savedComposerDraftBeforeDiagnostic = _inputBox.Text;
+            _startNewThreadForDiagnostic = !_isBusy;
         }
-        _startNewThreadForDiagnostic = !_isBusy || _diagnosticRepair is not null || CurrentRepair is not null;
 
         _inputBox.Text = prompt;
         _inputBox.CaretIndex = prompt.Length;
@@ -1021,7 +999,6 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
         }
 
         string restoredDraft = _savedComposerDraftBeforeDiagnostic ?? string.Empty;
-        ReplaceDiagnosticPreview(null);
         _diagnosticReviewPending = false;
         _startNewThreadForDiagnostic = false;
         _savedComposerDraftBeforeDiagnostic = null;
@@ -1045,45 +1022,35 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
             ? uri.Authority
             : !string.IsNullOrWhiteSpace(cfg.BaseUrl)
                 ? cfg.BaseUrl.Trim()
-                : LauncherText.Get(cfg.ProviderKind == AgentModelProviderKind.Anthropic ? "Anthropic 默认接口" : "OpenAI 兼容接口");
+                : cfg.ProviderKind == AgentModelProviderKind.Anthropic ? "Anthropic 默认接口" : "OpenAI 兼容接口";
         _diagnosticReviewTitle.Text = !cfg.HasModelCredentials
-            ? LauncherText.Get("崩溃诊断待确认 · 尚未配置模型服务（请先在「更多 → LivingAgent」配置）")
-            : LauncherText.Format(cfg.IsLocalNoKeyEndpoint
-                ? "崩溃诊断待确认 · 将发送至本机服务 {0}（{1}）"
-                : "崩溃诊断待确认 · 将发送至云端服务 {0}（{1}）", cfg.ModelId, destination);
+            ? "崩溃诊断待确认 · 尚未配置模型服务（请先在「更多 → LivingAgent」配置）"
+            : cfg.IsLocalNoKeyEndpoint
+                ? $"崩溃诊断待确认 · 将发送至本机服务 {cfg.ModelId}（{destination}）"
+                : $"崩溃诊断待确认 · 将发送至云端服务 {cfg.ModelId}（{destination}）";
 
         int charCount = _inputBox.Text.Trim().Length;
         string attachmentsSummary = _attachments.Count == 0
-            ? LauncherText.Get("无附件")
-            : LauncherText.Format("附件 {0} 项（{1}）", _attachments.Count,
-                string.Join(LauncherText.Active == LauncherText.English ? ", " : "、", _attachments.Take(3).Select(a => a.Name)) +
-                (_attachments.Count > 3 ? "…" : ""));
-        string busySuffix = AwaitingRepairThread ? LauncherText.Get(" · 当前回复结束后可新建诊断对话") :
-            _isBusy ? LauncherText.Get(" · 当前回复进行中，确认后将加入发送队列") : string.Empty;
-        _diagnosticReviewSummary.Text = LauncherText.Format("正文 {0} 字（可在下方直接删改隐私信息后发送，或点取消） · {1}{2}",
-            charCount, attachmentsSummary, busySuffix);
-        _localRepairBtn.Visibility = _diagnosticRepair is null ? Visibility.Collapsed : Visibility.Visible;
-        _localRepairBtn.IsEnabled = !_isBusy && !_addingFiles;
-        _diagnosticConfirmBtn.Content = _isBusy && !AwaitingRepairThread ? LauncherText.Get("加入队列") : LauncherText.Get("确认发送");
-        _diagnosticConfirmBtn.IsEnabled = !AwaitingRepairThread && (_isBusy || cfg.HasModelCredentials) && (charCount > 0 || _attachments.Count > 0);
+            ? "无附件"
+            : $"附件 {_attachments.Count} 项（{string.Join("、", _attachments.Take(3).Select(a => a.Name))}{(_attachments.Count > 3 ? "…" : "")}）";
+        string busySuffix = _isBusy ? " · 当前回复进行中，确认后将加入发送队列" : string.Empty;
+        _diagnosticReviewSummary.Text = $"正文 {charCount} 字（可在下方直接删改隐私信息后发送，或点取消） · {attachmentsSummary}{busySuffix}";
+        _diagnosticConfirmBtn.Content = _isBusy ? LauncherText.Get("加入队列") : LauncherText.Get("确认发送");
+        _diagnosticConfirmBtn.IsEnabled = (_isBusy || cfg.HasModelCredentials) && (charCount > 0 || _attachments.Count > 0);
         _diagnosticReviewBar.Visibility = Visibility.Visible;
     }
 
-    private static string BuildCrashDiagnosisPrompt(string crashReportText, ILauncherRepairSession? repair)
+    private static string BuildCrashDiagnosisPrompt(string crashReportText)
     {
-        string instanceName = repair?.Snapshot.InstanceName ?? AgentUi.InstanceName ?? LauncherText.Get("当前实例");
+        string instanceName = AgentUi.InstanceName ?? "当前实例";
         string cleaned = (crashReportText ?? string.Empty).Trim();
         if (cleaned.Length > 3_500)
         {
-            cleaned = cleaned[..3_500] + "\n" + LauncherText.Get(repair is null
-                ? "…（摘要已截断，请调用 crash_analyze 与 mod_inspect 查看完整日志）" : "…（报告摘要已截断）");
+            cleaned = cleaned[..3_500] + "\n…（摘要已截断，请调用 crash_analyze 与 mod_inspect 查看完整日志）";
         }
 
         var sb = new StringBuilder();
-        if (repair is not null)
-            sb.AppendLine(LauncherText.Format("实例「{0}」启动失败。请用 launcher_repair_status 查看本次诊断，结合下方报告说明依据和最少改动。不要用当前选中的其他实例代替。修复和撤销只能由我在启动器中确认。", instanceName));
-        else
-            sb.AppendLine(LauncherText.Format("刚触发了 Minecraft 崩溃弹窗（目标实例：{0}），请先并行调用 `crash_analyze` 与 `mod_inspect` 结合下面的崩溃报告摘要与近期环境变更进行深度排查，指出确切根因和最小可行修复方案：", instanceName));
+        sb.AppendLine($"刚触发了 Minecraft 崩溃弹窗（目标实例：{instanceName}），请先并行调用 `crash_analyze` 与 `mod_inspect` 结合下面的崩溃报告摘要与近期环境变更进行深度排查，指出确切根因和最小可行修复方案：");
         if (!string.IsNullOrEmpty(cleaned))
         {
             sb.AppendLine();
@@ -1412,9 +1379,9 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
             ? GlassAgentBrandIcons.CreateForModel(cfg.ModelId, cfg.BaseUrl, cfg.ProviderKind, 14)
             : null;
         _modelIconHost.Visibility = _modelIconHost.Content is not null ? Visibility.Visible : Visibility.Collapsed;
-        _modelSelectorButton.ToolTip = cfg.HasModelCredentials ? LauncherText.Get("选择模型") + " · " + cfg.ModelId : LauncherText.Get("打开 LivingAgent 设置");
+        _modelSelectorButton.ToolTip = cfg.HasModelCredentials ? "选择模型 · " + cfg.ModelId : "打开 LivingAgent 设置";
         _effortLabel.Text = EffortName(cfg.ReasoningEffort);
-        _effortButton.ToolTip = LauncherText.Get("推理强度") + " · " + _effortLabel.Text;
+        _effortButton.ToolTip = "推理强度 · " + _effortLabel.Text;
         _approvalMode = cfg.ApprovalMode;
         if (_gate is not null) _gate.Mode = _approvalMode;
         _lastHighContrast = SystemParameters.HighContrast;
@@ -1436,7 +1403,7 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
     private void SyncComposerVisualState()
     {
         bool hasText = !string.IsNullOrEmpty(_inputBox.Text);
-        _inputPlaceholder.Text = LauncherText.Get(_isBusy ? "回车加入队列，点消息左侧箭头直接发送…" : "询问启动器、模组或游戏问题…");
+        _inputPlaceholder.Text = _isBusy ? "回车加入队列，点消息左侧箭头直接发送…" : "询问启动器、模组或游戏问题…";
         _inputPlaceholder.Visibility = !hasText && !_imeComposing
             ? Visibility.Visible
             : Visibility.Hidden;
@@ -1446,12 +1413,11 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
             _inputBox.IsKeyboardFocusWithin ? "GlassPresentationFocusEdge" : "GlassPresentationEdge");
 
         bool draft = !string.IsNullOrWhiteSpace(_inputBox.Text) || _attachments.Count > 0;
-        _repairHost.Visibility = _diagnosticReviewPending ? Visibility.Collapsed : Visibility.Visible;
         if (_diagnosticReviewPending) UpdateDiagnosticReviewBanner();
-        bool showStop = _isBusy && (!draft || AwaitingRepairThread);
+        bool showStop = _isBusy && !draft;
         _actionCircleButton.IsEnabled = _isBusy || draft;
         UpdateUsage();
-        _actionCircleButton.ToolTip = LauncherText.Get(showStop ? "停止生成" : _isBusy ? "加入队列 (Enter)" : "发送 (Enter)");
+        _actionCircleButton.ToolTip = showStop ? LauncherText.Get("停止生成") : _isBusy ? "加入队列 (Enter)" : LauncherText.Get("发送 (Enter)");
         AutomationProperties.SetName(_actionCircleButton, (string)_actionCircleButton.ToolTip);
         if (_showingStop == showStop) return;
         _showingStop = showStop;
@@ -1490,7 +1456,7 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
         var button = new Button {
             Content = new StackPanel { Orientation = Orientation.Horizontal, Children = {
                 Icon(glyph, 15, "GlassPresentationSecondary", 7), text } },
-            Style = _resources.Style("GlassPresentationButton"), ToolTip = LauncherText.Get(prompt),
+            Style = _resources.Style("GlassPresentationButton"), ToolTip = prompt,
             Margin = new Thickness(4, 0, 4, 0), Padding = new Thickness(11, 5, 11, 5)
         };
         button.SetResourceReference(Control.BackgroundProperty, "GlassPresentationDialogFill");
@@ -1503,10 +1469,10 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
     // -------- Native Frosted Action Menu (+ button) --------
 
     private void OpenQuickActionsMenu() => OpenPicker(_plusButton, () => {
-        var menu = MenuPanel(LauncherText.Get("快捷操作"), 240);
-        menu.Children.Add(Option(LauncherText.Get("添加文件等内容    @"), null, false, PickFiles, FolderGlyph));
+        var menu = MenuPanel("快捷操作", 240);
+        menu.Children.Add(Option("添加文件等内容    @", null, false, PickFiles, FolderGlyph));
         menu.Children.Add(Option(LauncherText.Get("分析当前实例最近报错"), null, false, () => InsertPrompt(DiagnosePrompt), DiagnosisGlyph));
-        menu.Children.Add(Option(LauncherText.Get("检查当前实例的模组与配置"), null, false, () => InsertPrompt(ModsPrompt), BlocksGlyph));
+        menu.Children.Add(Option("检查当前实例的模组与配置", null, false, () => InsertPrompt(ModsPrompt), BlocksGlyph));
         menu.Children.Add(Option(LauncherText.Get("查看已登记的工作区目录"), null, false, () => InsertPrompt(FoldersPrompt), FolderGlyph));
         menu.Children.Add(Option(LauncherText.Get("新建对话"), null, false, StartNewThread, "M2,8 H14 M8,2 V14"));
         menu.Children.Add(Option("打开 LivingAgent 设置…", null, false, OpenAgentSettings, SettingsGlyph));
@@ -1540,7 +1506,6 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
             if (_disposed) return;
             _historyVersion++;
             _pendingDiagnosticPrompt = null;
-            ClearRepairs();
             DismissOverlays();
             _threadQueues.Clear();
             _injections.Clear();
@@ -1590,7 +1555,7 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
     {
         if (_isBusy)
         {
-            AgentUi.Hint(LauncherText.Get("当前回复进行中，请先停止或等待结束后再切换会话。"), ModMain.HintType.Blue);
+            AgentUi.Hint("当前回复进行中，请先停止或等待结束后再切换会话。", ModMain.HintType.Blue);
             return;
         }
 
@@ -1599,7 +1564,6 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
             ClearDraft();
             InvalidateRuntime();
             _activeThread = thread;
-            RestoreRepairDraft();
             RenderActiveThreadMessages(animateComposerTransition: true);
         }
 
@@ -1610,18 +1574,15 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
     {
         if (_isBusy && ReferenceEquals(_activeThread, thread))
         {
-            AgentUi.Hint(LauncherText.Get("请先停止生成，再删除当前对话。"), ModMain.HintType.Blue);
+            AgentUi.Hint("请先停止生成，再删除当前对话。", ModMain.HintType.Blue);
             return;
         }
 
-        if ((thread.Messages.Count > 0 || _repairCards.TryGetValue(thread, out _)) &&
-            AgentUi.MyMsgBox(LauncherText.Format("删除「{0}」后无法恢复。", thread.Title),
-                LauncherText.Get("删除对话"), LauncherText.Get("删除"), LauncherText.Get("取消"), IsWarn: true) != 1) return;
+        if (thread.Messages.Count > 0 && AgentUi.MyMsgBox($"删除「{thread.Title}」后无法恢复。", "删除对话", "删除", "取消", IsWarn: true) != 1) return;
         bool active = ReferenceEquals(_activeThread, thread);
         if (active) ClearDraft();
         _history.DeleteThread(thread.Id);
         _threads.Remove(thread);
-        ReleaseRepair(thread);
         if (_threads.Count == 0)
         {
             _activeThread = new AgentChatThreadRecord();
@@ -1631,7 +1592,6 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
         else if (ReferenceEquals(_activeThread, thread))
         {
             _activeThread = _threads[0];
-            RestoreRepairDraft();
             InvalidateRuntime();
         }
 
@@ -1724,8 +1684,7 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
     {
         RenderQueue();
         _messagesPanel.Children.Clear();
-        SyncRepairCard();
-        bool isEmpty = _activeThread.Messages.Count == 0 && CurrentRepair is null;
+        bool isEmpty = _activeThread.Messages.Count == 0;
         SetConversationStageVisible(!isEmpty, animate: animateComposerTransition);
 
         if (isEmpty)
@@ -1938,7 +1897,7 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
 
     private async Task OnActionCircleClickedAsync()
     {
-        if (AwaitingRepairThread || _isBusy && _attachments.Count == 0 && string.IsNullOrWhiteSpace(_inputBox.Text))
+        if (_isBusy && _attachments.Count == 0 && string.IsNullOrWhiteSpace(_inputBox.Text))
         {
             CancelActiveTurn();
             return;
@@ -1947,20 +1906,9 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
         await SubmitInputAsync();
     }
 
-    private Task SubmitInputAsync()
+    private async Task SubmitInputAsync()
     {
-        // An incident can arrive while the user is typing. Enter or the normal composer action
-        // cannot send a bound report before the user has chosen the explicit review action.
-        if (_diagnosticReviewPending && _diagnosticRepair is not null) {
-            if (_diagnosticConfirmBtn.IsEnabled) _diagnosticConfirmBtn.Focus();
-            return Task.CompletedTask;
-        }
-        return SendReviewedInputAsync();
-    }
-
-    private async Task SendReviewedInputAsync()
-    {
-        if (_disposed || _clearingHistory || !IsHistoryReady || _addingFiles || AwaitingRepairThread || !LauncherAgentConfigStore.Current.Enabled) return;
+        if (_disposed || _clearingHistory || !IsHistoryReady || _addingFiles || !LauncherAgentConfigStore.Current.Enabled) return;
         string text = _inputBox.Text.Trim();
         if (string.IsNullOrEmpty(text) && _attachments.Count == 0) return;
         var prompt = PromptWithAttachments(text);
@@ -1980,7 +1928,7 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
         if (_startNewThreadForDiagnostic)
         {
             _startNewThreadForDiagnostic = false;
-            StartNewThreadCore(clearDraft: false, _diagnosticRepair);
+            StartNewThreadCore(clearDraft: false);
         }
         ClearDraft();
         CloseModelPickerPopup();
@@ -2002,10 +1950,7 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
         }
         _threads.Remove(_activeThread);
         _threads.Insert(0, _activeThread);
-        if (_threads.Count > 100) {
-            foreach (var expired in _threads.Skip(100)) ReleaseRepair(expired);
-            _threads.RemoveRange(100, _threads.Count - 100);
-        }
+        if (_threads.Count > 100) _threads.RemoveRange(100, _threads.Count - 100);
 
         (AgentChatMessageRecord, FrameworkElement, LiveAssistantHandles) BeginReply(
             IEnumerable<(string Caption, IReadOnlyList<AgentChatAttachmentRecord> Attachments)> entries)
@@ -2022,7 +1967,6 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
             }
             var record = new AgentChatMessageRecord { Role = "assistant" };
             _activeThread.Messages.Add(record);
-            if (CurrentRepair is not null) SizeRepairCard(((DockPanel)_repairHost.Parent).ActualHeight);
             var bubble = BuildMessageBubble(record, out var handles, true);
             _messagesPanel.Children.Add(bubble);
             FollowLatest();
@@ -2147,7 +2091,7 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
 
             string answer = actions.TakeVisibleText();
             assistantRecord.Text = !string.IsNullOrWhiteSpace(answer) ? answer :
-                actions.Steps.Count > 0 ? LauncherText.Get("模型未返回总结，可展开操作记录查看执行结果。") : LauncherText.Get("（已完成，无文本输出）");
+                actions.Steps.Count > 0 ? "模型未返回总结，可展开操作记录查看执行结果。" : LauncherText.Get("（已完成，无文本输出）");
             completed = true;
         }
         catch (OperationCanceledException)
@@ -2165,8 +2109,8 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
             MeloongCore.Logger.Warn($"AI 请求中断（{cause.GetType().Name}，工具调用 {assistantRecord.Actions.Count} 次） " +
                 string.Join(" ← ", frames));
             var error = cause is NullReferenceException && assistantRecord.Actions.Count > 0
-                ? LauncherText.Get("工具调用后请求中断。可以发送「继续」重试，涉及文件或设置的操作请先核对结果。")
-                : LauncherText.Format("请求失败：{0}", new PCLCS.LogExportBackend.LineSanitizer().Clean(ex.Message));
+                ? "工具调用后请求中断。可以发送「继续」重试，涉及文件或设置的操作请先核对结果。"
+                : $"请求失败：{new PCLCS.LogExportBackend.LineSanitizer().Clean(ex.Message)}";
             assistantRecord.Text = error;
         }
         finally
@@ -2178,7 +2122,7 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
             if (await ReconcileInjectionsAsync(finishing: true) is { } delivered) {
                 string status = assistantRecord.Text;
                 ContinueBelow(delivered);
-                assistantRecord.Text = completed ? LauncherText.Get("（本次插话没有返回新内容）") : status;
+                assistantRecord.Text = completed ? "（本次插话没有返回新内容）" : status;
             }
             if (_session?.CompactedLastTurn == true) _receivedUsage = false;
             if (!_receivedUsage) EstimateUsage();
@@ -2233,15 +2177,11 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
             if (_runtime is not null) InvalidateRuntime();
             var gate = new SessionScopedApprovalGate(RequestApprovalOnUiAsync) { Mode = _approvalMode };
             AgentMcpSession? mcpSession = null;
-            var repair = CurrentRepair;
-            IReadOnlyList<AITool>? extraTools = repair is null ? null :
-                [new PCLLF.Agent.Core.Tools.LauncherRepairTools(() => ReferenceEquals(repair, CurrentRepair) ? repair : null).CreateTool()];
+            IReadOnlyList<AITool>? extraTools = null;
             IReadOnlyList<string>? connectedMcpServers = null;
             IReadOnlyList<IDisposable>? ownedDisposables = null;
 
-            // The incident can only be inspected via its launcher-issued, read-only handle.
-            // Do not start external MCP processes or expose their tools in a repair thread.
-            if (repair is null && cfg.EnableMcpServers)
+            if (cfg.EnableMcpServers)
             {
                 mcpSession = await AgentMcpManager.ConnectEnabledServersAsync(
                     LauncherAgentConfigStore.McpConfigFilePath,
@@ -2307,7 +2247,7 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
                 AgentApprovalTier.Network => "联网请求 · 需要确认",
                 _ => "即将修改 · 需要确认"
             };
-            _approvalSummaryText.Text = LauncherText.Get(tierTag) + "\n" + request.Summary;
+            _approvalSummaryText.Text = $"{tierTag}\n{request.Summary}";
             _approvalDetailBox.Text = string.IsNullOrWhiteSpace(request.Detail) ? request.ToolName : request.Detail;
             _approvalDetailBox.Visibility = string.IsNullOrWhiteSpace(_approvalDetailBox.Text) ? Visibility.Collapsed : Visibility.Visible;
             _approveSessionBtn.Visibility = request.Tier == AgentApprovalTier.L1ScopedWrite ? Visibility.Visible : Visibility.Collapsed;
@@ -2406,7 +2346,7 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
         tb.SetResourceReference(Control.ForegroundProperty, "GlassPresentationText");
         tb.SetResourceReference(TextBoxBase.CaretBrushProperty, "GlassPresentationText");
         tb.SetResourceReference(TextBoxBase.SelectionBrushProperty, "GlassPresentationAccent");
-        AutomationProperties.SetName(tb, LauncherText.Get("询问 LivingAgent"));
+        AutomationProperties.SetName(tb, "询问 LivingAgent");
         return tb;
     }
 
@@ -2465,7 +2405,6 @@ internal sealed partial class GlassAgentChatView : ContentControl, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        ClearRepairs();
         _focusTicket++;
         _drawerMotion.Dispose();
         _peekCalmTimer.Stop();

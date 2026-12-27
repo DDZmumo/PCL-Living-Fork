@@ -12,7 +12,7 @@ using System.Windows.Media;
 namespace PCL;
 
 /// <summary>
-/// The idle backdrop of the update page's cards (shared by both shells): faint circuit-board traces reaching in from
+/// The idle backdrop of the update page's cards: faint circuit-board traces reaching in from
 /// the card's left and right edges (square bends with 45° chamfers, a via ring at each end), light pulses running
 /// along them with short tails (more and faster while <see cref="Energy"/> is up, e.g. while checking), twinkling
 /// stars (a few of them four-pointed) and dust drifting slowly up and across. The middle of the card, where the logo
@@ -27,9 +27,6 @@ internal sealed class UpdateAmbience : FrameworkElement
 
     internal string InkKey { get; init; } = "GlassPresentationText";
     internal string AccentKey { get; init; } = "GlassPresentationAccent";
-    /// <summary>Explicit colours instead of the resource keys (the classic card paints its own palette).</summary>
-    internal Func<Color>? Ink { get; init; }
-    internal Func<Color>? Accent { get; init; }
     /// <summary>Traces and pulses (the hero card); without them only stars and dust.</summary>
     internal bool Circuits { get; init; } = true;
     /// <summary>How many stars and motes, relative to the hero card.</summary>
@@ -297,7 +294,7 @@ internal sealed class UpdateAmbience : FrameworkElement
         Size size = RenderSize;
         if (size.Width < 40 || size.Height < 40) return;
         if (size != _built) Build(size);
-        Color ink = Ink?.Invoke() ?? Resolve(InkKey, Colors.White), accent = Accent?.Invoke() ?? Resolve(AccentKey, Color.FromRgb(91, 141, 239));
+        Color ink = Resolve(InkKey, Colors.White), accent = Resolve(AccentKey, Color.FromRgb(91, 141, 239));
         _ink.Set(ink);
         _accent.Set(accent);
         bool sparse = Level > 0;

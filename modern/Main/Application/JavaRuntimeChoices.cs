@@ -91,23 +91,13 @@ internal sealed class JavaUpdatePanel : StackPanel
     private static TextBlock Text(string text)
     {
         var item = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, FontSize = 13, VerticalAlignment = VerticalAlignment.Center };
-#if PCLLF_CLASSIC
-        item.SetResourceReference(TextBlock.ForegroundProperty, "ColorBrush1");
-#else
         item.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationText");
-#endif
         return item;
     }
 
     private static FrameworkElement Command(string label, Action action)
     {
-#if PCLLF_CLASSIC
-        var button = new MyButton { Text = label, Height = 30, Padding = new Thickness(12, 0, 12, 0) };
-        button.Click += (_, _) => action();
-        return button;
-#else
         return GlassControls.Command(label, action, size: GlassControls.Size.Inline);
-#endif
     }
 
     internal bool SetEntries(IReadOnlyList<Java> rows, bool busy, bool editable)
@@ -166,16 +156,7 @@ internal sealed class JavaUpdatePanel : StackPanel
                 _ => ("查询失败", "查询失败，请重试")
             };
             string text = LauncherText.Get(label);
-#if PCLLF_CLASSIC
-            var badge = new Border { CornerRadius = new CornerRadius(5), Padding = new Thickness(6, 1, 6, 1) };
-            badge.SetResourceReference(Border.BackgroundProperty, "ColorBrush7");
-            var caption = Text(text);
-            caption.FontSize = 11.5;
-            badge.Child = caption;
-            status = badge;
-#else
             status = GlassHeroCard.Chip(text, accent: false);
-#endif
             status.ToolTip = LauncherText.Get(detail);
             AutomationProperties.SetName(status, text);
         }

@@ -46,26 +46,12 @@ body:
       required: true
 
   - type: dropdown
-    id: interface-style
-    attributes:
-      label: 出错时的界面形态
-      default: 0
-      options:
-        - 暂不确定 / 启动器打不开
-        - 现代工作台（新界面）
-        - 经典界面（旧界面）
-        - 在双界面切换瞬间
-        - 两种界面都能稳定复现
-    validations:
-      required: true
-
-  - type: dropdown
     id: module
     attributes:
       label: 涉及的功能模块（可多选）
       multiple: true
       options:
-        - 现代工作台 / 经典界面与视觉动效
+        - 现代工作台与视觉动效
         - 账号登录（微软 / 外置 Yggdrasil / 离线）与皮肤库
         - 资源下载、一键安装与全局收藏
         - 模组依赖图谱、兼容性预检与自动补前置

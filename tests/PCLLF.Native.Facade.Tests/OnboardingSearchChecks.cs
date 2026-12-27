@@ -21,9 +21,11 @@ internal sealed class OnboardingSearchChecks : IOnboardingBackend {
     public Task<IReadOnlyList<OnboardingModpack>> SearchModpacksAsync(string query, CancellationToken token) => Pending(packs);
     public Task<IReadOnlyList<OnboardingLoaderVersion>> ListLoaderVersionsAsync(OnboardingLoader loader, string version, CancellationToken token) => Pending(loaders);
     public string SuggestInstanceName(OnboardingGameVersion game, OnboardingLoaderVersion? loader) => game.Id;
-    public OnboardingProgress ReadProgress() => new(OnboardingStep.Install);
-    public void SaveProgress(OnboardingProgress value) => throw new NotSupportedException();
-    public OnboardingAccount ReadAccount() => throw new NotSupportedException();
+    internal OnboardingProgress Progress { get; set; } = new(OnboardingStep.Install);
+    public OnboardingProgress ReadProgress() => Progress;
+    public void SaveProgress(OnboardingProgress value) => Progress = value;
+    internal OnboardingAccount Account { get; set; } = new(false, "", "离线登录", null);
+    public OnboardingAccount ReadAccount() => Account;
     public Task<OnboardingResult> SignInMicrosoftAsync(Action<OnboardingDeviceCode> show, CancellationToken token) => throw new NotSupportedException();
     public Task<OnboardingResult> SignInOfflineAsync(string playerName, CancellationToken token) => throw new NotSupportedException();
     public Task<OnboardingResult> SignInExternalAsync(string server, string username, string password, CancellationToken token) => throw new NotSupportedException();

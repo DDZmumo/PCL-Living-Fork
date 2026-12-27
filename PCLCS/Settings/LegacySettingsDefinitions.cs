@@ -192,13 +192,9 @@ public static class LegacySettingsDefinitions {
         Add("UiLauncherThemeHide", "0|1|2|3|4", LegacySettingSource.Registry, true);
         Add("UiLauncherThemeHide2", "0|1|2|3|4", LegacySettingSource.Registry, true);
         Add("UiBackgroundMode", 0);
-        // The interface to start with lives in the LF registry key (per Windows user), not in Setup.ini: no value
-        // there means the user has not chosen yet, and the launcher asks at startup.
-        Add("UiShellStyle", 1, LegacySettingSource.Registry);
         Add(LauncherText.Setting, LauncherText.Chinese, LegacySettingSource.Registry);
         Add("UiOnboardingStep", 0, LegacySettingSource.Registry);
         Add("UiOnboardingTour", 0, LegacySettingSource.Registry);
-        Add("UiOnboardingShellHistory", 0, LegacySettingSource.Registry);
         Add("UiGlassWallpaperPath", "");
         Add("UiGlassSidebarColor", "wallpaper");
         Add("UiGlassSidebarColorStrength", 75);
@@ -223,7 +219,7 @@ public static class LegacySettingsDefinitions {
         Add("UiMusicVisualizerStyle", 0);
         // "wallpaper" follows the wallpaper's main colour, "default" keeps the theme's text colour, "#RRGGBB" is chosen.
         Add("UiMusicVisualizerColor", "wallpaper");
-        // Both shells read the same visual profile. The previous switch remains a compatibility alias.
+        // The previous switch remains a compatibility alias.
         Add(VisualProfiles.LegacyKey, false); // Compatibility alias for pre-profile callers.
         Add(VisualProfiles.Key, (int)VisualProfiles.Default);
         Add("UiEffectsBackend", 0);

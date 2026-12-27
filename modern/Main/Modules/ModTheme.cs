@@ -9,7 +9,7 @@ internal static class ModTheme {
     private static event Action DecorationChanged;
     internal static void RefreshDecorations() => DecorationChanged?.Invoke();
 
-    // Both shells link this source. Subscribe only while attached and merge a
+    // Subscribe only while attached and merge a
     // burst of setting changes into one callback on the owning dispatcher.
     internal static void WatchDecoration(FrameworkElement element, Action<bool> update) {
         Window window = null;

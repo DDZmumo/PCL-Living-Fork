@@ -14,39 +14,14 @@ namespace PCL;
 
 internal sealed partial class OnboardingBackend
 {
-    private const string OnboardingStepSetting = "UiOnboardingStep";
-    private const string OnboardingTourSetting = "UiOnboardingTour";
-    private const string OnboardingShellHistorySetting = "UiOnboardingShellHistory";
+#if NEURO_SCENE
+    internal const string OnboardingStepSetting = PCLCS.LfRegistryStorage.NeuroOnboardingStep;
+    internal const string OnboardingTourSetting = PCLCS.LfRegistryStorage.NeuroOnboardingTour;
+#else
+    internal const string OnboardingStepSetting = "UiOnboardingStep";
+    internal const string OnboardingTourSetting = "UiOnboardingTour";
+#endif
     private static readonly object OnboardingProgressSync = new();
-
-    [Flags]
-    private enum ShellHistory { Classic = 1, Modern = 2, InterfaceTourOnly = 4 }
-
-    /// <summary>Records a successfully opened shell and returns whether this switch should present the short guide.</summary>
-    internal static bool RecordShellOpened(bool classic, bool switchedFromClassic = false)
-    {
-        try
-        {
-            lock (OnboardingProgressSync)
-            {
-                var history = (ShellHistory)Settings.Get<int>(OnboardingShellHistorySetting);
-                // The source window already proves classic use, including installs that predate shell history.
-                bool startTour = !classic && switchedFromClassic &&
-                    !history.HasFlag(ShellHistory.Modern) &&
-                    Settings.Get<int>(OnboardingStepSetting) == (int)OnboardingStep.NotOffered;
-                var updated = history | (classic ? ShellHistory.Classic : ShellHistory.Modern);
-                if (switchedFromClassic) updated |= ShellHistory.Classic;
-                if (startTour) updated |= ShellHistory.InterfaceTourOnly;
-                if (updated != history) SaveOnboardingSetting(OnboardingShellHistorySetting, (int)updated);
-                return startTour;
-            }
-        }
-        catch (Exception error)
-        {
-            Logger.Warn(error, "保存启动器界面使用记录失败");
-            return false;
-        }
-    }
 
     public OnboardingProgress ReadProgress()
     {
@@ -56,10 +31,7 @@ internal sealed partial class OnboardingBackend
             {
                 var step = (OnboardingStep)Settings.Get<int>(OnboardingStepSetting);
                 if (!Enum.IsDefined(step)) step = OnboardingStep.NotOffered;
-                var history = (ShellHistory)Settings.Get<int>(OnboardingShellHistorySetting);
-                bool interfaceTourOnly = history.HasFlag(ShellHistory.InterfaceTourOnly);
-                if (interfaceTourOnly && step < OnboardingStep.Tour) step = OnboardingStep.Introduction;
-                return new(step, Settings.Get<int>(OnboardingTourSetting), interfaceTourOnly);
+                return new(step, Settings.Get<int>(OnboardingTourSetting));
             }
         }
         catch (Exception error)

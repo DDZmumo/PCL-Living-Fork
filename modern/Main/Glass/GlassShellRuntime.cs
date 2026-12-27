@@ -33,7 +33,8 @@ internal sealed class GlassShellRuntime : IDisposable {
     private readonly Action _requestWorkspaceRefresh;
     private McInstance? _observedInstance;
     private string _instanceName = LauncherText.Get("选择实例"), _instanceDescription = string.Empty;
-    private string? _instanceLogo, _gameFolder;
+    private string? _gameFolder;
+    private (string? Address, bool Themed) _instanceLogoKey;
     private McInstance? _loadRequested;
     private readonly HashSet<McInstance> _loadingInstances = new(ReferenceEqualityComparer.Instance);
     private McInstance? _pendingInstanceSettings;
@@ -94,7 +95,7 @@ internal sealed class GlassShellRuntime : IDisposable {
         if (changed) {
             if (!ReferenceEquals(_pendingInstanceSettings, instance)) CancelPendingInstanceSettings();
             _observedInstance = instance;
-            _instanceLogo = null;
+            _instanceLogoKey = default;
             _instanceIcon = null;
             _gameFolder = null;
             _nextMetadataRefresh = 0;
@@ -199,9 +200,13 @@ internal sealed class GlassShellRuntime : IDisposable {
         if (!SamePathOrEmpty(_gameFolder, gameFolder)) { _gameFolder = gameFolder; InvalidateRecent(); }
         if (_recentWorld is not null) _recentDetail = RecentDetail(_recentWorld, _instanceName);
         string? logo = instance?.Logo;
-        if (string.Equals(logo, _instanceLogo, StringComparison.Ordinal)) return;
-        _instanceLogo = logo;
-        _instanceIcon = LoadInstanceIcon(logo, instance?.PathVersion);
+        // An explicitly selected block and the automatic icon can share a URI.
+        // Recheck the preference at the existing metadata cadence before reusing the image.
+        var themed = AutomaticInstanceIcon(instance, logo);
+        var key = (logo, themed is not null);
+        if (_instanceLogoKey == key) return;
+        _instanceLogoKey = key;
+        _instanceIcon = themed ?? LoadInstanceIcon(logo, instance?.PathVersion);
     }
 
     // Use the same profile for the avatar, UUID and picture. Querying them separately
@@ -443,7 +448,7 @@ internal sealed class GlassShellRuntime : IDisposable {
     private void OnBackRequested(object? sender, EventArgs arguments) { VerifyUsable(); _owner.PageBack(); _requestWorkspaceRefresh(); }
     private void OnNavigationRequested(int page) {
         VerifyUsable();
-        if (page is not (0 or 1 or 10 or 2 or 3 or 4)) return;
+        if (page is not (0 or 1 or 10 or 2 or 11 or 3 or 4)) return;
         var target = (FormMain.PageType)page;
         var subPage = target == FormMain.PageType.Download ? _owner.GlassDownloadsSubPage : FormMain.PageSubType.Default;
         if (target == FormMain.PageType.Download && ModModpackMode.Policy is { } policy && !policy.AllowsDownload((int)subPage)) {
@@ -484,6 +489,43 @@ internal sealed class GlassShellRuntime : IDisposable {
         // The home pane already names the instance; the card only says when the world was last played.
         return when;
     }
+    // Use before looking up pack icons by URI. Instance preferences distinguish
+    // an automatic block from an explicit choice of the same built-in artwork.
+    internal static ImageSource? AutomaticInstanceIcon(McInstance? instance, string? address) {
+#if NEURO_SCENE
+        if (!NeuroSceneOptions.Enabled || instance is null || instance.State == McInstance.McInstanceState.Error ||
+            SystemParameters.HighContrast || string.IsNullOrEmpty(address) ||
+            instance.LogoForStorage?.StartsWith(MinecraftLogoCompatibility.OfficialImageRoot + "Blocks/", StringComparison.OrdinalIgnoreCase) != true)
+            return null;
+        var kind = instance.Config.ContextStamp.Kind;
+        if (kind == MmcConfigurationContextKind.Unresolved) return null;
+        try {
+            string file = instance.PathVersion + @"PCL\Setup.ini";
+            // Use the launcher's current INI cache, including pending MMC
+            // preferences. Never migrate an address or write a theme URI here.
+            var ini = kind == MmcConfigurationContextKind.Managed
+                ? MmcIniConfiguration.WithInstanceContext(instance.Config, () => ModBase.IniGetContent(file))
+                : ModBase.IniGetContent(file);
+            if (ini is null) return null;
+            if (ini.TryGetValue("LogoCustom", out var manual) && manual is not ("" or "0") &&
+                !string.Equals(manual, "False", StringComparison.OrdinalIgnoreCase)) return null;
+            // MMC only synthesizes its block when it has no stored logo.
+            if ((kind == MmcConfigurationContextKind.Managed || instance.UsesMmcBackend) &&
+                ini.TryGetValue("Logo", out var logo) && !string.IsNullOrEmpty(logo)) return null;
+        } catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException or ArgumentException) {
+            return null;
+        }
+        return NeuroVersionIcon.GetForAddress(address);
+#else
+        return null;
+#endif
+    }
+
+    internal static ImageSource? LoadInstanceDisplayIcon(McInstance instance) {
+        string? address = instance.Logo;
+        return AutomaticInstanceIcon(instance, address) ?? LoadInstanceIcon(address, instance.PathVersion);
+    }
+
     internal static ImageSource? LoadInstanceIcon(string? address, string? versionFolder = null) {
         if (string.IsNullOrWhiteSpace(address)) return null;
         try {

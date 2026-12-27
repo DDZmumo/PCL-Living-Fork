@@ -226,43 +226,6 @@ internal static class FavoriteModBatch {
         ModMain.FrmMain?.RefreshTaskButton(pulse: true);
     }
 
-    /// <summary>The message-box flow used by the classic frontend.</summary>
-    internal static async Task<bool> DownloadAsync(IReadOnlyList<ResourceFavorite> entries,
-        Func<IReadOnlyList<Instance>, int?> selectInstance) {
-        ResourceFavorite[] selected = Selected(entries, ResourceTypes.Mod);
-        if (selected.Length == 0) return false;
-        try {
-            var instances = await Task.Run(() => Candidates(ResourceTypes.Mod));
-            if (instances.Length == 0) {
-                ModMain.Hint("没有可用于安装 Mod 的实例。请先安装带模组加载器的游戏实例。", ModMain.HintType.Red);
-                return false;
-            }
-            if (selectInstance(instances) is not int index || index < 0 || index >= instances.Length) return false;
-            Instance target = instances[index];
-            if (!ModModpackMode.ConfirmModAction("批量安装收藏 Mod")) return false;
-            ModMain.Hint($"正在为 {target.Name} 核对 {selected.Length} 个 Mod 的版本……");
-            var plan = await Task.Run(() => Preview(selected, ResourceTypes.Mod, target, null, CancellationToken.None));
-            if (plan.Error is { } problem) throw new IOException(problem);
-            string skipped = DescribeSkipped(plan.Skipped);
-            if (plan.Count == 0) {
-                ModMain.MyMsgBox("没有找到可安装的 Mod。" + skipped, "批量下载收藏", "确定");
-                return false;
-            }
-            int primary = plan.Count, dependencies = plan.DependencyCount;
-            string description = $"安装到 {target.Name}（Minecraft {plan.Game}）\n{plan.Folder}\n\n" +
-                $"已匹配 {primary} 个 Mod" + (dependencies > 0 ? $"，需要补齐 {dependencies} 个前置" : "") + "。\n" +
-                string.Join("\n", plan.Mods.Where(file => !file.Dependency).Take(12).Select(file => "• " + file.Project.TranslatedName)) +
-                (primary > 12 ? $"\n还有 {primary - 12} 个 Mod" : "") + skipped;
-            if (ModMain.MyMsgBox(description, "批量下载收藏", "下载并安装", "取消") != 1) return false;
-            Start(plan);
-            return true;
-        } catch (Exception error) {
-            Logger.Warn(error, "无法开始批量下载收藏 Mod");
-            ModMain.MyMsgBox(error.Message, "批量下载收藏", "确定", IsWarn: true);
-            return false;
-        }
-    }
-
     internal static ResourceVersion? CompatibleFile(IEnumerable<ResourceVersion> files, ResourceFavoriteIdentity project, string game, ModLoaders loaders) =>
         files.Where(file => file.DownloadAvailable && file.DownloadUrls is { Count: > 0 } && !string.IsNullOrEmpty(file.Id) &&
                 (file.ResourceType & ResourceTypes.Mod) != 0 &&

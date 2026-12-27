@@ -28,23 +28,48 @@ namespace PCL;
 internal sealed partial class GlassOnboardingFlow
 {
     // Keep saved IDs stable when inserting a stop so an unfinished tour resumes at the same control.
-    private sealed record Stop(int SavedIndex, FormMain.PageType Page, Func<FrameworkElement?> Target, string Glyph, string Title, string Text);
+    private sealed record Stop(int SavedIndex, FormMain.PageType Page, Func<FrameworkElement?> Target, string Glyph,
+        string Title, string Text, FormMain.PageSubType? Detail = null);
 
     private Stop[]? _stops;
-    private Stop[] Stops => _stops ??= new Stop[] {
-        new(0, FormMain.PageType.Launch, () => _view.PrimaryCard, "M8,5 L19,12 L8,19 Z", "主页", "这里是当前的实例。点「启动游戏」就能开玩，启动的进度也会显示在这里。"),
-        new(8, FormMain.PageType.Launch, () => _view.ExpandButton, "M12,4 V20 M4,12 H20", "更多启动选项", "游戏启动前，点主页右上角的「＋」展开启动选项。你可以在这里检查模组依赖，也可以开启自动补全依赖。"),
-        new(1, FormMain.PageType.Launch, () => _view.SelectInstanceButton, "M4,4 H10 V10 H4 Z M14,4 H20 V10 H14 Z M4,14 H10 V20 H4 Z M14,14 H20 V20 H14 Z", "切换实例", "在这里挑选或管理实例；右边的齿轮是这个实例自己的设置。"),
-        new(2, FormMain.PageType.Launch, () => _view.HomeIdentityElement, OfflineGlyph, "你的账号", "头像、名字和登录方式都在这里，点它可以管理账号、皮肤和披风。"),
-        new(3, FormMain.PageType.Download, () => _view.NavDownload, "M12,4 V15 M7,10 L12,15 L17,10 M5,19 H19", "下载", "资源中心：游戏版本、模组、整合包、资源包和光影，都在这里搜索和安装。"),
-        new(4, FormMain.PageType.Favorites, () => _view.NavFavorites, "M12,20 C5,15 3,11 3,8 A4.5,4.5 0 0 1 12,6 A4.5,4.5 0 0 1 21,8 C21,11 19,15 12,20 Z", "收藏", "喜欢的模组和资源收藏起来，下次一下就能找到。"),
-        new(5, FormMain.PageType.Link, () => _view.NavLink, "M10,14 L14,10 M8.5,11.5 L6.5,13.5 A3.2,3.2 0 0 0 11,18 L13,16 M15.5,12.5 L17.5,10.5 A3.2,3.2 0 0 0 13,6 L11,8", "联机", "陶瓦联机：创建或加入房间，和朋友一起玩。"),
-        new(6, FormMain.PageType.Setup, () => _view.NavSettings, "M12,9 A3,3 0 1 1 11.99,9 M12,2.5 V5 M12,19 V21.5 M2.5,12 H5 M19,12 H21.5 M5.3,5.3 L7,7 M17,17 L18.7,18.7 M5.3,18.7 L7,17 M17,7 L18.7,5.3", "设置", "启动、Java、个性化和更新，启动器的设置都在这里。"),
-        new(7, FormMain.PageType.Other, () => _view.NavOther, "M6,12 H6.01 M12,12 H12.01 M18,12 H18.01", "更多", "帮助文档、关于和一些实用小工具。")
-    };
+    private Stop[] Stops => _stops ??= CreateStops();
+
+    private Stop[] CreateStops()
+    {
+        var stops = new List<Stop>(10) {
+            new(0, FormMain.PageType.Launch, () => _view.PrimaryCard, "M8,5 L19,12 L8,19 Z", "主页", "这里是当前的实例。点「启动游戏」就能开玩，启动的进度也会显示在这里。"),
+            new(8, FormMain.PageType.Launch, () => _view.ExpandButton, "M12,4 V20 M4,12 H20", "更多启动选项", "游戏启动前，点主页右上角的「＋」展开启动选项。你可以在这里检查模组依赖，也可以开启自动补全依赖。"),
+            new(1, FormMain.PageType.Launch, () => _view.SelectInstanceButton, "M4,4 H10 V10 H4 Z M14,4 H20 V10 H14 Z M4,14 H10 V20 H4 Z M14,14 H20 V20 H14 Z", "切换实例", "在这里挑选或管理实例；右边的齿轮是这个实例自己的设置。"),
+            new(2, FormMain.PageType.Launch, () => _view.HomeIdentityElement, OfflineGlyph, "你的账号", "头像、名字和登录方式都在这里，点它可以管理账号、皮肤和披风。"),
+            new(3, FormMain.PageType.Download, () => _view.NavDownload, "M12,4 V15 M7,10 L12,15 L17,10 M5,19 H19", "下载", "资源中心：游戏版本、模组、整合包、资源包和光影，都在这里搜索和安装。"),
+            new(4, FormMain.PageType.Favorites, () => _view.NavFavorites, "M12,20 C5,15 3,11 3,8 A4.5,4.5 0 0 1 12,6 A4.5,4.5 0 0 1 21,8 C21,11 19,15 12,20 Z", "收藏", "喜欢的模组和资源收藏起来，下次一下就能找到。"),
+            new(5, FormMain.PageType.Link, () => _view.NavLink, "M10,14 L14,10 M8.5,11.5 L6.5,13.5 A3.2,3.2 0 0 0 11,18 L13,16 M15.5,12.5 L17.5,10.5 A3.2,3.2 0 0 0 13,6 L11,8", "联机", "陶瓦联机：创建或加入房间，和朋友一起玩。"),
+        };
+        const string settingsIcon = "M12,9 A3,3 0 1 1 11.99,9 M12,2.5 V5 M12,19 V21.5 M2.5,12 H5 M19,12 H21.5 M5.3,5.3 L7,7 M17,17 L18.7,18.7 M5.3,18.7 L7,17 M17,7 L18.7,5.3";
+#if NEURO_SCENE
+        if (NeuroSceneOptions.Enabled)
+        {
+            stops.Add(new(9, FormMain.PageType.Music, () => (_view.PageContentHost.Content as NeuroMusicPage)?.GuideHeader,
+                "M8,18 V6 L20,3 V15 M8,9 L20,6 M8,18 A3,2.5 0 1 1 2,18 A3,2.5 0 1 1 8,18 M20,15 A3,2.5 0 1 1 14,15 A3,2.5 0 1 1 20,15",
+                "Neuro Music", "这里可以播放本地歌曲、创建歌单。开启在线曲库后，还能按 Neuro、Evil 或合唱筛选曲目。",
+                (FormMain.PageSubType)NeuroMusicSection.Discover));
+            stops.Add(new(6, FormMain.PageType.Setup, () => (_view.PageContentHost.Content as GlassPersonalizationPage)?.GuidePresetChoices,
+                settingsIcon, "双子壁纸", "打开「设置」里的「个性化」，就能在「背景」中切换《你的构成》和《Machine Love》。", FormMain.PageSubType.SetupUI));
+        }
+        else
+#endif
+            stops.Add(new(6, FormMain.PageType.Setup, () => _view.NavSettings, settingsIcon,
+                "设置", "启动、Java、个性化和更新，启动器的设置都在这里。"));
+        stops.Add(new(7, FormMain.PageType.Other, () => _view.NavOther, "M6,12 H6.01 M12,12 H12.01 M18,12 H18.01", "更多", "帮助文档、关于和一些实用小工具。"));
+        return stops.ToArray();
+    }
 
     private Grid? _tourLayer;
     private Path? _scrim, _brackets, _connector;
+    private Path? _guideTrail, _guideTrailBrackets;
+    private (Rect Gear, Rect Category, Rect Choices) _trailBounds;
+    private Geometry? _trailMask;
+    private double _pageRequestedAt;
     private Border? _card;
     private Canvas? _cardHost;
     private TextBlock? _cardCount, _cardTitle, _cardText;
@@ -74,8 +99,14 @@ internal sealed partial class GlassOnboardingFlow
         _stop = Math.Max(0, index);
         Stop stop = stops[_stop];
         Save(OnboardingStep.Tour, stop.SavedIndex);
-        try { _owner.PageChange(stop.Page, FormMain.PageSubType.Default); }
+        try { _owner.PageChange(stop.Page, stop.Detail ?? FormMain.PageSubType.Default); }
         catch (Exception error) { Logger.Warn(error, "新手引导切换页面失败"); }
+        _pageRequestedAt = _clock;
+        _card!.Visibility = stop.Detail.HasValue ? Visibility.Hidden : Visibility.Visible;
+        if (stop.Detail.HasValue) {
+            _hole = Rect.Empty;
+            _cardAt = new Point(double.NaN, double.NaN);
+        }
         _cardCount!.Text = $"熟悉界面 · {_stop + 1} / {stops.Length}";
         _cardTitle!.Text = stop.Title;
         _cardText!.Text = stop.Text;
@@ -109,7 +140,7 @@ internal sealed partial class GlassOnboardingFlow
     private void EnsureTourLayer()
     {
         if (_tourLayer is not null) return;
-        _tourLayer = new Grid { Focusable = true, FocusVisualStyle = null };
+        _tourLayer = new Grid { Focusable = true, FocusVisualStyle = null, Background = Brushes.Transparent };
         Grid.SetColumnSpan(_tourLayer, 99);
         Grid.SetRowSpan(_tourLayer, 99);
         Panel.SetZIndex(_tourLayer, 900);
@@ -127,6 +158,11 @@ internal sealed partial class GlassOnboardingFlow
         _card = BuildCard();
         _cardHost.Children.Add(_card);
         _tourLayer.Children.Add(_scrim);
+        _guideTrail = new Path { Stroke = light, StrokeThickness = 1.45, IsHitTestVisible = false };
+        _guideTrailBrackets = new Path { Stroke = light, StrokeThickness = 2.6, StrokeStartLineCap = PenLineCap.Round,
+            StrokeEndLineCap = PenLineCap.Round, IsHitTestVisible = false, Effect = _brackets.Effect };
+        _tourLayer.Children.Add(_guideTrail);
+        _tourLayer.Children.Add(_guideTrailBrackets);
         _tourLayer.Children.Add(_brackets);
         _tourLayer.Children.Add(_connector);
         _tourLayer.Children.Add(_cardHost);
@@ -172,6 +208,26 @@ internal sealed partial class GlassOnboardingFlow
         _cardBadge.SetResourceReference(Border.BackgroundProperty, "GlassPresentationAccent");
         var head = new DockPanel { Children = { _cardBadge, new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { _cardCount, _cardTitle } } } };
         DockPanel.SetDock(_cardBadge, Dock.Left);
+#if NEURO_SCENE
+        if (NeuroSceneOptions.Enabled && !SystemParameters.HighContrast)
+        {
+            // Repeat the paired hair clips from the sidebar, outside the title's text column.
+            var clips = new Canvas { Width = 38, Height = 24, VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(8, 0, 0, 0), IsHitTestVisible = false };
+            AutomationProperties.SetAutomationId(clips, "Neuro.Onboarding.TourClips");
+            DockPanel.SetDock(clips, Dock.Right);
+            head.Children.Insert(1, clips);
+            AddClip("M3,12 C-2,4 6,1 10,7 C14,1 22,4 17,12 L10,19Z", "NeuroClipBlue");
+            AddClip("M19,12 C15,5 23,2 26,7 C31,2 38,6 34,12 L26,20Z M27,7 L24,11 L28,13 L25,17", "NeuroClipRose");
+            void AddClip(string geometry, string color)
+            {
+                var path = new Path { Data = Geometry.Parse(geometry), StrokeThickness = 1.85,
+                    StrokeLineJoin = PenLineJoin.Round, StrokeEndLineCap = PenLineCap.Round };
+                path.SetResourceReference(Shape.StrokeProperty, color);
+                clips.Children.Add(path);
+            }
+        }
+#endif
         _cardText = TourText("", 13.5, FontWeights.Normal, "GlassPresentationText");
         _cardText.Margin = new Thickness(0, 14, 0, 0);
         _cardText.LineHeight = 21;
@@ -213,34 +269,48 @@ internal sealed partial class GlassOnboardingFlow
             _lastFrame = frame.RenderingTime;
         }
         _clock += step;
-        Rect target = Rect.Empty;
-        if (_farewell is null && _stop < Stops.Length && Stops[_stop].Target() is { IsVisible: true, ActualWidth: > 0 } element)
-        {
-            try
-            {
-                target = element.TransformToVisual(_tourLayer).TransformBounds(new Rect(element.RenderSize));
-                target.Inflate(8, 8);
-            }
-            catch (InvalidOperationException) { target = Rect.Empty; }
+        var stop = _farewell is null && _stop < Stops.Length ? Stops[_stop] : null;
+        bool detail = stop?.Detail != null;
+        bool presets = detail && stop!.Page == FormMain.PageType.Setup;
+        Rect target = FocusBounds(stop?.Target(), detail ? 5 : 8);
+        Rect gear = presets ? FocusBounds(_view.NavSettings, 5) : Rect.Empty;
+        Rect category = presets && _view.SidebarSelection.Opacity > 0 ? FocusBounds(_view.SidebarSelection, 3) : Rect.Empty;
+        if (detail && _card.Visibility == Visibility.Hidden) {
+            // Navigation replaces two hosts asynchronously. Never point at the
+            // outgoing content, and do not wait for catalogue network activity.
+            bool mounted = !target.IsEmpty && !_view.IsAwaitingPageContent && !_view.IsAwaitingSection &&
+                _view.PageContentHost.Opacity >= .8 && (!presets || (!gear.IsEmpty && !category.IsEmpty));
+            if (mounted || _clock - _pageRequestedAt > 1.5) {
+                _card.Visibility = Visibility.Visible;
+                Pop(_card);
+            } else target = Rect.Empty;
         }
         double ease = MotionPreferences.AllowsAnimation ? 1 - Math.Exp(-step * 11) : 1;
         if (target.IsEmpty) _hole = Rect.Empty;
+        else if (detail) _hole = target;
         else if (_hole.IsEmpty) _hole = new Rect(target.X + target.Width / 2, target.Y + target.Height / 2, 0, 0);
-        if (!target.IsEmpty)
+        if (!target.IsEmpty && !detail)
             _hole = new Rect(Lerp(_hole.X, target.X, ease), Lerp(_hole.Y, target.Y, ease), Lerp(_hole.Width, target.Width, ease), Lerp(_hole.Height, target.Height, ease));
         bool spot = !_hole.IsEmpty && _hole.Width >= 1;
         Geometry outside = new RectangleGeometry(new Rect(0, 0, width, height));
-        _scrim.Data = spot ? new CombinedGeometry(GeometryCombineMode.Exclude, outside, new RectangleGeometry(_hole, 14, 14)) : outside;
+        bool trail = presets && spot && !gear.IsEmpty && !category.IsEmpty;
+        _guideTrail!.Visibility = _guideTrailBrackets!.Visibility = trail ? Visibility.Visible : Visibility.Collapsed;
+        if (spot) {
+            Geometry cutout = trail ? PresetTrail(gear, category) : new RectangleGeometry(_hole, 14, 14);
+            _scrim.Data = new CombinedGeometry(GeometryCombineMode.Exclude, outside, cutout);
+        } else _scrim.Data = outside;
         _brackets.Visibility = _connector.Visibility = spot && _farewell is null ? Visibility.Visible : Visibility.Collapsed;
         if (spot) _brackets.Data = Brackets(_hole, 5 + 2.5 * Math.Sin(_clock * 2.4));
         UpdateFrosts();
         if (_farewell is not null) { CentreFarewell(width, height); return; }
+        if (_card.Visibility == Visibility.Hidden) return;
 
         // The card sits beside the spotlight: to its right when there is room, else to its left, else below it.
         Size card = new(_card.ActualWidth > 0 ? _card.ActualWidth : 350, _card.ActualHeight > 0 ? _card.ActualHeight : 200);
         Point goal;
         int side; // 0 right of the spotlight, 1 left of it, 2 below it, 3 no spotlight
         if (!spot) { goal = new Point((width - card.Width) / 2, (height - card.Height) / 2); side = 3; }
+        else if (detail) { goal = new Point(_hole.Left + (_hole.Width - card.Width) / 2, _hole.Bottom + 36); side = 2; }
         else if (_hole.Right + 34 + card.Width <= width - 16) { goal = new Point(_hole.Right + 34, _hole.Top + _hole.Height / 2 - card.Height / 2); side = 0; }
         else if (_hole.Left - 34 - card.Width >= 16) { goal = new Point(_hole.Left - 34 - card.Width, _hole.Top + _hole.Height / 2 - card.Height / 2); side = 1; }
         else { goal = new Point(_hole.Left, _hole.Bottom + 30); side = 2; }
@@ -249,6 +319,55 @@ internal sealed partial class GlassOnboardingFlow
         Canvas.SetLeft(_card, _cardAt.X);
         Canvas.SetTop(_card, _cardAt.Y);
         if (spot && side < 3) _connector.Data = Connector(side, new Rect(_cardAt, card), _hole);
+    }
+
+    private Rect FocusBounds(FrameworkElement? element, double inset)
+    {
+        if (element is not { IsVisible: true, ActualWidth: > 0, ActualHeight: > 0 } || _tourLayer == null) return Rect.Empty;
+        try {
+            var bounds = element.TransformToVisual(_tourLayer).TransformBounds(new Rect(element.RenderSize));
+            bounds.Inflate(inset, inset);
+            return bounds;
+        } catch (InvalidOperationException) { return Rect.Empty; }
+    }
+
+    private Geometry PresetTrail(Rect gear, Rect category)
+    {
+        // Reuse the path while the controls are at rest. Resizing and parallax
+        // change the measured bounds and invalidate only the affected frame.
+        if (_trailMask != null && _trailBounds == (gear, category, _hole)) return _trailMask;
+        var frames = new GeometryGroup { FillRule = FillRule.Nonzero };
+        frames.Children.Add(new RectangleGeometry(gear, 12, 12));
+        frames.Children.Add(new RectangleGeometry(category, 10, 10));
+        frames.Children.Add(new RectangleGeometry(_hole, 14, 14));
+        var links = new GeometryGroup();
+        links.Children.Add(frames);
+        Link(gear, category);
+        Link(category, _hole);
+        links.Freeze();
+        _guideTrail!.Data = links;
+        var corners = new GeometryGroup();
+        corners.Children.Add(Brackets(gear, 4));
+        corners.Children.Add(Brackets(category, 4));
+        corners.Freeze();
+        _guideTrailBrackets!.Data = corners;
+        _trailBounds = (gear, category, _hole);
+        return _trailMask = frames;
+
+        // Curve only through the gutters between the three highlighted areas.
+        void Link(Rect left, Rect right) {
+            var from = new Point(left.Right, left.Top + left.Height / 2);
+            var to = new Point(right.Left, right.Top + right.Height / 2);
+            double middle = (from.X + to.X) / 2;
+            var path = new StreamGeometry();
+            using (var context = path.Open()) {
+                context.BeginFigure(from, false, false);
+                context.BezierTo(new Point(middle, from.Y), new Point(middle, to.Y), to, true, true);
+            }
+            links.Children.Add(path);
+            links.Children.Add(new EllipseGeometry(from, 2, 2));
+            links.Children.Add(new EllipseGeometry(to, 2, 2));
+        }
     }
 
     // The greeting sits in the middle of the main interface (the body), not of the whole window with its rail space.
@@ -296,9 +415,9 @@ internal sealed partial class GlassOnboardingFlow
         Point from, to;
         if (side == 2)
         {
-            double x = EdgePoint(card.Left + 30, hole.Left, hole.Width);
+            double x = EdgePoint(card.Left + card.Width / 2, hole.Left, hole.Width);
             from = new Point(x, card.Top);
-            to = new Point(x, hole.Bottom + 10);
+            to = new Point(x, hole.Bottom);
         }
         else
         {
@@ -353,6 +472,14 @@ internal sealed partial class GlassOnboardingFlow
         title.TextAlignment = TextAlignment.Center;
         if (_view.TryFindResource("GlassDisplayFont") is FontFamily display) title.FontFamily = display;
         var line = TourText("一切准备就绪，祝你玩得开心。\n之后想调整什么，都可以在「设置」里找到。", 14, FontWeights.Normal, "GlassPresentationSecondary");
+        double cardWidth = 440;
+#if NEURO_SCENE
+        if (NeuroSceneOptions.Enabled)
+        {
+            line.Text = "一切准备就绪，欢迎加入蜂群计划";
+            if (!SystemParameters.HighContrast) cardWidth = 520;
+        }
+#endif
         line.HorizontalAlignment = HorizontalAlignment.Center;
         line.TextAlignment = TextAlignment.Center;
         line.Margin = new Thickness(0, 10, 0, 26);
@@ -360,16 +487,51 @@ internal sealed partial class GlassOnboardingFlow
         enter.Height = 42;
         enter.HorizontalAlignment = HorizontalAlignment.Center;
         var content = new StackPanel { Margin = new Thickness(30, 32, 30, 28), Children = { head, title, line, enter } };
+        FrameworkElement greetingPanel = content;
+#if NEURO_SCENE
+        if (NeuroSceneOptions.Enabled && !SystemParameters.HighContrast)
+            greetingPanel = FarewellPortraits(content);
+#endif
         _farewell = new Border {
             RenderTransformOrigin = new Point(.5, .5), RenderTransform = new ScaleTransform(1, 1),
             Effect = new DropShadowEffect { BlurRadius = 40, ShadowDepth = 12, Opacity = .4, Color = Colors.Black },
-            Child = Frosted(content, 24, 440) };
+            Child = Frosted(greetingPanel, 24, cardWidth) };
         AutomationProperties.SetName(_farewell, title.Text);
         _cardHost!.Children.Add(_farewell); // placed in the middle of the main interface every frame (see OnTourFrame)
         Pop(_farewell);
         Kit.Stagger(new FrameworkElement[] { head, title, line, enter }, 120, 70);
         enter.Focus();
     }
+
+#if NEURO_SCENE
+    private static FrameworkElement FarewellPortraits(StackPanel content)
+    {
+        var panel = new Grid { MinHeight = 218 };
+        AutomationProperties.SetAutomationId(panel, "Neuro.Onboarding.FarewellPortraits");
+        panel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(120) });
+        panel.ColumnDefinitions.Add(new ColumnDefinition());
+        panel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(120) });
+        content.Margin = new Thickness(0, 32, 0, 28);
+        content.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(content, 1);
+        panel.Children.Add(content);
+        Add(false, 0, "Neuro");
+        Add(true, 2, "Evil");
+        return panel;
+
+        void Add(bool evil, int column, string name) {
+            var image = new Image {
+                Source = NeuroPostcards.GuideCompanion(evil), Width = 120, Height = 120,
+                VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 18),
+                IsHitTestVisible = false, Stretch = Stretch.Uniform
+            };
+            AutomationProperties.SetAutomationId(image, "Neuro.Onboarding.Farewell." + name);
+            RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
+            Grid.SetColumn(image, column);
+            panel.Children.Add(image);
+        }
+    }
+#endif
 
     private void Complete()
     {
@@ -385,6 +547,7 @@ internal sealed partial class GlassOnboardingFlow
         CompositionTarget.Rendering -= OnTourFrame;
         if (_tourLayer is not null) _view.ShellRoot.Children.Remove(_tourLayer);
         _tourLayer = null;
+        _trailMask = null;
         _farewell = null;
         _frosts.Clear();
     }

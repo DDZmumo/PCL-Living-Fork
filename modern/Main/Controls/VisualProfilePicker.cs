@@ -12,23 +12,13 @@ using Icon = System.Windows.Shapes.Path;
 
 namespace PCL;
 
-/// <summary>The same keyboard-accessible profile choices, painted with each shell's live theme.</summary>
+/// <summary>Keyboard-accessible profile choices using the current workbench theme.</summary>
 public sealed class VisualProfilePicker : StackPanel
-#if PCLLF_CLASSIC
-    , ISettingControl
-#endif
 {
     private readonly TextBlock _description;
     private readonly RadioButton[] _buttons = new RadioButton[3];
     private bool _reading;
     private VisualProfile _selected = VisualProfiles.Default;
-
-    private static string Palette(string modern, string classic) =>
-#if PCLLF_CLASSIC
-        classic;
-#else
-        modern;
-#endif
 
     public VisualProfilePicker()
     {
@@ -39,7 +29,7 @@ public sealed class VisualProfilePicker : StackPanel
         _description = new TextBlock {
             Margin = new Thickness(1, 9, 1, 0), FontSize = 12.5, TextWrapping = TextWrapping.Wrap
         };
-        _description.SetResourceReference(TextBlock.ForegroundProperty, Palette("GlassPresentationSecondary", "ColorBrushGray1"));
+        _description.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationSecondary");
         Children.Add(_description);
         var template = new ControlTemplate(typeof(RadioButton)) {
             VisualTree = new FrameworkElementFactory(typeof(ContentPresenter))
@@ -77,14 +67,14 @@ public sealed class VisualProfilePicker : StackPanel
                 bool hover = button.IsMouseOver && button.IsEnabled;
                 bool highContrast = SystemParameters.HighContrast;
                 object ink = highContrast ? (selected ? SystemColors.HighlightTextBrushKey : SystemColors.WindowTextBrushKey)
-                    : selected ? Palette("GlassPresentationOnAccent", "ColorBrush2") : Palette("GlassPresentationText", "ColorBrush1");
+                    : selected ? "GlassPresentationOnAccent" : "GlassPresentationText";
                 object faceBrush = highContrast ? (selected ? SystemColors.HighlightBrushKey : SystemColors.WindowBrushKey)
-                    : selected ? Palette("GlassPresentationAccent", "ColorBrush8")
-                    : hover ? Palette("GlassPresentationHover", "ColorBrushBg1") : Palette("GlassPresentationField", "ColorBrushSemiTransparent");
+                    : selected ? "GlassPresentationAccent"
+                    : hover ? "GlassPresentationHover" : "GlassPresentationField";
                 object edge = highContrast ? SystemColors.WindowTextBrushKey :
-                    selected ? Palette("GlassPresentationAccent", "ColorBrush3") :
-                    hover || button.IsKeyboardFocused ? Palette("GlassPresentationFocusEdge", "ColorBrush5") :
-                    Palette("GlassPresentationControlStroke", "ColorBrush6");
+                    selected ? "GlassPresentationAccent" :
+                    hover || button.IsKeyboardFocused ? "GlassPresentationFocusEdge" :
+                    "GlassPresentationControlStroke";
                 face.SetResourceReference(Border.BackgroundProperty, faceBrush);
                 face.SetResourceReference(Border.BorderBrushProperty, edge);
                 icon.SetResourceReference(Icon.StrokeProperty, ink);
@@ -115,13 +105,7 @@ public sealed class VisualProfilePicker : StackPanel
         }
     }
 
-#if PCLLF_CLASSIC
-    private const double PaletteRadius = 5;
-    public void RefreshSetting(string value) => Refresh();
-    public string GetCurrentSetting() => ((int)_selected).ToString(System.Globalization.CultureInfo.InvariantCulture);
-#else
     private const double PaletteRadius = 9;
-#endif
     private static string Describe(VisualProfile profile) => LauncherText.Get(profile switch {
         VisualProfile.Quality => "完整磨砂与动效，动态壁纸和音乐频谱最高 60 帧。适合追求细节的设备。",
         VisualProfile.Performance => "关闭面板磨砂和频谱，暂停动态壁纸，精简界面动效。背景音乐仍可播放。",

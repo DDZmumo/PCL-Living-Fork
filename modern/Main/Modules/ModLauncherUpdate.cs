@@ -29,7 +29,7 @@ namespace PCL
     {
         private const string Repository = ModBase.LauncherRepository;
         private const string CompatibilityRepository = "DDZmumo/LivingPCL2-Re";
-        private const string ReleasePage = ModBase.LauncherReleasesUrl + "/latest";
+        private static string ReleasePage => NeuroRelease.Special ? NeuroRelease.ReleasesPage : ModBase.LauncherReleasesUrl + "/latest";
         internal const string CnbManifestUrl = ModBase.LauncherCnbUrl + "/-/git/raw/updates/latest.json";
         internal const string CnbPreviewManifestUrl = ModBase.LauncherCnbUrl + "/-/git/raw/updates/latest-preview.json";
         internal const string GitHubLatestUrl = "https://api.github.com/repos/" + Repository + "/releases/latest";
@@ -37,17 +37,18 @@ namespace PCL
         private const string GitHubReleaseCatalogUrl = "https://api.github.com/repos/" + Repository + "/releases?per_page=100";
         private const string CnbReleaseCatalogUrl = ModBase.LauncherCnbUrl + "/-/releases?page_size=100";
         private static int CheckRunning;
-        internal static bool IsCheckingForShellSwitch => Volatile.Read(ref CheckRunning) != 0;
+        internal static bool IsCheckingForUpdate => Volatile.Read(ref CheckRunning) != 0;
 
         internal enum UpdateSource { Cnb = 0, GitHub = 1 }
-        internal enum UpdateChannel { Stable = 0, StableAndPrerelease = 1 }
+        internal enum UpdateChannel { Stable = 0, StableAndPrerelease = 1, Neuro = 2 }
 
         internal static bool AutomaticCheckEnabled => Settings.Get<bool>("ToolLauncherUpdateAutoCheck");
 
         internal static UpdateChannel PreferredUpdateChannel()
-            => Settings.Get<int>("ToolLauncherUpdateChannel") == 1 ? UpdateChannel.StableAndPrerelease : UpdateChannel.Stable;
+            => NeuroRelease.Special ? UpdateChannel.Neuro : Settings.Get<int>("ToolLauncherUpdateChannel") == 1 ? UpdateChannel.StableAndPrerelease : UpdateChannel.Stable;
         internal static bool ChangeUpdateChannel(int Value, Func<bool> Confirm)
         {
+            if (NeuroRelease.Special) return Value == (int)UpdateChannel.Neuro;
             if (Value != 0 && Value != 1) return false;
             if (Value == (int)PreferredUpdateChannel()) return true;
             if (Value == 1 && (Confirm is null || !Confirm())) return false;
@@ -56,10 +57,10 @@ namespace PCL
             return true;
         }
         internal static UpdateSource PreferredUpdateSource()
-            => Settings.Get<int>("ToolLauncherUpdateSource") == (int)UpdateSource.GitHub ? UpdateSource.GitHub : UpdateSource.Cnb;
+            => NeuroRelease.Special || Settings.Get<int>("ToolLauncherUpdateSource") == (int)UpdateSource.GitHub ? UpdateSource.GitHub : UpdateSource.Cnb;
         internal static void ChangeUpdateSource(int value)
         {
-            if (value is not (0 or 1) || value == (int)PreferredUpdateSource()) return;
+            if (NeuroRelease.Special || value is not (0 or 1) || value == (int)PreferredUpdateSource()) return;
             Settings.Set("ToolLauncherUpdateSource", value);
             ResetDeferredUpdateIndicator();
         }
@@ -73,10 +74,11 @@ namespace PCL
             internal UpdateSource SelectedSource => SourcePicker.SelectedIndex == 1 ? UpdateSource.GitHub : UpdateSource.Cnb;
             internal UpdatePromptView(string Tag, UpdateSource Source)
             {
-                Children.Add(new TextBlock { Style = GlassDialogControls.Style("GlassPresentationTextStyle"), Text = Tag.Contains("-") ? LauncherText.Format("当前版本：{0}\r\n最新预发布版：{1}", ModBase.VersionBaseName, Tag) : LauncherText.Format("当前版本：{0}\r\n最新正式版：{1}", ModBase.VersionBaseName, Tag), Margin = new Thickness(2, 0, 2, 18), LineHeight = 24 });
+                Children.Add(new TextBlock { Style = GlassDialogControls.Style("GlassPresentationTextStyle"), Text = NeuroRelease.Special ? $"当前版本  {ModBase.NeuroVersionDisplay}\r\n可用更新  {NeuroRelease.Display(Tag)}" : Tag.Contains("-") ? LauncherText.Format("当前版本：{0}\r\n最新预发布版：{1}", ModBase.VersionBaseName, Tag) : LauncherText.Format("当前版本：{0}\r\n最新正式版：{1}", ModBase.VersionBaseName, Tag), Margin = new Thickness(2, 0, 2, 18), LineHeight = 24 });
                 SourcePicker.Items.Add(LauncherText.Get("CNB（国内）"));
                 SourcePicker.Items.Add("GitHub Releases");
-                SourcePicker.SelectedIndex = (int)Source;
+                SourcePicker.SelectedIndex = NeuroRelease.Special ? 1 : (int)Source;
+                SourcePicker.IsEnabled = !NeuroRelease.Special;
                 System.Windows.Automation.AutomationProperties.SetName(SourcePicker, LauncherText.Get("本次下载源"));
                 DockPanel Row = new DockPanel { Margin = new Thickness(2, 0, 2, 16) };
                 Row.Children.Add(new TextBlock { Style = GlassDialogControls.Style("GlassPresentationTextStyle"), Text = LauncherText.Get("本次下载源"), VerticalAlignment = VerticalAlignment.Center });
@@ -98,6 +100,10 @@ namespace PCL
         internal static bool NewerRelease(string Tag, string Current) => NewerReleaseForChannel(Tag, Current, UpdateChannel.Stable);
         private static bool ParseReleaseVersion(string Value, ref Version Core, ref string Preview)
         {
+            if (NeuroRelease.Special) {
+                Preview = "";
+                return NeuroRelease.TryVersion(Value, out Core);
+            }
             var Match = System.Text.RegularExpressions.Regex.Match(Value ?? "", @"\A[vV]?(\d+\.\d+\.\d+(?:\.\d+)?)(?:-([0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*))?\z");
             if (!Match.Success || !Version.TryParse(Match.Groups[1].Value, out Core)) return false;
             Core = new Version(Core.Major, Core.Minor, Math.Max(0, Core.Build), Math.Max(0, Core.Revision));
@@ -136,6 +142,9 @@ namespace PCL
         }
         internal static bool NewerReleaseForChannel(string Tag, string Current, UpdateChannel Channel)
         {
+            if (NeuroRelease.Special)
+                return NeuroRelease.TryVersion(Tag, out var offered) &&
+                    NeuroRelease.TryVersion(Current, out var installed) && offered > installed;
             if (Current == "dev_edition") Current = ModBase.ReleaseBaselineVersion;
             Version Core = null; string Preview = null;
             if (!ParseReleaseVersion(Tag, ref Core, ref Preview) || (Preview != "" && Channel == UpdateChannel.Stable)) return false;
@@ -167,6 +176,14 @@ namespace PCL
                     string Name = Asset["name"]?.ToString();
                     return Name is not null && Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
                 }).ToList();
+            if (NeuroRelease.Special) {
+                if (!NeuroRelease.Matches(Info)) throw new Exception("此更新不属于 Neuro-sama Special Version。");
+                string executable = NeuroRelease.FilePrefix + Info["tag_name"]!.ToString()["neuro-v".Length..] + ".exe";
+                var match = Executables.SingleOrDefault(item => item["name"]?.ToString() == executable);
+                if (match == null || !ValidAssetUrl(match["browser_download_url"]?.ToString()))
+                    throw new Exception("未找到对应的 Neuro-sama 版本附件。");
+                return match;
+            }
             var Candidates = Executables.Where(Asset => Asset["name"].ToString().StartsWith("PCL-Living-Fork-", StringComparison.OrdinalIgnoreCase)).ToList();
             if (Candidates.Count == 0)
                 Candidates = Executables.Where(Asset => Asset["name"].ToString().StartsWith("PCL Living Fork - ", StringComparison.OrdinalIgnoreCase)).ToList();
@@ -199,6 +216,8 @@ namespace PCL
         }
         private static void ValidateReleaseMetadata(JObject Info, UpdateChannel Channel)
         {
+            if (NeuroRelease.Special && !NeuroRelease.Matches(Info))
+                throw new Exception("发布名称、标签或通道不属于 Neuro-sama Special Version。");
             Version Parsed = null; string Preview = null;
             if (Info is null || !ParseReleaseVersion(Info["tag_name"]?.ToString(), ref Parsed, ref Preview)) throw new Exception("发布标签不是可识别的版本号。");
             foreach (string Field in new[] { "draft", "prerelease" })
@@ -208,6 +227,7 @@ namespace PCL
         }
         private static void ValidateReleaseInfo(JObject Info, bool Cnb, UpdateChannel Channel)
         {
+            if (NeuroRelease.Special && Cnb) throw new Exception("特别版只接受本项目的 GitHub Release 附件。");
             ValidateReleaseMetadata(Info, Channel);
             JObject Executable = ReleaseExecutable(Info), Manifest = HashAsset(Info);
             if (Executable["size"]?.Type != JTokenType.Integer || (long)Executable["size"] <= 0 || (long)Executable["size"] > 1024L * 1024 * 1024) throw new Exception("更新附件大小无效。");
@@ -226,7 +246,9 @@ namespace PCL
         {
             transport ??= new UpdateTransport();
             Exception failure = null;
-            foreach (UpdateSource selected in new[] { source, source == UpdateSource.Cnb ? UpdateSource.GitHub : UpdateSource.Cnb })
+            var sources = NeuroRelease.Special ? new[] { UpdateSource.GitHub } :
+                new[] { source, source == UpdateSource.Cnb ? UpdateSource.GitHub : UpdateSource.Cnb };
+            foreach (UpdateSource selected in sources)
             {
                 try
                 {
@@ -241,6 +263,7 @@ namespace PCL
                         if (!seenPages.Add(fingerprint)) throw new Exception("更新源重复返回同一页，未能读取完整版本列表。");
                         foreach (JObject candidate in entries.OfType<JObject>())
                         {
+                            if (NeuroRelease.Special && !NeuroRelease.Matches(candidate)) continue;
                             try { ValidateReleaseMetadata(candidate, channel); releases.Add((JObject)candidate.DeepClone()); }
                             catch (Exception error) { error.ThrowIfCanceled(); }
                         }
@@ -294,6 +317,14 @@ namespace PCL
         internal static JObject FindLatestReleaseForChannel(string Current, UpdateSource Source, UpdateChannel Channel, UpdateTransport Transport = null)
         {
             if (Transport is null) Transport = new UpdateTransport();
+            if (NeuroRelease.Special) {
+                // The ordinary /latest and mirror manifests never describe the
+                // special channel. Scan every page before comparing X.Y numerically.
+                return GetPageReleases(UpdateSource.GitHub, UpdateChannel.Neuro, Transport)
+                    .Where(CanInstallPageRelease)
+                    .OrderByDescending(release => release["tag_name"]!.ToString(),
+                        Comparer<string>.Create(CompareReleaseVersions)).FirstOrDefault();
+            }
             JObject Best = null; Exception Failure = null;
             string[] Endpoints = Channel == UpdateChannel.Stable
                 ? Source == UpdateSource.GitHub ? new[] { GitHubLatestUrl, CnbManifestUrl } : new[] { CnbManifestUrl, GitHubLatestUrl }
@@ -350,6 +381,7 @@ namespace PCL
             catch (Exception ex)
             {
                 ex.ThrowIfCanceled();
+                if (NeuroRelease.Special) throw;
                 Logger.Info((Cnb ? "CNB" : "GitHub") + " 下载未完成，尝试备用源的同版本附件。");
             }
             JObject Fallback = ReleaseForDownloadSource(Info, Cnb ? UpdateSource.GitHub : UpdateSource.Cnb, Transport);
@@ -363,7 +395,7 @@ namespace PCL
             if (Transport is null) Transport = new UpdateTransport();
             bool Cnb = new Uri(ReleaseExecutable(Info)["browser_download_url"].ToString()).Host == "cnb.cool";
             ValidateReleaseInfo(Info, Cnb, UpdateChannel.StableAndPrerelease);
-            if (Cnb == (Source == UpdateSource.Cnb)) return (JObject)Info.DeepClone();
+            if (NeuroRelease.Special || Cnb == (Source == UpdateSource.Cnb)) return (JObject)Info.DeepClone();
             JObject Selected;
             if (Source == UpdateSource.GitHub)
                 Selected = Transport.ReadJson("https://api.github.com/repos/" + Repository + "/releases/tags/" + Uri.EscapeDataString(Info["tag_name"].ToString()));
@@ -384,7 +416,7 @@ namespace PCL
         internal static ModLoader.LoaderCombo<int> CreateUpdateDownloadTask(string Url, string Target, FileChecker Check)
         {
             string Source = new Uri(Url).Host == "cnb.cool" ? "CNB" : "GitHub";
-            string Version = System.Text.RegularExpressions.Regex.Match(Url, @"/(v[0-9.]+(?:-[0-9A-Za-z.-]+)?)/", System.Text.RegularExpressions.RegexOptions.IgnoreCase).Groups[1].Value;
+            string Version = System.Text.RegularExpressions.Regex.Match(Url, @"/((?:neuro-)?v[0-9.]+(?:-[0-9A-Za-z.-]+)?)/", System.Text.RegularExpressions.RegexOptions.IgnoreCase).Groups[1].Value;
             ModNet.LoaderDownload Download = new ModNet.LoaderDownload("下载启动器更新", new[] { new ModNet.NetFile(new[] { Url }, Target, Check) }) { ProgressWeight = 1 };
             return new ModLoader.LoaderCombo<int>("下载启动器更新：" + Version + "（" + Source + "）", new List<ModLoader.LoaderBase> { Download }) { OnStateChanged = ModDownloadLib.LoaderStateChangedHintOnly };
         }
@@ -406,7 +438,7 @@ namespace PCL
         {
             JObject Asset = ReleaseExecutable(Info);
             Transport.Download(Asset["browser_download_url"].ToString(), Staged, new FileChecker { Hash = Hash, ActualSize = (long)Asset["size"] });
-            ValidateExecutable(Staged, Hash);
+            ValidateUpdateFile(Staged, Hash, NeuroRelease.Special ? Info["tag_name"]!.ToString() : null);
         }
         internal static void CheckForUpdates(bool Startup, Task StartupNoticeClosed = null)
         {
@@ -429,11 +461,16 @@ namespace PCL
                     JObject Info = (Startup ? GlassStartupPreload.TakeRelease(Source, Channel) : null) ??
                         FindLatestReleaseForChannel(ModBase.VersionBaseName, Source, Channel);
                     if (!IsCurrentDeferredCheck(Check) || (Startup && !AutomaticCheckEnabled)) return;
+                    if (Info is null && NeuroRelease.Special) {
+                        ClearDeferredUpdate(Check);
+                        if (!Startup) ModMain.Hint("当前没有可用的 Neuro-sama Special Version 更新。");
+                        return;
+                    }
                     string Tag = Info["tag_name"]?.ToString();
                     if (!NewerReleaseForChannel(Tag, ModBase.VersionBaseName, Channel))
                     {
                         ClearDeferredUpdate(Check);
-                        if (!Startup) ModMain.MyMsgBox(LauncherText.Format("当前版本：{0}\r\n当前通道最新版本：{1}\r\n\r\n当前没有更新的版本。", ModBase.VersionBaseName, Tag), LauncherText.Get("PCL Living Fork 更新"));
+                        if (!Startup) ModMain.MyMsgBox(LauncherText.Format("当前版本：{0}\r\n当前通道最新版本：{1}\r\n\r\n当前没有更新的版本。", NeuroRelease.Display(ModBase.VersionBaseName), NeuroRelease.Display(Tag)), LauncherText.Get("PCL Living Fork 更新"));
                         return;
                     }
                     string IgnoredTag = Settings.Get<string>(IgnoredUpdateTagKey);
@@ -474,13 +511,15 @@ namespace PCL
             try
             {
                 if (InstanceDeletionOperation.HasActiveOperations) throw new Exception("版本删除尚未完成，请稍后再更新启动器。");
+                string Target = Process.GetCurrentProcess().MainModule.FileName;
+                if (NeuroRelease.Special && !IsLivingExecutable(Target))
+                    throw new Exception("当前为分离式开发构建，无法通过替换单个 EXE 更新。请使用特别版单文件构建。");
                 string Folder = LauncherRuntimePaths.UpdateFolder(Paths.Base);
                 Directory.CreateDirectory(Folder);
                 string Staged = Path.Combine(Folder, ModBase.LauncherExecutableName);
                 ModMain.Hint(LauncherText.Get("正在下载 PCL Living Fork 更新……"));
                 string ExpectedHash = DownloadUpdate(ReleaseForDownloadSource(Info, Source), Staged);
                 if (ModNet.HasDownloadingTask()) throw new Exception("仍有下载任务正在进行。请等待任务结束后重试更新。");
-                string Target = Process.GetCurrentProcess().MainModule.FileName;
                 string Arguments = $"--livingpcl-update {Process.GetCurrentProcess().Id} \"{Path.GetFileName(Target)}\" {ExpectedHash}";
                 using IDisposable ShutdownReservation = InstanceDeletionOperation.TryReserveShutdown() ?? throw new Exception("版本删除尚未完成，请稍后再更新启动器。");
                 var Helper = Process.Start(new ProcessStartInfo(Staged, Arguments) { UseShellExecute = false, CreateNoWindow = true, WindowStyle = ProcessWindowStyle.Hidden, WorkingDirectory = Folder });
@@ -494,6 +533,11 @@ namespace PCL
         }
         private static void UpdateFailure(string Reason)
         {
+            if (NeuroRelease.Special) {
+                if (ModMain.MyMsgBox("更新未完成，现有启动器已保留。\r\n\r\n" + Reason, "特别版更新失败",
+                    "查看特别版发布", LauncherText.Get("取消"), IsWarn: true) == 1) ModBase.OpenWebsite(ReleasePage);
+                return;
+            }
             bool GitHubFirst = PreferredUpdateSource() == UpdateSource.GitHub;
             switch (ModMain.MyMsgBox(LauncherText.Format("更新未完成，现有启动器已保留。\r\n\r\n{0}", Reason), LauncherText.Get("PCL Living Fork 更新失败"), GitHubFirst ? LauncherText.Get("GitHub 下载页") : LauncherText.Get("国内下载页"), GitHubFirst ? LauncherText.Get("CNB 备用") : LauncherText.Get("GitHub 备用"), LauncherText.Get("取消"), IsWarn: true))
             {
@@ -502,6 +546,9 @@ namespace PCL
             }
         }
         internal static void ValidateExecutable(string FileName, string ExpectedHash)
+            => ValidateUpdateFile(FileName, ExpectedHash, null);
+
+        private static void ValidateUpdateFile(string FileName, string ExpectedHash, string ExpectedTag)
         {
             if (!System.Text.RegularExpressions.Regex.IsMatch(ExpectedHash ?? "", @"\A[0-9a-fA-F]{64}\z"))
                 throw new Exception("更新校验值无效。");
@@ -512,26 +559,39 @@ namespace PCL
                 if (!Actual.Equals(ExpectedHash, StringComparison.OrdinalIgnoreCase))
                     throw new Exception("更新文件 SHA256 校验失败。");
             }
-            if (!IsLivingExecutable(FileName))
-                throw new Exception("更新文件不是 PCL Living Fork 启动器。");
+            if (!MatchesEdition(FileName, ExpectedTag))
+                throw new Exception(NeuroRelease.Special ? "更新包内的启动器与特别版通道或发布版本不符。" : "更新文件不是 PCL Living Fork 启动器。");
         }
 
         // 兼容新旧构建的程序集名称，且产品信息须属于 LivingPCL，避免覆盖官方程序。
-        internal static bool IsLivingExecutable(string FileName)
+        internal static bool IsLivingExecutable(string FileName) => MatchesEdition(FileName, null);
+
+        private static bool MatchesEdition(string FileName, string ExpectedTag)
         {
             try
             {
-                // Preserve the original managed candidate validation exactly.
+                // Only the ordinary channel has legacy managed executables.
+                if (NeuroRelease.Special) return MatchesBundle(FileName, ExpectedTag);
                 string Identity = AssemblyName.GetAssemblyName(FileName).Name;
-                return (Identity == "LivingPCL" || Identity == "Plain Craft Launcher 2") && new[] { "LivingPCL", ModBase.LauncherDisplayName }.Contains(FileVersionInfo.GetVersionInfo(FileName).ProductName, StringComparer.Ordinal);
+                var metadata = FileVersionInfo.GetVersionInfo(FileName);
+                return (Identity == "LivingPCL" || Identity == "Plain Craft Launcher 2") &&
+                    new[] { "LivingPCL", ModBase.LauncherDisplayName }.Contains(metadata.ProductName, StringComparer.Ordinal) &&
+                    !NeuroRelease.TryVersion(metadata.ProductVersion, out _);
             }
             catch (BadImageFormatException)
             {
                 // A native apphost has no managed assembly header. Its bounded
                 // v6 manifest and actual entry DLL must prove LF identity; a
                 // VersionInfo caption alone cannot authorize replacement.
-                return ModernBundleIdentity.IsLivingExecutable(FileName, ModBase.LauncherDisplayName);
+                return MatchesBundle(FileName, ExpectedTag);
             }
+        }
+
+        private static bool MatchesBundle(string fileName, string expectedTag)
+        {
+            if (!ModernBundleIdentity.TryReadLivingExecutable(fileName, ModBase.LauncherDisplayName, out var version)) return false;
+            return NeuroRelease.TryVersion(version, out _) == NeuroRelease.Special &&
+                (expectedTag == null || string.Equals(version, expectedTag, StringComparison.Ordinal));
         }
 
         // 沿用官方 PCL 的流程：运行已下载的新 EXE，由新进程替换退出后的旧 EXE。
@@ -564,8 +624,6 @@ namespace PCL
                     if (Started is null || Started.WaitForExit(3000))
                         throw new Exception("新版本启动失败。");
                 }
-                if (File.Exists(Backup))
-                    File.Delete(Backup);
             }
             catch
             {
@@ -587,6 +645,12 @@ namespace PCL
             {
                 if (File.Exists(Temporary))
                     File.Delete(Temporary);
+            }
+            // Failure to clean up an old backup cannot invalidate a successful restart.
+            try { File.Delete(Backup); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                Logger.Info("更新完成，未能删除旧版备份。");
             }
             if (Restart) PCLCS.LauncherUpdateCleanup.MarkInstalled(Target, ExpectedHash, cleanupCutoff);
         }

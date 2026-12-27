@@ -269,7 +269,6 @@ internal static partial class MmcLaunchChecks {
             host.ProcessStopped = (version, process, normal) => { stopped(version, process, normal); Interlocked.Increment(ref stoppedNotifications); };
             host.EnumWindows=(_,_)=>{}; host.RestoreLauncher=()=>{}; host.RefreshShutdownButton=()=>{}; host.CrashHint=()=>{}; host.FeedbackInfo=()=>{};
             host.LaunchLog=(text,_)=>diagnostics.Enqueue(text); host.CreateCrashAnalyzer=_=>new NoCrashUi();
-            host.CreateProcessAnalyzer=(_,_)=>new NoCrashUi(); // The process-aware factory otherwise opens a real launcher on the fixture's early exit.
             var original=host.RunInNewThread; host.RunInNewThread=(work,name)=>original(()=>{watcherThreads.Enqueue(Thread.CurrentThread); try {work();} catch(Exception error){asyncErrors.Enqueue(error);throw;}},name);
         }
         private void GuardOrdinaryLaunch() {
@@ -313,7 +312,7 @@ internal static partial class MmcLaunchChecks {
         Process? child = null; Task<string>? stdout = null, stderr = null; bool stopped = false, success = false;
         try {
             string output = Path.Combine(root, "output");
-            Native.Call(typeof(Program), "CopyOutput", null, AppContext.BaseDirectory, output, true);
+            Program.CopyOutput(AppContext.BaseDirectory, output);
             var start = new ProcessStartInfo(Path.Combine(output, Path.GetFileNameWithoutExtension(Assembly.GetExecutingAssembly().Location) + ".exe")) {
                 UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = root
             };

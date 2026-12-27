@@ -31,6 +31,7 @@ namespace PCL
                 WriteHasRunningMinecraft = value => {
                     HasRunningMinecraft = value;
                     GameActivityChanged?.Invoke();
+                    PCL.ModMusic.MusicSetGameActive(value);
                 },
                 VerifiedGameExit = () => GameActivityChanged?.Invoke(),
                 LaunchLog = new Action<string, LogLevel>((Text, Level) => PCL.ModLaunch.McLaunchLog(Text, Level)),
@@ -43,8 +44,8 @@ namespace PCL
                 RestoreLauncher = new Action(() => PCL.ModMain.FrmMain.Hidden = false),
                 MusicStop = new Func<bool>(() => PCL.Settings.Get<bool>("UiMusicStop")),
                 MusicStart = new Func<bool>(() => PCL.Settings.Get<bool>("UiMusicStart")),
-                MusicResume = new Func<bool>(() => PCL.ModMusic.MusicResume()),
-                MusicPause = new Func<bool>(() => PCL.ModMusic.MusicPause()),
+                MusicResume = new Func<bool>(() => PCL.ModMusic.MusicSetGameActive(global::System.Threading.Volatile.Read(ref HasRunningMinecraft))),
+                MusicPause = new Func<bool>(() => PCL.ModMusic.MusicSetGameActive(global::System.Threading.Volatile.Read(ref HasRunningMinecraft))),
                 LauncherVisibility = new Func<int>(() => PCL.Settings.Get<int>("LaunchArgumentVisible")),
                 WindowType = new Func<int>(() => PCL.Settings.Get<int>("LaunchArgumentWindowType")),
                 LoaderInput = new Func<PCL.ModLoader.LoaderTask<Process, int>, Process>(Loader => Loader.Input),
@@ -60,7 +61,6 @@ namespace PCL
                 CrashHint = new Action(() => PCL.ModMain.Hint("检测到 Minecraft 出现错误，错误分析已开始……", PCL.ModMain.HintType.Red)),
                 FeedbackInfo = new Action(() => PCL.ModMain.FeedbackInfo()),
                 CreateCrashAnalyzer = new Func<PCL.ModMinecraft.McInstance, ILegacyCrashAnalyzer>(Instance => new PCL.CrashAnalyzer(Instance)),
-                CreateProcessAnalyzer = (instance, process) => new CrashAnalyzer(instance, process),
                 EnumWindows = NativeEnumWindows,
                 GetClassName = new Func<IntPtr, StringBuilder, int, int>((Handle, Buffer, Count) => GetClassName(Handle, Buffer, Count)),
                 GetWindowText = new Func<IntPtr, StringBuilder, int, int>((Handle, Buffer, Count) => GetWindowText(Handle, Buffer, Count)),

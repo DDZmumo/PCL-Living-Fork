@@ -176,6 +176,9 @@ internal static partial class NativeUpdateChecks
     private static void CandidateIdentity(string root, string source)
     {
         Native.Check(Bool("IsLivingExecutable", source), "Actual Main managed assembly was not recognized as LF.");
+        if (Environment.GetEnvironmentVariable("PCLLF_NEURO_BUNDLE") is { Length: > 0 } special)
+            Native.Check(File.Exists(special) && !Bool("IsLivingExecutable", special),
+                "The ordinary updater accepted a renamed Neuro special edition.");
         Call("ValidateExecutable", source, Hash(source));
         Reject(() => Call("ValidateExecutable", source, new string('0', 64)), "Wrong SHA256 candidate was accepted.");
         string foreign = Path.Combine(root, "foreign-test-host.exe");

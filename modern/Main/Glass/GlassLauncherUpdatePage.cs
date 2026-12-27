@@ -169,7 +169,9 @@ internal sealed class GlassLauncherUpdatePage : ContentControl, IDisposable
         private bool _wasLoading, _primed, _disposed;
         private DateTime? _checkedTime;
         private JObject? _newest;
+#if !NEURO_SCENE
         private string _markVersion = "";
+#endif
 
         internal LauncherUpdateView(GlassLauncherUpdatePage owner)
         {
@@ -181,8 +183,14 @@ internal sealed class GlassLauncherUpdatePage : ContentControl, IDisposable
             _search.Content = new GlassSearchField(_searchInput, LauncherText.Get("搜索版本"), owner.Refresh);
             _searchInput.TextChanged += (_, _) => owner.Refresh();
             _rows.Content = _history;
-            _updateSource = UpdatePicker(LauncherText.Get("更新源"), LauncherText.Get("CNB（国内）"), "GitHub Releases");
-            _updateChannel = UpdatePicker(LauncherText.Get("更新通道"), LauncherText.Get("仅接收正式版"), LauncherText.Get("接收正式版和预发布版"));
+            if (NeuroRelease.Special) {
+                _updateSource = UpdatePicker(LauncherText.Get("更新源"), "GitHub Releases");
+                _updateChannel = UpdatePicker(LauncherText.Get("更新通道"), "Neuro-sama 特别版");
+                _updateSource.IsEnabled = _updateChannel.IsEnabled = false;
+            } else {
+                _updateSource = UpdatePicker(LauncherText.Get("更新源"), LauncherText.Get("CNB（国内）"), "GitHub Releases");
+                _updateChannel = UpdatePicker(LauncherText.Get("更新通道"), LauncherText.Get("仅接收正式版"), LauncherText.Get("接收正式版和预发布版"));
+            }
             _automatic = new CheckBox { Style = owner.StyleOf("GlassPresentationSwitch") };
             AutomationProperties.SetName(_automatic, LauncherText.Get("自动检查更新"));
             _updateSource.SelectionChanged += (_, _) =>
@@ -266,11 +274,37 @@ internal sealed class GlassLauncherUpdatePage : ContentControl, IDisposable
             _checkedAt.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationSecondary"); _checkedAt.Opacity = .8;
 
             var hero = new StackPanel { Margin = new Thickness(0, 22, 0, 26) };
-            hero.Children.Add(_halo); hero.Children.Add(_product); hero.Children.Add(_subtitle); hero.Children.Add(_headline); hero.Children.Add(_detail); hero.Children.Add(_actions); hero.Children.Add(_checkedAt);
+            hero.Children.Add(_halo); hero.Children.Add(_product); hero.Children.Add(_subtitle);
+#if NEURO_SCENE
+            var core = owner._resources.Note(ModBase.NeuroCoreDisplay, 12.5);
+            core.TextAlignment = TextAlignment.Center;
+            core.HorizontalAlignment = HorizontalAlignment.Center;
+            core.Margin = new Thickness(0, 4, 0, 0);
+            hero.Children.Add(core);
+#endif
+            hero.Children.Add(_headline); hero.Children.Add(_detail); hero.Children.Add(_actions); hero.Children.Add(_checkedAt);
             hero.RenderTransformOrigin = new Point(.5, .3);
             hero.RenderTransform = new TransformGroup { Children = { _heroScale, _heroShift } };
+#if NEURO_SCENE
+            NeuroUpdateArt.PairMarks(_halo, _logo, track);
+            _product.FontSize = 25;
+            _product.Margin = new Thickness(0, 4, 0, 0);
+            _subtitle.FontSize = 15;
+            _subtitle.Text = ModBase.NeuroVersionDisplay;
+            _subtitle.TextAlignment = TextAlignment.Center;
+            _subtitle.TextWrapping = TextWrapping.Wrap;
+            _headline.Margin = new Thickness(0, 12, 0, 0);
+            _detail.Margin = new Thickness(6, 4, 6, 0);
+            _actions.Margin = new Thickness(0, 16, 0, 0);
+            // Leave room for both commands when a new release is available.
+            _install.MinWidth = 130;
+            _check.MinWidth = 114;
+            _install.Padding = _check.Padding = new Thickness(12, 0, 12, 0);
+            FrameworkElement heroPlate = Plate(NeuroUpdateArt.Banner(hero), new Thickness(0, 0, 0, 14));
+#else
             // The backdrop spans the whole card (under its padding) behind the hero.
             FrameworkElement heroPlate = Plate(new Grid { Children = { _heroAmbience, hero } }, new Thickness(0, 0, 0, 14));
+#endif
 
             // ---------- Notes of the new version ----------
             // An accent eyebrow over the title, the release's facts as chips, then the notes as a list along an
@@ -414,15 +448,19 @@ internal sealed class GlassLauncherUpdatePage : ContentControl, IDisposable
             _empty.Text = LauncherText.Get("没有找到匹配的版本，试试其他版本号或发布名称。");
             _empty.Visibility = (!loading && _catalog.HasChecked && _catalog.Error is null && _history.Children.Count == 0) ? Visibility.Visible : Visibility.Collapsed;
 
-            // The halo shows the mark of the version about to arrive, otherwise the installed one.
+#if !NEURO_SCENE
+            // The special edition retains its own paired marks across status changes.
             string markFor = state == State.Available ? tag : version;
             if (markFor != _markVersion) { _markVersion = markFor; _logo.Content = Mark(markFor, Logo); }
+#endif
             ApplyState(state, version);
         }
 
         private void ApplyState(State state, string version)
         {
+#if !NEURO_SCENE
             _subtitle.Text = version;
+#endif
             _detail.Text = state switch
             {
                 State.Unchecked => LauncherText.Get("点击“检查更新”获取可用版本和版本历史"),
@@ -564,11 +602,13 @@ internal sealed class GlassLauncherUpdatePage : ContentControl, IDisposable
                 .Where(asset => asset["name"]?.ToString().EndsWith(".exe", StringComparison.OrdinalIgnoreCase) == true)
                 .Select(asset => (long?)asset["size"] ?? 0).DefaultIfEmpty(0).Max() ?? 0;
             bool preview = (bool?)release["prerelease"] == true;
+            string edition = NeuroRelease.Special ? "Neuro-sama 特别版" : preview ? LauncherText.Get("预发布版") : LauncherText.Get("正式版");
+            tag = NeuroRelease.Display(tag);
             string date = release["published_at"]?.ToString() is { Length: >= 10 } published ? " · " + published.Substring(0, 10) : "";
-            _newestMeta = LauncherText.Format("新版本 {0}", tag) + " · " + (preview ? LauncherText.Get("预发布版") : LauncherText.Get("正式版")) + (size > 0 ? " · " + Size(size) : "") + date;
+            _newestMeta = LauncherText.Format("新版本 {0}", tag) + (NeuroRelease.Special ? "" : " · " + edition) + (size > 0 ? " · " + Size(size) : "") + date;
             _notesTitle.Text = LauncherText.Format("{0} 更新内容", tag);
             _notesMeta.Children.Clear();
-            _notesMeta.Children.Add(Chip(preview ? LauncherText.Get("预发布版") : LauncherText.Get("正式版"), preview ? "GlassPresentationAccent" : "GlassPresentationSecondary", null, preview ? "GlassPresentationAccent" : "GlassPresentationEdge", first: true));
+            _notesMeta.Children.Add(Chip(edition, preview ? "GlassPresentationAccent" : "GlassPresentationSecondary", null, preview ? "GlassPresentationAccent" : "GlassPresentationEdge", first: true));
             if (size > 0) _notesMeta.Children.Add(Chip(Size(size), "GlassPresentationSecondary", "GlassPresentationTrack", null));
             if (date.Length > 0) _notesMeta.Children.Add(Chip(date[3..], "GlassPresentationSecondary", "GlassPresentationTrack", null));
             FillNotes(Preview(body));
@@ -619,7 +659,7 @@ internal sealed class GlassLauncherUpdatePage : ContentControl, IDisposable
         private void ShowNotes()
         {
             if (_newest is not JObject release || !ReferenceEquals(release, _catalog.LatestUpdateRelease)) return;
-            ModMain.MyMsgBoxContent(LauncherText.Get("点击“下载并更新”即可下载此版本并更新启动器。"), LauncherText.Format("{0} 更新说明", release["tag_name"]), () => new ReleaseNotesView(release["body"]?.ToString()));
+            ModMain.MyMsgBoxContent(LauncherText.Get("点击“下载并更新”即可下载此版本并更新启动器。"), LauncherText.Format("{0} 更新说明", NeuroRelease.Display(release["tag_name"]!.ToString())), () => new ReleaseNotesView(release["body"]?.ToString()));
         }
 
         private void FillSettings()
@@ -627,27 +667,27 @@ internal sealed class GlassLauncherUpdatePage : ContentControl, IDisposable
             _syncingSettings = true;
             try
             {
-                _updateSource.SelectedIndex = (int)ModLauncherUpdate.PreferredUpdateSource();
-                _updateChannel.SelectedIndex = (int)ModLauncherUpdate.PreferredUpdateChannel();
+                _updateSource.SelectedIndex = NeuroRelease.Special ? 0 : (int)ModLauncherUpdate.PreferredUpdateSource();
+                _updateChannel.SelectedIndex = NeuroRelease.Special ? 0 : (int)ModLauncherUpdate.PreferredUpdateChannel();
                 _automatic.IsChecked = ModLauncherUpdate.AutomaticCheckEnabled;
             }
             finally { _syncingSettings = false; }
             if (_settings.Children.Count > 0) return;
             _settings.Children.Add(SettingRow(LauncherText.Get("自动检查更新"), LauncherText.Get("启动或打开此页时检查可用版本"), _automatic));
             _settings.Children.Add(Divider());
-            _settings.Children.Add(SettingRow(LauncherText.Get("更新源"), LauncherText.Get("选择从哪里下载启动器更新"), _updateSource));
+            _settings.Children.Add(SettingRow(LauncherText.Get("更新源"), NeuroRelease.Special ? ModBase.LauncherRepository : LauncherText.Get("选择从哪里下载启动器更新"), _updateSource));
             _settings.Children.Add(Divider());
-            _settings.Children.Add(SettingRow(LauncherText.Get("更新通道"), LauncherText.Get("预发布版可能包含尚未完成验证的改动"), _updateChannel));
+            _settings.Children.Add(SettingRow(LauncherText.Get("更新通道"), NeuroRelease.Special ? "仅接收 Neuro-sama 特别版更新" : LauncherText.Get("预发布版可能包含尚未完成验证的改动"), _updateChannel));
             _settings.Children.Add(Divider());
             var open = GlassControls.Command(LauncherText.Get("打开"));
             open.MinWidth = 96;
             open.Click += (_, _) =>
             {
-                if (_owner.Live(open)) ModBase.OpenWebsite(ModLauncherUpdate.PreferredUpdateSource() == ModLauncherUpdate.UpdateSource.Cnb
+                if (_owner.Live(open)) ModBase.OpenWebsite(NeuroRelease.Special ? NeuroRelease.ReleasesPage : ModLauncherUpdate.PreferredUpdateSource() == ModLauncherUpdate.UpdateSource.Cnb
                     ? ModBase.LauncherCnbUrl + "/-/releases" : ModBase.LauncherReleasesUrl);
             };
             AutomationProperties.SetName(open, LauncherText.Get("打开发布页"));
-            _settings.Children.Add(SettingRow(LauncherText.Get("发布页"), LauncherText.Get("在浏览器中查看全部发布"), open));
+            _settings.Children.Add(SettingRow(LauncherText.Get("发布页"), NeuroRelease.Special ? "在浏览器中查看特别版发布" : LauncherText.Get("在浏览器中查看全部发布"), open));
         }
 
         private ComboBox UpdatePicker(string name, params string[] options)
@@ -694,13 +734,15 @@ internal sealed class GlassLauncherUpdatePage : ContentControl, IDisposable
                 row.Children.Add(mark);
 
                 var heading = new StackPanel { Orientation = Orientation.Horizontal };
-                var title = _owner.PlainText(release.Version);
+                string label = NeuroRelease.Display(release.Version);
+                var title = _owner.PlainText(label);
                 title.FontWeight = FontWeights.SemiBold;
                 title.TextWrapping = TextWrapping.NoWrap;
                 title.TextTrimming = TextTrimming.CharacterEllipsis;
                 title.VerticalAlignment = VerticalAlignment.Center;
                 heading.Children.Add(title);
-                heading.Children.Add(release.IsDevelopment ? Chip(LauncherText.Get("开发版"), "GlassPresentationSecondary", "GlassPresentationTrack", null)
+                heading.Children.Add(NeuroRelease.Special ? Chip("特别版", "GlassPresentationSecondary", null, "GlassPresentationEdge")
+                    : release.IsDevelopment ? Chip(LauncherText.Get("开发版"), "GlassPresentationSecondary", "GlassPresentationTrack", null)
                     : release.IsPrerelease ? Chip(LauncherText.Get("预发布版"), "GlassPresentationAccent", null, "GlassPresentationAccent")
                     : Chip(LauncherText.Get("正式版"), "GlassPresentationSecondary", null, "GlassPresentationEdge"));
                 if (current) heading.Children.Add(Chip(LauncherText.Get("当前"), "GlassPresentationOnAccent", "GlassPresentationAccent", null));
@@ -720,8 +762,8 @@ internal sealed class GlassLauncherUpdatePage : ContentControl, IDisposable
                 row.Children.Add(arrow);
 
                 var surface = new Border { CornerRadius = new CornerRadius(12), Padding = new Thickness(4, 4, 8, 4), Background = Brushes.Transparent, Child = row };
-                var button = new Button { Style = _owner.StyleOf("GlassPresentationBandRow"), Content = surface, ToolTip = release.Version };
-                AutomationProperties.SetName(button, release.Version);
+                var button = new Button { Style = _owner.StyleOf("GlassPresentationBandRow"), Content = surface, ToolTip = label };
+                AutomationProperties.SetName(button, label);
                 void Hover(bool over)
                 {
                     if (over) surface.SetResourceReference(Border.BackgroundProperty, "GlassPresentationHover");
@@ -738,7 +780,7 @@ internal sealed class GlassLauncherUpdatePage : ContentControl, IDisposable
                     if (!_owner.Live(button)) return;
                     if (release.Release is null) ModMain.FrmMain?.ShowUpdateLog();
                     else if (release.CanInstall) _catalog.RequestUpdate(release.Release);
-                    else ModMain.MyMsgBoxContent(release.NotesReason, LauncherText.Format("{0} 更新说明", release.Version),
+                    else ModMain.MyMsgBoxContent(release.NotesReason, LauncherText.Format("{0} 更新说明", label),
                         () => new ReleaseNotesView(release.Release["body"]?.ToString()));
                 };
                 _history.Children.Add(button);

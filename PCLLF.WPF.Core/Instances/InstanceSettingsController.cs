@@ -32,7 +32,7 @@ public sealed class InstanceSettingsController<TInstance,TState,TCard,TItem,TBut
         if (ramTimer?.IsEnabled == true) ram.Refresh(true);
     }
     public void Unloaded() {
-        // The dispatcher outlives a page and even the classic window during a shell switch.
+        // The dispatcher outlives this page.
         ramTimer?.Stop();
     }
     public void InitializeJavaBindings() {

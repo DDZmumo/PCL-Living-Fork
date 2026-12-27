@@ -69,7 +69,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
     private double _pageDirection = 1;
     private string _sidebarSignature = string.Empty;
     private int _sidebarSelectedIndex = -1;
-    private static readonly int[] NavigationOrder = { 0, 1, 10, 2, 3, 4 };
+    private static readonly int[] NavigationOrder = { 0, 1, 10, 2, 11, 3, 4 };
     private readonly Dictionary<Button, SpringMotion> _navigationHoverMotions = new();
     private readonly SpringMotion _accountMotion;
     private readonly SpringMotion _homeMotion;
@@ -214,7 +214,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
     private void UpdateRailToolTips()
     {
         bool showTips = !_railExpanded;
-        foreach (Button button in new[] { NavLaunch, NavDownload, NavFavorites, NavLink, NavSettings, NavOther, RailToggleButton, AccountButton })
+        foreach (Button button in new[] { NavLaunch, NavDownload, NavFavorites, NavLink, NavMusic, NavSettings, NavOther, RailToggleButton, AccountButton })
             ToolTipService.SetIsEnabled(button, showTips);
     }
 
@@ -223,7 +223,6 @@ public partial class GlassLauncherView : UserControl, IDisposable
         ArgumentNullException.ThrowIfNull(host);
         if (_surfaceMaskHost != null && !ReferenceEquals(_surfaceMaskHost, host))
         {
-            if (_depthActive) _surfaceMaskHost.Opacity = 1;
             if (ReferenceEquals(_surfaceMaskHost.Clip, FrameContour)) _surfaceMaskHost.Clip = null;
             if (_materialFallbackBrush is not null)
             {
@@ -232,7 +231,6 @@ public partial class GlassLauncherView : UserControl, IDisposable
             }
         }
         _surfaceMaskHost = host;
-        if (_depthActive) host.Opacity = Math.Clamp(_depth[0] / .3, 0, 1);
         host.Clip = FrameContour;
         if (ThemeTransition.PaletteTarget(_materialFallbackBrush) is Color color) SetMaterialFallback(color);
         UpdateWallpaperClip();
@@ -241,16 +239,23 @@ public partial class GlassLauncherView : UserControl, IDisposable
     public GlassLauncherView()
     {
         InitializeComponent();
-        _railLabels = [RailBrandText, NavLaunchText, NavDownloadText, NavFavoritesText, NavLinkText,
+#if NEURO_SCENE
+        NavMusic.Visibility = Visibility.Visible;
+#endif
+        _railLabels = [RailBrandText, NavLaunchText, NavDownloadText, NavFavoritesText, NavLinkText, NavMusicText,
             NavSettingsText, NavOtherText, RailToggleText, AccountNameText];
         foreach (var label in _railLabels) label.RenderTransform = new TranslateTransform();
         // The rail and account card own separate reveal clips and input bounds.
-        FrameworkElement[] targets = [NavSelectionPresentation, NavLaunch, NavDownload, NavFavorites, NavLink,
+        FrameworkElement[] targets = [NavSelectionPresentation, NavLaunch, NavDownload, NavFavorites, NavLink, NavMusic,
             NavSettings, NavOther, RailToggleButton];
         _railButtonClips = targets.Select(element => (element, new RectangleGeometry { RadiusX = 8, RadiusY = 8 })).ToArray();
         InitializeAmbient();
         InitializeAccountCard();
 #if !OFFICIAL_RELEASE
+#if NEURO_SCENE
+        DevelopmentEditionName.Text = global::PCL.ModBase.NeuroVersionDisplay;
+        DevelopmentEditionName.FontSize = 11;
+#endif
         DevelopmentBaseline.Text = LauncherText.Get("基线版本") + " " + global::PCL.ModBase.ReleaseBaselineVersion;
         var stamp = typeof(GlassLauncherView).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
             .FirstOrDefault(attribute => attribute.Key == "PCL.DevelopmentBuildUtc")?.Value;
@@ -266,6 +271,17 @@ public partial class GlassLauncherView : UserControl, IDisposable
         AccountSideHost.RenderTransform = _accountContentUnstretch;
         MainColumn.RenderTransform = _mainColumnWidthOffset;
         AccountMethodLock.Data = Geometry.Parse(global::PCL.PageInstanceLogin.LockGlyph);
+        if (PCL.NeuroSceneOptions.Enabled)
+        {
+            // The outgoing and incoming pages can be on opposite sides of the launch card.
+            // Give each page its own inset so neither jumps across the window during a flip.
+            Grid.SetColumn(MainColumn, 0);
+            Grid.SetColumnSpan(MainColumn, 2);
+            Panel.SetZIndex(SecondarySurface, 1);
+#if NEURO_SCENE
+            InitializeNeuroChrome();
+#endif
+        }
         SidebarScroller.Style = (Style)global::PCL.GlassPageResources.GetSharedResources()["GlassPresentationScrollViewer"];
         SidebarScroller.SetResourceReference(Control.ForegroundProperty, "GlassSecondaryTextBrush");
         _surfaceMaskHost = MainSurface;
@@ -306,6 +322,9 @@ public partial class GlassLauncherView : UserControl, IDisposable
         AccountCardSurface.SizeChanged += OnRailSizeChanged;
         BodyFrame.SizeChanged += OnSurfaceGeometryChanged;
         BodyContentRoot.SizeChanged += OnSurfaceGeometryChanged;
+        WorkspaceContentLayer.SizeChanged += (_, args) => {
+            if (args.HeightChanged && _shownSidebar.Home) UpdateLaunchCardPlacement();
+        };
         AuxiliaryCards.SizeChanged += OnLaunchCardSizeChanged;
         PrimaryCard.SizeChanged += OnLaunchCardSizeChanged;
         WindowControlsSurface.SizeChanged += OnSurfaceGeometryChanged;
@@ -402,6 +421,9 @@ public partial class GlassLauncherView : UserControl, IDisposable
             LaunchButton.IsEnabled = state.IsLaunching || state.CanLaunch;
             LaunchButtonText.Text = state.IsLaunching ? LauncherText.Get("取消启动") : string.IsNullOrWhiteSpace(state.LaunchText) ? LauncherText.Get("启动游戏") : state.LaunchText;
             LaunchGlyph.Data = state.IsLaunching ? StopGlyph : (Geometry)Resources["IconPlay"];
+#if NEURO_SCENE
+            if (PCL.NeuroSceneOptions.Enabled) UpdateNeuroLaunchMark();
+#endif
             AutomationProperties.SetName(LaunchButton, LaunchButtonText.Text);
             ApplyLaunchProgress();
             ExpandButton.IsEnabled = state.LaunchOptionsAvailable;
@@ -475,6 +497,12 @@ public partial class GlassLauncherView : UserControl, IDisposable
         LaunchProgressBar.Visibility = Visibility.Collapsed;
         double progress = Math.Clamp(_state.LaunchProgress ?? 0, 0, 1);
         LaunchProgressBar.Value = progress;
+#if NEURO_SCENE
+        if (PCL.NeuroSceneOptions.Enabled && SystemParameters.HighContrast) {
+            LaunchButton.ClearValue(BackgroundProperty);
+            return;
+        }
+#endif
         if (!_state.IsLaunching || !_state.LaunchProgress.HasValue || TryFindResource("GlassAccentBrush") is not SolidColorBrush accent)
         {
             LaunchButton.ClearValue(BackgroundProperty);
@@ -501,6 +529,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
     private void ApplySidebarLayout()
     {
         bool home = _shownSidebar.Home;
+        UpdateLaunchCardPlacement();
         SecondaryTitleText.Text = home ? LauncherText.Get("主页") : NavigationTitle(_shownSidebar.Page);
         SecondaryTitleText.FontSize = home ? 24 : 20;
         // On the home page the player stands in for the title: their head, name and how they sign in.
@@ -514,6 +543,9 @@ public partial class GlassLauncherView : UserControl, IDisposable
         ApplyRail(_railMotion.Value);
         WorkspaceHint.Visibility = home || _hasSidebar ? Visibility.Hidden : Visibility.Visible;
         SideRail.IsHitTestVisible = _hasSidebar && !home;
+#if NEURO_SCENE
+        if (PCL.NeuroSceneOptions.Enabled) RefreshPostcards();
+#endif
     }
 
     // The outgoing title rises and fades out on a ghost copy while the new one rises in from below.
@@ -730,6 +762,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
         {
             ReleasePage(_currentPage);
             _currentPage.Host.Content = content;
+            if (PCL.NeuroSceneOptions.Enabled) SetPageInset(_currentPage.Host);
             _currentPage.Apply(animate ? new PagePose(0, MotionTokens.RevealScale, PageRise * _pageDirection) : PagePose.Rest);
         }
         Panel.SetZIndex(_currentPage.Host, 1);
@@ -1086,11 +1119,16 @@ public partial class GlassLauncherView : UserControl, IDisposable
         else if (SidebarGlyph(item.IconData, 16) is Path path)
         {
             path.Margin = new Thickness(0, 0, 10, 0);
+            if (item.IsSelected && PCL.NeuroSceneOptions.Enabled)
+                path.SetResourceReference(Shape.FillProperty, "GlassRailAccentBrush");
             contents.Children.Add(path);
         }
         var label = new TextBlock { Text = item.Label ?? string.Empty, FontSize = item.IsCommand ? 13.5 : 14.5, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, Style = (Style)Resources["GlassText"] };
         if (item.IsCommand) label.SetResourceReference(TextBlock.ForegroundProperty, "GlassSecondaryTextBrush");
-        else if (item.IsSelected) label.SetResourceReference(TextBlock.ForegroundProperty, "GlassAccentBrush");
+        else if (item.IsSelected) {
+            if (PCL.NeuroSceneOptions.Enabled) label.FontWeight = FontWeights.SemiBold;
+            label.SetResourceReference(TextBlock.ForegroundProperty, PCL.NeuroSceneOptions.Enabled ? "GlassRailAccentBrush" : "GlassAccentBrush");
+        }
         contents.Children.Add(label);
         button.Content = contents;
         var row = new SidebarEntry { Item = item, Label = label, Margin = new Thickness(0, 0, 0, 2), Tag = item.IsSelected ? SelectedRowTag : null };
@@ -1136,6 +1174,9 @@ public partial class GlassLauncherView : UserControl, IDisposable
     private void UpdateSidebarAvailability()
     {
         _hasSidebar = SidebarPanel.Children.Count > 0;
+#if NEURO_SCENE
+        if (PCL.NeuroSceneOptions.Enabled) RefreshPostcards();
+#endif
         WorkspaceHint.Visibility = _hasSidebar || _shownSidebar.Home ? Visibility.Hidden : Visibility.Visible;
         if (_hasSidebar && !_shownSidebar.Home) SideRail.Visibility = Visibility.Visible;
         SideRail.IsHitTestVisible = _hasSidebar && !_shownSidebar.Home;
@@ -1196,16 +1237,24 @@ public partial class GlassLauncherView : UserControl, IDisposable
         var sampled = seed.HasValue ? TonalTint(seed.Value, darkText, 255) : default;
         Color WithAlpha(byte alpha) => Color.FromArgb(alpha, sampled.R, sampled.G, sampled.B);
         Color tint = seed.HasValue ? LerpColor(neutral, WithAlpha(neutral.A), _sidebarStrength / 100d) : neutral;
+        // Use the wallpaper's paper and ink colours in automatic mode.
+        // Explicit sidebar colours still use the normal saturation and strength.
+        bool automatic = PCL.NeuroSceneOptions.Enabled && _sidebarColor == GlassSidebarPalette.FollowWallpaper && seed.HasValue;
+        if (automatic) {
+            var paper = darkText ? Color.FromArgb(247, 255, 251, 242) : Color.FromArgb(245, 34, 32, 47);
+            tint = LerpColor(paper, tint, .19);
+        }
         SetBrush("GlassChromeBrush", tint, blend);
         SetSidebarFallback(seed.HasValue && !RailTranslucent ? Color.FromRgb(tint.R, tint.G, tint.B) : null);
         // The floating chrome (window buttons, music player and playlist) takes the same tint over its card tone,
         // keeping the card's own transparency.
         Color card = _neutralCard ?? (Resources["GlassCardBrush"] is SolidColorBrush cardBrush ? cardBrush.Color : neutral);
         Color floating = seed.HasValue ? LerpColor(card, WithAlpha(card.A), _sidebarStrength / 100d) : card;
+        if (automatic) floating = LerpColor(card, floating, .18);
         SetBrush("GlassFloatingBrush", floating, blend);
         // The panels inside the body (the sidebar card here, the pages' cards through GlassPanelTintBrush) take only a
         // slight share of it, so they read as belonging to the rail without losing their neutral, readable body.
-        double share = seed is null ? 0 : _sidebarStrength / 100d * PanelTintShare;
+        double share = seed is null ? 0 : _sidebarStrength / 100d * (automatic ? .14 : PanelTintShare);
         Color tone = seed.HasValue ? sampled : card;
         if (_neutralCard is not null) SetBrush("GlassCardBrush", share > 0 ? LerpColor(card, Color.FromArgb(card.A, tone.R, tone.G, tone.B), share) : card, blend);
         if (PanelTint != (tone, share) )
@@ -1358,6 +1407,13 @@ public partial class GlassLauncherView : UserControl, IDisposable
             return Array.Empty<GlassWindowRegion>();
         if (_splashActive || _splashRequested) return new[] { new GlassWindowRegion(new Rect(RenderSize), 0) };
 
+        return GetWorkbenchRegions();
+    }
+
+    // The splash covers the whole window until it finishes. The wallpaper
+    // underneath still needs the actual rounded edges during the reveal.
+    internal IReadOnlyList<GlassWindowRegion> GetWorkbenchRegions()
+    {
         var surfaces = new List<GlassWindowRegion>(5) {
             new GlassWindowRegion(GlassBackdropSampling.ViewportBounds(NavigationSurface, this,
                 ReferenceEquals(RailPresentation.Clip, _railReveal) ? _railReveal.Rect : new Rect(NavigationSurface.RenderSize)), NavigationSurface.CornerRadius.TopLeft),
@@ -1368,8 +1424,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
         if (AccountCardSurface.ActualWidth > 0 && AccountCardSurface.ActualHeight > 0)
             surfaces.Add(new GlassWindowRegion(GlassBackdropSampling.ViewportBounds(AccountCardSurface, this,
                 ReferenceEquals(AccountRevealHost.Clip, _accountReveal) ? _accountReveal.Rect : new Rect(AccountCardSurface.RenderSize)),
-                // The shell switch fades the layer through its own depth opacity; elsewhere the region fades with the card.
-                AccountCardSurface.CornerRadius.TopLeft, _depthActive ? 1 : AccountCardSurface.Opacity));
+                AccountCardSurface.CornerRadius.TopLeft, AccountCardSurface.Opacity));
         // The bottom-right dock protrudes like the window controls: its own region after the controls.
         if (MusicDockShown) surfaces.Add(MusicRegion(MusicDockSurface));
         if (_musicDockCompanion is { IsVisible: true, ActualWidth: > 0, ActualHeight: > 0, Opacity: > .01 } playlist)
@@ -1387,6 +1442,9 @@ public partial class GlassLauncherView : UserControl, IDisposable
 
     private IReadOnlyList<GlassWindowRegion> SplashBackdropRegions()
     {
+#if NEURO_SCENE
+        if (_neuroIntro != null) return NeuroBackdropRegions();
+#endif
         var regions = new List<GlassWindowRegion>(2);
         double fade = _splashFade is null ? 0 : Math.Clamp(_splashFade.Value, 0, 1);
         if (fade > .001 && NavigationSurface.Clip is RectangleGeometry rail && !rail.Rect.IsEmpty)
@@ -1416,7 +1474,6 @@ public partial class GlassLauncherView : UserControl, IDisposable
         if (_farewellActive) return _farewellBackdrop;
         // The backdrop host also asks on every move/resize: keep the splash shapes (or nothing) while it runs.
         if (_splashActive) return SplashBackdropRegions();
-        if (_depthActive) return DepthBackdropRegions(surfaces ?? GetSurfaceRegions());
         if (_splashRequested) return Array.Empty<GlassWindowRegion>();
         surfaces ??= GetSurfaceRegions();
         if (surfaces.Count < 3) return surfaces;
@@ -1473,7 +1530,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
     private static string NavigationTitle(int page) => LauncherText.Get(page switch
     {
         0 => "主页", 1 => "资源中心", 2 => "联机", 3 => "设置", 4 => "更多",
-        5 => "选择实例", 6 => "任务管理", 7 => "实例管理", 8 => "资源详情", 9 => "帮助详情", 10 => "收藏",
+        5 => "选择实例", 6 => "任务管理", 7 => "实例管理", 8 => "资源详情", 9 => "帮助详情", 10 => "收藏", 11 => "Neuro Music",
         _ => "页面选项",
     });
     private double Radius(string resource) => ((CornerRadius)Resources[resource]).TopLeft;
@@ -1493,9 +1550,10 @@ public partial class GlassLauncherView : UserControl, IDisposable
         bool translucent = wallpaper || desktop || systemWallpaper || alphaFallback;
         // Extra painted layers belong to the solid default background. Glass needs its original alpha and foreground contrast.
         RefreshAmbient(!translucent && !performance && !highContrast, !darkText);
-        // The title backing shares the minimum contrast of the page's glass surfaces.
-        PageTitleBacking.Visibility = wallpaper && !performance && !_state.IsHome ? Visibility.Visible : Visibility.Collapsed;
-        PerformanceTitleBacking.Visibility = wallpaper && performance && !_state.IsHome && !highContrast ? Visibility.Visible : Visibility.Collapsed;
+        // The Neuro reading tint already covers the title and back button.
+        bool backTitle = wallpaper && !_state.IsHome && !PCL.NeuroSceneOptions.Enabled;
+        PageTitleBacking.Visibility = backTitle && !performance ? Visibility.Visible : Visibility.Collapsed;
+        PerformanceTitleBacking.Visibility = backTitle && performance && !highContrast ? Visibility.Visible : Visibility.Collapsed;
         bool controlsFrost = translucent && !highContrast && WindowControlsChrome.IsTransparencyActive;
         WindowControlsWallpaperFrost.Visibility = controlsFrost ? Visibility.Visible : Visibility.Collapsed;
         double density = translucent ? Math.Clamp(GlassMaterial.GetOpacityMultiplier(this), 0, 1) : 1;
@@ -1504,6 +1562,9 @@ public partial class GlassLauncherView : UserControl, IDisposable
         _blendPalette = _lastPalette is { HighContrast: false } old && old.DarkText != darkText && !highContrast &&
             !ShouldSnapMotion && IsVisible && !HoldsBackdrop && !IsClosing && ThemeTransition.CanBlendPalette;
         _lastPalette = paletteKey;
+#if NEURO_SCENE
+        if (PCL.NeuroSceneOptions.Enabled) ApplyNeuroChrome(darkText);
+#endif
         // Fade out part of the theme base near the transparent end, leaving enough
         // contrast for the shared foreground colors on bright and dark backdrops.
         double lowDensity = Math.Max(0, 1 - density * 2);
@@ -1570,9 +1631,10 @@ public partial class GlassLauncherView : UserControl, IDisposable
             Resources[global::PCL.GlassTheme.ResourceKey] = theme;
         SetBrush("GlassWindowBrush", desktop || systemWallpaper || alphaFallback ? Color.FromArgb(1, 0, 0, 0) : theme.Window);
         SetBrush("GlassSplashBrush", darkText ? Color.FromArgb(0xC8, 0xF4, 0xF5, 0xF8) : Color.FromArgb(0xB8, 0x14, 0x14, 0x16));
-        SetBrush("GlassTextBrush", theme.ShellText);
+        bool neuro = PCL.NeuroSceneOptions.Enabled;
+        SetBrush("GlassTextBrush", neuro ? darkText ? Color.FromRgb(50, 40, 60) : Color.FromRgb(255, 248, 248) : theme.ShellText);
         SetBrush("GlassDangerTextBrush", theme.DangerText);
-        SetBrush("GlassSecondaryTextBrush", theme.Secondary);
+        SetBrush("GlassSecondaryTextBrush", neuro ? darkText ? Color.FromRgb(90, 70, 91) : Color.FromRgb(235, 218, 228) : theme.Secondary);
         Color mainBase = theme.Main;
         SetBrush("GlassMainBrush", wallpaper ? Colors.Transparent : mainBase);
         // Keep an opaque dark/theme base behind the wallpaper so lowering wallpaper opacity fades to it rather than the desktop.
@@ -1580,27 +1642,40 @@ public partial class GlassLauncherView : UserControl, IDisposable
         BodyFrame.Background = wallpaper ? _wallpaperBaseBrush : Brushes.Transparent;
         // Without a wallpaper the dark card sits a step above the body (24) so the two read as separate layers.
         Color card = darkText ? Color.FromRgb(255, 255, 255) : wallpaper ? Color.FromRgb(32, 32, 32) : Color.FromRgb(38, 38, 40);
+        if (neuro) card = darkText ? Color.FromRgb(255, 251, 246) : Color.FromRgb(35, 30, 45);
         card.A = unblurred ? (byte)Math.Round(darkText ? 220 + 28 * density : 240 + 15 * density) :
             translucent ? (byte)Math.Round(224 * density) : (byte)255;
-        SecondarySurface.TintOpacity = AccountSideSurface.TintOpacity = unblurred ? (darkText ? .81 : .88) : .72;
+        SecondarySurface.TintOpacity = AccountSideSurface.TintOpacity = unblurred ? (darkText ? .81 : .88) : neuro ? .92 : .72;
         // The neutral card tone; ApplySidebarTint mixes a slight share of the rail's hue into it over a wallpaper.
         _neutralCard = card;
         SetBrush("GlassCardBrush", card);
         ApplySidebarTint(darkText, wallpaper, _blendPalette);
         SetBrush("GlassControlBrush", darkText ? Color.FromArgb(231, 232, 237, 243) : Color.FromRgb(51, 51, 51));
         SetBrush("GlassHoverBrush", darkText ? Color.FromRgb(220, 230, 236) : Color.FromRgb(65, 65, 65));
-        SetBrush("GlassNavHoverBrush", darkText ? Color.FromArgb(16, 32, 43, 58) : Color.FromArgb(24, 255, 255, 255));
-        SetBrush("GlassNavHoverOutlineBrush", darkText ? Color.FromArgb(40, 32, 43, 58) : Color.FromArgb(48, 255, 255, 255));
+        SetBrush("GlassNavHoverBrush", neuro
+            ? darkText ? Color.FromArgb(35, 202, 68, 111) : Color.FromArgb(40, 255, 169, 198)
+            : darkText ? Color.FromArgb(16, 32, 43, 58) : Color.FromArgb(24, 255, 255, 255));
+        SetBrush("GlassNavHoverOutlineBrush", neuro ? Colors.Transparent : darkText ? Color.FromArgb(40, 32, 43, 58) : Color.FromArgb(48, 255, 255, 255));
         // Selections are a same-tone overlay of the panel beneath (lighter in dark mode, darker in light mode).
-        SetBrush("GlassSelectedBrush", darkText ? Color.FromArgb(20, 0, 0, 0) : Color.FromArgb(36, 255, 255, 255));
-        SetBrush("GlassListSelectedBrush", darkText ? Color.FromArgb(16, 0, 0, 0) : Color.FromArgb(26, 255, 255, 255));
-        SetBrush("GlassOutlineBrush", darkText ? Color.FromArgb(32, 128, 148, 168) : Color.FromArgb(32, 255, 255, 255));
+        SetBrush("GlassSelectedBrush", neuro
+            ? darkText ? Color.FromArgb(195, 255, 252, 251) : Color.FromArgb(44, 247, 207, 227)
+            : darkText ? Color.FromArgb(20, 0, 0, 0) : Color.FromArgb(36, 255, 255, 255));
+        SetBrush("GlassListSelectedBrush", neuro
+            ? darkText ? Color.FromArgb(135, 255, 209, 222) : Color.FromArgb(50, 255, 169, 199)
+            : darkText ? Color.FromArgb(16, 0, 0, 0) : Color.FromArgb(26, 255, 255, 255));
+        SetBrush("GlassOutlineBrush", neuro
+            ? darkText ? Color.FromArgb(43, 139, 86, 112) : Color.FromArgb(48, 255, 214, 228)
+            : darkText ? Color.FromArgb(32, 128, 148, 168) : Color.FromArgb(32, 255, 255, 255));
         // The accent is also the foreground of the selected sidebar item. That
         // item still needs contrast over its selection fill at minimum tint.
-        Color accent = global::PCL.GlassPageResources.DefaultAccent(!darkText);
+        Color accent = neuro
+            ? darkText ? Color.FromRgb(185, 55, 94) : Color.FromRgb(255, 162, 185)
+            : global::PCL.GlassPageResources.DefaultAccent(!darkText);
         Color railAccent = backdropOpacity > 0 && lowDensity > 0
             ? LerpColor(accent, darkText ? Color.FromRgb(17, 17, 17) : Colors.White, lowDensity) : accent;
-        SetBrush("GlassRailAccentBrush", wallpaper && !darkText ? Colors.White : railAccent);
+        SetBrush("GlassRailAccentBrush", neuro
+            ? darkText ? Color.FromRgb(131, 30, 65) : Color.FromRgb(255, 228, 237)
+            : wallpaper && !darkText ? Colors.White : railAccent);
         SetBrush("GlassAccentBrush", wallpaper ? accent : railAccent);
         SetBrush("GlassAccentTextBrush", theme.OnAccent);
         SetBrush("HomeTextBrush", darkText ? Color.FromRgb(32, 43, 58) : Color.FromRgb(248, 250, 253));
@@ -1609,7 +1684,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
         SetHomeTextShadow(false);
         WorkspaceSurface.Background = Brushes.Transparent;
         ContextStrip.Background = Brushes.Transparent;
-        ContextStrip.BorderBrush = _state.IsHome ? Brushes.Transparent : (Brush)Resources["GlassOutlineBrush"];
+        if (!neuro) ContextStrip.BorderBrush = _state.IsHome ? Brushes.Transparent : (Brush)Resources["GlassOutlineBrush"];
         WindowControlsBodyFrostBase.Background = BodyFrame.Background;
         WindowControlsBodyFrostBase.BorderBrush = (Brush)Resources["GlassOutlineBrush"];
         WindowControlsBodyFrostBase.BorderThickness = new Thickness(0, 1, 1, 0);
@@ -1648,6 +1723,10 @@ public partial class GlassLauncherView : UserControl, IDisposable
 
     private ImageSource GetFallbackInstanceIcon()
     {
+#if NEURO_SCENE
+        if (PCL.NeuroSceneOptions.Enabled && !SystemParameters.HighContrast)
+            return PCL.NeuroVersionIcon.GetForAddress(PCL.ModBase.PathImage + "Blocks/Grass.png");
+#endif
         if (_fallbackInstanceIcon != null) return _fallbackInstanceIcon;
         try
         {
@@ -1697,7 +1776,8 @@ public partial class GlassLauncherView : UserControl, IDisposable
         double top = slot.Top + (slot.Height - height) / 2;
         double needed = slot.Top + AuxiliaryCards.Margin.Top + options + gap - top;
         if (needed <= 0) return;
-        double below = Math.Max(0, slot.Bottom - (top + height));
+        double footerGap = PCL.NeuroSceneOptions.Enabled ? 12 : 0;
+        double below = Math.Max(0, slot.Bottom - footerGap - (top + height));
         double shift = Math.Min(needed, below);
         double scale = Math.Clamp((height - (needed - shift)) / height, .55, 1);
         PrimaryCard.RenderTransformOrigin = new Point(.5, 1);
@@ -1766,7 +1846,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
     private void SyncRailRegions()
     {
         if (!IsLoaded || _disposed) return;
-        if (_leftExpansionAllowance <= 0 || _farewellActive || _splashActive || _depthActive) {
+        if (_leftExpansionAllowance <= 0 || _farewellActive || _splashActive) {
             SyncSurfaceRegions();
             return;
         }
@@ -1845,6 +1925,9 @@ public partial class GlassLauncherView : UserControl, IDisposable
     private void ApplyHomeTransition(double value)
     {
         _homeProgress = Math.Clamp(value, 0, 1);
+#if NEURO_SCENE
+        if (PCL.NeuroSceneOptions.Enabled) UpdateNeuroPageTint();
+#endif
         // The right-hand home content fades independently of the sidebar's section transition.
         double homeOpacity = _state.IsHome ? Math.Clamp(_homeProgress / .6, 0, 1) : Math.Clamp((_homeProgress - .5) / .5, 0, 1);
         HomePanel.Opacity = homeOpacity;
@@ -1914,17 +1997,29 @@ public partial class GlassLauncherView : UserControl, IDisposable
         bool compact = IsCompactViewport;
         PrimaryCard.Width = double.NaN;
         PrimaryCard.Height = double.NaN;
-        InstanceImage.Width = InstanceImage.Height = 64;
-        InstanceNameText.FontSize = 18;
+        bool neuro = PCL.NeuroSceneOptions.Enabled;
+        bool tight = _state.RecentWorldAvailable || ActualHeight < 660;
+        // With a recent world and a dock the minimum-height window needs the
+        // centre stack to leave the full footer clear. Keep the hit targets intact.
+        bool shortStack = neuro && _state.RecentWorldAvailable && ActualHeight < 660;
+        if (neuro && InstanceImage.Parent is Grid stage) {
+            stage.Height = shortStack ? 74 : tight ? 82 : 104;
+            InstanceNameText.Margin = new Thickness(0, shortStack ? 6 : 12, 0, 0);
+            RecentWorldCard.Margin = new Thickness(0, shortStack ? 10 : 18, 0, 0);
+        }
+        InstanceImage.Width = InstanceImage.Height = neuro && !tight ? 74 : 64;
+        InstanceNameText.FontSize = neuro && !compact ? 19 : 18;
         InstanceCenter.Margin = new Thickness(0);
-        LaunchButton.Width = compact ? 180 : 190;
+        LaunchButton.Width = neuro ? compact ? 212 : 228 : compact ? 180 : 190;
         LaunchButton.Height = 48;
-        LaunchButton.Margin = new Thickness(0, 22, 0, 0);
+        LaunchButton.Margin = new Thickness(0, shortStack ? 10 : neuro && tight ? 16 : 22, 0, 0);
         AuxiliaryCards.Width = compact ? 244 : 272;
-        bool shortWindow = ActualHeight < 540;
+        bool shortWindow = ActualHeight < 540 || neuro && tight;
+        bool compactOptions = shortWindow || neuro;
+        if (neuro) LaunchOptionsHeading.Margin = new Thickness(0, 0, 0, 6);
         LaunchOptionsHeading.Visibility = shortWindow ? Visibility.Collapsed : Visibility.Visible;
-        DependencyCard.Padding = new Thickness(14, shortWindow ? 7 : 10, 14, shortWindow ? 7 : 10);
-        DependencyCheckBox.MinHeight = AutoFillCheckBox.MinHeight = LaunchLogCheckBox.MinHeight = shortWindow ? 28 : 36;
+        DependencyCard.Padding = new Thickness(14, compactOptions ? 7 : 10, 14, compactOptions ? 7 : 10);
+        DependencyCheckBox.MinHeight = AutoFillCheckBox.MinHeight = LaunchLogCheckBox.MinHeight = shortWindow ? 28 : neuro ? 30 : 36;
         ApplyExpansion(_expansionMotion.Value);
     }
 
@@ -1956,8 +2051,8 @@ public partial class GlassLauncherView : UserControl, IDisposable
     private void SetSelectedNavigation(bool immediate)
     {
         int index = Math.Max(0, Array.IndexOf(NavigationOrder, _state.SelectedNavigationId));
-        Button[] buttons = [NavLaunch, NavDownload, NavFavorites, NavLink, NavSettings, NavOther];
-        TextBlock[] labels = [NavLaunchText, NavDownloadText, NavFavoritesText, NavLinkText, NavSettingsText, NavOtherText];
+        Button[] buttons = [NavLaunch, NavDownload, NavFavorites, NavLink, NavMusic, NavSettings, NavOther];
+        TextBlock[] labels = [NavLaunchText, NavDownloadText, NavFavoritesText, NavLinkText, NavMusicText, NavSettingsText, NavOtherText];
         Button selected = buttons[index];
         // The account page lives on its own card, outside the rail: while it is open the highlight simply fades out where
         // it is. The next page's highlight then fades in on its item instead of sliding back up from the account.
@@ -1985,7 +2080,8 @@ public partial class GlassLauncherView : UserControl, IDisposable
             buttons[i].FontWeight = weight;
             labels[i].FontWeight = weight;
             AutomationProperties.SetItemStatus(buttons[i], i == index ? LauncherText.Get("当前页面") : string.Empty);
-            buttons[i].SetResourceReference(Control.ForegroundProperty, i == index ? "GlassRailAccentBrush" : "GlassTextBrush");
+            buttons[i].SetResourceReference(Control.ForegroundProperty, i != index ? "GlassTextBrush"
+                : PCL.NeuroSceneOptions.Enabled ? "NeuroActiveInk" : "GlassRailAccentBrush");
             UpdateNavigationHover(buttons[i], immediate);
         }
         _styledNavigation = index;
@@ -1995,6 +2091,8 @@ public partial class GlassLauncherView : UserControl, IDisposable
     {
         if (sender is not Button button || _navigationHoverMotions.ContainsKey(button)) return;
         button.ApplyTemplate();
+        if (PCL.NeuroSceneOptions.Enabled && button.Template.FindName("NavHoverLayer", button) is Border hover)
+            hover.CornerRadius = NavSelection.CornerRadius;
         _navigationHoverMotions.Add(button, new SpringMotion(button, 0,
             value => ApplyNavigationHover(button, value), MotionTokens.Reveal));
         button.IsEnabledChanged += NavigationButton_IsEnabledChanged;
@@ -2089,7 +2187,12 @@ public partial class GlassLauncherView : UserControl, IDisposable
     /// <summary>True while the startup splash is showing.</summary>
     public bool IsSplashing => _splashActive;
     /// <summary>The splash has finished its entrance and is showing its loader.</summary>
-    public bool IsSplashLoading => _splashActive && !_splashExiting && !IsSplashHeld && _splashLoader is { Value: > .85 };
+    public bool IsSplashLoading => _splashActive && !_splashExiting && !IsSplashHeld &&
+#if NEURO_SCENE
+        (_neuroIntro != null ? _neuroIntro.Phase == "Loading" : _splashLoader is { Value: > .85 });
+#else
+        _splashLoader is { Value: > .85 };
+#endif
     /// <summary>True from the splash request until it has finished (the native backdrop is held back meanwhile).</summary>
     public bool HoldsBackdrop => _splashRequested && !_splashActive;
     /// <summary>Raised when the splash has gone and the interface is fully shown.</summary>
@@ -2319,6 +2422,9 @@ public partial class GlassLauncherView : UserControl, IDisposable
         _splashMotionInterrupted = false;
         _splashDeadline.Arm(Dispatcher, SplashMaxSeconds + 8, EnsureSplashCompletes, StopSplashMotion);
         SetSplashUnderlay(0);
+#if NEURO_SCENE
+        if (PCL.NeuroSceneOptions.Enabled) { StartNeuroIntro(); return; }
+#endif
         if (AppLogoImage.Source is null)
         {
             try { AppLogoImage.Source = (ImageSource)Application.LoadComponent(new Uri("/LivingPCL;component/Images/Branding/PCLLF.Logo.xaml", UriKind.Relative)); }
@@ -2431,6 +2537,9 @@ public partial class GlassLauncherView : UserControl, IDisposable
 
     private void SplashFrame(double now)
     {
+#if NEURO_SCENE
+        if (_neuroIntro is { } intro) { DrawNeuroIntro(intro); return; }
+#endif
         // Keep the rail and logo on one frame clock even when window motion is skipped.
         // The safety deadline below still uses real elapsed time.
         double frameStep = WindowMotion.Step(now, ref _splashLastFrame);
@@ -2454,7 +2563,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
                 NavigationSurface.CacheMode = null; // the rail is at rest now; the water animates inside it
                 // The water fills the whole rail (behind the logo); the figure stands on its side in the rail's middle.
                 _splashTide = new global::PCL.GlassTideProgress(NavigationSurface.CornerRadius.TopLeft) { IsHitTestVisible = false, PosterFigure = true };
-                Grid.SetRow(_splashTide, 0); Grid.SetRowSpan(_splashTide, 3);
+                Grid.SetRow(_splashTide, 0); Grid.SetRowSpan(_splashTide, NavigationRailContent.RowDefinitions.Count);
                 NavigationRailContent.Children.Insert(0, _splashTide);
                 _splashTideStart = t;
                 _splashTide.Update(true, 0, string.Empty); // the water starts empty
@@ -2597,6 +2706,10 @@ public partial class GlassLauncherView : UserControl, IDisposable
         CompositionTarget.Rendering -= OnSplashFrame;
         if (!_splashRequested && !_splashActive && SplashLayer.Visibility != Visibility.Visible) return;
         _splashRequested = _splashActive = _splashExiting = false;
+#if NEURO_SCENE
+        bool droneOpening = _neuroIntro != null;
+        ClearNeuroIntro();
+#endif
         SetPackPreparation(false, null);
         UiEffects.EndMotion(SplashLogo, 0);
         _splashRailTone = null;
@@ -2630,7 +2743,10 @@ public partial class GlassLauncherView : UserControl, IDisposable
                 }
             }
             EndSplashDecor();
-            RevealRailItems();
+#if NEURO_SCENE
+            if (!droneOpening)
+#endif
+                RevealRailItems();
             BodyFrame.Clip = null;
             _lastBodyClipKey = null; // let the window-controls cutout rebuild the body clip
             SyncSurfaceRegions();
@@ -2711,7 +2827,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
         {
             if (value == _splashStageTarget) return;
             _splashStageTarget = value ?? string.Empty;
-            if (!_splashActive || !MotionPreferences.AllowsAnimation) { SplashStage.Text = _splashStageTarget; return; }
+            if (!_splashActive || PCL.NeuroSceneOptions.Enabled || !MotionPreferences.AllowsAnimation) { SplashStage.Text = _splashStageTarget; return; }
             var fadeOut = new System.Windows.Media.Animation.DoubleAnimation(0, TimeSpan.FromMilliseconds(120));
             fadeOut.Completed += (_, _) =>
             {
@@ -2728,7 +2844,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
 
     // The rail's own items, top to bottom: page icons, the selection box and the collapse toggle.
     // The account card is its own surface with its own entrance (it settles in as the splash rail arrives) and exit.
-    private FrameworkElement[] RailItems => new FrameworkElement[] { NavLaunch, NavDownload, NavFavorites, NavLink, NavSettings, NavOther, NavSelectionPresentation, RailPackMode, RailToggleButton };
+    private FrameworkElement[] RailItems => new FrameworkElement[] { NavLaunch, NavDownload, NavFavorites, NavLink, NavMusic, NavSettings, NavOther, NavSelectionPresentation, RailPackMode, RailToggleButton };
 
     // One after another from the top, each settles from slightly in front of the rail (larger, transparent) to its
     // place on an iOS-like spring; elements that already carry their own transform only fade.
@@ -2842,6 +2958,14 @@ public partial class GlassLauncherView : UserControl, IDisposable
         _columnTarget = width;
         // Lay the columns out once. Render transforms keep the sidebar edge and right page aligned as it moves.
         SecondaryColumn.Width = new GridLength(width);
+        if (PCL.NeuroSceneOptions.Enabled)
+        {
+            UpdateNeuroHeaderInset();
+            MainContentGrid.MaxWidth = 920 + width;
+            SetPageInset(PageContent);
+            SetPageInset(AlternatePageContent);
+            UpdateLaunchCardPlacement();
+        }
         if (!animate)
         {
             if (_columnMotion is not null) _columnMotion.Snap(width);
@@ -2856,7 +2980,8 @@ public partial class GlassLauncherView : UserControl, IDisposable
     private void ApplySecondaryColumnWidth(double width)
     {
         double offset = width - _columnTarget;
-        double surfaceWidth = _columnTarget - SecondarySurface.Margin.Left - SecondarySurface.Margin.Right;
+        // Both cards share the same content width, even when the launch card clears the floating actions.
+        double surfaceWidth = _columnTarget - AccountSideSurface.Margin.Left - AccountSideSurface.Margin.Right;
         double scale = 1 + offset / Math.Max(1, surfaceWidth);
         _secondaryWidthScale.ScaleX = scale;
         _mainColumnWidthOffset.X = AccountSceneTranslation.X = offset;
@@ -2881,11 +3006,47 @@ public partial class GlassLauncherView : UserControl, IDisposable
         element.Margin = new Thickness(margin.Left, margin.Top, right, margin.Bottom);
     }
 
+    private void SetPageInset(ContentControl host)
+    {
+        double width = SecondaryColumn.Width.Value;
+        host.Margin = host.Content is PCL.GlassHomePage && !PCL.NeuroSceneOptions.CardOnLeft
+            ? new Thickness(0, 0, width, 0)
+            : new Thickness(width, 0, 0, 0);
+    }
+
+    private double FloatingActionGutter =>
+        FloatingActionRightInset + PCL.GlassFloatingAction.Diameter + 8 - WorkspaceGrid.Margin.Right - BodyFrame.BorderThickness.Right;
+
+    private void UpdateLaunchCardPlacement()
+    {
+        if (!PCL.NeuroSceneOptions.Enabled) return;
+        // Swap at the sidebar's invisible midpoint. Account and non-home panels stay on the left.
+        bool home = _shownSidebar.Home;
+        bool right = home && !PCL.NeuroSceneOptions.CardOnLeft;
+        Grid.SetColumn(SecondarySurface, right ? 1 : 0);
+        SecondarySurface.HorizontalAlignment = right ? HorizontalAlignment.Right : HorizontalAlignment.Stretch;
+        SecondarySurface.RenderTransformOrigin = right ? new Point(1, 0) : new Point();
+        var inset = AccountSideSurface.Margin;
+        SecondarySurface.Width = home ? SecondaryColumn.Width.Value - inset.Left - inset.Right : double.NaN;
+        // Give the launch page a compact window of its own. Navigation and
+        // account pages keep the full height for their scrollable lists.
+        const double cardHeight = 488, clearance = 56;
+        SecondarySurface.MaxHeight = home ? cardHeight : double.PositiveInfinity;
+        // A centred card on a tall window already clears the player. Only use
+        // the space needed to prevent a collision on shorter windows. Neither
+        // the dock's reveal scale nor a temporary collapse changes this slot.
+        double bottom = right ? Math.Max(clearance, _homeDockHeight * MusicDockMaxScale + 8) : clearance;
+        double top = Math.Clamp(WorkspaceContentLayer.ActualHeight - cardHeight - bottom, clearance, bottom);
+        SecondarySurface.Margin = !home ? inset : right
+            ? new Thickness(0, top, FloatingActionGutter, bottom)
+            : new Thickness(inset.Left, clearance, inset.Right, clearance);
+    }
+
     private void UpdateWorkspaceSize()
     {
         double inset = WorkspaceInset;
         // Keep the content width stable when the floating actions appear.
-        double right = FloatingActionRightInset + PCL.GlassFloatingAction.Diameter + 8 - WorkspaceGrid.Margin.Right - BodyFrame.BorderThickness.Right;
+        double right = FloatingActionGutter;
         var margin = new Thickness(inset, 0, right, 24);
         if (MainContentGrid.Margin != margin) MainContentGrid.Margin = margin;
         SetRightMargin(AccountSceneHost, right);
@@ -2963,7 +3124,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
             return;
         }
         DownloadThreads.Visibility = Visibility.Visible;
-        ThreadFigure.Data = WindowFigure.Create(ThreadFigure, active.ToString(), "/" + limit, "", classic: true);
+        ThreadFigure.Data = WindowFigure.Create(ThreadFigure, active.ToString(), "/" + limit, "", large: true);
         AutomationProperties.SetName(DownloadThreads, $"{ThreadCaption.Text} {active} / {limit}");
         if (!ShouldSnapMotion && IsLoaded) {
             _downloadPop ??= new SpringMotion(this, 1, v => DownloadThreadsPop.ScaleX = DownloadThreadsPop.ScaleY = v,
@@ -3005,8 +3166,19 @@ public partial class GlassLauncherView : UserControl, IDisposable
         }
     }
 
+    private void UpdateNeuroHeaderInset()
+    {
+        // The home card starts below the caption. Reserve the same space for
+        // the outgoing title inside the header, leaving its transparent left
+        // end draggable. Inner pages still exclude the full sidebar column.
+        var inset = new Thickness(SecondaryColumn.Width.Value, 0, 0, 0);
+        Header.Margin = _state.IsHome ? default : inset;
+        Header.Padding = _state.IsHome ? inset : default;
+    }
+
     private void UpdateHeaderLayout()
     {
+        if (PCL.NeuroSceneOptions.Enabled) UpdateNeuroHeaderInset();
         bool hasPageHeading = !_state.IsHome;
         double inset = WorkspaceInset;
         var height = new GridLength(hasPageHeading ? 88 : 60);
@@ -3196,7 +3368,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
         // Keep the exact rectangles for native regions, but don't send changing
         // rail geometry to the compositor while the right pane stays put.
         bool local = _railSliding && IsLoaded && !_splashRequested && !_splashActive &&
-            !_farewellActive && !_depthActive && fallback == null && matrix.IsIdentity &&
+            !_farewellActive && fallback == null && matrix.IsIdentity &&
             regions.Count > AccountRegionIndex && ReferenceEquals(RailPresentation.Clip, _railReveal) &&
             ReferenceEquals(AccountRevealHost.Clip, _accountReveal);
         Rect viewport = Project(new Rect(RenderSize));
@@ -3331,7 +3503,16 @@ public partial class GlassLauncherView : UserControl, IDisposable
     {
         if (_musicDockVisible == visible) return;
         _musicDockVisible = visible;
-        if (visible) MusicDockSurface.Visibility = Visibility.Visible;
+        if (visible) {
+            MusicDockSurface.Visibility = Visibility.Visible;
+            if (PCL.NeuroSceneOptions.Enabled && _homeDockHeight <= 0) {
+                // ActualHeight can be zero on the first reveal. Read the natural
+                // height once before the launch card gets its first layout pass.
+                MusicDockSurface.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                _homeDockHeight = MusicDockSurface.DesiredSize.Height;
+                UpdateLaunchCardPlacement();
+            }
+        }
         _musicDockMotion ??= new SpringMotion(this, 0, ApplyMusicDock, new SpringParameters(.42, .78));
         _musicDockMotion.Retarget(visible ? 1 : 0, ShouldSnapMotion);
         _lastBodyClipKey = null;
@@ -3339,6 +3520,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
     }
 
     private bool _musicDockVisible;
+    private double _homeDockHeight;
     private const double MusicDockMaxScale = 1.06;
     private double _musicDockContentOpacity = 1, _musicDockVeilOpacity = 1;
     private SpringMotion _musicDockMotion;
@@ -3435,6 +3617,10 @@ public partial class GlassLauncherView : UserControl, IDisposable
 
     private void OnMusicDockSizeChanged(object sender, SizeChangedEventArgs args)
     {
+        if (args.HeightChanged && args.NewSize.Height > 0 && Math.Abs(args.NewSize.Height - _homeDockHeight) > 1) {
+            _homeDockHeight = args.NewSize.Height;
+            UpdateLaunchCardPlacement();
+        }
         UpdateMusicPlaylistPlacement();
         _lastBodyClipKey = null;
         SyncSurfaceRegions();
@@ -3606,6 +3792,12 @@ public partial class GlassLauncherView : UserControl, IDisposable
         Fade(RecentWorldScrim, active ? .82 : 1, .25);
         To(RecentWorldPlayScale, ScaleTransform.ScaleXProperty, active ? 1.05 : 1, .2);
         To(RecentWorldPlayScale, ScaleTransform.ScaleYProperty, active ? 1.05 : 1, .2);
+#if NEURO_SCENE
+        if (PCL.NeuroSceneOptions.Enabled) {
+            SetNeuroEnterHover(active);
+            return;
+        }
+#endif
         RecentWorldPlay.Background = new SolidColorBrush(active ? Colors.White : Color.FromArgb(0xF2, 255, 255, 255));
     }
 
@@ -3617,7 +3809,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        // A closed view (e.g. the workbench left by a shell switch) takes no more input: keyboard, screen readers and
+        // A closed view takes no more input: keyboard, screen readers and
         // UI Automation could otherwise still reach its buttons and drive disposed motions.
         IsEnabled = false;
         IsHitTestVisible = false;
@@ -3628,10 +3820,12 @@ public partial class GlassLauncherView : UserControl, IDisposable
         LayoutUpdated -= OnRailLayoutUpdated;
         _splashDeadline.Stop();
         CompositionTarget.Rendering -= OnSplashFrame;
+#if NEURO_SCENE
+        ClearNeuroIntro();
+#endif
         CancelAccountCardShuffle();
         ApplySplashAccount(1);
         StopFarewellFrames();
-        StopDepthFrames();
         _titleFallback?.Stop();
         _sidebarSwap?.Abort();
         _pendingSidebarRows = _pendingSidebarCustom = _pendingSidebarProgress = null;

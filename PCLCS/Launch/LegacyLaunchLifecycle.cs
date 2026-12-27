@@ -109,7 +109,7 @@ public sealed partial class LegacyLaunchEngine<TInstance, TState, TCard, TOption
 
     private List<LegacyLaunchStep> BuildClientLaunchSteps(LegacyLaunchStep repair, LegacyLaunchIntStep? memory) {
         // CreateLaunchCombo normally leaves a wrapped loader untouched (e.g. login).
-        // For repair, both shells must instead copy this step's blocking flag to the loader.
+        // For repair, the launcher must instead copy this step's blocking flag to the loader.
         if (repair is LegacyLaunchExistingStep existing) existing.PreserveMetadata = false;
         repair.Block = true;
         repair.ProgressWeight = 15;

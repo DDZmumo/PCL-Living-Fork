@@ -27,7 +27,7 @@ internal sealed class GlassInstanceHeader : Grid
         ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         ColumnDefinitions.Add(new ColumnDefinition());
         var logo = new Image {
-            Source = GlassShellRuntime.LoadInstanceIcon(instance.Logo, instance.PathVersion), Stretch = Stretch.Uniform,
+            Source = GlassShellRuntime.LoadInstanceDisplayIcon(instance), Stretch = Stretch.Uniform,
             Width = 56, Height = 56, Margin = new Thickness(0, 0, 18, 0), VerticalAlignment = VerticalAlignment.Center,
             Clip = new RectangleGeometry(new Rect(0, 0, 56, 56), 12, 12)
         };
@@ -39,6 +39,9 @@ internal sealed class GlassInstanceHeader : Grid
         SetColumn(labels, 1);
         Children.Add(logo);
         Children.Add(labels);
+#if NEURO_SCENE
+        if (NeuroSceneOptions.Enabled) NeuroPostcards.DecorateHeader(this);
+#endif
         Tag = instance;
         Info = instance.Info;
     }

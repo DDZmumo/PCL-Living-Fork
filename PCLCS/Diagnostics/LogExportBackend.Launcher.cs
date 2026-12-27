@@ -7,7 +7,6 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
-using MeloongCore;
 
 namespace PCLCS;
 
@@ -91,22 +90,12 @@ public sealed partial class LogExportBackend
         Assembly? launcher = Assembly.GetEntryAssembly();
         string? version = launcher?.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
             ?? launcher?.GetName().Version?.ToString();
-        // Both hosts publish this constant. Reading metadata avoids initializing the desktop type.
+        // Reading metadata avoids initializing the desktop type.
         string? channel = launcher?.GetType("PCL.ModBase")?.GetField("BuildTypeDisplay")?.GetRawConstantValue() as string;
         var environment = new StringBuilder()
             .AppendLine($"启动器版本：{version ?? "未知"}")
-            .AppendLine($"版本通道：{channel ?? "未知"}");
-        if (OperatingSystem.IsWindows())
-        {
-            string? shell = RegistryUtils.TryRead($@"HKEY_CURRENT_USER\Software\{LfRegistryStorage.Folder}", "UiShellStyle", 1)
-                ?.ToString() switch
-            {
-                "0" => "经典界面",
-                "1" => "现代工作台",
-                _ => null
-            };
-            if (shell is not null) environment.AppendLine($"界面：{shell}");
-        }
+            .AppendLine($"版本通道：{channel ?? "未知"}")
+            .AppendLine("界面：现代工作台");
 
         environment
             .AppendLine($"操作系统：{RuntimeInformation.OSDescription} ({RuntimeInformation.OSArchitecture})")

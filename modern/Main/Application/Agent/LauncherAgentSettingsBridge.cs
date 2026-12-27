@@ -19,11 +19,7 @@ namespace PCL;
 /// </summary>
 internal sealed class LauncherAgentSettingsBridge : ILauncherSettingsBridge
 {
-#if PCLLF_CLASSIC
-    public LauncherShellKind ActiveShell => LauncherShellKind.Classic;
-#else
     public LauncherShellKind ActiveShell => LauncherShellKind.GlassWorkbench;
-#endif
 
     public Task<string?> ResolveInstancePathAsync(string? instanceId, CancellationToken cancellationToken)
     {

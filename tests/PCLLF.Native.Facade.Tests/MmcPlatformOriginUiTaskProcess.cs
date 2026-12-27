@@ -37,7 +37,7 @@ internal static class MmcPlatformOriginUiTaskProcess {
         Directory.CreateDirectory(root); Program.ValidateRoot(root);
         Process? child = null; Task<string>? stdout = null, stderr = null; Exception? primary = null;
         try {
-            string output = Path.Combine(root, "output"); Native.Call(typeof(Program), "CopyOutput", null, AppContext.BaseDirectory, output);
+            string output = Path.Combine(root, "output"); Program.CopyOutput(AppContext.BaseDirectory, output);
             var start = new ProcessStartInfo(Path.Combine(output, Path.GetFileNameWithoutExtension(Assembly.GetExecutingAssembly().Location) + ".exe")) {
                 UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = root, RedirectStandardOutput = true, RedirectStandardError = true
             };

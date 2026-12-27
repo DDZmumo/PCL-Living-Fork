@@ -1,4 +1,3 @@
-extern alias classic;
 using System.Collections;
 using System.IO.Compression;
 using System.Net.Http;
@@ -134,21 +133,6 @@ internal static partial class ModFavoriteChecks {
         Console.WriteLine("PASS resource labels: whole badges, overflow tooltip and width recovery.");
         Native.Check(HasStatistics(new GlassResourceProjectRow(project, new GlassPageResources(page), true, true, () => { })),
             "Online search rows lost their download statistics.");
-        var resources = Application.Current.Resources;
-        try {
-            Application.Current.Resources = new classic::PCL.ClassicApplicationResources();
-            var item = new classic::PCL.ResourceProject(project.ToJson());
-            var online = item.ToResourceItem(true, true).Init();
-            Native.Check(online.LabDownload.Parent is Grid && online.LabTime.Parent is Grid,
-                "Classic online search rows lost their download statistics.");
-            foreach (bool showVersion in new[] { true, false }) {
-                var saved = item.ToResourceItem(showVersion, showVersion, ShowStatistics: false).Init();
-                Native.Check(saved.LabDownload.Parent is null && saved.LabTime.Parent is null &&
-                    saved.PathDownload.Parent is null && saved.PathTime.Parent is null &&
-                    saved.LabSource.Text == item.Platform.ToString() && saved.LabSource.Parent is Grid &&
-                    (saved.LabVersion.Parent is not null) == showVersion, "Classic favorite metadata layout is incorrect.");
-            }
-        } finally { Application.Current.Resources = resources; }
     }
 
     internal static void BrowseManyFavorites(FixtureEnvironment environment) {

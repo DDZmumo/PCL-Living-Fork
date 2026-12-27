@@ -26,12 +26,12 @@ public sealed class PageMemoryScope
         if (!preview && Volatile.Read(ref pending) != 0) ScheduleTrim();
     }
 
-    public void Leave(bool shellChange = false)
+    public void Leave()
     {
         if (start is not long baseline) return;
         start = null;
         // Small lists and ordinary page switches should not induce a full collection.
-        if (!shellChange && !postponed && GC.GetTotalAllocatedBytes() - baseline < 64 * MiB) return;
+        if (!postponed && GC.GetTotalAllocatedBytes() - baseline < 64 * MiB) return;
         ScheduleTrim();
     }
 

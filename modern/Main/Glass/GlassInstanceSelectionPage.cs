@@ -48,6 +48,7 @@ internal sealed class GlassInstanceSelectionPage : ContentControl, IDisposable
     private DispatcherOperation? _render;
     private bool _active, _disposed, _loadData;
     internal bool ShowHidden { get; set; }
+    internal bool IsReading => _active && _loadData && (_render != null || _loader.IsActive);
     internal ScrollViewer Scroll { get; }
 
     internal GlassInstanceSelectionPage(FormMain window)
@@ -82,6 +83,10 @@ internal sealed class GlassInstanceSelectionPage : ContentControl, IDisposable
         switcher.CornerRadius = new CornerRadius(8);
         Grid.SetColumn(switcher, 1);
         _toolbar.Children.Add(switcher);
+#if NEURO_SCENE
+        if (NeuroSceneOptions.Enabled)
+            NeuroCardPins.Attach(_toolbar, NeuroCardPins.Kind.Sky, -6, -9, right: true);
+#endif
         root.Children.Add(_toolbar);
         _noMatch = _resources.Note(LauncherText.Get("没有匹配的实例"), 14);
         _noMatch.HorizontalAlignment = HorizontalAlignment.Center;
@@ -109,6 +114,8 @@ internal sealed class GlassInstanceSelectionPage : ContentControl, IDisposable
         _empty.Children.Add(_emptyText);
         _empty.Children.Add(_download);
         var emptyPlate = GlassPageResources.Plate(_empty, new Thickness(0, 8, 0, 0));
+        // A cached Finished snapshot can arrive without a preceding Loading event.
+        emptyPlate.Visibility = _toolbar.Visibility = Scroll.Visibility = Visibility.Collapsed;
         NameScope.SetNameScope(this, new NameScope());
         RegisterName("PanEmpty", emptyPlate);
         results.Children.Add(emptyPlate);
@@ -242,17 +249,17 @@ internal sealed class GlassInstanceSelectionPage : ContentControl, IDisposable
     private void Regenerate()
     {
         if (!_active || _disposed) return;
-        bool busy = _loadData && _instanceLoader.State == ModBase.LoadState.Loading;
-        bool error = _loadData && _instanceLoader.State == ModBase.LoadState.Failed;
-        _loader.IsActive = busy;
-        _loader.Visibility = Display(busy);
-        _failed.Visibility = _retry.Visibility = Display(error);
-        _statusText.Text = error ? _instanceLoader.Error?.Message ?? LauncherText.Get("加载实例列表失败") : LauncherText.Get("正在读取本地游戏实例");
-        _status.Visibility = Display(busy || error);
-        if (busy || error || !_loadData)
+        var state = _instanceLoader.State;
+        if (!_loadData || state != ModBase.LoadState.Finished)
         {
             _render?.Abort();
             _render = null;
+            bool error = _loadData && state is ModBase.LoadState.Canceled or ModBase.LoadState.Failed;
+            ShowStatus(_loadData && !error, error, state switch {
+                ModBase.LoadState.Failed => _instanceLoader.Error?.Message ?? LauncherText.Get("加载实例列表失败"),
+                ModBase.LoadState.Canceled => LauncherText.Get("已取消加载实例列表"),
+                _ => LauncherText.Get("正在读取本地游戏实例")
+            });
             _groups.Children.Clear();
             _packIcons.Clear();
             _noMatch.Visibility = _toolbar.Visibility = Visibility.Collapsed;
@@ -260,11 +267,27 @@ internal sealed class GlassInstanceSelectionPage : ContentControl, IDisposable
             return;
         }
         if (_render?.Status == DispatcherOperationStatus.Pending) return;
+        // A Background callback can starve under sustained input. Keep the
+        // current content or loading plate until the UI commits its replacement.
+        if (_groups.Children.Count == 0 && ((FrameworkElement)_empty.Parent).Visibility != Visibility.Visible)
+            ShowStatus(true, false, LauncherText.Get("正在读取本地游戏实例"));
         _render = Dispatcher.InvokeAsync(() => {
             _render = null;
-            if (!_active || _disposed || _instanceLoader.State != ModBase.LoadState.Finished) return;
+            if (!_active || _disposed || !_loadData) return;
+            if (_instanceLoader.State != ModBase.LoadState.Finished) { Regenerate(); return; }
             RenderInstances();
-        }, DispatcherPriority.Background);
+            bool missing = _groups.Children.Count == 0 && ((FrameworkElement)_empty.Parent).Visibility != Visibility.Visible;
+            ShowStatus(false, missing, missing ? LauncherText.Get("加载实例列表失败") : "");
+        }, DispatcherPriority.Normal);
+    }
+
+    private void ShowStatus(bool busy, bool error, string message)
+    {
+        _statusText.Text = message;
+        _loader.IsActive = busy;
+        _loader.Visibility = Display(busy);
+        _failed.Visibility = _retry.Visibility = Display(error);
+        _status.Visibility = Display(busy || error);
     }
 
     private SelectionHost CreateHost() => new() {
@@ -313,8 +336,9 @@ internal sealed class GlassInstanceSelectionPage : ContentControl, IDisposable
     {
         string? address = instance.Logo;
         bool packed = address?.StartsWith("pack://", StringComparison.OrdinalIgnoreCase) == true;
-        if (packed && _packIcons.TryGetValue(address!, out var cached)) return cached;
         try {
+            if (GlassShellRuntime.AutomaticInstanceIcon(instance, address) is { } themed) return themed;
+            if (packed && _packIcons.TryGetValue(address!, out var cached)) return cached;
             var image = GlassShellRuntime.LoadInstanceIcon(address, instance.PathVersion);
             if (packed && image is { IsFrozen: true }) _packIcons[address!] = image;
             return image;

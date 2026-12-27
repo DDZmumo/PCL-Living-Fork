@@ -114,6 +114,9 @@ internal sealed class GlassSkinLibrary : IDisposable
         var floor = new Ellipse { Width = 150, Height = 26, Margin = new Thickness(0, -26, 0, 0), IsHitTestVisible = false,
             Fill = new RadialGradientBrush(Color.FromArgb(70, 0, 0, 0), Colors.Transparent) };
         stage.Children.Add(_viewer); stage.Children.Add(floor);
+#if NEURO_SCENE
+        if (NeuroSceneOptions.Enabled) NeuroAccountArt.AttachViewer(_viewer);
+#endif
         _name.HorizontalAlignment = HorizontalAlignment.Center; _name.Margin = new Thickness(0, 8, 0, 0); _name.TextTrimming = TextTrimming.CharacterEllipsis;
         _meta.HorizontalAlignment = HorizontalAlignment.Center; _meta.Margin = new Thickness(0, 3, 0, 0);
         stage.Children.Add(_name); stage.Children.Add(_meta); stage.Children.Add(_models);
@@ -163,6 +166,9 @@ internal sealed class GlassSkinLibrary : IDisposable
         var body = new Grid();
         _emptyCard = Card(new Thickness(32, 26, 32, 26));
         _emptyCard.Child = _empty;
+#if NEURO_SCENE
+        if (NeuroSceneOptions.Enabled) NeuroCardPins.OnCard((GlassSurface)_emptyCard, NeuroCardPins.Kind.Sky, both: true);
+#endif
         _emptyCard.HorizontalAlignment = HorizontalAlignment.Center; _emptyCard.VerticalAlignment = VerticalAlignment.Center;
         _emptyCard.MinWidth = 320; _emptyCard.Visibility = Visibility.Collapsed;
         body.Children.Add(scroller); body.Children.Add(_emptyCard);

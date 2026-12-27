@@ -36,7 +36,6 @@ internal sealed class LauncherWorldBridge : IWorldPreviewBridge
             if (!LauncherAgentConfigStore.Current.Enabled) return false;
             var request = new WorldSeedRequest(SeedWorldSource.ParseSeed(query.Seed), query.Version, null, null, null,
                 query.X, query.Z, query.Dimension);
-            if (LauncherShellSession.UsesClassic) return LauncherEntryPoint.ExploreClassicWorld(request);
             if (ModMain.FrmMain is not { GlassShellActive: true } main) return false;
             main.PageChange(new FormMain.PageStackData { Page = FormMain.PageType.Other, Additional = request },
                 FormMain.PageSubType.OtherWorldExplorer);

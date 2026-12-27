@@ -117,7 +117,7 @@ internal static class LauncherMarkup
     }
 
     // XamlReader parses the fragment before it is attached to a Glass resource scope. A static
-    // reference to an application brush would otherwise capture the classic palette at parse time.
+    // reference to an application brush would otherwise capture the application palette at parse time.
     private static void BindThemeBrushes(XElement element, HashSet<string> authoredKeys)
     {
         const string prefix = "{StaticResource ";

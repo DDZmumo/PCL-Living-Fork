@@ -38,11 +38,10 @@ internal enum OnboardingStep
 }
 
 /// <summary>The guide's saved position.</summary>
-internal sealed record OnboardingProgress(OnboardingStep Step, int TourIndex = 0, bool InterfaceTourOnly = false)
+internal sealed record OnboardingProgress(OnboardingStep Step, int TourIndex = 0)
 {
     /// <summary>The guide still has something to show (it was never offered, or it was left half-way).</summary>
     public bool Pending => Step is not (OnboardingStep.Completed or OnboardingStep.Skipped);
-    public OnboardingStep StepAfterIntroduction => InterfaceTourOnly ? OnboardingStep.Tour : OnboardingStep.SignIn;
 }
 
 /// <summary>The account in use, for the sign-in step and the greeting.</summary>

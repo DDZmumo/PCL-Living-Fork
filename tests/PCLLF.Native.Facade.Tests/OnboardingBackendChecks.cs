@@ -11,25 +11,29 @@ namespace PCLLF.Native.Facade.Tests;
 
 internal static class OnboardingBackendChecks
 {
-    private const string StepKey = "UiOnboardingStep";
-    private const string TourKey = "UiOnboardingTour";
-    private const string HistoryKey = "UiOnboardingShellHistory";
+    private const string StepKey = OnboardingBackend.OnboardingStepSetting;
+    private const string TourKey = OnboardingBackend.OnboardingTourSetting;
     private const string RegistryPath = @"HKEY_CURRENT_USER\Software\PCL Living Fork";
 
     internal static void Run(FixtureEnvironment environment)
     {
+        bool neuro = typeof(Settings).Assembly.GetType("PCL.NeuroMusicPage") != null;
+        Native.Check(StepKey == (neuro ? "UiNeuroOnboardingStep" : "UiOnboardingStep") &&
+            TourKey == (neuro ? "UiNeuroOnboardingTour" : "UiOnboardingTour"), "Wrong edition's onboarding storage.");
+        string otherStep = neuro ? "UiOnboardingStep" : "UiNeuroOnboardingStep";
+        string otherTour = neuro ? "UiOnboardingTour" : "UiNeuroOnboardingTour";
         var stepCache = Settings.Entries[StepKey].ValueCache;
         var tourCache = Settings.Entries[TourKey].ValueCache;
-        var historyCache = Settings.Entries[HistoryKey].ValueCache;
         stepCache.TryGetValue("", out var previousStep);
         tourCache.TryGetValue("", out var previousTour);
-        historyCache.TryGetValue("", out var previousHistory);
 
         object settings = Native.Field(typeof(Settings), "Backend").GetValue(null)!;
         object host = Native.Get(settings, "host")!;
         var read = (Func<string, string, string?, string?>)Native.Get(host, "ReadRegistry")!;
         var write = (Action<string, string, string?>)Native.Get(host, "WriteRegistry")!;
         var registry = new Dictionary<(string Path, string Key), string?>();
+        registry[(RegistryPath, otherStep)] = "6";
+        registry[(RegistryPath, otherTour)] = "3";
         bool failTourWrite = false;
 
         try
@@ -37,10 +41,11 @@ internal static class OnboardingBackendChecks
             // Stub the onboarding registry values at the platform boundary, keeping the
             // real settings engine, schema and the fixture's other guards.
             Native.Set(host, "ReadRegistry", new Func<string, string, string?, string?>((path, key, fallback) =>
-                key is StepKey or TourKey or HistoryKey ? registry.GetValueOrDefault((path, key), fallback) : read(path, key, fallback)));
+                key is StepKey or TourKey || key == otherStep || key == otherTour
+                    ? registry.GetValueOrDefault((path, key), fallback) : read(path, key, fallback)));
             Native.Set(host, "WriteRegistry", new Action<string, string, string?>((path, key, value) =>
             {
-                if (key is StepKey or TourKey or HistoryKey)
+                if (key is StepKey or TourKey || key == otherStep || key == otherTour)
                 {
                     if (key == TourKey && failTourWrite)
                         throw new IOException("Synthetic onboarding registry write failure.");
@@ -76,50 +81,8 @@ internal static class OnboardingBackendChecks
                 Native.Check(backend.ReadProgress().Step == OnboardingStep.NotOffered,
                     $"An invalid stored onboarding step ({invalid}) must fall back to NotOffered.");
             }
-
-            registry.Clear();
-            ClearProgressCache();
-            Native.Check(!OnboardingBackend.RecordShellOpened(classic: true), "Opening the classic shell must not start onboarding.");
-            ClearProgressCache();
-            Native.Check(OnboardingBackend.RecordShellOpened(classic: false, switchedFromClassic: true),
-                "Using only the classic shell before a live switch must offer the short introduction.");
-            ClearProgressCache();
-            var switched = new OnboardingBackend().ReadProgress();
-            Native.Check(switched == new OnboardingProgress(OnboardingStep.Introduction, InterfaceTourOnly: true) &&
-                switched.StepAfterIntroduction == OnboardingStep.Tour,
-                "The registry must retain a route from the introduction directly into the interface tour.");
-            backend.SaveProgress(switched with { Step = OnboardingStep.Tour, TourIndex = 2 });
-            ClearProgressCache();
-            Native.Check(!OnboardingBackend.RecordShellOpened(classic: true) &&
-                !OnboardingBackend.RecordShellOpened(classic: false, switchedFromClassic: true) &&
-                backend.ReadProgress() == new OnboardingProgress(OnboardingStep.Tour, 2, InterfaceTourOnly: true),
-                "Later switches must not start the introduction again or reset the saved tour.");
-
-            registry.Clear();
-            ClearProgressCache();
-            Native.Check(!OnboardingBackend.RecordShellOpened(classic: false) &&
-                !OnboardingBackend.RecordShellOpened(classic: true), "Ordinary launches must only record the shell used.");
-            ClearProgressCache();
-            Native.Check(!OnboardingBackend.RecordShellOpened(classic: false, switchedFromClassic: true) &&
-                backend.ReadProgress().StepAfterIntroduction == OnboardingStep.SignIn,
-                "An account that already used the modern shell must keep the normal route, even before starting its guide.");
-
-            registry.Clear();
-            ClearProgressCache();
-            Native.Check(OnboardingBackend.RecordShellOpened(classic: false, switchedFromClassic: true),
-                "A live switch from the classic window must offer the guide even without older shell history.");
-            ClearProgressCache();
-            Native.Check(backend.ReadProgress() == new OnboardingProgress(OnboardingStep.Introduction, InterfaceTourOnly: true),
-                "The first switch from an older classic installation must retain the direct tour route.");
-
-            registry.Clear();
-            ClearProgressCache();
-            backend.SaveProgress(new(OnboardingStep.SignIn));
-            OnboardingBackend.RecordShellOpened(classic: true);
-            Native.Check(!OnboardingBackend.RecordShellOpened(classic: false, switchedFromClassic: true) &&
-                backend.ReadProgress() == new OnboardingProgress(OnboardingStep.SignIn),
-                "Existing modern guide progress must prevent a short introduction during migration.");
-            Console.WriteLine("PASS classic-only shell history, one-time switch introduction, and persisted direct tour route.");
+            Native.Check(registry[(RegistryPath, otherStep)] == "6" && registry[(RegistryPath, otherTour)] == "3",
+                "Saving onboarding progress modified the other edition.");
         }
         finally
         {
@@ -130,15 +93,12 @@ internal static class OnboardingBackendChecks
                 stepCache[""] = previousStep;
             if (previousTour is not null)
                 tourCache[""] = previousTour;
-            if (previousHistory is not null)
-                historyCache[""] = previousHistory;
         }
 
         void ClearProgressCache()
         {
             stepCache.TryRemove("", out _);
             tourCache.TryRemove("", out _);
-            historyCache.TryRemove("", out _);
         }
 
         void VerifySavedProgress(OnboardingProgress progress)

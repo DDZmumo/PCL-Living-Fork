@@ -35,7 +35,7 @@ internal sealed class GlassInstallRow : Grid
         GlassControls.AddHoverBand(this);
 
         var icon = new Image {
-            Source = Icon(Logo), Width = 32, Height = 32, Stretch = Stretch.Uniform,
+            Source = item.Tag is JObject ? MinecraftIcon(Logo) : Icon(Logo), Width = 32, Height = 32, Stretch = Stretch.Uniform,
             Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center
         };
         var title = new TextBlock { Text = Title, FontSize = 15, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
@@ -60,6 +60,15 @@ internal sealed class GlassInstallRow : Grid
             SetContextMenuTarget(this);
             Unloaded += (_, _) => CloseContextMenu();
         }
+    }
+
+    internal static ImageSource? MinecraftIcon(string? address)
+    {
+#if NEURO_SCENE
+        if (NeuroSceneOptions.Enabled && !SystemParameters.HighContrast && NeuroVersionIcon.GetForAddress(address) is { } block)
+            return block;
+#endif
+        return Icon(address);
     }
 
     internal static ImageSource? Icon(string? address)

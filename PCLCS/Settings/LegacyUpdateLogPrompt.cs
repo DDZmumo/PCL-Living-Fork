@@ -23,8 +23,7 @@ public static class LegacyUpdateLogPrompt {
         catch { return true; }
     }
 
-    // The two shells compile separate settings/INI caches. Read the persisted
-    // dismissal for this startup/manual notice before consulting either cache.
+    // Check the persisted dismissal for this build, even when the INI cache is stale.
     public static bool IsLauncherSuppressed(string identity) => !ShouldShow(key => {
         string setup = Path.Combine(Paths.Base, "PCL", "Setup.ini");
         if (!File.Exists(setup)) return "";

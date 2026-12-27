@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (c) 2026 PCL Living Fork contributors.
-extern alias classic;
 using System.IO.Compression;
 using System.Windows;
 using System.Windows.Controls;
@@ -9,7 +8,6 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Newtonsoft.Json.Linq;
 using Modern = PCL.ModDependencyInspector;
-using Legacy = classic::PCL.ModDependencyInspector;
 
 namespace PCLLF.Native.Facade.Tests;
 
@@ -31,19 +29,13 @@ internal static class DependencyEvidenceChecks {
 
         var modernContext = new Modern.InspectionContext { LoaderKnown = true, MinecraftVersion = "1.21.1" };
         modernContext.LoaderVersions["fabricloader"] = "0.16.14";
-        var classicContext = new Legacy.InspectionContext { LoaderKnown = true, MinecraftVersion = "1.21.1" };
-        classicContext.LoaderVersions["fabricloader"] = "0.16.14";
         var modern = Modern.ScanRaw(mods, modernContext, CancellationToken.None);
-        var legacy = Legacy.ScanRaw(mods, classicContext, CancellationToken.None);
         foreach (string action in new[] { "禁用", "删除" }) {
             var currentItems = PCL.ModDependencyImpactView.Collect(modern, [provider]);
-            var oldItems = classic::PCL.ModDependencyImpactView.Collect(legacy, [provider]);
             foreach (var item in currentItems) item.Icon = new DrawingImage();
-            foreach (var item in oldItems) item.Icon = new DrawingImage();
             CheckCounts(new PCL.ModDependencyImpactView(currentItems, action), "modern");
-            CheckCounts(new classic::PCL.ModDependencyImpactView(oldItems, action), "classic");
         }
-        CandidateViews(root, modernContext, classicContext);
+        CandidateViews(root, modernContext);
         ArchiveRequirements(root);
         VersionNetwork(root);
         OtherLoaderNetworks(root);
@@ -215,7 +207,7 @@ internal static class DependencyEvidenceChecks {
         Console.WriteLine($"PASS {label} version network.");
     }
 
-    private static void CandidateViews(string root, Modern.InspectionContext modern, Legacy.InspectionContext legacy) {
+    private static void CandidateViews(string root, Modern.InspectionContext modern) {
         string folder = Directory.CreateDirectory(Path.Combine(root, "view-evidence")).FullName;
         static void JsonEntry(ZipArchive archive, string name, JObject data) {
             using var stream = new StreamWriter(archive.CreateEntry(name).Open());
@@ -257,21 +249,16 @@ internal static class DependencyEvidenceChecks {
             JsonEntry(zip, "fabric.mod.json", Mod("library", $"3.0.{i}"));
         }
         var current = Modern.ScanRaw(folder, modern, CancellationToken.None);
-        var old = Legacy.ScanRaw(folder, legacy, CancellationToken.None);
         var modernResult = PCL.LauncherAgentDiagnosticsBridge.DescribeMods("Test", folder, current, CancellationToken.None);
-        var classicResult = classic::PCL.LauncherAgentDiagnosticsBridge.DescribeMods("Test", folder, old, CancellationToken.None);
         var firstGroup = modernResult.CandidateGroups.Single(group => group.Id == "library");
-        var secondGroup = classicResult.CandidateGroups.Single(group => group.Id == "library");
-        Native.Check(firstGroup.Candidates.Count == 17 && firstGroup.Candidates.SequenceEqual(secondGroup.Candidates) &&
-            firstGroup.Requirements.SequenceEqual(secondGroup.Requirements) &&
+        Native.Check(firstGroup.Candidates.Count == 17 &&
             firstGroup.Candidates.Single(row => row.Status == PCLCS.ModCandidateStatus.Selected).Version == "2.5.0" &&
             firstGroup.Candidates.Any(row => row.Cause == PCLCS.ModCandidateReason.VersionMismatch && row.Reason.Contains(">=2")),
             "Different candidate evidence in LivingAgent and the dependency graph.");
         var modernTrial = PCL.LauncherAgentDiagnosticsBridge.DescribeMods("Test", folder, current, CancellationToken.None, "library");
-        var classicTrial = classic::PCL.LauncherAgentDiagnosticsBridge.DescribeMods("Test", folder, old, CancellationToken.None, "library");
         Native.Check(modernTrial.Replacement is { Status: PCLCS.ModReplacementStatus.Available } &&
-            modernTrial.Replacement == classicTrial.Replacement && modernTrial.CandidateGroups.Single().Id == "library",
-            "The focused Agent query did not verify an actual replacement in both hosts.");
+            modernTrial.CandidateGroups.Single().Id == "library",
+            "The focused Agent query did not verify an actual replacement.");
         var graph = new PCL.ModDependencyGraphView(current, host);
         graph.LoadIconsForPreview();
         var node = graph.GraphCanvas.Children.OfType<Border>().Single(b =>
@@ -279,28 +266,20 @@ internal static class DependencyEvidenceChecks {
         Native.Check(((Image)((Grid)node.Child).Children[0]).Source is BitmapSource { IsFrozen: true, PixelWidth: 32 } &&
             PCLCS.ModDependencyIconFiles.Read(host, "nested/api.jar!../assets/library.png") == null,
             "Nested provider icon was missed or accepted an unsafe entry path.");
-        CheckBrowser(graph, false);
-        var original = Application.Current.Resources;
-        try {
-            Application.Current.Resources = new classic::PCL.ClassicApplicationResources();
-            CheckBrowser(new classic::PCL.ModDependencyGraphView(old, host), true);
-        } finally { Application.Current.Resources = original; }
+        CheckBrowser(graph);
     }
 
-    private static void CheckBrowser(Grid graph, bool legacy) {
+    private static void CheckBrowser(Grid graph) {
         var viewport = (ScrollViewer)graph.Children[0];
         var host = new Border { Child = graph, Padding = new Thickness(12),
-            Background = legacy ? Brushes.White : new SolidColorBrush(Color.FromRgb(31, 32, 36)) };
-        if (!legacy) {
-            host.Resources.MergedDictionaries.Add(PCL.GlassPageResources.GetSharedResources());
-            host.Resources[PCL.GlassTheme.ResourceKey] = PCL.GlassTheme.For(true);
-            new PCL.GlassPageResources(host).ApplyPalette();
-        }
+            Background = new SolidColorBrush(Color.FromRgb(31, 32, 36)) };
+        host.Resources.MergedDictionaries.Add(PCL.GlassPageResources.GetSharedResources());
+        host.Resources[PCL.GlassTheme.ResourceKey] = PCL.GlassTheme.For(true);
+        new PCL.GlassPageResources(host).ApplyPalette();
         void Press(string id) {
             var control = Elements(graph).SingleOrDefault(item => AutomationProperties.GetAutomationId(item) == id);
             switch (control) {
                 case Button button: button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, button)); break;
-                case classic::PCL.MyButton old: old.PerformClick(); break;
                 default: throw new InvalidOperationException("Missing candidate command: " + id);
             }
         }
@@ -318,14 +297,14 @@ internal static class DependencyEvidenceChecks {
         Press("Candidates.Back");
         Native.Check(viewport.Visibility == Visibility.Visible, "The star map did not restore the original graph.");
         Press("Candidates.Open");
-        VisualAssetChecks.Pump(() => Labels(graph).Contains("已选中"), "version choices on " + (legacy ? "classic" : "modern"));
+        VisualAssetChecks.Pump(() => Labels(graph).Contains("已选中"), "modern version choices");
         Layout();
         var labels = Labels(graph).ToArray();
         Native.Check(viewport.Visibility != Visibility.Visible && labels.Contains("已排除") &&
             labels.Any(text => text.Contains(">=2")) && labels.Any(text => text.Contains("nested/api.jar")) &&
             labels.Any(text => text.Contains("2.5.0")) && labels.Any(text => text.Contains("1.5.0")),
             "A chosen or rejected provider or provenance was not displayed.");
-        if (!legacy) {
+        {
             Native.Check(labels.Contains("来源模组") && labels.Contains("提供版本") && labels.Contains("选择结果"),
                 "Missing provider comparison headers.");
             var provider = Elements(graph).OfType<Button>().First(b => AutomationProperties.GetAutomationId(b) == "Candidates.Provider");
@@ -349,7 +328,7 @@ internal static class DependencyEvidenceChecks {
             string folder = Path.Combine(Environment.GetEnvironmentVariable("PCL_NATIVE_REPOSITORY_ROOT")!,
                 "artifacts", "mod-impact-local");
             Directory.CreateDirectory(folder);
-            string prefix = legacy ? "classic" : "modern";
+            string prefix = "modern";
             VisualAssetChecks.Render(host, Path.Combine(folder, prefix + "-compact.png"), 520, 420);
             VisualAssetChecks.Render(host, Path.Combine(folder, prefix + "-choices.png"), 820, 520);
             host.ClearValue(FrameworkElement.WidthProperty);
@@ -380,7 +359,7 @@ internal static class DependencyEvidenceChecks {
         Press("Candidates.Back");
         VisualAssetChecks.Drain();
         Native.Check(viewport.Visibility == Visibility.Visible, "Canceled lookup reopened the browser.");
-        Console.WriteLine($"PASS {(legacy ? "classic" : "modern")} candidate drilldown, status, pagination, selection and back.");
+        Console.WriteLine($"PASS modern candidate drilldown, status, pagination, selection and back.");
     }
 
     private static IEnumerable<FrameworkElement> Elements(DependencyObject root) {

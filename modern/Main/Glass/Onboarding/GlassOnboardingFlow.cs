@@ -5,10 +5,6 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 #nullable enable
 using System;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Input;
-using System.Windows.Media;
 using System.Windows.Threading;
 using PCLLF.Wpf.Glass;
 
@@ -29,7 +25,6 @@ internal sealed partial class GlassOnboardingFlow : IDisposable
     private readonly GlassLauncherView _view;
     private readonly IOnboardingBackend _backend;
     private OnboardingProgress _progress;
-    private (Border Scrim, GlassSurface Card)? _workspaceIntroduction;
     private bool _pagesShown, _running = true, _disposed;
 
     /// <summary>The guide is over (finished, declined, or postponed to the next start); the after-startup flow may go on.</summary>
@@ -87,7 +82,7 @@ internal sealed partial class GlassOnboardingFlow : IDisposable
         catch (Exception error)
         {
             Logger.Warn(error, "无法显示新手引导");
-            LeaveSetupPages();
+            _view.ReleaseSplash();
         }
     }
 
@@ -101,9 +96,6 @@ internal sealed partial class GlassOnboardingFlow : IDisposable
             {
                 case OnboardingStep.Tour: StartTour(_progress.TourIndex); return;
                 case OnboardingStep.Farewell: ShowFarewell(); return;
-                case OnboardingStep.Introduction when _progress.InterfaceTourOnly && !_pagesShown:
-                    ShowWorkspaceIntroduction();
-                    return;
                 default:
                     // Without a splash (reduced motion) the first steps cannot be shown: try again next time.
                     if (!_pagesShown) Logger.Info("新手引导：本次启动没有加载页，留到下次");
@@ -118,55 +110,10 @@ internal sealed partial class GlassOnboardingFlow : IDisposable
         }
     }
 
-    // A live switch has finished its own transition. The introduction opens over the workbench body.
-    private void ShowWorkspaceIntroduction()
-    {
-        if (_workspaceIntroduction is not null) return;
-        _pageRoot = NewPageRoot();
-        var scrim = new Border { Background = new SolidColorBrush(Color.FromArgb(112, 0, 0, 0)) };
-        var card = new GlassSurface {
-            Child = IntroductionPage(), Focusable = true,
-            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(20), CornerRadius = new CornerRadius(22),
-            BorderThickness = new Thickness(1), BlurRadius = 36
-        };
-        card.SetResourceReference(Border.BackgroundProperty, "GlassCardBrush");
-        card.SetResourceReference(Border.BorderBrushProperty, "GlassOutlineBrush");
-        KeyboardNavigation.SetTabNavigation(card, KeyboardNavigationMode.Cycle);
-        card.PreviewKeyDown += (_, args) => {
-            if (args.Key != Key.Escape) return;
-            args.Handled = true;
-            Decline();
-        };
-        Panel.SetZIndex(scrim, 90);
-        Panel.SetZIndex(card, 91);
-        Grid.SetColumnSpan(scrim, _view.WorkspaceGrid.ColumnDefinitions.Count);
-        Grid.SetColumn(card, Grid.GetColumn(_view.BodyPresentation));
-        _workspaceIntroduction = (scrim, card);
-        _view.WorkspaceGrid.Children.Add(scrim);
-        _view.WorkspaceGrid.Children.Add(card);
-        card.Focus();
-    }
-
-    private void CloseWorkspaceIntroduction()
-    {
-        if (_workspaceIntroduction is not { } intro) return;
-        _view.WorkspaceGrid.Children.Remove(intro.Card);
-        _view.WorkspaceGrid.Children.Remove(intro.Scrim);
-        _workspaceIntroduction = null;
-    }
-
-    private void LeaveSetupPages()
-    {
-        if (_workspaceIntroduction is null) { _view.ReleaseSplash(); return; }
-        CloseWorkspaceIntroduction();
-        OnInterfaceShown();
-    }
-
     private void Decline()
     {
         Save(OnboardingStep.Skipped);
-        LeaveSetupPages();
+        _view.ReleaseSplash();
     }
 
     private void End()
@@ -174,7 +121,6 @@ internal sealed partial class GlassOnboardingFlow : IDisposable
         if (!_running) return;
         _running = false;
         _theme.Stop();
-        CloseWorkspaceIntroduction();
         CloseTour();
         _owner.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => Finished?.Invoke()));
     }
@@ -186,7 +132,6 @@ internal sealed partial class GlassOnboardingFlow : IDisposable
         _view.SplashHeld -= OnSplashHeld;
         _theme.Stop();
         CancelWork();
-        CloseWorkspaceIntroduction();
         CloseTour();
     }
 }

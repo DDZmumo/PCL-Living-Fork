@@ -1,4 +1,3 @@
-extern alias classic;
 using System.Collections;
 using System.Collections.Concurrent;
 using PCLCS;
@@ -32,27 +31,27 @@ internal static partial class LauncherLifecycleChecks
         Native.Check(failures == 5 && queue.IsEmpty && seen.SequenceEqual(["success", "not-ready"]), "Hint retries were unbounded or duplicated a delivery.");
         var shared = LauncherHints.Pending;
         var prior = shared.ToArray();
-        int modern = 0, classicCount = 0;
-        Action modernWake = () => modern++, classicWake = () => classicCount++;
+        int oldSignals = 0, currentSignals = 0;
+        Action oldWake = () => oldSignals++, currentWake = () => currentSignals++;
         try {
             shared.Clear();
-            LauncherHints.Activate(modernWake);
+            LauncherHints.Activate(oldWake);
             ModMain.Hint("before", ModMain.HintType.Green, false);
-            LauncherHints.Deactivate(modernWake);
-            LauncherHints.Activate(classicWake);
+            LauncherHints.Deactivate(oldWake);
+            LauncherHints.Activate(currentWake);
             ModMain.Hint("late", ModMain.HintType.Red, false);
-            classic::PCL.ModMain.Hint("current", classic::PCL.ModMain.HintType.Blue, false);
-            LauncherHints.Deactivate(modernWake);
-            Native.Check(modern == 1 && classicCount == 3 && LauncherHints.IsActive(classicWake) &&
+            LauncherHints.Deactivate(oldWake);
+            ModMain.Hint("current", ModMain.HintType.Blue, false);
+            Native.Check(oldSignals == 1 && currentSignals == 3 && LauncherHints.IsActive(currentWake) &&
                 shared.Select(x => x.Text).SequenceEqual(["before", "late", "current"]) &&
-                shared.Select(x => x.Type).SequenceEqual([1, 2, 0]), "Switch lost a queued or late hint, changed its tone, or woke the retired timer.");
+                shared.Select(x => x.Type).SequenceEqual([1, 2, 0]), "Hint timer replacement lost a message, changed its tone, or woke the retired timer.");
         } finally {
-            LauncherHints.Deactivate(classicWake);
-            LauncherHints.Deactivate(modernWake);
+            LauncherHints.Deactivate(currentWake);
+            LauncherHints.Deactivate(oldWake);
             shared.Clear();
             foreach (var item in prior) shared.Enqueue(item);
         }
-        Console.WriteLine("PASS bounded retries, temporary rejection, exception isolation and cross-shell hint routing.");
+        Console.WriteLine("PASS bounded retries, temporary rejection, exception isolation and hint timer replacement.");
     }
     private static int assertions;
     private static void Check(string id, bool condition, string? detail = null)

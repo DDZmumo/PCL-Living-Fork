@@ -87,9 +87,7 @@ internal static class LauncherAgentRuntimeHost
 {
     private static readonly Lazy<LauncherAgentPlatformBridge> SharedPlatformBridge = new(() => new LauncherAgentPlatformBridge());
 
-    internal static LauncherAgentHostBridges CreateBridges() => LauncherShellSession.UsesClassic
-        ? ClassicAgentSession.CreateBridges(SharedPlatformBridge.Value)
-        : new()
+    internal static LauncherAgentHostBridges CreateBridges() => new()
     {
         Workspace = new LauncherAgentWorkspaceBridge(),
         Settings = new LauncherAgentSettingsBridge(),

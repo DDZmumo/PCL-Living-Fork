@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
 using System;
-using System.Collections.Generic;
-using System.Threading;
 using MeloongCore;
 
 namespace PCL;
@@ -30,20 +28,11 @@ internal static class LauncherAppearanceSettings
         if (ModMain.MyMsgBox("即将删除背景音乐文件夹中的所有文件。确定继续吗？", "清空背景音乐", "删除", "取消", IsWarn: true) != 1) return;
         ModBase.RunInThread(() => {
             ModMain.Hint(LauncherText.Get("正在删除背景音乐……"));
-            ModMusic.MusicNAudio = null;
-            ModMusic.MusicWaitingList = new List<string>();
-            ModMusic.MusicAllList = new List<string>();
-            Thread.Sleep(200);
             try {
-                DirectoryUtils.Delete(MusicFolder);
-                ModMain.Hint(LauncherText.Get("背景音乐已删除！"), ModMain.HintType.Green);
+                if (ModMusic.MusicClearLocalLibrary())
+                    ModMain.Hint(LauncherText.Get("背景音乐已删除！"), ModMain.HintType.Green);
             }
             catch (Exception error) { Logger.Error(error, "删除背景音乐失败", LogBehavior.Alert); }
-            try {
-                DirectoryUtils.Create(MusicFolder);
-                ModBase.RunInUi(() => ModMusic.MusicRefreshPlay(false));
-            }
-            catch (Exception error) { Logger.Error(error, "重建背景音乐文件夹失败", LogBehavior.Alert); }
         });
     }
 

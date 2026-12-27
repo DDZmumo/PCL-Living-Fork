@@ -6,7 +6,7 @@ using System.Windows.Automation;
 
 namespace PclLfNativeInteraction;
 
-/// <summary>Admits only the observed integrated workspace, or the unchanged historical classic shell.</summary>
+/// <summary>Admits only the observed integrated workspace.</summary>
 internal static class ShellUiPolicy
 {
     private static readonly (string Id, string Name)[] Navigation = [
@@ -21,11 +21,7 @@ internal static class ShellUiPolicy
     {
         bool classicLaunch = nodes.Any(node => ClassicHeader(node, "启动", client));
         bool classicSettings = nodes.Any(node => ClassicHeader(node, "设置", client));
-        if (!nodes.Any(IsGlassMarker)) {
-            One(nodes, node => ClassicHeader(node, "启动", client), "classic launch LabText");
-            One(nodes, node => ClassicHeader(node, "设置", client), "classic settings LabText");
-            return ObservedShell.Classic;
-        }
+        if (!nodes.Any(IsGlassMarker)) throw Pending("missing workbench navigation");
         if (classicLaunch || classicSettings) throw Pending("mixed workspace/classic navigation peers");
         var buttons = Navigation.Select(item => One(nodes, node => node.AutomationId == item.Id, item.Id)).ToArray();
         for (int index = 0; index < buttons.Length; index++) {
@@ -83,8 +79,8 @@ internal static class ShellUiPolicy
         var client = new System.Windows.Rect(100, 200, 850, 500);
         ShellNode Classic(string name, double bottom = 45) => new("LabText", name, "TextBlock", ControlType.Text, new(client.Left + 320, client.Top + bottom - 20, 30, 20));
         ShellNode[] classic = [Classic("启动"), Classic("设置")];
-        Require(Detect(classic, client, 1) == ObservedShell.Classic, "Classic policy changed.");
-        Require(Detect([Classic("启动", 57), Classic("设置", 57)], client, 1) == ObservedShell.Classic, "Classic boundary changed.");
+        Reject(() => Detect(classic, client, 1));
+        Reject(() => Detect([Classic("启动", 57), Classic("设置", 57)], client, 1));
         Reject(() => Detect([Classic("启动", 58), Classic("设置")], client, 1));
         Reject(() => Detect([classic[0]], client, 1));
         Reject(() => Detect([classic[0], classic[1], classic[1]], client, 1));
@@ -124,7 +120,7 @@ internal static class ShellUiPolicy
             Require(!IsGlassContextTarget(item, "个性化", pane with { ClassName = "Button" }, frame, scale), "A context popup trigger was admitted.");
             Require(!IsGlassContextTarget(item, "个性化", pane with { AutomationId = "PanBack" }, frame, scale), "An unrelated scroller was admitted.");
         }
-        Console.WriteLine("PASS workspace shell policy: exact vertical navigation and integrated account/context controls; classic ownership/geometry rules retained; mixed, missing, duplicate, displaced and out-of-frame peers refused.");
+        Console.WriteLine("PASS workspace shell policy: exact vertical navigation and integrated account/context controls; classic navigation refused; mixed, missing, duplicate, displaced and out-of-frame peers refused.");
     }
     private static void Require(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
     private static void Reject(Action action) {

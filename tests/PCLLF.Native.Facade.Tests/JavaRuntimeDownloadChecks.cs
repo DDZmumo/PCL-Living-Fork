@@ -27,7 +27,7 @@ internal static class JavaRuntimeDownloadChecks
             JavaRuntimePackage sample = RoundTrip(scope.Root);
             InstalledRuntimeIdentity(scope.Root, sample);
             ExpandedVendorChecksums(scope.Root, sample);
-            SearchView(sample);
+            SearchView();
             TaskStepsAndLayout();
             if (Environment.GetEnvironmentVariable("PCLLF_JAVA_RUNTIME_LIVE") is { Length: > 0 } vendor)
                 OfficialPackage(scope.Root, vendor).GetAwaiter().GetResult();
@@ -213,14 +213,14 @@ internal static class JavaRuntimeDownloadChecks
             "java.vm.name = OpenJDK 64-Bit Server VM\nos.arch = amd64\nsun.arch.data.model = 64\n");
     });
 
-    private static void SearchView(JavaRuntimePackage package) {
+    private static void SearchView() {
         using var page = new GlassJavaDownloadPage();
         page.Open(loadData: false);
         var controls = Children(page).ToArray();
         Button Action(string name) => controls.OfType<Button>().Single(button => AutomationProperties.GetName(button) == name);
         var picker = controls.OfType<Expander>().Single();
         Native.Check(!picker.IsExpanded, "Distribution choices should initially be collapsed.");
-        Action("选择发行版").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Action(LauncherText.Get("选择发行版")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Native.Check(picker.IsExpanded, "Could not open the distribution choices.");
         Action("Eclipse Temurin").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Native.Check(picker.IsExpanded, "Choosing a distribution unexpectedly closed the list.");
@@ -298,7 +298,7 @@ internal static class JavaRuntimeDownloadChecks
             Native.Call(viewType, "Open", view);
             view.Measure(new Size(265, 240));
             view.Arrange(new Rect(0, 0, 265, 240));
-            var button = Children(view).OfType<Button>().Single(button => Equals(button.Content, "取消"));
+            var button = Children(view).OfType<Button>().Single(button => Equals(button.Content, LauncherText.Get("取消")));
             Rect bounds = button.TransformToAncestor(view).TransformBounds(new Rect(button.RenderSize));
             Native.Check(button.IsEnabled && button.ActualWidth >= 44 && bounds.Right <= view.ActualWidth,
                 "A long task title hid or clipped the cancel action.");

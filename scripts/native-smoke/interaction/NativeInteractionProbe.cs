@@ -199,7 +199,7 @@ internal sealed class Probe
         if (found.Count != 1) throw new InvalidOperationException("PENDING: expected one owned visible " + description + "; found " + found.Count + ".");
         AssertAncestor(found[0]); return found[0];
     }
-    private AutomationElement Text(string text, string id, bool top = false, bool left = false) => Unique(n => n.Current.ControlType == ControlType.Text && n.Current.Name == text && n.Current.AutomationId == id && (!top || n.Current.BoundingRectangle.Bottom <= Native.Client(hwnd).Top + 57) && (!left || n.Current.BoundingRectangle.Right < Native.Client(hwnd).Left + 220), "Text(" + id + "," + text + ")");
+    private AutomationElement Text(string text, string id) => Unique(n => n.Current.ControlType == ControlType.Text && n.Current.Name == text && n.Current.AutomationId == id, "Text(" + id + "," + text + ")");
     private static ShellNode ShellMetadata(AutomationElement node)
     {
         var current = node.Current;
@@ -220,13 +220,12 @@ internal sealed class Probe
         foreach (var node in observed.Nodes.Where(node => ShellUiPolicy.IsGlassMarker(ShellMetadata(node)))) AssertAncestor(node);
         shell = observed.Mode;
         evidence["Shell"] = new { Mode = shell.ToString(), DpiScale = observed.Scale,
-            Proof = shell == ObservedShell.Workspace ? "Five exact ordered vertical navigation Button IDs/names in the primary rail; integrated account button and contextual navigation within the owned frame" : "Original unique LabText launch/settings peers within the unchanged 57-pixel classic title strip" };
+            Proof = "Five exact ordered vertical navigation Button IDs/names in the primary rail; integrated account button and contextual navigation within the owned frame" };
     }
     private AutomationElement HeaderNavigation(string text)
     {
         var observed = ObserveShell();
         if (shell == ObservedShell.Unverified || observed.Mode != shell) throw new InvalidOperationException("PENDING: admitted Main shell identity changed.");
-        if (shell == ObservedShell.Classic) return Text(text, "LabText", top: true);
         var target = ShellUiPolicy.HeaderTarget(text);
         return Unique(observed.Nodes, node => ShellUiPolicy.IsGlassHeaderTarget(ShellMetadata(node), target.Id, target.Name, observed.Client, observed.Scale),
             "glass header Button(" + target.Id + "," + target.Name + ")");
@@ -235,7 +234,6 @@ internal sealed class Probe
     {
         var observed = ObserveShell();
         if (shell == ObservedShell.Unverified || observed.Mode != shell) throw new InvalidOperationException("PENDING: admitted Main shell identity changed.");
-        if (shell == ObservedShell.Classic) return Text(text, "LabTitle", left: true);
         var pane = Unique(observed.Nodes, node => ShellUiPolicy.IsGlassContextPane(ShellMetadata(node), observed.Client, observed.Scale),
             "glass SidebarScroller");
         ShellNode paneBounds = ShellMetadata(pane);
@@ -246,7 +244,6 @@ internal sealed class Probe
     {
         Func<AutomationElement> locate = contextual ? () => ContextNavigation(text) : () => HeaderNavigation(text);
         AutomationElement target = locate();
-        if (shell == ObservedShell.Classic) { Click(target, step); return; }
         if (shell != ObservedShell.Workspace) throw new InvalidOperationException("PENDING: native Button activation requires an admitted glass shell.");
         InvokeOwnedButton(locate, target, step);
     }
@@ -258,7 +255,7 @@ internal sealed class Probe
         System.Windows.Rect admittedWindow = System.Windows.Rect.Empty;
         GlassButtonActivation.Run(() =>
         {
-            // Classic and notice controls retain their original WM down/up path. Native glass
+            // Notice controls retain their original WM down/up path. Native glass
             // buttons use their own Invoke provider after the same owned-hover proof.
             WithOwnedHover(target, step, (screen, local, bounds) =>
             {
@@ -569,7 +566,7 @@ internal sealed class Probe
     }
 }
 
-internal enum ObservedShell { Unverified, Classic, Workspace }
+internal enum ObservedShell { Unverified, Workspace }
 internal readonly record struct ShellNode(string AutomationId, string Name, string ClassName, ControlType Type, System.Windows.Rect Bounds);
 
 /// <summary>A hard phase boundary: a provider must never be called until the native hover restored the cursor.</summary>

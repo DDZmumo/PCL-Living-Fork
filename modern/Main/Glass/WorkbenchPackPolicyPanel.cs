@@ -60,7 +60,7 @@ internal sealed class WorkbenchPackPolicyPanel : PackPolicyPanel
 
     protected override RuleSelection CreateRuleSelector(string[] labels, int initial, Action changed)
     {
-        var bar = new GlassSegmentBar(labels, labels.Length > 2 ? 76 : 62, "", classic: false);
+        var bar = new GlassSegmentBar(labels, labels.Length > 2 ? 76 : 62, "");
         bar.Select(initial, animate: false);
         bar.Selected += _ => changed();
         return new(bar, () => bar.SelectedIndex, index => bar.Select(index, animate: bar.IsVisible));

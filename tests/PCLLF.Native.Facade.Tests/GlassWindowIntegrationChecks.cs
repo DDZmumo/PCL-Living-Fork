@@ -32,8 +32,8 @@ namespace PCLLF.Native.Facade.Tests;
 
 // Genuine FormMain constructor, BAML and GlassShellIntegration. Only pre-existing platform ports
 // and explicit presentation inputs are fixture-owned; original startup/termination never run.
-internal static class GlassWindowIntegrationChecks {
-    internal static void Run(FixtureEnvironment environment, bool onboardingOnly = false, bool sidebarRefreshOnly = false) {
+internal static partial class GlassWindowIntegrationChecks {
+    internal static void Run(FixtureEnvironment environment, bool logOnly = false, bool onboardingOnly = false, bool sidebarRefreshOnly = false) {
         VisualAssetChecks.VerifyChild(environment);
         string? modalProbe = Environment.GetEnvironmentVariable("PCLLF_MODAL_PROBE");
         if (modalProbe is "immediate" or "deferred")
@@ -54,8 +54,10 @@ internal static class GlassWindowIntegrationChecks {
         string? linksPreview = Environment.GetEnvironmentVariable("PCLLF_LINKS_PREVIEW");
         bool captureLinks = !string.IsNullOrWhiteSpace(linksPreview);
         string? morePreview = captureLinks ? linksPreview : Environment.GetEnvironmentVariable("PCLLF_ABOUT_PREVIEW");
-        bool captureMore = !string.IsNullOrWhiteSpace(morePreview);
-        bool interactive = !captureMore && Environment.GetEnvironmentVariable("PCLLF_GLASS_INTERACTIVE") == "1";
+        string? neuro = Environment.GetEnvironmentVariable("PCLLF_NEURO_PREVIEW");
+        bool scenePreview = neuro is "1" or "2";
+        bool captureMore = !scenePreview && !string.IsNullOrWhiteSpace(morePreview);
+        bool interactive = neuro == "1" || !scenePreview && !captureMore && Environment.GetEnvironmentVariable("PCLLF_GLASS_INTERACTIVE") == "1";
         object? previousMain = Native.State(typeof(ModMain), "FrmMain").GetValue(null);
         FormMain? window = null;
         MainHost? windowPorts = null;
@@ -64,16 +66,22 @@ internal static class GlassWindowIntegrationChecks {
         var resizeFailures = new List<Exception>();
         int initialBackdropWindows = CountDesktopBackdropWindows();
         var unexpectedPorts = new List<string>();
-        Native.Cache("UiShellStyle", 1);
         Native.Cache("UiGlassWallpaperPath", "");
         string wallpaper = Path.Combine(scope.Root, "preview-wallpaper.png");
-        WriteWallpaper(wallpaper);
-        string legacyPictures = Path.Combine(AppContext.BaseDirectory, "PCL", "Pictures");
-        Directory.CreateDirectory(legacyPictures);
-        File.Copy(wallpaper, Path.Combine(legacyPictures, "legacy-wallpaper.png"));
+        if (scenePreview) {
+            Native.Cache("UiBackgroundOpacity", 1000);
+            Native.Cache("UiBackgroundBlur", 0);
+            Native.Cache("UiPanelOpacity", 750);
+            Native.Cache(VisualProfiles.Key, (int)VisualProfile.Balanced);
+        } else {
+            WriteWallpaper(wallpaper);
+            string legacyPictures = Path.Combine(AppContext.BaseDirectory, "PCL", "Pictures");
+            Directory.CreateDirectory(legacyPictures);
+            File.Copy(wallpaper, Path.Combine(legacyPictures, "legacy-wallpaper.png"));
+        }
         int previewPage = 0;
         bool previewDependencies = true, previewAutoFill = true;
-        bool previewMotion = interactive;
+        bool previewMotion = interactive || scenePreview;
         bool previewDarkText = true;
         string activeLanguage = PCLCS.LauncherText.Active, selectedLanguage = PCLCS.LauncherText.Selected;
         try {
@@ -102,7 +110,9 @@ internal static class GlassWindowIntegrationChecks {
                 host.CheckUpdates = _ => Unexpected("CheckUpdates");
                 host.ClearTaskTemp = () => Unexpected("ClearTaskTemp");
                 host.Ui = work => work(); host.UiWait = work => work(); host.UiPosted = (work, _) => work();
-                host.CreateResizer = target => new WindowResizer(target,
+                // Use the production single-SetWindowPos path and its drag lifecycle for
+                // the interactive scene; the other fixture exercises the legacy worker too.
+                host.CreateResizer = scenePreview ? target => new MyResizer(target) : target => new WindowResizer(target,
                     value => value * ((PresentationSource.FromVisual(target) as HwndSource)?.CompositionTarget?.TransformFromDevice.M11 ?? 1),
                     (work, name) => {
                         int gesture = resizeWorkers.Count + 1;
@@ -124,19 +134,9 @@ internal static class GlassWindowIntegrationChecks {
                 host.Animations.Width = (_, _, _, _, _, _) => default;
                 host.Animations.Double = (_, _, _, _, _, _) => default;
             };
-            var switchTarget = Environment.GetEnvironmentVariable("PCLLF_SHELL_COST");
-            var cost = switchTarget is "classic" or "modern" ? new ShellCostChecks(switchTarget) : null;
-            if (switchTarget == "modern") {
-                if (Environment.GetEnvironmentVariable("PCLLF_SWITCH_PREVIOUS") == "1")
-                    ShellCostChecks.ShowPreviousShell();
-                cost!.Prepare();
-                previewPage = (int)FormMain.PageType.Setup;
-                cost.Start(0);
-            }
             ConstructorInfo constructor = typeof(FormMain).GetConstructor(Native.Flags, null, [typeof(Action<MainHost>)], null)
                 ?? throw new MissingMethodException("Actual FormMain guarded constructor is unavailable.");
-            window = switchTarget == "modern" ? new FormMain(configure, true) : (FormMain)constructor.Invoke([configure]);
-            if (switchTarget == "modern") cost!.Mark("window");
+            window = (FormMain)constructor.Invoke([configure]);
             Native.Check(window.Title == ModBase.LauncherDisplayName, "The product window does not expose its launcher display name.");
             window.Loaded -= (RoutedEventHandler)Delegate.CreateDelegate(typeof(RoutedEventHandler), window, Native.Method(typeof(FormMain), "FormMain_Loaded"));
             window.Closing -= (CancelEventHandler)Delegate.CreateDelegate(typeof(CancelEventHandler), window, Native.Method(typeof(FormMain), "FormMain_Closing"));
@@ -150,44 +150,52 @@ internal static class GlassWindowIntegrationChecks {
                 LaunchStatus = "此预览不会启动游戏", DependencyCheckEnabled = previewDependencies, AutoFillEnabled = previewAutoFill,
                 RecentWorldAvailable = false, UseDarkText = previewDarkText, ReduceMotion = !previewMotion
             });
+            if (scenePreview) state = SceneState(window);
             Native.Property(typeof(FormMain), "GlassPreviewState").SetValue(window, state);
             var integration = Native.Get(window, "glassShell") ?? throw new InvalidOperationException("Actual FormMain did not attach GlassShellIntegration.");
             var view = (GlassLauncherView)Native.Property(typeof(FormMain), "GlassView").GetValue(window)!;
             IsolatePreviewActions(integration, view);
-            view.NavigationRequested += page => {
-                previewPage = page;
-                if (page == (int)FormMain.PageType.Link) window.PageChange(FormMain.PageType.Link);
-                else window.PageCurrent = (FormMain.PageType)page;
-                Refresh(window);
-            };
-            view.DependencyCheckChanged += value => { previewDependencies = value; Refresh(window); };
-            view.AutoFillChanged += value => { previewAutoFill = value; Refresh(window); };
-            view.CloseRequested += (_, _) => window.Close();
-            view.SetAccountContent(new TextBlock { Text = "界面预览不会读取或更改登录账号。", Margin = new Thickness(18), TextWrapping = TextWrapping.Wrap });
+            if (scenePreview) ConfigureScenePreview(window, view, integration);
+            else {
+                view.NavigationRequested += page => {
+                    previewPage = page;
+                    if (page == (int)FormMain.PageType.Link) window.PageChange(FormMain.PageType.Link);
+                    else window.PageCurrent = (FormMain.PageType)page;
+                    Refresh(window);
+                };
+                view.DependencyCheckChanged += value => { previewDependencies = value; Refresh(window); };
+                view.AutoFillChanged += value => { previewAutoFill = value; Refresh(window); };
+                view.CloseRequested += (_, _) => window.Close();
+                view.SetAccountContent(new TextBlock { Text = "界面预览不会读取或更改登录账号。", Margin = new Thickness(18), TextWrapping = TextWrapping.Wrap });
+            }
             window.AllowDrop = false;
-            window.Title = "PCL-LF 工作台界面预览";
+            window.Title = scenePreview ? "PCL Living Fork · NeuroTheme 预览" : "PCL-LF 工作台界面预览";
             window.Topmost = false; window.ShowActivated = interactive; window.ShowInTaskbar = interactive;
-            window.Width = 1110; window.Height = 740;
-            window.Left = interactive ? Math.Max(20, (SystemParameters.WorkArea.Width - window.Width) / 2) : -30000;
-            window.Top = interactive ? Math.Max(20, (SystemParameters.WorkArea.Height - window.Height) / 2) : -30000;
+            window.Width = scenePreview ? 1152 + NeuroSceneOptions.ExtraWidth : 1110;
+            window.Height = scenePreview ? 720 + NeuroSceneOptions.ExtraHeight : 740;
+            if (scenePreview) {
+                var work = SystemParameters.WorkArea;
+                var margin = NeuroSceneOptions.WorkbenchInset;
+                window.Left = interactive ? work.Left + Math.Max(0, (work.Width - 1152) / 2) - margin.Left : -8000;
+                window.Top = interactive ? work.Top + Math.Max(0, (work.Height - 720) / 2) - margin.Top : -8000;
+            } else {
+                window.Left = interactive ? Math.Max(20, (SystemParameters.WorkArea.Width - window.Width) / 2) : -30000;
+                window.Top = interactive ? Math.Max(20, (SystemParameters.WorkArea.Height - window.Height) / 2) : -30000;
+            }
             Native.Check(window.GetType().Assembly == Native.Main && Native.Get(window, "Controller") is not null,
                 "Glass integration fixture replaced the genuine FormMain or its original controller.");
-            if (switchTarget == "modern") {
-                cost!.Modern(window, view);
-                environment.AssertNoForbiddenIo();
-                return;
-            }
             window.Show();
             // Original Loaded is intentionally detached. Invoke only its real resizer factory
             // and registration APIs at the same post-HWND point, without startup services.
             previewResizer = windowPorts!.CreateResizer(window);
             RegisterResizeGrips(window, previewResizer);
-            window.UpdateLayout(); VisualAssetChecks.Observe(550); Refresh(window); VisualAssetChecks.Drain();
-            if (switchTarget == "classic") {
-                cost!.ClassicShell();
+            if (scenePreview) {
+                RunScenePreview(window, view, interactive, previewResizer);
+                Native.Check(unexpectedPorts.Count == 0, "Unexpected startup or termination port during preview: " + string.Join(", ", unexpectedPorts));
                 environment.AssertNoForbiddenIo();
                 return;
             }
+            window.UpdateLayout(); VisualAssetChecks.Observe(550); Refresh(window); VisualAssetChecks.Drain();
             if (captureMore) {
                 previewPage = (int)FormMain.PageType.Other;
                 CaptureMore(window, view, morePreview!, light => previewDarkText = light, captureLinks);
@@ -213,14 +221,6 @@ internal static class GlassWindowIntegrationChecks {
                 previewMotion = true;
                 Refresh(window);
                 LauncherBackgroundChecks.Run(window, view, movie);
-                environment.AssertNoForbiddenIo();
-                return;
-            }
-            if (Environment.GetEnvironmentVariable("PCLLF_RENDER_HANDOFF") is { Length: > 0 } handoff) {
-                previewMotion = true;
-                Refresh(window);
-                // The real handoff starts in a UI event. Keep its async continuations on the WPF dispatcher.
-                window.Dispatcher.Invoke(() => WindowPairChecks.Run(window, view, wallpaper, handoff));
                 environment.AssertNoForbiddenIo();
                 return;
             }
@@ -283,7 +283,7 @@ internal static class GlassWindowIntegrationChecks {
                 return;
             }
             if (onboardingOnly) {
-                CheckClassicSwitchGuide(window, view, integration);
+                CheckOnboardingTour(window, view, integration);
                 Native.Check(unexpectedPorts.Count == 0, "The onboarding tour entered guarded startup services.");
                 return;
             }
@@ -352,7 +352,7 @@ internal static class GlassWindowIntegrationChecks {
             Native.Check(CountDesktopBackdropWindows() == initialBackdropWindows,
                 "The workspace created a native desktop-blur companion without a wallpaper.");
             Console.WriteLine("Actual workspace FormMain: launcher-owned background; no native desktop backdrop.");
-            if (!interactive) CheckClassicSwitchGuide(window, view, integration);
+            if (!interactive) CheckOnboardingTour(window, view, integration);
             Native.Cache("UiGlassWallpaperPath", wallpaper); Refresh(window);
             VisualAssetChecks.Pump(() => Part<Image>(view, "WallpaperImage").Source is not null,
                 "the static wallpaper decoded on the background thread");
@@ -364,17 +364,18 @@ internal static class GlassWindowIntegrationChecks {
             Native.Check(CountDesktopBackdropWindows() == initialBackdropWindows,
                 "Wallpaper mode created a native desktop-blur companion.");
             if (!interactive) {
-                ShellSwitchMemoryChecks.CheckLaunchLogWindow(window);
+                LaunchLogChecks.CheckLaunchLogWindow(window);
                 if (Environment.GetEnvironmentVariable("PCLLF_LOG_PREVIEW") is { Length: > 0 }) {
                     bool originalInk = previewDarkText;
                     try {
                         previewDarkText = !originalInk;
                         Refresh(window);
                         VisualAssetChecks.Observe(450);
-                        ShellSwitchMemoryChecks.CheckLaunchLogWindow(window);
+                        LaunchLogChecks.CheckLaunchLogWindow(window);
                     } finally { previewDarkText = originalInk; Refresh(window); }
                 }
             }
+            if (logOnly) { environment.AssertNoForbiddenIo(); return; }
             if (!interactive) source = CheckWallpaperFileRecovery(window, view, wallpaper);
             bool tooltipInk = previewDarkText;
             try { CheckWallpaperToolTip(window, view, source, darkText => previewDarkText = darkText); }
@@ -554,8 +555,7 @@ internal static class GlassWindowIntegrationChecks {
                 return;
             }
             var about = (GlassAboutPage)view.PageContentHost.Content;
-            var rows = Descendants<Expander>(about).ToArray();
-            Native.Check(rows.Length == 4, "About details were not grouped.");
+            var rows = CheckAboutSections(about);
             foreach (var row in rows)
             {
                 row.IsExpanded = true;
@@ -578,6 +578,25 @@ internal static class GlassWindowIntegrationChecks {
             Native.Cache("UiLauncherColorMode", oldMode);
             Native.Static("PCL.ModSecret", "ThemeRefresh", 0);
         }
+    }
+
+    private static Expander[] CheckAboutSections(FrameworkElement about)
+    {
+        // Theme credits are eagerly visible. The original four disclosures stay
+        // lazy, including the potentially large bundled licenses.
+        static bool ThemeCredits(Expander row) => row.Content is StackPanel panel &&
+            AutomationProperties.GetAutomationId(panel) == "Neuro.Credits";
+        if (NeuroSceneOptions.Enabled)
+            VisualAssetChecks.Pump(() => Descendants<Expander>(about).Any(ThemeCredits), "theme credits rendered in About");
+        var rows = Descendants<Expander>(about).ToArray();
+        var credits = rows.Where(ThemeCredits).ToArray();
+        Native.Check(credits.Length == (NeuroSceneOptions.Enabled ? 1 : 0) && credits.All(row => row.IsExpanded),
+            "About has missing, duplicated or collapsed theme credits.");
+        var details = rows.Where(row => !ThemeCredits(row)).ToArray();
+        var titles = new[] { "原项目鸣谢", "项目说明", "隐私与法律", "许可与版权声明" }.Select(PCLCS.LauncherText.Get);
+        Native.Check(details.Select(AutomationProperties.GetName).SequenceEqual(titles) &&
+            details.All(row => !row.IsExpanded && row.Content is null), "The four About details must load only on request.");
+        return details;
     }
 
     private static void CheckTerracottaStages(FormMain window, GlassLauncherView view, FrameworkElement lobby,
@@ -1364,7 +1383,7 @@ internal static class GlassWindowIntegrationChecks {
             VisualAssetChecks.Pump(() => view.PageContentHost.Content?.GetType().Name == "GlassResourceBrowserPage" &&
                 !ReferenceEquals(results, view.PageContentHost.Content), "favorites open a native local-search page");
             Native.Check(ReferenceEquals(window.PageRight, view.PageContentHost.Content) &&
-                window.PageCurrentSub == FormMain.PageSubType.DownloadDataPack, "Favorites reused the classic page or lost the selected category.");
+                window.PageCurrentSub == FormMain.PageSubType.DownloadDataPack, "Favorites reused the legacy page or lost the selected category.");
 
             // Preview detaches the production navigation handler. Exercise it directly here.
             var runtime = Native.Get(Native.Get(window, "glassShell")!, "_runtime")!;
@@ -1526,7 +1545,7 @@ internal static class GlassWindowIntegrationChecks {
             VisualAssetChecks.Pump(() => view.PageContentHost.Content?.GetType().Name == "GlassInstanceSelectionPage",
                 "selecting a game instance mounts the direct page");
             Native.Check(ReferenceEquals(window.PageRight, view.PageContentHost.Content),
-                "The glass instance chooser created the classic folder sidebar or right page.");
+                "The glass instance chooser created the legacy folder sidebar or right page.");
             Native.Check(Descendants<TextBlock>(Part<StackPanel>(view, "SidebarPanel")).Any(text => text.Text == "文件夹列表"),
                 "The native instance chooser lost the file-folder sidebar.");
             GlassFeedbackChecks.ActionGlyphs((GlassInstanceSelectionPage)view.PageContentHost.Content);
@@ -1559,7 +1578,7 @@ internal static class GlassWindowIntegrationChecks {
             VisualAssetChecks.Pump(() => view.PageContentHost.Content?.GetType().Name == "GlassInstanceJavaPage",
                 "the instance Java options mount directly");
             Native.Check(ReferenceEquals(window.PageRight, view.PageContentHost.Content),
-                "Instance Java created the classic settings page.");
+                "Instance Java created the legacy settings page.");
         }
         finally
         {
@@ -1586,9 +1605,7 @@ internal static class GlassWindowIntegrationChecks {
             var links = Descendants<Button>(about).Select(AutomationProperties.GetName).ToList();
             Native.Check(new[] { "支持原作者", "检查更新", "项目仓库", "GitHub 主页" }.All(links.Contains),
                 "About action labels are missing.");
-            var sections = Descendants<Expander>(about).ToArray();
-            Native.Check(sections.Length == 4 && sections.All(section => !section.IsExpanded && section.Content is null),
-                "About details must load only on request.");
+            var sections = CheckAboutSections(about);
             var credits = sections.Single(section => section.Header is TextBlock { Text: "原项目鸣谢" });
             credits.IsExpanded = true;
             VisualAssetChecks.Pump(() => Descendants<TextBlock>(about).Any(block => block.Text == "bangbang93"),
@@ -1848,15 +1865,40 @@ internal static class GlassWindowIntegrationChecks {
         int original = Settings.Get<int>(VisualProfiles.Key);
         bool wanted = Settings.Get<bool>("UiMusicVisualizerEnabled");
         int blur = Settings.Get<int>("UiBackgroundBlur");
-        var music = Descendants<GlassSettingRow>(page).Single(row => row.Title.Text == "音频可视化");
-        var spectrum = Descendants<CheckBox>(music).Single();
+        bool dedicated = Native.Main.GetType("PCL.NeuroMusicPage") != null;
+        using var music = dedicated ? GlassPersonalizationPage.CreateMusicSettings(() => view.WallpaperColors) : null;
+        Window? host = null;
         try {
             Native.Cache("UiMusicVisualizerEnabled", true);
             Native.Cache("UiBackgroundBlur", 12);
+            if (music != null) {
+                Native.Check(!Descendants<CheckBox>(page).Any(box => AutomationProperties.GetAutomationId(box) == "UiMusicVisualizerEnabled") &&
+                    !Descendants<StackPanel>(page).Any(panel => AutomationProperties.GetName(panel) == PCLCS.LauncherText.Get("音频可视化配色")),
+                    "The theme still exposes music settings on the personalization page.");
+                var background = Descendants<StackPanel>(page).Single(panel => AutomationProperties.GetName(panel) == PCLCS.LauncherText.Get("背景"));
+                Native.Check(Descendants<GlassWallpaperSettingRow>(background).Count() == 1 &&
+                    Descendants<Button>(background).Count(b => AutomationProperties.GetAutomationId(b) is
+                        "Neuro.Preset.Composition" or "Neuro.Preset.MachineLove") == 2,
+                    "The two presets and the local wallpaper picker must share one background card.");
+                host = new Window { Content = music, Width = 820, Height = 720, ShowActivated = false,
+                    ShowInTaskbar = false, Left = -30000, Top = -30000, WindowStyle = WindowStyle.None };
+                host.Show();
+                music.Open();
+                host.UpdateLayout();
+                var labels = Descendants<GlassSettingRow>(music).Where(row => row.IsVisible).Select(row => row.Title.Text).ToArray();
+                var playback = Descendants<ComboBox>(music).Single(box => AutomationProperties.GetAutomationId(box) == "Neuro.Music.PlaybackMode");
+                Native.Check(new[] { "音量", "随启动器自动播放", "游戏启动与退出", "播放模式" }.Select(PCLCS.LauncherText.Get).All(labels.Contains) &&
+                    playback.Items.Count == 3 && playback.SelectedIndex == (Settings.Get<bool>("UiMusicRandom") ? 1 : Settings.Get<bool>("UiMusicRepeatOne") ? 2 : 0) &&
+                    !Descendants<VisualProfilePicker>(music).Any(), "The standalone music settings are incomplete.");
+            }
+            var spectrum = Descendants<CheckBox>(music ?? page).Single(box =>
+                AutomationProperties.GetAutomationId(box) == "UiMusicVisualizerEnabled");
             foreach (var mode in new[] { VisualProfile.Quality, VisualProfile.Performance, VisualProfile.Balanced }) {
                 var button = buttons.Single(b => AutomationProperties.GetAutomationId(b) == VisualProfiles.Key + "." + mode);
                 button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
                 window.UpdateLayout();
+                music?.Refresh();
+                host?.UpdateLayout();
                 bool light = mode == VisualProfile.Performance;
                 Native.Check(button.IsChecked == true && buttons.Count(b => b.IsChecked == true) == 1 &&
                     Settings.Get<int>(VisualProfiles.Key) == (int)mode && PCLLF.Wpf.Motion.MotionPreferences.Profile == mode &&
@@ -1864,15 +1906,20 @@ internal static class GlassWindowIntegrationChecks {
                 Native.Check(Settings.Get<bool>("UiMusicVisualizerEnabled") && spectrum.IsChecked == !light &&
                     spectrum.IsEnabled == !light && Settings.Get<int>("UiBackgroundBlur") == 12,
                     "Profile switching changed a saved preference or left a stale switch: " + mode);
+                if (music != null)
+                    Native.Check(Descendants<GlassSidebarColorEditor>(music).Any(editor => editor.IsVisible) == !light,
+                        "Standalone spectrum palette did not follow the visual profile: " + mode);
                 Native.Check(button.ActualWidth > 85 && Descendants<TextBlock>(button).Any(t => t.ActualWidth > 0),
                     "Missing profile option label.");
                 if (mode == VisualProfile.Balanced)
-                    OriginalClassicFrontendChecks.PreviewVisibility(picker, "profiles-modern");
+                    PreviewVisibility(picker, "profiles-modern");
             }
             Settings.Entries[VisualProfiles.Key].ValueCache.Clear();
             Native.Check(Settings.Get<int>(VisualProfiles.Key) == (int)VisualProfile.Balanced &&
                 !PCLCS.ShellScopedSettings.IsScoped(VisualProfiles.Key), "Profile did not persist as a shared setting.");
         } finally {
+            music?.Leave();
+            host?.Close();
             Native.Cache("UiMusicVisualizerEnabled", wanted);
             Native.Cache("UiBackgroundBlur", blur);
             Settings.Set(VisualProfiles.Key, original);
@@ -1922,7 +1969,7 @@ internal static class GlassWindowIntegrationChecks {
                 window.UpdateLayout();
                 var active = (FrameworkElement)link.Template.FindName("TrackActive", link);
                 VisualAssetChecks.Pump(() => active.Opacity > .99, "hidden multiplayer button reveals its active state");
-                OriginalClassicFrontendChecks.PreviewVisibility(visibility, "modern");
+                PreviewVisibility(visibility, "modern");
             } finally {
                 Native.Cache("UiHiddenPageLink", previousLink);
                 page.Refresh();
@@ -2614,9 +2661,30 @@ internal static class GlassWindowIntegrationChecks {
         }
     }
 
-    private static void CheckClassicSwitchGuide(FormMain window, GlassLauncherView view, object integration)
+    internal static void PreviewVisibility(FrameworkElement element, string name) {
+        if (Environment.GetEnvironmentVariable("PCLLF_VISIBILITY_PREVIEW") is not { Length: > 0 } dir) return;
+        if (!element.IsLoaded) {
+            element.Measure(new Size(680, double.PositiveInfinity));
+            element.Arrange(new Rect(0, 0, 680, element.DesiredSize.Height));
+            element.UpdateLayout();
+        }
+        var bounds = new Rect(element.RenderSize);
+        var viewbox = VisualTreeHelper.GetParent(element) is Visual parent
+            ? element.TransformToAncestor(parent).TransformBounds(bounds) : bounds;
+        var visual = new DrawingVisual();
+        using (var drawing = visual.RenderOpen()) {
+            drawing.DrawRectangle(Brushes.WhiteSmoke, null, bounds);
+            drawing.DrawRectangle(new VisualBrush(element) { AutoLayoutContent = false, ViewboxUnits = BrushMappingMode.Absolute,
+                Viewbox = viewbox }, null, bounds);
+        }
+        var bitmap = new RenderTargetBitmap((int)Math.Ceiling(bounds.Width), (int)Math.Ceiling(bounds.Height), 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(visual);
+        VisualAssetChecks.Save(bitmap, System.IO.Path.Combine(dir, name + ".png"));
+    }
+
+    private static void CheckOnboardingTour(FormMain window, GlassLauncherView view, object integration)
     {
-        string[] keys = ["UiOnboardingStep", "UiOnboardingTour", "UiOnboardingShellHistory"];
+        string[] keys = [OnboardingBackend.OnboardingStepSetting, OnboardingBackend.OnboardingTourSetting];
         var saved = keys.Select(key =>
         {
             var cache = Settings.Entries[key].ValueCache;
@@ -2635,18 +2703,19 @@ internal static class GlassWindowIntegrationChecks {
                 if (!keys.Contains(key, StringComparer.Ordinal)) write(path, key, value);
             }));
             foreach (string key in keys) Native.Cache(key, 0);
-            Native.Check(OnboardingBackend.RecordShellOpened(classic: false, switchedFromClassic: true),
-                "The first classic-to-workbench switch with no stored shell history did not select the short guide.");
-            window.ShowClassicSwitchIntroduction();
+            new OnboardingBackend().SaveProgress(new OnboardingProgress(OnboardingStep.Tour, 0));
+            var flow = GlassOnboardingFlow.Create(window, view);
+            Native.Set(integration, "_onboarding", flow);
+            flow!.OnInterfaceShown();
             window.UpdateLayout();
-            var next = Descendants<Button>(view).Single(button => Equals(button.Content, "开始界面导览"));
-            Native.Check(next.IsVisible && !view.IsSplashing && window.GlassOnboardingActive,
-                "The first switch must open the introduction on the loaded workbench.");
-            next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             window.UpdateLayout();
+            int[] order = NeuroSceneOptions.Enabled ? [0, 8, 1, 2, 3, 4, 5, 9, 6, 7] : [0, 8, 1, 2, 3, 4, 5, 6, 7];
+            var stops = (Array)Native.Property(flow.GetType(), "Stops").GetValue(flow)!;
+            Native.Check(stops.Cast<object>().Select(s => (int)Native.Property(s.GetType(), "SavedIndex").GetValue(s)!)
+                .SequenceEqual(order), "Guide order changed an existing saved stop or misplaced Neuro Music.");
             Native.Check(new OnboardingBackend().ReadProgress().Step == OnboardingStep.Tour &&
-                Descendants<TextBlock>(view).Any(text => text.Text == "熟悉界面 · 1 / 9"),
-                "The introduction button must enter the interface tour directly.");
+                Descendants<TextBlock>(view).Any(text => text.Text == $"熟悉界面 · 1 / {order.Length}"),
+                "The saved tour must resume directly.");
             var tour = Native.Get(integration, "_onboarding")!;
             var layer = (Grid)Native.Get(tour, "_tourLayer")!;
             var forward = (Button)Native.Get(tour, "_cardNext")!;
@@ -2659,17 +2728,17 @@ internal static class GlassWindowIntegrationChecks {
                 Math.Abs(hole.Left - bounds.Left) < 2 && Math.Abs(hole.Top - bounds.Top) < 2 &&
                 Math.Abs(hole.Width - bounds.Width) < 2 && Math.Abs(hole.Height - bounds.Height) < 2,
                 "the second tour spotlight reaches the launch-options button");
-            Native.Check(Descendants<TextBlock>(layer).Any(text => text.Text == "熟悉界面 · 2 / 9") &&
+            Native.Check(Descendants<TextBlock>(layer).Any(text => text.Text == $"熟悉界面 · 2 / {order.Length}") &&
                 Descendants<TextBlock>(layer).Any(text => text.Text == "更多启动选项") &&
-                ((Panel)Native.Get(tour, "_cardDots")!).Children.Count == 9 &&
+                ((Panel)Native.Get(tour, "_cardDots")!).Children.Count == order.Length &&
                 new OnboardingBackend().ReadProgress().TourIndex == 8, "Launch options lost their title, progress or saved position.");
             forward.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Native.Check(new OnboardingBackend().ReadProgress().TourIndex == 1, "The instance selector lost its old saved ID.");
             ((Button)Native.Get(tour, "_cardBack")!).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Native.Check(new OnboardingBackend().ReadProgress().TourIndex == 8, "Back did not return to launch options.");
             Native.Call(tour.GetType(), "StartTour", tour, 7);
-            Native.Check(Descendants<TextBlock>(layer).Any(text => text.Text == "熟悉界面 · 9 / 9") &&
-                Equals(forward.Content, "完成"), "The old final stop must resume at the end of the nine-step tour.");
+            Native.Check(Descendants<TextBlock>(layer).Any(text => text.Text == $"熟悉界面 · {order.Length} / {order.Length}") &&
+                Equals(forward.Content, "完成"), "The previous final stop must resume at the end of the tour.");
         }
         finally
         {
@@ -2684,7 +2753,7 @@ internal static class GlassWindowIntegrationChecks {
             Refresh(window);
             VisualAssetChecks.Drain();
         }
-        Console.WriteLine("PASS first classic-to-modern switch introduction opens directly into the workbench tour.");
+        Console.WriteLine("PASS resuming the workbench tour from saved progress.");
     }
 
     private static void Refresh(FormMain window) => Native.Call(typeof(FormMain), "RefreshGlassShell", window);

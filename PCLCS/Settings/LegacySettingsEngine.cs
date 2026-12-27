@@ -274,7 +274,7 @@ public sealed partial class LegacySettingsEngine<TInstance, TEntry, TPlan>
     public void ResetSavedPreference(string key) => ResetCoreImpl(key, null, keepSavedValue: true);
 
     private void ResetCoreImpl(string key, TInstance? instance, bool keepSavedValue) {
-        // Reset must not resurrect an old UiPerformanceMode=True after the next shell switch.
+        // Reset must not resurrect an old UiPerformanceMode=True after restarting.
         if (key == VisualProfiles.LegacyKey) key = VisualProfiles.Key;
         if (key == VisualProfiles.Key) keepSavedValue = true;
         TEntry entry = Find(key);

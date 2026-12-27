@@ -1,9 +1,4 @@
 // SPDX-License-Identifier: MPL-2.0
-extern alias classic;
-extern alias classicPresentation;
-extern alias classicWpf;
-using ClassicShell = classicPresentation::PCLLF.Presentation.Shell;
-using ClassicEffects = classicWpf::PCLLF.Wpf.Glass.UiEffects;
 using System.Reflection;
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
@@ -35,40 +30,37 @@ internal static class GlassModalLifecycleChecks {
             Left = -30000, Top = -30000, ShowActivated = false, ShowInTaskbar = false };
         try {
             window.Show();
-            foreach (bool classic in new[] { false, true }) {
-                foreach (int fit in new[] { 4, 1, 3, 5, 11, 6, 9, 2, 10, 7, 12, 8, 0 }) {
-                    var initial = new Size(500, 360);
-                    viewport.Width = initial.Width; viewport.Height = initial.Height;
+            foreach (int fit in new[] { 4, 1, 3, 5, 11, 6, 9, 2, 10, 7, 12, 8, 0 }) {
+                var initial = new Size(500, 360);
+                viewport.Width = initial.Width; viewport.Height = initial.Height;
+                window.UpdateLayout();
+                int mode = GlassBackdropSampling.WallpaperMode(source, fit, initial, false);
+                image.Source = GlassBackdropSampling.PlaceWallpaper(image, source, mode, initial);
+                foreach (var size in new[] { initial, new Size(772, 238), new Size(295, 510), new Size(188, 134), initial }) {
+                    viewport.Width = size.Width; viewport.Height = size.Height;
                     window.UpdateLayout();
-                    int mode = GlassBackdropSampling.WallpaperMode(source, fit, initial, false);
-                    image.Source = classic ? classicWpf::PCLLF.Wpf.Glass.GlassBackdropSampling.PlaceWallpaper(image, source, mode, initial) :
-                        GlassBackdropSampling.PlaceWallpaper(image, source, mode, initial);
-                    foreach (var size in new[] { initial, new Size(772, 238), new Size(295, 510), new Size(188, 134), initial }) {
-                        viewport.Width = size.Width; viewport.Height = size.Height;
-                        window.UpdateLayout();
-                        var rect = image.TransformToVisual(viewport).TransformBounds(new Rect(image.RenderSize));
-                        if (fit is 3 or 4) {
-                            Native.Check(Math.Abs(rect.Width - size.Width) < 1 && Math.Abs(rect.Height - size.Height) < 1,
-                                $"Fill or tile coverage drifted at {size} (fit {fit}, {rect}).");
-                            if (fit == 4) Native.Check(image.Source is DrawingImage { Drawing: GeometryDrawing {
-                                Brush: ImageBrush { TileMode: TileMode.Tile, Viewport: { Width: 320, Height: 180 } } } },
-                                "Window resize changed tile size.");
-                            continue;
-                        }
-                        double scale = fit == 1 ? 1 : Math.Max(size.Width / 320, size.Height / 180);
-                        double x = fit is 5 or 7 or 9 ? 0 : fit is 6 or 8 or 10 ? 1 : .5;
-                        double y = fit is 5 or 6 or 11 ? 0 : fit is 7 or 8 or 12 ? 1 : .5;
-                        Native.Check(ReferenceEquals(source, image.Source) && Math.Abs(rect.Width - 320 * scale) < 1 &&
-                            Math.Abs(rect.Height - 180 * scale) < 1 && Math.Abs(rect.Left - (size.Width - rect.Width) * x) < 1 &&
-                            Math.Abs(rect.Top - (size.Height - rect.Height) * y) < 1,
-                            $"Wallpaper fit={fit}, classic={classic}, size={size}, source bounds={rect}, scale={scale}.");
+                    var rect = image.TransformToVisual(viewport).TransformBounds(new Rect(image.RenderSize));
+                    if (fit is 3 or 4) {
+                        Native.Check(Math.Abs(rect.Width - size.Width) < 1 && Math.Abs(rect.Height - size.Height) < 1,
+                            $"Fill or tile coverage drifted at {size} (fit {fit}, {rect}).");
+                        if (fit == 4) Native.Check(image.Source is DrawingImage { Drawing: GeometryDrawing {
+                            Brush: ImageBrush { TileMode: TileMode.Tile, Viewport: { Width: 320, Height: 180 } } } },
+                            "Window resize changed tile size.");
+                        continue;
                     }
+                    double scale = fit == 1 ? 1 : Math.Max(size.Width / 320, size.Height / 180);
+                    double x = fit is 5 or 7 or 9 ? 0 : fit is 6 or 8 or 10 ? 1 : .5;
+                    double y = fit is 5 or 6 or 11 ? 0 : fit is 7 or 8 or 12 ? 1 : .5;
+                    Native.Check(ReferenceEquals(source, image.Source) && Math.Abs(rect.Width - 320 * scale) < 1 &&
+                        Math.Abs(rect.Height - 180 * scale) < 1 && Math.Abs(rect.Left - (size.Width - rect.Width) * x) < 1 &&
+                        Math.Abs(rect.Top - (size.Height - rect.Height) * y) < 1,
+                        $"Wallpaper fit={fit}, size={size}, source bounds={rect}, scale={scale}.");
                 }
             }
             Native.Check(GlassBackdropSampling.WallpaperMode(source, 0, new Size(900, 500), false) == 4 &&
                 GlassBackdropSampling.WallpaperMode(source, 4, new Size(900, 500), true) == 2,
                 "Automatic tiling or live video policy changed.");
-            Console.WriteLine("PASS 13 wallpaper modes across 5 viewport sizes in both shells, no timer-driven refresh.");
+            Console.WriteLine("PASS 13 wallpaper modes across 5 viewport sizes, no timer-driven refresh.");
         } finally { window.Close(); }
     }
 
@@ -81,8 +73,7 @@ internal static class GlassModalLifecycleChecks {
         }
         if (Environment.GetEnvironmentVariable("PCLLF_TEST_MOTION_GPU") == "1") {
             CaptureBlur(Environment.GetEnvironmentVariable("PCLLF_MODAL_SAMPLE"));
-            CheckLiveModal(false);
-            CheckLiveModal(true);
+            CheckLiveModal();
         }
         StateOnly();
         DialogTextRendering();
@@ -149,9 +140,8 @@ internal static class GlassModalLifecycleChecks {
         } finally { window.Close(); }
     }
 
-    private static void CheckLiveModal(bool legacy) {
-        var type = legacy ? typeof(classic::PCL.FormMain).Assembly.GetType("PCL.GlassModalEffects", true)! :
-            Native.Type("PCL.GlassModalEffects");
+    private static void CheckLiveModal() {
+        var type = Native.Type("PCL.GlassModalEffects");
         var background = new Border { Background = Brushes.SteelBlue };
         var scrim = new Border();
         var dialog = new Border { Child = new TextBox { Text = "Live input" }, Width = 180, Height = 64 };
@@ -162,16 +152,15 @@ internal static class GlassModalLifecycleChecks {
             window.Show();
             window.UpdateLayout();
             VisualAssetChecks.Drain();
-            if (legacy) ClassicEffects.SetBackend(window, 1);
-            else UiEffects.SetBackend(window, 1);
-            VisualAssetChecks.Pump(() => legacy ? ClassicEffects.CanUseShader(background) : UiEffects.CanUseShader(background),
-                $"WPF hardware tier for modal, classic={legacy}", 3000);
+            UiEffects.SetBackend(window, 1);
+            VisualAssetChecks.Pump(() => UiEffects.CanUseShader(background),
+                $"WPF hardware tier for modal", 3000);
             using var effects = (IDisposable)Activator.CreateInstance(type, Native.Flags, null,
                 [root, background, scrim, dialog], null)!;
             void Set(object? message) => Native.Call(type, "SetMessage", effects, message);
             Set(new object());
             Native.Check(background.Effect?.GetType().Name == "SceneBlurEffect" && dialog.Effect == null &&
-                dialog.IsHitTestVisible && !background.IsHitTestVisible, $"Missing modal shader or input isolation, classic={legacy}.");
+                dialog.IsHitTestVisible && !background.IsHitTestVisible, $"Missing modal shader or input isolation.");
             Set(null);
             Set(new object());
             VisualAssetChecks.Drain();
@@ -179,7 +168,7 @@ internal static class GlassModalLifecycleChecks {
                 "Reopening a modal lost its background shader.");
             Set(null);
             VisualAssetChecks.Pump(() => background.Effect == null && background.IsHitTestVisible, "live modal release");
-            Console.WriteLine($"PASS live modal reversal and release classic={legacy}.");
+            Console.WriteLine($"PASS live modal reversal and release.");
         } finally { window.Close(); }
     }
 
@@ -221,31 +210,6 @@ internal static class GlassModalLifecycleChecks {
             Native.Check(request.IsExited && request.Result is null && !request.WaitFrame.Continue && actions == 0,
                 "Dismissing a dialog selected an action without an explicit choice.");
         }
-    }
-
-    internal static void ClassicReportDialog(FixtureEnvironment environment) {
-        var window = new Window();
-        try {
-            foreach (int choice in new[] { 1, 3 }) {
-                var panel = new Grid();
-                var queue = new ConcurrentQueue<ClassicShell.MainMessageData<int, int>>();
-                var host = new ClassicShell.MainMessageHost<ClassicShell.MainMessageData<int, int>, int> {
-                    Window = () => window, Panel = () => panel, IsUiThread = () => true, DragStop = () => { },
-                    Queue = () => queue, Create = () => new(), Text = 1,
-                    CreateText = request => {
-                        request.Result = choice;
-                        request.WaitFrame.Continue = false;
-                        return new Border();
-                    }
-                };
-                var messages = new ClassicShell.MainMessageRuntime<ClassicShell.MainMessageData<int, int>, int, int>(host);
-                int result = messages.Show("Fixture", "Minecraft 出现错误", "确定", "", "导出错误报告");
-                Native.Check(result == choice && queue.IsEmpty && panel.Children.Count == 1,
-                    $"Classic report returned before the user chose button {choice}.");
-                messages.Show("Notice");
-                Native.Check(queue.Count == 1, "An ordinary notification unexpectedly waited for input.");
-            }
-        } finally { window.Close(); }
     }
 
     private static void PresentationFailureDoesNotChooseAnAction() {

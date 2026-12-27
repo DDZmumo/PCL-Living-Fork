@@ -3,7 +3,7 @@ using System;
 
 namespace PCLCS;
 
-// Stable on-disk values shared by both frontends. Do not infer them from translated captions.
+// Stable on-disk values. Do not infer them from translated captions.
 public enum VisualProfile { Quality = 0, Balanced = 1, Performance = 2 }
 
 public static class VisualProfiles {

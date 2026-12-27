@@ -7,10 +7,6 @@ using System.Text;
 
 namespace PCLCS;
 
-// Both launcher shells compile their own WPF window class. This shared identity
-// lets a new launch retire the previous log even after switching shells.
-public interface IMinecraftLaunchLogWindow { }
-
 /// <summary>One bounded display queue per launch, independent from its optional archive writer.</summary>
 public sealed class MinecraftLaunchLog
 {

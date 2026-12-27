@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MPL-2.0
-extern alias classic;
 using System.Collections;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -268,36 +267,6 @@ internal static class LauncherBackgroundChecks {
                 }
             }
         }
-
-        ShellSwitchMemoryChecks.CheckClassicRelease(false, classicWindow => {
-            classic::PCL.ModMain.FrmMain = classicWindow;
-            var old = classic::PCL.ModWatcher.HasRunningMinecraft;
-            try {
-                bool visible = false;
-                classicWindow.ContentRendered += (_, _) => visible = true;
-                classicWindow.Show();
-                VisualAssetChecks.Pump(() => visible, "first classic frame after stopping the video");
-                var classicState = LauncherActivity.For(classicWindow);
-                classicWindow.Hide();
-                Native.Check(classicState.Sleeping, "Classic hidden window remained active.");
-                classicWindow.Show();
-                Native.Check(!classicState.Sleeping, "Classic window did not resume.");
-                classic::PCL.ModWatcher.HasRunningMinecraft = true;
-                Native.Call(classicWindow.GetType(), "UpdateGameSleep", classicWindow);
-                Native.Check(!classicWindow.IsActive && classicState.Sleeping, "Inactive classic window ignored game start.");
-                if (measure) {
-                    VideoSoakChecks.Wait(TimeSpan.FromSeconds(3));
-                    Native.Check((long)Native.Get(classicWindow, "_lastGameReclaim")! > 0,
-                        "Classic did not start the deep memory pass.");
-                    using var app = Process.GetCurrentProcess();
-                    Console.WriteLine($"CLASSIC-GAME ws={app.WorkingSet64} private={app.PrivateMemorySize64} managed={GC.GetTotalMemory(false)}");
-                }
-                classic::PCL.ModWatcher.HasRunningMinecraft = false;
-                Native.Call(classicWindow.GetType(), "UpdateGameSleep", classicWindow);
-                Native.Check(!classicState.Sleeping, "Classic window ignored final game exit.");
-                Console.WriteLine("PASS classic automatic suspension, hidden window and game activity.");
-            } finally { classic::PCL.ModWatcher.HasRunningMinecraft = old; }
-        });
     }
 
     private static void CheckTimer(Window window) {

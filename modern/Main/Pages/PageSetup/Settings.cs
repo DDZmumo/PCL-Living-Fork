@@ -246,7 +246,6 @@ namespace PCL
             }
         }
 
-        internal static void SaveInitialShellStyle(int style) => Backend.SetQuietly("UiShellStyle", style);
         internal static void SaveCustomColors(string value) => Backend.SaveCustomColors(value);
 
         public static void Set(string Key, object Value, ModMinecraft.McInstance Instance = null)

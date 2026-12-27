@@ -31,7 +31,7 @@ public sealed class ResourceDownloadFolderHistory {
 
     public void InstanceSelected(string path) {
         lock (gate) {
-            // Both shells can construct a different model for the same instance.
+            // The launcher can construct a different model for the same instance.
             if (PathUtils.IsSame(selectedInstance, path)) return;
             selectedInstance = path;
             folders.Clear();

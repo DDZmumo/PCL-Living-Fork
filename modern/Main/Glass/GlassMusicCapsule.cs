@@ -11,6 +11,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Shapes;
 using PCLLF.Wpf.Glass;
 using PCLLF.Wpf.Motion;
@@ -63,7 +64,7 @@ public sealed class GlassMusicSurface : Grid
 /// folds the dock back into the corner and brings back the original round music button, which restores it.
 /// All playback goes through the original music runtime (<see cref="ModMusic"/>).
 /// </summary>
-internal sealed class GlassMusicPlayer
+internal sealed class GlassMusicPlayer : IDisposable
 {
     private enum PlayMode { Sequential, Shuffle, RepeatOne }
     private const string SequentialGlyph = "M3,5 H16 M3,12 H21 M16,7 L21,12 L16,17 M3,19 H12";
@@ -76,14 +77,24 @@ internal sealed class GlassMusicPlayer
     private const string ShuffleGlyph = "M4,7 H7 C11,7 13,17 17,17 H20 M17,14 L20,17 L17,20 M4,17 H7 C8.5,17 9.6,15.6 10.6,14 M13.4,10 C14.4,8.4 15.5,7 17,7 H20 M17,4 L20,7 L17,10";
     private const string ListGlyph = "M5,7 H19 M5,12 H19 M5,17 H13";
     private const string MinimiseGlyph = "M7,10 L12,15 L17,10";
+    private const string CloseGlyph = "M6,6 L18,18 M18,6 L6,18";
     private const string SpeakerGlyph = "M5,9.5 H8 L12,6 V18 L8,14.5 H5 Z M15.5,9 C16.5,10 16.5,14 15.5,15 M18,7 C20.3,9.3 20.3,14.7 18,17";
-    private const double Width = 252, Disc = 40;
+    private const double Width = 252;
+#if NEURO_SCENE
+    private const double Disc = 46;
+    private NeuroMusicDisc? _turntable;
+    private Grid _discHost = null!;
+    private Path _note = null!;
+    private bool _animationActive;
+#else
+    private const double Disc = 40;
+#endif
 
     // On the home page, expanding / minimising is kept (for the session). Elsewhere the player rests as the round button
     // and opens only until the next click outside it. The track list is always one-shot.
     private static bool _homeMinimised;
-    private bool _onHome = true, _awayExpanded, _cardOpen;
-    private bool _minimised => _onHome ? _homeMinimised : !_awayExpanded;
+    private bool _onHome = true, _onMusicPage, _musicPageMinimised, _awayExpanded, _cardOpen, _disposed;
+    private bool _minimised => _onMusicPage ? _musicPageMinimised : _onHome ? _homeMinimised : !_awayExpanded;
 
     private readonly GlassLauncherView _view;
     private readonly StackPanel _bar = new() { Width = Width, Margin = new Thickness(4, 4, 4, 2) };
@@ -94,6 +105,12 @@ internal sealed class GlassMusicPlayer
     private readonly Border _seekFill = new() { Height = 3, CornerRadius = new CornerRadius(1.5), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
     private readonly Ellipse _seekKnob = new() { Width = 9, Height = 9, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, RenderTransformOrigin = new Point(.5, .5) };
     private readonly ScaleTransform _knobScale = new(.6, .6);
+    private readonly TranslateTransform _pulseSlide = new();
+    private readonly Border _loadingPulse = new() {
+        Height = 3, CornerRadius = new CornerRadius(1.5), VerticalAlignment = VerticalAlignment.Center,
+        Visibility = Visibility.Collapsed, IsHitTestVisible = false
+    };
+    private bool _loading, _pulsing;
     private readonly Path _play = Glyph(PlayGlyph, 15, 1.7, fill: true);
     private readonly Button _modeButton;
     private PlayMode? _shownMode;
@@ -102,11 +119,14 @@ internal sealed class GlassMusicPlayer
     private readonly TextBlock _cardHeading = Label(12, FontWeights.SemiBold, secondary: true);
     private readonly Grid _volume = new() { Height = 18, Background = Brushes.Transparent, Cursor = Cursors.Hand, VerticalAlignment = VerticalAlignment.Center };
     private readonly Border _volumeFill = new() { Height = 4, CornerRadius = new CornerRadius(2), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
-    private readonly StackPanel _list = new();
+    private QueueList? _list;
+    private IReadOnlyList<string> _tracks = Array.Empty<string>();
+    private string _track = "";
+    private int _trackIndex = -1;
+    private long _nextListCheck;
     private readonly SpringMotion _cardMotion, _knobMotion;
     private readonly ScaleTransform _cardScale = new(1, 1);
     private readonly TranslateTransform _cardRise = new();
-    private string _listSignature = "";
     private bool _shown, _playing, _seeking;
     private double _lastRingProgress = double.NaN;
 
@@ -138,11 +158,34 @@ internal sealed class GlassMusicPlayer
         }
     }
 
+    // The music page keeps its own expanded preference. It does not change
+    // the home-page choice or claim that the home spectrum is visible.
+    internal bool OnMusicPage
+    {
+        get => _onMusicPage;
+        set {
+            if (_onMusicPage == value) return;
+            _onMusicPage = value;
+            _awayExpanded = false;
+            SetCard(false);
+            MinimisedChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    internal void SetAnimationActive(bool active)
+    {
+#if NEURO_SCENE
+        _animationActive = active;
+        _turntable?.SetMotion(active && IsDocked && _playing && !_loading);
+        SyncPulse();
+#endif
+    }
+
     /// <summary>A click landed outside the dock, the card and the round button: close the one-shot parts.</summary>
     internal void Dismiss()
     {
         SetCard(false);
-        if (!_onHome && _awayExpanded) SetMinimised(true);
+        if (!_onHome && !_onMusicPage && _awayExpanded) SetMinimised(true);
     }
 
     /// <summary>True while the track list card is open (or opening).</summary>
@@ -174,7 +217,7 @@ internal sealed class GlassMusicPlayer
         _card.Chrome.Padding = new Thickness(12, 12, 12, 10);
         _card.RenderTransform = new TransformGroup { Children = { _cardScale, _cardRise } };
         _card.SetValue(GlassLauncherView.PreventWindowDragProperty, true);
-        _card.Host.Content = BuildCard();
+        // Build the controls and virtualized list only when the playlist is opened.
         _view.AddMusicDockCompanion(_card);
 
         _cardMotion = new SpringMotion(_card, 0, value =>
@@ -208,6 +251,13 @@ internal sealed class GlassMusicPlayer
         var note = Glyph(NoteGlyph, 17, 1.5);
         note.SetResourceReference(Shape.StrokeProperty, "GlassTextBrush");
         disc.Children.Add(face); disc.Children.Add(track); disc.Children.Add(_ring); disc.Children.Add(note);
+#if NEURO_SCENE
+        _discHost = disc;
+        _note = note;
+        AutomationProperties.SetAutomationId(_place, "Neuro.Music.Lyric");
+#endif
+        _place.TextTrimming = TextTrimming.CharacterEllipsis;
+        _place.TextWrapping = TextWrapping.NoWrap;
         disc.MouseLeftButtonUp += (_, _) => SetCard(!_cardOpen);
         AutomationProperties.SetName(disc, LauncherText.Get("选择曲目"));
         header.Children.Add(disc);
@@ -215,6 +265,17 @@ internal sealed class GlassMusicPlayer
         _title.TextTrimming = TextTrimming.CharacterEllipsis; _place.Margin = new Thickness(0, 2, 0, 0);
         names.Children.Add(_title); names.Children.Add(_place);
         Grid.SetColumn(names, 1); header.Children.Add(names);
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var close = Circle(Glyph(CloseGlyph, 13, 1.65), "关闭播放器", () => {
+            CloseCard(immediate: true);
+            ModMusic.MusicClosePlayer();
+            Refresh();
+        });
+        close.Width = close.Height = 32;
+        close.Margin = new Thickness(0, 0, 4, 0);
+        AutomationProperties.SetAutomationId(close, "Neuro.Music.ClosePlayer");
+        Grid.SetColumn(close, 2);
+        header.Children.Add(close);
         return header;
     }
 
@@ -232,6 +293,17 @@ internal sealed class GlassMusicPlayer
         _seekKnob.SetResourceReference(Shape.FillProperty, "GlassTextBrush");
         _seekKnob.RenderTransform = _knobScale;
         _seek.Children.Add(Track(3, .22)); _seek.Children.Add(_seekFill); _seek.Children.Add(_seekKnob);
+        _loadingPulse.OpacityMask = new LinearGradientBrush {
+            StartPoint = new Point(0, 0), EndPoint = new Point(1, 0), RelativeTransform = _pulseSlide,
+            GradientStops = {
+                new GradientStop(Colors.Transparent, .15), new GradientStop(Colors.Black, .54),
+                new GradientStop(Colors.Black, .59), new GradientStop(Colors.Transparent, .72)
+            }
+        };
+        _loadingPulse.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background") { Source = _seekFill });
+        AutomationProperties.SetAutomationId(_loadingPulse, "Neuro.Music.LoadingPulse");
+        _loadingPulse.IsVisibleChanged += (_, _) => SyncPulse();
+        _seek.Children.Add(_loadingPulse);
         AutomationProperties.SetName(_seek, LauncherText.Get("播放进度"));
         _seek.MouseEnter += (_, _) => _knobMotion.Retarget(1.15, !MotionPreferences.AllowsAnimation);
         _seek.MouseLeave += (_, _) => { if (!_seek.IsMouseCaptured) _knobMotion.Retarget(.6, !MotionPreferences.AllowsAnimation); };
@@ -251,6 +323,30 @@ internal sealed class GlassMusicPlayer
     }
 
     private double Fraction(MouseEventArgs args) => Math.Clamp(args.GetPosition(_seek).X / Math.Max(1, _seek.ActualWidth), 0, 1);
+
+    private void SetLoading(bool loading)
+    {
+        if (_loading != loading) {
+            _loading = loading;
+            _loadingPulse.Visibility = loading ? Visibility.Visible : Visibility.Collapsed;
+            _seekFill.Visibility = _seekKnob.Visibility = loading ? Visibility.Hidden : Visibility.Visible;
+        }
+        SyncPulse();
+    }
+
+    private void SyncPulse()
+    {
+        bool run = _loading && !_disposed && _loadingPulse.IsVisible && MotionPreferences.AllowsAnimation &&
+            !SystemParameters.HighContrast && !GlassPerformance.Enabled;
+#if NEURO_SCENE
+        run &= _animationActive;
+#endif
+        if (run == _pulsing) return;
+        _pulsing = run;
+        _pulseSlide.BeginAnimation(TranslateTransform.XProperty, run
+            ? new DoubleAnimation(-.72, .85, TimeSpan.FromMilliseconds(1160)) { RepeatBehavior = RepeatBehavior.Forever }
+            : null);
+    }
 
     // shuffle · previous · play (filled) · next · list · minimise, evenly spaced.
     private FrameworkElement BuildControls()
@@ -296,9 +392,9 @@ internal sealed class GlassMusicPlayer
         _volume.MouseLeftButtonUp += (_, _) => _volume.ReleaseMouseCapture();
         Grid.SetColumn(_volume, 1); volumeRow.Children.Add(_volume);
         root.Children.Add(volumeRow);
-        var scroller = new ScrollViewer { Content = _list, MaxHeight = 220, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-        SmoothScroll.SetIsEnabled(scroller, true);
-        root.Children.Add(scroller);
+        _list = new QueueList(track => { ModMusic.MusicPlayTrack(track); Refresh(); });
+        _volume.SizeChanged += (_, _) => RefreshVolume();
+        root.Children.Add(_list);
         return root;
     }
 
@@ -307,56 +403,108 @@ internal sealed class GlassMusicPlayer
     /// <summary>Re-reads the music runtime (called from the shell's periodic refresh).</summary>
     internal void Refresh(bool updateDetails = true)
     {
-        bool available = ModMusic.MusicCount > 0;
+        if (_disposed) return;
+        bool available = ModMusic.MusicPlayerAvailable;
         if (available != _shown) { _shown = available; MinimisedChanged?.Invoke(this, EventArgs.Empty); }
         bool docked = available && Ready && !_minimised;
         _view.SetMusicDockVisible(docked);
         if (!docked)
         {
+            SetLoading(false);
             SetCard(false);
+#if NEURO_SCENE
+            _turntable?.SetMotion(false);
+#endif
+            if (!available && (_tracks.Count > 0 || _track.Length > 0)) ClearTracks();
             return;
         }
-        if (!updateDetails) return;
-        bool playing = ModMusic.MusicState == ModMusic.MusicStates.Play;
+        var state = ModMusic.MusicState;
+        bool playing = state == ModMusic.MusicStates.Play;
+        bool loading = playing && ModMusic.MusicIsLoading;
+        updateDetails |= loading != _loading;
+        SetLoading(loading);
+        if (!updateDetails) {
+#if NEURO_SCENE
+            _turntable?.SetMotion(_animationActive && playing && !loading);
+#endif
+            return;
+        }
         if (playing != _playing) { _playing = playing; _play.Data = Geometry.Parse(playing ? PauseGlyph : PlayGlyph); }
         string name = ModMusic.MusicCurrentName;
         string shown = string.IsNullOrEmpty(name) ? "背景音乐" : name;
         if (_title.Text != shown) _title.Text = shown;
-        IReadOnlyList<string> tracks = ModMusic.MusicTracks;
-        string current = ModMusic.MusicCurrentPath;
-        int index = 0;
-        while (index < tracks.Count && tracks[index] != current) index++;
-        _place.Text = (playing ? "正在播放" : "已暂停") + (index < tracks.Count ? $" · 第 {index + 1} / {tracks.Count} 首" : $" · 共 {tracks.Count} 首");
+        ReadTracks();
+        string stateText = loading ? "加载中" : playing ? "正在播放" : state == ModMusic.MusicStates.Pause ? "已暂停" : "待播放";
+        string caption = stateText + (_trackIndex >= 0 ? $" · 第 {_trackIndex + 1} / {_tracks.Count} 首" : $" · 共 {_tracks.Count} 首");
+        TimeSpan position = ModMusic.MusicPosition;
+#if NEURO_SCENE
+        if (_track.Length > 0 || _turntable != null) {
+            if (_turntable == null) {
+                _turntable = new NeuroMusicDisc(_place, ink => {
+                    _ring.Stroke = ink;
+                    _seekFill.Background = _volumeFill.Background = _seekKnob.Fill = ink;
+                });
+                _note.Visibility = Visibility.Collapsed;
+                _discHost.Children.Add(_turntable);
+            }
+            _turntable.Show(_track, caption, position, loading);
+            _turntable.SetMotion(_animationActive && playing && !loading);
+        } else
+#endif
+        _place.Text = caption;
         double progress = Math.Clamp(ModMusic.MusicProgress, 0, 1);
-        if (!_seeking) ShowSeekPosition(progress, ModMusic.MusicPosition);
+        if (!_seeking) ShowSeekPosition(progress, position);
         DrawRing(progress);
         _total.Text = Time(ModMusic.MusicDuration);
         RefreshMode();
-        if (_cardOpen) RefreshCard(tracks);
+        if (_cardOpen) RefreshCard();
     }
 
-    private void RefreshCard(IReadOnlyList<string> tracks)
+    private void ReadTracks(bool opening = false)
     {
-        string current = ModMusic.MusicCurrentPath;
-        _cardHeading.Text = $"播放列表 · 共 {tracks.Count} 首";
-        _volumeFill.Width = Math.Max(0, _volume.ActualWidth * Math.Clamp(Settings.Get<int>("UiMusicVolume") / 1000d, 0, 1));
-        string signature = string.Join("|", tracks) + "#" + current + "#" + _playing;
-        if (signature == _listSignature) return;
-        _listSignature = signature;
-        _list.Children.Clear();
-        foreach (string track in tracks)
-        {
-            bool active = track == current;
-            var name = Label(12.5, active ? FontWeights.SemiBold : FontWeights.Normal, secondary: !active);
-            name.Text = System.IO.Path.GetFileNameWithoutExtension(track); name.TextTrimming = TextTrimming.CharacterEllipsis;
-            var row = new Grid();
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(20) });
-            row.ColumnDefinitions.Add(new ColumnDefinition());
-            if (active) { Path mark = Glyph(_playing ? NoteGlyph : PauseGlyph, 11, 1.4); mark.SetResourceReference(Shape.StrokeProperty, "GlassTextBrush"); row.Children.Add(mark); }
-            Grid.SetColumn(name, 1); row.Children.Add(name);
-            string chosen = track;
-            _list.Children.Add(Row(row, name.Text, () => { ModMusic.MusicPlayTrack(chosen); Refresh(); }, active));
+        // MusicTracks is a thread-safe snapshot. Do not copy the entire queue
+        // on every transport refresh, nor rebuild its rows on pause/resume.
+        string current = ModMusic.MusicCurrentPath ?? "";
+        long now = Environment.TickCount64;
+        if (!opening && _track == current && _tracks.Count == ModMusic.MusicCount &&
+            (!_cardOpen || now < _nextListCheck)) return;
+        _nextListCheck = now + 1000;
+        var snapshot = ModMusic.MusicTracks;
+        if (!_tracks.SequenceEqual(snapshot, StringComparer.Ordinal)) _tracks = snapshot;
+        _track = current;
+        _trackIndex = -1;
+        for (int index = 0; index < _tracks.Count; index++)
+            if (_tracks[index] == current) { _trackIndex = index; break; }
+    }
+
+    private void ClearTracks()
+    {
+        _trackIndex = -1;
+        _tracks = Array.Empty<string>();
+        _track = "";
+        if (_list != null) _list.ItemsSource = null;
+#if NEURO_SCENE
+        if (_turntable != null) {
+            _turntable.Dispose();
+            _discHost.Children.Remove(_turntable);
+            _turntable = null;
+            _note.Visibility = Visibility.Visible;
+            _place.ToolTip = null;
+            _ring.SetResourceReference(Shape.StrokeProperty, "GlassTextBrush");
+            _seekFill.SetResourceReference(Border.BackgroundProperty, "GlassTextBrush");
+            _seekKnob.SetResourceReference(Shape.FillProperty, "GlassTextBrush");
         }
+#endif
+    }
+
+    private void RefreshVolume() =>
+        _volumeFill.Width = Math.Max(0, _volume.ActualWidth * Math.Clamp(Settings.Get<int>("UiMusicVolume") / 1000d, 0, 1));
+
+    private void RefreshCard(bool opening = false)
+    {
+        _cardHeading.Text = $"播放列表 · 共 {_tracks.Count} 首";
+        RefreshVolume();
+        _list!.Update(_tracks, _trackIndex, _playing, opening);
     }
 
     private void ShowSeek(double fraction) => ShowSeekPosition(fraction, TimeSpan.FromMilliseconds(ModMusic.MusicDuration.TotalMilliseconds * fraction));
@@ -434,7 +582,9 @@ internal sealed class GlassMusicPlayer
     internal void SetMinimised(bool minimised)
     {
         if (_minimised == minimised) return;
-        if (_onHome) _homeMinimised = minimised; else _awayExpanded = !minimised;
+        if (_onMusicPage) _musicPageMinimised = minimised;
+        else if (_onHome) _homeMinimised = minimised;
+        else _awayExpanded = !minimised;
         if (minimised) SetCard(false);
         Refresh();
         MinimisedChanged?.Invoke(this, EventArgs.Empty);
@@ -447,9 +597,10 @@ internal sealed class GlassMusicPlayer
         _cardOpen = next;
         if (_cardOpen)
         {
+            _card.Host.Content ??= BuildCard();
             _card.Visibility = Visibility.Visible;
-            _listSignature = "";
-            RefreshCard(ModMusic.MusicTracks);
+            ReadTracks(opening: true);
+            RefreshCard(opening: true);
         }
         _cardMotion.Retarget(_cardOpen ? 1 : 0, immediate || !MotionPreferences.AllowsAnimation);
         CardChanged?.Invoke(this, EventArgs.Empty);
@@ -493,22 +644,116 @@ internal sealed class GlassMusicPlayer
         return button;
     }
 
-    // Track row: full width, highlighted when it is the track in use.
-    private static Button Row(UIElement content, string name, Action click, bool active)
+    // Only materialize the visible songs. Recycled containers keep their button
+    // and text nodes, replacing just the path and current-track indicator.
+    private sealed class QueueList : ListBox
     {
-        var chrome = new FrameworkElementFactory(typeof(Border), "Chrome");
-        chrome.SetValue(Border.CornerRadiusProperty, new CornerRadius(8));
-        chrome.SetValue(Border.PaddingProperty, new Thickness(6, 7, 8, 7));
-        chrome.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
-        chrome.AppendChild(new FrameworkElementFactory(typeof(ContentPresenter)));
-        var template = new ControlTemplate(typeof(Button)) { VisualTree = chrome };
-        var hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
-        hover.Setters.Add(new Setter(UIElement.OpacityProperty, .8, "Chrome"));
-        template.Triggers.Add(hover);
-        var button = new Button { Template = template, Content = content, Cursor = Cursors.Hand, Background = Brushes.Transparent, HorizontalContentAlignment = HorizontalAlignment.Stretch };
-        if (active) button.SetResourceReference(Control.BackgroundProperty, "GlassSelectedBrush");
-        AutomationProperties.SetName(button, name);
-        button.Click += (_, _) => click();
-        return button;
+        private readonly Action<string> _playTrack;
+        private int _active = -1;
+        private bool _playing;
+
+        internal QueueList(Action<string> playTrack)
+        {
+            _playTrack = playTrack;
+            AutomationProperties.SetName(this, LauncherText.Get("播放列表"));
+            AutomationProperties.SetAutomationId(this, "Neuro.Music.Queue");
+            Style = GlassDialogControls.Style("GlassPresentationPickerList");
+            ItemContainerStyle = GlassDialogControls.Style("GlassInstallVersionListItem");
+            BorderThickness = new Thickness();
+            Background = Brushes.Transparent;
+            MaxHeight = 220;
+            ScrollViewer.SetCanContentScroll(this, true);
+            ScrollViewer.SetHorizontalScrollBarVisibility(this, ScrollBarVisibility.Disabled);
+            VirtualizingPanel.SetIsVirtualizing(this, true);
+            VirtualizingPanel.SetVirtualizationMode(this, VirtualizationMode.Recycling);
+            VirtualizingPanel.SetScrollUnit(this, ScrollUnit.Pixel);
+        }
+
+        internal void Update(IReadOnlyList<string> tracks, int active, bool playing, bool opening)
+        {
+            bool changed = !ReferenceEquals(ItemsSource, tracks);
+            if (!changed && !opening && active == _active && playing == _playing) return;
+            int previous = _active;
+            _active = active;
+            _playing = playing;
+            if (changed) ItemsSource = tracks;
+            else {
+                if (previous >= 0 && ItemContainerGenerator.ContainerFromIndex(previous) is Song old) old.Mark(false, false);
+                if (active >= 0 && ItemContainerGenerator.ContainerFromIndex(active) is Song current) current.Mark(true, playing);
+            }
+            if (active >= 0 && (opening || changed || previous != active)) ScrollIntoView(tracks[active]);
+        }
+
+        protected override DependencyObject GetContainerForItemOverride() => new Song(_playTrack);
+
+        protected override void PrepareContainerForItemOverride(DependencyObject element, object item)
+        {
+            base.PrepareContainerForItemOverride(element, item);
+            var song = (Song)element;
+            song.SetTrack((string)item);
+            song.Mark(ItemContainerGenerator.IndexFromContainer(song) == _active && _active >= 0, _playing);
+        }
+
+        protected override void ClearContainerForItemOverride(DependencyObject element, object item)
+        {
+            element.ClearValue(ContentControl.ContentProperty);
+            base.ClearContainerForItemOverride(element, item);
+        }
+
+        private sealed class Song : ListBoxItem
+        {
+            private readonly Button _button;
+            private readonly TextBlock _name = Label(12.5, FontWeights.Normal, secondary: true);
+            private readonly Path _mark = Glyph(NoteGlyph, 12, 1.4);
+            private string _path = "";
+
+            internal Song(Action<string> playTrack)
+            {
+                Focusable = false;
+                var row = new Grid();
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(21) });
+                row.ColumnDefinitions.Add(new ColumnDefinition());
+                _name.TextTrimming = TextTrimming.CharacterEllipsis;
+                Grid.SetColumn(_name, 1);
+                row.Children.Add(_mark);
+                row.Children.Add(_name);
+                _button = new Button {
+                    Style = GlassDialogControls.Style("GlassPresentationRowButton"),
+                    Content = row, Height = 34, Padding = new Thickness(4, 0, 8, 0), Cursor = Cursors.Hand
+                };
+                _button.SetResourceReference(ForegroundProperty, "GlassTextBrush");
+                _button.Click += (_, _) => playTrack(_path);
+            }
+
+            internal void SetTrack(string path)
+            {
+                _path = path;
+                _name.Text = ModMusic.MusicTrackName(path);
+                _button.ToolTip = _name.Text;
+                AutomationProperties.SetName(_button, _name.Text);
+                Content = _button;
+            }
+
+            internal void Mark(bool active, bool playing)
+            {
+                _mark.Visibility = active ? Visibility.Visible : Visibility.Hidden;
+                if (active) {
+                    _button.SetResourceReference(BackgroundProperty, "GlassSelectedBrush");
+                    _mark.Data = Geometry.Parse(playing ? NoteGlyph : PauseGlyph);
+                } else _button.Background = Brushes.Transparent;
+                _name.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
+                _name.SetResourceReference(TextBlock.ForegroundProperty, active ? "GlassTextBrush" : "GlassSecondaryTextBrush");
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        SetLoading(false);
+        ClearTracks();
+        _cardMotion.Dispose();
+        _knobMotion.Dispose();
     }
 }

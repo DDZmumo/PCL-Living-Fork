@@ -93,6 +93,7 @@ public partial class FormMain
             case PageType.Favorites: GlassFavoritesSubPage = subPage; break;
             case PageType.Setup: GlassSettingsSubPage = subPage; break;
             case PageType.Other: GlassMoreSubPage = subPage; break;
+            case PageType.Music: GlassMusicSubPage = subPage; break;
             case PageType.InstanceSetup: GlassInstanceNavigation.Select(subPage); break;
         }
         glassShell.BeginNavigation();
@@ -104,6 +105,7 @@ public partial class FormMain
         PageType.Favorites => GlassFavoritesSubPage,
         PageType.Setup => GlassSettingsSubPage,
         PageType.Other => GlassMoreSubPage,
+        PageType.Music => GlassMusicSubPage,
         PageType.InstanceSetup => GlassInstanceNavigation.SelectedRoute,
         _ => PageSubType.Default
     };

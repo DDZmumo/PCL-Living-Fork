@@ -4,6 +4,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 using System.IO;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using System.Runtime.InteropServices;
 using System.Windows;
 
@@ -26,6 +28,8 @@ internal sealed unsafe class MediaFoundationVideoReader : IWallpaperReader {
     private static readonly Guid VideoType = new("73646976-0000-0010-8000-00aa00389b71");
     private static readonly Guid Rgb32Type = new("00000016-0000-0010-8000-00aa00389b71");
     private static readonly Guid Buffer2D = new("33ae5ea6-4316-436f-8ddd-d73d22f829ec");
+    private static readonly Guid Nv12Type = new("3231564e-0000-0010-8000-00aa00389b71");
+    private bool _nv12;
     private nint _reader;
     private int _width, _height, _pitch;
     private bool _comStarted, _mediaStarted;
@@ -43,7 +47,7 @@ internal sealed unsafe class MediaFoundationVideoReader : IWallpaperReader {
     }
 
     internal MediaFoundationVideoReader(string path, Size viewportPixels, VideoWallpaperBuffers buffers, bool software = false,
-        CompositionNative.Device? device = null) {
+        CompositionNative.Device? device = null, bool scene709 = false) {
         _device = device;
         _buffers = buffers;
         try {
@@ -68,7 +72,11 @@ internal sealed unsafe class MediaFoundationVideoReader : IWallpaperReader {
             var select = (delegate* unmanaged[Stdcall]<nint, uint, int, int>)Method(_reader, 4); // SetStreamSelection
             Check(select(_reader, AllStreams, 0));
             Check(select(_reader, VideoStream, 1));
-            SetOutputSize(0, 0);
+            // Decode into the native 4:2:0 format when available. Frames
+            // rejected by the playback clock then need no RGB conversion.
+            _nv12 = scene709 && !software && device == null && Avx2.IsSupported;
+            try { SetOutputSize(0, 0); }
+            catch (COMException) when (_nv12) { _nv12 = false; SetOutputSize(0, 0); }
             ReadOutputType();
             var target = SelectOutputSize(_width, _height, viewportPixels);
             if (target != (_width, _height)) {
@@ -100,7 +108,7 @@ internal sealed unsafe class MediaFoundationVideoReader : IWallpaperReader {
         Check(MFCreateMediaType(out nint type));
         try {
             SetGuid(type, MajorType, VideoType);
-            SetGuid(type, Subtype, Rgb32Type);
+            SetGuid(type, Subtype, _nv12 ? Nv12Type : Rgb32Type);
             if (width != 0) {
                 Guid key = FrameSize;
                 ulong size = ((ulong)(uint)width << 32) | (uint)height;
@@ -120,6 +128,10 @@ internal sealed unsafe class MediaFoundationVideoReader : IWallpaperReader {
             _width = checked((int)(size >> 32));
             _height = checked((int)(size & uint.MaxValue));
             if (_width <= 0 || _height <= 0) throw new InvalidDataException("视频画面的尺寸无效。");
+            if (_nv12) {
+                if ((_width & 1) != 0 || (_height & 1) != 0) throw new InvalidDataException("NV12 视频尺寸无效。");
+                return;
+            }
             key = DefaultStride;
             uint pitch = 0;
             int result = ((delegate* unmanaged[Stdcall]<nint, Guid*, uint*, int>)Method(type, 7))(type, &key, &pitch); // GetUINT32
@@ -159,12 +171,66 @@ internal sealed unsafe class MediaFoundationVideoReader : IWallpaperReader {
             nint buffer = 0;
             try {
                 Check(((delegate* unmanaged[Stdcall]<nint, nint*, int>)Method(sample, 41))(sample, &buffer)); // ConvertToContiguousBuffer
-                CopyBuffer(buffer, pixels, stride);
+                if (_nv12) CopyNv12(buffer, pixels);
+                else CopyBuffer(buffer, pixels, stride);
                 frame = new(pixels, _width, _height);
                 return true;
             } catch { _buffers.Return(pixels); throw; }
             finally { Release(buffer); }
         } finally { Release(sample); }
+    }
+
+    private void CopyNv12(nint buffer, VideoWallpaperBuffers.FrameBuffer pixels) {
+        nint data = 0;
+        uint length = 0;
+        // IMFMediaBuffer.Lock exposes the contiguous representation, without
+        // the driver's surface padding. Refuse unexpected layouts.
+        Check(((delegate* unmanaged[Stdcall]<nint, nint*, nint, uint*, int>)Method(buffer, 3))(buffer, &data, 0, &length));
+        try {
+            if (data == 0 || length != checked(_width * _height * 3 / 2))
+                throw new InvalidDataException("NV12 视频缓冲区大小与画面不符。");
+            ConvertScene709(new ReadOnlySpan<byte>((void*)data, (int)length),
+                new Span<byte>((void*)pixels.Pixels, pixels.Size), _width, _height);
+            GC.KeepAlive(pixels);
+        } finally { Check(((delegate* unmanaged[Stdcall]<nint, int>)Method(buffer, 4))(buffer)); }
+    }
+
+    internal static void ConvertScene709(ReadOnlySpan<byte> input, Span<byte> output, int width, int height) {
+        if (width <= 0 || height <= 0 || ((width | height) & 1) != 0 ||
+            input.Length != checked(width * height * 3 / 2) || output.Length != checked(width * height * 4))
+            throw new ArgumentException("Invalid scene frame extent.");
+        // Limited-range BT.709. Two adjacent luma samples share one UV pair.
+        static Vector256<int> Clamp(Vector256<int> channel) => Vector256.Min(Vector256.Create(255),
+            Vector256.Max(Vector256<int>.Zero, channel >> 8));
+        var cb = Vector128.Create((byte)0,0,2,2,4,4,6,6,0,0,0,0,0,0,0,0);
+        var cr = Vector128.Create((byte)1,1,3,3,5,5,7,7,0,0,0,0,0,0,0,0);
+        fixed (byte* src = input, dst = output) {
+            for (int y = 0; y < height; y++) {
+                var row = src + y * width;
+                var uv = src + width * (height + y / 2);
+                var rgb = dst + y * width * 4;
+                int x = 0;
+                if (Avx2.IsSupported) {
+                    for (; x <= width - 8; x += 8) {
+                        var chroma = Sse2.LoadScalarVector128((ulong*)(uv + x)).AsByte();
+                        var u = Avx2.ConvertToVector256Int32(Ssse3.Shuffle(chroma, cb)) - Vector256.Create(128);
+                        var v = Avx2.ConvertToVector256Int32(Ssse3.Shuffle(chroma, cr)) - Vector256.Create(128);
+                        var luma = (Avx2.ConvertToVector256Int32(row + x) - Vector256.Create(16)) * 298 + Vector256.Create(128);
+                        var result = Clamp(luma + u * 541) | (Clamp(luma - u * 55 - v * 136) << 8)
+                            | (Clamp(luma + v * 459) << 16) | Vector256.Create(unchecked((int)0xff000000));
+                        result.AsByte().Store(rgb + x * 4);
+                    }
+                }
+                for (; x < width; x++) {
+                    int luma = (row[x] - 16) * 298 + 128;
+                    int u = uv[x & ~1] - 128, v = uv[x | 1] - 128;
+                    rgb[x * 4] = (byte)Math.Clamp((luma + 541 * u) >> 8, 0, 255);
+                    rgb[x * 4 + 1] = (byte)Math.Clamp((luma - 55 * u - 136 * v) >> 8, 0, 255);
+                    rgb[x * 4 + 2] = (byte)Math.Clamp((luma + 459 * v) >> 8, 0, 255);
+                    rgb[x * 4 + 3] = 255;
+                }
+            }
+        }
     }
 
     private void CopyBuffer(nint buffer, VideoWallpaperBuffers.FrameBuffer pixels, int stride) {

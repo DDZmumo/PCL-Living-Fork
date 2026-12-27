@@ -68,7 +68,6 @@ public sealed class LegacyWatcherHost<TWatcher, TInstance, TLoader, TState>
     public Func<string> BasePath = null!;
     public Action CrashHint = null!, FeedbackInfo = null!;
     public Func<TInstance, ILegacyCrashAnalyzer> CreateCrashAnalyzer = null!;
-    public Func<TInstance, Process, ILegacyCrashAnalyzer>? CreateProcessAnalyzer;
     public Action<Action<IntPtr, int>, int> EnumWindows = null!;
     public Func<IntPtr, StringBuilder, int, int> GetClassName = null!, GetWindowText = null!;
     public Action<IntPtr, string> SetWindowText = null!;

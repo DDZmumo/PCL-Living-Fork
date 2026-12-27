@@ -211,7 +211,7 @@ public partial class GlassLauncherView
     {
         // Not while the startup splash is pending or running: the splash moves and fades the card itself (the account
         // is often filled in during startup, which is no switch the player made).
-        if (!IsLoaded || !AccountCardSurface.IsVisible || _splashRequested || _splashActive || _farewellActive || _depthActive ||
+        if (!IsLoaded || !AccountCardSurface.IsVisible || _splashRequested || _splashActive || _farewellActive ||
             !MotionPreferences.AllowsAnimation || _state.ReduceMotion) return;
         Size size = AccountCardContent.RenderSize;
         if (size.Width < 1 || size.Height < 1) return;
@@ -282,7 +282,7 @@ public partial class GlassLauncherView
         if (!_accountShuffling) return;
         _accountShuffling = false;
         if (_accountShuffleGhost is { } ghost) { _accountCardStack?.Children.Remove(ghost); _accountShuffleGhost = null; }
-        // Only undo what the shuffle set: another motion (splash, shell switch) may own the card by now.
+        // Only undo what the shuffle set: another motion (splash) may own the card by now.
         if (ReferenceEquals(AccountCardSurface.RenderTransform, _accountShuffleTransform))
         {
             AccountCardSurface.RenderTransform = Transform.Identity;

@@ -28,11 +28,7 @@ namespace PCL
         // Configure existing platform ports before construction for an isolated native
         // window host. The normal launcher always uses the original ports unchanged.
         internal FormMain(Action<WindowHost> ConfigureHost)
-            : this(ConfigureHost, false) { }
-
-        internal FormMain(Action<WindowHost> ConfigureHost, bool isShellReplacement)
         {
-            IsShellReplacement = isShellReplacement;
             // VB's instance initializer captured this; C# forbids that initializer, so create
             // the same lazy ports before the first original constructor operation instead.
             WindowHost Host = CreateWindowHost();
@@ -49,14 +45,8 @@ namespace PCL
             PreviewDrop += Controller.PreviewDrop;
             Drop += FrmMain_Drop;
             MouseMove += FormMain_MouseMove;
-            Controller.ConstructBeforeXaml(IsShellReplacement);
+            Controller.ConstructBeforeXaml();
             InitializeComponent();
-            if (IsShellReplacement && !ModModpackMode.Enabled) {
-                // The switch always lands on the appearance page. Avoid creating, laying
-                // out and immediately retiring the homepage (including custom presets).
-                PageCurrent = PageType.Setup;
-                GlassSettingsSubPage = PageSubType.SetupUI;
-            }
             ModTheme.BindEffectPolicy(this, () => glassShell?.BackendChanged());
             PrepareGlassShell();
             Controller.ConstructAfterXaml();
@@ -69,64 +59,21 @@ namespace PCL
         private void FormMain_Loaded(object sender, RoutedEventArgs e)
         {
             StartGlassLaunch();
-            if (IsShellReplacement) Controller.LoadReplacement();
-            else Controller.Loaded();
+            Controller.Loaded();
         }
         private void UpgradeSub(int LastVersionCode) => Controller.Upgrade(LastVersionCode);
         private void DowngradeSub(int LastVersionCode) => Controller.Downgrade(LastVersionCode);
         private void FormMain_Closing(object sender, CancelEventArgs e) {
-            if (_closeForShellSwitch) return;
             e.Cancel = true;
             EndProgram(true);
         }
-        private bool _closeForShellSwitch;
-        internal bool IsShellReplacement { get; }
-        internal bool IsShellWindowReady => IsWindowLoadFinished;
-        internal void CloseForShellSwitch() {
-            _closeForShellSwitch = true;
-            IsSizeSaveable = false;
-            try { Close(); }
-            finally {
-                if (ReferenceEquals(ModMain.FrmMain, this)) {
-                    ModAnimation.AniGroups.Clear();
-                    ModMain.FrmMain = null;
-                }
-            }
-        }
-
-        /// <summary>Hides the interface in depth before this window is shown by a shell switch.</summary>
-        internal void PrepareShellSwitchEnter() {
-            if (GlassView is { } view) view.PrepareShellSwitchEnter();
-            else Opacity = 0;
-        }
-
-        /// <summary>The shell-switch motion: rising from depth when <paramref name="entering"/>, otherwise sinking into it.</summary>
-        internal System.Threading.Tasks.Task PlayShellSwitch(bool entering) {
-            var finished = new System.Threading.Tasks.TaskCompletionSource(System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously);
-            if (GlassView is { } view) view.PlayShellSwitch(entering, () => finished.TrySetResult());
-            else { Opacity = entering ? 1 : 0; finished.TrySetResult(); }
-            return finished.Task;
-        }
-
-        /// <summary>Shows the interface again after a cancelled shell switch.</summary>
-        internal void ResetShellSwitch() {
-            if (GlassView is { } view) view.ResetShellSwitch();
-            else Opacity = 1;
-        }
-
-        internal string DescribeShellSwitchBlock() {
-            if (!IsWindowLoadFinished || Controller.IsStarting || !GlassInitialSelectionComplete) return "启动器正在初始化，请稍后再切换界面。";
-            if (ModWatcher.IsGameActive || ModWatcher.HasRunningMinecraft || MmcLaunch.HasActiveSessions || LauncherApplicationServices.IsLaunchActive())
-                return "Minecraft 正在运行或启动，请结束后再切换界面。";
-            if (LauncherApplicationServices.IsAccountOperationActive()) return "账号正在登录或切换，请稍后再切换界面。";
-            if (HasBlockingInstanceOperations() || ModNet.HasDownloadingTask() ||
-                ModLoader.LoaderTaskbar.ToArray().Any(loader => loader.State == ModBase.LoadState.Loading || loader.HasActiveWorkload == true))
-                return "有任务正在运行，请等待任务结束后再切换界面。";
-            if (ModLauncherUpdate.IsCheckingForShellSwitch) return "正在检查启动器更新，请稍后再切换界面。";
-            if (glassShell?.IsMultiplayerBusy == true) return "陶瓦联机正在使用，请退出房间后再切换界面。";
-            if (ModMain.WaitingMyMsgBox.Any() || glassShell?.HasDirectMessage == true) return "请关闭当前弹窗后再切换界面。";
-            return null;
-        }
+        internal bool CanRestartForLanguageChange =>
+            IsWindowLoadFinished && GlassInitialSelectionComplete && !ModLauncherUpdate.IsCheckingForUpdate &&
+            !ModWatcher.IsGameActive && !ModWatcher.HasRunningMinecraft && !MmcLaunch.HasActiveSessions &&
+            !LauncherApplicationServices.IsLaunchActive() && !LauncherApplicationServices.IsAccountOperationActive() &&
+            !HasBlockingInstanceOperations() && !ModNet.HasDownloadingTask() &&
+            !ModLoader.LoaderTaskbar.ToArray().Any(task => task.State == ModBase.LoadState.Loading || task.HasActiveWorkload == true) &&
+            glassShell?.IsMultiplayerBusy != true && !ModMain.WaitingMyMsgBox.Any() && !GlassMessageActive;
 
         private static bool HasBlockingInstanceOperations() =>
             InstanceDeletionOperation.HasActiveOperations || MmcOperationLoaders.HasBlockingCommit || MmcCloneUi.HasActiveOperation ||
@@ -168,7 +115,7 @@ namespace PCL
         public enum PageType
         {
             Launch = 0, Download = 1, Link = 2, Setup = 3, Other = 4,
-            InstanceSelect = 5, TaskManager = 6, InstanceSetup = 7, ResourceDetail = 8, HelpDetail = 9, Favorites = 10
+            InstanceSelect = 5, TaskManager = 6, InstanceSetup = 7, ResourceDetail = 8, HelpDetail = 9, Favorites = 10, Music = 11
         }
         public enum PageSubType
         {
@@ -244,13 +191,24 @@ namespace PCL
                 LastPage = () => PageLast, WriteLastPage = value => PageLast = value, PageStack = () => PageStack,
                 OpenSubPage = () => (int)PageCurrentSub, NavigateBack = PageBack,
                 AssignGlobalWindow = () => ModMain.FrmMain = this,
-                ReadInteger = key => Settings.Get<int>(key), ReadString = key => Settings.Get<string>(key),
+                ReadInteger = key => Settings.Get<int>(key) + (key switch {
+                    "WindowWidth" => NeuroSceneOptions.ExtraWidth,
+                    "WindowHeight" => NeuroSceneOptions.ExtraHeight,
+                    _ => 0
+                }), ReadString = key => Settings.Get<string>(key),
                 ReadBoolean = key => Settings.Get<bool>(key), HasSaved = key => Settings.HasSaved(key),
                 DefaultValue = key => Settings.GetDefault(key),
-                WriteSetting = (key, value) => Settings.Set(key,
-                    key == "WindowWidth" && glassShell?.HasLeftExpansionOverhang == true
-                        ? Math.Max(980, Convert.ToInt32(Math.Round(Convert.ToDouble(value) - GlassShellIntegration.LeftOverhangAllowance)))
-                        : value),
+                WriteSetting = (key, value) => {
+                    if (key == "WindowWidth") {
+                        double width = Convert.ToDouble(value) - NeuroSceneOptions.ExtraWidth;
+                        if (glassShell?.HasLeftExpansionOverhang == true)
+                            width = Math.Max(980, width - GlassShellIntegration.LeftOverhangAllowance);
+                        value = Convert.ToInt32(Math.Round(width));
+                    } else if (key == "WindowHeight" && NeuroSceneOptions.Enabled) {
+                        value = Convert.ToInt32(Math.Round(Convert.ToDouble(value) - NeuroSceneOptions.ExtraHeight));
+                    }
+                    Settings.Set(key, value);
+                },
                 ResetSetting = key => Settings.Reset(key),
                 IsUpdateLogSuppressed = () => IsCurrentUpdateLogSuppressed,
                 HasIniKey = (file, key) => ModBase.HasIniKey(file, key), ThemeRefresh = value => ModSecret.ThemeRefresh(value),

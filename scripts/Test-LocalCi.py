@@ -27,7 +27,7 @@ REVIEW = (
     "glass-projection-regressions", "glass-reported-regressions", "glass-modal-lifecycle",
     "theme-transition", "workbench-commands", "account-ui", "glass-account-ui", "instance-login",
     "skin-site-authentication", "skin-library", "updater", "launcher-update-page",
-    "classic-shell", "onboarding-backend", "resource-detail-loader-filters",
+    "shell-personalization", "music-controls", "glass-launch-log", "favorite-sharing", "onboarding-backend", "resource-detail-loader-filters",
     "pack-root-install", "mmc-managed-import", "modpack-update", "resource-updates",
 )
 SUITES = ("quick", "tools", "migration", "wpf", "native", "facade", "history", "package")

@@ -14,20 +14,9 @@ using PCLCS;
 namespace PCL;
 
 internal sealed class ModStarDialog : Grid
-#if !PCLLF_CLASSIC
     , IGlassDialogContent
-#endif
 {
     public double PreferredWidth => 980;
-#if PCLLF_CLASSIC
-    private const bool Modern = false;
-    private static ComboBox Picker() => new MyComboBox { Height = 30 };
-    private static FrameworkElement Command(string text, Action click) {
-        var button = new MyButton { Text = text, Height = 30, Padding = new Thickness(14, 0, 14, 0) };
-        button.Click += (_, _) => click();
-        return button;
-    }
-#else
     private const bool Modern = true;
     private static ComboBox Picker() {
         var picker = new ComboBox();
@@ -35,7 +24,6 @@ internal sealed class ModStarDialog : Grid
         return picker;
     }
     private static FrameworkElement Command(string text, Action click) => GlassControls.Command(text, click);
-#endif
 
     internal static void Open(ResourceProject project, IReadOnlyList<ResourceVersion> versions) {
         if (versions.Count == 0) return;

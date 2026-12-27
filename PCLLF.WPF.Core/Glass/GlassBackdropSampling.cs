@@ -56,9 +56,6 @@ public static class GlassBackdropSampling
         GlassSurface.TryToAncestor(item, viewport, out var matrix)
             ? Rect.Transform(bounds, matrix) : item.TransformToVisual(viewport).TransformBounds(bounds);
 
-    public static Rect MapBounds(Visual item, Visual target, Rect bounds) =>
-        TryMap(item, target, out var map) ? Rect.Transform(bounds, map) : item.TransformToVisual(target).TransformBounds(bounds);
-
     // Let a mask project all its regions through a single matrix, without allocating a
     // GeneralTransform per surface. Unknown effects and 3D mappings stay on WPF's path.
     public static bool TryMap(Visual item, Visual target, out Matrix map) {
@@ -86,8 +83,6 @@ public static class GlassBackdropSampling
     private static bool Enabled(string key) => AppContext.TryGetSwitch(key, out bool enabled) && enabled;
     private static readonly bool FullSize = Enabled("PCLLF.Rendering.FullSizeSnapshot");
     private static readonly bool Reduced = Enabled("PCLLF.Rendering.SmallSnapshot");
-    private static readonly bool LegacyCards = Enabled("PCLLF.Rendering.LegacyCardFrost");
-    private static readonly bool FailShared = Enabled("PCLLF.Rendering.FailSharedFrost");
 
     public static BitmapSource Capture(FrameworkElement target)
     {
@@ -124,48 +119,4 @@ public static class GlassBackdropSampling
         WallpaperBlurCache.MarkPrivate(image);
         return image;
     }
-
-    // Only use the shared raster for an exact match to the classic ImageBrush layout.
-    // Video, tiles, effects, custom placement and other visual content stay on the live path.
-    public static bool TryWallpaper(Panel host, double radius, bool build, out ImageSource? image,
-        out double padding, out bool pending)
-    {
-        image = null;
-        padding = 0;
-        pending = false;
-        if (EligibleBrush(host) is not { } brush) return false;
-        var source = brush.ImageSource;
-        if (!WallpaperBlurCache.TryGet(host, source, brush.Stretch, radius, out var frame)) {
-            if (FailShared) return false;
-            if (!build) { pending = true; return false; }
-            frame = WallpaperBlurCache.GetOrCreate(host, source, brush.Stretch, radius);
-        }
-        if (frame.Padding <= 0) return false;
-        image = frame.Source;
-        padding = frame.Padding;
-        return true;
-    }
-
-    private static ImageBrush? EligibleBrush(Panel host) {
-        if (LegacyCards || host.Effect != null || host.OpacityMask != null || host.Clip != null ||
-            host.Children.Count != 0 || host.Background is not ImageBrush {
-                ImageSource: BitmapSource { IsFrozen: true }, TileMode: TileMode.None,
-                Stretch: Stretch.Fill or Stretch.UniformToFill, AlignmentX: AlignmentX.Center, AlignmentY: AlignmentY.Center,
-                ViewboxUnits: BrushMappingMode.RelativeToBoundingBox, ViewportUnits: BrushMappingMode.RelativeToBoundingBox
-            } brush || brush.Viewbox != new Rect(0, 0, 1, 1) || brush.Viewport != new Rect(0, 0, 1, 1) ||
-            !brush.Transform.Value.IsIdentity || !brush.RelativeTransform.Value.IsIdentity) return null;
-        return brush;
-    }
-
-    /// <summary>Opacity changes can reuse an outstanding blur while its sampling inputs are unchanged.</summary>
-    public static bool IsCurrentResize(Panel host, double radius, IDisposable lease) =>
-        EligibleBrush(host) is { } brush &&
-        WallpaperBlurCache.IsCurrentResize(lease, host, brush.ImageSource, brush.Stretch, radius);
-
-    /// <summary>Call only after TryWallpaper reported a cache miss for the same eligible brush.</summary>
-    public static IDisposable? PrepareResize(Panel host, double radius, Action<bool> ready) =>
-        host.Background is ImageBrush { ImageSource: BitmapSource source } brush
-            ? WallpaperBlurCache.PrepareResize(host, source, brush.Stretch, radius, frame => ready(frame.Padding > 0)) : null;
-
-    public static void Release(FrameworkElement host, ImageSource source) => WallpaperBlurCache.RemoveSource(host, source);
 }

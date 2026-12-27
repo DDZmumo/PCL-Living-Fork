@@ -59,6 +59,19 @@ internal static class GlassSettingRows
         var plate = new GlassSurface { Child = heading, CornerRadius = GlassControls.ControlRadius, Padding = (Thickness)Resources["GlassSettingHeadingPadding"],
             BorderThickness = new Thickness(0), BlurRadius = 20, TintOpacity = 1, HighlightOpacity = 0,
             HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(Math.Max(0, margin.Left - 2), margin.Top, margin.Right, margin.Bottom - 2) };
+        if (NeuroSceneOptions.Enabled && heading is TextBlock && !SystemParameters.HighContrast)
+        {
+            // The small glint echoes the wallpaper's window corners. Keep the
+            // title in the remaining width so a long translation can still trim.
+            plate.Child = null;
+            var glint = new System.Windows.Shapes.Path {
+                Width = 13, Height = 15, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center,
+                Data = Geometry.Parse("M5,3 Q6,8 10,9 Q6,10 5,15 Q4,10 0,9 Q4,8 5,3 Z M10,0 Q10.5,2.5 13,3 Q10.5,3.5 10,6 Q9.5,3.5 7,3 Q9.5,2.5 10,0Z"),
+                IsHitTestVisible = false
+            };
+            glint.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "GlassPresentationAccent");
+            plate.Child = new DockPanel { Children = { glint, heading } };
+        }
         plate.SetResourceReference(Border.BackgroundProperty, "GlassPresentationField");
         return plate;
     }

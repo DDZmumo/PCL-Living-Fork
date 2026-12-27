@@ -90,7 +90,7 @@ def main():
     assert "actions/setup-java" not in str(native)
     local = runpy.run_path(str(ROOT / "scripts/Test-LocalCi.py"))
     assert {"launcher-lifecycle", "launch-process", "account-ui", "glass-window", "updater", "pack-root-install",
-            "classic-shell", "onboarding-backend", "resource-detail-loader-filters"}.issubset(local["REVIEW"])
+            "shell-personalization", "music-controls", "glass-launch-log", "favorite-sharing", "onboarding-backend", "resource-detail-loader-filters"}.issubset(local["REVIEW"])
     assert set(local["EXPLICIT"]) == {"glass-onboarding-tour", "launch-relaunch", "mmc-launch-replay", "mmc-phase2-launch"}
     assert "registry-data" not in local["REVIEW"]
     checks += 5

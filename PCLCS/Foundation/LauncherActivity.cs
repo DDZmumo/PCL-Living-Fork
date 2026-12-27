@@ -5,7 +5,7 @@ using System.Runtime.CompilerServices;
 
 namespace PCLCS;
 
-/// <summary>Shared by both frontends and embedded pages. Keep the owner's lifetime and UI thread.</summary>
+/// <summary>Keep the owner's lifetime and UI thread.</summary>
 public sealed class LauncherActivity {
     private static readonly ConditionalWeakTable<object, LauncherActivity> Owners = new();
     private LauncherActivity() { }

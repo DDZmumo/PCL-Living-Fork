@@ -1,5 +1,3 @@
-extern alias classic;
-using Classic = classic::PCL;
 using System.Collections;
 using System.Diagnostics;
 using System.Reflection;
@@ -29,7 +27,7 @@ internal static class VisualAssetChecks
         DesktopCompatibilityChecks.WebP(environment.Root);
         using (Scope scope = new(environment))
         {
-            CheckClassicPages(scope);
+            CheckBackground(scope);
             VisualAssetGalleryChecks.CheckWorkbench(scope);
             VisualAssetThumbnailChecks.Run(scope);
             VisualAssetIconChecks.Run(scope);
@@ -40,27 +38,22 @@ internal static class VisualAssetChecks
                 Native.Check(Seen.TryGetValue(family, out HashSet<int>? actual) && actual.SetEquals(lines), "Missing original visual asset assertion sites: " + family + " " + string.Join(',', lines.Except(actual ?? new())));
         }
         environment.AssertNoForbiddenIo();
-        Console.WriteLine("PASS visual-assets: all original gallery/background/icon and real thumbnail-controller assertions; actual Main cards, image loader, settings page, URI repair and instance/cache paths. Independent original source oracle remains separate; no external viewer/game/profile used.");
+        Console.WriteLine("PASS visual-assets: workbench gallery/background/icon and real thumbnail-controller assertions; actual Main cards, image loader, settings, URI repair and instance/cache paths. Independent original source oracle remains separate; no external viewer/game/profile used.");
     }
-    private static void CheckClassicPages(Scope scope)
+    private static void CheckBackground(Scope scope)
     {
-        var app = Application.Current;
-        var resources = app.Resources;
-        var animation = Classic.ModAnimation.AniControlEnabled;
-        var settings = Classic.Settings.Entries.Values.Select(entry => (entry.ValueCache, Saved: entry.ValueCache.ToArray())).ToArray();
+        var animation = PCL.ModAnimation.AniControlEnabled;
+        var settings = PCL.Settings.Entries.Values.Select(entry => (entry.ValueCache, Saved: entry.ValueCache.ToArray())).ToArray();
         try {
-            app.Resources = new Classic.ClassicApplicationResources();
-            Classic.ModAnimation.AniControlEnabled = animation + 1;
-            Classic.Settings.Entries["UiLauncherColorMode"].ValueCache[""] = 0;
-            Classic.Settings.Entries["UiBackgroundMode"].ValueCache[""] = 0;
-            Classic.Settings.Entries["UiBackgroundColorful"].ValueCache[""] = true;
-            Classic.Settings.Entries["UiBackgroundOpacity"].ValueCache[""] = 748;
-            Classic.ModSecret.ThemeRefresh(0);
+            PCL.ModAnimation.AniControlEnabled = animation + 1;
+            PCL.Settings.Entries["UiLauncherColorMode"].ValueCache[""] = 0;
+            Native.Cache("UiBackgroundMode", 0);
+            Native.Cache("UiBackgroundColorful", true);
+            Native.Cache("UiBackgroundOpacity", 748);
+            PCL.ModSecret.ThemeRefresh(0);
             VisualAssetBackgroundChecks.Run(scope);
-            VisualAssetGalleryChecks.Run(scope);
         } finally {
-            app.Resources = resources;
-            Classic.ModAnimation.AniControlEnabled = animation;
+            PCL.ModAnimation.AniControlEnabled = animation;
             foreach (var (cache, saved) in settings) {
                 cache.Clear();
                 foreach (var pair in saved) cache[pair.Key] = pair.Value;

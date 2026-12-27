@@ -301,13 +301,13 @@ def main() -> int:
               "merge_group", scope="complete", native=True, label="dependency-only merge group skips the fresh-host upgrade", paths=[feature], native_upgrade=False)
         event({"before": native_head, "after": feature_head}, "push", scope="complete", native=True,
               label="a main push still proves the exact package on a fresh host", paths=[feature], ref="refs/heads/main")
-        update_path = "classic/modern/Main/Modules/ModLauncherUpdate.Deferred.cs"
-        (fixture / update_path).parent.mkdir(parents=True)
+        update_path = "modern/Main/Modules/ModLauncherUpdate.cs"
+        (fixture / update_path).parent.mkdir(parents=True, exist_ok=True)
         (fixture / update_path).write_text("// Launcher upgrade fixture.\n", encoding="utf-8")
         git("add", update_path)
-        mixed_head = git("commit-tree", git("write-tree"), "-p", feature_head, "-m", "include the classic updater")
+        mixed_head = git("commit-tree", git("write-tree"), "-p", feature_head, "-m", "include the launcher updater")
         event({"pull_request": {"base": {"ref": "main", "sha": native_head}, "head": {"sha": mixed_head}}},
-              "pull_request", scope="complete", native=True, label="mixed dependency and classic updater change requires an upgrade", paths=[feature, update_path])
+              "pull_request", scope="complete", native=True, label="mixed dependency and launcher updater change requires an upgrade", paths=[feature, update_path])
         event_file.write_text("{not-json", encoding="utf-8")
         expect(cli(extra=["--event-file", str(event_file)], cwd=fixture, env=ENV | {"GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/" + BRANCH}),
                "complete", True, "malformed event fails closed", [])

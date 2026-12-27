@@ -21,7 +21,7 @@ namespace PCL;
 /// The workbench's log window, built like the launcher itself: a header in the rail's material (tinted with the sidebar
 /// colour) and, below a transparent gap, a body like the launcher's (its wallpaper, or its glass over the desktop blur)
 /// holding the log on the launcher's own card. Both are rounded and the window is cut to them, as the launcher is.
-/// Every brush, tint, density and the wallpaper are the launcher's, live: changing the theme settings changes this too.
+/// Palette and density follow the launcher. Animated theme presets use the corresponding static cover here.
 /// </summary>
 internal sealed partial class MinecraftLaunchLogWindow
 {
@@ -43,6 +43,9 @@ internal sealed partial class MinecraftLaunchLogWindow
     private GlassWindowBackdrop? _backdrop;
     private Border? _allChip;
     private FrameworkElement? _headerContent, _logCard;
+#if NEURO_SCENE
+    private FrameworkElement? _logWatermark;
+#endif
     private readonly Dictionary<LaunchLogKind, (Border Chip, TextBlock Count)> _kindChips = new();
 
     private partial UIElement BuildContent()
@@ -96,9 +99,12 @@ internal sealed partial class MinecraftLaunchLogWindow
         bodyGlass.SetBinding(VisibilityProperty, From(view.ApplicationBackdrop, VisibilityProperty));
         _wallpaper = new Image { IsHitTestVisible = false, Stretch = Stretch.UniformToFill,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        _wallpaper.SetBinding(Image.SourceProperty, From(view.WallpaperImage, Image.SourceProperty));
-        _wallpaper.SetBinding(OpacityProperty, From(view.WallpaperImage, OpacityProperty));
-        _wallpaper.SetBinding(EffectProperty, From(view.WallpaperImage, EffectProperty));
+        if (!NeuroSceneOptions.Enabled) {
+            _wallpaper.SetBinding(Image.SourceProperty, From(view.WallpaperImage, Image.SourceProperty));
+            _wallpaper.SetBinding(OpacityProperty, From(view.WallpaperImage, OpacityProperty));
+            _wallpaper.SetBinding(EffectProperty, From(view.WallpaperImage, EffectProperty));
+            root.SetBinding(GlassMaterial.WallpaperSourceProperty, From(view.ShellRoot, GlassMaterial.WallpaperSourceProperty));
+        }
         _wallpaper.SetBinding(VisibilityProperty, From(view.WallpaperImage, VisibilityProperty));
         // The card of the launcher's pages: see-through frosted glass over the wallpaper, with the slight share of the
         // sidebar colour the pages' cards take.
@@ -123,12 +129,15 @@ internal sealed partial class MinecraftLaunchLogWindow
 
         // The material follows the launcher's: the wallpaper the cards frost, the panel density (opacity setting), the
         // fallback colour and the transparency rules.
-        foreach (DependencyProperty property in new[] { GlassMaterial.WallpaperSourceProperty, GlassMaterial.OpacityMultiplierProperty,
+        foreach (DependencyProperty property in new[] { GlassMaterial.OpacityMultiplierProperty,
                      GlassMaterial.MinimumBackdropOpacityProperty, GlassMaterial.FallbackColorProperty, GlassMaterial.FallbackBrushProperty,
                      GlassMaterial.AlphaFallbackProperty })
             root.SetBinding(property, From(view.ShellRoot, property));
         GlassMaterial.SetIsEnabled(root, true);
         GlassMaterial.SetWallpaperHost(root, _wallpaper);
+#if NEURO_SCENE
+        if (NeuroSceneOptions.Enabled) SyncNeuroLogWallpaper(root);
+#endif
         _output.ItemContainerStyle = LineStyle("GlassPresentationHover", "GlassPresentationSelected", 6);
         _output.SetResourceReference(ForegroundProperty, "GlassPresentationText");
 
@@ -140,6 +149,14 @@ internal sealed partial class MinecraftLaunchLogWindow
             DependencyPropertyDescriptor.FromProperty(Image.SourceProperty, typeof(Image)).RemoveValueChanged(_wallpaper, OnWallpaperChanged);
             _backdrop?.Dispose();
             _backdrop = null;
+#if NEURO_SCENE
+            if (NeuroSceneOptions.Enabled) {
+                if (GlassMaterial.GetWallpaperSource(root) is { } image) GlassMaterial.ReleaseWallpaperCache(_wallpaper, image);
+                GlassMaterial.SetWallpaperSource(root, null);
+                _wallpaper.Source = null;
+                _wallpaper.Effect = null;
+            }
+#endif
             foreach (var element in new FrameworkElement[] { root, _header, _bodyFrame, bodyGlass, _wallpaper })
                 BindingOperations.ClearAllBindings(element);
             root.Resources.MergedDictionaries.Clear();
@@ -167,6 +184,42 @@ internal sealed partial class MinecraftLaunchLogWindow
         static Binding From(DependencyObject source, DependencyProperty property) =>
             new() { Source = source, Path = new PropertyPath(property), Mode = BindingMode.OneWay };
     }
+
+#if NEURO_SCENE
+    // Keep the picture and its glass sample on the same static poster. In
+    // particular, never bind either property to a running preset's DrawingImage.
+    // The existing theme poll also handles switching while the log is hidden.
+    private void SyncNeuroLogWallpaper(FrameworkElement root)
+    {
+        if (_wallpaper is not { } image) return;
+        var view = _launcher.GlassView;
+        int? preset = NeuroLogArt.SelectedPreset();
+        ImageSource? picture, material;
+        if (preset is int id) {
+            picture = NeuroLogArt.Poster(id);
+            material = view.PerformanceMode ? null : picture;
+            if (image.Opacity != 1) image.Opacity = 1;
+            if (image.Effect != null) image.Effect = null;
+        } else {
+            // A custom image can still be decoding while the old scene is
+            // retained. Custom videos own their own paired frame sources.
+            if (NeuroSceneOptions.Switching) return;
+            picture = view.WallpaperImage.Source;
+            // Tiled stills are mutable GeometryDrawing images, whereas the
+            // preset renderer holds its live planes in a DrawingGroup.
+            if (picture is DrawingImage { Drawing: DrawingGroup, IsFrozen: false } &&
+                !ReferenceEquals(picture, GlassVideoWallpaper.Source)) return;
+            material = view.ActiveWallpaperMaterial;
+            if (image.Opacity != view.WallpaperImage.Opacity) image.Opacity = view.WallpaperImage.Opacity;
+            if (!ReferenceEquals(image.Effect, view.WallpaperImage.Effect)) image.Effect = view.WallpaperImage.Effect;
+        }
+        if (!ReferenceEquals(image.Source, picture)) image.Source = picture;
+        var previous = GlassMaterial.GetWallpaperSource(root);
+        if (ReferenceEquals(previous, material)) return;
+        if (previous != null) GlassMaterial.ReleaseWallpaperCache(image, previous);
+        GlassMaterial.SetWallpaperSource(root, material);
+    }
+#endif
 
     // ---------- Window shape and desktop blur ----------
 
@@ -277,7 +330,30 @@ internal sealed partial class MinecraftLaunchLogWindow
             Margin = new Thickness(14, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
             Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { _stateDot, _stateText } } };
         Field(pill);
-        top.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Children = { badge, title, pill } });
+#if NEURO_SCENE
+        if (NeuroSceneOptions.Enabled && !SystemParameters.HighContrast) {
+            static Image Accent(ImageSource source, string id, double width, double height) {
+                var image = new Image { Source = source, Width = width, Height = height, Stretch = Stretch.Uniform,
+                    IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center };
+                RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
+                System.Windows.Automation.AutomationProperties.SetAutomationId(image, id);
+                return image;
+            }
+            badge.Child = Accent(NeuroMotifs.Gear.Value, "Neuro.LogGear", 24, 22);
+            var drone = Accent(NeuroMotifs.Drone.Value, "Neuro.LogDrone", 51, 34);
+            drone.Margin = new Thickness(12, 0, 14, 0);
+            DockPanel.SetDock(drone, Dock.Right);
+            top.Children.Add(drone);
+        }
+#endif
+        // Reserve the state and caption controls before measuring the instance.
+        // A long instance name then ellipsizes rather than moving the controls.
+        var identity = new DockPanel { HorizontalAlignment = HorizontalAlignment.Left };
+        DockPanel.SetDock(pill, Dock.Right);
+        identity.Children.Add(badge);
+        identity.Children.Add(pill);
+        identity.Children.Add(title);
+        top.Children.Add(identity);
         header.Children.Add(top);
 
         var bottom = new DockPanel { VerticalAlignment = VerticalAlignment.Center };
@@ -415,6 +491,13 @@ internal sealed partial class MinecraftLaunchLogWindow
         rule.SetResourceReference(Border.BackgroundProperty, "GlassPresentationSeparator");
         Grid.SetRow(rule, 1);
         card.Children.Add(rule);
+#if NEURO_SCENE
+        if (NeuroSceneOptions.Enabled) {
+            var watermark = _logWatermark = NeuroLogArt.Watermark();
+            Grid.SetRow(watermark, 2);
+            card.Children.Add(watermark);
+        }
+#endif
         _output.Margin = new Thickness(2, 2, 2, 2);
         Grid.SetRow(_output, 2);
         card.Children.Add(_output);
@@ -487,6 +570,9 @@ internal sealed partial class MinecraftLaunchLogWindow
         Grid.SetRow(frost, 2);
         overlay.Children.Insert(0, frost);
         frost.BeginAnimation(OpacityProperty, fade);
+#if NEURO_SCENE
+        if (EntranceAllowed()) NeuroLogArt.FadeIn(_logWatermark, fade.BeginTime.GetValueOrDefault() + TimeSpan.FromMilliseconds(90));
+#endif
         overlay.Children.Add(WelcomeTitle(fade.BeginTime!.Value.TotalMilliseconds, "GlassTextBrush", 23, "GlassBrandFont"));
     }
 
@@ -506,6 +592,9 @@ internal sealed partial class MinecraftLaunchLogWindow
     private void SyncGlassTheme(FrameworkElement root, bool force)
     {
         if (_closed || _glassResources is null) return;
+#if NEURO_SCENE
+        if (NeuroSceneOptions.Enabled) SyncNeuroLogWallpaper(root);
+#endif
         var view = _launcher.GlassView;
         Color text = root.TryFindResource("GlassTextBrush") is Brush brush ? ThemeTransition.PaletteTarget(brush) ?? default : default;
         var theme = (view.PanelTintRevision, text, view.PerformanceMode,

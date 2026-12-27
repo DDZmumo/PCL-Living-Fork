@@ -38,6 +38,7 @@ public class WindowResizer {
     private RectangleData initialBounds, currentBounds;
     private PointData initialCursor;
     private int workAreaBottom;
+    protected double BottomOverhang { get; init; }
     private TimeSpan? lastResizeFrame;
 
     public WindowResizer(Window target, Func<double, double>? pixelToWpf = null, Action<Action, string>? worker = null, Action<bool>? liveResizeChanged = null) {
@@ -154,7 +155,7 @@ public class WindowResizer {
         int minHeight = Math.Max(1, (int)Math.Ceiling(target.MinHeight * toDevice.M22));
         int maxWidth = PixelLimit(target.MaxWidth, toDevice.M11);
         int maxHeight = PixelLimit(target.MaxHeight, toDevice.M22);
-        if (resizeDown && workAreaBottom != int.MaxValue) maxHeight = Math.Min(maxHeight, workAreaBottom - initialBounds.Top);
+        if (resizeDown && workAreaBottom != int.MaxValue) maxHeight = Math.Min(maxHeight, workAreaBottom - initialBounds.Top + (int)Math.Round(BottomOverhang * toDevice.M22));
 
         var bounds = initialBounds;
         if (resizeLeft || resizeRight) {

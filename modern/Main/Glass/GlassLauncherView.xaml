@@ -314,10 +314,11 @@
                                     <RowDefinition Height="52" />
                                     <RowDefinition Height="52" />
                                     <RowDefinition Height="52" />
+                                    <RowDefinition Height="Auto" />
                                     <RowDefinition Height="52" />
                                 </Grid.RowDefinitions>
                                 <!-- The rail reveals the host while navigation controls the highlight inside it. -->
-                                <Grid x:Name="NavSelectionPresentation" Grid.RowSpan="6" Height="42" HorizontalAlignment="Stretch" VerticalAlignment="Top" IsHitTestVisible="False">
+                                <Grid x:Name="NavSelectionPresentation" Grid.RowSpan="7" Height="42" HorizontalAlignment="Stretch" VerticalAlignment="Top" IsHitTestVisible="False">
                                     <Grid.RenderTransform>
                                         <TranslateTransform x:Name="NavigationTranslation" />
                                     </Grid.RenderTransform>
@@ -327,7 +328,7 @@
                                     <Grid>
                                         <Viewbox Width="22" Height="22" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="12,0,0,0">
                                             <Canvas Width="24" Height="24">
-                                                <Path Style="{StaticResource GlassRailPath}" Data="{StaticResource IconPlay}" />
+                                                <Path x:Name="NavPlayGlyph" Style="{StaticResource GlassRailPath}" Data="{StaticResource IconPlay}" />
                                             </Canvas>
                                         </Viewbox>
                                         <TextBlock x:Name="NavLaunchText" Text="{lang:Tr '启动'}" FontSize="13.5" VerticalAlignment="Center" Margin="49,0,10,0" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" TextTrimming="CharacterEllipsis" Opacity="0" Visibility="Collapsed" />
@@ -363,7 +364,17 @@
                                         <TextBlock x:Name="NavLinkText" Text="{lang:Tr '联机'}" FontSize="13.5" VerticalAlignment="Center" Margin="49,0,10,0" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" TextTrimming="CharacterEllipsis" Opacity="0" Visibility="Collapsed" />
                                     </Grid>
                                 </Button>
-                                <Button x:Name="NavSettings" Grid.Row="4" Style="{StaticResource GlassNavButton}" Height="42" Padding="0" HorizontalContentAlignment="Stretch" Tag="3" Click="NavigationButton_Click" ToolTip="{lang:Tr '设置'}" AutomationProperties.Name="{lang:Tr '设置'}">
+                                <Button x:Name="NavMusic" Grid.Row="4" Style="{StaticResource GlassNavButton}" Height="42" Padding="0" HorizontalContentAlignment="Stretch" Tag="11" Visibility="Collapsed" Click="NavigationButton_Click" ToolTip="音乐" AutomationProperties.Name="音乐">
+                                    <Grid>
+                                        <Viewbox Width="22" Height="22" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="12,0,0,0">
+                                            <Canvas Width="24" Height="24">
+                                                <Path Style="{StaticResource GlassRailPath}" Data="M8,17.5 V5.3 L21,2.5 V15 M8,9 L21,6.2 M8,17.5 C8,21.6 1.7,22.7 1.7,19.1 C1.7,15.3 8,14.6 8,17.5 Z M21,15 C21,19 14.7,20.2 14.7,16.6 C14.7,12.8 21,12.1 21,15 Z" />
+                                            </Canvas>
+                                        </Viewbox>
+                                        <TextBlock x:Name="NavMusicText" Text="音乐" FontSize="13.5" VerticalAlignment="Center" Margin="49,0,10,0" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" TextTrimming="CharacterEllipsis" Opacity="0" Visibility="Collapsed" />
+                                    </Grid>
+                                </Button>
+                                <Button x:Name="NavSettings" Grid.Row="5" Style="{StaticResource GlassNavButton}" Height="42" Padding="0" HorizontalContentAlignment="Stretch" Tag="3" Click="NavigationButton_Click" ToolTip="{lang:Tr '设置'}" AutomationProperties.Name="{lang:Tr '设置'}">
                                     <Grid>
                                         <Viewbox Width="22" Height="22" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="12,0,0,0">
                                             <Canvas Width="24" Height="24">
@@ -373,7 +384,7 @@
                                         <TextBlock x:Name="NavSettingsText" Text="{lang:Tr '设置'}" FontSize="13.5" VerticalAlignment="Center" Margin="49,0,10,0" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" TextTrimming="CharacterEllipsis" Opacity="0" Visibility="Collapsed" />
                                     </Grid>
                                 </Button>
-                                <Button x:Name="NavOther" Grid.Row="5" Style="{StaticResource GlassNavButton}" Height="42" Padding="0" HorizontalContentAlignment="Stretch" Tag="4" Click="NavigationButton_Click" ToolTip="{lang:Tr '更多'}" AutomationProperties.Name="{lang:Tr '更多'}">
+                                <Button x:Name="NavOther" Grid.Row="6" Style="{StaticResource GlassNavButton}" Height="42" Padding="0" HorizontalContentAlignment="Stretch" Tag="4" Click="NavigationButton_Click" ToolTip="{lang:Tr '更多'}" AutomationProperties.Name="{lang:Tr '更多'}">
                                     <Grid>
                                         <Viewbox Width="22" Height="22" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="12,0,0,0">
                                             <Canvas Width="24" Height="24">
@@ -520,7 +531,7 @@
                             </Grid>
                             <StackPanel x:Name="DevelopmentMark" HorizontalAlignment="Right" VerticalAlignment="Bottom"
                                         Margin="0,0,14,10" IsHitTestVisible="False" Visibility="Collapsed">
-                                <TextBlock Text="DevEdition" Style="{StaticResource GlassText}" FontSize="13" FontWeight="SemiBold" TextAlignment="Right" />
+                                <TextBlock x:Name="DevelopmentEditionName" Text="DevEdition" Style="{StaticResource GlassText}" FontSize="13" FontWeight="SemiBold" TextAlignment="Right" />
                                 <TextBlock x:Name="DevelopmentBaseline" Style="{StaticResource GlassText}" FontSize="10" TextAlignment="Right"
                                            Foreground="{DynamicResource GlassSecondaryTextBrush}" />
                                 <TextBlock x:Name="DevelopmentBuildTime" Style="{StaticResource GlassText}" FontSize="10" TextAlignment="Right"
@@ -693,8 +704,8 @@
                                                                     <Border.RenderTransform><ScaleTransform x:Name="RecentWorldPlayScale" /></Border.RenderTransform>
                                                                     <Border.Effect><DropShadowEffect BlurRadius="10" ShadowDepth="2" Direction="270" Opacity="0.3" Color="Black" RenderingBias="Performance" /></Border.Effect>
                                                                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                                        <Path Data="{StaticResource IconPlay}" Fill="#FF15191D" Width="8" Height="9" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                                                        <TextBlock Text="{lang:Tr '进入'}" FontSize="12.5" FontWeight="SemiBold" Foreground="#FF15191D" VerticalAlignment="Center" />
+                                                                        <Path x:Name="RecentEnterGlyph" Data="{StaticResource IconPlay}" Fill="#FF15191D" Width="8" Height="9" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                                                        <TextBlock x:Name="RecentEnterText" Text="{lang:Tr '进入'}" FontSize="12.5" FontWeight="SemiBold" Foreground="#FF15191D" VerticalAlignment="Center" />
                                                                     </StackPanel>
                                                                 </Border>
                                                             </Grid>

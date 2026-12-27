@@ -34,20 +34,15 @@ internal static class DevCompositionChecks {
             timer.Start();
             try { Dispatcher.PushFrame(frame); } finally { timer.Stop(); }
             Check(UiEffects.UnavailableShaders().Length == 0 &&
-                !ClassicWaterEffect.Shader.IsValueCreated && !TideEffect.Shader.IsValueCreated &&
-                !SpectrumBarsEffect.Shader.IsValueCreated && !BubbleDissolveEffect.Shader.IsValueCreated,
+                !TideEffect.Shader.IsValueCreated && !SpectrumBarsEffect.Shader.IsValueCreated,
                 "Checking availability eagerly loaded unused shaders.");
-            Check(UiEffects.UpdateClassicWater(host, host.RenderSize, 120, 150, .4, false) &&
-                host.Effect is ClassicWaterEffect && !TideEffect.Shader.IsValueCreated,
-                "Classic water must load independently of the card shader.");
-            UiEffects.ReleaseClassicWater(host);
-            Console.WriteLine("PASS lazy shader readiness and single-pass classic water attachment.");
-            Check(UiEffects.BubbleMask(host, .3, .6, .46, false, true) && host.Effect is BubbleDissolveEffect,
-                "Classic opening bubbles were not attached.");
-            Check(UiEffects.BubbleMask(host, .3, .46, .38, true, false), "Classic closing bubbles were not attached.");
+            Check(UiEffects.UpdateTide(host, host.ActualHeight, host.ActualHeight / 2, .4) &&
+                host.Effect is TideEffect && !SpectrumBarsEffect.Shader.IsValueCreated,
+                "Tide must load independently of the spectrum shader.");
             UiEffects.SetBackend(window, 2);
-            Check(!UiEffects.BubbleMask(host, .4, .46, .38, true, true) && host.Effect == null,
-                "Classic CPU fallback retained a shader.");
+            Check(!UiEffects.UpdateTide(host, host.ActualHeight, host.ActualHeight / 2, .5) && host.Effect == null,
+                "CPU fallback retained a tide shader.");
+            Console.WriteLine("PASS lazy shader readiness, tide attachment and CPU fallback.");
             UiEffects.SetBackend(window, 1);
             Check(DevComposition.Eligible(host), $"D3D hardware unavailable. Tier={RenderCapability.Tier >> 16}, " +
                 $"backend={UiEffects.GetBackend(host)}, embedded={UiEffects.Available}, highContrast={SystemParameters.HighContrast}");

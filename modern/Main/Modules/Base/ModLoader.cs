@@ -578,7 +578,7 @@ namespace PCL
             TaskbarRefreshPending = dispatcher.InvokeAsync(() =>
             {
                 NextTaskbarRefresh = Environment.TickCount64 + TaskbarRefreshIntervalMs;
-                if (!LauncherShellSession.UsesClassic) NativeTaskbar.Refresh();
+                NativeTaskbar.Refresh();
             }, DispatcherPriority.Background);
         }
 

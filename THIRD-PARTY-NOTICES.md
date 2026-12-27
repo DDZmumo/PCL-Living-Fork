@@ -26,6 +26,9 @@ PCL、第三方代码、字体图标与其他资产保留各自许可；整个�
 | [Tomlyn](https://github.com/xoofx/Tomlyn/tree/fcfe30f3887390cefb45a7c29adf8d2d79b137b9) | 2.11.2 | BSD-2-Clause；[Tomlyn-BSD-2-Clause.txt](licenses/texts/Tomlyn-BSD-2-Clause.txt) |
 | [Newtonsoft.Json](https://github.com/JamesNK/Newtonsoft.Json/tree/0a2e291c0d9c0c7675d445703e51750363a549ef) | 13.0.3 | MIT；[Newtonsoft.Json-MIT.txt](licenses/texts/Newtonsoft.Json-MIT.txt) |
 | [Ookii.Dialogs.Wpf](https://github.com/ookii-dialogs/ookii-dialogs-wpf/tree/edf9e7a07044ba72d69da9f41b52dd7964e79125) | 5.0.1 | BSD-3-Clause；[Ookii.Dialogs-BSD-3-Clause.txt](licenses/texts/Ookii.Dialogs-BSD-3-Clause.txt) |
+| [Microsoft.Web.WebView2](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4402.50) | 1.0.4402.50 | BSD-3-Clause and included notices；[WebView2-LICENSE.txt](licenses/texts/WebView2-LICENSE.txt)、[WebView2-NOTICE.txt](licenses/texts/WebView2-NOTICE.txt) |
+| [K4os.Compression.LZ4](https://github.com/MiloszKrajewski/K4os.Compression.LZ4/tree/1.3.8) | 1.3.8 | MIT；[K4os.Compression.LZ4-MIT.txt](licenses/texts/K4os.Compression.LZ4-MIT.txt) |
+| [WebWallGL](https://www.npmjs.com/package/webwallgl/v/3.5.1) | 3.5.1 | MIT；[WebWallGL-LICENSE.txt](licenses/texts/WebWallGL-LICENSE.txt) |
 | [NVorbis](https://www.nuget.org/packages/NVorbis/0.10.5) | 0.10.5 | MIT；[NVorbis-MIT.txt](licenses/texts/NVorbis-MIT.txt) |
 | [NAudio](https://github.com/naudio/NAudio/blob/f98664ba3d5966a736dd5cf45329e542be5fece8/license.txt) | 1.7.3.0 | MS-PL；[NAudio-Ms-PL.txt](licenses/texts/NAudio-Ms-PL.txt) |
 | [CacheCow](https://github.com/aliostad/CacheCow/tree/d979a288f2ae8b32336b9d9067ecc197223a3d39) | 2.13.1.0 | MIT；[CacheCow-MIT.txt](licenses/texts/CacheCow-MIT.txt) |

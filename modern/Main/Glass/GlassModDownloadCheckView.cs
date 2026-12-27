@@ -202,7 +202,7 @@ internal sealed class GlassModDownloadCheckView : Grid, IGlassDialogContent, IGl
         bool loaded = _owner.IsLoaded;
         ImageSource? source = null;
         if (loaded) {
-            try { source = GlassShellRuntime.LoadInstanceIcon(_owner.Logo, _owner.PathVersion); }
+            try { source = GlassShellRuntime.LoadInstanceDisplayIcon(_owner); }
             catch (Exception error) { MeloongCore.Logger.Warn(error, "加载实例图标失败"); }
         }
         var icon = new Image { Width = 30, Height = 30, Stretch = Stretch.Uniform, VerticalAlignment = VerticalAlignment.Center,

@@ -37,11 +37,7 @@ internal sealed class LauncherAgentWorkspaceBridge : ILauncherWorkspaceBridge
         List<(string Name, string Path)> liveFolders = new();
         try
         {
-#if PCLLF_CLASSIC
-            foreach (ModMinecraft.McFolder folder in ModMinecraft.McFolderList)
-#else
             foreach (ModMinecraft.McFolder folder in LauncherGameFolders.Read())
-#endif
             {
                 if (!string.IsNullOrWhiteSpace(folder.Location))
                 {

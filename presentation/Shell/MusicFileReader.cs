@@ -37,6 +37,10 @@ internal static class MusicFileReader {
         return new MediaFoundationReader(path);
     }
 
+    // The caller validates the URL against the approved remote audio allow-list.
+    // Media Foundation streams the HTTP resource progressively and supports seeking.
+    internal static WaveStream OpenRemote(string url) => new MediaFoundationReader(url);
+
     internal static string? Detect(string path) {
         // First Ogg packet follows the 27-byte page header and up to 255 segment sizes.
         byte[] header = new byte[27 + 255 + 8];

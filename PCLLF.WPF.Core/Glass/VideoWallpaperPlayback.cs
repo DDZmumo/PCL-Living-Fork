@@ -93,6 +93,17 @@ public sealed partial class VideoWallpaperPlayback : IDisposable {
         internal long TakenAt, PostedAt;
     }
 
+    // Optional synchronous sink for layered scenes. The frame is borrowed for
+    // this dispatcher call only; the decoder recycles it immediately afterwards.
+    public delegate void FrameSink(ReadOnlySpan<byte> bgr32, int width, int height);
+    private FrameSink? _sceneSink;
+
+    // Only for the verified, limited-range BT.709 scene video. Other wallpapers
+    // keep the system colour pipeline and independent synchronized frost output.
+    public static VideoWallpaperPlayback PlayScene709(string path, Dispatcher dispatcher, bool paused,
+        Action<VideoWallpaperPlayback, Exception> failed, FrameSink sink) =>
+        new(path, dispatcher, paused, failed, default, null, sink);
+
     public ImageSource Source { get; }
     public ImageSource FrostedSource { get; }
     public event EventHandler? FirstFramePresented;
@@ -104,7 +115,9 @@ public sealed partial class VideoWallpaperPlayback : IDisposable {
         Size viewportPixels) : this(path, dispatcher, paused, failed, viewportPixels, null) { }
 
     internal VideoWallpaperPlayback(string path, Dispatcher dispatcher, bool paused, Action<VideoWallpaperPlayback, Exception> failed,
-        Size viewportPixels, Action<bool>? beforeFirstRead) {
+        Size viewportPixels, Action<bool>? beforeFirstRead, FrameSink? sceneSink = null) {
+        _sceneSink = sceneSink;
+        _needsFrost = sceneSink == null;
         _dispatcher = dispatcher;
         _failed = failed;
         _present = Present;
@@ -168,6 +181,7 @@ public sealed partial class VideoWallpaperPlayback : IDisposable {
         private VideoWallpaperPlayback? _owner;
         private readonly VideoWallpaperBuffers _buffers;
         private readonly string _path;
+        private readonly bool _scene709;
         private readonly Size _viewport;
         private bool _retryStarted, _preferredFailed, _softwareFailed;
         private readonly Action<bool>? _beforeRead;
@@ -179,6 +193,7 @@ public sealed partial class VideoWallpaperPlayback : IDisposable {
             _buffers = owner._colorBuffers;
             _worker = owner._stopWorker;
             _path = path;
+            _scene709 = owner._sceneSink != null;
             _viewport = viewport;
             _beforeRead = beforeRead;
         }
@@ -243,7 +258,7 @@ public sealed partial class VideoWallpaperPlayback : IDisposable {
             try {
                 if (Volatile.Read(ref _owner) == null) return;
                 long start = Stopwatch.GetTimestamp();
-                reader = WallpaperReaderWorker.Open(_path, _viewport, _buffers, software, _worker.Token);
+                reader = WallpaperReaderWorker.Open(_path, _viewport, _buffers, software, _worker.Token, _scene709);
                 long opened = Stopwatch.GetTimestamp(), timestamp = 0;
                 if (Volatile.Read(ref _owner) == null) return;
                 _beforeRead?.Invoke(software);
@@ -358,7 +373,7 @@ public sealed partial class VideoWallpaperPlayback : IDisposable {
                     }
                 }
                 if (reader == null) {
-                    reader = WallpaperReaderWorker.Open(path, viewportPixels, _colorBuffers, software, _stopWorker.Token);
+                    reader = WallpaperReaderWorker.Open(path, viewportPixels, _colorBuffers, software, _stopWorker.Token, _sceneSink != null);
                     if (_timings != null) Volatile.Write(ref _timings.WorkerId, reader.WorkerProcessId);
                     if (resumeAfter is > 0) reader.Seek(resumeAfter.Value);
                 }
@@ -604,6 +619,12 @@ public sealed partial class VideoWallpaperPlayback : IDisposable {
         if (pair.Gpu is { } gpu) { _ = PresentGpu(pair, gpu); return; }
         try {
             var color = pair.Color;
+            if (_sceneSink is { } sink) {
+                unsafe {
+                    sink(new ReadOnlySpan<byte>(color.Buffer.Pixels.ToPointer(), color.Buffer.Size), color.Width, color.Height);
+                }
+                return;
+            }
             bool frostVisible = _needsFrost;
             if (frostVisible && pair.Frost == null) return;
             if (!HasSize(_pictureBitmap, color.Width, color.Height) || frostVisible && !HasSize(_frostBitmap, pair.Width, pair.Height)) {
@@ -714,6 +735,7 @@ public sealed partial class VideoWallpaperPlayback : IDisposable {
         if (_videoOwner != null) _videoOwner.LocationChanged -= MonitorChanged;
         _videoOwner = null;
         _picture.ImageSource = _frost.ImageSource = null;
+        _sceneSink = null;
         _pictureBitmap = _frostBitmap = null;
     }
 

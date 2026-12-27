@@ -11,9 +11,7 @@ using System.Threading.Tasks;
 
 namespace PCLCS;
 
-// The contract between the log pages of both shells (更多 → 日志 in the workbench and the classic interface; the
-// front ends) and the log back end (LogExportBackend*.cs, shared by both shells). The front ends only talk to
-// ILogExportBackend through LogExportServices.Backend.
+// The workbench log page uses ILogExportBackend through LogExportServices.Backend.
 
 /// <summary>How the last game run ended.</summary>
 public enum GameRunOutcome

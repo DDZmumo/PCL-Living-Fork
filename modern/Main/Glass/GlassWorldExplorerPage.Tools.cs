@@ -107,8 +107,7 @@ internal partial class GlassWorldExplorerPage
         {
             double k = Math.Clamp(value, 0, 1);
             drawer.Opacity = k;
-            if (classic) translate.Y = -16 * (1 - k);
-            else translate.X = -14 * (1 - k);
+            translate.X = -14 * (1 - k);
             if (openPanel == null && k <= MotionTokens.VisibilityThreshold) drawer.Visibility = Visibility.Collapsed;
         }, MotionTokens.Reveal);
     }

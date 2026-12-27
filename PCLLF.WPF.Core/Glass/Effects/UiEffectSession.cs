@@ -14,8 +14,8 @@ namespace PCLLF.Wpf.Glass;
 
 [Flags]
 internal enum UiShader {
-    None = 0, Glass = 1, Blur = 2, Bars = 4, Line = 8, Glow = 16, Rail = 32, Motion = 64, Bubbles = 128, Tide = 256, ClassicWater = 512,
-    All = Glass | Blur | Bars | Line | Glow | Rail | Motion | Bubbles | Tide | ClassicWater
+    None = 0, Glass = 1, Blur = 2, Bars = 4, Line = 8, Glow = 16, Rail = 32, Motion = 64, Tide = 128,
+    All = Glass | Blur | Bars | Line | Glow | Rail | Motion | Tide
 }
 
 /// <summary>One shell window owns its effective backend. Saved settings are never changed by recovery.</summary>
@@ -97,9 +97,7 @@ public sealed class UiEffectSession : IDisposable {
             UiEffectFailure.Glass => UiShader.Glass,
             UiEffectFailure.Rail => UiShader.Rail,
             UiEffectFailure.Motion => UiShader.Motion,
-            UiEffectFailure.Bubbles => UiShader.Bubbles,
             UiEffectFailure.Tide => UiShader.Tide,
-            UiEffectFailure.ClassicWater => UiShader.ClassicWater,
             UiEffectFailure.Frost or UiEffectFailure.Snapshot => UiShader.Blur,
             UiEffectFailure.Bars => UiShader.Bars,
             UiEffectFailure.Line => UiShader.Line,
@@ -236,7 +234,7 @@ public sealed class UiEffectSession : IDisposable {
 }
 
 public static partial class UiEffects {
-    // Both shells read the same process argument before any shader can be loaded. This never writes the registry.
+    // Read the process argument before any shader can be loaded. This never writes the registry.
     internal static bool ForceCpu { get; } = Array.Exists(Environment.GetCommandLineArgs(),
         arg => string.Equals(arg, "--ui-effects=cpu", StringComparison.OrdinalIgnoreCase));
     internal static bool HardwareEligible =>
@@ -266,9 +264,7 @@ public static partial class UiEffects {
             [UiShader.Rail] = ("侧栏", RailRevealEffect.Shader, UiEffectFailure.Rail),
             [UiShader.Glow] = ("环境光", GlowEffect.Shader, UiEffectFailure.Glow),
             [UiShader.Motion] = ("纵深转场", MotionFadeEffect.Shader, UiEffectFailure.Motion),
-            [UiShader.Bubbles] = ("气泡转场", BubbleDissolveEffect.Shader, UiEffectFailure.Bubbles),
-            [UiShader.Tide] = ("水波进度", TideEffect.Shader, UiEffectFailure.Tide),
-            [UiShader.ClassicWater] = ("经典水面", ClassicWaterEffect.Shader, UiEffectFailure.ClassicWater)
+            [UiShader.Tide] = ("水波进度", TideEffect.Shader, UiEffectFailure.Tide)
         };
     }
 

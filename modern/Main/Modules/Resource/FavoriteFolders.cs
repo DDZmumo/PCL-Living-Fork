@@ -61,7 +61,7 @@ internal static class FavoriteShare {
     }
 }
 
-/// <summary>One workflow for the two shells. All writes go through the shared, locked favorite store.</summary>
+/// <summary>All writes go through the shared, locked favorite store.</summary>
 internal static class FavoriteFolders {
     private static string T(string text) => LauncherText.Get(text);
     private static void Fail(Exception error) {
@@ -98,17 +98,7 @@ internal static class FavoriteFolders {
                 actions[index].Run();
             return;
         }
-#if PCLLF_CLASSIC
-        var menu = new ContextMenu();
-        foreach (var option in actions) {
-            var item = new MyMenuItem { Header = option.Label, Icon = option.Icon };
-            item.Click += (_, _) => option.Run();
-            menu.Items.Add(item);
-        }
-        ClassicAccountOps.ShowMenu(menu, anchor);
-#else
         GlassChoicePopup.Show(anchor, actions.Select(item => new GlassChoicePopup.Option(item.Label, item.Run, item.Icon)).ToArray());
-#endif
         async void Save(string? name, bool add) {
             using var lease = store.TryBeginToggle(id);
             if (lease is null) return;
@@ -163,11 +153,7 @@ internal static class FavoriteFolders {
     }
 
     private static int? Select(IEnumerable<string> choices, string title) {
-#if PCLLF_CLASSIC
-        return ModMain.MyMsgBoxSelect(choices.Select(text => (IMyRadio)new MyRadioBox { Text = text }), title, T("确定"), T("取消"));
-#else
         return ModMain.SelectChoice(choices.Select(text => new DialogChoice(text)), title, T("确定"), T("取消"));
-#endif
     }
 
     private static string? Choose(ResourceFavoriteStore store, string title, string? preferred = null) {

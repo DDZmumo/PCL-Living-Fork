@@ -40,20 +40,6 @@ body:
       required: true
 
   - type: dropdown
-    id: interface-style
-    attributes:
-      label: 出现问题的界面形态
-      default: 0
-      options:
-        - 暂不确定
-        - 现代工作台（新界面）
-        - 经典界面（旧界面）
-        - 双界面切换过程中
-        - 两种界面都能复现
-    validations:
-      required: true
-
-  - type: dropdown
     id: wallpaper-mode
     attributes:
       label: 背景与壁纸模式（单选）
@@ -63,7 +49,6 @@ body:
         - 未设壁纸（系统桌面磨砂 / DWM 模糊）
         - 静态图片壁纸
         - 视频动态壁纸
-        - 经典界面内置 / 自定义背景
     validations:
       required: true
 

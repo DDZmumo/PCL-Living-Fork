@@ -25,7 +25,9 @@ internal static class TooltipThemeChecks
         };
         ToolTipService.SetShowOnDisabled(owner, true);
         ToolTipService.SetInitialShowDelay(owner, 0);
-        var slider = new Slider { Width = 160 };
+        var slider = new Slider { Width = 160, Style = (Style)GlassPageResources.GetSharedResources()["GlassPresentationSlider"] };
+        using var hint = new GlassPageResources.SliderDragHint(slider);
+        hint.SetText("75%");
         var content = new StackPanel(); content.Children.Add(owner); content.Children.Add(slider);
         var window = new Window
         {
@@ -70,17 +72,21 @@ internal static class TooltipThemeChecks
             window.UpdateLayout();
             Open();
             Check("first dark open");
-            var sliderPopup = (Popup)slider.FindName("Popup");
-            sliderPopup.Opacity = 0; sliderPopup.PlacementTarget = slider; sliderPopup.IsOpen = true;
-            VisualAssetChecks.Pump(() => sliderPopup.IsOpen && ((Border)sliderPopup.Child).IsLoaded, "The actual slider hint did not open.");
-            var sliderHint = (Border)sliderPopup.Child;
+            var track = (Track)slider.Template.FindName("PART_Track", slider);
+            var thumb = track.Thumb;
+            thumb.RaiseEvent(new DragStartedEventArgs(0, 0) { RoutedEvent = Thumb.DragStartedEvent });
+            var sliderHint = Native.Get(hint, "_hint") as ToolTip
+                ?? throw new InvalidOperationException("Dragging the slider didn't create its value hint.");
+            VisualAssetChecks.Pump(() => sliderHint.IsOpen && sliderHint.IsLoaded, "The slider hint did not open.");
+            Native.Check(Equals(sliderHint.Content, "75%"), "The slider hint lost its formatted value.");
             Native.Check(((SolidColorBrush)sliderHint.Background).Color == LegacyThemePalette.Brush("ColorBrushPopup").Color,
                 "The native slider hint retained a light background in dark mode.");
             Mode(0);
             Check("open dark to light");
             Native.Check(((SolidColorBrush)sliderHint.Background).Color == LegacyThemePalette.Brush("ColorBrushPopup").Color,
                 "The native slider hint did not follow the light palette.");
-            sliderPopup.IsOpen = false;
+            thumb.RaiseEvent(new DragCompletedEventArgs(0, 0, false) { RoutedEvent = Thumb.DragCompletedEvent });
+            Native.Check(!sliderHint.IsOpen && Native.Get(hint, "_hint") is null, "Drag completion retained the slider hint.");
             Mode(1);
             Check("open light to dark");
             owner.ToolTip = "更新后的提示内容";
@@ -144,7 +150,6 @@ internal static class TooltipThemeChecks
         }
         finally
         {
-            ((Popup)slider.FindName("Popup")).IsOpen = false;
             if (nativeTooltip is not null) nativeTooltip.IsOpen = false;
             Native.Call(renderer, "Close", null, false);
             window.Content = null;

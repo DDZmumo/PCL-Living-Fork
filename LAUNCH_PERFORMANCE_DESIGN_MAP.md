@@ -1,5 +1,7 @@
 # PCL-LF 游戏启动与运行性能设计总图
 
+> 本分支仅保留现代工作台。文中涉及经典界面及双界面切换的设计和测试记录保留作历史对照，相关源码链接指向移除前的版本。
+
 这是一份可迭代的工作底稿。首轮代码基线为 `main` 的 `4c855623` 加本地修改。后续先更新对应工作包和测量结果，保留原始对照。文中的默认值只代表当前实现，实验建议需要验证后再决定是否启用。
 
 ## 1. 目标与边界
@@ -14,7 +16,7 @@
 
 ## 2. 设置与代码入口
 
-[全局设置定义](PCLCS/Settings/LegacySettingsDefinitions.cs) · [工作台实验功能](modern/Main/Glass/GlassExperimentsPage.cs) · [经典实验功能](classic/modern/Main/Pages/PageSetup/PageSetupExperiments.xaml)
+[全局设置定义](PCLCS/Settings/LegacySettingsDefinitions.cs) · [工作台实验功能](modern/Main/Glass/GlassExperimentsPage.cs) · [经典实验功能](https://github.com/DDZmumo/PCL-Living-Fork/blob/d74d83c3236cc0286043a399fea899125ed4fcd5/classic/modern/Main/Pages/PageSetup/PageSetupExperiments.xaml)
 
 | 工作包 | 设置键 | 当前默认 | 设置位置与行为 |
 | --- | --- | --- | --- |
@@ -26,7 +28,7 @@ L1 与 L3 仍按原设置键读取，手动开启时分别显示风险提示，�
 
 ### L1 启动流程加速
 
-共用 [任务编排](PCLCS/Launch/LegacyLaunchLifecycle.cs)、[任务接口](PCLCS/Launch/LegacyLaunchContracts.cs) 和 [加载器状态通知](PCLCS/Loaders/LegacyLoaderBase.cs)。[现代适配](modern/Main/Modules/Minecraft/ModLaunch.cs) 和 [经典适配](classic/modern/Main/Modules/Minecraft/ModLaunch.cs) 都提供等待入口。任务状态变化时唤醒等待者，进度刷新仍保留 100 ms 超时。导出启动脚本不使用这条加速路径。
+共用 [任务编排](PCLCS/Launch/LegacyLaunchLifecycle.cs)、[任务接口](PCLCS/Launch/LegacyLaunchContracts.cs) 和 [加载器状态通知](PCLCS/Loaders/LegacyLoaderBase.cs)。[现代适配](modern/Main/Modules/Minecraft/ModLaunch.cs) 和 [经典适配](https://github.com/DDZmumo/PCL-Living-Fork/blob/d74d83c3236cc0286043a399fea899125ed4fcd5/classic/modern/Main/Modules/Minecraft/ModLaunch.cs) 都提供等待入口。任务状态变化时唤醒等待者，进度刷新仍保留 100 ms 超时。导出启动脚本不使用这条加速路径。
 
 **普通实例**。预检后，文件补全成功才允许开始存档恢复。启用内存优化时，只有独立的内存优化可与文件补全重叠。依赖检查必须等 Java、登录、补全和恢复全部完成，之后再生成参数、处理 Natives、执行自定义命令、创建进程、等待游戏窗口。沿用 [原有 Natives 处理](PCLCS/Launch/LegacyLaunchPrerun.cs)。下一轮重点验证补全失败、恢复未完成、取消和多人共用游戏目录的组合。
 

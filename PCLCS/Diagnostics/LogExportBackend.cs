@@ -9,7 +9,7 @@ using System.Diagnostics;
 namespace PCLCS;
 
 /// <summary>
-/// The log back end shared by both shells. Split into partial files:
+/// The log back end. Split into partial files:
 /// <list type="bullet">
 /// <item>LogExportBackend.Launcher.cs — the launcher's own logs (ReadLauncherLogs, ExportLauncherLogsAsync, LauncherLogFolder).</item>
 /// <item>LogExportBackend.GameRun.cs — the record of the last game run and its logs (ReadLastGameRun,

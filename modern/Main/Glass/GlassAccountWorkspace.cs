@@ -157,6 +157,10 @@ internal sealed class GlassAccountWorkspace : IDisposable
         _library.Side.Visibility = _library.Scene.Visibility = Visibility.Collapsed;
         Side = new Grid { Children = { _accountSide, _library.Side } };
         Scene = new Grid { Children = { _accountScene, _library.Scene } };
+#if NEURO_SCENE
+        if (NeuroSceneOptions.Enabled)
+            NeuroCardPins.Attach((Grid)Side, NeuroCardPins.Kind.Heart, -9, -11, right: true);
+#endif
         // The sign-in form and offline account card live in separate visual trees.
         _sidePalette = new GlassPageResources(Side, view);
         _scenePalette = new GlassPageResources(Scene, view);
@@ -1419,6 +1423,13 @@ internal sealed class GlassAccountWorkspace : IDisposable
             }
         }
         if (request == null && deletable && !(current && microsoft)) layered.Children.Add(DeleteButton(delete));
+#if NEURO_SCENE
+        // UpdatePreviewOpacity fades the layers after the profile with the foreground card.
+        if (NeuroSceneOptions.Enabled) {
+            NeuroCardPins.Attach(layered, NeuroCardPins.Kind.Rose, -26, -32);
+            NeuroAccountArt.AttachPortrait(layered, body);
+        }
+#endif
         return layered;
     }
 

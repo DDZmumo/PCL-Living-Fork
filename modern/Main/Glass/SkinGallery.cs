@@ -19,7 +19,7 @@ using PCLCS.Applications;
 
 namespace PCL;
 
-/// <summary>Local library thumbnails shared by the classic and workbench account pages.</summary>
+/// <summary>Local skin library thumbnails for the account page.</summary>
 internal static class SkinGallery
 {
     // Bound WIC decoding and large temporary pixel buffers, including during a refresh.

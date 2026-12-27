@@ -50,7 +50,7 @@ internal sealed class AccountUiChecksScope : IDisposable
     internal int RequestCount => Volatile.Read(ref requestCount);
     internal readonly int SeedTransactionCount;
 
-    internal AccountUiChecksScope(FixtureEnvironment environment, bool createLegacyPage = true)
+    internal AccountUiChecksScope(FixtureEnvironment environment)
     {
         this.environment = environment;
         VisualAssetChecks.VerifyChild(environment);

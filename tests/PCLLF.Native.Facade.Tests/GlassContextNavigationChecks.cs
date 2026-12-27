@@ -19,10 +19,15 @@ internal static class GlassContextNavigationChecks
         var watermark = (StackPanel)view.FindName("DevelopmentMark");
         Native.Check(ReferenceEquals(watermark.Parent, view.FindName("BodyBackdropLayer")) && !watermark.IsHitTestVisible,
             "The development mark must stay on the noninteractive background.");
-        if (string.Equals(ModBase.VersionBaseName, "dev_edition", StringComparison.Ordinal))
+        // The special edition keeps the same version tag in preview and official builds.
+        bool neuro = ModBase.VersionBaseName.StartsWith("neuro-v", StringComparison.Ordinal);
+        bool stamped = typeof(GlassLauncherView).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
+            .Cast<System.Reflection.AssemblyMetadataAttribute>().Any(a => a.Key == "PCL.DevelopmentBuildUtc");
+        if (string.Equals(ModBase.VersionBaseName, "dev_edition", StringComparison.Ordinal) || (neuro && stamped))
         {
             var text = watermark.Children.OfType<TextBlock>().Select(label => label.Text).ToArray();
-            Native.Check(watermark.Visibility == Visibility.Visible && text.Length == 3 && text[0] == "DevEdition" &&
+            Native.Check(watermark.Visibility == Visibility.Visible && text.Length == 3 &&
+                text[0] == (neuro ? ModBase.NeuroVersionDisplay : "DevEdition") &&
                 text[1] == "基线版本 " + ModBase.ReleaseBaselineVersion &&
                 text[2].StartsWith("构建于 ", StringComparison.Ordinal) &&
                 DateTime.TryParseExact(text[2][4..], "yyyy.MM.dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture,

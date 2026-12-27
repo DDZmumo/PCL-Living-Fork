@@ -65,6 +65,9 @@ internal sealed class GlassResourceInfo : Grid
                 Grid.SetRow(translation, RowDefinitions.Count - 1); Grid.SetColumnSpan(translation, 2); Children.Add(translation);
             }
         }
+#if NEURO_SCENE
+        int firstFact = RowDefinitions.Count;
+#endif
         Add("支持版本", Text(VersionRange(project.KnownGameVersions)));
         string loaders = Loaders(project.ModLoaders);
         if (loaders.Length > 0) Add("加载器", Text(loaders));
@@ -72,6 +75,9 @@ internal sealed class GlassResourceInfo : Grid
         if (project.DownloadCount > 0) Add("下载次数", Text(Count(project.DownloadCount)));
         if (project.LastUpdate > DateTime.MinValue.AddYears(1)) Add("更新时间", Text(project.LastUpdate.ToLocalTime().ToString("yyyy-MM-dd")));
         if (project.Tags is { Count: > 0 } tags) Add("标签", Chips(tags));
+#if NEURO_SCENE
+        if (NeuroSceneOptions.Enabled) NeuroMotifs.AddDetail(this, firstFact);
+#endif
     }
 
     // Under the summary: a small translate action; the translation then appears right below, no dialog. It can be folded

@@ -21,17 +21,14 @@ internal static class AccountUiChecks
     internal static T Part<T>(FrameworkElement owner, string name) where T : class =>
         owner.FindName(name) as T ?? throw new MissingMemberException(owner.GetType().FullName, name);
 
-    internal static void Run(FixtureEnvironment environment, bool pinned = false) => RunGlass(environment, pinned);
-
-    private static void RunGlass(FixtureEnvironment environment, bool pinned) {
-        Native.Cache("UiShellStyle", 1);
+    internal static void Run(FixtureEnvironment environment, bool pinned = false) {
         CheckUuidActions();
         if (Environment.GetEnvironmentVariable("PCLLF_UUID_PREVIEW") is { Length: > 0 } folder) {
             CheckUuidEditor(environment, folder);
             environment.AssertNoForbiddenIo();
             return;
         }
-        using var scope = new AccountUiChecksScope(environment, createLegacyPage: false);
+        using var scope = new AccountUiChecksScope(environment);
         using var view = new GlassLauncherView();
         Type type = Native.Type("PCL.GlassAccountWorkspace");
         using var workspace = (IDisposable)Activator.CreateInstance(type, Native.Flags, null, [view], null)!;
@@ -357,13 +354,21 @@ internal static class AccountUiChecks
         int edits = 0;
         var row = GlassAccountWorkspace.UuidActions(full, false, value => copied = value, () => edits++);
         var buttons = row.Children.OfType<Button>().ToArray();
-        Native.Check(buttons.Length == 2 && buttons[0].Content is TextBlock text && !text.Text.Contains(full),
+        Native.Check(buttons.Length == 2 && buttons[0].Content is TextBlock { Text: "UUID  1234....5678" } &&
+            AutomationProperties.GetAutomationId(buttons[0]) == "Account.CopyUuid" &&
+            AutomationProperties.GetAutomationId(buttons[1]) == "Account.EditUuid" &&
+            buttons.All(button => button.Focusable && !string.IsNullOrWhiteSpace(AutomationProperties.GetName(button))),
             "The UUID footer lost its compact display or pencil.");
         buttons[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Native.Check(copied == full && edits == 0, "Copy must not abbreviate the UUID or edit the account.");
         buttons[1].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Native.Check(edits == 1 && GlassAccountWorkspace.UuidActions(full, true, _ => { }, null).Children.Count == 1,
+        var readOnly = GlassAccountWorkspace.UuidActions(full, true, value => copied = value, null);
+        Native.Check(edits == 1 && readOnly.Children.Count == 1 &&
+            AutomationProperties.GetAutomationId(readOnly.Children[0]) == "Account.CopyUuid",
             "The UUID editor leaked to a read-only account.");
+        copied = null;
+        ((Button)readOnly.Children[0]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Native.Check(copied == full && edits == 1, "The read-only footer must still copy the full UUID.");
     }
 
     private static void CheckUuidEditor(FixtureEnvironment environment, string directory) {

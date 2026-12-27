@@ -911,19 +911,6 @@ internal static partial class AgentCoreTestSuites
             };
 
             var fakeLlm = new SteeringVerifyingFakeChatClient();
-            using (var repair = new PclAgentRuntime(new SteeringVerifyingFakeChatClient(),
-                new LauncherAgentHostBridges { Workspace = ws, Diagnostics = diag }, gate, new PclAgentOptions {
-                    EnableSystemShellTools = true, EnableWebSearchTools = true, EnableFileMemory = true, EnableAgentSkills = true,
-                    ExtraTools = [new LauncherRepairTools(() => null).CreateTool(),
-                        AIFunctionFactory.Create(() => "unexpected", "extra_test")]
-                }))
-            {
-                Assert.True(repair.RegisteredTools.Count == 1 && repair.RegisteredTools[0].Name == LauncherRepairTools.ToolName,
-                    "A repair session exposed unapproved operations.");
-                var metrics = repair.GetStaticContextBreakdown();
-                Assert.True(metrics.McpToolCount == 0 && metrics.SkillCount == 0 && metrics.BuiltInToolCount == 1,
-                    "Local repair status was counted as an external service.");
-            }
             using var runtime = new PclAgentRuntime(
                 fakeLlm,
                 new LauncherAgentHostBridges { Workspace = ws, Diagnostics = diag },

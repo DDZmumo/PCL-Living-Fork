@@ -18,20 +18,14 @@
   </PropertyGroup>
   <ItemGroup Condition="'$(LauncherMainAssembly)'==''">
     <ProjectReference Include="$(LauncherMainProject)" />
-    <!-- The launcher keeps the classic assemblies compile-private; checks reach them through the same aliases. -->
-    <ProjectReference Include="../../classic/modern/Main/PCLLF.Classic.csproj" Aliases="classic" />
-    <ProjectReference Include="../../classic/modern/Presentation/PCLLF.Classic.Presentation.csproj" Aliases="classicPresentation" />
-    <ProjectReference Include="../../classic/PCLLF.WPF.Core/PCLLF.Classic.WPF.Core.csproj" Aliases="classicWpf" />
   </ItemGroup>
   <ItemGroup Condition="'$(LauncherMainAssembly)'!=''">
+    <Reference Include="K4os.Compression.LZ4" Condition="Exists('$(LauncherMainOutputDirectory)/K4os.Compression.LZ4.dll')" HintPath="$(LauncherMainOutputDirectory)/K4os.Compression.LZ4.dll" />
     <Reference Include="PCLLF.Agent.Core" HintPath="$(LauncherMainOutputDirectory)/PCLLF.Agent.Core.dll" />
     <Reference Include="PCLLF.WorldPreview.Core" HintPath="$(LauncherMainOutputDirectory)/PCLLF.WorldPreview.Core.dll" />
     <Reference Include="PCLLF.WorldPreview.Wpf" HintPath="$(LauncherMainOutputDirectory)/PCLLF.WorldPreview.Wpf.dll" />
     <Reference Include="Microsoft.Extensions.AI.Abstractions" HintPath="$(LauncherMainOutputDirectory)/Microsoft.Extensions.AI.Abstractions.dll" />
     <Reference Include="System.Diagnostics.DiagnosticSource" HintPath="$(LauncherMainOutputDirectory)/System.Diagnostics.DiagnosticSource.dll" />
-    <Reference Include="PCLLF.Classic" Aliases="classic" HintPath="$(LauncherMainOutputDirectory)/PCLLF.Classic.dll" />
-    <Reference Include="PCLLF.Classic.Presentation" Aliases="classicPresentation" HintPath="$(LauncherMainOutputDirectory)/PCLLF.Classic.Presentation.dll" />
-    <Reference Include="PCLLF.Classic.WPF.Core" Aliases="classicWpf" HintPath="$(LauncherMainOutputDirectory)/PCLLF.Classic.WPF.Core.dll" />
     <Reference Include="LivingPCL">
       <HintPath>$(LauncherMainAssembly)</HintPath>
       <Private>true</Private>

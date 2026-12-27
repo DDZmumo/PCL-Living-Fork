@@ -66,7 +66,8 @@ internal sealed class GlassResourceDetailPage : ContentControl, IDisposable
             PanningMode = PanningMode.VerticalOnly };
         SmoothScroll.SetIsEnabled(Scroll, true);
         Content = new ScrollEdgeFade(Scroll);
-        body.Children.Add(GlassPageResources.Card(_summary, GlassPageLayout.CardRole.Content));
+        var summaryCard = GlassPageResources.Card(_summary, GlassPageLayout.CardRole.Content);
+        body.Children.Add(summaryCard);
         var actions = new WrapPanel();
         _website = Button(LauncherText.Get("转到 ") + _project.Platform, () => _detail!.IntroWeb());
         _wiki = Button(LauncherText.Get("转到 MC 百科"), () => _detail!.IntroWiki());
@@ -101,6 +102,12 @@ internal sealed class GlassResourceDetailPage : ContentControl, IDisposable
         _filterCard = GlassPageResources.Card(new StackPanel { Children = { _filtration, _loaderFiltration } },
             GlassPageLayout.CardRole.Content);
         _filterCard.Visibility = Visibility.Collapsed;
+#if NEURO_SCENE
+        if (NeuroSceneOptions.Enabled) {
+            NeuroCardPins.OnCard(summaryCard, NeuroCardPins.Kind.Drone);
+            NeuroCardPins.OnCard(_filterCard, NeuroCardPins.Kind.Sky, both: true);
+        }
+#endif
         body.Children.Add(_filterCard);
         body.Children.Add(_groups);
 
@@ -450,7 +457,13 @@ internal sealed class GlassResourceVersionRow : Grid
     {
         Tag = data;
         _title.Text = title;
-        _logo.Source = GlassInstallRow.Icon(logo);
+#if NEURO_SCENE
+        if (NeuroSceneOptions.Enabled && !SystemParameters.HighContrast && data is ResourceVersion version &&
+            NeuroVersionIcon.GetForReleaseType(version.ReleaseTypeCode) is { } variant)
+            _logo.Source = variant;
+        else
+#endif
+            _logo.Source = GlassInstallRow.Icon(logo);
         AutomationProperties.SetName(_open, title);
     }
 

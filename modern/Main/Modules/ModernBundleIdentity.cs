@@ -38,10 +38,14 @@ internal static class ModernBundleIdentity
     internal sealed record Identity(string AssemblyName, string Product, Version Version, string? FileVersion, string? ProductVersion, string EntryPath, long HeaderOffset, long EntryOffset, long EntrySize);
     private sealed record Entry(long Offset, long Size, byte Type, string Path);
     internal static bool IsLivingExecutable(string path, string displayName)
+        => TryReadLivingExecutable(path, displayName, out _);
+    internal static bool TryReadLivingExecutable(string path, string displayName, out string? productVersion)
     {
+        productVersion = null;
         try
         {
             Identity identity = Read(path);
+            productVersion = identity.ProductVersion;
             // Product is read from the actual bundled entry assembly, not a
             // native shell caption (which is not portable metadata).
             return AllowedAssembly(identity.AssemblyName) && AllowedProduct(identity.Product, displayName);

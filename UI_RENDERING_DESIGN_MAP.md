@@ -2,6 +2,8 @@
 
 # PCLLF 界面特效与渲染优化设计总图
 
+> 本分支仅保留现代工作台。文中涉及经典界面及双界面切换的设计和测试记录保留作历史对照，相关源码链接指向移除前的版本。
+
 后续开发见 [D3D11 与 DirectComposition 迁移实施图](UI_D3D_MIGRATION_MAP.md)，进度和真机验收记录汇总至 [#159](https://github.com/DDZmumo/PCL-Living-Fork/issues/159)。
 
 最初审查基线为 2026-12-16 的 `main` 分支 `4c855623`。本轮测试以 `a1799a80` 为对照基线，包含随后合入 `main` 的控件库 [#148](https://github.com/DDZmumo/PCL-Living-Fork/pull/148)。下方按时间倒序记录验证结果。
@@ -25,13 +27,13 @@
 ### 后续整合与后台开销
 
 - [x] **统一控件库**　对照 [#148](https://github.com/DDZmumo/PCL-Living-Fork/pull/148) 的 `134bd6b8`，验证工作台控件、主题、样式检查及页面与 HLSL 材质和性能模式的兼容性。
-- [x] **实验功能页**　新旧界面分别在 [现代工作台](modern/Main/Glass/GlassExperimentsPage.cs) 与 [经典设置](classic/modern/Main/Pages/PageSetup/PageSetupExperiments.xaml) 提供单独入口。显式实验构建提供效果渲染选项，启动加速和计时保留原键、风险确认与默认关闭。启动选项、实例和实验功能的重置互不覆盖。
+- [x] **实验功能页**　新旧界面分别在 [现代工作台](modern/Main/Glass/GlassExperimentsPage.cs) 与 [经典设置](https://github.com/DDZmumo/PCL-Living-Fork/blob/d74d83c3236cc0286043a399fea899125ed4fcd5/classic/modern/Main/Pages/PageSetup/PageSetupExperiments.xaml) 提供单独入口。显式实验构建提供效果渲染选项，启动加速和计时保留原键、风险确认与默认关闭。启动选项、实例和实验功能的重置互不覆盖。
 - [x] **面板透明度**　复用原有取色，按平均亮度、通道能量和明暗变化调整中性遮罩。浅色主题配白底或深色主题配黑底时附加遮罩为 0。深色主题纯红背景初测 3.17∶1，修正饱和色估计后最小为 6.08∶1。两种主题及性能模式联合 80 个采样最低 4.79∶1。见 `phase2/ui-combined-contrast.log`。
 - [x] **自动休眠**　[共用窗口策略](modern/Main/Application/LauncherBackground.cs) 处理隐藏、最小化、游戏进程存续时失焦，移除原开关。视频长暂停后归还多余预读和暂存缓冲。地图、投影、动效和流式文本停止刷新，日志、游戏、下载与音乐保留各自的业务状态。详见 [启动性能总图](LAUNCH_PERFORMANCE_DESIGN_MAP.md) L2。
 - [x] **前台静置**　[主计时器](presentation/Shell/MainTimerRuntime.cs) 合并任务、拖动与消息唤醒，保留约 7.5 秒的窗口检查。工作台无交互超过 15 秒时放慢兜底刷新。换页或调整大小停止 8 秒后，单次清理离场实例卡片、日志卡片与旧尺寸缓存。按托管内存与分配门槛限频申请非阻塞回收。见 `phase2/ui-quiet-background-replay.log`。
 - [x] **换页监听**　两套玻璃表面共用相对路径计算。相同祖先只订阅一对属性通知，滚出裁剪区的卡片跳过取景更新。试验中额外订阅可变变换的 Changed 事件会使 80 帧分配从约 217 KB 增到约 601 KB，已移除此重复订阅。嵌套变换、更换变换对象、视频纹理与卸载复测通过。见 `phase2/ui-tuned-map-page.log` 与 `phase2/ui-tuned-glass-shell.log`。
 - [x] **首次切换**　[按需准备](modern/Main/Application/ShellPreparation.cs) 只在进入个性化、CPU 条件允许且没有运行中的游戏时预编译目标界面的部分入口。切换不等待预编译，也不预建另一扇窗口。新旧界面在显示前准备目标设置页，经典页仍会初始化实例选择。最终 5 轮交错，保留经典侧栏和个性化实际加载事件。未预热与已预热的目标首帧中位数，切到经典为 644 → 606 ms，切到工作台为 591 → 527 ms。准备任务分别用了 53 和 62 ms，已从切换计时中分列。测量不含完整动画、真实登录和实例目录扫描。见 `phase2/window-times.csv`。
-- [x] **音乐交接**　首次切换时复现经典个性化页读取空引用。改为按当前播放列表的数量更新控件，接管后重新显示，省去一次 UI 线程目录枚举。实际 Loaded 在未接管、已有空列表时均通过，接入 2 首再清空也通过。见 [切换回放](tests/PCLLF.Native.Facade.Tests/ShellCostChecks.cs)、`phase2/ui-errbefore-direct-return.log` 和 `phase2/ui-hotfix-direct-return.log`。
+- [x] **音乐交接**　首次切换时复现经典个性化页读取空引用。改为按当前播放列表的数量更新控件，接管后重新显示，省去一次 UI 线程目录枚举。实际 Loaded 在未接管、已有空列表时均通过，接入 2 首再清空也通过。见 [切换回放](https://github.com/DDZmumo/PCL-Living-Fork/blob/d74d83c3236cc0286043a399fea899125ed4fcd5/tests/PCLLF.Native.Facade.Tests/ShellCostChecks.cs)、`phase2/ui-errbefore-direct-return.log` 和 `phase2/ui-hotfix-direct-return.log`。
 - [x] **静置时钟**　两端装饰离场时移除循环时钟并保留进度。12 和 16 个星点初始化分配为 17040 与 21312 字节。经典账号、启动选项、Java 和联机刷新只跟随可见页及所在窗口的唤醒状态。Java 列表只在搜索状态或数据变化时重建，账号控件恢复时立即刷新。见 [窗口状态](PCLLF.WPF.Core/Motion/WindowActivity.cs) 与 `phase2/ui-active-map-decor.log`。
 
 - [x] **休眠与唤醒回放**　[独立测试](tests/PCLLF.Native.Facade.Tests/LauncherBackgroundChecks.cs) 对应 4K / 24 fps 片源，5 个新进程各验证 16 种状态组合和 12 次唤醒。主进程播放时 5 秒中位工作集 386.5 MiB，模拟游戏运行后失焦 214.0、隐藏 214.0、最小化 224.7 MiB。15 段休眠样本的帧回调、队列和暂存缓冲池均为零，恢复后 5 秒中位数为 120 帧。独立日志保持接收能力。见 `phase2/power.csv`，未启动真实游戏。
@@ -111,17 +113,17 @@ R2–R4 的数据来自 Windows 11、125% 缩放、1200 × 720 DIP 的独立 WPF
 | 编号 | 现有实现与可核对的事实 | 待验证的瓶颈 | 第一项改动 |
 | --- | --- | --- | --- |
 | R1 动态壁纸实时磨砂 | [GlassVideoWallpaper](modern/Main/Glass/GlassVideoWallpaper.cs) 支持同步播放与 MediaPlayer。同步路径的 [VideoWallpaperPlayback](PCLLF.WPF.Core/Glass/VideoWallpaperPlayback.cs) 在解码侧对每个输出像素四点采样，磨砂图最多 320×240，使用缓冲池和 CPU 模糊。呈现时同时取得两张位图的非阻塞锁 | 原画写入、解码、模糊、提交谁最贵尚未测定 | 先分别计时，再比较 CPU 路径和一次上传后生成两张纹理的方案 |
-| R2 弹窗背景模糊 | [现代弹窗](modern/Main/Glass/GlassModalEffects.cs) 的静态背景路径会按物理尺寸构造 RenderTargetBitmap。普通弹窗与崩溃报告对主体的处理不同。现代缓存比例为 0.6，[经典项目中的对应实现](classic/modern/Main/Glass/GlassModalEffects.cs) 为 1，两者峰值半径均为 6 | 截取整个主体、布局刷新、切换 CacheMode 都可能影响首帧 | 先拆开测量背景捕获与模糊耗时，试验缩小捕获和复用 |
-| R3 多层玻璃合成 | [GlassSurface](PCLLF.WPF.Core/Glass/GlassSurface.cs) 使用 [WallpaperBlurCache](PCLLF.WPF.Core/Glass/WallpaperBlurCache.cs)，按来源、修订号、布局尺寸、DPI、拉伸和半径缓存。已有 6 项缓存上限、4096 最大边和 800 万像素限制。[ClassicFrost](classic/presentation/Controls/ClassicFrost.cs) 每个实例持有 VisualBrush、BlurEffect 和 0.5 倍缓存，卡片半径 24，侧栏 36 | 经典界面同源多卡片可能重复采样，现代界面可能在尺寸变化时频繁重建 | 先给经典卡片试接共享背景，保留局部取景和裁剪 |
+| R2 弹窗背景模糊 | [现代弹窗](modern/Main/Glass/GlassModalEffects.cs) 的静态背景路径会按物理尺寸构造 RenderTargetBitmap。普通弹窗与崩溃报告对主体的处理不同。现代缓存比例为 0.6，[经典项目中的对应实现](https://github.com/DDZmumo/PCL-Living-Fork/blob/d74d83c3236cc0286043a399fea899125ed4fcd5/classic/modern/Main/Glass/GlassModalEffects.cs) 为 1，两者峰值半径均为 6 | 截取整个主体、布局刷新、切换 CacheMode 都可能影响首帧 | 先拆开测量背景捕获与模糊耗时，试验缩小捕获和复用 |
+| R3 多层玻璃合成 | [GlassSurface](PCLLF.WPF.Core/Glass/GlassSurface.cs) 使用 [WallpaperBlurCache](PCLLF.WPF.Core/Glass/WallpaperBlurCache.cs)，按来源、修订号、布局尺寸、DPI、拉伸和半径缓存。已有 6 项缓存上限、4096 最大边和 800 万像素限制。[ClassicFrost](https://github.com/DDZmumo/PCL-Living-Fork/blob/d74d83c3236cc0286043a399fea899125ed4fcd5/classic/presentation/Controls/ClassicFrost.cs) 每个实例持有 VisualBrush、BlurEffect 和 0.5 倍缓存，卡片半径 24，侧栏 36 | 经典界面同源多卡片可能重复采样，现代界面可能在尺寸变化时频繁重建 | 先给经典卡片试接共享背景，保留局部取景和裁剪 |
 | R4 染色、亮度、饱和度 | [侧栏调色](modern/Main/Glass/GlassSidebarPalette.cs)、[频谱调色](modern/Main/Glass/GlassVisualizerPalette.cs)、[GlassMaterial](PCLLF.WPF.Core/Glass/GlassMaterial.cs) 与主题资源分别参与配色 | 取色、画刷更新和逐像素调色容易被混为同一项成本 | 按来源修订缓存取色，优先更新颜色参数，批量像素操作再合并进最终采样 |
-| R5 音乐频谱与波形 | [现代可视化](modern/Main/Glass/GlassAudioVisualizer.cs) 已处理可见性与重复渲染时间，波形绘制会创建 StreamGeometry。另有[经典项目实现](classic/modern/Main/Glass/GlassAudioVisualizer.cs) | 音频数据处理、几何分配和透明覆盖绘制的占比未知 | 先量每帧分配与隐藏后回调次数，再试验窄区域批量绘制 |
-| R6 动态光效和粒子背景 | [经典星空](classic/modern/Main/Controls/ThemeStarfield.cs) 使用透明度动画时钟与 300 ms 状态检查。[更新卡片](modern/Main/Controls/LauncherUpdateCardBackground.cs) 也有动效生命周期 | 少量星点搬到全窗着色器可能增加填充和耗电 | 优先停掉隐藏层和无变化的轮询，密集效果单独评估 |
+| R5 音乐频谱与波形 | [现代可视化](modern/Main/Glass/GlassAudioVisualizer.cs) 已处理可见性与重复渲染时间，波形绘制会创建 StreamGeometry。另有[经典项目实现](https://github.com/DDZmumo/PCL-Living-Fork/blob/d74d83c3236cc0286043a399fea899125ed4fcd5/classic/modern/Main/Glass/GlassAudioVisualizer.cs) | 音频数据处理、几何分配和透明覆盖绘制的占比未知 | 先量每帧分配与隐藏后回调次数，再试验窄区域批量绘制 |
+| R6 动态光效和粒子背景 | [经典星空](https://github.com/DDZmumo/PCL-Living-Fork/blob/d74d83c3236cc0286043a399fea899125ed4fcd5/classic/modern/Main/Controls/ThemeStarfield.cs) 使用透明度动画时钟与 300 ms 状态检查。[更新卡片](modern/Main/Controls/LauncherUpdateCardBackground.cs) 也有动效生命周期 | 少量星点搬到全窗着色器可能增加填充和耗电 | 优先停掉隐藏层和无变化的轮询，密集效果单独评估 |
 | R7 圆角、渐变、边缘高光 | [玻璃表面](PCLLF.WPF.Core/Glass/GlassSurface.cs) 已缓存几何。[窗口区域](PCLLF.WPF.Core/Glass/GlassWindowRegionClip.cs) 负责原生点击边界 | 高 DPI 缩放、半像素错位、重复描边易出现锯齿和亮边 | 先校准像素对齐，仅在大面积、可合批的玻璃表面试验距离场 |
 
 ### 容易误判的入口
 
 - [现代壳](modern/Main/Glass/GlassShellIntegration.cs) 请求同步视频，失败后还可以走 [LiveVideoFrost](PCLLF.WPF.Core/Glass/LiveVideoFrost.cs) 的缩小画面加 WPF 模糊。代码搜索中 [VideoWallpaperSampler](PCLLF.WPF.Core/Glass/VideoWallpaperSampler.cs) 的显式构造位于 [GlassShellChecks](tests/PCLLF.Native.Facade.Tests/GlassShellChecks.cs)。只改采样器无法证明生产路径受益。测试必须记录实际播放后端。
-- [经典主窗](classic/modern/Main/FormMain.xaml.cs) 由 ClassicFrost.SetBackdrop 连接 ImgBack。[经典主窗布局](classic/modern/Main/FormMain.xaml) 将侧栏与 PanMsg 分层。要从真实入口跟踪，避免只改同名 Glass 类。经典项目在 [WPF Core 工程](classic/PCLLF.WPF.Core/PCLLF.Classic.WPF.Core.csproj) 中链接部分共享源码，同时单独编译 GlassSurface 和 GlassMaterial。链接同一源文件也会生成两份静态状态。
+- [经典主窗](https://github.com/DDZmumo/PCL-Living-Fork/blob/d74d83c3236cc0286043a399fea899125ed4fcd5/classic/modern/Main/FormMain.xaml.cs) 由 ClassicFrost.SetBackdrop 连接 ImgBack。[经典主窗布局](https://github.com/DDZmumo/PCL-Living-Fork/blob/d74d83c3236cc0286043a399fea899125ed4fcd5/classic/modern/Main/FormMain.xaml) 将侧栏与 PanMsg 分层。要从真实入口跟踪，避免只改同名 Glass 类。经典项目在 [WPF Core 工程](https://github.com/DDZmumo/PCL-Living-Fork/blob/d74d83c3236cc0286043a399fea899125ed4fcd5/classic/PCLLF.WPF.Core/PCLLF.Classic.WPF.Core.csproj) 中链接部分共享源码，同时单独编译 GlassSurface 和 GlassMaterial。链接同一源文件也会生成两份静态状态。
 - [桌面合成](PCLLF.WPF.Core/Glass/GlassDesktopComposition.cs) 使用系统背景画刷。[弹出层](PCLLF.WPF.Core/Glass/GlassPopupBackdrop.cs) 已能共享宿主缓存。[场景磨砂](modern/Main/Glass/GlassSceneFrost.cs) 另有局部视觉取样。桌面、壁纸、窗口内已绘制内容是三种不同来源，不能相互冒充。
 - [体素渲染器](PCLLF.WorldPreview.Wpf/Gpu/D3D11VoxelRenderer.cs)、[原生桥](native/world_d3d11/bridge.cpp) 和 [编译脚本](native/world_d3d11/Build.ps1) 可参考 D3D11、D3D9 表面和 D3DImage 的交接方式。体素着色器、渲染线程和设备故障状态不直接供 UI 使用。不要让启动器依赖用户打开过地图，也不要在 UI 线程照搬阻塞式 Lock。
 
@@ -202,7 +204,7 @@ R2–R4 的数据来自 Windows 11、125% 缩放、1200 × 720 DIP 的独立 WPF
 
 ### 2.5 统一调度与生命周期
 
-每个 Dispatcher 只给**新效果**保留一个按需渲染订阅。现有 WPF 控件动画逐项接入，保留 [启动与切壳动画](modern/Main/Glass/GlassLauncherView.ShellSwitch.cs) 和 [加载图标](PCLLF.WPF.Core/Glass/BlockCurveLoader.cs) 的既有开关语义。不同效果只共享时间读数，不互相强制刷新。
+每个 Dispatcher 只给**新效果**保留一个按需渲染订阅。现有 WPF 控件动画逐项接入，保留 [启动与切壳动画](https://github.com/DDZmumo/PCL-Living-Fork/blob/d74d83c3236cc0286043a399fea899125ed4fcd5/modern/Main/Glass/GlassLauncherView.ShellSwitch.cs) 和 [加载图标](PCLLF.WPF.Core/Glass/BlockCurveLoader.cs) 的既有开关语义。不同效果只共享时间读数，不互相强制刷新。
 
 | 场景 | 唤醒来源 | 建议处理 |
 | --- | --- | --- |
@@ -260,14 +262,14 @@ internal interface IUiEffectBackend : IDisposable
 
 原型里每次绘制的输入与输出纹理分离，按尺寸复用中间层。每帧记录实际创建、上传、复制和读回的字节数。若 4K 视频每帧都要重新上传完整 32 位原画，60 fps 的原始传输量约 1.85 GiB/s，还未计格式转换和表面交接。此时优先比较现有缩小图路径，不能只用着色器执行时间证明加速。
 
-**原生交付检查**　使用仓库可复现的构建脚本离线编译 HLSL，保留源码、编译参数、目标架构和产物摘要。定义带版本的原生入口与错误码，释放函数允许重复调用。若采用新组件，在 [现代工程](modern/Main/PCL-Living-Fork.Modern.csproj) 和 [经典工程](classic/modern/Main/PCLLF.Classic.csproj) 核对嵌入与加载归属。以实际单文件发布包验证缺库、校验失败、加载版本不符时可用 CPU 启动。同步来源、许可与离线声明，避免把开发机上的工具链变成用户运行依赖。
+**原生交付检查**　使用仓库可复现的构建脚本离线编译 HLSL，保留源码、编译参数、目标架构和产物摘要。定义带版本的原生入口与错误码，释放函数允许重复调用。若采用新组件，在 [现代工程](modern/Main/PCL-Living-Fork.Modern.csproj) 和 [经典工程](https://github.com/DDZmumo/PCL-Living-Fork/blob/d74d83c3236cc0286043a399fea899125ed4fcd5/classic/modern/Main/PCLLF.Classic.csproj) 核对嵌入与加载归属。以实际单文件发布包验证缺库、校验失败、加载版本不符时可用 CPU 启动。同步来源、许可与离线声明，避免把开发机上的工具链变成用户运行依赖。
 
 ## 3. CPU 回退和设置
 
 **必须在不加载任何自研图形 DLL 的情况下显示完整界面并能启动游戏。** 先实现可独立工作的 CPU 路径，再启用 GPU 试验。
 
 - 在 [设置定义](PCLCS/Settings/LegacySettingsDefinitions.cs) 增加共享设置 `UiEffectsBackend`，建议持久值为 0 自动、1 优先 GPU、2 强制 CPU。未知值回到自动，旧配置不重写。原型阶段自动沿用现有路径，GPU 可显式试用。达标后按效果逐个放开自动选择。
-- 两端均放在设置的「实验功能」页。见 [现代工作台](modern/Main/Glass/GlassExperimentsPage.cs) 与 [经典界面](classic/modern/Main/Pages/PageSetup/PageSetupExperiments.xaml)，检查各自绑定、同步与重置。显示“当前实际使用”和最近一次降级原因。已有 `UiPreviewForceCpu` 只影响投影与地图，保持独立。
+- 两端均放在设置的「实验功能」页。见 [现代工作台](modern/Main/Glass/GlassExperimentsPage.cs) 与 [经典界面](https://github.com/DDZmumo/PCL-Living-Fork/blob/d74d83c3236cc0286043a399fea899125ed4fcd5/classic/modern/Main/Pages/PageSetup/PageSetupExperiments.xaml)，检查各自绑定、同步与重置。显示“当前实际使用”和最近一次降级原因。已有 `UiPreviewForceCpu` 只影响投影与地图，保持独立。
 - “强制 CPU”限定为启动器自研界面效果，绕过原生 GPU 后端与需要实时 GPU 模糊的装饰路径。WPF 最终绘制、Windows 桌面合成与视频解码仍可能使用显卡。若需要整窗软件渲染，另行评估，不能将该选项宣传成整机零 GPU。
 
 | 条件，按优先级判定 | 执行方式 | 恢复策略 |
@@ -361,7 +363,7 @@ CPU 是完整可选择的效果后端，和系统合成、性能模式分开判�
 
 - [x] 两端缓存限制为每宿主 6 项、800 万输出像素。分别测 1、10、50 张同半径卡片的构建、命中与缓存字节数，每组只构建一次，滚动重建为零（`bench-B.log`）。
 - [x] 新旧界面各用 50 张可见卡片（总面积 761600 DIP²），21 次连续改变宽度且移除 9 张，每端只生成 1 张替换图。随后每端缓存淘汰 3 次，保留 6 项、3765400 字节。最后一个读者移除后未发布新图（`phase2/ui-prototype-map-resize.log`）。
-- [x] [真实经典宿主检查](tests/PCLLF.Native.Facade.Tests/ClassicMaterialChecks.cs) 验证 ImgBack 的不透明度和画刷透明度正确相乘，平铺与已有特效回退 VisualBrush，恢复后复用原始缓存。卡片与侧栏的取景、叠色、半径和卸载通过。
+- [x] [真实经典宿主检查](https://github.com/DDZmumo/PCL-Living-Fork/blob/d74d83c3236cc0286043a399fea899125ed4fcd5/tests/PCLLF.Native.Facade.Tests/ClassicMaterialChecks.cs) 验证 ImgBack 的不透明度和画刷透明度正确相乘，平铺与已有特效回退 VisualBrush，恢复后复用原始缓存。卡片与侧栏的取景、叠色、半径和卸载通过。
 - [x] 共享半径和缩放请求。首次保持同步准备，调整窗口尺寸时沿用上一张图。两端只在 UI 线程抓取当前尺寸，冻结后交给限并发的后台任务，按实际订阅数取消。源、DPI、尺寸和半径仍匹配才显示结果。见 [缓存作业](PCLLF.WPF.Core/Glass/WallpaperBlurCache.Work.cs) 和 [共享准备逻辑](PCLLF.WPF.Core/Glass/GlassSurface.Preparation.cs)。
 - [x] [组合回放](tests/PCLLF.Native.Facade.Tests/VideoMatrixChecks.cs) 同时挂载 50 张卡片、频谱、弹窗和独立日志窗口，竖栏往返和卡片平移 60 秒。1080p 和 4K 分别记录 1794 和 1441 对更新，均 0 单边更新、队列峰值 2、静态模糊额外重建 0。4K 首轮发现视口刷新会重开无消费者的磨砂，已修正。重复刷新后取消取用期间分别跳过 39、32 帧磨砂计算（`phase2/ui-prototype-matrix-v2.log` 和 `phase2/ui-prototype-matrix-4k-v2.log`）。
 - [x] [WallpaperPopupContext](PCLLF.WPF.Core/Glass/WallpaperPopupContext.cs) 监听原窗口与浮层窗口位置、DPI 和关闭，解除原窗口保持的引用。菜单与提示复用同 Dispatcher 下的只读缓存，跨宿主保留各自的坐标代理。复测负坐标与 19×8 像素平移，原来整段偏移已消除。系统桌面仍使用既有恢复通道。
@@ -380,7 +382,7 @@ CPU 是完整可选择的效果后端，和系统合成、性能模式分开判�
 
 ### R5 音乐频谱与波形
 
-- [x] [公共绘制和计时](modern/Main/Glass/GlassAudioVisualizer.Frame.cs) 记录采样、分析、参数提交、失效与绘制。现代工作台与[经典主页](classic/modern/Main/ClassicVisualProfile.cs)各自使用原有的分析算法，两边都按视觉档位控制采样和刷新。现代采样中位约 0.90 µs，分析约 252.40 µs，保留同步 FFT 避免增加一帧等待。
+- [x] [公共绘制和计时](modern/Main/Glass/GlassAudioVisualizer.Frame.cs) 记录采样、分析、参数提交、失效与绘制。现代工作台与[经典主页](https://github.com/DDZmumo/PCL-Living-Fork/blob/d74d83c3236cc0286043a399fea899125ed4fcd5/classic/modern/Main/ClassicVisualProfile.cs)各自使用原有的分析算法，两边都按视觉档位控制采样和刷新。现代采样中位约 0.90 µs，分析约 252.40 µs，保留同步 FFT 避免增加一帧等待。
 - [x] 两套采样器按曲目代次和播放位置去重，复用已有 FFT 结果。经典曲线复用控制点。
 - [x] 两端共用 [音频采样](presentation/Shell/MusicSampleTap.cs)，设备时钟和数组复制在生产者锁外，按修订检查并发窗口，关闭时释放环形缓冲与旧设备时钟。控制点、画笔、画刷复用。测试固定播放头仅分析一次，暂停衰减后撤销订阅，无后续回调。
 - [x] 实验构建接入 SpectrumBars，每频带一个纹理像素，保留 CPU 柱状与线式绘制。验证频带纹理、间隙与停用。
@@ -390,7 +392,7 @@ CPU 是完整可选择的效果后端，和系统合成、性能模式分开判�
 
 ### R6 动态光效与粒子背景
 
-- [x] 核对 [现代星空](modern/Main/Controls/ThemeStarfield.cs)、[经典星空](classic/modern/Main/Controls/ThemeStarfield.cs) 和两端更新卡片。用可见性、主题、速度与动画偏好事件替换状态轮询。实验构建用 AmbientGlow 合成两层径向光。
+- [x] 核对 [现代星空](modern/Main/Controls/ThemeStarfield.cs)、[经典星空](https://github.com/DDZmumo/PCL-Living-Fork/blob/d74d83c3236cc0286043a399fea899125ed4fcd5/classic/modern/Main/Controls/ThemeStarfield.cs) 和两端更新卡片。用可见性、主题、速度与动画偏好事件替换状态轮询。实验构建用 AmbientGlow 合成两层径向光。
 - [x] 新旧壳更新页按可见性订阅绘制时钟。测试最小化、恢复、关停动效、卸载和 144 Hz 输入下的 15/30/60 Hz 节拍，停止时没有订阅。16 粒子单层离屏绘制命令中位 10.60 µs，256 粒子 73.80 µs。见 `phase2/ui-prototype-map-decor.log`。
 - [x] [批量四边形](native/ui_effects/Variants.hlsl) 以固定种子跑 0、12、16、256 粒子，检查透明通道、覆盖与排序。256 粒子原生提交含同步约 0.16 ms，GPU 时间约 0.013 ms。WPF 单层绘制命令中位约 0.06–0.08 ms，口径不同，不能据此宣称 GPU 提速。12/16 颗星点沿用 WPF 动画，未增加常驻粒子效果。
 - [x] [更新卡片](modern/Main/Glass/UpdateAmbience.cs) 对持续过载分级减少粒子、降低至 15 Hz、最终静止，10 秒稳定后逐级恢复，静止后等可见性或策略变化再唤醒。已验证性能模式、可见性重置和自动降级。固定种子，复用冻结画笔，没有按粒子创建定时器。
@@ -401,7 +403,7 @@ CPU 是完整可选择的效果后端，和系统合成、性能模式分开判�
 - [x] GlassComposite 按物理尺寸计算四角 SDF、描边与纵向高光。单机检查不对称圆角、中心颜色、透明边缘及强制 CPU 恢复（`wpf-hlsl.log`）。
 - [x] 以相同 168×112 DIP 在 100%、125%、150%、175%、200% 比较 WPF 圆角与 SDF。修正边界采样偏移，覆盖直角、四角不等、超大半径和明暗底色。离边界超过 1.1 像素未检测到内侧孔洞或外侧漏色。抗锯齿带与 WPF 仍有像素差异（`phase2/pixel-2.log`）。
 - [x] 已验证 125% 和 150% 两个实际显示器上隐藏窗口移动后的 DPI、弹窗对齐与缩放。窗口无前台激活时才测量。这些测试不包含 DWM 视觉呈现。
-- [x] **经典卡片折叠**　[ClassicFrost](classic/presentation/Controls/ClassicFrost.cs) 原来在页面折叠但未卸载时仍订阅布局和背景变化。已按实际可见性注册，最后一个读者退出时取消准备任务。原用例在旧代码上失败，修复后收起时纹理与订阅均释放，再展开复用同一张图。见 `phase2/ui-standard-classic-suspend-before.log`、`phase2/ui-standard-classic-suspend.log`。
+- [x] **经典卡片折叠**　[ClassicFrost](https://github.com/DDZmumo/PCL-Living-Fork/blob/d74d83c3236cc0286043a399fea899125ed4fcd5/classic/presentation/Controls/ClassicFrost.cs) 原来在页面折叠但未卸载时仍订阅布局和背景变化。已按实际可见性注册，最后一个读者退出时取消准备任务。原用例在旧代码上失败，修复后收起时纹理与订阅均释放，再展开复用同一张图。见 `phase2/ui-standard-classic-suspend-before.log`、`phase2/ui-standard-classic-suspend.log`。
 - [x] **不可见面板释放订阅**　复现不透明材质仍留有 2 个变换监听器（`phase2/ui-standard-hidden-baseline.log`）。两套 [玻璃表面](PCLLF.WPF.Core/Glass/GlassSurface.Preparation.cs) 在关闭材质、隐藏和卸载时解除布局、宿主及变换监听，暂时隐藏的冻结图可复用，非冻结图在重新显示时重新取得最新修订。实测监听数归零，再显示时更新了隐藏期间修改的像素（`phase2/ui-prototype-map-scene.log`）。
 - [x] **换页期间的玻璃取景**　[页面切换](modern/Main/Glass/GlassLauncherView.xaml.cs) 一次发布等价的缩放与位移矩阵。在 50 张卡片、相同 80 个位置下，三种后端都通过变换、透明度和代表性卡片壁纸坐标对照。每轮变换通知从 240 次降到 80 次，UI 线程累计分配从 609064 降至 217256 字节。自动模式 5 轮热测的中位用时为 111.74 → 36.03 ms，仅测参数和布局，未包含 DWM。见 `phase2/ui-pack-prototype-map-page.log`。
 - [x] **竖栏与账号卡片**　[80 帧回放](tests/PCLLF.Native.Facade.Tests/RailAllocationChecks.cs) 下，50 张背景卡片的布局线程分配中位数从 4709224 降至 1699240 字节，布局时间中位数从 208.29 降至 53.19 ms。账号卡尺寸变化从 80 次降到 4 次，主内容区均未重排。更新参数本身的分配从约 138 KB 升至 175 KB，以上数字为 5 轮热测、每轮合计。见 `phase2/ui-prototype-alloc0.log` 和 `phase2/ui-prototype-alloc-final.log`。
@@ -419,18 +421,18 @@ CPU 是完整可选择的效果后端，和系统合成、性能模式分开判�
 
 | 阶段 | 现代工作台 | 经典界面 |
 | --- | --- | --- |
-| 冷启动 | [GlassShellIntegration](modern/Main/Glass/GlassShellIntegration.cs) 调用 [BeginSplash](modern/Main/Glass/GlassLauncherView.xaml.cs)。窗体、竖栏、标题和标志按弹簧进度进入 | [ClassicFrontend](classic/modern/Main/ClassicFrontend.cs) 在非切壳启动时调用 [ClassicStartupSplash.Attach](classic/modern/Main/ClassicStartupSplash.cs)。有独立的全窗加载画面，没有现代竖栏入场 |
-| 加载中 | [GlassTideProgress](modern/Main/Glass/GlassTideProgress.cs) 与阶段文字、加载图标，进度来自 [GlassStartupPreload](modern/Main/Glass/GlassStartupPreload.cs) 等现有启动逻辑 | [经典预加载](classic/modern/Main/Glass/GlassStartupPreload.cs) 配合黑白主题底、中央标志与阶段、右下角大百分比、双层水面、气泡、水纹和烟花 |
+| 冷启动 | [GlassShellIntegration](modern/Main/Glass/GlassShellIntegration.cs) 调用 [BeginSplash](modern/Main/Glass/GlassLauncherView.xaml.cs)。窗体、竖栏、标题和标志按弹簧进度进入 | [ClassicFrontend](https://github.com/DDZmumo/PCL-Living-Fork/blob/d74d83c3236cc0286043a399fea899125ed4fcd5/classic/modern/Main/ClassicFrontend.cs) 在非切壳启动时调用 [ClassicStartupSplash.Attach](https://github.com/DDZmumo/PCL-Living-Fork/blob/d74d83c3236cc0286043a399fea899125ed4fcd5/classic/modern/Main/ClassicStartupSplash.cs)。有独立的全窗加载画面，没有现代竖栏入场 |
+| 加载中 | [GlassTideProgress](modern/Main/Glass/GlassTideProgress.cs) 与阶段文字、加载图标，进度来自 [GlassStartupPreload](modern/Main/Glass/GlassStartupPreload.cs) 等现有启动逻辑 | [经典预加载](https://github.com/DDZmumo/PCL-Living-Fork/blob/d74d83c3236cc0286043a399fea899125ed4fcd5/classic/modern/Main/Glass/GlassStartupPreload.cs) 配合黑白主题底、中央标志与阶段、右下角大百分比、双层水面、气泡、水纹和烟花 |
 | 完成交接 | CompleteSplash → OnSplashFrame → FinishSplash。状态文字先退，标志放大淡出，工作台、账号与竖栏底色接续出现 | ClassicStartupSplash.UpdateReveal 与 Finish。烟花绽放、标志放大、气泡从中心向外揭开界面；释放加载层后才允许显示等待中的公告 |
-| 主动退出 | [现代主窗](modern/Main/FormMain.xaml.cs) 经 [现代窗口关闭逻辑](presentation/Window/LegacyMainWindowAppearance.cs) 调用 BeginFarewell。窗控淡出、主体向左收至竖栏、竖栏收尾，磨砂区域与覆盖层随动 | [经典主窗](classic/modern/Main/FormMain.xaml.cs) 调用 [ClassicFarewell.TryPlay](classic/modern/Main/ClassicFarewell.cs)，以反向气泡遮罩和泡沫描边从外向内溶解。还要检查 [经典窗口关闭逻辑](classic/presentation/Window/LegacyMainWindowAppearance.cs) 的历史后备动效 |
-| 双向切壳 | [GlassLauncherView.ShellSwitch](modern/Main/Glass/GlassLauncherView.ShellSwitch.cs) 管理纵深、裁剪与背景区域 | ClassicFrontend 的 PrepareSwitchEnter、ResetSwitch、CloseForSwitch 负责交接。禁止重播冷启动或触发进程退出 |
+| 主动退出 | [现代主窗](modern/Main/FormMain.xaml.cs) 经 [现代窗口关闭逻辑](presentation/Window/LegacyMainWindowAppearance.cs) 调用 BeginFarewell。窗控淡出、主体向左收至竖栏、竖栏收尾，磨砂区域与覆盖层随动 | [经典主窗](https://github.com/DDZmumo/PCL-Living-Fork/blob/d74d83c3236cc0286043a399fea899125ed4fcd5/classic/modern/Main/FormMain.xaml.cs) 调用 [ClassicFarewell.TryPlay](https://github.com/DDZmumo/PCL-Living-Fork/blob/d74d83c3236cc0286043a399fea899125ed4fcd5/classic/modern/Main/ClassicFarewell.cs)，以反向气泡遮罩和泡沫描边从外向内溶解。还要检查 [经典窗口关闭逻辑](https://github.com/DDZmumo/PCL-Living-Fork/blob/d74d83c3236cc0286043a399fea899125ed4fcd5/classic/presentation/Window/LegacyMainWindowAppearance.cs) 的历史后备动效 |
+| 双向切壳 | [GlassLauncherView.ShellSwitch](https://github.com/DDZmumo/PCL-Living-Fork/blob/d74d83c3236cc0286043a399fea899125ed4fcd5/modern/Main/Glass/GlassLauncherView.ShellSwitch.cs) 管理纵深、裁剪与背景区域 | ClassicFrontend 的 PrepareSwitchEnter、ResetSwitch、CloseForSwitch 负责交接。禁止重播冷启动或触发进程退出 |
 
 ### 动画策略与设置
 
 | 条件 | 现代工作台 | 经典界面 |
 | --- | --- | --- |
 | 默认，系统允许动画 | 保留完整入场、真实进度、标志放大淡出和退出 | 保留经典加载、揭幕和反向气泡关闭，沿用各自时序 |
-| 已开启 UiSkipWindowAnimations | 跳过窗口入场，直接显示加载，保留完成时的标志放大淡出。退出立即完成 | [经典设置](classic/modern/Main/Pages/PageSetup/PageSetupUI.xaml) 显示“跳过关闭动画”。保留经典加载画面，退出直接调用完成回调并声明已处理，防止再次触发旋转淡出 |
+| 已开启 UiSkipWindowAnimations | 跳过窗口入场，直接显示加载，保留完成时的标志放大淡出。退出立即完成 | [经典设置](https://github.com/DDZmumo/PCL-Living-Fork/blob/d74d83c3236cc0286043a399fea899125ed4fcd5/classic/modern/Main/Pages/PageSetup/PageSetupUI.xaml) 显示“跳过关闭动画”。保留经典加载画面，退出直接调用完成回调并声明已处理，防止再次触发旋转淡出 |
 | 性能模式 | 当前 BeginSplash 会跳过入场。保留加载进度和完成交接，停用非必要实时磨砂、故障装饰与背景动效 | 当前 Attach 入口独立判断系统动画与 CI。若经典端接入性能策略，保留标志、进度、完成交接，优先简化水面和烟花。不要假定当前已有同等开关 |
 | 强制 CPU 或 GPU 失败 | 保留弹簧、变换、进度文字和竖栏回弹；背景用 CPU 小图或主题底色 | 保留已有 WPF 水面与气泡路径，按预算减少粒子数量。故障不得让整窗遮罩一直为零 |
 | 系统禁用动画、高对比度 | 尊重系统允许的动效范围，必要时直接呈现可读进度或最终界面 | Attach 当前检查 ClientAreaAnimation，实施时补核高对比度。不得因禁用某个动效而遗漏预加载完成通知 |
@@ -450,8 +452,8 @@ CPU 是完整可选择的效果后端，和系统合成、性能模式分开判�
 
 | 专项 | 接入与复用 | 必须保留 |
 | --- | --- | --- |
-| 主窗、侧栏、卡片 | [FormMain](classic/modern/Main/FormMain.xaml) 的 ImgBack、SidebarFrost 与 [ClassicFrost](classic/presentation/Controls/ClassicFrost.cs) 接 R1/R3/R4/R7。先用共享 CPU 小图替换重复背景计算，失败时回主题色 | 侧栏与卡片不同半径、标题栏星空、滚动裁剪、主题描边、经典卡片布局 |
-| 消息框、菜单、工具提示 | 从 PanMsg 和 [经典消息框](classic/modern/Main/Controls/MyMsg/MyMsgText.xaml.cs) 跟踪实际父层。仅在使用 [经典 Glass 适配](classic/modern/Main/Controls/ClassicGlassBridge.cs) 的页面共享其材质参数 | 原按钮顺序、键盘操作、输入阻断、焦点归还、悬浮提示不抢鼠标 |
+| 主窗、侧栏、卡片 | [FormMain](https://github.com/DDZmumo/PCL-Living-Fork/blob/d74d83c3236cc0286043a399fea899125ed4fcd5/classic/modern/Main/FormMain.xaml) 的 ImgBack、SidebarFrost 与 [ClassicFrost](https://github.com/DDZmumo/PCL-Living-Fork/blob/d74d83c3236cc0286043a399fea899125ed4fcd5/classic/presentation/Controls/ClassicFrost.cs) 接 R1/R3/R4/R7。先用共享 CPU 小图替换重复背景计算，失败时回主题色 | 侧栏与卡片不同半径、标题栏星空、滚动裁剪、主题描边、经典卡片布局 |
+| 消息框、菜单、工具提示 | 从 PanMsg 和 [经典消息框](https://github.com/DDZmumo/PCL-Living-Fork/blob/d74d83c3236cc0286043a399fea899125ed4fcd5/classic/modern/Main/Controls/MyMsg/MyMsgText.xaml.cs) 跟踪实际父层。仅在使用 [经典 Glass 适配](https://github.com/DDZmumo/PCL-Living-Fork/blob/d74d83c3236cc0286043a399fea899125ed4fcd5/classic/modern/Main/Controls/ClassicGlassBridge.cs) 的页面共享其材质参数 | 原按钮顺序、键盘操作、输入阻断、焦点归还、悬浮提示不抢鼠标 |
 | 收藏、下载、实例管理与嵌入页面 | 用 R3 的共享表面、收敛后的脏区和 R7 裁剪。切换子页时解绑离场控件，复用仍有效的背景 | 经典页面自身进出动画、加载提示、选择状态、虚拟化与滚动位置 |
 | 音乐、星空与加载气泡 | R5 复用频带，R6 复用装饰调度，R7 可试验气泡边缘覆盖率。按真实挂载入口记录消费者 | 经典主题下的显示差异。不得为了复用而新增原本没有的工作台控件 |
 | 关闭与日志窗口 | 经典主窗退出只控制自己的材质会话。日志窗口继续按独立宿主处理，测试游戏启动隐藏与返回 | 关闭时不残留模糊、顶层透明窗口或输入遮挡；隐藏启动器不误关游戏、日志或清空音乐状态 |
@@ -462,12 +464,12 @@ CPU 是完整可选择的效果后端，和系统合成、性能模式分开判�
 - [ ] 系统禁用动画与高对比度尚需系统级验证，组件减少动效测试不替代系统开关。
 - [x] **L2 时间和生命周期**　共用进度、步长与独立超时。测试按 CPU 启动、完成、取消、重复关闭、跳过入场与快速反向切壳。经典启动结束解除 Closed 引用。模拟渲染事件停发，经典退出约 3 秒收尾一次；现代使用超时分支注入验证取消及恢复。切换重置不再留下未完成的任务。
 - [x] **T11 视频退出与 T12 首帧交接**　[交接逻辑](modern/Main/Application/LauncherShellSession.cs) 在目标窗口可用且报告内容渲染后提交切换。实际离屏 HWND 覆盖正常首帧、尚未就绪及提前关闭。退出过程中冻结最后一对视频帧，取消后恢复遮罩和播放。见 `phase2/ui-prototype-motion-ready.log`、`phase2/ui-prototype-compatible-close.log`。
-- [x] **T12 双向交接回放**　[30 轮离屏往返](tests/PCLLF.Native.Facade.Tests/WindowPairChecks.cs) 交替使用静态和视频壁纸，传给经典窗口的是冻结的当前帧。两套实际窗口模板完成 120 段进退动画，无冷启动及进程退出重入，独立日志始终打开，静音设备位置持续推进。强制收集后 30 个经典窗口无残留。未修改真实的界面选择，未测跨屏连续解码与前台焦点。见 `phase2/ui-prototype-pair-stress.log`。
+- [x] **T12 双向交接回放**　[30 轮离屏往返](https://github.com/DDZmumo/PCL-Living-Fork/blob/d74d83c3236cc0286043a399fea899125ed4fcd5/tests/PCLLF.Native.Facade.Tests/WindowPairChecks.cs) 交替使用静态和视频壁纸，传给经典窗口的是冻结的当前帧。两套实际窗口模板完成 120 段进退动画，无冷启动及进程退出重入，独立日志始终打开，静音设备位置持续推进。强制收集后 30 个经典窗口无残留。未修改真实的界面选择，未测跨屏连续解码与前台焦点。见 `phase2/ui-prototype-pair-stress.log`。
 - [ ] 新壳实际创建失败、跨屏后台视频接管和设备不可用时的交接仍待实机验证。
 - [x] **L3 GPU 候选决策**　经典首轮水面、烟花、气泡遮罩 UI 耗时 P95 分别为 0.10、0.13、0.16 ms，先保留 WPF。文字、标志与弹簧继续由 WPF 管理。此处只测 UI 处理，不代表完整合成耗时。
 - [x] **L4 离屏时序**　记录两套界面请求到首个可见回调、交接、退出、帧间隔 P95、阶段耗时 P95 及异常收尾。测试窗口和加载层经回收检查无残留。首轮现代与经典普通入场帧间隔 P95 分别为 6.09、5.30 ms。详见 `phase2/motion-before.log`。
 - [x] [百分比和线程计数](modern/Main/Glass/WindowFigure.cs) 按宿主和 DPI 复用数字轮廓，进度数字最多 60 次/s，最终值立即更新。60 组字形边界与旧实现相比最大差 0.0067 px。现代普通入场数字更新 P95 由 3.29 降至 1.62 ms，经典由 2.16 降至 1.16 ms。仅为单机离屏 UI 计时，参照 `phase2/ui-prototype-motion-after.log` 和 `phase2/ui-prototype-motion-glyph.log`。
-- [x] **T13 经典页面组件**　[实际收藏页](tests/PCLLF.Native.Facade.Tests/OriginalClassicFrontendChecks.cs) 覆盖带多选卡片的退出与重入、快速切换分类、渲染未完成时返回。另跑跨壳收藏、浮层、嵌入页和 [备注动效](tests/PCLLF.Native.Facade.Tests/GlassFeedbackChecks.cs)，修正测试未传入新增的兼容提示参数。见 `phase2/ui-prototype-final-*.log`。完整前台页面链和系统透明度关闭仍待验。
+- [x] **T13 经典页面组件**　[实际收藏页](https://github.com/DDZmumo/PCL-Living-Fork/blob/d74d83c3236cc0286043a399fea899125ed4fcd5/tests/PCLLF.Native.Facade.Tests/OriginalClassicFrontendChecks.cs) 覆盖带多选卡片的退出与重入、快速切换分类、渲染未完成时返回。另跑跨壳收藏、浮层、嵌入页和 [备注动效](tests/PCLLF.Native.Facade.Tests/GlassFeedbackChecks.cs)，修正测试未传入新增的兼容提示参数。见 `phase2/ui-prototype-final-*.log`。完整前台页面链和系统透明度关闭仍待验。
 - [ ] **L4 实机时序**　真实进程冷启动、DWM 显示、系统结束会话与硬件故障下的时序待验。
 
 ## 5. 实验与验收
@@ -533,7 +535,7 @@ python scripts/Test-LocalCi.py --suite facade --config Release --facade-group gl
 python scripts/Test-LocalCi.py --suite facade --config Release --facade-group classic-shell --facade-group shell-switch-memory --facade-group cross-shell-favorites
 ```
 
-**测试覆盖边界**　[ClassicStartupSplash.Attach](classic/modern/Main/ClassicStartupSplash.cs) 在环境变量 CI 为 true 时直接返回。现有 [经典界面测试](tests/PCLLF.Native.Facade.Tests/OriginalClassicFrontendChecks.cs) 和 [切壳内存检查](tests/PCLLF.Native.Facade.Tests/ShellSwitchMemoryChecks.cs) 只能覆盖部分状态。新增可注入时钟的离屏时序测试，并在独立测试配置下用真实主程序录制启动、退出和双向切壳。保留冷启动首帧、标志最大缩放、最后一帧磨砂和退出后的窗口检查记录。禁止将组件测试通过记为 T09–T13 的实机验收通过。
+**测试覆盖边界**　[ClassicStartupSplash.Attach](https://github.com/DDZmumo/PCL-Living-Fork/blob/d74d83c3236cc0286043a399fea899125ed4fcd5/classic/modern/Main/ClassicStartupSplash.cs) 在环境变量 CI 为 true 时直接返回。现有 [经典界面测试](https://github.com/DDZmumo/PCL-Living-Fork/blob/d74d83c3236cc0286043a399fea899125ed4fcd5/tests/PCLLF.Native.Facade.Tests/OriginalClassicFrontendChecks.cs) 和 [切壳内存检查](https://github.com/DDZmumo/PCL-Living-Fork/blob/d74d83c3236cc0286043a399fea899125ed4fcd5/tests/PCLLF.Native.Facade.Tests/ShellSwitchMemoryChecks.cs) 只能覆盖部分状态。新增可注入时钟的离屏时序测试，并在独立测试配置下用真实主程序录制启动、退出和双向切壳。保留冷启动首帧、标志最大缩放、最后一帧磨砂和退出后的窗口检查记录。禁止将组件测试通过记为 T09–T13 的实机验收通过。
 
 | 扩展位置 | 新增断言 |
 | --- | --- |
@@ -541,7 +543,7 @@ python scripts/Test-LocalCi.py --suite facade --config Release --facade-group cl
 | [GlassShellChecks](tests/PCLLF.Native.Facade.Tests/GlassShellChecks.cs) | 同步视频真实生产入口、失锁不拆帧、空闲无新增帧、CPU 模式不加载自研图形库 |
 | [GlassModalLifecycleChecks](tests/PCLLF.Native.Facade.Tests/GlassModalLifecycleChecks.cs) | 捕获次数、快速开合、崩溃报告、关闭后效果与焦点恢复 |
 | [GlassWindowIntegrationChecks](tests/PCLLF.Native.Facade.Tests/GlassWindowIntegrationChecks.cs) | 竖栏穿透、主题切换、混合 DPI、前缓冲丢失与旧回调隔离 |
-| [ShellMusicHandoffChecks](tests/PCLLF.Native.Facade.Tests/ShellMusicHandoffChecks.cs) | 暂停、切歌与切壳后可视化订阅唯一，播放位置与模式不变 |
+| [ShellMusicHandoffChecks](https://github.com/DDZmumo/PCL-Living-Fork/blob/d74d83c3236cc0286043a399fea899125ed4fcd5/tests/PCLLF.Native.Facade.Tests/ShellMusicHandoffChecks.cs) | 暂停、切歌与切壳后可视化订阅唯一，播放位置与模式不变 |
 
 本地逐轮记录位于 `artifacts/ui-rendering-local`，包括 `frames.csv`、`modals.csv`、`comparison.csv`、`resources.csv`、`comparison.md` 和 `phase2` 下的环境、故障与时间序列。历史数据按当时构建保留，后续回归另列。性能原始数据不纳入源码或公开附件。
 

@@ -79,10 +79,13 @@ internal sealed partial class GlassShellIntegration : IDisposable {
     private Size _preferredMinimum;
     private DispatcherOperation? _workAreaCheck;
     private bool CanRenderWindow => _owner.IsVisible && _owner.WindowState != WindowState.Minimized;
-    internal bool HasLeftExpansionOverhang => View.LeftExpansionAllowance > 0;
+    internal bool HasLeftExpansionOverhang => !NeuroSceneOptions.Enabled && View.LeftExpansionAllowance > 0;
     internal GlassLauncherView View { get; } = new();
     internal bool OwnsPage(FormMain.PageStackData target, FormMain.PageSubType subPage) {
         var page = target.Page;
+#if NEURO_SCENE
+        if (page == FormMain.PageType.Music) return Enum.IsDefined((NeuroMusicSection)(int)subPage);
+#endif
         return page is FormMain.PageType.Launch or FormMain.PageType.TaskManager or FormMain.PageType.Link or FormMain.PageType.ResourceDetail or FormMain.PageType.InstanceSelect ||
             IsBrowserRoute(page, subPage) || IsLocalResourceRoute(page, subPage) || IsJavaRoute(page, subPage, target.Additional) || IsWorkspaceRoute(page, subPage) ||
             page == FormMain.PageType.HelpDetail && target.Additional is object[] { Length: > 0 } args && args[0] is ModMain.HelpEntry ||
@@ -95,7 +98,7 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         if (System.Threading.Interlocked.Exchange(ref _launchProgressQueued, 1) != 0) return;
         _owner.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() => {
             System.Threading.Interlocked.Exchange(ref _launchProgressQueued, 0);
-            if (_disposed || !CanRenderWindow || _windowResizing || View.IsClosing || View.IsSwitchingShell) return;
+            if (_disposed || !CanRenderWindow || _windowResizing || View.IsClosing) return;
             try { _runtime?.RefreshLaunchProgress(); }
             catch (Exception error) { Logger.Warn(error, "刷新启动进度失败"); }
         }));
@@ -107,10 +110,10 @@ internal sealed partial class GlassShellIntegration : IDisposable {
     internal void RefreshHomepage() => HomePage.Loader.ForceRefresh();
     internal void ClearLaunchLog() => HomePage.ClearLaunchLog();
     internal void AppendLaunchLog(string text) => HomePage.AppendLaunchLog(text);
-    internal void OpenAgentCrashDiagnosis(string crashReportText, PCLLF.Agent.Core.Bridges.ILauncherRepairSession? repair = null) {
-        if (!GlassHomePage.AgentAvailable) return;
+    internal void OpenAgentCrashDiagnosis(string crashReportText) {
+        if (!LauncherAgentConfigStore.Current.Enabled) return;
         _owner.PageChange(FormMain.PageType.Launch);
-        HomePage.OpenCrashDiagnosis(crashReportText, repair);
+        HomePage.OpenCrashDiagnosis(crashReportText);
     }
     internal void RefreshRecentWorlds() => _runtime?.RequestRecentWorldRefresh();
     internal bool HandleHomepageException(Exception error) =>
@@ -150,15 +153,14 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         _refreshTimer = new DispatcherTimer(DispatcherPriority.Background, owner.Dispatcher) { Interval = TimeSpan.FromMilliseconds(200) };
         _refreshTimer.Tick += OnRefreshTick;
         // Background music starts only once the startup splash is over (released in the refresh below).
-        if (!owner.IsShellReplacement) ModMusic.MusicHoldStart();
+        ModMusic.MusicHoldStart();
     }
 
     internal void Attach() {
         if (_attached) return;
         _attached = true;
         // Only cold product startup prepares the selected video before the window is shown.
-        _startupPreload = !_owner.IsShellReplacement &&
-            System.Reflection.Assembly.GetEntryAssembly() == typeof(GlassShellIntegration).Assembly && _owner.GlassPreviewState is null;
+        _startupPreload = System.Reflection.Assembly.GetEntryAssembly() == typeof(GlassShellIntegration).Assembly && _owner.GlassPreviewState is null;
         if (_startupPreload && !_owner.IsLoaded) PreloadSelectedVideoWallpaper();
         _contentLayer.Children.Add(View);
         _root.Children.Add(_contentLayer);
@@ -166,10 +168,24 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         View.SetSurfaceMaskHost(_root);
         View.SetSidebarPalette(Settings.Get<string>(GlassSidebarPalette.SettingKey), Settings.Get<int>(GlassSidebarPalette.StrengthKey));
         GlassCommandChrome.SetToolTipScrollTracking(_root, true);
-        _owner.Content = new Grid { Children = { _root, _resizeLayer } };
-        _windowRegion = GlassWindowRegionClip.Attach(_owner);
+        var workbench = new Grid { Children = { _root, _resizeLayer } };
+        _preferredMinimum = new Size(_owner.MinWidth, _owner.MinHeight);
+#if NEURO_SCENE
+        if (NeuroSceneOptions.Enabled) {
+            _owner.MinWidth += NeuroSceneOptions.ExtraWidth;
+            _owner.MinHeight += NeuroSceneOptions.ExtraHeight;
+            _owner.Content = _sceneHost = new NeuroSceneHost(_owner, workbench, _modalScrim);
+            Settings.Entries[Settings.NeuroPresetKey].OnChanged += NeuroPresetChanged;
+            Settings.Entries[Settings.NeuroCardSideKey].OnChanged += NeuroCardSideChanged;
+            View.SetLeftExpansionAllowance(LeftOverhangAllowance);
+        } else
+#endif
+        {
+            _owner.Content = workbench;
+            _windowRegion = GlassWindowRegionClip.Attach(_owner);
+        }
         GlassMaterial.SetIsEnabled(_root, true);
-        // Before anything animates: the startup splash and the shell switch already follow it.
+        // Apply motion preferences before the startup splash.
         ApplyVisualProfile();
         _toasts = new GlassToastHost();
         _toasts.SizeChanged += OnToastObstacleSizeChanged;
@@ -225,6 +241,9 @@ internal sealed partial class GlassShellIntegration : IDisposable {
             // Spectrum in the body's backdrop: over the wallpaper, under the panes (their frosted glass blurs it).
             if (View.FindName("BodyBackdropLayer") is Panel backdropLayer) { _visualizer = new GlassAudioVisualizer(); backdropLayer.Children.Add(_visualizer); }
             _music = new GlassMusicPlayer(View);
+#if NEURO_SCENE
+            ModMusic.MusicTrackStarted += NeuroMusicLibrary.RecordStart;
+#endif
             View.SetMusicDock(_music.Bar);
             View.MusicDock.SizeChanged += OnMusicOverlaySizeChanged;
             _music.Card.SizeChanged += OnMusicOverlaySizeChanged;
@@ -262,7 +281,6 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         View.FarewellOverlayFade += OnFarewellOverlayFade;
         // From the splash's first frame the blur is shown through its shapes (each carries its own fade).
         View.SplashStarted += (_, _) => _backdropPresence?.Snap(1);
-        _preferredMinimum = new Size(_owner.MinWidth, _owner.MinHeight);
         _owner.StateChanged += OnWindowStateChanged;
         _owner.PreviewMouseDown += OnInteractiveInput;
         _owner.PreviewKeyDown += OnInteractiveInput;
@@ -345,7 +363,7 @@ internal sealed partial class GlassShellIntegration : IDisposable {
                 ManageWindowRegion = false,
                 EnableExperimentalWin10Backdrop = true,
                 DarkFallbackColor = Color.FromRgb(24, 24, 24),
-                RegionsForClientSize = View.GetDesktopBackdropRegions
+                RegionsForClientSize = size => BackdropRegions(size)
             });
             _backdrop.StatusChanged += OnBackdropChanged;
             _backdrop.DiagnosticChanged += OnBackdropDiagnosticChanged;
@@ -365,6 +383,9 @@ internal sealed partial class GlassShellIntegration : IDisposable {
 
     private void OnStartupInterfaceShown() {
         RevealBackdrop();
+#if NEURO_SCENE
+        UpdateCompanions();
+#endif
         if (!_startupPreload) return;
         // The guide's tour and greeting come first; the automatic dialogs wait until it is over.
         if (_onboarding is { IsRunning: true } guide) {
@@ -373,12 +394,6 @@ internal sealed partial class GlassShellIntegration : IDisposable {
             return;
         }
         ReleaseStartupDialogs();
-    }
-
-    internal void ShowClassicSwitchIntroduction() {
-        if (_disposed || _onboarding is not null) return;
-        _onboarding = GlassOnboardingFlow.Create(_owner, View);
-        _onboarding?.OnInterfaceShown();
     }
 
     private void ReleaseStartupDialogs() {
@@ -396,7 +411,7 @@ internal sealed partial class GlassShellIntegration : IDisposable {
     }
 
     private void OnRefreshTick(object? sender, EventArgs args) {
-        if (View.IsSwitchingShell || View.IsClosing || _owner.IsBackgroundSleeping) return;
+        if (View.IsClosing || _owner.IsBackgroundSleeping) return;
         Refresh();
         // Navigation, settings and launch notifications still refresh immediately. Only slow idle polling.
         bool active = View.IsSplashing || View.HoldsBackdrop || View.IsTransitioning || View.IsAccountWorkspaceOpen ||
@@ -452,6 +467,9 @@ internal sealed partial class GlassShellIntegration : IDisposable {
             if (_owner.GlassPreviewState is not null) View.SetState(_owner.GlassPreviewState());
             else if (_runtime is not null) { _runtime.UseDarkText = !darkTheme; _runtime.Refresh(); }
             RefreshWallpaper(forcePreferences);
+#if NEURO_SCENE
+            _scenePlayer?.UpdateScreens();
+#endif
             // A new wallpaper or rail colour changes the slight tint of the body's panels: the pages repaint like on a
             // theme change.
             if (View.PanelTintRevision != _panelTintRevision) {
@@ -461,6 +479,9 @@ internal sealed partial class GlassShellIntegration : IDisposable {
             }
             RefreshNavigation();
             bool pageChanged = ShowDirectPage((_owner.PageCurrent.Page, _owner.PageCurrentSub));
+#if NEURO_SCENE
+            UpdateCompanions();
+#endif
             if (_directPage?.Page == FormMain.PageType.TaskManager && View.PageContentHost.Content is GlassTaskManagerPage &&
                 !View.IsSplashing && !View.HoldsBackdrop) {
                 var threads = TaskManagerApplicationService.ReadDownloadThreads();
@@ -479,6 +500,9 @@ internal sealed partial class GlassShellIntegration : IDisposable {
                 _activeLocalResources?.PaletteChanged();
                 _schematicManager?.RefreshPalette();
                 _worldExplorer?.PaletteChanged();
+#if NEURO_SCENE
+                _neuroMusicPage?.RefreshPalette();
+#endif
                 _about?.RefreshPalette();
                 _links?.RefreshPalette();
                 _help?.RefreshPalette();
@@ -508,6 +532,10 @@ internal sealed partial class GlassShellIntegration : IDisposable {
                 if (ready && !_music.Ready) ModMusic.MusicReleaseStart();
                 _music.Ready = ready;
                 _music.OnHome = _owner.GlassPageCode == (int)FormMain.PageType.Launch;
+#if NEURO_SCENE
+                _music.OnMusicPage = _owner.PageCurrent.Page == FormMain.PageType.Music;
+                _neuroMusicPage?.RefreshPlayback();
+#endif
                 _music.Refresh(updateDetails: !crashReportOpen && !pageChanged && !motionBusy);
                 _musicButton?.SetIcon(ModMusic.MusicState == ModMusic.MusicStates.Pause ? ModBase.Logo.IconPlay : ModBase.Logo.IconMusic);
                 RefreshMusicButtonProgress();
@@ -573,6 +601,9 @@ internal sealed partial class GlassShellIntegration : IDisposable {
     private GlassTerracottaPage? _terracottaPage;
     private GlassLauncherUpdatePage UpdatePage => _updatePage ??= new GlassLauncherUpdatePage();
     private GlassLauncherUpdatePage? _updatePage;
+#if NEURO_SCENE
+    private NeuroMusicPage? _neuroMusicPage;
+#endif
     private GlassPersonalizationPage PersonalizationPage => _personalizationPage ??= new GlassPersonalizationPage(
         ChooseWallpaper, ClearWallpaper, ReadWallpaperStatus, () => View.WallpaperColors);
     private GlassPersonalizationPage? _personalizationPage;
@@ -602,6 +633,12 @@ internal sealed partial class GlassShellIntegration : IDisposable {
             if (_owner.GlassPreviewState is null) HomePage.Open();
             View.SetPageContent(HomePage);
             _runtime?.RequestRecentWorldRefresh();
+#if NEURO_SCENE
+        } else if (route.Page == FormMain.PageType.Music) {
+            var musicPage = _neuroMusicPage ??= new NeuroMusicPage(_owner);
+            musicPage.Open((NeuroMusicSection)(int)route.SubPage);
+            View.SetPageContent(musicPage);
+#endif
         } else if (route.Page == FormMain.PageType.TaskManager) {
             TaskManager.Open();
             View.SetPageContent(TaskManager);
@@ -643,6 +680,12 @@ internal sealed partial class GlassShellIntegration : IDisposable {
     internal void ReleaseDetachedPages() {
         if (_disposed || View.IsTransitioning || _owner.IsMouseCaptureWithin) return;
         _instanceSelection?.ReleaseInactiveRows();
+#if NEURO_SCENE
+        if (_directPage?.Page != FormMain.PageType.Music && _neuroMusicPage is { IsLoaded: false }) {
+            _neuroMusicPage = null;
+            NeuroMusicMedia.Trim();
+        }
+#endif
         foreach (var browser in _downloadBrowsers.Values) browser.ReleaseInactiveRows();
         if (_directPage is not (FormMain.PageType.Other, FormMain.PageSubType.OtherLogs))
             _logs?.ReleaseInactiveCards();
@@ -650,6 +693,12 @@ internal sealed partial class GlassShellIntegration : IDisposable {
     }
 
     private void LeaveDirectPage() {
+#if NEURO_SCENE
+        // The music page handles its own sub-page transitions, including a
+        // settings round trip that keeps the current library and scroll position.
+        if (_directPage?.Page == FormMain.PageType.Music && _owner.PageCurrent.Page != FormMain.PageType.Music)
+            _neuroMusicPage?.Leave();
+#endif
         if (_directPage?.Page == FormMain.PageType.InstanceSelect) _instanceSelection?.Leave();
         _activeLocalResources?.Leave();
         _activeLocalResources = null;
@@ -746,6 +795,9 @@ internal sealed partial class GlassShellIntegration : IDisposable {
             FormMain.PageType.Download => (route, _owner.GlassDownloadsSubPage, 0),
             FormMain.PageType.Favorites => (route, _owner.GlassFavoritesSubPage, 0),
             FormMain.PageType.Other => (route, _owner.GlassMoreSubPage, LauncherAppearanceSettings.VisibilityRevision),
+#if NEURO_SCENE
+            FormMain.PageType.Music => (route, _owner.GlassMusicSubPage, 0),
+#endif
             _ => null
         };
         // Static menus only change with navigation, pack mode or hidden-page settings.
@@ -755,6 +807,9 @@ internal sealed partial class GlassShellIntegration : IDisposable {
             folders ? GameFolderSidebar() :
             instance ? _owner.GlassInstanceNavigation.Sidebar() :
             more ? MoreSidebar() :
+#if NEURO_SCENE
+            route == FormMain.PageType.Music ? NeuroMusicPage.Sidebar(_owner) :
+#endif
             _owner.GlassPageCode == (int)FormMain.PageType.Link ? TerracottaPage.SidebarItems() :
             Array.Empty<GlassSidebarItem>();
         var sidebarInstance = instance ? LauncherInstanceContext.Instance : null;
@@ -880,8 +935,14 @@ internal sealed partial class GlassShellIntegration : IDisposable {
     }
     private void OnDrag(object? sender, EventArgs args) {
         if (Mouse.LeftButton != MouseButtonState.Pressed) return;
+#if NEURO_SCENE
+        _scenePlayer?.SetMoving(true);
+#endif
         try { _owner.DragMove(); }
         catch (InvalidOperationException) { }
+#if NEURO_SCENE
+        finally { _scenePlayer?.SetMoving(false); }
+#endif
     }
     internal static string ReadSelectedWallpaper() => Settings.Get<int>("UiBackgroundMode") == 0
         ? Settings.Get<string>("UiGlassWallpaperPath") ?? ""
@@ -926,8 +987,10 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         int choice = ++_wallpaperChoice;
         string path = picker.FileName;
         try {
-            if (GlassVideoWallpaper.IsVideo(path)) _ = ReadWallpaper(path);
-            else {
+            if (GlassVideoWallpaper.IsVideo(path)) {
+                // The scene transition starts the new decoder under the loading veil.
+                if (!NeuroSceneOptions.Enabled) _ = ReadWallpaper(path);
+            } else {
                 int limit = WallpaperDecodeLimit;
                 var decode = Task.Run(() => DecodeWallpaperImage(path, limit));
                 await decode;
@@ -982,12 +1045,26 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         return new Size(RoundVideoDimension(width * dpi.DpiScaleX), RoundVideoDimension(height * dpi.DpiScaleY));
     }
     private static double RoundVideoDimension(double pixels) => Math.Ceiling(Math.Max(128, pixels) / 128) * 128;
+    // GlassSurface samples the image host's opacity independently of the
+    // visible background. Apply the same factor on asynchronous source swaps.
+    private void ApplyWallpaperOpacity(Image image)
+    {
+        double opacity = Math.Clamp(_wallpaperOpacity / 1000d, 0, 1);
+#if NEURO_SCENE
+        if (_changingWallpaper != null) opacity *= 1 - _changingWallpaper.Opacity;
+#endif
+        image.Opacity = opacity;
+    }
+
     internal void RefreshWallpaper(bool force = false) {
         if (_disposed || !_attached || !_owner.IsLoaded) return;
         if (!force && Environment.TickCount64 < _nextWallpaperRefresh) return;
         _nextWallpaperRefresh = Environment.TickCount64 + 1000;
         RefreshSystemWallpaper(force);
         string path = ReadSelectedWallpaper();
+#if NEURO_SCENE
+        if (DeferNeuroChange(path) || RefreshSceneWallpaper(path)) return;
+#endif
         bool hasSelection = !string.IsNullOrWhiteSpace(path);
         bool exists = File.Exists(path);
         bool selectedVideo = exists && GlassVideoWallpaper.IsVideo(path);
@@ -1019,7 +1096,7 @@ internal sealed partial class GlassShellIntegration : IDisposable {
             View.SetWallpaperColors(sidebarColors);
             if (_wallpaperOpacity != opacity) {
                 _wallpaperOpacity = opacity;
-                if (wallpaper is not null) wallpaper.Opacity = Math.Clamp(opacity / 1000d, 0, 1);
+                if (wallpaper is not null) ApplyWallpaperOpacity(wallpaper);
                 _modalEffects?.InvalidateBackdrop();
             }
             return;
@@ -1030,7 +1107,7 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         ImageSource? displayed = source;
         if (wallpaper is not null) {
             displayed = GlassBackdropSampling.PlaceWallpaper(wallpaper, source, mode, size);
-            wallpaper.Opacity = Math.Clamp(opacity / 1000d, 0, 1);
+            ApplyWallpaperOpacity(wallpaper);
             int clampedBlur = source is null ? 0 : Math.Clamp(blur, 0, 40);
             if (_appliedWallpaperBlur != (clampedBlur, video)) {
                 _appliedWallpaperBlur = (clampedBlur, video);
@@ -1142,6 +1219,9 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         if (_owner.IsBackgroundSleeping) {
             _refreshTimer.Stop();
             _music?.CloseCard(immediate: true);
+#if NEURO_SCENE
+            NeuroMusicMedia.Trim();
+#endif
         }
         else if (CanRenderWindow && _owner.IsLoaded) {
             _refreshTimer.Start();
@@ -1150,10 +1230,19 @@ internal sealed partial class GlassShellIntegration : IDisposable {
     }
 
     private void UpdateVideoWallpaperActivity() {
+#if NEURO_SCENE
+        UpdateSceneActivity();
+        UpdateCompanions();
+#endif
         GlassVideoWallpaper.SetPaused(_closingVisuals || !CanRenderWindow || _owner.IsBackgroundSleeping);
     }
 
     private void RefreshAudioVisualization() {
+#if NEURO_SCENE
+        bool live = CanRenderWindow && !_owner.IsBackgroundSleeping && !_closingVisuals && !_performance;
+        _music?.SetAnimationActive(live);
+        _neuroMusicPage?.SetActive(CanRenderWindow && !_owner.IsBackgroundSleeping && !_closingVisuals);
+#endif
         if (_visualizer is null || _music is null) return;
         // Performance mode switches the spectrum off; it cannot be turned on until the mode ends.
         bool enabled = Settings.Get<bool>("UiMusicVisualizerEnabled") && !_closingVisuals && !_performance;
@@ -1161,7 +1250,7 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         var style = Settings.Get<int>("UiMusicVisualizerStyle") == (int)GlassAudioVisualizer.SpectrumStyle.Line
             ? GlassAudioVisualizer.SpectrumStyle.Line : GlassAudioVisualizer.SpectrumStyle.Bars;
         bool playing = CanRenderWindow && !GlassModalEffects.IsCrashReport(_lastActiveModal) &&
-            _music.IsReady && _music.OnHome && ModMusic.MusicState == ModMusic.MusicStates.Play;
+            _music.IsReady && (_music.OnHome || _music.OnMusicPage) && ModMusic.MusicState == ModMusic.MusicStates.Play;
         _visualizer.Update(enabled && CanRenderWindow && !_owner.IsBackgroundSleeping, playing && !_owner.IsBackgroundSleeping, style);
     }
 
@@ -1243,7 +1332,15 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         if (_disposed || _windowResizing || !CanRenderWindow || _owner.GlassPreviewState is not null ||
             !WindowResizer.TryGetMonitorLayout(_owner, out Rect work, out Rect bounds) || work == _lastWorkArea) return;
         _lastWorkArea = work;
+        var padding = NeuroSceneOptions.WorkbenchInset;
+        bounds = new Rect(bounds.Left + padding.Left, bounds.Top + padding.Top,
+            Math.Max(1, bounds.Width - NeuroSceneOptions.ExtraWidth),
+            Math.Max(1, bounds.Height - NeuroSceneOptions.ExtraHeight));
         var (minimum, allowance) = FitWorkArea(_preferredMinimum, work.Size);
+        if (NeuroSceneOptions.Enabled) {
+            minimum.Width = Math.Min(minimum.Width, _preferredMinimum.Width);
+            allowance = LeftOverhangAllowance;
+        }
         double delta = allowance - View.LeftExpansionAllowance;
         bool wasSaveable = _owner.IsSizeSaveable;
         _owner.IsSizeSaveable = false;
@@ -1251,15 +1348,15 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         {
             View.SetRailExpansionAvailable(allowance > 0);
             View.SetLeftExpansionAllowance(allowance);
-            _owner.MinWidth = minimum.Width;
-            _owner.MinHeight = minimum.Height;
+            _owner.MinWidth = minimum.Width + NeuroSceneOptions.ExtraWidth;
+            _owner.MinHeight = minimum.Height + NeuroSceneOptions.ExtraHeight;
             if (_owner.WindowState != WindowState.Normal) return;
             double width = Math.Clamp(bounds.Width + delta, minimum.Width, work.Width);
             double height = Math.Clamp(bounds.Height, minimum.Height, work.Height);
             double left = Math.Clamp(bounds.Left - delta, work.Left, Math.Max(work.Left, work.Right - width));
             double top = Math.Clamp(bounds.Top, work.Top, Math.Max(work.Top, work.Bottom - height));
-            _owner.Width = width;
-            _owner.Height = height;
+            _owner.Width = width + NeuroSceneOptions.ExtraWidth;
+            _owner.Height = height + NeuroSceneOptions.ExtraHeight;
             _owner.Left += left - bounds.Left;
             _owner.Top += top - bounds.Top;
         }
@@ -1302,19 +1399,36 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         };
         System.Windows.Media.CompositionTarget.Rendering += onFrame;
     }
+    // The native backdrop follows the visible controls, excluding the transparent
+    // gutters reserved for NeuroScene artwork. The rail expands into the left gutter.
+    private IReadOnlyList<GlassWindowRegion> BackdropRegions(Size client, IReadOnlyList<GlassWindowRegion>? surfaces = null) {
+        if (!NeuroSceneOptions.Enabled) return View.GetDesktopBackdropRegions(client, surfaces);
+        var inset = NeuroSceneOptions.WorkbenchInset;
+        double left = inset.Left - View.LeftExpansionAllowance;
+        var size = new Size(Math.Max(1, client.Width - left - inset.Right), Math.Max(1, client.Height - inset.Top - inset.Bottom));
+        var regions = View.GetDesktopBackdropRegions(size, surfaces);
+        var result = new GlassWindowRegion[regions.Count];
+        for (int i = 0; i < regions.Count; i++) {
+            var rect = regions[i].Bounds;
+            if (!rect.IsEmpty) rect.Offset(left, inset.Top);
+            result[i] = regions[i] with { Bounds = rect };
+        }
+        return result;
+    }
+
     private void RefreshRegions(IReadOnlyList<GlassWindowRegion>? surfaces = null) {
         if (View.ActualWidth <= 0 || View.ActualHeight <= 0) return;
         // Both HWNDs reserve the motion envelope only during the spring. At rest the
         // blur HWND must also clear the empty strip so clicks can reach other apps.
         surfaces ??= View.GetSurfaceRegions();
-        _backdrop?.SetRegions(View.GetDesktopBackdropRegions(View.RenderSize, surfaces), reserveLeftInset: View.ReserveRailInset);
+        _backdrop?.SetRegions(BackdropRegions(NeuroSceneOptions.Enabled ? _owner.RenderSize : View.RenderSize, surfaces), reserveLeftInset: View.ReserveRailInset);
         if (View.IsClosing) return;
         var hitRegions = new List<GlassWindowRegion>(surfaces.Count + _resizeParts.Length);
         foreach (var surface in View.GetWindowHitRegions(surfaces))
             hitRegions.Add(surface with { CornerRadius = 0 });
         _resizeLayer.Visibility = surfaces.Count >= 2 ? Visibility.Visible : Visibility.Collapsed;
         if (surfaces.Count < 2) {
-            _windowRegion?.SetRegions(hitRegions);
+            SetHitRegions(hitRegions);
             return;
         }
         Rect rail = surfaces[0].Bounds, body = surfaces[1].Bounds;
@@ -1322,6 +1436,12 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         // The account card under the rail shares its left edge: the grips run along both, down to the window's foot.
         if (surfaces.Count > GlassLauncherView.AccountRegionIndex) rail.Union(surfaces[GlassLauncherView.AccountRegionIndex].Bounds);
         UpdateResizeGrips(rail, body, controls, hitRegions);
+        SetHitRegions(hitRegions);
+    }
+    private void SetHitRegions(List<GlassWindowRegion> hitRegions) {
+#if NEURO_SCENE
+        _sceneHost?.SetHitRegions(hitRegions);
+#endif
         _windowRegion?.SetRegions(hitRegions);
     }
     private void UpdateResizeGrips(Rect rail, Rect body, Rect controls, List<GlassWindowRegion> hitRegions) {
@@ -1487,6 +1607,9 @@ internal sealed partial class GlassShellIntegration : IDisposable {
             bool crash = GlassModalEffects.IsCrashReport(active);
             _resizeLayer.IsHitTestVisible = active is null;
             _lastActiveModal = active;
+#if NEURO_SCENE
+            UpdateCompanions();
+#endif
             if (active is not null) {
                 AlignModalToBody();
             } else {
@@ -1515,7 +1638,11 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         bool playing = progress is not null && ModMusic.MusicState == ModMusic.MusicStates.Play;
         bool reset = !StringComparer.OrdinalIgnoreCase.Equals(track, _musicProgressTrack) || !playing;
         _musicProgressTrack = track;
-        button.SetProgress(progress, reset, playing);
+        // The floating music button still reports progress while the instance
+        // pane opens, without a second continuous spring and breathing clock.
+        bool enteringInstances = _directPage?.Page == FormMain.PageType.InstanceSelect &&
+            (View.IsTransitioning || _instanceSelection?.IsReading == true);
+        button.SetProgress(progress, reset || enteringInstances, playing && !enteringInstances);
     }
 
     internal void RefreshTaskAction(bool pulse) {
@@ -1684,6 +1811,12 @@ internal sealed partial class GlassShellIntegration : IDisposable {
             _backdrop.Dispose();
         }
         _windowRegion?.Dispose();
+#if NEURO_SCENE
+        if (_homePage != null) _homePage.ModeChanged -= UpdateCompanions;
+        _companions?.Dispose();
+        _companions = null;
+        _sceneHost?.Dispose();
+#endif
         _refreshTimer.Stop(); _refreshTimer.Tick -= OnRefreshTick;
         if (_appToolTipResources is { } resources) {
             if (_hadOriginalAppToolTip) resources[typeof(ToolTip)] = _originalAppToolTip;
@@ -1712,6 +1845,11 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         if (_extraActions is { } actions) actions.SizeChanged -= OnToastObstacleSizeChanged;
         if (_musicButton is { } musicButton) musicButton.View.SizeChanged -= OnToastObstacleSizeChanged;
         if (_music is { } music) music.Card.SizeChanged -= OnMusicOverlaySizeChanged;
+#if NEURO_SCENE
+        _neuroMusicPage?.Leave();
+        ModMusic.MusicTrackStarted -= NeuroMusicLibrary.RecordStart;
+        _music?.Dispose();
+#endif
         View.MusicDock.SizeChanged -= OnMusicOverlaySizeChanged;
         if (_toasts is { } toasts) { toasts.SizeChanged -= OnToastObstacleSizeChanged; toasts.Dispose(); }
         _runtime?.Dispose();
@@ -1733,6 +1871,15 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         _owner.DpiChanged -= OnWindowDpiChanged;
         if (_workAreaCheck?.Status == DispatcherOperationStatus.Pending) _workAreaCheck.Abort();
         _workAreaCheck = null;
+#if NEURO_SCENE
+        if (NeuroSceneOptions.Enabled) {
+            StopWallpaperChange();
+            Settings.Entries[Settings.NeuroPresetKey].OnChanged -= NeuroPresetChanged;
+            Settings.Entries[Settings.NeuroCardSideKey].OnChanged -= NeuroCardSideChanged;
+        }
+        _scenePlayer?.Dispose();
+        _scenePlayer = null;
+#endif
         GlassVideoWallpaper.ReleaseWindow();
         // Only the preference is shared. Drop the retired workbench's active rendering state.
         PCLLF.Wpf.Motion.MotionPreferences.SetProfile(PCLCS.VisualProfiles.Default);

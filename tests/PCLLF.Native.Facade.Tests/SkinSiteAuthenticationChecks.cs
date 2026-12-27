@@ -58,6 +58,9 @@ internal static class SkinSiteAuthenticationChecks {
         }));
         List<string> hints = new();
         Action<MainHost> configure = host => {
+            // This is an account drop fixture in an existing installation, not a first-run upgrade.
+            host.ReadInteger = key => key == "SystemLastVersionReg" ? ModBase.VersionCode : Settings.Get<int>(key);
+            host.HasSaved = _ => true;
             host.ThemeRefresh = _ => { };
             host.ApplyPackVisibility = _ => { };
             host.StartFolderLoader = () => { };
@@ -68,7 +71,7 @@ internal static class SkinSiteAuthenticationChecks {
         };
         FormMain? window = null;
         try {
-            window = (FormMain)Activator.CreateInstance(typeof(FormMain), Native.Flags, null, [configure, true], null)!;
+            window = (FormMain)Activator.CreateInstance(typeof(FormMain), Native.Flags, null, [configure], null)!;
             var view = (GlassLauncherView)Native.Property(typeof(FormMain), "GlassView").GetValue(window)!;
             DragEventArgs Drop(string text, string format, bool preview = false) {
                 var data = new DataObject(format, text, autoConvert: false);
@@ -107,7 +110,11 @@ internal static class SkinSiteAuthenticationChecks {
                 Settings.Get<int>("LfSkinSiteActive") == active, "Dropping a card changed saved accounts or the active role before sign-in.");
             Console.WriteLine("PASS browser Yggdrasil card through the real modern Window Drop route: address prefill, legacy text format, invalid and plain URL rejection, and no account writes.");
         } finally {
-            if (window is not null) Native.Call(typeof(FormMain), "CloseForShellSwitch", window);
+            if (window is not null) {
+                window.Closing -= (System.ComponentModel.CancelEventHandler)Delegate.CreateDelegate(
+                    typeof(System.ComponentModel.CancelEventHandler), window, Native.Method(typeof(FormMain), "FormMain_Closing"));
+                window.Close();
+            }
             readField.SetValue(settingsHost, read);
             app.MainWindow = previousWindow;
             ModMain.FrmMain = previousMain;

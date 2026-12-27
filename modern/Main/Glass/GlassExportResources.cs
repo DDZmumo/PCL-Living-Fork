@@ -14,11 +14,6 @@ using System.Windows.Data;
 using System.Windows.Media;
 using PCLCS;
 
-#if PCLLF_CLASSIC
-using OptionCheck = PCL.MyCheckBox;
-#else
-using OptionCheck = System.Windows.Controls.CheckBox;
-#endif
 
 namespace PCL;
 
@@ -26,11 +21,11 @@ namespace PCL;
 internal sealed class GlassExportResources : StackPanel
 {
     private const int PageSize = 4;
-    private sealed record Item(string Path, string Name, string Detail, OptionCheck? Source = null, bool Disabled = false);
+    private sealed record Item(string Path, string Name, string Detail, CheckBox? Source = null, bool Disabled = false);
     private sealed record Info(string Name, string Detail, ImageSource? Image);
     private readonly Expander _owner;
     private readonly Panel? _files;
-    private readonly OptionCheck? _disabled;
+    private readonly CheckBox? _disabled;
     private readonly Grid _art;
     private readonly Grid? _strip;
     private int _coverLimit = ExportVisuals.MaxStackedIcons;
@@ -56,7 +51,7 @@ internal sealed class GlassExportResources : StackPanel
     internal string Summary => string.Join("、", _items.Take(2).Select(i =>
         _cache.TryGetValue(i.Path, out var data) ? data.Name : Path.GetFileNameWithoutExtension(i.Name))) + (Count > 2 ? "…" : "");
 
-    internal GlassExportResources(Expander owner, Grid art, Panel? files, OptionCheck? disabled, bool stackIcons)
+    internal GlassExportResources(Expander owner, Grid art, Panel? files, CheckBox? disabled, bool stackIcons)
     {
         _owner = owner;
         _files = files;
@@ -110,7 +105,7 @@ internal sealed class GlassExportResources : StackPanel
                     _available.Add(new Item(Path.Combine(root, entry), name, Path.GetFileName(entry), Disabled: disabled));
             }
         } else {
-            foreach (var check in _files.Children.OfType<OptionCheck>()) {
+            foreach (var check in _files.Children.OfType<CheckBox>()) {
                 if (check.Visibility != Visibility.Visible || check.Tag is not ExportOption { Title: { } name } option) continue;
                 string folder = _files.Name switch {
                     "PanOptionsSaves" => "saves", "PanOptionsShaderPacks" => "shaderpacks",

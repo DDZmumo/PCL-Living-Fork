@@ -168,22 +168,8 @@ internal sealed class GlassAgentSettingsPage : ContentControl
 
     internal ScrollViewer Scroll { get; }
 
-    private readonly bool _classic;
-
-    private GlassSettingRowStack Group(Panel sections, string title)
+    internal GlassAgentSettingsPage(Action onConfigChanged, Func<Task>? clearHistory = null)
     {
-        if (!_classic) return GlassSettingRows.Group(sections, title);
-        var rows = new GlassSettingRowStack();
-        var card = ClassicPageStyle.Card(rows, new Thickness(20, 36, 20, 8), title);
-        card.Margin = new Thickness(3, 3, 3, 12);
-        AutomationProperties.SetName(card, title);
-        sections.Children.Add(card);
-        return rows;
-    }
-
-    internal GlassAgentSettingsPage(Action onConfigChanged, Func<Task>? clearHistory = null, bool classicStyle = false)
-    {
-        _classic = classicStyle;
         _onConfigChanged = onConfigChanged ?? throw new ArgumentNullException(nameof(onConfigChanged));
 
         Focusable = false;
@@ -198,11 +184,11 @@ internal sealed class GlassAgentSettingsPage : ContentControl
         _statusText = _resources.Note("", 12.5);
         _statusText.TextTrimming = TextTrimming.CharacterEllipsis;
         _statusText.TextWrapping = TextWrapping.NoWrap;
-        _tabs = new GlassSegmentBar(TabLabels, 76, "LivingAgent 设置分类", _classic);
+        _tabs = new GlassSegmentBar(TabLabels, 76, "LivingAgent 设置分类");
 
         // ---- Model service: Java-style collapsible official picker + local + custom.
         var model = new StackPanel();
-        var services = Group(model, LauncherText.Get("选择服务"));
+        var services = GlassSettingRows.Group(model, LauncherText.Get("选择服务"));
         var serviceChoice = new StackPanel { Margin = new Thickness(0, 14, 0, 0) };
         var officialList = new UniformGrid { Columns = 3, Margin = new Thickness(0, 10, -8, -8), IsEnabled = false };
         _officialExpander = new Expander { Style = _resources.Style("GlassJavaVendorExpander"), Content = officialList };
@@ -278,7 +264,7 @@ internal sealed class GlassAgentSettingsPage : ContentControl
         privacy.Margin = new Thickness(2, 12, 0, 14);
         services.Children.Add(new StackPanel { Children = { serviceChoice, privacy } });
 
-        var connection = Group(model, LauncherText.Get("连接"));
+        var connection = GlassSettingRows.Group(model, LauncherText.Get("连接"));
         _providerCombo = new ComboBox
         {
             Style = _resources.Style("GlassPresentationComboBox"),
@@ -292,7 +278,7 @@ internal sealed class GlassAgentSettingsPage : ContentControl
             GlassDialogControls.WithPlaceholder(_baseUrlBox, "https://api.deepseek.com/v1"), wide: true);
 
         (_apiKeyBox, _apiKeyPlaceholder, Grid apiKeyField) = PasswordField("API Key");
-        _clearApiKeyBtn = FieldAction("清除", GlassControls.Tone.Danger, paired: true);
+        _clearApiKeyBtn = FieldAction("清除", GlassControls.Tone.Danger);
         _clearApiKeyBtn.ToolTip = LauncherText.Get("清除本机保存的模型 API Key");
         _clearApiKeyBtn.Click += (_, _) => ClearSavedKey(search: false);
         _apiKeyRow = GlassSettingRows.Row(connection, "API Key", null, WithTrailing(apiKeyField, _clearApiKeyBtn), wide: true);
@@ -307,14 +293,14 @@ internal sealed class GlassAgentSettingsPage : ContentControl
             ItemTemplate = GlassAgentBrandIcons.CreateModelItemTemplate(() => (_baseUrlBox.Text, ModelProvider), 14)
         };
         AutomationProperties.SetName(_modelIdCombo, LauncherText.Get("模型"));
-        _fetchModelsBtn = FieldAction("获取模型列表", paired: true);
+        _fetchModelsBtn = FieldAction("获取模型列表");
         _fetchModelsBtn.Click += async (_, _) => await FetchModelsFromEndpointAsync(silent: false);
         _modelRow = GlassSettingRows.Row(connection, LauncherText.Get("模型"), null, WithTrailing(_modelIdCombo, _fetchModelsBtn), wide: true);
 
         // ---- Conversation: how the model answers.
         var conversation = new StackPanel();
-        var answer = Group(conversation, LauncherText.Get("回答"));
-        _effortBar = new GlassSegmentBar(ReasoningLabels, 58, "推理强度", _classic);
+        var answer = GlassSettingRows.Group(conversation, LauncherText.Get("回答"));
+        _effortBar = new GlassSegmentBar(ReasoningLabels, 58, "推理强度");
         GlassSettingRows.Row(answer, LauncherText.Get("推理强度"), LauncherText.Get("回答前思考的深度。越高越慢、用量越多。不确定时选「自动」。"),
             new StackPanel { Children = { _effortBar } }, wide: true);
         _contextLimit = FullWidthTextBox();
@@ -325,7 +311,7 @@ internal sealed class GlassAgentSettingsPage : ContentControl
         GlassSettingRows.Row(answer, LauncherText.Get("显示予生形象"),
             LauncherText.Get("在 AI 欢迎页、予生头像、思考确认状态和崩溃审查按钮中展示予生形象。"), _personaVisualsSwitch);
 
-        var instructions = Group(conversation, LauncherText.Get("附加指令"));
+        var instructions = GlassSettingRows.Group(conversation, LauncherText.Get("附加指令"));
         _customInstructionsBox = FullWidthTextBox();
         _customInstructionsBox.AcceptsReturn = true;
         _customInstructionsBox.TextWrapping = TextWrapping.Wrap;
@@ -338,7 +324,7 @@ internal sealed class GlassAgentSettingsPage : ContentControl
 
         // ---- Tools: each stays off until allowed here.
         var toolsPage = new StackPanel();
-        var tools = Group(toolsPage, LauncherText.Get("工具权限"));
+        var tools = GlassSettingRows.Group(toolsPage, LauncherText.Get("工具权限"));
         var toolsNote = _resources.Note(LauncherText.Get("只有在这里开启的工具，LivingAgent 才能使用。会改动文件、账号或设置的操作，默认会先请你确认。"), 12.5);
         toolsNote.TextWrapping = TextWrapping.Wrap;
         toolsNote.Margin = new Thickness(0, 12, 0, 12);
@@ -364,7 +350,7 @@ internal sealed class GlassAgentSettingsPage : ContentControl
         _searchUrlPlaceholder = searchUrlField.Children.OfType<TextBlock>().Single();
         _searchUrlRow = GlassSettingRows.Row(search, LauncherText.Get("搜索接口地址"), null, searchUrlField, wide: true);
         (_searchApiKeyBox, _searchKeyPlaceholder, Grid searchKeyField) = PasswordField("搜索 API Key");
-        _clearSearchKeyBtn = FieldAction("清除", GlassControls.Tone.Danger, paired: true);
+        _clearSearchKeyBtn = FieldAction("清除", GlassControls.Tone.Danger);
         _clearSearchKeyBtn.ToolTip = LauncherText.Get("清除本机保存的搜索 API Key");
         _clearSearchKeyBtn.Click += (_, _) => ClearSavedKey(search: true);
         _searchKeyRow = GlassSettingRows.Row(search, LauncherText.Get("搜索 API Key"), null, WithTrailing(searchKeyField, _clearSearchKeyBtn), wide: true);
@@ -372,7 +358,7 @@ internal sealed class GlassAgentSettingsPage : ContentControl
 
         // ---- Extensions: skills and external MCP servers, each listed with its state.
         var extensions = new StackPanel();
-        var skills = Group(extensions, LauncherText.Get("技能（Skills）"));
+        var skills = GlassSettingRows.Group(extensions, LauncherText.Get("技能（Skills）"));
         _skillsSwitch = GlassSettingRows.Switch(null);
         GlassSettingRows.Row(skills, LauncherText.Get("启用 Skills"),
             LauncherText.Get("按需加载排错指南（崩溃诊断、Mod 与光影冲突、性能调优）和你自己写的 SKILL.md。只读取 Markdown，不会运行脚本。"), _skillsSwitch);
@@ -385,7 +371,7 @@ internal sealed class GlassAgentSettingsPage : ContentControl
             new StackPanel { Orientation = Orientation.Horizontal, Children = { openSkills, refreshSkills } });
         _skillsRow.AddBelow(SubCard(_skillList));
 
-        var mcp = Group(extensions, LauncherText.Get("MCP 服务器（高级）"));
+        var mcp = GlassSettingRows.Group(extensions, LauncherText.Get("MCP 服务器（高级）"));
         _mcpSwitch = GlassSettingRows.Switch(null);
         GlassSettingRows.Row(mcp, LauncherText.Get("启用外部 MCP 服务器"),
             LauncherText.Get("读取与 Claude、Codex 兼容的 mcp.json（stdio 与 HTTP）。外部工具每次执行前都会请你确认。"), _mcpSwitch);
@@ -400,7 +386,7 @@ internal sealed class GlassAgentSettingsPage : ContentControl
 
         // ---- Folders: where file tools may read and write.
         var folders = new StackPanel();
-        _workspaceRows = Group(folders, LauncherText.Get("可访问的文件夹"));
+        _workspaceRows = GlassSettingRows.Group(folders, LauncherText.Get("可访问的文件夹"));
         _workspaceNote = _resources.Note(LauncherText.Get("LivingAgent 的文件工具只能访问这些文件夹：启动器目录和已登记的游戏文件夹。"), 12.5);
         _workspaceNote.TextWrapping = TextWrapping.Wrap;
         _workspaceNote.Margin = new Thickness(0, 12, 0, 12);
@@ -408,7 +394,7 @@ internal sealed class GlassAgentSettingsPage : ContentControl
         _pages = [model, conversation, toolsPage, extensions, folders];
         foreach (StackPanel page in _pages) page.Margin = new Thickness(0, 2, 0, 12);
 
-        Scroll = _classic ? ClassicPageStyle.Scroll() : new ScrollViewer
+        Scroll = new ScrollViewer
         {
             Style = _resources.Style("GlassPresentationScrollViewer"),
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
@@ -416,7 +402,7 @@ internal sealed class GlassAgentSettingsPage : ContentControl
             PanningMode = PanningMode.VerticalOnly
         };
         Scroll.Content = _pageHost;
-        if (!_classic) SmoothScroll.SetIsEnabled(Scroll, true);
+        SmoothScroll.SetIsEnabled(Scroll, true);
         _pageHost.RenderTransform = _pageShift;
         _pageHost.Content = _pages[0];
 
@@ -426,13 +412,11 @@ internal sealed class GlassAgentSettingsPage : ContentControl
         layout.RowDefinitions.Add(new RowDefinition());
         layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         layout.Children.Add(BuildHeader());
-        var clear = _classic ? GlassDialogControls.Button(LauncherText.Get("清除全部对话"))
-            : GlassControls.Command("清除全部对话", tone: GlassControls.Tone.Danger);
+        var clear = GlassControls.Command("清除全部对话", tone: GlassControls.Tone.Danger);
         clear.Margin = new Thickness(0);
-        if (_classic) clear.MinHeight = 32;
         var clearPlate = new GlassSurface {
             Child = clear, Margin = new Thickness(10, 0, 0, 0), BlurRadius = 24,
-            BorderThickness = new Thickness(.8), CornerRadius = new CornerRadius(_classic ? ClassicPageStyle.ControlRadius : 10), IsBackdropSurface = true
+            BorderThickness = new Thickness(.8), CornerRadius = new CornerRadius(10), IsBackdropSurface = true
         };
         clearPlate.SetResourceReference(Border.BackgroundProperty, "GlassPresentationDialogFill");
         clearPlate.SetResourceReference(Border.BorderBrushProperty, "GlassPresentationEdge");
@@ -455,7 +439,7 @@ internal sealed class GlassAgentSettingsPage : ContentControl
         }};
         Grid.SetRow(tabRow, 1);
         layout.Children.Add(tabRow);
-        FrameworkElement body = _classic ? Scroll : new ScrollEdgeFade(Scroll);
+        FrameworkElement body = new ScrollEdgeFade(Scroll);
         Grid.SetRow(body, 2);
         layout.Children.Add(body);
         var footer = BuildFooter(out _footerStatus, out _saveBtn);
@@ -550,11 +534,6 @@ internal sealed class GlassAgentSettingsPage : ContentControl
         row.Children.Add(badgeHost);
         row.Children.Add(labels);
         row.Children.Add(toggle);
-        if (_classic) {
-            var header = ClassicPageStyle.Card(row, new Thickness(16, 12, 18, 12));
-            header.Margin = new Thickness(0, 0, 0, 15);
-            return header;
-        }
 
         var card = new GlassSurface
         {
@@ -577,25 +556,14 @@ internal sealed class GlassAgentSettingsPage : ContentControl
         status = _resources.Note("", 12.5);
         status.VerticalAlignment = VerticalAlignment.Center;
         status.TextTrimming = TextTrimming.CharacterEllipsis;
-        var reset = _classic ? GlassDialogControls.Button(LauncherText.Get("恢复默认"))
-            : GlassControls.Command("恢复默认", tone: GlassControls.Tone.Caution);
+        var reset = GlassControls.Command("恢复默认", tone: GlassControls.Tone.Caution);
         reset.MinWidth = 88;
         reset.Click += (_, _) => ResetToDefaults();
         save = GlassControls.Command("保存", SaveCurrentForm, GlassControls.Tone.Primary);
-        if (_classic) {
-            save.Style = _resources.Style("GlassPresentationAccentButton");
-            save.MinWidth = 88;
-            save.Padding = new Thickness(18, 0, 18, 0);
-        }
         save.Margin = new Thickness(8, 0, 0, 0);
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Children = { reset, save } };
         DockPanel.SetDock(actions, Dock.Right);
         var content = new DockPanel { Children = { actions, status } };
-        if (_classic) {
-            var panel = ClassicPageStyle.Card(content, new Thickness(16, 10, 12, 10));
-            panel.Margin = new Thickness(0, 10, 0, 0);
-            return panel;
-        }
         var footer = new GlassSurface
         {
             Child = content,
@@ -620,15 +588,14 @@ internal sealed class GlassAgentSettingsPage : ContentControl
         _pageHost.Content = _pages[(int)tab];
         Scroll.ScrollToTop();
         _pageMotion.Snap(0);
-        _pageMotion.Retarget(1, MotionPreferences.Suppressed || _classic && !SystemParameters.ClientAreaAnimation);
+        _pageMotion.Retarget(1, MotionPreferences.Suppressed);
     }
 
     private void ApplyPagePose(double value)
     {
         double p = Math.Clamp(value, 0, 1);
         _pageHost.Opacity = p;
-        if (_classic) _pageShift.Y = -16 * (1 - p);
-        else _pageShift.X = _direction * TabTravel * (1 - p);
+        _pageShift.X = _direction * TabTravel * (1 - p);
     }
 
     #endregion
@@ -643,17 +610,11 @@ internal sealed class GlassAgentSettingsPage : ContentControl
         return box;
     }
 
-    private Button FieldAction(string text, GlassControls.Tone tone = GlassControls.Tone.Normal, bool paired = false)
+    private static Button FieldAction(string text, GlassControls.Tone tone = GlassControls.Tone.Normal)
     {
-        if (!_classic)
-        {
-            var command = GlassControls.Command(text, tone: tone);
-            command.MinWidth = 0;
-            return command;
-        }
-        Button button = GlassDialogControls.Button(text);
-        if (paired) button.MinHeight = button.Height = 34;
-        return button;
+        var command = GlassControls.Command(text, tone: tone);
+        command.MinWidth = 0;
+        return command;
     }
 
     // A full-width field with a button at its end (model list, clearing a saved key).
@@ -1316,8 +1277,7 @@ internal sealed class GlassAgentSettingsPage : ContentControl
 
     private void AddFolder(string title, string path)
     {
-        var open = _classic ? GlassDialogControls.Button(LauncherText.Get("打开")) : GlassControls.Command("打开", size: GlassControls.Size.Inline);
-        if (_classic) open.MinHeight = 30;
+        var open = GlassControls.Command("打开", size: GlassControls.Size.Inline);
         open.ToolTip = path;
         open.Click += (_, _) => ModBase.OpenExplorer(path);
         GlassSettingRows.Row(_workspaceRows, title, path, open);

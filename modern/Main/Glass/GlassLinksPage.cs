@@ -15,7 +15,7 @@ using Path = System.Windows.Shapes.Path;
 
 namespace PCL;
 
-/// <summary>Local directory shared by both shells. Only an explicit click opens a website.</summary>
+/// <summary>Local project directory. Only an explicit click opens a website.</summary>
 internal sealed class GlassLinksPage : ContentControl
 {
     private sealed record Site(string Name, string Description, string Url, string? Icon = null);
@@ -61,13 +61,11 @@ internal sealed class GlassLinksPage : ContentControl
 
     internal ScrollViewer Scroll { get; }
     private readonly GlassPageResources _resources;
-    private readonly bool _classic;
     private readonly Action<string> _openSite;
 
-    internal GlassLinksPage(ScrollViewer? classicScroll = null, Action<string>? openSite = null)
+    internal GlassLinksPage(Action<string>? openSite = null)
     {
         _openSite = openSite ?? ModBase.OpenWebsite;
-        _classic = classicScroll != null;
         Focusable = false;
         HorizontalContentAlignment = HorizontalAlignment.Stretch;
         VerticalContentAlignment = VerticalAlignment.Stretch;
@@ -77,21 +75,21 @@ internal sealed class GlassLinksPage : ContentControl
         layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         layout.RowDefinitions.Add(new RowDefinition());
         var tabs = new GlassSegmentBar(new[] { "全部", "启动器", "资源", "工具", "游戏核心" }.Select(LauncherText.Get).ToArray(),
-            82, LauncherText.Get("链接分类"), _classic);
+            82, LauncherText.Get("链接分类"));
         var filter = new Viewbox { Child = tabs, StretchDirection = StretchDirection.DownOnly, HorizontalAlignment = HorizontalAlignment.Left,
-            Margin = _classic ? new Thickness(24, 18, 24, 10) : new Thickness(0, 4, 10, 10) };
+            Margin = new Thickness(0, 4, 10, 10) };
         layout.Children.Add(filter);
 
-        var stack = new StackPanel { MaxWidth = 1050, Margin = _classic ? new Thickness(24, 4, 24, 10) : new Thickness(0, 4, 10, 6) };
+        var stack = new StackPanel { MaxWidth = 1050, Margin = new Thickness(0, 4, 10, 6) };
         foreach (var group in Categories) stack.Children.Add(Group(group.Heading, group.Sites));
-        Scroll = classicScroll ?? new ScrollViewer {
+        Scroll = new ScrollViewer {
             Style = _resources.Style("GlassPresentationScrollViewer"),
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             PanningMode = PanningMode.VerticalOnly
         };
         Scroll.Content = stack;
-        if (!_classic) SmoothScroll.SetIsEnabled(Scroll, true);
-        FrameworkElement viewport = _classic ? Scroll : new ScrollEdgeFade(Scroll);
+        SmoothScroll.SetIsEnabled(Scroll, true);
+        FrameworkElement viewport = new ScrollEdgeFade(Scroll);
         Grid.SetRow(viewport, 1);
         layout.Children.Add(viewport);
         Content = layout;
@@ -163,12 +161,6 @@ internal sealed class GlassLinksPage : ContentControl
         AutomationProperties.SetHelpText(button, description + " · " + site.Url);
         button.Click += (_, _) => _openSite(site.Url);
         var margin = new Thickness(0, 0, 10, 10);
-        if (_classic)
-        {
-            var card = ClassicPageStyle.Card(button, new Thickness());
-            card.Margin = margin;
-            return card;
-        }
         var plate = GlassPageResources.Plate(button, margin);
         plate.Padding = new Thickness();
         plate.BorderThickness = new Thickness();
@@ -176,7 +168,7 @@ internal sealed class GlassLinksPage : ContentControl
         return plate;
     }
 
-    // Keep links without bundled artwork local and theme-aware in both shells.
+    // Keep links without bundled artwork local and theme-aware.
     private static FrameworkElement CreateIcon(string? file)
     {
         if (file is null)

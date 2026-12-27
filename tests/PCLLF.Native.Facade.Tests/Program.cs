@@ -23,12 +23,8 @@ internal static class Program
         ["glass-onboarding-contrast"] = GlassFeedbackChecks.OnboardingContrast,
         ["shell-personalization"] = ShellPersonalizationChecks.Run,
         ["shell-language"] = LanguageChecks.Run,
-        ["classic-frost"] = _ => ShellPersonalizationChecks.ClassicFrostSamplesWallpaper(),
-        ["shell-style-chooser"] = ShellPersonalizationChecks.ChooserSavesBothStyles,
         ["glass-window"] = environment => GlassWindowIntegrationChecks.Run(environment),
         ["glass-sidebar-refresh"] = environment => GlassWindowIntegrationChecks.Run(environment, sidebarRefreshOnly: true),
-        ["classic-report-dialog"] = GlassModalLifecycleChecks.ClassicReportDialog,
-        ["classic-shell"] = OriginalClassicFrontendChecks.Run,
         ["glass-tooltip-hover"] = _ => GlassWindowIntegrationChecks.CheckScrollingToolTip(),
         ["terracotta-lobby"] = TerracottaLobbyChecks.Run,
         ["glass-portals"] = GlassPortalChecks.Run,
@@ -47,7 +43,6 @@ internal static class Program
         ["agent-skin-cancellation"] = AgentPrivacyChecks.CheckSkinSiteCancellation,
         ["agent-settings"] = AgentPrivacyChecks.CheckSettings,
         ["agent-chat-ui"] = AgentChatUiChecks.Run,
-        ["agent-repair"] = LauncherRepairChecks.Run,
         ["workbench-commands"] = WorkbenchCommandChecks.Run,
         ["instance-delete"] = InstanceDeletionChecks.Run,
         ["launcher-update-page"] = LauncherUpdatePageChecks.Run,
@@ -78,8 +73,9 @@ internal static class Program
         ["backup-preferences"] = BackupPreferenceChecks.Run,
         ["instance-list-scan"] = InstanceListScanChecks.Run,
         ["shell-instance-selection"] = ShellInstanceSelectionChecks.Run,
-        ["shell-music-handoff"] = ShellMusicHandoffChecks.Run,
-        ["shell-switch-memory"] = ShellSwitchMemoryChecks.Run,
+        ["music-controls"] = MusicControlChecks.Run,
+        ["neuro-catalog"] = _ => NeuroCatalogChecks.Verify(Console.WriteLine),
+        ["glass-launch-log"] = LaunchLogChecks.Run,
         ["instance-clone"] = CloneNativeChecks.Run,
         ["modpack-update"] = ModpackUpdateChecks.Run,
         ["modpack-update-origins"] = ModpackUpdateChecks.RunOrigins,
@@ -163,9 +159,9 @@ internal static class Program
         ["skin-library"] = SkinLibraryChecks.Run,
         ["mod-favorites"] = ModFavoriteChecks.Run,
         ["favorite-batch"] = ModFavoriteChecks.Batch,
-        ["cross-shell-favorites"] = ModFavoriteChecks.CrossShell,
         ["glass-favorites-browse"] = ModFavoriteChecks.BrowseManyFavorites,
         ["glass-resource-entrance"] = ModFavoriteChecks.ResourceEntrance,
+        ["favorite-sharing"] = ModFavoriteChecks.Sharing,
         ["update-log-prompt"] = UpdateLogPromptChecks.Run,
         ["instance-sidebar"] = InstanceSidebarChecks.Run,
         ["instance-login"] = InstanceLoginChecks.Run,
@@ -350,6 +346,9 @@ internal static class Program
             start.ArgumentList.Add("--isolated"); start.ArgumentList.Add("--fixture"); start.ArgumentList.Add(root);
             process = Process.Start(start) ?? throw new InvalidOperationException("Could not start the actual facade child.");
             Stopwatch run = Stopwatch.StartNew();
+            // Only the explicit single-group interactive preview waits for the user to close it.
+            bool neuroPreview = args.SequenceEqual(new[] { "--groups", "glass-window" }, StringComparer.Ordinal) &&
+                Environment.GetEnvironmentVariable("PCLLF_NEURO_PREVIEW") == "1";
             bool interactiveGlass = args.SequenceEqual(new[] { "--groups", "glass-window" }, StringComparer.Ordinal) &&
                 Environment.GetEnvironmentVariable("PCLLF_GLASS_INTERACTIVE") == "1";
             bool measureMmc = args.SequenceEqual(new[] { "--groups", "mmc-launch-replay" }, StringComparer.Ordinal) &&
@@ -360,15 +359,17 @@ internal static class Program
             int videoBudget = Environment.GetEnvironmentVariable("PCLLF_VIDEO_SOAK") switch {
                 "idle" => 1950000, "loop" => 450000, "matrix" => 270000, _ => 120000
             };
-            int budget = interactiveGlass ? 600000 : videoProbe ? videoBudget :
+            // The isolated Neuro tour includes a renderer restart plus light,
+            // dark and compact page captures. Keep ordinary glass tests at 60s.
+            bool neuroTour = args.SequenceEqual(new[] { "--groups", "glass-window" }, StringComparer.Ordinal) &&
+                Environment.GetEnvironmentVariable("PCLLF_NEURO_PREVIEW") == "2";
+            int budget = interactiveGlass ? 600000 : videoProbe ? videoBudget : neuroTour ? 210000 :
                 Environment.GetEnvironmentVariable("PCLLF_MODAL_PROBE") == "edges" ? 240000 :
                 Environment.GetEnvironmentVariable("PCLLF_RENDER_BENCH") == "stress" ? 270000 :
-                Environment.GetEnvironmentVariable("PCLLF_RENDER_HANDOFF") != null ? 300000 :
                 Environment.GetEnvironmentVariable("PCLLF_BACKGROUND_REPLAY") != null ? 120000 :
                 Environment.GetEnvironmentVariable("PCLLF_LAUNCHER_IDLE") == "1" ? 180000 :
                 Environment.GetEnvironmentVariable("PCLLF_RENDER_BENCH") == "audio-device" ? 150000 :
-                args.Contains("shell-switch-memory") && (Environment.GetEnvironmentVariable("PCLLF_RENDER_SWITCH_SOAK") == "1" ||
-                    Environment.GetEnvironmentVariable("PCLLF_MOTION_REPLAY") == "1") ? 300000 : Environment.GetEnvironmentVariable("PCLLF_PAGE_MEMORY") == "1" ? 180000 : args.Any(arg=>arg.Split(',').Contains("world-worker")) ? 220000 :
+                    Environment.GetEnvironmentVariable("PCLLF_MOTION_REPLAY") == "1" ? 300000 : Environment.GetEnvironmentVariable("PCLLF_PAGE_MEMORY") == "1" ? 180000 : args.Any(arg=>arg.Split(',').Contains("world-worker")) ? 220000 :
                 Environment.GetEnvironmentVariable("PCLLF_MAP_BENCHMARK") is not null ? 140000 : measureMmc ? 125000 : 60000;
             int Remaining() => Math.Max(0, budget - checked((int)run.ElapsedMilliseconds));
             stdout = process.StandardOutput.ReadToEndAsync(); ObserveFault(stdout);
@@ -401,6 +402,10 @@ internal static class Program
                     ? "PASS native mod dependency download lifetime: complete file/network/listener evidence; exactly three original foreground NetManager loops retained until expected parent-owned termination (-1), not a natural exit0."
                     : "PASS native modpack download lifetime: complete UX/file/network/listener evidence; exactly three original foreground NetManager loops retained until expected parent-owned termination (-1), not a natural exit0.");
                 return 0;
+            }
+            if (neuroPreview) {
+                process.WaitForExit();
+                run.Restart(); // retain the normal bound for pipe drain and cleanup
             }
             if (!process.WaitForExit(Remaining()) || !Task.WaitAll(drains, Remaining()) || run.ElapsedMilliseconds >= budget)
                 throw new TimeoutException($"Native facade host/output exceeded the {budget / 1000}-second deadline.");
@@ -498,7 +503,7 @@ internal static class Program
         }
     }
 
-    private static void CopyOutput(string source, string target, bool topLevel = true)
+    internal static void CopyOutput(string source, string target, bool topLevel = true)
     {
         Directory.CreateDirectory(target);
         foreach (string file in Directory.EnumerateFiles(source))

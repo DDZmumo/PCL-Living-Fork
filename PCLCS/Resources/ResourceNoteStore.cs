@@ -11,7 +11,7 @@ using Newtonsoft.Json.Linq;
 
 namespace PCLCS;
 
-/// <summary>One note snapshot and writer for both launcher interfaces.</summary>
+/// <summary>One note snapshot and writer.</summary>
 public sealed class ResourceNoteStore {
     public const int MaxLength = 2000;
     private const int MaxCount = 5000;

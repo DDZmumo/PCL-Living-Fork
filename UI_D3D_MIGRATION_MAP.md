@@ -2,17 +2,19 @@
 
 # PCL-LF 双界面 D3D11 与 DirectComposition 迁移实施图
 
+> 本分支仅保留现代工作台。文中涉及经典界面及双界面切换的设计和测试记录保留作历史对照，相关源码链接指向移除前的版本。
+
 [跟踪 Issue #159](https://github.com/DDZmumo/PCL-Living-Fork/issues/159) · [前置优化 PR #160](https://github.com/DDZmumo/PCL-Living-Fork/pull/160) · [渲染设计总图](UI_RENDERING_DESIGN_MAP.md) · [实验构建与复测](native/ui_effects/README.md)
 
 **目标**　在现代工作台和经典界面减少操作后的等待、滚动和转场中的长帧。保持两套界面的样式、控件、染色规则、动画曲线和键鼠行为。首轮限 Dev 实验，沿用现有选项。默认渲染策略、地图和投影后端独立演进。
 
-**Dev 实现进度**　阶段 2 至 5 已有可独立启用的实验。双界面共用[视频与磨砂成对提交](PCLLF.WPF.Core/Glass/VideoWallpaperPlayback.D3D.cs)，现代工作台通过 [MotionFade](native/ui_effects/MotionFade.hlsl) 对实时页面进行进退场合成，保留[退出页截图路径](PCLLF.WPF.Core/Glass/Effects/ComposedPageExit.cs)作为显式对照。两套界面启动时复用纵深着色器，经典窗口通过 [BubbleDissolve](native/ui_effects/BubbleDissolve.hlsl) 绘制气泡开合。[四组对照脚本](native/ui_effects/Test-Local.ps1)会检查实际挂载与 DXGI 导入。现代侧栏和账户卡片试用[动态圆角和描边](native/ui_effects/RailReveal.hlsl)，双界面普通弹窗背景复用 [SceneBlur](native/ui_effects/SceneBlur.hlsl)。实验构建中，选择「优先 GPU」时上述四项按需启用，无需设置环境变量。默认「自动」保留 WPF。DXGI 进程内解码与静态壁纸缓存仍单独测试。后两项通过 WPF 的 HLSL 通道处理背景，交互控件仍使用原动画时钟。
+**Dev 实现进度**　阶段 2 至 5 已有可独立启用的实验。双界面共用[视频与磨砂成对提交](PCLLF.WPF.Core/Glass/VideoWallpaperPlayback.D3D.cs)，现代工作台通过 [MotionFade](native/ui_effects/MotionFade.hlsl) 对实时页面进行进退场合成，保留[退出页截图路径](PCLLF.WPF.Core/Glass/Effects/ComposedPageExit.cs)作为显式对照。两套界面启动时复用纵深着色器，经典窗口通过 [BubbleDissolve](https://github.com/DDZmumo/PCL-Living-Fork/blob/d74d83c3236cc0286043a399fea899125ed4fcd5/native/ui_effects/BubbleDissolve.hlsl) 绘制气泡开合。[四组对照脚本](native/ui_effects/Test-Local.ps1)会检查实际挂载与 DXGI 导入。现代侧栏和账户卡片试用[动态圆角和描边](native/ui_effects/RailReveal.hlsl)，双界面普通弹窗背景复用 [SceneBlur](native/ui_effects/SceneBlur.hlsl)。实验构建中，选择「优先 GPU」时上述四项按需启用，无需设置环境变量。默认「自动」保留 WPF。DXGI 进程内解码与静态壁纸缓存仍单独测试。后两项通过 WPF 的 HLSL 通道处理背景，交互控件仍使用原动画时钟。
 
 **静态磨砂和频谱**　双界面调整窗口尺寸期间，透明度变化沿用[正在生成的背景](PCLLF.WPF.Core/Glass/WallpaperBlurCache.Work.cs)，尺寸或来源改变时放弃过期计算。普通版也使用这项修复。Dev 版现有的[频谱着色器](PCLLF.WPF.Core/Glass/Effects/GlassCompositeEffect.cs)复用绘制区域，跳过相同的频带和曲线系数写入。装饰粒子、实际呈现收益和高负载设备的回退仍待测量。
 
 **进度水波和滚动**　[水波着色器](native/ui_effects/Tide.hlsl) 复用卡片的主题画刷与固定边界。动画帧只提交水位和相位，文字、进度值、弹簧和按钮保留在控件上。满进度时使用纯色填充并停止波浪时钟。高对比度、性能模式和无着色器时使用原几何路径。两套界面的列表边缘渐隐复用已有遮罩，跳过相同的 18 个渐变点。视频时间戳只在启用性能采样时读取。
 
-**加载预算**　GPU 状态检查不再预加载所有字节码。未显示的频谱、水面和气泡保持延迟加载。经典启动页的 [ClassicWater](native/ui_effects/ClassicWater.hlsl) 在一个平面内绘制前后水面、渐变与三条波纹，采用程序化波形，CPU 路径保留原有随机几何。烟花复用四组几何，只为当前有粒子的分组打开绘制上下文。现代账号页只对卡片背景应用阴影，切换时避免给头像和操作控件重复投影。
+**加载预算**　GPU 状态检查不再预加载所有字节码。未显示的频谱、水面和气泡保持延迟加载。经典启动页的 [ClassicWater](https://github.com/DDZmumo/PCL-Living-Fork/blob/d74d83c3236cc0286043a399fea899125ed4fcd5/native/ui_effects/ClassicWater.hlsl) 在一个平面内绘制前后水面、渐变与三条波纹，采用程序化波形，CPU 路径保留原有随机几何。烟花复用四组几何，只为当前有粒子的分组打开绘制上下文。现代账号页只对卡片背景应用阴影，切换时避免给头像和操作控件重复投影。
 
 **本机短回放**　Windows x64，WPF Tier 2，125% 缩放，1200 × 720 DIP 离屏窗口，视频壁纸、50 张卡片，优先 GPU。旧版为首次关联设置的截图路径，新版为实时图层。每版独立启动 3 次，顺序为旧新、新旧、旧新。每次 4 次切页，以下取每轮指标的中位数。日志保存在本地构建目录 `artifacts/livepages/verified`。
 
@@ -116,7 +118,7 @@ flowchart LR
 
 ### 4　玻璃、染色与弹窗
 
-**入口**　[共享模糊图](PCLLF.WPF.Core/Glass/WallpaperBlurCache.cs) · [玻璃合成](PCLLF.WPF.Core/Glass/Effects/GlassCompositeEffect.cs) · [经典卡片](classic/presentation/Controls/ClassicFrost.cs) · [现代弹窗](modern/Main/Glass/GlassModalEffects.cs)
+**入口**　[共享模糊图](PCLLF.WPF.Core/Glass/WallpaperBlurCache.cs) · [玻璃合成](PCLLF.WPF.Core/Glass/Effects/GlassCompositeEffect.cs) · [经典卡片](https://github.com/DDZmumo/PCL-Living-Fork/blob/d74d83c3236cc0286043a399fea899125ed4fcd5/classic/presentation/Controls/ClassicFrost.cs) · [现代弹窗](modern/Main/Glass/GlassModalEffects.cs)
 
 - 静态图按宿主、来源版本、尺寸、DPI 和半径共享。滚动和换页仅更新可见表面的取景与常量。保留复杂画刷、小尺寸、非均匀描边的 WPF 绘制。
 - 沿用现有染色及可读性保护，统一预乘透明度、物理像素坐标和圆角半径。普通弹窗复用已有材质，私有错误报告只在必要时抓取背景，替换或关闭即取消旧任务。

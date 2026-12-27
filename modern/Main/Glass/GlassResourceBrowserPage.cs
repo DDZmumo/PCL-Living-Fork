@@ -349,6 +349,10 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
         resultsPlate.Children.Add(fade);
         Grid.SetRow(resultsPlate, 2);
         _layout.Children.Add(resultsPlate);
+#if NEURO_SCENE
+        if (NeuroSceneOptions.Enabled)
+            NeuroCardPins.Attach(_layout, NeuroCardPins.Kind.Rose, 1, -4, row: 2);
+#endif
         if (_favoriteDock is { } dock)
         {
             // Float the batch commands over the list like instance resource management, and pad the list so its tail stays reachable.

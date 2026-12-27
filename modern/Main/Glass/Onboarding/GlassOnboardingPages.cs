@@ -29,7 +29,6 @@ namespace PCL;
 internal sealed partial class GlassOnboardingFlow
 {
     private static readonly string[] Stages = { "认识", "登录", "安装", "熟悉界面" };
-    private static readonly string[] TourStages = { "认识", "界面导览" };
     private CancellationTokenSource? _work;
     private IOnboardingInstall? _install;
     private GlassPageResources? _resources;
@@ -79,7 +78,7 @@ internal sealed partial class GlassOnboardingFlow
     private void Go(OnboardingStep step, int direction)
     {
         Save(step);
-        if (step >= OnboardingStep.Tour) { LeaveSetupPages(); return; }
+        if (step >= OnboardingStep.Tour) { _view.ReleaseSplash(); return; }
         ShowStep(step, direction);
     }
 
@@ -87,6 +86,9 @@ internal sealed partial class GlassOnboardingFlow
 
     private FrameworkElement OfferPage()
     {
+#if NEURO_SCENE
+        if (NeuroSceneOptions.Enabled) return NeuroWelcome();
+#endif
         var logo = new Image { Width = 76, Height = 76, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 20) };
         try { logo.Source = (ImageSource)Application.LoadComponent(new Uri("/LivingPCL;component/Images/Branding/PCLLF.Logo.xaml", UriKind.Relative)); }
         catch (Exception error) when (error is System.IO.IOException or InvalidOperationException or NotSupportedException) { logo.Visibility = Visibility.Collapsed; }
@@ -107,14 +109,17 @@ internal sealed partial class GlassOnboardingFlow
         var cards = new UniformGrid { Columns = 3, Margin = new Thickness(-6, 0, -6, 0) };
         cards.Children.Add(Feature("M8,5 L19,12 L8,19 Z", "一键启动", "管理多个实例，选好就能开玩，启动前会自动检查并补全依赖。"));
         cards.Children.Add(Feature("M12,4 V15 M7,10 L12,15 L17,10 M5,19 H19", "资源中心", "游戏版本、模组、整合包、资源包和光影，在一处搜索与安装。"));
-        cards.Children.Add(Feature("M7,12 A3,3 0 1 1 7,12.01 M17,7 A3,3 0 1 1 17,7.01 M17,17 A3,3 0 1 1 17,17.01 M9.6,10.6 L14.4,8.4 M9.6,13.4 L14.4,15.6", "联机与个性化", "陶瓦联机和朋友同玩；壁纸、配色和主页都能按你的喜好来。"));
-        bool tourOnly = _progress.InterfaceTourOnly;
-        var next = Kit.Button(tourOnly ? LauncherText.Get("开始界面导览") : LauncherText.Get("下一步"), Kit.Kind.Primary, () => Go(_progress.StepAfterIntroduction, +1));
-        var actions = tourOnly ? new[] { next } :
-            new[] { Kit.Button(LauncherText.Get("上一步"), Kit.Kind.Secondary, () => Go(OnboardingStep.NotOffered, -1)), next };
+#if NEURO_SCENE
+        if (NeuroSceneOptions.Enabled)
+            cards.Children.Add(Feature("M8,17 V5 L20,2 V14 M8,8 L20,5 M8,17 A3,3 0 1 1 2,17 A3,3 0 1 1 8,17 M20,14 A3,3 0 1 1 14,14 A3,3 0 1 1 20,14",
+                "Neuro Music", "在左侧音符里播放本地歌曲，也可以开启在线曲库，按 Neuro、Evil 或合唱筛选。"));
+        else
+#endif
+            cards.Children.Add(Feature("M7,12 A3,3 0 1 1 7,12.01 M17,7 A3,3 0 1 1 17,7.01 M17,17 A3,3 0 1 1 17,17.01 M9.6,10.6 L14.4,8.4 M9.6,13.4 L14.4,15.6", "联机与个性化", "陶瓦联机和朋友同玩；壁纸、配色和主页都能按你的喜好来。"));
+        var next = Kit.Button(LauncherText.Get("下一步"), Kit.Kind.Primary, () => Go(OnboardingStep.SignIn, +1));
+        var actions = new[] { Kit.Button(LauncherText.Get("上一步"), Kit.Kind.Secondary, () => Go(OnboardingStep.NotOffered, -1)), next };
         return Frame(0, "你好，我是 PCL Living Fork",
-            tourOnly ? "一个为 Minecraft Java 版打造的启动器。接下来看看新版界面的常用操作。"
-                : "一个为 Minecraft Java 版打造的启动器。接下来几步，带你把它用起来。", cards,
+            "一个为 Minecraft Java 版打造的启动器。接下来几步，带你把它用起来。", cards,
             new[] { Kit.Button(LauncherText.Get("跳过引导"), Kit.Kind.Quiet, Decline) },
             actions);
     }
@@ -648,7 +653,13 @@ internal sealed partial class GlassOnboardingFlow
     {
         Grid root = _pageRoot ?? NewPageRoot();
         var column = new StackPanel();
-        if (stage >= 0) column.Children.Add(Steps(stage));
+        if (stage >= 0) {
+            FrameworkElement steps = Steps(stage);
+#if NEURO_SCENE
+            if (NeuroSceneOptions.Enabled) steps = GuideStepHeader(steps);
+#endif
+            column.Children.Add(steps);
+        }
         if (header is not null) column.Children.Add(header);
         var heading = Text(title, 30, FontWeights.SemiBold);
         if (_view.TryFindResource("GlassDisplayFont") is FontFamily display) heading.FontFamily = display;
@@ -673,14 +684,17 @@ internal sealed partial class GlassOnboardingFlow
     // Four segments: done ones filled softly, the current one in the accent (it grows in), the rest as tracks.
     private FrameworkElement Steps(int stage)
     {
-        string[] stages = _progress.InterfaceTourOnly ? TourStages : Stages;
         var row = new UniformGrid { Rows = 1 };
-        for (int index = 0; index < stages.Length; index++)
+        for (int index = 0; index < Stages.Length; index++)
         {
             var track = new Border { Height = 4, CornerRadius = new CornerRadius(2), Margin = new Thickness(0, 0, 8, 7) };
             track.SetResourceReference(Border.BackgroundProperty, "GlassPresentationTrack");
             var fill = new Border { Height = 4, CornerRadius = new CornerRadius(2), HorizontalAlignment = HorizontalAlignment.Left, Opacity = index < stage ? .6 : 1 };
             fill.SetResourceReference(Border.BackgroundProperty, index == stage ? "GlassPresentationAccent" : "GlassPresentationText");
+#if NEURO_SCENE
+            if (NeuroSceneOptions.Enabled && !SystemParameters.HighContrast && index <= stage)
+                fill.Background = GuideGradient();
+#endif
             track.Child = fill;
             if (index < stage) fill.Width = double.NaN;
             else if (index == stage)
@@ -692,12 +706,12 @@ internal sealed partial class GlassOnboardingFlow
             }
             else fill.Visibility = Visibility.Collapsed;
             if (index < stage) fill.HorizontalAlignment = HorizontalAlignment.Stretch;
-            var label = Note($"{index + 1}  {stages[index]}");
+            var label = Note($"{index + 1}  {Stages[index]}");
             label.FontSize = 11.5;
             if (index == stage) { label.FontWeight = FontWeights.SemiBold; label.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationText"); }
             row.Children.Add(new StackPanel { Children = { track, label } });
         }
-        AutomationProperties.SetName(row, $"新手引导第 {stage + 1} 步，共 {stages.Length} 步：{stages[stage]}");
+        AutomationProperties.SetName(row, $"新手引导第 {stage + 1} 步，共 {Stages.Length} 步：{Stages[stage]}");
         return row;
     }
 

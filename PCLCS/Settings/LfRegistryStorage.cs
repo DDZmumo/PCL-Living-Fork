@@ -16,11 +16,13 @@ namespace PCLCS;
 public sealed class LfRegistryStorage {
     public const string Folder = "PCL Living Fork";
     public const string LoginTypeName = "LoginType_LF";
+    public const string NeuroOnboardingStep = "UiNeuroOnboardingStep";
+    public const string NeuroOnboardingTour = "UiNeuroOnboardingTour";
     private const string Prefix = "HKEY_CURRENT_USER\\Software\\";
     public static readonly string[] OwnedNames = {
         "LaunchPersonalOptionsSync", "LaunchPersonalOptionsKeys", "LaunchPersonalOptionsMouse", "LaunchPersonalOptionsView",
         "LaunchPersonalOptionsAccessibility", "LaunchPersonalOptionsAudio", "LaunchPersonalOptionsExcluded", "LaunchPersonalOptionsCapture",
-        "LaunchRecentWorlds", "GlassLaunchRecentWorlds", "UiLaunchMoreSettings", "UiShellStyle", LauncherText.Setting, "UiOnboardingStep", "UiOnboardingTour", "UiOnboardingShellHistory",
+        "LaunchRecentWorlds", "GlassLaunchRecentWorlds", "UiLaunchMoreSettings", LauncherText.Setting, "UiOnboardingStep", "UiOnboardingTour",
         "UiGlassSidebarCustomColors",
         "ToolLauncherUpdateIgnoredTag", "LivingPclSharedPreferencesMigrated",
         "LfSkinSites", "LfSkinSiteActive", "LfSkinSiteSelection", LoginTypeName,
@@ -35,7 +37,9 @@ public sealed class LfRegistryStorage {
     public LfRegistryStorage(Func<string, bool, bool, ILegacySettingsStore?> open, string legacyFolder = "PCLDebug") {
         this.open = open; this.legacyFolder = legacyFolder;
     }
-    public static bool IsOwned(string name) => owned.Contains(name);
+    // These values were introduced directly in the LF hive. There are no
+    // legacy copies to migrate, in particular not the standard guide's values.
+    public static bool IsOwned(string name) => owned.Contains(name) || name is NeuroOnboardingStep or NeuroOnboardingTour;
     private bool SourceFolder(string folder) => folder == "PCL" || folder == legacyFolder;
     private string Target(string folder, string name) => IsOwned(name) && (SourceFolder(folder) || folder == Folder) ? Folder : folder;
     private static string FolderFromPath(string path) {

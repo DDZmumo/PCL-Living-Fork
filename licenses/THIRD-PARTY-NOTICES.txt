@@ -105,10 +105,31 @@ runtime
 来源：https://github.com/ookii-dialogs/ookii-dialogs-wpf/tree/edf9e7a07044ba72d69da9f41b52dd7964e79125
 
 
+Microsoft.Web.WebView2
+BSD-3-Clause and included notices
+1.0.4402.50
+Windows WebView2 SDK for the optional NeuroScene wallpaper renderer.
+来源：https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4402.50
+
+
+K4os.Compression.LZ4
+MIT
+1.3.8
+Unmodified LZ4 decoder used by the optional NeuroScene wallpaper reader.
+来源：https://github.com/MiloszKrajewski/K4os.Compression.LZ4/tree/1.3.8
+
+
+WebWallGL
+MIT
+3.5.1
+Local WebGL wallpaper renderer in the optional NeuroScene build.
+来源：https://www.npmjs.com/package/webwallgl/v/3.5.1
+
+
 NVorbis
 MIT
 0.10.5
-Unmodified NuGet package for Ogg Vorbis music playback in both launcher interfaces.
+Unmodified NuGet package for Ogg Vorbis music playback in the launcher.
 来源：https://www.nuget.org/packages/NVorbis/0.10.5
 
 
@@ -823,7 +844,6 @@ PCLLF.WPF.Core/ModDependencies/ModDependencyImpactViewController.cs
 PCLLF.WPF.Core/Modpacks/ModpackDialogController.cs
 PCLLF.WPF.Core/Modpacks/ModpackModeContracts.cs
 PCLLF.WPF.Core/Modpacks/ModpackModeController.cs
-classic/PCLLF.WPF.Core/Modpacks/ModpackSetupPageController.cs
 PCLLF.WPF.Core/Resources/InstanceResourceImages.cs
 PCLLF.WPF.Core/Resources/ResourcePageContracts.cs
 PCLLF.WPF.Core/Resources/ResourcePageController.Backups.cs
@@ -844,8 +864,6 @@ PCLCS/Toolbox/LegacyToolboxDownloadSession.cs
 PCLCS/Toolbox/SymbioLauncherSwitch.cs
 modern/Main/Controls/LauncherUpdateCardBackground.cs
 modern/Main/Controls/LocalResourceUi.cs
-classic/modern/Main/Controls/ModDependencyCheckView.cs
-classic/modern/Main/ClassicVisualProfile.cs
 modern/Main/Controls/ModDependencyGraphView.cs
 modern/Main/Controls/ModDependencyIcon.cs
 modern/Main/Controls/ModDependencyImpactView.cs
@@ -897,26 +915,14 @@ modern/Main/Modules/ModModpackMode.cs
 modern/Main/Modules/Resource/ResourceFavorites.cs
 modern/Main/Modules/Resource/FavoriteModBatch.cs
 modern/Main/Modules/Resource/FavoriteFolders.cs
-classic/modern/Main/Pages/PageDownload/Resource/PageDownloadMap.xaml
-classic/modern/Main/Pages/PageDownload/Resource/PageDownloadMap.xaml.cs
-classic/modern/Main/Pages/PageInstance/MyScreenshotItem.xaml
-classic/modern/Main/Pages/PageInstance/MyScreenshotItem.xaml.cs
 modern/Main/Pages/PageInstance/PageInstanceClone.xaml
 modern/Main/Pages/PageInstance/PageInstanceClone.xaml.cs
 modern/Main/Pages/PageInstance/PageInstanceKeybindings.xaml
 modern/Main/Pages/PageInstance/PageInstanceKeybindings.xaml.cs
 modern/Main/Pages/PageInstance/PageInstancePackUpdate.xaml
 modern/Main/Pages/PageInstance/PageInstancePackUpdate.xaml.cs
-classic/modern/Main/Pages/PageInstance/PageInstanceResources.Backups.cs
-classic/modern/Main/Pages/PageInstance/PageInstanceResources.Rows.cs
-classic/modern/Main/Pages/PageInstance/PageInstanceResources.xaml
-classic/modern/Main/Pages/PageInstance/PageInstanceResources.xaml.cs
 modern/Main/Pages/PageInstance/PageInstanceRestorePoints.xaml
 modern/Main/Pages/PageInstance/PageInstanceRestorePoints.xaml.cs
-classic/modern/Main/Pages/PageInstance/WorldBackupGroup.xaml
-classic/modern/Main/Pages/PageInstance/WorldBackupGroup.xaml.cs
-classic/modern/Main/Pages/PageInstance/WorldBackupSettings.xaml
-classic/modern/Main/Pages/PageInstance/WorldBackupSettings.xaml.cs
 modern/Main/Pages/PageOther/PageOtherTest.Surprise.cs
 modern/Main/Pages/PageSetup/PageSetupPersonal.Draft.cs
 modern/Main/Pages/PageSetup/PageSetupPersonal.Editors.cs
@@ -978,7 +984,6 @@ PCLLF.WPF.Core/Motion/MotionAssemblyInfo.cs
 PCLLF.WPF.Core/Motion/PressFeedback.cs
 PCLLF.WPF.Core/Motion/SpringMotion.cs
 PCLLF.WPF.Core/Motion/SpringValue.cs
-classic/modern/Main/Glass/GlassContextNavigation.cs
 modern/Main/Glass/GlassLauncherView.xaml
 modern/Main/Glass/GlassLauncherView.xaml.cs
 modern/Main/Glass/GlassLauncherViewState.cs
@@ -996,23 +1001,13 @@ PCLLF.WPF.Core/Glass/WallpaperBlurCache.cs
 PCLLF.WPF.Core/Motion/ToggleFeedback.cs
 PCLLF.WPF.Core/Motion/SmoothScroll.cs
 PCLLF.WPF.Core/Motion/StaggeredEntrance.cs
-classic/modern/Main/Glass/GlassAccountPanel.cs
 modern/Main/Glass/GlassClientUiPolicy.cs
 modern/Main/Glass/GlassExpandMotion.cs
 modern/Main/Glass/GlassModalEffects.cs
 modern/Main/Glass/GlassModalState.cs
 modern/Main/Glass/GlassActionMenu.cs
 modern/Main/Glass/GlassCommandChrome.cs
-classic/modern/Main/Glass/GlassExtraButtonAdapter.cs
 modern/Main/Glass/GlassSceneFrost.cs
-classic/modern/Main/Glass/GlassPresentation.Controls.cs
-classic/modern/Main/Glass/GlassPresentation.Music.cs
-classic/modern/Main/Glass/GlassPresentation.Documents.cs
-classic/modern/Main/Glass/GlassPresentation.Layout.cs
-classic/modern/Main/Glass/GlassPresentation.Memory.cs
-classic/modern/Main/Glass/GlassPresentation.Resources.cs
-classic/modern/Main/Glass/GlassPresentation.Tasks.cs
-classic/modern/Main/Glass/GlassPresentation.Update.cs
 modern/Main/Glass/GlassResourceInfo.cs
 modern/Main/Glass/GlassAccountWorkspace.cs
 modern/Main/Glass/GlassSkinHead.cs
@@ -1026,7 +1021,6 @@ modern/Main/Glass/GlassCrashBanner.cs
 modern/Main/Glass/GlassStatusGlyph.cs
 modern/Main/Glass/GlassAudioVisualizer.cs
 modern/Main/Glass/GlassMusicCapsule.cs
-classic/modern/Main/Glass/GlassPresentation.cs
 modern/Main/Glass/GlassPresentationResources.xaml
 modern/Main/Glass/GlassToastHost.cs
 modern/Main/Glass/GlassWallpaperSettingRow.cs
@@ -1055,9 +1049,6 @@ modern/Main/Application/TerracottaDiagnostics.cs
 modern/Main/Glass/TerracottaDiagnosticPanel.cs
 PCLCS/Application/LauncherHints.cs
 modern/Main/Application/TerracottaUpdates.cs
-classic/modern/Main/Glass/GlassPresentation.Lobby.cs
-classic/modern/Main/Glass/GlassPresentation.LobbyUpdates.cs
-classic/modern/Main/Glass/TerracottaLobbyPage.cs
 tests/PCLLF.Native.Facade.Tests/TerracottaLobbyChecks.cs
 PCLLF.Agent.Core/Bridges/LauncherAgentBridges.cs
 PCLLF.Agent.Core/Mcp/AgentMcpManager.cs
@@ -1085,14 +1076,6 @@ modern/Main/Application/Agent/LauncherAgentChatHistoryStore.cs
 modern/Main/Application/Agent/LauncherAgentConfigStore.cs
 modern/Main/Application/Agent/LauncherAgentDiagnosticsBridge.cs
 modern/Main/Application/Agent/LauncherAgentRuntimeHost.cs
-PCLCS/Minecraft/DependencyRepairJournal.cs
-PCLLF.Agent.Core/Bridges/ILauncherRepairSession.cs
-PCLLF.Agent.Core/Tools/LauncherRepairTools.cs
-modern/Main/Application/Agent/LauncherAgentRepairBridge.cs
-modern/Main/Application/Agent/LauncherAgentRepairTargetBridge.cs
-modern/Main/Glass/GlassDependencyRepairCard.cs
-tests/PCLLF.Migration.Tests/DependencyRepairJournalTests.cs
-tests/PCLLF.Native.Facade.Tests/LauncherRepairChecks.cs
 modern/Main/Application/Agent/LauncherAgentSettingsBridge.cs
 modern/Main/Application/Agent/LauncherAgentWorkspaceBridge.cs
 modern/Main/Glass/GlassAgentBrandIcons.cs
@@ -1168,9 +1151,7 @@ tests/PCLLF.WorldPreview.Tests/VoxelTests.cs
 PCLLF.WorldPreview.Core/Anvil/LegacyBlocks.cs
 PCLLF.WorldPreview.Core/Worker/WorldLoaderProfile.cs
 modern/Java/WorldGenWorker/src/LoaderHost.java
-classic/modern/Main/ClassicAgent.cs
-modern/Main/Application/Agent/ClassicAgentSession.cs
-classic/modern/Main/ClassicWorldPreview.cs
+modern/Main/Application/Agent/AgentUi.cs
 PCLCS/Foundation/LauncherUpdateCleanup.cs
 PCLCS/Foundation/PageMemoryScope.cs
 PCLLF.WPF.Core/Glass/GlassBackdropSampling.cs
@@ -1185,8 +1166,6 @@ PCLLF.WPF.Core/Glass/Effects/UiEffectSession.cs
 PCLLF.WPF.Core/Glass/GlassSurface.Preparation.cs
 PCLLF.WPF.Core/Glass/WallpaperBlurCache.Work.cs
 PCLLF.WPF.Core/Motion/WindowActivity.cs
-classic/modern/Main/Pages/PageSetup/PageSetupExperiments.xaml
-classic/modern/Main/Pages/PageSetup/PageSetupExperiments.xaml.cs
 modern/Main/Application/LauncherBackground.cs
 modern/Main/Application/LauncherExperiments.cs
 modern/Main/Application/ShellPreparation.cs
@@ -1216,7 +1195,6 @@ tests/PCLLF.Modern.Wpf.Tests/UiEffectSessionChecks.cs
 tests/PCLLF.Modern.Wpf.Tests/UiEffectsProbe.cs
 tests/PCLLF.Modern.Wpf.Tests/UiEffectsRecoveryChecks.cs
 tests/PCLLF.Modern.Wpf.Tests/UiEffectsVariants.cs
-tests/PCLLF.Native.Facade.Tests/ClassicMaterialChecks.cs
 tests/PCLLF.Native.Facade.Tests/DecorationChecks.cs
 tests/PCLLF.Native.Facade.Tests/DisplayHandoffChecks.cs
 tests/PCLLF.Native.Facade.Tests/LauncherBackgroundChecks.cs
@@ -1226,12 +1204,10 @@ tests/PCLLF.Native.Facade.Tests/RenderingAudioChecks.cs
 tests/PCLLF.Native.Facade.Tests/RenderingBundleChecks.cs
 tests/PCLLF.Native.Facade.Tests/RenderingProfile.cs
 tests/PCLLF.Native.Facade.Tests/RenderingSceneChecks.cs
-tests/PCLLF.Native.Facade.Tests/ShellCostChecks.cs
 tests/PCLLF.Native.Facade.Tests/VideoMatrixChecks.cs
 tests/PCLLF.Native.Facade.Tests/VideoSoakChecks.cs
 tests/PCLLF.Native.Facade.Tests/WindowIdleChecks.cs
 tests/PCLLF.Native.Facade.Tests/WindowMotionChecks.cs
-tests/PCLLF.Native.Facade.Tests/WindowPairChecks.cs
 PCLCS/Minecraft/ModDependencyInspection.Candidates.cs
 PCLCS/Minecraft/ModDependencyInspection.Removal.cs
 PCLLF.WPF.Core/ModDependencies/ModCandidateBrowser.cs
@@ -1242,8 +1218,6 @@ modern/Main/Glass/GlassGroupToggle.cs
 modern/Main/Glass/GlassModCandidateList.cs
 modern/Main/Glass/GlassRequirementGraph.cs
 modern/Main/Glass/GlassResourceEntrance.cs
-native/ui_effects/BubbleDissolve.hlsl
-native/ui_effects/ClassicWater.hlsl
 native/ui_effects/MotionFade.hlsl
 native/ui_effects/Tide.hlsl
 tests/PCLLF.Native.Facade.Tests/ConnectorChecks.cs
@@ -3008,6 +2982,186 @@ SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
 CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+
+========================================================================
+licenses/texts/WebView2-LICENSE.txt
+========================================================================
+
+Copyright (C) Microsoft Corporation. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+   * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+   * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+   * The name of Microsoft Corporation, or the names of its contributors
+may not be used to endorse or promote products derived from this
+software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+
+========================================================================
+licenses/texts/WebView2-NOTICE.txt
+========================================================================
+
+NOTICES AND INFORMATION
+Do Not Translate or Localize
+
+This software incorporates material from third parties. Microsoft makes certain
+open source code available at https://3rdpartysource.microsoft.com, or you may
+send a check or money order for US $5.00, including the product name, the open
+source component name, and version number, to:
+
+Source Code Compliance Team
+Microsoft Corporation
+One Microsoft Way
+Redmond, WA 98052
+USA
+
+Notwithstanding any other terms, you may reverse engineer this software to the
+extent required to debug changes to any libraries licensed under the GNU Lesser
+General Public License.
+
+----------------------------------------------------------------
+
+Antlr3.Runtime 3.5.2-rc1 - BSD 3-Clause
+
+[The "BSD license"]
+Copyright (c) 2011 The ANTLR Project
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+
+ 1. Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer.
+ 2. Redistributions in binary form must reproduce the above copyright
+    notice, this list of conditions and the following disclaimer in the
+    documentation and/or other materials provided with the distribution.
+ 3. Neither the name of the copyright holder nor the names of its
+    contributors may be used to endorse or promote products derived from
+    this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
+IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES
+OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.
+IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT, INDIRECT,
+INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT
+NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
+THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+---------------------------------------------------------
+
+---------------------------------------------------------
+
+StringTemplate4 4.0.9-rc1 - BSD 3-Clause
+
+[The "BSD license"]
+Copyright (c) 2011 The ANTLR Project
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+
+ 1. Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer.
+ 2. Redistributions in binary form must reproduce the above copyright
+    notice, this list of conditions and the following disclaimer in the
+    documentation and/or other materials provided with the distribution.
+ 3. Neither the name of the copyright holder nor the names of its
+    contributors may be used to endorse or promote products derived from
+    this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
+IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES
+OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.
+IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT, INDIRECT,
+INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT
+NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
+THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+---------------------------------------------------------
+
+
+========================================================================
+licenses/texts/K4os.Compression.LZ4-MIT.txt
+========================================================================
+
+MIT License
+
+Copyright (c) 2017 Milosz Krajewski
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+========================================================================
+licenses/texts/WebWallGL-LICENSE.txt
+========================================================================
+
+MIT License
+
+Copyright (c) 2026 oneincase <462534624@qq.com>
+Portions derived from the AMD FidelityFX SDK:
+Copyright (c) 2024 Advanced Micro Devices, Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 
 ========================================================================

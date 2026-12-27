@@ -30,7 +30,7 @@ internal sealed class WindowFigure {
         return glyph;
     }
 
-    internal static Geometry Create(Visual owner, string whole, string fraction, string unit, bool classic = false) {
+    internal static Geometry Create(Visual owner, string whole, string fraction, string unit, bool large = false) {
         var cache = Owners.GetValue(owner, static _ => new WindowFigure());
         double dpi = VisualTreeHelper.GetDpi(owner).PixelsPerDip;
         if (dpi != cache._dpi) {
@@ -40,7 +40,7 @@ internal sealed class WindowFigure {
         var group = new GeometryGroup { FillRule = FillRule.Nonzero };
         double x = 0;
         var bounds = Rect.Empty;
-        int major = classic ? 150 : 40;
+        int major = large ? 150 : 40;
         double baseline = cache.Read('0', major).Baseline;
         void Append(string value, int size, double rise = 0) {
             foreach (char c in value) {
@@ -58,10 +58,10 @@ internal sealed class WindowFigure {
             }
         }
         Append(whole, major);
-        x += classic ? 3 : 1;
-        Append(fraction, classic ? 96 : 26);
-        x += classic ? 6 : 2;
-        Append(unit, classic ? 58 : 16, classic ? baseline * .46 : 1);
+        x += large ? 3 : 1;
+        Append(fraction, large ? 96 : 26);
+        x += large ? 6 : 2;
+        Append(unit, large ? 58 : 16, large ? baseline * .46 : 1);
         if (bounds.IsEmpty) return Geometry.Empty;
         group.Transform = new TranslateTransform(-bounds.X, -bounds.Y);
         group.Freeze();

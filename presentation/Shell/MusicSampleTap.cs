@@ -21,12 +21,23 @@ public sealed class MusicSampleTap {
     private Func<long>? clock;
     private volatile History? history;
 
+    private bool spectrumCapture, rhythmCapture;
     public bool CaptureEnabled {
         get => history != null;
-        set {
-            if (value && history == null) history = new History();
-            else if (!value) history = null;
-        }
+        set { spectrumCapture = value; UpdateCapture(); }
+    }
+
+    // Both consumers live on the UI dispatcher. Disabling a consumer must not
+    // release the sample ring while the other still needs it.
+    public void SetRhythmCapture(bool enabled) {
+        if (rhythmCapture == enabled) return;
+        rhythmCapture = enabled;
+        UpdateCapture();
+    }
+
+    private void UpdateCapture() {
+        if (spectrumCapture || rhythmCapture) history ??= new History();
+        else history = null;
     }
 
     public int SampleRate { get; private set; } = 44100;

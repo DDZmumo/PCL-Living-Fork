@@ -45,7 +45,7 @@ internal sealed class LauncherReleaseCatalog {
         List<JObject>? result = null;
         string? error = null;
         try {
-            result = await Task.Run(() => ReadReleases(source, ModLauncherUpdate.UpdateChannel.StableAndPrerelease));
+            result = await Task.Run(() => ReadReleases(source, NeuroRelease.Special ? ModLauncherUpdate.UpdateChannel.Neuro : ModLauncherUpdate.UpdateChannel.StableAndPrerelease));
         } catch (Exception failure) {
             error = PclLogger.ModernizeRuntimeMessage(failure.GetDisplay(false));
         }
@@ -62,7 +62,8 @@ internal sealed class LauncherReleaseCatalog {
     }
 
     internal void SetReleases(IEnumerable<JObject> result, string? error) {
-        releases = result.Select(entry => (JObject)entry.DeepClone()).ToList();
+        releases = result.Where(entry => !NeuroRelease.Special || NeuroRelease.Matches(entry))
+            .Select(entry => (JObject)entry.DeepClone()).ToList();
         IsChecking = false;
         HasChecked = true;
         Error = error;
@@ -74,8 +75,8 @@ internal sealed class LauncherReleaseCatalog {
         var channel = ModLauncherUpdate.PreferredUpdateChannel();
         bool development = version == "dev_edition";
         var unfiltered = new List<LauncherReleaseEntry> {
-            new(version, "PCL Living Fork", development ? "当前构建 · 本机开发版" : "当前已安装版本",
-                null, !development && version.Contains('-'), development, false, null)
+            new(version, NeuroRelease.Special ? ModBase.NeuroVersionDisplay : "PCL Living Fork", development ? "当前构建 · 本机开发版" : "当前已安装版本",
+                null, !NeuroRelease.Special && !development && version.Contains('-'), development, false, null)
         };
         LatestUpdateRelease = null;
         foreach (JObject release in releases.OrderByDescending(entry => entry["tag_name"]?.ToString(), VersionComparer)) {

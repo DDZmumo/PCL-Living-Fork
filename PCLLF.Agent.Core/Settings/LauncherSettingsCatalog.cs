@@ -247,7 +247,7 @@ public sealed class LauncherSettingsCatalog
         // --- Appearance / Glass Workbench (L1) ---
         new("UiLauncherColorMode", "外观", "深浅色模式", "启动器深色/浅色主题模式（全局共享）", LauncherSettingValueKind.Integer, LauncherSettingScope.Global, AgentApprovalTier.L1ScopedWrite,
             EnumChoices: new Dictionary<int, string> { [0] = "跟随系统/浅色", [1] = "浅色/默认", [2] = "深色" }),
-        new("UiVisualProfile", "外观", "视觉效果", "两套界面共用。0=极致视觉，1=均衡模式（默认），2=性能模式", LauncherSettingValueKind.Integer, LauncherSettingScope.Global, AgentApprovalTier.L1ScopedWrite, 0, 2),
+        new("UiVisualProfile", "外观", "视觉效果", "0=极致视觉，1=均衡模式（默认），2=性能模式", LauncherSettingValueKind.Integer, LauncherSettingScope.Global, AgentApprovalTier.L1ScopedWrite, 0, 2),
         new("UiSkipWindowAnimations", "外观", "跳过窗口动画", "关闭窗口打开/切换动效", LauncherSettingValueKind.Boolean, LauncherSettingScope.Global, AgentApprovalTier.L1ScopedWrite),
         new("UiPanelOpacity", "外观", "卡片不透明度", "主面板/卡片透明度 (0-1000)", LauncherSettingValueKind.Integer, LauncherSettingScope.Global, AgentApprovalTier.L1ScopedWrite, 0, 1000),
         new("UiLauncherTransparent", "外观", "窗口透明度", "主窗口透明度 (0-1000)", LauncherSettingValueKind.Integer, LauncherSettingScope.Global, AgentApprovalTier.L1ScopedWrite, 0, 1000),
@@ -257,8 +257,6 @@ public sealed class LauncherSettingsCatalog
         new("UiGlassWallpaperPath", "外观", "工作台壁纸路径", "Glass 工作台自定义壁纸本地路径", LauncherSettingValueKind.String, LauncherSettingScope.Global, AgentApprovalTier.L1ScopedWrite),
         new("UiGlassSidebarColor", "外观", "工作台侧栏配色", "wallpaper 或 #RRGGBB", LauncherSettingValueKind.String, LauncherSettingScope.Global, AgentApprovalTier.L1ScopedWrite),
         new("UiGlassSidebarColorStrength", "外观", "工作台侧栏色强度", "侧栏着色强度 (0-100)", LauncherSettingValueKind.Integer, LauncherSettingScope.Global, AgentApprovalTier.L1ScopedWrite, 0, 100),
-        new("UiShellStyle", "外观", "启动器界面风格", "0=经典界面, 1=Glass 工作台", LauncherSettingValueKind.Integer, LauncherSettingScope.Global, AgentApprovalTier.L1ScopedWrite,
-            EnumChoices: new Dictionary<int, string> { [0] = "经典界面", [1] = "Glass 工作台" }),
         new("UiShowModUpdateBanner", "外观", "显示 Mod 更新提示条", "实例页面是否显示模组可更新横幅", LauncherSettingValueKind.Boolean, LauncherSettingScope.Global, AgentApprovalTier.L1ScopedWrite),
         new("UiCustomNet", "外观", "自定义联网主页 URL", "自定义主页远程地址（高危：涉及外部加载）", LauncherSettingValueKind.String, LauncherSettingScope.Global, AgentApprovalTier.L2HighRisk),
 

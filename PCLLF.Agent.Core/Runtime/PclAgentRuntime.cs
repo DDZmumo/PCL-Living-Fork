@@ -117,60 +117,51 @@ public sealed class PclAgentRuntime : IDisposable
 
         var tools = new List<AITool>();
 
-        // A crash conversation can be opened entirely offline. If the user sends a reviewed
-        // report, the only local tool available to the model is the status of that same plan.
-        // In particular, no generic file, shell, mod_toggle or MCP tool can bypass the card.
-        var repairStatus = options.ExtraTools.FirstOrDefault(tool => tool.Name == LauncherRepairTools.ToolName);
-        bool diagnostic = repairStatus != null;
-        if (repairStatus != null) tools.Add(repairStatus);
-        else
+        var fileTools = new WorkspaceFileTools(WorkspaceGuard, bridges.Workspace, approvalGate);
+        tools.AddRange(fileTools.CreateTools());
+        if (bridges.WorldPreview is { } preview)
+            tools.AddRange(new WorldPreviewTools(preview).CreateTools());
+
+        if (bridges.Diagnostics is not null)
         {
-            var fileTools = new WorkspaceFileTools(WorkspaceGuard, bridges.Workspace, approvalGate);
-            tools.AddRange(fileTools.CreateTools());
-            if (bridges.WorldPreview is { } preview)
-                tools.AddRange(new WorldPreviewTools(preview).CreateTools());
+            var instanceTools = new LauncherInstanceTools(bridges.Diagnostics, WorkspaceGuard, approvalGate);
+            tools.AddRange(instanceTools.CreateTools());
+        }
 
-            if (bridges.Diagnostics is not null)
-            {
-                var instanceTools = new LauncherInstanceTools(bridges.Diagnostics, WorkspaceGuard, approvalGate);
-                tools.AddRange(instanceTools.CreateTools());
-            }
+        if (bridges.Settings is not null)
+        {
+            _settingsTools = new LauncherSettingsTools(bridges.Settings, approvalGate);
+            tools.AddRange(_settingsTools.CreateTools());
+        }
 
-            if (bridges.Settings is not null)
-            {
-                _settingsTools = new LauncherSettingsTools(bridges.Settings, approvalGate);
-                tools.AddRange(_settingsTools.CreateTools());
-            }
+        if (bridges.Accounts is not null)
+        {
+            var accountTools = new LauncherAccountTools(bridges.Accounts, approvalGate);
+            tools.AddRange(accountTools.CreateTools());
+        }
 
-            if (bridges.Accounts is not null)
-            {
-                var accountTools = new LauncherAccountTools(bridges.Accounts, approvalGate);
-                tools.AddRange(accountTools.CreateTools());
-            }
+        if (options.EnableSystemShellTools)
+        {
+            var systemTools = new SystemControlTools(WorkspaceGuard, approvalGate, bridges.Platform);
+            tools.AddRange(systemTools.CreateTools());
+        }
 
-            if (options.EnableSystemShellTools)
-            {
-                var systemTools = new SystemControlTools(WorkspaceGuard, approvalGate, bridges.Platform);
-                tools.AddRange(systemTools.CreateTools());
-            }
+        if (options.EnableWebSearchTools)
+        {
+            IWebSearchProvider search = webSearchProvider ?? new ConfigurableWebSearchProvider(_ownedHttpClient, options.WebSearch);
+            WebPageFetcher fetcher = webPageFetcher ?? new WebPageFetcher(_ownedHttpClient);
+            var webTools = new WebSearchTools(search, fetcher, approvalGate);
+            tools.AddRange(webTools.CreateTools());
+        }
 
-            if (options.EnableWebSearchTools)
-            {
-                IWebSearchProvider search = webSearchProvider ?? new ConfigurableWebSearchProvider(_ownedHttpClient, options.WebSearch);
-                WebPageFetcher fetcher = webPageFetcher ?? new WebPageFetcher(_ownedHttpClient);
-                var webTools = new WebSearchTools(search, fetcher, approvalGate);
-                tools.AddRange(webTools.CreateTools());
-            }
-
-            if (options.ExtraTools.Count > 0)
-            {
-                tools.AddRange(options.ExtraTools);
-            }
+        if (options.ExtraTools.Count > 0)
+        {
+            tools.AddRange(options.ExtraTools);
         }
 
         RegisteredTools = tools;
 
-        if (!diagnostic && options.EnableAgentSkills)
+        if (options.EnableAgentSkills)
         {
             _ownedSkillsSource = PclAgentSkillsCatalog.CreateCompositeSource(
                 options.SkillDirectories,
@@ -185,27 +176,20 @@ public sealed class PclAgentRuntime : IDisposable
             SkillsEnabled: options.EnableAgentSkills,
             ConnectedMcpServers: options.ConnectedMcpServers);
 
-        string baseSystemPrompt;
-        string systemPrompt;
-        if (diagnostic)
-        {
-            baseSystemPrompt = LauncherRepairTools.Instructions;
-            systemPrompt = baseSystemPrompt;
-        }
-        else
-        {
-            AgentWorkspaceSnapshot workspaceSnapshot = WorkspaceGuard.GetSnapshot();
-            baseSystemPrompt = BuildSystemInstructions(workspaceSnapshot, promptCaps, extraInstructions: null);
-            systemPrompt = string.IsNullOrWhiteSpace(options.CustomInstructions)
-                ? baseSystemPrompt : BuildSystemInstructions(workspaceSnapshot, promptCaps, options.CustomInstructions);
-        }
+        AgentWorkspaceSnapshot workspaceSnapshot = WorkspaceGuard.GetSnapshot();
+        string baseSystemPrompt = BuildSystemInstructions(
+            workspaceSnapshot,
+            promptCaps,
+            extraInstructions: null);
+        string systemPrompt = string.IsNullOrWhiteSpace(options.CustomInstructions)
+            ? baseSystemPrompt
+            : BuildSystemInstructions(workspaceSnapshot, promptCaps, options.CustomInstructions);
 
-        var mcpTools = diagnostic ? Array.Empty<AITool>() : options.ExtraTools.ToArray();
-        int mcpToolCount = mcpTools.Length;
-        int builtInToolCount = tools.Count - mcpToolCount;
+        int mcpToolCount = options.ExtraTools.Count;
+        int builtInToolCount = Math.Max(0, tools.Count - mcpToolCount);
         long builtInToolsTokens = EstimateToolsTokens(tools.Take(builtInToolCount));
-        long mcpToolsTokens = EstimateToolsTokens(mcpTools);
-        (long skillsTokens, int skillCount) = !diagnostic && options.EnableAgentSkills
+        long mcpToolsTokens = EstimateToolsTokens(options.ExtraTools);
+        (long skillsTokens, int skillCount) = options.EnableAgentSkills
             ? EstimateSkillsMetadata(options.SkillDirectories, options.IncludeBuiltInSkills)
             : (0L, 0);
         _staticBreakdown = new AgentContextBreakdown(
@@ -227,9 +211,9 @@ public sealed class PclAgentRuntime : IDisposable
             MaxContextWindowTokens = options.MaxContextWindowTokens,
             MaxOutputTokens = options.MaxOutputTokens,
             CompactionStrategy = _window is int limit ? AgentContextCompaction.Create(limit) : null,
-            DisableWebSearch = diagnostic || !options.EnableHostedWebSearch,
-            DisableFileMemory = diagnostic || !options.EnableFileMemory,
-            DisableAgentSkillsProvider = diagnostic || !options.EnableAgentSkills,
+            DisableWebSearch = !options.EnableHostedWebSearch,
+            DisableFileMemory = !options.EnableFileMemory,
+            DisableAgentSkillsProvider = !options.EnableAgentSkills,
             AgentSkillsSource = _ownedSkillsSource,
             DisableOpenTelemetry = true,
             ChatOptions = new ChatOptions

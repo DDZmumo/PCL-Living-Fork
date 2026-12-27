@@ -13,7 +13,7 @@ using JsonSerializer = System.Text.Json.JsonSerializer;
 
 namespace PCLCS;
 
-/// <summary>Persists the latest game run for both launcher shells.</summary>
+/// <summary>Persists the latest game run.</summary>
 public static class GameRunJournal
 {
     internal sealed record Run(Guid Id, string InstanceName, string InstanceFolder, string GameFolder,

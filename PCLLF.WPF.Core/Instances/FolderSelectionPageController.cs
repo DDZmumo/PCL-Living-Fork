@@ -138,7 +138,7 @@ public sealed partial class FolderSelectionPageController<TFolder, TKind, TInsta
                 }
                 if (!added) folders.Add(displayName + ">" + folderPath); if (host.ModpackEnabled()) return;
                 host.WriteFolders(string.Join("|", folders));
-                // The modern sidebar does not run the classic Render callback on folder changes.
+                // Select the new folder explicitly after persisting it.
                 void SelectAdded() {
                     if (!host.ModpackEnabled()) ApplyFolder(folderPath, host);
                 }

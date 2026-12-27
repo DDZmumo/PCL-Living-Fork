@@ -20,22 +20,10 @@ public partial class FormMain {
     private bool _glassLaunchStarted;
     internal volatile LauncherStartupSelection.Preparation StartupPack;
     internal bool GlassInitialSelectionComplete { get; private set; }
-    internal static bool GlassShellPreferred => true;
     internal bool GlassShellActive => glassShell is not null;
-    /// <summary>The glass account page is open over the launch page.</summary>
-    /// <summary>
-    /// The window's bounds for a shell switch, without the transparent strip kept on the left for the expanding rail
-    /// (the workbench adds that strip itself whenever it is shown, so carrying it over would widen the window each time).
-    /// </summary>
-    internal Rect ShellSwitchBounds {
-        get {
-            double overhang = Math.Clamp(glassShell?.View.LeftExpansionAllowance ?? 0, 0, Math.Max(0, ActualWidth - 1));
-            return new Rect(Left + overhang, Top, ActualWidth - overhang, ActualHeight);
-        }
-    }
-
     /// <summary>The first-run guide is on screen (its pages or its tour).</summary>
     internal bool GlassOnboardingActive => glassShell?.OnboardingActive == true;
+    /// <summary>The glass account page is open over the launch page.</summary>
     internal bool GlassAccountPageOpen => glassShell?.View.IsAccountWorkspaceOpen == true;
     internal void OpenInstanceAccounts(ModLaunch.McLoginType method)
     {
@@ -46,15 +34,12 @@ public partial class FormMain {
     internal PageSubType GlassDownloadsSubPage { get; private set; } = PageSubType.DownloadInstall;
     internal PageSubType GlassFavoritesSubPage { get; private set; } = PageSubType.Default;
     internal PageSubType GlassMoreSubPage { get; private set; } = PageSubType.OtherHelp;
+    internal PageSubType GlassMusicSubPage { get; private set; }
     internal int GlassPageCode => (int)PageCurrent.Page;
     internal string GlassPageTitle => PageNameGet(PageCurrent);
     internal Func<GlassLauncherViewState> GlassPreviewState { get; set; }
     internal GlassLauncherView GlassView => glassShell?.View;
-    internal void OpenShellPersonalization() => PageChange(PageType.Setup, PageSubType.SetupUI);
-    internal void OpenAgentCrashDiagnosis(string crashReportText, PCLLF.Agent.Core.Bridges.ILauncherRepairSession repair = null) =>
-        glassShell?.OpenAgentCrashDiagnosis(crashReportText, repair);
-    internal void ShowClassicSwitchIntroduction() => glassShell?.ShowClassicSwitchIntroduction();
-    internal void RefreshShellSwitcher() => glassShell?.RefreshPersonalization();
+    internal void OpenAgentCrashDiagnosis(string crashReportText) => glassShell?.OpenAgentCrashDiagnosis(crashReportText);
     internal void RefreshGlassSidebarPalette() => glassShell?.View.SetSidebarPalette(
         Settings.Get<string>(GlassSidebarPalette.SettingKey), Settings.Get<int>(GlassSidebarPalette.StrengthKey));
     private void StartGlassLaunch() {
@@ -64,13 +49,13 @@ public partial class FormMain {
         catch (Exception error) { Logger.Error(error, "读取上次登录方式失败", LogBehavior.Toast); }
         ModBase.RunInNewThread(() => {
             try {
-                var selection = LauncherStartupSelection.Resolve(checkStartupPack: !IsShellReplacement, showPreparation: state => StartupPack = state);
+                var selection = LauncherStartupSelection.Resolve(checkStartupPack: true, showPreparation: state => StartupPack = state);
                 ModBase.RunInUi(() => {
                     if (!IsLoaded) return;
                     try {
                         ModMinecraft.McInstanceSelected = selection;
                         LauncherAccountSession.LoadActiveSkin();
-                        if (!IsShellReplacement && string.IsNullOrEmpty(ModLaunch.McLoginAble())) ModLaunch.McLoginLoader.Start();
+                        if (string.IsNullOrEmpty(ModLaunch.McLoginAble())) ModLaunch.McLoginLoader.Start();
                         if (Environment.GetCommandLineArgs().Contains("--test", StringComparer.Ordinal))
                             StartGlassLaunchSmokeNavigation();
                     } catch (Exception error) {
@@ -144,7 +129,7 @@ public partial class FormMain {
 
     /// <summary>Detail pages keep the sidebar of the page they were opened from.</summary>
     internal static bool IsGlassDetailPage(PageType page) => page is PageType.ResourceDetail or PageType.HelpDetail;
-    private static bool IsGlassSidebar(PageType page) => page is PageType.Setup or PageType.Download or PageType.Favorites or PageType.InstanceSetup or PageType.Other;
+    private static bool IsGlassSidebar(PageType page) => page is PageType.Music or PageType.Setup or PageType.Download or PageType.Favorites or PageType.InstanceSetup or PageType.Other;
 
     /// <summary>
     /// While a detail page is shown, the most recent stacked page that owns a contextual sidebar

@@ -52,13 +52,8 @@ internal static class LauncherLanguage
         void RestartIfPending() {
             if (picker.IsLoaded && LauncherText.Selected != LauncherText.Active) restart();
         }
-#if PCLLF_CLASSIC
-        var apply = new MyButton { Height = 30, Padding = new Thickness(16, 0, 16, 0), Margin = new Thickness(0, 12, 0, 0) };
-        apply.Click += (_, _) => RestartIfPending();
-#else
         var apply = GlassControls.Command("", RestartIfPending, GlassControls.Tone.Primary);
         apply.Margin = new Thickness(0, 0, 0, 14);
-#endif
         apply.HorizontalAlignment = HorizontalAlignment.Right;
         AutomationProperties.SetAutomationId(apply, "Language.Restart");
         void Sync()
@@ -71,11 +66,7 @@ internal static class LauncherLanguage
             bool pending = code != LauncherText.Active;
             status.Text = pending ? LauncherText.Get(Restart, code) : LauncherText.Get(Help);
             string caption = LauncherText.Get(Now, code);
-#if PCLLF_CLASSIC
-            apply.Text = caption;
-#else
             apply.Content = caption;
-#endif
             AutomationProperties.SetName(apply, caption);
             apply.Visibility = pending ? Visibility.Visible : Visibility.Collapsed;
             PackPolicyPanel.ApplySetting(picker, LauncherText.Setting);
@@ -128,11 +119,11 @@ internal static class LauncherLanguage
         try {
             string selection = LauncherText.Selected;
             // A dismissed modal can still own the input layer during its exit animation.
-            // Use the same game, login, install, multiplayer and file guards as shell switching.
+            // Wait for startup, login, game, install and multiplayer operations to finish.
             for (int i = 0; i < 20; i++) {
                 if (!picker.IsVisible || !ReferenceEquals(ModMain.FrmMain, window) ||
                     LauncherText.Selected != selection || selection == LauncherText.Active) return;
-                if (window.IsHitTestVisible && window.DescribeShellSwitchBlock() == null && !window.OwnedWindows.OfType<Window>().Any(other => other.IsVisible)) {
+                if (window.IsHitTestVisible && window.CanRestartForLanguageChange && !window.OwnedWindows.OfType<Window>().Any(other => other.IsVisible)) {
                     using var next = Process.Start(RestartCommand(Environment.ProcessPath, System.Reflection.Assembly.GetEntryAssembly()?.Location));
                     if (next == null) throw new InvalidOperationException("The launcher process did not start.");
                     window.EndProgram(true);

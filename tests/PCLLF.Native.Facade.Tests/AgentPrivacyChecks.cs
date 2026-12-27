@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MPL-2.0
-extern alias classic;
 using System.Buffers.Binary;
 using System.Net.Http;
 using System.Runtime.InteropServices;
@@ -324,7 +323,6 @@ internal static class AgentPrivacyChecks
     internal static void CheckSkinSiteCancellation(FixtureEnvironment environment)
     {
         const string endpoint = "https://auth.example.invalid/api/yggdrasil";
-        foreach (bool useClassic in new[] { false, true })
         foreach (string stage in new[] { "prompt", "resolve", "approval", "authenticate", "response" })
         {
             using var cancel = new CancellationTokenSource();
@@ -353,18 +351,15 @@ internal static class AgentPrivacyChecks
                 return ("tester", "fixture-pass");
             }
             bool Approve(Uri from, Uri to) { cancel.Cancel(); return true; }
-            ILauncherAccountBridge bridge = useClassic
-                ? new classic::PCL.LauncherAgentAccountBridge(Prompt, Approve, client, (_, _, _, _, _) => persistCount++)
-                : new LauncherAgentAccountBridge(Prompt, Approve, client, (_, _, _, _, _) => persistCount++);
-            string context = (useClassic ? "Classic " : "Modern ") + stage;
+            ILauncherAccountBridge bridge = new LauncherAgentAccountBridge(Prompt, Approve, client, (_, _, _, _, _) => persistCount++);
             var task = bridge.ManageSkinSiteAsync("signin", "MockSite", endpoint, cancel.Token);
-            VisualAssetChecks.Pump(() => task.IsCompleted, "Cancel skin-site sign-in at " + context);
+            VisualAssetChecks.Pump(() => task.IsCompleted, "Cancel skin-site sign-in at " + stage);
             Native.Check(task.IsCanceled && persistCount == 0 &&
                 getCount == (stage == "prompt" ? 0 : stage == "approval" ? 2 : 1) &&
                 postCount == (stage is "authenticate" or "response" ? 1 : 0),
-                "Canceled skin-site sign-in continued after " + context);
+                "Canceled skin-site sign-in continued after " + stage);
             if (stage is "resolve" or "authenticate")
-                Native.Check(handler.RequestToken.IsCancellationRequested, "Cancellation did not reach HTTP at " + context);
+                Native.Check(handler.RequestToken.IsCancellationRequested, "Cancellation did not reach HTTP at " + stage);
         }
         environment.AssertNoForbiddenIo();
     }

@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
-extern alias classicWpf;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using PCL;
 using PCLLF.Wpf.Glass;
-using ClassicSurface = classicWpf::PCLLF.Wpf.Glass.GlassSurface;
 
 namespace PCLLF.Native.Facade.Tests;
 
@@ -66,11 +64,9 @@ internal static class RenderingSceneChecks {
         Console.WriteLine("PASS T01 shared single source, 50 cards, sidebar, spectrum, independent popup, two radii.");
         root.Children.Clear();
         VisualAssetChecks.Drain();
-        foreach (bool legacy in new[] { false, true }) {
-            CheckRevisions(root, legacy);
-            root.Children.Clear();
-            VisualAssetChecks.Drain();
-        }
+        CheckRevisions(root);
+        root.Children.Clear();
+        VisualAssetChecks.Drain();
         CheckNested(root);
     }
 
@@ -142,15 +138,13 @@ internal static class RenderingSceneChecks {
         frame.CopyPixels(result, 4 * frame.PixelWidth, 0);
         return result;
     }
-    private static void CheckRevisions(Grid root, bool legacy) {
+    private static void CheckRevisions(Grid root) {
         const int width = 320, height = 200;
         var image = new WriteableBitmap(width, height, 96, 96, PixelFormats.Pbgra32, null);
         var pixels = Enumerable.Repeat(unchecked((int)0xff000000), width * height).ToArray();
         image.WritePixels(new Int32Rect(0,0,width,height), pixels, width*4, 0);
         var host = new Image { Width = width, Height = height, Source = image, Stretch = Stretch.Fill };
-        FrameworkElement Card(ImageSource picture) => legacy
-            ? new ClassicSurface { Width = 180, Height = 128, BlurRadius = 12, WallpaperSource = picture, WallpaperHost = host }
-            : new GlassSurface { Width = 180, Height = 128, BlurRadius = 12, WallpaperSource = picture, WallpaperHost = host };
+        GlassSurface Card(ImageSource picture) => new GlassSurface { Width = 180, Height = 128, BlurRadius = 12, WallpaperSource = picture, WallpaperHost = host };
         var card = Card(image);
         root.Children.Add(host);
         root.Children.Add(card);
@@ -169,18 +163,17 @@ internal static class RenderingSceneChecks {
             VisualAssetChecks.Drain();
             var current = Raster(card);
             Native.Check(Read(current).AsSpan().SequenceEqual(Read(Raster(baseline))),
-                $"Stale or shifted pixels after moving bright patch at x={x}, classic={legacy}.");
+                $"Stale or shifted pixels after moving bright patch at x={x}.");
             root.Children.Remove(baseline);
             card.RenderTransform = new TranslateTransform(.25 + x % 5, 0);
             VisualAssetChecks.Drain();
             Native.Check(Raster(card) == current, "Subpixel movement reran the filter.");
             count++;
         }
-        Console.WriteLine($"PASS T03 classic={legacy} moving high-contrast patch, {count} full-frame comparisons.");
+        Console.WriteLine($"PASS T03 moving high-contrast patch, {count} full-frame comparisons.");
         var currentFrame = Raster(card);
         void Material(bool enabled) {
-            if (card is GlassSurface modern) modern.IsMaterialEnabled = enabled;
-            else ((ClassicSurface)card).IsMaterialEnabled = enabled;
+            card.IsMaterialEnabled = enabled;
             root.UpdateLayout();
             VisualAssetChecks.Drain();
         }
@@ -190,7 +183,7 @@ internal static class RenderingSceneChecks {
                 (Native.Get(card, "_watchedHost") == host) == active && (watches.Count != 0) == active &&
                 ReferenceEquals(Native.Get(card, "_sharedAncestor"), active ? root : null) &&
                 (Native.Get(card, "_watchedImage") == image) == active,
-                $"Wallpaper readers outlived their surface: classic={legacy} active={active} watches={watches.Count}.");
+                $"Wallpaper readers outlived their surface: active={active} watches={watches.Count}.");
         }
         VerifyReads(true);
         Material(false);
@@ -230,9 +223,9 @@ internal static class RenderingSceneChecks {
             var expected = host.TransformToVisual(plane).TransformBounds(new Rect(host.RenderSize));
             var actual = (Rect)Native.Call(card.GetType(), "GetWallpaperBounds", card, plane, 0d)!;
             Native.Check(Native.Get(card, "_sharedAncestor") == group && actual == expected && Raster(card) == raster,
-                $"Wallpaper sampling used a stale ancestor or transform: classic={legacy} offset={offset}.");
+                $"Wallpaper sampling used a stale ancestor or transform: offset={offset}.");
         }
-        Console.WriteLine($"PASS T07 classic={legacy} opaque fallback, hidden watchers, reparenting and fresh recovery.");
+        Console.WriteLine($"PASS T07 opaque fallback, hidden watchers, reparenting and fresh recovery.");
     }
 
     private static void CheckNested(Grid root) {

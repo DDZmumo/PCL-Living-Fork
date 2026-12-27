@@ -1,4 +1,3 @@
-extern alias classic;
 using System.Runtime.CompilerServices;
 using PCL;
 using PCLCS;
@@ -30,26 +29,19 @@ internal static class ShellInstanceSelectionChecks {
         try {
             Native.Cache("LivingModpackMode", false);
             runtime.FolderCache = folder + Path.DirectorySeparatorChar;
-            var classicPage = RuntimeHelpers.GetUninitializedObject(typeof(classic::PCL.PageLaunchLeft));
-            var classicHost = Native.Call(classicPage.GetType(), "CreateHost", classicPage)!;
-            var readClassic = (Func<string, string>)Native.Get(classicHost, "ReadIniVersion")!;
             ModBase.WriteIni(ini, "Version", "1.20.1");
-            Native.Check(LauncherStartupSelection.Resolve(checkStartupPack: false)?.Name == "1.20.1" &&
-                readClassic(ini) == "1.20.1", "Both startup entry points should open the first selected instance.");
+            Native.Check(LauncherStartupSelection.Resolve(checkStartupPack: false)?.Name == "1.20.1", "Expected the first selected instance.");
 
-            classic::PCL.ModBase.WriteIni(ini, "Version", "1.21.1");
+            ModBase.WriteIni(ini, "Version", "1.21.1");
             Native.Check(LauncherStartupSelection.Resolve(checkStartupPack: false)?.Name == "1.21.1",
-                "The modern launcher restored its old selection after writing a different instance from classic.");
+                "The modern launcher restored its old selection after changing the selected instance.");
 
-            ModBase.WriteIni(ini, "Version", "1.20.1");
-            Native.Check(readClassic(ini) == "1.20.1", "Classic restored an old selection after a modern change.");
             CheckLayout(environment);
             environment.AssertNoForbiddenIo();
         } finally {
             runtime.FolderCache = previousFolder;
             Native.Cache("LivingModpackMode", previousPackMode);
             ModBase.IniClearCache(ini);
-            classic::PCL.ModBase.IniClearCache(ini);
         }
     }
 

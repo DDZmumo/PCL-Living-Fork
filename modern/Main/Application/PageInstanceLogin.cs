@@ -12,21 +12,13 @@ using PCLCS;
 using PCLLF.Presentation.Launch;
 using Instance = PCL.ModMinecraft.McInstance;
 using Provider = PCL.ModLaunch.McLoginType;
-#if PCLLF_CLASSIC
-using Accounts = PCL.LaunchPageRuntime;
-#else
 using Accounts = PCL.LauncherSkinSessions;
-#endif
 
 namespace PCL;
 
 /// <summary>Shared behavior with the native controls and palette of each shell.</summary>
 public sealed partial class PageInstanceLogin :
-#if PCLLF_CLASSIC
-    MyPageRight
-#else
     GlassWorkspacePage
-#endif
 {
     public const string Icon = "F1 M12,2 A5,5 0 1 1 12,12 A5,5 0 1 1 12,2 Z M12,4 A3,3 0 1 0 12,10 A3,3 0 1 0 12,4 Z M3,22 V20 Q3,14 12,14 Q21,14 21,20 V22 H19 V20 Q19,16 12,16 Q5,16 5,20 V22 Z";
     internal const string LockGlyph = "M7,10 V7 A5,5 0 0 1 17,7 V10 M6,10 H18 Q20,10 20,12 V20 Q20,22 18,22 H6 Q4,22 4,20 V12 Q4,10 6,10 Z M12,15 V17";
@@ -38,9 +30,6 @@ public sealed partial class PageInstanceLogin :
     ];
     private readonly List<Action<bool>> _select = new();
     private readonly TextBlock _note = new() { TextWrapping = TextWrapping.Wrap, FontSize = 13 };
-#if PCLLF_CLASSIC
-    private readonly MyListItem _switchAccount;
-#endif
     private InstanceLogin _saved = InstanceLogin.Follow, _draft = InstanceLogin.Follow;
     internal Action<Provider> OpenAccounts { get; set; } = Navigate;
     private Instance? _owner;
@@ -49,36 +38,12 @@ public sealed partial class PageInstanceLogin :
     private bool _syncing;
 
     private static Instance? Editing =>
-#if PCLLF_CLASSIC
-        PageInstanceLeft.Instance;
-#else
         LauncherInstanceContext.Instance;
-#endif
 
     internal PageInstanceLogin()
     {
         var sections = new StackPanel { Margin = new Thickness(25, 16, 25, 12) };
         string heading = LauncherText.Get("登录方式");
-#if PCLLF_CLASSIC
-        var scroll = new MyScrollViewer { Content = sections, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-        Child = scroll;
-        PanScroll = "PanInstanceLogin";
-        NameScope.SetNameScope(this, new NameScope());
-        RegisterName(PanScroll, scroll);
-        var (card, rows) = ClassicAccountsPage.Card(heading, list: true);
-        sections.Children.Add(card);
-        _switchAccount = ClassicAccountsPage.Row("", "", () => ApplyChoice(shortcut: true));
-        _switchAccount.Height = 54;
-        _switchAccount.LogoScale = .78;
-        AutomationProperties.SetAutomationId(_switchAccount, "Instance.Login.Account");
-        rows.Children.Add(_switchAccount);
-        var confirm = ClassicAccountsPage.Button(LauncherText.Get("确定"), Confirm, primary: true);
-        _note.SetResourceReference(TextBlock.ForegroundProperty, "ColorBrushGray2");
-        PageEntering += Refresh;
-        var choices = new StackPanel();
-        rows.Children.Add(choices);
-#else
         var scroll = GlassDialogControls.Scroll();
         scroll.Content = sections;
         Child = scroll;
@@ -91,19 +56,11 @@ public sealed partial class PageInstanceLogin :
         var confirm = GlassControls.Command(LauncherText.Get("确定"), Confirm, GlassControls.Tone.Primary);
         _note.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationSecondary");
         string group = "InstanceLogin" + Guid.NewGuid().ToString("N");
-#endif
         foreach (var mode in Methods) {
             string title = LauncherText.Get(mode.Title), detail = LauncherText.Get(mode.Info);
-#if PCLLF_CLASSIC
-            var row = new MyListItem { Title = title, Info = detail, Type = MyListItem.CheckType.RadioBox,
-                Height = 52, IsScaleAnimationEnabled = true, ToolTip = detail };
-            row.Check += (_, _) => Choose(mode.Method);
-            _select.Add(chosen => row.SetChecked(chosen, false, false));
-#else
             var row = ChoiceTile(group, title, detail, mode.Method);
             row.Checked += (_, _) => Choose(mode.Method);
             _select.Add(chosen => row.IsChecked = chosen);
-#endif
             AutomationProperties.SetAutomationId(row, "Instance.Login." + (mode.Method?.ToString() ?? "Default"));
             AutomationProperties.SetName(row, title);
             choices.Children.Add(row);
@@ -177,18 +134,11 @@ public sealed partial class PageInstanceLogin :
         string caption = string.IsNullOrWhiteSpace(external?.Site.Name) ? action : external.Site.Name;
         _switchAccount.ToolTip = player + "\n" + action;
         AutomationProperties.SetName(_switchAccount, action + " · " + player);
-#if PCLLF_CLASSIC
-        _switchAccount.Title = player;
-        _switchAccount.Info = title + " · " + caption;
-        _switchAccount.LogoImage = avatar;
-        if (avatar == null) _switchAccount.Logo = Icon;
-#else
         _scope.Text = LauncherText.Get(choice != _saved ? "待确定" : choice.Method == null ? "跟随默认" : "实例固定");
         _previewTitle.Text = title;
         _account.Show(player, caption, avatar);
         _profile.Text = name ?? "";
         _profile.ToolTip = _profile.Text;
-#endif
         AutomationProperties.SetName(this, title + " · " + name + " · " + player);
     }
 
@@ -199,11 +149,7 @@ public sealed partial class PageInstanceLogin :
             return;
         }
         if (!IsLoaded || _previewSkin != (kind, skin)) return;
-#if PCLLF_CLASSIC
-        _switchAccount.LogoImage = image;
-#else
         _account.Show(_account.Player.Text, _account.Method.Text, image);
-#endif
     }
 
     private static bool IsSelected(Instance owner) => ModMinecraft.McInstanceSelected is { } current &&
@@ -212,11 +158,7 @@ public sealed partial class PageInstanceLogin :
     private static void Navigate(Provider method)
     {
         if (ModMain.FrmMain == null) { InstanceLogin.Picking?.Cancel(); return; }
-#if PCLLF_CLASSIC
-        ClassicAccountsPage.OpenForInstance(ModMain.FrmMain, method);
-#else
         ModMain.FrmMain.OpenInstanceAccounts(method);
-#endif
     }
 
     private void Confirm() => ApplyChoice(shortcut: false);

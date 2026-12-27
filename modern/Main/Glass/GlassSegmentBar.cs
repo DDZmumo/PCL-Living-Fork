@@ -10,7 +10,6 @@ using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
-using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using PCLLF.Wpf.Motion;
@@ -23,7 +22,6 @@ namespace PCL;
 /// </summary>
 internal sealed class GlassSegmentBar : Decorator
 {
-    private static readonly ControlTemplate ClassicTemplate = CreateTemplate(ClassicPageStyle.ControlRadius);
     private readonly TextBlock[] _captions;
     private readonly Ellipse[] _markers;
     private readonly TranslateTransform _shift = new();
@@ -36,14 +34,12 @@ internal sealed class GlassSegmentBar : Decorator
     /// <summary>Raised when the user picks a segment.</summary>
     internal event Action<int>? Selected;
 
-    internal GlassSegmentBar(IReadOnlyList<string> labels, double width, string name, bool classic)
+    internal GlassSegmentBar(IReadOnlyList<string> labels, double width, string name)
     {
         _width = width;
         HorizontalAlignment = HorizontalAlignment.Left;
         AutomationProperties.SetName(this, name);
-        var surface = GlassControls.SegmentTrack(width, labels.Count, _shift, out var grid,
-            classic ? new CornerRadius(ClassicPageStyle.CardRadius) : null,
-            classic ? new CornerRadius(ClassicPageStyle.ControlRadius) : null);
+        var surface = GlassControls.SegmentTrack(width, labels.Count, _shift, out var grid);
         _captions = new TextBlock[labels.Count];
         _markers = new Ellipse[labels.Count];
         for (int index = 0; index < labels.Count; index++)
@@ -54,14 +50,7 @@ internal sealed class GlassSegmentBar : Decorator
                 Visibility = Visibility.Collapsed };
             _markers[index].SetResourceReference(Shape.FillProperty, "GlassPresentationAccent");
             var content = new StackPanel { Orientation = Orientation.Horizontal, Children = { _captions[index], _markers[index] } };
-            Button button;
-            if (classic)
-            {
-                button = new Button { Template = ClassicTemplate, Content = content, Height = 28, Cursor = Cursors.Hand };
-                button.SetResourceReference(FocusVisualStyleProperty, "GlassPresentationFocus");
-                AutomationProperties.SetName(button, labels[index]);
-            }
-            else button = GlassControls.Segment(content, labels[index]);
+            Button button = GlassControls.Segment(content, labels[index]);
             button.Click += (_, _) =>
             {
                 if (segment == SelectedIndex) return;
@@ -91,24 +80,4 @@ internal sealed class GlassSegmentBar : Decorator
 
     internal void SetMarker(int index, bool visible) =>
         _markers[index].Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-
-    private static ControlTemplate CreateTemplate(double radius)
-    {
-        var hover = new FrameworkElementFactory(typeof(Border), "Hover");
-        hover.SetValue(Border.CornerRadiusProperty, new CornerRadius(radius));
-        hover.SetValue(Border.BackgroundProperty, Brushes.Transparent);
-        var presenter = new FrameworkElementFactory(typeof(ContentPresenter));
-        presenter.SetValue(HorizontalAlignmentProperty, HorizontalAlignment.Center);
-        presenter.SetValue(VerticalAlignmentProperty, VerticalAlignment.Center);
-        var root = new FrameworkElementFactory(typeof(Grid));
-        root.SetValue(Panel.BackgroundProperty, Brushes.Transparent);
-        root.AppendChild(hover);
-        root.AppendChild(presenter);
-        var template = new ControlTemplate(typeof(Button)) { VisualTree = root };
-        var trigger = new Trigger { Property = IsMouseOverProperty, Value = true };
-        trigger.Setters.Add(new Setter(Border.BackgroundProperty, new DynamicResourceExtension("GlassPresentationHoverBand"), "Hover"));
-        template.Triggers.Add(trigger);
-        template.Seal();
-        return template;
-    }
 }

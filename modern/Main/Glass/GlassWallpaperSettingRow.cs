@@ -36,6 +36,9 @@ internal sealed class GlassWallpaperSettingRow : Grid {
 
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 16, 0) };
         var title = new TextBlock { Text = LauncherText.Get("启动器壁纸"), FontSize = 14, TextWrapping = TextWrapping.NoWrap };
+#if NEURO_SCENE
+        if (NeuroSceneOptions.Enabled) title.Text = "自定义壁纸";
+#endif
         title.SetResourceReference(StyleProperty, "GlassPresentationTextStyle");
         _detail = new TextBlock { FontSize = 12, Margin = new Thickness(0, 2, 0, 0), TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis };
         _detail.SetResourceReference(StyleProperty, "GlassPresentationTextStyle");
@@ -57,8 +60,13 @@ internal sealed class GlassWallpaperSettingRow : Grid {
     /// <summary>Re-reads the shell state; called whenever the owning card is refreshed.</summary>
     internal GlassWallpaperSettingRow Refresh() {
         GlassWallpaperStatus status = _readStatus();
-        _detail.Text = status.Detail;
-        _detail.ToolTip = status.Detail;
+        string description = status.Detail;
+#if NEURO_SCENE
+        if (NeuroSceneOptions.Enabled && !status.CanClear)
+            description = "使用上方预设，或选择本地图片和视频";
+#endif
+        _detail.Text = description;
+        _detail.ToolTip = description;
         _clear.IsEnabled = status.CanClear;
         return this;
     }

@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: MPL-2.0
-extern alias classicWpf;
 using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
@@ -20,7 +19,7 @@ internal static class RenderingBundleChecks {
         using var input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
         var identity = ModernBundleIdentity.Read(file);
         Native.Check(identity.AssemblyName == "LivingPCL" && identity.Product == "PCL Living Fork", "Unexpected fixture product.");
-        var assemblies = new[] { typeof(UiEffects).Assembly, typeof(classicWpf::PCLLF.Wpf.Glass.UiEffects).Assembly }
+        var assemblies = new[] { typeof(UiEffects).Assembly }
             .ToDictionary(a => a.GetName().Name + ".dll");
         var expected = new Dictionary<string, byte[]>();
         if (prototype) {
@@ -31,8 +30,8 @@ internal static class RenderingBundleChecks {
                 resource.CopyTo(copy);
                 expected.Add(name, copy.ToArray());
             }
-            Native.Check(expected.Count == 10 && expected.ContainsKey(Prefix + "ClassicWater.ps") && expected.ContainsKey(Prefix + "Tide.ps") && expected.ContainsKey(Prefix + "RailReveal.ps") &&
-                expected.ContainsKey(Prefix + "MotionFade.ps") && expected.ContainsKey(Prefix + "BubbleDissolve.ps"), "Run the prototype check with the shader-enabled test fixture.");
+            Native.Check(expected.Count == 8 && expected.ContainsKey(Prefix + "Tide.ps") && expected.ContainsKey(Prefix + "RailReveal.ps") &&
+                expected.ContainsKey(Prefix + "MotionFade.ps"), "Run the prototype check with the shader-enabled test fixture.");
             using var runtime = core.GetManifestResourceStream(Runtime) ?? throw new InvalidDataException("Missing Dev component.");
             using var image = new MemoryStream();
             runtime.CopyTo(image);
@@ -61,7 +60,7 @@ internal static class RenderingBundleChecks {
             input.Position = position;
         }
         Native.Check(assemblies.Count == 0, "A WPF backend was omitted from the package.");
-        Console.WriteLine($"PASS bundle product={identity.ProductVersion} both WPF assemblies, {expected.Count} Dev resources each, no loose bytecode or probe.");
+        Console.WriteLine($"PASS bundle product={identity.ProductVersion} WPF assembly, {expected.Count} Dev resources, no loose bytecode or probe.");
     }
 
     private static bool IsShader(string value) => value.StartsWith(Prefix, StringComparison.Ordinal);

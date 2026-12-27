@@ -30,13 +30,23 @@ namespace PCL
         // 下列版本信息由更新器自动修改
         public const string ReleaseBaselineVersion = "1.8.4";
         public const bool ReleaseBaselineIsPrerelease = false;
-#if OFFICIAL_RELEASE
+        // Special releases share the repository, not the three-part LF release line.
+        public const string NeuroVersion = "1.0";
+        public const string NeuroVersionDisplay = "Neuro-sama Special Version V" + NeuroVersion;
+        public const string NeuroCoreDisplay = "PCLLF 内核版本 " + ReleaseBaselineVersion;
+#if NEURO_SCENE
+        public const string VersionBaseName = "neuro-v" + NeuroVersion;
+#elif OFFICIAL_RELEASE
         public const string VersionBaseName = ReleaseBaselineVersion;
 #else
         public const string VersionBaseName = "dev_edition";
 #endif
         public const string LauncherDisplayName = PCLCS.Startup.LauncherWindowActivation.ModernCaption;
+#if NEURO_SCENE
+        public const string LauncherExecutableName = NeuroRelease.FilePrefix + NeuroVersion + ".exe";
+#else
         public const string LauncherExecutableName = "PCL-Living-Fork-" + VersionBaseName + ".exe";
+#endif
         public const string LauncherRepository = "DDZmumo/PCL-Living-Fork";
         public const string LauncherRepositoryUrl = "https://github.com/" + LauncherRepository;
         public const string LauncherIssuesUrl = LauncherRepositoryUrl + "/issues";
@@ -49,7 +59,11 @@ namespace PCL
 #else
         public const int VersionCode = 455; // 快照版
 #endif
+#if NEURO_SCENE
+        public const string VersionDisplay = NeuroVersionDisplay;
+#else
         public const string VersionDisplay = BuildTypeDisplay + " " + VersionBaseName;
+#endif
 #if DEBUG
         public const string BuildTypeDisplay = "开发版";
         public const BuildTypes BuildType = BuildTypes.Debug;

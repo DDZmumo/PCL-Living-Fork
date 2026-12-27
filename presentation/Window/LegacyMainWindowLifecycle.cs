@@ -23,8 +23,6 @@ public sealed partial class LegacyMainWindowController<TStack, TInstance, TAnima
     private const string ForkReleaseHighlights = "- 实例可固定登录方式。离线角色可修改 UUID，修改前请备份存档并记下原 UUID\r\n- 新增模组星图和分组收藏夹。旧版无法读取分组后的收藏文件，创建分组前请先备份\r\n- LivingAgent 可引导修复模组依赖并撤销本次修复，陶瓦联机可检测 NAT 类型\r\n- 改进 Java 安装和更新检查，修复下载运行时后仍找不到合适 Java 的问题\r\n- 新增三档视觉效果和功能隐藏，游戏运行时启动器在后台会释放更多内存\r\n- Windows x64 正式版需 .NET 10 Desktop Runtime";
     // The updater shares the completion of the session's one automatic release notice.
     private TaskCompletionSource<bool>? automaticUpdateLog;
-    private volatile bool isStarting;
-    public bool IsStarting => isStarting;
     public bool ShouldAutoShowUpdateLog() => !host.IsUpdateLogSuppressed();
     public Task ShowAutomaticUpdateLog() {
         if (Volatile.Read(ref automaticUpdateLog) is { } pending) return pending.Task;
@@ -35,19 +33,17 @@ public sealed partial class LegacyMainWindowController<TStack, TInstance, TAnima
         catch (Exception error) { closed.TrySetResult(true); Logger.Warn(error, "无法打开启动更新公告"); }
         return closed.Task;
     }
-    public void ConstructBeforeXaml(bool isReplacement = false) {
+    public void ConstructBeforeXaml() {
         host.WriteStartTick(host.Clock()); host.AssignGlobalWindow();
-        if (!isReplacement) {
-            int last = host.ReadInteger("SystemLastVersionReg");
-            if (last < host.VersionCode) UpgradeCore(last, showUpdateLog: false); else if (last > host.VersionCode) Downgrade(last);
-            if (!host.HasSaved("LaunchArgumentIndieV2")) {
-                if (host.HasSaved("LaunchArgumentIndie")) {
-                    Logger.Info("从老 PCL 迁移版本隔离"); host.WriteSetting("LaunchArgumentIndieV2", host.ReadInteger("LaunchArgumentIndie"));
-                } else if (host.HasIniKey("Setup", "LaunchVersionSelect")) {
-                    Logger.Info("从老 PCL 升级，但此前未调整版本隔离，使用老的版本隔离默认值"); host.WriteSetting("LaunchArgumentIndieV2", host.DefaultValue("LaunchArgumentIndie"));
-                } else {
-                    Logger.Info("全新的 PCL，使用新的版本隔离默认值"); host.WriteSetting("LaunchArgumentIndieV2", host.DefaultValue("LaunchArgumentIndieV2"));
-                }
+        int last = host.ReadInteger("SystemLastVersionReg");
+        if (last < host.VersionCode) UpgradeCore(last, showUpdateLog: false); else if (last > host.VersionCode) Downgrade(last);
+        if (!host.HasSaved("LaunchArgumentIndieV2")) {
+            if (host.HasSaved("LaunchArgumentIndie")) {
+                Logger.Info("从老 PCL 迁移版本隔离"); host.WriteSetting("LaunchArgumentIndieV2", host.ReadInteger("LaunchArgumentIndie"));
+            } else if (host.HasIniKey("Setup", "LaunchVersionSelect")) {
+                Logger.Info("从老 PCL 升级，但此前未调整版本隔离，使用老的版本隔离默认值"); host.WriteSetting("LaunchArgumentIndieV2", host.DefaultValue("LaunchArgumentIndie"));
+            } else {
+                Logger.Info("全新的 PCL，使用新的版本隔离默认值"); host.WriteSetting("LaunchArgumentIndieV2", host.DefaultValue("LaunchArgumentIndieV2"));
             }
         }
         host.ThemeRefresh(host.ReadInteger("UiLauncherTheme"));
@@ -64,25 +60,14 @@ public sealed partial class LegacyMainWindowController<TStack, TInstance, TAnima
         if (host.IsDebug()) Hint("[调试模式] PCL 正以调试模式运行，这可能会导致性能下降，若无必要请不要开启！");
         host.StartFolderLoader(); Logger.Info($"第二阶段加载用时：{checked(host.Clock() - host.StartTick())} ms");
     }
-    public void Loaded() => LoadWindow(isReplacement: false);
-    public void LoadReplacement() => LoadWindow(isReplacement: true);
-
-    private void LoadWindow(bool isReplacement) {
+    public void Loaded() {
         host.WriteStartTick(host.Clock()); host.WriteHandle(new WindowInteropHelper(Window).Handle);
         host.RefreshHidden(); host.RefreshBackground(false, true);
-        if (!isReplacement) host.RefreshMusic(false, true);
+        host.RefreshMusic(false, true);
         WindowResizer resizer = host.CreateResizer(Window);
         resizer.addResizerDown(view.Resizer(0)); resizer.addResizerLeft(view.Resizer(1)); resizer.addResizerLeftDown(view.Resizer(2)); resizer.addResizerLeftUp(view.Resizer(3));
         resizer.addResizerRight(view.Resizer(4)); resizer.addResizerRightDown(view.Resizer(5)); resizer.addResizerRightUp(view.Resizer(6)); resizer.addResizerUp(view.Resizer(7));
         host.ThemeRefreshMain();
-        if (isReplacement) {
-            Window.Topmost = false;
-            ((HwndSource)PresentationSource.FromVisual(Window)).AddHook(host.WindowHook);
-            host.StartAnimationLoop();
-            host.StartMainTimer();
-            host.WriteLoaded(true);
-            return;
-        }
         try { Window.Height = host.ReadInteger("WindowHeight"); Window.Width = host.ReadInteger("WindowWidth"); }
         catch (Exception ex) { Logger.Error(ex, "读取窗口默认大小失败", LogBehavior.Toast); Window.Height = Window.MinHeight + 100; Window.Width = Window.MinWidth + 100; }
         Window.Topmost = false;
@@ -97,20 +82,17 @@ public sealed partial class LegacyMainWindowController<TStack, TInstance, TAnima
             }, 50)
         ], "Form Show");
         host.StartAnimationLoop(); host.StartMainTimer();
-        isStarting = true;
         RunThread(() => {
-            try {
-                const int eulaVersion = 2;
-                if (host.ReadInteger("SystemEulaVersion") < eulaVersion) {
-                    switch (Message(host.ReadInteger("SystemEulaVersion") == 0 ? "在使用 PCL 前，请先阅读用户协议与免责声明。" : "PCL 的用户协议与免责声明已更新。\r\n请阅读更新后的用户协议与免责声明。", "协议授权", "同意", "拒绝", "查看用户协议与免责声明", () => host.OpenWebsite("https://shimo.im/docs/rGrd8pY8xWkt6ryW"))) {
-                        case 1: host.WriteSetting("SystemEulaVersion", eulaVersion); break;
-                        case 2: EndProgram(false); break;
-                    }
+            const int eulaVersion = 2;
+            if (host.ReadInteger("SystemEulaVersion") < eulaVersion) {
+                switch (Message(host.ReadInteger("SystemEulaVersion") == 0 ? "在使用 PCL 前，请先阅读用户协议与免责声明。" : "PCL 的用户协议与免责声明已更新。\r\n请阅读更新后的用户协议与免责声明。", "协议授权", "同意", "拒绝", "查看用户协议与免责声明", () => host.OpenWebsite("https://shimo.im/docs/rGrd8pY8xWkt6ryW"))) {
+                    case 1: host.WriteSetting("SystemEulaVersion", eulaVersion); break;
+                    case 2: EndProgram(false); break;
                 }
-                try { host.JavaInitialize(); System.Threading.Thread.Sleep(100); host.StartClientList(); RunThread(host.ClearTaskTemp, "TryClearTaskTemp", ThreadPriority.BelowNormal); }
-                catch (Exception ex) { Logger.Error(ex, "初始化加载池运行失败"); }
-                CheckStartupUpdates();
-            } finally { isStarting = false; }
+            }
+            try { host.JavaInitialize(); System.Threading.Thread.Sleep(100); host.StartClientList(); RunThread(host.ClearTaskTemp, "TryClearTaskTemp", ThreadPriority.BelowNormal); }
+            catch (Exception ex) { Logger.Error(ex, "初始化加载池运行失败"); }
+            CheckStartupUpdates();
         }, "初始化", ThreadPriority.Lowest);
         Logger.Info($"第三阶段加载用时：{checked(host.Clock() - host.StartTick())} ms");
     }

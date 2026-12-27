@@ -1,10 +1,7 @@
-extern alias classic;
 using System.Diagnostics;
 using System.Windows;
-using Application = System.Windows.Application;
 using System.Windows.Automation;
 using System.Windows.Controls;
-using System.Windows.Data;
 using System.Windows.Media;
 using MeloongCore;
 using Newtonsoft.Json;
@@ -27,8 +24,7 @@ internal static class JavaLocalManagementChecks {
             X86Libraries();
             VendorMarks();
             ManagementView();
-            UpdatePanel(false);
-            UpdatePanel(true);
+            UpdatePanel();
             environment.AssertNoForbiddenIo();
             Console.WriteLine("PASS local Java management: discovery, cached probes, launch validation and native priority menu ordering.");
         } finally { try { ConfigProviders.Default.Save(); } finally { ConfigProviders.Default = previous; } }
@@ -37,7 +33,6 @@ internal static class JavaLocalManagementChecks {
     internal static void CheckVersionFilter(FixtureEnvironment environment) {
         using var scope = new VisualAssetChecks.Scope(environment, "java-version-filter");
         var previous = ConfigProviders.Default;
-        var resources = Application.Current.Resources;
         ConfigProviders.Default = new JsonConfigProvider(Path.Combine(scope.Root, "java-profile.json"));
         try {
             var runtime = new Java(Path.Combine(scope.Root, "runtime", "bin"));
@@ -59,16 +54,7 @@ internal static class JavaLocalManagementChecks {
             bool Matches(string query) { input.Text = query; return groups.Children.Count == 1; }
             Native.Check(Matches("21.0.12+7-LTS") && Matches("temurin 21.0.12+7-lts") &&
                 Matches("21.0.12.0") && !Matches("21.0.12+8"), "Modern Java filtering lost the displayed build or normalized version.");
-
-            Application.Current.Resources = new classic::PCL.ClassicApplicationResources();
-            var page = new classic::PCL.PageSetupLaunch();
-            Native.Call(page.GetType(), "RefreshJavaManagement", page);
-            var row = page.PanJavaRows.Children.OfType<classic::PCL.MyListItem>().Single();
-            bool ClassicMatches(string query) { page.TextJavaFilter.Text = query; return row.Visibility == Visibility.Visible; }
-            Native.Check(ClassicMatches("21.0.12+7-LTS") && ClassicMatches("temurin 21.0.12+7-lts") &&
-                ClassicMatches("21.0.12.0") && !ClassicMatches("21.0.12+8"), "Classic Java filtering lost the displayed build or normalized version.");
         } finally {
-            Application.Current.Resources = resources;
             try { ConfigProviders.Default.Save(); } finally { ConfigProviders.Default = previous; }
         }
         environment.AssertNoForbiddenIo();
@@ -199,14 +185,14 @@ internal static class JavaLocalManagementChecks {
     {
         var page = new GlassJavaManagementPage(() => { });
         page.Open(loadData: true);
-        Native.Check(Descendants(page).OfType<Button>().Any(button => Equals(button.Content, "下载 Java")),
+        Native.Check(Descendants(page).OfType<Button>().Any(button => Equals(button.Content, LauncherText.Get("下载 Java"))),
             "The native Java page lost its catalogue entry.");
-        var combo = Descendants(page).OfType<ComboBox>().Single(control => AutomationProperties.GetName(control) == "启动优先级");
+        var combo = Descendants(page).OfType<ComboBox>().Single(control => AutomationProperties.GetName(control) == LauncherText.Get("启动优先级"));
         Native.Call(page.GetType(), "RenderPriority", page);
         var first = (ComboBoxItem)combo.Items[0];
         var runtime = (Java)first.Tag;
-        var up = Descendants(first).OfType<Button>().Single(action => AutomationProperties.GetName(action) == "提高优先级");
-        var down = Descendants(first).OfType<Button>().Single(action => AutomationProperties.GetName(action) == "降低优先级");
+        var up = Descendants(first).OfType<Button>().Single(action => AutomationProperties.GetName(action) == LauncherText.Get("提高优先级"));
+        var down = Descendants(first).OfType<Button>().Single(action => AutomationProperties.GetName(action) == LauncherText.Get("降低优先级"));
         Native.Check(!up.IsEnabled && down.IsEnabled && combo.SelectedIndex == -1, "Invalid boundary actions or retained Java selection.");
         down.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Native.Check(Configs.JavaList.Get()!.ElementAt(1).Folder == runtime.Folder, "The menu command did not persist the new runtime order.");
@@ -218,7 +204,7 @@ internal static class JavaLocalManagementChecks {
             PackGuard.ReadPolicy = () => policy;
             page.Refresh();
             Native.Check(!JavaRuntimeDownloads.CanManage && !combo.IsEnabled &&
-                !Descendants(page).OfType<Button>().Single(button => Equals(button.Content, "导入")).IsEnabled,
+                !Descendants(page).OfType<Button>().Single(button => Equals(button.Content, LauncherText.Get("导入"))).IsEnabled,
                 "Read-only Java management remained editable");
             ModJava.ManuallyRemoveJava(runtime);
             Native.Check(before.SequenceEqual(Configs.JavaList.Get()!), "Read-only Java was removed from the list");
@@ -229,51 +215,36 @@ internal static class JavaLocalManagementChecks {
     }
 
     // Exercise the actual WPF controls. Only the catalogue response is synthetic.
-    private static void UpdatePanel(bool classicShell) {
-        var original = Application.Current.Resources;
+    private static void UpdatePanel() {
         var window = new Window { Width = 460, Height = 360, Left = -30000, Top = -30000, ShowActivated = false, ShowInTaskbar = false };
         var context = SynchronizationContext.Current;
         var provider = PackGuard.ReadPolicy;
         try {
             SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext(window.Dispatcher));
-            if (classicShell) Application.Current.Resources = new classic::PCL.ClassicApplicationResources();
             var rows = Configs.JavaList.Get()!.ToArray();
             Native.Check(rows.Length == 2, "Missing isolated local runtimes.");
             var package = new JavaRuntimePackage("abcdef", "temurin", "21.0.12+7", 21, "x64", "jre", "fixture.zip", 10);
             Func<Java, CancellationToken, Task<JavaUpdateResult>> query = (row, _) =>
                 Task.FromResult(ReferenceEquals(row, rows[0]) ? new JavaUpdateResult(JavaUpdateState.Available, package) : new(JavaUpdateState.Current));
             Task<JavaUpdateResult> Fetch(Java java, CancellationToken token) => query(java, token);
-            StackPanel panel = classicShell ? new classic::PCL.JavaUpdatePanel(Fetch) : new JavaUpdatePanel(Fetch);
-            void Configure(Java[] entries, bool scanning = false, bool editable = true) {
-                if (panel is JavaUpdatePanel glass) glass.SetEntries(entries, scanning, editable);
-                else ((classic::PCL.JavaUpdatePanel)panel).SetEntries(entries, scanning, editable);
-            }
+            var panel = new JavaUpdatePanel(Fetch);
+            void Configure(Java[] entries, bool scanning = false, bool editable = true) =>
+                panel.SetEntries(entries, scanning, editable);
             var body = new StackPanel { Children = { panel } };
-            var frame = new Border { Child = body, Padding = new Thickness(14), Background = Brushes.White };
-            if (!classicShell) {
-                frame.Background = new SolidColorBrush(Color.FromRgb(39, 40, 43));
-                frame.Resources.MergedDictionaries.Add(GlassPageResources.GetSharedResources());
-                frame.Resources[GlassTheme.ResourceKey] = GlassTheme.For(true);
-                new GlassPageResources(frame).ApplyPalette();
-            }
-            FrameworkElement Command(string id) => Descendants(body).OfType<FrameworkElement>()
+            var frame = new Border { Child = body, Padding = new Thickness(14), Background = new SolidColorBrush(Color.FromRgb(39, 40, 43)) };
+            frame.Resources.MergedDictionaries.Add(GlassPageResources.GetSharedResources());
+            frame.Resources[GlassTheme.ResourceKey] = GlassTheme.For(true);
+            new GlassPageResources(frame).ApplyPalette();
+            Button Command(string id) => Descendants(body).OfType<Button>()
                 .Single(x => AutomationProperties.GetAutomationId(x) == id);
-            static void Click(FrameworkElement button) {
-                if (button is Button glass) glass.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                else ((classic::PCL.MyButton)button).PerformClick();
-            }
+            static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var summary = (TextBlock)Native.Get(panel, "_summary")!;
             var check = Command("Java.CheckUpdates");
             Configure(rows);
-            // Use the real per-installation row builders. The classic settings shell itself
-            // is detached so it cannot launch a discovery pass during this isolated check.
-            object view = classicShell
-                ? System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(classic::PCL.ClassicJavaManagementView))
-                : new GlassJavaManagementPage(() => { });
-            if (classicShell) Native.Set(view, "_jdk", new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase));
+            var view = new GlassJavaManagementPage(() => { });
             Native.Set(view, "_updates", panel);
             foreach (var row in rows)
-                body.Children.Add((FrameworkElement)Native.Call(view.GetType(), classicShell ? "Row" : "Installed", view, row)!);
+                body.Children.Add((FrameworkElement)Native.Call(view.GetType(), "Installed", view, row)!);
             Border Slot(int index) => Descendants(body.Children[index + 1]).OfType<Border>()
                 .Single(b => AutomationProperties.GetAutomationId(b) == "Java.UpdateStatus");
             bool Cleared() => Slot(0).Child == null && Slot(1).Child == null;
@@ -294,8 +265,7 @@ internal static class JavaLocalManagementChecks {
                 frame.HorizontalAlignment = HorizontalAlignment.Left;
                 frame.VerticalAlignment = VerticalAlignment.Top;
                 window.UpdateLayout();
-                VisualAssetChecks.Render(frame, Path.Combine(path, classicShell ? "classic-java.png" : "modern-java.png"),
-                    730, classicShell ? 180 : 235);
+                VisualAssetChecks.Render(frame, Path.Combine(path, "modern-java.png"), 730, 235);
             }
             query = (row, _) => ReferenceEquals(row, rows[0]) ? Task.FromResult(new JavaUpdateResult(JavaUpdateState.Available, package)) :
                 throw new InvalidDataException("Incomplete metadata");
@@ -317,7 +287,7 @@ internal static class JavaLocalManagementChecks {
                 var response = new TaskCompletionSource<JavaUpdateResult>(TaskCreationOptions.RunContinuationsAsynchronously);
                 var started = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
                 query = (_, token) => { started.SetResult(token); return response.Task; };
-                var work = panel is JavaUpdatePanel glass ? glass.CheckAsync() : ((classic::PCL.JavaUpdatePanel)panel).CheckAsync();
+                var work = panel.CheckAsync();
                 VisualAssetChecks.Pump(() => started.Task.IsCompleted, "Java update request");
                 switch (change) {
                     case "cancel": Click(Command("Java.CancelCheck")); break;
@@ -341,12 +311,11 @@ internal static class JavaLocalManagementChecks {
                     PackGuard.ReadPolicy = provider;
                 }
             }
-            Console.WriteLine($"PASS {(classicShell ? "classic" : "modern")} Java update results, cancellation, filter, scan, lock and unload.");
+            Console.WriteLine("PASS modern Java update results, cancellation, filter, scan, lock and unload.");
         } finally {
             window.Close();
             SynchronizationContext.SetSynchronizationContext(context);
             PackGuard.ReadPolicy = provider;
-            Application.Current.Resources = original;
         }
     }
 

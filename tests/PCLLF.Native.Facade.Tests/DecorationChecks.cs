@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: MPL-2.0
-extern alias classic;
-extern alias classicWpf;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
@@ -15,33 +13,29 @@ namespace PCLLF.Native.Facade.Tests;
 internal static class DecorationChecks {
     internal static void Run(Grid root, Window window) {
         var policy = ModAnimation.AniControlEnabled;
-        var oldPolicy = classic::PCL.ModAnimation.AniControlEnabled;
         bool suppressed = MotionPreferences.Suppressed;
         try {
             ModAnimation.AniControlEnabled = 0;
-            classic::PCL.ModAnimation.AniControlEnabled = 0;
             MotionPreferences.Suppressed = false;
             foreach (int count in new[] { 0, 12, 16, 256 }) Compare(root, count);
             var modern = new UpdateAmbience { Width = 560, Height = 250 };
-            var legacy = new classic::PCL.UpdateAmbience { Width = 560, Height = 250 };
             root.Children.Add(modern);
-            root.Children.Add(legacy);
             root.UpdateLayout();
             VisualAssetChecks.Drain();
             bool running = MotionPreferences.AllowsAnimation;
-            Native.Check(DecorationClock.Active == running && classic::PCL.DecorationClock.Active == running,
+            Native.Check(DecorationClock.Active == running,
                 "Missing visible ambient subscription.");
             if (running) {
                 window.WindowState = WindowState.Minimized;
                 VisualAssetChecks.Drain();
-                Native.Check(!DecorationClock.Active && !classic::PCL.DecorationClock.Active, "Minimized window kept the ambient clock.");
+                Native.Check(!DecorationClock.Active, "Minimized window kept the ambient clock.");
                 window.WindowState = WindowState.Normal;
                 VisualAssetChecks.Drain();
-                Native.Check(DecorationClock.Active && classic::PCL.DecorationClock.Active, "Restore did not restart visible ambience.");
+                Native.Check(DecorationClock.Active, "Restore did not restart visible ambience.");
                 MotionPreferences.Suppressed = true;
                 ModTheme.RefreshDecorations();
                 VisualAssetChecks.Drain();
-                Native.Check(!DecorationClock.Active && classic::PCL.DecorationClock.Active, "Performance mode affected a foreign dispatcher owner.");
+                Native.Check(!DecorationClock.Active, "Performance mode left the decoration clock running.");
                 MotionPreferences.Suppressed = false;
                 ModTheme.RefreshDecorations();
                 VisualAssetChecks.Drain();
@@ -62,7 +56,7 @@ internal static class DecorationChecks {
             }
             root.Children.Clear();
             VisualAssetChecks.Drain();
-            Native.Check(!DecorationClock.Active && !classic::PCL.DecorationClock.Active, "A shell retained a detached decoration.");
+            Native.Check(!DecorationClock.Active, "A shell retained a detached decoration.");
             foreach (int rate in new[] { 15, 30, 60 }) {
                 var clock = new DecorationCadence();
                 int count = 0;
@@ -77,7 +71,6 @@ internal static class DecorationChecks {
         } finally {
             MotionPreferences.Suppressed = suppressed;
             ModAnimation.AniControlEnabled = policy;
-            classic::PCL.ModAnimation.AniControlEnabled = oldPolicy;
         }
     }
 

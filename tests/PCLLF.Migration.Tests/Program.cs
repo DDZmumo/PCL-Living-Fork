@@ -49,7 +49,7 @@ internal static class Program {
                 .Concat(InstanceResourcePackMetadataTests.Cases()).Concat(InstanceResourceMetadataRuntimeTests.Cases())),
             ("world-backups", WorldBackupPipelineTests.Cases),
             ("toolbox-surprise", () => SymbioLauncherSwitchTests.Cases().Concat(DailyLuckTests.Cases())),
-            ("environment-history", () => EnvironmentHistoryPipelineTests.Cases().Concat(DependencyRepairJournalTests.Cases())),
+            ("environment-history", EnvironmentHistoryPipelineTests.Cases),
             ("instance-clone", InstanceClonePipelineTests.Cases),
             ("pack-update", () => PackUpdateThreeWayTests.Cases().Concat(PackUpdateMetadataTests.Cases())
                 .Concat(PackDependencyOriginTests.Cases()).Concat(PackDependencyGraphTests.Cases()).Concat(PackUpdateGraphTests.Cases()).Concat(PackUpdateSupplementPolicyTests.Cases()).Concat(PackUpdateAssociationTests.Cases())),

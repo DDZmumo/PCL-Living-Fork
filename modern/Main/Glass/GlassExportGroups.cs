@@ -10,11 +10,6 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Threading;
 using System.Windows.Media;
-#if PCLLF_CLASSIC
-using OptionCheck = PCL.MyCheckBox;
-#else
-using OptionCheck = System.Windows.Controls.CheckBox;
-#endif
 
 namespace PCL;
 
@@ -37,13 +32,13 @@ internal sealed class GlassExportGroups
         list.Children.Clear();
         var game = ExportVisuals.Rows();
         var personal = ExportVisuals.Rows();
-        var privateOptions = new List<OptionCheck>();
+        var privateOptions = new List<CheckBox>();
         list.Children.Add(Section(LauncherText.Get("游戏与资源"), game));
         var privacy = Section(LauncherText.Get("个人内容"), personal);
         privacy.Margin = new Thickness(0, 15, 0, 0);
         list.Children.Add(privacy);
         for (int i = 0; i < _options.Length; i++) {
-            var head = (OptionCheck)_options[i];
+            var head = (CheckBox)_options[i];
             int first = i + 1;
             while (i + 1 < _options.Length && _options[i + 1].Margin.Left > 0) i++;
             var children = _options[first..(i + 1)];
@@ -61,23 +56,20 @@ internal sealed class GlassExportGroups
         }
         list.AddHandler(ToggleButton.CheckedEvent, new RoutedEventHandler(Queue));
         list.AddHandler(ToggleButton.UncheckedEvent, new RoutedEventHandler(Queue));
-#if PCLLF_CLASSIC
-        foreach (var check in ReadOptions(true)) check.Change += (_, _) => Queue(list, new RoutedEventArgs());
-#endif
         list.Loaded += Queue;
         Refresh();
     }
 
     // Selection follows each declared option's Visibility, independently of whether its expander is open.
-    internal IEnumerable<OptionCheck> ReadOptions(bool includeHidden) => Checkboxes(_options, includeHidden);
+    internal IEnumerable<CheckBox> ReadOptions(bool includeHidden) => Checkboxes(_options, includeHidden);
 
-    private static IEnumerable<OptionCheck> Checkboxes(IEnumerable<FrameworkElement> options, bool includeHidden)
+    private static IEnumerable<CheckBox> Checkboxes(IEnumerable<FrameworkElement> options, bool includeHidden)
     {
         foreach (var item in options) {
             if (!includeHidden && item.Visibility != Visibility.Visible) continue;
-            if (item is OptionCheck check) yield return check;
+            if (item is CheckBox check) yield return check;
             else if (item is Panel panel)
-                foreach (var sub in panel.Children.OfType<OptionCheck>())
+                foreach (var sub in panel.Children.OfType<CheckBox>())
                     if (includeHidden || sub.Visibility == Visibility.Visible) yield return sub;
         }
     }
@@ -91,7 +83,7 @@ internal sealed class GlassExportGroups
         return new StackPanel { Children = { label, rows } };
     }
 
-    private FrameworkElement Group(OptionCheck head, FrameworkElement[] children)
+    private FrameworkElement Group(CheckBox head, FrameworkElement[] children)
     {
         var option = (ExportOption)head.Tag;
         bool required = head.Name == "CheckOptionsBasic";
