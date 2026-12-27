@@ -27,7 +27,13 @@ internal static class Program
             ("prompt-skills-and-mcp", AgentCoreTestSuites.RunPromptSkillsAndMcpTestsAsync)
         };
 
-        string? filter = args.Length >= 2 && args[0] == "--group" ? args[1] : null;
+        if (args is not ([] or ["--group", _]))
+        {
+            Console.Error.WriteLine("Usage: PCLLF.Agent.Tests [--group <name>]");
+            return 2;
+        }
+
+        string? filter = args.Length == 0 ? null : args[1];
         int passed = 0;
         int failed = 0;
 
@@ -49,6 +55,12 @@ internal static class Program
                 Console.Error.WriteLine($"FAIL {name}: {ex}");
                 failed++;
             }
+        }
+
+        if (passed + failed == 0)
+        {
+            Console.Error.WriteLine($"No tests selected for group '{filter}'. Available groups: {string.Join(", ", suites.Select(s => s.Name))}");
+            return 2;
         }
 
         Console.WriteLine($"Summary: {passed} passed, {failed} failed.");
