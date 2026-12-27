@@ -18,7 +18,7 @@ namespace PCL;
 /// <summary>Local directory shared by both shells. Only an explicit click opens a website.</summary>
 internal sealed class GlassLinksPage : ContentControl
 {
-    private sealed record Site(string Name, string Description, string Url, string Icon);
+    private sealed record Site(string Name, string Description, string Url, string? Icon = null);
     private sealed record Category(string Heading, Site[] Sites);
 
     private static readonly Category[] Categories = [
@@ -30,20 +30,20 @@ internal sealed class GlassLinksPage : ContentControl
             new("BakaXL", "Windows 启动器", "https://www.bakaxl.com/", "bakaxl.ico"),
             new("Prism Launcher", "多实例与整合包管理", "https://prismlauncher.org/", "prism.png"),
             new("PCL-CE", "PCL 社区版", "https://github.com/PCL-Community/PCL-CE", "pclce.png"),
-            new("MultiMC", "独立管理多个实例", "https://multimc.org/", "multimc.png"),
+            new("MultiMC", "独立管理多个实例", "https://multimc.org/"),
             new("Fold Craft Launcher", "在安卓上玩 Java 版", "https://fcl-team.github.io/", "fcl.png")
         ]),
         new("资源与社区", [
-            new("Modrinth", "模组、光影与整合包", "https://modrinth.com/", "modrinth.png"),
+            new("Modrinth", "模组、光影与整合包", "https://modrinth.com/"),
             new("CurseForge", "模组与整合包下载", "https://www.curseforge.com/minecraft", "curseforge.ico"),
             new("MC 百科", "中文模组资料库", "https://www.mcmod.cn/", "mcmod.ico"),
             new("Minecraft", "游戏官网与最新资讯", "https://www.minecraft.net/zh-hans", "minecraft.png"),
             new("Minecraft Wiki", "游戏资料与教程", "https://zh.minecraft.wiki/", "wiki.png"),
-            new("NameMC", "皮肤与披风", "https://namemc.com/", "namemc.png")
+            new("NameMC", "皮肤与披风", "https://namemc.com/")
         ]),
         new("实用工具", [
             new("mclo.gs", "分享与分析游戏日志", "https://mclo.gs/", "mclogs.ico"),
-            new("Chunk Base", "种子地图与结构定位", "https://www.chunkbase.com/apps/seed-map", "chunkbase.png"),
+            new("Chunk Base", "种子地图与结构定位", "https://www.chunkbase.com/apps/seed-map"),
             new("Blockbench", "模型与动画编辑", "https://blockbench.net/", "blockbench.png"),
             new("MCreator", "可视化模组开发", "https://mcreator.net/", "mcreator.png"),
             new("Misode", "数据包生成器", "https://misode.github.io/", "misode.png"),
@@ -131,9 +131,11 @@ internal sealed class GlassLinksPage : ContentControl
         var name = LauncherText.Get(site.Name);
         var description = LauncherText.Get(site.Description);
         var row = new DockPanel();
-        var icon = new Image { Source = LoadIcon(site.Icon), Width = 34, Height = 34, VerticalAlignment = VerticalAlignment.Center,
-            Stretch = Stretch.Uniform, Margin = new Thickness(0, 0, 12, 0), IsHitTestVisible = false };
-        RenderOptions.SetBitmapScalingMode(icon, BitmapScalingMode.HighQuality);
+        var icon = CreateIcon(site.Icon);
+        icon.Width = icon.Height = 34;
+        icon.VerticalAlignment = VerticalAlignment.Center;
+        icon.Margin = new Thickness(0, 0, 12, 0);
+        icon.IsHitTestVisible = false;
         row.Children.Add(icon);
         var arrow = new Path { Data = Geometry.Parse("M2,12 L12,2 M3,2 H12 V11"), StrokeThickness = 1.5,
             StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
@@ -174,15 +176,28 @@ internal sealed class GlassLinksPage : ContentControl
         return plate;
     }
 
-    // Use the project's bundled artwork. Loading this page never requests icons
-    // from a third-party server, and an ICO's first frame can be just 16 px.
-    private static ImageSource LoadIcon(string file)
+    // Keep links without bundled artwork local and theme-aware in both shells.
+    private static FrameworkElement CreateIcon(string? file)
     {
+        if (file is null)
+        {
+            var link = new Path {
+                Data = Geometry.Parse("M15,7 H9 Q5,7 5,11 V25 Q5,29 9,29 H23 Q27,29 27,25 V19 M15,19 L29,5 M19,5 H29 V15"),
+                StrokeThickness = 2.3, StrokeLineJoin = PenLineJoin.Round,
+                StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round
+            };
+            link.SetResourceReference(Path.StrokeProperty, "GlassPresentationText");
+            return link;
+        }
+
+        // An ICO's first frame can be just 16 px.
         var uri = new Uri("/LivingPCL;component/Images/Links/" + file, UriKind.Relative);
         using var input = Application.GetResourceStream(uri).Stream;
         var decoder = BitmapDecoder.Create(input, BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.OnLoad);
         var image = decoder.Frames.OrderByDescending(frame => frame.PixelWidth).ThenByDescending(frame => frame.Format.BitsPerPixel).First();
         image.Freeze();
-        return image;
+        var icon = new Image { Source = image, Stretch = Stretch.Uniform };
+        RenderOptions.SetBitmapScalingMode(icon, BitmapScalingMode.HighQuality);
+        return icon;
     }
 }

@@ -6,9 +6,16 @@
   "originalLicenseText": "LICENSE",
   "components": [
     {
+      "id": "Prism Launcher 图标",
+      "license": "CC-BY-SA-4.0",
+      "scope": "Prism Launcher Contributors 提供的原始标志，未作修改",
+      "source": "https://github.com/PrismLauncher/PrismLauncher#license",
+      "texts": ["modern/Main/Images/Links/SOURCES.md"]
+    },
+    {
       "id": "友情链接图标",
       "license": "NOASSERTION",
-      "scope": "用于标识外部项目的官网或仓库原始图标",
+      "scope": "除 Prism Launcher 外的其他官网或仓库原始图标",
       "source": "modern/Main/Images/Links/SOURCES.md",
       "texts": ["modern/Main/Images/Links/SOURCES.md"],
       "pending": "已记录各文件的官方出处，图标及商标的具体再分发条款仍需按项目核实。"

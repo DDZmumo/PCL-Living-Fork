@@ -16,6 +16,9 @@ internal static class LinksPageChecks
             .ToArray();
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var addresses = new HashSet<string>(StringComparer.Ordinal);
+        var externalLinks = new HashSet<string>(StringComparer.Ordinal) {
+            "https://multimc.org/", "https://modrinth.com/", "https://namemc.com/", "https://www.chunkbase.com/apps/seed-map"
+        };
         foreach (var card in cards)
         {
             var name = AutomationProperties.GetName(card);
@@ -24,13 +27,17 @@ internal static class LinksPageChecks
                 card.ActualWidth > 0 && card.ActualHeight > 0, $"Missing accessible link card: {address}.");
             Native.Check(Uri.TryCreate(address, UriKind.Absolute, out var target) && target.Scheme == Uri.UriSchemeHttps &&
                 target.UserInfo.Length == 0 && addresses.Add(target.AbsoluteUri), $"Invalid or duplicate link: {address}.");
+            var icon = ((DockPanel)card.Content).Children[0];
+            if (externalLinks.Remove(address))
+                Native.Check(icon is System.Windows.Shapes.Path { Data: not null, Stroke: not null },
+                    $"Expected a themed external link icon: {address}.");
+            else
+                Native.Check(icon is Image { Source: { Width: > 0, Height: > 0 } }, $"Missing bundled icon: {address}.");
             names.Add(name);
         }
         foreach (var name in new[] { "PCL", "PCLSE", "HMCL", "BakaXL", "Prism Launcher", "BedrockBoot" })
             Native.Check(names.Contains(name), $"Links page lost {name}.");
-        Native.Check(cards.Length == 27 && cards.All(card => GlassFeedbackChecks.Visuals(card)
-            .OfType<Image>().Any(icon => icon.Source is { Width: > 0, Height: > 0 })),
-            "Each link must show its bundled project icon.");
+        Native.Check(cards.Length == 27 && externalLinks.Count == 0, "Missing link cards.");
         Native.Check(page.ActualWidth > 0 && page.ActualHeight > 0, "Links page never reached layout.");
         return cards;
     }
