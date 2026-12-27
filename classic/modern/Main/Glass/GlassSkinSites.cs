@@ -57,6 +57,8 @@ internal sealed class SkinSite
 internal sealed record SkinSiteCharacter(SkinSite Site, SkinSiteAccount Account, SkinSiteProfile Profile)
 {
     internal string Key => Site.Server + "|" + Account.Username + "|" + Profile.Id;
+    // Only the pending UI request carries a lifetime. Saved accounts and launch inputs do not.
+    internal CancellationToken SelectionLifetime { get; init; }
 }
 
 /// <summary>Thrown with a message meant for the user (server error text, unreachable address…).</summary>
@@ -178,6 +180,7 @@ internal static class GlassSkinSites
             throw new SkinSiteException(LauncherText.Get("此实例已固定登录方式。请在实例设置的「登录方式」中更改。"));
         RequireSecureUri(requested.Site.Server);
         var character = Find(Load(), Identity(requested)) ?? throw new SkinSiteException(LauncherText.Get("找不到该站点的角色，请重新登录。"));
+        character = character with { SelectionLifetime = requested.SelectionLifetime };
         string previousAccess = character.Account.AccessToken, previousClient = character.Account.ClientToken;
         await Select(character.Site, character.Account, character.Profile);
         choice?.Validate();
@@ -189,6 +192,7 @@ internal static class GlassSkinSites
     private static void CommitCharacter(SkinSiteCharacter character, string previousAccess, string previousClient, bool activate, Func<bool>? canceled = null,
         bool choosingSite = false) {
         lock (StoreGate) {
+            character.SelectionLifetime.ThrowIfCancellationRequested();
             if (canceled?.Invoke() == true) throw new OperationCanceledException();
             var sites = Load();
             if (activate && !choosingSite && !InstanceLogin.Active.Allows(ModLaunch.McLoginType.Auth, character.Site.Server))

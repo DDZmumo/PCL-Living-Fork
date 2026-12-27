@@ -472,6 +472,23 @@ internal static class InstanceLoginChecks {
         public void Dispose() { }
     }
 
+    private static void CheckClassicRoleLifetime(Classic.ClassicAccountsPage page) {
+        var type = typeof(Classic.ClassicAccountsPage).GetNestedType("ExternalView", Native.Flags)!;
+        var view = (Classic.ClassicAccountsPage.ISectionView)Activator.CreateInstance(type, Native.Flags, null, [page, SecondSite], null)!;
+        var token = ((CancellationTokenSource)Native.Get(view, "_roleLifetime")!).Token;
+        var pending = new Classic.SkinSiteCharacter(new() { Server = SecondSite }, new() { Username = "fixture" },
+            new() { Id = "id1", Name = "Alex" }) { SelectionLifetime = token };
+        Native.Check(!token.IsCancellationRequested, "The classic external login view started canceled.");
+        view.Leave();
+        string before = Classic.Settings.Get<string>("LfSkinSites");
+        try {
+            Native.Call(typeof(Classic.GlassSkinSites), "CommitCharacter", null, pending, "old-access", "client", true, null, false);
+            throw new InvalidOperationException("A late role response committed after leaving the classic login page.");
+        } catch (OperationCanceledException canceled) when (canceled.CancellationToken == token) { }
+        Native.Check(token.IsCancellationRequested && Classic.Settings.Get<string>("LfSkinSites") == before,
+            "Leaving the classic login page did not invalidate the pending role switch.");
+    }
+
     private static void CheckClassicPicker() {
         var main = Classic.ModMain.FrmMain;
         var left = Classic.ModMain.FrmLaunchLeft;
@@ -511,6 +528,7 @@ internal static class InstanceLoginChecks {
             Classic.ClassicAccountsPage.OpenForInstance(window, request.Method);
             Native.Check(window.PageRight is Classic.ClassicAccountsPage && request.Current, "Classic picker did not open.");
             var picker = (Classic.ClassicAccountsPage)window.PageRight;
+            CheckClassicRoleLifetime(picker);
             var items = (Dictionary<Classic.ClassicAccountsPage.Section, Classic.MyListItem>)Native.Get(picker, "_items")!;
             Native.Check(items.Values.Count(item => item.Visibility == Visibility.Visible) == 1, "Another login method remained accessible.");
             bool prepared = false;
