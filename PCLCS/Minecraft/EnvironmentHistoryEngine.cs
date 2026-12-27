@@ -38,6 +38,7 @@ public static class EnvironmentHistoryRules {
     };
     public static bool IsGameFile(string relative) => IsGameFileCovered(relative, CurrentCoverageVersion);
     public static bool IsGameFileCovered(string relative, int version) {
+        if (GameRuntimeData.IsLitematicaState(relative)) return false;
         string lower = relative.Replace("\\", "/").ToLowerInvariant(), top = lower.Split('/')[0];
         if (lower.StartsWith("config/xaero") || lower.StartsWith("config/journeymap") || lower.StartsWith("config/voxelmap")) return false;
         // Older manifests never captured these archives. Their absence cannot authorize deletion.

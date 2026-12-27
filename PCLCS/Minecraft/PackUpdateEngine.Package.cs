@@ -18,6 +18,16 @@ using Newtonsoft.Json.Linq;
 
 namespace PCLCS;
 
+internal static class GameRuntimeData {
+    // Only direct children are per-world/server/dimension state. config/litematica.json is a global setting.
+    internal static bool IsLitematicaState(string relative) {
+        const string folder = "config/litematica/";
+        string path = relative.Replace('\\', '/');
+        return path.StartsWith(folder + "litematica_", StringComparison.OrdinalIgnoreCase) &&
+            path.EndsWith(".json", StringComparison.OrdinalIgnoreCase) && path.IndexOf('/', folder.Length) < 0;
+    }
+}
+
 public sealed partial class PackUpdateEngine<TFile, TPackage, TChange, TPlan, TNetFile>
     where TFile : PackUpdateFileData where TPackage : PackUpdatePackageData<TFile>
     where TChange : PackUpdateChangeData<TFile> where TPlan : PackUpdatePlanData<TPackage, TChange> {
@@ -91,12 +101,7 @@ public sealed partial class PackUpdateEngine<TFile, TPackage, TChange, TPlan, TN
         string lower = relative.ToLowerInvariant();
         return lower.StartsWith("pcl/") || lower.StartsWith(".pcl-") || lower == ".pclignore";
     }
-    public static bool IsRuntimeData(string relative) {
-        string lower = relative.ToLowerInvariant();
-        // Litematica's per-world/server/dimension state is not a global author setting.
-        return lower.StartsWith("config/litematica/litematica_", StringComparison.Ordinal) && lower.EndsWith(".json", StringComparison.Ordinal) &&
-            lower.Substring("config/litematica/".Length).IndexOf('/') < 0;
-    }
+    public static bool IsRuntimeData(string relative) => GameRuntimeData.IsLitematicaState(relative);
     public static bool IsPersonal(string relative) {
         string lower = relative.ToLowerInvariant();
         return IsRuntimeData(relative) || lower == "options.txt" || lower.StartsWith("optionsof") || lower.StartsWith("optionsshaders") || lower == "servers.dat" || lower == "servers.dat_old" ||

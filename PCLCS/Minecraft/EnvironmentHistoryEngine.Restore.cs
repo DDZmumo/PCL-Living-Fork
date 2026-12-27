@@ -42,6 +42,9 @@ public sealed partial class EnvironmentHistoryEngine<TInstance> where TInstance 
                             string destination = host.Target(mcRoot, relative);
                             if (File.Exists(destination) && !SameText(host.Digest(destination), hash)) throw new IOException("共享支持库已被修改，已停止恢复：" + relative);
                             sources[key] = blob;
+                        } else if (key.StartsWith("g/") && GameRuntimeData.IsLitematicaState(key.Substring(2))) {
+                            // Validate historical entries as usual but never restore or recreate player state.
+                            host.RelativePath(key.Substring(2));
                         } else if (key.StartsWith("g/") && IsGameFileCovered(key.Substring(2), coverage)) {
                             host.Target(gameRoot, key.Substring(2));
                             sources[key] = blob;

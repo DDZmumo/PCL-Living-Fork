@@ -9,6 +9,7 @@ using PCLLF.MMCC.Core;
 internal static class MmcInstanceHistoryTests {
     internal static IEnumerable<(string Name, Action Run)> Cases() {
         yield return ("MMC history restores its published runtime and private environment into a new generation while retaining current worlds and preferences", RoundTrip);
+        yield return ("MMC history accepts older snapshots without restoring Litematica world state", LitematicaState);
         yield return ("MMC history rejects damaged point objects, unanchored references and missing adopted originals before live mutations", Damaged);
         yield return ("MMC history refuses to omit or overwrite a player-edited mapped resource from a complete undo point", EditedMappedResource);
         yield return ("MMC history refuses active sessions, pending operations, old coverage and a different instance identity", Barriers);
@@ -142,6 +143,33 @@ internal static class MmcInstanceHistoryTests {
     private static void AssertPlayers(Fixture fixture) {
         Equal("current world", fixture.Read("minecraft/saves/world/level.dat")); Equal("alternate current world", fixture.Read(".minecraft/saves/world/level.dat"));
         Equal("alternate current config", fixture.Read(".minecraft/config/alternate.cfg")); Equal("current map markers", fixture.Read("minecraft/config/xaero/map.cfg"));
+    }
+    private static void LitematicaState() {
+        using Fixture fixture = new(); var imported = fixture.Import(); var history = new MmcInstanceHistoryBackend();
+        const string state = "minecraft/config/litematica/litematica_World.json", added = "minecraft/config/litematica/litematica_New.json";
+        const string global = "minecraft/config/litematica.json";
+        fixture.Put(state, "old placement"); fixture.Put(global, "original settings");
+        var point = Capture(fixture, history, "before changes");
+        string root = MmcInstanceHistoryStore.PointRoot(imported.Paths!, point.PointId);
+        string manifestPath = Path.Combine(root, "manifest.record");
+        var manifest = MmcDurableFiles.ReadRecord<MmcHistoryManifest>(manifestPath).Value;
+        Equal(false, manifest.EnvironmentFiles.Any(file => file.RelativePath == state));
+
+        // Recreate a valid fixed-coverage snapshot from a launcher that also saved per-world placements.
+        byte[] bytes = Encoding.UTF8.GetBytes("old placement");
+        string payload = Path.Combine(root, "versions", "snapshot", state.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(Path.GetDirectoryName(payload)!); File.WriteAllBytes(payload, bytes);
+        var files = manifest.EnvironmentFiles.Add(new MmcHistoryFile(state, MmcDurableFiles.Hash(bytes), bytes.Length));
+        File.Delete(manifestPath);
+        string digest = MmcDurableFiles.WriteRecord(manifestPath, manifest with { EnvironmentFiles = files });
+        string index = imported.Paths!.ResolveRelative(MmcPathRole.Instance, "PCL/MmcHistory/index/" + point.PointId.ToString("N") + ".record");
+        File.Delete(index); MmcDurableFiles.WriteRecord(index, new MmcHistoryIndex(1, point.PointId, point.InstanceId, digest));
+
+        fixture.Put(state, "current placement"); fixture.Put(added, "new placement"); fixture.Put(global, "changed settings");
+        var restored = history.RestoreAsync(Request(fixture, point) with { ExpectedPointManifestSha256 = digest }).GetAwaiter().GetResult();
+        if (restored.Status != MmcInstanceBackendStatus.Succeeded) throw new Exception(restored.Failure);
+        Equal("original settings", fixture.Read(global));
+        Equal("current placement", fixture.Read(state)); Equal("new placement", fixture.Read(added));
     }
     private static void Damaged() {
         using Fixture fixture = new(); var imported = fixture.Import(); var history = new MmcInstanceHistoryBackend(); var point = Capture(fixture, history, "known point");

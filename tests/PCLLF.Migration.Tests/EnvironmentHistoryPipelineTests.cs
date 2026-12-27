@@ -13,6 +13,7 @@ internal static class EnvironmentHistoryPipelineTests {
         yield return ("repair refuses unstable sources and preserves history on cancellation or a locked object", RepairFailure);
         yield return ("environment history pipeline shares real payloads and compares only healthy private-value-free changes", CaptureAndHealthyChanges);
         yield return ("environment history pipeline opt-in retention protects legacy manual points after permanent deletion", RetentionReferences);
+        yield return ("environment history preserves Litematica world state across old and current points", LitematicaState);
         yield return ("environment history permanent deletion reclaims unique data and preserves shared payloads", PermanentDeletion);
         yield return ("environment history upgrade removes old deleted records and only unreferenced objects", DeletedStoreCleanup);
         if (OperatingSystem.IsWindows()) yield return ("environment history deferred object cleanup retries locked data after record deletion", LockedDeletionRetry);
@@ -74,6 +75,44 @@ internal static class EnvironmentHistoryPipelineTests {
         Equal("damaged", File.ReadAllText(path));
         Equal("during", File.ReadAllText(context.GamePath("mods/adventure.jar")));
         Equal(1, context.Points().Count);
+        AssertClean(context);
+    }
+
+    private static void LitematicaState() {
+        using Fixture fixture = new();
+        Context context = new(fixture);
+        const string global = "config/litematica.json", existing = "config/litematica/litematica_World.json";
+        const string added = "config/litematica/LITEMATICA_server_dim_nether.JSON", removed = "config/litematica/litematica_Old.json";
+        context.Put(global, "original settings");
+        context.Put(existing, "old placement");
+        string id = context.Capture("Litematica");
+        context.Engine.MarkHealthy(context.Owner.VersionPath, id, true);
+        JObject point = context.Point(id), files = (JObject)point["files"]!;
+        Equal(true, files["g/" + existing] is null);
+        Equal(true, EnvironmentHistoryRules.IsGameFile("config/litematica/litematica_nested/settings.json"));
+        context.Put(global, "changed settings");
+        context.Put(existing, "current placement");
+        context.Put(added, "new placement");
+        var boundary = new NotSupportedException("Inspect the restore plan without applying it.");
+        context.Host.ApplyTransaction = (_, _, operations, _, _) => {
+            var operation = operations.Single();
+            Equal(context.GamePath(global), operation.Item1);
+            Equal("original settings", File.ReadAllText(operation.Item2!));
+            throw boundary;
+        };
+        void CheckPlan() {
+            Equal("g/" + global, context.Changes.BuildInstance(context.Owner, default).Changes.Single().Relative);
+            Equal(boundary, Throws<NotSupportedException>(() => context.Engine.Restore(
+                context.Owner.VersionPath, context.Owner.GameFolder, context.MinecraftRoot, id, default)));
+        }
+        CheckPlan();
+        // Simulate an older launcher that recorded both a modified world and a now-removed one.
+        foreach (string path in new[] { existing, removed }) files["g/" + path] = files["g/" + global]!.DeepClone();
+        for (int version = 1; version <= EnvironmentHistoryRules.CurrentCoverageVersion; version++) {
+            if (version == 1) point.Remove("coverageVersion"); else point["coverageVersion"] = version;
+            context.WritePoint(id, point);
+            CheckPlan();
+        }
         AssertClean(context);
     }
 

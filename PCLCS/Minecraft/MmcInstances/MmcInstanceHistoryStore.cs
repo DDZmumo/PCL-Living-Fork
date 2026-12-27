@@ -113,7 +113,7 @@ internal static class MmcInstanceHistoryStore {
         var covered = additional.ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (manifest.FullSafeCoverage is not null && !additional.SequenceEqual(manifest.FullSafeCoverage.ManagedPaths)) throw new IOException("Full history managed-path scope is not canonical.");
         if (manifest.EnvironmentFiles.Any(file => file is null || (manifest.FullSafeCoverage is null
-            ? !MmcInstanceHistoryFiles.IsEnvironment(source, file.RelativePath) && !covered.Contains(file.RelativePath)
+            ? !MmcInstanceHistoryFiles.IsEnvironment(source, file.RelativePath, readingManifest: true) && !covered.Contains(file.RelativePath)
             : !MmcInstanceHistoryFiles.IsAdditionalEnvironment(source, file.RelativePath))))
             throw new IOException("History contains player data or settings outside its declared environment coverage.");
         var present = manifest.EnvironmentFiles.Select(file => file.RelativePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
