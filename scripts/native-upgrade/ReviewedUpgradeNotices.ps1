@@ -1,9 +1,13 @@
 ﻿#requires -Version 5.1
 # Pure read-only log admission policy. This never touches a process/profile/UI.
 function Get-ReviewedUpgradeCaption([string]$NativeVersion) {
- if($NativeVersion -cnotin @('dev_edition','1.4.0-pre-4','1.4.0','1.4.1','1.4.2-pre-1','1.4.3','1.5.0','1.5.1','1.6.0-pre-1','1.6.0-pre-2','1.6.0-pre-3','1.6.0-pre-4','1.6.0','1.6.1','1.6.2','1.7.0','1.7.1','1.8.0-pre-1','1.8.0','1.8.1','1.8.2','1.8.3')){throw 'PENDING: Native upgrade notice version has not been reviewed.'}
+ if($NativeVersion -cnotin @('dev_edition','1.4.0-pre-4','1.4.0','1.4.1','1.4.2-pre-1','1.4.3','1.5.0','1.5.1','1.6.0-pre-1','1.6.0-pre-2','1.6.0-pre-3','1.6.0-pre-4','1.6.0','1.6.1','1.6.2','1.7.0','1.7.1','1.8.0-pre-1','1.8.0','1.8.1','1.8.2','1.8.3','1.8.4')){throw 'PENDING: Native upgrade notice version has not been reviewed.'}
  $nl=[string][char]13+[char]10
- if($NativeVersion -cin @('dev_edition','1.8.3')){
+ if($NativeVersion -cin @('dev_edition','1.8.4')){
+  $highlights='- 实例可固定登录方式。离线角色可修改 UUID，修改前请备份存档并记下原 UUID'+$nl+'- 新增模组星图和分组收藏夹。旧版无法读取分组后的收藏文件，创建分组前请先备份'+$nl+'- LivingAgent 可引导修复模组依赖并撤销本次修复，陶瓦联机可检测 NAT 类型'+$nl+'- 改进 Java 安装和更新检查，修复下载运行时后仍找不到合适 Java 的问题'+$nl+'- 新增三档视觉效果和功能隐藏，游戏运行时启动器在后台会释放更多内存'+$nl+'- Windows x64 正式版需 .NET 10 Desktop Runtime'
+  return 'PCL Living Fork '+$NativeVersion+$nl+$nl+$highlights
+ }
+ if($NativeVersion -ceq '1.8.3'){
   $highlights='- 经典版和现代版均可锁定模组、资源包和光影包，锁定后不再提醒或安装更新'+$nl+'- 支持按已锁定筛选、跨页批量锁定和解锁，灰度图标保留原有透明度'+$nl+'- 更新模组时复用未变化的依赖索引，减少硬盘读取并优化更新后的列表刷新'+$nl+'- 修复工具命令退出前意外触发账号配置迁移的问题'+$nl+'- Windows x64 正式版需 .NET 10 Desktop Runtime'
   return 'PCL Living Fork '+$NativeVersion+$nl+$nl+$highlights
  }
@@ -74,16 +78,16 @@ function Get-ReviewedUpgradeCaption([string]$NativeVersion) {
  return 'PCL Living Fork '+$NativeVersion+$nl+$nl+$highlights
 }
 function Get-ReviewedStartupNoticeTitle([string]$NativeVersion,[string]$NativeStyle='plain') {
- if($NativeVersion -cnotin @('dev_edition','1.3.5-pre-3','1.4.0-pre-4','1.4.0','1.4.1','1.4.2-pre-1','1.4.3','1.5.0','1.5.1','1.6.0-pre-1','1.6.0-pre-2','1.6.0-pre-3','1.6.0-pre-4','1.6.0','1.6.1','1.6.2','1.7.0','1.7.1','1.8.0-pre-1','1.8.0','1.8.1','1.8.2','1.8.3')){throw 'PENDING: Native startup notice version has not been reviewed.'}
+ if($NativeVersion -cnotin @('dev_edition','1.3.5-pre-3','1.4.0-pre-4','1.4.0','1.4.1','1.4.2-pre-1','1.4.3','1.5.0','1.5.1','1.6.0-pre-1','1.6.0-pre-2','1.6.0-pre-3','1.6.0-pre-4','1.6.0','1.6.1','1.6.2','1.7.0','1.7.1','1.8.0-pre-1','1.8.0','1.8.1','1.8.2','1.8.3','1.8.4')){throw 'PENDING: Native startup notice version has not been reviewed.'}
  if($NativeStyle -ceq 'plain'){return 'PCL Living Fork '+$NativeVersion+' 版本说明'}
- if($NativeStyle -cnotin @('markdown','markdown-suppress') -or $NativeVersion -cnotin @('dev_edition','1.4.0','1.4.1','1.4.2-pre-1','1.4.3','1.5.0','1.5.1','1.6.0-pre-1','1.6.0-pre-2','1.6.0-pre-3','1.6.0-pre-4','1.6.0','1.6.1','1.6.2','1.7.0','1.7.1','1.8.0-pre-1','1.8.0','1.8.1','1.8.2','1.8.3') -or ($NativeStyle -ceq 'markdown' -and $NativeVersion -cnotin @('1.4.0','1.4.1','1.4.3','1.5.0','1.5.1','1.6.0','1.6.1','1.6.2','1.7.0','1.7.1','1.8.0','1.8.1','1.8.2','1.8.3'))){throw 'PENDING: Native startup notice style/version has not been reviewed.'}
+ if($NativeStyle -cnotin @('markdown','markdown-suppress') -or $NativeVersion -cnotin @('dev_edition','1.4.0','1.4.1','1.4.2-pre-1','1.4.3','1.5.0','1.5.1','1.6.0-pre-1','1.6.0-pre-2','1.6.0-pre-3','1.6.0-pre-4','1.6.0','1.6.1','1.6.2','1.7.0','1.7.1','1.8.0-pre-1','1.8.0','1.8.1','1.8.2','1.8.3','1.8.4') -or ($NativeStyle -ceq 'markdown' -and $NativeVersion -cnotin @('1.4.0','1.4.1','1.4.3','1.5.0','1.5.1','1.6.0','1.6.1','1.6.2','1.7.0','1.7.1','1.8.0','1.8.1','1.8.2','1.8.3','1.8.4'))){throw 'PENDING: Native startup notice style/version has not been reviewed.'}
  return 'PCL Living Fork '+$NativeVersion+' 更新说明'
 }
 function Get-ReviewedNativeStartupNotice([object]$NativeProof) {
  if($NativeProof.displayName -cne 'PCL Living Fork'){throw 'PENDING: Native startup notice product binding differs.'}
  $title=Get-ReviewedStartupNoticeTitle $NativeProof.versionBaseName $NativeProof.startupNoticeStyle
  if($NativeProof.startupNoticeTitle -cne $title){throw 'PENDING: Native startup notice metadata title differs.'}
- if($NativeProof.startupNoticeSource -cnotin @('local','published-or-local') -or ($NativeProof.startupNoticeStyle -ceq 'markdown' -and $NativeProof.startupNoticeSource -cne 'published-or-local') -or ($NativeProof.startupNoticeSource -ceq 'published-or-local' -and ($NativeProof.versionBaseName -cnotin @('1.4.0','1.4.1','1.4.3','1.5.0','1.5.1','1.6.0','1.6.1','1.6.2','1.7.0','1.7.1','1.8.0','1.8.1','1.8.2','1.8.3') -or $NativeProof.startupNoticeStyle -ceq 'plain' -or $NativeProof.buildType -ne 50))){throw 'PENDING: Native startup notice metadata source differs.'}
+ if($NativeProof.startupNoticeSource -cnotin @('local','published-or-local') -or ($NativeProof.startupNoticeStyle -ceq 'markdown' -and $NativeProof.startupNoticeSource -cne 'published-or-local') -or ($NativeProof.startupNoticeSource -ceq 'published-or-local' -and ($NativeProof.versionBaseName -cnotin @('1.4.0','1.4.1','1.4.3','1.5.0','1.5.1','1.6.0','1.6.1','1.6.2','1.7.0','1.7.1','1.8.0','1.8.1','1.8.2','1.8.3','1.8.4') -or $NativeProof.startupNoticeStyle -ceq 'plain' -or $NativeProof.buildType -ne 50))){throw 'PENDING: Native startup notice metadata source differs.'}
  return $title
 }
 function Test-ReviewedStartupNotice([string]$Text,[string]$Notice,[string]$NativeVersion,[switch]$NativePhase,[string]$NativeStyle='plain',[string]$NativeSource='local') {
@@ -91,7 +95,7 @@ function Test-ReviewedStartupNotice([string]$Text,[string]$Notice,[string]$Nativ
  if($Text -match '主窗体加载完成前出现意料外的等待弹窗|处理等待中的弹窗失败|弹窗初始化失败|弹窗加载失败'){throw 'Actual initialization/dialog failed.'}
  if($NativePhase){
   if($Notice -cne (Get-ReviewedStartupNoticeTitle $NativeVersion $NativeStyle)){throw 'PENDING: Native notice phase/version/style binding differs.'}
-  if($NativeSource -cnotin @('local','published-or-local') -or ($NativeStyle -ceq 'markdown' -and $NativeSource -cne 'published-or-local') -or ($NativeSource -ceq 'published-or-local' -and ($NativeVersion -cnotin @('1.4.0','1.4.1','1.4.3','1.5.0','1.5.1','1.6.0','1.6.1','1.6.2','1.7.0','1.7.1','1.8.0','1.8.1','1.8.2','1.8.3') -or $NativeStyle -ceq 'plain'))){throw 'PENDING: Native notice source binding differs.'}
+  if($NativeSource -cnotin @('local','published-or-local') -or ($NativeStyle -ceq 'markdown' -and $NativeSource -cne 'published-or-local') -or ($NativeSource -ceq 'published-or-local' -and ($NativeVersion -cnotin @('1.4.0','1.4.1','1.4.3','1.5.0','1.5.1','1.6.0','1.6.1','1.6.2','1.7.0','1.7.1','1.8.0','1.8.1','1.8.2','1.8.3','1.8.4') -or $NativeStyle -ceq 'plain'))){throw 'PENDING: Native notice source binding differs.'}
  }
  $rich=$NativePhase -and $NativeStyle -cne 'plain'
  $ordinarySeen=$false;$upgradeRequested=$false;$reviewedCount=0
