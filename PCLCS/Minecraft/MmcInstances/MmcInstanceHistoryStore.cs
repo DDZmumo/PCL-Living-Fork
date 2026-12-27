@@ -24,10 +24,18 @@ internal static class MmcInstanceHistoryStore {
         var source = MmcInstanceHistoryFiles.Sources(paths, primary, saved, token);
         if (fullSafeEnvironment) MmcInstanceHistoryEnvironmentObjects.AssertMappedHealthy(paths, primary.Definition);
         var fullInventory = fullSafeEnvironment ? MmcInstanceHistoryFiles.FullEnvironment(paths, token) : default;
-        var environment = fullSafeEnvironment ? fullInventory.Files : MmcInstanceHistoryFiles.Environment(paths, primary.Definition, token, additional);
+        var environment = fullSafeEnvironment ? fullInventory.Files :
+            MmcInstanceHistoryFiles.Environment(paths, primary.Definition, token, additional, discoverWaypointArchives: true);
+        // Keep the implicit coverage of legacy points unchanged. The existing v4 exact-path
+        // extension and v5 managed inventory can both record the newly discovered archives.
+        if (!fullSafeEnvironment) {
+            var archives = environment.Select(file => file.RelativePath).Where(file => MmcInstanceHistoryFiles.IsWaypointArchive(paths, file)).ToArray();
+            if (archives.Length > 0) additional = MmcInstanceHistoryFiles.NormalizeAdditionalPaths(paths,
+                additional.Concat(archives).Distinct(StringComparer.OrdinalIgnoreCase).ToImmutableArray());
+        }
         var managed = fullSafeEnvironment ? MmcInstanceHistoryFiles.NormalizeAdditionalPaths(paths,
             managedScopeOverride.IsDefault
-                ? MmcInstanceHistoryFiles.AuthorPaths(paths, primary.Definition, saved).Concat(MmcInstanceHistoryFiles.Environment(paths, primary.Definition, token)
+                ? MmcInstanceHistoryFiles.AuthorPaths(paths, primary.Definition, saved).Concat(MmcInstanceHistoryFiles.Environment(paths, primary.Definition, token, discoverWaypointArchives: true)
                     .Where(value => MmcInstanceHistoryFiles.IsAdditionalEnvironment(paths, value.RelativePath)).Select(value => value.RelativePath))
                     .Concat(additional).Distinct(StringComparer.OrdinalIgnoreCase).ToImmutableArray()
                 : managedScopeOverride, false) : additional;
@@ -48,7 +56,7 @@ internal static class MmcInstanceHistoryStore {
         // Final source namespace and byte checks happen before any visible index is published.
         var observedFull = fullSafeEnvironment ? MmcInstanceHistoryFiles.FullEnvironment(paths, token) : default;
         if (!source.SequenceEqual(MmcInstanceHistoryFiles.Sources(paths, primary, saved, token)) ||
-            !environment.SequenceEqual(fullSafeEnvironment ? observedFull.Files : MmcInstanceHistoryFiles.Environment(paths, primary.Definition, token, additional)) ||
+            !environment.SequenceEqual(fullSafeEnvironment ? observedFull.Files : MmcInstanceHistoryFiles.Environment(paths, primary.Definition, token, additional, discoverWaypointArchives: true)) ||
             fullSafeEnvironment && !fullInventory.Directories.SequenceEqual(observedFull.Directories))
             throw new IOException("The history source changed during capture; the private point was preserved.");
         AssertCurrent(lease, primary.Definition.InstanceId, primary.Definition.Generation, primary.Sha256);
