@@ -28,6 +28,8 @@
 [![Downloads](https://img.shields.io/github/downloads/DDZmumo/PCL-Living-Fork/total?style=flat-square&label=Downloads&color=3b82f6)](https://github.com/DDZmumo/PCL-Living-Fork/releases)
 [![QQ 交流群](https://img.shields.io/badge/QQ%20%E4%BA%A4%E6%B5%81%E7%BE%A4-%E7%82%B9%E5%87%BB%E5%8A%A0%E5%85%A5-12B7F5?style=flat-square&logo=tencentqq&logoColor=white)](https://qm.qq.com/q/MX1RivlHeE)
 
+[PCL-LF 官网](https://pcllf.ddzmumo.top/) ·
+[PCLLF-Web 仓库](https://github.com/DDZmumo/PCLLF-Web)<br>
 [下载最新正式版](https://github.com/DDZmumo/PCL-Living-Fork/releases/latest) ·
 [上一正式版 1.8.3](https://github.com/DDZmumo/PCL-Living-Fork/releases/tag/v1.8.3) ·
 [CNB 国内镜像](https://cnb.cool/ddzmumo/PCL-Living-Fork/-/releases) ·
