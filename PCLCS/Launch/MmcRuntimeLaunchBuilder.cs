@@ -59,7 +59,8 @@ public static partial class MmcRuntimeLaunchBuilder {
             specs.Add(("derived:" + derived.TargetRelativePath, path, derived.Sha256, derived.SizeBytes, true));
         }
         specs.Add(("java:" + request.Java.IdentitySha256, request.Java.ExecutablePath, request.Java.ExecutableSha256, null, false));
-        if (settings.WrapperMode == MmcRuntimeWrapperMode.JavaWrapper) {
+        bool useJavaWrapper = settings.WrapperMode == MmcRuntimeWrapperMode.JavaWrapper;
+        if (useJavaWrapper) {
             if (request.Wrapper is null || request.Bridge is null) Fail("MMC_RUNTIME_WRAPPER", "Owned verified JavaWrapper and exact argv bridge inputs are required.");
             foreach (var support in new[] { ("wrapper", request.Wrapper), ("bridge", request.Bridge) }) {
                 MmcRuntimeFiles.Owned(support.Item2.ActualPath, Path.Combine(view, "support"));
@@ -85,7 +86,7 @@ public static partial class MmcRuntimeLaunchBuilder {
         // directory that already accommodates the native loaders.
         string keybindPath = Path.Combine(mutable.SessionRoot, ModKeybindPatch.FileName);
         ReadOnlyMemory<byte> keybindPatch = default;
-        if (ModKeybindPatch.Applies(compiled, request.Java.Major) && ModKeybindPatch.CanUsePath(keybindPath)) {
+        if (!settings.DisableKeybindPatch && ModKeybindPatch.Applies(compiled, request.Java.Major) && ModKeybindPatch.CanUsePath(keybindPath)) {
             try { keybindPatch = ModKeybindPatch.SupportBytes(); }
             catch (IOException error) { Logger.Warn(error, "未能读取模组键位保护"); }
         }
@@ -114,13 +115,14 @@ public static partial class MmcRuntimeLaunchBuilder {
             string argument = ModKeybindPatch.Argument(keybindPath, currentPaths.GameRoot);
             logicalJvm.Add(new(argument, argument));
         }
-        foreach (var property in new[] {
-            "-Duser.dir=" + currentPaths.GameRoot,
-            "-Djava.library.path=" + MmcRuntimeFiles.JavaPath(request.Directories.NativeDirectory),
-            "-Djava.io.tmpdir=" + MmcRuntimeFiles.JavaPath(mutable.TemporaryDirectory),
-            "-Doolloo.jlw.tmpdir=" + MmcRuntimeFiles.JavaPath(mutable.TemporaryDirectory),
-            "-Dorg.lwjgl.system.SharedLibraryExtractPath=" + MmcRuntimeFiles.JavaPath(mutable.ExtractDirectory), "-Doolloo.jlw.debug=false"
-        }) logicalJvm.Add(new(property, property));
+        void AddProperty(string property) => logicalJvm.Add(new(property, property));
+        string temporaryDirectory = MmcRuntimeFiles.JavaPath(mutable.TemporaryDirectory);
+        AddProperty("-Duser.dir=" + currentPaths.GameRoot);
+        AddProperty("-Djava.library.path=" + MmcRuntimeFiles.JavaPath(request.Directories.NativeDirectory));
+        AddProperty("-Djava.io.tmpdir=" + temporaryDirectory);
+        if (useJavaWrapper) AddProperty("-Doolloo.jlw.tmpdir=" + temporaryDirectory);
+        AddProperty("-Dorg.lwjgl.system.SharedLibraryExtractPath=" + MmcRuntimeFiles.JavaPath(mutable.ExtractDirectory));
+        if (useJavaWrapper) AddProperty("-Doolloo.jlw.debug=false");
         List<Value> game = compiled.GameArguments.Select(a => Expand(a.Value, replacements, request.Account)).ToList();
         ValidateExtraGame(settings.ExtraGameTokens);
         game.AddRange(settings.ExtraGameTokens.Select(t => Expand(t, replacements, request.Account)));
@@ -131,14 +133,14 @@ public static partial class MmcRuntimeLaunchBuilder {
         }
         if (settings.Fullscreen && !game.Any(a => a.Actual == "--fullscreen")) game.Add(new("--fullscreen", "--fullscreen"));
         var required = RequiredClasses(compiled.MainClass, logicalJvm.Select(a => a.Actual), game.Select(a => a.Actual));
-        if (settings.WrapperMode == MmcRuntimeWrapperMode.JavaWrapper) await MmcClasspathInspector.VerifySupportDoesNotShadowAsync(request, required, logicalJvm.Select(a => a.Actual).ToArray(), cancellationToken).ConfigureAwait(false);
+        if (useJavaWrapper) await MmcClasspathInspector.VerifySupportDoesNotShadowAsync(request, required, logicalJvm.Select(a => a.Actual).ToArray(), cancellationToken).ConfigureAwait(false);
         List<string> actual = logicalJvm.Select(a => a.Actual).ToList(), redacted = logicalJvm.Select(a => a.Redacted).ToList();
         List<string> sensitive = Secrets(request.Account).Concat(AuthenticationSecrets(request.Authentication)).ToList();
-        string vmClasspath = settings.WrapperMode == MmcRuntimeWrapperMode.JavaWrapper
+        string vmClasspath = useJavaWrapper
             ? string.Join(Path.PathSeparator, new[] { request.Wrapper!.ActualPath, request.Bridge!.ActualPath }.Concat(classpath).Select(path => MmcRuntimeFiles.RelativeJavaPath(currentPaths.GameRoot, path))) : gameClasspath;
         string cpProperty = "-Djava.class.path=" + vmClasspath;
         actual.Add(cpProperty); redacted.Add(cpProperty);
-        if (settings.WrapperMode == MmcRuntimeWrapperMode.JavaWrapper) {
+        if (useJavaWrapper) {
             // VM startup sees the game/system-loader CP. Wrapper's raw parser
             // sees the same -D property, avoiding its BuiltinClassLoader injector.
             var restored = Properties(actual);

@@ -48,10 +48,12 @@ public static class MmcLaunchPreferences {
     /// </summary>
     public const string PackageCommandConfirmedKey = "MmcPackageCommandConfirmed";
     private static readonly string[] GlobalKeys = ["LaunchAdvanceJvm", "LaunchAdvanceGame", "LaunchAdvanceRun", "LaunchAdvanceRunWait",
-        "LaunchAdvanceDisableJLW", "LaunchRamType", "LaunchRamCustom", "LaunchArgumentWindowType", "LaunchArgumentWindowWidth", "LaunchArgumentWindowHeight"];
+        "LaunchAdvanceDisableJLW", "LaunchAdvanceDisableKeybindPatch", "LaunchRamType", "LaunchRamCustom",
+        "LaunchArgumentWindowType", "LaunchArgumentWindowWidth", "LaunchArgumentWindowHeight"];
     private static readonly string[] InstanceKeys = ["MmcJavaLocationMode", "MmcJvmArgsMode", "MmcMemoryMode", "MmcWindowMode", "VersionArgumentJavaSelect",
         "VersionArgumentJavaV2", "VersionArgumentJavaRange", "VersionAdvanceJvm", "VersionRamType", "VersionRamCustom", "VersionAdvanceGame", "VersionAdvanceRun",
-        "VersionAdvanceRunWait", "VersionAdvanceDisableJLW", "MmcWindowWidth", "MmcWindowHeight", "MmcWindowFullscreen", "MmcWindowMaximized"];
+        "VersionAdvanceRunWait", "VersionAdvanceDisableJLW", "VersionAdvanceDisableKeybindPatch",
+        "MmcWindowWidth", "MmcWindowHeight", "MmcWindowFullscreen", "MmcWindowMaximized"];
     internal static Func<ulong> AvailableMemoryBytes { get; set; } = () => My.MyWpfExtension.Computer.Info.AvailablePhysicalMemory;
     internal static Func<(int Width, int Height)> LauncherSize { get; set; } = () => ModBase.RunInUiWait(() => {
         if (ModMain.FrmMain is null) throw new InvalidOperationException("无法读取启动器窗口尺寸。");
@@ -97,7 +99,9 @@ public static class MmcLaunchPreferences {
             // command line while the inner Java invocation keeps its JavaWrapper/DirectMain shape. Null means no
             // package wrapper is declared.
             WrapperCommand = MmcRuntimeWrapperCommand.Read(packageConfiguration),
-            WrapperMode = Boolean(global["LaunchAdvanceDisableJLW"], "全局 JavaWrapper 设置") || Boolean(ini.GetValueOrDefault("VersionAdvanceDisableJLW", "False"), "实例 JavaWrapper 设置") ? MmcRuntimeWrapperMode.DirectMain : MmcRuntimeWrapperMode.JavaWrapper
+            WrapperMode = Boolean(global["LaunchAdvanceDisableJLW"], "全局 JavaWrapper 设置") || Boolean(ini.GetValueOrDefault("VersionAdvanceDisableJLW", "False"), "实例 JavaWrapper 设置") ? MmcRuntimeWrapperMode.DirectMain : MmcRuntimeWrapperMode.JavaWrapper,
+            DisableKeybindPatch = Boolean(global["LaunchAdvanceDisableKeybindPatch"], "全局模组键位保护补丁设置") ||
+                Boolean(ini.GetValueOrDefault("VersionAdvanceDisableKeybindPatch", "False"), "实例模组键位保护补丁设置")
         };
         var commands = ImmutableArray.CreateBuilder<MmcLaunchCustomCommand>();
         AddCommand(global["LaunchAdvanceRun"], Boolean(global["LaunchAdvanceRunWait"], "全局命令等待设置"));

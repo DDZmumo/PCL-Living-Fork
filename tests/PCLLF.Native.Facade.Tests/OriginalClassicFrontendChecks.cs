@@ -627,6 +627,13 @@ internal static class OriginalClassicFrontendChecks
             var page = new classic::PCL.PageSetupLaunch();
             Native.Check(classic::PCL.SettingService.GetKey(page.CheckLaunchLog) == "LaunchShowLog",
                 "The classic settings page did not use the shared log preference.");
+            foreach (var (root, prefix) in new (DependencyObject, string)[] {
+                (page, "Launch"), (new classic::PCL.PageInstanceSetup(), "Version") }) {
+                var settings = Keys(root).ToList();
+                int jlw = settings.IndexOf(prefix + "AdvanceDisableJLW");
+                Native.Check(jlw >= 0 && settings.ElementAtOrDefault(jlw + 1) == prefix + "AdvanceDisableKeybindPatch",
+                    $"Classic {prefix} settings lost the independent keybind switch below JLW.");
+            }
             var cards = page.PanMain.Children.OfType<classic::PCL.MyCard>().Select(card => card.Title).ToArray();
             Native.Check(!cards.Contains("离线皮肤"), "Classic launch settings must not expose the old global skin editor.");
             Native.Check(cards.Contains("内存分配") && cards.Contains("高级选项"),

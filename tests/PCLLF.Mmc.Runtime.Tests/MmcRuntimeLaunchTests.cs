@@ -74,8 +74,35 @@ internal static partial class MmcRuntimeLaunchTests {
         Require(ModKeybindPatch.CanUsePath(legacy) && !ModKeybindPatch.CanUsePath(legacy + "=suffix"),
             "A path with the agent options separator was admitted.");
 
+        var auth = OwnedAuthenticationAgent(request, MmcRuntimeAuthenticationKind.AuthlibInjector, CompileAuthenticationAgent(fixture.Root));
+        foreach (var mode in new[] { MmcRuntimeWrapperMode.DirectMain, MmcRuntimeWrapperMode.JavaWrapper })
+        foreach (bool disabled in new[] { false, true }) {
+            var combined = MmcRuntimeLaunchBuilder.BuildAsync(request with {
+                Settings = request.Settings with { WrapperMode = mode, DisableKeybindPatch = disabled },
+                Authentication = new(MmcRuntimeAuthenticationKind.AuthlibInjector, auth, "https://fixture.invalid/auth/", "{}")
+            }).GetAwaiter().GetResult();
+            string root = combined.MutableDirectories.SessionRoot;
+            var argv = combined.CreateStartInfo().ArgumentList;
+            Require(argv.Contains("oolloo.jlw.Wrapper") == (mode == MmcRuntimeWrapperMode.JavaWrapper) &&
+                argv.Contains("-Dauthlibinjector.side=client") &&
+                argv.Contains("-javaagent:" + Path.Combine(root, "a.jar").Replace('\\', '/') + "=https://fixture.invalid/auth/"),
+                $"Keybind patch disable={disabled} interfered with {mode} or authentication.");
+            Require(argv.Count(arg => arg.StartsWith("-javaagent:", StringComparison.Ordinal) && arg.Contains(ModKeybindPatch.FileName)) == (disabled ? 0 : 1) &&
+                combined.LogicalJvmArguments.Any(arg => arg.Contains(ModKeybindPatch.FileName)) == !disabled &&
+                combined.Inputs.Any(input => input.Identity == "support:mod-keybinds") == !disabled &&
+                File.Exists(Path.Combine(root, ModKeybindPatch.FileName)) == !disabled,
+                $"Wrong NeoForge agent arguments, inputs or session file with {mode} and keybind patch disable={disabled}.");
+            MmcRuntimeLaunchBuilder.RevalidateFilesAsync(combined).GetAwaiter().GetResult();
+            fixture.RemoveMutable(combined);
+        }
+
         var plan = MmcRuntimeLaunchBuilder.BuildAsync(request).GetAwaiter().GetResult();
         string support = Path.Combine(plan.MutableDirectories.SessionRoot, ModKeybindPatch.FileName);
+        var arguments = plan.CreateStartInfo().ArgumentList;
+        Require(arguments.Contains(profile.MainClass) && !arguments.Any(arg => arg.Contains("oolloo.jlw.") ||
+                arg.Contains("JavaWrapper.jar") || arg.Contains("MmcRuntimeBridge.jar")) &&
+                arguments.Count(arg => arg.StartsWith("-javaagent:", StringComparison.Ordinal) && arg.Contains(ModKeybindPatch.FileName)) == 1,
+            "The NeoForge keybind agent must be independent of Java Launch Wrapper in a direct launch.");
         string options = Path.Combine(request.Paths.GameRoot, "options.txt").Replace('\\', '/');
         string encodedOptions = Convert.ToBase64String(Encoding.UTF8.GetBytes(options));
         Require(plan.Inputs.Any(input => input.Identity == "support:mod-keybinds" &&
@@ -106,7 +133,7 @@ public final class Probe {
   public static void main(String[] args) {
     for (String arg : args) System.out.println("MARG:" + Base64.getEncoder().encodeToString(arg.getBytes(StandardCharsets.UTF_8)));
     System.out.println("MMODE:__MODE__");
-    for (String key : new String[]{"fixture.value","fixture.loaderStartupCp","java.class.path","user.dir","java.io.tmpdir","oolloo.jlw.tmpdir","org.lwjgl.system.SharedLibraryExtractPath","java.specification.version"})
+    for (String key : new String[]{"fixture.value","fixture.loaderStartupCp","java.class.path","user.dir","java.io.tmpdir","oolloo.jlw.tmpdir","oolloo.jlw.debug","org.lwjgl.system.SharedLibraryExtractPath","java.specification.version"})
       System.out.println("MPROP:" + key + ":" + Base64.getEncoder().encodeToString(System.getProperty(key, "").getBytes(StandardCharsets.UTF_8)));
     System.out.println("MLOADER:" + ClassLoader.getSystemClassLoader().getClass().getName());
   }
@@ -198,7 +225,7 @@ public final class TestLoader extends ClassLoader {
             if (unknownArgument is not null) game += " " + unknownArgument;
             string minecraftVersion = neoForgeProfile ? "1.21.1" : "1.7.10";
             string mainClass = neoForgeProfile ? "cpw.mods.bootstraplauncher.BootstrapLauncher" : "fixture.Probe";
-            if (neoForgeProfile) game += " --fml.neoForgeVersion 21.1.243";
+            if (neoForgeProfile) game += " --fml.neoForgeVersion 21.1.262";
             string patch = JsonSerializer.Serialize(new Dictionary<string, object?> {
                 ["uid"] = "net.minecraft", ["version"] = minecraftVersion, ["type"] = "release", ["mainClass"] = mainClass, ["mainJar"] = Library("fixture:main:1:client", main),
                 ["libraries"] = libraries.Select(name => Library("fixture:" + name + ":1", jarBytes[name])).ToArray(),
@@ -271,6 +298,18 @@ public final class TestLoader extends ClassLoader {
     }
     private static void ActualArgv() {
         foreach (int major in new[] { 8, 17, 21 }) {
+            using (Fixture direct = new(major, wrapperMode: MmcRuntimeWrapperMode.DirectMain)) {
+                var directPlan = MmcRuntimeLaunchBuilder.BuildAsync(direct.Request with { Wrapper = null, Bridge = null }).GetAwaiter().GetResult();
+                var result = Run(directPlan);
+                Require(result.Mode == "first" && result.Loader == "fixture.TestLoader", "Direct launch changed the game entry or system loader.");
+                Require(result.Properties["oolloo.jlw.tmpdir"] == "" && result.Properties["oolloo.jlw.debug"] == "",
+                    "DirectMain still supplies Java Launch Wrapper properties to the JVM.");
+                Require(!directPlan.CreateStartInfo().ArgumentList.Any(arg => arg.Contains("oolloo.jlw.") || arg.Contains("JavaWrapper.jar") || arg.Contains("MmcRuntimeBridge.jar")),
+                    "DirectMain included wrapper arguments or classpath entries.");
+                Require(result.Properties["java.io.tmpdir"].StartsWith(directPlan.MutableDirectories.SessionRoot.Replace('\\', '/'), StringComparison.OrdinalIgnoreCase),
+                    "DirectMain lost the isolated JVM temporary directory.");
+                Console.WriteLine($"DIRECT_ARGV java={major} wrapper=false jlwProperties=absent");
+            }
             using Fixture fixture = new(major, unknownArgument: "--emptyMacro ${client_token} --literalTab left\tright --unclosed \"unterminated");
             var account = fixture.Request.Account;
             var request = fixture.Request with { Account = new(account.Name, account.Uuid, account.AccessToken, account.Session, account.UserType, account.UserPropertiesJson, clientToken: "") };
@@ -278,6 +317,7 @@ public final class TestLoader extends ClassLoader {
             var observed = Run(plan);
             Require(observed.Properties["java.specification.version"] == (major == 8 ? "1.8" : major.ToString()), "Explicit fixture executable does not actually run the requested Java major.");
             Require(observed.Mode == "first" && observed.Loader == "fixture.TestLoader", "Actual VM CP order or startup system loader differs from the bound plan.");
+            Require(observed.Properties["oolloo.jlw.debug"] == "false", "Wrapped launch lost the JLW debug setting.");
             Require(observed.Arguments.TakeLast(5).SequenceEqual(fixture.Request.Settings.ExtraGameTokens), "Actual Wrapper/bridge argv lost empty, Unicode, slash or quote semantics.");
             Require(Flag(observed, "--value") == "''" && Flag(observed, "--trail") == "'tail\\'" && Flag(observed, "--中文") == "'中文" && observed.Arguments.Contains("path'") &&
                 Flag(observed, "--emptyMacro") == "" && Flag(observed, "--literalTab") == "left\tright" && Flag(observed, "--unclosed") == "\"unterminated",

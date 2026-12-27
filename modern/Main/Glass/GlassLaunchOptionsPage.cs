@@ -294,7 +294,8 @@ internal sealed class GlassLaunchOptionsPage : GlassWorkspacePage
             GlassSettingRows.Row(fields, LauncherText.Get("禁止更新 Mod"), LauncherText.Get("检查更新时跳过此版本的 Mod。"), GlassSettingRows.Switch("VersionAdvanceDisableModUpdate"));
             GlassSettingRows.Row(fields, LauncherText.Get("关闭文件校验"), LauncherText.Get("启动时不再校验游戏资源文件，可能导致缺失文件不被发现。"), GlassSettingRows.Switch("VersionAdvanceAssetsV2"));
         }
-        GlassSettingRows.Row(fields, LauncherText.Get("禁用 Java Launch Wrapper"), LauncherText.Get("遇到启动兼容性问题时再开启。"), GlassSettingRows.Switch(_prefix + "AdvanceDisableJLW"));
+        GlassSettingRows.Row(fields, LauncherText.Get("禁用 Java Launch Wrapper"), LauncherText.Get("全局或实例中任一处开启此选项，下次启动游戏时即禁用 JLW。旧版 Java 可能无法处理中文路径。"), GlassSettingRows.Switch(_prefix + "AdvanceDisableJLW"));
+        GlassSettingRows.Row(fields, LauncherText.Get("禁用模组键位保护补丁"), LauncherText.Get("全局或实例中任一处开启此选项，下次启动游戏时即禁用补丁。部分 Forge 或 NeoForge 版本可能会重置模组键位。"), GlassSettingRows.Switch(_prefix + "AdvanceDisableKeybindPatch"));
         GlassSettingRows.Row(fields, LauncherText.Get("禁用 LWJGL Unsafe Agent"), LauncherText.Get("遇到启动兼容性问题时再开启。"), GlassSettingRows.Switch(_prefix + "AdvanceDisableLUA"));
         if (_instance is null) {
             GlassSettingRows.Row(fields, LauncherText.Get("使用高性能显卡"), LauncherText.Get("让游戏优先使用独立显卡。"), GlassSettingRows.Switch("LaunchAdvanceGraphicCard"));

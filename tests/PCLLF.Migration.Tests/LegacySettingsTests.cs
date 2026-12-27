@@ -108,7 +108,13 @@ internal static class LegacySettingsTests {
         // Notes use a version dismissal. Project favorites own their global JSON store;
         // the obsolete per-file favorite key is deliberately absent from active settings.
         // Base entries and the workbench's own copies of the personalisation settings.
-        Equal(270 + ShellScopedSettings.Keys.Count, fixture.Entries.Count);
+        Equal(272 + ShellScopedSettings.Keys.Count, fixture.Entries.Count);
+        foreach (var (key, source) in new[] { ("LaunchAdvanceDisableKeybindPatch", LegacySettingSource.Normal),
+            ("VersionAdvanceDisableKeybindPatch", LegacySettingSource.Instance) }) {
+            Equal(source, fixture.Entries[key].Source);
+            Equal(false, fixture.Entries[key].DefaultValue);
+            Equal(false, ShellScopedSettings.IsScoped(key));
+        }
         Equal(false, fixture.Entries["UiHiddenOtherLinks"].DefaultValue);
         Equal(LegacySettingSource.Instance, fixture.Entries["VersionLoginMethod"].Source);
         Equal("", fixture.Entries["VersionLoginMethod"].DefaultValue);

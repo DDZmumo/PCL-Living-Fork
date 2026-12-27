@@ -327,6 +327,9 @@ public static class MmcLaunch {
                 MmcLaunchPreferences.Revalidate(instance, preferences);
                 authentication.Revalidate(instance, ModLaunch.McLoginLoader.Output, java.Java);
                 runtime = MmcRuntimeLaunchBuilder.BuildPreparedAsync(admission.Lease, prepared, request, token).GetAwaiter().GetResult();
+                ModLaunch.McLaunchLog("使用 JLW：" + (settings.WrapperMode == MmcRuntimeWrapperMode.JavaWrapper));
+                if (runtime.Inputs.Any(input => input.Identity == "support:mod-keybinds"))
+                    ModLaunch.McLaunchLog("已添加模组键位保护启动参数（ModKeybindPatch）");
                 var classes = MmcClasspathInspector.ObserveAsync(runtime, token).GetAwaiter().GetResult();
                 string wrapperHash = Support("JavaWrapper.jar")?.Sha256 ?? Convert.ToHexStringLower(SHA256.HashData("PCLLF:direct-main:v1"u8));
                 var authority = MmcLaunchAuthorityEvaluator.Evaluate(prepared.Definition, prepared.BoundPlan, saved.Resolved.Resolution.Profile,

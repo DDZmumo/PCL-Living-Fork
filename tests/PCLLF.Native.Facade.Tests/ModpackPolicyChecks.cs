@@ -363,7 +363,7 @@ internal static class ModpackPolicyChecks {
             foreach (string prefix in new[] { "Launch", "Version" }) {
                 foreach (string suffix in new[] { "ArgumentTitle", "ArgumentInfo", "ArgumentIndieV2", "ArgumentPriority",
                     "ArgumentWindowWidth", "ArgumentWindowHeight", "ArgumentWindowType", "ArgumentVisible",
-                    "AdvanceGraphicCard", "AdvanceDisableLUA", "AdvanceAssetsV2", "AdvanceGame", "ServerEnter" })
+                    "AdvanceGraphicCard", "AdvanceDisableLUA", "AdvanceDisableKeybindPatch", "AdvanceAssetsV2", "AdvanceGame", "ServerEnter" })
                     Native.Check(ModpackPolicy.Setting(prefix + suffix) == PackFeature.Arguments && PackGuard.ProtectsSetting(prefix + suffix),
                         "Unprotected game option: " + prefix + suffix);
                 foreach (var (key, feature) in new[] { ("ArgumentRamType", PackFeature.Memory), ("RamType", PackFeature.Memory),

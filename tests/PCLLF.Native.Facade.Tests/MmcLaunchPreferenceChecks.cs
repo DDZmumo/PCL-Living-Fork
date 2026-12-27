@@ -31,6 +31,33 @@ internal static class MmcLaunchPreferenceChecks {
         var imported = backend.ImportAsync(new(archive, version, "preference-fixture", new("windows", "x86_64", 8))).GetAwaiter().GetResult();
         Native.Check(imported.Status == MmcInstanceBackendStatus.Succeeded, "Preference fixture failed to publish: " + imported.Failure);
         var instance = new ModMinecraft.McInstance(version); var cfg = imported.PackageConfiguration!; Guid session = Guid.NewGuid();
+        var defaults = MmcLaunchPreferences.Capture(instance, cfg, session);
+        Native.Check(!defaults.RuntimeSettings.DisableKeybindPatch, "A new MMC instance disabled keybind protection by default.");
+        void CheckPatchChangeRejected(string scope) {
+            try { MmcLaunchPreferences.Revalidate(instance, defaults); }
+            catch (IOException) { return; }
+            throw new Exception($"Changing the {scope} keybind patch preference did not invalidate the MMC launch snapshot.");
+        }
+        Settings.Entries["LaunchAdvanceDisableKeybindPatch"].ValueCache[""] = true;
+        CheckPatchChangeRejected("global");
+        Settings.Entries["LaunchAdvanceDisableKeybindPatch"].ValueCache[""] = false;
+        MmcLaunchPreferences.Revalidate(instance, defaults);
+        Settings.SetInstanceUserPreference("VersionAdvanceDisableKeybindPatch", true, instance);
+        CheckPatchChangeRejected("instance");
+        foreach (bool global in new[] { true, false })
+        foreach (bool local in new[] { true, false }) {
+            Settings.Entries["LaunchAdvanceDisableJLW"].ValueCache[""] = global;
+            Settings.SetInstanceUserPreference("VersionAdvanceDisableJLW", local, instance);
+            var expected = global || local ? MmcRuntimeWrapperMode.DirectMain : MmcRuntimeWrapperMode.JavaWrapper;
+            foreach (bool globalPatch in new[] { true, false })
+            foreach (bool localPatch in new[] { true, false }) {
+                Settings.Entries["LaunchAdvanceDisableKeybindPatch"].ValueCache[""] = globalPatch;
+                Settings.SetInstanceUserPreference("VersionAdvanceDisableKeybindPatch", localPatch, instance);
+                var settings = MmcLaunchPreferences.Capture(instance, cfg, session).RuntimeSettings;
+                Native.Check(settings.WrapperMode == expected && settings.DisableKeybindPatch == (globalPatch || localPatch),
+                    $"Wrong MMC settings for JLW disable={global}/{local}, keybind patch disable={globalPatch}/{localPatch}.");
+            }
+        }
         var package = MmcLaunchPreferences.Capture(instance, cfg, session);
         Native.Check(package.RuntimeSettings.UserJvmTokens.SequenceEqual(new[] { "-Dhello=a b", "", "-Dduplicate=one", "-Dduplicate=two" }), "Package JVM tokens were joined, deduplicated or lost an explicit empty token.");
         Native.Check(imported.BoundPlan!.CompiledProfile.JvmArguments.Any(value => value.Value == "-Drequired=kept"), "Required component JVM args are missing from the separate Core plan.");
@@ -81,11 +108,16 @@ internal static class MmcLaunchPreferenceChecks {
         var invalid = cfg with { Values = cfg.Values.SetItem("MaxMemAlloc", "") };
         rejected = false; try { MmcLaunchPreferences.Capture(instance, invalid, session); } catch (InvalidDataException) { rejected = true; }
         Native.Check(rejected, "Empty numeric override silently inherited defaults.");
+        Settings.SetInstanceUserPreference("VersionAdvanceDisableKeybindPatch", true, instance);
         instance.Config.Save();
         using (var reopened = new InstanceConfigProvider(version)) {
             var saved = MmcIniConfiguration.CapturePreferences(reopened);
+            Native.Check(bool.Parse(saved.Ini["VersionAdvanceDisableKeybindPatch"]), "MMC keybind patch preference did not survive reopen.");
             Native.Check(saved.Ini["MmcJvmArgsMode"] == "InheritGlobal" && saved.Ini["MmcWindowMode"] == "Custom" && saved.Config["InstanceForcedJava"] is JObject, "Queued preferences did not survive reopen coherently.");
         }
+        Settings.ResetInstanceUserPreference("VersionAdvanceDisableKeybindPatch", instance);
+        Native.Check(!MmcLaunchPreferences.Capture(instance, cfg, session).RuntimeSettings.DisableKeybindPatch,
+            "Resetting MMC keybind patch protection did not restore the enabled default.");
         string ordinaryRoot = Path.Combine(root, "ordinary-temp"); Directory.CreateDirectory(ordinaryRoot); var ordinary = new ModMinecraft.McInstance(ordinaryRoot);
         Settings.SetInstanceUserPreference("VersionAdvanceJvm", "-Dordinary=preserved", ordinary); ordinary.Config.Save();
         Native.Check(Settings.Get<string>("VersionAdvanceJvm", ordinary) == "-Dordinary=preserved" && !File.ReadAllText(Path.Combine(ordinaryRoot, "PCL", "Setup.ini")).Contains("MmcJvmArgsMode"), "Ordinary instance settings gained MMC mode behavior.");

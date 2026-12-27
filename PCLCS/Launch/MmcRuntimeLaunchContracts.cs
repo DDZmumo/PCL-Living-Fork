@@ -17,6 +17,7 @@ public sealed record MmcRuntimeDirectorySnapshot(string ViewKey, string NativeDi
 public sealed record MmcRuntimeSettingsSnapshot(string DisplayName, string LauncherName, string LauncherVersion,
     int MinimumMemoryMiB, int MaximumMemoryMiB, int ResolutionWidth, int ResolutionHeight, Guid SessionId) {
     public MmcRuntimeWrapperMode WrapperMode { get; init; } = MmcRuntimeWrapperMode.JavaWrapper;
+    public bool DisableKeybindPatch { get; init; }
     public ImmutableArray<string> UserJvmTokens { get; init; } = [];
     public ImmutableArray<string> ExtraGameTokens { get; init; } = [];
     public ImmutableArray<MmcJavaConstraint> PlatformJavaConstraints { get; init; } = [];

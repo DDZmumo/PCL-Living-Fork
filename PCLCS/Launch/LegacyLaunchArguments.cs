@@ -214,6 +214,7 @@ public void McLaunchJava(LegacyLaunchTask<int, int> Task)
 
         var gameVersion = McInstanceSelected.Version;
         if (CurrentLaunchOptions?.SaveBatch is null && gameVersion.Reliable &&
+            !Setting<bool>("LaunchAdvanceDisableKeybindPatch") && !Setting<bool>("VersionAdvanceDisableKeybindPatch", McInstanceSelected) &&
             gameVersion.ModLoaderVersions.Any(loader =>
                 ModKeybindPatch.Applies(loader.Key, gameVersion.VanillaName, loader.Value, McLaunchJavaSelected.Version.Major)))
         {
@@ -221,6 +222,7 @@ public void McLaunchJava(LegacyLaunchTask<int, int> Task)
             {
                 string agent = ModKeybindPatch.StageLegacy(host.PureFolder());
                 Args.Add($"\"{ModKeybindPatch.Argument(agent, McInstanceSelected.PathIndie)}\"");
+                McLaunchLog("已添加模组键位保护启动参数（ModKeybindPatch）");
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             {
