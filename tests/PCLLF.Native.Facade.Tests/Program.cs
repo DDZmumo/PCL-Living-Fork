@@ -27,6 +27,7 @@ internal static class Program
         ["shell-style-chooser"] = ShellPersonalizationChecks.ChooserSavesBothStyles,
         ["glass-window"] = environment => GlassWindowIntegrationChecks.Run(environment),
         ["glass-sidebar-refresh"] = environment => GlassWindowIntegrationChecks.Run(environment, sidebarRefreshOnly: true),
+        ["classic-report-dialog"] = GlassModalLifecycleChecks.ClassicReportDialog,
         ["classic-shell"] = OriginalClassicFrontendChecks.Run,
         ["glass-tooltip-hover"] = _ => GlassWindowIntegrationChecks.CheckScrollingToolTip(),
         ["terracotta-lobby"] = TerracottaLobbyChecks.Run,

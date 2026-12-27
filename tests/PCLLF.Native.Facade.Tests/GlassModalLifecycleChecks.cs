@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 extern alias classic;
+extern alias classicPresentation;
 extern alias classicWpf;
+using ClassicShell = classicPresentation::PCLLF.Presentation.Shell;
 using ClassicEffects = classicWpf::PCLLF.Wpf.Glass.UiEffects;
 using System.Reflection;
 using System.Collections.Concurrent;
@@ -219,6 +221,31 @@ internal static class GlassModalLifecycleChecks {
             Native.Check(request.IsExited && request.Result is null && !request.WaitFrame.Continue && actions == 0,
                 "Dismissing a dialog selected an action without an explicit choice.");
         }
+    }
+
+    internal static void ClassicReportDialog(FixtureEnvironment environment) {
+        var window = new Window();
+        try {
+            foreach (int choice in new[] { 1, 3 }) {
+                var panel = new Grid();
+                var queue = new ConcurrentQueue<ClassicShell.MainMessageData<int, int>>();
+                var host = new ClassicShell.MainMessageHost<ClassicShell.MainMessageData<int, int>, int> {
+                    Window = () => window, Panel = () => panel, IsUiThread = () => true, DragStop = () => { },
+                    Queue = () => queue, Create = () => new(), Text = 1,
+                    CreateText = request => {
+                        request.Result = choice;
+                        request.WaitFrame.Continue = false;
+                        return new Border();
+                    }
+                };
+                var messages = new ClassicShell.MainMessageRuntime<ClassicShell.MainMessageData<int, int>, int, int>(host);
+                int result = messages.Show("Fixture", "Minecraft 出现错误", "确定", "", "导出错误报告");
+                Native.Check(result == choice && queue.IsEmpty && panel.Children.Count == 1,
+                    $"Classic report returned before the user chose button {choice}.");
+                messages.Show("Notice");
+                Native.Check(queue.Count == 1, "An ordinary notification unexpectedly waited for input.");
+            }
+        } finally { window.Close(); }
     }
 
     private static void PresentationFailureDoesNotChooseAnAction() {
