@@ -11,6 +11,7 @@ internal static class WorldBackupPipelineTests {
         yield return ("mod update distinguishes active, uncertain, exited and other-folder game sessions", ModUpdateSessions);
         yield return ("world backup pipeline captures verified files and empty folders then restores with a real undo point", CaptureRestoreRoundTrip);
         yield return ("world backup pipeline retention protects manual points and other worlds", PerWorldRetention);
+        yield return ("world backup retention keeps the committed ID after clock correction", ClockCorrectionRetention);
         yield return ("world backup unlimited retention preserves all captures and restore safety points", UnlimitedRetention);
         yield return ("world backup pipeline cancellation and bad destinations release busy state and owned staging", CaptureFailureCleanup);
         yield return ("world backup pipeline commit faults cancellation and persisted journal recovery preserve current world", RestoreFailureAndRecovery);
@@ -211,6 +212,40 @@ internal static class WorldBackupPipelineTests {
         Equal(1, points.Count(point => (string?)point["world"] == "World B"));
         AssertClean(context);
     }
+    private static void ClockCorrectionRetention() {
+        using Fixture fixture = new();
+        Context context = new(fixture);
+        string game = context.Owner.GameFolder;
+        string level = Path.Combine(context.World("World A", [1]), "level.dat");
+        void AdvanceTimestamp(string id) {
+            string path = Path.Combine(context.Engine.Store(game), "points", id, "manifest.json");
+            JObject manifest = JObject.Parse(File.ReadAllText(path));
+            manifest["created"] = DateTime.UtcNow.AddDays(1);
+            File.WriteAllText(path, manifest.ToString());
+        }
+        AdvanceTimestamp(context.Engine.CaptureWorld(game, "World A", "automatic", 1, default));
+        string single = context.Engine.CaptureWorld(game, "World A", "automatic", 1, default);
+        Equal(single, (string?)context.Engine.Points(game).Single()["id"]);
+        AdvanceTimestamp(single);
+        string batch = context.Engine.CaptureFolder(game, "automatic", 1, default).Single();
+        Equal(batch, (string?)context.Engine.Points(game).Single()["id"]);
+        string manual = context.Engine.CaptureWorld(game, "World A", "manual", 1, default);
+        Equal(batch, (string?)context.Engine.Points(game).Single(item => !context.Engine.IsManualPoint(item))["id"]);
+
+        if (OperatingSystem.IsWindows()) {
+            // Cleanup by file handle must finish before Restore invokes retention.
+            AdvanceTimestamp(batch);
+            File.WriteAllBytes(level, [2]);
+            string? undo = context.Engine.Restore(game, batch, 1, default);
+            Sequence(new byte[] { 1 }, File.ReadAllBytes(level));
+            Equal(undo, (string?)context.Engine.Points(game).Single(item => !context.Engine.IsManualPoint(item))["id"]);
+            context.Engine.Restore(game, undo!, 1, default);
+            Sequence(new byte[] { 2 }, File.ReadAllBytes(level));
+        }
+        Equal(manual, (string?)context.Engine.Points(game).Single(context.Engine.IsManualPoint)["id"]);
+        AssertClean(context);
+    }
+
     private static void UnlimitedRetention() {
         using Fixture fixture = new(); Context context = new(fixture);
         string world = context.World("World A", [1]);

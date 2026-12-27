@@ -691,7 +691,7 @@ public sealed partial class WorldBackupEngine<TInstance> where TInstance : class
                 // Cleanup failure retains the committed journal for later retry, without reporting a failed restore.
                 try { RecoverCore(gameFolder, CancellationToken.None); }
                 catch (Exception ex) { host.Warn(ex, "存档已恢复，暂未清理恢复事务目录"); }
-                if (undo is not null && !HasPendingRecovery(gameFolder)) Prune(gameFolder, identifier, retention);
+                if (undo is not null && !HasPendingRecovery(gameFolder)) Prune(gameFolder, identifier, retention, undo);
                 NotifyChanged();
             }
             progress?.Invoke(1);

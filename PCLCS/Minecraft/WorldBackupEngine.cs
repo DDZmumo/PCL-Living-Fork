@@ -370,9 +370,14 @@ public sealed partial class WorldBackupEngine<TInstance> where TInstance : class
         return ManualReason(point["reason"]?.ToString());
     }
 
-    private void Prune(string gameFolder, string identifier, int count) {
+    private void Prune(string gameFolder, string identifier, int count, string committedId) {
         if (count == 0) return; // Unlimited retention still performs capture/restore validation.
-        foreach (JObject point in Points(gameFolder).Where(item => string.Equals(item["world"]!.ToString(), identifier, StringComparison.OrdinalIgnoreCase) && !IsManualPoint(item)).Skip(Retain(count))) {
+        // A clock correction can make the just-committed safety point look older than every other backup.
+        // Stable ordering preserves the creation-time order of remaining automatic points.
+        var automatic = Points(gameFolder)
+            .Where(item => string.Equals((string?)item["world"], identifier, StringComparison.OrdinalIgnoreCase) && !IsManualPoint(item))
+            .OrderByDescending(item => (string?)item["id"] == committedId);
+        foreach (JObject point in automatic.Skip(Retain(count))) {
             try { DeleteTree(Store(gameFolder), PointFolder(gameFolder, point["id"]!.ToString())); }
             catch (Exception ex) { host.Warn(ex, "新备份已保存，但清理旧存档备份失败"); }
         }
@@ -388,7 +393,7 @@ public sealed partial class WorldBackupEngine<TInstance> where TInstance : class
             RequireStopped(gameFolder, exitedProcess);
             RecoverCore(gameFolder, token);
             string id = CaptureCore(gameFolder, identifier, reason, token, FileTaskProgress.Slice(progress, 0, 0.98));
-            Prune(gameFolder, identifier, retention);
+            Prune(gameFolder, identifier, retention, id);
             NotifyChanged();
             progress?.Invoke(1);
             return id;
@@ -430,8 +435,9 @@ public sealed partial class WorldBackupEngine<TInstance> where TInstance : class
                 token.ThrowIfCancellationRequested();
                 string folder = folders[index], identifier = Path.GetFileName(folder); int count = Math.Max(1, folders.Count);
                 RequireStopped(gameFolder, exitedProcess);
-                result.Add(CaptureCore(gameFolder, identifier, reason, token, FileTaskProgress.Slice(progress, (double)index / count, (index + 0.98) / count)));
-                Prune(gameFolder, identifier, retention);
+                string id = CaptureCore(gameFolder, identifier, reason, token, FileTaskProgress.Slice(progress, (double)index / count, (index + 0.98) / count));
+                result.Add(id);
+                Prune(gameFolder, identifier, retention, id);
             }
             NotifyChanged();
             progress?.Invoke(1);
