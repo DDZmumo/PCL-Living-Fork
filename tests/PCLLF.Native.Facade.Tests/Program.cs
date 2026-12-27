@@ -24,6 +24,8 @@ internal static class Program
         ["shell-personalization"] = ShellPersonalizationChecks.Run,
         ["shell-language"] = LanguageChecks.Run,
         ["glass-window"] = environment => GlassWindowIntegrationChecks.Run(environment),
+        ["instance-folder-menu"] = environment => GlassWindowIntegrationChecks.Run(environment, instanceCheck: InstanceFolderMenuChecks.Run),
+        ["instance-loading"] = environment => GlassWindowIntegrationChecks.Run(environment, instanceCheck: InstanceLoadingChecks.Run),
         ["glass-sidebar-refresh"] = environment => GlassWindowIntegrationChecks.Run(environment, sidebarRefreshOnly: true),
         ["glass-tooltip-hover"] = _ => GlassWindowIntegrationChecks.CheckScrollingToolTip(),
         ["terracotta-lobby"] = TerracottaLobbyChecks.Run,
