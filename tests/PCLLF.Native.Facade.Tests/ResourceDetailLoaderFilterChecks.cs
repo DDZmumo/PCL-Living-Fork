@@ -244,8 +244,9 @@ internal static class ResourceDetailLoaderFilterChecks
         where TVersion : ResourceVersionModelData, new() {
         IReadOnlyList<TVersion> Current() => (IReadOnlyList<TVersion>)Native.Property(controller.GetType(), "StarVersions").GetValue(controller)!;
         Native.Check(AutomationProperties.GetAutomationId(stars) == "Resource.ProjectStars" &&
-            stars.Visibility == Visibility.Visible && stars.IsEnabled && Current().SequenceEqual(files),
-            "The project action was absent or restricted to the selected loader, Minecraft version or expanded card.");
+            stars.Visibility == Visibility.Visible, "The project star action is missing or hidden.");
+        Native.Check(stars.IsEnabled, "A successful file list left the project star action disabled.");
+        Native.Check(Current().SequenceEqual(files), "The star picker was restricted to a filter or expanded card.");
         var foreign = Files<TVersion>()[0];
         foreign.ProjectId = "another-project";
         foreign.Id = "foreign";
@@ -536,7 +537,7 @@ internal static class ResourceDetailLoaderFilterChecks
                 Additional = Arguments(new classic::PCL.ResourceProject(ProjectMetadata()))
             };
             classic::PCL.ModMain.FrmMain = window;
-            var page = new classic::PCL.PageDownloadResourceDetail();
+            var page = new classic::PCL.PageDownloadResourceDetail(autoRun: false);
             var translate = (FrameworkElement)page.FindName("BtnIntroTranslate");
             var actions = (WrapPanel)translate.Parent;
             var notes = actions.Children.OfType<classic::PCL.MyButton>().Single(button => button.Text == "资源备注");
@@ -549,6 +550,7 @@ internal static class ResourceDetailLoaderFilterChecks
                     $"Translate and note actions are too close at width {width}.");
             }
             var loader = (classic::PCL.ModLoader.LoaderTask<int, List<classic::PCL.ResourceVersion>>)Native.Get(page, "ResourceFileLoader")!;
+            Native.Check(loader.State == classic::PCL.ModBase.LoadState.Waiting, "The offline fixture started a real resource request.");
             loader.Output = Files<classic::PCL.ResourceVersion>();
             object controller = Native.Property(page.GetType(), "Service").GetValue(page)!;
             Native.Call(controller.GetType(), "LoadPageArguments", controller);
@@ -559,6 +561,12 @@ internal static class ResourceDetailLoaderFilterChecks
                 (panel, text) => panel.Children.OfType<classic::PCL.MyRadioButton>().Single(button => button.Text == text).PerformClick(),
                 panel => panel.Children.OfType<classic::PCL.MyCard>().Select(card => card.Title).ToArray());
             var stars = (FrameworkElement)page.FindName("BtnIntroStars");
+            CheckProjectAction(controller, stars, loader.Output);
+            loader.State = classic::PCL.ModBase.LoadState.Failed;
+            Native.Call(controller.GetType(), "LoadState", controller);
+            Native.Check(!stars.IsEnabled, "A failed request left the previous star action enabled.");
+            loader.State = classic::PCL.ModBase.LoadState.Finished;
+            Native.Call(controller.GetType(), "LoadOnFinish", controller);
             CheckProjectAction(controller, stars, loader.Output);
             loader.Output.RemoveAll(file => file.Id == "older");
             Native.Call(controller.GetType(), "LoadOnFinish", controller);
