@@ -259,4 +259,37 @@ public partial class Settings
 {
     internal static bool GlobalSiteActive => Backend.Get("LfSkinSiteActive") is 1;
     internal static Provider StoredLoginType => Microsoft.VisualBasic.CompilerServices.Conversions.ToGenericParameter<Provider>(Backend.Get("LoginType"));
+
+    internal static void SaveRemovedSite(List<SkinSite> sites, bool clearGlobal)
+    {
+        string json = sites.Count == 0 ? "" : Newtonsoft.Json.JsonConvert.SerializeObject(sites);
+        if (!clearGlobal) {
+            Backend.WriteAccountValues(new Dictionary<string, object?> { ["LfSkinSites"] = json });
+            return;
+        }
+#if PCLLF_CLASSIC
+        const Provider primary = Provider.Legacy;
+#else
+        var primary = LauncherAccountSession.Primary;
+#endif
+        Backend.WriteWithoutSelectedSite(json, StoredLoginType == Provider.Auth ? primary : null);
+    }
+}
+
+internal static partial class GlassSkinSites
+{
+    // An instance pin masks the effective provider and can select a different site.
+    // Only the persisted global identity decides whether its selection must be reset.
+    internal static bool RemoveSite(List<SkinSite> sites, SkinSite target)
+    {
+        lock (StoreGate) {
+            if (!sites.Remove(target)) return false;
+            var raw = Settings.Get<string>("LfSkinSiteSelection");
+            Selection? global = string.IsNullOrEmpty(raw) ? null :
+                Newtonsoft.Json.JsonConvert.DeserializeObject<Selection>(raw);
+            bool clearGlobal = global != null && SameServer(global.Server, target.Server);
+            Settings.SaveRemovedSite(sites, clearGlobal);
+            return clearGlobal;
+        }
+    }
 }

@@ -22,6 +22,7 @@ internal static class LauncherAccountSession {
     private sealed record ExternalCharacterSwitch(object Owner, Dispatcher Dispatcher);
     private static ExternalCharacterSwitch? _externalCharacterSwitch;
     private static LoginType _primary = LoginType.Legacy;
+    internal static LoginType Primary => _primary;
     internal static LoginType Current => Settings.Get<LoginType>("LoginType");
     internal static bool MicrosoftSignedIn => !string.IsNullOrEmpty(Settings.Get<string>("CacheMsV2OAuthRefresh"));
     internal static string OfflineName => (Settings.Get<string>("LoginLegacyName") ?? "").BeforeFirst("¨").Trim();

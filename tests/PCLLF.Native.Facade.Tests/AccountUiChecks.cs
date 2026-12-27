@@ -167,6 +167,31 @@ internal static class AccountUiChecks
                     GlassSkinSites.CurrentForLaunch()?.Profile.Id == "b" &&
                     GlassSkinSites.Load().Select(site => site.Server).SequenceEqual(["https://two.invalid/api", "https://other.invalid/api"]),
                     "Removing a named site also deleted a different server.");
+                string globalSites = Settings.Get<string>("LfSkinSites");
+                string globalRole = Settings.Get<string>("LfSkinSiteSelection");
+                var selection = Native.State(typeof(ModMinecraft), "_McInstanceSelected");
+                foreach (string pin in new[] { "microsoft", "offline" }) {
+                    Settings.WriteSkinSiteAccounts(globalSites);
+                    Settings.Set("LfSkinSiteActive", 1);
+                    Settings.Set("LfSkinSiteSelection", globalRole);
+                    Settings.Set("LoginType", ModLaunch.McLoginType.Auth);
+                    string path = Path.Combine(environment.Data, "site-removal", "versions", pin);
+                    Directory.CreateDirectory(path);
+                    var instance = new ModMinecraft.McInstance(path);
+                    Settings.Set(InstanceLogin.Setting, pin, instance);
+                    selection.SetValue(null, instance);
+                    try {
+                        Native.Check(!GlassSkinSites.IsActive && Settings.GlobalSiteActive, "The pin did not mask the global site.");
+                        Native.Check(Remove("Other", "https://other.invalid/api") && Settings.GlobalSiteActive &&
+                            Settings.Get<string>("LfSkinSiteSelection") == globalRole && Settings.StoredLoginType == ModLaunch.McLoginType.Auth,
+                            "An unrelated site removal discarded the hidden global selection.");
+                        Native.Check(Remove("Shared", "https://two.invalid/api") && InstanceLogin.Active.Value == pin &&
+                            !Settings.GlobalSiteActive && Settings.Get<string>("LfSkinSiteSelection") == "" &&
+                            Settings.StoredLoginType == LauncherAccountSession.Primary, "Deleting the hidden global site left a stale login.");
+                    } finally { selection.SetValue(null, null); }
+                    Native.Check(LauncherAccountSession.Current != ModLaunch.McLoginType.Auth && GlassSkinSites.CurrentForLaunch() == null,
+                        "Returning to defaults reactivated a removed site.");
+                }
             }
             scope.AssertIdle();
             Console.WriteLine("PASS glass-account-ui: saved account, real provider loader, encrypted session, avatar identity, sign-out, error and cancellation without the old login controls.");

@@ -247,12 +247,24 @@ public sealed partial class LegacySettingsEngine<TInstance, TEntry, TPlan>
         lock (accountSync()) return entries().Values.Where(item => IsAccountSetting(item) && item.Key.StartsWith(prefix, StringComparison.Ordinal)).
             ToDictionary(item => item.Key, item => GetCore(item.Key, null), StringComparer.Ordinal);
     }
-    public void WriteAccountValues(IDictionary<string, object?> values) {
+    public void WriteAccountValues(IDictionary<string, object?> values) => WriteAccountBatch(values, resettingSite: false);
+
+    // Commit a site removal and its global selection as one verified, rollback-capable write.
+    public void WriteWithoutSelectedSite(string sites, object? fallbackProvider) {
+        var values = new Dictionary<string, object?> {
+            ["LfSkinSites"] = sites, ["LfSkinSiteSelection"] = "", ["LfSkinSiteActive"] = 0
+        };
+        if (fallbackProvider != null) values["LoginType"] = fallbackProvider;
+        WriteAccountBatch(values, resettingSite: true);
+    }
+
+    private void WriteAccountBatch(IDictionary<string, object?> values, bool resettingSite) {
         lock (accountSync()) {
             TPlan plan = createPlan();
             plan.CurrentIdentify = host.Identify();
             foreach (KeyValuePair<string, object?> item in values) {
-                if (!entries().TryGetValue(item.Key, out TEntry? entry) || !UsesAccountStore(entry)) throw new ArgumentException("不支持的账号设置项");
+                bool siteField = resettingSite && item.Key is "LfSkinSiteSelection" or "LfSkinSiteActive";
+                if (!entries().TryGetValue(item.Key, out TEntry? entry) || (!siteField && !UsesAccountStore(entry))) throw new ArgumentException("不支持的账号设置项");
                 object typed = Coerce(item.Value, entry.Type);
                 string plain = entry.Type.IsEnum ? Convert.ToInt32(typed, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture) : Convert.ToString(typed, CultureInfo.InvariantCulture)!;
                 string raw = entry.Encrypted ? LegacySettingsCrypto.Encrypt(plain, EncryptionKey(plan.CurrentIdentify)) : plain;

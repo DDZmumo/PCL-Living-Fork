@@ -257,7 +257,7 @@ internal sealed class LauncherAgentAccountBridge : ILauncherAccountBridge
             {
                 List<SkinSite> sites = GlassSkinSites.Load();
                 cancellationToken.ThrowIfCancellationRequested();
-                if (LauncherApplicationServices.IsLaunchActive() || LauncherApplicationServices.IsAccountOperationActive())
+                if (InstanceLogin.Picking != null || LauncherApplicationServices.IsLaunchActive() || LauncherApplicationServices.IsAccountOperationActive())
                     return new LauncherAccountActionResult(false, "登录或启动任务尚未结束，暂无法删除皮肤站。");
 
                 bool hasName = !string.IsNullOrWhiteSpace(name);
@@ -267,21 +267,14 @@ internal sealed class LauncherAgentAccountBridge : ILauncherAccountBridge
                     && (!hasAddress || GlassSkinSites.SameServer(site.Server, apiUrl!))).Take(2).ToArray();
                 if (matches.Length > 1)
                     return new LauncherAccountActionResult(false, "有多个匹配的皮肤站，请指定唯一的站点地址。");
-                bool clearSelection = false;
-                var current = GlassSkinSites.Current(sites);
-                if (matches.Length == 0 || !sites.Remove(matches[0]))
+                if (matches.Length == 0)
                 {
                     return new LauncherAccountActionResult(false, "未找到匹配的外置皮肤站。");
                 }
 
-                if (GlassSkinSites.Current(sites) is null)
-                    clearSelection = ReferenceEquals(current?.Site, matches[0]);
-                GlassSkinSites.Save(sites);
-                if (clearSelection)
-                {
-                    GlassSkinSites.Deactivate();
+                cancellationToken.ThrowIfCancellationRequested();
+                if (GlassSkinSites.RemoveSite(sites, matches[0]) && InstanceLogin.Active.Method == null)
                     LauncherAccountSession.ApplyExternalSelection();
-                }
                 return new LauncherAccountActionResult(true, "已移除 1 个外置皮肤站配置。");
             }).ConfigureAwait(false);
         }
