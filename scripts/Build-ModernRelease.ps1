@@ -40,7 +40,11 @@ try {
             '-p:PublishSingleFile=true', '-p:IncludeNativeLibrariesForSelfExtract=true', '-p:EnableCompressionInSingleFile=false',
             '-p:PublishReadyToRun=false', '-p:PublishTrimmed=false', '-p:DebugType=none', '-p:DebugSymbols=false')
     }
-    if ($NeuroScene) { $publishArgs += '-p:EnableNeuroScene=true' }
+    if ($NeuroScene) {
+        $compact = Join-Path $generatedFolder 'NeuroCompact'
+        & (Join-Path $PSScriptRoot 'Compress-NeuroResources.ps1') -OutputDirectory $compact
+        $publishArgs += @('-p:EnableNeuroScene=true', "-p:NeuroCompactRoot=$compact")
+    }
     if ($EnableLegacyLink) { $publishArgs += '-p:EnableLegacyLink=true' }
     if ($OfficialRelease) { $publishArgs += '-p:LFOfficialRelease=true' }
     if ($OutputPath) { $publishArgs += @('--output', $OutputPath) }

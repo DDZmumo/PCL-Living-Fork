@@ -11,6 +11,8 @@
 
 感谢原画 [@lingyouzzz](https://x.com/lingyouzzz)、动态制作 [@_shinbaru](https://x.com/_shinbaru) 与社区参与者。两套场景都保留了原始图层和粒子配置。打包时去掉了本机工程路径，用 FFmpeg 为《你的构成》和《Machine Love》分别生成 1762 × 900 和 1920 × 1080 的无音轨视频。每个场景只保存一份视频。
 
+特别版构建脚本会用 [Brotli 无损压缩](../../scripts/Compress-NeuroResources.ps1)《你的构成》的场景包和 WebWallGL 脚本，读取时按需解压。哈希清单始终校验压缩前的原始资源。启动无人机与 PCLLF 标志按界面实际解码尺寸打包，仓库原图保持不变。
+
 ## 立绘、桌宠与侧栏插画
 
 <p align="center">

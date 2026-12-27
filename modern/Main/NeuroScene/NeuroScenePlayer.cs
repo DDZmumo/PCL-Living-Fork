@@ -24,7 +24,7 @@ internal sealed class NeuroScenePlayer : IDisposable
     const string MachineHash = "3C3D682C5F6D58F0707D9C04B734946ECEDFB762EE057DC22DA8146249F5E707";
     // Repository scenes retain the layers and embed only the playback-size silent video.
     const string PackedComposition = "290AF4C73F3D7524BE143F5DAA414B3BE29066D43DDE9E828143886FB144196A";
-    const string PackedMachine = "BE507F30181662DA1DB216CD2FF1E88F43E42A3808BAE7875832F881ED1CA8C1";
+    const string PackedMachine = "45F0A13F5C432D09A3C6778932EDBB5D5ABED359F952096A9E0C4C2215C93D52";
     const int Width = 1600, Height = 900, Bytes = Width * Height * 4;
     // One slot in WPF, one for WebGL. Only the latest pending frame is consumed.
     readonly CoreWebView2SharedBuffer?[] slots = new CoreWebView2SharedBuffer[2];
@@ -95,11 +95,19 @@ internal sealed class NeuroScenePlayer : IDisposable
                 string? path = machine ? NeuroSceneOptions.MachinePackage : NeuroSceneOptions.Package;
                 if (path == null) throw new FileNotFoundException("未安装所选的创意工坊壁纸。");
                 using var file = NeuroSceneOptions.OpenRead(path);
-                bool compact = file.Length == (machine ? 15186355 : 11143868);
+                bool compact = file.Length == (machine ? 9392144 : 11143868);
                 if (!compact && (NeuroSceneOptions.Embedded(path) || file.Length != (machine ? 20033672 : 26575339)))
                     throw new InvalidDataException("场景包已更改。");
-                var data = new byte[(int)file.Length];
-                file.ReadExactly(data);
+                // The inflater already owns a fresh writable buffer for this
+                // scene. Reuse it during layer extraction instead of copying it.
+                byte[] data;
+                if (file is MemoryStream memory && memory.TryGetBuffer(out var bytes) &&
+                    bytes.Offset == 0 && bytes.Array?.Length == file.Length) {
+                    data = bytes.Array;
+                } else {
+                    data = new byte[(int)file.Length];
+                    file.ReadExactly(data);
+                }
                 string hash = Convert.ToHexString(SHA256.HashData(data));
                 string expected = compact ? (machine ? PackedMachine : PackedComposition) : (machine ? MachineHash : PackageHash);
                 if (hash != expected)

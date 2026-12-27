@@ -26,7 +26,8 @@ internal static partial class GlassWindowIntegrationChecks
         Native.Check(File.Exists(Path.Combine(output, "PCLLF.NeuroAssets.dll")) && NeuroSceneOptions.Enabled,
             "The packed preview is missing its resource assembly or did not enable the theme.");
         var assets = AppDomain.CurrentDomain.GetAssemblies().Single(a => a.GetName().Name == "PCLLF.NeuroAssets");
-        var files = assets.GetManifestResourceNames().Select(n => n.Replace('\\', '/')).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var files = assets.GetManifestResourceNames().Select(n =>
+            (n.EndsWith(".br", StringComparison.Ordinal) ? n[..^3] : n).Replace('\\', '/')).ToHashSet(StringComparer.OrdinalIgnoreCase);
         Native.Check(!files.Any(n => Path.IsPathRooted(n) || n.EndsWith("-path.txt", StringComparison.OrdinalIgnoreCase)),
             "The packed manifest contains an absolute path or a machine-specific path override.");
         foreach (var (name, workshop) in new[] { ("Package", "3853784226"), ("MachinePackage", "3523482736") }) {
@@ -39,6 +40,13 @@ internal static partial class GlassWindowIntegrationChecks
         }
         Native.Check(files.Contains("webwallgl.global.min.js") && files.Count(s => s.EndsWith("/scene.pkg", StringComparison.OrdinalIgnoreCase)) == 2,
             "The packed preview requires both scene payloads and the local WebGL player.");
+        using (var renderer = (Stream)Native.Static("PCL.NeuroSceneOptions", "OpenRead",
+            Path.Combine(output, "NeuroScene", "webwallgl.global.min.js"))!) {
+            Native.Check(renderer.CanSeek && renderer.Position == 0 && renderer.Length == 1409519 &&
+                Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(renderer)) ==
+                    "9B963EF6D0BC8E53D6335C9F651CD4194D415BC50DDC64A22B62B320851284BF",
+                "The WebGL renderer must be seekable and identical after decompression.");
+        }
         var gallery = (Array)Native.State(Native.Type("PCL.NeuroPostcards"), "Gallery").GetValue(null)!;
         Native.Check(gallery.Length >= 8, "Expected all eight sidebar illustrations.");
         foreach (object card in gallery)

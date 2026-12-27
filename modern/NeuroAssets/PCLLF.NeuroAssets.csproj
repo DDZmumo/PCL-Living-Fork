@@ -10,6 +10,11 @@
   <ItemGroup>
     <EmbeddedResource Include="@(NeuroFile)" WithCulture="false" />
   </ItemGroup>
+  <ItemGroup Condition="'$(NeuroCompactRoot)' != ''">
+    <EmbeddedResource Remove="Content/webwallgl.global.min.js;Content/Presets/3853784226/scene.pkg" />
+    <EmbeddedResource Include="$(NeuroCompactRoot)/webwallgl.global.min.js.br" WithCulture="false" LogicalName="webwallgl.global.min.js.br" />
+    <EmbeddedResource Include="$(NeuroCompactRoot)/scene.pkg.br" WithCulture="false" LogicalName="Presets/3853784226/scene.pkg.br" />
+  </ItemGroup>
   <Target Name="ValidateNeuroAssets" BeforeTargets="PrepareForBuild">
     <GetFileHash Files="@(NeuroFile)" Algorithm="SHA256">
       <Output TaskParameter="Items" ItemName="_CheckedAsset" />

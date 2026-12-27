@@ -100,9 +100,10 @@ Write-CompactScene '3853784226' $first $composition $cached '30/1' 1762 900
 $tmp = Join-Path $dest ("machine-" + [guid]::NewGuid().ToString('N') + ".mp4")
 try {
     $sourceVideo = "subfile,,start,$($machine.Start),end,$($machine.Start + $machine.Length),,:$second"
-    # Prioritize motion and fine detail without imposing a bitrate ceiling.
-    & $ffmpeg -nostdin -v error -n -threads 3 -i $sourceVideo -map 0:v:0 -an -sn -dn -map_metadata -1 -map_chapters -1 `
-        -c:v libx264 -pix_fmt yuv420p -preset slow -threads 4 -crf 16 -movflags +faststart $tmp
+    # Keep the native 1080p frame cadence. Animation tuning preserves flat
+    # colours and outlines, while four references fit H.264 level 4.1.
+    & $ffmpeg -nostdin -v error -n -filter_threads 1 -threads 1 -i $sourceVideo -map 0:v:0 -an -sn -dn -map_metadata -1 -map_chapters -1 `
+        -c:v libx264 -pix_fmt yuv420p -threads 3 -preset slow -crf 19.5 -tune animation -refs 4 -level:v 4.1 -movflags +faststart $tmp
     if ($LASTEXITCODE) { throw 'Machine Love video encoding failed.' }
     Write-CompactScene '3523482736' $second $machine $tmp '30000/1001' 1920 1080
 } finally {

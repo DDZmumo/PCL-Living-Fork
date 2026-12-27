@@ -18,8 +18,10 @@
   <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
   <PackageReference Include="K4os.Compression.LZ4" Version="1.3.8" />
   <Compile Include="NeuroScene/*.cs" />
-  <EmbeddedResource Include="NeuroScene/Drone.png" LogicalName="NeuroScene.Drone.png" />
-  <EmbeddedResource Include="Images/Branding/PCLLF.png" LogicalName="NeuroScene.PCLLogo.png" />
+  <EmbeddedResource Include="NeuroScene/Drone.png" Condition="'$(NeuroCompactRoot)' == ''" LogicalName="NeuroScene.Drone.png" />
+  <EmbeddedResource Include="Images/Branding/PCLLF.png" Condition="'$(NeuroCompactRoot)' == ''" LogicalName="NeuroScene.PCLLogo.png" />
+  <EmbeddedResource Include="$(NeuroCompactRoot)/Drone.png" Condition="'$(NeuroCompactRoot)' != ''" LogicalName="NeuroScene.Drone.png" />
+  <EmbeddedResource Include="$(NeuroCompactRoot)/PCLLogo.png" Condition="'$(NeuroCompactRoot)' != ''" LogicalName="NeuroScene.PCLLogo.png" />
   <EmbeddedResource Include="NeuroScene/Twins.png" LogicalName="NeuroScene.Twins.png" />
   <!-- Original wordmark from https://vedal.ai/img/logo-neuro-sama/simple/PNG/full/colored.png -->
   <EmbeddedResource Include="NeuroScene/NeuroLogo.png" LogicalName="NeuroScene.NeuroLogo.png" />
