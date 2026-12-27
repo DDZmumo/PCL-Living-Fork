@@ -47,7 +47,7 @@ Push-Location $root
 try {
     $env:DOTNET_ROOT = Split-Path $dotnet
     $env:Path = "$env:DOTNET_ROOT;$env:Path"
-    & $dotnet publish modern/Main/PCL-Living-Fork.Modern.csproj -c Release -p:EnableNeuroScene=true -nr:false -o "$out/launcher"
+    & $dotnet publish modern/Main/PCL-Living-Fork.Modern.csproj -c Release -p:EnableNeuroScene=true -p:UseExternalNeuroAssets=true -nr:false -o "$out/launcher"
     if ($LASTEXITCODE) { throw 'Product publish failed.' }
     & tar -xf $archive -C $out package/webwallgl.global.min.js package/LICENSE
     if ($LASTEXITCODE) { throw 'Could not read WebWallGL archive.' }

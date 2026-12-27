@@ -20,7 +20,7 @@ internal sealed partial class GlassShellIntegration
             !View.IsAccountWorkspaceOpen && !OnboardingActive && _homePage is { ShowingAgent: false } &&
             _owner.PageCurrent.Page == FormMain.PageType.Launch && Settings.Get<bool>("UiNeuroCompanions");
         if (show && _companions == null) {
-            if (!System.IO.Directory.Exists(System.IO.Path.Combine(NeuroSceneOptions.Assets, "Companions"))) {
+            if (!NeuroSceneOptions.HasCompanions) {
                 _companionsUnavailable = true;
                 return;
             }
@@ -169,7 +169,7 @@ internal sealed partial class GlassShellIntegration
             _scenePlayer?.Dispose();
             _scenePlayer = null;
             string? other = failed == 1 ? NeuroSceneOptions.Package : NeuroSceneOptions.MachinePackage;
-            if (_failedPreset < 0 && System.IO.File.Exists(other)) {
+            if (_failedPreset < 0 && NeuroSceneOptions.Exists(other)) {
                 _failedPreset = failed;
                 if (Settings.Get<int>(Settings.NeuroPresetKey) == failed)
                     Settings.Set(Settings.NeuroPresetKey, 1 - failed);

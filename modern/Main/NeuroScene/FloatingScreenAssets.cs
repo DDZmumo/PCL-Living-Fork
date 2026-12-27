@@ -34,17 +34,22 @@ internal static class FloatingScreenAssets
     // rather than saturating near the center. Match both presenters.
     const double DepthGain = 6;
     internal const double CameraStrength = .25 / DepthGain;
-    internal static string CachedVideoPath => Path.Combine(NeuroSceneOptions.Assets, "3853784226-3C2B96E8-900p.mp4");
+    private const string VideoName = "3853784226-3C2B96E8-900p.mp4";
+    private static string VideoSource => Path.Combine(NeuroSceneOptions.Assets, VideoName);
+    internal static string CachedVideoPath => NeuroSceneOptions.Package is { } package && NeuroSceneOptions.Embedded(package)
+        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "PCL Living Fork", "NeuroScene", "Video", VideoName) : VideoSource;
 
     internal static FloatingScreenLayer[] Extract(byte[] package) => Extract(package, out _);
 
     internal static FloatingScreenLayer[] Extract(byte[] package, out int transportSize) =>
-        ExtractCore(package, false, out transportSize, out _);
+        ExtractScene(package, false, false, out transportSize, out _);
 
     internal static FloatingScreenLayer[] Extract(byte[] package, out int transportSize, out FloatingScreenLayer[]? backdrop) =>
-        ExtractCore(package, true, out transportSize, out backdrop);
+        ExtractScene(package, false, true, out transportSize, out backdrop);
 
-    static FloatingScreenLayer[] ExtractCore(byte[] package, bool native, out int transportSize, out FloatingScreenLayer[]? backdrop)
+    internal static FloatingScreenLayer[] ExtractScene(byte[] package, bool compact, bool native,
+        out int transportSize, out FloatingScreenLayer[]? backdrop)
     {
         backdrop = null;
         using var reader = new BinaryReader(new MemoryStream(package, writable: false));
@@ -143,12 +148,18 @@ internal static class FloatingScreenAssets
         // remainder of the original video to the WebView as a large zero fill.
         transportSize = package.Length;
         if (index.TryGetValue(videoEntry, out var video)) {
-            int removed = SubstituteCachedVideo(Entry(videoEntry));
-            if (removed > 0) {
+            int removed = compact ? 0 : SubstituteCachedVideo(Entry(videoEntry));
+            if (compact || removed > 0) {
                 // These two objects remain in scene.json for WebWallGL fallback.
                 // Decode before compacting the package, while the offsets are valid.
                 if (native && symbols != null && footprints != null) {
                     try {
+                        if (compact) {
+                            // The package digest was verified before parsing. No duplicate
+                            // MP4 needs to be stored in the executable or read into memory.
+                            var mp4 = Entry(videoEntry)[91..];
+                            EnsureNativeVideo(mp4, SHA256.HashData(mp4));
+                        }
                         backdrop = [
                             Backdrop(symbols, TextureOf(symbols), true, sceneHeight),
                             Backdrop(footprints, TextureOf(footprints), false, sceneHeight)
@@ -157,6 +168,7 @@ internal static class FloatingScreenAssets
                         backdrop = null;
                     }
                 }
+                if (removed == 0) return layers.ToArray();
                 int end = video.Offset + video.Size;
                 package.AsSpan(start + end).CopyTo(package.AsSpan(start + end - removed));
                 BinaryPrimitives.WriteInt32LittleEndian(package.AsSpan(video.DirectoryPosition + 4), video.Size - removed);
@@ -258,24 +270,47 @@ internal static class FloatingScreenAssets
         if (texture.Length < 99 || !texture.StartsWith("TEXV0005\0TEXI0001\0"u8) ||
             BinaryPrimitives.ReadInt32LittleEndian(texture[87..]) != texture.Length - header ||
             !texture[95..].StartsWith("ftyp"u8)) return 0;
-        string path = CachedVideoPath;
+        string path = VideoSource;
         try {
-            using var checksum = File.OpenRead(path + ".sha256");
+            using var checksum = NeuroSceneOptions.OpenRead(path + ".sha256");
             if (checksum.Length != 64) return 0;
             Span<byte> expected = stackalloc byte[64];
             checksum.ReadExactly(expected);
-            using var file = File.OpenRead(path);
+            using var file = NeuroSceneOptions.OpenRead(path);
             if (file.Length < 1024 || file.Length > texture.Length - header) return 0;
             var video = new byte[(int)file.Length];
             file.ReadExactly(video);
+            byte[] hash = SHA256.HashData(video);
             if (!video.AsSpan(4, 4).SequenceEqual("ftyp"u8) ||
-                !string.Equals(Convert.ToHexString(SHA256.HashData(video)), Encoding.ASCII.GetString(expected), StringComparison.OrdinalIgnoreCase)) return 0;
+                !string.Equals(Convert.ToHexString(hash), Encoding.ASCII.GetString(expected), StringComparison.OrdinalIgnoreCase)) return 0;
             BinaryPrimitives.WriteInt32LittleEndian(texture[87..], video.Length);
             video.AsSpan().CopyTo(texture[header..]);
             return texture.Length - header - video.Length;
         } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
             // Missing or concurrently replaced cache: keep the verified original.
             return 0;
+        }
+    }
+
+    // Media Foundation needs a path. Cache only this silent proxy, off the
+    // dispatcher, and re-use it on subsequent runs. The original scene stays
+    // in the bundle, including when a read-only profile needs the WebGL fallback.
+    private static void EnsureNativeVideo(ReadOnlySpan<byte> video, byte[] hash)
+    {
+        string path = CachedVideoPath;
+        if (!Path.IsPathFullyQualified(path)) throw new IOException("无法定位本地壁纸缓存。");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        if (File.Exists(path)) {
+            using var existing = File.OpenRead(path);
+            if (existing.Length == video.Length && SHA256.HashData(existing).AsSpan().SequenceEqual(hash)) return;
+        }
+        string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try {
+            using (var file = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                file.Write(video);
+            File.Move(temporary, path, true);
+        } finally {
+            try { File.Delete(temporary); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
     }
 

@@ -22,6 +22,9 @@ internal sealed class NeuroScenePlayer : IDisposable
     const string Origin = "https://scene.pcl.invalid/";
     const string PackageHash = "3C2B96E8D66FE446763D582F8663D272AFB7E404D3045F56F772DBA1C6452CB1";
     const string MachineHash = "3C3D682C5F6D58F0707D9C04B734946ECEDFB762EE057DC22DA8146249F5E707";
+    // Repository scenes retain the layers and embed only the playback-size silent video.
+    const string PackedComposition = "290AF4C73F3D7524BE143F5DAA414B3BE29066D43DDE9E828143886FB144196A";
+    const string PackedMachine = "BE507F30181662DA1DB216CD2FF1E88F43E42A3808BAE7875832F881ED1CA8C1";
     const int Width = 1600, Height = 900, Bytes = Width * Height * 4;
     // One slot in WPF, one for WebGL. Only the latest pending frame is consumed.
     readonly CoreWebView2SharedBuffer?[] slots = new CoreWebView2SharedBuffer[2];
@@ -91,17 +94,20 @@ internal sealed class NeuroScenePlayer : IDisposable
                 bool machine = Preset == 1;
                 string? path = machine ? NeuroSceneOptions.MachinePackage : NeuroSceneOptions.Package;
                 if (path == null) throw new FileNotFoundException("未安装所选的创意工坊壁纸。");
-                using var file = File.OpenRead(path);
-                if (file.Length != (machine ? 20033672 : 26575339)) throw new InvalidDataException("场景包已更改。");
+                using var file = NeuroSceneOptions.OpenRead(path);
+                bool compact = file.Length == (machine ? 15186355 : 11143868);
+                if (!compact && (NeuroSceneOptions.Embedded(path) || file.Length != (machine ? 20033672 : 26575339)))
+                    throw new InvalidDataException("场景包已更改。");
                 var data = new byte[(int)file.Length];
                 file.ReadExactly(data);
-                if (Convert.ToHexString(SHA256.HashData(data)) != (machine ? MachineHash : PackageHash))
+                string hash = Convert.ToHexString(SHA256.HashData(data));
+                string expected = compact ? (machine ? PackedMachine : PackedComposition) : (machine ? MachineHash : PackageHash);
+                if (hash != expected)
                     throw new InvalidDataException("场景文件与预览版本不匹配。");
                 int length = data.Length;
                 FloatingScreenLayer[]? backdrop = null;
                 var screens = machine ? MachineLoveAssets.Extract(data) :
-                    allowNative ? FloatingScreenAssets.Extract(data, out length, out backdrop) :
-                    FloatingScreenAssets.Extract(data, out length);
+                    FloatingScreenAssets.ExtractScene(data, compact, allowNative, out length, out backdrop);
                 return (data, screens, length, backdrop);
             });
             if (disposed) return;
@@ -165,7 +171,7 @@ internal sealed class NeuroScenePlayer : IDisposable
             string name = url.StartsWith(Origin, StringComparison.Ordinal) ? url[Origin.Length..] : "";
             Stream? body = name switch {
                 "index.html" or "bridge.js" => typeof(NeuroScenePlayer).Assembly.GetManifestResourceStream("NeuroScene." + name),
-                "webwallgl.global.min.js" => File.OpenRead(Path.Combine(NeuroSceneOptions.Assets, name)),
+                "webwallgl.global.min.js" => NeuroSceneOptions.OpenRead(Path.Combine(NeuroSceneOptions.Assets, name)),
                 "scene.pkg" when package != null => new MemoryStream(package, 0, packageLength, writable: false),
                 "project.json" => new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(new {
                     type = "scene", file = "scene.json", title = Preset == 1 ? "Machine Love" : "你的构成"

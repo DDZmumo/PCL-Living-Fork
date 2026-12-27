@@ -5,28 +5,56 @@ using System.IO;
 
 namespace PCL;
 
-// A local preview build only. Never store the Workshop location in shared LF preferences.
+// Full builds resolve their assets from the executable. Development builds
+// can still use files alongside it, without settings shared with ordinary LF.
 internal static class NeuroSceneOptions
 {
 #if NEURO_SCENE
     internal static readonly string Assets = Path.Combine(AppContext.BaseDirectory, "NeuroScene");
-    internal static readonly string? Package = ReadPath("PCLLF_NEURO_PACKAGE", "scene-path.txt");
-    internal static readonly string? MachinePackage = ReadPath("PCLLF_NEURO_MACHINE_PACKAGE", "scene-machine-love-path.txt");
+    internal static readonly string? Package = ReadPath("3853784226", "PCLLF_NEURO_PACKAGE", "scene-path.txt");
+    internal static readonly string? MachinePackage = ReadPath("3523482736", "PCLLF_NEURO_MACHINE_PACKAGE", "scene-machine-love-path.txt");
 
-    static string? ReadPath(string variable, string fileName)
+    static string? ReadPath(string id, string variable, string fileName)
     {
         try {
+            var local = Path.Combine(Assets, "Presets", id, "scene.pkg");
+#if NEURO_PACKED
+            // Never consult machine-specific paths when the pack is present.
+            if (Embedded(local)) return local;
+#endif
             string? path = Environment.GetEnvironmentVariable(variable);
-            if (string.IsNullOrEmpty(path)) {
-                // Only an explicitly configured product build uses this path by default.
-                if (Environment.GetEnvironmentVariable("PCLLF_NEURO_PREVIEW") is not ("1" or "2") &&
-                    !string.Equals(System.Reflection.Assembly.GetEntryAssembly()?.GetName().Name, "LivingPCL", StringComparison.Ordinal)) return null;
-                string file = Path.Combine(Assets, fileName);
-                if (File.Exists(file)) path = File.ReadAllText(file).Trim();
-            }
-            return !string.IsNullOrWhiteSpace(path) && Path.IsPathFullyQualified(path) && !path.StartsWith(@"\\", StringComparison.Ordinal)
-                ? path : null;
+            if (IsLocalFile(path)) return path;
+            if (Environment.GetEnvironmentVariable("PCLLF_NEURO_PREVIEW") is not ("1" or "2") &&
+                !string.Equals(System.Reflection.Assembly.GetEntryAssembly()?.GetName().Name, "LivingPCL", StringComparison.Ordinal)) return null;
+            if (File.Exists(local)) return local;
+            string file = Path.Combine(Assets, fileName);
+            path = File.Exists(file) ? File.ReadAllText(file).Trim() : null;
+            return IsLocalFile(path) ? path : null;
         } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+
+        static bool IsLocalFile(string? path) => !string.IsNullOrWhiteSpace(path) && Path.IsPathFullyQualified(path) &&
+            !path.StartsWith(@"\\", StringComparison.Ordinal) && !path.StartsWith("//", StringComparison.Ordinal) && File.Exists(path);
+    }
+
+    internal static bool Embedded(string path)
+    {
+#if NEURO_PACKED
+        return PCLLF.NeuroAssets.SceneAssets.Contains(Path.GetRelativePath(Assets, path));
+#else
+        return false;
+#endif
+    }
+
+    internal static bool Exists(string? path) => path != null && (Embedded(path) || File.Exists(path));
+    internal static bool HasCompanions => Exists(Path.Combine(Assets, "Companions", "neuron", "shime1.png")) &&
+        Exists(Path.Combine(Assets, "Companions", "eviling", "shime1.png"));
+
+    internal static Stream OpenRead(string path)
+    {
+#if NEURO_PACKED
+        if (PCLLF.NeuroAssets.SceneAssets.Open(Path.GetRelativePath(Assets, path)) is { } stream) return stream;
+#endif
+        return File.OpenRead(path);
     }
 
     internal static bool Enabled => Package != null || MachinePackage != null;

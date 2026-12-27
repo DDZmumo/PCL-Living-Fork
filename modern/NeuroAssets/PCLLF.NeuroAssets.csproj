@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Optional resource assembly. Keep the entry assembly below the updater's
+       inspection limit and let the single-file host map the scenes on demand. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <EnableDefaultEmbeddedResourceItems>false</EnableDefaultEmbeddedResourceItems>
+  </PropertyGroup>
+  <Import Project="Contents.props" />
+  <ItemGroup>
+    <EmbeddedResource Include="@(NeuroFile)" WithCulture="false" />
+  </ItemGroup>
+  <Target Name="ValidateNeuroAssets" BeforeTargets="PrepareForBuild">
+    <GetFileHash Files="@(NeuroFile)" Algorithm="SHA256">
+      <Output TaskParameter="Items" ItemName="_CheckedAsset" />
+    </GetFileHash>
+    <Error Condition="'%(_CheckedAsset.FileHash)' != '%(_CheckedAsset.ExpectedSHA256)'"
+           Text="Unexpected NeuroScene asset: %(_CheckedAsset.Identity). Restore the tracked file before building." />
+  </Target>
+</Project>

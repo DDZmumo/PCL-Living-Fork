@@ -29,7 +29,7 @@ internal static class NeuroCredits
             ("动态制作 @_shinbaru", "https://x.com/_shinbaru"),
             ("Steam 创意工坊", "https://steamcommunity.com/sharedfiles/filedetails/?id=3853784226"));
 
-        if (System.IO.File.Exists(NeuroSceneOptions.MachinePackage)) {
+        if (NeuroSceneOptions.Exists(NeuroSceneOptions.MachinePackage)) {
             Row(NeuroPostcards.MachineCredit(), "《Machine Love》 · 动态壁纸",
                 "来自 Neuro-sama 社区合作企划，感谢意念艾特感叹号与逆时针系。壁纸采用原作画面和彩带粒子，原曲由 Jamie Paige 创作。",
                 ("意念艾特感叹号", "https://x.com/lingyouzzz"),
@@ -50,7 +50,7 @@ internal static class NeuroCredits
         Postcard(NeuroPostcards.Lamp, NeuroPostcards.Lamp.Title, false);
         Postcard(NeuroPostcards.Albums, NeuroPostcards.Albums.Title, false);
 
-        if (System.IO.Directory.Exists(System.IO.Path.Combine(NeuroSceneOptions.Assets, "Companions"))) {
+        if (NeuroSceneOptions.HasCompanions) {
             Row(NeuroPostcards.CompanionCredit(), "Neuron 与 Eviling · 双子桌宠",
                 "Paccha 绘制角色，@promote. 与 @dalekcraft 制作原始配置，qingchenyouforcc 维护 NeurolingsCE 素材包。主页使用原始 PNG 帧，互动由启动器实现。",
                 ("Paccha", "https://linktr.ee/paccha_"),

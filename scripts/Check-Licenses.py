@@ -40,7 +40,7 @@ def main() -> None:
         names = {item["id"] for item in manifest["components"]}
         names.update(name for item in manifest["components"] for name in item.get("runtimeNames", []))
         own = {"LivingPCL", "PCLCS", "PCLCS.Reference", "PCLLF.WPF.Core", "PCLLF.WPF.Core.Reference", "PCLLF.Presentation", "PCLLF.Presentation.Reference"}
-        own.update({"PCLLF.WorldPreview.Core", "PCLLF.WorldPreview.Wpf", "SchematicKit"})
+        own.update({"PCLLF.WorldPreview.Core", "PCLLF.WorldPreview.Wpf", "SchematicKit", "PCLLF.NeuroAssets"})
         missing = {name.rsplit("/", 1)[0] for name in deps["libraries"]} - names - own
         assert not missing, "Runtime dependencies absent from notices: " + ", ".join(sorted(missing))
     print(f"PASS licenses: {len(covered)} MPL source files, {len(manifest['components'])} components, embedded offline texts in sync.")

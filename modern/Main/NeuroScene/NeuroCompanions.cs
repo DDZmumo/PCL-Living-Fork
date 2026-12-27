@@ -35,7 +35,7 @@ internal sealed class NeuroCompanions : Canvas, IDisposable
     {
         internal static Frame Load(string file, bool alignFeet = false)
         {
-            using var stream = File.OpenRead(file);
+            using var stream = NeuroSceneOptions.OpenRead(file);
             var image = BitmapDecoder.Create(stream, BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.OnLoad).Frames[0];
             if (image.PixelWidth is < 1 or > 192 || image.PixelHeight is < 1 or > 136)
                 throw new InvalidDataException("桌宠帧尺寸不匹配。");

@@ -30,7 +30,7 @@ internal static class NeuroLogArt
     private static BitmapSource? Read(string name)
     {
         try {
-            using var stream = File.OpenRead(Path.Combine(NeuroSceneOptions.Assets, "Presets", name));
+            using var stream = NeuroSceneOptions.OpenRead(Path.Combine(NeuroSceneOptions.Assets, "Presets", name));
             if (stream.Length is < 16 or > 4194304) return null;
             var image = new BitmapImage();
             image.BeginInit();

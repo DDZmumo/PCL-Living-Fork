@@ -4,6 +4,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using PCL;
 using PCLLF.Wpf.Glass;
 using PCLLF.Wpf.Motion;
@@ -73,6 +74,22 @@ internal static partial class GlassWindowIntegrationChecks
                     $"Guide command outside splash: {title}, bounds={rect}.");
             }
         }
+        // Reuse the launcher's actual two-logo view for both GitHub palettes.
+        void CaptureMarks()
+        {
+            if (Environment.GetEnvironmentVariable("PCLLF_NEURO_EVIDENCE") is not { Length: > 0 } output) return;
+            var mark = Descendants<Border>(layers).First(item =>
+                AutomationProperties.GetAutomationId(item) == "Neuro.Guide.PCL");
+            var pair = (FrameworkElement)mark.Parent;
+            const int scale = 4;
+            var drawing = new DrawingVisual();
+            using (var dc = drawing.RenderOpen())
+                dc.DrawRectangle(new VisualBrush(pair), null, new Rect(pair.RenderSize));
+            var frame = new RenderTargetBitmap((int)Math.Ceiling(pair.ActualWidth * scale),
+                (int)Math.Ceiling(pair.ActualHeight * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+            frame.Render(drawing);
+            VisualAssetChecks.Save(frame, Path.Combine(output, ModTheme.IsDarkTheme ? "neuro-brand-dark.png" : "neuro-brand-light.png"));
+        }
         view.SplashFinished += Finish;
         CompositionTarget.Rendering += Frame;
         try {
@@ -102,11 +119,13 @@ internal static partial class GlassWindowIntegrationChecks
                 "Welcome skipped the startup transition or exposed the workspace too soon.");
             CheckOffer();
             capture("neuro-guide-welcome");
+            CaptureMarks();
             var theme = Part<Button>(view, "ThemeToggleButton");
             theme.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             VisualAssetChecks.Observe(850);
             CheckOffer();
             capture("neuro-guide-dark");
+            CaptureMarks();
             theme.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             VisualAssetChecks.Observe(700);
             size(980, 620);

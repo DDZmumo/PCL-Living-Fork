@@ -74,7 +74,7 @@ internal sealed partial class GlassPersonalizationPage : ContentControl, IDispos
             AutomationProperties.SetAutomationId(parallax, "Neuro.Parallax");
             GlassSettingRows.Row(basic, "鼠标视差", "让预设壁纸和界面随鼠标轻微移动。关闭后仍会播放壁纸动画。", parallax);
         }
-        if (NeuroSceneOptions.Enabled && System.IO.Directory.Exists(System.IO.Path.Combine(NeuroSceneOptions.Assets, "Companions")))
+        if (NeuroSceneOptions.Enabled && NeuroSceneOptions.HasCompanions)
             GlassSettingRows.Row(basic, "双子桌宠", "Neuro 和 Evil 会在主页散步。点击互动，把她们拖到一起就能抱抱。",
                 Toggle("UiNeuroCompanions"));
 #else

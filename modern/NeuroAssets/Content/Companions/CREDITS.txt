@@ -1,0 +1,18 @@
+Neuron and Eviling · NeurolingsCE mascot packs 1.0.0
+
+Art by Paccha (https://linktr.ee/paccha_)
+Original configuration by @promote. (https://z.ne1.co and https://neuro.us.to) and @dalekcraft.
+The original per-pack credits are included in neuron/info.json and eviling/info.json.
+Pack maintainer and catalog author: qingchenyouforcc
+Project: https://github.com/qingchenyouforcc/NeurolingsCE-Qt
+Catalog: https://blog.qingchenyou.asia/NeurolingsCE-Mascots-Staging/index-v1.json
+Neuron: https://github.com/qingchenyouforcc/NeurolingsCE-Mascots-Staging/releases/download/draft/neuron-1.0.0/neuron-1.0.0.mascot
+Eviling: https://github.com/qingchenyouforcc/NeurolingsCE-Mascots-Staging/releases/download/draft/eviling-1.0.0/eviling-1.0.0.mascot
+
+The catalog marks both packs CC BY-NC-SA 4.0 (Attribution-NonCommercial-ShareAlike).
+https://creativecommons.org/licenses/by-nc-sa/4.0/
+
+This local PCL Living Fork theme uses a selection of the original PNG frames,
+copied unchanged. The launcher supplies its own WPF interactions and timing.
+No Qt program, Shimeji behavior scripts or upstream configuration run here.
+This is an independent fan integration, without implied endorsement.

@@ -10,8 +10,7 @@ using System.Windows.Media.Imaging;
 
 namespace PCL;
 
-/// <summary>Still artwork from the optional local Postcards folder. Source files
-/// and credits are staged separately. Never fetch artwork on the launch path.</summary>
+/// <summary>Load art from the packaged or local theme, never over the network.</summary>
 internal static class NeuroPostcards
 {
     static readonly Lazy<BitmapSource?> Neuro = Load("neuro-full-code.jpg");
@@ -75,13 +74,16 @@ internal static class NeuroPostcards
     static Lazy<BitmapSource?> Load(string name, int width = 0, string folder = "Postcards") => new(() => {
         string path = Path.Combine(NeuroSceneOptions.Assets, folder, name);
         try {
-            if (!File.Exists(path)) return null;
+            if (!NeuroSceneOptions.Exists(path)) return null;
+            using var stream = NeuroSceneOptions.OpenRead(path);
             if (name.EndsWith(".webp", StringComparison.Ordinal)) {
-                var image = LauncherMarkupImages.DecodeWebP(File.ReadAllBytes(path));
+                if (stream.Length is <= 0 or > 8388608) return null;
+                var bytes = new byte[(int)stream.Length];
+                stream.ReadExactly(bytes);
+                var image = LauncherMarkupImages.DecodeWebP(bytes);
                 image.Freeze();
                 return image;
             }
-            using var stream = File.OpenRead(path);
             var bitmap = new BitmapImage();
             bitmap.BeginInit();
             bitmap.CacheOption = BitmapCacheOption.OnLoad;

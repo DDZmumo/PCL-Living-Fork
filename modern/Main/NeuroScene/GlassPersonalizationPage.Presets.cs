@@ -30,8 +30,8 @@ internal sealed partial class GlassPersonalizationPage
         var composition = Tile(0, "你的构成", "Neuro.Preset.Composition", "composition.jpg", NeuroSceneOptions.Package);
         var machine = Tile(1, "Machine Love", "Neuro.Preset.MachineLove", "machine-love.jpg", NeuroSceneOptions.MachinePackage);
         _readers.Add(() => {
-            bool hasComposition = File.Exists(NeuroSceneOptions.Package);
-            bool hasMachine = File.Exists(NeuroSceneOptions.MachinePackage);
+            bool hasComposition = NeuroSceneOptions.Exists(NeuroSceneOptions.Package);
+            bool hasMachine = NeuroSceneOptions.Exists(NeuroSceneOptions.MachinePackage);
             bool custom = readWallpaper().CanClear;
             int selected = hasMachine && (!hasComposition || Settings.Get<int>(key) == 1) ? 1 : 0;
             composition(!custom && hasComposition && selected == 0, hasComposition, custom);
@@ -80,7 +80,7 @@ internal sealed partial class GlassPersonalizationPage
             tile.IsKeyboardFocusedChanged += (_, _) => Highlight();
             tile.Click += (_, _) => {
                 if (!_active || _syncing || !tile.IsEnabled) return;
-                if (!File.Exists(package)) {
+                if (!NeuroSceneOptions.Exists(package)) {
                     Refresh();
                     ModMain.Hint(missingHint);
                     return;
@@ -164,7 +164,7 @@ internal sealed partial class GlassPersonalizationPage
     {
         var picture = new Border { Height = 96, CornerRadius = new CornerRadius(6) };
         try {
-            using var stream = File.OpenRead(Path.Combine(NeuroSceneOptions.Assets, "Presets", asset));
+            using var stream = NeuroSceneOptions.OpenRead(Path.Combine(NeuroSceneOptions.Assets, "Presets", asset));
             var image = new BitmapImage();
             image.BeginInit();
             image.CacheOption = BitmapCacheOption.OnLoad;

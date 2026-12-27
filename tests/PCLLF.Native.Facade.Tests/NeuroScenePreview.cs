@@ -259,6 +259,8 @@ internal static partial class GlassWindowIntegrationChecks
             Environment.GetEnvironmentVariable("PCLLF_NEURO_RESIZE_PROBE") != "1")
             CheckFrostMotion(Log);
 
+        bool packed = !interactive && Environment.GetEnvironmentVariable("PCLLF_NEURO_PACKED_PREVIEW") == "1";
+        if (packed) CheckPackedIsolation(window, Log);
         var surface = (FrameworkElement)window.Content;
         var root = NeuroSceneOptions.Workbench ?? throw new InvalidOperationException("No scene workbench.");
         var inset = NeuroSceneOptions.WorkbenchInset;
@@ -613,6 +615,10 @@ internal static partial class GlassWindowIntegrationChecks
                 Native.Check(Math.Abs(root.ActualWidth - 1152) < 2 && Math.Abs(root.ActualHeight - 720) < 2,
                     $"Unexpected initial workbench size: {root.RenderSize}.");
                 CheckFloating("on home");
+            }
+            if (packed) {
+                CheckNeuroPacked(window, view, SetSize, Capture, Log);
+                return;
             }
             if (!interactive && Environment.GetEnvironmentVariable("PCLLF_NEURO_RESIZE_PROBE") == "1") {
                 CheckSceneMove(window, Log);

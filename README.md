@@ -1,46 +1,48 @@
 <div align="center">
 
-<img src="modern/Main/NeuroScene/Twins.png" width="360" alt="并肩的 Neuro 和 Evil，左边是青色蝴蝶结的 Neuro，右边是红色蝴蝶结的 Evil">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/neuro-brand-dark.png">
+  <img src="docs/assets/neuro-brand-light.png" width="336" alt="PCLLF × Neuro-sama">
+</picture>
 
-# PCL Living Fork × Neuro-sama
+# Neuro-sama Special Version
 
-**Neuro-sama Special Version V1.0** · PCLLF 内核 1.8.4
+**欢迎加入蜂群计划。** 和 Neuro、Evil 一起打开 Minecraft。
 
-欢迎加入蜂群计划。Neuro 和 Evil 在同一个启动器里等你。
+[![Edition](https://img.shields.io/badge/Neuro--sama-V1.0-B83964?style=flat-square)](https://github.com/DDZmumo/PCL-Living-Fork/releases?q=neuro-v)
+[![PCLLF](https://img.shields.io/badge/PCLLF-1.8.4-247D8B?style=flat-square)](https://github.com/DDZmumo/PCL-Living-Fork/tree/main)
+[![Platform](https://img.shields.io/badge/Windows_x64-.NET_10-615577?style=flat-square)](https://dotnet.microsoft.com/download/dotnet/10.0)
 
-[![Neuro](https://img.shields.io/badge/Neuro-7FDCE8?style=flat-square&labelColor=7FDCE8)](https://vedal.ai/)
-[![Evil](https://img.shields.io/badge/Evil-FF98B3?style=flat-square&labelColor=FF98B3)](https://vedal.ai/)
-[![Windows x64](https://img.shields.io/badge/Windows-x64-625A80?style=flat-square)](https://dotnet.microsoft.com/download/dotnet/10.0)
-
-[特别版发布页](https://github.com/DDZmumo/PCL-Living-Fork/releases?q=neuro-v) · [双子壁纸](#双子壁纸) · [Neuro Music](#neuro-music) · [自行编译](#自行编译) · [反馈问题](https://github.com/DDZmumo/PCL-Living-Fork/issues/new/choose)
+[特别版发布页](https://github.com/DDZmumo/PCL-Living-Fork/releases?q=neuro-v) · [安装与更新](#安装与更新) · [Neuro Music](#neuro-music) · [主题素材](modern/NeuroAssets/README.md) · [自行编译](#自行编译) · [反馈问题](https://github.com/DDZmumo/PCL-Living-Fork/issues/new/choose)
 
 </div>
 
-这是 [PCL Living Fork](https://github.com/DDZmumo/PCL-Living-Fork/tree/main) 的 **`NeurosamaTheme` 分支**，一款面向 Minecraft Java 版玩家的非官方同人特别版。它沿用 PCLLF 的实例管理、资源中心、模组星图、存档备份和陶瓦联机，使用现代 WPF 工作台。
+这是 [PCL Living Fork](https://github.com/DDZmumo/PCL-Living-Fork/tree/main) 的双子主题分支，面向 Minecraft Java 版玩家。Neuro 和 Evil 住在同一个工作台里，带来两套动态壁纸、会互动的桌宠和独立的音乐页。实例管理、资源中心、模组星图、存档备份和陶瓦联机也都保留了下来。
 
-## 第一次打开
+<table>
+  <tr>
+    <td width="50%" align="center"><a href="docs/assets/neuro-packed-composition.png"><img src="docs/assets/neuro-packed-composition.png" alt="你的构成预设实机界面，启动卡片靠右，粉蓝小窗漂浮在窗口边缘" width="100%"></a><br><b>你的构成</b><br><sub>小窗飘出边框，启动卡片靠右</sub></td>
+    <td width="50%" align="center"><a href="docs/assets/neuro-packed-machine.png"><img src="docs/assets/neuro-packed-machine.png" alt="Machine Love 预设实机界面，彩带环绕在窗口两侧，启动卡片靠左" width="100%"></a><br><b>Machine Love</b><br><sub>彩带掠过桌面，启动卡片靠左</sub></td>
+  </tr>
+</table>
 
-1. 在 Windows x64 上安装 [.NET 10 桌面运行时（x64）](https://dotnet.microsoft.com/download/dotnet/10.0)。运行动态壁纸还需要 [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。
-2. 在[特别版发布页](https://github.com/DDZmumo/PCL-Living-Fork/releases?q=neuro-v)查找 `neuro-vX.Y` 标签。V1.0 的程序名为 `PCL-Living-Fork-neurosamasp-1.0.exe`，不内置 .NET 运行时。若还没有对应附件，可以[从源码构建](#自行编译)。
-3. 将 `NeuroScene` 素材目录放在程序旁，按下方说明配置本机壁纸。启动后，双子身后的无人机升空，黑影扫过画面，进入欢迎页。选「开始引导」就能跟着高亮框找到音乐页和壁纸预设。
+## 安装与更新
+
+1. 在 Windows x64 上安装 [.NET 10 桌面运行时（x64）](https://dotnet.microsoft.com/download/dotnet/10.0)。动态场景还需要 [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。
+2. 在[特别版发布页](https://github.com/DDZmumo/PCL-Living-Fork/releases?q=neuro-v)查找以 `neuro-v` 开头的版本。可以下载 EXE，也可以下载体积更小的 ZIP，解压后得到同一个程序。如果还没有发布附件，可以[从源码构建](#自行编译)。
+3. 将程序放进可写目录并运行。**壁纸、立绘、桌宠和插画都在 EXE 里**，无需另装 Steam、Wallpaper Engine 或下载素材包。首次打开时，选择「开始引导」即可跟随高亮框找到音乐页和两套预设。
 
 > [!NOTE]
-> 特别版与普通版共用 GitHub 仓库。特别版的「检查更新」只接收 `Neuro-sama Special Version VX.Y`，不会切换到普通正式版或预发布版。两版分别记录新手引导进度。账号、实例和其他偏好仍按 PCLLF 原有方式保存。
+> 特别版与普通版共用 GitHub 仓库，更新通道和新手引导进度相互独立。「检查更新」只接收 Neuro-sama Special Version，不会切换到普通正式版或预发布版。原有账号和游戏目录沿用 PCLLF 的设置。
 
 ## 双子壁纸
 
-打开 **设置 → 个性化 → 背景**，两张预览卡对应两套场景。切换时，原壁纸淡出，双齿轮转动，随后新场景和装饰依次出现。页面内容留在原位。
+在 **设置 → 个性化 → 背景** 中点选预览卡。切换时，当前壁纸淡出，双齿轮转动，新场景与悬浮装饰依次出现。其他界面仍可见。
 
-| 壁纸 | 画面细节 | 启动卡片 |
-| --- | --- | --- |
-| [《你的构成》](https://steamcommunity.com/sharedfiles/filedetails/?id=3853784226) | 粉蓝色小窗随鼠标移动，部分小窗会飘出启动器边缘。鼠标靠近侧栏时，小窗退到按钮后面。 | 右侧 |
-| [《Machine Love》](https://steamcommunity.com/sharedfiles/filedetails/?id=3523482736) | 彩带从画面边缘飘出，透过磨砂卡片也能看到背景的变化。 | 左侧 |
-
-- 换成自己的图片或视频后，可以单独选择启动卡片靠左或靠右。想让界面安静些，可以分别关闭「鼠标视差」和「双子桌宠」。
-- 桌宠会在主页散步、互动，播放音乐时还会跟着节奏动。侧栏小窗里的插画可以悬停查看作者，单击复制来源。
+- [《你的构成》](https://steamcommunity.com/sharedfiles/filedetails/?id=3853784226) 的小窗跟随鼠标移动，靠近侧栏时会退到按钮后面。[《Machine Love》](https://steamcommunity.com/sharedfiles/filedetails/?id=3523482736) 的彩带会飘出窗口边缘。
+- 使用自己的图片或视频时，可以选择启动卡片靠左或靠右。想让画面安静些，可以分别关闭「鼠标视差」和「双子桌宠」。开启性能模式后，动态背景会停在静态帧。
+- 桌宠会在主页散步、互动，也会跟着音乐的节奏动。将鼠标停在侧栏插画上可查看画师 ID，单击即可复制原帖链接。
 - 独立启动日志窗口使用预设的静态背景，滚动区中央保留淡色 Neuro-sama 水印。
-
-**壁纸文件保留在你自己的 Steam 库中。** 此分支适配上面两项创意工坊作品的特定版本。只有 EXE 时，启动器无法从中还原 `scene.pkg`。准备素材和更换 Steam 库位置的方法见[配置本地素材](#配置本地素材)。
 
 ## Neuro Music
 
@@ -69,31 +71,23 @@ git submodule update --init --recursive
 <details>
 <summary>维护者 · 区分本地预览与正式构建</summary>
 
-上面的命令保留右下角的开发构建信息。制作正式包时额外传入 `-OfficialRelease`，隐藏版本角标、基线版本和构建时间。「关于」和「更新」页仍显示特别版版本与 PCLLF 内核版本。
+上面的命令保留右下角的开发构建信息。用下面的命令向全新的输出目录打包，可同时得到 EXE、Windows x64 ZIP 和 `SHA256SUMS.txt`。ZIP 里只有同一个 EXE，解压后即可运行。`-OfficialRelease` 会隐藏右下角的构建信息，「关于」和「更新」页仍显示特别版版本与 PCLLF 内核版本。
 
 ```powershell
-.\scripts\Build-ModernRelease.ps1 -Configuration Release -NeuroScene -Slim -OfficialRelease -OutputPath .\artifacts\NeuroTheme\Official
+.\scripts\Build-NeuroRelease.ps1 -OfficialRelease -OutputPath .\artifacts\NeuroTheme\Official
 ```
 
 同一版本的标签、标题和文件名必须匹配。例如 `neuro-v1.0`、`Neuro-sama Special Version V1.0` 和 `PCL-Living-Fork-neurosamasp-1.0.exe`。校验文件为 `SHA256SUMS.txt`，版本说明见对应的 [GitHub Release](https://github.com/DDZmumo/PCL-Living-Fork/releases?q=neuro-v)。
 
 </details>
 
-### 配置本地素材
+### 主题素材
 
-先通过 Wallpaper Engine 订阅并下载[《你的构成》](https://steamcommunity.com/sharedfiles/filedetails/?id=3853784226)。第二套[《Machine Love》](https://steamcommunity.com/sharedfiles/filedetails/?id=3523482736)可选。准备好 `tar`、支持 `libx264` 的 FFmpeg 和 WebView2，再运行下面的脚本。把第一行改成你的 Steam 库路径。
+正式构建和本地预览均从[素材目录](modern/NeuroAssets/README.md)读取两套无声动态场景、桌宠、立绘和插画。构建时按[文件清单](modern/NeuroAssets/Contents.props)逐一验证 SHA-256，最终随单文件 EXE 分发。常规编译无需安装 Steam、Wallpaper Engine 或 FFmpeg，也无需设置壁纸路径。
 
-```powershell
-$workshop = 'D:\SteamLibrary\steamapps\workshop\content\431960'
-$scene = Join-Path $workshop '3853784226\scene.pkg'
-.\scripts\Build-NeuroScenePreview.ps1 -ScenePackage $scene
-Copy-Item -LiteralPath .\artifacts\NeuroTheme\WebWallGL\launcher\NeuroScene -Destination .\artifacts\NeuroTheme\Release -Recurse -Force
-```
+首次播放《你的构成》时，系统视频解码器需要一个本地文件。启动器只将约 3.2 MB 的无声视频缓存到 `%LOCALAPPDATA%\PCL Living Fork\NeuroScene\Video`，随后复用。两份完整场景与桌宠、插画直接从程序读取。
 
-- 脚本会在同一创意工坊目录中查找 `3523482736\scene.pkg`。如果它位于另一个库，给脚本传入 `-MachineScenePackage` 和对应的完整路径。
-- 首次准备素材时会联网获取 WebWallGL、桌宠和插画，并核对文件哈希。脚本会生成本地预览并运行窗口检查。`-Show` 打开的是测试窗口。
-- 如果提示壁纸版本不匹配，请核对工坊 ID 与[脚本支持的版本](scripts/Install-NeuroPresets.ps1)。移动 Steam 库后重新运行脚本并复制素材目录，更新本机路径。
-- `NeuroScene` 中的壁纸路径、缩略图、视频缓存和额外插画均在本机准备。请勿把含有个人路径的整个目录上传到公开仓库。
+维护者如需验证原始创意工坊文件，可单独使用[外置场景测试脚本](scripts/Build-NeuroScenePreview.ps1)。它使用独立的测试目录，不能替代上面的发布命令。
 
 ## 反馈与项目文档
 
@@ -108,7 +102,7 @@ Copy-Item -LiteralPath .\artifacts\NeuroTheme\WebWallGL\launcher\NeuroScene -Des
 - 壁纸原画 [@lingyouzzz](https://x.com/lingyouzzz)，动态制作 [@_shinbaru](https://x.com/_shinbaru)。感谢两套作品的参与者。
 - 桌宠采用 [NeurolingsCE-Qt](https://github.com/qingchenyouforcc/NeurolingsCE-Qt) 社区的 [Neuron 与 Eviling 素材](https://github.com/qingchenyouforcc/NeurolingsCE-Mascots-Staging)，感谢 Paccha、@promote.、@dalekcraft 与 qingchenyouforcc。启动器用 WPF 实现互动。
 - 动态场景使用 [WebWallGL](https://github.com/oneincase/webwallgl)、WebView2、K4os.Compression.LZ4 和 FFmpeg。感谢 [NeuroKaraoke](https://neurokaraoke.com/) 提供曲库服务。
-- 本页双子插画和启动画面的无人机插画由 GPT Image 生成。侧栏插画的画师、原帖及其他素材来源列在启动器的 **更多 → 关于与鸣谢** 和[主题鸣谢清单](modern/Main/NeuroScene/NeuroCredits.cs)中。
+- 启动画面中的双子和无人机插画由 GPT Image 生成。侧栏插画的画师、原帖及其他素材来源列在启动器的 **更多 → 关于与鸣谢** 和[主题鸣谢清单](modern/Main/NeuroScene/NeuroCredits.cs)中。
 
 ## 开发者
 

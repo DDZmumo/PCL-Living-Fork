@@ -5,7 +5,8 @@
 param(
     [Parameter(Mandatory)][string]$ScenePackage,
     [Parameter(Mandatory)][string]$Assets,
-    [string]$MachineScenePackage
+    [string]$MachineScenePackage,
+    [switch]$Portable
 )
 $ErrorActionPreference = 'Stop'
 $dest = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Assets)
@@ -36,7 +37,9 @@ function Install-ScenePreset {
             throw "Could not create the $Name scene thumbnail from Workshop $WorkshopId."
         }
         [IO.File]::Move($temp, (Join-Path $gallery "$Name.jpg"), $true)
-        Set-Content -LiteralPath (Join-Path $dest $Config) -Value $pkg -Encoding utf8
+        if (!$Portable) {
+            Set-Content -LiteralPath (Join-Path $dest $Config) -Value $pkg -Encoding utf8
+        }
         Write-Host "Staged $Name from Workshop $WorkshopId."
     } finally {
         if (Test-Path -LiteralPath $temp -PathType Leaf) { Remove-Item -LiteralPath $temp -Force }

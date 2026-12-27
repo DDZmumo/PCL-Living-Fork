@@ -1,0 +1,34 @@
+Neuro-sama and Evil Neuro / Vedal AI — local fan preview
+
+Original artwork belongs to its respective owners. No affiliation or endorsement.
+These unchanged source files are separate from the MPL-licensed launcher code.
+No redistribution permission is implied. Review permissions before publishing.
+
+Neuro-sama — full_code (cover): https://music.apple.com/us/album/full-code-ep/6833649644
+Evil Neuro — do_not_reboot (cover): https://music.apple.com/us/album/do-not-reboot-ep/6833649710
+Neuro and Evil in Neuro's room — @applisaur, https://x.com/applisaur/status/2054585945609887805
+The Light of the Past — @herenjun666, https://x.com/herenjun666/status/2120906028900610426
+Reality with you 365 — @ayame113392, https://x.com/ayame113392/status/2133915739337670711 (HZ0xAZzXUAAymEF.jpg)
+Merry Christmas — @Baurz1, https://x.com/Baurz1/status/2136436217160020315 (HaYlYjrWIAIUiZp.jpg)
+Neuro and Evil as cats — @Ahchive_Be, https://x.com/Ahchive_Be/status/2119039520025031037 (HWhXMa9b0AA7-4S.jpg)
+Rain of Summer — @ey_whi, https://x.com/ey_whi/status/2133899545608372363 (HZ0iRdabMAAMVmT.jpg)
+Twins on stage — @nonejustnothing, https://x.com/nonejustnothing/status/2134383860972687689 (HZ7azo7bIAADpRB.jpg)
+I know somewhere we can hide — @liquain_, https://x.com/liquain_/status/1948301718367928810 (GwnCFk1bYAAFUkx.jpg)
+Sources: https://vedal.ai/ | https://blog.neurosama.com/ | https://swarmsync.app/
+
+https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/a3/97/fd/a397fd72-9105-b764-ea1b-740a967c819f/artwork.jpg/300x300bb.jpg
+https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/89/58/79/89587917-e96e-3558-6dce-32fa2f357d67/artwork.jpg/300x300bb.jpg
+https://vedal.ai/img/models/neuro-happy-look-left.png
+https://vedal.ai/img/models/evil-happy-look-right.png
+https://vedal.ai/img/models/neuro-smug-look-left.png
+https://vedal.ai/img/models/evil-smug-look-right.png
+https://pbs.twimg.com/media/HINa5hnXIAAlcpQ.jpg?name=medium
+https://pbs.twimg.com/media/HW730eFaQAAFs_U.jpg?name=medium
+https://pbs.twimg.com/media/HZ0xAZzXUAAymEF.jpg?name=medium
+https://pbs.twimg.com/media/HaYlYjrWIAIUiZp.jpg?name=medium
+https://pbs.twimg.com/media/HWhXMa9b0AA7-4S.jpg?name=medium
+https://pbs.twimg.com/media/HZ0iRdabMAAMVmT.jpg?name=medium
+https://pbs.twimg.com/media/HZ7azo7bIAADpRB.jpg?name=medium
+https://pbs.twimg.com/media/GwnCFk1bYAAFUkx.jpg?name=medium
+https://blog.neurosama.com/assets/anime_girl_sitting.webp
+https://swarmsync.app/img/neuro_bg3.png

@@ -3,6 +3,11 @@
 ###############################################################################
 * text=auto
 
+# Preserve the byte-for-byte theme manifest, including original attribution files.
+/modern/NeuroAssets/Content/** -text whitespace=cr-at-eol
+/modern/NeuroAssets/Content/**/*.pkg binary
+/modern/NeuroAssets/Content/*.js -diff
+
 # Preserve the pinned historical upgrade archive byte for byte on every host.
 /tests/fixtures/legacy-upgrade/*.zip -text
 
