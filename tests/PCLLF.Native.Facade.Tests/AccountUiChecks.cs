@@ -67,6 +67,21 @@ internal static class AccountUiChecks
                 JToken.DeepEquals(JObject.Parse(saved.ProfileJson), JObject.Parse(AccountUiChecksScope.Profile)),
                 "The native launch input did not read the completed provider session.");
             CheckNoLegacyLoginControls();
+            var namedSites = Newtonsoft.Json.JsonConvert.DeserializeObject<List<SkinSite>>("""
+                [{"Name":"Library","Server":"https://library.invalid/api","Accounts":[{"Profiles":[{"Id":"1","Name":"Alice"}]}]},
+                 {"Name":"Other","Server":"https://other.invalid/api","Accounts":[{"Profiles":[{"Id":"2","Name":"Library"}]}]}]
+                """)!;
+            SkinSiteCharacter? Choose(string name, string? address = null) =>
+                LauncherAgentAccountBridge.ResolveSiteSelection(namedSites, name, address);
+            Native.Check(Choose("Library")?.Profile.Id == "1" && Choose("Alice")?.Profile.Id == "1" &&
+                Choose("Library", namedSites[1].Server) == null, "Site selection matched a role on another server.");
+            namedSites[1].Name = "Library";
+            Native.Check(Choose("Library") == null && Choose("Library", namedSites[1].Server)?.Profile.Id == "2",
+                "An ambiguous site was selected without an address.");
+            namedSites[1].Accounts[0].Profiles.Add(new SkinSiteProfile { Id = "3", Name = "Charlie" });
+            Native.Check(Choose("Library", namedSites[1].Server) == null, "Multiple roles were silently resolved by order.");
+            namedSites[1].Accounts[0].PreferredProfileId = "3";
+            Native.Check(Choose("Library", namedSites[1].Server)?.Profile.Id == "3", "The preferred role was ignored.");
             scope.AssertPurchaseHintSaved();
             if (pinned) {
                 Native.Check(!view.IsAccountWorkspaceOpen && InstanceLogin.Picking == null,

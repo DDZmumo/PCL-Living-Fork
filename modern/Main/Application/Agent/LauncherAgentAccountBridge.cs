@@ -152,6 +152,17 @@ internal sealed class LauncherAgentAccountBridge : ILauncherAccountBridge
                 return new LauncherAccountActionResult(false, $"未找到已登录的外置皮肤站角色：{accountIdentifier}");
             }
 
+            return await ActivateCharacterAsync(target, cancellationToken).ConfigureAwait(false);
+        }
+
+        return new LauncherAccountActionResult(false, $"不支持的账号类型：{provider}");
+    }
+
+    private async Task<LauncherAccountActionResult> ActivateCharacterAsync(SkinSiteCharacter target, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        try
+        {
             if (System.Windows.Application.Current?.Dispatcher is not { } dispatcher)
             {
                 return new LauncherAccountActionResult(false, "WPF Dispatcher 不可用，无法切换外置皮肤站角色。");
@@ -166,8 +177,32 @@ internal sealed class LauncherAgentAccountBridge : ILauncherAccountBridge
                 ? new LauncherAccountActionResult(true, $"已切换到外置皮肤站角色：{target.Profile.Name}（{target.Site.Name}）", target.Profile.Name)
                 : new LauncherAccountActionResult(false, "切换外置皮肤站角色被取消或失败。");
         }
+        catch (SkinSiteException)
+        {
+            return new(false, "皮肤站角色验证失败，请重新登录。");
+        }
+    }
 
-        return new LauncherAccountActionResult(false, $"不支持的账号类型：{provider}");
+    internal static SkinSiteCharacter? ResolveSiteSelection(List<SkinSite> sites, string? name, string? address)
+    {
+        bool named = !string.IsNullOrWhiteSpace(name);
+        bool addressed = !string.IsNullOrWhiteSpace(address);
+        if (!named && !addressed) return null;
+        var matches = sites.Where(s => (!named || string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase)) &&
+            (!addressed || GlassSkinSites.SameServer(s.Server, address!))).Take(2).ToArray();
+        if (matches.Length == 0 && !addressed)
+        {
+            // Older callers supplied a profile name or ID to skin_site_manage.
+            var profiles = sites.SelectMany(GlassSkinSites.Characters).Where(ch =>
+                string.Equals(ch.Profile.Name, name, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(ch.Profile.Id, name, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+            return profiles.Length == 1 ? profiles[0] : null;
+        }
+        if (matches.Length != 1) return null;
+        var characters = GlassSkinSites.Characters(matches[0]).ToArray();
+        if (characters.Length == 1) return characters[0];
+        var preferred = characters.Where(ch => ch.Profile.Id.Length != 0 && ch.Profile.Id == ch.Account.PreferredProfileId).Take(2).ToArray();
+        return preferred.Length == 1 ? preferred[0] : null;
     }
 
     private static async Task<LauncherAccountActionResult> SelectMicrosoftAsync(string identifier, CancellationToken token)
@@ -457,9 +492,14 @@ internal sealed class LauncherAgentAccountBridge : ILauncherAccountBridge
             }
         }
 
-        if (action == "select" && !string.IsNullOrWhiteSpace(name))
+        if (action == "select")
         {
-            return await SwitchAccountAsync("skinsite", name, cancellationToken).ConfigureAwait(false);
+            var sites = await LauncherAgentSettingsBridge.InvokeUiAsync(GlassSkinSites.Load).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            var target = ResolveSiteSelection(sites, name, apiUrl);
+            if (target == null)
+                return new(false, "无法唯一确定皮肤站及角色，请指定准确的站点地址或通过账号切换选择角色。");
+            return await ActivateCharacterAsync(target, cancellationToken).ConfigureAwait(false);
         }
 
         return new LauncherAccountActionResult(false, $"无效的外置皮肤站操作：{action}");
