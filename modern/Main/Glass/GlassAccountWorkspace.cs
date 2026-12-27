@@ -1417,7 +1417,8 @@ internal sealed class GlassAccountWorkspace : IDisposable
         var icon = IconButton(TrashGlyph, LauncherText.Get("删除账号"), () => { }, 32);
         var confirm = Pill(LauncherText.Get("确认删除"), PillKind.Plain, () => { });
         ((TextBlock)confirm.Content).SetResourceReference(TextBlock.ForegroundProperty, "GlassDangerTextBrush");
-        confirm.Height = 30; confirm.Opacity = 0; confirm.IsHitTestVisible = false;
+        confirm.Height = 30; confirm.Opacity = 0;
+        confirm.IsEnabled = confirm.IsTabStop = confirm.IsHitTestVisible = false;
         var stretch = new ScaleTransform(.3, 1);
         confirm.RenderTransformOrigin = new Point(1, .5); confirm.RenderTransform = stretch;
         var host = new Grid { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, -10, -8, 0) };
@@ -1432,10 +1433,24 @@ internal sealed class GlassAccountWorkspace : IDisposable
             icon.Opacity = Math.Clamp(1 - value * 2, 0, 1);
         }, new SpringParameters(.32, .78));
         var reset = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
-        void Collapse() { reset.Stop(); confirm.IsHitTestVisible = false; icon.IsHitTestVisible = true; motion.Retarget(0, !MotionPreferences.AllowsAnimation); }
-        reset.Tick += (_, _) => Collapse();
-        icon.Click += (_, _) => { icon.IsHitTestVisible = false; confirm.IsHitTestVisible = true; motion.Retarget(1, !MotionPreferences.AllowsAnimation); reset.Start(); };
-        confirm.Click += (_, _) => { Collapse(); delete(); };
+        void SetConfirming(bool active)
+        {
+            // Opacity and hit testing alone leave the hidden button reachable by Tab and Enter.
+            var (show, hide) = active ? (confirm, icon) : (icon, confirm);
+            show.IsEnabled = show.IsTabStop = show.IsHitTestVisible = true;
+            if (hide.IsKeyboardFocused) show.Focus();
+            hide.IsEnabled = hide.IsTabStop = hide.IsHitTestVisible = false;
+            motion.Retarget(active ? 1 : 0, !MotionPreferences.AllowsAnimation);
+            if (active) reset.Start(); else reset.Stop();
+        }
+        reset.Tick += (_, _) => SetConfirming(false);
+        icon.Click += (_, _) => { if (icon.IsEnabled) SetConfirming(true); };
+        confirm.PreviewKeyDown += (_, e) => { if (e.Key == Key.Return && e.IsRepeat) e.Handled = true; };
+        confirm.Click += (_, _) => {
+            if (!confirm.IsEnabled) return;
+            SetConfirming(false);
+            delete();
+        };
         return host;
     }
 
