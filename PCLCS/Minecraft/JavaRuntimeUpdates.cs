@@ -78,16 +78,21 @@ public sealed partial class JavaRuntimeCatalog {
         Func<string, CancellationToken, Task<string>>? runProbe) {
         token.ThrowIfCancellationRequested();
         if (!File.Exists(runtime.JavaExePath)) return new(JavaUpdateState.Unknown);
-        // An in-place upgrade can leave a complete but obsolete discovery record. Probe a
-        // separate object so a changed major never offers an update for the old launch row.
+        // Probe a replacement separately. A row may lack metadata from an older cache,
+        // but it must never show a package for a different runtime than its labels.
         if (runtime.Version is null || !runtime.MatchesDiscoveredVersion(runtime.Version) ||
             string.IsNullOrWhiteSpace(runtime.RuntimeVersion) || string.IsNullOrWhiteSpace(runtime.PackageType) ||
             string.IsNullOrWhiteSpace(runtime.Distribution) || string.IsNullOrWhiteSpace(runtime.Architecture)) {
             // Java.Folder uses Windows comparison separators even on non-Windows probe hosts.
             string folder = Path.TrimEndingDirectorySeparator(runtime.Folder.Replace('\\', Path.DirectorySeparatorChar));
             var fresh = new Java(folder);
+            static bool Changed(string? cached, string? detected) =>
+                !string.IsNullOrWhiteSpace(cached) && !string.Equals(cached, detected, StringComparison.OrdinalIgnoreCase);
             if (!await fresh.CheckForDiscoveryAsync(token, runProbe).ConfigureAwait(false) ||
-                runtime.Version != null && runtime.Version.Major != fresh.Version?.Major)
+                (runtime.Version != null && runtime.Version.Major != fresh.Version?.Major) ||
+                Changed(runtime.Distribution, fresh.Distribution) ||
+                Changed(WindowsJavaDiscovery.Architecture(runtime.Architecture), fresh.Architecture) ||
+                Changed(runtime.PackageType, fresh.PackageType))
                 return new(JavaUpdateState.Unknown);
             runtime = fresh;
         }
