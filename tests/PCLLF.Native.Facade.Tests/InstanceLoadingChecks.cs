@@ -53,7 +53,8 @@ internal static class InstanceLoadingChecks
                     window.RefreshGlassShell();
                     VisualAssetChecks.Pump(() => playing
                         ? ModMusic.MusicNAudio != null && ModMusic.MusicPosition > TimeSpan.Zero
-                        : ModMusic.MusicNAudio == null && ModMusic.MusicState == ModMusic.MusicStates.Stop, "fixture playback");
+                        : ModMusic.MusicNAudio == null && ModMusic.MusicState == ModMusic.MusicStates.Stop &&
+                          ModMusic.CaptureShellAudio().DeviceReleased.IsCompleted, "fixture playback");
                     Visit(playing ? "playing" : "closed");
                     Native.Check(!playing || ModMusic.MusicState == ModMusic.MusicStates.Play, "Loading interrupted music playback.");
                 }
@@ -61,7 +62,10 @@ internal static class InstanceLoadingChecks
             CheckCachedAndSuperseded();
         } finally {
             Navigate(FormMain.PageType.Launch);
-            if (audio) ModMusic.RestoreShellAudio(saved);
+            if (audio) {
+                ModMusic.RestoreShellAudio(saved);
+                VisualAssetChecks.Pump(() => ModMusic.CaptureShellAudio().DeviceReleased.IsCompleted, "release fixture playback device");
+            }
             loader.State = originalState;
             ModMinecraft.McInstanceList = instances;
             selection.SetValue(null, selected);

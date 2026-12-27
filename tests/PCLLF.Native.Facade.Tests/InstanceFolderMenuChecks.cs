@@ -39,6 +39,10 @@ internal static class InstanceFolderMenuChecks
             var gear = buttons.Single(b => AutomationProperties.GetName(b) == first.Name + "：" + PCLCS.LauncherText.Get("文件夹操作"));
             var menu = Open(gear, context: false);
             CheckAnchor(menu, gear, above: false);
+            // Keyboard and automation invocations have no intervening PreviewMouseDown.
+            var firstMenu = menu;
+            menu = Open(gear, context: false);
+            Native.Check(firstMenu.Parent == null, "A repeat invocation left the old folder menu attached.");
             Point before = menu.PointToScreen(default);
             window.Left += 173;
             window.Top += 91;
@@ -61,6 +65,12 @@ internal static class InstanceFolderMenuChecks
                 RoutedEvent = Mouse.PreviewMouseDownEvent
             });
             Native.Check(menu.Parent == null, "Clicking outside left the folder menu open.");
+
+            menu = Open(gear, context: false);
+            window.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, -120) {
+                RoutedEvent = Mouse.PreviewMouseWheelEvent
+            });
+            Native.Check(menu.Parent == null, "Scrolling left a folder menu at the old location.");
 
             menu = Open(gear, context: false);
             Navigate(FormMain.PageType.Launch);

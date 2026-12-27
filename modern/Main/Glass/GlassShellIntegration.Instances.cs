@@ -98,6 +98,9 @@ internal sealed partial class GlassShellIntegration
             new() { Label = LauncherText.Get(title), IconData = icon, Invoked = run, IsCommand = true };
     }
 
+    private static readonly DependencyProperty DismissFolderMenuProperty =
+        DependencyProperty.RegisterAttached("DismissFolderMenu", typeof(Action), typeof(GlassShellIntegration));
+
     private static GlassSurface? ShowFolderMenu(Folder folder, FrameworkElement target, bool onlyFolder, bool atPointer = false)
     {
         if (!target.IsLoaded || !target.IsVisible || target.ActualWidth <= 0 || target.ActualHeight <= 0 ||
@@ -108,6 +111,8 @@ internal sealed partial class GlassShellIntegration
         // desktop popup could be moved to a monitor edge on a sidebar refresh.
         var row = target.TransformToAncestor(host).TransformBounds(new Rect(target.RenderSize));
         if (!row.IntersectsWith(new Rect(host.RenderSize))) return null;
+        // Keyboard and automation can open a second menu without an outside pointer event.
+        (host.GetValue(DismissFolderMenuProperty) as Action)?.Invoke();
         var pointer = Mouse.GetPosition(host);
         bool onRow = atPointer && row.Contains(pointer);
         var commands = new StackPanel();
@@ -177,6 +182,7 @@ internal sealed partial class GlassShellIntegration
         menu.Margin = new Thickness(
             Math.Clamp(x, 8, Math.Max(8, host.ActualWidth - menu.DesiredSize.Width - 8)),
             Math.Clamp(y, 8, Math.Max(8, host.ActualHeight - menu.DesiredSize.Height - 8)), 0, 0);
+        host.SetValue(DismissFolderMenuProperty, (Action)Close);
         window.PreviewMouseDown += Outside;
         window.PreviewMouseWheel += Wheel;
         window.AddHandler(Keyboard.PreviewKeyDownEvent, new KeyEventHandler(Escape), handledEventsToo: true);
@@ -196,6 +202,8 @@ internal sealed partial class GlassShellIntegration
             if (window.IsActive && target.IsLoaded && target.IsVisible) target.Focus();
         }
         void Close() {
+            if (menu.Parent != host) return;
+            host.ClearValue(DismissFolderMenuProperty);
             window.PreviewMouseDown -= Outside;
             window.PreviewMouseWheel -= Wheel;
             window.PreviewKeyDown -= Escape;
