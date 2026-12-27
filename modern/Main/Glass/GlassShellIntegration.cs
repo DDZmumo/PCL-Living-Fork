@@ -1515,7 +1515,11 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         bool playing = progress is not null && ModMusic.MusicState == ModMusic.MusicStates.Play;
         bool reset = !StringComparer.OrdinalIgnoreCase.Equals(track, _musicProgressTrack) || !playing;
         _musicProgressTrack = track;
-        button.SetProgress(progress, reset, playing);
+        // The floating music button still reports progress while the instance
+        // pane opens, without a second continuous spring and breathing clock.
+        bool enteringInstances = _directPage?.Page == FormMain.PageType.InstanceSelect &&
+            (View.IsTransitioning || _instanceSelection?.IsReading == true);
+        button.SetProgress(progress, reset || enteringInstances, playing && !enteringInstances);
     }
 
     internal void RefreshTaskAction(bool pulse) {

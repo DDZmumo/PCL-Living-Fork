@@ -33,7 +33,8 @@ namespace PCLLF.Native.Facade.Tests;
 // Genuine FormMain constructor, BAML and GlassShellIntegration. Only pre-existing platform ports
 // and explicit presentation inputs are fixture-owned; original startup/termination never run.
 internal static class GlassWindowIntegrationChecks {
-    internal static void Run(FixtureEnvironment environment, bool onboardingOnly = false, bool sidebarRefreshOnly = false) {
+    internal static void Run(FixtureEnvironment environment, bool onboardingOnly = false, bool sidebarRefreshOnly = false,
+        Action<FormMain, GlassLauncherView, string, Action<int>>? instanceCheck = null) {
         VisualAssetChecks.VerifyChild(environment);
         string? modalProbe = Environment.GetEnvironmentVariable("PCLLF_MODAL_PROBE");
         if (modalProbe is "immediate" or "deferred")
@@ -274,6 +275,12 @@ internal static class GlassWindowIntegrationChecks {
                 if (modalProbe == "edges") CheckModalEdges(window, view, integration);
                 else if (modalProbe == "1") MeasureDialogs(window, integration);
                 else MeasureModalResponse(integration);
+                environment.AssertNoForbiddenIo();
+                return;
+            }
+            if (instanceCheck != null) {
+                previewMotion = true;
+                instanceCheck(window, view, scope.Root, value => previewPage = value);
                 environment.AssertNoForbiddenIo();
                 return;
             }

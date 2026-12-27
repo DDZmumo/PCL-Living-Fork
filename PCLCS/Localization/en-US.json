@@ -929,6 +929,7 @@
   "已加密保存，留空则保留": "Saved securely. Leave blank to keep.",
   "已发现的技能": "Available skills",
   "已取消": "Canceled",
+  "已取消加载实例列表": "Instance list loading canceled.",
   "已取消启动器更新。": "Launcher update canceled.",
   "已取消启动！": "Launch canceled.",
   "已取消导出启动脚本！": "Launch script export canceled.",

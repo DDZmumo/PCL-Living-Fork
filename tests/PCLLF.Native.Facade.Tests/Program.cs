@@ -26,6 +26,8 @@ internal static class Program
         ["classic-frost"] = _ => ShellPersonalizationChecks.ClassicFrostSamplesWallpaper(),
         ["shell-style-chooser"] = ShellPersonalizationChecks.ChooserSavesBothStyles,
         ["glass-window"] = environment => GlassWindowIntegrationChecks.Run(environment),
+        ["instance-folder-menu"] = environment => GlassWindowIntegrationChecks.Run(environment, instanceCheck: InstanceFolderMenuChecks.Run),
+        ["instance-loading"] = environment => GlassWindowIntegrationChecks.Run(environment, instanceCheck: InstanceLoadingChecks.Run),
         ["glass-sidebar-refresh"] = environment => GlassWindowIntegrationChecks.Run(environment, sidebarRefreshOnly: true),
         ["classic-report-dialog"] = GlassModalLifecycleChecks.ClassicReportDialog,
         ["classic-shell"] = OriginalClassicFrontendChecks.Run,
