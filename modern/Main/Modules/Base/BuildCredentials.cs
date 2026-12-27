@@ -26,6 +26,8 @@ namespace PCL
             return Resolve("PCL_CURSEFORGE_API_KEY", CurseForgeFactory);
         }
 
+        internal static bool HasCurseForgeApiKey() => !string.IsNullOrWhiteSpace(ReadCurseForgeKey());
+
         internal static bool IsCurseForgeRequest(Uri Address)
         {
             return Address is not null && Address.IsAbsoluteUri && (Address.Scheme ?? "") == (Uri.UriSchemeHttps ?? "") && Address.Port == 443 && string.IsNullOrEmpty(Address.UserInfo) && string.Equals(Address.DnsSafeHost.TrimEnd('.'), "api.curseforge.com", StringComparison.OrdinalIgnoreCase);

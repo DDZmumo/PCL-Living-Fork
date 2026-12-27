@@ -47,13 +47,38 @@ public sealed class MinecraftDownloadSources {
         return DlSourceOrder(new[] { original }, new[] { original.Replace("https://piston-data.mojang.com", "https://bmclapi2.bangbang93.com")
             .Replace("https://piston-meta.mojang.com", "https://bmclapi2.bangbang93.com").Replace("https://launcher.mojang.com", "https://bmclapi2.bangbang93.com").Replace("https://launchermeta.mojang.com", "https://bmclapi2.bangbang93.com") });
     }
-    public string DlSourceModGet(string original) => original.Replace("api.modrinth.com", "mod.mcimirror.top/modrinth").Replace("staging-api.modrinth.com", "mod.mcimirror.top/modrinth")
-        .Replace("cdn.modrinth.com", "mod.mcimirror.top").Replace("api.curseforge.com", "mod.mcimirror.top/curseforge").Replace("edge.forgecdn.net", "mod.mcimirror.top")
-        .Replace("mediafilez.forgecdn.net", "mod.mcimirror.top").Replace("media.forgecdn.net", "mod.mcimirror.top");
+    // Only map known origins. A hostname inside a query or a filename is user data.
+    private static Uri? ModSource(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var address) && address.Scheme == Uri.UriSchemeHttps &&
+        address.IsDefaultPort && address.UserInfo.Length == 0 ? address : null;
+
+    private static string MirrorUrl(string original, Uri? address) {
+        if (address == null) return original;
+        string? prefix = address.Host switch {
+            "api.curseforge.com" => "/curseforge",
+            "api.modrinth.com" or "staging-api.modrinth.com" => "/modrinth",
+            "cdn.modrinth.com" or "edge.forgecdn.net" or "mediafilez.forgecdn.net" or "media.forgecdn.net" => "",
+            _ => null
+        };
+        return prefix == null ? original : "https://mod.mcimirror.top" + prefix + address.PathAndQuery + address.Fragment;
+    }
+
+    public string DlSourceModGet(string original) => MirrorUrl(original, ModSource(original));
+
+    internal static string DependencyApiUrl(string url, Func<bool> hasKey) {
+        var address = ModSource(url);
+        return address?.Host == "api.curseforge.com" && !hasKey() ? MirrorUrl(url, address) : url;
+    }
+
     public JToken? DlModRequest(string url, HttpMethod? method = null, string? content = null, string? contentType = null) {
         List<Tuple<string, int>> urls = new();
-        string mcim = DlSourceModGet(url);
-        if (mcim != url) {
+        var address = ModSource(url);
+        string mcim = MirrorUrl(url, address);
+        if (address?.Host == "api.curseforge.com" && !Host.HasCurseForgeApiKey()) {
+            // Never retry a keyless request against the official API. Search deduplicates below.
+            urls.Add(Tuple.Create(mcim, 10));
+            urls.Add(Tuple.Create(mcim, 30));
+        } else if (mcim != url) {
             switch (Host.SettingInteger("ToolDownloadMod")) {
                 case 0: urls.Add(Tuple.Create(mcim, 10)); urls.Add(Tuple.Create(mcim, 10)); urls.Add(Tuple.Create(url, 30)); break;
                 case 1: urls.Add(Tuple.Create(url, url.Contains("modrinth") ? 20 : 10)); urls.Add(Tuple.Create(mcim, 10)); urls.Add(Tuple.Create(url, 30)); urls.Add(Tuple.Create(mcim, 30)); break;
@@ -62,9 +87,9 @@ public sealed class MinecraftDownloadSources {
         } else { urls.Add(Tuple.Create(url, url.Contains("modrinth") ? 20 : 10)); urls.Add(Tuple.Create(url, 30)); }
         // Interactive searches should try the alternate endpoint promptly. Leave
         // file, version, fingerprint and dependency lookups on their normal retry policy.
-        if ((method == null || method == HttpMethod.Get) &&
-            (url.StartsWith("https://api.modrinth.com/v2/search?", StringComparison.OrdinalIgnoreCase) ||
-             url.StartsWith("https://api.curseforge.com/v1/mods/search?", StringComparison.OrdinalIgnoreCase))) {
+        if ((method == null || method == HttpMethod.Get) && address is { Query.Length: > 0 } &&
+            ((address.Host == "api.modrinth.com" && address.AbsolutePath.Equals("/v2/search", StringComparison.OrdinalIgnoreCase)) ||
+             (address.Host == "api.curseforge.com" && address.AbsolutePath.Equals("/v1/mods/search", StringComparison.OrdinalIgnoreCase)))) {
             urls = Enumerable.DistinctBy(urls, source => source.Item1)
                 .Select((source, index) => Tuple.Create(source.Item1, index == 0 ? 4 : 6)).ToList();
         }
