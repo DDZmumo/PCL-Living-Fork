@@ -172,6 +172,48 @@ internal static class AccountUiChecks
                 scope.AwaitCompletion(ModBase.LoadState.Failed, () => rejected.IsCompleted);
                 Native.Check(!rejected.Result.Success && scope.Store.EqualsSnapshot(keepSession),
                     "A rejected agent switch cleared the previous session.");
+                foreach (bool shown in new[] { false, true }) {
+                    using var cancel = new CancellationTokenSource();
+                    scope.BeginScenario(AccountUiChecksScope.Scenario.DeviceCancel);
+                    var pending = agent.SwitchAccountAsync("microsoft", saved.UserName, cancel.Token);
+                    scope.AwaitRequest();
+                    var queue = ModMain.WaitingMyMsgBox;
+                    Native.Check(queue.TryPeek(out var prompt) && prompt.Type == ModMain.MyMsgBoxType.Login,
+                        "Agent fallback did not queue the expected device prompt.");
+                    int closed = 0;
+                    if (shown) {
+                        queue.TryDequeue(out _);
+                        prompt!.Button3Action = () => { ++closed; prompt.Dismiss(new OperationCanceledException()); };
+                    }
+                    var other = new ModMain.MyMsgBoxConverter { Type = ModMain.MyMsgBoxType.Login };
+                    queue.Enqueue(other);
+                    cancel.Cancel();
+                    scope.AwaitCompletion(ModBase.LoadState.Canceled, () => pending.IsCompleted && prompt!.IsExited);
+                    Native.Check(pending.IsCanceled && prompt!.Result is OperationCanceledException && !other.IsExited &&
+                        closed == (shown ? 1 : 0) && scope.Store.EqualsSnapshot(keepSession),
+                        "Canceling device authorization left a pending request, closed another prompt or changed the active account.");
+                    queue.Clear();
+                }
+                scope.BeginScenario(AccountUiChecksScope.Scenario.DeviceMismatch);
+                var wrong = agent.SwitchAccountAsync("microsoft", saved.UserName);
+                scope.AwaitCompletion(ModBase.LoadState.Canceled, () => wrong.IsCompleted);
+                Native.Check(scope.RequestCount == 7 && !wrong.Result.Success && scope.Store.EqualsSnapshot(keepSession),
+                    "Reauthorizing a different profile replaced the requested Microsoft account.");
+                scope.BeginScenario(AccountUiChecksScope.Scenario.LateProfile);
+                var late = agent.SwitchAccountAsync("microsoft", saved.UserName);
+                scope.AwaitRequest();
+                string path = Path.Combine(environment.Data, "login-choice", "versions", "agent-offline");
+                Directory.CreateDirectory(path);
+                var offline = new ModMinecraft.McInstance(path);
+                Settings.Set(InstanceLogin.Setting, "offline", offline);
+                var selection = Native.State(typeof(ModMinecraft), "_McInstanceSelected");
+                selection.SetValue(null, offline);
+                try {
+                    scope.ReleaseRequest();
+                    scope.AwaitCompletion(ModBase.LoadState.Canceled, () => late.IsCompleted);
+                    Native.Check(!late.Result.Success && scope.Store.EqualsSnapshot(keepSession),
+                        "The old instance's agent request published a session after the active instance changed.");
+                } finally { selection.SetValue(null, null); }
                 Native.Call(type, "SignOut", workspace);
             }
             AccountRoleSwitchChecks.Run(scope, owner);

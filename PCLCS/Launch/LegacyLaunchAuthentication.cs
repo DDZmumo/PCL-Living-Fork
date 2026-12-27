@@ -171,11 +171,15 @@ public void McLoginMsStart(LegacyLaunchTask<TMicrosoft, ILegacyLaunchLoginResult
         }
         // 尝试登录
         (string OAuthAccessToken, string OAuthRefreshToken) OAuthTokens;
-        if (string.IsNullOrEmpty(Input.OAuthRefreshToken)) OAuthTokens = MsLoginStep1New(Data);
+        bool interactive = string.IsNullOrEmpty(Input.OAuthRefreshToken);
+        if (interactive) OAuthTokens = MsLoginStep1New(Data);
         else {
             OAuthTokens = MsLoginStep1Refresh(Input.OAuthRefreshToken);
             if (Data.IsCanceled) throw new OperationCanceledException();
-            if (OAuthTokens.OAuthAccessToken == "Relogin") OAuthTokens = MsLoginStep1New(Data);
+            if (OAuthTokens.OAuthAccessToken == "Relogin") {
+                interactive = true;
+                OAuthTokens = MsLoginStep1New(Data);
+            }
         }
         if (Data.IsCanceled)
             throw new OperationCanceledException();
@@ -202,6 +206,12 @@ public void McLoginMsStart(LegacyLaunchTask<TMicrosoft, ILegacyLaunchLoginResult
         if (Data.IsCanceled)
             throw new OperationCanceledException();
         var Result = MsLoginStep6(LoginResult.AccessToken);
+        if (Data.IsCanceled) throw new OperationCanceledException();
+        // A saved refresh token can follow a profile rename. Device authorization
+        // may instead return an entirely different account, so check before saving.
+        if (interactive && Input.RequireOriginalProfileOnReauth &&
+            !string.Equals(Input.UserName, Result.UserName, StringComparison.OrdinalIgnoreCase))
+            throw new OperationCanceledException();
         Data.Progress = 0.98d;
         // 输出登录结果
         host.SaveMicrosoftSession(new Dictionary<string, object>() { { "CacheMsV2OAuthRefresh", OAuthRefreshToken }, { "CacheMsV2Access", LoginResult.AccessToken }, { "CacheMsV2Uuid", Result.UUID }, { "CacheMsV2Name", Result.UserName }, { "CacheMsV2ProfileJson", Result.ProfileJson }, { "CacheMsV2Expires", LoginResult.ExpiresAt } }, Input.UserName, () => Data.IsCanceled);

@@ -50,6 +50,7 @@ namespace PCL
             try
             {
                 this.InitializeComponent();
+                Converter.Button3Action = this.Native.CancelClick;
                 this.Native.Initialize(Converter);
             }
             catch (global::System.Exception ex)

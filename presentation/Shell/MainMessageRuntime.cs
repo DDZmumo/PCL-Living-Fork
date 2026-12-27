@@ -157,7 +157,7 @@ public sealed class MainMessageRuntime<TMessage, TKind, TValidation>
         TMessage? target = null;
         try {
             if (host.Queue().IsEmpty || !host.CanPresent() || host.Window() is not { WindowState: not WindowState.Minimized } || host.IsDirectMessageActive()) return;
-            if (!host.Queue().TryDequeue(out target) || host.PresentDirectMessage(target)) return;
+            if (!host.Queue().TryDequeue(out target) || target.IsExited || host.PresentDirectMessage(target)) return;
             Dismiss(target);
         } catch (Exception ex) {
             if (target is not null) Dismiss(target);

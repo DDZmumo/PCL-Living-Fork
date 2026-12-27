@@ -291,9 +291,17 @@ public object McLoginLegacyUuid(string Name)
                 ContentType: "application/x-www-form-urlencoded", RequireJson: true).DeserializeJson();
             if (data.IsCanceled) throw new OperationCanceledException();
             McLaunchLog("网页登录地址：" + prepared["verification_uri"].ToString());
-            Func<LegacyLaunchDeviceResult> prompt = host.DeviceLoginPrompt(prepared);
+            var prompt = host.DeviceLoginPrompt(prepared);
             LegacyLaunchDeviceResult result;
-            while ((result = prompt()) == null) Thread.Sleep(100);
+            try {
+                while ((result = prompt.Poll()) == null) {
+                    if (data.IsCanceled) throw new OperationCanceledException();
+                    Thread.Sleep(100);
+                }
+            } catch {
+                prompt.Cancel?.Invoke();
+                throw;
+            }
             if (data.IsCanceled) throw new OperationCanceledException();
             if (result.Kind == LegacyLaunchDeviceResultKind.Restart) {
                 if (MyMsgBox("请在登录时选择 “其他登录方法”，然后选择 “使用我的密码”。\r\n如果没有该选项，请选择 “设置密码”，设置完毕后再登录。",

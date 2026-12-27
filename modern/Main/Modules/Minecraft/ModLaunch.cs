@@ -341,7 +341,8 @@ namespace PCL
         {
             // A cached loader input must not keep an old instance alive.
             internal WeakReference<InstanceLogin.AccountChoice> Picker;
-            internal System.Threading.CancellationToken AgentCancellation;
+            internal InstanceLogin.AgentSwitch AgentSwitch;
+            bool global::PCLCS.ILegacyLaunchMicrosoftData.RequireOriginalProfileOnReauth => AgentSwitch != null;
 
             /// <summary>
         /// 缓存的 OAuth Refresh Token。若没有则为空字符串。
@@ -800,11 +801,11 @@ namespace PCL
             _ => null
         };
 
-        private static global::System.Func<global::PCLCS.LegacyLaunchDeviceResult> CreateDevicePrompt(global::Newtonsoft.Json.Linq.JObject Prepared)
+        private static global::PCLCS.LegacyLaunchDevicePrompt CreateDevicePrompt(global::Newtonsoft.Json.Linq.JObject Prepared)
         {
             var Converter = new global::PCL.ModMain.MyMsgBoxConverter() { Content = Prepared, ForceWait = true, Type = global::PCL.ModMain.MyMsgBoxType.Login };
             global::PCL.ModMain.WaitingMyMsgBox.Enqueue(Converter);
-            return new Func<global::PCLCS.LegacyLaunchDeviceResult>(() =>
+            return new global::PCLCS.LegacyLaunchDevicePrompt(() =>
                 {
                     var Result = Converter.Result;
                     if (Result is null)
@@ -815,7 +816,15 @@ namespace PCL
                         return new global::PCLCS.LegacyLaunchDeviceResult() { Kind = global::PCLCS.LegacyLaunchDeviceResultKind.Error, Error = (global::System.Exception)Result };
                     global::System.String[] Tokens = (string[])Result;
                     return new global::PCLCS.LegacyLaunchDeviceResult() { Kind = global::PCLCS.LegacyLaunchDeviceResultKind.Tokens, AccessToken = Tokens[0], RefreshToken = Tokens[1] };
-                });
+                }, () => ModBase.RunInUi(() => {
+                    // Close only this request. If still queued, Tick will skip it.
+                    if (Converter.IsExited) return;
+                    if (Converter.Button3Action is { } close) close();
+                    else {
+                        Converter.Result = new OperationCanceledException();
+                        Converter.IsExited = true;
+                    }
+                }));
         }
         private static global::System.String SendLaunchRequest(global::PCLCS.LegacyLaunchRequest Request)
         {
@@ -996,11 +1005,10 @@ namespace PCL
         private static void McLoginMsStart(global::PCL.ModLoader.LoaderTask<global::PCL.ModLaunch.McLoginMs, global::PCL.ModLaunch.McLoginResult> Data)
         {
             var task = LoginPort(Data);
-            if (Data.Input.AgentCancellation.CanBeCanceled) {
-                var token = Data.Input.AgentCancellation;
-                token.ThrowIfCancellationRequested();
+            if (Data.Input.AgentSwitch is { } request) {
                 var canceled = task.ReadCanceled;
-                task.ReadCanceled = () => canceled() || token.IsCancellationRequested;
+                task.ReadCanceled = () => canceled() || request.IsCanceled;
+                if (task.IsCanceled) throw new OperationCanceledException();
             }
             if (Data.Input.Picker is { } picker) {
                 // The provider checks this predicate again inside the account-store transaction.

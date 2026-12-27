@@ -193,7 +193,8 @@ internal sealed class LauncherAgentAccountBridge : ILauncherAccountBridge
 
         // Use the saved account's own refresh input. Leave the old session intact until
         // the provider publishes its replacement, including a possible profile rename.
-        var input = new ModLaunch.McLoginMs { UserName = entry.Name, OAuthRefreshToken = refresh, AgentCancellation = token };
+        var request = new InstanceLogin.AgentSwitch(token);
+        var input = new ModLaunch.McLoginMs { UserName = entry.Name, OAuthRefreshToken = refresh, AgentSwitch = request };
         var loader = ModLaunch.McLoginMsLoader;
         try
         {
@@ -209,7 +210,7 @@ internal sealed class LauncherAgentAccountBridge : ILauncherAccountBridge
         {
             token.ThrowIfCancellationRequested();
             string name = Settings.Get<string>("CacheMsV2Name");
-            if (!ReferenceEquals(loader.Input, input) || loader.State != ModBase.LoadState.Finished ||
+            if (request.IsCanceled || !ReferenceEquals(loader.Input, input) || loader.State != ModBase.LoadState.Finished ||
                 string.IsNullOrWhiteSpace(name) || name != loader.Output.Name ||
                 Settings.Get<string>("CacheMsV2Uuid") != loader.Output.Uuid || !LauncherAccountSession.SelectPrimary(LoginType.Ms))
                 return new LauncherAccountActionResult(false, "微软账号切换未完成。");

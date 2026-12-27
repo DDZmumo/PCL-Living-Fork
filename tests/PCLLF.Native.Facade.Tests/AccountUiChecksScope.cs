@@ -20,7 +20,7 @@ namespace PCLLF.Native.Facade.Tests;
 // account transaction and page-navigation delegates remain the subjects.
 internal sealed class AccountUiChecksScope : IDisposable
 {
-    internal enum Scenario { None, Success, Failure, Cancel, LateProfile }
+    internal enum Scenario { None, Success, Failure, Cancel, LateProfile, DeviceCancel, DeviceMismatch }
     internal enum Checkpoint { Constructing, Ready, Navigation, AccountSelection, BeforeScenario, WaitingRequest, WaitingCompletion, SessionChecks, Logout, PostLogout, FinalChecks, CleanupFreeze, CleanupThreads, CleanupUi, CleanupIdle }
     private volatile Checkpoint checkpoint = Checkpoint.Constructing;
     private int reportedForbidden;
@@ -82,6 +82,7 @@ internal sealed class AccountUiChecksScope : IDisposable
                 restore.Push(() => { cache.Clear(); foreach (var value in before) cache[value.Key] = value.Value; });
             }
             Global("FrmMain", null);
+            Global("WaitingMyMsgBox", new ConcurrentQueue<ModMain.MyMsgBoxConverter>());
             SaveStatic(typeof(ModMinecraft), "_McInstanceSelected"); Native.State(typeof(ModMinecraft), "_McInstanceSelected").SetValue(null, null);
             // Actual loader thread/cancellation fields are preserved, not replaced
             // by a task-state stub. All started bodies are joined before restore.
@@ -107,7 +108,7 @@ internal sealed class AccountUiChecksScope : IDisposable
             Replace(host, "ReadBoolean", new Func<string, ModMinecraft.McInstance?, bool>((key, _) => Forbidden<bool>("unexpected loader boolean setting read", key)));
             Replace(host, "Request", new Func<LegacyLaunchRequest, string>(Request));
             Replace(host, "OAuthClientId", new Func<string>(() => "native-account-fixture-client"));
-            Replace(host, "DeviceLoginPrompt", new Func<JObject, Func<LegacyLaunchDeviceResult?>>(_ => Forbidden<Func<LegacyLaunchDeviceResult?>>("unexpected device authorization")));
+            Replace(host, "DeviceLoginPrompt", new Func<JObject, LegacyLaunchDevicePrompt>(DevicePrompt));
             Replace(host, "OpenWebsite", new Action<string>(_ => Forbidden("unexpected OAuth website")));
             Replace(host, "Message", new Func<LegacyLaunchMessage, int>(_ => Forbidden<int>("unexpected OAuth modal")));
             Replace(host, "AppendLog", new Action<string>(_ => { })); // Logger remains real; no absent launch-log UI is invented.
@@ -350,10 +351,32 @@ internal sealed class AccountUiChecksScope : IDisposable
         environment.AssertNoForbiddenIo();
         AssertSharedGuard();
     }
+    private LegacyLaunchDevicePrompt DevicePrompt(JObject prepared)
+    {
+        if (scenario == Scenario.DeviceCancel) {
+            // Exercise the actual per-converter cancellation callback. The isolated
+            // queue has no presenter, so no dialog, browser or clipboard is used.
+            var prompt = (LegacyLaunchDevicePrompt)Native.Static("PCL.ModLaunch", "CreateDevicePrompt", prepared)!;
+            entered.Set();
+            return prompt;
+        }
+        if (scenario == Scenario.DeviceMismatch)
+            return new(() => new LegacyLaunchDeviceResult { Kind = LegacyLaunchDeviceResultKind.Tokens,
+                AccessToken = "fixture-oauth-access", RefreshToken = "fixture-refresh-new" });
+        return Forbidden<LegacyLaunchDevicePrompt>("unexpected device authorization");
+    }
     private string Request(LegacyLaunchRequest request)
     {
         threads.TryAdd(Thread.CurrentThread, 0);
         int step = Interlocked.Increment(ref requestCount) - 1;
+        bool needsDevice = scenario is Scenario.DeviceCancel or Scenario.DeviceMismatch;
+        if (needsDevice && step == 1) {
+            if (request.Url != "https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode" ||
+                request.Method != System.Net.Http.HttpMethod.Post || !request.RequireJson)
+                return Forbidden<string>("unexpected device authorization request");
+            return """{"verification_uri":"https://fixture.invalid"}""";
+        }
+        if (needsDevice && step > 1) step--;
         string[] urls = ["https://login.live.com/oauth20_token.srf", "https://user.auth.xboxlive.com/user/authenticate", "https://xsts.auth.xboxlive.com/xsts/authorize", "https://api.minecraftservices.com/authentication/login_with_xbox", "https://api.minecraftservices.com/entitlements/mcstore", "https://api.minecraftservices.com/minecraft/profile"];
         if (scenario == Scenario.None || step >= urls.Length || request.Url != urls[step] || request.Kind != (step == 3 ? LegacyLaunchRequestKind.Retry : LegacyLaunchRequestKind.Multiple) || (step < 4 && request.Method != System.Net.Http.HttpMethod.Post) || (step >= 4 && request.Method is not null)) return Forbidden<string>("unexpected OAuth HTTP request/order");
         if (request.ContentType != (step == 0 ? "application/x-www-form-urlencoded" : "application/json") || request.RequireJson != (step != 0) || request.ThreadCount != (step is 0 or 4 or 5 ? 2 : null)) return Forbidden<string>("unexpected OAuth content/JSON/thread-count contract");
@@ -364,6 +387,8 @@ internal sealed class AccountUiChecksScope : IDisposable
         {
             if (!content.Contains("client_id=native-account-fixture-client&refresh_token=fixture-refresh-", StringComparison.Ordinal) || !content.EndsWith("&grant_type=refresh_token&scope=XboxLive.signin%20offline_access", StringComparison.Ordinal)) return Forbidden<string>("unexpected OAuth refresh input");
         }
+        if (needsDevice && step == 0)
+            throw new MeloongCore.HttpRequestCodeException("Synthetic expired session", System.Net.HttpStatusCode.BadRequest, "expired");
         if (step == (scenario == Scenario.LateProfile ? 5 : 0))
         {
             entered.Set();
@@ -382,7 +407,11 @@ internal sealed class AccountUiChecksScope : IDisposable
             2 => "{\"Token\":\"fixture-xsts\",\"DisplayClaims\":{\"xui\":[{\"uhs\":\"fixture-uhs\"}]}}",
             3 => "{\"access_token\":\"fixture-minecraft-access\",\"expires_in\":86400}",
             4 => "{\"items\":[{\"name\":\"synthetic-entitlement-only\"}]}",
-            5 => scenario == Scenario.LateProfile ? Profile.Replace("FixtureBUpdated", "FixtureA", StringComparison.Ordinal) : Profile,
+            5 => scenario switch {
+                Scenario.LateProfile => Profile.Replace("FixtureBUpdated", "FixtureA", StringComparison.Ordinal),
+                Scenario.DeviceMismatch => Profile.Replace("FixtureBUpdated", "WrongPlayer", StringComparison.Ordinal),
+                _ => Profile
+            },
             _ => Forbidden<string>("unexpected OAuth response step")
         };
     }
