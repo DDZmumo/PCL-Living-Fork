@@ -73,9 +73,9 @@ internal static class EnvironmentHistorySourceChecks
         ["C046"] = "Test-EnvironmentCoverage.ps1:46 Reject {Call $history 'Restore' @($modern,$modern,$mc,$newId,$token,$null,$null)} 'Unknown coverage version was guessed'",
         ["C047"] = "Test-EnvironmentCoverage.ps1:47 if([IO.File]::ReadAllText((Join-Path $modern 'coremods/preserve-unknown.jar')) -cne 'do-not-touch'){throw 'Unknown coverage modified the environment'}",
     };
-    // Historical source IDs remain anchors; these expectations follow the
-    // approved permanent-deletion policy instead of preserving deleted records.
+    // Historical source IDs remain anchors for the current coverage and deletion policies.
     private static readonly Dictionary<string,string> CurrentPolicy = new(StringComparer.Ordinal) {
+        ["C037"] = "New restore points must identify coverage v3, including waypoint mod archives.",
         ["E075"] = "Deleted restore-point records must be removed permanently without a deleted directory.",
         ["E076"] = "Reclaim unreferenced objects while preserving every object referenced by remaining points.",
         ["T074"] = "Deleted restore-point records and unique objects must not remain recoverable."

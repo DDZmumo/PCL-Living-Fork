@@ -14,6 +14,7 @@ internal static class MmcInstanceHistoryTests {
         yield return ("MMC history refuses active sessions, pending operations, old coverage and a different instance identity", Barriers);
         yield return ("MMC history cancels before decision and recovers controlled interrupted transactions on either side of the decision", Transactions);
         yield return ("MMC history preserves an unknown private library when a later point reintroduces its old path", UnknownReintroducedLibrary);
+        yield return ("MMC history captures waypoint mod archives as exact paths and protects player markers and previously uncovered files", WaypointArchives);
     }
     private static void UnknownReintroducedLibrary() {
         using Fixture fixture = new(); fixture.Import(); var history = new MmcInstanceHistoryBackend();
@@ -222,6 +223,55 @@ internal static class MmcInstanceHistoryTests {
     }
     private static MmcInstanceHistoryRestoreRequest Request(Fixture fixture, MmcInstanceHistoryPoint point) { var current = fixture.Primary(); return new(fixture.VersionRoot, current.Definition.InstanceId, current.Definition.Generation, current.Sha256, point.PointId, point.ManifestSha256); }
     private static void Equal<T>(T expected, T actual) { if (!EqualityComparer<T>.Default.Equals(expected, actual)) throw new Exception($"Expected {expected}, got {actual}."); }
+    private static void WaypointArchives() {
+        using Fixture fixture = new(waypointInPack: true);
+        var paths = fixture.Import().Paths!;
+        var history = new MmcInstanceHistoryBackend();
+        const string packaged = "minecraft/mods/waypoints.jar";
+        string[] mods = [packaged, "minecraft/mods/Waypoints-2.jar.disabled", "minecraft/coremods/waypoint.zip.old"];
+        string[] markers = ["minecraft/mods/waypoints.json", "minecraft/mods/waypoint-data/marker.jar", "minecraft/config/xaero/waypoints.cfg"];
+        MmcInstanceHistoryPoint Take(bool full, bool extra = false) {
+            var result = history.CaptureAsync(CaptureRequest(fixture, "waypoint test") with {
+                FullSafeEnvironment = full, AdditionalEnvironmentPaths = extra ? ["minecraft/custom/example.txt"] : []
+            }).GetAwaiter().GetResult();
+            return result.Point ?? throw new Exception(result.Failure);
+        }
+        void Restore(MmcInstanceHistoryPoint point) {
+            var restored = history.RestoreAsync(Request(fixture, point)).GetAwaiter().GetResult();
+            if (restored.Status != MmcInstanceBackendStatus.Succeeded) throw new Exception(restored.Failure);
+        }
+
+        // Older points did not manage these paths even when their package named a waypoint mod.
+        File.Delete(Path.Combine(fixture.VersionRoot, packaged));
+        var before = new[] { Take(false), Take(false, true), Take(true) };
+        Equal(true, before.Select(point => point.CoverageVersion).SequenceEqual(new[] { 3, 4, 5 }));
+        foreach (string path in mods) fixture.Put(path, "current archive");
+        foreach (string path in markers) fixture.Put(path, "player data");
+        foreach (var point in before) {
+            Restore(point);
+            foreach (string path in mods) Equal("current archive", fixture.Read(path));
+        }
+
+        foreach (bool full in new[] { false, true }) {
+            foreach (string path in mods) fixture.Put(path, "saved archive");
+            var point = Take(full);
+            Equal(full ? 5 : 4, point.CoverageVersion);
+            var manifest = MmcInstanceHistoryStore.Read(paths, point.PointId, point.ManifestSha256, CancellationToken.None).Manifest;
+            foreach (string path in mods) {
+                Equal(true, point.AdditionalEnvironmentPaths.Contains(path));
+                Equal(true, manifest.EnvironmentFiles.Any(file => file.RelativePath == path));
+                fixture.Put(path, "changed archive");
+            }
+            File.Delete(Path.Combine(fixture.VersionRoot, packaged));
+            foreach (string path in markers) {
+                Equal(false, manifest.EnvironmentFiles.Any(file => file.RelativePath == path));
+                fixture.Put(path, "updated markers");
+            }
+            Restore(point);
+            foreach (string path in mods) Equal("saved archive", fixture.Read(path));
+            foreach (string path in markers) Equal("updated markers", fixture.Read(path));
+        }
+    }
     private static void EditedMappedResource() {
         using Fixture fixture = new(mappedResources: true); fixture.Import(); var history = new MmcInstanceHistoryBackend();
         var point = Capture(fixture, history, "mapped original"); string before = fixture.Primary().Sha256;
@@ -239,7 +289,7 @@ internal static class MmcInstanceHistoryTests {
         private readonly byte[] index;
         private readonly byte[] mappedBytes = Encoding.UTF8.GetBytes("owned mapped original");
         private bool imported;
-        internal Fixture(bool mappedResources = false) {
+        internal Fixture(bool mappedResources = false, bool waypointInPack = false) {
             string objectHash = Convert.ToHexStringLower(SHA1.HashData(mappedBytes));
             index = mappedResources ? System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new {
                 map_to_resources = true, objects = new Dictionary<string, object> { ["owned.ogg"] = new { hash = objectHash, size = mappedBytes.Length } }
@@ -251,6 +301,7 @@ internal static class MmcInstanceHistoryTests {
             Add("pack/patches/net.minecraft.json", $$"""{"formatVersion":1,"uid":"net.minecraft","version":"1.7.10","mainClass":"fixture.Game","mainJar":{"name":"fixture:game:1","MMC-hint":"local","MMC-filename":"active.jar"},"assetIndex":{"id":"fixture","url":"https://fixture.invalid/index.json","sha1":"{{digest}}","size":{{index.Length}}},"compatibleJavaMajors":[8,21]}""");
             Add("pack/libraries/active.jar", "active library"); Add("pack/libraries/orphan.jar", "preserved library");
             Add("pack/minecraft/mods/test.jar", "old mod"); Add("pack/minecraft/config/first.cfg", "old config"); Add("outer-doc.txt", "opaque original");
+            if (waypointInPack) Add("pack/minecraft/mods/waypoints.jar", "packaged archive");
             void Add(string path, string text) { using var writer = new StreamWriter(zip.CreateEntry(path).Open(), new UTF8Encoding(false)); writer.Write(text); }
         }
         internal MmcInstanceBackend<MmcArtifactDownloadSpec> Backend() => new(new(Path.Combine(Root, "metadata"), new Uri("https://metadata.invalid/"), client),

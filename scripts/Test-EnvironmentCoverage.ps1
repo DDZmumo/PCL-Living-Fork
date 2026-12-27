@@ -34,7 +34,7 @@ try{
  $modern=Join-Path $mc 'versions/modern';Put (Join-Path $modern 'modern.json') '{"id":"modern"}'
  $newId=Call $history 'Capture' @($modern,$modern,'empty extra directories',$token,$null,'modern')
  $newRecord=PointPath $modern $newId;$newPoint=[Newtonsoft.Json.Linq.JObject]::Parse([IO.File]::ReadAllText($newRecord))
- if($newPoint['coverageVersion'].ToObject([int]) -ne 2){throw 'New point lacks explicit extended coverage'}
+ if($newPoint['coverageVersion'].ToObject([int]) -ne 3){throw 'New point lacks explicit waypoint mod coverage'}
  Call $history 'MarkHealthy' @($modern,$newId,$true)|Out-Null
  foreach($folder in $extra){Put (Join-Path $modern ($folder+'/added.dat')) ('added-'+$folder)}
  $newReport=Call $changes 'Build' @($modern,$modern,$token)

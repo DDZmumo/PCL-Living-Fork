@@ -91,7 +91,8 @@ internal static class MmcInstanceHistoryFiles {
         return (files.OrderBy(value => value.RelativePath, StringComparer.Ordinal).ToImmutableArray(), directories.Order(StringComparer.Ordinal).ToImmutableArray());
         void Walk(string relative, bool root, int depth) {
             token.ThrowIfCancellationRequested(); if (++nodes > 200000 || depth > 64) throw new IOException("Safe environment namespace exceeds its path budget.");
-            if (!root && !SafeAdditionalPolicy(paths, relative) && !SafeAdditionalPolicy(paths, relative + "/.history-inventory-probe")) return;
+            if (!root && !SafeAdditionalPolicy(paths, relative) && !IsWaypointArchive(paths, relative) &&
+                !SafeAdditionalPolicy(paths, relative + "/.history-inventory-probe")) return;
             string target = paths.ResolveRelative(MmcPathRole.Instance, relative); var attributes = MmcInstancePaths.Attributes(target); if (attributes is null) return;
             if ((attributes.Value & FileAttributes.Directory) != 0) {
                 if (!root && !IsAdditionalEnvironment(paths, relative + "/.history-inventory-probe")) return;
@@ -108,27 +109,35 @@ internal static class MmcInstanceHistoryFiles {
         var derived = definition.DerivedOutputs.Where(value => value.Kind == MmcDerivedOutputKind.AssetMappedResource)
             .Select(value => value.TargetRelativePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var result = saved.Baseline.Baseline.Files.Where(value => value.Role == PCLLF.MMCC.Core.MmcPackageFileRole.Game && value.TargetRelativePath is not null)
-            .Select(value => value.TargetRelativePath!).Where(value => !derived.Contains(value) && IsAdditionalEnvironment(paths, value)).ToList();
+            .Select(value => value.TargetRelativePath!).Where(value => !derived.Contains(value) && SafeAdditionalPolicy(paths, value)).ToList();
         if (MmcInstancePackageOwnership.Read(paths, definition) is { } bytes) {
             var ownership = Newtonsoft.Json.Linq.JObject.Parse(System.Text.Encoding.UTF8.GetString(bytes));
             if (ownership["retained"] is Newtonsoft.Json.Linq.JObject retained)
                 foreach (var property in retained.Properties()) {
                     string relative = paths.GameRootLeaf + "/" + property.Name;
-                    if (!derived.Contains(relative) && IsAdditionalEnvironment(paths, relative)) result.Add(relative);
+                    if (!derived.Contains(relative) && SafeAdditionalPolicy(paths, relative)) result.Add(relative);
                 }
         }
         return NormalizeAdditionalPaths(paths, result.Distinct(StringComparer.OrdinalIgnoreCase).ToImmutableArray(), false);
     }
     internal static bool IsAdditionalEnvironment(MmcInstancePaths paths, string relative) {
-        if (!SafeAdditionalPolicy(paths, relative)) return false;
+        if (!SafeAdditionalPolicy(paths, relative) && !IsWaypointArchive(paths, relative)) return false;
         paths.ResolveRelative(MmcPathRole.Instance, relative); return true;
+    }
+    // These archives are explicit history members only. Inferring them from the package's
+    // author paths would let a pre-fix point delete files it never captured.
+    internal static bool IsWaypointArchive(MmcInstancePaths paths, string relative) {
+        if (!relative.Contains("waypoint", StringComparison.OrdinalIgnoreCase)) return false;
+        string prefix = paths.GameRootLeaf + "/";
+        return relative.StartsWith(prefix, StringComparison.Ordinal) &&
+            EnvironmentHistoryRules.IsGameFileCovered(relative[prefix.Length..], 3);
     }
     private static bool SafeAdditionalPolicy(MmcInstancePaths paths, string relative) {
         string prefix = paths.GameRootLeaf + "/";
         return relative.StartsWith(prefix, StringComparison.Ordinal) && MmcInstancePackageUpdatePlanning<object>.SafeAuthorFile(relative[prefix.Length..]);
     }
     internal static ImmutableArray<MmcHistoryFile> Environment(MmcInstancePaths paths, MmcInstanceDefinition definition, CancellationToken token,
-        ImmutableArray<string> additional = default) {
+        ImmutableArray<string> additional = default, bool discoverWaypointArchives = false) {
         var result = ImmutableArray.CreateBuilder<MmcHistoryFile>(); long total = 0; int directories = 0;
         HashSet<string> captured = new(StringComparer.OrdinalIgnoreCase);
         var derived = definition.DerivedOutputs.Select(item => item.TargetRelativePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -149,7 +158,9 @@ internal static class MmcInstanceHistoryFiles {
             foreach (string item in Directory.EnumerateFileSystemEntries(path)) Walk(relative + "/" + Path.GetFileName(item), depth + 1);
         }
         void Add(string relative, bool explicitPath = false) {
-            if ((!explicitPath && (!IsEnvironment(paths, relative) || derived.Contains(relative))) || !captured.Add(relative)) return;
+            if (!explicitPath && (derived.Contains(relative) || !IsEnvironment(paths, relative) &&
+                !(discoverWaypointArchives && IsWaypointArchive(paths, relative)))) return;
+            if (!captured.Add(relative)) return;
             var fact = Measure(paths, relative, token); total = checked(total + fact.SizeBytes);
             if (total > MaximumBytes || result.Count >= MaximumFiles) throw new IOException("History environment exceeds its count/byte budget.");
             result.Add(fact);
