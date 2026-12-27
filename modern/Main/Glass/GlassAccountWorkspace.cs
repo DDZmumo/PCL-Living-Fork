@@ -687,13 +687,14 @@ internal sealed class GlassAccountWorkspace : IDisposable
         badge.Width = 22; badge.HorizontalAlignment = HorizontalAlignment.Right; badge.VerticalAlignment = VerticalAlignment.Center; badge.Margin = new Thickness(0, 0, 10, 0);
         badge.ToolTip = LauncherText.Get("删除"); AutomationProperties.SetName(badge, LauncherText.Get("删除 ") + name);
         var pop = new ScaleTransform(.4, .4);
-        badge.RenderTransformOrigin = new Point(.5, .5); badge.RenderTransform = pop; badge.Opacity = 0; badge.IsHitTestVisible = false;
+        badge.RenderTransformOrigin = new Point(.5, .5); badge.RenderTransform = pop; badge.Opacity = 0;
+        badge.IsEnabled = badge.IsTabStop = badge.IsHitTestVisible = false;
         host.Children.Add(badge);
         var motion = new SpringMotion(badge, 0, value =>
         {
             pop.ScaleX = pop.ScaleY = .4 + .6 * Math.Clamp(value, 0, 1.2);
             badge.Opacity = Math.Clamp(value, 0, 1);
-            badge.IsHitTestVisible = value > .5;
+            badge.IsHitTestVisible = badge.IsEnabled && value > .5;
             tail.Opacity = 1 - Math.Clamp(value, 0, 1);
         }, new SpringParameters(.3, .7));
         bool armed = false;
@@ -701,10 +702,22 @@ internal sealed class GlassAccountWorkspace : IDisposable
         var disarm = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
         void Disarm() { disarm.Stop(); armed = false; detail.Text = original; detail.SetResourceReference(TextBlock.ForegroundProperty, "GlassSecondaryTextBrush"); }
         disarm.Tick += (_, _) => Disarm();
-        host.MouseEnter += (_, _) => { if (!_siteBusy) motion.Retarget(1, !MotionPreferences.AllowsAnimation); };
-        host.MouseLeave += (_, _) => { if (!armed) motion.Retarget(0, !MotionPreferences.AllowsAnimation); };
+        void UpdateBadge()
+        {
+            bool focused = host.IsKeyboardFocusWithin;
+            bool visible = !_siteBusy && (focused || host.IsMouseOver);
+            if (!visible) Disarm();
+            badge.IsEnabled = badge.IsTabStop = visible;
+            // Reveal the action before Tab reaches it, even while the hover animation is running.
+            motion.Retarget(visible ? 1 : 0, focused || !MotionPreferences.AllowsAnimation);
+        }
+        host.MouseEnter += (_, _) => UpdateBadge();
+        host.MouseLeave += (_, _) => UpdateBadge();
+        host.IsKeyboardFocusWithinChanged += (_, _) => UpdateBadge();
+        badge.PreviewKeyDown += (_, e) => { if (e.Key == Key.Return && e.IsRepeat) e.Handled = true; };
         badge.Click += (_, _) =>
         {
+            if (_siteBusy || !badge.IsEnabled || badge.Opacity <= .5) return;
             if (!armed)
             {
                 armed = true;
