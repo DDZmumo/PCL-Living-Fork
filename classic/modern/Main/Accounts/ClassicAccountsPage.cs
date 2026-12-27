@@ -631,15 +631,20 @@ internal sealed class ClassicAccountsPage : MyPageRight
             foreach (SkinSiteCharacter character in characters)
             {
                 bool inUse = active is not null && GlassSkinSites.SameCharacter(active, character);
-                SkinSiteCharacter chosen = character;
-                string detail = hideEmail ? SiteLabel(character.Site) : character.Account.Username;
-                bool picking = _page._selection != null;
-                MyListItem row = Row(character.Profile.Name, detail + (inUse ? " · " + LauncherText.Get(picking ? "使用此角色" : "正在使用") : ""),
-                    inUse && !picking ? null : () => _ = UseAsync(chosen));
-                row.Logo = PersonLogo; row.LogoScale = .7;
+                MyListItem row = CharacterRow(character, inUse, hideEmail);
                 ShowHead(row, GlassSkinSites.Head(character.Site.Server, character.Profile.Id, token));
                 _characters.Children.Add(row);
             }
+        }
+
+        private MyListItem CharacterRow(SkinSiteCharacter character, bool inUse, bool hideEmail)
+        {
+            string detail = hideEmail ? SiteLabel(character.Site) : character.Account.Username;
+            bool picking = _choosing || _page._selection != null;
+            MyListItem row = Row(character.Profile.Name, detail + (inUse ? " · " + LauncherText.Get(picking ? "使用此角色" : "正在使用") : ""),
+                inUse && !picking ? null : () => _ = UseAsync(character));
+            row.Logo = PersonLogo; row.LogoScale = .7;
+            return row;
         }
 
         private async Task UseAsync(SkinSiteCharacter character)

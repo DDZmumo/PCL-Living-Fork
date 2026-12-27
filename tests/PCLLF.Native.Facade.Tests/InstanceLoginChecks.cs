@@ -541,6 +541,7 @@ internal static class InstanceLoginChecks {
             use.PerformClick();
             Native.Check(Classic.InstanceLogin.Picking == null && window.PageRight is Classic.PageInstanceLogin &&
                 Classic.ClassicAccountOps.MicrosoftSignedIn(source), "Classic account confirmation did not return to instance settings.");
+            CheckClassicReauthentication(picker);
         } finally {
             if (window != null) {
                 window.Closing -= (System.ComponentModel.CancelEventHandler)Delegate.CreateDelegate(
@@ -554,6 +555,25 @@ internal static class InstanceLoginChecks {
             Classic.ModMain.FrmLoginMsSkin = signedIn;
             Classic.ModMain.FrmLoginMs = selector;
         }
+    }
+
+    private static void CheckClassicReauthentication(Classic.ClassicAccountsPage page) {
+        Native.Call(page.GetType(), "Show", page, Classic.ClassicAccountsPage.Section.External, false);
+        var view = (Classic.ClassicAccountsPage.ISectionView)Native.Get(page, "_view")!;
+        var site = new Classic.SkinSite { Server = SecondSite, Accounts = [new Classic.SkinSiteAccount {
+            Username = "fixture", Profiles = [new Classic.SkinSiteProfile { Id = "id1", Name = "Alex" }] }] };
+        var current = Classic.GlassSkinSites.Characters(site).Single();
+        Classic.MyListItem Row() => (Classic.MyListItem)Native.Call(view.GetType(), "CharacterRow", view, current, true, false)!;
+        Native.Check(!Row().HasClickAction, "An active role offered a redundant switch outside a chooser.");
+        try {
+            Classic.GlassSkinSites.BeginRoleSelection(view);
+            Native.Set(view, "_choosing", true);
+            Native.Set(view, "_choosingAccount", current.Account);
+            var row = Row();
+            Native.Check(row.HasClickAction && row.Type == Classic.MyListItem.CheckType.Clickable && row.Info.Contains("使用此角色"),
+                "Signing in again left the only active character unavailable for confirmation.");
+        } finally { view.Leave(); }
+        Native.Check(!Classic.GlassSkinSites.RoleSelectionPending, "Leaving the reauthentication chooser kept launch blocked.");
     }
 
     private sealed class Display : IDisposable {
