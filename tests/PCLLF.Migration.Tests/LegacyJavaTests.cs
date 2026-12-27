@@ -18,6 +18,7 @@ internal static class LegacyJavaTests {
         yield return ("java forced and automatic selection preserve checked cache order without fallback", () => RunChild("selection"));
         yield return ("java refresh uses the real worker wait cancellation and manual invalidation boundaries", () => RunChild("worker"));
         yield return ("java Mojang parsing download plans and canceled waits retain cleanup semantics", () => RunChild("download"));
+        yield return ("java auto-install verifies the exact downloaded runtime even if global discovery misses it", () => RunChild("installed"));
         yield return ("java cache reads historical Version objects without changing current JSON or failure recovery", () => RunChild("cache-format"));
         yield return ("managed java retires only the proven Minecraft or Forge inference", () => RunChild("managed-retirement"));
         yield return ("managed java retains account user and unrelated loader bounds", () => RunChild("managed-hard-bounds"));
@@ -38,6 +39,7 @@ internal static class LegacyJavaTests {
                     case "selection": Selection(fixture); break;
                     case "worker": Worker(fixture); break;
                     case "download": Download(fixture); break;
+                    case "installed": Installed(fixture); break;
                     case "cache-format": CacheFormat(fixture); break;
                     case "managed-retirement": ManagedRetirement(fixture); break;
                     case "managed-hard-bounds": ManagedHardBounds(fixture); break;
@@ -329,6 +331,102 @@ internal static class LegacyJavaTests {
         Throws<OperationCanceledException>(() => f.Engine.SelectOrDownloadJava(range, true, stopped.Token));
         Equal(2, waits); Equal(2, cancels); Equal(1, indices); Equal(3, manifests);
         static JObject Raw(string hash, long size) => new() { ["downloads"] = new JObject { ["raw"] = new JObject { ["url"] = "https://piston-data.mojang.com/java.exe", ["size"] = size, ["sha1"] = hash } } };
+    }
+
+    private static void Installed(Fixture f) {
+        f.Game("26.1");
+        Configs.JavaMigrated.Set(true, f.Owner.Config);
+        f.Owner.Json["javaVersion"] = new JObject { ["majorVersion"] = 25, ["component"] = "java-runtime-epsilon" };
+        const string index = """
+            {"windows-x64":{
+              "older":[{"version":{"name":"17.0"},"manifest":{"url":"https://piston-meta.mojang.com/older"}}],
+              "fallback":[{"version":{"name":"26.0.1"},"manifest":{"url":"https://piston-meta.mojang.com/fallback"}}],
+              "java-runtime-epsilon":[{"version":{"name":"25.0.5.1-1"},"manifest":{"url":"https://piston-meta.mojang.com/epsilon"}}]
+            }}
+            """;
+        const string manifest = """
+            {"files":{"bin/java.exe":{"downloads":{"raw":{"url":"https://piston-data.mojang.com/java.exe","size":7,"sha1":"example"}}}}}
+            """;
+        string requested = "", version = "25.0.5", arch = "amd64";
+        bool missing = false, excluded = false, omitExecutable = false, failProbe = false;
+        int opens = 0;
+        f.Host.RequestJson = urls => {
+            var url = urls.First();
+            if (url.EndsWith("all.json")) return index;
+            requested = url;
+            return omitExecutable ? "{\"files\":{}}" : manifest;
+        };
+        // The directory is intentionally not included in the discovery worker.
+        // The injected probe reads no real user executable or environment.
+        f.Host.CreateDownload = plan => new LegacyJavaDownloadOperation {
+            Wait = (token, _) => {
+                plan.BaseDirectory = Path.Combine(f.Root, "javatmp", (++opens).ToString());
+                string path = Path.Combine(plan.Bin, "java.exe");
+                plan.Files.Single().Destination = path;
+                Directory.CreateDirectory(plan.Bin);
+                if (!missing) File.WriteAllText(path, "fixture");
+                if (excluded) Configs.JavaRemovedList.Set([new Java(plan.Bin).Folder.ToUpperInvariant()]);
+                plan.ProbeInstalledAsync(token, (executable, _) => {
+                    Equal(path, executable);
+                    return Task.FromResult(failProbe ? "" : $"openjdk version \"{version}\"\nos.arch = {arch}\nsun.arch.data.model = {(arch == "x86" ? 32 : 64)}");
+                }).GetAwaiter().GetResult();
+            }, Cancel = () => { }
+        };
+        var prior = f.CheckedJava("prior", "17.0.2");
+        Java? Choose() {
+            f.Messages.Clear();
+            Configs.JavaList.Set([prior]);
+            return f.Engine.SelectOrDownloadJava(f.Owner, true);
+        }
+        void Reject(string reason) {
+            Equal<Java?>(null, Choose());
+            Require(f.Messages.Count == 1 && f.Messages[0].Text.Contains(reason), "Missing Java guidance for " + reason);
+            Equal(prior, Configs.JavaList.Get()!.Single());
+        }
+        var installed = Choose();
+        Require(requested.EndsWith("/epsilon") && installed?.Version == new Version(25, 0, 5, 0),
+            "The download did not prefer the compatible component key or verify its own version.");
+        Require(Configs.JavaList.Get()!.SequenceEqual(new[] { prior, installed! }) && f.Updates == 1 && f.Starts == 1,
+            "Installing Java lost preferences, repeated global discovery or failed to publish the verified entry.");
+        Configs.JavaList.Set([prior]);
+        Configs.JavaRemovedList.Set([prior.Folder]);
+        using (var cancelled = new CancellationTokenSource()) {
+            Throws<OperationCanceledException>(() => LegacyJavaService<Owner>.RegisterDownloadedJava(installed!, cancelled.Token, path => {
+                Require(!Monitor.IsEntered(Configs.JavaList), "Alias resolution held the Java list lock.");
+                if (PathUtils.IsSame(path, prior.JavaExePath)) cancelled.Cancel();
+                return path;
+            }));
+            Equal(prior, Configs.JavaList.Get()!.Single());
+        }
+        bool registered = LegacyJavaService<Owner>.RegisterDownloadedJava(installed!, default, path => {
+            lock (Configs.JavaList) Configs.JavaRemovedList.Set([installed!.Folder]);
+            return path;
+        });
+        Require(!registered && Configs.JavaList.Get()!.Single() == prior, "A removal during alias resolution was overwritten.");
+        Configs.JavaRemovedList.Set([]);
+        f.Owner.Json["javaVersion"]!["component"] = "17.0";
+        version = "26.0.1";
+        Require(Choose()?.Version?.Major == 26 && requested.EndsWith("/fallback"), "A version name bypassed the required lower bound.");
+        version = "17.0.1"; Reject("不符合");
+        version = "26.0.1"; arch = "x86"; Reject("架构");
+        arch = "arm64"; Reject("架构");
+        arch = "amd64"; failProbe = true; Reject("检查失败");
+        failProbe = false; missing = true; Reject("找不到");
+        missing = false; excluded = true; Reject("手动移除");
+        Require(Configs.JavaRemovedList.Get()!.Count == 1, "Auto-install resurrected a manually removed runtime.");
+        excluded = false;
+        f.Owner.Json["javaVersion"]!["component"] = "java-runtime-epsilon";
+        var candidates = LegacyJavaService<Owner>.ParseRuntimeIndex(index);
+        var hidden = candidates.Where(item => item.JavaVersion.Major >= 25)
+            .Select(item => Path.Combine(item.BaseDirectory, "bin").ToUpperInvariant()).ToArray();
+        Configs.JavaRemovedList.Set([hidden[1]]);
+        Require(Choose()?.Version?.Major == 26 && requested.EndsWith("/fallback"), "An excluded preferred Java prevented a compatible alternative.");
+        Configs.JavaRemovedList.Set([..hidden]);
+        int downloads = opens;
+        Reject("手动移除"); Equal(downloads, opens);
+        Configs.JavaRemovedList.Set([]);
+        omitExecutable = true;
+        int before = opens; Reject("清单"); Equal(before, opens);
     }
 
     private static void Equal<T>(T expected, T actual) { if (!EqualityComparer<T>.Default.Equals(expected, actual)) throw new InvalidOperationException($"Expected {expected}, got {actual}."); }

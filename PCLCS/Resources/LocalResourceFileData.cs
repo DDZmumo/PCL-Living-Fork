@@ -18,6 +18,7 @@ public sealed class LocalResourceFileServices<TProject, TVersion>
     public Func<string, string> ReadHashCache = null!;
     public Action<string, string> WriteHashCache = null!;
     public Func<string, byte[]> ReadBytes = null!;
+    public Func<string, Stream>? OpenFingerprintStream;
     public Func<string, string> Sha1 = null!;
 }
 
@@ -32,7 +33,14 @@ public class LocalResourceFileData<TProject, TVersion>
     [Newtonsoft.Json.JsonIgnore] public string StorageKey => PathUtils.RemoveExtendedPrefix(File.FullName);
     [Newtonsoft.Json.JsonIgnore] public IReadOnlyCollection<string> DeclaredModIds = Array.Empty<string>();
     public LocalResourceFileData(FileInfo file, LocalResourceFileServices<TProject, TVersion> services) { File = file; this.services = services; }
-    public bool IsEnabled => new[] { ".jar", ".zip", ".litemod" }.Contains(File.Extension.Lower());
+    public bool IsEnabled {
+        get {
+            var extension = Path.GetExtension(File.Name.AsSpan());
+            return extension.Equals(".jar", StringComparison.OrdinalIgnoreCase) ||
+                extension.Equals(".zip", StringComparison.OrdinalIgnoreCase) ||
+                extension.Equals(".litemod", StringComparison.OrdinalIgnoreCase);
+        }
+    }
     public string EnabledName => File.Name.Replace(".disabled", "").Replace(".old", "");
     public string EnabledFullName => $"{File.DirectoryName}\\{EnabledName}";
     protected virtual void NotifyUpdated() { }
@@ -98,20 +106,30 @@ public class LocalResourceFileData<TProject, TVersion>
                 string cacheKey = $"{EnabledFullName}-{File.LastWriteTime.ToLongTimeString()}-{File.Length}-C".GetStableHashCode().ToString();
                 string cached = services.ReadHashCache(cacheKey);
                 if (cached != "" && cached.RegexCheck(@"^\d+$")) { _CurseForgeHash = Conversions.ToUInteger(cached); return _CurseForgeHash.Value; }
-                List<byte> data = new();
-                foreach (byte b in services.ReadBytes(File.FullName)) {
-                    if (b == 9 || b == 10 || b == 13 || b == 32) continue;
-                    data.Add(b);
-                }
-                uint hash = Fingerprint(data);
+                uint hash = ReadFingerprint();
                 _CurseForgeHash = hash;
                 services.WriteHashCache(cacheKey, hash.ToString());
             }
             return _CurseForgeHash.Value;
         }
     }
-    // Exact original MurmurHash2 after whitespace removal; no new streaming/cache policy.
-    public static uint Fingerprint(IList<byte> data) {
+    private uint ReadFingerprint() {
+        // Keep a single file pass. Compact in the owned buffer instead of growing a
+        // second jar-sized list. Never mutate a legacy host's potentially shared bytes.
+        using Stream source = services.OpenFingerprintStream?.Invoke(File.FullName) ??
+            new MemoryStream(services.ReadBytes(File.FullName), writable: false);
+        using var buffer = new MemoryStream(source.CanSeek ? checked((int)source.Length) : 0);
+        source.CopyTo(buffer);
+        byte[] data = buffer.GetBuffer();
+        int count = 0;
+        foreach (byte value in data.AsSpan(0, (int)buffer.Length)) {
+            if (value is not (9 or 10 or 13 or 32)) data[count++] = value;
+        }
+        return FingerprintCore(new ArraySegment<byte>(data, 0, count));
+    }
+    // Exact original MurmurHash2 after whitespace removal.
+    public static uint Fingerprint(IList<byte> data) => FingerprintCore(data);
+    private static uint FingerprintCore<T>(T data) where T : IList<byte> {
         int length = data.Count;
         uint h = 1U ^ (uint)length;
         int i = 0;

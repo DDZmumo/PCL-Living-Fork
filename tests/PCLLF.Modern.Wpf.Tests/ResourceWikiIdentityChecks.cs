@@ -5,6 +5,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Threading;
 using Newtonsoft.Json.Linq;
 using PCLCS;
@@ -18,7 +19,7 @@ internal static class ResourceWikiIdentityChecks {
     private static void Check(bool value,string message){if(!value)throw new InvalidOperationException(message);}
     internal static void Run() {
         var errors=new List<Exception>();
-        foreach(var item in new (string Name,Action Run)[]{("wiki name/platform identity",Names),("wiki blank identity",Blank),("Chinese search stale slug",Search),("generic wiki collisions and transfer guards",Generic)})
+        foreach(var item in new (string Name,Action Run)[]{("wiki name/platform identity",Names),("wiki blank identity",Blank),("Chinese search stale slug",Search),("generic wiki collisions and transfer guards",Generic),("wiki ranking ties and query isolation",Ranking)})
             try{item.Run();Console.WriteLine("PASS "+item.Name);}catch(Exception e){Console.Error.WriteLine("FAIL "+item.Name+": "+e.Message);errors.Add(e);}
         if(errors.Count>0)throw new AggregateException(errors);
     }
@@ -75,6 +76,33 @@ internal static class ResourceWikiIdentityChecks {
         Check(Create("MR7","generic","[GUT] Generic Utility Toolkit",ResourcePlatforms.Modrinth,121).WikiId==51,"A verified acronym prefix lost its project name.");
         Check(Create("MR8","generic","Generic Utility Toolkit (Different Edition)",ResourcePlatforms.Modrinth,121).WikiId==0,"Meaningful name differences were discarded as decoration.");
         Check(Create("MR9","generic","Brand ~ Generic Utility Toolkit",ResourcePlatforms.Modrinth,121).WikiId==51,"A separated platform branding prefix lost the original name.");
+    }
+    // Exercise the local matcher before provider ranking or network requests can
+    // hide an ordering change. A later query must not modify an earlier result.
+    private static void Ranking() {
+        var matcher = typeof(WikiEntry).Assembly.GetType("PCLCS.ResourceSearchMatching", true);
+        const BindingFlags methods = BindingFlags.Static | BindingFlags.NonPublic;
+        var make = matcher.GetMethod("WikiEntries", methods);
+        var search = matcher.GetMethod("Search", methods).MakeGenericMethod(typeof(WikiEntry));
+        static WikiEntry Wiki(int id, string label) => new() {
+            Id = id, ChineseName = label, Slugs = new() { [ResourcePlatforms.Modrinth] = "map-" + id }
+        };
+        var rows = new[] { Wiki(3, "路标"), Wiki(2, "地 图"), Wiki(1, "地图"), Wiki(4, "地铁") };
+        var index = make.Invoke(null, new object[] { rows, ResourcePlatforms.Modrinth, (Func<string,string>)(s => s) });
+        object[] Matches(string text, int fuzzy) => ((System.Collections.IEnumerable)search.Invoke(null,
+            new object[] { index, text, fuzzy, -1d })).Cast<object>().ToArray();
+        static T Read<T>(object result, string name) => (T)result.GetType().InvokeMember(name,
+            BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.GetProperty | BindingFlags.GetField,
+            null, result, null);
+        static int Id(object result) => Read<WikiEntry>(result, "Item").Id;
+        var first = Matches("地 图", 1);
+        Check(first.Select(Id).SequenceEqual(new[] { 2, 1, 4 }), "Exact ties lost source order or consumed the fuzzy quota.");
+        double score = Read<double>(first[0], "Similarity");
+        Check(score > 0 && score == Read<double>(first[1], "Similarity"), "Space removal changed the score.");
+        Check(Matches("路标", 0).Select(Id).SequenceEqual(new[] { 3 }), "Zero fuzzy quota suppressed an exact match.");
+        Check(Read<bool>(first[0], "AbsoluteRight") && score == Read<double>(first[0], "Similarity"),
+            "The second query overwrote the first query's score.");
+        Check(Matches("MAP-1", 0).Select(Id).SequenceEqual(new[] { 1 }), "Ordinal case-insensitive slug search changed.");
     }
     private static void Search() {
         var home=Metadata("uJT3ahxz","youkaishomecoming","Youkai's Homecoming");

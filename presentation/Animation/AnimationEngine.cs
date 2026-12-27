@@ -1,7 +1,6 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.Linq;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
@@ -22,6 +21,7 @@ public sealed partial class AnimationEngine<TData, TGroup>
     private readonly Func<Dictionary<string, TGroup>> groups;
     private readonly Func<List<TData>, long, TGroup> createGroup;
     private int frameCount;
+    private int groupRevision;
 
     public AnimationEngine(AnimationHost host, Func<Dictionary<string, TGroup>> groups,
         Func<List<TData>, long, TGroup> createGroup) {
@@ -35,43 +35,71 @@ public sealed partial class AnimationEngine<TData, TGroup>
 
     public void AniStart(IList animations, string name = "", bool refreshTime = false) {
         if (refreshTime) host.WriteLastTick(host.Clock());
-        List<TData> all = new();
-        foreach (object? element in animations) {
-            if (element is ICollection) all.AddRange((IEnumerable<TData>)element);
-            else all.Add((TData)element!);
+        List<TData> all;
+        if (animations is ICollection<TData> typed) all = new(typed);
+        else {
+            all = new(animations.Count);
+            foreach (object? element in animations) {
+                if (element is ICollection) all.AddRange((IEnumerable<TData>)element);
+                else all.Add((TData)element!);
+            }
         }
+        QueueGroup(all, name);
+    }
+
+    public void AniStart(TData animation, string name = "", bool refreshTime = false) {
+        if (refreshTime) host.WriteLastTick(host.Clock());
+        QueueGroup(new List<TData>(1) { animation }, name);
+    }
+
+    private void QueueGroup(List<TData> all, string name) {
         TGroup entry = createGroup(all, host.Clock());
         if (string.IsNullOrEmpty(name)) name = entry.Id.ToString();
         else AniStop(name);
         groups().Add(name, entry);
+        groupRevision++;
         animationQueued.Set();
     }
 
-    public void AniStart(TData animation, string name = "", bool refreshTime = false) =>
-        AniStart(new List<TData> { animation }, name, refreshTime);
-
-    public void AniStop(string name) => groups().Remove(name);
+    public void AniStop(string name) {
+        if (groups().Remove(name)) groupRevision++;
+    }
     public bool AniIsRun(string name) => groups().ContainsKey(name);
 
-    public void AniTimer(double deltaTick) {
+    public void AniTimer(double deltaTick) => Advance(deltaTick, 0);
+
+    // Returns the shortest remaining delay in animation time. Zero means that
+    // at least one frame needs the normal cadence.
+    private double Advance(double deltaTick, double coalescedSpeed) {
         try {
             if (deltaTick / AniSpeed > 100) host.Info($"两个动画帧间隔 {deltaTick} ms");
             // The engine also schedules delayed commands. Snap only visual frames and
             // keep the elapsed time and After ordering of every non-visual callback.
             bool snap = host.ReduceMotion?.Invoke() == true;
-            int index = -1;
-            while (index + 1 < groups().Count) {
-                index = checked(index + 1);
-                TGroup entry = groups().Values.ElementAt(index);
-                if (entry.Tick > host.ReadLastTick()) continue;
+            double delay = double.PositiveInfinity;
+            int index = 0;
+            var active = groups();
+            var cursor = active.GetEnumerator();
+            while (cursor.MoveNext()) {
+                string key = cursor.Current.Key;
+                TGroup entry = cursor.Current.Value;
+                long now = host.ReadLastTick();
+                if (entry.Tick > now) { index++; delay = 0; continue; }
+                // A new visual may have interrupted a longer wait for delayed code.
+                // Never charge it for time before it was enqueued.
+                double delta = coalescedSpeed > 0
+                    ? Math.Min(deltaTick, Math.Max(MinimumFrameInterval, now - entry.Tick) * coalescedSpeed)
+                    : deltaTick;
+                int revision = groupRevision, count = active.Count;
                 bool canRemoveAfter = true;
+                double groupDelay = double.PositiveInfinity;
                 int frameIndex = 0;
                 while (frameIndex < entry.Frames.Count) {
                     TData frame = entry.Frames[frameIndex];
                     if (!frame.After) {
                         canRemoveAfter = false;
                         if (snap && frame.Kind != AnimationKind.Code) frame.Elapsed = Math.Max(1, frame.Duration);
-                        else frame.Elapsed += deltaTick;
+                        else frame.Elapsed += delta;
                         if (frame.Elapsed > 0) {
                             frame = AniRun(frame);
                             frameCount = checked(frameCount + 1);
@@ -86,6 +114,7 @@ public sealed partial class AnimationEngine<TData, TGroup>
                             entry.Frames.RemoveAt(frameIndex);
                             continue;
                         }
+                        groupDelay = Math.Min(groupDelay, -frame.Elapsed);
                         entry.Frames[frameIndex] = frame;
                     } else {
                         if (canRemoveAfter) {
@@ -98,20 +127,35 @@ public sealed partial class AnimationEngine<TData, TGroup>
                     }
                     frameIndex = checked(frameIndex + 1);
                 }
-                if (!entry.Frames.Any()) {
-                    // Code callbacks can replace/add a same-name group. Match the old identity,
-                    // and read the real dictionary again on every access, just as LF does.
-                    for (int current = 0; current < groups().Count; current++) {
-                        if (groups().ElementAt(current).Value.Id == entry.Id) {
-                            groups().Remove(groups().ElementAt(current).Key);
-                            break;
-                        }
-                    }
-                    index = checked(index - 1);
+                var live = groups();
+                bool changed = revision != groupRevision || count != live.Count || !ReferenceEquals(live, active);
+                if (entry.Frames.Count != 0) {
+                    index++;
+                    // If the preceding frame just finished, After starts on the
+                    // next frame, regardless of delays in unrelated groups.
+                    delay = double.IsPositiveInfinity(groupDelay) ? 0 : Math.Min(delay, groupDelay);
+                }
+                else if (live.TryGetValue(key, out var current) && current.Id == entry.Id) {
+                    // Dictionary.Remove preserves active enumerators on .NET 10.
+                    live.Remove(key);
+                    groupRevision++;
+#if NETFRAMEWORK
+                    changed = true;
+#endif
+                }
+                // A callback can add or replace a group. Re-seek only then, at
+                // the same live index the original ElementAt loop would visit.
+                if (changed) {
+                    delay = 0;
+                    active = live;
+                    cursor = active.GetEnumerator();
+                    for (int skip = 0; skip < index && cursor.MoveNext(); skip++) { }
                 }
             }
+            return delay > 0 && delay < double.PositiveInfinity ? delay : 0;
         } catch (Exception error) {
             host.Error(error, "动画刻执行失败");
+            return 0;
         }
     }
 

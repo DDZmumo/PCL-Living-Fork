@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using MeloongCore;
@@ -137,25 +138,58 @@ public sealed partial class LegacyJavaService<TInstance> where TInstance : class
                         downloadListWorker.WaitIfRunning(cancellationToken: c);
                         p?.Set(0.4, skiped: true);
                         List<LegacyJavaRuntime> components = downloadListWorker.LastResult;
-                        // LF prioritizes version.name here, even though the old comment called it a component.
-                        LegacyJavaRuntime? javaToDownload = MeloongCore.Extensions.EnumerableExtensions.FirstOrDefault(components,
-                            comp => Operators.CompareString(comp.Java["version"]!["name"]!.ToString(), recommendedComponent, false) == 0,
-                            comp => range.Contains(comp.JavaVersion));
+                        // javaVersion.component names the manifest key, not the runtime's build number.
+                        // A recommendation never overrides the effective loader / user version range.
+                        var compatible = components.Where(component => range.Contains(component.JavaVersion))
+                            .OrderByDescending(component => string.Equals(component.ComponentName, recommendedComponent, StringComparison.OrdinalIgnoreCase))
+                            .ToList();
+                        var removed = RemovedSnapshot();
+                        LegacyJavaRuntime? javaToDownload = compatible.FirstOrDefault(component =>
+                            !WasRemoved(Path.Combine(component.BaseDirectory, "bin"), removed, c, WindowsJavaDiscovery.ActualExecutable));
                         if (javaToDownload == null) {
+                            if (compatible.Count > 0) {
+                                var path = Path.Combine(compatible[0].BaseDirectory, "bin", "java.exe");
+                                host.Message($"符合要求的 Java 已从列表中手动移除。\r\n如需恢复，请在【设置 → Java】中导入 {path}，或下载其他符合要求的 Java。",
+                                    "需要手动安装 Java", true, false);
+                                p?.Skip();
+                                return null;
+                            }
                             Logger.Warn("Mojang 提供的 Java 列表中没有合适的 Java，无法自动下载");
                             host.Message($"PCL 没能找到合适的 Java。\r\n请在【设置 → Java】中下载或导入{DescribeRequirement(range)}。",
                                 "需要手动安装 Java", false, false);
                             return null;
                         }
-                        LegacyJavaDownloadOperation javaLoader = host.CreateDownload(CreateDownloadPlan(javaToDownload));
+                        var plan = CreateDownloadPlan(javaToDownload);
+                        Java? UnableToUse(string reason) {
+                            string message = $"{javaToDownload.ComponentName}：{reason}\r\n请在【设置 → Java】中下载或导入符合要求的 64 位 Java。需要{DescribeRequirement(range)}。";
+                            Logger.Warn(message);
+                            host.Message(message, "无法使用自动安装的 Java", true, false);
+                            p?.Skip();
+                            return null;
+                        }
+                        if (!plan.IncludesExecutable)
+                            return UnableToUse("下载清单中缺少 bin\\java.exe。");
+                        LegacyJavaDownloadOperation javaLoader = host.CreateDownload(plan);
                         try {
                             javaLoader.Wait(c, p?.SplitTo(0.95));
                         } finally {
                             javaLoader.Cancel();
                         }
-                        result = SelectJavaFromJavaList();
-                        if (result != null) { p?.Finish(); return result; }
-                        throw new Exception($"下载 Java {javaToDownload.ComponentName} 后仍然无法找到合适的 Java");
+                        c.ThrowIfCancellationRequested();
+                        var installed = plan.InstalledJava;
+                        if (installed is null) return UnableToUse(File.Exists(plan.Executable)
+                            ? "文件已下载，但运行 Java 检查失败。请查看启动器日志中的 Java 检查输出。"
+                            : "文件已下载，但找不到 bin\\java.exe。请检查文件是否被隔离。");
+                        if (installed.Version is null || !range.Contains(installed.Version))
+                            return UnableToUse($"检测到的 Java 版本 {installed.Version} 不符合此实例要求。");
+                        if (installed.Architecture != "x64")
+                            return UnableToUse($"检测到的 Java 架构（{installed.Architecture ?? "未知"}）与下载目标 x64 不符。");
+                        if (!RegisterDownloadedJava(installed, c, WindowsJavaDiscovery.ActualExecutable))
+                            return UnableToUse("此 Java 已从列表中手动移除。");
+                        host.UpdateJavaLists();
+                        Logger.Info($"已选定下载的 Java：{installed}");
+                        p?.Finish();
+                        return installed;
                     }
             }
         } catch (Exception ex) {
@@ -163,6 +197,45 @@ public sealed partial class LegacyJavaService<TInstance> where TInstance : class
             Logger.Error(ex, "选择 Java 时出现异常");
             p?.Skip();
             return null;
+        }
+    }
+
+    private static string[] RemovedSnapshot() {
+        lock (Configs.JavaList) return Configs.JavaRemovedList.Get()!.ToArray();
+    }
+
+    private static bool WasRemoved(string bin, string[] removed, CancellationToken token, Func<string, string> resolve) {
+        token.ThrowIfCancellationRequested();
+        if (removed.Length == 0) return false;
+        if (removed.Any(folder => !string.IsNullOrWhiteSpace(folder) && PathUtils.IsSame(folder, bin))) return true;
+        var identity = resolve(Path.Combine(bin, "java.exe"));
+        foreach (string folder in removed) {
+            token.ThrowIfCancellationRequested();
+            if (!string.IsNullOrWhiteSpace(folder) &&
+                string.Equals(identity, resolve(Path.Combine(folder, "java.exe")), StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        return false;
+    }
+
+    internal static bool RegisterDownloadedJava(Java java, CancellationToken token, Func<string, string> resolve) {
+        while (true) {
+            // Resolving aliases can open files on slow or disconnected drives.
+            // Retry if an import or removal changed the exclusions in the meantime.
+            var removed = RemovedSnapshot();
+            bool excluded = WasRemoved(java.Folder, removed, token, resolve);
+            lock (Configs.JavaList) {
+                token.ThrowIfCancellationRequested();
+                if (!removed.SequenceEqual(Configs.JavaRemovedList.Get()!)) continue;
+                if (excluded) return false;
+                // Preserve the user's ordering, replacing any stale discovery result.
+                var entries = Configs.JavaList.Get()!.ToList();
+                int index = entries.IndexOf(java);
+                if (index < 0) entries.Add(java);
+                else entries[index] = java;
+                token.ThrowIfCancellationRequested();
+                Configs.JavaList.Set([..entries]);
+                return true;
+            }
         }
     }
 
@@ -228,7 +301,7 @@ public sealed partial class LegacyJavaService<TInstance> where TInstance : class
         string address = (string)target.Java["manifest"]!["url"]!;
         Logger.Info($"准备下载 Java {target.Java["version"]!["name"]}（{target.ComponentName}）：{address}");
         string listFileStr = host.RequestJson(host.SourceOrder([address], [address.Replace("piston-meta.mojang.com", "bmclapi2.bangbang93.com")]));
-        LegacyJavaDownloadPlan plan = new() { BaseDirectory = $"{Paths.AppData}.minecraft\\runtime\\{target.ComponentName}\\" };
+        LegacyJavaDownloadPlan plan = new() { BaseDirectory = target.BaseDirectory };
         foreach (JProperty file in ((JObject)listFileStr.DeserializeJson()!)["files"]!) {
             JObject fileValue = (JObject)file.Value;
             if (fileValue["downloads"]?["raw"] == null) continue;

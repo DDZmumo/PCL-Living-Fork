@@ -241,11 +241,8 @@ namespace PCL
                         }
                         finally { if (writesStarted && !complete) { MmcJavaPinStore.ValidateMaintenanceTarget(target); plan.Incomplete(); } }
                         linked.Token.ThrowIfCancellationRequested();
-                        var refresh = JavaListRefreshWorker;
-                        refresh.Start(linked.Token, p);
-                        await refresh.WaitIfRunningAsync(cancellationToken: linked.Token).ConfigureAwait(false);
+                        await plan.ProbeInstalledAsync(linked.Token).ConfigureAwait(false);
                         linked.Token.ThrowIfCancellationRequested();
-                        if (!refresh.LastSucceeded) throw new IOException("Java 文件已下载，但刷新 Java 列表失败。");
                     }, CancellationToken.None).GetAwaiter().GetResult();
                 },
                 // Mark cancellation immediately; its callbacks run on the pool, never a UI click.

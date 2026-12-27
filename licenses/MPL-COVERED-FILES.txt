@@ -529,3 +529,6 @@ tests/PCLLF.Native.Facade.Tests/ConnectorChecks.cs
 tests/PCLLF.Native.Facade.Tests/ResourceSwitchChecks.cs
 tests/PCLLF.Native.Facade.Tests/LanguageChecks.cs
 tests/PCLLF.Native.Facade.Tests/InstanceLoginChecks.cs
+PCLCS/Application/OfflinePlayerUuid.cs
+modern/Main/Glass/GlassLinksPage.cs
+tests/PCLLF.Native.Facade.Tests/LinksPageChecks.cs

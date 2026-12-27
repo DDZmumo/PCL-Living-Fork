@@ -4,6 +4,20 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using PCLCS;
 using PCLLF.Presentation.Controls;
+using PCLLF.Classic;
+
+namespace PCLLF.Classic
+{
+    // The shared view is created by the host. Commands must stay with the
+    // active classic window, including update navigation and the save dialog.
+    public sealed record ClassicAboutHost(ScrollViewer Scroll, Func<bool> CanUpdate, Action CheckUpdate,
+        Action<string> OpenWebsite, Action SaveSource);
+
+    public static partial class ClassicFrontend
+    {
+        public static Func<ClassicAboutHost, FrameworkElement> CreateAbout { internal get; set; }
+    }
+}
 
 namespace PCL
 {
@@ -23,10 +37,34 @@ namespace PCL
 
         public PageOtherAbout()
         {
+            if (ClassicFrontend.CreateAbout is { } create)
+            {
+                PanBack = new MyScrollViewer {
+                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                    HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                    PanningMode = PanningMode.VerticalOnly
+                };
+                PanScroll = nameof(PanBack);
+                NameScope.SetNameScope(this, new NameScope());
+                RegisterName(PanScroll, PanBack);
+                Child = create(new ClassicAboutHost(PanBack, CanCheckUpdates, ModSecret.UpdateCheckByButton,
+                    address => ModBase.OpenWebsite(address), SaveTransformerSource));
+                PanMain = (StackPanel)PanBack.Content;
+                AnimationSections = PanMain;
+                return;
+            }
+            // Standalone classic hosts without the shared page factory use the original BAML.
             __LfAttachOwnHandles();
             this.InitializeComponent();
             CardLicenses.Swap += LoadLicenseDetails;
             CardOfflineLicenses.Swap += LoadOfflineLicenses;
+        }
+
+        private static bool CanCheckUpdates()
+        {
+            bool Hidden(string key) => !PageSetupUI.HiddenForceShow && Settings.Get<bool>(key);
+            return !ModModpackMode.Enabled && !Hidden("UiHiddenPageSetup") &&
+                !LauncherVisibility.Hidden(LauncherVisibility.Setup, (int)FormMain.PageSubType.SetupUpdate, Hidden);
         }
 
         private void LoadLicenseDetails(object sender, ModBase.RouteEventArgs e)
@@ -81,7 +119,9 @@ namespace PCL
             }
         }
 
-        private void BtnTransformerSource_Click(object sender, MouseButtonEventArgs e)
+        private void BtnTransformerSource_Click(object sender, MouseButtonEventArgs e) => SaveTransformerSource();
+
+        private static void SaveTransformerSource()
         {
             try
             {

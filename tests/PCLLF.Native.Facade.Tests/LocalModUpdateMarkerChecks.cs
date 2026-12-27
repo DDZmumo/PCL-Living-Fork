@@ -21,10 +21,13 @@ internal static class LocalModUpdateMarkerChecks
             Native.Cache("UiHiddenFunctionModUpdate", false);
             Settings.Entries["VersionAdvanceDisableModUpdate"].ValueCache[owner.PathVersion] = false;
             var entry = new LocalResourceFile(new FileInfo(Path.Combine(scope.Root, "fixture.jar"))) {
-                ProjectVersion = new ResourceVersion { Version = "1.2.3", ReleaseDate = new DateTime(2024, 1, 1) },
-                UpdateFile = new ResourceVersion { Version = "1.2.4", ReleaseDate = new DateTime(2024, 2, 1) }
+                ProjectVersion = new ResourceVersion { Version = "1.2.3", ReleaseDate = new DateTime(2024, 1, 1) }
             };
             var row = new GlassLocalModRow(new PageInstanceMod(), entry, false);
+            row.Refresh();
+            Native.Check(Native.Get(row, "_update") is null && Native.Get(row, "_disabledBadge") is null &&
+                Native.Get(row, "_actionMask") is null, "An ordinary untouched mod row allocated optional visuals.");
+            entry.UpdateFile = new ResourceVersion { Version = "1.2.4", ReleaseDate = new DateTime(2024, 2, 1) };
             row.Refresh();
             var arrow = (Button)Native.Get(row, "_update")!;
             var name = (TextBlock)Native.Get(row, "_title")!;

@@ -604,6 +604,11 @@ internal static partial class ModFavoriteChecks {
         s.LocalStar = LocalFavorite(first); s.OtherStar = LocalFavorite(second);
         Native.Check(s.LocalStar.Visibility == Visibility.Visible && LocalFavorite(unmapped).Visibility == Visibility.Collapsed, "Unmatched local mod exposes favorites");
         CheckLocalActionLayout(first, unmapped);
+        var heart = (System.Windows.Shapes.Path)s.LocalStar.Content;
+        first.RefreshFavorite();
+        Native.Check(ReferenceEquals(heart, s.LocalStar.Content) && heart.Data.IsFrozen &&
+            ReferenceEquals(heart.Data, ((System.Windows.Shapes.Path)s.OtherStar.Content).Data),
+            "Favorite refresh recreated the icon or repeated its geometry per mod.");
         Click(LocalFavorite(unmapped)); Native.Check(!File.Exists(s.File), "Unmatched file became a project favorite");
         int serial = Serial(); s.EmptyIcon = LocalIcon(s.LocalStar); Click(s.LocalStar);
         Native.Check(s.Store.Snapshot.Count == 1 && LocalIcon(s.LocalStar) != s.EmptyIcon && LocalIcon(s.OtherStar) == LocalIcon(s.LocalStar), "Different local files/versions created separate favorites");

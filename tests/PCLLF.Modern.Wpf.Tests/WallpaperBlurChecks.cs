@@ -13,6 +13,8 @@ internal static class WallpaperBlurChecks {
         CheckVideoSampling();
         CheckRasterOwnership();
         CheckGameBackgroundTrim();
+        CheckTransformReaders();
+        CheckRetainedOpacity();
         CheckComposite();
         foreach (var (width, height) in new[] { (1, 9), (3, 1), (3, 13), (16, 2), (17, 11), (320, 180) }) {
             var actual = new byte[width * height * 4];
@@ -27,7 +29,92 @@ internal static class WallpaperBlurChecks {
             if (!actual.AsSpan().SequenceEqual(expected))
                 throw new InvalidOperationException($"Wallpaper blur differs from the reference at {width}x{height}.");
         }
+        // The cleared private-capture path always uses sliding sums. Compare
+        // against it across both fast-path cutoffs, including a non-vector tail.
+        foreach (int width in new[] { 7, 8, 9, 15, 23, 319, 1024, 1025 })
+        foreach (double sigma in new[] { 0d, 1d, 2.5, 4d, 6d, 7d, 8d, 12d }) {
+            const int height = 13;
+            var actual = new byte[width * height * 4 + 32];
+            new Random(width).NextBytes(actual);
+            actual.AsSpan(0, width * 4).Fill(255);
+            var expected = (byte[])actual.Clone();
+            WallpaperBlurCache.BlurPbgra32(expected, width, height, sigma, 8 - sigma / 2, clear: true);
+            WallpaperBlurCache.BlurPbgra32(actual, width, height, sigma, 8 - sigma / 2);
+            if (!actual.AsSpan().SequenceEqual(expected))
+                throw new InvalidOperationException($"Small-kernel blur differs at width {width}, sigma {sigma}.");
+        }
         Console.WriteLine("PASS exact wallpaper blur across vector blocks, scalar tails and clamped edges.");
+    }
+
+    private static void CheckTransformReaders() {
+        var host = new Border();
+        string seen = "";
+        bool nested = false;
+        GlassSurface.TransformWatch second = default, late = default;
+        Action repeated = () => seen += "R";
+        var first = new GlassSurface.TransformWatch(host, () => {
+            seen += "A";
+            if (nested) return;
+            nested = true;
+            second.Dispose();
+            late = new GlassSurface.TransformWatch(host, () => seen += "C");
+            host.RenderTransformOrigin = new Point(.5, .5);
+        });
+        var earlier = new GlassSurface.TransformWatch(host, repeated);
+        second = new GlassSurface.TransformWatch(host, () => seen += "B");
+        var later = new GlassSurface.TransformWatch(host, repeated);
+        later.Dispose();
+        host.RenderTransform = new TranslateTransform(1, 1);
+        if (seen != "AARCRB") throw new InvalidOperationException($"Transform reader snapshot or order changed: {seen}");
+        first.Dispose(); earlier.Dispose(); late.Dispose();
+        host.RenderTransform = Transform.Identity;
+        if (seen != "AARCRB") throw new InvalidOperationException("Detached transform reader received a notification.");
+
+        var readers = new GlassSurface.TransformWatch[512];
+        for (int i = 0; i < readers.Length; ++i) readers[i] = new GlassSurface.TransformWatch(host, repeated);
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        foreach (var reader in readers) reader.Dispose();
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        if (allocated > 32 * 1024) throw new InvalidOperationException($"Transform readers copied the entire list on removal: {allocated} B.");
+        Console.WriteLine($"PASS transform readers retain order under reentry and duplicates, 512 removals allocated {allocated} B.");
+    }
+
+    private static void CheckRetainedOpacity() {
+        var source = BitmapSource.Create(2, 2, 96, 96, PixelFormats.Pbgra32, null, new[] { -1, -1, -1, -1 }, 8);
+        source.Freeze();
+        var host = new Border();
+        var card = new GlassSurface {
+            WallpaperHost = host, WallpaperSource = source, BlurRadius = 24,
+            Background = Brushes.Transparent, BorderThickness = new Thickness(0)
+        };
+        GlassMaterial.SetFallbackBrush(card, Brushes.Black);
+        var window = new Window {
+            Content = new Grid { Children = { host, card } }, ShowActivated = false, ShowInTaskbar = false,
+            Left = -30000, Top = -30000, Width = 128, Height = 96, WindowStyle = WindowStyle.None
+        };
+        try {
+            UiEffects.SetBackend(window, 0);
+            window.Show();
+            window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            window.UpdateLayout();
+            var layer = VisualTreeHelper.GetChild(card, 0);
+            var image = (UIElement)VisualTreeHelper.GetChild(layer, 0);
+            var finish = (UIElement)VisualTreeHelper.GetChild(layer, 1);
+            long built = WallpaperBlurCache.BuildCount;
+            foreach (double opacity in new[] { .25, 0, .5, 1 }) {
+                host.Opacity = opacity;
+                if (!image.IsArrangeValid || !finish.IsArrangeValid)
+                    throw new InvalidOperationException("An opacity-only fade invalidated the retained wallpaper or tint.");
+                var result = new RenderTargetBitmap(128, 96, 96, 96, PixelFormats.Pbgra32);
+                result.Render(card);
+                var pixel = new byte[4];
+                result.CopyPixels(new Int32Rect(64, 48, 1, 1), pixel, 4, 0);
+                if (pixel[3] != 255 || Math.Abs(pixel[0] - opacity * 255) > 2 ||
+                    WallpaperBlurCache.BuildCount != built)
+                    throw new InvalidOperationException($"Wallpaper fade lost the opaque fallback or resampled the blur at {opacity}.");
+            }
+            Console.WriteLine("PASS retained wallpaper opacity, unchanged blur and opaque fallback.");
+        } finally { window.Close(); }
     }
 
     private static void CheckComposite() {

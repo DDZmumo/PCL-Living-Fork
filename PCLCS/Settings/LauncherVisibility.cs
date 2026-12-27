@@ -21,7 +21,8 @@ public static class LauncherVisibility {
     public static IReadOnlyList<Option> More { get; } = [
         new("UiHiddenOtherAgent", "LivingAgent", 5), new("UiHiddenOtherSchematics", "投影管理", 3),
         new("UiHiddenOtherWorldExplorer", "种子探索器", 6), new("UiHiddenOtherTest", "工具百宝箱", 2),
-        new("UiHiddenOtherHelp", "帮助", 0), new("UiHiddenOtherLogs", "日志", 4), new("UiHiddenOtherAbout", "关于与鸣谢", 1)
+        new("UiHiddenOtherHelp", "帮助", 0), new("UiHiddenOtherLogs", "日志", 4),
+        new("UiHiddenOtherLinks", "友情链接", 7), new("UiHiddenOtherAbout", "关于与鸣谢", 1)
     ];
     public static IReadOnlyList<Option> Features { get; } = [
         new("UiLauncherEmail", "邮箱隐藏", Hint: "隐藏第三方登录账号的邮箱。"),

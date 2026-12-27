@@ -35,7 +35,7 @@ public sealed class LegacyAuxiliaryNavigationHost
     /// </summary>
     public Func<int, MyPageRightView>? SystemSection;
     public Func<int, MyPageRightView>? OtherSection;
-    public static int NormalizeOther(int id) => id > 2 && id is not (4 or 5 or 6) ? 1 : id;
+    public static int NormalizeOther(int id) => id > 2 && id is not (4 or 5 or 6 or 7) ? 1 : id;
     public Action<int>? ResetSystemSection;
     public Func<MyPageRightView> JavaSettingsPage = null!;
     public Func<int> PageId = null!;

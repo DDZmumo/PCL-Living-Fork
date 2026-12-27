@@ -22,6 +22,10 @@ internal sealed class GlassInstanceWorkspace
     private object? _stamp;
     private InstanceSidebarState _context = new(InstanceSidebarFamily.Legacy, null);
     private Route _selected = Route.InstanceOverall;
+    private readonly record struct SidebarState(Route Selected, Route Mods, bool Pack, bool Mmc,
+        bool HideModify, bool Update, bool Export, bool CloneAllowed, string Language);
+    private SidebarState _sidebarState;
+    private IReadOnlyList<GlassSidebarItem>? _sidebar;
 
     internal GlassInstanceWorkspace(FormMain window)
     {
@@ -69,6 +73,7 @@ internal sealed class GlassInstanceWorkspace
         _context = next;
         if (changed)
         {
+            _sidebar = null;
             _pages.Clear();
             ModMain.FrmDownloadModify = null;
             ModMain.FrmInstanceExport = null;
@@ -136,7 +141,13 @@ internal sealed class GlassInstanceWorkspace
         EnsureContext();
         bool mmc = _context.IsMmcFamily, pack = ModModpackMode.Enabled;
         bool hideModify = LauncherAppearanceSettings.Hidden("UiHiddenFunctionInstanceModify");
-        var items = new List<GlassSidebarItem> {
+        Route modRoute = NormalizeKnownContext(Route.InstanceMod);
+        var state = new SidebarState(_selected, modRoute, pack, mmc, hideModify,
+            !ModModpackMode.Locked(PackFeature.LocalUpdate) || !ModModpackMode.Locked(PackFeature.OnlineUpdate),
+            ModModpackMode.Policy is { } policy ? !policy.Locked(PackFeature.Export) : !pack || mmc,
+            !ModModpackMode.Locked(PackFeature.Clone), LauncherText.Active);
+        if (_sidebar != null && _sidebarState == state) return _sidebar;
+        var items = new List<GlassSidebarItem>(22) {
             Item(LauncherText.Get("概览"), Route.InstanceOverall, "M2,7 L12,2 22,7 V17 L12,22 2,17 Z M2,7 L12,12 22,7 M12,12 V22"),
             Header(_context.ConfigSectionTitle),
             Item(LauncherText.Get("设置"), Route.InstanceSetup, ModBase.Logo.IconButtonSetup, reset: !pack && !mmc),
@@ -147,20 +158,20 @@ internal sealed class GlassInstanceWorkspace
         items.Add(Item(LauncherText.Get("按键管理"), Route.InstanceKeybindings, InstanceSidebarIcons.Keyboard, refresh: true));
         items.Add(Item(LauncherText.Get("基础设置同步"), Route.InstancePersonal, ModBase.Logo.IconButtonPersonalSettings));
         items.Add(Header(_context.ToolsSectionTitle));
-        if (!ModModpackMode.Locked(PCLCS.PackFeature.LocalUpdate) || !ModModpackMode.Locked(PCLCS.PackFeature.OnlineUpdate)) items.Add(Item(LauncherText.Get("整合包更新"), Route.InstancePackUpdate, ModBase.Logo.IconButtonRefresh));
-        if (ModModpackMode.Policy is { } policy ? !policy.Locked(PCLCS.PackFeature.Export) : !pack || mmc) items.Add(Item(LauncherText.Get("导出"), Route.InstanceExport, InstanceSidebarIcons.Export, refresh: true));
+        if (state.Update) items.Add(Item(LauncherText.Get("整合包更新"), Route.InstancePackUpdate, ModBase.Logo.IconButtonRefresh));
+        if (state.Export) items.Add(Item(LauncherText.Get("导出"), Route.InstanceExport, InstanceSidebarIcons.Export, refresh: true));
         items.Add(Item(_context.HistoryTitle, Route.InstanceRestorePoints, InstanceSidebarIcons.History, refresh: true));
-        if (!ModModpackMode.Locked(PCLCS.PackFeature.Clone)) items.Add(Item(LauncherText.Get("克隆"), Route.InstanceClone, InstanceSidebarIcons.Copy, refresh: true));
+        if (state.CloneAllowed) items.Add(Item(LauncherText.Get("克隆"), Route.InstanceClone, InstanceSidebarIcons.Copy, refresh: true));
         if (mmc) items.Add(Item(LauncherText.Get("移动实例"), Route.InstanceMmcMove, ModBase.Logo.IconButtonOpen));
         items.Add(Header(LauncherText.Get("游戏资源")));
         items.Add(Item(LauncherText.Get("存档"), Route.InstanceSaves, ResourceBrowserCatalog.Find(Route.DownloadMap)!.Icon, refresh: true));
         items.Add(Item(LauncherText.Get("截图"), Route.InstanceScreenshots, ResourceBrowserCatalog.Find(Route.DownloadResourcePack)!.Icon, refresh: true));
-        Route modRoute = NormalizeKnownContext(Route.InstanceMod);
         items.Add(Item(LauncherText.Get("模组"), modRoute, ResourceBrowserCatalog.Find(Route.DownloadMod)!.Icon, refresh: modRoute == Route.InstanceMod));
         items.Add(Item(LauncherText.Get("资源包"), Route.InstanceResourcePacks, ResourceBrowserCatalog.Find(Route.DownloadResourcePack)!.Icon, refresh: true));
         items.Add(Item(LauncherText.Get("光影包"), Route.InstanceShaderPacks, ResourceBrowserCatalog.Find(Route.DownloadShader)!.Icon, refresh: true));
         items.Add(Item(LauncherText.Get("投影/原理图"), Route.InstanceSchematics, ResourceBrowserCatalog.Find(Route.DownloadDataPack)!.Icon, refresh: true));
-        return items;
+        _sidebarState = state;
+        return _sidebar = items;
 
         static GlassSidebarItem Header(string label) => new() { Label = label, IsHeader = true };
     }

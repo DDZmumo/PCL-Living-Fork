@@ -411,6 +411,9 @@ namespace PCL
 
         public class McLoginLegacy : global::PCL.ModLaunch.McLoginData, global::PCLCS.ILegacyLaunchOfflineData
         {
+            // Capture now: reading a live revision in GetHashCode would make
+            // both the cached login and the replacement look equally current.
+            private readonly int _uuidRevision = global::PCLCS.OfflinePlayerUuid.Revision;
             /// <summary>
         /// 登录用户名。
         /// </summary>
@@ -430,7 +433,7 @@ namespace PCL
             }
             public override global::System.Int32 GetHashCode()
             {
-                return global::PCLCS.LegacyLaunchIdentity.OfflineHash(this.UserName, this.SkinType, this.SkinName, (global::System.Int32)this.Type);
+                return global::PCLCS.LegacyLaunchIdentity.OfflineHash(this.UserName, this.SkinType, this.SkinName, (global::System.Int32)this.Type) ^ _uuidRevision;
             }
 
             private string BridgeUserName

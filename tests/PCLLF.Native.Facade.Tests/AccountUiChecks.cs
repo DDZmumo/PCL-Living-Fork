@@ -25,6 +25,12 @@ internal static class AccountUiChecks
 
     private static void RunGlass(FixtureEnvironment environment, bool pinned) {
         Native.Cache("UiShellStyle", 1);
+        CheckUuidActions();
+        if (Environment.GetEnvironmentVariable("PCLLF_UUID_PREVIEW") is { Length: > 0 } folder) {
+            CheckUuidEditor(environment, folder);
+            environment.AssertNoForbiddenIo();
+            return;
+        }
         using var scope = new AccountUiChecksScope(environment, createLegacyPage: false);
         using var view = new GlassLauncherView();
         Type type = Native.Type("PCL.GlassAccountWorkspace");
@@ -343,6 +349,102 @@ internal static class AccountUiChecks
         Task SignIn(string name) => (Task)Native.Call(type, "SignInMicrosoft", workspace, name)!;
         static void CheckNoLegacyLoginControls() => Native.Check(typeof(ModMain).GetField("FrmLoginMs") is null,
             "Removed login UI fields remain on the application.");
+    }
+
+    private static void CheckUuidActions() {
+        const string full = "123456781234ABCD9876543212345678";
+        string? copied = null;
+        int edits = 0;
+        var row = GlassAccountWorkspace.UuidActions(full, false, value => copied = value, () => edits++);
+        var buttons = row.Children.OfType<Button>().ToArray();
+        Native.Check(buttons.Length == 2 && buttons[0].Content is TextBlock text && !text.Text.Contains(full),
+            "The UUID footer lost its compact display or pencil.");
+        buttons[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Native.Check(copied == full && edits == 0, "Copy must not abbreviate the UUID or edit the account.");
+        buttons[1].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Native.Check(edits == 1 && GlassAccountWorkspace.UuidActions(full, true, _ => { }, null).Children.Count == 1,
+            "The UUID editor leaked to a read-only account.");
+    }
+
+    private static void CheckUuidEditor(FixtureEnvironment environment, string directory) {
+        using var scope = new VisualAssetChecks.Scope(environment, "uuid-preview");
+        Directory.CreateDirectory(directory);
+        var original = MeloongCore.ConfigProviders.Default;
+        MeloongCore.ConfigProviders.Default = new MeloongCore.JsonConfigProvider(Path.Combine(scope.Root, "uuid.json"));
+        try {
+            using var view = new GlassLauncherView();
+            view.SetState(new GlassLauncherViewState { IsHome = true, AccountName = "Player", ReduceMotion = true });
+            using var workspace = new GlassAccountWorkspace(view);
+            var panel = new Grid { Resources = view.Resources };
+            panel.SetResourceReference(Panel.BackgroundProperty, "GlassMainBrush");
+            // The fixture hosts the modal directly, so supply the same inherited
+            // surface fallback the real main window supplies to its modal layer.
+            GlassMaterial.SetIsEnabled(panel, true);
+            GlassMaterial.SetFallbackColor(panel, GlassTheme.For(true).Main);
+            var window = new Window { Content = panel, Width = 650, Height = 470, WindowStyle = WindowStyle.None,
+                ResizeMode = ResizeMode.NoResize, ShowActivated = false, ShowInTaskbar = false, Top = -30000, Left = -30000 };
+            const string player = "Alex";
+            const string custom = "e88f81D3-6103-4FF7-A442-844F74A42ECC";
+            string old = PCLCS.OfflinePlayerUuid.Get(player);
+            var cards = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+            panel.Children.Add(cards);
+            FrameworkElement Add(string name, bool current) {
+                var card = (FrameworkElement)Native.Call(typeof(GlassAccountWorkspace), "AccountCard", workspace,
+                    name, name, "离线账号", current, null, (Action)(() => throw new Exception("Switched account.")),
+                    (Action)(() => throw new Exception("Deleted account.")), false, null, true, null, PCLCS.OfflinePlayerUuid.Get(name))!;
+                card.Width = 260;
+                card.Margin = new Thickness(9, 38, 9, 38);
+                cards.Children.Add(card);
+                return card;
+            }
+            void Capture(string name) {
+                window.UpdateLayout(); VisualAssetChecks.Observe(600); VisualAssetChecks.Drain();
+                var image = new RenderTargetBitmap((int)panel.ActualWidth, (int)panel.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+                image.Render(panel);
+                VisualAssetChecks.Save(image, Path.Combine(directory, name + ".png"));
+            }
+            try {
+                var current = Add("Player", true);
+                var other = Add(player, false);
+                window.Show();
+                Capture("offline-uuid-cards");
+                static Button Copy(FrameworkElement card) => GlassFeedbackChecks.Visuals(card).OfType<Button>()
+                    .Single(b => AutomationProperties.GetAutomationId(b) == "Account.CopyUuid");
+                foreach (var card in new[] { current, other }) Native.Check(GlassFeedbackChecks.Visuals(card).OfType<Button>()
+                    .Any(b => AutomationProperties.GetAutomationId(b) == "Account.EditUuid"), "Missing UUID edit command.");
+                var editor = new GlassAccountWorkspace.OfflineUuidEditor(player);
+                var request = new ModMain.MyMsgBoxConverter { Title = "Alex 的离线 UUID", Button1 = "保存", Button2 = "取消",
+                    UseNativeContent = true, ContentFactory = () => editor };
+                using var dialog = new GlassMessageDialog(request, () => { }, _ => { });
+                panel.Children.Add(dialog);
+                cards.Opacity = .12;
+                var input = editor.Children.OfType<TextBox>().Single();
+                Native.Check(input.Text == old && !editor.CanConfirm, "Wrong initial UUID.");
+                input.Text = "invalid";
+                Native.Check(!editor.CanConfirm, "Malformed UUID enabled save.");
+                input.Text = custom;
+                Native.Check(editor.CanConfirm && PCLCS.OfflinePlayerUuid.Get(player) == old, "Draft changed persisted identity.");
+                Capture("offline-uuid-editor");
+                editor.Save();
+                panel.Children.Remove(dialog);
+                var updates = (Dictionary<FrameworkElement, (string Key, Action<bool, ImageSource?> Update)>)Native.Get(workspace, "_inUse")!;
+                updates[other].Update(false, null);
+                window.UpdateLayout();
+                string normalized = Guid.Parse(custom).ToString("N");
+                Native.Check(PCLCS.OfflinePlayerUuid.Get(player) == normalized &&
+                    Copy(other).ToolTip.ToString()!.Contains(normalized) && !Copy(current).ToolTip.ToString()!.Contains(normalized),
+                    "Editing a different saved name used the active identity or left stale UUID text.");
+                var reset = new GlassAccountWorkspace.OfflineUuidEditor(player);
+                reset.Children.OfType<DockPanel>().Single().Children.OfType<Button>().Single().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Native.Check(reset.CanConfirm && PCLCS.OfflinePlayerUuid.Get(player) == normalized, "Restore applied before Save.");
+                reset.Save();
+                Native.Check(PCLCS.OfflinePlayerUuid.Get(player) == old && PCLCS.OfflinePlayerUuid.GetCustom(player) == null,
+                    "Restore failed to remove the override.");
+                Console.WriteLine("PASS offline UUID card refresh, validation, copy, save and restore defaults.");
+            }
+            finally { window.Content = null; window.Close(); VisualAssetChecks.Drain(); }
+        }
+        finally { MeloongCore.ConfigProviders.Default = original; }
     }
 
     private static void CheckAvatars(FixtureEnvironment environment, string name, string uuid) {

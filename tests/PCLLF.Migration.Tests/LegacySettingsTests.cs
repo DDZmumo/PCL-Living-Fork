@@ -108,7 +108,8 @@ internal static class LegacySettingsTests {
         // Notes use a version dismissal. Project favorites own their global JSON store;
         // the obsolete per-file favorite key is deliberately absent from active settings.
         // Base entries and the workbench's own copies of the personalisation settings.
-        Equal(269 + ShellScopedSettings.Keys.Count, fixture.Entries.Count);
+        Equal(270 + ShellScopedSettings.Keys.Count, fixture.Entries.Count);
+        Equal(false, fixture.Entries["UiHiddenOtherLinks"].DefaultValue);
         Equal(LegacySettingSource.Instance, fixture.Entries["VersionLoginMethod"].Source);
         Equal("", fixture.Entries["VersionLoginMethod"].DefaultValue);
         Equal(typeof(string), fixture.Entries["VersionLoginMethod"].Type);
@@ -275,7 +276,8 @@ internal static class LegacySettingsTests {
         }, LauncherVisibility.Setup.Select(item => (item.Key, item.Route)));
         Sequence(new[] {
             ("UiHiddenOtherAgent", 5), ("UiHiddenOtherSchematics", 3), ("UiHiddenOtherWorldExplorer", 6),
-            ("UiHiddenOtherTest", 2), ("UiHiddenOtherHelp", 0), ("UiHiddenOtherLogs", 4), ("UiHiddenOtherAbout", 1)
+            ("UiHiddenOtherTest", 2), ("UiHiddenOtherHelp", 0), ("UiHiddenOtherLogs", 4),
+            ("UiHiddenOtherLinks", 7), ("UiHiddenOtherAbout", 1)
         }, LauncherVisibility.More.Select(item => (item.Key, item.Route)));
         foreach (var (items, parent) in new[] {
             (LauncherVisibility.Setup, "UiHiddenPageSetup"), (LauncherVisibility.More, "UiHiddenPageOther")

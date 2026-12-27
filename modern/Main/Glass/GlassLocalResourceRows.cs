@@ -24,9 +24,7 @@ internal sealed class GlassLocalResourceRow : Grid, IResourcePageRow<InstanceRes
     private readonly Action<InstanceResourceEntry>? _preview;
     private readonly StackPanel _labels = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly StackPanel _tools = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
-    private readonly LinearGradientBrush _actionMask = new(Colors.Black, Colors.Transparent, new Point(), new Point(1, 0)) {
-        MappingMode = BrushMappingMode.Absolute
-    };
+    private LinearGradientBrush? _actionMask;
     private InstanceResourceOnlineInfo? _online;
     private string? _artworkAddress, _requestedArtwork;
     private ImageSource? _fallback;
@@ -271,6 +269,9 @@ internal sealed class GlassLocalResourceRow : Grid, IResourcePageRow<InstanceRes
             _labels.OpacityMask = Brushes.Transparent;
             return;
         }
+        _actionMask ??= new LinearGradientBrush(Colors.Black, Colors.Transparent, new Point(), new Point(1, 0)) {
+            MappingMode = BrushMappingMode.Absolute
+        };
         _actionMask.StartPoint = new Point(Math.Max(0, fadeEnd - 12), 0);
         _actionMask.EndPoint = new Point(fadeEnd, 0);
         _labels.OpacityMask = _actionMask;

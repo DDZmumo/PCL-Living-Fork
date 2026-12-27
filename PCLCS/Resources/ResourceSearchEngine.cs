@@ -14,7 +14,14 @@ public sealed class ResourceSearchEngine<TProject, TResult>
     private const string NoChineseResult = "无搜索结果，请尝试搜索其英文名称";
     private readonly ResourceSearchHost<TProject> host;
     private List<ResourceSearchEntry<WikiEntry>>? curseForgeEntries, modrinthEntries;
+    private object? wikiGate;
     public ResourceSearchEngine(ResourceSearchHost<TProject> host) { this.host = host; }
+
+    // Overlapping first searches should not both simplify the entire dictionary.
+    // A failed build remains retryable. Hosts can use different translation functions.
+    private List<ResourceSearchEntry<WikiEntry>> Index(ref List<ResourceSearchEntry<WikiEntry>>? entries, ResourcePlatforms platform) =>
+        LazyInitializer.EnsureInitialized(ref entries, ref wikiGate,
+            () => ResourceSearchMatching.WikiEntries(host.WikiEntries(), platform, host.SimplifyChinese));
 
     public void Run(ResourceSearchRequestData<TProject, TResult> request, ResourceSearchTask task,
         Action<IReadOnlyList<TProject>>? showAvailable = null) {
@@ -43,8 +50,7 @@ public sealed class ResourceSearchEngine<TProject, TResult>
         List<WikiEntry> modrinthDirectEntries = new();
         if (isChineseSearch) {
             if (request.Sources.HasFlagF(ResourcePlatforms.CurseForge)) {
-                if (curseForgeEntries is null) curseForgeEntries = ResourceSearchMatching.WikiEntries(host.WikiEntries(), ResourcePlatforms.CurseForge, host.SimplifyChinese);
-                var searchResults = ResourceSearchMatching.Search(curseForgeEntries, rawSearchText, 100, 0.25);
+                var searchResults = ResourceSearchMatching.Search(Index(ref curseForgeEntries, ResourcePlatforms.CurseForge), rawSearchText, 100, 0.25);
                 if (searchResults.Any()) {
                     var candidates = searchResults.First().AbsoluteRight ? searchResults.Where(s => s.AbsoluteRight).ToList() : searchResults.MaxByAll(s => s.Similarity);
                     var target = MeloongCore.Extensions.EnumerableExtensions.MaxBy(candidates, s => s.Item.Popularity)!;
@@ -53,14 +59,13 @@ public sealed class ResourceSearchEngine<TProject, TResult>
                 }
             }
             if (request.Sources.HasFlagF(ResourcePlatforms.Modrinth)) {
-                if (modrinthEntries is null) modrinthEntries = ResourceSearchMatching.WikiEntries(host.WikiEntries(), ResourcePlatforms.Modrinth, host.SimplifyChinese);
-                var searchResults = ResourceSearchMatching.Search(modrinthEntries, rawSearchText, 100, 0.25);
+                var searchResults = ResourceSearchMatching.Search(Index(ref modrinthEntries, ResourcePlatforms.Modrinth), rawSearchText, 100, 0.25);
                 if (searchResults.Any()) {
                     var keywordResults = searchResults.First().AbsoluteRight ? searchResults.Where(result => result.AbsoluteRight).ToList() : searchResults.MaxByAll(result => result.Similarity);
                     Dictionary<string, double> weights = new();
                     foreach (var result in keywordResults) foreach (string word in ResourceSearchMatching.ExtractWords(result, ResourcePlatforms.Modrinth)) {
                         if (!weights.ContainsKey(word)) weights.Add(word, 0);
-                        double similarity = result.Sources.Any(s => s.Aliases.Contains(rawSearchText)) ? 1000 : result.Similarity;
+                        double similarity = result.Entry.HasExactAlias(rawSearchText) ? 1000 : result.Similarity;
                         weights[word] += similarity * result.Item.Popularity;
                     }
                     modrinthAltSearchText = MeloongCore.Extensions.EnumerableExtensions.MaxBy(weights, w => w.Value).Key;
@@ -258,10 +263,8 @@ public sealed class ResourceSearchEngine<TProject, TResult>
             List<ResourceSearchEntry<TProject>> entries = new();
             foreach (TProject result in projects) {
                 scores[result] = (result.WikiId > 0 ? 0.2 : 0) + Math.Log10(Math.Max(result.DownloadCount, 1) * DownloadMultiplier(result)) / 9;
-                entries.Add(new ResourceSearchEntry<TProject> { Item = result, Sources = new() {
-                    new ResourceSearchSource((isChineseSearch ? result.TranslatedName : result.RawName)!.Split('/', true), 1),
-                    new ResourceSearchSource(result.Description!, 0.05)
-                } });
+                entries.Add(new(result, (isChineseSearch ? result.TranslatedName : result.RawName)!.Split('/', true),
+                    result.Description ?? "", 0.05));
             }
             var searchResults = ResourceSearchMatching.Search(entries, query, 10000, -1);
             foreach (var result in searchResults) scores[result.Item] += (result.AbsoluteRight ? 10 : result.Similarity) / (searchResults.First().AbsoluteRight ? 10 : searchResults.First().Similarity);

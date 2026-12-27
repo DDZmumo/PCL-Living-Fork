@@ -21,19 +21,15 @@ public sealed class GlassLocalModRow : Grid
     private readonly CheckBox _check;
     private readonly Image _art = new() { Width = 32, Height = 32, VerticalAlignment = VerticalAlignment.Center,
         Clip = new RectangleGeometry(new Rect(0, 0, 32, 32), 7, 7) };
-    private readonly Border _disabledBadge = new() { Width = 20, Height = 20, CornerRadius = new CornerRadius(10),
-        BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, -5, -3),
-        HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
+    private Border? _disabledBadge;
     private readonly TextBlock _title = new() { FontSize = 14, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center,
         TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly TextBlock _subtitle = new() { FontSize = 12, TextWrapping = TextWrapping.NoWrap,
         TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly StackPanel _labels = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly StackPanel _actions = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
-    private readonly LinearGradientBrush _actionMask = new(Colors.Black, Colors.Transparent, new Point(), new Point(1, 0)) {
-        MappingMode = BrushMappingMode.Absolute
-    };
-    private readonly Button _update;
+    private LinearGradientBrush? _actionMask;
+    private Button? _update;
     private readonly Button _favorite;
     private readonly Button _body;
     private string? _artworkUrl;
@@ -73,28 +69,12 @@ public sealed class GlassLocalModRow : Grid
         Children.Add(_check);
 
         // Keep the filename aligned with ordinary rows; the update glyph follows the title.
-        _update = CreateButton(LauncherText.Get("更新"), GlassSelectionDock.UpdateIcon);
-        ((Path)_update.Content).SetResourceReference(Shape.FillProperty, "GlassPresentationAccent");
-        _update.Width = _update.Height = 21;
-        _update.MinWidth = _update.MinHeight = 0;
-        _update.Padding = new Thickness(3);
-        _update.Margin = new Thickness(2, 0, 0, 0);
-        _update.VerticalAlignment = VerticalAlignment.Center;
-        _update.HorizontalContentAlignment = HorizontalAlignment.Center;
-        _update.VerticalContentAlignment = VerticalAlignment.Center;
-        _update.Opacity = .4;
-        _update.Visibility = Visibility.Collapsed;
-        ToolTipService.SetInitialShowDelay(_update, 100);
-        _update.Click += (_, args) => { args.Handled = true; Update(); };
-        _update.MouseRightButtonUp += (_, args) => { args.Handled = true; OpenChangelog(); };
         var titleLine = new Grid { HorizontalAlignment = HorizontalAlignment.Left, MinHeight = 21 };
         GlassPageLayout.PreserveRowSize(titleLine);
         titleLine.ColumnDefinitions.Add(new ColumnDefinition());
         titleLine.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         titleLine.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         titleLine.Children.Add(_title);
-        Grid.SetColumn(_update, 1);
-        titleLine.Children.Add(_update);
         // Status at a glance beside the name: version, available update, disabled, loader problems.
         Grid.SetColumn(_chips, 2);
         titleLine.Children.Add(_chips);
@@ -104,13 +84,7 @@ public sealed class GlassLocalModRow : Grid
         _subtitle.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationSecondary");
         var content = new DockPanel();
         var artwork = new Grid { Width = 32, Height = 32, VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 12, 0), Children = { _art, _disabledBadge } };
-        _disabledBadge.SetResourceReference(Border.BackgroundProperty, "GlassPresentationSecondary");
-        _disabledBadge.SetResourceReference(Border.BorderBrushProperty, "GlassPresentationPopup");
-        var minus = new Border { Width = 10, Height = 2, CornerRadius = new CornerRadius(1),
-            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        minus.SetResourceReference(Border.BackgroundProperty, "GlassPresentationPopup");
-        _disabledBadge.Child = minus;
+            Margin = new Thickness(0, 0, 12, 0), Children = { _art } };
         DockPanel.SetDock(artwork, Dock.Left);
         content.Children.Add(artwork);
         content.Children.Add(_labels);
@@ -119,7 +93,7 @@ public sealed class GlassLocalModRow : Grid
             HorizontalContentAlignment = HorizontalAlignment.Stretch };
         _body.Click += (_, _) => Checked = !Checked;
         _body.PreviewMouseLeftButtonDown += (_, _) => {
-            if (!_update.IsMouseOver) _owner.BeginSelectionRange(this);
+            if (_update?.IsMouseOver != true) _owner.BeginSelectionRange(this);
         };
         _body.PreviewMouseRightButtonUp += OpenDetails;
         _check.PreviewMouseRightButtonUp += OpenDetails;
@@ -148,6 +122,45 @@ public sealed class GlassLocalModRow : Grid
         Unloaded += (_, _) => Observe(null);
     }
 
+    // Rows are retained across list refreshes. Create optional elements on first use
+    // and keep them for later state changes without rebuilding the surrounding row.
+    private void RefreshDisabledBadge()
+    {
+        if (_disabledBadge is null) {
+            if (Entry.IsEnabled) return;
+            _disabledBadge = new Border { Width = 20, Height = 20, CornerRadius = new CornerRadius(10),
+                BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, -5, -3),
+                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, IsHitTestVisible = false };
+            _disabledBadge.SetResourceReference(Border.BackgroundProperty, "GlassPresentationSecondary");
+            _disabledBadge.SetResourceReference(Border.BorderBrushProperty, "GlassPresentationPopup");
+            var minus = new Border { Width = 10, Height = 2, CornerRadius = new CornerRadius(1),
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            minus.SetResourceReference(Border.BackgroundProperty, "GlassPresentationPopup");
+            _disabledBadge.Child = minus;
+            ((Grid)_art.Parent).Children.Insert(1, _disabledBadge);
+        }
+        _disabledBadge.Visibility = Entry.IsEnabled ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void CreateUpdateMarker()
+    {
+        _update = CreateButton(LauncherText.Get("更新"), GlassSelectionDock.UpdateIcon);
+        ((Path)_update.Content).SetResourceReference(Shape.FillProperty, "GlassPresentationAccent");
+        _update.Width = _update.Height = 21;
+        _update.MinWidth = _update.MinHeight = 0;
+        _update.Padding = new Thickness(3);
+        _update.Margin = new Thickness(2, 0, 0, 0);
+        _update.VerticalAlignment = VerticalAlignment.Center;
+        _update.HorizontalContentAlignment = HorizontalAlignment.Center;
+        _update.VerticalContentAlignment = VerticalAlignment.Center;
+        _update.Opacity = .4;
+        ToolTipService.SetInitialShowDelay(_update, 100);
+        _update.Click += (_, args) => { args.Handled = true; Update(); };
+        _update.MouseRightButtonUp += (_, args) => { args.Handled = true; OpenChangelog(); };
+        SetColumn(_update, 1);
+        ((Grid)_title.Parent).Children.Insert(1, _update);
+    }
+
     internal void Rebind(LocalResourceFile entry)
     {
         Entry = entry;
@@ -170,7 +183,7 @@ public sealed class GlassLocalModRow : Grid
 
     private void OpenDetails(object sender, MouseButtonEventArgs args)
     {
-        if (args.OriginalSource is Visual hit && (ReferenceEquals(hit, _update) || _update.IsAncestorOf(hit))) return;
+        if (_update != null && args.OriginalSource is Visual hit && (ReferenceEquals(hit, _update) || _update.IsAncestorOf(hit))) return;
         args.Handled = true;
         _owner.Info_Click(this, args);
     }
@@ -206,6 +219,9 @@ public sealed class GlassLocalModRow : Grid
             _labels.OpacityMask = Brushes.Transparent;
             return;
         }
+        _actionMask ??= new LinearGradientBrush(Colors.Black, Colors.Transparent, new Point(), new Point(1, 0)) {
+            MappingMode = BrushMappingMode.Absolute
+        };
         _actionMask.StartPoint = new Point(Math.Max(0, fadeEnd - 12), 0);
         _actionMask.EndPoint = new Point(fadeEnd, 0);
         _labels.OpacityMask = _actionMask;
@@ -234,7 +250,9 @@ public sealed class GlassLocalModRow : Grid
         if (!available) return;
         button.IsEnabled = !ResourceFavorites.IsBusy(project);
         bool selected = ResourceFavorites.IsFavorite(project);
-        button.Content = Glyph(selected ? ModBase.Logo.IconButtonLikeFill : ModBase.Logo.IconButtonLikeLine, 15);
+        var glyph = (Path)button.Content;
+        var data = selected ? FavoriteFilled : FavoriteOutline;
+        if (!ReferenceEquals(glyph.Data, data)) glyph.Data = data;
         button.ToolTip = ResourceFavorites.Store.Groups.Count > 0 ? LauncherText.Get("管理收藏夹") : selected ? LauncherText.Get("取消收藏") : LauncherText.Get("收藏");
         AutomationProperties.SetName(button, (string)button.ToolTip);
     }
@@ -244,9 +262,9 @@ public sealed class GlassLocalModRow : Grid
     private void RefreshChips(bool canUpdate)
     {
         bool locked = Entry.UpdateLocked;
-        ResourceLockArtwork.Set((Grid)_art.Parent, locked ? _art : null, 32, disabled: !Entry.IsEnabled);
         var state = (Entry.Version, canUpdate, locked, Entry.IsEnabled, _loaderLabel, _loaderTip, _viaConnector);
         if (_chipState == state) return;
+        ResourceLockArtwork.Set((Grid)_art.Parent, locked ? _art : null, 32, disabled: !Entry.IsEnabled);
         _chipState = state;
         _chips.Children.Clear();
         void Add(string text, string fill, string foreground, string? tip = null)
@@ -286,14 +304,17 @@ public sealed class GlassLocalModRow : Grid
         _body.ToolTip = _title.Text + "\n" + _subtitle.Text;
         _title.TextDecorations = Entry.IsEnabled ? null : TextDecorations.Strikethrough;
         _title.SetResourceReference(TextBlock.ForegroundProperty, Entry.IsEnabled ? "GlassPresentationText" : "GlassPresentationSecondary");
-        _disabledBadge.Visibility = Entry.IsEnabled ? Visibility.Collapsed : Visibility.Visible;
+        RefreshDisabledBadge();
         bool canUpdate = LauncherInstanceContext.Instance is not null && Entry.HasUpdate;
         AutomationProperties.SetItemStatus(_body, string.Join(" · ", new[] {
             Entry.IsEnabled ? _loaderLabel ?? "" : "已禁用", Entry.UpdateLocked ? LauncherText.Get("已锁定更新") : canUpdate ? "可更新" : ""
         }.Where(value => value.Length > 0)));
-        _update.Visibility = canUpdate ? Visibility.Visible : Visibility.Collapsed;
+        if (canUpdate && _update is null) CreateUpdateMarker();
+        if (_update is not null) {
+            _update.Visibility = canUpdate ? Visibility.Visible : Visibility.Collapsed;
+            _update.ToolTip = canUpdate ? UpdateDescription() + LauncherText.Get("\n点击以更新，右键查看更新日志。") : null;
+        }
         RefreshChips(canUpdate);
-        _update.ToolTip = canUpdate ? UpdateDescription() + LauncherText.Get("\n点击以更新，右键查看更新日志。") : null;
         RefreshFavorite();
         // A cache restore creates new project objects even when the logo did not change.
         if (_artworkUrl != project?.LogoUrl || (_artworkUrl is null && _art.Source is null)) {
@@ -342,9 +363,22 @@ public sealed class GlassLocalModRow : Grid
         return GlassControls.Icon(Glyph(icon, 15 * scale), label, 29, 32);
     }
 
+    private static readonly Geometry FavoriteOutline = SharedGlyph(ModBase.Logo.IconButtonLikeLine);
+    private static readonly Geometry FavoriteFilled = SharedGlyph(ModBase.Logo.IconButtonLikeFill);
+    private static readonly Geometry UpdateArrow = SharedGlyph(GlassSelectionDock.UpdateIcon);
+
+    private static Geometry SharedGlyph(string icon)
+    {
+        var data = Geometry.Parse(icon);
+        data.Freeze();
+        return data;
+    }
+
     private static Path Glyph(string icon, double size)
     {
-        var path = new Path { Data = Geometry.Parse(icon), Width = size, Height = size, Stretch = Stretch.Uniform };
+        var data = icon == ModBase.Logo.IconButtonLikeLine ? FavoriteOutline :
+            icon == GlassSelectionDock.UpdateIcon ? UpdateArrow : Geometry.Parse(icon);
+        var path = new Path { Data = data, Width = size, Height = size, Stretch = Stretch.Uniform };
         path.SetResourceReference(Shape.FillProperty, "GlassPresentationText");
         return path;
     }

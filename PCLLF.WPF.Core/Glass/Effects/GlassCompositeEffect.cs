@@ -785,13 +785,17 @@ internal sealed class GlassCompositeEffect : ShaderEffect {
 
     internal void SetGeometry(Size size, double scale, CornerRadius corner, double stroke, double highlight) {
         double Radius(double r) => Math.Min(r, Math.Min(size.Width, size.Height) / 2) * scale;
-        SetValue(GeometryProperty, new Point4D(size.Width * scale, size.Height * scale, stroke * scale, highlight));
-        SetValue(CornersProperty, new Point4D(Radius(corner.TopLeft), Radius(corner.TopRight), Radius(corner.BottomRight), Radius(corner.BottomLeft)));
+        SetConstant(GeometryProperty, new Point4D(size.Width * scale, size.Height * scale, stroke * scale, highlight));
+        SetConstant(CornersProperty, new Point4D(Radius(corner.TopLeft), Radius(corner.TopRight), Radius(corner.BottomRight), Radius(corner.BottomLeft)));
     }
 
     internal void SetInk(Point4D tint, SolidColorBrush? edge, GlassTone tone) {
-        SetValue(TintProperty, tint);
-        SetValue(RimProperty, Premultiply(edge, 1));
-        SetValue(ToneProperty, tone.Coefficients);
+        SetConstant(TintProperty, tint);
+        SetConstant(RimProperty, Premultiply(edge, 1));
+        SetConstant(ToneProperty, tone.Coefficients);
+    }
+
+    private void SetConstant(DependencyProperty property, Point4D value) {
+        if ((Point4D)GetValue(property) != value) SetValue(property, value);
     }
 }

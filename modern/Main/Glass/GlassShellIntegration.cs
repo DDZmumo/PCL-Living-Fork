@@ -46,6 +46,7 @@ internal sealed partial class GlassShellIntegration : IDisposable {
     private long _nextWallpaperRefresh;
     private string _wallpaperOptions = "";
     private string _navigationSignature = "";
+    private IReadOnlyList<GlassSidebarItem>? _instanceSidebarItems;
     private (FormMain.PageType Route, FormMain.PageSubType Selection, int Options)? _staticSidebar;
     private ModMinecraft.McInstance? _sidebarInstance;
     private bool _attached, _disposed, _refreshing;
@@ -85,7 +86,7 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         return page is FormMain.PageType.Launch or FormMain.PageType.TaskManager or FormMain.PageType.Link or FormMain.PageType.ResourceDetail or FormMain.PageType.InstanceSelect ||
             IsBrowserRoute(page, subPage) || IsLocalResourceRoute(page, subPage) || IsJavaRoute(page, subPage, target.Additional) || IsWorkspaceRoute(page, subPage) ||
             page == FormMain.PageType.HelpDetail && target.Additional is object[] { Length: > 0 } args && args[0] is ModMain.HelpEntry ||
-            page == FormMain.PageType.Other && subPage is FormMain.PageSubType.OtherHelp or FormMain.PageSubType.OtherAbout or FormMain.PageSubType.OtherSchematics or FormMain.PageSubType.OtherWorldExplorer or FormMain.PageSubType.OtherLogs or FormMain.PageSubType.OtherAgent ||
+            page == FormMain.PageType.Other && subPage is FormMain.PageSubType.OtherHelp or FormMain.PageSubType.OtherAbout or FormMain.PageSubType.OtherSchematics or FormMain.PageSubType.OtherWorldExplorer or FormMain.PageSubType.OtherLogs or FormMain.PageSubType.OtherAgent or FormMain.PageSubType.OtherLinks ||
             page == FormMain.PageType.Setup && subPage is FormMain.PageSubType.SetupUpdate or FormMain.PageSubType.SetupUI;
     }
     internal void RequestPageRefresh() => QueuePageRefresh();
@@ -479,6 +480,7 @@ internal sealed partial class GlassShellIntegration : IDisposable {
                 _schematicManager?.RefreshPalette();
                 _worldExplorer?.PaletteChanged();
                 _about?.RefreshPalette();
+                _links?.RefreshPalette();
                 _help?.RefreshPalette();
                 _helpDetail?.RefreshPalette();
                 _agentSettings?.RefreshPalette();
@@ -689,6 +691,7 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         (FormMain.PageType.InstanceSetup, _) => _activeLocalResources?.ActiveScroll,
         (FormMain.PageType.Other, FormMain.PageSubType.OtherHelp) => _help?.Scroll,
         (FormMain.PageType.Other, FormMain.PageSubType.OtherAbout) => _about?.Scroll,
+        (FormMain.PageType.Other, FormMain.PageSubType.OtherLinks) => _links?.Scroll,
         (FormMain.PageType.Other, FormMain.PageSubType.OtherSchematics) => _schematicManager?.Scroll,
         (FormMain.PageType.Other, FormMain.PageSubType.OtherLogs) => _logs?.Scroll,
         (FormMain.PageType.Other, FormMain.PageSubType.OtherAgent) => _agentSettings?.Scroll,
@@ -755,9 +758,11 @@ internal sealed partial class GlassShellIntegration : IDisposable {
             _owner.GlassPageCode == (int)FormMain.PageType.Link ? TerracottaPage.SidebarItems() :
             Array.Empty<GlassSidebarItem>();
         var sidebarInstance = instance ? LauncherInstanceContext.Instance : null;
-        string signature = route + ":" + string.Join("|", items.Select(item =>
+        if (instance && ReferenceEquals(_instanceSidebarItems, items) && ReferenceEquals(_sidebarInstance, sidebarInstance)) return;
+        _instanceSidebarItems = instance ? items : null;
+        string signature = instance ? "" : route + ":" + string.Join("|", items.Select(item =>
             item.Label + ":" + item.ToolTip + ":" + item.IsSelected + ":" + item.IsEnabled + ":" + item.IsHeader + ":" + item.Actions.Count));
-        if (!ReferenceEquals(_sidebarInstance, sidebarInstance) || signature != _navigationSignature) {
+        if (instance || !ReferenceEquals(_sidebarInstance, sidebarInstance) || signature != _navigationSignature) {
             View.SetSidebar(items);
             _sidebarInstance = sidebarInstance;
             _navigationSignature = signature;

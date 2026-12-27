@@ -17,6 +17,7 @@ public partial class FormMain {
     private bool _activityClosed, _switchSuspended;
     private volatile bool _backgroundSleeping;
     private DispatcherTimer? _cleanup;
+    private bool _memoryOnlyRetry;
     private DispatcherTimer? _gameMemoryTimer;
     private CancellationTokenSource? _gameIdle;
     private long _lastGameReclaim;
@@ -79,7 +80,8 @@ public partial class FormMain {
             _cleanup = new DispatcherTimer(DispatcherPriority.ApplicationIdle, Dispatcher);
             _cleanup.Tick += ReleaseIdleResources;
         }
-        if (!_cleanup.IsEnabled) {
+        if (!_cleanup.IsEnabled || _memoryOnlyRetry) {
+            _memoryOnlyRetry = false;
             _cleanup.Interval = TimeSpan.FromSeconds(8);
             _cleanup.Start();
         }
@@ -95,12 +97,25 @@ public partial class FormMain {
             _cleanup.Start();
             return;
         }
-        ReleaseDetachedPages();
-        PCLLF.Wpf.Glass.UiEffects.TrimBackgroundCache(this);
+        if (!_memoryOnlyRetry) {
+            ReleaseDetachedPages();
+            PCLLF.Wpf.Glass.UiEffects.TrimBackgroundCache(this);
+        }
+        _memoryOnlyRetry = false;
+        if (_backgroundSleeping || _switchSuspended) return;
         var total = GC.GetTotalAllocatedBytes();
-        if (!_backgroundSleeping && !LauncherApplicationServices.IsLaunchActive() &&
-            PageMemoryScope.TryReclaimIdle(total - _allocatedAtLastPass)) _allocatedAtLastPass = total;
+        if (PageMemoryScope.TryReclaimIdle(total - _allocatedAtLastPass, IsMouseCaptureWithin || HasForegroundWork(), out var retry)) {
+            _allocatedAtLastPass = total;
+        } else if (retry > TimeSpan.Zero) {
+            _memoryOnlyRetry = true;
+            _cleanup.Interval = retry;
+            _cleanup.Start();
+        }
     }
+
+    private static bool HasForegroundWork() =>
+        LauncherApplicationServices.IsLaunchActive() || LauncherApplicationServices.IsAccountOperationActive() ||
+        ModLoader.LoaderTaskbar.Any(task => task.State == ModBase.LoadState.Loading);
 
     partial void ReleaseDetachedPages();
 
@@ -138,8 +153,7 @@ public partial class FormMain {
             !Volatile.Read(ref ModWatcher.HasRunningMinecraft) || !ReferenceEquals(ModMain.FrmMain, this)) return false;
         // Keep the launcher responsive while it is still preparing the game,
         // transferring files, or interacting with the user in another window.
-        if (LauncherApplicationServices.IsLaunchActive() || LauncherApplicationServices.IsAccountOperationActive() ||
-            ModLoader.LoaderTaskbar.Any(task => task.State == ModBase.LoadState.Loading) ||
+        if (HasForegroundWork() ||
             Application.Current.Windows.OfType<Window>().Any(w => w.IsActive)) {
             _gameMemoryTimer!.Interval = TimeSpan.FromSeconds(3);
             _gameMemoryTimer.Start();

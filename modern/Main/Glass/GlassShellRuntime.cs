@@ -207,7 +207,7 @@ internal sealed class GlassShellRuntime : IDisposable {
     // Use the same profile for the avatar, UUID and picture. Querying them separately
     // used to deserialize the skin-site store several times during a single refresh.
     [ThreadStatic]
-    private static (string Name, int Revision, double Until, PCLLF.Presentation.Launch.LegacySkinRequest Request, string? Uuid) _offlineDisplay;
+    private static (string Name, int Revision, int UuidRevision, double Until, PCLLF.Presentation.Launch.LegacySkinRequest Request, string? Uuid) _offlineDisplay;
     private static (string Name, ImageSource? Avatar, string Method, string? PictureKey, string? Uuid)
         ReadAccountAppearance(bool waitingForRole) {
         if (waitingForRole) return ("等待选择角色", null, LauncherText.Get("外置登录"), null, null);
@@ -232,8 +232,10 @@ internal sealed class GlassShellRuntime : IDisposable {
             if (string.IsNullOrWhiteSpace(player)) return (LauncherText.Get("未登录"), null, method, null, null);
             int revision = LauncherSkinAvatars.OfflineRevision;
             double now = Timestamp();
-            if (_offlineDisplay.Name != player || _offlineDisplay.Revision != revision || now >= _offlineDisplay.Until)
-                _offlineDisplay = (player, revision, now + 5, LauncherSkinSessions.Skins.Input(kind), AccountCardPictures.OfflineUuid(player));
+            int uuidRevision = PCLCS.OfflinePlayerUuid.Revision;
+            if (_offlineDisplay.Name != player || _offlineDisplay.Revision != revision ||
+                _offlineDisplay.UuidRevision != uuidRevision || now >= _offlineDisplay.Until)
+                _offlineDisplay = (player, revision, uuidRevision, now + 5, LauncherSkinSessions.Skins.Input(kind), AccountCardPictures.OfflineUuid(player));
             return (OneLine(player, 100), LauncherSkinSessions.Avatar(kind, _offlineDisplay.Request), method,
                 AccountCardPictures.KeyFor("offline", player), _offlineDisplay.Uuid);
         }

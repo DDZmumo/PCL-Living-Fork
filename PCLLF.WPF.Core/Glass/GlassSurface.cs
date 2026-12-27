@@ -227,7 +227,7 @@ public sealed partial class GlassSurface : Border {
         if (!ReferenceEquals(host, _watchedHost)) {
             UnwatchWallpaperHost(); _watchedHost = host;
             if (host is not null) {
-                HostOpacity?.AddValueChanged(host, HostPresentationChanged);
+                HostOpacity?.AddValueChanged(host, HostOpacityChanged);
                 HostEffect?.AddValueChanged(host, HostEffectPropertyChanged);
                 host.SizeChanged += HostSizeChanged;
             }
@@ -254,7 +254,7 @@ public sealed partial class GlassSurface : Border {
     }
     private void UnwatchWallpaperHost() {
         if (_watchedHost is not null) {
-            HostOpacity?.RemoveValueChanged(_watchedHost, HostPresentationChanged);
+            HostOpacity?.RemoveValueChanged(_watchedHost, HostOpacityChanged);
             HostEffect?.RemoveValueChanged(_watchedHost, HostEffectPropertyChanged);
             _watchedHost.SizeChanged -= HostSizeChanged;
         }
@@ -272,6 +272,9 @@ public sealed partial class GlassSurface : Border {
         _material.InvalidateWallpaper();
     }
     private void HostPresentationChanged(object? sender, EventArgs args) => InvalidateMaterial();
+    // An image fade changes neither the blur texture nor the card geometry. The
+    // retained brush can fade over the same fallback without a new drawing layer.
+    private void HostOpacityChanged(object? sender, EventArgs args) => _material.RefreshImageOpacity();
     private void WallpaperSourceChanged(object? sender, EventArgs args) {
         // The existing ImageBrush sees writes to the shared video texture without rebuilding its sample.
         if (_watchedImage is { } source && WallpaperBlurCache.IsVideoFrame(source)) return;
@@ -372,6 +375,7 @@ public sealed partial class GlassSurface : Border {
         internal void InvalidateWallpaper() => _wallpaper.InvalidateVisual();
 
         internal void RefreshWallpaperSample(ImageSource source, Matrix? toViewport) => _wallpaper.RefreshSample(source, toViewport);
+        internal void RefreshImageOpacity() => _wallpaper.RefreshImageOpacity();
 
         internal void InvalidatePaint(bool includeBackdrop) {
             UpdateComposite(RenderSize);
@@ -410,6 +414,12 @@ public sealed partial class GlassSurface : Border {
             RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.Linear);
         }
         internal void Release() { Frame = null; if (_brush is not null) _brush.ImageSource = null; }
+        internal void RefreshImageOpacity() {
+            if (_brush is null) return;
+            double opacity = _owner.ImageOpacity;
+            if (opacity >= .999) opacity = 1;
+            if (_brush.Opacity != opacity) _brush.Opacity = opacity;
+        }
         internal void RefreshSample(ImageSource source, Matrix? toViewport) {
             // A card prepared outside the scroll viewport can retain an old drawing. Update
             // its existing brush to the shared blurred frame and current coordinates together.
@@ -451,11 +461,9 @@ public sealed partial class GlassSurface : Border {
             var outline = _owner._material.HasComposite ? null : _owner._material.GetOuterGeometry(RenderSize);
             if (outline == null) drawingContext.DrawRectangle(fallback, null, new Rect(RenderSize));
             else drawingContext.DrawGeometry(fallback, null, outline);
-            double opacity = _owner.ImageOpacity;
-            if (opacity < 0.999) drawingContext.PushOpacity(opacity);
+            RefreshImageOpacity();
             if (outline == null) drawingContext.DrawRectangle(_brush, null, new Rect(RenderSize));
             else drawingContext.DrawGeometry(_brush, null, outline);
-            if (opacity < 0.999) drawingContext.Pop();
         }
     }
 
@@ -619,22 +627,24 @@ public sealed partial class GlassSurface : Border {
         }
         geometry.Freeze();
         return geometry;
+    }
 
-        static void WriteContour(StreamGeometryContext context, Rect bounds, CornerRadius corners) {
-            double limit = Math.Min(bounds.Width, bounds.Height) / 2;
-            var tl = Math.Min(corners.TopLeft, limit);
-            var tr = Math.Min(corners.TopRight, limit);
-            var br = Math.Min(corners.BottomRight, limit);
-            var bl = Math.Min(corners.BottomLeft, limit);
-            context.BeginFigure(new Point(bounds.Left + tl, bounds.Top), true, true);
-            context.LineTo(new Point(bounds.Right - tr, bounds.Top), true, false);
-            context.ArcTo(new Point(bounds.Right, bounds.Top + tr), new Size(tr, tr), 0, false, SweepDirection.Clockwise, true, false);
-            context.LineTo(new Point(bounds.Right, bounds.Bottom - br), true, false);
-            context.ArcTo(new Point(bounds.Right - br, bounds.Bottom), new Size(br, br), 0, false, SweepDirection.Clockwise, true, false);
-            context.LineTo(new Point(bounds.Left + bl, bounds.Bottom), true, false);
-            context.ArcTo(new Point(bounds.Left, bounds.Bottom - bl), new Size(bl, bl), 0, false, SweepDirection.Clockwise, true, false);
-            context.LineTo(new Point(bounds.Left, bounds.Top + tl), true, false);
-            context.ArcTo(new Point(bounds.Left + tl, bounds.Top), new Size(tl, tl), 0, false, SweepDirection.Clockwise, true, false);
-        }
+    /// <summary>Append a clockwise rounded surface to a shared fill or clip.</summary>
+    public static void WriteContour(StreamGeometryContext context, Rect bounds, CornerRadius corners) {
+        if (bounds.Width <= 0 || bounds.Height <= 0) return;
+        double limit = Math.Min(bounds.Width, bounds.Height) / 2;
+        var tl = Math.Min(corners.TopLeft, limit);
+        var tr = Math.Min(corners.TopRight, limit);
+        var br = Math.Min(corners.BottomRight, limit);
+        var bl = Math.Min(corners.BottomLeft, limit);
+        context.BeginFigure(new Point(bounds.Left + tl, bounds.Top), true, true);
+        context.LineTo(new Point(bounds.Right - tr, bounds.Top), true, false);
+        context.ArcTo(new Point(bounds.Right, bounds.Top + tr), new Size(tr, tr), 0, false, SweepDirection.Clockwise, true, false);
+        context.LineTo(new Point(bounds.Right, bounds.Bottom - br), true, false);
+        context.ArcTo(new Point(bounds.Right - br, bounds.Bottom), new Size(br, br), 0, false, SweepDirection.Clockwise, true, false);
+        context.LineTo(new Point(bounds.Left + bl, bounds.Bottom), true, false);
+        context.ArcTo(new Point(bounds.Left, bounds.Bottom - bl), new Size(bl, bl), 0, false, SweepDirection.Clockwise, true, false);
+        context.LineTo(new Point(bounds.Left, bounds.Top + tl), true, false);
+        context.ArcTo(new Point(bounds.Left + tl, bounds.Top), new Size(tl, tl), 0, false, SweepDirection.Clockwise, true, false);
     }
 }

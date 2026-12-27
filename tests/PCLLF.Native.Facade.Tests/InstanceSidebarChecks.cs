@@ -16,6 +16,9 @@ internal static class InstanceSidebarChecks
         owner.DisplayType = ModMinecraft.McInstanceCardType.API;
         main.PageChange(FormMain.PageType.InstanceSetup, FormMain.PageSubType.InstanceKeybindings);
         var items = main.GlassInstanceNavigation.Sidebar();
+        for (int poll = 0; poll < 300; poll++)
+            Native.Check(ReferenceEquals(items, main.GlassInstanceNavigation.Sidebar()),
+                "Polling an unchanged instance rebuilt the sidebar and its commands.");
         Native.Check(items.Any(item => item.Label == "按键管理" && item.IsSelected && item.IconData.Length > 0),
             "The native sidebar lost the selected keybinding route or its icon.");
         var modRefresh = items.Single(item => item.Label == "模组").Actions.Single();
@@ -25,7 +28,8 @@ internal static class InstanceSidebarChecks
         Native.Check(main.GlassInstanceNavigation.GetPage(FormMain.PageSubType.InstanceKeybindings) is PageInstanceKeybindings,
             "The sidebar does not mount the native keybinding page.");
         main.PageChange(FormMain.PageType.InstanceSetup, FormMain.PageSubType.InstanceLogin);
-        Native.Check(main.GlassInstanceNavigation.Sidebar().Any(item => item.Label == "登录方式" && item.IsSelected) &&
+        Native.Check(!ReferenceEquals(items, main.GlassInstanceNavigation.Sidebar()) &&
+            main.GlassInstanceNavigation.Sidebar().Any(item => item.Label == "登录方式" && item.IsSelected) &&
             main.GlassInstanceNavigation.GetPage(FormMain.PageSubType.InstanceLogin) is PageInstanceLogin,
             "The instance sign-in tab did not route to its own page.");
         environment.AssertNoForbiddenIo();

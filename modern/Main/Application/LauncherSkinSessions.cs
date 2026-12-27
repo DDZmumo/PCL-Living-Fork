@@ -21,7 +21,8 @@ internal static class LauncherSkinSessions
         Canceled = (task, thread) => task.IsCanceledWithThread(thread),
         PublishAvatar = LauncherSkinAvatars.Publish,
         ImagePath = () => ModBase.PathImage,
-        OfflineUuid = name => global::Microsoft.VisualBasic.CompilerServices.Conversions.ToString(ModLaunch.McLoginLegacyUuid(name)),
+        OfflineUuid = global::PCLCS.OfflinePlayerUuid.GetDefault,
+        OfflineOverride = global::PCLCS.OfflinePlayerUuid.GetCustom,
         SkinSex = ModMinecraft.McSkinSex,
         DownloadSkin = ModMinecraft.McSkinDownload,
         SkinAddress = (kind, request) => request.UsesSkinSite

@@ -156,15 +156,19 @@ public sealed class ResourceThumbnailController {
     }
 
     private async void LoadThumbnail() {
-        if (view.GetEntry() is null) return;
+        if (view.GetEntry() is not { } current) return;
         loading = true;
-        InstanceResourceEntryData current = view.GetEntry()!;
+        string path = current.FullPath!;
         int request = revision;
         try {
             await DecodeGate.WaitAsync().ConfigureAwait(false);
             ImageSource? bitmap;
             try {
-                bitmap = await Task.Run(() => host.LoadImage(current.FullPath!, 640)).ConfigureAwait(false);
+                // Fast scrolling can retire many queued tiles before either decoder is free.
+                // Drop them before scheduling work, and check again before touching the file.
+                if (request != Volatile.Read(ref revision)) return;
+                bitmap = await Task.Run(() => request == Volatile.Read(ref revision)
+                    ? host.LoadImage(path, 640) : null).ConfigureAwait(false);
             } finally {
                 DecodeGate.Release();
             }

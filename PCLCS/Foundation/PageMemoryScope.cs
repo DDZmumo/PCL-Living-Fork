@@ -68,16 +68,37 @@ public sealed class PageMemoryScope
 
     // An idle window can release a large batch of detached controls without a
     // full blocking compaction on the navigation path. Do not collect on every page.
-    public static bool TryReclaimIdle(long allocatedSinceLastPass)
+    public static bool TryReclaimIdle(long allocatedSinceLastPass) => TryReclaimIdle(allocatedSinceLastPass, false, out _);
+
+    public static bool TryReclaimIdle(long allocatedSinceLastPass, bool busy, out TimeSpan retry)
     {
+        retry = TimeSpan.Zero;
         if (allocatedSinceLastPass < 32 * MiB || Volatile.Read(ref pending) != 0) return false;
         var info = GC.GetGCMemoryInfo();
-        if (Math.Max(GC.GetTotalMemory(false), info.TotalCommittedBytes) < 80 * MiB) return false;
+        long used = GC.GetTotalMemory(false);
+        // After a navigation burst WPF's old controls can survive young collections
+        // even though the managed heap never reaches the large-preview threshold.
+        bool burst = allocatedSinceLastPass >= 64 * MiB && used >= 16 * MiB;
+        if (!burst && Math.Max(used, info.TotalCommittedBytes) < 80 * MiB) return false;
+        if (busy)
+        {
+            // Completing a transfer or a login need not cause another page change.
+            // Only the window with a pending batch needs to check again.
+            retry = TimeSpan.FromSeconds(30);
+            return false;
+        }
         long last = Volatile.Read(ref previousIdleCollection);
         long now = Environment.TickCount64;
-        if ((last != 0 && now - last < 60000) ||
-            Interlocked.CompareExchange(ref previousIdleCollection, now, last) != last) return false;
-        GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, blocking: false, compacting: false);
+        if (last != 0 && now - last < 60000)
+        {
+            // Navigation can end before the cooldown expires. Recheck once, not
+            // every frame; the host will still require an idle, visible window.
+            if (burst) retry = TimeSpan.FromMilliseconds(60000 - (now - last));
+            return false;
+        }
+        if (Interlocked.CompareExchange(ref previousIdleCollection, now, last) != last) return false;
+        GC.Collect(GC.MaxGeneration, burst ? GCCollectionMode.Forced : GCCollectionMode.Optimized,
+            blocking: false, compacting: false);
         return true;
     }
 

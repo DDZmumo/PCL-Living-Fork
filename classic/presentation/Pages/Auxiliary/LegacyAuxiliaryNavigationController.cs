@@ -169,7 +169,7 @@ public sealed class LegacyAuxiliaryNavigationController
                 return host.About.Get();
             case 2:
                 return host.Test.Get();
-            case 4 or 5 or 6:
+            case 4 or 5 or 6 or 7:
                 return host.OtherSection?.Invoke(id) ?? host.About.Get();
         }
 
