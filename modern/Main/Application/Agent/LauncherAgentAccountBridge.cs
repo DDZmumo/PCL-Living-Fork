@@ -134,14 +134,7 @@ internal sealed class LauncherAgentAccountBridge : ILauncherAccountBridge
         if (provider.Equals("microsoft", StringComparison.OrdinalIgnoreCase))
         {
             return await LauncherAgentSettingsBridge.InvokeUiAsync(() =>
-            {
-                if (!LauncherAccountSession.SelectPrimary(LoginType.Ms))
-                {
-                    return new LauncherAccountActionResult(false, "当前正在启动游戏或执行账号操作，暂无法切换账号。");
-                }
-
-                return new LauncherAccountActionResult(true, "已切换到微软正版登录模式。", LauncherAccountSession.SavedMicrosoftNames().FirstOrDefault());
-            }).ConfigureAwait(false);
+                SelectMicrosoftAsync(accountIdentifier.Trim(), cancellationToken)).Unwrap().ConfigureAwait(false);
         }
 
         if (provider.Equals("skinsite", StringComparison.OrdinalIgnoreCase))
@@ -175,6 +168,55 @@ internal sealed class LauncherAgentAccountBridge : ILauncherAccountBridge
         }
 
         return new LauncherAccountActionResult(false, $"不支持的账号类型：{provider}");
+    }
+
+    private static async Task<LauncherAccountActionResult> SelectMicrosoftAsync(string identifier, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (LauncherApplicationServices.IsLaunchActive() || LauncherApplicationServices.IsAccountOperationActive() ||
+            InstanceLogin.Picking != null || !InstanceLogin.AllowSwitch(LoginType.Ms))
+            return new(false, "当前正在启动游戏、切换账号或实例已固定其他登录方式。");
+
+        var cache = Settings.AccountSnapshot("CacheMsV2");
+        string? current = cache.GetValueOrDefault("CacheMsV2Name") as string;
+        if (!string.IsNullOrEmpty(current) && !string.IsNullOrEmpty(cache.GetValueOrDefault("CacheMsV2OAuthRefresh") as string)
+            && (string.Equals(identifier, current, StringComparison.OrdinalIgnoreCase) ||
+                Guid.TryParse(identifier, out var requested) && Guid.TryParse(cache.GetValueOrDefault("CacheMsV2Uuid") as string, out var active) && requested == active))
+            return LauncherAccountSession.SelectPrimary(LoginType.Ms)
+                ? new(true, $"已切换到微软账号 {current}。", current) : new(false, "当前无法切换账号。");
+
+        // Saved entries are keyed by name. Only the current session has a known UUID.
+        string json = Settings.Get<string>("LoginMsJson");
+        if (string.IsNullOrWhiteSpace(json) || identifier.Length == 0) return new(false, "未找到指定的微软账号。");
+        var entry = Newtonsoft.Json.Linq.JObject.Parse(json).Property(identifier, StringComparison.OrdinalIgnoreCase);
+        if (entry?.Value is not Newtonsoft.Json.Linq.JValue { Value: string refresh } || string.IsNullOrWhiteSpace(refresh))
+            return new(false, "未找到指定的微软账号，请检查账号名称。");
+
+        // Use the saved account's own refresh input. Leave the old session intact until
+        // the provider publishes its replacement, including a possible profile rename.
+        var request = new InstanceLogin.AgentSwitch(token);
+        var input = new ModLaunch.McLoginMs { UserName = entry.Name, OAuthRefreshToken = refresh, AgentSwitch = request };
+        var loader = ModLaunch.McLoginMsLoader;
+        try
+        {
+            loader.Start(input, IsForceRestart: true);
+            await Task.Run(() => loader.WaitForExit(StartIfNeeded: false)).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            token.ThrowIfCancellationRequested();
+            return new(false, "微软账号验证失败或已取消。");
+        }
+        return await LauncherAgentSettingsBridge.InvokeUiAsync(() =>
+        {
+            token.ThrowIfCancellationRequested();
+            string name = Settings.Get<string>("CacheMsV2Name");
+            if (request.IsCanceled || !ReferenceEquals(loader.Input, input) || loader.State != ModBase.LoadState.Finished ||
+                string.IsNullOrWhiteSpace(name) || name != loader.Output.Name ||
+                Settings.Get<string>("CacheMsV2Uuid") != loader.Output.Uuid || !LauncherAccountSession.SelectPrimary(LoginType.Ms))
+                return new LauncherAccountActionResult(false, "微软账号切换未完成。");
+            return new LauncherAccountActionResult(true, $"已切换到微软账号 {name}。", name);
+        }).ConfigureAwait(false);
     }
 
     public Task<LauncherAccountActionResult> ManageOfflineProfileAsync(

@@ -73,6 +73,7 @@ public static class AuthlibEndpoint {
 public interface ILegacyLaunchMicrosoftData : ILegacyLaunchLoginData {
     string OAuthRefreshToken { get; } string AccessToken { get; }
     string Uuid { get; } string UserName { get; } string ProfileJson { get; }
+    bool RequireOriginalProfileOnReauth { get; }
 }
 public interface ILegacyLaunchOfflineData : ILegacyLaunchLoginData {
     string UserName { get; } int SkinType { get; } string SkinName { get; }
@@ -179,6 +180,7 @@ public sealed class LegacyLaunchRequest {
     public int? ThreadCount;
 }
 public enum LegacyLaunchDeviceResultKind { Tokens, Restart, Error }
+public sealed record LegacyLaunchDevicePrompt(Func<LegacyLaunchDeviceResult?> Poll, Action? Cancel = null);
 public sealed class LegacyLaunchDeviceResult {
     public LegacyLaunchDeviceResultKind Kind;
     public Exception? Error;

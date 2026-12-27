@@ -110,6 +110,10 @@ namespace PCL
         {
             if (ModMain.FrmLaunchLeft is not { } source || !InstanceLogin.AllowSwitch(type)) return false;
             ClassicAccountOps.UseMethod(source, type == LoginType.Ms ? AccountMethod.Microsoft : AccountMethod.Offline);
+            if (type == LoginType.Ms) {
+                source.RefreshPage(false, false);
+                ModMain.FrmLoginMsSkin?.Reload(false);
+            }
             return true;
         }
         internal static void SelectOffline(string name) => ClassicAccountOps.UseOffline(ModMain.FrmLaunchLeft, name);

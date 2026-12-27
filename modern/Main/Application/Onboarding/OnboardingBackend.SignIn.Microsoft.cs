@@ -33,7 +33,7 @@ internal sealed partial class OnboardingBackend
             AccountSnapshot = prefix => Settings.AccountSnapshot(prefix),
             OAuthClientId = () => ModSecret.OAuthClientId,
             Request = request => SendOnboardingMicrosoftRequest(client, request, 20000, cancellation),
-            DeviceLoginPrompt = prepared => PollOnboardingMicrosoftCode(client, prepared, showCode, cancellation),
+            DeviceLoginPrompt = prepared => new(PollOnboardingMicrosoftCode(client, prepared, showCode, cancellation)),
             Message = message => throw new OnboardingSignInFailure(message.Text.Split('\r', '\n')[0]),
             NewThread = (work, _) => work(),
             FilterAccessToken = ModMinecraft.FilterAccessToken,

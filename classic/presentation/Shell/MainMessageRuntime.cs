@@ -162,6 +162,7 @@ public sealed class MainMessageRuntime<TMessage, TKind, TValidation>
             if (host.Panel()!.Children.Count > 0) {
                 host.Panel()!.Visibility = Visibility.Visible;
             } else if (host.Queue().TryDequeue(out TMessage? target)) {
+                if (target.IsExited) return;
                 host.Panel()!.Visibility = Visibility.Visible;
                 if (Same(target.Type, host.Input)) host.Panel()!.Children.Add(host.CreateInput(target));
                 else if (Same(target.Type, host.Select)) host.Panel()!.Children.Add(host.CreateSelect(target));

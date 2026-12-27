@@ -22,6 +22,15 @@ internal sealed record InstanceLogin(Provider? Method, string? SiteId = null)
     internal static InstanceLogin Active => active;
     private static volatile AccountChoice? pending;
     internal static AccountChoice? Picking => pending;
+    // Re-selecting A after A → B must not revive a request started on A. The
+    // loader retains this small token, never a reference to the old instance.
+    private static volatile object selectionToken = new();
+    internal sealed class AgentSwitch(System.Threading.CancellationToken cancellation)
+    {
+        private readonly object _selection = selectionToken;
+        internal bool IsCanceled => cancellation.IsCancellationRequested || !ReferenceEquals(_selection, selectionToken)
+            || Picking != null || !Active.Allows(Provider.Ms);
+    }
     internal static bool Fixed => (pending?.Original ?? active).Method != null;
     internal Provider EffectiveMethod => Method ?? (Settings.GlobalSiteActive ? Provider.Auth : Settings.StoredLoginType);
 
@@ -207,6 +216,7 @@ internal sealed record InstanceLogin(Provider? Method, string? SiteId = null)
 
     internal static void Selected(Instance? instance)
     {
+        selectionToken = new object();
         if (pending is { } request) {
             if (request.Current) return;
             pending = null;
