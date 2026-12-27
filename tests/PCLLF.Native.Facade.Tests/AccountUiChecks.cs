@@ -117,6 +117,18 @@ internal static class AccountUiChecks
             }
             CheckAvatars(environment, saved.UserName, saved.Uuid);
 
+            if (!pinned) {
+                var agent = new LauncherAgentAccountBridge();
+                var accounts = JObject.Parse(Settings.Get<string>("LoginMsJson"));
+                var beforeSignOut = scope.Store.Snapshot();
+                Native.Check(!agent.SignOutMicrosoftAsync("Unknown").GetAwaiter().GetResult().Success &&
+                    scope.Store.EqualsSnapshot(beforeSignOut), "An unknown account cleared the active Microsoft session.");
+                Native.Check(agent.SignOutMicrosoftAsync("fixturea").GetAwaiter().GetResult().Success &&
+                    !LauncherAccountSession.SavedMicrosoftNames().Contains("FixtureA") &&
+                    LauncherAccountSession.MicrosoftSignedIn && Settings.Get<string>("CacheMsV2Name") == saved.UserName,
+                    "Removing an inactive Microsoft account also signed out the active one.");
+                Settings.UpdateMicrosoftAccounts(items => items["FixtureA"] = accounts["FixtureA"]);
+            }
             JObject history = JObject.Parse(Settings.Get<string>("LoginMsJson"));
             Native.Call(type, "SignOut", workspace);
             Native.Check(!LauncherApplicationServices.Accounts.ReadSnapshot().Authenticated &&

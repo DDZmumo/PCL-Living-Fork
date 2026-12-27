@@ -234,13 +234,26 @@ internal sealed class LauncherAgentAccountBridge : ILauncherAccountBridge
         cancellationToken.ThrowIfCancellationRequested();
         return LauncherAgentSettingsBridge.InvokeUiAsync(() =>
         {
-            if (!string.IsNullOrWhiteSpace(accountIdentifier))
-            {
-                LauncherAccountSession.RemoveSavedAccount(accountIdentifier, microsoft: true);
-            }
+            cancellationToken.ThrowIfCancellationRequested();
+            if (LauncherApplicationServices.IsLaunchActive() || LauncherApplicationServices.IsAccountOperationActive())
+                return new LauncherAccountActionResult(false, "登录或启动任务尚未结束，暂无法退出账号。");
 
-            LauncherApplicationServices.Accounts.SignOut(AccountProvider.Microsoft);
-            return new LauncherAccountActionResult(true, $"已退出微软账号{(string.IsNullOrWhiteSpace(accountIdentifier) ? "" : $"（{accountIdentifier}）")}。");
+            var cache = Settings.AccountSnapshot("CacheMsV2");
+            string? current = cache.GetValueOrDefault("CacheMsV2Name") as string;
+            bool signedIn = !string.IsNullOrEmpty(cache.GetValueOrDefault("CacheMsV2OAuthRefresh") as string);
+            string? identifier = accountIdentifier?.Trim();
+            bool explicitTarget = !string.IsNullOrEmpty(identifier);
+            bool currentTarget = signedIn && (!explicitTarget || string.Equals(current, identifier, StringComparison.OrdinalIgnoreCase)
+                || Guid.TryParse(identifier, out var requested) && Guid.TryParse(cache.GetValueOrDefault("CacheMsV2Uuid") as string, out var active) && requested == active);
+            string? saved = explicitTarget ? LauncherAccountSession.SavedMicrosoftNames().FirstOrDefault(
+                entry => string.Equals(entry, currentTarget ? current : identifier, StringComparison.OrdinalIgnoreCase)) : null;
+
+            if (!currentTarget && saved == null)
+                return new LauncherAccountActionResult(false, "未找到指定的微软账号。");
+            if (saved != null && !LauncherAccountSession.RemoveSavedAccount(saved, microsoft: true))
+                return new LauncherAccountActionResult(false, "当前无法移除已保存的微软账号。");
+            if (currentTarget) LauncherApplicationServices.Accounts.SignOut(AccountProvider.Microsoft);
+            return new LauncherAccountActionResult(true, $"已退出微软账号（{saved ?? current}）。");
         });
     }
 
