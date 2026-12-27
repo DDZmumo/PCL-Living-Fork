@@ -149,6 +149,50 @@ internal static class AccountUiChecks
                 CheckNoLegacyLoginControls();
             }
             AccountRoleSwitchChecks.Run(scope, owner);
+            if (!pinned) {
+                var bridge = new LauncherAgentAccountBridge();
+                Native.Cache("LfSkinSites", """
+                    [{"Name":"Shared","Server":"https://one.invalid/api","Accounts":[{"Username":"one"}]},
+                     {"Name":"Shared","Server":"https://two.invalid/api","Accounts":[{"Username":"two","Profiles":[{"Name":"Two","Id":"b"}]}]},
+                     {"Name":"Other","Server":"https://other.invalid/api","Accounts":[{"Username":"other"}]}]
+                    """);
+                Native.Cache("LfSkinSiteActive", 1);
+                Native.Cache("LfSkinSiteSelection", """{"Server":"https://two.invalid/api","Username":"two","ProfileId":"b"}""");
+                var beforeRemoval = scope.Store.Snapshot();
+                bool Remove(string name, string? url) =>
+                    bridge.ManageSkinSiteAsync("remove", name, url).GetAwaiter().GetResult().Success;
+                Native.Check(!Remove("Shared", null) && !Remove("Other", "https://one.invalid/api") &&
+                    scope.Store.EqualsSnapshot(beforeRemoval), "An ambiguous or mismatched site removal changed the store.");
+                Native.Check(Remove("Shared", "https://one.invalid/api") &&
+                    GlassSkinSites.CurrentForLaunch()?.Profile.Id == "b" &&
+                    GlassSkinSites.Load().Select(site => site.Server).SequenceEqual(["https://two.invalid/api", "https://other.invalid/api"]),
+                    "Removing a named site also deleted a different server.");
+                string globalSites = Settings.Get<string>("LfSkinSites");
+                string globalRole = Settings.Get<string>("LfSkinSiteSelection");
+                var selection = Native.State(typeof(ModMinecraft), "_McInstanceSelected");
+                foreach (string pin in new[] { "microsoft", "offline" }) {
+                    Settings.WriteSkinSiteAccounts(globalSites);
+                    Settings.Set("LfSkinSiteActive", 1);
+                    Settings.Set("LfSkinSiteSelection", globalRole);
+                    Settings.Set("LoginType", ModLaunch.McLoginType.Auth);
+                    string path = Path.Combine(environment.Data, "site-removal", "versions", pin);
+                    Directory.CreateDirectory(path);
+                    var instance = new ModMinecraft.McInstance(path);
+                    Settings.Set(InstanceLogin.Setting, pin, instance);
+                    selection.SetValue(null, instance);
+                    try {
+                        Native.Check(!GlassSkinSites.IsActive && Settings.GlobalSiteActive, "The pin did not mask the global site.");
+                        Native.Check(Remove("Other", "https://other.invalid/api") && Settings.GlobalSiteActive &&
+                            Settings.Get<string>("LfSkinSiteSelection") == globalRole && Settings.StoredLoginType == ModLaunch.McLoginType.Auth,
+                            "An unrelated site removal discarded the hidden global selection.");
+                        Native.Check(Remove("Shared", "https://two.invalid/api") && InstanceLogin.Active.Value == pin &&
+                            !Settings.GlobalSiteActive && Settings.Get<string>("LfSkinSiteSelection") == "" &&
+                            Settings.StoredLoginType == LauncherAccountSession.Primary, "Deleting the hidden global site left a stale login.");
+                    } finally { selection.SetValue(null, null); }
+                    Native.Check(LauncherAccountSession.Current != ModLaunch.McLoginType.Auth && GlassSkinSites.CurrentForLaunch() == null,
+                        "Returning to defaults reactivated a removed site.");
+                }
+            }
             scope.AssertIdle();
             Console.WriteLine("PASS glass-account-ui: saved account, real provider loader, encrypted session, avatar identity, sign-out, error and cancellation without the old login controls.");
         } catch (Exception error) { scope.ReportPrimary(error); throw; }

@@ -744,12 +744,10 @@ internal sealed class GlassAccountWorkspace : IDisposable
     {
         if (!LauncherAccountSession.CanChangeAccount()) return;
         List<SkinSite> sites = GlassSkinSites.Load();
-        bool inUse = GlassSkinSites.Current(sites) is { } current && GlassSkinSites.SameServer(current.Site.Server, site.Server);
-        sites.RemoveAll(item => GlassSkinSites.SameServer(item.Server, site.Server));
-        GlassSkinSites.Save(sites);
-        if (inUse)
+        var matches = sites.Where(item => GlassSkinSites.SameServer(item.Server, site.Server)).Take(2).ToArray();
+        if (matches.Length != 1) return;
+        if (GlassSkinSites.RemoveSite(sites, matches[0]) && InstanceLogin.Active.Method == null)
         {
-            GlassSkinSites.Deactivate();
             LauncherAccountSession.ApplyExternalSelection();
             LauncherAccountSession.LoadActiveSkin();
         }

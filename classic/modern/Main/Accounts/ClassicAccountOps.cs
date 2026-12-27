@@ -243,11 +243,9 @@ internal static class ClassicAccountOps
     internal static void DeleteSite(PageLaunchLeft source, SkinSite site)
     {
         List<SkinSite> sites = GlassSkinSites.Load();
-        bool inUse = GlassSkinSites.Current(sites) is { } current && GlassSkinSites.SameServer(current.Site.Server, site.Server);
-        sites.RemoveAll(item => GlassSkinSites.SameServer(item.Server, site.Server));
-        GlassSkinSites.Save(sites);
-        if (!inUse) return;
-        GlassSkinSites.Deactivate();
+        var matches = sites.Where(item => GlassSkinSites.SameServer(item.Server, site.Server)).Take(2).ToArray();
+        if (matches.Length != 1) return;
+        GlassSkinSites.RemoveSite(sites, matches[0]);
         source.RefreshPage(true, false);
     }
 

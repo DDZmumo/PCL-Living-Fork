@@ -70,7 +70,7 @@ internal sealed class SkinSiteException : Exception
 /// Third-party skin site accounts for the account page. Sites, accounts and characters are saved in
 /// <c>LfSkinSites</c>. The active character refers to that store and has no dependency on instance-login credentials.
 /// </summary>
-internal static class GlassSkinSites
+internal static partial class GlassSkinSites
 {
     private sealed record Selection(string Server, string Username, string ProfileId);
     private static readonly object StoreGate = new();

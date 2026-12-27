@@ -256,23 +256,26 @@ internal sealed class LauncherAgentAccountBridge : ILauncherAccountBridge
             return await LauncherAgentSettingsBridge.InvokeUiAsync(() =>
             {
                 List<SkinSite> sites = GlassSkinSites.Load();
-                int removed = sites.RemoveAll(s =>
-                    (!string.IsNullOrWhiteSpace(name) && string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase))
-                    || (!string.IsNullOrWhiteSpace(apiUrl) && GlassSkinSites.SameServer(s.Server, apiUrl!)));
+                cancellationToken.ThrowIfCancellationRequested();
+                if (InstanceLogin.Picking != null || LauncherApplicationServices.IsLaunchActive() || LauncherApplicationServices.IsAccountOperationActive())
+                    return new LauncherAccountActionResult(false, "登录或启动任务尚未结束，暂无法删除皮肤站。");
 
-                if (removed == 0)
+                bool hasName = !string.IsNullOrWhiteSpace(name);
+                bool hasAddress = !string.IsNullOrWhiteSpace(apiUrl);
+                var matches = sites.Where(site => (hasName || hasAddress)
+                    && (!hasName || string.Equals(site.Name, name, StringComparison.OrdinalIgnoreCase))
+                    && (!hasAddress || GlassSkinSites.SameServer(site.Server, apiUrl!))).Take(2).ToArray();
+                if (matches.Length > 1)
+                    return new LauncherAccountActionResult(false, "有多个匹配的皮肤站，请指定唯一的站点地址。");
+                if (matches.Length == 0)
                 {
                     return new LauncherAccountActionResult(false, "未找到匹配的外置皮肤站。");
                 }
 
-                if (GlassSkinSites.Current(sites) is null)
-                {
-                    GlassSkinSites.Deactivate();
+                cancellationToken.ThrowIfCancellationRequested();
+                if (GlassSkinSites.RemoveSite(sites, matches[0]) && InstanceLogin.Active.Method == null)
                     LauncherAccountSession.ApplyExternalSelection();
-                }
-
-                GlassSkinSites.Save(sites);
-                return new LauncherAccountActionResult(true, $"已移除 {removed} 个外置皮肤站配置。");
+                return new LauncherAccountActionResult(true, "已移除 1 个外置皮肤站配置。");
             }).ConfigureAwait(false);
         }
 
