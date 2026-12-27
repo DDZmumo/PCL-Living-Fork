@@ -24,6 +24,11 @@ internal static class WorldBackupPipelineTests {
         yield return ("world cleanup resumes across deletion and legacy checkpoints", InterruptedStageCleanup);
         yield return ("failed partial world extraction journals and preserves an external write", PartialExtraction);
         yield return ("world backup workflow keeps confirmation output stopped and rejected-worker boundaries", WorkflowLifecycle);
+        yield return ("world backup rejects an unreadable oversized manifest before publication", OversizedManifest);
+        if (OperatingSystem.IsWindows())
+            yield return ("world restore retries atomic journal replacement after a short read lock", JournalReadLock);
+        if (OperatingSystem.IsWindows())
+            yield return ("world restore revalidates before retrying a locked directory move", DirectoryReadLock);
         yield return ("world backup display summaries reuse validated metadata and invalidate changed corrupt or deleted points", DisplaySummaries);
         yield return ("world backup permanent deletion preflights batches cancellation and active recovery references", PermanentDeletion);
         yield return ("world backup upgrade removes old deleted payloads while preserving live points and worlds", DeletedStoreCleanup);
@@ -118,6 +123,62 @@ internal static class WorldBackupPipelineTests {
         Equal(true, File.Exists(Path.Combine(root, "points", keep, "world.zip")));
         Equal(true, File.Exists(unknown));
         Sequence(new byte[] { 1 }, File.ReadAllBytes(Path.Combine(world, "level.dat")));
+    }
+
+    private static void DirectoryReadLock() {
+        using Fixture fixture = new();
+        Context context = new(fixture);
+        string world = context.World("Test", [1]), game = context.Owner.GameFolder;
+        string point = context.Engine.CaptureWorld(game, "Test", "manual", 5, default);
+        string level = Path.Combine(world, "level.dat");
+        File.WriteAllBytes(level, [2]);
+        Task? release = null;
+        try {
+            context.Engine.Restore(game, point, 5, default, phase => {
+                if (phase != 0) return;
+                var reader = new FileStream(level, FileMode.Open, FileAccess.Read, FileShare.Read);
+                release = Task.Run(() => { using (reader) Thread.Sleep(65); });
+            });
+        } finally { release?.GetAwaiter().GetResult(); }
+        Equal(true, release != null);
+        Sequence(new byte[] { 1 }, File.ReadAllBytes(level));
+        AssertClean(context);
+    }
+
+    private static void JournalReadLock() {
+        using Fixture fixture = new();
+        Context context = new(fixture);
+        string world = context.World("Test", [1]), game = context.Owner.GameFolder;
+        string point = context.Engine.CaptureWorld(game, "Test", "manual", 5, default);
+        File.WriteAllBytes(Path.Combine(world, "level.dat"), [2]);
+        Task? release = null;
+        try {
+            context.Engine.Restore(game, point, 5, default, phase => {
+                if (phase != 2) return;
+                string directory = Path.Combine(context.Engine.Store(game), "transactions");
+                string journal = Directory.GetFiles(directory, "*.json").Single();
+                var reader = new FileStream(journal, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                release = Task.Run(() => { using (reader) Thread.Sleep(65); });
+            });
+        } finally { release?.GetAwaiter().GetResult(); }
+        Equal(true, release != null);
+        Sequence(new byte[] { 1 }, File.ReadAllBytes(Path.Combine(world, "level.dat")));
+        AssertClean(context);
+    }
+
+    private static void OversizedManifest() {
+        using Fixture fixture = new();
+        Context context = new(fixture);
+        string game = context.Owner.GameFolder;
+        context.World("World A", [1]);
+        string original = context.Engine.CaptureWorld(game, "World A", "automatic", 1, default);
+        // Exceed the byte budget without creating hundreds of thousands of files.
+        context.Host.WorldLabel = _ => new string('界', 64 * 1024 * 1024 / 3 + 1);
+        IOException error = Throws<IOException>(() => context.Engine.CaptureWorld(game, "World A", "automatic", 1, default));
+        Equal(true, error.Message.Contains("大小限制", StringComparison.Ordinal));
+        Equal(original, (string?)context.Engine.Points(game).Single()["id"]);
+        Equal(1, Directory.GetDirectories(Path.Combine(context.Engine.Store(game), "points")).Length);
+        AssertClean(context);
     }
 
     private static void DisplaySummaries() {
