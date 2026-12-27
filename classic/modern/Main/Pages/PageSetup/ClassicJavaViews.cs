@@ -252,6 +252,9 @@ internal sealed class ClassicJavaDownloadView
         status.Opacity = .7; status.VerticalAlignment = VerticalAlignment.Center; status.Margin = new Thickness(0);
         header.Children.Add(status);
         var actions = new StackPanel { Orientation = Orientation.Horizontal };
+        // Search again a moment after the filters settle, so several quick choices make one request.
+        _debounce = new DispatcherTimer(DispatcherPriority.Background, Root.Dispatcher) { Interval = TimeSpan.FromMilliseconds(400) };
+        _debounce.Tick += (_, _) => { if (_pending.Length != 0) Search(); };
         _retry = ClassicAccountsPage.Button(LauncherText.Get("重新搜索"), Search);
         _retry.Height = 30; _retry.Margin = new Thickness(0);
         var cancel = ClassicJavaParts.Take(page.BtnCancelJavaDownloadSearch);
@@ -265,9 +268,6 @@ internal sealed class ClassicJavaDownloadView
         _stack.Children.Add(_resultsCard);
         ClassicJavaParts.Take(page.BtnSearchJavaDownload);
 
-        // Search again a moment after the filters settle, so several quick choices make one request.
-        _debounce = new DispatcherTimer(DispatcherPriority.Background, Root.Dispatcher) { Interval = TimeSpan.FromMilliseconds(400) };
-        _debounce.Tick += (_, _) => { if (_pending.Length != 0) Search(); };
         page.JavaViewsChanged += () => { if (_active) Refresh(); };
 
         void Search()
