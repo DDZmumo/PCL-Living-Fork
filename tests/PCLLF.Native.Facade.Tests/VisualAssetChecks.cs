@@ -90,7 +90,7 @@ internal static class VisualAssetChecks
         Environment.Exit(95); // Never restore caches/root while real image work can still run.
         throw new InvalidOperationException(message, error);
     }
-    internal static void Pump(Func<bool> done, string reason, int timeout = 6000)
+    internal static void Pump(Func<bool> done, string reason, int timeout = 6000, bool sampleRendering = false)
     {
         if (done()) return;
         bool complete = false, stopped = false; Exception? failure = null;
@@ -117,11 +117,14 @@ internal static class VisualAssetChecks
                 catch (Exception error) { failure ??= error; }
             }
         }, null, timeout, Timeout.Infinite);
+        // A slow renderer can starve the background timer for the entire duration of a short transition.
+        if (sampleRendering) CompositionTarget.Rendering += observed;
         try { observer.Start(); Dispatcher.PushFrame(frame); }
         finally
         {
             DispatcherOperation? operation;
             lock (gate) { stopped = true; operation = deadlineOperation; }
+            if (sampleRendering) CompositionTarget.Rendering -= observed;
             deadlineTimer.Dispose(); observer.Stop(); observer.Tick -= observed;
             if (operation?.Status == DispatcherOperationStatus.Pending) operation.Abort();
         }

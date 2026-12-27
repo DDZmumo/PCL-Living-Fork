@@ -522,10 +522,12 @@ internal static class GlassShellChecks
         var logo = Part<Image>(view, "SplashLogo");
         var scale = (ScaleTransform)logo.RenderTransform;
         VisualAssetChecks.Pump(() => logo.IsVisible && logo.Opacity is > .32 and < .95 &&
-            scale.ScaleX is > .6 and < 1 && scale.ScaleY == scale.ScaleX, "logo scale and fade during direct loading");
-        Native.Check(view.IsSplashLoading && Part<FrameworkElement>(view, "WindowControlsSurface").Opacity == 1 &&
-            Part<FrameworkElement>(view, "NavigationSurface").RenderTransform.Value.IsIdentity,
-            "The loading logo animated the window controls or moved the rail.");
+            scale.ScaleX is > .6 and < 1 && scale.ScaleY == scale.ScaleX, "logo scale and fade during direct loading", sampleRendering: true);
+        Native.Check(view.IsSplashLoading, "The loading scene exited during the logo entrance.");
+        Native.Check(Part<FrameworkElement>(view, "WindowControlsSurface").Opacity == 1,
+            "The loading logo changed the window controls' opacity.");
+        Native.Check(Part<FrameworkElement>(view, "NavigationSurface").RenderTransform.Value.IsIdentity,
+            "The loading logo moved the rail.");
         Console.WriteLine($"PASS loading logo mid-frame: scale={scale.ScaleX:F2}, opacity={logo.Opacity:F2}, performance={view.PerformanceMode}.");
         if (cold && Environment.GetEnvironmentVariable("PCLLF_LOADER_PREVIEW") is { Length: > 0 } file) {
             var frame = new RenderTargetBitmap((int)view.ActualWidth, (int)view.ActualHeight, 96, 96, PixelFormats.Pbgra32);
@@ -540,7 +542,7 @@ internal static class GlassShellChecks
         if (!view.PerformanceMode) CheckLoadingLogo(view, cold);
         var logo = Part<Image>(view, "SplashLogo");
         VisualAssetChecks.Pump(() => view.IsSplashLoading && (double)Native.Get(view, "_splashTideShown")! > .32 &&
-            ((ScaleTransform)logo.RenderTransform).ScaleX == 1, "the settled loading logo with the rail filling");
+            ((ScaleTransform)logo.RenderTransform).ScaleX == 1, "the settled loading logo with the rail filling", sampleRendering: true);
         var title = Part<TextBlock>(view, "SplashTitle");
         Native.Check(logo.IsVisible && logo.Source is not null && logo.Opacity == 1 &&
             ((ScaleTransform)logo.RenderTransform).ScaleX == 1 && title.IsVisible && title.Opacity == 1 &&
@@ -575,7 +577,7 @@ internal static class GlassShellChecks
             }
         }
         CompositionTarget.Rendering += CheckExit;
-        try { VisualAssetChecks.Pump(() => !view.IsSplashing, "loading-to-workspace crossfade", 4000); }
+        try { VisualAssetChecks.Pump(() => !view.IsSplashing, "loading-to-workspace crossfade", 12000, sampleRendering: true); }
         finally { CompositionTarget.Rendering -= CheckExit; }
         Native.Check(enlarged && overlapping && workspace.Opacity == 1 && workspace.IsHitTestVisible,
             "The loading logo did not enlarge and fade into the workspace.");
@@ -632,7 +634,7 @@ internal static class GlassShellChecks
                 "The workspace covered the startup splash's backdrop.");
             Native.Check(!prompt.Wait(100) && !(bool)Native.Call(preload, "WaitForInterface", null)!,
                 "An automatic prompt passed the startup gate while the loading page was visible.");
-            VisualAssetChecks.Pump(() => view.IsSplashLoading, "startup loader reaches the dark fallback surface", 7000);
+            VisualAssetChecks.Pump(() => view.IsSplashLoading, "startup loader reaches the dark fallback surface", 7000, sampleRendering: true);
             var navigationSelection = Part<Border>(view, "NavSelection");
             // Startup often applies a new account/instance snapshot and updates selection before revealing the buttons.
             Native.Call(typeof(GlassLauncherView), "SetSelectedNavigation", view, true);
@@ -728,6 +730,12 @@ internal static class GlassShellChecks
                 Part<BlockCurveLoader>(view, "SplashLoader").IsActive && PCLLF.Wpf.Motion.MotionPreferences.AllowsAnimation,
                 "Skipping startup must keep the loader and leave routine motion enabled.");
             view.CompleteSplash();
+            // Simulate an already-ready instance with two slow frames. The rail must not
+            // finish its 460 ms fill while the logo has only advanced by 50 ms.
+            foreach (double seconds in new[] { 0d, .25, .50 })
+                Native.Call(typeof(GlassLauncherView), "SplashFrame", view, seconds);
+            Native.Check(view.IsSplashLoading && (double)Native.Get(view, "_splashTideShown")! is > 0 and < .2,
+                "A slow first frame skipped the loading scene.");
             CheckLoadingFrame(view);
             Native.Check(!view.IsSplashing && workspace.Opacity == 1 && !Part<BlockCurveLoader>(view, "SplashLoader").IsActive,
                 "Skipping startup left the workspace covered.");
