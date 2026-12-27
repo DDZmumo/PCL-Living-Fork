@@ -266,7 +266,6 @@ internal sealed class LauncherAgentAccountBridge : ILauncherAccountBridge
                     return new LauncherAccountActionResult(false, "未找到匹配的外置皮肤站。");
                 }
 
-                cancellationToken.ThrowIfCancellationRequested();
                 if (GlassSkinSites.Current(sites) is null)
                 {
                     GlassSkinSites.Deactivate();
