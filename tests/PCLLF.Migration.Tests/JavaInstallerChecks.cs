@@ -8,6 +8,7 @@ using PCLCS;
 internal static class JavaInstallerChecks {
     internal static IEnumerable<(string Name, Action Run)> Cases() {
         yield return ("Java updates match distribution, major, architecture, type and build", Compare);
+        yield return ("Java updates recheck replacements at the same path", () => ReplacedRuntime().GetAwaiter().GetResult());
         yield return ("MSI resolves the exact installer and its own metadata", () => Catalog().GetAwaiter().GetResult());
         yield return ("Zulu MSI checksum is bound to the exact Azul CDN asset", () => Zulu().GetAwaiter().GetResult());
         yield return ("MSI publication requires verification and explicit consent", () => Save().GetAwaiter().GetResult());
@@ -54,6 +55,60 @@ internal static class JavaInstallerChecks {
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(output(req.RequestUri!)), RequestMessage = req });
         }
     }
+    private static async Task ReplacedRuntime() {
+        string path = Path.Combine(Path.GetTempPath(), "lf-java-update-" + Guid.NewGuid().ToString("N"));
+        var cached = new Java(path);
+        var folder = Directory.CreateDirectory(cached.Folder);
+        int queries = 0;
+        using var client = new HttpClient(new Handler(uri => {
+            queries++;
+            Check(uri.Query.Contains("version=17&"), "Queried the wrong Java release.");
+            return JsonSerializer.SerializeToUtf8Bytes(new { result = new[] {
+                new { id = "aa", operating_system = "windows", architecture = "x64", distribution = "temurin",
+                    archive_type = "zip", package_type = "jdk", release_status = "ga", directly_downloadable = true,
+                    free_use_in_production = true, major_version = 17, java_version = "17.0.15+6", filename = "jdk.zip", size = 42 } } });
+        }));
+        var catalog = new JavaRuntimeCatalog(client);
+        void Replace(string version, string vendor = "Eclipse Adoptium", string architecture = "amd64") => File.WriteAllText(cached.JavaExePath, $$"""
+            openjdk version "{{version}}"
+            java.runtime.version = {{version}}+6-LTS
+            java.vendor = {{vendor}}
+            os.arch = {{architecture}}
+            sun.arch.data.model = 64
+            """);
+        async Task CheckChanged(string field) {
+            var changed = await catalog.CheckUpdateAsync(cached, default, File.ReadAllTextAsync);
+            Check(changed is { State: JavaUpdateState.Unknown, Package: null } && queries == 0,
+                $"Queried updates for an old Java row after a {field} change.");
+        }
+        try {
+            string compiler = Path.Combine(cached.Folder, "javac.exe");
+            File.WriteAllText(compiler, "fixture");
+            Directory.CreateDirectory(Path.Combine(cached.Folder, "server"));
+            File.WriteAllText(Path.Combine(cached.Folder, "server", "jvm.dll"), "fixture");
+            Replace("17.0.8");
+            Check(await cached.CheckForDiscoveryAsync(default, File.ReadAllTextAsync), "Initial discovery failed.");
+            Replace("21.0.12");
+            await CheckChanged("major version");
+            Replace("17.0.8", vendor: "Microsoft");
+            await CheckChanged("distribution");
+            Replace("17.0.8", architecture: "aarch64");
+            await CheckChanged("CPU architecture");
+            Replace("17.0.8");
+            File.Delete(compiler);
+            await CheckChanged("JDK to JRE");
+            File.WriteAllText(compiler, "fixture");
+            Replace("17.0.15");
+            var current = await catalog.CheckUpdateAsync(cached, default, File.ReadAllTextAsync);
+            Check(current.State == JavaUpdateState.Current && queries == 1, "Ignored an in-place patch update.");
+            Check(cached.RuntimeVersion == "17.0.8+6-LTS" && cached.Distribution == "Eclipse Temurin" &&
+                cached.Architecture == "x64" && cached.PackageType == "jdk", "The update check changed the selected launch runtime.");
+            var legacy = new Java(path, cached.Version);
+            var recovered = await catalog.CheckUpdateAsync(legacy, default, File.ReadAllTextAsync);
+            Check(recovered.State == JavaUpdateState.Current && queries == 2, "An incomplete cache could not recover missing metadata.");
+        } finally { folder.Delete(recursive: true); }
+    }
+
     private static async Task Catalog() {
         var p = Msi;
         var zip = p with { Id = "acca", FileName = Path.ChangeExtension(p.FileName, ".zip") };

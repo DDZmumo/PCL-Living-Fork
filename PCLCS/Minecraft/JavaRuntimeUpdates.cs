@@ -71,16 +71,28 @@ public sealed partial class JavaRuntimeCatalog {
         return (installer, await ResolveFileAsync(installer, true, token).ConfigureAwait(false));
     }
 
-    public async Task<JavaUpdateResult> CheckUpdateAsync(Java runtime, CancellationToken token) {
+    public Task<JavaUpdateResult> CheckUpdateAsync(Java runtime, CancellationToken token) =>
+        CheckUpdateAsync(runtime, token, null);
+
+    internal async Task<JavaUpdateResult> CheckUpdateAsync(Java runtime, CancellationToken token,
+        Func<string, CancellationToken, Task<string>>? runProbe) {
         token.ThrowIfCancellationRequested();
         if (!File.Exists(runtime.JavaExePath)) return new(JavaUpdateState.Unknown);
-        // Older discovery caches may have a display version but lack java.runtime.version
-        // or the package kind. A fresh probe must not modify the selected launch runtime.
-        if (string.IsNullOrWhiteSpace(runtime.RuntimeVersion) || string.IsNullOrWhiteSpace(runtime.PackageType) ||
+        // Probe a replacement separately. A row may lack metadata from an older cache,
+        // but it must never show a package for a different runtime than its labels.
+        if (runtime.Version is null || !runtime.MatchesDiscoveredVersion(runtime.Version) ||
+            string.IsNullOrWhiteSpace(runtime.RuntimeVersion) || string.IsNullOrWhiteSpace(runtime.PackageType) ||
             string.IsNullOrWhiteSpace(runtime.Distribution) || string.IsNullOrWhiteSpace(runtime.Architecture)) {
-            var fresh = new Java(runtime.Folder);
-            if (!await fresh.CheckForDiscoveryAsync(token).ConfigureAwait(false) ||
-                runtime.Version != null && runtime.Version.Major != fresh.Version?.Major)
+            // Java.Folder uses Windows comparison separators even on non-Windows probe hosts.
+            string folder = Path.TrimEndingDirectorySeparator(runtime.Folder.Replace('\\', Path.DirectorySeparatorChar));
+            var fresh = new Java(folder);
+            static bool Changed(string? cached, string? detected) =>
+                !string.IsNullOrWhiteSpace(cached) && !string.Equals(cached, detected, StringComparison.OrdinalIgnoreCase);
+            if (!await fresh.CheckForDiscoveryAsync(token, runProbe).ConfigureAwait(false) ||
+                (runtime.Version != null && runtime.Version.Major != fresh.Version?.Major) ||
+                Changed(runtime.Distribution, fresh.Distribution) ||
+                Changed(WindowsJavaDiscovery.Architecture(runtime.Architecture), fresh.Architecture) ||
+                Changed(runtime.PackageType, fresh.PackageType))
                 return new(JavaUpdateState.Unknown);
             runtime = fresh;
         }
