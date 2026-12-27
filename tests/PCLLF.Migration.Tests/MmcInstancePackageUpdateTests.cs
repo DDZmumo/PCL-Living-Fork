@@ -20,7 +20,7 @@ internal static class MmcInstancePackageUpdateTests {
         yield return ("MMC ZIP undo and redo retain exact modified removed and absent resource custom and root-file states", DynamicUndo);
         yield return ("MMC exact history coverage keeps legacy shape and rejects unknown unsafe noncanonical or contradictory payload roles", CoverageBoundaries);
         yield return ("MMC full safe inventory restores an early author point directly across later additions and removals without inventing personal absence", DirectOldPoint);
-        yield return ("MMC full ZIP undo keeps personal runtime options out of safe managed paths while legacy fixed history retains its coverage", PersonalRuntimeFiles);
+        yield return ("MMC ZIP undo excludes personal files and fixed history restores options without overwriting world projections", PersonalRuntimeFiles);
     }
     private static void ConfigurationKeys() {
         using Fixture fixture = new();
@@ -47,13 +47,16 @@ internal static class MmcInstancePackageUpdateTests {
     }
     private static void PersonalRuntimeFiles() {
         using Fixture fixture = new(); fixture.Import(fixture.Pack("personal-A", "runtimeA", new() { ["config/managed.cfg"] = "author A" }));
-        string[] personal = ["options.txt", "optionsof.txt", "optionsshaders.txt", "config/litematica/litematica_world.json"];
+        const string projection = "config/litematica/litematica_world.json";
+        string[] options = ["options.txt", "optionsof.txt", "optionsshaders.txt"];
+        string[] personal = [.. options, projection];
         foreach (string path in personal) fixture.Put("minecraft/" + path, "legacy personal value");
         var primary = fixture.Primary(); var legacy = new MmcInstanceHistoryBackend().CaptureAsync(new(fixture.VersionRoot, primary.Definition.InstanceId, primary.Definition.Generation,
             primary.Sha256, "legacy fixed roles")).GetAwaiter().GetResult(); if (legacy.Point is null) throw new Exception(legacy.Failure);
         Equal(3, legacy.Point.CoverageVersion);
         var loadedLegacy = MmcInstanceHistoryStore.Read(MmcInstancePaths.Resolve(fixture.VersionRoot), legacy.Point.PointId, legacy.Point.ManifestSha256, CancellationToken.None);
-        foreach (string path in personal) Equal(true, loadedLegacy.Manifest.EnvironmentFiles.Any(value => value.RelativePath == "minecraft/" + path));
+        foreach (string path in options) Equal(true, loadedLegacy.Manifest.EnvironmentFiles.Any(value => value.RelativePath == "minecraft/" + path));
+        Equal(false, loadedLegacy.Manifest.EnvironmentFiles.Any(value => value.RelativePath == "minecraft/" + projection));
         foreach (string path in personal) fixture.Put("minecraft/" + path, "current personal value");
         var authorB = new Dictionary<string, string> { ["config/managed.cfg"] = "author B" };
         foreach (string path in personal) authorB[path] = "unwanted author runtime option";
@@ -65,7 +68,8 @@ internal static class MmcInstancePackageUpdateTests {
             Equal(false, updated.UndoPoint.AdditionalEnvironmentPaths.Contains("minecraft/" + path, StringComparer.OrdinalIgnoreCase));
         }
         Restore(fixture, legacy.Point);
-        foreach (string path in personal) Equal("legacy personal value", fixture.Read("minecraft/" + path));
+        foreach (string path in options) Equal("legacy personal value", fixture.Read("minecraft/" + path));
+        Equal("current personal value", fixture.Read("minecraft/" + projection));
     }
     private static void DirectOldPoint() {
         foreach (bool personalAtFuturePath in new[] { false, true }) {
