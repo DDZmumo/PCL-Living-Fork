@@ -143,8 +143,9 @@ public sealed partial class LegacyJavaService<TInstance> where TInstance : class
                         var compatible = components.Where(component => range.Contains(component.JavaVersion))
                             .OrderByDescending(component => string.Equals(component.ComponentName, recommendedComponent, StringComparison.OrdinalIgnoreCase))
                             .ToList();
+                        var removed = RemovedSnapshot();
                         LegacyJavaRuntime? javaToDownload = compatible.FirstOrDefault(component =>
-                            !WasRemoved(Path.Combine(component.BaseDirectory, "bin")));
+                            !WasRemoved(Path.Combine(component.BaseDirectory, "bin"), removed, c, WindowsJavaDiscovery.ActualExecutable));
                         if (javaToDownload == null) {
                             if (compatible.Count > 0) {
                                 var path = Path.Combine(compatible[0].BaseDirectory, "bin", "java.exe");
@@ -183,7 +184,8 @@ public sealed partial class LegacyJavaService<TInstance> where TInstance : class
                             return UnableToUse($"检测到的 Java 版本 {installed.Version} 不符合此实例要求。");
                         if (installed.Architecture != "x64")
                             return UnableToUse($"检测到的 Java 架构（{installed.Architecture ?? "未知"}）与下载目标 x64 不符。");
-                        if (!RegisterDownloadedJava(installed, c)) return UnableToUse("此 Java 已从列表中手动移除。");
+                        if (!RegisterDownloadedJava(installed, c, WindowsJavaDiscovery.ActualExecutable))
+                            return UnableToUse("此 Java 已从列表中手动移除。");
                         host.UpdateJavaLists();
                         Logger.Info($"已选定下载的 Java：{installed}");
                         p?.Finish();
@@ -198,29 +200,42 @@ public sealed partial class LegacyJavaService<TInstance> where TInstance : class
         }
     }
 
-    private static bool WasRemoved(string bin) {
-        string[] removed;
-        lock (Configs.JavaList) removed = Configs.JavaRemovedList.Get()!.ToArray();
-        if (removed.Length == 0) return false;
-        if (removed.Any(folder => PathUtils.IsSame(folder, bin))) return true;
-        var identity = WindowsJavaDiscovery.ActualExecutable(Path.Combine(bin, "java.exe"));
-        return removed.Any(folder => !string.IsNullOrWhiteSpace(folder) &&
-            string.Equals(identity, WindowsJavaDiscovery.ActualExecutable(Path.Combine(folder, "java.exe")),
-                StringComparison.OrdinalIgnoreCase));
+    private static string[] RemovedSnapshot() {
+        lock (Configs.JavaList) return Configs.JavaRemovedList.Get()!.ToArray();
     }
 
-    private static bool RegisterDownloadedJava(Java java, CancellationToken token) {
-        lock (Configs.JavaList) {
+    private static bool WasRemoved(string bin, string[] removed, CancellationToken token, Func<string, string> resolve) {
+        token.ThrowIfCancellationRequested();
+        if (removed.Length == 0) return false;
+        if (removed.Any(folder => !string.IsNullOrWhiteSpace(folder) && PathUtils.IsSame(folder, bin))) return true;
+        var identity = resolve(Path.Combine(bin, "java.exe"));
+        foreach (string folder in removed) {
             token.ThrowIfCancellationRequested();
-            if (WasRemoved(java.Folder)) return false;
-            // Preserve the user's ordering. A concurrent discovery can have published
-            // an older object for the same path while the download was in progress.
-            var entries = Configs.JavaList.Get()!.ToList();
-            int index = entries.IndexOf(java);
-            if (index < 0) entries.Add(java);
-            else entries[index] = java;
-            Configs.JavaList.Set([..entries]);
-            return true;
+            if (!string.IsNullOrWhiteSpace(folder) &&
+                string.Equals(identity, resolve(Path.Combine(folder, "java.exe")), StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        return false;
+    }
+
+    internal static bool RegisterDownloadedJava(Java java, CancellationToken token, Func<string, string> resolve) {
+        while (true) {
+            // Resolving aliases can open files on slow or disconnected drives.
+            // Retry if an import or removal changed the exclusions in the meantime.
+            var removed = RemovedSnapshot();
+            bool excluded = WasRemoved(java.Folder, removed, token, resolve);
+            lock (Configs.JavaList) {
+                token.ThrowIfCancellationRequested();
+                if (!removed.SequenceEqual(Configs.JavaRemovedList.Get()!)) continue;
+                if (excluded) return false;
+                // Preserve the user's ordering, replacing any stale discovery result.
+                var entries = Configs.JavaList.Get()!.ToList();
+                int index = entries.IndexOf(java);
+                if (index < 0) entries.Add(java);
+                else entries[index] = java;
+                token.ThrowIfCancellationRequested();
+                Configs.JavaList.Set([..entries]);
+                return true;
+            }
         }
     }
 

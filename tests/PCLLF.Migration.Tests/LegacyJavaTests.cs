@@ -388,6 +388,22 @@ internal static class LegacyJavaTests {
             "The download did not prefer the compatible component key or verify its own version.");
         Require(Configs.JavaList.Get()!.SequenceEqual(new[] { prior, installed! }) && f.Updates == 1 && f.Starts == 1,
             "Installing Java lost preferences, repeated global discovery or failed to publish the verified entry.");
+        Configs.JavaList.Set([prior]);
+        Configs.JavaRemovedList.Set([prior.Folder]);
+        using (var cancelled = new CancellationTokenSource()) {
+            Throws<OperationCanceledException>(() => LegacyJavaService<Owner>.RegisterDownloadedJava(installed!, cancelled.Token, path => {
+                Require(!Monitor.IsEntered(Configs.JavaList), "Alias resolution held the Java list lock.");
+                if (PathUtils.IsSame(path, prior.JavaExePath)) cancelled.Cancel();
+                return path;
+            }));
+            Equal(prior, Configs.JavaList.Get()!.Single());
+        }
+        bool registered = LegacyJavaService<Owner>.RegisterDownloadedJava(installed!, default, path => {
+            lock (Configs.JavaList) Configs.JavaRemovedList.Set([installed!.Folder]);
+            return path;
+        });
+        Require(!registered && Configs.JavaList.Get()!.Single() == prior, "A removal during alias resolution was overwritten.");
+        Configs.JavaRemovedList.Set([]);
         f.Owner.Json["javaVersion"]!["component"] = "17.0";
         version = "26.0.1";
         Require(Choose()?.Version?.Major == 26 && requested.EndsWith("/fallback"), "A version name bypassed the required lower bound.");
