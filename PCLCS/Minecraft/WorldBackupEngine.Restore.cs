@@ -576,6 +576,24 @@ public sealed partial class WorldBackupEngine<TInstance> where TInstance : class
         return Directory.Exists(folder) && Directory.EnumerateFiles(folder, "*.json").Any();
     }
 
+    private static void MoveRestoreDirectory(string source, string target, Action revalidate) {
+        // A reader can briefly deny directory renames on Windows. Never replace a new
+        // destination or relax the original session and content checks while waiting.
+        for (int retry = 0; ; retry++) {
+            NoLinks(source);
+            NoLinks(target);
+            if (retry > 0) revalidate();
+            try {
+                Directory.Move(source, target);
+                return;
+            } catch (Exception error) when (OperatingSystem.IsWindows() && retry < 4 &&
+                error is IOException or UnauthorizedAccessException && (error.HResult & 0xffff) is 5 or 32 or 33 &&
+                Directory.Exists(source) && !Path.Exists(target)) {
+                Thread.Sleep(25 << retry);
+            }
+        }
+    }
+
     public string? Restore(string gameFolder, string id, int retention, CancellationToken token, Action<int>? beforeCommit = null) =>
         RestoreWithProgress(gameFolder, id, retention, token, null, beforeCommit);
 
@@ -632,10 +650,23 @@ public sealed partial class WorldBackupEngine<TInstance> where TInstance : class
                 // Commit immediately after validation releases the lock; IsBusy and the owner lock block launcher starts.
                 RequireStopped(gameFolder);
                 token.ThrowIfCancellationRequested();
-                if (existed) { Directory.Move(world, previous); moved = existed; }
+                if (existed) {
+                    MoveRestoreDirectory(world, previous, () => {
+                        token.ThrowIfCancellationRequested();
+                        using (SessionLock(world)) {
+                            RequireStopped(gameFolder);
+                            MatchTree(world, Metadata(gameFolder, undo!), token);
+                        }
+                    });
+                    moved = true;
+                }
                 beforeCommit?.Invoke(1);
                 token.ThrowIfCancellationRequested();
-                Directory.Move(stage, world);
+                MoveRestoreDirectory(stage, world, () => {
+                    token.ThrowIfCancellationRequested();
+                    RequireStopped(gameFolder);
+                    MatchTree(stage, point, token);
+                });
                 installed = true;
                 beforeCommit?.Invoke(2);
                 lock (PackGuard.Session) {
@@ -650,8 +681,8 @@ public sealed partial class WorldBackupEngine<TInstance> where TInstance : class
                 Exception? preservedWriteError = null;
                 bool transientStageCleanupError = false;
                 try {
-                    if (installed) { NoLinks(world); Directory.Move(world, stage); }
-                    if (moved) { NoLinks(previous); Directory.Move(previous, world); }
+                    if (installed) MoveRestoreDirectory(world, stage, () => RequireStopped(gameFolder));
+                    if (moved) MoveRestoreDirectory(previous, world, () => RequireStopped(gameFolder));
                     // Always verify and delete stage by handle (including partial extraction failures); never blindly DeleteTree.
                     if (RecoveryDirectoryExists(stage)) {
                         VerifiedCleanupResult cleanup = TryDeleteVerifiedTree(Safe(gameFolder, "saves"), stage, point, journal, journalWritten ? journalFile : null, out Exception? stageError);

@@ -112,8 +112,22 @@ public sealed partial class WorldBackupEngine<TInstance> where TInstance : class
                 output.Flush(true);
             }
             NoLinks(fileName);
-            if (File.Exists(fileName)) File.Replace(temporary, fileName, null);
-            else File.Move(temporary, fileName);
+            if (!File.Exists(fileName)) File.Move(temporary, fileName);
+            else {
+                // Windows can briefly deny replacement just after an earlier journal
+                // write. Keep the old journal intact and retry only the atomic operation.
+                for (int retry = 0; ; retry++) {
+                    try {
+                        File.Replace(temporary, fileName, null);
+                        break;
+                    } catch (IOException error) when (OperatingSystem.IsWindows() && retry < 4 &&
+                        (error.HResult & 0xffff) is 32 or 33 or 1175 && File.Exists(temporary) && File.Exists(fileName)) {
+                        Thread.Sleep(25 << retry);
+                        NoLinks(temporary);
+                        NoLinks(fileName);
+                    }
+                }
+            }
         } finally {
             if (File.Exists(temporary)) File.Delete(temporary);
         }
