@@ -8,6 +8,7 @@ internal static class EnvironmentHistoryPipelineTests {
     private static readonly UTF8Encoding Utf8 = new(false);
 
     internal static IEnumerable<(string Name, Action Run)> Cases() {
+        yield return ("automatic repair points honor retention independently of the language of their label", RepairRetention);
         yield return ("mod updates repair damaged restore objects without losing shared history or the damaged copy", RepairSharedObject);
         yield return ("repair refuses unstable sources and preserves history on cancellation or a locked object", RepairFailure);
         yield return ("environment history pipeline shares real payloads and compares only healthy private-value-free changes", CaptureAndHealthyChanges);
@@ -173,6 +174,25 @@ internal static class EnvironmentHistoryPipelineTests {
         string appended = context.Changes.AppendAnalysis("existing crash reason", report) ?? throw new Exception("A report must produce an analysis appendix.");
         Equal(true, appended.StartsWith("existing crash reason", StringComparison.Ordinal));
         Equal(true, appended.Contains("上次正常运行后改了什么", StringComparison.Ordinal));
+        AssertClean(context);
+    }
+
+    private static void RepairRetention() {
+        using Fixture fixture = new();
+        Context context = new(fixture);
+        context.Owner.AutoCleanup = true;
+        context.Owner.Retention = 1;
+        string manual = context.Capture("手动还原点");
+        foreach (string language in new[] { LauncherText.Chinese, LauncherText.English, LauncherText.Chinese }) {
+            string label = LauncherText.Get("LivingAgent 修复模组依赖前", language);
+            context.Put("mods/library.jar", language);
+            string newest = context.Engine.CaptureAutomaticInstance(context.Owner, label, CancellationToken.None);
+            JObject point = context.Point(newest);
+            Equal(label, (string?)point["label"]);
+            Equal(false, (bool)point["manual"]!);
+            Sequence(new[] { manual, newest }.Order(), context.Points().Select(p => (string)p["id"]!).Order());
+            Equal(language, File.ReadAllText(context.Blob(newest, "g/mods/library.jar")));
+        }
         AssertClean(context);
     }
 

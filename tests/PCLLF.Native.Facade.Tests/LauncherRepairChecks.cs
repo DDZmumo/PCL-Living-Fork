@@ -78,6 +78,8 @@ internal static class LauncherRepairChecks
             Native.Check(session.Snapshot is { Stage: RepairStage.Verified, CanRetry: true, CanUndo: true } &&
                 File.Exists(lib) && !File.Exists(off) && EnvironmentHistoryChecks.Points(a.PathVersion).Count == 1,
                 "Activation did not commit once with a restore point: " + session.Snapshot.Message);
+            Native.Check((bool?)EnvironmentHistoryChecks.Points(a.PathVersion).Single()["manual"] == false,
+                "LivingAgent safety points must count toward automatic retention.");
             string config = Path.Combine(a.PathIndie, "options.txt");
             File.WriteAllText(config, "personal-after");
             RecordRunningGame();

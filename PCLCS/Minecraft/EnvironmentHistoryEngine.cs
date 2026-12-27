@@ -140,7 +140,11 @@ public sealed partial class EnvironmentHistoryEngine<TInstance> where TInstance 
         CaptureWithProgress(versionFolder, gameRoot, label, token, null, dependencies, description);
 
     public string CaptureWithProgress(string versionFolder, string gameRoot, string label, CancellationToken token, Action<double>? progress,
-        Dictionary<string, string>? dependencies = null, string description = "") {
+        Dictionary<string, string>? dependencies = null, string description = "") =>
+        CaptureCore(versionFolder, gameRoot, label, token, progress, dependencies, description, manual: !EnvironmentHistoryRules.AutomaticLabels.Contains(label));
+
+    private string CaptureCore(string versionFolder, string gameRoot, string label, CancellationToken token, Action<double>? progress,
+        Dictionary<string, string>? dependencies, string description, bool manual) {
         MmcInstanceCapabilities.RequireLegacy(versionFolder, "创建旧格式环境还原点");
         token.ThrowIfCancellationRequested();
         lock (Gate) {
@@ -154,7 +158,7 @@ public sealed partial class EnvironmentHistoryEngine<TInstance> where TInstance 
                     ? CaptureLaunchContent(versionFolder, gameRoot, storeRoot, entries, token)
                     : CaptureContent(versionFolder, gameRoot, storeRoot, entries, token, progress);
                 JObject data = new(new JProperty("schema", 1), new JProperty("coverageVersion", EnvironmentHistoryRules.CurrentCoverageVersion), new JProperty("id", id), new JProperty("created", DateTime.UtcNow), new JProperty("label", label),
-                    new JProperty("description", description), new JProperty("gameRoot", Path.GetFullPath(gameRoot)), new JProperty("healthy", false), new JProperty("manual", !EnvironmentHistoryRules.AutomaticLabels.Contains(label)), new JProperty("files", content));
+                    new JProperty("description", description), new JProperty("gameRoot", Path.GetFullPath(gameRoot)), new JProperty("healthy", false), new JProperty("manual", manual), new JProperty("files", content));
                 token.ThrowIfCancellationRequested();
                 host.AtomicWrite(Safe(storeRoot, "points/" + id + ".json"), Encoding.UTF8.GetBytes(data.ToString()));
                 progress?.Invoke(1);
@@ -270,7 +274,14 @@ public sealed partial class EnvironmentHistoryEngine<TInstance> where TInstance 
     }
     public string CaptureInstance(TInstance instance, string label, CancellationToken token) => CaptureInstanceWithProgress(instance, label, token, null);
 
-    public string CaptureInstanceWithProgress(TInstance instance, string label, CancellationToken token, Action<double>? progress) {
+    // Callers that create a safety point can localize its label independently of retention.
+    public string CaptureAutomaticInstance(TInstance instance, string label, CancellationToken token) =>
+        CaptureInstanceCore(instance, label, token, null, manual: false);
+
+    public string CaptureInstanceWithProgress(TInstance instance, string label, CancellationToken token, Action<double>? progress) =>
+        CaptureInstanceCore(instance, label, token, progress, manual: !EnvironmentHistoryRules.AutomaticLabels.Contains(label));
+
+    private string CaptureInstanceCore(TInstance instance, string label, CancellationToken token, Action<double>? progress, bool manual) {
         MmcInstanceCapabilities.RequireLegacy(host.VersionPath(instance), "创建旧格式环境还原点");
         string mcRoot = Path.GetDirectoryName(Path.GetDirectoryName(host.VersionPath(instance).TrimEnd('\\'))) + "\\";
         Dictionary<string, string> dependencies = new(StringComparer.OrdinalIgnoreCase);
@@ -291,8 +302,8 @@ public sealed partial class EnvironmentHistoryEngine<TInstance> where TInstance 
             dependencies[relative] = address;
             json = JObject.Parse(File.ReadAllText(address));
         }
-        string id = CaptureWithProgress(host.VersionPath(instance), host.GameFolder(instance), label, token, FileTaskProgress.Slice(progress, 0, 0.98), dependencies,
-            host.VanillaName(instance) + " · " + string.Join("、", host.ModLoaderVersions(instance)));
+        string id = CaptureCore(host.VersionPath(instance), host.GameFolder(instance), label, token, FileTaskProgress.Slice(progress, 0, 0.98), dependencies,
+            host.VanillaName(instance) + " · " + string.Join("、", host.ModLoaderVersions(instance)), manual);
         ApplyRetention(instance, id, token);
         progress?.Invoke(1);
         return id;

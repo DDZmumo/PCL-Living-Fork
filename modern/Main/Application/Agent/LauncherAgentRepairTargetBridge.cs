@@ -227,7 +227,7 @@ internal static partial class LauncherRepairService
                 using var cleanup = new TemporaryJournal();
                 var journal = cleanup.Value = DependencyRepairJournal.Prepare(_mods, Path.Combine(ModBase.PathTemp, "AgentRepair"),
                     work.Edits.Select(e => e.Change).ToArray(), ct);
-                string point = EnvironmentHistory.CaptureInstance(instance, LauncherText.Get("LivingAgent 修复模组依赖前"), ct);
+                string point = EnvironmentHistory.Service.CaptureAutomaticInstance(instance, LauncherText.Get("LivingAgent 修复模组依赖前"), ct);
                 if (string.IsNullOrWhiteSpace(point))
                     throw new IOException(LauncherText.Get("未能创建还原点，未更改模组。"));
 
