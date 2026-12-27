@@ -163,6 +163,21 @@ internal static class JavaRuntimeDownloadChecks
             java.Is32Bit && JavaRuntimeCatalog.MatchesLocalRuntime(exact with { Architecture = "x86" }, java) &&
             !JavaRuntimeCatalog.MatchesLocalRuntime(exact, java),
             "An x86 Java could not be imported or was confused with x64.");
+
+        foreach (var (runtime, release, other) in new[] {
+            ("26.0.2+10-55", "26.0.2+10", "26.0.2+11"),
+            ("17.0.21.0.3+1-LTS-2", "17.0.21.0.3+1", "17.0.21.0.2+1")
+        }) {
+            string probe = output.Replace("21.0.13.1+2-LTS", runtime).Replace("21.0.13.1", release.Split('+')[0])
+                .Replace("Azul Systems, Inc.", "Oracle Corporation");
+            var local = new Java(bin);
+            Native.Check(local.CheckAsync(default, (_, _) => Task.FromResult(probe)).GetAwaiter().GetResult(),
+                "Oracle Java version probe failed.");
+            var entry = exact with { Distribution = "oracle", Version = release, MajorVersion = local.Version!.Major };
+            Native.Check(JavaRuntimeCatalog.MatchesLocalRuntime(entry, local) &&
+                !JavaRuntimeCatalog.MatchesLocalRuntime(entry with { Version = other }, local),
+                $"Local Java match lost the build or patch number for {runtime}.");
+        }
     }
 
     private static void ExpandedVendorChecksums(string root, JavaRuntimePackage sample)
