@@ -278,7 +278,7 @@ internal sealed class GlassJavaManagementPage : GlassJavaRuntimePage
         _query = query;
         _primed = true;
         string[] words = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        var rows = next.Where(java => words.All(word => (java.Folder + " " + java.Version + " " + java.Distribution + " " + java.Architecture)
+        var rows = next.Where(java => words.All(word => (java.Folder + " " + java.Version + " " + java.RuntimeVersion + " " + java.Distribution + " " + java.Architecture)
             .Contains(word, StringComparison.OrdinalIgnoreCase))).ToArray();
         _updates.SetEntries(rows, busy, editable);
         _count.Text = next.Length == 0 ? "" : rows.Length == next.Length ? LauncherText.Format("{0} 个", next.Length) : LauncherText.Format("{0} / {1} 个", rows.Length, next.Length);
