@@ -6,6 +6,10 @@ using Local = PCLCS.LocalResourceFileData<PCLCS.ResourceProjectModel,PCLCS.Resou
 namespace PCLLF.Native.Facade.Tests;
 
 internal static class LocalResourceUpdateDiscoveryChecks {
+    private sealed class ShortReads(byte[] bytes, long? reportedLength = null) : MemoryStream(bytes, false) {
+        public override long Length => reportedLength ?? base.Length;
+        public override int Read(byte[] buffer, int offset, int count) => base.Read(buffer, offset, Math.Min(count, 3));
+    }
     private static void CheckFingerprint(string root) {
         var file = new FileInfo(Path.Combine(root, "fingerprint.JAR"));
         byte[] source = new byte[2 * 1024 * 1024 + 3];
@@ -25,11 +29,26 @@ internal static class LocalResourceUpdateDiscoveryChecks {
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         Native.Check(entry.IsEnabled && actual == expected && entry.CurseForgeHash == expected && opens == 1,
             "Resource fingerprint changed or re-opened an unchanged JAR.");
-        Native.Check(allocated < 2L * source.Length, "Fingerprint allocated another JAR-sized copy.");
+        Native.Check(allocated < source.Length / 2, "Fingerprint allocated a JAR-sized buffer.");
+        for (int tail = 0; tail < 4; tail++) {
+            byte[] bytes = new byte[] { 9, 1, 13, 2, 32, 3, 10, 4, 5, 6, 7 }.Take(8 + tail).ToArray();
+            services.OpenFingerprintStream = _ => new ShortReads(bytes);
+            Native.Check(new Local(file, services).CurseForgeHash == Local.Fingerprint(bytes.Where(b => b is not (9 or 10 or 13 or 32)).ToArray()),
+                "Short reads lost a partial fingerprint word.");
+        }
+        int checks = 0, writes = 0;
+        services.WriteHashCache = (_, _) => writes++;
+        services.OpenFingerprintStream = _ => new ShortReads(source);
+        var interrupted = new Local(file, services);
+        try {
+            interrupted.GetCurseForgeHash(() => ++checks == 5);
+            throw new InvalidOperationException("Hashing ignored cancellation.");
+        } catch (OperationCanceledException) { }
+        Native.Check(writes == 0, "Cancellation published a partial fingerprint.");
         services.OpenFingerprintStream = null;
-        Native.Check(new Local(file, services).CurseForgeHash == expected && original.SequenceEqual(source),
+        Native.Check(interrupted.CurseForgeHash == expected && writes == 1 && original.SequenceEqual(source),
             "The fallback reader mutated an injected byte array.");
-        Console.WriteLine($"PASS resource fingerprint: {source.Length} input bytes, {allocated} thread-allocated bytes, {opens} file pass.");
+        Console.WriteLine($"PASS resource fingerprint: {source.Length} input bytes, {allocated} thread-allocated bytes, {opens} file open.");
     }
 
     internal static void Run(string fixtureRoot) {
@@ -178,6 +197,92 @@ internal static class LocalResourceUpdateDiscoveryChecks {
                     (string?)saved[cacheKey]?["UpdateFile"]?["Id"] == nextId, "Concurrent cache entry or large file ID was lost");
                 Native.Check(requests.Any(request => request.Url.EndsWith("/mods/files", StringComparison.Ordinal) &&
                     JObject.Parse(request.Body!)["fileIds"]![0]!.ToString() == nextId), "File ID changed in the batch request");
+
+                // Start with the real update just found. A truncated stream reporting
+                // 2 GiB and a missing SHA-1 must not invalidate the other rows.
+                var oldUpdate = entry.UpdateFile;
+                services.ReadHashCache = _ => "";
+                services.OpenFingerprintStream = _ => new ShortReads(new byte[] { 1, 2 }, 1L << 31);
+                services.Sha1 = _ => throw new IOException("Unreadable fixture");
+                Native.Set(entry, "_CurseForgeHash", null);
+                Local Peer(string name, uint? fingerprint) {
+                    string path = Path.Combine(folder, name);
+                    File.WriteAllText(path, name);
+                    var peer = new Local(new FileInfo(path), services);
+                    if (fingerprint.HasValue) {
+                        Native.Set(peer, "_ModrinthHash", new string(fingerprint == 17 ? 'e' : 'f', 40));
+                        Native.Set(peer, "_CurseForgeHash", fingerprint);
+                    }
+                    return peer;
+                }
+                var first = Peer("first.jar", 17);
+                var last = Peer("last.jar", 17);
+                var missing = Peer("missing.jar", null);
+                var other = Peer("other.jar", 19);
+                var mixed = new List<Local> { first, entry, missing, other, last };
+                queued.Clear();
+                requests.Clear();
+                new LocalResourceLoaderEngine<Local,ResourceProjectModel,ResourceVersionModel>(host).LoadOnline(new LocalResourceOnlineTask<Local> {
+                    Input = () => (mixed, new JObject(), target), IsCanceled = () => false, IsCanceledWithThread = _ => false });
+                var fingerprints = JObject.Parse(requests.Single(r => r.Url.EndsWith("/fingerprints/432", StringComparison.Ordinal)).Body!)["fingerprints"]!;
+                Native.Check(fingerprints.Values<uint>().Order().SequenceEqual(new uint[] { 17, 19 }) &&
+                    first.OnlineDataLoaded && last.OnlineDataLoaded && first.HasUpdate && last.HasUpdate,
+                    "A failed fingerprint dropped healthy or duplicate matches.");
+                saved = JObject.Parse(MeloongCore.FileUtils.TryReadAsString(cachePath)!);
+                Native.Check(warnings.Count == 2 && warnings.All(w => w is IOException) && !missing.OnlineDataLoaded &&
+                    !entry.OnlineDataLoaded && ReferenceEquals(oldUpdate, entry.UpdateFile) &&
+                    (bool?)saved[cacheKey]?["OnlineDataLoaded"] == false && (string?)saved[cacheKey]?["UpdateFile"]?["Id"] == nextId,
+                    "A failed local read discarded or confirmed a cached update.");
+                var failedCopy = Peer("failed-copy.jar", null);
+                Native.Set(failedCopy, "_ModrinthHash", first.ModrinthHash);
+                failedCopy.Project = first.Project;
+                string sharedKey = first.ModrinthHash + target.VanillaName + (int)target.ModLoaders;
+                foreach (var copies in new[] { new List<Local> { first, failedCopy }, new List<Local> { failedCopy, first } }) {
+                    queued.Clear();
+                    warnings.Clear();
+                    new LocalResourceLoaderEngine<Local,ResourceProjectModel,ResourceVersionModel>(host).LoadOnline(new LocalResourceOnlineTask<Local> {
+                        Input = () => (copies, new JObject(), target), OwnsSnapshot = true,
+                        IsCanceled = () => false, IsCanceledWithThread = _ => false });
+                    saved = JObject.Parse(MeloongCore.FileUtils.TryReadAsString(cachePath)!);
+                    Native.Check(first.OnlineDataLoaded && !failedCopy.OnlineDataLoaded && warnings.Count == 1 &&
+                        (bool?)saved[sharedKey]?["OnlineDataLoaded"] == true && (string?)saved[sharedKey]?["UpdateFile"]?["Id"] == nextId,
+                        "A failed duplicate overwrote the successful lookup for the same content.");
+                }
+                int confirmations = 0;
+                warnings.Clear();
+                requests.Clear();
+                JObject? exportVersions = null;
+                var export = new ModpackExportPipeline<object, Local, ResourceProjectModel, ResourceVersionModel>(new() {
+                    InfoLog = _ => { }, Warn = host.Warn,
+                    StartThread = (run, _) => { run(); return Thread.CurrentThread; },
+                    Confirm = (_, _, _, _) => { confirmations++; return 1; },
+                    Request = (url, method, body, type) => exportVersions is not null && url == "https://api.modrinth.com/v2/version_files"
+                        ? exportVersions : Request(url, method, body, type)
+                });
+                oldCf["hashes"]![0]!["value"] = first.ModrinthHash;
+                Dictionary<Local, List<string>> matches = new();
+                void Lookup(List<Local> inputs) => export.Online(new() { CheckHostedAssets = true }, new() {
+                    Input = () => inputs, Output = () => matches, SetOutput = files => matches = files,
+                    IsCanceled = () => false, Progress = () => 0, SetProgress = _ => { }
+                });
+                Lookup(mixed);
+                Native.Check(confirmations == 1 && warnings.Count == 2 && requests.Count == 2 &&
+                    matches.Count == 2 && matches.ContainsKey(first) && matches.ContainsKey(last),
+                    "Partial export did not retain its confirmation or the healthy hosted copies.");
+                oldCf.Remove("hashes");
+                Lookup([first, last]);
+                Native.Check(matches.Count == 2, "Identical copies lost their unambiguous CurseForge match.");
+                var collision = Peer("collision.jar", 17);
+                Native.Set(collision, "_ModrinthHash", installedHash);
+                ((JArray)oldMr["files"]!).AddFirst(new JObject {
+                    ["url"] = "https://example.invalid/unrelated.jar", ["hashes"] = new JObject { ["sha1"] = newHash }
+                });
+                exportVersions = new JObject { [installedHash] = oldMr };
+                foreach (var copies in new[] { new List<Local> { first, collision }, new List<Local> { collision, first } }) {
+                    Lookup(copies);
+                    Native.Check(matches.Count == 1 && matches[collision].Single() == "https://example.invalid/old.jar",
+                        "An ambiguous fingerprint overrode a secondary Modrinth file or guessed a download for another file.");
+                }
             }
             if(expected)Native.Check(entry.UpdateFile?.Hash==newHash,"The update candidate is not the newer file for "+scenario);
             if(scenario=="mr-narrower")Native.Check(JObject.Parse(requests.Single(request=>request.Url.EndsWith("update_individual",StringComparison.Ordinal)).Body!)["hashes"]![0]!["loaders"]!.Values<string>().SequenceEqual(new[] {"fabric"}),"The update query uses the installed artifact's old loader set instead of the selected instance.");

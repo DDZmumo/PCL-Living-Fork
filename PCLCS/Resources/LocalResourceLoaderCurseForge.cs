@@ -15,14 +15,24 @@ public sealed partial class LocalResourceLoaderEngine<TLocal, TProject, TVersion
     where TLocal : LocalResourceFileData<TProject, TVersion>
     where TProject : ResourceProjectModelData where TVersion : ResourceVersionModelData {
     private void LoadCurseForge(List<TLocal> mods, string vanillaVersion, ModLoaders targetLoaders, LocalResourceOnlineTask<TLocal> task, Thread currentTaskThread,
-            Dictionary<TLocal, (TVersion File, string Log)> candidates) {
-        List<uint> hashes = new();
+            Dictionary<TLocal, (TVersion File, string Log)> candidates, HashSet<TLocal> failed) {
+        Dictionary<uint, List<TLocal>> hashes = new();
+        bool Canceled() => task.IsCanceledWithThread(currentTaskThread);
         foreach (TLocal entry in mods) {
-            hashes.Add(entry.CurseForgeHash);
-            if (task.IsCanceledWithThread(currentTaskThread)) return;
+            uint hash;
+            try { hash = entry.GetCurseForgeHash(Canceled); }
+            catch (Exception ex) when (ex is not (OperationCanceledException or ThreadInterruptedException)) {
+                failed.Add(entry);
+                host.Warn(ex, $"计算本地 Mod 的 CurseForge 指纹失败，已跳过此文件：{entry.File.Name}");
+                continue;
+            }
+            if (!hashes.TryGetValue(hash, out var group)) hashes.Add(hash, group = new());
+            group.Add(entry);
         }
+        if (Canceled()) throw new OperationCanceledException();
+        if (hashes.Count == 0) return;
         JContainer raw = (JContainer)host.Request("https://api.curseforge.com/v1/fingerprints/432", HttpMethod.Post,
-            "{\"fingerprints\": [" + string.Join(",", hashes) + "]}", "application/json")["data"]!["exactMatches"]!;
+            "{\"fingerprints\": [" + string.Join(",", hashes.Keys) + "]}", "application/json")["data"]!["exactMatches"]!;
         host.Info($"从 CurseForge 获取到 {raw.Count} 个本地 Mod 的对应信息");
         if (!raw.Any()) return;
         Dictionary<int, List<TLocal>> mapping = new();
@@ -31,8 +41,8 @@ public sealed partial class LocalResourceLoaderEngine<TLocal, TProject, TVersion
         foreach (JToken project in raw) {
             string projectId = project["id"]!.ToString();
             uint hash = (uint)project["file"]!["fileFingerprint"]!;
-            foreach (TLocal entry in mods) {
-                if (entry.CurseForgeHash != hash) continue;
+            if (!hashes.TryGetValue(hash, out var matched)) continue;
+            foreach (TLocal entry in matched) {
                 string key = ResourceProjectKey.Get(ResourcePlatforms.CurseForge, projectId);
                 if (host.ProjectCache().TryGetValue(key, out TProject? cached) && cached.Platform == ResourcePlatforms.CurseForge && entry.Project is null) entry.Project = cached;
                 int id = Conversions.ToInteger(projectId);

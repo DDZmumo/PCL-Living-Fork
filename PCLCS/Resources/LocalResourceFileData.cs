@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Microsoft.VisualBasic;
-using Microsoft.VisualBasic.CompilerServices;
 using MeloongCore;
 using MeloongCore.Extensions;
 using Newtonsoft.Json.Linq;
@@ -100,53 +99,93 @@ public class LocalResourceFileData<TProject, TVersion>
     public bool UpdateLocked => ResourceUpdateLocks.IsLocked(StorageKey);
     public bool HasUpdate => UpdateFile is not null && !UpdateLocked && !services.HideUpdates() && !services.DisableInstanceUpdates();
     private uint? _CurseForgeHash;
-    public uint CurseForgeHash {
-        get {
-            if (_CurseForgeHash is null) {
-                string cacheKey = $"{EnabledFullName}-{File.LastWriteTime.ToLongTimeString()}-{File.Length}-C".GetStableHashCode().ToString();
-                string cached = services.ReadHashCache(cacheKey);
-                if (cached != "" && cached.RegexCheck(@"^\d+$")) { _CurseForgeHash = Conversions.ToUInteger(cached); return _CurseForgeHash.Value; }
-                uint hash = ReadFingerprint();
-                _CurseForgeHash = hash;
-                services.WriteHashCache(cacheKey, hash.ToString());
+    public uint CurseForgeHash => GetCurseForgeHash(null);
+    public uint GetCurseForgeHash(Func<bool>? canceled) {
+        if (canceled?.Invoke() == true) throw new OperationCanceledException();
+        if (_CurseForgeHash is uint known) return known;
+        string cacheKey = $"{EnabledFullName}-{File.LastWriteTime.ToLongTimeString()}-{File.Length}-C".GetStableHashCode().ToString();
+        if (uint.TryParse(services.ReadHashCache(cacheKey), out uint cached)) {
+            _CurseForgeHash = cached;
+            return cached;
+        }
+        uint hash = ReadFingerprint(canceled);
+        if (canceled?.Invoke() == true) throw new OperationCanceledException();
+        _CurseForgeHash = hash;
+        services.WriteHashCache(cacheKey, hash.ToString());
+        return hash;
+    }
+    private uint ReadFingerprint(Func<bool>? canceled) {
+        // MurmurHash2 needs the filtered length before its first word. Rewind the
+        // same handle when possible, keeping only the unfinished word across reads.
+        Stream Open() => services.OpenFingerprintStream?.Invoke(File.FullName) ??
+            new MemoryStream(services.ReadBytes(File.FullName), writable: false);
+        using Stream source = Open();
+        long start = source.CanSeek ? source.Position : 0;
+        long? expected = source.CanSeek ? source.Length - start : null;
+        byte[] buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(65536);
+        try {
+            long length = 0, filtered = 0;
+            int Read(Stream input) {
+                if (canceled?.Invoke() == true) throw new OperationCanceledException();
+                return input.Read(buffer, 0, buffer.Length);
             }
-            return _CurseForgeHash.Value;
+            int count;
+            while ((count = Read(source)) > 0) {
+                length += count;
+                for (int i = 0; i < count; i++)
+                    if (buffer[i] is not (9 or 10 or 13 or 32)) filtered++;
+            }
+            if (expected.HasValue && length != expected.Value) throw new IOException("读取资源时文件长度发生变化。");
+            uint hash = 1U ^ checked((uint)filtered), word = 0;
+            int shift = 0;
+            if (source.CanSeek) source.Position = start;
+            using Stream? reopened = source.CanSeek ? null : Open();
+            Stream input = reopened ?? source;
+            while ((count = Read(input)) > 0) {
+                length -= count;
+                for (int i = 0; i < count; i++) {
+                    byte value = buffer[i];
+                    if (value is 9 or 10 or 13 or 32) continue;
+                    filtered--;
+                    word |= (uint)value << shift;
+                    shift += 8;
+                    if (shift != 32) continue;
+                    hash = Mix(hash, word);
+                    word = 0;
+                    shift = 0;
+                }
+            }
+            if (length != 0 || filtered != 0) throw new IOException("计算指纹时资源已变化。");
+            if (shift != 0) hash = unchecked((hash ^ word) * 0x5BD1E995U);
+            return Finish(hash);
+        } finally { System.Buffers.ArrayPool<byte>.Shared.Return(buffer); }
+    }
+    private static uint Mix(uint hash, uint word) {
+        unchecked {
+            word *= 0x5BD1E995U; word ^= word >> 24; word *= 0x5BD1E995U;
+            return (hash * 0x5BD1E995U) ^ word;
         }
     }
-    private uint ReadFingerprint() {
-        // Keep a single file pass. Compact in the owned buffer instead of growing a
-        // second jar-sized list. Never mutate a legacy host's potentially shared bytes.
-        using Stream source = services.OpenFingerprintStream?.Invoke(File.FullName) ??
-            new MemoryStream(services.ReadBytes(File.FullName), writable: false);
-        using var buffer = new MemoryStream(source.CanSeek ? checked((int)source.Length) : 0);
-        source.CopyTo(buffer);
-        byte[] data = buffer.GetBuffer();
-        int count = 0;
-        foreach (byte value in data.AsSpan(0, (int)buffer.Length)) {
-            if (value is not (9 or 10 or 13 or 32)) data[count++] = value;
-        }
-        return FingerprintCore(new ArraySegment<byte>(data, 0, count));
+    private static uint Finish(uint hash) {
+        unchecked { hash ^= hash >> 13; hash *= 0x5BD1E995U; return hash ^ (hash >> 15); }
     }
     // Exact original MurmurHash2 after whitespace removal.
-    public static uint Fingerprint(IList<byte> data) => FingerprintCore(data);
-    private static uint FingerprintCore<T>(T data) where T : IList<byte> {
+    public static uint Fingerprint(IList<byte> data) {
         int length = data.Count;
         uint h = 1U ^ (uint)length;
         int i = 0;
         unchecked {
             for (; i <= length - 4; i += 4) {
                 uint k = data[i] | (uint)data[i + 1] << 8 | (uint)data[i + 2] << 16 | (uint)data[i + 3] << 24;
-                k *= 0x5BD1E995U; k ^= k >> 24; k *= 0x5BD1E995U;
-                h *= 0x5BD1E995U; h ^= k;
+                h = Mix(h, k);
             }
             switch (length - i) {
                 case 3: h ^= data[i] | (uint)data[i + 1] << 8; h ^= (uint)data[i + 2] << 16; h *= 0x5BD1E995U; break;
                 case 2: h ^= data[i] | (uint)data[i + 1] << 8; h *= 0x5BD1E995U; break;
                 case 1: h ^= data[i]; h *= 0x5BD1E995U; break;
             }
-            h ^= h >> 13; h *= 0x5BD1E995U; h ^= h >> 15;
+            return Finish(h);
         }
-        return h;
     }
     private string? _ModrinthHash;
     public string ModrinthHash {

@@ -48,9 +48,7 @@ public sealed partial class ModpackExportPipeline<TInstance, TLocal, TProject, T
                 FileUtils.Copy(entry.FullName, target);
                 if (request.CheckHostedAssets && new[] { ".zip", ".rar", ".jar", ".disabled", ".old" }.Contains(entry.Extension.Lower()) &&
                     new[] { "mods", "packs", "openloader", "resource" }.Any(relative.Contains)) {
-                    TLocal mod = host.CreateLocal(target);
-                    _ = mod.ModrinthHash; _ = mod.CurseForgeHash;
-                    task.Output().Add(mod);
+                    task.Output().Add(host.CreateLocal(target));
                 }
                 progress++;
                 if (progress == 25) { task.SetProgress(task.Progress() + (0.84 - task.Progress()) * 0.012); progress = 0; }
