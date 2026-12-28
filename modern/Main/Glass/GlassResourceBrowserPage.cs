@@ -1060,7 +1060,7 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
                         if (_search is null && SelectingFavorites && TrySelectIdentity(project, out var identity))
                             ChooseFavorite(identity, !_selectedFavorites.Contains(identity));
                         else OpenDetail(project, displayed.Request);
-                    }, showStatistics: _search is not null, compatibilityNotice: compatibilityNotice);
+                    }, showStatistics: _search is not null, compatibilityNotice: compatibilityNotice, search: displayed.Request);
                 entry.Realize(row);
                 if (visible)
                 {

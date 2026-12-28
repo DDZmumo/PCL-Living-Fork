@@ -90,16 +90,11 @@ public sealed partial class ModpackInstallEngine<TLoader, TNetFile, TVersion, TP
                 foreach (JToken modJson in task.Input()) {
                     BigInteger id = ResourceVersionRules.CurseForgeFileId(modJson["id"]!.ToString());
                     if (files.ContainsKey(id)) continue;
-                    if (modOptionalList.Contains(id) && Message("是否要下载整合包中的可选文件 " + modJson["displayName"] + "？", "下载可选文件", "是", "否") == 2) continue;
-                    string targetFolder; ResourceTypes type;
-                    if (modJson["modules"]!.Any()) {
-                        List<string> names = ((JArray)modJson["modules"]!).Select(value => value["name"]!.ToString()).ToList();
-                        if (names.Contains("META-INF") || names.Contains("mcmod.info") || names.Contains("fabric.mod.json") || modJson?["FileName"]?.ToString().EndsWithF(".jar", true) == true) { targetFolder = "mods"; type = ResourceTypes.Mod; }
-                        else if (names.Contains("pack.mcmeta")) { targetFolder = "resourcepacks"; type = ResourceTypes.ResourcePack; }
-                        else if (names.Contains("shaders")) { targetFolder = "shaderpacks"; type = ResourceTypes.Shader; }
-                        else { targetFolder = "saves"; type = ResourceTypes.Map; }
-                    } else { targetFolder = "mods"; type = ResourceTypes.Mod; }
-                    TVersion file = host.ParseVersion(modJson!, type);
+                    string name = ResourceVersionRules.CurseForgeFileName(modJson);
+                    if (modOptionalList.Contains(id) && Message(LauncherText.Format("是否要下载整合包中的可选文件 {0}？", name),
+                        LauncherText.Get("下载可选文件"), LauncherText.Get("确定"), LauncherText.Get("跳过")) != 1) continue;
+                    var (targetFolder, type) = CurseForgeDestination(name, modJson["modules"] as JArray);
+                    TVersion file = host.ParseVersion(modJson, type);
                     if (!file.DownloadAvailable) continue;
                     files.Add(id, host.VersionToNetFile(file, PathUtils.AddSlashSuffix(Path.Combine(versionFolder, targetFolder)), targetVersion.VanillaName, targetVersion.ModLoaders));
                     task.SetProgress(task.Progress() + 1.0 / (1 + modList.Count));
@@ -128,6 +123,17 @@ public sealed partial class ModpackInstallEngine<TLoader, TNetFile, TVersion, TP
         if (game is not null) loaders.Add(game.FinishDirectory ?? throw new InvalidOperationException("整合包安装缺少目录发布任务。"));
         return Start("CurseForge 整合包安装：" + instanceName + " ", loaders, versionFolder, onInstallerCreated: onInstallerCreated);
     }
+    internal static (string Folder, ResourceTypes Type) CurseForgeDestination(string fileName, JArray? modules) {
+        if (fileName.EndsWith(".jar", StringComparison.OrdinalIgnoreCase) || modules is not { Count: > 0 })
+            return ("mods", ResourceTypes.Mod);
+        var names = modules.OfType<JObject>().Select(item => (string?)item["name"]).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (names.Contains("META-INF") || names.Contains("mcmod.info") || names.Contains("fabric.mod.json"))
+            return ("mods", ResourceTypes.Mod);
+        if (names.Contains("pack.mcmeta")) return ("resourcepacks", ResourceTypes.ResourcePack);
+        if (names.Contains("shaders")) return ("shaderpacks", ResourceTypes.Shader);
+        return ("saves", ResourceTypes.Map);
+    }
+
     public TLoader InstallPackModrinth(string fileAddress, ZipArchive archive, string archiveBaseFolder, string? instanceName,
         string? logo, JObject? source, string? minecraftFolder, bool ownsArchive, Action<TLoader>? onInstallerCreated) =>
         InstallPackModrinth(fileAddress, archive, archiveBaseFolder, instanceName, logo, source, minecraftFolder, ownsArchive, onInstallerCreated, deleteExtractedModpack: false);

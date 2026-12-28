@@ -34,7 +34,7 @@ public abstract partial class ResourceVersionModelData {
     public string? FileName;
     public List<string>? DownloadUrls;
     public string? Hash;
-    public int Size = -1;
+    public long Size = -1;
     [JsonIgnore] public string? ProjectId;
     [JsonIgnore] public List<string>? ExactGameVersions;
     // Null identifies an older cache entry whose full dependency declarations
@@ -70,5 +70,5 @@ public sealed class ResourceDownloadDescriptor {
     public IEnumerable<string> Urls = null!;
     public string Destination = null!;
     public string? Hash;
-    public int Size;
+    public long Size;
 }

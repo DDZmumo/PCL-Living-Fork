@@ -23,6 +23,13 @@ public static class ResourceVersionRules {
     internal static bool HasCurseForgeDownload(JToken file) =>
         (bool?)file["isAvailable"] != false && !string.IsNullOrWhiteSpace((string?)file["downloadUrl"]);
 
+    internal static string CurseForgeFileName(JToken file) {
+        string? name = (string?)file["fileName"];
+        if (string.IsNullOrWhiteSpace(name)) name = (string?)file["FileName"];
+        if (string.IsNullOrWhiteSpace(name)) throw new FormatException("CurseForge 文件缺少文件名。");
+        return name;
+    }
+
     private static bool Same(string? left, string? right) => string.Equals(left ?? "", right ?? "", StringComparison.Ordinal);
 
     public static TVersion FromPlatformJson<TVersion>(JObject data, ResourceTypes expectedResourceType, Func<TVersion> create)
@@ -35,13 +42,13 @@ public static class ResourceVersionRules {
                 .Where(value => (int?)value["relationType"] == 3)
                 .Select(value => new ModDownloadDependencyReference((string?)value["modId"], null)).ToList() ?? new();
             result.Id = (string?)data["id"];
-            result.Display = data["displayName"]!.ToString().Replace("\t", "").Trim(' ');
+            result.FileName = CurseForgeFileName(data);
+            result.Display = ((string?)data["displayName"] ?? result.FileName).Replace("\t", "").Trim(' ');
             result.Version = null;
             result.ReleaseDate = (DateTime)data["fileDate"]!;
             result.ReleaseTypeCode = data["releaseType"]!.ToObject<int>();
             result.DownloadCount = (int)data["downloadCount"]!;
-            result.FileName = (string?)data["fileName"];
-            result.Size = (int)data["fileLength"]!;
+            result.Size = (long)data["fileLength"]!;
             if (result.Size == 0) result.Size = -1;
             result.Hash = ((JArray)data["hashes"]!).ToList().FirstOrDefault(value => value["algo"]!.ToObject<int>() == 1)?["value"]?.ToString().ToLowerInvariant();
             result.Hash ??= ((JArray)data["hashes"]!).ToList().FirstOrDefault(value => value["algo"]!.ToObject<int>() == 2)?["value"]?.ToString().ToLowerInvariant();
@@ -83,7 +90,7 @@ public static class ResourceVersionRules {
                 result.FileName = (string?)file["filename"];
                 string? url = (string?)file["url"];
                 result.DownloadUrls = new List<string> { url!, result.Services.MirrorUrl(url!) }.Distinct().ToList();
-                result.Size = (int)file["size"]!;
+                result.Size = (long)file["size"]!;
                 result.Hash = file["hashes"]!["sha1"]?.ToString().ToLowerInvariant();
             }
             List<string> rawLoaders = data["loaders"]!.Select(value => value.ToString()).ToList();
@@ -140,7 +147,7 @@ public static class ResourceVersionRules {
         if (data.ContainsKey("FileName")) result.FileName = data["FileName"]!.ToString();
         if (data.ContainsKey("DownloadUrls")) result.DownloadUrls = data["DownloadUrls"]!.ToObject<List<string>>();
         if (data.ContainsKey("ModLoaders")) result.ModLoaders = data["ModLoaders"]!.ToObject<ModLoaders>();
-        if (data.ContainsKey("Size")) result.Size = data["Size"]!.ToObject<int>();
+        if ((data["Size64"] ?? data["Size"]) is { } size) result.Size = size.ToObject<long>();
         if (data.ContainsKey("Hash")) result.Hash = data["Hash"]!.ToString();
         if (data.ContainsKey("GameVersions")) result.GameVersions = data["GameVersions"]!.ToObject<List<string>>()!;
         if (data.ContainsKey("RawDependencies")) result.RawDependencies = data["RawDependencies"]!.ToObject<List<string>>()!;
@@ -175,7 +182,8 @@ public abstract partial class ResourceVersionModelData {
         if (FileName is not null) result.Add("FileName", FileName);
         if (DownloadUrls is not null) result.Add("DownloadUrls", new JArray(DownloadUrls));
         if (Hash is not null) result.Add("Hash", Hash);
-        if (Size >= 0) result.Add("Size", Size);
+        // Older launchers read Size as Int32. Leave it absent for files that exceed that range.
+        if (Size >= 0) result.Add(Size > int.MaxValue ? "Size64" : "Size", Size);
         result.Add("RawDependencies", new JArray(RawDependencies)); result.Add("Dependencies", new JArray(Dependencies));
         return result;
     }

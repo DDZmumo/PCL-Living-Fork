@@ -63,6 +63,19 @@ internal static class ResourceFavoriteTests {
             var version = ResourceVersionRules.FromPlatformJson(file, ResourceTypes.Mod, () => new ResourceVersionModel(services));
             Check(version.DownloadUrls!.Contains(expected), $"Expected {expected} for CurseForge file {id}");
         }
+        foreach (long size in new[] { 1024L, (long)int.MaxValue, (long)int.MaxValue + 1, 5L << 30 }) {
+            file["fileLength"] = size;
+            var version = ResourceVersionRules.FromPlatformJson(file, ResourceTypes.Mod, () => new ResourceVersionModel(services));
+            JObject cache = version.ToCacheJson();
+            Check(cache.ContainsKey("Size") == (size <= int.MaxValue) && cache.ContainsKey("Size64") == (size > int.MaxValue),
+                "Large version metadata must stay readable by older cache clients.");
+            var restored = ResourceVersionRules.FromCacheJson<ResourceVersionModel, ResourceReleaseTypes>(cache, () => new ResourceVersionModel(services));
+            Check(restored.Size == size && restored.ToDownloadDescriptor("test.jar").Size == size, "File size truncated on cache reload.");
+            cache.Remove("Size");
+            cache.Remove("Size64");
+            Check(ResourceVersionRules.FromCacheJson<ResourceVersionModel, ResourceReleaseTypes>(cache, () => new ResourceVersionModel(services)).Size == -1,
+                "An absent file size must remain unknown.");
+        }
         file["downloadUrl"] = null;
         foreach (string invalid in new[] { new string('9', 65), new string('0', 10000), "1234/567" }) {
             file["id"] = invalid;

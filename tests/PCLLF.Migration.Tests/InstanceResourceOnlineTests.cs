@@ -17,6 +17,7 @@ internal static class InstanceResourceOnlineTests {
         yield return ("resource online hash helper reads actual ZIP bytes and releases its input", RealHashes);
         if (OperatingSystem.IsWindows()) {
             yield return ("resource online Windows checks retain per-entry results and batch distinct requests at 100", BatchedRequests);
+            yield return ("resource online Windows bad files do not poison pack or shader batches", PartialBatch);
             yield return ("resource online Windows candidate matching clones selected files and preserves outage status", MatchingAndCandidates);
             yield return ("resource online Windows install preserves selected filename without a recycle payload", InstallRoundTrip);
             yield return ("resource online Windows all downloads validate before replacement and failure cleans staging", InstallPrecommitFailures);
@@ -159,6 +160,38 @@ internal static class InstanceResourceOnlineTests {
             Equal(sha1, infos[index].Sha1);
             Equal("未匹配到在线项目", infos[index].Status);
             Equal(false, infos[index].HasUpdate);
+        }
+    }
+
+    private static void PartialBatch() {
+        using Fixture fixture = new();
+        string root = fixture.Directory("packs");
+        var entries = new[] { "first", "locked", "broken", "last" }
+            .Select(name => Snapshot(fixture.Zip("packs/" + name + ".zip", name))).ToArray();
+        using var locked = File.Open(entries[1].FullPath!, FileMode.Open, FileAccess.Read, FileShare.None);
+        foreach (int kind in new[] { 2, 3 }) {
+            var host = Host();
+            var requests = new List<JObject>();
+            host.Request = (url, _, body) => {
+                requests.Add(JObject.Parse(body!));
+                return url.Contains("curseforge") ? EmptyCurseForge() : new JObject();
+            };
+            host.Fingerprint = path => path == entries[2].FullPath ? throw new IOException("Unreadable fingerprint") :
+                path == entries[0].FullPath ? 17U : 23U;
+            var infos = Engine(host).Check(root, entries, kind, "1.20.1", CancellationToken.None);
+            Equal(4, infos.Count);
+            Equal(2, requests.Count);
+            Equal(3, requests[0]["hashes"]!.Count());
+            Sequence(new uint[] { 17, 23 }, requests[1]["fingerprints"]!.Values<uint>());
+            Equal("未匹配到在线项目", infos[0].Status);
+            Equal(true, infos[1].Status.Contains("失败"));
+            Equal(true, infos[2].Status.Contains("CurseForge"));
+            Equal("未匹配到在线项目", infos[3].Status);
+            using var source = new CancellationTokenSource();
+            host.Fingerprint = _ => { source.Cancel(); return 3; };
+            requests.Clear();
+            Throws<OperationCanceledException>(() => Engine(host).Check(root, entries, kind, "1.20.1", source.Token));
+            Equal(1, requests.Count);
         }
     }
 

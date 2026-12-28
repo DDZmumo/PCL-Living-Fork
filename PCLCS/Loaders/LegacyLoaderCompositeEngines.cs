@@ -70,16 +70,15 @@ public sealed class LegacyLoaderComboEngine<TCombo, TIn, TLoader, TState, TLoadi
     private void AttachSharedChildren() {
         foreach (TLoader child in owner.CoreLoaders) {
             if (!child.SharedAcrossCombos) continue;
-            // A new delegate identity also distinguishes repeated runs of this combo.
-            subscription ??= new Action<TLoader, TState, TState>(SubTaskStateChanged);
             lock (child.LockState) {
                 if (child.Parent is { } previous && !previous.AtOrAfterFinished)
                     throw new InvalidOperationException("共享任务已有正在运行的父任务。");
                 child.Parent = owner;
                 Volatile.Write(ref child.ComboListener, subscription);
-                // Reading the login input can fail before Loading. A second Failed
-                // assignment would otherwise send no notification to this combo.
-                if (child.IsState(child.State, Host.Failed)) child.State = Host.Waiting;
+                // Repeated input failures/cancellations before Loading still
+                // need a fresh state transition for this subscription.
+                if (child.IsState(child.State, Host.Failed) || child.IsState(child.State, Host.Canceled))
+                    child.State = Host.Waiting;
             }
         }
     }
@@ -118,8 +117,12 @@ public sealed class LegacyLoaderComboEngine<TCombo, TIn, TLoader, TState, TLoadi
             if (owner.IsState(owner.State, Host.Loading)) return;
             owner.CoreInput = Microsoft.VisualBasic.CompilerServices.Conversions.ToGenericParameter<TIn>(Input)!;
             try {
+                // Distinguish queued callbacks even in a combo with no shared children.
+                subscription = new Action<TLoader, TState, TState>(SubTaskStateChanged);
                 AttachSharedChildren();
                 current = subscription;
+                Interlocked.Increment(ref owner.ComboGeneration);
+                owner.Error = null;
                 owner.State = Host.Loading;
             } catch {
                 ReleaseSharedChildren(subscription, false);
@@ -127,7 +130,22 @@ public sealed class LegacyLoaderComboEngine<TCombo, TIn, TLoader, TState, TLoadi
                 throw;
             }
         }
-        if (IsForceRestart) foreach (TLoader child in owner.CoreLoaders) {
+        foreach (TLoader child in owner.CoreLoaders) {
+            // A running ordinary task still owns a thread and cancellation
+            // token. Let its engine retire both before replacing the run.
+            if (!child.SharedAcrossCombos && child.IsState(child.State, Host.Loading)) {
+                LegacyLoaderKind kind = Host.Kind(child);
+                if (kind == LegacyLoaderKind.Task) continue;
+                // A queued cancellation can leave a nested combo looking
+                // active. Reenter its scheduler to invalidate its own children.
+                if (kind == LegacyLoaderKind.Combo && owner.ComboGeneration > 1) {
+                    child.State = Host.Waiting;
+                    continue;
+                }
+            }
+            if (!IsForceRestart && (child.SharedAcrossCombos ||
+                (!child.IsState(child.State, Host.Failed) && !child.IsState(child.State, Host.Canceled)) ||
+                Host.Kind(child) != LegacyLoaderKind.Task)) continue;
             if (!child.SharedAcrossCombos) child.State = Host.Waiting;
             else lock (child.LockState) {
                 if (current == null || !ReferenceEquals(child.ComboListener, current)) return;
@@ -147,13 +165,15 @@ public sealed class LegacyLoaderComboEngine<TCombo, TIn, TLoader, TState, TLoadi
         // Do not leave a queued cancellation pointing at the login singleton:
         // the next caller may start it independently, without a new parent.
         ReleaseSharedChildren(current, true);
-        Host.RunInThread(CancelOwnedChildren);
+        Host.RunInThread(() => {
+            if (owner.IsState(owner.State, Host.Canceled)) CancelOwnedChildren();
+        });
     }
     public void Failed(Exception Ex) {
-        owner.Error = Ex;
         Action<TLoader, TState, TState>? current;
         lock (owner.LockState) {
             if (owner.AtOrAfterFinished) return;
+            owner.Error = Ex;
             current = subscription;
             subscription = null;
             owner.State = Host.Failed;
@@ -167,6 +187,7 @@ public sealed class LegacyLoaderComboEngine<TCombo, TIn, TLoader, TState, TLoadi
             if (!child.SharedAcrossCombos) child.Cancel();
     }
     private void SubTaskStateChanged(TLoader Loader, TState NewState, TState OldState) {
+        if (!owner.IsState(Loader.State, NewState) || !owner.IsState(owner.State, Host.Loading)) return;
         if (owner.IsState(NewState, Host.Loading) || owner.IsState(NewState, Host.Waiting)) return;
         if (owner.IsState(NewState, Host.Finished)) Update(Volatile.Read(ref subscription));
         else if (owner.IsState(NewState, Host.Canceled)) Cancel();
@@ -207,7 +228,10 @@ public sealed class LegacyLoaderComboEngine<TCombo, TIn, TLoader, TState, TLoadi
                     object? candidate = input is not null && child.GetType().GenericTypeArguments.First() == input.GetType() ? input : null;
                     if (child.ShouldStartForCombo(candidate, true)) {
                         Logger.Info($"由于输入条件变更，重启已完成的加载器 {child.Name}"); restart = true;
-                    } else input = child.TaskOutput;
+                    } else {
+                        if (!owner.IsState(child.State, Host.Finished)) return;
+                        input = child.TaskOutput;
+                    }
                 }
                 if (!restart) { if (child.Block && !isFinished) blocked = true; continue; }
             } else if (owner.IsState(child.State, Host.Loading)) {
@@ -221,6 +245,7 @@ public sealed class LegacyLoaderComboEngine<TCombo, TIn, TLoader, TState, TLoadi
             }
             isFinished = false;
             if (blocked) continue;
+            if (owner.AtOrAfterFinished || !ReferenceEquals(current, Volatile.Read(ref subscription))) return;
             if (input is not null) {
                 if (kind is LegacyLoaderKind.Task or LegacyLoaderKind.Combo)
                     child.Start(child.GetType().GenericTypeArguments.First() == input.GetType() ? input : null, owner.IsForceRestarting);
@@ -232,6 +257,7 @@ public sealed class LegacyLoaderComboEngine<TCombo, TIn, TLoader, TState, TLoadi
                 child.Cancel();
                 return;
             }
+            if (owner.IsState(child.State, Host.Canceled) || owner.IsState(child.State, Host.Failed)) return;
             if (child.Block) blocked = true;
         }
         if (isFinished && !owner.AtOrAfterFinished && ReferenceEquals(current, Volatile.Read(ref subscription))) {

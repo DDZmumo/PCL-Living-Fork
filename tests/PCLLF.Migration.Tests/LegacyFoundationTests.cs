@@ -5,7 +5,7 @@ using PCLCS;
 
 // Actual production C024c engines and unchanged pinned Shared. Original LF behavior,
 // including partial writes and VB conversions, remains the compatibility contract.
-internal static class LegacyFoundationTests {
+internal static partial class LegacyFoundationTests {
     internal static IEnumerable<(string Name, Action Run)> Cases() {
         yield return ("main termination preserves original statement continuation and thread Err state", LegacyMainTerminationTests.Run);
         yield return ("startup singleton retains real mutex exclusion partial rollback and Windows abandonment", StartupMutex);
@@ -17,6 +17,12 @@ internal static class LegacyFoundationTests {
         yield return ("foundation reads real legacy INI encodings and preserves resource bytes without global providers", () => InFixture(Files));
         yield return ("INI preserves Shared file addresses for native paths and Unix literal Windows names", () => InFixture(IniFileAddresses));
         yield return ("INI verified writes preserve bytes and cache on failure and merge concurrent ordinary writes", () => InFixture(IniTransactions));
+        yield return ("native drop paths keep long Unicode names and always release the drop handle", DropPaths);
+        yield return ("crash output falls back to Explorer in both views", () => InFixture(CrashOutput));
+        yield return ("modern snapshot names map to manifest IDs without rewriting legacy names", SnapshotNames);
+        yield return ("pack import keeps arguments and routes optional files by name", PackImport);
+        if (OperatingSystem.IsWindows())
+            yield return ("launcher folder recovery keeps the alias without recreating external paths", () => InFixture(FolderRecovery));
     }
     private static void StartupActivation() {
         List<string> order = new(); int pauses = 0, searches = 0;

@@ -380,7 +380,7 @@ namespace PCL
                 ModpackEnabled = new Func<global::System.Boolean>(() => ModModpackMode.Enabled && (ModModpackMode.Policy?.Locked(global::PCLCS.PackFeature.Export) ?? true)),
                 SetHelpEvent = new Action<global::System.String>(Value => global::PCL.CustomEventService.SetEventData(this.BtnAdvancedHelp, Value)),
                 CreateOption = new Func<global::PCL.ExportOption>(() => new global::PCL.ExportOption()),
-                TaskNames = new Func<global::System.Collections.Generic.IEnumerable<global::System.String>>(() => global::PCL.ModLoader.LoaderTaskbar.Select(Loader => Loader.Name)),
+                TaskNames = () => ModLoader.ConflictingTaskNames(),
                 ShowTasks = new Action(() => global::PCL.ModMain.FrmMain.PageChange((global::PCL.FormMain.PageStackData)global::PCL.FormMain.PageType.TaskManager)),
                 TempFolder = new Func<global::System.String>(() => global::PCL.ModMain.RequestTaskTempFolder()),
                 ReadConfigPath = new Func<global::System.String>(() => global::PCL.Settings.Get<string>("CacheExportConfig")),

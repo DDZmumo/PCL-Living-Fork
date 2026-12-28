@@ -42,13 +42,15 @@ public class InstanceResourceOnlineInfoData<TEntry, TVersion>
 public sealed class InstanceResourceOnlineHost<TVersion, TDownload> where TVersion : class where TDownload : class {
     public Func<JObject, int, TVersion?> ParseVersion = null!;
     public Func<TVersion, bool> DownloadAvailable = null!;
-    public Func<TVersion, int> Size = null!, ReleaseType = null!;
+    public Func<TVersion, long> Size = null!;
+    public Func<TVersion, int> ReleaseType = null!;
     public Func<TVersion, string?> Hash = null!, FileName = null!, Version = null!, Display = null!;
     public Func<TVersion, List<string>> DownloadUrls = null!;
     public Func<TVersion, DateTime> ReleaseDate = null!;
     public Func<TVersion, string, string, TDownload> ToNetFile = null!;
     public Func<string, HttpMethod, string?, JToken> Request = null!;
     public Func<string, uint> Fingerprint = null!;
+    public Func<string, CancellationToken, uint>? FingerprintWithCancellation;
     public Action<List<TDownload>, CancellationToken> Download = null!;
     public Action<Exception, string> Warn = null!;
 }
@@ -131,32 +133,43 @@ public sealed class InstanceResourceOnlineFiles<TEntry, TVersion, TDownload, TIn
             Func<string, uint>? fingerprint = null) {
         if (!Supported(kind) || string.IsNullOrWhiteSpace(gameVersion)) return new List<TInfo>();
         request ??= host.Request;
-        fingerprint ??= host.Fingerprint;
+        fingerprint ??= path => host.FingerprintWithCancellation?.Invoke(path, token) ?? host.Fingerprint(path);
         var result = new List<TInfo>();
+        var readable = new List<TInfo>();
         foreach (TEntry entry in items.Where(item => !item.IsDirectory)) {
             token.ThrowIfCancellationRequested();
-            ValidateEntry(root, entry);
             TInfo info = factory();
             info.Entry = entry;
-            info.Sha1 = FileHash(entry.FullPath!);
             result.Add(info);
+            try {
+                ValidateEntry(root, entry);
+                info.Sha1 = FileHash(entry.FullPath!);
+                readable.Add(info);
+            } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+                info.Status = LauncherText.Get("文件读取失败，请刷新后重试");
+                host.Warn(ex, $"读取本地资源失败：{entry.Name}");
+            }
         }
         if (result.Count == 0) return result;
         var failed = new List<string>();
+        var fingerprintFailures = new HashSet<TInfo>();
         // Preserve original platform batch order and failure/partial-result policy.
-        for (int offset = 0; offset < result.Count; offset += 100) {
-            List<TInfo> batch = result.Skip(offset).Take(100).ToList();
+        for (int offset = 0; offset < readable.Count; offset += 100) {
+            List<TInfo> batch = readable.Skip(offset).Take(100).ToList();
             token.ThrowIfCancellationRequested();
             try { CheckModrinth(batch, kind, gameVersion!, token, request); }
             catch (OperationCanceledException) { throw; }
+            catch (ThreadInterruptedException) { throw; }
             catch (Exception error) { failed.Add("Modrinth"); host.Warn(error, "检查本地资源的 Modrinth 更新失败"); }
             token.ThrowIfCancellationRequested();
-            try { CheckCurseForge(batch, kind, gameVersion!, token, request, fingerprint); }
+            try { CheckCurseForge(batch, kind, gameVersion!, token, request, fingerprint, fingerprintFailures); }
             catch (OperationCanceledException) { throw; }
+            catch (ThreadInterruptedException) { throw; }
             catch (Exception error) { failed.Add("CurseForge"); host.Warn(error, "检查本地资源的 CurseForge 更新失败"); }
         }
-        foreach (TInfo info in result) {
+        foreach (TInfo info in readable) {
             if (info.UpdateVersion is not null) info.Status = "可更新至 " + (host.Version(info.UpdateVersion!) ?? host.Display(info.UpdateVersion!));
+            else if (fingerprintFailures.Contains(info)) info.Status = LauncherText.Get("CurseForge 指纹读取失败，可重试");
             else if (info.CurrentVersion is not null) info.Status = "未发现适用于 Minecraft " + gameVersion + " 的更新";
             if (failed.Any()) info.Status += "（" + string.Join("、", failed.Distinct()) + " 查询失败，可重试）";
         }
@@ -213,9 +226,18 @@ public sealed class InstanceResourceOnlineFiles<TEntry, TVersion, TDownload, TIn
     }
 
     private void CheckCurseForge(List<TInfo> infos, int kind, string gameVersion, CancellationToken token,
-            Func<string, HttpMethod, string?, JToken> request, Func<string, uint> fingerprint) {
-        Dictionary<TInfo, uint> fingerprints = infos.ToDictionary(item => item, item => fingerprint(item.Entry.FullPath!));
+            Func<string, HttpMethod, string?, JToken> request, Func<string, uint> fingerprint, HashSet<TInfo> failed) {
+        Dictionary<TInfo, uint> fingerprints = new();
+        foreach (TInfo info in infos) {
+            token.ThrowIfCancellationRequested();
+            try { fingerprints.Add(info, fingerprint(info.Entry.FullPath!)); }
+            catch (Exception ex) when (ex is not (OperationCanceledException or ThreadInterruptedException)) {
+                failed.Add(info);
+                host.Warn(ex, $"计算本地资源的 CurseForge 指纹失败：{info.Entry.Name}");
+            }
+        }
         token.ThrowIfCancellationRequested();
+        if (fingerprints.Count == 0) return;
         JArray matches = (JArray)request("https://api.curseforge.com/v1/fingerprints/432", HttpMethod.Post,
             new JObject(new JProperty("fingerprints", new JArray(fingerprints.Values.Distinct()))).ToString())["data"]!["exactMatches"]!;
         List<int> ids = matches.Select(item => item["id"]!.ToObject<int>()).Distinct().ToList();
@@ -235,10 +257,19 @@ public sealed class InstanceResourceOnlineFiles<TEntry, TVersion, TDownload, TIn
             if (!address!.AbsolutePath.StartsWith(expectedPath, StringComparison.OrdinalIgnoreCase) &&
                     !(kind == 2 && address!.AbsolutePath.StartsWith("/minecraft/resourcepacks/", StringComparison.OrdinalIgnoreCase))) continue;
             JObject rawCurrent = (JObject)match["file"]!;
-            List<TInfo> matchedInfos = infos.Where(info => fingerprints[info] == rawCurrent["fileFingerprint"]!.ToObject<uint>() &&
-                ((JArray)rawCurrent["hashes"]!).Any(hash => SameText(
-                    hash["algo"]!.ToObject<int>() == 1 ? info.Sha1 : hash["algo"]!.ToObject<int>() == 2 ? FileHash(info.Entry.FullPath!, true) : "",
-                    hash["value"]!.ToString().ToLowerInvariant()))).ToList();
+            List<TInfo> matchedInfos = new();
+            foreach (var pair in fingerprints) {
+                if (pair.Value != rawCurrent["fileFingerprint"]!.ToObject<uint>()) continue;
+                TInfo info = pair.Key;
+                try {
+                    if (((JArray)rawCurrent["hashes"]!).Any(hash => SameText(
+                        hash["algo"]!.ToObject<int>() == 1 ? info.Sha1 : hash["algo"]!.ToObject<int>() == 2 ? FileHash(info.Entry.FullPath!, true) : "",
+                        hash["value"]!.ToString().ToLowerInvariant()))) matchedInfos.Add(info);
+                } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+                    failed.Add(info);
+                    host.Warn(ex, $"校验 CurseForge 本地资源失败：{info.Entry.Name}");
+                }
+            }
             if (matchedInfos.Count == 0) continue;
             TVersion? current = host.ParseVersion(rawCurrent, kind);
             foreach (TInfo info in matchedInfos) {

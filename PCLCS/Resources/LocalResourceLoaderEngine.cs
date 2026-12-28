@@ -129,7 +129,15 @@ public sealed partial class LocalResourceLoaderEngine<TLocal, TProject, TVersion
         ModLoaders loaders = target.ModLoaders;
         foreach (TLocal entry in entries) {
             if (canceled()) break;
-            string prefix = entry.ModrinthHash + target.VanillaName;
+            string prefix;
+            try {
+                prefix = entry.ModrinthHash + target.VanillaName;
+            }
+            catch (Exception ex) when (ex is not (OperationCanceledException or ThreadInterruptedException)) {
+                entry.OnlineDataLoaded = false;
+                host.Warn(ex, $"读取本地 Mod 哈希失败，已跳过此文件：{entry.File.Name}");
+                continue;
+            }
             string key = prefix + ((int)loaders).ToString(CultureInfo.InvariantCulture);
             JToken? cached = cache[key] ?? cache[prefix + loaders];
             if (cached is not null) {
@@ -166,7 +174,8 @@ public sealed partial class LocalResourceLoaderEngine<TLocal, TProject, TVersion
         int endedThreadCount = 0;
         // 每个工作线程独立收集候选，两个查询结束后再一次性发布更新。
         Dictionary<TLocal, (TVersion File, string Log)> modrinth = new(), curseForge = new();
-        bool modrinthFailed = false, curseForgeFailed = false;
+        HashSet<TLocal> fingerprintFailures = new();
+        bool modrinthFailed = false, curseForgeFailed = false, fingerprintCanceled = false;
         Thread currentTaskThread = Thread.CurrentThread;
         host.StartThread(() => {
             try { LoadModrinth(mods, vanillaVersion, loaders, task, currentTaskThread, modrinth); }
@@ -174,19 +183,24 @@ public sealed partial class LocalResourceLoaderEngine<TLocal, TProject, TVersion
             finally { Interlocked.Increment(ref endedThreadCount); }
         }, "Mod List Detail Loader Modrinth");
         host.StartThread(() => {
-            try { LoadCurseForge(mods, vanillaVersion, loaders, task, currentTaskThread, curseForge); }
+            try { LoadCurseForge(mods, vanillaVersion, loaders, task, currentTaskThread, curseForge, fingerprintFailures); }
+            catch (Exception ex) when (ex is ThreadInterruptedException ||
+                ex is OperationCanceledException && task.IsCanceledWithThread(currentTaskThread)) { fingerprintCanceled = true; }
             catch (Exception ex) { host.Warn(ex, "从 CurseForge 获取本地 Mod 信息失败"); curseForgeFailed = true; }
             finally { Interlocked.Increment(ref endedThreadCount); }
         }, "Mod List Detail Loader CurseForge");
         // 取消时不等待网络线程返回。
         while (Volatile.Read(ref endedThreadCount) != 2) { Thread.Sleep(10); if (task.IsCanceled()) return; }
+        if (fingerprintCanceled || task.IsCanceled()) return;
+        foreach (var failed in fingerprintFailures) failed.OnlineDataLoaded = false;
         mods = mods.Where(m => m.Project is not null).ToList();
         host.Info($"联网获取本地 Mod 信息完成，为 {mods.Count} 个 Mod 更新缓存");
         if (!mods.Any()) return;
         if (task.IsCanceled()) return;
         HashSet<string> changedKeys = new(StringComparer.Ordinal);
         foreach (TLocal entry in mods) {
-            entry.OnlineDataLoaded = !modrinthFailed && !curseForgeFailed;
+            bool cfUnavailable = curseForgeFailed || fingerprintFailures.Contains(entry);
+            entry.OnlineDataLoaded = !modrinthFailed && !cfUnavailable;
             modrinth.TryGetValue(entry, out var mr);
             curseForge.TryGetValue(entry, out var cf);
             var best = mr.File is null || (cf.File is not null && cf.File.ReleaseDate > mr.File.ReleaseDate) ? cf : mr;
@@ -195,7 +209,7 @@ public sealed partial class LocalResourceLoaderEngine<TLocal, TProject, TVersion
                 (best.File is null || best.File.ReleaseDate < cached.ReleaseDate) &&
                 (entry.ChangelogUrls.Count == 0 ||
                  (modrinthFailed && entry.ChangelogUrls.Any(url => url.StartsWith("https://modrinth.com/", StringComparison.OrdinalIgnoreCase))) ||
-                 (curseForgeFailed && entry.ChangelogUrls.Any(url => url.StartsWith("https://www.curseforge.com/", StringComparison.OrdinalIgnoreCase))));
+                 (cfUnavailable && entry.ChangelogUrls.Any(url => url.StartsWith("https://www.curseforge.com/", StringComparison.OrdinalIgnoreCase))));
             if (!keepCached) {
                 if (mr.File is not null && cf.File is not null && !string.IsNullOrEmpty(mr.File.Hash) &&
                     string.Equals(mr.File.Hash, cf.File.Hash, StringComparison.OrdinalIgnoreCase)) {
@@ -207,8 +221,10 @@ public sealed partial class LocalResourceLoaderEngine<TLocal, TProject, TVersion
                 if (entry.UpdateFile != best.File) entry.UpdateFile = best.File;
             }
             string key = entry.ModrinthHash + vanillaVersion + ((int)loaders).ToString(CultureInfo.InvariantCulture);
+            // Multiple paths can share a cache key. Prefer a complete lookup from
+            // this batch only, never a stale result from an earlier refresh.
+            if (!changedKeys.Add(key) && !entry.OnlineDataLoaded && (bool?)cache[key]?["OnlineDataLoaded"] == true) continue;
             cache[key] = entry.ToJson();
-            changedKeys.Add(key);
         }
         string path = host.TempPath() + @"Cache\LocalMod.json";
         // 只覆盖本轮刷新的条目，保留其他文件夹在联网期间写入的缓存。

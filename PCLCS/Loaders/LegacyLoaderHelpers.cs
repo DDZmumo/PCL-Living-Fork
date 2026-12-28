@@ -13,9 +13,42 @@ public sealed class LegacyLoaderTaskbar<TLoader, TState, TLoadingState>
     where TLoader : LegacyLoaderBase<TLoader, TState, TLoadingState> {
     private readonly LegacyLoaderHost<TLoader, TState, TLoadingState> host;
     private readonly LegacyLoaderTaskbarHost<TLoader> view;
+    // The UI can dismiss canceled/failed rows before their workers finish. Keep
+    // observing the real loaders without retaining old installation graphs.
+    private readonly Dictionary<int, WeakReference<TLoader>> tracked = new();
+    private bool Occupied(TLoader task) => task.IsState(task.State, host.Waiting) ||
+        task.IsState(task.State, host.Loading) || task.HasPendingTaskbarWork || task.HasActiveWorkload != false;
+    private void Track(TLoader task) {
+        lock (tracked) {
+            if (tracked.Count >= 32)
+                foreach (int id in tracked.Where(pair => !pair.Value.TryGetTarget(out _)).Select(pair => pair.Key).ToArray())
+                    tracked.Remove(id);
+            tracked[task.Uuid] = new(task);
+        }
+    }
+    public IEnumerable<string> ConflictingNames(string? targetPath = null) {
+        var candidates = new Dictionary<int, TLoader>();
+        foreach (var task in view.ReadTasks()) candidates[task.Uuid] = task;
+        KeyValuePair<int, WeakReference<TLoader>>[] snapshot;
+        lock (tracked) snapshot = tracked.ToArray();
+        foreach (var pair in snapshot) {
+            if (pair.Value.TryGetTarget(out var task) && Occupied(task)) {
+                candidates[pair.Key] = task;
+                continue;
+            }
+            lock (tracked) {
+                if (tracked.TryGetValue(pair.Key, out var current) && ReferenceEquals(current, pair.Value))
+                    tracked.Remove(pair.Key);
+            }
+        }
+        return candidates.Values.Where(task => Occupied(task) &&
+            (targetPath is null || task.TaskTargetPath is null || PathUtils.IsSame(task.TaskTargetPath, targetPath)))
+            .Select(task => task.Name);
+    }
     public LegacyLoaderTaskbar(LegacyLoaderHost<TLoader, TState, TLoadingState> host, LegacyLoaderTaskbarHost<TLoader> view) { this.host = host; this.view = view; }
     public void Add(TLoader Loader) {
         view.RemoveTaskFromSpeedPage(Loader);
+        Track(Loader);
         view.ReadTasks().Add(Loader);
         Logger.Info($"{Loader.Name} 已加入任务列表");
     }
@@ -32,6 +65,7 @@ public sealed class LegacyLoaderTaskbar<TLoader, TState, TLoadingState>
             foreach (TLoader task in view.ReadTasks()) {
                 if (view.ReadTasks().All(loader => !loader.IsState(loader.State, host.Loading)) ||
                     task.IsState(task.State, host.Waiting) || task.IsState(task.State, host.Canceled)) {
+                    if (Occupied(task)) Track(task);
                     view.RefreshTaskOnSpeedPage(task);
                     view.ReadTasks().Remove(task);
                     Logger.Info($"{task.Name} 已移出任务列表");

@@ -172,6 +172,7 @@ internal sealed class LauncherResourceBrowser : IDisposable
     private void StopLoader()
     {
         if (_loader is not { } loader) return;
+        Snapshot.Request?.CancelLabels();
         _loader = null;
         loader.OnStateChangedUi -= OnStateChanged;
         loader.Cancel();

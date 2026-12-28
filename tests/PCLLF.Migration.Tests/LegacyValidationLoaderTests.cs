@@ -17,11 +17,178 @@ internal static class LegacyValidationLoaderTests {
         yield return ("shared login does not retain old launch combos or forward stale callbacks", SharedLoginLifetime);
         yield return ("shared login reports consecutive input failures to each launch combo", SharedLoginInputFailures);
         yield return ("shared login drops canceled UI input and errors before replacing another login", SharedLoginInputBarrier);
+        yield return ("legacy input cancellation stops parent and never runs fallback input", InputCancellation);
+        yield return ("queued completion cannot reset a new run's UI state", LateCompletion);
+        yield return ("legacy canceled or superseded input cannot replace a newer run", StaleInput);
+        yield return ("legacy input respects parent restart before queued cancellation or startup", QueuedParentRestart);
+        yield return ("legacy queued cancellation replaces an active same-input child", () => RunningParentRestart(false));
+        yield return ("legacy queued cancellation interrupts the replaced child on force restart", () => RunningParentRestart(true));
+        yield return ("legacy queued cancellation replaces an active nested same-input child", () => RunningParentRestart(false, nested: true));
+        yield return ("legacy canceled non-interruptible worker cannot fail a reset task", ResetDuringCleanup);
         yield return ("legacy loader discards abandoned thread completion without completing its replacement twice", AbandonedThread);
         yield return ("legacy file loader cancellation retains real worker until flat payload cleanup and rejects late work", () => FileCancellation(false));
         yield return ("legacy file loader cancellation retains mixed generic nested payload through cleanup", () => FileCancellation(true));
         yield return ("legacy worker adapter reports cancellation before the real worker finishes cleanup", WorkerAdapterCancellation);
         yield return ("legacy loader workload observation retains canceled and superseded thread cleanup", WorkloadObservation);
+    }
+
+    private static void LateCompletion() {
+        var task = new TestTask<string, string>("queued UI", _ => { });
+        var dispatch = Host.RunInUi;
+        var pending = new Queue<Action>();
+        int completed = 0;
+        task.OnTaskbarCompletion(_ => completed++);
+        task.State = State.Loading;
+        try {
+            Host.RunInUi = pending.Enqueue;
+            task.State = State.Finished;
+        } finally { Host.RunInUi = dispatch; }
+        task.State = State.Loading;
+        while (pending.TryDequeue(out var notify)) notify();
+        Equal(UiState.Run, task.LoadingState);
+        Equal(1, completed);
+    }
+
+    private static void InputCancellation() {
+        foreach (Exception error in new Exception[] { new OperationCanceledException(), new ThreadInterruptedException(),
+            new AggregateException(new OperationCanceledException()), new IOException("broken input") }) {
+            bool canceled = error is not IOException;
+            State terminal = canceled ? State.Canceled : State.Failed;
+            int calls = 0;
+            var probe = new TestTask<string, string>("probe", _ => calls++) { CoreInputDelegate = new Func<string>(() => throw error) };
+            Equal(false, probe.Engine.ShouldStartForCombo(null, true));
+            Equal(terminal, probe.State);
+            Equal(canceled ? null : error, probe.Error);
+            foreach (bool shared in new[] { false, true }) {
+                var child = new TestTask<string, string>("input", _ => calls++) {
+                    SharedAcrossCombos = shared, CoreInputDelegate = new Func<string>(() => throw error)
+                };
+                var tail = new TestTask<string, string>("tail", _ => calls++);
+                var combo = new TestCombo<string>("combo", child, tail);
+                for (int attempt = 0; attempt < 2; attempt++) {
+                    combo.Start();
+                    Finish(combo, terminal);
+                    Equal(terminal, child.State);
+                    Equal(canceled ? null : error, combo.Error?.InnerException);
+                    Equal(State.Waiting, tail.State);
+                    if (shared) Equal<Root?>(null, child.Parent);
+                }
+                Equal(0, calls);
+                child.CoreInputDelegate = null;
+                combo.Start("retry");
+                Finish(combo, State.Finished);
+                Join(child.CoreLastRunningThread); Join(tail.CoreLastRunningThread);
+                Equal<Exception?>(null, child.Error); Equal<Exception?>(null, combo.Error);
+                Equal(2, calls);
+                calls = 0;
+            }
+        }
+    }
+
+    private static void ResetDuringCleanup() {
+        using ManualResetEventSlim entered = new(), release = new();
+        var child = new TestTask<string, string>("non-interruptible cleanup", _ => {
+            entered.Set();
+            release.Wait(5000);
+            throw new IOException("late failure");
+        }) { CoreInterruptOnCancel = false };
+        child.Start("first");
+        Thread? old = child.CoreLastRunningThread;
+        try {
+            True(entered.Wait(5000), "Non-interruptible worker did not start.");
+            child.Cancel();
+            child.State = State.Waiting;
+            Equal(true, child.HasActiveWorkload);
+        } finally { release.Set(); Join(old); }
+        Equal(State.Waiting, child.State);
+        Equal<Exception?>(null, child.Error);
+        Equal(false, child.HasActiveWorkload);
+    }
+
+    private static void RunningParentRestart(bool force, bool nested = false) {
+        using ManualResetEventSlim entered = new(), release = new(), interrupted = new(), replacement = new();
+        var dispatch = Host.RunInThread;
+        Queue<Action> pending = new();
+        int starts = 0;
+        var child = new TestTask<string, string>("active child", task => {
+            if (Interlocked.Increment(ref starts) == 1) {
+                entered.Set();
+                try { release.Wait(5000); }
+                catch (ThreadInterruptedException) { interrupted.Set(); throw; }
+            } else { task.CoreOutput = "replacement"; replacement.Set(); }
+        });
+        var parent = new TestCombo<string>("same input", nested ? new TestCombo<string>("nested", child) : child);
+        parent.Start("same");
+        Thread? old = child.CoreLastRunningThread;
+        try {
+            True(entered.Wait(5000), "Old run never started.");
+            Host.RunInThread = pending.Enqueue;
+            parent.Cancel();
+            parent.Start("same", force);
+            Host.RunInThread = dispatch;
+            while (pending.TryDequeue(out var callback)) callback();
+            True(replacement.Wait(1500), "The new combo reused the old child.");
+            True(interrupted.Wait(1500), "Old child was left running.");
+            Finish(parent, State.Finished);
+            Equal("replacement", child.CoreOutput);
+            Equal(2, starts);
+        } finally {
+            Host.RunInThread = dispatch;
+            release.Set(); Join(old); Join(child.CoreLastRunningThread);
+        }
+    }
+
+    private static void QueuedParentRestart() {
+        var dispatch = Host.RunInThread;
+        Queue<Action> pending = new();
+        int starts = 0;
+        var child = new TestTask<string, string>("old input", task => {
+            Interlocked.Increment(ref starts); task.CoreOutput = task.CoreInput;
+        });
+        var parent = new TestCombo<string>("restarted", child);
+        child.CoreInputDelegate = new Func<string>(() => {
+            Host.RunInThread = pending.Enqueue;
+            parent.Cancel();
+            parent.Start("replacement");
+            throw new IOException("superseded input");
+        });
+        try { parent.Start(); }
+        finally { Host.RunInThread = dispatch; }
+        Equal(State.Loading, parent.State);
+        Equal(State.Waiting, child.State);
+        Equal<Exception?>(null, child.Error);
+        while (pending.TryDequeue(out var callback)) callback();
+        Finish(parent, State.Finished); Join(child.CoreLastRunningThread);
+        Equal(1, starts); Equal("replacement", child.CoreOutput);
+    }
+
+    private static void StaleInput() {
+        foreach (bool cancel in new[] { true, false })
+        foreach (Exception? error in new Exception?[] { null, new IOException("old"), new ThreadInterruptedException() }) {
+            using ManualResetEventSlim entered = new(), release = new();
+            int runs = 0;
+            var child = new TestTask<string, string>("overlapping starts", task => {
+                Interlocked.Increment(ref runs); task.CoreOutput = task.CoreInput;
+            }) { CoreInputDelegate = new Func<string>(() => {
+                entered.Set();
+                if (!release.Wait(5000)) throw new TimeoutException();
+                if (error is not null) throw error;
+                return "stale";
+            }) };
+            var previous = Task.Run(() => child.Start());
+            try {
+                True(entered.Wait(5000), "Input was not requested.");
+                if (cancel) {
+                    child.Cancel();
+                    Equal(State.Canceled, child.State);
+                }
+                child.Start("replacement", true);
+                Finish(child, State.Finished); Join(child.CoreLastRunningThread);
+            } finally { release.Set(); True(previous.Wait(5000), "Old input did not return."); }
+            Equal("replacement", child.CoreOutput); Equal("replacement", child.CoreInput);
+            Equal(State.Finished, child.State); Equal<Exception?>(null, child.Error);
+            Equal(1, runs);
+        }
     }
 
     private static void WorkloadObservation() {
@@ -32,20 +199,55 @@ internal static class LegacyValidationLoaderTests {
             (first ? enteredFirst : enteredSecond).Set();
             if (!(first ? releaseFirst : releaseSecond).Wait(10000)) throw new TimeoutException("Owned workload was not released.");
         }) { CoreInterruptOnCancel = false };
+        ConcurrentList<Root> rows = new();
+        var taskbar = new LegacyLoaderTaskbar<Root, State, UiState>(Host, new() {
+            ReadTasks = () => rows, ReadProgress = () => 1, ReadLastState = () => 0,
+            WriteProgress = _ => { }, WriteLastState = _ => { }, SetExtraDownloadProgress = _ => { },
+            SetTaskbarValue = _ => { }, SetTaskbarState = _ => { }, RemoveTaskFromSpeedPage = _ => { },
+            RefreshTaskOnSpeedPage = _ => { }
+        });
+        taskbar.Add(task);
+        taskbar.Refresh();
+        Equal(true, taskbar.ConflictingNames().Contains(task.Name));
         Thread? firstThread = null, secondThread = null;
         try {
             task.Start(1); firstThread = task.CoreLastRunningThread;
             if (!enteredFirst.Wait(5000)) throw new TimeoutException("First real loader thread did not enter.");
             task.Cancel();
             Equal(State.Canceled, task.State); Equal(true, task.HasActiveWorkload);
+            taskbar.Refresh();
+            Equal(0, rows.Count);
+            Equal(true, taskbar.ConflictingNames().Contains(task.Name));
             task.Start(2, true); secondThread = task.CoreLastRunningThread;
             if (!enteredSecond.Wait(5000)) throw new TimeoutException("Replacement real loader thread did not enter.");
             releaseSecond.Set();
             if (!secondThread!.Join(5000)) throw new TimeoutException("Replacement loader did not finish.");
             Equal(State.Finished, task.State); Equal(true, task.HasActiveWorkload);
+            Equal(true, taskbar.ConflictingNames().Contains(task.Name));
             releaseFirst.Set();
             if (!firstThread!.Join(5000)) throw new TimeoutException("Superseded cleanup did not finish.");
             Equal(false, task.HasActiveWorkload); Equal(1, task.PreviewFinishes);
+            Equal(false, taskbar.ConflictingNames().Contains(task.Name));
+            // The install UI callback can itself enqueue a delayed directory
+            // cleanup. Neither delay should leave an admission gap.
+            var ui = Host.RunInUi;
+            try {
+                Queue<Action> callbacks = new();
+                Host.RunInUi = callbacks.Enqueue;
+                var deferred = new TestTask<int, int>("install cleanup", _ => { });
+                bool cleanup = false;
+                deferred.OnTaskbarCompletion(loader => loader.ScheduleTaskbarWork(callbacks.Enqueue, () => cleanup = true));
+                taskbar.Add(deferred);
+                deferred.State = State.Failed;
+                taskbar.Refresh();
+                Equal(true, taskbar.ConflictingNames().Contains(deferred.Name));
+                callbacks.Dequeue()();
+                Equal(false, cleanup);
+                Equal(true, taskbar.ConflictingNames().Contains(deferred.Name));
+                while (callbacks.TryDequeue(out var callback)) callback();
+                Equal(true, cleanup);
+                Equal(false, taskbar.ConflictingNames().Contains(deferred.Name));
+            } finally { Host.RunInUi = ui; }
         } finally {
             releaseFirst.Set(); releaseSecond.Set();
             if (firstThread is not null && !firstThread.Join(5000)) throw new TimeoutException("Owned first loader cleanup failed.");
@@ -285,7 +487,7 @@ internal static class LegacyValidationLoaderTests {
         incompatible.CoreInputDelegate = () => { delegateCalls++; return 7; };
         Throws<InvalidCastException>(() => incompatible.Engine.StartGetInput());
         int input = 0;
-        Equal(true, incompatible.Engine.ShouldStart(ref input));
+        Equal(false, incompatible.Engine.ShouldStart(ref input));
         Equal(0, input); Equal(0, delegateCalls); Equal(State.Failed, incompatible.State);
         True(incompatible.Error is InvalidCastException, "The stored Func<object> was adapted instead of preserving LF's delegate cast.");
     }

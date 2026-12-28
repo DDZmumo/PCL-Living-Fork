@@ -160,7 +160,7 @@ namespace PCL
                 Error = new Func<global::System.Exception>(() => this.Loader.Error),
                 AllDrops = new Func<global::System.Collections.Generic.List<global::System.Int32>>(() => global::PCL.ModDownload.AllDrops),
                 Item = new Func<global::System.Object, global::System.Object, global::System.Boolean, global::System.Windows.Controls.ComboBoxItem>((Content, Tag, Selected) => new global::PCL.MyComboBoxItem() { Content = Content, Tag = Tag, IsSelected = Selected }),
-                ProjectItem = new Func<global::PCL.ResourceProject, global::System.Boolean, global::System.Boolean, global::System.Windows.FrameworkElement>((Project, ShowVersion, ShowLoader) => Project.ToResourceItem(ShowVersion, ShowLoader))
+                ProjectItem = (project, showVersion, showLoader) => project.ToResourceItem(showVersion, showLoader, Search: Loader.Input)
             };
         }
 
@@ -305,7 +305,7 @@ namespace PCL
                 bool showVersion = input.GameVersion is null;
                 bool showLoader = input.ModLoaders == ModLoaders.None && input.Type is ResourceTypes.Mod or ResourceTypes.ModPack;
                 foreach (ResourceProject project in projects.Take(resultPageSize))
-                    rows.Children.Add(project.ToResourceItem(showVersion, showLoader, input.Type));
+                    rows.Children.Add(project.ToResourceItem(showVersion, showLoader, input.Type, Search: input));
                 previewInput = input;
                 previewRows = rows;
                 Service.ShowPendingPage(rows.Children.Count >= resultPageSize);

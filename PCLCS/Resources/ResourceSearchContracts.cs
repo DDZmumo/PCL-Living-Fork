@@ -38,6 +38,10 @@ public class ResourceSearchRequestData<TProject, TResult>
     public string? GameVersion, SearchText;
     public ResourcePlatforms Sources = ResourcePlatforms.Any;
     public ResourceSearchRequestData(ResourceTypes type, TResult storage, int targetResultCount) { Type = type; Storage = storage; TargetResultCount = targetResultCount; }
+    public bool ShowVersionLoaders => Type == ResourceTypes.Mod && ModLoaders == ModLoaders.None &&
+        !string.IsNullOrWhiteSpace(GameVersion) && (Sources & ResourcePlatforms.Modrinth) != 0;
+    public bool NeedsLoaderLabel(TProject project) => ShowVersionLoaders && project.Platform == ResourcePlatforms.Modrinth &&
+        (project.Types & ResourceTypes.Mod) != 0;
     public bool CanContinue {
         get {
             if (Tag.StartsWithF("/") || !Sources.HasFlagF(ResourcePlatforms.CurseForge)) Storage.CurseForgeTotal = 0;

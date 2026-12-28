@@ -22,7 +22,7 @@ public sealed partial class MinecraftInstallEngine<TLoader, TNetFile, TInstance,
         try {
             string id = info.Inherit;
             string? target = host.SaveFile(info.FileName.Replace("-SNAPSHOT", ""), "jar", "LiteLoader 安装器");
-            if (target is null || Duplicate("LiteLoader " + id + " 下载")) return;
+            if (target is null || Duplicate("LiteLoader " + id + " 安装器下载")) return;
             List<string> addresses = new();
             if (info.IsLegacy) {
                 switch (info.Inherit) {

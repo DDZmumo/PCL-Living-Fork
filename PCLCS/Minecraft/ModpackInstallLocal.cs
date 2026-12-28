@@ -29,6 +29,43 @@ public sealed partial class ModpackInstallEngine<TLoader, TNetFile, TVersion, TP
         List<TLoader> mergeLoaders = host.InstallGame(instanceName, versionFolder, new McComponents(json["gameVersion"]!.ToString(), new Dictionary<ModLoaders, string>()), minecraftFolder);
         return Start("HMCL 整合包安装：" + instanceName + " ", new List<TLoader> { PackCombo(installLoaders), GameCombo(mergeLoaders) }, versionFolder);
     }
+    private static string? ReadPackArguments(JToken? value) {
+        // JValue implements IEnumerable, but enumerating a scalar loses the entire string.
+        string? text = value switch {
+            { Type: JTokenType.String } => (string?)value,
+            JArray array => string.Join(" ", array.Where(item => item.Type == JTokenType.String)
+                .Select(item => (string?)item).Where(part => !string.IsNullOrWhiteSpace(part))),
+            _ => null
+        };
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        if (text.Length > 32767 || text.IndexOfAny(['\r', '\n', '\0', '\u0085', '\u2028', '\u2029', '\f']) >= 0)
+            throw new InvalidDataException(LauncherText.Get("整合包启动参数过长或含有无效字符。"));
+        return text;
+    }
+
+    internal (string? Jvm, string? Game) ConfirmPackArguments(JObject? launchInfo, string? setup = null) {
+        // Include arguments supplied in the extracted override as well. Only approved values
+        // may reach the new instance, even when the pack duplicates keys in Setup.ini.
+        string? ini = setup is not null && FileUtils.Exists(setup) ? LegacyBaseOperations.ReadLegacyText(setup) : null;
+        var settings = ini is null ? null : LegacyBaseOperations.ParseIni(ini);
+        string? jvm = ReadPackArguments(launchInfo?["javaArgument"]) ??
+            ReadPackArguments(settings?.GetValueOrDefault("VersionAdvanceJvm"));
+        string? game = ReadPackArguments(launchInfo?["launchArgument"]) ??
+            ReadPackArguments(settings?.GetValueOrDefault("VersionAdvanceGame"));
+        if (ini is not null && (settings!.ContainsKey("VersionAdvanceJvm") || settings.ContainsKey("VersionAdvanceGame"))) {
+            string clean = LegacyBaseOperations.ReplaceIniValue(ini.ReplaceLineEndings("\n"), "VersionAdvanceJvm", null);
+            clean = LegacyBaseOperations.ReplaceIniValue(clean, "VersionAdvanceGame", null);
+            FileUtils.WriteAtomic(setup!, new UTF8Encoding(false).GetBytes(clean));
+            host.ClearIniCache(setup!);
+        }
+        if (jvm is null && game is null) return default;
+        string prompt = LauncherText.Get("该整合包提供了自定义启动参数，可能改变游戏启动行为。请仅在信任来源时导入。跳过参数仍可继续安装。");
+        if (jvm is not null) prompt += "\r\n\r\n" + LauncherText.Format("Java 虚拟机参数：{0}", jvm);
+        if (game is not null) prompt += "\r\n\r\n" + LauncherText.Format("游戏参数：{0}", game);
+        return Message(prompt, LauncherText.Get("整合包启动参数"), LauncherText.Get("导入参数"), LauncherText.Get("跳过"),
+            warn: true, wait: true) == 1 ? (jvm, game) : default;
+    }
+
     public TLoader InstallPackMCBBS(string fileAddress, ZipArchive archive, string archiveBaseFolder, string? instanceName = null) {
         JObject json;
         try {
@@ -39,15 +76,6 @@ public sealed partial class ModpackInstallEngine<TLoader, TNetFile, TVersion, TP
         if (instanceName is null) instanceName = SelectName((string?)(json["name"] ?? new JValue("")), minecraftFolder);
         string versionFolder = Path.Combine(minecraftFolder, "versions", instanceName!) + "\\";
         string installTemp = host.RequestTempFolder(), setupFile = versionFolder + "PCL\\Setup.ini";
-        List<TLoader> installLoaders = new() { host.TextIntTask("解压整合包文件", task => {
-            ExtractModpackFiles(installTemp, fileAddress, task.Cancellation(), task.ProgressProvider(0.6));
-            CopyOverrideDirectory(installTemp + archiveBaseFolder + "overrides", versionFolder, null!);
-            if (json["launchInfo"] is not null) {
-                JObject launchInfo = (JObject)json["launchInfo"]!;
-                if (launchInfo.ContainsKey("javaArgument")) host.WriteIni(setupFile, "VersionAdvanceJvm", string.Join(" ", launchInfo["javaArgument"]!));
-                if (launchInfo.ContainsKey("launchArgument")) host.WriteIni(setupFile, "VersionAdvanceGame", string.Join(" ", launchInfo["launchArgument"]!));
-            }
-        }, new MinecraftDownloadLoaderSettings { ProgressWeight = ExtractWeight(fileAddress), Block = false }) };
         if (json["addons"] is null) throw new Exception("该 MCBBS 整合包未提供游戏版本附加信息，无法安装！");
         Dictionary<string, string> addons = new();
         foreach (JToken entry in json["addons"]!) addons.Add((string)entry["id"]!, (string)entry["version"]!);
@@ -67,6 +95,15 @@ public sealed partial class ModpackInstallEngine<TLoader, TNetFile, TVersion, TP
             if (entry is null) throw new Exception("OptiFine 列表中没有整合包所需的 OptiFine " + addons["optifine"] + "（Minecraft " + addons["game"] + "）");
             optiFineEntry = JObject.FromObject(entry);
         }
+        List<TLoader> installLoaders = new() { host.TextIntTask("解压整合包文件", task => {
+            ExtractModpackFiles(installTemp, fileAddress, task.Cancellation(), task.ProgressProvider(0.6));
+            string overrides = installTemp + archiveBaseFolder + "overrides";
+            var (jvm, game) = ConfirmPackArguments(json["launchInfo"] as JObject, Path.Combine(overrides, "PCL", "Setup.ini"));
+            task.Cancellation().ThrowIfCancellationRequested();
+            CopyOverrideDirectory(overrides, versionFolder, null!);
+            if (jvm is not null) host.WriteIni(setupFile, "VersionAdvanceJvm", jvm);
+            if (game is not null) host.WriteIni(setupFile, "VersionAdvanceGame", game);
+        }, new MinecraftDownloadLoaderSettings { ProgressWeight = ExtractWeight(fileAddress), Block = false }) };
         List<TLoader> mergeLoaders = host.InstallGame(instanceName!, versionFolder, new McComponents(addons["game"], versions, optiFineEntry), minecraftFolder);
         return Start("MCBBS 整合包安装：" + instanceName + " ", new List<TLoader> { PackCombo(installLoaders), GameCombo(mergeLoaders) }, versionFolder);
     }

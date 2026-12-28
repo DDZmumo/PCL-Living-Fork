@@ -1,8 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Controls;
 using MeloongCore;
 using Newtonsoft.Json.Linq;
 using PCLCS;
@@ -13,6 +16,45 @@ namespace PCL
     {
         public class SearchRequest : ResourceSearchRequestData<ResourceProject, SearchResult>
         {
+            // Previews and the final list can share a row. Complete only this request's labels,
+            // so changing page or starting a new search never updates a different row.
+            private readonly TaskCompletionSource<IReadOnlyDictionary<string, string>> labels = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            private volatile bool labelsCanceled;
+            internal void CancelLabels()
+            {
+                labelsCanceled = true;
+                labels.TrySetResult(null);
+            }
+            internal async void ShowLoaderLabel(ResourceProject project, TextBlock target, string suffix = "")
+            {
+                if (!NeedsLoaderLabel(project)) return;
+                target.Text = LauncherText.Get("兼容性待确认") + suffix;
+                var values = await labels.Task.ConfigureAwait(false);
+                if (labelsCanceled || values is null || project.Id is null || !values.TryGetValue(project.Id, out var label)) return;
+                void Apply() { if (!labelsCanceled) target.Text = label + suffix; }
+                if (target.Dispatcher.CheckAccess()) Apply();
+                else if (!target.Dispatcher.HasShutdownStarted) _ = target.Dispatcher.InvokeAsync(Apply);
+            }
+            internal void LoadLabels(Func<bool> canceled)
+            {
+                if (!ShowVersionLoaders || PresentationPageSize <= 0 || canceled()) return;
+                int last = Math.Max(0, (Storage.Results.Count - 1) / PresentationPageSize);
+                int page = Math.Min(last, (TargetResultCount - 1) / PresentationPageSize);
+                var projects = Storage.Results.Skip(page * PresentationPageSize).Take(PresentationPageSize).ToArray();
+                _ = Task.Run(() => {
+                    bool Stopped() => labelsCanceled || canceled();
+                    try
+                    {
+                        var values = Engine.PageLoaderLabels(this, projects, Stopped);
+                        labels.TrySetResult(Stopped() ? null : values);
+                    }
+                    catch (Exception error)
+                    {
+                        CancelLabels();
+                        Logger.Warn(error, "无法显示 Modrinth 搜索结果的加载器");
+                    }
+                });
+            }
             public SearchRequest(ResourceTypes Type, SearchResult Storage, int TargetResultCount) : base(Type, Storage, TargetResultCount)
             {
             }
@@ -81,6 +123,7 @@ namespace PCL
             }, ShowAvailable is not null && input.PresentationPageSize > 0 &&
                 ModMain.FrmMain?.GlassShellActive == true
                 ? results => ShowAvailable(input, results) : null);
+            if (ShowAvailable is not null) input.LoadLabels(Canceled);
         }
     }
 }

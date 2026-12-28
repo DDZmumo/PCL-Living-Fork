@@ -58,6 +58,7 @@ public sealed class LegacyMinecraftFolderLoader<TFolder, TFolderKind>(LegacyMine
             if ((!cacheFolders.Any() || !PathUtils.IsSame(mojangPath, cacheFolders[0].Location)) && DirectoryUtils.Exists(mojangPath + "versions\\"))
                 cacheFolders.Add(Folder("官方启动器文件夹", mojangPath, 0));
 
+            string defaultFolder = Path.Combine(host.BasePath(), ".minecraft") + Path.DirectorySeparatorChar;
             foreach (string folder in host.ReadString("LaunchFolders")!.ToString().Split('|', true)) {
                 if (folder == "") continue;
                 if (!folder.Contains(">") || !folder.EndsWithF("\\")) {
@@ -67,6 +68,12 @@ public sealed class LegacyMinecraftFolderLoader<TFolder, TFolderKind>(LegacyMine
                 string folderName = folder.BeforeFirst(">");
                 string folderPath = folder.AfterFirst(">");
                 try {
+                    // A named launcher-local folder can disappear between runs. Never create a
+                    // configured external folder (in particular a currently disconnected drive).
+                    if (PathUtils.IsSame(folderPath, defaultFolder) && !DirectoryUtils.Exists(defaultFolder)) {
+                        DirectoryUtils.Create(Path.Combine(defaultFolder, "versions"));
+                        cacheFolders.Add(Folder("当前文件夹", defaultFolder, 0));
+                    }
                     host.CheckPermission(folderPath);
                     bool renamed = false;
                     foreach (TFolder originalFolder in cacheFolders) {
@@ -89,8 +96,8 @@ public sealed class LegacyMinecraftFolderLoader<TFolder, TFolderKind>(LegacyMine
             if (!newSetup.Any()) newSetup.Add("");
             if (!host.ModpackEnabled()) host.WriteString("LaunchFolders", newSetup.Join('|'));
             if (!cacheFolders.Any()) {
-                DirectoryUtils.Create(host.BasePath() + ".minecraft\\versions\\");
-                cacheFolders.Add(Folder("当前文件夹", host.BasePath() + ".minecraft\\", 0));
+                DirectoryUtils.Create(Path.Combine(defaultFolder, "versions"));
+                cacheFolders.Add(Folder("当前文件夹", defaultFolder, 0));
             }
             foreach (TFolder folder in cacheFolders) host.CreateLauncherProfiles(folder.Location);
             if (host.ReadBoolean("SystemDebugDelay")) host.RandomDelay(200, 2000);

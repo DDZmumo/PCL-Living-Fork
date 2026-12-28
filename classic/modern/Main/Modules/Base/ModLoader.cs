@@ -527,6 +527,9 @@ namespace PCL
             InputType ILegacyLoaderComboData<LoaderBase, InputType>.CoreInput { get => CoreInput; set => CoreInput = value; }
         }
 
+        internal static IEnumerable<string> ConflictingTaskNames(string targetPath = null) =>
+            NativeTaskbar.ConflictingNames(targetPath);
+
         public static ConcurrentList<LoaderBase> LoaderTaskbar {
             get => LauncherApplicationServices.TaskOwner.RuntimeTasks;
             set => LauncherApplicationServices.TaskOwner.RuntimeTasks = value;

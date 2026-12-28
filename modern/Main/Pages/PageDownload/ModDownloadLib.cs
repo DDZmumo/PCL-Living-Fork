@@ -254,7 +254,7 @@ namespace PCL
             }
             public global::System.Collections.Generic.IEnumerable<global::System.String> TaskbarNames()
             {
-                return global::PCL.ModLoader.LoaderTaskbar.Select(Loader => Loader.Name);
+                return ModLoader.ConflictingTaskNames();
             }
         }
 

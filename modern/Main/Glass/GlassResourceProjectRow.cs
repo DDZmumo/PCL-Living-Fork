@@ -27,7 +27,7 @@ internal sealed class GlassResourceProjectRow : Grid
     internal ResourceProject Project { get; }
 
     internal GlassResourceProjectRow(ResourceProject project, GlassPageResources resources, bool showVersion, bool showLoader, Action? open,
-        bool showStatistics = true, string? compatibilityNotice = null)
+        bool showStatistics = true, string? compatibilityNotice = null, ResourceSearcher.SearchRequest? search = null)
     {
         Project = project;
         MinHeight = RowHeight;
@@ -65,6 +65,7 @@ internal sealed class GlassResourceProjectRow : Grid
             _ => ""
         };
         var metadata = resources.Note(string.Join(" · ", new[] { version, project.Platform.ToString(), compatibilityNotice }.Where(part => !string.IsNullOrEmpty(part))), 12);
+        if (showLoader) search?.ShowLoaderLabel(project, metadata, " · " + project.Platform);
         metadata.TextWrapping = TextWrapping.NoWrap;
         metadata.TextTrimming = TextTrimming.CharacterEllipsis;
         metadata.Margin = new Thickness(0, 2, 0, 0);

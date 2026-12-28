@@ -1,14 +1,14 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Text;
-using Microsoft.VisualBasic.CompilerServices;
 
 namespace PCLCS.Startup;
 
 // Original LF Modules/ThirdParty/DragHelper.vb attribution:
 // https://blog.csdn.net/simpleman2000/article/details/140952294
-// Port the existing source and Win32 ABI; no CE drop policy or new long-name/recovery behavior.
+// Native drag-and-drop ABI shared by both launchers.
 [StructLayout(LayoutKind.Sequential)]
 public struct LegacyDropPoint { public int X, Y; }
 [StructLayout(LayoutKind.Sequential)]
@@ -54,11 +54,22 @@ public static class LegacyWindowDragNative {
     public static bool TryGetDropInfo(int message, IntPtr wParam, ref string[]? files, ref LegacyDropPoint point, LegacyDragNativeApi? native = null) {
         LegacyDragNativeApi api = native ?? new(); files = null; point = new();
         if (message != DropFiles) return false;
-        uint fileCount = api.QueryFile(wParam, uint.MaxValue, null, 0); files = new string[Conversions.ToInteger(fileCount)];
-        uint last = checked((uint)checked(Conversions.ToInteger(fileCount) - 1));
-        for (uint index = 0; index <= last; index = checked(index + 1)) {
-            StringBuilder text = new(260); uint count = api.QueryFile(wParam, index, text, text.Capacity); if (count > 0) files[index] = text.ToString();
-        }
-        api.QueryPoint(wParam, ref point); api.Finish(wParam); return true;
+        try {
+            uint count = api.QueryFile(wParam, uint.MaxValue, null, 0);
+            if (count == 0 || count > int.MaxValue) return false;
+            var paths = new List<string>();
+            for (uint index = 0; index < count; index++) {
+                // DragQueryFileW reports the required length without the terminating NUL.
+                uint length = api.QueryFile(wParam, index, null, 0);
+                if (length is 0 or > 32767) continue;
+                var text = new StringBuilder((int)length + 1);
+                if (api.QueryFile(wParam, index, text, text.Capacity) == length && text.Length == length)
+                    paths.Add(text.ToString());
+            }
+            if (paths.Count == 0) return false;
+            api.QueryPoint(wParam, ref point);
+            files = paths.ToArray();
+            return true;
+        } finally { api.Finish(wParam); }
     }
 }

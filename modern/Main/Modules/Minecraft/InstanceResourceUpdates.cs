@@ -32,7 +32,7 @@ namespace PCL
             {
                 ParseVersion = new Func<JObject, int, ResourceVersion>((Data, Kind) => ResourceVersion.FromPlatformJson(Data, Kind == (int)InstanceResourceKind.ResourcePacks ? ResourceTypes.ResourcePack : ResourceTypes.Shader)),
                 DownloadAvailable = new Func<ResourceVersion, bool>(Value => Value.DownloadAvailable),
-                Size = new Func<ResourceVersion, int>(Value => Value.Size),
+                Size = new Func<ResourceVersion, long>(Value => Value.Size),
                 ReleaseType = new Func<ResourceVersion, int>(Value => (int)Value.ReleaseType),
                 Hash = new Func<ResourceVersion, string>(Value => Value.Hash),
                 FileName = new Func<ResourceVersion, string>(Value => Value.FileName),
@@ -42,7 +42,7 @@ namespace PCL
                 ReleaseDate = new Func<ResourceVersion, DateTime>(Value => Value.ReleaseDate),
                 ToNetFile = new Func<ResourceVersion, string, string, ModNet.NetFile>((Value, FileName, GameVersion) => Value.ToNetFile(FileName, ResourceVersion.DownloadReason.Update, GameVersion)),
                 Request = new Func<string, HttpMethod, string, JToken>((Url, Method, Body) => ModDownload.DlModRequest(Url, Method, Body, Body is null ? null : "application/json")),
-                Fingerprint = new Func<string, uint>(FileName => new LocalResourceFile(FileName).CurseForgeHash),
+                FingerprintWithCancellation = (path, token) => new LocalResourceFile(path).GetCurseForgeHash(() => token.IsCancellationRequested),
                 Download = DownloadVersions,
                 Warn = new Action<Exception, string>((ErrorValue, Message) => Logger.Warn(ErrorValue, Message))
             };
