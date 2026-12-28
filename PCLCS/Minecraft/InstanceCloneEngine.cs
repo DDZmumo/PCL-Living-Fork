@@ -25,7 +25,7 @@ public sealed partial class InstanceCloneEngine<TInstance, TOptions, TResult, TC
     private const int MaxFiles = 200000;
     private const long MaxBytes = 512L * 1024 * 1024 * 1024;
     private static readonly string[] EnvironmentFolders = { "mods", "coremods", "config", "defaultconfigs", "configureddefaults", "kubejs", "scripts", "resources", "resourcepacks", "shaderpacks", "texturepacks", "schematics", "global_packs", "openloader" };
-    private static readonly HashSet<string> SetupKeys = new(new[] { "VersionRamType", "VersionRamCustom", "VersionRamOptimize", "VersionArgumentTitle", "VersionArgumentInfo", "VersionArgumentJavaSelect", "VersionArgumentJavaV2", "VersionArgumentJavaRange", "VersionAdvanceAssets", "VersionAdvanceAssetsV2", "VersionAdvanceDisableJLW", "VersionAdvanceDisableLUA", "VersionAdvanceDisableModUpdate", "VersionAdvanceGC", "CustomInfo", "Logo", "LogoCustom" }, StringComparer.Ordinal);
+    private static readonly HashSet<string> SetupKeys = new(new[] { "VersionRamType", "VersionRamCustom", "VersionRamOptimize", "VersionArgumentTitle", "VersionArgumentInfo", "VersionArgumentJavaSelect", "VersionArgumentJavaV2", "VersionArgumentJavaRange", "VersionAdvanceAssets", "VersionAdvanceAssetsV2", "VersionAdvanceDisableJLW", "VersionAdvanceDisableKeybindPatch", "VersionAdvanceDisableLUA", "VersionAdvanceDisableModUpdate", "VersionAdvanceGC", "CustomInfo", "Logo", "LogoCustom" }, StringComparer.Ordinal);
     public readonly object Gate;
     private readonly InstanceCloneHost<TInstance> host;
     private readonly Func<TOptions> createOptions;

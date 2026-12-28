@@ -285,7 +285,9 @@
                         <local:MyCheckBox Height="28" Text="{lang:Tr '关闭文件校验'}" x:Name="CheckAdvanceAssetsV2" local:SettingService.Key="VersionAdvanceAssetsV2"
                                           ToolTip="{lang:Tr '完全不更改 assets；不校验 libraries、第三方登录库与版本主 jar 文件是否被修改。&#xa;如果你没有修改相关文件，请勿勾选此项。'}" />
                         <local:MyCheckBox Height="28" Text="{lang:Tr '禁用 Java Launch Wrapper'}" x:Name="CheckAdvanceDisableJLW" local:SettingService.Key="VersionAdvanceDisableJLW"
-                                          ToolTip="{lang:Tr '是否使用 Java Launch Wrapper 修复 Java 18- 在中文路径下可能无法正常启动的问题。&#xa;详见：https://github.com/00ll00/java_launch_wrapper'}" />
+                                          ToolTip="{lang:Tr '全局或实例中任一处开启此选项，下次启动游戏时即禁用 JLW。旧版 Java 可能无法处理中文路径。&#xa;详见：https://github.com/00ll00/java_launch_wrapper'}" />
+                        <local:MyCheckBox Height="28" Text="{lang:Tr '禁用模组键位保护补丁'}" local:SettingService.Key="VersionAdvanceDisableKeybindPatch"
+                                          ToolTip="{lang:Tr '全局或实例中任一处开启此选项，下次启动游戏时即禁用补丁。部分 Forge 或 NeoForge 版本可能会重置模组键位。'}" />
                         <local:MyCheckBox Height="28" Text="{lang:Tr '禁用 LWJGL Unsafe Agent'}" local:SettingService.Key="VersionAdvanceDisableLUA"
                                           ToolTip="{lang:Tr '是否使用 LWJGL Unsafe Agent 修复 LWJGL 3.4.1 的一个性能问题。&#xa;详见：https://github.com/HMCL-dev/lwjgl-unsafe-agent'}" />
                     </StackPanel>

@@ -190,6 +190,7 @@ internal sealed partial class LaunchProcessChecksScope : IDisposable
         try {
             service.McLaunchArgumentMain(new());
             string line = (string)Native.State(typeof(ModLaunch), "McLaunchArgument").GetValue(null)!;
+            Native.Check(!line.Contains("JavaWrapper.jar") && !line.Contains("oolloo.jlw."), "Global JLW disable was ignored in the final launch command.");
             Native.Check(resolutions == 1 && line.Contains("1.20.1.jar") && !line.Contains("${classpath}") &&
                 line.Contains("-Xmx1024m") && line.Contains("-XX:+UseG1GC") && line.Contains("-XX:G1HeapRegionSize=8M") &&
                 !line.Contains("-XX:+UseZGC"), "A normal launch resolved its libraries repeatedly or produced conflicting JVM flags.");
@@ -197,9 +198,63 @@ internal sealed partial class LaunchProcessChecksScope : IDisposable
             var manual = service.McLaunchArgumentsJVM();
             Native.Check(manual.Contains("-XX:+UseZGC") && !manual.Contains("-XX:+UseG1GC"),
                 "The per-instance manual collector was overwritten by global tuning.");
+            CheckNeoForgeLaunchComponents();
         } finally {
             Native.State(typeof(ModLaunch), "McLaunchArgument").SetValue(null, command);
             Native.State(typeof(ModLaunch), "McLaunchEncoding").SetValue(null, new UTF8Encoding(false));
+        }
+    }
+
+    private void CheckNeoForgeLaunchComponents()
+    {
+        // Exercise the launcher on isolated loader metadata without installing any third-party mods.
+        var version = instance.Version;
+        var encodingCheck = launch.IsGbkEncoding;
+        var json = instance.JsonObject;
+        var mainClass = json["mainClass"]!;
+        var gameArgs = json["arguments"]!["game"]!;
+        const string bootstrap = "cpw.mods.bootstraplauncher.BootstrapLauncher";
+        try {
+            json["mainClass"] = bootstrap;
+            json["arguments"]!["game"] = new JArray("--fml.neoForgeVersion", "21.1.262", "--fml.mcVersion", "1.21.1",
+                "--launchTarget", "forgeclient");
+            var metadata = (JObject)json.DeepClone();
+            metadata["libraries"] = new JArray(new JObject { ["name"] = "net.neoforged.fancymodloader:loader:4.0.45" });
+            instance.Version = new McVersion("neoforge-21.1.262", metadata);
+            Native.Check(instance.Version.Reliable && instance.Version.VanillaName == "1.21.1" &&
+                instance.Version.ModLoaderVersions[ModLoaders.NeoForge] == "21.1.262", "Failed to resolve NeoForge metadata.");
+            foreach (var (global, local, gbk, disableAll, disableHere) in new[] {
+                // First run with protection disabled, before any patch could have been staged.
+                (false, false, false, true, false), (false, false, false, false, true),
+                (false, true, false, true, true), (true, false, false, false, true),
+                (false, false, false, false, false), (false, true, false, false, false),
+                (true, false, false, false, false), (true, true, false, false, false),
+                (false, false, true, false, false), (false, false, true, false, true)
+            }) {
+                SetCache("LaunchAdvanceDisableJLW", global);
+                Settings.SetInstanceUserPreference("VersionAdvanceDisableJLW", local, instance);
+                SetCache("LaunchAdvanceDisableKeybindPatch", disableAll);
+                Settings.SetInstanceUserPreference("VersionAdvanceDisableKeybindPatch", disableHere, instance);
+                launch.IsGbkEncoding = () => gbk;
+                service.McLaunchArgumentMain(new());
+                string line = (string)Native.State(typeof(ModLaunch), "McLaunchArgument").GetValue(null)!;
+                bool wrapped = !global && !local && !gbk;
+                Native.Check(line.Contains(bootstrap) && line.Contains("JavaWrapper.jar") == wrapped &&
+                    line.Contains("-Doolloo.jlw.") == wrapped && line.Contains("-jar ") == wrapped,
+                    $"Wrong JLW mode for global disable={global}, instance disable={local}, GBK={gbk}.");
+                bool protectedKeys = !disableAll && !disableHere;
+                Native.Check(line.Contains(ModKeybindPatch.FileName) == protectedKeys,
+                    $"Wrong keybind patch mode for global disable={disableAll}, instance disable={disableHere}, JLW={wrapped}.");
+                if (disableAll && !disableHere)
+                    Native.Check(!Directory.EnumerateFiles(root, ModKeybindPatch.FileName, SearchOption.AllDirectories).Any(),
+                        "Disabled keybind patch was still extracted.");
+                Console.WriteLine($"NeoForge 21.1.262 Java 21: JLW={wrapped}, GBK={gbk}, keybindPatch={protectedKeys}, globalDisable={disableAll}, instanceDisable={disableHere}");
+            }
+        } finally {
+            launch.IsGbkEncoding = encodingCheck;
+            instance.Version = version;
+            json["mainClass"] = mainClass;
+            json["arguments"]!["game"] = gameArgs;
         }
     }
 

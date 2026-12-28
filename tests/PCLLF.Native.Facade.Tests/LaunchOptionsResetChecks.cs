@@ -2,6 +2,7 @@
 using System.Windows.Controls;
 using MeloongCore;
 using Microsoft.Win32;
+using System.Windows;
 using PCL;
 using PCLCS;
 
@@ -43,6 +44,8 @@ internal static class LaunchOptionsResetChecks
         const string range = "[17, 22)";
         Settings.Set("LaunchArgumentTitle", "Global fixture title");
         Settings.Set("LaunchShowLog", true);
+        Settings.Set("LaunchAdvanceDisableKeybindPatch", true);
+        Settings.SetInstanceUserPreference("VersionAdvanceDisableKeybindPatch", true, instance);
         Native.Check(!Settings.Entries.ContainsKey("LaunchGameSleep"), "Automatic background sleep still has a preference.");
         string[] performance = ["LaunchFastPrepare", "LaunchTiming"];
         foreach (string setting in performance) Settings.Set(setting, true);
@@ -64,6 +67,8 @@ internal static class LaunchOptionsResetChecks
             LauncherInstanceContext.Instance = instance;
             var instancePage = (GlassLaunchOptionsPage)main.GlassInstanceNavigation.GetPage(FormMain.PageSubType.InstanceSetup);
             instancePage.Reset();
+            Native.Check(!Settings.Get<bool>("VersionAdvanceDisableKeybindPatch", instance) &&
+                Settings.Get<bool>("LaunchAdvanceDisableKeybindPatch"), "Instance reset changed the wrong keybind patch preference.");
             Native.Check(Settings.Get<string>("VersionArgumentTitle", instance) == "" && !Settings.HasSaved("VersionArgumentTitle", instance) &&
                 !Settings.Get<bool>("VersionArgumentIndieV2", instance) && !Settings.HasSaved("VersionAdvanceAssets", instance) &&
                 !Settings.Get<bool>("VersionAdvanceAssetsV2", instance), "Resetting the instance page kept its launch options.");
@@ -72,6 +77,9 @@ internal static class LaunchOptionsResetChecks
 
             Native.Check(performance.All(key => Settings.Get<bool>(key)), "Instance reset changed global launch performance settings.");
             ResetGlobalLaunchOptions(main);
+            Native.Check(!Settings.Get<bool>("LaunchAdvanceDisableKeybindPatch"), "Global reset left the keybind patch disabled.");
+            CheckSwitchOrder(instancePage, "Version");
+            CheckSwitchOrder((GlassLaunchOptionsPage)Native.Get(Native.Get(main, "glassShell")!, "_globalLaunchOptions")!, "Launch");
             Native.Check(performance.All(key => Settings.Get<bool>(key)), "Launch page reset affected the experimental page.");
             Settings.Set("UiEffectsBackend", 2);
             var experiments = new GlassExperimentsPage();
@@ -106,6 +114,20 @@ internal static class LaunchOptionsResetChecks
         void CheckJavaBinding(string scope) => Native.Check(Settings.Get<int>("VersionArgumentJavaV2", instance) == 3 &&
             Settings.Get<string>("VersionArgumentJavaRange", instance) == range && Equals(Configs.JavaForced.Get(instance.Config), chosen),
             $"Resetting the {scope} page changed the instance's Java mode, range, or binding.");
+    }
+
+    private static void CheckSwitchOrder(GlassLaunchOptionsPage page, string prefix)
+    {
+        static IEnumerable<string> Keys(DependencyObject root)
+        {
+            if (root is CheckBox box && SettingService.GetKey(box) is { Length: > 0 } key) yield return key;
+            foreach (var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
+                foreach (var name in Keys(child)) yield return name;
+        }
+        var settings = Keys(page).ToList();
+        int jlw = settings.IndexOf(prefix + "AdvanceDisableJLW");
+        Native.Check(jlw >= 0 && settings.ElementAtOrDefault(jlw + 1) == prefix + "AdvanceDisableKeybindPatch",
+            $"Modern {prefix} settings lost the independent keybind switch below JLW.");
     }
 
     private static void ResetGlobalLaunchOptions(FormMain main)

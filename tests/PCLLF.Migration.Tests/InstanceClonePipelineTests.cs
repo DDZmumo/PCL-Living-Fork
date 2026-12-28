@@ -48,6 +48,7 @@ internal static class InstanceClonePipelineTests {
         string setup = File.ReadAllText(Path.Combine(destination, "PCL", "Setup.ini"));
         Equal(true, setup.Contains("VersionArgumentIndieV2:True", StringComparison.Ordinal));
         Equal(true, setup.Contains("VersionRamCustom:23", StringComparison.Ordinal));
+        Equal(true, setup.Contains("VersionAdvanceDisableKeybindPatch:True", StringComparison.Ordinal));
         Equal(false, setup.Contains("secret", StringComparison.Ordinal));
         JObject config = ReadJson(Path.Combine(destination, "PCL", "config.json"));
         Equal(1, config.Count);
@@ -322,7 +323,7 @@ internal static class InstanceClonePipelineTests {
             Host.CaptureEnvironment = (version, game, label, token) => { Events.Add("history capture"); return History.Capture(version, game, label, token); };
             Put("original.json", new JObject(new JProperty("id", "original"), new JProperty("jar", "original"), new JProperty("clientVersion", "1.20.1"), new JProperty("type", "release"), new JProperty("mainClass", "net.minecraft.client.main.Main"), new JProperty("libraries", new JArray()), new JProperty("windowsPath", Source + "\\java\\bin"), new JProperty("forwardPath", Source.Replace('\\', '/') + "/runtime/lib")).ToString());
             Put("original.jar", "synthetic client bytes");
-            Put("PCL/Setup.ini", "VersionArgumentIndieV2:True\r\nVersionRamCustom:23\r\nCacheMsAccess:secret-token\r\nVersionAdvanceRun:secret-command\r\n");
+            Put("PCL/Setup.ini", "VersionArgumentIndieV2:True\r\nVersionRamCustom:23\r\nVersionAdvanceDisableKeybindPatch:True\r\nCacheMsAccess:secret-token\r\nVersionAdvanceRun:secret-command\r\n");
             Put("PCL/config.json", "{\"MinecraftInstallManifest\":{\"fixture\":\"old\"},\"AccountToken\":\"source-secret-token\"}");
         }
         internal string SourcePath(string relative) => Path.Combine(Source, relative.Replace('/', Path.DirectorySeparatorChar));

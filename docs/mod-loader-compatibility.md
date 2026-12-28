@@ -70,6 +70,8 @@ NeoForge 在 Minecraft 1.21.5 调整了加载顺序，Forge 55.0.20 已包含该
 
 补丁使用加载器提供的 ASM。源码和 Java 21 重建脚本位于 `modern/Java/ModKeybindPatch`。
 
+经典版和现代版都可以在全局启动选项或实例设置的「高级选项」中，打开「禁用 Java Launch Wrapper」下方的「禁用模组键位保护补丁」。任一处开启后，下次启动游戏时将不加载键位补丁，部分模组的键位可能重置。要恢复保护，请关闭全局和实例两处的禁用开关。此设置与 Java Launch Wrapper 相互独立。
+
 ## 验证
 
 在仓库根目录运行 `powershell -NoProfile -File scripts/Test-ModDependencies.ps1`，检查三种加载器的声明与交叉匹配。构建后运行 `Test-LaunchDependencies.ps1` 和 `Test-ModDependencyGraph.ps1`，通过 `-ExecutablePath` 指定 EXE，验证红框、分组、内嵌归属和自动补全边界。

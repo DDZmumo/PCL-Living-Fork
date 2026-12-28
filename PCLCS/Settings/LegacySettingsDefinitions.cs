@@ -152,6 +152,7 @@ public static class LegacySettingsDefinitions {
         Add("LaunchAdvanceRun", "");
         Add("LaunchAdvanceRunWait", true);
         Add("LaunchAdvanceDisableJLW", false);
+        Add("LaunchAdvanceDisableKeybindPatch", false);
         Add("LaunchAdvanceDisableLUA", false);
         Add("LaunchAdvanceGraphicCard", true, LegacySettingSource.Registry);
         Add("LaunchAdvanceGC", 4);
@@ -243,6 +244,7 @@ public static class LegacySettingsDefinitions {
         Add("VersionAdvanceRun", "", LegacySettingSource.Instance);
         Add("VersionAdvanceRunWait", true, LegacySettingSource.Instance);
         Add("VersionAdvanceDisableJLW", false, LegacySettingSource.Instance);
+        Add("VersionAdvanceDisableKeybindPatch", false, LegacySettingSource.Instance);
         Add("VersionAdvanceDisableLUA", false, LegacySettingSource.Instance);
         Add("VersionAdvanceDisableModUpdate", false, LegacySettingSource.Instance);
         Add("VersionAdvanceGC", 0, LegacySettingSource.Instance);
