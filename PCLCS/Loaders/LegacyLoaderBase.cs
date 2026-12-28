@@ -6,8 +6,12 @@ using Microsoft.VisualBasic.CompilerServices;
 
 namespace PCLCS.Loaders;
 
+public interface ILegacyTaskbarWork {
+    void ScheduleTaskbarWork(Action<Action> dispatch, Action work);
+}
+
 /// <summary>Common LF state owns one set of fields; TLoader/state values are the original closed types.</summary>
-public abstract class LegacyLoaderBase<TLoader, TState, TLoadingState>
+public abstract class LegacyLoaderBase<TLoader, TState, TLoadingState> : ILegacyTaskbarWork
     where TLoader : LegacyLoaderBase<TLoader, TState, TLoadingState> {
     protected LegacyLoaderBase(LegacyLoaderHost<TLoader, TState, TLoadingState> host) {
         Host = host;
@@ -19,6 +23,30 @@ public abstract class LegacyLoaderBase<TLoader, TState, TLoadingState>
     public bool IsLoader => true;
     public int Uuid;
     public string Name;
+    // Optional destination for task admission. Display names can repeat across game roots.
+    public string? TaskTargetPath { get; set; }
+    // Completion handlers can enqueue a delayed directory deletion. Keep this
+    // separate from HasActiveWorkload: cleanup itself waits on that property.
+    private int pendingTaskbarWork;
+    internal bool HasPendingTaskbarWork => Volatile.Read(ref pendingTaskbarWork) != 0;
+    public void ScheduleTaskbarWork(Action<Action> dispatch, Action work) {
+        int claimed = 0;
+        Interlocked.Increment(ref pendingTaskbarWork);
+        try {
+            dispatch(() => {
+                if (Interlocked.Exchange(ref claimed, 1) != 0) return;
+                try { work(); }
+                finally { Interlocked.Decrement(ref pendingTaskbarWork); }
+            });
+        } catch {
+            if (Interlocked.Exchange(ref claimed, 1) == 0) Interlocked.Decrement(ref pendingTaskbarWork);
+            throw;
+        }
+    }
+    public void OnTaskbarCompletion(Action<TLoader> work) => ScheduleTaskbarWork(callback =>
+        ConnectUiHandler((_, next, _) => {
+            if (IsState(next, Host.Finished) || IsState(next, Host.Canceled) || IsState(next, Host.Failed)) callback();
+        }), () => work(Self));
     public readonly object LockState = new();
     public TLoader? Parent;
     public TLoader? RealParent {
@@ -35,6 +63,7 @@ public abstract class LegacyLoaderBase<TLoader, TState, TLoadingState>
     // combo that ever borrowed it. Ordinary children still use their events.
     public bool SharedAcrossCombos { get; init; }
     internal Action<TLoader, TState, TState>? ComboListener;
+    internal int ComboGeneration;
     public bool HasOnStateChangedThread;
     public Action<TLoader> OnStateChanged { set => ConnectUiHandler((loader, _, _) => value(loader)); }
     protected abstract void ConnectUiHandler(Action<TLoader, TState, TState> handler);
@@ -82,21 +111,41 @@ public abstract class LegacyLoaderBase<TLoader, TState, TLoadingState>
             // launch must neither complete nor cancel a new combo.
             var listener = Volatile.Read(ref ComboListener);
             state = value;
-            if (Volatile.Read(ref progressGate) is { } gate) {
-                lock (gate) Monitor.PulseAll(gate);
-            }
-            if (IsState(value, Host.Canceled)) cancellationTokenSource?.Cancel();
-            Logger.Log($"加载器 {GetType().Name} {Name} 状态改变：{value}", IsState(value, Host.Failed) ? LogLevel.Error : LogLevel.Info);
-            Host.RunInUi(() => {
-                LoadingState = IsState(value, Host.Loading) ? Host.UiRun : IsState(value, Host.Failed) ? Host.UiError : Host.UiStop;
-                RaiseStateUi(Self, value, previous);
-            });
-            if (HasOnStateChangedThread) Host.RunInThread(() => {
-                RaiseStateThread(Self, value, previous);
-                if (listener != null && ReferenceEquals(listener, Volatile.Read(ref ComboListener)))
-                    listener(Self, value, previous);
-            });
+            PublishState(value, previous, listener);
         }
+    }
+
+    // Preview handlers and the debug delay may cancel or restart this task.
+    // Recheck the worker when committing, then run callbacks outside LockState:
+    // those callbacks can synchronously dispatch the next child's UI input.
+    internal void FinishTask(Func<bool> commit) {
+        if (Host.DebugFinishDelay()) Thread.Sleep(Host.RandomInteger(100, 2000));
+        Action<TLoader, TState, TState>? listener;
+        lock (LockState) {
+            if (!IsState(state, Host.Loading) || !commit()) return;
+            listener = Volatile.Read(ref ComboListener);
+            state = Host.Finished;
+        }
+        PublishState(Host.Finished, Host.Loading, listener);
+    }
+    private void PublishState(TState value, TState previous, Action<TLoader, TState, TState>? listener) {
+        if (Volatile.Read(ref progressGate) is { } gate) {
+            lock (gate) Monitor.PulseAll(gate);
+        }
+        if (IsState(value, Host.Canceled)) cancellationTokenSource?.Cancel();
+        Logger.Log($"加载器 {GetType().Name} {Name} 状态改变：{value}", IsState(value, Host.Failed) ? LogLevel.Error : LogLevel.Info);
+        Host.RunInUi(() => {
+            // A UI restart can overtake a worker's queued notification. Keep the event for
+            // completion handlers, but don't let it overwrite the current progress indicator.
+            if (IsState(state, value))
+                LoadingState = IsState(value, Host.Loading) ? Host.UiRun : IsState(value, Host.Failed) ? Host.UiError : Host.UiStop;
+            RaiseStateUi(Self, value, previous);
+        });
+        if (HasOnStateChangedThread) Host.RunInThread(() => {
+            RaiseStateThread(Self, value, previous);
+            if (listener != null && ReferenceEquals(listener, Volatile.Read(ref ComboListener)))
+                listener(Self, value, previous);
+        });
     }
     private TLoadingState loadingState;
     public TLoadingState LoadingState {
@@ -133,11 +182,16 @@ public abstract class LegacyLoaderBase<TLoader, TState, TLoadingState>
     /// <summary>Actual workload lifetime where supported; unknown must never be interpreted as completed cleanup.</summary>
     public virtual bool? HasActiveWorkload => null;
     private CancellationTokenSource? cancellationTokenSource;
+    internal void CancelPreviousToken() {
+        var previous = cancellationTokenSource;
+        cancellationTokenSource = null;
+        previous?.Cancel();
+    }
     public CancellationToken CreateCancellationToken() {
         lock (LockState) {
             if (cancellationTokenSource is null || cancellationTokenSource.IsCancellationRequested) {
-                cancellationTokenSource = new CancellationTokenSource();
-                cancellationTokenSource.Token.Register(Cancel);
+                var source = cancellationTokenSource = new CancellationTokenSource();
+                source.Token.Register(() => { if (ReferenceEquals(cancellationTokenSource, source)) Cancel(); });
             }
             if (IsState(State, Host.Canceled)) cancellationTokenSource.Cancel();
             return cancellationTokenSource.Token;

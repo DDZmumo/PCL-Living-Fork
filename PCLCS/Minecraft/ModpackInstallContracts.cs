@@ -69,6 +69,7 @@ public sealed class ModpackInstallHost<TLoader, TNetFile, TVersion, TProject, TI
     // The sole MMC / MultiMC / Prism installer. Missing services fail explicitly.
     public Func<ModpackMmcInstallRequest, TLoader> InstallManagedMmc = null!;
     public Func<IEnumerable<string>> TaskbarNames = null!;
+    public Func<string, IEnumerable<string>>? TaskbarNamesForFolder;
     public Action<TLoader> AttachInstallState = null!, AddTaskbar = null!;
     public Action<TLoader, string> Start = null!;
     public Action RefreshDownload = null!, RibbleDownload = null!;

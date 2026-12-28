@@ -130,7 +130,7 @@ public sealed partial class MinecraftInstallEngine<TLoader, TNetFile, TInstance,
     public void McInstallFailedClearFolder(object loader) {
         int state = host.CleanupState(loader);
         if (state != host.States.Failed && state != host.States.Canceled) return;
-        host.RunInThread(() => {
+        void Cleanup() {
             try {
                 Thread.Sleep(1000);
                 string folder = host.CleanupInput(loader);
@@ -146,6 +146,8 @@ public sealed partial class MinecraftInstallEngine<TLoader, TNetFile, TInstance,
                 if (DirectoryUtils.Exists(Path.Combine(folder, "saves")) || DirectoryUtils.Exists(Path.Combine(folder, "versions"))) Logger.Warn("由于版本已被独立启动，不清理版本文件夹：" + folder);
                 else { Logger.Warn("由于下载失败或取消，清理版本文件夹：" + folder); DirectoryUtils.Delete(folder); }
             } catch (Exception error) { Logger.Warn(error, "下载失败或取消后清理版本文件夹失败"); }
-        });
+        }
+        if (loader is Loaders.ILegacyTaskbarWork tracked) tracked.ScheduleTaskbarWork(host.RunInThread, Cleanup);
+        else host.RunInThread(Cleanup);
     }
 }

@@ -149,7 +149,10 @@ public sealed partial class ModpackInstallEngine<TLoader, TNetFile, TVersion, TP
         new MinecraftDownloadLoaderSettings { Show = false, ProgressWeight = installers.Sum(host.Weight) });
     private TLoader Start(string name, List<TLoader> loaders, string folder, bool installState = true, bool checkDuplicate = true,
         bool ribble = false, Action<TLoader>? onInstallerCreated = null) {
-        if (checkDuplicate && host.TaskbarNames().Any(value => Same(value, name))) { host.Hint("该整合包正在安装中！", true); throw new OperationCanceledException(); }
+        if (checkDuplicate && (host.TaskbarNamesForFolder?.Invoke(folder) ?? host.TaskbarNames()).Any(value => Same(value, name))) {
+            host.Hint("该整合包正在安装中！", true);
+            throw new OperationCanceledException();
+        }
         TLoader loader = host.TextCombo(name, loaders, new MinecraftDownloadLoaderSettings());
         if (installState) host.AttachInstallState(loader);
         onInstallerCreated?.Invoke(loader);

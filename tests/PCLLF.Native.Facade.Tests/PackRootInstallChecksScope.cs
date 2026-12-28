@@ -81,9 +81,7 @@ internal sealed class PackRootInstallChecksScope
         var scheduler=(LegacyLoaderHost<ModLoader.LoaderBase,ModBase.LoadState,LauncherLoadingState>)Native.Field(typeof(ModLoader),"NativeLoaderHost").GetValue(null)!;
         Action<Action> run=scheduler.RunInThread;
         scheduler.RunInThread=work=>{
-            Type? target=work.Target?.GetType();
-            ModLoader.LoaderBase? owner=target?.IsGenericType==true&&target.GetGenericTypeDefinition()==typeof(LegacyLoaderComboEngine<,,,,>)&&work.Method.Name=="Update"
-                ? (ModLoader.LoaderBase?)Native.Get(work.Target!,"owner") : null;
+            ModLoader.LoaderBase? owner=MmcRootUpdatePause.ScheduledRoot(work);
             if(owner is not null&&admissionPauses.TryGetValue(owner,out AdmissionPause? pause)&&Interlocked.CompareExchange(ref pause.Claimed,1,0)==0)
                 run(()=>{Volatile.Write(ref pause.Producer,Thread.CurrentThread);pause.Scheduled.Set();try{if(!pause.Release.Wait(10000))throw new TimeoutException("Owned real root admission phase was not released.");work();}finally{pause.Returned.Set();}});
             else run(work);
@@ -248,7 +246,7 @@ internal sealed class PackRootInstallChecksScope
         DateTime deadline=DateTime.UtcNow.AddSeconds(12);
         while(true){
             CaptureTransfers();bool complete=condition();
-            if(DateTime.UtcNow>=deadline){ReportCompletion("timeout "+phase);throw new TimeoutException("HMCL root phase: "+phase);}
+            if(DateTime.UtcNow>=deadline){ReportCompletion("timeout "+phase, detailed: true);throw new TimeoutException("HMCL root phase: "+phase);}
             if(complete)return;
             PumpActiveCondition(condition,deadline);
             Thread.Sleep(2);
@@ -274,10 +272,16 @@ internal sealed class PackRootInstallChecksScope
     // Diagnostics observe only this GUID child's synthetic work. They never
     // change the original completion predicate, wait budget, state or counters.
     // Report failures separately so logging cannot replace the primary error.
-    private void ReportCompletion(string stage)
+    private void ReportCompletion(string stage, bool detailed = false)
     {
         try
         {
+            // A successful checkpoint used to walk every previous install directory
+            // and serialize all historical exception stacks. Keep full diagnostics for timeouts.
+            if (!detailed) {
+                Console.WriteLine($"HMCL checkpoint: {stage}; roots={roots.Count}; remaining files={ModNet.NetManager.FileRemain}");
+                return;
+            }
             ModNet.LoaderDownload[] downloads=ModNet.NetManager.Tasks.ToArray();
             object ThreadInfo(Thread thread)=>new { Id=thread.ManagedThreadId,Name=thread.Name,Alive=thread.IsAlive,State=thread.ThreadState.ToString() };
             var snapshot=new {
@@ -317,7 +321,8 @@ internal sealed class PackRootInstallChecksScope
     }
     internal void Settle(ModLoader.LoaderCombo<string> root){Until(()=>AllNodes(root).All(loader=>loader.State!=ModBase.LoadState.Loading)&&TransientStopped(),"real root/cleanup/task/network producer barrier");ReportCompletion("settled "+root.Name);}
     internal void Finish() {
-        foreach (var root in roots) Settle(root);
+        Until(() => roots.All(root => AllNodes(root).All(loader => loader.State != ModBase.LoadState.Loading)) &&
+            TransientStopped(), "all root/cleanup/task/network producer barrier");
         ReportCompletion("before common file-task barrier");
         files.FinishActualTasks();
         // Draining posted callbacks can start the installer's delayed cleanup after the last

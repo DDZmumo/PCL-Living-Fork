@@ -10,6 +10,33 @@ using PCLCS.Applications;
 namespace PCLLF.Native.Facade.Tests;
 
 internal static class ApplicationServiceChecks {
+    private static void CheckRetryAdmission(string folder) {
+        object pack = Native.Call(typeof(ModModpack), "CreateHost", null)!;
+        var names = (Func<string, IEnumerable<string>>)Native.Get(pack, "TaskbarNamesForFolder")!;
+        var factory = typeof(ModDownloadLib).GetNestedType("InstallLoaderFactory", Native.Flags)!;
+        object downloads = Activator.CreateInstance(factory, nonPublic: true)!;
+        bool DownloadBlocked(string name) => ((IEnumerable<string>)Native.Call(factory, "TaskbarNames", downloads)!).Contains(name);
+        string target = Path.Combine(folder, "versions", "retry");
+        string other = Path.Combine(folder, "other", "versions", "retry");
+        var active = new ModLoader.LoaderCombo<string>("other running task", []) { State = ModBase.LoadState.Loading };
+        var item = new ModLoader.LoaderCombo<string>("retry fixture", []) { TaskTargetPath = target };
+        ModLoader.LoaderTaskbar.Add(active);
+        ModLoader.LoaderTaskbar.Add(item);
+        try {
+            foreach (var state in new[] { ModBase.LoadState.Waiting, ModBase.LoadState.Loading,
+                ModBase.LoadState.Failed, ModBase.LoadState.Finished, ModBase.LoadState.Canceled }) {
+                item.State = state;
+                bool blocked = state is ModBase.LoadState.Waiting or ModBase.LoadState.Loading;
+                Native.Check(names(target.ToUpperInvariant() + Path.DirectorySeparatorChar).Contains(item.Name) == blocked &&
+                    !names(other).Contains(item.Name) && DownloadBlocked(item.Name) == blocked &&
+                    ModLoader.LoaderTaskbar.Contains(item), $"Wrong retry decision or task history mutation for {state}.");
+            }
+        } finally {
+            ModLoader.LoaderTaskbar.Remove(item);
+            ModLoader.LoaderTaskbar.Remove(active);
+        }
+    }
+
     private static void CheckFontWarmup() {
         var missing = new FileNotFoundException("missing font");
         var invalidUri = new UriFormatException();
@@ -43,6 +70,7 @@ internal static class ApplicationServiceChecks {
         string folder = Path.Combine(scope.Root, "application-selection");
         Directory.CreateDirectory(folder);
         scope.SelectMinecraft(folder);
+        CheckRetryAdmission(folder);
         var instances = LauncherApplicationServices.Instances;
         var launches = LauncherApplicationServices.Launch;
         _ = LauncherApplicationServices.Accounts;

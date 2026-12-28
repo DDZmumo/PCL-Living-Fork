@@ -226,6 +226,9 @@ namespace PCL
         {
             public global::System.Collections.Concurrent.ConcurrentQueue<global::PCL.ModNet.NetFile> Files;
             private readonly global::PCLCS.Network.LegacyNetworkDownloadRecord NativeData = new global::PCLCS.Network.LegacyNetworkDownloadRecord();
+            public override bool? HasActiveWorkload => State == ModBase.LoadState.Loading ||
+                NativeData.ActiveIoProducerCount != 0 || (State != ModBase.LoadState.Waiting &&
+                    Files.Any(file => file.State < NetState.Finished || file.ActiveIoProducerCount != 0));
             private global::System.Collections.Concurrent.ConcurrentQueue<global::PCL.ModNet.NetFile> CoreFiles
             {
                 get
