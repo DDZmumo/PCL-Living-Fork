@@ -19,7 +19,7 @@ internal static class ResourceWikiIdentityChecks {
     private static void Check(bool value,string message){if(!value)throw new InvalidOperationException(message);}
     internal static void Run() {
         var errors=new List<Exception>();
-        foreach(var item in new (string Name,Action Run)[]{("wiki name/platform identity",Names),("wiki blank identity",Blank),("Chinese search stale slug",Search),("generic wiki collisions and transfer guards",Generic),("wiki ranking ties and query isolation",Ranking)})
+        foreach(var item in new (string Name,Action Run)[]{("wiki name/platform identity",Names),("wiki blank identity",Blank),("Chinese search stale slug",Search),("version-specific search loader labels",LoaderLabels),("generic wiki collisions and transfer guards",Generic),("wiki ranking ties and query isolation",Ranking)})
             try{item.Run();Console.WriteLine("PASS "+item.Name);}catch(Exception e){Console.Error.WriteLine("FAIL "+item.Name+": "+e.Message);errors.Add(e);}
         if(errors.Count>0)throw new AggregateException(errors);
     }
@@ -104,6 +104,60 @@ internal static class ResourceWikiIdentityChecks {
             "The second query overwrote the first query's score.");
         Check(Matches("MAP-1", 0).Select(Id).SequenceEqual(new[] { 1 }), "Ordinal case-insensitive slug search changed.");
     }
+    private static void LoaderLabels() {
+        var data = Metadata("AANobbMI", "sodium", "Sodium");
+        data["ModLoaders"] = (int)(ModLoaders.Fabric | ModLoaders.NeoForge);
+        var sodium = new ResourceProjectModel(data, Services());
+        // ToJson stamps each serialization with the current wall clock.
+        var before = sodium.ToJson();
+        before.Remove("CacheTime");
+        var api = new ResourceProjectModel(Metadata("P7dR8mSH", "fabric-api", "Fabric API"), Services());
+        var cf = new ResourceProjectModel(Metadata("12345", "sample", "Sample", ResourcePlatforms.CurseForge), Services());
+        var page = new[] { sodium, api, cf, sodium };
+        var request = new ResourceSearchRequestData<ResourceProjectModel, ResourceSearchResultData<ResourceProjectModel>>(
+            ResourceTypes.Mod, new(), 15) { GameVersion = "1.20.1" };
+        int calls = 0;
+        bool fail = false, cancel = false, stopped = false;
+        string url = "";
+        static JObject File(string id, string version, string loader) => new() {
+            ["project_id"] = id, ["game_versions"] = new JArray(version), ["loaders"] = new JArray(loader)
+        };
+        var engine = new ResourceSearchEngine<ResourceProjectModel, ResourceSearchResultData<ResourceProjectModel>>(new() {
+            Warn = (_, _) => { },
+            Request = address => {
+                calls++;
+                url = Uri.UnescapeDataString(address);
+                if (fail) throw new TimeoutException();
+                stopped = cancel;
+                return new JArray(File("AANobbMI", "1.20.1", "quilt"), File("AANobbMI", "1.20.1", "fabric"),
+                    File("AANobbMI", "1.21.1", "neoforge"), File("P7dR8mSH", "1.20.1", "fabric"), File("unrelated", "1.20.1", "forge"));
+            }
+        });
+        IReadOnlyDictionary<string, string> Load() => engine.PageLoaderLabels(request, page, () => stopped);
+        var labels = Load();
+        Check(calls == 1 && url.Contains("/v2/versions?") && url.Contains("project_ids=[\"AANobbMI\",\"P7dR8mSH\"]") &&
+            url.Contains("game_versions=[\"1.20.1\"]") && labels.Count == 2 && labels["AANobbMI"] == "Fabric / Quilt" &&
+            labels["P7dR8mSH"] == "Fabric", "Incorrect batch, loader union, version or platform isolation.");
+        Check(Load().Count == 2 && calls == 1, "The same search repeated a cached batch.");
+        var after = sodium.ToJson();
+        after.Remove("CacheTime");
+        Check(JToken.DeepEquals(before, after), "Search changed shared project data.");
+        request.GameVersion = "1.21.1";
+        fail = true;
+        Check(Load().Count == 0 && calls == 2, "Failed version check reused unrelated loader labels.");
+        fail = false; cancel = true;
+        Check(Load().Count == 0 && calls == 3, "Canceled search published labels.");
+        cancel = stopped = false;
+        Check(Load()["AANobbMI"] == "NeoForge" && calls == 4, "Canceled result was cached or retry failed.");
+        request.Type = ResourceTypes.ModPack;
+        Check(Load().Count == 0, "Non-Mod list changed.");
+        request.Type = ResourceTypes.Mod;
+        request.ModLoaders = ModLoaders.Fabric;
+        Check(Load().Count == 0, "Hidden loader labels triggered lookup.");
+        request.GameVersion = null; request.ModLoaders = ModLoaders.None;
+        Check(Load().Count == 0 && calls == 4, "Unfiltered search triggered lookup.");
+    }
+
     private static void Search() {
         var home=Metadata("uJT3ahxz","youkaishomecoming","Youkai's Homecoming");
         var feast=Metadata("Ohy0TgO2","gensokyo-delight-youkais-feasts","Gensokyo Delight ~ Youkais' Feasts");

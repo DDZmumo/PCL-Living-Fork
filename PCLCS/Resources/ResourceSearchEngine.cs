@@ -13,9 +13,57 @@ public sealed class ResourceSearchEngine<TProject, TResult>
     where TProject : ResourceProjectModelData where TResult : ResourceSearchResultData<TProject> {
     private const string NoChineseResult = "无搜索结果，请尝试搜索其英文名称";
     private readonly ResourceSearchHost<TProject> host;
+    private readonly Dictionary<(string Id, string GameVersion, DateTime Updated), (DateTime Expires, string Label)> loaderLabels = new();
     private List<ResourceSearchEntry<WikiEntry>>? curseForgeEntries, modrinthEntries;
     private object? wikiGate;
     public ResourceSearchEngine(ResourceSearchHost<TProject> host) { this.host = host; }
+
+    // Search-only data. A filtered response must never populate the project's complete file list
+    // or its loader flags. Quilt is a display label here, not an installable launcher component.
+    public IReadOnlyDictionary<string, string> PageLoaderLabels(
+        ResourceSearchRequestData<TProject, TResult> request, IReadOnlyList<TProject> page, Func<bool> canceled) {
+        var labels = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (!request.ShowVersionLoaders || canceled()) return labels;
+        string gameVersion = request.GameVersion!;
+        var missing = new Dictionary<string, DateTime>(StringComparer.Ordinal);
+        lock (loaderLabels) {
+            foreach (var project in page) {
+                if (!request.NeedsLoaderLabel(project) || string.IsNullOrEmpty(project.Id)) continue;
+                if (loaderLabels.TryGetValue((project.Id!, gameVersion, project.LastUpdate), out var cached) && cached.Expires > DateTime.UtcNow)
+                    labels[project.Id!] = cached.Label;
+                else missing[project.Id!] = project.LastUpdate;
+            }
+        }
+        if (missing.Count == 0 || canceled()) return labels;
+        try {
+            static string Query(JArray values) => Uri.EscapeDataString(values.ToString(Newtonsoft.Json.Formatting.None));
+            string url = "https://api.modrinth.com/v2/versions?include_changelog=false&project_ids=" + Query(new JArray(missing.Keys))
+                + "&game_versions=" + Query(new JArray(gameVersion));
+            if (host.Request(url) is not JArray files || canceled()) return labels;
+            var found = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            foreach (var file in files.OfType<JObject>()) {
+                if (file["project_id"] is not { Type: JTokenType.String } id || !missing.ContainsKey(id.ToString()) ||
+                    file["game_versions"] is not JArray versions || !versions.Any(v => v.Type == JTokenType.String && v.ToString() == gameVersion) ||
+                    file["loaders"] is not JArray loaders) continue;
+                if (!found.TryGetValue(id.ToString(), out var values)) found[id.ToString()] = values = new(StringComparer.OrdinalIgnoreCase);
+                foreach (var loader in loaders) if (loader.Type == JTokenType.String) values.Add(loader.ToString());
+            }
+            string[] names = { "Forge", "LiteLoader", "Fabric", "Quilt", "NeoForge" };
+            lock (loaderLabels) {
+                if (canceled()) return labels;
+                foreach (var pair in found) {
+                    string label = string.Join(" / ", names.Where(pair.Value.Contains));
+                    if (label.Length == 0) continue;
+                    if (loaderLabels.Count >= 512) loaderLabels.Clear();
+                    loaderLabels[(pair.Key, gameVersion, missing[pair.Key])] = (DateTime.UtcNow.AddMinutes(5), label);
+                    labels[pair.Key] = label;
+                }
+            }
+        } catch (Exception error) {
+            if (!canceled()) host.Warn(error, "无法核实 Modrinth 搜索结果的加载器");
+        }
+        return labels;
+    }
 
     // Overlapping first searches should not both simplify the entire dictionary.
     // A failed build remains retryable. Hosts can use different translation functions.

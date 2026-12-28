@@ -134,6 +134,15 @@ internal static partial class ModFavoriteChecks {
         Console.WriteLine("PASS resource labels: whole badges, overflow tooltip and width recovery.");
         Native.Check(HasStatistics(new GlassResourceProjectRow(project, new GlassPageResources(page), true, true, () => { })),
             "Online search rows lost their download statistics.");
+        var filtered = new ResourceSearcher.SearchRequest(ResourceTypes.Mod, new(), 15) { GameVersion = "1.20.1" };
+        var preview = new GlassResourceProjectRow(project, palette, false, true, null, search: filtered);
+        string pending = LauncherText.Get("兼容性待确认");
+        Native.Check(RowMetadataText(preview) == pending + " · Modrinth", "Preview claimed project-wide loader support.");
+        void Resolve(object request) =>
+            ((TaskCompletionSource<IReadOnlyDictionary<string, string>>)Native.Get(request, "labels")!)
+                .SetResult(new Dictionary<string, string> { [project.Id!] = "Fabric / Quilt" });
+        Resolve(filtered);
+        Wait(() => RowMetadataText(preview) == "Fabric / Quilt · Modrinth");
         var resources = Application.Current.Resources;
         try {
             Application.Current.Resources = new classic::PCL.ClassicApplicationResources();
@@ -141,6 +150,13 @@ internal static partial class ModFavoriteChecks {
             var online = item.ToResourceItem(true, true).Init();
             Native.Check(online.LabDownload.Parent is Grid && online.LabTime.Parent is Grid,
                 "Classic online search rows lost their download statistics.");
+            var search = new classic::PCL.ResourceSearcher.SearchRequest(ResourceTypes.Mod, new(), 15) { GameVersion = "1.20.1" };
+            var result = item.ToResourceItem(false, true, Search: search).Init();
+            Native.Check(result.LabVersion.Text == pending, "Classic search claimed project-wide loader support.");
+            Resolve(search);
+            Wait(() => result.LabVersion.Text == "Fabric / Quilt");
+            Native.Check(item.ToResourceItem(false, true).Init().LabVersion.Text != "Fabric / Quilt",
+                "Classic search label leaked to the unfiltered project.");
             foreach (bool showVersion in new[] { true, false }) {
                 var saved = item.ToResourceItem(showVersion, showVersion, ShowStatistics: false).Init();
                 Native.Check(saved.LabDownload.Parent is null && saved.LabTime.Parent is null &&
