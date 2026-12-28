@@ -1146,19 +1146,32 @@ public sealed partial class LegacyCrashAnalyzer<TInstance, TChanges> : ILegacyCr
 
         // 4：根据原因输出信息
         private List<string> OutputFiles = new List<string>();
+        private void OpenOutput() {
+            if (DirectFile is not { } output) return;
+            try {
+                string path = output.Key;
+                if (!FileUtils.Exists(path)) {
+                    path = Path.Combine(Host.TempPath(), "Crash-output-" + Host.NewUuid() + ".txt");
+                    FileUtils.Write(path, output.Value.Join(VbConstants.vbCrLf));
+                }
+                try { Host.StartProcess(path); }
+                catch (Exception error) {
+                    error.ThrowIfCanceled();
+                    Logger.Warn(error, "无法使用默认程序打开游戏输出，改为定位文件");
+                    Host.OpenExplorer(path);
+                }
+            } catch (Exception error) {
+                error.ThrowIfCanceled();
+                Logger.Error(error, "打开游戏输出失败，请尝试导出错误报告。", LogBehavior.Toast);
+            }
+        }
         /// <summary>
     /// 弹出崩溃弹窗，并指导导出崩溃报告。
     /// </summary>
         private void ShowRecentChanges(TChanges Report) {
             int choice = Host.MessageBox(Host.ChangesText(Report, 200), "最近环境变更", "查看对应还原点", "关闭", DirectFile is null ? "" : "查看输出", null);
             if (choice == 1) Host.RunInUi(() => Host.OpenRestorePoint(TargetInstance!, Report));
-            else if (choice == 3 && DirectFile is not null) {
-                if (FileUtils.Exists(DirectFile.Value.Key)) Host.StartProcess(DirectFile.Value.Key);
-                else {
-                    string path = Path.Combine(Host.TempPath(), "Crash-output-" + Host.NewUuid() + ".txt");
-                    FileUtils.Write(path, DirectFile.Value.Value.Join(VbConstants.vbCrLf)); Host.StartProcess(path);
-                }
-            }
+            else if (choice == 3) OpenOutput();
         }
         public Func<string, string>? LinkReport { get; set; }
 
@@ -1181,13 +1194,7 @@ public sealed partial class LegacyCrashAnalyzer<TInstance, TChanges> : ILegacyCr
             bool hasRestorePoint = changes is not null && Host.HasBaseline(changes);
             switch (Host.MessageBox(detail, IsManualAnalyze ? "错误报告分析结果" : "Minecraft 出现错误", "确定",
                 hasRestorePoint ? "最近变更" : IsManualAnalyze || DirectFile is null ? "" : "查看输出",
-                IsManualAnalyze ? "" : "导出错误报告", hasRestorePoint || IsManualAnalyze || DirectFile is null ? null : () => {
-                if (FileUtils.Exists(DirectFile!.Value.Key)) Host.StartProcess(DirectFile.Value.Key);
-                else {
-                    string path = Host.TempPath() + "Crash.txt";
-                    FileUtils.Write(path, DirectFile.Value.Value.Join(VbConstants.vbCrLf)); Host.StartProcess(path);
-                }
-            })) {
+                IsManualAnalyze ? "" : "导出错误报告", hasRestorePoint || IsManualAnalyze || DirectFile is null ? null : OpenOutput)) {
                 case 2:
                     if (hasRestorePoint) ShowRecentChanges(changes!);
                     break;

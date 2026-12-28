@@ -190,7 +190,10 @@ public sealed class McVersion {
         // 从 jar 文件的 version.json 中获取版本号
         if (jarVersionJson?["name"] is JToken jarNameToken && jarNameToken.ToString() is { Length: < 32 } jarName) { // 因为 wiki 说这玩意儿可能是个 hash，虽然我没发现
             Logger.Info($"从版本 jar 中的 version.json 获取到版本号：{jarName}");
-            return jarName;
+            // Recent version JARs use a display name; the version manifest uses a hyphenated ID.
+            var snapshot = Regex.Match(jarName.Trim(), @"\A(?<core>[0-9]{1,2}\.[0-9]+(?:\.[0-9]+)?) Snapshot[ -](?<number>[1-9][0-9]*)(?:[ _]Unobfuscated)?\z",
+                RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+            return snapshot.Success ? $"{snapshot.Groups["core"].Value}-snapshot-{snapshot.Groups["number"].Value}" : jarName;
         }
         string VersionPattern = @"(([1-9][0-9]w[0-9]{2}[a-g])|((1|[2-9][0-9])\.[0-9]+(\.[0-9]+)?(-(pre|rc|snapshot-?)[1-9]*| Pre-Release( [1-9])?)?))(_unobfuscated)?";
         // 从 JSON 的 ID 中获取
