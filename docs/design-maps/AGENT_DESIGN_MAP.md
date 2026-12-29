@@ -2,7 +2,7 @@
 
 # PCLLF 内置 Agent Harness 设计总图（Design Map）
 
-本文档定义 **PCL Living Fork (PCLLF)** 内置原生 C# Agent Harness 的完整架构、边界、工具链、安全门禁与分期落地路线。所有模块均遵循仓库现有 [架构边界](docs/ARCHITECTURE.md)、[公开发布约定](docs/PUBLISHING.md) 与 [来源与许可审计](docs/licensing-audit.md)。
+本文档定义 **PCL Living Fork (PCLLF)** 内置原生 C# Agent Harness 的完整架构、边界、工具链、安全门禁与分期落地路线。所有模块均遵循仓库现有 [架构边界](../../docs/ARCHITECTURE.md)、[公开发布约定](../../docs/PUBLISHING.md) 与 [来源与许可审计](../../docs/licensing-audit.md)。
 
 ---
 
