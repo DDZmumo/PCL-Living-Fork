@@ -12,12 +12,9 @@ struct WorkbenchView:View {
 
     private var dark:Bool {store.settings.theme == .system ? system == .dark : store.settings.theme == .dark}
     private var style:WorkbenchStyle {
-        // AppKit's cacheDisplay omits SwiftUI's GPU glass compositor. Keep
-        // the WPF material in the offscreen test scene and the native effect
-        // in live windows, without changing any frame or hit target.
-        WorkbenchStyle(dark:dark, glass:LiquidGlass.allowsMaterial(store.settings,reducedTransparency:reduceTransparency,increasedContrast:contrast == .increased),
+        WorkbenchStyle(dark:dark, glass:store.settings.material && store.settings.visualPreset != .performance && !reduceTransparency && contrast != .increased,
                        motion:store.settings.effects && store.settings.visualPreset != .performance && !reduceMotion && contrast != .increased,
-                       strength:store.settings.transparency,liquid:!store.preview && store.settings.liquidGlass != false)
+                       strength:store.settings.transparency)
     }
     var body:some View {
         let palette = style
@@ -72,7 +69,7 @@ struct WorkbenchView:View {
                 Button {store.dismissNotice()} label:{
                     Text(note.text).font(.system(size:13,weight:.medium)).lineLimit(4)
                         .padding(.horizontal,16).padding(.vertical,12).frame(maxWidth:490)
-                }.buttonStyle(Feedback()).liquidPlate(radius:12,interactive:true).padding(.bottom,32)
+                }.buttonStyle(Feedback()).frosted(radius:12).padding(.bottom,32)
                     .id(note.id).transition(palette.motion ? .opacity.combined(with:.offset(y:10)):.identity)
             }
         }
@@ -105,7 +102,12 @@ struct WorkbenchView:View {
     private var chrome:some View {
         WindowControls(dark:dark,motion:style.motion) {store.settings.theme = dark ? .light:.dark}
             .frame(width:128,height:48)
-            .background {LiquidChrome()}
+            .background {
+                ZStack {
+                    if style.glass {Rectangle().fill(.ultraThinMaterial)}
+                    style.rail.opacity(style.glass ? 0.72:1)
+                }.clipShape(RoundedRectangle(cornerRadius:12))
+            }
             .overlay(RoundedRectangle(cornerRadius:12).strokeBorder(style.border).allowsHitTesting(false))
     }
 
@@ -172,7 +174,8 @@ private struct RailButton:View {
             }.frame(maxWidth:.infinity,minHeight:42)
             .background {
                 if active {
-                    LiquidRailSelection().matchedGeometryEffect(id:"tab",in:selection)
+                    RoundedRectangle(cornerRadius:9,style:.continuous)
+                        .fill(style.selection).matchedGeometryEffect(id:"tab",in:selection)
                 } else if hovered {
                     RoundedRectangle(cornerRadius:9,style:.continuous).fill(style.ink.opacity(0.07))
                 }

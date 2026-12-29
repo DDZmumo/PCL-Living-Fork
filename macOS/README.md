@@ -16,7 +16,7 @@
 
 可用 ⌘1 至 ⌘6 切换主导航，⌘O 选择实例，⌘Return 执行启动页主操作，⌘T 查看任务，⌘L 打开游戏日志，⌘[ 返回。⌘⇧D 切换深浅色。系统的减少动态效果、降低透明度和增强对比度设置优先于应用内效果。
 
-使用 macOS 26 或更新版本时，「设置 → 个性化 → 视觉效果」默认开启 Liquid Glass。原生玻璃用于导航选中项、右上角窗口控件、任务悬浮按钮、资源工具栏和次要操作。旧系统或关闭 Liquid Glass 时保留原有磨砂。性能模式、关闭面板磨砂、降低透明度或增强对比度会停用玻璃。减少动态效果会关闭交互动效。
+在「设置 → 个性化」中可切换面板磨砂、调整面板不透明度。性能模式、系统降低透明度或增强对比度会停用磨砂。
 
 在「实例管理 → 登录方式」可单独选择此实例的角色，或恢复跟随全局设置。皮肤库支持本地导入、模型切换和预览。应用本地皮肤只改变启动器里的离线头像。
 
@@ -80,7 +80,7 @@ CurseForge 需要单独的 API Key。在「设置 → 下载与资源」保存�
 
 ## 源码构建
 
-部署目标为 macOS 13 或更高版本的 Apple Silicon 设备。原生 Liquid Glass 需使用包含 macOS 26 SDK 的 Xcode 26 或更新版本构建。开发需要能编译 SwiftUI 的完整 Xcode、.NET 10 SDK、Python 3。应用包包含自带的 .NET 运行时。使用 Git 克隆时先在仓库根目录执行 `git submodule update --init --recursive`。精简源码压缩包已含所需子模块文件。
+部署目标为 macOS 13 或更高版本的 Apple Silicon 设备。开发需要能编译 SwiftUI 的完整 Xcode、.NET 10 SDK、Python 3。应用包包含自带的 .NET 运行时。使用 Git 克隆时先在仓库根目录执行 `git submodule update --init --recursive`。精简源码压缩包已含所需子模块文件。
 
 ```sh
 cd macOS
@@ -96,7 +96,7 @@ open ../dist/macos/PCLLF.app
 ## 验证
 
 - `./build.sh test` 运行账号协议、模拟安装与修复、启动参数及进程、实例管理、备份还原、导航和离屏渲染测试。页面图片输出到构建目录的 `Previews/`，实例和账号示例不写入真实配置。
-- `WORKBENCH_VIDEO=1 ./build.sh test` 在独立测试窗口中记录 SwiftUI 的下载、并行任务、资源管理、启动和日志转场，生成静音 `Motion.mp4`，不捕获屏幕或麦克风。离屏录制和图片使用兼容磨砂，系统玻璃合成只在实际窗口中启用。录制时需允许应用动效。
+- `WORKBENCH_VIDEO=1 ./build.sh test` 在独立测试窗口中记录 SwiftUI 的下载、并行任务、资源管理、启动和日志转场，生成静音 `Motion.mp4`，不捕获屏幕或麦克风。录制时需允许应用动效。
 - 指定 `WORKBENCH_LIVE_ROOT` 和 `WORKBENCH_LIVE_VERSION` 仅用于隔离的已安装原版测试实例。测试会真实启动试玩进程并在就绪后退出，记录 `live-launch.log`。游戏本身可能联网及写入实例，请勿指向常用游戏目录。
 - 将 `WORKBENCH_TEST_VOLUME` 指向已挂载的测试卷，安装和实例管理测试会在其新建的临时子目录中再执行一次。建议用大小写敏感的 APFS 卷覆盖默认卷以外的情况。
 - 在仓库根目录运行 `dotnet run -c Release --project tests/PCLLF.Migration.Tests -- --defer-windows-links` 验证共享核心。Windows 文件链接测试由 Windows 环境使用 `--windows-links-only` 另行执行。

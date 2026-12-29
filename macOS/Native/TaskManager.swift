@@ -171,7 +171,7 @@ struct FloatingActions:View {
                     Button {store.openTaskManager()} label:{
                         ZStack {
                             SidebarGlyph(label:"任务管理",symbol:"list.bullet")
-                                .frame(width:46,height:46).liquidPlate(radius:23,interactive:true)
+                                .frame(width:46,height:46).frosted(radius:23)
                             if store.work != nil {
                                 Ring(value:store.totalFraction)
                             } else {
@@ -185,7 +185,7 @@ struct FloatingActions:View {
                 if store.running != nil && !store.launching {
                     Button {stop = true} label:{
                         Image(systemName:"power").font(.system(size:19,weight:.medium))
-                            .frame(width:46,height:46).liquidPlate(radius:23,interactive:true)
+                            .frame(width:46,height:46).frosted(radius:23)
                     }.buttonStyle(Feedback()).help("关闭 Minecraft").accessibilityLabel("关闭 Minecraft")
                         .disabled(store.stopRequested)
                         .transition(.scale(scale:0.6).combined(with:.opacity))

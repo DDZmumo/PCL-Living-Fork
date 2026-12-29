@@ -41,7 +41,7 @@ extension ManagedResources {
                 toolbar(visible,compact:false)
                 toolbar(visible,compact:true)
             }.frame(maxWidth:.infinity,alignment:.leading)
-                .padding(.horizontal,12).padding(.vertical,10).liquidPlate(radius:14)
+                .padding(.horizontal,12).padding(.vertical,10).frosted(radius:14)
             if pane == .mods,let graph,!graph.mods.isEmpty {
                 HStack(spacing:10) {
                     Button {showingGraph = true} label:{
@@ -71,7 +71,7 @@ extension ManagedResources {
             Action(title:"全部更新",prominent:true){pendingUpdates = entries}.disabled(!canWrite)
             IconAction(symbol:"xmark",help:"关闭更新提示",size:26){hiddenBanner = true}
         }.padding(.horizontal,12).frame(minHeight:48)
-            .background(Color.pink.opacity(0.15),in:RoundedRectangle(cornerRadius:14)).liquidPlate(radius:14)
+            .background(Color.pink.opacity(0.15),in:RoundedRectangle(cornerRadius:14)).frosted(radius:14)
     }
     func listHeader(_ matches:[ManagedEntry])->some View {
         let counts = Dictionary(uniqueKeysWithValues:filters.map {($0,matches.filter($0.accepts).count)})
@@ -163,7 +163,7 @@ extension ManagedResources {
                     for entry in files where entry.favorite != desired {favorite(entry)}
                 }
             }.fixedSize()
-        }.padding(9).liquidPlate(radius:14)
+        }.padding(9).frosted(radius:14)
     }
     func toggleSelection(_ entry:ManagedEntry) {
         if !selected.insert(entry.id).inserted {selected.remove(entry.id)}
@@ -337,11 +337,6 @@ private struct ResourceLine:View {
                 }
                 IconAction(symbol:entry.favorite ? "heart.fill":"heart",help:entry.favorite ? "取消收藏":"收藏",size:26){manager.favorite(entry)}
             }.fixedSize()
-                .background {
-                    if style.liquidEnabled && toolsVisible {
-                        Color.clear.liquidPlate(radius:10,interactive:true).allowsHitTesting(false)
-                    }
-                }
         }.frame(minHeight:50).padding(.horizontal,8)
             .background(style.ink.opacity(active ? 0.14:hover ? 0.09:0),in:RoundedRectangle(cornerRadius:8))
             .overlay(alignment:.bottom){style.border.frame(height:0.6).padding(.leading,73).padding(.trailing,12)}

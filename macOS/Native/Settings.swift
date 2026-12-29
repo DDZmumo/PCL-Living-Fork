@@ -39,13 +39,6 @@ struct SettingsPage:View {
     @ViewBuilder private var appearance:some View {
         SettingsGroup(title:"视觉效果") {
             VisualProfileChooser(selected:preference(\.visualPreset,.balanced))
-            if LiquidGlass.available {
-                Divider()
-                SettingsRow(title:"Liquid Glass",note:style.glass ? "导航选中项、浮动控件和工具栏使用系统玻璃材质。":"开启面板磨砂、退出性能模式后可用，系统辅助功能设置优先。") {
-                    Toggle("Liquid Glass",isOn:style.glass ? preference(\.liquidGlass,true):.constant(false))
-                        .labelsHidden().toggleStyle(GlassSwitch()).disabled(!style.glass)
-                }
-            }
         }
         SettingsGroup(title:"基础") {
             SettingsRow(title:"外观主题",note:"启动器使用浅色或深色界面。") {

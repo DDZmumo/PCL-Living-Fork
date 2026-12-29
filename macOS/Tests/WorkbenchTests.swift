@@ -3,7 +3,9 @@ import AppKit
 import SwiftUI
 
 @MainActor private final class TestApplication:NSObject,NSApplicationDelegate {
+    // The command-line runner must finish the assertions after the simulated close.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool {false}
+    func applicationShouldTerminate(_ sender:NSApplication)->NSApplication.TerminateReply {.terminateCancel}
 }
 
 @main @MainActor enum WorkbenchTests {
@@ -13,6 +15,10 @@ import SwiftUI
         checks += 1
     }
     static func main() async {
+        let app = NSApplication.shared
+        let delegate = TestApplication()
+        app.delegate = delegate
+        defer {app.delegate = nil;withExtendedLifetime(delegate) {}}
         let out = URL(fileURLWithPath:CommandLine.arguments[2],isDirectory:true)
         let directory = out.appendingPathComponent("验收 "+UUID().uuidString,isDirectory:true)
         defer {try? FileManager.default.removeItem(at:directory)}
@@ -26,7 +32,6 @@ import SwiftUI
             try await TransferQueueTests.run()
             try await ArchiveQueueChecks.run()
             try await ResourceManagerChecks.run(directory)
-            try await LiquidGlassChecks.run(directory)
             try VersionDownloadChecks.run()
             try ResourcePageTests.run()
             try await WorkspaceChecks.identities(directory)
@@ -139,10 +144,6 @@ import SwiftUI
     }
 
     static func render(_ directory:URL,out:URL) async throws {
-        let app = NSApplication.shared
-        let delegate = TestApplication()
-        app.delegate = delegate
-        defer {app.delegate = nil;withExtendedLifetime(delegate) {}}
         let store = WorkbenchStore(storage:ProfileStorage(directory:directory),service:AccountService(clientID:""),preview:true)
         let window = WorkbenchWindow(frame:NSRect(x:0,y:0,width:1080,height:660))
         window.isOpaque = false
@@ -197,6 +198,8 @@ import SwiftUI
         let native = materials(view)
         if !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency && !NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast {
             try require(native.count == 3 && native.allSatisfy{$0.blendingMode == .behindWindow && $0.hitTest(.zero) == nil},"原生毛玻璃和点击穿透")
+        } else {
+            try require(native.isEmpty,"降低透明度或增强对比度时关闭面板磨砂")
         }
         store.nav.push(.library)
         try await capture("library")

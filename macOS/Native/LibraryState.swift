@@ -24,7 +24,6 @@ struct InstanceSettings: Codable, Equatable {
 struct Preferences: Codable, Equatable {
     var theme = Theme.dark
     var material = true
-    var liquidGlass:Bool?
     var effects = true
     var expanded = false
     var wallpaper = ""
