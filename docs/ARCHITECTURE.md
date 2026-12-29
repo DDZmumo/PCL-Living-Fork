@@ -1,6 +1,6 @@
 # Mac 工作台的模块边界
 
-`macos-swiftui-exp` 的构建入口是 [Mac 解决方案](../PCL-Living-Fork.macOS.slnx) 和 [Swift 包](../macOS/Package.swift)。下方的 Windows 设计保留为迁移参考，旧工程可在历史版本的 [Windows](../Windows/) 中。
+`macos-swiftui-exp` 的构建入口是 [Mac 解决方案](../PCL-Living-Fork.macOS.slnx) 和 [Swift 包](../macOS/Package.swift)。下方的 Windows 设计保留为迁移参考，旧工程可在[历史版本的 Windows 目录](https://github.com/DDZmumo/PCL-Living-Fork/tree/da77cbfcdf8bbf4a06c7796d00abd5859db157cc/Windows)中查阅。
 
 ```mermaid
 flowchart LR
