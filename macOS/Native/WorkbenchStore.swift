@@ -5,7 +5,7 @@ import Darwin
 
 @MainActor final class WorkbenchStore: ObservableObject {
     let storage:ProfileStorage
-    let accounts:AccountService
+    @Published private(set) var accounts = AccountService()
     let preview:Bool
     @Published var nav = Navigation()
     @Published var panel:Panel?
@@ -37,9 +37,8 @@ import Darwin
     private var started = false
     private let game = GameProcess()
 
-    init(storage:ProfileStorage = ProfileStorage(),service:AccountService = AccountService(),preview:Bool = false) {
+    init(storage:ProfileStorage = ProfileStorage(),service:AccountService? = nil,preview:Bool = false) {
         self.storage = storage
-        self.accounts = service
         self.preview = preview
         do {settings = try storage.load()}
         catch {
@@ -47,6 +46,27 @@ import Darwin
             writable = false
             failure = Message(text:"工作台配置无法读取，已保留原文件。此会话使用临时设置。")
         }
+        if let service {accounts = service}
+        else if AccountService.supportsCustomClient, let id = settings.microsoftClientID,UUID(uuidString:id) != nil {
+            accounts = AccountService(clientID:id)
+        }
+    }
+    func useClient(_ id:String) {
+        guard AccountService.supportsCustomClient,!readingAccounts,!locked,!preview else {return}
+        let text = id.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard text.isEmpty || UUID(uuidString:text) != nil else {
+            failure = Message(text:"请输入有效的 Microsoft 公开应用 ID。");return
+        }
+        let value = text.isEmpty ? nil:text.lowercased()
+        guard value != settings.microsoftClientID else {return}
+        var updated = settings
+        updated.microsoftClientID = value
+        updated.playerID = GameAccount.demo.id
+        settings = updated
+        accounts = AccountService(clientID:value)
+        players = []
+        loadAccounts()
+        show(value == nil ? "已清除应用 ID":"已更新 Microsoft 登录配置")
     }
     var root:URL {
         settings.gameRoot.isEmpty ? storage.defaultRoot : URL(fileURLWithPath:settings.gameRoot,isDirectory:true)
@@ -93,8 +113,11 @@ import Darwin
             }
         }
         catch {failure = Message(text:error.localizedDescription)}
-        readingAccounts = true
         refresh()
+        loadAccounts()
+    }
+    private func loadAccounts() {
+        readingAccounts = true
         Task {
             defer {readingAccounts = false}
             do {
@@ -175,7 +198,8 @@ import Darwin
 
     // Only one mutation or game session may own the current installation.
     // A task can finish from any page without hijacking subsequent navigation.
-    private func perform(_ title:String,cancellable:Bool = true,
+    func resourcesChanged() {revision += 1}
+    func perform(_ title:String,cancellable:Bool = true,
                          _ action:@escaping @MainActor (@escaping ProgressUpdate) async throws -> String) {
         guard !locked else {show("请等待当前任务或游戏结束。");return}
         let task = WorkItem(title:title,canCancel:cancellable)
@@ -231,14 +255,18 @@ import Darwin
             return "已移除 "+account.name
         }
     }
-    func install(_ release:GameRelease, fabric:Bool, name:String) {
-        let params:Parameters = ["root":root.path,"id":release.id,"loader":fabric ? "fabric":"vanilla","name":name,"gameVolume":settings.gameVolume ?? ""]
+    func install(_ release:GameRelease, loader:Loader, version:String, name:String, acceptInstaller:Bool) {
+        var input:Parameters = ["root":root.path,"id":release.id,"loader":loader.key,"name":name,"gameVolume":settings.gameVolume ?? "",
+                                "java":settings.defaultJava,"acceptInstaller":loader.requiresInstaller && acceptInstaller]
+        if !version.isEmpty {input["loaderVersion"] = version}
+        let params = input
         panel = nil
         perform("安装 "+release.id) { [self] update in
             let result:PublishedFile = try await Core.call(.install,params,report:update)
             settings.overrides[key(result.id)] = nil
-            refresh(select:result.id)
-            return "安装完成，已选中 "+result.id
+            let select = settings.autoSelect != false || current == nil
+            refresh(select:select ? result.id:nil)
+            return (select ? "安装完成，已选中 ":"安装完成 · ")+result.id
         }
     }
     func downloadJava(_ major:Int) {
@@ -249,9 +277,9 @@ import Darwin
             return "Java \(major) 已安装"
         }
     }
-    func installProject(_ project:Project,for item:Instance) {
+    func installProject(_ project:Project,for item:Instance,revision fileID:String) {
         let input:Parameters = ["root":root.path,"gameVolume":settings.gameVolume ?? "","id":item.id,"project":project.id,"kind":project.kind,
-                                "loader":item.loader,"version":item.version]
+                                "loader":item.loader,"version":item.version,"revision":fileID]
         panel = nil
         perform("下载 "+project.title) { [self] update in
             let file:PublishedFile = try await Core.call(.resource,input,report:update)
@@ -298,14 +326,24 @@ import Darwin
         let budget:MemoryBudget = try await Core.call(.memory,["available":available,"max":limit])
         return budget.memory
     }
-    func launch(server:String? = nil) {
+    func launch(server:String? = nil,world:String? = nil) {
         guard let item = current, item.ready,!scanning else {return}
         guard !needsAccount else {panel = .accounts;return}
         let account = player
-        if server != nil && account.isDemo {panel = .accounts;return}
+        if (server != nil || world != nil) && account.isDemo {panel = .accounts;return}
         let selection = settings
         let location = root
         perform("准备启动 "+item.id) { [self] update in
+            if selection.checkDependencies == true && item.loader != "原版" {
+                update("检查模组依赖",0.04)
+                let report:Dependents = try await Core.call(.dependencies,[
+                    "root":location.path,"gameVolume":selection.gameVolume ?? "","id":item.id])
+                if !report.errors.isEmpty {
+                    let details = report.errors.prefix(3).joined(separator:"\n")
+                    throw WorkbenchError("发现 \(report.errors.count) 个依赖问题。请在「实例设置 → 模组」中检查。\n"+details)
+                }
+                try Task.checkCancellation()
+            }
             let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("PCLLF."+UUID().uuidString)
             try FileManager.default.createDirectory(at:scratch,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
             var handedOff = false
@@ -320,6 +358,7 @@ import Darwin
                 "chat":session.chat,"clientId":session.clientID,"xuid":session.xuid
             ]
             if let server {params["server"] = server}
+            if let world {params["world"] = world}
             let plan:LaunchPlan = try await Core.call(.launch,params,report:update)
             try Task.checkCancellation()
             guard plan.scratch == scratch.path else {throw WorkbenchError("本次启动的临时目录不匹配。")}
@@ -336,6 +375,7 @@ import Darwin
             })
             handedOff = true
             running = item.id
+            if selection.openLog == true {nav.visit(.tools(.console))}
             return "已启动 "+item.id
         }
     }

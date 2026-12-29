@@ -7,11 +7,11 @@ struct WorkbenchStyle {
     let glass:Bool
     let motion:Bool
     let strength:Double
-    var ink:Color {dark ? Color(white:0.97) : Color(red:0.105,green:0.16,blue:0.23)}
-    var paper:Color {dark ? Color(red:0.075,green:0.125,blue:0.205) : Color(red:0.95,green:0.97,blue:0.995)}
-    var rail:Color {dark ? Color(red:0.065,green:0.125,blue:0.275) : Color(red:0.815,green:0.886,blue:0.968)}
-    var selection:Color {ink.opacity(dark ? 0.14 : 0.10)}
-    var border:Color {ink.opacity(0.14)}
+    var ink:Color {dark ? Color(white:0.957) : Color(red:0.125,green:0.169,blue:0.227)}
+    var paper:Color {dark ? Color(red:0.092,green:0.122,blue:0.18) : Color(red:0.953,green:0.967,blue:0.985)}
+    var rail:Color {dark ? Color(red:0.061,green:0.119,blue:0.289) : Color(red:0.807,green:0.891,blue:0.976)}
+    var selection:Color {ink.opacity(dark ? 0.15 : 0.085)}
+    var border:Color {ink.opacity(dark ? 0.13:0.105)}
     var spring:Animation? {motion ? .spring(response:0.32,dampingFraction:0.91) : nil}
     var fade:Animation? {motion ? .easeInOut(duration:0.20) : nil}
 }
@@ -63,9 +63,10 @@ struct BlockIcon:View {
 }
 struct Head:View {
     let size:CGFloat
+    var square = false
     var body:some View {
         Image(nsImage:Artwork.face).resizable().interpolation(.none)
-            .frame(width:size,height:size).clipShape(RoundedRectangle(cornerRadius:size/7,style:.continuous))
+            .frame(width:size,height:size).clipShape(RoundedRectangle(cornerRadius:square ? 0:size/7,style:.continuous))
             .accessibilityHidden(true)
     }
 }
@@ -101,16 +102,16 @@ private struct Frosted:ViewModifier {
             ZStack {
                 if style.glass {
                     if rail {Vibrancy(material:.sidebar,dark:style.dark)}
-                    else {Rectangle().fill(.regularMaterial)}
+                    else {SceneFrost()}
                 }
-                (rail ? style.rail : style.paper).opacity(style.glass ? style.strength * (rail ? 0.94 : 0.80) : 1)
+                (rail ? style.rail : style.paper).opacity(style.glass ? (rail ? 0.90 : 0.13 + style.strength * 0.48) : 1)
             }.allowsHitTesting(false)
         }.clipShape(shape)
         .overlay(shape.strokeBorder(style.border,lineWidth:1).allowsHitTesting(false))
     }
 }
 extension View {
-    func frosted(rail:Bool = false,radius:CGFloat = 14) -> some View {modifier(Frosted(rail:rail,radius:radius))}
+    func frosted(rail:Bool = false,radius:CGFloat = 12) -> some View {modifier(Frosted(rail:rail,radius:radius))}
 }
 
 struct Feedback:ButtonStyle {
@@ -135,7 +136,7 @@ struct IconAction:View {
     let action:()->Void
     var body:some View {
         Button(action:action) {
-            Image(systemName:symbol).font(.system(size:16,weight:.medium))
+            LauncherGlyph(symbol:symbol,size:18)
                 .frame(width:size,height:size)
                 .background((hover || active) ? style.selection:.clear,in:RoundedRectangle(cornerRadius:9,style:.continuous))
         }.buttonStyle(Feedback()).help(help).accessibilityLabel(help)
@@ -169,8 +170,8 @@ struct Surface<Content:View>:View {
     @ViewBuilder let content:Content
     var body:some View {
         VStack(alignment:.leading,spacing:10) {
-            if !title.isEmpty {Text(title).font(.system(size:15,weight:.semibold)).padding(.horizontal,8).padding(.vertical,3)
-                .background(.thinMaterial,in:RoundedRectangle(cornerRadius:7))}
+            if !title.isEmpty {Text(title).font(.system(size:15,weight:.semibold)).padding(.horizontal,10).padding(.vertical,3)
+                .background {CaptionFrost()}}
             VStack(alignment:.leading,spacing:14) {content}
                 .frame(maxWidth:.infinity,alignment:.leading).padding(16).frosted()
         }
@@ -183,8 +184,69 @@ struct StackPage<Content:View>: View {
         ScrollView {
             VStack(alignment:.leading,spacing:22) {content}
                 .frame(maxWidth:.infinity,alignment:.leading)
-                .padding(.leading,24).padding(.trailing,28).padding(.bottom,26).padding(.top,4)
+                .frame(maxWidth:800,alignment:.leading)
+                .padding(.leading,24).padding(.trailing,32).padding(.bottom,26).padding(.top,8)
+                .frame(maxWidth:.infinity,alignment:.topLeading)
         }
+    }
+}
+
+// Same short pill and solid thumb as the WPF settings rows. SwiftUI Toggle
+// keeps the binding, keyboard activation and accessibility semantics.
+struct GlassSwitch:ToggleStyle {
+    @Environment(\.workbench) private var style
+    func makeBody(configuration:Configuration) -> some View {
+        Button {configuration.isOn.toggle()} label:{
+            Capsule()
+                .fill(configuration.isOn ? style.ink : style.paper.opacity(0.5))
+                .overlay(Capsule().strokeBorder(style.border,lineWidth:1))
+                .overlay(alignment:configuration.isOn ? .trailing:.leading) {
+                    Circle().fill(configuration.isOn ? style.paper:style.ink)
+                        .frame(width:16,height:16).padding(4)
+                }
+                .frame(width:44,height:24)
+                .animation(style.spring,value:configuration.isOn)
+        }.buttonStyle(Feedback())
+            .accessibilityRepresentation {Toggle(isOn:configuration.$isOn) {configuration.label}.toggleStyle(.switch)}
+    }
+}
+
+struct GlassChoice<Value:Hashable>:View {
+    @Environment(\.workbench) private var style
+    let title:String
+    @Binding var selection:Value
+    let values:[Value]
+    let name:(Value)->String
+    @State private var presented = false
+    var body:some View {
+        Button {presented = true} label:{
+            HStack {
+                Text(name(selection)).lineLimit(1)
+                Spacer()
+                Image(systemName:"chevron.down").font(.system(size:11,weight:.medium))
+            }.padding(.horizontal,12).frame(width:220,height:34)
+                .background(style.paper.opacity(0.50),in:RoundedRectangle(cornerRadius:8))
+                .overlay(RoundedRectangle(cornerRadius:8).strokeBorder(style.border))
+        }.buttonStyle(Feedback()).accessibilityLabel(title).accessibilityValue(name(selection))
+            .popover(isPresented:$presented,arrowEdge:.bottom) {
+                VStack(spacing:3) {
+                    ForEach(values,id:\.self) {value in
+                        Button {
+                            selection = value
+                            presented = false
+                        } label:{
+                            HStack {
+                                Text(name(value))
+                                Spacer()
+                                if value == selection { Image(systemName:"checkmark") }
+                            }.padding(.horizontal,10).frame(height:32)
+                                .background(value == selection ? style.selection:Color.clear,
+                                            in:RoundedRectangle(cornerRadius:7))
+                                .contentShape(Rectangle())
+                        }.buttonStyle(Feedback())
+                    }
+                }.frame(width:200).padding(7)
+            }
     }
 }
 
@@ -195,12 +257,12 @@ struct Setting<Control:View>:View {
     var body:some View {
         HStack(spacing:14) {
             VStack(alignment:.leading,spacing:4) {
-                Text(title).font(.system(size:14,weight:.medium))
+                Text(title).font(.system(size:14))
                 if !note.isEmpty {Text(note).font(.system(size:12)).opacity(0.75).fixedSize(horizontal:false,vertical:true)}
             }
             Spacer(minLength:2)
             control
-        }.frame(minHeight:36)
+        }.frame(minHeight:42)
     }
 }
 

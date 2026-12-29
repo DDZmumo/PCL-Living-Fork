@@ -43,7 +43,7 @@ struct ToolsPage:View {
                 } message:{Text("未保存的世界进度可能丢失。建议先从游戏菜单退出。")}
             case .help:
                 DisclosureCard(title:"第一次启动游戏") {
-                    Text("进入「下载 → 游戏版本」，选择原版或 Fabric 并安装。回到启动页，如果提示配置 Java，前往「设置 → Java」下载匹配版本。")
+                    Text("进入「下载 → 自动安装」，选择原版或合适的加载器。Forge 和 NeoForge 需要先准备匹配的 Java，并确认运行官方安装器。请在「设置 → Java」选择或下载运行时。")
                     Action(title:"下载游戏",symbol:"arrow.down.to.line"){store.nav.visit(.download(.game))}
                 }
                 DisclosureCard(title:"怎么更换实例？") {
@@ -51,7 +51,7 @@ struct ToolsPage:View {
                     Action(title:"管理实例",symbol:"square.grid.2x2"){store.nav.push(.library)}
                 }
                 DisclosureCard(title:"如何备份或恢复世界？") {
-                    Text("打开实例设置中的「世界与备份」。退出游戏后再备份。恢复操作会生成新的存档目录，保留原来的世界。")
+                    Text("打开实例设置中的「存档」。退出游戏后再备份。恢复操作会生成新的存档目录，保留原来的世界。")
                 }
                 DisclosureCard(title:"安装失败或游戏闪退") {
                     Text("检查「任务中心」和「启动日志」。核对实例所用的 Java，并从实例概览修复游戏文件。反馈问题前请先隐去用户名、路径和服务器地址。")

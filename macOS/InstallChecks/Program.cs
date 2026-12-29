@@ -14,7 +14,7 @@ internal static partial class Host {
     private static readonly HttpClient Net = new(Server);
     private static void Report(string title, double fraction) { }
 
-    private sealed class Fixture : HttpMessageHandler {
+    private sealed partial class Fixture : HttpMessageHandler {
         private const string Client = "https://piston-data.mojang.com/client.jar";
         private readonly Dictionary<string, byte[]> data = [];
         internal CancellationTokenSource? CancelClient;
@@ -53,7 +53,8 @@ internal static partial class Host {
                         Feature("is_demo_user", "--demo"),
                         Feature("has_custom_resolution", "--width", "${resolution_width}", "--height", "${resolution_height}"),
                         Feature("has_quick_plays_support", "--quickPlayPath", "${quickPlayPath}"),
-                        Feature("is_quick_play_multiplayer", "--quickPlayMultiplayer", "${quickPlayMultiplayer}")
+                        Feature("is_quick_play_multiplayer", "--quickPlayMultiplayer", "${quickPlayMultiplayer}"),
+                        Feature("is_quick_play_singleplayer", "--quickPlaySingleplayer", "${quickPlaySingleplayer}")
                     },
                     jvm = new object[] {
                         new { rules = new[] { new { action = "allow", os = new { name = "osx" } } }, value = "-XstartOnFirstThread" },
@@ -274,6 +275,9 @@ internal static partial class Host {
             await CheckLaunchPlan(root, java, id, fabric: true, demo: false);
             Require(Server.AssetRequests == 1 && Server.LoaderLookups == 1, "Lost asset reuse or loader pin.");
 
+            await CheckWorldLaunch(root, java);
+            await CheckForge(root, java);
+            await CheckModpack(root);
             await CheckPublication(root, request);
             request["name"] = "../escape";
             await Reject<IOException>(() => Install(request, default));

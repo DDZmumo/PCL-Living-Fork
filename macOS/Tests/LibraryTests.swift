@@ -71,6 +71,26 @@ enum LibraryTests {
         let first = initial.worlds.first
         try check(initial.worlds.count == 1 && first?.id == "World 1" && first?.name == "松林" &&
                   first?.version == "1.21.1" && first?.seed == "-12345678", "读取世界元数据")
+        struct Recent:Decodable {
+            struct Info:Decodable {let name,id:String}
+            let world:Info?
+        }
+        let recent:Recent = try await Core.call(.recentWorld,request())
+        try check(recent.world?.name == "松林" && recent.world?.id == "World 1","主页读取最近存档")
+        let duplicate:PublishedFile = try await Core.call(.clone,request(["name":"副本 1","saves":true]))
+        let cloned = root.appendingPathComponent("versions/"+duplicate.id)
+        try check(try Data(contentsOf:cloned.appendingPathComponent("saves/World 1/level.dat")) == level,"克隆保留存档")
+        try check(files.fileExists(atPath:cloned.appendingPathComponent("副本 1.json").path) &&
+                  files.fileExists(atPath:cloned.appendingPathComponent("mods/consumer.jar").path),"克隆版本文件与模组")
+        if sensitive {
+            for (index, name) in distinct.enumerated() where name.hasSuffix(".dat") {
+                try check(try Data(contentsOf:cloned.appendingPathComponent("saves/World 1/"+name)) == Data([UInt8(index)]),"克隆区分大小写的文件")
+            }
+        }
+        var collision = false
+        do {let _:PublishedFile = try await Core.call(.clone,request(["name":duplicate.id]))}
+        catch is WorkbenchError {collision = true}
+        try check(collision,"克隆不覆盖已有实例")
         let point: PublishedFile = try await Core.call(.backup, request(["world": "World 1"]))
         let saved = try await inspect()
         try check(saved.backups.count == 1 && saved.backups[0].id == point.id && saved.backups[0].size > 0, "列出备份")

@@ -92,6 +92,9 @@ struct AccountCore: AccountBackend {
 }
 
 actor AccountService {
+    static var supportsCustomClient:Bool {
+        (Bundle.main.infoDictionary?["MicrosoftClientID"] as? String ?? "").isEmpty
+    }
     nonisolated let isConfigured: Bool
     private let clientID: String
     private let core: any AccountBackend

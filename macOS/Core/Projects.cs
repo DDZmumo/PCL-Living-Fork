@@ -13,6 +13,7 @@ internal static partial class Host {
 
     private static ProjectKind ProjectType(string kind) => kind switch {
         "mod" => new(ResourceTypes.Mod, "fabric", "mods", ".jar"),
+        "modpack" => new(ResourceTypes.ModPack, "", "", ".mrpack"),
         "resourcepack" => new(ResourceTypes.ResourcePack, "minecraft", "resourcepacks", ".zip"),
         "shader" => new(ResourceTypes.Shader, "iris", "shaderpacks", ".zip"),
         _ => throw new IOException("不支持此资源类型。")
@@ -36,8 +37,15 @@ internal static partial class Host {
         var request = new ResourceSearchRequestData<ResourceProjectModel, ResourceSearchResultData<ResourceProjectModel>>(
             type.Type, new(), 40) {
             GameVersion = ProjectGameVersion(input), Sources = ResourcePlatforms.Modrinth,
-            ModLoaders = type.Type == ResourceTypes.Mod ? ModLoaders.Fabric : ModLoaders.None,
+            ModLoaders = ModLoaders.None,
             Tag = type.Type == ResourceTypes.Shader ? "iris" : ""
+        };
+        int offset = input.Value<int>("offset");
+        if (offset is < 0 or > 10000) throw new IOException("分页范围无效。");
+        request.Storage.ModrinthOffset = offset;
+        if (type.Type == ResourceTypes.Mod) request.ModLoaders = input.Value<string>("loader") switch {
+            "Forge" => ModLoaders.Forge, "NeoForge" => ModLoaders.NeoForge, "Fabric" => ModLoaders.Fabric,
+            _ => ModLoaders.None
         };
         var url = request.GetModrinthAddress(query, ignoreModLoaderFilter: false);
         var result = await ProjectJson(url, token);
@@ -50,43 +58,71 @@ internal static partial class Host {
                 hit.Value<string>("client_side") == "unsupported" ||
                 hit.Value<string>("title") is not { Length: > 0 } title) continue;
             projects.Add(new {
-                id, title, kind, author = hit.Value<string>("author") ?? "",
+                id, title, kind, icon = hit.Value<string>("icon_url"), author = hit.Value<string>("author") ?? "",
                 summary = hit.Value<string>("description") ?? "", downloads = hit.Value<long>("downloads")
             });
         }
-        return new { projects };
+        return new { projects, total = result.Value<int>("total_hits"), returned = hits.Count };
     }
 
     // The selected profile can have changed since the last scan. Never rely on
     // caller-supplied version or loader labels to decide where code is installed.
-    private static string ProjectInstance(JObject input, ProjectKind type, string version) {
+    private static (string Directory, ProjectKind Type) ProjectInstance(JObject input, ProjectKind type, string version) {
+        if (type.Type == ResourceTypes.ModPack) throw new IOException("请从「整合包」页面创建新实例。");
         string directory = InstanceDirectory(input);
         var profile = ReadProfile(Root(input), Name(input.Value<string>("id") ?? ""));
-        bool fabric = profile.Fabric != null;
-        if (profile.Game.HasOptiFine || profile.Game.ModLoaders != (fabric ? ModLoaders.Fabric : ModLoaders.None) ||
-            profile.Json.Value<string>("mainClass") != (fabric ? FabricMain : VanillaMain))
-            throw new IOException("目前只支持原版和 Fabric 实例。");
         if (version.Length == 0 || version != profile.Game.VanillaName ||
-            input.Value<string>("loader") != (fabric ? "Fabric " + profile.Fabric : "原版"))
+            input.Value<string>("loader") != profile.LoaderLabel)
             throw new IOException("实例的游戏版本或加载器已变化，请重新扫描。");
-        if (!fabric && type.Type != ResourceTypes.ResourcePack)
-            throw new IOException(type.Type == ResourceTypes.Mod ? "请先选择 Fabric 实例安装模组。" : "光影包需要安装 Iris 的 Fabric 实例。");
-        return directory;
+        string? main = profile.Json.Value<string>("mainClass");
+        string loader = profile.Game.ModLoaders switch {
+            ModLoaders.None when main == VanillaMain => "minecraft",
+            ModLoaders.Fabric when main == FabricMain => "fabric",
+            ModLoaders.Forge when main is ForgeMain or BootstrapMain => "forge",
+            ModLoaders.NeoForge when main is NeoMain or BootstrapMain => "neoforge",
+            _ => throw new IOException("实例加载器无法识别。")
+        };
+        if (type.Type == ResourceTypes.Mod) {
+            if (loader == "minecraft") throw new IOException("请先选择装有模组加载器的实例。");
+            type = type with { Loader = loader };
+        }
+        if (type.Type == ResourceTypes.Shader && loader == "minecraft")
+            throw new IOException("请先选择兼容光影的实例。");
+        return (directory,type);
     }
 
-    private static async Task<(ResourceVersionModel Release, string Digest)> ProjectRelease(
-        string project, ProjectKind type, string version, CancellationToken token) {
+    private static async Task<object> ProjectVersions(JObject input, CancellationToken token) {
+        var type = ProjectType(input.Value<string>("kind") ?? "");
+        string version = ProjectGameVersion(input), project = input.Value<string>("project") ?? "";
+        if (!ProjectID(project)) throw new IOException("无效的 Modrinth 项目编号。");
+        var target = ProjectInstance(input,type,version);
+        var items = await CompatibleVersions(project,target.Type,version,token);
+        return new { versions = items.Select(v => new {
+            id = v.Value<string>("id"), number = v.Value<string>("version_number") ?? v.Value<string>("name"),
+            channel = v.Value<string>("version_type") ?? "release",
+            required = (v["dependencies"] as JArray)?.Count(dep => dep.Value<string>("dependency_type") == "required") ?? 0
+        }) };
+    }
+
+    private static async Task<JObject[]> CompatibleVersions(string project, ProjectKind type, string version, CancellationToken token) {
         static string Filter(string item) => Uri.EscapeDataString(new JArray(item).ToString(Formatting.None));
         string url = $"https://api.modrinth.com/v2/project/{project}/version?game_versions={Filter(version)}&loaders={Filter(type.Loader)}";
         if (await ProjectJson(url, token) is not JArray versions) throw new InvalidDataException("无法读取项目版本。");
-        var selected = versions.OfType<JObject>()
-            .Where(v => v.Value<string>("project_id") == project && v.Value<string>("status") == "listed" &&
+        return versions.OfType<JObject>()
+            .Where(v => ProjectID(v.Value<string>("id")) && v.Value<string>("project_id") == project && v.Value<string>("status") == "listed" &&
                 v["game_versions"] is JArray games && games.Values<string>().Contains(version) &&
                 v["loaders"] is JArray loaders && loaders.Values<string>().Contains(type.Loader) &&
                 v["files"] is JArray { Count: > 0 })
             .OrderBy(v => v.Value<string>("version_type") switch { "release" => 0, "beta" => 1, _ => 2 })
             .ThenByDescending(v => v["date_published"]!.ToObject<DateTimeOffset>())
-            .FirstOrDefault() ?? throw new IOException($"此项目暂无兼容 {version} 和 {type.Loader} 的版本。");
+            .ToArray();
+    }
+
+    private static async Task<(ResourceVersionModel Release, string Digest)> ProjectRelease(
+        string project, ProjectKind type, string version, string? revision, CancellationToken token) {
+        var entries = await CompatibleVersions(project,type,version,token);
+        var selected = entries.FirstOrDefault(v => revision == null || v.Value<string>("id") == revision)
+            ?? throw new IOException($"此项目暂无所选的 {version} 和 {type.Loader} 兼容版本。");
 
         // Use LF's primary-file selection and dependency rules. Its SHA-1 field
         // is insufficient here, so bind SHA-512 to the very same selected file.
@@ -107,9 +143,9 @@ internal static partial class Host {
         var type = ProjectType(input.Value<string>("kind") ?? "");
         string project = input.Value<string>("project") ?? "", version = ProjectGameVersion(input);
         if (!ProjectID(project)) throw new IOException("无效的 Modrinth 项目编号。");
-        string directory = ProjectInstance(input, type, version);
+        (string directory, type) = ProjectInstance(input, type, version);
         Report("查找兼容版本", 0.02);
-        var (release, sha512) = await ProjectRelease(project, type, version, token);
+        var (release, sha512) = await ProjectRelease(project, type, version, input.Value<string>("revision"), token);
         string name = release.FileName!;
         var source = ProjectAddress(release.DownloadUrls![0], "cdn.modrinth.com");
         if (Uri.UnescapeDataString(source.AbsolutePath).Split('/') is not ["", "data", var owner, "versions", var revision, var filename]
@@ -132,7 +168,13 @@ internal static partial class Host {
             Report("校验资源包结构", 0.96);
             if (type.Type == ResourceTypes.Mod) {
                 using var archive = ZipFile.OpenRead(temporary);
-                if (archive.GetEntry("fabric.mod.json") == null) throw new IOException("下载文件缺少 Fabric 模组信息。");
+                bool metadata = type.Loader switch {
+                    "fabric" => archive.GetEntry("fabric.mod.json") != null,
+                    "forge" => archive.GetEntry("META-INF/mods.toml") != null,
+                    "neoforge" => archive.GetEntry("META-INF/neoforge.mods.toml") != null || archive.GetEntry("META-INF/mods.toml") != null,
+                    _ => false
+                };
+                if (!metadata) throw new IOException("下载文件缺少与所选加载器匹配的模组信息。");
             } else {
                 InstanceResourcePackageRules.ValidatePackage(temporary, type.Type == ResourceTypes.ResourcePack ? 2 : 3);
             }
@@ -146,7 +188,7 @@ internal static partial class Host {
 
         var warning = release.RequiredDependencyReferences is { Count: > 0 } dependencies
             ? $"该版本声明了 {dependencies.Count} 项必需依赖，请在项目页面核对并另行安装。" : "";
-        if (type.Type == ResourceTypes.Shader) warning += "启用光影需要 Iris。";
+        if (type.Type == ResourceTypes.Shader) warning += "请在实例中安装与加载器兼容的光影模组。";
         return new { id = name, warning };
     }
 

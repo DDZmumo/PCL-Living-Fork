@@ -145,6 +145,10 @@ struct InstanceContent:View {
                 }
                 if pane == .overview {
                     InstanceOverview(item:item,scope:scope)
+                } else if pane == .clone {
+                    CloneContent(item:item)
+                } else if [.packs,.shaders,.screenshots,.keys,.schematics].contains(pane) {
+                    LocalContent(item:item,pane:pane)
                 } else {
                     InstanceFiles(item:item,scope:scope,pane:pane).id(scope)
                 }
@@ -265,9 +269,12 @@ private struct InstanceOverview:View {
             Button("取消",role:.cancel) {}
             Button("修复文件") {
                 guard target.canWrite(store) else {return}
-                store.manage(.repair,item:item)
+                store.manage(.repair,item:item,extra:["acceptInstaller":item.installerRequired,
+                             "java":store.settings.executable(item.id,in:store.root)])
             }
-        } message:{ _ in Text("将从官方来源重新下载损坏或缺失的文件。工作台安装的实例会同时重建启动配置，存档和模组会保留。") }
+        } message:{ _ in Text(item.installerRequired
+            ? "将下载、校验并运行 \(item.loader) 的官方 Java 安装器。仅在信任此来源时继续。保留存档和模组。"
+            : "将从官方来源重新下载损坏或缺失的文件。工作台安装的实例会同时重建启动配置，存档和模组会保留。") }
     }
 }
 
@@ -325,7 +332,7 @@ private struct InstanceMods:View {
 
     var body:some View {
         let active = store.current?.id == item.id
-        let fabric = item.loader.hasPrefix("Fabric")
+        let moddable = item.loader.hasPrefix("Fabric") || item.installerRequired
         let unlocked = scope.canWrite(store) && !checking
         Surface(title:"") {
             HStack {
@@ -334,12 +341,12 @@ private struct InstanceMods:View {
                 if checking {ProgressView().controlSize(.small)}
                 Action(title:"检查依赖",symbol:"checklist") {check += 1}.disabled(!unlocked || mods.isEmpty)
                 Action(title:"下载模组",symbol:"arrow.down.to.line") {
-                    guard store.current?.id == item.id,scope.canWrite(store),fabric else {return}
+                    guard store.current?.id == item.id,scope.canWrite(store),moddable else {return}
                     store.nav.visit(.download(.mod))
-                }.disabled(!unlocked || !active || !fabric)
+                }.disabled(!unlocked || !active || !moddable)
             }
-            if !fabric || !active {
-                Text(!fabric ? "下载模组需要使用 Fabric 实例。":"请先将此实例设为当前实例，再下载模组。")
+            if !moddable || !active {
+                Text(!moddable ? "请先安装 Fabric、Forge 或 NeoForge。":"请先将此实例设为当前实例，再下载模组。")
                     .font(.system(size:12)).opacity(0.75)
             }
             if let failure {Label(failure,systemImage:"exclamationmark.triangle")}

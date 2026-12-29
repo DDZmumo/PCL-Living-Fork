@@ -11,7 +11,6 @@ struct WorkbenchPanel:View {
         case .install:return "安装游戏"
         case .project:return "资源详情"
         case .server:return "添加服务器"
-        case .options:return "全局启动选项"
         }
     }
     private var authorizing:Bool {panel.id == "accounts" && store.work != nil && store.work?.canCancel == true && store.authorizing}
@@ -31,13 +30,6 @@ struct WorkbenchPanel:View {
             case .install(let version):InstallForm(release:version)
             case .project(let project):ResourceForm(project:project)
             case .server:ServerForm()
-            case .options:
-                LaunchOptions()
-                HStack {
-                    Action(title:"更多设置",symbol:"gearshape") {store.panel = nil;store.nav.visit(.settings(.launch))}
-                    Spacer()
-                    Action(title:"完成",prominent:true) {store.panel = nil}
-                }
             }
         }.frame(width:460,alignment:.leading).padding(24)
         .interactiveDismissDisabled(authorizing)
@@ -94,8 +86,7 @@ private struct AccountPanel:View {
             if store.accounts.isConfigured {
                 Action(title:"登录 Microsoft 账号",symbol:"plus",prominent:true){store.signIn()}.disabled(store.locked)
             } else {
-                Label("此构建未配置 Microsoft 登录。可安装游戏并以试玩模式启动。",systemImage:"info.circle")
-                    .foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                ClientConfiguration()
             }
         }
         Color.clear.frame(height:0).alert(item:$removing) {account in
@@ -176,5 +167,21 @@ private struct ServerForm:View {
                 }
             }.disabled(validating || address.isEmpty || name.count>80)
         }
+    }
+}
+
+struct ClientConfiguration:View {
+    @EnvironmentObject private var store:WorkbenchStore
+    @State private var value = ""
+    var body:some View {
+        VStack(alignment:.leading,spacing:8) {
+            Text("Microsoft 登录").fontWeight(.semibold)
+            Text("使用你已获 Minecraft 授权且支持设备代码流的公开客户端 ID。不要输入密码、密钥或令牌。更换 ID 会切回试玩账号。")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            HStack {
+                TextField("应用程序（客户端）ID",text:$value).textFieldStyle(.roundedBorder)
+                Action(title:"应用") {store.useClient(value)}.disabled(store.locked || store.readingAccounts || store.preview || value == (store.settings.microsoftClientID ?? ""))
+            }
+        }.onAppear {value = store.settings.microsoftClientID ?? ""}
     }
 }

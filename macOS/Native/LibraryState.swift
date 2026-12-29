@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: MPL-2.0
 import Foundation
 
+enum VisualPreset:Int, Codable, CaseIterable {
+    case quality, balanced, performance
+    var title:String {switch self {case .quality:return "极致视觉";case .balanced:return "均衡模式";case .performance:return "性能模式"}}
+    var icon:String {switch self {case .quality:return "sparkles";case .balanced:return "slider.horizontal.3";case .performance:return "bolt"}}
+}
+enum WallpaperFit:String, Codable, CaseIterable {
+    case automatic = "自动", center = "居中填充", right = "靠右填充", fit = "完整显示", stretch = "拉伸"
+}
 enum Theme: String, Codable, CaseIterable {
     case dark = "深色", light = "浅色", system = "跟随系统"
 }
@@ -15,7 +23,18 @@ struct Preferences: Codable, Equatable {
     var effects = true
     var expanded = false
     var wallpaper = ""
-    var transparency = 0.85
+    var transparency = 0.86
+    // Optional values keep preferences from the first macOS build decodable.
+    var visualPreset:VisualPreset?
+    var pictureFit:WallpaperFit?
+    var pictureOpacity:Double?
+    var pictureBlur:Double?
+    var showRecent:Bool?
+    var openLog:Bool?
+    var checkDependencies:Bool?
+    var autoSelect:Bool?
+    var snapshots:Bool?
+    var microsoftClientID:String?
     var gameRoot = ""
     var gameVolume:String?
     var playerID = GameAccount.demo.id
@@ -70,7 +89,9 @@ struct ProfileStorage {
             throw WorkbenchError("保存的游戏目录不是 Mac 的绝对路径。")
         }
         if !(1024...Preferences.memoryLimit).contains(prefs.memory) {prefs.memory = 0}
-        prefs.transparency = min(1,max(0.5,prefs.transparency))
+        prefs.transparency = min(1,max(0,prefs.transparency))
+        prefs.pictureOpacity = prefs.pictureOpacity.map { min(1,max(0,$0)) }
+        prefs.pictureBlur = prefs.pictureBlur.map { min(40,max(0,$0)) }
         return prefs
     }
     func save(_ prefs:Preferences) throws {

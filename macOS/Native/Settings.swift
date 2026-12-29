@@ -8,41 +8,70 @@ struct SettingsPage:View {
     @Environment(\.accessibilityReduceMotion) var reduced
     @Environment(\.accessibilityReduceTransparency) var solid
     @Environment(\.colorSchemeContrast) var contrast
+    @Environment(\.workbench) private var style
     let pane:SettingsPane
     var body:some View {
-        StackPage {
-            switch pane {
-            case .appearance:appearance
-            case .launch:launch
-            case .storage:storage
-            case .java:java
-            }
+        GeometryReader {bounds in
+            StackPage {
+                switch pane {
+                case .appearance:appearance
+                case .launch:launch
+                case .storage:storage
+                case .java:java
+                case .sync:LocalSyncContent()
+                case .resources:resources
+                case .backup:backup
+                case .general:general
+                }
+            }.padding(.trailing,bounds.size.width > 630 ? 46:0)
         }
     }
+    private func preference<T>(_ property:WritableKeyPath<Preferences,T?>, _ fallback:T)->Binding<T> {
+        Binding(get:{store.settings[keyPath:property] ?? fallback},set:{store.settings[keyPath:property] = $0})
+    }
+    private var performance:Bool {store.settings.visualPreset == .performance}
     @ViewBuilder private var appearance:some View {
-        Surface(title:"外观") {
-            Setting(title:"外观主题",note:"切换工作台的颜色和默认背景。") {
-                Picker("外观主题",selection:$store.settings.theme) {
-                    ForEach(Theme.allCases,id:\.self) {Text($0.rawValue).tag($0)}
-                }.labelsHidden().pickerStyle(.segmented).frame(width:210)
+        let preset = preference(\.visualPreset, .balanced)
+        Surface(title:"视觉效果") {
+            HStack(spacing:10) {
+                ForEach(VisualPreset.allCases,id:\.self) {mode in
+                    let selected = preset.wrappedValue == mode
+                    Button {preset.wrappedValue = mode} label:{
+                        VStack(spacing:10) {
+                            Image(systemName:mode.icon).font(.system(size:21,weight:.medium))
+                            Text(mode.title).font(.system(size:14,weight:.medium))
+                        }.frame(maxWidth:.infinity,minHeight:80)
+                            .background(style.ink.opacity(selected ? 0.10:0.035),in:RoundedRectangle(cornerRadius:10))
+                            .overlay(RoundedRectangle(cornerRadius:10).strokeBorder(selected ? style.ink:style.border,lineWidth:selected ? 1.6:1))
+                    }.buttonStyle(Feedback()).accessibilityAddTraits(selected ? .isSelected:[])
+                }
+            }
+            Text(performance ? "关闭面板磨砂与转场，降低图形开销。" : preset.wrappedValue == .quality ?
+                 "使用高分辨率的背景磨砂，保留界面动效。" : "使用较低分辨率的背景磨砂，保持界面流畅。")
+                .font(.system(size:12)).opacity(0.84)
+        }
+        Surface(title:"基础") {
+            Setting(title:"外观主题",note:"启动器使用浅色或深色界面。") {
+                GlassChoice(title:"外观主题",selection:$store.settings.theme,values:Theme.allCases,name:{$0.rawValue})
             }
             Divider()
-            Setting(title:"原生毛玻璃",note:solid || contrast == .increased ? "系统辅助功能已暂停透明效果。":"让导航栏和内容面板透出背景色彩。") {
-                Toggle("原生毛玻璃",isOn:$store.settings.material).labelsHidden().toggleStyle(.switch)
+            Setting(title:"面板磨砂",note:solid || contrast == .increased ? "系统辅助功能已暂停透明效果。":"取面板下方的壁纸，模糊后叠加主题色。") {
+                Toggle("面板磨砂",isOn:$store.settings.material).labelsHidden().toggleStyle(GlassSwitch()).disabled(performance)
             }
-            if store.settings.material && !solid && contrast != .increased {
-                Setting(title:"面板不透明度") {
-                    Slider(value:$store.settings.transparency,in:0.5...1).frame(maxWidth:180)
-                    Text(store.settings.transparency,format:.percent.precision(.fractionLength(0))).monospacedDigit()
+            if style.glass {
+                Divider()
+                Setting(title:"面板不透明度",note:"降低不透明度可更清楚地看到磨砂背景。文字和图标仍保持清晰。") {
+                    Slider(value:$store.settings.transparency,in:0...1).frame(maxWidth:174)
+                    Text(store.settings.transparency,format:.percent.precision(.fractionLength(0))).monospacedDigit().frame(width:42)
                 }
             }
             Divider()
-            Setting(title:"界面动画",note:reduced || contrast == .increased ? "已跟随系统暂停动画。":"页面转场、列表入场和控件反馈。") {
-                Toggle("界面动画",isOn:$store.settings.effects).labelsHidden().toggleStyle(.switch)
+            Setting(title:"界面动画",note:reduced || contrast == .increased ? "已跟随系统暂停动画。":"页面进出、侧栏切换和列表错峰入场。") {
+                Toggle("界面动画",isOn:$store.settings.effects).labelsHidden().toggleStyle(GlassSwitch()).disabled(performance)
             }
             Divider()
             Setting(title:"展开导航栏",note:"在图标旁显示页面名称。") {
-                Toggle("展开导航栏",isOn:$store.settings.expanded).labelsHidden().toggleStyle(.switch)
+                Toggle("展开导航栏",isOn:$store.settings.expanded).labelsHidden().toggleStyle(GlassSwitch())
             }
         }
         Surface(title:"背景图片") {
@@ -50,8 +79,85 @@ struct SettingsPage:View {
                 if !store.settings.wallpaper.isEmpty {Action(title:"恢复默认"){store.settings.wallpaper = ""}}
                 Action(title:"选择图片",symbol:"photo"){pickWallpaper()}
             }
+            Divider()
+            Setting(title:"自适应方式") {
+                GlassChoice(title:"背景布局",selection:preference(\.pictureFit,.automatic),values:WallpaperFit.allCases,name:{$0.rawValue})
+            }
+            Divider()
+            Setting(title:"背景图片不透明度") {
+                Slider(value:preference(\.pictureOpacity,1),in:0...1).frame(maxWidth:176)
+                Text(store.settings.pictureOpacity ?? 1,format:.percent.precision(.fractionLength(0))).monospacedDigit()
+            }
+            Divider()
+            Setting(title:"背景模糊") {
+                Slider(value:preference(\.pictureBlur,0),in:0...40,step:1).frame(maxWidth:176)
+                Text((store.settings.pictureBlur ?? 0)/40,format:.percent.precision(.fractionLength(0))).monospacedDigit()
+            }
         }
     }
+
+    @ViewBuilder private var resources:some View {
+        Surface(title:"游戏下载") {
+            Setting(title:"安装完成后选用新实例",note:"关闭后保留当前启动目标。") {
+                Toggle("选用新实例",isOn:preference(\.autoSelect,true)).labelsHidden().toggleStyle(GlassSwitch())
+            }
+            Divider()
+            Setting(title:"默认显示快照版",note:"打开自动安装页时同时列出快照与正式版。") {
+                Toggle("包括快照版",isOn:preference(\.snapshots,false)).labelsHidden().toggleStyle(GlassSwitch())
+            }
+            Divider()
+            Setting(title:"打开下载页面") {
+                Action(title:"自动安装"){store.nav.visit(.download(.game))}
+                Action(title:"导入整合包"){store.nav.visit(.download(.modpack))}
+            }
+        }
+        Surface(title:"游戏资源") {
+            ForEach([ContentType.mod,.pack,.shader]) {type in
+                Setting(title:type.rawValue,note:store.current?.title ?? "全部版本") {
+                    Action(title:"浏览",symbol:type.icon){store.nav.visit(.download(type))}
+                }
+            }
+        }
+    }
+    @ViewBuilder private var backup:some View {
+        Surface(title:"世界备份") {
+            Text("选择实例管理存档。备份保存在实例所在的游戏磁盘，恢复时将生成新存档。").fixedSize(horizontal:false,vertical:true)
+            if store.scan.instances.isEmpty {
+                Action(title:"选择游戏目录",symbol:"folder"){store.nav.replace(.settings(.storage))}
+            }
+            ForEach(store.scan.instances) {item in
+                Divider()
+                Setting(title:item.title,note:item.subtitle) {
+                    Action(title:"备份与还原",symbol:"clock.arrow.circlepath"){store.nav.push(.instance(item.id,.worlds))}
+                }
+            }
+        }
+    }
+    @ViewBuilder private var general:some View {
+        Surface(title:"启动器") {
+            Setting(title:"启动前检查模组依赖",note:"发现必需依赖缺失或版本冲突时暂停启动。") {
+                Toggle("检查模组依赖",isOn:preference(\.checkDependencies,false)).labelsHidden().toggleStyle(GlassSwitch())
+            }
+            Divider()
+            Setting(title:"启动游戏后显示日志",note:"开始运行后自动打开启动日志。") {
+                Toggle("显示日志",isOn:preference(\.openLog,false)).labelsHidden().toggleStyle(GlassSwitch())
+            }
+            Divider()
+            Setting(title:"显示最近游玩的世界",note:"在启动按钮下方显示当前实例的最近存档。") {
+                Toggle("最近存档",isOn:preference(\.showRecent,true)).labelsHidden().toggleStyle(GlassSwitch())
+            }
+        }
+        Surface(title:"账号") {
+            Setting(title:store.player.name,note:store.player.isDemo ? "试玩模式":"Microsoft 账号") {
+                Action(title:"管理账号",symbol:"person.crop.circle"){store.panel = .accounts}
+            }
+            if AccountService.supportsCustomClient {
+                Divider()
+                ClientConfiguration()
+            }
+        }
+    }
+
     @ViewBuilder private var launch:some View {
         Surface(title:"全局启动设置") {
             LaunchOptions()
@@ -188,7 +294,7 @@ struct LaunchOptions:View {
         Setting(title:"自动分配内存",note:"按系统可用内存计算游戏堆大小。") {
             Toggle("自动分配内存",isOn:Binding(get:{store.settings.memory == 0},set:{
                 store.settings.memory = $0 ? 0:min(4096,Preferences.memoryLimit)
-            })).labelsHidden().toggleStyle(.switch)
+            })).labelsHidden().toggleStyle(GlassSwitch())
         }
         if store.settings.memory > 0 {
             HStack {

@@ -28,27 +28,37 @@ enum SectionID: String, CaseIterable, Identifiable {
 
 protocol SideItem: CaseIterable, Identifiable, Hashable, RawRepresentable where RawValue == String {
     var icon:String {get}
+    var groupTitle:String? {get}
 }
-extension SideItem {var id:Self {self}}
+extension SideItem {var id:Self {self}; var groupTitle:String? {nil}}
 enum ContentType: String, SideItem, Hashable {
-    case game = "游戏版本", mod = "模组", pack = "资源包", shader = "光影包"
+    case game = "自动安装", modpack = "整合包", mod = "模组", pack = "资源包", shader = "光影包"
+    var groupTitle:String? {self == .game ? "游戏" : self == .mod ? "游戏资源" : nil}
     var icon:String {
-        switch self {case .game: return "cube";case .mod: return "puzzlepiece.extension";case .pack: return "square.stack.3d.up";case .shader: return "sun.max"}
+        switch self {case .game: return "arrow.down.to.line";case .modpack:return "shippingbox";case .mod: return "puzzlepiece.extension";case .pack: return "square.stack.3d.up";case .shader: return "sun.max"}
     }
     var key:String {
-        switch self {case .game:return "game";case .mod:return "mod";case .pack:return "resourcepack";case .shader:return "shader"}
+        switch self {case .game:return "game";case .modpack:return "modpack";case .mod:return "mod";case .pack:return "resourcepack";case .shader:return "shader"}
     }
 }
 enum InstancePane: String, SideItem {
-    case overview = "实例概览", mods = "模组管理", worlds = "世界与备份"
+    case overview = "实例概览", keys = "按键管理", clone = "克隆", worlds = "存档",
+         screenshots = "截图", mods = "模组", packs = "资源包", shaders = "光影包", schematics = "投影/原理图"
+    var groupTitle:String? {self == .overview ? "实例设置" : self == .clone ? "工具" : self == .worlds ? "游戏资源" : nil}
     var icon:String {
-        switch self {case .overview:return "cube";case .mods:return "puzzlepiece.extension";case .worlds:return "globe.asia.australia"}
+        switch self {
+        case .overview:return "cube";case .mods:return "puzzlepiece.extension";case .worlds:return "globe.asia.australia"
+        case .keys:return "keyboard";case .clone:return "doc.on.doc";case .screenshots:return "photo"
+        case .packs:return "square.stack.3d.up";case .shaders:return "sun.max";case .schematics:return "cube.transparent"
+        }
     }
 }
 enum SettingsPane: String, SideItem {
-    case launch = "启动选项", java = "Java", storage = "游戏目录", appearance = "个性化"
+    case launch = "启动选项", java = "Java", sync = "游戏设置同步", storage = "游戏目录", resources = "下载与资源", backup = "备份与还原", appearance = "个性化", general = "通用"
+    var groupTitle:String? {self == .launch ? "游戏" : self == .storage ? "资源与存档" : self == .appearance ? "启动器" : nil}
     var icon:String {
-        switch self {case .launch:return "play";case .java:return "cup.and.saucer";case .storage:return "folder";case .appearance:return "paintbrush"}
+        switch self {case .launch:return "play";case .java:return "cup.and.saucer";case .storage:return "folder";case .appearance:return "tshirt"
+        case .sync:return "slider.horizontal.3";case .resources:return "arrow.down.to.line";case .backup:return "externaldrive";case .general:return "square.grid.2x2"}
     }
 }
 enum Tool: String, SideItem {
@@ -101,14 +111,13 @@ struct Navigation {
 }
 
 enum Panel: Identifiable {
-    case accounts, install(GameRelease), project(Project), server, options
+    case accounts, install(GameRelease), project(Project), server
     var id:String {
         switch self {
         case .accounts:return "accounts"
         case .install(let game):return "install."+game.id
         case .project(let project):return "project."+project.id
         case .server:return "server"
-        case .options:return "options"
         }
     }
 }

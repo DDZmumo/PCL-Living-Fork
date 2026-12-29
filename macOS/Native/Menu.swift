@@ -16,7 +16,7 @@ final class Launcher:NSObject,NSApplicationDelegate,NSWindowDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification:Notification) {
-        let frame = NSRect(x:0,y:0,width:1120,height:680)
+        let frame = NSRect(x:0,y:0,width:1080,height:660)
         let w = NSWindow(contentRect:frame,styleMask:[.titled,.closable,.miniaturizable,.resizable,.fullSizeContentView],
                          backing:.buffered,defer:false)
         window = w

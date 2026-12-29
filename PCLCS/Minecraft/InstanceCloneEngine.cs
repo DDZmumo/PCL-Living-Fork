@@ -132,7 +132,7 @@ public sealed partial class InstanceCloneEngine<TInstance, TOptions, TResult, TC
         }
     }
     private Dictionary<string, string> Inventory(string versionFolder, string gameRoot, TOptions options, CancellationToken token) {
-        Dictionary<string, string> result = new(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, string> result = new(host.CaseSensitivePaths ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase);
         string primaryJson = JsonFile(versionFolder);
         result.Add("v/" + Path.GetFileName(primaryJson), primaryJson);
         foreach (string address in Directory.EnumerateFiles(versionFolder, "*.jar")) { EnsureNoLinks(address); result.Add("v/" + Path.GetFileName(address), address); }
@@ -162,7 +162,7 @@ public sealed partial class InstanceCloneEngine<TInstance, TOptions, TResult, TC
         }
     }
     private Dictionary<string, string> Fingerprints(Dictionary<string, string> entries, CancellationToken token, Action<double>? progress = null) {
-        Dictionary<string, string> result = new(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, string> result = new(entries.Comparer);
         long bytes = 0, total = ProgressWeight(entries, token), completed = 0;
         foreach (KeyValuePair<string, string> pair in entries) {
             token.ThrowIfCancellationRequested();
@@ -300,7 +300,8 @@ public sealed partial class InstanceCloneEngine<TInstance, TOptions, TResult, TC
                 EnsureNoLinks(parent); EnsureNoLinks(stage); EnsureNoLinks(destination);
                 MmcInstanceCapabilities.RequireLegacy(versionFolder, "克隆");
                 if (File.Exists(destination) || Directory.Exists(destination)) throw new IOException("目标名称已被其他操作占用。");
-                Directory.Move(stage, destination);
+                if (host.PublishClone is null) Directory.Move(stage, destination);
+                else host.PublishClone(stage, destination);
                 progress?.Invoke(1);
                 TResult result = createResult(); result.Name = newName; result.VersionFolder = host.AddSlashSuffix(destination); result.FileCount = count; result.Bytes = bytes;
                 return result;

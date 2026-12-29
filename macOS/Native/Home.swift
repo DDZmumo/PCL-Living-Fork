@@ -5,6 +5,7 @@ struct HomePanel:View {
     @EnvironmentObject private var store:WorkbenchStore
     @Environment(\.workbench) private var style
     @State private var hovering = false
+    @State private var expanded = false
     private var icon:String {
         switch store.homeAction {
         case .install:return "arrow.down.to.line"
@@ -30,7 +31,7 @@ struct HomePanel:View {
                 HStack(spacing:8) {
                     Button {store.panel = .accounts} label:{
                         HStack(spacing:12) {
-                            Head(size:39)
+                            Head(size:38,square:true)
                             VStack(alignment:.leading,spacing:2) {
                                 Text(store.needsAccount ? "选择账号":store.player.name).font(.system(size:18,weight:.semibold)).lineLimit(1)
                                 Text(store.needsAccount ? "账号不可用":store.player.isDemo ? "试玩账号":"Microsoft 账号").font(.system(size:12)).opacity(0.75)
@@ -38,8 +39,22 @@ struct HomePanel:View {
                             Spacer(minLength:0)
                         }
                     }.buttonStyle(Feedback()).help("切换账号")
-                    IconAction(symbol:"plus",help:"快捷启动选项") {store.panel = .options}
-                }.padding(.horizontal,18).padding(.top,18)
+                    IconAction(symbol:"plus",help:expanded ? "收起启动选项":"启动选项") {
+                        withAnimation(style.spring) {expanded.toggle()}
+                    }.rotationEffect(.degrees(expanded ? 45:0))
+                }.padding(.horizontal,20).padding(.top,17)
+                if expanded {
+                    VStack(alignment:.leading,spacing:12) {
+                        Text("启动前检查").font(.system(size:16,weight:.semibold))
+                        Toggle("检查模组依赖",isOn:Binding(get:{store.settings.checkDependencies == true},
+                            set:{store.settings.checkDependencies = $0}))
+                        Toggle("显示启动日志",isOn:Binding(get:{store.settings.openLog == true},
+                            set:{store.settings.openLog = $0}))
+                    }.toggleStyle(.checkbox).frame(maxWidth:.infinity,alignment:.leading)
+                        .padding(15).background(style.selection,in:RoundedRectangle(cornerRadius:12))
+                        .padding(.horizontal,12).padding(.top,16)
+                        .transition(style.motion ? .opacity.combined(with:.offset(y:-12)):.identity)
+                }
                 Spacer(minLength:20)
                 HStack {
                     IconAction(symbol:"square.grid.2x2",help:"实例选择",size:40) {store.nav.push(.library)}
@@ -47,15 +62,15 @@ struct HomePanel:View {
                     IconAction(symbol:"gearshape",help:"实例设置",size:40) {
                         if let item = store.current {store.nav.push(.instance(item.id,.overview))}
                     }.disabled(store.current == nil)
-                }.padding(.horizontal,12).padding(.bottom,8)
+                }.padding(.horizontal,12).padding(.bottom,7)
             }
             VStack(spacing:0) {
                 Button {store.nav.push(.library)} label:{
                     VStack(spacing:0) {
                         BlockIcon(asset:store.current?.icon ?? "Grass",size:64)
                         Text(store.current?.title ?? "Minecraft").font(.system(size:18,weight:.semibold))
-                            .lineLimit(1).minimumScaleFactor(0.72).padding(.top,16)
-                        Text(subtitle).font(.system(size:13)).opacity(0.78).lineLimit(2).padding(.top,6)
+                            .lineLimit(1).minimumScaleFactor(0.72).padding(.top,14)
+                        Text(subtitle).font(.system(size:13)).opacity(0.86).lineLimit(2).padding(.top,4)
                     }.frame(maxWidth:.infinity).padding(.horizontal,16)
                 }.buttonStyle(Feedback()).help("选择实例")
                 Button {store.startButton()} label:{
@@ -71,12 +86,19 @@ struct HomePanel:View {
                     .opacity(hovering ? 0.86:1)
                 }.buttonStyle(Feedback()).onHover{hovering = $0}
                     .animation(style.fade,value:hovering).animation(style.fade,value:store.homeAction.title)
-                    .padding(.top,24).disabled(store.homeAction == .scan)
+                    .padding(.top,22).disabled(store.homeAction == .scan)
+                if let item = store.current,item.ready,!expanded,!store.locked,store.settings.showRecent != false {
+                    ContinuePlaying(item:item)
+                }
+                if let work = store.work {
+                    Text(work.title).font(.system(size:11)).lineLimit(1).padding(.top,8)
+                    ProgressView(value:work.fraction).progressViewStyle(.linear).frame(width:190).padding(.top,6)
+                }
                 if let current = store.current,!current.ready,!store.locked,!store.scanning {
                     Text(current.reason).font(.caption).opacity(0.85).lineLimit(3).multilineTextAlignment(.center)
                         .padding(.horizontal,18).padding(.top,12)
                 }
-            }
+            }.padding(.top,expanded ? 142:18)
         }.frame(maxWidth:.infinity,maxHeight:.infinity)
     }
 }
@@ -93,7 +115,7 @@ struct Sidebar:View {
         }
     }
     var body:some View {
-        VStack(alignment:.leading,spacing:15) {
+        VStack(alignment:.leading,spacing:22) {
             Text(title).font(.system(size:20,weight:.semibold)).lineLimit(2).padding(.horizontal,9)
             ScrollView {
                 VStack(alignment:.leading,spacing:8) {
@@ -127,7 +149,7 @@ struct Sidebar:View {
                     }
                 }.frame(maxWidth:.infinity,alignment:.leading)
             }
-        }.padding(.horizontal,12).padding(.top,21).padding(.bottom,14)
+        }.padding(.horizontal,12).padding(.top,19).padding(.bottom,14)
     }
     private func contextTitle(_ name:String,_ value:String) -> some View {
         VStack(alignment:.leading,spacing:7) {
@@ -144,14 +166,19 @@ private struct SideMenu<Item:SideItem>:View {
     let selected:Item
     let select:(Item)->Void
     var body:some View {
-        VStack(spacing:3) {
-            ForEach(Array(Item.allCases)) {item in
+        VStack(alignment:.leading,spacing:2) {
+            ForEach(Array(Item.allCases.enumerated()),id:\.element.id) {index,item in
+                if let group = item.groupTitle {
+                    Text(group).font(.system(size:12,weight:.medium)).opacity(0.84)
+                        .padding(.top,index == 0 ? 0:10)
+                        .padding(.leading,12).padding(.bottom,3)
+                }
                 Button {select(item)} label:{
                     HStack(spacing:10) {
-                        Image(systemName:item.icon).font(.system(size:15)).frame(width:18)
+                        LauncherGlyph(symbol:item.icon,size:18)
                         Text(item.rawValue).font(.system(size:14)).lineLimit(1)
                         Spacer()
-                    }.padding(.horizontal,11).frame(height:36)
+                    }.padding(.horizontal,11).frame(height:33)
                     .background {
                         if item == selected {
                             RoundedRectangle(cornerRadius:9).fill(style.selection)

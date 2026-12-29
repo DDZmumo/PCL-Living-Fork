@@ -19,10 +19,15 @@ import SwiftUI
             try await GameProcessTests.run(directory)
             print("PASS Java argument pipe, child lifetime and redaction")
             try await LibraryTests.run(directory)
+            print("PASS recent save, instance clone, collision refusal and isolated worlds")
+            try await LocalTests.run(directory)
+            try await ModpackTests.run(directory)
             print("PASS local worlds, backup, non-destructive restore and mod management")
             if let disk = ProcessInfo.processInfo.environment["WORKBENCH_TEST_VOLUME"] {
                 let mount = URL(fileURLWithPath:disk,isDirectory:true)
                 try await LibraryTests.run(mount)
+                try await LocalTests.run(mount)
+                try await ModpackTests.run(mount)
                 print("PASS library tests on secondary volume")
             }
             try await pathChecks(directory)
@@ -115,7 +120,7 @@ import SwiftUI
     static func render(_ directory:URL,out:URL) async throws {
         _ = NSApplication.shared
         let store = WorkbenchStore(storage:ProfileStorage(directory:directory),service:AccountService(clientID:""),preview:true)
-        let window = NSWindow(contentRect:NSRect(x:0,y:0,width:1120,height:680),styleMask:.borderless,backing:.buffered,defer:false)
+        let window = NSWindow(contentRect:NSRect(x:0,y:0,width:1080,height:660),styleMask:.borderless,backing:.buffered,defer:false)
         window.isOpaque = false
         window.backgroundColor = .clear
         let view = NSHostingView(rootView:WorkbenchView().environmentObject(store))
@@ -140,8 +145,8 @@ import SwiftUI
         }
         try require(store.homeAction == .install,"空目录主操作")
         try await capture("first-launch")
-        let items = ["1.21.11","1.21.4","1.20.1","1.19.4"].map {
-            Instance(id:$0,version:$0,loader:$0 == "1.21.11" ? "Fabric 0.18.1":"原版",java:$0.hasPrefix("1.21") ? 21:17,
+        let items = ["1.21.4","1.21.1","1.20.1","1.19.4"].map {
+            Instance(id:$0,version:$0,loader:$0 == "1.21.4" ? "Fabric 0.16.10":$0 == "1.21.1" ? "NeoForge 21.1.90":$0 == "1.20.1" ? "Forge 47.3.0":"原版",java:$0.hasPrefix("1.21") ? 21:17,
                      ready:true,needsJava:false,reason:"")
         }
         store.sample(items)
@@ -165,13 +170,25 @@ import SwiftUI
         store.nav.push(.instance(items[1].id,.overview))
         try require(store.nav.active == .saved,"收藏来源保持可见")
         try await capture("instance")
+        store.nav.replace(.instance(items[1].id,.clone))
+        try await capture("clone")
         store.nav.back()
         try require(store.nav.page == .favorites,"返回收藏")
         store.nav.visit(.download(.game))
         try await capture("download")
+        store.nav.replace(.download(.modpack))
+        try await capture("modpack")
         store.nav.visit(.settings(.appearance))
+        try await capture("appearance-dark")
+        store.settings.visualPreset = .performance
+        try await Task.sleep(for:.milliseconds(250))
+        try require(materials(view).isEmpty,"性能模式关闭面板磨砂")
+        store.settings.visualPreset = .balanced
         store.settings.theme = .light
         try await capture("appearance")
+        store.nav.visit(.home)
+        try await capture("home-light")
+        store.nav.visit(.settings(.appearance))
         store.settings.material = false
         store.settings.expanded = true
         store.settings.effects = false

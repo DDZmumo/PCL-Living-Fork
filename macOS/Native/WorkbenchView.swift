@@ -12,39 +12,31 @@ struct WorkbenchView:View {
 
     private var dark:Bool {store.settings.theme == .system ? system == .dark : store.settings.theme == .dark}
     private var style:WorkbenchStyle {
-        WorkbenchStyle(dark:dark, glass:store.settings.material && !reduceTransparency && contrast != .increased,
-                       motion:store.settings.effects && !reduceMotion && contrast != .increased,
+        WorkbenchStyle(dark:dark, glass:store.settings.material && store.settings.visualPreset != .performance && !reduceTransparency && contrast != .increased,
+                       motion:store.settings.effects && store.settings.visualPreset != .performance && !reduceMotion && contrast != .increased,
                        strength:store.settings.transparency)
     }
     var body:some View {
         let palette = style
         HStack(spacing:12) {
             NavigationRail()
-                .frame(width:store.settings.expanded ? 166:80)
-            ZStack {
-                wallpaper
-                Workspace()
-                VStack {
-                    HStack(spacing:6) {
-                        Spacer()
-                        if let work = store.work {
-                            Button {store.nav.visit(.tools(.tasks))} label:{
-                                HStack(spacing:8) {
-                                    ProgressView(value:work.fraction).progressViewStyle(.circular).controlSize(.small)
-                                    Text(work.title).lineLimit(1).font(.system(size:12))
-                                }.padding(.horizontal,12).frame(maxWidth:184,minHeight:34)
-                            }.buttonStyle(Feedback()).frosted(radius:10)
-                                .transition(palette.motion ? .opacity.combined(with:.move(edge:.trailing)):.identity)
-                        }
-                        IconAction(symbol:dark ? "sun.max" : "moon",help:dark ? "切换到浅色":"切换到深色") {
-                            store.settings.theme = dark ? .light:.dark
-                        }.frosted(radius:10)
-                    }.padding(.trailing,18).padding(.top,14)
-                    Spacer()
-                }.animation(palette.fade,value:store.work?.id)
+                .frame(width:store.settings.expanded ? 168:64)
+            GeometryReader { proxy in
+                let scene = wallpaper(size:proxy.size)
+                ZStack {
+                    if palette.glass {Vibrancy(material:.underWindowBackground,dark:dark)}
+                    else {palette.paper}
+                    scene.layer(false).transition(.opacity).allowsHitTesting(false)
+                    Workspace()
+                }
+                .frame(width:proxy.size.width,height:proxy.size.height)
+                .clipShape(RoundedRectangle(cornerRadius:12))
+                .overlay(RoundedRectangle(cornerRadius:12).strokeBorder(palette.border).allowsHitTesting(false))
+                .overlay(alignment:.topTrailing) {chrome.offset(x:10,y:-10)}
+                .overlay(alignment:.bottomTrailing) {taskButton}
+                .environment(\.wallpaperScene,scene)
+                .coordinateSpace(name:"WallpaperViewport")
             }
-            .clipShape(RoundedRectangle(cornerRadius:16,style:.continuous))
-            .overlay(RoundedRectangle(cornerRadius:16,style:.continuous).strokeBorder(palette.border).allowsHitTesting(false))
         }
         .padding(.vertical,10).padding(.trailing,10)
         .frame(minWidth:950,minHeight:560)
@@ -80,25 +72,37 @@ struct WorkbenchView:View {
             if !Task.isCancelled {customPicture = bytes.flatMap(NSImage.init(data:))}
         }
     }
-    private var wallpaper:some View {
-        GeometryReader { proxy in
-            let name = dark ? "DefaultBackgroundNight":"DefaultBackground"
-            ZStack {
-                if style.glass {Vibrancy(material:.underWindowBackground,dark:dark)}
-                else {style.paper}
-                Image(nsImage:customPicture ?? Artwork.image(name)).resizable().scaledToFill()
-                    .frame(width:proxy.size.width,height:proxy.size.height,alignment:.trailing)
-                    .clipped().id(customPicture != nil ? store.settings.wallpaper:name)
-                    .transition(.opacity)
-                    .opacity(store.nav.page == .home ? 1:0.70)
-                if store.nav.page != .home {
-                    LinearGradient(colors:[style.paper.opacity(0.90),style.paper.opacity(0.42)],startPoint:.leading,endPoint:.trailing)
-                        .transition(.opacity)
-                }
+    private func wallpaper(size:CGSize)->WallpaperScene {
+        let name = dark ? "DefaultBackgroundNight":"DefaultBackground"
+        let picture = customPicture ?? Artwork.image(name)
+        let texture = style.glass ? WallpaperScene.texture(for:picture,quality:store.settings.visualPreset == .quality) : picture
+        return WallpaperScene(picture:picture,texture:texture,size:size,fit:store.settings.pictureFit ?? .automatic,
+            opacity:store.settings.pictureOpacity ?? 1,blur:store.settings.pictureBlur ?? 0,
+            identity:customPicture == nil ? name:store.settings.wallpaper)
+    }
+    private var chrome:some View {
+        HStack(spacing:4) {
+            IconAction(symbol:dark ? "sun.max":"moon",help:dark ? "切换到浅色":"切换到深色",size:36) {
+                store.settings.theme = dark ? .light:.dark
             }
-            .frame(width:proxy.size.width,height:proxy.size.height)
-            .animation(style.fade,value:store.nav.page == .home)
-        }.allowsHitTesting(false)
+            IconAction(symbol:"list.bullet",help:"任务管理",size:36) {store.nav.visit(.tools(.tasks))}
+            IconAction(symbol:"arrow.up.left.and.arrow.down.right",help:"进入或退出全屏",size:36) {
+                NSApp.keyWindow?.toggleFullScreen(nil)
+            }
+        }.padding(6).frosted()
+    }
+    private var taskButton:some View {
+        Group {
+            if let work = store.work, store.nav.page != .tools(.tasks),store.nav.page != .home {
+                Button {store.nav.visit(.tools(.tasks))} label:{
+                    HStack(spacing:10) {
+                        ProgressView(value:work.fraction).progressViewStyle(.circular).controlSize(.small)
+                        Text(work.title).lineLimit(1).font(.system(size:13))
+                    }.padding(.horizontal,14).frame(maxWidth:206,minHeight:42)
+                }.buttonStyle(Feedback()).frosted(radius:20).padding(24)
+                    .transition(style.motion ? .opacity.combined(with:.scale(scale:0.84)):.identity)
+            }
+        }.animation(style.spring,value:store.work?.id)
     }
 }
 
@@ -111,10 +115,10 @@ private struct NavigationRail:View {
         VStack(spacing:12) {
             VStack(spacing:0) {
                 HStack(spacing:10) {
-                    Image(nsImage:Artwork.logo).resizable().renderingMode(.template).scaledToFit().frame(width:31,height:31)
-                    if wide {Text("PCL Living Fork").font(.system(size:13,weight:.semibold)).lineLimit(1)}
-                }.frame(height:62).padding(.top,22)
-                VStack(spacing:9) {
+                    Image(nsImage:Artwork.logo).resizable().renderingMode(.template).scaledToFit().frame(width:32,height:32)
+                    if wide {Text("PCL-LF").font(.system(size:15.5,weight:.semibold)).lineLimit(1)}
+                }.frame(maxWidth:.infinity,alignment:wide ? .leading:.center).padding(.leading,wide ? 8:0).frame(height:62).padding(.top,5).padding(.bottom,12)
+                VStack(spacing:10) {
                     ForEach(SectionID.allCases) { tab in
                         RailButton(symbol:tab.symbol,title:tab.rawValue,wide:wide,
                                    active:store.nav.active == tab,selection:selection) {
@@ -123,10 +127,10 @@ private struct NavigationRail:View {
                     }
                 }.animation(style.spring,value:store.nav.active)
                 Spacer(minLength:8)
-                RailButton(symbol:"chevron.right",title:wide ? "收起侧栏":"展开侧栏",wide:wide,
+                RailButton(symbol:"chevron.left",title:wide ? "收起侧栏":"展开侧栏",wide:wide,
                            active:false,selection:selection,rotate:wide) {store.settings.expanded.toggle()}
                     .padding(.bottom,8)
-            }.padding(.horizontal,10).frosted(rail:true)
+            }.padding(.horizontal,8).frosted(rail:true)
             Button {store.panel = .accounts} label:{
                 HStack(spacing:10) {
                     Head(size:32)
@@ -155,7 +159,7 @@ private struct RailButton:View {
     var body:some View {
         Button(action:action) {
             HStack(spacing:0) {
-                Image(systemName:symbol).font(.system(size:18,weight:.medium)).frame(width:60)
+                LauncherGlyph(symbol:symbol,size:symbol == "chevron.left" ? 17:22).frame(width:48)
                     .rotationEffect(.degrees(rotate ? 180:0))
                 if wide { Text(title).font(.system(size:14,weight:.medium)).lineLimit(1);Spacer(minLength:0) }
             }.frame(maxWidth:.infinity,minHeight:42)
@@ -193,8 +197,9 @@ private struct Workspace:View {
     }
     var body:some View {
         GeometryReader {box in
-            let inset:CGFloat = box.size.width > 890 ? 24:18
-            let side:CGFloat = page == .home ? 280:216
+            let progress = min(1,max(0,(box.size.width+86-900)/60))
+            let inset:CGFloat = 16+8*progress
+            let side:CGFloat = (page == .home ? 284+20*progress:230+24*progress)-inset
             HStack(spacing:0) {
                 if page == .home {
                     HomePanel().frame(width:side).frosted().padding(inset)
@@ -206,10 +211,11 @@ private struct Workspace:View {
                             if store.nav.canGoBack {
                                 IconAction(symbol:"chevron.left",help:"返回",size:28) {store.nav.back()}
                             }
-                            Text(page.title).font(.system(size:23,weight:.semibold)).lineLimit(1)
+                            Text(page.title).font(.system(size:24,weight:.bold)).lineLimit(1)
+                                .background {CaptionFrost().padding(-8).blur(radius:8).opacity(0.7)}
                                 .id(page.title).transition(.opacity)
-                        }.padding(.leading,26).padding(.trailing,store.work == nil ? 75:255)
-                            .frame(height:76)
+                        }.padding(.leading,24).padding(.trailing,52)
+                            .frame(height:36).padding(.top,40).padding(.bottom,12)
                         ZStack {
                             PageBody(page:page).id(page).transition(transition)
                         }.frame(maxWidth:.infinity,maxHeight:.infinity).clipped()

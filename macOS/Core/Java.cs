@@ -128,8 +128,9 @@ internal static partial class Host {
             .ThenByDescending(j => j.version, Comparer<string>.Create(McUtils.CompareVersion)).ToArray();
 
     private static string SelectJava(MacJava[] installed, string? selected, int minimum, string? fabric,
-        Func<string, MacJava?>? resolve = null) {
+        Func<string, MacJava?>? resolve = null, bool forgeLike = false) {
         List<MmcJavaConstraint> limits = [new("Minecraft", MinimumMajor: minimum)];
+        if (forgeLike) limits.Add(new("Forge / NeoForge", MaximumMajor: minimum));
         if (fabric != null && McUtils.CompareVersion(fabric, "0.17.0") < 0)
             limits.Add(new("Fabric Loader", MaximumMajor: 24));
         var policy = MmcJavaPolicyEvaluator.Create([], null, limits);

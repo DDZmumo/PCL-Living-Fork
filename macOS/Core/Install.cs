@@ -75,46 +75,88 @@ internal static partial class Host {
         artifact["sha1"] = InstallDigest(hash);
     }
 
-    static async Task<object> Install(JObject input, CancellationToken token) {
+    private static async Task WriteInstallMetadata(string root, string stage, string id, JObject profile,
+        McComponents components, CancellationToken token) {
+        var manifest = new McInstallManifest(Versions.McInstallManifestVersion, components, DateTime.UtcNow, []);
+        var config = new JObject { ["pcllfMacInstall"] = 1,
+            [MmcManagementReader.ConfigManifestPropertyName] = JObject.FromObject(manifest) };
+        Directory.CreateDirectory(Under(root, stage, "PCL"));
+        await File.WriteAllTextAsync(Under(root, stage, "PCL/config.json"), config.ToString(), token);
+        await File.WriteAllTextAsync(Under(root, stage, id + ".json"), profile.ToString(), token);
+    }
+
+    static Task<object> Install(JObject input, CancellationToken token) => Install(input, token, RunInstaller);
+    private static async Task<object> Install(JObject input, CancellationToken token, ForgeProcessor process) {
         string root = Root(input);
         string version = Name(input.Value<string>("id") ?? "");
-        bool fabric = input.Value<string>("loader") switch {
-            null or "vanilla" => false, "fabric" => true, _ => throw new IOException("不支持所选加载器。")
+        var loader = input.Value<string>("loader") switch {
+            null or "vanilla" => ModLoaders.None, "fabric" => ModLoaders.Fabric,
+            "forge" => ModLoaders.Forge, "neoforge" => ModLoaders.NeoForge,
+            _ => throw new IOException("不支持所选加载器。")
         };
+        bool fabric = loader == ModLoaders.Fabric;
+        string? pin = input.Value<string>("loaderVersion");
+        if (pin == "") pin = null;
+        if (pin != null && !VersionTag(pin)) throw new IOException("加载器版本号无效。");
+        if (loader is ModLoaders.Forge or ModLoaders.NeoForge) ConfirmInstaller(input);
         string? custom = input.Value<string>("name")?.Trim();
-        string id = Name(string.IsNullOrEmpty(custom) ? (fabric ? version + "-Fabric" : version) : custom);
+        string id = Name(string.IsNullOrEmpty(custom) ? (loader == ModLoaders.None ? version : version + "-" + loader) : custom);
         string target = Under(root, "versions", id);
         if (Directory.Exists(target) || File.Exists(target)) throw new IOException("已存在同名实例，请选择其他名称。");
 
-        var profile = await InstallProfile(version, id, fabric, null, token);
+        var profile = await InstallProfile(version, id, fabric, pin, token);
+        var forge = await PrepareInstaller(input, profile, loader, pin, token);
         // The external game volume may have been disconnected during the requests.
         if (!Directory.Exists(root)) throw new DirectoryNotFoundException("游戏目录已移走，请重新连接磁盘。");
         string stage = "versions/.pcl-install-" + Guid.NewGuid().ToString("N");
-        Directory.CreateDirectory(Under(root, stage));
+        var staged = DirectoryBinding.Capture(Directory.CreateDirectory(Under(root, stage)).FullName);
+        bool published = false;
         try {
-            await InstallContents(root, stage, id, profile, token);
+            await InstallContents(root, stage, id, profile, token, forge != null);
             var components = new McComponents(version, []);
-            if (fabric) {
+            if (forge != null) {
+                await InstallForge(root, stage, id, profile, forge, process, token);
+                components.ModLoaderVersions.Add(loader, forge.Version);
+            } else if (fabric)
                 components.ModLoaderVersions.Add(ModLoaders.Fabric, profile.Value<string>("fabricLoaderVersion")!);
+            if (loader != ModLoaders.None)
                 Directory.CreateDirectory(Under(root, stage, "mods"));
-            }
-            var manifest = new McInstallManifest(Versions.McInstallManifestVersion, components, DateTime.UtcNow, []);
-            var config = new JObject { ["pcllfMacInstall"] = 1,
-                [MmcManagementReader.ConfigManifestPropertyName] = JObject.FromObject(manifest) };
-            Directory.CreateDirectory(Under(root, stage, "PCL"));
-            await File.WriteAllTextAsync(Under(root, stage, "PCL/config.json"), config.ToString(), token);
-            await File.WriteAllTextAsync(Under(root, stage, id + ".json"), profile.ToString(), token);
+            await WriteInstallMetadata(root, stage, id, profile, components, token);
             token.ThrowIfCancellationRequested();
+            staged.Verify();
             PublishDirectory(Under(root, stage), Under(root, "versions", id));
+            published = true;
         } finally {
-            string pending = Under(root, stage);
-            if (Directory.Exists(pending)) Directory.Delete(pending, true);
+            if (!published) {
+                string pending = Under(root, stage);
+                if (Directory.Exists(pending)) {
+                    staged.Verify();
+                    Directory.Delete(pending, true);
+                }
+            }
         }
         Report("安装完成", 1);
         return new { id };
     }
 
-    static async Task<object> Repair(JObject input, CancellationToken token) {
+    private static McComponents? OwnedComponents(string folder) {
+        string configPath = Under(folder, "PCL/config.json");
+        var file = new FileInfo(configPath);
+        if (!file.Exists) return null;
+        if (file.Length > MmcManagementReader.MaximumDocumentBytes) throw new IOException("实例配置过大。");
+        var config = InstallJson(File.ReadAllText(configPath));
+        if (config.Value<int>("pcllfMacInstall") != 1) return null;
+        var manifest = config[MmcManagementReader.ConfigManifestPropertyName]?.ToObject<McInstallManifest>();
+        if (manifest?.SchemaVersion != Versions.McInstallManifestVersion ||
+            manifest.Components?.ModLoaderVersions == null || manifest.Components.ModLoaderVersions.Count > 1 ||
+            manifest.Components.ModLoaderVersions.Any(kv =>
+                kv.Key is not (ModLoaders.Fabric or ModLoaders.Forge or ModLoaders.NeoForge) || !VersionTag(kv.Value)))
+            throw new IOException("无法识别原有的安装清单。");
+        return manifest.Components;
+    }
+
+    static Task<object> Repair(JObject input, CancellationToken token) => Repair(input, token, RunInstaller);
+    private static async Task<object> Repair(JObject input, CancellationToken token, ForgeProcessor process) {
         string root = Root(input);
         string id = Name(input.Value<string>("id") ?? "");
         string folder = Under(root, "versions", id);
@@ -124,26 +166,24 @@ internal static partial class Host {
 
         // Local files identify components only. Never use an imported instance's
         // URLs, filenames or checksums to replace files in the shared caches.
-        string configPath = Under(folder, "PCL/config.json");
-        var config = File.Exists(configPath) ? InstallJson(await File.ReadAllTextAsync(configPath, token)) : null;
-        bool owned = config?.Value<int>("pcllfMacInstall") == 1;
+        var components = OwnedComponents(folder);
         string version;
-        string? fabric;
-        if (owned) {
-            var manifest = config![MmcManagementReader.ConfigManifestPropertyName]?.ToObject<McInstallManifest>();
-            if (manifest?.SchemaVersion != Versions.McInstallManifestVersion ||
-                manifest.Components?.ModLoaderVersions == null || manifest.Components.ModLoaderVersions.Keys.Any(k => k != ModLoaders.Fabric))
-                throw new IOException("无法识别原有的安装清单。");
-            version = Name(manifest.Components.MinecraftVersion);
-            if (manifest.Components.ModLoaderVersions.TryGetValue(ModLoaders.Fabric, out fabric) && string.IsNullOrWhiteSpace(fabric))
-                throw new InvalidDataException("原有安装清单中的 Fabric 版本无效。");
+        string? fabric = null, pin = null;
+        ModLoaders loader = ModLoaders.None;
+        if (components != null) {
+            version = Name(components.MinecraftVersion);
+            if (components.ModLoaderVersions.Count == 1) {
+                (loader, pin) = components.ModLoaderVersions.Single();
+                if (loader == ModLoaders.Fabric) fabric = pin;
+                else ConfirmInstaller(input);
+            }
         } else {
             var local = (JObject)InstallJson(await File.ReadAllTextAsync(Under(folder, id + ".json"), token));
             var existing = new McVersion(id, local);
             if (local["inheritsFrom"] != null || local["jar"] != null ||
                 local.Value<string>("mainClass") is not (VanillaMain or FabricMain) ||
                 existing.ModLoaders is not (ModLoaders.None or ModLoaders.Fabric))
-                throw new IOException("仅可修复独立的原版或 Fabric 实例。");
+                throw new IOException("此实例并非工作台安装且无法独立修复，请使用原安装工具或安装新实例。");
             version = Name(existing.VanillaName);
             existing.ModLoaderVersions.TryGetValue(ModLoaders.Fabric, out fabric);
             if ((fabric != null) != (local.Value<string>("mainClass") == FabricMain))
@@ -151,8 +191,10 @@ internal static partial class Host {
         }
 
         var profile = await InstallProfile(version, id, fabric != null, fabric, token);
-        await InstallContents(root, "versions/" + id, id, profile, token);
-        if (owned) {
+        var forge = await PrepareInstaller(input, profile, loader, pin, token);
+        await InstallContents(root, "versions/" + id, id, profile, token, forge != null);
+        if (forge != null) await InstallForge(root, "versions/" + id, id, profile, forge, process, token);
+        if (components != null) {
             string temp = Under(root, "versions", id, $".pcl-repair-{Guid.NewGuid():N}.json");
             try {
                 await File.WriteAllTextAsync(temp, profile.ToString(), token);

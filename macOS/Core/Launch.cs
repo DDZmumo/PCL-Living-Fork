@@ -9,7 +9,7 @@ namespace PCLLF.Mac;
 internal static partial class Host {
     private const string AccessPlaceholder = "${auth_access_token}";
 
-    private static IEnumerable<string> MacArguments(JObject json, string key, bool demo, bool join) {
+    private static IEnumerable<string> MacArguments(JObject json, string key, bool demo, bool join, bool single = false) {
         static string Argument(JToken token) => token.Type == JTokenType.String
             ? token.Value<string>()! : throw new IOException("启动参数格式无效。");
 
@@ -17,7 +17,7 @@ internal static partial class Host {
         foreach (JToken item in arguments) {
             if (item is not JObject group) {
                 yield return Argument(item);
-            } else if (MacRules(group["rules"], demo, join)) {
+            } else if (MacRules(group["rules"], demo, join, single)) {
                 if (group["value"] is JArray values) {
                     foreach (var token in values) yield return Argument(token);
                 } else if (group["value"] is { } value) yield return Argument(value);
@@ -26,13 +26,14 @@ internal static partial class Host {
         }
     }
 
-    private static List<string> MacJvm(JObject profile, MacLaunchFiles files, string scratch, int memory) {
-        // A version directory can be imported. Only expand known Mojang/Fabric templates, never
+    private static List<string> MacJvm(MacProfile profile, MacLaunchFiles files, string scratch, int memory) {
+        // A version directory can be imported. Only expand known loader templates, never
         // arbitrary JVM options, agent paths, alternate classpaths or @argument files.
         List<string> jvm = ["-XstartOnFirstThread", $"-Xmx{memory}m"];
-        using var args = MacArguments(profile, "jvm", false, false).GetEnumerator();
+        using var args = MacArguments(profile.Json, "jvm", false, false).GetEnumerator();
         while (args.MoveNext()) {
             string arg = args.Current;
+            if (profile.ForgeLike && ForgeJvmArgument(arg, args, jvm, files, profile)) continue;
             switch (arg) {
                 case "-XstartOnFirstThread": break;
                 case "-cp" when args.MoveNext() && args.Current == "${classpath}": break;
@@ -63,9 +64,11 @@ internal static partial class Host {
                 case "-Dio.netty.native.workdir=${natives_directory}/netty":
                     jvm.Add(arg.Replace("${natives_directory}", scratch, StringComparison.Ordinal));
                     break;
-                default: throw new IOException("版本包含不支持的 JVM 参数。请使用官方原版或 Fabric 版本清单。");
+                default: throw new IOException("版本包含不支持的 JVM 参数。请使用官方版本清单。");
             }
         }
+        if (files.MainClass == BootstrapMain && (!jvm.Contains("-p") || !jvm.Contains("--add-modules")))
+            throw new IOException("Forge 启动配置缺少模块路径。");
         if (files.Logging != null) jvm.Add("-Dlog4j.configurationFile=" + files.Logging);
         jvm.Add("-cp");
         jvm.Add(files.Classpath);
@@ -78,6 +81,13 @@ internal static partial class Host {
         bool multiplayer = !demo && input.Value<bool>("multiplayer");
         bool chat = !demo && input.Value<bool>("chat");
         string server = input.Value<string>("server")?.Trim() ?? "";
+        string? world = input.Value<string>("world");
+        if (world != null) {
+            if (demo || server.Length > 0)
+                throw new IOException("快速进入单人世界需要已授权的账号，并且不能同时指定服务器。");
+            QuickPlayWorldRules.WorldPath(workingDirectory, world, (_, _) =>
+                Under(workingDirectory, "saves", Name(world), "level.dat"));
+        }
         if (server.Length > 0) {
             if (!multiplayer) throw new IOException("试玩或当前账号的权限不允许加入服务器。");
             if (server.Length > 280 || !LegacyServerAddress.TryParse(server, out _, out _))
@@ -111,15 +121,22 @@ internal static partial class Host {
             ["--width"] = ("${resolution_width}", Dimension("width", 1280)),
             ["--height"] = ("${resolution_height}", Dimension("height", 720))
         };
-        if (server.Length > 0) {
-            options["--quickPlayMultiplayer"] = ("${quickPlayMultiplayer}", server);
+        if (server.Length > 0 || world != null) {
+            if (world != null) options["--quickPlaySingleplayer"] = ("${quickPlaySingleplayer}", world);
+            else options["--quickPlayMultiplayer"] = ("${quickPlayMultiplayer}", server);
             options["--quickPlayPath"] = ("${quickPlayPath}", Under(scratch, "quickPlay.json"));
         }
 
         List<string> game = [];
-        using var args = MacArguments(profile.Json, "game", demo, server.Length > 0).GetEnumerator();
+        using var args = MacArguments(profile.Json, "game", demo, server.Length > 0, world != null).GetEnumerator();
         while (args.MoveNext()) {
             string flag = args.Current;
+            if (profile.ForgeLike && IsForgeFlag(flag) && args.MoveNext()) {
+                CheckForgeFlag(profile, flag, args.Current);
+                game.Add(flag);
+                game.Add(args.Current);
+                continue;
+            }
             if (flag == "--demo") continue; // Enforce the account restrictions even when a profile omitted them.
             if (!options.Remove(flag, out var entry) || !args.MoveNext() || args.Current != entry.Template)
                 throw new IOException("版本包含不支持或重复的游戏参数。");
@@ -128,6 +145,8 @@ internal static partial class Host {
         }
         if (options.ContainsKey("--quickPlayMultiplayer"))
             throw new IOException("此版本不支持 Quick Play，请移除直连地址后从游戏内加入服务器。");
+        if (options.ContainsKey("--quickPlaySingleplayer"))
+            throw new IOException("该版本不支持直接进入世界，请先启动游戏。");
         if (options.Keys.Any(k => k is "--username" or "--gameDir" or "--assetsDir" or "--assetIndex" or "--uuid" or "--accessToken"))
             throw new IOException("版本清单缺少必要的角色或目录参数。");
         if (demo) game.Add("--demo");
@@ -153,11 +172,12 @@ internal static partial class Host {
         Report("检查 Java 环境", 0.1);
         MacProfile profile = ReadProfile(root, id);
         string? selected = SelectedJava(input, id);
-        string java = SelectJava(string.IsNullOrEmpty(selected) ? InstalledJava() : [], selected, profile.Java, profile.Fabric);
+        string java = SelectJava(string.IsNullOrEmpty(selected) ? InstalledJava() : [], selected, profile.Java, profile.Fabric,
+            forgeLike: profile.ForgeLike);
         Report("校验客户端与支持库", 0.35);
         MacLaunchFiles files = CheckFiles(root, profile, verify: true, token);
         int memory = Math.Clamp(input.Value<int?>("memory") ?? 4096, 512, 1048576);
-        var jvm = MacJvm(profile.Json, files, native, memory);
+        var jvm = MacJvm(profile, files, native, memory);
         var game = MacGame(input, workingDirectory, native, profile, files);
         MmcLaunchClassRequirements.Collect(files.MainClass, jvm, game);
         string[] arguments = [.. jvm, files.MainClass, .. game];

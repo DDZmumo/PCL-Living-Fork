@@ -6,7 +6,8 @@ using PCLLF.MMCC.Core;
 namespace PCLLF.Mac;
 
 internal static partial class Host {
-    private static async Task InstallContents(string root, string folder, string id, JObject profile, CancellationToken token) {
+    private static async Task InstallContents(string root, string folder, string id, JObject profile, CancellationToken token,
+        bool hasInstaller = false) {
         var libraries = MacLibraries(profile).ToArray();
         if (!libraries.Any(lib => lib.Value<string>("name")!.EndsWith(":natives-macos-arm64", StringComparison.Ordinal)))
             throw new IOException("此版本未提供适用于 Apple 芯片的原生库。");
@@ -46,7 +47,7 @@ internal static partial class Host {
             return new InstallFile("assets/objects/" + suffix,
                 "https://resources.download.minecraft.net/" + suffix, item.Sha1, item.SizeBytes);
         }).ToArray();
-        await MaterializeFiles(root, assets, "校验并下载游戏资源", 0.34, 0.99, token);
+        await MaterializeFiles(root, assets, "校验并下载游戏资源", 0.34, hasInstaller ? 0.65 : 0.99, token);
     }
 
     private static async Task MaterializeFiles(string root, IReadOnlyList<InstallFile> files, string title,

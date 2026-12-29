@@ -12,8 +12,12 @@ internal static partial class Host {
     private const string VanillaMain = "net.minecraft.client.main.Main";
     private const string FabricMain = "net.fabricmc.loader.impl.launch.knot.KnotClient";
 
-    private sealed record MacProfile(JObject Json, string Jar, McVersion Game, string? Fabric, int Java);
-    private sealed record MacLaunchFiles(string MainClass, string Classpath, string AssetIndex, string? Logging);
+    private sealed record MacProfile(JObject Json, string Jar, McVersion Game, string? Fabric, int Java) {
+        public bool ForgeLike => Game.ModLoaders is ModLoaders.Forge or ModLoaders.NeoForge;
+        public string LoaderLabel => Game.ModLoaders == ModLoaders.None ? "原版" :
+            Game.ModLoaders + (Game.ModLoaderVersions.TryGetValue(Game.ModLoaders, out var version) ? " " + version : "");
+    }
+    private sealed record MacLaunchFiles(string MainClass, string Classpath, string AssetIndex, string? Logging, string LibraryRoot);
 
     private static MacProfile ReadProfile(string root, string id) {
         // Case-sensitive APFS and external disks may hold different parents named Game and game.
@@ -42,6 +46,10 @@ internal static partial class Host {
         foreach (JObject child in chain)
             profile.Merge(child, new JsonMergeSettings { MergeArrayHandling = MergeArrayHandling.Concat });
         string jar = Name(profile.Value<string>("jar") ?? current);
+        return ParseProfile(id, jar, profile);
+    }
+
+    private static MacProfile ParseProfile(string id, string jar, JObject profile) {
         // McVersion searches the serialized metadata for loader and snapshot hints.
         // Keep arbitrary display names out of that search without rewriting the user's profile.
         var gameInput = profile;
@@ -58,7 +66,7 @@ internal static partial class Host {
         return new(profile, jar, game, fabric, major);
     }
 
-    private static bool MacRules(JToken? rules, bool demo = false, bool join = false) {
+    private static bool MacRules(JToken? rules, bool demo = false, bool join = false, bool single = false) {
         if (rules is null) return true;
         if (rules is not JArray list) throw new IOException("版本清单中的平台规则格式有误。");
         bool allow = false;
@@ -76,7 +84,9 @@ internal static partial class Host {
             }
             bool Enabled(string name) => name switch {
                 "is_demo_user" => demo, "has_custom_resolution" => true,
-                "has_quick_plays_support" or "is_quick_play_multiplayer" => join,
+                "has_quick_plays_support" => join || single,
+                "is_quick_play_multiplayer" => join,
+                "is_quick_play_singleplayer" => single,
                 _ => false
             };
             if (rule["features"] is JObject features &&
@@ -124,7 +134,8 @@ internal static partial class Host {
         return selected.Values;
     }
 
-    private static MacLaunchFiles CheckFiles(string root, MacProfile profile, bool verify, CancellationToken token = default) {
+    private static MacLaunchFiles CheckFiles(string root, MacProfile profile, bool verify, CancellationToken token = default,
+        string? staged = null) {
         token.ThrowIfCancellationRequested();
         byte[] buffer = verify ? new byte[65536] : [];
         void Check(string path, JToken? descriptor) {
@@ -147,9 +158,15 @@ internal static partial class Host {
 
         JObject json = profile.Json;
         string main = json.Value<string>("mainClass") ?? "";
-        if (main != (profile.Fabric != null ? FabricMain : VanillaMain) ||
-            profile.Game.ModLoaders is not (ModLoaders.None or ModLoaders.Fabric) || profile.Game.HasOptiFine)
-            throw new IOException("当前只支持现代原版和 Fabric 实例。");
+        bool known = profile.Game.ModLoaders switch {
+            ModLoaders.None => main == VanillaMain,
+            ModLoaders.Fabric => main == FabricMain,
+            ModLoaders.Forge => main is ForgeMain or BootstrapMain,
+            ModLoaders.NeoForge => main is NeoMain or BootstrapMain,
+            _ => false
+        };
+        if (!known || profile.Game.HasOptiFine)
+            throw new IOException("实例的加载器或入口与当前支持的原版、Fabric、Forge 和 NeoForge 模板不匹配。");
         if (root.Contains(Path.PathSeparator))
             throw new IOException("Java 在 macOS 上用冒号分隔类路径。请选择路径和磁盘卷名均不含冒号的游戏目录。");
         if (root.Any(char.IsControl)) throw new IOException("游戏目录不能包含控制字符。");
@@ -164,7 +181,7 @@ internal static partial class Host {
             Check(path, artifact);
             classpath.Add(path);
         }
-        string jar = Under(root, "versions", profile.Jar, profile.Jar + ".jar");
+        string jar = Under(root, staged ?? "versions/" + profile.Jar, profile.Jar + ".jar");
         Check(jar, json["downloads"]?["client"]);
         classpath.Add(jar);
         string index = Name(json["assetIndex"]?.Value<string>("id") ?? json.Value<string>("assets") ?? "");
@@ -174,7 +191,12 @@ internal static partial class Host {
             logging = Under(root, "assets/log_configs", Name(log.Value<string>("id") ?? ""));
             Check(logging, log);
         }
-        return new(main, string.Join(Path.PathSeparator, classpath), index, logging);
+        var files = new MacLaunchFiles(main, string.Join(Path.PathSeparator, classpath), index, logging, Under(root, "libraries"));
+        if (profile.ForgeLike) {
+            CheckForgeFiles(files, profile, Check);
+            _ = MacJvm(profile, files, "natives", 1024);
+        }
+        return files;
     }
 
     static object Scan(JObject input) => ScanProfiles(input, InstalledJava());
@@ -198,16 +220,30 @@ internal static partial class Host {
                 try {
                     MacProfile profile = ReadProfile(root, id);
                     version = profile.Game.VanillaName;
-                    loader = profile.Fabric != null ? "Fabric " + profile.Fabric :
-                        profile.Game.ModLoaders != ModLoaders.None ? profile.Game.ModLoaders.ToString() : "原版";
+                    loader = profile.LoaderLabel;
                     java = profile.Java;
                     CheckFiles(root, profile, verify: false);
-                    SelectJava(automatic, SelectedJava(input, id), java, profile.Fabric, Resolve);
+                    SelectJava(automatic, SelectedJava(input, id), java, profile.Fabric, Resolve, profile.ForgeLike);
                 } catch (MissingJava e) {
                     needsJava = true;
                     reason = e.Message;
                 } catch (Exception e) when (e is not OutOfMemoryException) {
                     reason = e is IOException ? e.Message : "无法读取此实例的版本清单。";
+                    // A missing JSON must not hide the confirmation required
+                    // to repair the selected loader with its Java installer.
+                    if (loader.Length == 0) {
+                        try {
+                            if (OwnedComponents(Under(root, "versions", Name(id))) is { } components) {
+                                version = components.MinecraftVersion;
+                                if (components.ModLoaderVersions.Count == 1) {
+                                    var (type, pin) = components.ModLoaderVersions.Single();
+                                    loader = type + " " + pin;
+                                }
+                            }
+                        } catch (Exception error) when (error is not OutOfMemoryException) {
+                            // Keep the original failure and leave the instance unavailable.
+                        }
+                    }
                 }
                 instances.Add(new { id, version, loader, java, ready = reason.Length == 0, reason, needsJava });
             }

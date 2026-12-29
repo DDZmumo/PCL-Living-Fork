@@ -21,6 +21,8 @@ public class InstanceCloneMigrationPlanData<TChange> where TChange : InstanceClo
 }
 
 public sealed class InstanceCloneHost<TInstance> where TInstance : class {
+    public bool CaseSensitivePaths;
+    public Action<string, string>? PublishClone;
     public Func<string, string> RemoveExtendedPrefix = null!, RelativePath = null!, SafeName = null!, AddSlashSuffix = null!;
     public Action<string, string> EnsureWithin = null!;
     public Func<string, string, bool> SamePath = null!;

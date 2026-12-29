@@ -15,7 +15,7 @@ internal static partial class Host {
 
     static void Emit(object record) => Console.WriteLine(JsonConvert.SerializeObject(record, Formatting.None));
     static void Report(string title, double fraction) =>
-        Emit(new { progress = Math.Clamp(fraction, 0, 1), title });
+        Emit(new { progress = Math.Clamp(progressOffset + fraction * (1 - progressOffset), 0, 1), title });
 
     static async Task<int> Main(string[] args) {
         Console.InputEncoding = Console.OutputEncoding = new UTF8Encoding(false);
@@ -34,6 +34,19 @@ internal static partial class Host {
                 "account" => await Account(input,token),
                 "scan" => Scan(input),
                 "catalog" => await Catalog(input, token),
+                "loaders" => await LoaderVersions(input, token),
+                "modpack" => await Modpack(input, token),
+                "packSearch" => await PackSearch(input, token),
+                "packFile" => await PackFile(input, token),
+                "syncOptions" => SyncOptions(input, token),
+                "localResources" => LocalResources(input, token),
+                "localImport" => await LocalImport(input, token),
+                "localFolder" => LocalFolder(input),
+                "bindings" => Bindings(input, token),
+                "bindKey" => BindKey(input, token),
+                "recentWorld" => RecentWorld(input, token),
+                "clone" => await CloneInstance(input, token),
+                "projectVersions" => await ProjectVersions(input, token),
                 "install" => await Install(input, token),
                 "runtime" => await InstallRuntime(input, token),
                 "repair" => await Repair(input, token),

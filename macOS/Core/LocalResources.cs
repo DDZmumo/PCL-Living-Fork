@@ -1,0 +1,177 @@
+// SPDX-License-Identifier: MPL-2.0
+using System.IO.Compression;
+using Newtonsoft.Json.Linq;
+using PCLCS;
+
+namespace PCLLF.Mac;
+
+internal static partial class Host {
+    private static (int Kind, string Directory) ResourceFolder(JObject input) {
+        int kind = input.Value<string>("kind") switch {
+            "screenshots" => 1, "packs" => 2, "shaders" => 3, "schematics" => 4,
+            _ => throw new IOException("未知的本地资源类型。")
+        };
+        return (kind, Under(InstanceDirectory(input), InstanceResourceKindRules.FolderName(kind)));
+    }
+
+    private static string ResourceStamp(FileSystemInfo item) {
+        var identity = DirectoryBinding.Capture(item.FullName);
+        return $"{identity.Device}/{identity.Inode}/{item.LastWriteTimeUtc.Ticks}/{(item as FileInfo)?.Length}";
+    }
+
+    // The Windows catalog's path containment check expects backslashes.
+    // Keep LF's type, extension and metadata rules while enumerating real Mac paths.
+    static object LocalResources(JObject input, CancellationToken token) {
+        var (kind, folder) = ResourceFolder(input);
+        var items = new List<object>();
+        int iconBudget = 2 * 1024 * 1024;
+        if (Directory.Exists(folder)) {
+            foreach (var child in new DirectoryInfo(folder).EnumerateFileSystemInfos().OrderByDescending(x => x.LastWriteTimeUtc)) {
+                token.ThrowIfCancellationRequested();
+                try {
+                    if (child.Name.StartsWith('.') || child.LinkTarget != null) continue;
+                    string path = Under(folder, child.Name);
+                    bool directory = child is DirectoryInfo;
+                    if (directory ? kind == 1 : !InstanceResourceFileRules.AcceptFile(kind, child.Name)) continue;
+                    string stamp = ResourceStamp(child);
+                    long size = (child as FileInfo)?.Length ?? 0;
+                    string detail = directory ? "文件夹" : InstanceResourceDetailsRules.FormatSize(size);
+                    string? icon = null;
+                    if (kind == 2) {
+                        if (directory) Under(path, "pack.mcmeta");
+                        var entry = new InstanceResourceEntryData { FullPath = path, IsDirectory = directory };
+                        try {
+                            InstanceResourceCatalog.ReadPackInfo(entry, ref detail, (_, _, _) => {}, (_, stream, _) => {
+                                if (stream is MemoryStream bytes && bytes.Length is > 0 and <= 131072 && bytes.Length <= iconBudget) {
+                                    iconBudget -= (int)bytes.Length;
+                                    icon = Convert.ToBase64String(bytes.ToArray());
+                                }
+                            }, text => text.ReplaceLineEndings(" "));
+                        } catch (Exception e) when (e is InvalidDataException or InvalidOperationException or FormatException) {
+                            detail = "无法读取资源包信息";
+                        }
+                    }
+                    items.Add(new { id = child.Name, directory, detail, stamp, icon, size,
+                        date = child.LastWriteTime.ToString("yyyy-MM-dd HH:mm") });
+                } catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
+                    // A file moved during enumeration must not obscure the remaining entries.
+                    boundDirectory?.Verify();
+                }
+            }
+        }
+        return new { folder, items };
+    }
+
+    // Revalidate the selected item immediately before revealing it or opening Quick Look.
+    static object LocalFolder(JObject input) {
+        var (kind, folder) = ResourceFolder(input);
+        if (input["files"] != null) {
+            if (input["files"] is not JArray { Count: > 0 } selected || selected.Any(item => item is not JObject))
+                throw new IOException("请先选择资源。");
+            return new { paths = selected.Cast<JObject>().Select(item => ValidateLocalSelection(item, folder, kind)).ToArray() };
+        }
+        if (input["file"] == null) {
+            Directory.CreateDirectory(folder);
+            return new { path = ResourceFolder(input).Directory };
+        }
+        return new { path = ValidateLocalSelection(input, folder, kind) };
+    }
+
+    private static string ValidateLocalSelection(JObject input, string folder, int kind) {
+        string name = input.Value<string>("file") ?? "";
+        string path = Under(folder, name);
+        if (name != Path.GetFileName(path) || name.StartsWith('.')) throw new IOException("无效的资源名称。");
+        FileSystemInfo item = Directory.Exists(path) ? new DirectoryInfo(path) : new FileInfo(path);
+        if (!item.Exists || (item is DirectoryInfo ? kind == 1 : !InstanceResourceFileRules.AcceptFile(kind, name)) ||
+            ResourceStamp(item) != input.Value<string>("stamp"))
+            throw new IOException("资源已移动或发生变化，请刷新后再试。");
+        return path;
+    }
+
+    private static void ValidateLocalFile(string path, int kind, string name, CancellationToken token) {
+        if (kind is 2 or 3) {
+            InstanceResourcePackageRules.ValidatePackage(path, kind);
+            using var archive = ZipFile.OpenRead(path);
+            foreach (var entry in archive.Entries) {
+                token.ThrowIfCancellationRequested();
+                string value = entry.FullName.TrimEnd('/');
+                if (value.Contains('\\') || value.Contains(':') || value.Split('/').Any(p => p is "" or "." or "..") ||
+                    ((entry.ExternalAttributes >> 16) & 0xF000) == 0xA000)
+                    throw new IOException("压缩包中含有链接或无效的条目路径。");
+            }
+        } else if (kind == 4) {
+            // Match SchematicKit's supported NBT encodings without decoding a full scene on import.
+            using var file = File.OpenRead(path);
+            int marker = file.ReadByte();
+            file.Position = 0;
+            using Stream decoded = marker switch {
+                10 => file,
+                0x1f => new GZipStream(file, CompressionMode.Decompress),
+                _ when (marker & 15) == 8 => new ZLibStream(file, CompressionMode.Decompress),
+                _ => throw new IOException("无法识别投影文件的 NBT 格式。")
+            };
+            if (decoded.ReadByte() != 10 || decoded.ReadByte() < 0 || decoded.ReadByte() < 0)
+                throw new IOException("投影文件缺少有效的 NBT 根标签。");
+        } else if (kind == 1) {
+            using var image = File.OpenRead(path);
+            Span<byte> head = stackalloc byte[8];
+            if (image.Read(head) != head.Length || !(Path.GetExtension(name).ToLowerInvariant() switch {
+                ".png" => head.SequenceEqual(new byte[] { 137,80,78,71,13,10,26,10 }),
+                ".jpg" or ".jpeg" => head[0] == 255 && head[1] == 216 && head[2] == 255,
+                ".bmp" => head.StartsWith("BM"u8),
+                _ => false
+            })) throw new IOException("请选择有效的截图文件。");
+        }
+    }
+
+    static async Task<object> LocalImport(JObject input, CancellationToken token) {
+        var (kind, folder) = ResourceFolder(input);
+        string source = input.Value<string>("source") ?? "";
+        string name = Name(Path.GetFileName(source));
+        if (!Path.IsPathFullyQualified(source) || !InstanceResourceFileRules.AcceptFile(kind, name))
+            throw new IOException("文件类型与当前页面不匹配。");
+        string parent = Root(new JObject { ["root"] = Path.GetDirectoryName(source) });
+        var origin = new FileInfo(Under(parent, name));
+        long limit = kind == 1 ? 64L << 20 : 1024L << 20;
+        if (!origin.Exists || origin.Length <= 0 || origin.Length > limit)
+            throw new IOException($"文件不存在、为空或超过 {InstanceResourceDetailsRules.FormatSize(limit)}。");
+        string original = ResourceStamp(origin);
+        var instance = DirectoryBinding.Capture(InstanceDirectory(input));
+        Directory.CreateDirectory(folder);
+        var destination = DirectoryBinding.Capture(ResourceFolder(input).Directory);
+        if (Path.Exists(Under(folder, name))) throw new IOException("已有同名资源，未覆盖现有文件。");
+
+        string temporary = Under(folder, ".pcl-import-" + Guid.NewGuid().ToString("N"));
+        DirectoryBinding? pending = null;
+        try {
+            Report("正在导入 " + name, 0.05);
+            await using (var src = origin.OpenRead())
+            await using (var dst = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true)) {
+                pending = DirectoryBinding.Capture(temporary);
+                byte[] bytes = new byte[131072];
+                while (dst.Position < origin.Length) {
+                    int n = await src.ReadAsync(bytes, token);
+                    if (n == 0 || dst.Position + n > origin.Length) throw new IOException("导入期间文件已变化。");
+                    await dst.WriteAsync(bytes.AsMemory(0, n), token);
+                }
+            }
+            if (ResourceStamp(new FileInfo(Under(parent, name))) != original) throw new IOException("导入期间文件已变化。");
+            Report("校验" + InstanceResourceKindRules.Title(kind), 0.9);
+            ValidateLocalFile(temporary, kind, name, token);
+            token.ThrowIfCancellationRequested();
+            instance.Verify();
+            destination.Verify();
+            pending.Verify();
+            File.Move(temporary, Under(ResourceFolder(input).Directory, name), overwrite: false);
+            pending = null;
+            return new { id = name };
+        } finally {
+            if (pending != null) {
+                boundDirectory?.Verify();
+                destination.Verify();
+                pending.Verify();
+                File.Delete(temporary);
+            }
+        }
+    }
+}

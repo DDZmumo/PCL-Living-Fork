@@ -33,6 +33,7 @@ struct Instance: Identifiable, Decodable, Hashable {
     var subtitle: String {
         [id == version ? "" : version, loader, java > 0 ? "Java \(java)" : ""].filter{!$0.isEmpty}.joined(separator:" · ")
     }
+    var installerRequired:Bool { loader.hasPrefix("NeoForge") || loader.hasPrefix("Forge") }
 }
 struct Runtime: Decodable, Identifiable {
     let path, version: String
@@ -54,8 +55,18 @@ struct SavedServer: Identifiable, Codable, Hashable {
 struct Project: Identifiable, Codable, Hashable {
     let id, title, author, summary, kind: String
     let downloads: Int64
+    var icon:String?
 }
-struct SearchResults: Decodable { let projects: [Project] }
+struct SearchResults: Decodable { let projects: [Project]; let total,returned:Int }
+struct ProjectVersions:Decodable {
+    struct Version:Decodable,Identifiable {
+        let id,channel:String
+        let number:String?
+        let required:Int
+        var title:String {(number ?? id) + (channel == "release" ? "": " · " + channel)}
+    }
+    let versions:[Version]
+}
 struct Details: Decodable {
     struct World: Decodable, Identifiable { let id, name, seed, played, version: String }
     struct Point: Decodable, Identifiable { let id, name, created: String; let size: Int64 }
@@ -75,6 +86,7 @@ struct Dependents:Decodable {let count:Int;let errors:[String];let warnings:[Str
 struct ServerAddress: Decodable { let address: String }
 
 enum Operation: String {
+    case loaders, modpack, packSearch, packFile, syncOptions, localResources, localImport, localFolder, bindings, bindKey, recentWorld, clone, projectVersions
     case scan, catalog, install, repair, launch, inspect, backup, restore, toggle, memory, server, search, resource, runtime, account, dependencies
 }
 typealias Parameters = [String:Any]
