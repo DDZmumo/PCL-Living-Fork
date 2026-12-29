@@ -37,7 +37,7 @@
 
 | Windows 样式 | Mac 类型与入口 | 现状 |
 | --- | --- | --- |
-| `GlassPresentationDockButton` | `ResourceDock`、`ManagedResources.selectionBar`、`StackPage`，本地资源多选 | 已接入。工具栏通过视图偏好悬浮显示，操作太多时可横向滚动。 |
+| `GlassPresentationDockButton` | `ResourceDock`、`ManagedResources.selectionBar`、`StackPage`，本地资源多选 | 已接入。选择条在内容区底部居中，保留 18 点底距。宽度不足时先缩小按钮间距，再切换至单行图标。 |
 | `GlassPresentationBandRow` | `DownloadBand`、`ProjectRow`，下载分类和项目列表 | 已接入。基础内容最小高度 40 点，上下各留 6 点，整行显示悬停反馈。 |
 | `GlassPresentationListAction` | `DownloadBand`、`ResourceVersionRow`，选择可安装版本 | 部分。已有行内操作，Windows 整合包更新流程未完整接入。 |
 | `GlassPresentationRowSelector` | `ResourceLine`、`RowSelection`，本地资源多选 | 已接入。行首单项勾选，工具栏全选框按当前筛选结果显示未选、部分和全部三种状态。 |
@@ -94,14 +94,14 @@
 | 第 832 行，隐式 `ScrollBar` | 系统提供。与具名滚动条共用平台行为。 |
 | 第 926 行，隐式 `ListBoxItem` | 部分。`HoverRow`、`DownloadBand` 等按场景处理选中与悬停，没有全局隐式样式。 |
 | 第 119 行，普通按钮中的 `TextBlock` | `Action` 下的 `Text` 继承按钮前景色。 |
-| 第 202 行，批量操作栏中的 `TextBlock` | `ManagedResources.selectionBar` 直接使用 `Text` 和 `Action`。 |
+| 第 202 行，批量操作栏中的 `TextBlock` | `SelectionDock` 使用 12.5 点文字和选中数量徽标。 |
 | 第 579 行，组合框选项中的 `TextBlock` | `DownloadChoice` 与 `SettingsEntryList` 的选项使用 `Text` 和选中勾号。 |
 | 第 614 行，组合框当前值中的 `TextBlock` | `GlassChoice` 和 `DownloadChoice` 将当前选择显示在触发按钮里。 |
 
 | Windows 具名模板 | Mac 入口与差异 |
 | --- | --- |
 | `GlassPresentationPlainButtonTemplate` | `Button`、`Feedback` 与行容器组合成透明底的操作项。 |
-| `GlassResourceSelectionCommand` | `ManagedResources.selectionBar` 组合选择数量、文字命令和图标。没有统一的图文命令模板。 |
+| `GlassResourceSelectionCommand` | 资源与收藏共用 `SelectionDock` 和 `DockCommand`，数量徽标与操作之间插入分隔线，取消选择在末尾。 |
 | `GlassResourceCommandLabel` | `Action` 使用单行 `Text`。 |
 | `GlassResourceCommandIcon` | `IconAction` 使用 `LauncherGlyph`，部分操作使用 SF Symbols。 |
 | `GlassSchematicBlockRow` | [SchematicContents](PCLLF.SwiftUI.Core/SchematicPreview.swift) 的材料页显示色块、方块 ID 和计数，可复制 ID。未加载原版材质图标或逐项标红缺失材质。 |
@@ -126,6 +126,6 @@
 
 ## 验证边界
 
-[PresentationChecks.swift](Tests/PresentationChecks.swift) 覆盖勾选框、分段选择、禁用反馈、滚动边缘和投影视图。[SettingsControlChecks.swift](Tests/SettingsControlChecks.swift) 覆盖开关、滑块、轨道点击和步进。[WorkspaceChecks.swift](Tests/WorkspaceChecks.swift) 检查窗口按钮命中及最小化、恢复和关闭。[AuthoredHelpChecks.swift](Tests/AuthoredHelpChecks.swift) 检查本地帮助元素、内容限制和拒绝案例。具体运行结果以本次构建日志为准。
+[PresentationChecks.swift](Tests/PresentationChecks.swift) 覆盖勾选框、分段选择、禁用反馈、滚动边缘和投影视图。[SettingsControlChecks.swift](Tests/SettingsControlChecks.swift) 覆盖开关、滑块、轨道点击和步进。[WorkspaceChecks.swift](Tests/WorkspaceChecks.swift) 检查窗口按钮命中及最小化、恢复和关闭。[AuthoredHelpChecks.swift](Tests/AuthoredHelpChecks.swift) 检查本地帮助元素、内容限制和拒绝案例。[SelectionDockChecks.swift](Tests/SelectionDockChecks.swift) 检查三种密度、混合锁定和点击区域。[ResourceExportChecks.swift](Tests/ResourceExportChecks.swift) 检查批量导出、重名和目录隔离。具体结果以本次构建日志为准。
 
 上表核对的是控件声明和页面调用位置。它不统计整合包更新、用户自定义页面、联机服务等业务流程的完成度。尚未逐项验证 Windows 与 Mac 的像素差、所有键盘焦点路径、VoiceOver 朗读顺序、触控板惯性和混合显示器缩放效果。

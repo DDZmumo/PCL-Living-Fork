@@ -106,6 +106,7 @@ struct Dependents:Decodable {let count:Int;let errors:[String];let warnings:[Str
 struct ServerAddress: Decodable { let address: String }
 
 enum Operation: String {
+    case resourceExport
     case schematicPreview
     case completeDependencies, cursePack, updates, updateLocal, setEnabled, setResourceLock
     case runReport, saveVersion, resourceIndex, saveResource

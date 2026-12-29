@@ -4,6 +4,7 @@
 
 - [使用与构建](macOS/README.md)
 - [功能迁移对照](macOS/PARITY.md)
+- [Windows 与 Mac 功能差异清单](docs/MACOS_GAPS.md)
 - [原生控件对照](macOS/CONTROLS.md)
 - [模块与依赖关系](docs/ARCHITECTURE.md)
 

@@ -653,6 +653,7 @@ import Darwin
         game.stop()
     }
     #if WORKBENCH_CHECKS
+    var previewSelectionCount = 0
     func runTestChild(_ plan:LaunchPlan,item:Instance) {
         let selection = settings
         beginLaunch(item,account:.demo)

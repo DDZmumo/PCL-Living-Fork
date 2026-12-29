@@ -203,10 +203,9 @@ struct StackPage<Content:View>: View {
                 .frame(maxWidth:.infinity,alignment:.topLeading)
         }.overlayPreferenceValue(ResourceDock.self) {dock in
             if let dock {
-                dock.frame(maxWidth:800).padding(.leading,24).padding(.trailing,32)
-                    .padding(.bottom,12)
-                    .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.bottomLeading)
-                    .transition(style.motion ? .move(edge:.bottom).combined(with:.opacity):.identity)
+                dock.padding(.horizontal,6).padding(.bottom,18)
+                    .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.bottom)
+                    .transition(style.motion ? SelectionDock.transition:.identity)
             }
         }
     }

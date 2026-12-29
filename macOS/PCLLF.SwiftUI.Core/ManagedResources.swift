@@ -102,6 +102,7 @@ struct ManagedResources:View {
     @State var descending = true
     @State var page = 0
     @State var selected = Set<String>()
+    @State var reselect = Set<String>()
     @State var detail:ManagedEntry?
     @State var showingDependencies = false
     @State var showingGraph = false

@@ -34,7 +34,7 @@ extension ManagedResources {
                 }
             }
             Button {
-                withAnimation(style.spring) {selected = mark == .all ? []:Set(visible.map(\.id))}
+                withAnimation(style.motion ? SelectionDock.spring:nil) {selected = mark == .all ? []:Set(visible.map(\.id))}
             } label:{
                 HStack(spacing:6) {
                     Image(systemName:mark.symbol)
@@ -166,33 +166,40 @@ extension ManagedResources {
         }.padding(.top,8)
     }
     func selectionBar(_ files:[ManagedEntry])->some View {
-        ScrollView(.horizontal,showsIndicators:false) {
-            HStack(spacing:7) {
-                Text("已选 \(files.count) 项").fontWeight(.medium)
-                IconAction(symbol:"xmark",help:"取消选择",size:26){selected.removeAll()}
-                if supportsUpdates {
-                    Action(title:"更新"){pendingUpdates = files.filter(\.updatable)}.disabled(!canWrite || !files.contains(where:\.updatable))
-                    Menu("更新锁") {
-                        Button("锁定"){change(files,lock:true)}
-                        Button("解锁"){change(files,lock:false)}
-                    }.frame(width:78).disabled(!canWrite || files.allSatisfy{$0.file.directory})
-                    Action(title:"启用"){change(files,enabled:true)}.disabled(!canWrite || !files.contains(where:\.disabled))
-                    Action(title:"禁用",tone:.caution){change(files,enabled:false)}.disabled(!canWrite || !files.contains{!$0.disabled && !$0.file.directory})
+        let batch = SelectionBatch(files:files,kind:pane,writable:store.preview || canWrite)
+        let actions = batch.items.map { command in
+            DockAction(command.title,command.symbol,enabled:command.enabled,danger:command.kind == .delete) {
+                guard !store.preview else {return}
+                switch command.kind {
+                case .update:pendingUpdates = files.filter(\.updatable)
+                case .lock:change(files,lock:true)
+                case .unlock:change(files,lock:false)
+                case .enable:change(files,enabled:true)
+                case .disable:change(files,enabled:false)
+                case .export:exportSelection(files)
+                case .delete:pendingDelete = files
                 }
-                if pane == .worlds {Action(title:"备份"){backup(files)}.disabled(!canWrite)}
-                IconAction(symbol:"folder",help:"在访达中显示"){reveal(files)}
-                IconAction(symbol:"trash",help:"移到废纸篓"){pendingDelete = files}.disabled(!canWrite)
-                Action(title:files.allSatisfy(\.favorite) ? "取消收藏":"收藏") {
-                    let desired = !files.allSatisfy(\.favorite)
-                    for entry in files where entry.favorite != desired {favorite(entry)}
-                }
-            }.fixedSize()
-        }.frame(height:36).padding(9).frosted(radius:14)
-            .background(style.paper.opacity(0.82),in:RoundedRectangle(cornerRadius:14))
-            .shadow(color:.black.opacity(0.15),radius:9,y:3)
+            }
+        }
+        return SelectionDock(status:batch.status,count:files.count,actions:actions) {
+            withAnimation(style.motion ? SelectionDock.spring:nil){selected.removeAll()}
+        }
+        .contextMenu {
+            if supportsUpdates && pane != .mods {
+                Button("启用"){change(files,enabled:true)}.disabled(!canWrite || !files.contains(where:\.disabled))
+                Button("禁用"){change(files,enabled:false)}.disabled(!canWrite || !files.contains{!$0.disabled && !$0.file.directory})
+            }
+            if pane == .worlds {Button("备份存档"){backup(files)}.disabled(!canWrite)}
+            Button("在访达中显示"){reveal(files)}
+            Button(files.allSatisfy(\.favorite) ? "取消收藏":"收藏") {
+                let desired = !files.allSatisfy(\.favorite)
+                for entry in files where entry.favorite != desired {favorite(entry)}
+            }
+        }
+        .allowsHitTesting(!store.preview)
     }
     func toggleSelection(_ entry:ManagedEntry) {
-        withAnimation(style.spring) {
+        withAnimation(style.motion ? SelectionDock.spring:nil) {
             if !selected.insert(entry.id).inserted {selected.remove(entry.id)}
         }
     }

@@ -43,6 +43,7 @@ extension ManagedResources {
         inventory = .init(folder:"",items:entries)
         matches = updates
         if pane == .shaders,let entry = entries.first {selected = [entry.id]}
+        if pane == .mods {selected = Set(entries.prefix(store.previewSelectionCount).map(\.id))}
         if pane == .worlds {worlds = .init(worlds:saves,backups:[],mods:[])}
         if pane == .mods {
             graph = .init(count:3,errors:[],warnings:[],mods:records,indexHit:true,indexPersisted:true,archivesRead:0)

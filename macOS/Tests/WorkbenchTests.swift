@@ -44,6 +44,8 @@ import SwiftUI
             try await TransferQueueTests.run()
             try await ArchiveQueueChecks.run()
             try await ResourceManagerChecks.run(directory)
+            try await ResourceExportChecks.run(directory)
+            try await SelectionDockChecks.run()
             try await SchematicChecks.run(directory,out:out)
             try VersionDownloadChecks.run()
             try ResourcePageTests.run()
@@ -233,6 +235,15 @@ import SwiftUI
         for (pane,file) in [(InstancePane.mods,"mods"),(.packs,"packs"),(.shaders,"shaders"),(.worlds,"worlds"),(.screenshots,"screenshots"),(.schematics,"schematics")] {
             store.nav.replace(.instance(items[1].id,pane))
             try await capture(file)
+            if pane == .mods {
+                store.previewSelectionCount = 1
+                store.resourcesChanged()
+                try await capture("mods-selection")
+                store.previewSelectionCount = 4
+                store.resourcesChanged()
+                try await capture("mods-selection-mixed")
+                store.previewSelectionCount = 0
+            }
         }
         store.nav.replace(.instance(items[1].id,.login))
         try await capture("instance-login")
@@ -299,6 +310,10 @@ import SwiftUI
         try await capture("compact")
         store.nav.push(.instance(items[1].id,.mods))
         try await capture("mods-compact")
+        store.previewSelectionCount = 1
+        store.resourcesChanged()
+        try await capture("mods-selection-compact")
+        store.previewSelectionCount = 0
         store.nav.back()
         store.openAccounts(.offline)
         try await capture("accounts-compact")

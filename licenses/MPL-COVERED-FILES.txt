@@ -556,6 +556,7 @@ macOS/Core/Paths.cs
 macOS/Core/Projects.cs
 macOS/Core/ResourceActions.cs
 macOS/Core/ResourceDetails.cs
+macOS/Core/ResourceExport.cs
 macOS/Core/ResourceIndex.cs
 macOS/Core/RunReport.cs
 macOS/Core/SchematicPreview.cs
@@ -613,11 +614,13 @@ macOS/PCLLF.SwiftUI.Core/OptiFineCard.swift
 macOS/PCLLF.SwiftUI.Core/Panels.swift
 macOS/PCLLF.SwiftUI.Core/PresentationControls.swift
 macOS/PCLLF.SwiftUI.Core/ResourceCommands.swift
+macOS/PCLLF.SwiftUI.Core/ResourceExport.swift
 macOS/PCLLF.SwiftUI.Core/ResourceNotes.swift
 macOS/PCLLF.SwiftUI.Core/ResourceRows.swift
 macOS/PCLLF.SwiftUI.Core/RunReport.swift
 macOS/PCLLF.SwiftUI.Core/RunReportCards.swift
 macOS/PCLLF.SwiftUI.Core/SchematicPreview.swift
+macOS/PCLLF.SwiftUI.Core/SelectionDock.swift
 macOS/PCLLF.SwiftUI.Core/Settings.swift
 macOS/PCLLF.SwiftUI.Core/SettingsControls.swift
 macOS/PCLLF.SwiftUI.Core/SettingsJava.swift
@@ -662,10 +665,12 @@ macOS/Tests/LocalTests.swift
 macOS/Tests/ModpackTests.swift
 macOS/Tests/MotionPreview.swift
 macOS/Tests/PresentationChecks.swift
+macOS/Tests/ResourceExportChecks.swift
 macOS/Tests/ResourceManagerChecks.swift
 macOS/Tests/ResourcePageTests.swift
 macOS/Tests/RunReportTests.swift
 macOS/Tests/SchematicChecks.swift
+macOS/Tests/SelectionDockChecks.swift
 macOS/Tests/SettingsControlChecks.swift
 macOS/Tests/TransferQueueTests.swift
 macOS/Tests/VersionDownloadChecks.swift

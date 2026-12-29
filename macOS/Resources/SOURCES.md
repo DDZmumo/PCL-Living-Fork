@@ -16,6 +16,8 @@
 
 | 图标 | 上游来源 |
 | --- | --- |
+| DockUpdate、DockEnable、DockDisable、DockDelete、DockCancel | `Windows/modern/Main/Glass/GlassSelectionDock.cs` |
+| DockLock、DockUnlock | `Windows/PCLLF.WPF.Core/Resources/ResourceLockArtwork.cs` |
 | Launch、Download、Links、Personalization、System、Help、About、Logs、Toolbox | `Windows/modern/Main/Glass/GlassSidebarIcons.cs` |
 | Java | `Windows/modern/Main/Glass/GlassJavaGraphics.cs` 的 Icon |
 | Sync | `Windows/modern/Main/Modules/Base/ModBase.cs` 的 IconButtonPersonalSettings |

@@ -107,6 +107,12 @@ extension ManagedResources {
         let title = lock.map{$0 ? "锁定更新":"解除锁定"} ?? (enabled == true ? "启用":"禁用")
         store.perform(title+noun,cancellable:false) {_ in
             let result:PublishedFile = try await Core.call(lock == nil ? .setEnabled:.setResourceLock,input)
+            if let lock {
+                reselect = selected
+                if (filter == .locked && !lock) || (filter == .updates && lock) {
+                    reselect.subtract(files.map(\.id))
+                }
+            }
             store.resourcesChanged()
             return "已"+title+" \(result.id) 项"
         }
@@ -217,6 +223,8 @@ extension ManagedResources {
             let data:LocalInventory = try await Core.call(.localResources,scope.input)
             guard scope.current(store),!Task.isCancelled else {return}
             inventory = data
+            selected = reselect.intersection(data.items.map(\.id))
+            reselect.removeAll()
             if pane == .worlds {
                 let details:Details = try await Core.call(.inspect,scope.input)
                 if scope.current(store),!Task.isCancelled {worlds = details}

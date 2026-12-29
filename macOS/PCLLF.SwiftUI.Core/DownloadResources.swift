@@ -307,6 +307,8 @@ struct ProjectBrowser:View {
     @State private var restored = false
     @State private var marked = Set<String>()
     @State private var removing = false
+    @State private var adding = false
+    @State private var newFolder = ""
     private var filterSpring:Animation? {style.motion ? .spring(response:0.28,dampingFraction:1):nil}
 
     private var search:SearchRequest {SearchRequest(kind:kind,page:page,generation:generation)}
@@ -392,24 +394,26 @@ struct ProjectBrowser:View {
                                         Button {toggle(item.id)} label:{
                                             Image(systemName:marked.contains(item.id) ? "checkmark.square.fill":"square")
                                                 .frame(width:30,height:48).contentShape(Rectangle())
-                                        }.buttonStyle(Feedback()).accessibilityLabel("选择 "+item.title)
+                                        }.buttonStyle(Feedback())
+                                            .accessibilityLabel((marked.contains(item.id) ? "取消选择":"选择")+item.title)
+                                            .accessibilityAddTraits(marked.contains(item.id) ? .isSelected:[])
                                     }
-                                    ProjectRow(item:item,showNotes:favorites ? showNotes:nil,selecting:!marked.isEmpty) {
+                                    ProjectRow(item:item,showNotes:favorites ? showNotes:nil,selecting:!marked.isEmpty,selected:marked.contains(item.id)) {
                                         toggle(item.id)
                                     }
                                 }
                             }
                             pager(total:total,returned:returned)
+                            if favorites && !marked.isEmpty {Color.clear.frame(height:68).accessibilityHidden(true)}
                         }
                     }.padding(.vertical,4).padding(.leading,6).padding(.trailing,2).id(request)
                         .transition(style.motion ? .opacity.combined(with:.scale(scale:0.97,anchor:.top)).combined(with:.offset(y:8)):.identity)
-                        .overlay(alignment:.bottom) {
-                            if favorites && !marked.isEmpty {
-                                selectionBar(hits).padding(.bottom,8)
-                            }
-                        }
                 }
             }.frame(maxWidth:.infinity,maxHeight:.infinity).clipped()
+                .overlay(alignment:.bottom) {
+                    if favorites && !marked.isEmpty {selectionBar(hits).padding(.bottom,18)}
+                }
+                .animation(style.motion ? SelectionDock.spring:nil,value:marked.isEmpty)
                 .animation(style.motion ? .spring(response:0.35,dampingFraction:0.88):nil,value:completed)
         }
         .padding(.horizontal,24).padding(.bottom,24)
@@ -435,11 +439,14 @@ struct ProjectBrowser:View {
         .onChange(of:store.favoriteFolder){_ in
             if favorites {page.offset = 0;marked.removeAll()}
         }
+        .onChange(of:favorites ? all.map(\.id):[]) {ids in
+            if !marked.isEmpty {marked.formIntersection(ids)}
+        }
         .onChange(of:all.count){count in
             if local && page.offset >= count && page.offset > 0 {page.offset = max(0,count-1)/page.limit*page.limit}
         }
         .confirmationDialog("从全部收藏移除所选的 \(marked.count) 个项目？",isPresented:$removing) {
-            Button("移除收藏",role:.destructive) {
+            Button("取消收藏",role:.destructive) {
                 var settings = store.settings
                 settings.projects.removeAll{marked.contains($0.id)}
                 settings.resourceFolders = settings.resourceFolders?.mapValues{$0.subtracting(marked)}
@@ -475,12 +482,83 @@ struct ProjectBrowser:View {
     }
 
     private func selectionBar(_ hits:[Project])->some View {
-        HStack(spacing:8) {
-            Text("已选 \(marked.count)").font(.callout)
-            Action(title:"全选本页"){marked.formUnion(hits.map(\.id))}
-            Action(title:"取消选择"){marked.removeAll()}
-            Action(title:"移除收藏",tone:.danger){removing = true}
-        }.padding(8).frosted(radius:12).shadow(color:.black.opacity(0.14),radius:8,y:4)
+        let pageIDs = Set(hits.map(\.id))
+        var actions = [
+            DockAction("全选本页","checkmark.square",enabled:!pageIDs.isSubset(of:marked)) {marked.formUnion(pageIDs)},
+            DockAction("添加到收藏夹","folder.badge.plus") {newFolder="";adding=true}
+        ]
+        if !store.favoriteFolder.isEmpty {
+            actions.append(DockAction("移出收藏夹","folder.badge.minus") {
+                changeFolder(store.favoriteFolder,remove:true)
+            })
+        }
+        actions.append(DockAction("导出所选","square.and.arrow.up") {exportSelection()})
+        actions.append(DockAction("取消收藏","trash",danger:true) {removing=true})
+        return SelectionDock(status:"已选 \(marked.count) 项",count:marked.count,actions:actions,dismiss:{marked.removeAll()})
+            .popover(isPresented:$adding) {folderPicker}
+            .transition(style.motion ? SelectionDock.transition:.identity)
+    }
+
+    private var proposedFolder:String {newFolder.trimmingCharacters(in:.whitespacesAndNewlines)}
+    private var canCreate:Bool {
+        let name = proposedFolder
+        let reserved = ["全部收藏","默认收藏夹","All favorites","Default folder"]
+        return folders.count < 200 && !name.isEmpty && name.count <= 40 &&
+            name.rangeOfCharacter(from:.controlCharacters) == nil &&
+            !(Array(folders.keys)+reserved).contains{$0.caseInsensitiveCompare(name) == .orderedSame}
+    }
+    private var folderPicker:some View {
+        VStack(alignment:.leading,spacing:12) {
+            Text("添加到收藏夹").font(.headline)
+            if !folders.isEmpty {
+                ScrollView {
+                    LazyVStack(spacing:0) {
+                        ForEach(folders.keys.sorted(),id:\.self) {name in
+                            let present = marked.isSubset(of:folders[name] ?? [])
+                            Button {changeFolder(name)} label:{
+                                HStack {
+                                    Image(systemName:"folder")
+                                    Text(name).lineLimit(1)
+                                    Spacer()
+                                    if present {Image(systemName:"checkmark")}
+                                }.frame(height:32).contentShape(Rectangle())
+                            }.buttonStyle(Feedback()).disabled(present).help(present ? "所选项目已全部加入":name)
+                        }
+                    }
+                }.frame(height:CGFloat(min(6,folders.count)*32))
+            }
+            TextField("新建收藏夹名称",text:$newFolder).textFieldStyle(.roundedBorder)
+                .onSubmit {if canCreate {changeFolder(proposedFolder,create:true)}}
+            if !newFolder.isEmpty && !canCreate {
+                Text("请输入未使用的名称，最多 40 个字符。").font(.caption).foregroundStyle(.secondary)
+            }
+            HStack {
+                Action(title:"取消"){adding=false}
+                Spacer()
+                Action(title:"新建并加入",prominent:true){changeFolder(proposedFolder,create:true)}.disabled(!canCreate)
+            }
+        }.frame(width:260).padding(14)
+    }
+
+    private func changeFolder(_ name:String,remove:Bool=false,create:Bool=false) {
+        guard !marked.isEmpty,create ? canCreate:folders[name] != nil else {return}
+        var updated = folders
+        if remove {updated[name]?.subtract(marked)}
+        else {updated[name,default:[]].formUnion(marked)}
+        store.settings.resourceFolders = updated
+        adding=false
+        marked.removeAll()
+        store.show(remove ? "已移出「\(name)」，仍保留在全部收藏中。":"已加入「\(name)」。")
+    }
+
+    private func exportSelection() {
+        do {
+            let code = try FavoriteShareCode.encode(marked)
+            let board = NSPasteboard.general
+            board.clearContents()
+            guard board.setString(code,forType:.string) else {throw WorkbenchError("无法写入剪贴板。")}
+            store.show("已复制 \(marked.count) 个项目的分享码，可在 PCL-CE 中导入。")
+        } catch {store.failure = Message(text:error.localizedDescription)}
     }
 
     private func pager(total:Int,returned:Int)->some View {
@@ -582,6 +660,7 @@ private struct ProjectRow:View {
     let item:Project
     let showNotes:Bool?
     let selecting:Bool
+    let selected:Bool
     let mark:()->Void
     @State private var localNote = false
     private var age:String {
@@ -594,7 +673,7 @@ private struct ProjectRow:View {
     var body:some View {
         VStack(alignment:.leading,spacing:0) {
             HStack(spacing:0) {
-                DownloadBand(select:{if selecting {mark()} else {store.nav.push(.project(item))}}) {
+                DownloadBand(selected:selected,select:{if selecting {mark()} else {store.nav.push(.project(item))}}) {
                     ProjectMark(project:item)
                     VStack(alignment:.leading,spacing:2) {
                         HStack(spacing:6) {
@@ -638,5 +717,24 @@ private struct ProjectRow:View {
             }
             if tags.count > count {Text("+\(tags.count-count)").font(.caption)}
         }.fixedSize()
+    }
+}
+
+// FavoriteShare.Encode in LF exports only raw IDs. PCL-CE identifies CurseForge
+// by Int32.TryParse, so refuse any key that would reimport as another platform.
+enum FavoriteShareCode {
+    static func encode(_ keys:Set<String>) throws -> String {
+        guard (1...2000).contains(keys.count) else {throw WorkbenchError("每次可导出 1 至 2000 个收藏。")}
+        let ids = try keys.sorted().map {key -> String in
+            let curse = key.hasPrefix("cf:")
+            let raw = curse ? String(key.dropFirst(3)):key
+            guard !raw.isEmpty,raw.utf8.count <= 64,
+                  raw.allSatisfy({$0.isASCII && ($0.isLetter || $0.isNumber)}),
+                  curse == (Int32(raw) != nil),!curse || raw.first != "0" else {
+                throw WorkbenchError("所选项目包含 PCL-CE 无法区分的平台 ID，请取消勾选后重试。")
+            }
+            return raw
+        }
+        return String(decoding:try JSONEncoder().encode(ids),as:UTF8.self)
     }
 }
