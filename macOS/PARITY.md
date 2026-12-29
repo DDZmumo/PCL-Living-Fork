@@ -6,7 +6,7 @@
 | --- | --- | --- | --- |
 | 窗口与导航 | `GlassLauncherView.xaml` | SwiftUI 轮廓、六个主入口、原稿图标、分层壁纸磨砂、侧栏展开、动效、返回栈 | 右上按原版排列主题、最小化和关闭，AppKit 无标题栏窗口执行实际操作。全屏在窗口菜单中。Mac 没有经典界面切换 |
 | 启动 | `GlassLauncherView.xaml.cs` | 当前实例、启动前依赖检查、Java 匹配、内存建议、启动日志、最近世界、单人及服务器 Quick Play | 依赖检查可拦截错误，缺失组件仍需自行选择安装。试玩账号受游戏权限限制 |
-| 账号 | `GlassAccountWorkspace.cs` | 双栏工作区、身份卡组、拖动和滚轮、背景、实例登录方式、Microsoft 设备代码、钥匙串、离线角色及 UUID、皮肤与披风库 | 正版登录需获批的公共客户端 ID。离线角色只可试玩。本地皮肤用于启动器预览，未接游戏内皮肤服务。外置登录仅管理验证服务器，未接入第三方身份验证 |
+| 账号 | `GlassAccountWorkspace.cs` | 双栏工作区、身份卡组、拖动和滚轮、背景、实例登录方式、Microsoft 设备代码、钥匙串、离线角色及 UUID、皮肤与披风库 | 已内置 Microsoft 公共客户端 ID，正版登录仍需用户授权。离线角色只可试玩。本地皮肤用于启动器预览，未接游戏内皮肤服务。外置登录仅管理验证服务器，未接入第三方身份验证 |
 | 自动安装 | `GlassInstallComponentCard.cs` | 版本清单、原版、Fabric、Forge、NeoForge、指定加载器版本、安装后修复 | 针对现代 arm64 客户端。Forge 系修复限工作台管理的实例。原始安装器的真实执行需单独验证 |
 | 整合包 | `GlassResourceBrowserPage.cs` | Modrinth 搜索、版本选择、本地及线上 .mrpack、可选文件、覆盖层、校验和取消 | 仅支持 Modrinth 官方 CDN 依赖。未实现完整 CurseForge、MMC 导入、整合包更新和回滚界面 |
 | 下载与收藏 | `GlassResourceDetailPage.cs` | 原版游戏与社区资源分组、组件选择、项目详情、收藏夹、备注、模组、资源包、光影、地图 ZIP 导入、数据包按世界安装 | 在线资源主要来自 Modrinth。地图支持本地导入和浏览外部资源网站。依赖计数用于提示，未自动安装完整依赖图 |

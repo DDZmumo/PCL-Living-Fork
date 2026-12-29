@@ -62,7 +62,8 @@ if [[ "$mode" == test ]]; then
 fi
 cp Info.plist "$app/Contents/"
 plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
-client="${PCLLF_CLIENT_ID:-${PCL_MS_CLIENT_ID:-}}"
+defaultClient="$(plutil -extract MicrosoftClientID raw Info.plist)"
+client="${PCLLF_CLIENT_ID:-${PCL_MS_CLIENT_ID:-$defaultClient}}"
 if [[ -n "$client" && ! "$client" =~ ^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$ ]]; then echo '无效的 Microsoft 公共客户端 ID' >&2; exit 2; fi
 plutil -replace MicrosoftClientID -string "$client" "$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist"

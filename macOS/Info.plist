@@ -14,5 +14,5 @@
     <key>CFBundleLocalizations</key><array><string>zh-Hans</string></array>
     <key>NSPrincipalClass</key><string>NSApplication</string>
     <key>NSHighResolutionCapable</key><true/>
-    <key>MicrosoftClientID</key><string></string>
+    <key>MicrosoftClientID</key><string>c3cbbe03-a714-4a05-a3d2-1a53a2b96725</string>
 </dict></plist>
