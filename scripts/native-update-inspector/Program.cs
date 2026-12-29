@@ -1,9 +1,13 @@
 using System.Text.Json;
 using PCL;
 try {
- if(args.Length!=1) throw new ArgumentException("Provide the actual native payload path.");
- var identity=ModernBundleIdentity.Read(args[0]);
- if(!ModernBundleIdentity.IsLivingExecutable(args[0],"PCL Living Fork")) throw new InvalidDataException("Not a supported genuine LF native payload: "+JsonSerializer.Serialize(identity));
+ bool neuro = args is ["--neuro-slim", _];
+ if (!neuro && args.Length != 1) throw new ArgumentException("Provide [--neuro-slim] and the native payload path.");
+ string path = args[^1];
+ using var bundle = neuro ? File.OpenRead(path) : null;
+ var identity = ModernBundleIdentity.Read(path);
+ if (!ModernBundleIdentity.IsLivingExecutable(path,"PCL Living Fork")) throw new InvalidDataException("Not a supported genuine LF native payload: "+JsonSerializer.Serialize(identity));
+ if (bundle != null) NeuroSlimChecks.Verify(bundle, identity.HeaderOffset);
  Console.WriteLine(JsonSerializer.Serialize(identity));
  return 0;
 } catch(Exception error) {Console.Error.WriteLine(error.GetType().Name+": "+error.Message);return 1;}

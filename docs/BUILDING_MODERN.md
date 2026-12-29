@@ -135,10 +135,12 @@ python scripts/Test-LocalCi.py --suite wpf --config both
 
 主分支四个必需状态名称保持不变。Build 统一检查固定子模块与变更范围，再核对所有选中任务的结果。失败、取消或意外跳过都会阻止通过。
 
-- 代码 PR 和合并队列只编译一次 Windows Release，覆盖现代工作台。纯文档改动校验本地链接，纯 CNB 工具改动只跑镜像合成测试。没有可靠差异时同时执行编译及 CNB 检查。
+- 代码 PR 和合并队列按目标分支编译 Windows Release，覆盖现代工作台。纯文档改动校验本地链接，纯 CNB 工具改动只跑镜像合成测试。没有可靠差异时同时执行编译及 CNB 检查。
 - 发布机使用 `--windows-links-only` 执行文件和目录符号链接用例，覆盖本机资料、个人选项、按键、实例资源和 MMC 私有文件，并执行 CLR4 路径对照。缺少这些测试所需的权限会让发布检查失败。
 - 合入 main 后，已打标签的版本跳过重复编译和打包。未打标签的新版本在干净的 Windows 环境生成正式候选包、校验密钥与更新桥、冷启动、注册表迁移和独立机器上的旧版升级。制品和回执仍绑定同一次运行。此流程不会自动创建 GitHub Release。
-- 在 main 手动运行 Build 可执行干净环境的发布验收及连续交互检查。其他分支手动运行时只做 Release 编译和合成镜像检查。发布后的 CNB 同步与 README 日历更新保持独立。
+- 在 main 手动运行 Build 可执行干净环境的发布验收及连续交互检查。发布后的 CNB 同步与 README 日历更新保持独立。
+
+向 `NeurosamaTheme` 推送、手动运行 Build，或提交以它为目标的代码 PR 和合并队列请求时，工作流会启用 `EnableNeuroScene`。Linux 检查两套壁纸、插画署名和素材清单。Windows 使用 [特别版打包脚本](../scripts/Build-NeuroRelease.ps1) 生成临时 EXE 和 ZIP，检查内嵌资源、WebView2 加载器、外部 .NET 运行时依赖和文件校验值。离线测试覆盖特别版更新筛选与替换、引导进度隔离、音乐队列和曲库、两套场景的图层解码。CI 不需要 Steam 或播放器音频设备，也不会使用主线发布密钥、上传安装包或创建 Release。
 
 旧版升级验证使用仓库中长期保存的 [固定历史归档](../tests/fixtures/legacy-upgrade/README.md)，继续核对原始 ZIP 与 EXE 的长度、SHA256 和包内结构，不依赖会过期的 Actions 附件，也不改用漂移的最新版本。历史 VB 测试的编译器依次通过显式 `-VbcPath`、`PATH`、`vswhere` 定位，支持不同 Visual Studio 版本及自定义安装路径；可运行 `scripts/tests/Test-VbCompilerDiscovery.ps1` 验证定位逻辑。
 

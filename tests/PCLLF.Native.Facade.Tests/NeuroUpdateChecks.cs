@@ -18,13 +18,9 @@ internal static partial class GlassWindowIntegrationChecks
     {
         Native.Check(window.GlassPreviewState != null && Environment.GetEnvironmentVariable("PCLLF_NEURO_PREVIEW") == "2",
             "The update preview must run inside the isolated scene fixture.");
-        string version = ModBase.VersionBaseName;
-        var display = (string)Native.State(typeof(ModBase), "NeuroVersionDisplay").GetValue(null)!;
-        Native.Check(version.StartsWith("neuro-v", StringComparison.Ordinal) &&
-            display == "Neuro-sama Special Version V" + version["neuro-v".Length..], "Special edition display and tag disagree.");
         var releases = CheckNeuroFeed(log);
-        Native.Check(ModBase.LauncherExecutableName == $"PCL-Living-Fork-neurosamasp-{ModBase.NeuroVersion}.exe",
-            "The special edition export filename must match its release assets.");
+        string version = ModBase.VersionBaseName;
+        string display = ModBase.NeuroVersionDisplay;
 
         // Inject before PageChange calls Open(), which may automatically check
         // for updates. No transport, updater or installer is started by this page.
@@ -108,8 +104,16 @@ internal static partial class GlassWindowIntegrationChecks
         }
     }
 
-    private static List<JObject> CheckNeuroFeed(Action<string> log)
+    // The UI preview and the offline CI group exercise the same updater and local feed.
+    internal static List<JObject> CheckNeuroFeed(Action<string> log)
     {
+        string version = ModBase.VersionBaseName;
+        Native.Check(version == "neuro-v" + ModBase.NeuroVersion &&
+            ModBase.VersionDisplay == "Neuro-sama Special Version V" + ModBase.NeuroVersion &&
+            Native.Main.GetName().Version?.ToString(3) == ModBase.ReleaseBaselineVersion.Split('-')[0],
+            "Special edition display, tag or PCLLF core version disagrees with the build.");
+        Native.Check(ModBase.LauncherExecutableName == $"PCL-Living-Fork-neurosamasp-{ModBase.NeuroVersion}.exe",
+            "The special edition export filename must match its release assets.");
         const string repository = "DDZmumo/PCL-Living-Fork";
         const string list = "https://api.github.com/repos/" + repository + "/releases?per_page=100&page=";
         const string download = "https://github.com/" + repository + "/releases/download/";

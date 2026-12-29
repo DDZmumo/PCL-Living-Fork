@@ -14,11 +14,17 @@ internal static partial class GlassWindowIntegrationChecks
 {
     private static void CheckPackedIsolation(FormMain window, Action<string> log)
     {
+        Native.Check(window.GlassPreviewState != null && Environment.GetEnvironmentVariable("PCLLF_NEURO_PREVIEW") == "2",
+            "Packaged assets must be checked in the isolated automated preview.");
+        CheckPackedAssets(log);
+    }
+
+    // No browser, video decoder or Workshop installation is required by this check.
+    internal static void CheckPackedAssets(Action<string> log)
+    {
         string output = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
         Program.ValidateRoot(Directory.GetParent(output)!.FullName);
-        Native.Check(window.GlassPreviewState != null && Path.GetFileName(output) == "output" &&
-            Environment.GetEnvironmentVariable("PCLLF_NEURO_PREVIEW") == "2",
-            "Packaged assets must be checked in the isolated automated preview.");
+        Native.Check(Path.GetFileName(output) == "output", "Expected the isolated facade output.");
         Native.Check(!Directory.Exists(Path.Combine(output, "NeuroScene")) &&
             string.IsNullOrEmpty(Environment.GetEnvironmentVariable("PCLLF_NEURO_PACKAGE")) &&
             string.IsNullOrEmpty(Environment.GetEnvironmentVariable("PCLLF_NEURO_MACHINE_PACKAGE")),
@@ -37,6 +43,18 @@ internal static partial class GlassWindowIntegrationChecks
                 Path.GetRelativePath(Path.Combine(output, "NeuroScene"), id).Replace('\\', '/') == key &&
                 Native.Static("PCL.NeuroSceneOptions", "Embedded", id) is true,
                 $"{name} did not resolve to {key} inside the resource assembly.");
+            using var stream = (Stream)Native.Static("PCL.NeuroSceneOptions", "OpenRead", id)!;
+            var bytes = new byte[stream.Length];
+            stream.ReadExactly(bytes);
+            bool machine = name == "MachinePackage";
+            var expected = Native.State(Native.Type("PCL.NeuroScenePlayer"), machine ? "PackedMachine" : "PackedComposition");
+            Native.Check(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)) == (string?)expected.GetValue(null),
+                $"{name} is not the revision accepted by the scene player.");
+            // The non-native path decodes the actual layers without creating a video cache.
+            var layers = (Array)(machine ? Native.Static("PCL.MachineLoveAssets", "Extract", bytes)
+                : Native.Static("PCL.FloatingScreenAssets", "ExtractScene", bytes, true, false, 0, null))!;
+            Native.Check(layers.Length > 0, $"{name} did not produce any floating decorations.");
+            log($"PASS {key}: verified package and decoded {layers.Length} layers.");
         }
         Native.Check(files.Contains("webwallgl.global.min.js") && files.Count(s => s.EndsWith("/scene.pkg", StringComparison.OrdinalIgnoreCase)) == 2,
             "The packed preview requires both scene payloads and the local WebGL player.");
@@ -49,9 +67,19 @@ internal static partial class GlassWindowIntegrationChecks
         }
         var gallery = (Array)Native.State(Native.Type("PCL.NeuroPostcards"), "Gallery").GetValue(null)!;
         Native.Check(gallery.Length >= 8, "Expected all eight sidebar illustrations.");
-        foreach (object card in gallery)
+        foreach (object card in gallery) {
             Native.Check(Native.Call(card.GetType(), "Draw", card, true, true) is DrawingImage { Width: > 0, Height: > 0 },
                 "A packaged sidebar postcard could not be decoded.");
+            var sources = ((string Name, string Url)[])Native.Property(card.GetType(), "Sources").GetValue(card)!;
+            Native.Check(sources.Length > 0 && sources.All(source => !string.IsNullOrWhiteSpace(source.Name) &&
+                Uri.TryCreate(source.Url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps),
+                "A sidebar postcard lost its artist or source link.");
+        }
+        Native.Check(Native.State(typeof(NeuroSceneOptions), "HasCompanions").GetValue(null) is true,
+            "The two packaged companions are required.");
+        foreach (bool evil in new[] { false, true })
+            Native.Check(Native.Static("PCL.NeuroPostcards", "UpdatePortrait", evil) is BitmapSource { PixelWidth: > 0, PixelHeight: > 0 },
+                "A packaged update portrait could not be decoded.");
         log($"PASS packed isolation: {files.Count} resources, {gallery.Length} postcards, no external NeuroScene directory or Workshop overrides.");
     }
 

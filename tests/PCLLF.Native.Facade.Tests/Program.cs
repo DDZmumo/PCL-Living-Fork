@@ -188,6 +188,8 @@ internal static class Program
     };
     // These groups use a fresh profile or other explicit fixture inputs.
     private static readonly Dictionary<string, Action<FixtureEnvironment>> ExplicitCases = new(StringComparer.Ordinal) {
+        ["neuro-update-feed"] = _ => GlassWindowIntegrationChecks.CheckNeuroFeed(Console.WriteLine),
+        ["neuro-packed-assets"] = _ => GlassWindowIntegrationChecks.CheckPackedAssets(Console.WriteLine),
         ["glass-resource-switch"] = ModFavoriteChecks.ResourceSwitch,
         ["world-worker"] = WorldGenerationChecks.Run,
         ["world-gpu"] = WorldGpuChecks.Run,

@@ -2,12 +2,12 @@ name: Build
 
 on:
   pull_request:
-    branches: [main, migration/csharp-modern-dotnet]
+    branches: [main, migration/csharp-modern-dotnet, NeurosamaTheme]
   merge_group:
     types: [checks_requested]
-    branches: [main]
+    branches: [main, NeurosamaTheme]
   push:
-    branches: [main]
+    branches: [main, NeurosamaTheme]
   workflow_dispatch:
 
 permissions:
@@ -26,14 +26,15 @@ jobs:
     timeout-minutes: 5
     outputs:
       wpf: ${{ steps.plan.outputs.wpf }}
+      neuro: ${{ steps.plan.outputs.neuro }}
       cnb: ${{ steps.plan.outputs.cnb }}
       release: ${{ steps.plan.outputs.release }}
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-          # PRs compare the actual merge result with its base. Push needs all version tags.
-          fetch-depth: ${{ github.event_name == 'push' && '0' || '2' }}
+          # Only main release selection needs all version tags.
+          fetch-depth: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '0' || '2' }}
           filter: blob:none
       - id: plan
         run: python3 scripts/Select-OnlineChecks.py
@@ -57,8 +58,36 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
-      - name: Compile the actual launcher and both interfaces once
-        run: dotnet build modern/Main/PCL-Living-Fork.Modern.csproj -c Release -p:ContinuousIntegrationBuild=true --disable-build-servers -m:1 -v:q -clp:ErrorsOnly
+      - name: Compile the actual launcher for the target branch
+        env:
+          NEURO_SCENE: ${{ needs.scope.outputs.neuro }}
+        run: dotnet build modern/Main/PCL-Living-Fork.Modern.csproj -c Release -p:ContinuousIntegrationBuild=true "-p:EnableNeuroScene=$env:NEURO_SCENE" --disable-build-servers -m:1 -v:q -clp:ErrorsOnly
+      - name: Build the special edition test host against this launcher
+        if: needs.scope.outputs.neuro == 'true'
+        run: dotnet build tests/PCLLF.Native.Facade.Tests/PCLLF.Native.Facade.Tests.csproj -c Release -p:EnableNeuroScene=true -p:BuildProjectReferences=false -p:ContinuousIntegrationBuild=true --disable-build-servers -m:1 -warnaserror -v:q
+      - name: Verify the special edition EXE, embedded dependencies, ZIP and checksums
+        if: needs.scope.outputs.neuro == 'true'
+        run: ./scripts/Build-NeuroRelease.ps1 -OfficialRelease -OutputPath "$env:RUNNER_TEMP/neuro-package"
+      - name: Test the isolated updater, onboarding, Neuro Music and both offline scenes
+        if: needs.scope.outputs.neuro == 'true'
+        run: |
+          $package = @(Get-ChildItem -LiteralPath "$env:RUNNER_TEMP/neuro-package" -Filter '*.exe' -File)
+          if ($package.Count -ne 1) { throw 'Expected one special edition executable.' }
+          $env:PCLLF_NEURO_BUNDLE = $package[0].FullName
+          & ./tests/PCLLF.Native.Facade.Tests/bin/Release/net10.0-windows/PCLLF.Native.Facade.Tests.exe --groups 'neuro-update-feed,onboarding-backend,music-controls,neuro-catalog,neuro-packed-assets'
+
+  neuro:
+    name: Neuro-sama assets and credits
+    needs: scope
+    if: needs.scope.outputs.neuro == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: python3 scripts/Check-NeuroAssets.py
+      - run: python3 scripts/Check-Licenses.py
 
   cnb:
     name: Validate synthetic stable and preview mirroring
@@ -86,7 +115,7 @@ jobs:
 
   gate:
     name: LF CSharp NET10 WPF product and original consumer acceptance / Native product gate
-    needs: [scope, wpf, cnb, release]
+    needs: [scope, wpf, cnb, release, neuro]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 3
@@ -105,9 +134,11 @@ jobs:
           CNB_RESULT: ${{ needs.cnb.result }}
           RELEASE_SELECTED: ${{ needs.scope.outputs.release }}
           RELEASE_RESULT: ${{ needs.release.result }}
+          NEURO_SELECTED: ${{ needs.scope.outputs.neuro }}
+          NEURO_RESULT: ${{ needs.neuro.result }}
         run: |
           set -eu
-          for job in WPF CNB RELEASE; do
+          for job in WPF CNB RELEASE NEURO; do
             selected=${job}_SELECTED
             result=${job}_RESULT
             VALIDATION_SELECTED="${!selected}" VALIDATION_RESULT="${!result}" python3 scripts/Check-CiGate.py

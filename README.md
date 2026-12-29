@@ -12,6 +12,7 @@
 [![Edition](https://img.shields.io/badge/Neuro--sama-V1.0-B83964?style=flat-square)](https://github.com/DDZmumo/PCL-Living-Fork/releases?q=neuro-v)
 [![PCLLF](https://img.shields.io/badge/PCLLF-1.8.4-247D8B?style=flat-square)](https://github.com/DDZmumo/PCL-Living-Fork/tree/main)
 [![Platform](https://img.shields.io/badge/Windows_x64-.NET_10-615577?style=flat-square)](https://dotnet.microsoft.com/download/dotnet/10.0)
+[![特别版 CI](https://github.com/DDZmumo/PCL-Living-Fork/actions/workflows/build.yml/badge.svg?branch=NeurosamaTheme&event=push)](https://github.com/DDZmumo/PCL-Living-Fork/actions/workflows/build.yml?query=branch%3ANeurosamaTheme)
 
 [特别版发布页](https://github.com/DDZmumo/PCL-Living-Fork/releases?q=neuro-v) · [安装与更新](#安装与更新) · [Neuro Music](#neuro-music) · [主题素材](modern/NeuroAssets/README.md) · [自行编译](#自行编译) · [反馈问题](https://github.com/DDZmumo/PCL-Living-Fork/issues/new/choose)
 

@@ -10,6 +10,17 @@ import subprocess
 rules = runpy.run_path(str(Path(__file__).with_name("Select-MigrationChecks.py")))
 BASELINE = "modern/Main/Modules/Base/ModBase.cs"
 PIN = "c774ae4c85fd94e0eaa171db21e78a65870df19b"
+THEME_REF = "refs/heads/NeurosamaTheme"
+
+
+def review_base(event, payload):
+    # GITHUB_REF is synthetic for PRs and merge queue entries. Use the target,
+    # never the contributor's branch name, for the edition and the diff.
+    if event == "pull_request":
+        base = payload["pull_request"]["base"]
+        return "refs/heads/" + base["ref"], base.get("sha")
+    group = payload["merge_group"]
+    return group["base_ref"], group.get("base_sha")
 
 
 def decide(event, ref, paths, tagged):
@@ -20,10 +31,13 @@ def decide(event, ref, paths, tagged):
     cnb = rules["CNB_CHECK_PATHS"]
     # An empty or unresolvable diff must never suppress a review build.
     tooling_only = bool(paths) and all(p in cnb or rules["is_documentation_path"](p) for p in paths)
+    theme_push = event == "push" and ref == THEME_REF
+    wpf = theme_push or (review and not tooling_only) or (dispatch and not release)
     return {
         "docs": docs,
-        "wpf": (review and not tooling_only) or (dispatch and not release),
-        "cnb": release or dispatch or (review and (not paths or any(p in cnb for p in paths))),
+        "wpf": wpf,
+        "neuro": ref == THEME_REF and wpf,
+        "cnb": release or dispatch or theme_push or (review and (not paths or any(p in cnb for p in paths))),
         "release": release,
     }
 
@@ -41,8 +55,7 @@ def main():
     paths = []
     if event in {"pull_request", "merge_group"}:
         payload = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
-        base = (payload.get("pull_request", {}).get("base", {}).get("sha") if event == "pull_request"
-                else payload.get("merge_group", {}).get("base_sha"))
+        ref, base = review_base(event, payload)
         if base and re.fullmatch("[0-9a-f]{40}", base):
             try:
                 paths = git("diff", "--name-only", "--no-renames", "-z", base, "HEAD").split("\0")[:-1]

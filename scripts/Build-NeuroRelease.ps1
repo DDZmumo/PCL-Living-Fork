@@ -40,7 +40,7 @@ try {
     $project = Join-Path $PSScriptRoot 'native-update-inspector/NativeUpdateInspector.csproj'
     & $dotnet build $project -c Release --output $inspector --artifacts-path (Join-Path $work 'build') --disable-build-servers -nodeReuse:false -m:1 -warnaserror -v:q
     if ($LASTEXITCODE) { throw 'The native update inspector failed to build.' }
-    $result = & $dotnet (Join-Path $inspector 'NativeUpdateInspector.dll') $payload.FullName
+    $result = & $dotnet (Join-Path $inspector 'NativeUpdateInspector.dll') --neuro-slim $payload.FullName
     if ($LASTEXITCODE) { throw 'The special-edition executable failed native bundle verification.' }
     $identity = ($result -join [Environment]::NewLine) | ConvertFrom-Json
     if ($identity.AssemblyName -cne 'LivingPCL' -or $identity.EntryPath -cne 'LivingPCL.dll' -or $identity.Product -cne 'PCL Living Fork') {

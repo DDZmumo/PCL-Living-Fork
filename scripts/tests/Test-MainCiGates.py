@@ -11,7 +11,8 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github/workflows"
-decide = runpy.run_path(str(ROOT / "scripts/Select-OnlineChecks.py"))["decide"]
+selector = runpy.run_path(str(ROOT / "scripts/Select-OnlineChecks.py"))
+decide = selector["decide"]
 
 
 def workflow(name):
@@ -24,12 +25,13 @@ def main():
     build = workflow("build.yml")
     events = build["on"]
     assert set(events) == {"pull_request", "push", "merge_group", "workflow_dispatch"}
-    assert events["pull_request"]["branches"] == ["main", "migration/csharp-modern-dotnet"]
-    assert events["merge_group"] == {"types": ["checks_requested"], "branches": ["main"]}
-    assert events["push"]["branches"] == ["main"]
+    assert events["pull_request"]["branches"] == ["main", "migration/csharp-modern-dotnet", "NeurosamaTheme"]
+    assert events["merge_group"] == {"types": ["checks_requested"], "branches": ["main", "NeurosamaTheme"]}
+    assert events["push"]["branches"] == ["main", "NeurosamaTheme"]
     assert not any("paths" in trigger or "paths-ignore" in trigger for trigger in events.values())
     jobs = build["jobs"]
     names = {"scope": "Migration validation gate", "wpf": "Modern WPF gate",
+             "neuro": "Neuro-sama assets and credits",
              "cnb": "Validate synthetic stable and preview mirroring",
              "gate": "LF CSharp NET10 WPF product and original consumer acceptance / Native product gate"}
     for key, expected in names.items():
@@ -42,22 +44,42 @@ def main():
     assert not any("strategy" in job or "continue-on-error" in job for job in jobs.values())
     assert jobs["wpf"]["runs-on"] == "windows-latest"
     commands = [step["run"] for step in jobs["wpf"]["steps"] if "run" in step]
-    assert len(commands) == 1 and "dotnet build modern/Main/PCL-Living-Fork.Modern.csproj -c Release" in commands[0]
+    assert "dotnet build modern/Main/PCL-Living-Fork.Modern.csproj -c Release" in commands[0]
+    assert "EnableNeuroScene=$env:NEURO_SCENE" in commands[0]
+    builds = [step for step in jobs["wpf"]["steps"] if "run" in step]
+    assert builds[0]["env"]["NEURO_SCENE"] == "${{ needs.scope.outputs.neuro }}"
+    assert all(s["if"] == "needs.scope.outputs.neuro == 'true'" for s in builds[1:])
+    assert not any(s.get("continue-on-error") for s in builds)
+    assert "BuildProjectReferences=false" in commands[1] and "EnableNeuroScene=true" in commands[1]
+    assert "Build-NeuroRelease.ps1 -OfficialRelease" in commands[2]
+    assert "PCLLF_NEURO_BUNDLE" in commands[3]
+    for group in ("neuro-update-feed", "onboarding-backend", "music-controls", "neuro-catalog", "neuro-packed-assets"):
+        assert group in commands[3], group
+    assert "Check-NeuroAssets.py" in str(jobs["neuro"]) and "Check-Licenses.py" in str(jobs["neuro"])
     assert not any("secrets" in job for key, job in jobs.items() if key != "release")
     release = jobs["release"]
     assert release["uses"] == "./.github/workflows/native-main.yml"
     assert "refs/heads/main" in release["if"] and "github.event_name == 'push'" in release["if"]
     guard = jobs["gate"]["steps"][-1]
     assert guard["env"]["SELECTION_RESULT"] == "${{ needs.scope.result }}"
-    assert "scripts/Check-CiGate.py" in guard["run"] and "for job in WPF CNB RELEASE" in guard["run"]
-    for job in ("wpf", "cnb", "release"):
+    assert "scripts/Check-CiGate.py" in guard["run"] and "for job in WPF CNB RELEASE NEURO" in guard["run"]
+    for job in ("wpf", "cnb", "release", "neuro"):
         assert jobs[job]["needs"] == "scope"
+        assert jobs["scope"]["outputs"][job] == "${{ steps.plan.outputs." + job + " }}"
         assert "needs.scope.outputs." + job + " == 'true'" in jobs[job]["if"]
         assert guard["env"][job.upper()+"_SELECTED"] == "${{ needs.scope.outputs."+job+" }}"
         assert guard["env"][job.upper()+"_RESULT"] == "${{ needs."+job+".result }}"
     checks = len(names)
     main_ref = "refs/heads/main"
+    theme_ref = "refs/heads/NeurosamaTheme"
     for event in ("pull_request", "merge_group"):
+        for branch in ("main", "NeurosamaTheme"):
+            base = "refs/heads/" + branch
+            sha = "1" * 40
+            payload = {"pull_request": {"base": {"ref": branch, "sha": sha}, "head": {"ref": "topic"}},
+                       "merge_group": {"base_ref": base, "base_sha": sha, "head_ref": "refs/heads/gh-readonly-queue/test"}}
+            assert selector["review_base"](event, payload) == (base, sha)
+            checks += 1
         for paths, expected in (
             (["README.md", "docs/assets/card.svg"], {"docs"}),
             (["scripts/Sync-CnbRelease.py"], {"cnb"}),
@@ -70,6 +92,14 @@ def main():
         ):
             result = decide(event, main_ref, paths, False)
             assert {key for key, value in result.items() if value} == expected, (event, paths, result)
+            result = decide(event, theme_ref, paths, False)
+            theme_expected = expected | ({"neuro"} if "wpf" in expected else set())
+            assert {key for key, value in result.items() if value} == theme_expected, (event, paths, result)
+            checks += 2
+    for event in ("push", "workflow_dispatch"):
+        for tagged in (False, True):
+            result = decide(event, theme_ref, [], tagged)
+            assert {key for key, value in result.items() if value} == {"wpf", "neuro", "cnb"}
             checks += 1
     assert not any(decide("push", main_ref, [], True).values())
     assert decide("push", main_ref, [], False)["release"]
