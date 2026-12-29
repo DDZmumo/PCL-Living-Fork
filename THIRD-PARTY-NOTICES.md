@@ -12,10 +12,10 @@ PCL、第三方代码、字体图标与其他资产保留各自许可；整个�
 
 | 组件 | 版本／范围 | 适用许可 |
 | --- | --- | --- |
-| [Prism Launcher 图标](https://github.com/PrismLauncher/PrismLauncher#license) | Prism Launcher Contributors 提供的原始标志，未作修改 | CC-BY-SA-4.0；[SOURCES.md](modern/Main/Images/Links/SOURCES.md) |
-| [友情链接图标](modern/Main/Images/Links/SOURCES.md) | 除 Prism Launcher 外的其他官网或仓库原始图标 | NOASSERTION；[SOURCES.md](modern/Main/Images/Links/SOURCES.md) |
+| [Prism Launcher 图标](https://github.com/PrismLauncher/PrismLauncher#license) | Prism Launcher Contributors 提供的原始标志，未作修改 | CC-BY-SA-4.0；[SOURCES.md](macOS/Resources/Images/Links/SOURCES.md) |
+| [友情链接图标](macOS/Resources/Images/Links/SOURCES.md) | 除 Prism Launcher 外的其他官网或仓库原始图标 | NOASSERTION；[SOURCES.md](macOS/Resources/Images/Links/SOURCES.md) |
 | [authlib-injector](https://github.com/yushijinhun/authlib-injector/tree/5437f5b465ee3f5be0a1e5e1ae3c50978114f6fb) | 1.2.8 (build 56) | AGPL-3.0-or-later WITH AUTHLIB-INJECTOR exception；[authlib-injector-AGPL-3.0-exception.txt](licenses/texts/authlib-injector-AGPL-3.0-exception.txt) |
-| [PCL](https://github.com/Meloong-Git/PCL/tree/5ef81e490ae46b1100d61e33d0183094c7a80ca8) | inherited source/assets; PCL 2.99 daily-luck reconstruction (see modern/Main/SOURCE_PROVENANCE.md) | LicenseRef-PCL；[LICENCE](LICENCE) |
+| [PCL](https://github.com/Meloong-Git/PCL/tree/5ef81e490ae46b1100d61e33d0183094c7a80ca8) | inherited source/assets; PCL 2.99 daily-luck reconstruction (see Windows/modern/Main/SOURCE_PROVENANCE.md) | LicenseRef-PCL；[LICENCE](LICENCE) |
 | [PCL-CE](https://github.com/PCL-Community/PCL-CE/tree/1a7653127d578efdb2a9388999a3fdc67d9e49d5) | reference/selectively adapted source; license depends on path | Apache-2.0 AND LicenseRef-PCL-CE-Application；[PCL-CE-Apache-2.0.txt](licenses/texts/PCL-CE-Apache-2.0.txt)、[PCL-CE-Application-LICENCE.txt](licenses/texts/PCL-CE-Application-LICENCE.txt) |
 | [MeloongCore](https://github.com/Meloong-Git/MeloongCore/tree/c774ae4c85fd94e0eaa171db21e78a65870df19b) | c774ae4c85fd94e0eaa171db21e78a65870df19b | Apache-2.0；[MeloongCore-Apache-2.0.txt](licenses/texts/MeloongCore-Apache-2.0.txt) |
 | [Apache Maven Artifact](https://github.com/apache/maven/tree/maven-3.8.5/maven-artifact) | 3.8.5 | Apache-2.0；[Apache-Maven-3.8.5-LICENSE.txt](licenses/texts/Apache-Maven-3.8.5-LICENSE.txt)、[Apache-Maven-3.8.5-NOTICE.txt](licenses/texts/Apache-Maven-3.8.5-NOTICE.txt) |
@@ -34,9 +34,10 @@ PCL、第三方代码、字体图标与其他资产保留各自许可；整个�
 | [libwebp](https://github.com/webmproject/libwebp) | embedded native libwebp64.dll; exact version not recorded | BSD-3-Clause AND LicenseRef-WebP-Patent-Grant；[libwebp-COPYING.txt](licenses/texts/libwebp-COPYING.txt)、[libwebp-PATENTS.txt](licenses/texts/libwebp-PATENTS.txt) |
 | [Java Launch Wrapper](https://github.com/00ll00/java_launch_wrapper) | libjlw payloads identify 1.4.4 | MIT；[Java-Launch-Wrapper-MIT.txt](licenses/texts/Java-Launch-Wrapper-MIT.txt) |
 | [LWJGL Unsafe Agent](https://github.com/HMCL-dev/lwjgl-unsafe-agent) | embedded LwjglUnsafeAgent.jar | Apache-2.0；[LWJGL-Unsafe-Agent-Apache-2.0.txt](licenses/texts/LWJGL-Unsafe-Agent-Apache-2.0.txt) |
-| [HMCL Transformer Discovery Service](https://github.com/HMCL-dev/HMCL/tree/main/minecraft/libraries/HMCLTransformerDiscoveryService) | embedded transformer.jar, extracted Java component | GPL-3.0-or-later WITH LicenseRef-HMCL-Additional-Terms；[HMCL-GPL-3.0-with-additional-terms.txt](licenses/texts/HMCL-GPL-3.0-with-additional-terms.txt) |
+| [HMCL Transformer Discovery Service](https://github.com/HMCL-dev/HMCL/tree/main/minecraft/libraries/HMCLTransformerDiscoveryService) | Windows embedded transformer.jar, extracted Java component | GPL-3.0-or-later WITH LicenseRef-HMCL-Additional-Terms；[HMCL-GPL-3.0-with-additional-terms.txt](licenses/texts/HMCL-GPL-3.0-with-additional-terms.txt) |
 | [System.Net.Http.Formatting](https://www.nuget.org/packages/Microsoft.AspNet.WebApi.Client/5.2.9) | 5.2.9.0 | LicenseRef-Microsoft-NET-Library-EULA；[Microsoft-NET-Library-EULA.txt](licenses/texts/Microsoft-NET-Library-EULA.txt) |
 | [System.Runtime.Caching](https://www.nuget.org/packages/System.Runtime.Caching/10.0.0) | 10.0.0 | MIT；[Dotnet-runtime-MIT.txt](licenses/texts/Dotnet-runtime-MIT.txt)、[System.Runtime.Caching-THIRD-PARTY-NOTICES.txt](licenses/texts/System.Runtime.Caching-THIRD-PARTY-NOTICES.txt) |
+| [.NET runtime for macOS](https://github.com/dotnet/runtime) | Self-contained osx-arm64 runtime. The build copies the selected pack's LICENSE.TXT and THIRD-PARTY-NOTICES.TXT into Contents/Resources/Legal/dotnet. | MIT；[Dotnet-runtime-MIT.txt](licenses/texts/Dotnet-runtime-MIT.txt) |
 | [.NET host/bundle reader](https://github.com/dotnet/runtime/tree/6aa72daa24f66c01c3d7b6a32519e9d21396deec) | runtime 6aa72daa24f66c01c3d7b6a32519e9d21396deec | MIT；[Dotnet-runtime-MIT.txt](licenses/texts/Dotnet-runtime-MIT.txt) |
 | [Microsoft Reference Source](https://github.com/microsoft/referencesource) | shadow/path/compatibility reference and adapted fragments | MIT；[Microsoft-Reference-Source-MIT.txt](licenses/texts/Microsoft-Reference-Source-MIT.txt) |
 | [CoreCLR numeric conversion](https://github.com/dotnet/coreclr/tree/abbb8f685929c7aeaa087dae46fedc1bc2af4b17) | abbb8f685929c7aeaa087dae46fedc1bc2af4b17 | MIT；[Dotnet-runtime-MIT.txt](licenses/texts/Dotnet-runtime-MIT.txt) |
@@ -53,7 +54,7 @@ PCL、第三方代码、字体图标与其他资产保留各自许可；整个�
 | [Anthropic](https://github.com/anthropics/anthropic-sdk-csharp) | 12.53.0 | MIT AND Apache-2.0；[Anthropic-DotNet-Apache-2.0.txt](licenses/texts/Anthropic-DotNet-Apache-2.0.txt) |
 | [ModelContextProtocol](https://github.com/modelcontextprotocol/csharp-sdk) | 2.4.1 | Apache-2.0；[ModelContextProtocol-Apache-2.0.txt](licenses/texts/ModelContextProtocol-Apache-2.0.txt) |
 | [Google.Protobuf](https://github.com/protocolbuffers/protobuf) | 3.30.2 | BSD-3-Clause；[Google-Protobuf-BSD-3-Clause.txt](licenses/texts/Google-Protobuf-BSD-3-Clause.txt) |
-| [Lobe Icons](https://github.com/lobehub/lobe-icons) | official AI provider SVG vector paths embedded in modern/Main/Glass/GlassAgentBrandIcons.cs (DeepSeek, OpenAI, Claude, Gemini, Qwen, Zhipu/GLM, Kimi, MiniMax, Doubao, Grok, SiliconCloud, OpenRouter, Ollama) | MIT；[lobe-icons-MIT.txt](licenses/texts/lobe-icons-MIT.txt) |
+| [Lobe Icons](https://github.com/lobehub/lobe-icons) | official AI provider SVG vector paths embedded in Windows/modern/Main/Glass/GlassAgentBrandIcons.cs (DeepSeek, OpenAI, Claude, Gemini, Qwen, Zhipu/GLM, Kimi, MiniMax, Doubao, Grok, SiliconCloud, OpenRouter, Ollama) | MIT；[lobe-icons-MIT.txt](licenses/texts/lobe-icons-MIT.txt) |
 
 ## 设计参考
 

@@ -1,0 +1,396 @@
+// SPDX-License-Identifier: MPL-2.0
+import SwiftUI
+import AppKit
+
+struct WorkbenchStyle {
+    let dark:Bool
+    let glass:Bool
+    let motion:Bool
+    let strength:Double
+    var ink:Color {dark ? Color(white:0.957) : Color(red:0.125,green:0.169,blue:0.227)}
+    var paper:Color {dark ? Color(red:0.092,green:0.122,blue:0.18) : Color(red:0.953,green:0.967,blue:0.985)}
+    var rail:Color {dark ? Color(red:0.061,green:0.119,blue:0.289) : Color(red:0.807,green:0.891,blue:0.976)}
+    var selectionTone:SelectionTone?
+    var selection:Color {
+        guard let tone = selectionTone else {return ink.opacity(dark ? 0.15 : 0.085)}
+        return tone.color.opacity(dark ? 0.36 : 0.25)
+    }
+    var border:Color {ink.opacity(dark ? 0.13:0.105)}
+    var spring:Animation? {motion ? .spring(response:0.32,dampingFraction:0.91) : nil}
+    var fade:Animation? {motion ? .easeInOut(duration:0.20) : nil}
+}
+private struct StyleKey:EnvironmentKey {
+    static let defaultValue = WorkbenchStyle(dark:true,glass:false,motion:false,strength:1)
+}
+extension EnvironmentValues {
+    var workbench:WorkbenchStyle {
+        get {self[StyleKey.self]}
+        set {self[StyleKey.self] = newValue}
+    }
+}
+
+@MainActor enum Artwork {
+    private static var images:[String:NSImage] = [:]
+    static func image(_ name:String) -> NSImage {
+        if let saved = images[name] {return saved}
+        let url = Package.resources.appendingPathComponent(name+".png")
+        let image = NSImage(contentsOf:url) ?? NSImage(size:.init(width:24,height:24))
+        images[name] = image
+        return image
+    }
+    static let face:NSImage = {
+        let source = image("Steve")
+        guard let full = source.cgImage(forProposedRect:nil,context:nil,hints:nil),
+              let head = full.cropping(to:CGRect(x:8,y:8,width:8,height:8)) else {return source}
+        // Give AppKit a pixel-aligned representation at both display scales.
+        guard let pixels = CGContext(data:nil,width:128,height:128,bitsPerComponent:8,bytesPerRow:0,
+                                     space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)
+            else {return NSImage(cgImage:head,size:NSSize(width:8,height:8))}
+        pixels.interpolationQuality = .none
+        pixels.draw(head,in:CGRect(x:0,y:0,width:128,height:128))
+        return NSImage(cgImage:pixels.makeImage() ?? head,size:NSSize(width:128,height:128))
+    }()
+    static let logo:NSImage = {
+        let template = image("PCLLF").copy() as! NSImage
+        template.isTemplate = true
+        return template
+    }()
+}
+
+struct BlockIcon:View {
+    let asset:String
+    let size:CGFloat
+    var body:some View {
+        Image(nsImage:Artwork.image(asset)).resizable().interpolation(.none).scaledToFit()
+            .frame(width:size,height:size).accessibilityHidden(true)
+    }
+}
+struct Head:View {
+    let size:CGFloat
+    var square = false
+    var body:some View {
+        Image(nsImage:Artwork.face).resizable().interpolation(.none)
+            .frame(width:size,height:size).clipShape(RoundedRectangle(cornerRadius:square ? 0:size/7,style:.continuous))
+            .accessibilityHidden(true)
+    }
+}
+
+struct Vibrancy:NSViewRepresentable {
+    final class Layer:NSVisualEffectView {
+        override func hitTest(_ point:NSPoint) -> NSView? {nil}
+        override var mouseDownCanMoveWindow:Bool {false}
+    }
+    let material:NSVisualEffectView.Material
+    let dark:Bool
+    func makeNSView(context:Context) -> Layer {
+        let effect = Layer()
+        effect.blendingMode = .behindWindow
+        effect.state = .active
+        effect.setAccessibilityElement(false)
+        return effect
+    }
+    func updateNSView(_ view:Layer,context:Context) {
+        view.material = material
+        let name:NSAppearance.Name = dark ? .darkAqua : .aqua
+        if view.appearance?.name != name {view.appearance = NSAppearance(named:name)}
+    }
+}
+
+private struct Frosted:ViewModifier {
+    @Environment(\.workbench) private var style
+    let rail:Bool
+    let radius:CGFloat
+    func body(content:Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius:radius,style:.continuous)
+        content.background {
+            ZStack {
+                if style.glass {
+                    if rail {Vibrancy(material:.sidebar,dark:style.dark)}
+                    else {SceneFrost()}
+                }
+                (rail ? style.rail : style.paper).opacity(style.glass ? (rail ? 0.90 : 0.13 + style.strength * 0.48) : 1)
+            }.allowsHitTesting(false)
+        }.clipShape(shape)
+        .overlay(shape.strokeBorder(style.border,lineWidth:1).allowsHitTesting(false))
+    }
+}
+extension View {
+    func frosted(rail:Bool = false,radius:CGFloat = 12) -> some View {modifier(Frosted(rail:rail,radius:radius))}
+}
+
+struct Feedback:ButtonStyle {
+    @Environment(\.workbench) private var style
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration:Configuration) -> some View {
+        configuration.label
+            .opacity(enabled ? 1:0.44)
+            .scaleEffect(configuration.isPressed && style.motion ? 0.965:1)
+            .animation(style.motion ? .spring(response:0.16,dampingFraction:1):nil,value:configuration.isPressed)
+            .contentShape(Rectangle())
+    }
+}
+
+struct IconAction:View {
+    @Environment(\.workbench) private var style
+    @State private var hover = false
+    let symbol:String
+    let help:String
+    var active = false
+    var size:CGFloat = 34
+    let action:()->Void
+    var body:some View {
+        Button(action:action) {
+            LauncherGlyph(symbol:symbol,size:18)
+                .frame(width:size,height:size)
+                .background((hover || active) ? style.selection:.clear,in:RoundedRectangle(cornerRadius:9,style:.continuous))
+        }.buttonStyle(Feedback()).help(help).accessibilityLabel(help)
+            .onHover {hover = $0}.animation(style.fade,value:hover)
+    }
+}
+
+enum CommandTone {case standard, caution, danger}
+struct Action:View {
+    @Environment(\.workbench) private var style
+    @State private var hover = false
+    let title:String
+    var symbol:String? = nil
+    var prominent = false
+    var tone:CommandTone = .standard
+    let run:()->Void
+    private var ink:Color {
+        switch tone {
+        case .standard:return style.ink
+        case .danger:return style.dark ? Color(red:1,green:0.60,blue:0.65):Color(red:0.65,green:0.09,blue:0.15)
+        case .caution:return style.dark ? Color(red:1,green:0.80,blue:0.46):Color(red:0.52,green:0.30,blue:0.01)
+        }
+    }
+    var body:some View {
+        Button(action:run) {
+            HStack(spacing:7) {
+                if let symbol { Image(systemName:symbol) }
+                Text(title).lineLimit(1)
+            }.font(.system(size:13.5,weight:.medium))
+                .padding(.horizontal,14).frame(height:34)
+                .foregroundStyle(prominent ? style.paper:ink)
+                .background(prominent ? ink.opacity(hover ? 0.86:1):ink.opacity(hover ? 0.16:0.09),
+                            in:RoundedRectangle(cornerRadius:8,style:.continuous))
+        }.buttonStyle(Feedback()).onHover {hover = $0}.animation(style.fade,value:hover)
+    }
+}
+
+struct Surface<Content:View>:View {
+    let title:String
+    @ViewBuilder let content:Content
+    var body:some View {
+        VStack(alignment:.leading,spacing:10) {
+            if !title.isEmpty {Text(title).font(.system(size:15,weight:.semibold)).padding(.horizontal,10).padding(.vertical,3)
+                .background {CaptionFrost()}}
+            VStack(alignment:.leading,spacing:14) {content}
+                .frame(maxWidth:.infinity,alignment:.leading).padding(16).frosted()
+        }
+    }
+}
+
+struct StackPage<Content:View>: View {
+    @Environment(\.workbench) private var style
+    @ViewBuilder let content:Content
+    var body:some View {
+        WorkbenchScroll {
+            VStack(alignment:.leading,spacing:22) {content}
+                .frame(maxWidth:.infinity,alignment:.leading)
+                .frame(maxWidth:800,alignment:.leading)
+                .padding(.leading,24).padding(.trailing,32).padding(.bottom,26).padding(.top,8)
+                .frame(maxWidth:.infinity,alignment:.topLeading)
+        }.overlayPreferenceValue(ResourceDock.self) {dock in
+            if let dock {
+                dock.frame(maxWidth:800).padding(.leading,24).padding(.trailing,32)
+                    .padding(.bottom,12)
+                    .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.bottomLeading)
+                    .transition(style.motion ? .move(edge:.bottom).combined(with:.opacity):.identity)
+            }
+        }
+    }
+}
+
+// Same short pill and solid thumb as the WPF settings rows. SwiftUI Toggle
+// keeps the binding, keyboard activation and accessibility semantics.
+struct GlassSwitch:ToggleStyle {
+    func makeBody(configuration:Configuration) -> some View {
+        Track(isOn:configuration.$isOn)
+            .accessibilityRepresentation {Toggle(isOn:configuration.$isOn) {configuration.label}.toggleStyle(.switch)}
+    }
+
+    private struct Track:View {
+        @Environment(\.workbench) private var style
+        @Environment(\.isEnabled) private var enabled
+        @Environment(\.accessibilityReduceMotion) private var reduced
+        @Environment(\.layoutDirection) private var direction
+        @GestureState private var press:DragGesture.Value?
+        @State private var hover = false
+        @FocusState private var focused:Bool
+        @Binding var isOn:Bool
+
+        private var motion:Bool {style.motion && !reduced && enabled}
+        private func distance(_ gesture:DragGesture.Value) -> CGFloat {
+            gesture.translation.width * (direction == .rightToLeft ? -1 : 1)
+        }
+        private func commit(_ value:Bool) {
+            if enabled && isOn != value {isOn = value}
+        }
+
+        var body:some View {
+            let down = enabled && press != nil
+            let amount = GlassSwitch.progress(isOn,travel:down ? press.map(distance) ?? 0 : 0)
+            let highlighted = enabled && hover
+            // The button retains keyboard activation. Its overlay owns the complete
+            // pointer sequence so dragging cannot also fire a second button click.
+            Button {commit(!isOn)} label:{
+                Capsule()
+                    .fill(highlighted ? style.selection:style.paper.opacity(0.5))
+                    .overlay(Capsule().fill(style.ink).opacity(amount))
+                    .overlay(Capsule().strokeBorder(highlighted ? style.ink.opacity(0.44):style.border))
+                    .overlay {
+                        Circle().fill(amount >= 0.5 ? style.paper:style.ink)
+                            .frame(width:16,height:16)
+                            .scaleEffect(down && motion ? 0.98:1)
+                            .animation(motion ? .spring(response:0.16,dampingFraction:1):nil,value:down)
+                            .offset(x:(amount-0.5)*(direction == .rightToLeft ? -20:20))
+                    }
+                    .frame(width:44,height:24)
+                    .animation(motion && !down ? .spring(response:0.22,dampingFraction:1):nil,value:amount)
+                    .animation(motion ? style.fade:nil,value:highlighted)
+            }.buttonStyle(.plain).focused($focused)
+                .overlay {
+                    Color.clear.contentShape(Rectangle()).gesture(DragGesture(minimumDistance:0)
+                        .updating($press) {event,state,_ in if enabled {state = event}}
+                        .onChanged {_ in if enabled {focused = true}}
+                        .onEnded {event in
+                            guard enabled else {return}
+                            commit(GlassSwitch.target(isOn,travel:distance(event),vertical:event.translation.height))
+                        })
+                }
+                .onHover {hover = enabled && $0}
+                .onMoveCommand {move in
+                    switch move {
+                    case .left:commit(direction == .rightToLeft)
+                    case .right:commit(direction == .leftToRight)
+                    case .up:commit(true)
+                    case .down:commit(false)
+                    default:break
+                    }
+                }
+                .opacity(enabled ? 1:0.42)
+        }
+    }
+
+    static func progress(_ isOn:Bool, travel:CGFloat) -> CGFloat {
+        min(1,max(0,(isOn ? 1:0) + travel/20))
+    }
+    static func target(_ isOn:Bool, travel:CGFloat, vertical:CGFloat) -> Bool {
+        if abs(travel) < 3 {return abs(vertical) < 3 ? !isOn:isOn}
+        return progress(isOn,travel:travel) >= 0.5
+    }
+}
+
+struct GlassChoice<Value:Hashable>:View {
+    @Environment(\.workbench) private var style
+    let title:String
+    @Binding var selection:Value
+    let values:[Value]
+    let name:(Value)->String
+    @State private var presented = false
+    var body:some View {
+        Button {presented = true} label:{
+            HStack {
+                Text(name(selection)).lineLimit(1)
+                Spacer()
+                Image(systemName:"chevron.down").font(.system(size:11,weight:.medium))
+            }.padding(.horizontal,12).frame(width:220,height:34)
+                .background(style.paper.opacity(0.50),in:RoundedRectangle(cornerRadius:8))
+                .overlay(RoundedRectangle(cornerRadius:8).strokeBorder(style.border))
+        }.buttonStyle(Feedback()).accessibilityLabel(title).accessibilityValue(name(selection))
+            .popover(isPresented:$presented,arrowEdge:.bottom) {
+                VStack(spacing:3) {
+                    ForEach(values,id:\.self) {value in
+                        Button {
+                            selection = value
+                            presented = false
+                        } label:{
+                            HStack {
+                                Text(name(value))
+                                Spacer()
+                                if value == selection { Image(systemName:"checkmark") }
+                            }.padding(.horizontal,10).frame(height:32)
+                                .background(value == selection ? style.selection:Color.clear,
+                                            in:RoundedRectangle(cornerRadius:7))
+                                .contentShape(Rectangle())
+                        }.buttonStyle(Feedback())
+                    }
+                }.frame(width:200).padding(7)
+            }
+    }
+}
+
+struct Setting<Control:View>:View {
+    var title:String
+    var note:String = ""
+    @ViewBuilder var control:Control
+    var body:some View {
+        HStack(spacing:14) {
+            VStack(alignment:.leading,spacing:4) {
+                Text(title).font(.system(size:14))
+                if !note.isEmpty {Text(note).font(.system(size:12)).opacity(0.75).fixedSize(horizontal:false,vertical:true)}
+            }
+            Spacer(minLength:2)
+            control
+        }.frame(minHeight:42)
+    }
+}
+
+struct EmptyViewHint:View {
+    let symbol:String
+    let title:String
+    let note:String
+    var body:some View {
+        VStack(spacing:10) {
+            Image(systemName:symbol).font(.system(size:32,weight:.light)).padding(.bottom,4)
+            Text(title).font(.system(size:17,weight:.semibold))
+            Text(note).multilineTextAlignment(.center).opacity(0.8).fixedSize(horizontal:false,vertical:true)
+        }.frame(maxWidth:.infinity).padding(22).frosted()
+    }
+}
+
+struct HoverRow<Content:View>:View {
+    @Environment(\.workbench) var style
+    @State private var hover = false
+    var selected = false
+    @ViewBuilder let content:Content
+    var body:some View {
+        HStack(spacing:12) {content}.padding(.horizontal,12).frame(minHeight:60)
+            .background(style.ink.opacity(selected ? 0.14:hover ? 0.08:0),in:RoundedRectangle(cornerRadius:10))
+            .onHover {hover = $0}.animation(style.fade,value:hover)
+    }
+}
+
+struct DisclosureCard<Content:View>:View {
+    @Environment(\.workbench) private var style
+    @State private var open = false
+    let title:String
+    @ViewBuilder let content:Content
+    var body:some View {
+        VStack(alignment:.leading,spacing:0) {
+            Button {withAnimation(style.spring) {open.toggle()}} label:{
+                HStack {
+                    Text(title).fontWeight(.medium)
+                    Spacer()
+                    Image(systemName:"chevron.down").rotationEffect(.degrees(open ? 180:0))
+                }.padding(16).contentShape(Rectangle())
+            }.buttonStyle(Feedback()).accessibilityValue(open ? "已展开":"已折叠")
+            if open {
+                VStack(alignment:.leading,spacing:10) {content}
+                    .padding(.horizontal,16).padding(.bottom,16)
+                    .transition(style.motion ? .opacity.combined(with:.offset(y:-8)):.identity)
+            }
+        }.frosted()
+    }
+}

@@ -20,23 +20,23 @@ core="$res/Core"
 mkdir -p "$app/Contents/MacOS" "$core" "$res/Legal"
 flags=(-sdk "$SDKROOT" -swift-version 5 -target arm64-apple-macosx13.0 -module-cache-path "$out/modules" -parse-as-library -whole-module-optimization -j 4)
 printf 'import SwiftUI\nstruct Probe { @State private var on = true }\n' | xcrun swiftc "${flags[@]}" -typecheck - || { echo "请指定完整 Xcode 的 DEVELOPER_DIR 和兼容的 SDKROOT" >&2; exit 3; }
-version="$(sed -n 's/.*ReleaseBaselineVersion = "\([^"]*\)";.*/\1/p' ../modern/Main/Modules/Base/ModBase.cs | head -1)"
-[[ -n "$version" ]]
+version="$(<Resources/Version.txt)"
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Resources/Version.txt 应为三段数字版本号' >&2; exit 1; }
 dotnet publish Core/Workbench.csproj --configuration Release --runtime osx-arm64 --self-contained -m:1 -nr:false -o "$core" -p:DebugType=None -p:DebugSymbols=false -p:UseSharedCompilation=false -p:Version="$version" -v:q
 for file in "$core"/{WorkbenchCore,createdump,*.dylib}; do
   [[ "$(lipo -archs "$file")" == arm64 ]]
   codesign --force --sign - "$file" 2>"$stage/sign.log" || { cat "$stage/sign.log" >&2; exit 1; }
 done
-assets=../modern/Main/Images
+assets=Resources/Images
 cp "$assets"/Branding/{PCLLF,DefaultBackground,DefaultBackgroundNight}.png "$assets"/Blocks/{Fabric,Grass,CommandBlock,Anvil,NeoForge,GoldBlock,CobbleStone}.png "$assets/Skins/Steve.png" "$res/"
 cp "$assets"/Heads/{LTCat.jpg,DDZmumo.png,HerobrineXia.png} "$res/"
 cp -R "$assets/Links" "$res/Links"
 python3 Tools/Sidebar.py "$res"
-cp ../modern/Main/Resources/Tabler-Icons-LICENSE.txt "$res/Legal/"
+cp -R Resources/Legal/. "$res/Legal/"
+cp Resources/SOURCES.md "$res/Legal/Artwork.md"
 cp ../{NOTICE.md,LICENCE,LICENSE,LICENSE-MPL-2.0.txt,THIRD-PARTY-NOTICES.md} "$res/Legal/"
 cp ../MeloongCore/LICENSE.txt "$res/Legal/MeloongCore.txt"
 cp -R ../licenses "$res/Legal/"
-cp -R ../modern/ThirdParty "$res/Legal/"
 runtime="$(python3 - "$core/WorkbenchCore.deps.json" <<'PY'
 import sys,json
 prefix='runtimepack.Microsoft.NETCore.App.Runtime.osx-arm64/'
@@ -54,7 +54,7 @@ if [[ "$mode" == test ]]; then
   if [[ -n "${WORKBENCH_TEST_VOLUME:-}" ]]; then
     dotnet run -c Release --no-build --project InstallChecks -- "$WORKBENCH_TEST_VOLUME"
   fi
-  xcrun swiftc "${flags[@]}" -Onone -D WORKBENCH_CHECKS Native/*.swift Tests/*.swift -o "$stage/Checks"
+  xcrun swiftc "${flags[@]}" -Onone -D WORKBENCH_CHECKS PCLLF.SwiftUI.Core/*.swift Tests/*.swift -o "$stage/Checks"
   "$stage/Checks" "$res" "$out" | tee "$stage/checks.log"
   grep -Eq '^PASS [0-9]+ workbench checks$' "$stage/checks.log" || { echo '工作台检查未运行到结束。' >&2; exit 1; }
   if [[ "${WORKBENCH_VIDEO:-}" == 1 ]]; then
@@ -72,8 +72,11 @@ plutil -lint "$app/Contents/Info.plist"
 xcrun swiftc -sdk "$SDKROOT" -module-cache-path "$out/modules" Tools/Icon.swift -o "$stage/Icon"
 "$stage/Icon" "$res/PCLLF.png" "$stage/Workbench.iconset"
 iconutil -c icns "$stage/Workbench.iconset" -o "$res/Workbench.icns"
-if [[ "$mode" == release ]]; then flags+=(-O); else flags+=(-Onone); fi
-xcrun swiftc "${flags[@]}" Native/*.swift -o "$app/Contents/MacOS/Workbench"
+# Build the application as a consumer of the independent SwiftUI module.
+swiftargs=(--package-path "$PWD" --scratch-path "$out/swiftpm" --configuration "$mode" --jobs 4)
+xcrun swift build "${swiftargs[@]}" --product Workbench
+bin="$(xcrun swift build "${swiftargs[@]}" --show-bin-path)"
+cp "$bin/Workbench" "$app/Contents/MacOS/Workbench"
 codesign --force --sign - "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
 if [[ -e "$out/PCLLF.app" ]]; then mv "$out/PCLLF.app" "$(mktemp -d "$out/previous.XXXXXXXX")/PCLLF.app"; fi

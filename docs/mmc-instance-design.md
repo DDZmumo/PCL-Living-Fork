@@ -41,7 +41,7 @@
 | [MinecraftInstallWorkflow](../PCLCS/Minecraft/MinecraftInstallWorkflow.cs) | 现有修改流程直接删除/移动版本 JSON/JAR，再写配置 | 新 MMC 修改不能直接套用此多步写入路径，必须先接入完整事务；其他调用者范围另行评估 |
 | [EnvironmentHistoryEngine](../PCLCS/Minecraft/EnvironmentHistoryEngine.cs) / [Restore](../PCLCS/Minecraft/EnvironmentHistoryEngine.Restore.cs) / [InstanceCloneEngine](../PCLCS/Minecraft/InstanceCloneEngine.cs) | 配置和依赖有固定收集/还原白名单 | 增加实例定义、源快照、用户组件覆盖及私有制品的覆盖版本；旧快照按原覆盖范围恢复 |
 | [PackUpdateEngine.Package](../PCLCS/Minecraft/PackUpdateEngine.Package.cs) | 识别 CurseForge/Modrinth 作者清单 | 第二阶段新增 MMC 适配器，复用既有三方比较、预览、备份和回滚 |
-| [MmcImportChecks](../tests/PCLLF.Native.Facade.Tests/MmcImportChecks.cs) | 捕获实际导入器的安装请求，未验证真实 Java、库和游戏 | 保留原边界断言，更新有意改变的旧预期，增加完整产品及实机证据 |
+| [MmcImportChecks](../Windows/tests/PCLLF.Native.Facade.Tests/MmcImportChecks.cs) | 捕获实际导入器的安装请求，未验证真实 Java、库和游戏 | 保留原边界断言，更新有意改变的旧预期，增加完整产品及实机证据 |
 | [LegacyMinecraftInstances](../PCLCS/Minecraft/LegacyMinecraftInstances.cs) | 版本列表按名称/路径缓存，并可能刷新后保存安装清单 | 在有副作用的旧加载/刷新之前读取管理记录；统一入口按后端分派，损坏 MMC 记录不得落入普通修复 |
 
 ## 3. 架构 map
@@ -572,13 +572,13 @@ Core 与宿主是同进程类库调用，不经 IPC，不为每个字段做 JSON
 
 ### 14.2 工程、测试与发布接入
 
-现有 [现代 PCLCS](../modern/Core/PCLLF.Core.csproj) 只链接 PCLCS 源目录，根目录新文件夹不会自动形成独立编译边界。拟议类库须登记到 [传统 solution](../PCL-Living-Fork.sln) 和 [Modern.slnx](../PCL-Living-Fork.Modern.slnx)，再由 modern/PCLCS 增加 ProjectReference。根目录 [旧 PCLCS 工程](../PCLCS/PCLCS.csproj) 的 net48 不是当前现代产品入口，不能直接引用 net10 Core；本阶段不因保留该文件就扩展 multi-target 或改写全部历史脚本。若另行承诺旧工程继续可构建，需要单独确定支持范围。
+现有 [现代 PCLCS](../modern/Core/PCLLF.Core.csproj) 只链接 PCLCS 源目录，根目录新文件夹不会自动形成独立编译边界。拟议类库须登记到 [传统 solution](../Windows/PCL-Living-Fork.sln) 和 [Modern.slnx](../Windows/PCL-Living-Fork.Modern.slnx)，再由 modern/PCLCS 增加 ProjectReference。根目录 [旧 PCLCS 工程](../Windows/PCLCS/PCLCS.csproj) 的 net48 不是当前现代产品入口，不能直接引用 net10 Core；本阶段不因保留该文件就扩展 multi-target 或改写全部历史脚本。若另行承诺旧工程继续可构建，需要单独确定支持范围。
 
 新 MMC 纯测试直接引用真正 Core 程序集，不再次链接同一批 Core 源码；现有其他纯规则的源码链接测试保持原组织。新增 `mmc-profile` 并接入执行入口/选择器/golden；新根目录当前会安全回退全量检查，但这既不会自动创造新测试，也会有 CI 时间成本。Native facade 继续验证真实 Main 的宿主接线，并检查其预构建 DLL 引用模式是否看得到新增依赖；不要无依据重写已经递归复制 Main 输出的脚本。
 
-单文件发布继续通过 [Build-ModernRelease](../scripts/Build-ModernRelease.ps1) 的正常依赖图和 [Build-SlimRelease](../scripts/Build-SlimRelease.ps1) 布局检查，新 Core 保持纯托管、无产品资源归属迁移。预期可进入 bundle，但必须实际验证发布输出、冷启动及一次真实 Core 调用；不手工再嵌入一份 DLL 资源或增加公开附件。本轮没有创建 `.csproj`、修改 solution 或运行发布实验。
+单文件发布继续通过 [Build-ModernRelease](../Windows/scripts/Build-ModernRelease.ps1) 的正常依赖图和 [Build-SlimRelease](../Windows/scripts/Build-SlimRelease.ps1) 布局检查，新 Core 保持纯托管、无产品资源归属迁移。预期可进入 bundle，但必须实际验证发布输出、冷启动及一次真实 Core 调用；不手工再嵌入一份 DLL 资源或增加公开附件。本轮没有创建 `.csproj`、修改 solution 或运行发布实验。
 
-依赖方向：格式适配器 → Core 模型/规则/计划 → 宿主执行服务（这里指数据流）；程序集仅由宿主引用 Core。表现层仅展示真实诊断/阶段，不另算一次依赖图。新增可选 MMC 上下文须审查 [ModModpack](../modern/Main/Modules/Minecraft/ModModpack.cs)、安装请求、组件修改页、启动库/参数、修复和清单所有消费者；遗漏调用者不能被扁平 McComponents 隐藏。
+依赖方向：格式适配器 → Core 模型/规则/计划 → 宿主执行服务（这里指数据流）；程序集仅由宿主引用 Core。表现层仅展示真实诊断/阶段，不另算一次依赖图。新增可选 MMC 上下文须审查 [ModModpack](../Windows/modern/Main/Modules/Minecraft/ModModpack.cs)、安装请求、组件修改页、启动库/参数、修复和清单所有消费者；遗漏调用者不能被扁平 McComponents 隐藏。
 
 扩展 [McInstallManifest](../PCLCS/Minecraft/McInstallManifest.cs) 为兼容投影时新增可选定义 ID/代数/输入摘要并版本化，保留旧读取与未知字段策略。普通实例保持现有代码路径；新 MMC 实例的组件修改在独立事务适配完成前不能进入旧直接覆盖入口。
 
@@ -591,7 +591,7 @@ Core 与宿主是同进程类库调用，不经 IPC，不为每个字段做 JSON
 5. 对外分发 MPL 覆盖的 Core 二进制时，提供对应 MPL 文件（含修改）的源码取得方式、许可和必要声明；即使 DLL 被打入 single-file EXE 也需保留这些信息。发行说明/关于页/第三方声明应准确区分 Core 与宿主，不能用宿主条款限制接收者对 MPL 源码享有的权利。制作独立包时，其许可元数据与源码范围保持一致。
 6. MPL 不自行赋予重新许可第三方代码的权利。是否可适用由实际代码来源和贡献授权决定，不能只靠文件夹名字判断；首次实现和正式分发前分别做来源/许可范围核查。本次政策选择不等于现有 PCL 分发有限许可及最终组合分发的全部条件已确认。
 
-规范依据见 R8。已有来源与版权记录继续维护 [SOURCE_PROVENANCE](../modern/Main/SOURCE_PROVENANCE.md)，Core 自有文件与宿主/第三方文件明确分开；不为“统一许可”迁移或重写原作者署名。
+规范依据见 R8。已有来源与版权记录继续维护 [SOURCE_PROVENANCE](../Windows/modern/Main/SOURCE_PROVENANCE.md)，Core 自有文件与宿主/第三方文件明确分开；不为“统一许可”迁移或重写原作者署名。
 
 ## 15. 开发路线 map 与完成门槛
 
@@ -667,7 +667,7 @@ Windows 产品接线扩展 `mmc-import-contract`，结合 `pack-root-install`、
 | R7 | [.NET 10 File.Replace](https://learn.microsoft.com/en-us/dotnet/api/system.io.file.replace?view=net-10.0)、[FileStream.Flush](https://learn.microsoft.com/en-us/dotnet/api/system.io.filestream.flush?view=net-10.0) | 带备份替换和刷新边界；单文件 API 不被解释为多文件事务或无竞态 CAS，实际行为须由 P3 Windows 故障实验验证 |
 | R8 | [MPL-2.0 官方文本](https://www.mozilla.org/en-US/MPL/2.0/)、[官方 FAQ](https://www.mozilla.org/en-US/MPL/2.0/FAQ/)、[MPL 与 GPL 组合指南](https://www.mozilla.org/en-US/MPL/2.0/combining-mpl-and-gpl/) | Core 许可文本/文件声明、源码与可执行分发、Larger Work 的范围依据；组合机制不被解释为可以把 GPL/PCL 文件直接改标 MPL |
 
-开发条目必须记录：参考机制的源文件/固定 ref → 独立语义设计 → Core 或宿主类型/入口 → 用例编号 → 实测结果和来源/许可范围。Core 独立实现按14.3执行；若确有复用需求，先解决逐文件授权与组合分发条件，再决定纳入方式，更新 [SOURCE_PROVENANCE](../modern/Main/SOURCE_PROVENANCE.md)，不以一份统一许可覆盖各来源条件。
+开发条目必须记录：参考机制的源文件/固定 ref → 独立语义设计 → Core 或宿主类型/入口 → 用例编号 → 实测结果和来源/许可范围。Core 独立实现按14.3执行；若确有复用需求，先解决逐文件授权与组合分发条件，再决定纳入方式，更新 [SOURCE_PROVENANCE](../Windows/modern/Main/SOURCE_PROVENANCE.md)，不以一份统一许可覆盖各来源条件。
 
 ## 18. 审查关注点与当前状态
 

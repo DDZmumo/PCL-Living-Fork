@@ -6,7 +6,7 @@ import re
 import sys
 from xml.etree import ElementTree as ET
 
-GLASS = Path(__file__).resolve().parents[1] / "modern/Main/Glass"
+GLASS = Path(__file__).resolve().parents[1] / "Windows/modern/Main/Glass"
 KEY = "{http://schemas.microsoft.com/winfx/2006/xaml}Key"
 XAML = "{http://schemas.microsoft.com/winfx/2006/xaml/presentation}"
 

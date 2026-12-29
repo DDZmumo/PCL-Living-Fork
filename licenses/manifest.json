@@ -10,14 +10,14 @@
       "license": "CC-BY-SA-4.0",
       "scope": "Prism Launcher Contributors 提供的原始标志，未作修改",
       "source": "https://github.com/PrismLauncher/PrismLauncher#license",
-      "texts": ["modern/Main/Images/Links/SOURCES.md"]
+      "texts": ["macOS/Resources/Images/Links/SOURCES.md"]
     },
     {
       "id": "友情链接图标",
       "license": "NOASSERTION",
       "scope": "除 Prism Launcher 外的其他官网或仓库原始图标",
-      "source": "modern/Main/Images/Links/SOURCES.md",
-      "texts": ["modern/Main/Images/Links/SOURCES.md"],
+      "source": "macOS/Resources/Images/Links/SOURCES.md",
+      "texts": ["macOS/Resources/Images/Links/SOURCES.md"],
       "pending": "已记录各文件的官方出处，图标及商标的具体再分发条款仍需按项目核实。"
     },
     {
@@ -31,7 +31,7 @@
     {
       "id": "PCL",
       "license": "LicenseRef-PCL",
-      "scope": "inherited source/assets; PCL 2.99 daily-luck reconstruction (see modern/Main/SOURCE_PROVENANCE.md)",
+      "scope": "inherited source/assets; PCL 2.99 daily-luck reconstruction (see Windows/modern/Main/SOURCE_PROVENANCE.md)",
       "source": "https://github.com/Meloong-Git/PCL/tree/5ef81e490ae46b1100d61e33d0183094c7a80ca8",
       "texts": [
         "LICENCE"
@@ -50,7 +50,7 @@
     {
       "id": "MeloongCore",
       "license": "Apache-2.0",
-      "scope": "runtime and adapted WPF sources",
+      "scope": "shared runtime and Windows-only WPF adaptations",
       "version": "c774ae4c85fd94e0eaa171db21e78a65870df19b",
       "source": "https://github.com/Meloong-Git/MeloongCore/tree/c774ae4c85fd94e0eaa171db21e78a65870df19b",
       "texts": [
@@ -81,7 +81,7 @@
     {
       "id": "Markdig",
       "license": "BSD-2-Clause",
-      "scope": "runtime",
+      "scope": "Windows runtime",
       "version": "1.6.0",
       "source": "https://github.com/xoofx/markdig/tree/8b4ffd59be3c5d7e80b5c097ec384e7c583ceb0f",
       "texts": [
@@ -221,7 +221,7 @@
     {
       "id": "HMCL Transformer Discovery Service",
       "license": "GPL-3.0-or-later WITH LicenseRef-HMCL-Additional-Terms",
-      "scope": "embedded transformer.jar, extracted Java component",
+      "scope": "Windows embedded transformer.jar, extracted Java component",
       "source": "https://github.com/HMCL-dev/HMCL/tree/main/minecraft/libraries/HMCLTransformerDiscoveryService",
       "texts": [
         "licenses/texts/HMCL-GPL-3.0-with-additional-terms.txt"
@@ -248,6 +248,14 @@
         "licenses/texts/Dotnet-runtime-MIT.txt",
         "licenses/texts/System.Runtime.Caching-THIRD-PARTY-NOTICES.txt"
       ]
+    },
+    {
+      "id": ".NET runtime for macOS",
+      "license": "MIT",
+      "scope": "Self-contained osx-arm64 runtime. The build copies the selected pack's LICENSE.TXT and THIRD-PARTY-NOTICES.TXT into Contents/Resources/Legal/dotnet.",
+      "source": "https://github.com/dotnet/runtime",
+      "runtimeNames": ["runtimepack.Microsoft.NETCore.App.Runtime.osx-arm64"],
+      "texts": ["licenses/texts/Dotnet-runtime-MIT.txt"]
     },
     {
       "id": ".NET host/bundle reader",
@@ -442,7 +450,7 @@
     {
       "id": "Lobe Icons",
       "license": "MIT",
-      "scope": "official AI provider SVG vector paths embedded in modern/Main/Glass/GlassAgentBrandIcons.cs (DeepSeek, OpenAI, Claude, Gemini, Qwen, Zhipu/GLM, Kimi, MiniMax, Doubao, Grok, SiliconCloud, OpenRouter, Ollama)",
+      "scope": "official AI provider SVG vector paths embedded in Windows/modern/Main/Glass/GlassAgentBrandIcons.cs (DeepSeek, OpenAI, Claude, Gemini, Qwen, Zhipu/GLM, Kimi, MiniMax, Doubao, Grok, SiliconCloud, OpenRouter, Ollama)",
       "source": "https://github.com/lobehub/lobe-icons",
       "texts": [
         "licenses/texts/lobe-icons-MIT.txt"
@@ -463,7 +471,7 @@
     {
       "id": "Forge installer bootstrapper",
       "files": [
-        "Plain Craft Launcher 2/Resources/forge-installer.jar"
+        "Windows/Plain Craft Launcher 2/Resources/forge-installer.jar"
       ],
       "source": "https://github.com/bangbang93/forge-install-bootstrapper",
       "reason": "The upstream root and inherited JAR do not contain an explicit license. Preserve credit and obtain the applicable grant/version evidence; do not label it MPL."
@@ -471,7 +479,7 @@
     {
       "id": "PCL English font",
       "files": [
-        "modern/Main/Resources/Font.ttf"
+        "Windows/modern/Main/Resources/Font.ttf"
       ],
       "source": "https://github.com/Meloong-Git/PCL",
       "reason": "Inherited bytes match the original resource; the name table has no copyright/license fields. Keep as inherited PCL asset pending font-specific provenance."
@@ -479,7 +487,7 @@
     {
       "id": "DragHelper article",
       "files": [
-        "modern/Main/Modules/ThirdParty/DragHelper.cs",
+        "Windows/modern/Main/Modules/ThirdParty/DragHelper.cs",
         "PCLCS/Startup/LegacyWindowDragNative.cs"
       ],
       "source": "https://blog.csdn.net/simpleman2000/article/details/140952294",
@@ -498,8 +506,9 @@
     {
       "id": "Inherited/new artwork and help assets",
       "files": [
-        "modern/Main/Images",
-        "Plain Craft Launcher 2/Resources/Help.zip"
+        "macOS/Resources/Images",
+        "Windows/modern/Main/Images",
+        "Windows/Plain Craft Launcher 2/Resources/Help.zip"
       ],
       "source": "NOTICE.md",
       "reason": "Do not treat all images, avatars, Minecraft assets or help content as MPL code. Preserve original PCL/Mojang/creator attributions and record individual grants for new art."

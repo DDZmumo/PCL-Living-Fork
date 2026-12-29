@@ -45,6 +45,10 @@ internal static partial class Host {
         }
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token) {
             var uri = request.RequestUri!;
+            if (uri.Host == "api.modrinth.com") {
+                Require(!request.Headers.Contains("x-api-key"),"credential sent to Modrinth");
+                return MockReleaseDetails(uri);
+            }
             if (uri.Host == "edge.forgecdn.net") {
                 Require(!request.Headers.Contains("x-api-key"),"CDN received API key");
                 if (Redirect) {
@@ -60,6 +64,7 @@ internal static partial class Host {
                 "/v1/mods/43210" => Project,
                 "/v1/mods/43210/files" => new[] {File},
                 "/v1/mods/43210/files/1234567" => File,
+                "/v1/mods/43210/files/1234567/changelog" => "<p>A &amp; B</p><ul><li>Fix</li></ul>",
                 "/v1/mods" => new[] {Project},
                 "/v1/mods/files" => new[] {File},
                 "/v1/mods/search" => Search(uri),
@@ -102,6 +107,7 @@ internal static partial class Host {
             }
             var search=JObject.FromObject(await SearchProjects(input,ct));
             Require(Server.Searches==2 && search["projects"]!.Count()==60 && search["projects"]![0]!["id"]!.ToString()=="cf:43210","source identity and paging");
+            await CheckReleaseDetails(input,ct,Block);
             var index=JObject.FromObject(await ResourceIndex(input,ct));
             var row=index["versions"]!.Single();
             Require(row["required"]!.Single()["project"]!.ToString()=="cf:321","dependency origin");

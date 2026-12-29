@@ -1,0 +1,19 @@
+<Solution>
+  <Folder Name="/Shared/">
+    <Project Path="modern/Core/PCLLF.Core.csproj" />
+    <Project Path="PCLLF.MMCC.Core/PCLLF.MMCC.Core.csproj" />
+    <Project Path="SchematicKit.Core/SchematicKit.Core.csproj" />
+    <Project Path="MeloongCore/Shared/MeloongCore.csproj" />
+  </Folder>
+  <Folder Name="/macOS/">
+    <Project Path="macOS/Core/Workbench.csproj" />
+    <File Path="macOS/build.sh" />
+    <File Path="macOS/README.md" />
+  </Folder>
+  <Folder Name="/Tests/">
+    <Project Path="macOS/InstallChecks/InstallChecks.csproj" />
+    <Project Path="macOS/Tests/AccountTests.csproj" />
+    <Project Path="macOS/Tests/CurseChecks/CurseChecks.csproj" />
+    <Project Path="macOS/Tests/DependencyChecks/DependencyChecks.csproj" />
+  </Folder>
+</Solution>

@@ -10,6 +10,7 @@ internal static partial class Host {
     // revision against the on-disk target and never accepts a URL from the UI.
     static async Task<object> ResourceIndex(JObject input, CancellationToken token) {
         string project = input.Value<string>("project") ?? "";
+        if (input.Value<string>("action") == "releaseDetails") return await ReleaseDetails(input,project,token);
         if (IsCurse(project)) return await CurseResourceIndex(input,token);
         if (!ProjectID(project)) throw new IOException("无效的项目编号。");
         if (input.Value<string>("action") == "translate") {

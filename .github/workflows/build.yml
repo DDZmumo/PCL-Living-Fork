@@ -58,7 +58,7 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - name: Compile the actual launcher and both interfaces once
-        run: dotnet build modern/Main/PCL-Living-Fork.Modern.csproj -c Release -p:ContinuousIntegrationBuild=true --disable-build-servers -m:1 -v:q -clp:ErrorsOnly
+        run: dotnet build Windows/modern/Main/PCL-Living-Fork.Modern.csproj -c Release -p:ContinuousIntegrationBuild=true --disable-build-servers -m:1 -v:q -clp:ErrorsOnly
 
   cnb:
     name: Validate synthetic stable and preview mirroring

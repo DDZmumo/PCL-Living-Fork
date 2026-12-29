@@ -7,7 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../../modern/Core/PCLLF.Core.csproj" />
+    <ProjectReference Include="../../../SchematicKit.Core/SchematicKit.Core.csproj" />
     <Compile Include="../../Core/*.cs" Exclude="../../Core/Host.cs" Link="Core/%(Filename)%(Extension)" />
-    <Compile Include="../../../PCLCS/Launch/LegacyServerAddress.cs" Link="Core/LegacyServerAddress.cs" />
   </ItemGroup>
 </Project>

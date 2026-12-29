@@ -13,13 +13,13 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 LOGS = ROOT / "artifacts/local-ci"
-MAIN = "modern/Main/PCL-Living-Fork.Modern.csproj"
-FACADE = "tests/PCLLF.Native.Facade.Tests/PCLLF.Native.Facade.Tests.csproj"
+MAIN = "Windows/modern/Main/PCL-Living-Fork.Modern.csproj"
+FACADE = "Windows/tests/PCLLF.Native.Facade.Tests/PCLLF.Native.Facade.Tests.csproj"
 BASELINE = "f4aa0fae62c3ee8af24c81e61844c8fdd13c8983"
 SHARED = "c774ae4c85fd94e0eaa171db21e78a65870df19b"
-STRICT = ("modern/Core/PCLLF.Core.csproj", "PCLLF.WPF.Core/PCLLF.WPF.Core.csproj",
-          "modern/Presentation/PCLLF.Presentation.Modern.csproj",
-          "modern/BuildResources/ResourceGenerator.csproj", "modern/BuildEvents/filter-task/Lf.Build.Tasks.csproj")
+STRICT = ("modern/Core/PCLLF.Core.csproj", "Windows/PCLLF.WPF.Core/PCLLF.WPF.Core.csproj",
+          "Windows/modern/Presentation/PCLLF.Presentation.Modern.csproj",
+          "Windows/modern/BuildResources/ResourceGenerator.csproj", "Windows/modern/BuildEvents/filter-task/Lf.Build.Tasks.csproj")
 EXPLICIT = ("glass-onboarding-tour", "launch-relaunch", "mmc-launch-replay", "mmc-phase2-launch")
 REVIEW = (
     "application-services", "launcher-lifecycle", "launch-dependencies", "launch-process",
@@ -149,10 +149,10 @@ def native(config, strict):
     build(MAIN, config, f"-p:OutputPath={out}/", strict=False)
     main = ROOT / "modern/Main" / out / "LivingPCL.dll"
     if strict:
-        python_test("modern/BuildResources/tests/Test-NativeResources.py", "--main", main,
-                    "--generator", f"modern/BuildResources/bin/{config}/net10.0/ResourceGenerator.dll",
+        python_test("Windows/modern/BuildResources/tests/Test-NativeResources.py", "--main", main,
+                    "--generator", f"Windows/modern/BuildResources/bin/{config}/net10.0/ResourceGenerator.dll",
                     "--dotnet", shutil.which("dotnet"))
-        export = "tests/PCLLF.Mmc.Export.Tests/PCLLF.Mmc.Export.Tests.csproj"
+        export = "Windows/tests/PCLLF.Mmc.Export.Tests/PCLLF.Mmc.Export.Tests.csproj"
         build(export, config)
         run(config+"-mmc-export", "dotnet", "run", "--project", export, "-c", config, "--no-build")
     return main
@@ -200,33 +200,33 @@ def history(links):
     if inventory.read_text(encoding="utf-8") != Path("docs/migration/source-inventory.baseline.json").read_text(encoding="utf-8"):
         raise SystemExit("Source inventory differs from the committed LF baseline")
     if links:
-        run("path-oracle", "powershell", "-NoProfile", "-File", "scripts/Test-MigrationResourcePaths.ps1",
+        run("path-oracle", "powershell", "-NoProfile", "-File", "Windows/scripts/Test-MigrationResourcePaths.ps1",
             "-Mode", "RequireEquivalent", "-ReportPath", LOGS / "resource-paths.json")
-    run("fixed-source", "powershell", "-NoProfile", "-File", "scripts/tests/Test-FixedLfSource.ps1")
+    run("fixed-source", "powershell", "-NoProfile", "-File", "Windows/scripts/tests/Test-FixedLfSource.ps1")
     for shell in ("powershell", "pwsh"):
-        run("vb-"+shell, shell, "-NoProfile", "-File", "scripts/tests/Test-VbCompilerDiscovery.ps1")
-    run("historical-credentials", "powershell", "-NoProfile", "-File", "scripts/native-smoke/Test-HistoricalCredentialFailures.ps1")
-    run("credential-factories", "pwsh", "-NoProfile", "-File", "scripts/tests/Test-CSharpCredentialFactories.ps1")
+        run("vb-"+shell, shell, "-NoProfile", "-File", "Windows/scripts/tests/Test-VbCompilerDiscovery.ps1")
+    run("historical-credentials", "powershell", "-NoProfile", "-File", "Windows/scripts/native-smoke/Test-HistoricalCredentialFailures.ps1")
+    run("credential-factories", "pwsh", "-NoProfile", "-File", "Windows/scripts/tests/Test-CSharpCredentialFactories.ps1")
 
 
 def package(config):
     with tempfile.TemporaryDirectory(prefix="lf-pack-") as temp:
         directory = Path(temp) / "native"
-        run(config+"-package", "pwsh", "-NoProfile", "-File", "scripts/Build-Release.ps1",
+        run(config+"-package", "pwsh", "-NoProfile", "-File", "Windows/scripts/Build-Release.ps1",
             "-Configuration", config, "-OutputPath", directory)
         index = json.loads((directory / "NativeRelease.Artifacts.json").read_text(encoding="utf-8-sig"))
         payload = directory / next(a["fileName"] for a in index["artifacts"] if a["role"] == "native-exe")
-        managed = Path("modern/Main/bin") / config / "net10.0-windows/win-x64"
-        run(config+"-credentials", "pwsh", "-NoProfile", "-File", "scripts/tests/Test-NativeBuildCredentials.ps1",
+        managed = Path("Windows/modern/Main/bin") / config / "net10.0-windows/win-x64"
+        run(config+"-credentials", "pwsh", "-NoProfile", "-File", "Windows/scripts/tests/Test-NativeBuildCredentials.ps1",
             "-ManagedMainPath", managed / "LivingPCL.dll", "-NativeExecutablePath", payload, "-KeylessBuild")
-        run(config+"-bridge", "pwsh", "-NoProfile", "-File", "scripts/tests/Test-BridgePayloadIdentity.ps1",
-            "-BridgeBuildScript", "scripts/Build-UpdateBridge.ps1", "-NativePayloadPath", payload,
+        run(config+"-bridge", "pwsh", "-NoProfile", "-File", "Windows/scripts/tests/Test-BridgePayloadIdentity.ps1",
+            "-BridgeBuildScript", "Windows/scripts/Build-UpdateBridge.ps1", "-NativePayloadPath", payload,
             "-ManagedPayloadPath", managed / "LivingPCL.dll", "-UnbundledAppHostPath", managed / "LivingPCL.exe",
-            "-ForeignManagedPath", f"modern/BuildResources/bin/{config}/net10.0/ResourceGenerator.dll",
-            "-NativeInspectorProject", "scripts/native-update-inspector/NativeUpdateInspector.csproj",
-            "-NativeUpdaterSource", "modern/Main/Modules/ModernBundleIdentity.cs", "-EvidenceRoot", Path(temp) / "identity")
+            "-ForeignManagedPath", f"Windows/modern/BuildResources/bin/{config}/net10.0/ResourceGenerator.dll",
+            "-NativeInspectorProject", "Windows/scripts/native-update-inspector/NativeUpdateInspector.csproj",
+            "-NativeUpdaterSource", "Windows/modern/Main/Modules/ModernBundleIdentity.cs", "-EvidenceRoot", Path(temp) / "identity")
         if config == "Release":
-            run("Release-slim", "pwsh", "-NoProfile", "-File", "scripts/Build-Release.ps1",
+            run("Release-slim", "pwsh", "-NoProfile", "-File", "Windows/scripts/Build-Release.ps1",
                 "-Configuration", config, "-Slim", "-OutputPath", Path(temp) / "slim")
 
 
@@ -278,8 +278,8 @@ def main():
             python_test(f"scripts/{script}.py")
     if "tools" in suites:
         for script in ("Test-MigrationSelection", "Test-Documentation", "Test-MmcAudit"):
-            python_test(f"scripts/tests/{script}.py")
-        python_test("scripts/tests/Test-NativeUpgradeQualification.py", "--junction-fallback")
+            python_test(f"Windows/scripts/tests/{script}.py")
+        python_test("Windows/scripts/tests/Test-NativeUpgradeQualification.py", "--junction-fallback")
     link_groups = {"resource-paths", "resource-files", "resources", "mmc-backend", "local-data", "personal-options", "keybindings"}
     needs_links = "history" in suites or ("migration" in suites and (not args.group or bool(link_groups.intersection(args.group))))
     links = not needs_links or can_link()
@@ -289,7 +289,7 @@ def main():
         history(links)
     for cfg in configs:
         if "wpf" in suites:
-            project = "tests/PCLLF.Modern.Wpf.Tests/PCLLF.Modern.Wpf.Tests.csproj"
+            project = "Windows/tests/PCLLF.Modern.Wpf.Tests/PCLLF.Modern.Wpf.Tests.csproj"
             build(project, cfg)
             run(cfg+"-wpf", "dotnet", "run", "--project", project, "-c", cfg, "--no-build", "--", ROOT)
         if suites & {"native", "facade"}:

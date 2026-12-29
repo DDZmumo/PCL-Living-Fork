@@ -18,7 +18,7 @@ CNB 正式通道读取 `latest.json`，可选通道读取 `latest-preview.json`�
 
 “窗口不透明度”控制整个窗口；“面板不透明度”通过 `UiPanelOpacity` 同时控制侧栏与顶层卡片底色，文字、图标和交互元素保持完整不透明度。背景图片沿用独立的现有滑块，三者互不改写。
 
-现行主题实现位于 [LegacyThemeService](../presentation/Foundation/LegacyThemeService.cs)和 [ModTheme](../modern/Main/Modules/ModTheme.cs)，由 C#/.NET 10 WPF 宿主接入。固定来源与许可见 [SOURCE_PROVENANCE](../modern/Main/SOURCE_PROVENANCE.md)。使用动态资源，控件在 Loaded / Unloaded 间订阅刷新，切换模式时停止旧的颜色状态，再恢复正常的悬停、选中、禁用交互。
+现行主题实现位于 [LegacyThemeService](../Windows/presentation/Foundation/LegacyThemeService.cs)和 [ModTheme](../Windows/modern/Main/Modules/ModTheme.cs)，由 C#/.NET 10 WPF 宿主接入。固定来源与许可见 [SOURCE_PROVENANCE](../Windows/modern/Main/SOURCE_PROVENANCE.md)。使用动态资源，控件在 Loaded / Unloaded 间订阅刷新，切换模式时停止旧的颜色状态，再恢复正常的悬停、选中、禁用交互。
 
 覆盖主窗口背景与标题栏、侧栏、卡片、文本框、按钮、单选/复选/下拉控件、滚动条、右键菜单、工具提示、原生确认/输入/登录弹窗、依赖关系与影响视图、整合包版本选择和更新预览。附属 WPF 窗口使用同一资源和支持时的深色标题栏。
 

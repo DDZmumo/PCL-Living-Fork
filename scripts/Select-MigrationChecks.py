@@ -34,6 +34,8 @@ def is_documentation_path(name: str) -> bool:
         return False
     if name.rsplit("/", 1)[-1].casefold() in {"agents.md", "skill.md"}:
         return False
+    if name.startswith("Windows/"):
+        name = name[len("Windows/"):]
     if name in DOCUMENT_FILES:
         return True
     suffix = Path(name).suffix.lower()
@@ -278,6 +280,8 @@ def choose(paths: list[str], full: bool = False, reason: str = "changed paths") 
         product |= build
 
     for name in paths:
+        if name.startswith("Windows/"):
+            name = name[len("Windows/"):]
         if docs_only:
             continue
         # Product directories are considered before documentation extensions.

@@ -29,7 +29,12 @@ extension ManagedResources {
                 records.append(.init(id:filename,name:name,version:version,summary:summary,icon:icon,enabled:i != 3,
                                      loaderIDs:[name.lowercased()],requires:i==0 ? ["Sodium ≥ 0.6 · 满足"]:[],dependents:i==1 ? ["Iris Shaders"]:[],issues:[]))
             }
-            if pane == .worlds {saves.append(.init(id:name,name:name,seed:"-12345678",played:"2025-03-25 17:00",version:"1.21.4"))}
+            if pane == .worlds {
+                let metadata = Details.World.Metadata(day:i == 0 ? 83:24,mode:i == 0 ? "生存":"创造",
+                                                      difficulty:i == 0 ? "普通":"和平",spawn:"-200, 67, 98",
+                                                      spawnDimension:"主世界",player:"-13, 72",playerDimension:"下界")
+                saves.append(.init(id:name,name:name,seed:"-12345678",played:"2025-03-25 17:00",version:"1.21.4",metadata:metadata))
+            }
             if supportsUpdates && i < 3 {
                 let project = Project(id:"local\(i)",title:name,author:"Sample",summary:summary,kind:source?.key ?? "",downloads:0)
                 updates[filename] = .init(file:filename,stamp:"\(i)",current:version,project:project,latest:"1.\(i+1)",revision:"update\(i)")
@@ -37,6 +42,7 @@ extension ManagedResources {
         }
         inventory = .init(folder:"",items:entries)
         matches = updates
+        if pane == .shaders,let entry = entries.first {selected = [entry.id]}
         if pane == .worlds {worlds = .init(worlds:saves,backups:[],mods:[])}
         if pane == .mods {
             graph = .init(count:3,errors:[],warnings:[],mods:records,indexHit:true,indexPersisted:true,archivesRead:0)

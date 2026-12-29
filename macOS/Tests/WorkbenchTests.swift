@@ -14,11 +14,19 @@ import SwiftUI
         if !condition {throw WorkbenchError("检查失败 · "+message)}
         checks += 1
     }
-    static func main() async {
+    static func main() {
         let app = NSApplication.shared
         let delegate = TestApplication()
         app.delegate = delegate
-        defer {app.delegate = nil;withExtendedLifetime(delegate) {}}
+        Task { @MainActor in
+            await runChecks()
+            exit(0)
+        }
+        // Drive AppKit until the test task finishes, including across window closures.
+        withExtendedLifetime(delegate) {app.run()}
+        exit(1)
+    }
+    static func runChecks() async {
         let out = URL(fileURLWithPath:CommandLine.arguments[2],isDirectory:true)
         let directory = out.appendingPathComponent("验收 "+UUID().uuidString,isDirectory:true)
         defer {try? FileManager.default.removeItem(at:directory)}
@@ -29,9 +37,14 @@ import SwiftUI
                 try await LiveLaunch.run(URL(fileURLWithPath:path,isDirectory:true),version:version,out:out)
             }
             try WorkspaceChecks.motion()
+            try ColorPickerChecks.run()
+            try AuthoredHelpChecks.run(directory)
+            try await SettingsControlChecks.run()
+            try await VideoWallpaperChecks.run(directory)
             try await TransferQueueTests.run()
             try await ArchiveQueueChecks.run()
             try await ResourceManagerChecks.run(directory)
+            try await SchematicChecks.run(directory,out:out)
             try VersionDownloadChecks.run()
             try ResourcePageTests.run()
             try await WorkspaceChecks.identities(directory)

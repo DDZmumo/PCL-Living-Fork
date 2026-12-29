@@ -52,7 +52,7 @@ Java 8 包只声明 `org.lwjgl:2.9.4-nightly-20150209`、`net.minecraft:1.7.10`�
 
 ## 可重复的本地工具
 
-工具[AuditArchive.py](../scripts/mmc/AuditArchive.py)仅使用 Python 标准库，不联网，不执行包内内容，不抽取游戏数据，不访问玩家目录。它读取完整文件计算 SHA256，建立一次 ZIP 索引，限制条目/声明体积与元数据实际读取体积，检查唯一根、重复文件目标、目录角色、链接和保留的 LF 管理路径，再输出组件、补丁字段、Java 声明和来源摘要。未知字段/执行器会列出，`compatibilityStatus` 始终为 `not-evaluated`。
+工具[AuditArchive.py](../Windows/scripts/mmc/AuditArchive.py)仅使用 Python 标准库，不联网，不执行包内内容，不抽取游戏数据，不访问玩家目录。它读取完整文件计算 SHA256，建立一次 ZIP 索引，限制条目/声明体积与元数据实际读取体积，检查唯一根、重复文件目标、目录角色、链接和保留的 LF 管理路径，再输出组件、补丁字段、Java 声明和来源摘要。未知字段/执行器会列出，`compatibilityStatus` 始终为 `not-evaluated`。
 
 树构建前限制单条路径 32767 个 UTF-16 单元、深度 128、单片段 255；所有原始路径累计限制 16 Mi 单元。隐式目标节点最多 200000，所有目标路径与父前缀候选累计限制 32 Mi UTF-16 单元，重复前缀也计数，在构造前缀字符串前扣除预算，避免零字节 payload 配合深路径占用巨量树内存。元数据路径和目录角色查找使用同一比较 key，原始大小写仍保留，不会漏读 `Patches/X.JSON`、`Instance.CFG` 或漏判占目录位置的 `Minecraft` 普通文件。设备名拒绝包含 `CONIN$`、`CONOUT$` 及 `COM/LPT¹²³`。
 
@@ -70,7 +70,7 @@ python -X utf8 scripts/mmc/AuditArchive.py 'D:\User\Downloads\GT_New_Horizons_2.
 python -X utf8 scripts/tests/Test-MmcAudit.py
 ```
 
-[离线回归](../scripts/tests/Test-MmcAudit.py)全部使用现场生成的自有微型 ZIP，覆盖缺 cfg/无目录条目/嵌套根/多根、两游戏树与两库角色、目录别名与文件冲突、路径穿越/链接/特殊名、保留管理路径、JSON 重复键与格式、组件状态、离散 Java、未知能力、预算，以及 CLI 不覆盖原包。原包、原始元数据和 JSON 证据放在 Git 已忽略的 `artifacts/mmc-baseline`，不作为 MPL Core 自有代码或 fixture 提交。工具为独立 LF 宿主工具，保留仓库现行许可；未移植上游实现。
+[离线回归](../Windows/scripts/tests/Test-MmcAudit.py)全部使用现场生成的自有微型 ZIP，覆盖缺 cfg/无目录条目/嵌套根/多根、两游戏树与两库角色、目录别名与文件冲突、路径穿越/链接/特殊名、保留管理路径、JSON 重复键与格式、组件状态、离散 Java、未知能力、预算，以及 CLI 不覆盖原包。原包、原始元数据和 JSON 证据放在 Git 已忽略的 `artifacts/mmc-baseline`，不作为 MPL Core 自有代码或 fixture 提交。工具为独立 LF 宿主工具，保留仓库现行许可；未移植上游实现。
 
 ## 后续门槛
 

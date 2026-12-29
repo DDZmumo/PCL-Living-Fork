@@ -11,7 +11,7 @@ internal static partial class Host {
     // Keep the same vanilla categories, icons and special lore as the WPF catalog.
     // Unsupported Apple Silicon versions remain available for separate JAR downloads.
     private sealed record CatalogVersion(string id, string type, string date, string published, string lore,
-        bool forgeAvailable, bool canInstall);
+        bool forgeAvailable, bool canInstall, string? wikiSlug);
     private static CatalogVersion CatalogEntry(JObject entry) {
         string id = entry.Value<string>("id")!, type = entry.Value<string>("type") ?? "";
         var release = DateTimeOffset.Parse(entry.Value<string>("releaseTime")!, CultureInfo.InvariantCulture);
@@ -23,7 +23,8 @@ internal static partial class Host {
                 !new[] {"combat","rc","experimental","pre"}.Any(lower.Contains)) type = "release";
         }
         return new(id,type,release.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture),
-            release.UtcDateTime.ToString("O",CultureInfo.InvariantCulture),lore,McVersion.IsStandardFormat(id),CanInstall(entry,release));
+            release.UtcDateTime.ToString("O",CultureInfo.InvariantCulture),lore,McVersion.IsStandardFormat(id),CanInstall(entry,release),
+            MinecraftVersionWiki.Page(id,type));
     }
 
     static async Task<object> SaveVersion(JObject input, CancellationToken token) {

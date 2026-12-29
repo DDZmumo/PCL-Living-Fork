@@ -1,0 +1,38 @@
+name: macOS
+
+on:
+  push:
+    branches: [macos-support]
+  pull_request:
+    branches: [macos-support]
+
+permissions:
+  contents: read
+
+jobs:
+  workbench:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build from the standalone source archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 macOS/Tools/SourceBundle.py "$RUNNER_TEMP/mac.zip"
+          unzip -q "$RUNNER_TEMP/mac.zip" -d "$RUNNER_TEMP/workbench"
+          cd "$RUNNER_TEMP/workbench/PCLLF-macos-support"
+          test ! -e Windows
+          test ! -e modern/Main
+          dotnet build PCL-Living-Fork.macOS.slnx -c Release
+          ./macOS/build.sh test
+          ./macOS/build.sh release
+          codesign --verify --strict --deep dist/macos/PCLLF.app
+      - name: Run shared core regressions
+        run: dotnet run -c Release --project tests/PCLLF.Migration.Tests -- --defer-windows-links

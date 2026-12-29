@@ -1,8 +1,8 @@
 # 现代 C# 产品开发入口
 
-主产品已在 `main` 上使用 C#、.NET 10 和 WPF。打开 [PCL-Living-Fork.sln](../PCL-Living-Fork.sln) 或 [PCL-Living-Fork.Modern.slnx](../PCL-Living-Fork.Modern.slnx)，将 [Main 项目](../modern/Main/PCL-Living-Fork.Modern.csproj)设为启动项目；两个 solution 都使用同一套产品代码。旧 VB 产品工程已退役，独立的历史测试 oracle 继续保留。
+主产品已在 `main` 上使用 C#、.NET 10 和 WPF。打开 [PCL-Living-Fork.sln](../Windows/PCL-Living-Fork.sln) 或 [PCL-Living-Fork.Modern.slnx](../Windows/PCL-Living-Fork.Modern.slnx)，将 [Main 项目](../Windows/modern/Main/PCL-Living-Fork.Modern.csproj)设为启动项目；两个 solution 都使用同一套产品代码。旧 VB 产品工程已退役，独立的历史测试 oracle 继续保留。
 
-来源与许可见 [NOTICE.md](../NOTICE.md) 和 [SOURCE_PROVENANCE.md](../modern/Main/SOURCE_PROVENANCE.md)。迁移期任务账本与审计报告保存在 Git 历史中，已不作为当前开发计划。
+来源与许可见 [NOTICE.md](../NOTICE.md) 和 [SOURCE_PROVENANCE.md](../Windows/modern/Main/SOURCE_PROVENANCE.md)。迁移期任务账本与审计报告保存在 Git 历史中，已不作为当前开发计划。
 
 业务 Core 与 Windows/WPF 适配层已分为独立程序集，依赖方向、现存宿主约束和新 UI 接入要求见 [架构边界](ARCHITECTURE.md)。
 
@@ -43,7 +43,7 @@ dotnet run --project modern/Main/PCL-Living-Fork.Modern.csproj --configuration D
 dotnet run --project tests/PCLLF.Migration.Tests/PCLLF.Migration.Tests.csproj --configuration Debug --no-build -- --group world-backups
 ```
 
-真实 WPF 组件与 Native facade 验收在 Windows 执行，入口分别见 [组件测试工程](../tests/PCLLF.Modern.Wpf.Tests/PCLLF.Modern.Wpf.Tests.csproj)和 [Native facade 说明](../tests/PCLLF.Native.Facade.Tests/README.md)。源码、组件测试、冷启动、真实账号和 Minecraft 启动结果分别报告。
+真实 WPF 组件与 Native facade 验收在 Windows 执行，入口分别见 [组件测试工程](../Windows/tests/PCLLF.Modern.Wpf.Tests/PCLLF.Modern.Wpf.Tests.csproj)和 [Native facade 说明](../Windows/tests/PCLLF.Native.Facade.Tests/README.md)。源码、组件测试、冷启动、真实账号和 Minecraft 启动结果分别报告。
 
 只构建业务库时不需要 WPF 工具链：
 
@@ -62,9 +62,9 @@ dotnet run --project tests/PCLLF.Migration.Tests/PCLLF.Migration.Tests.csproj --
 
 | 组件 | 构建入口 | 工具链 |
 | --- | --- | --- |
-| 群系和结构预测 | [native/cubiomes_bridge/Build.ps1](../native/cubiomes_bridge/Build.ps1) | Zig 0.14.1，脚本校验上游归档和参数表 |
-| 图形组件 | [native/world_d3d11/Build.ps1](../native/world_d3d11/Build.ps1) | Visual Studio C++ Build Tools、Windows SDK 和 fxc |
-| 区块生成 | [modern/Java/WorldGenWorker/Build.ps1](../modern/Java/WorldGenWorker/Build.ps1) | JDK 17 或更高。更新本地客户端校验清单时运行同目录的 `Update-Catalog.ps1` |
+| 群系和结构预测 | [native/cubiomes_bridge/Build.ps1](../Windows/native/cubiomes_bridge/Build.ps1) | Zig 0.14.1，脚本校验上游归档和参数表 |
+| 图形组件 | [native/world_d3d11/Build.ps1](../Windows/native/world_d3d11/Build.ps1) | Visual Studio C++ Build Tools、Windows SDK 和 fxc |
+| 区块生成 | [modern/Java/WorldGenWorker/Build.ps1](../Windows/modern/Java/WorldGenWorker/Build.ps1) | JDK 17 或更高。更新本地客户端校验清单时运行同目录的 `Update-Catalog.ps1` |
 
 运行 [PCLLF.WorldPreview.Tests](../tests/PCLLF.WorldPreview.Tests/PCLLF.WorldPreview.Tests.csproj) 测试区块格式、缓存、相机与着色。可追加本机存档目录进行只读验证。原生测试可分别指定 `--groups world-preview` 和 `--groups schematic-preview`。
 
@@ -140,7 +140,7 @@ python scripts/Test-LocalCi.py --suite wpf --config both
 - 合入 main 后，已打标签的版本跳过重复编译和打包。未打标签的新版本在干净的 Windows 环境生成正式候选包、校验密钥与更新桥、冷启动、注册表迁移和独立机器上的旧版升级。制品和回执仍绑定同一次运行。此流程不会自动创建 GitHub Release。
 - 在 main 手动运行 Build 可执行干净环境的发布验收及连续交互检查。其他分支手动运行时只做 Release 编译和合成镜像检查。发布后的 CNB 同步与 README 日历更新保持独立。
 
-旧版升级验证使用仓库中长期保存的 [固定历史归档](../tests/fixtures/legacy-upgrade/README.md)，继续核对原始 ZIP 与 EXE 的长度、SHA256 和包内结构，不依赖会过期的 Actions 附件，也不改用漂移的最新版本。历史 VB 测试的编译器依次通过显式 `-VbcPath`、`PATH`、`vswhere` 定位，支持不同 Visual Studio 版本及自定义安装路径；可运行 `scripts/tests/Test-VbCompilerDiscovery.ps1` 验证定位逻辑。
+旧版升级验证使用仓库中长期保存的 [固定历史归档](../Windows/tests/fixtures/legacy-upgrade/README.md)，继续核对原始 ZIP 与 EXE 的长度、SHA256 和包内结构，不依赖会过期的 Actions 附件，也不改用漂移的最新版本。历史 VB 测试的编译器依次通过显式 `-VbcPath`、`PATH`、`vswhere` 定位，支持不同 Visual Studio 版本及自定义安装路径；可运行 `scripts/tests/Test-VbCompilerDiscovery.ps1` 验证定位逻辑。
 
 ## 源码职责与发布体积
 

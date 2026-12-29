@@ -1,6 +1,8 @@
 # PCL Living Fork 的 macOS 工作台
 
-本分支从 `main` 的 `c2802991` 开始。Mac 应用只提供现代工作台，沿用 Windows 新界面的六个入口和图标资源。窗口、菜单、材质、转场和权限交互由 SwiftUI 与 AppKit 实现。Windows 的界面工程不参与 Mac 构建。
+本分支从 `main` 的 `c2802991` 开始。Mac 应用只提供现代工作台，沿用 Windows 新界面的六个入口和图标资源。窗口、菜单、材质、转场和权限交互由 SwiftUI 与 AppKit 实现。Windows 的旧工程集中在仓库的 `Windows/`，仅供对照。构建、运行与源码包均无需该目录。
+
+[控件迁移对照](CONTROLS.md) · [页面与业务范围](PARITY.md)
 
 ## 使用
 
@@ -16,7 +18,7 @@
 
 可用 ⌘1 至 ⌘6 切换主导航，⌘O 选择实例，⌘Return 执行启动页主操作，⌘T 查看任务，⌘L 打开游戏日志，⌘[ 返回。⌘⇧D 切换深浅色。系统的减少动态效果、降低透明度和增强对比度设置优先于应用内效果。
 
-在「设置 → 个性化」中可切换面板磨砂、调整面板不透明度。性能模式、系统降低透明度或增强对比度会停用磨砂。
+在「设置 → 个性化」中可切换面板磨砂、调整面板不透明度和选中颜色。可选本地 MP4、MOV 或 M4V 作为静音循环壁纸。最小化或隐藏窗口后暂停，减少动效时显示首帧。打开「页面与功能显隐」可隐藏导航与子页入口，按 ⌘, 可重新打开设置。性能模式、系统降低透明度或增强对比度会停用磨砂。
 
 在「实例管理 → 登录方式」可单独选择此实例的角色，或恢复跟随全局设置。皮肤库支持本地导入、模型切换和预览。应用本地皮肤只改变启动器里的离线头像。
 
@@ -44,7 +46,7 @@ OptiFine 卡片显示带有可信校验值的官方版本。可以选择独立�
 
 CurseForge 需要单独的 API Key。在「设置 → 下载与资源」保存到 macOS 钥匙串，也可以设置环境变量 `PCL_CURSEFORGE_API_KEY`。后者优先，应用不在偏好文件中保存密钥。平台未授权分发的文件无法自动下载。使用 Modrinth 无需此凭据。
 
-社区资源页支持筛选、分页和收藏。查看项目时保留原有侧栏，版本可按游戏、加载器和发布类型筛选。即使没有本地实例，也可以查看已公开版本并将支持的单个资源文件另存到新位置。安装到实例时先检查依赖和目标目录，数据包还需要选择存档。简介翻译由用户点击后向 MCIM 请求。
+社区资源页支持筛选、分页和收藏。打开版本行的文档按钮可查看更新日志、版本信息和文件校验值，长下拉列表可以键入筛选。查看项目时保留原有侧栏，版本可按游戏、加载器和发布类型筛选。即使没有本地实例，也可以查看已公开版本并将支持的单个资源文件另存到新位置。安装到实例时先检查依赖和目标目录，数据包还需要选择存档。简介翻译由用户点击后向 MCIM 请求。
 
 安装模组时可勾选「自动补全必需依赖」，包括间接依赖。启动卡片的加号菜单和「设置 → 通用」也可在开启依赖检查后授权自动补全。自动查询会发送相关模组的文件指纹，已禁用的模组不会自动启用。
 
@@ -54,10 +56,15 @@ CurseForge 需要单独的 API Key。在「设置 → 下载与资源」保存�
 
 模组页显示版本、简介、前置和反向依赖。「更新依赖索引」重新读取本机文件。模组、资源包和光影包可单独或批量启用、禁用、锁定、解锁和更新。点工具栏的循环箭头，确认后会把文件指纹和版本信息发送至 Modrinth 和已配置的 CurseForge 检查更新。可在「下载与资源」关闭后续自动检查。更新前会再次核对文件和锁定状态，原文件保存在实例目录的 `PCL/ResourceBackups/`。
 
+存档详情可查看模式、难度、游戏日、种子、出生点与玩家位置等可用信息。投影详情支持旋转、俯视、材料搜索和计数。预览用示意色区分方块，大型投影合并相邻网格显示，材料总数取自完整投影。旧 MCEdit 文件仅显示可读取的元数据。
+
+「更多 → 帮助」支持导入只读本地静态帮助卡片。支持的元素和示例见[控件对照](CONTROLS.md)。
+
 ## 代码边界
 
-- `Native/` 提供原生界面、窗口菜单、目录选择、钥匙串、进程生命周期和系统辅助功能适配。工作台偏好由 Swift 保存。导航状态与当前实例分别管理。
-- `Core/Workbench.csproj` 引用主线 `modern/Core/PCLLF.Core.csproj`，复用 PCLCS、MeloongCore 和 PCLLF.MMCC.Core。版本识别、安装清单、内存策略、模组与资源规则、世界元数据、备份和依赖判断使用主线 C# 能力。Mac 的平台规则、下载、安装修复、Java 匹配、启动计划和账号协议也在 C# 层。
+- `App/Workbench.swift` 仅启动工作台。SwiftPM 库产品名为 `PCLLF.SwiftUI.Core`，Swift 模块使用合法标识符 `PCLLFSwiftUICore`。
+- `PCLLF.SwiftUI.Core/` 提供原生界面、窗口菜单、目录选择、钥匙串、进程生命周期和系统辅助功能适配。工作台偏好由 Swift 保存。导航状态与当前实例分别管理。
+- `Core/Workbench.csproj` 引用主线 `modern/Core/PCLLF.Core.csproj`，复用 PCLCS、MeloongCore 和 PCLLF.MMCC.Core。版本识别、安装清单、内存策略、模组与资源规则、世界元数据、备份和依赖判断使用主线 C# 能力。Mac 的平台规则、下载、安装修复、Java 匹配、启动计划和账号协议也在 C# 层。版本更新日志页名、服务器地址解析直接复用主线。`SchematicKit.Core` 独立解析投影，绘图由 SwiftUI 完成。
 - Swift 通过应用包内的 `Core/WorkbenchCore` 执行单次操作。标准输入是 JSON 对象，标准输出逐行返回进度和最终结果。没有本地监听端口。刷新令牌保存在系统钥匙串，游戏访问令牌经管道传给 Java。
 - Mac 侧当前面向提供 arm64 原生库的现代版本。原版和 Fabric 自 1.19 起，Forge 自 1.19 起，NeoForge 自 1.20.2 起，以对应加载器的实际版本列表为准。实例使用独立目录。已有 Java 版官方启动器根目录中的共享 `saves`、`mods` 不会自动移入实例。工作台不读取旧版 Mac 配置或 Windows 注册表。
 
@@ -89,6 +96,10 @@ cd macOS
 open ../dist/macos/PCLLF.app
 ```
 
+从仓库根目录执行 `dotnet build PCL-Living-Fork.macOS.slnx -c Release` 可单独构建 C# 核心及测试项目。执行 `swift build --package-path macOS --product PCLLF.SwiftUI.Core -c release` 可单独构建 SwiftUI 静态库。启动应用需使用 `build.sh` 组装包含图片、许可和核心进程的完整应用包。
+
+在 Git 工作区运行 `python3 macOS/Tools/SourceBundle.py` 可将已跟踪的 Mac 输入打包到 `dist/macos/PCLLF-macos-support-source.zip`。新增文件要先暂存。压缩包可直接解压编译，不需要 Git 历史或 Windows 工程。
+
 可以用 `BUILD_DIR` 指定输出目录。脚本优先尊重显式的 `DEVELOPER_DIR` 与 `SDKROOT`，系统选中命令行工具且装有完整 Xcode 时会在构建进程中选择 Xcode。产物为本机临时签名，未做 Developer ID 签名与公证。
 
 默认使用 `Info.plist` 中的 `MicrosoftClientID`。开发者可在构建时用 `PCLLF_CLIENT_ID` 覆盖，也可使用主线的 `PCL_MS_CLIENT_ID`，两者同时设置时前者优先。钥匙串凭据按客户端 ID 隔离，切换 ID 后可能需要重新登录。只填写公开应用 ID，不要写入客户端密钥、访问令牌或个人账号。
@@ -99,5 +110,5 @@ open ../dist/macos/PCLLF.app
 - `WORKBENCH_VIDEO=1 ./build.sh test` 在独立测试窗口中记录 SwiftUI 的下载、并行任务、资源管理、启动和日志转场，生成静音 `Motion.mp4`，不捕获屏幕或麦克风。录制时需允许应用动效。
 - 指定 `WORKBENCH_LIVE_ROOT` 和 `WORKBENCH_LIVE_VERSION` 仅用于隔离的已安装原版测试实例。测试会真实启动试玩进程并在就绪后退出，记录 `live-launch.log`。游戏本身可能联网及写入实例，请勿指向常用游戏目录。
 - 将 `WORKBENCH_TEST_VOLUME` 指向已挂载的测试卷，安装和实例管理测试会在其新建的临时子目录中再执行一次。建议用大小写敏感的 APFS 卷覆盖默认卷以外的情况。
-- 在仓库根目录运行 `dotnet run -c Release --project tests/PCLLF.Migration.Tests -- --defer-windows-links` 验证共享核心。Windows 文件链接测试由 Windows 环境使用 `--windows-links-only` 另行执行。
+- 在含完整回归项目的 Git 仓库根目录运行 `dotnet run -c Release --project tests/PCLLF.Migration.Tests -- --defer-windows-links` 验证共享核心。Windows 文件链接测试由 Windows 环境使用 `--windows-links-only` 另行执行。
 - 离线夹具使用模拟安装处理器。它们不覆盖真实微软账号授权、运行第三方安装器、完整游戏资源下载、进入游戏及实际服务器连接。仍有部分 Windows 功能未移植，参见 [功能对照](PARITY.md)。

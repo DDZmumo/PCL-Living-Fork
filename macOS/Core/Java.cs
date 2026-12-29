@@ -9,7 +9,7 @@ namespace PCLLF.Mac;
 
 internal static partial class Host {
     private sealed class MissingJava(string message) : IOException(message);
-    private sealed record MacJava(string path, string version, int major);
+    private sealed record MacJava(string path, string version, int major, string? vendor = null);
 
     // Never execute candidates to discover their version, even for a user-selected JDK.
     private static MacJava? ReadJava(string candidate) {
@@ -37,13 +37,16 @@ internal static partial class Host {
 
             var release = new FileInfo(Path.Combine(home.FullName, "release"));
             if (!release.Exists || release.Length is <= 0 or > 131072) return null;
-            string? version = null;
+            string? version = null, vendor = null;
             foreach (string line in File.ReadLines(release.FullName)) {
                 int split = line.IndexOf('=');
                 if (split < 1) continue;
                 string value = line[(split + 1)..].Trim().Trim('"');
                 switch (line[..split]) {
                     case "JAVA_VERSION": version = value; break;
+                    case "IMPLEMENTOR" when value.Length is > 0 and <= 120 && !value.Any(char.IsControl):
+                        vendor = value.Trim();
+                        break;
                     case "OS_ARCH" when value is not ("aarch64" or "arm64"): return null;
                     case "OS_NAME" when value is not ("Darwin" or "Mac OS X" or "macOS"): return null;
                 }
@@ -51,7 +54,7 @@ internal static partial class Host {
             if (version is null || !Regex.IsMatch(version, @"\A[0-9][a-zA-Z0-9._+-]{0,63}\z")) return null;
             string number = version.StartsWith("1.", StringComparison.Ordinal) ? version[2..] : version;
             if (!int.TryParse(number.Split('.', '_', '-', '+')[0], out int major) || major < 1) return null;
-            return new(executable.FullName, version, major);
+            return new(executable.FullName, version, major, vendor);
         } catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) {
             return null;
         }

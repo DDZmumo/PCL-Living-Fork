@@ -149,7 +149,7 @@ LF 的重复 UID、路径安全、预算、未知关键能力、启用运行图�
 
 ## 可复现接线与许可
 
-工具、命令和完整范围说明见 [独立 reference 工具](../scripts/mmc/prism-reference/README.md)。
+工具、命令和完整范围说明见 [独立 reference 工具](../Windows/scripts/mmc/prism-reference/README.md)。
 `source-lock.json` 固定43份原始文件摘要；`toolchain-lock.json` 固定依赖包。
 `transformations.json` 记录逐文件剪裁/adapter 与生成文件摘要，`build/identity.json`
 记录编译器、Qt和二进制身份；每次差分保留两个程序的 stdout/stderr、退出码、

@@ -11,6 +11,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../modern/Core/PCLLF.Core.csproj" />
-    <Compile Include="../../PCLCS/Launch/LegacyServerAddress.cs" Link="Shared/LegacyServerAddress.cs" />
+    <ProjectReference Include="../../SchematicKit.Core/SchematicKit.Core.csproj" />
   </ItemGroup>
 </Project>

@@ -351,3 +351,7 @@ MaskFiles/
 # Local agent instructions
 /AGENTS.md
 /.codex-attachments/
+
+# Swift Package Manager local products
+/macOS/.build/
+/macOS/.swiftpm/

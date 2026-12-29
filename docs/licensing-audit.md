@@ -4,14 +4,18 @@
 
 ## 原创代码的 MPL 范围
 
-维护者明确选择 MPL-2.0。已确认的 PCLLF 原创独立模块逐文件列在 [清单](../licenses/MPL-COVERED-FILES.txt)，对应源码附有 SPDX 标记和 Mozilla Exhibit A 通知；协议原文位于 [LICENSE-MPL-2.0.txt](../LICENSE-MPL-2.0.txt)。范围包括依赖检查与图谱、整合包更新事务、存档备份、环境还原点、测试副本、键位与个人设置同步、资源管理、收藏存储和 LF 自有更新／工具模块。
+维护者明确选择 MPL-2.0。已确认的 PCLLF 原创独立模块逐文件列在 [清单](../licenses/MPL-COVERED-FILES.txt)，对应源码附有 SPDX 标记或许可通知；协议原文位于 [LICENSE-MPL-2.0.txt](../LICENSE-MPL-2.0.txt)。范围包括依赖检查与图谱、整合包更新事务、存档备份、环境还原点、测试副本、键位与个人设置同步、资源管理、收藏存储和 LF 自有更新／工具模块。
 
 继承的 PCL 主程序、混合来源文件、原控件和迁移适配不整体改为 MPL。MeloongCore WPF、CE、Microsoft/CoreCLR 等实际外源实现保留原协议。图片、头像、商标、Minecraft 资源、字体和第三方图形不因代码的 MPL 标记而取得新授权。
 
-当前 MPL 清单含 196 个原创源码／维护脚本文件，包含 LF 新增的工具箱切换流程、资源直接删除／旧回收站清理模块、依赖索引增量复用、资源身份和模组下载模块。`PCLCS/Toolbox/LegacyDailyLuck.cs` 的算法及结果文案来自对维护者提供的 PCL 2.99 程序的静态分析，保留原 PCL 许可并排除在该清单之外；具体二进制身份及未移植的主题解锁行为见 [来源记录](../modern/Main/SOURCE_PROVENANCE.md)。
+清单另含带 MPL 标记的 macOS 工作台源码、测试及构建脚本，以及 LF 新增的工具箱切换流程、资源直接删除／旧回收站清理模块、依赖索引增量复用、资源身份和模组下载模块。`PCLCS/Toolbox/LegacyDailyLuck.cs` 的算法及结果文案来自对维护者提供的 PCL 2.99 程序的静态分析，保留原 PCL 许可并排除在该清单之外；具体二进制身份及未移植的主题解锁行为见 [来源记录](../Windows/modern/Main/SOURCE_PROVENANCE.md)。
 
 
 PCL Symbio Edition 仅在用户触发工具箱操作后从其官方 Release 另行下载，不随 LF 的 EXE／ZIP 分发；外部程序不因下载入口或启动流程而变为 LF 原创代码。用于分析的 PCL 2.99 程序及提取依赖同样只保留在忽略目录，不进入发行包。
+
+## Mac 工作台
+
+[资源来源](../macOS/Resources/SOURCES.md) 列出本机图像、侧栏图标及第三方声明的位置。Mac 版本使用 MeloongCore Shared，投影文件由 SchematicKit.Core 与 fNbt 解析。构建脚本按实际发布版本从 .NET 运行时包复制许可和第三方声明。仓库级清单也保留 Windows 专用组件的来源和未解决事项。
 
 ## 已核实的组件与补充
 
@@ -23,7 +27,7 @@ PCL Symbio Edition 仅在用户触发工具箱操作后从其官方 Release 另�
 | PCL 基线 | `5ef81e490ae46b1100d61e33d0183094c7a80ca8`、根 `LICENCE` | 保留原作、权利人、赞助、独立第三方声明及许可原文；不以 MPL 覆盖。 |
 | PCL-CE 参考及选择性适配 | 固定 `1a7653127d578efdb2a9388999a3fdc67d9e49d5` | 保留应用目录 PCL 许可和 Core 根 Apache-2.0，不能把 CE 全部概括为 Apache。单纯结构／行为对照和实际复用继续由文件头及 `SOURCE_PROVENANCE.md` 区分。 |
 | MeloongCore Shared／WPF 适配 | 子模块固定 `c774ae4c85fd94e0eaa171db21e78a65870df19b` | 保留 Apache-2.0 全文、来源与修改说明；不改子模块许可。 |
-| .NET bundle 读取器 | `modern/ThirdParty/dotnet-runtime-bundle/source-manifest.json` | 保留 Microsoft/.NET MIT 声明和精确来源清单。 |
+| .NET bundle 读取器 | `Windows/modern/ThirdParty/dotnet-runtime-bundle/source-manifest.json` | 保留 Microsoft/.NET MIT 声明和精确来源清单。 |
 | CoreCLR 数值转换 | `LegacyPackMetadataNumberParser.cs` 文件头与固定 CoreCLR 提交 | 保留已有 MIT 全文；不把该移植文件当作纯原创。 |
 | Microsoft Reference Source | 阴影、路径等来源注释；原仓库 MIT 文件 | 补充 MIT 全文与版权。 |
 | uye 剪贴板修复 | LF 历史文件保留的作者特别授权 | 保留“仅此文件 Apache-2.0”的授权原文，不能将整个 MAA 项目概括为 Apache 或将本文件错误归为 AGPL。 |

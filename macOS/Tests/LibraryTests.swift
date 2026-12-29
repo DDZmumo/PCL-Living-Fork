@@ -71,6 +71,8 @@ enum LibraryTests {
         let first = initial.worlds.first
         try check(initial.worlds.count == 1 && first?.id == "World 1" && first?.name == "松林" &&
                   first?.version == "1.21.1" && first?.seed == "-12345678", "读取世界元数据")
+        try check(first?.metadata?.mode == nil && first?.metadata?.day == nil, "旧存档不推测缺失的游戏模式或游戏日")
+        try await worldDetails(saves:saves,request:request())
         struct Recent:Decodable {
             struct Info:Decodable {let name,id:String}
             let world:Info?
@@ -152,5 +154,37 @@ enum LibraryTests {
             try check(sibling.backups.isEmpty,"大小写不同的实例不能共用备份")
             try check(try await inspect().backups.count == 1,"原实例仍能读取自己的备份")
         }
+    }
+
+    private static func worldDetails(saves:URL, request:Parameters) async throws {
+        let files = FileManager.default
+        let folder = saves.appendingPathComponent("新世界")
+        let level = folder.appendingPathComponent("level.dat")
+        try files.createDirectory(at:folder,withIntermediateDirectories:false)
+        defer {try? files.removeItem(at:folder)}
+        // Gzip NBT. Includes modern spawn, a negative fractional player position,
+        // a seed near Int64.min and Time above JavaScript's exact integer range.
+        let fixture = Data(base64Encoded:"H4sIAAAAAAAC/0VQzUrDQBCemNj8FKGgD+DRkwcFUU+FRnpRKbbYo06zUxPc7Ibd2JibPob6FoJ48OLL6GvUSSo6sDszOx/f981GABF4MZYYQHhKC5LnmBN0vt/ev15fIvAvydhMqwC8duDtHezuOxCMFRY21aUDLgRDnkzqggDAcSCKs/k8S+5kWQMjUzQi0Ya4Dqdoz7QQJBi2gVLqaqDzHJWwjgd+jPUkyxsWjo9HD7y23W5714VuY/PXD0AvjWDdFlixt1AwULXvm3mmKDE4L4/1gkyljRRdcAttG5LlcnnIecBnxov3ps14SGpMZZmpG8ualkg8rDzwLtAZSazJsEb8p7H1r1GmdKWIbxOCO9K206h87qwI+v3rVb44euJ4Zrqw2WGEya0NwT9ROJMkAoasgb9AlUmJ4NM95oVs/uEH1RNSd54BAAA=")!
+        try fixture.write(to:level)
+        let reply:Details = try await Core.call(.inspect,request)
+        guard let world = reply.worlds.first(where:{$0.id == "新世界"}),let data = world.metadata else {
+            throw WorkbenchError("缺少世界详情")
+        }
+        try check(world.name == "海岛" && world.played.isEmpty && world.seed == "-9223372036854775807","缺少最后游玩时间时不显示伪日期，保留完整种子")
+        try check(data.mode == "创造" && data.difficulty == "和平" && data.day == 2 && data.ticks == 9007199254740995,"游戏模式、难度、游戏日与累计刻数")
+        try check(data.dataVersion == 4200 && data.snapshot == true && data.hardcore == false && data.commands == true && data.modded == true && data.packs == 2,"存档设置及数据包数量")
+        try check(data.spawn == "-200, 67, 98" && data.spawnDimension == "主世界" && data.player == "-13, 72" && data.playerDimension == "下界","出生点、玩家位置和维度")
+        let fields = Dictionary(uniqueKeysWithValues:world.fields.map{($0.id,$0)})
+        try check(fields["世界种子"]?.copy == world.seed && fields["玩家位置 X/Z"]?.copy == data.player &&
+                  fields["游戏版本"]?.value == "26.3（快照）" && fields["最后游玩"] == nil && world.summary.contains("第 2 天"),"世界详情、复制内容与摘要")
+        try Data([0,1]).write(to:level)
+        let unreadable:Details = try await Core.call(.inspect,request)
+        let damaged = unreadable.worlds.first(where:{$0.id == "新世界"})
+        try check(damaged?.name == "新世界" && damaged?.metadata == nil,"损坏元数据回退到存档目录名")
+        try files.removeItem(at:level)
+        try files.createSymbolicLink(at:level,withDestinationURL:saves.appendingPathComponent("World 1/level.dat"))
+        let safe:Details = try await Core.call(.inspect,request)
+        try check(safe.worlds.map(\.id) == ["World 1"],"忽略链接文件且保留正常世界")
+        print("PASS world details, positions, seed, metadata fallback and linked file isolation")
     }
 }

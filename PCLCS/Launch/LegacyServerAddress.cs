@@ -10,8 +10,8 @@ using System.Net.Sockets;
 
 namespace PCLCS;
 
-internal static class LegacyServerAddress {
-    internal static bool TryParse(string address, out string host, out int port) {
+public static class LegacyServerAddress {
+    public static bool TryParse(string address, out string host, out int port) {
         host = "";
         port = 25565;
         ReadOnlySpan<char> value = address.AsSpan().Trim();

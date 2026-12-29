@@ -2,7 +2,7 @@
 
 PCL Living Fork 由不同来源、不同许可的代码与资产组成。
 
-- **PCLLF 确认原创的独立源码文件**采用 [MPL-2.0](../LICENSE-MPL-2.0.txt)。范围逐文件列在 [MPL-COVERED-FILES.txt](MPL-COVERED-FILES.txt)，相应 C#／XAML 文件附有 MPL 通知与 SPDX 标记。
+- **PCLLF 确认原创的独立源码文件**采用 [MPL-2.0](../LICENSE-MPL-2.0.txt)。范围逐文件列在 [MPL-COVERED-FILES.txt](MPL-COVERED-FILES.txt)，相应 C#、Swift、XAML 文件及脚本附有 SPDX 标记。
 - **PCL 继承代码、混合来源文件及其资产**保留根目录 [LICENCE](../LICENCE) 与各文件已有声明。文件清单没有覆盖的内容，不能仅因位于此仓库就按 MPL 使用。
 - **实际复用的第三方代码、二进制和生成代码**按 [manifest.json](manifest.json) 逐项记录，并保留 [texts](texts) 中的完整协议、版权及特别授权。CE 应用目录的 PCL 许可与 CE Core 的 Apache 许可分别保留。
 - 对外提供包含 MPL 代码的程序时，应同时告知如何取得对应源码与协议；项目源码入口为 <https://github.com/DDZmumo/PCL-Living-Fork>。正式发行应使用对应提交或标签定位源码。

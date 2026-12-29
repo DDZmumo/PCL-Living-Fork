@@ -45,6 +45,17 @@ import SwiftUI
         guard let id = imported.picked else {throw WorkbenchError("无法导入测试皮肤 "+imported.errors.joined())}
         let applied = try await skins("apply",["id":id])
         try check(applied.active == id && SkinPreview.head(applied.file(id)) != nil,"读取并应用本地皮肤")
+        let duplicate = try await skins("import",["files":[png.path]])
+        guard let other = duplicate.picked,let conflicting = duplicate.entries.first(where:{$0.id == other}) else {
+            throw WorkbenchError("无法导入重命名冲突夹具")
+        }
+        var collision = false
+        do {_ = try await skins("rename",["id":id,"name":conflicting.name])}
+        catch let error as WorkbenchError {collision = error.localizedDescription.contains("同名")}
+        let preserved = try await skins("list")
+        try check(collision && preserved.active == id && Set(preserved.entries.map(\.id)) == [id,other],
+                  "重命名冲突保留原有皮肤和账号关联")
+        _ = try await skins("remove",["id":other])
         let model = try await skins("model",["id":id,"slim":true])
         try check(model.entries.first?.slim == true,"切换皮肤模型")
         let renamed = try await skins("rename",["id":id,"name":"自定义角色"])

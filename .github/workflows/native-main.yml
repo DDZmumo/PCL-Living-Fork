@@ -47,7 +47,7 @@ jobs:
 
       - name: Compare CLR4 and .NET 10 resource paths including dangling symlinks
         shell: powershell
-        run: ./scripts/Test-MigrationResourcePaths.ps1 -Mode RequireEquivalent -ReportPath artifacts/native-main/Release/resource-paths.json
+        run: ./Windows/scripts/Test-MigrationResourcePaths.ps1 -Mode RequireEquivalent -ReportPath artifacts/native-main/Release/resource-paths.json
 
       - name: Record the actual source and toolchain
         run: |
@@ -65,7 +65,7 @@ jobs:
             commit = $env:GITHUB_SHA
             configuration = $env:NATIVE_CONFIGURATION
             shared = $sharedRevision
-            mainProject = 'modern/Main/PCL-Living-Fork.Modern.csproj'
+            mainProject = 'Windows/modern/Main/PCL-Living-Fork.Modern.csproj'
             targetFramework = 'net10.0-windows'
             packageRuntime = 'win-x64'
             credentials = 'Optional original LF build inputs; empty public fallback is valid. Exact packaged Main/bundle checked; no external publication.'
@@ -77,7 +77,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           if ($env:GITHUB_SHA -cnotmatch '\A[0-9a-fA-F]{40}\z') { throw 'Expected the actual 40-hex commit SHA.' }
-          $file = Join-Path $env:GITHUB_WORKSPACE 'modern/Main/Modules/Base/ModBase.cs'
+          $file = Join-Path $env:GITHUB_WORKSPACE 'Windows/modern/Main/Modules/Base/ModBase.cs'
           $source = [IO.File]::ReadAllText($file)
           $needle = 'public const string CommitHash = "";'
           if ([regex]::Matches($source, [regex]::Escape($needle)).Count -ne 1) { throw 'Main CommitHash replacement contract changed; review the actual source.' }
@@ -88,7 +88,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $false
-          & dotnet restore tests/PCLLF.Native.Facade.Tests/PCLLF.Native.Facade.Tests.csproj --verbosity minimal "-p:Configuration=$env:NATIVE_CONFIGURATION" 2>&1 |
+          & dotnet restore Windows/tests/PCLLF.Native.Facade.Tests/PCLLF.Native.Facade.Tests.csproj --verbosity minimal "-p:Configuration=$env:NATIVE_CONFIGURATION" 2>&1 |
             Tee-Object -FilePath (Join-Path $env:NATIVE_LOG_DIRECTORY 'restore.log')
           if ($LASTEXITCODE -ne 0) { throw 'The complete native Main/facade graph did not restore.' }
 
@@ -97,7 +97,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $false
-          & dotnet build modern/Main/PCL-Living-Fork.Modern.csproj --configuration $env:NATIVE_CONFIGURATION --no-restore --verbosity minimal -p:ContinuousIntegrationBuild=true --disable-build-servers -nodeReuse:false -m:1 2>&1 |
+          & dotnet build Windows/modern/Main/PCL-Living-Fork.Modern.csproj --configuration $env:NATIVE_CONFIGURATION --no-restore --verbosity minimal -p:ContinuousIntegrationBuild=true --disable-build-servers -nodeReuse:false -m:1 2>&1 |
             Tee-Object -FilePath (Join-Path $env:NATIVE_LOG_DIRECTORY 'main-build.log')
           if ($LASTEXITCODE -ne 0) { throw 'The complete native CSharp Main has build errors; warnings remain recorded for review.' }
 
@@ -106,7 +106,7 @@ jobs:
         if: ${{ !cancelled() && steps.main.outcome == 'success' }}
         run: |
           $ErrorActionPreference = 'Stop'
-          python modern/BuildResources/tests/Test-NativeResources.py --main "modern/Main/bin/$env:NATIVE_CONFIGURATION/net10.0-windows/LivingPCL.dll" --generator "modern/BuildResources/bin/$env:NATIVE_CONFIGURATION/net10.0/ResourceGenerator.dll" --dotnet (Get-Command dotnet).Source
+          python Windows/modern/BuildResources/tests/Test-NativeResources.py --main "Windows/modern/Main/bin/$env:NATIVE_CONFIGURATION/net10.0-windows/LivingPCL.dll" --generator "Windows/modern/BuildResources/bin/$env:NATIVE_CONFIGURATION/net10.0/ResourceGenerator.dll" --dotnet (Get-Command dotnet).Source
           if ($LASTEXITCODE -ne 0) { throw 'Native resource bytes/getters/culture or VB-free input checks failed.' }
 
       - name: Build the isolated actual Main facade checks
@@ -114,7 +114,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $false
-          & dotnet build tests/PCLLF.Native.Facade.Tests/PCLLF.Native.Facade.Tests.csproj --configuration $env:NATIVE_CONFIGURATION --no-restore --verbosity minimal -warnaserror -p:BuildProjectReferences=false -p:ContinuousIntegrationBuild=true --disable-build-servers -nodeReuse:false -m:1 2>&1 |
+          & dotnet build Windows/tests/PCLLF.Native.Facade.Tests/PCLLF.Native.Facade.Tests.csproj --configuration $env:NATIVE_CONFIGURATION --no-restore --verbosity minimal -warnaserror -p:BuildProjectReferences=false -p:ContinuousIntegrationBuild=true --disable-build-servers -nodeReuse:false -m:1 2>&1 |
             Tee-Object -FilePath (Join-Path $env:NATIVE_LOG_DIRECTORY 'facade-build.log')
           if ($LASTEXITCODE -ne 0) { throw 'The isolated real-Main facade test host did not build.' }
 
@@ -127,9 +127,9 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $false
-          $mainProject = Join-Path $env:GITHUB_WORKSPACE 'modern/Main/PCL-Living-Fork.Modern.csproj'
+          $mainProject = Join-Path $env:GITHUB_WORKSPACE 'Windows/modern/Main/PCL-Living-Fork.Modern.csproj'
           $packageDirectory = Join-Path $env:NATIVE_LOG_DIRECTORY 'package'
-          & ./scripts/Build-Release.ps1 -NativeProjectPath $mainProject -OutputPath $packageDirectory -Configuration $env:NATIVE_CONFIGURATION -DotNetPath (Get-Command dotnet).Source 2>&1 |
+          & ./Windows/scripts/Build-Release.ps1 -NativeProjectPath $mainProject -OutputPath $packageDirectory -Configuration $env:NATIVE_CONFIGURATION -DotNetPath (Get-Command dotnet).Source 2>&1 |
             Tee-Object -FilePath (Join-Path $env:NATIVE_LOG_DIRECTORY 'package.log')
           if ($LASTEXITCODE -ne 0) { throw 'Building the genuine native release package failed.' }
 
@@ -196,16 +196,16 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $dotnet = (Get-Command dotnet).Source
-          $mainOutput = "modern/Main/bin/$env:NATIVE_CONFIGURATION/net10.0-windows/win-x64"
-          & ./scripts/tests/Test-NativeBuildCredentials.ps1 -ManagedMainPath "$mainOutput/LivingPCL.dll" -NativeExecutablePath "$env:NATIVE_EXE" -DotNetPath $dotnet
+          $mainOutput = "Windows/modern/Main/bin/$env:NATIVE_CONFIGURATION/net10.0-windows/win-x64"
+          & ./Windows/scripts/tests/Test-NativeBuildCredentials.ps1 -ManagedMainPath "$mainOutput/LivingPCL.dll" -NativeExecutablePath "$env:NATIVE_EXE" -DotNetPath $dotnet
 
       - name: Verify managed and native bridge metadata exception routing
         id: metadata_identity
         if: ${{ !cancelled() && steps.package_roles.outcome == 'success' }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $mainOutput = "modern/Main/bin/$env:NATIVE_CONFIGURATION/net10.0-windows/win-x64"
-          & ./scripts/tests/Test-BridgePayloadIdentity.ps1 -BridgeBuildScript scripts/Build-UpdateBridge.ps1 -NativePayloadPath "$env:NATIVE_EXE" -ManagedPayloadPath "$mainOutput/LivingPCL.dll" -ForeignManagedPath "modern/BuildResources/bin/$env:NATIVE_CONFIGURATION/net10.0/ResourceGenerator.dll" -UnbundledAppHostPath "$mainOutput/LivingPCL.exe" -NativeInspectorProject scripts/native-update-inspector/NativeUpdateInspector.csproj -NativeUpdaterSource modern/Main/Modules/ModernBundleIdentity.cs -EvidenceRoot (Join-Path $env:NATIVE_LOG_DIRECTORY 'bridge-identity') -DotNetPath (Get-Command dotnet).Source
+          $mainOutput = "Windows/modern/Main/bin/$env:NATIVE_CONFIGURATION/net10.0-windows/win-x64"
+          & ./Windows/scripts/tests/Test-BridgePayloadIdentity.ps1 -BridgeBuildScript Windows/scripts/Build-UpdateBridge.ps1 -NativePayloadPath "$env:NATIVE_EXE" -ManagedPayloadPath "$mainOutput/LivingPCL.dll" -ForeignManagedPath "Windows/modern/BuildResources/bin/$env:NATIVE_CONFIGURATION/net10.0/ResourceGenerator.dll" -UnbundledAppHostPath "$mainOutput/LivingPCL.exe" -NativeInspectorProject Windows/scripts/native-update-inspector/NativeUpdateInspector.csproj -NativeUpdaterSource Windows/modern/Main/Modules/ModernBundleIdentity.cs -EvidenceRoot (Join-Path $env:NATIVE_LOG_DIRECTORY 'bridge-identity') -DotNetPath (Get-Command dotnet).Source
 
       - name: Require genuine native cold entry normal close and reopen
         id: cold_entry
@@ -214,7 +214,7 @@ jobs:
         if: ${{ !cancelled() && steps.package_roles.outcome == 'success' }}
         run: |
           $ErrorActionPreference = 'Stop'
-          & powershell -NoProfile -STA -File scripts/Test-NativeLauncherSmoke.ps1 -ExecutablePath "$env:NATIVE_EXE" -WorkspaceRoot "$env:GITHUB_WORKSPACE" -EvidenceRoot (Join-Path $env:NATIVE_LOG_DIRECTORY 'smoke') 2>&1 |
+          & powershell -NoProfile -STA -File Windows/scripts/Test-NativeLauncherSmoke.ps1 -ExecutablePath "$env:NATIVE_EXE" -WorkspaceRoot "$env:GITHUB_WORKSPACE" -EvidenceRoot (Join-Path $env:NATIVE_LOG_DIRECTORY 'smoke') 2>&1 |
             Tee-Object -FilePath (Join-Path $env:NATIVE_LOG_DIRECTORY 'smoke.log')
           if ($LASTEXITCODE -ne 0) { throw 'Actual native cold startup/WM_CLOSE/reopen is failed or pending; inspect the retained evidence.' }
 
@@ -278,7 +278,7 @@ jobs:
         if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && steps.cold_entry.outcome == 'success' && steps.package_roles.outcome == 'success' }}
         run: |
           $ErrorActionPreference = 'Stop'
-          & powershell -NoProfile -STA -File scripts/native-smoke/interaction/Test-NativeLauncherInteraction.ps1 -ExecutablePath "$env:NATIVE_EXE" -WorkspaceRoot "$env:GITHUB_WORKSPACE" -EvidenceRoot (Join-Path $env:NATIVE_LOG_DIRECTORY 'interaction') 2>&1 |
+          & powershell -NoProfile -STA -File Windows/scripts/native-smoke/interaction/Test-NativeLauncherInteraction.ps1 -ExecutablePath "$env:NATIVE_EXE" -WorkspaceRoot "$env:GITHUB_WORKSPACE" -EvidenceRoot (Join-Path $env:NATIVE_LOG_DIRECTORY 'interaction') 2>&1 |
             Tee-Object -FilePath (Join-Path $env:NATIVE_LOG_DIRECTORY 'interaction.log')
           if ($LASTEXITCODE -ne 0) { throw 'Actual Main continuous interaction is failed or pending; original cold qualification retains its independent outcome.' }
 
@@ -305,7 +305,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $false
-          & dotnet run --project tests/PCLLF.Native.Facade.Tests/PCLLF.Native.Facade.Tests.csproj --configuration $env:NATIVE_CONFIGURATION --no-build -- --groups registry-data 2>&1 |
+          & dotnet run --project Windows/tests/PCLLF.Native.Facade.Tests/PCLLF.Native.Facade.Tests.csproj --configuration $env:NATIVE_CONFIGURATION --no-build -- --groups registry-data 2>&1 |
             Tee-Object -FilePath (Join-Path $env:NATIVE_LOG_DIRECTORY 'registry-data-runtime.log')
           if ($LASTEXITCODE -ne 0) { throw 'Real Native Registry migration failed or fresh-profile ownership was not established.' }
 
@@ -317,7 +317,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $output = Join-Path $env:RUNNER_TEMP 'lf-public-slim-compatibility'
-          $baseline = [IO.File]::ReadAllText((Join-Path $env:GITHUB_WORKSPACE 'modern/Main/Modules/Base/ModBase.cs'))
+          $baseline = [IO.File]::ReadAllText((Join-Path $env:GITHUB_WORKSPACE 'Windows/modern/Main/Modules/Base/ModBase.cs'))
           $version = [regex]::Match($baseline, 'const string ReleaseBaselineVersion = "([^"]+)"').Groups[1].Value
           $preview = $baseline -cmatch 'const bool ReleaseBaselineIsPrerelease = true;'
           $publishPackage = $env:GITHUB_REF -ceq 'refs/heads/main' -and $env:GITHUB_EVENT_NAME -ceq 'push'
@@ -336,7 +336,7 @@ jobs:
               }
             }
           }
-          & ./scripts/Build-SlimRelease.ps1 -ProjectPath modern/Main/PCL-Living-Fork.Modern.csproj -OutputPath $output -Configuration Release -DotNetPath (Get-Command dotnet).Source -OfficialRelease
+          & ./Windows/scripts/Build-SlimRelease.ps1 -ProjectPath Windows/modern/Main/PCL-Living-Fork.Modern.csproj -OutputPath $output -Configuration Release -DotNetPath (Get-Command dotnet).Source -OfficialRelease
           $index = Get-Content -LiteralPath (Join-Path $output 'SlimRelease.Artifacts.json') -Raw | ConvertFrom-Json
           if ($index.productVersion -cne $version) { throw 'Official package identity does not match the source version.' }
           if ($index.selfContained -isnot [bool] -or $index.selfContained -or $index.legacyBridgeIncluded -isnot [bool] -or -not $index.legacyBridgeIncluded) { throw 'Public slim package lost legacy compatibility or bundled a runtime.' }
@@ -364,14 +364,14 @@ jobs:
             $actual = (Get-FileHash -LiteralPath (Join-Path $output $artifact.fileName) -Algorithm SHA256).Hash.ToLowerInvariant()
             if ($actual -cne $artifact.sha256) { throw 'Public package receipt hash mismatch.' }
           }
-          $legacyArchive = 'tests/fixtures/legacy-upgrade/lf-8ff80de.zip'
+          $legacyArchive = 'Windows/tests/fixtures/legacy-upgrade/lf-8ff80de.zip'
           if ((Get-FileHash -LiteralPath $legacyArchive -Algorithm SHA256).Hash -ine 'c0583c65e294e20c2c781ea7842f817ac8c57c84cb71cbb7d99a171392883bc3') { throw 'Pinned old product archive digest mismatch.' }
           $legacyProduct = Join-Path $output 'pinned-legacy'
           Expand-Archive -LiteralPath $legacyArchive -DestinationPath $legacyProduct
           $legacyExe = Join-Path $legacyProduct 'PCL-Living-Fork-1.3.4.exe'
           if ((Get-FileHash -LiteralPath $legacyExe -Algorithm SHA256).Hash -ine 'f4c88a842d506c62e812d50493126c5f25a73b0bfa866bb749c0473e2740d151') { throw 'Pinned old product EXE digest mismatch.' }
           $validator = Join-Path $output 'legacy-validator'
-          & dotnet build scripts/native-upgrade/LegacyBridgeValidation.csproj -c Release --output $validator -warnaserror -v:q
+          & dotnet build Windows/scripts/native-upgrade/LegacyBridgeValidation.csproj -c Release --output $validator -warnaserror -v:q
           if ($LASTEXITCODE -ne 0) { throw 'The original legacy validator did not compile.' }
           & (Join-Path $validator 'LegacyBridgeValidation.exe') $legacyExe $exe (Join-Path $output 'publish/LivingPCL.exe')
           if ($LASTEXITCODE -ne 0) { throw 'The original legacy validator did not accept the public update bridge.' }
@@ -559,7 +559,7 @@ jobs:
       - name: Verify the fixed archived legacy product fixture
         run: |
           $ErrorActionPreference = 'Stop'
-          $source = Join-Path $env:GITHUB_WORKSPACE 'tests/fixtures/legacy-upgrade/lf-8ff80de.zip'
+          $source = Join-Path $env:GITHUB_WORKSPACE 'Windows/tests/fixtures/legacy-upgrade/lf-8ff80de.zip'
           if (-not (Test-Path -LiteralPath $source -PathType Leaf) -or ((Get-Item -LiteralPath $source).Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'Pinned legacy product fixture must be an ordinary repository file.' }
           $folder = Join-Path $env:GITHUB_WORKSPACE 'inputs/native-upgrade/legacy-8ff80de'
           New-Item -ItemType Directory -Path $folder -Force | Out-Null
@@ -575,7 +575,7 @@ jobs:
           if ((Get-FileHash -LiteralPath $legacy -Algorithm SHA256).Hash.ToLowerInvariant() -cne 'f4c88a842d506c62e812d50493126c5f25a73b0bfa866bb749c0473e2740d151') { throw 'Pinned actual old EXE SHA mismatch.' }
           "UPGRADE_LEGACY_EXE=$legacy" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "UPGRADE_LEGACY_ZIP=$archive" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          [ordered]@{ repository = 'DDZmumo/PCL-Living-Fork'; run = '41894581233'; head = '8ff80deb1de834efbee2fc6b180cc268dc1eed0e'; artifactId = '13354809865'; artifactName = 'PCL-Living-Fork Release 8ff80de'; archiveDigest = 'sha256:c0583c65e294e20c2c781ea7842f817ac8c57c84cb71cbb7d99a171392883bc3'; archiveSource = 'repository:tests/fixtures/legacy-upgrade/lf-8ff80de.zip'; exeSha256 = 'f4c88a842d506c62e812d50493126c5f25a73b0bfa866bb749c0473e2740d151'; rawArchiveVerified = $true } | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $env:GITHUB_WORKSPACE 'artifacts/native-upgrade/legacy-provenance.json')
+          [ordered]@{ repository = 'DDZmumo/PCL-Living-Fork'; run = '41894581233'; head = '8ff80deb1de834efbee2fc6b180cc268dc1eed0e'; artifactId = '13354809865'; artifactName = 'PCL-Living-Fork Release 8ff80de'; archiveDigest = 'sha256:c0583c65e294e20c2c781ea7842f817ac8c57c84cb71cbb7d99a171392883bc3'; archiveSource = 'repository:Windows/tests/fixtures/legacy-upgrade/lf-8ff80de.zip'; exeSha256 = 'f4c88a842d506c62e812d50493126c5f25a73b0bfa866bb749c0473e2740d151'; rawArchiveVerified = $true } | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $env:GITHUB_WORKSPACE 'artifacts/native-upgrade/legacy-provenance.json')
 
       - name: Require genuine old bridge and actual Native entry protocol cases
         run: |
@@ -583,7 +583,7 @@ jobs:
           # The default cases cover both legacy and current LF staging paths.
           # No ACL mutation is enabled by the workflow. Unknown/pending UI,
           # unobserved phases and forced process cleanup remain nonzero.
-          & powershell -NoProfile -STA -File scripts/Test-NativeUpdateBridge.ps1 -NativeExecutablePath "$env:UPGRADE_NATIVE_EXE" -BridgeExecutablePath "$env:UPGRADE_MANAGED_BRIDGE" -LegacyExecutablePath "$env:UPGRADE_LEGACY_EXE" -ExpectedLegacySha256 'f4c88a842d506c62e812d50493126c5f25a73b0bfa866bb749c0473e2740d151' -LegacyArtifactArchive "$env:UPGRADE_LEGACY_ZIP" -WorkspaceRoot "$env:GITHUB_WORKSPACE" -NativeProjectPath modern/Main/PCL-Living-Fork.Modern.csproj -EvidenceRoot (Join-Path $env:GITHUB_WORKSPACE 'artifacts/native-upgrade/runtime') 2>&1 | Tee-Object -FilePath (Join-Path $env:GITHUB_WORKSPACE 'artifacts/native-upgrade/actual-entry.log')
+          & powershell -NoProfile -STA -File Windows/scripts/Test-NativeUpdateBridge.ps1 -NativeExecutablePath "$env:UPGRADE_NATIVE_EXE" -BridgeExecutablePath "$env:UPGRADE_MANAGED_BRIDGE" -LegacyExecutablePath "$env:UPGRADE_LEGACY_EXE" -ExpectedLegacySha256 'f4c88a842d506c62e812d50493126c5f25a73b0bfa866bb749c0473e2740d151' -LegacyArtifactArchive "$env:UPGRADE_LEGACY_ZIP" -WorkspaceRoot "$env:GITHUB_WORKSPACE" -NativeProjectPath Windows/modern/Main/PCL-Living-Fork.Modern.csproj -EvidenceRoot (Join-Path $env:GITHUB_WORKSPACE 'artifacts/native-upgrade/runtime') 2>&1 | Tee-Object -FilePath (Join-Path $env:GITHUB_WORKSPACE 'artifacts/native-upgrade/actual-entry.log')
           if ($LASTEXITCODE -ne 0) { throw 'Actual old-to-Native update cases failed or remain pending; preserve evidence instead of substituting a fake parent/Main.' }
 
       - name: Preserve actual upgrade protocol evidence on every outcome

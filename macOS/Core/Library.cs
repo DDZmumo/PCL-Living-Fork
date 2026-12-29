@@ -35,6 +35,42 @@ internal static partial class Host {
         Dispatch = action => action(), NotifyChanged = () => {}, Hint = (_,_) => {}, OpenFolder = _ => {}
     });
 
+    // Project the shared reader's single snapshot. Missing NBT tags must remain
+    // absent rather than turning an old world into survival/peaceful by default.
+    private static object WorldSummary(DirectoryInfo world, WorldMetadataInfo? metadata) {
+        static string? Mode(int? value) => value switch {
+            null => null, 0 => "生存", 1 => "创造", 2 => "冒险", 3 => "旁观", _ => $"未知（{value}）"
+        };
+        static string? Difficulty(int? value) => value switch {
+            null => null, 0 => "和平", 1 => "简单", 2 => "普通", 3 => "困难", _ => $"未知（{value}）"
+        };
+        static string? Dimension(string? value) => value switch {
+            "0" or "minecraft:overworld" => "主世界",
+            "-1" or "minecraft:the_nether" => "下界",
+            "1" or "minecraft:the_end" => "末地",
+            _ => value
+        };
+        return new {
+            id = world.Name, name = string.IsNullOrWhiteSpace(metadata?.Name) ? world.Name : metadata.Name,
+            folder = world.FullName, version = metadata?.VersionName ?? "",
+            seed = metadata?.Seed?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "",
+            played = metadata == null || metadata.LastPlayedUtc == DateTime.MinValue ? "" :
+                metadata.LastPlayedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm"),
+            metadata = metadata == null ? null : new {
+                dataVersion = metadata.DataVersion, snapshot = metadata.Snapshot,
+                mode = Mode(metadata.GameMode), difficulty = Difficulty(metadata.Difficulty),
+                hardcore = metadata.Hardcore, commands = metadata.AllowCommands, modded = metadata.WasModded,
+                day = metadata.DayTime is >= 0 ? metadata.DayTime / 24000 : null,
+                ticks = metadata.Time, packs = metadata.EnabledDataPacks?.Length,
+                spawn = metadata.SpawnX is int x && metadata.SpawnY is int y && metadata.SpawnZ is int z
+                    ? $"{x}, {y}, {z}" : null,
+                spawnDimension = Dimension(metadata.SpawnDimension),
+                player = metadata.PlayerX is int px && metadata.PlayerZ is int pz ? $"{px}, {pz}" : null,
+                playerDimension = Dimension(metadata.PlayerDimension)
+            }
+        };
+    }
+
     static object InspectInstance(JObject input, CancellationToken token) {
         string dir = InstanceDirectory(input);
         string saves = Under(dir,"saves"), mods = Under(dir,"mods");
@@ -42,12 +78,15 @@ internal static partial class Host {
         var files = new List<object>();
         if (Directory.Exists(saves)) foreach (var world in new DirectoryInfo(saves).EnumerateDirectories().OrderByDescending(d=>d.LastWriteTimeUtc)) {
             token.ThrowIfCancellationRequested();
-            if (world.Name.StartsWith('.') || world.LinkTarget != null || !File.Exists(Under(world.FullName,"level.dat"))) continue;
+            if (world.Name.StartsWith('.') || world.LinkTarget != null) continue;
+            // A linked metadata file is ineligible, but must not hide every other save.
+            try {
+                if (!File.Exists(Under(world.FullName,"level.dat"))) continue;
+            } catch (IOException) { continue; }
             WorldMetadataInfo? metadata = null;
             try { metadata = WorldMetadataFiles.Read(world.FullName, true, Boundary); }
-            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException) { }
-            worlds.Add(new { id=world.Name, name=metadata?.Name ?? world.Name, version=metadata?.VersionName ?? "",
-                seed=metadata?.Seed?.ToString() ?? "", played=metadata?.LastPlayedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? "" });
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or OverflowException) { }
+            worlds.Add(WorldSummary(world, metadata));
         }
         if (Directory.Exists(mods)) foreach (var file in new DirectoryInfo(mods).EnumerateFiles().OrderBy(f=>f.Name)) {
             token.ThrowIfCancellationRequested();

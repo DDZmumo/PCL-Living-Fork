@@ -58,6 +58,7 @@ internal static partial class Host {
                     "localResources" => LocalResources(input, token),
                     "localImport" => await LocalImport(input, token),
                     "localFolder" => LocalFolder(input),
+                    "schematicPreview" => SchematicPreview(input, token),
                     "bindings" => Bindings(input, token),
                     "bindKey" => BindKey(input, token),
                     "recentWorld" => RecentWorld(input, token),

@@ -241,7 +241,25 @@ internal static partial class Host {
             BindDirectory(request);
             string java = await CheckRuntimeLinks(root);
             var entry = JObject.FromObject(await Catalog(request, default))["versions"]!.Single();
-            Require(entry.Value<string>("id") == "1.21.1" && entry.Value<string>("date") == "2024-08-08", "Catalog contract.");
+            Require(entry.Value<string>("id") == "1.21.1" && entry.Value<string>("date") == "2024-08-08" &&
+                entry.Value<string>("wikiSlug") == "Java版1.21.1", "Catalog contract.");
+            foreach (var (version, type, expected) in new (string, string, string?)[] {
+                ("23w12a", "snapshot", "23w12a"),
+                ("3D Shareware v1.34", "snapshot", "3D_Shareware_v1.34"),
+                ("1.14_combat-3", "snapshot", "Java版Combat_Test_3"),
+                ("b1.9-pre6", "old_beta", "Java版Beta_1.9_Prerelease_6"),
+                ("a1.2.6", "old_alpha", "Java版Alpha_v1.2.6"),
+                ("inf-20100618", "old_alpha", "Java版Infdev_20100618"),
+                ("c0.30_survival", "old_alpha", "Java版Classic_0.30（生存模式）"),
+                ("rd-132211", "old_alpha", "Java版Pre-classic_rd-132211"),
+                ("unknown", "old_alpha", null)
+            }) {
+                var sample = new JObject { ["id"] = version, ["type"] = type, ["releaseTime"] = "2011-01-01T00:00:00Z" };
+                Require(CatalogEntry(sample).wikiSlug == expected, "Version wiki mapping: " + version);
+            }
+            Require(typeof(PCLCS.LegacyServerAddress).Assembly == typeof(PCLCS.McVersion).Assembly,
+                "Server address parser must come from the shared core.");
+            Console.WriteLine("Shared version wiki mapping and server address parser passed.");
             await CheckMetrics(request);
             await CheckLaunchPlan(root, java, "1.21.1", fabric: false, demo: true);
             await CheckLaunchPlan(root, java, "1.21.1", fabric: false, demo: false);

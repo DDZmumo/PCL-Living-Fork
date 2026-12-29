@@ -10,6 +10,5 @@
     <Compile Include="../Core/CurseForge.cs;../Core/CursePack.cs" Link="Core/%(Filename)%(Extension)" />
     <Compile Include="../Core/Modpack.cs" Link="Core/Modpack.cs" />
     <Compile Include="../Core/Paths.cs;../Core/Install*.cs;../Core/Assets.cs;../Core/LaunchProfile.cs;../Core/Launch.cs;../Core/Java.cs" Link="Core/%(Filename)%(Extension)" />
-    <Compile Include="../../PCLCS/Launch/LegacyServerAddress.cs" Link="Shared/LegacyServerAddress.cs" />
   </ItemGroup>
 </Project>
