@@ -1,0 +1,189 @@
+// SPDX-License-Identifier: MPL-2.0
+// PCLLF GlassSkinLibrary layout. Import, selection, assignment and deletion
+// use the same store and actions as the classic interface.
+import SwiftUI
+import AppKit
+
+extension SkinLibrary {
+    var workbenchLibrary:some View {
+        ProfileSplit {
+            VStack(spacing:0) {
+                ProfileHeader(text:"皮肤库",back:{desk.goToAccount()})
+                GeometryReader {box in
+                    ScrollView {
+                        VStack(spacing:8) {
+                            Spacer(minLength:0)
+                            ZStack(alignment:.bottom) {
+                                Ellipse().fill(RadialGradient(colors:[.black.opacity(0.3),.clear],center:.center,startRadius:1,endRadius:74))
+                                    .frame(width:150,height:26)
+                                LFTextureViewer(skin:previewSkin,cape:previewCape,slim:!cape && item?.model==1,back:cape)
+                                    .frame(width:169,height:min(250,max(150,box.size.height-270)))
+                                    .help("拖动旋转模型")
+                            }
+                            Text(item?.name ?? (cape ? "未选择披风":"默认皮肤"))
+                                .font(.system(size:18,weight:.semibold)).lineLimit(1).minimumScaleFactor(0.72)
+                            if let item {
+                                Text(detail(item)).font(.system(size:11.5)).opacity(0.8)
+                                if !cape {
+                                    HStack(spacing:6) {
+                                        modelButton(item,0,"经典")
+                                        modelButton(item,1,"纤细")
+                                    }.padding(.top,4)
+                                }
+                            }
+                            Spacer(minLength:6)
+                            if !desk.prefs.loginLegacyName.isEmpty {
+                                Picker("离线角色",selection:Binding(get:{desk.prefs.loginLegacyName.first ?? ""},set:{
+                                    desk.useOffline($0);desk.skinAction(cape:cape)
+                                })) {
+                                    ForEach(desk.prefs.loginLegacyName,id:\.self){Text($0).tag($0)}
+                                }.font(.system(size:12))
+                            }
+                            Button {desk.assignTexture(item,cape:cape)} label:{
+                                Text("应用到离线账号").frame(maxWidth:.infinity)
+                            }.buttonStyle(ProfilePill()).disabled(item==nil)
+                            Button(cape ? "取消披风":"恢复默认皮肤"){desk.assignTexture(nil,cape:cape)}
+                                .buttonStyle(.plain).font(.system(size:12)).disabled(wearing==nil)
+                            Text("离线外观仅供启动器预览").font(.system(size:11)).opacity(0.73)
+                        }.padding(.horizontal,16).padding(.vertical,12)
+                            .frame(maxWidth:.infinity,minHeight:box.size.height)
+                            .disabled(desk.skinBusy || !desk.canChange)
+                    }
+                }
+            }
+        } scene:{
+            VStack(alignment:.leading,spacing:0) {
+                ViewThatFits(in:.horizontal) {
+                    HStack(spacing:10) {libraryTabs;Spacer(minLength:1);libraryTools}
+                    VStack(alignment:.leading,spacing:6) {libraryTabs;libraryTools}
+                }.padding(.top,5).padding(.trailing,105).padding(.bottom,14)
+                if entries.isEmpty {
+                    VStack(spacing:12) {
+                        if desk.skinBusy {ProgressView().controlSize(.small)}
+                        else {
+                            LFIcon(cape ? "CapeLogo":"WardrobeLogo",34)
+                            Text(cape ? "还没有披风":"皮肤库是空的").font(.system(size:16,weight:.medium))
+                            Button(cape ? "导入披风":"导入皮肤"){desk.importTexture(cape:cape)}.buttonStyle(ProfilePill())
+                        }
+                    }.frame(maxWidth:.infinity).frame(height:205)
+                        .modifier(GlassShape(fill:GlassColors(light:desk.isLight).card.opacity(0.64))).glassRegion()
+                } else {
+                    ScrollView {
+                        LazyVGrid(columns:[GridItem(.adaptive(minimum:127,maximum:152),spacing:12)],alignment:.leading,spacing:12) {
+                            ForEach(entries) {entry in
+                                LibraryTile(entry:entry,folder:dir,cape:cape,active:entry==item,detail:detail(entry),
+                                            choose:{selected=entry.id},rename:{renameTexture(entry)},remove:{deleteTexture(entry)})
+                            }
+                        }.padding(.top,5).padding(.bottom,12).padding(.horizontal,2)
+                    }
+                }
+                Spacer(minLength:0)
+            }
+        }
+    }
+    private func modelButton(_ entry:LFSkin,_ index:Int,_ text:String)->some View {
+        Button(text) {
+            guard entry.model != index else {return}
+            desk.skinAction(cape:false,operation:"model",extra:["id":entry.id,"slim":index==1])
+        }.buttonStyle(ProfilePill(active:entry.model==index))
+    }
+    private var libraryTabs:some View {
+        HStack(spacing:6) {
+            Text("皮肤库").font(.system(size:22,weight:.semibold)).shadow(radius:4).padding(.trailing,8)
+            Button("皮肤"){desk.areaAccount="Skins"}.buttonStyle(ProfilePill(active:!cape))
+            Button("披风"){desk.areaAccount="Capes"}.buttonStyle(ProfilePill(active:cape))
+        }.fixedSize()
+    }
+    private var libraryTools:some View {
+        HStack(spacing:2) {
+            GlassTool("导入 PNG",size:32,action:{desk.importTexture(cape:cape)}) {Image(systemName:"square.and.arrow.down")}
+            GlassTool("打开文件夹",size:32,action:{desk.openFolder(dir)}) {Image(systemName:"folder")}
+            GlassTool("刷新",size:32,action:{desk.skinAction(cape:cape)}) {Image(systemName:"arrow.clockwise")}
+        }.padding(3).modifier(GlassShape(fill:GlassColors(light:desk.isLight).card.opacity(0.65)))
+            .glassRegion().disabled(desk.skinBusy)
+    }
+}
+
+private struct LibraryTile:View {
+    @EnvironmentObject var desk:Desk
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    let entry:LFSkin
+    let folder:URL
+    let cape:Bool
+    let active:Bool
+    let detail:String
+    let choose:()->Void
+    let rename:()->Void
+    let remove:()->Void
+    @State private var over=false
+    @State private var art:CGImage?
+    var body:some View {
+        let colors=GlassColors(light:desk.isLight)
+        Button(action:choose) {
+            VStack(spacing:4) {
+                Group {
+                    if let art {
+                        WorkbenchPixels(image:art)
+                    } else {LFIcon(cape ? "CapeLogo":"WardrobeLogo",30)}
+                }.frame(width:62,height:120).padding(.bottom,6)
+                Text(entry.name).font(.system(size:13.5,weight:.semibold)).lineLimit(1)
+                Text(detail).font(.system(size:11.5)).opacity(0.77).lineLimit(1).minimumScaleFactor(0.7)
+            }.padding(.horizontal,8).padding(.vertical,14).frame(maxWidth:.infinity)
+                .modifier(GlassShape(fill:colors.card.opacity(over ? 0.74:0.53),radius:14))
+                .overlay(RoundedRectangle(cornerRadius:14).strokeBorder(colors.ink,lineWidth:active ? 1.8:0))
+                .contentShape(Rectangle()).glassRegion()
+        }.buttonStyle(PressStyle()).overlay(alignment:.top) {
+            if over {
+                HStack {
+                    GlyphButton("pencil","重命名",size:24,action:rename)
+                    Spacer()
+                    GlyphButton("trash","删除",size:24,action:remove)
+                }.padding(5).disabled(desk.skinBusy)
+            }
+        }.onHover{over=$0}.offset(y:over ? -3:0)
+            .animation(reduced || !desk.prefs.uiAnimation ? nil:.easeOut(duration:0.16),value:over)
+            .contextMenu {
+                Button("重命名",action:rename)
+                Button("删除",role:.destructive,action:remove)
+            }
+            .task(id:entry) {
+                guard let file=try? folder.confined(entry.id) else {return}
+                let isCape=cape,slim=entry.model==1
+                let result=await Task.detached(priority:.utility) { SkinTileImage.render(file,cape:isCape,slim:slim) }.value
+                if !Task.isCancelled {art=result}
+            }
+    }
+}
+
+// Reuse the front faces defined in GlassSkinRender.FrontView, leaving the
+// single interactive SceneKit view on the left. The grid needs no Metal views.
+enum SkinTileImage {
+    static func render(_ file:URL,cape:Bool,slim:Bool)->CGImage? {
+        guard let source=LFFrame.photo(file,maxSize:2048),source.width>=64,source.width%64==0 else {return nil}
+        let scale=source.width/64
+        if cape {return source.cropping(to:CGRect(x:scale,y:scale,width:10*scale,height:16*scale))}
+        guard source.height==source.width || source.height*2==source.width,
+              let face=ProfileSkin.face(source),
+              let ctx=CGContext(data:nil,width:16*scale,height:32*scale,bitsPerComponent:8,bytesPerRow:64*scale,
+                                space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue) else {return nil}
+        ctx.interpolationQuality = .none
+        func part(_ sx:Int,_ sy:Int,_ x:Int,_ y:Int,_ w:Int,_ h:Int,mirror:Bool=false) {
+            guard let pixels=source.cropping(to:CGRect(x:sx*scale,y:sy*scale,width:w*scale,height:h*scale)) else {return}
+            ctx.saveGState()
+            if mirror {ctx.translateBy(x:CGFloat((2*x+w)*scale),y:0);ctx.scaleBy(x:-1,y:1)}
+            ctx.draw(pixels,in:CGRect(x:x*scale,y:(32-y-h)*scale,width:w*scale,height:h*scale))
+            ctx.restoreGState()
+        }
+        ctx.draw(face,in:CGRect(x:4*scale,y:24*scale,width:8*scale,height:8*scale))
+        let arm=slim ? 3:4
+        part(20,20,4,8,8,12);part(44,20,4-arm,8,arm,12);part(4,20,4,20,4,12)
+        if source.height==source.width {
+            part(36,52,12,8,arm,12);part(20,52,8,20,4,12)
+            part(20,36,4,8,8,12);part(44,36,4-arm,8,arm,12);part(52,52,12,8,arm,12)
+            part(4,36,4,20,4,12);part(4,52,8,20,4,12)
+        } else {
+            part(44,20,12,8,arm,12,mirror:true);part(4,20,8,20,4,12,mirror:true)
+        }
+        return ctx.makeImage()
+    }
+}

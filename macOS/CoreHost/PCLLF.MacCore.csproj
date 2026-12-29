@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Only the macOS bridge is new. Compile the original LF Core via its own project. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <TargetFramework>net10.0</TargetFramework>
+    <RuntimeIdentifier>osx-arm64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <AssemblyName>PCLLF.MacCore</AssemblyName>
+    <RootNamespace>PCLLF.Mac</RootNamespace>
+    <Version>1.8.3</Version>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <PublishTrimmed>false</PublishTrimmed>
+    <PublishReadyToRun>false</PublishReadyToRun>
+    <PublishSingleFile>false</PublishSingleFile>
+    <UseAppHost>true</UseAppHost>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="fNbt" Version="1.0.0" />
+    <Compile Include="../../PCLLF.WorldPreview.Core/**/*.cs" Exclude="../../PCLLF.WorldPreview.Core/Seed/CubiomesBridge.cs;../../PCLLF.WorldPreview.Core/**/obj/**;../../PCLLF.WorldPreview.Core/**/bin/**" />
+    <Compile Include="../../SchematicKit/Schematic*.cs" />
+    <ProjectReference Include="../../modern/Core/PCLLF.Core.csproj" />
+  </ItemGroup>
+  <Target Name="PCLLFExtractClassic" BeforeTargets="CoreCompile">
+    <Exec Command="python3 &quot;../Tools/extract-controllers.py&quot; &quot;$(IntermediateOutputPath)ClassicHandlers.g.cs&quot;" />
+    <ItemGroup>
+      <Compile Include="$(IntermediateOutputPath)ClassicHandlers.g.cs" />
+      <Compile Include="$(IntermediateOutputPath)CubiomesBridge.g.cs" />
+      <Compile Include="$(IntermediateOutputPath)SchematicService.g.cs" />
+      <Compile Include="$(IntermediateOutputPath)TerracottaConnection.g.cs" />
+    </ItemGroup>
+  </Target>
+</Project>
