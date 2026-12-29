@@ -65,17 +65,40 @@ import AVFoundation
 struct WallpaperVideoLayer:NSViewRepresentable {
     let player:AVQueuePlayer
     let paused:Bool
+    var tileSize:CGSize? = nil
     final class Surface:NSView {
         private let video = AVPlayerLayer()
+        private let columns = CAReplicatorLayer()
+        private let rows = CAReplicatorLayer()
+        var tileSize:CGSize? {didSet {if oldValue != tileSize {needsLayout = true}}}
         private var paused = false
         override init(frame:NSRect) {
             super.init(frame:frame)
             video.videoGravity = .resize
             wantsLayer = true
-            layer = video
+            layer = rows
+            rows.masksToBounds = true
+            rows.addSublayer(columns)
+            columns.addSublayer(video)
         }
         required init?(coder:NSCoder) {nil}
         override func hitTest(_ point:NSPoint)->NSView? {nil}
+        override func layout() {
+            super.layout()
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            // Replicate one muted decoder instead of allocating one player per tile.
+            let source = tileSize ?? bounds.size
+            let width = max(1,source.width,bounds.width/64)
+            let height = max(1,source.height,bounds.height/64)
+            columns.frame = CGRect(x:0,y:bounds.height-height,width:bounds.width,height:height)
+            video.frame = CGRect(x:0,y:0,width:width,height:height)
+            columns.instanceCount = max(1,Int(ceil(bounds.width/width)))
+            columns.instanceTransform = CATransform3DMakeTranslation(width,0,0)
+            rows.instanceCount = max(1,Int(ceil(bounds.height/height)))
+            rows.instanceTransform = CATransform3DMakeTranslation(0,-height,0)
+            CATransaction.commit()
+        }
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             NotificationCenter.default.removeObserver(self,name:NSWindow.didChangeOcclusionStateNotification,object:nil)
@@ -100,6 +123,9 @@ struct WallpaperVideoLayer:NSViewRepresentable {
         }
     }
     func makeNSView(context:Context)->Surface {Surface(frame:.zero)}
-    func updateNSView(_ view:Surface,context:Context) {view.display(player,paused:paused)}
+    func updateNSView(_ view:Surface,context:Context) {
+        view.tileSize = tileSize
+        view.display(player,paused:paused)
+    }
     static func dismantleNSView(_ view:Surface,coordinator:()) {view.display(nil,paused:true)}
 }

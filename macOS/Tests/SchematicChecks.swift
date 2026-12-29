@@ -71,6 +71,7 @@ import Foundation
         try WorkbenchTests.require(points==[[0,0,0,0],[1,0,0,1],[0,1,0,0],[0,1,1,0],[1,1,1,0],[2,1,1,1]],"投影坐标与调色板索引")
         let repeated:SchematicModel = try await Core.call(.schematicPreview,request)
         try WorkbenchTests.require(repeated.voxels==scene.voxels && (try Data(contentsOf:file))==bytes,"重复预览保持文件及几何数据不变")
+        try await VoxelSceneChecks.schematic(request,instance:instance,out:out)
 
         try sponge(2,1,1,[0,3]).write(to:file,options:.atomic)
         try await reject(request,"已被替换的文件")
@@ -104,6 +105,7 @@ import Foundation
         try sponge(17,9,13,structure).write(to:file,options:.atomic)
         let bridge:SchematicModel = try await Core.call(.schematicPreview,try await selection())
         try await PresentationChecks.run(bridge,out:out)
+        try await ExplorerPresentationChecks.run(bridge:bridge,input:try await selection(),out:out)
         try sponge(1,1,1,[31]).write(to:file,options:.atomic)
         try await reject(try await selection(),"越界调色板索引")
 

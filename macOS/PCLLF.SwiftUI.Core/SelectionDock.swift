@@ -47,7 +47,7 @@ private struct DockCommand:View {
         Button(action:item.run) {
             HStack(spacing:5.5) {
                 glyph
-                if density != .icons {Text(verbatim:item.title).font(.system(size:12.5,weight:.medium)).lineLimit(1)}
+                if density != .icons {Text(verbatim:NativeText.localized(item.title)).font(.system(size:12.5,weight:.medium)).lineLimit(1)}
             }
             .padding(.leading,density == .full ? 9:density == .tight ? 5:0)
             .padding(.trailing,density == .full ? 10:density == .tight ? 5:0)
@@ -64,7 +64,7 @@ private struct DockCommand:View {
         }
         .buttonStyle(Feedback()).focused($focus).disabled(!item.enabled)
         .onHover {hover = $0}.animation(style.fade,value:hover)
-        .help(item.title).accessibilityLabel(item.title)
+        .help(NativeText.localized(item.title)).accessibilityLabel(NativeText.localized(item.title))
         .padding(.horizontal,density == .full ? 2:density == .tight ? 1:0)
     }
 }
@@ -95,7 +95,7 @@ struct SelectionDock:View {
         HStack(spacing:0) {
             HStack(spacing:7) {
                 if density != .icons {Circle().fill(accent).frame(width:6,height:6)}
-                Text(verbatim:density == .icons ? String(count):status)
+                Text(verbatim:density == .icons ? String(count):NativeText.message(status))
                     .font(.system(size:12.5,weight:.semibold)).lineLimit(1).monospacedDigit()
             }.padding(.leading,density == .icons ? 4:10)
                 .padding(.trailing,density == .icons ? 4:11).frame(height:32)

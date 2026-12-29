@@ -61,7 +61,13 @@ internal static partial class Host {
             Require(choices["versions"]!.Single()["forge"]!.ToString() == "52.0.16","OptiFine catalog lost Forge requirement.");
             await Reject<InvalidDataException>(InstallSample);
             Require(calls == 0 && !Directory.Exists(Under(root,"versions",id)),"Unverified OptiFine published.");
+            var save = new JObject {["root"]=root,["id"]="1.21.1",["component"]="optifine",
+                ["version"]=TestOptiFine,["name"]="OptiFine standalone.jar"};
+            await Reject<InvalidDataException>(()=>SaveComponentFile(save,default));
             OptiFinePins.Value[TestOptiFine] = Server.SetOptiFine(false);
+            await SaveComponentFile(save,default);
+            Require(File.Exists(Under(root,"OptiFine standalone.jar")) && calls==0, "OptiFine save unexpectedly ran a processor.");
+            await Reject<IOException>(()=>SaveComponentFile(save,default));
             await Reject<IOException>(() => ResolveOptiFine(input,"1.21.1",ModLoaders.Forge,"52.0.15",TestOptiFine,default));
             await Reject<IOException>(() => ResolveOptiFine(input,"1.21.1",ModLoaders.Fabric,"0.16.14",TestOptiFine,default));
             var mod = await ResolveOptiFine(input,"1.21.1",ModLoaders.Forge,"52.0.16",TestOptiFine,default);

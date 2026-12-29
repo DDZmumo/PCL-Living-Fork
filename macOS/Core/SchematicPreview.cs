@@ -5,8 +5,8 @@ using SchematicKit;
 namespace PCLLF.Mac;
 
 internal static partial class Host {
-    // Keep the full model in the short-lived C# process. Only a bounded grid and
-    // the exact material counts cross the pipe, even for multi-region files.
+    // Metadata and a light fallback use a bounded overview. The Metal viewer
+    // requests the original, oriented block states through the scene action.
     static object SchematicPreview(JObject input, CancellationToken token) {
         var (kind,folder) = ResourceFolder(input);
         if (kind != 4) throw new IOException("请选择投影文件。");
@@ -16,6 +16,11 @@ internal static partial class Host {
         ValidateLocalSelection(input,folder,kind);
         if (data.Error != null && meta.Format != SchematicFormat.Mcedit)
             throw new InvalidDataException(data.Error);
+        if (input.Value<string>("action")=="scene") {
+            var scene = SchematicScene(input,data,token);
+            ValidateLocalSelection(input,folder,kind);
+            return scene;
+        }
         var counts = new Dictionary<string,int>(StringComparer.Ordinal);
         foreach (var block in data.Blocks) {
             token.ThrowIfCancellationRequested();
@@ -50,7 +55,9 @@ internal static partial class Host {
             info=meta.BuildDetailText(file,new FileInfo(file).Length),
             dimensions=data.IsEmpty ? meta.EnclosingSize : $"{data.Width} × {data.Height} × {data.Length}",
             warning=data.Error ?? (data.IsEmpty ? "未找到可预览的非空气方块。" : null),
-            count=data.Blocks.Count, scale, palette, voxels
+            count=data.Blocks.Count, scale, palette, voxels,
+            bottom=data.IsEmpty ? (int?)null:data.Blocks.Min(b=>b.Y),
+            top=data.IsEmpty ? (int?)null:data.Blocks.Max(b=>b.Y)
         };
     }
 }

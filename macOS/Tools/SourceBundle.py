@@ -21,10 +21,21 @@ CORE = "modern/Core/PCLLF.Core.csproj"
 REQUIRED = {
     SOLUTION, CORE, "global.json", "NOTICE.md", "LICENCE", "LICENSE",
     "LICENSE-MPL-2.0.txt", "THIRD-PARTY-NOTICES.md", "licenses/manifest.json",
-    "PCLLF.MMCC.Core/LICENSE", "MeloongCore/LICENSE.txt",
+    "PCLLF.MMCC.Core/LICENSE", "PCLLF.Agent.Core/LICENSE", "MeloongCore/LICENSE.txt",
     "macOS/Info.plist", "macOS/Package.swift", "macOS/build.sh", "macOS/README.md",
     "macOS/App/Workbench.swift", "macOS/PCLLF.SwiftUI.Core/Menu.swift", "macOS/CONTROLS.md", "macOS/PARITY.md",
     "macOS/Tools/Icon.swift", "macOS/Tools/Sidebar.py", "macOS/Tools/SourceBundle.py",
+    "macOS/Tools/CheckMigration.py", "macOS/Tools/Localization.py", "macOS/Resources/Localization/en-US.json",
+    "macOS/PCLLF.SwiftUI.Core/LocalBuildSession.swift", "macOS/PCLLF.SwiftUI.Core/CurseAccess.swift",
+    "PCLLF.Agent.Core/Tools/DarwinWorkspace.cs", "PCLLF.Agent.Core/Tools/DarwinWorkspaceCommit.cs",
+    "tests/PCLLF.Agent.Tests/DarwinWorkspaceTests.cs", "macOS/Tools/WorldGenWorker/README.md",
+    "macOS/Tests/AgentFixture.py", "macOS/Tools/Cubiomes/bridge.c", "macOS/Tools/Cubiomes/prepare.py",
+    "macOS/Tools/WorldGenWorker/build.sh", "macOS/Tools/WorldGenWorker/ClientHashes.json",
+    "macOS/Tools/WorldGenWorker/src/Worker.java", "macOS/Tools/WorldGenWorker/src/VanillaLevel.java",
+    "macOS/Tools/WorldGenWorker/src/GameSymbols.java",
+    "macOS/Resources/Guides.json","macOS/Resources/HomePresets.json",
+    "macOS/Tools/LegacyBootstrap.java", "macOS/Tools/GameWindow.m", "macOS/Tests/UpdateProbe.c",
+    "macOS/Tools/Cubiomes/build.sh", "macOS/Tools/Cubiomes/SHA256SUMS","macOS/Tools/Cubiomes/UPSTREAM.md",
 }
 OMIT = {".git", ".github", ".build", ".swiftpm", "__pycache__", "bin", "obj", "dist", "classic"}
 
@@ -64,21 +75,26 @@ def sources():
     resources = "macOS/Resources" if (ROOT / "macOS/Resources").is_dir() else "macOS/Assets"
     required.update(f"{resources}/{name}" for name in ("Version.txt", "Sidebar.json", "SOURCES.md"))
 
-    paths = dict(tracked(ROOT, "macOS", "PCLCS", "modern/Core", "PCLLF.MMCC.Core",
-                         "SchematicKit.Core", "licenses", *[p for p in REQUIRED if "/" not in p]))
+    paths = dict(tracked(ROOT, "macOS", "PCLCS", "modern/Core", "PCLLF.MMCC.Core", "PCLLF.Agent.Core",
+                         "tests/PCLLF.WorldPreview.Tests", "tests/PCLLF.Agent.Tests",
+                         "SchematicKit.Core", "PCLLF.WorldPreview.Core", "licenses", *[p for p in REQUIRED if "/" not in p]))
     paths.update(tracked(shared, "Shared", "LICENSE.txt"))
     selected = {}
     for name, mode in paths.items():
         path = Path(name)
-        if OMIT.intersection(path.parts) or name.lower().endswith((".dll", ".exe", ".xaml", ".xaml.cs")):
+        if OMIT.intersection(path.parts) or name.lower().endswith((".dll", ".exe", ".xaml", ".xaml.cs", ".ps1",
+                                                                  ".dylib", ".class", ".pyc", ".vbproj")):
             continue
+        if path.name in {"DefaultBackground.png", "DefaultBackgroundNight.png"}:
+            raise ValueError("经典界面壁纸不属于 Mac 现代工作台的打包输入")
         if name.endswith(".csproj") and name not in projects:
             continue
         if not (name in required or
-                name.startswith(("licenses/", resources + "/", "macOS/Core/", "macOS/InstallChecks/",
+                name.startswith(("licenses/", resources + "/", "macOS/Core/", "macOS/Assistant/", "macOS/InstallChecks/",
                                  "macOS/Tests/", "macOS/App/", "macOS/PCLLF.SwiftUI.Core/", "macOS/Tools/")) or
-                (name.endswith(".cs") and name.startswith(("PCLCS/", "PCLLF.MMCC.Core/",
-                                                          "SchematicKit.Core/", "MeloongCore/Shared/")))):
+                (name.endswith(".cs") and name.startswith(("PCLCS/", "PCLLF.MMCC.Core/", "PCLLF.Agent.Core/",
+                                                          "SchematicKit.Core/", "PCLLF.WorldPreview.Core/", "MeloongCore/Shared/",
+                                                          "tests/PCLLF.WorldPreview.Tests/", "tests/PCLLF.Agent.Tests/")))):
             continue
         file = ROOT / path
         if mode not in (0o100644, 0o100755) or not file.is_file() or file.resolve() != file:

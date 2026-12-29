@@ -25,7 +25,7 @@ extension GameRelease {
         if !pinned,let lore,!lore.isEmpty {return lore}
         let when = ReleaseClock.display(published) ?? date.replacingOccurrences(of:"-",with:"/")
         if !pinned {return when}
-        return "最新" + channel.rawValue + (when.isEmpty ? "":"，发布于 "+when)
+        return NativeText.format("最新{0}",NativeText.localized(channel.rawValue)) + (when.isEmpty ? "":NativeText.localized("，发布于 ")+when)
     }
     static func pinned(_ versions:[Self])->[Self] {
         let release = versions.first{$0.channel == .release}
@@ -63,7 +63,7 @@ extension WorkbenchStore {
     func saveVersion(_ game:GameRelease,server:Bool) {
         guard !preview,!exclusiveBusy else {return}
         let dialog = NSSavePanel()
-        dialog.title = server ? "下载服务端":"另存为"
+        dialog.title = NativeText.localized(server ? "下载服务端":"另存为")
         dialog.nameFieldStringValue = game.id + (server ? "-server.jar":".jar")
         dialog.canCreateDirectories = true
         guard dialog.runModal() == .OK,let url = dialog.url else {return}
@@ -97,13 +97,15 @@ struct VersionOptions {
     var version = ""
     var api:ApiVersion?
     var optiFine:OptiFineChoice?
+    var bridge:OptiFabricChoice?
+    var paired:Bool {loader != .fabric || (optiFine != nil) == (bridge != nil)}
     var apiIsManual = false
     var name:String
     var nameEdited = false
     let game:String
     init(game:String) {self.game = game;name = game}
     mutating func change(_ loader:Loader,_ version:String) {
-        if self.loader != loader || self.version != version {optiFine = nil}
+        if self.loader != loader || self.version != version {optiFine = nil;bridge = nil}
         self.loader = loader
         self.version = version
         if loader != .fabric {api = nil;apiIsManual = false}
@@ -112,6 +114,7 @@ struct VersionOptions {
         switch loader {
         case .vanilla:name = game
         case .fabric:name = game+"-Fabric "+tag
+        case .liteLoader:name = game+"-LiteLoader"
         case .forge:name = game+"-Forge_"+version
         case .neoforge:name = game+"-NeoForge_"+tag
         }
@@ -171,7 +174,7 @@ struct FabricApiCard:View {
             } else {
                 DownloadStatus(message:"正在获取 Fabric API…",error:error){revision += 1}
             }
-        }.disabled(options?.isEmpty == true).opacity(options?.isEmpty == true ? 0.55:1)
+        }.disabled(options?.isEmpty == true && choice.api == nil).opacity(options?.isEmpty == true && choice.api == nil ? 0.55:1)
         .task(id:revision) {
             guard !store.preview else {return}
             loading = true

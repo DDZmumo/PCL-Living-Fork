@@ -21,8 +21,9 @@ internal sealed class TransferMetrics : IAsyncDisposable {
     private long? downloadRate, readRate, writeRate;
 
     internal static TransferMetrics? Observe(string operation, Action<object> emit) => operation switch {
-        "completeDependencies" or "cursePack" or "updateLocal" or "install" or "repair" or "runtime" or "modpack" or "packFile" or "resource" or "saveVersion" or "saveResource" => new(emit, true, true),
-        "localImport" or "worldResource" => new(emit, false, true),
+        "saveComponent" or "components" or "packUpdate" or "completeDependencies" or "cursePack" or "updateLocal" or "install" or "repair" or "runtime" or "modpack" or "packFile" or "resource" or "saveVersion" or "saveResource" => new(emit, true, true),
+        "packExport" or "localImport" or "worldResource" or "history" or "worldBackup" or "backup" or "restore" or "resourceExport" => new(emit, false, true),
+        "terracotta" or "launcherUpdate" or "fileDownload" => new(emit,true,true),
         "launch" => new(emit, false, false),
         _ => null
     };

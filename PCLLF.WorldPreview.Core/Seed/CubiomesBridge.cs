@@ -13,8 +13,17 @@ internal static partial class CubiomesBridge
         (name, _, _) => name == Library ? Module.Value : IntPtr.Zero);
     static IntPtr Load()
     {
+        if (OperatingSystem.IsMacOS() && RuntimeInformation.ProcessArchitecture == Architecture.Arm64)
+        {
+            // Resolve only the signed application component; never search
+            // DYLD paths, a world directory, or a launcher download cache.
+            var local = new FileInfo(Path.Combine(AppContext.BaseDirectory, "libcubiomes_pcl.dylib"));
+            if (!local.Exists || local.LinkTarget != null || local.Length is < 1 or > 16777216)
+                throw new InvalidDataException("缺少内置的 Apple 芯片版种子计算库。");
+            return NativeLibrary.Load(local.FullName);
+        }
         if (!OperatingSystem.IsWindows() || RuntimeInformation.ProcessArchitecture != Architecture.X64)
-            throw new PlatformNotSupportedException("种子预测需要 Windows x64。");
+            throw new PlatformNotSupportedException("种子预测需要 macOS arm64 或 Windows x64。");
         using var stream = typeof(CubiomesBridge).Assembly.GetManifestResourceStream(Library + ".dll")!;
         var hash = SHA256.HashData(stream);
         string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),

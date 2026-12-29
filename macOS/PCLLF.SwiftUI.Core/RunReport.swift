@@ -5,6 +5,27 @@ import UniformTypeIdentifiers
 import Darwin
 
 struct RunReport:Decodable {
+    struct Analysis:Decodable {
+        struct Finding:Decodable {
+            let title,suggestion,target:String
+            let details:[String]
+            var pane:InstancePane? {
+                switch target {
+                case "mods":return .mods
+                case "java":return .java
+                case "setup":return .setup
+                case "shaders":return .shaders
+                case "packs":return .packs
+                case "worlds":return .worlds
+                case "overview":return .overview
+                default:return nil
+                }
+            }
+        }
+        let findings:[Finding]
+        let baseline,historyWarning:String?
+        let changes:[String]
+    }
     struct File:Identifiable,Decodable {
         let name,kind:String
         let size,modified:Int64
@@ -16,6 +37,7 @@ struct RunReport:Decodable {
     let logs:String?
     let skipped:Int
     let archive:Data?
+    let analysis:Analysis?
 
     // Stay below the core's 1 MiB JSON request limit even for escaped controls.
     // Output here is the already redacted console buffer, never raw JVM arguments.
@@ -34,8 +56,8 @@ struct RunReport:Decodable {
         return result.reversed().joined(separator:"\n")
     }
 
-    static func read(run:GameRunRecord?,lines:[String],export:Bool) async throws -> RunReport {
-        var fields:Parameters = ["game":run != nil,"export":export,"output":bounded(lines)]
+    static func read(run:GameRunRecord?,lines:[String],export:Bool,includeHistory:Bool=true) async throws -> RunReport {
+        var fields:Parameters = ["game":run != nil,"export":export,"output":bounded(lines),"includeHistory":includeHistory]
         if let run {
             let versions = run.folder.deletingLastPathComponent()
             guard run.folder.lastPathComponent == run.id, versions.lastPathComponent == "versions" else {
@@ -45,6 +67,7 @@ struct RunReport:Decodable {
             fields["version"] = run.version
             fields["root"] = versions.deletingLastPathComponent().path
             fields["gameVolume"] = run.volume ?? ""
+            fields["shared"] = run.shared == true
             fields["started"] = Int64(run.started.timeIntervalSince1970*1000)
             if let end = run.ended {fields["ended"] = Int64(end.timeIntervalSince1970*1000)}
             if let code = run.code {fields["code"] = Int(code)}
@@ -62,7 +85,7 @@ struct RunReport:Decodable {
             fields["root"] = nil
             let report:RunReport = try await Core.call(.runReport,fields)
             guard !report.files.isEmpty else {throw error}
-            return .init(files:report.files,logs:nil,skipped:report.skipped+1,archive:report.archive)
+            return .init(files:report.files,logs:nil,skipped:report.skipped+1,archive:report.archive,analysis:report.analysis)
         }
     }
 
@@ -105,8 +128,8 @@ extension WorkbenchStore {
         let lines = game ? output:taskHistory
         guard !game || run != nil else {show("暂无游戏运行记录。");return}
         let panel = NSSavePanel()
-        panel.title = game ? "导出游戏日志":"导出启动器日志"
-        panel.message = "请使用新文件名。分享前请检查聊天、服务器地址及其他个人信息。"
+        panel.title = NativeText.localized(game ? "导出游戏日志":"导出启动器日志")
+        panel.message = NativeText.localized("请使用新文件名。分享前请检查聊天、服务器地址及其他个人信息。")
         panel.allowedContentTypes = [.zip]
         panel.nameFieldStringValue = (game ? "Minecraft":"PCLLF")+"-"+Date.now.formatted(.iso8601.year().month().day())+"-"+String(UUID().uuidString.prefix(6))+".zip"
         guard panel.runModal() == .OK,let url = panel.url else {return}
@@ -122,8 +145,8 @@ extension WorkbenchStore {
             } catch {
                 if let window,window.isVisible {
                     let alert = NSAlert()
-                    alert.messageText = "无法导出日志"
-                    alert.informativeText = error.localizedDescription
+                    alert.messageText = NativeText.localized("无法导出日志")
+                    alert.informativeText = NativeText.message(error.localizedDescription)
                     _ = await alert.beginSheetModal(for:window)
                 } else {failure = Message(text:error.localizedDescription)}
             }

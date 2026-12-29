@@ -85,9 +85,15 @@ internal static partial class Host {
             await Reject<IOException>(() => Install(input, default, FakeProcessor));
             Server.SetInstaller(neo, version, overlay, true);
             input["acceptInstaller"] = true;
+            var save = new JObject {["root"]=root,["id"]="1.21.1",["component"]=name.ToLowerInvariant(),
+                ["version"]=version,["name"]=name+" standalone.jar"};
+            await Reject<InvalidDataException>(() => SaveComponentFile(save,default));
             await Reject<InvalidDataException>(() => Install(input, default, FakeProcessor));
             Require(calls == 0 && !Directory.Exists(Under(root,"versions",id)), "Unverified installer executed or published");
             Server.SetInstaller(neo, version, overlay, false);
+            await SaveComponentFile(save,default);
+            Require(File.Exists(Under(root,name+" standalone.jar")) && calls==0, "Standalone component should never run Java.");
+            await Reject<IOException>(()=>SaveComponentFile(save,default));
             await Install(input, default, FakeProcessor);
             input["id"] = id;
             string path = Under(root,"versions",id,id+".json");

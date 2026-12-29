@@ -19,7 +19,9 @@ public sealed class WorldGenRuntime
     sealed record Catalog(Dictionary<string, VersionEntry> Versions, string[] Libraries);
     static readonly Lazy<Catalog> Index = new(() =>
     {
-        using var metadata = typeof(WorldGenRuntime).Assembly.GetManifestResourceStream("WorldGenClients.json")!;
+        using var metadata = typeof(WorldGenRuntime).Assembly.GetManifestResourceStream("WorldGenClients.json");
+        // A build without the Java component still supports native prediction.
+        if (metadata == null) return new Catalog(new(StringComparer.Ordinal),[]);
         return JsonSerializer.Deserialize<Catalog>(metadata, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
     });
     static readonly HttpClient Network = new(new HttpClientHandler
@@ -31,6 +33,17 @@ public sealed class WorldGenRuntime
     { Timeout = TimeSpan.FromSeconds(25) };
     static readonly string Home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PCL Living Fork");
     public static IEnumerable<string> Versions => Index.Value.Versions.Keys;
+    // The native host stages only these immutable inputs. Never trust a version
+    // JSON's download URLs, hashes, arguments, class path or main class here.
+    public sealed record Dependency(string Path, string Sha1);
+    public sealed record VanillaRequirements(string Client, int Java, string? Mapping, IReadOnlyList<Dependency> Libraries);
+    public static VanillaRequirements? Requirements(string selected)
+    {
+        if (!Index.Value.Versions.TryGetValue(selected, out var entry)) return null;
+        var files = entry.Libs.Select(i => Index.Value.Libraries[i].Split(' '))
+            .Select(item => new Dependency(item[0], item[1])).ToArray();
+        return new(entry.Client, Math.Max(17,entry.Java), entry.Mapping, files);
+    }
     public string VersionId { get; }
     public long Seed { get; }
     public string CacheKey { get; }
@@ -54,7 +67,7 @@ public sealed class WorldGenRuntime
     static bool Valid(string path, string expected, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        if (path.IndexOfAny([';', '"', '\n', '\r', '*']) >= 0 || !File.Exists(path) ||
+        if (path.IndexOfAny([';', '"', '\n', '\r', '*']) >= 0 || (OperatingSystem.IsMacOS() && path.Contains(':')) || !File.Exists(path) ||
             (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) return false;
         using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 65536, FileOptions.SequentialScan);
         if (file.Length > 512L * 1024 * 1024) return false;
@@ -78,6 +91,7 @@ public sealed class WorldGenRuntime
         if (preferred != null && Valid(preferred, digest, ct)) return preferred;
         if (Valid(Standard(selected), digest, ct)) return Standard(selected);
         if (selected != version && Valid(Standard(version), digest, ct)) return Standard(version);
+        if (OperatingSystem.IsMacOS()) return null;
         // A loader install may keep the original client under a friendly instance name.
         string directory = Path.Combine(root, "versions");
         if (Directory.Exists(directory)) foreach (var dir in Directory.EnumerateDirectories(directory).Take(2048))
@@ -98,6 +112,7 @@ public sealed class WorldGenRuntime
         WorldLoaderProfile? loader = null)
     {
         if (loader != null && loader.GameVersion != selected) return null;
+        if (OperatingSystem.IsMacOS() && (loader!=null || packs is {Count:>0})) return null;
         string? version = Alias(selected);
         if (version == null || !Path.IsPathFullyQualified(gameRoot)) return null;
         var entry = Index.Value.Versions[version];
@@ -120,6 +135,7 @@ public sealed class WorldGenRuntime
             string beside = Path.Combine(Path.GetDirectoryName(client)!, "client_mappings.txt");
             string cache = Path.Combine(Home, "WorldPreviewCache", "mappings", hash + ".txt");
             if (Valid(beside, hash, ct)) mappings = beside;
+            else if (OperatingSystem.IsMacOS()) return null;
             else if (Valid(cache, hash, ct)) mappings = cache;
             else
             {
@@ -146,7 +162,7 @@ public sealed class WorldGenRuntime
             }
         }
         var mem = GC.GetGCMemoryInfo();
-        int heap = mem.TotalAvailableMemoryBytes < 10L * 1024 * 1024 * 1024 || mem.HighMemoryLoadThresholdBytes - mem.MemoryLoadBytes < 3L * 1024 * 1024 * 1024
+        int heap = OperatingSystem.IsMacOS() || mem.TotalAvailableMemoryBytes < 10L * 1024 * 1024 * 1024 || mem.HighMemoryLoadThresholdBytes - mem.MemoryLoadBytes < 3L * 1024 * 1024 * 1024
             ? 1024 : 1536;
         return new(jvm.Executable, version, seed, client, libs, mappings, entry.Client, heap, packs?.ToArray() ?? [], loader);
     }
@@ -162,13 +178,13 @@ public sealed class WorldGenRuntime
         }
         finally { File.Delete(temp); }
     }
-    static string ExtractWorker()
+    static string ExtractWorker(string scratch)
     {
         const string name = "WorldGenWorker.jar";
         using var resource = typeof(WorldGenRuntime).Assembly.GetManifestResourceStream(name)!;
         byte[] bytes = new byte[resource.Length]; resource.ReadExactly(bytes);
         string digest = Convert.ToHexString(SHA256.HashData(bytes));
-        string file = Path.Combine(Home, "Native", digest, name);
+        string file = OperatingSystem.IsMacOS() ? Path.Combine(scratch,name) : Path.Combine(Home, "Native", digest, name);
         if (!File.Exists(file)) AtomicWrite(file, bytes);
         using var check = File.OpenRead(file);
         if (check.Length != bytes.Length || Convert.ToHexString(SHA256.HashData(check)) != digest) throw new InvalidDataException("生成组件校验失败。");
@@ -190,7 +206,7 @@ public sealed class WorldGenRuntime
     }
     internal ProcessStartInfo StartInfo(string scratch)
     {
-        string worker = ExtractWorker();
+        string worker = ExtractWorker(scratch);
         var start = new ProcessStartInfo(JavaPath)
         {
             WorkingDirectory = scratch,
@@ -201,6 +217,14 @@ public sealed class WorldGenRuntime
             RedirectStandardOutput = true
         };
         foreach (string key in new[] { "_JAVA_OPTIONS", "JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "CLASSPATH" }) start.Environment.Remove(key);
+        if (OperatingSystem.IsMacOS())
+        {
+            start.Environment.Clear();
+            start.Environment["HOME"]=scratch;
+            start.Environment["TMPDIR"]=scratch;
+            start.Environment["LANG"]="en_US.UTF-8";
+            start.Environment["PATH"]="/usr/bin:/bin:/usr/sbin:/sbin";
+        }
         loader?.Configure(start);
         string cp = string.Join(Path.PathSeparator, new[] { worker }.Concat(
             loader?.Classpath(ClientJar, libraries) ?? new[] { ClientJar }.Concat(libraries)));

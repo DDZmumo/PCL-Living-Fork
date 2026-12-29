@@ -97,19 +97,24 @@ public static class ResourceUpdateLocks {
         }
     }
 
-    internal static void Rename(string source, string destination) {
+    internal static void Rename(string source, string destination) => Rename(source,destination,File.Move);
+
+    // Native hosts may need an exclusive, volume-aware rename primitive. Keep
+    // the update-lock transaction and its rollback identical across platforms.
+    public static void Rename(string source, string destination, Action<string,string> move) {
+        ArgumentNullException.ThrowIfNull(move);
         lock (Gate) {
             if (Locate(source) is not { } item || !item.Store.Read().Contains(item.Key)) {
-                File.Move(source, destination);
+                move(source, destination);
                 return;
             }
             var target = Locate(destination) ?? throw new IOException("无法保留资源锁定。");
             var next = new HashSet<string>(item.Store.Read(), Names);
             next.Remove(item.Key);
             next.Add(target.Key);
-            File.Move(source, destination);
+            move(source, destination);
             try { item.Store.Write(next); }
-            catch { File.Move(destination, source); throw; }
+            catch { move(destination, source); throw; }
         }
     }
 

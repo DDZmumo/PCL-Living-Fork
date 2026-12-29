@@ -8,9 +8,17 @@ struct WorkbenchStyle {
     let motion:Bool
     let strength:Double
     var ink:Color {dark ? Color(white:0.957) : Color(red:0.125,green:0.169,blue:0.227)}
-    var paper:Color {dark ? Color(red:0.092,green:0.122,blue:0.18) : Color(red:0.953,green:0.967,blue:0.985)}
-    var rail:Color {dark ? Color(red:0.061,green:0.119,blue:0.289) : Color(red:0.807,green:0.891,blue:0.976)}
+    // GlassTheme.Main, GlassLauncherView.ApplyPalette and ApplySidebarTint.
+    var paper:Color {dark ? Color(white:24.0/255):Color(red:241.0/255,green:243.0/255,blue:246.0/255)}
+    var rail:Color {railTint ?? (dark ? Color(white:32.0/255):Color(red:248.0/255,green:249.0/255,blue:251.0/255))}
+    var card:Color {dark ? Color(red:38.0/255,green:38.0/255,blue:40.0/255):.white}
+    var backdropDensity:Double {
+        guard glass else {return 1}
+        let level=min(1,max(0,strength)),low=max(0,1-2*level)
+        return dark ? 0.83+0.02*level-0.11*low:0.70+0.04*level-0.10*low
+    }
     var selectionTone:SelectionTone?
+    var railTint:Color?
     var selection:Color {
         guard let tone = selectionTone else {return ink.opacity(dark ? 0.15 : 0.085)}
         return tone.color.opacity(dark ? 0.36 : 0.25)
@@ -31,6 +39,7 @@ extension EnvironmentValues {
 
 @MainActor enum Artwork {
     private static var images:[String:NSImage] = [:]
+    static func releaseCachedImages() {images.removeAll(keepingCapacity:false)}
     static func image(_ name:String) -> NSImage {
         if let saved = images[name] {return saved}
         let url = Package.resources.appendingPathComponent(name+".png")
@@ -97,6 +106,7 @@ struct Vibrancy:NSViewRepresentable {
 }
 
 private struct Frosted:ViewModifier {
+    @Environment(\.wallpaperScene) private var scene
     @Environment(\.workbench) private var style
     let rail:Bool
     let radius:CGFloat
@@ -104,11 +114,17 @@ private struct Frosted:ViewModifier {
         let shape = RoundedRectangle(cornerRadius:radius,style:.continuous)
         content.background {
             ZStack {
-                if style.glass {
-                    if rail {Vibrancy(material:.sidebar,dark:style.dark)}
-                    else {SceneFrost()}
+                if rail {
+                    if style.glass {Vibrancy(material:.sidebar,dark:style.dark)}
+                    style.rail.opacity(!style.glass ? 1:style.railTint == nil ? 0.48:0.94)
+                } else if scene == nil {
+                    // The window already supplies the desktop material.
+                    style.card.opacity(style.glass ? 224.0/255*style.strength:1)
+                } else {
+                    if style.glass {SceneFrost()}
+                    (style.dark ? Color(white:32.0/255):.white).opacity(style.glass ? 0.13+style.strength*0.48:1)
+                    if let tint=style.railTint {tint.opacity(0.34)}
                 }
-                (rail ? style.rail : style.paper).opacity(style.glass ? (rail ? 0.90 : 0.13 + style.strength * 0.48) : 1)
             }.allowsHitTesting(false)
         }.clipShape(shape)
         .overlay(shape.strokeBorder(style.border,lineWidth:1).allowsHitTesting(false))
@@ -143,7 +159,7 @@ struct IconAction:View {
             LauncherGlyph(symbol:symbol,size:18)
                 .frame(width:size,height:size)
                 .background((hover || active) ? style.selection:.clear,in:RoundedRectangle(cornerRadius:9,style:.continuous))
-        }.buttonStyle(Feedback()).help(help).accessibilityLabel(help)
+        }.buttonStyle(Feedback()).help(NativeText.message(help)).accessibilityLabel(NativeText.message(help))
             .onHover {hover = $0}.animation(style.fade,value:hover)
     }
 }
@@ -168,7 +184,7 @@ struct Action:View {
         Button(action:run) {
             HStack(spacing:7) {
                 if let symbol { Image(systemName:symbol) }
-                Text(title).lineLimit(1)
+                Text(NativeText.message(title)).lineLimit(1).minimumScaleFactor(0.83)
             }.font(.system(size:13.5,weight:.medium))
                 .padding(.horizontal,14).frame(height:34)
                 .foregroundStyle(prominent ? style.paper:ink)
@@ -183,7 +199,7 @@ struct Surface<Content:View>:View {
     @ViewBuilder let content:Content
     var body:some View {
         VStack(alignment:.leading,spacing:10) {
-            if !title.isEmpty {Text(title).font(.system(size:15,weight:.semibold)).padding(.horizontal,10).padding(.vertical,3)
+            if !title.isEmpty {Text(NativeText.message(title)).font(.system(size:15,weight:.semibold)).padding(.horizontal,10).padding(.vertical,3)
                 .background {CaptionFrost()}}
             VStack(alignment:.leading,spacing:14) {content}
                 .frame(maxWidth:.infinity,alignment:.leading).padding(16).frosted()
@@ -191,8 +207,14 @@ struct Surface<Content:View>:View {
     }
 }
 
+private struct DockClearance:PreferenceKey {
+    static var defaultValue:CGFloat {0}
+    static func reduce(value:inout CGFloat,nextValue:()->CGFloat) {value=max(value,nextValue())}
+}
+
 struct StackPage<Content:View>: View {
     @Environment(\.workbench) private var style
+    @State private var dockSpace:CGFloat=0
     @ViewBuilder let content:Content
     var body:some View {
         WorkbenchScroll {
@@ -201,13 +223,20 @@ struct StackPage<Content:View>: View {
                 .frame(maxWidth:800,alignment:.leading)
                 .padding(.leading,24).padding(.trailing,32).padding(.bottom,26).padding(.top,8)
                 .frame(maxWidth:.infinity,alignment:.topLeading)
-        }.overlayPreferenceValue(ResourceDock.self) {dock in
+        }
+        .padding(.bottom,dockSpace)
+        .overlayPreferenceValue(ResourceDock.self) {dock in
             if let dock {
-                dock.padding(.horizontal,6).padding(.bottom,18)
+                dock.background(GeometryReader {bounds in
+                        // Measure the unscaled dock and leave the same resting
+                        // gap as GlassSelectionDock.ScrollClearance (18+6).
+                        Color.clear.preference(key:DockClearance.self,value:bounds.size.height+24)
+                    })
+                    .padding(.horizontal,6).padding(.bottom,18)
                     .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.bottom)
                     .transition(style.motion ? SelectionDock.transition:.identity)
             }
-        }
+        }.onPreferenceChange(DockClearance.self){dockSpace=$0}
     }
 }
 
@@ -296,18 +325,23 @@ struct GlassChoice<Value:Hashable>:View {
     let title:String
     @Binding var selection:Value
     let values:[Value]
+    var verbatimValues = false
+    private func label(_ value:Value)->String {
+        let text = name(value)
+        return verbatimValues ? text:NativeText.localized(text)
+    }
     let name:(Value)->String
     @State private var presented = false
     var body:some View {
         Button {presented = true} label:{
             HStack {
-                Text(name(selection)).lineLimit(1)
+                Text(label(selection)).lineLimit(1).minimumScaleFactor(0.8).help(label(selection))
                 Spacer()
                 Image(systemName:"chevron.down").font(.system(size:11,weight:.medium))
             }.padding(.horizontal,12).frame(width:220,height:34)
                 .background(style.paper.opacity(0.50),in:RoundedRectangle(cornerRadius:8))
                 .overlay(RoundedRectangle(cornerRadius:8).strokeBorder(style.border))
-        }.buttonStyle(Feedback()).accessibilityLabel(title).accessibilityValue(name(selection))
+        }.buttonStyle(Feedback()).accessibilityLabel(NativeText.localized(title)).accessibilityValue(label(selection))
             .popover(isPresented:$presented,arrowEdge:.bottom) {
                 VStack(spacing:3) {
                     ForEach(values,id:\.self) {value in
@@ -316,7 +350,7 @@ struct GlassChoice<Value:Hashable>:View {
                             presented = false
                         } label:{
                             HStack {
-                                Text(name(value))
+                                Text(label(value)).lineLimit(2).minimumScaleFactor(0.85)
                                 Spacer()
                                 if value == selection { Image(systemName:"checkmark") }
                             }.padding(.horizontal,10).frame(height:32)
@@ -325,7 +359,7 @@ struct GlassChoice<Value:Hashable>:View {
                                 .contentShape(Rectangle())
                         }.buttonStyle(Feedback())
                     }
-                }.frame(width:200).padding(7)
+                }.frame(width:NativeText.active == "en" ? 282:200).padding(7)
             }
     }
 }
@@ -333,12 +367,13 @@ struct GlassChoice<Value:Hashable>:View {
 struct Setting<Control:View>:View {
     var title:String
     var note:String = ""
+    var verbatimTitle = false
     @ViewBuilder var control:Control
     var body:some View {
         HStack(spacing:14) {
             VStack(alignment:.leading,spacing:4) {
-                Text(title).font(.system(size:14))
-                if !note.isEmpty {Text(note).font(.system(size:12)).opacity(0.75).fixedSize(horizontal:false,vertical:true)}
+                Text(verbatimTitle ? title:NativeText.localized(title)).font(.system(size:14))
+                if !note.isEmpty {Text(NativeText.message(note)).font(.system(size:12)).opacity(0.75).fixedSize(horizontal:false,vertical:true)}
             }
             Spacer(minLength:2)
             control
@@ -353,8 +388,8 @@ struct EmptyViewHint:View {
     var body:some View {
         VStack(spacing:10) {
             Image(systemName:symbol).font(.system(size:32,weight:.light)).padding(.bottom,4)
-            Text(title).font(.system(size:17,weight:.semibold))
-            Text(note).multilineTextAlignment(.center).opacity(0.8).fixedSize(horizontal:false,vertical:true)
+            Text(NativeText.message(title)).font(.system(size:17,weight:.semibold))
+            Text(NativeText.message(note)).multilineTextAlignment(.center).opacity(0.8).fixedSize(horizontal:false,vertical:true)
         }.frame(maxWidth:.infinity).padding(22).frosted()
     }
 }
@@ -380,11 +415,11 @@ struct DisclosureCard<Content:View>:View {
         VStack(alignment:.leading,spacing:0) {
             Button {withAnimation(style.spring) {open.toggle()}} label:{
                 HStack {
-                    Text(title).fontWeight(.medium)
+                    Text(NativeText.message(title)).fontWeight(.medium)
                     Spacer()
                     Image(systemName:"chevron.down").rotationEffect(.degrees(open ? 180:0))
                 }.padding(16).contentShape(Rectangle())
-            }.buttonStyle(Feedback()).accessibilityValue(open ? "已展开":"已折叠")
+            }.buttonStyle(Feedback()).accessibilityValue(NativeText.localized(open ? "已展开":"已折叠"))
             if open {
                 VStack(alignment:.leading,spacing:10) {content}
                     .padding(.horizontal,16).padding(.bottom,16)

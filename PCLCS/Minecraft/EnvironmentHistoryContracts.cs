@@ -12,6 +12,10 @@ namespace PCLCS;
 
 /// <summary>原 LF 路径、事务、实例与个人资料服务的类型化边界。</summary>
 public sealed class EnvironmentHistoryHost<TInstance> where TInstance : class {
+    // The window host knows the volume's case rules. Keep the historic Windows
+    // defaults for clients which have not opted into resource-pack coverage.
+    public StringComparer PathComparer = StringComparer.OrdinalIgnoreCase;
+    public bool IncludeResourcePacks;
     public Func<string> DataRoot = null!;
     public Func<byte[], string> Hash = null!;
     public Action<string, byte[]> AtomicWrite = null!;

@@ -116,6 +116,8 @@ internal static class AccountTests {
             throw new Exception("Account cancellation failed.");
         } catch (OperationCanceledException) when (stop.IsCancellationRequested) {}
         Check(stopped.Bodies.Count == 0, "cancelled polling");
+        await Host.CheckExternalAccounts();
+        await Host.CheckAppearances();
         Console.WriteLine("C# account protocol tests passed");
     }
 }

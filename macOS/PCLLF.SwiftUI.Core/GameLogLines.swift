@@ -14,11 +14,11 @@ enum GameLogKind:String, CaseIterable {
     }
     func color(_ dark:Bool) -> NSColor {
         switch self {
-        case .info: return .logColor(dark ? 0x6fcf8a:0x1c8a4c)
-        case .warning: return .logColor(dark ? 0xf2c36b:0xb46f12)
-        case .error: return .logColor(dark ? 0xff7b72:0xd1383d)
+        case .info: return .logColor(dark ? 0x6fcf8a:0x15663a)
+        case .warning: return .logColor(dark ? 0xf2c36b:0x804b0a)
+        case .error: return .logColor(dark ? 0xff7b72:0xa52a30)
         case .debug: return .logColor(dark ? 0xb8b8b8:0x444952)
-        case .launcher: return .logColor(dark ? 0x8ab4f8:0x2563eb)
+        case .launcher: return .logColor(dark ? 0x8ab4f8:0x1a4fc2)
         }
     }
 }
@@ -51,18 +51,18 @@ struct GameLogLine {
         let ink:NSColor
         switch kind {
         case .info: ink = .logColor(dark ? 0xf4f4f4:0x242424)
-        case .warning: ink = .logColor(dark ? 0xf0d29a:0x955e12)
-        case .error: ink = .logColor(dark ? 0xff9c95:0xbc2f35)
+        case .warning: ink = .logColor(dark ? 0xf0d29a:0x824c09)
+        case .error: ink = .logColor(dark ? 0xff9c95:0xa82a30)
         case .debug,.launcher: ink = kind.color(dark)
         }
         let result = NSMutableAttributedString(string:text+"\n",attributes:[.font:font,.foregroundColor:ink,.paragraphStyle:style])
         for (range,tone) in spans {
             let color:NSColor
             switch tone {
-            case .time:color = GameLogKind.debug.color(dark).withAlphaComponent(0.85)
-            case .thread:color = .logColor(dark ? 0x7db8d8:0x1f7699)
-            case .source:color = .logColor(dark ? 0xb9a2f0:0x774bc9)
-            case .stack:color = .logColor(dark ? 0xe08f89:0xa84540)
+            case .time:color = GameLogKind.debug.color(dark).withAlphaComponent(0.9)
+            case .thread:color = .logColor(dark ? 0x7db8d8:0x185b78)
+            case .source:color = .logColor(dark ? 0xb9a2f0:0x6838a8)
+            case .stack:color = .logColor(dark ? 0xe08f89:0x983b37)
             case .level:
                 color = kind.color(dark)
                 result.addAttribute(.font,value:NSFont.monospacedSystemFont(ofSize:12.5,weight:.semibold),range:range)
@@ -151,12 +151,13 @@ struct GameLogText:NSViewRepresentable {
             editor.isVerticallyResizable = true
             editor.maxSize = NSSize(width:CGFloat.greatestFiniteMagnitude,height:CGFloat.greatestFiniteMagnitude)
             editor.textContainerInset = .init(width:7,height:7)
-            editor.setAccessibilityLabel("游戏日志内容")
+            editor.setAccessibilityLabel(NativeText.localized("游戏日志内容"))
             documentView = editor
         }
         required init?(coder:NSCoder) {nil}
 
         func update(_ input:GameLogText) {
+            editor.setAccessibilityLabel(NativeText.localized("游戏日志内容"))
             let redraw = input.wrap != wrapping || input.dark != night
             let enabled = !autoFollow && input.follow
             autoFollow = input.follow

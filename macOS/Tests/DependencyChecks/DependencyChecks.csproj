@@ -8,6 +8,7 @@
   <ItemGroup>
     <ProjectReference Include="../../../modern/Core/PCLLF.Core.csproj" />
     <ProjectReference Include="../../../SchematicKit.Core/SchematicKit.Core.csproj" />
+    <ProjectReference Include="../../../PCLLF.WorldPreview.Core/PCLLF.WorldPreview.Core.csproj" />
     <Compile Include="../../Core/*.cs" Exclude="../../Core/Host.cs" Link="Core/%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

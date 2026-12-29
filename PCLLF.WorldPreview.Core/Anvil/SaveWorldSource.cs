@@ -4,7 +4,7 @@ using System.Collections.Concurrent;
 
 namespace PCLLF.WorldPreview.Core;
 
-public sealed class SaveWorldSource : IWorldTileSource, IVoxelChunkSource
+public sealed partial class SaveWorldSource : IWorldTileSource, IVoxelChunkSource
 {
     readonly string root;
     readonly WorldFeaturePin? player, spawn;

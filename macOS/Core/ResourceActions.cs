@@ -5,6 +5,58 @@ using PCLCS;
 namespace PCLLF.Mac;
 
 internal static partial class Host {
+    private static string ResourceFileName(string original,string requested) {
+        string name = Name(requested);
+        string stem = LockPath(original);
+        string extension = Path.GetExtension(stem)+(stem.Length == original.Length ? "":".disabled");
+        if (extension.Length == 0 || name.Length <= extension.Length || !name.EndsWith(extension,StringComparison.OrdinalIgnoreCase))
+            throw new IOException("请保留原有文件扩展名："+extension);
+        return name;
+    }
+
+    static object RenameResource(JObject input,CancellationToken token) {
+        var (kind,folder) = ResourceFolder(input);
+        var parent = DirectoryBinding.Capture(folder);
+        string from = ValidateLocalSelection(input,folder,kind);
+        bool directory = Directory.Exists(from);
+        string original = Path.GetFileName(from);
+        string name = Name(input.Value<string>("name") ?? "");
+        if (!directory) name = ResourceFileName(original,name);
+        if (name == original || !ManagedAccept(kind,name,directory)) throw new IOException("请使用新的、有效的资源名称。");
+        if (directory && Path.GetExtension(name).ToLowerInvariant() is ".app" or ".bundle" or ".workflow" or ".pkg" or ".plugin")
+            throw new IOException("不能将游戏目录改名为可执行程序包。");
+        if (kind == 0) {
+            if (!File.Exists(Under(from,"level.dat"))) throw new IOException("此目录不再是有效存档。");
+            PackageBoundary(from,Under(from,"level.dat"));
+        }
+        var source = DirectoryBinding.Capture(from);
+        string to = Under(folder,name);
+        bool insensitive = !CaseSensitive(folder);
+        bool caseOnly = insensitive && string.Equals(original.Normalize(),name.Normalize(),StringComparison.OrdinalIgnoreCase);
+        if (Path.Exists(to) && (!caseOnly || DirectoryBinding.Capture(to) with {Path=from} != source))
+            throw new IOException("已有同名资源，未覆盖原文件。");
+        bool lockable = kind is 2 or 3 or 5 && !directory;
+        if (lockable) {
+            Under(InstanceDirectory(input),"PCL/ResourceUpdateLocks.json");
+            string counterpart = name.EndsWith(".disabled",StringComparison.OrdinalIgnoreCase) ? name[..^9]:name+".disabled";
+            if (Path.Exists(Under(folder,counterpart))) throw new IOException("已有相同名称的已启用或已禁用资源。");
+        }
+        void Move(string oldPath,string newPath) {
+            parent.Verify();
+            if (DirectoryBinding.Capture(oldPath) with {Path=from} != source) throw new IOException("资源已移动，无法改名。");
+            if (!caseOnly) {MoveExclusive(oldPath,newPath);return;}
+            string temporary = Under(folder,".pcl-rename-"+Guid.NewGuid().ToString("N"));
+            MoveExclusive(oldPath,temporary);
+            try {MoveExclusive(temporary,newPath);}
+            catch {MoveExclusive(temporary,oldPath);throw;}
+        }
+        token.ThrowIfCancellationRequested();
+        if (ResourceFolder(input).Directory != folder || ValidateLocalSelection(input,folder,kind) != from)
+            throw new IOException("目录或资源已发生变化。");
+        if (lockable) ResourceUpdateLocks.Rename(from,to,Move);
+        else Move(from,to);
+        return new {id=name};
+    }
     private static string LockPath(string path) => path.EndsWith(".disabled",StringComparison.OrdinalIgnoreCase)
         ? path[..^9]:path;
     static object SetResourceLock(JObject input) {

@@ -26,6 +26,9 @@ internal static partial class Host {
         var affected = report.Issues.SelectMany(issue=>issue.RelatedMods.Append(issue.Owner)
             .Where(mod=>!mod.IsBuiltin).Select(mod=>(mod.RootPath,issue.Message)))
             .ToLookup(item=>item.RootPath,item=>item.Message,StringComparer.Ordinal);
+        var duplicates = report.Issues.Where(i=>i.KindValue==ModDependencyIssueKind.DuplicateId)
+            .SelectMany(i=>i.RelatedMods.Append(i.Owner)).Where(m=>!m.IsBuiltin && !m.IsNested)
+            .Select(m=>m.RootPath).ToHashSet(StringComparer.Ordinal);
         long remainingIcons = 6L<<20;
         foreach (var item in new DirectoryInfo(directory).EnumerateFiles().OrderBy(f=>f.Name,StringComparer.Ordinal)) {
             token.ThrowIfCancellationRequested();
@@ -59,8 +62,9 @@ internal static partial class Host {
             if (!enabled) required = declarations.SelectMany(d=>d.Dependencies)
                 .Where(dep=>dep.KindValue==ModDependencyKind.Required).Select(dep=>dep.Display+" · 未启用");
             rows.Add(new {
-                id=item.Name, enabled,
+                id=item.Name, enabled,duplicate=duplicates.Contains(file),
                 name=primary?.Name ?? Path.GetFileNameWithoutExtension(enabled ? item.Name:item.Name[..^9]),
+                translatedName=ModTranslation(primary?.Id,primary?.Name),
                 version=primary?.Version ?? "", summary=info.Summary, icon=info.Icon,
                 loaderIDs=declarations.Select(d=>d.Id).Distinct().ToArray(),
                 requires=required.Distinct().ToArray(),

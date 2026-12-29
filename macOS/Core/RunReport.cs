@@ -48,6 +48,16 @@ internal static partial class Host {
         TimeSpan.FromMilliseconds(500));
     private static readonly Regex ReportBearer = new(@"(?i)\bBearer\s+[^\s""',;]+", RegexOptions.CultureInvariant,
         TimeSpan.FromMilliseconds(500));
+    private static readonly Regex ReportLocalEndpoint = new(@"(?i)https?://127\.0\.0\.1:\d{1,5}(?:/[^\s<>""',;]*)?",
+        RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(500));
+    private static readonly Regex AgentSession = new(@"(?i)(authlibinjector\.yggdrasil\.prefetched|authlib-injector(?:-lf)?\.jar)=[^\s""',;]+",
+        RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(500));
+    private static string SanitizeReportLine(LogExportBackend.LineSanitizer sanitizer, string line) {
+        try {
+            string clean = HomeSegment.Replace(ReportBearer.Replace(sanitizer.Clean(line),"Bearer ***"),"/Users/***");
+            return ReportLocalEndpoint.Replace(AgentSession.Replace(clean,"$1=***"), "http://127.0.0.1/***");
+        } catch (RegexMatchTimeoutException) {return "［已隐藏超长记录］";}
+    }
 
     private static async Task<object> RunReport(JObject input, CancellationToken token) {
         bool game = input.Value<bool>("game"), export = input.Value<bool>("export");
@@ -60,6 +70,9 @@ internal static partial class Host {
             throw new IOException("找不到有效的游戏运行记录。");
         string id = game ? Name(input.Value<string>("id") ?? "") : "";
         string? folder = game && input["root"] != null ? InstanceDirectory(input) : null;
+        bool diagnose = game && ended != null && !input.Value<bool>("manuallyStopped") && !input.Value<bool>("interrupted") &&
+            (input.Value<bool>("crashed") || code != null && (code != 0 || !input.Value<bool>("reachedWindow")));
+        var collected = diagnose ? new CrashLogs() : null;
         string? logs = null;
         using var bytes = new MemoryStream();
         using var zip = export ? new ZipArchive(bytes,ZipArchiveMode.Create,leaveOpen:true) : null;
@@ -75,7 +88,7 @@ internal static partial class Host {
             await using var writer = new StreamWriter(output,new UTF8Encoding(false),32768);
             while (inputLines.ReadLine() is { } line) {
                 token.ThrowIfCancellationRequested();
-                string clean = HomeSegment.Replace(ReportBearer.Replace(sanitizer.Clean(line),"Bearer ***"),"/Users/***");
+                string clean = SanitizeReportLine(sanitizer, line);
                 int length = Encoding.UTF8.GetByteCount(clean)+1;
                 if (remaining < length) {skipped++;break;}
                 remaining -= length;
@@ -96,6 +109,7 @@ internal static partial class Host {
         if (input.Value<string>("output") is { Length:>0 } text) {
             string name = game ? "游戏输出.log":"启动器日志.log";
             files.Add(new(name,game ? "本次输出":"启动器日志",Encoding.UTF8.GetByteCount(text),ended ?? now));
+            collected?.Add(name,"本次输出",text,token);
             await Write(name,text);
         }
         if (folder != null) {
@@ -125,7 +139,7 @@ internal static partial class Host {
                     if (file == null) continue;
                     long length = file.Length;
                     files.Add(new(name,kind,length,modified));
-                    if (!export) continue;
+                    if (!export && !diagnose) continue;
                     // Never take a line fragment out of a folded credential. Skip
                     // oversized files as a unit rather than copying an unsafe tail.
                     if (length > maxFile || length > remaining) {skipped++;continue;}
@@ -133,7 +147,9 @@ internal static partial class Host {
                     await file.ReadExactlyAsync(snapshot,token);
                     var body = new UTF8Encoding(false,true).GetString(snapshot);
                     if (body.Contains('\0')) {skipped++;continue;}
-                    await Write(name,body.TrimStart('\ufeff'));
+                    body = body.TrimStart('\ufeff');
+                    collected?.Add(name,kind,body,token);
+                    await Write(name,body);
                 } catch (Exception e) when (e is IOException or UnauthorizedAccessException or DecoderFallbackException) {
                     skipped++;
                 }
@@ -142,8 +158,10 @@ internal static partial class Host {
         }
         if (export && written <= 1)
             throw new IOException("没有可导出的日志。");
+        var analysis = collected == null ? null : await DiagnoseCrash(collected,input,token);
+        if (analysis != null) await Write("崩溃分析.txt",analysis.ToReport());
         zip?.Dispose();
         if (bytes.Length > 10*1024*1024) throw new IOException("日志压缩包过大。");
-        return new {files, logs, skipped, archive = export ? bytes.ToArray() : null};
+        return new {files, logs, skipped, analysis, archive = export ? bytes.ToArray() : null};
     }
 }

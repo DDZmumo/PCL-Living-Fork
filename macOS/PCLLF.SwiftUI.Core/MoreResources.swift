@@ -25,14 +25,14 @@ private struct ResourceWorkspace:View {
     private var title:String {worlds ? "种子探索器":"投影管理"}
     private var path:String {
         if let item {
-            return store.folder(item.id).appendingPathComponent(worlds ? "saves":"schematics").path
+            return store.gameFolder(item.id).appendingPathComponent(worlds ? "saves":"schematics").path
         }
         return store.scanning ? "正在读取实例……":"当前没有可用的游戏实例。"
     }
 
     private var displayPath:String {
         if let item,store.settings.gameRoot.isEmpty {
-            return "Minecraft/versions/\(item.id)/" + (worlds ? "saves":"schematics")
+            return (store.isShared(item.id) ? "Minecraft/" : "Minecraft/versions/\(item.id)/") + (worlds ? "saves":"schematics")
         }
         return path
     }
@@ -42,7 +42,7 @@ private struct ResourceWorkspace:View {
                 .frame(width:52,height:52).background(style.ink.opacity(0.18),in:Circle())
                 .overlay(Circle().strokeBorder(style.ink.opacity(0.35)))
             VStack(alignment:.leading,spacing:4) {
-                Text(title).font(.system(size:20,weight:.semibold)).fixedSize()
+                Text(NativeText.localized(title)).font(.system(size:20,weight:.semibold)).fixedSize()
                 Text(displayPath).font(.system(size:12.5)).opacity(0.84).lineLimit(1)
                     .truncationMode(.middle).help(path).textSelection(.enabled)
             }.frame(maxWidth:.infinity,alignment:.leading)
@@ -70,6 +70,7 @@ private struct ResourceWorkspace:View {
         StackPage {
             VStack(alignment:.leading,spacing:14) {
                 header
+                if worlds {SeedLauncher()}
                 if let error = store.rootError {
                     Setting(title:"游戏目录不可用",note:error) {
                         Action(title:"检查目录"){store.nav.push(.settings(.storage))}
@@ -77,7 +78,7 @@ private struct ResourceWorkspace:View {
                 } else if let item {
                     if worlds {
                         let scope = InstanceRevision(root:store.root.path,volume:store.settings.gameVolume ?? "",
-                                                     id:item.id,revision:store.revision)
+                                                     id:item.id,revision:store.revision,shared:store.isShared(item.id))
                         SavedWorldExplorer(scope:scope).id(scope)
                     } else {
                         LocalContent(item:item,pane:.schematics)
@@ -98,6 +99,7 @@ private struct SavedWorldExplorer:View {
     @EnvironmentObject private var store:WorkbenchStore
     @State private var saves:[Details.World]?
     @State private var selectedWorld:Details.World?
+    @State private var explorer:ExplorerInput?
     @State private var query = ""
     @State private var failure:String?
     @State private var reload = 0
@@ -116,7 +118,7 @@ private struct SavedWorldExplorer:View {
                     Text(world.name).font(.system(size:15,weight:.semibold)).lineLimit(1).help(world.id)
                     if !world.version.isEmpty {InstanceChip(title:world.version)}
                 }
-                Text(world.seed.isEmpty ? "未读取到种子":"种子  "+world.seed)
+                Text(world.seed.isEmpty ? NativeText.localized("未读取到种子"):NativeText.localized("种子  ")+world.seed)
                     .font(.system(size:13,design:.monospaced)).textSelection(.enabled)
                 let details = [world.name == world.id ? "":world.id,world.played]
                     .filter{!$0.isEmpty}.joined(separator:" · ")
@@ -125,6 +127,9 @@ private struct SavedWorldExplorer:View {
                 }
             }.frame(maxWidth:.infinity,alignment:.leading)
             IconAction(symbol:"info.circle",help:"存档详情"){selectedWorld = world}
+            Action(title:"查看地图",symbol:"map") {
+                explorer=ExplorerInput(scope:scope,world:world,storage:store.storage.directory)
+            }.disabled(store.preview || !scope.current(in:store))
             Action(title:"复制种子",symbol:"doc.on.doc"){copySeed(world)}
                 .disabled(world.seed.isEmpty).accessibilityHint(world.name)
         }.padding(.vertical,5)
@@ -166,7 +171,8 @@ private struct SavedWorldExplorer:View {
                 Setting(title:"无法读取存档",note:failure) {Action(title:"重试"){reload += 1}}
                     .padding(16).frosted()
             } else {ProgressView("正在读取存档…").controlSize(.small).frame(maxWidth:.infinity)}
-        }.popover(item:$selectedWorld) {world in
+        }.sheet(item:$explorer) {source in WorldExplorerSheet(source:source)}
+        .popover(item:$selectedWorld) {world in
             VStack(alignment:.leading,spacing:12) {
                 Text(world.name).font(.headline).lineLimit(2)
                 ScrollView {WorldDetailContent(world:world)}

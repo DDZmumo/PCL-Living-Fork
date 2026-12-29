@@ -10,7 +10,12 @@
     <DebugType>none</DebugType>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="../Resources/Guides.json" LogicalName="PCLLF.Mac.Guides.json" />
+    <EmbeddedResource Include="../Resources/Localization/en-US.json" LogicalName="PCLLF.Mac.English.json" WithCulture="false" />
     <ProjectReference Include="../../modern/Core/PCLLF.Core.csproj" />
     <ProjectReference Include="../../SchematicKit.Core/SchematicKit.Core.csproj" />
+    <ProjectReference Include="../../PCLLF.WorldPreview.Core/PCLLF.WorldPreview.Core.csproj" />
+    <ProjectReference Include="../../PCLLF.Agent.Core/PCLLF.Agent.Core.csproj" />
+    <Compile Include="../Assistant/*.cs" Link="Assistant/%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

@@ -7,6 +7,9 @@ struct LocalBindings: Decodable {
         let id, name, owner, display: String
         let reset: String?
         let shared: Int
+        var label:String {owner == "Minecraft" ? NativeText.message(name):name}
+        var sourceLabel:String {owner == "未知归属" ? NativeText.localized(owner):owner}
+        var keyLabel:String {NativeText.keyBinding(display)}
     }
     let stamp: String?
     let rows: [Row]
@@ -28,11 +31,15 @@ struct LocalKeys: View {
     @State private var selected: LocalBindings.Row?
     @State private var errorText: String?
     @State private var reload = 0
+    @State private var comparing = false
+    @State private var template:[String:PersonalOptionsPlan.Option] = [:]
+    @State private var templateError:String?
+    private struct Load:Hashable {let scope:LocalScope;let reload:Int}
 
     @ViewBuilder private func list(_ data: LocalBindings) -> some View {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let matching = data.rows.filter { row in
-            text.isEmpty || [row.name, row.id, row.owner, row.display].contains { $0.localizedCaseInsensitiveContains(text) }
+            text.isEmpty || [row.name,row.label,row.id,row.owner,row.sourceLabel,row.display,row.keyLabel].contains { $0.localizedCaseInsensitiveContains(text) }
         }
         let collisions = matching.filter { $0.shared > 1 }.sorted { $0.display < $1.display }
         let visible = conflicts ? collisions : matching
@@ -40,8 +47,17 @@ struct LocalKeys: View {
             ResourceFilter(title:"全部 (\(matching.count))",symbol:"list.bullet",selected:!conflicts){conflicts = false}
             ResourceFilter(title:"同键占用 (\(collisions.count))",symbol:"exclamationmark.triangle",selected:conflicts){conflicts = true}
             Spacer()
+            ResourceFilter(title:"对照全局",symbol:"rectangle.split.2x1",selected:comparing){comparing.toggle()}
         }
-        if !data.note.isEmpty { Text(data.note).font(.callout).opacity(0.85) }
+        if comparing {
+            HStack {
+                Text(NativeText.message(templateError ?? (template.isEmpty ? "尚无已保存的全局按键。":"左侧为全局按键，右侧为此版本的当前绑定。")))
+                    .font(.caption).opacity(0.82)
+                Spacer()
+                Action(title:"管理全局方案"){store.nav.push(.instance(scope.id,.sync))}
+            }
+        }
+        if !data.note.isEmpty { Text(NativeText.message(data.note)).font(.callout).opacity(0.85) }
         if visible.isEmpty {
             Text(conflicts ? "未发现同键占用" : "没有匹配的按键").font(.system(size:14)).opacity(0.8).padding(5)
         } else {
@@ -49,16 +65,22 @@ struct LocalKeys: View {
                 ForEach(visible) { row in
                     InstanceFileRow {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(row.name).fontWeight(.medium).lineLimit(1).help(row.id)
-                            Text(row.owner).font(.caption).opacity(0.72).lineLimit(1).help(row.owner)
+                            Text(row.label).fontWeight(.medium).lineLimit(1).help(row.id)
+                            Text(row.sourceLabel).font(.caption).opacity(0.72).lineLimit(1).help(row.owner)
                         }.frame(maxWidth: .infinity, alignment: .leading)
                         if row.shared > 1 {
                             Label("\(row.shared) 项共用", systemImage: "exclamationmark.triangle")
                                 .font(.caption).foregroundStyle(.orange)
                         }
-                        Action(title: row.display) { selected = row }
+                        if comparing {
+                            let global = template[row.id]?.savedLabel
+                            Text(global.map(NativeText.keyBinding) ?? "—").font(.callout).frame(minWidth:60,alignment:.trailing)
+                                .opacity(global == nil ? 0.55:1)
+                            Image(systemName:global == row.display ? "equal":"arrow.right").font(.caption).opacity(0.7)
+                        }
+                        Action(title: row.keyLabel) { selected = row }
                             .disabled(!data.note.isEmpty || !scope.writable(store))
-                            .accessibilityHint("修改" + row.name)
+                            .accessibilityHint(NativeText.format("修改{0}",row.label))
                     }
                 }
             }
@@ -77,19 +99,32 @@ struct LocalKeys: View {
                 } else {ProgressView().controlSize(.small).frame(maxWidth:.infinity)}
             }.disabled(selected != nil)
             if let row = selected,let stamp = data?.stamp {
-                LocalCapture(scope:scope,row:row,stamp:stamp) {selected = nil}
+                LocalCapture(scope:scope,row:row,stamp:stamp,global:template[row.id]?.saved) {selected = nil}
                     .id(row.id).padding(.leading,24).padding(.trailing,32).padding(.bottom,24)
             }
         }
-        .task(id: reload) {
+        .task(id:Load(scope:scope,reload:reload)) {
             data = nil
             errorText = nil
+            template = [:]
+            templateError = nil
+            selected = nil
             if store.preview { data = LocalBindings(stamp: nil, rows: [], note: ""); return }
             do {
                 let result: LocalBindings = try await Core.call(.bindings, scope.input)
                 if !Task.isCancelled && scope.current(store) { data = result }
             } catch {
                 if !Task.isCancelled && scope.current(store) { errorText = error.localizedDescription }
+            }
+            guard !Task.isCancelled,scope.current(store) else {return}
+            do {
+                let input = store.settings.personalRequest(scope.id,root:store.root,storage:store.storage)
+                let plan:PersonalOptionsPlan = try await Core.call(.personalOptions,input)
+                if !Task.isCancelled,scope.current(store) {
+                    template = Dictionary(uniqueKeysWithValues:plan.rows.filter{$0.kind == "key" && $0.saved != nil}.map{($0.id,$0)})
+                }
+            } catch {
+                if !Task.isCancelled,scope.current(store) {templateError = error.localizedDescription}
             }
         }
     }
@@ -101,7 +136,13 @@ private struct LocalCapture: View {
     let scope: LocalScope
     let row: LocalBindings.Row
     let stamp: String
+    let global:String?
     let dismiss:()->Void
+    @State private var independent = false
+    private var follows:Bool {
+        global != nil && store.settings.followsPersonal(scope.id,in:store.root) &&
+        store.settings.personalKeys?.contains(row.id) != false
+    }
     @State private var choice: String?
     @State private var proposal: LocalKeyResult?
     @State private var errorText: String?
@@ -125,23 +166,30 @@ private struct LocalCapture: View {
         var input = request(choice)
         input["commit"] = true
         input["allowConflict"] = !proposal.conflicts.isEmpty
+        let retain = independent && follows && global != choice
         dismiss()
         store.perform("修改按键", cancellable: false) { _ in
             let result: LocalKeyResult = try await Core.call(.bindKey, input)
             guard result.applied else { throw WorkbenchError("按键未应用，请刷新后再试。") }
+            if retain {
+                let path = store.key(scope.id)
+                var options = store.settings.overrides[path] ?? InstanceSettings()
+                options.independentOptions = true
+                store.settings.overrides[path] = options
+            }
             store.resourcesChanged()
-            return "已将「" + row.name + "」设为 " + result.display
+            return NativeText.format("已将「{0}」设为 {1}",row.label,NativeText.keyBinding(result.display))
         }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("修改按键").font(.title2.bold())
-            Text(row.name + " · 当前为 " + row.display).lineLimit(2)
+            Text(row.label + NativeText.localized(" · 当前为 ") + row.keyLabel).lineLimit(2)
             ZStack {
                 RoundedRectangle(cornerRadius:12).fill(style.selection)
                 VStack(spacing: 6) {
-                    Text(proposal?.display ?? "请按下一个键").font(.title3.bold())
+                    Text(proposal.map{NativeText.keyBinding($0.display)} ?? NativeText.localized("请按下一个键")).font(.title3.bold())
                     Text("也可在这里按鼠标键，按 Esc 取消").font(.callout)
                 }
                 LocalKeyReceiver { value in
@@ -153,8 +201,13 @@ private struct LocalCapture: View {
                 Label("这个键还用于以下操作", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
                 Text(proposal.conflicts.joined(separator: "\n")).lineLimit(6).font(.callout)
             }
+            if let choice,follows,choice != global {
+                Toggle("此版本保留独立设置，避免下次启动时全局方案覆盖此按键",isOn:$independent)
+                    .toggleStyle(WorkbenchCheckBox())
+            }
             HStack {
                 if let reset = row.reset { Action(title:"恢复默认") { set(reset) } }
+                if let global {Action(title:"采用全局"){set(global.components(separatedBy:":").first)}}
                 Action(title:"清除绑定",tone:.caution) { set("key.keyboard.unknown") }
                 Spacer()
                 Action(title:"取消") {dismiss()}
@@ -173,7 +226,7 @@ private struct LocalCapture: View {
 }
 
 // A first responder in the capture dock captures only its own window's input.
-private struct LocalKeyReceiver: NSViewRepresentable {
+struct LocalKeyReceiver: NSViewRepresentable {
     let receive: (String?) -> Void
     func makeNSView(context: Context) -> Receiver { Receiver() }
     func updateNSView(_ view: Receiver, context: Context) { view.receive = receive }

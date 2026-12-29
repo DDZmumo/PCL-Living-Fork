@@ -37,10 +37,10 @@
 
 | Windows 样式 | Mac 类型与入口 | 现状 |
 | --- | --- | --- |
-| `GlassPresentationDockButton` | `ResourceDock`、`ManagedResources.selectionBar`、`StackPage`，本地资源多选 | 已接入。选择条在内容区底部居中，保留 18 点底距。宽度不足时先缩小按钮间距，再切换至单行图标。 |
+| `GlassPresentationDockButton` | `ResourceDock`、`ManagedResources.selectionBar`、`StackPage`，本地资源多选 | 已接入。选择条在内容区底部居中，保留 18 点底距，并为行列表留出操作栏的实际高度与 6 点间距。宽度不足时先缩小按钮间距，再切换至单行图标。 |
 | `GlassPresentationBandRow` | `DownloadBand`、`ProjectRow`，下载分类和项目列表 | 已接入。基础内容最小高度 40 点，上下各留 6 点，整行显示悬停反馈。 |
-| `GlassPresentationListAction` | `DownloadBand`、`ResourceVersionRow`，选择可安装版本 | 部分。已有行内操作，Windows 整合包更新流程未完整接入。 |
-| `GlassPresentationRowSelector` | `ResourceLine`、`RowSelection`，本地资源多选 | 已接入。行首单项勾选，工具栏全选框按当前筛选结果显示未选、部分和全部三种状态。 |
+| `GlassPresentationListAction` | `DownloadBand`、`ResourceVersionRow`，选择可安装版本 | 已接入。提供版本行、安装前审阅、整合包候选版本、差异确认与回退入口。 |
+| `GlassPresentationRowSelector` | `ResourceLine`、`RowSelection`，本地资源多选 | 已接入。行首可单选，支持 ⌘、⇧、范围拖动与全选。模组页五个主按钮等宽，首项负责打开目录。 |
 | `GlassPresentationCheckBox` | `WorkbenchCheckBox`，安装确认、整合包可选文件、启动检查 | 已接入。用 `ToggleStyle` 保存绑定和辅助功能语义。 |
 | `GlassPresentationSettingsCheckBox` | `HomePanel` 的 `WorkbenchCheckBox`、`SettingsPage` 的 `GlassSwitch` | 部分。启动卡片使用方形勾选框，设置页大部分布尔选项使用开关。 |
 | `GlassVisibilityChoice` | [VisibilityChoices](PCLLF.SwiftUI.Core/VisibilityChoices.swift)，个性化中的页面与功能显隐 | 已接入。可逐项控制主导航与子页，支持全部显示。隐藏入口后仍可从应用菜单或其他页面进入。 |
@@ -78,7 +78,7 @@
 | `GlassPresentationTrackButton` | `SettingsSlider` 的轨道和拖动手势 | 部分。点击轨道直接定位，未单独实现按住轨道连续重复的按钮。 |
 | `GlassPresentationSlider` | `SettingsSlider.Scale`，背景模糊、不透明度、游戏内存 | 已接入。步进、范围、键盘方向和辅助功能增减由滑块处理。 |
 | `GlassPresentationHueSlider` | [VisualColorPicker](PCLLF.SwiftUI.Core/VisualColorPicker.swift)，个性化中的导航与控件颜色 | 已接入。可拖动色相条和饱和度、明度平面，支持十六进制色值、方向键微调、Shift 加大步幅及重置。增强对比度下使用默认颜色。 |
-| `GlassInstanceCopies` | `GridContents`、`InstanceTile`，实例下的测试副本 | 部分。可展开和收起副本，备份与整合包政策视图未复用相同容器。 |
+| `GlassInstanceCopies` | `GridContents`、`InstanceTile`，实例下的测试副本 | 已接入。可展开和收起测试副本。备份与整合包视图采用相同折叠动作及独立内容容器。 |
 | `GlassPresentationExpander` | `DisclosureCard`、`DownloadGroup`、`InstanceGroup`，帮助、版本和实例分类 | 已接入。标题箭头、展开状态和动画由对应容器控制。 |
 | `GlassAuthoredCardExpander` | `HelpElementView`，本地帮助卡片 | 部分。支持普通卡片、可折叠标题、初始折叠和动画开关。子项使用顺序布局，不支持图层重叠。 |
 | `GlassJavaVendorExpander` | `JavaVendorGroup`、`JavaSettings`，设置中的 Java 管理 | 已接入本机 Java 的供应商分组与展开。供应商分组不能代表所有发行商提供的运行时都可下载。 |
@@ -104,8 +104,15 @@
 | `GlassResourceSelectionCommand` | 资源与收藏共用 `SelectionDock` 和 `DockCommand`，数量徽标与操作之间插入分隔线，取消选择在末尾。 |
 | `GlassResourceCommandLabel` | `Action` 使用单行 `Text`。 |
 | `GlassResourceCommandIcon` | `IconAction` 使用 `LauncherGlyph`，部分操作使用 SF Symbols。 |
-| `GlassSchematicBlockRow` | [SchematicContents](PCLLF.SwiftUI.Core/SchematicPreview.swift) 的材料页显示色块、方块 ID 和计数，可复制 ID。未加载原版材质图标或逐项标红缺失材质。 |
+| `GlassSchematicBlockRow` | [SchematicContents](PCLLF.SwiftUI.Core/SchematicPreview.swift) 的材料页显示 24 点像素图标、名称、方块 ID 和计数，可复制 ID。启用材质时对缺少贴图的方块标红并提供原因提示。 |
 | `GlassSchematicBlockPair` | 材料页使用 `LazyVGrid`，按可用宽度在双列与单列之间切换。 |
+
+## 现代工作台与独立窗口
+
+- 默认未设置壁纸。主窗口和游戏日志共用 [WorkbenchBackdrop](PCLLF.SwiftUI.Core/GlassArt.swift)。AppKit 的窗后磨砂由系统合成，关闭透明度时改用主题色。自选静图用 Core Image 按窗口坐标采样，视频由 AVFoundation 播放，日志窗口只取首帧。
+- 右上角的主题、最小化和关闭按钮由 [AppKit 窗口组件](PCLLF.SwiftUI.Core/WindowChrome.swift) 执行。独立账号面板有卡片组、角色切换和外置账号选择。列宽不足时，游戏日志的附加开关改用带名称的紧凑按钮。
+- [页面动作](PCLLF.SwiftUI.Core/WorkbenchMotion.swift) 对齐新版进入、退出及账号层的位移、透明度和缩放。设置页支持逐页初始化，实例侧栏根据页面提供刷新或启动选项初始化。侧栏滚动时会把直接跳转的目标显示在可见范围内。
+- [地图与投影](PCLLF.SwiftUI.Core/VoxelViewport.swift) 用原生窗口、Metal 和 AppKit 事件处理拖动、缩放、平移、坐标拾取与自由飞行。普通存档、快速预测和经过授权的原版生成有不同标识。真实材质缺失时用示意色，几何和材料计数分别来自共享解析器。
 
 ## 本地帮助卡片
 
@@ -123,6 +130,12 @@
 ```
 
 `LauncherMarkupCard` 和 `LauncherMarkupTextBox` 分别是 `MyCard` 与 `MyTextBox` 的别名。`StackPanel` 可横向或纵向排列，`Separator` 可分隔内容。只有点击复制按钮才将规定的静态文字写入剪贴板。输入内容不会写回文件。解析器拒绝未知元素或属性、事件、标记扩展、DTD、实体声明、注释和处理指令，不加载图片或网络内容。
+
+## 主页和帮助目录
+
+[目录与搜索](Core/HelpLibrary.cs) 使用主线的相似度排序，标题、简介、关键词权重分别为 1、0.5 和 1.5。内置指南按 Mac 操作改写，保留 Windows 正式版 35 项公开帮助的链接名称。用户条目可放在工作台数据目录的 Help 子目录中。支持同名 JSON 和 XAML、子目录与 .helpignore。目录发生变化时由系统文件事件触发刷新。
+
+[主页与目录正文](Core/ContentPages.cs) 将允许的元素解析成数据树，每页至多 1 MiB、1,800 个元素、24 层嵌套。SwiftUI 渲染卡片、折叠、提示、按钮、输入和分隔线。跳转、刷新、信息、帮助、复制及当前游戏启动等操作均有明确映射。显示远程图片必须点击加载，只接受受限的公共 HTTPS 图片请求。动态绑定、脚本、任意文件启动和未映射事件不执行。这个入口与上面的单文件静态卡片预览分开处理。
 
 ## 验证边界
 

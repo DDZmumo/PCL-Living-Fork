@@ -24,6 +24,7 @@ struct Instance: Identifiable, Decodable, Hashable {
     let needsJava: Bool
     let reason: String
     var cloneOf:String? = nil
+    var needsOptiFine:Bool? = nil
     var title: String { id == version ? "Minecraft \(id)" : id }
     var icon: String {
         if loader.contains("Fabric") { return "Fabric" }
@@ -34,12 +35,13 @@ struct Instance: Identifiable, Decodable, Hashable {
     var subtitle: String {
         [id == version ? "" : version, loader, java > 0 ? "Java \(java)" : ""].filter{!$0.isEmpty}.joined(separator:" · ")
     }
-    var installerRequired:Bool { loader.hasPrefix("NeoForge") || loader.hasPrefix("Forge") || loader.contains("OptiFine") }
+    var installerRequired:Bool { needsOptiFine == true || loader.hasPrefix("NeoForge") || loader.hasPrefix("Forge") || loader.contains("OptiFine") }
 }
 struct Runtime: Decodable, Identifiable {
     let path, version: String
     let major: Int
     var vendor: String?
+    var architecture,packageType,stamp:String?
     var id: String { path }
 }
 struct Scan: Decodable {
@@ -66,6 +68,12 @@ struct Project: Identifiable, Codable, Hashable {
     var gameVersions, loaders, tags:[String]?
     var updated:String?
     var website:String?
+    var slug:String?
+    var wikiID:Int?
+    var translatedName:String?
+    var kinds:[String]?
+    var alternateID:String?
+    var verifiedPairs:[String:[String]]?
 }
 struct SearchResults: Decodable { let projects: [Project]; let total,returned:Int }
 struct ProjectVersions:Decodable {
@@ -89,7 +97,12 @@ struct Details: Decodable {
         var folder: String?
         var metadata: Metadata?
     }
-    struct Point: Decodable, Identifiable { let id, name, created: String; let size: Int64 }
+    struct Point: Decodable, Identifiable {
+        let id, name, created:String
+        let size:Int64
+        var world,reason:String?
+        var files:Int?
+    }
     struct Mod: Decodable, Identifiable { let id, stamp: String; let size: Int64; let enabled: Bool }
     let worlds: [World]
     let backups: [Point]
@@ -98,6 +111,7 @@ struct Details: Decodable {
 struct LaunchPlan: Decodable {
     let java, workingDirectory, scratch: String
     let arguments: [String]
+    var legacyJava8:Bool? = nil
 }
 struct PublishedFile: Decodable { let id: String; let warning: String? }
 struct JavaLocation: Decodable { let path: String }
@@ -106,6 +120,14 @@ struct Dependents:Decodable {let count:Int;let errors:[String];let warnings:[Str
 struct ServerAddress: Decodable { let address: String }
 
 enum Operation: String {
+    case worldPreview,worldSearch
+    case terracotta
+    case agent
+    case gameCleanup
+    case launcherUpdate, fileDownload
+    case personalOptions
+    case saveComponent, relocateInstance, renameResource, homepage, helpCatalog
+    case history, worldBackup, backupStorage, components, packUpdate, packExport, launchOptions
     case resourceExport
     case schematicPreview
     case completeDependencies, cursePack, updates, updateLocal, setEnabled, setResourceLock

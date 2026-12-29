@@ -36,6 +36,44 @@ import Foundation
         let data = Data(#"{"id":"123","number":"1.0","channel":"release","games":["1.21.1"],"loaders":["fabric"],"date":"2025-01-01","size":256,"required":[],"file":"demo.jar","sha1":"1111111111111111111111111111111111111111"}"#.utf8)
         let version = try JSONDecoder().decode(ResourceRelease.self,from:data)
         try check(version.sha1?.count == 40 && version.sha512 == nil,"平台文件摘要")
+        let value=try CurseAccess.localValue(Data((fake+"\n").utf8))
+        try check(value==fake && (try? CurseAccess.localValue(Data((fake+"\nextra").utf8)))==nil &&
+                  (try? CurseAccess.localValue(Data(repeating:65,count:515)))==nil,"只允许通过受限标准输入提供本机密钥")
+        defer {CommunitySource.use(nil)}
+        for source in CommunitySource.allCases {
+            CommunitySource.use(source)
+            var cf:Parameters=["project":"cf:123"]
+            CommunitySource.attach(.resourceIndex,to:&cf)
+            try check(CommunitySource.canUseMirror(cf)==(source != .direct),"仅使用官方源开关")
+            if source != .direct {
+                try CurseAccess.attach(to:&cf,using:{nil})
+                try check(cf["curseForgeKey"] == nil,"无密钥时使用公开资源")
+            }
+            var unrelated=Parameters()
+            CommunitySource.attach(.account,to:&unrelated)
+            try check(unrelated.isEmpty,"不影响账号或其他接口")
+        }
+        let page=ReleasePage(versions:[version,version],next:50,kinds:nil)
+        let entries=try page.append(to:[],at:0)
+        let args=ReleasePage.request(curse,game:"1.21.1",cursor:50)
+        try check(entries.count==1 && args["filePage"] as? Int==50 && args["version"] as? String=="1.21.1" &&
+                  (try? page.append(to:entries,at:50))==nil,"CF 按目标游戏筛选、翻页去重及拒绝循环游标")
+        func candidate(_ primary:Bool,unverified:Bool=false)->InstallReviewResult.File {
+            .init(project:primary ? curse.id:"cf:321",name:"样例",revision:version.id,file:"mod.jar",
+                  version:"1.0",channel:"release",digest:version.sha1!,size:256,primary:primary,installed:false,unverified:unverified)
+        }
+        func fast(_ dependency:InstallReviewResult.File,missing:Bool=false,conflict:Bool=false,
+                  incomplete:Bool=false,project:String=curse.id)->Bool {
+            let plan=InstallReviewResult(proof:"f",files:[candidate(true),dependency],
+                conflicts:conflict ? ["不可用"]:[],primaryConflicts:[],skipped:[],
+                missing:missing ? [.init(project:"cf:999",reason:"无可用版本")]:[],incomplete:incomplete)
+            return plan.automatic(for:version,project:project)
+        }
+        try check(fast(candidate(false)) && !fast(candidate(false,unverified:true)) &&
+                  !fast(candidate(false),missing:true) && !fast(candidate(false),conflict:true) &&
+                  !fast(candidate(false),incomplete:true) && !fast(candidate(false),project:"cf:000"),
+                  "自动前置仅接受来源、摘要及相容性完全核对的单个项目")
         print("PASS CurseForge source selection, favorites, missing credential errors and isolated key injection (mock)")
+        print("PASS 18/21 source preferences, local build input, cursor paging, duplicate suppression and mandatory dependency guards")
     }
 }

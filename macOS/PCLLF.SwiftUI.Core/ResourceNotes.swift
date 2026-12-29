@@ -68,13 +68,13 @@ private struct ReleaseDetailsView: View {
                     Text("更新日志").font(.headline)
                     Spacer()
                     let algorithm=project.isCurseForge ? "SHA-1":"SHA-512"
-                    Button(copied ? "已复制 "+algorithm:"复制 "+algorithm) {
+                    Button(NativeText.localized(copied ? "已复制 ":"复制 ")+algorithm) {
                         copyText(details.digest)
                         copied=true
                     }.help(details.digest)
                 }
                 ScrollView {
-                    Text(verbatim:details.notes.isEmpty ? "这个版本没有提供更新日志。":details.notes)
+                    Text(verbatim:details.notes.isEmpty ? NativeText.localized("这个版本没有提供更新日志。"):details.notes)
                         .font(.system(size:13)).lineSpacing(4).fixedSize(horizontal:false,vertical:true)
                         .textSelection(.enabled).frame(maxWidth:.infinity,alignment:.leading)
                 }.frame(height:180)

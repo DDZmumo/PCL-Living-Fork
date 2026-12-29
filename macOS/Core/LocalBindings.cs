@@ -61,7 +61,7 @@ internal static partial class Host {
         var identity = DirectoryBinding.Capture(directory);
         string root = Root(input);
         // Serialize edits made by two independent workbench processes for the same instance.
-        string guardPath = Under(root, ".workbench", Path.GetFileName(directory), "keybindings.lock");
+        string guardPath = Under(root, ".workbench", directory == root ? ".shared" : Path.GetFileName(directory), "keybindings.lock");
         Directory.CreateDirectory(Path.GetDirectoryName(guardPath)!);
         using var lease = new FileStream(guardPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         void Recheck() {

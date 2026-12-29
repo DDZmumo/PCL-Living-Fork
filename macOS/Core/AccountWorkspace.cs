@@ -7,11 +7,20 @@ using PCLCS.Applications;
 namespace PCLLF.Mac;
 
 internal static partial class Host {
+    // Account cards and the wardrobe can read concurrently in separate core
+    // processes. Wait briefly for an owner publishing the assignments file.
+    private static FileStream SkinLease(string root,CancellationToken token) {
+        string file = Under(root,".skins.lock");
+        for (int attempt=0;;attempt++) {
+            token.ThrowIfCancellationRequested();
+            try {return new FileStream(file,FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);}
+            catch (IOException) when (attempt < 80) {token.WaitHandle.WaitOne(20);}
+        }
+    }
+
     static object PlayerIdentity(JObject input) {
         if (input.Value<string>("server") is string address) {
-            if (!Uri.TryCreate(address.Trim(),UriKind.Absolute,out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
-                uri.UserInfo.Length != 0 || uri.Fragment.Length != 0 || uri.Query.Length != 0)
-                throw new IOException("请填写 HTTPS 验证服务器地址，不能包含账号或查询参数。");
+            var uri = AccountOperations.EnteredSite(address);
             return new { address = uri.AbsoluteUri.TrimEnd('/'), host = uri.IdnHost };
         }
         string name = input.Value<string>("name")?.Trim() ?? "";
@@ -60,7 +69,7 @@ internal static partial class Host {
         string? picked = null;
         var errors = new List<string>();
         token.ThrowIfCancellationRequested();
-        using var lease = new FileStream(Under(root,".skins.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
+        using var lease = SkinLease(root,token);
         switch (input.Value<string>("action") ?? "list") {
             case "list": break;
             case "folder":
@@ -80,6 +89,10 @@ internal static partial class Host {
                 }
                 break;
             case "rename": picked = library.Rename(id,input.Value<string>("name") ?? "",kind).Id; break;
+            case "duplicate":
+                var texture = library.ReadTexture(id,kind);
+                picked = library.ImportTexture(input.Value<string>("name") ?? player,texture.Png,kind,texture.Model).Id;
+                break;
             case "remove": library.Remove(id,kind); break;
             case "model":
                 if (kind != SkinTextureKind.Skin) throw new IOException("披风没有手臂模型。");

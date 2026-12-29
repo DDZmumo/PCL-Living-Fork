@@ -17,7 +17,7 @@ extension ManagedResources {
         let picker = NSOpenPanel()
         picker.allowedContentTypes = types
         picker.allowsMultipleSelection = true
-        picker.title = "导入"+noun
+        picker.title = NativeText.format("导入{0}",NativeText.localized(noun))
         guard picker.runModal() == .OK else {return}
         _ = requestImport(picker.urls.map{$0.resolvingSymlinksInPath()})
     }
@@ -52,10 +52,38 @@ extension ManagedResources {
             return "已导入 \(completed) 项到 "+selection.id
         }
     }
-    func reveal(_ files:[ManagedEntry] = [],quickLook:Bool = false) {
+    func beginRename(_ entry:ManagedEntry) {
+        guard canWrite else {return}
+        detail = nil
+        renameText = entry.id
+        renaming = entry
+    }
+    func rename(_ entry:ManagedEntry,to text:String) {
+        guard canWrite else {return}
+        let name = text.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard name != entry.id,!name.isEmpty else {return}
+        var input = scope.input.merging(entry.selection){_,new in new}
+        input["name"] = name
+        store.perform("重命名"+noun,cancellable:false) {_ in
+            let result:PublishedFile = try await Core.call(.renameResource,input)
+            let before = entry.key
+            let after = storageKey(result.id)
+            store.settings.favorites = Set(store.settings.favorites.map {path in
+                if path == before {return after}
+                if entry.file.directory,path.hasPrefix(before+"/") {return after+String(path.dropFirst(before.count))}
+                return path
+            })
+            reselect = selected
+            if reselect.remove(entry.id) != nil {reselect.insert(result.id)}
+            store.resourcesChanged()
+            return "已重命名为 "+result.id
+        }
+    }
+    func reveal(_ files:[ManagedEntry] = [],quickLook:Bool = false,openImage:Bool = false) {
         guard scope.current(store),!store.preview else {return}
         var input = scope.input
         if !files.isEmpty {input["files"] = files.map(\.selection)}
+        if openImage {input["openImage"] = true}
         Task {
             do {
                 if files.isEmpty {
@@ -67,6 +95,15 @@ extension ManagedResources {
                     guard scope.current(store) else {return}
                     let urls = result.paths.map{URL(fileURLWithPath:$0)}
                     if quickLook {previewURL = urls.first}
+                    else if openImage,let url = urls.first,let file = files.first {
+                        let stamp = file.file.stamp.split(separator:"/")
+                        var info = stat()
+                        guard pane == .screenshots,stamp.count == 4,
+                              lstat(url.path,&info) == 0,info.st_mode & S_IFMT == S_IFREG,
+                              UInt32(stamp[0]) == UInt32(bitPattern:info.st_dev),UInt64(stamp[1]) == info.st_ino,
+                              LaunchCommand.absolutePath(url.resolvingSymlinksInPath()) == url.path,
+                              NSWorkspace.shared.open(url) else {throw WorkbenchError("截图已发生变化，或找不到默认图片应用。")}
+                    }
                     else {NSWorkspace.shared.activateFileViewerSelecting(urls)}
                 }
             } catch {store.failure = Message(text:error.localizedDescription)}
@@ -169,14 +206,15 @@ extension ManagedResources {
         let available = files.filter(\.updatable)
         guard !available.isEmpty else {return}
         let location = scope
-        store.perform("更新 \(available.count) 个"+noun,kind:.transfer,key:"update:"+store.key(item.id)+"/"+kind,
-                      scope:store.key(item.id),writesGroup:true) {report in
+        store.perform("更新 \(available.count) 个"+noun,kind:.transfer,key:"update:"+store.resourceScope(item.id)+"/"+kind,
+                      scope:store.resourceScope(item.id),writesGroup:true) {report in
             var count = 0
             defer {if count > 0 {store.resourcesChanged()}}
             for (idx,entry) in available.enumerated() {
                 try Task.checkCancellation()
                 guard let match = entry.match,let version = match.revision else {continue}
-                var input = location.input
+                var input = store.withProtection(location.input,for:item.id)
+                input["snapshotBefore"] = idx == 0
                 input["file"] = entry.id
                 input["stamp"] = entry.file.stamp
                 input["project"] = match.project.id
@@ -197,7 +235,7 @@ extension ManagedResources {
         input["approved"] = true
         input["useCurseForge"] = true
         showingGraph = false
-        store.perform("补全 "+item.id+" 的模组依赖",kind:.transfer,key:"fill:"+store.key(item.id),scope:store.key(item.id),writesGroup:true) {report in
+        store.perform("补全 "+item.id+" 的模组依赖",kind:.transfer,key:"fill:"+store.resourceScope(item.id),scope:store.resourceScope(item.id),writesGroup:true) {report in
             let result:PublishedFile = try await Core.call(.completeDependencies,input,report:report)
             store.resourcesChanged()
             return result.id
@@ -208,7 +246,8 @@ extension ManagedResources {
         lookupTask?.cancel()
         checking = false
         problem = nil
-        selected.removeAll()
+        clearSelection()
+        renaming = nil
         detail = nil
         showingGraph = false
         inventory = nil
@@ -236,7 +275,9 @@ extension ManagedResources {
         catch {problem = error.localizedDescription}
     }
     func readGraph(rebuild:Bool,show:Bool) async {
-        guard !store.preview,scope.current(store) else {return}
+        guard !store.preview,scope.current(store),!indexing else {return}
+        indexing=true
+        defer {indexing=false}
         var input = scope.input
         input["graph"] = true
         input["rebuild"] = rebuild

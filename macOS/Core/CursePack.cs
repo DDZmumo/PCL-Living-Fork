@@ -15,10 +15,10 @@ internal static partial class Host {
         return Modpack(input,token);
     }
 
-    private static async Task<PackDocument> ReadCursePack(JObject input,ZipArchive zip,CancellationToken token) {
+    private static async Task<PackDocument> ReadCursePack(JObject input,ZipArchive zip,CancellationToken token,string baseFolder = "") {
         if (zip.Entries.Count > 50000) throw new IOException("整合包内文件数量过多。");
-        var index = zip.GetEntry("manifest.json");
-        if (index == null || index.Length is <= 0 or > 8*1024*1024 || zip.GetEntry("modrinth.index.json") != null)
+        var index = zip.GetEntry(baseFolder+"manifest.json");
+        if (index == null || index.Length is <= 0 or > 8*1024*1024 || zip.GetEntry(baseFolder+"modrinth.index.json") != null)
             throw new IOException("请选择包含 manifest.json 的 CurseForge 客户端整合包。");
         byte[] bytes = new byte[(int)index.Length];
         await using (var stream = index.Open()) {
@@ -31,6 +31,7 @@ internal static partial class Host {
             data["minecraft"] is not JObject game || data["files"] is not JArray files || files.Count > 10000)
             throw new IOException("不是支持的 CurseForge 整合包。");
         var pack = new PackDocument {
+            Format="CurseForge",
             Name=data.Value<string>("name")?.Trim(),Version=data.Value<string>("version")?.Trim(),
             Minecraft=Name(game.Value<string>("version") ?? "")
         };
@@ -80,7 +81,7 @@ internal static partial class Host {
             }
         }
         string prefix = PackPath((data.Value<string>("overrides") ?? "overrides").TrimEnd('/')) + "/";
-        ReadOverrides(zip,pack,ref total,[prefix],token);
+        ReadOverrides(zip,pack,ref total,[baseFolder+prefix],token);
         return pack;
     }
 }

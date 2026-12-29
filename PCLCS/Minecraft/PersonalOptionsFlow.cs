@@ -267,6 +267,14 @@ public sealed class PersonalOptionsFlow {
         }
     }
 
+    // A native host can own the child and keep the validated session in
+    // memory instead of transferring its process handle to this assembly.
+    public void Capture(PersonalOptionsSessionData session, DateTime startedUtc) {
+        if (startedUtc.Kind != DateTimeKind.Utc) throw new ArgumentException("Expected a UTC session start.",nameof(startedUtc));
+        session.StartedUtcTicks = startedUtc.Ticks;
+        Capture(session);
+    }
+
     public void RecoverExitedSessions() {
         string folder = _data.Address("options-sessions");
         if (!Directory.Exists(folder)) return;

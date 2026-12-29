@@ -12,6 +12,16 @@ import AVFoundation
         try await makeSilentMovie(url)
         let still = try await VideoWallpaper(url:url,motion:false)
         try require(still.player == nil && still.poster.size.width > 0 && still.usable,"静止首帧")
+        var settings = Preferences()
+        settings.videoWallpaper = url.path
+        let style = WorkbenchStyle(dark:true,glass:true,motion:false,strength:0.85)
+        let frame = CGSize(width:720,height:280)
+        let log = WallpaperScene.selected(settings,image:nil,video:still,size:frame,style:style)
+        try require(log?.identity == url.path && log?.picture === still.poster && log?.player == nil,
+                    "仅选择视频时日志页使用首帧，不启用额外播放队列")
+        settings.videoWallpaper = nil
+        try require(WallpaperScene.selected(settings,image:nil,video:still,size:frame,style:style) == nil,
+                    "清空后忽略尚未释放的首帧，恢复窗后磨砂")
         let movie = try await VideoWallpaper(url:url,motion:true)
         guard let player = movie.player,let asset = player.currentItem?.asset else {
             throw WorkbenchError("视频循环播放器没有载入测试文件。")
@@ -37,7 +47,7 @@ import AVFoundation
         print("PASS local video wallpaper, video-only playback, looping, pause, resume, reduced motion and missing file")
     }
 
-    private static func makeSilentMovie(_ url:URL) async throws {
+    static func makeSilentMovie(_ url:URL) async throws {
         let writer = try AVAssetWriter(outputURL:url,fileType:.mov)
         let input = AVAssetWriterInput(mediaType:.video,outputSettings:[
             AVVideoCodecKey:AVVideoCodecType.h264,AVVideoWidthKey:96,AVVideoHeightKey:64])

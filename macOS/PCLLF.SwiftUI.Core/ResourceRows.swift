@@ -33,23 +33,14 @@ extension ManagedResources {
                     store.nav.push(.download(source))
                 }
             }
-            Button {
-                withAnimation(style.motion ? SelectionDock.spring:nil) {selected = mark == .all ? []:Set(visible.map(\.id))}
-            } label:{
+            Button {selectAll(visible,toggle:true)} label:{
                 HStack(spacing:6) {
                     Image(systemName:mark.symbol)
-                    if !compact {Text(mark.title)}
+                    if !compact {Text(NativeText.localized(mark.title))}
                 }.frame(height:34).padding(.horizontal,compact ? 9:12)
                     .background(style.selection,in:RoundedRectangle(cornerRadius:8))
-            }.buttonStyle(Feedback()).disabled(visible.isEmpty).help(mark.title)
-                .accessibilityLabel(mark.title).accessibilityValue(mark == .partial ? "部分选中":mark == .all ? "全部选中":"未选中")
-            if pane == .mods {
-                if compact {
-                    IconAction(symbol:"checklist",help:"更新依赖索引"){Task {await readGraph(rebuild:true,show:true)}}.disabled(!canWrite)
-                } else {
-                    Action(title:"更新依赖索引"){Task {await readGraph(rebuild:true,show:true)}}.disabled(!canWrite)
-                }
-            }
+            }.buttonStyle(Feedback()).disabled(visible.isEmpty).help(NativeText.localized(mark.title)+" · "+NativeText.localized("⌘A 全选筛选结果 · Esc 取消"))
+                .accessibilityLabel(NativeText.localized(mark.title)).accessibilityValue(mark == .partial ? "部分选中":mark == .all ? "全部选中":"未选中")
             if supportsUpdates {
                 IconAction(symbol:checking ? "xmark":"arrow.triangle.2.circlepath",help:checking ? "取消检查":"检查更新") {
                     lookup()
@@ -59,23 +50,31 @@ extension ManagedResources {
     }
     func controls(_ visible:[ManagedEntry])->some View {
         VStack(alignment:.leading,spacing:12) {
-            LocalSearch(query:$query,prompt:"搜索"+(pane == .mods ? " Mod":noun)) {refresh += 1}
+            LocalSearch(query:$query,prompt:"搜索"+(pane == .mods ? " Mod":noun),
+                        updates:pane == .mods && (canWrite || checking) && inventory?.items.isEmpty == false ? lookup:nil,
+                        checking:checking) {refresh += 1}
                 .frosted(radius:9)
-            ViewThatFits(in:.horizontal) {
-                toolbar(visible,compact:false)
-                toolbar(visible,compact:true)
+            Group {
+                if pane == .mods {modToolbar(visible)}
+                else {
+                    ViewThatFits(in:.horizontal) {
+                        toolbar(visible,compact:false)
+                        toolbar(visible,compact:true)
+                    }
+                }
             }.frame(maxWidth:.infinity,alignment:.leading)
                 .padding(.horizontal,12).padding(.vertical,10).frosted(radius:14)
-            if pane == .mods,let graph,!graph.mods.isEmpty {
+            if pane == .mods,let graph,!graph.errors.isEmpty {
                 HStack(spacing:10) {
                     Button {showingGraph = true} label:{
-                        Label(graph.errors.isEmpty ? "检查依赖":"\(graph.errors.count) 个依赖问题",systemImage:"checklist")
+                        Label("\(graph.errors.count) 个依赖问题",systemImage:"checklist")
                             .lineLimit(1)
                     }.buttonStyle(Feedback())
-                    Spacer()
-                    if !graph.errors.isEmpty {
-                        Action(title:"补全依赖"){confirmFill = true}.disabled(!canWrite)
+                    if let first = all.first(where:{$0.mod != nil && !($0.mod?.issues.isEmpty ?? true)}) ?? all.first(where:{$0.mod != nil}) {
+                        Action(title:"模组星图",symbol:"point.3.connected.trianglepath.dotted"){networkOrigin = first}
                     }
+                    Spacer()
+                    Action(title:"补全依赖"){confirmFill = true}.disabled(!canWrite)
                     Text("\(graph.count) 个已启用").font(.caption).opacity(0.8)
                 }.padding(.horizontal,12).frame(minHeight:32).frosted(radius:10)
             }
@@ -86,6 +85,31 @@ extension ManagedResources {
         }
     }
 
+    // PageInstanceMod.xaml uses a single UniformGrid, five columns, 550 pt
+    // maximum width. Match its geometry even when one caption changes.
+    private func modToolbar(_ visible:[ManagedEntry])->some View {
+        let selection=RowSelection(visible:visible.map(\.id),selected:selected)
+        return HStack(spacing:6) {
+            ModToolbarButton(title:"打开文件夹",primary:true){if !store.preview {reveal()}}
+            ModToolbarButton(title:"从文件安装"){if !store.preview {chooseFiles()}}.disabled(!canWrite && !store.preview)
+            ModToolbarButton(title:"下载新 Mod"){store.nav.push(.download(.mod))}
+            ModToolbarButton(title:selection.title){selectAll(visible,toggle:true)}
+                .disabled(visible.isEmpty)
+                .help("⌘A 全选筛选结果 · Esc 取消")
+            ModToolbarButton(title:indexing ? "正在读取…":"更新依赖索引"){
+                Task {await readGraph(rebuild:true,show:true)}
+            }.disabled(indexing || (!canWrite && !store.preview))
+                .help("重新读取模组及平台依赖声明，并保存到依赖树索引。")
+                .contextMenu {
+                    Button("检查依赖"){showingGraph=true}.disabled(graph==nil)
+                    if let first=all.first(where:{$0.mod != nil}) {
+                        Button("模组星图"){networkOrigin=first}
+                    }
+                    Button("检查更新"){lookup()}.disabled(!canWrite)
+                }
+        }.frame(maxWidth:550)
+    }
+
     func banner(_ entries:[ManagedEntry])->some View {
         HStack(spacing:9) {
             Image(systemName:"arrow.up.circle.fill").font(.system(size:23)).foregroundStyle(Color(red:1,green:0.56,blue:0.66))
@@ -93,15 +117,21 @@ extension ManagedResources {
             Spacer(minLength:2)
             Action(title:"查看"){filter = .updates;query = "";page = 0}
             Action(title:"全部更新",prominent:true){pendingUpdates = entries}.disabled(!canWrite)
-            IconAction(symbol:"xmark",help:"关闭更新提示",size:26){hiddenBanner = true}
+            IconAction(symbol:"xmark",help:pane == .mods ? "关闭模组更新提醒":"关闭更新提示",size:26){
+                if pane == .mods {store.settings.showModBanner = false} else {hiddenBanner = true}
+            }
         }.padding(.horizontal,12).frame(minHeight:48)
             .background(Color.pink.opacity(0.15),in:RoundedRectangle(cornerRadius:14)).frosted(radius:14)
     }
     func listHeader(_ matches:[ManagedEntry])->some View {
         let counts = Dictionary(uniqueKeysWithValues:filters.map {($0,matches.filter($0.accepts).count)})
-        let keys = filters.filter {counts[$0,default:0] > 0 || $0 == .all || $0 == filter}
+        let keys = filters.filter {key in
+            if key == .all || key == filter {return true}
+            if pane == .mods && key == .on && counts[.off,default:0]==0 {return false}
+            return counts[key,default:0] > 0
+        }
         let primary = keys.filter { $0 == .all || $0 == .updates }
-        func label(_ key:ManagedFilter)->String {key.rawValue+" (\(counts[key,default:0]))"}
+        func label(_ key:ManagedFilter)->String {NativeText.localized(key.rawValue)+" (\(counts[key,default:0]))"}
         func tabs(_ options:[ManagedFilter])->some View {
             HStack(spacing:4) {
                 ForEach(options,id:\.self) {candidate in
@@ -121,7 +151,7 @@ extension ManagedResources {
                             Button {filter = key} label:{Label(label(key),systemImage:key == filter ? "checkmark":key.symbol)}
                         }
                     } label:{
-                        Text(primary.contains(filter) ? "更多":label(filter))
+                        Text(primary.contains(filter) ? NativeText.localized("更多"):label(filter))
                     }.menuStyle(.borderlessButton).fixedSize()
                 }.fixedSize()
                 Picker("筛选",selection:$filter) {
@@ -131,7 +161,7 @@ extension ManagedResources {
             Button {sorting.toggle()} label:{
                 HStack(spacing:6) {
                     Image(systemName:descending ? "text.line.last.and.arrowtriangle.forward":"arrow.up.arrow.down")
-                    Text(order.rawValue+" · "+(descending ? "倒序":"正序")).font(.system(size:13))
+                    Text(NativeText.localized(order.rawValue)+" · "+NativeText.localized(descending ? "倒序":"正序")).font(.system(size:13))
                 }.padding(.horizontal,10).frame(height:30)
                     .background(style.selection,in:RoundedRectangle(cornerRadius:8))
             }.buttonStyle(Feedback()).fixedSize().help("排序")
@@ -182,7 +212,7 @@ extension ManagedResources {
             }
         }
         return SelectionDock(status:batch.status,count:files.count,actions:actions) {
-            withAnimation(style.motion ? SelectionDock.spring:nil){selected.removeAll()}
+            withAnimation(style.motion ? SelectionDock.spring:nil){clearSelection()}
         }
         .contextMenu {
             if supportsUpdates && pane != .mods {
@@ -190,6 +220,10 @@ extension ManagedResources {
                 Button("禁用"){change(files,enabled:false)}.disabled(!canWrite || !files.contains{!$0.disabled && !$0.file.directory})
             }
             if pane == .worlds {Button("备份存档"){backup(files)}.disabled(!canWrite)}
+            if files.count == 1,let entry = files.first {
+                Button("重命名…"){beginRename(entry)}.disabled(!canWrite)
+                Button("另存为…"){exportSelection([entry])}.disabled(!canWrite)
+            }
             Button("在访达中显示"){reveal(files)}
             Button(files.allSatisfy(\.favorite) ? "取消收藏":"收藏") {
                 let desired = !files.allSatisfy(\.favorite)
@@ -198,28 +232,35 @@ extension ManagedResources {
         }
         .allowsHitTesting(!store.preview)
     }
-    func toggleSelection(_ entry:ManagedEntry) {
-        withAnimation(style.motion ? SelectionDock.spring:nil) {
-            if !selected.insert(entry.id).inserted {selected.remove(entry.id)}
-        }
+    func row(_ entry:ManagedEntry,order:[String])->some View {
+        ResourceLine(entry:entry,manager:self,order:order)
     }
-    func row(_ entry:ManagedEntry)->some View {
-        ResourceLine(entry:entry,manager:self)
-    }
-    func screenshot(_ entry:ManagedEntry)->some View {
-        VStack(spacing:3) {
-            Button {reveal([entry],quickLook:true)} label:{
+    func screenshot(_ entry:ManagedEntry,order:[String])->some View {
+        let active = selected.contains(entry.id)
+        return VStack(spacing:3) {
+            Button {clickEntry(entry,order:order)} label:{
                 ScreenshotThumbnail(path:(inventory?.folder ?? "")+"/"+entry.id)
                     .aspectRatio(16/9,contentMode:.fit).clipShape(RoundedRectangle(cornerRadius:8))
-            }.buttonStyle(Feedback())
+            }.buttonStyle(Feedback()).help("单击选中，⌘ 或 ⇧ 多选，空格预览，双击打开")
+                .accessibilityLabel(entry.id).accessibilityAddTraits(active ? .isSelected:[])
             HStack(spacing:2) {
-                Button {toggleSelection(entry)} label:{Image(systemName:selected.contains(entry.id) ? "checkmark.square.fill":"square")}.buttonStyle(Feedback())
+                Button {clickEntry(entry,order:order,checkbox:true)} label:{Image(systemName:active ? "checkmark.square.fill":"square")}.buttonStyle(Feedback())
                 Text(entry.id).lineLimit(1).truncationMode(.middle).font(.caption).help(entry.id)
                 Spacer()
+                IconAction(symbol:"eye",help:"快速查看 · 空格",size:23){reveal([entry],quickLook:true)}
                 IconAction(symbol:entry.favorite ? "heart.fill":"heart",help:"收藏",size:23){favorite(entry)}
                 IconAction(symbol:"ellipsis",help:"文件信息与操作",size:24){detail = entry}
             }
-        }.padding(7).frosted(radius:10)
+        }.padding(7).background(active ? style.selection:Color.clear,in:RoundedRectangle(cornerRadius:10))
+            .frosted(radius:10).overlay(RoundedRectangle(cornerRadius:10).strokeBorder(active ? style.ink.opacity(0.6):.clear,lineWidth:2))
+            .contextMenu {
+                Button("打开截图"){openEntry(entry)}
+                Button("快速查看"){reveal([entry],quickLook:true)}
+                Button("在访达中显示"){reveal([entry])}
+                Button("重命名…"){beginRename(entry)}.disabled(!canWrite)
+                Button("另存为…"){exportSelection([entry])}.disabled(!canWrite)
+                Button("移到废纸篓",role:.destructive){pendingDelete = [entry]}.disabled(!canWrite)
+            }
     }
     func backup(_ files:[ManagedEntry]) {
         guard canWrite else {return}
@@ -240,6 +281,18 @@ extension ManagedResources {
         showingDependencies = dependencies && entry.mod != nil
         detail = entry
     }
+    func exploreWorld(_ world:Details.World) {
+        guard pane == .worlds,!store.preview,scope.current(store) else {return}
+        let target=InstanceRevision(root:scope.root,volume:scope.volume,id:scope.id,revision:scope.revision,shared:scope.shared)
+        let present={
+            guard scope.current(store) else {return}
+            worldExplorer=ExplorerInput(scope:target,world:world,storage:store.storage.directory)
+        }
+        if detail != nil {
+            detail=nil
+            DispatchQueue.main.async {present()}
+        } else {present()}
+    }
     @ViewBuilder func detailCard(_ entry:ManagedEntry)->some View {
         VStack(alignment:.leading,spacing:12) {
             Text(entry.name).font(.system(size:17,weight:.semibold)).lineLimit(2)
@@ -250,12 +303,18 @@ extension ManagedResources {
             ScrollView {
                 VStack(alignment:.leading,spacing:9) {
                     if let world = entry.world {
+                        Action(title:"查看地图",symbol:"map",prominent:true){exploreWorld(world)}
+                            .disabled(store.preview || !scope.current(store))
                         WorldDetailContent(world:world)
                     } else if pane == .schematics && !entry.file.directory {
                         SchematicPreview(scope:scope,entry:entry)
                     } else if !showingDependencies {
                         Text(entry.info).textSelection(.enabled).font(.system(size:13)).fixedSize(horizontal:false,vertical:true)
                     } else if let mod = entry.mod {
+                        Action(title:"查看依赖图",symbol:"point.3.connected.trianglepath.dotted") {
+                            detail = nil
+                            DispatchQueue.main.async {networkOrigin = entry}
+                        }
                         infoSection("必需前置",mod.requires)
                         infoSection("依赖此 Mod",mod.dependents)
                         if !mod.issues.isEmpty {infoSection("发现问题",mod.issues)}
@@ -270,6 +329,12 @@ extension ManagedResources {
                     }
                 }.frame(maxWidth:.infinity,alignment:.leading)
             }.frame(maxHeight:pane == .schematics ? 410:320)
+            HStack(spacing:8) {
+                if pane == .schematics,entry.file.directory {Action(title:"进入文件夹"){enter(entry)}}
+                if pane == .screenshots {Action(title:"快速查看"){detail = nil;reveal([entry],quickLook:true)}}
+                Action(title:"重命名…",symbol:"pencil"){beginRename(entry)}.disabled(!canWrite)
+                Action(title:"另存为…",symbol:"square.and.arrow.up"){exportSelection([entry])}.disabled(!canWrite)
+            }
             HStack {
                 Action(title:"在访达显示",symbol:"folder"){reveal([entry])}
                 Action(title:"移到废纸篓",symbol:"trash",tone:.danger){detail = nil;pendingDelete = [entry]}.disabled(!canWrite)
@@ -280,7 +345,7 @@ extension ManagedResources {
     }
     func infoSection(_ name:String,_ lines:[String])->some View {
         VStack(alignment:.leading,spacing:4) {
-            Text(name+" (\(lines.count))").fontWeight(.semibold)
+            Text(NativeText.localized(name)+" (\(lines.count))").fontWeight(.semibold)
             ForEach(Array(lines.enumerated()),id:\.offset){_,line in
                 Text(line).font(.callout).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
             }
@@ -309,28 +374,52 @@ extension ManagedResources {
     }
 }
 
+private struct ModToolbarButton:View {
+    @Environment(\.workbench) private var style
+    @State private var hover=false
+    let title:String
+    var primary=false
+    let click:()->Void
+    var body:some View {
+        Button(action:click) {
+            Text(NativeText.localized(title)).lineLimit(1).minimumScaleFactor(0.74)
+                .font(.system(size:13.5,weight:primary ? .semibold:.regular))
+                .padding(.horizontal,5).frame(minWidth:0,maxWidth:.infinity,minHeight:34)
+                .foregroundStyle(primary ? style.paper:style.ink)
+                .background(style.ink.opacity(primary ? hover ? 0.87:1 : hover ? 0.16:0.09),
+                            in:RoundedRectangle(cornerRadius:8,style:.continuous))
+                .overlay(RoundedRectangle(cornerRadius:8,style:.continuous).strokeBorder(style.border,lineWidth:0.7))
+        }.buttonStyle(Feedback()).onHover {hover=$0}.animation(style.fade,value:hover)
+            .accessibilityLabel(NativeText.localized(title))
+    }
+}
+
 private struct ResourceLine:View {
     @Environment(\.workbench) var style
     let entry:ManagedEntry
     let manager:ManagedResources
+    let order:[String]
     @State private var hover = false
     private var toolsVisible:Bool {hover || (manager.store.preview && manager.all.first?.id == entry.id)}
     private var active:Bool {manager.selected.contains(entry.id)}
     private var toggle:Bool {manager.supportsUpdates && !entry.file.directory}
     var body:some View {
         HStack(spacing:9) {
-            Button {manager.toggleSelection(entry)} label:{
+            Button {manager.clickEntry(entry,order:order,checkbox:true)} label:{
                 Image(systemName:active ? "checkmark.square.fill":"square").font(.system(size:16)).opacity(active ? 1:0.65)
-            }.buttonStyle(Feedback()).accessibilityLabel((active ? "取消选择":"选择")+entry.name)
-            Button {manager.showDetail(entry)} label:{
+            }.buttonStyle(Feedback()).accessibilityLabel(NativeText.localized(active ? "取消选择":"选择")+" "+entry.name)
+            Button {manager.clickEntry(entry,order:order)} label:{
                 HStack(spacing:10) {
-                    if let data = entry.mod?.icon ?? entry.file.icon,let picture = NSImage(data:data) {
+                    if entry.file.directory && manager.pane == .schematics {
+                        Image(systemName:"folder.fill").font(.system(size:25)).frame(width:32,height:32)
+                    } else if let data = entry.mod?.icon ?? entry.file.icon,let picture = NSImage(data:data) {
                         Image(nsImage:picture).resizable().scaledToFit().frame(width:32,height:32).clipShape(RoundedRectangle(cornerRadius:5))
                     } else if let project = entry.match?.project {ProjectMark(project:project)}
                     else {SidebarGlyph(label:manager.noun,symbol:manager.pane.icon).frame(width:32,height:32).scaleEffect(1.4)}
                     VStack(alignment:.leading,spacing:4) {
                         HStack(spacing:6) {
                             Text(entry.name).font(.system(size:14,weight:.medium)).lineLimit(1).truncationMode(.middle)
+                                .strikethrough(manager.pane == .mods && entry.disabled)
                             if entry.updatable {Image(systemName:"arrow.up").foregroundStyle(.pink)}
                             if !entry.version.isEmpty {chip(entry.version)}
                             if entry.updatable && !manager.compact {chip("可更新")}
@@ -339,7 +428,8 @@ private struct ResourceLine:View {
                         Text(entry.title).font(.system(size:12)).opacity(0.78).lineLimit(1)
                     }.frame(maxWidth:.infinity,alignment:.leading)
                 }.padding(.vertical,6).contentShape(Rectangle())
-            }.buttonStyle(Feedback()).help(entry.info)
+            }.buttonStyle(Feedback()).help(entry.info+NativeText.localized("\n单击选择，⇧ 连选，双击打开"))
+                .accessibilityAddTraits(active ? .isSelected:[])
             HStack(spacing:0) {
                 if manager.compact {
                     if entry.locked { Image(systemName:"lock").frame(width:22).help("已锁定更新") }
@@ -375,6 +465,9 @@ private struct ResourceLine:View {
                     }
                     IconAction(symbol:"externaldrive",help:"备份世界",size:26){manager.backup([entry])}.disabled(!manager.canWrite)
                 }
+                if manager.pane == .schematics,entry.file.directory {
+                    IconAction(symbol:"chevron.right",help:"进入文件夹",size:26){manager.enter(entry)}
+                }
                 IconAction(symbol:entry.favorite ? "heart.fill":"heart",help:entry.favorite ? "取消收藏":"收藏",size:26){manager.favorite(entry)}
             }.fixedSize()
         }.frame(minHeight:50).padding(.horizontal,8)
@@ -384,11 +477,18 @@ private struct ResourceLine:View {
             .contextMenu {actions}
     }
     @ViewBuilder private var actions:some View {
+        if manager.pane == .schematics,entry.file.directory {Button("进入文件夹"){manager.enter(entry)}}
         Button("详细信息"){manager.showDetail(entry)}
+        if manager.pane == .worlds,let world=entry.world {
+            Button("查看地图"){manager.exploreWorld(world)}.disabled(manager.store.preview)
+        }
         if manager.pane == .mods {
             Button("前置与被依赖关系"){manager.showDetail(entry,dependencies:true)}.disabled(entry.mod == nil)
+            Button("模组星图"){manager.networkOrigin = entry}.disabled(entry.mod == nil)
         }
         Button("在访达中显示"){manager.reveal([entry])}
+        Button("重命名…"){manager.beginRename(entry)}.disabled(!manager.canWrite)
+        Button("另存为…"){manager.exportSelection([entry])}.disabled(!manager.canWrite)
         if toggle {
             Button(entry.disabled ? "启用":"禁用"){manager.change([entry],enabled:entry.disabled)}.disabled(!manager.canWrite)
             Button(entry.locked ? "解锁":"锁定"){manager.change([entry],lock:!entry.locked)}.disabled(!manager.canWrite)

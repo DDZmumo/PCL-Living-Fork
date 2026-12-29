@@ -7,8 +7,13 @@
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../Core/AccountClient.cs" Link="AccountClient.cs" />
+    <ProjectReference Include="../../modern/Core/PCLLF.Core.csproj" />
+    <ProjectReference Include="../../SchematicKit.Core/SchematicKit.Core.csproj" />
+    <ProjectReference Include="../../PCLLF.WorldPreview.Core/PCLLF.WorldPreview.Core.csproj" />
+    <Compile Include="../Core/*.cs" Exclude="../Core/Host.cs" Link="Core/%(Filename)%(Extension)" />
     <Compile Include="AccountTests.cs" />
-    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+    <Compile Include="ExternalAccountTests.cs" />
+    <Compile Include="AppearanceTests.cs" />
+    <EmbeddedResource Include="../Resources/Images/Skins/Steve.png" LogicalName="AvatarFixture.png" />
   </ItemGroup>
 </Project>

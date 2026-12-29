@@ -34,6 +34,7 @@ public sealed class WorkspaceFileTools
     private readonly IAgentApprovalGate _approvalGate;
 
     internal Action<string>? BeforeDiskCommitForTesting { get; set; }
+    internal Action<string>? AfterDarwinRenameForTesting { get; set; }
 
     public WorkspaceFileTools(
         AgentWorkspaceGuard guard,
@@ -75,6 +76,9 @@ public sealed class WorkspaceFileTools
         [Description("Directory path (relative to default workspace cwd or absolute). Omit for default cwd.")] string? path = null,
         [Description("Maximum entries to return (1-200).")] int maxEntries = 100,
         CancellationToken cancellationToken = default)
+        => Scan(() => ListEntries(path, maxEntries, cancellationToken), cancellationToken);
+
+    private string ListEntries(string? path, int maxEntries, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         string target = string.IsNullOrWhiteSpace(path) ? _guard.GetSnapshot().DefaultWorkingDirectory : path;
@@ -93,23 +97,28 @@ public sealed class WorkspaceFileTools
         var entries = new List<object>();
         int total = 0;
 
-        var first = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (string entry in Directory.EnumerateFileSystemEntries(resolved.ResolvedPhysicalPath))
+        var comparer = OperatingSystem.IsMacOS() ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
+        var first = new SortedSet<DarwinWorkspace.Entry>(Comparer<DarwinWorkspace.Entry>.Create((a,b) => comparer.Compare(a.Path, b.Path)));
+        var children = OperatingSystem.IsMacOS()
+            ? DarwinWorkspace.Entries(resolved.ResolvedPhysicalPath, cancellationToken)
+            : Directory.EnumerateFileSystemEntries(resolved.ResolvedPhysicalPath)
+                .Select(entry => new DarwinWorkspace.Entry(entry, false, 0));
+        foreach (var entry in children)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (SkipEntry(entry)) continue;
+            if (!OperatingSystem.IsMacOS() && SkipEntry(entry.Path)) continue;
             total++;
             first.Add(entry);
             if (first.Count > cap) first.Remove(first.Max!);
         }
-        foreach (string entry in first)
+        foreach (var entry in first)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            bool isDir = Directory.Exists(entry);
-            long? size = isDir ? null : TryGetFileLength(entry);
+            bool isDir = OperatingSystem.IsMacOS() ? entry.Directory : Directory.Exists(entry.Path);
+            long? size = isDir ? null : OperatingSystem.IsMacOS() ? entry.Size : TryGetFileLength(entry.Path);
             entries.Add(new
             {
-                name = Path.GetFileName(entry),
+                name = Path.GetFileName(entry.Path),
                 kind = isDir ? "dir" : "file",
                 sizeBytes = size
             });
@@ -131,6 +140,9 @@ public sealed class WorkspaceFileTools
         [Description("Include normally ignored large directories like assets/libraries/region.")] bool includeIgnored = false,
         [Description("Maximum number of matches (1-200).")] int maxResults = 100,
         CancellationToken cancellationToken = default)
+        => Scan(() => Glob(pattern, directory, includeIgnored, maxResults, cancellationToken), cancellationToken);
+
+    private string Glob(string pattern, string? directory, bool includeIgnored, int maxResults, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (string.IsNullOrWhiteSpace(pattern))
@@ -198,6 +210,11 @@ public sealed class WorkspaceFileTools
             return JsonError($"File not found: {resolved.ResolvedPhysicalPath}");
         }
 
+        return Scan(() => ReadVerifiedText(resolved, startLine, maxLines, cancellationToken), cancellationToken);
+    }
+
+    private string ReadVerifiedText(WorkspacePathResolution resolved, int startLine, int maxLines, CancellationToken cancellationToken)
+    {
         int safeStart = Math.Max(1, startLine);
         int safeCount = Math.Clamp(maxLines, 1, 600);
 
@@ -208,7 +225,7 @@ public sealed class WorkspaceFileTools
         bool hasMoreLines = false;
 
         var sanitizer = new PCLCS.LogExportBackend.LineSanitizer();
-        using var source = File.OpenRead(resolved.ResolvedPhysicalPath);
+        using var source = OpenForReading(resolved.ResolvedPhysicalPath);
         if (!SafeWorkspaceHandleOps.IsHandleInsideWorkspace(source.SafeFileHandle, _guard, resolved.ResolvedPhysicalPath))
             return JsonError("文件实际位置与授权路径不符，已取消读取。");
         using var reader = new StreamReader(source, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
@@ -237,6 +254,8 @@ public sealed class WorkspaceFileTools
             emittedLines++;
         }
 
+        if (OperatingSystem.IsMacOS() && !DarwinWorkspace.IsAuthorized(source.SafeFileHandle, _guard, resolved.ResolvedPhysicalPath))
+            return JsonError("File moved during read.");
         return AgentJson.Serialize(new
         {
             path = resolved.ResolvedPhysicalPath,
@@ -256,6 +275,25 @@ public sealed class WorkspaceFileTools
         [Description("Optional file wildcard filter, e.g. '*.toml' or '*.log'.")] string? fileFilter = null,
         [Description("Maximum matches to return (1-120).")] int maxMatches = 60,
         CancellationToken cancellationToken = default)
+        => Scan(() => Grep(pattern, path, isRegex, fileFilter, maxMatches, cancellationToken), cancellationToken);
+
+    private static string Scan(Func<string> operation, CancellationToken token)
+    {
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            var result = operation();
+            token.ThrowIfCancellationRequested();
+            return result;
+        }
+        catch (Exception ex) when (OperatingSystem.IsMacOS() && ex is IOException or UnauthorizedAccessException)
+        {
+            token.ThrowIfCancellationRequested();
+            return JsonError("The file or directory changed, is in use or could not be verified.");
+        }
+    }
+
+    private string Grep(string pattern, string? path, bool isRegex, string? fileFilter, int maxMatches, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (string.IsNullOrWhiteSpace(pattern))
@@ -299,15 +337,15 @@ public sealed class WorkspaceFileTools
             cancellationToken.ThrowIfCancellationRequested();
             if (fileMatcher is not null && !fileMatcher.IsMatch(Path.GetFileName(file))) continue;
             if (IsLikelyBinaryExtension(file)) continue;
-            long? len = TryGetFileLength(file);
-            if (len is null || len > MaxGrepFileBytes) continue;
+            if (!OperatingSystem.IsMacOS() && TryGetFileLength(file) is (null or > MaxGrepFileBytes)) continue;
 
             try
             {
                 int lineNo = 0;
                 var sanitizer = new PCLCS.LogExportBackend.LineSanitizer();
-                using var stream = File.OpenRead(file);
-                if (!SafeWorkspaceHandleOps.IsHandleInsideWorkspace(stream.SafeFileHandle, _guard, file)) continue;
+                using var stream = OpenForReading(file);
+                if (!SafeWorkspaceHandleOps.IsHandleInsideWorkspace(stream.SafeFileHandle, _guard, file) ||
+                    stream.Length > MaxGrepFileBytes) continue;
                 using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
                 while (reader.ReadLine() is { } raw)
                 {
@@ -329,6 +367,8 @@ public sealed class WorkspaceFileTools
                     string preview = line.Length > 240 ? line[..240] + "..." : line;
                     matches.Add(new { file, line = lineNo, text = preview });
                 }
+                if (OperatingSystem.IsMacOS() && !DarwinWorkspace.IsAuthorized(stream.SafeFileHandle, _guard, file))
+                    return JsonError("File moved during search.");
             }
             catch (RegexMatchTimeoutException)
             {
@@ -365,14 +405,15 @@ public sealed class WorkspaceFileTools
             return JsonError("oldText must be non-empty.");
         }
 
-        WorkspacePathResolution resolved = _guard.Resolve(path);
-        string? writeGuardError = CheckWritePreconditions(resolved);
-        if (writeGuardError is not null)
-        {
-            return JsonError(writeGuardError);
-        }
+        return await MutateAsync(path, cancellationToken, (resolved, target) =>
+            EditResolvedAsync(path, oldText, newText, reason, replaceAll, resolved, target, cancellationToken)).ConfigureAwait(false);
+    }
 
-        TextFileSnapshot initialSnap = await ReadTextFileSnapshotAsync(resolved.ResolvedPhysicalPath, cancellationToken).ConfigureAwait(false);
+    private async Task<string> EditResolvedAsync(
+        string path, string oldText, string newText, string reason, bool replaceAll,
+        WorkspacePathResolution resolved, DarwinWorkspace.Target? target, CancellationToken cancellationToken)
+    {
+        TextFileSnapshot initialSnap = await ReadTextFileSnapshotAsync(resolved.ResolvedPhysicalPath, cancellationToken, target).ConfigureAwait(false);
         if (!initialSnap.Exists)
         {
             return JsonError($"File not found: {resolved.ResolvedPhysicalPath}");
@@ -453,7 +494,7 @@ public sealed class WorkspaceFileTools
 
             try
             {
-                TextFileSnapshot curSnap = await ReadTextFileSnapshotAsync(resolved.ResolvedPhysicalPath, cancellationToken).ConfigureAwait(false);
+                TextFileSnapshot curSnap = await ReadTextFileSnapshotAsync(resolved.ResolvedPhysicalPath, cancellationToken, target).ConfigureAwait(false);
                 if (!curSnap.Exists)
                 {
                     return JsonError($"Target file was deleted while waiting for confirmation: {resolved.ResolvedPhysicalPath}");
@@ -525,19 +566,15 @@ public sealed class WorkspaceFileTools
                             return JsonError(postRpGuard);
                         }
 
-                        FileMetadataSnapshot postSnap = await TrySnapshotFileMetadataAsync(resolved.ResolvedPhysicalPath, cancellationToken).ConfigureAwait(false);
+                        FileMetadataSnapshot postSnap = await TrySnapshotFileMetadataAsync(resolved.ResolvedPhysicalPath, cancellationToken, target).ConfigureAwait(false);
                         if (!postSnap.Exists || !string.Equals(postSnap.Sha256Hex, expectedHash, StringComparison.Ordinal))
                         {
                             continue;
                         }
                     }
 
-                    CheckedDiskCommitResult commit = await ReplaceExistingFileCheckedAsync(
-                        resolved.ResolvedPhysicalPath,
-                        expectedHash!,
-                        updated,
-                        textEncoding,
-                        cancellationToken).ConfigureAwait(false);
+                    CheckedDiskCommitResult commit = await CommitCheckedAsync(
+                        target, resolved.ResolvedPhysicalPath, expectedHash!, updated, textEncoding, cancellationToken).ConfigureAwait(false);
 
                     switch (commit.Status)
                     {
@@ -563,7 +600,7 @@ public sealed class WorkspaceFileTools
                                 return JsonError($"Target file is currently locked by another process; edit aborted and existing file preserved: {resolved.ResolvedPhysicalPath}");
                             }
 
-                            TextFileSnapshot retrySnap = await ReadTextFileSnapshotAsync(resolved.ResolvedPhysicalPath, cancellationToken).ConfigureAwait(false);
+                            TextFileSnapshot retrySnap = await ReadTextFileSnapshotAsync(resolved.ResolvedPhysicalPath, cancellationToken, target).ConfigureAwait(false);
                             if (!retrySnap.Exists)
                             {
                                 return JsonError($"Target file was deleted while waiting for confirmation: {resolved.ResolvedPhysicalPath}");
@@ -633,14 +670,15 @@ public sealed class WorkspaceFileTools
         [Description("Short reason recorded in approval dialog and restore point.")] string reason,
         CancellationToken cancellationToken = default)
     {
-        WorkspacePathResolution resolved = _guard.Resolve(path);
-        string? writeGuardError = CheckWritePreconditions(resolved);
-        if (writeGuardError is not null)
-        {
-            return JsonError(writeGuardError);
-        }
+        return await MutateAsync(path, cancellationToken, (resolved, target) =>
+            WriteResolvedAsync(path, content, reason, resolved, target, cancellationToken)).ConfigureAwait(false);
+    }
 
-        FileMetadataSnapshot initialMeta = await TrySnapshotFileMetadataAsync(resolved.ResolvedPhysicalPath, cancellationToken).ConfigureAwait(false);
+    private async Task<string> WriteResolvedAsync(
+        string path, string content, string reason,
+        WorkspacePathResolution resolved, DarwinWorkspace.Target? target, CancellationToken cancellationToken)
+    {
+        FileMetadataSnapshot initialMeta = await TrySnapshotFileMetadataAsync(resolved.ResolvedPhysicalPath, cancellationToken, target).ConfigureAwait(false);
         bool existed = initialMeta.Exists;
         string? expectedHash = initialMeta.Sha256Hex;
         AgentApprovalDecision decision = await _approvalGate.RequestApprovalAsync(
@@ -689,7 +727,7 @@ public sealed class WorkspaceFileTools
 
             try
             {
-                FileMetadataSnapshot curMeta = await TrySnapshotFileMetadataAsync(resolved.ResolvedPhysicalPath, cancellationToken).ConfigureAwait(false);
+                FileMetadataSnapshot curMeta = await TrySnapshotFileMetadataAsync(resolved.ResolvedPhysicalPath, cancellationToken, target).ConfigureAwait(false);
 
                 if (curMeta.Exists != existed || !string.Equals(curMeta.Sha256Hex, expectedHash, StringComparison.Ordinal))
                 {
@@ -734,25 +772,15 @@ public sealed class WorkspaceFileTools
                             return JsonError(postRpGuard);
                         }
 
-                        FileMetadataSnapshot postMeta = await TrySnapshotFileMetadataAsync(resolved.ResolvedPhysicalPath, cancellationToken).ConfigureAwait(false);
+                        FileMetadataSnapshot postMeta = await TrySnapshotFileMetadataAsync(resolved.ResolvedPhysicalPath, cancellationToken, target).ConfigureAwait(false);
                         if (postMeta.Exists != existed || !string.Equals(postMeta.Sha256Hex, expectedHash, StringComparison.Ordinal))
                         {
                             continue;
                         }
                     }
 
-                    CheckedDiskCommitResult commit = existed
-                        ? await ReplaceExistingFileCheckedAsync(
-                            resolved.ResolvedPhysicalPath,
-                            expectedHash!,
-                            content,
-                            Utf8NoBom,
-                            cancellationToken).ConfigureAwait(false)
-                        : await CreateNewFileCheckedAsync(
-                            resolved.ResolvedPhysicalPath,
-                            content,
-                            Utf8NoBom,
-                            cancellationToken).ConfigureAwait(false);
+                    CheckedDiskCommitResult commit = await CommitCheckedAsync(
+                        target, resolved.ResolvedPhysicalPath, existed ? expectedHash : null, content, Utf8NoBom, cancellationToken).ConfigureAwait(false);
 
                     switch (commit.Status)
                     {
@@ -777,7 +805,7 @@ public sealed class WorkspaceFileTools
                                 return JsonError($"Target file is currently locked by another process; write aborted and existing file preserved: {resolved.ResolvedPhysicalPath}");
                             }
 
-                            FileMetadataSnapshot retryMeta = await TrySnapshotFileMetadataAsync(resolved.ResolvedPhysicalPath, cancellationToken).ConfigureAwait(false);
+                            FileMetadataSnapshot retryMeta = await TrySnapshotFileMetadataAsync(resolved.ResolvedPhysicalPath, cancellationToken, target).ConfigureAwait(false);
                             latestExists = retryMeta.Exists;
                             latestHash = retryMeta.Sha256Hex;
                             customConflictStateDesc = "目标文件正被其他进程占用或并发写入，请确认其他程序已停止写入后再决定是否继续。";
@@ -827,14 +855,15 @@ public sealed class WorkspaceFileTools
         [Description("Short reason for deletion.")] string reason,
         CancellationToken cancellationToken = default)
     {
-        WorkspacePathResolution resolved = _guard.Resolve(path);
-        string? writeGuardError = CheckWritePreconditions(resolved);
-        if (writeGuardError is not null)
-        {
-            return JsonError(writeGuardError);
-        }
+        return await MutateAsync(path, cancellationToken, (resolved, target) =>
+            DeleteResolvedAsync(path, reason, resolved, target, cancellationToken)).ConfigureAwait(false);
+    }
 
-        FileMetadataSnapshot initialMeta = await TrySnapshotFileMetadataAsync(resolved.ResolvedPhysicalPath, cancellationToken).ConfigureAwait(false);
+    private async Task<string> DeleteResolvedAsync(
+        string path, string reason,
+        WorkspacePathResolution resolved, DarwinWorkspace.Target? target, CancellationToken cancellationToken)
+    {
+        FileMetadataSnapshot initialMeta = await TrySnapshotFileMetadataAsync(resolved.ResolvedPhysicalPath, cancellationToken, target).ConfigureAwait(false);
         if (!initialMeta.Exists)
         {
             return JsonError($"File not found: {resolved.ResolvedPhysicalPath}");
@@ -886,7 +915,7 @@ public sealed class WorkspaceFileTools
 
             try
             {
-                FileMetadataSnapshot curMeta = await TrySnapshotFileMetadataAsync(resolved.ResolvedPhysicalPath, cancellationToken).ConfigureAwait(false);
+                FileMetadataSnapshot curMeta = await TrySnapshotFileMetadataAsync(resolved.ResolvedPhysicalPath, cancellationToken, target).ConfigureAwait(false);
                 if (!curMeta.Exists)
                 {
                     return JsonError($"File was already deleted before execution: {resolved.ResolvedPhysicalPath}");
@@ -934,7 +963,7 @@ public sealed class WorkspaceFileTools
                             return JsonError(postRpGuard);
                         }
 
-                        FileMetadataSnapshot postMeta = await TrySnapshotFileMetadataAsync(resolved.ResolvedPhysicalPath, cancellationToken).ConfigureAwait(false);
+                        FileMetadataSnapshot postMeta = await TrySnapshotFileMetadataAsync(resolved.ResolvedPhysicalPath, cancellationToken, target).ConfigureAwait(false);
                         if (!postMeta.Exists)
                         {
                             return JsonError($"File was already deleted before execution: {resolved.ResolvedPhysicalPath}");
@@ -946,10 +975,8 @@ public sealed class WorkspaceFileTools
                         }
                     }
 
-                    CheckedDiskCommitResult commit = await DeleteFileCheckedAsync(
-                        resolved.ResolvedPhysicalPath,
-                        expectedHash!,
-                        cancellationToken).ConfigureAwait(false);
+                    CheckedDiskCommitResult commit = await CommitCheckedAsync(
+                        target, resolved.ResolvedPhysicalPath, expectedHash!, null, Utf8NoBom, cancellationToken).ConfigureAwait(false);
 
                     switch (commit.Status)
                     {
@@ -972,7 +999,7 @@ public sealed class WorkspaceFileTools
                                 return JsonError($"Target file is currently locked by another process; delete aborted and file preserved: {resolved.ResolvedPhysicalPath}");
                             }
 
-                            FileMetadataSnapshot retryMeta = await TrySnapshotFileMetadataAsync(resolved.ResolvedPhysicalPath, cancellationToken).ConfigureAwait(false);
+                            FileMetadataSnapshot retryMeta = await TrySnapshotFileMetadataAsync(resolved.ResolvedPhysicalPath, cancellationToken, target).ConfigureAwait(false);
                             if (!retryMeta.Exists)
                             {
                                 return JsonError($"File was already deleted before execution: {resolved.ResolvedPhysicalPath}");
@@ -1014,6 +1041,48 @@ public sealed class WorkspaceFileTools
         }
     }
 
+    private async Task<string> MutateAsync(string path, CancellationToken token,
+        Func<WorkspacePathResolution, DarwinWorkspace.Target?, Task<string>> action)
+    {
+        token.ThrowIfCancellationRequested();
+        var resolved = _guard.Resolve(path);
+        if (CheckWritePreconditions(resolved) is { } problem) return JsonError(problem);
+        try
+        {
+            // Keep the original directory identity across approvals, conflict
+            // prompts and restore points, including when the file is new.
+            using var target = OperatingSystem.IsMacOS() ? new DarwinWorkspace.Target(_guard, resolved) : null;
+            return await action(resolved, target).ConfigureAwait(false);
+        }
+        catch (DarwinWorkspace.RecoveryException ex) { return JsonError(ex.Message); }
+        catch (Exception ex) when (OperatingSystem.IsMacOS() && ex is IOException or UnauthorizedAccessException)
+        {
+            return JsonError("Workspace file or directory changed, is in use or could not be verified. Operation aborted.");
+        }
+    }
+
+    private async Task<CheckedDiskCommitResult> CommitCheckedAsync(DarwinWorkspace.Target? target,
+        string path, string? hash, string? content, Encoding encoding, CancellationToken token)
+    {
+        if (target == null)
+        {
+            if (content == null) return await DeleteFileCheckedAsync(path, hash!, token).ConfigureAwait(false);
+            return hash == null
+                ? await CreateNewFileCheckedAsync(path, content, encoding, token).ConfigureAwait(false)
+                : await ReplaceExistingFileCheckedAsync(path, hash, content, encoding, token).ConfigureAwait(false);
+        }
+        var status = await target.CommitAsync(hash, content, encoding, BeforeDiskCommitForTesting,
+            AfterDarwinRenameForTesting, token).ConfigureAwait(false);
+        return new CheckedDiskCommitResult(status switch
+        {
+            DarwinWorkspace.CommitState.Committed => CheckedDiskCommitStatus.Succeeded,
+            DarwinWorkspace.CommitState.Missing => CheckedDiskCommitStatus.TargetNotFound,
+            DarwinWorkspace.CommitState.Changed => CheckedDiskCommitStatus.ConcurrentChange,
+            DarwinWorkspace.CommitState.Busy => CheckedDiskCommitStatus.SharingConflict,
+            _ => CheckedDiskCommitStatus.AbortedPreservingData
+        });
+    }
+
     private string? RecheckTargetAfterApproval(string requestedPath, string expectedPhysicalPath, bool checkLock = true)
     {
         WorkspacePathResolution latest = _guard.Resolve(requestedPath);
@@ -1023,7 +1092,8 @@ public sealed class WorkspaceFileTools
             return guardError;
         }
 
-        if (!string.Equals(latest.ResolvedPhysicalPath, expectedPhysicalPath, StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(latest.ResolvedPhysicalPath, expectedPhysicalPath,
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
         {
             return $"Target path changed while waiting for confirmation (expected '{expectedPhysicalPath}', now resolves to '{latest.ResolvedPhysicalPath}'). Operation aborted.";
         }
@@ -1143,20 +1213,24 @@ public sealed class WorkspaceFileTools
         return Convert.ToHexString(hash);
     }
 
+    private FileStream OpenForReading(string path, bool snapshot = false)
+    {
+        if (OperatingSystem.IsMacOS()) return DarwinWorkspace.OpenRead(path, _guard);
+        return snapshot
+            ? new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 65536, useAsync: true)
+            : File.OpenRead(path);
+    }
+
     private async Task<FileMetadataSnapshot> TrySnapshotFileMetadataAsync(
         string filePath,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        DarwinWorkspace.Target? target = null)
     {
+        target?.Verify();
         FileStream stream;
         try
         {
-            stream = new FileStream(
-                filePath,
-                FileMode.Open,
-                FileAccess.Read,
-                FileShare.ReadWrite | FileShare.Delete,
-                bufferSize: 65536,
-                useAsync: true);
+            stream = OpenForReading(filePath, snapshot: true);
         }
         catch (FileNotFoundException)
         {
@@ -1171,26 +1245,24 @@ public sealed class WorkspaceFileTools
         {
             if (!SafeWorkspaceHandleOps.IsHandleInsideWorkspace(stream.SafeFileHandle, _guard, filePath))
                 throw new IOException("目标文件已变化，拒绝读取工作区外的数据。");
+            var finish = target?.Observe(stream.SafeFileHandle);
             long length = stream.Length;
             string hash = await ComputeSha256HexAsync(stream, cancellationToken).ConfigureAwait(false);
+            finish?.Invoke(hash);
             return new FileMetadataSnapshot(true, hash, length);
         }
     }
 
     private async Task<TextFileSnapshot> ReadTextFileSnapshotAsync(
         string filePath,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        DarwinWorkspace.Target? target = null)
     {
+        target?.Verify();
         FileStream stream;
         try
         {
-            stream = new FileStream(
-                filePath,
-                FileMode.Open,
-                FileAccess.Read,
-                FileShare.ReadWrite | FileShare.Delete,
-                bufferSize: 65536,
-                useAsync: true);
+            stream = OpenForReading(filePath, snapshot: true);
         }
         catch (FileNotFoundException)
         {
@@ -1208,6 +1280,7 @@ public sealed class WorkspaceFileTools
                 throw new IOException("Opened file handle resolved outside workspace boundaries.");
             }
 
+            var finish = target?.Observe(stream.SafeFileHandle);
             long initialLength = stream.Length;
             if (initialLength > MaxEditFileBytes)
             {
@@ -1232,6 +1305,7 @@ public sealed class WorkspaceFileTools
 
             byte[] raw = buffer.ToArray();
             string hash = Convert.ToHexString(SHA256.HashData(raw));
+            finish?.Invoke(hash);
             Encoding detected = DetectTextEncoding(raw, out int bomLength);
             string text = detected.GetString(raw, bomLength, raw.Length - bomLength);
             return new TextFileSnapshot(true, hash, text, detected, false, raw.Length);
@@ -1491,6 +1565,15 @@ public sealed class WorkspaceFileTools
         {
             cancellationToken.ThrowIfCancellationRequested();
             string current = stack.Pop();
+            if (OperatingSystem.IsMacOS())
+            {
+                foreach (var child in DarwinWorkspace.Entries(current, cancellationToken))
+                {
+                    if (!child.Directory) yield return child.Path;
+                    else if (includeIgnored || !AgentWorkspaceGuard.IsIgnoredSearchDirectory(child.Path)) stack.Push(child.Path);
+                }
+                continue;
+            }
             IEnumerator<FileSystemInfo> entries;
             try
             {

@@ -8,11 +8,29 @@ flowchart LR
     UI -->|JSON 管道| Host[WorkbenchCore]
     Host --> Core[PCLLF.Core / PCLCS]
     Host --> Schematic[SchematicKit.Core]
+    Host --> World[PCLLF.WorldPreview.Core]
+    Host --> Agent[PCLLF.Agent.Core]
+    World --> Native[cubiomes arm64]
+    World --> Worker[Java 原版区块生成]
+    UI --> Render[Metal / Core Image / AVFoundation]
     Core --> Shared[MeloongCore Shared]
     Core --> MMC[PCLLF.MMCC.Core]
 ```
 
 SwiftUI 库拥有页面、导航、状态绑定和 AppKit 接口。C# 子进程负责目录校验、实例、下载、安装、依赖、启动计划和投影数据解析。Mac 的静态资源、版本号和署名在 `macOS/Resources` 下。详见[组件迁移对照](../macOS/CONTROLS.md)。
+
+## Mac 数据流与生命周期
+
+1. [工作台](../macOS/PCLLF.SwiftUI.Core/WorkbenchStore.swift) 将界面选择转换为带游戏目录、卷和实例身份的请求。导航历史与实际启动目标分别保存。下载按任务数排队，涉及同一实例的一组文件写入互斥。
+2. [管道适配](../macOS/PCLLF.SwiftUI.Core/Transport.swift) 启动随包的 [C# 主机](../macOS/Core/Host.cs)。普通命令通过标准输入传入单个 JSON，标准输出逐行返回进度、传输采样和结果。长期会话只用于有明确生命周期的组件，例如陶瓦和本机离线外观服务。
+3. [目录约束](../macOS/Core/Paths.cs) 在文件操作前复核设备和文件编号。[备份位置](../macOS/Core/BackupStorage.cs) 将共享存档与各版本的存档、还原点一起校验迁移，位置记录保存在工作台数据目录。游戏文件不能自行指定新的备份磁盘。
+4. [启动适配](../macOS/PCLLF.SwiftUI.Core/AdvancedLaunch.swift) 读取在这台 Mac 上确认过的高级选项。钥匙串保管账号和服务凭据。游戏进程启动后观测窗口、日志和退出码，只有正常结束才确认环境健康和自动回写。
+5. [地图](../macOS/Core/WorldPreview.cs)、[投影](../macOS/Core/SchematicPreview.cs) 复用 C# 解析，Swift 负责窗口、相机与 Metal 绘制。种子预测库从固定来源的 C 源文件编译。原版生成程序使用本地 Java 工具链构建。二者均不取用旧 Windows 二进制。
+6. [LivingAgent](../macOS/Assistant/LivingAgent.cs) 复用模型提供方、模型目录和设置约束。返回的设置建议需要在本机审阅。诊断草稿由用户决定是否发送，离线启动和本地分析不依赖云端模型。
+
+## 旧工程对照
+
+下列历史设计图中的 WPF、Direct3D、注册表和 Windows 路径用于定位原实现。当前可运行的 Mac 功能与验收用例见[迁移复核](MACOS_GAPS.md)。
 
 ## Windows 版边界存档
 

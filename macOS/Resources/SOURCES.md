@@ -1,12 +1,14 @@
 # Mac 工作台资源与许可来源
 
+`HomePresets.json` 收录主线 LauncherHomepage.Presets 中可直接加载的 HTTPS 入口。访问社区主页需要用户选择并确认。没有内嵌第三方网页内容。`Guides.json` 参照主线帮助分类，正文按 Mac 实际操作编写。
+
 图像与矢量来自 PCL Living Fork 的 `6ac1ed8cdcc9a340db4b2e9902de1a53f68ae36d`。下表标注当前仓库中的对照位置。查询原始提交时，去掉路径开头的 `Windows/`。Mac 工程在本地读取本目录中的静态文件。各项图形、品牌和商标沿用原权利人的许可和署名。
 
 ## 图像
 
 `Images/` 沿用原稿 `Windows/modern/Main/Images/` 的分类。
 
-- `Branding/` 中的 PCLLF.svg 与 PCLLF.png 由维护者于 2026 年 11 月 16 日提供。应用使用原始 PNG 绘制图标，保留 SVG 原稿。两个 DefaultBackground 文件分别用于浅色和深色主题。
+- `Branding/` 中的 PCLLF.svg 与 PCLLF.png 由维护者于 2026 年 11 月 16 日提供。应用使用原始 PNG 绘制图标，保留 SVG 原稿。现代工作台默认使用窗后磨砂，不加载经典界面的昼夜插画。
 - `Blocks/` 包含版本与加载器图像。`Skins/Steve.png` 用于默认离线角色。`Heads/` 包含 LTCat、DDZmumo 和 HerobrineXia 的头像。
 - `Links/SOURCES.md` 逐项记录友情链接图标的项目、源地址及许可，在应用资源中保留相同文件。Prism Launcher 标志由 Prism Launcher Contributors 提供，采用 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) 许可。
 

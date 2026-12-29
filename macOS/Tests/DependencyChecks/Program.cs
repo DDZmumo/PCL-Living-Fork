@@ -19,13 +19,14 @@ internal static partial class Host {
         internal int Requests;
         internal Action? BeforeDownload;
         private static string Digest(byte[] data) => Convert.ToHexStringLower(SHA1.HashData(data));
-        internal void Add(string name,string? dependency = null,string game = "1.21.1") {
+        internal void Add(string name,string? dependency = null,string game = "1.21.1",string? breaks = null) {
             using var bytes = new MemoryStream();
             using (var zip = new ZipArchive(bytes,ZipArchiveMode.Create,true)) {
                 using var output = new StreamWriter(zip.CreateEntry("fabric.mod.json").Open());
                 output.Write(new JObject {
                     ["schemaVersion"]=1,["id"]=name,["version"]="1.0.0",["name"]=name,
-                    ["depends"]=dependency==null ? new JObject() : new JObject { [dependency]=">=1.0" }
+                    ["depends"]=dependency==null ? new JObject() : new JObject { [dependency]=">=1.0" },
+                    ["breaks"]=breaks==null ? new JObject():new JObject { [breaks]="*" }
                 });
             }
             var data = Files[name] = bytes.ToArray();
@@ -48,6 +49,7 @@ internal static partial class Host {
             string[] parts = uri.AbsolutePath.Trim('/').Split('/');
             static HttpResponseMessage Json(JToken data)=>new() {Content=new StringContent(data.ToString())};
             if (uri.Host=="cdn.modrinth.com") {
+                if (request.Headers.Range != null) return ReadRange(request,Files[parts[1]]);
                 BeforeDownload?.Invoke();
                 var contents=Files[parts[1]];
                 return new() {Content=new ByteArrayContent(Corrupt ? new byte[contents.Length] : contents)};
@@ -88,6 +90,8 @@ internal static partial class Host {
             await Reject();
             Check(Server.Requests==0,"No consent");
             input["approved"]=true;
+            await CheckCommunityNames(input,mods);
+            await CheckReview(input,mods);
             Server.Corrupt=true;
             await Reject();
             Check(!Directory.EnumerateFileSystemEntries(mods).Any(),"Tamper cleanup");

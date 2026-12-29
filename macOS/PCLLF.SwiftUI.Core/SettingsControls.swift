@@ -7,7 +7,7 @@ struct SettingsGroup<Content: View>: View {
     @ViewBuilder let content: Content
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.system(size:15,weight:.semibold))
+            Text(NativeText.message(title)).font(.system(size:15,weight:.semibold))
                 .padding(.horizontal,10).padding(.top,3).padding(.bottom,4)
                 .background {CaptionFrost()}
                 .accessibilityAddTraits(.isHeader)
@@ -21,12 +21,14 @@ struct SettingsGroup<Content: View>: View {
 struct SettingsRow<Control: View>: View {
     let title:String
     var note = ""
+    var verbatimTitle = false
+    var verbatimNote = false
     @ViewBuilder var control:Control
     var body:some View {
         HStack(spacing:20) {
             VStack(alignment:.leading,spacing:3) {
-                Text(title).font(.system(size:14))
-                if !note.isEmpty {Text(note).font(.system(size:12)).opacity(0.85)}
+                Text(verbatimTitle ? title:NativeText.message(title)).font(.system(size:14))
+                if !note.isEmpty {Text(verbatimNote ? note:NativeText.message(note)).font(.system(size:12)).opacity(0.85)}
             }.fixedSize(horizontal:false,vertical:true)
                 .frame(maxWidth:.infinity,alignment:.leading)
             control
@@ -52,7 +54,7 @@ struct SettingsEntryList: View {
             }.padding(.horizontal,12).frame(width:220,height:34)
                 .background(style.paper.opacity(0.50),in:RoundedRectangle(cornerRadius:8))
                 .overlay(RoundedRectangle(cornerRadius:8).strokeBorder(style.border))
-        }.buttonStyle(Feedback()).accessibilityLabel(title).accessibilityValue(label(selection))
+        }.buttonStyle(Feedback()).accessibilityLabel(NativeText.localized(title)).accessibilityValue(label(selection))
             .animation(style.fade,value:presented)
             .popover(isPresented:$presented,arrowEdge:.bottom) {
                 ScrollView {
@@ -79,7 +81,7 @@ struct SettingsInstancePicker:View {
     let instances:[Instance]
     var body:some View {
         SettingsEntryList(title:title,selection:$selection,entries:instances.map(\.id)) {id in
-            instances.first(where:{$0.id == id})?.title ?? title
+            instances.first(where:{$0.id == id})?.title ?? NativeText.localized(title)
         }
     }
 }
@@ -154,7 +156,7 @@ struct SettingsSlider:View {
                     .overlay {
                         if dragging {
                             let half = min(proxy.size.width/2,labelWidth/2+8)
-                            Text(display).font(.system(size:12,weight:.medium)).monospacedDigit()
+                            Text(NativeText.message(display)).font(.system(size:12,weight:.medium)).monospacedDigit()
                                 .lineLimit(1).minimumScaleFactor(0.8).foregroundStyle(style.ink)
                                 .frame(width:half*2,height:24).background(style.paper,in:RoundedRectangle(cornerRadius:7))
                                 .overlay(RoundedRectangle(cornerRadius:7).strokeBorder(style.border))
@@ -186,10 +188,10 @@ struct SettingsSlider:View {
                         }
                     }
             }.frame(height:38)
-            Text(display).font(.system(size:13,weight:.medium)).monospacedDigit()
+            Text(NativeText.message(display)).font(.system(size:13,weight:.medium)).monospacedDigit()
                 .minimumScaleFactor(0.8).lineLimit(1).frame(width:labelWidth,alignment:.trailing)
         }.opacity(active ? 1:0.42)
-            .accessibilityElement(children:.ignore).accessibilityLabel(title).accessibilityValue(display)
+            .accessibilityElement(children:.ignore).accessibilityLabel(NativeText.localized(title)).accessibilityValue(NativeText.message(display))
             .accessibilityAdjustableAction {direction in
                 write(value + (direction == .increment ? 1:-1)*scale.increment)
             }
@@ -203,8 +205,8 @@ struct SettingsSearch:View {
     var body:some View {
         HStack(spacing:9) {
             Image(systemName:"magnifyingglass").font(.system(size:14)).opacity(0.8)
-            TextField(prompt,text:$text).textFieldStyle(.plain).font(.system(size:14))
-                .accessibilityLabel(prompt).onExitCommand {text = ""}
+            TextField(NativeText.localized(prompt),text:$text).textFieldStyle(.plain).font(.system(size:14))
+                .accessibilityLabel(NativeText.localized(prompt)).onExitCommand {text = ""}
             if !text.isEmpty {
                 IconAction(symbol:"xmark",help:"清空",size:22) {text = ""}
             }
@@ -264,7 +266,7 @@ struct VisualProfileChooser:View {
                         HStack(spacing:7) {
                             SettingsPresetIcon(mode:mode).stroke(style:StrokeStyle(lineWidth:1.6,lineCap:.round,lineJoin:.round))
                                 .frame(width:20,height:20)
-                            Text(mode.title).font(.system(size:14,weight:.semibold)).lineLimit(1)
+                            Text(NativeText.localized(mode.title)).font(.system(size:14,weight:.semibold)).lineLimit(1).minimumScaleFactor(0.8)
                         }.frame(maxWidth:.infinity,minHeight:40)
                             .foregroundStyle(active ? style.paper:style.ink)
                             .background(active ? style.ink:highlight ? style.selection:style.paper.opacity(0.44),
@@ -272,7 +274,7 @@ struct VisualProfileChooser:View {
                             .overlay(RoundedRectangle(cornerRadius:9).strokeBorder(active ? style.ink:highlight ? style.ink.opacity(0.56):style.border))
                     }.buttonStyle(Feedback()).accessibilityAddTraits(active ? .isSelected:[])
                         .onHover {hovered = $0 ? mode:nil}
-                        .focused($focus,equals:mode).help(explanation(mode))
+                        .focused($focus,equals:mode).help(NativeText.localized(explanation(mode)))
                         .onMoveCommand {direction in
                             let increment:Int
                             switch direction {
@@ -286,7 +288,7 @@ struct VisualProfileChooser:View {
                         }
                 }
             }
-            Text(explanation(selected)).font(.system(size:12.5)).opacity(0.85)
+            Text(NativeText.localized(explanation(selected))).font(.system(size:12.5)).opacity(0.85)
         }.padding(.top,16).padding(.bottom,14)
     }
 }

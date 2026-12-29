@@ -30,7 +30,7 @@ public sealed partial class EnvironmentHistoryEngine<TInstance> where TInstance 
                     if (!host.SamePath(point["gameRoot"]!.ToString(), gameRoot)) throw new IOException("此还原点的游戏目录与当前版本隔离设置不同，请先恢复原隔离设置。");
                     int coverage = CoverageVersion(point);
                     string storeRoot = Store(versionFolder);
-                    Dictionary<string, string> current = FilesWithCoverage(versionFolder, gameRoot, coverage), sources = new(StringComparer.OrdinalIgnoreCase);
+                    Dictionary<string, string> current = FilesWithCoverage(versionFolder, gameRoot, coverage), sources = new(PathComparer);
                     List<JProperty> entries = ((JObject)point["files"]!).Properties().ToList(); int checkedCount = 0;
                     foreach (JProperty entry in entries) {
                         token.ThrowIfCancellationRequested();
@@ -57,7 +57,7 @@ public sealed partial class EnvironmentHistoryEngine<TInstance> where TInstance 
                         checkedCount = checked(checkedCount + 1);
                     }
                     List<Tuple<string, string?, string?>> operations = new();
-                    List<string> keys = current.Keys.Union(sources.Keys.Where(value => !value.StartsWith("m/")), StringComparer.OrdinalIgnoreCase).ToList();
+                    List<string> keys = current.Keys.Union(sources.Keys.Where(value => !value.StartsWith("m/")), PathComparer).ToList();
                     checkedCount = 0;
                     foreach (string key in keys) {
                         string destination = host.Target(key.StartsWith("v/") ? versionFolder : gameRoot, key.Substring(2));

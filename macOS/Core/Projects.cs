@@ -14,6 +14,8 @@ internal static partial class Host {
     }
 
     static async Task<object> SearchProjects(JObject input, CancellationToken token) {
+        if (input.Value<string>("source") == "all")
+            return await Task.Run(()=>SearchAcrossPlatforms(input,token),token);
         if (input.Value<string>("source") == "curseforge") return await CurseSearch(input,token);
         var kind = input.Value<string>("kind") ?? "";
         var type = ProjectType(kind);
@@ -60,6 +62,9 @@ internal static partial class Host {
                 gameVersions = (hit["versions"] as JArray)?.OfType<JValue>().Where(v => v.Type == JTokenType.String)
                     .Select(v => v.ToString()).Take(2048),
                 updated = hit.Value<string>("date_modified"),
+                slug=hit.Value<string>("slug"),kinds=ProjectKinds(hit,kind),
+                wikiID=ProjectWiki(ResourcePlatforms.Modrinth,hit.Value<string>("slug"),title,kind),
+                translatedName=ProjectTranslation(ResourcePlatforms.Modrinth,hit.Value<string>("slug"),title,kind),
                 id, title, kind, icon = hit.Value<string>("icon_url"), author = hit.Value<string>("author") ?? "",
                 summary = hit.Value<string>("description") ?? "", downloads = hit.Value<long>("downloads")
             });
@@ -142,12 +147,14 @@ internal static partial class Host {
                 throw new InvalidDataException("资源下载地址与项目或文件名不匹配。");
             download = stream => ReadProjectData(source, stream, release.Size, token, sha512);
         }
-        string name = release.FileName!;
+        string name = ResourceLeaf(input,project,release.FileName!);
 
         string Destination() {
             binding.Verify();
             string path = Under(directory, type.Directory, name);
-            if (Path.Exists(path) || type.Type == ResourceTypes.Mod && Path.Exists(Under(directory, type.Directory, name + ".disabled")))
+            if (Path.Exists(path) || Path.Exists(Under(directory,type.Directory,name+".disabled")) ||
+                name != release.FileName && (Path.Exists(Under(directory,type.Directory,release.FileName!)) ||
+                                             Path.Exists(Under(directory,type.Directory,release.FileName!+".disabled"))))
                 throw new IOException("实例中已有同名资源，未覆盖原文件。");
             return path;
         }

@@ -7,8 +7,8 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../modern/Core/PCLLF.Core.csproj" />
-    <Compile Include="../Core/CurseForge.cs;../Core/CursePack.cs" Link="Core/%(Filename)%(Extension)" />
-    <Compile Include="../Core/Modpack.cs" Link="Core/Modpack.cs" />
-    <Compile Include="../Core/Paths.cs;../Core/Install*.cs;../Core/Assets.cs;../Core/LaunchProfile.cs;../Core/Launch.cs;../Core/Java.cs" Link="Core/%(Filename)%(Extension)" />
+    <ProjectReference Include="../../SchematicKit.Core/SchematicKit.Core.csproj" />
+    <ProjectReference Include="../../PCLLF.WorldPreview.Core/PCLLF.WorldPreview.Core.csproj" />
+    <Compile Include="../Core/*.cs" Exclude="../Core/Host.cs" Link="Core/%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

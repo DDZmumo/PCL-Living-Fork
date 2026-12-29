@@ -14,6 +14,7 @@ struct TransferMetrics:Decodable,Equatable,Sendable {
 // A task may call multiple core operations in sequence. This scope follows
 // those calls only, without sharing a global observer with scans or searches.
 enum TaskSignals {
+    @TaskLocal static var transfers:TransferPreferences?
     @TaskLocal static var sample:(@Sendable (TransferMetrics)->Void)?
 }
 

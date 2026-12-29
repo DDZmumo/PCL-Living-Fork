@@ -155,7 +155,7 @@ private struct HelpElementView:View {
                         withAnimation(node.flag("UseAnimation",default:true) ? style.spring:nil){toggled.toggle()}
                     } label:{
                         HStack {
-                            Text(verbatim:title.isEmpty ? "帮助内容":title)
+                            Text(verbatim:title.isEmpty ? NativeText.localized("帮助内容"):title)
                             Spacer()
                             Image(systemName:"chevron.down").rotationEffect(.degrees(open ? 180:0))
                         }.contentShape(Rectangle())

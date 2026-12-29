@@ -21,6 +21,10 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
       - name: Build from the standalone source archive
         shell: bash
         run: |
@@ -31,6 +35,8 @@ jobs:
           test ! -e Windows
           test ! -e modern/Main
           dotnet build PCL-Living-Fork.macOS.slnx -c Release
+          dotnet run --no-build -c Release --project tests/PCLLF.WorldPreview.Tests
+          dotnet run --no-build -c Release --project tests/PCLLF.Agent.Tests
           ./macOS/build.sh test
           ./macOS/build.sh release
           codesign --verify --strict --deep dist/macos/PCLLF.app

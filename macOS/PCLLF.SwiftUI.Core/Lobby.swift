@@ -48,7 +48,7 @@ struct LobbySidebar:View {
                     HStack(spacing:10) {
                         LobbyIcon(section:item).fill(style.ink,style:FillStyle(eoFill:true))
                             .frame(width:18,height:18)
-                        Text(item.rawValue).font(.system(size:14))
+                        Text(NativeText.localized(item.rawValue)).font(.system(size:14))
                         Spacer()
                     }.padding(.horizontal,11).frame(height:33)
                         .background {
@@ -164,12 +164,17 @@ struct LobbyPage:View {
     @EnvironmentObject private var store:WorkbenchStore
     @Environment(\.workbench) private var style
     @State private var visible = false
-    @State private var address = ""
-    @State private var adding = false
+    @ObservedObject var live:LobbyController
+    @State private var confirm:ComponentAction?
+    @State private var hostWarning=false
+    @State private var leaving=false
+    private enum ComponentAction:String,Identifiable {
+        case install="安装并启用",repair="重新安装",upgrade="安装并使用",rollback="恢复内置版本",remove="卸载组件"
+        var id:Self {self}
+    }
     @State private var previous = LobbySection.create
     private static let source = "https://github.com/burningtnt/Terracotta"
     private var join:Bool {store.lobbyPage == .join}
-    private var selected:String {address.trimmingCharacters(in:.whitespacesAndNewlines)}
     private var unavailable:Bool {store.player.isDemo || store.needsAccount}
 
     var body:some View {
@@ -179,11 +184,19 @@ struct LobbyPage:View {
             let width = min(920,box.size.width-24-right)
             ScrollView {
                 VStack(spacing:14) {
+                    if let issue=live.message {
+                        HStack {
+                            Text(issue).fixedSize(horizontal:false,vertical:true).textSelection(.enabled)
+                            Spacer()
+                            IconAction(symbol:"xmark",help:"关闭"){live.message=nil}
+                        }.padding(12).frosted()
+                    }
                     if store.lobbyPage == .updates {updates}
                     else {
                         hero(width:width-48)
-                        if join {ServerPage()}
-                        guide
+                        if let room=live.room,room.connected {members(room)}
+                        else {guide}
+                        if join && live.room?.active != true {ServerPage()}
                     }
                     footer
                 }.frame(maxWidth:920).padding(.top,6).padding(.bottom,36)
@@ -191,6 +204,32 @@ struct LobbyPage:View {
             }.id(store.lobbyPage)
                 .transition(style.motion ? WorkbenchMotion.swap(direction:join ? 1:-1):.identity)
         }.animation(style.motion ? WorkbenchMotion.page:nil,value:store.lobbyPage)
+            .animation(style.motion ? WorkbenchMotion.selection:nil,value:live.room?.state)
+            .task {
+                guard !store.preview else {return}
+                await live.load(store.storage)
+            }
+            .alert(item:$confirm) {action in
+                let removing=action == .remove
+                let label=action == .upgrade ? live.latest?.available:live.component?.bundled
+                let note=removing ? "将删除本工作台下载的陶瓦程序。已安装的独立客户端不会改变。":
+                    "将从 burningtnt/Terracotta 官方发行页下载 Apple Silicon 组件 "+(label ?? "")+" 并校验 SHA-256。启用后，原版程序将在独立目录运行，使用本地接口与启动器通信。不会安装系统服务。"
+                let run:()->Void = {
+                    let command = action == .upgrade ? "upgrade":action == .rollback ? "rollback":removing ? "remove":"install"
+                    live.modify(command,store:store,enable:action == .install)
+                }
+                return Alert(title:Text(NativeText.localized(action.rawValue)+(NativeText.active == "en" ? "?":"？")),message:Text(note),
+                    primaryButton:removing ? .destructive(Text(NativeText.localized(action.rawValue)),action:run):.default(Text(NativeText.localized(action.rawValue)),action:run),
+                    secondaryButton:.cancel(Text("取消")))
+            }
+            .alert("创建陶瓦房间？",isPresented:$hostWarning) {
+                Button("取消",role:.cancel){}
+                Button("开始创建"){live.change("host",player:store.player.name)}
+            } message:{Text("陶瓦会查找已对局域网开放的 Minecraft 世界，并为持有邀请码的玩家提供连接。只把房间码分享给信任的好友。")}
+            .alert("退出当前房间？",isPresented:$leaving) {
+                Button("取消",role:.cancel){}
+                Button("退出",role:.destructive){live.change("leave")}
+            } message:{Text("此操作将断开当前联机通道。")}
             .onChange(of:store.lobbyPage) {page in
                 if page != .updates {previous = page}
             }
@@ -223,53 +262,93 @@ struct LobbyPage:View {
                 NetworkMark().stroke(style:StrokeStyle(lineWidth:2.2,lineCap:.round))
                     .frame(width:54,height:54).scaleEffect(visible || !style.motion ? 1:0.6)
             }.frame(width:136,height:136).accessibilityHidden(true)
-            Text(join ? "加入好友的世界":"和好友一起联机")
-                .font(.system(size:22,weight:.semibold)).padding(.top,12)
-            Text(join ? "此 Mac 版未接入陶瓦，无法使用 U/ 房间码。可保存服务器地址，再从下方地址簿加入。":
-                 "此 Mac 版未接入陶瓦，暂时无法创建房间码。可在游戏中对局域网开放存档，或通过服务器地址加入好友。")
-                .multilineTextAlignment(.center).font(.system(size:13.5)).opacity(0.85)
-                .fixedSize(horizontal:false,vertical:true).padding(.horizontal,24)
-                .frame(maxWidth:520).padding(.top,6)
-            if join {
-                HStack(spacing:8) {
-                    TextField("域名或 IP，可附带端口",text:$address)
-                        .font(.system(size:15)).frame(height:44).glassInput()
-                        .onSubmit {save()}
-                    Button {
-                        if let text = NSPasteboard.general.string(forType:.string) {address = String(text.prefix(512))}
-                    } label:{Text("粘贴").frame(width:80,height:44).background(style.selection,in:RoundedRectangle(cornerRadius:9))}
-                        .buttonStyle(Feedback())
-                }.frame(maxWidth:500).padding(.top,20)
+            Text(headline).font(.system(size:22,weight:.semibold)).padding(.top,12)
+            Text(live.activity ?? note).multilineTextAlignment(.center).font(.system(size:13.5)).opacity(0.85)
+                .fixedSize(horizontal:false,vertical:true).padding(.horizontal,16).frame(maxWidth:520).padding(.top,6)
+            if let value=live.room?.share {
+                HStack {
+                    Text(value).font(.system(size:17,weight:.semibold,design:.monospaced))
+                        .lineLimit(2).truncationMode(.middle).textSelection(.enabled)
+                    Spacer()
+                    Action(title:"复制",symbol:"doc.on.doc"){copyText(value);store.show("已复制")}
+                }.frame(maxWidth:460).padding(12).background(style.selection,in:RoundedRectangle(cornerRadius:11)).padding(.top,15)
             }
-            Button {
-                if join {save()}
-                else if unavailable {store.openAccounts(.microsoft)}
-                else {store.startButton()}
-            } label:{
-                Text(join ? (adding ? "正在保存…":"保存服务器地址"):(unavailable ? "登录正版账号":store.homeAction.title))
-                    .font(.system(size:14.5,weight:.semibold))
-                    .foregroundStyle(style.paper).frame(minWidth:172,minHeight:42)
-                    .background(style.ink,in:Capsule())
-            }.buttonStyle(Feedback()).disabled(join ? selected.isEmpty || adding || store.preview : store.scanning)
-                .padding(.top,22)
+            if live.room?.state=="waiting" && join {
+                HStack(spacing:8) {
+                    TextField("输入 U/ 房间码",text:$live.code).glassInput()
+                        .onSubmit {if !live.busy {live.change("join",player:store.player.name)}}
+                    Action(title:"粘贴"){
+                        if let text=NSPasteboard.general.string(forType:.string) {live.code=String(text.prefix(512))}
+                    }
+                }.frame(maxWidth:490).disabled(live.busy).padding(.top,16)
+            }
+            buttons.padding(.top,18)
         }.padding(.top,14).padding(.bottom,6).frame(maxWidth:.infinity)
     }
-
-    private func save() {
-        guard join,!selected.isEmpty,!adding,!store.preview else {return}
-        let value = selected
-        guard !value.uppercased().hasPrefix("U/") else {
-            store.show("这是陶瓦房间码，请改用服务器域名或 IP 地址。")
-            return
+    private var headline:String {
+        guard let room=live.room else {return "陶瓦联机"}
+        if room.state=="waiting" {return join ? "加入好友的世界":"邀请好友来你的世界"}
+        if room.connected {return room.hosting ? "房间已就绪":"已加入房间"}
+        if room.state=="exception" {return "连接未完成"}
+        return room.hosting ? "正在开设房间":"正在连接房主"
+    }
+    private var note:String {
+        guard let room=live.room else {
+            return live.component?.ready==true ? "启用本机组件后可创建或加入房间。":"首次启用需要下载陶瓦联机组件，支持 Apple Silicon。"
         }
-        adding = true
-        Task {
-            defer {adding = false}
-            do {
-                try await store.saveServer("",value)
-                if selected == value {address = ""}
-                store.show("已保存到服务器地址簿")
-            } catch {store.failure = Message(text:error.localizedDescription)}
+        guard room.state=="waiting" else {return room.description}
+        return join ? "粘贴房主分享的房间码，即可加入对方的世界。":"在游戏中对局域网开放存档后创建房间，再把房间码发给好友。"
+    }
+    private func primary(_ title:String,_ action:@escaping()->Void)->some View {
+        Button(action:action) {
+            Text(NativeText.localized(title)).font(.system(size:14.5,weight:.semibold)).foregroundStyle(style.paper)
+                .padding(.horizontal,16).frame(minWidth:148,minHeight:42).background(style.ink,in:Capsule())
+        }.buttonStyle(Feedback())
+    }
+    @ViewBuilder private var buttons:some View {
+        VStack(spacing:9) {
+            if let room=live.room {
+                switch room.state {
+                case "waiting":
+                    if join {
+                        primary("加入房间"){live.change("join",player:store.player.name)}
+                            .disabled(live.code.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                    } else {primary("创建房间"){hostWarning=true}}
+                    Button("关闭陶瓦联机"){Task {await live.disconnect()}}.buttonStyle(Feedback())
+                case "exception":
+                    primary("返回大厅"){live.change("leave")}
+                    Button("重新连接"){Task {await live.disconnect();live.enable(store.storage)}}.buttonStyle(Feedback())
+                case "host-ok","guest-ok":
+                    if let address=room.localAddress,store.running==nil {
+                        primary(unavailable ? "管理游戏账号":"启动并加入"){
+                            if unavailable {store.openAccounts(.microsoft)}
+                            else if store.homeAction == .play {store.launch(server:address)}
+                            else {store.startButton()}
+                        }.disabled(store.locked)
+                    }
+                    Action(title:"退出房间",tone:.danger){leaving=true}
+                default:Action(title:"取消连接",tone:.caution){live.change("leave")}
+                }
+            } else {
+                primary(live.component?.ready==true ? "启用陶瓦联机":"安装并启用") {
+                    if live.component?.ready==true {live.enable(store.storage)}
+                    else {confirm = .install}
+                }
+            }
+        }.disabled(live.busy || store.preview || store.isDownloading("terracotta:install"))
+    }
+    private func members(_ room:LobbyRoom)->some View {
+        Surface(title:"房间成员（\(room.players.count)）") {
+            if room.players.isEmpty {Text("正在等待玩家加入…").opacity(0.8)}
+            ForEach(Array(room.players.enumerated()),id:\.offset){_,member in
+                HStack(spacing:10) {
+                    Image(systemName:"person.crop.circle.fill").font(.title2)
+                    Text(verbatim:member.name).lineLimit(1)
+                    Spacer()
+                    if let kind=member.kind {InstanceChip(title:kind)}
+                    if let vendor=member.vendor {Text(verbatim:vendor).font(.caption).opacity(0.8)}
+                }.frame(minHeight:34)
+            }
         }
     }
 
@@ -284,8 +363,8 @@ struct LobbyPage:View {
                 } else {Text(String(number)).font(.system(size:13,weight:.semibold))}
             }.frame(width:28,height:28)
             VStack(alignment:.leading,spacing:2) {
-                Text(title).font(.system(size:14,weight:done ? .regular:.medium))
-                Text(note).font(.system(size:12)).opacity(0.84).fixedSize(horizontal:false,vertical:true)
+                Text(NativeText.localized(title)).font(.system(size:14,weight:done ? .regular:.medium))
+                Text(NativeText.localized(note)).font(.system(size:12)).opacity(0.84).fixedSize(horizontal:false,vertical:true)
             }.frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,10)
             if let action {Action(title:action,run:invoke).disabled(store.locked || store.scanning)}
         }.frame(minHeight:62)
@@ -294,7 +373,7 @@ struct LobbyPage:View {
     private var guide:some View {
         VStack(alignment:.leading,spacing:0) {
             Text(join ? "加入好友的房间":"开房准备").font(.system(size:16,weight:.semibold))
-            Text(join ? "请准备服务器地址并使用拥有多人游戏权限的账号。":"同一局域网内的好友可以使用 Minecraft 自带的局域网联机。")
+            Text(join ? "支持独立陶瓦、HMCL 和 PCL CE 创建的标准 U/ 房间码。":"按顺序完成，陶瓦会自动找到你对局域网开放的世界。")
                 .font(.system(size:12.5)).opacity(0.85).fixedSize(horizontal:false,vertical:true)
                 .padding(.top,3).padding(.bottom,8)
             step(1,"选择游戏实例",store.current.map{"当前实例 · "+$0.title} ?? "尚未选择游戏实例",
@@ -309,7 +388,7 @@ struct LobbyPage:View {
             if join {
                 step(3,"进入多人游戏","在服务器地址簿中单击「加入」可使用 Quick Play 直连，也可以在游戏中输入服务器地址。")
             } else {
-                step(3,"进入存档并对局域网开放","进入存档后按 Esc，选择「对局域网开放」，再让好友在同一网络的多人游戏列表中加入。")
+                step(3,"进入存档并对局域网开放","进入存档后按 Esc，选择「对局域网开放」，然后在这里点击「创建房间」。")
             }
         }.padding(.horizontal,22).padding(.top,18).padding(.bottom,12)
             .frame(maxWidth:.infinity,alignment:.leading).frosted(radius:20)
@@ -317,15 +396,39 @@ struct LobbyPage:View {
     @ViewBuilder private var updates:some View {
         VStack(alignment:.leading,spacing:12) {
             Text("陶瓦联机组件").font(.system(size:16,weight:.semibold))
-            Text("当前构建没有集成适用于 macOS 的陶瓦联机组件。").font(.system(size:13)).opacity(0.85)
-            Text("未接入").font(.system(size:28,weight:.bold))
-            Label("无法在启动器内安装、校验或更新此组件。",systemImage:"info.circle").font(.system(size:13))
+            if let component=live.component {
+                HStack {
+                    Text("v"+component.version).font(.system(size:28,weight:.bold))
+                    InstanceChip(title:component.version == component.bundled ? "内置版本":"上游版本")
+                    InstanceChip(title:"macOS ARM64")
+                }
+                Label(component.ready ? "文件完整":component.health=="missing" ? "尚未下载":"文件损坏，请修复",
+                      systemImage:component.ready ? "checkmark.circle":"exclamationmark.triangle")
+                HStack {
+                    Action(title:"校验文件"){Task {await live.load(store.storage)}}.disabled(live.busy)
+                    Action(title:component.ready ? "重新安装":"安装或修复",prominent:true){confirm = .repair}
+                    if component.bundled != component.version {Action(title:"改回 "+component.bundled){confirm = .rollback}}
+                    if component.health != "missing" {Action(title:"卸载",tone:.danger){confirm = .remove}}
+                }.disabled(!live.canManage || store.preview || store.isDownloading("terracotta:install"))
+                if !live.canManage {Text(NativeText.message(live.activity ?? "请先退出房间。")).font(.callout)}
+            } else {Text(NativeText.message(live.activity ?? "等待校验")).opacity(0.8)}
             Action(title:"返回联机大厅"){store.lobbyPage = previous}
         }.frame(maxWidth:.infinity,alignment:.leading).padding(20).frosted(radius:16)
         VStack(alignment:.leading,spacing:10) {
             Text("上游更新").font(.system(size:16,weight:.semibold))
-            Text("在 GitHub 上查看陶瓦联机的版本和发布说明。").font(.system(size:13)).opacity(0.85)
-            Action(title:"查看发布页",symbol:"arrow.up.right",prominent:true) {open(Self.source+"/releases")}
+            if let latest=live.latest,let version=latest.available {
+                let newer=(live.component?.version ?? "").compare(version,options:.numeric) == .orderedAscending
+                Text((newer ? "发现新版本 v":"上游版本 v")+version)
+                if let notes=latest.notes,!notes.isEmpty {
+                    Text(verbatim:notes).textSelection(.enabled).lineLimit(18).fixedSize(horizontal:false,vertical:true)
+                }
+                if newer {Action(title:"安装并使用",prominent:true){confirm = .upgrade}.disabled(!live.canManage)}
+            }
+            HStack {
+                Action(title:"检查更新",symbol:"arrow.clockwise"){Task {await live.load(store.storage,checking:true)}}
+                    .disabled(live.busy || store.preview)
+                Action(title:"查看发布页",symbol:"arrow.up.right"){open(Self.source+"/releases")}
+            }
         }.frame(maxWidth:.infinity,alignment:.leading).padding(20).frosted(radius:16)
     }
     private func open(_ address:String) {

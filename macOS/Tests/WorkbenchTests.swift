@@ -40,13 +40,18 @@ import SwiftUI
             try ColorPickerChecks.run()
             try AuthoredHelpChecks.run(directory)
             try await SettingsControlChecks.run()
+            try await PreferenceChecks.run(directory)
+            try await LaunchSettingsChecks.run(directory)
+            try await LanguageChecks.run(directory,out:out)
             try await VideoWallpaperChecks.run(directory)
+            try await PersonalizationChecks.run(directory)
             try await TransferQueueTests.run()
             try await ArchiveQueueChecks.run()
             try await ResourceManagerChecks.run(directory)
             try await ResourceExportChecks.run(directory)
             try await SelectionDockChecks.run()
             try await SchematicChecks.run(directory,out:out)
+            try await WorldPreviewChecks.run(directory)
             try VersionDownloadChecks.run()
             try ResourcePageTests.run()
             try await WorkspaceChecks.identities(directory)
@@ -56,6 +61,12 @@ import SwiftUI
             try await LaunchTaskChecks.run(directory)
             print("PASS Java argument pipe, child lifetime and redaction")
             try await LibraryTests.run(directory)
+            try await ProtectionChecks.run(directory)
+            try await LobbyChecks.run(directory)
+            try await HomeGuideChecks.run(directory)
+            try await AssistantChecks.run(directory)
+            try await ApplicationUpdateChecks.run(directory)
+            try await instanceMigrationChecks()
             try await DependencyTests.run(directory)
             try await CurseTests.run(directory)
             try await RunReportTests.run(directory)
@@ -185,6 +196,11 @@ import SwiftUI
         }
         try require(store.homeAction == .install,"空目录主操作")
         try await capture("first-launch")
+        store.goGuide(.offer)
+        try await capture("onboarding")
+        store.goGuide(.tour,index:1)
+        try await capture("tour")
+        store.goGuide(.complete)
         let items = ["1.21.4","1.21.1","1.20.1","1.19.4"].map {
             Instance(id:$0,version:$0,loader:$0 == "1.21.4" ? "Fabric 0.16.10":$0 == "1.21.1" ? "NeoForge 21.1.90":$0 == "1.20.1" ? "Forge 47.3.0":"原版",java:$0.hasPrefix("1.21") ? 21:17,
                      ready:true,needsJava:false,reason:"")
@@ -192,6 +208,17 @@ import SwiftUI
         store.sample(items)
         try require(store.homeAction == .play,"可启动实例主操作")
         try await capture("home")
+        store.settings.homeContent=HomeConfiguration(source:.preset)
+        try await capture("homepage")
+        store.settings.homeContent=nil
+        store.nav.visit(.tools(.assistant))
+        try await capture("assistant-settings")
+        store.settings.assistant=AssistantOptions(enabled:true)
+        store.assistant.open=true
+        store.nav.visit(.home)
+        try await capture("assistant-chat")
+        store.assistant.open=false
+        store.settings.assistant=nil
         store.downloadHistory.catalog = [
             GameRelease(id:"25w02a",type:"snapshot",date:"2025-01-08"),
             GameRelease(id:"1.21.4",type:"release",date:"2024-12-03"),
@@ -232,6 +259,14 @@ import SwiftUI
         try await capture("instance")
         store.nav.replace(.instance(items[1].id,.setup))
         try await capture("instance-setup")
+        store.nav.replace(.instance(items[1].id,.history))
+        try await capture("history")
+        store.nav.replace(.instance(items[1].id,.components))
+        try await capture("components")
+        store.nav.replace(.instance(items[1].id,.packUpdate))
+        try await capture("pack-update")
+        store.nav.replace(.instance(items[1].id,.packExport))
+        try await capture("pack-export")
         for (pane,file) in [(InstancePane.mods,"mods"),(.packs,"packs"),(.shaders,"shaders"),(.worlds,"worlds"),(.screenshots,"screenshots"),(.schematics,"schematics")] {
             store.nav.replace(.instance(items[1].id,pane))
             try await capture(file)
@@ -273,6 +308,9 @@ import SwiftUI
         try await capture("lobby")
         store.lobbyPage = .join
         try await capture("join")
+        store.lobbyPage = .updates
+        try await capture("lobby-updates")
+        store.lobbyPage = .join
         store.lobbyPage = .create
         store.nav.visit(.settings(.launch))
         try await capture("launch")
@@ -280,6 +318,18 @@ import SwiftUI
         try await capture("java-full")
         store.nav.visit(.settings(.sync))
         try await capture("sync")
+        store.nav.visit(.settings(.update))
+        try await capture("launcher-update")
+        store.nav.visit(.settings(.experiments))
+        try await capture("experiments")
+        for (page,file) in [(SettingsPane.general,"general"),(.backup,"backup-settings"),
+                            (.resources,"resource-settings"),(.storage,"storage-settings"),(.language,"language")] {
+            store.nav.visit(.settings(page))
+            try await capture(file)
+        }
+        store.settings.language="en"
+        try await capture("language-en")
+        store.settings.language="zh-Hans"
         for (page,file) in [(Tool.toolbox,"toolbox"),(.help,"help"),(.links,"links"),(.about,"about"),(.console,"logs"),(.tasks,"tasks")] {
             store.nav.visit(.tools(page))
             try await capture(file)
@@ -294,6 +344,49 @@ import SwiftUI
         try await capture("appearance")
         store.nav.visit(.home)
         try await capture("home-light")
+        // Optional visual comparison. These files are explicitly chosen for
+        // the test profile and are never app resources or release defaults.
+        if let folder=ProcessInfo.processInfo.environment["WORKBENCH_TEST_WALLPAPERS"] {
+            let original=store.settings
+            let root=URL(fileURLWithPath:folder,isDirectory:true)
+            func sample()throws ->[CGFloat] {
+                guard let bitmap=view.bitmapImageRepForCachingDisplay(in:view.bounds) else {
+                    throw WorkbenchError("无法采样背景")
+                }
+                view.cacheDisplay(in:view.bounds,to:bitmap)
+                var result:[CGFloat]=[]
+                for x in [53,63,73,83,93] {
+                    for y in [18,32,46,60,74] {
+                        guard let color=bitmap.colorAt(x:x*bitmap.pixelsWide/100,y:y*bitmap.pixelsHigh/100)?.usingColorSpace(.sRGB)
+                        else {throw WorkbenchError("无法读取背景颜色")}
+                        result += [color.redComponent,color.greenComponent,color.blueComponent]
+                    }
+                }
+                return result
+            }
+            func difference(_ left:[CGFloat],_ right:[CGFloat])->CGFloat {
+                zip(left,right).map{abs($0-$1)}.reduce(0,+)/CGFloat(left.count)
+            }
+            for (theme,label) in [(Theme.light,"light"),(.dark,"dark")] {
+                store.settings.theme=theme
+                try await Task.sleep(for:.milliseconds(600))
+                let empty=try sample()
+                let chosen=root.appendingPathComponent(label+".png")
+                guard NSImage(contentsOf:chosen) != nil else {throw WorkbenchError("请提供浅色和深色测试图片。")}
+                store.settings.wallpaper=chosen.path
+                store.settings.pictureOpacity=1
+                try await capture("selected-home-"+label)
+                try require(difference(empty,try sample())>0.045,"用户选择的图片在主页可见")
+                store.nav.visit(.settings(.appearance))
+                try await capture("selected-appearance-"+label)
+                store.settings.wallpaper=""
+                store.nav.visit(.home)
+                try await Task.sleep(for:.milliseconds(650))
+                try require(difference(empty,try sample())<0.03,"清空用户壁纸应还原相同的主题背景")
+            }
+            store.settings=original
+            print("PASS real SwiftUI backdrop pixels, custom picture and restoration in both themes")
+        }
         store.settings.offlineProfiles = [LocalPlayer(id:"aabbccddeeff40118090987654321012",name:"Traveler"),
             LocalPlayer(id:"ffeeddccbbaa482286290123456789ab",name:"Sky")]
         store.settings.playerID = store.localPlayers[0].id

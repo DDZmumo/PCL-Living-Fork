@@ -30,7 +30,10 @@ struct LogCards:View {
         if run.interrupted {return "启动器未能记录上次游戏如何结束。"}
         if run.manuallyStopped {return run.reachedWindow ? "游戏已被手动结束。":"启动已取消。"}
         let reportFound = report?.files.contains{$0.kind == "崩溃报告" || $0.kind == "JVM 错误"} == true
-        if run.crashed {return reportFound ? "已找到崩溃报告或 JVM 错误日志。":"未找到本次游戏的崩溃报告。"}
+        if run.crashed {
+            if reportFound {return "已找到崩溃报告或 JVM 错误日志。"}
+            return report?.files.isEmpty == false ? "未生成独立崩溃报告，已检查本次游戏日志和输出。":"未找到本次游戏的崩溃报告。"
+        }
         if run.ended == nil && !store.launchFailed {
             return active && run.reachedWindow ? "游戏正在运行，日志仍在更新。":"正在准备游戏，请在游戏日志中查看实时输出。"
         }
@@ -41,15 +44,15 @@ struct LogCards:View {
     private var key:String {"\(run?.started.timeIntervalSince1970 ?? 0)-\(run?.ended?.timeIntervalSince1970 ?? 0)-\(active)-\(refresh)"}
     private static func stamp(_ date:Date)->String {
         let when = date.formatted(date:.omitted,time:.shortened)
-        if Calendar.current.isDateInToday(date) {return "今天 "+when}
-        if Calendar.current.isDateInYesterday(date) {return "昨天 "+when}
+        if Calendar.current.isDateInToday(date) {return NativeText.localized("今天 ")+when}
+        if Calendar.current.isDateInYesterday(date) {return NativeText.localized("昨天 ")+when}
         return date.formatted(date:.abbreviated,time:.shortened)
     }
     private static func size(_ bytes:Int64)->String {
         ByteCountFormatter.string(fromByteCount:bytes,countStyle:.file)
     }
     private func chip(_ label:String,color:Color)->some View {
-        Text(label).font(.system(size:11.5,weight:.medium)).lineLimit(1)
+        Text(NativeText.message(label)).font(.system(size:11.5,weight:.medium)).lineLimit(1)
             .padding(.horizontal,9).padding(.vertical,4).background(color.opacity(0.16),in:Capsule())
     }
     private var header:some View {
@@ -64,8 +67,8 @@ struct LogCards:View {
             }
             VStack(alignment:.leading,spacing:1) {
                 Text("上一次游戏运行").font(.system(size:12)).opacity(0.82)
-                Text(outcome.text).font(.system(size:20,weight:.semibold))
-                Text(run.map{$0.id == $0.version ? $0.id:$0.id+" · "+$0.version} ?? "启动一次游戏后，这里会记录它的结局与日志。")
+                Text(NativeText.localized(outcome.text)).font(.system(size:20,weight:.semibold))
+                Text(run.map{$0.id == $0.version ? $0.id:$0.id+" · "+$0.version} ?? NativeText.localized("启动一次游戏后，这里会记录它的结局与日志。"))
                     .font(.system(size:12.5)).opacity(0.82).lineLimit(2)
             }
             Spacer(minLength:0)
@@ -79,7 +82,7 @@ struct LogCards:View {
     }
     private func stamp(_ title:String,_ value:String,align:HorizontalAlignment = .leading)->some View {
         VStack(alignment:align,spacing:2) {
-            Text(title).font(.system(size:11)).opacity(0.82)
+            Text(NativeText.localized(title)).font(.system(size:11)).opacity(0.82)
             Text(value).font(.system(size:13,weight:.semibold))
         }
     }
@@ -124,10 +127,16 @@ struct LogCards:View {
         VStack(alignment:.leading,spacing:16) {
             header
             if let run {
-                Text(summary).fixedSize(horizontal:false,vertical:true)
+                Text(NativeText.localized(summary)).fixedSize(horizontal:false,vertical:true)
                 timeline(run)
+                if let analysis = report?.analysis {
+                    RunAnalysisCard(run:run,analysis:analysis)
+                        .transition(style.motion ? .opacity.combined(with:.move(edge:.top)):.identity)
+                } else if report == nil && problem == nil && run.needsDiagnostics {
+                    ProgressView("正在分析本次运行的日志…").controlSize(.small)
+                }
                 if let files = report?.files,!files.isEmpty {list(files)}
-                if let problem {Text(problem).font(.callout).foregroundStyle(.orange).fixedSize(horizontal:false,vertical:true)}
+                if let problem {Text(NativeText.message(problem)).font(.callout).foregroundStyle(.orange).fixedSize(horizontal:false,vertical:true)}
             }
             ViewThatFits(in:.horizontal) {
                 HStack(spacing:8) {actions}.fixedSize()
@@ -157,7 +166,7 @@ struct LogCards:View {
                 do {
                     let value = try await RunReport.read(run:run,lines:store.output,export:false)
                     guard !Task.isCancelled else {return}
-                    report = value
+                    withAnimation(value.analysis == nil ? nil:style.fade) {report = value}
                     problem = value.skipped == 0 ? nil:"部分游戏文件无法读取，仍可导出保留的游戏输出。"
                 } catch is CancellationError {return}
                 catch {problem = error.localizedDescription}
@@ -186,5 +195,88 @@ struct LogCards:View {
                 Action(title:"任务管理"){store.openTaskManager()}
             }
         }.frame(maxWidth:.infinity,alignment:.leading).padding(20).frosted(radius:14)
+    }
+}
+
+private struct RunAnalysisCard:View {
+    @EnvironmentObject private var store:WorkbenchStore
+    @Environment(\.workbench) private var style
+    let run:GameRunRecord
+    let analysis:RunReport.Analysis
+    @State private var expanded = false
+    // A last-run record can belong to another external drive or to a deleted
+    // instance. Never route its repair actions to an unrelated same-named one.
+    private var available:Bool {
+        run.folder.standardizedFileURL.path == store.folder(run.id).standardizedFileURL.path &&
+            run.volume == store.settings.gameVolume && store.isShared(run.id) == (run.shared == true) &&
+            store.scan.instances.contains{$0.id == run.id}
+    }
+    var body:some View {
+        VStack(alignment:.leading,spacing:12) {
+            HStack(spacing:8) {
+                Image(systemName:"stethoscope").foregroundStyle(.orange)
+                Text("崩溃分析").font(.system(size:15,weight:.semibold))
+                Spacer()
+                IconAction(symbol:"sparkles",help:"在 LivingAgent 中预览诊断摘要") {
+                    let notes = analysis.findings.map{$0.title+" · "+$0.suggestion}.joined(separator:"\n")
+                    store.assistant.diagnose("请帮我分析本次 Minecraft "+run.version+" 崩溃的可能原因和排查顺序。\n"+notes)
+                    if store.settings.assistant?.enabled == true {store.nav.visit(.home)}
+                    else {store.nav.push(.tools(.assistant))}
+                }.disabled(store.assistant.running)
+                if available {
+                    Action(title:"查看还原点",symbol:"clock.arrow.circlepath") {
+                        store.nav.push(.instance(run.id,.history))
+                    }
+                }
+            }
+            ForEach(analysis.findings.indices,id:\.self) {index in
+                let item = analysis.findings[index]
+                VStack(alignment:.leading,spacing:6) {
+                    Text(NativeText.localized(item.title)).font(.system(size:14,weight:.semibold))
+                    Text(NativeText.localized(item.suggestion)).fixedSize(horizontal:false,vertical:true)
+                    if !item.details.isEmpty {
+                        Text(verbatim:item.details.joined(separator:"\n"))
+                            .font(.system(size:12,design:.monospaced)).textSelection(.enabled)
+                            .fixedSize(horizontal:false,vertical:true).padding(8)
+                            .frame(maxWidth:.infinity,alignment:.leading)
+                            .background(style.ink.opacity(0.06),in:RoundedRectangle(cornerRadius:7))
+                    }
+                    if available,let pane = item.pane {
+                        Action(title:NativeText.format("查看{0}",NativeText.localized(pane.rawValue)),symbol:"arrow.right") {
+                            store.nav.push(.instance(run.id,pane))
+                        }
+                    }
+                }.font(.system(size:13))
+            }
+            if let warning = analysis.historyWarning {
+                Text(NativeText.message(warning)).font(.caption).opacity(0.8)
+            } else if let baseline = analysis.baseline {
+                Divider()
+                Text(NativeText.localized("对照最近正常运行的还原点 · ")+baseline).font(.system(size:13,weight:.medium))
+                if analysis.changes.isEmpty {
+                    Text("未发现已记录的环境变更。").font(.caption)
+                } else {
+                    Button {
+                        withAnimation(style.spring) {expanded.toggle()}
+                    } label:{
+                        HStack(spacing:6) {
+                            Image(systemName:"chevron.right").rotationEffect(.degrees(expanded ? 90:0))
+                            Text(expanded ? "收起变更":"查看环境变更")
+                            Text("仅供排查，文件变更不一定会导致崩溃。").opacity(0.8)
+                        }.font(.system(size:12.5))
+                    }.buttonStyle(Feedback())
+                    if expanded {
+                        Text(verbatim:analysis.changes.joined(separator:"\n"))
+                            .font(.system(size:12)).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
+                            .transition(style.motion ? .opacity:.identity)
+                    }
+                }
+            }
+            if !available {
+                Text("请切换回本次运行所在的游戏目录并重新扫描，才能打开对应的实例设置。")
+                    .font(.caption).opacity(0.8)
+            }
+        }.padding(14).background(style.ink.opacity(0.05),in:RoundedRectangle(cornerRadius:11))
+            .overlay(RoundedRectangle(cornerRadius:11).strokeBorder(style.border))
     }
 }

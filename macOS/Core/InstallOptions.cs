@@ -33,6 +33,7 @@ internal static partial class Host {
         if (!name.EndsWith(".jar",StringComparison.OrdinalIgnoreCase)) throw new IOException("请使用 .jar 文件名。");
         string destination = Under(root,name);
         if (Path.Exists(destination)) throw new IOException("文件已存在，请选择其他名称。");
+        if (input["component"] != null) throw new IOException("请使用组件下载命令。");
         string side = input.Value<bool>("server") ? "server":"client";
         TransferMetrics.BeginBatch(1);
         Report("读取 Minecraft 版本清单",0.01);

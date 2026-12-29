@@ -42,7 +42,7 @@ struct DownloadCaption:View {
     let info:String
     var body:some View {
         VStack(alignment:.leading,spacing:2) {
-            Text(title).font(.system(size:15,weight:.semibold))
+            Text(NativeText.message(title)).font(.system(size:15,weight:.semibold))
             if !info.isEmpty {Text(info).font(.system(size:12)).opacity(0.78)}
         }.lineLimit(1).frame(maxWidth:.infinity,alignment:.leading)
     }
@@ -62,7 +62,7 @@ struct DownloadGroup<Content:View>:View {
             HStack(spacing:8) {
                 Button {withAnimation(style.spring){expanded.toggle()}} label:{
                     HStack(spacing:8) {
-                        Text(title).font(.system(size:15,weight:.semibold))
+                        Text(NativeText.message(title)).font(.system(size:15,weight:.semibold))
                         Spacer()
                         if !badge.isEmpty && !expanded {
                             HStack(spacing:6) {
@@ -159,7 +159,7 @@ private struct ReleaseBrowser:View {
                     Text("安装 →").font(.system(size:13,weight:.semibold)).padding(.top,10)
                 }.frame(maxWidth:.infinity,alignment:.leading)
             }.padding(.horizontal,20).padding(.vertical,14).frame(minHeight:112).frosted(radius:8)
-        }.buttonStyle(Feedback()).help(item.description(pinned:true)).accessibilityLabel("安装 "+item.id)
+        }.buttonStyle(Feedback()).help(item.description(pinned:true)).accessibilityLabel(NativeText.localized("安装 ")+item.id)
     }
 
     private func rows(_ list:[GameRelease]) -> some View {
@@ -172,6 +172,7 @@ private struct ReleaseBrowser:View {
                         BlockIcon(asset:item.icon,size:32)
                         DownloadCaption(title:item.displayID,info:item.description())
                         if item.canInstall == false {Text("仅下载").font(.system(size:12)).opacity(0.74)}
+                    else if LegacyVersion.java8(item.id) || LegacyVersion.adjusted(item.id) {InstanceChip(title:"兼容模式")}
                     }.help(item.description()).contextMenu {DownloadVersionActions(item:item)}
                 }
             }
@@ -233,7 +234,7 @@ private struct ReleaseBrowser:View {
             Button("下载服务端") {store.saveVersion(item,server:true)}
             Button("取消",role:.cancel){}
         } message:{ item in
-            Text("Minecraft "+item.id+" 不提供 Apple 芯片所需的原生库，无法在当前启动器中直接安装。")
+            Text(NativeText.format("Minecraft {0} 不提供 Apple 芯片所需的原生库，无法在当前启动器中直接安装。",item.id))
         }
         .task(id:generation) {
             error = nil
@@ -256,7 +257,7 @@ private struct ReleaseBrowser:View {
                         GameRelease(id:id,type:id.contains("w") || id.contains("snapshot") ? "snapshot":"release",date:"")
                     }
                 } else {
-                    let result:Catalog = try await Core.call(.catalog)
+                    let result:Catalog = try await Core.call(.catalog,store.catalogParameters)
                     try Task.checkCancellation()
                     guard !result.versions.isEmpty else {throw WorkbenchError("没有可用的版本。")}
                     catalog = result.versions
@@ -281,12 +282,12 @@ struct InstallLocation:View {
 }
 
 enum Loader:String,CaseIterable {
-    case vanilla = "原版", fabric = "Fabric", forge = "Forge", neoforge = "NeoForge"
+    case vanilla = "原版", fabric = "Fabric", forge = "Forge", neoforge = "NeoForge", liteLoader = "LiteLoader"
     var key:String { self == .vanilla ? "vanilla" : rawValue.lowercased() }
     var suffix:String { self == .vanilla ? "" : "-" + rawValue }
     var requiresInstaller:Bool { self == .forge || self == .neoforge }
     var asset:String { switch self {
-    case .fabric:return "Fabric";case .forge:return "Anvil";case .neoforge:return "NeoForge";case .vanilla:return "Grass"
+    case .fabric:return "Fabric";case .forge:return "Anvil";case .neoforge:return "NeoForge";case .vanilla:return "Grass";case .liteLoader:return "CommandBlock"
     } }
 }
 
@@ -295,7 +296,7 @@ struct LoaderList:Decodable {
     let versions:[Entry]
 }
 
-private struct ComponentCard:View {
+struct ComponentCard:View {
     @EnvironmentObject private var store:WorkbenchStore
     let release:GameRelease
     let component:Loader
@@ -319,10 +320,15 @@ private struct ComponentCard:View {
 
     private func row(_ entry:LoaderList.Entry,hint:String? = nil)->some View {
         let info = hint ?? (component == .forge ? "":entry.recommended ? "稳定版":"测试版")
-        return DownloadBand(selected:selection == component && version == entry.version,select:{select(component,entry.version);expanded = false}) {
-            BlockIcon(asset:component.asset,size:32)
-            DownloadCaption(title:entry.version.replacingOccurrences(of:"+build",with:""),info:info)
-            if selection == component && version == entry.version {Image(systemName:"checkmark")}
+        return HStack(spacing:4) {
+            DownloadBand(selected:selection == component && version == entry.version,select:{select(component,entry.version);expanded = false}) {
+                BlockIcon(asset:component.asset,size:32)
+                DownloadCaption(title:entry.version.replacingOccurrences(of:"+build",with:""),info:info)
+                if selection == component && version == entry.version {Image(systemName:"checkmark")}
+            }
+            if component.requiresInstaller {
+                ComponentDownloadActions(component:.init(game:release.id,kind:component.key,version:entry.version))
+            }
         }
     }
 
@@ -358,8 +364,8 @@ private struct ComponentCard:View {
             } else {
                 DownloadStatus(message:"正在查询兼容版本…",error:error){attempt += 1}
             }
-        }.disabled(unavailable)
-            .opacity(unavailable ? 0.55:1)
+        }.disabled(unavailable && selection != component)
+            .opacity(unavailable && selection != component ? 0.55:1)
             .onChange(of:incompatible){if $0 {expanded = false}}
             .task(id:attempt) {
                 guard !store.preview else {return}
@@ -412,6 +418,7 @@ struct InstallForm:View {
         choice.change(component,selected)
     }
     private var components:[Loader] {
+        if LegacyVersion.java8(release.id) || LegacyVersion.adjusted(release.id) {return LegacyVersion.choices(release.id)}
         var result:[Loader] = []
         if release.forgeAvailable ?? (release.type == "release") {result.append(.forge)}
         if release.date.isEmpty || release.date >= "2023-06-11" {result.append(.neoforge)}
@@ -419,6 +426,8 @@ struct InstallForm:View {
         return result
     }
     private var authorization:String {
+        if LegacyVersion.java8(release.id) {return LegacyVersion.consent}
+        if loader == .fabric && choice.optiFine != nil {return "信任选择的 OptiFabric，并同意将已校验的 OptiFine 作为模组安装"}
         guard choice.optiFine != nil else {return "允许下载、校验并运行 \(loader.rawValue) 官方 Java 安装器"}
         if loader.requiresInstaller {
             return "允许运行 \(loader.rawValue) 官方安装器，并将校验后的 OptiFine 安装为模组"
@@ -427,12 +436,12 @@ struct InstallForm:View {
     }
     private var canStart:Bool {
         !store.preview && !store.exclusiveBusy && !store.scanning && accepted && issue == nil &&
-        checked == store.folder(name) && !occupied && !apiLoading &&
-        (loader == .vanilla || !version.isEmpty) && (!(loader.requiresInstaller || choice.optiFine != nil) || trustInstaller)
+        checked == store.folder(name) && !occupied && !apiLoading && choice.paired &&
+        (loader == .vanilla || !version.isEmpty) && (!(loader.requiresInstaller || choice.optiFine != nil || LegacyVersion.java8(choice.game)) || trustInstaller)
     }
     private func start() {
         guard canStart else {return}
-        store.install(release,loader:loader,version:version,name:name,acceptInstaller:trustInstaller,fabricApi:choice.api?.id,optiFine:choice.optiFine?.file)
+        store.install(release,loader:loader,version:version,name:name,acceptInstaller:trustInstaller,fabricApi:choice.api?.id,optiFine:choice.optiFine?.file,optiFabric:choice.bridge)
     }
     var body:some View {
         let error = issue
@@ -462,16 +471,21 @@ struct InstallForm:View {
                     Label("如果不安装 Fabric API，大多数 Mod 都会无法使用！",systemImage:"exclamationmark.circle")
                         .padding(12).frame(maxWidth:.infinity,alignment:.leading).frosted()
                 }
+                LegacyVersionNotice(game:choice.game)
                 ForEach(components,id:\.self) {component in
                     ComponentCard(release:release,component:component,selection:loader,version:version,select:select)
                 }
                 if loader == .fabric {
                     FabricApiCard(choice:$choice,loading:$apiLoading)
+                    OptiFabricCard(choice:$choice,accepted:$trustInstaller).id(choice.game+"#"+version)
                 }
-                OptiFineCard(choice:$choice,accepted:$trustInstaller)
-                    .id(loader.key+"#"+version)
+                if !LegacyVersion.java8(choice.game) {
+                    OptiFineCard(choice:$choice,accepted:$trustInstaller)
+                        .id(loader.key+"#"+version+"#"+(choice.bridge?.digest ?? ""))
+                }
                 VStack(alignment:.leading,spacing:10) {
-                    if loader.requiresInstaller || choice.optiFine != nil {
+                    if !choice.paired {Text("请同时选择 OptiFabric 和 OptiFine，或取消这两项。").font(.callout)}
+                    if loader.requiresInstaller || choice.optiFine != nil || LegacyVersion.java8(choice.game) {
                         Toggle(authorization,isOn:$trustInstaller).toggleStyle(WorkbenchCheckBox()).fixedSize(horizontal:false,vertical:true)
                     }
                     HStack(spacing:4) {

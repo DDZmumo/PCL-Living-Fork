@@ -26,6 +26,10 @@ private final class OperationChild: @unchecked Sendable {
             ["PATH","HOME","TMPDIR","LANG","JAVA_HOME","USER","LOGNAME","SSL_CERT_FILE"].contains($0.key)
         }
         env["DOTNET_EnableDiagnostics"] = "0"
+        #if WORKBENCH_CHECKS
+        env["PCLLF_BACKUP_SUPPORT"] = LaunchCommand.absolutePath(Package.resources.deletingLastPathComponent()
+            .appendingPathComponent("Test Backup Locations"))
+        #endif
         process.environment = env
         lock.lock()
         if interrupted { lock.unlock();throw CancellationError() }
@@ -42,7 +46,9 @@ private final class OperationChild: @unchecked Sendable {
         var buffer = Data()
         var reply:Data?
         var failure:String?
-        while let block = try output.fileHandleForReading.read(upToCount:65536), !block.isEmpty {
+        while true {
+            let block = output.fileHandleForReading.availableData
+            if block.isEmpty {break}
             buffer.append(block)
             if buffer.count > 24 * 1024 * 1024 {throw WorkbenchError("核心返回的数据量过大。")}
             while let newline = buffer.firstIndex(of:10) {
@@ -50,6 +56,7 @@ private final class OperationChild: @unchecked Sendable {
                 defer {buffer.removeSubrange(...newline)}
                 if line.isEmpty {continue}
                 if let record = try JSONSerialization.jsonObject(with:line) as? Parameters {
+                    if command == .agent,let text=record["assistantText"] as? String {report(text,0)}
                     if let sample,let snapshot = record["metrics"] as? Parameters {
                         sample(try JSONDecoder().decode(TransferMetrics.self,from:JSONSerialization.data(withJSONObject:snapshot)))
                     }
@@ -71,7 +78,8 @@ enum Core {
     static func call<Value:Decodable>(_ command:Operation, _ parameters:Parameters = [:],
                                       report:@escaping ProgressUpdate = {_,_ in}) async throws -> Value {
         try Task.checkCancellation()
-        var request = parameters
+        var request = TransferPreferences.attach(TaskSignals.transfers,to:parameters,for:command)
+        CommunitySource.attach(command,to:&request)
         try CurseAccess.attach(to:&request)
         if let path = parameters["root"] as? String {
             guard path.hasPrefix("/"),!path.utf8.contains(0) else {throw WorkbenchError("请选择 Mac 上的绝对路径。")}

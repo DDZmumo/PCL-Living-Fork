@@ -97,6 +97,15 @@ internal static partial class Host {
 
     static async Task<object> InstallRuntime(JObject input, CancellationToken token) {
         if (OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
+        switch (input.Value<string>("action")) {
+            case "inspect": return ReadRuntime(input.Value<string>("path") ?? "") ??
+                throw new IOException("所选文件不是可用的 macOS ARM64 或 Intel 版 Java。");
+            case "catalog": return await RuntimeCatalog(input,token);
+            case "package": return await RuntimePackage(input,token);
+            case "removal": return ManagedRuntimeLocation(input);
+            case null: case "mojang": break;
+            default: throw new IOException("不支持的 Java 管理操作。");
+        }
         string root = Root(input);
         int major = input.Value<int>("major");
         string component = major switch {

@@ -11,16 +11,18 @@ internal static partial class Host {
         string root = Root(input);
         string sourceID = Name(input.Value<string>("source") ?? "");
         string targetID = Name(input.Value<string>("target") ?? "");
-        string Folder(string id) => InstanceDirectory(new JObject { ["root"] = root, ["id"] = id });
-        string source = Folder(sourceID), target = Folder(targetID);
+        string Folder(string id, string key) => InstanceDirectory(new JObject {
+            ["root"] = root, ["id"] = id, ["shared"] = input.Value<bool>(key)
+        });
+        string source = Folder(sourceID,"sourceShared"), target = Folder(targetID,"targetShared");
         var origin = DirectoryBinding.Capture(source);
         var destination = DirectoryBinding.Capture(target);
         if (origin.Device == destination.Device && origin.Inode == destination.Inode)
-            throw new IOException("请选择两个不同的实例。");
+            throw new IOException("两个实例使用同一个游戏文件夹，无需同步。");
         var version = ReadProfile(root, targetID).Game;
         if (!version.Valid) throw new IOException("无法确定目标实例的游戏版本。");
         bool commit = input.Value<bool>("commit");
-        string guardPath = Under(root, ".workbench", targetID, "keybindings.lock");
+        string guardPath = Under(root, ".workbench", target == root ? ".shared" : targetID, "keybindings.lock");
         if (commit) Directory.CreateDirectory(Path.GetDirectoryName(guardPath)!);
         using var lease = commit ? new FileStream(guardPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None) : null;
 

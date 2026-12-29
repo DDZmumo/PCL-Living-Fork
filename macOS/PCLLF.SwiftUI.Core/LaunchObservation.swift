@@ -31,7 +31,7 @@ struct LaunchObservation:Sendable,Equatable {
         return name.hasPrefix("minecraft") && !name.contains("launcher") && !name.contains("console") &&
                !name.contains("hidden utility window")
     }
-    static func hasWindow(pid:Int32) -> Bool {
+    static func hasWindow(pid:Int32,windowTitle:String? = nil) -> Bool {
         // Query metadata only. macOS may withhold window titles. Do not ask
         // for screen recording permission: wait for the game log in that case.
         guard pid > 0,let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly,.excludeDesktopElements],
@@ -40,7 +40,7 @@ struct LaunchObservation:Sendable,Equatable {
             guard let owner = window[kCGWindowOwnerPID as String] as? NSNumber,owner.int32Value == pid,
                   (window[kCGWindowLayer as String] as? NSNumber)?.intValue == 0,
                   let name = window[kCGWindowName as String] as? String else {return false}
-            return isGameTitle(name)
+            return isGameTitle(name) || (!name.isEmpty && name == windowTitle)
         }
     }
 }

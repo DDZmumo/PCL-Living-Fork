@@ -26,6 +26,26 @@ internal static partial class Host {
         private static extern int GetAttributes([MarshalAs(UnmanagedType.LPUTF8Str)] string path,
             ref Attributes attributes, out Identity identity, nuint length, nuint options);
 
+        [StructLayout(LayoutKind.Sequential,Pack=4)]
+        private struct VolumeIdentity {
+            public uint Length;
+            public Guid Identifier;
+        }
+        [DllImport("/usr/lib/libSystem.B.dylib", EntryPoint = "getattrlist")]
+        private static extern int GetVolume([MarshalAs(UnmanagedType.LPUTF8Str)] string path,
+            ref Attributes attributes, out VolumeIdentity identity, nuint length, nuint options);
+
+        // Device ids can change when a removable disk is reconnected. Bind
+        // long-lived backup locations to the volume UUID and directory id.
+        public string StableKey() {
+            var fields = new Attributes { Count=5, Volume=0x80040000 }; // ATTR_VOL_INFO | ATTR_VOL_UUID
+            if (GetVolume(Path,ref fields,out var volume,20,1)!=0 ||
+                volume.Length!=20 || volume.Identifier==Guid.Empty)
+                throw new IOException("无法确认磁盘标识。请为备份选择具有稳定卷标识的本地磁盘。");
+            Verify();
+            return $"{volume.Identifier:N}-{Inode:x}";
+        }
+
         public static DirectoryBinding Capture(string path) {
             var fields = new Attributes { Count = 5, Common = 0x02000002 };
             if (GetAttributes(path, ref fields, out Identity current, 16, 1) != 0 || current.Length != 16)
@@ -45,6 +65,20 @@ internal static partial class Host {
         boundDirectory = input.Value<uint?>("rootDevice") is uint device && input.Value<ulong?>("rootInode") is ulong inode
             ? new(root, device, inode) : DirectoryBinding.Capture(root);
         boundDirectory.Verify();
+    }
+
+    static string VersionDirectory(JObject input) {
+        string id = Name(input.Value<string>("id") ?? "");
+        string folder = Under(Root(input), "versions", id);
+        if (!File.Exists(Under(folder, id + ".json"))) throw new IOException("实例已移走，请重新扫描。");
+        return folder;
+    }
+
+    // A shared game folder never changes ownership of version JSON, JARs,
+    // instance settings, or the directories that may be renamed or removed.
+    static string InstanceDirectory(JObject input) {
+        string version = VersionDirectory(input);
+        return input.Value<bool>("shared") ? Root(input) : version;
     }
 
     static string Name(string name) {

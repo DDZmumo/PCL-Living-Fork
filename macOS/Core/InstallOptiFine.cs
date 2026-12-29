@@ -11,7 +11,7 @@ internal static partial class Host {
     private const string OptiFineMain = "net.minecraft.launchwrapper.Launch";
     private const string OptiFineTweaker = "optifine.OptiFineTweaker";
     private const string OptiFineSite = "https://optifine.net/";
-    private sealed record OptiFinePlan(MinecraftOptiFineEntryData Entry,string? Java,string Digest);
+    private sealed record OptiFinePlan(MinecraftOptiFineEntryData Entry,string? Java,string Digest, MacJava[]? Candidates = null);
 
     // The mainline assembly embeds the release checksums. Never treat a digest
     // supplied by a saved instance, a third-party pack or a UI request as a pin.
@@ -60,6 +60,7 @@ internal static partial class Host {
     private static async Task<object> OptiFineVersions(string game,JObject input,CancellationToken token) {
         var loader = input.Value<string>("targetLoader") switch {
             null or "vanilla" => ModLoaders.None, "forge" => ModLoaders.Forge, "neoforge" => ModLoaders.NeoForge,
+            "fabric" when input.Value<bool>("withOptiFabric") => ModLoaders.Fabric,
             _ => throw new IOException("不支持该 OptiFine 组合。")
         };
         var entries = await OptiFineEntries(game,token);
@@ -67,23 +68,24 @@ internal static partial class Host {
             file = o.FileName, version = OptiFineVersion(o).Split("_HD_U_").Last(),
             date = o.ReleaseTime, preview = o.IsPreview,
             forge = o.RequiredForgeVersion, neoForge = o.RequiredNeoForgeVersion,
-            compatible = MatchesOptiFine(o,loader,input.Value<string>("targetVersion"))
+            compatible = loader == ModLoaders.Fabric || MatchesOptiFine(o,loader,input.Value<string>("targetVersion"))
         })};
     }
 
     private static async Task<OptiFinePlan?> ResolveOptiFine(JObject input,string game,ModLoaders loader,string? pin,
-        string? file,CancellationToken token) {
+        string? file,CancellationToken token,bool withOptiFabric = false) {
         if (file == null) return null;
         if (input["acceptInstaller"]?.Type != JTokenType.Boolean || !input.Value<bool>("acceptInstaller"))
             throw new IOException("请确认允许下载、校验并使用 OptiFine 官方安装包。");
-        if (loader == ModLoaders.Fabric) throw new IOException("此版本暂不支持 OptiFabric。");
+        if (loader == ModLoaders.Fabric && !withOptiFabric) throw new IOException("请先选择兼容的 OptiFabric。");
         if (!OptiFinePins.Value.TryGetValue(file,out string? digest))
             throw new IOException("缺少可信的 OptiFine 校验值，请选择列表中的版本。");
         var entry = (await OptiFineEntries(game,token)).SingleOrDefault(e => e.FileName == file)
             ?? throw new IOException("所选 OptiFine 与游戏版本不符或已从官方目录移除。");
-        if (!MatchesOptiFine(entry,loader,pin))
+        if (loader != ModLoaders.Fabric && !MatchesOptiFine(entry,loader,pin))
             throw new IOException("OptiFine 官方目录未标记与所选加载器版本兼容。");
-        return new(entry,loader == ModLoaders.None ? SelectedJava(input,input.Value<string>("id") ?? game) ?? "" : null,digest);
+        var selected = loader == ModLoaders.None ? SelectedJava(input,input.Value<string>("id") ?? game) ?? "" : null;
+        return new(entry,selected,digest,selected == "" ? InstalledJava(input) : null);
     }
 
     private static async Task FetchOptiFine(OptiFinePlan plan,string path,CancellationToken token) {
@@ -147,7 +149,7 @@ internal static partial class Host {
                 File.GetLastWriteTimeUtc(file),"OptiFine");
         }
 
-        var java = SelectJava(InstalledJava(),plan.Java,ParseProfile(game,game,profile).Java,null);
+        var java = SelectJava(plan.Candidates ?? [],plan.Java,ParseProfile(game,game,profile).Java,null);
         var temporary = Directory.CreateTempSubdirectory("pcl-optifine-");
         var privateFolder = DirectoryBinding.Capture(temporary.FullName);
         try {

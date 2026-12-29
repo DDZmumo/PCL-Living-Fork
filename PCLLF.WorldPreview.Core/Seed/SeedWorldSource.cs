@@ -37,6 +37,7 @@ public sealed partial class SeedWorldSource(long seed, string version) : IWorldT
     public bool SupportsYSlice2D => true;
     readonly CubiomesPool pool = new(seed, version);
     public long Seed => seed;
+    public bool IsSlimeChunk(int chunkX, int chunkZ) => pcl_cb_is_slime_chunk(seed,chunkX,chunkZ) != 0;
     public string TargetVersion => version;
     public ChunkFidelity Fidelity => ChunkFidelity.ApproximateHeightmap;
     public bool LegacyHeight => Version.Parse(version) < new Version(1, 18);

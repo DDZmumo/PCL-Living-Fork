@@ -70,7 +70,9 @@ public sealed class MinecraftDownloadSources {
         return address?.Host == "api.curseforge.com" && !hasKey() ? MirrorUrl(url, address) : url;
     }
 
-    public JToken? DlModRequest(string url, HttpMethod? method = null, string? content = null, string? contentType = null) {
+    // The async macOS transport also consumes this ordered list. Timeouts
+    // and the no-key CurseForge rule must stay identical to the desktop path.
+    public IReadOnlyList<Tuple<string,int>> DlModSources(string url,HttpMethod? method = null) {
         List<Tuple<string, int>> urls = new();
         var address = ModSource(url);
         string mcim = MirrorUrl(url, address);
@@ -93,6 +95,10 @@ public sealed class MinecraftDownloadSources {
             urls = Enumerable.DistinctBy(urls, source => source.Item1)
                 .Select((source, index) => Tuple.Create(source.Item1, index == 0 ? 4 : 6)).ToList();
         }
+        return urls;
+    }
+    public JToken? DlModRequest(string url, HttpMethod? method = null, string? content = null, string? contentType = null) {
+        var urls = DlModSources(url,method);
         List<Exception> errors = new();
         foreach (Tuple<string, int> source in urls) {
             try { return Host.Request(new MinecraftDownloadRequest { Url = source.Item1, Method = method, Content = content, ContentType = contentType, Timeout = checked(source.Item2 * 1000), Encoding = Encoding.UTF8, RequireJson = true }).DeserializeJson(); }

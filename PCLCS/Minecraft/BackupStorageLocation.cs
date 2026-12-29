@@ -53,6 +53,7 @@ public sealed class BackupStorageLocation {
     private string currentRoot;
     private byte[]? configuration;
     private readonly IBackupStoragePreference? preference;
+    private readonly bool grouped;
     private string? expectedPreference;
     private volatile BackupStorageLinkException? blocked;
     public string Root => blocked is { } error ? throw error : Volatile.Read(ref currentRoot);
@@ -63,12 +64,21 @@ public sealed class BackupStorageLocation {
 
     public BackupStorageLocation(string profileRoot) : this(profileRoot, null) { }
     public BackupStorageLocation(string profileRoot, IBackupStoragePreference? preference) : this(profileRoot, preference, false) { }
-    private BackupStorageLocation(string profileRoot, IBackupStoragePreference? preference, bool forSettings) {
+    // The Mac workbench has a subfolder per instance, plus a shared game scope.
+    // Commit the entire selection under a single pointer. A partially moved
+    // collection must never become the active backup store.
+    public static BackupStorageLocation ForGroupedProfiles(string profileRoot, IBackupStoragePreference preference) =>
+        new(profileRoot,preference,false,true);
+
+    private BackupStorageLocation(string profileRoot, IBackupStoragePreference? preference, bool forSettings, bool grouped = false) {
+        this.grouped = grouped;
         this.profileRoot = Full(profileRoot);
         this.preference = preference;
         configPath = Path.Combine(this.profileRoot, "backup-storage.json");
         currentRoot = this.profileRoot;
         expectedPreference = preference?.Read();
+        if (grouped && expectedPreference is null)
+            throw new IOException("无法读取备份位置。");
         try { Load(); }
         catch (BackupStorageLinkException error) when (forSettings && preference is not null) { blocked = error; }
     }
@@ -119,10 +129,25 @@ public sealed class BackupStorageLocation {
         public string Relative = "", Hash = "";
         public long Bytes, WriteTicks;
     }
-    private static List<string> Directories(string root, CancellationToken token, List<Item> files) {
+    private IEnumerable<string> StorageTrees(string root) {
+        if (!grouped) return Categories;
+        NoLinks(root);
+        if (!Directory.Exists(root)) return Array.Empty<string>();
+        List<string> result = new();
+        foreach (string directory in Directory.EnumerateDirectories(root)) {
+            string name = Path.GetFileName(directory);
+            if (name.StartsWith(".", StringComparison.Ordinal) && name != ".shared") continue;
+            NoLinks(directory);
+            foreach (string category in Categories) result.Add(Path.Combine(name, category));
+        }
+        return result;
+    }
+
+    private List<string> Directories(string root, CancellationToken token, List<Item> files) {
         List<string> folders = new();
-        foreach (string category in Categories) {
+        foreach (string category in StorageTrees(root)) {
             string start = Path.Combine(root, category);
+            NoLinks(start);
             if (!Directory.Exists(start)) { if (File.Exists(start)) throw new IOException("备份存储目录被同名文件占用。"); continue; }
             Stack<string> pending = new(); pending.Push(start);
             while (pending.Count != 0) {
@@ -205,7 +230,7 @@ public sealed class BackupStorageLocation {
     public string CheckedRoot() {
         string root = Root;
         NoLinks(root);
-        foreach (string category in Categories) NoLinks(Path.Combine(root, category));
+        foreach (string category in StorageTrees(root)) NoLinks(Path.Combine(root, category));
         return root;
     }
 
@@ -266,13 +291,26 @@ public sealed class BackupStorageLocation {
             var result = new BackupStorageMoveResult { PreviousRoot = source, Root = target, CleanupComplete = true };
             if (Same(source, target)) return result;
             List<Item> files = new(); List<string> folders = Directories(source, token, files);
+            var comparison = grouped ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
+            var top = grouped ? folders.Select(folder => folder.Split(Path.DirectorySeparatorChar)[0])
+                    .Distinct(StringComparer.Ordinal).ToArray() : Categories;
             long total = 0; foreach (Item item in files) total = checked(total + item.Bytes);
             result.Files = files.Count; result.Bytes = total;
             string stage = Path.Combine(target, ".pcl-backup-move-" + Guid.NewGuid().ToString("N"));
             List<Item> copied = new(); List<string> created = new(); List<string> published = new(); bool committed = false;
             try {
                 Directory.CreateDirectory(stage); long done = 0;
-                foreach (string folder in folders) { NoLinks(Path.Combine(source, folder)); Directory.CreateDirectory(Path.Combine(stage, folder)); created.Add(folder); }
+                if (grouped) foreach (string group in top) {
+                    string parent = Path.Combine(stage, group);
+                    if (Directory.Exists(parent)) throw new IOException("目标磁盘无法区分同名实例，请改用保留大小写差异的磁盘。");
+                    Directory.CreateDirectory(parent); created.Add(group);
+                }
+                foreach (string folder in folders) {
+                    NoLinks(Path.Combine(source, folder));
+                    string destinationFolder = Path.Combine(stage, folder);
+                    if (grouped && Directory.Exists(destinationFolder)) throw new IOException("目标磁盘无法区分两个备份文件夹。");
+                    Directory.CreateDirectory(destinationFolder); created.Add(folder);
+                }
                 foreach (Item item in files) {
                     token.ThrowIfCancellationRequested(); string from = Path.Combine(source, item.Relative), to = Path.Combine(stage, item.Relative);
                     NoLinks(from); NoLinks(to);
@@ -300,13 +338,13 @@ public sealed class BackupStorageLocation {
                 }
                 beforeCommit?.Invoke(); token.ThrowIfCancellationRequested();
                 List<Item> latest = new(); List<string> latestFolders = Directories(source, token, latest);
-                if (!new HashSet<string>(folders, StringComparer.OrdinalIgnoreCase).SetEquals(latestFolders) || latest.Count != files.Count ||
-                    !new HashSet<string>(files.Select(item => item.Relative), StringComparer.OrdinalIgnoreCase).SetEquals(latest.Select(item => item.Relative)) ||
+                if (!new HashSet<string>(folders, comparison).SetEquals(latestFolders) || latest.Count != files.Count ||
+                    !new HashSet<string>(files.Select(item => item.Relative), comparison).SetEquals(latest.Select(item => item.Relative)) ||
                     files.Any(item => !Matches(source, item, token))) throw new IOException("迁移期间源目录发生变化，原目录保持有效。");
                 NoLinks(target);
                 if (Directory.EnumerateFileSystemEntries(target).Any(path => !Same(path, stage))) throw new IOException("目标目录出现其他文件，已停止迁移。");
                 progress?.Invoke(0.9); token.ThrowIfCancellationRequested();
-                foreach (string category in Categories) if (Directory.Exists(Path.Combine(stage, category))) {
+                foreach (string category in top) if (Directory.Exists(Path.Combine(stage, category))) {
                     Directory.Move(Path.Combine(stage, category), Path.Combine(target, category)); published.Add(category);
                 }
                 try { Persist(target); committed = true; }

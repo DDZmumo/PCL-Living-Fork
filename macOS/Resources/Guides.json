@@ -1,0 +1,715 @@
+[
+  {
+    "id": "builtin-1",
+    "title": "第一次启动游戏",
+    "summary": "先在「下载」里选择原版游戏或整合包，核对加载器、版本名和来源。",
+    "groups": [
+      "启动器",
+      "指南"
+    ],
+    "keywords": "安装 初次 Java 运行",
+    "route": "game",
+    "web": null,
+    "body": "先在「下载」里选择原版游戏或整合包，核对加载器、版本名和来源。下载完成后选中实例，在启动页选择账号并启动。需要 Java 时，工作台会引导你安装合适的运行环境。",
+    "searchable": true,
+    "local": false
+  },
+  {
+    "id": "builtin-2",
+    "title": "切换实例和游戏目录",
+    "summary": "点击启动卡片左下的四格按钮选择实例。",
+    "groups": [
+      "启动器",
+      "指南"
+    ],
+    "keywords": "游戏文件夹 版本 外置盘",
+    "route": "storage",
+    "web": null,
+    "body": "点击启动卡片左下的四格按钮选择实例。已有安装可在「设置 → 游戏目录」选择包含 versions 的目录。切换目录不会搬动文件，断开外置盘前请先退出游戏并等待任务结束。",
+    "searchable": true,
+    "local": false
+  },
+  {
+    "id": "builtin-3",
+    "title": "选择适用的 Java",
+    "summary": "优先使用自动选择。",
+    "groups": [
+      "启动器",
+      "指南"
+    ],
+    "keywords": "JDK JRE arm64 虚拟机 路径",
+    "route": "java",
+    "web": null,
+    "body": "优先使用自动选择。需要指定版本时，可在 Java 页导入 JDK 包或安装新的运行时。实例的 Java 设置可以覆盖全局选择，切换时请确认架构与游戏版本匹配。",
+    "searchable": true,
+    "local": false,
+    "legacy": "启动器/手动选择 Java 路径"
+  },
+  {
+    "id": "builtin-4",
+    "title": "安装和修改加载器",
+    "summary": "新安装时在版本详情选择组件。",
+    "groups": [
+      "Minecraft",
+      "指南"
+    ],
+    "keywords": "Fabric Forge NeoForge OptiFine",
+    "route": "components",
+    "web": null,
+    "body": "新安装时在版本详情选择组件。已有实例请从实例管理打开「修改组件」，先看将要变更的文件，再确认。只有信任来源时才应运行第三方安装器。",
+    "searchable": true,
+    "local": false
+  },
+  {
+    "id": "builtin-5",
+    "title": "安装 Mod",
+    "summary": "先确定游戏版本和加载器。",
+    "groups": [
+      "Minecraft",
+      "资源"
+    ],
+    "keywords": "模组 jar Fabric 前置",
+    "route": "mod",
+    "web": null,
+    "body": "先确定游戏版本和加载器。可以直接把可信 JAR 拖入实例的模组页，或在下载页按当前实例筛选。网络安装时可选择自动补全必需前置。",
+    "searchable": true,
+    "local": false,
+    "legacy": "Minecraft/安装 Mod"
+  },
+  {
+    "id": "builtin-6",
+    "title": "更新与锁定 Mod",
+    "summary": "选择实例，在模组页允许查询文件指纹。",
+    "groups": [
+      "Minecraft",
+      "资源"
+    ],
+    "keywords": "更新文件 兼容 锁定 依赖",
+    "route": "mods",
+    "web": null,
+    "body": "选择实例，在模组页允许查询文件指纹。更新前检查版本与依赖，可用更新前的备份恢复原文件。锁定只阻止更新，不会禁用这个模组。",
+    "searchable": true,
+    "local": false,
+    "legacy": "Minecraft/更新 Mod"
+  },
+  {
+    "id": "builtin-7",
+    "title": "查找依赖与冲突",
+    "summary": "在模组页更新依赖索引，然后检查缺失的必需前置、版本和冲突。",
+    "groups": [
+      "Minecraft",
+      "资源"
+    ],
+    "keywords": "重复 前置 版本不匹配 启动失败",
+    "route": "mods",
+    "web": null,
+    "body": "在模组页更新依赖索引，然后检查缺失的必需前置、版本和冲突。已禁用的模组不会自动启用。需要变更多个模组时，建议先创建环境还原点。",
+    "searchable": true,
+    "local": false
+  },
+  {
+    "id": "builtin-8",
+    "title": "安装资源包",
+    "summary": "下载与当前游戏兼容的 ZIP，安装到目标实例。",
+    "groups": [
+      "Minecraft",
+      "资源"
+    ],
+    "keywords": "材质 纹理 resourcepacks",
+    "route": "pack",
+    "web": null,
+    "body": "下载与当前游戏兼容的 ZIP，安装到目标实例。也可以把 ZIP 拖到实例的「资源包」页。最后在游戏内的资源包界面选择并应用。",
+    "searchable": true,
+    "local": false,
+    "legacy": "Minecraft/资源包安装"
+  },
+  {
+    "id": "builtin-9",
+    "title": "安装光影",
+    "summary": "先为当前版本安装兼容的光影加载组件，再安装光影包。",
+    "groups": [
+      "Minecraft",
+      "资源"
+    ],
+    "keywords": "着色器 shader Iris OptiFine",
+    "route": "shader",
+    "web": null,
+    "body": "先为当前版本安装兼容的光影加载组件，再安装光影包。进入游戏后从视频设置里启用光影。出现渲染问题时，先关闭光影再逐项排查。",
+    "searchable": true,
+    "local": false,
+    "legacy": "Minecraft/安装光影"
+  },
+  {
+    "id": "builtin-10",
+    "title": "安装地图与存档",
+    "summary": "选择目标实例，打开存档页导入包含 level.dat 的世界 ZIP。",
+    "groups": [
+      "Minecraft",
+      "资源"
+    ],
+    "keywords": "saves 地图 导入 世界",
+    "route": "worlds",
+    "web": null,
+    "body": "选择目标实例，打开存档页导入包含 level.dat 的世界 ZIP。导入到新名称不会覆盖旧世界。升级到不同游戏版本前请备份。",
+    "searchable": true,
+    "local": false,
+    "legacy": "Minecraft/安装世界"
+  },
+  {
+    "id": "builtin-11",
+    "title": "给世界安装数据包",
+    "summary": "选择项目、游戏版本以及存档。",
+    "groups": [
+      "Minecraft",
+      "资源"
+    ],
+    "keywords": "datapack 数据包",
+    "route": "datapack",
+    "web": null,
+    "body": "选择项目、游戏版本以及存档。退出游戏后再安装，重新进入世界后可检查数据包是否已启用。数据包能够执行游戏指令，请确认来源。",
+    "searchable": true,
+    "local": false,
+    "legacy": "Minecraft/数据包安装"
+  },
+  {
+    "id": "builtin-12",
+    "title": "安装整合包",
+    "summary": "在整合包下载页选择线上项目或拖入本地文件。",
+    "groups": [
+      "Minecraft",
+      "指南"
+    ],
+    "keywords": "Modrinth CurseForge Prism MultiMC MCBBS HMCL",
+    "route": "modpack",
+    "web": null,
+    "body": "在整合包下载页选择线上项目或拖入本地文件。预览版本、来源和可选依赖后，以独立名称安装。无法验证的加载器或未授权文件可能阻止安装。",
+    "searchable": true,
+    "local": false,
+    "legacy": "Minecraft/整合包安装"
+  },
+  {
+    "id": "builtin-13",
+    "title": "整合包更新与回退",
+    "summary": "从实例管理打开整合包更新。",
+    "groups": [
+      "Minecraft",
+      "指南"
+    ],
+    "keywords": "升级 差异 还原 配置",
+    "route": "packUpdate",
+    "web": null,
+    "body": "从实例管理打开整合包更新。核对原包和目标版本，逐项处理冲突。若更新后无法启动，请查看还原点和存档备份，先确认范围再还原。",
+    "searchable": true,
+    "local": false
+  },
+  {
+    "id": "builtin-14",
+    "title": "制作和导出整合包",
+    "summary": "打开实例的导出页。",
+    "groups": [
+      "Minecraft",
+      "指南"
+    ],
+    "keywords": "发布 私密 配置 导出",
+    "route": "packExport",
+    "web": null,
+    "body": "打开实例的导出页。按目标启动器选择格式，检查将要分享的文件清单。请勿包含账号、私人服务器、聊天记录和其他个人数据，并遵守模组作者的分发权限。",
+    "searchable": true,
+    "local": false,
+    "legacy": "Minecraft/导出整合包"
+  },
+  {
+    "id": "builtin-15",
+    "title": "存档损坏与备份",
+    "summary": "先退出游戏并保存当前目录副本。",
+    "groups": [
+      "Minecraft",
+      "故障排查"
+    ],
+    "keywords": "level.dat 还原 世界 删除",
+    "route": "worlds",
+    "web": null,
+    "body": "先退出游戏并保存当前目录副本。在存档页中找到可用备份，校验并优先选择「恢复为新世界」。原位还原会先创建当前世界的备份。",
+    "searchable": true,
+    "local": false,
+    "legacy": "Minecraft/存档损坏"
+  },
+  {
+    "id": "builtin-16",
+    "title": "还原点和存档备份的区别",
+    "summary": "还原点主要记录模组、配置、游戏版本和资源。",
+    "groups": [
+      "启动器",
+      "指南"
+    ],
+    "keywords": "撤销 rollback 自动保留",
+    "route": "backup",
+    "web": null,
+    "body": "还原点主要记录模组、配置、游戏版本和资源。世界需要单独的存档备份。可以在备份设置中分别控制自动创建和保留数量，手动副本不计入自动限额。",
+    "searchable": true,
+    "local": false
+  },
+  {
+    "id": "builtin-17",
+    "title": "游戏崩溃与启动失败",
+    "summary": "在日志页查看退出码、崩溃报告和上次正常运行之后发生的变化。",
+    "groups": [
+      "Minecraft",
+      "故障排查"
+    ],
+    "keywords": "闪退 JVM 内存 错误码 日志",
+    "route": "logs",
+    "web": null,
+    "body": "在日志页查看退出码、崩溃报告和上次正常运行之后发生的变化。检查 Java、模组依赖和分配的内存。尝试修复游戏文件或回退到上次正常运行环境。",
+    "searchable": true,
+    "local": false
+  },
+  {
+    "id": "builtin-18",
+    "title": "Microsoft 登录失败",
+    "summary": "先确认网络、系统时间和浏览器中选用的微软账号。",
+    "groups": [
+      "账号",
+      "故障排查"
+    ],
+    "keywords": "正版 微软 验证码 Xbox",
+    "route": "account",
+    "web": null,
+    "body": "先确认网络、系统时间和浏览器中选用的微软账号。用新设备代码重新授权。账号必须具备相应游戏资格与多人权限，验证代码只在微软官方页面输入。",
+    "searchable": true,
+    "local": false,
+    "legacy": "Minecraft/微软账号登录失败"
+  },
+  {
+    "id": "builtin-19",
+    "title": "设置第三方登录和皮肤站",
+    "summary": "选择外置登录并添加你信任的站点，核对认证请求接收地址再登录。",
+    "groups": [
+      "账号",
+      "指南"
+    ],
+    "keywords": "LittleSkin Yggdrasil 外置登录",
+    "route": "external",
+    "web": null,
+    "body": "选择外置登录并添加你信任的站点，核对认证请求接收地址再登录。关联站点后选择角色。站点账号并不自动赋予正版资格。",
+    "searchable": true,
+    "local": false
+  },
+  {
+    "id": "builtin-20",
+    "title": "管理皮肤与披风",
+    "summary": "从账号管理打开皮肤库。",
+    "groups": [
+      "账号",
+      "指南"
+    ],
+    "keywords": "PNG 导入 离线 正版 皮肤库",
+    "route": "account",
+    "web": null,
+    "body": "从账号管理打开皮肤库。为指定角色选择皮肤和模型，或从账号导入外观。更改在线账号外观前需再次确认，正版披风仅能使用该账号拥有的项目。",
+    "searchable": true,
+    "local": false,
+    "legacy": "启动器/角色皮肤导出"
+  },
+  {
+    "id": "builtin-21",
+    "title": "固定实例登录方式",
+    "summary": "在实例的登录方式页选择跟随全局账号或指定角色。",
+    "groups": [
+      "账号",
+      "启动器"
+    ],
+    "keywords": "角色 默认 UUID",
+    "route": "login",
+    "web": null,
+    "body": "在实例的登录方式页选择跟随全局账号或指定角色。更换启动页的默认账号时，固定到其他角色的实例会继续使用原选择。",
+    "searchable": true,
+    "local": false,
+    "legacy": "启动器/指定登录方式"
+  },
+  {
+    "id": "builtin-22",
+    "title": "多人游戏常见问题",
+    "summary": "房主进入单人存档并对局域网开放，然后创建陶瓦房间。",
+    "groups": [
+      "Minecraft",
+      "联机"
+    ],
+    "keywords": "陶瓦 服务器 IP 快速加入 局域网",
+    "route": "servers",
+    "web": null,
+    "body": "房主进入单人存档并对局域网开放，然后创建陶瓦房间。好友输入房间码，保持联机组件运行。已知服务器地址时可直接使用地址簿。请确认账号具备多人游戏权限。",
+    "searchable": true,
+    "local": false,
+    "legacy": "Minecraft/加入服务器"
+  },
+  {
+    "id": "builtin-23",
+    "title": "同步按键与游戏设置",
+    "summary": "先退出正在使用这些目录的游戏。",
+    "groups": [
+      "启动器",
+      "指南"
+    ],
+    "keywords": "options.txt 键位 冲突",
+    "route": "sync",
+    "web": null,
+    "body": "先退出正在使用这些目录的游戏。选择个人方案或两个实例之间的同步，核对预览和冲突，再决定要覆盖哪些项目。版本不同可能导致可选设置不同。",
+    "searchable": true,
+    "local": false
+  },
+  {
+    "id": "builtin-24",
+    "title": "启动参数与替换标记",
+    "summary": "启动选项支持窗口尺寸、内存和高级设置。",
+    "groups": [
+      "启动器",
+      "个性化"
+    ],
+    "keywords": "JVM GC 版本名 命令",
+    "route": "launch",
+    "web": null,
+    "body": "启动选项支持窗口尺寸、内存和高级设置。可用 {version} 表示游戏版本，{name} 表示当前实例名。启动命令属于受信任的本机设置，运行前请核对路径和参数。",
+    "searchable": true,
+    "local": false,
+    "legacy": "个性化/替换标记"
+  },
+  {
+    "id": "builtin-25",
+    "title": "自定义主页与帮助卡片",
+    "summary": "在个性化页选择主页来源，并生成教学文件。",
+    "groups": [
+      "个性化",
+      "帮助"
+    ],
+    "keywords": "XAML XML 主页语法",
+    "route": "appearance",
+    "web": null,
+    "body": "在个性化页选择主页来源，并生成教学文件。可使用 MyCard、TextBlock、MyHint、MyButton 和 MyListItem 等元素。Mac 将其转换成 SwiftUI 视图，不执行脚本或代码隐藏文件。",
+    "searchable": true,
+    "local": false,
+    "legacy": "个性化/XAML 格式"
+  },
+  {
+    "id": "builtin-26",
+    "title": "添加本地帮助目录",
+    "summary": "在帮助页打开目录，放入同名 .json 描述和 .xaml 静态卡片。",
+    "groups": [
+      "帮助",
+      "指南"
+    ],
+    "keywords": "JSON XAML 本地 自定义帮助",
+    "route": "helpFolder",
+    "web": null,
+    "body": "在帮助页打开目录，放入同名 .json 描述和 .xaml 静态卡片。描述需有 Title，可选 Description、Types、Keywords 和 ShowInSearch。点击刷新即可重新加载。",
+    "searchable": true,
+    "local": false,
+    "legacy": "帮助/自定义帮助"
+  },
+  {
+    "id": "builtin-27",
+    "title": "备份和导入启动器设置",
+    "summary": "从通用设置导出可分享的偏好，导入前核对将变更的选项。",
+    "groups": [
+      "启动器",
+      "指南"
+    ],
+    "keywords": "备份 恢复 偏好 JSON",
+    "route": "general",
+    "web": null,
+    "body": "从通用设置导出可分享的偏好，导入前核对将变更的选项。账号会话、启动授权、密钥与个人文件仍留在本机。",
+    "searchable": true,
+    "local": false,
+    "legacy": "启动器/备份设置"
+  },
+  {
+    "id": "builtin-28",
+    "title": "投影与材料",
+    "summary": "从更多打开投影管理，选择实例和文件。",
+    "groups": [
+      "Minecraft",
+      "指南"
+    ],
+    "keywords": "litematic nbt schem",
+    "route": "schematics",
+    "web": null,
+    "body": "从更多打开投影管理，选择实例和文件。预览画面及材料计数后，可在访达中定位原文件。投影不会自动放置到世界中。",
+    "searchable": true,
+    "local": false
+  },
+  {
+    "id": "builtin-29",
+    "title": "Minecraft 教程",
+    "summary": "社区维护的 Minecraft 教程目录。",
+    "groups": [
+      "Minecraft",
+      "百科"
+    ],
+    "keywords": "社区 中文 Wiki",
+    "route": null,
+    "web": "https://zh.minecraft.wiki/w/教程",
+    "body": "社区维护的 Minecraft 教程目录。",
+    "searchable": true,
+    "local": false,
+    "legacy": "Minecraft/全面教程"
+  },
+  {
+    "id": "builtin-30",
+    "title": "Minecraft 百科",
+    "summary": "查询游戏版本、方块、物品和机制。",
+    "groups": [
+      "Minecraft",
+      "百科"
+    ],
+    "keywords": "wiki 合成",
+    "route": null,
+    "web": "https://zh.minecraft.wiki/",
+    "body": "查询游戏版本、方块、物品和机制。",
+    "searchable": true,
+    "local": false,
+    "legacy": "百科/Minecraft Wiki"
+  },
+  {
+    "id": "builtin-31",
+    "title": "MC 百科",
+    "summary": "查阅社区模组介绍、教程和兼容性说明。",
+    "groups": [
+      "Minecraft",
+      "百科"
+    ],
+    "keywords": "模组 mod mcmod",
+    "route": null,
+    "web": "https://www.mcmod.cn/",
+    "body": "查阅社区模组介绍、教程和兼容性说明。",
+    "searchable": true,
+    "local": false,
+    "legacy": "百科/MCMOD"
+  },
+  {
+    "id": "builtin-32",
+    "title": "插件百科",
+    "summary": "查阅服务端插件与使用说明。",
+    "groups": [
+      "Minecraft",
+      "百科"
+    ],
+    "keywords": "服务端 插件",
+    "route": null,
+    "web": "https://mineplugin.org/",
+    "body": "查阅服务端插件与使用说明。",
+    "searchable": true,
+    "local": false,
+    "legacy": "百科/Mineplugin Wiki"
+  },
+  {
+    "id": "builtin-33",
+    "title": "购买游戏与获取支持",
+    "summary": "通过 Minecraft 官方网站查找游戏及账号支持。",
+    "groups": [
+      "Minecraft",
+      "账号"
+    ],
+    "keywords": "购买正版 支持",
+    "route": null,
+    "web": "https://www.minecraft.net/",
+    "body": "通过 Minecraft 官方网站查找游戏及账号支持。",
+    "searchable": true,
+    "local": false,
+    "legacy": "Minecraft/购买正版"
+  },
+  {
+    "id": "builtin-34",
+    "title": "报告问题和参与改进",
+    "summary": "附上版本、复现步骤和必要的脱敏日志。",
+    "groups": [
+      "帮助",
+      "故障排查"
+    ],
+    "keywords": "日志 反馈 bug Github",
+    "route": null,
+    "web": "https://github.com/DDZmumo/PCL-Living-Fork/issues",
+    "body": "附上版本、复现步骤和必要的脱敏日志。请勿共享账号令牌或私人数据。",
+    "searchable": true,
+    "local": false
+  },
+  {
+    "id": "builtin-35",
+    "title": "自定义事件列表",
+    "summary": "卡片可以切换页面、打开帮助、刷新、复制和显示提示。",
+    "groups": [
+      "个性化"
+    ],
+    "keywords": "事件 按钮 复制 网址 启动",
+    "route": "appearance",
+    "web": null,
+    "body": "按钮的 EventType 指定动作，EventData 提供内容。例如切换页面可指向 Download 或 Setup|SetupJava。打开网页、联网帮助、写入剪贴板和启动当前游戏都要再次确认。工作台不会执行卡片里的程序或脚本。",
+    "searchable": true,
+    "local": false,
+    "legacy": "个性化/自定义事件"
+  },
+  {
+    "id": "builtin-36",
+    "title": "使用 LittleSkin 登录",
+    "summary": "从验证站点取得 Yggdrasil API 地址并核对接收凭据的域名。",
+    "groups": [
+      "账号"
+    ],
+    "keywords": "LittleSkin 皮肤站 验证",
+    "route": "external",
+    "web": null,
+    "body": "打开「游戏账号 → 外置登录」，添加站点并检查发现结果。确认接收方后使用该站点的账号登录。多角色账号需要再选择角色。不要在外置站点输入 Microsoft 密码。",
+    "searchable": true,
+    "local": false,
+    "legacy": "启动器/LittleSkin 外置登录使用教程"
+  },
+  {
+    "id": "builtin-37",
+    "title": "Microsoft 密码与设备登录",
+    "summary": "正版登录在 Microsoft 授权页面完成。",
+    "groups": [
+      "账号"
+    ],
+    "keywords": "密码登录正版 正版 密码 设备代码",
+    "route": "account",
+    "web": null,
+    "body": "在「游戏账号 → 正版」获取设备代码，只在启动器打开的 Microsoft 页面完成授权。不要把代码、密码或令牌粘贴到日志、聊天或自定义主页中。授权过期后重新获取代码。",
+    "searchable": true,
+    "local": false,
+    "legacy": "启动器/密码登录正版"
+  },
+  {
+    "id": "builtin-38",
+    "title": "主题切换与外观",
+    "summary": "使用右上角的日月按钮，或在个性化中跟随系统。",
+    "groups": [
+      "个性化"
+    ],
+    "keywords": "解锁主题 外观 深色 默认背景",
+    "route": "appearance",
+    "web": null,
+    "body": "现代工作台默认没有壁纸。开启面板磨砂时会透出窗后的颜色。选择本地图片或视频后可以切换取色方式、布局和透明度。若磨砂或动画不可用，请查看系统辅助功能和性能设置。",
+    "searchable": true,
+    "local": false,
+    "legacy": "启动器/解锁主题 - Public"
+  },
+  {
+    "id": "builtin-39",
+    "title": "使用 GitHub Desktop 获取帮助库",
+    "summary": "把仓库克隆到独立的工作目录。",
+    "groups": [
+      "帮助"
+    ],
+    "keywords": "帮助库 GitHub Desktop",
+    "route": "helpFolder",
+    "web": null,
+    "body": "在 GitHub Desktop 选择 Clone Repository，选择项目及目标目录。查看 macOS/Resources/Guides.json，或把本地帮助的 JSON 和同名卡片复制到工作台的 Help 目录。保留原作者的信息。",
+    "searchable": true,
+    "local": false,
+    "legacy": "帮助/提交帮助 - GitHub Desktop"
+  },
+  {
+    "id": "builtin-40",
+    "title": "使用 IntelliJ IDEA 阅读帮助库",
+    "summary": "从已有检出打开项目并定位帮助资源。",
+    "groups": [
+      "帮助"
+    ],
+    "keywords": "帮助库 IntelliJ IDEA",
+    "route": "helpFolder",
+    "web": null,
+    "body": "从项目根目录打开工程。查找 macOS/Resources/Guides.json 和 macOS/Tests/HomeGuideChecks.swift。请以 UTF-8 保存文档，并把用于预览的本地卡片放在工作台 Help 目录。",
+    "searchable": true,
+    "local": false,
+    "legacy": "帮助/提交帮助 - Intellij Idea"
+  },
+  {
+    "id": "builtin-41",
+    "title": "使用 VS Code 编辑帮助",
+    "summary": "打开 Help 文件夹并编辑同名 JSON 和 XAML 文件。",
+    "groups": [
+      "帮助"
+    ],
+    "keywords": "帮助库 VSCode 代码",
+    "route": "helpFolder",
+    "web": null,
+    "body": "按 ⌘O 选择帮助文件，保持文件使用 UTF-8 编码。保存后返回帮助页检查目录、分类和关键词。内置帮助及其翻译分别位于应用源码的 Guides.json 和 Localization/en-US.json。",
+    "searchable": true,
+    "local": false,
+    "legacy": "帮助/提交帮助 - VSCode"
+  },
+  {
+    "id": "builtin-42",
+    "title": "帮助库编写规范",
+    "summary": "让标题说明任务，每一步都对应一个能找到的入口。",
+    "groups": [
+      "帮助"
+    ],
+    "keywords": "帮助 文档 编写规范",
+    "route": "helpFolder",
+    "web": null,
+    "body": "说明适用版本和条件，按实际顺序列出操作。涉及覆盖、删除、联网或权限的步骤应说明影响和恢复方法。示例不要含真实账号、凭据或完整的个人目录。",
+    "searchable": true,
+    "local": false,
+    "legacy": "帮助/提交帮助 - 编写规范"
+  },
+  {
+    "id": "builtin-43",
+    "title": "参与完善帮助库",
+    "summary": "可以先用本地卡片验证，再整理改动。",
+    "groups": [
+      "帮助"
+    ],
+    "keywords": "帮助库 贡献 测试",
+    "route": "helpFolder",
+    "web": null,
+    "body": "在 Help 中测试标题、分类、关键词及按钮。内置文案变更还需要同步英文翻译，并在 macOS 目录运行 python3 Tools/Localization.py --check --strict 和 ./build.sh test。",
+    "searchable": true,
+    "local": false,
+    "legacy": "帮助/提交帮助"
+  },
+  {
+    "id": "builtin-44",
+    "title": "帮助 JSON 格式",
+    "summary": "每个本地条目都需要标题，还可填写说明、关键词和分类。",
+    "groups": [
+      "帮助"
+    ],
+    "keywords": "帮助 JSON 格式 分类",
+    "route": "helpFolder",
+    "web": null,
+    "body": "创建 UTF-8 文件，例如 Guide.json，填写 Title、Description、Keywords 和字符串数组 Types。普通条目使用同名 Guide.xaml。事件条目还需 IsEvent、EventType 和 EventData。ShowInSearch 可控制是否参与搜索。",
+    "searchable": true,
+    "local": false,
+    "legacy": "帮助/自定义帮助 - JSON 格式"
+  },
+  {
+    "id": "builtin-45",
+    "title": "整合包制作指南",
+    "summary": "用干净的实例验证模组、加载器和必需配置，再导出。",
+    "groups": [
+      "指南"
+    ],
+    "keywords": "制作 整合包 导出 打包",
+    "route": "packExport",
+    "web": null,
+    "body": "在「实例管理 → 导出」选择格式和必要资源，剔除个人存档、服务器地址、账号信息及不应分发的文件。导出后先用新名称重新导入，在干净的游戏目录验证加载器和配置。",
+    "searchable": true,
+    "local": false,
+    "legacy": "指南/整合包制作 - Public"
+  },
+  {
+    "id": "builtin-46",
+    "title": "资源安装指南",
+    "summary": "根据资源种类、游戏版本和加载器选择合适的文件。",
+    "groups": [
+      "指南"
+    ],
+    "keywords": "资源 模组 安装 分类",
+    "route": "mod",
+    "web": null,
+    "body": "在资源详情筛选目标实例和版本。模组可先核对兼容性与依赖，数据包要选择世界。资源包和光影包需要在游戏内启用。安装前请确认作者和来源。",
+    "searchable": true,
+    "local": false,
+    "legacy": "指南/资源安装指南"
+  }
+]

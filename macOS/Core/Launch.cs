@@ -9,6 +9,8 @@ namespace PCLLF.Mac;
 internal static partial class Host {
     private const string AccessPlaceholder = "${auth_access_token}";
 
+    static partial void ApplyAccountLaunch(JObject input, string native, List<string> jvm, List<string> game, CancellationToken token);
+
     private static IEnumerable<string> MacArguments(JObject json, string key, bool demo, bool join, bool single = false) {
         static string Argument(JToken token) => token.Type == JTokenType.String
             ? token.Value<string>()! : throw new IOException("启动参数格式无效。");
@@ -29,7 +31,8 @@ internal static partial class Host {
     private static List<string> MacJvm(MacProfile profile, MacLaunchFiles files, string scratch, int memory) {
         // A version directory can be imported. Only expand known loader templates, never
         // arbitrary JVM options, agent paths, alternate classpaths or @argument files.
-        List<string> jvm = ["-XstartOnFirstThread", $"-Xmx{memory}m"];
+        // LWJGL 2 uses AWT's main event thread. +FirstThread is for GLFW.
+        List<string> jvm = [profile.LegacyJava8 ? "-Dfile.encoding=UTF-8" : "-XstartOnFirstThread", $"-Xmx{memory}m"];
         using var args = MacArguments(profile.Json, "jvm", false, false).GetEnumerator();
         while (args.MoveNext()) {
             string arg = args.Current;
@@ -108,7 +111,7 @@ internal static partial class Host {
 
         Dictionary<string, (string Template, string Value)> options = new() {
             ["--username"] = ("${auth_player_name}", player),
-            ["--version"] = ("${version_name}", Path.GetFileName(workingDirectory)),
+            ["--version"] = ("${version_name}", Name(input.Value<string>("id") ?? "")),
             ["--gameDir"] = ("${game_directory}", workingDirectory),
             ["--assetsDir"] = ("${assets_root}", Under(Root(input), "assets")),
             ["--assetIndex"] = ("${assets_index_name}", files.AssetIndex),
@@ -121,6 +124,7 @@ internal static partial class Host {
             ["--width"] = ("${resolution_width}", Dimension("width", 1280)),
             ["--height"] = ("${resolution_height}", Dimension("height", 720))
         };
+        if (profile.LegacyJava8) options["--userProperties"] = ("${user_properties}","{}");
         if (server.Length > 0 || world != null) {
             if (world != null) options["--quickPlaySingleplayer"] = ("${quickPlaySingleplayer}", world);
             else options["--quickPlayMultiplayer"] = ("${quickPlayMultiplayer}", server);
@@ -132,7 +136,9 @@ internal static partial class Host {
         using var args = MacArguments(profile.Json, "game", demo, server.Length > 0, world != null).GetEnumerator();
         while (args.MoveNext()) {
             string flag = args.Current;
-            if (flag == "--tweakClass" && profile.StandaloneOptiFine && !tweak && args.MoveNext() && args.Current == OptiFineTweaker) {
+            if (flag == "--tweakClass" && !tweak && args.MoveNext() &&
+                (profile.StandaloneOptiFine && args.Current == OptiFineTweaker ||
+                 profile.Game.ModLoaders == ModLoaders.LiteLoader && profile.LegacyJava8 && args.Current == LiteTweaker)) {
                 game.Add(flag);
                 game.Add(args.Current);
                 tweak = true;
@@ -150,9 +156,14 @@ internal static partial class Host {
             game.Add(flag);
             game.Add(entry.Value);
         }
+        if (profile.Game.ModLoaders == ModLoaders.LiteLoader && !tweak) throw new IOException("LiteLoader 缺少启动入口。");
         if (profile.StandaloneOptiFine && !tweak) throw new IOException("OptiFine 配置缺少指定的启动入口。");
-        if (options.ContainsKey("--quickPlayMultiplayer"))
-            throw new IOException("此版本不支持 Quick Play，请移除直连地址后从游戏内加入服务器。");
+        if (options.ContainsKey("--quickPlayMultiplayer")) {
+            if (!profile.Game.Valid || profile.Game.Vanilla >= new Version(20,0) ||
+                !LegacyServerAddress.TryParse(server,out string host,out int port))
+                throw new IOException("此版本不支持 Quick Play，请移除直连地址后从游戏内加入服务器。");
+            game.AddRange(["--server",host,"--port",port.ToString(CultureInfo.InvariantCulture)]);
+        }
         if (options.ContainsKey("--quickPlaySingleplayer"))
             throw new IOException("该版本不支持直接进入世界，请先启动游戏。");
         if (options.Keys.Any(k => k is "--username" or "--gameDir" or "--assetsDir" or "--assetIndex" or "--uuid" or "--accessToken"))
@@ -169,7 +180,7 @@ internal static partial class Host {
             throw new IOException("启动计划不能接收访问令牌。");
         string root = Root(input);
         string id = Name(input.Value<string>("id") ?? "");
-        string workingDirectory = Under(root, "versions", id);
+        string workingDirectory = InstanceDirectory(input);
         string scratch = input.Value<string>("scratch") ?? "";
         string native = Root(new JObject { ["root"] = scratch });
         if (native.Contains(Path.PathSeparator) || native.Any(char.IsControl))
@@ -180,13 +191,15 @@ internal static partial class Host {
         Report("检查 Java 环境", 0.1);
         MacProfile profile = ReadProfile(root, id);
         string? selected = SelectedJava(input, id);
-        string java = SelectJava(string.IsNullOrEmpty(selected) ? InstalledJava() : [], selected, profile.Java, profile.Fabric,
+        string java = SelectJava(string.IsNullOrEmpty(selected) ? InstalledJava(input) : [], selected, profile.Java, profile.Fabric,
             forgeLike: profile.ForgeLike);
         Report("校验客户端与支持库", 0.35);
         MacLaunchFiles files = CheckFiles(root, profile, verify: true, token);
         int memory = Math.Clamp(input.Value<int?>("memory") ?? 4096, 512, 1048576);
         var jvm = MacJvm(profile, files, native, memory);
         var game = MacGame(input, workingDirectory, native, profile, files);
+        ApplyUserLaunch(input,profile,jvm,game,java,memory);
+        ApplyAccountLaunch(input, native, jvm, game, token);
         MmcLaunchClassRequirements.Collect(files.MainClass, jvm, game);
         string[] arguments = [.. jvm, files.MainClass, .. game];
         if (arguments.Count(a => a == AccessPlaceholder) != 1)
@@ -195,6 +208,7 @@ internal static partial class Host {
         foreach (string folder in new[] { "java", "jna", "lwjgl", "netty" })
             Directory.CreateDirectory(Under(native, folder));
         Report("准备启动 Minecraft", 1);
-        return new { java, workingDirectory, arguments, scratch };
+        VerifyLegacyLibraries(root,profile,native,token);
+        return new { java, workingDirectory, arguments, scratch, legacyJava8=profile.LegacyJava8 };
     }
 }

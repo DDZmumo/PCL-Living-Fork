@@ -60,8 +60,8 @@ struct WorkbenchSegments<Value:Hashable>:View {
             ForEach(entries.indices,id:\.self) {index in
                 let item = entries[index]
                 Button {selection = item.0} label:{
-                    Text(verbatim:item.1).font(.system(size:13,weight:.medium))
-                        .lineLimit(1).padding(.horizontal,7).frame(maxWidth:.infinity,minHeight:28)
+                    Text(verbatim:NativeText.message(item.1)).font(.system(size:13,weight:.medium))
+                        .lineLimit(1).minimumScaleFactor(0.8).padding(.horizontal,7).frame(maxWidth:.infinity,minHeight:28)
                         .contentShape(Rectangle())
                         .background {
                             if selection == item.0 {
@@ -73,7 +73,7 @@ struct WorkbenchSegments<Value:Hashable>:View {
             }
         }.padding(3).background(style.ink.opacity(0.065),in:RoundedRectangle(cornerRadius:10))
             .animation(style.spring,value:selection).accessibilityElement(children:.contain)
-            .accessibilityLabel(title)
+            .accessibilityLabel(NativeText.localized(title))
             .onMoveCommand {direction in
                 guard let index = entries.firstIndex(where:{$0.0 == selection}) else {return}
                 if direction == .left && index>0 {selection = entries[index-1].0}

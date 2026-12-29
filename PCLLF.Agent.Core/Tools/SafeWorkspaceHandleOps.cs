@@ -26,6 +26,8 @@ internal enum WorkspaceHandleDeleteStatus
 /// - Opens with GENERIC_READ | DELETE and FILE_SHARE_READ only (rejecting concurrent writers and renamers).
 /// - Verifies the open handle is not a reparse point and resolves inside the workspace via GetFinalPathNameByHandleW.
 /// - Marks the exact verified handle for deletion via SetFileInformationByHandle(FileDispositionInfo).
+/// Darwin shares the open-handle checks here. Its mutation lifecycle is a
+/// single descriptor-relative transaction in DarwinWorkspace.Target.
 /// </summary>
 internal static class SafeWorkspaceHandleOps
 {
@@ -99,6 +101,7 @@ internal static class SafeWorkspaceHandleOps
 
     internal static string? TryGetFinalPath(SafeFileHandle handle)
     {
+        if (OperatingSystem.IsMacOS()) return DarwinWorkspace.FinalPath(handle);
         if (!OperatingSystem.IsWindows() || handle.IsInvalid || handle.IsClosed) return null;
         uint needed = GetFinalPathNameByHandleW(handle, Array.Empty<char>(), 0, FileNameNormalized);
         if (needed == 0 || needed > 32768) return null;
@@ -115,6 +118,7 @@ internal static class SafeWorkspaceHandleOps
 
     internal static bool IsHandleInsideWorkspace(SafeFileHandle handle, AgentWorkspaceGuard guard, string expectedPath)
     {
+        if (OperatingSystem.IsMacOS()) return DarwinWorkspace.IsAuthorized(handle, guard, expectedPath);
         if (!OperatingSystem.IsWindows()) return false;
         string? finalPath = TryGetFinalPath(handle);
         if (!string.Equals(finalPath, Path.GetFullPath(expectedPath), StringComparison.OrdinalIgnoreCase)) return false;

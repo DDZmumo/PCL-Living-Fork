@@ -28,19 +28,27 @@ internal static partial class Host {
     // CDN requests, errors or launch arguments. Host.Net disables auto-redirects.
     private static async Task<JObject> CurseRequest(JObject input,string url,CancellationToken token,JObject? body=null) {
         var key = CurseKey(input);
-        if (string.IsNullOrWhiteSpace(key))
+        if (!CurseAvailable(input))
             throw new IOException("未配置 CurseForge API Key，请在「设置 → 下载与资源」中设置。");
-        if (key.Length > 512 || key.Any(c => c is < '!' or > '~')) throw new IOException("CurseForge API Key 格式无效。");
+        if (key!=null && (key.Length > 512 || key.Any(c => c is < '!' or > '~'))) throw new IOException("CurseForge API Key 格式无效。");
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != "https" || !uri.IsDefaultPort ||
             uri.IdnHost != "api.curseforge.com" || uri.UserInfo != "" || uri.Fragment != "" ||
             !uri.AbsolutePath.StartsWith("/v1/",StringComparison.Ordinal)) throw new IOException("无效的 CurseForge 接口地址。");
+        var method=body==null ? HttpMethod.Get : HttpMethod.Post;
+        return await WithCommunitySources(uri,method,!string.IsNullOrWhiteSpace(key),token,(endpoint,stop)=>
+            CurseResponse(endpoint,body,endpoint.IdnHost=="api.curseforge.com" ? key:null,stop));
+    }
+
+    private static async Task<JObject> CurseResponse(Uri uri,JObject? body,string? key,CancellationToken token) {
         using var request = new HttpRequestMessage(body == null ? HttpMethod.Get : HttpMethod.Post,uri);
-        request.Headers.Add("x-api-key",key);
+        if (!string.IsNullOrEmpty(key) && uri.IdnHost=="api.curseforge.com") request.Headers.Add("x-api-key",key);
         if (body != null) request.Content = new StringContent(body.ToString(Formatting.None),Encoding.UTF8,"application/json");
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(45));
         using var slot = new TransferMetrics.DownloadSlot();
         using var response = await Net.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,deadline.Token);
+        if ((int)response.StatusCode>=500 || response.StatusCode is HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests)
+            throw new HttpRequestException("CurseForge 服务暂时不可用，请稍后重试。",null,response.StatusCode);
         if (!response.IsSuccessStatusCode) throw new IOException(response.StatusCode switch {
             HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => "CurseForge 未授权，请检查 API Key 和应用权限。",
             HttpStatusCode.TooManyRequests => "CurseForge 请求次数过多，请稍后重试。",
@@ -107,8 +115,8 @@ internal static partial class Host {
         // LF can synthesize fallback URLs for legacy caches. Require the API's
         // own explicit URL first and retain only that verified origin.
         if (file.Value<int>("gameId") != 432 || file["modId"]?.ToString() != CurseID(project) ||
-            file.Value<bool?>("isAvailable") != true || file.Value<bool>("isServerPack") ||
-            file.Value<bool>("isEarlyAccessContent") || file.Value<bool>("isEarlyAccess") ||
+            file.Value<bool?>("isAvailable") != true || file.Value<bool?>("isServerPack") == true ||
+            file.Value<bool?>("isEarlyAccessContent") == true || file.Value<bool?>("isEarlyAccess") == true ||
             file.Value<string>("downloadUrl") is not {Length:>0} url ||
             file.Value<string>("fileName") is not {Length:>0} name ||
             !name.EndsWith(CurseExtension(type),StringComparison.OrdinalIgnoreCase) ||
@@ -134,7 +142,8 @@ internal static partial class Host {
     }
 
     static async Task<ResourceVersionModel[]> CurseCompatible(JObject input,string project,string game,string loader,
-        CancellationToken token, ResourceTypes kind = ResourceTypes.Mod) {
+        CancellationToken token, ResourceTypes kind = ResourceTypes.Mod,int start=0,Action<int?>? nextPage=null) {
+        if (start is <0 or >=10000) throw new IOException("版本列表游标超出范围。");
         var metadata = await CurseMetadata(input,project,token);
         if (CurseKind(metadata.Value<int>("classId")) != kind) throw new IOException("CurseForge 资源类型与项目不符。");
         string id = CurseID(project);
@@ -147,10 +156,10 @@ internal static partial class Host {
                 throw new IOException("请选择受支持的加载器。");
             filter += "&modLoaderType=" + Resource.ToCurseForgeModLoaderType(selected);
         }
-        for (int offset=0;offset<10000;) {
+        for (int offset=start;offset<10000;) {
             int size = Math.Min(50,10000-offset);
             var data = await CurseRequest(input,CurseOrigin+$"mods/{id}/files?index={offset}&pageSize={size}"+filter,token);
-            if (data["data"] is not JArray files) throw new IOException("无法读取 CurseForge 文件列表。");
+            if (data["data"] is not JArray files || files.Count>size) throw new IOException("无法读取 CurseForge 文件列表。");
             if (files.Count == 0) break;
             foreach (var entry in files.OfType<JObject>()) {
                 token.ThrowIfCancellationRequested();
@@ -160,7 +169,8 @@ internal static partial class Host {
                 versions.Add(version);
             }
             offset += files.Count;
-            if (offset >= (data["pagination"]?.Value<int>("totalCount") ?? offset)) break;
+            if (offset >= Math.Min(10000,data["pagination"]?.Value<int?>("totalCount") ?? offset)) break;
+            if (nextPage!=null) {nextPage(offset);break;}
         }
         return versions.OrderBy(v=>v.ReleaseTypeCode).ThenByDescending(v=>v.ReleaseDate).ToArray();
     }
@@ -172,6 +182,9 @@ internal static partial class Host {
 
     static async Task CurseDownload(ResourceVersionModel release,Stream output,CancellationToken token,bool report=false) {
         var uri = CurseSource(release.DownloadUrls!.Single(),release.Id!,release.FileName!);
+        await DownloadCommunityFile(uri,output,token,(endpoint,stop)=>CurseFileAttempt(endpoint,release,output,stop,report));
+    }
+    static async Task CurseFileAttempt(Uri uri,ResourceVersionModel release,Stream output,CancellationToken token,bool report) {
         var expected = InstallDigest(release.Hash);
         using var slot = new TransferMetrics.DownloadSlot();
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -187,7 +200,8 @@ internal static partial class Host {
                 uri = CurseSource(new Uri(uri,next).AbsoluteUri,release.Id!,release.FileName!);
                 continue;
             }
-            if (!response.IsSuccessStatusCode) throw new IOException($"CurseForge 文件请求失败（HTTP {(int)response.StatusCode}）。");
+            if (!response.IsSuccessStatusCode)
+                throw new HttpRequestException($"CurseForge 文件请求失败（HTTP {(int)response.StatusCode}）。",null,response.StatusCode);
             if (response.Content.Headers.ContentLength is long length && length != release.Size)
                 throw new InvalidDataException("CurseForge 文件大小不匹配。");
             await using var data = await response.Content.ReadAsStreamAsync(deadline.Token);
@@ -199,7 +213,7 @@ internal static partial class Host {
                 int count = await data.ReadAsync(bytes,deadline.Token);
                 if (count==0) break;
                 if ((received+=count)>release.Size) throw new InvalidDataException("CurseForge 文件超过声明大小。");
-                TransferMetrics.Download(count);
+                await MeterFileDownload(count,deadline,token);
                 sha1.AppendData(bytes,0,count);
                 await output.WriteAsync(bytes.AsMemory(0,count),token);
                 TransferMetrics.Write(count);
@@ -216,7 +230,7 @@ internal static partial class Host {
     }
 
     static async Task<ResourceVersionModel?> CurseInstalled(JObject input,string path,ResourceTypes type,CancellationToken token) {
-        if (string.IsNullOrWhiteSpace(CurseKey(input))) return null;
+        if (!CurseAvailable(input) || (string.IsNullOrEmpty(CurseKey(input)) && input.Value<bool?>("useCurseForge")!=true)) return null;
         var file = new FileInfo(path);
         if (!file.Exists || file.LinkTarget != null || file.Length is <=0 or > MaxPackFile) return null;
         var local = new LocalResourceFileData<ResourceProjectModel, ResourceVersionModel>(file,new() {

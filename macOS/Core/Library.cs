@@ -6,13 +6,6 @@ using System.Runtime.InteropServices;
 namespace PCLLF.Mac;
 
 internal static partial class Host {
-    static string InstanceDirectory(JObject input) {
-        string id = Name(input.Value<string>("id") ?? "");
-        string folder = Under(Root(input), "versions", id);
-        if (!File.Exists(Under(folder, id + ".json"))) throw new IOException("实例已移走，请重新扫描。");
-        return folder;
-    }
-
     static void Boundary(string root, string file) => Under(root,Path.GetRelativePath(root,file));
 
     // _PC_CASE_SENSITIVE is a property of a mounted volume, not of macOS.
@@ -28,7 +21,9 @@ internal static partial class Host {
 
     static WorldBackupEngine<string> Backups(string root, string instance) => new(new WorldBackupHost<string> {
         CaseSensitivePaths = CaseSensitive(instance),
-        RemoveExtendedPrefix = p => p, ProfileAddress = key => Under(root,".workbench",Path.GetFileName(instance),key),
+        RemoveExtendedPrefix = p => p, ProfileAddress = key =>
+            Under(key=="world-backups" ? BackupLocationRoot(root):Under(root,".workbench"),
+                  instance == root ? ".shared":Path.GetFileName(instance),key),
         GameFolder = p => p, VersionPath = p => p, Retention = _ => 0, AutoEnabled = _ => false,
         Watchers = () => [], WorldLabel = path => WorldMetadataFiles.Read(path, false, Boundary)?.Name,
         FormatSize = bytes => bytes.ToString(), Warn = (_,_) => {}, UiBusy = () => false,
@@ -97,7 +92,8 @@ internal static partial class Host {
         }
         var backups = Backups(Root(input),dir).Summaries(dir).Select(p => new {
             id=p.Value<string>("id"), name=p.Value<string>("label") ?? p.Value<string>("world"),
-            created=p.Value<DateTime>("created").ToLocalTime().ToString("yyyy-MM-dd HH:mm"), size=p.Value<long>("archiveBytes")
+            world=p.Value<string>("world"), reason=p.Value<string>("reason"), files=p.Value<int>("fileCount"),
+            created=p.Value<DateTime>("created").ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"), size=p.Value<long>("archiveBytes")
         });
         return new { worlds, mods=files, backups };
     }

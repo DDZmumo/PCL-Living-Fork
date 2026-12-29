@@ -57,7 +57,7 @@ internal static partial class Host {
         double start, double end, CancellationToken token) {
         int count = 0, step = Math.Max(1, files.Count / 150);
         object progressLock = new();
-        const int threads = 8;
+        int threads = TransferParallelism(8);
         TransferMetrics.BeginBatch(files.Count,threads);
         Report(title, start);
         await Parallel.ForEachAsync(files, new ParallelOptions { MaxDegreeOfParallelism = threads, CancellationToken = token },

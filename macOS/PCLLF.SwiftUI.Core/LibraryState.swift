@@ -8,6 +8,7 @@ enum VisualPreset:Int, Codable, CaseIterable {
 }
 enum WallpaperFit:String, Codable, CaseIterable {
     case automatic = "自动", center = "居中填充", right = "靠右填充", fit = "完整显示", stretch = "拉伸"
+    case positioned = "定位填充", original = "原始大小", tile = "平铺"
 }
 enum Theme: String, Codable, CaseIterable {
     case dark = "深色", light = "浅色", system = "跟随系统"
@@ -20,17 +21,48 @@ struct InstanceSettings: Codable, Equatable {
     var category:String?
     var note:String?
     var playerID:String?
+    var shared:Bool?
+    var independentOptions:Bool?
+    var historyPolicy,worldPolicy:PointPolicy?
 }
 struct Preferences: Codable, Equatable {
+    var updates:UpdateSettings?
+    var language:String?
+    var assistant:AssistantOptions?
+    var guide:GuideProgress?
+    var homeContent:HomeConfiguration?
+    var debugMode:Bool?
+    var debugDelay:Bool?
+    var motionRate:Double?
+    var cache:CacheLocation?
+    var noticeLevel:AnnouncementLevel?
+    var resourceNaming,modTitleStyle:Int?
+    var showModBanner,firstChinese:Bool?
+    var launchTiming,fastLaunch:Bool?
+    var surfaceRenderer:SurfaceRenderer?
+    var downloadModDependencies,downloadModCompatibility:Bool?
+    var installVerifiedDependencies:Bool?
+    var communitySource:CommunitySource?
+    var downloadReleasePolicy:String?
+    var personalSync:Bool?
+    var personalWriteBack:Bool?
+    var personalKeys:Set<String>?
+    var historyPolicy,worldPolicy:PointPolicy?
+    var defaultIsolation:DefaultIsolation?
+    var javaPriority:[String]?
+    var javaHidden:Set<String>?
+    var javaImports:[String]?
     var theme = Theme.dark
     var material = true
     var effects = true
     var expanded = false
     var hiddenNavigation:Set<String>?
     var wallpaper = ""
+    var wallpaperEffects:WallpaperEffects?
+    var music:MusicPreferences?
     var videoWallpaper:String?
     var videoPaused:Bool?
-    var transparency = 0.86
+    var transparency = 0.85
     // Optional values keep preferences from the first macOS build decodable.
     var libraryFolders:[LibraryFolder]?
     var resourcePageSize:Int?
@@ -42,6 +74,7 @@ struct Preferences: Codable, Equatable {
     var skipWindowMotion:Bool?
     var offlineProfiles:[LocalPlayer]?
     var verificationSites:[LoginSite]?
+    var externalProfiles:[ExternalProfile]?
     var cardImages:[String:String]?
     var visualPreset:VisualPreset?
     var selectionTone:SelectionTone?
@@ -53,6 +86,7 @@ struct Preferences: Codable, Equatable {
     var checkDependencies:Bool?
     var fillDependencies:Bool?
     var parallelTransfers:Int?
+    var transfers:TransferPreferences?
     var autoSelect:Bool?
     var snapshots:Bool?
     var microsoftClientID:String?
@@ -108,6 +142,11 @@ struct ProfileStorage {
         var prefs = try JSONDecoder().decode(Preferences.self,from:Data(contentsOf:file))
         guard prefs.gameRoot.isEmpty || (prefs.gameRoot.hasPrefix("/") && !prefs.gameRoot.utf8.contains(0)) else {
             throw WorkbenchError("保存的游戏目录不是 Mac 的绝对路径。")
+        }
+        prefs.music = prefs.music?.normalized
+        if var effects = prefs.wallpaperEffects {
+            effects.strength = min(1,max(0,effects.strength))
+            prefs.wallpaperEffects = effects
         }
         if !(1024...Preferences.memoryLimit).contains(prefs.memory) {prefs.memory = 0}
         prefs.transparency = min(1,max(0,prefs.transparency))

@@ -11,7 +11,20 @@ internal static partial class Host {
             "worlds" => 0, "mods" => 5, "screenshots" => 1, "packs" => 2, "shaders" => 3, "schematics" => 4,
             _ => throw new IOException("未知的本地资源类型。")
         };
-        return (kind, Under(InstanceDirectory(input), kind == 5 ? "mods":InstanceResourceKindRules.FolderName(kind)));
+        string folder = Under(InstanceDirectory(input),kind == 5 ? "mods":InstanceResourceKindRules.FolderName(kind));
+        if (input["folders"] != null) {
+            if (kind != 4 || input["folders"] is not JArray {Count:>0 and <=64} components)
+                throw new IOException("只有投影管理支持进入资源子目录。");
+            foreach (var component in components) {
+                if (component is not JObject node || node.Value<string>("file") is not string name ||
+                    node.Value<uint?>("device") is not uint device || node.Value<ulong?>("inode") is not ulong inode)
+                    throw new IOException("投影子目录信息不完整。");
+                folder = Under(folder,Name(name));
+                if (!Directory.Exists(folder) || DirectoryBinding.Capture(folder) != new DirectoryBinding(folder,device,inode))
+                    throw new IOException("投影子目录已移动或被替换，请返回上一级重新打开。");
+            }
+        }
+        return (kind,folder);
     }
 
     private static bool ManagedAccept(int kind, string name, bool directory) {
@@ -81,6 +94,10 @@ internal static partial class Host {
             if (input["files"] is not JArray { Count: > 0 } selected || selected.Any(item => item is not JObject))
                 throw new IOException("请先选择资源。");
             string[] paths = selected.Cast<JObject>().Select(item => ValidateLocalSelection(item, folder, kind)).ToArray();
+            if (input.Value<bool>("openImage")) {
+                if (kind != 1 || paths.Length != 1) throw new IOException("请选择一张截图。");
+                ValidateLocalFile(paths[0],kind,Path.GetFileName(paths[0]),default);
+            }
             return new { paths };
         }
         if (input["file"] == null) {
@@ -98,6 +115,7 @@ internal static partial class Host {
         if (!item.Exists || !ManagedAccept(kind,name,item is DirectoryInfo) ||
             ResourceStamp(item) != input.Value<string>("stamp"))
             throw new IOException("资源已移动或发生变化，请刷新后再试。");
+        PackageBoundary(folder,path);
         return path;
     }
 
@@ -167,7 +185,8 @@ internal static partial class Host {
         try {
             TransferMetrics.BeginBatch(1);
             Report("正在导入 " + name, 0.05);
-            await using (var src = origin.OpenRead())
+            await using (var src = ReportSource.Read(parent,name,long.MinValue,long.MaxValue,out _) ??
+                throw new IOException("不能从链接或特殊文件导入资源。"))
             await using (var dst = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true)) {
                 pending = DirectoryBinding.Capture(temporary);
                 byte[] bytes = new byte[131072];

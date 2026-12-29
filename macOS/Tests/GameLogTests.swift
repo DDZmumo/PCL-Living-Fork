@@ -2,6 +2,32 @@
 import AppKit
 
 @MainActor enum GameLogTests {
+    // Include the translucent timestamps and colored prefixes in the test,
+    // not only the main text. The samples bracket the image-backed panel.
+    static func contrast(_ rows:[GameLogLine],dark:Bool) -> Double {
+        let background = NSColor.logColor(dark ? 0x343434:0xd4d6d8)
+        func luminance(_ source:NSColor) -> Double {
+            let color = source.usingColorSpace(.sRGB)!
+            func linear(_ v:CGFloat,_ base:CGFloat) -> Double {
+                let n = Double(base+(v-base)*color.alphaComponent)
+                return n <= 0.04045 ? n/12.92:pow((n+0.055)/1.055,2.4)
+            }
+            return 0.2126*linear(color.redComponent,background.redComponent) +
+                0.7152*linear(color.greenComponent,background.greenComponent) +
+                0.0722*linear(color.blueComponent,background.blueComponent)
+        }
+        let base = luminance(background)
+        var minimum = Double.infinity
+        for line in rows {
+            let text = line.styled(dark:dark,wrap:false)
+            text.enumerateAttribute(.foregroundColor,in:NSRange(location:0,length:text.length)) {value,_,_ in
+                guard let color = value as? NSColor else {minimum = 0;return}
+                let level = luminance(color)
+                minimum = min(minimum,(max(level,base)+0.05)/(min(level,base)+0.05))
+            }
+        }
+        return minimum
+    }
     static func run() async throws {
         func check(_ ok:Bool,_ message:String) throws {
             if !ok {throw WorkbenchError("游戏日志检查失败 · "+message)}
@@ -19,6 +45,9 @@ import AppKit
         ]
         parser.read(rows)
         try check(parser.lines.map(\.kind) == [.launcher,.info,.warning,.error,.error,.launcher,.error,.debug],"等级与续行")
+        let light = contrast(parser.lines,dark:false),dark = contrast(parser.lines,dark:true)
+        try check(light >= 4.5 && dark >= 4.5,"浅色和深色日志面板的等级、时间、正文和调用栈对比度")
+        print(String(format:"PASS game log sampled minimum contrast, light %.2f and dark %.2f",light,dark))
         let warning = parser.lines[2]
         try check((warning.text as NSString).substring(from:warning.prefix) == "configuration","Forge 续行缩进")
         try check(warning.styled(dark:true,wrap:true).string == warning.text + "\n","保留原文")

@@ -10,6 +10,9 @@ internal static partial class Host {
     // revision against the on-disk target and never accepts a URL from the UI.
     static async Task<object> ResourceIndex(JObject input, CancellationToken token) {
         string project = input.Value<string>("project") ?? "";
+        if (input.Value<string>("action") == "card") return await ReadProjectCard(input,project,token);
+        if (input.Value<string>("action") == "stars") return await ResourceStars(input,project,token);
+        if (input.Value<string>("action") == "sharedProjects") return await ReadSharedProjects(input,token);
         if (input.Value<string>("action") == "releaseDetails") return await ReleaseDetails(input,project,token);
         if (IsCurse(project)) return await CurseResourceIndex(input,token);
         if (!ProjectID(project)) throw new IOException("无效的项目编号。");
@@ -36,6 +39,7 @@ internal static partial class Host {
             throw new IOException("版本列表格式无效。");
         var versions = new List<object>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
+        var kinds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var v in releases.OfType<JObject>()) {
             token.ThrowIfCancellationRequested();
             var id = v.Value<string>("id");
@@ -43,6 +47,12 @@ internal static partial class Host {
                 v["files"] is not JArray {Count:>0} files || v["loaders"] is not JArray loaders ||
                 v["game_versions"] is not JArray {Count:>0} games || !seen.Add(id!)) continue;
             var file = files.OfType<JObject>().FirstOrDefault(x=>x.Value<bool>("primary")) ?? files.First;
+            if (kind.Type is ResourceTypes.Mod or ResourceTypes.DataPack && file?.Value<string>("filename") is string declared) {
+                if (declared.EndsWith(".jar",StringComparison.OrdinalIgnoreCase) &&
+                    loaders.Values<string>().Any(l=>l is "fabric" or "forge" or "neoforge" or "quilt")) kinds.Add("mod");
+                if (declared.EndsWith(".zip",StringComparison.OrdinalIgnoreCase) &&
+                    loaders.Values<string>().Contains("datapack")) kinds.Add("datapack");
+            }
             if (file?.Value<string>("filename") is not string name || !name.EndsWith(kind.Extension,StringComparison.OrdinalIgnoreCase) ||
                 file["hashes"]?.Value<string>("sha512") is not {Length:128} hash || !hash.All(char.IsAsciiHexDigit) ||
                 file.Value<long>("size") is <= 0 or > 1073741824) continue;
@@ -60,7 +70,7 @@ internal static partial class Host {
                 required = required ?? []
             });
         }
-        return new {versions};
+        return new {versions,kinds};
     }
 
     // Independent of the selected Minecraft instance. Pin the primary file to

@@ -2,10 +2,12 @@
 import Foundation
 import Security
 import SwiftUI
+import Darwin
 
 // Use the same environment override as LF. Raw keys stay out of preferences,
 // the app bundle, process arguments, telemetry and public project models.
 enum CurseAccess {
+    private struct RequiresLoginSession:Error {}
     private static let variable = "PCL_CURSEFORGE_API_KEY"
     static var override:String? {
         guard let key = ProcessInfo.processInfo.environment[variable], !key.isEmpty else {return nil}
@@ -13,7 +15,11 @@ enum CurseAccess {
     }
 
     static func attach(to input:inout Parameters) throws {
+        #if WORKBENCH_CHECKS
+        try attach(to:&input,using:{nil})
+        #else
         try attach(to:&input,using:{try override ?? read()})
+        #endif
     }
 
     static func attach(to input:inout Parameters,using lookup:() throws -> String?) throws {
@@ -23,7 +29,9 @@ enum CurseAccess {
         guard required || input["useCurseForge"] as? Bool == true else {return}
         let key = required ? try lookup() : try? lookup()
         if let key {input["curseForgeKey"] = key}
-        else if required {throw WorkbenchError("请先在「设置 → 下载与资源」配置 CurseForge API Key。")}
+        else if required && !CommunitySource.canUseMirror(input) {
+            throw WorkbenchError("请在「下载与资源」配置 CurseForge API Key，或选择允许公共镜像的来源。")
+        }
     }
 
     private static var query:[String:Any] {
@@ -31,8 +39,16 @@ enum CurseAccess {
          kSecAttrService as String:"org.pcllf.workbench.macos.curseforge",
          kSecAttrAccount as String:"api-key"]
     }
+    private static var localBuildQuery:[String:Any] {
+        var item=query
+        item[kSecAttrAccount as String]="local-build"
+        return item
+    }
     private static func read() throws -> String? {
-        var q = query
+        try read(query) ?? read(localBuildQuery)
+    }
+    private static func read(_ item:[String:Any]) throws -> String? {
+        var q = item
         q[kSecReturnData as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
         var value:CFTypeRef?
@@ -44,14 +60,15 @@ enum CurseAccess {
         }
         return text
     }
-    static func stored() -> Bool {
-        var q = query
+    static func stored(localBuild:Bool=false) -> Bool {
+        var q = localBuild ? localBuildQuery:query
         q[kSecReturnAttributes as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
         var attributes:CFTypeRef?
         return SecItemCopyMatching(q as CFDictionary,&attributes) == errSecSuccess
     }
-    static func save(_ value:String) throws {
+    static func save(_ value:String,localBuild:Bool=false) throws {
+        let query=localBuild ? localBuildQuery:Self.query
         let key = value.trimmingCharacters(in:.whitespacesAndNewlines)
         guard !key.isEmpty,key.utf8.count <= 512,key.utf8.allSatisfy({(33...126).contains($0)}) else {
             throw WorkbenchError("API Key 格式无效。")
@@ -62,13 +79,60 @@ enum CurseAccess {
             var item = query
             item[kSecValueData as String] = Data(key.utf8)
             item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+            item[kSecAttrLabel as String] = localBuild ? "PCL Living Fork · CurseForge (local build)":"PCL Living Fork · CurseForge"
             status = SecItemAdd(item as CFDictionary,nil)
         }
+        if localBuild && status==errSecInteractionNotAllowed {throw RequiresLoginSession()}
         guard status == errSecSuccess else {throw WorkbenchError("无法保存到钥匙串。")}
     }
-    static func remove() throws {
-        let status = SecItemDelete(query as CFDictionary)
+    static func remove(localBuild:Bool=false) throws {
+        let status = SecItemDelete((localBuild ? localBuildQuery:query) as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else {throw WorkbenchError("无法从钥匙串移除。")}
+    }
+
+    // Explicit local build step. Accept the secret on standard input only,
+    // never as a process argument, user default or resource in a signed app.
+    static func localValue(_ data:Data) throws -> String {
+        guard data.count<=514,let line=String(data:data,encoding:.utf8) else {throw WorkbenchError("密钥格式无效。")}
+        let key=line.trimmingCharacters(in:.newlines)
+        guard (10...512).contains(key.utf8.count),key.utf8.allSatisfy({(33...126).contains($0)})
+        else {throw WorkbenchError("密钥格式无效。")}
+        return key
+    }
+    static func provisionLocalBuild(fromLoginSession:Bool) throws {
+        guard isatty(STDIN_FILENO)==0 else {throw WorkbenchError("请从本地构建脚本配置。")}
+        var data=Data()
+        if fromLoginSession {
+            // Launch Services may open the read end nonblocking before the
+            // writer connects. One credential fits in one atomic FIFO write.
+            var info=stat()
+            guard fstat(STDIN_FILENO,&info)==0,info.st_mode & S_IFMT == S_IFIFO else {throw RequiresLoginSession()}
+            let deadline=ProcessInfo.processInfo.systemUptime+12
+            var input=[UInt8](repeating:0,count:515)
+            while ProcessInfo.processInfo.systemUptime<deadline {
+                let count=Darwin.read(STDIN_FILENO,&input,input.count)
+                if count>0 {data=Data(input.prefix(count));break}
+                if count<0 && errno != EAGAIN && errno != EINTR {throw RequiresLoginSession()}
+                Thread.sleep(forTimeInterval:0.02)
+            }
+        } else {
+            while data.count<=514,let chunk=try FileHandle.standardInput.read(upToCount:515-data.count),!chunk.isEmpty {
+                data.append(chunk)
+            }
+        }
+        let value=try localValue(data)
+        do {try save(value,localBuild:true)}
+        catch is RequiresLoginSession where !fromLoginSession {
+            try LocalBuildSession.provision(value)
+            return
+        }
+        guard try read(localBuildQuery)==value else {throw WorkbenchError("钥匙串校验未通过。")}
+    }
+    // A relocated, ad-hoc signed bundle can be checked without revealing the
+    // value, querying the manual entry, or contacting any network service.
+    static func verifyLocalBuild()throws ->Bool {
+        guard let value=try read(localBuildQuery) else {return false}
+        return try localValue(Data(value.utf8))==value
     }
 }
 
@@ -76,17 +140,19 @@ struct CurseForgeSettings:View {
     @EnvironmentObject private var store:WorkbenchStore
     @State private var key = ""
     @State private var present = false
+    @State private var localBuild = false
     @State private var removing = false
     var body:some View {
         Surface(title:"CurseForge") {
-            Setting(title:"API Key",note:CurseAccess.override != nil ? "已从环境变量读取。" : present ? "已保存在本机钥匙串。":"请填写你获授权的应用密钥。") {
+            Setting(title:"API Key",note:CurseAccess.override != nil ? "已从环境变量读取。" : present ? "已保存在本机钥匙串。":
+                        localBuild ? "已使用本机构建时保存的钥匙串凭据。":"可填写你获授权的应用密钥。") {
                 Link("申请密钥",destination:URL(string:"https://console.curseforge.com/")!)
-                if present {Action(title:"移除",tone:.danger){removing=true}}
+                if present || localBuild {Action(title:"移除",tone:.danger){removing=true}}
             }
             if CurseAccess.override == nil {
                 HStack {
                     SecureField("CurseForge API Key",text:$key).glassInput()
-                    Action(title:present ? "替换":"保存",prominent:true) {
+                    Action(title:present ? "替换":localBuild ? "优先使用":"保存",prominent:true) {
                         do {
                             try CurseAccess.save(key)
                             present=true
@@ -99,10 +165,18 @@ struct CurseForgeSettings:View {
             Text("在资源中心的筛选设置中选择 CurseForge。部分作者限制第三方分发，此时请使用项目官网。")
                 .font(.callout).opacity(0.8).fixedSize(horizontal:false,vertical:true)
         }.disabled(store.preview)
-        .onAppear {if !store.preview {present = CurseAccess.stored()}}
+        .onAppear {if !store.preview {
+            present = CurseAccess.stored()
+            localBuild = CurseAccess.stored(localBuild:true)
+        }}
         .alert("从本机钥匙串移除 CurseForge 密钥？",isPresented:$removing) {
             Button("移除",role:.destructive) {
-                do {try CurseAccess.remove();present=false;key=""}
+                do {
+                    try CurseAccess.remove(localBuild:!present)
+                    present=CurseAccess.stored()
+                    localBuild=CurseAccess.stored(localBuild:true)
+                    key=""
+                }
                 catch {store.failure=Message(text:error.localizedDescription)}
             }
             Button("取消",role:.cancel){}

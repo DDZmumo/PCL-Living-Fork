@@ -12,7 +12,7 @@ struct DownloadSearch:View {
         HStack(spacing:8) {
             LauncherGlyph(symbol:"magnifyingglass",size:15).opacity(0.8)
             TextField(placeholder,text:$text).textFieldStyle(.plain).font(.system(size:14))
-                .onSubmit(search).accessibilityLabel(placeholder)
+                .onSubmit(search).accessibilityLabel(NativeText.localized(placeholder))
             if !text.isEmpty {
                 IconAction(symbol:"xmark",help:"清空搜索",size:26){text = "";search()}
             }
@@ -73,7 +73,7 @@ struct ProjectMark:View {
             } else {LauncherGlyph(symbol:project.category?.icon ?? "shippingbox",size:19)}
         }.frame(width:32,height:32).clipShape(RoundedRectangle(cornerRadius:7))
             .background(style.selection,in:RoundedRectangle(cornerRadius:7))
-            .accessibilityLabel(project.category?.rawValue ?? "资源")
+            .accessibilityLabel(NativeText.localized(project.category?.rawValue ?? "资源"))
     }
 }
 
@@ -91,12 +91,15 @@ private struct SearchPage:Hashable {
     var limit = 15
 }
 
-// Detail pages replace the content view. Retain only the last user query for
-// each category, with results fetched afresh on return.
+// Retain the latest query, committed provider cursors and surplus rows by type.
+// The explicit search action always starts a new session.
 @MainActor final class DownloadHistory {
     fileprivate var browse:[ContentType:SearchPage] = [:]
     fileprivate var context:[ContentType:String] = [:]
     fileprivate var saved:[ContentType:SearchPage] = [:]
+    fileprivate var merged:[ContentType:(SearchPage,CombinedSearchFeed)] = [:]
+    var filePairs:[String:[String:[String]]] = [:]
+    var partialPairs=Set<String>()
     var previewVersions:[String:[ResourceRelease]] = [:]
     var pageSize = 15
     var pendingCurse:[String:CurseLease] = [:]
@@ -228,7 +231,7 @@ struct DownloadChoice:View {
             }.padding(.horizontal,12).frame(height:34).frame(maxWidth:.infinity)
                 .background(style.paper.opacity(0.46),in:RoundedRectangle(cornerRadius:8))
                 .overlay(RoundedRectangle(cornerRadius:8).strokeBorder(focused || open ? style.ink.opacity(0.65):style.border))
-        }.buttonStyle(Feedback()).focused($focused).accessibilityLabel(label).accessibilityValue(title(value))
+        }.buttonStyle(Feedback()).focused($focused).accessibilityLabel(NativeText.localized(label)).accessibilityValue(title(value))
             .accessibilityHint("打开选项列表").disabled(options.isEmpty)
             .onMoveCommand {direction in if !open && (direction == .down || direction == .up) {present()}}
             .popover(isPresented:$open) {menu}
@@ -304,34 +307,51 @@ struct ProjectBrowser:View {
     @State private var completed:SearchRequest?
     @State private var results:SearchResults?
     @State private var error:String?
+    @State private var searchWarning:String?
     @State private var restored = false
     @State private var marked = Set<String>()
     @State private var removing = false
     @State private var adding = false
     @State private var newFolder = ""
+    @State private var batchReview = false
     private var filterSpring:Animation? {style.motion ? .spring(response:0.28,dampingFraction:1):nil}
 
     private var search:SearchRequest {SearchRequest(kind:kind,page:page,generation:generation)}
     private var source:String {kind == .map ? "curseforge":page.filter.source}
-    private var sourceTags:[(String,String)] {draft.source == "curseforge" ? kind.curseTags:kind.tags}
+    private var sourceTags:[(String,String)] {
+        if draft.source == "curseforge" {return kind.curseTags}
+        if !draft.source.isEmpty {return kind.tags}
+        let known = Set(kind.tags.map(\.1))
+        return kind.tags + kind.curseTags.filter{!known.contains($0.1)}
+    }
+    private func confidence(_ item:Project)->ProjectCompatibility {
+        let actual = store.downloadHistory.filePairs[item.id]
+        let state = item.compatibility(game:page.filter.version,loader:page.filter.loader,files:actual,
+                                       partial:store.downloadHistory.partialPairs.contains(item.id))
+        if !favorites && actual == nil && state == .mismatch {return .unverified}
+        return state
+    }
     private var folders:[String:Set<String>] {store.settings.resourceFolders ?? [:]}
     private var projects:[Project] {
         guard favorites || store.preview else {return results?.projects ?? []}
-        return store.settings.projects.filter {project in
+        let category = (kind.curseTags+kind.tags).first{$0.0 == page.filter.tag}?.1
+        let filtered = store.settings.projects.filter {project in
             let note = store.settings.resourceNotes?[project.id] ?? ""
             guard project.kind == kind.key,
                 source.isEmpty || project.isCurseForge == (source == "curseforge"),
                 !favorites || store.favoriteFolder.isEmpty || folders[store.favoriteFolder]?.contains(project.id) == true,
                 page.query.isEmpty || [project.title,project.author,note].contains(where:{$0.localizedCaseInsensitiveContains(page.query)}),
-                page.filter.loader.isEmpty || project.loaders?.contains(page.filter.loader.lowercased()) == true,
-                page.filter.tag.isEmpty || project.tags?.contains(page.filter.tag) == true || project.tags?.contains(kind.curseTags.first{$0.0 == page.filter.tag}?.1 ?? "") == true,
-                page.filter.version.isEmpty || project.gameVersions?.contains(page.filter.version) == true else {return false}
+                confidence(project) != .mismatch,
+                page.filter.tag.isEmpty || project.tags?.contains(page.filter.tag) == true || project.tags?.contains(category ?? "") == true
+            else {return false}
             return true
         }
+        return filtered.filter{confidence($0) == .matches}+filtered.filter{confidence($0) == .unverified}
     }
 
     private func perform(apply:Bool = false) {
         marked.removeAll()
+        if !favorites {store.downloadHistory.merged[kind] = nil}
         if apply && kind == .map {draft.source = "curseforge"}
         page = SearchPage(query:query.trimmingCharacters(in:.whitespacesAndNewlines),
                           filter:apply ? draft:page.filter,limit:page.limit)
@@ -367,6 +387,20 @@ struct ProjectBrowser:View {
             if filterOpen {
                 filters.transition(style.motion ? .opacity.combined(with:.scale(scale:0.98,anchor:.top)):.identity)
             }
+            if !favorites,let searchWarning,completed == request {
+                HStack(spacing:8) {
+                    Image(systemName:"info.circle")
+                    Text(searchWarning).font(.system(size:12.5)).fixedSize(horizontal:false,vertical:true)
+                    Spacer(minLength:0)
+                    if searchWarning.contains("API Key") {
+                        Action(title:"配置",symbol:"gearshape"){store.nav.push(.settings(.resources))}
+                    } else {Action(title:"重试"){perform()}}
+                }.padding(.horizontal,10).padding(.vertical,6).frosted(radius:10)
+            }
+            if !page.filter.version.isEmpty && !page.filter.loader.isEmpty && hits.contains(where:{confidence($0) == .unverified}) {
+                Text("部分项目只提供了版本和加载器标签。打开详情获取文件列表后，可核实具体组合。")
+                    .font(.system(size:12)).opacity(0.84).fixedSize(horizontal:false,vertical:true)
+            }
             ZStack {
                 RoundedRectangle(cornerRadius:18).fill(style.paper.opacity(style.glass ? 0.54:1))
                     .background {SceneFrost().clipShape(RoundedRectangle(cornerRadius:18))}
@@ -383,6 +417,7 @@ struct ProjectBrowser:View {
                         Image(systemName:favorites ? "heart":"magnifyingglass").font(.system(size:40,weight:.light))
                         Text(favorites ? "没有符合条件的收藏":"没有找到符合条件的资源")
                         if favorites {Action(title:"浏览"+kind.rawValue){store.nav.visit(.download(kind))}}
+                        if page.offset>0 {Action(title:"返回上一页"){page.offset=max(0,page.offset-page.limit)}}
                         if let chooseArchive {Action(title:"安装已有整合包",run:chooseArchive).disabled(store.preview || store.exclusiveBusy)}
                     }
                 } else {
@@ -395,10 +430,11 @@ struct ProjectBrowser:View {
                                             Image(systemName:marked.contains(item.id) ? "checkmark.square.fill":"square")
                                                 .frame(width:30,height:48).contentShape(Rectangle())
                                         }.buttonStyle(Feedback())
-                                            .accessibilityLabel((marked.contains(item.id) ? "取消选择":"选择")+item.title)
+                                            .accessibilityLabel(NativeText.localized(marked.contains(item.id) ? "取消选择":"选择")+" "+item.title)
                                             .accessibilityAddTraits(marked.contains(item.id) ? .isSelected:[])
                                     }
-                                    ProjectRow(item:item,showNotes:favorites ? showNotes:nil,selecting:!marked.isEmpty,selected:marked.contains(item.id)) {
+                                    ProjectRow(item:item,showNotes:favorites ? showNotes:nil,confidence:confidence(item),
+                                               selecting:!marked.isEmpty,selected:marked.contains(item.id)) {
                                         toggle(item.id)
                                     }
                                 }
@@ -439,6 +475,9 @@ struct ProjectBrowser:View {
         .onChange(of:store.favoriteFolder){_ in
             if favorites {page.offset = 0;marked.removeAll()}
         }
+        .sheet(isPresented:$batchReview) {
+            InstallReviewSheet(projects:all.filter{marked.contains($0.id)},kind:kind,installed:{marked.removeAll()})
+        }
         .onChange(of:favorites ? all.map(\.id):[]) {ids in
             if !marked.isEmpty {marked.formIntersection(ids)}
         }
@@ -461,10 +500,15 @@ struct ProjectBrowser:View {
         }
         .task(id:restored ? request:nil) {
             guard restored,!store.preview,!favorites else {return}
+            searchWarning = nil
             do {
-                let result:SearchResults = try await Core.call(kind == .modpack ? .packSearch:.search,[
-                    "kind":request.kind.key,"source":source,"query":request.page.query,"version":request.page.filter.version,
-                    "loader":request.page.filter.loader,"offset":request.page.offset,"limit":request.page.limit,"tag":request.page.filter.tag])
+                let result:SearchResults
+                if source.isEmpty {result = try await combined(request)}
+                else {
+                    result = try await Core.call(kind == .modpack ? .packSearch:.search,[
+                        "kind":request.kind.key,"source":source,"query":request.page.query,"version":request.page.filter.version,
+                        "loader":request.page.filter.loader,"offset":request.page.offset,"limit":request.page.limit,"tag":request.page.filter.tag])
+                }
                 guard !Task.isCancelled,request == search else {return}
                 results = result
                 error = nil
@@ -477,6 +521,28 @@ struct ProjectBrowser:View {
         }
     }
 
+    private func combined(_ request:SearchRequest) async throws -> SearchResults {
+        let target = request.page
+        var key = target
+        key.offset = 0
+        let history = store.downloadHistory
+        var feed = history.merged[kind].flatMap{$0.0 == key ? $0.1:nil} ?? CombinedSearchFeed()
+        let tag = target.filter.tag
+        let modrinth = kind.tags.first{$0.0 == tag}
+        let curse = kind.curseTags.first{$0.0 == tag || $0.1 == modrinth?.1}
+        while feed.more && feed.projects.count < target.offset+target.limit {
+            try Task.checkCancellation()
+            let value:CombinedSearchBatch = try await Core.call(.search,[
+                "kind":kind.key,"source":"all","useCurseForge":true,"query":target.query,"version":target.filter.version,
+                "loader":target.filter.loader,"limit":target.limit,"tag":modrinth?.0 ?? "","curseTag":curse?.0 ?? "","cursor":feed.cursor])
+            guard !Task.isCancelled,request == search else {throw CancellationError()}
+            feed.append(value)
+            history.merged[kind] = (key,feed)
+        }
+        searchWarning = feed.warning
+        return feed.page(offset:target.offset,limit:target.limit)
+    }
+
     private func toggle(_ id:String) {
         if !marked.insert(id).inserted {marked.remove(id)}
     }
@@ -487,6 +553,9 @@ struct ProjectBrowser:View {
             DockAction("全选本页","checkmark.square",enabled:!pageIDs.isSubset(of:marked)) {marked.formUnion(pageIDs)},
             DockAction("添加到收藏夹","folder.badge.plus") {newFolder="";adding=true}
         ]
+        if kind != .modpack && kind != .game {
+            actions.insert(DockAction("批量下载","arrow.down.to.line",enabled:!store.preview && !store.exclusiveBusy){batchReview = true},at:1)
+        }
         if !store.favoriteFolder.isEmpty {
             actions.append(DockAction("移出收藏夹","folder.badge.minus") {
                 changeFolder(store.favoriteFolder,remove:true)
@@ -626,8 +695,8 @@ struct ProjectBrowser:View {
                 }
                 field("来源") {
                     DownloadChoice(label:"来源",value:Binding(get:{draft.source},set:{draft.source = $0;draft.tag = ""}),
-                        options:kind == .map ? ["curseforge"] : (favorites ? ["","modrinth","curseforge"]:["","curseforge"]),
-                        title:{$0 == "curseforge" ? "CurseForge" : $0.isEmpty && favorites ? "全部":"Modrinth"})
+                        options:kind == .map ? ["curseforge"] : ["","modrinth","curseforge"],
+                        title:{$0 == "curseforge" ? "CurseForge" : $0.isEmpty ? "全部平台":"Modrinth"})
                 }
             }
             HStack(spacing:16) {
@@ -659,6 +728,7 @@ private struct ProjectRow:View {
     @Environment(\.workbench) private var style
     let item:Project
     let showNotes:Bool?
+    let confidence:ProjectCompatibility
     let selecting:Bool
     let selected:Bool
     let mark:()->Void
@@ -666,7 +736,7 @@ private struct ProjectRow:View {
     private var age:String {
         guard let stamp = item.updated,let date = ISO8601DateFormatter().date(from:stamp) else {return ""}
         let format = RelativeDateTimeFormatter()
-        format.locale = Locale(identifier:"zh_CN")
+        format.locale = NativeText.locale(NativeText.active)
         format.unitsStyle = .abbreviated
         return " · "+format.localizedString(for:date,relativeTo:Date())
     }
@@ -686,13 +756,19 @@ private struct ProjectRow:View {
                                 }.help(tags.map(item.tagName).joined(separator:" · "))
                             }
                         }
-                        let details = [item.loaderLabel,item.rangeLabel,item.platformTitle].filter{!$0.isEmpty}
-                        Text(details.joined(separator:" · ")).font(.system(size:12)).opacity(0.78)
+                        let details = [item.loaderLabel,item.rangeLabel,item.alternateID == nil ? item.platformTitle:NativeText.localized("双平台")].filter{!$0.isEmpty}
+                        HStack(spacing:6) {
+                            if confidence != .matches {
+                                Text(confidence == .unverified ? "兼容性待确认":"组合不匹配").foregroundStyle(.orange)
+                                    .help("项目标签不保证存在匹配的文件，安装前还会校验实际文件。")
+                            }
+                            Text(details.joined(separator:" · ")).opacity(0.78)
+                        }.font(.system(size:12))
                     }.lineLimit(1).frame(maxWidth:.infinity,alignment:.leading)
                     if item.downloads > 0 {
                         VStack(alignment:.trailing,spacing:2) {
                             Text(item.countLabel).font(.system(size:14,weight:.semibold))
-                            Text("下载"+age).font(.system(size:11)).opacity(0.78).lineLimit(1)
+                            Text(NativeText.localized("下载")+age).font(.system(size:11)).opacity(0.78).lineLimit(1)
                         }.frame(minWidth:64,alignment:.trailing)
                     }
                 }.help(item.title+"\n"+item.summary)

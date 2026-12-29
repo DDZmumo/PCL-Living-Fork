@@ -4,13 +4,13 @@
 
 - [使用与构建](macOS/README.md)
 - [功能迁移对照](macOS/PARITY.md)
-- [Windows 与 Mac 功能差异清单](docs/MACOS_GAPS.md)
+- [Windows 与 Mac 的 32 组迁移复核](docs/MACOS_GAPS.md)
 - [原生控件对照](macOS/CONTROLS.md)
 - [模块与依赖关系](docs/ARCHITECTURE.md)
 
 ## 本地构建
 
-安装完整 Xcode、.NET 10 SDK 和 Python 3 后，从仓库根目录运行以下命令。
+安装完整 Xcode、.NET 10 SDK、JDK 17 或更高版本和 Python 3 后，从仓库根目录运行以下命令。
 
 ```sh
 git submodule update --init --recursive

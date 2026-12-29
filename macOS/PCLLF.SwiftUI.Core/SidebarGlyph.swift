@@ -14,6 +14,7 @@ struct SidebarGlyph:View {
         "关于与鸣谢":"About","任务管理":"List"
     ]
     private static let cache = NSCache<NSString,NSImage>()
+    static func releaseCachedImages() {cache.removeAllObjects()}
     static func image(for name:String)->NSImage? {
         if let loaded = cache.object(forKey:name as NSString) {return loaded}
         let url = Package.resources.appendingPathComponent("Sidebar/"+name+".svg")

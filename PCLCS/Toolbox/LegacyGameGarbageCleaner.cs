@@ -92,18 +92,31 @@ namespace PCLCS
             }
         }
 
+        // Expose the same candidate rules to hosts that must preview a list
+        // and recycle approved files through a platform-specific trash API.
+        public static bool IsCleanupDirectory(string folder, string name) =>
+            string.Equals(name, ".mixin.out", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(name, "crash-reports", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(name, "debug", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(name, "logs", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(name, Path.GetFileName(folder)+"-natives", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(name, "natives-windows-x86_64", StringComparison.OrdinalIgnoreCase);
+
+        public static bool IsCleanupFile(string name) =>
+            string.Equals(Path.GetExtension(name), ".log", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(name, "WailaErrorOutput.txt", StringComparison.OrdinalIgnoreCase);
+
         private static void CleanGameDirectory(string Root, string Folder, string[] Entries, CleanupContext Context)
         {
             if (!Context.GameDirectories.Add(Folder))
                 return;
-            string NativesName = Path.GetFileName(Folder) + "-natives";
             var Attributes = default(FileAttributes);
             foreach (var Entry in Entries)
             {
                 Context.CheckCancellation();
                 string Name = Path.GetFileName(Entry);
-                bool IsGarbageDirectory = string.Equals(Name, ".mixin.out", StringComparison.OrdinalIgnoreCase) || string.Equals(Name, "crash-reports", StringComparison.OrdinalIgnoreCase) || string.Equals(Name, "debug", StringComparison.OrdinalIgnoreCase) || string.Equals(Name, "logs", StringComparison.OrdinalIgnoreCase) || string.Equals(Name, NativesName, StringComparison.OrdinalIgnoreCase) || string.Equals(Name, "natives-windows-x86_64", StringComparison.OrdinalIgnoreCase);
-                bool IsGarbageFile = string.Equals(Path.GetExtension(Name), ".log", StringComparison.OrdinalIgnoreCase) || string.Equals(Name, "WailaErrorOutput.txt", StringComparison.OrdinalIgnoreCase);
+                bool IsGarbageDirectory = IsCleanupDirectory(Folder,Name);
+                bool IsGarbageFile = IsCleanupFile(Name);
                 // hs_err_pid 只允许日志；不因文件名前缀相同而删除 hprof、dmp 或其他用户文件。
                 if (!IsGarbageDirectory && !IsGarbageFile)
                     continue;

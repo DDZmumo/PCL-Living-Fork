@@ -17,7 +17,7 @@ internal static partial class Host {
         if (!condition) throw new IOException("CurseForge check failed: " + reason);
     }
 
-    private sealed class Fixture : HttpMessageHandler {
+    private sealed partial class Fixture : HttpMessageHandler {
         internal readonly string Key = Guid.NewGuid().ToString();
         internal readonly byte[] Payload;
         internal readonly JObject File, Project;
@@ -45,6 +45,10 @@ internal static partial class Host {
         }
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token) {
             var uri = request.RequestUri!;
+            if (uri.IdnHost==CommunityMirror) return await MirrorRequest(request,token);
+            if (CombinedMode) return Combined(request);
+            if (StarMode) return Stars(request);
+            if (MapMode) return MapPayload(request);
             if (uri.Host == "api.modrinth.com") {
                 Require(!request.Headers.Contains("x-api-key"),"credential sent to Modrinth");
                 return MockReleaseDetails(uri);
@@ -107,6 +111,15 @@ internal static partial class Host {
             }
             var search=JObject.FromObject(await SearchProjects(input,ct));
             Require(Server.Searches==2 && search["projects"]!.Count()==60 && search["projects"]![0]!["id"]!.ToString()=="cf:43210","source identity and paging");
+            await CheckCombinedSearch(input,ct,Block);
+            await CheckMirror(input,ct);
+            await CheckStarNetwork(input,ct,Block);
+            await CheckMapBatch(input,ct,Block);
+            var sharing = (JObject)input.DeepClone();
+            sharing["action"]="sharedProjects";
+            sharing["ids"]=new JArray("cf:43210","cf:43211");
+            var group=JObject.FromObject(await ResourceIndex(sharing,ct));
+            Require(group["projects"]!.Count()==1 && group["projects"]!.First!.Value<string>("id")=="cf:43210","CF partial share resolution");
             await CheckReleaseDetails(input,ct,Block);
             var index=JObject.FromObject(await ResourceIndex(input,ct));
             var row=index["versions"]!.Single();

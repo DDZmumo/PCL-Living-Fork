@@ -7,11 +7,12 @@ struct SchematicModel:Decodable {
     let count,scale:Int
     let palette:[Material]
     let voxels:[Int]
+    var bottom,top:Int?
 
     struct Material:Decodable {
         let name:String
         let count:Int
-        // Material swatches only. The Mac viewer doesn't load a client texture atlas.
+        // Used when a state has no matching local texture.
         var color:Color {
             let colors:[(String,UInt32)] = [
                 ("grass",0x80ac50),("leaves",0x5c9149),("water",0x5497de),("glass",0x93cdd4),
@@ -40,7 +41,7 @@ struct SchematicPreview:View {
 
     var body:some View {
         Group {
-            if let model {SchematicContents(model:model)}
+            if let model {SchematicContents(model:model,input:scope.input.merging(entry.selection){_,new in new})}
             else if store.preview {Text(entry.info)}
             else {DownloadStatus(message:"正在解析投影…",error:issue){retry += 1}}
         }.task(id:retry) {
@@ -59,6 +60,9 @@ struct SchematicPreview:View {
 
 struct SchematicContents:View {
     let model:SchematicModel
+    var input:Parameters?
+    @StateObject private var gpu=VoxelViewportState()
+    @State private var simple=false
     @State private var tab = 0
     @State private var angle = 0
     @State private var top = false
@@ -71,6 +75,9 @@ struct SchematicContents:View {
                 if let warning = model.warning {
                     Text(warning).foregroundStyle(.secondary)
                     Text(verbatim:model.info).textSelection(.enabled)
+                } else if let input,!simple {
+                    SchematicMetalView(model:model,input:input,state:gpu)
+                    if gpu.failure != nil {Action(title:"使用简化视图"){simple=true}}
                 } else {
                     HStack {
                         Text([model.dimensions,"\(model.count.formatted()) 个方块"].compactMap{$0}.joined(separator:" · "))
@@ -93,25 +100,66 @@ struct SchematicContents:View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
             } else if tab == 1 {
-                TextField("搜索方块 ID",text:$filter).glassInput()
-                let matches = model.palette.filter{filter.isEmpty || $0.name.localizedCaseInsensitiveContains(filter)}
+                TextField("搜索方块名称或 ID",text:$filter).glassInput()
+                let labels=SchematicMaterialRow.index(gpu.renderer?.scene.mesh.states ?? [])
+                let matches = model.palette.filter{filter.isEmpty || $0.name.localizedCaseInsensitiveContains(filter) ||
+                    labels[$0.name]?.label.localizedCaseInsensitiveContains(filter)==true}
                 if matches.isEmpty {Text("没有匹配的材料").foregroundStyle(.secondary)}
                 LazyVGrid(columns:[GridItem(.adaptive(minimum:200),spacing:12)],alignment:.leading,spacing:8) {
                     ForEach(matches,id:\.name) {item in
-                        HStack {
-                            RoundedRectangle(cornerRadius:3).fill(item.color).frame(width:16,height:16)
-                            Text(verbatim:item.name.hasPrefix("minecraft:") ? String(item.name.dropFirst(10)):item.name)
-                                .font(.callout).textSelection(.enabled).lineLimit(2).truncationMode(.middle).help(item.name)
-                            Spacer()
-                            Text(item.count.formatted()).monospacedDigit()
-                            IconAction(symbol:"doc.on.doc",help:"复制方块 ID",size:24){copyText(item.name)}
-                        }
+                        SchematicMaterialRow(item:item,state:labels[item.name],mesh:gpu.renderer?.scene.mesh,
+                                             textures:gpu.textures)
+                    }
+                }
+                .task {
+                    // Switching tabs can cancel the first scene's render task.
+                    // Still fetch the material index for a direct list visit.
+                    if let input,gpu.renderer==nil,gpu.failure==nil,model.warning==nil,!simple {
+                        await gpu.load(.schematicPreview,input:input)
                     }
                 }
             } else {
                 Text(verbatim:model.info).font(.callout).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
             }
         }
+    }
+}
+
+struct SchematicMaterialRow:View {
+    @Environment(\.workbench) private var style
+    let item:SchematicModel.Material
+    let state:VoxelScene.Material?
+    let mesh:VoxelScene.Packet?
+    let textures:Bool
+
+    // Count by block ID, preferring a textured orientation for the thumbnail.
+    static func index(_ states:[VoxelScene.Material])->[String:VoxelScene.Material] {
+        Dictionary(states.map{($0.name,$0)},uniquingKeysWith:{first,next in first.textured ? first:next})
+    }
+    static func missing(_ state:VoxelScene.Material?,textures:Bool)->Bool {
+        textures && state?.textured==false
+    }
+    var body:some View {
+        let absent=Self.missing(state,textures:textures)
+        let reason=NativeText.localized("没有找到对应材质，预览以示意色显示。")
+        let label=state?.label ?? (item.name.hasPrefix("minecraft:") ? String(item.name.dropFirst(10)):item.name)
+        HStack(spacing:8) {
+            if let state,state.textured,let sprite=mesh?.tile(state.tile) {
+                Image(decorative:sprite,scale:1).resizable().interpolation(.none).frame(width:24,height:24)
+            } else {
+                RoundedRectangle(cornerRadius:4).fill(item.color).frame(width:24,height:24)
+                    .overlay {if absent {Image(systemName:"questionmark").font(.caption.bold()).foregroundStyle(.white).shadow(radius:1)}}
+            }
+            Text(verbatim:label).font(.callout).textSelection(.enabled).lineLimit(1)
+                .truncationMode(.tail).frame(maxWidth:.infinity,alignment:.leading)
+            Text(item.count.formatted()).monospacedDigit()
+            IconAction(symbol:"doc.on.doc",help:"复制方块 ID",size:24){copyText(item.name)}
+        }
+        .foregroundStyle(absent ? (style.dark ? Color(red:1,green:0.54,blue:0.5):Color(red:0.77,green:0.17,blue:0.11)):style.ink)
+        .frame(minHeight:28)
+        .padding(.horizontal,4).padding(.vertical,1)
+        .help(absent ? item.name+"\n"+reason:item.name)
+        .accessibilityHint(absent ? reason:"")
     }
 }
 

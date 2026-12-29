@@ -16,7 +16,7 @@ struct MapContent:View {
     private func choose() {
         let picker = NSOpenPanel()
         picker.allowedContentTypes = [.zip]
-        picker.title = "导入 Java 版地图"
+        picker.title = NativeText.localized("导入 Java 版地图")
         guard picker.runModal() == .OK,let url = picker.url?.resolvingSymlinksInPath() else {return}
         file = url
         name = url.deletingPathExtension().lastPathComponent
@@ -25,11 +25,11 @@ struct MapContent:View {
     var body:some View {
         StackPage {
             if let item = store.current {
-                let key = store.key(item.id)
+                let key = store.resourceScope(item.id)
                 let stamp = key + "#\(store.revision)"
                 if !favorites {
                     Surface(title:"地图") {
-                        Setting(title:item.title,note:"导入包含 level.dat 的 Java 版地图 ZIP，原有存档会保留。") {
+                        Setting(title:item.title,note:"导入包含 level.dat 的 Java 版地图 ZIP，原有存档会保留。",verbatimTitle:true) {
                             Action(title:"选择地图",symbol:"folder",run:choose).disabled(store.preview || store.locked)
                         }
                         Link("在 CurseForge 浏览地图",destination:URL(string:"https://www.curseforge.com/minecraft/worlds")!)
@@ -71,7 +71,8 @@ struct MapContent:View {
                     if store.preview {loaded = stamp;return}
                     do {
                         let result:Details = try await Core.call(.inspect,[
-                            "root":store.root.path,"gameVolume":store.settings.gameVolume ?? "","id":item.id])
+                            "root":store.root.path,"gameVolume":store.settings.gameVolume ?? "","id":item.id,
+                            "shared":store.isShared(item.id)])
                         guard !Task.isCancelled else {return}
                         worlds = result.worlds
                         loaded = stamp
@@ -100,7 +101,7 @@ private struct ConfirmMapImport:View {
             Action(title:"取消",run:clear)
             Action(title:"导入",prominent:true) {
                 let params:Parameters = ["id":item.id,"root":store.root.path,"gameVolume":store.settings.gameVolume ?? "",
-                                         "archive":file.path,"name":name.trimmingCharacters(in:.whitespacesAndNewlines)]
+                                         "shared":store.isShared(item.id),"archive":file.path,"name":name.trimmingCharacters(in:.whitespacesAndNewlines)]
                 store.perform("导入地图"){report in
                     let result:PublishedFile = try await Core.call(.worldResource,params,report:report)
                     store.resourcesChanged()

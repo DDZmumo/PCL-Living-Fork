@@ -62,11 +62,12 @@ struct GameLogMeter:View {
         GeometryReader {size in
             HStack(spacing:8) {
                 VStack(alignment:.leading,spacing:1) {
-                    Text(name).font(.system(size:11,weight:.semibold)).opacity(0.78)
+                    Text(NativeText.localized(name)).font(.system(size:11,weight:.semibold)).opacity(0.78)
+                        .lineLimit(1).minimumScaleFactor(0.8)
                     Text(data.value).font(.system(size:15,weight:.semibold)).monospacedDigit()
                         .lineLimit(1).minimumScaleFactor(0.74)
                 }.frame(minWidth:60,alignment:.leading)
-                if size.size.width >= 154 {
+                if size.size.width >= (NativeText.active == "en" ? 166:154) {
                     Canvas {ctx,size in
                         guard data.points.count >= 2 else {return}
                         let dx = size.width/39

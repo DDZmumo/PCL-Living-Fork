@@ -15,7 +15,7 @@ struct ToolsAbout:View {
             }
             VStack(alignment:.leading,spacing:2) {
                 Text(name).font(.system(size:14,weight:.semibold))
-                Text(caption).font(.system(size:12)).opacity(0.85)
+                Text(NativeText.localized(caption)).font(.system(size:12)).opacity(0.85)
             }
             Spacer(minLength:0)
             if author {
@@ -34,7 +34,7 @@ struct ToolsAbout:View {
                     HStack(spacing:8) {
                         Text("macOS").padding(.horizontal,8).padding(.vertical,2)
                             .background(style.selection,in:Capsule())
-                        Text("基线版本 "+Package.version).opacity(0.85)
+                        Text(NativeText.localized("基线版本 ")+Package.version).opacity(0.85)
                     }.font(.system(size:12))
                 }
             }
@@ -55,7 +55,7 @@ struct ToolsAbout:View {
             } label:{
                 HStack(spacing:12) {
                     LauncherGlyph(symbol:icon,size:20)
-                    Text(title).font(.system(size:14,weight:.semibold))
+                    Text(NativeText.localized(title)).font(.system(size:14,weight:.semibold))
                     Spacer()
                     Image(systemName:"chevron.down").rotationEffect(.degrees(expanded ? 180:0))
                 }.frame(minHeight:52)

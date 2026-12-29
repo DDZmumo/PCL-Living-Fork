@@ -8,6 +8,12 @@ public static class MmcBoundedArchiveClassifier {
     private static readonly string[] OtherRootMarkers = ["manifest.json", "modrinth.index.json", "modpack.json", "modpack.zip", "modpack.mrpack"];
     public static bool IsMmcCandidate(string archivePath) {
         using FileStream file = new(archivePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        return IsMmcCandidate(file, ulong.MaxValue, ulong.MaxValue);
+    }
+
+    /// <summary>Check the names and budgets on the same handle the host will open with ZipArchive.</summary>
+    public static bool IsMmcCandidate(FileStream file, ulong maxEntries, ulong maxDirectoryBytes, CancellationToken token = default) {
+        token.ThrowIfCancellationRequested();
         if (file.Length < 22) throw new InvalidDataException("Archive end record is missing.");
         int tailSize = (int)Math.Min(file.Length, 65557); byte[] tail = new byte[tailSize];
         file.Position = file.Length - tailSize; file.ReadExactly(tail); int end = -1;
@@ -26,10 +32,13 @@ public static class MmcBoundedArchiveClassifier {
             entries = U64(record.AsSpan(32)); length = U64(record.AsSpan(40)); offset = U64(record.AsSpan(48));
         } else if (U16(tail.AsSpan(end + 8)) != entries) throw new InvalidDataException("Multi-disk archives are unsupported.");
         if (offset > (ulong)file.Length || length > (ulong)file.Length - offset || offset + length > (ulong)endPosition) throw new InvalidDataException("Archive directory exceeds the source bounds.");
+        if (entries > maxEntries || length > maxDirectoryBytes) throw new InvalidDataException("Archive directory exceeds the configured limits.");
         file.Position = (long)offset; ulong remaining = length, count = 0;
         byte[] header = new byte[46], name = new byte[ushort.MaxValue];
         bool rootMmc = false, nestedMmc = false, rootMcbbs = false, otherRoot = false;
         while (remaining != 0) {
+            token.ThrowIfCancellationRequested();
+            if (count >= maxEntries) throw new InvalidDataException("Archive has too many entries.");
             if (remaining < 46) throw new InvalidDataException("Archive directory is truncated.");
             file.ReadExactly(header); if (U32(header) != 0x02014b50) throw new InvalidDataException("Archive directory entry is invalid.");
             int names = U16(header.AsSpan(28)), extra = U16(header.AsSpan(30)), comment = U16(header.AsSpan(32));

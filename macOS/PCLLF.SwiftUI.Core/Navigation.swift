@@ -58,12 +58,18 @@ enum ContentType: String, SideItem, Hashable {
     }
 }
 enum InstancePane: String, SideItem {
-    case overview = "概览", setup = "设置", login = "登录方式", java = "Java", keys = "按键管理", sync = "基础设置同步", clone = "克隆", worlds = "存档",
+    // Per-instance tools follow the modern desktop workspace. Resource panes
+    // stay in the last group so their scroll position is independent.
+    case overview = "概览", setup = "设置", login = "登录方式", java = "Java", components = "修改组件",
+         keys = "按键管理", sync = "基础设置同步", packUpdate = "整合包更新", packExport = "导出",
+         history = "还原点", clone = "克隆", worlds = "存档",
          screenshots = "截图", mods = "模组", packs = "资源包", shaders = "光影包", schematics = "投影/原理图"
-    var groupTitle:String? {self == .setup ? "版本配置" : self == .clone ? "版本工具" : self == .worlds ? "游戏资源" : nil}
+    var groupTitle:String? {self == .setup ? "版本配置" : self == .packUpdate ? "版本工具" : self == .worlds ? "游戏资源" : nil}
     var icon:String {
         switch self {
         case .overview:return "cube";case .mods:return "puzzlepiece.extension";case .worlds:return "globe.asia.australia"
+        case .components:return "square.stack.3d.up";case .packUpdate:return "arrow.triangle.2.circlepath"
+        case .packExport:return "square.and.arrow.up";case .history:return "clock.arrow.circlepath"
         case .login:return "person";case .setup:return "gearshape";case .java:return "cup.and.saucer";case .sync:return "slider.horizontal.3"
         case .keys:return "keyboard";case .clone:return "doc.on.doc";case .screenshots:return "photo"
         case .packs:return "square.stack.3d.up";case .shaders:return "sun.max";case .schematics:return "cube.transparent"
@@ -72,17 +78,20 @@ enum InstancePane: String, SideItem {
 }
 enum SettingsPane: String, SideItem {
     case launch = "启动选项", java = "Java", sync = "游戏设置同步", storage = "游戏目录", resources = "下载与资源", backup = "备份与还原", appearance = "个性化", general = "通用"
+    case language = "语言", experiments = "实验功能", update = "更新"
     var groupTitle:String? {self == .launch ? "游戏" : self == .storage ? "资源与存档" : self == .appearance ? "启动器" : nil}
     var icon:String {
         switch self {case .launch:return "play";case .java:return "cup.and.saucer";case .storage:return "folder";case .appearance:return "tshirt"
-        case .sync:return "slider.horizontal.3";case .resources:return "arrow.down.to.line";case .backup:return "externaldrive";case .general:return "square.grid.2x2"}
+        case .sync:return "slider.horizontal.3";case .resources:return "arrow.down.to.line";case .backup:return "externaldrive";case .general:return "square.grid.2x2"
+        case .language:return "globe";case .experiments:return "flask";case .update:return "arrow.clockwise"}
     }
 }
 enum Tool: String, SideItem {
+    case assistant = "LivingAgent"
     case schematics = "投影管理", explorer = "种子探索器", toolbox = "工具百宝箱", tasks = "任务管理", help = "帮助", console = "日志", links = "友情链接", about = "关于与鸣谢"
-    var groupTitle:String? {self == .schematics ? "工具" : self == .help ? "帮助与信息":nil}
+    var groupTitle:String? {self == .assistant ? "工具" : self == .help ? "帮助与信息":nil}
     var icon:String {
-        switch self {case .schematics:return "cube.transparent";case .explorer:return "globe.asia.australia";case .toolbox:return "shippingbox";case .tasks:return "tray.full";case .console:return "terminal";case .help:return "questionmark.circle";case .links:return "link";case .about:return "info.circle"}
+        switch self {case .assistant:return "sparkles";case .schematics:return "cube.transparent";case .explorer:return "globe.asia.australia";case .toolbox:return "shippingbox";case .tasks:return "tray.full";case .console:return "terminal";case .help:return "questionmark.circle";case .links:return "link";case .about:return "info.circle"}
     }
 }
 enum Page: Hashable {

@@ -22,8 +22,9 @@ internal static partial class Host {
         ConfirmInstaller(input);
         string game = profile.Value<string>("clientVersion")!;
         var runtime = ParseProfile(game, game, profile);
-        string executable = SelectJava(InstalledJava(), SelectedJava(input, input.Value<string>("id") ?? game), runtime.Java, null,
-            forgeLike: true);
+        string? selected = SelectedJava(input,input.Value<string>("id") ?? game);
+        string executable = SelectJava(string.IsNullOrEmpty(selected) ? InstalledJava(input) : [],selected,
+            runtime.Java,null,forgeLike:true);
         var entries = await LoaderEntries(game, loader == ModLoaders.Forge ? "forge" : "neoforge", token);
         pin ??= entries.FirstOrDefault()?.version;
         if (pin == null || !entries.Any(e => e.version == pin))
@@ -44,23 +45,13 @@ internal static partial class Host {
         // Only an artifact selected from the official index may become executable.
         // Neither an imported version JSON nor a pack can supply a processor URL.
         Report($"下载并校验 {plan.Loader} {plan.Version} 官方安装器", 0.66);
-        var digest = (await InstallText(plan.Url + ".sha256", token, limit: 512)).Trim();
-        if (digest.Length != 64 || !digest.All(char.IsAsciiHexDigit))
-            throw new InvalidDataException("官方安装器缺少有效的 SHA-256 校验值。");
         var temp = Directory.CreateTempSubdirectory("pcl-loader-");
         var privateRoot = DirectoryBinding.Capture(temp.FullName);
         var instance = DirectoryBinding.Capture(Under(root, stage));
         try {
             string workspace = Root(new JObject { ["root"] = temp.FullName });
             string jar = Under(workspace, "installer.jar");
-            TransferMetrics.BeginBatch(1);
-            await using (var file = new FileStream(jar, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 65536, true)) {
-                await FetchInstallFile(plan.Url, file, 64 * 1024 * 1024, token);
-                file.Position = 0;
-                if (!Convert.ToHexString(await SHA256.HashDataAsync(new TransferMetrics.Reader(file), token)).Equals(digest, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException("安装器 SHA-256 校验失败，已停止执行。");
-            }
-            TransferMetrics.FileDone();
+            await FetchForgeArtifact(plan.Url,jar,token);
             JObject overlay, installer;
             using (var archive = ZipFile.OpenRead(jar)) {
                 installer = InstallerDocument(archive, "install_profile.json");

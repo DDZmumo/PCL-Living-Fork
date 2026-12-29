@@ -21,7 +21,8 @@ struct WorkbenchView:View {
         WorkbenchStyle(dark:dark, glass:store.settings.material && store.settings.visualPreset != .performance && !reduceTransparency && contrast != .increased,
                        motion:store.settings.effects && store.settings.visualPreset != .performance && !reduceMotion && contrast != .increased,
                        strength:store.settings.transparency,
-                       selectionTone:contrast == .increased ? nil:(tonePreview ?? store.settings.selectionTone))
+                       selectionTone:contrast == .increased ? nil:(tonePreview ?? store.settings.selectionTone),
+                       railTint:contrast == .increased ? nil:WallpaperPalette.rail(settings:store.settings,dark:dark,picture:video?.poster ?? customPicture))
     }
     var body:some View {
         let palette = style
@@ -29,11 +30,10 @@ struct WorkbenchView:View {
             NavigationRail()
                 .frame(width:store.settings.expanded ? 168:64)
             GeometryReader { proxy in
-                let scene = wallpaper(size:proxy.size)
+                let scene=WallpaperScene.selected(store.settings,image:customPicture,video:video,size:proxy.size,style:palette)
                 ZStack {
-                    if palette.glass {Vibrancy(material:.underWindowBackground,dark:dark)}
-                    else {palette.paper}
-                    scene.layer(false).transition(.opacity).allowsHitTesting(false)
+                    WorkbenchBackdrop(style:palette,scene:scene)
+                    MusicSpectrumLayer().allowsHitTesting(false)
                     if store.taskManagerActive && !store.nav.accountsVisible {
                         DownloadThreads().allowsHitTesting(false)
                     }
@@ -50,7 +50,7 @@ struct WorkbenchView:View {
                 .frame(width:proxy.size.width,height:proxy.size.height)
                 .clipShape(RoundedRectangle(cornerRadius:12))
                 .overlay(RoundedRectangle(cornerRadius:12).strokeBorder(palette.border).allowsHitTesting(false))
-                .overlay(alignment:.bottomTrailing) {FloatingActions()}
+                .overlay(alignment:.bottomTrailing) {MusicDockHost()}
                 .environment(\.wallpaperScene,scene)
                 .coordinateSpace(name:"WallpaperViewport")
             }
@@ -60,7 +60,7 @@ struct WorkbenchView:View {
         .background(Color.clear)
         .animation(palette.motion ? WorkbenchMotion.side:nil,value:store.nav.accountsVisible)
         .overlay(alignment:.topTrailing) {chrome}
-        .disabled(store.panel != nil)
+        .disabled(store.panel != nil || store.updatingApplication)
         .accessibilityHidden(store.panel != nil)
         .overlay {
             if let panel = store.panel {
@@ -74,20 +74,35 @@ struct WorkbenchView:View {
         .overlay(alignment:.bottom) {
             if let note = store.notification {
                 Button {store.dismissNotice()} label:{
-                    Text(note.text).font(.system(size:13,weight:.medium)).lineLimit(4)
+                    Text(NativeText.message(note.text)).font(.system(size:13,weight:.medium)).lineLimit(4)
                         .padding(.horizontal,16).padding(.vertical,12).frame(maxWidth:490)
                 }.buttonStyle(Feedback()).frosted(radius:12).padding(.bottom,32)
                     .id(note.id).transition(palette.motion ? .opacity.combined(with:.offset(y:10)):.identity)
             }
         }
         .animation(palette.fade,value:store.notification?.id)
+        .modifier(RunDiagnosticsNotice())
         .animation(palette.motion ? WorkbenchMotion.rail:nil,value:store.settings.expanded)
         .animation(palette.fade,value:dark)
+        .transaction {transaction in
+            if let speed=store.settings.motionRate,speed != 1,palette.motion {
+                transaction.animation = transaction.animation?.speed(min(3,max(0.25,speed)))
+            }
+        }
+        .allowsHitTesting(!store.guiding)
+        .accessibilityHidden(store.guiding)
+        .overlayPreferenceValue(GuideTargets.self) {frames in
+            if let guide=store.settings.guide,guide.pending {
+                FirstRun(anchors:frames,value:guide)
+            }
+        }
         .foregroundStyle(palette.ink)
         .alert(item:$store.failure) {
-            Alert(title:Text("无法完成操作"),message:Text($0.text),dismissButton:.default(Text("知道了")))
+            Alert(title:Text("无法完成操作"),message:Text(NativeText.message($0.text)),dismissButton:.default(Text("知道了")))
         }
         .environment(\.workbench,palette)
+        .environment(\.locale,NativeText.locale(store.settings.language))
+        .id(NativeText.language(store.settings.language))
         .environment(\.tonePreview,$tonePreview)
         .environment(\.colorScheme,dark ? .dark:.light)
         .ignoresSafeArea()
@@ -114,15 +129,6 @@ struct WorkbenchView:View {
             let bytes = await Task.detached(priority:.utility) {try? Data(contentsOf:URL(fileURLWithPath:path),options:.mappedIfSafe)}.value
             if !Task.isCancelled {customPicture = bytes.flatMap(NSImage.init(data:))}
         }
-    }
-    private func wallpaper(size:CGSize)->WallpaperScene {
-        let name = dark ? "DefaultBackgroundNight":"DefaultBackground"
-        let picture = video?.poster ?? customPicture ?? Artwork.image(name)
-        let texture = style.glass ? WallpaperScene.texture(for:picture,quality:store.settings.visualPreset == .quality) : picture
-        return WallpaperScene(picture:picture,texture:texture,size:size,fit:store.settings.pictureFit ?? .automatic,
-            opacity:store.settings.pictureOpacity ?? 1,blur:store.settings.pictureBlur ?? 0,
-            identity:video != nil ? (store.settings.videoWallpaper ?? name) : customPicture == nil ? name:store.settings.wallpaper,
-            player:video?.player,paused:store.settings.videoPaused == true)
     }
     private var chrome:some View {
         WindowControls(dark:dark,motion:style.motion) {store.settings.theme = dark ? .light:.dark}
@@ -160,15 +166,16 @@ private struct NavigationRail:View {
                     if wide {Text("PCL-LF").font(.system(size:15.5,weight:.semibold)).lineLimit(1)}
                 }.frame(maxWidth:.infinity,alignment:wide ? .leading:.center).padding(.leading,wide ? 8:0).frame(height:62).padding(.top,5).padding(.bottom,12)
                 VStack(spacing:spacing) {
-                    ForEach(SectionID.allCases.filter {store.showHiddenNavigation || store.settings.isVisible($0)}) { tab in
-                        RailButton(symbol:tab.symbol,title:tab.rawValue,wide:wide,
+                    ForEach(SectionID.allCases.filter {store.guiding || store.showHiddenNavigation || store.settings.isVisible($0)}) { tab in
+                        RailButton(symbol:tab.symbol,title:NativeText.localized(tab.rawValue),wide:wide,
                                    active:!store.nav.accountsVisible && store.nav.active == tab,selection:selection) {
                             store.showSection(tab)
                         }
+                        .guideAnchor(.rail(tab))
                     }
                 }.animation(style.motion ? WorkbenchMotion.selection:nil,value:store.nav.active)
                 Spacer(minLength:8)
-                RailButton(symbol:"chevron.left",title:wide ? "收起侧栏":"展开侧栏",wide:wide,
+                RailButton(symbol:"chevron.left",title:NativeText.localized(wide ? "收起侧栏":"展开侧栏"),wide:wide,
                            active:false,selection:selection,rotate:wide) {store.settings.expanded.toggle()}
                     .padding(.bottom,8)
             }.padding(.horizontal,8).frosted(rail:true)
@@ -195,7 +202,10 @@ private struct RailButton:View {
             HStack(spacing:0) {
                 LauncherGlyph(symbol:symbol,size:symbol == "chevron.left" ? 17:22).frame(width:48)
                     .rotationEffect(.degrees(rotate ? 180:0))
-                if wide { Text(title).font(.system(size:14,weight:.medium)).lineLimit(1);Spacer(minLength:0) }
+                if wide {
+                    Text(title).font(.system(size:14,weight:.medium)).lineLimit(1).minimumScaleFactor(0.8)
+                    Spacer(minLength:0)
+                }
             }.frame(maxWidth:.infinity,minHeight:42)
             .background {
                 if active {
@@ -238,6 +248,8 @@ private struct Workspace:View {
                 if page == .home {
                     HomePanel().frame(width:side).frosted().padding(inset)
                         .transition(style.motion ? .opacity.combined(with:.scale(scale:0.96,anchor:.leading)):.identity)
+                    HomeWorkspace(agent:store.assistant).frame(maxWidth:.infinity,maxHeight:.infinity)
+                        .transition(style.motion ? WorkbenchMotion.swap(direction:-1):.identity)
                 } else {
                     ZStack {
                         Group {
@@ -252,7 +264,7 @@ private struct Workspace:View {
                             if store.nav.showBackButton {
                                 IconAction(symbol:"chevron.left",help:"返回",size:28) {store.nav.back()}
                             }
-                            Text(page.title).font(.system(size:24,weight:.bold)).lineLimit(1)
+                            Text(page.localizedTitle).font(.system(size:24,weight:.bold)).lineLimit(1).minimumScaleFactor(0.8)
                                 .background {CaptionFrost().padding(-8).blur(radius:8).opacity(0.7)}
                                 .id(page.title).transition(.opacity)
                         }.padding(.leading,24).padding(.trailing,52)
@@ -289,8 +301,8 @@ private struct PageBody:View {
             case .download(let type):DownloadContent(kind:type)
             case .project(let project):StackPage {ResourceForm(project:project)}
             case .favorites:FavoritesContent()
-            case .servers:LobbyPage()
-            case .settings(let pane):SettingsPage(pane:pane)
+            case .servers:LobbyPage(live:store.lobby)
+            case .settings(let pane):SettingsPage(pane:pane).id(store.settingsRevision)
             case .tools(let tool):ToolsPage(tool:tool)
             }
         }.allowsHitTesting(store.nav.page == page).accessibilityHidden(store.nav.page != page)

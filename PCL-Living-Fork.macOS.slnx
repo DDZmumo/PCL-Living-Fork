@@ -1,7 +1,9 @@
 <Solution>
   <Folder Name="/Shared/">
+    <Project Path="PCLLF.Agent.Core/PCLLF.Agent.Core.csproj" />
     <Project Path="modern/Core/PCLLF.Core.csproj" />
     <Project Path="PCLLF.MMCC.Core/PCLLF.MMCC.Core.csproj" />
+    <Project Path="PCLLF.WorldPreview.Core/PCLLF.WorldPreview.Core.csproj" />
     <Project Path="SchematicKit.Core/SchematicKit.Core.csproj" />
     <Project Path="MeloongCore/Shared/MeloongCore.csproj" />
   </Folder>
@@ -11,6 +13,8 @@
     <File Path="macOS/README.md" />
   </Folder>
   <Folder Name="/Tests/">
+    <Project Path="tests/PCLLF.WorldPreview.Tests/PCLLF.WorldPreview.Tests.csproj" />
+    <Project Path="tests/PCLLF.Agent.Tests/PCLLF.Agent.Tests.csproj" />
     <Project Path="macOS/InstallChecks/InstallChecks.csproj" />
     <Project Path="macOS/Tests/AccountTests.csproj" />
     <Project Path="macOS/Tests/CurseChecks/CurseChecks.csproj" />

@@ -13,6 +13,16 @@ struct ResourceForm:View {
     @State private var translating = false
     @State private var shown = false
     @State private var translationFailed = false
+    @State private var starVersions:[ResourceRelease]?
+    @State private var selectedVersion:String?
+    @State private var stars = false
+    @State private var switched = false
+    @State private var additionalTypes:[String]?
+    private var effective:Project {
+        var source = project
+        if additionalTypes?.count == 2 {source.kinds = additionalTypes}
+        return switched && source.otherKind != nil ? source.asType(source.otherKind!):source
+    }
     private var note:String? {store.settings.resourceNotes?[project.id]}
 
     private func field(_ title:String,_ value:String) -> some View {
@@ -37,7 +47,7 @@ struct ResourceForm:View {
         Task {
             defer {translating = false}
             do {
-                let reply:Translation = try await Core.call(.resourceIndex,["action":"translate","root":store.storage.directory.path,
+                let reply:Translation = try await Core.call(.resourceIndex,["action":"translate","root":try store.cacheRoot().path,
                     "project":project.id,"summary":project.summary])
                 translated = reply.text
                 shown = true
@@ -70,9 +80,21 @@ struct ResourceForm:View {
                     DownloadCaption(title:project.title,info:[project.author,project.rangeLabel,project.platformTitle].filter{!$0.isEmpty}.joined(separator:" · "))
                     ProjectHeart(project:project)
                 }.frame(height:52)
-                HStack(spacing:10) {
+                LazyVGrid(columns:[GridItem(.adaptive(minimum:138,maximum:190),spacing:8)],alignment:.leading,spacing:8) {
                     if let url = project.webURL {
                         Action(title:"转到 "+project.platformTitle){NSWorkspace.shared.open(url)}.disabled(store.preview)
+                    }
+                    if effective.category == .mod {
+                        Action(title:"模组星图",symbol:"point.3.connected.trianglepath.dotted"){stars = true}
+                            .disabled(starVersions?.isEmpty != false)
+                    }
+                    if let url = project.wikiURL {
+                        Action(title:"转到 MC 百科"){NSWorkspace.shared.open(url)}.disabled(store.preview)
+                    }
+                    if let other = project.alternateID {
+                        Action(title:other.hasPrefix("cf:") ? "查看 CurseForge":"查看 Modrinth") {
+                            store.openCatalogProject(other)
+                        }.disabled(store.preview)
                     }
                     Action(title:"复制名称"){copyText(project.title);store.show("已复制资源名称")}
                     Action(title:note == nil ? "添加备注":"编辑备注"){draft = note ?? "";editing = true}
@@ -121,8 +143,24 @@ struct ResourceForm:View {
             }
             if project.isCurseForge && (project.kind == "modpack" || project.kind == "map") {CurseArchiveView(project:project)}
             else if project.category == .modpack {ModpackContent(project:project)}
-            else {ResourceVersions(project:project)}
+            else {
+                if let alternative = effective.otherKind {
+                    HStack {
+                        Text(NativeText.format("以下是这个项目的{0}版本。",NativeText.localized(effective.category!.rawValue)))
+                            .font(.system(size:13)).fixedSize(horizontal:false,vertical:true)
+                        Spacer()
+                        Action(title:NativeText.format("查看{0}版本",NativeText.localized(alternative.rawValue)),symbol:"arrow.left.arrow.right") {
+                            withAnimation(style.spring) {starVersions = nil;selectedVersion = nil;switched.toggle()}
+                        }
+                    }.padding(14).frosted()
+                }
+                ResourceVersions(project:effective,options:$starVersions,selected:$selectedVersion,additionalTypes:$additionalTypes)
+                    .id(effective.kind)
+            }
         }.animation(style.spring,value:editing)
+            .sheet(isPresented:$stars) {
+                ResourceStarSheet(project:effective,versions:starVersions ?? [],initial:selectedVersion)
+            }
     }
 }
 
@@ -156,8 +194,6 @@ struct ResourceRelease:Identifiable,Decodable {
     }
 }
 
-private struct ResourceIndex:Decodable {let versions:[ResourceRelease]}
-
 private struct ResourceVersions:View {
     @EnvironmentObject private var store:WorkbenchStore
     @Environment(\.workbench) private var style
@@ -166,11 +202,10 @@ private struct ResourceVersions:View {
     @State private var game = ""
     @State private var loader = ""
     @State private var channel = ""
-    @State private var options:[ResourceRelease]?
-    @State private var selected:String?
-    @State private var error:String?
+    @Binding var options:[ResourceRelease]?
+    @Binding var selected:String?
+    @Binding var additionalTypes:[String]?
     @State private var expanded = Set<String>()
-    @State private var retry = 0
     private var choices:[Instance] {
         store.scan.instances.filter {item in
             guard item.ready || item.needsJava,!item.version.isEmpty else {return false}
@@ -180,7 +215,7 @@ private struct ResourceVersions:View {
     }
     private var destination:Instance? {choices.first{$0.id == target}}
     private var games:[String] {
-        let versions = Set((options ?? []).flatMap(\.games)).union([game])
+        let versions = Set((options ?? []).flatMap(\.games)).union([game]).union(project.gameVersions ?? [])
         return [""]+versions.filter{!$0.isEmpty}.sorted{$0.localizedStandardCompare($1) == .orderedDescending}
     }
     private var loaders:[String] {
@@ -257,24 +292,11 @@ private struct ResourceVersions:View {
     }
 
     var body:some View {
-        Group {
-            if let options {
-                filter
-                rows(options)
-            } else {DownloadStatus(message:"正在获取版本列表",error:error){retry += 1}.frosted()}
+        ReleaseFeed(project:project,game:game,versions:$options,types:$additionalTypes) {list in
+            filter
+            rows(list)
         }
-        .onAppear {if let current = store.current,choices.contains(current) {target = current.id;setTarget(current)}}
-        .task(id:retry) {
-            options = nil
-            error = nil
-            if store.preview {options = store.downloadHistory.previewVersions[project.id] ?? [];return}
-            do {
-                let list:ResourceIndex = try await Core.call(.resourceIndex,["project":project.id,"kind":project.kind])
-                try Task.checkCancellation()
-                options = list.versions
-            } catch where Task.isCancelled {return}
-            catch {self.error = error.localizedDescription}
-        }
+        .onAppear {if let current=store.current,choices.contains(current) {target=current.id;setTarget(current)}}
         .onChange(of:target){_ in setTarget(destination)}
         .onChange(of:[game,loader,channel]){_ in selected = nil;expanded.removeAll()}
         .onChange(of:choices.map(\.id)){if !$0.contains(target) {target = ""}}
@@ -292,13 +314,13 @@ private struct ResourceInstall:View {
     @State private var readingWorlds = false
     @State private var error:String?
     @State private var trusted = false
-    @State private var fill = false
+    @State private var reviewing = false
     @State private var names:[String:String] = [:]
     private var dataPack:Bool {project.category == .datapack}
     private var ids:[String] {Array(Set(version.required.compactMap(\.project))).sorted()}
     private func folder(_ item:Instance)->URL {
         let suffix = dataPack ? "saves/"+world+"/datapacks":project.category == .mod ? "mods":project.category == .shader ? "shaderpacks":"resourcepacks"
-        return store.folder(item.id).appendingPathComponent(suffix)
+        return store.gameFolder(item.id).appendingPathComponent(suffix)
     }
 
     @ViewBuilder private var dependencies:some View {
@@ -309,15 +331,16 @@ private struct ResourceInstall:View {
                     Link(destination:url) {
                         Label((names[id] ?? id)+(dep.revision.map{" · "+$0} ?? ""),systemImage:"arrow.up.right.square")
                     }.disabled(store.preview)
-                } else {Text(dep.file ?? dep.revision ?? "请在项目页核对依赖。")}
+                } else {Text(dep.file ?? dep.revision ?? NativeText.localized("请在项目页核对依赖。"))}
             }
-            if !fill {Text("请先核对并另行安装所需依赖。").font(.caption)}
+            if project.category != .mod {Text("请先核对并另行安装所需依赖。").font(.caption)}
         }
     }
 
     var body:some View {
         VStack(alignment:.leading,spacing:10) {
-            Text(version.file).textSelection(.enabled).lineLimit(2).truncationMode(.middle)
+            Text(project.suggestedName(version.file,style:store.settings.resourceNaming))
+                .textSelection(.enabled).lineLimit(2).truncationMode(.middle).help(version.file)
             dependencies
             if let item,version.matches(item,kind:project.category) {
                 if dataPack {
@@ -335,15 +358,17 @@ private struct ResourceInstall:View {
                 if dataPack {Text("数据包可在存档中运行命令，请先备份。").font(.caption)}
                 if project.category == .shader {Text("请确认已安装兼容光影的模组。").font(.caption)}
                 if project.category == .mod {
-                    Toggle("自动补全必需依赖（包括间接依赖）",isOn:$fill).toggleStyle(WorkbenchCheckBox())
-                        .onChange(of:fill){_ in trusted = false}
-                    if fill {Text("将向资源平台查询本地文件指纹，并下载、校验及安装依赖。").font(.caption)}
+                    Text("先检查版本、前置和本地冲突，再确认安装。").font(.caption)
+                    Action(title:"检查并安装 Mod",symbol:"checklist",prominent:true){reviewing = true}
+                        .disabled(store.exclusiveBusy || store.preview || store.scanning)
+                        .sheet(isPresented:$reviewing) {InstallReviewSheet(projects:[project],kind:.mod,exact:version,initial:item)}
+                } else {
+                    Toggle("我已核对版本和依赖，并信任此来源",isOn:$trusted).toggleStyle(WorkbenchCheckBox())
+                    Action(title:"安装"+(project.category?.rawValue ?? "资源"),symbol:"arrow.down.to.line",prominent:true){
+                        if dataPack {installDataPack(item)}
+                        else {store.installProject(project,for:item,revision:version.id)}
+                    }.disabled(store.exclusiveBusy || store.preview || store.scanning || !trusted || (dataPack && !worlds.contains{$0.id == world}))
                 }
-                Toggle("我已核对版本和依赖，并信任此来源",isOn:$trusted).toggleStyle(WorkbenchCheckBox())
-                Action(title:"安装"+(project.category?.rawValue ?? "资源"),symbol:"arrow.down.to.line",prominent:true){
-                    if dataPack {installDataPack(item)}
-                    else {store.installProject(project,for:item,revision:version.id,fillDependencies:fill)}
-                }.disabled(store.exclusiveBusy || store.preview || store.scanning || !trusted || (dataPack && !worlds.contains{$0.id == world}))
             } else {
                 Text(item == nil ? "请先选择安装到的实例。":"所选版本与目标实例不兼容，请选择其他版本或实例。").font(.callout)
             }
@@ -355,12 +380,17 @@ private struct ResourceInstall:View {
             let list:Reply? = try? await Core.call(.resourceIndex,["action":"dependencies","project":project.id,"ids":ids])
             if !Task.isCancelled {names = list?.names ?? [:]}
         }
-        .task(id:item?.id) {
+        .task(id:item.map{store.resourceScope($0.id)}) {
+            trusted = false
+            world = ""
+            worlds = []
+            error = nil
             guard dataPack,!store.preview,let item else {return}
             readingWorlds = true
             defer {readingWorlds = false}
             do {
-                let list:Details = try await Core.call(.inspect,["root":store.root.path,"gameVolume":store.settings.gameVolume ?? "","id":item.id])
+                let list:Details = try await Core.call(.inspect,["root":store.root.path,"gameVolume":store.settings.gameVolume ?? "",
+                                                                "id":item.id,"shared":store.isShared(item.id)])
                 if !Task.isCancelled {worlds = list.worlds}
             } catch where Task.isCancelled {return}
             catch {self.error = error.localizedDescription}
@@ -370,9 +400,11 @@ private struct ResourceInstall:View {
     private func installDataPack(_ item:Instance) {
         guard worlds.contains(where:{$0.id == world}) else {return}
         let params:Parameters = ["root":store.root.path,"gameVolume":store.settings.gameVolume ?? "","id":item.id,
-            "project":project.id,"kind":"datapack","version":item.version,"loader":item.loader,"world":world,"revision":version.id]
-        store.perform("下载数据包",kind:.transfer,key:"data:"+item.id+"/"+world+"/"+project.id){report in
-            let result:PublishedFile = try await Core.call(.resource,params,report:report)
+            "shared":store.isShared(item.id),"project":project.id,"kind":"datapack","version":item.version,
+            "loader":item.loader,"world":world,"revision":version.id]
+        let scope = store.resourceScope(item.id)
+        store.perform("下载数据包",kind:.transfer,key:"data:"+scope+"/"+world+"/"+project.id,scope:scope){report in
+            let result:PublishedFile = try await Core.call(.resource,project.namingInput(params,settings:store.settings),report:report)
             store.resourcesChanged()
             return "已安装数据包 "+result.id+(result.warning ?? "")
         }
@@ -445,9 +477,9 @@ private struct ResourceVersionRow:View {
     private func save() {
         guard enabled,let digest = version.sha512 ?? version.sha1 else {return}
         let dialog = NSSavePanel()
-        dialog.title = "另存为"
-        dialog.message = "仅保存所选文件，不安装或运行。请确认项目来源，已有文件不会被覆盖。"
-        dialog.nameFieldStringValue = version.file
+        dialog.title = NativeText.localized("另存为")
+        dialog.message = NativeText.localized("仅保存所选文件，不安装或运行。请确认项目来源，已有文件不会被覆盖。")
+        dialog.nameFieldStringValue = project.suggestedName(version.file,style:store.settings.resourceNaming)
         dialog.canCreateDirectories = true
         guard dialog.runModal() == .OK,let url = dialog.url,!store.exclusiveBusy else {return}
         let suffix = (version.file as NSString).pathExtension.lowercased()

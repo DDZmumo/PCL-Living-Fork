@@ -61,7 +61,7 @@ internal static partial class Host {
         string root = Root(input);
         string directory = InstanceDirectory(input);
         string mods = Under(directory,"mods");
-        var context = DependencyContext(directory,ReadProfile(root,Path.GetFileName(directory)));
+        var context = DependencyContext(directory,ReadProfile(root,Name(input.Value<string>("id") ?? "")));
         bool rebuild = input.Value<bool>("rebuild");
         string? file = input.Value<string>("file");
         bool graph = rebuild || file != null || input.Value<bool>("graph");
@@ -69,7 +69,7 @@ internal static partial class Host {
         if (graph) {
             // LF's index key folds case. Give every instance its own physical
             // namespace so two distinct APFS volumes/names never share a tree.
-            Inspector.Index.CacheDirectory = Under(root,".workbench",Path.GetFileName(directory),"dependency-index");
+            Inspector.Index.CacheDirectory = Under(root,".workbench",directory == root ? ".shared" : Path.GetFileName(directory),"dependency-index");
             if (rebuild) Report("更新依赖索引",0.05);
             try {
                 report = rebuild ? Inspector.RebuildIndex(mods,context,token) : Inspector.Inspect(mods,context,token);
@@ -89,8 +89,10 @@ internal static partial class Host {
         if (report.MetadataIncomplete) warnings = warnings.Prepend("部分模组的元数据不完整，缺少依赖的提示需要手动核对。");
         if (!graph) return new { count, errors = Summarize(errors), warnings = Summarize(warnings) };
         var rows = DependencyRows(mods,report,file,token);
+        var links = DependencyLinks(report,token).Take(16001).ToArray();
         if (rebuild) Report("依赖索引已更新",1);
         return new {count,errors=Summarize(errors),warnings=Summarize(warnings),mods=rows,
+            links=links.Take(16000),truncated=links.Length>16000,
             indexHit=report.IndexHit,indexPersisted=report.IndexPersisted,archivesRead=report.IndexArchivesRead};
 
         static string[] Summarize(IEnumerable<string> messages) {
@@ -106,6 +108,49 @@ internal static partial class Host {
                 return lines[..limit];
             }
             return lines;
+        }
+    }
+
+    // Keep physical file names case-sensitive. The solver, including Fabric's
+    // interchangeable embedded providers, owns the classification of each edge.
+    private static IEnumerable<NetworkLink> DependencyLinks(MacDependency.Report report,CancellationToken token) {
+        var alternatives = Inspector.FabricGraphProviderAlternatives(report);
+        static string Short(string value) => value.Length>180 ? value[..180]+"…":value;
+        static string FileID(MacDependency.Mod mod) => Path.GetFileName(mod.RootPath) ?? "";
+        foreach (var issue in report.Issues.Where(i=>i.KindValue is ModDependencyIssueKind.DuplicateId or ModDependencyIssueKind.Incompatible)) {
+            token.ThrowIfCancellationRequested();
+            string owner = FileID(issue.Owner);
+            if (owner == "" || issue.Owner.IsBuiltin) continue;
+            string kind = issue.KindValue==ModDependencyIssueKind.DuplicateId ? "duplicate":"conflict";
+            foreach (var id in issue.RelatedMods.Where(mod=>!mod.IsBuiltin).Select(FileID).Distinct()) {
+                if (id.Length==0 || id==owner) continue;
+                yield return new(owner,id,kind,!issue.IsError,Short(issue.Message));
+            }
+        }
+        foreach (var edge in report.Edges) {
+            token.ThrowIfCancellationRequested();
+            if (!edge.Evaluated || edge.ConditionBypassed || edge.Owner.IsBuiltin || edge.Owner.IsCandidate ||
+                edge.Requirement.KindValue is ModDependencyKind.Conflict or ModDependencyKind.Incompatible) continue;
+            string owner = FileID(edge.Owner);
+            if (owner.Length==0 || edge.Providers.Any(p=>p.IsBuiltin)) continue;
+            bool required = edge.Requirement.KindValue == ModDependencyKind.Required;
+            string detail = Short(edge.Requirement.Display);
+            var providers = alternatives.GetValueOrDefault(edge) ?? edge.Providers;
+            if (required && providers.Count==0 && edge.StateValue!=ModDependencyMatchState.Satisfied &&
+                !string.IsNullOrWhiteSpace(edge.Requirement.Id)) {
+                yield return new(owner,"requirement:"+Short(edge.Requirement.Id),"missing",true,detail);
+            }
+            foreach (var group in providers.Where(mod=>!mod.IsBuiltin && !string.IsNullOrWhiteSpace(mod.RootPath))
+                         .GroupBy(mod=>mod.RootPath,StringComparer.Ordinal)) {
+                string provider = FileID(group.First());
+                if (provider==owner) continue;
+                var relation = required ? Inspector.GraphFileProviderRelation(report,edge,group.Key,alternatives) :
+                    ModDependencyFileProviderKind.Required;
+                if (relation==ModDependencyFileProviderKind.None) continue;
+                string kind = !required ? "optional":relation==ModDependencyFileProviderKind.Possible ? "alternative":
+                    edge.StateValue==ModDependencyMatchState.Unsatisfied ? "incompatible":"required";
+                yield return new(owner,provider,kind,kind=="alternative" || edge.StateValue!=ModDependencyMatchState.Satisfied,detail);
+            }
         }
     }
 }

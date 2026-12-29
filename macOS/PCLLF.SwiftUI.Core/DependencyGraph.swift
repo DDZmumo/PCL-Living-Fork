@@ -7,10 +7,14 @@ struct DependencyGraph: Decodable {
         let icon: Data?
         let enabled: Bool
         let loaderIDs, requires, dependents, issues: [String]
+        var duplicate:Bool?
+        var translatedName:String?
     }
     let count: Int
     let errors, warnings: [String]
     let mods: [Mod]
     let indexHit, indexPersisted: Bool
     let archivesRead: Int
+    var links:[ModNetwork.Link]?
+    var truncated:Bool?
 }

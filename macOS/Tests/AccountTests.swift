@@ -102,6 +102,7 @@ enum AccountTests {
         try check(try await cancelled.accounts().isEmpty, "取消后不应留下凭据")
 
         #if WORKBENCH_CHECKS
+        try await ExternalAccountChecks.run(AccountService(clientID:"fixture",credentials:Memory(),core:Script()))
         // Invalid client ID is rejected locally before any network request.
         do {
             _ = try await AccountCore().begin("invalid")

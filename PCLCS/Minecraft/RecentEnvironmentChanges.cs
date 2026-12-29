@@ -106,7 +106,7 @@ public sealed class RecentEnvironmentChangesEngine<TInstance, TChange, TReport>
         }
     }
     private Dictionary<string, string> CurrentFiles(string versionFolder, string gameRoot, CancellationToken token, int coverage) {
-        Dictionary<string, string> result = new(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, string> result = new(history.PathComparer);
         foreach (string name in history.FoldersForCoverage(coverage)) Walk(gameRoot, Path.Combine(gameRoot, name), result, token, coverage);
         foreach (string address in Directory.EnumerateFiles(gameRoot)) {
             token.ThrowIfCancellationRequested();
@@ -125,7 +125,7 @@ public sealed class RecentEnvironmentChangesEngine<TInstance, TChange, TReport>
         return result;
     }
     private Dictionary<string, string> Hashes(Dictionary<string, string> entries, CancellationToken token) {
-        Dictionary<string, string> result = new(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, string> result = new(history.PathComparer);
         long bytes = 0;
         foreach (KeyValuePair<string, string> pair in entries) {
             token.ThrowIfCancellationRequested();
@@ -210,7 +210,7 @@ public sealed class RecentEnvironmentChangesEngine<TInstance, TChange, TReport>
         if (!Regex.IsMatch(id ?? "", @"\A[a-f0-9]{32}\z")) throw new IOException("正常运行还原点编号无效。");
         JObject? files = point["files"] as JObject;
         if (files is null || files.Count > MaximumFiles) throw new IOException("正常运行环境清单无效或过大。");
-        Dictionary<string, string> baseline = new(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, string> baseline = new(history.PathComparer);
         int coverage = history.CoverageVersion(point);
         if (coverage == 1) result.Message = "此旧还原点未覆盖扩展环境目录，相关文件未纳入对照。";
         foreach (JProperty item in files.Properties()) {
@@ -221,8 +221,8 @@ public sealed class RecentEnvironmentChangesEngine<TInstance, TChange, TReport>
             baseline.Add(item.Name, hash);
         }
         Dictionary<string, string> entries = CurrentFiles(versionFolder, gameRoot, token, coverage), current = Hashes(entries, token);
-        HashSet<string> removed = new(baseline.Keys.Where(key => !current.ContainsKey(key)), StringComparer.OrdinalIgnoreCase);
-        HashSet<string> added = new(current.Keys.Where(key => !baseline.ContainsKey(key)), StringComparer.OrdinalIgnoreCase);
+        HashSet<string> removed = new(baseline.Keys.Where(key => !current.ContainsKey(key)), history.PathComparer);
+        HashSet<string> added = new(current.Keys.Where(key => !baseline.ContainsKey(key)), history.PathComparer);
         foreach (string oldKey in removed.Where(IsMod).OrderBy(key => key).ToArray()) {
             token.ThrowIfCancellationRequested();
             List<string> matches = added.Where(key => IsMod(key) && string.Equals(EnabledName(key), EnabledName(oldKey), StringComparison.OrdinalIgnoreCase)).ToList();
@@ -241,7 +241,7 @@ public sealed class RecentEnvironmentChangesEngine<TInstance, TChange, TReport>
             result.Changes.Add(Change(oldKey, newKey, "文件版本变化（按文件名配对）", entries, token));
             removed.Remove(oldKey); added.Remove(newKey);
         }
-        foreach (string key in baseline.Keys.Intersect(current.Keys, StringComparer.OrdinalIgnoreCase).OrderBy(value => value)) {
+        foreach (string key in baseline.Keys.Intersect(current.Keys, history.PathComparer).OrderBy(value => value)) {
             token.ThrowIfCancellationRequested();
             if (!SameText(baseline[key], current[key])) result.Changes.Add(Change(key, key, IsMod(key) ? "更新内容" : "修改", entries, token));
         }

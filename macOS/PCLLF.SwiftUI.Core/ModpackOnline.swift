@@ -10,7 +10,10 @@ final class PackLease {
     private let descriptor: Int32
     var file: URL { folder.appendingPathComponent("download.mrpack") }
 
-    init(title:String) throws {
+    let project,revision:String?
+    init(title:String,project:String? = nil,revision:String? = nil) throws {
+        self.project = project
+        self.revision = revision
         self.title = title
         folder = FileManager.default.temporaryDirectory.appendingPathComponent("PCLLF-pack-" + UUID().uuidString, isDirectory:true)
         try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
@@ -33,7 +36,7 @@ final class PackLease {
     }
 }
 
-private struct PackVersions: Decodable {
+struct PackVersions: Decodable {
     struct Version: Decodable, Identifiable {
         let id, number, channel, loaders, minecraft, sha512: String
         let size: Int64
@@ -108,7 +111,7 @@ struct ModpackOnline: View {
         guard !store.preview,!store.exclusiveBusy,pending == nil else {return}
         let history = store.downloadHistory
         store.perform("下载整合包 "+selected.title,kind:.transfer,key:selected.archiveKey) { [selected] update in
-            let lease = try PackLease(title:selected.title + " · " + release.number)
+            let lease = try PackLease(title:selected.title + " · " + release.number,project:selected.id,revision:release.id)
             let file:PublishedFile = try await Core.call(.packFile,[
                 "root":lease.folder.path,"project":selected.id,"revision":release.id,"sha512":release.sha512
             ],report:update)

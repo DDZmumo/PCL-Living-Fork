@@ -46,7 +46,7 @@ struct VisibilityChoices:View {
 
     private func choices<T:Hashable>(_ title:String,_ values:[T],text:@escaping(T)->String,icon:@escaping(T)->String)->some View {
         VStack(alignment:.leading,spacing:6) {
-            Text(title).font(.system(size:13,weight:.medium)).opacity(0.85)
+            Text(NativeText.localized(title)).font(.system(size:13,weight:.medium)).opacity(0.85)
             LazyVGrid(columns:[GridItem(.adaptive(minimum:142),spacing:7)],spacing:7) {
                 ForEach(values,id:\.self) {value in
                     let visible = store.settings.isVisible(value)
@@ -58,16 +58,16 @@ struct VisibilityChoices:View {
                     } label:{
                         HStack(spacing:6) {
                             LauncherGlyph(symbol:icon(value),size:15)
-                            Text(text(value)).font(.system(size:13)).lineLimit(1)
+                            Text(NativeText.localized(text(value))).font(.system(size:13)).lineLimit(1)
                             Spacer(minLength:2)
                             Image(systemName:visible ? "eye":"eye.slash").imageScale(.small)
                         }.padding(.horizontal,9).frame(minHeight:34)
                             .background(visible ? style.selection:Color.clear,in:RoundedRectangle(cornerRadius:8))
                             .overlay(RoundedRectangle(cornerRadius:8).strokeBorder(style.border))
                             .contentShape(Rectangle())
-                    }.buttonStyle(Feedback()).accessibilityLabel(text(value))
+                    }.buttonStyle(Feedback()).accessibilityLabel(NativeText.localized(text(value)))
                         .accessibilityValue(visible ? "已显示":"已隐藏")
-                        .help((visible ? "隐藏":"显示")+text(value))
+                        .help(NativeText.localized(visible ? "隐藏":"显示")+" "+NativeText.localized(text(value)))
                 }
             }
         }

@@ -17,6 +17,7 @@ internal static partial class Host {
 
     private static async Task<object> LoaderVersions(JObject input, CancellationToken token) {
         string game = Name(input.Value<string>("id") ?? "");
+        if (input.Value<string>("loader") == "optifabric") return await OptiFabricVersions(input,game,token);
         if (input.Value<string>("loader") == "optifine") return await OptiFineVersions(game,input,token);
         if (input.Value<string>("loader") == "fabric-api") return await FabricApiList(game,token);
         var versions = await LoaderEntries(game, input.Value<string>("loader") ?? "", token);
@@ -24,6 +25,7 @@ internal static partial class Host {
     }
 
     private static async Task<List<LoaderEntry>> LoaderEntries(string game, string loader, CancellationToken token) {
+        if (loader == "liteloader") return LitePin(game) is string pin ? [new(pin,!pin.EndsWith("-SNAPSHOT"))] : [];
         if (loader == "fabric") {
             var result = InstallJson(await InstallText(FabricMeta + Uri.EscapeDataString(game), token));
             return result.Select(x => x["loader"]).OfType<JObject>()

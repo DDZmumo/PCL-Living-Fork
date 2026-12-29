@@ -101,10 +101,12 @@ internal static partial class Host {
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) {
             string url = request.RequestUri!.AbsoluteUri;
+            if (Override?.Invoke(url,token) is {} requestOverride) return requestOverride;
             if (url == Client) { DuringClient?.Invoke(); CancelClient?.Cancel(); }
             token.ThrowIfCancellationRequested();
             if (request.RequestUri.Host == "resources.download.minecraft.net") Interlocked.Increment(ref AssetRequests);
-            if (request.RequestUri.Query.Length > 0) Interlocked.Increment(ref LoaderLookups);
+            if (request.RequestUri.Host == "meta.fabricmc.net" && request.RequestUri.Query.Length > 0)
+                Interlocked.Increment(ref LoaderLookups);
             byte[] bytes = url == Client && CorruptClient ? "broken"u8.ToArray() : data[url];
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) });
         }
@@ -238,8 +240,14 @@ internal static partial class Host {
             string gameRoot = temp.CreateSubdirectory("游戏目录 · Minecraft 数据").FullName;
             var request = new JObject { ["root"] = gameRoot, ["id"] = "1.21.1", ["loader"] = "vanilla" };
             string root = Root(request);
+            Environment.SetEnvironmentVariable("PCLLF_BACKUP_SUPPORT",Path.Combine(Path.GetDirectoryName(root)!,"backup-settings"));
             BindDirectory(request);
+            await CheckLobby();
+            await CheckLauncherUpdates(root);
             string java = await CheckRuntimeLinks(root);
+            await CheckJavaManager(root,java);
+            await CheckToolboxDownload(root);
+            await CheckGameCleanup(root);
             var entry = JObject.FromObject(await Catalog(request, default))["versions"]!.Single();
             Require(entry.Value<string>("id") == "1.21.1" && entry.Value<string>("date") == "2024-08-08" &&
                 entry.Value<string>("wikiSlug") == "Java版1.21.1", "Catalog contract.");
@@ -260,6 +268,7 @@ internal static partial class Host {
             Require(typeof(PCLCS.LegacyServerAddress).Assembly == typeof(PCLCS.McVersion).Assembly,
                 "Server address parser must come from the shared core.");
             Console.WriteLine("Shared version wiki mapping and server address parser passed.");
+            await CheckTransferPolicy(root);
             await CheckMetrics(request);
             await CheckLaunchPlan(root, java, "1.21.1", fabric: false, demo: true);
             await CheckLaunchPlan(root, java, "1.21.1", fabric: false, demo: false);
@@ -291,13 +300,27 @@ internal static partial class Host {
             Require(File.ReadAllText(Under(dir, "mods/test.jar")) == "keep", "Repair modified user data.");
             await CheckLaunchPlan(root, java, id, fabric: true, demo: true);
             await CheckLaunchPlan(root, java, id, fabric: true, demo: false);
+            await CheckLaunchSettings(root, java, id);
+            await CheckPersonalTemplate(root);
+            await CheckFirstLanguage(root);
+            await CheckVersionRelocation(root,java);
+            await CheckResourceOperations(root);
+            if (Environment.GetEnvironmentVariable("PCLLF_TEST_RELOCATION_VOLUME") is {Length:>0} second)
+                await CheckResourceOperations(Root(new JObject {["root"]=second}));
             Require(Server.AssetRequests == 1 && Server.LoaderLookups == 1, "Lost asset reuse or loader pin.");
 
+            await CheckLegacyProfiles(root,java);
             await CheckVersionOptions(root);
+            await CheckComponents(root);
+            CheckHistoryMove(root);
             await CheckOptiFine(root,java);
+            await CheckOptiFabric(root);
             await CheckWorldLaunch(root, java);
             await CheckForge(root, java);
             await CheckModpack(root);
+            await CheckPackageFormats(root);
+            await CheckPackUpdate(root);
+            await CheckPackExport(root);
             await CheckPublication(root, request);
             request["name"] = "../escape";
             await Reject<IOException>(() => Install(request, default));

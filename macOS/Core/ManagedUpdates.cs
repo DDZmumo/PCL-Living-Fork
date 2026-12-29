@@ -16,13 +16,13 @@ internal static partial class Host {
         string Kind,ProjectKind Type,MacProfile Profile);
     private sealed record ManagedFile(string Name,string Path,string Stamp,string Hash,string Strong,long Size);
     private sealed record UpdateChoice(ManagedFile File,string Project,ResourceVersionModel Current,
-        ResourceVersionModel? Next,string? Digest,object Details);
+        ResourceVersionModel? Next,string? Digest,object Details,string? Translation=null);
 
     private static ManagedTarget UpdateTarget(JObject input) {
         if (input["approved"]?.Type != JTokenType.Boolean || !input.Value<bool>("approved"))
             throw new IOException("请先确认允许查询文件指纹。");
         string root = Root(input), dir=InstanceDirectory(input);
-        var profile = ReadProfile(root,Path.GetFileName(dir));
+        var profile = ReadProfile(root,Name(input.Value<string>("id") ?? ""));
         string game = profile.Game.VanillaName;
         string kind = input.Value<string>("kind") switch {
             "mods"=>"mod", "packs"=>"resourcepack", "shaders"=>"shader", _=>throw new IOException("该类型不支持在线更新。")
@@ -122,8 +122,9 @@ internal static partial class Host {
             var model = new ResourceProjectModel(project,new ResourceProjectServices {StoreCache=_=>{},MirrorUrl=url=>url});
             items.Add(new(file,current.ProjectId!,current,next,sha,new {
                 id=current.ProjectId,title=model.RawName??current.ProjectId,summary=model.Description??"",author="",
-                kind=target.Kind,downloads=model.DownloadCount,icon=model.LogoUrl,website=model.Website
-            }));
+                kind=target.Kind,downloads=model.DownloadCount,icon=model.LogoUrl,website=model.Website,
+                slug=model.Slug,wikiID=model.WikiId>0 ? model.WikiId:(int?)null,translatedName=ProjectTranslation(model.Platform,model.Slug,model.RawName,target.Kind)
+            },ProjectTranslation(model.Platform,model.Slug,model.RawName,target.Kind)));
         }
         return items;
     }
@@ -137,8 +138,9 @@ internal static partial class Host {
         var next=versions.Where(v=>IsUpgrade(current,v,target)).OrderByDescending(v=>v.ReleaseDate).FirstOrDefault();
         return new(file,"cf:"+id,current,next,null,new {
             id="cf:"+id,title=model.RawName??id,summary=model.Description??"",author="",
-            kind=target.Kind,downloads=model.DownloadCount,icon=model.LogoUrl,website=model.Website
-        });
+            kind=target.Kind,downloads=model.DownloadCount,icon=model.LogoUrl,website=model.Website,
+            slug=model.Slug,wikiID=model.WikiId>0 ? model.WikiId:(int?)null,translatedName=ProjectTranslation(model.Platform,model.Slug,model.RawName,target.Kind)
+        },ProjectTranslation(model.Platform,model.Slug,model.RawName,target.Kind));
     }
 
     static async Task<object> Updates(JObject input,CancellationToken token) {
@@ -159,7 +161,7 @@ internal static partial class Host {
             try {mr=await ModrinthUpdates(target,files,token);}
             catch (Exception e) when (e is IOException or HttpRequestException or JsonException) {failed++;}
             matches.AddRange(mr);
-            if (!string.IsNullOrWhiteSpace(CurseKey(input))) {
+            if (CurseAvailable(input) && (!string.IsNullOrEmpty(CurseKey(input)) || input.Value<bool?>("useCurseForge")==true)) {
                 var known=mr.Select(m=>m.File.Name).ToHashSet(StringComparer.Ordinal);
                 foreach (var file in files.Where(f=>!known.Contains(f.Name))) {
                     try {
@@ -195,7 +197,8 @@ internal static partial class Host {
             throw new IOException("更新候选或本地文件已经变化，请重新检查更新。");
         string name=Name(next.FileName!);
         bool disabled=file.Name.EndsWith(".disabled",StringComparison.OrdinalIgnoreCase);
-        string output=disabled ? name+".disabled":name;
+        string publishedName=MaintainTranslatedName(disabled ? file.Name[..^9]:file.Name,match.Current.FileName!,name,match.Translation);
+        string output=disabled ? publishedName+".disabled":publishedName;
         string destination=Under(target.Folder,output);
         void CheckTarget() {
             token.ThrowIfCancellationRequested();
@@ -203,7 +206,7 @@ internal static partial class Host {
             var current=UpdateTarget(input);
             if (target.Game!=current.Game || target.Loader!=current.Loader || target.Profile.LoaderLabel!=current.Profile.LoaderLabel)
                 throw new IOException("实例的游戏版本或加载器已变化。");
-            foreach (string leaf in new[]{name,name+".disabled"})
+            foreach (string leaf in new[]{name,name+".disabled",publishedName,publishedName+".disabled"})
                 if (leaf!=file.Name && Path.Exists(Under(target.Folder,leaf)))
                     throw new IOException("目标同名文件已存在，未覆盖："+leaf);
             if (ResourceStamp(new FileInfo(Under(target.Folder,file.Name)))!=file.Stamp)

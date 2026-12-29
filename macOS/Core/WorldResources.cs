@@ -17,14 +17,15 @@ internal static partial class Host {
 
     // Import a single Java world, either directly in the ZIP or in a named
     // folder. Keep the source read-only and publish a verified new directory.
-    private static async Task<object> WorldResource(JObject input, CancellationToken token) {
-        string instance = InstanceDirectory(input);
+    private static Task<object> WorldResource(JObject input, CancellationToken token) =>
+        ImportWorldFile(InstanceDirectory(input),input.Value<string>("archive") ?? "",input.Value<string>("name") ?? "",token);
+
+    private static async Task<object> ImportWorldFile(string instance,string source,string name,CancellationToken token) {
         var identity = DirectoryBinding.Capture(instance);
-        string source = input.Value<string>("archive") ?? "";
         if (!Path.IsPathFullyQualified(source) || Path.GetExtension(source).ToLowerInvariant() != ".zip" ||
             new FileInfo(source) is not { Exists:true, LinkTarget:null, Length:>0 and <= 4_294_967_296L })
             throw new IOException("请选择不超过 4 GiB 的地图 ZIP 文件。");
-        string id = Name(input.Value<string>("name") ?? "");
+        string id = Name(name);
         string saves = Under(instance,"saves");
         string destination = Under(saves,id);
         if (Path.Exists(destination)) throw new IOException("同名存档已存在，请更改地图名称。");

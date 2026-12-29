@@ -12,7 +12,9 @@ using Inspector = PCLCS.ModDependencyInspection<
 
 internal static partial class Host {
     private sealed record InstalledMod(string Name,string Path,bool Enabled,long Size,string Hash);
-    private sealed record AddMod(ResourcePlatforms Source,ResourceVersionModel Version);
+    private sealed record AddMod(ResourcePlatforms Source,ResourceVersionModel Version,string? TargetName = null) {
+        internal string FileName => TargetName ?? Version.FileName!;
+    }
 
     private static async Task<Dictionary<string,InstalledMod>> DependencyInventory(string folder,CancellationToken token) {
         var result = new Dictionary<string,InstalledMod>(StringComparer.Ordinal);
@@ -31,10 +33,13 @@ internal static partial class Host {
     static async Task<object> CompleteDependencies(JObject input,CancellationToken token) {
         if (input["approved"]?.Type != JTokenType.Boolean || !input.Value<bool>("approved"))
             throw new IOException("请先确认允许查询并安装模组的必需前置。");
+        if (input.Value<string>("action") is "review" or "commit")
+            return await ReviewedResourceInstall(input,token);
         token.ThrowIfCancellationRequested();
         string dir = InstanceDirectory(input),root = Root(input),mods = Under(dir,"mods");
-        string instance = Path.GetFileName(dir);
+        string instance = Name(input.Value<string>("id") ?? "");
         var instanceBinding = DirectoryBinding.Capture(dir);
+        var versionBinding = DirectoryBinding.Capture(VersionDirectory(input));
         var profile = ReadProfile(root,instance);
         var context = DependencyContext(dir,profile);
         bool launching = input["project"] == null;
@@ -120,6 +125,7 @@ internal static partial class Host {
         void Recheck() {
             token.ThrowIfCancellationRequested();
             instanceBinding.Verify();
+            versionBinding.Verify();
             modsBinding.Verify();
             var current = ReadProfile(root,instance);
             if (InstanceDirectory(input)!=dir || current.LoaderLabel!=profile.LoaderLabel ||
@@ -137,7 +143,7 @@ internal static partial class Host {
         Directory.CreateDirectory(stage);
         var stageBinding = DirectoryBinding.Capture(stage);
         try {
-            const int parallelism=4;
+            int parallelism=TransferParallelism(4);
             TransferMetrics.BeginBatch(downloads.Count,parallelism);
             int count=0;
             await Parallel.ForEachAsync(downloads,new ParallelOptions {MaxDegreeOfParallelism=parallelism,CancellationToken=token},
@@ -168,13 +174,13 @@ internal static partial class Host {
     }
 
     private static void ValidateDependencyGraph(MacDependency.Report before,string stage,List<AddMod> downloads,
-        bool launching,CancellationToken token) {
+        bool launching,CancellationToken token,bool allowMissing = false) {
         var fresh = Inspector.ScanRaw(stage,before.Context,token,ForceFresh:true);
         if (fresh.MetadataIncomplete) throw new IOException("新模组缺少完整的加载器元数据，未安装。");
         var existing = before.Mods.Where(m=>!m.IsNested).ToLookup(m=>m.Id,StringComparer.Ordinal);
         var added = new HashSet<string>(StringComparer.Ordinal);
         foreach (var download in downloads) {
-            string path = Under(stage,download.Version.FileName!);
+            string path = Under(stage,download.FileName);
             var declarations = fresh.Mods.Where(m=>m.RootPath==path && !m.IsNested).ToList();
             if (declarations.Count==0 || declarations.All(m=>m.IncompatibleLoader || m.Side=="server"))
                 throw new IOException("新文件不支持当前客户端："+download.Version.FileName);
@@ -188,10 +194,12 @@ internal static partial class Host {
         combined.Mods.AddRange(fresh.Mods.Select(m=>m.CopyWithEnabled(true)));
         Inspector.BuildReport(combined,token);
         var known = before.Issues.Where(i=>i.IsError).Select(i=>(i.KindValue,i.Owner.Key,i.Message)).ToHashSet();
-        var errors = combined.Issues.Where(i=>i.IsError && (launching || !known.Contains((i.KindValue,i.Owner.Key,i.Message))))
+        var errors = combined.Issues.Where(i=>i.IsError && (launching || !known.Contains((i.KindValue,i.Owner.Key,i.Message))) &&
+            !(allowMissing && i.KindValue==ModDependencyIssueKind.MissingRequired && Path.GetDirectoryName(i.Owner.RootPath)==stage))
             .Select(i=>i.Message).Take(3).ToList();
         errors.AddRange(combined.Edges.Where(e=>e.Evaluated && !e.ConditionBypassed && e.Requirement.KindValue==ModDependencyKind.Required &&
-            e.StateValue!=ModDependencyMatchState.Satisfied && Path.GetDirectoryName(e.Owner.RootPath)==stage)
+            e.StateValue!=ModDependencyMatchState.Satisfied && Path.GetDirectoryName(e.Owner.RootPath)==stage &&
+            !(allowMissing && e.StateValue==ModDependencyMatchState.Unsatisfied && e.Providers.Count==0))
             .Select(e=>e.Owner.Display+" 需要 "+e.Requirement.Display).Take(3));
         if (errors.Count!=0) throw new IOException("尚未满足依赖或存在冲突，未修改当前模组："+string.Join("；",errors));
     }
@@ -208,7 +216,7 @@ internal static partial class Host {
                 token.ThrowIfCancellationRequested();
                 stageBinding.Verify();
                 modsBinding.Verify();
-                string filename = item.Version.FileName!;
+                string filename = item.FileName;
                 string source = Under(stage,filename),target = Under(mods,filename);
                 if (Path.Exists(Under(mods,filename+".disabled"))) throw new IOException("已安装禁用版本："+filename);
                 var original = DirectoryBinding.Capture(source);

@@ -45,20 +45,23 @@ struct AccountDeck:View {
     let mode:AccountMode
     let accounts:[GameAccount]
     @Binding var configuration:Bool
+    var site:LoginSite?
+    @Binding var choosingAccount:String?
     @State private var index = 0
     @State private var drag:CGFloat = 0
     @State private var entry = false
     @State private var editing:GameAccount?
     @State private var remove:GameAccount?
     @State private var newID = ""
-    private var count:Int {mode == .external ? 1:accounts.count+1}
+    @State private var removingSiteAccount:ExternalProfile?
+    private var count:Int {max(1,accounts.count+(choosingAccount == nil ? 1:0))}
     private var front:Int {min(index,count-1)}
     private var spring:Animation? {style.motion ? .spring(response:0.42,dampingFraction:0.82):nil}
     var body:some View {
         VStack(spacing:0) {
             ZStack {
                 HStack {
-                    Text(mode == .external ? "切换角色":store.nav.accountTarget == nil ? "切换账号":"选择账号")
+                    Text(choosingAccount != nil ? "选择角色":mode == .external ? "切换角色":store.nav.accountTarget == nil ? "切换账号":"选择账号")
                         .font(.system(size:22,weight:.semibold))
                         .background {CaptionFrost().padding(-8).blur(radius:7)}
                         .padding(.leading,4)
@@ -81,7 +84,7 @@ struct AccountDeck:View {
                     ForEach(max(0,front-5)..<min(count,front+6),id:\.self) {i in
                         let rank = CGFloat(i)-position
                         let active = i == Int(position.rounded())
-                        let identity = i < accounts.count && mode != .external ? accounts[i]:nil
+                        let identity = i < accounts.count ? accounts[i]:nil
                         let focus = min(1,max(0,1-abs(rank)*2))
                         let room = min(1,max(0,(metrics.shift(1)-metrics.width/2)/42))
                         let visibility = min(1,max(0,3-2*abs(rank))) * (1-min(1,abs(rank))*(1-room))
@@ -89,6 +92,8 @@ struct AccountDeck:View {
                             if let identity {
                                 CardPicture(account:identity)
                                 body(for:identity,rank:rank,focus:focus,visibility:visibility)
+                            } else if mode == .external,let site {
+                                ExternalLoginCard(site:site,choosingAccount:$choosingAccount).id(site.id).opacity(visibility)
                             } else {
                                 AddAccountCard(mode:mode,focus:focus,configuration:$configuration)
                                     .opacity(visibility)
@@ -99,7 +104,7 @@ struct AccountDeck:View {
                             .overlay {
                                 if !active {
                                     Button {select(i)} label:{Color.clear.contentShape(Rectangle())}
-                                        .buttonStyle(.plain).accessibilityLabel(identity?.name ?? "添加账号")
+                                        .buttonStyle(.plain).accessibilityLabel(identity?.name ?? NativeText.localized("添加账号"))
                                 }
                             }
                             .modifier(DeckPose(metrics:metrics,animatableData:rank))
@@ -140,14 +145,23 @@ struct AccountDeck:View {
                 DispatchQueue.main.async {entry = true}
             }
             .onChange(of:store.workspacePlayerID) {_ in
-                if !store.needsAccount {store.accountMode = store.player.isDemo ? .offline:.microsoft}
+                if let selected = store.resolvePlayer(store.workspacePlayerID) {store.accountMode = selected.mode}
                 withAnimation(spring) {current()}
             }
             .onChange(of:accounts.map(\.id)) {_ in withAnimation(spring) {current()}}
+            .onChange(of:site?.id) {_ in withAnimation(spring) {current()}}
+            .confirmationDialog("退出这个站点账号？",isPresented:Binding(get:{removingSiteAccount != nil},set:{if !$0 {removingSiteAccount = nil}}),
+                                titleVisibility:.visible,presenting:removingSiteAccount) { profile in
+                Button("注销会话并移除",role:.destructive) {store.removeExternal(profile,revoke:true)}
+                Button("仅从本机移除") {store.removeExternal(profile,revoke:false)}
+                Button("取消",role:.cancel){}
+            } message:{ profile in
+                Text(NativeText.localized("该账号下的所有角色都会从本机移除。注销会话会将此站点的会话令牌发至\n")+profile.server)
+            }
             .alert(item:$remove) {account in
                 Alert(title:Text("删除账号「\(account.name)」？"),message:Text("从本机列表移除，不会删除游戏文件。"),
                       primaryButton:.destructive(Text("确认删除")) {
-                          if account.isDemo {store.deleteLocal(account)} else {store.removePlayer(account)}
+                          if account.mode == .offline {store.deleteLocal(account)} else {store.removePlayer(account)}
                       },secondaryButton:.cancel(Text("取消")))
             }
     }
@@ -172,21 +186,27 @@ struct AccountDeck:View {
             .accessibilityLabel(previous ? "上一个":"下一个")
     }
     private func body(for person:GameAccount,rank:CGFloat,focus:CGFloat,visibility:CGFloat)->some View {
-        let active = person.id == store.workspacePlayerID && store.nav.accountTarget == nil
+        let active = person.id == store.workspacePlayerID && store.nav.accountTarget == nil && choosingAccount == nil
         let background = store.settings.cardImages?[person.id] != nil
+        let external = store.externalProfiles.first{$0.id == person.id}
         return ZStack {
             VStack(spacing:0) {
-                if person.isDemo || active {
+                if person.mode != .microsoft || active {
                     PlayerHead(account:person,size:84,square:true).shadow(color:.black.opacity(0.28),radius:12,y:4)
                 } else {
                     Text(String(person.name.prefix(1)).uppercased()).font(.system(size:30,weight:.semibold))
                         .frame(width:84,height:84).background(style.selection,in:RoundedRectangle(cornerRadius:14))
                 }
                 Text(person.name).font(.system(size:19,weight:.semibold)).lineLimit(1).minimumScaleFactor(0.7).padding(.top,16)
-                Text(person.isDemo ? "离线账号":"正版账号").font(.system(size:12.5)).opacity(0.84).padding(.top,4)
-                AccountPill(text:active ? "正在使用":"使用此账号",primary:!active,selected:active) {
-                    if !active && !store.locked {store.usePlayer(person.id)}
-                }.disabled(active || store.locked || store.readingAccounts).padding(.top,22).opacity(focus)
+                Text(external == nil ? NativeText.localized(person.isDemo ? "离线账号":"正版账号"):site?.name ?? NativeText.localized("外置登录"))
+                    .font(.system(size:12.5)).opacity(0.84).padding(.top,4).lineLimit(1)
+                if let profile = external {
+                    SiteLicensePicker(profile:profile).padding(.top,10).opacity(focus)
+                }
+                AccountPill(text:active ? "正在使用":external == nil ? "使用此账号":"使用此角色",primary:!active,selected:active) {
+                    guard !active,!store.locked else {return}
+                    if let external {store.selectExternal(external){choosingAccount=nil}} else {store.usePlayer(person.id)}
+                }.disabled(active || store.locked || store.readingAccounts).padding(.top,external == nil ? 22:12).opacity(focus)
             }.padding(.horizontal,15).opacity(visibility)
             VStack {
                 HStack(spacing:6) {
@@ -195,7 +215,14 @@ struct AccountDeck:View {
                         AccountIcon(icon:"photo.badge.minus",title:"去掉自定义背景",size:32) {store.settings.cardImages?[person.id] = nil}
                     }
                     Spacer(minLength:0)
-                    if person != .demo && (!active || person.isDemo) {
+                    if let external,choosingAccount == nil {
+                        AccountIcon(icon:"arrow.clockwise",title:"重新登录此站点",size:32) {
+                            select(accounts.count)
+                        }.disabled(store.locked || store.preview)
+                        AccountIcon(icon:"rectangle.portrait.and.arrow.right",title:"退出此站点账号",size:32) {
+                            removingSiteAccount = external
+                        }.disabled(store.locked || store.preview)
+                    } else if external == nil && person != .demo && (!active || person.isDemo) {
                         AccountIcon(icon:"trash",title:"删除账号",size:32) {remove = person}.disabled(store.locked)
                     }
                 }.opacity(focus)
@@ -203,11 +230,11 @@ struct AccountDeck:View {
                 HStack(spacing:4) {
                     if rank > 0 {Spacer(minLength:0)}
                     if person != .demo {
-                        Button {copyText(person.id);store.show("已复制完整 UUID")} label:{
-                            Text("UUID  "+person.id.prefix(4)+"…"+person.id.suffix(4))
+                        Button {copyText(person.gameUUID);store.show("已复制完整 UUID")} label:{
+                            Text("UUID  "+person.gameUUID.prefix(4)+"…"+person.gameUUID.suffix(4))
                                 .font(.system(size:11,design:.monospaced)).lineLimit(1)
-                        }.buttonStyle(Feedback()).help("复制完整 UUID\n"+person.id)
-                        if person.isDemo {
+                        }.buttonStyle(Feedback()).help(NativeText.localized("复制完整 UUID\n")+person.gameUUID)
+                        if person.mode == .offline {
                             IconAction(symbol:"pencil",help:"编辑离线 UUID",size:24) {editing = person;newID = person.id}
                         }
                     }
@@ -252,7 +279,7 @@ private struct AddAccountCard:View {
         switch mode {
         case .microsoft:return "使用 Microsoft 账号登录，登录完成后会出现在这里。"
         case .offline:return "输入游戏用户名，建议只使用英文、数字和下划线。"
-        case .external:return "可以在左侧管理验证服务器。此版本尚不支持外置角色登录。"
+        case .external:return "请先在左侧添加验证服务器，再登录并选择游戏角色。"
         }
     }
     var body:some View {

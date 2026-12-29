@@ -15,28 +15,33 @@ struct GameRunRecord:Codable {
     var reachedWindow = false
     var interrupted = false
     var volume:String?
+    var shared:Bool?
     mutating func finish(_ code:Int32) {
         ended = Date()
         self.code = code
     }
 }
 
-private enum WindowSize:String,CaseIterable {
-    case standard, launcher, custom, screen
+enum WindowSize:String,CaseIterable {
+    case fullscreen, standard, launcher, custom, maximized, screen
     var title:String {
         switch self {
+        case .fullscreen:return "全屏"
         case .standard:return "默认"
         case .launcher:return "与启动器尺寸一致"
         case .custom:return "自定义尺寸"
+        case .maximized:return "最大化"
         case .screen:return "适配屏幕"
         }
     }
 }
 
-private enum LauncherVisibility:String,CaseIterable {
-    case hide, minimize, keep
+enum LauncherVisibility:String,CaseIterable {
+    case close, hideAndQuit, hide, minimize, keep
     var title:String {
         switch self {
+        case .close:return "游戏启动后立即关闭主窗口"
+        case .hideAndQuit:return "游戏启动后隐藏，游戏退出后自动关闭"
         case .hide:return "游戏启动后隐藏，游戏退出后重新打开"
         case .minimize:return "游戏启动后最小化"
         case .keep:return "游戏启动后仍保持不变"
@@ -45,15 +50,15 @@ private enum LauncherVisibility:String,CaseIterable {
 }
 
 extension Preferences {
-    fileprivate var launchSize:WindowSize {
+    var launchSize:WindowSize {
         WindowSize(rawValue:gameWindowSize ?? "") ?? (width == 1280 && height == 720 ? .standard:.custom)
     }
-    fileprivate var visibility:LauncherVisibility {LauncherVisibility(rawValue:launcherVisibility ?? "") ?? .keep}
+    var visibility:LauncherVisibility {LauncherVisibility(rawValue:launcherVisibility ?? "") ?? .keep}
 
     @MainActor func launchSize(for launcher:NSWindow?)->CGSize {
         let fallback = CGSize(width:1280,height:720)
         switch launchSize {
-        case .standard:return fallback
+        case .standard,.fullscreen,.maximized:return fallback
         case .custom:return CGSize(width:width,height:height)
         case .launcher:return launcher?.contentView?.bounds.size ?? fallback
         case .screen:
@@ -63,19 +68,45 @@ extension Preferences {
     }
 
     @MainActor private static weak var hiddenLauncher:NSWindow?
-    @MainActor func gameWindowChanged(running:Bool,launcher:NSWindow? = nil) {
+    @MainActor func gameWindowChanged(running:Bool,launcher:NSWindow? = nil,store:WorkbenchStore? = nil) {
         if !running {
-            if let window = Self.hiddenLauncher,!window.isVisible {window.makeKeyAndOrderFront(nil)}
+            guard let window = Self.hiddenLauncher else {return}
             Self.hiddenLauncher = nil
+            guard !window.isVisible else {return}
+            guard visibility == .close || visibility == .hideAndQuit,let store else {
+                window.makeKeyAndOrderFront(nil)
+                return
+            }
+            // The Java output pipe, authentication helpers, backups and settings
+            // writeback still need a reader until the game and its exit jobs end.
+            Task { @MainActor [weak store,weak window] in
+                await Task.yield()
+                guard let store,let window else {return}
+                while store.locked || store.exportingLog {
+                    if window.isVisible || store.running != nil || store.launching {return}
+                    try? await Task.sleep(for:.milliseconds(180))
+                }
+                guard !window.isVisible else {return}
+                if store.lastRun?.crashed == true || store.lastRun?.code != 0 ||
+                    store.failure != nil || !store.failedTasks.isEmpty {
+                    store.showLauncher()
+                    return
+                }
+                #if !WORKBENCH_CHECKS
+                NSApp.terminate(nil)
+                #endif
+            }
             return
         }
         guard let window = launcher ?? NSApp?.windows.first(where:{$0 is WorkbenchWindow}), window.isVisible, window.attachedSheet == nil else {return}
         switch visibility {
         case .keep:break
-        case .minimize:window.miniaturize(nil)
-        case .hide:
+        case .minimize:
+            if let main = window as? WorkbenchWindow {main.minimizeFromChrome()}
+            else {window.miniaturize(nil)}
+        case .close,.hideAndQuit,.hide:
             Self.hiddenLauncher = window
-            window.orderOut(nil)
+            if visibility == .close {window.close()} else {window.orderOut(nil)}
         }
     }
 
@@ -101,20 +132,24 @@ extension Preferences {
 struct SettingsLaunch:View {
     @EnvironmentObject private var store:WorkbenchStore
     @Environment(\.workbench) private var style
+    @State private var confirmClose = false
 
     private var size:Binding<WindowSize> {
         Binding(get:{store.settings.launchSize},set:{store.settings.gameWindowSize = $0.rawValue})
     }
     private var visibility:Binding<LauncherVisibility> {
-        Binding(get:{store.settings.visibility},set:{store.settings.launcherVisibility = $0.rawValue})
+        Binding(get:{store.settings.visibility},set:{next in
+            if next == .close {confirmClose = true}
+            else {store.settings.launcherVisibility = next.rawValue}
+        })
     }
     private func field(_ prompt:String,_ value:Binding<Int>)->some View {
         let bounded = Binding<Int>(get:{value.wrappedValue},set:{value.wrappedValue = min(16384,max(240,$0))})
-        return TextField(prompt,value:bounded,format:.number.grouping(.never)).textFieldStyle(.plain)
+        return TextField(NativeText.localized(prompt),value:bounded,format:.number.grouping(.never)).textFieldStyle(.plain)
             .multilineTextAlignment(.center).frame(width:70,height:34)
             .background(style.paper.opacity(0.45),in:RoundedRectangle(cornerRadius:9))
             .overlay(RoundedRectangle(cornerRadius:9).strokeBorder(style.border))
-            .accessibilityLabel(prompt)
+            .accessibilityLabel(NativeText.localized(prompt))
     }
     private var sizeEditor:some View {
         VStack(alignment:.trailing,spacing:10) {
@@ -130,13 +165,23 @@ struct SettingsLaunch:View {
     }
     var body:some View {
         SettingsGroup(title:"启动选项") {
-            SettingsRow(title:"默认版本隔离",note:"新安装的版本使用独立的存档、Mod 和配置文件夹。") {
-                Text("隔离所有版本").font(.system(size:14)).opacity(0.82)
+            SettingsRow(title:"默认版本隔离",note:"只影响之后安装的版本。整合包与预装 Mod 的版本始终先用独立目录。") {
+                GlassChoice(title:"默认版本隔离",selection:Binding(get:{store.settings.defaultIsolation ?? .all},set:{
+                    store.settings.defaultIsolation = $0
+                    store.show("默认隔离方式已更新。已有版本可在版本独立设置中调整。")
+                }),values:DefaultIsolation.allCases,name:{$0.title})
+                    .disabled(store.locked || store.scanning)
             }
             Divider()
-            SettingsRow(title:"启动器可见性",note:"游戏运行期间启动器窗口如何处理。") {
+            SettingsRow(title:"启动器可见性",note:store.settings.visibility == .close ?
+                        "关闭主窗口，保留游戏监控。完成退出备份后自动退出启动器。":"游戏运行期间启动器窗口如何处理。") {
                 GlassChoice(title:"启动器可见性",selection:visibility,values:LauncherVisibility.allCases,name:{$0.title})
-                    .help(visibility.wrappedValue.title)
+                    .help(NativeText.localized(visibility.wrappedValue.title))
+            }.alert("游戏启动后关闭主窗口？",isPresented:$confirmClose) {
+                Button("取消",role:.cancel){}
+                Button("继续"){store.settings.launcherVisibility = LauncherVisibility.close.rawValue}
+            } message:{
+                Text("启动器会在后台接收日志并处理退出备份，完成后自动退出。可在程序坞重新打开主窗口。")
             }
             Divider()
             SettingsRow(title:"显示启动日志",note:"启动游戏时，查看启动过程和 Minecraft 的实时输出。") {
@@ -147,6 +192,7 @@ struct SettingsLaunch:View {
             SettingsRow(title:"窗口大小",note:"游戏窗口打开时的尺寸。") {sizeEditor}
         }
         SettingsMemory(configured:Binding(get:{store.settings.memory},set:{store.settings.memory = $0 ?? 0}))
+        LaunchEditor()
         if let item = store.current {
             HStack {
                 Spacer()
@@ -198,7 +244,7 @@ struct SettingsMemory:View {
                     default:configured = 0
                     }
                 } label:{
-                    Text(["自动","自定义","跟随全局"][index]).font(.system(size:14))
+                    Text(NativeText.localized(["自动","自定义","跟随全局"][index])).font(.system(size:14))
                         .padding(.horizontal,13).frame(height:34)
                         .background(index == mode ? style.selection:Color.clear,in:RoundedRectangle(cornerRadius:10))
                 }.buttonStyle(Feedback()).accessibilityAddTraits(index == mode ? .isSelected:[])
@@ -243,7 +289,7 @@ private struct MemoryMeter:View {
     private func legend(_ title:String,_ value:Double?,_ color:Color)->some View {
         HStack(spacing:6) {
             Circle().fill(color).frame(width:8,height:8)
-            Text(title).font(.system(size:12)).opacity(0.85)
+            Text(NativeText.localized(title)).font(.system(size:12)).opacity(0.85)
             Text(value.map(label) ?? "—").font(.system(size:13,weight:.semibold)).monospacedDigit()
         }.fixedSize()
     }
@@ -268,11 +314,11 @@ private struct MemoryMeter:View {
                 HStack(spacing:18) {
                     entries
                     Spacer(minLength:0)
-                    Text("共 "+label(total)).font(.system(size:12)).fixedSize()
+                    Text(NativeText.localized("共 ")+label(total)).font(.system(size:12)).fixedSize()
                 }
                 VStack(alignment:.leading,spacing:8) {
                     HStack(spacing:9) {entries}
-                    Text("共 "+label(total)).font(.system(size:12))
+                    Text(NativeText.localized("共 ")+label(total)).font(.system(size:12))
                 }
             }
             if over {Text("游戏分配超过了当前剩余可用内存，启动时可能需要使用虚拟内存。").foregroundStyle(.red).font(.system(size:12))}

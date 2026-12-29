@@ -67,8 +67,8 @@ struct LibrarySidebarContent:View {
     private func add(create:Bool) {
         guard !locked else {return}
         let panel = NSOpenPanel()
-        panel.title = create ? "新建游戏文件夹" : "添加已有文件夹"
-        panel.message = create ? "请新建或选择一个空文件夹。":"请选择包含 versions 的 Minecraft 文件夹。"
+        panel.title = NativeText.localized(create ? "新建游戏文件夹" : "添加已有文件夹")
+        panel.message = NativeText.localized(create ? "请新建或选择一个空文件夹。":"请选择包含 versions 的 Minecraft 文件夹。")
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.canCreateDirectories = create
@@ -101,7 +101,7 @@ struct LibrarySidebarContent:View {
         }
     }
     private func command(_ title:String,_ symbol:String,_ action:@escaping ()->Void) -> some View {
-        line(title,symbol) {menuID = nil;action()}
+        line(NativeText.localized(title),symbol) {menuID = nil;action()}
     }
     private func remove(_ folder:LibraryFolder) {
         guard !locked else {return}
@@ -124,7 +124,7 @@ struct LibrarySidebarContent:View {
             ForEach(store.libraryFolders) {folder in
                 let selected = folder.id == store.selectedLibraryFolder.id
                 HStack(spacing:0) {
-                    line(folder.title,"folder",selected:selected) {change(folder)}
+                    line(folder.path.isEmpty && folder.label == nil ? NativeText.localized("默认文件夹"):folder.title,"folder",selected:selected) {change(folder)}
                         .help(folder.path.isEmpty ? store.storage.defaultRoot.path:folder.path)
                     IconAction(symbol:"gearshape",help:"文件夹操作",size:28) {menuID = folder.id}
                         .popover(isPresented:Binding(get:{menuID == folder.id},set:{if !$0 {menuID = nil}})) {
@@ -144,9 +144,9 @@ struct LibrarySidebarContent:View {
                     .disabled(store.locked || store.scanning)
             }
             Text("添加或导入").font(.system(size:12,weight:.medium)).padding(.leading,12).padding(.top,12).padding(.bottom,3)
-            line("新建游戏文件夹","plus"){add(create:true)}.disabled(store.locked || store.scanning)
-            line("添加已有文件夹","folder"){add(create:false)}.disabled(store.locked || store.scanning)
-            line("安装整合包","shippingbox"){store.nav.push(.download(.modpack))}
+            line(NativeText.localized("新建游戏文件夹"),"plus"){add(create:true)}.disabled(store.locked || store.scanning)
+            line(NativeText.localized("添加已有文件夹"),"folder"){add(create:false)}.disabled(store.locked || store.scanning)
+            line(NativeText.localized("安装整合包"),"shippingbox"){store.nav.push(.download(.modpack))}
         }
         .alert("重命名文件夹",isPresented:Binding(get:{editing != nil},set:{if !$0 {editing = nil}}),presenting:editing) {folder in
             TextField("显示名称",text:$label)
@@ -190,6 +190,7 @@ struct InstanceLocation:Identifiable {
             var url = instance.directory
             if let child {
                 guard ["saves","mods","screenshots"].contains(child) else {return}
+                if store.isShared(item.id) {url = try instance.folder.url(in:store.storage)}
                 url.appendPathComponent(child,isDirectory:true)
                 if !FileManager.default.fileExists(atPath:url.path) {
                     try FileManager.default.createDirectory(at:url,withIntermediateDirectories:false)
@@ -224,7 +225,8 @@ private struct InstanceRemoval:ViewModifier {
             Button("取消",role:.cancel) {}
             Button("移到废纸篓",role:.destructive) {location.recycle(in:store)}
         } message:{location in
-            Text("确定要将版本「\(location.id)」及其中的存档、模组和设置一起移到废纸篓吗？\n\(location.directory.path)")
+            Text(NativeText.format("确定要将版本「{0}」及其中的存档、模组和设置一起移到废纸篓吗？",location.id) +
+                 (store.isShared(location.id) ? NativeText.localized("共享游戏目录中的文件会保留。"):"") + "\n\(location.directory.path)")
         }
     }
 }

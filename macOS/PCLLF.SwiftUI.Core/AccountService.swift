@@ -7,6 +7,15 @@ struct GameAccount: Identifiable, Hashable, Codable, Sendable {
     let isDemo: Bool
 
     static let demo = GameAccount(id: String(repeating: "0", count: 32), name: "Player", isDemo: true)
+    var mode:AccountMode {id.hasPrefix("external:") ? .external : isDemo ? .offline:.microsoft}
+    var gameUUID:String {mode == .external ? String(id.suffix(32)):id}
+    var methodTitle:String {
+        switch mode {
+        case .offline:return "离线账号 · 试玩"
+        case .microsoft:return "正版账号 · Microsoft"
+        case .external:return isDemo ? "外置登录 · 试玩":"外置登录"
+        }
+    }
 }
 
 struct AccountDeviceCode: Sendable {
@@ -24,6 +33,9 @@ struct AccountSession: Decodable, Sendable, CustomStringConvertible, CustomRefle
     let clientID: String
     let multiplayer: Bool
     let chat: Bool
+    // Only native code can attach a verified site or a local texture worker.
+    var launchSupport:AccountLaunchSupport?
+    enum CodingKeys:String,CodingKey {case account,accessToken,xuid,clientID,multiplayer,chat}
 
     var description: String { "AccountSession(\(account.name))" }
     var customMirror: Mirror { Mirror(self, children: ["account": account]) }
@@ -131,6 +143,7 @@ actor AccountService {
 
     func refresh(_ account: GameAccount) async throws -> AccountSession {
         try Task.checkCancellation()
+        guard account.mode != .external else {throw AccountError.invalidProfile}
         if account.isDemo {
             return AccountSession(account:account,accessToken:"0",xuid:"0",clientID:"0",multiplayer:false,chat:false)
         }
@@ -141,7 +154,7 @@ actor AccountService {
     }
 
     func remove(_ account: GameAccount) throws {
-        guard !account.isDemo else { return }
+        guard account.mode == .microsoft else { return }
         try begin()
         defer { busy = false }
         try credentials.remove(id: account.id)

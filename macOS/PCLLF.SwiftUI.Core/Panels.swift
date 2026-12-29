@@ -60,7 +60,7 @@ struct ServerPage:View {
             }
         }
         .confirmationDialog("移除该服务器？",isPresented:Binding(get:{remove != nil},set:{if !$0 {remove = nil}}),presenting:remove) {server in
-            Button("移除 "+server.name,role:.destructive){store.settings.servers.removeAll{$0.id == server.id}}
+            Button(NativeText.localized("移除 ")+server.name,role:.destructive){store.settings.servers.removeAll{$0.id == server.id}}
         }
         .alert(item:$join) {server in
             Alert(title:Text("加入 \(server.name)？"),message:Text("使用 \(store.current?.id ?? "") 连接 \(server.address)"),

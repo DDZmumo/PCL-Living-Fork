@@ -2,6 +2,7 @@
 import SwiftUI
 import AppKit
 import CoreImage
+import Metal
 import AVFoundation
 
 // Geometry from modern/Main/Glass/GlassLauncherView.xaml, on the original 24-unit canvas.
@@ -63,6 +64,22 @@ struct LauncherGlyph:View {
 }
 
 struct WallpaperScene {
+    static let defaultOpacity=0.748
+    @MainActor static func selected(_ settings:Preferences,image:NSImage?,video:VideoWallpaper?=nil,
+                                    size:CGSize,style:WorkbenchStyle)->Self? {
+        let poster=video?.poster
+        guard let picture=poster ?? image else {return nil}
+        let source=poster == nil ? settings.wallpaper:settings.videoWallpaper ?? ""
+        guard !source.isEmpty else {return nil}
+        let sample=style.glass ? texture(for:picture,quality:settings.visualPreset == .quality,
+                                         backend:settings.surfaceRenderer ?? .automatic):picture
+        return Self(picture:picture,texture:sample,size:size,fit:settings.pictureFit ?? .automatic,
+                    opacity:settings.pictureOpacity ?? defaultOpacity,
+                    blur:settings.visualPreset == .performance ? 0:settings.pictureBlur ?? 0,
+                    identity:source,player:video?.player,paused:settings.videoPaused == true,
+                    position:settings.wallpaperEffects?.position ?? .center)
+    }
+
     let picture:NSImage
     let texture:NSImage
     let size:CGSize
@@ -73,28 +90,60 @@ struct WallpaperScene {
     var player:AVQueuePlayer?
     var paused = false
 
+    var position = WallpaperPosition.center
+
+    struct Layout {
+        let frame:CGSize
+        let anchor:Alignment
+        let tile:CGSize?
+    }
+    var layout:Layout {
+        let source = CGSize(width:max(1,picture.size.width),height:max(1,picture.size.height))
+        let ratio = source.width/source.height
+        let fill = fit == .fit ? min(size.width,size.height*ratio) : max(size.width,size.height*ratio)
+        let scaled = CGSize(width:fill,height:fill/ratio)
+        let frame:CGSize
+        let anchor:Alignment
+        switch fit {
+        case .original:frame = source;anchor = position.alignment
+        case .stretch,.tile:frame = size;anchor = .center
+        case .positioned:frame = scaled;anchor = position.alignment
+        case .right:frame = scaled;anchor = .trailing
+        case .automatic:frame = scaled;anchor = .leading
+        case .center,.fit:frame = scaled;anchor = .center
+        }
+        return Layout(frame:frame,anchor:anchor,tile:fit == .tile ? source:nil)
+    }
     // Scale once for the whole scene. Every material samples the same region of the
     // wallpaper that would be visible without the panel, including while scrolling.
     func layer(_ frosted:Bool) -> some View {
-        let source = picture.size
-        let ratio = source.width / max(source.height,1)
-        let fill = fit == .fit ? min(size.width,size.height*ratio) : max(size.width,size.height*ratio)
-        let width = fit == .stretch ? size.width : fill
-        let height = fit == .stretch ? size.height : fill/ratio
-        let anchor:Alignment = fit == .right ? .trailing : fit == .automatic ? .leading : .center
-        return Image(nsImage:frosted ? texture:picture).resizable().interpolation(.high)
-            .frame(width:width,height:height)
+        let geometry = layout
+        return Image(nsImage:frosted ? texture:picture).resizable(resizingMode:geometry.tile == nil ? .stretch:.tile)
+            .interpolation(.high)
+            .frame(width:geometry.frame.width,height:geometry.frame.height)
             .overlay {
                 if !frosted,let player {
-                    WallpaperVideoLayer(player:player,paused:paused).allowsHitTesting(false)
+                    WallpaperVideoLayer(player:player,paused:paused,tileSize:geometry.tile).allowsHitTesting(false)
                 }
             }
-            .frame(width:size.width,height:size.height,alignment:anchor)
+            .frame(width:size.width,height:size.height,alignment:geometry.anchor)
             .blur(radius:frosted ? 0:blur,opaque:true)
             .opacity(opacity).clipped().id(identity)
     }
 
-    @MainActor static func texture(for image:NSImage, quality:Bool)->NSImage {
+    @MainActor static func texture(for image:NSImage, quality:Bool,backend:SurfaceRenderer = .automatic)->NSImage {
+        if activeBackend != backend {
+            releaseCachedTextures()
+            switch backend {
+            case .automatic:renderer=CIContext(options:[.cacheIntermediates:false])
+            case .cpu:renderer=CIContext(options:[.useSoftwareRenderer:true,.cacheIntermediates:false])
+            case .gpu:
+                if let device=MTLCreateSystemDefaultDevice() {
+                    renderer=CIContext(mtlDevice:device,options:[.cacheIntermediates:false])
+                } else {renderer=CIContext(options:[.cacheIntermediates:false])}
+            }
+            activeBackend=backend
+        }
         let key = (quality ? cacheFull:cacheSmall)
         if let value = key.object(forKey:image) {return value}
         guard let source = image.cgImage(forProposedRect:nil,context:nil,hints:nil) else {return image}
@@ -106,9 +155,29 @@ struct WallpaperScene {
         key.setObject(result,forKey:image)
         return result
     }
-    private static let renderer = CIContext(options:[.cacheIntermediates:false])
+    @MainActor private static var activeBackend=SurfaceRenderer.automatic
+    @MainActor private static var renderer = CIContext(options:[.cacheIntermediates:false])
     private static let cacheSmall = NSCache<NSImage,NSImage>()
     private static let cacheFull = NSCache<NSImage,NSImage>()
+    @MainActor static func releaseCachedTextures() {
+        cacheSmall.removeAllObjects()
+        cacheFull.removeAllObjects()
+        renderer.clearCaches()
+    }
+}
+
+/// The modern shell has no built-in wallpaper. Let AppKit sample the windows
+/// behind this one. Never open or copy the user's desktop image.
+struct WorkbenchBackdrop:View {
+    let style:WorkbenchStyle
+    let scene:WallpaperScene?
+    var body:some View {
+        ZStack {
+            if style.glass {Vibrancy(material:.underWindowBackground,dark:style.dark)}
+            style.paper.opacity(scene==nil ? style.backdropDensity:1)
+            if let scene {scene.layer(false).transition(.opacity)}
+        }.allowsHitTesting(false)
+    }
 }
 
 private struct SceneKey:EnvironmentKey {static let defaultValue:WallpaperScene? = nil}
@@ -150,11 +219,14 @@ struct SceneFrost:View {
 
 struct CaptionFrost:View {
     @Environment(\.workbench) var style
+    @Environment(\.wallpaperScene) var scene
     var body:some View {
-        ZStack {
-            SceneFrost()
-            style.paper.opacity(0.54)
-        }.clipShape(RoundedRectangle(cornerRadius:9)).opacity(style.glass ? 0.88:1)
-            .allowsHitTesting(false)
+        if scene != nil {
+            ZStack {
+                SceneFrost()
+                style.paper.opacity(0.54)
+            }.clipShape(RoundedRectangle(cornerRadius:9)).opacity(style.glass ? 0.88:1)
+                .allowsHitTesting(false)
+        }
     }
 }

@@ -80,5 +80,52 @@ import AppKit
             try check(log.taps.last == "取消选择","取消选择始终在最右侧")
             print("PASS dock",width,rect)
         }
+        try await verifyScrollClearance()
+    }
+
+    private final class Visibility:ObservableObject {
+        @Published var selected=false
+    }
+    private struct TallList:View {
+        @ObservedObject var state:Visibility
+        var body:some View {
+            StackPage {
+                Color.clear.frame(height:820)
+                if state.selected {
+                    Color.clear.frame(height:0)
+                        .preference(key:ResourceDock.self,value:AnyView(Color.red.frame(width:250,height:44)))
+                }
+            }
+        }
+    }
+    private static func verifyScrollClearance() async throws {
+        let left=NSScreen.screens.map(\.frame.minX).min() ?? 0
+        let window=WorkbenchWindow(frame:CGRect(x:left-1000,y:0,width:490,height:352))
+        let state=Visibility()
+        let view=NSHostingView(rootView:TallList(state:state))
+        window.contentView=view
+        window.setContentSize(.init(width:490,height:352))
+        window.orderBack(nil)
+        defer {window.orderOut(nil);window.contentView=nil}
+        func scroll(_ parent:NSView)->NSScrollView? {
+            if let found=parent as? NSScrollView {return found}
+            for child in parent.subviews {if let found=scroll(child) {return found}}
+            return nil
+        }
+        func height() async throws ->CGFloat {
+            window.layoutIfNeeded()
+            try await Task.sleep(for:.milliseconds(190))
+            view.layoutSubtreeIfNeeded()
+            guard let value=scroll(view) else {throw WorkbenchError("没有找到资源列表滚动区。")}
+            return value.frame.height
+        }
+        let original=try await height()
+        state.selected=true
+        let reserved=try await height()
+        state.selected=false
+        let restored=try await height()
+        try WorkbenchTests.require(abs(original-reserved-68)<1 && abs(restored-original)<1,
+                                   "紧凑列表须为选择条留出 44 + 18 + 6 点，取消后恢复")
+        print("PASS selection dock avoids the last row and restores the scroll viewport")
     }
 }

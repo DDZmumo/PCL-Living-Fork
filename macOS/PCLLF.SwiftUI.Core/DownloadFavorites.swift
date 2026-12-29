@@ -9,6 +9,7 @@ struct FavoriteSidebar:View {
     @State private var editor:FolderEditor?
     @State private var draft = ""
     @State private var menu = false
+    @State private var importing = false
     @Namespace private var highlight
     private var names:[String] {Array((store.settings.resourceFolders ?? [:]).keys).sorted()}
     private var name:String {draft.trimmingCharacters(in:.whitespacesAndNewlines)}
@@ -23,6 +24,9 @@ struct FavoriteSidebar:View {
                     .popover(isPresented:$menu) {
                         VStack(spacing:10) {
                             Action(title:"新建收藏夹"){draft = "";editor = .create;menu = false}
+                            Action(title:"导入分享码"){menu = false;importing = true}.disabled(store.preview)
+                            Action(title:"导出分享码"){menu = false;exportGroup()}
+                                .disabled(store.preview || FavoriteShareCode.keys(in:store.favoriteFolder,settings:store.settings).isEmpty)
                             if !store.favoriteFolder.isEmpty {
                                 Action(title:"重命名"){draft = store.favoriteFolder;editor = .rename;menu = false}
                                 Action(title:"删除收藏夹",tone:.danger){editor = .remove;menu = false}
@@ -55,7 +59,7 @@ struct FavoriteSidebar:View {
                 Button {if case .project = store.nav.page {store.nav.back()};store.favoriteCategory = kind} label:{
                     HStack(spacing:10) {
                         SidebarGlyph(label:kind == .game ? "实例":kind.rawValue,symbol:kind == .game ? "square.grid.2x2":kind.icon)
-                        Text(kind == .game ? "实例":kind.rawValue).font(.system(size:14))
+                        Text(NativeText.localized(kind == .game ? "实例":kind.rawValue)).font(.system(size:14))
                         Spacer()
                     }.padding(.horizontal,11).frame(height:33)
                     .background {
@@ -65,7 +69,16 @@ struct FavoriteSidebar:View {
                 }.buttonStyle(Feedback()).accessibilityAddTraits(active ? .isSelected:[])
             }
         }.onChange(of:store.favoriteFolder){_ in editor = nil}
+            .sheet(isPresented:$importing){FavoriteImportSheet()}
             .animation(style.spring,value:store.favoriteCategory)
+    }
+
+    private func exportGroup() {
+        do {
+            let keys = FavoriteShareCode.keys(in:store.favoriteFolder,settings:store.settings)
+            copyText(try FavoriteShareCode.encode(keys))
+            store.show("已复制整个收藏夹的分享码 · \(keys.count) 个项目")
+        } catch {store.failure = Message(text:error.localizedDescription)}
     }
 
     private func save(_ mode:FolderEditor) {

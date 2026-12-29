@@ -92,7 +92,7 @@ struct WindowControls:NSViewRepresentable {
         func update(dark:Bool,motion:Bool) {
             self.dark = dark
             self.motion = motion
-            toolTip = [dark ? "切换到浅色主题":"切换到深色主题","最小化窗口","关闭窗口"][command.rawValue]
+            toolTip = NativeText.localized([dark ? "切换到浅色主题":"切换到深色主题","最小化窗口","关闭窗口"][command.rawValue])
             setAccessibilityLabel(toolTip)
             hoverLayer.backgroundColor = ink.cgColor
             needsDisplay = true

@@ -4,8 +4,17 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct ModpackPreview: Decodable {
-    let digest, title, version, minecraft, loader: String
-    let requiresInstaller: Bool
+    struct Component:Decodable,Identifiable {
+        let uid:String
+        let version:String?
+        let enabled:Bool
+        var id:String {uid}
+    }
+    let digest, title, version, minecraft, loader, format: String
+    let notices:[String]
+    let components:[Component]?
+    let optiFine:String?
+    let requiresInstaller,requiresLegacy: Bool
     let required, overrides: Int
     let optional: [String]
 }
@@ -13,17 +22,20 @@ struct ModpackPreview: Decodable {
 extension WorkbenchStore {
     func installModpack(_ archive: URL, preview pack: ModpackPreview, name: String, optional: Set<String>,
                         acceptInstaller: Bool, lease: PackLease?, curseLease:CurseLease?) -> Bool {
-        guard !preview, !scanning, rootError == nil, !exclusiveBusy, !pack.requiresInstaller || acceptInstaller else { return false }
-        let curse = archive.pathExtension.lowercased() == "zip"
-        let input: Parameters = [
-            "cursePack":curse,
+        guard !preview, !scanning, rootError == nil, !exclusiveBusy, !(pack.requiresInstaller || pack.requiresLegacy) || acceptInstaller else { return false }
+        var input: Parameters = [
+            "useCurseForge":pack.format == "CurseForge",
             "action":"install", "root":root.path, "gameVolume":settings.gameVolume ?? "",
             "archive":archive.path, "digest":pack.digest, "name":name, "optional":optional.sorted(),
-            "java":settings.defaultJava, "acceptInstaller":pack.requiresInstaller && acceptInstaller
+            "java":settings.defaultJava, "acceptInstaller":pack.requiresInstaller && acceptInstaller,
+            "acceptLegacy":pack.requiresLegacy && acceptInstaller
         ]
+        settings.attachJava(to:&input)
+        input["project"] = lease?.project ?? curseLease?.project
+        input["revision"] = lease?.revision ?? curseLease?.revision
         return perform("导入整合包 " + pack.title,kind:.transfer,key:"instance:"+name.lowercased()) { [self] update in
             defer { withExtendedLifetime((lease,curseLease)) {} }
-            let result: PublishedFile = try await Core.call(curse ? .cursePack:.modpack, input, report:update)
+            let result: PublishedFile = try await Core.call(.modpack, input, report:update)
             settings.overrides[key(result.id)] = nil
             let select = settings.autoSelect != false || current == nil
             if select { refresh(select:result.id) } else { refresh() }
@@ -72,7 +84,7 @@ struct ModpackContent: View {
                 ProjectBrowser(kind:.modpack,chooseArchive:choose)
                     .overlay {
                         if hovering {
-                            Label("松开以导入 .mrpack 或 CurseForge .zip",systemImage:"shippingbox")
+                            Label("松开以识别并导入 .mrpack 或 .zip",systemImage:"shippingbox")
                                 .font(.title3).frame(maxWidth:.infinity,maxHeight:.infinity)
                                 .frosted(radius:14).padding(24).allowsHitTesting(false)
                         }
@@ -91,9 +103,8 @@ struct ModpackContent: View {
             let hold = lease
             defer {withExtendedLifetime(hold) {}}
             do {
-                let curse = archive.pathExtension.lowercased()=="zip"
-                let pack:ModpackPreview = try await Core.call(curse ? .cursePack:.modpack,
-                    ["action":"preview","archive":archive.path,"cursePack":curse])
+                let pack:ModpackPreview = try await Core.call(.modpack,
+                    ["action":"preview","archive":archive.path,"useCurseForge":archive.pathExtension.lowercased()=="zip"])
                 guard !Task.isCancelled else { return }
                 name = pack.title
                 details = pack
@@ -109,9 +120,9 @@ struct ModpackContent: View {
             HStack(spacing:14) {
                 Image(systemName:"shippingbox").font(.system(size:25, weight:.light))
                 VStack(alignment:.leading, spacing:5) {
-                    Text(curseLease?.title ?? lease?.title ?? archive?.lastPathComponent ?? "整合包")
+                    Text(curseLease?.title ?? lease?.title ?? archive?.lastPathComponent ?? NativeText.localized("整合包"))
                         .font(.system(size:15, weight:.medium)).lineLimit(1).truncationMode(.middle)
-                    Text((archive?.pathExtension.lowercased()=="zip" ? "CurseForge":"Modrinth")+"  ·  原版、Fabric、Forge 或 NeoForge")
+                    Text(details?.format ?? NativeText.localized("自动识别整合包格式"))
                         .font(.system(size:12)).opacity(0.76)
                 }
                 Spacer(minLength:0)
@@ -136,7 +147,9 @@ struct ModpackContent: View {
 
     private func choose() {
         let panel = NSOpenPanel()
-        panel.title = "选择 Modrinth 或 CurseForge 整合包"
+        panel.title = NativeText.localized("选择整合包")
+        panel.message = NativeText.localized("支持 Modrinth、CurseForge、MultiMC、Prism、HMCL 和 MCBBS。")
+        panel.resolvesAliases = false
         if let type = UTType(filenameExtension:"mrpack") { panel.allowedContentTypes = [type,.zip] }
         guard panel.runModal() == .OK, let url = panel.url, !locked else { return }
         select(url)
@@ -159,11 +172,12 @@ struct ModpackContent: View {
     private func select(_ file: URL, keeping download: PackLease? = nil) {
         clear()
         lease = download
-        archive = file.resolvingSymlinksInPath()
+        archive = file.standardizedFileURL
         request = UUID()
     }
 
     @ViewBuilder private func settings(_ pack: ModpackPreview, archive: URL) -> some View {
+        LegacyVersionNotice(game:pack.minecraft)
         Surface(title:"安装选项") {
             HStack(spacing:12) {
                 BlockIcon(asset:pack.loader == "原版" ? "Grass" : pack.loader.hasPrefix("NeoForge") ? "NeoForge" :
@@ -172,6 +186,20 @@ struct ModpackContent: View {
                     Text(pack.title + "  ·  " + pack.version).font(.system(size:15,weight:.semibold)).lineLimit(2)
                     Text("Minecraft \(pack.minecraft)  ·  \(pack.loader)").font(.system(size:13)).opacity(0.8)
                 }
+            }
+            if let components = pack.components {
+                ForEach(components) {component in
+                    HStack {
+                        Image(systemName:component.enabled ? "checkmark.circle":"minus.circle")
+                        Text(component.uid).lineLimit(1)
+                        Spacer()
+                        Text(component.enabled ? (component.version ?? NativeText.localized("自动选择")):NativeText.localized("已停用"))
+                    }.font(.callout).opacity(component.enabled ? 1:0.65)
+                }
+            }
+            if let opti = pack.optiFine {Text(opti).font(.callout)}
+            ForEach(pack.notices,id:\.self) {notice in
+                Label(notice,systemImage:"info.circle").font(.callout).fixedSize(horizontal:false,vertical:true)
             }
             Divider()
             Setting(title:"实例名称",note:"\(pack.required) 个必需文件，\(pack.overrides) 个内置文件") {
@@ -208,8 +236,8 @@ struct ModpackContent: View {
         Surface(title:"") {
             Text("模组会在游戏中运行第三方代码。请确认整合包来自可信来源。")
                 .font(.callout).fixedSize(horizontal:false,vertical:true)
-            if pack.requiresInstaller {
-                Toggle("允许运行 \(pack.loader) 官方客户端安装器", isOn:$acceptInstaller)
+            if pack.requiresInstaller || pack.requiresLegacy {
+                Toggle(pack.requiresLegacy ? LegacyVersion.consent:"允许运行所选组件的官方客户端安装器", isOn:$acceptInstaller)
                     .toggleStyle(WorkbenchCheckBox()).disabled(locked)
             }
             HStack(spacing:4) {
@@ -226,7 +254,7 @@ struct ModpackContent: View {
                     if lease != nil || curseLease != nil {clear();closeCurse?()}
                     accepted = false
                     acceptInstaller = false
-                }.disabled(locked || store.scanning || !accepted || (pack.requiresInstaller && !acceptInstaller)
+                }.disabled(locked || store.scanning || !accepted || ((pack.requiresInstaller || pack.requiresLegacy) && !acceptInstaller)
                            || store.rootError != nil || invalidName != nil || store.isDownloading("instance:"+trimmed.lowercased()))
             }
         }

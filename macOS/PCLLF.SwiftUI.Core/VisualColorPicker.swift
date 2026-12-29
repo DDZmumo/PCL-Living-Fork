@@ -81,7 +81,7 @@ struct VisualColorPicker:View {
                     Text(selection == nil && preview.wrappedValue == nil ? "跟随主题":value.hex).monospacedDigit()
                     Image(systemName:expanded ? "chevron.up":"chevron.down")
                 }.padding(.horizontal,12).frame(height:32).background(style.selection,in:RoundedRectangle(cornerRadius:9))
-            }.buttonStyle(Feedback()).accessibilityLabel("选中颜色").accessibilityValue(selection?.hex ?? "跟随主题")
+            }.buttonStyle(Feedback()).accessibilityLabel("选中颜色").accessibilityValue(selection?.hex ?? NativeText.localized("跟随主题"))
             Action(title:"重置"){
                 preview.wrappedValue = nil
                 selection = nil

@@ -51,6 +51,10 @@ internal static partial class Host {
                 var model = CurseModel(item);
                 projects.Add(new {
                     id = "cf:"+CurseID(model.Id!), title, kind, icon = model.LogoUrl, website = model.Website,
+                    slug=model.Slug,wikiID=ProjectWiki(ResourcePlatforms.CurseForge,model.Slug,title,kind),
+                    translatedName=ProjectTranslation(ResourcePlatforms.CurseForge,model.Slug,title,kind),
+                    verifiedPairs=model.KnownVersionLoaders.Count==0 ? null:model.KnownVersionLoaders.ToDictionary(
+                        pair=>pair.Key,pair=>CurseLoaders(pair.Value,ResourceTypes.Mod)),
                     summary = model.Description ?? "", author = item["authors"]?.First?.Value<string>("name") ?? "",
                     downloads = item.Value<long>("downloadCount"), gameVersions = model.KnownGameVersions,
                     updated = model.LastUpdate.ToUniversalTime().ToString("O",CultureInfo.InvariantCulture),
@@ -77,9 +81,13 @@ internal static partial class Host {
                 .ToDictionary(p=>"cf:"+p["id"],p=>p.Value<string>("name") ?? "")};
         }
         var kind = CurseKind(input.Value<string>("kind") ?? "");
-        var files = await CurseCompatible(input,project,"","",token,kind);
-        if (files.Length == 0) throw new IOException("没有允许第三方下载且可校验的 CurseForge 文件，请查看项目页面。");
-        return new {versions = files.Select(file => new {
+        int? next=null;
+        bool paged=input["filePage"]!=null;
+        string game=paged ? ProjectGameVersion(input):"";
+        var files = await CurseCompatible(input,project,game,"",token,kind,input.Value<int>("filePage"),
+            paged ? offset=>next=offset:null);
+        if (!paged && files.Length == 0) throw new IOException("没有允许第三方下载且可校验的 CurseForge 文件，请查看项目页面。");
+        return new {next,versions = files.Select(file => new {
             id = file.Id, number = file.Display ?? file.FileName, file = file.FileName, sha1 = file.Hash,
             games = file.ExactGameVersions ?? file.GameVersions, loaders = CurseLoaders(file.ModLoaders,kind),
             channel = file.ReleaseTypeCode switch {1=>"release",2=>"beta",_=>"alpha"},

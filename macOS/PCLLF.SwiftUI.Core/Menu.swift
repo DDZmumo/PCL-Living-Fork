@@ -4,6 +4,22 @@ import SwiftUI
 
 @MainActor public enum WorkbenchApplication {
     public static func run() {
+        let arguments=Array(CommandLine.arguments.dropFirst())
+        if arguments==["--verify-local-curseforge"] {
+            guard (try? CurseAccess.verifyLocalBuild())==true else {exit(1)}
+            print("Keychain OK")
+            return
+        }
+        if arguments==["--configure-local-curseforge"] || arguments==[LocalBuildSession.receiver] {
+            do {
+                try CurseAccess.provisionLocalBuild(fromLoginSession:arguments==[LocalBuildSession.receiver])
+                try FileHandle.standardOutput.write(contentsOf:Data("Keychain OK\n".utf8))
+                return
+            } catch {
+                fputs("无法将本地构建的 CurseForge 凭据保存到钥匙串。\n",stderr)
+                exit(1)
+            }
+        }
         let application = NSApplication.shared
         let launcher = Launcher()
         application.setActivationPolicy(.regular)
@@ -36,6 +52,8 @@ private final class Launcher:NSObject,NSApplicationDelegate,NSWindowDelegate {
         w.center()
         w.setFrameAutosaveName("PCLLF.MainWindow")
         NSApp.mainMenu = makeMenu()
+        NotificationCenter.default.addObserver(self,selector:#selector(languageChanged(_:)),
+                                               name:NativeText.changed,object:nil)
         if windowMotion {w.alphaValue = 0}
         w.makeKeyAndOrderFront(nil)
         if windowMotion {
@@ -47,27 +65,32 @@ private final class Launcher:NSObject,NSApplicationDelegate,NSWindowDelegate {
         NSApp.activate(ignoringOtherApps:true)
     }
 
+    @objc private func languageChanged(_ note:Notification) {
+        NSApp.mainMenu = makeMenu()
+    }
     private func makeMenu() -> NSMenu {
         let menu = NSMenu()
         func group(_ name:String) -> NSMenu {
-            let sub = NSMenu(title:name)
-            menu.addItem(withTitle:name,action:nil,keyEquivalent:"").submenu = sub
+            let title = NativeText.localized(name)
+            let sub = NSMenu(title:title)
+            menu.addItem(withTitle:title,action:nil,keyEquivalent:"").submenu = sub
             return sub
         }
         func command(_ sub:NSMenu,_ name:String,_ key:String,_ tag:Int) {
-            let item = sub.addItem(withTitle:name,action:#selector(choose(_:)),keyEquivalent:key)
+            let item = sub.addItem(withTitle:NativeText.localized(name),action:#selector(choose(_:)),keyEquivalent:key)
             item.tag = tag
             item.target = self
         }
         let app = group("PCL Living Fork")
         command(app,"关于 PCL Living Fork","",80)
         command(app,"设置…",",",81)
+        command(app,"检查更新…","",91)
         app.addItem(.separator())
-        app.addItem(withTitle:"隐藏 PCL Living Fork",action:#selector(NSApplication.hide(_:)),keyEquivalent:"h")
-        app.addItem(withTitle:"退出 PCL Living Fork",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
+        app.addItem(withTitle:NativeText.localized("隐藏 PCL Living Fork"),action:#selector(NSApplication.hide(_:)),keyEquivalent:"h")
+        app.addItem(withTitle:NativeText.localized("退出 PCL Living Fork"),action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
         let edit = group("编辑")
         for (label,key,action) in [("撤销","z","undo:"),("剪切","x","cut:"),("复制","c","copy:"),("粘贴","v","paste:"),("全选","a","selectAll:")] {
-            edit.addItem(withTitle:label,action:NSSelectorFromString(action),keyEquivalent:key)
+            edit.addItem(withTitle:NativeText.localized(label),action:NSSelectorFromString(action),keyEquivalent:key)
         }
         let game = group("游戏")
         command(game,"启动当前实例","\r",82)
@@ -83,9 +106,9 @@ private final class Launcher:NSObject,NSApplicationDelegate,NSWindowDelegate {
         command(navigation,"切换深浅色","d",87)
         navigation.items.last?.keyEquivalentModifierMask = [.command,.shift]
         let windows = group("窗口")
-        windows.addItem(withTitle:"最小化",action:#selector(NSWindow.miniaturize(_:)),keyEquivalent:"m")
-        windows.addItem(withTitle:"关闭",action:#selector(NSWindow.performClose(_:)),keyEquivalent:"w")
-        let full = windows.addItem(withTitle:"进入全屏",action:#selector(NSWindow.toggleFullScreen(_:)),keyEquivalent:"f")
+        windows.addItem(withTitle:NativeText.localized("最小化"),action:#selector(NSWindow.miniaturize(_:)),keyEquivalent:"m")
+        windows.addItem(withTitle:NativeText.localized("关闭"),action:#selector(NSWindow.performClose(_:)),keyEquivalent:"w")
+        let full = windows.addItem(withTitle:NativeText.localized("进入全屏"),action:#selector(NSWindow.toggleFullScreen(_:)),keyEquivalent:"f")
         full.keyEquivalentModifierMask = [.command,.control]
         NSApp.windowsMenu = windows
         return menu
@@ -93,6 +116,7 @@ private final class Launcher:NSObject,NSApplicationDelegate,NSWindowDelegate {
 
     @objc private func choose(_ sender:NSMenuItem) {
         guard NSApp.modalWindow == nil,window.attachedSheet == nil,store.panel == nil else {return}
+        guard !store.guiding || sender.tag==87 else {return}
         if sender.tag != 87 && sender.tag != 89 {store.showLauncher()}
         if store.nav.accountsVisible && [82,84].contains(sender.tag) {return}
         var tx = Transaction(animation:nil)
@@ -100,6 +124,7 @@ private final class Launcher:NSObject,NSApplicationDelegate,NSWindowDelegate {
         withTransaction(tx) {
             switch sender.tag {
             case 80:store.nav.visit(.tools(.about))
+            case 91:store.nav.visit(.settings(.update));store.updateCenter.check(store)
             case 81:store.nav.visit(.settings(store.settings.isVisible(SectionID.preferences) && store.settings.isVisible(SettingsPane.launch) ? .launch:.appearance))
             case 82:store.startButton()
             case 83:store.nav.visit(.home);store.nav.push(.library)
@@ -154,7 +179,7 @@ private final class Launcher:NSObject,NSApplicationDelegate,NSWindowDelegate {
         store.showLauncher()
         return false
     }
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication) -> Bool {true}
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication) -> Bool {!store.locked}
     func applicationShouldTerminate(_ sender:NSApplication) -> NSApplication.TerminateReply {
         if store.exportingLog {store.showLauncher();store.show("正在导出日志，请稍候。");return .terminateCancel}
         guard store.locked else {return .terminateNow}

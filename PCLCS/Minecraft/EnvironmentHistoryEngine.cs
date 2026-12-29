@@ -18,22 +18,28 @@ namespace PCLCS;
 
 public static class EnvironmentHistoryRules {
     public const int CurrentCoverageVersion = 3;
+    public const int ResourcePackCoverage = 4;
     internal const string BeforeLaunchLabel = "游戏启动前";
     internal static readonly string[] AutomaticLabels = { BeforeLaunchLabel, "修改游戏组件前", "更新模组前", "整合包更新前", "恢复前自动保存", "测试副本迁移前" };
     private static readonly string[] LegacyGameFolders = { "mods", "config", "defaultconfigs", "kubejs", "scripts", "resources" };
     public static readonly string[] GameEnvironmentFolders = { "mods", "coremods", "config", "defaultconfigs", "configureddefaults", "kubejs", "scripts", "resources", "global_packs", "openloader" };
+
+    private static readonly string[] WithPacks = [.. GameEnvironmentFolders, "resourcepacks", "shaderpacks",
+        "datapacks", "global_data_packs", "global_resource_packs", "patchouli_books", "fancymenu",
+        "crafttweaker", "contenttweaker", "structures", "serverconfig"];
 
     public static int CoverageVersion(JObject point) {
         JToken? value = point["coverageVersion"];
         if (value is null) return 1;
         if (value.Type != JTokenType.Integer) throw new IOException("还原点的覆盖范围版本无效。");
         int version = value.ToObject<int>();
-        if (version < 1 || version > CurrentCoverageVersion) throw new IOException("此还原点使用了不支持的覆盖范围，请使用对应版本的启动器。");
+        if (version < 1 || version > ResourcePackCoverage) throw new IOException("此还原点使用了不支持的覆盖范围，请使用对应版本的启动器。");
         return version;
     }
     public static IEnumerable<string> FoldersForCoverage(int version) => version switch {
         1 => LegacyGameFolders,
         2 or 3 => GameEnvironmentFolders,
+        ResourcePackCoverage => WithPacks,
         _ => throw new IOException("不支持此还原点的覆盖范围。")
     };
     public static bool IsGameFile(string relative) => IsGameFileCovered(relative, CurrentCoverageVersion);
@@ -65,7 +71,13 @@ public sealed partial class EnvironmentHistoryEngine<TInstance> where TInstance 
     public string? TestRoot { get; set; }
     public EnvironmentHistoryEngine(object gate, EnvironmentHistoryHost<TInstance> host) { Gate = gate; this.host = host; }
     private static bool SameText(string? left, string? right) => string.Equals(left ?? "", right ?? "", StringComparison.Ordinal);
-    public int CoverageVersion(JObject point) => EnvironmentHistoryRules.CoverageVersion(point);
+    internal StringComparer PathComparer => host.PathComparer;
+    private int CaptureCoverage => host.IncludeResourcePacks ? EnvironmentHistoryRules.ResourcePackCoverage : EnvironmentHistoryRules.CurrentCoverageVersion;
+    public int CoverageVersion(JObject point) {
+        int version = EnvironmentHistoryRules.CoverageVersion(point);
+        if (version > CaptureCoverage) throw new IOException("还原点包含此平台未启用的资源目录。");
+        return version;
+    }
     public IEnumerable<string> FoldersForCoverage(int version) => EnvironmentHistoryRules.FoldersForCoverage(version);
     public bool IsGameFile(string relative) => EnvironmentHistoryRules.IsGameFile(relative);
     public bool IsGameFileCovered(string relative, int version) => EnvironmentHistoryRules.IsGameFileCovered(relative, version);
@@ -106,19 +118,20 @@ public sealed partial class EnvironmentHistoryEngine<TInstance> where TInstance 
         string path = ObjectPath(Store(versionFolder), sha1);
         return File.Exists(path) ? path : null;
     }
-    private void Walk(string root, string folder, Dictionary<string, string> result, int version) {
+    private void Walk(string root, string folder, Dictionary<string, string> result, int version, int depth = 0) {
+        if (depth > 128) throw new IOException("还原点目录嵌套过深。");
         host.EnsureWithin(root, folder);
         if (!Directory.Exists(folder)) return;
         foreach (string fileName in Directory.GetFiles(folder)) {
             host.EnsureWithin(root, fileName);
             string relative = fileName.Substring(host.AddSlashSuffix(root).Length).Replace("\\", "/");
-            if (IsGameFileCovered(relative, version)) result["g/" + relative] = fileName;
+            if (IsGameFileCovered(relative, version)) result.Add("g/" + relative, fileName);
         }
-        foreach (string child in Directory.GetDirectories(folder)) Walk(root, child, result, version);
+        foreach (string child in Directory.GetDirectories(folder)) Walk(root, child, result, version, depth + 1);
     }
-    public Dictionary<string, string> Files(string versionFolder, string gameRoot) => FilesWithCoverage(versionFolder, gameRoot, EnvironmentHistoryRules.CurrentCoverageVersion);
+    public Dictionary<string, string> Files(string versionFolder, string gameRoot) => FilesWithCoverage(versionFolder, gameRoot, CaptureCoverage);
     public Dictionary<string, string> FilesWithCoverage(string versionFolder, string gameRoot, int version) {
-        Dictionary<string, string> result = new(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, string> result = new(PathComparer);
         foreach (string name in FoldersForCoverage(version)) Walk(gameRoot, Path.Combine(gameRoot, name), result, version);
         if (Directory.Exists(gameRoot)) {
             foreach (string fileName in Directory.GetFiles(gameRoot)) {
@@ -158,7 +171,7 @@ public sealed partial class EnvironmentHistoryEngine<TInstance> where TInstance 
                 JObject content = progress is null && label == EnvironmentHistoryRules.BeforeLaunchLabel
                     ? CaptureLaunchContent(versionFolder, gameRoot, storeRoot, entries, token)
                     : CaptureContent(versionFolder, gameRoot, storeRoot, entries, token, progress);
-                JObject data = new(new JProperty("schema", 1), new JProperty("coverageVersion", EnvironmentHistoryRules.CurrentCoverageVersion), new JProperty("id", id), new JProperty("created", DateTime.UtcNow), new JProperty("label", label),
+                JObject data = new(new JProperty("schema", 1), new JProperty("coverageVersion", CaptureCoverage), new JProperty("id", id), new JProperty("created", DateTime.UtcNow), new JProperty("label", label),
                     new JProperty("description", description), new JProperty("gameRoot", Path.GetFullPath(gameRoot)), new JProperty("healthy", false), new JProperty("manual", manual), new JProperty("files", content));
                 token.ThrowIfCancellationRequested();
                 host.AtomicWrite(Safe(storeRoot, "points/" + id + ".json"), Encoding.UTF8.GetBytes(data.ToString()));
@@ -231,7 +244,7 @@ public sealed partial class EnvironmentHistoryEngine<TInstance> where TInstance 
 
     private Dictionary<string, string> ValidateCaptureFiles(string versionFolder, string gameRoot, Dictionary<string, string> entries) {
         var latest = Files(versionFolder, gameRoot);
-        if (!new HashSet<string>(entries.Keys.Where(key => !key.StartsWith("m/", StringComparison.Ordinal)), StringComparer.OrdinalIgnoreCase).SetEquals(latest.Keys))
+        if (!new HashSet<string>(entries.Keys.Where(key => !key.StartsWith("m/", StringComparison.Ordinal)), PathComparer).SetEquals(latest.Keys))
             throw new IOException("创建还原点期间目录内容发生变化。");
         return latest;
     }
@@ -284,8 +297,8 @@ public sealed partial class EnvironmentHistoryEngine<TInstance> where TInstance 
 
     private string CaptureInstanceCore(TInstance instance, string label, CancellationToken token, Action<double>? progress, bool manual) {
         MmcInstanceCapabilities.RequireLegacy(host.VersionPath(instance), "创建旧格式环境还原点");
-        string mcRoot = Path.GetDirectoryName(Path.GetDirectoryName(host.VersionPath(instance).TrimEnd('\\'))) + "\\";
-        Dictionary<string, string> dependencies = new(StringComparer.OrdinalIgnoreCase);
+        string mcRoot = host.AddSlashSuffix(Path.GetDirectoryName(Path.GetDirectoryName(host.VersionPath(instance).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))!)!);
+        Dictionary<string, string> dependencies = new(PathComparer);
         foreach (string libraryPath in host.LibraryPaths(instance)) {
             if (host.IsParentOf(host.VersionPath(instance), libraryPath)) continue;
             host.EnsureWithin(mcRoot, libraryPath);

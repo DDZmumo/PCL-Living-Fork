@@ -64,12 +64,20 @@ internal static partial class Host {
     }
 
     private static async Task<JToken> ProjectJson(string url, CancellationToken token) {
-        using var memory = new MemoryStream();
-        await ReadProjectData(ProjectAddress(url, "api.modrinth.com"), memory, 16 * 1024 * 1024, token);
-        return InstallJson(new UTF8Encoding(false, true).GetString(memory.GetBuffer(), 0, (int)memory.Length));
+        var official=ProjectAddress(url,"api.modrinth.com");
+        return await WithCommunitySources(official,HttpMethod.Get,false,token,async (endpoint,stop)=>{
+            using var memory=new MemoryStream();
+            await ReadProjectAttempt(endpoint,memory,16*1024*1024,stop);
+            return InstallJson(new UTF8Encoding(false,true).GetString(memory.GetBuffer(),0,(int)memory.Length));
+        });
     }
 
     private static async Task ReadProjectData(Uri source, Stream output, long limit, CancellationToken token,
+        string? sha512 = null) {
+        if (sha512 is null) {await ReadProjectAttempt(source,output,limit,token);return;}
+        await DownloadCommunityFile(source,output,token,(endpoint,stop)=>ReadProjectAttempt(endpoint,output,limit,stop,sha512));
+    }
+    private static async Task ReadProjectAttempt(Uri source, Stream output, long limit, CancellationToken token,
         string? sha512 = null) {
         using var idle = CancellationTokenSource.CreateLinkedTokenSource(token);
         var timeout = TimeSpan.FromSeconds(45);
@@ -87,7 +95,8 @@ internal static partial class Host {
             idle.CancelAfter(timeout);
             int count = await stream.ReadAsync(buffer, idle.Token);
             if (count == 0) break;
-            TransferMetrics.Download(count);
+            if (output is FileStream) await MeterFileDownload(count,idle,token);
+            else TransferMetrics.Download(count);
             received += count;
             if (received > limit) throw new InvalidDataException("资源下载超过大小限制。");
             hash?.AppendData(buffer, 0, count);

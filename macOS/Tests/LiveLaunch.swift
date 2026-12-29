@@ -6,6 +6,23 @@ import Foundation
 // Explicit live test only. Use a downloaded, isolated vanilla game directory.
 // Neither the user's saved launcher preferences nor the login Keychain is used.
 @MainActor enum LiveLaunch {
+    // Ask only about the known component's class in the child started by this
+    // test. Do not inspect system properties, command line or other JVMs.
+    private static func checkAppearance(_ pid:Int32) async throws {
+        let name="moe.yushi.authlibinjector.AuthlibInjector"
+        let verifier=Process()
+        verifier.executableURL=URL(fileURLWithPath:"/usr/bin/jcmd")
+        verifier.arguments=[String(pid),"VM.class_hierarchy",name]
+        let output=Pipe()
+        verifier.standardOutput=output
+        verifier.standardError=FileHandle.nullDevice
+        try verifier.run()
+        defer {if verifier.isRunning {verifier.terminate()}}
+        for _ in 0..<100 where verifier.isRunning {try await Task.sleep(for:.milliseconds(100))}
+        guard !verifier.isRunning,verifier.terminationStatus==0 else {throw WorkbenchError("无法检查本次游戏的验证组件。")}
+        let data=try output.fileHandleForReading.read(upToCount:65536) ?? Data()
+        guard String(decoding:data,as:UTF8.self).contains(name) else {throw WorkbenchError("没有在试玩客户端找到离线外观组件。")}
+    }
     static func run(_ root:URL,version:String,out:URL) async throws {
         let files = FileManager.default
         guard root.isFileURL,out.isFileURL,!version.isEmpty,version.count<=80,
@@ -39,6 +56,25 @@ import Foundation
         prefs.gameVolume = try root.resourceValues(forKeys:[.volumeUUIDStringKey]).volumeUUIDString
         prefs.playerID = GameAccount.demo.id
         prefs.openLog = false
+        let measure = ProcessInfo.processInfo.environment["WORKBENCH_LIVE_TIMING"] == "1"
+        prefs.fastLaunch = measure
+        prefs.launchTiming = measure
+        let localLook = ProcessInfo.processInfo.environment["WORKBENCH_LIVE_APPEARANCE"] == "1"
+        if localLook {
+            let player=LocalPlayer(id:UUID().uuidString.replacingOccurrences(of:"-",with:"").lowercased(),name:"Local_Demo")
+            prefs.playerID=player.id
+            prefs.offlineProfiles=[player]
+            let file=Package.resources.appendingPathComponent("Steve.png")
+            for cape in [false,true] {
+                var input:Parameters=["root":profile.path,"player":player.name,"action":"import","cape":cape,"files":[file.path]]
+                let result:Wardrobe=try await Core.call(.skins,input)
+                guard let texture=result.picked else {throw WorkbenchError("未能导入离线测试外观。")}
+                input["action"]="apply"
+                input["id"]=texture
+                let _:Wardrobe=try await Core.call(.skins,input)
+            }
+            try record("Prepared a temporary offline skin and cape, demo restrictions retained")
+        }
         try storage.save(prefs)
         let store = WorkbenchStore(storage:storage,service:AccountService(clientID:""))
         store.start()
@@ -75,6 +111,10 @@ import Foundation
                 }
                 if store.launchFailed || store.lastRun?.crashed == true {break}
                 if store.gameReady && readyAt == nil {
+                    if localLook,let pid=ownPID,store.gamePID==pid {
+                        try await checkAppearance(pid)
+                        try record("PASS local appearance class loaded inside this game JVM")
+                    }
                     readyAt = .now
                     try record("READY game window or texture milestone")
                 }
@@ -95,6 +135,30 @@ import Foundation
         if let failure {throw failure}
         let success = readyAt != nil && store.lastRun?.reachedWindow == true && !store.locked && !store.launchFailed && store.lastRun?.crashed != true
         try record("Exit code "+(store.lastRun?.code.map{String($0)} ?? "unknown"))
+        if localLook && success {
+            let lines=store.output.joined(separator:"\n")
+            guard store.player.mode == .offline,store.player.isDemo,store.player.name=="Local_Demo"
+            else {throw WorkbenchError("离线外观试玩角色与测试选择不一致。")}
+            guard !lines.contains("http://127.0.0.1:"),!lines.contains("authlibinjector.yggdrasil.prefetched=")
+            else {throw WorkbenchError("离线外观日志仍含临时验证地址或预取参数。")}
+            try record("PASS local appearance agent, trial identity, log privacy and game readiness")
+        }
+        if let failed=store.failedTasks.first {
+            try record("FAIL "+failed.title+" · "+(failed.error ?? "未返回原因"))
+        }
+        if measure && success {
+            let phases=store.output.filter{$0.hasPrefix("[启动性能]")}
+            guard phases.count >= 2 else {throw WorkbenchError("实机测试未记录多个启动阶段。")}
+            for phase in phases {try record(phase)}
+            try record("PASS accelerated launch and measured phases")
+        }
+        if success,store.lastRun?.code==0,store.lastRun?.manuallyStopped != true {
+            let reply:HistoryList = try await Core.call(.history,["action":"list","root":root.path,"id":version])
+            guard reply.points.first?.healthy == true,store.failedTasks.isEmpty else {
+                throw WorkbenchError("游戏已退出，但启动还原点未被标为正常。")
+            }
+            try record("PASS pre-launch snapshot and clean-exit health marker")
+        }
         try record(success ? "PASS live demo readiness and child exit":"FAIL game readiness or shutdown")
         guard success else {throw WorkbenchError("实机试玩未完成，请检查隔离目录的游戏日志。")}
     }

@@ -13,6 +13,7 @@ internal static partial class Host {
     private const string FabricMain = "net.fabricmc.loader.impl.launch.knot.KnotClient";
 
     private sealed record MacProfile(JObject Json, string Jar, McVersion Game, string? Fabric, int Java) {
+        public bool LegacyJava8 => Json.Value<string>(LegacyMacRuntime) == "lwjgl2-arm64" && UsesLwjgl2(Game.VanillaName);
         public bool ForgeLike => Game.ModLoaders is ModLoaders.Forge or ModLoaders.NeoForge;
         public bool StandaloneOptiFine => Json.Value<string>("mainClass") == OptiFineMain && Game.ModLoaders == ModLoaders.None;
         public string LoaderLabel => StandaloneOptiFine ? "OptiFine " + Game.OptiFine : Game.ModLoaders == ModLoaders.None ? "原版" :
@@ -61,7 +62,8 @@ internal static partial class Host {
         }
         var game = new McVersion(gameId, gameInput);
         game.ModLoaderVersions.TryGetValue(ModLoaders.Fabric, out string? fabric);
-        int minimum = game.Valid && game.Vanilla.Major >= 26 ? 25 :
+        int minimum = profile.Value<string>(LegacyMacRuntime) == "lwjgl2-arm64" && UsesLwjgl2(game.VanillaName) ? 8 :
+            game.Valid && game.Vanilla.Major >= 26 ? 25 :
             game.Valid && game.Vanilla >= new Version(20, 0, 5) ? 21 : 17;
         int major = Math.Max(minimum, profile["javaVersion"]?.Value<int?>("majorVersion") ?? 0);
         return new(profile, jar, game, fabric, major);
@@ -163,6 +165,8 @@ internal static partial class Host {
         bool known = profile.Game.ModLoaders switch {
             ModLoaders.None => main == VanillaMain || profile.StandaloneOptiFine,
             ModLoaders.Fabric => main == FabricMain,
+            ModLoaders.LiteLoader => profile.LegacyJava8 && main == OptiFineMain &&
+                profile.Game.ModLoaderVersions.GetValueOrDefault(ModLoaders.LiteLoader) == LitePin(profile.Game.VanillaName),
             ModLoaders.Forge => main is ForgeMain or BootstrapMain,
             ModLoaders.NeoForge => main is NeoMain or BootstrapMain,
             _ => false
@@ -174,6 +178,7 @@ internal static partial class Host {
         if (root.Any(char.IsControl)) throw new IOException("游戏目录不能包含控制字符。");
         var libraries = MacLibraries(json).ToList();
         if (profile.StandaloneOptiFine) ValidateOptiFineProfile(profile,libraries);
+        VerifyLegacyLibraries(root,profile,null,token);
         if (!libraries.Any(lib => lib.Value<string>("name")!.EndsWith(":natives-macos-arm64", StringComparison.Ordinal)))
             throw new IOException("该版本未提供 Apple 芯片原生库，请选择支持 arm64 的游戏版本。");
         List<string> classpath = [];
@@ -202,7 +207,7 @@ internal static partial class Host {
         return files;
     }
 
-    static object Scan(JObject input) => ScanProfiles(input, InstalledJava());
+    static object Scan(JObject input) => ScanProfiles(input, InstalledJava(input));
 
     private sealed class CloneNode : InstanceCloneGroupNodeData<CloneNode> { }
     private sealed class CloneSet : InstanceCloneGroupSetData<CloneNode> { }
@@ -238,12 +243,13 @@ internal static partial class Host {
             foreach (string directory in folders) {
                 string id = Path.GetFileName(directory);
                 int java = 0;
-                bool needsJava = false;
+                bool needsJava = false, needsOptiFine = false;
                 string version = "", loader = "", reason = "";
                 try {
                     MacProfile profile = ReadProfile(root, id);
                     version = profile.Game.VanillaName;
                     loader = profile.LoaderLabel;
+                    if (profile.Fabric != null) needsOptiFine = OwnedComponents(directory)?.OptiFineEntry != null;
                     java = profile.Java;
                     CheckFiles(root, profile, verify: false);
                     SelectJava(automatic, SelectedJava(input, id), java, profile.Fabric, Resolve, profile.ForgeLike);
@@ -269,10 +275,10 @@ internal static partial class Host {
                         }
                     }
                 }
-                instances.Add(new { id, version, loader, java, ready = reason.Length == 0, reason, needsJava, cloneOf = origins.GetValueOrDefault(directory) });
+                instances.Add(new { id, version, loader, java, ready = reason.Length == 0, reason, needsJava, needsOptiFine, cloneOf = origins.GetValueOrDefault(directory) });
             }
         }
-        var runtimes = automatic.Concat(extras.Values.OfType<MacJava>()).DistinctBy(j => j.path).OrderBy(j => j.major).ToArray();
+        var runtimes = OrderedJava(automatic.Concat(extras.Values.OfType<MacJava>()),input);
         return new { instances, runtimes };
     }
 }

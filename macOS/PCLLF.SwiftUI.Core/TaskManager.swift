@@ -51,7 +51,7 @@ struct TaskMeter:View {
 
     private func metric(_ title:String,_ text:String)->some View {
         VStack(alignment:.leading,spacing:2) {
-            Text(title).font(.system(size:12.5)).opacity(0.84)
+            Text(NativeText.localized(title)).font(.system(size:12.5)).opacity(0.84)
             Text(text).font(.system(size:20,weight:.semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.74)
         }.padding(.horizontal,12).padding(.vertical,6)
             .frame(maxWidth:.infinity,minHeight:52,maxHeight:.infinity,alignment:.leading)
@@ -107,7 +107,7 @@ private struct TaskCard:View {
     var body:some View {
         VStack(alignment:.leading,spacing:12) {
             HStack(spacing:10) {
-                Text(work.title).font(.system(size:15,weight:.semibold)).lineLimit(1).truncationMode(.middle).help(work.title)
+                Text(NativeText.message(work.title)).font(.system(size:15,weight:.semibold)).lineLimit(1).truncationMode(.middle).help(NativeText.message(work.title))
                 Text(work.failed ? "失败":work.stopping ? "取消中":work.queued ? "等待中":"进行中")
                     .font(.system(size:12)).opacity(0.8).fixedSize()
                 Spacer(minLength:0)
@@ -121,7 +121,7 @@ private struct TaskCard:View {
             }
             if let message = work.error {
                 Button {copyText(message);store.show("已复制错误详情！")} label:{
-                    Text(message).foregroundStyle(style.dark ? Color(red:1,green:0.55,blue:0.51):Color(red:0.76,green:0.16,blue:0.16))
+                    Text(NativeText.message(message)).foregroundStyle(style.dark ? Color(red:1,green:0.55,blue:0.51):Color(red:0.76,green:0.16,blue:0.16))
                         .multilineTextAlignment(.leading).fixedSize(horizontal:false,vertical:true)
                 }.buttonStyle(Feedback()).help("单击复制错误详情")
             } else {TaskBar(value:work.fraction)}
@@ -131,7 +131,7 @@ private struct TaskCard:View {
                         HStack(spacing:0) {
                             badge(stage).frame(width:56)
                             VStack(alignment:.leading,spacing:2) {
-                                Text(stage.name).font(.system(size:13)).lineLimit(1).truncationMode(.middle)
+                                Text(NativeText.message(stage.name)).font(.system(size:13)).lineLimit(1).truncationMode(.middle)
                                 if !stage.detail.isEmpty {
                                     Text(stage.detail).font(.system(size:11.5)).opacity(0.75).lineLimit(2).textSelection(.enabled)
                                 }

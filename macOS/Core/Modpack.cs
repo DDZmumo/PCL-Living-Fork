@@ -14,14 +14,17 @@ namespace PCLLF.Mac;
 internal sealed class PackMember : PackUpdateFileData {
     internal ZipArchiveEntry? Entry;
     internal long Bytes;
-    internal string? SecondHash;
+    internal string? SecondHash, DeclaredHash;
     internal ResourceVersionModel? CurseFile;
 }
 
 internal sealed class PackDocument : PackUpdatePackageData<PackMember> {
     internal ModLoaders Loader => Loaders.Keys.SingleOrDefault();
     internal string? Pin => Loaders.Values.SingleOrDefault();
-    internal bool NeedsInstaller => Loader is ModLoaders.Forge or ModLoaders.NeoForge;
+    internal string? OptiFine;
+    internal string Format = "Modrinth";
+    internal readonly List<string> Notices = [];
+    internal bool NeedsInstaller => Loader is ModLoaders.Forge or ModLoaders.NeoForge || OptiFine != null;
 }
 
 internal static partial class Host {
@@ -53,9 +56,9 @@ internal static partial class Host {
         return uri;
     }
 
-    private static async Task<PackDocument> ReadModpack(ZipArchive zip, CancellationToken token) {
+    private static async Task<PackDocument> ReadModpack(ZipArchive zip, CancellationToken token, string prefix = "") {
         if (zip.Entries.Count > 50000) throw new InvalidDataException("整合包文件数量超出限制。");
-        var index = zip.GetEntry("modrinth.index.json");
+        var index = zip.GetEntry(prefix + "modrinth.index.json");
         if (index == null || index.Length is <= 0 or > 16 * 1024 * 1024)
             throw new InvalidDataException("未找到有效的 modrinth.index.json。");
         byte[] bytes = new byte[(int)index.Length];
@@ -122,7 +125,7 @@ internal static partial class Host {
             engine.AddFile(pack, member);
         }
 
-        ReadOverrides(zip,pack,ref total,["overrides/", "client-overrides/"],token);
+        ReadOverrides(zip,pack,ref total,[prefix + "overrides/", prefix + "client-overrides/"],token);
         return pack;
     }
 
@@ -143,7 +146,14 @@ internal static partial class Host {
                 if (entry.Length is < 0 or > MaxPackFile || (total += entry.Length) > MaxPackBytes)
                     throw new InvalidDataException("整合包覆写文件大小超出限制。");
                 string raw = entry.FullName[layer.Length..];
-                if (raw.Equals("PCL/Setup.ini", StringComparison.OrdinalIgnoreCase)) continue; // Windows-only LF export settings
+                if (raw.Equals("PCL/Setup.ini", StringComparison.OrdinalIgnoreCase)) {
+                    pack.Notices.Add("已跳过 Windows 启动参数和本机配置。");
+                    continue;
+                }
+                if (PrivatePackFile(raw)) {
+                    if (!pack.Notices.Contains(SkippedPrivateFiles)) pack.Notices.Add(SkippedPrivateFiles);
+                    continue;
+                }
                 string path = PackPath(raw);
                 if (pack.Files.TryGetValue(path, out var lower) && lower.Relative != path)
                     throw new InvalidDataException("整合包内文件名大小写冲突：" + path);
@@ -182,7 +192,7 @@ internal static partial class Host {
             idle.CancelAfter(timeout);
             int count = await source.ReadAsync(buffer, idle.Token);
             if (count == 0) break;
-            if (member.Entry == null) TransferMetrics.Download(count);
+            if (member.Entry == null) await MeterFileDownload(count,idle,token);
             if (output.Position + count > member.Bytes) throw new InvalidDataException("文件内容超过声明的大小：" + member.Relative);
             sha1.AppendData(buffer, 0, count);
             sha512?.AppendData(buffer, 0, count);
@@ -194,6 +204,8 @@ internal static partial class Host {
         if (output.Position != member.Bytes || member.Entry != null && member.Entry.Crc32 != crc || sha512 != null &&
             (member.Hash != "sha512:" + Convert.ToHexStringLower(sha512.GetHashAndReset()) || member.SecondHash != digest))
             throw new InvalidDataException("整合包文件校验失败：" + member.Relative);
+        if (member.DeclaredHash != null && member.DeclaredHash != digest)
+            throw new InvalidDataException("整合包内置文件与作者的 SHA-1 声明不符：" + member.Relative);
         member.Hash = digest;
         member.Payload = path;
         TransferMetrics.FileDone();
@@ -202,29 +214,14 @@ internal static partial class Host {
     private static Task<object> Modpack(JObject input, CancellationToken token) => Modpack(input, token, RunInstaller);
     private static async Task<object> Modpack(JObject input, CancellationToken token, ForgeProcessor process) {
         token.ThrowIfCancellationRequested();
-        string path = input.Value<string>("archive") ?? "";
-        bool curse = input.Value<bool>("cursePack");
-        if (!Path.IsPathFullyQualified(path) || !path.EndsWith(curse ? ".zip":".mrpack",StringComparison.OrdinalIgnoreCase))
-            throw new IOException("请选择本地 .mrpack 或 CurseForge .zip 整合包。");
-        string parent = Root(new JObject { ["root"] = Path.GetDirectoryName(path) });
-        path = Under(parent, Path.GetFileName(path));
-        if (new FileInfo(path) is not { Exists: true, Length: > 0 and <= 2_147_483_648L })
-            throw new IOException("找不到整合包或文件过大。");
-        if (MmcBoundedArchiveClassifier.IsMmcCandidate(path))
-            throw new InvalidDataException("此文件为 MultiMC 实例，无法按此整合包格式导入。");
-        await using var original = File.OpenRead(path);
-        async Task<string> Fingerprint() {
-            original.Position = 0;
-            return Convert.ToHexStringLower(await SHA256.HashDataAsync(new TransferMetrics.Reader(original), token));
-        }
-        string digest = await Fingerprint();
-        original.Position = 0;
-        using var zip = InstanceResourcePackageRules.OpenRead(new TransferMetrics.Reader(original), leaveOpen: true);
-        var pack = curse ? await ReadCursePack(input,zip,token) : await ReadModpack(zip, token);
+        using var archive = await OpenPackage(input, input.Value<string>("archive") ?? "", token);
+        string digest = archive.Digest;
+        var pack = archive.Pack;
         var entries = pack.Files.Values;
         if (input.Value<string>("action") == "preview") {
             return new {
                 digest, title = pack.Name, version = pack.Version, minecraft = pack.Minecraft,
+                requiresLegacy = UsesLwjgl2(pack.Minecraft), format = pack.Format, notices = pack.Notices, optiFine = pack.OptiFine, components = pack.Source?["components"],
                 loader = pack.Pin == null ? "原版" : $"{pack.Loader} {pack.Pin}", requiresInstaller = pack.NeedsInstaller,
                 required = entries.Count(item => item.Entry == null && !item.OptionalFile),
                 optional = entries.Where(item => item.OptionalFile).Select(item => item.Relative),
@@ -234,6 +231,7 @@ internal static partial class Host {
         if (input.Value<string>("action") != "install" || input.Value<string>("digest") != digest)
             throw new IOException("整合包已变化，请重新选择并确认。");
         if (pack.NeedsInstaller) ConfirmInstaller(input);
+        await SetPackOrigin(archive, input, token);
         string id = Name(input.Value<string>("name") ?? "");
         string root = Root(input), target = Under(root, "versions", id);
         if (Path.Exists(target)) throw new IOException("已有同名实例，请更换名称。");
@@ -245,47 +243,35 @@ internal static partial class Host {
             throw new IOException("可选文件已变化，请重新确认。");
 
         string stage = "versions/.pcl-modpack-" + Guid.NewGuid().ToString("N");
-        Directory.CreateDirectory(Under(root, stage));
+        var staged = DirectoryBinding.Capture(Directory.CreateDirectory(Under(root, stage)).FullName);
+        bool published = false;
         try {
-            var profile = await InstallProfile(pack.Minecraft!, id, pack.Loader == ModLoaders.Fabric, pack.Pin, token);
-            // Only a version pin comes from the archive. The official index,
-            // Java choice and consent are resolved by the normal game installer.
-            var options = new JObject { ["id"] = id, ["java"] = input["java"], ["acceptInstaller"] = input["acceptInstaller"] };
-            var forge = await PrepareInstaller(options, profile, pack.Loader, pack.Pin, token);
             string folder = Under(root, stage);
             var chosen = entries.Where(item => !item.OptionalFile || optional.Contains(item.Relative!)).ToList();
-            // A ZipArchive has one seek cursor. Extract local members serially.
-            TransferMetrics.BeginBatch(chosen.Count);
-            Report("解压整合包配置", 0.04);
-            foreach (var item in chosen.Where(item => item.Entry != null)) await SavePackFile(folder, item, token);
-            if (digest != await Fingerprint()) throw new IOException("整合包在解压时发生了变化，请重试。");
-            var downloads = chosen.Where(item => item.Entry == null).ToArray();
-            int count = 0;
-            object gate = new();
-            const int threads = 6;
-            TransferMetrics.BeginBatch(downloads.Length,threads);
-            await Parallel.ForEachAsync(downloads, new ParallelOptions { MaxDegreeOfParallelism = threads, CancellationToken = token },
-                async (item, cancel) => {
-                    await SavePackFile(folder, item, cancel);
-                    lock (gate) {
-                        count++;
-                        Report($"下载整合包文件（{count}/{downloads.Length}）", 0.05 + 0.30 * count / downloads.Length);
-                    }
-                });
+            await ExtractPackFiles(archive, folder, chosen, token);
             progressOffset = 0.35;
-            await InstallContents(root, stage, id, profile, token, forge != null);
-            if (forge != null) await InstallForge(root, stage, id, profile, forge, process, token);
-            if (pack.Loader != ModLoaders.None) Directory.CreateDirectory(Under(folder, "mods"));
-            await WriteInstallMetadata(root, stage, id, profile, new McComponents(pack.Minecraft!, pack.Loaders), token);
+            staged.Verify();
+            var options = (JObject)input.DeepClone();
+            options["id"] = id;
+            options["optiFine"] = pack.OptiFine;
+            options.Remove("optiFabric");
+            await BuildInstall(options,root,stage,staged,id,pack.Minecraft!,pack.Loader,pack.Pin,null,token,process,
+                bundledBridge:await BundledBridge(pack,token));
+            staged.Verify();
             var manifest = PackRules.Manifest(pack).ToString(Newtonsoft.Json.Formatting.None);
             if (Encoding.UTF8.GetByteCount(manifest) > 16 * 1024 * 1024) throw new IOException("整合包清单过大。");
             await File.WriteAllTextAsync(Under(folder, PackRules.ManifestName), manifest, token);
             token.ThrowIfCancellationRequested();
+            staged.Verify();
             PublishDirectory(Under(root, stage), Under(root, "versions", id));
+            published = true;
         } finally {
             progressOffset = 0;
-            string pending = Under(root, stage);
-            if (Directory.Exists(pending)) Directory.Delete(pending, true);
+            if (!published) {
+                boundDirectory?.Verify();
+                staged.Verify();
+                Directory.Delete(staged.Path, true);
+            }
         }
         Report("整合包安装完成", 1);
         return new { id };

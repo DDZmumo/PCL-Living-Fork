@@ -18,8 +18,8 @@ struct CloneContent:View {
                 .background(number == 1 ? style.ink:style.paper,in:Circle())
                 .overlay(Circle().strokeBorder(style.border)).frame(width:48).padding(.top,2)
             VStack(alignment:.leading,spacing:4) {
-                Text(title).font(.system(size:16,weight:.semibold))
-                Text(caption).font(.system(size:12.5)).opacity(0.82).fixedSize(horizontal:false,vertical:true)
+                Text(NativeText.localized(title)).font(.system(size:16,weight:.semibold))
+                Text(NativeText.localized(caption)).font(.system(size:12.5)).opacity(0.82).fixedSize(horizontal:false,vertical:true)
                 content()
             }.frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal,20)
                 .padding(.top,16).padding(.bottom,18).frosted(radius:14).padding(.bottom,18)
@@ -32,7 +32,7 @@ struct CloneContent:View {
         let invalid = id.isEmpty || id == item.id || id.count > 100
         VStack(alignment:.leading,spacing:0) {
             step(1,"创建测试副本","游戏本体、加载器、Mod、配置、按键、资源包和光影包会复制到独立目录。") {
-                Text("原版本 · "+item.id).font(.system(size:12.5)).opacity(0.78).padding(.top,10)
+                Text(NativeText.localized("原版本 · ")+item.id).font(.system(size:12.5)).opacity(0.78).padding(.top,10)
                 SettingsRow(title:"副本名称",note:"副本会作为一个新版本出现在版本列表中。") {
                     TextField("副本名称",text:$name).textFieldStyle(.plain).padding(.horizontal,12)
                         .frame(maxWidth:225,minHeight:34).background(style.selection,in:RoundedRectangle(cornerRadius:8))
@@ -55,7 +55,7 @@ struct CloneContent:View {
                 if invalid {Text("请填写与原实例不同且不超过 100 个字符的副本名称。").foregroundStyle(.orange)}
                 Action(title:"创建测试副本",prominent:true) {
                     let input:Parameters = ["root":store.root.path,"gameVolume":store.settings.gameVolume ?? "",
-                        "id":item.id,"name":id,"saves":saves,"screenshots":screenshots,"servers":servers]
+                        "id":item.id,"shared":store.isShared(item.id),"name":id,"saves":saves,"screenshots":screenshots,"servers":servers]
                     let source = store.settings.overrides[store.key(item.id)]
                     let options = preferences ? source.map {InstanceSettings(java:$0.java,memory:$0.memory)} : nil
                     store.perform("克隆 "+item.id) { update in
@@ -107,11 +107,12 @@ struct ContinuePlaying:View {
                         Image(systemName:"play.circle.fill").font(.system(size:24))
                     }.padding(10).frame(maxWidth:244).background(.thinMaterial,in:RoundedRectangle(cornerRadius:10))
                 }.buttonStyle(Feedback()).padding(.top,16).disabled(store.locked || store.scanning)
-                    .help(store.player.isDemo ? "登录正式账号后可继续上次游玩的世界" : "继续游玩 "+last.name)
+                    .help(store.player.isDemo ? NativeText.localized("登录正式账号后可继续上次游玩的世界") : NativeText.localized("继续游玩 ")+last.name)
             } else {Color.clear.frame(height:0)}
         }.task(id:key) {
             guard !store.preview else {return}
-            let input:Parameters = ["root":store.root.path,"gameVolume":store.settings.gameVolume ?? "","id":item.id]
+            let input:Parameters = ["root":store.root.path,"gameVolume":store.settings.gameVolume ?? "","id":item.id,
+                                    "shared":store.isShared(item.id)]
             let recent:RecentSave? = try? await Core.call(.recentWorld,input)
             guard !Task.isCancelled else {return}
             source = key

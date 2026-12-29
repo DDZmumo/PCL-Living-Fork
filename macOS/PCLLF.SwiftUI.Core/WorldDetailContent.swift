@@ -58,12 +58,12 @@ struct WorldDetailContent: View {
             }
             ForEach(fields) { field in
                 HStack(alignment:.firstTextBaseline,spacing:8) {
-                    Text(field.id).foregroundStyle(.secondary).frame(width:88,alignment:.leading)
-                    Text(field.value).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
+                    Text(NativeText.localized(field.id)).foregroundStyle(.secondary).frame(width:NativeText.active == "en" ? 125:88,alignment:.leading)
+                    Text(["存档文件夹","位置","游戏版本","世界种子"].contains(field.id) ? field.value:NativeText.message(field.value)).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
                         .frame(maxWidth:.infinity,alignment:.leading)
                     if let value = field.copy {
                         IconAction(symbol:copied == field.id ? "checkmark":"doc.on.doc",
-                                   help:"复制"+field.id,size:22) {copyText(value);copied = field.id}
+                                   help:NativeText.localized("复制 ")+NativeText.localized(field.id),size:22) {copyText(value);copied = field.id}
                     }
                 }.font(.system(size:13))
             }

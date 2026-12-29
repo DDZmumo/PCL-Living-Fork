@@ -8,9 +8,9 @@ namespace PCLLF.Mac;
 
 internal static partial class Host {
     static Task<object> CloneInstance(JObject input, CancellationToken token) {
-        string root = Root(input), dir = InstanceDirectory(input);
+        string root = Root(input), dir = VersionDirectory(input), game = InstanceDirectory(input);
         bool sensitive = CaseSensitive(dir);
-        var backups = Backups(root,dir);
+        var backups = Backups(root,game);
         var host = new InstanceCloneHost<string> {
             CaseSensitivePaths = sensitive,
             VersionPath = p => p, RemoveExtendedPrefix = p => p, SafeName = Name,
@@ -40,7 +40,9 @@ internal static partial class Host {
             }
         };
         var engine = new Cloner(new(),host,() => new(),() => new(),() => new(),() => new());
-        var result = engine.CloneWithProgress(dir,dir,Name(input.Value<string>("name") ?? ""),new() {
+        // PCLCS takes the version folder and game-data folder separately.
+        // Its inventory only walks known game resources, never the entire root.
+        var result = engine.CloneWithProgress(dir,game,Name(input.Value<string>("name") ?? ""),new() {
             CopySaves = input.Value<bool>("saves"), CopyScreenshots = input.Value<bool>("screenshots"),
             CopyServers = input.Value<bool>("servers")
         },token,fraction => Report("克隆实例",fraction));

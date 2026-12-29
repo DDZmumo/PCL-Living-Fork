@@ -61,7 +61,9 @@ foreach (string folder in args)
     Check(warm?.CacheHits == tile!.LoadedChunks && warm!.Bgra.SequenceEqual(tile.Bgra), "cached terrain changed");
     Console.WriteLine($"reopened {warm!.CacheHits} unchanged chunks in {watch.Elapsed.TotalMilliseconds:0.0}ms");
 }
-if (OperatingSystem.IsWindows() && Environment.Is64BitProcess)
+if (OperatingSystem.IsWindows() && Environment.Is64BitProcess ||
+    OperatingSystem.IsMacOS() && System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture ==
+        System.Runtime.InteropServices.Architecture.Arm64)
 {
     using var seed = new SeedWorldSource(12345, "1.21.4");
     foreach (string version in SeedWorldSource.Versions)
@@ -121,6 +123,7 @@ if (OperatingSystem.IsWindows() && Environment.Is64BitProcess)
         var icons = await seed.QueryFeaturesAsync(dim, -460, -460, 460, 460, new(Enumerable.Range(1, 25).ToArray(), 256), ct);
         Check(icons.All(p => SeedWorldSource.InDimension(p.Type, dim)), "invalid structure dimension");
     }
+    Console.WriteLine($"PASS native seed and structure regressions on {SeedWorldSource.Versions.Count()} releases in three dimensions");
     Console.WriteLine(seed.Spawn());
     foreach (var dim in Enum.GetValues<WorldDimension>())
     {

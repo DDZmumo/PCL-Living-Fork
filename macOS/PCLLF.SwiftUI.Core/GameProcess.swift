@@ -13,7 +13,14 @@ final class GameProcess {
                onExit: @escaping @MainActor (Int32) -> Void,
                onObservation:@escaping @MainActor (LaunchObservation)->Void = {_ in}) throws {
         guard current == nil else { throw WorkbenchError("游戏已经在运行。") }
-        let payload = try Self.arguments(plan.arguments, token: session.accessToken)
+        let payload:Data
+        let arguments:[String]
+        if plan.legacyJava8 == true {
+            (arguments,payload) = try Self.legacyArguments(plan.arguments,token:session.accessToken)
+        } else {
+            payload = try Self.arguments(plan.arguments, token: session.accessToken)
+            arguments = ["@/dev/stdin"]
+        }
         guard [plan.java, plan.workingDirectory, plan.scratch].allSatisfy({ $0.hasPrefix("/") && !$0.utf8.contains(0) }) else {
             throw WorkbenchError("Java、实例和临时目录均须使用绝对路径。")
         }
@@ -25,7 +32,7 @@ final class GameProcess {
         let bin = java.deletingLastPathComponent()
         process.executableURL = java
         process.currentDirectoryURL = URL(fileURLWithPath: plan.workingDirectory, isDirectory: true)
-        process.arguments = ["@/dev/stdin"]
+        process.arguments = arguments
         var environment = ProcessInfo.processInfo.environment.filter {
             ["HOME", "USER", "LOGNAME", "LANG", "LC_CTYPE", "__CF_USER_TEXT_ENCODING"].contains($0.key)
         }
@@ -56,10 +63,10 @@ final class GameProcess {
             try? writer.write(contentsOf: payload)
         }
 
-        let secret = session.account.isDemo ? "" : session.accessToken
+        let mask=GameLogMask(secrets:session.logSecrets,authentication:session.launchSupport != nil)
         let stream = AsyncStream<GameEvent>(bufferingPolicy: .bufferingNewest(48)) { sink in
             DispatchQueue.global(qos: .utility).async {
-                var log = GameLog(secret: secret)
+                var log = GameLog(mask:mask)
                 log.read(reader, process: process, into: sink)
             }
         }
@@ -90,7 +97,7 @@ final class GameProcess {
 
     // Java's @file parser reads one quoted argument per line. No shell, process
     // argument, environment variable or temporary file ever carries the token.
-    private static func arguments(_ values: [String], token: String) throws -> Data {
+    nonisolated static func arguments(_ values: [String], token: String) throws -> Data {
         let marker = "${auth_access_token}"
         guard !token.isEmpty, let index = values.firstIndex(of: "--accessToken"),
               values.indices.contains(index + 1), values[index + 1] == marker,
@@ -118,8 +125,31 @@ private enum GameEvent: Sendable {
     case exit(Int32)
 }
 
+struct GameLogMask:Sendable {
+    private let secrets:[String]
+    private let authentication:Bool
+    init(secrets:[String],authentication:Bool) {
+        self.secrets=secrets.filter{!$0.isEmpty}.sorted{$0.count>$1.count}
+        self.authentication=authentication
+    }
+    func apply(_ input:String)->String {
+        var line=secrets.reduce(input){text,value in text.replacingOccurrences(of:value,with:"[已隐藏]",options:.literal)}
+        // authlib also starts an independent local forwarding server whose
+        // port is chosen inside the JVM, after the launcher hands off the plan.
+        if authentication && line.contains("127.0.0.1:") {
+            line=line.replacingOccurrences(of:#"(?i)https?://127\.0\.0\.1:\d{1,5}(?:/[^\s<>"',;]*)?"#,
+                                            with:"[已隐藏]",options:.regularExpression)
+        }
+        if authentication && line.localizedCaseInsensitiveContains("authlibinjector.yggdrasil.prefetched") {
+            line=line.replacingOccurrences(of:#"(?i)authlibinjector\.yggdrasil\.prefetched=[^\s<>"',;]*"#,
+                                            with:"[已隐藏]",options:.regularExpression)
+        }
+        return line
+    }
+}
+
 private struct GameLog {
-    let secret: String
+    let mask:GameLogMask
     private var bytes = [UInt8]()
     private var overflow = false
     private var batch = [String]()
@@ -128,7 +158,7 @@ private struct GameLog {
     private var observation = LaunchObservation()
     private var events = Log4jEvents()
 
-    init(secret: String) { self.secret = secret }
+    init(mask:GameLogMask) {self.mask=mask}
 
     // Always redact a complete line before truncating it, including when a credential
     // straddles two reads. Discard overlong records without publishing a partial secret.
@@ -142,17 +172,13 @@ private struct GameLog {
             skipped += 1
             return
         }
-        let raw = redact(String(decoding:bytes,as:UTF8.self))
+        let raw = mask.apply(String(decoding:bytes,as:UTF8.self))
         for line in events.accept(raw) {publish(line, to:sink)}
-    }
-
-    private func redact(_ text:String) -> String {
-        secret.isEmpty ? text:text.replacingOccurrences(of:secret,with:"[已隐藏]",options:.literal)
     }
 
     private mutating func publish(_ text:String,to sink:AsyncStream<GameEvent>.Continuation) {
         // Entity decoding or adjacent CDATA sections may reassemble a secret.
-        var line = redact(text)
+        var line = mask.apply(text)
         if line.contains("/ERROR] ["),line.contains("]: Unable to launch"),!line.contains("[CHAT]") {
             observation.read("/ERROR]: Unable to launch")
         }

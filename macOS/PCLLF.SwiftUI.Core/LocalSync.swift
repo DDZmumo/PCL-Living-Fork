@@ -20,12 +20,15 @@ struct LocalSyncContent: View {
     @State private var confirming = false
     @State private var loading = false
     @State private var failure: String?
+    @State private var transfer = false
 
     private var input: Parameters {
-        ["root": store.root.path, "gameVolume": store.settings.gameVolume ?? "", "source": source, "target": target]
+        ["root": store.root.path, "gameVolume": store.settings.gameVolume ?? "", "source": source, "target": target,
+         "sourceShared": store.isShared(source), "targetShared": store.isShared(target)]
     }
     private var disabled: Bool {
-        store.locked || store.preview || store.scanning || loading || source.isEmpty || target.isEmpty || source == target
+        store.locked || store.preview || store.scanning || loading || source.isEmpty || target.isEmpty ||
+        store.resourceScope(source) == store.resourceScope(target)
     }
 
     private func reset() {
@@ -102,7 +105,16 @@ struct LocalSyncContent: View {
         }
     }
 
-    var body: some View {
+    var body:some View {
+        HStack(spacing:5) {
+            ResourceFilter(title:"个人游戏设置",symbol:"slider.horizontal.3",selected:!transfer){transfer = false}
+            ResourceFilter(title:"实例间复制",symbol:"arrow.left.arrow.right",selected:transfer){transfer = true}
+            Spacer()
+        }.padding(8).frosted(radius:10)
+        if transfer {copyEditor}
+        else {PersonalOptionsEditor(instance:initialSource)}
+    }
+    @ViewBuilder private var copyEditor: some View {
         SettingsGroup(title: "游戏设置同步") {
             SettingsRow(title:"同步范围",note:"从一个实例复制设置到另一个实例。仅列出双方已有的按键、鼠标、视野、音量等设置差异。") {EmptyView()}
             if store.scan.instances.count < 2 {
@@ -114,7 +126,9 @@ struct LocalSyncContent: View {
                 }.disabled(loading)
                 Divider()
                 SettingsRow(title:"目标实例") {
-                    SettingsInstancePicker(title:"选择目标",selection:$target,instances:store.scan.instances.filter{$0.id != source})
+                    SettingsInstancePicker(title:"选择目标",selection:$target,instances:store.scan.instances.filter{
+                        store.resourceScope($0.id) != store.resourceScope(source)
+                    })
                 }.disabled(loading)
                 HStack {
                     if loading { ProgressView().controlSize(.small) }
@@ -125,7 +139,7 @@ struct LocalSyncContent: View {
             }
         }
         .onAppear { if source.isEmpty { source = initialSource ?? store.current?.id ?? "" } }
-        .onChange(of: source) { _ in reset(); if target == source { target = "" } }
+        .onChange(of: source) { _ in reset(); if store.resourceScope(target) == store.resourceScope(source) { target = "" } }
         .onChange(of: target) { _ in reset() }
         .onChange(of: store.revision) { _ in reset() }
         .onChange(of: store.settings.directoryKey(store.root)) { _ in reset(); source = ""; target = "" }

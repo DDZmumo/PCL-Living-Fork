@@ -58,7 +58,7 @@ struct LaunchTide:View {
             VStack(spacing:0) {
                 Text(figure).font(.system(size:46,weight:.semibold,design:.rounded)).monospacedDigit()
                     .lineLimit(1).minimumScaleFactor(0.7)
-                Text(stage).font(.system(size:13)).lineLimit(2).opacity(0.86)
+                Text(NativeText.message(stage)).font(.system(size:13)).lineLimit(2).opacity(0.86)
                     .multilineTextAlignment(.center).frame(maxHeight:40).fixedSize(horizontal:false,vertical:true)
                     .padding(.horizontal,16).padding(.top,6)
                 Button {store.cancel()} label:{
@@ -70,7 +70,7 @@ struct LaunchTide:View {
                     .onHover {hover = $0}.opacity(hover ? 0.86:1).padding(.top,22)
             }
         }.accessibilityElement(children:.contain).accessibilityLabel("正在启动游戏")
-            .accessibilityValue(stage+" "+figure)
+            .accessibilityValue(NativeText.message(stage)+" "+figure)
     }
 }
 
@@ -94,9 +94,9 @@ struct LaunchIdentity:View {
                                 Text("本次游戏使用").font(.system(size:11,weight:.semibold)).opacity(0.87)
                             }.padding(.bottom,2).transition(.opacity.animation(style.motion ? .easeOut(duration:0.32).delay(0.16):nil))
                         }
-                        Text(store.needsAccount ? "选择账号":account.name)
+                        Text(store.needsAccount ? NativeText.localized("选择账号"):account.name)
                             .font(.system(size:18,weight:.semibold)).lineLimit(1).minimumScaleFactor(0.7)
-                        Text(store.needsAccount ? "账号不可用":account.isDemo ? "离线登录 · 试玩":"正版登录")
+                        Text(NativeText.localized(store.needsAccount ? "账号不可用":account.methodTitle))
                             .font(.system(size:12)).lineLimit(1).opacity(0.82)
                     }
                     if let item = store.current,store.settings.overrides[store.key(item.id)]?.playerID != nil {
@@ -114,11 +114,13 @@ struct LaunchIdentity:View {
                 }
             }.buttonStyle(.plain).allowsHitTesting(!launch).accessibilityHidden(launch)
                 .help("切换账号").onHover {hovered = $0}
+                .guideAnchor(.account)
             Spacer(minLength:0)
             if !launch && store.running == nil {
                 IconAction(symbol:"plus",help:expanded.wrappedValue ? "收起启动选项":"启动选项") {
                     withAnimation(style.spring) {expanded.wrappedValue.toggle()}
                 }.rotationEffect(.degrees(expanded.wrappedValue ? 45:0)).transition(.opacity.combined(with:.scale(scale:0.8)))
+                .guideAnchor(.options)
             }
         }.padding(.leading,launch ? 12:14).padding(.trailing,12).padding(.top,launch ? 14:12)
             .animation(style.motion ? .timingCurve(0.24,0.9,0.32,1.1,duration:0.56):nil,value:launch)

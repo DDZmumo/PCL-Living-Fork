@@ -27,7 +27,8 @@ public sealed class ModArchiveRangeStream : Stream {
     public ModArchiveRangeStream(string url, long size, CancellationToken token = default)
         : this(PlatformClient, url, size, token) { }
 
-    internal ModArchiveRangeStream(HttpClient client, string url, long size, CancellationToken token) {
+    /// <summary>Use a caller-owned, redirect-free client without account credentials or cookies.</summary>
+    public ModArchiveRangeStream(HttpClient client, string url, long size, CancellationToken token) {
         if (!ModDependencyTransport.IsAllowedArchive(url)) throw new ArgumentException("不支持的 Mod 来源。", nameof(url));
         this.client = client;
         this.url = url;

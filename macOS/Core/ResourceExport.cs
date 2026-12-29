@@ -9,10 +9,13 @@ internal static partial class Host {
     // Its path validation relies on backslashes, so use the Mac path checks here.
     static async Task<object> ExportResources(JObject input,CancellationToken token) {
         var (kind,folder) = ResourceFolder(input);
-        if (kind == 5 || input["files"] is not JArray {Count:>0 and <=4096} files ||
+        if (input["files"] is not JArray {Count:>0 and <=4096} files ||
             input["destination"] is not JObject destination ||
             destination.Value<uint?>("device") is not uint device || destination.Value<ulong?>("inode") is not ulong inode)
             throw new IOException("请选择要导出的资源和目标文件夹。");
+        string? custom = input.Value<string>("outputName");
+        if (custom != null && files.Count != 1 || kind == 5 && (files.Count != 1 || custom == null))
+            throw new IOException("另存为时请选择一个资源。");
         string target = Root(destination);
         var output = new DirectoryBinding(target,device,inode);
         var origin = DirectoryBinding.Capture(folder);
@@ -34,7 +37,8 @@ internal static partial class Host {
             if (value is not JObject item) throw new IOException("无效的选择。");
             string path = ValidateLocalSelection(item,folder,kind);
             bool directory = Directory.Exists(path);
-            string final = Under(target,Path.GetFileName(path)+(directory ? ".zip":""));
+            string original = Path.GetFileName(path)+(directory ? ".zip":"");
+            string final = Under(target,custom == null ? original : ResourceFileName(original,custom));
             if (!used.Add(final.Normalize()) || Path.Exists(final))
                 throw new IOException("导出目标有同名文件，请选择其他文件夹。");
             selected.Add((item,path,final,directory));

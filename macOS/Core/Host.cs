@@ -10,7 +10,7 @@ namespace PCLLF.Mac;
 // Only a final success record authorizes the UI to publish a changed selection.
 internal static partial class Host {
     static readonly HttpClient Net = new(new HttpClientHandler {
-        AllowAutoRedirect = false, UseCookies = false, MaxConnectionsPerServer = 10
+        AllowAutoRedirect = false, UseCookies = false, MaxConnectionsPerServer = 16
     }) { Timeout = TimeSpan.FromMinutes(3) };
 
     static void Emit(object record) => Console.WriteLine(JsonConvert.SerializeObject(record, Formatting.None));
@@ -19,8 +19,14 @@ internal static partial class Host {
 
     static async Task<int> Main(string[] args) {
         Console.InputEncoding = Console.OutputEncoding = new UTF8Encoding(false);
+        if (args is ["--local-skin-service"]) return await RunMacSkinService();
+        if (args is ["--terracotta-session"]) return await RunTerracottaSession();
         var version = typeof(Host).Assembly.GetName().Version?.ToString(3);
-        Net.DefaultRequestHeaders.UserAgent.ParseAdd($"PCL-Living-Fork/{version} (macOS; github.com/DDZmumo/PCL-Living-Fork)");
+        string product=$"PCL-Living-Fork/{version} (macOS; github.com/DDZmumo/PCL-Living-Fork)";
+        Net.DefaultRequestHeaders.UserAgent.ParseAdd(product);
+        // The restricted public transport is also used for selected online
+        // homepages. Identify this application there without sharing any keys.
+        MirrorNodes.DefaultRequestHeaders.UserAgent.ParseAdd(product);
         using var stop = new CancellationTokenSource();
         Console.CancelKeyPress += (_,e) => { e.Cancel = true; stop.Cancel(); };
         var token = stop.Token;
@@ -29,7 +35,10 @@ internal static partial class Host {
             if (text.Length > 1_048_576) throw new InvalidDataException("请求内容过长。");
             JObject input = JObject.Parse(text);
             BindDirectory(input);
+            ConfigureTransfers(input);
             string command = args.Single();
+            using var backupLease = GuardBackupStorage(command,input);
+            using var lease = BeginInstanceOperation(command,input,token);
             object result;
             await using (TransferMetrics.Observe(command, Emit)) {
                 result = command switch {
@@ -39,9 +48,12 @@ internal static partial class Host {
                     "saveResource" => await SaveResource(input,token),
                     "runReport" => await RunReport(input,token),
                     "saveVersion" => await SaveVersion(input,token),
+                    "saveComponent" => await SaveComponentFile(input,token),
                     "scan" => Scan(input),
                     "instanceStats" => InstanceStats(input,token),
                     "worldResource" => await WorldResource(input,token),
+                    "worldPreview" => await WorldPreview(input,token),
+                    "worldSearch" => await WorldSearch(input,token),
                     "luck" => DailyLuck(input),
                     "identity" => PlayerIdentity(input),
                     "skins" => Skins(input,token),
@@ -51,6 +63,11 @@ internal static partial class Host {
                     "packSearch" => await PackSearch(input, token),
                     "packFile" => await PackFile(input, token),
                     "syncOptions" => SyncOptions(input, token),
+                    "personalOptions" => PersonalOptions(input,token),
+                    "homepage" => await Homepage(input,token),
+                    "helpCatalog" => HelpCatalog(input,token),
+                    "renameResource" => RenameResource(input,token),
+                    "relocateInstance" => RelocateInstance(input,token),
                     "updates" => await Updates(input,token),
                     "updateLocal" => await UpdateLocal(input,token),
                     "setResourceLock" => SetResourceLock(input),
@@ -69,7 +86,19 @@ internal static partial class Host {
                     "runtime" => await InstallRuntime(input, token),
                     "repair" => await Repair(input, token),
                     "launch" => Launch(input,token),
+                    "launchOptions" => CheckLaunchOptions(input),
                     "inspect" => InspectInstance(input, token),
+                    "history" => InstanceHistory(input,token),
+                    "backupStorage" => BackupStorage(input,token),
+                    "terracotta" => await Terracotta(input,token),
+                    "launcherUpdate" => await LauncherUpdate(input,token),
+                    "fileDownload" => await FileDownload(input,token),
+                    "gameCleanup" => GameCleanup(input,token),
+                    "agent" => await LivingAgent(input,token),
+                    "worldBackup" => WorldBackupCommand(input,token),
+                    "components" => await Components(input,token),
+                    "packUpdate" => await PackUpdate(input,token),
+                    "packExport" => await PackExport(input,token),
                     "completeDependencies" => await CompleteDependencies(input,token),
                     "cursePack" => await CursePack(input,token),
                     "dependencies" => Dependencies(input,token),

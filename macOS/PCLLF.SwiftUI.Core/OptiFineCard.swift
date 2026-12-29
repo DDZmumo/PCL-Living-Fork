@@ -24,9 +24,9 @@ struct OptiFineCard:View {
     @State private var error:String?
     @State private var revision = 0
     @State private var expanded = false
-    private var locked:Bool {choice.loader == .fabric || options?.isEmpty == true}
+    private var locked:Bool {choice.loader == .fabric && choice.bridge == nil || options?.isEmpty == true && choice.optiFine == nil}
     private var status:String {
-        if choice.loader == .fabric {return "需要 OptiFabric，暂不支持"}
+        if choice.loader == .fabric && choice.bridge == nil {return "请先选择 OptiFabric"}
         if let value = choice.optiFine {return "HD U "+value.version}
         if error != nil {return "加载失败"}
         guard let options else {return store.preview ? "按官方兼容清单选择":"获取中……"}
@@ -49,12 +49,15 @@ struct OptiFineCard:View {
                 ScrollView {
                     LazyVStack(spacing:0) {
                         ForEach(options) {item in
-                            DownloadBand(select:{choose(item)}) {
-                                BlockIcon(asset:"Grass",size:32)
-                                DownloadCaption(title:"HD U "+item.version,info:item.description)
-                                if choice.optiFine?.file == item.file {Image(systemName:"checkmark")}
-                                if !item.compatible {Text("不兼容").font(.callout)}
-                            }.disabled(!item.compatible).help(item.description)
+                            HStack(spacing:4) {
+                                DownloadBand(select:{choose(item)}) {
+                                    BlockIcon(asset:"Grass",size:32)
+                                    DownloadCaption(title:"HD U "+item.version,info:item.description)
+                                    if choice.optiFine?.file == item.file {Image(systemName:"checkmark")}
+                                    if !item.compatible {Text("不兼容").font(.callout)}
+                                }.disabled(!item.compatible).help(item.description)
+                                ComponentDownloadActions(component:.init(game:choice.game,kind:"optifine",version:item.file))
+                            }
                         }
                     }
                 }.frame(height:min(440,CGFloat(options.count*52)))
@@ -63,11 +66,12 @@ struct OptiFineCard:View {
             }
         }.disabled(locked).opacity(locked ? 0.55:1)
         .task(id:revision) {
-            guard !store.preview,choice.loader != .fabric else {return}
+            guard !store.preview,choice.loader != .fabric || choice.bridge != nil else {return}
             error = nil
             do {
                 let result:OptiFineList = try await Core.call(.loaders,[
-                    "id":choice.game,"loader":"optifine","targetLoader":choice.loader.key,"targetVersion":choice.version])
+                    "id":choice.game,"loader":"optifine","targetLoader":choice.loader.key,"targetVersion":choice.version,
+                    "withOptiFabric":choice.bridge != nil])
                 try Task.checkCancellation()
                 options = result.versions
                 if result.versions.isEmpty {expanded = false}

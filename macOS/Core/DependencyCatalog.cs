@@ -104,12 +104,19 @@ internal static partial class Host {
                 throw new IOException("前置已安装但处于禁用状态，请在模组页确认后启用："+file.Name);
         }
 
-        internal ModDownloadDependencyPlan<ResourceVersionModel> Resolve(ResourcePlatforms platform,ResourceVersionModel root) {
+        internal string FileDigest(ResourcePlatforms source,ResourceVersionModel version) =>
+            source == ResourcePlatforms.Modrinth ? digests[version]:version.Hash!;
+
+        internal ModDownloadDependencyPlan<ResourceVersionModel> Propose(ResourcePlatforms platform,ResourceVersionModel root) {
             var project = Project(platform,root.ProjectId!,token);
             var resolver = new ModDownloadDependencyResolver<ResourceVersionModel> {
                 Project = Project,Versions = Compatible,ExactVersion = Exact,Installed = IsInstalled
             };
-            var plan = resolver.Resolve(project,root,game,loader,token);
+            return resolver.Resolve(project,root,game,loader,token);
+        }
+
+        internal ModDownloadDependencyPlan<ResourceVersionModel> Resolve(ResourcePlatforms platform,ResourceVersionModel root) {
+            var plan = Propose(platform,root);
             if (!plan.CanInstall) {
                 var messages = plan.Problems.Concat(plan.Dependencies.Where(item=>item.Failure != null)
                     .Select(item=>item.ProjectId+" · "+item.Failure));

@@ -7,6 +7,27 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="PCLLF.WorldPreview.Tests" />
+  </ItemGroup>
+  <!-- The Mac worker is compiled from vanilla-only sources into obj. The
+       Windows worker, native library and mod-loader path are not build inputs. -->
+  <PropertyGroup Condition="$([MSBuild]::IsOSPlatform('OSX')) Or '$(RuntimeIdentifier)' == 'osx-arm64'">
+    <MacWorkerDir>$(MSBuildProjectDirectory)/../macOS/Tools/WorldGenWorker</MacWorkerDir>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(MacWorkerDir)' != ''">
+    <MacWorkerSource Include="$(MacWorkerDir)/src/*.java;$(MacWorkerDir)/build.sh" />
+    <EmbeddedResource Include="$(MacWorkerDir)/ClientHashes.json" LogicalName="WorldGenClients.json" />
+  </ItemGroup>
+  <Target Name="CompileMacWorker" Condition="'$(MacWorkerDir)' != ''"
+          Inputs="@(MacWorkerSource)" Outputs="$(IntermediateOutputPath)WorldGenWorker.jar">
+    <Exec Command="/bin/bash &quot;$(MacWorkerDir)/build.sh&quot; &quot;$(IntermediateOutputPath)WorldGenWorker.jar&quot;" />
+  </Target>
+  <Target Name="IncludeMacWorker" BeforeTargets="AssignTargetPaths" DependsOnTargets="CompileMacWorker"
+          Condition="'$(MacWorkerDir)' != ''">
+    <ItemGroup>
+      <EmbeddedResource Include="$(IntermediateOutputPath)WorldGenWorker.jar" LogicalName="WorldGenWorker.jar" />
+    </ItemGroup>
+  </Target>
+  <ItemGroup Condition="!$([MSBuild]::IsOSPlatform('OSX')) And '$(RuntimeIdentifier)' != 'osx-arm64'">
     <InternalsVisibleTo Include="PCLLF.WorldPreview.Wpf" />
     <EmbeddedResource Include="../Windows/native/cubiomes_bridge/cubiomes_pcl.dll.bin" LogicalName="cubiomes_pcl.dll" />
     <EmbeddedResource Include="../Windows/modern/Java/WorldGenWorker/WorldGenWorker.jar" LogicalName="WorldGenWorker.jar" />

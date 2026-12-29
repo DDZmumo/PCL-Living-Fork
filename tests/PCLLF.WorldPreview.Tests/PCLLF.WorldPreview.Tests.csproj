@@ -10,4 +10,8 @@
     <ProjectReference Include="../../PCLLF.WorldPreview.Core/PCLLF.WorldPreview.Core.csproj" />
     <ProjectReference Include="../../modern/Core/PCLLF.Core.csproj" />
   </ItemGroup>
+  <Target Name="MacSeedTestLibrary" AfterTargets="Build"
+          Condition="$([MSBuild]::IsOSPlatform('OSX'))">
+    <Exec Command="/bin/bash &quot;$(MSBuildProjectDirectory)/../../macOS/Tools/Cubiomes/build.sh&quot; &quot;$(TargetDir)libcubiomes_pcl.dylib&quot;" />
+  </Target>
 </Project>

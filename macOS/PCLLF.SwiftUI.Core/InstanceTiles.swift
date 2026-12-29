@@ -7,7 +7,7 @@ private enum LibraryCategory:String, CaseIterable {
         guard self == .mod else {return rawValue}
         let names = Set(items.map(\.loaderName))
         guard names.count == 1,let loader = names.first,loader != "原版",!loader.isEmpty else {return rawValue}
-        return loader + " 版本"
+        return NativeText.format("{0} 版本",loader)
     }
     @MainActor static func category(_ item:Instance,store:WorkbenchStore) -> Self {
         let forced = store.settings.overrides[store.key(item.id)]?.category.flatMap(Self.init(rawValue:))
@@ -41,7 +41,7 @@ struct InstanceChip:View {
     var body:some View {
         HStack(spacing:5) {
             if let dot {Circle().fill(dot).frame(width:7,height:7)}
-            Text(title).font(.system(size:12,weight:.medium)).lineLimit(1)
+            Text(NativeText.localized(title)).font(.system(size:12,weight:.medium)).lineLimit(1)
         }.foregroundStyle(warning ? Color.orange:selected ? style.paper:style.ink)
             .padding(.horizontal,8).frame(minHeight:22)
             .background(warning ? Color.orange.opacity(0.16):selected ? style.ink:style.selection,in:RoundedRectangle(cornerRadius:6))
@@ -76,7 +76,7 @@ struct LibraryContent:View {
                 VStack(spacing:12) {
                     if store.scanning {ProgressView().controlSize(.large)}
                     else {LauncherGlyph(symbol:"exclamationmark.triangle",size:36)}
-                    Text(store.scanning ? "正在读取本地游戏实例":store.rootError ?? "加载实例列表失败")
+                    Text(NativeText.message(store.scanning ? "正在读取本地游戏实例":store.rootError ?? "加载实例列表失败"))
                         .font(.system(size:14,weight:.medium)).multilineTextAlignment(.center)
                     if !store.scanning {Action(title:"重试"){store.refresh()}}
                 }.padding(.horizontal,28).padding(.vertical,20).frosted(radius:18)
@@ -144,7 +144,7 @@ struct LibraryContent:View {
             Image(systemName:list ? "list.bullet":"square.grid.2x2.fill")
                 .font(.system(size:15,weight:.semibold)).frame(width:35,height:30)
                 .background(compact == list ? style.selection:Color.clear,in:RoundedRectangle(cornerRadius:6))
-        }.buttonStyle(Feedback()).accessibilityLabel(title).help(title)
+        }.buttonStyle(Feedback()).accessibilityLabel(NativeText.localized(title)).help(NativeText.localized(title))
             .accessibilityAddTraits(compact == list ? .isSelected:[])
     }
 }
@@ -163,7 +163,7 @@ private struct InstanceGroup:View {
         VStack(spacing:4) {
             Button {withAnimation(style.spring){open = !expanded}} label:{
                 HStack(spacing:10) {
-                    Text(title).font(.system(size:15,weight:.semibold)).lineLimit(1)
+                    Text(NativeText.localized(title)).font(.system(size:15,weight:.semibold)).lineLimit(1)
                     Spacer()
                     InstanceChip(title:String(items.count))
                     Image(systemName:"chevron.down").rotationEffect(.degrees(expanded ? 180:0))
@@ -272,7 +272,7 @@ private struct InstanceTile:View {
     }
     private var description:some View {
         HStack(spacing:12) {
-            BlockIcon(asset:store.instanceIcon(item),size:compact ? 34:42)
+            InstanceIcon(item:item,size:compact ? 34:42)
                 .clipShape(RoundedRectangle(cornerRadius:8))
             VStack(alignment:.leading,spacing:3) {
                 Text(title).font(.system(size:compact ? 14:16,weight:.semibold)).lineLimit(1)

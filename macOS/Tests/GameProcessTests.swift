@@ -9,6 +9,10 @@ enum GameProcessTests {
     }
 
     static func run(_ directory: URL) async throws {
+        let forwarded="Proxy=http://127.0.0.1:37000/https/sessionserver.example.test/path, authlibinjector.yggdrasil.prefetched=abcdef"
+        let mask=GameLogMask(secrets:[],authentication:true)
+        try check(mask.apply(forwarded)=="Proxy=[已隐藏], [已隐藏]" &&
+                  GameLogMask(secrets:[],authentication:false).apply(forwarded)==forwarded,"验证服务二次转发和预取元数据脱敏")
         let files = FileManager.default
         let root = directory.appendingPathComponent("游戏进程 \(UUID().uuidString)", isDirectory: true)
         try files.createDirectory(at: root, withIntermediateDirectories: true)

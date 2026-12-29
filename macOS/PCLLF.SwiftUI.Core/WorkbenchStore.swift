@@ -5,11 +5,20 @@ import Darwin
 
 @MainActor final class WorkbenchStore: ObservableObject {
     let storage:ProfileStorage
+    let musicPlayer = BackgroundMusicPlayer()
+    let externalAccounts:ExternalAccountService
     @Published private(set) var accounts = AccountService()
     let preview:Bool
     @Published var nav = Navigation()
     @Published var showHiddenNavigation = false
+    @Published var guidePaused = false
+    @Published var helpQuery:String?
+    @Published var homeRefresh = 0
     @Published var lobbyPage:LobbySection = .create
+    let lobby = LobbyController()
+    let updateCenter = UpdateCenter()
+    let assistant:DesktopAssistant
+    @Published var updatingApplication = false
     let downloadHistory = DownloadHistory()
     @Published var favoriteCategory:ContentType = .mod
     @Published var favoriteFolder = ""
@@ -61,6 +70,8 @@ import Darwin
     @Published var panel:Panel?
     @Published var settings:Preferences {
         didSet {
+            if settings.language != oldValue.language {NativeText.use(settings.language)}
+            if settings.communitySource != oldValue.communitySource {CommunitySource.use(settings.communitySource)}
             guard !preview, settings != oldValue, writable else {return}
             do {try storage.save(settings)}
             catch {failure = Message(text:"无法保存偏好设置。请检查应用数据目录的写入权限。")}
@@ -76,7 +87,7 @@ import Darwin
     @Published private(set) var jobs:[WorkItem] = []
     var work:WorkItem? {jobs.first(where:{!$0.queued}) ?? jobs.first}
     var totalFraction:Double {jobs.isEmpty ? 1 : jobs.reduce(0){$0+$1.fraction}/Double(jobs.count)}
-    var exclusiveBusy:Bool {running != nil || jobs.contains{$0.kind != .transfer}}
+    var exclusiveBusy:Bool {updatingApplication || running != nil || jobs.contains{$0.kind != .transfer}}
     var transferLimit:Int {min(6,max(1,settings.parallelTransfers ?? 3))}
     func isDownloading(_ key:String) -> Bool {jobs.contains{$0.key == key}}
     func job(_ id:UUID)->WorkItem? {jobs.first{$0.id == id}}
@@ -96,12 +107,17 @@ import Darwin
     private var pending:[UUID:OperationBody] = [:]
     private var scanTask:Task<Void,Never>?
     private var noticeTask:Task<Void,Never>?
-    private var writable = true
+    private(set) var writable = true
+    @Published var settingsRevision = 0
     private var started = false
     private let game = GameProcess()
+    private var protectedGame:ProtectedGame?
+    private var launchClock:LaunchClock?
 
-    init(storage:ProfileStorage = ProfileStorage(),service:AccountService? = nil,preview:Bool = false) {
+    init(storage:ProfileStorage = ProfileStorage(),service:AccountService? = nil,preview:Bool = false,externalAccounts:ExternalAccountService = ExternalAccountService()) {
+        self.externalAccounts = externalAccounts
         self.storage = storage
+        self.assistant = DesktopAssistant(storage:storage)
         self.preview = preview
         if !preview {lastRun = storage.previousRun()}
         do {settings = try storage.load()}
@@ -110,6 +126,8 @@ import Darwin
             writable = false
             failure = Message(text:"工作台配置无法读取，已保留原文件。此会话使用临时设置。")
         }
+        NativeText.use(settings.language)
+        CommunitySource.use(settings.communitySource)
         if let service {accounts = service}
         else if AccountService.supportsCustomClient, let id = settings.microsoftClientID,UUID(uuidString:id) != nil {
             accounts = AccountService(clientID:id)
@@ -142,7 +160,7 @@ import Darwin
     var currentPlayerID:String {accountID(for:current?.id)}
     var workspacePlayerID:String {accountID(for:nav.accountTarget ?? current?.id)}
     func resolvePlayer(_ id:String)->GameAccount? {
-        players.first(where:{$0.id == id}) ?? offlineChoices.first(where:{$0.id == id})
+        players.first(where:{$0.id == id}) ?? offlineChoices.first(where:{$0.id == id}) ?? externalPlayer(id)
     }
     var player:GameAccount {resolvePlayer(currentPlayerID) ?? .demo}
     var needsAccount:Bool {player.id != currentPlayerID}
@@ -161,7 +179,7 @@ import Darwin
         } else {settings.playerID = id}
     }
     var current:Instance? {scan.instances.first{$0.id == settings.selected[settings.directoryKey(root)]}}
-    var locked:Bool {work != nil || running != nil}
+    var locked:Bool {updatingApplication || work != nil || running != nil}
     var homeAction:HomeAction {
         if launching {return .launching}
         if running != nil {return .running}
@@ -203,6 +221,14 @@ import Darwin
         catch {failure = Message(text:error.localizedDescription)}
         refresh()
         loadAccounts()
+        #if !WORKBENCH_CHECKS
+        if settings.guide == nil && !FileManager.default.fileExists(atPath:storage.file.path) {
+            goGuide(.offer)
+        } else if let guide=settings.guide,guide.pending {
+            goGuide(guide.step,index:guide.position)
+        }
+        if settings.updates?.automatic != false {updateCenter.check(self,automatic:true)}
+        #endif
     }
     private func loadAccounts() {
         readingAccounts = true
@@ -210,7 +236,7 @@ import Darwin
             defer {readingAccounts = false}
             do {
                 players = try await accounts.accounts()
-                if needsAccount {openAccounts(.microsoft)}
+                if needsAccount {openAccounts(currentPlayerID.hasPrefix("external:") ? .external:.microsoft)}
             }
             catch {failure = Message(text:error.localizedDescription)}
         }
@@ -225,7 +251,8 @@ import Darwin
         for (key,value) in settings.overrides where key.hasPrefix(prefix) {
             if let java = value.java {custom[String(key.dropFirst(prefix.count))] = java}
         }
-        let query:Parameters = ["root":path,"java":settings.defaultJava,"javaByInstance":custom,"gameVolume":settings.gameVolume ?? ""]
+        var query:Parameters = ["root":path,"java":settings.defaultJava,"javaByInstance":custom,"gameVolume":settings.gameVolume ?? ""]
+        settings.attachJava(to:&query)
         scanning = true
         scanTask = Task {
             do {
@@ -275,7 +302,7 @@ import Darwin
             if let item = current,settings.overrides[key(item.id)]?.java?.isEmpty == false {
                 nav.push(.instance(item.id,.java))
             } else {nav.push(.settings(.java))}
-        case .account:openAccounts(.microsoft)
+        case .account:openAccounts(currentPlayerID.hasPrefix("external:") ? .external:.microsoft)
         case .storage:nav.visit(.settings(.storage))
         case .manage:if let item = current {nav.push(.instance(item.id,.overview))}
         case .play:launch()
@@ -338,7 +365,12 @@ import Darwin
             }
             do {
                 try Task.checkCancellation()
-                let message = try await TaskSignals.$sample.withValue(sample) {try await action(report)}
+                if settings.debugDelay==true && item.canCancel {
+                    try await Task.sleep(for:.milliseconds(Int.random(in:200...650)))
+                }
+                let message = try await TaskSignals.$transfers.withValue(settings.transfers ?? TransferPreferences()) {
+                    try await TaskSignals.$sample.withValue(sample) {try await action(report)}
+                }
                 recordTask(message)
                 show(message)
             } catch is CancellationError {
@@ -370,7 +402,10 @@ import Darwin
         let prior = item.currentStage
         item.advance(name,fraction,detail:detail)
         jobs[i] = item
-        if item.kind == .launch && prior != item.currentStage {appendOutput("[PCL] "+item.currentStage)}
+        if item.kind == .launch && prior != item.currentStage {
+            if let detail=launchClock?.finish(item.currentStage) {appendOutput(detail)}
+            appendOutput("[PCL] "+item.currentStage)
+        }
     }
     func cancel(_ id:UUID? = nil) {
         let selected = id ?? work?.id
@@ -408,17 +443,21 @@ import Darwin
             return "已移除 "+account.name
         }
     }
-    func install(_ release:GameRelease, loader:Loader, version:String, name:String, acceptInstaller:Bool,fabricApi:String? = nil,optiFine:String? = nil) {
+    func install(_ release:GameRelease, loader:Loader, version:String, name:String, acceptInstaller:Bool,fabricApi:String? = nil,optiFine:String? = nil,optiFabric:OptiFabricChoice? = nil) {
         var input:Parameters = ["root":root.path,"id":release.id,"loader":loader.key,"name":name,"gameVolume":settings.gameVolume ?? "",
                                 "java":settings.defaultJava,"acceptInstaller":(loader.requiresInstaller || optiFine != nil) && acceptInstaller]
+        input["acceptLegacy"] = LegacyVersion.java8(release.id) && acceptInstaller
         if let optiFine {input["optiFine"] = optiFine}
+        optiFabric?.attach(to:&input)
         if !version.isEmpty {input["loaderVersion"] = version}
         if let fabricApi,!fabricApi.isEmpty {input["fabricApi"] = fabricApi}
+        settings.attachJava(to:&input)
         let params = input
         if case .install = nav.page {nav.back()}
         perform("安装 "+name,kind:.transfer,key:"instance:"+name.lowercased()) { [self] update in
             let result:PublishedFile = try await Core.call(.install,params,report:update)
-            settings.overrides[key(result.id)] = nil
+            settings.overrides[key(result.id)] = settings.initialOptions(loader:loader,snapshot:release.type != "release",
+                installsMods:fabricApi?.isEmpty == false || (loader != .vanilla && optiFine?.isEmpty == false))
             let select = settings.autoSelect != false || current == nil
             refresh(select:select ? result.id:nil)
             return (select ? "安装完成，已选中 ":"安装完成 · ")+result.id
@@ -427,17 +466,19 @@ import Darwin
     func downloadJava(_ major:Int) {
         let path = storage.runtime.path
         perform("下载 Java \(major)",kind:.transfer,key:"java:"+String(major)) { [self] update in
-            let _:JavaLocation = try await Core.call(.runtime,["root":path,"major":major],report:update)
+            let location:JavaLocation = try await Core.call(.runtime,["root":path,"major":major],report:update)
+            settings.javaHidden?.remove(location.path)
             refresh()
             return "Java \(major) 已安装"
         }
     }
     func installProject(_ project:Project,for item:Instance,revision fileID:String,fillDependencies:Bool = false) {
-        let input:Parameters = ["root":root.path,"gameVolume":settings.gameVolume ?? "","id":item.id,"project":project.id,"kind":project.kind,
+        let input:Parameters = ["root":root.path,"gameVolume":settings.gameVolume ?? "","id":item.id,"shared":isShared(item.id),"project":project.id,"kind":project.kind,
                                 "loader":item.loader,"version":item.version,"revision":fileID,
                                 "approved":fillDependencies,"useCurseForge":fillDependencies]
-        perform("下载 "+project.title,kind:.transfer,key:"resource:"+key(item.id)+"/"+project.id,scope:key(item.id),writesGroup:fillDependencies) { [self] update in
-            let file:PublishedFile = try await Core.call(fillDependencies ? .completeDependencies:.resource,input,report:update)
+        let request = project.namingInput(input,settings:settings)
+        perform("下载 "+project.title,kind:.transfer,key:"resource:"+resourceScope(item.id)+"/"+project.id,scope:resourceScope(item.id),writesGroup:fillDependencies) { [self] update in
+            let file:PublishedFile = try await Core.call(fillDependencies ? .completeDependencies:.resource,request,report:update)
             revision += 1
             return "已安装到 \(item.id) · \(file.id)"+(file.warning.map{$0.isEmpty ? "":"\n"+$0} ?? "")
         }
@@ -449,8 +490,11 @@ import Darwin
         input["root"] = root.path
         input["gameVolume"] = settings.gameVolume ?? ""
         input["id"] = item.id
+        input["shared"] = isShared(item.id)
+        settings.attachJava(to:&input)
+        let request = withProtection(input,for:item.id)
         perform(title,cancellable:operation != .toggle,kind:.operation) { [self] update in
-            let _:PublishedFile = try await Core.call(operation,input,report:update)
+            let _:PublishedFile = try await Core.call(operation,request,report:update)
             if operation == .repair {refresh()} else {revision += 1}
             return title+"完成"
         }
@@ -471,11 +515,13 @@ import Darwin
     }
     func launch(server:String? = nil,world:String? = nil) {
         guard let item = current, item.ready,!scanning,!locked else {return}
-        guard !needsAccount else {openAccounts(.microsoft);return}
+        guard !needsAccount else {openAccounts(currentPlayerID.hasPrefix("external:") ? .external:.microsoft);return}
         let account = player
         if (server != nil || world != nil) && account.isDemo {openAccounts(.microsoft);return}
         let selection = settings
         let location = root
+        let shared = isShared(item.id)
+        let sessionInput = withProtection(["root":location.path,"gameVolume":selection.gameVolume ?? "","id":item.id],for:item.id)
         let check = selection.checkDependencies == true && item.loader != "原版"
         let fill = check && selection.fillDependencies == true
         let steps = ["预启动检查"] + (fill ? ["自动补全依赖"]:[]) + (check ? ["检查模组依赖"]:[]) +
@@ -483,9 +529,13 @@ import Darwin
         beginLaunch(item,account:account)
         perform("Minecraft 启动",kind:.launch,steps:steps) { [self] update in
             advance("预启动检查",0.025,detail:item.id)
+            let advanced = try AdvancedLaunch.read(item:item,selection:selection,root:location,storage:storage)
+            var protection = try await ProtectedGame.prepare(sessionInput)
+            if protection.point != nil {appendOutput("[PCL] 已保存启动前的实例环境")}
+            try Task.checkCancellation()
             if fill {
                 advance("自动补全依赖",0.03)
-                let result:PublishedFile = try await Core.call(.completeDependencies,["root":location.path,"id":item.id,
+                let result:PublishedFile = try await Core.call(.completeDependencies,["root":location.path,"id":item.id,"shared":shared,
                     "gameVolume":selection.gameVolume ?? "","approved":true,"useCurseForge":true]) {_,fraction in
                         update("自动补全依赖",0.03+min(1,max(0,fraction))*0.06)
                     }
@@ -495,7 +545,7 @@ import Darwin
             if check {
                 advance("检查模组依赖",0.10)
                 let report:Dependents = try await Core.call(.dependencies,[
-                    "root":location.path,"gameVolume":selection.gameVolume ?? "","id":item.id])
+                    "root":location.path,"gameVolume":selection.gameVolume ?? "","id":item.id,"shared":shared])
                 if !report.errors.isEmpty {
                     let details = report.errors.prefix(3).joined(separator:"\n")
                     throw WorkbenchError("发现 \(report.errors.count) 个依赖问题。请在「实例设置 → 模组」中检查。\n"+details)
@@ -506,31 +556,57 @@ import Darwin
             try FileManager.default.createDirectory(at:scratch,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
             var handedOff = false
             defer {if !handedOff {try? FileManager.default.removeItem(at:scratch)}}
-            advance("登录",0.13,detail:account.isDemo ? "离线角色":"Microsoft")
-            let session = try await accounts.refresh(account)
+            advance("登录",0.13,detail:account.methodTitle)
+            let session:AccountSession
+            let ram:Int
+            if selection.fastLaunch==true {
+                async let budget=memory(item)
+                session=try await prepareLaunchAccount(account)
+                advance("分配内存",0.23,detail:"并行准备")
+                ram=try await budget
+            } else {
+                session=try await prepareLaunchAccount(account)
+                try Task.checkCancellation()
+                advance("分配内存",0.23)
+                ram=try await memory(item)
+            }
             if let index = players.firstIndex(where:{$0.id == session.account.id}) {players[index] = session.account}
             try Task.checkCancellation()
-            advance("分配内存",0.23)
-            let ram = try await memory(item)
             advance("检查 Java 环境",0.29)
             let size = selection.launchSize(for:launcherWindow)
             var params:Parameters = [
-                "root":location.path,"gameVolume":selection.gameVolume ?? "","id":item.id,"scratch":scratch.path,"java":selection.executable(item.id,in:location),
+                "root":location.path,"gameVolume":selection.gameVolume ?? "","id":item.id,"shared":shared,"scratch":scratch.path,"java":selection.executable(item.id,in:location),
                 "memory":ram,"width":Int(size.width.rounded()),"height":Int(size.height.rounded()),"demo":session.account.isDemo,
-                "player":session.account.name,"uuid":session.account.id,"multiplayer":session.multiplayer,
+                "player":session.account.name,"uuid":session.account.gameUUID,"multiplayer":session.multiplayer,
                 "chat":session.chat,"clientId":session.clientID,"xuid":session.xuid
             ]
+            selection.attachJava(to:&params)
+            try advanced.attach(to:&params,server:server,world:world)
             if let server {params["server"] = server}
             if let world {params["world"] = world}
-            let plan:LaunchPlan = try await Core.call(.launch,params) {title,fraction in
+            session.applyAccountFields(to:&params)
+            let validated:LaunchPlan = try await Core.call(.launch,params) {title,fraction in
                 update(fraction == 1 ? "获取启动参数":title,0.29 + 0.40*fraction)
             }
             try Task.checkCancellation()
-            guard plan.scratch == scratch.path else {throw WorkbenchError("本次启动的临时目录不匹配。")}
+            guard validated.scratch == scratch.path else {throw WorkbenchError("本次启动的临时目录不匹配。")}
+            let plan = try await advanced.prepare(validated)
+            try Task.checkCancellation()
+            protection.personal = try await PersonalSyncRun.prepare(item:item,selection:selection,root:location,storage:storage)
+            try Task.checkCancellation()
             appendOutput("[PCL] \(item.id) · Java \(item.java) · \(ram) MiB")
             try startGame(plan:plan,session:session,item:item,selection:selection,scratch:scratch)
             handedOff = true
-            try await completeLaunch(selection)
+            protectedGame = protection
+            if let pid = gamePID {
+                do {
+                    let identifier = try await protection.track(pid)
+                    if gamePID == pid {protectedGame?.session = identifier}
+                } catch where !Task.isCancelled {
+                    appendOutput("[PCL] 游戏会话登记失败，退出后仍将按设置备份存档。")
+                }
+            }
+            try await completeLaunch(selection,windowTitle:advanced.windowTitle)
             return item.id+" 启动成功！"
         }
         if selection.openLog == true {openGameLog()}
@@ -546,18 +622,21 @@ import Darwin
         },onObservation:{ [weak self] observation in
             self?.observeGame(observation)
         })
+        session.attachSkinService(to:game.pid)
         running = item.id
         gamePID = game.pid
         advance("等待游戏窗口出现",0.77)
     }
-    private func completeLaunch(_ selection:Preferences) async throws {
-        try await waitForGame()
+    private func completeLaunch(_ selection:Preferences,windowTitle:String? = nil) async throws {
+        try await waitForGame(windowTitle:windowTitle)
         try Task.checkCancellation()
         advance("结束处理",0.99)
         lastRun?.reachedWindow = true
         gameReady = true
         if let i = jobs.firstIndex(where:{$0.kind == .launch}) {jobs[i].canCancel = false}
         advance("结束处理",1)
+        if let detail=launchClock?.finish("就绪") {appendOutput(detail)}
+        launchClock=nil
         appendOutput("Minecraft 启动成功。")
         saveLastRun()
         selection.gameWindowChanged(running:true,launcher:launcherWindow)
@@ -566,6 +645,7 @@ import Darwin
     private func beginLaunch(_ item:Instance,account:GameAccount) {
         closeGameLog()
         launchAccount = account
+        launchClock = settings.launchTiming==true ? LaunchClock():nil
         launchFailed = false
         gameReady = false
         stopRequested = false
@@ -573,6 +653,7 @@ import Darwin
         output = []
         outputSize = 0
         lastRun = GameRunRecord(id:item.id,folder:folder(item.id),version:item.version,volume:settings.gameVolume)
+        lastRun?.shared = isShared(item.id)
         appendOutput("正在启动 "+item.id+" …")
         saveLastRun()
     }
@@ -603,7 +684,7 @@ import Darwin
         advance("等待游戏窗口出现",0.77 + state.fraction*0.22,detail:state.caption)
         appendOutput("[PCL] 日志 \(state.level)/5 · "+state.caption)
     }
-    private func waitForGame() async throws {
+    private func waitForGame(windowTitle:String? = nil) async throws {
         // Keep the launch task cancellable until there is a real signal from
         // the same child. Neither spawn nor a timer proves a successful launch.
         while let pid = gamePID {
@@ -611,7 +692,7 @@ import Darwin
             if observation.crashed {throw WorkbenchError("游戏在启动时报告错误，请查看游戏日志。")}
             if game.isRunning {
                 if observation.ready {return}
-                let visible = await Task.detached(priority:.utility){LaunchObservation.hasWindow(pid:pid)}.value
+                let visible = await Task.detached(priority:.utility){LaunchObservation.hasWindow(pid:pid,windowTitle:windowTitle)}.value
                 try Task.checkCancellation()
                 if visible && gamePID == pid && game.isRunning && !observation.crashed {return}
             }
@@ -621,6 +702,8 @@ import Darwin
         throw WorkbenchError("游戏在窗口出现前退出，退出码 \(lastRun?.code ?? -1)。请查看游戏日志。")
     }
     private func finishLaunchFailure(_ message:String,cancelled:Bool) {
+        if let detail=launchClock?.finish("启动中止") {appendOutput(detail)}
+        launchClock=nil
         launchFailed = !cancelled
         if cancelled {lastRun?.manuallyStopped = true}
         if gamePID == nil {
@@ -637,7 +720,22 @@ import Darwin
         lastRun?.finish(code)
         if !stopRequested && !started {lastRun?.crashed = true}
         if stopRequested {lastRun?.manuallyStopped = true;lastRun?.crashed = false}
-        selection.gameWindowChanged(running:false,launcher:launcherWindow)
+        let record = protectedGame
+        protectedGame = nil
+        let normal = started && !stopRequested && code == 0 && lastRun?.crashed != true
+        if let record {
+            if jobs.isEmpty {
+                perform(normal ? "游戏结束 · 保存环境与世界":"游戏结束 · 关闭会话",cancellable:false) { [self] update in
+                    defer {resourcesChanged()}
+                    return try await record.finish(normal:normal,report:update)
+                }
+            } else {
+                // A child that exits during the launch task has no successful
+                // session to mark healthy. Release only its recorded journal.
+                Task { _ = try? await record.finish(normal:false,report:{_,_ in}) }
+            }
+        }
+        selection.gameWindowChanged(running:false,launcher:launcherWindow,store:self)
         revision += 1
         appendOutput("游戏退出，代码 \(code)")
         saveLastRun()
