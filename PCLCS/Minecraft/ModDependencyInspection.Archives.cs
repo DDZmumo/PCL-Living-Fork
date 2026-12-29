@@ -1200,8 +1200,21 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
                 main.Write(buffer[..end]);
                 if (end < read) break;
             }
-            return new UTF8Encoding(false, true).GetString(main.GetBuffer(), 0, (int)main.Length)
-                .TrimStart('\uFEFF').ReplaceLineEndings("\n").Replace("\n ", "");
+            // java.util.jar folds header values by byte count. A continuation
+            // may split a UTF-8 character. Unfold before strict decoding, while
+            // keeping the 1 MiB limit on the original (folded) section above.
+            byte[] bytes = main.GetBuffer();
+            int length = (int)main.Length, written = 0;
+            for (int i = 0; i < length; i++) {
+                byte b = bytes[i];
+                if (b == '\r' || b == '\n') {
+                    if (b == '\r' && i + 1 < length && bytes[i + 1] == '\n') i++;
+                    if (i + 1 < length && bytes[i + 1] == ' ') { i++; continue; }
+                    b = (byte)'\n';
+                }
+                bytes[written++] = b;
+            }
+            return new UTF8Encoding(false, true).GetString(bytes, 0, written).TrimStart('\uFEFF');
         }
 
         private static Dictionary<string, string> ReadManifestHeaders(ZipArchive archive) {

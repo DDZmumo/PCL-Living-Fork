@@ -46,9 +46,15 @@ internal static partial class ModDependencyInspectorPipelineTests {
         // Split CR/LF across the reader buffer. Per-entry attributes cannot
         // override the main version or count against the main section's budget.
         string header = "Manifest-Version: 1.0\r\nImplementation-Version: 1.0.\r\n 22\r\nX-Padding: ";
-        string signed = header.PadRight(4095, 'x') + "\r\n\r\nName: example.class\r\nImplementation-Version: 0\r\n" + new string('x', 1024 * 1024);
+        // The JDK folds at 72 bytes even when byte 72 starts a multibyte character.
+        byte[] title = Utf8.GetBytes("Implementation-Title: ".PadRight(71, 'b') + "中");
+        byte[] signed = [
+            .. Utf8.GetBytes(header.PadRight(4095, 'x') + "\r\n"),
+            .. title[..72], .. "\r\n "u8, .. title[72..],
+            .. Utf8.GetBytes("\r\n\r\nName: example.class\r\nImplementation-Version: 0\r\n" + new string('x', 1024 * 1024))
+        ];
         f.Jar(mods, "signed.jar", new Dictionary<string, byte[]> {
-            [ManifestPath] = Utf8.GetBytes(signed), [NeoToml] = NeoMetadata("furniture", "${file.jarVersion}")
+            [ManifestPath] = signed, [NeoToml] = NeoMetadata("furniture", "${file.jarVersion}")
         });
         string consumer = f.Jar(mods, "consumer.jar", new Dictionary<string, byte[]> {
             [NeoToml] = NeoMetadata("consumer", "1", ("shared_config", "[0.6.10,1.0.0)"), ("furniture", "[1.0.16,)"))
@@ -75,6 +81,10 @@ internal static partial class ModDependencyInspectorPipelineTests {
             [ManifestPath] = Utf8.GetBytes("X-Header: " + new string('a', 1024 * 1024)), [NeoToml] = NeoMetadata("huge", "1")
         });
         True(Inspector.ReadSingleArchive(bad, ctx).MetadataIncomplete, "The manifest main section escaped its read limit.");
+        string invalid = f.Jar(f.Folder("invalid"), "broken.jar", new Dictionary<string, byte[]> {
+            [ManifestPath] = [.. title[..72], .. "\r\n x\r\n\r\n"u8], [NeoToml] = NeoMetadata("broken", "1")
+        });
+        True(Inspector.ReadSingleArchive(invalid, ctx).MetadataIncomplete, "An invalid UTF-8 sequence was accepted after unfolding.");
     }
 
     private static void FmlJarJarCopies() {
