@@ -104,6 +104,7 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
                     result.MetadataIncomplete |= archive.MetadataIncomplete;
                 }
             }
+            CaptureHpsMarkers(result, token);
             BuildReport(result, token);
             return result;
         }

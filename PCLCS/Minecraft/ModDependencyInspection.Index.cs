@@ -87,7 +87,9 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
             string loaderScope = string.Join(";", Context.LoaderVersions.OrderBy(pair => pair.Key, StringComparer.Ordinal)
                 .Select(pair => pair.Key is "forge" or "neoforge" ? pair.Key + "=" + pair.Value : pair.Key));
             bool defaultLanguage = Context.LoaderVersions.ContainsKey("neoforge") && AllowsDefaultFmlLanguage(Context);
-            return $"{Context.LoaderKnown}|{Context.MinecraftVersion}|{Context.LegacyForgeVersionFolder}|{IsLegacyForge(Context)}|{loaderScope}|{defaultLanguage}";
+            // Invalidate stale archive declarations as well as the selected graph.
+            string revision = UsesModernFml(Context) ? "|fml-jarjar-v2" : "";
+            return $"{Context.LoaderKnown}|{Context.MinecraftVersion}|{Context.LegacyForgeVersionFolder}|{IsLegacyForge(Context)}|{loaderScope}|{defaultLanguage}{revision}";
         }
 
         private static string FabricOverridesFingerprint(TContext context) =>
@@ -245,6 +247,8 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
                     return false;
                 foreach (var Item in Tree.Mods)
                 {
+                    if (Item.HpsAddon is { } rule && !ValidHpsRule(Item.Id, rule)) return false;
+                    if (Item.HpsTargetMarkers is { } markers && (markers.Length > 64 || !markers.All(ValidHpsMarker))) return false;
                     foreach (var Requirement in Item.Dependencies)
                     {
                         if (!(Index.ValidRequirement(Requirement, new global::System.Collections.Generic.HashSet<TDependency>(), 0)))

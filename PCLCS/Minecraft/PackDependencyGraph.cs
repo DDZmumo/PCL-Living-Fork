@@ -70,6 +70,7 @@ public static class PackDependencyGraph {
             report.Notices.AddRange(single.Notices);
         }
         token.ThrowIfCancellationRequested();
+        Inspection.CaptureHpsMarkers(report, token);
         Inspection.BuildReport(report, token);
         if (protectPackRootIds) {
             // The author's pack update must explicitly choose which physical root file to retain.

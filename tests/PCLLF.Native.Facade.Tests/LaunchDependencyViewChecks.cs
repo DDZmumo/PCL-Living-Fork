@@ -38,6 +38,8 @@ internal static partial class DependencyCases<TContext, TMod, TDependency, TEdge
     {
         LaunchForbiddenRangeView(f);
         FrameworkElement blocked = LaunchCheckView(PlanReport(unavailable), unavailable);
+        Native.Check(LaunchViewText(blocked).Any(text => text.Contains("重启启动器后需重新确认", StringComparison.Ordinal)),
+            "The launch check did not explain that the acknowledgement is session-only.");
         LD(158, LaunchViewText(blocked).Any(text => text.StartsWith("暂不能自动补全", StringComparison.Ordinal)));
 
         using (var launcher = new GlassLauncherView())

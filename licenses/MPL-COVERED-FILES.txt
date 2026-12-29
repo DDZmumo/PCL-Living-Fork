@@ -35,6 +35,8 @@ PCLCS/Minecraft/ModDependencyInspection.Archives.cs
 PCLCS/Minecraft/ModDependencyInspection.Contracts.cs
 PCLCS/Minecraft/ModDependencyInspection.Fabric.cs
 PCLCS/Minecraft/ModDependencyInspection.FmlGraph.cs
+PCLCS/Minecraft/ModDependencyInspection.Hps.cs
+tests/PCLLF.Migration.Tests/ModDependencyFmlCompatibilityTests.cs
 PCLCS/Minecraft/ModDependencyInspection.Index.cs
 PCLCS/Minecraft/ModDependencyInspection.Incremental.cs
 PCLCS/Minecraft/ModDependencyInspection.Resolution.cs

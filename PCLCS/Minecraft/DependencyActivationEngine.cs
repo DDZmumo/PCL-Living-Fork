@@ -177,7 +177,7 @@ public sealed partial class ModDependencyAutoFillEngine<TContext, TMod, TDepende
         foreach (TOnlineFile file in report.OnlineFiles.Where(file => file.Enabled || selected.Contains(file.FullPath)))
             foreach (TOnlineProject project in file.Matches.Where(project => project.IsExact))
                 foreach (TOnlineDependency dependency in project.Dependencies.Where(dependency => dependency.Kind == "required"))
-                    if (ModDependencyInspection<TContext,TMod,TDependency,TEdge,TIssue,TImpact,TReport,TOnlineProject,TOnlineDependency,TOnlineFile>.RuntimeProvidersForPlatformDependency(report, file.FullPath, dependency).Count == 0)
+                    if (report.NeedsPlatformProvider(file, dependency))
                         yield return (file, dependency);
     }
 }

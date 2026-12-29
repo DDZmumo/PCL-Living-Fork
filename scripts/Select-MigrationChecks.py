@@ -226,6 +226,7 @@ PACK_UPDATE_SHARED_PATHS = {
 MOD_DEPENDENCY_PATHS = {
     "PCLCS/Minecraft/ModDependencyInspection.Contracts.cs",
     "PCLCS/Minecraft/ModDependencyInspection.Archives.cs",
+    "PCLCS/Minecraft/ModDependencyInspection.Hps.cs",
     "PCLCS/Minecraft/ModDependencyInspection.Resolution.cs",
     "PCLCS/Minecraft/ModDependencyVersions.cs",
     "Plain Craft Launcher 2/Modules/Minecraft/ModDependencyInspector.vb",

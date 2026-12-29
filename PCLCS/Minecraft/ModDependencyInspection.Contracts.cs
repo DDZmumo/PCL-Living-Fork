@@ -64,6 +64,12 @@ public sealed partial class ModDependencyInspection<TContext, TMod, TDependency,
         public bool SinytraConnector, ViaConnector, ConnectorActive;
         public string? ConnectorLoaderVersion;
         public string[]? ConnectorProvides;
+        [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
+        internal bool HpsRuntime;
+        [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
+        internal HpsDependencyRule? HpsAddon;
+        [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
+        internal string[]? HpsTargetMarkers;
         public string JarJarArchive = "";
         public List<JarJarDeclaration>? JarJarDeclarations;
         // Cached consumers (impact, platform checks and graph) must see the same active providers.
@@ -112,6 +118,8 @@ public sealed partial class ModDependencyInspection<TContext, TMod, TDependency,
         [JsonIgnore]
         public abstract ModDependencyMatchState StateValue { get; set; }
         public bool Evaluated, ConditionBypassed;
+        [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
+        internal string? RuntimeOptionalBy;
     }
     public abstract class IssueData {
         [JsonIgnore]
@@ -160,7 +168,8 @@ public sealed partial class ModDependencyInspection<TContext, TMod, TDependency,
         public List<TEdge> Edges = new();
         public List<TIssue> Issues = new();
         public List<string> Notices = new();
-        public bool MetadataIncomplete, OnlineAttempted, OnlineCancelled, OnlineTimedOut, OnlineIncomplete;
+        public bool MetadataIncomplete, OnlineAttempted, OnlineCancelled, OnlineTimedOut, OnlineIncomplete, OnlineBudgetExhausted;
+        [JsonIgnore] public bool PlatformLookupLimited => OnlineTimedOut || OnlineBudgetExhausted;
         public string? OnlineIndexScope;
         public int OnlineRequests;
         public DateTime OnlineCheckedAtUtc;
@@ -179,6 +188,8 @@ public sealed partial class ModDependencyInspection<TContext, TMod, TDependency,
             if (MetadataIncomplete || OnlineIncomplete || OnlineTimedOut)
                 yield return "部分声明未确认：" + (MetadataIncomplete ? "本地元数据 " : "") +
                     (OnlineTimedOut ? "平台查询超时" : OnlineIncomplete ? "平台数据不完整" : "");
+            if (PlatformLookupLimited)
+                yield return "平台查询未完成。仅凭未匹配的项目名称，不会自动补全或拦截启动。";
             foreach (var finding in Issues.Take(60)) {
                 string reason = finding.KindValue switch {
                     ModDependencyIssueKind.MissingRequired => "缺少必需前置", ModDependencyIssueKind.LoaderMismatch => "加载器不匹配",
@@ -190,11 +201,41 @@ public sealed partial class ModDependencyInspection<TContext, TMod, TDependency,
                     (finding.Requirement == null ? "" : " · " + finding.Requirement.Display);
             }
             if (Issues.Count > 60) yield return $"另有 {Issues.Count - 60} 项，详见模组管理。";
+            foreach (var edge in Edges.Where(edge => edge.RuntimeOptionalBy != null).Take(20))
+                yield return $"运行时可选 · {edge.Owner.Id} → {edge.Requirement.Id}（HPSlib 附属 {edge.RuntimeOptionalBy}）";
             if (OnlineFiles.Count > 0) {
                 var count = PlatformReviewNotes().Count;
                 if (count > 0) yield return $"计划生成前有 {count} 项平台声明待匹配，按本地声明和文件哈希复核。";
             }
         }
+        // Review, activation and downloads must agree about a platform requirement.
+        // A timeout is not proof that an unmapped project is absent from a large pack.
+        internal bool NeedsPlatformProvider(TOnlineFile file, TOnlineDependency dependency) {
+            if (dependency.Kind != "required") return false;
+            if (IsRuntimeOptional(file.FullPath, dependency)) return false;
+            if (PlatformLookupLimited && PackOrigin?.IsPack != true && !PackLaunchProjected &&
+                string.IsNullOrEmpty(dependency.VersionId) && dependency.MatchedPaths.Count == 0 &&
+                dependency.ProjectPaths.Count == 0 && dependency.VerifiedLoaderIds.Count == 0 &&
+                Mods.Any(mod => mod.Enabled && !mod.IsNested && !mod.IsMetadataOnly && !mod.IncompatibleLoader &&
+                    SameFilePath(mod.RootPath, file.FullPath)) &&
+                !Issues.Any(issue => issue.KindValue == ModDependencyIssueKind.MissingRequired &&
+                    SameFilePath(issue.Owner.RootPath, file.FullPath))) return false;
+            return RuntimeProvidersForPlatformDependency((TReport)this, file.FullPath, dependency).Count == 0;
+        }
+
+        internal bool IsRuntimeOptional(string ownerPath, TOnlineDependency dependency, IEnumerable<TMod>? beforeRemoval = null) {
+            if (dependency.Kind != "required" || !string.IsNullOrEmpty(dependency.VersionId) ||
+                (beforeRemoval == null && dependency.EnabledPaths.Count > 0) ||
+                (dependency.VerifiedLoaderIds.Count == 0 && dependency.MatchedPaths.Count == 0))
+                return false;
+            var waived = Edges.Where(edge => edge.RuntimeOptionalBy != null && edge.Evaluated && edge.ConditionBypassed &&
+                SameFilePath(edge.Owner.RootPath, ownerPath)).Select(edge => edge.Requirement.Id).ToHashSet(StringComparer.Ordinal);
+            if (waived.Count == 0) return false;
+            var ids = dependency.VerifiedLoaderIds.Concat((beforeRemoval ?? Mods).Where(mod => !mod.IsNested && !mod.IsMetadataOnly &&
+                dependency.MatchedPaths.Any(path => SameFilePath(path, mod.RootPath))).Select(mod => mod.Id)).Distinct().ToArray();
+            return ids.Length > 0 && ids.All(waived.Contains);
+        }
+
         // Platform declarations are reviewed alongside local constraints, never
         // promoted into loader errors or accepted from name-search candidates.
         public List<string> PlatformReviewNotes(Func<TOnlineFile, TOnlineDependency, bool>? planned = null) {
@@ -206,7 +247,7 @@ public sealed partial class ModDependencyInspection<TContext, TMod, TDependency,
                         if (LaunchPlatformFilter?.Invoke(file, dependency) == false) continue;
                         string source = System.IO.Path.GetFileName(file.FullPath) + " · " + project.Platform + " 版本 " + project.VersionId;
                         string requested = dependency.DisplayName + (string.IsNullOrEmpty(dependency.VersionId) ? "" : "（平台版本 " + dependency.VersionId + "）");
-                        if (dependency.Kind == "required" && dependency.EnabledPaths.Count == 0 && RuntimeProvidersForPlatformDependency((TReport)this,file.FullPath,dependency).Count == 0 && !(planned?.Invoke(file, dependency) ?? false)) {
+                        if (dependency.Kind == "required" && dependency.EnabledPaths.Count == 0 && NeedsPlatformProvider(file, dependency) && !(planned?.Invoke(file, dependency) ?? false)) {
                             if (dependency.MatchedPaths.Count == 1 && OnlineFiles.Any(provider => !provider.Enabled &&
                                 SameFilePath(provider.FullPath, dependency.MatchedPaths[0]))) {
                                 string path = dependency.MatchedPaths[0];

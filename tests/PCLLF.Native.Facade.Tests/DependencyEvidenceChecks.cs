@@ -95,6 +95,15 @@ internal static class DependencyEvidenceChecks {
         report.Mods.Add(new() { Id = "off", RootPath = Path.Combine(root, "off.jar"), Enabled = false,
             JarJarDeclarations = [new("org", "lib", "[8,)", "8", "d.jar", false, true)] });
         var rules = Modern.CandidateGroups(report, host, default, "lib").Single().ArchiveRules;
+        var copies = new[] { "1.0.6", "1.0.7" }.Select(version => new PCLCS.ModProviderCandidate(
+            "lib", "Library", version, version, "NeoForge", $"carrier-{version}.jar", "lib.jar", true, "host", true,
+            PCLCS.ModCandidateStatus.Unknown, PCLCS.ModCandidateReason.CompatibleAlternatives,
+            "多个内嵌版本都满足要求，具体版本由加载器选择")).ToArray();
+        var alternatives = new PCLCS.ModCandidateGroup("lib", [], copies);
+        var cards = new PCL.GlassModCandidateList(report, new Canvas()).Render(alternatives, copies, null);
+        Native.Check(copies.All(copy => PCLCS.ModCandidateBrowser.StatusLabel(copy, false) == "满足要求") &&
+            Labels(cards).Any(text => text.Contains("2 份满足要求")) && !Labels(cards).Any(text => text.Contains("未确定")),
+            "Compatible copies were shown as unresolved or as a uniquely selected provider.");
         Native.Check(rules.Count == 2 && PCL.GlassModCandidateList.CommonMinimum(rules) is
             { OwnerName: "Other", BundledVersion: "0.5.4", HasCandidate: false }, "An archive-only constraint was lost or unrelated requirements leaked.");
         Native.Check(PCL.GlassModCandidateList.CommonMinimum([rules[0] with { Range = "[0.3.5,)" },

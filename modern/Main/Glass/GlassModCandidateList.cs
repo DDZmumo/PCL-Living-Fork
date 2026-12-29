@@ -27,8 +27,9 @@ internal sealed class GlassModCandidateList(Inspector.InspectionReport report, C
         var all = group.Candidates;
         var chosen = all.Where(c => c.Status == ModCandidateStatus.Selected).ToArray();
         int nested = all.Count(c => c.IsNested);
-        int unknown = all.Count(c => c.Status == ModCandidateStatus.Unknown);
-        int excluded = all.Count - chosen.Length - unknown;
+        int compatible = all.Count(c => c.Cause == ModCandidateReason.CompatibleAlternatives);
+        int unknown = all.Count(c => c.Status == ModCandidateStatus.Unknown) - compatible;
+        int excluded = all.Count - chosen.Length - unknown - compatible;
         var minimum = CommonMinimum(group.ArchiveRules);
         string name = all.FirstOrDefault(c => c.ModId == group.Id)?.Name ?? group.Id;
         string headline = chosen.Length switch {
@@ -39,7 +40,12 @@ internal sealed class GlassModCandidateList(Inspector.InspectionReport report, C
         bool attention = chosen.Length != 1 || chosen.Any(c => c.Cause is not
             (ModCandidateReason.Active or ModCandidateReason.SelectedJarJar or ModCandidateReason.SelectedNested));
         string? note = null;
-        if (minimum is { HasCandidate: false, BundledVersion: { } bundled } && all.Count > 0 &&
+        if (compatible > 0 && chosen.Length == 0 && unknown == 0) {
+            headline = name + " · " + LauncherText.Get("满足要求");
+            note = LauncherText.Get("多个内嵌版本都满足要求，具体版本由加载器选择");
+            attention = false;
+        }
+        else if (minimum is { HasCandidate: false, BundledVersion: { } bundled } && all.Count > 0 &&
             all.All(c => c.Status == ModCandidateStatus.Excluded && c.Cause == ModCandidateReason.OutsideRange) &&
             ModDependencyVersions.MatchVersion(bundled, minimum.Range, "maven") == ModDependencyMatchState.Satisfied)
         {
@@ -50,6 +56,7 @@ internal sealed class GlassModCandidateList(Inspector.InspectionReport report, C
         var chips = new List<Border> { V.Chip($"候选 {all.Count} 份", Tone.Neutral) };
         if (nested > 0) chips.Add(V.Chip($"内嵌 {nested} 份", Tone.Neutral));
         if (excluded > 0) chips.Add(V.Chip($"已排除 {excluded} 份", Tone.Neutral));
+        if (compatible > 0) chips.Add(V.Chip(LauncherText.Format("{0} 份满足要求", compatible), Tone.Accent));
         if (unknown > 0) chips.Add(V.Chip($"未确定 {unknown} 份", Tone.Caution));
         if (replacement != null) chips.Add(V.Chip("试算可替代 " + replacement.ProvidedVersion, Tone.Accent));
         var panel = new StackPanel();
@@ -126,6 +133,7 @@ internal sealed class GlassModCandidateList(Inspector.InspectionReport report, C
             {
                 var target = chosen.Length == 1 ? chosen[0] : null;
                 string version = target?.ProvidedVersion ?? (chosen.Length > 1 ? $"已选 {chosen.Length} 份" :
+                    group.Candidates.Any(item => item.Cause == ModCandidateReason.CompatibleAlternatives) ? LauncherText.Get("满足要求") :
                     minimum != null ? "至少 " + Minimum(minimum) : "未选中版本");
                 details.Children.Add(GlassRequirementGraph.Create(group, name, version, (id, title) => {
                     var mod = report.Mods.FirstOrDefault(m => m.Id == id && m.Enabled && !m.IsNested) ??
@@ -163,9 +171,7 @@ internal sealed class GlassModCandidateList(Inspector.InspectionReport report, C
     private Border Card(string id, ModProviderCandidate item, bool alternative, ModArchiveRequirement? minimum)
     {
         bool selected = item.Status == ModCandidateStatus.Selected;
-        string status = alternative ? "可替代" : item.Status switch {
-            ModCandidateStatus.Selected => "已选中", ModCandidateStatus.Excluded => "已排除", _ => "未确定"
-        };
+        string status = ModCandidateBrowser.StatusLabel(item, alternative);
         string version = item.ProvidedVersion ?? "版本未知";
         var source = _sources![item.FileName].FirstOrDefault(m => m.Id == (item.IsNested ? item.ParentId : item.ModId));
         string owner = source?.Name ?? (item.IsNested ? item.ParentId : item.Name) ?? item.FileName;
@@ -183,7 +189,7 @@ internal sealed class GlassModCandidateList(Inspector.InspectionReport report, C
         provider.Margin = new Thickness(0, 0, 8, 0);
         Add(grid, provider, 2);
         var decision = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        var badge = V.Chip(status, selected || alternative ? Tone.Accent :
+        var badge = V.Chip(status, selected || alternative || item.Cause == ModCandidateReason.CompatibleAlternatives ? Tone.Accent :
             item.Status == ModCandidateStatus.Unknown ? Tone.Caution : Tone.Neutral);
         badge.HorizontalAlignment = HorizontalAlignment.Left;
         badge.Margin = new Thickness(0, 0, 0, 3);
