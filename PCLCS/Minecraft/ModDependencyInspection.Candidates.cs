@@ -16,7 +16,7 @@ public enum ModCandidateStatus { Unknown, Selected, Excluded }
 public enum ModCandidateReason {
     Active, SelectedNested, SelectedJarJar, Disabled, LoaderMismatch, WrongSide, ParentUnavailable, ParentUncertain,
     Shadowed, OutsideRange, EquivalentCopy, OtherSelection, VersionMismatch, Conflict, UnsatisfiedDependency,
-    SelectionConflict, SelectionBudget, Ambiguous, RuntimeOnly, NotDetermined
+    SelectionConflict, SelectionBudget, Ambiguous, RuntimeOnly, NotDetermined, CompatibleAlternatives
 }
 
 /// <summary>Portable display evidence. Paths are relative to a mod archive, never to the user's profile.</summary>
@@ -166,7 +166,8 @@ public sealed partial class ModDependencyInspection<TContext, TMod, TDependency,
         string? file = null;
         ModReplacementEvidence Result(ModReplacementStatus status, string message) => new(status, file, null, null, message);
         TMod[] Providers(TReport snapshot) => ActiveMods(snapshot).Where(mod =>
-            !mod.IsCandidate && !mod.JarJarAmbiguous && !mod.IsRuntimeCandidate && Identities(mod).ContainsKey(id)).Take(2).ToArray();
+            !mod.IsCandidate && !mod.JarJarAmbiguous && !mod.IsRuntimeCandidate &&
+            mod.SelectionCause != ModCandidateReason.CompatibleAlternatives && Identities(mod).ContainsKey(id)).Take(2).ToArray();
 
         var old = Providers(report);
         if (!report.Context.LoaderKnown || old.Length != 1)
@@ -275,6 +276,8 @@ public sealed partial class ModDependencyInspection<TContext, TMod, TDependency,
         if (duplicate) return Unknown(ModCandidateReason.Ambiguous, "独立文件的模组 ID 重复");
         if (mod.JarJarAmbiguous) return Unknown(ModCandidateReason.Ambiguous, "JarJar 范围或候选内容不确定");
         switch (mod.SelectionCause) {
+            case ModCandidateReason.CompatibleAlternatives:
+                return Unknown(mod.SelectionCause, LauncherText.Get("多个内嵌版本都满足要求，具体版本由加载器选择"));
             case ModCandidateReason.Shadowed: return Skip(mod.SelectionCause, "独立文件优先，覆盖了这份内嵌库");
             case ModCandidateReason.OutsideRange: return Skip(mod.SelectionCause, "不满足 JarJar 声明的共同版本范围");
             case ModCandidateReason.EquivalentCopy: return Skip(mod.SelectionCause, "已选用另一份等价的 JarJar 副本");

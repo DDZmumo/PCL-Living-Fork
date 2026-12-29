@@ -288,6 +288,7 @@ public sealed partial class ModDependencyOnlinePipeline<TContext, TMod, TDepende
             report.OnlineAttempted = true;
             report.OnlineCancelled = false;
             report.OnlineTimedOut = false;
+            report.OnlineBudgetExhausted = false;
             report.OnlineIncomplete = false;
             report.OnlineRequests = 0;
             report.OnlineFiles.Clear();
@@ -307,6 +308,15 @@ public sealed partial class ModDependencyOnlinePipeline<TContext, TMod, TDepende
                     report.OnlineFiles.AddRange(Files.Select(Item => Item.Info));
                     MatchModrinth(Files, Work);
                     MatchCurseForge(Files, Work);
+                    // A large inventory can consume most requests on hash batches.
+                    // Resolve conditional loader identities before project labels,
+                    // within the same deadline, request and archive-read limits.
+                    var conditionalOwners = report.Edges.Where(edge => edge.RuntimeOptionalBy != null)
+                        .Select(edge => edge.Owner.RootPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    if (conditionalOwners.Count > 0) {
+                        MapProjectFiles(report, conditionalOwners);
+                        VerifyRuntimeIdentities(Work, runtimeOptionalOnly: true);
+                    }
                     ResolveVersionProjects(Files, Work);
                     ResolveProjects(Files, "Modrinth", Work);
                     ResolveProjects(Files, "CurseForge", Work);
@@ -324,6 +334,7 @@ public sealed partial class ModDependencyOnlinePipeline<TContext, TMod, TDepende
                 catch (LookupBudgetException )
                 {
                     report.OnlineIncomplete = true;
+                    report.OnlineBudgetExhausted = true;
                     Work.Note("联网补充达到请求数量上限，已停止后续请求。");
                 }
                 catch (Exception )

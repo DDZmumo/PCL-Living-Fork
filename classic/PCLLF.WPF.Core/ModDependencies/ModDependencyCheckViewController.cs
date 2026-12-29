@@ -42,6 +42,7 @@ public static class ModDependencyCheckViewController<TContext, TMod, TDependency
         view.Height = 430;
         view.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         view.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        view.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         int files = report.Mods.Where(item => item.Enabled && !item.IsNested).Select(item => item.RootPath).Distinct(StringComparer.OrdinalIgnoreCase).Count();
         plan ??= new TPlan { Report = report };
         HashSet<string> covered = new(plan.Enables.SelectMany(item => item.ResolvedIssues), StringComparer.Ordinal);
@@ -72,6 +73,13 @@ public static class ModDependencyCheckViewController<TContext, TMod, TDependency
         scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
         scroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
         Grid.SetRow(scroll, 1); view.Children.Add(scroll);
+        var scope = new TextBlock {
+            Text = LauncherText.Get("「仍然启动」只对相同的检查结果生效，重启启动器后需重新确认。"),
+            TextWrapping = TextWrapping.Wrap, FontSize = 12, Margin = new Thickness(3, 8, 5, 0)
+        };
+        scope.SetResourceReference(TextBlock.ForegroundProperty, "ColorBrushGray3");
+        Grid.SetRow(scope, 2);
+        view.Children.Add(scope);
         if (plan.DisableOptions.Count > 0) {
             var choices = new StackPanel { Margin = new Thickness(14, 40, 14, 12) };
             TCard card = host.CreateCard(plan.DisableOptions.Count > 1 ? "选择保留的模组" : "可禁用的模组", new Thickness(3, 3, 7, 10));
@@ -159,11 +167,17 @@ public static class ModDependencyCheckViewController<TContext, TMod, TDependency
             }).ToList();
             AddGroup(groups, title + "（" + issues.Count + "）", entries, true, host);
         }
+        var selectionErrors = report.Issues.Where(item => item.KindValue == ModDependencyIssueKind.DependencySelection && item.IsError).ToList();
+        if (selectionErrors.Count > 0) AddGroup(groups, LauncherText.Get("模组版本选择冲突") + "（" + selectionErrors.Count + "）",
+            selectionErrors.Select(issue => Tuple.Create<string?, string?, TMod?>(issue.Owner.Name ?? issue.Owner.Id,
+                issue.Message, issue.Owner)).ToList(), true, host);
         TCard? details = null;
         if (platformNotes.Count > 0) AddGroup(groups, "平台声明与本地状态（" + platformNotes.Count + "）",
             platformNotes.Select(note => Tuple.Create<string?, string?, TMod?>(
                 note.StartsWith("已禁用文件：", StringComparison.Ordinal) ? "本地前置已禁用" : "平台声明待核对", note, null)).ToList(), true, host, true);
         List<string> notes = report.Notices.ToList();
+        notes.AddRange(report.Issues.Where(issue => issue.KindValue == ModDependencyIssueKind.DependencySelection && !issue.IsError)
+            .Select(issue => issue.Message));
         if (!report.PackLaunchProjected) notes.AddRange(plan.Notes ?? new List<string>());
         notes = notes.Distinct().ToList();
         if (notes.Count > 0 || report.MetadataIncomplete || report.OnlineNotes.Count > 0) {
@@ -177,7 +191,8 @@ public static class ModDependencyCheckViewController<TContext, TMod, TDependency
             groups.Children.Add(details);
         }
         groups.Measure(new Size(PreferredWidth - 70, double.PositiveInfinity));
-        view.Height = Math.Min(430, Math.Max(110, groups.DesiredSize.Height + 36));
+        scope.Measure(new Size(PreferredWidth - 70, double.PositiveInfinity));
+        view.Height = Math.Min(430, Math.Max(110, groups.DesiredSize.Height + scope.DesiredSize.Height + 36));
         return details;
     }
 

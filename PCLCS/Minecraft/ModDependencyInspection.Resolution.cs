@@ -263,6 +263,8 @@ public static global::System.String FilePathKey(global::System.String fullPath)
             if ((((!(edge.Evaluated)) || (edge.ConditionBypassed)) || (SameFilePath(edge.Owner.RootPath, fullPath))))
                 return ModDependencyFileProviderKind.None;
             var Providers = (alternatives ?? edge.Providers).Where(Item => !(Item.IsBuiltin)).ToList();
+            if (Providers.Any(item => item.SelectionCause == ModCandidateReason.CompatibleAlternatives &&
+                SameFilePath(item.RootPath, fullPath))) return ModDependencyFileProviderKind.Possible;
             if (((!(Providers.Any(Item => SameFilePath(Item.RootPath, fullPath)))) || (FileSatisfiesDependency(report, edge.Owner.RootPath, edge.Requirement))))
                 return ModDependencyFileProviderKind.None;
             if (alternatives is not null) return ModDependencyFileProviderKind.Possible;
@@ -389,6 +391,7 @@ public static global::System.String FilePathKey(global::System.String fullPath)
         }
         public static void BuildReport(TReport report, global::System.Threading.CancellationToken token)
         {
+            foreach (var addon in report.Mods.Where(mod => mod.HpsAddon != null)) addon.IsMetadataOnly = true;
             ApplyConnector(report);
             foreach (var Group in report.Mods.Where(Item => ((((Item.Enabled) && (!(Item.IsNested))) && (!(Item.IsMetadataOnly))) && (Item.IncompatibleLoader))).GroupBy(Item => FilePathKey(Item.RootPath), global::System.StringComparer.OrdinalIgnoreCase))
             {
@@ -405,6 +408,7 @@ public static global::System.String FilePathKey(global::System.String fullPath)
                 });
             }
             ApplyJarJarSelection(report, token);
+            var runtimeOptional = ApplyHpsRules(report, token);
             var Active = ActiveMods(report);
             var effective = EffectiveFabricDependencies(report, Active);
             IReadOnlyList<TDependency> GetDependencies(TMod item) =>
@@ -461,6 +465,16 @@ public static global::System.String FilePathKey(global::System.String fullPath)
                         Evaluated = ((RequiredKeys.Contains(Item.Key)) && (SideApplies(Requirement.Side, report.Context))) && !(report.Context.IgnoreJavaRequirements && Requirement.Id == "java"),
                         ConditionBypassed = (Requirement.Unless is not null && ResolveEdge(Requirement.Unless).State == ModDependencyMatchState.Satisfied)
                     };
+                    // HPSlib changes only missing, explicitly named required edges.
+                    // Keep original archive declarations for removal and update previews.
+                    if (runtimeOptional != null && Edge.Evaluated && Value.Missing &&
+                        Requirement.KindValue == ModDependencyKind.Required && !Requirement.IsUnknown &&
+                        Requirement.Children.Count == 0 && Requirement.Unless == null &&
+                        runtimeOptional.TryGetValue((Item, Requirement.Id), out var addonId)) {
+                        Edge.RuntimeOptionalBy = addonId;
+                        Edge.ConditionBypassed = true;
+                        Edge.StateValue = ModDependencyMatchState.Satisfied;
+                    }
                     report.Edges.Add(Edge);
                     foreach (var Provider in Value.Providers)
                     {
@@ -468,7 +482,7 @@ public static global::System.String FilePathKey(global::System.String fullPath)
                             report.ReverseDependencies[Provider.Key] = new global::System.Collections.Generic.List<TEdge>();
                         report.ReverseDependencies[Provider.Key].Add(Edge);
                     }
-                    if (Edge.Evaluated)
+                    if (Edge.Evaluated && Edge.RuntimeOptionalBy == null)
                         AddIssue(report, Edge, Value);
                 }
             }

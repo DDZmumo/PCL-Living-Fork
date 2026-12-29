@@ -37,10 +37,11 @@ public sealed partial class ModDependencyInspection<TContext, TMod, TDependency,
             // A lone descriptor uses the selector's shortcut. A tie in source copies has no guaranteed order.
             var descriptors = group.GroupBy(request => request.Declaration with { Present = true }).ToArray();
             string[] ranges = descriptors.Select(descriptor => descriptor.Key.Range).Distinct(StringComparer.Ordinal).ToArray();
-            bool validRanges = ranges.All(ModDependencyVersions.IsMavenRangeValid);
+            bool single = descriptors.Length == 1;
+            bool validRanges = single || ranges.All(ModDependencyVersions.IsMavenRangeValid);
             var choices = descriptors.Select(descriptor => {
-                var state = !validRanges ? ModDependencyMatchState.Unknown :
-                    descriptors.Length == 1 ? ModDependencyMatchState.Satisfied :
+                var state = single ? ModDependencyMatchState.Satisfied :
+                    !validRanges ? ModDependencyMatchState.Unknown :
                     ModDependencyVersions.Combine(ranges.Select(range => ModDependencyVersions.MatchVersion(descriptor.Key.Version, range, "maven")), true);
                 var archives = descriptor.Select(request => (
                     FilePathKey(request.Owner.RootPath).ToUpperInvariant(),
@@ -52,8 +53,10 @@ public sealed partial class ModDependencyInspection<TContext, TMod, TDependency,
             bool hasUncertainty = possible.Any(choice => choice.State == ModDependencyMatchState.Unknown || !choice.Present);
             var possibleArchives = possible.SelectMany(choice => choice.Archives).Distinct().ToArray();
             var knownArchives = possibleArchives.Where(key => nested.Contains(key) && !shadowed.Contains(key)).ToArray();
-            bool equivalent = knownArchives.Length == 0 || possibleArchives.All(key =>
-                !shadowed.Contains(key) && SameJarJarModules(nested[knownArchives[0]], nested[key]));
+            bool interchangeable = false;
+            bool equivalent = knownArchives.Length == 0 || knownArchives.Length == possibleArchives.Length &&
+                (knownArchives.Length == 1 || SameJarJarModules(knownArchives.Select(key => nested[key].ToArray()).ToArray(),
+                    report, token, out interchangeable));
             bool ambiguous = hasUncertainty || !equivalent;
             if (possible.Length == 0 || ambiguous) {
                 var owners = group.Select(request => request.Owner).Distinct().OrderBy(mod => mod.RootPath, StringComparer.OrdinalIgnoreCase)
@@ -80,12 +83,14 @@ public sealed partial class ModDependencyInspection<TContext, TMod, TDependency,
                         mod.JarJarSuppressed = true;
                         mod.SelectionCause = allowed.Contains(key) ? ModCandidateReason.EquivalentCopy : ModCandidateReason.OutsideRange;
                     }
+                    if (interchangeable && !ambiguous && allowed.Contains(key))
+                        mod.SelectionCause = ModCandidateReason.CompatibleAlternatives;
                 }
             }
         }
         foreach (var mod in report.Mods.Where(mod => mod.JarJarSelected || mod.JarJarAmbiguous)) {
             mod.JarJarSuppressed = false;
-            mod.SelectionCause = ModCandidateReason.Active;
+            if (mod.SelectionCause != ModCandidateReason.CompatibleAlternatives) mod.SelectionCause = ModCandidateReason.Active;
         }
         foreach (var key in shadowed)
             foreach (var mod in nested[key]) {
@@ -96,12 +101,54 @@ public sealed partial class ModDependencyInspection<TContext, TMod, TDependency,
         static string Identification(IEnumerable<TMod> mods) => string.Concat(mods.Select(mod => mod.Id));
     }
 
-    private static bool SameJarJarModules(IEnumerable<TMod> first, IEnumerable<TMod> second) {
-        static IEnumerable<string> Signature(IEnumerable<TMod> mods) => mods.Select(mod =>
-            mod.Id + "\n" + mod.Version + "\n" + mod.Side + "\n" + string.Join("\n", mod.Dependencies
-                .Select(dependency => dependency.KindValue + ":" + dependency.Side + ":" + dependency.Ordering + ":" + dependency.Display)
+    private static bool SameJarJarModules(TMod[][] archives, TReport report, CancellationToken token, out bool interchangeable) {
+        interchangeable = false;
+        // Copies of the same module can be built against different minimum loader
+        // versions. Only normalize a requirement proven true in this instance.
+        string Constraint(TDependency dep) {
+            if (dep.KindValue == ModDependencyKind.Required && !dep.IsUnknown && dep.Children.Count == 0 &&
+                dep.Unless is null && dep.Syntax == "maven" && report.Builtins.Any(builtin =>
+                    builtin.IsBuiltin && builtin.Id == dep.Id && MatchProviderVersion(builtin, dep, report.Context) == ModDependencyMatchState.Satisfied))
+                return "builtin=" + dep.Id;
+            return dep.Display;
+        }
+        IEnumerable<string> Signature(IEnumerable<TMod> mods, bool compareVersion) => mods.Select(mod =>
+            mod.Id + "\n" + (compareVersion ? mod.Version : "") + "\n" + mod.Format + "\n" + mod.Side + "\n" +
+            mod.IncompatibleLoader + "\n" + mod.Group + "\n" + string.Join("\n", mod.ConnectorProvides ?? []) + "\n" +
+            string.Join("\n", mod.Provides.OrderBy(pair => pair.Key, StringComparer.Ordinal)) + "\n" + string.Join("\n", mod.Dependencies
+                .Select(dep => dep.KindValue + ":" + dep.Side + ":" + dep.Ordering + ":" + dep.EnforceWhenPresent + ":" + Constraint(dep))
                 .Order(StringComparer.Ordinal))).Order(StringComparer.Ordinal);
-        return Signature(first).SequenceEqual(Signature(second), StringComparer.Ordinal);
+        bool singleMod = archives.All(archive => archive.Length == 1);
+        var reference = Signature(archives[0], !singleMod).ToArray();
+        if (archives.Skip(1).Any(archive => !reference.SequenceEqual(Signature(archive, !singleMod), StringComparer.Ordinal)))
+            return false;
+        if (!singleMod || archives.All(archive => archive[0].Version == archives[0][0].Version)) return true;
+
+        // JarJar may pick any surviving version. Use one representative only if
+        // every copy has the same outgoing constraints AND passes every consumer.
+        // Do not turn an arbitrary first file into a guaranteed runtime version.
+        var versions = archives.Select(archive => archive[0]).ToArray();
+        if (versions.Any(mod => mod.IncompatibleLoader || mod.Format is not ("Forge" or "NeoForge") ||
+            mod.IsRuntimeCandidate || mod.JarJarDeclarations is { Count: > 0 } ||
+            string.IsNullOrWhiteSpace(mod.Version) || mod.Version == FmlNoManifestVersion ||
+            mod.Version.Contains("${", StringComparison.Ordinal) || Identities(mod).Count != 1)) return false;
+        string id = versions[0].Id;
+        foreach (var consumer in report.Mods.Where(mod => mod.Enabled && !mod.IncompatibleLoader && SideApplies(mod.Side, report.Context))) {
+            token.ThrowIfCancellationRequested();
+            foreach (var dep in consumer.Dependencies) {
+                if (!SideApplies(dep.Side, report.Context)) continue;
+                if (dep.Children.Count > 0 || dep.Unless != null) {
+                    if (DependencyMentions(dep, [id])) return false;
+                    continue;
+                }
+                if (dep.Id != id) continue;
+                var expected = dep.KindValue is ModDependencyKind.Incompatible or ModDependencyKind.Conflict
+                    ? ModDependencyMatchState.Unsatisfied : ModDependencyMatchState.Satisfied;
+                if (dep.IsUnknown || versions.Any(mod => MatchProviderVersion(mod, dep, report.Context) != expected)) return false;
+            }
+        }
+        interchangeable = true;
+        return true;
     }
 
     private static void ApplyFmlLoadOrdering(TReport report, List<TMod> active, CancellationToken token) {

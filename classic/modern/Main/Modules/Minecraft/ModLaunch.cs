@@ -926,7 +926,10 @@ namespace PCL
             var shown = ModDependencyInspector.ProjectLaunchReport(Report, token);
             bool NeedsAttention() => (shown.PackLaunchProjected ? shown.Issues.Count > 0 || shown.Notices.Count > 0 : shown.HasErrors) ||
                 shown.PlatformReviewNotes().Count > 0;
-            bool NeedsPlan() => !shown.PackLaunchProjected || NeedsAttention();
+            // A partial platform lookup must not start a second network budget
+            // when there is no actionable local issue or verified project match.
+            bool NeedsPlan() => (!shown.PackLaunchProjected && (!shown.PlatformLookupLimited ||
+                shown.Issues.Any(issue => issue.KindValue == PCLCS.ModDependencyIssueKind.MissingRequired))) || NeedsAttention();
             ModDependencyAutoFill.Plan EmptyPlan() => new() { Root = Folder, Report = Report };
             ModDependencyAutoFill.Plan AutoFill(CancellationToken cancellation)
             {

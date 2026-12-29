@@ -166,6 +166,7 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
                     Result.IndexReadFailed |= Metadata.IndexReadFailed;
                 }
             }
+            CaptureHpsMarkers(Result, Token);
             BuildReport(Result, Token);
             return Result;
         }
@@ -332,7 +333,8 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
             if (UsesModernFml(Report.Context)) Choices.Add("fabric.mod.json");
             Choices.AddRange(new[] { "quilt.mod.json", "fabric.mod.json", "META-INF/neoforge.mods.toml", "META-INF/mods.toml", "mcmod.info", "litemod.json" });
             var Metadata = Choices.Distinct(global::System.StringComparer.Ordinal).Select(Name => Archive.GetEntry(Name)).FirstOrDefault(Entry => Entry is not null);
-            if (!Nested && Metadata == null && ReadConnectorService(Archive, RootPath, Enabled, Report, Budget, Token))
+            if (!Nested && Metadata == null && (ReadConnectorService(Archive, RootPath, Enabled, Report, Budget, Token) ||
+                ReadHpsAddon(Archive, RootPath, Enabled, Report, Budget, Token)))
                 return;
             // Forge can discover a top-level ModLauncher service before it reads mod metadata.
             // A foreign descriptor does not describe that service's runtime dependencies or mod IDs.
@@ -343,20 +345,25 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
                 Report.Mods.Add(StartupService(RootPath, ModLauncherServicePath, LoaderDisplay(Report.Context), Enabled));
                 return;
             }
+            // Some typed FML bundles still ship mcmod.info for older loaders. Only
+            // the declared JarJar children of these bundles supply modern mod IDs.
+            bool legacyBundle = Metadata?.FullName == "mcmod.info" && UsesModernFml(Report.Context) &&
+                Archive.GetEntry("META-INF/jarjar/metadata.json") != null;
+            if ((Metadata is null || legacyBundle) && !IsLegacyForge(Report.Context) &&
+                (Loaders.ContainsKey("forge") || Loaders.ContainsKey("neoforge")) &&
+                IsModernFmlLibrary(Archive, fromFmlJarJar && !legacyBundle)) {
+                var carrier = new TMod {
+                    Id = Path.GetFileNameWithoutExtension(RootPath), RootPath = RootPath,
+                    MetadataPath = NestedPath + "META-INF/jarjar/metadata.json", JarJarArchive = NestedPath,
+                    Enabled = Enabled, IsNested = Nested, IsMetadataOnly = true
+                };
+                var paths = ReadJarJarPaths(Archive, carrier);
+                if (carrier.JarJarDeclarations is { Count: > 0 }) Report.Mods.Add(carrier);
+                ReadNestedArchives(Archive, paths, RootPath, NestedPath, Enabled, Depth, Report, Budget, Token, fromFmlJarJar: true);
+                return;
+            }
             if (Metadata is null)
             {
-                if (!IsLegacyForge(Report.Context) && (Loaders.ContainsKey("forge") || Loaders.ContainsKey("neoforge")) &&
-                    IsModernFmlLibrary(Archive, fromFmlJarJar)) {
-                    var carrier = new TMod {
-                        Id = Path.GetFileNameWithoutExtension(RootPath), RootPath = RootPath,
-                        MetadataPath = NestedPath + "META-INF/jarjar/metadata.json", JarJarArchive = NestedPath,
-                        Enabled = Enabled, IsNested = Nested, IsMetadataOnly = true
-                    };
-                    var paths = ReadJarJarPaths(Archive, carrier);
-                    if (carrier.JarJarDeclarations is { Count: > 0 }) Report.Mods.Add(carrier);
-                    ReadNestedArchives(Archive, paths, RootPath, NestedPath, Enabled, Depth, Report, Budget, Token, fromFmlJarJar: true);
-                    return;
-                }
                 global::System.Int32 Before = Report.Mods.Count;
                 ReadLegacyArchive(Archive, RootPath, NestedPath, Enabled, Nested, Depth, Report, Budget, Token);
                 foreach (var Item in Report.Mods.Skip(Before))
@@ -501,6 +508,8 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
                 if (!Nested && fmlJarJar && Item.Id is ("connector" or "connectormod") &&
                     ConnectorHeaders(Archive, Report.Context) is { } connector)
                     MarkConnector(Item, connector);
+                if (!Nested && Item.Id == "hpslib" && Metadata.FullName == "META-INF/neoforge.mods.toml")
+                    Item.HpsRuntime = HasHpsRuntime(Archive, Report.Context);
                 var NeoGeneration = NeoModernMetadata(Report.Context);
                 if (((((Item.IncompatibleLoader) && (Loaders.ContainsKey("neoforge"))) && (NeoGeneration.HasValue)) && (new[] { "META-INF/mods.toml", "META-INF/neoforge.mods.toml" }.Contains(Metadata.FullName))))
                 {
@@ -582,7 +591,11 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
         private static bool HasEntrypointClass(ZipArchive archive, string className) {
             if (className.Length == 0 || className.Length > 512 ||
                 !Regex.IsMatch(className, @"\A[\p{L}_$][\p{L}\p{N}_$]*(?:\.[\p{L}_$][\p{L}\p{N}_$]*)*\z")) return false;
-            if (archive.GetEntry(className.Replace('.', '/') + ".class") is not { Length: >= 10 } entry) return false;
+            return HasClassHeader(archive, className.Replace('.', '/') + ".class");
+        }
+
+        private static bool HasClassHeader(ZipArchive archive, string path) {
+            if (archive.GetEntry(path) is not { Length: >= 10 } entry) return false;
             using Stream stream = entry.Open();
             Span<byte> header = stackalloc byte[4];
             ReadOnlySpan<byte> classMagic = [0xCA, 0xFE, 0xBA, 0xBE];
@@ -1165,11 +1178,50 @@ public sealed partial class ModDependencyInspection<TContext,TMod,TDependency,TE
         }
         private static readonly global::System.Collections.Concurrent.ConcurrentDictionary<global::System.String, LegacyCacheEntry> LegacyCache = new global::System.Collections.Concurrent.ConcurrentDictionary<global::System.String, LegacyCacheEntry>(global::System.StringComparer.OrdinalIgnoreCase);
 
+        // A signed JAR can have megabytes of per-entry digests after the first
+        // blank line. Bound just the main section, without inflating the rest.
+        private static string ReadManifestMainSection(ZipArchiveEntry manifest) {
+            using var input = manifest.Open();
+            using var main = new MemoryStream();
+            Span<byte> buffer = stackalloc byte[4096];
+            bool empty = true, lastCr = false;
+            int read;
+            while ((read = input.Read(buffer)) > 0) {
+                int end = 0;
+                for (; end < read; end++) {
+                    byte b = buffer[end];
+                    if (b == '\n' && lastCr) { lastCr = false; continue; }
+                    lastCr = b == '\r';
+                    bool newline = lastCr || b == '\n';
+                    if (newline && empty) break;
+                    empty = newline;
+                }
+                if (main.Length + end > MaxMetadataBytes) throw new InvalidDataException("清单主节超过 1 MiB");
+                main.Write(buffer[..end]);
+                if (end < read) break;
+            }
+            // java.util.jar folds header values by byte count. A continuation
+            // may split a UTF-8 character. Unfold before strict decoding, while
+            // keeping the 1 MiB limit on the original (folded) section above.
+            byte[] bytes = main.GetBuffer();
+            int length = (int)main.Length, written = 0;
+            for (int i = 0; i < length; i++) {
+                byte b = bytes[i];
+                if (b == '\r' || b == '\n') {
+                    if (b == '\r' && i + 1 < length && bytes[i + 1] == '\n') i++;
+                    if (i + 1 < length && bytes[i + 1] == ' ') { i++; continue; }
+                    b = (byte)'\n';
+                }
+                bytes[written++] = b;
+            }
+            return new UTF8Encoding(false, true).GetString(bytes, 0, written).TrimStart('\uFEFF');
+        }
+
         private static Dictionary<string, string> ReadManifestHeaders(ZipArchive archive) {
             var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var manifest = archive.GetEntry("META-INF/MANIFEST.MF");
             if (manifest is null) return headers;
-            foreach (string line in Regex.Replace(ReadText(manifest), @"\r*\n ", "").Split('\n')) {
+            foreach (string line in ReadManifestMainSection(manifest).Split('\n')) {
                 if (string.IsNullOrWhiteSpace(line)) break;
                 int colon = line.IndexOf(':');
                 if (colon > 0) headers[line[..colon]] = line[(colon + 1)..].Trim();

@@ -17,6 +17,10 @@ internal static partial class ModDependencyInspectorPipelineTests {
         yield return ("mod inspector pipeline parses real Fabric aliases sides and disabled files into reversible dependency impacts", FabricGraph);
         yield return ("mod inspector pipeline preserves Forge manifest TOML optional checks and Quilt compound declarations", TextDeclarations);
         yield return ("mod inspector reads modern FML library bundles and auxiliary dependency tables without marking known declarations incomplete", FmlLibraries);
+        yield return ("NeoForge reads signed manifests and typed JarJar carriers even with legacy metadata", FmlSignedAndBundledProviders);
+        yield return ("JarJar distinguishes usable copies from missing archives and incompatible requirements", FmlJarJarCopies);
+        yield return ("HPSlib v1 relaxes only verified missing edges and rechecks the active inventory", HpsDependencyBootstrap);
+        yield return ("An incomplete timed-out platform lookup cannot invent a missing prerequisite", FmlPartialPlatformLookup);
         foreach (var test in RemovalCases()) yield return test;
         yield return ("mod inspector pipeline tracks real nested providers external alternatives and cyclic removal chains", NestedAndCycles);
         yield return ("Fabric chooses a compatible provider set across embedded versions and aliases", FabricEmbeddedSelection);

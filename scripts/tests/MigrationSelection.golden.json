@@ -824,6 +824,14 @@
       "native": true
     },
     {
+      "label": "PCLCS/Minecraft/ModDependencyInspection.Hps.cs",
+      "paths": [
+        "PCLCS/Minecraft/ModDependencyInspection.Hps.cs"
+      ],
+      "scope": "pack-update-metadata",
+      "native": true
+    },
+    {
       "label": "PCLCS/Minecraft/ModDependencyInspection.Resolution.cs",
       "paths": [
         "PCLCS/Minecraft/ModDependencyInspection.Resolution.cs"

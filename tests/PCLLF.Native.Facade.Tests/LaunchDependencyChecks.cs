@@ -135,6 +135,7 @@ internal static partial class DependencyCases<TContext, TMod, TDependency, TEdge
             LaunchLoginPort();
             MixedCatalogRepair(scope.Root);
             DisableRepairs(scope.Root);
+            CheckPartialPlatformLaunch(scope.Folder("platform-timeout"));
             if (Environment.GetEnvironmentVariable("PCLLF_TEST_PHOTON") is { Length: > 0 } dir)
             {
                 string folder = scope.Folder("photon");
@@ -222,6 +223,40 @@ internal static partial class DependencyCases<TContext, TMod, TDependency, TEdge
         Native.Check(missing.Length == 0, "Launch original observable IDs not reached: " + string.Join(", ", missing));
         Console.WriteLine("PASS native launch-dependencies: " + launchAssertions + " assertions across all " + LaunchSeen.Count + " original observable IDs; real Main login port, repair/activation/launch adapters and WPF controls. No game/authentication/HTTP started.");
         Console.WriteLine("PENDING activation:77,80: optional external real Fabric API JAR requires a pinned supplied artifact; nested synthetic real-ZIP/rename/recheck assertions all run here.");
+    }
+
+    private static void CheckPartialPlatformLaunch(string folder) {
+        // Optional read-only local replay. No external mod binary is required in CI.
+        if (Environment.GetEnvironmentVariable("PCLLF_TEST_NEO_PREFLIGHT") is { Length: > 0 } source) {
+            foreach (string path in Directory.EnumerateFiles(source, "*.jar"))
+                File.Copy(path, Path.Combine(folder, Path.GetFileName(path)));
+        } else {
+            Jar(folder, "owner.jar", Entries(("META-INF/neoforge.mods.toml",
+                "modLoader='javafml'\nloaderVersion='[4,)'\n[[mods]]\nmodId='consumer'\nversion='1.0'\n")));
+        }
+        var neo = Context("neoforge", "21.1.269");
+        neo.JavaVersion = "25.0.3";
+        var report = Scan(folder, neo);
+        Native.Check(!report.MetadataIncomplete && report.Issues.Count == 0, report.ToSummary());
+        var need = new TOnlineDependency { Platform = "Modrinth", Kind = "required", ProjectId = "unmapped" };
+        var exact = new TOnlineProject { IsExact = true, Platform = "Modrinth", VersionId = "source" };
+        exact.Dependencies.Add(need);
+        var file = new TOnlineFile { FullPath = report.Mods.First(m => m.Enabled && !m.IsNested && !m.IsMetadataOnly).RootPath,
+            IsSupplementTarget = true, Enabled = true };
+        file.Matches.Add(exact);
+        report.OnlineFiles.Add(file);
+        report.OnlineAttempted = report.OnlineTimedOut = report.OnlineIncomplete = true;
+        report.OnlineIndexScope = "all";
+        report.OnlineCheckedAtUtc = DateTime.UtcNow;
+        var port = (PCLCS.LegacyLaunchDependencyReport)Native.Static("PCL.ModLaunch", "DependencyReport", folder, report, CancellationToken.None)!;
+        Native.Check(!port.NeedsAttention, "An unverified, timed-out project lookup blocked a complete NeoForge scan.");
+        var plan = port.BuildAutoFill(default);
+        Native.Check(plan.ItemsCount == 0 && plan.EnablesCount == 0 && !plan.HasDisableOptions &&
+            plan.ReadDetails!().Count() == 0, "The launch host retried or proposed a repair from partial evidence.");
+        need.VersionId = "fixed";
+        Native.Check(port.NeedsAttention, "An explicit file pin was lost after a timeout.");
+        Console.WriteLine($"PASS NeoForge launch preflight, {Directory.GetFiles(folder, "*.jar").Length} files, " +
+            $"{report.Mods.Count} declarations, no platform-only repair after timeout, file pin still reviewed.");
     }
 
     private sealed class LaunchFixture

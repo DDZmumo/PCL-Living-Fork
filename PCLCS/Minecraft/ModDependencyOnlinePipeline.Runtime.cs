@@ -16,14 +16,27 @@ using Newtonsoft.Json.Linq;
 namespace PCLCS;
 
 public sealed partial class ModDependencyOnlinePipeline<TContext,TMod,TDependency,TEdge,TIssue,TImpact,TReport,TOnlineProject,TOnlineDependency,TOnlineFile,TOptions,TCache> {
+    // Only a non-mod library carrier with one direct, selected payload can
+    // identify its project by an embedded ID. Ordinary mods also bundle unrelated libraries.
+    private static IEnumerable<TMod> ProjectModules(IEnumerable<TMod> source) {
+        var mods = source.ToArray();
+        var roots = mods.Where(mod => !mod.IsNested).ToArray();
+        if (roots is [{ IsMetadataOnly: true, JarJarDeclarations: [{ Present: true } payload] }] &&
+            mods.Where(mod => mod.IsNested && mod.JarJarArchive == payload.Path + "!").ToArray()
+                is [{ JarJarSelected: true, IsMetadataOnly: false, IncompatibleLoader: false } child])
+            return [child];
+        return roots.Where(mod => !mod.IsMetadataOnly && !mod.IncompatibleLoader);
+    }
+
     // A remote project's loader ID is established by a content-verified archive,
     // never by its title, slug, filename, author or source repository.
-    private static void VerifyRuntimeIdentities(Session work) {
+    private static void VerifyRuntimeIdentities(Session work, bool runtimeOptionalOnly = false) {
         if (work.ArchiveRequest is null || !work.Report.Context.LoaderKnown ||
             ModDependencyInspection<TContext,TMod,TDependency,TEdge,TIssue,TImpact,TReport,TOnlineProject,TOnlineDependency,TOnlineFile>.IsLegacyForge(work.Report.Context)) return;
         var localProviders = work.Report.Edges.Where(edge => edge.Owner.Enabled &&
-                edge.Requirement.KindValue is not (ModDependencyKind.Conflict or ModDependencyKind.Incompatible) && edge.Evaluated && !edge.ConditionBypassed &&
-                edge.StateValue == ModDependencyMatchState.Satisfied && edge.Providers.Any(provider => !provider.IsBuiltin && provider.Enabled && !provider.IncompatibleLoader))
+                edge.Requirement.KindValue is not (ModDependencyKind.Conflict or ModDependencyKind.Incompatible) && edge.Evaluated &&
+                edge.StateValue == ModDependencyMatchState.Satisfied && (edge.RuntimeOptionalBy != null ||
+                    (!runtimeOptionalOnly && !edge.ConditionBypassed && edge.Providers.Any(provider => !provider.IsBuiltin && provider.Enabled && !provider.IncompatibleLoader))))
             .ToLookup(edge => ModDependencyInspection<TContext,TMod,TDependency,TEdge,TIssue,TImpact,TReport,TOnlineProject,TOnlineDependency,TOnlineFile>.FilePathKey(edge.Owner.RootPath), StringComparer.OrdinalIgnoreCase);
         bool Alternative(TDependency dependency) => dependency.Children.Count > 0 &&
             (dependency.Join == "any" || dependency.Children.Any(Alternative));
@@ -32,7 +45,7 @@ public sealed partial class ModDependencyOnlinePipeline<TContext,TMod,TDependenc
         var candidates = work.Report.OnlineFiles.Where(file => file.Enabled && file.IsSupplementTarget)
             .Select(file => new { File = file, Edges = localProviders[ModDependencyInspection<TContext,TMod,TDependency,TEdge,TIssue,TImpact,TReport,TOnlineProject,TOnlineDependency,TOnlineFile>.FilePathKey(file.FullPath)].ToArray() })
             .Where(value => value.Edges.Length > 0)
-            .OrderByDescending(value => value.Edges.Any(edge => Alternative(edge.Requirement) || edge.Providers.Any(provider =>
+            .OrderByDescending(value => value.Edges.Any(edge => edge.RuntimeOptionalBy != null || Alternative(edge.Requirement) || edge.Providers.Any(provider =>
                 provider.Provides.Keys.Any(id => id != provider.Id && ModDependencyInspection<TContext,TMod,TDependency,TEdge,TIssue,TImpact,TReport,TOnlineProject,TOnlineDependency,TOnlineFile>.DependencyMentions(edge.Requirement,new[] { id })))));
         foreach (var candidate in candidates) {
             var file = candidate.File;
@@ -45,7 +58,8 @@ public sealed partial class ModDependencyOnlinePipeline<TContext,TMod,TDependenc
                     m.SinytraConnector && m.ConnectorActive)?.ConnectorLoaderVersion;
             }
             foreach (var requirement in file.Matches.Where(match => match.IsExact).SelectMany(match => match.Dependencies)
-                .Where(requirement => requirement.Kind == "required" && requirement.EnabledPaths.Count == 0 && requirement.VerifiedLoaderIds.Count == 0)) {
+                .Where(requirement => requirement.Kind == "required" && requirement.EnabledPaths.Count == 0 && requirement.VerifiedLoaderIds.Count == 0 &&
+                    (!runtimeOptionalOnly || string.IsNullOrEmpty(requirement.VersionId)))) {
                 string scope = referenceContext.MinecraftVersion + "|" + string.Join(",",referenceContext.LoaderVersions.Keys.OrderBy(key=>key,StringComparer.Ordinal));
                 string key = "loader-ids|"+requirement.Platform+"|"+requirement.ProjectId+"|"+requirement.VersionId+"|"+scope;
                 if (work.Cache.Read(key,work.Now()) is JArray saved) {
@@ -72,9 +86,8 @@ public sealed partial class ModDependencyOnlinePipeline<TContext,TMod,TDependenc
                         var local = work.Report.OnlineFiles.FirstOrDefault(item => item.Enabled &&
                             string.Equals(item.Sha1, hash, StringComparison.OrdinalIgnoreCase));
                         if (local != null) {
-                            var idsHere = work.Report.Mods.Where(mod => mod.Enabled && !mod.IsNested && !mod.IsMetadataOnly &&
-                                !mod.IncompatibleLoader && (!bridged || mod.ViaConnector) &&
-                                string.Equals(mod.RootPath, local.FullPath, StringComparison.OrdinalIgnoreCase))
+                            var idsHere = ProjectModules(work.Report.Mods.Where(mod => mod.Enabled && (!bridged || mod.ViaConnector) &&
+                                string.Equals(mod.RootPath, local.FullPath, StringComparison.OrdinalIgnoreCase)))
                                 .Select(mod => mod.Id).Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal).ToArray();
                             if (idsHere.Length > 0) {
                                 requirement.VerifiedLoaderIds.AddRange(idsHere);
@@ -85,7 +98,8 @@ public sealed partial class ModDependencyOnlinePipeline<TContext,TMod,TDependenc
                     }
                     if (size <= 0 || size > 4L*1024*1024 || !ModDependencyTransport.IsAllowedArchive(url) ||
                         hash.Length is not (32 or 40 or 128) || hash.Any(value=>!Uri.IsHexDigit(value))) continue;
-                    if (work.Report.OnlineRequests >= Math.Max(1,Math.Min(work.Options.RefreshAllFiles ? 256 : 20,work.Options.MaxRequests))) return;
+                    if (work.Report.OnlineRequests >= Math.Max(1,Math.Min(work.Options.RefreshAllFiles ? 256 : 20,work.Options.MaxRequests)))
+                        throw new LookupBudgetException();
                     work.ArchiveReads++; work.Report.OnlineRequests++;
                     using var deadline = CancellationTokenSource.CreateLinkedTokenSource(work.Deadline.Token);
                     deadline.CancelAfter(Math.Max(50,Math.Min(3000,work.Options.RequestTimeoutMs)));
@@ -98,7 +112,7 @@ public sealed partial class ModDependencyOnlinePipeline<TContext,TMod,TDependenc
                         .ReadArchiveBytes(bytes,referenceContext,work.Deadline.Token);
                     // Old manifest/core-plugin hints may be inconclusive while a
                     // modern top-level descriptor still proves the project's ID.
-                    string[] ids = parsed.Mods.Where(mod => !mod.IsMetadataOnly && !mod.IsNested && !mod.IncompatibleLoader &&
+                    string[] ids = ProjectModules(parsed.Mods).Where(mod =>
                         new[] { "Fabric", "Quilt", "Forge", "NeoForge" }.Contains(mod.Format,StringComparer.Ordinal) && !string.IsNullOrWhiteSpace(mod.Id))
                         .SelectMany(mod=>ModDependencyInspection<TContext,TMod,TDependency,TEdge,TIssue,TImpact,TReport,TOnlineProject,TOnlineDependency,TOnlineFile>.Identities(mod).Keys).Distinct(StringComparer.Ordinal).ToArray();
                     requirement.VerifiedLoaderIds.AddRange(ids);

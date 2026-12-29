@@ -59,7 +59,9 @@ public sealed partial class ModDependencyInspection<TContext, TMod, TDependency,
             }
             foreach (var affected in current.Edges.Where(edge => edge.Evaluated && !edge.ConditionBypassed &&
                          edge.Requirement.KindValue == ModDependencyKind.Required &&
-                         edge.StateValue != ModDependencyMatchState.Satisfied).GroupBy(edge => edge.Owner)) {
+                         (edge.StateValue != ModDependencyMatchState.Satisfied ||
+                          edge.Providers.Any(provider => provider.SelectionCause == ModCandidateReason.CompatibleAlternatives)))
+                         .GroupBy(edge => edge.Owner)) {
                 var owner = affected.Key;
                 var pending = new List<TDependency>();
                 var lost = new List<TDependency>();
@@ -67,7 +69,13 @@ public sealed partial class ModDependencyInspection<TContext, TMod, TDependency,
                 foreach (var edge in affected) {
                     var identity = (owner.Key, edge.Requirement.Display);
                     var previous = required[identity];
-                    if (edge.StateValue == ModDependencyMatchState.Unknown) {
+                    // All versions may work at launch without identifying a unique
+                    // replacement file. Flag only a newly lost binding for review.
+                    if (edge.StateValue == ModDependencyMatchState.Satisfied &&
+                        !previous.Any(old => old.Providers.Any(provider => !provider.IsBuiltin &&
+                            provider.SelectionCause != ModCandidateReason.CompatibleAlternatives &&
+                            removed.Contains(FilePathKey(provider.RootPath))))) continue;
+                    if (edge.StateValue != ModDependencyMatchState.Unsatisfied) {
                         if (previous.All(old => old.StateValue == ModDependencyMatchState.Satisfied) &&
                             uncertain.Add(identity)) pending.Add(edge.Requirement);
                         continue;
@@ -132,8 +140,9 @@ public sealed partial class ModDependencyInspection<TContext, TMod, TDependency,
                         // Map the project via the old file and check the new solution.
                         // A compatible ID cannot substitute for a pinned platform file.
                         if (string.IsNullOrEmpty(need.VersionId) &&
-                            ResolveRuntimeProviders(remaining, file.FullPath, need, report.Mods)
-                                .Any(provider => !unavailable.Contains(FilePathKey(provider.RootPath)))) continue;
+                            (remaining.IsRuntimeOptional(file.FullPath, need, report.Mods) ||
+                             ResolveRuntimeProviders(remaining, file.FullPath, need, report.Mods)
+                                .Any(provider => !unavailable.Contains(FilePathKey(provider.RootPath))))) continue;
                         yield return (file, need, need.Platform ?? project.Platform ?? "平台", direct);
                         changed |= unavailable.Add(FilePathKey(file.FullPath));
                     }
@@ -166,7 +175,7 @@ public sealed partial class ModDependencyInspection<TContext, TMod, TDependency,
             if (group.Skip(1).Any()) foreach (var mod in group) sensitive.Add(paths[mod]);
         }
         foreach (var mod in active) {
-            if (mod.IsNested || mod.IsCandidate || mod.IsRuntimeCandidate || mod.IsMetadataOnly ||
+            if (mod.IsNested || mod.IsCandidate || mod.IsRuntimeCandidate || mod.IsMetadataOnly || mod.HpsRuntime || mod.HpsAddon != null ||
                 mod.JarJarDeclarations is { Count: > 0 } || mod.Provides.Count != 0) sensitive.Add(paths[mod]);
         }
         var variable = new HashSet<string>(sensitive, sensitive.Comparer);

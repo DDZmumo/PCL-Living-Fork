@@ -136,7 +136,7 @@ public sealed partial class ModDependencyAutoFillEngine<TContext, TMod, TDepende
                 requirement.KindValue == ModDependencyKind.Required && requirement.IsUnknown && !(report.Context.IgnoreJavaRequirements && requirement.Id == "java"))) ||
             report.OnlineFiles.Where(file => file.Enabled && SameFilePath(file.FullPath, path)).Any(file => file.Matches.Where(match => match.IsExact).Any(match =>
                 match.Dependencies.Any(dependency => dependency.Kind == "required" && dependency.EnabledPaths.Count == 0 &&
-                    ModDependencyInspection<TContext,TMod,TDependency,TEdge,TIssue,TImpact,TReport,TOnlineProject,TOnlineDependency,TOnlineFile>.RuntimeProvidersForPlatformDependency(report, file.FullPath, dependency).Count == 0)));
+                    report.NeedsPlatformProvider(file, dependency))));
     }
     public TPlan BuildPlan(string root, TReport report, CancellationToken token, TOptions? options = null) {
         TPlan result = Prepare(root, report, token);
@@ -199,7 +199,7 @@ public sealed partial class ModDependencyAutoFillEngine<TContext, TMod, TDepende
             bool localRanges = missing.Count > 0 && missing.All(issue => issue.Requirement is not null && !issue.Requirement.IsUnknown && issue.Requirement.Children.Count == 0 && IsRange(issue.Requirement.Versions));
             foreach (TOnlineProject match in matches)
             foreach (TOnlineDependency dependency in match.Dependencies.Where(value => SameText(value.Kind, "required"))) {
-                if (ModDependencyInspection<TContext,TMod,TDependency,TEdge,TIssue,TImpact,TReport,TOnlineProject,TOnlineDependency,TOnlineFile>.RuntimeProvidersForPlatformDependency(report, file.FullPath, dependency).Count > 0) continue;
+                if (!report.NeedsPlatformProvider(file, dependency)) continue;
                 TMod? owner = report.Mods.FirstOrDefault(value => !value.IsNested && SameFilePath(value.RootPath, file.FullPath));
                 pending.Enqueue(new Requirement { Platform = dependency.Platform, Project = dependency.ProjectId, Version = dependency.VersionId, Owner = owner?.Name ?? match.ProjectName });
                 if (localRanges || string.IsNullOrEmpty(dependency.VersionId)) flexibleProjects.Add(Key(dependency.Platform, dependency.ProjectId));

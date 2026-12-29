@@ -311,6 +311,12 @@ public sealed class ModCandidateBrowser : Grid {
         scroll.ScrollToTop();
     }
 
+    public static string StatusLabel(ModProviderCandidate candidate, bool replacement) => LauncherText.Get(
+        replacement ? "可替代" : candidate.Cause == ModCandidateReason.CompatibleAlternatives ? "满足要求" :
+        candidate.Status switch {
+            ModCandidateStatus.Selected => "已选中", ModCandidateStatus.Excluded => "已排除", _ => "未确定"
+        });
+
     private Border Card(string id, ModProviderCandidate candidate) {
         var box = new Border {
             Margin = new Thickness(0, 0, 0, 8), Padding = new Thickness(12, 9, 12, 10),
@@ -324,9 +330,7 @@ public sealed class ModCandidateBrowser : Grid {
         var lines = new StackPanel();
         var head = new DockPanel();
         bool fallback = ReferenceEquals(candidate, replacement);
-        var state = Label(fallback ? LauncherText.Get("可替代") : candidate.Status switch {
-            ModCandidateStatus.Selected => LauncherText.Get("已选中"), ModCandidateStatus.Excluded => LauncherText.Get("已排除"), _ => LauncherText.Get("未确定")
-        }, 12, true, candidate.Status == ModCandidateStatus.Excluded);
+        var state = Label(StatusLabel(candidate, fallback), 12, true, candidate.Status == ModCandidateStatus.Excluded);
         var badge = new Border { Child = state, Padding = new Thickness(8, 2, 8, 2), CornerRadius = new CornerRadius(6),
             Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top };
         badge.SetResourceReference(Border.BackgroundProperty, modern
