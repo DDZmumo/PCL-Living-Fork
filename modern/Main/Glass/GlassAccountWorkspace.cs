@@ -1581,6 +1581,11 @@ internal sealed class GlassAccountWorkspace : IDisposable
         var login = Pill(LauncherText.Get("登录 Microsoft"), PillKind.Primary, () => { AddMicrosoft(); Refresh(); });
         login.HorizontalAlignment = HorizontalAlignment.Center; login.Margin = new Thickness(0, 22, 0, 0);
         body.Children.Add(login);
+        var diagnosis = Pill(LauncherText.Get("登录网络诊断"), PillKind.Plain, MicrosoftLoginDialog.Open);
+        diagnosis.HorizontalAlignment = HorizontalAlignment.Center;
+        diagnosis.Margin = new Thickness(0, 8, 0, 0);
+        AutomationProperties.SetAutomationId(diagnosis, "Account.NetworkDiagnostics");
+        body.Children.Add(diagnosis);
         return DeckCard(body, LauncherText.Get("添加账号"));
     }
 

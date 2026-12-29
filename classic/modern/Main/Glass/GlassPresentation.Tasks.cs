@@ -161,7 +161,7 @@ public sealed partial class GlassPresentationSession
             bool failed = state == ModBase.LoadState.Failed;
             _progress.Visibility = failed ? Visibility.Collapsed : Visibility.Visible;
             _error.Visibility = failed ? Visibility.Visible : Visibility.Collapsed;
-            if (failed) _error.Text = _loader.Error?.GetDisplay(true) ?? "任务失败";
+            if (failed) _error.Text = PCLCS.MicrosoftLoginFailure.Summary(_loader.Error) ?? _loader.Error?.GetDisplay(true) ?? "任务失败";
             _cancel.Content = failed ? LauncherText.Get("关闭") : LauncherText.Get("取消");
 
             if (_loader is IMmcImportProgressOperation mmcOp)

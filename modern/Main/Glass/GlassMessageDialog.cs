@@ -19,6 +19,8 @@ internal sealed record DialogChoice(string Label, string? Help = null, bool Sele
 internal interface IGlassDialogContent {
     double PreferredWidth { get; }
     bool ShowRequestCaption => false;
+    // Optional commands that work on the open dialog without dismissing it.
+    FrameworkElement? FooterActions => null;
 }
 
 internal interface IGlassDialogConfirmation {
@@ -130,12 +132,14 @@ internal sealed class GlassMessageDialog : Grid, IGlassModalState, IGlassModalTo
 
         TextBlock? message = null;
         FrameworkElement bodyView;
+        FrameworkElement? footerActions = null;
         double width = request.Title == "Minecraft 出现错误" ? 860 : 570;
         if (request.ContentFactory is { } factory) {
             FrameworkElement customContent = factory();
             if (customContent is not IGlassDialogContent dialogContent)
                 throw new InvalidOperationException("弹窗内容未提供新版布局信息。");
             width = dialogContent.PreferredWidth;
+            footerActions = dialogContent.FooterActions;
             _confirmation = customContent as IGlassDialogConfirmation;
             _flow = customContent as IGlassDialogFlow;
             _downloadCheck = customContent as PCLCS.IDownloadCheckDialog;
@@ -230,8 +234,20 @@ internal sealed class GlassMessageDialog : Grid, IGlassModalState, IGlassModalTo
             };
             actions.Children.Add(aiDiagnose);
         }
-        Grid.SetRow(actions, 2);
-        content.Children.Add(actions);
+        if (footerActions == null) {
+            Grid.SetRow(actions, 2);
+            content.Children.Add(actions);
+        } else {
+            var footer = new Grid { Margin = new Thickness(0, 14, 0, 0) };
+            footer.ColumnDefinitions.Add(new ColumnDefinition());
+            footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            actions.Margin = new Thickness();
+            Grid.SetColumn(actions, 1);
+            footer.Children.Add(footerActions);
+            footer.Children.Add(actions);
+            Grid.SetRow(footer, 2);
+            content.Children.Add(footer);
+        }
         if (_input is not null) {
             _input.TextChanged += (_, _) => Validate();
             Validate();
@@ -260,8 +276,7 @@ internal sealed class GlassMessageDialog : Grid, IGlassModalState, IGlassModalTo
                     PCLLF.Presentation.Accounts.LegacyLoginHint.Green => ModMain.HintType.Green,
                     _ => ModMain.HintType.Blue
                 }),
-                Request = (url, method, content, contentType, timeout, makeLog, requireJson) =>
-                    ModNet.NetRequestByClient(url, method, Content: content, ContentType: contentType, Timeout: timeout, MakeLog: makeLog, RequireJson: requireJson)
+                Request = ModNet.SendMicrosoftLogin
             });
             request.Button3Action = CancelDeviceLogin;
         }
@@ -446,6 +461,9 @@ internal sealed class GlassMessageDialog : Grid, IGlassModalState, IGlassModalTo
         if (_confirmation is not null) _confirmation.ConfirmationChanged -= OnConfirmationChanged;
         _nativeContentHost?.Detach();
         _request.Dismiss(IsDeviceLogin ? new OperationCanceledException() : null);
+        // The shell can dispose a visible prompt without invoking its Cancel button.
+        // Dismiss first so stopping the worker cannot schedule another close animation.
+        if (_deviceLoginStarted) _deviceLogin!.CancelClick();
     }
 
     private sealed class DialogContentHost : ContentControl {

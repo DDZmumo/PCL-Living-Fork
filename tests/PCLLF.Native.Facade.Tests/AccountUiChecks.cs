@@ -33,6 +33,7 @@ internal static class AccountUiChecks
         }
         using var scope = new AccountUiChecksScope(environment, createLegacyPage: false);
         using var view = new GlassLauncherView();
+        LoginNetworkViewChecks.Run(view);
         Type type = Native.Type("PCL.GlassAccountWorkspace");
         using var workspace = (IDisposable)Activator.CreateInstance(type, Native.Flags, null, [view], null)!;
         var accountPage = (GlassAccountWorkspace)workspace;
@@ -156,7 +157,7 @@ internal static class AccountUiChecks
                 JToken.DeepEquals(history, JObject.Parse(Settings.Get<string>("LoginMsJson"))),
                 "Native sign-out retained the active session or removed saved accounts.");
 
-            foreach (var scenario in new[] { AccountUiChecksScope.Scenario.Failure, AccountUiChecksScope.Scenario.Cancel }) {
+            foreach (var scenario in new[] { AccountUiChecksScope.Scenario.Failure, AccountUiChecksScope.Scenario.Cancel, AccountUiChecksScope.Scenario.XstsRefusal }) {
                 if (pinned) {
                     Native.State(typeof(ModMinecraft), "_McInstanceSelected").SetValue(null, owner);
                     BeginPicker();
@@ -170,8 +171,16 @@ internal static class AccountUiChecks
                 var terminal = scenario == AccountUiChecksScope.Scenario.Cancel ? ModBase.LoadState.Canceled : ModBase.LoadState.Failed;
                 scope.AwaitCompletion(terminal, () => login.IsCompleted);
                 login.GetAwaiter().GetResult();
-                Native.Check(scope.RequestCount == 1 && scope.Store.EqualsSnapshot(before),
+                Native.Check(scope.RequestCount == (scenario == AccountUiChecksScope.Scenario.XstsRefusal ? 5 : 1) &&
+                    scope.Store.EqualsSnapshot(before),
                     "A failed or canceled native sign-in changed saved sessions.");
+                if (scenario == AccountUiChecksScope.Scenario.XstsRefusal) {
+                    Native.Check(ModMain.WaitingMyMsgBox.TryDequeue(out var dialog) &&
+                        dialog.ContentFactory?.Invoke() is MicrosoftLoginDialog failure &&
+                        failure.ReportText().Contains("xsts.auth.xboxlive.com:443") && failure.ReportText().Contains("拒绝") &&
+                        !failure.ReportText().Contains("fixture-") && !failure.ReportText().Contains("WaitForExit") &&
+                        ModMain.WaitingMyMsgBox.IsEmpty, "A real failed login must show just one redacted, stage-specific dialog.");
+                }
                 if (pinned) {
                     Native.Check(view.IsAccountWorkspaceOpen && InstanceLogin.Picking is { Current: true },
                         "Failed or canceled authentication falsely accepted the account.");

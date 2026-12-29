@@ -322,6 +322,7 @@
     <Compile Include="../../../modern/Main/Modules/Minecraft/ModDependencyOnline.cs">
       <Link>Modules/Minecraft/ModDependencyOnline.cs</Link>
     </Compile>
+    <Compile Include="../../../modern/Main/Modules/Minecraft/MicrosoftLoginDialog.cs" Link="Modules/Minecraft/MicrosoftLoginDialog.cs" />
     <Compile Include="../../../modern/Main/Modules/Minecraft/LaunchDependencyCheck.cs">
       <Link>Modules/Minecraft/LaunchDependencyCheck.cs</Link>
     </Compile>

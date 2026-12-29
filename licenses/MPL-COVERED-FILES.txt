@@ -36,6 +36,13 @@ PCLCS/Minecraft/ModDependencyInspection.Contracts.cs
 PCLCS/Minecraft/ModDependencyInspection.Fabric.cs
 PCLCS/Minecraft/ModDependencyInspection.FmlGraph.cs
 PCLCS/Minecraft/ModDependencyInspection.Hps.cs
+PCLCS/Network/MicrosoftDeviceAuthorization.cs
+PCLCS/Network/MicrosoftLoginDiagnostics.cs
+PCLCS/Network/MicrosoftLoginNetwork.cs
+modern/Main/Modules/Minecraft/MicrosoftLoginDialog.cs
+tests/PCLLF.Migration.Tests/MicrosoftLoginNetworkTests.cs
+tests/PCLLF.Native.Facade.Tests/LoginNetworkViewChecks.cs
+modern/Main/Glass/GlassLoginDiagnostics.cs
 tests/PCLLF.Migration.Tests/ModDependencyFmlCompatibilityTests.cs
 PCLCS/Minecraft/ModDependencyInspection.Index.cs
 PCLCS/Minecraft/ModDependencyInspection.Incremental.cs

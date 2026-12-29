@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Security.Authentication;
 using System.Threading;
 using MeloongCore;
 using MeloongCore.Extensions;
@@ -158,10 +157,9 @@ public sealed class LegacyMicrosoftLoginPage<TLegacy, TMs, TServer> {
                 else if (host.MsLogin.Error() is null) throw new Exception("未知错误！");
                 else throw new Exception(host.MsLogin.Error()!.Message, host.MsLogin.Error());
             } catch (Exception error) {
-                if (error.IsCanceled()) { }
-                else if (error.Message.StartsWithF("$")) host.Hint(error.Message.TrimStart('$'), LegacyLoginHint.Red);
-                else if (error is AuthenticationException && error.Message.Contains("SSL/TLS")) Logger.Error(error, "正版登录验证失败，请考虑在 [设置 → 其他] 中关闭 [在正版登录时验证 SSL 证书]，然后再试。\r\n\r\n原始错误信息：", LogBehavior.Alert);
-                else Logger.Error(error, "正版登录尝试失败", LogBehavior.Alert);
+                if (error.IsCanceled()) return;
+                if (host.MicrosoftLoginFailed != null) host.MicrosoftLoginFailed(error);
+                else host.Hint(PCLCS.LauncherText.Get("未能完成正版登录，请稍后重试。"), LegacyLoginHint.Red);
             } finally { host.RunInUi(() => { view.EnableAccounts(true); view.EnableLogin(true); view.SetLoginText("登录"); }); }
         }, "Ms Login");
     }

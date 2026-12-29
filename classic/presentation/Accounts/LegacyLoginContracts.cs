@@ -52,6 +52,7 @@ public sealed class LegacyLoginHost<TLegacy, TMs, TServer> {
     public Action<bool, bool> RefreshLaunchPage = null!;
     public Action<string> OpenWebsite = null!;
     public Action<string, LegacyLoginHint> Hint = null!;
+    public Action<Exception>? MicrosoftLoginFailed;
     public Action<Action> RunInUi = null!, RunInUiWait = null!, RunInThread = null!;
     public Action<Action, string> RunInNewThread = null!;
     public LegacyLoginTaskPort MsLogin = null!, NideLogin = null!, AuthLogin = null!, MainLogin = null!, Launch = null!;

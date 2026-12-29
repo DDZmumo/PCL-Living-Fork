@@ -20,7 +20,7 @@ namespace PCLLF.Native.Facade.Tests;
 // account transaction and page-navigation delegates remain the subjects.
 internal sealed class AccountUiChecksScope : IDisposable
 {
-    internal enum Scenario { None, Success, Failure, Cancel, LateProfile, DeviceCancel, DeviceMismatch }
+    internal enum Scenario { None, Success, Failure, Cancel, LateProfile, DeviceCancel, DeviceMismatch, XstsRefusal }
     internal enum Checkpoint { Constructing, Ready, Navigation, AccountSelection, BeforeScenario, WaitingRequest, WaitingCompletion, SessionChecks, Logout, PostLogout, FinalChecks, CleanupFreeze, CleanupThreads, CleanupUi, CleanupIdle }
     private volatile Checkpoint checkpoint = Checkpoint.Constructing;
     private int reportedForbidden;
@@ -369,17 +369,20 @@ internal sealed class AccountUiChecksScope : IDisposable
     {
         threads.TryAdd(Thread.CurrentThread, 0);
         int step = Interlocked.Increment(ref requestCount) - 1;
+        if (scenario == Scenario.XstsRefusal && step is 3 or 4) step = 2;
+        if (request.Kind != LegacyLaunchRequestKind.MicrosoftLogin || !request.Cancellation.CanBeCanceled ||
+            request.ThreadCount != null) return Forbidden<string>("login must issue a single cancellable HTTP request per attempt");
         bool needsDevice = scenario is Scenario.DeviceCancel or Scenario.DeviceMismatch;
         if (needsDevice && step == 1) {
             if (request.Url != "https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode" ||
                 request.Method != System.Net.Http.HttpMethod.Post || !request.RequireJson)
                 return Forbidden<string>("unexpected device authorization request");
-            return """{"verification_uri":"https://fixture.invalid"}""";
+            return """{"verification_uri":"https://www.microsoft.com/link","device_code":"fixture-device","user_code":"fixture-user","interval":5,"expires_in":900}""";
         }
         if (needsDevice && step > 1) step--;
         string[] urls = ["https://login.live.com/oauth20_token.srf", "https://user.auth.xboxlive.com/user/authenticate", "https://xsts.auth.xboxlive.com/xsts/authorize", "https://api.minecraftservices.com/authentication/login_with_xbox", "https://api.minecraftservices.com/entitlements/mcstore", "https://api.minecraftservices.com/minecraft/profile"];
-        if (scenario == Scenario.None || step >= urls.Length || request.Url != urls[step] || request.Kind != (step == 3 ? LegacyLaunchRequestKind.Retry : LegacyLaunchRequestKind.Multiple) || (step < 4 && request.Method != System.Net.Http.HttpMethod.Post) || (step >= 4 && request.Method is not null)) return Forbidden<string>("unexpected OAuth HTTP request/order");
-        if (request.ContentType != (step == 0 ? "application/x-www-form-urlencoded" : "application/json") || request.RequireJson != (step != 0) || request.ThreadCount != (step is 0 or 4 or 5 ? 2 : null)) return Forbidden<string>("unexpected OAuth content/JSON/thread-count contract");
+        if (scenario == Scenario.None || step >= urls.Length || request.Url != urls[step] || (step < 4 && request.Method != System.Net.Http.HttpMethod.Post) || (step >= 4 && request.Method is not null)) return Forbidden<string>("unexpected OAuth HTTP request/order");
+        if (request.ContentType != (step == 0 ? "application/x-www-form-urlencoded" : "application/json") || request.RequireJson != (step != 0)) return Forbidden<string>("unexpected OAuth content/JSON contract");
         if (step is 1 or 2 or 3 && request.Headers is not null) return Forbidden<string>("unexpected intermediate OAuth headers");
         if (step == 0 && (request.Headers is null || request.Headers.GetLength(0) != 2 || request.Headers[0, 0] != "Accept-Language" || request.Headers[0, 1] != "en-US,en;q=0.5" || request.Headers[1, 0] != "X-Requested-With" || request.Headers[1, 1] != "XMLHttpRequest")) return Forbidden<string>("unexpected OAuth refresh headers");
         string content = request.Content?.ToString() ?? "";
@@ -398,6 +401,9 @@ internal sealed class AccountUiChecksScope : IDisposable
         }
         if (step == 1 && (string?)JObject.Parse(content)["Properties"]?["RpsTicket"] != "d=fixture-oauth-access") return Forbidden<string>("unexpected Xbox refresh token propagation");
         if (step == 2 && (string?)JObject.Parse(content)["Properties"]?["UserTokens"]?[0] != "fixture-xbl") return Forbidden<string>("unexpected XSTS token propagation");
+        if (scenario == Scenario.XstsRefusal && step == 2)
+            throw new System.Net.Http.HttpRequestException("fixture-private-response",
+                new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.ConnectionRefused));
         if (step == 3 && (string?)JObject.Parse(content)["identityToken"] != "XBL3.0 x=fixture-uhs;fixture-xsts") return Forbidden<string>("unexpected Minecraft identity propagation");
         if (step >= 4 && (request.Headers is null || request.Headers.GetLength(0) != 1 || request.Headers[0, 0] != "Authorization" || request.Headers[0, 1] != "Bearer fixture-minecraft-access")) return Forbidden<string>("unexpected Minecraft bearer propagation");
         return step switch

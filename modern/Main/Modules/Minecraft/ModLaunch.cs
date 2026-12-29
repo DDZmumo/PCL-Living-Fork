@@ -545,6 +545,7 @@ namespace PCL
                 LoginValidation = global::PCL.ModLaunch.ValidateLoginData,
                 LoginInput = global::PCL.ModLaunch.ReadLoginInput,
                 DeviceLoginPrompt = global::PCL.ModLaunch.CreateDevicePrompt,
+                ShowMicrosoftLoginFailure = MicrosoftLoginDialog.Report,
                 Request = global::PCL.ModLaunch.SendLaunchRequest,
                 OAuthClientId = new Func<global::System.String>(() => global::PCL.ModSecret.OAuthClientId),
                 TempFolder = new Func<global::System.String>(() => global::PCL.ModBase.PathTemp),
@@ -831,6 +832,8 @@ namespace PCL
         }
         private static global::System.String SendLaunchRequest(global::PCLCS.LegacyLaunchRequest Request)
         {
+            if (Request.Kind == LegacyLaunchRequestKind.MicrosoftLogin)
+                return ModNet.SendMicrosoftLogin(Request);
             if ((Request.Kind == global::PCLCS.LegacyLaunchRequestKind.Multiple))
             {
                 return global::PCL.ModNet.NetRequestByClientMultiple(Request.Url, Request.Method, ThreadCount: Request.ThreadCount.GetValueOrDefault(3), Content: Request.Content, ContentType: Request.ContentType, Headers: Request.Headers, RequireJson: Request.RequireJson, Encoding: Request.Encoding);

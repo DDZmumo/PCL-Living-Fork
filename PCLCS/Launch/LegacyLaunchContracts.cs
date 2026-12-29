@@ -167,7 +167,7 @@ public sealed class LegacyLaunchMessage {
     public bool IsWarn, HighLight = true, ForceWait;
     public Action? Button1Action, Button2Action, Button3Action;
 }
-public enum LegacyLaunchRequestKind { Retry, Multiple }
+public enum LegacyLaunchRequestKind { Retry, Multiple, MicrosoftLogin }
 public sealed class LegacyLaunchRequest {
     public string Url = null!;
     public LegacyLaunchRequestKind Kind;
@@ -178,6 +178,7 @@ public sealed class LegacyLaunchRequest {
     public bool RequireJson;
     public Encoding? Encoding;
     public int? ThreadCount;
+    public CancellationToken Cancellation;
 }
 public enum LegacyLaunchDeviceResultKind { Tokens, Restart, Error }
 public sealed record LegacyLaunchDevicePrompt(Func<LegacyLaunchDeviceResult?> Poll, Action? Cancel = null);
