@@ -58,6 +58,7 @@ public sealed class LegacyLaunchHost<TInstance, TOptions, TData, TServer, TMicro
     public Func<int, TData, string> LoginValidation = null!;
     public Func<int, bool, TData> LoginInput = null!;
     public Func<JObject, LegacyLaunchDevicePrompt> DeviceLoginPrompt = null!;
+    public Action<MicrosoftLoginFailure>? ShowMicrosoftLoginFailure;
     public Func<LegacyLaunchRequest, string> Request = null!;
     public Func<string> OAuthClientId = null!, TempFolder = null!, PureFolder = null!, ExecutablePath = null!, OsDrive = null!;
     public Func<string> VersionDisplay = null!, VersionCode = null!;

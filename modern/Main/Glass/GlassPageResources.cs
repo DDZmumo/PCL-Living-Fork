@@ -286,6 +286,7 @@ internal sealed class GlassPageResources {
             SetBrush("GlassPresentationPrimaryFill", SystemColors.WindowColor);
             SetBrush("GlassPresentationPrimaryEdge", SystemColors.WindowTextColor);
             SetBrush("GlassPresentationDangerText", SystemColors.WindowTextColor);
+            SetBrush("GlassPresentationSuccessText", SystemColors.WindowTextColor);
             SetBrush("GlassPresentationDangerFill", SystemColors.WindowColor);
             SetBrush("GlassPresentationDangerEdge", SystemColors.WindowTextColor);
             SetBrush("GlassPresentationCautionText", SystemColors.WindowTextColor);
@@ -395,6 +396,7 @@ internal sealed class GlassPageResources {
         SetBrush("GlassPresentationPrimaryFill", panelTint.Apply(dark ? Color.FromArgb(52, 255, 255, 255) : Color.FromArgb(182, 255, 255, 255)));
         SetBrush("GlassPresentationPrimaryEdge", dark ? Color.FromArgb(70, 255, 255, 255) : Color.FromArgb(40, 0, 0, 0));
         SetBrush("GlassPresentationDangerText", palette.DangerText);
+        SetBrush("GlassPresentationSuccessText", dark ? Color.FromRgb(99, 217, 166) : Color.FromRgb(20, 116, 81));
         SetBrush("GlassPresentationDangerFill", dark ? Color.FromArgb(30, 255, 69, 58) : Color.FromArgb(20, 255, 59, 48));
         SetBrush("GlassPresentationDangerEdge", dark ? Color.FromArgb(60, 255, 105, 97) : Color.FromArgb(54, 215, 0, 21));
         SetBrush("GlassPresentationCautionText", palette.CautionText);

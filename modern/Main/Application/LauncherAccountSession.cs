@@ -5,7 +5,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
-using System.Security.Authentication;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Threading;
@@ -163,12 +162,7 @@ internal static class LauncherAccountSession {
             LoadActiveSkin(force: true);
             return true;
         } catch (Exception error) {
-            if (error.IsCanceled()) return false;
-            Exception cause = error.GetBaseException();
-            if (cause.Message.StartsWith('$')) ModMain.Hint(cause.Message.TrimStart('$'), ModMain.HintType.Red);
-            else if (cause is AuthenticationException && cause.Message.Contains("SSL/TLS", StringComparison.Ordinal))
-                Logger.Error(cause, "正版登录验证失败，请考虑在 [设置 → 其他] 中关闭 [在正版登录时验证 SSL 证书]，然后再试。", LogBehavior.Alert);
-            else Logger.Error(error, "正版登录尝试失败", LogBehavior.Alert);
+            MicrosoftLoginDialog.Report(error);
             return false;
         }
     }

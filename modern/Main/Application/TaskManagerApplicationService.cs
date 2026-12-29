@@ -109,7 +109,8 @@ internal sealed class TaskManagerApplicationService {
 
     private TaskManagerItem ReadItem(ModLoader.LoaderBase task) {
         ApplicationTaskSnapshot snapshot = LauncherApplicationServices.ReadTask(task);
-        string? error = snapshot.State == ApplicationTaskState.Failed ? task.Error?.GetDisplay(true) ?? "任务失败" : null;
+        string? error = snapshot.State == ApplicationTaskState.Failed
+            ? PCLCS.MicrosoftLoginFailure.Summary(task.Error) ?? task.Error?.GetDisplay(true) ?? "任务失败" : null;
         bool cancellationRequested = cancelling.ContainsKey(task) || snapshot.State == ApplicationTaskState.CancellationRequested;
         string hint = error is not null ? "关闭任务" : "取消任务";
         IReadOnlyList<TaskStage> stages;

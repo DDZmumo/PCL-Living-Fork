@@ -44,6 +44,7 @@ namespace PCL
         }
         internal static readonly global::PCLLF.Presentation.Accounts.LegacyLoginHost<global::PCL.ModLaunch.McLoginLegacy, global::PCL.ModLaunch.McLoginMs, global::PCL.ModLaunch.McLoginServer> Accounts = new global::PCLLF.Presentation.Accounts.LegacyLoginHost<global::PCL.ModLaunch.McLoginLegacy, global::PCL.ModLaunch.McLoginMs, global::PCL.ModLaunch.McLoginServer>()
         {
+            MicrosoftLoginFailed = MicrosoftLoginDialog.Report,
             ReadString = new Func<global::System.String, global::System.String>(Key => global::PCL.Settings.Get<string>(Key)),
             ReadInstanceString = new Func<global::System.String, global::System.String>(Key => global::PCL.Settings.Get<string>(Key, Instance: global::PCL.ModMinecraft.McInstanceSelected)),
             ReadBoolean = new Func<global::System.String, global::System.Boolean>(Key => global::PCL.Settings.Get<bool>(Key)),

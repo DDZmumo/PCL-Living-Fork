@@ -88,6 +88,7 @@ namespace PCL
             return global::CacheCow.Client.ClientExtensions.CreateClient(new global::CacheCow.Client.FileCacheStore.FileStore(Path), Transport);
         }
         internal static global::System.Net.Http.HttpClient StandardMetadataClient => NativeRuntime.GetStandardRequestClient();
+        internal static string SendMicrosoftLogin(global::PCLCS.LegacyLaunchRequest request) => NativeRuntime.SendMicrosoftLogin(request);
         internal static global::PCLCS.MmcPlatformOriginCatalog CreateMmcPlatformOriginCatalog() => NativeRuntime.CreateMmcPlatformOriginCatalog();
         private sealed class NativeTaskWaiter : global::PCLCS.Network.ILegacyNetworkTaskWaiter
         {

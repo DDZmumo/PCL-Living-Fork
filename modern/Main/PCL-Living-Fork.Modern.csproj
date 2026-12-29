@@ -109,6 +109,7 @@
 <Compile Include="Modules/Minecraft/ModDependencyInspector.cs" />
 <Compile Include="Modules/Minecraft/ModDependencyOnline.cs" />
 <Compile Include="Modules/Minecraft/LaunchDependencyCheck.cs" />
+<Compile Include="Modules/Minecraft/MicrosoftLoginDialog.cs" />
 <Compile Include="Modules/Minecraft/ModDependencyAutoFill.cs" />
 <Compile Include="Modules/Minecraft/InstanceCloneGroups.cs" />
 <Compile Include="Modules/Minecraft/InstanceCloner.cs" />

@@ -162,6 +162,7 @@ internal sealed partial class GlassOnboardingFlow
             login.Margin = new Thickness(0, 16, 0, 0);
             login.Click += async (_, _) => await Run(login, "正在向 Microsoft 请求登录代码…", token => _backend.SignInMicrosoftAsync(device => _owner.Dispatcher.BeginInvoke(new Action(() =>
             {
+                if (token.IsCancellationRequested) return;
                 code.Show(DeviceCode(device), 1);
                 notice.Set(Kit.Tone.Busy, "等你在网页上完成登录，完成后这里会自动继续…");
             })), token));

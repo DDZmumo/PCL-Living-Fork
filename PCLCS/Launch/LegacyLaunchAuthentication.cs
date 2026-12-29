@@ -170,11 +170,12 @@ public void McLoginMsStart(LegacyLaunchTask<TMicrosoft, ILegacyLaunchLoginResult
             goto SkipLogin;
         }
         // 尝试登录
+        var cancellation = Data.CreateCancellationToken?.Invoke() ?? CancellationToken.None;
         (string OAuthAccessToken, string OAuthRefreshToken) OAuthTokens;
         bool interactive = string.IsNullOrEmpty(Input.OAuthRefreshToken);
         if (interactive) OAuthTokens = MsLoginStep1New(Data);
         else {
-            OAuthTokens = MsLoginStep1Refresh(Input.OAuthRefreshToken);
+            OAuthTokens = MsLoginStep1Refresh(Input.OAuthRefreshToken, cancellation);
             if (Data.IsCanceled) throw new OperationCanceledException();
             if (OAuthTokens.OAuthAccessToken == "Relogin") {
                 interactive = true;
@@ -188,24 +189,24 @@ public void McLoginMsStart(LegacyLaunchTask<TMicrosoft, ILegacyLaunchLoginResult
             throw new OperationCanceledException();
         string OAuthAccessToken = OAuthTokens.OAuthAccessToken;
         string OAuthRefreshToken = OAuthTokens.OAuthRefreshToken;
-        string XBLToken = MsLoginStep2(OAuthAccessToken);
+        string XBLToken = MsLoginStep2(OAuthAccessToken, cancellation);
         Data.Progress = 0.4d;
         if (Data.IsCanceled)
             throw new OperationCanceledException();
-        var Tokens = MsLoginStep3(XBLToken);
+        var Tokens = MsLoginStep3(XBLToken, cancellation);
         Data.Progress = 0.55d;
         if (Data.IsCanceled)
             throw new OperationCanceledException();
-        var LoginResult = MsLoginStep4(Tokens);
+        var LoginResult = MsLoginStep4(Tokens, cancellation);
         ExpiresAt = LoginResult.ExpiresAt;
         Data.Progress = 0.7d;
         if (Data.IsCanceled)
             throw new OperationCanceledException();
-        MsLoginStep5(LoginResult.AccessToken);
+        MsLoginStep5(LoginResult.AccessToken, cancellation);
         Data.Progress = 0.85d;
         if (Data.IsCanceled)
             throw new OperationCanceledException();
-        var Result = MsLoginStep6(LoginResult.AccessToken);
+        var Result = MsLoginStep6(LoginResult.AccessToken, cancellation);
         if (Data.IsCanceled) throw new OperationCanceledException();
         // A saved refresh token can follow a profile rename. Device authorization
         // may instead return an entirely different account, so check before saving.

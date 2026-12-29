@@ -185,6 +185,12 @@ public sealed partial class LegacyLaunchEngine<TInstance, TState, TCard, TOption
             }
         } catch (Exception ex) {
             ex.ThrowIfCanceled();
+            if (MicrosoftLoginFailure.Find(ex) is { } login) {
+                McLaunchLog(login.Details);
+                if (host.ShowMicrosoftLoginFailure != null) host.ShowMicrosoftLoginFailure(login);
+                else MyMsgBox(login.Message + Environment.NewLine + login.Advice, LauncherText.Get("正版登录失败"));
+                throw;
+            }
             Exception current = ex;
             while (true) {
                 if (current.Message.StartsWithF("$")) {

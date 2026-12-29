@@ -189,6 +189,21 @@ public sealed partial class LegacyNetworkRuntime<TSource, TThread, TFile, TDownl
     }
 
     private HttpClient? uncachedRequestClient;
+    private HttpClient? microsoftLoginClient;
+    public string SendMicrosoftLogin(LegacyLaunchRequest request) {
+        if (Host.InUi()) throw new InvalidOperationException("在 UI 线程执行了登录请求");
+        HttpClient client;
+        lock (requestClientLock) {
+            if (microsoftLoginClient == null) {
+                microsoftLoginClient = new HttpClient(CreateTransport(true)) {
+                    Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = 2 * 1024 * 1024
+                };
+                microsoftLoginClient.DefaultRequestHeaders.UserAgent.ParseAdd("PCL-Living-Fork");
+            }
+            client = microsoftLoginClient;
+        }
+        return MicrosoftLoginNetwork.Send(client, request);
+    }
     private int httpCacheReset;
     private HttpClient GetUncachedRequestClient()
     {

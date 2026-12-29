@@ -58,10 +58,13 @@ public sealed partial class LegacyLaunchEngine<TInstance, TState, TCard, TOption
                            string[,]? Headers = null, bool RequireJson = false, Encoding? Encoding = null, int? ThreadCount = null) =>
         host.Request(new LegacyLaunchRequest { Url = Url, Method = Method, Content = Content, ContentType = ContentType,
             Headers = Headers, RequireJson = RequireJson, Encoding = Encoding, ThreadCount = ThreadCount, Kind = LegacyLaunchRequestKind.Retry });
-    private string RequestMultiple(string Url, HttpMethod? Method = null, object? Content = null, string? ContentType = null,
-                                   string[,]? Headers = null, bool RequireJson = false, Encoding? Encoding = null, int? ThreadCount = null) =>
-        host.Request(new LegacyLaunchRequest { Url = Url, Method = Method, Content = Content, ContentType = ContentType,
-            Headers = Headers, RequireJson = RequireJson, Encoding = Encoding, ThreadCount = ThreadCount, Kind = LegacyLaunchRequestKind.Multiple });
+    private string MicrosoftRequest(MicrosoftLoginStage stage, CancellationToken token, string? content = null,
+        string[,]? headers = null, string contentType = "application/json") =>
+        host.Request(new LegacyLaunchRequest {
+            Kind = LegacyLaunchRequestKind.MicrosoftLogin, Url = MicrosoftLoginNetwork.Endpoint(stage).AbsoluteUri,
+            Method = content == null ? null : HttpMethod.Post, Content = content, ContentType = contentType,
+            Headers = headers, RequireJson = stage != MicrosoftLoginStage.Refresh, Cancellation = token
+        });
     private static Encoding LegacyEncoding(string name) {
 #if NETFRAMEWORK
         return Encoding.GetEncoding(name);

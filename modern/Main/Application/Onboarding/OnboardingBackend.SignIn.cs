@@ -172,6 +172,11 @@ internal sealed partial class OnboardingBackend
             finally { OnboardingSignInGate.Release(); }
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { return new(false, "已取消登录。"); }
+        catch (PCLCS.MicrosoftLoginFailure error)
+        {
+            Logger.Warn(logMessage + " · " + error.Details, LogBehavior.None);
+            return new(false, error.Message + " " + error.Advice);
+        }
         catch (Exception error)
         {
             Logger.Warn(error, logMessage, LogBehavior.None);

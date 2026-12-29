@@ -37,6 +37,7 @@
     <SolidColorBrush x:Key="GlassPresentationPrimaryFill" Color="#B6FFFFFF" />
     <SolidColorBrush x:Key="GlassPresentationPrimaryEdge" Color="#28000000" />
     <SolidColorBrush x:Key="GlassPresentationDangerText" Color="#C42B1C" />
+    <SolidColorBrush x:Key="GlassPresentationSuccessText" Color="#147451" />
     <SolidColorBrush x:Key="GlassPresentationDangerFill" Color="#14FF3B30" />
     <SolidColorBrush x:Key="GlassPresentationDangerEdge" Color="#36D70015" />
     <SolidColorBrush x:Key="GlassPresentationCautionText" Color="#9E6200" />

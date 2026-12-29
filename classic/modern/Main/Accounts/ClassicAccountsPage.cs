@@ -276,7 +276,7 @@ internal sealed class ClassicAccountsPage : MyPageRight
         private readonly TextBlock _name = new() { FontSize = 16, TextTrimming = TextTrimming.CharacterEllipsis };
         private readonly TextBlock _method = new() { FontSize = 12, Opacity = .6, Margin = new Thickness(0, 3, 0, 0) };
         private readonly MyHint _progress = new() { Theme = MyHint.Themes.Blue, Margin = new Thickness(0, 14, 0, 0), Visibility = Visibility.Collapsed };
-        private readonly StackPanel _actions = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 14, 0, 0) };
+        private readonly WrapPanel _actions = new() { Margin = new Thickness(0, 14, 0, 0) };
         private readonly MyButton _login, _skin, _edit, _signOut;
         private string _signature = "";
 
@@ -304,6 +304,9 @@ internal sealed class ClassicAccountsPage : MyPageRight
             _edit = Button(LauncherText.Get("修改信息"), () => { if (ClassicAccountOps.EditMenu(source) is { } menu) ClassicAccountOps.ShowMenu(menu, _edit!); });
             _signOut = Button(LauncherText.Get("退出登录"), () => { ClassicAccountOps.SignOutMicrosoft(source); Refresh(); });
             foreach (MyButton button in new[] { _login, _skin, _edit, _signOut }) _actions.Children.Add(button);
+            var diagnostics = Button(LauncherText.Get("登录网络诊断"), MicrosoftLoginDialog.Open);
+            AutomationProperties.SetAutomationId(diagnostics, "Account.NetworkDiagnostics");
+            _actions.Children.Add(diagnostics);
             body.Children.Add(_actions);
 
             (_savedCard, _saved) = Card(LauncherText.Get("已保存的正版账号"), list: true);
