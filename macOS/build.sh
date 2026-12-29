@@ -48,6 +48,8 @@ cp "${NUGET_PACKAGES:-$HOME/.nuget/packages}/microsoft.netcore.app.runtime.osx-a
 echo '{}' | "$core/WorkbenchCore" status | grep -q '"core":"PCLCS"'
 if [[ "$mode" == test ]]; then
   dotnet run -c Release --project Tests/AccountTests.csproj
+  dotnet run -c Release --project Tests/DependencyChecks/DependencyChecks.csproj
+  dotnet run -c Release --project Tests/CurseChecks
   dotnet run -c Release --project InstallChecks
   if [[ -n "${WORKBENCH_TEST_VOLUME:-}" ]]; then
     dotnet run -c Release --no-build --project InstallChecks -- "$WORKBENCH_TEST_VOLUME"

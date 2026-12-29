@@ -8,10 +8,18 @@ namespace PCLLF.Mac;
 internal static partial class Host {
     private static (int Kind, string Directory) ResourceFolder(JObject input) {
         int kind = input.Value<string>("kind") switch {
-            "screenshots" => 1, "packs" => 2, "shaders" => 3, "schematics" => 4,
+            "worlds" => 0, "mods" => 5, "screenshots" => 1, "packs" => 2, "shaders" => 3, "schematics" => 4,
             _ => throw new IOException("未知的本地资源类型。")
         };
-        return (kind, Under(InstanceDirectory(input), InstanceResourceKindRules.FolderName(kind)));
+        return (kind, Under(InstanceDirectory(input), kind == 5 ? "mods":InstanceResourceKindRules.FolderName(kind)));
+    }
+
+    private static bool ManagedAccept(int kind, string name, bool directory) {
+        if (directory) return kind is 0 or 2 or 3 or 4;
+        if (kind == 5) return ModFileInstall.IsModFile(name) && (name.EndsWith(".jar",StringComparison.OrdinalIgnoreCase) ||
+            name.EndsWith(".jar.disabled",StringComparison.OrdinalIgnoreCase));
+        if (kind is 2 or 3 && name.EndsWith(".disabled",StringComparison.OrdinalIgnoreCase)) name = name[..^9];
+        return InstanceResourceFileRules.AcceptFile(kind, name);
     }
 
     private static string ResourceStamp(FileSystemInfo item) {
@@ -23,6 +31,7 @@ internal static partial class Host {
     // Keep LF's type, extension and metadata rules while enumerating real Mac paths.
     static object LocalResources(JObject input, CancellationToken token) {
         var (kind, folder) = ResourceFolder(input);
+        if (kind is 2 or 3 or 5) Under(InstanceDirectory(input),"PCL/ResourceUpdateLocks.json");
         var items = new List<object>();
         int iconBudget = 2 * 1024 * 1024;
         if (Directory.Exists(folder)) {
@@ -32,7 +41,8 @@ internal static partial class Host {
                     if (child.Name.StartsWith('.') || child.LinkTarget != null) continue;
                     string path = Under(folder, child.Name);
                     bool directory = child is DirectoryInfo;
-                    if (directory ? kind == 1 : !InstanceResourceFileRules.AcceptFile(kind, child.Name)) continue;
+                    if (!ManagedAccept(kind,child.Name,directory)) continue;
+                    if (kind == 0 && !File.Exists(Under(path,"level.dat"))) continue;
                     string stamp = ResourceStamp(child);
                     long size = (child as FileInfo)?.Length ?? 0;
                     string detail = directory ? "文件夹" : InstanceResourceDetailsRules.FormatSize(size);
@@ -51,7 +61,9 @@ internal static partial class Host {
                             detail = "无法读取资源包信息";
                         }
                     }
-                    items.Add(new { id = child.Name, directory, detail, stamp, icon, size,
+                    bool locked = kind is 2 or 3 or 5 && ResourceUpdateLocks.IsLocked(LockPath(path));
+                    items.Add(new { id = child.Name, directory, detail, stamp, icon, size, locked,
+                        added = child.CreationTimeUtc.Ticks, modified = child.LastWriteTimeUtc.Ticks,
                         date = child.LastWriteTime.ToString("yyyy-MM-dd HH:mm") });
                 } catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
                     // A file moved during enumeration must not obscure the remaining entries.
@@ -68,7 +80,8 @@ internal static partial class Host {
         if (input["files"] != null) {
             if (input["files"] is not JArray { Count: > 0 } selected || selected.Any(item => item is not JObject))
                 throw new IOException("请先选择资源。");
-            return new { paths = selected.Cast<JObject>().Select(item => ValidateLocalSelection(item, folder, kind)).ToArray() };
+            string[] paths = selected.Cast<JObject>().Select(item => ValidateLocalSelection(item, folder, kind)).ToArray();
+            return new { paths };
         }
         if (input["file"] == null) {
             Directory.CreateDirectory(folder);
@@ -82,16 +95,19 @@ internal static partial class Host {
         string path = Under(folder, name);
         if (name != Path.GetFileName(path) || name.StartsWith('.')) throw new IOException("无效的资源名称。");
         FileSystemInfo item = Directory.Exists(path) ? new DirectoryInfo(path) : new FileInfo(path);
-        if (!item.Exists || (item is DirectoryInfo ? kind == 1 : !InstanceResourceFileRules.AcceptFile(kind, name)) ||
+        if (!item.Exists || !ManagedAccept(kind,name,item is DirectoryInfo) ||
             ResourceStamp(item) != input.Value<string>("stamp"))
             throw new IOException("资源已移动或发生变化，请刷新后再试。");
         return path;
     }
 
     private static void ValidateLocalFile(string path, int kind, string name, CancellationToken token) {
-        if (kind is 2 or 3) {
-            InstanceResourcePackageRules.ValidatePackage(path, kind);
+        if (kind is 2 or 3 or 5) {
+            if (kind != 5) InstanceResourcePackageRules.ValidatePackage(path, kind);
             using var archive = ZipFile.OpenRead(path);
+            if (kind == 5 && !new[] {"fabric.mod.json","META-INF/mods.toml","META-INF/neoforge.mods.toml","quilt.mod.json"}
+                .Any(key => archive.GetEntry(key) is {Length: >0 and <=1048576}))
+                throw new IOException("未检测到可识别的模组元数据，请选择有效的 Mod JAR。");
             foreach (var entry in archive.Entries) {
                 token.ThrowIfCancellationRequested();
                 string value = entry.FullName.TrimEnd('/');
@@ -128,7 +144,7 @@ internal static partial class Host {
         var (kind, folder) = ResourceFolder(input);
         string source = input.Value<string>("source") ?? "";
         string name = Name(Path.GetFileName(source));
-        if (!Path.IsPathFullyQualified(source) || !InstanceResourceFileRules.AcceptFile(kind, name))
+        if (!Path.IsPathFullyQualified(source) || !ManagedAccept(kind,name,false))
             throw new IOException("文件类型与当前页面不匹配。");
         string parent = Root(new JObject { ["root"] = Path.GetDirectoryName(source) });
         var origin = new FileInfo(Under(parent, name));
@@ -139,7 +155,12 @@ internal static partial class Host {
         var instance = DirectoryBinding.Capture(InstanceDirectory(input));
         Directory.CreateDirectory(folder);
         var destination = DirectoryBinding.Capture(ResourceFolder(input).Directory);
-        if (Path.Exists(Under(folder, name))) throw new IOException("已有同名资源，未覆盖现有文件。");
+        void CheckDestination() {
+            if (Path.Exists(Under(folder,name)) || (kind is 2 or 3 or 5 &&
+                Path.Exists(Under(folder,name.EndsWith(".disabled",StringComparison.OrdinalIgnoreCase) ? name[..^9]:name+".disabled"))))
+                throw new IOException("已有同名资源，未覆盖现有文件。");
+        }
+        CheckDestination();
 
         string temporary = Under(folder, ".pcl-import-" + Guid.NewGuid().ToString("N"));
         DirectoryBinding? pending = null;
@@ -159,12 +180,13 @@ internal static partial class Host {
                 }
             }
             if (ResourceStamp(new FileInfo(Under(parent, name))) != original) throw new IOException("导入期间文件已变化。");
-            Report("校验" + InstanceResourceKindRules.Title(kind), 0.9);
+            Report("校验" + (kind == 5 ? "模组":InstanceResourceKindRules.Title(kind)), 0.9);
             ValidateLocalFile(temporary, kind, name, token);
             token.ThrowIfCancellationRequested();
             instance.Verify();
             destination.Verify();
             pending.Verify();
+            CheckDestination();
             File.Move(temporary, Under(ResourceFolder(input).Directory, name), overwrite: false);
             pending = null;
             TransferMetrics.FileDone();

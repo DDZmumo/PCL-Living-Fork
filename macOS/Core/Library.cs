@@ -54,7 +54,7 @@ internal static partial class Host {
             if (file.LinkTarget != null || file.Name.StartsWith('.')) continue;
             bool disabled = file.Name.EndsWith(".jar.disabled", StringComparison.OrdinalIgnoreCase);
             if (!disabled && !file.Name.EndsWith(".jar", StringComparison.OrdinalIgnoreCase)) continue;
-            files.Add(new { id=file.Name, enabled=!disabled, size=file.Length, stamp=file.LastWriteTimeUtc.Ticks.ToString() });
+            files.Add(new { id=file.Name, enabled=!disabled, size=file.Length, stamp=ResourceStamp(file) });
         }
         var backups = Backups(Root(input),dir).Summaries(dir).Select(p => new {
             id=p.Value<string>("id"), name=p.Value<string>("label") ?? p.Value<string>("world"),
@@ -72,7 +72,7 @@ internal static partial class Host {
         string path = Under(mods,file);
         var info = new FileInfo(path);
         if (!info.Exists || info.Length != input.Value<long>("size") ||
-            info.LastWriteTimeUtc.Ticks.ToString() != input.Value<string>("stamp")) throw new IOException("模组已变化，请刷新列表。");
+            ResourceStamp(info) != input.Value<string>("stamp")) throw new IOException("模组已变化，请刷新列表。");
         string target = Under(mods,enable ? file[..^9] : file+".disabled");
         File.Move(path,target,overwrite:false);
         return new { id=file };

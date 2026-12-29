@@ -14,7 +14,8 @@ internal static partial class Host {
 
     private sealed record MacProfile(JObject Json, string Jar, McVersion Game, string? Fabric, int Java) {
         public bool ForgeLike => Game.ModLoaders is ModLoaders.Forge or ModLoaders.NeoForge;
-        public string LoaderLabel => Game.ModLoaders == ModLoaders.None ? "原版" :
+        public bool StandaloneOptiFine => Json.Value<string>("mainClass") == OptiFineMain && Game.ModLoaders == ModLoaders.None;
+        public string LoaderLabel => StandaloneOptiFine ? "OptiFine " + Game.OptiFine : Game.ModLoaders == ModLoaders.None ? "原版" :
             Game.ModLoaders + (Game.ModLoaderVersions.TryGetValue(Game.ModLoaders, out var version) ? " " + version : "");
     }
     private sealed record MacLaunchFiles(string MainClass, string Classpath, string AssetIndex, string? Logging, string LibraryRoot);
@@ -160,18 +161,19 @@ internal static partial class Host {
         JObject json = profile.Json;
         string main = json.Value<string>("mainClass") ?? "";
         bool known = profile.Game.ModLoaders switch {
-            ModLoaders.None => main == VanillaMain,
+            ModLoaders.None => main == VanillaMain || profile.StandaloneOptiFine,
             ModLoaders.Fabric => main == FabricMain,
             ModLoaders.Forge => main is ForgeMain or BootstrapMain,
             ModLoaders.NeoForge => main is NeoMain or BootstrapMain,
             _ => false
         };
-        if (!known || profile.Game.HasOptiFine)
+        if (!known || profile.Game.HasOptiFine && !profile.StandaloneOptiFine)
             throw new IOException("实例的加载器或入口与当前支持的原版、Fabric、Forge 和 NeoForge 模板不匹配。");
         if (root.Contains(Path.PathSeparator))
             throw new IOException("Java 在 macOS 上用冒号分隔类路径。请选择路径和磁盘卷名均不含冒号的游戏目录。");
         if (root.Any(char.IsControl)) throw new IOException("游戏目录不能包含控制字符。");
         var libraries = MacLibraries(json).ToList();
+        if (profile.StandaloneOptiFine) ValidateOptiFineProfile(profile,libraries);
         if (!libraries.Any(lib => lib.Value<string>("name")!.EndsWith(":natives-macos-arm64", StringComparison.Ordinal)))
             throw new IOException("该版本未提供 Apple 芯片原生库，请选择支持 arm64 的游戏版本。");
         List<string> classpath = [];
@@ -256,6 +258,7 @@ internal static partial class Host {
                         try {
                             if (OwnedComponents(Under(root, "versions", Name(id))) is { } components) {
                                 version = components.MinecraftVersion;
+                                if (components.OptiFineVersion is { } of) loader = "OptiFine " + of;
                                 if (components.ModLoaderVersions.Count == 1) {
                                     var (type, pin) = components.ModLoaderVersions.Single();
                                     loader = type + " " + pin;

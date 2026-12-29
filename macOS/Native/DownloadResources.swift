@@ -24,8 +24,17 @@ struct DownloadSearch:View {
 }
 
 extension Project {
+    var isCurseForge:Bool {id.hasPrefix("cf:")}
+    var platformTitle:String {isCurseForge ? "CurseForge":"Modrinth"}
     var category:ContentType? {ContentType.allCases.first{$0 != .game && $0.key == kind}}
     var webURL:URL? {
+        if isCurseForge {
+            guard id.count>3,id.dropFirst(3).allSatisfy({$0.isASCII && $0.isNumber}) else {return nil}
+            if let website, let url = URL(string:website), url.scheme == "https",
+               ["www.curseforge.com","curseforge.com"].contains(url.host ?? ""), url.port == nil,
+               url.user == nil, url.password == nil {return url}
+            return URL(string:"https://www.curseforge.com/projects/"+id.dropFirst(3))
+        }
         guard category != nil,!id.isEmpty,id.allSatisfy({$0.isASCII && ($0.isLetter || $0.isNumber)}) else {return nil}
         return URL(string:"https://modrinth.com/" + kind + "/" + id)
     }
@@ -54,7 +63,8 @@ struct ProjectMark:View {
     var body:some View {
         ZStack {
             if let text = project.icon,let url = URL(string:text),url.scheme == "https",
-               url.host == "cdn.modrinth.com",url.user == nil,url.port == nil {
+               ["cdn.modrinth.com","media.forgecdn.net","mediafilez.forgecdn.net","mediafiles.forgecdn.net"].contains(url.host ?? ""),
+               url.user == nil,url.password == nil,url.port == nil {
                 AsyncImage(url:url) {phase in
                     if let image = phase.image {image.resizable().scaledToFit()}
                     else {LauncherGlyph(symbol:project.category?.icon ?? "shippingbox",size:19)}
@@ -69,6 +79,7 @@ struct ProjectMark:View {
 private struct DownloadFilter:Hashable {
     var version = ""
     var tag = ""
+    var source = ""
     var loader = ""
 }
 
@@ -87,7 +98,8 @@ private struct SearchPage:Hashable {
     fileprivate var saved:[ContentType:SearchPage] = [:]
     var previewVersions:[String:[ResourceRelease]] = [:]
     var pageSize = 15
-    var pendingPack:(project:String,lease:PackLease)?
+    var pendingCurse:[String:CurseLease] = [:]
+    var pendingPacks:[String:PackLease] = [:]
     var catalog:[GameRelease] = []
     var catalogChannel:Set<String>?
     var catalogQuery = ""
@@ -180,16 +192,19 @@ struct ProjectBrowser:View {
     private var filterSpring:Animation? {style.motion ? .spring(response:0.28,dampingFraction:1):nil}
 
     private var search:SearchRequest {SearchRequest(kind:kind,page:page,generation:generation)}
+    private var source:String {kind == .map ? "curseforge":page.filter.source}
+    private var sourceTags:[(String,String)] {draft.source == "curseforge" ? kind.curseTags:kind.tags}
     private var folders:[String:Set<String>] {store.settings.resourceFolders ?? [:]}
     private var projects:[Project] {
         guard favorites || store.preview else {return results?.projects ?? []}
         return store.settings.projects.filter {project in
             let note = store.settings.resourceNotes?[project.id] ?? ""
             guard project.kind == kind.key,
+                source.isEmpty || project.isCurseForge == (source == "curseforge"),
                 !favorites || store.favoriteFolder.isEmpty || folders[store.favoriteFolder]?.contains(project.id) == true,
                 page.query.isEmpty || [project.title,project.author,note].contains(where:{$0.localizedCaseInsensitiveContains(page.query)}),
                 page.filter.loader.isEmpty || project.loaders?.contains(page.filter.loader.lowercased()) == true,
-                page.filter.tag.isEmpty || project.tags?.contains(page.filter.tag) == true,
+                page.filter.tag.isEmpty || project.tags?.contains(page.filter.tag) == true || project.tags?.contains(kind.curseTags.first{$0.0 == page.filter.tag}?.1 ?? "") == true,
                 page.filter.version.isEmpty || project.gameVersions?.contains(page.filter.version) == true else {return false}
             return true
         }
@@ -197,6 +212,7 @@ struct ProjectBrowser:View {
 
     private func perform(apply:Bool = false) {
         marked.removeAll()
+        if apply && kind == .map {draft.source = "curseforge"}
         page = SearchPage(query:query.trimmingCharacters(in:.whitespacesAndNewlines),
                           filter:apply ? draft:page.filter,limit:page.limit)
         generation += 1
@@ -236,13 +252,18 @@ struct ProjectBrowser:View {
                     .background {SceneFrost().clipShape(RoundedRectangle(cornerRadius:18))}
                     .padding(4).blur(radius:style.glass ? 10:0).allowsHitTesting(false)
                 if !favorites && !store.preview && (completed != request || error != nil) {
-                    DownloadStatus(message:"正在加载…",error:completed == request ? error:nil) {generation += 1}
+                    VStack(spacing:10) {
+                        DownloadStatus(message:"正在加载…",error:completed == request ? error:nil) {generation += 1}
+                        if source == "curseforge" && error != nil {
+                            Action(title:"配置 CurseForge",symbol:"gearshape"){store.nav.push(.settings(.resources))}
+                        }
+                    }
                 } else if hits.isEmpty {
                     VStack(spacing:12) {
                         Image(systemName:favorites ? "heart":"magnifyingglass").font(.system(size:40,weight:.light))
                         Text(favorites ? "没有符合条件的收藏":"没有找到符合条件的资源")
                         if favorites {Action(title:"浏览"+kind.rawValue){store.nav.visit(.download(kind))}}
-                        if let chooseArchive {Action(title:"安装已有整合包",run:chooseArchive).disabled(store.preview || store.locked)}
+                        if let chooseArchive {Action(title:"安装已有整合包",run:chooseArchive).disabled(store.preview || store.exclusiveBusy)}
                     }
                 } else {
                     ScrollView {
@@ -288,6 +309,7 @@ struct ProjectBrowser:View {
             }
             var value = initial ?? SearchPage()
             if value.limit != store.downloadHistory.pageSize {value.limit = store.downloadHistory.pageSize;value.offset = 0}
+            if kind == .map {value.filter.source = "curseforge"}
             page = value
             query = page.query
             restored = true
@@ -316,7 +338,7 @@ struct ProjectBrowser:View {
             guard restored,!store.preview,!favorites else {return}
             do {
                 let result:SearchResults = try await Core.call(kind == .modpack ? .packSearch:.search,[
-                    "kind":request.kind.key,"query":request.page.query,"version":request.page.filter.version,
+                    "kind":request.kind.key,"source":source,"query":request.page.query,"version":request.page.filter.version,
                     "loader":request.page.filter.loader,"offset":request.page.offset,"limit":request.page.limit,"tag":request.page.filter.tag])
                 guard !Task.isCancelled,request == search else {return}
                 results = result
@@ -407,14 +429,15 @@ struct ProjectBrowser:View {
 
                 }
                 field("来源") {
-                    Text("Modrinth").padding(.horizontal,10).frame(maxWidth:.infinity,minHeight:34,alignment:.leading)
-                        .background(style.paper.opacity(0.46),in:RoundedRectangle(cornerRadius:8))
+                    DownloadChoice(label:"来源",value:Binding(get:{draft.source},set:{draft.source = $0;draft.tag = ""}),
+                        options:kind == .map ? ["curseforge"] : (favorites ? ["","modrinth","curseforge"]:["","curseforge"]),
+                        title:{$0 == "curseforge" ? "CurseForge" : $0.isEmpty && favorites ? "全部":"Modrinth"})
                 }
             }
             HStack(spacing:16) {
                 field("类型") {
-                    DownloadChoice(label:"类型",value:$draft.tag,options:[""] + kind.tags.map(\.0),
-                                   title:{key in kind.tags.first{$0.0 == key}?.1 ?? "全部"})
+                    DownloadChoice(label:"类型",value:$draft.tag,options:[""] + sourceTags.map(\.0),
+                                   title:{key in sourceTags.first{$0.0 == key}?.1 ?? "全部"})
                 }
                 if kind.supportsLoader {
                     field("加载器") {
@@ -426,7 +449,7 @@ struct ProjectBrowser:View {
             HStack(spacing:8) {
                 Spacer(minLength:0)
                 if let chooseArchive {
-                    Action(title:"安装已有整合包",run:chooseArchive).disabled(store.preview || store.locked)
+                    Action(title:"安装已有整合包",run:chooseArchive).disabled(store.preview || store.exclusiveBusy)
                 }
                 Action(title:"重置条件"){draft = DownloadFilter();if favorites {perform(apply:true)}}
                 Action(title:"应用筛选",prominent:true){perform(apply:true)}
@@ -466,7 +489,7 @@ private struct ProjectRow:View {
                                 }.help(tags.map(item.tagName).joined(separator:" · "))
                             }
                         }
-                        let details = [item.loaderLabel,item.rangeLabel,"Modrinth"].filter{!$0.isEmpty}
+                        let details = [item.loaderLabel,item.rangeLabel,item.platformTitle].filter{!$0.isEmpty}
                         Text(details.joined(separator:" · ")).font(.system(size:12)).opacity(0.78)
                     }.lineLimit(1).frame(maxWidth:.infinity,alignment:.leading)
                     if item.downloads > 0 {

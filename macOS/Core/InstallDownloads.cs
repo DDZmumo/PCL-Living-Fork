@@ -26,8 +26,8 @@ internal static partial class Host {
             uri.IdnHost is not ("piston-meta.mojang.com" or "piston-data.mojang.com" or
                 "libraries.minecraft.net" or "resources.download.minecraft.net" or
                 "meta.fabricmc.net" or "maven.fabricmc.net" or "files.minecraftforge.net" or
-                "maven.minecraftforge.net" or "maven.neoforged.net"))
-            throw new InvalidDataException("下载地址不是受支持的 Minecraft 或 Fabric 官方地址。");
+                "maven.minecraftforge.net" or "maven.neoforged.net" or "optifine.net"))
+            throw new InvalidDataException("下载地址不是受支持的游戏或加载器官方地址。");
         return uri;
     }
 

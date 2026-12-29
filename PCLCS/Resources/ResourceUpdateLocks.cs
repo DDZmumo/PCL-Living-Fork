@@ -52,6 +52,12 @@ public static class ResourceUpdateLocks {
             if (full.EndsWith(".disabled", StringComparison.OrdinalIgnoreCase) || full.EndsWith(".old", StringComparison.OrdinalIgnoreCase))
                 full = Path.ChangeExtension(full, null);
         } else if (!Names.Equals(folder.Name, "resourcepacks") && !Names.Equals(folder.Name, "shaderpacks")) return null;
+#if NET
+        // The macOS resource manager disables ZIPs in place. Validate the physical
+        // filename in Change but keep one lock identity for both enabled states.
+        else if (OperatingSystem.IsMacOS() && full.EndsWith(".zip.disabled", StringComparison.OrdinalIgnoreCase))
+            full = Path.ChangeExtension(full, null);
+#endif
         if (folder.Parent is not { } root) return null;
         string file = Path.Combine(root.FullName, "PCL", "ResourceUpdateLocks.json");
         return (Stores.GetOrAdd(file, static name => new Store(name)), Path.GetRelativePath(root.FullName, full), full);

@@ -41,27 +41,41 @@ private struct PackVersions: Decodable {
     let versions: [Version]
 }
 
+extension Project {
+    var archiveKey:String {(isCurseForge ? "curse-zip:":"pack:")+id}
+}
+
+// Read the current queue entry even when a project is reopened mid-transfer.
+// An old page must never cancel another project's job or own its completion.
+struct ArchiveProgress:View {
+    @EnvironmentObject private var store:WorkbenchStore
+    let job:WorkItem
+    var body:some View {
+        HStack {
+            ProgressView().controlSize(.small)
+            Text(job.stopping ? "正在取消…" : job.queued ? "正在排队…" : "正在下载并校验文件…")
+            Spacer()
+            Action(title:"任务管理"){store.openTaskManager()}
+            Action(title:"取消"){store.cancel(job.id)}.disabled(job.stopping || !job.canCancel)
+        }.padding(16).frosted()
+    }
+}
+
 struct ModpackOnline: View {
     @EnvironmentObject private var store: WorkbenchStore
     let selected:Project
     let receive:(PackLease)->Void
     @State private var releases:[PackVersions.Version]?
     @State private var request = UUID()
-    @State private var fetch:PackVersions.Version?
+    private var pending:PackLease? {store.downloadHistory.pendingPacks[selected.id]}
     @State private var failure:String?
 
     var body:some View {
         Group {
-            if let failure {
+            if let job = store.jobs.first(where:{$0.key == selected.archiveKey}) {
+                ArchiveProgress(job:job)
+            } else if let failure {
                 DownloadStatus(message:"",error:failure){request = UUID()}.frosted()
-            } else if fetch != nil {
-                HStack {
-                    ProgressView().controlSize(.small)
-                    Text("正在下载并校验整合包…")
-                    Spacer()
-                    Action(title:"任务管理"){store.openTaskManager()}
-                    Action(title:"取消"){store.cancel()}.disabled(store.work?.stopping == true)
-                }.padding(16).frosted()
             } else if let releases {
                 if releases.isEmpty {
                     EmptyViewHint(symbol:"shippingbox",title:"没有符合条件的版本",note:"这个项目还没有可用的 .mrpack 文件。")
@@ -72,13 +86,12 @@ struct ModpackOnline: View {
                 DownloadStatus(message:"正在获取版本列表"){request = UUID()}.frosted()
             }
         }
+        .task(id:pending?.folder) {
+            if !Task.isCancelled,let pending {receive(pending)}
+        }
         .task(id:request) {
+            guard pending == nil else {return}
             failure = nil
-            if let pending = store.downloadHistory.pendingPack,pending.project == selected.id {
-                store.downloadHistory.pendingPack = nil
-                receive(pending.lease)
-                return
-            }
             releases = nil
             guard !store.preview else {releases = [];return}
             do {
@@ -92,19 +105,16 @@ struct ModpackOnline: View {
         }
     }
     private func download(_ release:PackVersions.Version) {
-        guard !store.preview,!store.locked else {return}
-        fetch = release
-        store.downloadHistory.pendingPack = nil
-        store.perform("下载整合包 "+selected.title,kind:.transfer) {update in
-            defer {fetch = nil}
+        guard !store.preview,!store.exclusiveBusy,pending == nil else {return}
+        let history = store.downloadHistory
+        store.perform("下载整合包 "+selected.title,kind:.transfer,key:selected.archiveKey) { [selected] update in
             let lease = try PackLease(title:selected.title + " · " + release.number)
             let file:PublishedFile = try await Core.call(.packFile,[
                 "root":lease.folder.path,"project":selected.id,"revision":release.id,"sha512":release.sha512
             ],report:update)
             try Task.checkCancellation()
             guard file.id == lease.file.lastPathComponent else {throw WorkbenchError("临时文件名不匹配。")}
-            if store.nav.page == .project(selected) || (store.taskManagerActive && store.nav.source == .project(selected)) {receive(lease)}
-            else {store.downloadHistory.pendingPack = (selected.id,lease)}
+            history.pendingPacks[selected.id] = lease
             return "整合包已校验 · 请在项目详情确认安装"
         }
     }
@@ -141,7 +151,7 @@ private struct PackVersionList:View {
                             info:"Minecraft " + release.minecraft + "  ·  " + release.loaders + "  ·  " +
                                 ByteCountFormatter.string(fromByteCount:release.size,countStyle:.file))
                         Image(systemName:"arrow.down.to.line")
-                    }.help("下载并预览").disabled(store.locked || store.preview)
+                    }.help("下载并预览").disabled(store.exclusiveBusy || store.preview)
                 }
             }
         }

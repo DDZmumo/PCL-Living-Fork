@@ -7,6 +7,7 @@ struct WorkbenchStyle {
     let glass:Bool
     let motion:Bool
     let strength:Double
+    var liquid = false
     var ink:Color {dark ? Color(white:0.957) : Color(red:0.125,green:0.169,blue:0.227)}
     var paper:Color {dark ? Color(red:0.092,green:0.122,blue:0.18) : Color(red:0.953,green:0.967,blue:0.985)}
     var rail:Color {dark ? Color(red:0.061,green:0.119,blue:0.289) : Color(red:0.807,green:0.891,blue:0.976)}
@@ -159,8 +160,7 @@ struct Action:View {
             }.font(.system(size:13,weight:.medium))
                 .padding(.horizontal,13).frame(height:32)
                 .foregroundStyle(prominent ? style.paper:style.ink)
-                .background(prominent ? style.ink.opacity(hover ? 0.86:1):style.ink.opacity(hover ? 0.16:0.09),
-                            in:RoundedRectangle(cornerRadius:9,style:.continuous))
+                .modifier(LiquidCommand(prominent:prominent,hover:hover))
         }.buttonStyle(Feedback()).onHover {hover = $0}.animation(style.fade,value:hover)
     }
 }

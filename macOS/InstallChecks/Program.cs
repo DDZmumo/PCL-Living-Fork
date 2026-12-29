@@ -276,6 +276,7 @@ internal static partial class Host {
             Require(Server.AssetRequests == 1 && Server.LoaderLookups == 1, "Lost asset reuse or loader pin.");
 
             await CheckVersionOptions(root);
+            await CheckOptiFine(root,java);
             await CheckWorldLaunch(root, java);
             await CheckForge(root, java);
             await CheckModpack(root);

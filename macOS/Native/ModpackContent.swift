@@ -12,21 +12,23 @@ struct ModpackPreview: Decodable {
 
 extension WorkbenchStore {
     func installModpack(_ archive: URL, preview pack: ModpackPreview, name: String, optional: Set<String>,
-                        acceptInstaller: Bool, lease: PackLease?) {
-        guard !preview, !scanning, rootError == nil, !locked, !pack.requiresInstaller || acceptInstaller else { return }
+                        acceptInstaller: Bool, lease: PackLease?, curseLease:CurseLease?) -> Bool {
+        guard !preview, !scanning, rootError == nil, !exclusiveBusy, !pack.requiresInstaller || acceptInstaller else { return false }
+        let curse = archive.pathExtension.lowercased() == "zip"
         let input: Parameters = [
+            "cursePack":curse,
             "action":"install", "root":root.path, "gameVolume":settings.gameVolume ?? "",
             "archive":archive.path, "digest":pack.digest, "name":name, "optional":optional.sorted(),
             "java":settings.defaultJava, "acceptInstaller":pack.requiresInstaller && acceptInstaller
         ]
-        perform("导入整合包 " + pack.title,kind:.transfer) { [self] update in
-            defer { withExtendedLifetime(lease) {} }
-            let result: PublishedFile = try await Core.call(.modpack, input, report:update)
+        return perform("导入整合包 " + pack.title,kind:.transfer,key:"instance:"+name.lowercased()) { [self] update in
+            defer { withExtendedLifetime((lease,curseLease)) {} }
+            let result: PublishedFile = try await Core.call(curse ? .cursePack:.modpack, input, report:update)
             settings.overrides[key(result.id)] = nil
             let select = settings.autoSelect != false || current == nil
             if select { refresh(select:result.id) } else { refresh() }
             return select ? "整合包已安装，已选中 " + result.id : "整合包已安装到 " + result.id
-        }
+        } != nil
     }
 }
 
@@ -34,6 +36,8 @@ struct ModpackContent: View {
     @EnvironmentObject private var store: WorkbenchStore
     @Environment(\.workbench) private var style
     var project:Project?
+    var curseLease:CurseLease?
+    var closeCurse:(()->Void)?
     @State private var archive: URL?
     @State private var lease: PackLease?
     @State private var request = UUID()
@@ -45,7 +49,7 @@ struct ModpackContent: View {
     @State private var error: String?
     @State private var hovering = false
 
-    private var locked: Bool { store.preview || store.locked }
+    private var locked: Bool { store.preview || store.exclusiveBusy }
     private var trimmed: String { name.trimmingCharacters(in:.whitespacesAndNewlines) }
     private var invalidName: String? {
         if trimmed.isEmpty { return "请填写实例名称。" }
@@ -58,7 +62,8 @@ struct ModpackContent: View {
 
     var body: some View {
         Group {
-            if let project {
+            if curseLease != nil {preview}
+            else if let project {
                 if archive != nil {preview}
                 else {ModpackOnline(selected:project){select($0.file,keeping:$0)}}
             } else if archive != nil {
@@ -67,7 +72,7 @@ struct ModpackContent: View {
                 ProjectBrowser(kind:.modpack,chooseArchive:choose)
                     .overlay {
                         if hovering {
-                            Label("松开以导入 .mrpack",systemImage:"shippingbox")
+                            Label("松开以导入 .mrpack 或 CurseForge .zip",systemImage:"shippingbox")
                                 .font(.title3).frame(maxWidth:.infinity,maxHeight:.infinity)
                                 .frosted(radius:14).padding(24).allowsHitTesting(false)
                         }
@@ -76,16 +81,19 @@ struct ModpackContent: View {
             }
         }
         .dropDestination(for:URL.self) {items,_ in
-            guard !locked,items.count == 1,let file = items.first,file.isFileURL,file.pathExtension.lowercased() == "mrpack" else {return false}
+            guard curseLease == nil,!locked,items.count == 1,let file = items.first,file.isFileURL,["mrpack","zip"].contains(file.pathExtension.lowercased()) else {return false}
             select(file)
             return true
         } isTargeted:{hovering = $0 && !locked}
+        .onAppear {if let curseLease,archive==nil {select(curseLease.file)}}
         .task(id:request) {
             guard let archive,!store.preview else {return}
             let hold = lease
             defer {withExtendedLifetime(hold) {}}
             do {
-                let pack: ModpackPreview = try await Core.call(.modpack, ["action":"preview","archive":archive.path])
+                let curse = archive.pathExtension.lowercased()=="zip"
+                let pack:ModpackPreview = try await Core.call(curse ? .cursePack:.modpack,
+                    ["action":"preview","archive":archive.path,"cursePack":curse])
                 guard !Task.isCancelled else { return }
                 name = pack.title
                 details = pack
@@ -101,17 +109,16 @@ struct ModpackContent: View {
             HStack(spacing:14) {
                 Image(systemName:"shippingbox").font(.system(size:25, weight:.light))
                 VStack(alignment:.leading, spacing:5) {
-                    Text(lease?.title ?? archive?.lastPathComponent ?? "整合包")
+                    Text(curseLease?.title ?? lease?.title ?? archive?.lastPathComponent ?? "整合包")
                         .font(.system(size:15, weight:.medium)).lineLimit(1).truncationMode(.middle)
-                    Text("Modrinth  ·  原版、Fabric、Forge 或 NeoForge")
+                    Text((archive?.pathExtension.lowercased()=="zip" ? "CurseForge":"Modrinth")+"  ·  原版、Fabric、Forge 或 NeoForge")
                         .font(.system(size:12)).opacity(0.76)
                 }
                 Spacer(minLength:0)
                 if archive != nil {
-                    IconAction(symbol:"xmark", help:project == nil ? "返回在线搜索":"返回版本列表") { clear() }
+                    IconAction(symbol:"xmark", help:project == nil ? "返回在线搜索":"返回版本列表") { clear();closeCurse?() }
                 }
-                Action(title:"重新选择",symbol:"folder",run:choose)
-                    .disabled(locked)
+                if curseLease == nil { Action(title:"重新选择",symbol:"folder",run:choose).disabled(locked) }
             }.padding(.vertical,6)
             if let error {
                 Divider()
@@ -129,8 +136,8 @@ struct ModpackContent: View {
 
     private func choose() {
         let panel = NSOpenPanel()
-        panel.title = "选择 Modrinth 整合包"
-        if let type = UTType(filenameExtension:"mrpack") { panel.allowedContentTypes = [type] }
+        panel.title = "选择 Modrinth 或 CurseForge 整合包"
+        if let type = UTType(filenameExtension:"mrpack") { panel.allowedContentTypes = [type,.zip] }
         guard panel.runModal() == .OK, let url = panel.url, !locked else { return }
         select(url)
     }
@@ -142,6 +149,9 @@ struct ModpackContent: View {
         acceptInstaller = false
         optional.removeAll()
         archive = nil
+        if let project,let lease,store.downloadHistory.pendingPacks[project.id] === lease {
+            store.downloadHistory.pendingPacks[project.id] = nil
+        }
         lease = nil
         request = UUID()
     }
@@ -212,12 +222,12 @@ struct ModpackContent: View {
                     .font(.system(size:12)).opacity(0.72)
                 Spacer()
                 Action(title:"开始安装",symbol:"arrow.down.to.line",prominent:true) {
-                    store.installModpack(archive,preview:pack,name:trimmed,optional:optional,acceptInstaller:acceptInstaller,lease:lease)
-                    if lease != nil {clear()}
+                    guard store.installModpack(archive,preview:pack,name:trimmed,optional:optional,acceptInstaller:acceptInstaller,lease:lease,curseLease:curseLease) else {return}
+                    if lease != nil || curseLease != nil {clear();closeCurse?()}
                     accepted = false
                     acceptInstaller = false
                 }.disabled(locked || store.scanning || !accepted || (pack.requiresInstaller && !acceptInstaller)
-                           || store.rootError != nil || invalidName != nil)
+                           || store.rootError != nil || invalidName != nil || store.isDownloading("instance:"+trimmed.lowercased()))
             }
         }
     }

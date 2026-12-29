@@ -39,6 +39,13 @@ struct SettingsPage:View {
     @ViewBuilder private var appearance:some View {
         SettingsGroup(title:"视觉效果") {
             VisualProfileChooser(selected:preference(\.visualPreset,.balanced))
+            if LiquidGlass.available {
+                Divider()
+                SettingsRow(title:"Liquid Glass",note:style.glass ? "导航选中项、浮动控件和工具栏使用系统玻璃材质。":"开启面板磨砂、退出性能模式后可用，系统辅助功能设置优先。") {
+                    Toggle("Liquid Glass",isOn:style.glass ? preference(\.liquidGlass,true):.constant(false))
+                        .labelsHidden().toggleStyle(GlassSwitch()).disabled(!style.glass)
+                }
+            }
         }
         SettingsGroup(title:"基础") {
             SettingsRow(title:"外观主题",note:"启动器使用浅色或深色界面。") {
@@ -109,7 +116,13 @@ struct SettingsPage:View {
     }
 
     @ViewBuilder private var resources:some View {
+        CurseForgeSettings()
         SettingsGroup(title:"游戏下载") {
+            SettingsRow(title:"并行下载任务数",note:"同时运行多个独立下载。超过上限的任务会排队。") {
+                Stepper("\(store.transferLimit) 个",value:preference(\.parallelTransfers,3),in:1...6)
+                    .onChange(of:store.transferLimit){_ in store.schedule()}
+            }
+            Divider()
             SettingsRow(title:"安装完成后选用新实例",note:"关闭后保留当前启动目标。") {
                 Toggle("选用新实例",isOn:preference(\.autoSelect,true)).labelsHidden().toggleStyle(GlassSwitch())
             }
@@ -124,6 +137,10 @@ struct SettingsPage:View {
             }
         }
         SettingsGroup(title:"游戏资源") {
+            SettingsRow(title:"自动检查资源更新",note:"进入资源管理时向 Modrinth 和已配置的 CurseForge 发送文件指纹，以匹配项目和更新。") {
+                Toggle("自动检查",isOn:preference(\.matchLocalUpdates,false)).labelsHidden().toggleStyle(GlassSwitch())
+            }
+            Divider()
             ForEach([ContentType.mod,.pack,.shader]) {type in
                 if type != .mod { Divider() }
                 SettingsRow(title:type.rawValue,note:store.current?.title ?? "全部版本") {
@@ -151,6 +168,12 @@ struct SettingsPage:View {
         SettingsGroup(title:"启动器") {
             SettingsRow(title:"启动前检查模组依赖",note:"发现必需依赖缺失或版本冲突时暂停启动。") {
                 Toggle("检查模组依赖",isOn:preference(\.checkDependencies,false)).labelsHidden().toggleStyle(GlassSwitch())
+            }
+            if store.settings.checkDependencies == true {
+                Divider()
+                SettingsRow(title:"自动补全依赖",note:"启动前查找并安装缺失的必需模组，保留已禁用的项目。") {
+                    DependencyAutoFill().labelsHidden().toggleStyle(GlassSwitch())
+                }
             }
             Divider()
             SettingsRow(title:"显示最近游玩的世界",note:"在启动按钮下方显示当前实例的最近存档。") {

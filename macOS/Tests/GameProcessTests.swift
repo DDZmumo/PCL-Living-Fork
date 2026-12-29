@@ -36,13 +36,14 @@ enum GameProcessTests {
             return LaunchPlan(java: path.path, workingDirectory: game.path, scratch: scratch.path, arguments: values)
         }
 
-        func runChild(_ input: LaunchPlan, cancel: Bool = false) async throws -> (Int32, String) {
+        func runChild(_ input: LaunchPlan, cancel: Bool = false,
+                      observe:@escaping @MainActor (LaunchObservation)->Void = {_ in}) async throws -> (Int32, String) {
             var exits: [Int32] = []
             var batches: [String] = []
             try controller.start(plan: input, session: session, onLine: { text in
                 batches.append(text)
                 if cancel && text.contains("READY") { controller.stop() }
-            }, onExit: { exits.append($0) })
+            }, onExit: { exits.append($0) },onObservation:observe)
             if cancel {
                 var blocked = false
                 do {
@@ -112,6 +113,32 @@ enum GameProcessTests {
         try check(log.contains("[已隐藏]") && !log.contains("fixture-"), "分块脱敏")
         try check(log.hasSuffix("tail"), "最后一行未换行")
 
+        var signals = LaunchObservation()
+        let xml = try plan("xml",arguments,script:#"""
+            while IFS= read -r entry; do value=$entry; done
+            value=${value#\"}
+            value=${value%\"}
+            first=${value%????}
+            printf 'normal before\n'
+            printf '  <log4j:Event logger="net.minecraft.client.Game" timestamp="1798541278592" level="INFO" thread="Render thread">\r\n'
+            printf '    <log4j:Message><![CDATA[Created: minecraft:textures/atlas/blocks.png-atlas\r\n第二行]]></log4j:Message>\r\n'
+            printf '  </log4j:Event>\r\n'
+            printf '<log4j:Event timestamp="1798541278592" level="ERROR" logger="a&amp;b" thread="worker">\n'
+            printf '<log4j:Message><![CDATA[%s]]><![CDATA[%s]]></log4j:Message>\n' "$first" "${value#"$first"}"
+            printf '<log4j:Throwable><![CDATA[example.TestException: 401\n\tat Foo.bar(Foo.java:42)\n]]></log4j:Throwable>\n'
+            printf '</log4j:Event>\nnormal after\n'
+            printf '  <log4j:Event logger="unfinished"'
+            """#)
+        let (xmlCode,formatted) = try await runChild(xml, observe:{signals = $0})
+        try check(xmlCode == 0 && signals.ready && !signals.crashed,"XML 启动信号")
+        try check(formatted.hasPrefix("normal before\n[") && formatted.contains("] [Render thread/INFO] [net.minecraft.client.Game]: Created: minecraft:textures/atlas/blocks.png-atlas\n第二行"),"多行 XML 游戏消息")
+        try check(formatted.contains("[worker/ERROR] [a&b]: [已隐藏]\nexample.TestException: 401\n\tat Foo.bar(Foo.java:42)"),"异常栈、实体及 CDATA 脱敏")
+        try check(!formatted.contains("fixture-") && !formatted.contains("<![CDATA[") &&
+                  formatted.hasSuffix("normal after\n  <log4j:Event logger=\"unfinished\""),"混合日志与截断事件")
+        var lines = Log4jEvents()
+        _ = lines.accept("<log4j:Event logger=\"unfinished\">")
+        for _ in 0..<8 {_ = lines.accept(String(repeating:"x",count:16384))}
+        try check(lines.accept("normal") == ["normal"],"无结束标志的 XML 限制缓冲")
         let large = arguments + [String(repeating: "x", count: 200_000)]
         let fast = try await runChild(plan("quick", large, script: "exit 37\n"))
         try check(fast.0 == 37, "参数写入时快速退出")

@@ -14,6 +14,7 @@ internal static partial class Host {
     }
 
     static async Task<object> SearchProjects(JObject input, CancellationToken token) {
+        if (input.Value<string>("source") == "curseforge") return await CurseSearch(input,token);
         var kind = input.Value<string>("kind") ?? "";
         var type = ProjectType(kind);
         var query = input.Value<string>("query")?.Trim() ?? "";
@@ -77,7 +78,7 @@ internal static partial class Host {
             throw new IOException("实例的游戏版本或加载器已变化，请重新扫描。");
         string? main = profile.Json.Value<string>("mainClass");
         string loader = profile.Game.ModLoaders switch {
-            ModLoaders.None when main == VanillaMain => "minecraft",
+            ModLoaders.None when main == VanillaMain || profile.StandaloneOptiFine => "minecraft",
             ModLoaders.Fabric when main == FabricMain => "fabric",
             ModLoaders.Forge when main is ForgeMain or BootstrapMain => "forge",
             ModLoaders.NeoForge when main is NeoMain or BootstrapMain => "neoforge",
@@ -95,8 +96,14 @@ internal static partial class Host {
     private static async Task<object> ProjectVersions(JObject input, CancellationToken token) {
         var type = ProjectType(input.Value<string>("kind") ?? "");
         string version = ProjectGameVersion(input), project = input.Value<string>("project") ?? "";
-        if (!ProjectID(project)) throw new IOException("无效的 Modrinth 项目编号。");
+        if (!IsCurse(project) && !ProjectID(project)) throw new IOException("无效的项目编号。");
         var target = ProjectInstance(input,type,version);
+        if (IsCurse(project)) {
+            var cf = await CurseCompatible(input,project,version,target.Type.Loader,token,type.Type);
+            return new {versions=cf.Select(f=>new {id=f.Id,number=f.Display,
+                channel=f.ReleaseTypeCode switch {1=>"release",2=>"beta",_=>"alpha"},
+                required=f.RequiredDependencyReferences?.Count ?? 0})};
+        }
         var items = await CompatibleVersions(project,target.Type,version,token);
         return new { versions = items.Select(v => new {
             id = v.Value<string>("id"), number = v.Value<string>("version_number") ?? v.Value<string>("name"),
@@ -109,7 +116,7 @@ internal static partial class Host {
         token.ThrowIfCancellationRequested();
         var type = ProjectType(input.Value<string>("kind") ?? "");
         string project = input.Value<string>("project") ?? "", version = ProjectGameVersion(input);
-        if (!ProjectID(project)) throw new IOException("无效的 Modrinth 项目编号。");
+        if (!IsCurse(project) && !ProjectID(project)) throw new IOException("无效的项目编号。");
         (string directory, type) = ProjectInstance(input, type, version);
         if (type.Type == ResourceTypes.DataPack) {
             directory = QuickPlayWorldRules.WorldPath(directory, Name(input.Value<string>("world") ?? ""), Boundary);
@@ -118,12 +125,24 @@ internal static partial class Host {
         var binding = DirectoryBinding.Capture(directory);
         TransferMetrics.BeginBatch(1);
         Report("查找兼容版本", 0.02);
-        var (release, sha512) = await ProjectRelease(project, type, version, input.Value<string>("revision"), token);
+        ResourceVersionModel release;
+        Func<Stream,Task> download;
+        if (IsCurse(project)) {
+            release = await CurseExact(input,project,input.Value<string>("revision") ?? "",token,type.Type);
+            if (!CurseMatches(release,version,type.Loader)) throw new IOException("所选文件与实例不兼容。");
+            if (input.Value<string>("sha1") is string expected && expected != release.Hash)
+                throw new IOException("资源校验值已变更，请重新选择版本。");
+            download = stream => CurseDownload(release,stream,token,report:true);
+        } else {
+            string sha512;
+            (release, sha512) = await ProjectRelease(project, type, version, input.Value<string>("revision"), token);
+            var source = ProjectAddress(release.DownloadUrls![0], "cdn.modrinth.com");
+            if (Uri.UnescapeDataString(source.AbsolutePath).Split('/') is not ["", "data", var owner, "versions", var revision, var filename]
+                || owner != project || revision.Length == 0 || filename != release.FileName)
+                throw new InvalidDataException("资源下载地址与项目或文件名不匹配。");
+            download = stream => ReadProjectData(source, stream, release.Size, token, sha512);
+        }
         string name = release.FileName!;
-        var source = ProjectAddress(release.DownloadUrls![0], "cdn.modrinth.com");
-        if (Uri.UnescapeDataString(source.AbsolutePath).Split('/') is not ["", "data", var owner, "versions", var revision, var filename]
-            || owner != project || revision.Length == 0 || filename != name)
-            throw new InvalidDataException("资源下载地址与项目或文件名不匹配。");
 
         string Destination() {
             binding.Verify();
@@ -137,7 +156,7 @@ internal static partial class Host {
         string temporary = Under(directory, type.Directory, ".pcl-" + Guid.NewGuid().ToString("N") + ".part");
         try {
             await using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true))
-                await ReadProjectData(source, stream, release.Size, token, sha512);
+                await download(stream);
             token.ThrowIfCancellationRequested();
             Report("校验资源包结构", 0.96);
             if (type.Type == ResourceTypes.Mod) {

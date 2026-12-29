@@ -35,6 +35,7 @@ struct HomePanel:View {
                         Text("启动前检查").font(.system(size:16,weight:.semibold))
                         Toggle("检查模组依赖",isOn:Binding(get:{store.settings.checkDependencies == true},
                             set:{store.settings.checkDependencies = $0}))
+                        if store.settings.checkDependencies == true {DependencyAutoFill()}
                         Toggle("显示启动日志",isOn:Binding(get:{store.settings.openLog == true},
                             set:{store.settings.openLog = $0}))
                     }.toggleStyle(.checkbox).frame(maxWidth:.infinity,alignment:.leading)

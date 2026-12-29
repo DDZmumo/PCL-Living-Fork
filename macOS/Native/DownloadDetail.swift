@@ -67,12 +67,12 @@ struct ResourceForm:View {
             VStack(alignment:.leading,spacing:10) {
                 HStack(spacing:12) {
                     ProjectMark(project:project)
-                    DownloadCaption(title:project.title,info:[project.author,project.rangeLabel,"Modrinth"].filter{!$0.isEmpty}.joined(separator:" · "))
+                    DownloadCaption(title:project.title,info:[project.author,project.rangeLabel,project.platformTitle].filter{!$0.isEmpty}.joined(separator:" · "))
                     ProjectHeart(project:project)
                 }.frame(height:52)
                 HStack(spacing:10) {
                     if let url = project.webURL {
-                        Action(title:"转到 Modrinth"){NSWorkspace.shared.open(url)}.disabled(store.preview)
+                        Action(title:"转到 "+project.platformTitle){NSWorkspace.shared.open(url)}.disabled(store.preview)
                     }
                     Action(title:"复制名称"){copyText(project.title);store.show("已复制资源名称")}
                     Action(title:note == nil ? "添加备注":"编辑备注"){draft = note ?? "";editing = true}
@@ -80,11 +80,11 @@ struct ResourceForm:View {
                 if !project.summary.isEmpty {
                     Text(project.summary).font(.system(size:13)).lineSpacing(4)
                         .fixedSize(horizontal:false,vertical:true).textSelection(.enabled)
-                    translation
+                    if !project.isCurseForge {translation}
                 }
                 if !project.rangeLabel.isEmpty {field("支持版本",project.rangeLabel)}
                 if !project.loaderLabel.isEmpty {field("加载器",project.loaderLabel)}
-                field("来源","Modrinth")
+                field("来源",project.platformTitle)
                 field("下载次数",project.downloads.formatted())
                 if let date = project.updated {field("更新时间",String(date.prefix(10)))}
                 if let tags = project.tags,!tags.isEmpty {
@@ -119,7 +119,8 @@ struct ResourceForm:View {
                     Action(title:"删除"){save("")}
                 }.padding(20).frosted(radius:14)
             }
-            if project.category == .modpack {ModpackContent(project:project)}
+            if project.isCurseForge && (project.kind == "modpack" || project.kind == "map") {CurseArchiveView(project:project)}
+            else if project.category == .modpack {ModpackContent(project:project)}
             else {ResourceVersions(project:project)}
         }.animation(style.spring,value:editing)
     }
@@ -136,6 +137,7 @@ struct ResourceRelease:Identifiable,Decodable {
     let required:[Requirement]
     let file:String
     var sha512:String?
+    var sha1:String?
     var label:String {channel == "release" ? "正式版":channel == "beta" ? "测试版":"预览版"}
     func matches(version:String,loader:String,channel:String)->Bool {
         (version.isEmpty || games.contains(version)) && (loader.isEmpty || loaders.contains(loader)) &&
@@ -172,8 +174,8 @@ private struct ResourceVersions:View {
     private var choices:[Instance] {
         store.scan.instances.filter {item in
             guard item.ready || item.needsJava,!item.version.isEmpty else {return false}
-            return item.installerRequired || item.loader.hasPrefix("Fabric ") ||
-                ((project.category == .pack || project.category == .datapack) && item.loader == "原版")
+            return item.loader.hasPrefix("Forge") || item.loader.hasPrefix("NeoForge") || item.loader.hasPrefix("Fabric ") ||
+                ((project.category == .pack || project.category == .datapack) && (item.loader == "原版" || item.loader.hasPrefix("OptiFine")))
         }
     }
     private var destination:Instance? {choices.first{$0.id == target}}
@@ -290,6 +292,7 @@ private struct ResourceInstall:View {
     @State private var readingWorlds = false
     @State private var error:String?
     @State private var trusted = false
+    @State private var fill = false
     @State private var names:[String:String] = [:]
     private var dataPack:Bool {project.category == .datapack}
     private var ids:[String] {Array(Set(version.required.compactMap(\.project))).sorted()}
@@ -302,13 +305,13 @@ private struct ResourceInstall:View {
         if !version.required.isEmpty {
             Text("必需依赖（\(version.required.count)）").fontWeight(.semibold)
             ForEach(Array(version.required.enumerated()),id:\.offset) {_,dep in
-                if let id = dep.project,let url = URL(string:"https://modrinth.com/project/"+id) {
+                if let id = dep.project,let url = URL(string:id.hasPrefix("cf:") ? "https://www.curseforge.com/projects/"+id.dropFirst(3) : "https://modrinth.com/project/"+id) {
                     Link(destination:url) {
                         Label((names[id] ?? id)+(dep.revision.map{" · "+$0} ?? ""),systemImage:"arrow.up.right.square")
                     }.disabled(store.preview)
                 } else {Text(dep.file ?? dep.revision ?? "请在项目页核对依赖。")}
             }
-            Text("请先核对并另行安装所需依赖。").font(.caption)
+            if !fill {Text("请先核对并另行安装所需依赖。").font(.caption)}
         }
     }
 
@@ -331,11 +334,16 @@ private struct ResourceInstall:View {
                 if !dataPack || !world.isEmpty {InstallLocation(url:folder(item))}
                 if dataPack {Text("数据包可在存档中运行命令，请先备份。").font(.caption)}
                 if project.category == .shader {Text("请确认已安装兼容光影的模组。").font(.caption)}
+                if project.category == .mod {
+                    Toggle("自动补全必需依赖（包括间接依赖）",isOn:$fill).toggleStyle(.checkbox)
+                        .onChange(of:fill){_ in trusted = false}
+                    if fill {Text("将向资源平台查询本地文件指纹，并下载、校验及安装依赖。").font(.caption)}
+                }
                 Toggle("我已核对版本和依赖，并信任此来源",isOn:$trusted).toggleStyle(.checkbox)
                 Action(title:"安装"+(project.category?.rawValue ?? "资源"),symbol:"arrow.down.to.line",prominent:true){
                     if dataPack {installDataPack(item)}
-                    else {store.installProject(project,for:item,revision:version.id)}
-                }.disabled(store.locked || store.preview || store.scanning || !trusted || (dataPack && !worlds.contains{$0.id == world}))
+                    else {store.installProject(project,for:item,revision:version.id,fillDependencies:fill)}
+                }.disabled(store.exclusiveBusy || store.preview || store.scanning || !trusted || (dataPack && !worlds.contains{$0.id == world}))
             } else {
                 Text(item == nil ? "请先选择安装到的实例。":"所选版本与目标实例不兼容，请选择其他版本或实例。").font(.callout)
             }
@@ -363,7 +371,7 @@ private struct ResourceInstall:View {
         guard worlds.contains(where:{$0.id == world}) else {return}
         let params:Parameters = ["root":store.root.path,"gameVolume":store.settings.gameVolume ?? "","id":item.id,
             "project":project.id,"kind":"datapack","version":item.version,"loader":item.loader,"world":world,"revision":version.id]
-        store.perform("下载数据包",kind:.transfer){report in
+        store.perform("下载数据包",kind:.transfer,key:"data:"+item.id+"/"+world+"/"+project.id){report in
             let result:PublishedFile = try await Core.call(.resource,params,report:report)
             store.resourcesChanged()
             return "已安装数据包 "+result.id+(result.warning ?? "")
@@ -416,7 +424,7 @@ private struct ResourceVersionRow:View {
         [version.label,version.loaders.joined(separator:" / "),String(version.date.prefix(10)),
          ByteCountFormatter.string(fromByteCount:version.size,countStyle:.file)].filter{!$0.isEmpty}.joined(separator:" · ")
     }
-    private var enabled:Bool {!store.preview && !store.locked && version.sha512 != nil}
+    private var enabled:Bool {!store.preview && !store.exclusiveBusy && (version.sha512 != nil || version.sha1 != nil)}
     var body:some View {
         HStack(spacing:0) {
             DownloadBand(select:select) {
@@ -433,21 +441,21 @@ private struct ResourceVersionRow:View {
             .contextMenu {Button("另存为…",action:save).disabled(!enabled)}
     }
     private func save() {
-        guard enabled,let digest = version.sha512 else {return}
+        guard enabled,let digest = version.sha512 ?? version.sha1 else {return}
         let dialog = NSSavePanel()
         dialog.title = "另存为"
         dialog.message = "仅保存所选文件，不安装或运行。请确认项目来源，已有文件不会被覆盖。"
         dialog.nameFieldStringValue = version.file
         dialog.canCreateDirectories = true
-        guard dialog.runModal() == .OK,let url = dialog.url,!store.locked else {return}
+        guard dialog.runModal() == .OK,let url = dialog.url,!store.exclusiveBusy else {return}
         let suffix = (version.file as NSString).pathExtension.lowercased()
         guard !suffix.isEmpty,url.pathExtension.lowercased() == suffix,!FileManager.default.fileExists(atPath:url.path) else {
             store.failure = Message(text:"请选择未占用的 .\(suffix) 文件名。");return
         }
         let input:Parameters = ["root":url.deletingLastPathComponent().resolvingSymlinksInPath().path,
             "name":url.lastPathComponent,"kind":project.kind,"project":project.id,"revision":version.id,
-            "size":version.size,"file":version.file,"sha512":digest]
-        store.perform("另存为 "+version.file,kind:.transfer) {update in
+            "size":version.size,"file":version.file,(project.isCurseForge ? "sha1":"sha512"):digest]
+        store.perform("另存为 "+version.file,kind:.transfer,key:"save:"+url.path) {update in
             let result:PublishedFile = try await Core.call(.saveResource,input,report:update)
             return "已保存 "+result.id
         }

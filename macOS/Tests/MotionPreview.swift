@@ -104,11 +104,17 @@ import AVFoundation
         }
         try await shot(38) {store.openTaskManager()}
         try await shot(34) {store.previewTask(FlowPreview.transfer(0.6953))}
+        try await shot(56) {store.previewJobs(FlowPreview.parallelJobs())}
         try await shot(30) {store.previewTask(FlowPreview.transfer(0.9683))}
         try await shot(32) {store.previewTask(nil);store.nav.back()}
         try await shot(45) {store.nav.visit(.download(.mod))}
         try await shot(58) {store.nav.push(.project(FlowPreview.items[0]))}
         try await shot(25) {store.goBack()}
+        if let current = store.current {
+            try await shot(68) {store.nav.push(.instance(current.id,.mods))}
+            try await shot(43) {store.nav.replace(.instance(current.id,.packs))}
+            try await shot(43) {store.nav.replace(.instance(current.id,.worlds))}
+        }
         try await shot(32) {store.nav.visit(.home)}
         for f in [0.07,0.13,0.29,0.398,0.5837,0.72,0.849,0.947,1.0] {
             try await shot(18) {store.previewTask(FlowPreview.launch(f))}

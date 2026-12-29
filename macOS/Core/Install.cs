@@ -87,7 +87,7 @@ internal static partial class Host {
     }
 
     static Task<object> Install(JObject input, CancellationToken token) => Install(input, token, RunInstaller);
-    private static async Task<object> Install(JObject input, CancellationToken token, ForgeProcessor process) {
+    private static async Task<object> Install(JObject input, CancellationToken token, ForgeProcessor process, ForgeProcessor? patch = null) {
         string root = Root(input);
         string version = Name(input.Value<string>("id") ?? "");
         var loader = input.Value<string>("loader") switch {
@@ -107,6 +107,7 @@ internal static partial class Host {
         string target = Under(root, "versions", id);
         if (Directory.Exists(target) || File.Exists(target)) throw new IOException("已存在同名实例，请选择其他名称。");
 
+        var opti = await ResolveOptiFine(input,version,loader,pin,input.Value<string>("optiFine"),token);
         var profile = await InstallProfile(version, id, fabric, pin, token);
         var forge = await PrepareInstaller(input, profile, loader, pin, token);
         // The external game volume may have been disconnected during the requests.
@@ -115,7 +116,7 @@ internal static partial class Host {
         var staged = DirectoryBinding.Capture(Directory.CreateDirectory(Under(root, stage)).FullName);
         bool published = false;
         try {
-            await InstallContents(root, stage, id, profile, token, forge != null || api != null);
+            await InstallContents(root, stage, id, profile, token, forge != null || api != null || opti != null);
             var components = new McComponents(version, []);
             if (forge != null) {
                 await InstallForge(root, stage, id, profile, forge, process, token);
@@ -125,6 +126,11 @@ internal static partial class Host {
             if (loader != ModLoaders.None)
                 Directory.CreateDirectory(Under(root, stage, "mods"));
             McInstallManifest.ManagedFile? managed = null;
+            if (opti != null) {
+                staged.Verify();
+                managed = await InstallOptiFine(root,stage,id,profile,opti,patch ?? PatchOptiFine,token);
+                components = components with { OptiFineEntry = JObject.FromObject(opti.Entry) };
+            }
             if (api != null) {
                 staged.Verify();
                 (components,managed) = await InstallFabricApi(Under(root,stage),components,api,token);
@@ -164,7 +170,7 @@ internal static partial class Host {
     }
 
     static Task<object> Repair(JObject input, CancellationToken token) => Repair(input, token, RunInstaller);
-    private static async Task<object> Repair(JObject input, CancellationToken token, ForgeProcessor process) {
+    private static async Task<object> Repair(JObject input, CancellationToken token, ForgeProcessor process, ForgeProcessor? patch = null) {
         string root = Root(input);
         string id = Name(input.Value<string>("id") ?? "");
         string folder = Under(root, "versions", id);
@@ -198,10 +204,12 @@ internal static partial class Host {
                 throw new IOException("本地 Fabric 配置不完整。");
         }
 
+        var opti = await ResolveOptiFine(input,version,loader,pin,components?.OptiFineEntry?.Value<string>("FileName"),token);
         var profile = await InstallProfile(version, id, fabric != null, fabric, token);
         var forge = await PrepareInstaller(input, profile, loader, pin, token);
-        await InstallContents(root, "versions/" + id, id, profile, token, forge != null);
+        await InstallContents(root, "versions/" + id, id, profile, token, forge != null || opti != null);
         if (forge != null) await InstallForge(root, "versions/" + id, id, profile, forge, process, token);
+        if (opti != null) await InstallOptiFine(root,"versions/" + id,id,profile,opti,patch ?? PatchOptiFine,token);
         if (components != null) {
             string temp = Under(root, "versions", id, $".pcl-repair-{Guid.NewGuid():N}.json");
             try {

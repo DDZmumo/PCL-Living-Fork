@@ -72,14 +72,27 @@ import Darwin
     @Published private(set) var players:[GameAccount] = []
     @Published private(set) var loginCode:AccountDeviceCode?
     @Published private(set) var authorizing = false
-    @Published private(set) var work:WorkItem?
+    @Published private(set) var jobs:[WorkItem] = []
+    var work:WorkItem? {jobs.first(where:{!$0.queued}) ?? jobs.first}
+    var totalFraction:Double {jobs.isEmpty ? 1 : jobs.reduce(0){$0+$1.fraction}/Double(jobs.count)}
+    var exclusiveBusy:Bool {running != nil || jobs.contains{$0.kind != .transfer}}
+    var transferLimit:Int {min(6,max(1,settings.parallelTransfers ?? 3))}
+    func isDownloading(_ key:String) -> Bool {jobs.contains{$0.key == key}}
+    func job(_ id:UUID)->WorkItem? {jobs.first{$0.id == id}}
+    var currentMetrics:TransferMetrics? {
+        let live = jobs.filter{!$0.queued}
+        let now = ProcessInfo.processInfo.systemUptime
+        return live.isEmpty ? nil:.aggregate(live.map{$0.currentMetrics(at:now)})
+    }
     @Published private(set) var running:String?
     @Published private(set) var revision = 0
     @Published private(set) var taskHistory:[String] = []
     @Published private(set) var output:[String] = []
     @Published private(set) var notification:Message?
     @Published var failure:Message?
-    private var currentTask:Task<Void,Never>?
+    private var workers:[UUID:Task<Void,Never>] = [:]
+    private typealias OperationBody = @MainActor (@escaping ProgressUpdate) async throws -> String
+    private var pending:[UUID:OperationBody] = [:]
     private var scanTask:Task<Void,Never>?
     private var noticeTask:Task<Void,Never>?
     private var writable = true
@@ -271,73 +284,108 @@ import Darwin
         }
     }
 
-    // Only one mutation or game session may own the current installation.
-    // A task can finish from any page without hijacking subsequent navigation.
+    // A game, repair or local edit owns the workbench exclusively. Transfers
+    // have separate child processes and can share a volume. A dependency group
+    // must finish before another writer changes the same instance's mods.
     func resourcesChanged() {revision += 1}
+    @discardableResult
     func perform(_ title:String,cancellable:Bool = true,kind:WorkItem.Kind = .operation,steps:[String] = [],
-                 _ action:@escaping @MainActor (@escaping ProgressUpdate) async throws -> String) {
-        guard !locked else {show("请等待当前任务或游戏结束。");return}
-        let task = WorkItem(title:title,canCancel:cancellable,kind:kind,steps:steps)
-        work = task
+                 key:String? = nil,scope:String? = nil,writesGroup:Bool = false,
+                 _ action:@escaping @MainActor (@escaping ProgressUpdate) async throws -> String) -> UUID? {
+        guard kind == .transfer ? !exclusiveBusy : !locked else {show("请等待当前操作或游戏结束。");return nil}
+        if let key,isDownloading(key) {show("该下载已在任务列表中。");return nil}
+        var item = WorkItem(title:title,canCancel:cancellable,kind:kind,steps:steps)
+        item.key = key
+        item.scope = scope
+        item.writesGroup = writesGroup
+        item.queued = true
+        pending[item.id] = action
+        jobs.append(item)
+        schedule()
+        return item.id
+    }
+    func schedule() {
+        for i in jobs.indices where workers.count < transferLimit && jobs[i].queued {
+            let next = jobs[i]
+            if let scope = next.scope, jobs[..<i].contains(where:{
+                $0.scope == scope && (next.writesGroup || $0.writesGroup)
+            }) {continue}
+            guard let action = pending.removeValue(forKey:next.id) else {continue}
+            jobs[i].queued = false
+            startJob(jobs[i],action)
+        }
+    }
+    private func startJob(_ item:WorkItem,_ action:@escaping OperationBody) {
+        let id = item.id
         let report:ProgressUpdate = { [weak self] name,value in
-            Task { @MainActor in
-                guard let self, self.work?.id == task.id else {return}
-                self.advance(name,value)
-            }
+            Task { @MainActor in self?.advance(name,value,job:id) }
         }
         let sample:@Sendable (TransferMetrics)->Void = { [weak self] metrics in
             Task { @MainActor in
-                guard let self,self.work?.id == task.id,self.work?.stopping == false else {return}
-                self.work?.apply(metrics)
+                guard let self,let index = self.jobs.firstIndex(where:{$0.id == id && !$0.stopping}) else {return}
+                self.jobs[index].apply(metrics)
             }
         }
-        currentTask = Task {
+        workers[id] = Task {
             defer {
-                work = nil
-                currentTask = nil
-                loginCode = nil
-                authorizing = false
-                if kind == .launch {launchAccount = nil}
+                jobs.removeAll{$0.id == id}
+                workers.removeValue(forKey:id)
+                if item.kind != .transfer {loginCode = nil;authorizing = false}
+                if item.kind == .launch {launchAccount = nil}
+                schedule()
                 returnFromTasksIfFinished()
             }
             do {
                 try Task.checkCancellation()
                 let message = try await TaskSignals.$sample.withValue(sample) {try await action(report)}
-                taskHistory.insert(message,at:0)
+                recordTask(message)
                 show(message)
             } catch is CancellationError {
-                taskHistory.insert(title+" · 已取消",at:0)
-                if kind == .launch {finishLaunchFailure("启动已取消。",cancelled:true)}
-                show(kind == .launch ? "已取消启动！":"已取消"+title)
+                recordTask(item.title+" · 已取消")
+                if item.kind == .launch {finishLaunchFailure("启动已取消。",cancelled:true)}
+                show(item.kind == .launch ? "已取消启动！":"已取消"+item.title)
             } catch {
                 let text = error.localizedDescription
-                if kind == .launch {finishLaunchFailure("启动失败："+text,cancelled:false)}
-                taskHistory.insert(title+" · "+text,at:0)
-                if var failed = work {
+                if item.kind == .launch {finishLaunchFailure("启动失败："+text,cancelled:false)}
+                recordTask(item.title+" · "+text)
+                if var failed = job(id) {
                     failed.fail(text)
                     failedTasks.insert(failed,at:0)
                     if failedTasks.count > 20 {failedTasks.removeLast()}
                 }
                 if !taskManagerActive {failure = Message(text:text)}
             }
-            if taskHistory.count>40 {taskHistory.removeLast()}
         }
     }
-    private func advance(_ name:String,_ fraction:Double,detail:String = "") {
-        guard var item = work,!item.stopping else {return}
-        // A progress record enqueued by a worker may arrive after the next
-        // launch stage has begun on the main actor.
+    private func recordTask(_ text:String) {
+        taskHistory.insert(text,at:0)
+        if taskHistory.count > 40 {taskHistory.removeLast()}
+    }
+    private func advance(_ name:String,_ fraction:Double,detail:String = "",job id:UUID? = nil) {
+        let target = id ?? work?.id
+        guard let i = jobs.firstIndex(where:{$0.id == target && !$0.stopping}) else {return}
+        var item = jobs[i]
         if item.kind == .launch && fraction < item.fraction {return}
         let prior = item.currentStage
         item.advance(name,fraction,detail:detail)
-        work = item
+        jobs[i] = item
         if item.kind == .launch && prior != item.currentStage {appendOutput("[PCL] "+item.currentStage)}
     }
-    func cancel() {
-        guard work?.canCancel == true,work?.stopping == false else {return}
-        work?.stopping = true
-        if launching && running != nil {stopGame()}
-        currentTask?.cancel()
+    func cancel(_ id:UUID? = nil) {
+        let selected = id ?? work?.id
+        guard let i = jobs.firstIndex(where:{$0.id == selected && $0.canCancel && !$0.stopping}) else {return}
+        let item = jobs[i]
+        if item.queued {
+            pending.removeValue(forKey:item.id)
+            jobs.remove(at:i)
+            recordTask(item.title+" · 已取消")
+            schedule()
+            returnFromTasksIfFinished()
+            return
+        }
+        jobs[i].stopping = true
+        if item.kind == .launch && running != nil {stopGame()}
+        workers[item.id]?.cancel()
     }
     func signIn() {
         guard !locked else {return}
@@ -359,14 +407,15 @@ import Darwin
             return "已移除 "+account.name
         }
     }
-    func install(_ release:GameRelease, loader:Loader, version:String, name:String, acceptInstaller:Bool,fabricApi:String? = nil) {
+    func install(_ release:GameRelease, loader:Loader, version:String, name:String, acceptInstaller:Bool,fabricApi:String? = nil,optiFine:String? = nil) {
         var input:Parameters = ["root":root.path,"id":release.id,"loader":loader.key,"name":name,"gameVolume":settings.gameVolume ?? "",
-                                "java":settings.defaultJava,"acceptInstaller":loader.requiresInstaller && acceptInstaller]
+                                "java":settings.defaultJava,"acceptInstaller":(loader.requiresInstaller || optiFine != nil) && acceptInstaller]
+        if let optiFine {input["optiFine"] = optiFine}
         if !version.isEmpty {input["loaderVersion"] = version}
         if let fabricApi,!fabricApi.isEmpty {input["fabricApi"] = fabricApi}
         let params = input
         if case .install = nav.page {nav.back()}
-        perform("安装 "+name,kind:.transfer) { [self] update in
+        perform("安装 "+name,kind:.transfer,key:"instance:"+name.lowercased()) { [self] update in
             let result:PublishedFile = try await Core.call(.install,params,report:update)
             settings.overrides[key(result.id)] = nil
             let select = settings.autoSelect != false || current == nil
@@ -376,17 +425,18 @@ import Darwin
     }
     func downloadJava(_ major:Int) {
         let path = storage.runtime.path
-        perform("下载 Java \(major)",kind:.transfer) { [self] update in
+        perform("下载 Java \(major)",kind:.transfer,key:"java:"+String(major)) { [self] update in
             let _:JavaLocation = try await Core.call(.runtime,["root":path,"major":major],report:update)
             refresh()
             return "Java \(major) 已安装"
         }
     }
-    func installProject(_ project:Project,for item:Instance,revision fileID:String) {
+    func installProject(_ project:Project,for item:Instance,revision fileID:String,fillDependencies:Bool = false) {
         let input:Parameters = ["root":root.path,"gameVolume":settings.gameVolume ?? "","id":item.id,"project":project.id,"kind":project.kind,
-                                "loader":item.loader,"version":item.version,"revision":fileID]
-        perform("下载 "+project.title,kind:.transfer) { [self] update in
-            let file:PublishedFile = try await Core.call(.resource,input,report:update)
+                                "loader":item.loader,"version":item.version,"revision":fileID,
+                                "approved":fillDependencies,"useCurseForge":fillDependencies]
+        perform("下载 "+project.title,kind:.transfer,key:"resource:"+key(item.id)+"/"+project.id,scope:key(item.id),writesGroup:fillDependencies) { [self] update in
+            let file:PublishedFile = try await Core.call(fillDependencies ? .completeDependencies:.resource,input,report:update)
             revision += 1
             return "已安装到 \(item.id) · \(file.id)"+(file.warning.map{$0.isEmpty ? "":"\n"+$0} ?? "")
         }
@@ -398,7 +448,7 @@ import Darwin
         input["root"] = root.path
         input["gameVolume"] = settings.gameVolume ?? ""
         input["id"] = item.id
-        perform(title,cancellable:operation != .toggle,kind:operation == .repair ? .transfer:.operation) { [self] update in
+        perform(title,cancellable:operation != .toggle,kind:.operation) { [self] update in
             let _:PublishedFile = try await Core.call(operation,input,report:update)
             if operation == .repair {refresh()} else {revision += 1}
             return title+"完成"
@@ -426,13 +476,23 @@ import Darwin
         let selection = settings
         let location = root
         let check = selection.checkDependencies == true && item.loader != "原版"
-        let steps = ["预启动检查"] + (check ? ["检查模组依赖"]:[]) +
+        let fill = check && selection.fillDependencies == true
+        let steps = ["预启动检查"] + (fill ? ["自动补全依赖"]:[]) + (check ? ["检查模组依赖"]:[]) +
             ["登录","分配内存","检查 Java 环境","校验客户端与支持库","获取启动参数","启动进程","等待游戏窗口出现","结束处理"]
         beginLaunch(item,account:account)
         perform("Minecraft 启动",kind:.launch,steps:steps) { [self] update in
             advance("预启动检查",0.025,detail:item.id)
+            if fill {
+                advance("自动补全依赖",0.03)
+                let result:PublishedFile = try await Core.call(.completeDependencies,["root":location.path,"id":item.id,
+                    "gameVolume":selection.gameVolume ?? "","approved":true,"useCurseForge":true]) {_,fraction in
+                        update("自动补全依赖",0.03+min(1,max(0,fraction))*0.06)
+                    }
+                appendOutput("[PCL] "+result.id)
+                revision += 1
+            }
             if check {
-                advance("检查模组依赖",0.07)
+                advance("检查模组依赖",0.10)
                 let report:Dependents = try await Core.call(.dependencies,[
                     "root":location.path,"gameVolume":selection.gameVolume ?? "","id":item.id])
                 if !report.errors.isEmpty {
@@ -495,7 +555,7 @@ import Darwin
         advance("结束处理",0.99)
         lastRun?.reachedWindow = true
         gameReady = true
-        work?.canCancel = false
+        if let i = jobs.firstIndex(where:{$0.kind == .launch}) {jobs[i].canCancel = false}
         advance("结束处理",1)
         appendOutput("Minecraft 启动成功。")
         saveLastRun()
@@ -588,7 +648,7 @@ import Darwin
         guard gamePID != nil,!stopRequested else {return}
         stopRequested = true
         lastRun?.manuallyStopped = true
-        if launching {work?.stopping = true;currentTask?.cancel()}
+        if let i = jobs.firstIndex(where:{$0.kind == .launch}) {jobs[i].stopping = true;workers[jobs[i].id]?.cancel()}
         game.stop()
     }
     #if WORKBENCH_CHECKS
@@ -603,9 +663,13 @@ import Darwin
     }
     func previewTask(_ task:WorkItem?,failed:[WorkItem] = []) {
         guard preview else {return}
-        work = task
+        jobs = task.map{[$0]} ?? []
         failedTasks = failed
         launchAccount = task?.kind == .launch ? player:nil
+    }
+    func previewJobs(_ items:[WorkItem]) {
+        guard preview else {return}
+        jobs = items
     }
     func previewLog(_ lines:[String],run:GameRunRecord?) {
         guard preview else {return}

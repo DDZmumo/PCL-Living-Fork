@@ -10,6 +10,7 @@ internal static partial class Host {
     // revision against the on-disk target and never accepts a URL from the UI.
     static async Task<object> ResourceIndex(JObject input, CancellationToken token) {
         string project = input.Value<string>("project") ?? "";
+        if (IsCurse(project)) return await CurseResourceIndex(input,token);
         if (!ProjectID(project)) throw new IOException("无效的项目编号。");
         if (input.Value<string>("action") == "translate") {
             var translator = new ResourceDescriptionTranslation {
@@ -64,6 +65,7 @@ internal static partial class Host {
     // Independent of the selected Minecraft instance. Pin the primary file to
     // the index shown to the user, then resolve its URL again at the origin.
     static async Task<object> SaveResource(JObject input,CancellationToken token) {
+        if (IsCurse(input.Value<string>("project") ?? "")) return await CurseSaveResource(input,token);
         string root = Root(input);
         var directory = DirectoryBinding.Capture(root);
         var kind = ProjectType(input.Value<string>("kind") ?? "");

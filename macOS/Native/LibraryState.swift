@@ -24,12 +24,15 @@ struct InstanceSettings: Codable, Equatable {
 struct Preferences: Codable, Equatable {
     var theme = Theme.dark
     var material = true
+    var liquidGlass:Bool?
     var effects = true
     var expanded = false
     var wallpaper = ""
     var transparency = 0.86
     // Optional values keep preferences from the first macOS build decodable.
     var libraryFolders:[LibraryFolder]?
+    var resourcePageSize:Int?
+    var matchLocalUpdates:Bool?
     var resourceNotes:[String:String]?
     var resourceFolders:[String:Set<String>]?
     var gameWindowSize:String?
@@ -45,6 +48,8 @@ struct Preferences: Codable, Equatable {
     var showRecent:Bool?
     var openLog:Bool?
     var checkDependencies:Bool?
+    var fillDependencies:Bool?
+    var parallelTransfers:Int?
     var autoSelect:Bool?
     var snapshots:Bool?
     var microsoftClientID:String?

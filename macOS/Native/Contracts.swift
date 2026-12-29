@@ -34,7 +34,7 @@ struct Instance: Identifiable, Decodable, Hashable {
     var subtitle: String {
         [id == version ? "" : version, loader, java > 0 ? "Java \(java)" : ""].filter{!$0.isEmpty}.joined(separator:" · ")
     }
-    var installerRequired:Bool { loader.hasPrefix("NeoForge") || loader.hasPrefix("Forge") }
+    var installerRequired:Bool { loader.hasPrefix("NeoForge") || loader.hasPrefix("Forge") || loader.contains("OptiFine") }
 }
 struct Runtime: Decodable, Identifiable {
     let path, version: String
@@ -63,6 +63,7 @@ struct Project: Identifiable, Codable, Hashable {
     var icon:String?
     var gameVersions, loaders, tags:[String]?
     var updated:String?
+    var website:String?
 }
 struct SearchResults: Decodable { let projects: [Project]; let total,returned:Int }
 struct ProjectVersions:Decodable {
@@ -93,6 +94,7 @@ struct Dependents:Decodable {let count:Int;let errors:[String];let warnings:[Str
 struct ServerAddress: Decodable { let address: String }
 
 enum Operation: String {
+    case completeDependencies, cursePack, updates, updateLocal, setEnabled, setResourceLock
     case runReport, saveVersion, resourceIndex, saveResource
     case instanceStats, identity, skins, worldResource, luck
     case loaders, modpack, packSearch, packFile, syncOptions, localResources, localImport, localFolder, bindings, bindKey, recentWorld, clone, projectVersions

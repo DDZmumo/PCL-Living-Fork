@@ -128,9 +128,16 @@ internal static partial class Host {
         }
 
         List<string> game = [];
+        bool tweak = false;
         using var args = MacArguments(profile.Json, "game", demo, server.Length > 0, world != null).GetEnumerator();
         while (args.MoveNext()) {
             string flag = args.Current;
+            if (flag == "--tweakClass" && profile.StandaloneOptiFine && !tweak && args.MoveNext() && args.Current == OptiFineTweaker) {
+                game.Add(flag);
+                game.Add(args.Current);
+                tweak = true;
+                continue;
+            }
             if (profile.ForgeLike && IsForgeFlag(flag) && args.MoveNext()) {
                 CheckForgeFlag(profile, flag, args.Current);
                 game.Add(flag);
@@ -143,6 +150,7 @@ internal static partial class Host {
             game.Add(flag);
             game.Add(entry.Value);
         }
+        if (profile.StandaloneOptiFine && !tweak) throw new IOException("OptiFine 配置缺少指定的启动入口。");
         if (options.ContainsKey("--quickPlayMultiplayer"))
             throw new IOException("此版本不支持 Quick Play，请移除直连地址后从游戏内加入服务器。");
         if (options.ContainsKey("--quickPlaySingleplayer"))

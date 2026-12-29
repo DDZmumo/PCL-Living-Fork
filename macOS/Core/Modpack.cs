@@ -15,6 +15,7 @@ internal sealed class PackMember : PackUpdateFileData {
     internal ZipArchiveEntry? Entry;
     internal long Bytes;
     internal string? SecondHash;
+    internal ResourceVersionModel? CurseFile;
 }
 
 internal sealed class PackDocument : PackUpdatePackageData<PackMember> {
@@ -121,6 +122,11 @@ internal static partial class Host {
             engine.AddFile(pack, member);
         }
 
+        ReadOverrides(zip,pack,ref total,["overrides/", "client-overrides/"],token);
+        return pack;
+    }
+
+    private static void ReadOverrides(ZipArchive zip,PackDocument pack,ref long total,string[] layers,CancellationToken token) {
         HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
         foreach (var entry in zip.Entries) {
             token.ThrowIfCancellationRequested();
@@ -131,7 +137,7 @@ internal static partial class Host {
             if (!seen.Add(name) || entry.FullName.Contains('\\') || name.Contains(':') || name.Any(char.IsControl))
                 throw new InvalidDataException("整合包中有重复路径或无效文件名。");
         }
-        foreach (string layer in new[] { "overrides/", "client-overrides/" }) {
+        foreach (string layer in layers) {
             foreach (var entry in zip.Entries.Where(e => e.FullName.StartsWith(layer, StringComparison.Ordinal) && !e.FullName.EndsWith('/'))) {
                 token.ThrowIfCancellationRequested();
                 if (entry.Length is < 0 or > MaxPackFile || (total += entry.Length) > MaxPackBytes)
@@ -144,12 +150,18 @@ internal static partial class Host {
                 pack.Files[path] = new PackMember { Relative = path, Entry = entry, Bytes = entry.Length };
             }
         }
-        return pack;
     }
 
     private static async Task SavePackFile(string directory, PackMember member, CancellationToken token) {
         string path = Under(directory, member.Relative!);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        if (member.CurseFile is {} curse) {
+            await using var destination = new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None,65536,true);
+            await CurseDownload(curse,destination,token);
+            member.Payload = path;
+            TransferMetrics.FileDone();
+            return;
+        }
         using var idle = CancellationTokenSource.CreateLinkedTokenSource(token);
         var timeout = TimeSpan.FromSeconds(45);
         idle.CancelAfter(timeout);
@@ -191,14 +203,15 @@ internal static partial class Host {
     private static async Task<object> Modpack(JObject input, CancellationToken token, ForgeProcessor process) {
         token.ThrowIfCancellationRequested();
         string path = input.Value<string>("archive") ?? "";
-        if (!Path.IsPathFullyQualified(path) || !path.EndsWith(".mrpack", StringComparison.OrdinalIgnoreCase))
-            throw new IOException("请选择本地 .mrpack 整合包。");
+        bool curse = input.Value<bool>("cursePack");
+        if (!Path.IsPathFullyQualified(path) || !path.EndsWith(curse ? ".zip":".mrpack",StringComparison.OrdinalIgnoreCase))
+            throw new IOException("请选择本地 .mrpack 或 CurseForge .zip 整合包。");
         string parent = Root(new JObject { ["root"] = Path.GetDirectoryName(path) });
         path = Under(parent, Path.GetFileName(path));
         if (new FileInfo(path) is not { Exists: true, Length: > 0 and <= 2_147_483_648L })
             throw new IOException("找不到整合包或文件过大。");
         if (MmcBoundedArchiveClassifier.IsMmcCandidate(path))
-            throw new InvalidDataException("此文件为 MultiMC 实例，无法按 Modrinth 整合包导入。");
+            throw new InvalidDataException("此文件为 MultiMC 实例，无法按此整合包格式导入。");
         await using var original = File.OpenRead(path);
         async Task<string> Fingerprint() {
             original.Position = 0;
@@ -207,7 +220,7 @@ internal static partial class Host {
         string digest = await Fingerprint();
         original.Position = 0;
         using var zip = InstanceResourcePackageRules.OpenRead(new TransferMetrics.Reader(original), leaveOpen: true);
-        var pack = await ReadModpack(zip, token);
+        var pack = curse ? await ReadCursePack(input,zip,token) : await ReadModpack(zip, token);
         var entries = pack.Files.Values;
         if (input.Value<string>("action") == "preview") {
             return new {

@@ -16,7 +16,7 @@ private struct TaskBar:View {
 struct TaskMeter:View {
     @EnvironmentObject private var store:WorkbenchStore
     @Environment(\.workbench) private var style
-    private var value:Double {store.work?.fraction ?? 1}
+    private var value:Double {store.totalFraction}
     private func rate(_ amount:Int64?)->String {
         guard let amount else {return "—"}
         var v = Double(amount)
@@ -34,7 +34,7 @@ struct TaskMeter:View {
                     .font(.system(size:28,weight:.semibold)).monospacedDigit().padding(.top,2)
                 TaskBar(value:value).padding(.top,10).padding(.bottom,14)
                 TimelineView(.periodic(from:.now,by:0.75)) {_ in
-                    let metrics = store.work?.currentMetrics(at:ProcessInfo.processInfo.systemUptime)
+                    let metrics = store.currentMetrics
                     VStack(spacing:8) {
                         metric("下载速度",rate(metrics == nil ? 0:metrics?.downloadRate))
                         metric("读取速度",rate(metrics == nil ? 0:metrics?.readRate))
@@ -65,7 +65,7 @@ struct DownloadThreads:View {
     @Environment(\.workbench) private var style
     @State private var scale:CGFloat = 1
     var body:some View {
-        if let snapshot = store.work?.metrics, let active = snapshot.activeDownloads,let limit = snapshot.downloadLimit,limit > 0 {
+        if let snapshot = store.currentMetrics, let active = snapshot.activeDownloads,let limit = snapshot.downloadLimit,limit > 0 {
             VStack(alignment:.trailing,spacing:1) {
                 Text("下载线程").font(.system(size:16,weight:.semibold))
                 HStack(alignment:.firstTextBaseline,spacing:0) {
@@ -94,7 +94,7 @@ struct TaskList:View {
                     .padding(.vertical,4).padding(.horizontal,10).background {CaptionFrost()}
                     .frame(maxWidth:.infinity).padding(.top,24)
             }
-            if let work = store.work {TaskCard(work:work).id(work.id)}
+            ForEach(store.jobs) {work in TaskCard(work:work)}
             ForEach(store.failedTasks) {failure in TaskCard(work:failure)}
         }.animation(style.spring,value:store.failedTasks.map(\.id))
     }
@@ -108,7 +108,7 @@ private struct TaskCard:View {
         VStack(alignment:.leading,spacing:12) {
             HStack(spacing:10) {
                 Text(work.title).font(.system(size:15,weight:.semibold)).lineLimit(1).truncationMode(.middle).help(work.title)
-                Text(work.failed ? "失败":work.stopping ? "取消中":"进行中")
+                Text(work.failed ? "失败":work.stopping ? "取消中":work.queued ? "等待中":"进行中")
                     .font(.system(size:12)).opacity(0.8).fixedSize()
                 Spacer(minLength:0)
                 if !work.failed {
@@ -116,7 +116,7 @@ private struct TaskCard:View {
                 }
                 Action(title:work.failed ? "关闭":"取消") {
                     if work.failed {store.dismissFailedTask(work.id)}
-                    else if store.work?.id == work.id {store.cancel()}
+                    else {store.cancel(work.id)}
                 }.disabled(!work.failed && (!work.canCancel || work.stopping))
             }
             if let message = work.error {
@@ -151,7 +151,7 @@ private struct TaskCard:View {
             HStack(spacing:3) {ForEach(0..<3,id:\.self) {_ in Circle().frame(width:4,height:4)}}
                 .accessibilityLabel("等待中")
         case .running:
-            Text(work.stopping ? "取消中":"进行中").font(.system(size:12,weight:.semibold))
+            Text(work.stopping ? "取消中":work.queued ? "等待中":"进行中").font(.system(size:12,weight:.semibold))
         case .completed:Image(systemName:"checkmark").font(.system(size:11,weight:.semibold)).accessibilityLabel("已完成")
         case .failed:Image(systemName:"xmark").font(.system(size:11,weight:.semibold)).foregroundStyle(.red).accessibilityLabel("失败")
         case .skipped:Text("未执行").font(.system(size:11.5))
@@ -171,21 +171,21 @@ struct FloatingActions:View {
                     Button {store.openTaskManager()} label:{
                         ZStack {
                             SidebarGlyph(label:"任务管理",symbol:"list.bullet")
-                                .frame(width:46,height:46).frosted(radius:23)
-                            if let task = store.work {
-                                Ring(value:task.fraction)
+                                .frame(width:46,height:46).liquidPlate(radius:23,interactive:true)
+                            if store.work != nil {
+                                Ring(value:store.totalFraction)
                             } else {
                                 Circle().fill(.red).frame(width:9,height:9).offset(x:16,y:-16)
                             }
                         }.frame(width:46,height:46).contentShape(Circle())
                     }.buttonStyle(Feedback()).help("任务管理").accessibilityLabel("任务管理")
-                        .accessibilityValue(store.work.map {LaunchTide.percent($0.fraction)} ?? "任务失败")
+                        .accessibilityValue(store.work.map {_ in LaunchTide.percent(store.totalFraction)} ?? "任务失败")
                         .transition(.scale(scale:0.6).combined(with:.opacity))
                 }
                 if store.running != nil && !store.launching {
                     Button {stop = true} label:{
                         Image(systemName:"power").font(.system(size:19,weight:.medium))
-                            .frame(width:46,height:46).frosted(radius:23)
+                            .frame(width:46,height:46).liquidPlate(radius:23,interactive:true)
                     }.buttonStyle(Feedback()).help("关闭 Minecraft").accessibilityLabel("关闭 Minecraft")
                         .disabled(store.stopRequested)
                         .transition(.scale(scale:0.6).combined(with:.opacity))

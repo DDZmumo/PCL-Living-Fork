@@ -133,7 +133,7 @@ struct FavoritesContent:View {
     @EnvironmentObject private var store:WorkbenchStore
     @State private var query = ""
     var body:some View {
-        if store.favoriteCategory == .map {MapContent(favorites:true)}
+        if store.favoriteCategory == .map {CurseMaps(favorites:true)}
         else if store.favoriteCategory == .game {
             let instances = store.scan.instances.filter {item in
                 store.isFavorite(item) && (query.isEmpty || item.title.localizedCaseInsensitiveContains(query))

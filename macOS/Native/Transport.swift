@@ -72,6 +72,7 @@ enum Core {
                                       report:@escaping ProgressUpdate = {_,_ in}) async throws -> Value {
         try Task.checkCancellation()
         var request = parameters
+        try CurseAccess.attach(to:&request)
         if let path = parameters["root"] as? String {
             guard path.hasPrefix("/"),!path.utf8.contains(0) else {throw WorkbenchError("请选择 Mac 上的绝对路径。")}
             var info = stat()

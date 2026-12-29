@@ -29,6 +29,10 @@ struct WorkItem:Identifiable {
     let id = UUID()
     let title:String
     let kind:Kind
+    var key:String?
+    var scope:String?
+    var writesGroup = false
+    var queued = false
     var canCancel:Bool
     var fraction:Double = 0
     var stopping = false
@@ -116,5 +120,18 @@ extension ProfileStorage {
         // missing exit code; an old PID is never attached to this session.
         if run.ended == nil {run.interrupted = true}
         return run
+    }
+}
+
+extension TransferMetrics {
+    static func aggregate(_ samples:[TransferMetrics])->TransferMetrics {
+        func sum<T:AdditiveArithmetic>(_ path:KeyPath<TransferMetrics,T?>)->T? {
+            let values = samples.compactMap{$0[keyPath:path]}
+            return values.isEmpty ? nil:values.reduce(.zero,+)
+        }
+        let files = sum(\.remainingFiles)
+        return .init(downloadRate:sum(\.downloadRate),readRate:sum(\.readRate),writeRate:sum(\.writeRate),
+                     remainingFiles:files,activeDownloads:sum(\.activeDownloads),downloadLimit:sum(\.downloadLimit),
+                     estimated:samples.contains{$0.estimated || (files != nil && $0.remainingFiles == nil)})
     }
 }

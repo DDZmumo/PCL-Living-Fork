@@ -161,7 +161,10 @@ internal static partial class Host {
         }
     }
 
-    private static async Task RunInstaller(string java, string directory, string jar, CancellationToken token) {
+    private static Task RunInstaller(string java, string directory, string jar, CancellationToken token) =>
+        RunVerifiedJavaTool(java, directory, ["-jar", jar, "--installClient", directory], token);
+
+    private static async Task RunVerifiedJavaTool(string java, string directory, string[] arguments, CancellationToken token) {
         token.ThrowIfCancellationRequested();
         ProcessStartInfo info = new(java) {
             WorkingDirectory = directory, UseShellExecute = false,
@@ -175,9 +178,10 @@ internal static partial class Host {
         if (bin.Contains(Path.PathSeparator)) throw new IOException("Java 目录包含路径分隔符。");
         info.Environment["PATH"] = bin + ":/usr/bin:/bin:/usr/sbin:/sbin";
         info.Environment["LANG"] = "en_US.UTF-8";
-        foreach (string value in new[] { "-Djava.awt.headless=true", "-Duser.home=" + directory, "-Djava.io.tmpdir=" + scratch,
-                 "-jar", jar, "--installClient", directory })
-            info.ArgumentList.Add(value);
+        info.ArgumentList.Add("-Djava.awt.headless=true");
+        info.ArgumentList.Add("-Duser.home=" + directory);
+        info.ArgumentList.Add("-Djava.io.tmpdir=" + scratch);
+        foreach (string value in arguments) info.ArgumentList.Add(value);
         using var child = Process.Start(info) ?? throw new IOException("无法启动加载器安装器。");
         child.StandardInput.Close();
         var output = child.StandardOutput.BaseStream.CopyToAsync(Stream.Null, token);

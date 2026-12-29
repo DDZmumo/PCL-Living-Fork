@@ -56,6 +56,8 @@ import SwiftUI
         store.previewTask(transfer())
         store.openTaskManager()
         try await capture("tasks-active")
+        store.previewJobs(parallelJobs())
+        try await capture("parallel")
         var failed = WorkItem(title:"下载资源包",canCancel:true)
         failed.advance("查找兼容版本",0.02)
         failed.advance("下载并校验资源",0.85)
@@ -88,5 +90,16 @@ import SwiftUI
             store.previewLog(output+["游戏退出，代码 0"],run:record)
         }
         store.nav.visit(.download(.game))
+    }
+}
+
+extension FlowPreview {
+    static func parallelJobs()->[WorkItem] {
+        var second = WorkItem(title:"下载资源包",canCancel:true,kind:.transfer)
+        second.advance("下载并校验资源",0.45)
+        second.apply(.init(downloadRate:2073330,writeRate:2073330,remainingFiles:1,activeDownloads:1,downloadLimit:1))
+        var third = WorkItem(title:"安装 26.3",canCancel:true,kind:.transfer)
+        third.advance("校验客户端与支持库",0.22)
+        return [transfer(),second,third]
     }
 }

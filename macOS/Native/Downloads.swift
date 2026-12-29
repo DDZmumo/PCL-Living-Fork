@@ -6,7 +6,7 @@ struct DownloadContent: View {
     var body: some View {
         if kind == .game { ReleaseBrowser() }
         else if kind == .modpack { ModpackContent() }
-        else if kind == .map { MapContent() }
+        else if kind == .map { CurseMaps() }
         else { ProjectBrowser(kind:kind).id(kind) }
     }
 }
@@ -411,14 +411,21 @@ struct InstallForm:View {
         result.append(.fabric)
         return result
     }
+    private var authorization:String {
+        guard choice.optiFine != nil else {return "允许下载、校验并运行 \(loader.rawValue) 官方 Java 安装器"}
+        if loader.requiresInstaller {
+            return "允许运行 \(loader.rawValue) 官方安装器，并将校验后的 OptiFine 安装为模组"
+        }
+        return "允许下载、校验并运行 OptiFine 官方 Java 补丁处理器"
+    }
     private var canStart:Bool {
-        !store.preview && !store.locked && !store.scanning && accepted && issue == nil &&
+        !store.preview && !store.exclusiveBusy && !store.scanning && accepted && issue == nil &&
         checked == store.folder(name) && !occupied && !apiLoading &&
-        (loader == .vanilla || !version.isEmpty) && (!loader.requiresInstaller || trustInstaller)
+        (loader == .vanilla || !version.isEmpty) && (!(loader.requiresInstaller || choice.optiFine != nil) || trustInstaller)
     }
     private func start() {
         guard canStart else {return}
-        store.install(release,loader:loader,version:version,name:name,acceptInstaller:trustInstaller,fabricApi:choice.api?.id)
+        store.install(release,loader:loader,version:version,name:name,acceptInstaller:trustInstaller,fabricApi:choice.api?.id,optiFine:choice.optiFine?.file)
     }
     var body:some View {
         let error = issue
@@ -454,16 +461,11 @@ struct InstallForm:View {
                 if loader == .fabric {
                     FabricApiCard(choice:$choice,loading:$apiLoading)
                 }
-                HStack(spacing:10) {
-                    Text("OptiFine").font(.system(size:15,weight:.semibold))
-                    Spacer()
-                    Image(systemName:"lock").font(.system(size:11))
-                    Text("当前 Mac 版暂不支持").font(.system(size:12.5))
-                }.frame(minHeight:36).padding(.horizontal,18).padding(.vertical,10).frosted(radius:14).opacity(0.55)
+                OptiFineCard(choice:$choice,accepted:$trustInstaller)
+                    .id(loader.key+"#"+version)
                 VStack(alignment:.leading,spacing:10) {
-                    if loader.requiresInstaller {
-                        Toggle("允许下载、校验并运行 \(loader.rawValue) 官方 Java 安装器",isOn:$trustInstaller)
-                            .toggleStyle(.checkbox)
+                    if loader.requiresInstaller || choice.optiFine != nil {
+                        Toggle(authorization,isOn:$trustInstaller).toggleStyle(.checkbox).fixedSize(horizontal:false,vertical:true)
                     }
                     HStack(spacing:4) {
                         Toggle("我已阅读并同意",isOn:$accepted).toggleStyle(.checkbox)

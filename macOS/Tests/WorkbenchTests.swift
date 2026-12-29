@@ -18,7 +18,15 @@ import SwiftUI
         defer {try? FileManager.default.removeItem(at:directory)}
         do {
             try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
+            if let path = ProcessInfo.processInfo.environment["WORKBENCH_LIVE_ROOT"],
+               let version = ProcessInfo.processInfo.environment["WORKBENCH_LIVE_VERSION"] {
+                try await LiveLaunch.run(URL(fileURLWithPath:path,isDirectory:true),version:version,out:out)
+            }
             try WorkspaceChecks.motion()
+            try await TransferQueueTests.run()
+            try await ArchiveQueueChecks.run()
+            try await ResourceManagerChecks.run(directory)
+            try await LiquidGlassChecks.run(directory)
             try VersionDownloadChecks.run()
             try ResourcePageTests.run()
             try await WorkspaceChecks.identities(directory)
@@ -28,6 +36,8 @@ import SwiftUI
             try await LaunchTaskChecks.run(directory)
             print("PASS Java argument pipe, child lifetime and redaction")
             try await LibraryTests.run(directory)
+            try await DependencyTests.run(directory)
+            try await CurseTests.run(directory)
             try await RunReportTests.run(directory)
             try await GameLogTests.run()
             print("PASS recent save, instance clone, collision refusal and isolated worlds")
@@ -204,6 +214,10 @@ import SwiftUI
         try await capture("instance")
         store.nav.replace(.instance(items[1].id,.setup))
         try await capture("instance-setup")
+        for (pane,file) in [(InstancePane.mods,"mods"),(.packs,"packs"),(.shaders,"shaders"),(.worlds,"worlds"),(.screenshots,"screenshots"),(.schematics,"schematics")] {
+            store.nav.replace(.instance(items[1].id,pane))
+            try await capture(file)
+        }
         store.nav.replace(.instance(items[1].id,.login))
         try await capture("instance-login")
         store.openAccounts(.offline,for:items[1].id)
@@ -267,6 +281,9 @@ import SwiftUI
         store.settings.effects = false
         window.setContentSize(.init(width:950,height:560))
         try await capture("compact")
+        store.nav.push(.instance(items[1].id,.mods))
+        try await capture("mods-compact")
+        store.nav.back()
         store.openAccounts(.offline)
         try await capture("accounts-compact")
         store.goBack()

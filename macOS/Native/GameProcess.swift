@@ -126,6 +126,7 @@ private struct GameLog {
     private var length = 0
     private var skipped = 0
     private var observation = LaunchObservation()
+    private var events = Log4jEvents()
 
     init(secret: String) { self.secret = secret }
 
@@ -136,10 +137,25 @@ private struct GameLog {
             overflow = false
             bytes.removeAll(keepingCapacity: true)
         }
-        if overflow { skipped += 1; return }
-        guard !bytes.isEmpty else { return }
-        var line = String(decoding: bytes, as: UTF8.self)
-        if !secret.isEmpty { line = line.replacingOccurrences(of: secret, with: "[已隐藏]", options: .literal) }
+        if overflow {
+            for line in events.finish() {publish(line, to:sink)}
+            skipped += 1
+            return
+        }
+        let raw = redact(String(decoding:bytes,as:UTF8.self))
+        for line in events.accept(raw) {publish(line, to:sink)}
+    }
+
+    private func redact(_ text:String) -> String {
+        secret.isEmpty ? text:text.replacingOccurrences(of:secret,with:"[已隐藏]",options:.literal)
+    }
+
+    private mutating func publish(_ text:String,to sink:AsyncStream<GameEvent>.Continuation) {
+        // Entity decoding or adjacent CDATA sections may reassemble a secret.
+        var line = redact(text)
+        if line.contains("/ERROR] ["),line.contains("]: Unable to launch"),!line.contains("[CHAT]") {
+            observation.read("/ERROR]: Unable to launch")
+        }
         observation.read(line)
         if line.utf8.count > 8192 { line = String(decoding: line.utf8.prefix(8192), as: UTF8.self) + "…" }
         if batch.count >= 192 || length + line.utf8.count > 8192 {flush(sink)}
@@ -163,6 +179,7 @@ private struct GameLog {
         var lastUpdate = DispatchTime.now().uptimeNanoseconds
         var tailBytes = 0
         var tailStart:UInt64?
+        var carriageReturn = false
         while true {
             let ready = poll(&descriptor, 1, 120)
             if ready < 0 && errno == EINTR { continue }
@@ -172,9 +189,11 @@ private struct GameLog {
                 if count < 0 && errno == EINTR { continue }
                 if count <= 0 { break }
                 for byte in buffer.prefix(count) {
-                    if byte == 10 || byte == 13 { endLine(sink) }
-                    else if bytes.count < 16384 { bytes.append(byte) }
-                    else { overflow = true }
+                    if byte == 10 || byte == 13 {
+                        if !(byte == 10 && carriageReturn) {endLine(sink)}
+                    } else if bytes.count < 16384 {bytes.append(byte)}
+                    else {overflow = true}
+                    carriageReturn = byte == 13
                 }
                 // A descendant may retain stdout after Java exits. Never wait indefinitely for its EOF.
                 if !process.isRunning {
@@ -196,7 +215,8 @@ private struct GameLog {
             }
         }
         try? reader.close()
-        endLine(sink)
+        if !bytes.isEmpty || overflow {endLine(sink)}
+        for line in events.finish() {publish(line,to:sink)}
         flush(sink)
         process.waitUntilExit()
         sink.yield(.exit(process.terminationStatus))

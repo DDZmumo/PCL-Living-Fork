@@ -9,7 +9,7 @@ struct JavaSettings:View {
     @State private var downloading = false
     let importJava:()->Void
 
-    private var busy:Bool {store.locked || store.scanning}
+    private var busy:Bool {store.exclusiveBusy || store.scanning}
     private var java:[Runtime] {store.scan.runtimes}
     private var filtered:[Runtime] {
         let query = filter.trimmingCharacters(in:.whitespacesAndNewlines)

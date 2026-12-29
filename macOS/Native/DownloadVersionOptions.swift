@@ -63,7 +63,7 @@ enum ReleaseClock {
 
 extension WorkbenchStore {
     func saveVersion(_ game:GameRelease,server:Bool) {
-        guard !preview,!locked else {return}
+        guard !preview,!exclusiveBusy else {return}
         let dialog = NSSavePanel()
         dialog.title = server ? "下载服务端":"另存为"
         dialog.nameFieldStringValue = game.id + (server ? "-server.jar":".jar")
@@ -75,7 +75,7 @@ extension WorkbenchStore {
         }
         let input:Parameters = ["root":url.deletingLastPathComponent().resolvingSymlinksInPath().path,
                                 "id":game.id,"name":url.lastPathComponent,"server":server]
-        perform("下载 "+game.id+(server ? " 服务端":" 客户端"),kind:.transfer) {update in
+        perform("下载 "+game.id+(server ? " 服务端":" 客户端"),kind:.transfer,key:"save:"+url.path) {update in
             let file:PublishedFile = try await Core.call(.saveVersion,input,report:update)
             return "已保存 "+file.id
         }
@@ -86,9 +86,9 @@ struct DownloadVersionActions:View {
     @EnvironmentObject private var store:WorkbenchStore
     let item:GameRelease
     var body:some View {
-        Button("另存为"){store.saveVersion(item,server:false)}.disabled(store.locked || store.preview)
+        Button("另存为"){store.saveVersion(item,server:false)}.disabled(store.exclusiveBusy || store.preview)
         Button("更新日志"){NSWorkspace.shared.open(item.wiki)}.disabled(store.preview)
-        Button("下载服务端"){store.saveVersion(item,server:true)}.disabled(store.locked || store.preview)
+        Button("下载服务端"){store.saveVersion(item,server:true)}.disabled(store.exclusiveBusy || store.preview)
     }
 }
 
@@ -96,12 +96,14 @@ struct VersionOptions {
     var loader = Loader.vanilla
     var version = ""
     var api:ApiVersion?
+    var optiFine:OptiFineChoice?
     var apiIsManual = false
     var name:String
     var nameEdited = false
     let game:String
     init(game:String) {self.game = game;name = game}
     mutating func change(_ loader:Loader,_ version:String) {
+        if self.loader != loader || self.version != version {optiFine = nil}
         self.loader = loader
         self.version = version
         if loader != .fabric {api = nil;apiIsManual = false}
@@ -113,6 +115,12 @@ struct VersionOptions {
         case .forge:name = game+"-Forge_"+version
         case .neoforge:name = game+"-NeoForge_"+tag
         }
+    }
+    mutating func chooseOptiFine(_ value:OptiFineChoice?) {
+        optiFine = value
+        guard !nameEdited else {return}
+        change(loader,version)
+        if let value {name += "-OptiFine_"+value.version}
     }
     mutating func chooseAPI(_ version:ApiVersion?,automatically:Bool = false) {
         guard loader == .fabric && !(apiIsManual && automatically) else {return}
