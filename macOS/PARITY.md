@@ -4,18 +4,24 @@
 
 | 区域 | 主线参考 | Mac 已接入 | 范围与差异 |
 | --- | --- | --- | --- |
-| 窗口与导航 | `GlassLauncherView.xaml` | SwiftUI 轮廓、六个主入口、原稿图标、分层壁纸磨砂、侧栏展开、动效、返回栈 | 窗口控制使用原生红黄绿按钮。右上为主题、任务与全屏。Mac 没有经典界面切换 |
+| 窗口与导航 | `GlassLauncherView.xaml` | SwiftUI 轮廓、六个主入口、原稿图标、分层壁纸磨砂、侧栏展开、动效、返回栈 | 右上按原版排列主题、最小化和关闭，AppKit 无标题栏窗口执行实际操作。全屏在窗口菜单中。Mac 没有经典界面切换 |
 | 启动 | `GlassLauncherView.xaml.cs` | 当前实例、启动前依赖检查、Java 匹配、内存建议、启动日志、最近世界、单人及服务器 Quick Play | 依赖检查可拦截错误，缺失组件仍需自行选择安装。试玩账号受游戏权限限制 |
-| 账号 | `GlassAccountWorkspace.cs` | Microsoft 设备代码授权、凭据刷新、账号切换、钥匙串、试玩 | 需获批的公共客户端 ID，未实现完整皮肤工作室、第三方登录与多种账号卡片 |
+| 账号 | `GlassAccountWorkspace.cs` | 双栏工作区、身份卡组、拖动和滚轮、背景、实例登录方式、Microsoft 设备代码、钥匙串、离线角色及 UUID、皮肤与披风库 | 正版登录需获批的公共客户端 ID。离线角色只可试玩。本地皮肤用于启动器预览，未接游戏内皮肤服务。外置登录仅管理验证服务器，未接入第三方身份验证 |
 | 自动安装 | `GlassInstallComponentCard.cs` | 版本清单、原版、Fabric、Forge、NeoForge、指定加载器版本、安装后修复 | 针对现代 arm64 客户端。Forge 系修复限工作台管理的实例。原始安装器的真实执行需单独验证 |
 | 整合包 | `GlassResourceBrowserPage.cs` | Modrinth 搜索、版本选择、本地及线上 .mrpack、可选文件、覆盖层、校验和取消 | 仅支持 Modrinth 官方 CDN 依赖。未实现完整 CurseForge、MMC 导入、整合包更新和回滚界面 |
-| 下载与收藏 | `GlassResourceDetailPage.cs` | 模组、资源包、光影包、兼容版本、翻页、收藏、安装前确认 | 仅接入 Modrinth。依赖计数用于提示，未自动安装完整依赖图 |
-| 实例 | `GlassInstanceWorkspace.cs` | 单独的 Java 与内存、修复、克隆、按键冲突处理、模组依赖与启停 | 克隆调用主线 InstanceCloneEngine。未实现完整的导出、迁移、历史版本与 MMC 组件编辑 |
+| 下载与收藏 | `GlassResourceDetailPage.cs` | 原版游戏与社区资源分组、组件选择、项目详情、收藏夹、备注、模组、资源包、光影、地图 ZIP 导入、数据包按世界安装 | 在线资源主要来自 Modrinth。地图支持本地导入和浏览外部资源网站。依赖计数用于提示，未自动安装完整依赖图 |
+| 实例 | `GlassInstanceWorkspace.cs` | 文件夹分组、实例卡片与列表、克隆树、资源统计、实例设置、独立登录方式、Java 与内存、修复、克隆、按键冲突处理和模组依赖 | 克隆调用主线 InstanceCloneEngine。未实现完整的导出、迁移、历史版本与 MMC 组件编辑 |
 | 本地内容 | `GlassLocalResourcesPage.cs` | 资源包、光影、截图、投影文件的导入、排序、筛选与访达定位。截图支持 Quick Look | 投影只校验文件头并管理文件，未接入三维预览 |
 | 存档 | `GlassWorldExplorerPage.cs` | 世界元数据、手动备份、恢复到新目录 | 未移植地图渲染、完整探索器或后台自动备份 |
 | 设置 | `GlassSettingsSidebar.cs` | 游戏设置选择性同步、Java、游戏目录、下载与资源、备份入口、个性化及通用开关 | 同步限同一游戏目录中的两个已有实例。没有后台同步 |
 | 个性化 | `GlassPersonalizationPage.cs` | 三档视觉效果、深浅主题、壁纸布局与模糊度、磨砂不透明度、侧栏和动画 | 未接入视频壁纸、音频频谱与全部自定义项 |
-| 联机与更多 | `GlassTerracottaPage.cs`、`GlassTaskManagerPage.cs` | 服务器地址簿、Quick Play 直连、任务、日志与帮助 | 未接入陶瓦联机、LivingAgent、应用自更新与全部实验功能 |
+| 联机与更多 | `GlassTerracottaPage.cs`、`GlassTaskManagerPage.cs` | 开房准备、加入、组件状态、本机网络诊断、Quick Play、投影管理、种子查看、工具、任务、日志、帮助、链接与鸣谢 | 未接入陶瓦房间码、LivingAgent、应用自更新与全部实验功能。日志导出为文本，工具页内存数据来自本机 |
+
+## 动效与尺寸
+
+主窗口以 1080 × 660 点为默认尺寸。右上角浮层 128 × 48 点，每个命中区 36 × 36 点。主导航宽度为 64 或 168 点。构建时从 Windows 现代界面的 C# 图标常量提取矢量路径，在 Mac 上用 AppKit 模板图显示，主导航按 XAML 的 24 单位坐标绘制。
+
+`Native/WorkbenchMotion.swift` 按 `GlassLauncherView.xaml.cs` 的页面姿态函数分别计算进入与退出。页面进入从 97% 和 22 点偏移开始，退出收至 94% 并移动 16 点。账号侧栏行程为 56 点，正文行程为 22 点。账号卡片的间距与缩放复用 `GlassAccountWorkspace.LayoutDeck` 的计算。跟随系统减少动态效果及性能模式，关闭动画时直接显示目标状态。Mac 窗口的最小化和恢复使用系统 Dock 动画。
 
 ## 验证界限
 

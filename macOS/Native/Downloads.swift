@@ -6,373 +6,268 @@ struct DownloadContent: View {
     var body: some View {
         if kind == .game { ReleaseBrowser() }
         else if kind == .modpack { ModpackContent() }
-        else { ProjectBrowser(kind: kind).id(kind) }
+        else if kind == .map { MapContent() }
+        else { ProjectBrowser(kind:kind).id(kind) }
     }
 }
 
-private struct DownloadBar<Filter: View>: View {
+// PageDownloadInstall, GlassInstallRow and GlassResourceProjectRow share a
+// 52-point band. The inline actions are siblings, not buttons inside buttons.
+struct DownloadBand<Content:View>:View {
     @Environment(\.workbench) private var style
-    @Binding var text: String
-    let prompt: String
-    let reload: () -> Void
-    @ViewBuilder let filter: Filter
+    @State private var hovered = false
+    let select:()->Void
+    @ViewBuilder let content:Content
 
-    var body: some View {
-        HStack(spacing: 12) {
-            HStack(spacing: 7) {
-                Image(systemName: "magnifyingglass").opacity(0.7)
-                TextField(prompt, text: $text)
-                    .textFieldStyle(.plain).accessibilityLabel(prompt)
-                if !text.isEmpty {
-                    IconAction(symbol: "xmark.circle.fill", help: "清除搜索", size: 22) { text = "" }
-                }
-            }
-            .padding(.horizontal, 10).frame(height: 32)
-            .background(style.ink.opacity(0.075), in: RoundedRectangle(cornerRadius: 9))
-            filter
-            IconAction(symbol: "arrow.clockwise", help: "刷新列表", action: reload)
-        }
-        .padding(10).frosted().padding(.leading, 24).padding(.trailing, 28).padding(.top, 4)
+    var body:some View {
+        Button(action:select) {
+            HStack(spacing:12) {content}
+                .frame(maxWidth:.infinity,minHeight:40,alignment:.leading)
+                .padding(.horizontal,8).padding(.vertical,6)
+                .background(hovered ? style.selection:Color.clear)
+                .overlay(alignment:.bottom) {
+                    style.border.frame(height:0.7).padding(.leading,52).padding(.trailing,8)
+                }.contentShape(Rectangle())
+        }.buttonStyle(Feedback()).onHover{hovered = $0}.animation(style.fade,value:hovered)
     }
 }
 
-private struct DownloadStatus: View {
-    let message: String
-    let error: String?
-    let retry: () -> Void
+struct DownloadCaption:View {
+    let title:String
+    let info:String
+    var body:some View {
+        VStack(alignment:.leading,spacing:2) {
+            Text(title).font(.system(size:15,weight:.semibold))
+            if !info.isEmpty {Text(info).font(.system(size:12)).opacity(0.78)}
+        }.lineLimit(1).frame(maxWidth:.infinity,alignment:.leading)
+    }
+}
 
-    var body: some View {
-        if let error {
-            Surface(title: "") {
-                Setting(title: "暂时无法加载", note: error) {
-                    Action(title: "重试", symbol: "arrow.clockwise", run: retry)
-                }
+struct DownloadGroup<Content:View>:View {
+    @Environment(\.workbench) private var style
+    let title:String
+    @Binding var expanded:Bool
+    var badge = ""
+    var locked = false
+    var clear:(()->Void)?
+    @ViewBuilder let content:Content
+
+    var body:some View {
+        VStack(spacing:0) {
+            HStack(spacing:8) {
+                Button {withAnimation(style.spring){expanded.toggle()}} label:{
+                    HStack(spacing:8) {
+                        Text(title).font(.system(size:15,weight:.semibold))
+                        Spacer()
+                        if !badge.isEmpty {
+                            HStack(spacing:6) {
+                                if locked {Image(systemName:"lock").font(.system(size:11))}
+                                else if clear != nil {Image(systemName:"checkmark").font(.system(size:10,weight:.semibold))}
+                                Text(badge).font(.system(size:12.5)).lineLimit(1)
+                            }.padding(.vertical,3).padding(.horizontal,10)
+                                .background(clear == nil ? .clear:style.selection,in:Capsule())
+                        }
+                        Image(systemName:"chevron.down").font(.system(size:12,weight:.medium))
+                            .rotationEffect(.degrees(expanded ? 180:0))
+                            .frame(width:26,height:26)
+                    }.frame(minHeight:36).contentShape(Rectangle())
+                }.buttonStyle(Feedback()).accessibilityValue(expanded ? "已展开":"已折叠")
+                if let clear {IconAction(symbol:"xmark",help:"取消选择 "+title,size:26,action:clear)}
             }
-        } else {
-            HStack(spacing: 10) {
-                ProgressView().controlSize(.small)
+            if expanded {
+                content.padding(.top,6)
+                    .transition(style.motion ? .opacity.combined(with:.offset(y:-8)):.identity)
+            }
+        }
+        .padding(.horizontal,18).padding(.vertical,10).frosted(radius:14)
+    }
+}
+
+struct DownloadStatus:View {
+    let message:String
+    var error:String?
+    let retry:()->Void
+
+    var body:some View {
+        VStack(spacing:10) {
+            if let error {
+                Image(systemName:"exclamationmark.circle").font(.system(size:40,weight:.light))
+                Text(error).multilineTextAlignment(.center).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
+                Action(title:"重试",run:retry)
+            } else {
+                ProgressView().controlSize(.large)
                 Text(message)
-            }.frame(maxWidth: .infinity).padding(24).frosted()
+            }
+        }.font(.system(size:14)).frame(maxWidth:.infinity).padding(.vertical,24)
+    }
+}
+
+private enum VersionChannel:String,CaseIterable {
+    case release = "正式版", preview = "预览版", ancient = "远古版", april = "愚人节版"
+}
+
+private extension GameRelease {
+    // Keep the launcher's actual identifier when classifying special versions.
+    var channel:VersionChannel {
+        if type == "release" {return .release}
+        if type == "special" || (type == "snapshot" && (date.hasSuffix("-04-01") ||
+                ["22w13oneblockatatime","23w13a_or_b","24w14potato","25w14craftmine","26w14a"].contains(id.lowercased()))) {
+            return .april
         }
+        return type == "snapshot" ? .preview:.ancient
+    }
+    var icon:String {channel == .release ? "Grass":"CommandBlock"}
+    func description(pinned:Bool = false) -> String {
+        let label = (pinned ? "最新":"") + channel.rawValue
+        return date.isEmpty ? label : label + "，发布于 " + date.replacingOccurrences(of:"-",with:"/")
     }
 }
 
-private struct ReleaseBrowser: View {
-    @EnvironmentObject private var store: WorkbenchStore
-    @State private var query = ""
-    @State private var channel = "release"
-    @State private var generation = 0
-    @State private var catalog: [GameRelease]?
-    @State private var matches: [GameRelease] = []
-    @State private var error: String?
-
-    var body: some View {
-        VStack(spacing: 12) {
-            DownloadBar(text: $query, prompt: "搜索版本号", reload: reload) {
-                Picker("版本类型", selection: $channel) {
-                    Text("正式版").tag("release")
-                    Text("快照").tag("snapshot")
-                    Text("全部").tag("")
-                }.labelsHidden().pickerStyle(.segmented).frame(width: 172)
-            }
-            StackPage {
-                if catalog == nil {
-                    DownloadStatus(message: "正在获取游戏版本…", error: error, retry: reload)
-                } else if matches.isEmpty {
-                    EmptyViewHint(symbol: "magnifyingglass", title: "没有匹配的版本",
-                                  note: "请更换版本号或筛选条件。")
-                } else {
-                    LazyVStack(spacing: 2) {
-                        ForEach(matches) { release in
-                            Button { store.panel = .install(release) } label: {
-                                HoverRow {
-                                    BlockIcon(asset: release.type == "release" ? "Grass" : "CommandBlock", size: 34)
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(release.id).font(.system(size: 15, weight: .semibold))
-                                        Text([release.type == "release" ? "正式版" : "快照", release.date]
-                                            .filter { !$0.isEmpty }.joined(separator: "  ·  "))
-                                            .font(.system(size: 12)).opacity(0.72)
-                                    }
-                                    Spacer()
-                                    Label("安装", systemImage: "arrow.down.to.line")
-                                        .font(.system(size: 13, weight: .medium)).opacity(0.85)
-                                }
-                            }.buttonStyle(Feedback()).help("选择游戏组件并安装到新实例")
-                        }
-                    }.padding(6).frosted()
-                }
-            }.id(channel + "/" + query)
-        }
-        .onAppear { if store.settings.snapshots == true { channel = "" } }
-        .task(id: generation) { await load() }
-        .onChange(of: query) { _ in filter() }
-        .onChange(of: channel) { _ in filter() }
-    }
-
-    private func reload() { generation += 1 }
-
-    // Filtering runs only on a new manifest or a filter change, not each time
-    // the global task progress, log or notification publishes an update.
-    private func filter() {
-        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        matches = (catalog ?? []).filter {
-            (channel.isEmpty || $0.type == channel) && (term.isEmpty || $0.id.localizedCaseInsensitiveContains(term))
-        }
-    }
-
-    private func load() async {
-        error = nil
-        catalog = nil
-        do {
-            if store.preview {
-                let versions = Set(store.scan.instances.map(\.version).filter { !$0.isEmpty })
-                catalog = versions.sorted(by: >).map { id in
-                    GameRelease(id: id, type: id.contains("w") || id.contains("snapshot") ? "snapshot" : "release", date: "")
-                }
-            } else {
-                let result: Catalog = try await Core.call(.catalog)
-                try Task.checkCancellation()
-                catalog = result.versions
-            }
-            filter()
-        } catch where Task.isCancelled { return }
-        catch { self.error = error.localizedDescription }
-    }
-}
-
-private struct ProjectSearch: Hashable {
-    let kind: ContentType
-    let query: String
-    let version: String
-    let generation: Int
-    let loader:String
-    let offset:Int
-}
-
-private struct ProjectBrowser: View {
-    @EnvironmentObject private var store: WorkbenchStore
-    let kind: ContentType
-    @State private var query = ""
-    @State private var generation = 0
-    @State private var completed: ProjectSearch?
-    @State private var results: [Project] = []
-    @State private var filter = "自动"
-    @State private var page = 0
-    @State private var total = 0
-    @State private var returned = 0
-    private var activeLoader:String {
-        guard kind == .mod else {return ""}
-        if filter != "自动" {return filter}
-        return store.current?.loader.components(separatedBy:" ").first ?? ""
-    }
-    @State private var error: String?
-
-    var body: some View {
-        let request = ProjectSearch(kind: kind, query: query.trimmingCharacters(in: .whitespacesAndNewlines),
-                                    version: store.current?.version ?? "", generation: generation,loader:activeLoader,offset:page*40)
-        VStack(spacing: 12) {
-            DownloadBar(text: $query, prompt: "在 Modrinth 搜索" + kind.rawValue, reload: reload) {
-                if kind == .mod {
-                    Picker("加载器",selection:$filter) {
-                        ForEach(["自动","全部","Fabric","Forge","NeoForge"],id:\.self) {value in
-                            Text(value).tag(value)
-                        }
-                    }.labelsHidden().frame(width:104)
-                }
-                Label(request.version.isEmpty ? "全部版本" : request.version, systemImage: "cube")
-                    .lineLimit(1).frame(maxWidth: 135).help(store.current.map { "当前实例 · " + $0.id } ?? "尚未选择实例")
-            }
-            StackPage {
-                if completed != request || error != nil {
-                    DownloadStatus(message: "正在搜索 Modrinth…", error: completed == request ? error : nil, retry: reload)
-                } else if results.isEmpty {
-                    EmptyViewHint(symbol: "magnifyingglass", title: "没有找到匹配的" + kind.rawValue,
-                                  note: request.version.isEmpty ? "请尝试其他关键词。" : "搜索已按 Minecraft \(request.version) 筛选，请尝试其他关键词。")
-                } else {
-                    ProjectRows(projects: results)
-                }
-            }.id(request)
-            if completed == request && (page > 0 || total > returned) {
-                HStack(spacing:14) {
-                    Action(title:"上一页",symbol:"chevron.left"){page -= 1}.disabled(page == 0)
-                    Text("第 \(page+1) 页 · 共 \(total) 个结果").monospacedDigit()
-                    Action(title:"下一页",symbol:"chevron.right"){page += 1}
-                        .disabled(returned == 0 || request.offset + returned >= total || page >= 250)
-                }.padding(.bottom,16)
-            }
-        }
-        .onChange(of:query) {_ in page = 0}
-        .onChange(of:filter) {_ in page = 0}
-        .onChange(of:store.current?.id) {_ in page = 0}
-        .task(id: request) { await search(request) }
-    }
-
-    private func reload() { generation += 1 }
-
-    private func search(_ request: ProjectSearch) async {
-        guard completed != request else { return }
-        do {
-            let projects: [Project]
-            if store.preview {
-                projects = store.settings.projects.filter {
-                    $0.kind == request.kind.key && (request.query.isEmpty || $0.title.localizedCaseInsensitiveContains(request.query))
-                }
-            } else {
-                if !request.query.isEmpty { try await Task.sleep(for: .milliseconds(300)) }
-                let result: SearchResults = try await Core.call(.search, [
-                    "kind": request.kind.key, "query": request.query, "version": request.version,
-                    "loader":request.loader,"offset":request.offset
-                ])
-                try Task.checkCancellation()
-                total = result.total
-                returned = result.returned
-                projects = result.projects
-            }
-            try Task.checkCancellation()
-            results = projects
-            error = nil
-        } catch where Task.isCancelled { return }
-        catch { self.error = error.localizedDescription }
-        completed = request
-    }
-}
-
-private extension Project {
-    var category: ContentType? { ContentType.allCases.first { $0 != .game && $0.key == kind } }
-    var attribution: String {
-        [author, downloads.formatted() + " 次下载"].filter { !$0.isEmpty }.joined(separator: "  ·  ")
-    }
-    var webURL: URL? {
-        guard category != nil, !id.isEmpty, id.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }) else { return nil }
-        return URL(string: "https://modrinth.com/" + kind + "/" + id)
-    }
-}
-
-struct ProjectMark: View {
+private struct ReleaseBrowser:View {
+    @EnvironmentObject private var store:WorkbenchStore
     @Environment(\.workbench) private var style
-    let project: Project
+    @State private var generation = 0
+    @State private var catalog:[GameRelease]?
+    @State private var error:String?
+    @State private var query = ""
+    @State private var find = false
+    @FocusState private var searchFocus:Bool
+    @State private var opened:Set<VersionChannel> = []
 
-    var body: some View {
-        ZStack {
-            if let text = project.icon,let url = URL(string:text),url.scheme == "https",
-               url.host == "cdn.modrinth.com",url.user == nil,url.port == nil {
-                AsyncImage(url:url) { phase in
-                    if let image = phase.image {image.resizable().scaledToFit()}
-                    else {Image(systemName:project.category?.icon ?? "shippingbox")}
+    private func select(_ item:GameRelease) {
+        store.downloadHistory.catalogChannel = Set(opened.map(\.rawValue))
+        store.downloadHistory.catalogQuery = query
+        store.nav.push(.install(item))
+    }
+    private func tile(_ item:GameRelease) -> some View {
+        Button {select(item)} label:{
+            HStack(spacing:16) {
+                BlockIcon(asset:item.icon,size:44)
+                VStack(alignment:.leading,spacing:0) {
+                    Text(item.id).font(.system(size:24,weight:.semibold)).lineLimit(1).minimumScaleFactor(0.64)
+                    Text(item.description(pinned:true)).font(.system(size:12.5)).opacity(0.78)
+                        .padding(.top,3).lineLimit(2)
+                    Text("安装 →").font(.system(size:13,weight:.semibold)).padding(.top,10)
+                }.frame(maxWidth:.infinity,alignment:.leading)
+            }.padding(.horizontal,20).padding(.vertical,14).frame(minHeight:112).frosted(radius:8)
+        }.buttonStyle(Feedback()).help(item.description(pinned:true)).accessibilityLabel("安装 "+item.id)
+    }
+
+    private func rows(_ list:[GameRelease]) -> some View {
+        // The WPF expander virtualizes the large version groups in an inner viewport.
+        let visible = min(6,list.count)
+        return ScrollView {
+            LazyVStack(spacing:0) {
+                ForEach(list) {item in
+                    DownloadBand(select:{select(item)}) {
+                        BlockIcon(asset:item.icon,size:32)
+                        DownloadCaption(title:item.id,info:item.description())
+                    }.help(item.description())
                 }
-            } else {Image(systemName:project.category?.icon ?? "shippingbox")}
-        }.font(.system(size: 19, weight: .medium)).frame(width:38,height:38).clipShape(RoundedRectangle(cornerRadius:8))
-            .background(style.selection, in: RoundedRectangle(cornerRadius: 10))
-            .accessibilityLabel(project.category?.rawValue ?? "资源")
+            }
+        }.frame(height:CGFloat(52*visible))
     }
-}
 
-private struct ProjectHeart: View {
-    @EnvironmentObject private var store: WorkbenchStore
-    let project: Project
-    var body: some View {
-        let saved = store.settings.projects.contains { $0.id == project.id }
-        IconAction(symbol: saved ? "heart.fill" : "heart", help: saved ? "取消收藏" : "收藏项目") {
-            store.toggleProject(project)
+    @ViewBuilder private func body(_ releases:[GameRelease]) -> some View {
+        let term = query.trimmingCharacters(in:.whitespacesAndNewlines)
+        let groups = Dictionary(grouping:releases,by:\.channel)
+        let release = groups[.release]?.first
+        let preview = groups[.preview]?.first
+        let previewNewer = release == nil || (preview?.date ?? "") > (release?.date ?? "") ||
+            (preview?.date == release?.date && releases.first(where:{$0 == preview || $0 == release}) == preview)
+        let pinned = [release, previewNewer ? preview:nil].compactMap{$0}
+        VStack(alignment:.leading,spacing:10) {
+            HStack(spacing:4) {
+                if find {
+                    DownloadSearch(text:$query,placeholder:"搜索版本号",live:true,search:{})
+                        .focused($searchFocus)
+                } else {
+                    Text("最新版本").font(.system(size:15,weight:.semibold)).padding(.horizontal,10).padding(.vertical,3)
+                        .background {CaptionFrost()}
+                    Spacer()
+                }
+                IconAction(symbol:find ? "xmark":"magnifyingglass",help:find ? "收起搜索":"搜索版本",size:28) {
+                    withAnimation(style.fade) {find.toggle();query = ""}
+                    searchFocus = find
+                }.frosted(radius:8)
+                IconAction(symbol:"arrow.clockwise",help:"刷新版本列表",size:28){generation += 1}.frosted(radius:8)
+            }
+            if term.isEmpty {
+                HStack(spacing:12) {ForEach(pinned) {tile($0)}}
+            } else {
+                let result = releases.filter{$0.id.localizedCaseInsensitiveContains(term)}
+                if result.isEmpty {EmptyViewHint(symbol:"magnifyingglass",title:"没有匹配的版本",note:"请尝试其他版本号。")}
+                else {rows(result).padding(10).frosted(radius:14)}
+            }
         }
-    }
-}
-
-private struct ProjectRows: View {
-    @EnvironmentObject private var store: WorkbenchStore
-    let projects: [Project]
-    var title = ""
-
-    var body: some View {
-        if title.isEmpty { rows.padding(6).frosted() }
-        else { Surface(title: title) { rows } }
-    }
-
-    private var rows: some View {
-        LazyVStack(spacing: 2) {
-            ForEach(projects) { project in
-                HoverRow {
-                    Button { store.panel = .project(project) } label: {
-                        HStack(spacing: 12) {
-                            ProjectMark(project: project)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(project.title).font(.system(size: 15, weight: .semibold)).lineLimit(1)
-                                Text(project.attribution).font(.system(size: 12)).opacity(0.72).lineLimit(1)
-                                if !project.summary.isEmpty {
-                                    Text(project.summary).font(.system(size: 12)).opacity(0.86).lineLimit(1)
-                                }
-                            }.frame(maxWidth: .infinity, alignment: .leading)
-                        }.padding(.vertical, 11)
-                    }.buttonStyle(Feedback()).help("查看项目与安装选项")
-                    ProjectHeart(project: project)
-                    IconAction(symbol: "arrow.down.to.line", help: "选择安装位置") {
-                        store.panel = .project(project)
+        if term.isEmpty {
+            VStack(spacing:16) {
+                ForEach(VersionChannel.allCases,id:\.self) {channel in
+                    if let entries = groups[channel],!entries.isEmpty {
+                        DownloadGroup(title:channel.rawValue,expanded:Binding(get:{opened.contains(channel)},set:{open in
+                            if open {opened.insert(channel)} else {opened.remove(channel)}
+                        })) {rows(entries)}
                     }
                 }
             }
         }
     }
-}
 
-struct FavoritesContent: View {
-    @EnvironmentObject private var store: WorkbenchStore
-    var body: some View {
-        let instances = store.scan.instances.filter(store.isFavorite)
-        StackPage {
-            if instances.isEmpty && store.settings.projects.isEmpty {
-                EmptyViewHint(symbol: "heart", title: "还没有收藏", note: "点按实例或资源旁的心形按钮，即可在这里找到它们。")
-                HStack {
-                    Action(title: "查看实例", symbol: "cube") { store.nav.push(.library) }
-                    Action(title: "浏览模组", symbol: "puzzlepiece.extension") { store.nav.visit(.download(.mod)) }
-                }.frame(maxWidth: .infinity)
+    var body:some View {
+        Group {
+            if let catalog {
+                StackPage {body(catalog)}
+            } else {
+                DownloadStatus(message:"正在读取 Minecraft 版本列表",error:error){generation += 1}
+                    .frosted().padding(24).frame(maxHeight:.infinity)
             }
-            if !instances.isEmpty {
-                Surface(title: "当前目录的实例") {
-                    LazyVStack(spacing: 2) {
-                        ForEach(instances) { item in
-                            HoverRow {
-                                Button { store.nav.push(.instance(item.id, .overview)) } label: {
-                                    HStack(spacing: 12) {
-                                        BlockIcon(asset: item.icon, size: 34)
-                                        VStack(alignment: .leading, spacing: 4) {
-                                            Text(item.title).font(.system(size: 15, weight: .semibold)).lineLimit(1)
-                                            Text(item.subtitle).font(.system(size: 12)).opacity(0.75).lineLimit(1)
-                                        }.frame(maxWidth: .infinity, alignment: .leading)
-                                    }
-                                }.buttonStyle(Feedback()).help("管理实例")
-                                if store.current?.id == item.id {
-                                    Label("当前", systemImage: "checkmark.circle").font(.system(size: 12))
-                                } else {
-                                    Action(title: "选用") { store.choose(item) }.disabled(store.locked || store.scanning)
-                                }
-                                IconAction(symbol: "slider.horizontal.3", help: "管理实例") { store.nav.push(.instance(item.id, .overview)) }
-                                IconAction(symbol: "heart.fill", help: "取消收藏") { store.toggleFavorite(item) }
-                            }
-                        }
-                    }
+        }
+        .task(id:generation) {
+            error = nil
+            catalog = nil
+            if generation == 0 {
+                if let expanded = store.downloadHistory.catalogChannel {
+                    opened = Set(expanded.compactMap(VersionChannel.init(rawValue:)))
+                    query = store.downloadHistory.catalogQuery
+                    find = !query.isEmpty
+                } else if store.settings.snapshots == true {opened.insert(.preview)}
+                if !store.downloadHistory.catalog.isEmpty {
+                    catalog = store.downloadHistory.catalog
+                    return
                 }
             }
-            if !store.settings.projects.isEmpty {
-                ProjectRows(projects: store.settings.projects, title: "Modrinth 资源")
-            }
+            do {
+                if store.preview {
+                    let versions = Set(store.scan.instances.map(\.version).filter{!$0.isEmpty})
+                    catalog = versions.sorted(by:>).map { id in
+                        GameRelease(id:id,type:id.contains("w") || id.contains("snapshot") ? "snapshot":"release",date:"")
+                    }
+                } else {
+                    let result:Catalog = try await Core.call(.catalog)
+                    try Task.checkCancellation()
+                    guard !result.versions.isEmpty else {throw WorkbenchError("没有可用的版本。")}
+                    catalog = result.versions
+                }
+                store.downloadHistory.catalog = catalog ?? []
+            } catch where Task.isCancelled {return}
+            catch {self.error = error.localizedDescription}
         }
     }
 }
 
-private struct InstallLocation: View {
-    let url: URL
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 7) {
-            Image(systemName: "folder").accessibilityHidden(true)
+struct InstallLocation:View {
+    let url:URL
+    var body:some View {
+        HStack(alignment:.firstTextBaseline,spacing:7) {
+            Image(systemName:"folder").accessibilityHidden(true)
             Text((url.path as NSString).abbreviatingWithTildeInPath)
                 .textSelection(.enabled).lineLimit(2).truncationMode(.middle)
-                .fixedSize(horizontal: false, vertical: true)
-        }.font(.system(size: 12)).opacity(0.8).help(url.path)
+                .fixedSize(horizontal:false,vertical:true)
+        }.font(.system(size:12)).opacity(0.8).help(url.path)
     }
 }
 
-enum Loader:String, CaseIterable {
+enum Loader:String,CaseIterable {
     case vanilla = "原版", fabric = "Fabric", forge = "Forge", neoforge = "NeoForge"
     var key:String { self == .vanilla ? "vanilla" : rawValue.lowercased() }
     var suffix:String { self == .vanilla ? "" : "-" + rawValue }
@@ -381,275 +276,166 @@ enum Loader:String, CaseIterable {
     case .fabric:return "Fabric";case .forge:return "Anvil";case .neoforge:return "NeoForge";case .vanilla:return "Grass"
     } }
 }
+
 struct LoaderList:Decodable {
     struct Entry:Decodable {let version:String;let recommended:Bool}
     let versions:[Entry]
 }
 
-struct InstallForm: View {
-    @EnvironmentObject private var store: WorkbenchStore
-    let release: GameRelease
-    @State private var loader = Loader.vanilla
-    @State private var loaded:Loader?
-    @State private var versions = [LoaderList.Entry]()
-    @State private var version = ""
-    @State private var loaderError:String?
-    @State private var trustInstaller = false
+private struct ComponentCard:View {
+    @EnvironmentObject private var store:WorkbenchStore
+    let release:GameRelease
+    let component:Loader
+    let selection:Loader
+    let version:String
+    let select:(Loader,String)->Void
+    @State private var options:[LoaderList.Entry]?
+    @State private var error:String?
     @State private var attempt = 0
-    @State private var name: String
-    @State private var accepted = false
-    @State private var checked: URL?
-    @State private var occupied = false
+    @State private var expanded = false
 
-    init(release: GameRelease) {
-        self.release = release
-        _name = State(initialValue: release.id)
+    private var incompatible:Bool {selection != .vanilla && selection != component}
+    private var unavailable:Bool {incompatible || options?.isEmpty == true}
+    private var badge:String {
+        if selection == component {return version}
+        if incompatible {return "与 "+selection.rawValue+" 不兼容"}
+        if error != nil {return "加载失败"}
+        if options?.isEmpty == true {return "无可用版本"}
+        return options == nil && !store.preview ? "加载中…":"未选择"
     }
 
-    private var issue: String? {
-        guard !name.isEmpty else { return "请填写新实例的名称。" }
-        guard name == name.trimmingCharacters(in: .whitespacesAndNewlines),
+    var body:some View {
+        DownloadGroup(title:component.rawValue,expanded:$expanded,badge:badge,locked:unavailable,
+                      clear:selection == component ? {select(.vanilla,"")} : nil) {
+            if let options {
+                ScrollView {
+                    LazyVStack(spacing:0) {
+                        ForEach(options,id:\.version) {option in
+                            DownloadBand(select:{select(component,option.version);expanded = false}) {
+                                BlockIcon(asset:component.asset,size:32)
+                                DownloadCaption(title:option.version,info:option.recommended ? "推荐版本":component.rawValue)
+                                if selection == component && version == option.version {Image(systemName:"checkmark")}
+                            }
+                        }
+                    }
+                }.frame(height:CGFloat(min(options.count,5)*52))
+            } else if store.preview {
+                EmptyView()
+            } else {
+                DownloadStatus(message:"正在查询兼容版本…",error:error){attempt += 1}
+            }
+        }.disabled(unavailable)
+            .opacity(unavailable ? 0.55:1)
+            .onChange(of:incompatible){if $0 {expanded = false}}
+            .task(id:attempt) {
+                guard !store.preview else {return}
+                error = nil
+                do {
+                    let result:LoaderList = try await Core.call(.loaders,["id":release.id,"loader":component.key])
+                    try Task.checkCancellation()
+                    options = result.versions
+                    if result.versions.isEmpty {expanded = false}
+                } catch where Task.isCancelled {return}
+                catch {self.error = error.localizedDescription}
+            }
+    }
+}
+
+struct InstallForm:View {
+    @EnvironmentObject private var store:WorkbenchStore
+    let release:GameRelease
+    @State private var loader = Loader.vanilla
+    @State private var version = ""
+    @State private var trustInstaller = false
+    @State private var name:String
+    @State private var accepted = false
+    @State private var checked:URL?
+    @State private var occupied = false
+
+    init(release:GameRelease) {
+        self.release = release
+        _name = State(initialValue:release.id)
+    }
+
+    private var issue:String? {
+        if let error = store.rootError {return error}
+        guard !name.isEmpty else {return "请填写新实例的名称。"}
+        guard name == name.trimmingCharacters(in:.whitespacesAndNewlines),
               !name.hasPrefix("."), !name.hasSuffix("."),
-              name.rangeOfCharacter(from: .controlCharacters.union(.init(charactersIn: "/\\:"))) == nil
-        else { return "请去掉路径分隔符、冒号、首尾空格和首尾的点。" }
-        guard name.utf16.count <= 120, name.utf8.count <= 200 else { return "名称过长，请缩短实例名。" }
-        if store.scan.instances.contains(where: { $0.id == name }) {
-            return "已有同名实例，请更换名称。"
-        }
+              name.rangeOfCharacter(from:.controlCharacters.union(.init(charactersIn:"/\\:"))) == nil
+        else {return "请去掉路径分隔符、冒号、首尾空格和首尾的点。"}
+        guard name.utf16.count <= 120, name.utf8.count <= 200 else {return "名称过长，请缩短实例名。"}
+        if store.scan.instances.contains(where:{$0.id == name}) {return "已有同名实例，请更换名称。"}
         return nil
     }
 
-    var body: some View {
+    private func select(_ component:Loader,_ selected:String) {
+        if name == release.id + loader.suffix {name = release.id + component.suffix}
+        trustInstaller = false
+        loader = component
+        version = selected
+    }
+
+    var body:some View {
         let error = issue
         let path = error == nil ? store.folder(name) : nil
         let duplicate = path != nil && path == checked && occupied
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 12) {
-                BlockIcon(asset: release.type == "release" ? "Grass":"CommandBlock",size:40)
-                VStack(alignment:.leading,spacing:4) {
-                    Text("Minecraft " + release.id).font(.system(size:17,weight:.semibold))
-                    Text(loader == .vanilla ? "原版游戏" : loader.rawValue + " " + version)
-                        .font(.system(size:12)).opacity(0.8)
-                }
-            }
-            HStack(spacing:8) {
-                ForEach(Loader.allCases,id:\.self) {kind in
-                    Button {
-                        if name == release.id + loader.suffix {name = release.id + kind.suffix}
-                        trustInstaller = false
-                        loader = kind
-                    } label:{
-                        HStack(spacing:6) {
-                            BlockIcon(asset:kind.asset,size:20)
-                            Text(kind.rawValue).font(.system(size:13,weight:.medium))
-                        }.frame(maxWidth:.infinity,minHeight:40)
-                            .background(.primary.opacity(kind == loader ? 0.13:0.04),in:RoundedRectangle(cornerRadius:9))
-                            .overlay(RoundedRectangle(cornerRadius:9).strokeBorder(.primary.opacity(kind == loader ? 0.84:0.12)))
-                    }.buttonStyle(Feedback()).accessibilityAddTraits(kind == loader ? .isSelected:[])
-                }
-            }
-            if loader != .vanilla {
-                if loaded != loader {
-                    ProgressView("查询兼容的 "+loader.rawValue+" 版本…").controlSize(.small)
-                } else if let loaderError {
-                    HStack {
-                        Text(loaderError).font(.callout).fixedSize(horizontal:false,vertical:true)
-                        Spacer()
-                        Action(title:"重试"){attempt += 1}
+        StackPage {
+            VStack(alignment:.leading,spacing:16) {
+                VStack(alignment:.leading,spacing:8) {
+                    HStack(spacing:10) {
+                        IconAction(symbol:"arrow.left",help:"返回版本列表",size:30) {store.nav.back()}
+                        BlockIcon(asset:loader == .vanilla ? release.icon:loader.asset,size:32)
+                        TextField("版本名称",text:$name).textFieldStyle(.plain)
+                            .padding(.horizontal,10).frame(height:34)
+                            .background(.primary.opacity(0.06),in:RoundedRectangle(cornerRadius:8))
+                            .accessibilityLabel("版本名称")
                     }
-                } else {
-                    Picker("加载器版本",selection:$version) {
-                        ForEach(versions,id:\.version) {entry in
-                            Text(entry.version + (entry.version == versions.first?.version && entry.recommended ? "（推荐）":"")).tag(entry.version)
-                        }
-                    }.pickerStyle(.menu).onChange(of:version) {_ in trustInstaller = false}
+                    if let error {
+                        Label(error,systemImage:"exclamationmark.circle").font(.callout)
+                    } else if duplicate {
+                        Label("目标位置已有同名文件或目录，请更换名称。",systemImage:"exclamationmark.circle").font(.callout)
+                    } else if let path,!store.preview {
+                        InstallLocation(url:path).padding(.leading,42)
+                    }
+                }.padding(20).frosted(radius:14)
+                if loader == .fabric {
+                    Label("大多数 Fabric 模组还需要 Fabric API。安装完成后可在模组页下载。",systemImage:"info.circle")
+                        .padding(12).frame(maxWidth:.infinity,alignment:.leading).frosted()
+                }
+                ForEach([Loader.forge,.neoforge,.fabric],id:\.self) {component in
+                    ComponentCard(release:release,component:component,selection:loader,version:version,select:select)
+                }
+                VStack(alignment:.leading,spacing:10) {
                     if loader.requiresInstaller {
                         Toggle("允许下载、校验并运行 \(loader.rawValue) 官方 Java 安装器",isOn:$trustInstaller)
                             .toggleStyle(.checkbox)
                     }
-                }
-            }
-            VStack(alignment: .leading, spacing: 8) {
-                Text("新实例名称").fontWeight(.medium)
-                TextField("实例名称", text: $name).textFieldStyle(.roundedBorder).controlSize(.large)
-                if let error {
-                    Label(error, systemImage: "exclamationmark.circle").font(.callout)
-                } else if duplicate {
-                    Label("目标位置已有同名文件或目录，请更换名称。", systemImage: "exclamationmark.circle").font(.callout)
-                } else if let path {
-                    InstallLocation(url: path)
-                }
-            }
-            Divider()
-            HStack(spacing: 4) {
-                Toggle("我已阅读并同意", isOn: $accepted).toggleStyle(.checkbox)
-                Link(destination: URL(string: "https://www.minecraft.net/zh-hans/eula")!) {
-                    Text("《Minecraft 最终用户许可协议》").underline()
-                }.disabled(store.preview)
-            }
-            HStack {
-                Text(store.settings.autoSelect == false && store.current != nil ? "保留当前启动实例":"完成后自动选中新实例").font(.system(size: 12)).opacity(0.72)
-                Spacer()
-                Action(title: "开始安装", symbol: "arrow.down.to.line", prominent: true) {
-                    store.install(release, loader:loader, version:loader == .vanilla ? "":version, name:name, acceptInstaller:trustInstaller)
-                }.disabled(store.preview || store.locked || store.scanning || !accepted || path == nil || checked != path || occupied ||
-                    (loader != .vanilla && (loaded != loader || version.isEmpty || loaderError != nil)) ||
-                    (loader.requiresInstaller && !trustInstaller))
-            }
+                    HStack(spacing:4) {
+                        Toggle("我已阅读并同意",isOn:$accepted).toggleStyle(.checkbox)
+                        Link("《Minecraft 最终用户许可协议》",destination:URL(string:"https://www.minecraft.net/zh-hans/eula")!)
+                            .underline().disabled(store.preview)
+                    }
+                    Text(store.settings.autoSelect == false && store.current != nil ? "保留当前启动实例":"完成后自动选中新实例")
+                        .font(.system(size:12)).opacity(0.76)
+                }.padding(14).frame(maxWidth:.infinity,alignment:.leading).frosted()
+            }.padding(.bottom,38)
+        }.overlay(alignment:.bottom) {
+            Button {
+                store.install(release,loader:loader,version:version,name:name,acceptInstaller:trustInstaller)
+            } label:{
+                Label("开始下载",systemImage:"square.and.arrow.down")
+                    .font(.system(size:14,weight:.semibold)).padding(.horizontal,16).frame(height:38).frosted(radius:8)
+            }.buttonStyle(Feedback()).padding(.bottom,14)
+                .disabled(store.preview || store.locked || store.scanning || !accepted || path == nil || checked != path ||
+                          occupied || (loader != .vanilla && version.isEmpty) || (loader.requiresInstaller && !trustInstaller))
         }
-        .task(id:loader.key + String(attempt)) {
-            let kind = loader
-            version = ""
-            loaded = nil
-            loaderError = nil
-            versions = []
-            guard kind != .vanilla, !store.preview else {return}
-            do {
-                let list:LoaderList = try await Core.call(.loaders,["id":release.id,"loader":kind.key])
-                guard !Task.isCancelled,loader == kind else {return}
-                versions = list.versions
-                version = versions.first?.version ?? ""
-                if versions.isEmpty {loaderError = "没有适用于此 Minecraft 版本的 "+kind.rawValue+"。"}
-            } catch {
-                guard !Task.isCancelled,loader == kind else {return}
-                loaderError = error.localizedDescription
-            }
-            loaded = kind
-        }
-        .task(id: path) {
-            guard let path, !store.preview else { return }
-            // A directory with no version JSON will not appear in the scan.
-            // The core rechecks the path at commit and never overwrites a target.
-            let exists = await Task.detached(priority: .userInitiated) {
-                FileManager.default.fileExists(atPath: path.path)
-            }.value
-            guard !Task.isCancelled else { return }
+        .task(id:path) {
+            guard let path,!store.preview else {return}
+            let exists = await Task.detached(priority:.userInitiated) {FileManager.default.fileExists(atPath:path.path)}.value
+            guard !Task.isCancelled else {return}
             occupied = exists
             checked = path
-        }
-    }
-}
-
-struct ResourceForm: View {
-    @EnvironmentObject private var store: WorkbenchStore
-    let project: Project
-    @State private var target = ""
-    @State private var trusted = false
-    @State private var options:[ProjectVersions.Version] = []
-    @State private var revision = ""
-    @State private var resolved:String?
-    @State private var error:String?
-
-    private var folder: String {
-        switch project.category {
-        case .mod: return "mods"
-        case .shader: return "shaderpacks"
-        default: return "resourcepacks"
-        }
-    }
-
-    private var requirements: String {
-        switch project.category {
-        case .mod: return "模组会在游戏中运行第三方代码。请核对项目来源，并另行安装所需依赖。"
-        case .shader: return "请确认该实例已安装兼容的光影模组。"
-        default: return "请先核对社区作者及资源包的使用说明。"
-        }
-    }
-
-    private func accepts(_ item: Instance) -> Bool {
-        guard item.ready || item.needsJava, !item.version.isEmpty, project.category != nil else { return false }
-        return item.installerRequired || item.loader.hasPrefix("Fabric ") || (project.category == .pack && item.loader == "原版")
-    }
-
-    var body: some View {
-        let choices = store.scan.instances.filter(accepts)
-        let item = choices.first { $0.id == target }
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 12) {
-                ProjectMark(project: project)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(project.title).font(.system(size: 17, weight: .semibold)).lineLimit(2)
-                    Text(project.attribution).font(.system(size: 12)).opacity(0.76).lineLimit(1)
-                }
-                Spacer()
-                ProjectHeart(project: project)
-            }
-            if !project.summary.isEmpty {
-                Text(project.summary).lineLimit(4).fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled).help(project.summary)
-            }
-            if let link = project.webURL {
-                Link(destination: link) { Label("在 Modrinth 查看项目与依赖", systemImage: "arrow.up.right.square") }
-                    .disabled(store.preview)
-            }
-            Divider()
-            if choices.isEmpty {
-                Setting(title: "没有可用的目标实例", note: requirements) {
-                    Action(title: "下载游戏") {
-                        store.panel = nil
-                        store.nav.visit(.download(.game))
-                    }
-                }
-            } else {
-                VStack(alignment: .leading, spacing: 8) {
-                    Picker("安装到", selection: $target) {
-                        Text("请选择目标实例").tag("")
-                        ForEach(choices) { choice in
-                            Text(choice.title + "  ·  " + choice.subtitle).tag(choice.id)
-                        }
-                    }.pickerStyle(.menu).frame(maxWidth: .infinity)
-                    if let item {
-                        InstallLocation(url: store.folder(item.id).appendingPathComponent(folder))
-                        if resolved != target {
-                            ProgressView("查询兼容版本…").controlSize(.small)
-                        } else if let error {Text(error).foregroundStyle(.orange).font(.callout)}
-                        else {
-                            Picker("资源版本",selection:$revision) {
-                                ForEach(options) { option in Text(option.title).tag(option.id) }
-                            }.pickerStyle(.menu)
-                            if let option = options.first(where:{$0.id == revision}),option.required > 0 {
-                                Text("此版本声明了 \(option.required) 项必需依赖。").font(.callout)
-                            }
-                        }
-                    }
-                }
-                Text(requirements).font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
-                HStack {
-                    Toggle("我信任此项目的来源", isOn: $trusted).toggleStyle(.checkbox)
-                    Spacer()
-                    Action(title: "安装" + (project.category?.rawValue ?? "资源"), symbol: "arrow.down.to.line", prominent: true) {
-                        if let item { store.installProject(project, for: item,revision:revision) }
-                    }.disabled(store.preview || store.locked || store.scanning || !trusted || resolved != target || revision.isEmpty || item == nil || project.webURL == nil)
-                }
-            }
-        }
-        .onAppear {
-            if let current = store.current, accepts(current) { target = current.id }
-        }
-        .task(id:target) {
-            trusted = false
-            revision = ""
-            resolved = nil
-            options = []
-            error = nil
-            guard let item,!store.preview else {return}
-            do {
-                let list:ProjectVersions = try await Core.call(.projectVersions,[
-                    "root":store.root.path,"gameVolume":store.settings.gameVolume ?? "","id":item.id,
-                    "project":project.id,"kind":project.kind,"loader":item.loader,"version":item.version])
-                guard !Task.isCancelled,target == item.id else {return}
-                options = list.versions
-                revision = options.first?.id ?? ""
-                if options.isEmpty {error = "没有兼容此实例的版本。"}
-            } catch {
-                guard !Task.isCancelled,target == item.id else {return}
-                self.error = error.localizedDescription
-            }
-            resolved = item.id
-        }
-        .onChange(of:revision) {_ in trusted = false}
-        .onChange(of: choices.map(\.id)) { available in
-            if !available.contains(target) { target = "" }
         }
     }
 }

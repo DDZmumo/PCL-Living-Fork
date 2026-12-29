@@ -23,6 +23,7 @@ struct Instance: Identifiable, Decodable, Hashable {
     let ready: Bool
     let needsJava: Bool
     let reason: String
+    var cloneOf:String? = nil
     var title: String { id == version ? "Minecraft \(id)" : id }
     var icon: String {
         if loader.contains("Fabric") { return "Fabric" }
@@ -56,6 +57,8 @@ struct Project: Identifiable, Codable, Hashable {
     let id, title, author, summary, kind: String
     let downloads: Int64
     var icon:String?
+    var gameVersions, loaders, tags:[String]?
+    var updated:String?
 }
 struct SearchResults: Decodable { let projects: [Project]; let total,returned:Int }
 struct ProjectVersions:Decodable {
@@ -86,6 +89,7 @@ struct Dependents:Decodable {let count:Int;let errors:[String];let warnings:[Str
 struct ServerAddress: Decodable { let address: String }
 
 enum Operation: String {
+    case instanceStats, identity, skins, worldResource, luck
     case loaders, modpack, packSearch, packFile, syncOptions, localResources, localImport, localFolder, bindings, bindKey, recentWorld, clone, projectVersions
     case scan, catalog, install, repair, launch, inspect, backup, restore, toggle, memory, server, search, resource, runtime, account, dependencies
 }

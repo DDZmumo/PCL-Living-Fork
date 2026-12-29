@@ -43,80 +43,49 @@ private struct PackVersions: Decodable {
 
 struct ModpackOnline: View {
     @EnvironmentObject private var store: WorkbenchStore
-    let receive: (PackLease) -> Void
-    @State private var query = ""
-    @State private var submitted = ""
-    @State private var offset = 0
-    @State private var results: SearchResults?
-    @State private var selected: Project?
-    @State private var releases: [PackVersions.Version] = []
+    let selected:Project
+    let receive:(PackLease)->Void
+    @State private var releases:[PackVersions.Version]?
     @State private var request = UUID()
-    @State private var fetch: PackVersions.Version?
-    @State private var failure: String?
-    @State private var loading = false
+    @State private var fetch:PackVersions.Version?
+    @State private var failure:String?
 
-    var body: some View {
-        Surface(title:"Modrinth") {
-            if let selected {
-                HStack(spacing:10) {
-                    ProjectMark(project:selected)
-                    Text(selected.title).fontWeight(.semibold).lineLimit(1)
-                    Spacer()
-                    Action(title:"返回搜索", symbol:"chevron.left") {
-                        self.selected = nil
-                        failure = nil
-                        releases = []
-                        loading = false
-                        fetch = nil
-                        request = UUID()
-                    }
-                }
-            } else {
-                HStack(spacing:10) {
-                    TextField("搜索整合包", text:$query).textFieldStyle(.roundedBorder)
-                        .controlSize(.large).onSubmit { search() }
-                    Action(title:"搜索",symbol:"magnifyingglass") { search() }
-                }.disabled(store.preview)
-            }
+    var body:some View {
+        Group {
             if let failure {
-                Setting(title:"无法获取整合包", note:failure) {
-                    Action(title:"重试") { request = UUID() }
-                }
-            } else if loading || fetch != nil {
+                DownloadStatus(message:"",error:failure){request = UUID()}.frosted()
+            } else if fetch != nil {
                 HStack {
                     ProgressView().controlSize(.small)
-                    Text(fetch == nil ? "正在加载…" : "正在下载并校验整合包…")
+                    Text("正在下载并校验整合包…")
                     Spacer()
-                    if fetch != nil {Action(title:"取消") {fetch = nil}}
+                    Action(title:"取消"){fetch = nil}
+                }.padding(16).frosted()
+            } else if let releases {
+                if releases.isEmpty {
+                    EmptyViewHint(symbol:"shippingbox",title:"没有符合条件的版本",note:"这个项目还没有可用的 .mrpack 文件。")
+                } else {
+                    PackVersionList(releases:releases) {fetch = $0}
                 }
-            } else if selected != nil {
-                versions
-            } else if let results {
-                rows(results)
+            } else {
+                DownloadStatus(message:"正在获取版本列表"){request = UUID()}.frosted()
             }
         }
         .task(id:request) {
-            guard !store.preview else { return }
             failure = nil
-            loading = true
+            releases = nil
+            guard !store.preview else {releases = [];return}
             do {
-                if let selected {
-                    let response: PackVersions = try await Core.call(.packSearch,["project":selected.id])
-                    try Task.checkCancellation()
-                    releases = response.versions
-                } else {
-                    let response: SearchResults = try await Core.call(.packSearch,["query":submitted,"offset":offset])
-                    try Task.checkCancellation()
-                    results = response
-                }
+                let response:PackVersions = try await Core.call(.packSearch,["project":selected.id])
+                try Task.checkCancellation()
+                releases = response.versions
             } catch {
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled else {return}
                 failure = error.localizedDescription
             }
-            loading = false
         }
         .task(id:fetch?.id) {
-            guard let fetch, let selected else { return }
+            guard let fetch else { return }
             do {
                 let lease = try PackLease(title:selected.title + " · " + fetch.number)
                 let file: PublishedFile = try await Core.call(.packFile,[
@@ -132,57 +101,26 @@ struct ModpackOnline: View {
             }
         }
     }
+}
 
-    private func search() {
-        offset = 0
-        submitted = query
-        request = UUID()
-    }
+private struct PackVersionList:View {
+    @EnvironmentObject private var store:WorkbenchStore
+    let releases:[PackVersions.Version]
+    let select:(PackVersions.Version)->Void
+    @State private var open = true
 
-    @ViewBuilder private func rows(_ page: SearchResults) -> some View {
-        if page.projects.isEmpty {Text("没有匹配的整合包，请更换关键词。").opacity(0.75)}
-        LazyVStack(spacing:3) {
-            ForEach(page.projects) { project in
-                HoverRow {
-                    ProjectMark(project:project)
-                    VStack(alignment:.leading, spacing:4) {
-                        Text(project.title).fontWeight(.medium).lineLimit(1)
-                        Text(project.author + "  ·  " + project.downloads.formatted() + " 次下载")
-                            .font(.callout).opacity(0.74).lineLimit(1)
-                        Text(project.summary).font(.caption).opacity(0.74).lineLimit(2)
-                    }
-                    Spacer()
-                    Action(title:"选版本") {selected = project; request = UUID()}
+    var body:some View {
+        DownloadGroup(title:"可用版本",expanded:$open,badge:String(releases.count)) {
+            LazyVStack(spacing:0) {
+                ForEach(releases) {release in
+                    DownloadBand(select:{select(release)}) {
+                        BlockIcon(asset:release.channel == "release" ? "Grass":"CommandBlock",size:32)
+                        DownloadCaption(title:release.number,
+                            info:"Minecraft " + release.minecraft + "  ·  " + release.loaders + "  ·  " +
+                                ByteCountFormatter.string(fromByteCount:release.size,countStyle:.file))
+                        Image(systemName:"arrow.down.to.line")
+                    }.help("下载并预览").disabled(store.locked || store.preview)
                 }
-            }
-        }
-        if offset > 0 || offset + page.returned < page.total {
-            HStack {
-                Action(title:"上一页") {offset = max(0, offset - 40); request = UUID()}.disabled(offset == 0)
-                Spacer()
-                Text("第 \(offset / 40 + 1) 页").font(.callout)
-                Spacer()
-                Action(title:"下一页") {offset += page.returned; request = UUID()}
-                    .disabled(page.returned == 0 || offset + page.returned >= page.total || offset + page.returned > 10000)
-            }
-        }
-    }
-
-    @ViewBuilder private var versions: some View {
-        if releases.isEmpty { Text("这个项目还没有可用的 .mrpack 文件。").opacity(0.75) }
-        LazyVStack(spacing:3) {
-            ForEach(releases) { release in
-                HStack {
-                    VStack(alignment:.leading,spacing:4) {
-                        Text(release.number + "  ·  " + release.channel).fontWeight(.medium).lineLimit(1)
-                        Text("Minecraft " + release.minecraft + "  ·  " + release.loaders + "  ·  " +
-                             ByteCountFormatter.string(fromByteCount:release.size,countStyle:.file))
-                            .font(.caption).opacity(0.75).lineLimit(2)
-                    }
-                    Spacer()
-                    Action(title:"下载并预览",symbol:"arrow.down.to.line") {fetch = release}
-                        .disabled(store.locked || store.preview)
-                }.padding(.vertical,6)
             }
         }
     }

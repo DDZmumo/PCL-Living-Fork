@@ -2,6 +2,10 @@
 import AppKit
 import SwiftUI
 
+@MainActor private final class TestApplication:NSObject,NSApplicationDelegate {
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication)->Bool {false}
+}
+
 @main @MainActor enum WorkbenchTests {
     static var checks = 0
     static func require(_ condition:Bool,_ message:String) throws {
@@ -14,6 +18,8 @@ import SwiftUI
         defer {try? FileManager.default.removeItem(at:directory)}
         do {
             try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
+            try WorkspaceChecks.motion()
+            try await WorkspaceChecks.identities(directory)
             try await AccountTests.run()
             print("PASS Microsoft session and Keychain adapter (mocked)")
             try await GameProcessTests.run(directory)
@@ -118,9 +124,12 @@ import SwiftUI
     }
 
     static func render(_ directory:URL,out:URL) async throws {
-        _ = NSApplication.shared
+        let app = NSApplication.shared
+        let delegate = TestApplication()
+        app.delegate = delegate
+        defer {app.delegate = nil;withExtendedLifetime(delegate) {}}
         let store = WorkbenchStore(storage:ProfileStorage(directory:directory),service:AccountService(clientID:""),preview:true)
-        let window = NSWindow(contentRect:NSRect(x:0,y:0,width:1080,height:660),styleMask:.borderless,backing:.buffered,defer:false)
+        let window = WorkbenchWindow(frame:NSRect(x:0,y:0,width:1080,height:660))
         window.isOpaque = false
         window.backgroundColor = .clear
         let view = NSHostingView(rootView:WorkbenchView().environmentObject(store))
@@ -152,6 +161,23 @@ import SwiftUI
         store.sample(items)
         try require(store.homeAction == .play,"可启动实例主操作")
         try await capture("home")
+        store.downloadHistory.catalog = [
+            GameRelease(id:"25w02a",type:"snapshot",date:"2025-01-08"),
+            GameRelease(id:"1.21.4",type:"release",date:"2024-12-03"),
+            GameRelease(id:"1.21.1",type:"release",date:"2024-08-08"),
+            GameRelease(id:"24w14potato",type:"snapshot",date:"2024-04-01")]
+        store.openAccounts(.offline)
+        try await capture("accounts")
+        store.accountMode = .microsoft
+        try await capture("microsoft")
+        store.accountMode = .external
+        try await capture("external")
+        store.accountMode = .offline
+        store.skinLibraryOpen = true
+        try await capture("skins")
+        store.goBack()
+        store.goBack()
+        try require(store.nav.page == .home && !store.nav.accountsVisible,"账号关闭后回到启动")
         let native = materials(view)
         if !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency && !NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast {
             try require(native.count == 3 && native.allSatisfy{$0.blendingMode == .behindWindow && $0.hitTest(.zero) == nil},"原生毛玻璃和点击穿透")
@@ -170,14 +196,46 @@ import SwiftUI
         store.nav.push(.instance(items[1].id,.overview))
         try require(store.nav.active == .saved,"收藏来源保持可见")
         try await capture("instance")
+        store.nav.replace(.instance(items[1].id,.setup))
+        try await capture("instance-setup")
+        store.nav.replace(.instance(items[1].id,.login))
+        try await capture("instance-login")
+        store.openAccounts(.offline,for:items[1].id)
+        store.usePlayer(GameAccount.demo.id)
+        try require(!store.nav.accountsVisible && store.settings.overrides[store.key(items[1].id)]?.playerID == GameAccount.demo.id,"按实例指定角色")
+        try require(store.current == items.first,"为其他实例选账号保留当前实例")
+        store.pinPlayer(nil,to:items[1].id)
         store.nav.replace(.instance(items[1].id,.clone))
         try await capture("clone")
         store.nav.back()
         try require(store.nav.page == .favorites,"返回收藏")
         store.nav.visit(.download(.game))
         try await capture("download")
+        store.nav.push(.install(GameRelease(id:"1.21.5",type:"release",date:"2025-03-25")))
+        try await capture("install")
+        store.nav.back()
+        try require(store.nav.page == .download(.game),"安装页原路返回")
         store.nav.replace(.download(.modpack))
         try await capture("modpack")
+        store.nav.replace(.download(.map))
+        try await capture("maps")
+        store.nav.visit(.favorites)
+        try await capture("favorites")
+        store.nav.visit(.servers)
+        try await capture("lobby")
+        store.lobbyPage = .join
+        try await capture("join")
+        store.lobbyPage = .create
+        store.nav.visit(.settings(.launch))
+        try await capture("launch")
+        store.nav.visit(.settings(.java))
+        try await capture("java-full")
+        store.nav.visit(.settings(.sync))
+        try await capture("sync")
+        for (page,file) in [(Tool.toolbox,"toolbox"),(.help,"help"),(.links,"links"),(.about,"about"),(.console,"logs"),(.tasks,"tasks")] {
+            store.nav.visit(.tools(page))
+            try await capture(file)
+        }
         store.nav.visit(.settings(.appearance))
         try await capture("appearance-dark")
         store.settings.visualPreset = .performance
@@ -188,12 +246,23 @@ import SwiftUI
         try await capture("appearance")
         store.nav.visit(.home)
         try await capture("home-light")
+        store.settings.offlineProfiles = [LocalPlayer(id:"aabbccddeeff40118090987654321012",name:"Traveler"),
+            LocalPlayer(id:"ffeeddccbbaa482286290123456789ab",name:"Sky")]
+        store.settings.playerID = store.localPlayers[0].id
+        store.openAccounts()
+        try await capture("accounts-light")
+        store.goBack()
+        store.settings.playerID = GameAccount.demo.id
+        store.settings.offlineProfiles = nil
         store.nav.visit(.settings(.appearance))
         store.settings.material = false
         store.settings.expanded = true
         store.settings.effects = false
         window.setContentSize(.init(width:950,height:560))
         try await capture("compact")
+        store.openAccounts(.offline)
+        try await capture("accounts-compact")
+        store.goBack()
         try require(materials(view).isEmpty,"关闭原生毛玻璃")
         for tab in SectionID.allCases {
             store.nav.visit(tab.landing)
@@ -210,10 +279,24 @@ import SwiftUI
         store.nav.back()
         store.settings.overrides[store.key(broken.id)] = .init(java:"/Volumes/已断开/Java",memory:nil)
         store.startButton()
-        try require(store.nav.page == .instance(broken.id,.overview),"实例 Java 失效时进入实例设置")
+        try require(store.nav.page == .instance(broken.id,.java),"实例 Java 失效时进入实例设置")
         store.sample(items)
         store.settings.playerID = "unavailable"
         store.startButton()
-        try require(store.panel?.id == "accounts","所选账号不可访问时重新选择账号")
+        try require(store.nav.accountsVisible && store.panel == nil,"所选账号不可访问时重新选择账号")
+        store.nav.visit(.home)
+        store.settings.playerID = GameAccount.demo.id
+        store.settings.theme = .dark
+        store.settings.expanded = false
+        store.settings.material = true
+        store.settings.effects = true
+        store.sample(items)
+        window.setContentSize(.init(width:1080,height:660))
+        try await Task.sleep(for:.milliseconds(700))
+        if ProcessInfo.processInfo.environment["WORKBENCH_VIDEO"] == "1" {
+            try await MotionPreview.record(window,view:view,store:store,out:out)
+            try await Task.sleep(for:.milliseconds(640))
+        }
+        try await WorkspaceChecks.controls(window,view,store:store)
     }
 }

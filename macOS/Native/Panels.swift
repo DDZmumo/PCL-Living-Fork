@@ -5,94 +5,15 @@ import SwiftUI
 struct WorkbenchPanel:View {
     @EnvironmentObject private var store:WorkbenchStore
     let panel:Panel
-    var title:String {
-        switch panel {
-        case .accounts:return "账号管理"
-        case .install:return "安装游戏"
-        case .project:return "资源详情"
-        case .server:return "添加服务器"
-        }
-    }
-    private var authorizing:Bool {panel.id == "accounts" && store.work != nil && store.work?.canCancel == true && store.authorizing}
     var body:some View {
         VStack(alignment:.leading,spacing:18) {
             HStack {
-                Text(title).font(.system(size:20,weight:.semibold))
+                Text("添加服务器").font(.system(size:20,weight:.semibold))
                 Spacer()
-                Button {
-                    if authorizing {store.cancel()}
-                    store.panel = nil
-                } label:{Image(systemName:"xmark.circle.fill").font(.title2).foregroundStyle(.secondary)}
-                .buttonStyle(.plain).keyboardShortcut(.cancelAction).accessibilityLabel("关闭")
+                IconAction(symbol:"xmark",help:"关闭") {store.panel = nil}.keyboardShortcut(.cancelAction)
             }
-            switch panel {
-            case .accounts:AccountPanel()
-            case .install(let version):InstallForm(release:version)
-            case .project(let project):ResourceForm(project:project)
-            case .server:ServerForm()
-            }
-        }.frame(width:460,alignment:.leading).padding(24)
-        .interactiveDismissDisabled(authorizing)
-        .alert(item:$store.failure){Alert(title:Text("无法完成操作"),message:Text($0.text),dismissButton:.default(Text("知道了")))}
-    }
-}
-
-private struct AccountPanel:View {
-    @EnvironmentObject private var store:WorkbenchStore
-    @State private var removing:GameAccount?
-    var body:some View {
-        if store.authorizing {
-            if let code = store.loginCode {
-                Text("用浏览器打开 Microsoft 授权页，输入下方代码。完成授权后回到这里。")
-                    .fixedSize(horizontal:false,vertical:true)
-                HStack {
-                    Text(code.userCode).font(.system(size:24,weight:.semibold,design:.monospaced)).textSelection(.enabled)
-                    Spacer()
-                    Action(title:"复制",symbol:"doc.on.doc"){copyText(code.userCode)}
-                }
-                Text("代码在 \(code.expiresAt.formatted(date:.omitted,time:.shortened)) 之前有效。请勿将它发给他人。").foregroundStyle(.secondary)
-                HStack {
-                    Action(title:"取消登录"){store.cancel()}
-                    Spacer()
-                    Action(title:"打开授权页",symbol:"safari",prominent:true){NSWorkspace.shared.open(code.verificationURL)}
-                }
-            } else {
-                ProgressView("正在连接 Microsoft…").frame(maxWidth:.infinity)
-            }
-        } else {
-            ScrollView {
-                VStack(spacing:4) {
-                    ForEach(store.players+[.demo]) {account in
-                        HoverRow(selected:store.player.id == account.id) {
-                            Button {
-                                store.settings.playerID = account.id
-                                store.panel = nil
-                            } label:{
-                                HStack(spacing:12) {
-                                    Head(size:32)
-                                    VStack(alignment:.leading,spacing:3) {
-                                        Text(account.name).fontWeight(.semibold)
-                                        Text(account.isDemo ? "试玩模式 · 无法联机":"Microsoft 账号").font(.caption).foregroundStyle(.secondary)
-                                    }
-                                    Spacer()
-                                    if store.player.id == account.id {Image(systemName:"checkmark")}
-                                }
-                            }.buttonStyle(Feedback())
-                            if !account.isDemo {IconAction(symbol:"minus.circle",help:"移除账号"){removing = account}}
-                        }
-                    }
-                }
-            }.frame(height:min(256,64*CGFloat(1+store.players.count))).disabled(store.locked)
-            if store.accounts.isConfigured {
-                Action(title:"登录 Microsoft 账号",symbol:"plus",prominent:true){store.signIn()}.disabled(store.locked)
-            } else {
-                ClientConfiguration()
-            }
-        }
-        Color.clear.frame(height:0).alert(item:$removing) {account in
-            Alert(title:Text("移除 \(account.name)？"),message:Text("这会从本机钥匙串移除该账号的登录信息。"),
-                  primaryButton:.destructive(Text("移除")){store.removePlayer(account)},secondaryButton:.cancel(Text("取消")))
-        }
+            ServerForm()
+        }.frame(width:420,alignment:.leading).padding(24).frosted(radius:16)
     }
 }
 
@@ -106,7 +27,7 @@ struct ServerPage:View {
     @State private var remove:SavedServer?
     @State private var join:SavedServer?
     var body:some View {
-        StackPage {
+        VStack(alignment:.leading,spacing:14) {
             Surface(title:"服务器") {
                 Setting(title:"地址簿",note:"使用当前实例直连支持 Quick Play 的服务器。") {
                     Action(title:"添加服务器",symbol:"plus",prominent:true){store.panel = .server}
@@ -114,7 +35,7 @@ struct ServerPage:View {
                 if store.player.isDemo {
                     Divider()
                     Setting(title:"联机需要正版账号",note:"你可以先收藏或复制服务器地址。") {
-                        Action(title:"账号管理"){store.panel = .accounts}
+                        Action(title:"账号管理"){store.openAccounts(.microsoft)}
                     }
                 } else if store.current?.ready != true {
                     Text("请先选择一个可启动的实例。").opacity(0.75)
@@ -154,8 +75,8 @@ private struct ServerForm:View {
     @State private var address = ""
     @State private var validating = false
     var body:some View {
-        TextField("服务器名称（可选）",text:$name).textFieldStyle(.roundedBorder)
-        TextField("域名或 IP，例如 play.example.org:25565",text:$address).textFieldStyle(.roundedBorder)
+        TextField("服务器名称（可选）",text:$name).glassInput()
+        TextField("域名或 IP，例如 play.example.org:25565",text:$address).glassInput()
         HStack {
             Spacer()
             Action(title:"保存",prominent:true) {
@@ -179,7 +100,7 @@ struct ClientConfiguration:View {
             Text("使用你已获 Minecraft 授权且支持设备代码流的公开客户端 ID。不要输入密码、密钥或令牌。更换 ID 会切回试玩账号。")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             HStack {
-                TextField("应用程序（客户端）ID",text:$value).textFieldStyle(.roundedBorder)
+                TextField("应用程序（客户端）ID",text:$value).glassInput()
                 Action(title:"应用") {store.useClient(value)}.disabled(store.locked || store.readingAccounts || store.preview || value == (store.settings.microsoftClientID ?? ""))
             }
         }.onAppear {value = store.settings.microsoftClientID ?? ""}

@@ -118,12 +118,19 @@ struct SceneFrost:View {
         if let scene,style.glass {
             GeometryReader {proxy in
                 let frame = proxy.frame(in:.named("WallpaperViewport"))
+                // The viewport is in window coordinates. The clip is local.
+                // Invert the presentation scale before sampling so a receding
+                // deck card does not clip its texture a second time.
+                let local = proxy.size
+                let sx = local.width / max(1,frame.width)
+                let sy = local.height / max(1,frame.height)
                 ZStack(alignment:.topLeading) {
                     style.paper
                     scene.layer(true)
-                        .offset(x:-frame.minX,y:-frame.minY)
-                        .frame(width:frame.width,height:frame.height,alignment:.topLeading)
-                }.frame(width:frame.width,height:frame.height).clipped()
+                        .scaleEffect(x:sx,y:sy,anchor:.topLeading)
+                        .offset(x:-frame.minX*sx,y:-frame.minY*sy)
+                        .frame(width:local.width,height:local.height,alignment:.topLeading)
+                }.frame(width:local.width,height:local.height).clipped()
             }.allowsHitTesting(false)
         } else if style.glass {
             Rectangle().fill(.regularMaterial)

@@ -36,21 +36,18 @@ struct LocalKeys: View {
         }
         let collisions = matching.filter { $0.shared > 1 }.sorted { $0.display < $1.display }
         let visible = conflicts ? collisions : matching
-        HStack {
-            Picker("筛选按键", selection: $conflicts) {
-                Text("全部 (\(matching.count))").tag(false)
-                Text("同键占用 (\(collisions.count))").tag(true)
-            }.labelsHidden().pickerStyle(.segmented).frame(width: 255)
+        HStack(spacing:4) {
+            ResourceFilter(title:"全部 (\(matching.count))",symbol:"list.bullet",selected:!conflicts){conflicts = false}
+            ResourceFilter(title:"同键占用 (\(collisions.count))",symbol:"exclamationmark.triangle",selected:conflicts){conflicts = true}
             Spacer()
         }
         if !data.note.isEmpty { Text(data.note).font(.callout).opacity(0.85) }
         if visible.isEmpty {
-            EmptyViewHint(symbol: "keyboard", title: conflicts ? "未发现同键占用" : "没有匹配的按键",
-                          note: "可按功能、所属模组或键名搜索。")
+            Text(conflicts ? "未发现同键占用" : "没有匹配的按键").font(.system(size:14)).opacity(0.8).padding(5)
         } else {
             LazyVStack(spacing: 2) {
                 ForEach(visible) { row in
-                    HoverRow {
+                    InstanceFileRow {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(row.name).fontWeight(.medium).lineLimit(1).help(row.id)
                             Text(row.owner).font(.caption).opacity(0.72).lineLimit(1).help(row.owner)
@@ -64,22 +61,25 @@ struct LocalKeys: View {
                             .accessibilityHint("修改" + row.name)
                     }
                 }
-            }.padding(6).frosted()
+            }
         }
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Surface(title: "") {
-                LocalSearch(query: $query, prompt: "搜索按键、功能或所属模组") { reload += 1 }
+        VStack(spacing:0) {
+            StackPage {
+                LocalSearch(query:$query,prompt:"搜索按键、功能或所属模组") {reload += 1}.frosted(radius:8)
+                if let data {
+                    VStack(alignment:.leading,spacing:10) {list(data)}
+                        .padding(.horizontal,16).padding(.vertical,14).frosted(radius:10)
+                } else if let errorText {
+                    EmptyViewHint(symbol:"exclamationmark.triangle",title:"按键读取失败",note:errorText)
+                } else {ProgressView().controlSize(.small).frame(maxWidth:.infinity)}
+            }.disabled(selected != nil)
+            if let row = selected,let stamp = data?.stamp {
+                LocalCapture(scope:scope,row:row,stamp:stamp) {selected = nil}
+                    .id(row.id).padding(.leading,24).padding(.trailing,32).padding(.bottom,24)
             }
-            if let data { list(data) }
-            else if let errorText {
-                EmptyViewHint(symbol: "exclamationmark.triangle", title: "按键读取失败", note: errorText)
-            } else { ProgressView().controlSize(.small).frame(maxWidth: .infinity) }
-        }
-        .sheet(item: $selected) { row in
-            if let stamp = data?.stamp { LocalCapture(scope: scope, row: row, stamp: stamp) }
         }
         .task(id: reload) {
             data = nil
@@ -97,10 +97,11 @@ struct LocalKeys: View {
 
 private struct LocalCapture: View {
     @EnvironmentObject private var store: WorkbenchStore
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.workbench) private var style
     let scope: LocalScope
     let row: LocalBindings.Row
     let stamp: String
+    let dismiss:()->Void
     @State private var choice: String?
     @State private var proposal: LocalKeyResult?
     @State private var errorText: String?
@@ -138,7 +139,7 @@ private struct LocalCapture: View {
             Text("修改按键").font(.title2.bold())
             Text(row.name + " · 当前为 " + row.display).lineLimit(2)
             ZStack {
-                RoundedRectangle(cornerRadius: 12).fill(Color.accentColor.opacity(0.12))
+                RoundedRectangle(cornerRadius:12).fill(style.selection)
                 VStack(spacing: 6) {
                     Text(proposal?.display ?? "请按下一个键").font(.title3.bold())
                     Text("也可在这里按鼠标键，按 Esc 取消").font(.callout)
@@ -153,14 +154,14 @@ private struct LocalCapture: View {
                 Text(proposal.conflicts.joined(separator: "\n")).lineLimit(6).font(.callout)
             }
             HStack {
-                if let reset = row.reset { Button("恢复默认") { set(reset) } }
-                Button("清除绑定") { set("key.keyboard.unknown") }
+                if let reset = row.reset { Action(title:"恢复默认") { set(reset) } }
+                Action(title:"清除绑定") { set("key.keyboard.unknown") }
                 Spacer()
-                Button("取消") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(proposal?.conflicts.isEmpty == false ? "仍然绑定" : "保存") { save() }
-                    .buttonStyle(.borderedProminent).disabled(proposal == nil || !scope.writable(store))
+                Action(title:"取消") {dismiss()}
+                Action(title:proposal?.conflicts.isEmpty == false ? "仍然绑定":"保存",prominent:true) {save()}
+                    .disabled(proposal == nil || !scope.writable(store))
             }
-        }.padding(24).frame(width: 448)
+        }.padding(16).frosted(radius:14)
         .task(id: choice) {
             guard let choice else { return }
             do {
@@ -171,7 +172,7 @@ private struct LocalCapture: View {
     }
 }
 
-// A first responder in the modal sheet captures only its own window's input.
+// A first responder in the capture dock captures only its own window's input.
 private struct LocalKeyReceiver: NSViewRepresentable {
     let receive: (String?) -> Void
     func makeNSView(context: Context) -> Receiver { Receiver() }

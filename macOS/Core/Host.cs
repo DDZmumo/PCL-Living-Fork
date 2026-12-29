@@ -33,6 +33,11 @@ internal static partial class Host {
                 "status" => new { protocol = 1, core = typeof(McVersion).Assembly.GetName().Name },
                 "account" => await Account(input,token),
                 "scan" => Scan(input),
+                "instanceStats" => InstanceStats(input,token),
+                "worldResource" => await WorldResource(input,token),
+                "luck" => DailyLuck(input),
+                "identity" => PlayerIdentity(input),
+                "skins" => Skins(input,token),
                 "catalog" => await Catalog(input, token),
                 "loaders" => await LoaderVersions(input, token),
                 "modpack" => await Modpack(input, token),
@@ -75,6 +80,11 @@ internal static partial class Host {
             Emit(new { error = message[..Math.Min(400,message.Length)] });
         }
         return 1;
+    }
+
+    static object DailyLuck(JObject input) {
+        int score = LegacyDailyLuck.Score(DateTime.Today,input.Value<string>("id") ?? "");
+        return new {score,description=LegacyDailyLuck.Description(score)};
     }
 
     static object RecommendMemory(JObject input) {

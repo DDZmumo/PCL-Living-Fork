@@ -28,11 +28,18 @@ struct WorkbenchView:View {
                     else {palette.paper}
                     scene.layer(false).transition(.opacity).allowsHitTesting(false)
                     Workspace()
+                        .modifier(WorkbenchMotion.Underlay(animatableData:store.nav.accountsVisible ? 1:0))
+                        .disabled(store.nav.accountsVisible)
+                        .allowsHitTesting(!store.nav.accountsVisible)
+                        .accessibilityHidden(store.nav.accountsVisible)
+                    if store.nav.accountsVisible {
+                        AccountWorkspace()
+                            .transition(palette.motion ? .asymmetric(insertion:.identity,removal:WorkbenchMotion.reveal(side:false)):.identity)
+                    }
                 }
                 .frame(width:proxy.size.width,height:proxy.size.height)
                 .clipShape(RoundedRectangle(cornerRadius:12))
                 .overlay(RoundedRectangle(cornerRadius:12).strokeBorder(palette.border).allowsHitTesting(false))
-                .overlay(alignment:.topTrailing) {chrome.offset(x:10,y:-10)}
                 .overlay(alignment:.bottomTrailing) {taskButton}
                 .environment(\.wallpaperScene,scene)
                 .coordinateSpace(name:"WallpaperViewport")
@@ -41,6 +48,19 @@ struct WorkbenchView:View {
         .padding(.vertical,10).padding(.trailing,10)
         .frame(minWidth:950,minHeight:560)
         .background(Color.clear)
+        .animation(palette.motion ? WorkbenchMotion.side:nil,value:store.nav.accountsVisible)
+        .overlay(alignment:.topTrailing) {chrome}
+        .disabled(store.panel != nil)
+        .accessibilityHidden(store.panel != nil)
+        .overlay {
+            if let panel = store.panel {
+                ZStack {
+                    Color.black.opacity(0.25).ignoresSafeArea().onTapGesture {store.panel = nil}
+                    WorkbenchPanel(panel:panel).shadow(color:.black.opacity(0.23),radius:24,y:8)
+                }.transition(palette.motion ? .opacity.combined(with:.scale(scale:0.97)):.identity)
+            }
+        }
+        .animation(palette.spring,value:store.panel?.id)
         .overlay(alignment:.bottom) {
             if let note = store.notification {
                 Button {store.dismissNotice()} label:{
@@ -51,14 +71,10 @@ struct WorkbenchView:View {
             }
         }
         .animation(palette.fade,value:store.notification?.id)
-        .animation(palette.motion ? .spring(response:0.4,dampingFraction:0.86):nil,value:store.settings.expanded)
+        .animation(palette.motion ? WorkbenchMotion.rail:nil,value:store.settings.expanded)
         .animation(palette.fade,value:dark)
         .foregroundStyle(palette.ink)
-        .sheet(item:$store.panel) {panel in
-            WorkbenchPanel(panel:panel).environmentObject(store)
-                .environment(\.workbench,palette).environment(\.colorScheme,dark ? .dark:.light)
-        }
-        .alert(item:Binding(get:{store.panel == nil ? store.failure:nil},set:{store.failure = $0})) {
+        .alert(item:$store.failure) {
             Alert(title:Text("无法完成操作"),message:Text($0.text),dismissButton:.default(Text("知道了")))
         }
         .environment(\.workbench,palette)
@@ -81,19 +97,19 @@ struct WorkbenchView:View {
             identity:customPicture == nil ? name:store.settings.wallpaper)
     }
     private var chrome:some View {
-        HStack(spacing:4) {
-            IconAction(symbol:dark ? "sun.max":"moon",help:dark ? "切换到浅色":"切换到深色",size:36) {
-                store.settings.theme = dark ? .light:.dark
+        WindowControls(dark:dark,motion:style.motion) {store.settings.theme = dark ? .light:.dark}
+            .frame(width:128,height:48)
+            .background {
+                ZStack {
+                    if style.glass {Rectangle().fill(.ultraThinMaterial)}
+                    style.rail.opacity(style.glass ? 0.72:1)
+                }.clipShape(RoundedRectangle(cornerRadius:12))
             }
-            IconAction(symbol:"list.bullet",help:"任务管理",size:36) {store.nav.visit(.tools(.tasks))}
-            IconAction(symbol:"arrow.up.left.and.arrow.down.right",help:"进入或退出全屏",size:36) {
-                NSApp.keyWindow?.toggleFullScreen(nil)
-            }
-        }.padding(6).frosted()
+            .overlay(RoundedRectangle(cornerRadius:12).strokeBorder(style.border).allowsHitTesting(false))
     }
     private var taskButton:some View {
         Group {
-            if let work = store.work, store.nav.page != .tools(.tasks),store.nav.page != .home {
+            if let work = store.work, store.nav.page != .tools(.tasks),store.nav.page != .home,!store.nav.accountsVisible {
                 Button {store.nav.visit(.tools(.tasks))} label:{
                     HStack(spacing:10) {
                         ProgressView(value:work.fraction).progressViewStyle(.circular).controlSize(.small)
@@ -112,37 +128,39 @@ private struct NavigationRail:View {
     @Namespace private var selection
     private var wide:Bool {store.settings.expanded}
     var body:some View {
+        GeometryReader {bounds in
+            // GlassLauncherView reserves the identity card and the rail toggle
+            // first, then fits the six navigation rows to the available space.
+            let fixed:CGFloat = (wide ? 116:64) + 12 + 79 + 8 + 42 + 8
+            let rowGap = min(10,max(0,(bounds.size.height-fixed-6*42)/5))
+            rail(spacing:rowGap).frame(width:bounds.size.width,height:bounds.size.height)
+        }
+    }
+    private func rail(spacing:CGFloat)->some View {
         VStack(spacing:12) {
             VStack(spacing:0) {
                 HStack(spacing:10) {
                     Image(nsImage:Artwork.logo).resizable().renderingMode(.template).scaledToFit().frame(width:32,height:32)
                     if wide {Text("PCL-LF").font(.system(size:15.5,weight:.semibold)).lineLimit(1)}
                 }.frame(maxWidth:.infinity,alignment:wide ? .leading:.center).padding(.leading,wide ? 8:0).frame(height:62).padding(.top,5).padding(.bottom,12)
-                VStack(spacing:10) {
+                VStack(spacing:spacing) {
                     ForEach(SectionID.allCases) { tab in
                         RailButton(symbol:tab.symbol,title:tab.rawValue,wide:wide,
-                                   active:store.nav.active == tab,selection:selection) {
-                            store.nav.visit(tab.landing)
+                                   active:!store.nav.accountsVisible && store.nav.active == tab,selection:selection) {
+                            store.nav.navigate(tab)
                         }
                     }
-                }.animation(style.spring,value:store.nav.active)
+                }.animation(style.motion ? WorkbenchMotion.selection:nil,value:store.nav.active)
                 Spacer(minLength:8)
                 RailButton(symbol:"chevron.left",title:wide ? "收起侧栏":"展开侧栏",wide:wide,
                            active:false,selection:selection,rotate:wide) {store.settings.expanded.toggle()}
                     .padding(.bottom,8)
             }.padding(.horizontal,8).frosted(rail:true)
-            Button {store.panel = .accounts} label:{
-                HStack(spacing:10) {
-                    Head(size:32)
-                    if wide {
-                        VStack(alignment:.leading,spacing:3) {
-                            Text(store.player.name).fontWeight(.medium).lineLimit(1)
-                            Text(store.player.isDemo ? "试玩账号":"Microsoft").font(.caption).opacity(0.7)
-                        }
-                        Spacer(minLength:0)
-                    }
-                }.padding(.horizontal,12).frame(maxWidth:.infinity).frame(height:64).frosted(rail:true)
-            }.buttonStyle(Feedback()).help("账号管理").accessibilityLabel("账号管理")
+            Button {store.toggleAccounts()} label:{
+                RailIdentity(expanded:wide)
+            }.buttonStyle(Feedback()).help("游戏账号").accessibilityLabel("游戏账号")
+                .accessibilityAddTraits(store.nav.accountsVisible ? .isSelected:[])
+
         }
     }
 }
@@ -182,18 +200,8 @@ private struct Workspace:View {
     @Environment(\.workbench) var style
     @State private var previous = Page.home
     private var page:Page {store.nav.page}
-    private func travel(_ current:Page) -> CGFloat {
-        if current.section == previous.section {
-            if case .instance = previous {return -1}
-            return current == .home ? -1:1
-        }
-        return SectionID.allCases.firstIndex(of:current.section)! < SectionID.allCases.firstIndex(of:previous.section)! ? -1:1
-    }
     private var transition:AnyTransition {
-        guard style.motion else {return .identity}
-        let sign = travel(page)
-        return .asymmetric(insertion:.opacity.combined(with:.offset(y:22*sign)).combined(with:.scale(scale:0.96)),
-                           removal:.opacity.combined(with:.offset(y:-16*sign)).combined(with:.scale(scale:0.94)).animation(style.fade))
+        style.motion ? WorkbenchMotion.swap(direction:page.travel(from:previous)):.identity
     }
     var body:some View {
         GeometryReader {box in
@@ -205,10 +213,14 @@ private struct Workspace:View {
                     HomePanel().frame(width:side).frosted().padding(inset)
                         .transition(style.motion ? .opacity.combined(with:.scale(scale:0.96,anchor:.leading)):.identity)
                 } else {
-                    Sidebar(page:page).frame(width:side).frosted().padding(.leading,inset).padding(.vertical,inset)
+                    ZStack {
+                        Sidebar(page:page).id(page.sidebarID)
+                            .frame(width:side).frosted()
+                            .transition(transition)
+                    }.frame(width:side).padding(.leading,inset).padding(.vertical,inset)
                     VStack(alignment:.leading,spacing:0) {
                         HStack(spacing:9) {
-                            if store.nav.canGoBack {
+                            if store.nav.showBackButton {
                                 IconAction(symbol:"chevron.left",help:"返回",size:28) {store.nav.back()}
                             }
                             Text(page.title).font(.system(size:24,weight:.bold)).lineLimit(1)
@@ -224,7 +236,7 @@ private struct Workspace:View {
                 }
             }
             .frame(width:box.size.width,height:box.size.height,alignment:.leading)
-            .animation(style.motion ? .spring(response:0.40,dampingFraction:0.91):nil,value:page)
+            .animation(style.motion ? WorkbenchMotion.page:nil,value:page)
             .onChange(of:page){previous = $0}
         }
     }
@@ -240,8 +252,10 @@ private struct PageBody:View {
             case .library: LibraryContent()
             case .instance(let id,let pane):InstanceContent(id:id,pane:pane)
             case .download(let type):DownloadContent(kind:type)
+            case .install(let release):InstallForm(release:release)
+            case .project(let project):StackPage {ResourceForm(project:project)}
             case .favorites:FavoritesContent()
-            case .servers:ServerPage()
+            case .servers:LobbyPage()
             case .settings(let pane):SettingsPage(pane:pane)
             case .tools(let tool):ToolsPage(tool:tool)
             }

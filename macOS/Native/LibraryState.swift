@@ -16,6 +16,10 @@ enum Theme: String, Codable, CaseIterable {
 struct InstanceSettings: Codable, Equatable {
     var java:String?
     var memory:Int?
+    var icon:String?
+    var category:String?
+    var note:String?
+    var playerID:String?
 }
 struct Preferences: Codable, Equatable {
     var theme = Theme.dark
@@ -25,6 +29,15 @@ struct Preferences: Codable, Equatable {
     var wallpaper = ""
     var transparency = 0.86
     // Optional values keep preferences from the first macOS build decodable.
+    var libraryFolders:[LibraryFolder]?
+    var resourceNotes:[String:String]?
+    var resourceFolders:[String:Set<String>]?
+    var gameWindowSize:String?
+    var launcherVisibility:String?
+    var skipWindowMotion:Bool?
+    var offlineProfiles:[LocalPlayer]?
+    var verificationSites:[LoginSite]?
+    var cardImages:[String:String]?
     var visualPreset:VisualPreset?
     var pictureFit:WallpaperFit?
     var pictureOpacity:Double?

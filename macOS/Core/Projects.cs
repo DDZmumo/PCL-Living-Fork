@@ -14,6 +14,7 @@ internal static partial class Host {
     private static ProjectKind ProjectType(string kind) => kind switch {
         "mod" => new(ResourceTypes.Mod, "fabric", "mods", ".jar"),
         "modpack" => new(ResourceTypes.ModPack, "", "", ".mrpack"),
+        "datapack" => new(ResourceTypes.DataPack, "datapack", "datapacks", ".zip"),
         "resourcepack" => new(ResourceTypes.ResourcePack, "minecraft", "resourcepacks", ".zip"),
         "shader" => new(ResourceTypes.Shader, "iris", "shaderpacks", ".zip"),
         _ => throw new IOException("不支持此资源类型。")
@@ -34,16 +35,19 @@ internal static partial class Host {
         var type = ProjectType(kind);
         var query = input.Value<string>("query")?.Trim() ?? "";
         if (query.Length > 200 || query.Any(char.IsControl)) throw new IOException("请缩短搜索关键词并去掉控制字符。");
+        var tag = input.Value<string>("tag") ?? "";
+        if (tag.Length > 48 || !tag.All(c => char.IsAsciiLetterOrDigit(c) || c == '-'))
+            throw new IOException("资源分类无效。");
         var request = new ResourceSearchRequestData<ResourceProjectModel, ResourceSearchResultData<ResourceProjectModel>>(
             type.Type, new(), 40) {
             GameVersion = ProjectGameVersion(input), Sources = ResourcePlatforms.Modrinth,
             ModLoaders = ModLoaders.None,
-            Tag = type.Type == ResourceTypes.Shader ? "iris" : ""
+            Tag = tag.Length == 0 && type.Type == ResourceTypes.Shader ? "iris" : tag
         };
         int offset = input.Value<int>("offset");
         if (offset is < 0 or > 10000) throw new IOException("分页范围无效。");
         request.Storage.ModrinthOffset = offset;
-        if (type.Type == ResourceTypes.Mod) request.ModLoaders = input.Value<string>("loader") switch {
+        if (type.Type is ResourceTypes.Mod or ResourceTypes.ModPack) request.ModLoaders = input.Value<string>("loader") switch {
             "Forge" => ModLoaders.Forge, "NeoForge" => ModLoaders.NeoForge, "Fabric" => ModLoaders.Fabric,
             _ => ModLoaders.None
         };
@@ -54,10 +58,22 @@ internal static partial class Host {
         foreach (var hit in hits.OfType<JObject>().Take(request.TargetResultCount)) {
             token.ThrowIfCancellationRequested();
             var id = hit.Value<string>("project_id");
-            if (!ProjectID(id) || hit.Value<string>("project_type") != kind ||
-                hit.Value<string>("client_side") == "unsupported" ||
+            bool dataPack = type.Type == ResourceTypes.DataPack;
+            // Modrinth v2 can label a datapack as "mod" in its primary category.
+            bool correctType = hit.Value<string>("project_type") == kind ||
+                (dataPack && hit["all_project_types"] is JArray categoriesForProject && categoriesForProject.Values<string>().Contains(kind));
+            if (!ProjectID(id) || !correctType ||
+                (!dataPack && hit.Value<string>("client_side") == "unsupported") ||
                 hit.Value<string>("title") is not { Length: > 0 } title) continue;
+            var categories = (hit["categories"] as JArray)?.OfType<JValue>()
+                .Where(v => v.Type == JTokenType.String).Select(v => v.ToString()).Distinct().ToArray() ?? [];
+            static bool IsLoader(string value) => value is "forge" or "neoforge" or "fabric" or "quilt" or "iris" or "optifine";
             projects.Add(new {
+                tags = categories.Where(value => !IsLoader(value)).Take(20),
+                loaders = categories.Where(IsLoader),
+                gameVersions = (hit["versions"] as JArray)?.OfType<JValue>().Where(v => v.Type == JTokenType.String)
+                    .Select(v => v.ToString()).Take(2048),
+                updated = hit.Value<string>("date_modified"),
                 id, title, kind, icon = hit.Value<string>("icon_url"), author = hit.Value<string>("author") ?? "",
                 summary = hit.Value<string>("description") ?? "", downloads = hit.Value<long>("downloads")
             });
@@ -144,6 +160,11 @@ internal static partial class Host {
         string project = input.Value<string>("project") ?? "", version = ProjectGameVersion(input);
         if (!ProjectID(project)) throw new IOException("无效的 Modrinth 项目编号。");
         (string directory, type) = ProjectInstance(input, type, version);
+        if (type.Type == ResourceTypes.DataPack) {
+            directory = QuickPlayWorldRules.WorldPath(directory, Name(input.Value<string>("world") ?? ""), Boundary);
+            Under(directory, "level.dat");
+        }
+        var binding = DirectoryBinding.Capture(directory);
         Report("查找兼容版本", 0.02);
         var (release, sha512) = await ProjectRelease(project, type, version, input.Value<string>("revision"), token);
         string name = release.FileName!;
@@ -153,6 +174,7 @@ internal static partial class Host {
             throw new InvalidDataException("资源下载地址与项目或文件名不匹配。");
 
         string Destination() {
+            binding.Verify();
             string path = Under(directory, type.Directory, name);
             if (Path.Exists(path) || type.Type == ResourceTypes.Mod && Path.Exists(Under(directory, type.Directory, name + ".disabled")))
                 throw new IOException("实例中已有同名资源，未覆盖原文件。");
@@ -176,7 +198,13 @@ internal static partial class Host {
                 };
                 if (!metadata) throw new IOException("下载文件缺少与所选加载器匹配的模组信息。");
             } else {
-                InstanceResourcePackageRules.ValidatePackage(temporary, type.Type == ResourceTypes.ResourcePack ? 2 : 3);
+                InstanceResourcePackageRules.ValidatePackage(temporary, type.Type == ResourceTypes.Shader ? 3 : 2);
+                if (type.Type == ResourceTypes.DataPack) {
+                    using var zip = ZipFile.OpenRead(temporary);
+                    if (!zip.Entries.Any(e => e.FullName.StartsWith("data/", StringComparison.Ordinal) && e.Name.Length > 0))
+                        throw new IOException("数据包缺少 data 目录。");
+                    foreach (var entry in zip.Entries) CheckWorldEntry(entry);
+                }
             }
             _ = ProjectInstance(input, type, version);
             token.ThrowIfCancellationRequested();

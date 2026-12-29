@@ -6,7 +6,8 @@ import SwiftUI
 @main @MainActor
 final class Launcher:NSObject,NSApplicationDelegate,NSWindowDelegate {
     private let store = WorkbenchStore()
-    private var window:NSWindow!
+    private var window:WorkbenchWindow!
+    private var retiring = false
     static func main() {
         let application = NSApplication.shared
         let launcher = Launcher()
@@ -17,17 +18,14 @@ final class Launcher:NSObject,NSApplicationDelegate,NSWindowDelegate {
 
     func applicationDidFinishLaunching(_ notification:Notification) {
         let frame = NSRect(x:0,y:0,width:1080,height:660)
-        let w = NSWindow(contentRect:frame,styleMask:[.titled,.closable,.miniaturizable,.resizable,.fullSizeContentView],
-                         backing:.buffered,defer:false)
+        let w = WorkbenchWindow(frame:frame)
         window = w
-        w.title = "PCL Living Fork"
-        w.isReleasedWhenClosed = false
-        w.titleVisibility = .hidden
-        w.titlebarAppearsTransparent = true
-        w.isOpaque = false
-        w.hasShadow = true
-        w.backgroundColor = .clear
-        w.isMovableByWindowBackground = true
+        w.dismiss = { [weak store] in
+            guard let store else {return false}
+            if store.panel != nil {store.panel = nil;return true}
+            if store.nav.accountsVisible || store.nav.canGoBack {store.goBack();return true}
+            return false
+        }
         w.contentView = NSHostingView(rootView:WorkbenchView().environmentObject(store))
         w.contentMinSize = NSSize(width:950,height:560)
         w.setContentSize(frame.size)
@@ -35,7 +33,14 @@ final class Launcher:NSObject,NSApplicationDelegate,NSWindowDelegate {
         w.center()
         w.setFrameAutosaveName("PCLLF.MainWindow")
         NSApp.mainMenu = makeMenu()
+        if windowMotion {w.alphaValue = 0}
         w.makeKeyAndOrderFront(nil)
+        if windowMotion {
+            NSAnimationContext.runAnimationGroup {group in
+                group.duration = 0.22
+                w.animator().alphaValue = 1
+            }
+        }
         NSApp.activate(ignoringOtherApps:true)
     }
 
@@ -75,12 +80,15 @@ final class Launcher:NSObject,NSApplicationDelegate,NSWindowDelegate {
         let windows = group("窗口")
         windows.addItem(withTitle:"最小化",action:#selector(NSWindow.miniaturize(_:)),keyEquivalent:"m")
         windows.addItem(withTitle:"关闭",action:#selector(NSWindow.performClose(_:)),keyEquivalent:"w")
+        let full = windows.addItem(withTitle:"进入全屏",action:#selector(NSWindow.toggleFullScreen(_:)),keyEquivalent:"f")
+        full.keyEquivalentModifierMask = [.command,.control]
         NSApp.windowsMenu = windows
         return menu
     }
 
     @objc private func choose(_ sender:NSMenuItem) {
         guard window.attachedSheet == nil,store.panel == nil else {return}
+        if store.nav.accountsVisible && [82,84].contains(sender.tag) {return}
         var tx = Transaction(animation:nil)
         tx.disablesAnimations = true
         withTransaction(tx) {
@@ -90,19 +98,45 @@ final class Launcher:NSObject,NSApplicationDelegate,NSWindowDelegate {
             case 82:store.startButton()
             case 83:store.nav.visit(.home);store.nav.push(.library)
             case 84:if !store.locked {store.refresh()}
-            case 85:store.panel = .accounts
-            case 86:store.nav.back()
+            case 85:store.toggleAccounts()
+            case 86:store.goBack()
             case 87:
                 let dark = store.settings.theme == .system ? window.effectiveAppearance.bestMatch(from:[.aqua,.darkAqua]) == .darkAqua : store.settings.theme == .dark
                 store.settings.theme = dark ? .light:.dark
-            default:if SectionID.allCases.indices.contains(sender.tag) {store.nav.visit(SectionID.allCases[sender.tag].landing)}
+            default:if SectionID.allCases.indices.contains(sender.tag) {store.nav.navigate(SectionID.allCases[sender.tag])}
             }
         }
     }
 
+    private var windowMotion:Bool {
+        store.settings.effects && store.settings.skipWindowMotion != true && store.settings.visualPreset != .performance &&
+        !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion && !NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+    }
+    func windowDidExitFullScreen(_ notification:Notification) {window.finishedFullScreenExit(true)}
+    func windowDidFailToExitFullScreen(_ window:NSWindow) {self.window.finishedFullScreenExit(false)}
     func windowShouldClose(_ sender:NSWindow) -> Bool {
-        if store.locked {sender.miniaturize(nil);return false}
-        return true
+        guard !retiring else {return false}
+        if store.locked {
+            store.show(store.running == nil ? "任务正在进行，请先取消或等待结束。":"请先退出游戏，或将启动器最小化。")
+            return false
+        }
+        guard windowMotion else {return true}
+        retiring = true
+        sender.ignoresMouseEvents = true
+        NSAnimationContext.runAnimationGroup {group in
+            group.duration = 0.16
+            sender.animator().alphaValue = 0
+        } completionHandler: { [weak self] in
+            Task { @MainActor in
+                guard let self else {return}
+                if self.store.locked {
+                    self.retiring = false
+                    self.window.ignoresMouseEvents = false
+                    self.window.alphaValue = 1
+                } else {self.window.close()}
+            }
+        }
+        return false
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication) -> Bool {true}
     func applicationShouldTerminate(_ sender:NSApplication) -> NSApplication.TerminateReply {

@@ -11,6 +11,7 @@ struct LocalSyncPlan: Decodable {
 }
 
 struct LocalSyncContent: View {
+    var initialSource:String? = nil
     @EnvironmentObject private var store: WorkbenchStore
     @State private var source = ""
     @State private var target = ""
@@ -72,7 +73,7 @@ struct LocalSyncContent: View {
         } else {
             Surface(title: "选择要同步的项目") {
                 HStack {
-                    Button(selected.count == plan.rows.count ? "取消全选" : "全选") {
+                    Action(title:selected.count == plan.rows.count ? "取消全选" : "全选") {
                         selected = selected.count == plan.rows.count ? [] : Set(plan.rows.map(\.id))
                     }
                     Text("已选 \(selected.count) / \(plan.rows.count)").font(.callout)
@@ -86,46 +87,44 @@ struct LocalSyncContent: View {
                         Divider()
                         Text(change.category).font(.headline)
                     }
-                    Toggle(isOn: Binding(get: { selected.contains(change.id) }, set: {
-                        if $0 { selected.insert(change.id) } else { selected.remove(change.id) }
-                    })) {
-                        HStack {
-                            Text(change.title)
-                            Spacer()
-                            Text(change.before + "  →  " + change.after)
-                                .font(.callout).lineLimit(2).truncationMode(.middle)
-                                .help(change.id + "\n" + change.before + " → " + change.after)
-                        }
-                    }.toggleStyle(.checkbox)
+                    HStack(spacing:14) {
+                        Text(change.title)
+                        Spacer()
+                        Text(change.before + "  →  " + change.after)
+                            .font(.callout).lineLimit(2).truncationMode(.middle)
+                            .help(change.id + "\n" + change.before + " → " + change.after)
+                        Toggle(change.title,isOn: Binding(get: { selected.contains(change.id) }, set: {
+                            if $0 { selected.insert(change.id) } else { selected.remove(change.id) }
+                        })).labelsHidden().toggleStyle(GlassSwitch())
+                    }
                 }
             }
         }
     }
 
     var body: some View {
-        Surface(title: "游戏设置同步") {
-            Text("从一个实例复制设置到另一个实例。仅列出双方已有的按键、鼠标、视野、音量等设置差异。")
-                .font(.callout).opacity(0.8).fixedSize(horizontal: false, vertical: true)
+        SettingsGroup(title: "游戏设置同步") {
+            SettingsRow(title:"同步范围",note:"从一个实例复制设置到另一个实例。仅列出双方已有的按键、鼠标、视野、音量等设置差异。") {EmptyView()}
             if store.scan.instances.count < 2 {
-                Label("当前游戏目录需要至少两个实例。", systemImage: "info.circle")
+                Label("当前游戏目录需要至少两个实例。", systemImage: "info.circle").padding(.vertical,14)
             } else {
-                Picker("来源实例", selection: $source) {
-                    Text("选择来源").tag("")
-                    ForEach(store.scan.instances) { Text($0.title).tag($0.id) }
+                Divider()
+                SettingsRow(title:"来源实例") {
+                    SettingsInstancePicker(title:"选择来源",selection:$source,instances:store.scan.instances)
                 }.disabled(loading)
-                Picker("目标实例", selection: $target) {
-                    Text("选择目标").tag("")
-                    ForEach(store.scan.instances.filter { $0.id != source }) { Text($0.title).tag($0.id) }
+                Divider()
+                SettingsRow(title:"目标实例") {
+                    SettingsInstancePicker(title:"选择目标",selection:$target,instances:store.scan.instances.filter{$0.id != source})
                 }.disabled(loading)
                 HStack {
                     if loading { ProgressView().controlSize(.small) }
                     Spacer()
                     Action(title: "预览差异", symbol: "list.bullet.rectangle") { preview() }.disabled(disabled)
-                }
-                if let failure { Text(failure).foregroundStyle(.orange) }
+                }.padding(.bottom,12)
+                if let failure { Text(failure).foregroundStyle(.orange).padding(.bottom,12) }
             }
         }
-        .onAppear { if source.isEmpty { source = store.current?.id ?? "" } }
+        .onAppear { if source.isEmpty { source = initialSource ?? store.current?.id ?? "" } }
         .onChange(of: source) { _ in reset(); if target == source { target = "" } }
         .onChange(of: target) { _ in reset() }
         .onChange(of: store.revision) { _ in reset() }

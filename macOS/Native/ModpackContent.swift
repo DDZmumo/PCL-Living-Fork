@@ -33,6 +33,7 @@ extension WorkbenchStore {
 struct ModpackContent: View {
     @EnvironmentObject private var store: WorkbenchStore
     @Environment(\.workbench) private var style
+    var project:Project?
     @State private var archive: URL?
     @State private var lease: PackLease?
     @State private var request = UUID()
@@ -56,53 +57,33 @@ struct ModpackContent: View {
     }
 
     var body: some View {
-        StackPage {
-            Surface(title:"导入整合包") {
-                HStack(spacing:14) {
-                    Image(systemName:"shippingbox").font(.system(size:25, weight:.light))
-                    VStack(alignment:.leading, spacing:5) {
-                        Text(lease?.title ?? archive?.lastPathComponent ?? "将 .mrpack 文件拖到这里")
-                            .font(.system(size:15, weight:.medium)).lineLimit(1).truncationMode(.middle)
-                        Text("Modrinth  ·  原版、Fabric、Forge 或 NeoForge")
-                            .font(.system(size:12)).opacity(0.76)
+        Group {
+            if let project {
+                if archive != nil {preview}
+                else {ModpackOnline(selected:project){select($0.file,keeping:$0)}}
+            } else if archive != nil {
+                StackPage {preview}
+            } else {
+                ProjectBrowser(kind:.modpack,chooseArchive:choose)
+                    .overlay {
+                        if hovering {
+                            Label("松开以导入 .mrpack",systemImage:"shippingbox")
+                                .font(.title3).frame(maxWidth:.infinity,maxHeight:.infinity)
+                                .frosted(radius:14).padding(24).allowsHitTesting(false)
+                        }
                     }
-                    Spacer(minLength:0)
-                    if archive != nil {
-                        IconAction(symbol:"xmark", help:"返回在线搜索") { clear() }
-                    }
-                    Action(title:archive == nil ? "选择文件" : "重新选择", symbol:"folder", run:choose)
-                        .disabled(locked)
-                }.padding(.vertical,6)
-                if let error {
-                    Divider()
-                    Label(error,systemImage:"exclamationmark.circle")
-                        .fixedSize(horizontal:false,vertical:true).textSelection(.enabled)
-                } else if archive != nil && details == nil {
-                    HStack(spacing:10) {
-                        ProgressView().controlSize(.small)
-                        Text("正在检查整合包…")
-                    }
-                }
-            }
-            .overlay(RoundedRectangle(cornerRadius:14).stroke(style.ink.opacity(hovering ? 0.8 : 0), lineWidth:2)
-                .allowsHitTesting(false))
-            .animation(style.fade, value:hovering)
-            .dropDestination(for:URL.self) { items, _ in
-                guard !locked, items.count == 1, let file = items.first, file.isFileURL else { return false }
-                select(file)
-                return true
-            } isTargeted: { hovering = $0 && !locked }
-
-            if let details, let archive {
-                settings(details, archive:archive)
-            } else if archive == nil {
-                ModpackOnline { download in
-                    select(download.file, keeping:download)
-                }
+                    .animation(style.fade,value:hovering)
             }
         }
+        .dropDestination(for:URL.self) {items,_ in
+            guard !locked,items.count == 1,let file = items.first,file.isFileURL,file.pathExtension.lowercased() == "mrpack" else {return false}
+            select(file)
+            return true
+        } isTargeted:{hovering = $0 && !locked}
         .task(id:request) {
-            guard let archive, !store.preview else { return }
+            guard let archive,!store.preview else {return}
+            let hold = lease
+            defer {withExtendedLifetime(hold) {}}
             do {
                 let pack: ModpackPreview = try await Core.call(.modpack, ["action":"preview","archive":archive.path])
                 guard !Task.isCancelled else { return }
@@ -113,6 +94,37 @@ struct ModpackContent: View {
                 self.error = error.localizedDescription
             }
         }
+    }
+
+    @ViewBuilder private var preview:some View {
+        Surface(title:"导入整合包") {
+            HStack(spacing:14) {
+                Image(systemName:"shippingbox").font(.system(size:25, weight:.light))
+                VStack(alignment:.leading, spacing:5) {
+                    Text(lease?.title ?? archive?.lastPathComponent ?? "整合包")
+                        .font(.system(size:15, weight:.medium)).lineLimit(1).truncationMode(.middle)
+                    Text("Modrinth  ·  原版、Fabric、Forge 或 NeoForge")
+                        .font(.system(size:12)).opacity(0.76)
+                }
+                Spacer(minLength:0)
+                if archive != nil {
+                    IconAction(symbol:"xmark", help:project == nil ? "返回在线搜索":"返回版本列表") { clear() }
+                }
+                Action(title:"重新选择",symbol:"folder",run:choose)
+                    .disabled(locked)
+            }.padding(.vertical,6)
+            if let error {
+                Divider()
+                Label(error,systemImage:"exclamationmark.circle")
+                    .fixedSize(horizontal:false,vertical:true).textSelection(.enabled)
+            } else if archive != nil && details == nil {
+                HStack(spacing:10) {
+                    ProgressView().controlSize(.small)
+                    Text("正在检查整合包…")
+                }
+            }
+        }
+        if let details, let archive {settings(details,archive:archive)}
     }
 
     private func choose() {
@@ -153,7 +165,8 @@ struct ModpackContent: View {
             }
             Divider()
             Setting(title:"实例名称",note:"\(pack.required) 个必需文件，\(pack.overrides) 个内置文件") {
-                TextField("实例名称",text:$name).textFieldStyle(.roundedBorder).frame(maxWidth:210)
+                TextField("实例名称",text:$name).textFieldStyle(.plain).padding(.horizontal,10)
+                    .frame(maxWidth:210,minHeight:34).background(style.selection,in:RoundedRectangle(cornerRadius:8))
             }
             if let error = store.rootError ?? invalidName {
                 Label(error,systemImage:"exclamationmark.circle").font(.callout).fixedSize(horizontal:false,vertical:true)

@@ -131,7 +131,9 @@ actor AccountService {
 
     func refresh(_ account: GameAccount) async throws -> AccountSession {
         try Task.checkCancellation()
-        if account.isDemo { return .demo }
+        if account.isDemo {
+            return AccountSession(account:account,accessToken:"0",xuid:"0",clientID:"0",multiplayer:false,chat:false)
+        }
         try begin()
         defer { busy = false }
         let token = try credentials.refreshToken(id: account.id)

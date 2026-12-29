@@ -21,7 +21,7 @@ enum SectionID: String, CaseIterable, Identifiable {
         case .saved: return .favorites
         case .online: return .servers
         case .preferences: return .settings(.launch)
-        case .tools: return .tools(.tasks)
+        case .tools: return .tools(.help)
         }
     }
 }
@@ -32,22 +32,39 @@ protocol SideItem: CaseIterable, Identifiable, Hashable, RawRepresentable where 
 }
 extension SideItem {var id:Self {self}; var groupTitle:String? {nil}}
 enum ContentType: String, SideItem, Hashable {
-    case game = "自动安装", modpack = "整合包", mod = "模组", pack = "资源包", shader = "光影包"
-    var groupTitle:String? {self == .game ? "游戏" : self == .mod ? "游戏资源" : nil}
+    case game = "原版游戏", mod = "Mod", modpack = "整合包", map = "地图", datapack = "数据包", pack = "资源包", shader = "光影包"
+    var groupTitle:String? {self == .mod ? "社区资源" : nil}
     var icon:String {
-        switch self {case .game: return "arrow.down.to.line";case .modpack:return "shippingbox";case .mod: return "puzzlepiece.extension";case .pack: return "square.stack.3d.up";case .shader: return "sun.max"}
+        switch self {
+        case .game:return "cube"
+        case .mod:return "puzzlepiece.extension"
+        case .modpack:return "shippingbox"
+        case .map:return "globe"
+        case .datapack:return "square.grid.2x2"
+        case .pack:return "photo"
+        case .shader:return "sun.max"
+        }
     }
     var key:String {
-        switch self {case .game:return "game";case .modpack:return "modpack";case .mod:return "mod";case .pack:return "resourcepack";case .shader:return "shader"}
+        switch self {
+        case .game:return "game"
+        case .mod:return "mod"
+        case .modpack:return "modpack"
+        case .map:return "map"
+        case .datapack:return "datapack"
+        case .pack:return "resourcepack"
+        case .shader:return "shader"
+        }
     }
 }
 enum InstancePane: String, SideItem {
-    case overview = "实例概览", keys = "按键管理", clone = "克隆", worlds = "存档",
+    case overview = "概览", setup = "设置", login = "登录方式", java = "Java", keys = "按键管理", sync = "基础设置同步", clone = "克隆", worlds = "存档",
          screenshots = "截图", mods = "模组", packs = "资源包", shaders = "光影包", schematics = "投影/原理图"
-    var groupTitle:String? {self == .overview ? "实例设置" : self == .clone ? "工具" : self == .worlds ? "游戏资源" : nil}
+    var groupTitle:String? {self == .setup ? "版本配置" : self == .clone ? "版本工具" : self == .worlds ? "游戏资源" : nil}
     var icon:String {
         switch self {
         case .overview:return "cube";case .mods:return "puzzlepiece.extension";case .worlds:return "globe.asia.australia"
+        case .login:return "person";case .setup:return "gearshape";case .java:return "cup.and.saucer";case .sync:return "slider.horizontal.3"
         case .keys:return "keyboard";case .clone:return "doc.on.doc";case .screenshots:return "photo"
         case .packs:return "square.stack.3d.up";case .shaders:return "sun.max";case .schematics:return "cube.transparent"
         }
@@ -62,18 +79,19 @@ enum SettingsPane: String, SideItem {
     }
 }
 enum Tool: String, SideItem {
-    case tasks = "任务中心", console = "启动日志", help = "使用帮助", about = "关于"
+    case schematics = "投影管理", explorer = "种子探索器", toolbox = "工具百宝箱", tasks = "任务管理", help = "帮助", console = "日志", links = "友情链接", about = "关于与鸣谢"
+    var groupTitle:String? {self == .schematics ? "工具" : self == .help ? "帮助与信息":nil}
     var icon:String {
-        switch self {case .tasks:return "tray.full";case .console:return "terminal";case .help:return "questionmark.circle";case .about:return "info.circle"}
+        switch self {case .schematics:return "cube.transparent";case .explorer:return "globe.asia.australia";case .toolbox:return "shippingbox";case .tasks:return "tray.full";case .console:return "terminal";case .help:return "questionmark.circle";case .links:return "link";case .about:return "info.circle"}
     }
 }
 enum Page: Hashable {
     case home, library, instance(String,InstancePane), download(ContentType), favorites, servers
-    case settings(SettingsPane), tools(Tool)
+    case settings(SettingsPane), tools(Tool), install(GameRelease), project(Project)
     var section: SectionID {
         switch self {
         case .home,.library,.instance:return .play
-        case .download:return .download
+        case .download,.install,.project:return .download
         case .favorites:return .saved
         case .servers:return .online
         case .settings:return .preferences
@@ -83,11 +101,13 @@ enum Page: Hashable {
     var title:String {
         switch self {
         case .home:return "启动"
-        case .library:return "实例选择"
+        case .library:return "选择实例"
         case .instance(_,let pane):return pane.rawValue
         case .download(let type):return type.rawValue
-        case .favorites:return "我的收藏"
-        case .servers:return "多人游戏"
+        case .favorites:return "收藏"
+        case .install:return ContentType.game.rawValue
+        case .project(let project):return project.title
+        case .servers:return "联机"
         case .settings(let pane):return pane.rawValue
         case .tools(let tool):return tool.rawValue
         }
@@ -99,25 +119,46 @@ enum Page: Hashable {
 struct Navigation {
     private(set) var page:Page = .home
     private var backStack:[Page] = []
+    var accountTarget:String?
+    var accountsVisible = false {didSet {if !accountsVisible {accountTarget = nil}}}
+    private var remembered:[SectionID:Page] = [:]
+    var source:Page? {backStack.last}
+    var showBackButton:Bool {
+        if case .install = page {return false}
+        return canGoBack
+    }
     var canGoBack:Bool {!backStack.isEmpty}
     var active:SectionID {backStack.first?.section ?? page.section}
-    mutating func visit(_ destination:Page) {backStack.removeAll();page = destination}
+    private mutating func remember(_ destination:Page) {
+        switch destination {
+        case .download,.settings,.tools:remembered[destination.section] = destination
+        default:break
+        }
+    }
+    mutating func navigate(_ section:SectionID) {visit(remembered[section] ?? section.landing)}
+    mutating func visit(_ destination:Page) {
+        accountsVisible = false
+        backStack.removeAll()
+        remember(destination)
+        page = destination
+    }
     mutating func push(_ destination:Page) {
+        accountsVisible = false
         guard destination != page else {return}
         backStack.append(page);page = destination
     }
-    mutating func replace(_ destination:Page) {page = destination}
-    mutating func back() {if let last = backStack.popLast() {page = last}}
+    mutating func replace(_ destination:Page) {
+        accountsVisible = false
+        if backStack.isEmpty {remember(destination)}
+        page = destination
+    }
+    mutating func back() {
+        if accountsVisible {accountsVisible = false;return}
+        if let last = backStack.popLast() {page = last}
+    }
 }
 
-enum Panel: Identifiable {
-    case accounts, install(GameRelease), project(Project), server
-    var id:String {
-        switch self {
-        case .accounts:return "accounts"
-        case .install(let game):return "install."+game.id
-        case .project(let project):return "project."+project.id
-        case .server:return "server"
-        }
-    }
+enum Panel:Identifiable {
+    case server
+    var id:Self {self}
 }

@@ -1,0 +1,250 @@
+// SPDX-License-Identifier: MPL-2.0
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct Wardrobe:Decodable {
+    struct Texture:Decodable,Identifiable {
+        let id,name:String
+        let width,height:Int
+        let slim:Bool
+    }
+    let folder:String
+    let entries:[Texture]
+    let active,picked:String?
+    let errors:[String]
+    func file(_ id:String)->URL {URL(fileURLWithPath:folder).appendingPathComponent(id)}
+}
+
+enum SkinPreview {
+    static func image(_ url:URL)->CGImage? {
+        guard let values = try? url.resourceValues(forKeys:[.isRegularFileKey,.fileSizeKey,.isSymbolicLinkKey]),
+              values.isRegularFile == true,values.isSymbolicLink == false,(values.fileSize ?? Int.max) <= 4194304,
+              let source = CGImageSourceCreateWithURL(url as CFURL,nil) else {return nil}
+        return CGImageSourceCreateImageAtIndex(source,0,nil)
+    }
+    static func head(_ url:URL)->NSImage? {
+        guard let png = image(url),png.width == 64,
+              let canvas = CGContext(data:nil,width:128,height:128,bitsPerComponent:8,bytesPerRow:0,
+                space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue) else {return nil}
+        canvas.interpolationQuality = .none
+        for x in [8,40] {
+            if let face = png.cropping(to:.init(x:x,y:8,width:8,height:8)) {
+                canvas.draw(face,in:.init(x:0,y:0,width:128,height:128))
+            }
+        }
+        guard let result = canvas.makeImage() else {return nil}
+        return NSImage(cgImage:result,size:.init(width:128,height:128))
+    }
+}
+
+// Pixel-aligned skin atlas. Drag the preview to turn the model. Each exposed
+// face samples its own UV rectangle, including the raised outer skin layer.
+private struct SkinFigure:View {
+    let texture:CGImage
+    let slim:Bool
+    var interactive = false
+    @State private var angle = -0.28
+    @GestureState private var drag:CGFloat = 0
+    var body:some View {
+        Canvas {context,bounds in
+            let a = interactive ? CGFloat(angle)+drag:0
+            let facing = cos(a) >= 0
+            let c = abs(cos(a)),s = abs(sin(a))
+            let scale = min(bounds.width/20,bounds.height/34)
+            context.translateBy(x:bounds.width/2,y:bounds.height/2-16*scale)
+            context.scaleBy(x:scale,y:scale)
+            func face(_ x:Int,_ y:Int,_ w:Int,_ h:Int,_ rect:CGRect,_ shade:Double = 0) {
+                guard rect.width > 0.01,let piece = texture.cropping(to:CGRect(x:x,y:y,width:w,height:h)) else {return}
+                context.draw(Image(decorative:piece,scale:1).interpolation(.none),in:rect)
+                if shade > 0 {context.fill(Path(rect),with:.color(Color.black.opacity(shade)))}
+            }
+            func part(_ u:Int,_ v:Int,_ w:Int,_ h:Int,_ d:Int,_ offset:CGFloat,_ y:CGFloat,_ raised:CGFloat = 0) {
+                let front = CGFloat(w)*c,side = CGFloat(d)*s
+                let left = offset*cos(a)-(front+side)/2
+                let rect = CGRect(x:left+(sin(a)<0 ? side:0),y:y,width:front,height:CGFloat(h))
+                let edge = CGRect(x:left+(sin(a)<0 ? 0:front),y:y,width:side,height:CGFloat(h))
+                face(u+d+(facing ? 0:w+d),v+d,w,h,rect.insetBy(dx:-raised*c,dy:-raised))
+                face(u+(sin(a)<0 ? 0:w+d),v+d,d,h,edge.insetBy(dx:-raised*s,dy:-raised),raised == 0 ? 0.18:0)
+            }
+            let width = slim ? 3:4
+            let joint = 4+CGFloat(width)/2
+            let modern = texture.height == 64
+            func limb(_ left:Bool) {
+                part(left && modern ? 32:40,left && modern ? 48:16,width,12,4,left ? joint:-joint,8)
+                if modern {part(left ? 48:40,left ? 48:32,width,12,4,left ? joint:-joint,8,0.14)}
+            }
+            limb(sin(a) > 0)
+            part(0,16,4,12,4,-2,20)
+            part(modern ? 16:0,modern ? 48:16,4,12,4,2,20)
+            part(16,16,8,12,4,0,8)
+            if modern {
+                part(0,32,4,12,4,-2,20,0.14)
+                part(0,48,4,12,4,2,20,0.14)
+                part(16,32,8,12,4,0,8,0.14)
+            }
+            limb(sin(a) <= 0)
+            part(0,0,8,8,8,0,0)
+            part(32,0,8,8,8,0,0,0.28)
+        }.contentShape(Rectangle())
+            .gesture(DragGesture().updating($drag){v,pos,_ in pos = v.translation.width/60}
+                .onEnded{v in angle += v.translation.width/60},including:interactive ? .all:.none)
+    }
+}
+
+struct SkinLibraryPage:View {
+    @EnvironmentObject var store:WorkbenchStore
+    @Environment(\.workbench) var style
+    let side,inset:CGFloat
+    @State private var wardrobe:Wardrobe?
+    @State private var cape = false
+    @State private var selectedID:String?
+    @State private var target = ""
+    @State private var busy = false
+    @State private var rename = ""
+    @State private var renaming = false
+    @State private var deleting = false
+    @State private var revision = 0
+    private var picked:Wardrobe.Texture? {wardrobe?.entries.first(where:{$0.id == selectedID})}
+    private var defaultSkin:CGImage? {Artwork.image("Steve").cgImage(forProposedRect:nil,context:nil,hints:nil)}
+    private var texture:CGImage? {
+        if let wardrobe,let picked {return SkinPreview.image(wardrobe.file(picked.id))}
+        return defaultSkin
+    }
+    var body:some View {
+        HStack(spacing:inset) {
+            sidebar.frame(width:side).frosted()
+            VStack(alignment:.leading,spacing:16) {
+                Text("皮肤库").font(.system(size:22,weight:.semibold)).padding(.top,6)
+                    .background {CaptionFrost().padding(-6).blur(radius:6)}
+                HStack(spacing:6) {
+                    AccountPill(text:"皮肤",primary:!cape){cape = false}
+                    AccountPill(text:"披风",primary:cape){cape = true}
+                    Spacer()
+                    AccountIcon(icon:"arrow.down.to.line",title:"导入 PNG",size:34){chooseFiles()}
+                    AccountIcon(icon:"person.crop.square",title:"导入默认角色皮肤",size:34) {
+                        update("import",["files":[Package.resources.appendingPathComponent("Steve.png").path]])
+                    }.disabled(cape)
+                    AccountIcon(icon:"folder",title:"打开文件夹",size:34){update("folder")}
+                    AccountIcon(icon:"arrow.clockwise",title:"刷新",size:34){revision += 1}
+                }.disabled(busy)
+                if let wardrobe,!wardrobe.entries.isEmpty {
+                    ScrollView {
+                        LazyVGrid(columns:[GridItem(.adaptive(minimum:132,maximum:148),spacing:12)],alignment:.leading,spacing:12) {
+                            ForEach(wardrobe.entries) {entry in
+                                Button {selectedID = entry.id} label:{
+                                    VStack(spacing:7) {
+                                        preview(wardrobe.file(entry.id),slim:entry.slim).frame(width:62,height:120)
+                                        Text(entry.name).lineLimit(1).font(.system(size:13.5,weight:.semibold))
+                                        Text((wardrobe.active == entry.id ? "使用中 · ":"")+"\(entry.width)×\(entry.height)")
+                                            .font(.system(size:11.5)).opacity(0.8)
+                                    }.padding(12).frame(maxWidth:.infinity).frosted()
+                                        .overlay(RoundedRectangle(cornerRadius:12).strokeBorder(style.ink.opacity(entry.id==selectedID ? 0.88:0),lineWidth:2))
+                                }.buttonStyle(Feedback())
+                            }
+                        }.padding(2)
+                    }
+                } else {
+                    VStack(spacing:12) {
+                        Spacer()
+                        LauncherGlyph(symbol:"tshirt",size:42)
+                        Text(cape ? "还没有披风":"皮肤库是空的").font(.system(size:18,weight:.semibold))
+                        Text(cape ? "导入 64×32（或其整数倍）的 PNG 披风":"导入 64×64 或 64×32 的 PNG 皮肤，也可以直接拖到这里")
+                            .font(.system(size:12.5)).opacity(0.8).multilineTextAlignment(.center)
+                        AccountPill(text:"导入",primary:true){chooseFiles()}
+                        Spacer()
+                    }.padding(16).frame(maxWidth:.infinity).frosted(radius:18)
+                }
+            }.frame(maxWidth:.infinity,maxHeight:.infinity)
+                .dropDestination(for:URL.self) {urls,_ in
+                    guard !busy,!urls.isEmpty,urls.allSatisfy(\.isFileURL) else {return false}
+                    update("import",["files":urls.map(\.path)])
+                    return true
+                }
+        }.padding(inset)
+        .onAppear {target = store.player.isDemo ? store.player.name:GameAccount.demo.name}
+        .task(id:String(cape)+"#"+target+"#"+String(revision)) {
+            guard !store.preview,!target.isEmpty else {return}
+            await load()
+        }
+        .onChange(of:cape) {_ in wardrobe = nil;selectedID = nil}
+        .alert("重命名",isPresented:$renaming) {
+            TextField("名称",text:$rename)
+            Button("取消",role:.cancel){}
+            Button("保存"){update("rename",["name":rename])}
+        }
+        .alert("从皮肤库移除「"+(picked?.name ?? "")+"」？",isPresented:$deleting) {
+            Button("取消",role:.cancel){}
+            Button("移除",role:.destructive){update("remove")}
+        } message:{Text("只移除库中的副本，导入时选择的原文件不受影响。")}
+    }
+    @ViewBuilder private func preview(_ url:URL,slim:Bool)->some View {
+        if let png = SkinPreview.image(url) {
+            if cape {Image(decorative:png,scale:1).resizable().interpolation(.none).scaledToFit()}
+            else {SkinFigure(texture:png,slim:slim)}
+        }
+    }
+    private var sidebar:some View {
+        VStack(spacing:8) {
+            HStack(spacing:10) {
+                AccountIcon(icon:"chevron.left",title:"返回游戏账号",size:32){store.skinLibraryOpen = false}
+                Text("皮肤库").font(.system(size:20,weight:.semibold))
+                Spacer()
+            }
+            Spacer(minLength:0)
+            if let texture {
+                ZStack(alignment:.bottom) {
+                    Ellipse().fill(.black.opacity(0.2)).frame(width:140,height:18).blur(radius:8)
+                    if cape, picked != nil {Image(decorative:texture,scale:1).resizable().interpolation(.none).scaledToFit()}
+                    else {SkinFigure(texture:texture,slim:picked?.slim == true,interactive:true)}
+                }.frame(maxHeight:238)
+            }
+            Text(picked?.name ?? "Steve").font(.system(size:19,weight:.semibold)).lineLimit(1)
+            if let picked {
+                Text("\(picked.width)×\(picked.height)").font(.system(size:12.5)).opacity(0.8)
+                HStack(spacing:6) {
+                    if !cape {
+                        ForEach([false,true],id:\.self) {slim in
+                            AccountPill(text:slim ? "纤细":"标准",primary:picked.slim == slim) {update("model",["slim":slim])}
+                        }
+                    }
+                    AccountIcon(icon:"pencil",title:"重命名",size:30){rename = picked.name;renaming = true}
+                    AccountIcon(icon:"trash",title:"移除",size:30){deleting = true}
+                }.disabled(busy)
+            }
+            Spacer(minLength:0)
+            GlassChoice(title:"选择离线角色",selection:$target,values:store.offlineChoices.map(\.name),name:{$0}).disabled(busy)
+            HStack {
+                AccountPill(text:"应用到账号",primary:true){update("apply")}.disabled(busy || picked == nil)
+                if wardrobe?.active != nil {AccountPill(text:"恢复默认"){update("apply",["id":""])}.disabled(busy)}
+            }
+            Text("用于启动器内的离线角色预览").font(.caption).opacity(0.78)
+        }.padding(.horizontal,16).padding(.top,18).padding(.bottom,14)
+    }
+    private func chooseFiles() {
+        let dialog = NSOpenPanel()
+        dialog.allowedContentTypes = [.png]
+        dialog.allowsMultipleSelection = true
+        guard dialog.runModal() == .OK else {return}
+        update("import",["files":dialog.urls.map(\.path)])
+    }
+    private func update(_ action:String,_ extra:Parameters = [:]) {
+        guard !busy,!store.preview else {return}
+        busy = true
+        Task {defer {busy = false};await load(action,extra)}
+    }
+    private func load(_ action:String = "list",_ extra:Parameters = [:]) async {
+        var input:Parameters = ["root":store.storage.directory.path,"player":target,"cape":cape,"action":action,"id":selectedID ?? ""]
+        input.merge(extra){_,new in new}
+        do {
+            let result:Wardrobe = try await Core.call(.skins,input)
+            guard !Task.isCancelled else {return}
+            wardrobe = result
+            selectedID = result.picked ?? result.active ?? result.entries.first?.id
+            if action != "list" {store.appearanceRevision += 1}
+            if action == "folder" {NSWorkspace.shared.open(URL(fileURLWithPath:result.folder))}
+            if !result.errors.isEmpty {store.failure = Message(text:result.errors.prefix(3).joined(separator:"\n"))}
+        } catch where Task.isCancelled {return}
+        catch {store.failure = Message(text:error.localizedDescription)}
+    }
+}

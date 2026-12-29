@@ -29,12 +29,12 @@ struct HomePanel:View {
         ZStack {
             VStack(spacing:0) {
                 HStack(spacing:8) {
-                    Button {store.panel = .accounts} label:{
+                    Button {store.openAccounts()} label:{
                         HStack(spacing:12) {
-                            Head(size:38,square:true)
+                            PlayerHead(account:store.player,size:38,square:true)
                             VStack(alignment:.leading,spacing:2) {
                                 Text(store.needsAccount ? "选择账号":store.player.name).font(.system(size:18,weight:.semibold)).lineLimit(1)
-                                Text(store.needsAccount ? "账号不可用":store.player.isDemo ? "试玩账号":"Microsoft 账号").font(.system(size:12)).opacity(0.75)
+                                Text(store.needsAccount ? "账号不可用":store.player.isDemo ? "离线登录 · 试玩":"正版登录").font(.system(size:12)).opacity(0.75)
                             }
                             Spacer(minLength:0)
                         }
@@ -67,7 +67,7 @@ struct HomePanel:View {
             VStack(spacing:0) {
                 Button {store.nav.push(.library)} label:{
                     VStack(spacing:0) {
-                        BlockIcon(asset:store.current?.icon ?? "Grass",size:64)
+                        BlockIcon(asset:store.current.map {store.instanceIcon($0)} ?? "Grass",size:64)
                         Text(store.current?.title ?? "Minecraft").font(.system(size:18,weight:.semibold))
                             .lineLimit(1).minimumScaleFactor(0.72).padding(.top,14)
                         Text(subtitle).font(.system(size:13)).opacity(0.86).lineLimit(2).padding(.top,4)
@@ -109,8 +109,10 @@ struct Sidebar:View {
     let page:Page
     private var title:String {
         switch page {
-        case .instance(let id,_):return id
-        case .library:return "游戏目录"
+        case .instance:return "实例管理"
+        case .library:return "选择实例"
+        case .download,.install:return "资源中心"
+        case .project:return "资源详情"
         default:return page.section.rawValue
         }
     }
@@ -123,40 +125,26 @@ struct Sidebar:View {
                     case .home:EmptyView()
                     case .download(let kind):
                         SideMenu(selected:kind) {store.nav.replace(.download($0))}
-                        if let item = store.current {contextTitle("当前实例",item.id)}
+                    case .install:
+                        SideMenu(selected:ContentType.game) {type in store.nav.back();store.nav.replace(.download(type))}
+                    case .project(let project):
+                        ProjectSidebar(project:project)
                     case .settings(let pane):
                         SideMenu(selected:pane) {store.nav.replace(.settings($0))}
                     case .tools(let tool):
                         SideMenu(selected:tool) {store.nav.replace(.tools($0))}
+                        if tool == .tasks {TaskMeter()}
                     case .instance(let id,let pane):
                         SideMenu(selected:pane) {store.nav.replace(.instance(id,$0))}
-                        if let item = store.scan.instances.first(where:{$0.id == id}) {
-                            contextTitle("游戏版本",item.subtitle)
-                        }
-                    case .library:
-                        contextTitle("当前目录",store.settings.gameRoot.isEmpty ? "工作台默认目录" : store.root.lastPathComponent)
-                            .help(store.root.path)
-                        Action(title:"管理目录",symbol:"folder") {store.nav.visit(.settings(.storage))}
-                        Action(title:"下载游戏",symbol:"arrow.down.to.line") {store.nav.visit(.download(.game))}
-                    case .favorites:
-                        contextTitle("实例", "\(store.scan.instances.filter(store.isFavorite).count) 个已收藏")
-                        contextTitle("资源","\(store.settings.projects.count) 个已收藏")
-                        Action(title:"浏览资源",symbol:"magnifyingglass") {store.nav.visit(.download(.mod))}
-                    case .servers:
-                        contextTitle("当前玩家",store.player.isDemo ? "试玩账号":store.player.name)
-                        contextTitle("当前实例",store.current?.id ?? "尚未选择")
-                        Action(title:"选择实例",symbol:"square.grid.2x2") {store.nav.push(.library)}
+                    case .library:LibrarySidebarContent()
+                    case .favorites:FavoriteSidebar()
+                    case .servers:LobbySidebar()
                     }
                 }.frame(maxWidth:.infinity,alignment:.leading)
             }
         }.padding(.horizontal,12).padding(.top,19).padding(.bottom,14)
     }
-    private func contextTitle(_ name:String,_ value:String) -> some View {
-        VStack(alignment:.leading,spacing:7) {
-            Text(name).font(.system(size:12)).opacity(0.68)
-            Text(value).font(.system(size:13,weight:.medium)).textSelection(.enabled).lineLimit(5)
-        }.padding(.horizontal,9).padding(.vertical,12)
-    }
+
 }
 
 private struct SideMenu<Item:SideItem>:View {
@@ -175,7 +163,7 @@ private struct SideMenu<Item:SideItem>:View {
                 }
                 Button {select(item)} label:{
                     HStack(spacing:10) {
-                        LauncherGlyph(symbol:item.icon,size:18)
+                        SidebarGlyph(label:item.rawValue,symbol:item.icon)
                         Text(item.rawValue).font(.system(size:14)).lineLimit(1)
                         Spacer()
                     }.padding(.horizontal,11).frame(height:33)
@@ -190,6 +178,6 @@ private struct SideMenu<Item:SideItem>:View {
                 }.buttonStyle(Feedback()).onHover{hover = $0 ? item:nil}
                     .accessibilityAddTraits(item == selected ? .isSelected:[])
             }
-        }.animation(style.spring,value:selected).animation(style.fade,value:hover)
+        }.animation(style.motion ? WorkbenchMotion.selection:nil,value:selected).animation(style.fade,value:hover)
     }
 }

@@ -201,6 +201,23 @@ internal static partial class Host {
 
     static object Scan(JObject input) => ScanProfiles(input, InstalledJava());
 
+    private sealed class CloneNode : InstanceCloneGroupNodeData<CloneNode> { }
+    private sealed class CloneSet : InstanceCloneGroupSetData<CloneNode> { }
+
+    // LF's cycle detection folds case. Ambiguous paths on case-sensitive volumes
+    // remain independent rows, never descendants of a similarly named instance.
+    private static Dictionary<string,string> CloneOrigins(string root, string[] folders) {
+        var candidates = folders.GroupBy(path => path, StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() == 1).Select(group => group.Single());
+        var engine = new InstanceCloneGroupsEngine<CloneNode,CloneSet>(
+            path => path, path => {
+                if (path != root) Under(root,Path.GetRelativePath(root,path));
+            }, () => new(), () => new() { ByPath = new(StringComparer.Ordinal) });
+        var groups = engine.Build(candidates,CancellationToken.None);
+        return groups.ByPath.Values.Where(node => node.ParentFolder != null)
+            .ToDictionary(node => node.VersionFolder!,node => Path.GetFileName(node.ParentFolder!)!,StringComparer.Ordinal);
+    }
+
     private static object ScanProfiles(JObject input, MacJava[] automatic) {
         string root = Root(input), versions = Under(root, "versions");
         Dictionary<string, MacJava?> extras = new(StringComparer.Ordinal);
@@ -211,9 +228,12 @@ internal static partial class Host {
         if (input.Value<string>("java") is { Length: > 0 } global) Resolve(global);
         List<object> instances = [];
         if (Directory.Exists(versions)) {
-            foreach (string directory in Directory.GetDirectories(versions).Order(StringComparer.OrdinalIgnoreCase).ThenBy(p => p, StringComparer.Ordinal)) {
+            string[] folders = Directory.GetDirectories(versions)
+                .Where(path => !Path.GetFileName(path).StartsWith('.'))
+                .Order(StringComparer.OrdinalIgnoreCase).ThenBy(p => p, StringComparer.Ordinal).ToArray();
+            var origins = CloneOrigins(root,folders);
+            foreach (string directory in folders) {
                 string id = Path.GetFileName(directory);
-                if (id.StartsWith('.')) continue;
                 int java = 0;
                 bool needsJava = false;
                 string version = "", loader = "", reason = "";
@@ -245,7 +265,7 @@ internal static partial class Host {
                         }
                     }
                 }
-                instances.Add(new { id, version, loader, java, ready = reason.Length == 0, reason, needsJava });
+                instances.Add(new { id, version, loader, java, ready = reason.Length == 0, reason, needsJava, cloneOf = origins.GetValueOrDefault(directory) });
             }
         }
         var runtimes = automatic.Concat(extras.Values.OfType<MacJava>()).DistinctBy(j => j.path).OrderBy(j => j.major).ToArray();

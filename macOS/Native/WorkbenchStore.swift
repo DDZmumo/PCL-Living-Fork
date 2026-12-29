@@ -8,6 +8,14 @@ import Darwin
     @Published private(set) var accounts = AccountService()
     let preview:Bool
     @Published var nav = Navigation()
+    @Published var lobbyPage:LobbySection = .create
+    let downloadHistory = DownloadHistory()
+    @Published var favoriteCategory:ContentType = .mod
+    @Published var favoriteFolder = ""
+    @Published var lastRun:GameRunRecord?
+    @Published var accountMode:AccountMode = .microsoft
+    @Published var skinLibraryOpen = false
+    @Published var appearanceRevision = 0
     @Published var panel:Panel?
     @Published var settings:Preferences {
         didSet {
@@ -71,8 +79,31 @@ import Darwin
     var root:URL {
         settings.gameRoot.isEmpty ? storage.defaultRoot : URL(fileURLWithPath:settings.gameRoot,isDirectory:true)
     }
-    var player:GameAccount {players.first{$0.id == settings.playerID} ?? .demo}
-    var needsAccount:Bool {settings.playerID != GameAccount.demo.id && player.isDemo}
+    func accountID(for instance:String?) -> String {
+        if let instance,let pinned = settings.overrides[key(instance)]?.playerID {return pinned}
+        return settings.playerID
+    }
+    var currentPlayerID:String {accountID(for:current?.id)}
+    var workspacePlayerID:String {accountID(for:nav.accountTarget ?? current?.id)}
+    func resolvePlayer(_ id:String)->GameAccount? {
+        players.first(where:{$0.id == id}) ?? offlineChoices.first(where:{$0.id == id})
+    }
+    var player:GameAccount {resolvePlayer(currentPlayerID) ?? .demo}
+    var needsAccount:Bool {player.id != currentPlayerID}
+    func pinPlayer(_ id:String?,to instance:String) {
+        let path = key(instance)
+        var options = settings.overrides[path] ?? InstanceSettings()
+        options.playerID = id
+        settings.overrides[path] = options == InstanceSettings() ? nil:options
+    }
+    func usePlayer(_ id:String) {
+        if let target = nav.accountTarget {
+            pinPlayer(id,to:target)
+            nav.accountsVisible = false
+        } else if let current, settings.overrides[key(current.id)]?.playerID != nil {
+            pinPlayer(id,to:current.id)
+        } else {settings.playerID = id}
+    }
     var current:Instance? {scan.instances.first{$0.id == settings.selected[settings.directoryKey(root)]}}
     var locked:Bool {work != nil || running != nil}
     var homeAction:HomeAction {
@@ -122,7 +153,7 @@ import Darwin
             defer {readingAccounts = false}
             do {
                 players = try await accounts.accounts()
-                if needsAccount {panel = .accounts}
+                if needsAccount {openAccounts(.microsoft)}
             }
             catch {failure = Message(text:error.localizedDescription)}
         }
@@ -167,7 +198,7 @@ import Darwin
         updated.gameRoot = path
         updated.gameVolume = path.isEmpty ? nil:try? URL(fileURLWithPath:path).resourceValues(forKeys:[.volumeUUIDStringKey]).volumeUUIDString
         if updated.gameRoot != settings.gameRoot || updated.gameVolume != settings.gameVolume {
-            nav.visit(.settings(.storage))
+            nav.visit(nav.page == .library ? .library:.settings(.storage))
         }
         settings = updated
         scan = Scan()
@@ -185,9 +216,9 @@ import Darwin
         case .choose:nav.push(.library)
         case .java:
             if let item = current,settings.overrides[key(item.id)]?.java?.isEmpty == false {
-                nav.push(.instance(item.id,.overview))
+                nav.push(.instance(item.id,.java))
             } else {nav.push(.settings(.java))}
-        case .account:panel = .accounts
+        case .account:openAccounts(.microsoft)
         case .storage:nav.visit(.settings(.storage))
         case .manage:if let item = current {nav.push(.instance(item.id,.overview))}
         case .play:launch()
@@ -242,8 +273,8 @@ import Darwin
             let account = try await accounts.signIn { [weak self] in self?.loginCode = $0 }
             players.removeAll{$0.id == account.id}
             players.append(account)
-            settings.playerID = account.id
-            panel = nil
+            usePlayer(account.id)
+            accountMode = .microsoft
             return "已登录 "+account.name
         }
     }
@@ -260,7 +291,7 @@ import Darwin
                                 "java":settings.defaultJava,"acceptInstaller":loader.requiresInstaller && acceptInstaller]
         if !version.isEmpty {input["loaderVersion"] = version}
         let params = input
-        panel = nil
+        if case .install = nav.page {nav.back()}
         perform("安装 "+release.id) { [self] update in
             let result:PublishedFile = try await Core.call(.install,params,report:update)
             settings.overrides[key(result.id)] = nil
@@ -280,7 +311,7 @@ import Darwin
     func installProject(_ project:Project,for item:Instance,revision fileID:String) {
         let input:Parameters = ["root":root.path,"gameVolume":settings.gameVolume ?? "","id":item.id,"project":project.id,"kind":project.kind,
                                 "loader":item.loader,"version":item.version,"revision":fileID]
-        panel = nil
+        if case .project = nav.page {nav.back()}
         perform("下载 "+project.title) { [self] update in
             let file:PublishedFile = try await Core.call(.resource,input,report:update)
             revision += 1
@@ -310,27 +341,15 @@ import Darwin
         let limit = Preferences.memoryLimit
         let configured = settings.overrides[key(item.id)]?.memory ?? settings.memory
         if configured > 0 {return max(1024,min(configured,limit))}
-        let port = mach_host_self()
-        defer {mach_port_deallocate(mach_task_self_,port)}
-        var stats = vm_statistics64()
-        var words = mach_msg_type_number_t(MemoryLayout.size(ofValue:stats)/MemoryLayout<integer_t>.stride)
-        let status = withUnsafeMutablePointer(to:&stats) { pointer in
-            pointer.withMemoryRebound(to:integer_t.self,capacity:Int(words)) {
-                host_statistics64(port,HOST_VM_INFO64,$0,&words)
-            }
-        }
-        let bytes = status == KERN_SUCCESS
-            ? (Double(stats.free_count)+Double(stats.inactive_count))*Double(vm_kernel_page_size)
-            : Double(ProcessInfo.processInfo.physicalMemory)/2
-        let available = bytes/1073741824
+        let available = Preferences.availableGiB
         let budget:MemoryBudget = try await Core.call(.memory,["available":available,"max":limit])
         return budget.memory
     }
     func launch(server:String? = nil,world:String? = nil) {
         guard let item = current, item.ready,!scanning else {return}
-        guard !needsAccount else {panel = .accounts;return}
+        guard !needsAccount else {openAccounts(.microsoft);return}
         let account = player
-        if (server != nil || world != nil) && account.isDemo {panel = .accounts;return}
+        if (server != nil || world != nil) && account.isDemo {openAccounts(.microsoft);return}
         let selection = settings
         let location = root
         perform("准备启动 "+item.id) { [self] update in
@@ -353,7 +372,7 @@ import Darwin
             let ram = try await memory(item)
             var params:Parameters = [
                 "root":location.path,"gameVolume":selection.gameVolume ?? "","id":item.id,"scratch":scratch.path,"java":selection.executable(item.id,in:location),
-                "memory":ram,"width":selection.width,"height":selection.height,"demo":session.account.isDemo,
+                "memory":ram,"width":selection.launchWidth,"height":selection.launchHeight,"demo":session.account.isDemo,
                 "player":session.account.name,"uuid":session.account.id,"multiplayer":session.multiplayer,
                 "chat":session.chat,"clientId":session.clientID,"xuid":session.xuid
             ]
@@ -369,12 +388,16 @@ import Darwin
             },onExit:{ [weak self] code in
                 try? FileManager.default.removeItem(at:scratch)
                 self?.running = nil
+                self?.lastRun?.finish(code)
+                selection.gameWindowChanged(running:false)
                 self?.revision += 1
                 self?.output.append("游戏退出，代码 \(code)")
                 self?.show(code == 0 ? "游戏已退出":"游戏退出，代码 \(code)。可在「更多」查看启动日志。")
             })
             handedOff = true
             running = item.id
+            lastRun = GameRunRecord(id:item.id,folder:folder(item.id),version:item.version)
+            selection.gameWindowChanged(running:true)
             if selection.openLog == true {nav.visit(.tools(.console))}
             return "已启动 "+item.id
         }

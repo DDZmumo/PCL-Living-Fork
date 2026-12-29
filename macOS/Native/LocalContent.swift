@@ -61,6 +61,7 @@ struct LocalContent: View {
 }
 
 struct LocalSearch: View {
+    @Environment(\.workbench) private var style
     @Binding var query: String
     let prompt: String
     let refresh: () -> Void
@@ -72,11 +73,31 @@ struct LocalSearch: View {
                 IconAction(symbol: "xmark.circle.fill", help: "清空搜索", size: 24) { query = "" }
             }
             IconAction(symbol: "arrow.clockwise", help: "刷新", size: 26, action: refresh)
-        }.padding(.horizontal, 10).frame(height: 36)
-            .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
+        }.padding(.horizontal,10).frame(height:32)
+            .background(style.ink.opacity(0.065),in:RoundedRectangle(cornerRadius:8))
+            .overlay(RoundedRectangle(cornerRadius:8).strokeBorder(style.border))
     }
 }
 
+struct ResourceFilter:View {
+    @Environment(\.workbench) private var style
+    @State private var hover = false
+    let title:String
+    let symbol:String
+    let selected:Bool
+    let choose:()->Void
+    var body:some View {
+        Button(action:choose) {
+            HStack(spacing:6) {
+                LauncherGlyph(symbol:symbol,size:14)
+                Text(title).font(.system(size:13)).lineLimit(1)
+            }.padding(.horizontal,9).frame(minHeight:30)
+                .background(style.ink.opacity(selected ? 0.14:hover ? 0.08:0),in:RoundedRectangle(cornerRadius:8))
+                .contentShape(Rectangle())
+        }.buttonStyle(Feedback()).onHover {hover = $0}.animation(style.fade,value:hover)
+            .accessibilityAddTraits(selected ? .isSelected:[])
+    }
+}
 private struct LocalFiles: View {
     @EnvironmentObject private var store: WorkbenchStore
     let scope: LocalScope
@@ -86,6 +107,8 @@ private struct LocalFiles: View {
     @State private var query = ""
     @State private var filter = 0
     @State private var order = 0
+    @State private var sorting = false
+    private let sortTitles = ["最近修改","名称","大小"]
     @State private var previewURL: URL?
     @State private var dragging = false
     @State private var selection = Set<String>()
@@ -193,38 +216,54 @@ private struct LocalFiles: View {
         return true
     }
 
-    @ViewBuilder private var toolbar: some View {
-        Surface(title: "") {
-            LocalSearch(query: $query, prompt: "搜索" + pane.rawValue) { selection.removeAll(); reload += 1 }
-            HStack(spacing: 8) {
-                Action(title: "打开文件夹", symbol: "folder", prominent: true) { open() }
-                Action(title: pane == .screenshots ? "导入图片" : "从文件安装", symbol: "tray.and.arrow.down") { pick() }
+    private var toolbar: some View {
+        let visible = inventory.map {filtered($0.items)} ?? []
+        let all = !visible.isEmpty && visible.allSatisfy {selection.contains($0.id)}
+        return VStack(spacing:10) {
+            LocalSearch(query:$query,prompt:"搜索" + pane.rawValue) {selection.removeAll(); reload += 1}
+            HStack(spacing:8) {
+                Action(title:"打开文件夹",symbol:"folder",prominent:true){open()}
+                Action(title:pane == .screenshots ? "导入图片":"从文件安装",symbol:"tray.and.arrow.down"){pick()}
                 if pane == .packs || pane == .shaders {
-                    Action(title: "下载新资源", symbol: "arrow.down.to.line") {
-                        store.nav.push(.download(pane == .packs ? .pack : .shader))
+                    Action(title:"下载新资源",symbol:"arrow.down.to.line"){
+                        store.nav.push(.download(pane == .packs ? .pack:.shader))
                     }
                 }
+                Action(title:all ? "取消全选":"全选",symbol:"checkmark"){
+                    selection = all ? []:Set(visible.map(\.id))
+                }.disabled(visible.isEmpty)
+                Spacer(minLength:0)
             }.disabled(!scope.writable(store))
-        }
+        }.padding(.vertical,10).padding(.horizontal,12).frosted(radius:12)
     }
 
-    @ViewBuilder private func list(_ data: LocalInventory) -> some View {
+    @ViewBuilder private func list(_ data:LocalInventory) -> some View {
         let visible = filtered(data.items)
-        let all = !visible.isEmpty && visible.allSatisfy { selection.contains($0.id) }
-        HStack {
+        HStack(spacing:4) {
+            ResourceFilter(title:"全部",symbol:"list.bullet",selected:filter == 0){filter = 0}
             if pane != .screenshots {
-                Picker("资源类型", selection: $filter) {
-                    Text("全部").tag(0); Text("文件").tag(1); Text("文件夹").tag(2)
-                }.labelsHidden().pickerStyle(.segmented).frame(width: 185)
+                ResourceFilter(title:"文件",symbol:"doc",selected:filter == 1){filter = 1}
+                ResourceFilter(title:"文件夹",symbol:"folder",selected:filter == 2){filter = 2}
             }
-            Text("\(visible.count) 项").font(.caption).opacity(0.78)
-            Spacer()
-            Button(all ? "取消全选" : "全选") {
-                if all { selection.removeAll() } else { selection = Set(visible.map(\.id)) }
-            }.disabled(visible.isEmpty)
-            Picker("排序", selection: $order) {
-                Text("最近修改").tag(0); Text("名称").tag(1); Text("大小").tag(2)
-            }.labelsHidden().frame(width: 112)
+            Spacer(minLength:2)
+            Text("\(visible.count) 项").font(.system(size:12)).opacity(0.78)
+            Button {
+                sorting.toggle()
+            } label:{
+                HStack(spacing:5) {
+                    LauncherGlyph(symbol:"arrow.up.arrow.down",size:15)
+                    Text(sortTitles[order]).font(.system(size:13))
+                    Image(systemName:"chevron.down").font(.system(size:10))
+                }.padding(.horizontal,8).frame(height:30)
+            }.buttonStyle(Feedback()).help("排序")
+                .popover(isPresented:$sorting,arrowEdge:.bottom) {
+                    VStack(alignment:.leading,spacing:2) {
+                        ForEach(sortTitles.indices,id:\.self) {index in
+                            ResourceFilter(title:sortTitles[index],symbol:order == index ? "checkmark":"arrow.up.arrow.down",
+                                           selected:order == index){order = index; sorting = false}
+                        }
+                    }.padding(7)
+                }
         }
         .onChange(of: query) { _ in selection.removeAll() }
         .onChange(of: filter) { _ in selection.removeAll() }
@@ -237,8 +276,10 @@ private struct LocalFiles: View {
             }.padding(8).frosted()
         }
         if visible.isEmpty {
-            EmptyViewHint(symbol: pane.icon, title: data.items.isEmpty ? "还没有" + pane.rawValue : "没有符合条件的项目",
-                          note: data.items.isEmpty ? hint : "请更换关键词或筛选条件。")
+            VStack(alignment:.leading,spacing:8) {
+                Text(data.items.isEmpty ? "还没有" + pane.rawValue:"没有符合条件的项目").font(.system(size:15,weight:.semibold))
+                Text(data.items.isEmpty ? hint:"请更换关键词或筛选条件。").font(.system(size:13)).opacity(0.78)
+            }.padding(10)
         } else if pane == .screenshots {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 182), spacing: 12)], spacing: 12) {
                 ForEach(visible) { entry in
@@ -259,13 +300,13 @@ private struct LocalFiles: View {
         } else {
             LazyVStack(spacing: 2) {
                 ForEach(visible) { entry in
-                    HoverRow(selected: selection.contains(entry.id)) {
+                    InstanceFileRow(selected: selection.contains(entry.id)) {
                         checkmark(entry)
                         if let icon = entry.icon, let image = NSImage(data: icon) {
-                            Image(nsImage: image).resizable().interpolation(.none).scaledToFit().frame(width: 40, height: 40)
+                            Image(nsImage: image).resizable().interpolation(.none).scaledToFit().frame(width: 32, height: 32)
                         } else {
                             Image(systemName: entry.directory ? "folder" : pane.icon)
-                                .font(.system(size: 22)).frame(width: 40, height: 40)
+                                .font(.system(size: 22)).frame(width: 32, height: 32)
                         }
                         VStack(alignment: .leading, spacing: 4) {
                             Text(entry.id).fontWeight(.medium).lineLimit(1).truncationMode(.middle).help(entry.id)
@@ -274,14 +315,17 @@ private struct LocalFiles: View {
                         IconAction(symbol: "folder", help: "在访达显示") { open(entry) }
                     }
                 }
-            }.padding(6).frosted()
+            }.padding(.horizontal,4)
         }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             toolbar
-            if let inventory { list(inventory) }
+            if let inventory {
+                VStack(alignment:.leading,spacing:8) {list(inventory)}
+                    .padding(.horizontal,12).padding(.vertical,10).frosted()
+            }
             else if let errorText {
                 EmptyViewHint(symbol: "exclamationmark.triangle", title: "读取失败", note: errorText)
             } else { ProgressView().controlSize(.small).frame(maxWidth: .infinity) }

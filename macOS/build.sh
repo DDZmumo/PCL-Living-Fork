@@ -29,6 +29,10 @@ for file in "$core"/{WorkbenchCore,createdump,*.dylib}; do
 done
 assets=../modern/Main/Images
 cp "$assets"/Branding/{PCLLF,DefaultBackground,DefaultBackgroundNight}.png "$assets"/Blocks/{Fabric,Grass,CommandBlock,Anvil,NeoForge}.png "$assets/Skins/Steve.png" "$res/"
+cp "$assets"/Heads/{LTCat.jpg,DDZmumo.png,HerobrineXia.png} "$res/"
+cp -R "$assets/Links" "$res/Links"
+python3 Tools/Sidebar.py "$res"
+cp ../modern/Main/Resources/Tabler-Icons-LICENSE.txt "$res/Legal/"
 cp ../{NOTICE.md,LICENCE,LICENSE,LICENSE-MPL-2.0.txt,THIRD-PARTY-NOTICES.md} "$res/Legal/"
 cp ../MeloongCore/LICENSE.txt "$res/Legal/MeloongCore.txt"
 cp -R ../licenses "$res/Legal/"
@@ -49,7 +53,11 @@ if [[ "$mode" == test ]]; then
     dotnet run -c Release --no-build --project InstallChecks -- "$WORKBENCH_TEST_VOLUME"
   fi
   xcrun swiftc "${flags[@]}" -Onone -D WORKBENCH_CHECKS Native/*.swift Tests/*.swift -o "$stage/Checks"
-  "$stage/Checks" "$res" "$out"
+  "$stage/Checks" "$res" "$out" | tee "$stage/checks.log"
+  grep -Eq '^PASS [0-9]+ workbench checks$' "$stage/checks.log" || { echo '工作台检查未运行到结束。' >&2; exit 1; }
+  if [[ "${WORKBENCH_VIDEO:-}" == 1 ]]; then
+    grep -q '^PASS motion preview ' "$stage/checks.log" && [[ -s "$out/Motion.mp4" ]] || exit 1
+  fi
   exit 0
 fi
 cp Info.plist "$app/Contents/"
