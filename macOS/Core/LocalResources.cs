@@ -144,6 +144,7 @@ internal static partial class Host {
         string temporary = Under(folder, ".pcl-import-" + Guid.NewGuid().ToString("N"));
         DirectoryBinding? pending = null;
         try {
+            TransferMetrics.BeginBatch(1);
             Report("正在导入 " + name, 0.05);
             await using (var src = origin.OpenRead())
             await using (var dst = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true)) {
@@ -152,7 +153,9 @@ internal static partial class Host {
                 while (dst.Position < origin.Length) {
                     int n = await src.ReadAsync(bytes, token);
                     if (n == 0 || dst.Position + n > origin.Length) throw new IOException("导入期间文件已变化。");
+                    TransferMetrics.Read(n);
                     await dst.WriteAsync(bytes.AsMemory(0, n), token);
+                    TransferMetrics.Write(n);
                 }
             }
             if (ResourceStamp(new FileInfo(Under(parent, name))) != original) throw new IOException("导入期间文件已变化。");
@@ -164,6 +167,7 @@ internal static partial class Host {
             pending.Verify();
             File.Move(temporary, Under(ResourceFolder(input).Directory, name), overwrite: false);
             pending = null;
+            TransferMetrics.FileDone();
             return new { id = name };
         } finally {
             if (pending != null) {

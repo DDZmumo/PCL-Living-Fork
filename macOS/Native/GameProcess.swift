@@ -5,10 +5,13 @@ import Darwin
 @MainActor
 final class GameProcess {
     private var current: Process?
+    var pid:Int32? {current?.processIdentifier}
+    var isRunning:Bool {current?.isRunning == true}
 
     func start(plan: LaunchPlan, session: AccountSession,
                onLine: @escaping @MainActor (String) -> Void,
-               onExit: @escaping @MainActor (Int32) -> Void) throws {
+               onExit: @escaping @MainActor (Int32) -> Void,
+               onObservation:@escaping @MainActor (LaunchObservation)->Void = {_ in}) throws {
         guard current == nil else { throw WorkbenchError("游戏已经在运行。") }
         let payload = try Self.arguments(plan.arguments, token: session.accessToken)
         guard [plan.java, plan.workingDirectory, plan.scratch].allSatisfy({ $0.hasPrefix("/") && !$0.utf8.contains(0) }) else {
@@ -54,7 +57,7 @@ final class GameProcess {
         }
 
         let secret = session.account.isDemo ? "" : session.accessToken
-        let stream = AsyncStream<GameEvent>(bufferingPolicy: .bufferingNewest(2)) { sink in
+        let stream = AsyncStream<GameEvent>(bufferingPolicy: .bufferingNewest(48)) { sink in
             DispatchQueue.global(qos: .utility).async {
                 var log = GameLog(secret: secret)
                 log.read(reader, process: process, into: sink)
@@ -63,7 +66,9 @@ final class GameProcess {
         Task {
             for await event in stream {
                 switch event {
-                case .lines(let text): onLine(text)
+                case .lines(let text,let observation):
+                    onLine(text)
+                    onObservation(observation)
                 case .exit(let status):
                     current = nil
                     onExit(status)
@@ -109,7 +114,7 @@ final class GameProcess {
 }
 
 private enum GameEvent: Sendable {
-    case lines(String)
+    case lines(String,LaunchObservation)
     case exit(Int32)
 }
 
@@ -120,12 +125,13 @@ private struct GameLog {
     private var batch = [String]()
     private var length = 0
     private var skipped = 0
+    private var observation = LaunchObservation()
 
     init(secret: String) { self.secret = secret }
 
     // Always redact a complete line before truncating it, including when a credential
     // straddles two reads. Discard overlong records without publishing a partial secret.
-    private mutating func endLine() {
+    private mutating func endLine(_ sink: AsyncStream<GameEvent>.Continuation) {
         defer {
             overflow = false
             bytes.removeAll(keepingCapacity: true)
@@ -134,21 +140,21 @@ private struct GameLog {
         guard !bytes.isEmpty else { return }
         var line = String(decoding: bytes, as: UTF8.self)
         if !secret.isEmpty { line = line.replacingOccurrences(of: secret, with: "[已隐藏]", options: .literal) }
-        if line.utf8.count > 2048 { line = String(decoding: line.utf8.prefix(2048), as: UTF8.self) + "…" }
-        while batch.count >= 24 || length + line.utf8.count > 8192 {
-            length -= batch.removeFirst().utf8.count
-            skipped += 1
-        }
+        observation.read(line)
+        if line.utf8.count > 8192 { line = String(decoding: line.utf8.prefix(8192), as: UTF8.self) + "…" }
+        if batch.count >= 192 || length + line.utf8.count > 8192 {flush(sink)}
         batch.append(line)
         length += line.utf8.count
     }
 
     private mutating func flush(_ sink: AsyncStream<GameEvent>.Continuation) {
         if skipped > 0 { batch.insert("已略过 \(skipped) 条日志。", at: 0) }
-        if !batch.isEmpty { sink.yield(.lines(batch.joined(separator: "\n"))) }
+        skipped = 0
+        if !batch.isEmpty, case .dropped(.lines(let old,_)) = sink.yield(.lines(batch.joined(separator: "\n"),observation)) {
+            skipped = old.split(separator:"\n").count
+        }
         batch.removeAll(keepingCapacity: true)
         length = 0
-        skipped = 0
     }
 
     mutating func read(_ reader: FileHandle, process: Process, into sink: AsyncStream<GameEvent>.Continuation) {
@@ -156,6 +162,7 @@ private struct GameLog {
         var descriptor = pollfd(fd: reader.fileDescriptor, events: Int16(POLLIN), revents: 0)
         var lastUpdate = DispatchTime.now().uptimeNanoseconds
         var tailBytes = 0
+        var tailStart:UInt64?
         while true {
             let ready = poll(&descriptor, 1, 120)
             if ready < 0 && errno == EINTR { continue }
@@ -165,14 +172,21 @@ private struct GameLog {
                 if count < 0 && errno == EINTR { continue }
                 if count <= 0 { break }
                 for byte in buffer.prefix(count) {
-                    if byte == 10 || byte == 13 { endLine() }
+                    if byte == 10 || byte == 13 { endLine(sink) }
                     else if bytes.count < 16384 { bytes.append(byte) }
                     else { overflow = true }
                 }
                 // A descendant may retain stdout after Java exits. Never wait indefinitely for its EOF.
                 if !process.isRunning {
+                    let now = DispatchTime.now().uptimeNanoseconds
+                    let start = tailStart ?? now
+                    tailStart = start
                     tailBytes += count
-                    if tailBytes > 1024 * 1024 { break }
+                    if tailBytes > 1024 * 1024 || now - start >= 360_000_000 {
+                        // Do not publish an incomplete credential from a descendant.
+                        if !bytes.isEmpty {overflow = true}
+                        break
+                    }
                 }
             }
             let now = DispatchTime.now().uptimeNanoseconds
@@ -182,7 +196,7 @@ private struct GameLog {
             }
         }
         try? reader.close()
-        endLine()
+        endLine(sink)
         flush(sink)
         process.waitUntilExit()
         sink.yield(.exit(process.terminationStatus))

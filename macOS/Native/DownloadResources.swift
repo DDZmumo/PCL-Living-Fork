@@ -76,6 +76,7 @@ private struct SearchPage:Hashable {
     var query = ""
     var filter = DownloadFilter()
     var offset = 0
+    var limit = 15
 }
 
 // Detail pages replace the content view. Retain only the last user query for
@@ -84,6 +85,9 @@ private struct SearchPage:Hashable {
     fileprivate var browse:[ContentType:SearchPage] = [:]
     fileprivate var context:[ContentType:String] = [:]
     fileprivate var saved:[ContentType:SearchPage] = [:]
+    var previewVersions:[String:[ResourceRelease]] = [:]
+    var pageSize = 15
+    var pendingPack:(project:String,lease:PackLease)?
     var catalog:[GameRelease] = []
     var catalogChannel:Set<String>?
     var catalogQuery = ""
@@ -170,6 +174,10 @@ struct ProjectBrowser:View {
     @State private var completed:SearchRequest?
     @State private var results:SearchResults?
     @State private var error:String?
+    @State private var restored = false
+    @State private var marked = Set<String>()
+    @State private var removing = false
+    private var filterSpring:Animation? {style.motion ? .spring(response:0.28,dampingFraction:1):nil}
 
     private var search:SearchRequest {SearchRequest(kind:kind,page:page,generation:generation)}
     private var folders:[String:Set<String>] {store.settings.resourceFolders ?? [:]}
@@ -188,22 +196,27 @@ struct ProjectBrowser:View {
     }
 
     private func perform(apply:Bool = false) {
+        marked.removeAll()
         page = SearchPage(query:query.trimmingCharacters(in:.whitespacesAndNewlines),
-                          filter:apply ? draft:page.filter)
+                          filter:apply ? draft:page.filter,limit:page.limit)
         generation += 1
-        if apply {withAnimation(style.spring){filterOpen = false}}
+        if apply {withAnimation(filterSpring){filterOpen = false}}
     }
 
     var body:some View {
         let request = search
         let context = store.current.map {store.key($0.id)+"/"+$0.subtitle} ?? ""
-        let hits = projects
+        let all = projects
+        let local = favorites || store.preview
+        let hits = local ? Array(all.dropFirst(page.offset).prefix(page.limit)):all
+        let total = local ? all.count:results?.total ?? 0
+        let returned = local ? hits.count:results?.returned ?? 0
         VStack(alignment:.leading,spacing:18) {
             HStack(spacing:12) {
                 DownloadSearch(text:$query) {perform()}
                 Button {
                     if !filterOpen {draft = page.filter}
-                    withAnimation(style.spring) {filterOpen.toggle()}
+                    withAnimation(filterSpring) {filterOpen.toggle()}
                 } label:{
                     Text("筛选设置").padding(.horizontal,14).frame(height:32)
                         .background(filterOpen || page.filter != DownloadFilter() ? style.selection:.clear)
@@ -216,7 +229,7 @@ struct ProjectBrowser:View {
                 }
             }.font(.system(size:13.5))
             if filterOpen {
-                filters.transition(style.motion ? .opacity.combined(with:.offset(y:-8)):.identity)
+                filters.transition(style.motion ? .opacity.combined(with:.scale(scale:0.98,anchor:.top)):.identity)
             }
             ZStack {
                 RoundedRectangle(cornerRadius:18).fill(style.paper.opacity(style.glass ? 0.54:1))
@@ -235,15 +248,30 @@ struct ProjectBrowser:View {
                     ScrollView {
                         LazyVStack(spacing:0) {
                             ForEach(hits) {item in
-                                ProjectRow(item:item,showNotes:favorites && showNotes)
+                                HStack(spacing:0) {
+                                    if favorites {
+                                        Button {toggle(item.id)} label:{
+                                            Image(systemName:marked.contains(item.id) ? "checkmark.square.fill":"square")
+                                                .frame(width:30,height:48).contentShape(Rectangle())
+                                        }.buttonStyle(Feedback()).accessibilityLabel("选择 "+item.title)
+                                    }
+                                    ProjectRow(item:item,showNotes:favorites ? showNotes:nil,selecting:!marked.isEmpty) {
+                                        toggle(item.id)
+                                    }
+                                }
                             }
-                            if !favorites,let results,page.offset > 0 || page.offset + results.returned < results.total {
-                                pager(results)
-                            }
+                            pager(total:total,returned:returned)
                         }
                     }.padding(.vertical,4).padding(.leading,6).padding(.trailing,2).id(request)
+                        .transition(style.motion ? .opacity.combined(with:.scale(scale:0.97,anchor:.top)).combined(with:.offset(y:8)):.identity)
+                        .overlay(alignment:.bottom) {
+                            if favorites && !marked.isEmpty {
+                                selectionBar(hits).padding(.bottom,8)
+                            }
+                        }
                 }
             }.frame(maxWidth:.infinity,maxHeight:.infinity).clipped()
+                .animation(style.motion ? .spring(response:0.35,dampingFraction:0.88):nil,value:completed)
         }
         .padding(.horizontal,24).padding(.bottom,24)
         .onAppear {
@@ -258,19 +286,38 @@ struct ProjectBrowser:View {
                 let matched = kind == .mod && ["Forge","Fabric","NeoForge"].contains(loader)
                 initial = SearchPage(filter:DownloadFilter(version:current.version,loader:matched ? loader:""))
             }
-            page = initial ?? SearchPage()
+            var value = initial ?? SearchPage()
+            if value.limit != store.downloadHistory.pageSize {value.limit = store.downloadHistory.pageSize;value.offset = 0}
+            page = value
             query = page.query
+            restored = true
+        }
+        .onChange(of:store.favoriteFolder){_ in
+            if favorites {page.offset = 0;marked.removeAll()}
+        }
+        .onChange(of:all.count){count in
+            if local && page.offset >= count && page.offset > 0 {page.offset = max(0,count-1)/page.limit*page.limit}
+        }
+        .confirmationDialog("从全部收藏移除所选的 \(marked.count) 个项目？",isPresented:$removing) {
+            Button("移除收藏",role:.destructive) {
+                var settings = store.settings
+                settings.projects.removeAll{marked.contains($0.id)}
+                settings.resourceFolders = settings.resourceFolders?.mapValues{$0.subtracting(marked)}
+                store.settings = settings
+                marked.removeAll()
+            }
         }
         .onChange(of:page) {value in
+            store.downloadHistory.pageSize = value.limit
             if favorites {store.downloadHistory.saved[kind] = value}
             else {store.downloadHistory.browse[kind] = value}
         }
-        .task(id:request) {
-            guard !store.preview,!favorites else {return}
+        .task(id:restored ? request:nil) {
+            guard restored,!store.preview,!favorites else {return}
             do {
                 let result:SearchResults = try await Core.call(kind == .modpack ? .packSearch:.search,[
                     "kind":request.kind.key,"query":request.page.query,"version":request.page.filter.version,
-                    "loader":request.page.filter.loader,"offset":request.page.offset,"tag":request.page.filter.tag])
+                    "loader":request.page.filter.loader,"offset":request.page.offset,"limit":request.page.limit,"tag":request.page.filter.tag])
                 guard !Task.isCancelled,request == search else {return}
                 results = result
                 error = nil
@@ -283,14 +330,34 @@ struct ProjectBrowser:View {
         }
     }
 
-    private func pager(_ result:SearchResults)->some View {
-        HStack(spacing:10) {
-            IconAction(symbol:"backward.end",help:"首页"){page.offset = 0}.disabled(page.offset == 0)
-            IconAction(symbol:"chevron.left",help:"上一页"){page.offset = max(0,page.offset-40)}.disabled(page.offset == 0)
-            Text("第 \(page.offset/40+1) 页 · 共 \(result.total) 个结果").monospacedDigit()
-            IconAction(symbol:"chevron.right",help:"下一页"){page.offset += 40}
-                .disabled(result.returned == 0 || page.offset+result.returned >= result.total || page.offset >= 10000)
-        }.padding(12)
+    private func toggle(_ id:String) {
+        if !marked.insert(id).inserted {marked.remove(id)}
+    }
+
+    private func selectionBar(_ hits:[Project])->some View {
+        HStack(spacing:8) {
+            Text("已选 \(marked.count)").font(.callout)
+            Action(title:"全选本页"){marked.formUnion(hits.map(\.id))}
+            Action(title:"取消选择"){marked.removeAll()}
+            Action(title:"移除收藏"){removing = true}
+        }.padding(8).frosted(radius:12).shadow(color:.black.opacity(0.14),radius:8,y:4)
+    }
+
+    private func pager(total:Int,returned:Int)->some View {
+        HStack(spacing:8) {
+            DownloadChoice(label:"每页条数",value:Binding(get:{String(page.limit)},set:{
+                page.limit = Int($0) ?? 15
+                page.offset = 0
+            }),options:["15","30","40","60","80"],title:{$0+" 条/页"}).frame(width:106)
+            if page.offset > 0 || page.offset+returned < total {
+                IconAction(symbol:"chevron.left.2",help:"第一页",size:36){page.offset = 0}.disabled(page.offset <= page.limit)
+                IconAction(symbol:"chevron.left",help:"上一页",size:36){page.offset = max(0,page.offset-page.limit)}.disabled(page.offset == 0)
+                Text(String(page.offset/page.limit+1)).monospacedDigit().frame(minWidth:34)
+                IconAction(symbol:"chevron.right",help:"下一页",size:36){page.offset += page.limit}
+                    .disabled(returned == 0 || page.offset+returned >= total || (!favorites && page.offset+page.limit > 10000))
+            }
+            Spacer(minLength:0)
+        }.padding(.top,13).padding(.bottom,marked.isEmpty ? 8:68).padding(.leading,8)
     }
 
     private func field<Editor:View>(_ name:String,@ViewBuilder editor:()->Editor)->some View {
@@ -361,7 +428,7 @@ struct ProjectBrowser:View {
                 if let chooseArchive {
                     Action(title:"安装已有整合包",run:chooseArchive).disabled(store.preview || store.locked)
                 }
-                Action(title:"重置条件"){draft = DownloadFilter()}
+                Action(title:"重置条件"){draft = DownloadFilter();if favorites {perform(apply:true)}}
                 Action(title:"应用筛选",prominent:true){perform(apply:true)}
             }
         }.padding(.horizontal,14).padding(.vertical,12).frosted()
@@ -372,18 +439,31 @@ private struct ProjectRow:View {
     @EnvironmentObject private var store:WorkbenchStore
     @Environment(\.workbench) private var style
     let item:Project
-    let showNotes:Bool
+    let showNotes:Bool?
+    let selecting:Bool
+    let mark:()->Void
+    @State private var localNote = false
+    private var age:String {
+        guard let stamp = item.updated,let date = ISO8601DateFormatter().date(from:stamp) else {return ""}
+        let format = RelativeDateTimeFormatter()
+        format.locale = Locale(identifier:"zh_CN")
+        format.unitsStyle = .abbreviated
+        return " · "+format.localizedString(for:date,relativeTo:Date())
+    }
     var body:some View {
         VStack(alignment:.leading,spacing:0) {
             HStack(spacing:0) {
-                DownloadBand(select:{store.nav.push(.project(item))}) {
+                DownloadBand(select:{if selecting {mark()} else {store.nav.push(.project(item))}}) {
                     ProjectMark(project:item)
                     VStack(alignment:.leading,spacing:2) {
                         HStack(spacing:6) {
                             Text(item.title).font(.system(size:15,weight:.semibold)).layoutPriority(1)
-                            if let tag = item.tags?.first {
-                                Text(item.tagName(tag)).font(.system(size:11)).padding(.horizontal,6).padding(.vertical,2)
-                                    .background(style.selection,in:Capsule())
+                            if let tags = item.tags,!tags.isEmpty {
+                                ViewThatFits(in:.horizontal) {
+                                    tagsView(tags,count:3)
+                                    tagsView(tags,count:1)
+                                    Text("+\(tags.count)").font(.caption)
+                                }.help(tags.map(item.tagName).joined(separator:" · "))
                             }
                         }
                         let details = [item.loaderLabel,item.rangeLabel,"Modrinth"].filter{!$0.isEmpty}
@@ -392,18 +472,30 @@ private struct ProjectRow:View {
                     if item.downloads > 0 {
                         VStack(alignment:.trailing,spacing:2) {
                             Text(item.countLabel).font(.system(size:14,weight:.semibold))
-                            Text("下载").font(.system(size:11)).opacity(0.78)
+                            Text("下载"+age).font(.system(size:11)).opacity(0.78).lineLimit(1)
                         }.frame(minWidth:64,alignment:.trailing)
                     }
                 }.help(item.title+"\n"+item.summary)
-                ProjectHeart(project:item)
+                ProjectHeart(project:item).disabled(selecting)
             }
-            if showNotes,let note = store.settings.resourceNotes?[item.id] {
-                Text(note).font(.system(size:12.5)).fixedSize(horizontal:false,vertical:true)
+            if let showNotes,let note = store.settings.resourceNotes?[item.id] {
+                Text(note).font(.system(size:12.5)).lineLimit(showNotes || localNote ? nil:1)
+                    .fixedSize(horizontal:false,vertical:true).onTapGesture{withAnimation(style.spring){localNote.toggle()}}
+                    .onChange(of:showNotes){_ in localNote = false}
                     .padding(.horizontal,12).padding(.vertical,8)
                     .frame(maxWidth:.infinity,alignment:.leading).background(style.selection,in:RoundedRectangle(cornerRadius:8))
                     .padding(.leading,52).padding(.trailing,10).padding(.vertical,5)
             }
         }
+    }
+
+    private func tagsView(_ tags:[String],count:Int)->some View {
+        HStack(spacing:4) {
+            ForEach(tags.prefix(count),id:\.self) {tag in
+                Text(item.tagName(tag)).font(.system(size:11)).padding(.horizontal,6).padding(.vertical,2)
+                    .background(style.selection,in:Capsule())
+            }
+            if tags.count > count {Text("+\(tags.count-count)").font(.caption)}
+        }.fixedSize()
     }
 }

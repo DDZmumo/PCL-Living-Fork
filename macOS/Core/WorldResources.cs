@@ -28,7 +28,8 @@ internal static partial class Host {
         string saves = Under(instance,"saves");
         string destination = Under(saves,id);
         if (Path.Exists(destination)) throw new IOException("同名存档已存在，请更改地图名称。");
-        using var zip = ZipFile.OpenRead(source);
+        using var archive = File.OpenRead(source);
+        using var zip = new ZipArchive(new TransferMetrics.Reader(archive), ZipArchiveMode.Read);
         if (zip.Entries.Count is 0 or > 100_000) throw new IOException("地图文件数量异常。");
         long size = 0;
         var levels = new List<string>();
@@ -49,11 +50,15 @@ internal static partial class Host {
             long processed = 0;
             int files = 0;
             byte[] buffer = new byte[65536];
-            foreach (var item in zip.Entries) {
+            var selected = zip.Entries.Where(item => {
+                if (!item.FullName.StartsWith(prefix,StringComparison.Ordinal) || item.Name.Length == 0) return false;
+                string path = item.FullName[prefix.Length..];
+                return path is not ("session.lock" or ".DS_Store") && !path.StartsWith("__MACOSX/",StringComparison.Ordinal);
+            }).ToList();
+            TransferMetrics.BeginBatch(selected.Count);
+            foreach (var item in selected) {
                 token.ThrowIfCancellationRequested();
-                if (!item.FullName.StartsWith(prefix,StringComparison.Ordinal) || item.Name.Length == 0) continue;
                 string relative = item.FullName[prefix.Length..];
-                if (relative is "session.lock" or ".DS_Store" || relative.StartsWith("__MACOSX/")) continue;
                 identity.Verify();
                 pending.Verify();
                 string target = Under(stage,relative);
@@ -67,8 +72,10 @@ internal static partial class Host {
                     if ((written += n) > item.Length) throw new InvalidDataException("地图文件长度不符。");
                     crc = PackCrc(crc,buffer,(uint)n);
                     await output.WriteAsync(buffer.AsMemory(0,n),token);
+                    TransferMetrics.Write(n);
                 }
                 if (written != item.Length || (uint)crc != item.Crc32) throw new InvalidDataException("地图文件校验失败。");
+                TransferMetrics.FileDone();
                 processed += written;
                 if (files++ % 40 == 0) Report("导入地图",0.95*processed/Math.Max(1,size));
             }

@@ -52,7 +52,7 @@ struct FavoriteSidebar:View {
             Text("收藏资源").font(.system(size:12)).opacity(0.8).padding(.leading,12).padding(.top,12)
             ForEach([ContentType.mod,.modpack,.map,.datapack,.pack,.shader,.game]) {kind in
                 let active = store.favoriteCategory == kind
-                Button {store.favoriteCategory = kind} label:{
+                Button {if case .project = store.nav.page {store.nav.back()};store.favoriteCategory = kind} label:{
                     HStack(spacing:10) {
                         SidebarGlyph(label:kind == .game ? "实例":kind.rawValue,symbol:kind == .game ? "square.grid.2x2":kind.icon)
                         Text(kind == .game ? "实例":kind.rawValue).font(.system(size:14))
@@ -167,24 +167,5 @@ struct FavoritesContent:View {
         } else {
             ProjectBrowser(kind:store.favoriteCategory,favorites:true).id(store.favoriteCategory)
         }
-    }
-}
-
-struct ProjectSidebar:View {
-    @EnvironmentObject private var store:WorkbenchStore
-    let project:Project
-    var body:some View {
-        VStack(alignment:.leading,spacing:14) {
-            HStack(spacing:8) {
-                ProjectMark(project:project)
-                Text(project.title).font(.system(size:14,weight:.semibold)).lineLimit(2)
-                Spacer(minLength:0)
-                ProjectHeart(project:project)
-            }
-            Text([project.category?.rawValue,"Modrinth"].compactMap{$0}.joined(separator:" · "))
-                .font(.system(size:12)).opacity(0.78)
-            Divider()
-            Action(title:store.nav.active == .saved ? "返回收藏":"返回资源列表",symbol:"chevron.left") {store.nav.back()}
-        }.padding(.horizontal,8)
     }
 }

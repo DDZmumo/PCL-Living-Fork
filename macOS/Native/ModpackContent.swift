@@ -19,7 +19,7 @@ extension WorkbenchStore {
             "archive":archive.path, "digest":pack.digest, "name":name, "optional":optional.sorted(),
             "java":settings.defaultJava, "acceptInstaller":pack.requiresInstaller && acceptInstaller
         ]
-        perform("导入整合包 " + pack.title) { [self] update in
+        perform("导入整合包 " + pack.title,kind:.transfer) { [self] update in
             defer { withExtendedLifetime(lease) {} }
             let result: PublishedFile = try await Core.call(.modpack, input, report:update)
             settings.overrides[key(result.id)] = nil

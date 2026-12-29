@@ -12,7 +12,8 @@ private final class OperationChild: @unchecked Sendable {
         interrupted = true
         if process.isRunning { process.interrupt() }
     }
-    func request(_ command: Operation, data: Data, report: @escaping ProgressUpdate) throws -> Data {
+    func request(_ command: Operation, data: Data, report: @escaping ProgressUpdate,
+                 sample:(@Sendable (TransferMetrics)->Void)?) throws -> Data {
         let tool = Package.resources.appendingPathComponent("Core/WorkbenchCore")
         guard FileManager.default.isExecutableFile(atPath:tool.path) else {throw WorkbenchError("找不到工作台核心，请检查应用包。")}
         let input = Pipe(), output = Pipe()
@@ -49,6 +50,9 @@ private final class OperationChild: @unchecked Sendable {
                 defer {buffer.removeSubrange(...newline)}
                 if line.isEmpty {continue}
                 if let record = try JSONSerialization.jsonObject(with:line) as? Parameters {
+                    if let sample,let snapshot = record["metrics"] as? Parameters {
+                        sample(try JSONDecoder().decode(TransferMetrics.self,from:JSONSerialization.data(withJSONObject:snapshot)))
+                    }
                     if let value = record["progress"] as? Double, let title = record["title"] as? String {report(title,value)}
                     if let result = record["result"] {reply = try JSONSerialization.data(withJSONObject:result)}
                     if let error = record["error"] as? String {failure = error}
@@ -80,11 +84,13 @@ enum Core {
             request["rootInode"] = info.st_ino
         }
         let child = OperationChild()
+        let sample = TaskSignals.sample
+        sample?(TransferMetrics())
         let data = try JSONSerialization.data(withJSONObject:request,options:.withoutEscapingSlashes)
         let payload:Data = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { answer in
                 DispatchQueue.global(qos:.userInitiated).async {
-                    answer.resume(with:Result {try child.request(command,data:data,report:report)})
+                    answer.resume(with:Result {try child.request(command,data:data,report:report,sample:sample)})
                 }
             }
         } onCancel: {child.cancel()}

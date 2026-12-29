@@ -113,19 +113,12 @@ struct ProfileStorage {
     }
 }
 
-struct WorkItem: Identifiable {
-    let id = UUID()
-    var title:String
-    var fraction:Double = 0
-    var canCancel:Bool
-    var stopping = false
-}
 struct Message: Identifiable {
     let id = UUID()
     let text:String
 }
 enum HomeAction: Equatable {
-    case scan, install, choose, play, java, manage, progress, running, account, storage
+    case scan, install, choose, play, java, manage, progress, launching, running, account, storage
     var title:String {
         switch self {
         case .scan:return "扫描实例中"
@@ -135,7 +128,8 @@ enum HomeAction: Equatable {
         case .java:return "配置 Java"
         case .manage:return "检查实例"
         case .progress:return "查看任务"
-        case .running:return "查看日志"
+        case .launching:return "取消启动"
+        case .running:return "游戏日志"
         case .account:return "选择账号"
         case .storage:return "检查游戏目录"
         }

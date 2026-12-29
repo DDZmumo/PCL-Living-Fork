@@ -150,6 +150,7 @@ internal static partial class Host {
                 token.ThrowIfCancellationRequested();
                 int count = source.Read(buffer);
                 if (count == 0) break;
+                TransferMetrics.Read(count);
                 hash.AppendData(buffer, 0, count);
             }
             if (!Convert.ToHexString(hash.GetHashAndReset()).Equals(sha1, StringComparison.OrdinalIgnoreCase))

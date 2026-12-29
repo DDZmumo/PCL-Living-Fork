@@ -3,13 +3,18 @@ import AppKit
 import Darwin
 import SwiftUI
 
-struct GameRunRecord {
+struct GameRunRecord:Codable {
     let id:String
     let folder:URL
     let version:String
-    let started = Date()
+    var started = Date()
     var ended:Date?
     var code:Int32?
+    var manuallyStopped = false
+    var crashed = false
+    var reachedWindow = false
+    var interrupted = false
+    var volume:String?
     mutating func finish(_ code:Int32) {
         ended = Date()
         self.code = code
@@ -45,28 +50,26 @@ extension Preferences {
     }
     fileprivate var visibility:LauncherVisibility {LauncherVisibility(rawValue:launcherVisibility ?? "") ?? .keep}
 
-    @MainActor private var dimensions:CGSize {
+    @MainActor func launchSize(for launcher:NSWindow?)->CGSize {
         let fallback = CGSize(width:1280,height:720)
         switch launchSize {
         case .standard:return fallback
         case .custom:return CGSize(width:width,height:height)
-        case .launcher:return NSApp?.mainWindow?.contentView?.bounds.size ?? fallback
+        case .launcher:return launcher?.contentView?.bounds.size ?? fallback
         case .screen:
-            guard let screen = NSApp?.mainWindow?.screen ?? NSScreen.main else {return fallback}
+            guard let screen = launcher?.screen ?? NSScreen.main else {return fallback}
             return CGSize(width:screen.visibleFrame.width,height:max(240,screen.visibleFrame.height-32))
         }
     }
-    @MainActor var launchWidth:Int {Int(dimensions.width.rounded())}
-    @MainActor var launchHeight:Int {Int(dimensions.height.rounded())}
 
     @MainActor private static weak var hiddenLauncher:NSWindow?
-    @MainActor func gameWindowChanged(running:Bool) {
+    @MainActor func gameWindowChanged(running:Bool,launcher:NSWindow? = nil) {
         if !running {
             if let window = Self.hiddenLauncher,!window.isVisible {window.makeKeyAndOrderFront(nil)}
             Self.hiddenLauncher = nil
             return
         }
-        guard let window = NSApp?.mainWindow, window.isVisible, window.attachedSheet == nil else {return}
+        guard let window = launcher ?? NSApp?.windows.first(where:{$0 is WorkbenchWindow}), window.isVisible, window.attachedSheet == nil else {return}
         switch visibility {
         case .keep:break
         case .minimize:window.miniaturize(nil)

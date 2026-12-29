@@ -28,7 +28,7 @@ for file in "$core"/{WorkbenchCore,createdump,*.dylib}; do
   codesign --force --sign - "$file" 2>"$stage/sign.log" || { cat "$stage/sign.log" >&2; exit 1; }
 done
 assets=../modern/Main/Images
-cp "$assets"/Branding/{PCLLF,DefaultBackground,DefaultBackgroundNight}.png "$assets"/Blocks/{Fabric,Grass,CommandBlock,Anvil,NeoForge}.png "$assets/Skins/Steve.png" "$res/"
+cp "$assets"/Branding/{PCLLF,DefaultBackground,DefaultBackgroundNight}.png "$assets"/Blocks/{Fabric,Grass,CommandBlock,Anvil,NeoForge,GoldBlock,CobbleStone}.png "$assets/Skins/Steve.png" "$res/"
 cp "$assets"/Heads/{LTCat.jpg,DDZmumo.png,HerobrineXia.png} "$res/"
 cp -R "$assets/Links" "$res/Links"
 python3 Tools/Sidebar.py "$res"

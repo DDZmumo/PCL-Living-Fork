@@ -59,7 +59,7 @@ struct DownloadGroup<Content:View>:View {
                     HStack(spacing:8) {
                         Text(title).font(.system(size:15,weight:.semibold))
                         Spacer()
-                        if !badge.isEmpty {
+                        if !badge.isEmpty && !expanded {
                             HStack(spacing:6) {
                                 if locked {Image(systemName:"lock").font(.system(size:11))}
                                 else if clear != nil {Image(systemName:"checkmark").font(.system(size:10,weight:.semibold))}
@@ -95,31 +95,31 @@ struct DownloadStatus:View {
                 Text(error).multilineTextAlignment(.center).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
                 Action(title:"重试",run:retry)
             } else {
-                ProgressView().controlSize(.large)
+                BlockLoader().frame(width:40,height:40)
                 Text(message)
             }
         }.font(.system(size:14)).frame(maxWidth:.infinity).padding(.vertical,24)
     }
 }
 
-private enum VersionChannel:String,CaseIterable {
-    case release = "正式版", preview = "预览版", ancient = "远古版", april = "愚人节版"
-}
-
-private extension GameRelease {
-    // Keep the launcher's actual identifier when classifying special versions.
-    var channel:VersionChannel {
-        if type == "release" {return .release}
-        if type == "special" || (type == "snapshot" && (date.hasSuffix("-04-01") ||
-                ["22w13oneblockatatime","23w13a_or_b","24w14potato","25w14craftmine","26w14a"].contains(id.lowercased()))) {
-            return .april
-        }
-        return type == "snapshot" ? .preview:.ancient
+struct VersionWorkspace:View {
+    @Environment(\.workbench) private var style
+    let page:Page
+    private var release:GameRelease? {
+        if case .install(let value) = page {return value}
+        return nil
     }
-    var icon:String {channel == .release ? "Grass":"CommandBlock"}
-    func description(pinned:Bool = false) -> String {
-        let label = (pinned ? "最新":"") + channel.rawValue
-        return date.isEmpty ? label : label + "，发布于 " + date.replacingOccurrences(of:"-",with:"/")
+    var body:some View {
+        ZStack {
+            ReleaseBrowser()
+                .opacity(release == nil ? 1:0)
+                .offset(x:release == nil || !style.motion ? 0:-50)
+                .disabled(release != nil).allowsHitTesting(release == nil).accessibilityHidden(release != nil)
+            if let release {
+                InstallForm(release:release).id(release.id)
+                    .transition(style.motion ? .opacity.combined(with:.offset(x:50)):.identity)
+            }
+        }.animation(style.motion ? .easeOut(duration:0.25):nil,value:release?.id)
     }
 }
 
@@ -131,10 +131,12 @@ private struct ReleaseBrowser:View {
     @State private var error:String?
     @State private var query = ""
     @State private var find = false
+    @State private var older:GameRelease?
     @FocusState private var searchFocus:Bool
     @State private var opened:Set<VersionChannel> = []
 
     private func select(_ item:GameRelease) {
+        if item.canInstall == false {older = item;return}
         store.downloadHistory.catalogChannel = Set(opened.map(\.rawValue))
         store.downloadHistory.catalogQuery = query
         store.nav.push(.install(item))
@@ -144,7 +146,7 @@ private struct ReleaseBrowser:View {
             HStack(spacing:16) {
                 BlockIcon(asset:item.icon,size:44)
                 VStack(alignment:.leading,spacing:0) {
-                    Text(item.id).font(.system(size:24,weight:.semibold)).lineLimit(1).minimumScaleFactor(0.64)
+                    Text(item.displayID).font(.system(size:24,weight:.semibold)).lineLimit(1).minimumScaleFactor(0.64)
                     Text(item.description(pinned:true)).font(.system(size:12.5)).opacity(0.78)
                         .padding(.top,3).lineLimit(2)
                     Text("安装 →").font(.system(size:13,weight:.semibold)).padding(.top,10)
@@ -155,27 +157,24 @@ private struct ReleaseBrowser:View {
 
     private func rows(_ list:[GameRelease]) -> some View {
         // The WPF expander virtualizes the large version groups in an inner viewport.
-        let visible = min(6,list.count)
+        let height = min(440,52*list.count)
         return ScrollView {
             LazyVStack(spacing:0) {
                 ForEach(list) {item in
                     DownloadBand(select:{select(item)}) {
                         BlockIcon(asset:item.icon,size:32)
-                        DownloadCaption(title:item.id,info:item.description())
-                    }.help(item.description())
+                        DownloadCaption(title:item.displayID,info:item.description())
+                        if item.canInstall == false {Text("仅下载").font(.system(size:12)).opacity(0.74)}
+                    }.help(item.description()).contextMenu {DownloadVersionActions(item:item)}
                 }
             }
-        }.frame(height:CGFloat(52*visible))
+        }.frame(height:CGFloat(height))
     }
 
     @ViewBuilder private func body(_ releases:[GameRelease]) -> some View {
         let term = query.trimmingCharacters(in:.whitespacesAndNewlines)
         let groups = Dictionary(grouping:releases,by:\.channel)
-        let release = groups[.release]?.first
-        let preview = groups[.preview]?.first
-        let previewNewer = release == nil || (preview?.date ?? "") > (release?.date ?? "") ||
-            (preview?.date == release?.date && releases.first(where:{$0 == preview || $0 == release}) == preview)
-        let pinned = [release, previewNewer ? preview:nil].compactMap{$0}
+        let pinned = GameRelease.pinned(releases)
         VStack(alignment:.leading,spacing:10) {
             HStack(spacing:4) {
                 if find {
@@ -195,7 +194,7 @@ private struct ReleaseBrowser:View {
             if term.isEmpty {
                 HStack(spacing:12) {ForEach(pinned) {tile($0)}}
             } else {
-                let result = releases.filter{$0.id.localizedCaseInsensitiveContains(term)}
+                let result = releases.filter{$0.id.localizedCaseInsensitiveContains(term) || $0.displayID.localizedCaseInsensitiveContains(term)}
                 if result.isEmpty {EmptyViewHint(symbol:"magnifyingglass",title:"没有匹配的版本",note:"请尝试其他版本号。")}
                 else {rows(result).padding(10).frosted(radius:14)}
             }
@@ -221,6 +220,13 @@ private struct ReleaseBrowser:View {
                 DownloadStatus(message:"正在读取 Minecraft 版本列表",error:error){generation += 1}
                     .frosted().padding(24).frame(maxHeight:.infinity)
             }
+        }
+        .alert("此版本仅支持单独下载",isPresented:Binding(get:{older != nil},set:{if !$0 {older = nil}}),presenting:older) {item in
+            Button("另存为") {store.saveVersion(item,server:false)}
+            Button("下载服务端") {store.saveVersion(item,server:true)}
+            Button("取消",role:.cancel){}
+        } message:{ item in
+            Text("Minecraft "+item.id+" 不提供 Apple 芯片所需的原生库，无法在当前启动器中直接安装。")
         }
         .task(id:generation) {
             error = nil
@@ -300,25 +306,46 @@ private struct ComponentCard:View {
         if selection == component {return version}
         if incompatible {return "与 "+selection.rawValue+" 不兼容"}
         if error != nil {return "加载失败"}
-        if options?.isEmpty == true {return "无可用版本"}
-        return options == nil && !store.preview ? "加载中…":"未选择"
+        if options?.isEmpty == true {return "无"}
+        return options == nil && !store.preview ? "获取中……":"可以添加"
+    }
+
+    private func row(_ entry:LoaderList.Entry,hint:String? = nil)->some View {
+        let info = hint ?? (component == .forge ? "":entry.recommended ? "稳定版":"测试版")
+        return DownloadBand(select:{select(component,entry.version);expanded = false}) {
+            BlockIcon(asset:component.asset,size:32)
+            DownloadCaption(title:entry.version.replacingOccurrences(of:"+build",with:""),info:info)
+            if selection == component && version == entry.version {Image(systemName:"checkmark")}
+        }
+    }
+
+    private func highlights(_ list:[LoaderList.Entry])->[(option:LoaderList.Entry,hint:String)] {
+        guard component.requiresInstaller,list.count > 1 else {return []}
+        var result:[(LoaderList.Entry,String)] = []
+        let stable = list.first(where:{$0.recommended})
+        let latest = list.max {$0.version.compare($1.version,options:.numeric) == .orderedAscending}
+        if let stable {result.append((stable,component == .forge ? "推荐版":"最新稳定版"))}
+        if let latest,latest.version != stable?.version {result.append((latest,component == .forge ? "最新版":"最新测试版"))}
+        return result
     }
 
     var body:some View {
         DownloadGroup(title:component.rawValue,expanded:$expanded,badge:badge,locked:unavailable,
-                      clear:selection == component ? {select(.vanilla,"")} : nil) {
+                      clear:selection == component ? {select(.vanilla,"");expanded = false} : nil) {
             if let options {
+                let featured = highlights(options)
                 ScrollView {
-                    LazyVStack(spacing:0) {
-                        ForEach(options,id:\.version) {option in
-                            DownloadBand(select:{select(component,option.version);expanded = false}) {
-                                BlockIcon(asset:component.asset,size:32)
-                                DownloadCaption(title:option.version,info:option.recommended ? "推荐版本":component.rawValue)
-                                if selection == component && version == option.version {Image(systemName:"checkmark")}
-                            }
+                    LazyVStack(alignment:.leading,spacing:0) {
+                        ForEach(featured.indices,id:\.self) {index in
+                            row(featured[index].option,hint:featured[index].hint)
                         }
+                        if !featured.isEmpty {
+                            Text("全部版本 (\(options.count))").font(.system(size:14))
+                                .padding(.leading,6).padding(.top,13).padding(.bottom,4)
+                        }
+                        ForEach(options,id:\.version) {option in row(option)}
                     }
-                }.frame(height:CGFloat(min(options.count,5)*52))
+                }.frame(height:min(440,CGFloat((options.count+featured.count)*52 + (featured.isEmpty ? 0:36))))
             } else if store.preview {
                 EmptyView()
             } else {
@@ -344,17 +371,19 @@ private struct ComponentCard:View {
 struct InstallForm:View {
     @EnvironmentObject private var store:WorkbenchStore
     let release:GameRelease
-    @State private var loader = Loader.vanilla
-    @State private var version = ""
+    @State private var choice:VersionOptions
+    @State private var apiLoading = false
+    private var loader:Loader {choice.loader}
+    private var version:String {choice.version}
+    private var name:String {choice.name}
     @State private var trustInstaller = false
-    @State private var name:String
     @State private var accepted = false
     @State private var checked:URL?
     @State private var occupied = false
 
     init(release:GameRelease) {
         self.release = release
-        _name = State(initialValue:release.id)
+        _choice = State(initialValue:VersionOptions(game:release.id))
     }
 
     private var issue:String? {
@@ -364,18 +393,33 @@ struct InstallForm:View {
               !name.hasPrefix("."), !name.hasSuffix("."),
               name.rangeOfCharacter(from:.controlCharacters.union(.init(charactersIn:"/\\:"))) == nil
         else {return "请去掉路径分隔符、冒号、首尾空格和首尾的点。"}
-        guard name.utf16.count <= 120, name.utf8.count <= 200 else {return "名称过长，请缩短实例名。"}
+        guard name.utf16.count <= 70, name.utf8.count <= 200 else {return "名称过长，请缩短实例名。"}
         if store.scan.instances.contains(where:{$0.id == name}) {return "已有同名实例，请更换名称。"}
         return nil
     }
 
     private func select(_ component:Loader,_ selected:String) {
-        if name == release.id + loader.suffix {name = release.id + component.suffix}
         trustInstaller = false
-        loader = component
-        version = selected
+        if component != .fabric {apiLoading = false}
+        else if choice.loader != .fabric {apiLoading = true}
+        choice.change(component,selected)
     }
-
+    private var components:[Loader] {
+        var result:[Loader] = []
+        if release.forgeAvailable ?? (release.type == "release") {result.append(.forge)}
+        if release.date.isEmpty || release.date >= "2023-06-11" {result.append(.neoforge)}
+        result.append(.fabric)
+        return result
+    }
+    private var canStart:Bool {
+        !store.preview && !store.locked && !store.scanning && accepted && issue == nil &&
+        checked == store.folder(name) && !occupied && !apiLoading &&
+        (loader == .vanilla || !version.isEmpty) && (!loader.requiresInstaller || trustInstaller)
+    }
+    private func start() {
+        guard canStart else {return}
+        store.install(release,loader:loader,version:version,name:name,acceptInstaller:trustInstaller,fabricApi:choice.api?.id)
+    }
     var body:some View {
         let error = issue
         let path = error == nil ? store.folder(name) : nil
@@ -386,9 +430,10 @@ struct InstallForm:View {
                     HStack(spacing:10) {
                         IconAction(symbol:"arrow.left",help:"返回版本列表",size:30) {store.nav.back()}
                         BlockIcon(asset:loader == .vanilla ? release.icon:loader.asset,size:32)
-                        TextField("版本名称",text:$name).textFieldStyle(.plain)
-                            .padding(.horizontal,10).frame(height:34)
-                            .background(.primary.opacity(0.06),in:RoundedRectangle(cornerRadius:8))
+                        TextField("版本名称",text:Binding(get:{name},set:{value in
+                            choice.name = value
+                            choice.nameEdited = true
+                        })).glassInput().onSubmit{start()}
                             .accessibilityLabel("版本名称")
                     }
                     if let error {
@@ -399,13 +444,22 @@ struct InstallForm:View {
                         InstallLocation(url:path).padding(.leading,42)
                     }
                 }.padding(20).frosted(radius:14)
-                if loader == .fabric {
-                    Label("大多数 Fabric 模组还需要 Fabric API。安装完成后可在模组页下载。",systemImage:"info.circle")
+                if loader == .fabric && choice.api == nil && !apiLoading {
+                    Label("如果不安装 Fabric API，大多数 Mod 都会无法使用！",systemImage:"exclamationmark.circle")
                         .padding(12).frame(maxWidth:.infinity,alignment:.leading).frosted()
                 }
-                ForEach([Loader.forge,.neoforge,.fabric],id:\.self) {component in
+                ForEach(components,id:\.self) {component in
                     ComponentCard(release:release,component:component,selection:loader,version:version,select:select)
                 }
+                if loader == .fabric {
+                    FabricApiCard(choice:$choice,loading:$apiLoading)
+                }
+                HStack(spacing:10) {
+                    Text("OptiFine").font(.system(size:15,weight:.semibold))
+                    Spacer()
+                    Image(systemName:"lock").font(.system(size:11))
+                    Text("当前 Mac 版暂不支持").font(.system(size:12.5))
+                }.frame(minHeight:36).padding(.horizontal,18).padding(.vertical,10).frosted(radius:14).opacity(0.55)
                 VStack(alignment:.leading,spacing:10) {
                     if loader.requiresInstaller {
                         Toggle("允许下载、校验并运行 \(loader.rawValue) 官方 Java 安装器",isOn:$trustInstaller)
@@ -419,16 +473,19 @@ struct InstallForm:View {
                     Text(store.settings.autoSelect == false && store.current != nil ? "保留当前启动实例":"完成后自动选中新实例")
                         .font(.system(size:12)).opacity(0.76)
                 }.padding(14).frame(maxWidth:.infinity,alignment:.leading).frosted()
-            }.padding(.bottom,38)
-        }.overlay(alignment:.bottom) {
-            Button {
-                store.install(release,loader:loader,version:version,name:name,acceptInstaller:trustInstaller)
-            } label:{
-                Label("开始下载",systemImage:"square.and.arrow.down")
-                    .font(.system(size:14,weight:.semibold)).padding(.horizontal,16).frame(height:38).frosted(radius:8)
-            }.buttonStyle(Feedback()).padding(.bottom,14)
-                .disabled(store.preview || store.locked || store.scanning || !accepted || path == nil || checked != path ||
-                          occupied || (loader != .vanilla && version.isEmpty) || (loader.requiresInstaller && !trustInstaller))
+            }
+        }
+        // Reserve the 38-point action, its 14-point inset and the edge gap
+        // outside the scroll viewport. At compact heights it must never cover
+        // the license link or the installer's confirmation checkbox.
+        .padding(.bottom,58)
+        .overlay(alignment:.bottom) {
+            Button(action:start) {
+                HStack(spacing:9) {
+                    SidebarGlyph(label:"备份与还原",symbol:"square.and.arrow.down")
+                    Text("开始下载").font(.system(size:14,weight:.semibold))
+                }.padding(.horizontal,16).frame(height:38).frosted(radius:8)
+            }.buttonStyle(Feedback()).padding(.bottom,14).disabled(!canStart)
         }
         .task(id:path) {
             guard let path,!store.preview else {return}

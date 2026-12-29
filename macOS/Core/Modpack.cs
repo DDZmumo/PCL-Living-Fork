@@ -153,6 +153,7 @@ internal static partial class Host {
         using var idle = CancellationTokenSource.CreateLinkedTokenSource(token);
         var timeout = TimeSpan.FromSeconds(45);
         idle.CancelAfter(timeout);
+        using var slot = member.Entry == null ? new TransferMetrics.DownloadSlot():null;
         using var response = member.Entry == null
             ? await Net.GetAsync(PackSource(member.Urls[0]), HttpCompletionOption.ResponseHeadersRead, idle.Token)
             : null;
@@ -169,11 +170,13 @@ internal static partial class Host {
             idle.CancelAfter(timeout);
             int count = await source.ReadAsync(buffer, idle.Token);
             if (count == 0) break;
+            if (member.Entry == null) TransferMetrics.Download(count);
             if (output.Position + count > member.Bytes) throw new InvalidDataException("文件内容超过声明的大小：" + member.Relative);
             sha1.AppendData(buffer, 0, count);
             sha512?.AppendData(buffer, 0, count);
             if (member.Entry != null) crc = PackCrc(crc, buffer, (uint)count);
             await output.WriteAsync(buffer.AsMemory(0, count), token);
+            TransferMetrics.Write(count);
         }
         string digest = "sha1:" + Convert.ToHexStringLower(sha1.GetHashAndReset());
         if (output.Position != member.Bytes || member.Entry != null && member.Entry.Crc32 != crc || sha512 != null &&
@@ -181,6 +184,7 @@ internal static partial class Host {
             throw new InvalidDataException("整合包文件校验失败：" + member.Relative);
         member.Hash = digest;
         member.Payload = path;
+        TransferMetrics.FileDone();
     }
 
     private static Task<object> Modpack(JObject input, CancellationToken token) => Modpack(input, token, RunInstaller);
@@ -198,11 +202,11 @@ internal static partial class Host {
         await using var original = File.OpenRead(path);
         async Task<string> Fingerprint() {
             original.Position = 0;
-            return Convert.ToHexStringLower(await SHA256.HashDataAsync(original, token));
+            return Convert.ToHexStringLower(await SHA256.HashDataAsync(new TransferMetrics.Reader(original), token));
         }
         string digest = await Fingerprint();
         original.Position = 0;
-        using var zip = InstanceResourcePackageRules.OpenRead(original, leaveOpen: true);
+        using var zip = InstanceResourcePackageRules.OpenRead(new TransferMetrics.Reader(original), leaveOpen: true);
         var pack = await ReadModpack(zip, token);
         var entries = pack.Files.Values;
         if (input.Value<string>("action") == "preview") {
@@ -238,13 +242,16 @@ internal static partial class Host {
             string folder = Under(root, stage);
             var chosen = entries.Where(item => !item.OptionalFile || optional.Contains(item.Relative!)).ToList();
             // A ZipArchive has one seek cursor. Extract local members serially.
+            TransferMetrics.BeginBatch(chosen.Count);
             Report("解压整合包配置", 0.04);
             foreach (var item in chosen.Where(item => item.Entry != null)) await SavePackFile(folder, item, token);
             if (digest != await Fingerprint()) throw new IOException("整合包在解压时发生了变化，请重试。");
             var downloads = chosen.Where(item => item.Entry == null).ToArray();
             int count = 0;
             object gate = new();
-            await Parallel.ForEachAsync(downloads, new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = token },
+            const int threads = 6;
+            TransferMetrics.BeginBatch(downloads.Length,threads);
+            await Parallel.ForEachAsync(downloads, new ParallelOptions { MaxDegreeOfParallelism = threads, CancellationToken = token },
                 async (item, cancel) => {
                     await SavePackFile(folder, item, cancel);
                     lock (gate) {

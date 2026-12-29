@@ -15,15 +15,17 @@ import AVFoundation
         let initialSettings = store.settings
         let initialNavigation = store.nav
         let initialMode = store.accountMode
+        let initialOutput = store.output
+        let initialRun = store.lastRun
         defer {
+            store.previewTask(nil)
+            store.previewLog(initialOutput,run:initialRun)
             store.nav = initialNavigation
             store.settings = initialSettings
             store.accountMode = initialMode
         }
-        // Use only in-memory preview identities. Switching the selected ID moves
-        // the actual account deck, including its depth and overlap animations.
-        let traveler = LocalPlayer(id:"aabbccddeeff40118090987654321012",name:"Traveler")
-        store.settings.offlineProfiles = [traveler,LocalPlayer(id:"ffeeddccbbaa482286290123456789ab",name:"Sky")]
+        var recordingView = view
+        store.previewLog([],run:nil)
         window.layoutIfNeeded()
         let width = Int(view.bounds.width), height = Int(view.bounds.height)
         guard width > 0,height > 0,width%2 == 0,height%2 == 0,
@@ -78,7 +80,7 @@ import AVFoundation
                     try await Task.sleep(for:.milliseconds(4))
                 }
                 try autoreleasepool {
-                    let (pixel,signature) = try capture(view,image:image,pool:pool,width:width,height:height)
+                    let (pixel,signature) = try capture(recordingView,image:image,pool:pool,width:width,height:height)
                     guard source.append(pixel,withPresentationTime:CMTime(value:number,timescale:fps)) else {
                         throw writer.error ?? WorkbenchError("无法写入视频帧。")
                     }
@@ -93,28 +95,49 @@ import AVFoundation
         let installed = Set(store.scan.instances.map(\.id))
         let game = store.downloadHistory.catalog.first(where:{$0.type == "release" && !installed.contains($0.id)}) ??
             GameRelease(id:"1.21.3",type:"release",date:"2024-10-23")
-        try await shot(27) {}
-        try await shot(30) {store.settings.expanded = true}
-        try await shot(28) {store.settings.expanded = false}
-        try await shot(40) {store.nav.push(.library)}
-        if let item = store.current {
-            try await shot(37) {store.nav.push(.instance(item.id,.overview))}
-            try await shot(26) {store.goBack()}
+        try await shot(24) {}
+        try await shot(45) {store.nav.visit(.download(.game))}
+        try await shot(45) {store.nav.push(.install(game))}
+        try await shot(24) {
+            store.nav.back()
+            store.previewTask(FlowPreview.transfer(0.39))
         }
-        try await shot(38) {store.nav.visit(.download(.game))}
-        try await shot(39) {store.nav.push(.install(game))}
-        try await shot(26) {store.goBack()}
-        try await shot(37) {store.nav.visit(.settings(.appearance))}
-        try await shot(35) {store.settings.theme = .light}
-        try await shot(34) {store.nav.visit(.home)}
-        try await shot(48) {store.openAccounts(.offline)}
-        try await shot(36) {store.settings.playerID = traveler.id}
-        try await shot(40) {store.openAccounts(.microsoft)}
-        try await shot(34) {store.settings.theme = .dark}
-        try await shot(38) {
-            store.goBack()
-            store.settings.playerID = initialSettings.playerID
+        try await shot(38) {store.openTaskManager()}
+        try await shot(34) {store.previewTask(FlowPreview.transfer(0.6953))}
+        try await shot(30) {store.previewTask(FlowPreview.transfer(0.9683))}
+        try await shot(32) {store.previewTask(nil);store.nav.back()}
+        try await shot(45) {store.nav.visit(.download(.mod))}
+        try await shot(58) {store.nav.push(.project(FlowPreview.items[0]))}
+        try await shot(25) {store.goBack()}
+        try await shot(32) {store.nav.visit(.home)}
+        for f in [0.07,0.13,0.29,0.398,0.5837,0.72,0.849,0.947,1.0] {
+            try await shot(18) {store.previewTask(FlowPreview.launch(f))}
         }
+        if let current = store.current {
+            var run = GameRunRecord(id:current.id,folder:store.folder(current.id),version:current.version,
+                                    started:Date().addingTimeInterval(-7),reachedWindow:true)
+            try await shot(32) {
+                store.previewTask(nil)
+                store.previewLog(Array(FlowPreview.output.prefix(6)),run:run)
+            }
+            let logWindow = WorkbenchWindow(frame:window.frame)
+            let log = NSHostingView(rootView:GameLogView().environmentObject(store))
+            logWindow.contentView = log
+            logWindow.setContentSize(view.bounds.size)
+            logWindow.orderBack(nil)
+            defer {logWindow.orderOut(nil);logWindow.contentView = nil}
+            logWindow.layoutIfNeeded()
+            recordingView = log
+            for n in [6,9,12,FlowPreview.output.count] {
+                try await shot(20){store.previewLog(Array(FlowPreview.output.prefix(n)),run:run)}
+            }
+            run.finish(0)
+            try await shot(26) {store.previewLog(FlowPreview.output+["游戏退出，代码 0"],run:run)}
+            recordingView = view
+            try await shot(42) {store.nav.visit(.tools(.console))}
+            try await shot(37) {store.settings.theme = .light}
+        }
+        try await shot(30) {store.nav.visit(.home)}
 
         guard frames.count >= 20,movingShots >= 3 else {
             throw WorkbenchError("动效录制缺少过渡帧（\(frames.count) 个画面）。请检查系统的减少动态效果设置。")

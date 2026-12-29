@@ -19,12 +19,17 @@ import SwiftUI
         do {
             try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
             try WorkspaceChecks.motion()
+            try VersionDownloadChecks.run()
+            try ResourcePageTests.run()
             try await WorkspaceChecks.identities(directory)
             try await AccountTests.run()
             print("PASS Microsoft session and Keychain adapter (mocked)")
             try await GameProcessTests.run(directory)
+            try await LaunchTaskChecks.run(directory)
             print("PASS Java argument pipe, child lifetime and redaction")
             try await LibraryTests.run(directory)
+            try await RunReportTests.run(directory)
+            try await GameLogTests.run()
             print("PASS recent save, instance clone, collision refusal and isolated worlds")
             try await LocalTests.run(directory)
             try await ModpackTests.run(directory)
@@ -165,7 +170,8 @@ import SwiftUI
             GameRelease(id:"25w02a",type:"snapshot",date:"2025-01-08"),
             GameRelease(id:"1.21.4",type:"release",date:"2024-12-03"),
             GameRelease(id:"1.21.1",type:"release",date:"2024-08-08"),
-            GameRelease(id:"24w14potato",type:"snapshot",date:"2024-04-01")]
+            GameRelease(id:"24w14potato",type:"special",date:"2024-04-01"),
+            GameRelease(id:"b1.8",type:"old_beta",date:"2011-09-14",canInstall:false)]
         store.openAccounts(.offline)
         try await capture("accounts")
         store.accountMode = .microsoft
@@ -215,6 +221,7 @@ import SwiftUI
         try await capture("install")
         store.nav.back()
         try require(store.nav.page == .download(.game),"安装页原路返回")
+        try await FlowPreview.pages(store:store,out:previews,capture:capture)
         store.nav.replace(.download(.modpack))
         try await capture("modpack")
         store.nav.replace(.download(.map))

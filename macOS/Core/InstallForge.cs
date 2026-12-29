@@ -53,12 +53,14 @@ internal static partial class Host {
         try {
             string workspace = Root(new JObject { ["root"] = temp.FullName });
             string jar = Under(workspace, "installer.jar");
+            TransferMetrics.BeginBatch(1);
             await using (var file = new FileStream(jar, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 65536, true)) {
                 await FetchInstallFile(plan.Url, file, 64 * 1024 * 1024, token);
                 file.Position = 0;
-                if (!Convert.ToHexString(await SHA256.HashDataAsync(file, token)).Equals(digest, StringComparison.OrdinalIgnoreCase))
+                if (!Convert.ToHexString(await SHA256.HashDataAsync(new TransferMetrics.Reader(file), token)).Equals(digest, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("安装器 SHA-256 校验失败，已停止执行。");
             }
+            TransferMetrics.FileDone();
             JObject overlay, installer;
             using (var archive = ZipFile.OpenRead(jar)) {
                 installer = InstallerDocument(archive, "install_profile.json");
@@ -76,7 +78,7 @@ internal static partial class Host {
             var vanilla = (JObject)profile.DeepClone();
             vanilla["id"] = plan.Game;
             await File.WriteAllTextAsync(Under(parent, plan.Game + ".json"), vanilla.ToString(), token);
-            File.Copy(Under(root, stage, id + ".jar"), Under(parent, plan.Game + ".jar"));
+            FileTaskProgress.Copy(Under(root, stage, id + ".jar"), Under(parent, plan.Game + ".jar"), token, null);
             await File.WriteAllTextAsync(Under(workspace, "launcher_profiles.json"), """{"profiles":{},"settings":{},"version":3}""", token);
             ((JArray)profile["libraries"]!).Merge(extra);
             ((JObject)profile["arguments"]!).Merge(arguments);
@@ -88,7 +90,9 @@ internal static partial class Host {
             Report($"运行 {plan.Loader} 官方客户端安装器", 0.73);
             privateRoot.Verify();
             instance.Verify();
-            await process(plan.Java, workspace, jar, token);
+            TransferMetrics.ExternalInstaller(true);
+            try { await process(plan.Java, workspace, jar, token); }
+            finally { TransferMetrics.ExternalInstaller(false); }
             token.ThrowIfCancellationRequested();
             privateRoot.Verify();
             instance.Verify();
@@ -113,6 +117,7 @@ internal static partial class Host {
                 }
                 artifacts[name] = descriptor;
             }
+            TransferMetrics.BeginBatch(artifacts.Count);
             foreach (var (name, descriptor) in artifacts) {
                 token.ThrowIfCancellationRequested();
                 string relative = LibraryPath(name);
@@ -120,7 +125,7 @@ internal static partial class Host {
                 if (new FileInfo(source) is not { Exists: true, Length: > 0 and <= 536870912 } file)
                     throw new IOException($"安装器未生成完整的 {Path.GetFileName(source)}。");
                 await using var stream = File.OpenRead(source);
-                string sha = Convert.ToHexStringLower(await SHA1.HashDataAsync(stream, token));
+                string sha = Convert.ToHexStringLower(await SHA1.HashDataAsync(new TransferMetrics.Reader(stream), token));
                 if (descriptor.Value<long?>("size") is long size && size > 0 && size != file.Length ||
                     descriptor.Value<string>("sha1") is { Length: > 0 } expected && InstallDigest(expected) != sha)
                     throw new IOException($"加载器文件与官方清单不符（{file.Name}）。");
@@ -128,17 +133,21 @@ internal static partial class Host {
                 string target = Under(root, "libraries", relative);
                 if (File.Exists(target)) {
                     await using var current = File.OpenRead(target);
-                    if (current.Length == file.Length && Convert.ToHexStringLower(await SHA1.HashDataAsync(current, token)) == sha) continue;
+                    if (current.Length == file.Length && Convert.ToHexStringLower(await SHA1.HashDataAsync(new TransferMetrics.Reader(current), token)) == sha) {
+                        TransferMetrics.FileDone();
+                        continue;
+                    }
                 }
                 Directory.CreateDirectory(Path.GetDirectoryName(Under(root, "libraries", relative))!);
                 string pending = Under(root, "libraries", Path.GetDirectoryName(relative)!, ".pcl-" + Guid.NewGuid().ToString("N") + ".part");
                 try {
                     stream.Position = 0;
-                    await using (var output = new FileStream(pending, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true))
-                        await stream.CopyToAsync(output, token);
+                    using (var output = new FileStream(pending, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536))
+                        FileTaskProgress.CopyStream(stream, output, token);
                     token.ThrowIfCancellationRequested();
                     instance.Verify();
                     File.Move(pending, Under(root, "libraries", relative), true);
+                    TransferMetrics.FileDone();
                 } finally {
                     boundDirectory?.Verify();
                     File.Delete(pending);

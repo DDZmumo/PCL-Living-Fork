@@ -27,6 +27,9 @@ struct WorkbenchView:View {
                     if palette.glass {Vibrancy(material:.underWindowBackground,dark:dark)}
                     else {palette.paper}
                     scene.layer(false).transition(.opacity).allowsHitTesting(false)
+                    if store.taskManagerActive && !store.nav.accountsVisible {
+                        DownloadThreads().allowsHitTesting(false)
+                    }
                     Workspace()
                         .modifier(WorkbenchMotion.Underlay(animatableData:store.nav.accountsVisible ? 1:0))
                         .disabled(store.nav.accountsVisible)
@@ -40,7 +43,7 @@ struct WorkbenchView:View {
                 .frame(width:proxy.size.width,height:proxy.size.height)
                 .clipShape(RoundedRectangle(cornerRadius:12))
                 .overlay(RoundedRectangle(cornerRadius:12).strokeBorder(palette.border).allowsHitTesting(false))
-                .overlay(alignment:.bottomTrailing) {taskButton}
+                .overlay(alignment:.bottomTrailing) {FloatingActions()}
                 .environment(\.wallpaperScene,scene)
                 .coordinateSpace(name:"WallpaperViewport")
             }
@@ -107,19 +110,7 @@ struct WorkbenchView:View {
             }
             .overlay(RoundedRectangle(cornerRadius:12).strokeBorder(style.border).allowsHitTesting(false))
     }
-    private var taskButton:some View {
-        Group {
-            if let work = store.work, store.nav.page != .tools(.tasks),store.nav.page != .home,!store.nav.accountsVisible {
-                Button {store.nav.visit(.tools(.tasks))} label:{
-                    HStack(spacing:10) {
-                        ProgressView(value:work.fraction).progressViewStyle(.circular).controlSize(.small)
-                        Text(work.title).lineLimit(1).font(.system(size:13))
-                    }.padding(.horizontal,14).frame(maxWidth:206,minHeight:42)
-                }.buttonStyle(Feedback()).frosted(radius:20).padding(24)
-                    .transition(style.motion ? .opacity.combined(with:.scale(scale:0.84)):.identity)
-            }
-        }.animation(style.spring,value:store.work?.id)
-    }
+
 }
 
 private struct NavigationRail:View {
@@ -200,6 +191,16 @@ private struct Workspace:View {
     @Environment(\.workbench) var style
     @State private var previous = Page.home
     private var page:Page {store.nav.page}
+    // Leave the current page mounted under the task manager to keep scroll
+    // positions, in-progress component choices and pending import leases.
+    private var source:Page {
+        if page == .tools(.tasks),let previous = store.nav.source {return previous}
+        return page
+    }
+    private var pageIdentity:Page {
+        if case .install = source {return .download(.game)}
+        return source
+    }
     private var transition:AnyTransition {
         style.motion ? WorkbenchMotion.swap(direction:page.travel(from:previous)):.identity
     }
@@ -214,7 +215,10 @@ private struct Workspace:View {
                         .transition(style.motion ? .opacity.combined(with:.scale(scale:0.96,anchor:.leading)):.identity)
                 } else {
                     ZStack {
-                        Sidebar(page:page).id(page.sidebarID)
+                        Group {
+                            if page == .tools(.tasks) {TaskMeter()}
+                            else {Sidebar(page:page)}
+                        }.id(page.sidebarID)
                             .frame(width:side).frosted()
                             .transition(transition)
                     }.frame(width:side).padding(.leading,inset).padding(.vertical,inset)
@@ -229,7 +233,12 @@ private struct Workspace:View {
                         }.padding(.leading,24).padding(.trailing,52)
                             .frame(height:36).padding(.top,40).padding(.bottom,12)
                         ZStack {
-                            PageBody(page:page).id(page).transition(transition)
+                            PageBody(page:source).id(pageIdentity)
+                                .opacity(source == page ? 1:0).disabled(source != page)
+                                .transition(transition)
+                            if source != page {
+                                StackPage {TaskList()}.transition(transition)
+                            }
                         }.frame(maxWidth:.infinity,maxHeight:.infinity).clipped()
                     }
                     .transition(transition)
@@ -251,8 +260,8 @@ private struct PageBody:View {
             case .home:EmptyView()
             case .library: LibraryContent()
             case .instance(let id,let pane):InstanceContent(id:id,pane:pane)
+            case .download(.game),.install:VersionWorkspace(page:page)
             case .download(let type):DownloadContent(kind:type)
-            case .install(let release):InstallForm(release:release)
             case .project(let project):StackPage {ResourceForm(project:project)}
             case .favorites:FavoritesContent()
             case .servers:LobbyPage()

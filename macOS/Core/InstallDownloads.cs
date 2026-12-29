@@ -44,6 +44,7 @@ internal static partial class Host {
                 using var idle = CancellationTokenSource.CreateLinkedTokenSource(token);
                 var timeout = TimeSpan.FromSeconds(45);
                 idle.CancelAfter(timeout);
+                using var slot = new TransferMetrics.DownloadSlot();
                 using var response = await Net.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, idle.Token);
                 response.EnsureSuccessStatusCode();
                 if (response.Content.Headers.ContentLength is long length &&
@@ -58,9 +59,11 @@ internal static partial class Host {
                         idle.CancelAfter(timeout);
                         int count = await source.ReadAsync(buffer.AsMemory(), idle.Token);
                         if (count == 0) break;
+                        TransferMetrics.Download(count);
                         if (output.Position + count > limit) throw new InvalidDataException("下载内容超过大小限制。");
                         hash?.AppendData(buffer, 0, count);
                         await output.WriteAsync(buffer.AsMemory(0, count), token);
+                        if (output is FileStream) TransferMetrics.Write(count);
                     }
                 } finally {
                     ArrayPool<byte>.Shared.Return(buffer);
@@ -99,7 +102,7 @@ internal static partial class Host {
         if (new FileInfo(target) is { Exists: true } existing && existing.Length <= maxSize &&
             (file.Size == null || existing.Length == file.Size)) {
             await using var current = File.OpenRead(target);
-            if (Convert.ToHexStringLower(await SHA1.HashDataAsync(current, token)) == file.Sha1) return;
+            if (Convert.ToHexStringLower(await SHA1.HashDataAsync(new TransferMetrics.Reader(current), token)) == file.Sha1) return;
         }
 
         if (!Directory.Exists(root)) throw new DirectoryNotFoundException("下载目录已移走，请重新连接磁盘。");

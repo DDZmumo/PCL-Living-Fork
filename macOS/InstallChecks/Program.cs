@@ -242,7 +242,7 @@ internal static partial class Host {
             string java = await CheckRuntimeLinks(root);
             var entry = JObject.FromObject(await Catalog(request, default))["versions"]!.Single();
             Require(entry.Value<string>("id") == "1.21.1" && entry.Value<string>("date") == "2024-08-08", "Catalog contract.");
-            await Install(request, default);
+            await CheckMetrics(request);
             await CheckLaunchPlan(root, java, "1.21.1", fabric: false, demo: true);
             await CheckLaunchPlan(root, java, "1.21.1", fabric: false, demo: false);
             await Reject<IOException>(() => Install(request, default));
@@ -275,6 +275,7 @@ internal static partial class Host {
             await CheckLaunchPlan(root, java, id, fabric: true, demo: false);
             Require(Server.AssetRequests == 1 && Server.LoaderLookups == 1, "Lost asset reuse or loader pin.");
 
+            await CheckVersionOptions(root);
             await CheckWorldLaunch(root, java);
             await CheckForge(root, java);
             await CheckModpack(root);

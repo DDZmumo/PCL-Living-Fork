@@ -9,22 +9,23 @@ internal static partial class Host {
     private const string VersionManifest = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
     private const string FabricMeta = "https://meta.fabricmc.net/v2/versions/loader/";
 
-    private static async Task<JObject[]> InstallCatalog(CancellationToken token) {
+    private static async Task<JObject[]> InstallCatalog(CancellationToken token, bool browse = false) {
         var manifest = InstallJson(await InstallText(VersionManifest, token));
         if (manifest["versions"] is not JArray versions) throw new InvalidDataException("无法读取 Minecraft 版本列表。");
         // 1.19-pre1 was the first profile with macOS ARM64 natives. Check the actual
         // libraries as well before installing, including for experimental snapshots.
         return versions.OfType<JObject>().Where(v =>
-            v.Value<string>("type") is "release" or "snapshot" &&
+            v.Value<string>("id") is {Length: > 0} &&
             DateTimeOffset.TryParse(v.Value<string>("releaseTime"), CultureInfo.InvariantCulture,
-                DateTimeStyles.AssumeUniversal, out var release) && release.UtcDateTime >= new DateTime(2022, 5, 18)).ToArray();
+                DateTimeStyles.AssumeUniversal, out var release) && (browse || CanInstall(v,release))).ToArray();
     }
 
+    private static bool CanInstall(JObject entry, DateTimeOffset time) =>
+        entry.Value<string>("type") is "release" or "snapshot" && time.UtcDateTime >= new DateTime(2022,5,18);
+
     static async Task<object> Catalog(JObject input, CancellationToken token) {
-        var entries = await InstallCatalog(token);
-        return new { versions = entries.Select(v => new {
-            id = v.Value<string>("id"), type = v.Value<string>("type"), date = v.Value<string>("releaseTime")![..10]
-        }).ToArray() };
+        var entries = await InstallCatalog(token, browse:true);
+        return new { versions = entries.Select(CatalogEntry).OrderByDescending(v => v.published) };
     }
 
     private static async Task<JObject> InstallProfile(string version, string id, bool fabric,
@@ -76,8 +77,8 @@ internal static partial class Host {
     }
 
     private static async Task WriteInstallMetadata(string root, string stage, string id, JObject profile,
-        McComponents components, CancellationToken token) {
-        var manifest = new McInstallManifest(Versions.McInstallManifestVersion, components, DateTime.UtcNow, []);
+        McComponents components, CancellationToken token, McInstallManifest.ManagedFile? api = null) {
+        var manifest = new McInstallManifest(Versions.McInstallManifestVersion, components, DateTime.UtcNow, api == null ? []:[api]);
         var config = new JObject { ["pcllfMacInstall"] = 1,
             [MmcManagementReader.ConfigManifestPropertyName] = JObject.FromObject(manifest) };
         Directory.CreateDirectory(Under(root, stage, "PCL"));
@@ -95,6 +96,8 @@ internal static partial class Host {
             _ => throw new IOException("不支持所选加载器。")
         };
         bool fabric = loader == ModLoaders.Fabric;
+        var api = input.Value<string>("fabricApi");
+        if (api != null && (!fabric || !ProjectID(api))) throw new InvalidDataException("请选择有效的 Fabric 和 Fabric API 版本。");
         string? pin = input.Value<string>("loaderVersion");
         if (pin == "") pin = null;
         if (pin != null && !VersionTag(pin)) throw new IOException("加载器版本号无效。");
@@ -112,7 +115,7 @@ internal static partial class Host {
         var staged = DirectoryBinding.Capture(Directory.CreateDirectory(Under(root, stage)).FullName);
         bool published = false;
         try {
-            await InstallContents(root, stage, id, profile, token, forge != null);
+            await InstallContents(root, stage, id, profile, token, forge != null || api != null);
             var components = new McComponents(version, []);
             if (forge != null) {
                 await InstallForge(root, stage, id, profile, forge, process, token);
@@ -121,7 +124,12 @@ internal static partial class Host {
                 components.ModLoaderVersions.Add(ModLoaders.Fabric, profile.Value<string>("fabricLoaderVersion")!);
             if (loader != ModLoaders.None)
                 Directory.CreateDirectory(Under(root, stage, "mods"));
-            await WriteInstallMetadata(root, stage, id, profile, components, token);
+            McInstallManifest.ManagedFile? managed = null;
+            if (api != null) {
+                staged.Verify();
+                (components,managed) = await InstallFabricApi(Under(root,stage),components,api,token);
+            }
+            await WriteInstallMetadata(root, stage, id, profile, components, token,managed);
             token.ThrowIfCancellationRequested();
             staged.Verify();
             PublishDirectory(Under(root, stage), Under(root, "versions", id));

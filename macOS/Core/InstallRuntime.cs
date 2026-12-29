@@ -78,6 +78,7 @@ internal static partial class Host {
                 string parent = Under(folder, Path.GetDirectoryName(path)!);
                 if (new FileInfo(Path.Combine(parent, Path.GetFileName(path))).LinkTarget != target) return false;
             }
+            TransferMetrics.BeginBatch(plan.Files.Count);
             foreach (var file in plan.Files) {
                 token.ThrowIfCancellationRequested();
                 var existing = new FileInfo(Under(folder, file.Relative));
@@ -85,7 +86,8 @@ internal static partial class Host {
                     plan.Executables.Contains(file.Relative) && !existing.UnixFileMode.HasFlag(UnixFileMode.UserExecute))
                     return false;
                 await using var stream = existing.OpenRead();
-                if (Convert.ToHexStringLower(await SHA1.HashDataAsync(stream, token)) != file.Sha1) return false;
+                if (Convert.ToHexStringLower(await SHA1.HashDataAsync(new TransferMetrics.Reader(stream), token)) != file.Sha1) return false;
+                TransferMetrics.FileDone();
             }
             return ReadJava(Under(folder, RuntimeJava))?.major == major;
         } catch (Exception e) when (e is IOException or UnauthorizedAccessException) {

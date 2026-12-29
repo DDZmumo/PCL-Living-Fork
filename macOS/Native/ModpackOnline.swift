@@ -59,13 +59,14 @@ struct ModpackOnline: View {
                     ProgressView().controlSize(.small)
                     Text("正在下载并校验整合包…")
                     Spacer()
-                    Action(title:"取消"){fetch = nil}
+                    Action(title:"任务管理"){store.openTaskManager()}
+                    Action(title:"取消"){store.cancel()}.disabled(store.work?.stopping == true)
                 }.padding(16).frosted()
             } else if let releases {
                 if releases.isEmpty {
                     EmptyViewHint(symbol:"shippingbox",title:"没有符合条件的版本",note:"这个项目还没有可用的 .mrpack 文件。")
                 } else {
-                    PackVersionList(releases:releases) {fetch = $0}
+                    PackVersionList(releases:releases,select:download)
                 }
             } else {
                 DownloadStatus(message:"正在获取版本列表"){request = UUID()}.frosted()
@@ -73,6 +74,11 @@ struct ModpackOnline: View {
         }
         .task(id:request) {
             failure = nil
+            if let pending = store.downloadHistory.pendingPack,pending.project == selected.id {
+                store.downloadHistory.pendingPack = nil
+                receive(pending.lease)
+                return
+            }
             releases = nil
             guard !store.preview else {releases = [];return}
             do {
@@ -84,21 +90,22 @@ struct ModpackOnline: View {
                 failure = error.localizedDescription
             }
         }
-        .task(id:fetch?.id) {
-            guard let fetch else { return }
-            do {
-                let lease = try PackLease(title:selected.title + " · " + fetch.number)
-                let file: PublishedFile = try await Core.call(.packFile,[
-                    "root":lease.folder.path,"project":selected.id,"revision":fetch.id,"sha512":fetch.sha512
-                ])
-                try Task.checkCancellation()
-                guard file.id == lease.file.lastPathComponent else { throw WorkbenchError("临时文件名不匹配。") }
-                receive(lease)
-            } catch {
-                guard !Task.isCancelled else { return }
-                failure = error.localizedDescription
-                self.fetch = nil
-            }
+    }
+    private func download(_ release:PackVersions.Version) {
+        guard !store.preview,!store.locked else {return}
+        fetch = release
+        store.downloadHistory.pendingPack = nil
+        store.perform("下载整合包 "+selected.title,kind:.transfer) {update in
+            defer {fetch = nil}
+            let lease = try PackLease(title:selected.title + " · " + release.number)
+            let file:PublishedFile = try await Core.call(.packFile,[
+                "root":lease.folder.path,"project":selected.id,"revision":release.id,"sha512":release.sha512
+            ],report:update)
+            try Task.checkCancellation()
+            guard file.id == lease.file.lastPathComponent else {throw WorkbenchError("临时文件名不匹配。")}
+            if store.nav.page == .project(selected) || (store.taskManagerActive && store.nav.source == .project(selected)) {receive(lease)}
+            else {store.downloadHistory.pendingPack = (selected.id,lease)}
+            return "整合包已校验 · 请在项目详情确认安装"
         }
     }
 }
@@ -108,11 +115,26 @@ private struct PackVersionList:View {
     let releases:[PackVersions.Version]
     let select:(PackVersions.Version)->Void
     @State private var open = true
-
+    @State private var version = ""
+    @State private var loader = ""
+    @State private var channel = ""
+    private func labels(_ text:String)->[String] {text.components(separatedBy:", ")}
     var body:some View {
-        DownloadGroup(title:"可用版本",expanded:$open,badge:String(releases.count)) {
+        let visible = releases.filter {
+            (version.isEmpty || labels($0.minecraft).contains(version)) &&
+            (loader.isEmpty || labels($0.loaders).contains(loader)) && (channel.isEmpty || $0.channel == channel)
+        }
+        let games = Array(Set(releases.flatMap{labels($0.minecraft)})).sorted{$0.localizedStandardCompare($1) == .orderedDescending}
+        let loaders = Array(Set(releases.flatMap{labels($0.loaders)})).sorted()
+        HStack(spacing:8) {
+            DownloadChoice(label:"游戏版本",value:$version,options:[""]+games,title:{$0.isEmpty ? "全部版本":$0})
+            DownloadChoice(label:"加载器",value:$loader,options:[""]+loaders,title:{$0.isEmpty ? "全部加载器":$0.capitalized})
+            DownloadChoice(label:"发布类型",value:$channel,options:["","release","beta","alpha"],title:{["":"全部类型","release":"正式版","beta":"测试版","alpha":"预览版"][$0] ?? $0})
+        }.padding(16).frosted(radius:14)
+        DownloadGroup(title:"可用版本",expanded:$open,badge:String(visible.count)) {
             LazyVStack(spacing:0) {
-                ForEach(releases) {release in
+                if visible.isEmpty {Text("没有符合条件的版本。").padding(12)}
+                ForEach(visible) {release in
                     DownloadBand(select:{select(release)}) {
                         BlockIcon(asset:release.channel == "release" ? "Grass":"CommandBlock",size:32)
                         DownloadCaption(title:release.number,

@@ -17,6 +17,7 @@ internal static partial class Host {
 
     private static async Task<object> LoaderVersions(JObject input, CancellationToken token) {
         string game = Name(input.Value<string>("id") ?? "");
+        if (input.Value<string>("loader") == "fabric-api") return await FabricApiList(game,token);
         var versions = await LoaderEntries(game, input.Value<string>("loader") ?? "", token);
         return new { versions };
     }

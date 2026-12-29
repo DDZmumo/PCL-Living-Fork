@@ -20,6 +20,7 @@ final class Launcher:NSObject,NSApplicationDelegate,NSWindowDelegate {
         let frame = NSRect(x:0,y:0,width:1080,height:660)
         let w = WorkbenchWindow(frame:frame)
         window = w
+        store.launcherWindow = w
         w.dismiss = { [weak store] in
             guard let store else {return false}
             if store.panel != nil {store.panel = nil;return true}
@@ -71,6 +72,8 @@ final class Launcher:NSObject,NSApplicationDelegate,NSWindowDelegate {
         command(game,"选择实例…","o",83)
         command(game,"刷新实例","r",84)
         command(game,"账号管理…","7",85)
+        command(game,"任务管理","t",88)
+        command(game,"游戏日志","l",89)
         let navigation = group("前往")
         for (index,section) in SectionID.allCases.enumerated() {command(navigation,section.rawValue,String(index+1),index)}
         navigation.addItem(.separator())
@@ -87,7 +90,8 @@ final class Launcher:NSObject,NSApplicationDelegate,NSWindowDelegate {
     }
 
     @objc private func choose(_ sender:NSMenuItem) {
-        guard window.attachedSheet == nil,store.panel == nil else {return}
+        guard NSApp.modalWindow == nil,window.attachedSheet == nil,store.panel == nil else {return}
+        if sender.tag != 87 && sender.tag != 89 {store.showLauncher()}
         if store.nav.accountsVisible && [82,84].contains(sender.tag) {return}
         var tx = Transaction(animation:nil)
         tx.disablesAnimations = true
@@ -100,6 +104,8 @@ final class Launcher:NSObject,NSApplicationDelegate,NSWindowDelegate {
             case 84:if !store.locked {store.refresh()}
             case 85:store.toggleAccounts()
             case 86:store.goBack()
+            case 88:store.openTaskManager()
+            case 89:store.openGameLog()
             case 87:
                 let dark = store.settings.theme == .system ? window.effectiveAppearance.bestMatch(from:[.aqua,.darkAqua]) == .darkAqua : store.settings.theme == .dark
                 store.settings.theme = dark ? .light:.dark
@@ -116,6 +122,7 @@ final class Launcher:NSObject,NSApplicationDelegate,NSWindowDelegate {
     func windowDidFailToExitFullScreen(_ window:NSWindow) {self.window.finishedFullScreenExit(false)}
     func windowShouldClose(_ sender:NSWindow) -> Bool {
         guard !retiring else {return false}
+        if store.exportingLog {store.show("正在导出日志，请稍候。");return false}
         if store.locked {
             store.show(store.running == nil ? "任务正在进行，请先取消或等待结束。":"请先退出游戏，或将启动器最小化。")
             return false
@@ -138,8 +145,16 @@ final class Launcher:NSObject,NSApplicationDelegate,NSWindowDelegate {
         }
         return false
     }
+    func windowWillClose(_ notification:Notification) {
+        if notification.object as? NSWindow === window {store.closeGameLog()}
+    }
+    func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool)->Bool {
+        store.showLauncher()
+        return false
+    }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender:NSApplication) -> Bool {true}
     func applicationShouldTerminate(_ sender:NSApplication) -> NSApplication.TerminateReply {
+        if store.exportingLog {store.showLauncher();store.show("正在导出日志，请稍候。");return .terminateCancel}
         guard store.locked else {return .terminateNow}
         window.deminiaturize(nil)
         window.makeKeyAndOrderFront(nil)

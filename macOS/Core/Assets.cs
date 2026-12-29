@@ -30,11 +30,14 @@ internal static partial class Host {
         string indexName = Name(profile["assetIndex"]?.Value<string>("id") ?? "");
         var index = InstallFile.From($"assets/indexes/{indexName}.json", profile["assetIndex"]);
         if (index.Size is null or <= 0 or > 16 * 1024 * 1024) throw new InvalidDataException("资源索引大小异常。");
+        TransferMetrics.BeginBatch(1);
         await EnsureInstallFile(root, index, token);
+        TransferMetrics.FileDone();
 
         // Mojang pins SHA-1. Bind MMCC's content key and structural checks to the
         // same verified snapshot, even if another instance just replaced this index.
         byte[] bytes = await File.ReadAllBytesAsync(Under(root, index.Relative), token);
+        TransferMetrics.Read(bytes.Length);
         if (bytes.Length != index.Size || Convert.ToHexStringLower(SHA1.HashData(bytes)) != index.Sha1)
             throw new InvalidDataException("资源索引已变化，请重试。");
         string key = Convert.ToHexStringLower(SHA256.HashData(bytes));
@@ -54,10 +57,13 @@ internal static partial class Host {
         double start, double end, CancellationToken token) {
         int count = 0, step = Math.Max(1, files.Count / 150);
         object progressLock = new();
+        const int threads = 8;
+        TransferMetrics.BeginBatch(files.Count,threads);
         Report(title, start);
-        await Parallel.ForEachAsync(files, new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = token },
+        await Parallel.ForEachAsync(files, new ParallelOptions { MaxDegreeOfParallelism = threads, CancellationToken = token },
             async (file, cancel) => {
                 await EnsureInstallFile(root, file, cancel);
+                TransferMetrics.FileDone();
                 lock (progressLock) {
                     count++;
                     if (count % step == 0 || count == files.Count)

@@ -65,17 +65,19 @@ internal static partial class Host {
             ParsePackRelease(project, data) is not { } selected || selected.Id != revision ||
             selected.Sha512 != input.Value<string>("sha512"))
             throw new IOException("整合包文件或版本信息已变化，请刷新后重选。");
+        TransferMetrics.BeginBatch(1);
         const string name = "download.mrpack";
         string partial = Under(root, ".download.part");
         try {
             await using (var stream = new FileStream(partial, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 65536, true)) {
                 await ReadProjectData(selected.Source, stream, selected.Size, token, selected.Sha512);
                 stream.Position = 0;
-                if (Convert.ToHexStringLower(await SHA1.HashDataAsync(stream, token)) != selected.Sha1)
+                if (Convert.ToHexStringLower(await SHA1.HashDataAsync(new TransferMetrics.Reader(stream), token)) != selected.Sha1)
                     throw new InvalidDataException("整合包校验失败，请重新选择版本。");
             }
             token.ThrowIfCancellationRequested();
             File.Move(partial, Under(root, name), false);
+            TransferMetrics.FileDone();
             return new { id = name };
         } finally {
             boundDirectory?.Verify();

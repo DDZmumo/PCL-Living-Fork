@@ -13,6 +13,7 @@ struct HomePanel:View {
         case .manage,.java:return "gearshape"
         case .scan:return "arrow.triangle.2.circlepath"
         case .progress:return "tray.full"
+        case .launching:return "stop.fill"
         case .running:return "terminal"
         case .storage:return "externaldrive.badge.exclamationmark"
         case .account:return "person.crop.circle"
@@ -28,22 +29,8 @@ struct HomePanel:View {
     var body:some View {
         ZStack {
             VStack(spacing:0) {
-                HStack(spacing:8) {
-                    Button {store.openAccounts()} label:{
-                        HStack(spacing:12) {
-                            PlayerHead(account:store.player,size:38,square:true)
-                            VStack(alignment:.leading,spacing:2) {
-                                Text(store.needsAccount ? "选择账号":store.player.name).font(.system(size:18,weight:.semibold)).lineLimit(1)
-                                Text(store.needsAccount ? "账号不可用":store.player.isDemo ? "离线登录 · 试玩":"正版登录").font(.system(size:12)).opacity(0.75)
-                            }
-                            Spacer(minLength:0)
-                        }
-                    }.buttonStyle(Feedback()).help("切换账号")
-                    IconAction(symbol:"plus",help:expanded ? "收起启动选项":"启动选项") {
-                        withAnimation(style.spring) {expanded.toggle()}
-                    }.rotationEffect(.degrees(expanded ? 45:0))
-                }.padding(.horizontal,20).padding(.top,17)
-                if expanded {
+                Color.clear.frame(height:55).allowsHitTesting(false)
+                if expanded && !store.launching && store.running == nil {
                     VStack(alignment:.leading,spacing:12) {
                         Text("启动前检查").font(.system(size:16,weight:.semibold))
                         Toggle("检查模组依赖",isOn:Binding(get:{store.settings.checkDependencies == true},
@@ -64,6 +51,7 @@ struct HomePanel:View {
                     }.disabled(store.current == nil)
                 }.padding(.horizontal,12).padding(.bottom,7)
             }
+            .disabled(store.launching)
             VStack(spacing:0) {
                 Button {store.nav.push(.library)} label:{
                     VStack(spacing:0) {
@@ -90,16 +78,22 @@ struct HomePanel:View {
                 if let item = store.current,item.ready,!expanded,!store.locked,store.settings.showRecent != false {
                     ContinuePlaying(item:item)
                 }
-                if let work = store.work {
-                    Text(work.title).font(.system(size:11)).lineLimit(1).padding(.top,8)
-                    ProgressView(value:work.fraction).progressViewStyle(.linear).frame(width:190).padding(.top,6)
-                }
                 if let current = store.current,!current.ready,!store.locked,!store.scanning {
                     Text(current.reason).font(.caption).opacity(0.85).lineLimit(3).multilineTextAlignment(.center)
                         .padding(.horizontal,18).padding(.top,12)
                 }
             }.padding(.top,expanded ? 142:18)
+                .opacity(store.launching ? 0:1).allowsHitTesting(!store.launching).accessibilityHidden(store.launching)
+            if let task = store.work,task.kind == .launch {
+                LaunchTide(task:task).transition(.opacity)
+            }
+            VStack(spacing:0) {
+                LaunchIdentity(expanded:$expanded)
+                Spacer(minLength:0)
+            }
         }.frame(maxWidth:.infinity,maxHeight:.infinity)
+            .animation(style.motion ? .spring(response:0.35,dampingFraction:1):nil,value:store.launching)
+            .onChange(of:store.launching) {if $0 {expanded = false}}
     }
 }
 
@@ -112,7 +106,7 @@ struct Sidebar:View {
         case .instance:return "实例管理"
         case .library:return "选择实例"
         case .download,.install:return "资源中心"
-        case .project:return "资源详情"
+        case .project:return store.nav.source == .favorites ? "收藏":"资源中心"
         default:return page.section.rawValue
         }
     }
@@ -128,12 +122,21 @@ struct Sidebar:View {
                     case .install:
                         SideMenu(selected:ContentType.game) {type in store.nav.back();store.nav.replace(.download(type))}
                     case .project(let project):
-                        ProjectSidebar(project:project)
+                        if store.nav.source == .favorites {
+                            FavoriteSidebar()
+                        } else {
+                            SideMenu(selected:ContentType.allCases.first(where:{$0.key == project.kind}) ?? .mod) {type in
+                                store.nav.back()
+                                store.nav.replace(.download(type))
+                            }
+                        }
                     case .settings(let pane):
                         SideMenu(selected:pane) {store.nav.replace(.settings($0))}
                     case .tools(let tool):
-                        SideMenu(selected:tool) {store.nav.replace(.tools($0))}
-                        if tool == .tasks {TaskMeter()}
+                        SideMenu(selected:tool) {next in
+                            if next == .tasks {store.openTaskManager()}
+                            else {store.nav.replace(.tools(next))}
+                        }
                     case .instance(let id,let pane):
                         SideMenu(selected:pane) {store.nav.replace(.instance(id,$0))}
                     case .library:LibrarySidebarContent()

@@ -73,6 +73,7 @@ extension Page {
         case .instance(let id,_):return "instance/"+id
         case .download,.install:return "download"
         case .project:return "project"
+        case .tools(.tasks):return "tasks"
         default:return section.rawValue
         }
     }

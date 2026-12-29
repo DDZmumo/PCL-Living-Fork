@@ -47,6 +47,10 @@ struct Scan: Decodable {
 }
 struct GameRelease: Identifiable, Decodable, Hashable {
     let id, type, date: String
+    var published:String?
+    var lore:String?
+    var forgeAvailable:Bool?
+    var canInstall:Bool?
 }
 struct Catalog: Decodable { let versions: [GameRelease] }
 struct SavedServer: Identifiable, Codable, Hashable {
@@ -89,6 +93,7 @@ struct Dependents:Decodable {let count:Int;let errors:[String];let warnings:[Str
 struct ServerAddress: Decodable { let address: String }
 
 enum Operation: String {
+    case runReport, saveVersion, resourceIndex, saveResource
     case instanceStats, identity, skins, worldResource, luck
     case loaders, modpack, packSearch, packFile, syncOptions, localResources, localImport, localFolder, bindings, bindKey, recentWorld, clone, projectVersions
     case scan, catalog, install, repair, launch, inspect, backup, restore, toggle, memory, server, search, resource, runtime, account, dependencies
