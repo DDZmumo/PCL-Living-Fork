@@ -15,6 +15,16 @@ internal static class Program {
     [System.Runtime.InteropServices.DllImport("kernel32.dll")] private static extern uint SetErrorMode(uint mode);
 
     private static int Main(string[] args) {
+        // Darwin gives us TMPDIR via /var, a system symlink. Allocate fixtures
+        // on its physical path so no-links tests still reject links they create.
+        if (OperatingSystem.IsMacOS()) {
+            string temp = Path.GetTempPath();
+            foreach (string alias in new[] { "/var", "/tmp" }) {
+                if (temp.StartsWith(alias + "/", StringComparison.Ordinal) &&
+                    new DirectoryInfo(alias).ResolveLinkTarget(true)?.FullName == "/private" + alias)
+                    Environment.SetEnvironmentVariable("TMPDIR", "/private" + temp);
+            }
+        }
         // A crashing runner or child probe (they inherit the mode) must fail the run, not hang it behind a modal
         // "应用程序错误" box that nobody is there to dismiss (unattended and sandboxed runs).
         if (OperatingSystem.IsWindows()) SetErrorMode(SetErrorMode(QuietErrorMode) | QuietErrorMode);

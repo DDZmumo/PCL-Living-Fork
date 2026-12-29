@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: MPL-2.0
+import Foundation
+
+enum Package {
+    static var resources: URL {
+        #if WORKBENCH_CHECKS
+        return URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+        #else
+        return Bundle.main.resourceURL!
+        #endif
+    }
+    static let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "开发版"
+}
+
+struct WorkbenchError: LocalizedError {
+    var errorDescription: String?
+    init(_ text: String) { errorDescription = text }
+}
+
+struct Instance: Identifiable, Decodable, Hashable {
+    let id, version, loader: String
+    let java: Int
+    let ready: Bool
+    let needsJava: Bool
+    let reason: String
+    var title: String { id == version ? "Minecraft \(id)" : id }
+    var icon: String {
+        if loader.contains("Fabric") { return "Fabric" }
+        if loader.contains("NeoForge") { return "NeoForge" }
+        if loader.contains("Forge") { return "Anvil" }
+        return version.contains("w") || version.contains("snapshot") ? "CommandBlock" : "Grass"
+    }
+    var subtitle: String {
+        [id == version ? "" : version, loader, java > 0 ? "Java \(java)" : ""].filter{!$0.isEmpty}.joined(separator:" · ")
+    }
+}
+struct Runtime: Decodable, Identifiable {
+    let path, version: String
+    let major: Int
+    var id: String { path }
+}
+struct Scan: Decodable {
+    var instances: [Instance] = []
+    var runtimes: [Runtime] = []
+}
+struct GameRelease: Identifiable, Decodable, Hashable {
+    let id, type, date: String
+}
+struct Catalog: Decodable { let versions: [GameRelease] }
+struct SavedServer: Identifiable, Codable, Hashable {
+    var id = UUID()
+    var name, address: String
+}
+struct Project: Identifiable, Codable, Hashable {
+    let id, title, author, summary, kind: String
+    let downloads: Int64
+}
+struct SearchResults: Decodable { let projects: [Project] }
+struct Details: Decodable {
+    struct World: Decodable, Identifiable { let id, name, seed, played, version: String }
+    struct Point: Decodable, Identifiable { let id, name, created: String; let size: Int64 }
+    struct Mod: Decodable, Identifiable { let id, stamp: String; let size: Int64; let enabled: Bool }
+    let worlds: [World]
+    let backups: [Point]
+    let mods: [Mod]
+}
+struct LaunchPlan: Decodable {
+    let java, workingDirectory, scratch: String
+    let arguments: [String]
+}
+struct PublishedFile: Decodable { let id: String; let warning: String? }
+struct JavaLocation: Decodable { let path: String }
+struct MemoryBudget: Decodable { let memory: Int }
+struct Dependents:Decodable {let count:Int;let errors:[String];let warnings:[String]}
+struct ServerAddress: Decodable { let address: String }
+
+enum Operation: String {
+    case scan, catalog, install, repair, launch, inspect, backup, restore, toggle, memory, server, search, resource, runtime, account, dependencies
+}
+typealias Parameters = [String:Any]
+typealias ProgressUpdate = @Sendable (String,Double) -> Void

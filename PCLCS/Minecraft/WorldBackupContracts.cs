@@ -21,6 +21,8 @@ public sealed class WorldBackupWatcher<TInstance> where TInstance : class {
 
 /// <summary>Typed adapters for LF models, profile paths and UI services.</summary>
 public sealed class WorldBackupHost<TInstance> where TInstance : class {
+    // Set per game volume. The default preserves LF's Windows backup keys and comparison rules.
+    public bool CaseSensitivePaths;
     public Func<string, string> RemoveExtendedPrefix = null!;
     public Func<string, string> ProfileAddress = null!;
     public Func<TInstance, string> GameFolder = null!;

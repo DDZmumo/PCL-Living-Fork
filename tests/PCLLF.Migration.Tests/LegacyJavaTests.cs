@@ -318,6 +318,10 @@ internal static class LegacyJavaTests {
         };
         LegacyJavaDownloadPlan plan = f.Engine.CreateDownloadPlan(runtimes[1]);
         Equal(1, plan.Files.Count); Equal(321L, plan.Files[0].ActualSize); Equal("kept-sha1", plan.Files[0].Hash);
+        Equal(Path.Combine(Paths.AppData, ".minecraft", "runtime", "java-seventeen", "bin", "java.exe"), plan.Executable);
+        Require(plan.IncludesExecutable, "Mojang's slash-separated entry did not match the native bin path.");
+        foreach (string bad in new[] { "..", "/absolute", "../another", @"..\another", "C:relative" })
+            Throws<InvalidDataException>(() => _ = new LegacyJavaRuntime { ComponentName = bad }.BaseDirectory);
         Require(plan.Files[0].Destination == plan.BaseDirectory + "bin/java.exe" && plan.Files[0].Sources.First().Contains("bmclapi2.bangbang93.com", StringComparison.Ordinal), "Raw manifest path or mirror priority changed.");
         string stage = Path.Combine(f.Root, "owned-incomplete"); Directory.CreateDirectory(stage); File.WriteAllText(Path.Combine(stage, "partial"), "partial");
         new LegacyJavaDownloadPlan { BaseDirectory = stage }.Incomplete(); Require(!Directory.Exists(stage), "Incomplete Java staging was not removed.");
@@ -362,6 +366,7 @@ internal static class LegacyJavaTests {
             Wait = (token, _) => {
                 plan.BaseDirectory = Path.Combine(f.Root, "javatmp", (++opens).ToString());
                 string path = Path.Combine(plan.Bin, "java.exe");
+                Equal(path, new Java(plan.Bin).JavaExePath);
                 plan.Files.Single().Destination = path;
                 Directory.CreateDirectory(plan.Bin);
                 if (!missing) File.WriteAllText(path, "fixture");

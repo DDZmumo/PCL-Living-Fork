@@ -442,6 +442,7 @@ internal static class PackUpdateThreeWayTests {
             string launcherZip = System.IO.Path.Combine(root, "launcher-pack.zip");
             byte[] innerModpackBytes = cfManifestZip("LauncherInnerZip");
             using (ZipArchive outer = ZipFile.Open(launcherZip, ZipArchiveMode.Create)) {
+                if (OperatingSystem.IsMacOS()) outer.CreateEntry("配置 目录/empty/");
                 using Stream entry = outer.CreateEntry("modpack.zip").Open();
                 entry.Write(innerModpackBytes, 0, innerModpackBytes.Length);
             }
@@ -548,6 +549,23 @@ internal static class PackUpdateThreeWayTests {
                 "InstallPackLauncherPack did not invoke ModpackInstall on the extracted inner modpack.zip.");
             Require(!File.Exists(extractedInner), "Launcher-extracted inner modpack.zip was not cleaned up by InstallPackLauncherPack.");
             Require(File.Exists(launcherZip), "InstallPackLauncherPack deleted the user-selected outer launcher archive.");
+            if (OperatingSystem.IsMacOS()) {
+                Require(Directory.Exists(System.IO.Path.Combine(launcherTargetDir, "配置 目录", "empty")), "The empty nested folder was lost.");
+                Require(Directory.Exists(System.IO.Path.Combine(launcherTargetDir, ".minecraft")), "Expected a native .minecraft path.");
+                string output = System.IO.Path.Combine(root, "extract");
+                string invalid = System.IO.Path.Combine(root, "invalid.zip");
+                using (ZipArchive unsafeArchive = ZipFile.Open(invalid, ZipArchiveMode.Create))
+                    unsafeArchive.CreateEntry("../outside/");
+                Throws<InvalidDataException>(() => engine.ExtractModpackFiles(output, invalid));
+                Require(!Directory.Exists(System.IO.Path.Combine(root, "outside")), "A directory entry escaped the extraction root.");
+                string link = System.IO.Path.Combine(root, "link.zip");
+                using (ZipArchive linkArchive = ZipFile.Open(link, ZipArchiveMode.Create))
+                    linkArchive.CreateEntry("link").ExternalAttributes = unchecked((int)0xA1FF0000);
+                Throws<InvalidDataException>(() => engine.ExtractModpackFiles(output, link));
+                File.WriteAllText(System.IO.Path.Combine(output, "keep"), "user");
+                Throws<IOException>(() => engine.ExtractModpackFiles(output, launcherZip));
+                Require(File.ReadAllText(System.IO.Path.Combine(output, "keep")) == "user", "A nonempty target was overwritten.");
+            }
         } finally {
             try { Directory.Delete(root, true); } catch { }
         }

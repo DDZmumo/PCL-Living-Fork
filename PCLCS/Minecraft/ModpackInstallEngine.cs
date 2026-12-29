@@ -121,10 +121,48 @@ public sealed partial class ModpackInstallEngine<TLoader, TNetFile, TVersion, TP
         } finally { archive?.Dispose(); }
     }
     public void ExtractModpackFiles(string installTemp, string fileAddress, CancellationToken cancellation = default, ProgressProvider? progress = null) {
+#if NET
+        if (OperatingSystem.IsMacOS()) {
+            ExtractMacArchive(installTemp, fileAddress, cancellation, progress);
+            return;
+        }
+#endif
         DirectoryUtils.Delete(installTemp);
         cancellation.ThrowIfCancellationRequested();
         FileUtils.ExtractToDirectory(fileAddress, installTemp, cancellation, progress);
     }
+
+#if NET
+    // MeloongCore's containment check normalizes to Windows separators and
+    // compares without case. Extract relative ZIP paths into an empty directory
+    // and let the target volume decide case and Unicode name collisions.
+    private static void ExtractMacArchive(string folder, string file, CancellationToken token, ProgressProvider? progress) {
+        token.ThrowIfCancellationRequested();
+        string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+        MmcInstancePaths.EnsureNoLinks(root);
+        Directory.CreateDirectory(root);
+        if (Directory.EnumerateFileSystemEntries(root).Any()) throw new IOException("请使用空目录解压整合包。");
+        using var archive = FileUtils.OpenZip(file, token);
+        int count = 0;
+        foreach (ZipArchiveEntry entry in archive.Entries) {
+            token.ThrowIfCancellationRequested();
+            string name = InstanceCloneExportIsolationRules.NormalizeRelative(entry.FullName).Replace('\\', '/');
+            if (((entry.ExternalAttributes >> 16) & 0xF000) == 0xA000 ||
+                (entry.ExternalAttributes & (int)FileAttributes.ReparsePoint) != 0)
+                throw new InvalidDataException("整合包包含无效路径或链接。");
+            string path = Path.Combine(root, name);
+            MmcInstancePaths.EnsureNoLinks(path);
+            if (entry.FullName.EndsWith('/') || entry.FullName.EndsWith('\\')) {
+                Directory.CreateDirectory(path);
+            } else {
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                entry.ExtractToFile(path, overwrite: false);
+            }
+            progress?.Set((double)++count / archive.Entries.Count);
+        }
+        progress?.Finish();
+    }
+#endif
     public void CopyOverrideDirectory(string overridesFolder, string versionFolder, TLoader loader, TIsolation? isolation = null, string? gameFolder = null) {
         overridesFolder = PathUtils.AddSlashSuffix(overridesFolder); versionFolder = PathUtils.AddSlashSuffix(versionFolder);
         if (isolation is not null) { host.CopyIsolatedOverrides(overridesFolder, versionFolder, gameFolder ?? versionFolder, isolation); return; }

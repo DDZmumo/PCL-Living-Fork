@@ -132,8 +132,9 @@ public sealed partial class ModpackInstallEngine<TLoader, TNetFile, TVersion, TP
                 }
             } else Logger.Info("未找到压缩包中附带的启动器");
             string instanceName = PathUtils.GetLastPart(targetFolder);
-            DirectoryUtils.Create(targetFolder + ".minecraft\\");
-            host.AddFolder(targetFolder + ".minecraft\\" + archiveBaseFolder.Replace("/", "\\").TrimStart('\\'), instanceName, false);
+            string minecraft = PathUtils.AddSlashSuffix(Path.Combine(targetFolder, ".minecraft"));
+            DirectoryUtils.Create(minecraft);
+            host.AddFolder(minecraft + archiveBaseFolder.Replace('/', Path.DirectorySeparatorChar).TrimStart(Path.DirectorySeparatorChar), instanceName, false);
             string modpackFile = DirectoryUtils.EnumerateFiles(targetFolder, true, "modpack.*").First();
             Logger.Info("调用 modpack 文件继续安装：" + modpackFile); ModpackInstall(modpackFile, deleteExtractedModpack: true);
         }, new MinecraftDownloadLoaderSettings()) };

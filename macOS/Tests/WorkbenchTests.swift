@@ -1,0 +1,202 @@
+// SPDX-License-Identifier: MPL-2.0
+import AppKit
+import SwiftUI
+
+@main @MainActor enum WorkbenchTests {
+    static var checks = 0
+    static func require(_ condition:Bool,_ message:String) throws {
+        if !condition {throw WorkbenchError("检查失败 · "+message)}
+        checks += 1
+    }
+    static func main() async {
+        let out = URL(fileURLWithPath:CommandLine.arguments[2],isDirectory:true)
+        let directory = out.appendingPathComponent("验收 "+UUID().uuidString,isDirectory:true)
+        defer {try? FileManager.default.removeItem(at:directory)}
+        do {
+            try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
+            try await AccountTests.run()
+            print("PASS Microsoft session and Keychain adapter (mocked)")
+            try await GameProcessTests.run(directory)
+            print("PASS Java argument pipe, child lifetime and redaction")
+            try await LibraryTests.run(directory)
+            print("PASS local worlds, backup, non-destructive restore and mod management")
+            if let disk = ProcessInfo.processInfo.environment["WORKBENCH_TEST_VOLUME"] {
+                let mount = URL(fileURLWithPath:disk,isDirectory:true)
+                try await LibraryTests.run(mount)
+                print("PASS library tests on secondary volume")
+            }
+            try await pathChecks(directory)
+            try await render(directory,out:out)
+            print("PASS \(checks) workbench checks")
+        } catch {
+            try? FileManager.default.removeItem(at:directory)
+            fputs("FAILED \(error.localizedDescription)\n",stderr)
+            exit(1)
+        }
+    }
+
+    static func pathChecks(_ directory:URL) async throws {
+        let scope = ProfileStorage(directory:directory)
+        let root = scope.defaultRoot
+        let files = FileManager.default
+        try files.createDirectory(at:root,withIntermediateDirectories:true)
+        let empty:Scan = try await Core.call(.scan,["root":root.path])
+        try require(empty.instances.isEmpty,"首次启动不注入演示实例")
+        let absent = directory.appendingPathComponent("已断开的磁盘")
+        do {
+            let _:Scan = try await Core.call(.scan,["root":absent.path])
+            throw WorkbenchError("未拦截失联目录")
+        } catch let error as WorkbenchError {try require(error.localizedDescription.contains("不可用"),"失联目录错误")}
+        try require(!files.fileExists(atPath:absent.path),"不能在失联位置重建外部目录")
+        do {
+            let _:Scan = try await Core.call(.scan,["root":root.path,"gameVolume":"another-disk"])
+            throw WorkbenchError("未拒绝同挂载点的其他磁盘")
+        } catch let error as WorkbenchError {try require(error.localizedDescription.contains("磁盘"),"校验卷身份")}
+        let alias = directory.appendingPathComponent("link")
+        try files.createSymbolicLink(at:alias,withDestinationURL:root)
+        do {
+            let _:Scan = try await Core.call(.scan,["root":alias.path])
+            throw WorkbenchError("错误接受未解析的链接")
+        } catch let error as WorkbenchError {try require(error.localizedDescription.contains("链接"),"链接目录拒绝")}
+        let server:ServerAddress = try await Core.call(.server,["address":"[::1]:25565"])
+        try require(server.address == "[::1]:25565","IPv6 地址与端口")
+        var prefs = Preferences()
+        prefs.defaultJava = "/Library/Java/default"
+        prefs.overrides[root.appendingPathComponent("游戏").path] = .init(java:"/Volumes/外置 盘/JDK",memory:4096)
+        try scope.save(prefs)
+        let read = try scope.load()
+        try require(read.executable("游戏",in:root) == "/Volumes/外置 盘/JDK","指定实例优先")
+        try require(read.executable("游戏",in:directory) == prefs.defaultJava,"目录之间隔离")
+        prefs.gameVolume = "Volume-A"
+        prefs.overrides[prefs.instanceKey("游戏",in:root)] = .init(java:"/Volumes/A/Java",memory:nil)
+        prefs.gameVolume = "Volume-B"
+        try require(prefs.executable("游戏",in:root) == prefs.defaultJava,"相同挂载点的不同磁盘独立配置")
+        prefs.gameRoot = #"C:\Games\.minecraft"#
+        try scope.save(prefs)
+        do {
+            _ = try scope.load()
+            throw WorkbenchError("误将 Windows 盘符当成相对路径")
+        } catch let error as WorkbenchError {try require(error.localizedDescription.contains("绝对路径"),"拒绝盘符路径")}
+        try files.removeItem(at:scope.file)
+
+        // Exercise a real cold start and directory switch without touching the user's profile.
+        let live = WorkbenchStore(storage:scope,service:AccountService(clientID:""))
+        func settled() async throws {
+            for _ in 0..<300 where live.scanning || live.readingAccounts {
+                try await Task.sleep(for:.milliseconds(30))
+            }
+            try require(!live.scanning && !live.readingAccounts,"等待核心完成扫描")
+        }
+        live.start()
+        try await settled()
+        try require(live.failure == nil && live.homeAction == .install && files.fileExists(atPath:scope.runtime.path),"真实首次启动和运行时目录")
+        let volume = directory.appendingPathComponent("外置 盘")
+        try files.createDirectory(at:volume,withIntermediateDirectories:true)
+        try ProfileStorage.validateGameDirectory(volume)
+        try require(try files.contentsOfDirectory(atPath:volume.path).isEmpty,"选择空目录不创建游戏文件")
+        try files.createDirectory(at:volume.appendingPathComponent("versions/Pack"),withIntermediateDirectories:true)
+        try ProfileStorage.validateGameDirectory(volume)
+        live.nav.push(.instance("Pack",.overview))
+        live.nav.push(.settings(.storage))
+        live.changeRoot(volume.path)
+        try await settled()
+        try require(live.current?.id == "Pack" && !live.nav.canGoBack,"切换目录清除旧实例导航")
+        try require(live.homeAction == .manage,"损坏的实例导向检查")
+        try files.moveItem(at:volume,to:directory.appendingPathComponent("已移走"))
+        live.refresh()
+        try await settled()
+        try require(live.homeAction == .storage && live.current == nil && !files.fileExists(atPath:volume.path),"失联后等待重连")
+        live.changeRoot("")
+        try await settled()
+        try require(live.current == nil && live.rootError == nil && live.homeAction == .install,"回到原目录")
+        try files.removeItem(at:scope.file)
+    }
+
+    static func render(_ directory:URL,out:URL) async throws {
+        _ = NSApplication.shared
+        let store = WorkbenchStore(storage:ProfileStorage(directory:directory),service:AccountService(clientID:""),preview:true)
+        let window = NSWindow(contentRect:NSRect(x:0,y:0,width:1120,height:680),styleMask:.borderless,backing:.buffered,defer:false)
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        let view = NSHostingView(rootView:WorkbenchView().environmentObject(store))
+        window.contentView = view
+        defer {window.contentView = nil}
+        let previews = out.appendingPathComponent("Previews")
+        try FileManager.default.createDirectory(at:previews,withIntermediateDirectories:true)
+        func materials(_ root:NSView) -> [Vibrancy.Layer] {
+            if let layer = root as? Vibrancy.Layer {return [layer]}
+            return root.subviews.flatMap(materials)
+        }
+        func capture(_ name:String) async throws {
+            window.layoutIfNeeded()
+            try await Task.sleep(for:.milliseconds(600))
+            view.layoutSubtreeIfNeeded()
+            guard let bitmap = view.bitmapImageRepForCachingDisplay(in:view.bounds) else {throw WorkbenchError("无法取得窗口位图")}
+            view.cacheDisplay(in:view.bounds,to:bitmap)
+            let data = bitmap.representation(using:.png,properties:[:])!
+            try require(data.count>12000,"窗口应包含可见内容 "+name)
+            try data.write(to:previews.appendingPathComponent(name+".png"))
+            print("PASS",name,Int(view.bounds.width),Int(view.bounds.height),materials(view).count,"native materials")
+        }
+        try require(store.homeAction == .install,"空目录主操作")
+        try await capture("first-launch")
+        let items = ["1.21.11","1.21.4","1.20.1","1.19.4"].map {
+            Instance(id:$0,version:$0,loader:$0 == "1.21.11" ? "Fabric 0.18.1":"原版",java:$0.hasPrefix("1.21") ? 21:17,
+                     ready:true,needsJava:false,reason:"")
+        }
+        store.sample(items)
+        try require(store.homeAction == .play,"可启动实例主操作")
+        try await capture("home")
+        let native = materials(view)
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency && !NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast {
+            try require(native.count == 3 && native.allSatisfy{$0.blendingMode == .behindWindow && $0.hitTest(.zero) == nil},"原生毛玻璃和点击穿透")
+        }
+        store.nav.push(.library)
+        try await capture("library")
+        store.nav.push(.instance(items[1].id,.overview))
+        store.nav.replace(.instance(items[1].id,.worlds))
+        try require(store.current == items.first,"查看详情不切换当前实例")
+        store.nav.back()
+        try require(store.nav.page == .library,"详情返回真实来源")
+        store.nav.back()
+        try require(store.nav.page == .home,"实例列表回到启动")
+        store.toggleFavorite(items[1])
+        store.nav.visit(.favorites)
+        store.nav.push(.instance(items[1].id,.overview))
+        try require(store.nav.active == .saved,"收藏来源保持可见")
+        try await capture("instance")
+        store.nav.back()
+        try require(store.nav.page == .favorites,"返回收藏")
+        store.nav.visit(.download(.game))
+        try await capture("download")
+        store.nav.visit(.settings(.appearance))
+        store.settings.theme = .light
+        try await capture("appearance")
+        store.settings.material = false
+        store.settings.expanded = true
+        store.settings.effects = false
+        window.setContentSize(.init(width:950,height:560))
+        try await capture("compact")
+        try require(materials(view).isEmpty,"关闭原生毛玻璃")
+        for tab in SectionID.allCases {
+            store.nav.visit(tab.landing)
+            try require(store.nav.active == tab && !store.nav.canGoBack,"顶级入口 "+tab.rawValue)
+        }
+        store.nav.visit(.settings(.java))
+        try await capture("java")
+        store.choose(items[2])
+        try require(store.nav.page == .home && store.current == items[2],"选用后回到启动")
+        let broken = Instance(id:"Pack",version:"1.21.1",loader:"原版",java:21,ready:false,needsJava:true,reason:"未找到 Java")
+        store.sample([broken])
+        store.startButton()
+        try require(store.nav.page == .settings(.java),"未指定实例 Java 时进入全局设置")
+        store.nav.back()
+        store.settings.overrides[store.key(broken.id)] = .init(java:"/Volumes/已断开/Java",memory:nil)
+        store.startButton()
+        try require(store.nav.page == .instance(broken.id,.overview),"实例 Java 失效时进入实例设置")
+        store.sample(items)
+        store.settings.playerID = "unavailable"
+        store.startButton()
+        try require(store.panel?.id == "accounts","所选账号不可访问时重新选择账号")
+    }
+}

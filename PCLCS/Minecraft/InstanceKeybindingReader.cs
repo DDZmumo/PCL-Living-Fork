@@ -31,7 +31,12 @@ public class InstanceKeybindingData {
 public static class InstanceKeybindingReader {
     public static List<InstanceKeybindingData> ReadBindings(string gameFolder, CancellationToken token,
         Action<string, string> ensureWithin, Action<Exception, string> warn, Func<string, string> normalizeTitle,
-        Func<InstanceKeybindingData> factory) {
+        Func<InstanceKeybindingData> factory) =>
+        ReadBindings(gameFolder, token, ensureWithin, warn, normalizeTitle, factory, null);
+
+    internal static List<InstanceKeybindingData> ReadBindings(string gameFolder, CancellationToken token,
+        Action<string, string> ensureWithin, Action<Exception, string> warn, Func<string, string> normalizeTitle,
+        Func<InstanceKeybindingData> factory, IEnumerable<string>? modFiles) {
         string fileName = Path.Combine(gameFolder, "options.txt");
         List<InstanceKeybindingData> result = new();
         if (!File.Exists(fileName)) return DefaultBindings(factory);
@@ -65,7 +70,7 @@ public static class InstanceKeybindingReader {
         Dictionary<string, HashSet<string>> ownerMap = new(StringComparer.Ordinal);
         string mods = Path.Combine(gameFolder, "mods");
         if (Directory.Exists(mods)) {
-            foreach (string modFile in Directory.EnumerateFiles(mods, "*.jar")) {
+            foreach (string modFile in modFiles ?? Directory.EnumerateFiles(mods, "*.jar")) {
                 token.ThrowIfCancellationRequested();
                 try {
                     ensureWithin(gameFolder, modFile);

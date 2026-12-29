@@ -6,9 +6,10 @@ namespace PCLCS;
 [Serializable] public class Java(string folder, Version? version = null) : IEquatable<Java> {
 
     /// <summary>
-    /// java.exe 文件所在的文件夹路径，这通常是 bin 文件夹。以 \ 结尾。
+    /// java.exe 所在的文件夹路径，通常是 bin 文件夹。保留本机目录分隔符。
     /// </summary>
-    public readonly string Folder = PathUtils.AddSlashSuffix(PathUtils.ForCompare(folder));
+    public readonly string Folder = PathUtils.AddSlashSuffix(
+        Path.DirectorySeparatorChar == '\\' ? PathUtils.ForCompare(folder) : Path.GetFullPath(folder));
     /// <summary>
     /// java.exe 文件的完整路径。
     /// </summary>

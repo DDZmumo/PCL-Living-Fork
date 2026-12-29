@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: MPL-2.0
+import Foundation
+
+enum Theme: String, Codable, CaseIterable {
+    case dark = "深色", light = "浅色", system = "跟随系统"
+}
+
+struct InstanceSettings: Codable, Equatable {
+    var java:String?
+    var memory:Int?
+}
+struct Preferences: Codable, Equatable {
+    var theme = Theme.dark
+    var material = true
+    var effects = true
+    var expanded = false
+    var wallpaper = ""
+    var transparency = 0.85
+    var gameRoot = ""
+    var gameVolume:String?
+    var playerID = GameAccount.demo.id
+    var defaultJava = ""
+    var memory = 0
+    var width = 1280
+    var height = 720
+    var selected:[String:String] = [:]
+    var overrides:[String:InstanceSettings] = [:]
+    var favorites = Set<String>()
+    var projects:[Project] = []
+    var servers:[SavedServer] = []
+    static var memoryLimit:Int {
+        max(2048,min(32768,Int(ProcessInfo.processInfo.physicalMemory/2097152)))
+    }
+    func directoryKey(_ directory:URL) -> String {
+        // Two removable volumes can be mounted at exactly the same path.
+        (gameVolume ?? "") + directory.path
+    }
+    func instanceKey(_ id:String, in directory:URL) -> String {
+        directoryKey(directory) + "/" + id
+    }
+    func executable(_ id:String, in directory:URL) -> String {
+        overrides[instanceKey(id,in:directory)]?.java ?? defaultJava
+    }
+}
+struct ProfileStorage {
+    let directory:URL
+    init(directory:URL = FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0]
+        .appendingPathComponent("PCL Living Fork Mac",isDirectory:true)) {
+        self.directory = directory
+    }
+    var file:URL {directory.appendingPathComponent("workbench-v1.json")}
+    var defaultRoot:URL {directory.appendingPathComponent("Minecraft",isDirectory:true)}
+    var runtime:URL {directory.appendingPathComponent("runtime",isDirectory:true)}
+    static func validateGameDirectory(_ url:URL) throws {
+        guard url.path != "/", !url.path.contains(":"), !url.path.contains(where:\.isNewline) else {
+            throw WorkbenchError("请选择正常的文件夹，路径中不能有冒号或换行。")
+        }
+        let children = try FileManager.default.contentsOfDirectory(atPath:url.path)
+        if children.allSatisfy({$0 == ".DS_Store"}) {return}
+        let versions = url.appendingPathComponent("versions")
+        let info = try? versions.resourceValues(forKeys:[.isDirectoryKey,.isSymbolicLinkKey])
+        guard info?.isDirectory == true && info?.isSymbolicLink == false else {
+            throw WorkbenchError("请选择空文件夹，或含有 versions 文件夹的 Minecraft 目录。")
+        }
+    }
+    func load() throws -> Preferences {
+        if !FileManager.default.fileExists(atPath:file.path) {return Preferences()}
+        var prefs = try JSONDecoder().decode(Preferences.self,from:Data(contentsOf:file))
+        guard prefs.gameRoot.isEmpty || (prefs.gameRoot.hasPrefix("/") && !prefs.gameRoot.utf8.contains(0)) else {
+            throw WorkbenchError("保存的游戏目录不是 Mac 的绝对路径。")
+        }
+        if !(1024...Preferences.memoryLimit).contains(prefs.memory) {prefs.memory = 0}
+        prefs.transparency = min(1,max(0.5,prefs.transparency))
+        return prefs
+    }
+    func save(_ prefs:Preferences) throws {
+        try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+        try JSONEncoder().encode(prefs).write(to:file,options:.atomic)
+    }
+}
+
+struct WorkItem: Identifiable {
+    let id = UUID()
+    var title:String
+    var fraction:Double = 0
+    var canCancel:Bool
+    var stopping = false
+}
+struct Message: Identifiable {
+    let id = UUID()
+    let text:String
+}
+enum HomeAction: Equatable {
+    case scan, install, choose, play, java, manage, progress, running, account, storage
+    var title:String {
+        switch self {
+        case .scan:return "扫描实例中"
+        case .install:return "下载游戏"
+        case .choose:return "选择实例"
+        case .play:return "启动游戏"
+        case .java:return "配置 Java"
+        case .manage:return "检查实例"
+        case .progress:return "查看任务"
+        case .running:return "查看日志"
+        case .account:return "选择账号"
+        case .storage:return "检查游戏目录"
+        }
+    }
+}

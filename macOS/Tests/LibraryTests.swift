@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: MPL-2.0
+import Foundation
+
+@MainActor
+enum LibraryTests {
+    private static func check(_ ok: Bool, _ message: String) throws {
+        if !ok { throw WorkbenchError("实例管理测试失败（\(message)）") }
+    }
+
+    private static func jar(_ mods: URL, name: String, metadata: String) throws {
+        let entry = mods.appendingPathComponent("fabric.mod.json")
+        try Data(metadata.utf8).write(to: entry)
+        defer { try? FileManager.default.removeItem(at: entry) }
+        let zip = Process()
+        zip.currentDirectoryURL = mods
+        zip.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+        zip.arguments = ["-q", "-X", name, entry.lastPathComponent]
+        zip.environment = ["PATH": "/usr/bin:/bin"]
+        try zip.run()
+        zip.waitUntilExit()
+        try check(zip.terminationStatus == 0, "生成测试模组")
+    }
+
+    static func run(_ directory: URL) async throws {
+        let files = FileManager.default
+        let scope = directory.appendingPathComponent("测试实例 \(UUID().uuidString)")
+        let root = scope.appendingPathComponent(".minecraft")
+        let instance = root.appendingPathComponent("versions/Local")
+        let saves = instance.appendingPathComponent("saves")
+        let world = saves.appendingPathComponent("World 1")
+        let mods = instance.appendingPathComponent("mods")
+        try files.createDirectory(at: scope, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: scope) }
+        try files.createDirectory(at: world.appendingPathComponent("region"), withIntermediateDirectories: true)
+        try files.createDirectory(at: mods, withIntermediateDirectories: true)
+        let profile = """
+        {"id":"Local","clientVersion":"1.21.1","libraries":[{"name":"net.fabricmc:fabric-loader:0.16.14"}]}
+        """
+        try Data(profile.utf8).write(to: instance.appendingPathComponent("Local.json"))
+
+        // Gzip NBT fixture with Data.LevelName, Version.Name, LastPlayed and WorldGenSettings.seed.
+        let level = Data(base64Encoded: "H4sIAAAAAAAC/+NiYOBiYHFJLEnkYOD0SS1LzfFLzE1lYHs2d9+zedO5GNjDUouKM/PzOBhYIBKGekaGeoYMLAxcPonFJQE5iZWpKQwMjN3nn2YATRIIzy/KSXFPzQtOLSnJzEsvZmFgKU5NTfkPAs7zNjEwMAAA9wCWY3IAAAA=")!
+        try level.write(to: world.appendingPathComponent("level.dat"))
+        let region = "region/r.0.0.mca"
+        try Data([1, 2]).write(to: world.appendingPathComponent(region))
+        let sensitive = try root.resourceValues(forKeys:[.volumeSupportsCaseSensitiveNamesKey]).volumeSupportsCaseSensitiveNames == true
+        let distinct = ["data/A.dat","data/a.dat","Data/A.dat","SESSION.LOCK"]
+        if sensitive {
+            for (index, name) in distinct.enumerated() {
+                let file = world.appendingPathComponent(name)
+                try files.createDirectory(at:file.deletingLastPathComponent(),withIntermediateDirectories:true)
+                try Data([UInt8(index)]).write(to:file)
+            }
+        }
+        try Data([1]).write(to:world.appendingPathComponent("session.lock"))
+        try jar(mods, name: "support.jar", metadata: """
+        {"schemaVersion":1,"id":"support","version":"2.0.0"}
+        """)
+        try jar(mods, name: "consumer.jar", metadata: """
+        {"schemaVersion":1,"id":"consumer","version":"1.0.0","depends":{"support":">=2.0","fabricloader":">=0.15"}}
+        """)
+
+        func request(_ fields: [String: any Sendable] = [:]) -> [String: any Sendable] {
+            var value = fields
+            value["root"] = root.path
+            value["id"] = "Local"
+            return value
+        }
+        func inspect() async throws -> Details { try await Core.call(.inspect, request()) }
+        let initial = try await inspect()
+        let first = initial.worlds.first
+        try check(initial.worlds.count == 1 && first?.id == "World 1" && first?.name == "松林" &&
+                  first?.version == "1.21.1" && first?.seed == "-12345678", "读取世界元数据")
+        let point: PublishedFile = try await Core.call(.backup, request(["world": "World 1"]))
+        let saved = try await inspect()
+        try check(saved.backups.count == 1 && saved.backups[0].id == point.id && saved.backups[0].size > 0, "列出备份")
+        try Data([3, 4]).write(to: world.appendingPathComponent(region))
+        let restored: PublishedFile = try await Core.call(.restore, request(["point": point.id]))
+        let copy = saves.appendingPathComponent(restored.id)
+        let after = try await inspect()
+        try check(Set(after.worlds.map(\.id)) == ["World 1", restored.id] && restored.id != "World 1", "恢复到新存档")
+        try check(try Data(contentsOf: copy.appendingPathComponent("level.dat")) == level, "恢复世界数据")
+        try check(try Data(contentsOf: copy.appendingPathComponent(region)) == Data([1, 2]), "恢复备份时的区块")
+        try check(try Data(contentsOf: world.appendingPathComponent(region)) == Data([3, 4]), "保留原世界后续修改")
+        try check(!files.fileExists(atPath:copy.appendingPathComponent("session.lock").path),"不恢复锁文件")
+        if sensitive {
+            for (index, name) in distinct.enumerated() {
+                try check(try Data(contentsOf:copy.appendingPathComponent(name)) == Data([UInt8(index)]),"恢复区分大小写的文件 "+name)
+            }
+        }
+
+        func toggle(_ mod: Details.Mod) async throws {
+            let _: PublishedFile = try await Core.call(.toggle, request(["file": mod.id, "size": mod.size, "stamp": mod.stamp]))
+        }
+        func dependencies() async throws -> Dependents { try await Core.call(.dependencies, request()) }
+        let complete = try await dependencies()
+        try check(complete.count == 2 && complete.errors.isEmpty, "跨模组依赖")
+        guard let original = initial.mods.first(where: { $0.id == "support.jar" && $0.enabled }) else {
+            throw WorkbenchError("未识别测试模组")
+        }
+        try files.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_600_000_000)],
+                                ofItemAtPath: mods.appendingPathComponent(original.id).path)
+        var rejected = false
+        do { try await toggle(original) } catch is WorkbenchError { rejected = true }
+        try check(rejected, "拒绝过期操作")
+        guard let fresh = try await inspect().mods.first(where: { $0.id == original.id && $0.enabled }) else {
+            throw WorkbenchError("过期操作改动了模组")
+        }
+        try await toggle(fresh)
+        let missing = try await dependencies()
+        try check(missing.count == 1 && missing.errors.contains { $0.contains("support.jar.disabled") }, "识别已禁用的前置")
+        guard let disabled = try await inspect().mods.first(where: { $0.id == "support.jar.disabled" && !$0.enabled }) else {
+            throw WorkbenchError("无法读取禁用状态")
+        }
+        try await toggle(disabled)
+        let enabled = try await dependencies()
+        try check(enabled.count == 2 && enabled.errors.isEmpty, "恢复模组依赖")
+        for stem in [String(repeating:"a",count:116),String(repeating:"测",count:65)] {
+            let name = stem+".jar"
+            try Data("test".utf8).write(to:mods.appendingPathComponent(name))
+            guard let file = try await inspect().mods.first(where:{$0.id == name}) else {throw WorkbenchError("长文件名未识别")}
+            try await toggle(file)
+            guard let off = try await inspect().mods.first(where:{$0.id == name+".disabled"}) else {throw WorkbenchError("长文件名停用失败")}
+            try await toggle(off)
+            try check(files.fileExists(atPath:mods.appendingPathComponent(name).path),"长文件名模组重新启用")
+        }
+        if sensitive {
+            let second = root.appendingPathComponent("versions/local")
+            try files.createDirectory(at:second,withIntermediateDirectories:true)
+            try Data(profile.utf8).write(to:second.appendingPathComponent("local.json"))
+            let sibling:Details = try await Core.call(.inspect, ["root":root.path,"id":"local"])
+            try check(sibling.backups.isEmpty,"大小写不同的实例不能共用备份")
+            try check(try await inspect().backups.count == 1,"原实例仍能读取自己的备份")
+        }
+    }
+}

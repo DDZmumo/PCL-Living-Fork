@@ -46,7 +46,7 @@ internal static class InstanceKeybindingReaderTests {
         yield return ("keybinding reader keeps absence of a final cancellation check", NoFinalCancellation);
         yield return ("keybinding reader metadata failure precedes language cancellation", MetadataBeforeCancellation);
         yield return ("keybinding reader title exceptions retain original catch classification", TitleExceptions);
-        if (!OperatingSystem.IsWindows()) yield return ("keybinding reader owner set ignores case on distinct case-sensitive files", OwnerCase);
+        if (!OperatingSystem.IsWindows()) yield return ("keybinding reader owner set ignores case on distinct JARs", OwnerCase);
     }
 
     private static void DefaultsAndFields() {
@@ -484,8 +484,24 @@ internal static class InstanceKeybindingReaderTests {
         using Fixture fixture = new();
         fixture.Options("key_fixture.action:19");
         fixture.Jar("same.jar", ("fabric.mod.json", "{\"name\":\"Case\"}"), (LanguagePath, JsonTitle("one")));
-        fixture.Jar("SAME.jar", ("fabric.mod.json", "{\"name\":\"case\"}"), (LanguagePath, JsonTitle("two")));
-        string owners = Find(fixture.Read(), ActionKey).Owners;
+        // On case-insensitive volumes both spellings refer to the first file.
+        // Keep two real archives, and supply their paths directly only on those volumes.
+        string mods = Path.Combine(fixture.Root, "mods");
+        string other = "SAME.jar";
+        bool alias = File.Exists(Path.Combine(mods, other));
+        if (alias) {
+            Directory.CreateDirectory(Path.Combine(mods, "second"));
+            other = Path.Combine("second", other);
+        }
+        fixture.Jar(other, ("fabric.mod.json", "{\"name\":\"case\"}"), (LanguagePath, JsonTitle("two")));
+        List<string> titles = [];
+        fixture.Title = title => { titles.Add(title); return title; };
+        var rows = alias ? InstanceKeybindingReader.ReadBindings(fixture.Root, default,
+            (root, path) => Equal(false, Path.GetRelativePath(root, path).StartsWith("..", StringComparison.Ordinal)),
+            (error, _) => throw error, fixture.Title, fixture.Create, [Path.Combine(mods, "same.jar"), Path.Combine(mods, other)])
+            : fixture.Read();
+        Equal("one,two", string.Join(",", titles.Order(StringComparer.Ordinal)));
+        string owners = Find(rows, ActionKey).Owners;
         Equal(false, owners.Contains('、'));
         Equal(true, string.Equals("Case（same.jar）", owners, StringComparison.OrdinalIgnoreCase));
     }

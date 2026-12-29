@@ -17,6 +17,11 @@ internal static class WorldBackupPipelineTests {
         yield return ("world backup pipeline commit faults cancellation and persisted journal recovery preserve current world", RestoreFailureAndRecovery);
         yield return ("world backup restore rollback preserves concurrent external writes and modified files", RestoreRollbackPreservesConcurrentWrites);
         yield return ("world backup recovery transient lock leaves externalWritePreserved unset and retries cleanly", RestoreRecoveryTransientLockAllowsRetry);
+        if (OperatingSystem.IsMacOS()) {
+            yield return ("Mac cleanup refuses linked ancestors and writers while retaining ordinary files", MacCleanupBoundary);
+            yield return ("Mac cleanup never unlinks a replacement at the public name", MacCleanupRaces);
+            yield return ("Mac previous world cleanup preserves files when the undo archive is renamed", () => RetryPreviousCleanup("archive-replaced"));
+        }
         yield return ("committed restore preserves external changes to the previous world", PreservePreviousWorld);
         foreach (string mode in new[] { "locked", "interrupted", "new-content", "bad-archive", "preserved", "unreadable", "archive-lease", "missing-world" })
             yield return ("previous world cleanup: " + mode, () => RetryPreviousCleanup(mode));
@@ -35,6 +40,54 @@ internal static class WorldBackupPipelineTests {
         if (OperatingSystem.IsWindows())
             yield return ("world backup Windows session lock prevents capture and restore until the holder releases it", WindowsSessionLock);
         foreach (var check in FileTaskProgressTests.WorldCases()) yield return check;
+    }
+
+    private static void MacCleanupBoundary() {
+        using Fixture fixture = new();
+        string path = fixture.Bytes("游戏 目录/level.dat", [1, 2]);
+        string parent = Path.GetDirectoryName(path)!;
+        string link = Path.Combine(fixture.Root, "linked");
+        Directory.CreateSymbolicLink(link, parent);
+        File.CreateSymbolicLink(path + ".link", path);
+        foreach (string target in new[] { Path.Combine(link, "level.dat"), path + ".link" })
+            Equal(HandleDeleteStatus.ReparsePoint, SafeHandleDeletion.TryVerifyAndDelete(target, _ => throw new Exception("Followed a link"), out _));
+        using (File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite))
+            Equal(HandleDeleteStatus.IoError, SafeHandleDeletion.TryVerifyAndDelete(path, _ => true, out _));
+        Equal(HandleDeleteStatus.ContentMismatch, SafeHandleDeletion.TryVerifyAndDelete(path, _ => false, out _));
+        Sequence(new byte[] { 1, 2 }, File.ReadAllBytes(path));
+        File.Delete(path + ".link");
+        Directory.Delete(link);
+        Equal(HandleDeleteStatus.Deleted, SafeHandleDeletion.TryVerifyAndDelete(path, stream => ReadBytes(stream).SequenceEqual(new byte[] { 1, 2 }), out _));
+        Equal(HandleDeleteStatus.NotFound, SafeHandleDeletion.TryVerifyAndDelete(path, _ => true, out _));
+        Equal(0, Directory.GetFileSystemEntries(parent).Length);
+    }
+
+    private static void MacCleanupRaces() {
+        using Fixture fixture = new();
+        string path = fixture.Bytes("世界/level.dat", [1]);
+        // The replacement has identical bytes but a different inode.
+        var status = SafeHandleDeletion.TryVerifyAndDelete(path, stream => {
+            File.Move(path, path + ".original");
+            File.WriteAllBytes(path, [1]);
+            return stream.ReadByte() == 1;
+        }, out _);
+        Equal(HandleDeleteStatus.ContentMismatch, status);
+        Sequence(new byte[] { 1 }, File.ReadAllBytes(path + ".original"));
+        Sequence(new byte[] { 1 }, File.ReadAllBytes(path));
+        int passes = 0;
+        status = SafeHandleDeletion.TryVerifyAndDelete(path, stream => {
+            if (++passes == 2) {
+                Equal(false, File.Exists(path));
+                File.WriteAllBytes(path, [2]);
+            }
+            return stream.ReadByte() == 1;
+        }, out var error);
+        Equal(HandleDeleteStatus.IoError, status);
+        Equal(2, passes);
+        Sequence(new byte[] { 2 }, File.ReadAllBytes(path));
+        string retained = Directory.GetDirectories(Path.GetDirectoryName(path)!, ".pcl-delete-*").Single();
+        Equal(true, error?.Contains(retained) == true);
+        Sequence(new byte[] { 1 }, File.ReadAllBytes(Path.Combine(retained, "level.dat")));
     }
 
     private static void ModUpdateSessions() {
@@ -661,17 +714,30 @@ internal static class WorldBackupPipelineTests {
             Directory.Move(world + "-moved", world);
         }
         bool checkedArchive = false, visitedUndo = false;
-        if (mode == "archive-lease") {
+        if (mode is "archive-lease" or "archive-replaced") {
             context.Host.RemoveExtendedPrefix = path => {
                 if (path == undoFolder) visitedUndo = true;
                 if (visitedUndo && path == previous && !checkedArchive) {
-                    Throws<IOException>(() => File.Open(archive, FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete).Dispose());
+                    if (mode == "archive-replaced") {
+                        File.Move(archive, archive + ".moved");
+                        File.WriteAllBytes(archive, [0]);
+                    } else {
+                        Throws<IOException>(() => File.Open(archive, FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete).Dispose());
+                    }
                     checkedArchive = true;
                 }
                 return path;
             };
         }
         context.Engine.RecoverBeforeLaunch(game, CancellationToken.None);
+        if (mode == "archive-replaced") {
+            Equal(true, checkedArchive);
+            Equal(true, context.Engine.HasPendingRecovery(game));
+            Sequence(new byte[] { 9 }, File.ReadAllBytes(Path.Combine(previous, "level.dat")));
+            Sequence(new byte[] { 7 }, File.ReadAllBytes(Path.Combine(previous, "a.dat")));
+            File.Move(archive + ".moved", archive, overwrite: true);
+            context.Engine.RecoverPending(game, CancellationToken.None);
+        }
         if (mode == "archive-lease") {
             Equal(true, checkedArchive);
             using var released = File.Open(archive, FileMode.Open, FileAccess.Write, FileShare.None);

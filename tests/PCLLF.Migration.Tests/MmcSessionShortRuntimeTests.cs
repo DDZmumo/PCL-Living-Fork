@@ -79,7 +79,7 @@ internal static partial class MmcSessionTests {
                 WaitFile(fixture.HostReady,15000);fixture.WaitChild();string[]ready=File.ReadAllLines(fixture.HostReady);Guid sid=Guid.ParseExact(ready[0],"N");string mutable=ready[1];
                 host.Kill();if(!host.WaitForExit(5000))throw new IOException("Owned host did not exit.");
                 using var lease=fixture.Lease();Equal(OperatingSystem.IsWindows()?MmcSessionObservation.MatchingRunning:MmcSessionObservation.Unknown,
-                    MmcSessions.Reconcile(lease,sid,new MmcSessionProcessInspector((_,nonce)=>fixture.ChildNonce()==nonce),_=>throw new Exception("Live pin must remain."),authority).Observation);
+                    MmcSessions.Reconcile(lease,sid,RecoveryInspector(fixture),_=>throw new Exception("Live pin must remain."),authority).Observation);
                 if(!OperatingSystem.IsWindows()){
                     Equal(true,mutable.StartsWith(fixture.Root+Path.DirectorySeparatorChar,StringComparison.Ordinal));
                     Throws<IOException>(()=>MmcFileTransactions.Execute(lease,fixture.TransactionRequest()));

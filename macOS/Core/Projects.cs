@@ -1,0 +1,196 @@
+// SPDX-License-Identifier: MPL-2.0
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using PCLCS;
+
+namespace PCLLF.Mac;
+
+internal static partial class Host {
+    private sealed record ProjectKind(ResourceTypes Type, string Loader, string Directory, string Extension);
+
+    private static ProjectKind ProjectType(string kind) => kind switch {
+        "mod" => new(ResourceTypes.Mod, "fabric", "mods", ".jar"),
+        "resourcepack" => new(ResourceTypes.ResourcePack, "minecraft", "resourcepacks", ".zip"),
+        "shader" => new(ResourceTypes.Shader, "iris", "shaderpacks", ".zip"),
+        _ => throw new IOException("不支持此资源类型。")
+    };
+
+    private static bool ProjectID(string? id) =>
+        id is { Length: > 0 and <= 32 } && id.All(char.IsAsciiLetterOrDigit);
+
+    private static string ProjectGameVersion(JObject input) {
+        var version = input.Value<string>("version")?.Trim() ?? "";
+        if (version.Length > 64 || version.Length > 0 && !ResourceFavoriteFilter.IsGameVersionLabel(version))
+            throw new IOException("游戏版本号无效。");
+        return version;
+    }
+
+    static async Task<object> SearchProjects(JObject input, CancellationToken token) {
+        var kind = input.Value<string>("kind") ?? "";
+        var type = ProjectType(kind);
+        var query = input.Value<string>("query")?.Trim() ?? "";
+        if (query.Length > 200 || query.Any(char.IsControl)) throw new IOException("请缩短搜索关键词并去掉控制字符。");
+        var request = new ResourceSearchRequestData<ResourceProjectModel, ResourceSearchResultData<ResourceProjectModel>>(
+            type.Type, new(), 40) {
+            GameVersion = ProjectGameVersion(input), Sources = ResourcePlatforms.Modrinth,
+            ModLoaders = type.Type == ResourceTypes.Mod ? ModLoaders.Fabric : ModLoaders.None,
+            Tag = type.Type == ResourceTypes.Shader ? "iris" : ""
+        };
+        var url = request.GetModrinthAddress(query, ignoreModLoaderFilter: false);
+        var result = await ProjectJson(url, token);
+        if (result["hits"] is not JArray hits) throw new InvalidDataException("无法解析 Modrinth 搜索结果。");
+        var projects = new List<object>();
+        foreach (var hit in hits.OfType<JObject>().Take(request.TargetResultCount)) {
+            token.ThrowIfCancellationRequested();
+            var id = hit.Value<string>("project_id");
+            if (!ProjectID(id) || hit.Value<string>("project_type") != kind ||
+                hit.Value<string>("client_side") == "unsupported" ||
+                hit.Value<string>("title") is not { Length: > 0 } title) continue;
+            projects.Add(new {
+                id, title, kind, author = hit.Value<string>("author") ?? "",
+                summary = hit.Value<string>("description") ?? "", downloads = hit.Value<long>("downloads")
+            });
+        }
+        return new { projects };
+    }
+
+    // The selected profile can have changed since the last scan. Never rely on
+    // caller-supplied version or loader labels to decide where code is installed.
+    private static string ProjectInstance(JObject input, ProjectKind type, string version) {
+        string directory = InstanceDirectory(input);
+        var profile = ReadProfile(Root(input), Name(input.Value<string>("id") ?? ""));
+        bool fabric = profile.Fabric != null;
+        if (profile.Game.HasOptiFine || profile.Game.ModLoaders != (fabric ? ModLoaders.Fabric : ModLoaders.None) ||
+            profile.Json.Value<string>("mainClass") != (fabric ? FabricMain : VanillaMain))
+            throw new IOException("目前只支持原版和 Fabric 实例。");
+        if (version.Length == 0 || version != profile.Game.VanillaName ||
+            input.Value<string>("loader") != (fabric ? "Fabric " + profile.Fabric : "原版"))
+            throw new IOException("实例的游戏版本或加载器已变化，请重新扫描。");
+        if (!fabric && type.Type != ResourceTypes.ResourcePack)
+            throw new IOException(type.Type == ResourceTypes.Mod ? "请先选择 Fabric 实例安装模组。" : "光影包需要安装 Iris 的 Fabric 实例。");
+        return directory;
+    }
+
+    private static async Task<(ResourceVersionModel Release, string Digest)> ProjectRelease(
+        string project, ProjectKind type, string version, CancellationToken token) {
+        static string Filter(string item) => Uri.EscapeDataString(new JArray(item).ToString(Formatting.None));
+        string url = $"https://api.modrinth.com/v2/project/{project}/version?game_versions={Filter(version)}&loaders={Filter(type.Loader)}";
+        if (await ProjectJson(url, token) is not JArray versions) throw new InvalidDataException("无法读取项目版本。");
+        var selected = versions.OfType<JObject>()
+            .Where(v => v.Value<string>("project_id") == project && v.Value<string>("status") == "listed" &&
+                v["game_versions"] is JArray games && games.Values<string>().Contains(version) &&
+                v["loaders"] is JArray loaders && loaders.Values<string>().Contains(type.Loader) &&
+                v["files"] is JArray { Count: > 0 })
+            .OrderBy(v => v.Value<string>("version_type") switch { "release" => 0, "beta" => 1, _ => 2 })
+            .ThenByDescending(v => v["date_published"]!.ToObject<DateTimeOffset>())
+            .FirstOrDefault() ?? throw new IOException($"此项目暂无兼容 {version} 和 {type.Loader} 的版本。");
+
+        // Use LF's primary-file selection and dependency rules. Its SHA-1 field
+        // is insufficient here, so bind SHA-512 to the very same selected file.
+        var release = ResourceVersionRules.FromPlatformJson(selected, type.Type,
+            () => new ResourceVersionModel(new ResourceVersionServices { MirrorUrl = url => url }));
+        if (!release.DownloadAvailable || release.Size is <= 0 or > 1_073_741_824 ||
+            !Name(release.FileName!).EndsWith(type.Extension, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("资源文件的名称、类型或大小无效。");
+        var file = selected["files"]!.OfType<JObject>().FirstOrDefault(f =>
+            f.Value<string>("filename") == release.FileName && f.Value<string>("url") == release.DownloadUrls![0]);
+        if (file?["hashes"]?.Value<string>("sha512") is not { Length: 128 } sha512 || !sha512.All(char.IsAsciiHexDigit))
+            throw new InvalidDataException("Modrinth 未提供有效的 SHA-512 校验值。");
+        return (release, sha512);
+    }
+
+    static async Task<object> InstallResource(JObject input, CancellationToken token) {
+        token.ThrowIfCancellationRequested();
+        var type = ProjectType(input.Value<string>("kind") ?? "");
+        string project = input.Value<string>("project") ?? "", version = ProjectGameVersion(input);
+        if (!ProjectID(project)) throw new IOException("无效的 Modrinth 项目编号。");
+        string directory = ProjectInstance(input, type, version);
+        Report("查找兼容版本", 0.02);
+        var (release, sha512) = await ProjectRelease(project, type, version, token);
+        string name = release.FileName!;
+        var source = ProjectAddress(release.DownloadUrls![0], "cdn.modrinth.com");
+        if (Uri.UnescapeDataString(source.AbsolutePath).Split('/') is not ["", "data", var owner, "versions", var revision, var filename]
+            || owner != project || revision.Length == 0 || filename != name)
+            throw new InvalidDataException("资源下载地址与项目或文件名不匹配。");
+
+        string Destination() {
+            string path = Under(directory, type.Directory, name);
+            if (Path.Exists(path) || type.Type == ResourceTypes.Mod && Path.Exists(Under(directory, type.Directory, name + ".disabled")))
+                throw new IOException("实例中已有同名资源，未覆盖原文件。");
+            return path;
+        }
+        _ = Destination();
+        Directory.CreateDirectory(Under(directory, type.Directory));
+        string temporary = Under(directory, type.Directory, ".pcl-" + Guid.NewGuid().ToString("N") + ".part");
+        try {
+            await using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true))
+                await ReadProjectData(source, stream, release.Size, token, sha512);
+            token.ThrowIfCancellationRequested();
+            Report("校验资源包结构", 0.96);
+            if (type.Type == ResourceTypes.Mod) {
+                using var archive = ZipFile.OpenRead(temporary);
+                if (archive.GetEntry("fabric.mod.json") == null) throw new IOException("下载文件缺少 Fabric 模组信息。");
+            } else {
+                InstanceResourcePackageRules.ValidatePackage(temporary, type.Type == ResourceTypes.ResourcePack ? 2 : 3);
+            }
+            _ = ProjectInstance(input, type, version);
+            token.ThrowIfCancellationRequested();
+            File.Move(temporary, Destination(), overwrite: false);
+        } finally {
+            boundDirectory?.Verify();
+            File.Delete(temporary);
+        }
+
+        var warning = release.RequiredDependencyReferences is { Count: > 0 } dependencies
+            ? $"该版本声明了 {dependencies.Count} 项必需依赖，请在项目页面核对并另行安装。" : "";
+        if (type.Type == ResourceTypes.Shader) warning += "启用光影需要 Iris。";
+        return new { id = name, warning };
+    }
+
+    private static Uri ProjectAddress(string url, string host) {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
+            uri.IdnHost != host || !uri.IsDefaultPort || uri.UserInfo.Length != 0 || uri.Fragment.Length != 0)
+            throw new InvalidDataException("仅支持 Modrinth 官方地址。");
+        return uri;
+    }
+
+    private static async Task<JToken> ProjectJson(string url, CancellationToken token) {
+        using var memory = new MemoryStream();
+        await ReadProjectData(ProjectAddress(url, "api.modrinth.com"), memory, 16 * 1024 * 1024, token);
+        return InstallJson(new UTF8Encoding(false, true).GetString(memory.GetBuffer(), 0, (int)memory.Length));
+    }
+
+    private static async Task ReadProjectData(Uri source, Stream output, long limit, CancellationToken token,
+        string? sha512 = null) {
+        using var idle = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var timeout = TimeSpan.FromSeconds(45);
+        idle.CancelAfter(timeout);
+        using var response = await Net.GetAsync(source, HttpCompletionOption.ResponseHeadersRead, idle.Token);
+        response.EnsureSuccessStatusCode();
+        if (response.Content.Headers.ContentLength is long length && (length > limit || sha512 != null && length != limit))
+            throw new InvalidDataException("Modrinth 返回的文件大小与预期不符。");
+        await using var stream = await response.Content.ReadAsStreamAsync(idle.Token);
+        using var hash = sha512 == null ? null : IncrementalHash.CreateHash(HashAlgorithmName.SHA512);
+        byte[] buffer = new byte[65536];
+        long received = 0, reported = -1;
+        while (true) {
+            idle.CancelAfter(timeout);
+            int count = await stream.ReadAsync(buffer, idle.Token);
+            if (count == 0) break;
+            received += count;
+            if (received > limit) throw new InvalidDataException("资源下载超过大小限制。");
+            hash?.AppendData(buffer, 0, count);
+            await output.WriteAsync(buffer.AsMemory(0, count), token);
+            if (hash != null && received * 100 / limit > reported) {
+                reported = received * 100 / limit;
+                Report("下载并校验资源", 0.08 + 0.85 * received / limit);
+            }
+        }
+        if (hash != null && (received != limit ||
+            !Convert.ToHexString(hash.GetHashAndReset()).Equals(sha512, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidDataException("资源大小或 SHA-512 校验失败，未安装此文件。");
+    }
+}

@@ -519,6 +519,13 @@ internal static partial class MmcSessionTests {
     [DllImport("kernel32.dll")] private static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);
     [DllImport("kernel32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool CloseHandle(IntPtr handle);
     [DllImport("kernel32.dll")] private static extern IntPtr GetStdHandle(int nStdHandle);
+    // A replacement host can compare the registered identity to the fixture, but
+    // only the platform's live process probe can attest to the command line.
+    private static MmcSessionProcessInspector RecoveryInspector(Fixture fixture) => new((pid, nonce) => {
+        Equal(fixture.ChildPid(), pid);
+        Equal(fixture.ChildNonce(), nonce);
+        return MmcSessionProcessInspector.TryProcessCommandLineNonce(pid, nonce);
+    });
     private static void KilledHost() {
         using Fixture fixture = new();
         ProcessStartInfo start = new(AppHost()) { UseShellExecute = false, CreateNoWindow = true };
@@ -532,8 +539,7 @@ internal static partial class MmcSessionTests {
         using var lease = fixture.Lease();
         Guid id = Guid.ParseExact(Path.GetFileName(Directory.GetDirectories(fixture.Sessions).Single()), "N");
         Equal(true, File.Exists(fixture.PinFile)); Throws<IOException>(() => MmcSessions.AssertNoActive(lease));
-        var inspector = new MmcSessionProcessInspector((pid, nonce) => pid == fixture.ChildPid() && nonce == fixture.ChildNonce());
-        MmcSessionResult result = MmcSessions.Reconcile(lease, id, inspector, _ => throw new Exception("running pin must remain"));
+        MmcSessionResult result = MmcSessions.Reconcile(lease, id, RecoveryInspector(fixture), _ => throw new Exception("running pin must remain"));
         Equal(OperatingSystem.IsWindows() ? MmcSessionObservation.MatchingRunning : MmcSessionObservation.Unknown, result.Observation);
         if (!OperatingSystem.IsWindows()) {
             Equal(true, File.Exists(fixture.PinFile));

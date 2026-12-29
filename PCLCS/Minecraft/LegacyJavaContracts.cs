@@ -46,7 +46,14 @@ public sealed class LegacyJavaRuntime {
     public string ComponentName = null!;
     public JObject Java = null!;
     public Version JavaVersion = null!;
-    internal string BaseDirectory => $"{Paths.AppData}.minecraft\\runtime\\{ComponentName}\\";
+    internal string BaseDirectory {
+        get {
+            if (string.IsNullOrWhiteSpace(ComponentName) || ComponentName is "." or ".." ||
+                ComponentName.IndexOfAny(['/', '\\', ':']) >= 0)
+                throw new InvalidDataException("Java 组件名称无效。");
+            return PathUtils.AddSlashSuffix(Path.Combine(Paths.AppData, ".minecraft", "runtime", ComponentName));
+        }
+    }
 }
 
 /// <summary>One original raw manifest download, retaining source order, size and SHA-1 checks.</summary>

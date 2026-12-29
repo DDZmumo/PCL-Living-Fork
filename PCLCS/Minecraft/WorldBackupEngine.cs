@@ -27,7 +27,16 @@ public sealed partial class WorldBackupEngine<TInstance> where TInstance : class
     private const int MaxFiles = 500000;
     private const long MaxManifest = 64L * 1024 * 1024;
 
-    public WorldBackupEngine(WorldBackupHost<TInstance> host) { this.host = host; }
+    private readonly StringComparer pathComparer;
+    private readonly StringComparison pathComparison;
+
+    public WorldBackupEngine(WorldBackupHost<TInstance> host) {
+        this.host = host;
+        pathComparer = host.CaseSensitivePaths ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
+        pathComparison = host.CaseSensitivePaths ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+        summaries = new(pathComparer);
+    }
+
     public object Gate { get; } = new();
     public string? TestRoot { get; set; }
     public int BusyCount => Volatile.Read(ref busy);
@@ -60,7 +69,7 @@ public sealed partial class WorldBackupEngine<TInstance> where TInstance : class
         if (string.IsNullOrEmpty(relative) || Path.IsPathRooted(relative)) throw new IOException("备份包含无效的相对路径。");
         foreach (string part in relative.Replace('\\', '/').Split('/')) SafePart(part);
         string result = Path.GetFullPath(Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar)));
-        if (!result.StartsWith(Full(root).TrimEnd('\\', '/') + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+        if (!result.StartsWith(Full(root).TrimEnd('\\', '/') + Path.DirectorySeparatorChar, pathComparison))
             throw new IOException("备份路径超出了当前目录。");
         NoLinks(result);
         return result;
@@ -89,7 +98,8 @@ public sealed partial class WorldBackupEngine<TInstance> where TInstance : class
     public string Store(string gameFolder) {
         string root = TestRoot ?? host.ProfileAddress("world-backups");
         NoLinks(root);
-        return Safe(root, DigestName(Full(gameFolder).ToUpperInvariant()));
+        string path = Full(gameFolder);
+        return Safe(root, DigestName(pathComparison == StringComparison.Ordinal ? path : path.ToUpperInvariant()));
     }
 
     private string PointFolder(string gameFolder, string id) { PointId(id); return Safe(Store(gameFolder), "points/" + id); }
@@ -136,7 +146,13 @@ public sealed partial class WorldBackupEngine<TInstance> where TInstance : class
     private static JObject ReadJson(string fileName) {
         NoLinks(fileName);
         if (!File.Exists(fileName) || new FileInfo(fileName).Length > MaxManifest) throw new IOException("备份记录已丢失或过大。");
-        using StreamReader input = new(fileName, new UTF8Encoding(false, true));
+        using FileStream stream = File.OpenRead(fileName);
+        return ReadJson(stream);
+    }
+
+    private static JObject ReadJson(FileStream stream) {
+        if (stream.Length > MaxManifest) throw new IOException("备份记录已丢失或过大。");
+        using StreamReader input = new(stream, new UTF8Encoding(false, true), true, 1024, leaveOpen: true);
         return JObject.Parse(input.ReadToEnd());
     }
 
@@ -150,7 +166,7 @@ public sealed partial class WorldBackupEngine<TInstance> where TInstance : class
 
     public string? ModUpdateBlockReason(string gameFolder, bool launching = false, TInstance? launchTarget = null) {
         if (launching && (launchTarget is null ||
-            string.Equals(Full(host.GameFolder(launchTarget)), Full(gameFolder), StringComparison.OrdinalIgnoreCase)))
+            string.Equals(Full(host.GameFolder(launchTarget)), Full(gameFolder), pathComparison)))
             return "启动器仍在执行此游戏目录的启动任务，请等待任务完成再更新 Mod。";
         return GameBlockReason(gameFolder, null, forModUpdate: true);
     }
@@ -166,7 +182,7 @@ public sealed partial class WorldBackupEngine<TInstance> where TInstance : class
             if (watch.Process is null && (watch.State == WorldBackupWatcherState.Ended || watch.State == WorldBackupWatcherState.Canceled)) continue;
             try {
                 if (watch.Instance is null) return "无法确定正在监控的游戏使用哪个实例。";
-                if (!string.Equals(Full(host.GameFolder(watch.Instance)), target, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!string.Equals(Full(host.GameFolder(watch.Instance)), target, pathComparison)) continue;
                 return watch.Process is null ? "此实例的启动监控尚未结束，请稍后重试。" :
                     $"此实例仍在监控游戏进程（PID {watch.Process.Id}），请等待游戏退出。";
             } catch { return "无法确认此实例的游戏监控状态，请稍后重试。"; }
@@ -183,7 +199,7 @@ public sealed partial class WorldBackupEngine<TInstance> where TInstance : class
                         uncertain = true;
                         continue;
                     }
-                    if (!string.Equals(Full(recordedFolder ?? ""), target, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (!string.Equals(Full(recordedFolder ?? ""), target, pathComparison)) continue;
                     var state = forModUpdate && (entry["pid"] is null || entry["started"] is null)
                         ? GameSessionProcessState.Unknown
                         : LegacyJavaLaunchIdentity.ReadJournal(entry, exitedProcess, forModUpdate);
@@ -252,7 +268,7 @@ public sealed partial class WorldBackupEngine<TInstance> where TInstance : class
 
     private Dictionary<string, FileInfo> ScanTree(string folder, CancellationToken token, List<string>? directories = null) {
         NoLinks(folder);
-        Dictionary<string, FileInfo> result = new(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, FileInfo> result = new(pathComparer);
         Stack<string> pending = new();
         pending.Push(folder);
         while (pending.Count > 0) {
@@ -261,7 +277,8 @@ public sealed partial class WorldBackupEngine<TInstance> where TInstance : class
             NoLinks(current);
             foreach (FileSystemInfo child in new DirectoryInfo(current).GetFileSystemInfos()) {
                 token.ThrowIfCancellationRequested();
-                string relative = child.FullName.Substring(Full(folder).Length + 1).Replace('\\', '/');
+                string relative = child.FullName.Substring(Full(folder).Length + 1).Replace(Path.DirectorySeparatorChar, '/');
+                if (relative.Contains("\\")) throw new IOException("存档文件名含有无法写入备份的反斜杠。");
                 Safe(folder, relative);
                 if ((child.Attributes & FileAttributes.Directory) != 0) {
                     if (directories is not null) {
@@ -270,7 +287,7 @@ public sealed partial class WorldBackupEngine<TInstance> where TInstance : class
                     }
                     pending.Push(child.FullName);
                 } else {
-                    if (string.Equals(relative, "session.lock", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (string.Equals(relative, "session.lock", pathComparison)) continue;
                     if (result.Count >= MaxFiles) throw new IOException("该存档包含过多文件，无法安全记录备份。");
                     result.Add(relative, (FileInfo)child);
                 }
@@ -315,7 +332,7 @@ public sealed partial class WorldBackupEngine<TInstance> where TInstance : class
                 Action<long>? copied = FileTaskProgress.Bytes(before.Values.Sum(item => item.Length), FileTaskProgress.Slice(progress, 0.03, 0.7));
                 using (FileStream stream = new(Safe(stage, "world.zip"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None)) {
                     using (ZipArchive archive = new(stream, ZipArchiveMode.Create, true)) {
-                        foreach (KeyValuePair<string, FileInfo> pair in before.OrderBy(item => item.Key, StringComparer.OrdinalIgnoreCase)) {
+                        foreach (KeyValuePair<string, FileInfo> pair in before.OrderBy(item => item.Key, pathComparer)) {
                             token.ThrowIfCancellationRequested();
                             string fileName = Safe(world, pair.Key);
                             DateTime stamp = pair.Value.LastWriteTimeUtc;
@@ -335,7 +352,7 @@ public sealed partial class WorldBackupEngine<TInstance> where TInstance : class
                 }
                 List<string> afterDirectories = new();
                 Dictionary<string, FileInfo> afterTree = ScanTree(world, token, afterDirectories);
-                if (!new HashSet<string>(directories, StringComparer.OrdinalIgnoreCase).SetEquals(afterDirectories) || afterTree.Count != before.Count ||
+                if (!new HashSet<string>(directories, pathComparer).SetEquals(afterDirectories) || afterTree.Count != before.Count ||
                     before.Any(pair => !afterTree.ContainsKey(pair.Key) || afterTree[pair.Key].Length != pair.Value.Length || afterTree[pair.Key].LastWriteTimeUtc != pair.Value.LastWriteTimeUtc))
                     throw new IOException("存档在备份期间发生变化，未保存本次备份。");
             }
@@ -371,7 +388,7 @@ public sealed partial class WorldBackupEngine<TInstance> where TInstance : class
 
     private void DeleteTree(string root, string folder) {
         string expected = Full(folder);
-        if (!expected.StartsWith(Full(root).TrimEnd('\\', '/') + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) throw new IOException("清理目录超出了存档备份范围。");
+        if (!expected.StartsWith(Full(root).TrimEnd('\\', '/') + Path.DirectorySeparatorChar, pathComparison)) throw new IOException("清理目录超出了存档备份范围。");
         NoLinks(folder);
         // Check every level before deleting; never recurse through a junction.
         foreach (string fileName in Directory.GetFiles(folder)) { NoLinks(fileName); File.Delete(fileName); }
@@ -391,7 +408,7 @@ public sealed partial class WorldBackupEngine<TInstance> where TInstance : class
         // A clock correction can make the just-committed safety point look older than every other backup.
         // Stable ordering preserves the creation-time order of remaining automatic points.
         var automatic = Points(gameFolder)
-            .Where(item => string.Equals((string?)item["world"], identifier, StringComparison.OrdinalIgnoreCase) && !IsManualPoint(item))
+            .Where(item => string.Equals((string?)item["world"], identifier, pathComparison) && !IsManualPoint(item))
             .OrderByDescending(item => (string?)item["id"] == committedId);
         foreach (JObject point in automatic.Skip(Retain(count))) {
             try { DeleteTree(Store(gameFolder), PointFolder(gameFolder, point["id"]!.ToString())); }
@@ -439,7 +456,7 @@ public sealed partial class WorldBackupEngine<TInstance> where TInstance : class
             List<string> result = new();
             if (!Directory.Exists(root)) return result;
             List<string> folders = new();
-            foreach (string folder in Directory.EnumerateDirectories(root).OrderBy(value => value, StringComparer.OrdinalIgnoreCase)) {
+            foreach (string folder in Directory.EnumerateDirectories(root).OrderBy(value => value, pathComparer)) {
                 token.ThrowIfCancellationRequested();
                 string identifier = Path.GetFileName(folder);
                 if (identifier.StartsWith(".pcl-", StringComparison.OrdinalIgnoreCase)) continue;

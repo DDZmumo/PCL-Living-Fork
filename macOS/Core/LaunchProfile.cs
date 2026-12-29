@@ -1,0 +1,218 @@
+// SPDX-License-Identifier: MPL-2.0
+using System.Security.Cryptography;
+using System.Text.RegularExpressions;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using PCLCS;
+using PCLLF.MMCC.Core;
+
+namespace PCLLF.Mac;
+
+internal static partial class Host {
+    private const string VanillaMain = "net.minecraft.client.main.Main";
+    private const string FabricMain = "net.fabricmc.loader.impl.launch.knot.KnotClient";
+
+    private sealed record MacProfile(JObject Json, string Jar, McVersion Game, string? Fabric, int Java);
+    private sealed record MacLaunchFiles(string MainClass, string Classpath, string AssetIndex, string? Logging);
+
+    private static MacProfile ReadProfile(string root, string id) {
+        // Case-sensitive APFS and external disks may hold different parents named Game and game.
+        HashSet<string> seen = new(StringComparer.Ordinal);
+        Stack<JObject> chain = new();
+        string current = id;
+        while (true) {
+            if (seen.Count >= 16 || !seen.Add(current)) throw new IOException("版本继承层数过多或存在循环。");
+            string path = Under(root, "versions", Name(current), current + ".json");
+            var file = new FileInfo(path);
+            if (!file.Exists) throw new IOException($"缺少版本清单 {current}.json。");
+            if (file.Length is <= 0 or > 4194304) throw new IOException("版本清单大小异常。");
+            var json = JObject.Parse(File.ReadAllText(path), new JsonLoadSettings {
+                DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error
+            });
+            chain.Push(json);
+            if (json.Value<string>("inheritsFrom") is not { Length: > 0 } parent) break;
+            current = parent;
+        }
+
+        // Vanilla arguments precede the loader's additions. Later library identities win.
+        JObject profile = chain.Pop();
+        profile["id"] ??= current;
+        profile["libraries"] ??= new JArray();
+        if (chain.Count > 0) profile["clientVersion"] ??= profile["id"];
+        foreach (JObject child in chain)
+            profile.Merge(child, new JsonMergeSettings { MergeArrayHandling = MergeArrayHandling.Concat });
+        string jar = Name(profile.Value<string>("jar") ?? current);
+        // McVersion searches the serialized metadata for loader and snapshot hints.
+        // Keep arbitrary display names out of that search without rewriting the user's profile.
+        var gameInput = profile;
+        string gameId = id;
+        if (profile.Value<string>("clientVersion") is { Length: > 0 } client) {
+            gameInput = (JObject)profile.DeepClone();
+            gameInput["id"] = gameId = client;
+        }
+        var game = new McVersion(gameId, gameInput);
+        game.ModLoaderVersions.TryGetValue(ModLoaders.Fabric, out string? fabric);
+        int minimum = game.Valid && game.Vanilla.Major >= 26 ? 25 :
+            game.Valid && game.Vanilla >= new Version(20, 0, 5) ? 21 : 17;
+        int major = Math.Max(minimum, profile["javaVersion"]?.Value<int?>("majorVersion") ?? 0);
+        return new(profile, jar, game, fabric, major);
+    }
+
+    private static bool MacRules(JToken? rules, bool demo = false, bool join = false) {
+        if (rules is null) return true;
+        if (rules is not JArray list) throw new IOException("版本清单中的平台规则格式有误。");
+        bool allow = false;
+        foreach (var value in list) {
+            if (value is not JObject rule) throw new IOException("版本清单中的规则格式有误。");
+            if (rule["os"] is JObject os) {
+                if (os.Value<string>("name") is not (null or "osx" or "osx-arm64")) continue;
+                if (os.Value<string>("arch") is not (null or "aarch64" or "arm64" or "aarch_64")) continue;
+                var system = Environment.OSVersion.Version;
+                if (os.Value<string>("version") is string pattern &&
+                    !Regex.IsMatch(system.ToString(), pattern, RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50))) continue;
+                if (os["versionRange"] is JObject range &&
+                    (range.Value<string>("min") is { } min && system < Version.Parse(min) ||
+                     range.Value<string>("max") is { } max && system >= Version.Parse(max))) continue;
+            }
+            bool Enabled(string name) => name switch {
+                "is_demo_user" => demo, "has_custom_resolution" => true,
+                "has_quick_plays_support" or "is_quick_play_multiplayer" => join,
+                _ => false
+            };
+            if (rule["features"] is JObject features &&
+                features.Properties().Any(f => f.Value.Type != JTokenType.Boolean || f.Value.Value<bool>() != Enabled(f.Name))) continue;
+            allow = rule.Value<string>("action") == "allow";
+        }
+        return allow;
+    }
+
+    // Both installation and launch use this exact selection. Modern native JARs belong on the
+    // classpath. LWJGL, JNA and Netty unpack their own libraries in the launch scratch directory.
+    static IEnumerable<JObject> MacLibraries(JObject version) {
+        if (version["libraries"] is not JArray list || list.Count > 4096)
+            throw new IOException("缺少有效的版本依赖清单。");
+        Dictionary<string, JObject> selected = new(StringComparer.Ordinal);
+        foreach (var item in list) {
+            if (item is not JObject entry) throw new IOException("版本依赖信息有误。");
+            if (!MacRules(entry["rules"])) continue;
+            if (entry["natives"] != null) throw new IOException("此版本需要旧版原生库，请选用支持 Apple 芯片的版本。");
+            string name = entry.Value<string>("name") ?? "";
+            string[] parts = name.EndsWith("@jar", StringComparison.Ordinal) ? name[..^4].Split(':') : name.Split(':');
+            if (parts.Length is < 3 or > 4 || parts.Any(p => p.Length is 0 or > 255 || p is "." or ".." ||
+                    p.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('.' or '-' or '_' or '+'))) ||
+                parts[0].Split('.').Any(p => p.Length == 0)) throw new IOException("版本依赖坐标无效。");
+            var coordinate = new MmcMavenCoordinate(parts[0], parts[1], parts[2], parts.Length == 4 ? parts[3] : "", "jar");
+            string classifier = coordinate.Classifier;
+            if (classifier.StartsWith("natives-", StringComparison.Ordinal) && classifier != "natives-macos-arm64" ||
+                classifier.StartsWith("linux-", StringComparison.Ordinal) || classifier.StartsWith("windows-", StringComparison.Ordinal) ||
+                classifier.StartsWith("osx-", StringComparison.Ordinal) && classifier is not ("osx-aarch_64" or "osx-aarch64" or "osx-arm64")) continue;
+
+            string file = string.Join('-', parts.Skip(1)) + ".jar";
+            string relative = $"{coordinate.Group.Replace('.', '/')}/{coordinate.Artifact}/{coordinate.Version}/{file}";
+            if (entry["downloads"]?["artifact"]?["path"] is JToken declared) {
+                if (declared.Value<string>() != relative) throw new IOException("支持库路径与依赖坐标不符。");
+                selected[coordinate.Identity] = entry;
+            } else {
+                // Fabric's standard inherited profile stores checksums directly on the library.
+                JObject library = (JObject)entry.DeepClone();
+                library["downloads"] ??= new JObject();
+                library["downloads"]!["artifact"] ??= new JObject { ["sha1"] = entry["sha1"], ["size"] = entry["size"] };
+                library["downloads"]!["artifact"]!["path"] = relative;
+                selected[coordinate.Identity] = library;
+            }
+        }
+        return selected.Values;
+    }
+
+    private static MacLaunchFiles CheckFiles(string root, MacProfile profile, bool verify, CancellationToken token = default) {
+        token.ThrowIfCancellationRequested();
+        byte[] buffer = verify ? new byte[65536] : [];
+        void Check(string path, JToken? descriptor) {
+            token.ThrowIfCancellationRequested();
+            var file = new FileInfo(path);
+            if (!file.Exists || file.Length <= 0 || descriptor?.Value<long?>("size") is long size && size > 0 && file.Length != size)
+                throw new IOException($"缺少文件或文件不完整，请修复 {file.Name}。");
+            if (!verify || descriptor?.Value<string>("sha1") is not { Length: > 0 } sha1) return;
+            using var source = file.OpenRead();
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA1);
+            while (true) {
+                token.ThrowIfCancellationRequested();
+                int count = source.Read(buffer);
+                if (count == 0) break;
+                hash.AppendData(buffer, 0, count);
+            }
+            if (!Convert.ToHexString(hash.GetHashAndReset()).Equals(sha1, StringComparison.OrdinalIgnoreCase))
+                throw new IOException($"文件校验失败，请修复 {file.Name}。");
+        }
+
+        JObject json = profile.Json;
+        string main = json.Value<string>("mainClass") ?? "";
+        if (main != (profile.Fabric != null ? FabricMain : VanillaMain) ||
+            profile.Game.ModLoaders is not (ModLoaders.None or ModLoaders.Fabric) || profile.Game.HasOptiFine)
+            throw new IOException("当前只支持现代原版和 Fabric 实例。");
+        if (root.Contains(Path.PathSeparator))
+            throw new IOException("Java 在 macOS 上用冒号分隔类路径。请选择路径和磁盘卷名均不含冒号的游戏目录。");
+        if (root.Any(char.IsControl)) throw new IOException("游戏目录不能包含控制字符。");
+        var libraries = MacLibraries(json).ToList();
+        if (!libraries.Any(lib => lib.Value<string>("name")!.EndsWith(":natives-macos-arm64", StringComparison.Ordinal)))
+            throw new IOException("该版本未提供 Apple 芯片原生库，请选择支持 arm64 的游戏版本。");
+        List<string> classpath = [];
+        foreach (var library in libraries) {
+            token.ThrowIfCancellationRequested();
+            JToken artifact = library["downloads"]!["artifact"]!;
+            string path = Under(root, "libraries", artifact.Value<string>("path")!);
+            Check(path, artifact);
+            classpath.Add(path);
+        }
+        string jar = Under(root, "versions", profile.Jar, profile.Jar + ".jar");
+        Check(jar, json["downloads"]?["client"]);
+        classpath.Add(jar);
+        string index = Name(json["assetIndex"]?.Value<string>("id") ?? json.Value<string>("assets") ?? "");
+        Check(Under(root, "assets/indexes", index + ".json"), json["assetIndex"]);
+        string? logging = null;
+        if (json["logging"]?["client"]?["file"] is JObject log) {
+            logging = Under(root, "assets/log_configs", Name(log.Value<string>("id") ?? ""));
+            Check(logging, log);
+        }
+        return new(main, string.Join(Path.PathSeparator, classpath), index, logging);
+    }
+
+    static object Scan(JObject input) => ScanProfiles(input, InstalledJava());
+
+    private static object ScanProfiles(JObject input, MacJava[] automatic) {
+        string root = Root(input), versions = Under(root, "versions");
+        Dictionary<string, MacJava?> extras = new(StringComparer.Ordinal);
+        MacJava? Resolve(string path) {
+            if (!extras.TryGetValue(path, out var runtime)) extras[path] = runtime = ReadJava(path);
+            return runtime;
+        }
+        if (input.Value<string>("java") is { Length: > 0 } global) Resolve(global);
+        List<object> instances = [];
+        if (Directory.Exists(versions)) {
+            foreach (string directory in Directory.GetDirectories(versions).Order(StringComparer.OrdinalIgnoreCase).ThenBy(p => p, StringComparer.Ordinal)) {
+                string id = Path.GetFileName(directory);
+                if (id.StartsWith('.')) continue;
+                int java = 0;
+                bool needsJava = false;
+                string version = "", loader = "", reason = "";
+                try {
+                    MacProfile profile = ReadProfile(root, id);
+                    version = profile.Game.VanillaName;
+                    loader = profile.Fabric != null ? "Fabric " + profile.Fabric :
+                        profile.Game.ModLoaders != ModLoaders.None ? profile.Game.ModLoaders.ToString() : "原版";
+                    java = profile.Java;
+                    CheckFiles(root, profile, verify: false);
+                    SelectJava(automatic, SelectedJava(input, id), java, profile.Fabric, Resolve);
+                } catch (MissingJava e) {
+                    needsJava = true;
+                    reason = e.Message;
+                } catch (Exception e) when (e is not OutOfMemoryException) {
+                    reason = e is IOException ? e.Message : "无法读取此实例的版本清单。";
+                }
+                instances.Add(new { id, version, loader, java, ready = reason.Length == 0, reason, needsJava });
+            }
+        }
+        var runtimes = automatic.Concat(extras.Values.OfType<MacJava>()).DistinctBy(j => j.path).OrderBy(j => j.major).ToArray();
+        return new { instances, runtimes };
+    }
+}
