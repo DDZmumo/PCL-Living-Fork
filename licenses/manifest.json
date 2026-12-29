@@ -470,16 +470,16 @@
   "unresolved": [
     {
       "id": "Forge installer bootstrapper",
-      "files": [
-        "Windows/Plain Craft Launcher 2/Resources/forge-installer.jar"
+      "archivedFiles": [
+        "https://github.com/DDZmumo/PCL-Living-Fork/blob/da77cbfcdf8bbf4a06c7796d00abd5859db157cc/Windows/Plain%20Craft%20Launcher%202/Resources/forge-installer.jar"
       ],
       "source": "https://github.com/bangbang93/forge-install-bootstrapper",
       "reason": "The upstream root and inherited JAR do not contain an explicit license. Preserve credit and obtain the applicable grant/version evidence; do not label it MPL."
     },
     {
       "id": "PCL English font",
-      "files": [
-        "Windows/modern/Main/Resources/Font.ttf"
+      "archivedFiles": [
+        "https://github.com/DDZmumo/PCL-Living-Fork/blob/da77cbfcdf8bbf4a06c7796d00abd5859db157cc/Windows/modern/Main/Resources/Font.ttf"
       ],
       "source": "https://github.com/Meloong-Git/PCL",
       "reason": "Inherited bytes match the original resource; the name table has no copyright/license fields. Keep as inherited PCL asset pending font-specific provenance."
@@ -487,8 +487,10 @@
     {
       "id": "DragHelper article",
       "files": [
-        "Windows/modern/Main/Modules/ThirdParty/DragHelper.cs",
         "PCLCS/Startup/LegacyWindowDragNative.cs"
+      ],
+      "archivedFiles": [
+        "https://github.com/DDZmumo/PCL-Living-Fork/blob/da77cbfcdf8bbf4a06c7796d00abd5859db157cc/Windows/modern/Main/Modules/ThirdParty/DragHelper.cs"
       ],
       "source": "https://blog.csdn.net/simpleman2000/article/details/140952294",
       "reason": "Attribution is retained; the article could not be retrieved to verify its applicable code terms. No new license is inferred."
@@ -506,9 +508,11 @@
     {
       "id": "Inherited/new artwork and help assets",
       "files": [
-        "macOS/Resources/Images",
-        "Windows/modern/Main/Images",
-        "Windows/Plain Craft Launcher 2/Resources/Help.zip"
+        "macOS/Resources/Images"
+      ],
+      "archivedFiles": [
+        "https://github.com/DDZmumo/PCL-Living-Fork/tree/da77cbfcdf8bbf4a06c7796d00abd5859db157cc/Windows/modern/Main/Images",
+        "https://github.com/DDZmumo/PCL-Living-Fork/blob/da77cbfcdf8bbf4a06c7796d00abd5859db157cc/Windows/Plain%20Craft%20Launcher%202/Resources/Help.zip"
       ],
       "source": "NOTICE.md",
       "reason": "Do not treat all images, avatars, Minecraft assets or help content as MPL code. Preserve original PCL/Mojang/creator attributions and record individual grants for new art."

@@ -35,7 +35,10 @@ def main() -> None:
     assert (root / "THIRD-PARTY-NOTICES.md").read_text(encoding="utf-8") == index, "Regenerate third-party index"
     assert (root / "licenses/THIRD-PARTY-NOTICES.txt").read_text(encoding="utf-8") == offline, "Regenerate offline notices"
     windows = root / "Windows/modern/Main/PCL-Living-Fork.Modern.csproj"
-    assert "Licenses/ThirdParty.txt" in windows.read_text(encoding="utf-8-sig"), "Windows offline notices are not embedded"
+    if windows.is_file():
+        assert "Licenses/ThirdParty.txt" in windows.read_text(encoding="utf-8-sig"), "Windows offline notices are not embedded"
+    packaging = (root / "macOS/build.sh").read_text(encoding="utf-8")
+    assert "THIRD-PARTY-NOTICES.md" in packaging and 'cp -R ../licenses "$res/Legal/"' in packaging, "Mac notices are not packaged"
     legal = root / "macOS/Resources/Legal/ThirdParty"
     apache = (legal / "Apache-2.0.txt").read_text(encoding="utf-8").strip()
     lwjgl = (root / "licenses/texts/LWJGL-Unsafe-Agent-Apache-2.0.txt").read_text(encoding="utf-8").strip()

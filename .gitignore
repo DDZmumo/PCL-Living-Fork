@@ -355,3 +355,7 @@ MaskFiles/
 # Swift Package Manager local products
 /macOS/.build/
 /macOS/.swiftpm/
+
+# Keep the Windows reference checkout and local app bundles out of this branch.
+/Windows/
+PCLLF.app/

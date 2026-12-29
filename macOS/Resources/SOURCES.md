@@ -2,7 +2,7 @@
 
 `HomePresets.json` 收录主线 LauncherHomepage.Presets 中可直接加载的 HTTPS 入口。访问社区主页需要用户选择并确认。没有内嵌第三方网页内容。`Guides.json` 参照主线帮助分类，正文按 Mac 实际操作编写。
 
-图像与矢量来自 PCL Living Fork 的 `6ac1ed8cdcc9a340db4b2e9902de1a53f68ae36d`。下表标注当前仓库中的对照位置。查询原始提交时，去掉路径开头的 `Windows/`。Mac 工程在本地读取本目录中的静态文件。各项图形、品牌和商标沿用原权利人的许可和署名。
+图像与矢量来自 PCL Living Fork 的 `6ac1ed8cdcc9a340db4b2e9902de1a53f68ae36d`。下表标注历史提交 `da77cbfc` 中的对照位置。查询原始提交时，去掉路径开头的 `Windows/`。Mac 工程在本地读取本目录中的静态文件。各项图形、品牌和商标沿用原权利人的许可和署名。
 
 ## 图像
 

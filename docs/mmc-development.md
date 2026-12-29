@@ -61,7 +61,7 @@ P2/P3 的 Core 续解、逻辑编译、定义 codec、物化绑定和整链结�
 
 实际复用许可交付已补MeloongCore/.NET，以及JavaWrapper v1.4.4、LWJGL Unsafe Agent 2.0、
 精确匹配官方历史blob的HMCL Transformer对应源码和条款；关于页可离线阅读/导出，来源在
-[SOURCE_PROVENANCE](../Windows/modern/Main/SOURCE_PROVENANCE.md)。纯参考项目没有因此增加许可声明。
+[SOURCE_PROVENANCE](https://github.com/DDZmumo/PCL-Living-Fork/blob/da77cbfcdf8bbf4a06c7796d00abd5859db157cc/Windows/modern/Main/SOURCE_PROVENANCE.md)。纯参考项目没有因此增加许可声明。
 单文件资源与源码导出字节比对通过，仍不把该验证扩称为产品冷启动或全产品法律审计。
 
 High关闭了本轮计划指纹、旧绑定权威、身份overlay/缓存和布局提前拒绝问题；

@@ -19,7 +19,7 @@
 
 对发行程序的分析不改变原作、源码与资产的版权归属；本项目保持独立第三方身份，不主张获得原作权利人背书。
 
-工具百宝箱的今日人品算法及结果文案参考维护者提供的 PCL 2.99 发行程序，经只读静态分析恢复。该派生实现保留原 PCL 许可，不纳入 PCLLF 原创代码的 MPL 清单；准确文件身份、方法与实现边界见 [来源记录](Windows/modern/Main/SOURCE_PROVENANCE.md)。
+工具百宝箱的今日人品算法及结果文案参考维护者提供的 PCL 2.99 发行程序，经只读静态分析恢复。该派生实现保留原 PCL 许可，不纳入 PCLLF 原创代码的 MPL 清单；准确文件身份、方法与实现边界见 [来源记录](https://github.com/DDZmumo/PCL-Living-Fork/blob/da77cbfcdf8bbf4a06c7796d00abd5859db157cc/Windows/modern/Main/SOURCE_PROVENANCE.md)。
 - 原作者赞助链接：https://meloong.com/afd/a/LTCat 。
 
 ## 许可及第三方组件
@@ -38,14 +38,14 @@ MeloongCore、第三方库、图标、字体、帮助文件及其他资源分别
 
 Mac 工作台的图像、侧栏图标及随包许可见 [Mac 资源来源](macOS/Resources/SOURCES.md)。投影读取器位于 `SchematicKit.Core/`，共享的格式解析源码沿用原有许可。应用在 `Contents/Resources/Legal/` 保留许可正文与来源说明。其中文件 `ThirdParty/Apache-2.0.txt` 是 LWJGL Unsafe Agent 的许可正文，Glavo 的署名保留在 `ThirdParty/LwjglUnsafeAgent/NOTICE.txt`。
 
-以下记录包括 Windows 对照工程和共享核心，具体文件与固定来源见 [源码来源记录](Windows/modern/Main/SOURCE_PROVENANCE.md)：
+以下记录包括 Windows 对照工程和共享核心，具体文件与固定来源见 [源码来源记录](https://github.com/DDZmumo/PCL-Living-Fork/blob/da77cbfcdf8bbf4a06c7796d00abd5859db157cc/Windows/modern/Main/SOURCE_PROVENANCE.md)：
 
-- MeloongCore Shared 及选择性移植的 WPF 辅助代码：Apache-2.0；WPF 移植副本的完整文本见 [MeloongCore-Wpf/LICENSE.txt](Windows/modern/ThirdParty/MeloongCore-Wpf/LICENSE.txt)，原文件署名和修改说明保留在对应实现中。
-- .NET bundle 身份读取器使用的格式实现：MIT，Copyright (c) .NET Foundation and Contributors；见 [完整许可](Windows/modern/ThirdParty/dotnet-runtime-bundle/LICENSE.TXT)及[固定源文件清单](Windows/modern/ThirdParty/dotnet-runtime-bundle/source-manifest.json)。既有 CoreCLR 数值解析算法移植的 MIT 许可与署名完整保留在[对应源码文件头](PCLCS/Minecraft/LegacyPackMetadataNumberParser.cs)。
-- Markdig 1.6.0：BSD 2-Clause，Copyright (c) 2016-2026, Alexandre Mutel；见[完整许可](Windows/modern/ThirdParty/Markdig/LICENSE.txt)。该文本同时作为应用资源供关于页展示。
-- Java Launch Wrapper 1.4.4：MIT，Copyright (c) 2022 00ll00；内嵌 JAR 与官方发行资产 SHA-256 一致，见[完整许可](Windows/modern/ThirdParty/JavaLaunchWrapper/LICENSE.txt)及[固定来源记录](Windows/modern/ThirdParty/JavaLaunchWrapper/NOTICE.txt)。
-- LWJGL Unsafe Agent 2.0：Apache-2.0，Copyright 2026 Glavo；内嵌 JAR 与官方发行资产 SHA-256 一致，见[署名及固定来源](Windows/modern/ThirdParty/LwjglUnsafeAgent/NOTICE.txt)。[完整 Apache-2.0 文本](Windows/modern/ThirdParty/MeloongCore-Wpf/LICENSE.txt)与 MeloongCore 共用，关于页将该正文与本组件自己的 Glavo 署名一并展示。
-- HMCL Transformer Discovery Service 1.0：GPL-3.0-or-later，Copyright (C) 2020 huangyuhui and contributors，并保留上游附加条款；见[完整许可](Windows/modern/ThirdParty/HMCLTransformerDiscoveryService/LICENSE)、[附加条款](Windows/modern/ThirdParty/HMCLTransformerDiscoveryService/ADDITIONAL_TERMS.md)及[固定来源与对应源码](Windows/modern/ThirdParty/HMCLTransformerDiscoveryService/SOURCE.md)。内嵌 JAR 与固定 HMCL 历史提交的二进制 Git blob 完全相同。对应源码包中保留实际编译所需的 ModLauncher 4.1.0 接口及其 LGPLv3 文本；它仅用于构建组件，不是新增的宿主运行时依赖。
+- MeloongCore Shared 及选择性移植的 WPF 辅助代码：Apache-2.0；WPF 移植副本的完整文本见 [MeloongCore-Wpf/LICENSE.txt](https://github.com/DDZmumo/PCL-Living-Fork/blob/da77cbfcdf8bbf4a06c7796d00abd5859db157cc/Windows/modern/ThirdParty/MeloongCore-Wpf/LICENSE.txt)，原文件署名和修改说明保留在对应实现中。
+- .NET bundle 身份读取器使用的格式实现：MIT，Copyright (c) .NET Foundation and Contributors；见 [完整许可](https://github.com/DDZmumo/PCL-Living-Fork/blob/da77cbfcdf8bbf4a06c7796d00abd5859db157cc/Windows/modern/ThirdParty/dotnet-runtime-bundle/LICENSE.TXT)及[固定源文件清单](https://github.com/DDZmumo/PCL-Living-Fork/blob/da77cbfcdf8bbf4a06c7796d00abd5859db157cc/Windows/modern/ThirdParty/dotnet-runtime-bundle/source-manifest.json)。既有 CoreCLR 数值解析算法移植的 MIT 许可与署名完整保留在[对应源码文件头](PCLCS/Minecraft/LegacyPackMetadataNumberParser.cs)。
+- Markdig 1.6.0：BSD 2-Clause，Copyright (c) 2016-2026, Alexandre Mutel；见[完整许可](https://github.com/DDZmumo/PCL-Living-Fork/blob/da77cbfcdf8bbf4a06c7796d00abd5859db157cc/Windows/modern/ThirdParty/Markdig/LICENSE.txt)。该文本同时作为应用资源供关于页展示。
+- Java Launch Wrapper 1.4.4：MIT，Copyright (c) 2022 00ll00；内嵌 JAR 与官方发行资产 SHA-256 一致，见[完整许可](https://github.com/DDZmumo/PCL-Living-Fork/blob/da77cbfcdf8bbf4a06c7796d00abd5859db157cc/Windows/modern/ThirdParty/JavaLaunchWrapper/LICENSE.txt)及[固定来源记录](https://github.com/DDZmumo/PCL-Living-Fork/blob/da77cbfcdf8bbf4a06c7796d00abd5859db157cc/Windows/modern/ThirdParty/JavaLaunchWrapper/NOTICE.txt)。
+- LWJGL Unsafe Agent 2.0：Apache-2.0，Copyright 2026 Glavo；内嵌 JAR 与官方发行资产 SHA-256 一致，见[署名及固定来源](https://github.com/DDZmumo/PCL-Living-Fork/blob/da77cbfcdf8bbf4a06c7796d00abd5859db157cc/Windows/modern/ThirdParty/LwjglUnsafeAgent/NOTICE.txt)。[完整 Apache-2.0 文本](https://github.com/DDZmumo/PCL-Living-Fork/blob/da77cbfcdf8bbf4a06c7796d00abd5859db157cc/Windows/modern/ThirdParty/MeloongCore-Wpf/LICENSE.txt)与 MeloongCore 共用，关于页将该正文与本组件自己的 Glavo 署名一并展示。
+- HMCL Transformer Discovery Service 1.0：GPL-3.0-or-later，Copyright (C) 2020 huangyuhui and contributors，并保留上游附加条款；见[完整许可](https://github.com/DDZmumo/PCL-Living-Fork/blob/da77cbfcdf8bbf4a06c7796d00abd5859db157cc/Windows/modern/ThirdParty/HMCLTransformerDiscoveryService/LICENSE)、[附加条款](https://github.com/DDZmumo/PCL-Living-Fork/blob/da77cbfcdf8bbf4a06c7796d00abd5859db157cc/Windows/modern/ThirdParty/HMCLTransformerDiscoveryService/ADDITIONAL_TERMS.md)及[固定来源与对应源码](https://github.com/DDZmumo/PCL-Living-Fork/blob/da77cbfcdf8bbf4a06c7796d00abd5859db157cc/Windows/modern/ThirdParty/HMCLTransformerDiscoveryService/SOURCE.md)。内嵌 JAR 与固定 HMCL 历史提交的二进制 Git blob 完全相同。对应源码包中保留实际编译所需的 ModLauncher 4.1.0 接口及其 LGPLv3 文本；它仅用于构建组件，不是新增的宿主运行时依赖。
 
 Windows 对照工程将上述完整许可作为应用资源保留，可在关于页的第三方许可区域展开阅读；单文件打包沿用这些资源。Transformer 对应源码、服务注册、构建脚本及所需接口源码同样内嵌，可在关于页保存为 ZIP，不要求在单文件精简包旁放置附件。这里只记录实际复用组件的来源与交付，不将其视为整个产品的法律合规认证。
 

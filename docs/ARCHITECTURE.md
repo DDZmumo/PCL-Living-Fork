@@ -1,6 +1,6 @@
 # Mac 工作台的模块边界
 
-`macos-support` 的构建入口是 [Mac 解决方案](../PCL-Living-Fork.macOS.slnx) 和 [Swift 包](../macOS/Package.swift)。下方的 Windows 设计保留为迁移参考，涉及的旧工程都在 [Windows](../Windows/) 中。
+`macos-swiftui-exp` 的构建入口是 [Mac 解决方案](../PCL-Living-Fork.macOS.slnx) 和 [Swift 包](../macOS/Package.swift)。下方的 Windows 设计保留为迁移参考，旧工程可在历史版本的 [Windows](../Windows/) 中。
 
 ```mermaid
 flowchart LR
@@ -58,9 +58,9 @@ flowchart TD
 | 工程 | 框架 / 程序集 | 源码职责 |
 | --- | --- | --- |
 | [Core](../modern/Core/PCLLF.Core.csproj) | `net10.0` / `PCLCS.dll` | `PCLCS` 下的模型、规则、启动与下载引擎、设置、任务、文件事务 |
-| [WPF 适配](../Windows/PCLLF.WPF.Core/PCLLF.WPF.Core.csproj) | `net10.0-windows` / `PCLLF.WPF.Core.dll` | `PCLLF.WPF.Core` 下的页面控制器、WPF 契约、图像解码及 Windows 服务 |
-| [Presentation](../Windows/modern/Presentation/PCLLF.Presentation.Modern.csproj) | `net10.0-windows` / `PCLLF.Presentation.dll` | `presentation` 与 `modern/Presentation/NativeWpf` 的控件、主题、动画和旧窗口流程 |
-| [Main](../Windows/modern/Main/PCL-Living-Fork.Modern.csproj) | `net10.0-windows` / `LivingPCL.dll` | WPF 入口、业务宿主装配、页面与原生事件兼容层 |
+| [WPF 适配](https://github.com/DDZmumo/PCL-Living-Fork/blob/da77cbfcdf8bbf4a06c7796d00abd5859db157cc/Windows/PCLLF.WPF.Core/PCLLF.WPF.Core.csproj) | `net10.0-windows` / `PCLLF.WPF.Core.dll` | `PCLLF.WPF.Core` 下的页面控制器、WPF 契约、图像解码及 Windows 服务 |
+| [Presentation](https://github.com/DDZmumo/PCL-Living-Fork/blob/da77cbfcdf8bbf4a06c7796d00abd5859db157cc/Windows/modern/Presentation/PCLLF.Presentation.Modern.csproj) | `net10.0-windows` / `PCLLF.Presentation.dll` | `presentation` 与 `modern/Presentation/NativeWpf` 的控件、主题、动画和旧窗口流程 |
+| [Main](https://github.com/DDZmumo/PCL-Living-Fork/blob/da77cbfcdf8bbf4a06c7796d00abd5859db157cc/Windows/modern/Main/PCL-Living-Fork.Modern.csproj) | `net10.0-windows` / `LivingPCL.dll` | WPF 入口、业务宿主装配、页面与原生事件兼容层 |
 
 保留 `PCLCS` 命名空间及 Core 程序集名，避免把组织调整扩大为数据与资源迁移。Windows/WPF 类型移入 `PCLLF.WPF.Core.dll`，不提供旧程序集的全类型二进制兼容承诺；外部按反射定位这些类型的工具应按新归属加载。当前 Main、Presentation 和测试均显式引用适配工程。
 
@@ -80,9 +80,9 @@ Core 不允许引用 Main、Presentation、WPF 适配层或 WindowsDesktop。WPF
 | 层 | 入口与职责 |
 | --- | --- |
 | [PCLLF.WorldPreview.Core](../PCLLF.WorldPreview.Core/PCLLF.WorldPreview.Core.csproj) | 纯 `net10.0`。通过 `IWorldTileSource` 和 `IVoxelChunkSource` 读取地图数据。`BoundedVoxelVolume` 用于投影，`ChunkedVoxelVolume` 用于随视角移动的世界，两者由 `IVoxelFrameRenderer` 绘制。 |
-| [SchematicKit](../Windows/SchematicKit/Rendering/VoxelPreviewSurface.cs) | 投影和地图共用 `VoxelPreviewSurface`，合并过期帧、处理静止精绘和图形资源释放。`VoxelMaterialLibrary` 从客户端、模组和 KubeJS 资源读取材质。 |
-| [PCLLF.WorldPreview.Wpf](../Windows/PCLLF.WorldPreview.Wpf/HybridMapViewport.cs) | `HybridMapViewport` 继承共用控件，叠加俯视瓦片、区块调度、点选和相机。可用时通过 D3D11 和 WPF 共享表面绘制，图形设备不可用时自动回退 CPU。 |
-| [Main](../Windows/modern/Main/Glass/GlassVoxelStage.cs) | `GlassVoxelStage` 统一场景裁剪和磨砂浮层。[宿主桥接](../Windows/modern/Main/Application/WorldPreview/LauncherWorldApplication.cs)负责定位实例、Java 和贴图，管理生成子进程。 |
+| [SchematicKit](https://github.com/DDZmumo/PCL-Living-Fork/blob/da77cbfcdf8bbf4a06c7796d00abd5859db157cc/Windows/SchematicKit/Rendering/VoxelPreviewSurface.cs) | 投影和地图共用 `VoxelPreviewSurface`，合并过期帧、处理静止精绘和图形资源释放。`VoxelMaterialLibrary` 从客户端、模组和 KubeJS 资源读取材质。 |
+| [PCLLF.WorldPreview.Wpf](https://github.com/DDZmumo/PCL-Living-Fork/blob/da77cbfcdf8bbf4a06c7796d00abd5859db157cc/Windows/PCLLF.WorldPreview.Wpf/HybridMapViewport.cs) | `HybridMapViewport` 继承共用控件，叠加俯视瓦片、区块调度、点选和相机。可用时通过 D3D11 和 WPF 共享表面绘制，图形设备不可用时自动回退 CPU。 |
+| [Main](https://github.com/DDZmumo/PCL-Living-Fork/blob/da77cbfcdf8bbf4a06c7796d00abd5859db157cc/Windows/modern/Main/Glass/GlassVoxelStage.cs) | `GlassVoxelStage` 统一场景裁剪和磨砂浮层。[宿主桥接](https://github.com/DDZmumo/PCL-Living-Fork/blob/da77cbfcdf8bbf4a06c7796d00abd5859db157cc/Windows/modern/Main/Application/WorldPreview/LauncherWorldApplication.cs)负责定位实例、Java 和贴图，管理生成子进程。 |
 
 存档文件只读。种子叠层只填补未生成的区域，已经生成又被玩家挖空的位置保留原状。结构标记是预测位置。缺少对应客户端、运行库、映射或 Java 时，种子 3D 仍能显示估算地形。首次使用混淆版客户端可能需要联网下载并校验 Mojang 映射文件。
 
@@ -90,7 +90,7 @@ Core 不允许引用 Main、Presentation、WPF 适配层或 WindowsDesktop。WPF
 
 ## 应用服务与状态归属
 
-[应用服务](../PCLCS/Application)在 Core 内编译，由 Main 的 [组合入口](../Windows/modern/Main/Application/LauncherApplicationServices.cs)绑定既有模型、引擎和平台接口。新 WPF 界面使用 `LauncherApplicationServices.Launch`、`Accounts`、`Instances` 和 `Tasks` 四个职责接口；不再分别保存启动、账号或选择状态，也不需要直接配置大型 `LegacyLaunchHost`。
+[应用服务](../PCLCS/Application)在 Core 内编译，由 Main 的 [组合入口](https://github.com/DDZmumo/PCL-Living-Fork/blob/da77cbfcdf8bbf4a06c7796d00abd5859db157cc/Windows/modern/Main/Application/LauncherApplicationServices.cs)绑定既有模型、引擎和平台接口。新 WPF 界面使用 `LauncherApplicationServices.Launch`、`Accounts`、`Instances` 和 `Tasks` 四个职责接口；不再分别保存启动、账号或选择状态，也不需要直接配置大型 `LegacyLaunchHost`。
 
 | 职责 | 唯一状态来源 | 应用接口与兼容入口 |
 | --- | --- | --- |

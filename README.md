@@ -21,6 +21,6 @@ open dist/macos/PCLLF.app
 
 [Swift 包](macOS/Package.swift) 的独立库产品为 `PCLLF.SwiftUI.Core`，模块名为 `PCLLFSwiftUICore`。[Mac 解决方案](PCL-Living-Fork.macOS.slnx) 仅包含 Mac 主机、共享核心及测试。完整构建还会打包资源和 .NET 运行时。
 
-运行 `python3 macOS/Tools/SourceBundle.py` 可生成独立源码包。旧 Windows 工程和样式留在 [Windows/](Windows/README.md) 供对照，不参与 Mac 构建和交付。
+运行 `python3 macOS/Tools/SourceBundle.py` 可生成独立源码包。旧 Windows 工程和样式留在 [Windows/](https://github.com/DDZmumo/PCL-Living-Fork/blob/da77cbfcdf8bbf4a06c7796d00abd5859db157cc/Windows/README.md) 供对照，不参与 Mac 构建和交付。
 
 请阅读 [项目声明](NOTICE.md) 和 [第三方许可](THIRD-PARTY-NOTICES.md)。

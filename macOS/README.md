@@ -1,6 +1,6 @@
 # PCL Living Fork 的 macOS 工作台
 
-`macos-support` 从 `main` 的 `c2802991` 开始，面向 Apple Silicon 和 macOS 13 及以上版本。应用只提供现代工作台。SwiftUI 和 AppKit 负责界面和系统交互，游戏业务复用主线 C# 核心。旧 Windows 工程只在 Git 仓库的 `Windows/` 中供对照，不参与 Mac 构建和交付。
+`macos-swiftui-exp` 从 `main` 的 `c2802991` 开始，面向 Apple Silicon 和 macOS 13 及以上版本。应用只提供现代工作台。SwiftUI 和 AppKit 负责界面和系统交互，游戏业务复用主线 C# 核心。旧 Windows 工程可在[历史版本](https://github.com/DDZmumo/PCL-Living-Fork/tree/da77cbfcdf8bbf4a06c7796d00abd5859db157cc/Windows)中对照，不参与 Mac 构建和交付。
 
 [32 组功能与验证](PARITY.md) · [控件对照](CONTROLS.md) · [原版地图生成](Tools/WorldGenWorker/README.md) · [种子预测库](Tools/Cubiomes/UPSTREAM.md)
 

@@ -1,6 +1,6 @@
 # 现代工作台控件对照
 
-本文按仓库中的 `Windows/modern/Main/Glass/GlassPresentationResources.xaml` 对照 [Mac 原生界面源码](PCLLF.SwiftUI.Core/)。仅讨论现代工作台，经典界面不在迁移范围。Mac 运行时不加载此 XAML。
+本文按历史提交 `da77cbfc` 中的 `Windows/modern/Main/Glass/GlassPresentationResources.xaml` 对照 [Mac 原生界面源码](PCLLF.SwiftUI.Core/)。仅讨论现代工作台，经典界面不在迁移范围。Mac 运行时不加载此 XAML。
 
 字典中有 54 处 `Style` 声明，包括 48 个具名样式、2 个顶层隐式样式和 4 个模板内的文字样式。下面按使用场景列出对应控件，另列 1 个具名 `ControlTemplate` 和 5 个具名 `DataTemplate`。颜色、文字、圆角等资源由 SwiftUI 主题和具体控件组合实现。
 
