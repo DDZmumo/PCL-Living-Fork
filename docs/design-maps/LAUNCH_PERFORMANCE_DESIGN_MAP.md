@@ -14,7 +14,7 @@
 
 ## 2. 设置与代码入口
 
-[全局设置定义](PCLCS/Settings/LegacySettingsDefinitions.cs) · [工作台实验功能](modern/Main/Glass/GlassExperimentsPage.cs) · [经典实验功能](classic/modern/Main/Pages/PageSetup/PageSetupExperiments.xaml)
+[全局设置定义](../../PCLCS/Settings/LegacySettingsDefinitions.cs) · [工作台实验功能](../../modern/Main/Glass/GlassExperimentsPage.cs) · [经典实验功能](../../classic/modern/Main/Pages/PageSetup/PageSetupExperiments.xaml)
 
 | 工作包 | 设置键 | 当前默认 | 设置位置与行为 |
 | --- | --- | --- | --- |
@@ -22,19 +22,19 @@
 | L2 后台休眠 | 无 | 自动 | 由可见性、最小化状态和游戏进程组共同决定 |
 | L3 启动性能分析 | `LaunchTiming` | 关 | 设置 → 实验功能，关闭时仅保留原有诊断 |
 
-L1 与 L3 仍按原设置键读取，手动开启时分别显示风险提示，取消不会改值。重置实验功能单独生效，重置启动选项或实例设置不会连带修改实验功能。日志窗口开关与 [G1GC 自动调优](PCLCS/Launch/LegacyLaunchArguments.cs) 保留原有位置与行为。
+L1 与 L3 仍按原设置键读取，手动开启时分别显示风险提示，取消不会改值。重置实验功能单独生效，重置启动选项或实例设置不会连带修改实验功能。日志窗口开关与 [G1GC 自动调优](../../PCLCS/Launch/LegacyLaunchArguments.cs) 保留原有位置与行为。
 
 ### L1 启动流程加速
 
-共用 [任务编排](PCLCS/Launch/LegacyLaunchLifecycle.cs)、[任务接口](PCLCS/Launch/LegacyLaunchContracts.cs) 和 [加载器状态通知](PCLCS/Loaders/LegacyLoaderBase.cs)。[现代适配](modern/Main/Modules/Minecraft/ModLaunch.cs) 和 [经典适配](classic/modern/Main/Modules/Minecraft/ModLaunch.cs) 都提供等待入口。任务状态变化时唤醒等待者，进度刷新仍保留 100 ms 超时。导出启动脚本不使用这条加速路径。
+共用 [任务编排](../../PCLCS/Launch/LegacyLaunchLifecycle.cs)、[任务接口](../../PCLCS/Launch/LegacyLaunchContracts.cs) 和 [加载器状态通知](../../PCLCS/Loaders/LegacyLoaderBase.cs)。[现代适配](../../modern/Main/Modules/Minecraft/ModLaunch.cs) 和 [经典适配](../../classic/modern/Main/Modules/Minecraft/ModLaunch.cs) 都提供等待入口。任务状态变化时唤醒等待者，进度刷新仍保留 100 ms 超时。导出启动脚本不使用这条加速路径。
 
-**普通实例**。预检后，文件补全成功才允许开始存档恢复。启用内存优化时，只有独立的内存优化可与文件补全重叠。依赖检查必须等 Java、登录、补全和恢复全部完成，之后再生成参数、处理 Natives、执行自定义命令、创建进程、等待游戏窗口。沿用 [原有 Natives 处理](PCLCS/Launch/LegacyLaunchPrerun.cs)。下一轮重点验证补全失败、恢复未完成、取消和多人共用游戏目录的组合。
+**普通实例**。预检后，文件补全成功才允许开始存档恢复。启用内存优化时，只有独立的内存优化可与文件补全重叠。依赖检查必须等 Java、登录、补全和恢复全部完成，之后再生成参数、处理 Natives、执行自定义命令、创建进程、等待游戏窗口。沿用 [原有 Natives 处理](../../PCLCS/Launch/LegacyLaunchPrerun.cs)。下一轮重点验证补全失败、恢复未完成、取消和多人共用游戏目录的组合。
 
-**MMC / Prism**。[MMC 启动适配](modern/Main/Modules/Minecraft/MmcLaunch.cs) 由两套界面共用。读取受管理实例定义并恢复会话，绑定已完成的登录结果，选择 Java，准备运行环境。在已验证的准备结果上，让异步认证准备与刷新实例信息重叠。同步完成的认证无需额外调度。必须等两者结束再进入存档恢复。保留启动前命令、启动许可锁、最终重验、进程登记、Java 固定与退出清理。不可将受管理实例失败转入普通实例修复。
+**MMC / Prism**。[MMC 启动适配](../../modern/Main/Modules/Minecraft/MmcLaunch.cs) 由两套界面共用。读取受管理实例定义并恢复会话，绑定已完成的登录结果，选择 Java，准备运行环境。在已验证的准备结果上，让异步认证准备与刷新实例信息重叠。同步完成的认证无需额外调度。必须等两者结束再进入存档恢复。保留启动前命令、启动许可锁、最终重验、进程登记、Java 固定与退出清理。不可将受管理实例失败转入普通实例修复。
 
 ### L2 后台休眠
 
-[共用活动策略](PCLCS/Foundation/LauncherActivity.cs) · [主窗口事件](modern/Main/Application/LauncherBackground.cs) · [计时器](presentation/Shell/MainTimerRuntime.cs) · [普通实例与 MMC 的进程组](PCLCS/Minecraft/LegacyWatcher.cs)
+[共用活动策略](../../PCLCS/Foundation/LauncherActivity.cs) · [主窗口事件](../../modern/Main/Application/LauncherBackground.cs) · [计时器](../../presentation/Shell/MainTimerRuntime.cs) · [普通实例与 MMC 的进程组](../../PCLCS/Minecraft/LegacyWatcher.cs)
 
 | 状态变化 | 行为 |
 | --- | --- |
@@ -48,7 +48,7 @@ L1 与 L3 仍按原设置键读取，手动开启时分别显示风险提示，�
 - [x] 新旧界面删除旧休眠设置，保留用户原有配置文件。按进程组和窗口事件驱动，连续通知合并。主时钟在无待处理任务时不向 UI 派发工作，保留消息与任务进度处理。
 - [x] 视频保留显示图，长暂停释放原生解码器、预读帧和暂存缓冲。隐藏卡片解除订阅，裁剪旧尺寸的玻璃缓存。持续处于后台且内存超过门槛时才尝试延迟回收。
 - [x] 地图和投影暂停视角和绘制请求，聊天保留输出及工具协作。音乐播放、进程监控、崩溃分析、下载、存档会话收尾及运行栈写入保持可用。独立日志窗口按自己的可见性调整读取与采样。
-- [x] [离屏回放](tests/PCLLF.Native.Facade.Tests/LauncherBackgroundChecks.cs) 验证 16 种状态组合、50 次重复通知、12 轮隐藏与恢复，以及两个前端的退出和唤醒。采用本地视频与模拟游戏通知。未测正式游戏帧率和多开实机时序。
+- [x] [离屏回放](../../tests/PCLLF.Native.Facade.Tests/LauncherBackgroundChecks.cs) 验证 16 种状态组合、50 次重复通知、12 轮隐藏与恢复，以及两个前端的退出和唤醒。采用本地视频与模拟游戏通知。未测正式游戏帧率和多开实机时序。
 
 - [x] 恢复后重测 5 轮本地 4K 样本。每段约 5 秒，视频呈现时主进程工作集中位数 386.5 MiB，隐藏和模拟游戏失焦均为 214.0 MiB，最小化时为 224.7 MiB。所有休眠样本的帧提交、队列及空闲缓冲池均为零。见 `artifacts/ui-rendering-local/phase2/power.csv`。可用 `./native/ui_effects/Test-Local.ps1 -Suite Sleep -Rounds 5` 复测。
 
@@ -98,9 +98,9 @@ L1 与 L3 仍按原设置键读取，手动开启时分别显示风险提示，�
 
 ### 可重复测试入口
 
-- [设置迁移](tests/PCLLF.Migration.Tests/LegacySettingsTests.cs) 使用 `--group settings`。
-- [普通进程](tests/PCLLF.Native.Facade.Tests/LaunchProcessChecks.cs) 使用 `--groups launch-process`。另跑 `launch-settings-reset`、`classic-shell`、`glass-window`，每组单独启动测试宿主。
-- [MMC 回放](tests/PCLLF.Native.Facade.Tests/MmcLaunchChecks.cs) 使用 `--groups mmc-launch-replay`。指定 `PCLLF_MMC_TEST_JAVA8` 和 `PCLLF_MMC_TEST_JAVA17` 为 java.exe 绝对路径，后者需有同目录 javac.exe。另用 `PCLLF_MMC_REPLAY_ASSETS=1` 比较资源检查。
+- [设置迁移](../../tests/PCLLF.Migration.Tests/LegacySettingsTests.cs) 使用 `--group settings`。
+- [普通进程](../../tests/PCLLF.Native.Facade.Tests/LaunchProcessChecks.cs) 使用 `--groups launch-process`。另跑 `launch-settings-reset`、`classic-shell`、`glass-window`，每组单独启动测试宿主。
+- [MMC 回放](../../tests/PCLLF.Native.Facade.Tests/MmcLaunchChecks.cs) 使用 `--groups mmc-launch-replay`。指定 `PCLLF_MMC_TEST_JAVA8` 和 `PCLLF_MMC_TEST_JAVA17` 为 java.exe 绝对路径，后者需有同目录 javac.exe。另用 `PCLLF_MMC_REPLAY_ASSETS=1` 比较资源检查。
 - 正式实机验收应记录前后构建、系统、CPU、内存、磁盘、Java、实例类型、加载器、Mod 数、壁纸、登录缓存及联网状态。每轮只改一个开关，冷启动和热启动分开，交替运行对照组和候选组，报告样本数、中位数和长尾。
 
 ## 5. 待验证矩阵
