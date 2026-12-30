@@ -5,6 +5,7 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Media.Imaging;
 using Avalonia.Rendering.Composition;
 using Avalonia.Threading;
 using PCLLF.Modern;
@@ -69,6 +70,15 @@ internal static partial class Program
         if (!value) throw new InvalidOperationException(description);
     }
 
+    private static void Snapshot(Window window, string name)
+    {
+        if (Environment.GetEnvironmentVariable("PCLLF_AVA_EVIDENCE") is not { Length: > 0 } folder) return;
+        Directory.CreateDirectory(folder);
+        using var image = new RenderTargetBitmap(PixelSize.FromSize(window.Bounds.Size, 1));
+        image.Render(window);
+        image.Save(Path.Combine(folder, name + ".png"), new PngBitmapEncoderOptions());
+    }
+
     private static async Task Until(Func<bool> condition, string action)
     {
         var limit = Stopwatch.StartNew();
@@ -91,6 +101,8 @@ internal static partial class Program
             await Until(() => !vm.Scanning && vm.Selected != null && window.Bounds.Width > 0, "scan instance");
             Console.WriteLine($"Win32 main window and selection {Elapsed.ElapsedMilliseconds} ms, scaling {window.RenderScaling:P0}");
             Check(vm.Selected is { Id: "1.21.1", Problem: null } && vm.Root == Path.Combine(profile, "game"), "empty profile selection");
+            await Task.Delay(800);
+            Snapshot(window, "windows-home");
             var java = Path.Combine(jdk, "bin", "java.exe");
             vm.JavaPath = java;
             await vm.CheckJavaAsync();
@@ -124,6 +136,14 @@ internal static partial class Program
                 Console.WriteLine($"PASS {mode} -> {outcome}, JVM Unicode arguments, preview restored");
             }
             await Measure(window);
+            vm.Go(Route.Logs);
+            await Task.Delay(900);
+            Snapshot(window, "windows-logs");
+            vm.Go(Route.About);
+            await Task.Delay(900);
+            Snapshot(window, "windows-about");
+            await CheckLists(window, vm);
+            await CheckGallery(window);
             result = 0;
         }
         catch (Exception e) { Console.Error.WriteLine(e); }

@@ -2,5 +2,6 @@
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="$(AvaloniaVersion)" />
     <InternalsVisibleTo Include="PCLLF.Avalonia.Modern" />
+    <InternalsVisibleTo Include="PCLLF.Desktop.Tests" />
   </ItemGroup>
 </Project>

@@ -2,6 +2,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 
 namespace PCLLF.UI.Shared;
 
@@ -37,7 +38,12 @@ internal sealed class Motion(Control owner, double initial, double response, dou
     private void Tick(TimeSpan timestamp)
     {
         scheduled = false;
-        if (TopLevel.GetTopLevel(owner) is not { } root) { last = 0; return; }
+        if (!owner.IsAttachedToVisualTree() || TopLevel.GetTopLevel(owner) is not { IsVisible: true } root)
+        {
+            last = 0;
+            velocity = 0;
+            return;
+        }
         // On XWayland with a software renderer, frame intervals can exceed 25 ms.
         // Advance by elapsed wall time so reduced frame rate does not slow the whole UI.
         long now = System.Diagnostics.Stopwatch.GetTimestamp();

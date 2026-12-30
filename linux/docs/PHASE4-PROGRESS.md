@@ -1,13 +1,13 @@
 # Avalonia 现代工作台跨平台验证
 
-2026-12-30 · `feature/avalonia-modern` · [分支起点 4150e99b](https://github.com/DDZmumo/PCL-Living-Fork/tree/4150e99be5cfe046c7e00cd39b784fe40083817c) · [原型存档 dc652273](https://github.com/DDZmumo/PCL-Living-Fork/tree/dc65227313f6adeb3d27a94ee9dec4be0dc8936b) · [Windows 方案](https://github.com/DDZmumo/PCL-Living-Fork/blob/4150e99b/PHASE3-WINDOWS-AVALONIA.md) · [跨平台方案](https://github.com/DDZmumo/PCL-Living-Fork/blob/4150e99b/PHASE4-CROSS-PLATFORM-MODERN.md)
+2026-12-31 · `feature/avalonia-modern` · [分支起点 4150e99b](https://github.com/DDZmumo/PCL-Living-Fork/tree/4150e99be5cfe046c7e00cd39b784fe40083817c) · [原型存档 dc652273](https://github.com/DDZmumo/PCL-Living-Fork/tree/dc65227313f6adeb3d27a94ee9dec4be0dc8936b) · [Windows 方案](https://github.com/DDZmumo/PCL-Living-Fork/blob/4150e99b/PHASE3-WINDOWS-AVALONIA.md) · [跨平台方案](https://github.com/DDZmumo/PCL-Living-Fork/blob/4150e99b/PHASE4-CROSS-PLATFORM-MODERN.md)
 
 ## 工程边界
 
-独立验证第三阶段的 ModernOnly 入口和第四阶段的宿主边界。预览工程留在 `linux/`。[PR #265](https://github.com/DDZmumo/PCL-Living-Fork/pull/265) 以 `avalonia-migration` 为合并目标，已同步到 [39e70ddb](https://github.com/DDZmumo/PCL-Living-Fork/commit/39e70ddb96b9d1d98f3a133bce05140163d63470)。公共服务扩展位于 `PCLCS/Application/` 和 `PCLCS/Diagnostics/`，没有额外修改 WPF。接入共享启动服务后，前端继续对齐「帮助与信息」四页。Windows 双 Avalonia、数据迁移和安装升级仍需单独验收。
+独立验证第三阶段的 ModernOnly 入口和第四阶段的宿主边界。预览工程留在 `linux/`。[PR #265](https://github.com/DDZmumo/PCL-Living-Fork/pull/265) 以 `avalonia-migration` 为合并目标，已同步到 [39e70ddb](https://github.com/DDZmumo/PCL-Living-Fork/commit/39e70ddb96b9d1d98f3a133bce05140163d63470)。公共服务扩展位于 `PCLCS/Application/` 和 `PCLCS/Diagnostics/`，没有额外修改 WPF。Windows 端的启动验证、控件样例和千行列表见[第三阶段进度](../../docs/PHASE3-PROGRESS.md)。Windows 双 Avalonia、数据迁移和安装升级仍需单独验收。
 
 - App 选择 X11 或 Wayland，Desktop.Windows 选择 Win32，Desktop.MacOS 选择 Avalonia.Native。只有对应宿主直接引用对应的 Avalonia 平台包。
-- Avalonia.Modern 和 Avalonia.Shared 面向 net10.0。复用仓库的图标、图片、说明和部分中立 C# 文件。现代页面共享同一套视图与交互，Shared 目前主要承载动画，尚未完整提取通用控件。
+- Avalonia.Modern 和 Avalonia.Shared 面向 net10.0。复用仓库的图标、图片、说明和部分中立 C# 文件。现代页面共享同一套视图与交互，Shared 已提供动画、基础控件和虚拟化列表。
 - Backend 引用 modern/Core（PCLCS）和 Platform。Agent 功能引用 PCLLF.Agent.Core。Platform 处理路径、系统注册的 Java 位置、回收站及桌面能力。
 - 本次构建使用 .NET SDK 10.0.403、Avalonia 12.2.2 和 MeloongCore c774ae4c。直接包版本见 Directory.Build.props 与各 csproj。尚未锁定所有传递依赖。跨平台发布使用 package.py，Linux 单端测试打包可用 build.sh。使用方法见 [README](../README.md)。
 
@@ -34,24 +34,24 @@
 
 下表中导航、资源、外观和 Living 的界面回归记录来自本分支较早的 `f06e076a`。本轮在 `39e70ddb` 上验证了桌面后端和「帮助与信息」。
 
-- Kali 上执行 `dotnet test linux/Tests -c Release`，启用 Java 17 和网络目录测试，119 项通过。用 `demo_x11.py` 在前台 Xfce 验证原版 1.20.1 试玩、返回启动器及正常退出。
+- Kali 上执行 `dotnet test linux/Tests -c Release`，启用 Java 17 和网络目录测试，A1 及配置保护回归后 132 项通过。用 `demo_x11.py` 在前台 Xfce 验证原版 1.20.1 试玩、返回启动器及正常退出。
 - Windows 在临时控制台复测 7 个 `InformationTests` 用例，覆盖帮助索引、许可正文、对应源码、日志轮转、状态判断和压缩包脱敏。
 - 本轮 Windows 迁移测试首次出现一次 Java 接力进程状态为 Unknown 的失败，单独重跑完整六组后 313/313 通过。原因未确定。
 - Windows 上执行 `scripts/Check-SharedArchitecture.py` 和 `Test-Headless`、`Test-HeadlessInstall`、`Test-HeadlessData`、`Test-HeadlessGame`、`Test-HeadlessMmc` 五组脚本，全部通过。Headless 验证使用独立工作区。
 - Windows 迁移测试选取 `foundation`、`legacy-java`、`mmc-java`、`mmc-runtime-environment`、`mmc-profile`、`mmc-transactions`。系统临时目录写入受限，较长路径还会超过原生库目录限制。将测试进程的 `TEMP` 和 `TMP` 指向仓库内的 `linux/obj` 后，apphost 一次遇到清理时的文件占用，随后以 `dotnet PCLLF.Migration.Tests.dll` 复测，313 项通过。
 - Windows 的 VSTest 无法访问父进程，使用临时控制台直接调用 18 个无界面用例，覆盖会话、清单、Java、进程输出、实例与文件校验，全部通过。
 
-“通过”只覆盖表中写明的步骤。“受限”表示有可用子集，“未测”表示缺少该平台的运行证据。编译和发布结果单列。实际桌面为 Kali Linux x64、Xfce、前台 X11，使用软件渲染。未在 GNOME、KDE、XWayland 或原生 Wayland 桌面验收。
+“通过”只覆盖表中写明的步骤。“受限”表示有可用子集，“未测”表示缺少该平台的运行证据。编译和发布结果单列。Linux 使用 Kali x64、Xfce、前台 X11 和软件渲染。Windows 以 Win32 桌面夹具验证，未运行完整游戏。未在 GNOME、KDE、XWayland 或原生 Wayland 桌面验收。
 
 | 功能 | 共享实现 | Linux x64 | macOS ARM64 | Windows x64 回归 | 故障回退 | 测试证据 |
 | --- | --- | --- | --- | --- | --- | --- |
 | ModernOnly 构建及发布内容 | 共享 UI、Backend、Platform、Core | 通过，自包含 | 通过，依赖 .NET 10 | 通过，依赖 .NET 10 | 旧包独立保留 | package.py 核对 RID、七份共享 DLL 的 SHA-256、运行时依赖、宿主和原生库 |
-| 桌面启动及导航 | 同一份工作台 | 通过，X11、100% 和 125% | 未测 | 未测 | X11 可指定 --software | Tests/workbench_x11.py 普通与资源两组 |
-| 帮助与信息 | 内置帮助、LauncherLinks、AboutContent、LogExportBackend | 受限，四页及试玩后的日志状态已测 | 未测 | 仅后端 | 未接入的示例动作给出提示 | InformationTests、PCLLF_INFORMATION_UI=1、demo-logs.png |
-| 实例与 Java | Core、InstanceService、JavaDiscovery | 通过，原版 1.20.1、Java 17 | 未测 | 未测 | 支持手选 Java，保留异常实例 | BackendTests、DesktopTests，目录写入与取消检查 |
-| 真实进程 | GameProcessRunner、LaunchPlan、GameLaunchService | 通过，试玩菜单和正常退出 | 未测 | 未测 | 未登录时沿用单人试玩 | Tests/demo_x11.py 检查 Java 子进程、参数、菜单截图与退出日志 |
+| 桌面启动及导航 | 同一份工作台 | 通过，X11、100% 和 125% | 未测 | 受限，Win32 200% | X11 可指定 --software | Tests/workbench_x11.py 普通与资源两组 |
+| 帮助与信息 | 内置帮助、LauncherLinks、AboutContent、LogExportBackend | 受限，四页及试玩后的日志状态已测 | 未测 | 受限，日志和关于页截图 | 未接入的示例动作给出提示 | InformationTests、PCLLF_INFORMATION_UI=1、demo-logs.png |
+| 实例与 Java | Core、InstanceService、JavaDiscovery | 通过，原版 1.20.1、Java 17 | 未测 | 受限，JDK 21 和临时实例 | 支持手选 Java，保留异常实例 | BackendTests、DesktopTests，目录写入与取消检查 |
+| 真实进程 | GameProcessRunner、LaunchPlan、GameLaunchService | 通过，试玩菜单和正常退出 | 未测 | 受限，JVM 夹具验证退出、崩溃和取消 | 未登录时沿用单人试玩 | Tests/demo_x11.py 检查 Java 子进程、参数、菜单截图与退出日志 |
 | 账号与外观 | 离线 UUID、SkinLibraryStore、MicrosoftLoginNetwork | 受限，切换、二次确认、皮肤及连通性已测，真实正版登录未测 | 未测 | 未测 | 无凭据时提供诊断，账号令牌只在内存 | 外观与网络诊断测试，未使用账号凭据 |
-| 资源与文件操作 | 共享目录和文件服务 | 受限，已测浏览、筛选和部分本地操作 | 未测 | 未测 | 校验失败保留已有文件，macOS 废纸篓未接入时停止 | 资源测试及 BackendTests |
+| 资源与文件操作 | 共享目录和文件服务 | 受限，已测浏览、筛选和部分本地操作 | 未测 | 受限，千行模组及筛选 | 校验失败保留已有文件，macOS 废纸篓未接入时停止 | 资源测试及 BackendTests |
 | Living 与联机 | Agent.Core、共享工作台及动效 | 受限，模拟流式回复和联机光环已测 | 未测 | 未测 | 手动检查本地文件，缺少联机组件时仅提供诊断 | Tests/living_fixture.py 回环服务和 9 帧采样 |
 | 安装、升级、崩溃恢复 | 独立预览目录 | 受限，手动解压 | 未测 | 未测 | 关闭预览后使用原入口 | 未做签名、自动替换或覆盖迁移 |
 

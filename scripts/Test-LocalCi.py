@@ -460,7 +460,8 @@ def main():
         history(links)
     for cfg in configs:
         if suites & {"avalonia", "avalonia-desktop"}:
-            run(cfg+"-avalonia-build", "dotnet", "build", "linux/PCLLF.Linux.slnx", "-c", cfg)
+            run(cfg+"-avalonia-build", "dotnet", "build", "linux/PCLLF.Linux.slnx", "-c", cfg,
+                "-p:ShouldUnsetParentConfigurationAndPlatform=false")
         if "avalonia" in suites:
             run(cfg+"-avalonia-tests", "dotnet", "test", "linux/Tests", "-c", cfg, "--no-build")
         if "avalonia-desktop" in suites:

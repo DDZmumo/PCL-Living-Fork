@@ -11,13 +11,8 @@ namespace PCLLF.Modern;
 
 public sealed partial class WorkspaceHost
 {
-    private static Border Surface(Control content, string shade = "Field", int radius = 8, bool edge = true)
-    {
-        var border = new Border { Child = content, CornerRadius = new(radius), BorderThickness = new(edge ? 1 : 0) };
-        border.Bind(Border.BackgroundProperty, new DynamicResourceExtension(shade));
-        border.Bind(Border.BorderBrushProperty, new DynamicResourceExtension("LineBrush"));
-        return border;
-    }
+    private static Border Surface(Control content, string shade = "Field", int radius = 8, bool edge = true) =>
+        UI.Shared.ControlParts.Surface(content, shade, radius, edge);
 
     private static Border Divider() => Surface(new Border { Height = 1 }, "LineBrush", 0, false);
 

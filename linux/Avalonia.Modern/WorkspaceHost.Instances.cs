@@ -8,6 +8,7 @@ using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using PCLCS;
 using PCLLF.Desktop.Backend;
+using PCLLF.UI.Shared;
 using static PCLLF.Desktop.Backend.LibraryFiles;
 
 namespace PCLLF.Modern;
@@ -167,12 +168,23 @@ public sealed partial class WorkspaceHost
             foreach (var group in games.GroupBy(g => Data.For(g).Hidden ? "隐藏的版本" : Data.For(g).Pinned ?
                 "收藏夹" : g.Problem != null ? "错误的版本" : g.Fabric == null ? "常规版本" : "Fabric 版本"))
             {
-                var layout = new UniformGrid { Columns = 1, Margin = new Thickness(8, 0, 8, 8) };
-                foreach (var game in group) layout.Children.Add(InstanceRow(game, Fill));
+                var members = group.ToArray();
+                int columns = 1;
+                var layout = new ViewportList<Instance[]>(chunk =>
+                {
+                    var row = new UniformGrid { Columns = columns, Rows = 1 };
+                    foreach (var game in chunk) row.Children.Add(InstanceRow(game, Fill));
+                    return row;
+                }) { Margin = new Thickness(8, 0, 8, 8), ItemsSource = members.Chunk(columns).ToArray() };
                 if (Data.InstanceGrid)
                     layout.SizeChanged += (_, e) =>
-                        layout.Columns = Math.Clamp((int)((e.NewSize.Width + 8) / 288), 1, Math.Min(4, layout.Children.Count));
-                list.Children.Add(FoldSection(group.Key, layout.Children.Count, layout,
+                    {
+                        int next = Math.Clamp((int)((e.NewSize.Width + 8) / 288), 1, Math.Min(4, members.Length));
+                        if (next == columns) return;
+                        columns = next;
+                        layout.ItemsSource = members.Chunk(columns).ToArray();
+                    };
+                list.Children.Add(FoldSection(group.Key, members.Length, layout,
                     group.Key != "错误的版本" || instanceFilter.Length > 0));
             }
             if (list.Children.Count == 0)
@@ -187,7 +199,7 @@ public sealed partial class WorkspaceHost
                 list.Children.Add(status);
             }
         }
-        search.TextChanged += (_, _) => Fill();
+        InputChanges.Coalesce(search, Token, Fill);
         Fill();
     }
 }

@@ -1,12 +1,12 @@
 # PCL Living Fork · Avalonia 现代工作台
 
-这份预览从 `feature/shared-runtime-and-wpf-shells` 分出，已合入上游 [7ba62e60](https://github.com/DDZmumo/PCL-Living-Fork/commit/7ba62e604730bcb71c7ce84743b8e9d92367b9f5) 的 C# 运行时更新和 [17b78576](https://github.com/DDZmumo/PCL-Living-Fork/commit/17b78576e5e1c09e4aeb5c6f1a58867070d6feb5) 的 MMC 会话修复。Linux、Windows 和 macOS 宿主共用 Avalonia 12.2.2 现代界面、.NET 10 和仓库里的 PCLLF.Core 与 PCLLF.Agent.Core。预览工程暂放在 `linux/`。当前实机测试平台为 Linux x64（glibc）。Windows x64 和 macOS ARM64 为跨编译预览，尚未完成桌面运行验收。
+这份预览跟进上游 [avalonia-migration](https://github.com/DDZmumo/PCL-Living-Fork/tree/avalonia-migration) 的 C# 运行时。Linux、Windows 和 macOS 宿主共用 Avalonia 12.2.2 现代界面、.NET 10 和仓库里的 PCLLF.Core 与 PCLLF.Agent.Core。预览工程暂放在 `linux/`。Linux x64（glibc）已验证原版试玩。Windows x64 已验证 Win32 窗口与独立 JVM 夹具，macOS ARM64 目前仅完成交叉发布。
 
-仓库内的 [进度矩阵](docs/PHASE4-PROGRESS.md) 记录每一端的测试范围。Windows 预览宿主仅供验证共享现代界面，上游 Windows 双界面交付仍需后续接入经典界面。
+[第三阶段进度](../docs/PHASE3-PROGRESS.md) 记录 Windows 现代版的控件、启动和列表验证。在有 JDK 21 的 Windows 桌面运行 `python scripts/Test-LocalCi.py --suite avalonia-desktop --config Release` 可复测。各端覆盖范围见[跨平台矩阵](docs/PHASE4-PROGRESS.md)。稳定 WPF 入口仍保留。
 
 ## 运行时边界
 
-- 三个入口负责选择窗口系统和渲染后端。Avalonia.Modern 创建一个 `DesktopRuntime`，页面从它读取当前目录和实例，提交选择、启动及取消操作。Avalonia.Shared 提供动画。
+- 三个入口负责选择窗口系统和渲染后端。Avalonia.Modern 创建一个 `DesktopRuntime`，页面从它读取当前目录和实例，提交选择、启动及取消操作。Avalonia.Shared 提供动画、基础控件和可回收的列表容器。
 - `Backend/DesktopRuntime.cs` 将桌面模型绑定到上游 `LauncherSession`。实例列表来自 `InstanceCatalogService`，目录切换、选择和过期扫描由 `InstanceSelectionApplicationService` 与 `LauncherSelection` 仲裁。每次启动绑定已选实例、有效游戏目录和本次启动设置。
 - Avalonia 和 Headless 直接调用同一套 C# 服务，无需另开 CLI 进程。`JavaCatalog` 探测和筛选 Java，`GameManifestRules` 解析版本规则和参数，`DependencyReview` 检查模组。启动前检查目录身份、未完成的安装和整合包事务，并按清单校验实际使用的依赖、客户端、资源索引和日志配置文件。
 - `LauncherTaskRegistry` 记录任务和取消状态。`GameProcessRunner.RunAsync` 负责启动、读取两个输出流、识别就绪、停止和退出。桌面适配层保留试玩限制、登录参数、逐行日志脱敏、窗口标题和优先级。

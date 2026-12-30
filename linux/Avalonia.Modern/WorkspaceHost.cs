@@ -146,18 +146,8 @@ public sealed partial class WorkspaceHost : UserControl
     private Button Btn(string label, Action click, bool primary = false) =>
         AsyncBtn(label, () => { click(); return Task.CompletedTask; }, primary);
 
-    private Button AsyncBtn(string label, Func<Task> click, bool primary = false)
-    {
-        var button = new Button { Content = LauncherText.Get(label), Classes = { "slim" }, VerticalAlignment = VerticalAlignment.Center };
-        if (primary) button.Classes.Add("primary");
-        button.Click += async (_, _) =>
-        {
-            button.IsEnabled = false;
-            try { await Guard(click); }
-            finally { button.IsEnabled = true; }
-        };
-        return button;
-    }
+    private Button AsyncBtn(string label, Func<Task> click, bool primary = false) =>
+        UI.Shared.ControlParts.Command(LauncherText.Get(label), () => Guard(click), primary);
 
     private Button Nav(string label, Route target) => Btn(label, () => Go(target));
     private Button Tab(string label, bool chosen, Action action)
@@ -172,7 +162,7 @@ public sealed partial class WorkspaceHost : UserControl
     }
 
     private static TextBox Edit(string placeholder, string? value = null) =>
-        new() { PlaceholderText = LauncherText.Get(placeholder), Text = value, VerticalContentAlignment = VerticalAlignment.Center };
+        UI.Shared.ControlParts.Input(LauncherText.Get(placeholder), value);
     private void Enter(TextBox box, Func<Task> submit) => box.KeyDown += async (_, e) =>
     {
         if (e.Key != Key.Enter) return;

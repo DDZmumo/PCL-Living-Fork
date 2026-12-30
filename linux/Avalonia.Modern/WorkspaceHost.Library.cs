@@ -7,6 +7,7 @@ using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using PCLCS;
+using PCLLF.UI.Shared;
 using PCLLF.Desktop.Backend;
 using PCLLF.Desktop.Platform;
 using static PCLLF.Desktop.Backend.LibraryFiles;
@@ -316,7 +317,7 @@ public sealed partial class WorkspaceHost
                 removedFile = null;
                 vm.Redraw();
             }));
-        Add(list);
+        body.Children.Add(list);
         Task Restore(string path)
         {
             RequireIdle();
@@ -331,82 +332,100 @@ public sealed partial class WorkspaceHost
         var files = Items(directory).Where(file => worlds ? Directory.Exists(file) : File.Exists(file) &&
             (patterns.Any(p => file.EndsWith(p[1..], StringComparison.OrdinalIgnoreCase)) ||
             page == Route.Mods && file.EndsWith(".jar.disabled"))).ToArray();
+        var rows = new ViewportList<string>(FileRow, 10);
+        var empty = Card(Hint(files.Length == 0 ? "这里暂时没有内容。" : "没有匹配的内容。"));
+        list.Children.AddRange([rows, empty]);
+        var scroll = viewer;
         void Fill()
         {
-            list.Children.Clear();
-            foreach (var file in files.Where(f => Path.GetFileName(f).Contains(search.Text ?? "", StringComparison.OrdinalIgnoreCase)))
+            string query = search.Text ?? "";
+            var found = query.Length == 0 ? files :
+                files.Where(f => Path.GetFileName(f).Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
+            scroll.Offset = default;
+            rows.ItemsSource = found;
+            rows.IsVisible = found.Length > 0;
+            empty.IsVisible = !rows.IsVisible;
+        }
+        InputChanges.Coalesce(search, Token, Fill);
+        Fill();
+
+        Control FileRow(string file)
+        {
+            var name = Path.GetFileName(file);
+            string info;
+            try
             {
-                var name = Path.GetFileName(file);
-                var info = File.GetLastWriteTime(file).ToString("yyyy-MM-dd  HH:mm");
+                info = File.GetLastWriteTime(file).ToString("yyyy-MM-dd  HH:mm");
                 if (!worlds) info += $"  ·  {new FileInfo(file).Length / 1024d:N0} KB";
-                var actions = Row();
-                var extra = Stack();
-                extra.IsVisible = false;
-                if (worlds)
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                return Card(Caption(name, "文件已变更，请刷新列表。"));
+            }
+            var actions = Row();
+            var extra = Stack();
+            extra.IsVisible = false;
+            if (worlds)
+            {
+                actions.Children.Add(AsyncBtn("详情", async () =>
                 {
-                    actions.Children.Add(AsyncBtn("详情", async () =>
-                    {
-                        if (extra.IsVisible) { extra.IsVisible = false; return; }
-                        var ct = Token;
-                        var details = await Task.Run(() => WorldMetadataFiles.Describe(file, CheckWorldFile, (_, _) => { }), ct);
-                        var data = WorldMetadataFiles.Read(file, true, CheckWorldFile);
-                        extra.Children.Clear();
-                        extra.Children.Add(Text(details));
-                        if (data?.Seed is long seed) extra.Children.Add(AsyncBtn("复制种子", () => Copy(seed.ToString())));
-                        extra.Children.Add(Btn("打开文件夹", () => Open(file)));
-                        extra.IsVisible = true;
-                    }));
-                    actions.Children.Add(AsyncBtn("备份", () =>
+                    if (extra.IsVisible) { extra.IsVisible = false; return; }
+                    var ct = Token;
+                    var details = await Task.Run(() => WorldMetadataFiles.Describe(file, CheckWorldFile, (_, _) => { }), ct);
+                    var data = WorldMetadataFiles.Read(file, true, CheckWorldFile);
+                    extra.Children.Clear();
+                    extra.Children.Add(Text(details));
+                    if (data?.Seed is long seed) extra.Children.Add(AsyncBtn("复制种子", () => Copy(seed.ToString())));
+                    extra.Children.Add(Btn("打开文件夹", () => Open(file)));
+                    extra.IsVisible = true;
+                }));
+                actions.Children.Add(AsyncBtn("备份", () =>
+                {
+                    RequireIdle();
+                    return vm.Job("备份 " + name, (_, ct) => Backup(file, BackupFolder(game), ct), access: JobAccess.Snapshot(game));
+                }));
+                if (!game.Version.StartsWith("1.19") && vm.Account != null)
+                    actions.Children.Add(AsyncBtn("进入", () => vm.StartAsync(name), true));
+            }
+            else
+            {
+                if (page == Route.Mods)
+                {
+                    bool disabled = name.EndsWith(".disabled");
+                    actions.Children.Add(Btn(disabled ? "启用" : "禁用", () =>
                     {
                         RequireIdle();
-                        return vm.Job("备份 " + name, (_, ct) => Backup(file, BackupFolder(game), ct), access: JobAccess.Snapshot(game));
-                    }));
-                    if (!game.Version.StartsWith("1.19") && vm.Account != null)
-                        actions.Children.Add(AsyncBtn("进入", () => vm.StartAsync(name), true));
-                }
-                else
-                {
-                    if (page == Route.Mods)
-                    {
-                        bool disabled = name.EndsWith(".disabled");
-                        actions.Children.Add(Btn(disabled ? "启用" : "禁用", () =>
-                        {
-                            RequireIdle();
-                            File.Move(file, disabled ? file[..^9] : file + ".disabled");
-                            vm.Redraw();
-                        }));
-                    }
-                    if (page == Route.Backups) actions.Children.Add(AsyncBtn("还原", () => Restore(file)));
-                    if (page == Route.Screenshots)
-                        actions.Children.Add(Btn("预览", () =>
-                        {
-                            if (extra.Children.Count == 0)
-                            {
-                                using var stream = File.OpenRead(file);
-                                var preview = Bitmap.DecodeToWidth(stream, 850);
-                                extra.Children.Add(new Image { Source = preview, Stretch = Stretch.Uniform, MaxHeight = 400 });
-                                extra.DetachedFromVisualTree += (_, _) => preview.Dispose();
-                            }
-                            extra.IsVisible = !extra.IsVisible;
-                        }));
-                    actions.Children.Add(AsyncBtn("路径", () => Copy(file)));
-                    actions.Children.Add(AsyncBtn("移除", async () =>
-                    {
-                        RequireIdle();
-                        if (!await vm.Confirm("移除文件", $"将 {name} 移至此目录下的 .pcllf-trash 文件夹？")) return;
-                        var trash = Child(directory, ".pcllf-trash");
-                        Directory.CreateDirectory(trash);
-                        var target = Child(trash, Leaf(name));
-                        File.Move(file, target);
-                        removedFile = target;
+                        File.Move(file, disabled ? file[..^9] : file + ".disabled");
                         vm.Redraw();
                     }));
                 }
-                list.Children.Add(Card(Pair(Caption(name, info), actions), extra));
+                if (page == Route.Backups) actions.Children.Add(AsyncBtn("还原", () => Restore(file)));
+                if (page == Route.Screenshots)
+                    actions.Children.Add(Btn("预览", () =>
+                    {
+                        if (extra.Children.Count == 0)
+                        {
+                            using var stream = File.OpenRead(file);
+                            var preview = Bitmap.DecodeToWidth(stream, 850);
+                            extra.Children.Add(new Image { Source = preview, Stretch = Stretch.Uniform, MaxHeight = 400 });
+                            extra.DetachedFromVisualTree += (_, _) => preview.Dispose();
+                        }
+                        extra.IsVisible = !extra.IsVisible;
+                    }));
+                actions.Children.Add(AsyncBtn("路径", () => Copy(file)));
+                actions.Children.Add(AsyncBtn("移除", async () =>
+                {
+                    RequireIdle();
+                    if (!await vm.Confirm("移除文件", $"将 {name} 移至此目录下的 .pcllf-trash 文件夹？")) return;
+                    var trash = Child(directory, ".pcllf-trash");
+                    Directory.CreateDirectory(trash);
+                    var target = Child(trash, Leaf(name));
+                    File.Move(file, target);
+                    removedFile = target;
+                    vm.Redraw();
+                }));
             }
-            if (list.Children.Count == 0) list.Children.Add(Card(Hint(files.Length == 0 ? "这里暂时没有内容。" : "没有匹配的内容。")));
+            return Card(Pair(Caption(name, info), actions), extra);
         }
-        search.TextChanged += (_, _) => _ = Guard(() => { Fill(); return Task.CompletedTask; });
-        Fill();
     }
 }

@@ -9,7 +9,7 @@
 | 阶段及原文件或功能 | Avalonia 控件或共享服务 | 现代 | 经典 Avalonia | 自动验证 | 画面证据与待办 |
 | --- | --- | --- | --- | --- | --- |
 | A1 · 入口、会话、Java、启动 | Desktop.Windows、DesktopRuntime、GameLaunchService、InstalledGameService、GameProcessRunner | 受限 | 未接入 | Tests.Desktop、SessionTests、SharedRuntimeTests | Windows 测试 JVM，Kali 试玩见 demo-menu.png。Windows 完整游戏和 WPF 性能对照待测 |
-| A2 · GlassControls、GlassPresentation、ModAnimation | Avalonia.Shared/Motion、WorkbenchStyles、WorkspaceHost.Controls | 部分 | 未接入 | 待补公共控件样例 | 快速反向、键盘、虚拟列表及回收待测 |
+| A2 · GlassControls、GlassPresentation、ModAnimation | Avalonia.Shared 的 ControlParts、ViewportList 和 Motion，保留 Modern 的 WorkbenchStyles 和 GlassPanel | 受限 | 未接入 | Tests.Desktop/Gallery.cs、Lists.cs | controls-light、controls-dark、windows-mods、windows-instances。远程图片按需加载、回收后焦点和鼠标输入仍需专项验证 |
 | A3 · GlassLauncherView、GlassShellIntegration、动态路由 | MainWindow、ShellNavigation、WorkspaceHost | 受限 | 未接入 | workbench_x11.py | 标题、左轨、主页已有，跨屏拖动、主页扩展待验收 |
 | A3 · 账号、Java、实例、启动诊断 | WorkspaceHost.Accounts、Settings、Instances、Library | 受限 | 未接入 | BackendTests、SessionTests | 登录取消、真实授权、实例副本层级待核对 |
 | A3 · 资源、安装、任务、克隆与导出 | WorkspaceHost.Downloads、Projects、Library、DesktopJob | 受限 | 未接入 | SessionTests、BackendTests | 当前只提供整个目录的私人备份。MMC、依赖事务、分享向导和多任务界面待接入 |
@@ -23,6 +23,8 @@
 
 ## A1 验收命令与边界
 
+初次提交 `891d86a9`。A2 之后同一套桌面测试会继续执行控件和列表用例。
+
 ```powershell
 python scripts/Test-LocalCi.py --suite avalonia-desktop --config Release
 python scripts/Test-LocalCi.py --suite avalonia --config Release
@@ -34,3 +36,12 @@ dotnet run --project linux/Desktop.Windows -c Release
 2026-12-31，Windows x64，200% 缩放，Release。一次独立进程从构造应用到窗口可见且实例选中为 4165 ms。完成四次进程验证后，静置 3 秒再测 2 秒，CPU 为单核的 19.40%，私有内存 337.2 MiB。连续请求 60 个合成批次，提交至渲染完成的 p50 为 13.3 ms，p95 为 15.8 ms。这是预览测试宿主的采样，无法由此推断屏幕呈现帧率或与 WPF 的性能差异。
 
 JDK 21 在目录名含表情时曾报告 URL 解码错误。目录改为中韩文与空格、表情保留在参数中后通过。未做真实 IME 组合输入、不同 DPI 显示器间拖动、100% 至 150% 系统缩放、冷暖启动分组及同机 WPF 性能对照。Windows 未使用用户游戏与账号。截图和日志仅保存在本地测试输出目录。
+
+## A2 控件与列表
+
+沿用上面的 `avalonia-desktop` 命令。需要截图时先设置 `$env:PCLLF_AVA_EVIDENCE = "$PWD/linux/artifacts/ava36-shots"`。目录中包含 windows-home、windows-logs、windows-about、windows-mods、windows-instances 和 controls-light、controls-dark 七张 PNG。测试日志见 `artifacts/local-ci/Release-avalonia-desktop.log`。
+
+- [控件样例](../linux/Tests.Desktop/Gallery.cs) 使用实际工作台样式与 Shared 按钮、输入框和卡片。测试覆盖明暗主题热切换、焦点、键盘、校验、忙碌禁用、通知、动画反向及窗口关闭后停止回调。
+- [列表回归](../linux/Tests.Desktop/Lists.cs) 在隔离目录创建 4 个 fixture 和 996 个 sample 空 jar。Win32 在 200% 系统缩放下把请求的 1360 × 840 限制到 1295 × 815 逻辑像素。一次 Release 实测从进入模组页至首批布局为 416 ms，绑定 13 / 1000 行。输入 `sample-0` 后 55 ms，实际生成 13 / 996 行。这是本地桌面单次观测，不与离屏夹具换算速度比。
+- 滚动八次至末页，再连续输入三个筛选词，核对每个已生成行的文件名和原选实例。共 17 个容器、172 次绑定。另建 1000 个实例目录，经实际扫描，列表首屏共绑定 19 行。断言限制容器和绑定数，不以这台机器的毫秒数作为通过条件。
+- [ViewportList](../linux/Avalonia.Shared/ViewportList.cs) 复用外层容器，换行时重建其内容并释放上一行的控件。文件详情按需创建。通用弹窗、所有页面的键盘顺序和持续滚动时的帧耗时仍待验收。

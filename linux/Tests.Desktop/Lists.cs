@@ -1,0 +1,91 @@
+// SPDX-License-Identifier: MPL-2.0
+using System.Diagnostics;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using PCLLF.Modern;
+using PCLLF.UI.Shared;
+
+namespace PCLLF.Desktop.Tests;
+
+internal static partial class Program
+{
+    private static async Task CheckLists(Window window, Workbench vm)
+    {
+        vm.Data.Motion = false;
+        window.Width = 1360;
+        window.Height = 840;
+        var game = vm.Selected!;
+        var mods = Directory.CreateDirectory(Path.Combine(game.Data, "mods")).FullName;
+        for (int i = 0; i < 1000; i++)
+            File.WriteAllText(Path.Combine(mods, (i < 4 ? "fixture-" : "sample-") + i.ToString("D4") + ".jar"), "");
+        await Task.Delay(300);
+        var timer = Stopwatch.StartNew();
+        vm.Go(Route.Mods);
+        await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+        var list = window.GetVisualDescendants().OfType<ViewportList<string>>().Single();
+        await Until(() => list.GetRealizedContainers().Any(), "materialize initial rows");
+        var elapsed = timer.ElapsedMilliseconds;
+        var scroller = list.GetVisualAncestors().OfType<ScrollViewer>().First();
+        Console.WriteLine($"Mods {window.Bounds.Size}, initial layout {elapsed} ms, {list.BoundRows}/{list.ItemCount} rows");
+        Check(list.ItemCount == 1000 && list.BoundRows is > 0 and < 60, "bounded first layout");
+        Snapshot(window, "windows-mods");
+        var search = scroller.GetVisualDescendants().OfType<TextBox>().First();
+        timer.Restart();
+        search.Text = "sample-0";
+        await Dispatcher.UIThread.InvokeAsync(window.UpdateLayout, DispatcherPriority.Background);
+        await Until(() => list.ItemCount == 996, "filter rows");
+        Console.WriteLine($"Mods filter {timer.ElapsedMilliseconds} ms, {list.GetRealizedContainers().Count()}/{list.ItemCount} rows");
+        await Task.Delay(300);
+        for (int i = 1; i <= 8; i++)
+        {
+            scroller.Offset = new Vector(0, scroller.ScrollBarMaximum.Y * i / 8);
+            await Task.Delay(100);
+            window.UpdateLayout();
+            Verify();
+        }
+        Check(list.GetRealizedContainers().Any(c => list.IndexFromContainer(c) > 970), "last page");
+        Check(list.BoundRows > list.CreatedContainers && list.CreatedContainers < 70, "recycled containers");
+        search.Text = "fixture";
+        search.Text = "sample-00";
+        search.Text = "sample-098";
+        await Until(() => list.ItemCount == 10, "coalesced filter");
+        window.UpdateLayout();
+        Verify();
+        Check(ReferenceEquals(vm.Selected, game), "filter preserved selection");
+        Console.WriteLine($"PASS rapid filter, scroll, row identity and selection, {list.CreatedContainers} containers, {list.BoundRows} bindings");
+        var metadata = File.ReadAllText(Path.Combine(game.Folder, game.Id + ".json"));
+        await Task.Run(() =>
+        {
+            for (int i = 1; i < 1000; i++)
+            {
+                var name = $"example-{i:D4}";
+                string dir = Directory.CreateDirectory(Path.Combine(game.Root, "versions", name)).FullName;
+                File.WriteAllText(Path.Combine(dir, name + ".json"), metadata);
+            }
+        });
+        await vm.RefreshAsync();
+        Check(vm.Versions.Count == 1000 && vm.Selected?.Id == game.Id, "catalog retained selection");
+        vm.Go(Route.Instances);
+        await Task.Delay(450);
+        var catalogs = window.GetVisualDescendants().OfType<ViewportList<Backend.Instance[]>>().ToArray();
+        var created = catalogs.Sum(c => c.BoundRows);
+        Check(catalogs.Sum(c => c.ItemCount) == 1000 && created is > 0 and < 65, $"instance rows {created}");
+        Snapshot(window, "windows-instances");
+        Console.WriteLine($"PASS 1000 instances, {created} initial row bindings");
+        vm.Home();
+
+        void Verify()
+        {
+            var realized = list.GetRealizedContainers().ToArray();
+            Check(realized.Length is > 0 and < 60, "bounded scroll");
+            foreach (var row in realized)
+            {
+                var index = list.IndexFromContainer(row);
+                var name = Path.GetFileName((string)list.Items[index]!);
+                Check(row.GetVisualDescendants().OfType<TextBlock>().Any(label => label.Text == name), "wrong row " + name);
+            }
+        }
+    }
+}
