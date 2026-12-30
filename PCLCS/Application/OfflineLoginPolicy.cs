@@ -7,6 +7,12 @@ namespace PCLCS.Applications;
 public sealed record OfflineAccount(string Name, string Uuid);
 
 public static class OfflineLoginPolicy {
+    // Desktop legacy accounts follow ResolveLaunchAccess in ModLaunch. The launcher's translation
+    // preference is independent of the current OS culture and cannot select an access mode.
+    public static bool RequiresDemoDecision(bool signedInBefore) => !signedInBefore
+        && !System.Globalization.CultureInfo.CurrentCulture.Name.StartsWith("zh", StringComparison.OrdinalIgnoreCase)
+        && !System.Globalization.CultureInfo.CurrentUICulture.Name.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
+
     public static OfflineAccount Authorize(string name, Version? version, bool useSavedOverride) {
         string error = ValidateName(name, () => version);
         if (error.Length > 0) throw new ArgumentException(error, nameof(name));

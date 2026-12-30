@@ -38,6 +38,7 @@ public sealed partial class MainWindow : Window
         PrimaryIcon.Child = Host.InstanceIcon(vm.Selected, 64);
         ConfigureMotion(vm);
         vm.Confirm = (title, message) => WorkspaceHost.ConfirmAsync(this, title, message);
+        vm.ConfirmDemo = () => WorkspaceHost.ConfirmDemoAsync(this);
         Window? output = null;
         vm.GameLogRequested += () =>
         {

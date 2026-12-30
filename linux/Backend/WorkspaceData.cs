@@ -56,6 +56,8 @@ public sealed class WorkspaceData
     public List<Profile> Profiles { get; set; } = [];
     public Dictionary<string, string> AccountPictures { get; set; } = [];
     public List<string> LoginSites { get; set; } = [];
+    // Same scope as the preview profile. Never persist the Microsoft access token.
+    public bool HintBuy { get; set; }
     public List<string> JavaPriority { get; set; } = [];
     public string DownloadFolder { get; set; } = "";
     public string WindowTitle { get; set; } = "";

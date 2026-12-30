@@ -205,7 +205,7 @@ public partial class Workbench : ObservableObject
             ResolveJava(Selected?.Java ?? 17);
             if (JavaPath.Length == 0) Report($"需要 Java {Selected?.Java ?? 17} {DesktopTarget.Current.JavaArch}，请在 Java 设置中指定。");
             else if (SelectedJava?.Supports(Selected?.Java ?? 17) == false) Report($"当前 Java 不兼容，请选择 Java {Selected?.Java ?? 17} {DesktopTarget.Current.JavaArch}。");
-            else if (Selected is { Problem: null } && SelectedJava != null) Report("就绪 · 仅限单人试玩", false);
+            else if (Selected is { Problem: null } && SelectedJava != null) Report("就绪 · " + AccountMethod, false);
         }
         catch (Exception e) { Report(e.Message); }
     }
@@ -239,13 +239,30 @@ public partial class Workbench : ObservableObject
 
     [RelayCommand] Task PlayAsync() => StartAsync();
 
+    private bool awaitingAccess;
     public async Task StartAsync(string? world = null, string? server = null)
     {
+        if (awaitingAccess) return;
         if (Running || Working) { Notify("请等待当前任务结束。"); return; }
         if (Scanning) return;
         if (Selected == null) { Go(Route.Install); return; }
         if (Selected.Problem != null) { Instances(); return; }
         if (string.IsNullOrWhiteSpace(runtime.JavaPath(JavaPath))) { Go(Route.Java); return; }
+        var access = PCLCS.LaunchAccess.Proceed;
+        if (NeedsDemoChoice)
+        {
+            var sameTarget = runtime.CaptureSelection();
+            var profile = Player;
+            awaitingAccess = true;
+            try
+            {
+                if (!await ConfirmDemo() || Lifetime.IsCancellationRequested || !sameTarget() ||
+                    Player != profile || Account != null || Running || Working || Scanning) return;
+            }
+            finally { awaitingAccess = false; }
+            access = PCLCS.LaunchAccess.Demo;
+            Notify("游戏将以试玩模式启动！");
+        }
         var visibility = Data.Visibility ?? (Data.Minimize ? 3 : 4);
         Living = false;
         Home();
@@ -319,7 +336,7 @@ public partial class Workbench : ObservableObject
                     Append(line.Trim().Replace("<log4j:Message><![CDATA[", "").Replace("]]></log4j:Message>", ""));
             });
             var code = await runtime.LaunchAsync(JavaPath, Player, Account, world, server, LauncherSize(),
-                progress, stages, stop.Token);
+                progress, stages, stop.Token, access);
             Report(code == 0 ? "游戏已退出。" : $"游戏异常退出（{code}），请查看日志。", code != 0);
             if (code != 0) LogVisible = true;
         }

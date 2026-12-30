@@ -315,6 +315,23 @@ public sealed class BackendTests : IDisposable
     }
 
     [Fact]
+    public async Task OfflineAccountAndDemoAreSeparateLaunchDecisions()
+    {
+        var culture = System.Globalization.CultureInfo.GetCultureInfo("en-US");
+        System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.CurrentUICulture = culture;
+        Assert.True(OfflineLoginPolicy.RequiresDemoDecision(false));
+        Assert.False(OfflineLoginPolicy.RequiresDemoDecision(true));
+        System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.GetCultureInfo("zh-CN");
+        Assert.False(OfflineLoginPolicy.RequiresDemoDecision(false));
+        var options = new LaunchOptions(Access: PCLCS.LaunchAccess.Proceed);
+        var plan = await LaunchPlan.CreateAsync(Read(), Runtime, "Steve", root, options: options);
+        Assert.DoesNotContain("--demo", plan.ArgumentList);
+        Assert.DoesNotContain("--disableMultiplayer", plan.ArgumentList);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => LaunchPlan.CreateAsync(Read(), Runtime,
+            "Steve", root, options: options with { Access = PCLCS.LaunchAccess.Cancel }));
+    }
+
+    [Fact]
     public async Task LaunchSettingsRespectDemoAndPerGameData()
     {
         var game = Read() with { Isolated = true };

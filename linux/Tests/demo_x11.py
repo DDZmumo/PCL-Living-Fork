@@ -69,7 +69,7 @@ def run(app, source, java, output, profile):
     }))
     (config / "workspace.json").write_text(json.dumps({"Memory": 1536, "Visibility": 4}))
     log = profile / "logs/latest.log"
-    env = dict(os.environ, JAVA_HOME=str(java.parent.parent), PCLLF_PREVIEW_HOME=str(profile),
+    env = dict(os.environ, JAVA_HOME=str(java.parent.parent), PCLLF_PREVIEW_HOME=str(profile), LC_ALL="C.UTF-8",
                AVALONIA_SCREEN_SCALE_FACTORS="1")
     proc = sp.Popen([app, "--software"], env=env, cwd=profile)
     child = None
@@ -89,6 +89,17 @@ def run(app, source, java, output, profile):
             raise RuntimeError("Unexpected launcher window")
         active(proc.pid)
         x("key", "Return")
+
+        def trial_dialog():
+            dialog = active(proc.pid)
+            return dialog if dialog != handle and x("getwindowname", dialog) == "正版验证" else None
+
+        dialog = wait_for(trial_dialog, 15, "Missing explicit demo choice")
+        time.sleep(.5)
+        if active(proc.pid) != dialog:
+            raise RuntimeError("Trial window lost focus")
+        capture(proc.pid, output / "demo-choice.png")
+        x("key", "space")
 
         def game_process():
             # The .NET launcher may fork from a worker thread.

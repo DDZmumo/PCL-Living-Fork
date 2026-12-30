@@ -218,7 +218,7 @@ public sealed partial class WorkspaceHost
                     vm.ApplyGamePreferences();
                     vm.Save();
                 };
-                Add(Card(Caption("首选试玩档案", "切换实例时使用。已登录的正版会话优先。"), profiles, Nav("账号管理", Route.Accounts)));
+                Add(Card(Caption("首选离线档案", "切换实例时使用。已登录的正版会话优先。"), profiles, Nav("账号管理", Route.Accounts)));
                 break;
             case Route.Clone:
             case Route.Export:

@@ -49,6 +49,8 @@ public static class LaunchPlan
         target ??= DesktopTarget.Current;
         options ??= new();
         var account = options.Account;
+        if (options.Access == PCLCS.LaunchAccess.Cancel) throw new OperationCanceledException(token);
+        bool demo = account == null && options.Access == PCLCS.LaunchAccess.Demo;
         if (account != null && account.Expires <= DateTimeOffset.UtcNow) throw new IOException("正版会话已过期，请重新登录。");
         if (account == null && (options.World != null || options.Server != null)) throw new IOException("快速进入存档或服务器需要已验证的正版账号。");
         if (!runtime.Supports(instance.Java, target))
@@ -56,7 +58,7 @@ public static class LaunchPlan
         if (instance.Problem != null) throw new InvalidDataException(instance.Problem);
         player = account?.Name ?? player.Trim();
         if (!Regex.IsMatch(player, @"\A[A-Za-z0-9_]{1,16}\z"))
-            throw new InvalidDataException("试玩名称限 1–16 位英文字母、数字或下划线。");
+            throw new InvalidDataException("玩家名称限 1–16 位英文字母、数字或下划线。");
         var root = instance.Root;
         if (root.Contains(target.ClasspathSeparator) || instance.Id.Contains(target.ClasspathSeparator))
             throw new IOException($"游戏路径不能含有 Java 类路径分隔符 {target.ClasspathSeparator}。");
@@ -103,7 +105,7 @@ public static class LaunchPlan
         var args = start.ArgumentList;
         args.Add("-Xms256M");
         args.Add($"-Xmx{Math.Clamp(options.Memory, 512, 32768)}M");
-        foreach (var arg in Arguments(jvm, values, account == null, target))
+        foreach (var arg in Arguments(jvm, values, demo, target))
         {
             bool platformArgument = target.Family == DesktopFamily.MacOS && arg == "-XstartOnFirstThread" ||
                 target.Windows && arg == "-XX:HeapDumpPath=MojangTricksIntelDriversForPerformance_javaw.exe_minecraft.exe.heapdump";
@@ -119,11 +121,11 @@ public static class LaunchPlan
             var config = await RequiredFileAsync(Path.Combine(assets, "log_configs"), (string?)log["id"], log, token);
             args.Add("-Dlog4j.configurationFile=" + config);
         }
-        var gameArgs = Arguments(game, values, account == null, target).ToList();
-        if (account == null)
+        var gameArgs = Arguments(game, values, demo, target).ToList();
+        if (demo)
         {
             if (!gameArgs.Contains("--demo")) gameArgs.Add("--demo");
-            gameArgs.Add("--disableMultiplayer");
+            if (!gameArgs.Contains("--disableMultiplayer")) gameArgs.Add("--disableMultiplayer");
         }
         if (options.Fullscreen) gameArgs.Add("--fullscreen");
         else if (options.Width is > 0 and <= 99999 && options.Height is > 0 and <= 99999)

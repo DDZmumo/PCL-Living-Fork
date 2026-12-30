@@ -30,6 +30,8 @@ public sealed partial class WorkspaceHost
             focusedAccount = null;
             vm.Account = account;
             vm.Player = account!.Name;
+            Data.HintBuy = true;
+            vm.Save();
             vm.LoadAvatar(null);
             if (vm.Page == Route.Login) Go(Route.Accounts);
             return Task.CompletedTask;

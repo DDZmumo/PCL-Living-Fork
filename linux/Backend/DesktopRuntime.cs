@@ -152,9 +152,12 @@ public sealed class DesktopRuntime
 
     public Task<int> LaunchAsync(string javaPath, string player, MicrosoftSession? account, string? world,
         string? server, (int Width, int Height) size, IProgress<string> log, IProgress<LaunchProgress> status,
-        CancellationToken token)
+        CancellationToken token, PCLCS.LaunchAccess access = PCLCS.LaunchAccess.Demo)
     {
         token.ThrowIfCancellationRequested();
+        if (access == PCLCS.LaunchAccess.Cancel) throw new OperationCanceledException(token);
+        if (account == null && access != PCLCS.LaunchAccess.Demo && OfflineLoginPolicy.RequiresDemoDecision(Data.HintBuy))
+            throw new InvalidOperationException("请先在启动器中完成正版验证或选择试玩。");
         var game = Selected ?? throw new IOException("请先选择实例。");
         if (game.Problem != null) throw new IOException(game.Problem);
         if (!selection.CanLaunchFromCurrentFolder(game.Folder) || !Versions.Any(row => ReferenceEquals(row, game)))
@@ -170,7 +173,7 @@ public sealed class DesktopRuntime
             (int)Math.Clamp(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / (2 * 1024 * 1024), 768, 8192);
         var options = new LaunchOptions(memory, local.Fullscreen ?? Data.Fullscreen, account, world, server,
             Data.Information, Data.WindowTitle, Data.Priority, width, height,
-            Data.Profiles.FirstOrDefault(p => p.Name == player)?.Uuid, Data.CheckMods, Data.AutoFill);
+            Data.Profiles.FirstOrDefault(p => p.Name == player)?.Uuid, Data.CheckMods, Data.AutoFill, access);
         return launcher.RunAsync(game, path, player, log, token, options, status);
     }
 }

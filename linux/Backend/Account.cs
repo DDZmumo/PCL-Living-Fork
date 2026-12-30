@@ -126,4 +126,4 @@ public sealed class MicrosoftSession
 public record LaunchOptions(int Memory = 2048, bool Fullscreen = false, MicrosoftSession? Account = null,
     string? World = null, string? Server = null, string Information = "release", string WindowTitle = "",
     int Priority = 1, int Width = 0, int Height = 0, string? OfflineUuid = null,
-    bool CheckMods = false, bool AutoFill = false);
+    bool CheckMods = false, bool AutoFill = false, PCLCS.LaunchAccess Access = PCLCS.LaunchAccess.Demo);

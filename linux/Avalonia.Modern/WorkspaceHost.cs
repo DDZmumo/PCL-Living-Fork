@@ -212,17 +212,31 @@ public sealed partial class WorkspaceHost : UserControl
 
     public static Task<bool> ConfirmAsync(Window owner, string title, string message) => ConfirmAsync(owner, title, message, true);
 
-    private static Task<bool> ConfirmAsync(Window owner, string title, string message, bool canCancel)
+    internal static Task<bool> ConfirmDemoAsync(Window owner) => ConfirmAsync(owner, LauncherText.Get("正版验证"),
+        LauncherText.Get("你必须先登录正版账号，才能进行离线登录！"), true, trial: true);
+
+    private static Task<bool> ConfirmAsync(Window owner, string title, string message, bool canCancel, bool trial = false)
     {
         var dialog = new Window { Title = title, Width = 410, SizeToContent = SizeToContent.Height, FontFamily = owner.FontFamily,
             CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterOwner,
             WindowDecorations = WindowDecorations.None, Background = Brushes.Transparent,
             TransparencyLevelHint = [WindowTransparencyLevel.Transparent], Foreground = owner.Foreground };
-        var cancel = new Button { Content = LauncherText.Get("取消"), IsCancel = true };
-        var ok = new Button { Content = LauncherText.Get("确定"), IsDefault = true, Classes = { "primary" } };
+        var cancel = new Button { Content = LauncherText.Get(trial ? "返回" : "取消"), IsCancel = true };
+        var ok = new Button { Content = LauncherText.Get(trial ? "试玩" : "确定"), IsDefault = !trial, Classes = { "primary" } };
         cancel.Click += (_, _) => dialog.Close(false);
         ok.Click += (_, _) => dialog.Close(true);
         var actions = canCancel ? Row(ok, cancel) : Row(ok);
+        if (trial)
+        {
+            var buy = new Button { Content = LauncherText.Get("购买正版") };
+            buy.Click += (_, _) =>
+            {
+                dialog.Close(false);
+                Visit("https://www.xbox.com/zh-cn/games/store/minecraft-java-bedrock-edition-for-pc/9nxp44l49shj");
+            };
+            actions.Children.Insert(0, buy);
+            dialog.Opened += (_, _) => ok.Focus();
+        }
         actions.HorizontalAlignment = HorizontalAlignment.Right;
         dialog.Content = Sheet(Stack(Text(title, 19, true), Text(message), actions));
         return dialog.ShowDialog<bool>(owner);

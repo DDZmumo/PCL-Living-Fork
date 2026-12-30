@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 using System.Diagnostics;
+using System.Globalization;
 using System.IO.Compression;
 using System.Text.Json;
 using Avalonia;
@@ -8,6 +9,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Media.Imaging;
 using Avalonia.Rendering.Composition;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using PCLLF.Modern;
 using WindowsHost = PCLLF.Host.Windows.Program;
 
@@ -109,8 +111,28 @@ internal static partial class Program
             vm.Data.Visibility = 2;
             vm.Data.ConfirmStop = false;
             vm.Data.Memory = 512;
-            foreach (var (mode, outcome) in new[] { ("normal", "Normal"), ("early", "Abnormal"), ("crash", "Crashed"), ("cancel", "Abnormal") })
+            var culture = CultureInfo.CurrentCulture;
+            var language = CultureInfo.CurrentUICulture;
+            CultureInfo.CurrentCulture = CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("en-US");
+            Check(vm.NeedsDemoChoice, "first offline launch requires a decision");
+            async Task ChooseTrial(bool accepted)
             {
+                await Until(() => lifetime.Windows.Any(x => x.Title == PCLCS.LauncherText.Get("正版验证")), "show trial decision");
+                var dialog = lifetime.Windows.Single(x => x.Title == PCLCS.LauncherText.Get("正版验证"));
+                await Dispatcher.UIThread.InvokeAsync(dialog.UpdateLayout, DispatcherPriority.Background);
+                var button = dialog.GetVisualDescendants().OfType<Button>()
+                    .Single(b => accepted ? b.Content as string == PCLCS.LauncherText.Get("试玩") : b.IsCancel);
+                if (!accepted) Snapshot(dialog, "windows-access");
+                button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            }
+            var declined = vm.StartAsync();
+            await ChooseTrial(false);
+            await declined;
+            Check(!vm.Running && !File.Exists(Path.Combine(profile, "logs", "LastGameRun.json")), "cancel before starting JVM");
+            foreach (var (mode, outcome) in new[] { ("normal", "Normal"), ("early", "Abnormal"), ("crash", "Crashed"), ("cancel", "Abnormal"), ("offline", "Normal") })
+            {
+                if (mode == "offline")
+                    CultureInfo.CurrentCulture = CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("zh-CN");
                 Check(!vm.Scanning && !vm.Working && vm.IsHome, "launcher busy before " + mode);
                 vm.JavaPath = java;
                 File.WriteAllText(Path.Combine(vm.Root, "mode"), mode);
@@ -118,6 +140,7 @@ internal static partial class Program
                 void Visibility(bool started, int _) => ready |= started;
                 vm.VisibilityRequested += Visibility;
                 var task = vm.StartAsync();
+                if (mode != "offline") await ChooseTrial(true);
                 if (mode == "cancel")
                 {
                     await Until(() => task.IsCompleted || vm.Log.Contains("fixture-args-ok cancel"), "start cancellable JVM");
@@ -130,11 +153,13 @@ internal static partial class Program
                 using var state = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(profile, "logs", "LastGameRun.json")));
                 var record = state.RootElement;
                 Check(record.GetProperty("Outcome").GetString() == outcome, mode + ": " + vm.Status + " " + vm.Log + " " + record);
-                Check(ready == (mode is "normal" or "crash") && window.IsVisible && !vm.Running && !vm.Launching, "ready/restore " + mode);
+                Check(ready == (mode is "normal" or "offline" or "crash") && window.IsVisible && !vm.Running && !vm.Launching, "ready/restore " + mode);
                 if (mode == "crash") Check(vm.LogVisible && record.GetProperty("ExitCode").GetInt32() == 42, "crash details");
                 vm.LogVisible = false;
                 Console.WriteLine($"PASS {mode} -> {outcome}, JVM Unicode arguments, preview restored");
             }
+            CultureInfo.CurrentCulture = culture;
+            CultureInfo.CurrentUICulture = language;
             await Measure(window);
             vm.Go(Route.Logs);
             await Task.Delay(900);

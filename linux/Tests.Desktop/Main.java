@@ -8,10 +8,11 @@ import java.util.List;
 public final class Main {
     public static void main(String[] args) throws Exception {
         var options = List.of(args);
-        if (!options.contains("--demo") || !options.contains("--disableMultiplayer") ||
+        var mode = Files.readString(Path.of("mode"));
+        var demo = !mode.equals("offline");
+        if (options.contains("--demo") != demo || options.contains("--disableMultiplayer") != demo ||
                 !Files.isSameFile(Path.of(""), Path.of(options.get(options.indexOf("--gameDir") + 1))) ||
                 !options.contains("世界 한 \ud83c\udf0d")) throw new IllegalArgumentException("transport");
-        var mode = Files.readString(Path.of("mode"));
         System.out.println("fixture-args-ok " + mode);
         if (mode.equals("early")) return;
         if (mode.equals("cancel")) {

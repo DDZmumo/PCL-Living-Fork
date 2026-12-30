@@ -235,7 +235,7 @@ public sealed partial class WorkspaceHost
             }
             Enter(input, () => { AddProfile(); return Task.CompletedTask; });
             var login = ShapePill(Btn("登录", AddProfile), true);
-            ToolTip.SetTip(login, "添加离线账号并用于单人试玩");
+            ToolTip.SetTip(login, "添加离线账号");
             form.Children.AddRange([input, login]);
         }
         else

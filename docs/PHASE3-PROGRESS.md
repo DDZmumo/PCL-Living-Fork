@@ -52,3 +52,9 @@ JDK 21 在目录名含表情时曾报告 URL 解码错误。目录改为中韩�
 
 - [实例目录](../PCLCS/Application/InstanceCatalogService.cs) 在本地快照附带已有的 Logo 元数据，不改变 Headless 的 JSON 输出。保留内置方块图标和实例自己的 `PCL/Logo.png`，不跟随任意绝对路径或外部网址。自定义图标经过链接、文件类型、长度、像素尺寸检查并在后台缩小。
 - [工作台](../linux/Avalonia.Modern/WorkspaceHost.Instances.cs) 在首页和列表复用同一控件。实例和项目缩略图仅在挂载时请求，脱离时释放，迟到结果不得覆盖新一行。Win32 已测试切换、延迟返回和重新挂载，新增 windows-home-custom.png。Kali 测试 133 项通过。未接入历史版本自定义路径和完整的资源图标库。
+
+## A3 离线登录与试玩
+
+[WPF 的 ResolveLaunchAccess](../desktop/Shared/Main/Modules/Minecraft/ModLaunch.cs) 区分离线角色、正版会话和用户明确选择的试玩。Avalonia 的 [Workbench](../linux/Avalonia.Modern/Workbench.cs) 和 [LaunchPlan](../linux/Backend/LaunchPlan.cs) 分别处理提示和参数，保留原有快速进入的正版验证要求。预览仅在 Microsoft 权益与角色验证成功后记住登录历史，不迁移 WPF 注册表，不保存令牌。
+
+Win32 夹具模拟 en-US 和 zh-CN 两组区域，先验证「返回」不会创建进程，再校验明确选择试玩后的四类退出和离线启动。JVM 直接核对试玩参数的存在与缺失，截图为 windows-access.png。Kali 单元测试 134 项通过。真实 Microsoft 授权、购买提醒计数和跨存储迁移仍待验证。

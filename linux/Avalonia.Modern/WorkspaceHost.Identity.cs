@@ -175,7 +175,7 @@ public sealed partial class WorkspaceHost
         var identity = Stack(PixelHead(official ? null : local, official ? vm.Account : null),
             IdentityText(name, 19, 14, true), IdentityText(method, 12.5, 4));
         identity.Spacing = 0;
-        if (!official) ToolTip.SetTip(identity, "此档案用于单人试玩");
+        if (!official) ToolTip.SetTip(identity, vm.NeedsDemoChoice ? "首次离线启动需正版验证或选择试玩" : "离线登录");
         Control middle = accountKind == AccountKind.Site ? ServerForm() : identity;
         if (Data.Motion && scene?.Page == Route.Accounts && displayedIdentity != (accountKind, name))
         {

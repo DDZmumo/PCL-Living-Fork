@@ -46,7 +46,9 @@ public partial class Workbench
     public Favorite? Detail { get; private set; }
     public Group CurrentGroup => Group.For(Page == Route.Detail ? DetailOrigin : Page);
     public double RailOffset => Page == Route.Home ? 0 : CurrentGroup.Row * 52;
-    public string AccountMethod => PCLCS.LauncherText.Get(Account == null ? "单人试玩" : "正版登录");
+    public string AccountMethod => PCLCS.LauncherText.Get(Account == null ? "离线登录" : "正版登录");
+    public bool NeedsDemoChoice => Account == null && PCLCS.Applications.OfflineLoginPolicy.RequiresDemoDecision(Data.HintBuy);
+    public Func<Task<bool>> ConfirmDemo { get; set; } = () => Task.FromResult(false);
     public string GameName => Selected == null ? "选择游戏实例" :
         Selected.Id == Selected.Version ? "Minecraft " + Selected.Version : Selected.Id;
     public string GameDetail => Selected?.Problem ?? (Selected == null ? "从已有的游戏目录开始" :
