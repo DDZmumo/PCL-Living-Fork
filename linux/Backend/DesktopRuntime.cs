@@ -15,6 +15,7 @@ public sealed class DesktopRuntime
 
     public Preferences Settings { get; }
     public WorkspaceData Data { get; }
+    public DesktopLogs? Logs { get; }
     public string Root => session.Selection.ReadSnapshot().Folder ?? Settings.GameRoot;
     public Instance? Selected => selection.Runtime.Instance;
     public IReadOnlyList<Instance> Versions { get; private set; } = [];
@@ -25,18 +26,19 @@ public sealed class DesktopRuntime
     {
         var data = WorkspaceData.Load();
         PCLCS.LauncherText.Initialize(data.Language);
-        return new(Preferences.Load(), data);
+        return new(Preferences.Load(), data, logs: new DesktopLogs(DesktopPaths.Logs));
     }
 
     public DesktopRuntime(Preferences settings, WorkspaceData data, LauncherSession? shared = null,
-        IInstanceService? catalog = null, IJavaDiscoveryService? discovery = null)
+        IInstanceService? catalog = null, IJavaDiscoveryService? discovery = null, DesktopLogs? logs = null)
     {
         Settings = settings;
         Data = data;
         session = shared ?? new LauncherSession();
         instances = catalog ?? new InstanceService();
         java = discovery ?? new JavaDiscovery();
-        launcher = new GameLaunchService(session, java);
+        Logs = logs;
+        launcher = new GameLaunchService(session, java, logs);
         selection = new(new InstanceSelectionApplicationCommands<Instance>
         {
             Session = () => session,

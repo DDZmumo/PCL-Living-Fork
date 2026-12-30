@@ -14,7 +14,7 @@ public interface IGameLaunchService
         CancellationToken token, LaunchOptions? options = null, IProgress<LaunchProgress>? status = null);
 }
 
-public sealed class GameLaunchService(LauncherSession session, IJavaDiscoveryService discovery) : IGameLaunchService
+public sealed class GameLaunchService(LauncherSession session, IJavaDiscoveryService discovery, DesktopLogs? logs = null) : IGameLaunchService
 {
     public async Task<int> RunAsync(Instance instance, string javaPath, string player, IProgress<string> log,
         CancellationToken token, LaunchOptions? options = null, IProgress<LaunchProgress>? status = null)
@@ -88,7 +88,15 @@ public sealed class GameLaunchService(LauncherSession session, IJavaDiscoverySer
         Task rename = Task.CompletedTask;
         void Changed(GameProcessSnapshot snapshot)
         {
-            if (snapshot.SessionId != lifetime.SessionId || token.IsCancellationRequested) return;
+            if (snapshot.SessionId != lifetime.SessionId) return;
+            if (snapshot.Change == GameProcessChange.Created && logs != null)
+            {
+                logs.Write("选择的 Java：" + java);
+                output.Writer = logs.GameOutput();
+            }
+            if (snapshot.Change == GameProcessChange.Exited) output.Dispose();
+            logs?.Backend.RecordGameChange(snapshot, instance.Data, instance.Version, java.Path, token.IsCancellationRequested);
+            if (token.IsCancellationRequested) return;
             if (snapshot.Change == GameProcessChange.Ready)
             {
                 status?.Report(new(LaunchPhase.Ready));

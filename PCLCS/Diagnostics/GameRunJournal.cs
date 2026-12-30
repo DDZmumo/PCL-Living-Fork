@@ -46,7 +46,7 @@ public static class GameRunJournal
     private static long lastOutputAttempt;
 
     private static string DataFolder => LauncherRuntimePaths.DataFolder(Paths.Base);
-    private static string JournalPath => Path.Combine(DataFolder, "LastGameRun.json");
+    private static string JournalPath(string? folder) => Path.Combine(folder ?? DataFolder, "LastGameRun.json");
     internal static string OutputPath(Run run) => Path.Combine(DataFolder, $"LastGameOutput-{run.Id:N}.log");
 
     public static Guid? RecordStarted<TInstance, TState, TCard>(Process process,
@@ -180,7 +180,7 @@ public static class GameRunJournal
         }
     }
 
-    private static Run Conclude(Run run, DateTime? endedAt, int? exitCode, bool recovered)
+    internal static Run Conclude(Run run, DateTime? endedAt, int? exitCode, bool recovered, bool allowNormal = true)
     {
         run = run with { FilesThroughUtc = DateTime.UtcNow };
         var (crashReport, jvmErrors) = FindCrashFiles(run);
@@ -190,7 +190,7 @@ public static class GameRunJournal
         {
             if (run.Outcome == GameRunOutcome.Crashed || crashReport is not null || jvmError is not null)
                 outcome = GameRunOutcome.Crashed;
-            else if (exitCode == 0) outcome = GameRunOutcome.Normal;
+            else if (exitCode == 0 && allowNormal) outcome = GameRunOutcome.Normal;
         }
 
         if (recovered)
@@ -260,7 +260,7 @@ public static class GameRunJournal
         }
     }
 
-    private static bool IsProcessAlive(Run run)
+    internal static bool IsProcessAlive(Run run)
     {
         try
         {
@@ -290,11 +290,11 @@ public static class GameRunJournal
         }
     }
 
-    private static Run? ReadFromDisk()
+    internal static Run? ReadFromDisk(string? folder = null)
     {
         try
         {
-            using var stream = new FileStream(JournalPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var stream = new FileStream(JournalPath(folder), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             var run = JsonSerializer.Deserialize<Run>(stream, JsonOptions);
             if (run is null || run.Id == Guid.Empty || run.ProcessId <= 0 || run.ProcessStartUtc == default ||
                 run.StartedAt <= DateTime.MinValue.AddMinutes(1) || string.IsNullOrWhiteSpace(run.InstanceFolder) ||
@@ -311,11 +311,11 @@ public static class GameRunJournal
         }
     }
 
-    private static bool Save(Run run)
+    internal static bool Save(Run run, string? folder = null)
     {
         try
         {
-            FileUtils.WriteAtomic(JournalPath, JsonSerializer.SerializeToUtf8Bytes(run, JsonOptions));
+            FileUtils.WriteAtomic(JournalPath(folder), JsonSerializer.SerializeToUtf8Bytes(run, JsonOptions));
             return true;
         }
         catch (Exception error)

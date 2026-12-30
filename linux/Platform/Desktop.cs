@@ -56,6 +56,37 @@ public static class DesktopPaths
         Open(Path.GetFullPath(path));
     }
 
+    public static async Task RevealFileAsync(string path)
+    {
+        var file = Path.GetFullPath(path);
+        if (!File.Exists(file)) throw new FileNotFoundException("文件已移动或删除。", file);
+        try
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                var explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+                Process.Start(new ProcessStartInfo(explorer, $"/select,\"{file}\"") { UseShellExecute = false })?.Dispose();
+                return;
+            }
+            var start = OperatingSystem.IsMacOS()
+                ? new ProcessStartInfo("/usr/bin/open") { ArgumentList = { "-R", file } }
+                : new ProcessStartInfo("dbus-send")
+                {
+                    ArgumentList = { "--session", "--print-reply", "--reply-timeout=3000",
+                        "--dest=org.freedesktop.FileManager1", "/org/freedesktop/FileManager1",
+                        "org.freedesktop.FileManager1.ShowItems", "array:string:" + new Uri(file).AbsoluteUri.Replace(",", "%2C"), "string:" }
+                };
+            using var process = Process.Start(start);
+            if (process != null)
+            {
+                await process.WaitForExitAsync();
+                if (process.ExitCode == 0) return;
+            }
+        }
+        catch (System.ComponentModel.Win32Exception) { /* File selection is optional on minimal desktops. */ }
+        OpenFolder(Path.GetDirectoryName(file)!);
+    }
+
     public static void Visit(string address)
     {
         if (!Uri.TryCreate(address, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||

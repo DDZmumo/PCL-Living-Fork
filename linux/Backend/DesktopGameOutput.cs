@@ -18,6 +18,7 @@ internal sealed class DesktopGameOutput : IDisposable
     private IProgress<string>? log;
     private IProgress<LaunchProgress>? status;
     private string? secret;
+    internal TextWriter? Writer { get; set; }
 
     public DesktopGameOutput(IProgress<string> log, IProgress<LaunchProgress>? status, string? secret)
     {
@@ -53,6 +54,8 @@ internal sealed class DesktopGameOutput : IDisposable
         line.Text.Clear();
         line.Overflow = false;
         if (!string.IsNullOrEmpty(secret)) text = text.Replace(secret, "[已隐藏]", StringComparison.Ordinal);
+        try { Writer?.WriteLine(text); }
+        catch (IOException) { /* The real-time view remains usable if the disk fills up. */ }
         log?.Report(text);
         if (text.Contains("Backend library: LWJGL")) status?.Report(new(LaunchPhase.Window));
         else if (text.Contains("Reloading ResourceManager")) status?.Report(new(LaunchPhase.Resources));
@@ -67,6 +70,8 @@ internal sealed class DesktopGameOutput : IDisposable
             log = null;
             status = null;
             secret = null;
+            try { Writer?.Dispose(); } catch (IOException) { }
+            Writer = null;
             stdout.Text.Clear();
             stderr.Text.Clear();
         }

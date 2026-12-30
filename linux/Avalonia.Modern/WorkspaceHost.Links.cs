@@ -17,6 +17,8 @@ public sealed partial class WorkspaceHost
         if (!LauncherLinks.TryOpen(url, Visit)) throw new IOException("地址无效。");
     }
 
+    private int selectedLinks;
+
     private void LinksPage()
     {
         var list = viewer;
@@ -24,9 +26,25 @@ public sealed partial class WorkspaceHost
         var tabs = Row();
         tabs.Spacing = 0;
         var buttons = new List<Button>();
-        void Select(int index)
+        var thumb = Surface(new Border(), "Picked", 14);
+        thumb.Width = 82;
+        thumb.Height = 28;
+        thumb.HorizontalAlignment = HorizontalAlignment.Left;
+        thumb.IsHitTestVisible = false;
+        thumb.BorderThickness = new Thickness(.8);
+        var shift = new TranslateTransform();
+        thumb.RenderTransform = shift;
+        var motion = new Motion(thumb, 0, .32, .86, value => shift.X = value);
+        void Select(int index, bool animate = true)
         {
-            for (int i = 0; i < buttons.Count; i++) buttons[i].Classes.Set("activeSegment", index == i);
+            if (animate && selectedLinks == index) return;
+            selectedLinks = index;
+            for (int i = 0; i < buttons.Count; i++)
+            {
+                buttons[i].FontWeight = index == i ? FontWeight.SemiBold : FontWeight.Normal;
+                buttons[i].Opacity = index == i ? 1 : .81;
+            }
+            motion.To(82 * index, !animate || !Data.Motion);
             for (int i = 0; i < groups.Length; i++) groups[i].IsVisible = index == 0 || index == i + 1;
             list.Offset = default;
         }
@@ -37,11 +55,12 @@ public sealed partial class WorkspaceHost
             button.Classes.Clear();
             button.Classes.Add("segment");
             button.Width = 82;
+            AutomationProperties.SetName(button, LauncherText.Get(tab));
             buttons.Add(button);
             tabs.Children.Add(button);
         }
-        var filter = Surface(tabs, "Sheet", 18);
-        filter.Padding = new Thickness(3);
+        var filter = new GlassPanel { Child = new Grid { Children = { thumb, tabs } },
+            CornerRadius = new(17), Padding = new Thickness(3) };
         AutomationProperties.SetName(filter, LauncherText.Get("链接分类"));
         documentHost.RowDefinitions = new("Auto,*");
         Grid.SetRow(list, 1);
@@ -54,7 +73,7 @@ public sealed partial class WorkspaceHost
         body.Margin = new Thickness(0, 4, 10, 6);
         body.Spacing = 8;
         body.Children.AddRange(groups);
-        Select(0);
+        Select(selectedLinks, false);
     }
 
     private StackPanel LinkGroup(LauncherLinks.Category group)
@@ -85,8 +104,9 @@ public sealed partial class WorkspaceHost
             symbol.Margin = new Thickness(5);
             icon = symbol;
         }
-        var arrow = Glyph(AboutArrow);
+        var arrow = Glyph("M2,12 L12,2 M3,2 H12 V11");
         arrow.Width = arrow.Height = 14;
+        arrow.Stretch = Stretch.None;
         arrow.StrokeThickness = 1.5;
         arrow.Opacity = .85;
         arrow.Margin = default;
@@ -94,8 +114,12 @@ public sealed partial class WorkspaceHost
         text.Spacing = 2;
         var button = Btn(site.Name, () => OpenInformationSite(site.Url));
         button.Classes.Clear();
-        button.Content = Pair(Leading(icon, text), arrow);
-        button.Background = Brushes.Transparent;
+        var content = Pair(Leading(icon, text), arrow);
+        content.ColumnSpacing = 8;
+        button.Content = content;
+        button.Classes.Add("row");
+        button.CornerRadius = new CornerRadius(8);
+        button.Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.Hand);
         button.HorizontalContentAlignment = button.HorizontalAlignment = HorizontalAlignment.Stretch;
         button.VerticalAlignment = VerticalAlignment.Stretch;
         button.Padding = new Thickness(13, 9, 11, 9);
@@ -103,6 +127,6 @@ public sealed partial class WorkspaceHost
         ToolTip.SetTip(button, site.Url);
         AutomationProperties.SetName(button, LauncherText.Get(site.Name));
         AutomationProperties.SetHelpText(button, LauncherText.Get(site.Description) + " · " + site.Url);
-        return new GlassPanel { Child = button, CornerRadius = new(9), Margin = new Thickness(0, 0, 10, 10) };
+        return new GlassPanel { Child = button, CornerRadius = new(8), Margin = new Thickness(0, 0, 10, 10) };
     }
 }

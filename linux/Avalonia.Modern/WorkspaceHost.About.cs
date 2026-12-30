@@ -6,7 +6,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using PCLCS.Applications;
-using PCLLF.Desktop.Platform;
+using PCLLF.Desktop.Backend;
 
 namespace PCLLF.Modern;
 
@@ -67,14 +67,18 @@ public sealed partial class WorkspaceHost
     }
 
     private Button AboutCommand(string title, string path, Action run, bool primary = false)
+        => AboutCommand(title, path, () => { run(); return Task.CompletedTask; }, primary);
+
+    private Button AboutCommand(string title, string path, Func<Task> run, bool primary = false)
     {
-        var button = Btn(title, run);
+        var button = AsyncBtn(title, run);
         var icon = Glyph(path);
         icon.Margin = default;
         icon.Width = icon.Height = 14;
         icon.StrokeThickness = 1.45;
         button.Content = Row(icon, Text(title, 13, primary));
-        button.Padding = new Thickness(13, 0);
+        button.Padding = new Thickness(14, 0);
+        button.MinWidth = 88;
         if (primary) button.Classes.Add("emphasis");
         Avalonia.Automation.AutomationProperties.SetName(button, title);
         return button;
@@ -87,52 +91,93 @@ public sealed partial class WorkspaceHost
         return head;
     }
 
-    private Control CreditRow(AboutContent.Credit person, int size = 32)
+    private Button CompactLink(AboutContent.Link link) => CompactCommand(link.Caption,
+        () => { OpenInformationSite(link.Address); return Task.CompletedTask; });
+
+    private Button CompactCommand(string title, Func<Task> action)
     {
-        var name = Stack(Text(person.Name, person == AboutContent.Author ? 15 : 14, true), Hint(person.Info));
-        name.Spacing = 2;
-        var head = CreditPhoto(person, size);
-        var row = new Grid { ColumnDefinitions = new("Auto,*,Auto"), ColumnSpacing = 12 };
-        Grid.SetColumn(name, 1);
-        row.Children.Add(head);
-        row.Children.Add(name);
-        if (person.Action?.Address is string url)
+        var command = AsyncBtn(title, action);
+        command.Height = 30;
+        command.MinHeight = 0;
+        command.FontSize = 13;
+        command.Padding = new Thickness(10, 0);
+        command.Margin = new Thickness(0, 0, 8, 4);
+        return command;
+    }
+
+    private Control CreditRow(AboutContent.Credit person, bool details = false)
+    {
+        bool original = person == AboutContent.Author;
+        var name = Lines(2, Text(person.Name, original ? 15 : 14, true), Hint(person.Info));
+        var row = new Grid { ColumnDefinitions = new("Auto,*,Auto"), Margin = new Thickness(0, details ? 7 : 10) };
+        if (person.Image != null)
         {
-            var action = person == AboutContent.Author ? AboutCommand(person.Action.Caption, AboutHeart, () => OpenInformationSite(url))
-                : Symbol(AboutArrow, person.Action.Caption, () => OpenInformationSite(url));
-            if (person != AboutContent.Author) action.Width = action.Height = 30;
-            Grid.SetColumn(action, 2);
-            row.Children.Add(action);
+            var photo = CreditPhoto(person, original ? 36 : 32);
+            photo.Margin = new Thickness(0, 0, 11, 0);
+            row.Children.Add(photo);
+        }
+        Grid.SetColumn(name, 1);
+        row.Children.Add(name);
+        if (person.Action is { } action)
+        {
+            var command = original ? AboutCommand(action.Caption, AboutHeart, () => OpenInformationSite(action.Address))
+                : details ? CompactLink(action) : Symbol(AboutArrow, action.Caption, () => OpenInformationSite(action.Address));
+            if (!original && !details)
+            {
+                command.Width = command.Height = 30;
+                command.CornerRadius = new CornerRadius(15);
+                command.Classes.Add("infoCircle");
+                if (command.Content is Control glyph) glyph.Width = glyph.Height = 13;
+            }
+            command.Margin = new Thickness(6, 0, 0, 0);
+            Grid.SetColumn(command, 2);
+            row.Children.Add(command);
         }
         return row;
     }
 
+    private async Task CheckAboutUpdate()
+    {
+        var token = Token;
+        var info = await Downloads.Json(Repository.Replace("https://github.com/", "https://api.github.com/repos/") + "/releases/latest", token);
+        token.ThrowIfCancellationRequested();
+        var tag = (string?)info["tag_name"] ?? throw new InvalidDataException("无法读取发布信息。");
+        if (await vm.Confirm("检查更新", $"当前为开发版，基线版本 1.8.4。\n最新公开版本为 {tag}。是否打开发布页？"))
+            OpenInformationSite(Repository + "/releases");
+    }
+
     private void AboutPage()
     {
-        var people = new Grid { ColumnDefinitions = new("*,Auto,*"), ColumnSpacing = 14 };
+        body.MaxWidth = 800;
+        body.Margin = new Thickness(0, 8, 10, 10);
+        body.Spacing = 12;
+        var people = new Grid { ColumnDefinitions = new("*,Auto,*") };
         var rule = Divider();
         rule.Width = 1;
         rule.Child = null;
+        rule.Margin = new Thickness(14, 14, 16, 14);
         Grid.SetColumn(rule, 1);
-        people.Children.Add(rule);
         var maintainer = CreditRow(AboutContent.Maintainer);
         Grid.SetColumn(maintainer, 2);
-        people.Children.Add(CreditRow(AboutContent.Contributor));
-        people.Children.Add(maintainer);
+        people.Children.AddRange([CreditRow(AboutContent.Contributor), rule, maintainer]);
         var brand = new BrandMark { Width = 56, Height = 56 };
-        var build = Row(Chip("开发版", 12, true), Hint("基线版本 1.8.4"));
-        build.Spacing = 8;
-        var name = Stack(Text("PCL Living Fork", 23, true), build);
-        name.Spacing = 4;
-        var info = Stack(Leading(brand, name, 14), Text("基于 PCL 的第三方修改版", 13),
-            Row(AboutCommand("检查更新", AboutRefresh, () => Go(Route.Updates), true),
-                AboutCommand(AboutContent.Repository.Caption, AboutArrow, () => OpenInformationSite(Repository))));
+        var version = Hint("基线版本 1.8.4");
+        version.Margin = new Thickness(8, 0, 0, 0);
+        var build = new WrapPanel { Children = { Chip("开发版", 12, true), version } };
+        var name = Lines(4, Text("PCL Living Fork", 23, true), build);
+        var description = Note("基于 PCL 的第三方修改版");
+        description.FontSize = 13;
+        description.Margin = new Thickness(0, 10, 0, 8);
+        var update = AboutCommand("检查更新", AboutRefresh, CheckAboutUpdate, true);
+        var repo = AboutCommand(AboutContent.Repository.Caption, AboutArrow, () => OpenInformationSite(AboutContent.Repository.Address));
+        update.Margin = repo.Margin = new Thickness(0, 0, 8, 4);
+        var info = Lines(0, Leading(brand, name, 14), description,
+            new WrapPanel { Margin = new Thickness(0, 0, -8, -4), Children = { update, repo } });
         var artwork = Skyline();
-        var middle = new Grid { ColumnDefinitions = new("3*,2*") };
+        var middle = new Grid { ColumnDefinitions = new("3*,2*"), Margin = new Thickness(0, 14) };
         middle.ColumnDefinitions[1].MaxWidth = 240;
         Grid.SetColumn(artwork, 1);
-        middle.Children.Add(info);
-        middle.Children.Add(artwork);
+        middle.Children.AddRange([info, artwork]);
         middle.SizeChanged += (_, e) =>
         {
             bool compact = e.NewSize.Width < 475;
@@ -140,24 +185,18 @@ public sealed partial class WorkspaceHost
             middle.ColumnDefinitions[0].MinWidth = compact ? 0 : 288;
             Grid.SetColumnSpan(info, compact ? 2 : 1);
         };
-        var summary = Stack(CreditRow(AboutContent.Author, 36), Divider(), middle, Divider(), people);
-        summary.Spacing = 12;
-        var details = Stack();
-        details.Spacing = 0;
-        void Disclosure(string title, string icon, Func<Control[]> contents)
+        var summary = Lines(0, CreditRow(AboutContent.Author), Divider(), middle, Divider(), people);
+        var details = Lines(0);
+        void SectionRow(string title, string icon, Func<Control> buildContent)
         {
-            var panel = Stack();
-            panel.IsVisible = false;
-            panel.Margin = new Thickness(10, 10);
-            var chevron = Glyph("M7,4 L15,12 7,20");
-            chevron.Width = chevron.Height = 9;
-            chevron.Margin = default;
-            var circle = Surface(chevron, "Picked", 13, false);
-            circle.Width = circle.Height = 26;
-            var end = Row();
+            var glyph = Glyph(icon);
+            glyph.StrokeThickness = 1.45;
+            glyph.Opacity = .84;
+            glyph.Margin = default;
+            StackPanel? faces = null;
             if (icon == AboutPeople)
             {
-                var faces = Row();
+                faces = Row();
                 faces.Spacing = 0;
                 foreach (var person in AboutContent.Credits.Take(3))
                 {
@@ -165,74 +204,76 @@ public sealed partial class WorkspaceHost
                     if (faces.Children.Count > 0) photo.Margin = new Thickness(-5, 0, 0, 0);
                     faces.Children.Add(photo);
                 }
-                end.Children.Add(faces);
-                end.Children.Add(Hint(AboutContent.Credits.Length.ToString()));
+                var count = Hint(AboutContent.Credits.Length.ToString());
+                count.Margin = new Thickness(8, 0, 8, 0);
+                faces.Children.Add(count);
             }
-            end.Spacing = 10;
-            end.Children.Add(circle);
-            var rotation = new RotateTransform();
-            chevron.RenderTransform = rotation;
-            var motion = new Motion(chevron, 0, .3, .92, v => rotation.Angle = 90 * v);
-            var header = Btn(title, () =>
-            {
-                if (panel.Children.Count == 0) panel.Children.AddRange(contents());
-                panel.IsVisible = !panel.IsVisible;
-                motion.To(panel.IsVisible ? 1 : 0, !Data.Motion);
-            });
-            header.Classes.Clear(); header.Classes.Add("row");
-            header.Padding = new Thickness(0);
-            var glyph = Glyph(icon);
-            glyph.StrokeThickness = 1.45;
-            glyph.Opacity = .84;
-            header.Content = Pair(Leading(glyph, Text(title, 14, true), 10), end);
-            header.Height = 40;
+            var section = Disclosure(title, buildContent, caption: Leading(glyph, Text(title, 14, true), 14), extra: faces);
+            section.Margin = new Thickness(0, 2);
             if (details.Children.Count > 0) details.Children.Add(Divider());
-            details.Children.Add(header);
-            details.Children.Add(panel);
+            details.Children.Add(section);
         }
-        Control[] ContentRows(IEnumerable<string> paragraphs, IEnumerable<AboutContent.Link> links) =>
-            [.. paragraphs.Select(line => (Control)Text(line, 13)),
-                .. links.Where(l => l.Address?.StartsWith("https://") == true).Select(l => Btn(l.Caption, () => OpenInformationSite(l.Address!)))];
-        Disclosure("原项目鸣谢", AboutPeople, () => AboutContent.Credits.Select(c => CreditRow(c)).ToArray());
-        Disclosure("项目说明", AboutInfo, () => ContentRows(AboutContent.ProjectText, AboutContent.ProjectLinks));
-        Disclosure("隐私与法律", AboutPrivacy, () => ContentRows(AboutContent.LegalText, AboutContent.LegalLinks));
-        Disclosure("许可与版权声明", AboutDocument, () =>
-            [.. AboutContent.OfflineText.Select(Hint), Btn("打开程序目录", () => Open(AppContext.BaseDirectory)),
-                .. AboutContent.Licenses.Select(license => Caption(license.Name, license.Copyright))]);
-        Add(new GlassPanel { Child = summary, Padding = new Thickness(19, 11), Margin = new Thickness(0, 2, 10, 0) },
-            new GlassPanel { Child = details, Padding = new Thickness(18, 3), Margin = new Thickness(0, 0, 10, 0) });
+        SectionRow("原项目鸣谢", AboutPeople, () => Lines(0, AboutContent.Credits.Select(c => CreditRow(c, true)).ToArray()));
+        SectionRow("项目说明", AboutInfo, () => AboutText(AboutContent.ProjectText, AboutContent.ProjectLinks));
+        SectionRow("隐私与法律", AboutPrivacy, () => AboutText(AboutContent.LegalText, AboutContent.LegalLinks));
+        SectionRow("许可与版权声明", AboutDocument, LicenseList);
+        Add(new GlassPanel { Child = summary, Padding = new Thickness(18, 0) },
+            new GlassPanel { Child = details, Padding = new Thickness(18, 3) });
     }
 
-    private void HelpPage()
+    private StackPanel AboutText(IEnumerable<string> paragraphs, IEnumerable<AboutContent.Link> links, bool source = false)
     {
-        var query = Edit("搜索帮助");
-        var area = Stack();
-        var entries = new (string Title, string Description, Route Page)[] {
-            ("添加已有游戏", "选择含有 versions、libraries、assets 的游戏目录，然后选择实例。", Route.Instances),
-            ("无法启动", $"选择匹配的 {DesktopTarget.Current.JavaArch} Java。也可在实例概览检查文件，或查看启动日志。", Route.Java),
-            ("游戏窗口标题", "可使用 {version}、{name}、{user} 替换游戏版本、实例名称及玩家名。" + DesktopTarget.Current.TitleHelp, Route.Launch),
-            ("登录与试玩", "未登录时会进行单人试玩。快速进入世界和服务器需要有效的正版登录。", Route.Accounts),
-            ("陶瓦联机", "下载并启用陶瓦联机后，房主进入游戏并将世界开放至局域网。好友可以使用房间码加入。", Route.Link)
-        };
-        void Filter()
+        var stack = Lines(0);
+        foreach (var paragraph in paragraphs)
         {
-            area.Children.Clear();
-            foreach (var entry in entries.Where(e => (e.Title + e.Description).Contains(query.Text?.Trim() ?? "", StringComparison.OrdinalIgnoreCase)))
-            {
-                var text = Stack(Text(entry.Description), Nav(Group.For(entry.Page).Title, entry.Page));
-                text.IsVisible = false;
-                var title = Btn(entry.Title, () => text.IsVisible = !text.IsVisible);
-                title.Classes.Clear(); title.Classes.Add("row");
-                title.Content = Pair(Text(entry.Title, 15, true), Glyph("M7,4 L15,12 7,20"));
-                area.Children.Add(Card(title, text));
-            }
-            if (area.Children.Count == 0) area.Children.Add(Card(Hint("没有匹配的帮助条目。")));
+            var label = Text(paragraph, 13, paragraph is "隐私声明与个人信息保护政策" or "其他信息");
+            label.Margin = new Thickness(0, 0, 0, 8);
+            stack.Children.Add(label);
         }
-        var bar = SearchBar(query, () => { Filter(); return Task.CompletedTask; });
-        bar.Margin = new Thickness(0, 6, 0, 0);
-        body.Children.Add(bar);
-        Add(area);
-        query.TextChanged += (_, _) => Filter();
-        Filter();
+        var actions = new WrapPanel();
+        foreach (var link in links) actions.Children.Add(CompactLink(link));
+        if (source) actions.Children.Add(CompactCommand("保存对应源码", async () =>
+        {
+            using var archive = new MemoryStream();
+            InformationCatalog.SaveSource(archive);
+            var path = await SaveZip("保存组件对应源码", TransformerSourceArchive.FileName);
+            if (path == null) return;
+            await File.WriteAllBytesAsync(path, archive.ToArray());
+            vm.Notify("已保存 Transformer Discovery Service 对应源码。");
+        }));
+        if (actions.Children.Count > 0) stack.Children.Add(actions);
+        return stack;
+    }
+
+    private Control LicenseList()
+    {
+        TextBox Read(IEnumerable<string> files)
+        {
+            var text = Edit("", string.Join("\n\n", files.Select(InformationCatalog.LicenseText)));
+            text.AcceptsReturn = text.IsReadOnly = true;
+            text.VerticalContentAlignment = VerticalAlignment.Top;
+            text.TextWrapping = TextWrapping.Wrap;
+            text.Height = double.NaN;
+            text.MaxHeight = 365;
+            ScrollViewer.SetVerticalScrollBarVisibility(text, Avalonia.Controls.Primitives.ScrollBarVisibility.Auto);
+            return text;
+        }
+        var list = Lines(0, Disclosure("离线许可与来源", () =>
+        {
+            var offline = AboutText(AboutContent.OfflineText, AboutContent.OfflineLinks);
+            offline.Children.Add(Read([AboutContent.ThirdPartyNotices]));
+            return offline;
+        }));
+        foreach (var license in AboutContent.Licenses)
+        {
+            var block = AboutText([license.Name, license.Copyright], license.Actions, license.IncludesSource);
+            ((TextBlock)block.Children[0]).FontWeight = FontWeight.SemiBold;
+            block.Margin = new Thickness(0, 6, 0, 11);
+            if (!license.Files.IsEmpty)
+                block.Children.Add(Disclosure("随程序附带的许可", () => Read(license.Files)));
+            list.Children.Add(Divider());
+            list.Children.Add(block);
+        }
+        return list;
     }
 }

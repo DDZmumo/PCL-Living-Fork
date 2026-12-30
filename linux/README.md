@@ -53,7 +53,9 @@ Windows 预览的配置和数据位于 `%APPDATA%\PCLLF\ModernPreview`，缓存�
 - Java 按主版本分组。「启动优先级」中可上移、下移、从列表移除或打开目录，刷新会重新发现已移除的 Java。「检查更新」只读查询 Debian 的本地包索引或 Foojay，下载入口打开 Adoptium 网站，不会自动安装软件。
 - Microsoft 设备码登录需在启动前设置获授权的应用 ID `PCL_MS_CLIENT_ID`。登录时尝试从 Minecraft 官方纹理服务读取当前皮肤。会话和正版头像只保留至退出或到期，未验证的账号不能快速进入指定世界或服务器。
 - Living 输入框的「＋ → 本地检查」可查看当前实例的日志错误摘要、模组依赖或目录计数，无需配置模型。日志检查读取最近崩溃报告开头及 latest.log 末尾各最多 128 KiB，只摘取部分错误行。自动过滤可能遗漏隐私内容，加入草稿前请检查。「＋ → 排错技能」可选内置指南或自定义技能。在「更多 → LivingAgent → 扩展」打开技能目录，每个子目录存放一份 `SKILL.md`，目录名与文件头中的 `name` 一致。手动选择、预览并加入草稿后，文本随对话发送。Linux 版未启用脚本执行、MCP 或自动修改实例。
-- 「工具百宝箱」提供今日人品、启动器内存整理、清理 30 天前的压缩日志和自定义文件下载。清理先确认，然后使用桌面回收站。Windows 专属彩蛋不可用。更多页还提供种子与存档元数据、投影文件、日志和帮助。三维世界和投影编辑器尚未移植。英文沿用 Core 翻译，尚未覆盖所有 Linux 文案。更新页仅查看上游发布信息。
+- 「工具百宝箱」提供今日人品、启动器内存整理、清理 30 天前的压缩日志和自定义文件下载。清理先确认，然后使用桌面回收站。Windows 专属彩蛋不可用。更多页还提供种子与存档元数据和投影文件。三维世界和投影编辑器尚未移植。英文沿用 Core 翻译，尚未覆盖所有 Linux 文案。更新页仅查看上游发布信息。
+- 「更多 → 帮助与信息」可以搜索随程序附带的帮助、按分类浏览友情链接、查看鸣谢与离线许可。帮助正文支持常见卡片、图片和站内跳转，仅解析受支持的标记。部分示例中的启动游戏、下载文件等操作尚未接入。
+- 「日志」分开显示上次游戏运行和本次及此前四次启动器日志。选择对应的导出按钮后，在本地保存 ZIP。提交反馈前请检查压缩包内容，自动脱敏可能漏掉模组输出中的个人信息。
 
 在虚拟机上可用 `./PCLLF.Linux --software` 强制启动器以软件方式渲染，不会改变游戏的渲染方式。桌面需提供 X11 或 XWayland、Fontconfig、libICE、libSM、中文字体和可运行游戏的 OpenGL 环境。文件选择优先使用 XDG Desktop Portal，打开目录和网站使用 xdg-open。实验性的 `./PCLLF.Linux --wayland` 要求可用的 Wayland 会话，游戏本身仍可能需要 XWayland。
 
@@ -63,7 +65,8 @@ Windows 预览的配置和数据位于 `%APPDATA%\PCLLF\ModernPreview`，缓存�
 | --- | --- |
 | 游戏目录、Java 路径、试玩名称和主题 | ~/.config/pcllf/settings.json |
 | 实例选项、收藏、账号和界面偏好 | ~/.config/pcllf/workspace.json |
-| 最近一次启动日志 | ~/.local/state/pcllf/logs/latest.log，首次启动前可读取旧位置的日志 |
+| 最近一次游戏输出 | ~/.local/state/pcllf/logs/latest.log |
+| 游戏运行记录及启动器日志 | ~/.local/state/pcllf/logs/ 下的 LastGameRun.json、LF_log1.txt 至 LF_log5.txt |
 | 还原点与导出 | ~/.local/share/pcllf/backups、~/.local/share/pcllf/exports |
 | 皮肤与联机组件 | ~/.local/share/pcllf/skins、~/.local/share/pcllf/Terracotta |
 | 临时原生库和整合包缓存 | ~/.cache/pcllf/ |
@@ -98,11 +101,14 @@ Living 回归使用本机回环地址上的临时模拟接口，不需要模型�
 ```sh
 export PCLLF_FOREGROUND_VT="$(cat /sys/class/tty/tty0/active)"
 python3 linux/Tests/workbench_x11.py /path/to/PCLLF/PCLLF.Linux linux/artifacts/screens
+PCLLF_INFORMATION_UI=1 python3 linux/Tests/workbench_x11.py /path/to/PCLLF/PCLLF.Linux linux/artifacts/screens
 PCLLF_RESOURCE_UI=1 python3 linux/Tests/workbench_x11.py /path/to/PCLLF/PCLLF.Linux linux/artifacts/screens
 PCLLF_LIVING_UI=1 python3 linux/Tests/workbench_x11.py /path/to/PCLLF/PCLLF.Linux linux/artifacts/screens
 PCLLF_APPEARANCE_UI=1 python3 linux/Tests/workbench_x11.py /path/to/PCLLF/PCLLF.Linux linux/artifacts/screens
 ```
 
-真实试玩检查使用同一前台终端变量。运行 `python3 linux/Tests/demo_x11.py /path/to/PCLLF/PCLLF.Linux /path/to/.minecraft /path/to/java17/bin/java linux/artifacts/screens`，脚本仅复制原版 1.20.1 的 JSON、JAR、依赖及资产到临时目录，验证游戏进程、试玩参数、主菜单截图和退出。运行前请确认有足够的复制空间。
+`PCLLF_INFORMATION_UI=1` 检查帮助详情和返回、搜索及清空、日志空状态、友链分类和离线许可展开。
+
+真实试玩检查使用同一前台终端变量。运行 `python3 linux/Tests/demo_x11.py /path/to/PCLLF/PCLLF.Linux /path/to/.minecraft /path/to/java17/bin/java linux/artifacts/screens`，脚本仅复制原版 1.20.1 的 JSON、JAR、依赖及资产到临时目录，验证游戏进程、试玩参数、主菜单截图和退出。退出后核对运行记录中的进程、版本、结果及退出码，再截取日志页。运行前请确认有足够的复制空间。
 
 在 GNOME、KDE Plasma 和 Xfce 上分别检查明暗切换、缩放、中文输入、文件选择和 Java 检测。使用完整的 1.20.1 原版实例，确认进入 Demo 主菜单，正常退出能再次启动。缺少依赖或选择 Java 21 时应显示错误。原生 Wayland 与 XWayland 的结果分开记录。

@@ -5,6 +5,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 #nullable enable
 using System.Globalization;
+using System.Diagnostics;
+using PCLCS.Applications;
 using static PCLCS.GameRunJournal;
 
 namespace PCLCS;
@@ -14,9 +16,65 @@ public sealed partial class LogExportBackend
     private static readonly GameRunInfo NoGameRun = new(GameRunOutcome.None, "", "", null, null, null,
         "还没有通过启动器运行过游戏。", []);
 
+    // The watcher-based shells keep their existing journal. Session-based hosts use the
+    // identical format in their own profile, without changing any process-wide paths.
+    private readonly object runGate = new();
+    private Run? activeRun;
+
+    public void RecordGameChange(GameProcessSnapshot change, string gameFolder, string version, string javaPath,
+        bool stopped = false)
+    {
+        if (logDirectory is null) throw new InvalidOperationException("需要独立的日志目录。");
+        try
+        {
+            lock (runGate)
+            {
+                if (change.Change == GameProcessChange.Created)
+                {
+                    var started = ProcessStart(change.ProcessId);
+                    activeRun = new(change.SessionId, Path.GetFileName(Path.TrimEndingDirectorySeparator(change.InstancePath)),
+                        change.InstancePath, gameFolder, version, javaPath, change.ProcessId, started, started);
+                }
+                else if (activeRun is not { } run || run.Id != change.SessionId) return;
+                else if (change.Change == GameProcessChange.Followed)
+                    activeRun = run with { ProcessId = change.ProcessId, ProcessStartUtc = ProcessStart(change.ProcessId) };
+                else if (change.Change == GameProcessChange.Exited)
+                    activeRun = Conclude(run with
+                    {
+                        ManuallyStopped = stopped,
+                        Outcome = change.Crashed ? GameRunOutcome.Crashed : run.Outcome
+                    }, DateTime.UtcNow, change.ExitCode, recovered: false, allowNormal: change.NormalExit);
+                else return;
+                Save(activeRun, logDirectory);
+            }
+        }
+        catch (Exception error) { LogFailure(error, "记录游戏运行状态失败"); }
+
+        static DateTime ProcessStart(int id)
+        {
+            try { using var process = Process.GetProcessById(id); return process.StartTime.ToUniversalTime(); }
+            catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+            { return DateTime.UtcNow; }
+        }
+    }
+
+    private Run? ReadRun(bool reconcile = true)
+    {
+        if (logDirectory is null) return GameRunJournal.Read(reconcile);
+        lock (runGate)
+        {
+            if (activeRun != null) return activeRun;
+            var run = ReadFromDisk(logDirectory);
+            if (run is not { Outcome: GameRunOutcome.Running } || !reconcile || IsProcessAlive(run)) return run;
+            var recovered = Conclude(run, null, null, recovered: true);
+            Save(recovered, logDirectory);
+            return recovered;
+        }
+    }
+
     public GameRunInfo ReadLastGameRun()
     {
-        try { return GameRunJournal.Read() is { } run ? DescribeRun(run) : NoGameRun; }
+        try { return ReadRun() is { } run ? DescribeRun(run) : NoGameRun; }
         catch (Exception error)
         {
             GameRunJournal.LogFailure(error, "读取最近一次游戏运行失败");
@@ -30,7 +88,7 @@ public sealed partial class LogExportBackend
             try
             {
                 cancellation.ThrowIfCancellationRequested();
-                if (GameRunJournal.Read() is not { } run) return new LogExportResult(false, "还没有可导出的游戏日志。", null);
+                if (ReadRun() is not { } run) return new LogExportResult(false, "还没有可导出的游戏日志。", null);
                 var info = DescribeRun(run);
                 var entries = new List<ArchiveEntry> { new("运行概况.txt", Text: RunOverview(run, info, cancellation)) };
                 var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { entries[0].EntryName };
@@ -65,7 +123,7 @@ public sealed partial class LogExportBackend
     {
         try
         {
-            if (GameRunJournal.Read(reconcile: false) is not { } run) return null;
+            if (ReadRun(reconcile: false) is not { } run) return null;
             string logs = Path.Combine(run.GameFolder, "logs");
             return Directory.Exists(logs) ? logs : run.GameFolder;
         }
@@ -76,19 +134,20 @@ public sealed partial class LogExportBackend
         }
     }
 
-    private static GameRunInfo DescribeRun(Run run)
+    private GameRunInfo DescribeRun(Run run)
     {
         string logs = Path.Combine(run.GameFolder, "logs");
         var (report, jvmErrors) = FindCrashFiles(run);
         var files = new[]
         {
-            GetRunFile(run, Path.Combine(logs, "latest.log"), GameLogKind),
+            GetRunFile(run, Path.Combine(logs, "latest.log"), GameLogKind, sinceStart: logDirectory is not null),
             GetRunFile(run, Path.Combine(logs, "debug.log"), GameLogKind, sinceStart: true),
             report
         }.OfType<LogFileInfo>().Concat(jvmErrors).Concat(new[]
         {
             GetRunFile(run, run.LaunchScriptPath, ScriptKind),
-            GetRunFile(run, OutputPath(run), OutputKind, displayName: "游戏输出.log")
+            GetRunFile(run, logDirectory is null ? OutputPath(run) : Path.Combine(logDirectory, "latest.log"),
+                OutputKind, sinceStart: logDirectory is not null, displayName: "游戏输出.log")
         }.OfType<LogFileInfo>()).ToArray();
 
         return new(run.Outcome, run.InstanceName, run.GameVersion, run.StartedAt.ToLocalTime(),

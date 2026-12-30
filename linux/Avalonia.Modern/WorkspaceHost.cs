@@ -43,6 +43,7 @@ public sealed partial class WorkspaceHost : UserControl
     private Action? cancelSelection;
     public bool ConsumeBack(bool escape)
     {
+        if (BackFromHelp()) return true;
         if (vm.Living && vm.IsHome && livingView?.Dismiss() == true) return true;
         if ((escape || vm.Page is Route.Login or Route.Skins) && escapeAction?.Invoke() == true) return true;
         if (cancelSelection == null) return false;
@@ -56,7 +57,11 @@ public sealed partial class WorkspaceHost : UserControl
         vm.Redraw();
     }
     private WorkspaceData Data => vm.Data;
-    private void Go(Route target) => vm.Go(target);
+    private void Go(Route target)
+    {
+        if (target == Route.Help && InHelpDetail) { helpTrail.Clear(); vm.Redraw(); }
+        else vm.Go(target);
+    }
     private void Add(params Control[] controls)
     {
         foreach (var control in controls)
@@ -90,6 +95,8 @@ public sealed partial class WorkspaceHost : UserControl
 
     public void Refresh() => _ = Guard(async () =>
     {
+        if (vm.Page == Route.Logs && exportingLogs) return;
+        if (vm.Page == Route.Help) { helpCatalog = null; if (!InHelpDetail) { helpQuery = ""; helpExpanded = ["指南"]; } }
         cached.Remove(vm.Page);
         if (vm.Page is Route.Instances or Route.Home) await vm.RefreshAsync();
         else if (vm.Page is Route.Java or Route.GameJava) { await vm.DetectAsync(); vm.Redraw(); }
@@ -213,7 +220,9 @@ public sealed partial class WorkspaceHost : UserControl
 
     private static void Visit(string url) => DesktopPaths.Visit(url);
 
-    public static Task<bool> ConfirmAsync(Window owner, string title, string message)
+    public static Task<bool> ConfirmAsync(Window owner, string title, string message) => ConfirmAsync(owner, title, message, true);
+
+    private static Task<bool> ConfirmAsync(Window owner, string title, string message, bool canCancel)
     {
         var dialog = new Window { Title = title, Width = 410, SizeToContent = SizeToContent.Height, FontFamily = owner.FontFamily,
             CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterOwner,
@@ -223,7 +232,7 @@ public sealed partial class WorkspaceHost : UserControl
         var ok = new Button { Content = LauncherText.Get("确定"), IsDefault = true, Classes = { "primary" } };
         cancel.Click += (_, _) => dialog.Close(false);
         ok.Click += (_, _) => dialog.Close(true);
-        var actions = Row(ok, cancel);
+        var actions = canCancel ? Row(ok, cancel) : Row(ok);
         actions.HorizontalAlignment = HorizontalAlignment.Right;
         dialog.Content = Sheet(Stack(Text(title, 19, true), Text(message), actions));
         return dialog.ShowDialog<bool>(owner);
@@ -231,6 +240,7 @@ public sealed partial class WorkspaceHost : UserControl
 
     private void RenderPage()
     {
+        if (vm.Page != Route.Help) helpTrail.Clear();
         if (!vm.IsHome) livingView?.Dismiss();
         document?.Cancel();
         document?.Dispose();
@@ -244,6 +254,7 @@ public sealed partial class WorkspaceHost : UserControl
         if (ShellNavigation.IsAccount(vm.Page)) { ShowAccountWorkspace(group); return; }
         var current = vm.Page == Route.Detail ? vm.DetailOrigin : vm.Page;
         var heading = vm.Page switch {
+            Route.Help when InHelpDetail => helpTrail.Peek().Title,
             Route.Detail => vm.Detail?.Title ?? "资源详情",
             Route.Instances => "版本选择",
             >= Route.Overview and <= Route.Clone => "版本设置 - " + vm.Selected?.Id,
@@ -287,7 +298,7 @@ public sealed partial class WorkspaceHost : UserControl
         var pane = new Grid { RowDefinitions = new(vm.Page is Route.Install or Route.Tools ? "74,*" : "70,*"), MaxWidth = 920 };
         var top = Symbol("M5,14 L12,7 19,14 M12,8 V21", "回到顶部", () => viewer.Offset = default);
         top.IsVisible = false;
-        var back = Symbol("M14,5 L7,12 14,19", "返回", vm.Back);
+        var back = Symbol("M14,5 L7,12 14,19", "返回", () => { if (!BackFromHelp()) vm.Back(); });
         var title = Text(heading, 24, true);
         title.TextTrimming = TextTrimming.CharacterEllipsis;
         title.MaxLines = 1;
@@ -297,7 +308,7 @@ public sealed partial class WorkspaceHost : UserControl
         title.Margin = new Thickness(12, 6);
         var backing = new Grid { Margin = new Thickness(-12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
             Children = { shade, title } };
-        back.IsVisible = ShellNavigation.HasBack(vm.Page);
+        back.IsVisible = InHelpDetail || ShellNavigation.HasBack(vm.Page);
         var headerRow = new Grid { Margin = new Thickness(0, 0, 75, 0), ColumnDefinitions = new("Auto,*,Auto"),
             HorizontalAlignment = HorizontalAlignment.Left };
         Grid.SetColumn(backing, 1);

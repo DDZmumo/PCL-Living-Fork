@@ -108,6 +108,45 @@ def run(app, output, root, catalog=False, foreground_vt=None):
         def difference(a, b, rect):
             return sum(ImageStat.Stat(ImageChops.difference(a, b).crop(rect)).mean) / 3
 
+        if os.getenv("PCLLF_INFORMATION_UI") == "1":
+            click(32, 370)
+            catalog_view = shot("help", 5)
+            click(515, 347)
+            detail = shot("help-detail", 5)
+            assert difference(catalog_view, detail, (355, 115, 995, 500)) > 4
+            key("alt+Left")
+            restored = shot("help-back", 5)
+            assert difference(catalog_view, restored, (360, 170, 990, 430)) < 3
+            click(565, 133)
+            x("type", "--delay", "35", "java")
+            time.sleep(.8)
+            search = shot("help-search", 5)
+            assert difference(catalog_view, search, (400, 190, 930, 525)) > 2
+            click(934, 133)
+            cleared = shot("help-cleared", 5)
+            assert difference(catalog_view, cleared, (360, 170, 990, 430)) < 3
+            click(160, 350)
+            logs = shot("logs", 5)
+            click(160, 385)
+            links = shot("links", 5)
+            click(496, 128)
+            filtered = shot("links-filtered", 5)
+            assert difference(links, filtered, (355, 535, 990, 606)) > 4
+            click(160, 420)
+            about = shot("about", 5)
+            assert difference(logs, about, (400, 155, 945, 480)) > 4
+            click(545, 546)
+            expanded = shot("about-expanded", 5)
+            assert difference(about, expanded, (360, 570, 980, 608)) > 4
+            click(500, 590)
+            x("mousemove", "--window", window, 625, 510, "click", "--repeat", "4", 5)
+            time.sleep(1.3)
+            notices = shot("about-notices", 5)
+            assert difference(expanded, notices, (360, 320, 990, 585)) > 4
+            key("alt+F4")
+            assert proc.wait(timeout=12) == 0
+            return
+
         if os.getenv("PCLLF_APPEARANCE_UI") == "1":
             def first_profile():
                 return json.loads((config / "workspace.json").read_text())["Profiles"][0]

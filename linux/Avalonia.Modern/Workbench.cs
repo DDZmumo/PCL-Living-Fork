@@ -13,6 +13,7 @@ public partial class Workbench : ObservableObject
     public event Action<bool, int>? VisibilityRequested;
     public event Action? GameLogRequested;
     private readonly DesktopRuntime runtime;
+    internal PCLCS.ILogExportBackend? Diagnostics => runtime.Logs?.Export;
     private readonly IDesktopService desktop;
     private readonly Queue<string> lines = new();
     private CancellationTokenSource? launch;
@@ -66,6 +67,7 @@ public partial class Workbench : ObservableObject
 
     void Report(string message, bool showOnHome = true)
     {
+        runtime.Logs?.Write(message);
         Status = message;
         ShowMessage = showOnHome;
         Append(message);
@@ -266,8 +268,6 @@ public partial class Workbench : ObservableObject
         Save();
         try
         {
-            Directory.CreateDirectory(DesktopPaths.Logs);
-            using var writer = new StreamWriter(Path.Combine(DesktopPaths.Logs, "latest.log"), false) { AutoFlush = true };
             var stages = new Progress<LaunchProgress>(update => {
                 if (launch != stop || !Launching || stop.IsCancellationRequested) return;
                 switch (update.Phase)
@@ -303,8 +303,6 @@ public partial class Workbench : ObservableObject
                 if (launch != stop) return;
                 if (!line.Contains("<log4j:Event") && !line.Contains("</log4j:Event>"))
                     Append(line.Trim().Replace("<log4j:Message><![CDATA[", "").Replace("]]></log4j:Message>", ""));
-                try { writer.WriteLine(line); }
-                catch (IOException e) { Status = e.Message; }
             });
             var code = await runtime.LaunchAsync(JavaPath, Player, Account, world, server, LauncherSize(),
                 progress, stages, stop.Token);

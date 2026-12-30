@@ -127,6 +127,15 @@ def run(app, source, java, output, profile):
         capture(proc.pid, output / "demo-after.png")
         if "Stopping!" not in log.read_text(errors="replace"):
             raise RuntimeError("Missing game shutdown marker")
+        record = json.loads((profile / "logs/LastGameRun.json").read_text(encoding="utf-8-sig"))
+        if (record["ProcessId"] != child or record["GameVersion"] != "1.20.1" or
+                record["Outcome"] != "Normal" or record["ExitCode"] != 0 or not record["EndedAt"]):
+            raise RuntimeError("Game journal did not capture the demo's normal shutdown")
+        for point in ((32, 370), (160, 350)):
+            x("mousemove", "--window", active(proc.pid), *point, "click", 1)
+            time.sleep(1.5)
+        capture(proc.pid, output / "demo-logs.png")
+        print("Verified demo PID, 1.20.1, normal exit and logs page", flush=True)
         active(proc.pid)
         x("key", "alt+F4")
         if proc.wait(timeout=15) != 0:

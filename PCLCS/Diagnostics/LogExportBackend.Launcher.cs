@@ -77,7 +77,7 @@ public sealed partial class LogExportBackend
     {
         try
         {
-            return LauncherRuntimePaths.DataFolder(Paths.Base);
+            return logDirectory ?? LauncherRuntimePaths.DataFolder(Paths.Base);
         }
         catch (Exception error)
         {

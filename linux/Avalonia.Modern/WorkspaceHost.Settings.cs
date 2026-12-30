@@ -447,26 +447,7 @@ public sealed partial class WorkspaceHost
                 else Add(Nav("选择游戏实例", Route.Instances));
                 break;
             case Route.Help: HelpPage(); break;
-            case Route.Logs:
-                var search = Edit("筛选日志");
-                var log = Edit("");
-                log.AcceptsReturn = log.IsReadOnly = true;
-                log.Height = 335;
-                log.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
-                log.VerticalContentAlignment = Avalonia.Layout.VerticalAlignment.Top;
-                var last = Path.Combine(DesktopPaths.Logs, "latest.log");
-                // Keep the previous preview's log readable until the first launch here.
-                var legacy = Path.Combine(DesktopPaths.Data, "latest.log");
-                if (!File.Exists(last) && File.Exists(legacy)) last = legacy;
-                string previous = File.Exists(last) ? string.Join("\n", File.ReadLines(last).TakeLast(500)) : "";
-                string raw = vm.Log;
-                void Filter() => log.Text = string.Join("\n", raw.Split('\n').Where(l => l.Contains(search.Text ?? "", StringComparison.OrdinalIgnoreCase)));
-                search.TextChanged += (_, _) => Filter();
-                Filter();
-                Add(Pair(search, AsyncBtn("复制", () => Copy(log.Text ?? ""))), log,
-                    Row(Btn("实时日志", () => vm.LogVisible = true), Btn("上次启动", () => { raw = previous; Filter(); }),
-                        Btn("打开目录", () => Open(Path.GetDirectoryName(last)!))));
-                break;
+            case Route.Logs: LogsPage(); break;
             case Route.Links: LinksPage(); break;
             case Route.About: AboutPage(); break;
         }

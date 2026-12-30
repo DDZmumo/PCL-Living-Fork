@@ -335,6 +335,10 @@
       </ControlTemplate>
     </Setter>
   </Style>
+  <Style Selector="Button.infoCircle">
+    <Setter Property="Background" Value="{DynamicResource Picked}"/>
+    <Setter Property="Padding" Value="0"/>
+  </Style>
   <Style Selector="Button.slim.emphasis">
     <Setter Property="Background" Value="{DynamicResource Picked}"/>
     <Setter Property="FontWeight" Value="SemiBold"/>

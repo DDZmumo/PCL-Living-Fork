@@ -21,8 +21,15 @@ public sealed record LauncherEnvironmentFacts(string Channel, string? Shell, ulo
 public sealed partial class LogExportBackend : ILogExportBackend
 {
     private readonly Func<LauncherEnvironmentFacts>? environmentFacts;
+    private readonly string? logDirectory;
     public LogExportBackend() { }
     public LogExportBackend(Func<LauncherEnvironmentFacts> readEnvironment) => environmentFacts = readEnvironment;
+
+    /// <summary>A host with a separate user profile can keep logs outside the program directory.</summary>
+    public LogExportBackend(string directory, Func<LauncherEnvironmentFacts> readEnvironment) : this(readEnvironment)
+    {
+        logDirectory = Path.GetFullPath(directory);
+    }
 
     public string SuggestFileName(bool game) =>
         $"PCLLF-{(game ? "游戏日志" : "启动器日志")}-{DateTime.Now:yyyyMMdd-HHmmss}.zip";
