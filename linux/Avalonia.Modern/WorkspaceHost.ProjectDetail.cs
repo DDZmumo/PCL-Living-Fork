@@ -73,9 +73,10 @@ public sealed partial class WorkspaceHost
         RenderNote(false);
     }
 
-    private Grid ProjectFile(CatalogFile file, string title, Func<Task> install)
+    private Grid ProjectFile(CatalogFile file, string title, Func<Task> install, bool saveOnly = false)
     {
         var information = new List<string>();
+        if (saveOnly) information.Add("另存为");
         if (file.Loaders.Length > 0) information.Add(string.Join("、", file.Loaders));
         var name = Path.GetFileNameWithoutExtension(file.Name);
         if (name != title) information.Add(name);
@@ -94,7 +95,7 @@ public sealed partial class WorkspaceHost
         open.Height = 52;
         open.Padding = new Thickness(8, 0);
         open.Content = Leading(icon, lines);
-        Avalonia.Automation.AutomationProperties.SetName(open, title);
+        Avalonia.Automation.AutomationProperties.SetName(open, saveOnly ? "另存为 " + title : title);
         var date = file.Published?.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
         ToolTip.SetTip(open, new TextBlock { MaxWidth = 430, TextWrapping = TextWrapping.Wrap,
             Text = title + "\n" + description + (date == null ? "" : "\n发布时间 " + date) });

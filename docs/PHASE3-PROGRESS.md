@@ -58,3 +58,11 @@ JDK 21 在目录名含表情时曾报告 URL 解码错误。目录改为中韩�
 [WPF 的 ResolveLaunchAccess](../desktop/Shared/Main/Modules/Minecraft/ModLaunch.cs) 区分离线角色、正版会话和用户明确选择的试玩。Avalonia 的 [Workbench](../linux/Avalonia.Modern/Workbench.cs) 和 [LaunchPlan](../linux/Backend/LaunchPlan.cs) 分别处理提示和参数，保留原有快速进入的正版验证要求。预览仅在 Microsoft 权益与角色验证成功后记住登录历史，不迁移 WPF 注册表，不保存令牌。
 
 Win32 夹具模拟 en-US 和 zh-CN 两组区域，先验证「返回」不会创建进程，再校验明确选择试玩后的四类退出和离线启动。JVM 直接核对试玩参数的存在与缺失，截图为 windows-access.png。Kali 单元测试 134 项通过。真实 Microsoft 授权、购买提醒计数和跨存储迁移仍待验证。
+
+## A3 下载与资源中心
+
+[PageDownloadInstall](../modern/Main/Pages/PageDownload/PageDownloadInstall.cs) 对应 [InstallSelection](../linux/Avalonia.Modern/WorkspaceHost.Install.cs)。保留现有版本索引和工作台，沿用所选发行条目的校验值。版本名检查、临时网络故障的重试条件与 C# 安装服务共用。Fabric 和 Fabric API 支持独立选择及清除。资源详情继承搜索中的加载器、游戏版本，目标不匹配时只允许另存。文件同名、摘要不同时在开始传输前报错。
+
+- Kali Xfce 前台，软件渲染、125%。在 `PCLLF_RESOURCE_UI=1` 基础上设置 `PCLLF_INSTALL_CACHE` 指向受信任的 1.20.1 缓存目录，再运行 `linux/Tests/workbench_x11.py`。这会在临时目录复制 assets 与 libraries，联网安装原版 1.20.1。此用例不启动游戏。
+- 2026-12-31 实测从版本筛选进入安装页，提示已有同名实例，改名后回车下载。补齐资源并确认客户端大小、原实例配置未变、暂存目录清理及首页选中 Vanilla-acceptance。截图为 release-config125、install-ready、install-progress、install-finished。第一次索引连接重置，已加入有限重试。初次安装等待上限两分钟不足，改为最多十分钟并记录每半分钟的资源数量。
+- 140 项 Kali 测试通过。安装范围仍为 1.19 至 1.21.x 的正式版，沿用预览的音乐资源排除设置。上述前台验收未安装 Fabric API、Forge 或 MMC。第三方依赖精确锁定和批量更新回滚待验收。

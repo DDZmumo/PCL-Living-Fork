@@ -48,10 +48,16 @@ public sealed class InstallPlan {
 
 /// <summary>Installs an explicit, fully packaged ordinary version. No download or UI side effects during planning.</summary>
 public sealed partial class InstanceInstaller(LauncherSession session, LauncherWorkspace workspace) {
+    public static void ValidateName(string name) {
+        if (string.IsNullOrWhiteSpace(name) || name.IndexOfAny(['/', '\\']) >= 0)
+            throw new IOException("版本名必须是一个文件夹名。");
+        MmcInstancePaths.ValidateSegments(name);
+    }
+
     public InstallPlan Prepare(string name, string source, string? sha256, CancellationToken token) {
         token.ThrowIfCancellationRequested();
         string target = workspace.Resolve("versions", name);
-        MmcInstancePaths.ValidateSegments(name);
+        ValidateName(name);
         string archive = Path.GetFullPath(source);
         if (File.Exists(target)) throw new IOException("安装目录已被文件占用。");
         string versions = Path.GetDirectoryName(target)!;

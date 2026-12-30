@@ -7,6 +7,7 @@ import and Pillow. The fixture is an empty instance, never launched.
 """
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess as sp
 import sys
@@ -21,6 +22,11 @@ def run(app, output, root, catalog=False, foreground_vt=None):
     config = root / "config/pcllf"
     config.mkdir(parents=True)
     game = root / "game"
+    install_cache = os.environ.get("PCLLF_INSTALL_CACHE") if catalog else None
+    if install_cache:
+        (config / "workspace.json").write_text(json.dumps({"Parallelism": 10}))
+        for folder in ("assets", "libraries"):
+            shutil.copytree(Path(install_cache) / folder, game / folder, symlinks=True)
     version = game / "versions/1.20.1"
     version.mkdir(parents=True)
     (version / "1.20.1.json").write_text(json.dumps({
@@ -117,12 +123,12 @@ def run(app, output, root, catalog=False, foreground_vt=None):
             key("alt+Left")
             restored = shot("help-back", 5)
             assert difference(catalog_view, restored, (360, 170, 990, 430)) < 3
-            click(565, 133)
+            key("ctrl+f")
             x("type", "--delay", "35", "java")
             time.sleep(.8)
             search = shot("help-search", 5)
             assert difference(catalog_view, search, (400, 190, 930, 525)) > 2
-            click(934, 133)
+            key("Escape")
             cleared = shot("help-cleared", 5)
             assert difference(catalog_view, cleared, (360, 170, 990, 430)) < 3
             click(160, 350)
@@ -218,12 +224,12 @@ def run(app, output, root, catalog=False, foreground_vt=None):
             return
 
         if catalog:
-            # An explicitly enabled, read-only catalog run. All writes go to the disposable profile.
+            # Read-only catalog unless the separate install fixture is requested.
             def capture(name):
                 return shot(name, size=(1350, 825))
 
             click(40, 203)
-            time.sleep(5)
+            time.sleep(10)
             games = capture("games125")
             click(760, 380)
             x("mousemove", "--window", window, 585, 450)
@@ -237,6 +243,35 @@ def run(app, output, root, catalog=False, foreground_vt=None):
             click(643, 295)
             choose = capture("release-config125")
             assert difference(filtered, choose, (495, 172, 1110, 490)) > 8
+            if install_cache:
+                original = (version / "1.20.1.json").read_bytes()
+                click(733, 162)
+                key("ctrl+a")
+                x("type", "--delay", 60, "Vanilla-acceptance")
+                ready = capture("install-ready")
+                assert difference(ready, choose, (520, 123, 1100, 277)) > 3
+                key("Return")
+                capture("install-progress")
+                target = game / "versions/Vanilla-acceptance"
+                for elapsed in range(600):
+                    if (target / "Vanilla-acceptance.json").is_file():
+                        break
+                    if proc.poll() is not None:
+                        raise RuntimeError("Launcher exited while downloading")
+                    if elapsed % 30 == 0:
+                        assets = sum(1 for item in (game / "assets/objects").glob("*/*") if item.is_file())
+                        print(f"Install {elapsed}s: {assets} cached assets", flush=True)
+                    time.sleep(1)
+                time.sleep(2)
+                capture("install-finished")
+                metadata = json.loads((target / "Vanilla-acceptance.json").read_text())
+                assert metadata["id"] == "1.20.1"
+                assert (target / "Vanilla-acceptance.jar").stat().st_size == metadata["downloads"]["client"]["size"]
+                assert original == (version / "1.20.1.json").read_bytes()
+                assert not list(game.glob(".install-*"))
+                assert json.loads((config / "workspace.json").read_text())["Selections"][str(game)] == target.name
+                print("Verified install, client size, selection, no replacement and no staging residue", flush=True)
+                return
             key("Escape")
             assert difference(filtered, capture("release-back125"), (520, 200, 970, 410)) < 6
             click(210, 234)

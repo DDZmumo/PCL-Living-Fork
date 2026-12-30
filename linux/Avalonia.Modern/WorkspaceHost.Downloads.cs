@@ -36,7 +36,12 @@ public sealed partial class WorkspaceHost
         {
             if (ct.IsCancellationRequested) return;
             destination.Children.Clear();
-            destination.Children.Add(Card(Hint(ex.GetBaseException().Message + "  ·  按 F5 重试")));
+            var retry = new Button { Content = PCLCS.LauncherText.Get("重试"), Classes = { "slim" } };
+            retry.Click += async (_, _) =>
+            {
+                if (!ct.IsCancellationRequested) await LoadInto(destination, loader, ct, loading);
+            };
+            destination.Children.Add(Card(Pair(Hint(ex.GetBaseException().Message), retry)));
         }
     }
 
@@ -87,8 +92,17 @@ public sealed partial class WorkspaceHost
             void Install(string id, StackPanel targetPanel)
             {
                 var offset = viewer.Offset;
+                var actionHost = documentHost;
+                var scope = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                var form = scope.Token;
+                var bottom = new Border { HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 14) };
                 void Exit()
                 {
+                    if (form.IsCancellationRequested) return;
+                    scope.Cancel();
+                    scope.Dispose();
+                    actionHost.Children.Remove(bottom);
                     stage.Children.Clear();
                     stage.Children.Add(home);
                     cancelSelection = null;
@@ -99,61 +113,16 @@ public sealed partial class WorkspaceHost
                     cancelSelection = Exit;
                     stage.Children.Clear();
                     viewer.Offset = default;
-                    targetPanel.Children.Add(Pair(Row(Symbol("M14,5 L7,12 14,19", "返回版本列表", Exit), Text("安装游戏", 18, true)),
-                        Nav("下载设置", Route.DownloadSettings)));
                 }
-                else
-                    targetPanel.Children.Add(Card(Leading(Block(Channel.Stable, 36),
-                        Caption(source.Id, $"Minecraft {source.Version}  ·  {source.Loader}")),
-                        Hint("修改后的配置将安装到新的独立实例。原实例保留，存档和模组不会自动复制。")));
-                var version = Combo(versions.Where(v => v.Installable).Select(v => v.Id), id);
-                var name = Edit("新实例名称", version.SelectedItem?.ToString());
-                var loaders = Stack();
-                var fabric = new CheckBox { Content = "安装 Fabric" };
-                ComboBox? choice = null;
-                int revision = 0;
-                void Reload()
+                actionHost.Children.Add(bottom);
+                var panel = InstallSelection(versions, id, source, root, fabricRequested, Exit, bottom, form);
+                panel.DetachedFromVisualTree += (_, _) =>
                 {
-                    int count = ++revision;
-                    var id = (string)version.SelectedItem!;
-                    name.Text = id + (fabric.IsChecked == true ? "-Fabric" : "");
-                    if (source != null && name.Text == source.Id) name.Text += "-2";
-                    choice = null;
-                    loaders.Children.Clear();
-                    if (fabric.IsChecked != true) return;
-                    var host = Stack();
-                    loaders.Children.Add(host);
-                    _ = LoadInto(host, async () =>
-                    {
-                        var rows = await Downloads.Loaders(id, ct);
-                        if (count != revision || ct.IsCancellationRequested) return [];
-                        if (rows.Length == 0) return [Hint("没有适用的 Fabric 版本。")];
-                        choice = Combo(rows, source?.Fabric);
-                        return [choice];
-                    }, ct);
-                }
-                version.SelectionChanged += (_, _) => Reload();
-                fabric.IsCheckedChanged += (_, _) => Reload();
-                if (source?.Fabric != null || fabricRequested) fabric.IsChecked = true;
-                else if (source != null) Reload();
-                var install = AsyncBtn(source == null ? "开始安装" : "安装为新实例", () =>
-                {
-                    RequireIdle();
-                    var id = (string)version.SelectedItem!;
-                    var loader = (string?)choice?.SelectedItem;
-                    if (fabric.IsChecked == true && loader == null) throw new IOException("请选择 Fabric 版本。");
-                    var target = LibraryFiles.Leaf(name.Text?.Trim() ?? "");
-                    var workers = Data.Parallelism;
-                    bool isolated = source != null || Data.IsolateNewGame(loader != null);
-                    return vm.Job("安装 " + target, (progress, token) =>
-                        Downloads.Install(root, target, id, loader, workers, progress, token, isolated: isolated),
-                        vm.AfterInstall(root, target), access: JobAccess.Install(root, target));
-                }, true);
-                targetPanel.Children.Add(Card(Leading(Block(Channel.Stable, 36), Pair(Text("Minecraft", 16, true), version)),
-                    Divider(), Leading(new Image { Source = Asset("Fabric"), Width = 36, Height = 36 }, fabric), loaders));
-                targetPanel.Children.Add(Card(source == null ? Pair(Text("实例名称", 15, true), Nav("更改游戏目录", Route.Instances))
-                    : Text("新实例名称", 15, true), Hint(root), Pair(name, install),
-                    Hint(source == null ? "遵循默认版本隔离设置，共用资源和依赖库。不会覆盖已有实例。" : "共用资源和依赖库。不会覆盖已有实例。")));
+                    if (!form.IsCancellationRequested) scope.Cancel();
+                    scope.Dispose();
+                };
+                panel.Margin = new Thickness(0, 0, 0, 72);
+                targetPanel.Children.Add(panel);
             }
             return [home];
         }, ct, loading);
@@ -227,25 +196,33 @@ public sealed partial class WorkspaceHost
         if (project.Type == "map") return;
         bool pack = project.Type == "modpack";
         var game = vm.Selected;
-        if (!pack && game is not { HasDataDirectory: true }) { Add(Nav("选择目标实例", Route.Instances)); return; }
+        var search = queries.GetValueOrDefault(vm.DetailOrigin);
+        var version = search is { Version.Length: > 0 } ? search.Version : pack ? "" : game?.Version ?? "";
+        var loader = search?.Loader ?? "";
+        if (loader == "" && project.Type == "mod" && game?.Fabric != null) loader = "Fabric";
+        bool hasGame = game is { HasDataDirectory: true };
+        bool matchesGame = hasGame && game!.Version == version;
         var root = vm.Root;
         var packName = Edit("新实例名称", project.Title);
         ComboBox? worlds = null;
         bool mod = project.Type == "mod";
         if (pack)
             Add(Card(Caption("安装到新的独立实例", root), packName));
+        else if (!hasGame)
+            Add(Card(Pair(Hint("可另存为文件，或选择安装目标。"), Nav("选择实例", Route.Instances))));
         else
             Add(Card(Pair(Caption(game!.Id, $"{game.Version}  ·  {game.Loader}"), Nav("选择实例", Route.Instances))));
-        if (project.Type == "datapack")
+        if (project.Type == "datapack" && matchesGame)
         {
             var saves = LibraryFiles.Items(LibraryFiles.DataFolder(game!, "saves"))
                 .Where(p => File.Exists(Path.Combine(p, "level.dat"))).Select(p => Path.GetFileName(p)).ToArray();
-            if (saves.Length == 0) { Add(Card(Hint("当前实例没有可用存档。"), Nav("管理存档", Route.Saves))); return; }
-            worlds = Combo(saves);
-            Add(Card(Text("选择存档", 15, true), worlds));
+            if (saves.Length == 0) Add(Card(Hint("当前实例没有可用存档。"), Nav("管理存档", Route.Saves)));
+            else { worlds = Combo(saves); Add(Card(Text("选择存档", 15, true), worlds)); }
         }
         var include = new CheckBox { Content = "同时下载必需依赖", IsChecked = true };
-        if (mod)
+        bool writable = pack || matchesGame && (project.Type != "datapack" || worlds != null)
+            && (!mod || game!.Fabric != null && loader == "Fabric");
+        if (mod && matchesGame && loader is "" or "Fabric")
         {
             var options = Stack();
             if (game!.Fabric == null)
@@ -254,14 +231,15 @@ public sealed partial class WorkspaceHost
                     requestFabric = true;
                     Go(Route.GameModify);
                 })));
-            options.Children.Add(include);
+            if (writable) options.Children.Add(include);
             Add(Card(options));
         }
+        if (!writable && hasGame) Add(Card(Hint("当前实例与筛选条件不匹配或缺少安装目标，点击文件可另存为。")));
         var rows = Stack();
         Add(rows);
         _ = LoadInto(rows, async () =>
         {
-            var matches = await Catalog.Files(project.Id, pack ? "" : game!.Version, mod, ct);
+            var matches = await Catalog.Files(project.Id, version, loader, ct);
             ct.ThrowIfCancellationRequested();
             if (matches.Length == 0) return [Hint("未找到匹配当前版本的文件。")];
             var list = Stack();
@@ -271,9 +249,15 @@ public sealed partial class WorkspaceHost
             foreach (var file in matches)
             {
                 var title = duplicates.Contains(file.Title) ? Path.GetFileNameWithoutExtension(file.Name) : file.Title;
+                if (!writable || mod && !file.Loaders.Contains("Fabric"))
+                {
+                    list.Children.Add(ProjectFile(file, title, () => SaveProjectFile(file), saveOnly: true));
+                    continue;
+                }
                 list.Children.Add(ProjectFile(file, title, async () =>
                 {
                     RequireIdle();
+                    ct.ThrowIfCancellationRequested();
                     if (pack)
                     {
                         if (!file.Name.EndsWith(".mrpack")) throw new IOException("仅支持 .mrpack 格式。");
@@ -283,12 +267,14 @@ public sealed partial class WorkspaceHost
                     }
                     var world = worlds?.SelectedItem as string;
                     if (mod && !await vm.Confirm("添加 Mod", $"将 {file.Name} 添加至 {game!.Id}。请确认你信任此项目及其依赖。")) return;
+                    ct.ThrowIfCancellationRequested();
+                    if (!ReferenceEquals(vm.Selected, game)) throw new IOException("目标实例已更改，请重新选择。");
                     bool deps = include.IsChecked == true;
                     await vm.Job("下载 " + project.Title, (p, token) => Catalog.Install(project, file, game!, deps, p, token, world),
                         access: JobAccess.Update(game!));
                 }));
             }
-            var label = pack ? "整合包版本" : (mod ? "Fabric " : "") + game!.Version + "（所选版本）";
+            var label = string.Join(" · ", new[] { loader, version, pack ? "整合包版本" : "可用文件" }.Where(s => s.Length > 0));
             return [FoldSection(label, matches.Length, list, true)];
         }, ct);
     }

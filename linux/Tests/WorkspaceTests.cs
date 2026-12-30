@@ -18,6 +18,63 @@ public sealed class WorkspaceTests : IDisposable
     public void RejectsTraversal(string relative) => Assert.Throws<IOException>(() => LibraryFiles.Child(root, relative));
 
     [Fact]
+    public async Task ConnectionFailuresRetryButRejectionsAndCancellationStop()
+    {
+        int calls = 0;
+        var result = await Downloads.RetryTransfer(() => ++calls == 3 ? Task.FromResult("ok")
+            : Task.FromException<string>(new HttpRequestException("transient reset")), default);
+        Assert.Equal("ok", result);
+        Assert.Equal(3, calls);
+        calls = 0;
+        await Assert.ThrowsAsync<HttpRequestException>(() => Downloads.RetryTransfer<int>(() =>
+        {
+            calls++;
+            throw new HttpRequestException("not found", null, System.Net.HttpStatusCode.NotFound);
+        }, default));
+        Assert.Equal(1, calls);
+        using var cancel = new CancellationTokenSource();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Downloads.RetryTransfer<int>(() =>
+        {
+            calls++;
+            cancel.Cancel();
+            throw new OperationCanceledException(cancel.Token);
+        }, cancel.Token));
+        Assert.Equal(2, calls);
+    }
+
+    [Fact]
+    public void InstallTargetValidatesNamesAndExistingItemsBeforeNetwork()
+    {
+        foreach (var invalid in new[] { "a/b", "..", "name.", "CON", "a\u0000b", "a:b", " " })
+            Assert.ThrowsAny<IOException>(() => Downloads.NewTarget(root, invalid));
+        var target = Downloads.NewTarget(root, "我的实例 1");
+        Directory.CreateDirectory(target);
+        Assert.Throws<IOException>(() => Downloads.NewTarget(root, "我的实例 1"));
+        File.WriteAllText(Downloads.NewTarget(root, "file"), "original");
+        Assert.Throws<IOException>(() => Downloads.NewTarget(root, "file"));
+    }
+
+    [Fact]
+    public async Task BatchRejectsSameTargetWithDifferentDigestsBeforeWriting()
+    {
+        var path = Path.Combine(root, "mods", "example.jar");
+        var item = new Fetch("https://cdn.modrinth.com/data/fixture", path, new string('0', 128));
+        await Assert.ThrowsAsync<InvalidDataException>(() => Downloads.Batch(
+            [item, item with { Hash = new string('1', 128) }], 2, new Progress<Transfer>(), default));
+        Assert.False(Directory.Exists(Path.GetDirectoryName(path)));
+    }
+
+    [Theory]
+    [InlineData("Forge", "forge")]
+    [InlineData("NeoForge", "neoforge")]
+    [InlineData("Fabric", "fabric")]
+    public void FileListInheritsTheChosenLoader(string loader, string expected)
+    {
+        var endpoint = Uri.UnescapeDataString(Catalog.FileQuery("example", "1.20.1", loader));
+        Assert.EndsWith("game_versions=[\"1.20.1\"]&loaders=[\"" + expected + "\"]", endpoint);
+    }
+
+    [Fact]
     public async Task NewRestoreDoesNotOverwrite()
     {
         var folder = Directory.CreateDirectory(Path.Combine(root, "世界")).FullName;

@@ -7,9 +7,7 @@ namespace PCLCS.Applications;
 /// <summary>Rename an ordinary version without replacing another directory or publishing a partial profile.</summary>
 internal static class OrdinaryInstanceRename {
     internal static string Destination(string source, string name) {
-        if (string.IsNullOrWhiteSpace(name) || name.IndexOfAny(['/', '\\']) >= 0)
-            throw new IOException("版本名必须是一个文件夹名。");
-        MmcInstancePaths.ValidateSegments(name);
+        InstanceInstaller.ValidateName(name);
         string parent = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(source)))
             ?? throw new IOException("缺少实例目录。");
         return Path.Combine(parent, name);

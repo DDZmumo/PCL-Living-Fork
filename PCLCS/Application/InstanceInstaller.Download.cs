@@ -5,6 +5,11 @@ using System.Security.Cryptography;
 namespace PCLCS.Applications;
 
 public sealed partial class InstanceInstaller {
+    public static bool CanRetryDownload(Exception error, int attempt, CancellationToken token) =>
+        attempt is 1 or 2 && !token.IsCancellationRequested && (error is EndOfStreamException ||
+            error is HttpRequestException { StatusCode: null or >= System.Net.HttpStatusCode.InternalServerError } ||
+            error is HttpIOException or OperationCanceledException);
+
     public async Task<string> DownloadAsync(HttpClient client, Uri url, string sha256, string name, CancellationToken token) {
         static bool Allowed(Uri address) => address.IsAbsoluteUri && address.UserInfo == "" &&
             (address.Scheme == Uri.UriSchemeHttps || address.IsLoopback && address.Scheme == Uri.UriSchemeHttp);
@@ -72,9 +77,7 @@ public sealed partial class InstanceInstaller {
                 File.Move(partial, final);
                 owned = false;
                 return final;
-            } catch (Exception ex) when (attempt < 3 && !token.IsCancellationRequested && (ex is EndOfStreamException ||
-                ex is HttpRequestException { StatusCode: null or >= System.Net.HttpStatusCode.InternalServerError } ||
-                ex is HttpIOException or OperationCanceledException)) {
+            } catch (Exception ex) when (CanRetryDownload(ex, attempt, token)) {
                 await Task.Delay(100 * attempt, token).ConfigureAwait(false);
             } catch (OperationCanceledException) when (!token.IsCancellationRequested) {
                 throw new TimeoutException("下载超时。");

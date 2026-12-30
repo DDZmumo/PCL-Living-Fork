@@ -93,12 +93,24 @@ public static class Catalog
         };
     }
 
-    public static async Task<CatalogFile[]> Files(string project, string version, bool fabric, CancellationToken token)
+    public static Task<CatalogFile[]> Files(string project, string version, bool fabric, CancellationToken token) =>
+        Files(project, version, fabric ? "Fabric" : "", token);
+
+    public static string FileQuery(string project, string version, string loader)
     {
-        var endpoint = Api + "project/" + Escape(project) + "/version?" +
-            (version == "" ? "" : "game_versions=" + Escape(JsonConvert.SerializeObject(new[] { version }))) +
-            (fabric ? "&loaders=" + Escape("[\"fabric\"]") : "");
-        var result = await Downloads.Json(endpoint, token);
+        var filters = new List<string>();
+        if (version.Length > 0) filters.Add("game_versions=" + Escape(JsonConvert.SerializeObject(new[] { version })));
+        if (loader.Length > 0)
+        {
+            if (!Loaders.ContainsKey(loader)) throw new ArgumentException("未知的加载器。");
+            filters.Add("loaders=" + Escape(JsonConvert.SerializeObject(new[] { loader.ToLowerInvariant() })));
+        }
+        return Api + "project/" + Escape(project) + "/version" + (filters.Count > 0 ? "?" + string.Join("&", filters) : "");
+    }
+
+    public static async Task<CatalogFile[]> Files(string project, string version, string loader, CancellationToken token)
+    {
+        var result = await Downloads.Json(FileQuery(project, version, loader), token);
         return result.Where(r => r["files"]!.Any()).Take(40).Select(Parse).ToArray();
     }
 
