@@ -13,7 +13,9 @@ public sealed record Instance(string Root, string Id, string Version, string? Pr
     public string? Fabric { get; init; }
     public bool Isolated { get; init; }
     public int Java { get; init; } = 17;
-    public string Data => Isolated ? Folder : Root;
+    public bool HasDataDirectory => Problem == null && ManagedId == null;
+    public string Data => HasDataDirectory ? Isolated ? Folder : Root :
+        throw new IOException("无法确定此实例的游戏目录，请先检查实例配置。");
     public string Loader => Fabric == null ? "原版" : $"Fabric {Fabric}";
     public string Label => $"{Id}  ·  {Problem ?? Loader}";
     public override string ToString() => Label;
@@ -75,7 +77,8 @@ public sealed class InstanceService : IInstanceService
                 !IsModern(version.VanillaName) || (string?)json["id"] != version.VanillaName ||
                 json["arguments"]?["jvm"] is not JArray ? "暂不支持该启动格式" : null;
             return new(root, id, version.VanillaName, problem) {
-                Java = major, Fabric = fabric, Isolated = json.Value<bool>("pcllfIsolated")
+                Java = major, Fabric = fabric, Isolated = PCLCS.Applications.InstanceCatalogService
+                    .ResolveInstanceIsolation(directory, json.Value<bool?>("pcllfIsolated"))
             };
         }
         catch (Exception e) when (e is not OperationCanceledException)

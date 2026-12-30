@@ -53,6 +53,45 @@ public sealed class BackendTests : IDisposable
     public void Dispose() => Directory.Delete(root, true);
     Instance Read() => Assert.Single(new InstanceService().Scan(root, default));
 
+    [Theory]
+    [InlineData("VersionArgumentIndieV2:True", true)]
+    [InlineData("VersionArgumentIndieV2:False", false)]
+    [InlineData("VersionArgumentIndie:1", true)]
+    [InlineData("VersionArgumentIndie:2", false)]
+    [InlineData("", true)]
+    public void ExistingIsolationChoosesOnlyOneTarget(string setting, bool isolated)
+    {
+        const string folder = "versions/1.20.1/";
+        Write(folder + "PCL/Setup.ini", setting);
+        Write("options.txt", "lang:en_us\nkey_jump:key.keyboard.space");
+        Write(folder + "options.txt", "lang:zh_cn\nkey_jump:key.keyboard.space");
+        Write("saves/World/level.dat", "shared");
+        Write(folder + "saves/World/level.dat", "local");
+        var item = Read();
+        Assert.Equal(isolated, item.Isolated);
+        Assert.Equal(isolated ? "local" : "shared", File.ReadAllText(LibraryFiles.Child(item.Data, "saves/World/level.dat")));
+        GameFiles.Rebind(item, "jump", "key.keyboard.space", "key.keyboard.z");
+        Assert.Equal(!isolated, File.ReadAllText(Path.Combine(root, "options.txt")).EndsWith("keyboard.z"));
+        Assert.Equal(isolated, File.ReadAllText(Path.Combine(item.Folder, "options.txt")).EndsWith("keyboard.z"));
+    }
+
+    [Fact]
+    public void UnknownOrManagedTargetCannotWriteSharedOptionsOrResources()
+    {
+        var managed = Read() with { ManagedId = Guid.NewGuid() };
+        Write("versions/1.20.1/PCL/Setup.ini", "VersionArgumentIndieV2:invalid");
+        var invalid = Read();
+        Write("versions/1.20.1/1.20.1.json", "{}");
+        Write("options.txt", "key_jump:key.keyboard.space");
+        foreach (var item in new[] { managed, invalid, Read() })
+        {
+            Assert.Throws<IOException>(() => GameFiles.Rebind(item, "jump", "key.keyboard.space", "key.keyboard.z"));
+            Assert.Throws<IOException>(() => LibraryFiles.DataFolder(item, "mods"));
+            Assert.Throws<IOException>(() => JobAccess.Update(item));
+        }
+        Assert.Equal("key_jump:key.keyboard.space", File.ReadAllText(Path.Combine(root, "options.txt")));
+    }
+
     private string FakeJava(string script)
     {
         if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException();

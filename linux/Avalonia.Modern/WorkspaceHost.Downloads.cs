@@ -51,7 +51,7 @@ public sealed partial class WorkspaceHost
         {
             if (online != null) await Downloads.GetAsync(new Fetch(online.Url, file, online.Hash, online.Size), ct);
             await Modpacks.Install(file, root, name, workers, progress, ct);
-        }, () => vm.SelectNew(root, name), access: JobAccess.Install(root, name));
+        }, vm.AfterInstall(root, name), access: JobAccess.Install(root, name));
     }
 
     private bool requestFabric;
@@ -147,7 +147,7 @@ public sealed partial class WorkspaceHost
                     bool isolated = source != null || Data.IsolateNewGame(loader != null);
                     return vm.Job("安装 " + target, (progress, token) =>
                         Downloads.Install(root, target, id, loader, workers, progress, token, isolated: isolated),
-                        () => vm.SelectNew(root, target), access: JobAccess.Install(root, target));
+                        vm.AfterInstall(root, target), access: JobAccess.Install(root, target));
                 }, true);
                 targetPanel.Children.Add(Card(Leading(Block(Channel.Stable, 36), Pair(Text("Minecraft", 16, true), version)),
                     Divider(), Leading(new Image { Source = Asset("Fabric"), Width = 36, Height = 36 }, fabric), loaders));
@@ -227,7 +227,7 @@ public sealed partial class WorkspaceHost
         if (project.Type == "map") return;
         bool pack = project.Type == "modpack";
         var game = vm.Selected;
-        if (game == null && !pack) { Add(Nav("选择目标实例", Route.Instances)); return; }
+        if (!pack && game is not { HasDataDirectory: true }) { Add(Nav("选择目标实例", Route.Instances)); return; }
         var root = vm.Root;
         var packName = Edit("新实例名称", project.Title);
         ComboBox? worlds = null;

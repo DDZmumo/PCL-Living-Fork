@@ -32,22 +32,31 @@ public static partial class InstanceCatalogService {
     internal static string ResolveWorkspaceGameDirectory(LauncherWorkspace workspace, string version, out bool sharedByDefault) {
         version = Path.TrimEndingDirectorySeparator(Path.GetFullPath(version));
         workspace.Check(version);
-        sharedByDefault = false;
         string setup = Path.Combine(version, "PCL", "Setup.ini");
         if (!OperatingSystem.IsWindows() && File.Exists(setup)) {
             workspace.Check(setup);
             using var input = LauncherWorkspace.OpenRegularFile(setup);
         }
+        var decision = ResolveIsolation(version, null, workspace.Check);
+        sharedByDefault = decision == null;
+        return decision == true ? version : workspace.Root;
+    }
+
+    // Never create a developer workspace just to inspect an existing desktop instance.
+    public static bool ResolveInstanceIsolation(string version, bool? desktopSetting = null) =>
+        ResolveIsolation(Path.TrimEndingDirectorySeparator(Path.GetFullPath(version)), desktopSetting,
+            MmcInstancePaths.EnsureNoLinks) ?? false;
+
+    private static bool? ResolveIsolation(string version, bool? desktopSetting, Action<string> validate) {
         var (current, legacy) = BackupTarget.ReadIsolation(version);
         if (current != null) {
             if (!bool.TryParse(current, out bool isolated)) throw new IOException("版本隔离设置无效。");
-            return isolated ? version : workspace.Root;
+            return isolated;
         }
         int mode = 0;
         if (legacy != null && !int.TryParse(legacy, out mode)) throw new IOException("版本隔离设置无效。");
-        var inferred = OrdinaryGameDirectory.InferIsolation(version, mode, workspace.Check);
-        sharedByDefault = inferred == null;
-        return inferred == true ? version : workspace.Root;
+        if (mode <= 0 && desktopSetting.HasValue) return desktopSetting;
+        return OrdinaryGameDirectory.InferIsolation(version, mode, validate);
     }
 
     internal static InstalledProfile Open(LauncherWorkspace workspace, string name, Func<JToken?, bool> rules,

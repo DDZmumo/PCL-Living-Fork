@@ -19,7 +19,7 @@ public sealed partial class WorkspaceHost
     {
         RequireIdle();
         var ct = Token;
-        var roots = vm.Versions.Select(v => v.Data).Prepend(vm.Root)
+        var roots = vm.Versions.Where(v => v.HasDataDirectory).Select(v => v.Data).Prepend(vm.Root)
             .Where(Directory.Exists).Select(Path.GetFullPath).Distinct().ToArray();
         var cutoff = DateTime.UtcNow.AddDays(-30);
         var files = await Task.Run(() =>

@@ -136,7 +136,7 @@ public sealed partial class WorkspaceHost
 
     private void InstancePage()
     {
-        if (vm.Selected is not { } game) { Add(Nav("选择实例", Route.Instances)); return; }
+        if (vm.Selected is not { HasDataDirectory: true } game) { Add(Nav("选择实例", Route.Instances)); return; }
         var options = Data.For(game);
         switch (vm.Page)
         {
@@ -145,7 +145,8 @@ public sealed partial class WorkspaceHost
                 Add(Card(Caption($"Minecraft {game.Version}  ·  {game.Loader}", game.Problem ?? $"Java {game.Java}  ·  " +
                     (game.Isolated ? "独立游戏目录" : "共用游戏目录")),
                     Hint(game.Data), Row(Btn("游戏目录", () => Open(game.Data)), Btn("实例目录", () => Open(game.Folder)),
-                        AsyncBtn("启动", () => vm.StartAsync(), true))),
+                        AsyncBtn("启动", () => ReferenceEquals(game, vm.Selected) ? vm.StartAsync() :
+                            throw new IOException("实例已切换，请重新选择。"), true))),
                     Card(Pair(notes, Btn("保存", () => { options.Notes = notes.Text?.Trim() ?? ""; vm.Save(); vm.Notify("备注已保存。"); })),
                         Check("收藏此实例", options.Pinned, v => options.Pinned = v),
                         Check("隐藏此实例", options.Hidden, v => options.Hidden = v)),
@@ -153,6 +154,7 @@ public sealed partial class WorkspaceHost
                         AsyncBtn("检查并补全", () =>
                         {
                             RequireIdle();
+                            if (!ReferenceEquals(game, vm.Selected)) throw new IOException("实例已切换，请重新选择。");
                             if (game.Problem != null) throw new IOException(game.Problem);
                             return vm.Job("补全 " + game.Id, (p, ct) => Downloads.Install(game.Root, game.Id,
                                 game.Version, game.Fabric, Data.Parallelism, p, ct, true), access: JobAccess.Update(game));
@@ -225,10 +227,10 @@ public sealed partial class WorkspaceHost
                     Pair(name, AsyncBtn("克隆", () => {
                         RequireIdle();
                         var id = Leaf(name.Text?.Trim() ?? "");
-                        return vm.Job("克隆 " + id, (_, ct) => Clone(game, id, ct), () => vm.SelectNew(game.Root, id),
+                        return vm.Job("克隆 " + id, (_, ct) => Clone(game, id, ct), vm.AfterInstall(game.Root, id),
                             access: JobAccess.Copy(game, id));
                     }, true))));
-                else Add(Card(Caption("导出实例目录", "将此实例目录打包为 ZIP。请在分享前检查配置及存档中的私人信息。"),
+                else Add(Card(Caption("实例目录备份", "整个实例目录将存为 ZIP，可能包含账号信息、配置和私人存档。请勿直接分享此备份。"),
                     Row(AsyncBtn("创建压缩包", () => {
                         RequireIdle();
                         return vm.Job("导出 " + game.Id, (_, ct) => Backup(game.Folder, exports, ct), access: JobAccess.Snapshot(game));
@@ -298,7 +300,7 @@ public sealed partial class WorkspaceHost
                     RequireIdle();
                     var id = game.Id + "-" + DateTime.Now.ToString("MMdd-HHmmss");
                     if (!await vm.Confirm("还原实例", $"还原为 {id} 并保留原实例？")) return;
-                    await vm.Job("还原 " + id, (_, ct) => GameFiles.RestoreCopy(game, zip, id, ct), () => vm.SelectNew(game.Root, id),
+                    await vm.Job("还原 " + id, (_, ct) => GameFiles.RestoreCopy(game, zip, id, ct), vm.AfterInstall(game.Root, id),
                         access: JobAccess.Copy(game, id, restore: true));
                 }))));
             Add(Card(Pair(Caption("存档还原点", "还原时创建新存档。"), Nav("管理存档", Route.Saves))));

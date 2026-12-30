@@ -149,7 +149,7 @@ public partial class Workbench : ObservableObject
     [RelayCommand]
     public Task RefreshAsync() => RefreshCatalogAsync();
 
-    private async Task RefreshCatalogAsync(string? preferred = null)
+    private async Task RefreshCatalogAsync(string? preferred = null, Func<bool>? stillSelecting = null)
     {
         scanningRoot?.Cancel();
         using var scan = CancellationTokenSource.CreateLinkedTokenSource(Lifetime.Token);
@@ -157,7 +157,7 @@ public partial class Workbench : ObservableObject
         Scanning = true;
         try
         {
-            if (!await runtime.RefreshAsync(scan.Token, preferred)) return;
+            if (!await runtime.RefreshAsync(scan.Token, preferred, stillSelecting)) return;
             CatalogChanged();
             Report(Selected?.Problem ?? (Selected == null ? "未找到实例，请检查游戏目录。" : "已识别游戏实例。"), Selected?.Problem != null);
             Save();
@@ -175,7 +175,7 @@ public partial class Workbench : ObservableObject
             {
                 scanningRoot = null;
                 Scanning = false;
-                if (!Lifetime.IsCancellationRequested && Page == Route.Instances) Redraw();
+                if (!Lifetime.IsCancellationRequested && Page is >= Route.Instances and <= Route.Clone or Route.Detail) Redraw();
             }
         }
     }

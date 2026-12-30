@@ -18,6 +18,7 @@ public sealed class DesktopRuntime
     public DesktopLogs? Logs { get; }
     public string Root => session.Selection.ReadSnapshot().Folder ?? Settings.GameRoot;
     public Instance? Selected => selection.Runtime.Instance;
+    private long selectionRevision;
     public IReadOnlyList<Instance> Versions { get; private set; } = [];
     public bool HasActiveWork => session.Launching != null || session.HasRunningGames ||
         session.Tasks.HasActiveWork || session.Tasks.HasBlockingCommit;
@@ -71,6 +72,7 @@ public sealed class DesktopRuntime
         var folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
         if (Root == folder) return true;
         if (!selection.SelectFolder(folder)) return false;
+        selectionRevision++;
         Versions = [];
         return true;
     }
@@ -78,18 +80,29 @@ public sealed class DesktopRuntime
     public bool Select(Instance game)
     {
         if (!Versions.Any(row => ReferenceEquals(row, game)) || !selection.Select(game)) return false;
+        selectionRevision++;
         Data.Selections[Root] = game.Id;
         return true;
     }
 
-    public async Task<bool> RefreshAsync(CancellationToken token, string? preferred = null)
+    // A job may finish after the user has changed folders or explicitly reselected the same version.
+    public Func<bool> CaptureSelection()
+    {
+        var revision = selectionRevision;
+        var root = Root;
+        var folder = Selected?.Folder;
+        return () => revision == selectionRevision && Root == root && Selected?.Folder == folder;
+    }
+
+    public async Task<bool> RefreshAsync(CancellationToken token, string? preferred = null,
+        Func<bool>? stillSelecting = null)
     {
         token.ThrowIfCancellationRequested();
         var folder = Root;
         if (session.Launching != null || session.IsCleaning) return false;
         var scan = selection.BeginScan(folder);
         if (scan == null) return false;
-        var last = preferred ?? Selected?.Id ?? Data.Selections.GetValueOrDefault(folder);
+        var last = Selected?.Id ?? Data.Selections.GetValueOrDefault(folder);
         IReadOnlyList<Instance> rows;
         try { rows = await Task.Run(() => instances.Scan(folder, token), token); }
         catch (Exception e) when (e is not OperationCanceledException)
@@ -100,7 +113,7 @@ public sealed class DesktopRuntime
         }
         token.ThrowIfCancellationRequested();
         if (session.Launching != null || session.IsCleaning) return false;
-        var next = InstanceService.InitialSelection(rows, last);
+        var next = InstanceService.InitialSelection(rows, stillSelecting?.Invoke() == false ? last : preferred ?? last);
         // The core publishes only if neither the folder nor the selected row has
         // changed since this scan began. Late scans never overwrite a later choice.
         return scan.Publish(() =>
@@ -119,7 +132,7 @@ public sealed class DesktopRuntime
         Data.ProfileName ??= player;
         Data.Expanded = expanded;
         Data.Save();
-        new Preferences(Root, javaPath, dark, Data.ProfileName ?? "Steve").Save();
+        (Settings with { GameRoot = Root, JavaPath = javaPath, Dark = dark, Player = Data.ProfileName ?? "Steve" }).Save();
     }
 
     public Task<JavaRuntime> ProbeJavaAsync(string path, CancellationToken token) => java.ProbeAsync(path, token);

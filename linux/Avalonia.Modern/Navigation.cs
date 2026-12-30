@@ -27,7 +27,7 @@ public partial class Workbench
     [ObservableProperty] private bool processActive;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(CanConfigure), nameof(GameDetail))]
     private bool launching;
-    public bool CanConfigure => !Launching && Selected != null;
+    public bool CanConfigure => !Launching && Selected is { HasDataDirectory: true };
     [ObservableProperty] private bool living;
     [ObservableProperty] private bool revealHidden;
     [ObservableProperty] private bool logVisible;
@@ -163,12 +163,18 @@ public partial class Workbench
         if (stay) Redraw(); else Home();
     }
 
-    public async Task SelectNew(string root, string id)
+    public Func<Task> AfterInstall(string root, string id)
     {
-        Data.Selections[root] = id;
-        if (Root != root) { Save(); return; }
-        await RefreshCatalogAsync(id);
-        if (Root == root && Selected?.Id == id && Page is Route.Install or Route.Clone or Route.Tasks or Route.Detail) Home();
+        var unchanged = runtime.CaptureSelection();
+        var origin = Page;
+        bool InFlow() => Page == origin || Page == Route.Tasks;
+        return async () =>
+        {
+            if (Root != root) return;
+            bool select = false;
+            await RefreshCatalogAsync(id, () => select = unchanged() && InFlow());
+            if (select && InFlow() && Root == root && Selected?.Id == id) Home();
+        };
     }
 
     private Bitmap? skin;

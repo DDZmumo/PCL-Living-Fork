@@ -18,6 +18,75 @@ public sealed class SessionTests : IDisposable
     }
     public void Dispose() => Directory.Delete(root, true);
 
+    [Theory]
+    [InlineData("{")]
+    [InlineData("{\"Collections\":[]}")]
+    [InlineData("{\"Games\":\"incompatible\"}")]
+    public async Task FailedWorkspaceLoadKeepsOriginalBytesAfterStartup(string contents)
+    {
+        string path = Path.Combine(root, "workspace.json");
+        File.WriteAllText(path, contents);
+        var bytes = File.ReadAllBytes(path);
+        var runtime = new DesktopRuntime(new(root, "", true), WorkspaceData.Load(path), session, new Catalog((_, _) => [game]));
+        Assert.True(await runtime.RefreshAsync(default));
+        Assert.Throws<IOException>(() => runtime.Save("", "Steve", true, false));
+        Assert.Equal(bytes, File.ReadAllBytes(path));
+    }
+
+    [Fact]
+    public void AStaleProcessCannotReplaceNewerProfile()
+    {
+        var path = Path.Combine(root, "workspace.json");
+        var first = WorkspaceData.Load(path);
+        var beforeCreate = WorkspaceData.Load(path);
+        first.Save();
+        Assert.Throws<IOException>(beforeCreate.Save);
+        var stale = WorkspaceData.Load(path);
+        first.Collections.Add("保留");
+        first.Save();
+        Assert.Throws<IOException>(stale.Save);
+        Assert.Contains("保留", WorkspaceData.Load(path).Collections);
+    }
+
+    [Fact]
+    public async Task CompletingAnInstallHonorsNavigationAndNewerChoices()
+    {
+        var other = new Instance(root, "installed", "1.20.1", null);
+        Directory.CreateDirectory(other.Folder);
+        var runtime = new DesktopRuntime(new(root, "", true), new(), session, new Catalog((_, _) => [game, other]));
+        Assert.True(await runtime.RefreshAsync(default));
+        var original = runtime.CaptureSelection();
+        Assert.True(runtime.Select(other));
+        Assert.True(runtime.Select(game));
+        Assert.True(await runtime.RefreshAsync(default, other.Id, original));
+        Assert.Same(game, runtime.Selected);
+        Assert.True(await runtime.RefreshAsync(default, other.Id, () => false));
+        Assert.Same(game, runtime.Selected);
+        Assert.True(await runtime.RefreshAsync(default, other.Id, runtime.CaptureSelection()));
+        Assert.Same(other, runtime.Selected);
+    }
+
+    [Fact]
+    public async Task CancellationBeforeWorkAbortsButCommittedWorkIsSuccessful()
+    {
+        var early = new DesktopJob(session, "before");
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            early.RunAsync((_, _) => throw new InvalidOperationException(), null, new CancellationToken(true)));
+        var job = new DesktopJob(session, "trash");
+        var committed = Path.Combine(root, "committed");
+        await job.RunAsync((_, token) =>
+        {
+            token.ThrowIfCancellationRequested();
+            Directory.Move(game.Folder, committed);
+            Assert.True(job.Cancel());
+            return Task.CompletedTask;
+        }, null, default, JobAccess.Delete(game));
+        Assert.True(Directory.Exists(committed));
+        Assert.False(job.Cancel());
+        Assert.False(session.Tasks.HasActiveWork);
+        Assert.False(session.Instances.IsAnyLocked);
+    }
+
     [Fact]
     public async Task CoreCancellationKeepsTheTargetUntilTheInstallerDrains()
     {

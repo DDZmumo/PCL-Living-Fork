@@ -110,36 +110,26 @@ public sealed class WorkspaceData
             Games[game.Folder] = result = new() { Pinned = game.StarredByCore, Hidden = game.HiddenByCore };
         return result;
     }
-    static string Location => Path.Combine(DesktopPaths.Config, "workspace.json");
-    public static WorkspaceData Load()
+    private ProfileFile? storage;
+    private static string Location => Path.Combine(DesktopPaths.Config, "workspace.json");
+    public static WorkspaceData Load() => Load(Location);
+    internal static WorkspaceData Load(string path)
     {
-        try
-        {
-            if (File.Exists(Location) && JsonSerializer.Deserialize<WorkspaceData>(File.ReadAllText(Location))
-                is { Collections: { Count: > 0 }, Favorites: not null, Profiles: not null, Folders: not null, Games: not null, Selections: not null } data)
-            {
-                data.ProjectNotes ??= [];
-                data.JavaPriority ??= [];
-                data.AccountPictures ??= [];
-                data.LoginSites ??= [];
-                return data;
-            }
-        }
-        catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException) { Console.Error.WriteLine(e.Message); }
-        return new();
+        var file = new ProfileFile(path);
+        var data = file.Load(() => new WorkspaceData(), item =>
+            item is { Collections: { Count: > 0 }, Favorites: not null, Profiles: not null, Folders: not null,
+                Games: not null, Selections: not null, FolderNames: not null } &&
+            item.Collections.All(name => !string.IsNullOrWhiteSpace(name)) &&
+            item.Profiles.All(p => p != null) && item.Games.Values.All(g => g != null));
+        data.storage = file;
+        data.ProjectNotes ??= [];
+        data.JavaPriority ??= [];
+        data.AccountPictures ??= [];
+        data.LoginSites ??= [];
+        return data;
     }
 
-    public void Save()
-    {
-        Directory.CreateDirectory(DesktopPaths.Config);
-        var temp = Location + "." + Guid.NewGuid().ToString("N");
-        try
-        {
-            File.WriteAllText(temp, JsonSerializer.Serialize(this));
-            File.Move(temp, Location, true);
-        }
-        finally { File.Delete(temp); }
-    }
+    public void Save() => (storage ??= new ProfileFile(Location)).Save(this);
 }
 
 public static class LibraryFiles

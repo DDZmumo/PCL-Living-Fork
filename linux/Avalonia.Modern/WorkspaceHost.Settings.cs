@@ -261,12 +261,12 @@ public sealed partial class WorkspaceHost
 
     private void SyncPage(Instance? destination = null)
     {
-        if (destination != null && !File.Exists(Path.Combine(destination.Data, "options.txt")))
+        if (destination != null && (!destination.HasDataDirectory || !File.Exists(Path.Combine(destination.Data, "options.txt"))))
         {
             Add(Card(Caption("基础设置同步", "请先启动一次此实例并在游戏内保存设置。"), Nav("游戏设置同步", Route.Sync)));
             return;
         }
-        var games = vm.Versions.Where(g => File.Exists(Path.Combine(g.Data, "options.txt")))
+        var games = vm.Versions.Where(g => g.HasDataDirectory && File.Exists(Path.Combine(g.Data, "options.txt")))
             .OrderByDescending(g => g == destination).DistinctBy(g => g.Data).ToArray();
         var names = games.Select(g => g.Id).ToArray();
         var from = Combo(names, destination == null ? vm.Selected?.Id : names.FirstOrDefault(n => n != destination.Id));

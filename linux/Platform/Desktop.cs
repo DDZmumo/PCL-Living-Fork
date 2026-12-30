@@ -129,25 +129,16 @@ public sealed record Preferences(string GameRoot, string JavaPath, bool Dark, st
 {
     static string FileName => Path.Combine(DesktopPaths.Config, "settings.json");
 
+    private ProfileFile? storage;
+
     public static Preferences Load()
     {
-        try
-        {
-            if (File.Exists(FileName) && JsonSerializer.Deserialize<Preferences>(File.ReadAllText(FileName))
-                is { GameRoot: not null, JavaPath: not null } saved) return saved;
-        }
-        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
-        {
-            Console.Error.WriteLine(e.Message);
-        }
-        return new(DesktopPaths.DefaultGame, "", true);
+        var file = new ProfileFile(FileName);
+        var settings = file.Load(() => new Preferences(DesktopPaths.DefaultGame, "", true),
+            value => value is { GameRoot: not null, JavaPath: not null, Player: not null });
+        settings.storage = file;
+        return settings;
     }
 
-    public void Save()
-    {
-        Directory.CreateDirectory(DesktopPaths.Config);
-        var temp = FileName + "." + Guid.NewGuid().ToString("N");
-        File.WriteAllText(temp, JsonSerializer.Serialize(this));
-        File.Move(temp, FileName, true);
-    }
+    public void Save() => (storage ??= new ProfileFile(FileName)).Save(this);
 }

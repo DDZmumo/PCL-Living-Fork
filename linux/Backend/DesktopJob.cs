@@ -83,7 +83,8 @@ public sealed class DesktopJob(LauncherSession session, string title) : IProgres
             var tasks = new TaskApplicationService<DesktopJob>(job => job.Read(), job => job.RequestCancellation(), () => session.Tasks);
             handle = tasks.Track(this);
             await Task.Run(() => work(this, token), token).ConfigureAwait(false);
-            token.ThrowIfCancellationRequested();
+            // A normally returning producer has committed. Only a producer that
+            // actually aborted can turn a late cancellation request into cancellation.
             state = ApplicationTaskState.Succeeded;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
