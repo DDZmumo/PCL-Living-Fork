@@ -1,0 +1,105 @@
+name: SignPath test signing
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/signpath-test]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  sign:
+    if: github.repository == 'DDZmumo/PCL-Living-Fork' && (github.ref == 'refs/heads/ci/signpath-test' || github.ref == 'refs/heads/main')
+    runs-on: windows-latest
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          submodules: true
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build the native launcher without release credentials
+        run: |
+          ./scripts/Build-ModernRelease.ps1 -Slim -Configuration Release -OutputPath build/publish
+          New-Item -ItemType Directory -Path build/native,build/bridge | Out-Null
+          Copy-Item -LiteralPath build/publish/LivingPCL.exe -Destination build/native/PCL-Living-Fork.exe
+      - name: Upload unsigned native executable
+        id: upload-native
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: unsigned-native-${{ github.run_attempt }}
+          path: build/native/PCL-Living-Fork.exe
+          if-no-files-found: error
+          retention-days: 3
+      - name: Test-sign native with SignPath
+        id: sign-native
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: bffdc1fc-c63c-4365-9702-4bd012bf654b
+          project-slug: PCL-Living-Fork
+          signing-policy-slug: test-signing
+          artifact-configuration-slug: pcl-windows-exe-zip
+          github-artifact-id: ${{ steps.upload-native.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed/native
+      - name: Embed the signed native executable and its hash in the legacy bridge
+        run: |
+          ./scripts/Test-SignPathArtifact.ps1 -Payload signed/native/PCL-Living-Fork.exe
+          ./scripts/Build-UpdateBridge.ps1 -ExecutablePath signed/native/PCL-Living-Fork.exe -OutputPath build/bridge/PCL-Living-Fork.exe
+      - name: Upload unsigned bridge executable
+        id: upload-bridge
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: unsigned-bridge-${{ github.run_attempt }}
+          path: build/bridge/PCL-Living-Fork.exe
+          if-no-files-found: error
+          retention-days: 3
+      - name: Test-sign bridge with SignPath
+        id: sign-bridge
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: bffdc1fc-c63c-4365-9702-4bd012bf654b
+          project-slug: PCL-Living-Fork
+          signing-policy-slug: test-signing
+          artifact-configuration-slug: pcl-windows-exe-zip
+          github-artifact-id: ${{ steps.upload-bridge.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: signed/bridge
+      - name: Verify both signatures, bridge identity and exact embedded bytes
+        run: |
+          $native = 'signed/native/PCL-Living-Fork.exe'
+          $bridge = 'signed/bridge/PCL-Living-Fork.exe'
+          ./scripts/Test-SignPathArtifact.ps1 -Payload $native -Bridge $bridge
+          $name = 'PCL-Living-Fork-dev_edition'
+          $exe = "$name.exe"
+          $zip = "$name-win-x64.zip"
+          New-Item -ItemType Directory -Path verified,build/zip | Out-Null
+          Copy-Item -LiteralPath $native -Destination "build/zip/$exe"
+          Copy-Item -LiteralPath $bridge -Destination "verified/$exe"
+          [IO.Compression.ZipFile]::CreateFromDirectory("$PWD/build/zip","$PWD/verified/$zip")
+          $archive = [IO.Compression.ZipFile]::OpenRead("$PWD/verified/$zip")
+          try {
+            if ($archive.Entries.Count -ne 1 -or $archive.Entries[0].FullName -cne $exe) { throw 'Unexpected ZIP layout' }
+            $stream = $archive.Entries[0].Open()
+            try { $sha = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($stream)) }
+            finally { $stream.Dispose() }
+            if ($sha -ne (Get-FileHash $native).Hash) { throw 'ZIP payload mismatch' }
+          } finally { $archive.Dispose() }
+          @($exe, $zip) | ForEach-Object {
+            (Get-FileHash "verified/$_").Hash.ToLowerInvariant() + '  ' + $_
+          } | Set-Content -Encoding ascii verified/SHA256SUMS.txt
+          Get-Content verified/SHA256SUMS.txt
+      - name: Save verification build only (self-signed, not for distribution)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: test-signed-only-${{ github.run_attempt }}
+          path: verified/
+          if-no-files-found: error
+          retention-days: 7
