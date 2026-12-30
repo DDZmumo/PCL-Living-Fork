@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Shell;
 using System.Windows.Threading;
@@ -49,6 +50,34 @@ public static partial class ModLoader {
 
     internal static IEnumerable<Action> TaskbarCancels() => LauncherApplicationServices.Tasks.GetTasks()
         .Select(handle => (Action)(() => handle.RequestCancellation(allowWaiting: true)));
+
+    // Only cancel the visible operations that prompted this exit. Hidden game launches
+    // have their own lifetime. Retain the handles even when a taskbar row disappears.
+    internal static async Task<bool> CancelDownloadsForExitAsync(int timeoutMs = 10000) {
+        using var deadline = new CancellationTokenSource(timeoutMs);
+        var token = deadline.Token;
+        try {
+            // Sampling and cancellation can call back into a producer. Keep both off
+            // the dispatcher and let a stalled producer veto this attempt, not force exit.
+            await Task.Run(async () => {
+                var tasks = LauncherApplicationServices.Tasks.GetTasks()
+                    .Where(handle => handle.ReadSnapshot() is { Show: true, IsSettled: false }).ToArray();
+                foreach (var handle in tasks) {
+                    token.ThrowIfCancellationRequested();
+                    handle.RequestCancellation(allowWaiting: true);
+                }
+                while (tasks.Any(handle => !handle.ReadSnapshot().IsSettled))
+                    await Task.Delay(50, token).ConfigureAwait(false);
+                Registry.Refresh();
+            }, token).WaitAsync(token).ConfigureAwait(false);
+            return !token.IsCancellationRequested;
+        } catch (OperationCanceledException) when (token.IsCancellationRequested) {
+            return false;
+        } catch (Exception error) {
+            Logger.Warn(error, "等待任务结束失败");
+            return false;
+        }
+    }
 
     internal static double? VisibleProgress() => LauncherApplicationServices.TaskOwner.ReadProgress(visibleOnly: true);
     // The native Windows progress bar also covers the hidden game launch job.

@@ -9,6 +9,7 @@ internal static class LaunchRequestTests {
         yield return ("ordinary launch settings survive changes through JVM, game arguments and script export", Preferences);
         yield return ("directory aliases share admission and replacement invalidates a pending write", Aliases);
         yield return ("portable Java prefers compatible entries in order and refuses a missing explicit executable", Java);
+        yield return ("ordinary Java selection honors Minecraft and loader constraints even without javaVersion", OrdinaryJava);
     }
 
     private static void Capture() {
@@ -186,5 +187,42 @@ internal static class LaunchRequestTests {
             JavaCatalog.Select([first, next], new(0, null), 21) != next ||
             JavaCatalog.Select([first, next], new(3, "missing"), 17) != null)
             throw new Exception("Java preference did not honor order or explicit choice.");
+    }
+
+    private static void OrdinaryJava() {
+        var java8 = new JavaInstallation("java8", new(8, 0, 491), "x64", "HotSpot");
+        var java17 = new JavaInstallation("java17", new(17, 0, 12), "x64", "HotSpot");
+        var java21 = new JavaInstallation("java21", new(21, 0, 3), "x64", "HotSpot");
+        var java25 = new JavaInstallation("java25", new(25, 0, 1), "x64", "HotSpot");
+        var automatic = new JavaPreference(0, null);
+        var metadata = JObject.Parse("""{"clientVersion":"1.20.1","releaseTime":"2023-06-12T13:25:51Z"}""");
+        var version = new McVersion("fixture", metadata);
+        JavaInstallation? Select(JavaPreference preference, params JavaInstallation[] candidates) =>
+            JavaCatalog.SelectForInstance(candidates, preference, version, metadata);
+        if (Select(automatic, java8, java17, java21) != java17 ||
+            Select(new(3, java8.Executable), java8, java17) != null)
+            throw new Exception("Missing javaVersion bypassed the 1.20.1 Java 17 floor or replaced an explicit choice.");
+        metadata["javaVersion"] = new JObject { ["majorVersion"] = 21 };
+        if (Select(automatic, java17, java21) != java21)
+            throw new Exception("The manifest's higher Java minimum was ignored.");
+        var openJ9 = java21 with { VirtualMachine = "OpenJ9", Executable = "j9" };
+        if (Select(automatic, openJ9, java21) != java21 ||
+            Select(new(3, openJ9.Executable), openJ9, java21) != openJ9)
+            throw new Exception("Automatic VM ranking displaced a compatible explicit selection.");
+        if (JavaCatalog.SelectForInstance([java21, java25], automatic, new McVersion("26.1"), new JObject(),
+            new JObject { ["java_version"] = 25 }) != java25)
+            throw new Exception("Java metadata from the client JAR did not fill a missing javaVersion.");
+        metadata = JObject.Parse("""{"clientVersion":"1.12.2","libraries":[{"name":"net.minecraftforge:forge:1.12.2-14.23.5.2860"}]}""");
+        version = new McVersion("fixture", metadata);
+        if (Select(automatic, java21, java8) != java8 || Select(new(3, java21.Executable), java21, java8) != null)
+            throw new Exception("Legacy Forge accepted an incompatible JVM or silently replaced an explicit choice.");
+        metadata = new JObject();
+        version = new McVersion("1.20.5");
+        version.ModLoaderVersions[ModLoaders.Fabric] = "0.16.2";
+        if (Select(automatic, java17, java25, java21) != java21 || Select(automatic, java17, java25) != null)
+            throw new Exception("Fabric and Minecraft Java bounds were not applied together.");
+        if (JavaCatalog.SelectForInstance([java21, java25], automatic, version, metadata,
+            new JObject { ["java_version"] = 25 }) != null)
+            throw new Exception("A loader upper bound must not erase a conflicting client JAR minimum.");
     }
 }

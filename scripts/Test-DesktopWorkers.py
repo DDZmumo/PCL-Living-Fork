@@ -136,11 +136,17 @@ async def owned(command, cwd, env):
     try:
         yield child
     finally:
-        if child.returncode is None:
-            with suppress(ProcessLookupError):
-                child.kill()
-        child.stdin.close()
-        await asyncio.wait_for(child.wait(), timeout=5)
+        original = sys.exc_info()[1]
+        try:
+            if child.returncode is None:
+                with suppress(ProcessLookupError):
+                    child.kill()
+            child.stdin.close()
+            await asyncio.wait_for(child.wait(), timeout=5)
+        except (OSError, asyncio.TimeoutError) as cleanup:
+            if original is None:
+                raise
+            raise RuntimeError(f"{original} (worker {child.pid} cleanup: {cleanup!r})") from original
 
 
 async def run_worker(exe, command, cwd, env, protocol, expected, timeout=40):
@@ -236,6 +242,9 @@ async def wallpaper(exe, cwd, env):
             header = binary_string(str(cwd / "视频 sample.mp4")) + struct.pack("<dd", WIDTH, HEIGHT) + token.bytes_le
             await send(child, header)
             first = await next_frame(child, buffer, COLORS[0])
+            # The decoder deadline covers native operations, never a paused client.
+            await asyncio.sleep(4.5)
+            require(child.returncode is None, "A paused wallpaper reader expired between frame requests")
             second = await next_frame(child, buffer, COLORS[1])
             require(first == 0 and second == 5_000_000, "Incorrect 100 ns wallpaper timestamps")
             await next_frame(child, buffer, None)
@@ -373,14 +382,30 @@ async def smoke(exe, root):
     require(not errors, "\n".join(errors))
 
 
+def run_fixture(executable):
+    # Windows can keep an EXE locked after a decoder timeout. Preserve the phase
+    # that failed instead of reporting just the secondary directory cleanup error.
+    original = None
+    try:
+        with tempfile.TemporaryDirectory(prefix="lf-workers-") as tmp:
+            try:
+                asyncio.run(smoke(executable, Path(tmp).resolve()))
+            except Exception as error:
+                original = error
+                raise
+    except OSError as cleanup:
+        if original is None or cleanup is original:
+            raise
+        raise RuntimeError(f"{original} (temporary directory cleanup: {cleanup})") from original
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable", type=Path, metavar="LivingPCL.exe")
     args = parser.parse_args()
     if os.name != "nt":
         parser.error("A Windows runner is required for the actual EXE and Media Foundation checks")
-    with tempfile.TemporaryDirectory(prefix="lf-workers-") as tmp:
-        asyncio.run(smoke(args.executable.resolve(strict=True), Path(tmp).resolve()))
+    run_fixture(args.executable.resolve(strict=True))
 
 
 if __name__ == "__main__":

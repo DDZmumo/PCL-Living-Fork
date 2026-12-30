@@ -38,6 +38,8 @@ internal static partial class Program {
             app.MainWindow.Close();
         }
 
+        await CheckDecisionDuringLoad(app);
+
         var first = new TestFactory(ShellKind.Modern);
         var second = new TestFactory(ShellKind.Classic);
         var session = new LauncherSession();
@@ -94,12 +96,37 @@ internal static partial class Program {
         Console.WriteLine("PASS shell startup, readiness, memory and exit");
     }
 
+    private static async Task CheckDecisionDuringLoad(Application app) {
+        var first = new TestFactory(ShellKind.Modern);
+        var second = new TestFactory(ShellKind.Classic);
+        var session = new LauncherSession();
+        var host = new WpfShellHost(session, [first, second]);
+        Require(host.Open(app), "Could not open the source window.");
+        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        var source = app.MainWindow;
+        var resources = app.Resources;
+        second.OnLoaded = () => first.Blocked = true;
+        bool switched = await host.SwitchAsync(second.Kind);
+        Require(first.Blocked && !switched && !session.IsSwitching && session.ActiveShell == first.Kind &&
+            host.Current == first.Kind && app.MainWindow == source && app.Resources == resources &&
+            source.IsVisible && source.IsHitTestVisible && app.Windows.Count == 1 && second.Retired.Count == 1 &&
+            first.Preference == first.Kind && first.PreferenceWrites == 0 && first.Notices.SequenceEqual(["pending decision"]) &&
+            first.Alerts == 1 && second.Alerts == 0, "A decision arriving on target Loaded did not roll back to the source.");
+        first.Blocked = false;
+        second.OnLoaded = null;
+        Require(await host.SwitchAsync(second.Kind) && first.PreferenceWrites == 1 && first.Preference == second.Kind &&
+            first.Alerts == 1 && second.Alerts == 1 && app.Windows.Count == 1, "Retry after the decision lost or repeated effects.");
+        app.MainWindow.Close();
+        Console.WriteLine("PASS rollback for a decision arriving on target Loaded, then retry");
+    }
+
     private enum Fault { None, Prepare, Dictionary, Construct, Restore, Dispatcher, NotReady, Unmounted, EarlyClose, Save, EndDuringRestore }
 
     private sealed class TestFactory(ShellKind kind) : IWpfShellFactory {
         internal WpfShellHost Host = null!;
         internal readonly List<WeakReference> Retired = [];
-        internal int Exits, Prompts, Constructions, Alerts;
+        internal int Exits, Prompts, Constructions, Alerts, PreferenceWrites;
+        internal Action? OnLoaded;
         internal readonly List<string> Notices = [];
         internal ShellKind Preference = ShellKind.Modern;
         internal Fault Problem;
@@ -109,6 +136,7 @@ internal static partial class Program {
         public Application CreateApplication() => throw new InvalidOperationException("Duplicate Application");
         public ShellKind? ChooseInitialShell() { Prompts++; return Preference; }
         public void SavePreference(ShellKind next) {
+            PreferenceWrites++;
             Fail(Fault.Save);
             Preference = next;
         }
@@ -125,7 +153,9 @@ internal static partial class Program {
         public IWpfShell Create(ShellSnapshot? previous) {
             Constructions++;
             Fail(Fault.Construct);
-            return new TestShell(this);
+            var shell = new TestShell(this);
+            if (OnLoaded is { } loaded) shell.Window.Loaded += (_, _) => loaded();
+            return shell;
         }
         internal void Fail(Fault match) {
             if (match == Problem) throw new InvalidOperationException("Synthetic " + match);

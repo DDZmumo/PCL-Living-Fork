@@ -31,29 +31,49 @@ public sealed partial class InstalledGameService(LauncherSession session, Launch
             options.Server != null && options.World != null) throw new ArgumentException("启动选项无效。");
         string version = workspace.Resolve("versions", options.Instance);
         if (version.Contains(Path.PathSeparator)) throw new InvalidDataException("版本路径包含类路径分隔符。");
+        var versionBinding = DirectoryBinding.Capture(version);
+        InstanceCatalogService.CheckLaunchMetadata(workspace, version);
         var inspection = MmcInstanceInspector.Read(version);
+        versionBinding.Validate();
         if (!inspection.Management.CanUseLegacyBackend)
             return await LaunchManagedAsync(options, inspection, planOnly, token).ConfigureAwait(false);
-        var candidates = await JavaCatalog.ReadAsync(options.JavaPath is null ? null : [options.JavaPath], token).ConfigureAwait(false);
-        var preference = new JavaPreference(options.JavaPath == null ? 0 : 3, options.JavaPath);
-        var java = JavaCatalog.Select(candidates, preference, 0) ?? throw new FileNotFoundException("未找到可用的 Java。");
-        var profile = Profile(java);
-        int minimum = (int?)profile.Metadata["javaVersion"]?["majorVersion"] ?? 8;
-        if (java.Version.Major < minimum) {
-            java = JavaCatalog.Select(candidates, preference, minimum) ?? throw new InvalidOperationException("Java 版本不符合要求。");
-            profile = Profile(java);
-        }
-        InstalledProfile Profile(JavaInstallation selected) => InstanceCatalogService.Open(workspace, options.Instance,
-            rules => Matches(rules, selected.Architecture), PlatformName, selected.Architecture == "x86", token);
-        string entry = (string?)profile.Metadata["mainClass"] ?? throw new InvalidDataException("缺少游戏入口。");
-        if (!Regex.IsMatch(entry, @"\A[\w$]+(?:\.[\w$]+)*\z")) throw new InvalidDataException("游戏入口无效。");
-        var player = OfflineLoginPolicy.Authorize(options.Player, profile.Version.Vanilla, false);
-        var target = new LaunchLocation(version, profile.GamePath);
-        var request = new LaunchRequest(target, workspace.Root, new(AccountProvider.Offline, player.Uuid), preference,
-            java.Architecture == "x86" ? Math.Min(Java.X86MaxHeapMiB, options.MemoryMiB) : options.MemoryMiB,
-            new(options.Width, options.Height), [], options.Server, options.World);
+
+        // A Java probe may run an external process. Reserve both roots before probing,
+        // and never adopt a replacement directory just because its spelling is unchanged.
+        var target = new LaunchLocation(version, InstanceCatalogService.ResolveWorkspaceGameDirectory(workspace, version));
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
+        token = cancellation.Token;
         var lifetime = session.TryBeginLaunch(target) ?? throw new IOException("实例正在使用。");
         try {
+            lifetime.ArmCancellation(cancellation.Cancel);
+            var backups = new WorkspaceBackups(session, workspace, options.Instance);
+            void ValidateTarget() {
+                token.ThrowIfCancellationRequested();
+                versionBinding.Validate();
+                if (MmcInstancePaths.Attributes(workspace.Resolve("versions", options.Instance, ".pclignore")) != null)
+                    throw new IOException("版本尚未安装完成。");
+                VerifyTransactions(version, token);
+                if (backups.HasPendingRecovery(target, token))
+                    throw new IOException("存在未完成的存档恢复，请先处理后再启动。");
+            }
+            ValidateTarget();
+            var candidates = await JavaCatalog.ReadAsync(options.JavaPath is null ? null : [options.JavaPath], token).ConfigureAwait(false);
+            ValidateTarget();
+            var preference = new JavaPreference(options.JavaPath == null ? 0 : 3, options.JavaPath);
+            var initial = JavaCatalog.Select(candidates, preference, 0) ?? throw new FileNotFoundException("未找到可用的 Java。");
+            var profile = Profile(initial);
+            var java = JavaCatalog.SelectForInstance(candidates, preference, profile.Version, profile.Metadata, profile.JarVersion)
+                ?? throw new InvalidOperationException("Java 版本不符合要求。");
+            if (java != initial) profile = Profile(java);
+            InstalledProfile Profile(JavaInstallation selected) => InstanceCatalogService.Open(workspace, options.Instance,
+                rules => Matches(rules, selected.Architecture), PlatformName, selected.Architecture == "x86", token);
+            string entry = (string?)profile.Metadata["mainClass"] ?? throw new InvalidDataException("缺少游戏入口。");
+            if (!Regex.IsMatch(entry, @"\A[\w$]+(?:\.[\w$]+)*\z")) throw new InvalidDataException("游戏入口无效。");
+            var player = OfflineLoginPolicy.Authorize(options.Player, profile.Version.Vanilla, false);
+            var request = new LaunchRequest(target, workspace.Root, new(AccountProvider.Offline, player.Uuid), preference,
+                java.Architecture == "x86" ? Math.Min(Java.X86MaxHeapMiB, options.MemoryMiB) : options.MemoryMiB,
+                new(options.Width, options.Height), [], options.Server, options.World);
+            request.Validate(new(version, profile.GamePath));
             lifetime.Capture(request);
             CheckDependencies(profile, java, options.Decision, token);
             foreach (var file in profile.Libraries) await Verify(file, token).ConfigureAwait(false);
@@ -61,12 +81,8 @@ public sealed partial class InstalledGameService(LauncherSession session, Launch
                 request.MemoryMiB, false, false);
             string natives = workspace.Resolve(".pcl-natives-" + Guid.NewGuid().ToString("N"));
             var start = Build(profile, java, request, player, entry, natives);
-            workspace.Validate();
-            token.ThrowIfCancellationRequested();
-            if (planOnly) {
-                MmcInstanceCapabilities.RequireLegacy(version, "普通启动计划");
-                return summary;
-            }
+            ValidateTarget();
+            if (planOnly) return summary;
             Directory.CreateDirectory(natives);
             var binding = DirectoryBinding.Capture(natives);
             try {
@@ -76,14 +92,34 @@ public sealed partial class InstalledGameService(LauncherSession session, Launch
                 request.Validate(target);
                 if (request.QuickPlayWorld is { } world) VerifyWorld(target.Game, world);
                 binding.Validate();
-                MmcInstanceCapabilities.RequireLegacy(version, "普通启动");
+                ValidateTarget();
                 var result = await GameProcessRunner.RunAsync(lifetime, start, token).ConfigureAwait(false);
                 return summary with { Started = true, Ready = result.Ready, ProcessId = result.ProcessId, ExitCode = result.ExitCode };
             } finally {
-                binding.Validate();
-                Directory.Delete(natives, true);
+                if (!lifetime.PreserveNativeDirectory) {
+                    binding.Validate();
+                    Directory.Delete(natives, true);
+                }
             }
         } finally { lifetime.EndLaunch(); }
+    }
+
+    private static void VerifyTransactions(string version, CancellationToken token) {
+        // Only expose Pending's path callback. The desktop reader skips oversized
+        // journals, which cannot prove that a headless launch is safe to proceed.
+        var reader = new PackUpdateEngine<MmcPackageUpdateFile, MmcPackageUpdatePackage, MmcPackageUpdateChange,
+            MmcPackageUpdatePlan, object>(new() {
+            EnsureWithin = (root, path) => {
+                token.ThrowIfCancellationRequested();
+                MmcInstancePackageUpdatePlanning<object>.Within(root, path);
+                if (MmcInstancePaths.Attributes(path) is not { } attributes) return;
+                bool directory = (attributes & FileAttributes.Directory) != 0;
+                if (Path.GetFileName(path) == "transaction.json" ? directory || new FileInfo(path).Length > 16 * 1024 * 1024 : !directory)
+                    throw new IOException("无法确认整合包事务记录，请先检查原实例。");
+            }
+        });
+        if (reader.Pending(version).Count != 0)
+            throw new IOException("存在未完成的文件事务，请先恢复原实例。");
     }
 
     private void CheckDependencies(InstalledProfile profile, JavaInstallation java, DependencyAction choice, CancellationToken token) =>

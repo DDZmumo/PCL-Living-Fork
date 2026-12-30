@@ -53,11 +53,36 @@ public static class JavaCatalog {
 
     public static JavaInstallation? Select(IEnumerable<JavaInstallation> runtimes, JavaPreference preference, int minimumMajor) {
         ArgumentOutOfRangeException.ThrowIfNegative(minimumMajor);
-        var supported = runtimes.Where(j => j.Version.Major >= minimumMajor);
+        return Choose(runtimes.Where(j => j.Version.Major >= minimumMajor), preference, preferHotSpot: false);
+    }
+
+    // Use the desktop game's requirements without initializing desktop settings, discovery or downloads.
+    // A CLI path restricts the candidate set. It does not waive a loader's upper bound.
+    internal static JavaInstallation? SelectForInstance(IEnumerable<JavaInstallation> runtimes, JavaPreference preference,
+        McVersion version, JObject metadata, JObject? jarVersion = null) {
+        var service = new LegacyJavaService<McVersion>(new() {
+            ReadInteger = (_, _) => 0, IsNideLogin = () => false,
+            Version = current => current, ReleaseTime = current => current.ReleaseTime,
+            VersionDisplayName = current => current.VanillaName,
+            JsonObject = _ => metadata, JsonVersion = _ => jarVersion
+        });
+        var range = service.GetJavaRequirement(version).Range;
+        // LF infers older Minecraft requirements from the game version. Keep an explicit
+        // manifest floor as well, including values below the desktop component threshold.
+        int minimum = (int?)metadata["javaVersion"]?["majorVersion"] ?? (int?)jarVersion?["java_version"] ?? 0;
+        bool? supportsX86 = null;
+        var supported = runtimes.Where(j => j.Version.Major >= minimum && range.Contains(j.Version) &&
+            (j.Architecture != "x86" || !OperatingSystem.IsWindows() ||
+                (supportsX86 ??= LegacyWindowsNatives.SupportsX86(metadata))));
+        return Choose(supported, preference, preferHotSpot: preference.GarbageCollector != 3);
+    }
+
+    private static JavaInstallation? Choose(IEnumerable<JavaInstallation> supported, JavaPreference preference, bool preferHotSpot) {
         if (preference.Mode == 3) return supported.FirstOrDefault(j =>
             !string.IsNullOrWhiteSpace(preference.Executable) &&
             string.Equals(Path.GetFullPath(j.Executable), Path.GetFullPath(preference.Executable),
                 OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
-        return supported.OrderBy(j => j.Architecture == "x86").FirstOrDefault();
+        return supported.OrderBy(j => j.Architecture == "x86")
+            .ThenBy(j => preferHotSpot && j.VirtualMachine == "OpenJ9").FirstOrDefault();
     }
 }

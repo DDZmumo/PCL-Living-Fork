@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 extern alias classic;
+extern alias classicPresentation;
 using System.Collections;
 using System.Windows;
 using System.Windows.Controls;
@@ -8,6 +9,8 @@ using PCLCS.Applications;
 using Classic = classic::PCL;
 using ClassicLoader = classic::PCL.ModLoader;
 using ClassicServices = classic::PCL.LauncherApplicationServices;
+using ClassicWindow = classicPresentation::PCLLF.Presentation.Windowing;
+using ModernWindow = PCLLF.Presentation.Windowing;
 
 namespace PCLLF.Native.Facade.Tests;
 
@@ -25,11 +28,84 @@ internal static class TaskHandoverChecks {
                 Classic.ModBase.RunInUi();
                 CheckBothDirections();
                 CheckCommitHandoff();
+                CheckExitDrain(false);
+                CheckExitDrain(true);
                 VisualAssetChecks.Drain();
             } finally {
                 while (restore.TryPop(out var undo)) undo();
             }
         });
+    }
+
+    private static void CheckExitDrain(bool fromClassic) {
+        var registry = LauncherApplicationServices.Session.Tasks;
+        var owner = new System.Windows.Window { ShowInTaskbar = false };
+        using ManualResetEventSlim entered = new(), release = new();
+        var worker = new ModLoader.LoaderTask<string, int>("file rollback", _ => {
+            entered.Set();
+            if (!release.Wait(15000)) throw new TimeoutException("Exit blocked its own dispatcher.");
+        }) { InterruptOnCancel = false };
+        var file = new ModLoader.LoaderCombo<string>("file task", [worker]);
+        int prompts = 0, exits = 0, refusals = 0, hiddenCancels = 0;
+        bool watching = true;
+        var hidden = new TaskApplicationService<object>(_ => new ApplicationTaskSnapshot(1, "game",
+            watching ? ApplicationTaskState.Running : ApplicationTaskState.Succeeded, .5, watching, show: false),
+            _ => Interlocked.Increment(ref hiddenCancels), () => registry);
+        hidden.Track(new object());
+        int Confirm() => ++prompts == 1 ? 2 : 1;
+        bool Busy() => registry.HasVisibleWork();
+        void Exit() => exits++;
+        void Hint() => refusals++;
+        int timeout = 750;
+        Action close;
+        if (fromClassic) {
+            var view = new ClassicWindow.LegacyMainWindowView {
+                Window = owner, PanBack = () => new Grid(), PlayClose = done => { done(); return true; }
+            };
+            var controller = new ClassicWindow.LegacyMainWindowController<Classic.FormMain.PageStackData, object, int>(view, new() {
+                HasDownloadingTask = Busy, Message = _ => Confirm(), UiWait = action => owner.Dispatcher.Invoke(action),
+                CancelDownloadsForExit = () => ClassicLoader.CancelDownloadsForExitAsync(timeout),
+                ForceExit = Exit, Hint = (_, _) => Hint()
+            });
+            close = () => controller.EndProgram(true);
+        } else {
+            var view = new ModernWindow.LegacyMainWindowView { Window = owner, PlayClose = done => { done(); return true; } };
+            var controller = new ModernWindow.LegacyMainWindowController<FormMain.PageStackData, object, int>(view, new() {
+                HasDownloadingTask = Busy, Message = _ => Confirm(), UiWait = action => owner.Dispatcher.Invoke(action),
+                CancelDownloadsForExit = () => ModLoader.CancelDownloadsForExitAsync(timeout),
+                ForceExit = Exit, Hint = (_, _) => Hint()
+            });
+            close = () => controller.EndProgram(true);
+        }
+        try {
+            file.Start("fixture");
+            var handle = LauncherApplicationServices.TaskOwner.Track(file);
+            VisualAssetChecks.Pump(() => entered.IsSet, "begin a file operation without a native taskbar row");
+            close();
+            Native.Check(prompts == 1 && file.State == ModBase.LoadState.Loading && exits == 0, "Declining exit canceled a live task.");
+            close();
+            close();
+            VisualAssetChecks.Pump(() => refusals == 1, "reject a timed-out exit while rollback is still active");
+            Native.Check(prompts == 2 && exits == 0 && owner.IsHitTestVisible && hiddenCancels == 0 &&
+                handle.ReadSnapshot() is { State: ApplicationTaskState.CancellationRequested, IsSettled: false },
+                "An exit request closed too early, canceled a hidden launch, or prevented retry.");
+            timeout = 5000;
+            close();
+            close();
+            Native.Check(prompts == 3 && exits == 0, "Duplicate exit bypassed cleanup or reopened the confirmation.");
+            release.Set();
+            VisualAssetChecks.Pump(() => exits == 1, "finish one normal exit after the file producer settles");
+            close();
+            Native.Check(handle.ReadSnapshot().IsSettled && exits == 1 && hiddenCancels == 0 && registry.HasActiveWork,
+                "Exit did not isolate file cleanup from an independently running game.");
+        } finally {
+            watching = false;
+            release.Set();
+            file.Cancel();
+            VisualAssetChecks.Pump(() => file.HasActiveWorkload == false, "drain the exit fixture");
+            registry.Refresh();
+            owner.Close();
+        }
     }
 
     private static void CheckCommitHandoff() {

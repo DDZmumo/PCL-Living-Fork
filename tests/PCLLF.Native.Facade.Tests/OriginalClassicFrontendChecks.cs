@@ -18,6 +18,7 @@ using PCLCS;
 using PCLCS.Applications;
 using PCLLF.Wpf.Glass;
 using ClassicAnimation = classic::PCL.ModAnimation;
+using ClassicMotion = classicWpf::PCLLF.Wpf.Motion.MotionPreferences;
 using ClassicWindowing = classicPresentation::PCLLF.Presentation.Windowing;
 
 namespace PCLLF.Native.Facade.Tests;
@@ -189,10 +190,10 @@ internal static class OriginalClassicFrontendChecks
         var storage = classic::PCL.LauncherAgentConfigStore.Storage;
         var config = Native.Field(typeof(PCLLF.Agent.Core.Conversation.AgentConfigurationStore), "_cached");
         var prior = config.GetValue(storage);
-        var motion = classicWpf::PCLLF.Wpf.Motion.MotionPreferences.Suppressed;
+        var motion = ClassicMotion.Suppressed;
         Window? window = null;
         try {
-            classicWpf::PCLLF.Wpf.Motion.MotionPreferences.Suppressed = true;
+            ClassicMotion.Suppressed = true;
             app.Resources = new classic::PCL.ClassicApplicationResources();
             var cpuSetting = classic::PCL.Settings.Entries["UiPreviewForceCpu"].ValueCache;
             bool cached = cpuSetting.TryGetValue("", out object? oldCpu);
@@ -351,14 +352,18 @@ internal static class OriginalClassicFrontendChecks
                 "Disabled Agent still available from classic crash dialog.");
         } finally {
             window?.Close();
-            classicWpf::PCLLF.Wpf.Motion.MotionPreferences.Suppressed = motion;
+            ClassicMotion.Suppressed = motion;
             config.SetValue(storage, prior);
             app.Resources = previous;
         }
     }
 
+    private static bool WindowsAllowsMotion => SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast;
+
     internal static void CheckClassicMotion(classic::PCL.MyPageRight page, int sections)
     {
+        var priorProfile = ClassicMotion.Profile;
+        bool suppressed = ClassicMotion.Suppressed;
         var groups = ClassicAnimation.AniGroups;
         var last = Native.Field(typeof(ClassicAnimation), "AniLastTick");
         object? tick = last.GetValue(null);
@@ -371,24 +376,42 @@ internal static class OriginalClassicFrontendChecks
         try {
             ClassicAnimation.AniGroups = new();
             speed[""] = 9;
+            string transition = "PageRight PageChange " + page.PageUuid;
             void Finish()
             {
-                for (int i = 0; i < 36 && ClassicAnimation.AniIsRun("PageRight PageChange " + page.PageUuid); i++) {
+                for (int i = 0; i < 36 && ClassicAnimation.AniIsRun(transition); i++) {
                     last.SetValue(null, classic::PCL.ModBase.GetTimeMs());
                     ClassicAnimation.AniTimer(40);
                 }
+                Native.Check(!ClassicAnimation.AniIsRun(transition), "Classic page transition did not finish.");
             }
-            for (int cycle = 0; cycle < 2; cycle++) {
-                page.PageState = classic::PCL.MyPageRight.PageStates.ContentEnter;
-                page.TriggerEnterAnimation(body);
-                Native.Check(targets.All(t => t.Opacity == 0 && t.RenderTransform is TranslateTransform { Y: -16 }), "Classic entrance skipped.");
-                Finish();
-                Native.Check(targets.All(t => t.IsHitTestVisible && t.Opacity > .99), "Classic sections did not reappear.");
-                page.PageOnExit();
-                Finish();
-                Native.Check(body.Visibility == Visibility.Collapsed, "Classic page remained visible after exit.");
+            foreach (var profile in new[] { VisualProfile.Quality, VisualProfile.Performance }) {
+                ClassicMotion.SetProfile(profile);
+                bool animate = profile == VisualProfile.Quality && WindowsAllowsMotion;
+                Native.Check(ClassicMotion.AllowsAnimation == animate, $"Classic {profile} ignored the motion policy.");
+                if (profile == VisualProfile.Quality && !animate)
+                    Console.WriteLine("SKIP classic animated entrance under Windows accessibility settings. Checking immediate display.");
+                for (int cycle = 0; cycle < 2; cycle++) {
+                    page.PageState = classic::PCL.MyPageRight.PageStates.ContentEnter;
+                    page.TriggerEnterAnimation(body);
+                    if (animate)
+                        Native.Check(targets.All(t => t.Opacity == 0 && t.RenderTransform is TranslateTransform { Y: -16 }), "Classic entrance skipped.");
+                    else
+                        Native.Check(targets.All(t => t.IsHitTestVisible && t.Opacity == 1 && t.RenderTransform is not TranslateTransform),
+                            "Reduced-motion sections were hidden, displaced or inactive before the first tick.");
+                    Finish();
+                    Native.Check(targets.All(t => t.IsHitTestVisible && t.Opacity > .99), "Classic sections did not reappear.");
+                    page.PageOnExit();
+                    Finish();
+                    Native.Check(body.Visibility == Visibility.Collapsed, "Classic page remained visible after exit.");
+                    if (!animate)
+                        Native.Check(targets.All(t => !t.IsHitTestVisible && t.Opacity == 1 && t.RenderTransform is not TranslateTransform),
+                            "Reduced-motion exit faded or moved sections, or left them interactive.");
+                }
             }
         } finally {
+            ClassicMotion.SetProfile(priorProfile);
+            ClassicMotion.Suppressed = suppressed;
             ClassicAnimation.AniGroups = groups;
             last.SetValue(null, tick);
             if (cached) speed[""] = original!; else speed.TryRemove("", out _);
@@ -980,6 +1003,8 @@ internal static class OriginalClassicFrontendChecks
 
         var application = Application.Current;
         var resources = application.Resources;
+        var priorProfile = ClassicMotion.Profile;
+        bool suppressed = ClassicMotion.Suppressed;
         var groups = ClassicAnimation.AniGroups;
         var lastTick = Native.Field(typeof(ClassicAnimation), "AniLastTick");
         object? previousTick = lastTick.GetValue(null);
@@ -989,6 +1014,8 @@ internal static class OriginalClassicFrontendChecks
             Native.Check(!ClassicAnimation.AniRunning, "The classic favorites fixture cannot drive a live animation thread.");
             application.Resources = new classic::PCL.ClassicApplicationResources();
             ClassicAnimation.AniGroups = new();
+            bool animate = WindowsAllowsMotion;
+            ClassicMotion.SetProfile(animate ? VisualProfile.Quality : VisualProfile.Performance);
             animationSetting[""] = 9;
             var page = new classic::PCL.PageFavorites();
             var list = (classic::PCL.PageResource)page.FindName("Content");
@@ -1017,8 +1044,12 @@ internal static class OriginalClassicFrontendChecks
                 Native.Call(typeof(classic::PCL.PageResource), "ToggleFavorite", list, favorite.Identity, selected);
                 page.PageOnExit();
                 FinishPageAnimation();
-                Native.Check(results.Opacity < .01 && pager.Opacity < .01,
-                    "Leaving the classic favorites page did not fade out its results and pager.");
+                if (animate)
+                    Native.Check(results.Opacity < .01 && pager.Opacity < .01,
+                        "Leaving the classic favorites page did not fade out its results and pager.");
+                else
+                    Native.Check(panel.Visibility == Visibility.Collapsed && results.Opacity > .99 && pager.Opacity > .99,
+                        "Reduced-motion favorites exit did not collapse the page without fading its cards.");
 
                 // The loader completion is posted to the dispatcher. Enter first, while refresh is pending.
                 page.Refresh();
@@ -1072,6 +1103,8 @@ internal static class OriginalClassicFrontendChecks
             Console.WriteLine("PASS classic favorites category transition: loading card, rapid switches, and return with a pending render.");
         }
         finally {
+            ClassicMotion.SetProfile(priorProfile);
+            ClassicMotion.Suppressed = suppressed;
             ClassicAnimation.AniGroups = groups;
             lastTick.SetValue(null, previousTick);
             if (hadAnimationSetting) animationSetting[""] = previousAnimationSetting!; else animationSetting.TryRemove("", out _);

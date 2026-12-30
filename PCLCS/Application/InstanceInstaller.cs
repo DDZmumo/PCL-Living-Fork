@@ -2,6 +2,7 @@
 // Copyright (c) 2026 PCL Living Fork contributors.
 using System.IO.Compression;
 using System.Security.Cryptography;
+using System.Text;
 
 namespace PCLCS.Applications;
 
@@ -14,28 +15,28 @@ public sealed record InstallationResult(string Name, string Target, string? Back
 
 public sealed class InstallPlan {
     internal InstallPlan(string workspaceId, string name, string archive, string sha256, string target, DirectoryBinding? parent,
-        DirectoryBinding? existing, string?[]? previousFiles) {
+        DirectoryBinding? existing, string? previousTree) {
         Name = name;
         Archive = archive;
         Sha256 = sha256;
         Target = target;
         Existing = existing;
         Parent = parent;
-        PreviousFiles = previousFiles;
+        PreviousTree = previousTree;
         // The CLI must re-open the workspace on each invocation. Bind its
         // approval to the same input bytes and existing directory, not just
         // the instance name. This is a change detector, not an access token.
         if (existing != null) {
             var data = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new {
                 workspaceId, Name, Archive, Sha256, Target, Scope,
-                parent = parent?.Identity, existing = existing.Identity, previousFiles
+                parent = parent?.Identity, existing = existing.Identity, previousTree
             });
             Confirmation = Convert.ToHexString(SHA256.HashData(data));
         }
     }
     internal DirectoryBinding? Existing { get; }
     internal DirectoryBinding? Parent { get; }
-    internal string?[]? PreviousFiles { get; }
+    internal string? PreviousTree { get; }
     public string Name { get; }
     public string Target { get; }
     public string Archive { get; }
@@ -56,31 +57,98 @@ public sealed partial class InstanceInstaller(LauncherSession session, LauncherW
         string versions = Path.GetDirectoryName(target)!;
         var parent = Directory.Exists(versions) ? DirectoryBinding.Capture(versions) : null;
         var existing = Directory.Exists(target) ? DirectoryBinding.Capture(target) : null;
-        var previousFiles = existing == null ? null : CheckExisting(target, name, token);
-        using var input = File.OpenRead(archive);
+        string? previousTree = null;
+        if (existing != null) {
+            CheckExisting(target);
+            previousTree = TreeDigest(target, token);
+            existing.Validate();
+        }
+        using var input = LauncherWorkspace.OpenRegularFile(archive, lockArchive: true);
         var digest = Digest(input, token);
         if (sha256 != null && !digest.Equals(sha256, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("安装包校验失败。");
-        return new(workspace.MarkerId, name, archive, digest, target, parent, existing, previousFiles);
+        return new(workspace.MarkerId, name, archive, digest, target, parent, existing, previousTree);
     }
 
     private static string Digest(FileStream stream, CancellationToken token) =>
-        Convert.ToHexString(SHA256.HashDataAsync(stream, token).AsTask().GetAwaiter().GetResult());
+        Convert.ToHexString(HashFile(stream, token));
 
-    private static string?[] CheckExisting(string target, string name, CancellationToken token) {
-        MmcInstanceCapabilities.RequireLegacy(target, "替换版本");
+    private static byte[] HashFile(FileStream stream, CancellationToken token) =>
+        SHA256.HashDataAsync(stream, token).AsTask().GetAwaiter().GetResult();
+
+    private static void CheckExisting(string target) {
+        RequireLegacy(target, "替换版本");
         if (MmcInstancePaths.Attributes(Path.Combine(target, ".pclignore")) != null)
             throw new IOException("目标实例有未完成的安装，请先处理。");
-        return new[] { name + ".json", name + ".jar", "PCL/config.json", "PCL/Setup.ini" }.Select(relative => {
-            string file = Path.Combine(target, relative);
-            MmcInstancePaths.EnsureNoLinks(file);
-            if (MmcInstancePaths.Attributes(file) == null) return null;
-            using var stream = File.OpenRead(file);
-            return Digest(stream, token);
-        }).ToArray();
     }
 
-    private void CheckTarget(InstallPlan plan, CancellationToken token) {
+    private static void RequireLegacy(string root, string operation) {
+        // MmcManagementProbe opens each existing hint synchronously. Refuse pipes
+        // here as well as during the later walk of all user files.
+        if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) {
+            string pcl = Path.Combine(root, "PCL");
+            MmcInstancePaths.EnsureNoLinks(pcl);
+            CheckHint(Path.Combine(pcl, "InstanceDefinition.json"));
+            CheckHint(Path.Combine(pcl, "config.json"));
+            CheckHint(Path.Combine(root, Path.GetFileName(root) + ".json"));
+        }
+        MmcInstanceCapabilities.RequireLegacy(root, operation);
+
+        static void CheckHint(string path) {
+            if (MmcInstancePaths.Attributes(path) is null) return;
+            using var input = LauncherWorkspace.OpenRegularFile(path);
+        }
+    }
+
+    // Replacement moves the entire directory, including saves and empty folders. Each
+    // record is a kind, an exact NUL-terminated relative path, then 32 bytes for files.
+    // Sorting one folder at a time avoids retaining a manifest of the whole instance.
+    private static string TreeDigest(string root, CancellationToken token) {
+        using var tree = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var pending = new Stack<string>();
+        pending.Push(root);
+        while (pending.TryPop(out var folder)) {
+            token.ThrowIfCancellationRequested();
+            MmcInstancePaths.EnsureNoLinks(folder);
+            var entries = new List<string>();
+            foreach (string path in Directory.EnumerateFileSystemEntries(folder)) {
+                token.ThrowIfCancellationRequested();
+                entries.Add(path);
+            }
+            entries.Sort(StringComparer.Ordinal);
+            foreach (string path in entries) {
+                token.ThrowIfCancellationRequested();
+                var attributes = File.GetAttributes(path);
+                if ((attributes & FileAttributes.ReparsePoint) != 0)
+                    throw new IOException("原实例包含链接或重解析点。");
+                bool directory = (attributes & FileAttributes.Directory) != 0;
+                tree.AppendData(directory ? "D"u8 : "F"u8);
+                tree.AppendData(Encoding.UTF8.GetBytes(Path.GetRelativePath(root, path)));
+                tree.AppendData("\0"u8);
+                if (directory) {
+                    pending.Push(path);
+                } else {
+                    tree.AppendData(HashEntry(path, token));
+                }
+            }
+        }
+        token.ThrowIfCancellationRequested();
+        return Convert.ToHexString(tree.GetHashAndReset());
+    }
+
+    private static byte[] HashEntry(string path, CancellationToken token) {
+        if (OperatingSystem.IsWindows()) MmcInstancePaths.EnsureNoLinks(path);
+        using var input = LauncherWorkspace.OpenRegularFile(path);
+        if (OperatingSystem.IsWindows()) MmcInstancePaths.EnsureNoLinks(path);
+        return HashFile(input, token);
+    }
+
+    private static void VerifyTree(InstallPlan plan, string path, CancellationToken token) {
+        if (TreeDigest(path, token) != plan.PreviousTree)
+            throw new IOException("原实例内容在确认后发生变化，请重新确认。");
+    }
+
+    private void CheckTarget(InstallPlan plan) {
         if (workspace.Resolve("versions", plan.Name) != plan.Target || File.Exists(plan.Target))
             throw new IOException("安装目标已变化。");
         plan.Parent?.Validate();
@@ -88,8 +156,7 @@ public sealed partial class InstanceInstaller(LauncherSession session, LauncherW
             if (Directory.Exists(plan.Target)) throw new IOException("安装期间出现了同名目录。");
         } else {
             plan.Existing.Validate();
-            if (!plan.PreviousFiles!.SequenceEqual(CheckExisting(plan.Target, plan.Name, token)))
-                throw new IOException("原实例组件或设置在确认后发生变化。");
+            CheckExisting(plan.Target);
         }
     }
 
@@ -107,7 +174,7 @@ public sealed partial class InstanceInstaller(LauncherSession session, LauncherW
         if (plan.ReplacesExisting && !replace) throw new InstallDecisionRequiredException(plan);
         using var reservation = session.Instances.TryReserve(InstanceOperation.Install, plan.Target)
             ?? throw new IOException("安装目录正在使用。");
-        CheckTarget(plan, token);
+        CheckTarget(plan);
         string transaction = Guid.NewGuid().ToString("N");
         string stage = workspace.Resolve(".pcl-install-" + transaction);
         MmcOwnedImportReservation.CreateExclusiveDirectory(stage);
@@ -116,7 +183,7 @@ public sealed partial class InstanceInstaller(LauncherSession session, LauncherW
         string? backup = null;
         try {
             PackArchiveExtraction.Receipt receipt;
-            using (var source = File.OpenRead(plan.Archive)) {
+            using (var source = LauncherWorkspace.OpenRegularFile(plan.Archive, lockArchive: true)) {
                 if (Digest(source, token) != plan.Sha256) throw new InvalidDataException("安装包在确认后发生变化。");
                 source.Position = 0;
                 using var archive = new ZipArchive(source, ZipArchiveMode.Read, leaveOpen: true);
@@ -128,7 +195,7 @@ public sealed partial class InstanceInstaller(LauncherSession session, LauncherW
             string jar = Path.Combine(staged, plan.Name + ".jar");
             if (!File.Exists(json) || !File.Exists(jar) || new FileInfo(jar).Length == 0)
                 throw new InvalidDataException("安装包缺少完整版本文件。");
-            MmcInstanceCapabilities.RequireLegacy(staged, "导入普通版本");
+            RequireLegacy(staged, "导入普通版本");
             var entry = InstanceCatalogService.Scan(stage, token).Instances.SingleOrDefault();
             if (entry is not { State: not 0, Managed: false } || entry.Name != plan.Name)
                 throw new InvalidDataException("安装包版本校验失败。");
@@ -136,7 +203,7 @@ public sealed partial class InstanceInstaller(LauncherSession session, LauncherW
             if (!string.Equals((string?)metadata["id"], plan.Name, StringComparison.Ordinal))
                 throw new InvalidDataException("版本元数据标识与安装目标不一致。");
             if ((string?)metadata["downloads"]?["client"]?["sha1"] is { } hash) {
-                using var client = File.OpenRead(jar);
+                using var client = LauncherWorkspace.OpenRegularFile(jar);
                 var actual = SHA1.HashDataAsync(client, token).AsTask().GetAwaiter().GetResult();
                 if (!hash.Equals(Convert.ToHexString(actual), StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("客户端校验失败。");
@@ -144,18 +211,18 @@ public sealed partial class InstanceInstaller(LauncherSession session, LauncherW
             progress?.Invoke(InstallStage.Validated);
             token.ThrowIfCancellationRequested();
             owner.Validate();
-            CheckTarget(plan, token);
+            CheckTarget(plan);
             var versions = Directory.CreateDirectory(workspace.Resolve("versions"));
             var parent = DirectoryBinding.Capture(versions.FullName);
             DirectoryBinding? backupParent = null;
-            Platform.DirectoryIdentity? original = null;
             if (plan.Existing != null) {
+                // Do the expensive comparison once before the move, after extraction.
+                VerifyTree(plan, plan.Target, token);
                 string previous = workspace.Resolve("install-backups", transaction);
                 Directory.CreateDirectory(Path.GetDirectoryName(previous)!);
                 workspace.Check(previous);
                 backupParent = DirectoryBinding.Capture(Path.GetDirectoryName(previous)!);
                 plan.Existing.Validate();
-                original = Platform.DirectoryIdentity.Read(plan.Target);
                 token.ThrowIfCancellationRequested();
                 Directory.Move(plan.Target, previous);
                 backup = previous;
@@ -164,11 +231,16 @@ public sealed partial class InstanceInstaller(LauncherSession session, LauncherW
                 if (backup != null) progress?.Invoke(InstallStage.BackedUp);
                 token.ThrowIfCancellationRequested();
                 receipt.Validate(token);
+                if (backup != null) {
+                    workspace.Validate();
+                    ValidateBackup();
+                    VerifyTree(plan, backup, token);
+                    ValidateBackup();
+                }
                 parent.Validate();
                 owner.Validate();
                 workspace.Validate();
                 workspace.Check(staged);
-                if (backup != null) ValidateBackup();
                 token.ThrowIfCancellationRequested();
                 Directory.Move(staged, plan.Target); // final publication, no cancellable work after this point
             } catch (Exception failure) {
@@ -176,6 +248,8 @@ public sealed partial class InstanceInstaller(LauncherSession session, LauncherW
                     try {
                         parent.Validate();
                         workspace.Validate();
+                        // Preserve edits made during the move. Only the original directory
+                        // may be restored, but its contents need not match the approval.
                         ValidateBackup();
                         Directory.Move(backup, plan.Target);
                     } catch (Exception rollback) {
@@ -189,7 +263,7 @@ public sealed partial class InstanceInstaller(LauncherSession session, LauncherW
             void ValidateBackup() {
                 backupParent!.Validate();
                 workspace.Check(backup!);
-                if (Platform.DirectoryIdentity.Read(backup!) != original)
+                if (Platform.DirectoryIdentity.Read(backup!) != plan.Existing!.Identity)
                     throw new IOException("原实例备份目录已变化。");
             }
         } finally {

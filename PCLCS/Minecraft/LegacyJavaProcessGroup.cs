@@ -54,7 +54,35 @@ internal sealed class LegacyJavaProcessGroup : IDisposable {
 
     internal Process? OpenJava(int pid) => OpenJava(pid, out _);
 
-    private Process? OpenJava(int pid, out bool unknown) {
+    private Process? OpenJava(int pid, out bool unknown) => OpenJava(job, pid, out unknown);
+
+    internal static async Task<Process?> WaitForSingleJavaOrEmptyAsync(MmcSessionProcessTree tree) {
+        while (true) {
+            if (tree.TryObserveProcessIds(out int[] members, out _)) {
+                if (members.Length == 0) return null;
+                if (OpenSingleJava(tree, members) is { } successor) return successor;
+            }
+            // A non-Java relay may still be preparing the game, or two JVMs may
+            // overlap during handoff. A failed job query is not proof of exit.
+            await Task.Delay(25).ConfigureAwait(false);
+        }
+    }
+
+    private static Process? OpenSingleJava(MmcSessionProcessTree tree, int[] members) {
+        Process? candidate = null;
+        foreach (int pid in members) {
+            Process? member = OpenJava(tree.JobHandle, pid, out bool unknown);
+            if (unknown || member != null && candidate != null) {
+                candidate?.Dispose();
+                member?.Dispose();
+                return null;
+            }
+            candidate ??= member;
+        }
+        return candidate;
+    }
+
+    private static Process? OpenJava(SafeWaitHandle job, int pid, out bool unknown) {
         unknown = false;
         if (job.IsClosed || pid <= 0) return null;
         Process? process = null;

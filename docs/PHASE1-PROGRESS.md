@@ -267,3 +267,11 @@ python3 scripts/Inspect-Phase1Boundaries.py --semantic
 - 共享检查覆盖 8 个项目、679 份产品输入、16,719 项公开签名。CLI 的 6 份及桌面的 7 份产品符号均与实际源码一致，确认 LivingPCL 和两个 UI 模块使用产品会话。Roslyn 对 1,130 个关注范围内的 C# 文件标注编译归属，333 个共用、0 个未归属。两套检查的统计范围不同，详见 `artifacts/phase2/checks-d07ceb32`。
 - macOS 能交叉编译 Windows 产品和测试程序。两个 UI 的启动、弹窗、主题、切换、原生进程及注册表仍需 Windows 验证。保留受控子进程与真实游戏、模拟 HTTP 与本人授权的区别。普通模组批量下载按文件提交，失败不会撤销先前已成功的项。原有许可审计的六项待核实资料保持原状。
 - 后续从 [第二阶段记录](PHASE2-PROGRESS.md) 的 Windows 待验清单继续，保留现有业务事务和用户目录。未运行的场景不按通过统计。
+
+### Windows 交接复核 · 4150e99b 之后
+
+- 在启动前固定普通实例与游戏根，Java 探测前取得占用，探测后和创建进程前复核。命令行遇未完成的整合包事务或存档恢复记录会拒绝启动并保留记录。桌面保留交互式恢复流程。缺少 javaVersion 时按游戏版本与加载器推导 Java 范围，显式版本线索与加载器要求冲突时拒绝错误选择。
+- [游戏目录](../PCLCS/Application/InstalledProfile.cs)与[备份](../PCLCS/Application/WorkspaceBackups.cs)复用隔离判定。没有桌面全局设置的工作区默认使用共享目录，旧设置及本地内容仍参与判断。删除唯一的实例存档后，按本实例的备份点恢复到原目录，避免替换同名共享存档。历史结果通过 scope 标注来源。
+- [替换确认](../PCLCS/Application/InstanceInstaller.cs)包含整个被替换目录的相对路径、条目类型和文件内容。移动前后均复核，改动会使旧确认失效。覆盖大实例时要读取完整目录，正常列举实例不触发此项。
+- [普通进程](../PCLCS/Application/GameProcessRunner.cs)在 Windows 创建时纳入本次专用作业，等待后继进程收尾。未观察到就绪标志即以 0 退出时，CLI 以 game_not_ready 报告。Unix 没有可证明归属的作业句柄时，不按进程名终止其他进程。若入口已退且管道仍未关闭，取消后保守保留本次原生库目录。主动关闭管道的独立后继仍需平台专项验证。
+- Windows 首轮重放原来的失效确认、共享存档、Java 选择、未决事务与提前退出样例，均符合预期。定向回归包含 foundation、validation-loaders、legacy-java、world-backups、instance-clone 和 pack-update。使用合成账号、临时目录、模拟 HTTP 和本地受控 JVM，不视为真实授权或实际游戏验收。

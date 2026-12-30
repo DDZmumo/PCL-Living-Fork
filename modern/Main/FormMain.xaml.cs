@@ -317,6 +317,8 @@ namespace PCL
                 HasBlockingFileOperation = HasBlockingInstanceOperations,
                 HasRunningMinecraft = () => ModWatcher.HasRunningMinecraft,
                 TaskbarCancels = ModLoader.TaskbarCancels,
+                CancelDownloadsForExit = () => ModLoader.CancelDownloadsForExitAsync(),
+                CanFinishTaskExit = () => ReferenceEquals(ModMain.FrmMain, this) && !LauncherApplicationServices.Session.IsSwitching,
                 WatcherKills = ModWatcher.StopActions, CancelLaunchOperation = () => {
                     if (LauncherApplicationServices.Session.Launching is { } launch) launch.RequestCancellation();
                     else ModLaunch.McLaunchLoaderReal?.Cancel();

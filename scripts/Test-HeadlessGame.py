@@ -37,6 +37,7 @@ public class SmokeGame {
     public static void main(String[] args) throws Exception {
         if (!Files.isSameFile(Paths.get(""), Paths.get(args[0]))) throw new Exception("working directory");
         Files.write(Paths.get("observed.txt"), Arrays.asList(args));
+        if (args[1].equals("Silent")) return;
         System.out.println("Created textures test-atlas");
         if (args[1].equals("Crash")) System.exit(23);
     }
@@ -76,6 +77,36 @@ public class SmokeGame {
         run('launch', *args, code=3)
         planned = run('plan', *args, '--offline', 'Player')
         assert not planned['started'] and not (root / 'observed.txt').exists(), planned
+        if os.name == 'posix':
+            # Neither the identity probe nor the JAR metadata fallback may open a FIFO.
+            for item in (root / 'fixture.json', jar):
+                held = item.with_suffix('.saved')
+                item.rename(held)
+                try:
+                    os.mkfifo(item)
+                    assert run('plan', *args, '--offline', 'Player', code=1)['error'] == 'plan_failed'
+                    item.unlink()
+                    item.symlink_to(package)
+                    assert run('plan', *args, '--offline', 'Player', code=1)['error'] == 'plan_failed'
+                finally:
+                    item.unlink(missing_ok=True)
+                    held.rename(item)
+        # Both preflight and actual process creation must reject an interrupted update
+        # or world restore, without writing, clearing or recovering the pending journal.
+        game_key = str(root).upper() if os.name == 'nt' else str(root)
+        store = workspace / 'backup-store' / 'world-backups' / hashlib.sha256(game_key.encode()).hexdigest()
+        for journal in (root / 'PCL' / 'PackUpdateBackups' / 'test' / 'transaction.json',
+                        store / 'transactions' / 'test.json'):
+            journal.parent.mkdir(parents=True, exist_ok=True)
+            journal.write_bytes(b'{"complete":false}')
+            for operation in ('plan', 'launch'):
+                error = run(operation, *args, '--offline', 'Player', code=1)
+                assert error['error'] == operation + '_failed', error
+                assert not (root / 'observed.txt').exists() and journal.read_bytes() == b'{"complete":false}'
+            journal.unlink()
+        silent = run('launch', *args, '--offline', 'Silent', code=1)
+        assert silent['error'] == 'game_not_ready' and silent['exitCode'] == 0, silent
+        (root / 'observed.txt').unlink()
         world = root / 'saves' / '测试 World'
         world.mkdir(parents=True)
         (world / 'level.dat').write_bytes(b'game fixture')
@@ -110,11 +141,12 @@ public class SmokeGame {
         failed = run('launch', *args, '--offline', 'Crash', code=1)
         assert failed['error'] == 'game_exit' and failed['exitCode'] == 23, failed
         (root / 'observed.txt').unlink()
-        lib = workspace / 'libraries' / 'net' / 'fabricmc' / 'fabric-loader' / '0.16.2' / 'fabric-loader-0.16.2.jar'
+        # The host JDK can be 25 or later. Use a compatible loader for this dependency fixture.
+        lib = workspace / 'libraries' / 'net' / 'fabricmc' / 'fabric-loader' / '0.17.0' / 'fabric-loader-0.17.0.jar'
         lib.parent.mkdir(parents=True)
         with zipfile.ZipFile(lib, 'w') as archive:
             archive.writestr('marker', 'test')
-        profile['libraries'].append({'name': 'net.fabricmc:fabric-loader:0.16.2'})
+        profile['libraries'].append({'name': 'net.fabricmc:fabric-loader:0.17.0'})
         (root / 'fixture.json').write_text(json.dumps(profile), encoding='utf-8')
         mods = root / 'mods'
         mods.mkdir()

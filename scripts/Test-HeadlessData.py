@@ -35,6 +35,60 @@ def smoke(dll, where):
     run("restore", *options, "--point", restored["undo"], "--decision", "restore")
     assert level.read_bytes() == b"new" and len(run('history', *options)) == 3
     assert not list(save.parent.glob(".pcl-world-*"))
+
+    # The same ordinary instance must see the same saves as launch, even before
+    # the desktop has initialized VersionArgumentIndieV2.
+    version = workspace / "versions" / "probe"
+    instance = [*options, "--instance", version.name]
+    mods = version / "mods"
+    mods.mkdir(parents=True)
+    (version / "saves").mkdir()
+    setup = version / "PCL" / "Setup.ini"
+    shared = run("backup", *instance, "--world", save.name)
+    assert shared in run("history", *options)
+    mod = mods / "fixture.jar"
+    mod.write_bytes(b"present")
+    assert not run("history", *instance)
+    mod.unlink()
+    private = version / "saves" / save.name / "level.dat"
+    private.parent.mkdir()
+    private.write_bytes(b"private")
+    isolated = run("backup", *instance, "--world", save.name)
+    assert run("history", *instance) == [isolated]
+    private.write_bytes(b"edited")
+    run("restore", *instance, "--point", isolated["id"], "--decision", "restore")
+    assert private.read_bytes() == b"private" and level.read_bytes() == b"new"
+    # Deleting the last private world changes automatic launch/backup selection.
+    # History must still offer its point, and restore must not touch its shared namesake.
+    private.unlink()
+    private.parent.rmdir()
+    (version / "saves").rmdir()
+    shared_again = run("backup", *instance, "--world", save.name)
+    assert shared_again in run("history", *options)
+    history = run("history", *instance)
+    assert shared_again in history and isolated in history
+    assert shared_again["scope"] == "shared" and isolated["scope"] == "instance"
+    level.write_bytes(b"shared after deletion")
+    # Ambiguous or corrupt entries in the other store must never redirect a restore.
+    shared_point, = (workspace / "backup-store").glob(f"world-backups/*/points/{shared_again['id']}")
+    collision = shared_point.with_name(isolated["id"])
+    collision.mkdir()
+    run("restore", *instance, "--point", isolated["id"], "--decision", "restore", code=1)
+    assert not private.exists() and level.read_bytes() == b"shared after deletion"
+    collision.rmdir()
+    restored = run("restore", *instance, "--point", isolated["id"], "--decision", "restore")
+    assert restored["undo"] is None and private.read_bytes() == b"private"
+    assert level.read_bytes() == b"shared after deletion"
+    assert isolated in run("history", *instance)
+    assert not setup.exists()
+    setup.parent.mkdir(exist_ok=True)
+    for settings in (b"VersionArgumentIndie:2\n", b"VersionArgumentIndie:1\nVersionArgumentIndieV2:False\n"):
+        setup.write_bytes(settings)
+        history = run("history", *instance)
+        assert shared in history and isolated not in history and setup.read_bytes() == settings
+        run("restore", *instance, "--point", isolated["id"], "--decision", "restore", code=1)
+        assert level.read_bytes() == b"shared after deletion" and private.read_bytes() == b"private"
+
     coords = ["--folder", str(save), "--x", "-1", "--z", "-1"]
     info = run("world", *coords, "--y", "90", "--radius", "1")
     assert info['status'] == 'Missing' and info['area']['loaded'] == 0 and not (save / '.unused-cache').exists(), info

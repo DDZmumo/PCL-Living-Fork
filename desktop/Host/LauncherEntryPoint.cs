@@ -51,7 +51,8 @@ internal static class LauncherEntryPoint {
             try { session.Accounts.Invalidate(); }
             finally {
                 try { session.Agent?.Dispose(); }
-                finally { session.Multiplayer.ShutdownAsync(session.Games.Count != 0).GetAwaiter().GetResult(); }
+                // Exited games stay in Games until their backup and log callbacks finish.
+                finally { session.Multiplayer.ShutdownAsync(session.HasActiveGame).GetAwaiter().GetResult(); }
             }
         }
         LegacyMainTermination.BeforeLogFlush += Release;

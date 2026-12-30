@@ -30,33 +30,83 @@ public static class GameProcessRunner {
 
     public static async Task<GameProcessResult> RunAsync(LaunchLifetime lifetime, ProcessStartInfo start, CancellationToken token) {
         Process? game = null;
+        MmcSessionProcessTree? tree = null;
+        Task? inheritedPipes = null;
+        int? gameExit = null;
+        int gameId = 0;
+        void Terminate() {
+            if (tree != null) tree.Terminate();
+            else Stop(game!);
+        }
+        async Task WaitForGames() {
+            await game!.WaitForExitAsync().ConfigureAwait(false);
+            int code = game.ExitCode;
+            if (tree != null) {
+                // Only adopt a unique JVM with a live handle verified against this job.
+                // Ownership of the group survives a relay that closes both log streams.
+                while (true) {
+                    using var successor = await LegacyJavaProcessGroup.WaitForSingleJavaOrEmptyAsync(tree).ConfigureAwait(false);
+                    if (successor is null) break;
+                    lifetime.Follow(gameId = successor.Id);
+                    await successor.WaitForExitAsync().ConfigureAwait(false);
+                    if (code == 0) code = successor.ExitCode;
+                }
+            }
+            gameExit = code;
+        }
         try {
+            lifetime.CheckProcessStart(token);
             lifetime.Request?.Validate(new(lifetime.Target.Version, start.WorkingDirectory));
             if (!PathUtils.IsSame(start.WorkingDirectory, lifetime.Target.Game)) throw new IOException("工作目录与启动目标不匹配。");
             start.RedirectStandardOutput = true;
             start.RedirectStandardError = true;
-            game = Start(start, info => Process.Start(info)!, token);
-            lifetime.Created(game.Id);
-            return await ObserveAsync(lifetime, game, game.WaitForExitAsync(), () => Stop(game), token).ConfigureAwait(false);
+            game = Start(start, info => {
+                lifetime.CheckProcessStart(token);
+                if (!OperatingSystem.IsWindows()) return Process.Start(info)!;
+                // Assign at creation. Attaching after Process.Start can miss a short-lived relay.
+                tree = MmcSessionProcessTree.Start(info.FileName, info, redirectPipes: true,
+                    validateSuspendedProcess: _ => lifetime.CheckProcessStart(token),
+                    allowRawArguments: true, directPipes: true);
+                return tree.EntryProcess;
+            }, token);
+            lifetime.Created(gameId = game.Id);
+            var result = await ObserveAsync(lifetime, game, WaitForGames(), Terminate, token, tree?.DirectPipes,
+                tree == null ? pending => inheritedPipes = pending : null).ConfigureAwait(false);
+            return result with { ProcessId = gameId, ExitCode = gameExit!.Value };
         } finally {
             try {
                 if (game != null) {
-                    Stop(game);
-                    await game.WaitForExitAsync().ConfigureAwait(false);
-                    lifetime.Exited(game.ExitCode, normal: !token.IsCancellationRequested);
-                    game.Dispose();
+                    if (gameExit is null) {
+                        Terminate();
+                        await WaitForGames().ConfigureAwait(false);
+                    }
+                    if (inheritedPipes != null)
+                        lifetime.DeferExitUntilPipeEof(game, inheritedPipes, gameExit!.Value);
+                    else lifetime.Exited(gameExit!.Value, normal: !token.IsCancellationRequested);
                 }
-            } finally { lifetime.EndLaunch(); }
+            } finally {
+                tree?.Dispose();
+                if (inheritedPipes is null) game?.Dispose();
+                lifetime.EndLaunch();
+            }
         }
     }
 
     // The managed host supplies its own verified wait and termination operations.
     // Neither the raw output nor an unbounded line is ever retained for the result.
     private static async Task<GameProcessResult> ObserveAsync(LaunchLifetime lifetime, Process game, Task exited,
-        Action terminate, CancellationToken token) {
-        lifetime.WatchProcessGroup(terminate, game);
-        using var stop = token.Register(terminate);
-        lifetime.ArmCancellation(terminate);
+        Action terminate, CancellationToken token, (StreamReader Output, StreamReader Error)? pipes = null,
+        Action<Task>? deferInheritedPipes = null) {
+        // Without an owned job, an orphan may still have an inherited pipe. Never
+        // signal a guessed successor PID or the launcher's own Unix process group.
+        TaskCompletionSource? stopping = deferInheritedPipes == null ? null : new(TaskCreationOptions.RunContinuationsAsynchronously);
+        void StopObserved() {
+            terminate();
+            stopping?.TrySetResult();
+        }
+        lifetime.WatchProcessGroup(StopObserved, game);
+        using var stop = token.Register(StopObserved);
+        lifetime.ArmCancellation(StopObserved);
         int ready = 0;
         async Task Drain(StreamReader reader) {
             try {
@@ -64,7 +114,8 @@ public static class GameProcessRunner {
                 var detector = new ReadinessDetector();
                 int read;
                 while ((read = await reader.ReadAsync(buffer).ConfigureAwait(false)) > 0) {
-                    if (Volatile.Read(ref ready) != 0 || token.IsCancellationRequested || !detector.Append(buffer.AsSpan(0, read)))
+                    if (Volatile.Read(ref ready) != 0 || token.IsCancellationRequested || stopping?.Task.IsCompleted == true ||
+                        !detector.Append(buffer.AsSpan(0, read)))
                         continue;
                     if (Interlocked.Exchange(ref ready, 1) != 0) continue;
                     lifetime.Ready();
@@ -76,7 +127,19 @@ public static class GameProcessRunner {
                 throw;
             }
         }
-        await Task.WhenAll(exited, Drain(game.StandardOutput), Drain(game.StandardError)).ConfigureAwait(false);
+        var drained = Task.WhenAll(Drain(pipes?.Output ?? game.StandardOutput), Drain(pipes?.Error ?? game.StandardError));
+        if (stopping == null) await Task.WhenAll(exited, drained).ConfigureAwait(false);
+        else {
+            await exited.ConfigureAwait(false);
+            // Give an ordinary stop time to deliver EOF. If an unowned successor
+            // holds the pipes, detach only the caller's wait, never the readers.
+            if (await Task.WhenAny(drained, stopping.Task).ConfigureAwait(false) != drained &&
+                await Task.WhenAny(drained, Task.Delay(250)).ConfigureAwait(false) != drained) {
+                deferInheritedPipes!(drained);
+                throw new OperationCanceledException();
+            }
+            await drained.ConfigureAwait(false);
+        }
         token.ThrowIfCancellationRequested();
         if (lifetime.CancellationRequested) throw new OperationCanceledException();
         return new(game.Id, game.ExitCode, ready != 0);

@@ -39,7 +39,8 @@ internal static class GlassWindowIntegrationChecks {
         string? modalProbe = Environment.GetEnvironmentVariable("PCLLF_MODAL_PROBE");
         if (modalProbe is "immediate" or "deferred")
             AppContext.SetSwitch("PCLLF.Rendering.ImmediateReport", modalProbe == "immediate");
-        using var scope = new VisualAssetChecks.Scope(environment, instanceCheck?.Method.DeclaringType?.Name ?? "glass-window");
+        // Callbacks can be compiler-generated closures. Each invocation needs its own legal directory.
+        using var scope = new VisualAssetChecks.Scope(environment, "glass-window-" + Path.GetRandomFileName());
         if (instanceCheck == null && Environment.GetEnvironmentVariable("PCLLF_VIDEO_OPENING") is { Length: > 0 } opening) {
             CheckFirstFrameRecovery(opening);
             environment.AssertNoForbiddenIo();

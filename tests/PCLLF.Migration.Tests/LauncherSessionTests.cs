@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
+using System.Diagnostics;
 using PCLCS;
 using PCLCS.Applications;
 
@@ -13,6 +14,13 @@ internal static class LauncherSessionTests {
         yield return ("observing a restarted active job from a second shell preserves its installation reservation", Handover);
         foreach (var test in TaskHandoverTests.Cases()) yield return test;
         yield return ("early launch cancellation, real game lifetime and duplicate exit protect the right directory", ProcessLifetime);
+        yield return ("a canceled admission never starts the owned child or publishes its PID", CanceledBeforeStart);
+        if (OperatingSystem.IsWindows()) {
+            yield return ("headless cancellation stops an inherited-pipe successor after the relay exits", () => Relay(true));
+            yield return ("headless launch retains both roots after pipe EOF and reports the successor exit code", () => Relay(false));
+            yield return ("a delayed JVM behind a non-Java relay reports readiness and its own crash code", () => Relay(true, delayed: true));
+        } else if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+            yield return ("headless cancellation interrupts inherited Unix pipes without signaling an unverified orphan", UnixPipes);
         yield return ("launch admission remains atomic on workers without a synchronization context", Admission);
     }
 
@@ -208,6 +216,138 @@ internal static class LauncherSessionTests {
             !session.Instances.IsLocked(target.Game) && session.Games.Count == 1, "duplicate exit or missing release");
         other.Exited(0);
         Check(!session.Instances.IsAnyLocked && session.Games.Count == 0, "last exit retained locks");
+    }
+
+    private static void CanceledBeforeStart() {
+        using var root = new TemporaryRoot();
+        var session = new LauncherSession();
+        int events = 0;
+        session.GameChanged += _ => events++;
+        var launch = session.TryBeginLaunch(new(root.Create("version"), root.Create("game")))!;
+        var start = Program.CreateChildStartInfo(["--launch-boundary-child", "0", "must not run"]);
+        start.WorkingDirectory = launch.Target.Game;
+        Check(launch.RequestCancellation(), "early cancel was refused");
+        try {
+            GameProcessRunner.RunAsync(launch, start, default).GetAwaiter().GetResult();
+            throw new Exception("pre-canceled launch returned success");
+        } catch (OperationCanceledException) { }
+        Check(events == 0 && !File.Exists(Path.Combine(start.WorkingDirectory, "args")) &&
+            launch.Settled.IsCompleted && !session.Instances.IsAnyLocked, "canceled launch created a child or retained its lease");
+    }
+
+    private static bool EntryExited(int pid) {
+        try { using var entry = Process.GetProcessById(pid); return entry.HasExited; }
+        catch (ArgumentException) { return true; }
+    }
+
+    private static void Relay(bool inheritPipes, bool delayed = false) {
+        using var root = new TemporaryRoot();
+        var session = new LauncherSession();
+        var events = new ConcurrentQueue<GameProcessSnapshot>();
+        session.GameChanged += events.Enqueue;
+        string directory = root.Create("game");
+        // Match the desktop's JVM classifier with a controlled executable, no installed Java needed.
+        string java = Path.Combine(directory, "java.exe");
+        File.Copy(Path.Combine(Environment.SystemDirectory, "cmd.exe"), java);
+        string release = Path.Combine(directory, "exit");
+        string wrapper = Directory.CreateDirectory(Path.Combine(directory, "wrapper")).FullName;
+        string relay = delayed ? "\"%ComSpec%\" /d /q /c wrapper.cmd" : ".\\java.exe /d /q /c game.cmd";
+        File.WriteAllText(Path.Combine(directory, "relay.cmd"),
+            "@echo off\r\nstart \"\" /b " + relay + (inheritPipes ? "" : " >nul 2>&1") + "\r\nexit /b 0\r\n");
+        var child = Program.CreateChildStartInfo(["--launch-boundary-child", "23", GameHandoffTests.ChildMode]);
+        var start = new ProcessStartInfo(java, "/d /q /c relay.cmd") {
+            WorkingDirectory = directory, UseShellExecute = false, CreateNoWindow = true
+        };
+        start.Environment["LF_TEST_EXE"] = child.FileName;
+        string args = string.Join(" ", child.ArgumentList.Select((argument, index) => {
+            start.Environment["LF_TEST_ARG" + index] = argument;
+            return $"\"%LF_TEST_ARG{index}%\"";
+        }));
+        File.WriteAllText(Path.Combine(directory, "game.cmd"), $"@echo off\r\n\"%LF_TEST_EXE%\" {args}\r\nexit /b %errorlevel%\r\n");
+        if (delayed) {
+            start.Environment["ComSpec"] = Path.Combine(Environment.SystemDirectory, "cmd.exe");
+            File.WriteAllText(Path.Combine(directory, "wrapper.cmd"),
+                $"@echo off\r\ncd wrapper\r\n\"%LF_TEST_EXE%\" {args} >nul 2>&1\r\ncd ..\r\n.\\java.exe /d /q /c game.cmd\r\n");
+        }
+        using var unrelated = Process.Start(new ProcessStartInfo(java, "/d /q /c set /p waiting=") {
+            WorkingDirectory = directory, UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true
+        })!;
+        var launch = session.TryBeginLaunch(new(root.Create("version"), directory))!;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var run = GameProcessRunner.RunAsync(launch, start, timeout.Token);
+        try {
+            if (delayed) {
+                Check(SpinWait.SpinUntil(() => EntryExited(events.First().ProcessId), 5000) && !run.IsCompleted &&
+                    session.Instances.IsLocked(directory), "the non-Java wrapper lost its reservation");
+                File.WriteAllText(Path.Combine(wrapper, "exit"), "");
+            }
+            Check(SpinWait.SpinUntil(() => events.Any(e => e.Change == GameProcessChange.Followed) &&
+                (!inheritPipes || events.Any(e => e.Ready)), 8000), "the owned successor was not observed");
+            var successor = events.Single(e => e.Change == GameProcessChange.Followed);
+            using var observed = Process.GetProcessById(successor.ProcessId);
+            Check(!run.IsCompleted && !observed.HasExited && !launch.Settled.IsCompleted &&
+                session.Instances.IsLocked(directory) && session.Instances.IsLocked(launch.Target.Version),
+                "entry exit or pipe EOF released the game early");
+            if (inheritPipes && !delayed) {
+                timeout.Cancel();
+                try {
+                    run.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+                    throw new Exception("inherited pipe cancellation returned success");
+                } catch (OperationCanceledException) { }
+            } else {
+                File.WriteAllText(release, "");
+                var result = run.WaitAsync(TimeSpan.FromSeconds(8)).GetAwaiter().GetResult();
+                Check(result.ProcessId == observed.Id && result.ExitCode == 23 && result.Ready == inheritPipes,
+                    "the successful relay masked the successor's readiness or crash");
+            }
+            Check(observed.HasExited && !unrelated.HasExited && launch.Settled.IsCompleted &&
+                events.Count(e => e.LastGame) == 1 && !session.HasRunningGames && !session.Instances.IsAnyLocked,
+                "process cancellation crossed the job boundary or failed to settle exactly once");
+        } finally {
+            File.WriteAllText(Path.Combine(wrapper, "exit"), "");
+            File.WriteAllText(release, "");
+            timeout.Cancel();
+            unrelated.StandardInput.Close();
+            Check(unrelated.WaitForExit(5000), "unrelated control did not exit");
+            try { run.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult(); } catch (OperationCanceledException) { }
+        }
+    }
+
+    private static void UnixPipes() {
+        using var root = new TemporaryRoot();
+        var session = new LauncherSession();
+        string directory = root.Create("game");
+        var launch = session.TryBeginLaunch(new(root.Create("version"), directory))!;
+        var start = new ProcessStartInfo("/bin/sh") { WorkingDirectory = directory, UseShellExecute = false };
+        start.ArgumentList.Add("-c");
+        start.ArgumentList.Add("""
+            ( echo 'Created textures test-atlas'
+              i=0
+              while [ ! -f exit ] && [ "$i" -lt 150 ]; do sleep 0.1; i=$((i+1)); done
+              : > finished ) &
+            """);
+        using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var run = GameProcessRunner.RunAsync(launch, start, cancel.Token);
+        try {
+            Check(SpinWait.SpinUntil(() => session.Games.SingleOrDefault() is { Ready: true } game &&
+                EntryExited(game.ProcessId), 5000), "relay did not exit while leaving the pipes open");
+            Check(!run.IsCompleted && session.Instances.IsLocked(directory), "pipe owner was ignored before cancellation");
+            cancel.Cancel();
+            try {
+                run.WaitAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult();
+                throw new Exception("canceling inherited pipes returned success");
+            } catch (OperationCanceledException) { }
+            Check(!launch.Settled.IsCompleted && session.HasActiveGame && session.Instances.IsLocked(directory) &&
+                launch.PreserveNativeDirectory && !session.StopGame(launch.SessionId),
+                "cancellation published an unverified exit or allowed native library cleanup");
+        } finally {
+            File.WriteAllText(Path.Combine(directory, "exit"), "");
+            Check(SpinWait.SpinUntil(() => File.Exists(Path.Combine(directory, "finished")), 3000),
+                "unverified process was stopped or failed to finish");
+        }
+        Check(launch.Settled.Wait(3000) && !session.HasRunningGames && !session.Instances.IsAnyLocked &&
+            launch.PreserveNativeDirectory, "pipe EOF did not finish the reservation safely");
     }
 
     private static void Admission() {
