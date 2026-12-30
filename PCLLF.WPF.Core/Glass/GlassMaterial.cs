@@ -11,7 +11,7 @@ using Microsoft.Win32;
 namespace PCLLF.Wpf.Glass;
 
 /// <summary>Inherited material context shared by a launcher shell and its nested glass surfaces.</summary>
-public static class GlassMaterial {
+public static partial class GlassMaterial {
     public static readonly DependencyProperty WallpaperSourceProperty = DependencyProperty.RegisterAttached(
         "WallpaperSource", typeof(ImageSource), typeof(GlassMaterial),
         new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.Inherits, OnContextChanged));
@@ -30,10 +30,6 @@ public static class GlassMaterial {
     public static readonly DependencyProperty OpacityMultiplierProperty = DependencyProperty.RegisterAttached(
         "OpacityMultiplier", typeof(double), typeof(GlassMaterial),
         new FrameworkPropertyMetadata(1d, FrameworkPropertyMetadataOptions.Inherits, OnContextChanged),
-        value => value is double number && double.IsFinite(number) && number >= 0 && number <= 1);
-    public static readonly DependencyProperty MinimumBackdropOpacityProperty = DependencyProperty.RegisterAttached(
-        "MinimumBackdropOpacity", typeof(double), typeof(GlassMaterial),
-        new FrameworkPropertyMetadata(0d, FrameworkPropertyMetadataOptions.Inherits, OnContextChanged),
         value => value is double number && double.IsFinite(number) && number >= 0 && number <= 1);
     public static readonly DependencyProperty FallbackColorProperty = DependencyProperty.RegisterAttached(
         "FallbackColor", typeof(Color), typeof(GlassMaterial),
@@ -74,8 +70,6 @@ public static class GlassMaterial {
         (GlassSystemPreferences.TransparencyEnabled || GetWallpaperSource(element) is not null);
     public static double GetOpacityMultiplier(DependencyObject element) => (double)element.GetValue(OpacityMultiplierProperty);
     public static void SetOpacityMultiplier(DependencyObject element, double value) => element.SetValue(OpacityMultiplierProperty, value);
-    public static double GetMinimumBackdropOpacity(DependencyObject element) => (double)element.GetValue(MinimumBackdropOpacityProperty);
-    public static void SetMinimumBackdropOpacity(DependencyObject element, double value) => element.SetValue(MinimumBackdropOpacityProperty, value);
     public static Color GetFallbackColor(DependencyObject element) => (Color)element.GetValue(FallbackColorProperty);
     public static void SetFallbackColor(DependencyObject element, Color value) {
         element.SetValue(FallbackColorProperty, value);

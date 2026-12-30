@@ -21,7 +21,8 @@
       <Using Namespace="System.Xml.Linq" />
       <Code Type="Fragment" Language="cs"><![CDATA[
         foreach (var source in Sources) {
-            var target = Path.Combine(DirectoryName, source.ItemSpec);
+            var link = source.GetMetadata("Link");
+            var target = Path.Combine(DirectoryName, string.IsNullOrEmpty(link) ? source.ItemSpec : link);
             Directory.CreateDirectory(Path.GetDirectoryName(target));
             var markup = File.ReadAllText(source.GetMetadata("FullPath"))
                 .Replace("assembly=PCLLF.Presentation\"", "assembly=PCLLF.Classic.Presentation\"")

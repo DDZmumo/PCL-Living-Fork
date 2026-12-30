@@ -23,14 +23,15 @@ internal sealed class ChunkDecoder
     int version;
     int? baseY;
     bool ungenerated;
+    List<string>? starts;
 
     internal static ChunkColumnData? Parse(ChunkKey key, ReadOnlyMemory<byte> data, CancellationToken ct,
-        int? surfaceCeiling = null)
+        int? surfaceCeiling = null, List<string>? structures = null)
     {
         var reader = new ChunkNbt(data, ct);
         if (reader.Byte() != 10) throw new InvalidDataException();
         reader.StringBytes();
-        var decoder = new ChunkDecoder();
+        var decoder = new ChunkDecoder {starts=structures};
         decoder.Root(ref reader, key, false);
         // Partial chunks often carry 24 air palettes and a real biome before any terrain
         // exists. Only the vanilla generation status distinguishes them from a dug-out save.
@@ -47,6 +48,8 @@ internal sealed class ChunkDecoder
                 ungenerated = BiomeKey.Short(r.Text()) is "empty" or "structure_starts" or "structure_references" or "biomes";
             }
             else if (!level && t == 10 && name.SequenceEqual("Level"u8)) Root(ref r, key, true);
+            else if (starts != null && t == 10 && (name.SequenceEqual("structures"u8) || name.SequenceEqual("Structures"u8)))
+                StructureStarts(ref r,key,starts);
             else if (t == 3 && name.SequenceEqual("xPos"u8)) { if (r.Int() != key.ChunkX) throw new InvalidDataException(); }
             else if (t == 3 && name.SequenceEqual("zPos"u8)) { if (r.Int() != key.ChunkZ) throw new InvalidDataException(); }
             else if (t == 3 && name.SequenceEqual("yPos"u8)) baseY = checked(r.Int() * 16);
@@ -76,6 +79,31 @@ internal sealed class ChunkDecoder
                 }
             }
             else r.Skip(t);
+        }
+    }
+    // Read only real structure starts. References in overlapping chunks are
+    // not additional instances and invalid starts are not generated features.
+    static void StructureStarts(ref ChunkNbt reader,ChunkKey key,List<string> starts)
+    {
+        while (reader.Next(out int type,out var name))
+        {
+            if (type!=10 || !(name.SequenceEqual("starts"u8) || name.SequenceEqual("Starts"u8))) {reader.Skip(type);continue;}
+            while (reader.Next(out int item,out _))
+            {
+                if (item!=10 || starts.Count>=64) {reader.Skip(item);continue;}
+                string? id=null;
+                int? x=null,z=null;
+                while (reader.Next(out int field,out var keyName))
+                {
+                    if (field==8 && keyName.SequenceEqual("id"u8)) id=reader.Text();
+                    else if (field==3 && keyName.SequenceEqual("ChunkX"u8)) x=reader.Int();
+                    else if (field==3 && keyName.SequenceEqual("ChunkZ"u8)) z=reader.Int();
+                    else reader.Skip(field);
+                }
+                if (x==key.ChunkX && z==key.ChunkZ && id is {Length:>0 and <=150} &&
+                    !id.Equals("INVALID",StringComparison.OrdinalIgnoreCase) &&
+                    id.All(c=>char.IsAsciiLetterOrDigit(c) || c is ':' or '/' or '_' or '-' or '.')) starts.Add(id);
+            }
         }
     }
     static string LegacyBiome(int id) => id switch

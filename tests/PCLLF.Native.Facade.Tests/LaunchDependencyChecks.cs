@@ -50,11 +50,11 @@ internal static class LaunchDependencyChecks
                 Options = () => new(), SelectedInstance = () => instance, SelectedJava = () => null!,
                 FilterUserName = (value, _) => value, FilterAccessToken = (value, _) => value, Debug = () => false,
                 ReadBoolean = (_, _) => true, DependencyContext = (_, _, _) => context,
-                DispatchWait = action => action(), AcquireInstance = (_, _) => true, Hint = (_, _) => { },
-                ConfirmDependencies = (_, plan, reviewOnly) => {
+                AcquireInstance = (_, _) => true, Hint = (_, _) => { },
+                DecideDependencies = (_, plan, reviewOnly, _) => {
                     prompts.Add(reviewOnly ? "返回 Mod 管理" : plan!.ActionText);
                     Native.Check(prompts.Count <= 2, "A repeated repair was offered indefinitely.");
-                    return reviewOnly ? 2 : 1;
+                    return PCLCS.Applications.DependencyDecision.FromDialog(reviewOnly ? 2 : 1, plan);
                 }
             });
             var log = new PCLCS.MinecraftLaunchLog(recordForExport: true);

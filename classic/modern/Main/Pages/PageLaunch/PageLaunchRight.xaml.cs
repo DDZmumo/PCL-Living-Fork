@@ -7,6 +7,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using MeloongCore;
 using PCLCS;
+using LauncherContentDownload = PCLCS.Applications.LauncherContentDownload;
 using RecentWorldAnimations = PCLCS.RecentWorldAnimationHost<PCL.ModAnimation.AniData>;
 using RecentWorldController = PCLCS.RecentWorldPageController<PCL.ModMinecraft.McInstance, PCL.RecentWorld, PCL.ModAnimation.AniData>;
 using RecentWorldHost = PCLCS.RecentWorldPageHost<PCL.ModMinecraft.McInstance, PCL.RecentWorld>;
@@ -117,10 +118,10 @@ namespace PCL
                 RefreshSettings = new Action<FrameworkElement>(Control => SettingService.RefreshSettings(Control)),
                 Hint = new Action<string>(Text => ModMain.Hint(Text)),
                 ChangeToLaunchPage = new Action(() => ModMain.FrmMain.PageChange((FormMain.PageStackData)FormMain.PageType.Launch)),
-                HtmlReplace = PCLLF.Classic.ClassicFrontend.ExpandContentTokens,
-                XmlReplace = PCLLF.Classic.ClassicFrontend.ExpandContentTokens,
-                Request = address => LauncherContentDownload.FetchTextAsync(address, LauncherContentDownload.MarkupBytes).GetAwaiter().GetResult(),
-                ParseXaml = PCLLF.Classic.ClassicFrontend.RenderCustomContent,
+                HtmlReplace = LauncherMarkup.ExpandContentTokens,
+                XmlReplace = LauncherMarkup.ExpandContentTokens,
+                Request = address => LauncherApplicationServices.Session.Content.FetchTextAsync(address, LauncherContentDownload.MarkupBytes).GetAwaiter().GetResult(),
+                ParseXaml = LauncherMarkup.ParseFragment,
                 RetryMessage = new Func<string, string, int>((Text, Title) => ModMain.MyMsgBox(Text, Title, LauncherText.Get("重试"), LauncherText.Get("取消"))),
                 StartOnline = new Action<(string Address, bool ShouldRefresh)>(Input => OnlineLoader.Start(Input)),
                 ResetOnlineInput = new Action<(string Address, bool ShouldRefresh)>(Input => OnlineLoader.Input = Input)

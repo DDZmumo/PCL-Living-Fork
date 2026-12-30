@@ -7,7 +7,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using Microsoft.Win32;
 
 namespace PCLCS;
 
@@ -51,9 +50,7 @@ public sealed class LfRegistryStorage {
         public ILegacySettingsStore Source = null!;
         public string Name = "";
         public object Value = null!, Destination = null!;
-#pragma warning disable CA1416 // Registry kinds are inert metadata; actual stores are supplied by the host.
-        public RegistryValueKind Kind, DestinationKind;
-#pragma warning restore CA1416
+        public SettingValueKind Kind, DestinationKind;
         public bool Added, Deleted;
     }
 
@@ -68,9 +65,7 @@ public sealed class LfRegistryStorage {
                 foreach (string name in OwnedNames) {
                     object? value = source.GetValue(name, null, true);
                     if (value is null) continue;
-#pragma warning disable CA1416
                     moves.Add(new Move { Source = source, Name = name, Value = value, Kind = source.GetValueKind(name) });
-#pragma warning restore CA1416
                 }
             }
             if (moves.Count == 0) { migrated = true; return; }
@@ -105,7 +100,8 @@ public sealed class LfRegistryStorage {
                         if (Equal(current, move.Value) && move.Source.GetValueKind(move.Name) == move.Kind) continue;
                         if (current is not null) { restored = false; continue; }
                         move.Source.SetValue(move.Name, move.Value, move.Kind);
-                        if (!Equal(move.Source.GetValue(move.Name, null, true), move.Value)) restored = false;
+                        if (!Equal(move.Source.GetValue(move.Name, null, true), move.Value) ||
+                            move.Source.GetValueKind(move.Name) != move.Kind) restored = false;
                     } catch { restored = false; }
                 }
                 // If source restoration was uncertain, retain the complete new copy.
@@ -135,9 +131,7 @@ public sealed class LfRegistryStorage {
             bool externalSelected = destination.GetValue("LfSkinSiteActive", null, true)?.ToString() == "1" &&
                 !string.IsNullOrEmpty(destination.GetValue("LfSkinSiteSelection", null, true)?.ToString());
             string selection = externalSelected ? "3" : previous is "5" or "Ms" ? "5" : "0";
-#pragma warning disable CA1416
-            destination.SetValue(LoginTypeName, selection, RegistryValueKind.String);
-#pragma warning restore CA1416
+            destination.SetValue(LoginTypeName, selection, SettingValueKind.String);
         }
     }
     public string? ReadRegistry(string path, string name, string? fallback) {
@@ -146,9 +140,7 @@ public sealed class LfRegistryStorage {
     }
     public void WriteRegistry(string path, string name, string? value) {
         using ILegacySettingsStore store = open(Resolve(FolderFromPath(path), name), true, true) ?? throw new IOException("无法打开设置注册表项。");
-#pragma warning disable CA1416
-        store.SetValue(name, value ?? "", RegistryValueKind.String);
-#pragma warning restore CA1416
+        store.SetValue(name, value ?? "", SettingValueKind.String);
     }
     public bool HasRegistry(string path, string name) {
         using ILegacySettingsStore? store = open(Resolve(FolderFromPath(path), name), false, false);
@@ -171,8 +163,8 @@ public sealed class LfRegistryStorage {
             return owner.open(target, write, write && (create || target == Folder));
         }
         public object? GetValue(string name, object? fallback = null, bool doNotExpandEnvironmentNames = false) { using var store = Store(name, false); return store?.GetValue(name, fallback, doNotExpandEnvironmentNames) ?? fallback; }
-        public RegistryValueKind GetValueKind(string name) { using var store = Store(name, false); return (store ?? throw new IOException("Missing Registry value.")).GetValueKind(name); }
-        public void SetValue(string name, object value, RegistryValueKind kind) { using var store = Store(name, true); (store ?? throw new IOException("Missing Registry store.")).SetValue(name, value, kind); }
+        public SettingValueKind GetValueKind(string name) { using var store = Store(name, false); return (store ?? throw new IOException("Missing Registry value.")).GetValueKind(name); }
+        public void SetValue(string name, object value, SettingValueKind kind) { using var store = Store(name, true); (store ?? throw new IOException("Missing Registry store.")).SetValue(name, value, kind); }
         public void DeleteValue(string name, bool throwOnMissingValue) { using var store = Store(name, true); if (store is null && throwOnMissingValue) throw new IOException("Missing Registry store."); store?.DeleteValue(name, throwOnMissingValue); }
         public void Dispose() { }
     }

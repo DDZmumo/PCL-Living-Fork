@@ -28,6 +28,24 @@ public sealed class ModDownloadDependencyPlan<TVersion> where TVersion : Resourc
     public ResourceProjectModelData? PrimaryProject;
     public TVersion? PrimaryVersion;
     public bool CanInstall => Problems.Count == 0 && Dependencies.All(value => value.Failure is null);
+    private Applications.ModDownloadSelection? primary;
+    private (string Id, bool Installed, Applications.ModDownloadSelection? File)[]? selected;
+    internal void CaptureSelection() {
+        primary = new(PrimaryVersion!);
+        selected = Dependencies.Select(item => (item.ProjectId, item.Installed,
+            item.Version is null ? null : new Applications.ModDownloadSelection(item.Version))).ToArray();
+    }
+    internal void ValidateSelection(TVersion version) {
+        if (primary is null || selected?.Length != Dependencies.Count) throw new IOException("未确认有效的前置清单。");
+        primary.Validate(version);
+        for (int i = 0; i < selected.Length; i++) {
+            var item = Dependencies[i];
+            if (item.ProjectId != selected[i].Id || item.Installed != selected[i].Installed ||
+                item.Version is null || selected[i].File is not { } file)
+                throw new IOException("已确认的前置清单已变化。");
+            file.Validate(item.Version);
+        }
+    }
 }
 
 /// <summary>Build a bounded, dependency-first proposal. No download or install is performed here.</summary>
@@ -77,6 +95,7 @@ public sealed class ModDownloadDependencyResolver<TVersion> where TVersion : Res
                 plan.Problems.Add("不同模组使用了相同的文件名，请分别选择保存位置。");
         } catch (OperationCanceledException) { throw; }
         catch (Exception error) { token.ThrowIfCancellationRequested(); plan.Problems.Add("无法完整读取必需前置：" + error.Message); }
+        finally { plan.CaptureSelection(); }
         return plan;
 
         TVersion Metadata(TVersion version, string? expectedProject) {

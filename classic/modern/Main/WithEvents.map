@@ -517,10 +517,6 @@ PCL.PageLoginNideSkin	TextEmail	global::System.Windows.Controls.TextBlock
 PCL.PageLoginNideSkin	BtnEdit	global::PCL.MyIconButton
 PCL.PageLoginNideSkin	BtnExit	global::PCL.MyIconButton
 PCL.PageLoginNideSkin	Skin	global::PCL.MySkin
-PCL.PageOtherAbout	PanBack	global::PCL.MyScrollViewer
-PCL.PageOtherAbout	PanMain	global::System.Windows.Controls.StackPanel
-PCL.PageOtherAbout	ItemAboutPcl	global::PCL.MyListItem
-PCL.PageOtherAbout	BtnAboutUpdate	global::PCL.MyButton
 PCL.PageOtherHelp	PanBack	global::PCL.MyScrollViewer
 PCL.PageOtherHelp	PanMain	global::System.Windows.Controls.StackPanel
 PCL.PageOtherHelp	SearchBox	global::PCL.MySearchBox

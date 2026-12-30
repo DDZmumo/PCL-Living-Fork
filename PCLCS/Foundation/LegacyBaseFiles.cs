@@ -81,11 +81,16 @@ public static partial class LegacyBaseOperations {
         return content is not null && content.ContainsKey(key);
     }
     public static void WriteIni(string fileName, string key, string? value, ConcurrentDictionary<string, ConcurrentDictionary<string, string>> cache) {
-        try {
-            string normalized = IniPath(fileName);
-            if (MmcIniConfiguration.QueueOrAdmit(normalized, [(NormalizeIniKey(key), value)], cache, out var admission)) return;
-            using (admission) UpdateIniValueCore(normalized, key, _ => value, cache);
-        } catch (Exception ex) { Logger.Error(ex, $"写入文件失败（{fileName} → {key}:{value}）", LogBehavior.Toast); }
+        try { WriteIniChecked(fileName, key, value, cache); }
+        catch (Exception ex) { Logger.Error(ex, $"写入文件失败（{fileName} → {key}:{value}）", LogBehavior.Toast); }
+    }
+
+    /// <summary>Same MMC admission and verified ordinary write as WriteIni, with failure visible to the owning transaction.</summary>
+    public static void WriteIniChecked(string fileName, string key, string? value,
+        ConcurrentDictionary<string, ConcurrentDictionary<string, string>> cache) {
+        string normalized = IniPath(fileName);
+        if (MmcIniConfiguration.QueueOrAdmit(normalized, [(NormalizeIniKey(key), value)], cache, out var admission)) return;
+        using (admission) UpdateIniValueCore(normalized, key, _ => value, cache);
     }
 
     /// <summary>

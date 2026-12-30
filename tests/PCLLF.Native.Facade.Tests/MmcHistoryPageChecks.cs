@@ -39,7 +39,7 @@ internal static class MmcHistoryPageChecks {
         private readonly List<PageInstanceRestorePoints> pages = [];
         private readonly List<string> errors = [];
         private readonly List<(string Text, string Title)> details = [];
-        private readonly LegacyLoaderHost<ModLoader.LoaderBase, ModBase.LoadState, LauncherLoadingState> scheduler;
+        private readonly ModLoader.DesktopLoaderHost scheduler;
         private readonly string root, game, source, legacyHistory;
         private readonly ModMinecraft.McInstance owner;
         private readonly MmcInstanceInspection initial;
@@ -51,7 +51,7 @@ internal static class MmcHistoryPageChecks {
             this.files = files;
             var oldOwner = LauncherInstanceContext.Instance;
             restore.Push(() => LauncherInstanceContext.Instance = oldOwner);
-            scheduler = (LegacyLoaderHost<ModLoader.LoaderBase, ModBase.LoadState, LauncherLoadingState>)Native.Field(typeof(ModLoader), "NativeLoaderHost").GetValue(null)!;
+            scheduler = ModLoader.Desktop;
             Action previousRefresh = scheduler.RefreshExtraDownload;
             restore.Push(() => scheduler.RefreshExtraDownload = previousRefresh);
             scheduler.RefreshExtraDownload = () => { };

@@ -89,7 +89,7 @@ public sealed partial class LegacyMainWindowController<TStack, TInstance, TAnima
             Window.Topmost = false;
             view.PanBack().RenderTransform = null;
             Window.Opacity = Math.Clamp(host.ReadInteger("UiLauncherTransparent") / 1000d + 0.4, 0, 1);
-            host.WriteSizeSaveable(true);
+            // The factory enables size persistence once the host commits this window.
             HwndSource activeSource = (HwndSource)PresentationSource.FromVisual(Window);
             activeSource.AddHook(host.WindowHook);
             host.StartAnimationLoop();

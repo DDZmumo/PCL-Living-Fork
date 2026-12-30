@@ -310,7 +310,7 @@ public sealed partial class GlassSurface : Border {
             if (!UiEffects.Available) return;
             var previous = _wallpaper.Effect as GlassCompositeEffect;
             var current = GlassCompositeEffect.Configure(_owner, size, previous,
-                0);
+                GlassMaterial.GetMinimumBackdropOpacity(_owner));
             if (ReferenceEquals(previous, current)) return;
             _wallpaper.Effect = current;
             _wallpaper.InvalidateVisual();
@@ -458,6 +458,12 @@ public sealed partial class GlassSurface : Border {
                     (Brush?)GlassMaterial.GetFallbackBrush(owner) ?? OpaqueBrush(GlassMaterial.GetFallbackColor(owner));
             }
             double opacity = transparent ? owner.TintOpacity * GlassMaterial.GetOpacityMultiplier(owner) : 1;
+            double baseOpacity = owner.BackdropBaseOpacity(transparent, background, opacity);
+            if (baseOpacity > 0) {
+                drawingContext.PushOpacity(baseOpacity);
+                drawingContext.DrawGeometry((Brush?)GlassMaterial.GetFallbackBrush(owner) ?? OpaqueBrush(GlassMaterial.GetFallbackColor(owner)), null, outer);
+                drawingContext.Pop();
+            }
             if (opacity < 0.999) drawingContext.PushOpacity(opacity);
             drawingContext.DrawGeometry(background, null, outer);
             if (opacity < 0.999) drawingContext.Pop();

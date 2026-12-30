@@ -1,9 +1,8 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using System.Text;
 using MeloongCore;
-using Microsoft.Win32.SafeHandles;
+using PCLCS.Applications;
 
 namespace PCLCS;
 
@@ -16,7 +15,8 @@ internal static class OrdinaryInstallCleanupProof {
         internal readonly string? JsonName = jsonName;
         internal readonly bool Exclusive = exclusive;
         internal readonly byte[] Marker = Encoding.UTF8.GetBytes("PCLLF.OrdinaryInstall/v1\n" + Guid.NewGuid().ToString("N") + "\n" + root);
-        internal string? DirectoryIdentity;
+        internal DirectoryBinding? Directory;
+        internal DirectoryBinding? Parent;
     }
     private static readonly ConditionalWeakTable<object, Proof> proofs = new();
     internal static void Register(object task, string folder, string instanceName) {
@@ -28,46 +28,52 @@ internal static class OrdinaryInstallCleanupProof {
     internal static void RegisterExclusive(object task, string folder, string instanceName) {
         string root = MmcCanonicalPaths.ForTrustedRoot(folder);
         string leaf = Path.GetFileName(root);
-        if (!string.Equals(instanceName, leaf, StringComparison.OrdinalIgnoreCase))
+        MmcInstancePaths.ValidateSegments(instanceName);
+        if (!string.Equals(instanceName, leaf, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
             throw new IOException("实例名称与安装目标目录不一致。");
         // Record the claim even before it succeeds so a losing task cannot use legacy cleanup.
-        proofs.Add(task, new(root, leaf + ".json", exclusive: true));
+        string parent = Path.GetDirectoryName(root) ?? throw new IOException("缺少安装父目录。");
+        while (!Directory.Exists(parent))
+            parent = Path.GetDirectoryName(parent) ?? throw new IOException("缺少安装父目录。");
+        proofs.Add(task, new(root, leaf + ".json", exclusive: true) { Parent = DirectoryBinding.Capture(parent) });
     }
     internal static bool HasExclusiveClaim(IEnumerable<object> tasks) =>
         tasks.Any(task => proofs.TryGetValue(task, out var proof) && proof.Exclusive);
 
     internal static void AssertOwned(object task) {
-        if (!proofs.TryGetValue(task, out var proof) || !proof.Exclusive || proof.DirectoryIdentity is null || !Matches(proof))
+        if (!proofs.TryGetValue(task, out var proof) || !proof.Exclusive || proof.Directory is null || !Matches(proof))
             throw new IOException("本次安装已失去目标目录的所有权。");
     }
 
     internal static void WriteMarker(object task, string folder) {
         const string original = "用于临时地在 PCL 的版本列表中屏蔽此版本。";
-        if (!proofs.TryGetValue(task, out var proof) || proof.JsonName is null || !OperatingSystem.IsWindows()) { FileUtils.Write(Path.Combine(folder, ".pclignore"), original); return; }
+        if (!proofs.TryGetValue(task, out var proof) || proof.JsonName is null) { FileUtils.Write(Path.Combine(folder, ".pclignore"), original); return; }
         lock (proof) {
             if (proof.Exclusive) {
-                if (proof.DirectoryIdentity is not null) { AssertOwned(task); return; }
-                if (!PathUtils.IsSame(MmcCanonicalPaths.ForTrustedRoot(folder), proof.Root) || MmcInstancePaths.Attributes(proof.Root) is not null)
+                if (proof.Directory is not null) { AssertOwned(task); return; }
+                proof.Parent!.Validate();
+                if (!string.Equals(MmcCanonicalPaths.ForTrustedRoot(folder), proof.Root, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)
+                    || MmcInstancePaths.Attributes(proof.Root) is not null)
                     throw new IOException("安装目标目录已被占用。");
                 string parent = Path.GetDirectoryName(proof.Root)!;
                 Directory.CreateDirectory(parent);
                 MmcInstancePaths.EnsureNoLinks(parent);
-                MmcOwnedImportReservation.CreateExclusiveDirectory(PathUtils.ForApi(proof.Root));
-                string directoryIdentity = Identity(proof.Root);
+                MmcOwnedImportReservation.CreateExclusiveDirectory(OperatingSystem.IsWindows() ? PathUtils.ForApi(proof.Root) : proof.Root);
+                var directoryIdentity = DirectoryBinding.Capture(proof.Root);
                 MmcDurableFiles.WriteNew(Path.Combine(proof.Root, ".pclignore"), proof.Marker);
-                proof.DirectoryIdentity = directoryIdentity;
+                proof.Directory = directoryIdentity;
                 return;
             }
             Directory.CreateDirectory(folder);
             string marker = Path.Combine(folder, ".pclignore");
-            if (proof.DirectoryIdentity is not null) {
+            if (proof.Directory is not null) {
                 if (!Matches(proof)) throw new IOException("本次普通安装的目录或标识已变化，已保留现场。");
                 return;
             }
             if (File.Exists(marker)) return; // An existing marker never becomes this task's nonce.
-            string identity = Identity(proof.Root);
+            var identity = DirectoryBinding.Capture(proof.Root);
             MmcDurableFiles.WriteNew(marker, proof.Marker);
-            proof.DirectoryIdentity = identity;
+            proof.Directory = identity;
         }
     }
     internal static bool TryAuthorize(IEnumerable<object> tasks, string folder, out bool hasProof, out string? refusal) {
@@ -78,8 +84,8 @@ internal static class OrdinaryInstallCleanupProof {
                 if (!proofs.TryGetValue(task, out var proof)) continue;
                 hasProof = true;
                 root ??= MmcCanonicalPaths.ForTrustedRoot(folder);
-                if (!string.Equals(root, proof.Root, StringComparison.OrdinalIgnoreCase)) continue;
-                if (proof.DirectoryIdentity is null || proof.JsonName is null) throw new IOException("本次普通安装尚未取得同名 JSON、目录身份和 nonce 证明，已保留现场。");
+                if (!string.Equals(root, proof.Root, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)) continue;
+                if (proof.Directory is null || proof.JsonName is null) throw new IOException("本次普通安装尚未取得同名 JSON、目录身份和 nonce 证明，已保留现场。");
                 if (!Matches(proof))
                     throw new IOException("普通安装的目标目录身份或 nonce 标识已变化。");
                 if (Directory.Exists(Path.Combine(proof.Root, "saves")) || Directory.Exists(Path.Combine(proof.Root, "versions")))
@@ -105,23 +111,12 @@ internal static class OrdinaryInstallCleanupProof {
     }
     private static bool Matches(Proof proof) {
         string marker = Path.Combine(proof.Root, ".pclignore"); MmcInstancePaths.EnsureNoLinks(marker);
-        if (Identity(proof.Root) != proof.DirectoryIdentity) return false;
+        proof.Parent?.Validate();
+        proof.Directory!.Validate(proof.Root);
         using var input = new FileStream(marker, FileMode.Open, FileAccess.Read, FileShare.Read);
         if (input.Length != proof.Marker.Length) return false;
         byte[] bytes = new byte[proof.Marker.Length]; int offset = 0;
         while (offset < bytes.Length) { int count = input.Read(bytes, offset, bytes.Length - offset); if (count == 0) return false; offset += count; }
         return input.ReadByte() == -1 && bytes.AsSpan().SequenceEqual(proof.Marker);
     }
-    private static string Identity(string root) {
-        MmcInstancePaths.EnsureNoLinks(root);
-        using var handle = CreateFileW(PathUtils.ForApi(root), 0, 7, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero);
-        if (handle.IsInvalid || !GetFileInformationByHandle(handle, out var info)) throw new IOException("无法确认本次普通安装的目录身份。", new Win32Exception(Marshal.GetLastWin32Error()));
-        if ((info.Attributes & (uint)FileAttributes.Directory) == 0 || (info.Attributes & (uint)FileAttributes.ReparsePoint) != 0) throw new IOException("普通安装目标目录角色已变化。");
-        return $"{info.Volume:x8}:{info.IndexHigh:x8}{info.IndexLow:x8}:{info.CreationHigh:x8}{info.CreationLow:x8}";
-    }
-    [StructLayout(LayoutKind.Sequential)] private struct Information {
-        internal uint Attributes, CreationLow, CreationHigh, AccessLow, AccessHigh, WriteLow, WriteHigh, Volume, SizeHigh, SizeLow, Links, IndexHigh, IndexLow;
-    }
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr security, uint creation, uint flags, IntPtr template);
-    [DllImport("kernel32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool GetFileInformationByHandle(SafeFileHandle handle, out Information information);
 }

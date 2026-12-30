@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Threading;
 using MeloongCore;
 using MeloongCore.Extensions;
 using Microsoft.VisualBasic.CompilerServices;
@@ -30,12 +29,8 @@ public sealed class LegacyOfflineLoginPage<TLegacy, TMs, TServer> {
         string name = PageExists ? ReadName().Replace("¨", "").Trim() : "";
         return host.CreateLegacy(new LegacyLoginInput { UserName = name });
     }
-    public string IsVaild(TLegacy LoginData) {
-        if (host.LegacyName(LoginData).Trim() == "") return "玩家名不能为空！";
-        if (host.LegacyName(LoginData).Contains("\"")) return "玩家名不能包含英文引号！";
-        if (host.HasSelectedInstance() && host.SelectedVersionValid() && host.SelectedVanillaVersion() >= new Version(20, 0, 3) && host.LegacyName(LoginData).Trim().Length > 16) return "自 1.20.3 起，玩家名至多只能包含 16 个字符！";
-        return "";
-    }
+    public string IsVaild(TLegacy LoginData) => PCLCS.Applications.OfflineLoginPolicy.ValidateName(host.LegacyName(LoginData),
+        () => host.HasSelectedInstance() && host.SelectedVersionValid() ? host.SelectedVanillaVersion() : null);
     public static bool SuppressSpace(int CaretIndex, int TextLength) => CaretIndex == TextLength || CaretIndex == 0;
     public void TextChanged() {
         view.RestartSkin();
@@ -124,7 +119,7 @@ public sealed class LegacyMicrosoftLoginPage<TLegacy, TMs, TServer> {
     public LegacyMicrosoftLoginPage(LegacyLoginHost<TLegacy, TMs, TServer> host, LegacyMicrosoftLoginView view) { this.host = host; this.view = view; }
     public void Reload(bool KeepInput) {
         int before = view.SelectedIndex(); view.ClearItems(); view.AddNewAccount();
-        try { foreach (var account in JObject.Parse(host.ReadString("LoginMsJson"))) view.AddAccount(account.Key, () => account.Value!.ToString()); }
+        try { foreach (var account in JObject.Parse(host.ReadString("LoginMsJson"))) view.AddAccount(account.Key); }
         catch (Exception) { Logger.Error("微软账号列表暂时无法读取，原始数据已保留。", LogBehavior.Toast); }
         view.SelectIndex(KeepInput ? Math.Max(0, before) : 0);
     }
@@ -135,32 +130,13 @@ public sealed class LegacyMicrosoftLoginPage<TLegacy, TMs, TServer> {
     }
     public TMs GetLoginData(bool PageExists) {
         if (!PageExists) return host.CreateMs(new LegacyLoginInput { PopulateMsBasic = true, RefreshToken = host.ReadString("CacheMsV2OAuthRefresh"), UserName = host.ReadString("CacheMsV2Name") });
-        TMs result = default!;
-        host.RunInUiWait(() => {
-            if (view.SelectedIndex() == 0) result = host.CreateMs(new LegacyLoginInput());
-            else { object? item = view.SelectedItem(); result = host.CreateMs(new LegacyLoginInput { PopulateMsBasic = true, RefreshToken = view.AccountToken(item), UserName = view.AccountName(item) }); }
-        });
-        return result;
+        if (view.SelectedIndex() <= 0 || view.SelectedItem() is not { } selected)
+            return host.CreateMs(new LegacyLoginInput());
+        string name = view.AccountName(selected);
+        var saved = JObject.Parse(host.ReadString("LoginMsJson")).Property(name, StringComparison.OrdinalIgnoreCase);
+        if (saved?.Value is not JValue { Value: string token } || string.IsNullOrWhiteSpace(token))
+            throw new OperationCanceledException();
+        return host.CreateMs(new LegacyLoginInput { PopulateMsBasic = true, RefreshToken = token, UserName = saved.Name });
     }
     public string IsVaild(TMs LoginData) => string.IsNullOrEmpty(host.MsRefreshToken(LoginData)) ? "请在登录账号后再启动游戏！" : "";
-    public void LoginClick(Func<TMs> GetLoginData, Action? succeeded = null) {
-        view.EnableAccounts(false); view.EnableLogin(false); view.SetLoginText("0%");
-        host.RunInNewThread(() => {
-            try {
-                host.MsLogin.Start(GetLoginData(), true);
-                while (host.MsLogin.State() == LegacyLoginTaskState.Loading) { host.RunInUi(() => view.SetLoginText(Math.Round(host.MsLogin.Progress() * 100) + "%")); Thread.Sleep(50); }
-                if (host.MsLogin.State() == LegacyLoginTaskState.Finished) host.RunInUi(() => {
-                    host.RefreshLaunchPage(false, true);
-                    succeeded?.Invoke();
-                });
-                else if (host.MsLogin.State() == LegacyLoginTaskState.Canceled) throw new OperationCanceledException();
-                else if (host.MsLogin.Error() is null) throw new Exception("未知错误！");
-                else throw new Exception(host.MsLogin.Error()!.Message, host.MsLogin.Error());
-            } catch (Exception error) {
-                if (error.IsCanceled()) return;
-                if (host.MicrosoftLoginFailed != null) host.MicrosoftLoginFailed(error);
-                else host.Hint(PCLCS.LauncherText.Get("未能完成正版登录，请稍后重试。"), LegacyLoginHint.Red);
-            } finally { host.RunInUi(() => { view.EnableAccounts(true); view.EnableLogin(true); view.SetLoginText("登录"); }); }
-        }, "Ms Login");
-    }
 }

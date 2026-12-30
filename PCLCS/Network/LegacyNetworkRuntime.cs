@@ -245,8 +245,20 @@ public sealed partial class LegacyNetworkRuntime<TSource, TThread, TFile, TDownl
         }
     }
 
-    public byte[] SendRequest(string Url, HttpMethod Method, object? Content = null, Dictionary<string, string>? Headers = null, bool SimulateBrowserHeaders = false, int Timeout = 25000, Encoding? Encoding = null)
+    public byte[] SendRequest(string Url, HttpMethod Method, object? Content = null, Dictionary<string, string>? Headers = null, bool SimulateBrowserHeaders = false, int Timeout = 25000, Encoding? Encoding = null) =>
+        SendRequestCore(Url, Method, Content, Headers, SimulateBrowserHeaders, Timeout, Encoding, default);
+
+    private byte[] SendRequestCore(string Url, HttpMethod Method, object? Content, Dictionary<string, string>? Headers,
+        bool SimulateBrowserHeaders, int Timeout, Encoding? Encoding, CancellationToken cancellation)
     {
+        CancellationTokenSource Deadline() {
+            cancellation.ThrowIfCancellationRequested();
+            if (!cancellation.CanBeCanceled) return new CancellationTokenSource(Timeout);
+            var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+            linked.CancelAfter(Timeout);
+            return linked;
+        }
+        cancellation.ThrowIfCancellationRequested();
         if (Host.InUi() && !Url.Contains("//127."))
             throw new Exception("在 UI 线程执行了网络请求");
         HttpRequestMessage? request = null;
@@ -280,13 +292,13 @@ public sealed partial class LegacyNetworkRuntime<TSource, TThread, TFile, TDownl
             Retrier.Attempt(delay: _ => TimeSpan.FromMilliseconds(200), isRetryAllowed: error => error is FileNotFoundException || error is IOException, action: attempt =>
             {
                 cancelToken?.Dispose();
-                cancelToken = new CancellationTokenSource(Timeout);
+                cancelToken = Deadline();
                 HttpRequestMessage clone = request.Clone();
                 try
                 {
                     response = Host.Waiter.Result(standardClient.SendAsync(clone, HttpCompletionOption.ResponseHeadersRead, cancelToken.Token), cancelToken, Timeout);
                 }
-                catch (Exception error) when (IsCorruptHttpCache(error))
+                catch (Exception error) when (!cancellation.IsCancellationRequested && IsCorruptHttpCache(error))
                 {
                     // A damaged entry in the on-disk HTTP cache fails while being read back, before any network access
                     // ("Error parsing HTTP message header ..."). Drop the cache and fetch this request directly.
@@ -302,8 +314,8 @@ public sealed partial class LegacyNetworkRuntime<TSource, TThread, TFile, TDownl
             });
             byte[] responseBytes;
             cancelToken!.Dispose();
-            cancelToken = new CancellationTokenSource(Timeout);
-            using (Stream responseStream = Host.Waiter.Result(response!.Content.ReadAsStreamAsync(), cancelToken, Timeout))
+            cancelToken = Deadline();
+            using (Stream responseStream = Host.Waiter.Result(response!.Content.ReadAsStreamAsync(cancelToken.Token), cancelToken, Timeout))
             {
                 using var output = new MemoryStream();
                 Host.Waiter.Result(responseStream.CopyToAsync(output, 81920, cancelToken.Token), cancelToken, Timeout);
@@ -317,6 +329,9 @@ public sealed partial class LegacyNetworkRuntime<TSource, TThread, TFile, TDownl
             }
 
             return responseBytes;
+        }
+        catch (Exception) when (cancellation.IsCancellationRequested) {
+            throw new OperationCanceledException(cancellation);
         }
         catch (HttpRequestException)
         {
@@ -352,7 +367,15 @@ public sealed partial class LegacyNetworkRuntime<TSource, TThread, TFile, TDownl
 #pragma warning restore SYSLIB0014
     }
 
-    public string NetRequestByClient(string Url, HttpMethod? Method = null, object? Content = null, string? ContentType = null, string? Accept = "*/*", int Timeout = 25000, string[, ]? Headers = null, bool RequireJson = false, Encoding? Encoding = null, bool SimulateBrowserHeaders = false, bool MakeLog = true)
+    public string NetRequestByClient(string Url, HttpMethod? Method = null, object? Content = null, string? ContentType = null, string? Accept = "*/*", int Timeout = 25000, string[, ]? Headers = null, bool RequireJson = false, Encoding? Encoding = null, bool SimulateBrowserHeaders = false, bool MakeLog = true) =>
+        RequestByClient(Url, Method, Content, ContentType, Accept, Timeout, Headers, RequireJson, Encoding, SimulateBrowserHeaders, MakeLog, default);
+
+    public string ReadDownloadMetadata(MinecraftDownloadRequest request) =>
+        RequestByClient(request.Url, request.Method, request.Content, request.ContentType, request.Accept, request.Timeout,
+            null, request.RequireJson, request.Encoding, request.SimulateBrowserHeaders, true, request.Cancellation);
+
+    private string RequestByClient(string Url, HttpMethod? Method, object? Content, string? ContentType, string? Accept,
+        int Timeout, string[,]? Headers, bool RequireJson, Encoding? Encoding, bool SimulateBrowserHeaders, bool MakeLog, CancellationToken cancellation)
     {
         if (Method is null)
             Method = HttpMethod.Get;
@@ -369,7 +392,8 @@ public sealed partial class LegacyNetworkRuntime<TSource, TThread, TFile, TDownl
                 HeaderDictionary["Content-Type"] = ContentType;
             if (Accept is not null)
                 HeaderDictionary["Accept"] = Accept;
-            string Result = SendRequest(Url, Method, Content, HeaderDictionary, Timeout: Timeout, Encoding: Encoding, SimulateBrowserHeaders: SimulateBrowserHeaders).GetString(Encoding);
+            string Result = SendRequestCore(Url, Method, Content, HeaderDictionary, SimulateBrowserHeaders, Timeout, Encoding, cancellation).GetString(Encoding);
+            cancellation.ThrowIfCancellationRequested();
             // 检查结果是否为完整 JSON（在 #6683 中可能返回空，在被 GFW 截断时可能不完整）
             // 在此处检查并报错，可以让 NetRequestByClientRetry 等方法进行重试
             if (RequireJson)
@@ -420,16 +444,19 @@ public sealed partial class LegacyNetworkRuntime<TSource, TThread, TFile, TDownl
     public void NetDownloadByClient(string Url, string LocalPath, bool SimulateBrowserHeaders = false)
     {
         Logger.Info($"通过网络请求直接下载小文件：{Url} → {LocalPath}");
+        var destination = new DownloadPublication(LocalPath);
+        using var claim = Host.Installations?.Invoke().ClaimDownload(destination.Target, new LegacyNetworkIoCounter());
         int RetryCount = 0;
         Retry:
             ;
         try
         {
-            FileUtils.Write(LocalPath, SendRequest(Url, HttpMethod.Get, SimulateBrowserHeaders: SimulateBrowserHeaders));
+            var bytes = SendRequest(Url, HttpMethod.Get, SimulateBrowserHeaders: SimulateBrowserHeaders);
+            using var candidate = destination.Stage(output => output.Write(bytes));
+            candidate.Publish();
         }
         catch (Exception ex)
         {
-            FileUtils.Delete(LocalPath);
             ex.ThrowIfCanceled();
             if (RetryCount < 2)
             {

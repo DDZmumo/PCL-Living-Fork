@@ -80,11 +80,11 @@ public static partial class MicrosoftLoginNetwork {
                             failures = 0;
                             continue;
                         }
-                        if (reason is "authorization_declined" or "access_denied") throw new Exception("$你已拒绝 Microsoft 登录授权。");
+                        if (reason is "authorization_declined" or "access_denied") throw new MicrosoftLoginMessage("$你已拒绝 Microsoft 登录授权。");
                         if (reason == "expired_token") throw Expired();
                         if (body.Contains("Account security interrupt"))
-                            throw new Exception("$该账号由于安全问题无法登陆，请前往微软账户页获取更多信息。");
-                        if (body.Contains("service abuse")) throw new Exception("$非常抱歉，该账号已被微软封禁，无法登录。");
+                            throw new MicrosoftLoginMessage("$该账号由于安全问题无法登陆，请前往微软账户页获取更多信息。");
+                        if (body.Contains("service abuse")) throw new MicrosoftLoginMessage("$非常抱歉，该账号已被微软封禁，无法登录。");
                         if (body.Contains("AADSTS70000")) return new LegacyLaunchDeviceResult { Kind = LegacyLaunchDeviceResultKind.Restart };
                     }
                     var kind = Classify(error, out var status);
@@ -98,6 +98,6 @@ public static partial class MicrosoftLoginNetwork {
         } catch (OperationCanceledException) when (!cancellation.IsCancellationRequested && expiry.IsCancellationRequested) {
             throw Expired();
         }
-        static Exception Expired() => new("$登录验证码已过期，请重新登录。");
+        static Exception Expired() => new MicrosoftLoginMessage("$登录验证码已过期，请重新登录。");
     }
 }

@@ -12,6 +12,7 @@ using MeloongCore;
 using MeloongCore.Wpf.Extensions;
 using Newtonsoft.Json.Linq;
 using PCLCS;
+using PCLCS.Applications;
 
 namespace PCL
 {
@@ -53,8 +54,24 @@ namespace PCL
 
         private static WorldBackupHost<ModMinecraft.McInstance> CreateHost()
         {
-            WorldBackupHost<ModMinecraft.McInstance> @init = new WorldBackupHost<ModMinecraft.McInstance>();
-            return (@init.RemoveExtendedPrefix = PathUtils.RemoveExtendedPrefix, @init.ProfileAddress = new Func<string, string>(Name => Name == "world-backups" ? System.IO.Path.Combine(BackupStorage.Root, Name) : LocalGameData.Address(Name)), @init.GameFolder = new Func<ModMinecraft.McInstance, string>(Instance => Instance.PathIndie), @init.VersionPath = new Func<ModMinecraft.McInstance, string>(Instance => Instance.PathVersion), @init.Retention = new Func<ModMinecraft.McInstance, int>(Instance => BackupPreferences.WorldRetention(Instance)), @init.AutoEnabled = AutoEnabled, @init.Watchers = SnapshotWatchers, @init.WorldLabel = new Func<string, string>(Folder => WorldMetadata.ReadDetails(Folder)?.Name), @init.FormatSize = new Func<long, string>(Length => StringUtils.FormatByteSize(Length)), @init.Warn = new Action<Exception, string>((Ex, Message) => Logger.Warn(Ex, Message)), @init.UiBusy = new Func<bool>(() => WorldBackupsUi.IsBusy), @init.Dispatch = new Action<Action>(Work => ModBase.RunInUi(Work)), @init.NotifyChanged = PublishChanged, @init.OpenFolder = new Action<string>(Folder => ModBase.OpenExplorer(Folder)), @init.Hint = PublishHint, @init).@init;
+            return new WorldBackupHost<ModMinecraft.McInstance> {
+                RemoveExtendedPrefix = PathUtils.RemoveExtendedPrefix,
+                ProfileAddress = name => name == "world-backups" ? System.IO.Path.Combine(BackupStorage.Root, name) : LocalGameData.Address(name),
+                GameFolder = instance => BackupApplicationService.GameFolder(instance),
+                VersionPath = instance => instance.PathVersion,
+                Retention = instance => BackupPreferences.WorldRetention(instance),
+                AutoEnabled = AutoEnabled,
+                Watchers = SnapshotWatchers,
+                SessionActive = (path, exited) => LauncherApplicationServices.Session.HasGameAt(path, exited),
+                WorldLabel = folder => WorldMetadata.ReadDetails(folder)?.Name,
+                FormatSize = length => StringUtils.FormatByteSize(length),
+                Warn = (error, message) => Logger.Warn(error, message),
+                UiBusy = () => WorldBackupsUi.IsBusy,
+                Dispatch = action => ModBase.RunInUi(action),
+                NotifyChanged = PublishChanged,
+                OpenFolder = folder => ModBase.OpenExplorer(folder),
+                Hint = PublishHint
+            };
         }
 
         internal static bool AutoEnabled(ModMinecraft.McInstance instance) =>
@@ -223,15 +240,15 @@ namespace PCL
         {
             return new WorldBackupWorkflowHost<ModMinecraft.McInstance>()
             {
-                GameFolder = new Func<ModMinecraft.McInstance, string>(Instance => Instance.PathIndie),
+                Session = () => LauncherApplicationServices.Session,
+                GameFolder = instance => BackupApplicationService.GameFolder(instance),
                 VersionPath = new Func<ModMinecraft.McInstance, string>(Instance => Instance.PathVersion),
                 InstanceName = new Func<ModMinecraft.McInstance, string>(Instance => Instance.Name),
                 Retention = new Func<ModMinecraft.McInstance, int>(Instance => BackupPreferences.WorldRetention(Instance)),
-                LauncherBusy = new Func<bool>(() => ModLaunch.McLaunchLoader.State == ModBase.LoadState.Loading || ModpackUpdateFlow.IsUpdating || EnvironmentHistoryUi.IsBusy || ModMinecraft.McInstanceLock.IsAnyLocked || PageInstanceMod.UpdatingInstanceModFolders.Any()),
+                LauncherBusy = BackupStorage.Updating,
                 SamePath = new Func<string, string, bool>((Left, Right) => PathUtils.IsSame(Left, Right)),
                 Confirm = new Func<string, string, string, int>((Text, Title, Accept) => ModMain.MyMsgBox(Text, Title, Accept, "取消", IsWarn: true)),
-                Hint = WorldBackups.PublishHint,
-                Dispatch = new Action<Action>(Work => ModBase.RunInUi(Work)),
+                Hint = (message, error) => ModBase.RunInUi(() => WorldBackups.PublishHint(message, error)),
                 StartWork = StartWork
             };
         }
@@ -241,7 +258,7 @@ namespace PCL
             Service.Start(Instance, RestoreId, DeleteIds, WorldIdentifier);
         }
 
-        // 原 Loader/Worker、版本锁、停止事件和任务栏生命周期仍由 LF 平台管理。
+        // 业务层已预约版本和实际存档目录，在此绑定真实工作线程。
         private static bool StartWork(ModMinecraft.McInstance Instance, WorldBackupWork Work)
         {
             var StepLoader = new ModLoader.LoaderTask<string, string>(Work.StepName, Task => {
@@ -251,13 +268,9 @@ namespace PCL
             });
             var Loader = new ModLoader.LoaderCombo<string>(Work.Title, new[] { StepLoader }) { OnStateChanged = ModDownloadLib.LoaderStateChangedHintOnly };
             var Worker = new RedoableWorker(LoaderFileOperation.CreateWorkload(Loader, Instance.PathVersion));
-            bool BrowseOnly = Work.SnapshotReservation();
-            if (!(BrowseOnly ? ModMinecraft.McInstanceLock.TryAcquireSnapshot(Worker, Instance.PathVersion) : ModMinecraft.McInstanceLock.TryAcquire(Worker, Instance.PathVersion)))
-                return false;
-            Worker.Stopped += () => Work.Stopped();
-            Worker.Start();
+            if (!Work.TryStart(Worker)) return false;
             ModLoader.LoaderTaskbarAdd(Loader);
-            ModMain.FrmMain.BtnExtraDownload.ShowRefresh();
+            ModMain.FrmMain?.BtnExtraDownload?.ShowRefresh();
             return true;
         }
     }

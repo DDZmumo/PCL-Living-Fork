@@ -7,7 +7,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using System.Windows.Threading;
+using PCLCS.Applications;
 
 namespace PCL;
 
@@ -20,8 +20,7 @@ internal sealed record AccountIdentity(string Name, ImageSource? Avatar, string 
 
 /// <summary>
 /// Account operations shared by the classic account panel, the classic account page and the workbench workspace.
-/// Every action still runs through the original login pages (<see cref="PageLaunchLeft"/>, <see cref="PageLoginMs"/>,
-/// <see cref="PageLoginMsSkin"/>, <see cref="PageLoginLegacy"/>), which own sessions, saved accounts and skins.
+/// Login pages provide the current selection. The launcher session owns active account requests.
 /// </summary>
 internal static class ClassicAccountOps
 {
@@ -50,7 +49,7 @@ internal static class ClassicAccountOps
     internal static bool SiteMode => InstanceLogin.Active.Method == ModLaunch.McLoginType.Auth || GlassSkinSites.CurrentForDisplay() is not null;
 
     internal static bool MicrosoftSignedIn(PageLaunchLeft source) =>
-        ModMain.FrmLoginMsSkin is { } skin && source.PanLogin.Children.Contains(skin);
+        !string.IsNullOrEmpty(Settings.Get<string>("CacheMsV2OAuthRefresh"));
 
     internal static AccountMethod CurrentMethod(PageLaunchLeft source) => InstanceLogin.Active.Method switch {
         ModLaunch.McLoginType.Auth => AccountMethod.External,
@@ -62,7 +61,8 @@ internal static class ClassicAccountOps
     /// <summary>Microsoft or offline: leaves a skin-site character first, then switches the original method tab.</summary>
     internal static void UseMethod(PageLaunchLeft source, AccountMethod method)
     {
-        if (method == AccountMethod.External) return;
+        if (method == AccountMethod.External || LauncherApplicationServices.IsAccountOperationActive() ||
+            LauncherApplicationServices.IsLaunchActive()) return;
         if (!InstanceLogin.AllowSwitch(method == AccountMethod.Microsoft ? ModLaunch.McLoginType.Ms : ModLaunch.McLoginType.Legacy)) return;
         MyRadioButton target = method == AccountMethod.Microsoft ? source.RadioLoginType5 : source.RadioLoginType0;
         if (GlassSkinSites.IsActive)
@@ -89,8 +89,7 @@ internal static class ClassicAccountOps
     }
 
     /// <summary>
-    /// Selects a saved Microsoft account in the original login page. An instance
-    /// picker keeps the current session available until the new sign-in succeeds.
+    /// Selects a saved account without discarding the current session.
     /// </summary>
     internal static void UseMicrosoft(PageLaunchLeft source, string name, Action? after = null, Action? succeeded = null) => ViaLoginPage(source, page =>
     {
@@ -110,41 +109,32 @@ internal static class ClassicAccountOps
 
     private static void ViaLoginPage(PageLaunchLeft source, Action<PageLoginMs> act, Action? after)
     {
-        if (!InstanceLogin.AllowSwitch(ModLaunch.McLoginType.Ms) || MicrosoftLoginProgress() != null) return;
-        var selection = InstanceLogin.Picking;
-        bool switching = CurrentMethod(source) != AccountMethod.Microsoft;
+        if (!InstanceLogin.AllowSwitch(ModLaunch.McLoginType.Ms) || LauncherApplicationServices.IsAccountOperationActive() ||
+            LauncherApplicationServices.IsLaunchActive() || LauncherApplicationServices.Session.IsSwitching) return;
         UseMethod(source, AccountMethod.Microsoft);
-        if (selection != null && MicrosoftSignedIn(source)) {
-            // Populate the original selector without discarding the working session.
-            var selector = ModMain.FrmLoginMs ??= new PageLoginMs();
-            if (!selector.BtnLogin.IsEnabled) return;
-            selector.Reload(false);
-            act(selector);
-            after?.Invoke();
-            return;
-        }
-        if (MicrosoftSignedIn(source) && ModMain.FrmLoginMsSkin is { } skin) skin.BtnExit.PerformClick();
-        else if (!switching && ModMain.FrmLoginMs is PageLoginMs loginPage) { act(loginPage); after?.Invoke(); return; }
-        // Signing out or changing the method swaps the original login page; act once it is in place.
-        source.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
-        {
-            if (!ReferenceEquals(selection, InstanceLogin.Picking) || selection is { Current: false }) return;
-            if (InstanceLogin.Active.Allows(ModLaunch.McLoginType.Ms) && ModMain.FrmLoginMs is PageLoginMs page) act(page);
-            after?.Invoke();
-        }));
+        // This selector may be off screen while the current session remains in use.
+        // Do not animate a logout or defer input capture to a later dispatcher turn.
+        var selector = ModMain.FrmLoginMs ??= new PageLoginMs();
+        if (!selector.BtnLogin.IsEnabled) return;
+        selector.Reload(false);
+        act(selector);
+        after?.Invoke();
     }
 
     internal static void SignOutMicrosoft(PageLaunchLeft source)
     {
-        if (MicrosoftSignedIn(source)) ModMain.FrmLoginMsSkin?.BtnExit.PerformClick();
+        if (!MicrosoftSignedIn(source)) return;
+        try {
+            LauncherApplicationServices.Accounts.SignOut(AccountProvider.Microsoft);
+            source.RefreshPage(false, true);
+        } catch (Exception) { Logger.Error("退出登录未能保存，原有账号状态已保留。请稍后重试。", LogBehavior.Toast); }
     }
 
     /// <summary>Microsoft sign-in progress (one overall value), or null when no sign-in is running.</summary>
-    internal static double? MicrosoftLoginProgress()
-    {
-        var loader = ModLaunch.McLoginMsLoader;
-        return loader is not null && loader.State == ModBase.LoadState.Loading ? Math.Clamp(loader.Progress, 0, 1) : null;
-    }
+    internal static AccountLoginSnapshot? MicrosoftLogin => LauncherApplicationServices.Session.Accounts.ReadSnapshot()
+        is { Provider: AccountProvider.Microsoft, Task.WorkloadActive: true } login ? login : null;
+
+    internal static double? MicrosoftLoginProgress() => MicrosoftLogin?.Task.Progress;
 
     // ---------- Offline ----------
 
@@ -167,7 +157,8 @@ internal static class ClassicAccountOps
     /// </summary>
     internal static bool UseOffline(PageLaunchLeft source, string name)
     {
-        if (!InstanceLogin.AllowSwitch(ModLaunch.McLoginType.Legacy)) return false;
+        if (!InstanceLogin.AllowSwitch(ModLaunch.McLoginType.Legacy) || LauncherApplicationServices.IsLaunchActive() ||
+            LauncherApplicationServices.IsAccountOperationActive()) return false;
         name = name.Replace("¨", string.Empty).Trim();
         if (name.Length == 0) return false;
         try
@@ -271,6 +262,7 @@ internal static class ClassicAccountOps
     {
         try
         {
+            using var approval = new GlassSkinSites.InteractiveConsent();
             await GlassSkinSites.UseCharacter(character, chooseSite ? InstanceLogin.SiteChoice.Capture() : null, transport, cancellationToken);
             source.RefreshPage(false, false);
             ModMain.FrmLoginAuthSkin?.Reload(false);

@@ -5,8 +5,8 @@ using Newtonsoft.Json.Linq;
 
 namespace PCLLF.Native.Facade.Tests;
 
-// The genuine modern Main is the subject. Transport callbacks supply fixture
-// bytes; no Core replacement, application entry point or external HTTP is run.
+// Invoke the genuine modern adapter. Only the Windows host is a replacement candidate.
+// Transport callbacks supply fixture bytes without launching the product or making HTTP requests.
 internal static partial class NativeUpdateChecks
 {
     private const string Updater = "PCL.ModLauncherUpdate";
@@ -16,15 +16,18 @@ internal static partial class NativeUpdateChecks
     internal static void Run(FixtureEnvironment environment)
     {
         Native.Check(OperatingSystem.IsWindows(), "Updater acceptance requires real Windows filesystem/process/mutex semantics.");
-        Native.Check(Native.Type(Updater).Assembly == Native.Main && Native.Main == typeof(PCL.Application).Assembly,
-            "Updater acceptance must reference the actual Main, not a stand-in assembly.");
+        Native.Check(Native.Type(Updater).Assembly == Native.Main && Native.Main == typeof(PCL.Application).Assembly &&
+            Native.Main.GetName().Name == "PCLLF.Modern", "Updater acceptance must use the actual modern adapter.");
+        string source = Native.HostPath;
+        Native.Check(Path.IsPathFullyQualified(source) && File.Exists(source) &&
+            AssemblyName.GetAssemblyName(source).Name == "LivingPCL" &&
+            !Native.Full(source).Equals(Native.Full(Native.Main.Location), StringComparison.OrdinalIgnoreCase),
+            "Updater acceptance needs the real Windows host and a separate modern frontend.");
         string root = Path.Combine(environment.Data, "updater-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         try
         {
             VersionsUrlsAssetsAndManifest();
-            string source = Native.Main.Location;
-            Native.Check(File.Exists(source), "Actual managed Main assembly is unavailable in the complete staged output.");
             CandidateIdentity(root, source);
             Replacements(root, source);
             WorkflowAndCancellation(root, source);
@@ -163,20 +166,24 @@ internal static partial class NativeUpdateChecks
             "Untrusted selected release asset was accepted.");
         Pass("REL-03", "all original asset precedence assertions and actual canonical filename; ambiguity/foreign candidate refused");
 
-        string hash = Hash(Native.Main.Location);
+        string hash = Hash(Native.HostPath);
         foreach (string name in new[] { "LivingPCL2-Re-1.0.1.exe", "PCL Living Fork - 1.2.0.exe" })
             Native.Check((string)Call("ManifestHash", hash + "  " + name, name)! == hash, "Original SHA256 manifest/space parsing changed.");
         Native.Check((string)Call("ManifestHash", hash.ToUpperInvariant() + " *" + actualName + "\r\n", actualName)! == hash,
             "Uppercase/star/CRLF SHA256 record changed.");
         Reject(() => Call("ManifestHash", hash + "  unrelated.exe", actualName), "Wrong manifest candidate name was accepted.");
         Reject(() => Call("ManifestHash", new string('z', 64) + "  " + actualName, actualName), "Nonhexadecimal manifest hash was accepted.");
-        Pass("REL-04", "actual Main SHA256, historical/spaced names and exact manifest candidate identity");
+        Pass("REL-04", "actual host SHA256, historical/spaced names and exact manifest candidate identity");
     }
 
     private static void CandidateIdentity(string root, string source)
     {
-        Native.Check(Bool("IsLivingExecutable", source), "Actual Main managed assembly was not recognized as LF.");
+        Native.Check(Bool("IsLivingExecutable", source), "Actual managed Windows host was not recognized as LF.");
         Call("ValidateExecutable", source, Hash(source));
+        string frontend = Native.Main.Location;
+        Native.Check(!Bool("IsLivingExecutable", frontend), "Modern frontend was mistaken for the host.");
+        Reject(() => Call("ValidateExecutable", frontend, Hash(frontend)),
+            "A valid checksum cannot authorize replacement by a UI module.");
         Reject(() => Call("ValidateExecutable", source, new string('0', 64)), "Wrong SHA256 candidate was accepted.");
         string foreign = Path.Combine(root, "foreign-test-host.exe");
         File.Copy(typeof(NativeUpdateChecks).Assembly.Location, foreign);
@@ -186,6 +193,6 @@ internal static partial class NativeUpdateChecks
         string before = Hash(target);
         Reject(() => Call("ReplaceExecutable", source, target, Hash(source), false), "A foreign executable target was overwritten.");
         Native.Check(Hash(target) == before, "Foreign target changed despite rejected identity.");
-        Pass("REL-05", "real Main role+SHA accepted; foreign real test assembly/correct hash rejected as candidate and untouched target");
+        Pass("REL-05", "real host accepted; UI and test assemblies with correct hashes rejected, target preserved");
     }
 }

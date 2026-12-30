@@ -12,10 +12,23 @@ namespace PCLCS;
 /// LF Java initialization, legacy settings migration, selection and download orchestration.
 /// Ported from LF ModJava.vb (PCL baseline 5ef81e4); uses the existing LF Java/JavaUtils cache.
 /// </summary>
-public sealed partial class LegacyJavaService<TInstance>(LegacyJavaHost<TInstance> host) where TInstance : class {
-    private readonly SemaphoreSlim javaLock = new(1, 1);
-    private int completedJavaSearches;
-    private RedoableWorker<List<LegacyJavaRuntime>>? downloadListWorker;
+public sealed partial class LegacyJavaService<TInstance>(LegacyJavaHost<TInstance> host,
+    Applications.JavaSelectionSession? session = null) where TInstance : class {
+    private readonly Applications.JavaSelectionSession selection = session ?? new();
+
+    public event Action<JavaCatalogChange, string?>? CatalogChanged;
+    public event Action<TInstance?, JavaSelectionIssue>? SelectionFailed;
+
+    private void Changed(JavaCatalogChange kind, string? detail = null) {
+        if (CatalogChanged is not { } observers) return;
+        foreach (Action<JavaCatalogChange, string?> observer in observers.GetInvocationList()) {
+            try { observer(kind, detail); }
+            catch (Exception error) { Logger.Warn(error, "处理 Java 列表更新时出错"); }
+        }
+    }
+
+    public Task RefreshListAsync(CancellationToken token, ProgressProvider? progress) =>
+        JavaUtils.RefreshListAsync(token, progress, host.JavaDiscovery?.Invoke());
 
     public void JavaInit() {
         try {
@@ -24,7 +37,7 @@ public sealed partial class LegacyJavaService<TInstance>(LegacyJavaHost<TInstanc
                     Logger.Warn("正在从老版本迁移 Java 列表");
                     List<Java> oldJavaList = host.ReadString("LaunchArgumentJavaAll", null).DeserializeJson<JArray>()!
                         .Select(javaObject => new Java(javaObject!["Path"]!.ToString())).ToList();
-                    oldJavaList = JavaUtils.SortAsync(oldJavaList).Run();
+                    oldJavaList = JavaUtils.SortAsync(oldJavaList, default, null, host.JavaDiscovery?.Invoke()).Run();
                     Logger.Info($"已从老版本设置中发现 {oldJavaList.Count} 个 Java");
                     string selectedJavaSetting = host.ReadString("LaunchArgumentJavaSelect", null);
                     string selectedJava = selectedJavaSetting.StartsWithF("{")
@@ -46,21 +59,27 @@ public sealed partial class LegacyJavaService<TInstance>(LegacyJavaHost<TInstanc
                 Logger.Info($"共有 {list.Count} 个可用的 Java：\r\n- {list.Select(j => j.ToString()).Join("\r\n- ")}");
                 return;
             }
+            // Every initialization verifies the cache. Only the automatic
+            // empty-list search is shared across cold start and replacements.
+            if (Interlocked.CompareExchange(ref selection.Initialized, 1, 0) != 0) return;
             Logger.Warn("初始化未找到可用的 Java，将自动触发搜索");
-            host.RefreshWorker().Start();
+            var worker = host.RefreshWorker();
+            lock (worker) {
+                if (!worker.Running) worker.Start();
+            }
         } catch (Exception ex) {
+            Volatile.Write(ref selection.Initialized, 0);
             Logger.Error(ex, "初始化 Java 列表失败");
             lock (Configs.JavaList) Configs.JavaList.Reset();
         }
     }
 
-    public void ManuallyImportJava() {
+    public void ManuallyImportJava(string? newJavaPath) {
         if (PackGuard.Locked(PackFeature.Java)) return;
-        string? newJavaPath = host.SelectJavaExecutable();
         if (string.IsNullOrEmpty(newJavaPath)) return;
         Java newJava = new(PathUtils.RemoveLastPart(newJavaPath!));
         if (!newJava.CheckAsync().Run()) {
-            host.Hint("该 Java 存在异常，无法使用", LegacyJavaHintKind.Red);
+            Changed(JavaCatalogChange.ImportRejected);
             return;
         }
         if (PackGuard.Locked(PackFeature.Java)) return;
@@ -72,8 +91,7 @@ public sealed partial class LegacyJavaService<TInstance>(LegacyJavaHost<TInstanc
                 list.Insert(0, newJava);
             });
         }
-        host.Hint($"已将 Java 加入列表：{newJavaPath}", LegacyJavaHintKind.Green);
-        host.UpdateJavaLists();
+        Changed(JavaCatalogChange.Imported, newJavaPath);
     }
 
     public void ManuallyRemoveJava(Java javaEntry) {
@@ -83,27 +101,24 @@ public sealed partial class LegacyJavaService<TInstance>(LegacyJavaHost<TInstanc
                 .DistinctBy(list!.Append(javaEntry.Folder), s => s.Lower()).ToList());
             Configs.JavaList.Edit((ref ConcurrentList<Java>? list) => { list!.Remove(javaEntry); });
         }
-        host.Hint($"已将 Java 移除出列表：{javaEntry}", LegacyJavaHintKind.Green);
-        host.UpdateJavaLists();
-        host.ReloadCurrentJava();
+        Changed(JavaCatalogChange.Removed, javaEntry.ToString());
     }
 
     public void ManuallySearchJava(CancellationToken cancellationToken = default) {
-        host.RunInThread(() => {
-            Configs.JavaList.Get()!.ForAll(java => java.InvalidateChecked());
-            host.RefreshWorker().Start(cancellationToken: cancellationToken);
-            host.RefreshWorker().WaitIfRunningAsync(cancellationToken: cancellationToken).Run();
-            if (Configs.JavaList.Get()!.Any()) {
-                host.Hint("已找到 " + Configs.JavaList.Get()!.Count + " 个 Java！", LegacyJavaHintKind.Green);
-            } else {
-                host.Hint("未找到可用的 Java！", LegacyJavaHintKind.Red);
-            }
-        });
+        cancellationToken.ThrowIfCancellationRequested();
+        Configs.JavaList.Get()!.ForAll(java => java.InvalidateChecked());
+        var worker = host.RefreshWorker();
+        lock (worker) {
+            if (!worker.Running) worker.Start(cancellationToken: cancellationToken);
+        }
+        worker.WaitIfRunningAsync(cancellationToken: cancellationToken).Run();
+        cancellationToken.ThrowIfCancellationRequested();
+        Changed(JavaCatalogChange.Searched, Configs.JavaList.Get()!.Count.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
     private void MigrateInstanceJavaSettings(TInstance instance, CancellationToken c = default, ProgressProvider? p = null) {
         if (Configs.JavaMigrated.Get(host.Config(instance))) { p?.Skip(); return; }
-        host.DisableJavaSettings();
+        Changed(JavaCatalogChange.MigrationStarted);
         try {
             Logger.Info($"正在尝试迁移版本独立的 Java 设置（{host.InstanceName(instance)}）");
             string forcedJavaSetting = host.ReadString("VersionArgumentJavaSelect", instance);
@@ -119,17 +134,17 @@ public sealed partial class LegacyJavaService<TInstance>(LegacyJavaHost<TInstanc
                     }
                     Configs.JavaForced.Set(forcedJava, host.Config(instance));
                     host.WriteInteger("VersionArgumentJavaV2", 3, instance);
-                    host.UpdateJavaLists();
+                    Changed(JavaCatalogChange.ListUpdated);
                     Configs.JavaMigrated.Set(true, host.Config(instance));
                     p?.Finish();
                     return;
                 }
-                host.Hint("该版本的设置中强制指定的 Java 存在异常，该设置已重置", LegacyJavaHintKind.Red);
+                Changed(JavaCatalogChange.PreferenceReset);
                 p?.Set(0.4);
             } else {
                 p?.Set(0.4, true);
             }
-            List<Java> javaFound = JavaUtils.SearchFoldersAsync(true, [host.VersionPath(instance)], c, p?.SplitTo(1)).Run();
+            List<Java> javaFound = JavaUtils.SearchFoldersAsync(true, [host.VersionPath(instance)], c, p?.SplitTo(1), host.JavaDiscovery?.Invoke()).Run();
             if (javaFound.Any()) {
                 Logger.Info($"在版本文件夹中发现了 Java，将版本独立设置改为优先使用版本文件夹的 Java：{javaFound}");
                 host.WriteInteger("VersionArgumentJavaV2", 2, instance);
@@ -139,7 +154,7 @@ public sealed partial class LegacyJavaService<TInstance>(LegacyJavaHost<TInstanc
             }
             Configs.JavaMigrated.Set(true, host.Config(instance));
         } finally {
-            host.RestoreJavaSettings();
+            Changed(JavaCatalogChange.MigrationFinished);
         }
     }
 }

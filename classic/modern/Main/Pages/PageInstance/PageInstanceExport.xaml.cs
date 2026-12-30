@@ -320,8 +320,8 @@ namespace PCL
                 CreateCombo = this.CreateExportLoader,
                 StartCombo = new Action<global::PCL.ModLoader.LoaderCombo<global::System.String>>(Loader => Loader.Start()),
                 AddTaskbar = new Action<global::PCL.ModLoader.LoaderCombo<global::System.String>>(Loader => global::PCL.ModLoader.LoaderTaskbarAdd(Loader)),
-                RefreshDownload = new Action(() => global::PCL.ModMain.FrmMain.BtnExtraDownload.ShowRefresh()),
-                RibbleDownload = new Action(() => global::PCL.ModMain.FrmMain.BtnExtraDownload.Ribble()),
+                RefreshDownload = new Action(() => global::PCL.ModMain.FrmMain?.BtnExtraDownload?.ShowRefresh()),
+                RibbleDownload = new Action(() => global::PCL.ModMain.FrmMain?.BtnExtraDownload?.Ribble()),
                 QuoteLeft = new Func<global::System.Char>(() => global::PCL.ModBase.vbLQ),
                 QuoteRight = new Func<global::System.Char>(() => global::PCL.ModBase.vbRQ)
             };

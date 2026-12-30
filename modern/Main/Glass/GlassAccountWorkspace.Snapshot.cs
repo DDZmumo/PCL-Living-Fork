@@ -212,17 +212,5 @@ internal sealed partial class GlassAccountWorkspace
 
     // ---------- Login progress ----------
 
-    // Microsoft sign-in reports one overall progress value (no per-step names), so the caption stays general.
-    private bool _loginProgressVisible;
-
-    private void RefreshLoginProgress()
-    {
-        if (_siteBusy) { _loginProgressVisible = true; _loginTide.Update(true, _siteProgress, _siteCaption); return; }
-        var loader = ModLaunch.McLoginMsLoader;
-        bool active = loader is not null && loader.State == ModBase.LoadState.Loading;
-        if (!active && !_loginProgressVisible) return;
-        _loginProgressVisible = active;
-        double progress = active ? Math.Clamp(loader!.Progress, 0, 1) : 0;
-        _loginTide.Update(active, progress, progress < .9 ? LauncherText.Get("正在登录 Microsoft 账号") : LauncherText.Get("即将完成"));
-    }
+    private void RefreshLoginProgress() => _loginTide.Update(_siteBusy, _siteProgress, _siteCaption);
 }

@@ -73,7 +73,7 @@ internal sealed class SkinSiteException : Exception
 internal static partial class GlassSkinSites
 {
     private sealed record Selection(string Server, string Username, string ProfileId);
-    private static readonly object StoreGate = new();
+    private static object StoreGate => LauncherApplicationServices.Session.Accounts.SyncRoot;
     private static readonly HttpClient Http = CreateClient(followRedirects: false);
     private static readonly HttpClient Skins = CreateClient(followRedirects: true);
     private const int MaxProfileBytes = 256 * 1024;
@@ -155,17 +155,6 @@ internal static partial class GlassSkinSites
     }
 
     internal static void Deactivate() { lock (StoreGate) Settings.Set("LfSkinSiteActive", 0); }
-
-    internal static async Task<ModLaunch.McLoginResult> LoginForLaunch(SkinSiteCharacter requested, Func<bool> canceled, HttpClient? transport = null) {
-        var character = CurrentForLaunch();
-        if (character is null || !SameCharacter(character, requested)) throw new SkinSiteException(LauncherText.Get("外置登录角色已改变，请重新启动。"));
-        if (canceled()) throw new OperationCanceledException();
-        string previousAccess = character.Account.AccessToken, previousClient = character.Account.ClientToken;
-        await Select(character.Site, character.Account, character.Profile, transport).ConfigureAwait(false);
-        CommitCharacter(character, previousAccess, previousClient, activate: false, canceled);
-        return new ModLaunch.McLoginResult { Type = "Auth", Name = character.Profile.Name, Uuid = character.Profile.Id,
-            AccessToken = character.Account.AccessToken, ClientToken = character.Account.ClientToken };
-    }
 
     internal static async Task UseCharacter(SkinSiteCharacter requested, Dispatcher dispatcher, Func<bool> canceled, HttpClient? transport,
         InstanceLogin.SiteChoice? choice = null, CancellationToken cancellationToken = default) {

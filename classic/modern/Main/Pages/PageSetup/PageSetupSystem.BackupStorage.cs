@@ -54,14 +54,14 @@ public partial class PageSetupSystem {
     internal Action<string> ReportBackupStorageError = message => ModMain.MyMsgBox(message, LauncherText.Get("备份迁移未完成"), IsWarn: true);
 
     private void RefreshBackupStorage() {
+        bool changing = BackupStorage.IsChanging;
         string status = "";
-        try { TextBackupStoragePath.Text = BackupStorage.Location.CheckedRoot(); }
+        try { if (!changing) TextBackupStoragePath.Text = BackupStorage.Location.CheckedRoot(); }
         catch (BackupStorageLinkException error) {
             TextBackupStoragePath.Text = error.BlockedPath;
             status = error.Message + "\n" + LauncherText.Get("可选择新的空文件夹，旧备份会保留在原处。");
         }
         catch (Exception error) { TextBackupStoragePath.Text = LauncherText.Get("无法读取存储位置"); status = error.Message; }
-        bool changing = BackupStorage.IsChanging;
         BtnBackupStorageChoose.IsEnabled = !changing;
         BtnBackupStorageOpen.IsEnabled = !changing && status.Length == 0;
         LabBackupStorageStatus.Text = changing ? LauncherText.Get("正在迁移，请在任务列表中查看进度。") : status;
@@ -72,17 +72,17 @@ public partial class PageSetupSystem {
             if (BackupStorage.IsChanging) { ModMain.Hint(LauncherText.Get("备份数据正在迁移，请稍候。")); return; }
             string selected = SelectBackupFolder();
             if (string.IsNullOrWhiteSpace(selected)) return;
-            var source = BackupStorage.ForSettings();
+            var source = BackupStorage.Location;
             string target = Path.GetFullPath(selected);
             string current = null;
             BackupStorageLinkException obstruction = null;
             try { current = source.CheckedRoot(); }
             catch (BackupStorageLinkException error) { obstruction = error; }
+            var plan = source.PrepareChange(target, obstruction);
+            target = plan.Target;
             if (obstruction is not null) {
-                target = source.ValidateRecovery(target, obstruction);
                 if (!ConfirmBackupRecovery(obstruction.Message, target)) return;
             } else {
-                target = source.ValidateDestination(target);
                 if (string.Equals(target, current, StringComparison.OrdinalIgnoreCase) || !ConfirmBackupMove(current, target)) return;
             }
             if (!BackupStorage.StartChange(target, (result, failure, canceled) => {
@@ -94,7 +94,7 @@ public partial class PageSetupSystem {
                     ModMain.Hint(result.CleanupComplete ? LauncherText.Get("备份与还原点已迁移，新位置已生效。") : "新位置已生效，旧目录部分文件未清理，请保留并检查：" + result.PreviousRoot,
                         result.CleanupComplete ? ModMain.HintType.Green : ModMain.HintType.Red);
                 } else if (canceled) ModMain.Hint(LauncherText.Get("迁移已取消，原备份位置保持有效。"));
-            }, source, obstruction)) ModMain.Hint(LauncherText.Get("备份数据正在迁移，请稍候。"));
+            }, plan)) ModMain.Hint(LauncherText.Get("备份数据正在迁移，请稍候。"));
             RefreshBackupStorage();
         } catch (Exception error) { Logger.Warn(error, "更改备份存储位置失败"); ReportBackupStorageError(error.Message); RefreshBackupStorage(); }
     }

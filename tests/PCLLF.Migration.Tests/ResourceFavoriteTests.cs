@@ -1,7 +1,10 @@
 using PCLCS;
 
-internal static class ResourceFavoriteTests {
+internal static partial class ResourceFavoriteTests {
     internal static IEnumerable<(string Name, Action Run)> Cases() {
+        yield return ("session-scoped favorites share pending operations and reject canceled or stale writes", SharedCommands);
+        yield return ("favorite captures merge exact local and cached versions without guessing", CaptureCompatibility);
+        yield return ("favorite sharing resolves only missing identities and requires approval for partial results", ShareResolution);
         yield return ("resource favorites use platform project identities and preserve Modrinth case", Identity);
         yield return ("resource favorites retain every supported resource category and offline metadata", Metadata);
         yield return ("resource favorites combine source tag exact cached version and loader filters without guessing Drops", Filters);

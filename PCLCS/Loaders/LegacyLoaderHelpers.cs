@@ -8,11 +8,11 @@ using Microsoft.VisualBasic.CompilerServices;
 
 namespace PCLCS.Loaders;
 
-/// <summary>Taskbar uses the real legacy task collection, progress and shell state through one view.</summary>
+/// <summary>Legacy row ownership and admission conflicts. Presentation and dispatch belong to the shell.</summary>
 public sealed class LegacyLoaderTaskbar<TLoader, TState, TLoadingState>
     where TLoader : LegacyLoaderBase<TLoader, TState, TLoadingState> {
     private readonly LegacyLoaderHost<TLoader, TState, TLoadingState> host;
-    private readonly LegacyLoaderTaskbarHost<TLoader> view;
+    private readonly Func<ConcurrentList<TLoader>> readTasks;
     // The UI can dismiss canceled/failed rows before their workers finish. Keep
     // observing the real loaders without retaining old installation graphs.
     private readonly Dictionary<int, WeakReference<TLoader>> tracked = new();
@@ -28,7 +28,7 @@ public sealed class LegacyLoaderTaskbar<TLoader, TState, TLoadingState>
     }
     public IEnumerable<string> ConflictingNames(string? targetPath = null) {
         var candidates = new Dictionary<int, TLoader>();
-        foreach (var task in view.ReadTasks()) candidates[task.Uuid] = task;
+        foreach (var task in readTasks()) candidates[task.Uuid] = task;
         KeyValuePair<int, WeakReference<TLoader>>[] snapshot;
         lock (tracked) snapshot = tracked.ToArray();
         foreach (var pair in snapshot) {
@@ -45,43 +45,43 @@ public sealed class LegacyLoaderTaskbar<TLoader, TState, TLoadingState>
             (targetPath is null || task.TaskTargetPath is null || PathUtils.IsSame(task.TaskTargetPath, targetPath)))
             .Select(task => task.Name);
     }
-    public LegacyLoaderTaskbar(LegacyLoaderHost<TLoader, TState, TLoadingState> host, LegacyLoaderTaskbarHost<TLoader> view) { this.host = host; this.view = view; }
+    public LegacyLoaderTaskbar(LegacyLoaderHost<TLoader, TState, TLoadingState> host, Func<ConcurrentList<TLoader>> readTasks) {
+        this.host = host;
+        this.readTasks = readTasks;
+    }
     public void Add(TLoader Loader) {
-        view.RemoveTaskFromSpeedPage(Loader);
         Track(Loader);
-        view.ReadTasks().Add(Loader);
+        var rows = readTasks();
+        lock (rows.SyncRoot) {
+            if (rows.Any(item => ReferenceEquals(item, Loader))) return;
+            rows.Add(Loader);
+        }
         Logger.Info($"{Loader.Name} 已加入任务列表");
     }
     public double GetProgress() {
         try {
-            if (!view.ReadTasks().Any()) return 1;
-            return MathUtils.Clamp(view.ReadTasks().Select(loader => loader.Progress).Average(), 0d, 1d);
+            if (!readTasks().Any()) return 1;
+            return MathUtils.Clamp(readTasks().Select(loader => loader.Progress).Average(), 0d, 1d);
         } catch (Exception error) { Logger.Error(error, "获取任务栏进度出错"); return 0.5; }
     }
-    public void Refresh() {
-        try {
-            if (view.ReadTasks().Count == 0 && view.ReadProgress() == 1 && view.ReadLastState() == 0) return;
-            double next = GetProgress();
-            foreach (TLoader task in view.ReadTasks()) {
-                if (view.ReadTasks().All(loader => !loader.IsState(loader.State, host.Loading)) ||
-                    task.IsState(task.State, host.Waiting) || task.IsState(task.State, host.Canceled)) {
-                    if (Occupied(task)) Track(task);
-                    view.RefreshTaskOnSpeedPage(task);
-                    view.ReadTasks().Remove(task);
-                    Logger.Info($"{task.Name} 已移出任务列表");
-                }
+    /// <summary>Return retired rows to the adapter without invoking UI callbacks under the collection lock.</summary>
+    public IReadOnlyList<TLoader> Refresh(bool detach = false) {
+        var rows = readTasks();
+        List<TLoader> retired = [];
+        lock (rows.SyncRoot) {
+            bool busy = !detach && rows.Any(loader => loader.IsState(loader.State, host.Loading));
+            for (int index = rows.Count - 1; index >= 0; --index) {
+                var task = rows[index];
+                if (busy && !task.IsState(task.State, host.Waiting) && !task.IsState(task.State, host.Canceled)) continue;
+                rows.RemoveAt(index);
+                retired.Add(task);
             }
-            view.WriteProgress(next <= 0 || next >= 1 || view.ReadProgress() > next ? next : view.ReadProgress() * 0.9 + next * 0.1);
-            host.RunInUi(() => view.SetExtraDownloadProgress(view.ReadProgress()));
-            int state;
-            // WPF TaskbarItemProgressState: None = 0, Indeterminate = 1, Normal = 2.
-            if (!view.ReadTasks().Any() || view.ReadProgress() == 1) state = 0;
-            else if (view.ReadProgress() < 0.015) state = 1;
-            else { state = 2; view.SetTaskbarValue(view.ReadProgress()); }
-            if (view.ReadLastState() != state) {
-                view.WriteLastState(state); view.SetTaskbarState(state); host.RefreshExtraDownload();
-            }
-        } catch (Exception error) { Logger.Error(error, "刷新任务栏进度显示失败"); }
+        }
+        foreach (var task in retired) {
+            if (Occupied(task)) Track(task);
+            Logger.Info($"{task.Name} 已移出任务列表");
+        }
+        return retired;
     }
 }
 
@@ -138,10 +138,7 @@ public static class LegacyLoaderFileOperation {
         });
         return () => {
             try {
-                lock (Loader.LockState) {
-                    if (Loader.IsState(Loader.State, Loader.Host.Canceled)) throw new OperationCanceledException();
-                    Loader.Start(Input);
-                }
+                Loader.StartFileWorkload(Input);
                 Loader.WaitForExit(StartIfNeeded: false, p: Progress);
                 Progress?.Set(1);
             } finally {

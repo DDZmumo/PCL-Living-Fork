@@ -6,13 +6,16 @@ namespace PCLCS;
 [Serializable] public class Java(string folder, Version? version = null) : IEquatable<Java> {
 
     /// <summary>
-    /// java.exe 文件所在的文件夹路径，这通常是 bin 文件夹。以 \ 结尾。
+    /// java.exe 所在的文件夹路径，通常是 bin 文件夹。保留本机目录分隔符。
     /// </summary>
-    public readonly string Folder = PathUtils.AddSlashSuffix(PathUtils.ForCompare(folder));
+    public readonly string Folder = PathUtils.AddSlashSuffix(
+        Path.DirectorySeparatorChar == '\\' ? PathUtils.ForCompare(folder) : Path.GetFullPath(folder));
     /// <summary>
     /// java.exe 文件的完整路径。
     /// </summary>
-    [JsonIgnore] public string JavaExePath => Path.Combine(Folder, "java.exe");
+    [JsonIgnore] public string JavaExePath => explicitExecutable ?? Path.Combine(Folder, "java.exe");
+    [JsonIgnore] private string? explicitExecutable;
+    internal static Java ForExecutable(string path) => new(Path.GetDirectoryName(path)!) { explicitExecutable = path };
 
     /// <summary>
     /// Java 的版本号（例如 16.0.1），保证 <see cref="Version.Major"/> 为其主版本。
@@ -89,7 +92,7 @@ namespace PCLCS;
 
             output = await (runProbe ?? WindowsJavaDiscovery.RunVersionProbeAsync)(JavaExePath, cancellationToken).ConfigureAwait(false);
             if (output == "") throw new InvalidOperationException("尝试运行该 Java 失败");
-            Logger.Trace($"Java 检查输出：{JavaExePath}{Environment.NewLine}{output}");
+            Logger.Trace($"Java 检查已返回 {output.Length} 个字符。");
             string lowered = output.Lower();
             if (lowered.Contains("/lib/ext exists")) throw new InvalidOperationException("无法运行该 Java，请在删除 Java 文件夹中的 /lib/ext 文件夹后再试");
             if (lowered.Contains("a fatal error") || lowered.Contains("error: ")) throw new InvalidOperationException("无法运行该 Java，该 Java 或系统存在问题");
@@ -128,14 +131,14 @@ namespace PCLCS;
                 WindowsJavaDiscovery.Distribution(GetProperty("java.vendor"), GetProperty("java.vendor.version"), GetProperty("java.runtime.name")),
                 architecture, WindowsJavaDiscovery.VirtualMachine(GetProperty("java.vm.name"), GetProperty("java.vm.version")),
                 FileEncodingName, NativeEncodingName, GetProperty("java.runtime.version") ?? GetProperty("java.version"),
-                File.Exists(Path.Combine(Folder, "javac.exe")) ? "jdk" : "jre");
+                File.Exists(Path.Combine(Folder, Path.GetFileName(JavaExePath) == "java" ? "javac" : "javac.exe")) ? "jdk" : "jre");
 
             Logger.Info($"检查 Java 成功：{this}");
             available = forDiscovery ? null : true;
             return true;
         } catch (Exception ex) {
             if (ex.IsCanceled()) throw;
-            Logger.Warn($"检查 Java 失败（{JavaExePath}），其输出为：\n{output ?? "无程序输出"}");
+            Logger.Warn($"检查 Java 失败（{ex.GetType().Name}）");
             probeCache = null;
             available = false;
             return false;
@@ -221,15 +224,18 @@ public static class JavaUtils {
     /// 将 Java 列表进行排序。
     /// 这同时会检查所有未检查的 Java。
     /// </summary>
-    public static async Task<List<Java>> SortAsync(List<Java> javas, CancellationToken cancellationToken = default, ProgressProvider? progress = null) {
-        javas = await JavaUtils.CheckAllAsync(javas, cancellationToken, progress).NoCapture();
-        SortInstalled(javas);
+    public static Task<List<Java>> SortAsync(List<Java> javas, CancellationToken cancellationToken = default, ProgressProvider? progress = null) =>
+        SortAsync(javas, cancellationToken, progress, null);
+
+    internal static async Task<List<Java>> SortAsync(List<Java> javas, CancellationToken cancellationToken,
+        ProgressProvider? progress, Platform.IJavaDiscovery? discovery) {
+        javas = await CheckAllAsync(javas, cancellationToken, progress).NoCapture();
+        if (javas.Count > 1) SortInstalled(javas, discovery?.CandidateFolders(cancellationToken) ?? []);
         return javas;
     }
 
-    private static void SortInstalled(List<Java> javas) {
+    private static void SortInstalled(List<Java> javas, IReadOnlyList<string> preferredFolders) {
         if (javas.Count < 2) return;
-        var preferredFolders = CandidateFolders();
         javas.Sort((left, right) => {
             // 优先使用带完整 Java 的文件夹列表中的 Java
             var isLeftInCandidateFolder = preferredFolders.Any(folder => PathUtils.IsParentOf(folder, left.Folder));
@@ -245,55 +251,25 @@ public static class JavaUtils {
     #region 搜索
 
     /// <summary>
-    /// 存在完整 Java 的文件夹列表。
-    /// </summary>
-    private static List<string> CandidateFolders() {
-        List<string> folders = [
-            Paths.AppData + @".minecraft\runtime\", // 这也是 PCL 下载 Java 的路径
-            Paths.AppData + @".hmcl\java\",
-            Paths.AppData + @"ATLauncher\runtimes\minecraft\",
-            Paths.AppData + @"ModrinthApp\meta\java_versions\",
-            Paths.AppData + @"PrismLauncher\java\",
-            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + @"\curseforge\minecraft\Install\runtime\",
-            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + @"\.jdks\",
-            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + @"\.sdkman\candidates\java\",
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) + @"\.ftba\bin\runtime\",
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) + @"\Packages\Microsoft.4297127D64EC6_8wekyb3d8bbwe\LocalCache\Local\runtime\",
-            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86) + @"\Minecraft Launcher\runtime\",
-            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86) + @"\Minecraft\runtime\",
-            Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments) + @"\Curse\Minecraft\Install\runtime\"
-        ];
-        string[] programFiles = [Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), Environment.GetEnvironmentVariable("ProgramW6432") ?? ""];
-        foreach (string root in programFiles.Where(Path.IsPathFullyQualified).Distinct(StringComparer.OrdinalIgnoreCase)) {
-            folders.AddRange(WindowsJavaDiscovery.VendorDirectories.Select(vendor => Path.Combine(root, vendor)));
-            folders.AddRange(DirectoryUtils.EnumerateDirectories(Path.Combine(root, "Microsoft"), searchPattern: "jdk-*"));
-        }
-        return folders.Select(f => {
-            try {
-                return PathUtils.ForCompare(f);
-            } catch (Exception ex) {
-                Logger.Warn(ex, $"Java 候选文件夹路径无效（{f}）");
-                return null;
-            }
-        }).Where(f => f is not null).Cast<string>().ToList();
-    }
-    
-
-    /// <summary>
     /// 从常见文件夹和环境变量中搜索 Java，并将搜索结果写入设置。
     /// </summary>
-    public static async Task RefreshListAsync(CancellationToken c = default, ProgressProvider? p = null) {
-        var folders = await FindJavaFoldersAsync(true, CandidateFolders(), c, p?.SplitTo(0.35), globalScan: true).NoCapture();
-        IEnumerable<string?> homes = WindowsJavaDiscovery.RegisteredHomes(c).Concat(
-            [Environment.GetEnvironmentVariable("JAVA_HOME"), Environment.GetEnvironmentVariable("JDK_HOME")]);
-        var direct = WindowsJavaDiscovery.DirectFolders(Environment.GetEnvironmentVariable("PATH"), homes);
+    public static async Task RefreshListAsync(CancellationToken c = default, ProgressProvider? p = null,
+        Platform.IJavaDiscovery? discovery = null) {
+        c.ThrowIfCancellationRequested();
+        if (discovery is null) throw new PlatformNotSupportedException("当前宿主未提供 Java 搜索目录。");
+        var preferred = discovery.CandidateFolders(c);
+        var folders = await FindJavaFoldersAsync(true, preferred, c, p?.SplitTo(0.35), globalScan: true).NoCapture();
+        var direct = discovery.DirectFolders(c);
         var managed = ManagedJavaRuntimeStore.InstalledFolders(ManagedJavaRuntimeStore.DefaultRoot, c);
-        await RefreshCandidatesAsync(folders.Concat(direct).Concat(managed), c, p?.SplitTo(1)).NoCapture();
+        await RefreshDiscoveredAsync(folders.Concat(direct).Concat(managed), c, p?.SplitTo(1), null, preferred).NoCapture();
     }
 
-    internal static async Task RefreshCandidatesAsync(IEnumerable<string> folders, CancellationToken token,
-        ProgressProvider? progress = null, Func<string, CancellationToken, Task<string>>? runProbe = null) {
+    internal static Task RefreshCandidatesAsync(IEnumerable<string> folders, CancellationToken token,
+        ProgressProvider? progress = null, Func<string, CancellationToken, Task<string>>? runProbe = null) =>
+        RefreshDiscoveredAsync(folders, token, progress, runProbe, []);
+
+    private static async Task RefreshDiscoveredAsync(IEnumerable<string> folders, CancellationToken token,
+        ProgressProvider? progress, Func<string, CancellationToken, Task<string>>? runProbe, IReadOnlyList<string> preferred) {
         Java[] existing;
         lock (Configs.JavaList) existing = Configs.JavaList.Get()!.Distinct().ToArray();
         var existingObjects = new HashSet<Java>(existing, ReferenceEqualityComparer.Instance);
@@ -319,7 +295,7 @@ public static class JavaUtils {
         token.ThrowIfCancellationRequested();
         var valid = new HashSet<Java>(verified, ReferenceEqualityComparer.Instance);
         var additions = verified.Where(java => !existingObjects.Contains(java)).ToList();
-        SortInstalled(additions);
+        SortInstalled(additions, preferred);
 
         lock (Configs.JavaList) {
             token.ThrowIfCancellationRequested();
@@ -345,10 +321,15 @@ public static class JavaUtils {
     /// <summary>
     /// 并行搜索所有指定的文件夹及其子文件夹中的 Java，并检查其有效性。
     /// </summary>
-    public static async Task<List<Java>> SearchFoldersAsync(bool includeSubDirectories, IEnumerable<string> folders, CancellationToken cancellationToken = default, ProgressProvider? progress = null) {
+    public static Task<List<Java>> SearchFoldersAsync(bool includeSubDirectories, IEnumerable<string> folders,
+        CancellationToken cancellationToken = default, ProgressProvider? progress = null) =>
+        SearchFoldersAsync(includeSubDirectories, folders, cancellationToken, progress, null);
+
+    internal static async Task<List<Java>> SearchFoldersAsync(bool includeSubDirectories, IEnumerable<string> folders,
+        CancellationToken cancellationToken, ProgressProvider? progress, Platform.IJavaDiscovery? discovery) {
         List<string> directories = await FindJavaFoldersAsync(includeSubDirectories, folders, cancellationToken, progress?.SplitTo(0.2)).NoCapture();
         var javaList = directories.Select(folder => new Java(folder)).ToList();
-        javaList = await SortAsync(javaList, cancellationToken, progress?.SplitTo(1)).NoCapture();
+        javaList = await SortAsync(javaList, cancellationToken, progress?.SplitTo(1), discovery).NoCapture();
         Logger.Info($"快速查找 Java 完成，共有 {javaList.Count} 个候选：{javaList.Join('、')}");
         return javaList;
     }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check real native Main resources and generator without rebuilding/copying Main."""
+"""Check one compiled WPF frontend and its actual resource project without rebuilding it."""
 import argparse
 import copy
 import hashlib
@@ -46,18 +46,26 @@ def main():
     source = Path(__file__).resolve().parents[1]
     repository = source.parent.parent
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--main", type=Path, required=True, help="Actual RID build LivingPCL.dll, not the single-file exe")
+    parser.add_argument("--main", type=Path, required=True, help="Path to the published PCLLF.Modern.dll or PCLLF.Classic.dll")
     parser.add_argument("--dotnet", default=shutil.which("dotnet") or "dotnet")
     parser.add_argument("--generator", type=Path, default=source / "bin/Release/net10.0/ResourceGenerator.dll")
     parser.add_argument("--schema", type=Path, default=source / "LF.Resources.schema.json")
     parser.add_argument("--assets", type=Path, default=repository / "Plain Craft Launcher 2")
-    parser.add_argument("--native-project", type=Path, default=repository / "modern/Main/PCL-Living-Fork.Modern.csproj")
+    parser.add_argument("--native-project", type=Path, help="Override the frontend project inferred from --main")
     parser.add_argument("--reference-assembly", type=Path)
     parser.add_argument("--defer-windows-getters", action="store_true",
-                        help="Explicit Linux-only byte/metadata pass; report 15 actual Windows getters pending")
+                        help="Explicit byte/metadata pass only; report 15 actual Windows getters pending")
     for name in ARTIFACTS:
         parser.add_argument("--" + name, type=Path)
     args = parser.parse_args()
+    if args.native_project is None:
+        project_path = ("classic/modern/Main/PCLLF.Classic.csproj" if args.main.name.casefold() == "pcllf.classic.dll"
+                        else "modern/Main/PCL-Living-Fork.Modern.csproj")
+        args.native_project = repository / project_path
+    project = ET.parse(args.native_project)
+    assembly = project.findtext("./PropertyGroup/AssemblyName")
+    if not assembly or args.main.name.casefold() != (assembly + ".dll").casefold():
+        parser.error(f"--main must match the frontend project {args.native_project} ({assembly}.dll)")
     assert args.main.is_file() and args.generator.is_file() and args.schema.is_file()
     artifacts = {name: (getattr(args, name) or args.main.parent / filename).resolve() for name, (_, filename) in ARTIFACTS.items()}
     assert all(p.is_file() for p in artifacts.values()), "Pass existing actual Main dependency DLLs; no placeholder fallback"
@@ -83,8 +91,12 @@ def main():
         report = json.loads((output / "resource-manifest.json").read_text())
         assert report["resourceCount"] == 5 and report["typedProperties"] == {p["name"]: p["key"] for p in spec["typedProperties"]}
         assert {p["key"]: p["sha256"] for p in report["payloads"] if "sha256" in p} == expected
-        project = ET.parse(args.native_project)
-        logical = {next((c.text for c in item if c.tag.rsplit("}", 1)[-1] == "Link"), item.get("Include")) for item in project.iter() if item.tag.rsplit("}", 1)[-1] == "Resource"}
+        logical = set()
+        for item in project.iter():
+            if item.tag.rsplit("}", 1)[-1] != "Resource":
+                continue
+            child = next((node.text for node in item if node.tag.rsplit("}", 1)[-1] == "Link"), None)
+            logical.add((item.get("Link") or child or item.attrib["Include"]).replace("\\", "/"))
         assert {p["logical"] for p in report["packAssets"]} == logical, "Actual Native pack inventory changed/lost"
         for asset in report["packAssets"]:
             assert digest(Path(asset["source"])) == asset["sha256"]
@@ -97,7 +109,8 @@ def main():
         reader_tfm = "net10.0-windows" if os.name == "nt" else "net10.0"
         print(execute([args.dotnet, str(reader / "bin/Release" / reader_tfm / "ResourceChecks.dll"), str(args.main.resolve()),
                        str(output / "PCL.Resources.resources"), str(root / "expected.json"), str(args.schema),
-                       "defer-windows-getters" if args.defer_windows_getters else "full"]).strip())
+                       "defer-windows-getters" if args.defer_windows_getters else "full",
+                       str(output / "resource-manifest.json"), assembly]).strip())
         vendor = root / "vendor-only"
         for row in spec["payloads"]:
             if "source" in row:
@@ -136,7 +149,20 @@ def main():
         fixture = root / "DuplicateAssets.csproj"
         ET.ElementTree(duplicate).write(fixture, encoding="utf-8")
         generate(reject, "Ambiguous or conditional native resource inventory", **{"native-project": fixture})
-        print("PASS 7 actual CLI rejections: unknown option/managed payload/empty payload/duplicate key/property/unsupported type/duplicate asset")
+        linked = ET.Element("Project")
+        group = ET.SubElement(linked, "ItemGroup")
+        original = report["packAssets"][0]
+        item = ET.SubElement(group, "Resource", Include=original["source"], Link=r"Shared\Sample.ico")
+        fixture = root / "LinkedAssets.csproj"
+        ET.ElementTree(linked).write(fixture, encoding="utf-8")
+        sample = root / "linked"
+        generate(sample, **{"native-project": fixture})
+        actual = json.loads((sample / "resource-manifest.json").read_text())["packAssets"]
+        assert actual == [dict(original, logical="Shared/Sample.ico")], actual
+        ET.SubElement(item, "Link").text = "Other.ico"
+        ET.ElementTree(linked).write(fixture, encoding="utf-8")
+        generate(reject, "Ambiguous or conditional native resource inventory", **{"native-project": fixture})
+        print("PASS inline Link and 8 CLI rejections: unknown option/managed payload/empty payload/duplicate key/property/unsupported type/duplicate asset/ambiguous Link")
 
 
 if __name__ == "__main__":

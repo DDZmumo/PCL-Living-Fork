@@ -3,97 +3,12 @@ using System.Diagnostics;
 using System.Security;
 using System.Security.Cryptography;
 using System.Text;
-using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
 
 namespace PCLCS;
 
 // Original LF implementation. See the repository LICENCE.
 internal static class WindowsJavaDiscovery {
-    private static readonly (string Key, string Value, string Suffix)[] RegistrationLocations = [
-        (@"SOFTWARE\JavaSoft\Java Development Kit", "JavaHome", ""),
-        (@"SOFTWARE\JavaSoft\Java Runtime Environment", "JavaHome", ""),
-        (@"SOFTWARE\JavaSoft\JDK", "JavaHome", ""),
-        (@"SOFTWARE\JavaSoft\JRE", "JavaHome", ""),
-        (@"SOFTWARE\Eclipse Adoptium\JDK", "Path", @"hotspot\MSI"),
-        (@"SOFTWARE\Eclipse Adoptium\JRE", "Path", @"hotspot\MSI"),
-        (@"SOFTWARE\Eclipse Foundation\JDK", "Path", @"hotspot\MSI"),
-        (@"SOFTWARE\AdoptOpenJDK\JDK", "Path", @"hotspot\MSI"),
-        (@"SOFTWARE\AdoptOpenJDK\JRE", "Path", @"hotspot\MSI"),
-        (@"SOFTWARE\AdoptOpenJDK\JDK", "Path", @"openj9\MSI"),
-        (@"SOFTWARE\AdoptOpenJDK\JRE", "Path", @"openj9\MSI"),
-        (@"SOFTWARE\Microsoft\JDK", "Path", @"hotspot\MSI"),
-        (@"SOFTWARE\Azul Systems\Zulu", "InstallationPath", ""),
-        (@"SOFTWARE\BellSoft\Liberica", "InstallationPath", ""),
-        (@"SOFTWARE\Semeru\JDK", "Path", @"openj9\MSI"),
-        (@"SOFTWARE\Semeru\JRE", "Path", @"openj9\MSI")
-    ];
-
-    internal static readonly string[] VendorDirectories = [
-        "Java", "Eclipse Adoptium", "Eclipse Foundation", "AdoptOpenJDK", "Amazon Corretto",
-        "Zulu", "Azul Systems", "BellSoft", "Semeru", "IBM Semeru"
-    ];
-
-    internal static IEnumerable<string> RegisteredHomes(CancellationToken token) {
-        if (!OperatingSystem.IsWindows()) return Array.Empty<string>();
-        var homes = new List<string>();
-        foreach (var hive in new[] { RegistryHive.LocalMachine, RegistryHive.CurrentUser }) {
-            foreach (var view in new[] { RegistryView.Registry64, RegistryView.Registry32 }) {
-                token.ThrowIfCancellationRequested();
-                try {
-                    using RegistryKey root = RegistryKey.OpenBaseKey(hive, view);
-                    foreach (var (key, value, suffix) in RegistrationLocations) {
-                        token.ThrowIfCancellationRequested();
-                        try {
-                            using RegistryKey? installation = root.OpenSubKey(key);
-                            if (installation is null) continue;
-                            foreach (string version in installation.GetSubKeyNames()) {
-                                token.ThrowIfCancellationRequested();
-                                string subkey = suffix.Length == 0 ? version : version + "\\" + suffix;
-                                using RegistryKey? entry = installation.OpenSubKey(subkey);
-                                if (entry?.GetValue(value) is string home) homes.Add(home);
-                            }
-                        } catch (Exception ex) when (ex is IOException or SecurityException or UnauthorizedAccessException) {
-                            // Another installer may remove/update this registration while scanning.
-                        }
-                    }
-                } catch (Exception ex) when (ex is IOException or SecurityException or UnauthorizedAccessException) {
-                    // The other registry view and the filesystem search remain available.
-                }
-            }
-        }
-        return homes;
-    }
-
-    internal static IEnumerable<string> DirectFolders(string? path, IEnumerable<string?> homes) {
-        foreach (string raw in (path ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)) {
-            string? directory = LocalDirectory(raw);
-            if (directory is not null && File.Exists(Path.Combine(directory, "java.exe"))) yield return directory;
-        }
-        foreach (string? home in homes) {
-            string? directory = LocalDirectory(home);
-            if (directory is null) continue;
-            string bin = Path.Combine(directory, "bin");
-            if (File.Exists(Path.Combine(bin, "java.exe"))) yield return bin;
-            else if (File.Exists(Path.Combine(directory, "java.exe"))) yield return directory;
-        }
-    }
-
-    private static string? LocalDirectory(string? raw) {
-        string? value = raw?.Trim(' ', '\t', '"');
-        if (string.IsNullOrWhiteSpace(value)) return null;
-        try {
-            value = Environment.ExpandEnvironmentVariables(value);
-            if (!Path.IsPathFullyQualified(value) || value.StartsWith(@"\\", StringComparison.Ordinal)) return null;
-            string full = Path.GetFullPath(value);
-            if (full.Split(Path.DirectorySeparatorChar).Contains("WindowsApps", StringComparer.OrdinalIgnoreCase))
-                return null;
-            return full;
-        } catch (Exception ex) when (ex is ArgumentException or NotSupportedException or IOException) {
-            return null;
-        }
-    }
-
     internal static string ActualExecutable(string path) {
         if (OperatingSystem.IsWindows()) {
             try {
@@ -138,7 +53,7 @@ internal static class WindowsJavaDiscovery {
     }
 
     internal static Task<string> RunVersionProbeAsync(string executable, CancellationToken token) {
-        ProcessStartInfo start = new(PathUtils.ToShortPath(executable)) {
+        ProcessStartInfo start = new(OperatingSystem.IsWindows() ? PathUtils.ToShortPath(executable) : executable) {
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true
         };
         start.ArgumentList.Add("-XshowSettings:properties");

@@ -94,7 +94,8 @@ internal static class QuickPlayFlowTests {
             using Fixture fixture = new();
             fixture.World("World with spaces");
             fixture.Enabled = batch;
-            List<string> arguments = ["--server", "remove", "--port", "25565", "--other", "keep"];
+            List<string> arguments = ["--server", "remove", "--port", "25565", "--quickPlayRealms", "123",
+                "--quickPlaySingleplayer=old", "--quickPlayMultiplayer=other.invalid", "--other", "keep"];
             Equal<QuickPlaySessionData?>(null, fixture.Flow.Prepare(fixture.Instance, "World with spaces", arguments, batch));
             Equal("--other|keep|--quickPlaySingleplayer|World with spaces", string.Join("|", arguments));
             Equal(false, Directory.Exists(fixture.ProfileRoot));

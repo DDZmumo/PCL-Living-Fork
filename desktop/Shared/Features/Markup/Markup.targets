@@ -1,0 +1,7 @@
+<!-- SPDX-License-Identifier: MPL-2.0 -->
+<Project>
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)*.cs" Link="Markup/%(Filename)%(Extension)" />
+    <Page Include="$(MSBuildThisFileDirectory)Themes/Generic.xaml" Link="Themes/Generic.xaml" />
+  </ItemGroup>
+</Project>

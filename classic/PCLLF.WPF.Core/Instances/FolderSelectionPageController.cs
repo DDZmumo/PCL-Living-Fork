@@ -23,6 +23,7 @@ public sealed class FolderSelectionPageHost<TFolder, TInstance> where TFolder : 
     public Func<TFolder> PackFolder = null!;
     public Func<string> BaseFolder = null!, SelectedFolder = null!, ReadFolders = null!;
     public Action<string> SetSelectedFolder = null!, WriteFolders = null!;
+    public Func<string, bool>? TrySelectFolder;
     public Action<Action> SubscribePreviewFinish = null!, UiWait = null!, RunThread = null!;
     public Action<Action, string, ThreadPriority> RunNewThread = null!;
     public Action RefreshFolders = null!;
@@ -210,6 +211,19 @@ public sealed partial class FolderSelectionPageController<TFolder, TKind, TInsta
     public static void ChangeFolder(FrameworkElement sender, bool mouse, Action cancel, FolderSelectionPageHost<TFolder, TInstance> host) {
         if (host.ModpackEnabled()) return; if (!mouse || !host.RowChecked(sender)) return;
         if (host.AnyLocked() || host.Downloading(true)) { host.Hint("请在其他任务完成后，再切换游戏文件夹！", SelectionPageHint.Red); cancel(); return; }
-        host.SetSelectedFolder(((TFolder)sender.Tag).Location); host.RefreshFolders(); host.RefreshInstances(false);
+        string location = ((TFolder)sender.Tag).Location;
+        try {
+            if (host.TrySelectFolder == null) host.SetSelectedFolder(location);
+            else if (!host.TrySelectFolder(location)) {
+                host.Hint("当前无法切换游戏文件夹，请稍后重试。", SelectionPageHint.Red);
+                cancel();
+                return;
+            }
+        } catch (Exception error) when (error is IOException or UnauthorizedAccessException) {
+            host.Hint("未能保存游戏文件夹选择，请检查目录权限后重试。", SelectionPageHint.Red);
+            cancel();
+            return;
+        }
+        host.RefreshFolders(); host.RefreshInstances(false);
     }
 }

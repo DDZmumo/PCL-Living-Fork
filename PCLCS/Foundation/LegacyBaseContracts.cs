@@ -16,15 +16,3 @@ public interface ILegacyBaseSearchEntry<TSource> where TSource : ILegacyBaseSear
     double Similarity { get; set; }
     bool AbsoluteRight { get; set; }
 }
-
-/// <summary>Only actual clipboard/UI primitives. Cache, UUID, random and UI-thread fields remain single legacy stores.</summary>
-public sealed class LegacyBaseHost {
-    public Func<bool> OnUiThread = null!;
-    public Action<Action> DispatchWait = null!;
-    public Action ClearClipboard = null!;
-    public Action<string> WriteClipboardText = null!;
-    public Func<bool> ClipboardContainsText = null!;
-    public Func<string> ReadClipboardText = null!;
-    public Action<string> SuccessHint = null!;
-    public Action<string, string> Message = null!;
-}

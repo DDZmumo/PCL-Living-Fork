@@ -7,8 +7,21 @@ namespace PCLCS;
 // Original LF host implementation; governed by the repository LICENCE.
 public sealed partial class MmcInstanceBackend<TNetFile> where TNetFile : notnull {
     /// <summary>Rebinds an existing published variant. Complete inputs retain their exact structural generation.</summary>
-    public async Task<MmcInstancePrepareLaunchResult> PrepareLaunchAsync(MmcInstancePrepareLaunchRequest request,
-        CancellationToken cancellationToken = default, IProgress<MmcInstanceBackendProgress>? progress = null) {
+    public Task<MmcInstancePrepareLaunchResult> PrepareLaunchAsync(MmcInstancePrepareLaunchRequest request,
+        CancellationToken cancellationToken = default, IProgress<MmcInstanceBackendProgress>? progress = null) =>
+        PrepareLaunchCoreAsync(this, request, cancellationToken, progress);
+
+    // Reuse the same compiler, materialization checks and exact binding without a downloader or
+    // repair capability. In particular, a missing recovery object must not be recreated from
+    // an instance-local JAR just because its current bytes happen to match.
+    internal static Task<MmcInstancePrepareLaunchResult> PrepareOfflineLaunchAsync(
+        MmcInstancePrepareLaunchRequest request, CancellationToken cancellationToken) =>
+        PrepareLaunchCoreAsync(null, request with { RepairIncomplete = false }, cancellationToken, null);
+
+    private static async Task<MmcInstancePrepareLaunchResult> PrepareLaunchCoreAsync(
+        MmcInstanceBackend<TNetFile>? backend, MmcInstancePrepareLaunchRequest request,
+        CancellationToken cancellationToken, IProgress<MmcInstanceBackendProgress>? progress) {
+        var materializer = backend?.materializer ?? new MmcArtifactMaterializer();
         bool repaired = false;
         try {
             ArgumentNullException.ThrowIfNull(request);
@@ -49,17 +62,18 @@ public sealed partial class MmcInstanceBackend<TNetFile> where TNetFile : notnul
                 var locks = ExistingArtifactLocks(definition);
                 var artifactRequest = new MmcArtifactRequest(paths, compiled.RuntimePlanFingerprint, ActiveArtifacts(compiled),
                     PreservedArtifacts(saved.Baseline, compiled), locks, MmcArtifactIntent.RepairExisting, compiled.Assets,
-                    PublishedNativeCache(definition, compiled));
+                    PublishedNativeCache(definition, compiled)) { VerifyOnly = backend == null };
                 // Verify adopted originals in the materializer first. Only a missing or
                 // damaged shared input needs a second index read and a recovery batch.
-                var recovery = new Lazy<Task<MmcPrefetchedSources>>(async () => {
+                var recovery = backend == null ? null : new Lazy<Task<MmcPrefetchedSources>>(async () => {
                     progress?.Report(new("launch-prefetch-start"));
-                    var fetched = await prefetch.PrefetchAsync(compiled, artifactRequest, cancellationToken).ConfigureAwait(false);
+                    var fetched = await backend.prefetch.PrefetchAsync(compiled, artifactRequest, cancellationToken).ConfigureAwait(false);
                     progress?.Report(new("launch-prefetch-complete"));
                     return fetched;
                 });
                 var access = new MmcArtifactSourceAccess(async (artifact, token) => {
                     token.ThrowIfCancellationRequested();
+                    if (recovery is null) throw new IOException("A published MMC artifact requires explicit recovery.");
                     if (artifact.Scope == MmcArtifactScope.InstanceLocal) return null;
                     var batch = await recovery.Value.ConfigureAwait(false);
                     return batch.Sources.GetValueOrDefault(artifact.Key);
@@ -70,7 +84,7 @@ public sealed partial class MmcInstanceBackend<TNetFile> where TNetFile : notnul
                 // This outer phase includes all owned workspace disposal. Inner phases overlap it.
                 progress?.Report(new("launch-artifact-scope-start"));
                 using (var prepared = await materializer.PrepareAsync(artifactRequest, access, cancellationToken, ArtifactProgress(progress)).ConfigureAwait(false)) {
-                    using var preservedWorkspace = new MmcArtifactWorkspace(paths);
+                    using var preservedWorkspace = new MmcArtifactWorkspace(paths, artifactRequest.VerifyOnly);
                     progress?.Report(new("launch-preserved-check-start"));
                     var preservedRepairs = await RepairPreservedTargetsAsync(paths, definition, compiled, prepared, preservedWorkspace, cancellationToken).ConfigureAwait(false);
                     progress?.Report(new("launch-preserved-check-complete"));
@@ -111,11 +125,11 @@ public sealed partial class MmcInstanceBackend<TNetFile> where TNetFile : notnul
                     progress?.Report(new("launch-inputs-ready"));
                     return new(MmcInstanceBackendStatus.Succeeded, snapshot, repaired) { Support = support };
                 }
-                if (!request.RepairIncomplete || attempt != 0)
+                if (backend is null || !request.RepairIncomplete || attempt != 0)
                     return new(MmcInstanceBackendStatus.NeedsRecovery, Repaired: repaired, Failure: "Managed runtime inputs or projections are incomplete; repair is required.");
                 // No prepared workspace escapes into repair or the caller. Repair rechecks identity,
                 // generation, sources and expected old bytes in its own structural transaction.
-                var repair = await RepairAsync(new(request.VersionRoot, request.Environment, definition.InstanceId) {
+                var repair = await backend.RepairAsync(new(request.VersionRoot, request.Environment, definition.InstanceId) {
                     ExpectedGeneration = definition.Generation, ExpectedPrimarySha256 = primary.Sha256
                 }, cancellationToken, progress).ConfigureAwait(false);
                 if (repair.Status != MmcInstanceBackendStatus.Succeeded)

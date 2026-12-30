@@ -56,11 +56,24 @@ internal static class InstanceCatalogParityChecks {
         if (string.IsNullOrWhiteSpace(executable))
             Console.WriteLine("SKIP Headless process comparison (PCLLF_HEADLESS_EXE not set).");
         CheckReadOnly(expected, selected, selected.Name, runProcess: true);
-        ScanDesktop<ModernMc.McInstance, ModernMc.McInstance.McInstanceState, ModernMc.McInstanceCardType,
-            ModernMc.McFolder, ModernMc.McLibEntry, PCL.ModNet.NetFile>(typeof(ModernMc), PCL.LauncherApplicationServices.Instances);
-        WithClassicGuards(fixture, () =>
-            ScanDesktop<ClassicMc.McInstance, ClassicMc.McInstance.McInstanceState, ClassicMc.McInstanceCardType,
-                ClassicMc.McFolder, ClassicMc.McLibEntry, classic::PCL.ModNet.NetFile>(typeof(ClassicMc), classic::PCL.LauncherApplicationServices.Instances));
+        var session = PCL.LauncherApplicationServices.Session;
+        Native.Check(ReferenceEquals(session, classic::PCL.LauncherApplicationServices.Session), "The two adapters need the same launcher session.");
+        WithClassicGuards(fixture, () => {
+            var initialShell = session.ActiveShell;
+            try {
+                session.InitializeShell(ShellKind.Modern);
+                ScanDesktop<ModernMc.McInstance, ModernMc.McInstance.McInstanceState, ModernMc.McInstanceCardType,
+                    ModernMc.McFolder, ModernMc.McLibEntry, PCL.ModNet.NetFile>(typeof(ModernMc), PCL.LauncherApplicationServices.Instances);
+                session.InitializeShell(ShellKind.Classic);
+                ScanDesktop<ClassicMc.McInstance, ClassicMc.McInstance.McInstanceState, ClassicMc.McInstanceCardType,
+                    ClassicMc.McFolder, ClassicMc.McLibEntry, classic::PCL.ModNet.NetFile>(typeof(ClassicMc), classic::PCL.LauncherApplicationServices.Instances);
+                Native.Check(ReferenceEquals(Native.Field(typeof(PCL.ModBase), "IniCache").GetValue(null), session.Settings.IniCache) &&
+                    ReferenceEquals(Native.Field(typeof(classic::PCL.ModBase), "IniCache").GetValue(null), session.Settings.IniCache) &&
+                    ReferenceEquals(PCL.Settings.Entries["LaunchFolders"].ValueCache, classic::PCL.Settings.Entries["LaunchFolders"].ValueCache) &&
+                    !ReferenceEquals(PCL.Settings.Entries["LoginType"].ValueCache, classic::PCL.Settings.Entries["LoginType"].ValueCache),
+                    "Settings caches either diverged or shared a Main-specific enum.");
+            } finally { session.InitializeShell(initialShell); }
+        });
         environment.AssertNoForbiddenIo();
         Console.WriteLine("PASS instance catalog: both Main scanners, publication order, cache hit, saved selection fallback and marker changes.");
         if (!string.IsNullOrWhiteSpace(executable))
@@ -122,9 +135,9 @@ internal static class InstanceCatalogParityChecks {
             var host = (LegacyMinecraftHost<TInstance, TFolder, TLibrary, TNetFile, TCard>)service.GetType()
                 .GetFields(Native.Flags).Single(field => field.FieldType == typeof(LegacyMinecraftHost<TInstance, TFolder, TLibrary, TNetFile, TCard>))
                 .GetValue(service)!;
-            var runtime = ((InstanceSelectionApplicationService<TInstance>)application).Runtime;
+            var runtime = (host.Selection ?? throw new InvalidOperationException("Missing shared catalog owner.")).Runtime;
             var savedRuntime = (runtime.FolderCache, runtime.Instance, Cards: host.Instances(), First: host.FirstLoad(),
-                Force: host.ForceRefresh(), Last: Native.Get(service, "selectedInstanceLast"));
+                Force: host.ForceRefresh());
             var publish = host.StoreInstances;
             var select = host.StoreSelectedInstance;
             var refresh = host.RefreshRecentWorlds;
@@ -199,6 +212,36 @@ internal static class InstanceCatalogParityChecks {
                 Pass("installation published after scan", expected, latest, cached: false);
                 Pass("post-install cache", expected, latest, cached: true);
 
+                // The old folder contains an equally valid instance with the same display name.
+                string stale = Directory.CreateDirectory(Path.Combine(fixture, shell + "-old", "versions", latest.Name)).FullName;
+                File.Copy(Path.Combine(latest.Id, latest.Name + ".json"), Path.Combine(stale, latest.Name + ".json"));
+                if (module == typeof(ModernMc))
+                    CheckLaunchRoot(PCL.LauncherApplicationServices.Launch, PCL.LauncherApplicationServices.LaunchOwner, new PCL.ModLaunch.McLaunchOptions { Instance = new(stale) },
+                        new PCL.ModLaunch.McLaunchOptions { Instance = new(managedRoot) });
+                else
+                    CheckLaunchRoot(classic::PCL.LauncherApplicationServices.Launch, classic::PCL.LauncherApplicationServices.LaunchOwner, new classic::PCL.ModLaunch.McLaunchOptions { Instance = new(stale) },
+                        new classic::PCL.ModLaunch.McLaunchOptions { Instance = new(managedRoot) });
+
+                void CheckLaunchRoot<TOptions>(ILaunchApplicationService<TOptions> launches, object owner, TOptions oldRoot, TOptions sameRoot)
+                    where TOptions : class {
+                    var commands = (LaunchApplicationCommands<TOptions, TInstance>)Native.Get(owner, "commands")!;
+                    var saved = (commands.CanStart, commands.ReportBusy, commands.Start);
+                    var selection = session.Selection.ReadSnapshot();
+                    var tree = CaptureTree(stale);
+                    var starts = new List<string>();
+                    try {
+                        // Exercise real resolution/lease ownership, without any account or game activity.
+                        commands.CanStart = () => true;
+                        commands.ReportBusy = () => { };
+                        commands.Start = _ => { starts.Add(Native.Full(session.Launching!.Target.Version)); return false; };
+                        Native.Check(!launches.Start(oldRoot) && starts.Count == 0 && session.Launching == null &&
+                            !session.Instances.IsLocked(stale) && ReferenceEquals(selection, session.Selection.ReadSnapshot()) &&
+                            tree.SequenceEqual(CaptureTree(stale)), $"{shell} admitted or modified an old catalog target.");
+                        Native.Check(!launches.Start(sameRoot) && starts.SequenceEqual([managedRoot]) && session.Launching == null &&
+                            !session.Instances.IsLocked(managedRoot), $"{shell} lost or retained a valid MMC target.");
+                    } finally { (commands.CanStart, commands.ReportBusy, commands.Start) = saved; }
+                }
+
                 write(preferences, "Version", selected.Name);
                 var cards = (Dictionary<TCard, List<TInstance>>)Native.Call(module, "InitMcInstanceListWithoutCache", null, folder)!;
                 CheckRows(shell + " uncached", Rows(cards), expected, selected.Name);
@@ -211,11 +254,10 @@ internal static class InstanceCatalogParityChecks {
                 host.RefreshRecentWorlds = refresh;
                 host.ClearDownloadFolderCache = clear;
                 runtime.FolderCache = savedRuntime.FolderCache;
-                runtime.Instance = savedRuntime.Instance;
                 publish(savedRuntime.Cards);
+                runtime.Instance = savedRuntime.Instance;
                 host.StoreFirstLoad(savedRuntime.First);
                 host.StoreForceRefresh(savedRuntime.Force);
-                Native.Set(service, "selectedInstanceLast", savedRuntime.Last);
             }
 
             void Scan(bool canceled) =>
@@ -237,6 +279,22 @@ internal static class InstanceCatalogParityChecks {
                 var published = cards.Values.SelectMany(group => group).Single(item => Native.Full(item.PathVersion) == target.Id);
                 Native.Check(Native.Full(snapshot.Folder) == root && ReferenceEquals(snapshot.Instance, published) &&
                     ReferenceEquals(host.SelectedInstance(), published), $"{source} published a different selection from the application.");
+                var before = session.Selection.ReadSnapshot();
+                if (module == typeof(ModernMc)) {
+                    var rows = ClassicMc.McInstanceList.Values.SelectMany(group => group).ToArray();
+                    Native.Check(rows.Select(row => Native.Full(row.PathVersion)).SequenceEqual(ordered.Select(item => item.Id)) &&
+                        ReferenceEquals(rows.Single(row => Native.Full(row.PathVersion) == target.Id), ClassicMc.McInstanceSelected) &&
+                        Native.Full(ClassicMc.McFolderSelected) == root, $"{source}: classic projection diverged.");
+                } else {
+                    var rows = ModernMc.McInstanceList.Values.SelectMany(group => group).ToArray();
+                    Native.Check(rows.Select(row => Native.Full(row.PathVersion)).SequenceEqual(ordered.Select(item => item.Id)) &&
+                        ReferenceEquals(rows.Single(row => Native.Full(row.PathVersion) == target.Id), ModernMc.McInstanceSelected) &&
+                        Native.Full(ModernMc.McFolderSelected) == root, $"{source}: modern projection diverged.");
+                }
+                Native.Check(ReferenceEquals(before, session.Selection.ReadSnapshot()) &&
+                    !ModernMc.McInstanceListForceRefresh && !ClassicMc.McInstanceListForceRefresh &&
+                    order.SequenceEqual(["cards", "selected", "saved", "recent", "downloads"]),
+                    $"{source}: projecting the other Main replayed the selection.");
             }
 
             static Entry[] Rows(Dictionary<TCard, List<TInstance>> cards) =>
@@ -249,7 +307,7 @@ internal static class InstanceCatalogParityChecks {
         }
     }
 
-    private static void WithClassicGuards(string fixture, Action scan) {
+    internal static void WithClassicGuards(string fixture, Action scan) {
         // Classic has its own static ModBase identity and Settings backend. Reuse the fixture's
         // guarded platform delegates before the first scan, leaving the actual INI and models intact.
         var restore = new Stack<Action>();

@@ -28,18 +28,18 @@
                         <local:MyComboBox Grid.Column="1" x:Name="ComboDisplayLogo">
                             <local:MyComboBoxItem Content="{lang:Tr '自动'}" IsSelected="True" Tag="" />
                             <local:MyComboBoxItem Content="{lang:Tr '自定义...'}" x:Name="ItemDisplayLogoCustom" Tag="PCL\Logo.png" />
-                            <local:MyComboBoxItem Content="{lang:Tr '圆石'}" Tag="pack://application:,,,/images/Blocks/CobbleStone.png" />
-                            <local:MyComboBoxItem Content="{lang:Tr '命令方块'}" Tag="pack://application:,,,/images/Blocks/CommandBlock.png" />
-                            <local:MyComboBoxItem Content="{lang:Tr '金块'}" Tag="pack://application:,,,/images/Blocks/GoldBlock.png" />
-                            <local:MyComboBoxItem Content="{lang:Tr '草方块'}" Tag="pack://application:,,,/images/Blocks/Grass.png" />
-                            <local:MyComboBoxItem Content="{lang:Tr '土径'}" Tag="pack://application:,,,/images/Blocks/GrassPath.png" />
-                            <local:MyComboBoxItem Content="{lang:Tr '铁砧'}" Tag="pack://application:,,,/images/Blocks/Anvil.png" />
-                            <local:MyComboBoxItem Content="{lang:Tr '红石块'}" Tag="pack://application:,,,/images/Blocks/RedstoneBlock.png" />
-                            <local:MyComboBoxItem Content="{lang:Tr '红石灯（开）'}" Tag="pack://application:,,,/images/Blocks/RedstoneLampOn.png" />
-                            <local:MyComboBoxItem Content="{lang:Tr '红石灯（关）'}" Tag="pack://application:,,,/images/Blocks/RedstoneLampOff.png" />
-                            <local:MyComboBoxItem Content="{lang:Tr '鸡蛋'}" Tag="pack://application:,,,/images/Blocks/Egg.png" />
-                            <local:MyComboBoxItem Content="{lang:Tr '布料（Fabric）'}" Tag="pack://application:,,,/images/Blocks/Fabric.png" />
-                            <local:MyComboBoxItem Content="{lang:Tr '狐狸（NeoForge）'}" Tag="pack://application:,,,/images/Blocks/NeoForge.png" />
+                            <local:MyComboBoxItem Content="{lang:Tr '圆石'}" Tag="pack://application:,,,/PCLLF.Classic;component/Images/Blocks/CobbleStone.png" />
+                            <local:MyComboBoxItem Content="{lang:Tr '命令方块'}" Tag="pack://application:,,,/PCLLF.Classic;component/Images/Blocks/CommandBlock.png" />
+                            <local:MyComboBoxItem Content="{lang:Tr '金块'}" Tag="pack://application:,,,/PCLLF.Classic;component/Images/Blocks/GoldBlock.png" />
+                            <local:MyComboBoxItem Content="{lang:Tr '草方块'}" Tag="pack://application:,,,/PCLLF.Classic;component/Images/Blocks/Grass.png" />
+                            <local:MyComboBoxItem Content="{lang:Tr '土径'}" Tag="pack://application:,,,/PCLLF.Classic;component/Images/Blocks/GrassPath.png" />
+                            <local:MyComboBoxItem Content="{lang:Tr '铁砧'}" Tag="pack://application:,,,/PCLLF.Classic;component/Images/Blocks/Anvil.png" />
+                            <local:MyComboBoxItem Content="{lang:Tr '红石块'}" Tag="pack://application:,,,/PCLLF.Classic;component/Images/Blocks/RedstoneBlock.png" />
+                            <local:MyComboBoxItem Content="{lang:Tr '红石灯（开）'}" Tag="pack://application:,,,/PCLLF.Classic;component/Images/Blocks/RedstoneLampOn.png" />
+                            <local:MyComboBoxItem Content="{lang:Tr '红石灯（关）'}" Tag="pack://application:,,,/PCLLF.Classic;component/Images/Blocks/RedstoneLampOff.png" />
+                            <local:MyComboBoxItem Content="{lang:Tr '鸡蛋'}" Tag="pack://application:,,,/PCLLF.Classic;component/Images/Blocks/Egg.png" />
+                            <local:MyComboBoxItem Content="{lang:Tr '布料（Fabric）'}" Tag="pack://application:,,,/PCLLF.Classic;component/Images/Blocks/Fabric.png" />
+                            <local:MyComboBoxItem Content="{lang:Tr '狐狸（NeoForge）'}" Tag="pack://application:,,,/PCLLF.Classic;component/Images/Blocks/NeoForge.png" />
                         </local:MyComboBox>
                         <TextBlock VerticalAlignment="Center" Grid.Row="2" HorizontalAlignment="Left" Text="{lang:Tr '分类'}" Margin="0,0,25,0" />
                         <local:MyComboBox Grid.Column="1" Grid.Row="2" x:Name="ComboDisplayType">

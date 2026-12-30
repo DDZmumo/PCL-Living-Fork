@@ -39,6 +39,7 @@ namespace PCL
             ConfigureHost?.Invoke(Host);
             Controller = new WindowCore(CreateWindowView(), Host);
             Loaded += FormMain_Loaded;
+            AccountLoginPresenter.Attach(this);
             Closing += FormMain_Closing;
             SizeChanged += (_, _) => FormMain_SizeChanged();
             Loaded += (_, _) => FormMain_SizeChanged();
@@ -60,7 +61,10 @@ namespace PCL
             ModTheme.BindEffectPolicy(this, () => glassShell?.BackendChanged());
             PrepareGlassShell();
             Controller.ConstructAfterXaml();
+            InstallationPresenter.Attach(this);
             AttachGlassShell();
+            ModLoader.AttachTaskbar(this);
+            ModWatcher.BindWindow(this);
         }
         internal static void ToggleLauncherColorMode()
             => Settings.Set("UiLauncherColorMode", Settings.Get<int>("UiLauncherColorMode") == 1 ? 0 : 1);
@@ -116,14 +120,12 @@ namespace PCL
 
         internal string DescribeShellSwitchBlock() {
             if (!IsWindowLoadFinished || Controller.IsStarting || !GlassInitialSelectionComplete) return "启动器正在初始化，请稍后再切换界面。";
-            if (ModWatcher.IsGameActive || ModWatcher.HasRunningMinecraft || MmcLaunch.HasActiveSessions || LauncherApplicationServices.IsLaunchActive())
-                return "Minecraft 正在运行或启动，请结束后再切换界面。";
-            if (LauncherApplicationServices.IsAccountOperationActive()) return "账号正在登录或切换，请稍后再切换界面。";
-            if (HasBlockingInstanceOperations() || ModNet.HasDownloadingTask() ||
-                ModLoader.LoaderTaskbar.ToArray().Any(loader => loader.State == ModBase.LoadState.Loading || loader.HasActiveWorkload == true))
-                return "有任务正在运行，请等待任务结束后再切换界面。";
-            if (ModLauncherUpdate.IsCheckingForShellSwitch) return "正在检查启动器更新，请稍后再切换界面。";
-            if (glassShell?.IsMultiplayerBusy == true) return "陶瓦联机正在使用，请退出房间后再切换界面。";
+            if (LauncherApplicationServices.Session.Launching is { IsWatchingGame: false }) return "正在准备游戏，请稍后再切换界面。";
+            if (LauncherApplicationServices.Session.GameNotifications.HasDecision) return "请先完成当前游戏提示。";
+            if (LauncherApplicationServices.Session.Agent?.BlocksSwitch == true) return "请先保存 LivingAgent 设置或完成待确认的操作。";
+            if (LauncherApplicationServices.HasPendingAccountDecision) return "请先完成当前账号选择或登录确认，再切换界面。";
+            if (HasBlockingInstanceOperations()) return "正在提交实例变更，请稍后再切换界面。";
+            if (LauncherApplicationServices.Session.Updates.SwitchBlockReason is { } updateReason) return updateReason;
             if (ModMain.WaitingMyMsgBox.Any() || glassShell?.HasDirectMessage == true) return "请关闭当前弹窗后再切换界面。";
             return null;
         }
@@ -134,6 +136,7 @@ namespace PCL
             MmcHistoryUi.HasActiveOperation || MmcRepairUi.HasActiveOperation || MmcLegacyAdoptionUi.HasActiveOperation ||
             MmcPackageUpdateUi.HasActiveOperation || MmcComponentEditorUi.HasActiveOperation;
         public void EndProgram(bool SendWarning) {
+            if (LauncherShellSession.Host?.DeferExit(SendWarning) == true) return;
             if (MmcLaunch.KeepAliveWhileSessionsFinish()) { Hidden = true; return; }
             Controller.EndProgram(SendWarning);
         }
@@ -310,11 +313,14 @@ namespace PCL
                 RefreshLaunchPage = () => RefreshLaunchAccount(true, false), RefreshCustomHome = RefreshHomepage,
                 InstallMods = value => PageInstanceMod.InstallMods(value), InstallModpack = value => ModModpack.ModpackInstall(value), CreateCrashAnalyzer = CrashPort,
                 HelpTitle = value => value is ModMain.HelpEntry entry ? entry.Title : value?.ToString() ?? string.Empty,
-                HasDownloadingTask = () => ModNet.HasDownloadingTask(), HasLaunchOperation = () => ModLaunch.McLaunchLoaderReal != null,
+                HasDownloadingTask = () => ModNet.HasDownloadingTask(), HasLaunchOperation = () => LauncherApplicationServices.Session.Launching != null || ModLaunch.McLaunchLoaderReal?.State == ModBase.LoadState.Loading,
                 HasBlockingFileOperation = HasBlockingInstanceOperations,
                 HasRunningMinecraft = () => ModWatcher.HasRunningMinecraft,
-                TaskbarCancels = () => ModLoader.LoaderTaskbar.Select(value => (Action)(() => value.Cancel())),
-                WatcherKills = () => ModWatcher.McWatcherList.Select(value => (Action)(() => value.Kill())), CancelLaunchOperation = () => ModLaunch.McLaunchLoaderReal.Cancel(),
+                TaskbarCancels = ModLoader.TaskbarCancels,
+                WatcherKills = ModWatcher.StopActions, CancelLaunchOperation = () => {
+                    if (LauncherApplicationServices.Session.Launching is { } launch) launch.RequestCancellation();
+                    else ModLaunch.McLaunchLoaderReal?.Cancel();
+                },
                 MusicPause = () => ModMusic.MusicControlPause(), MusicNext = () => ModMusic.MusicControlNext(),
                 ForceExit = () => EndProgramForce(), Animations = CreateMainAnimations()
             };

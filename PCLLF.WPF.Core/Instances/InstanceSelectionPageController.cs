@@ -24,6 +24,7 @@ public sealed class InstanceSelectionPageHost<TInstance, TCard> where TInstance 
     public Action<Dictionary<TCard, List<TInstance>>> SetInstances = null!;
     public Func<TInstance?> SelectedInstance = null!, InstancePage = null!;
     public Action<TInstance?> SetSelectedInstance = null!, SetInstancePage = null!;
+    public Func<TInstance, bool>? TrySelectInstance;
     public Func<string> MinecraftFolder = null!;
     public Func<string, TInstance> NewInstance = null!;
     public Func<TInstance, bool> Locked = null!, BlocksNavigation = null!;
@@ -130,8 +131,15 @@ public sealed class InstanceSelectionPageController<TInstance, TState, TCard, TN
         if (!PackGuard.CanSelectInstance(host.SelectedInstance()?.PathVersion, instance.PathVersion)) { host.Hint(PackGuard.Reason(PackFeature.Switch), SelectionPageHint.Red); return; }
         if (!host.AllowsInstance(instance.PathVersion)) return;
         if (host.BlocksNavigation(instance)) { host.Hint("该版本正在被修改，请稍后再选择！", SelectionPageHint.Red); return; }
-        if (host.NewInstance(instance.PathVersion).Check()) { host.SetSelectedInstance(instance); host.PageBack(); }
-        else host.OpenInstanceFolder(instance);
+        if (!host.NewInstance(instance.PathVersion).Check()) { host.OpenInstanceFolder(instance); return; }
+        try {
+            if (host.TrySelectInstance == null) host.SetSelectedInstance(instance);
+            else if (!host.TrySelectInstance(instance)) { host.Hint("当前无法切换实例，请稍后重试。", SelectionPageHint.Red); return; }
+        } catch (Exception error) when (error is IOException or UnauthorizedAccessException) {
+            host.Hint("未能保存实例选择，请检查目录权限后重试。", SelectionPageHint.Red);
+            return;
+        }
+        host.PageBack();
     }
     public static void Delete(FrameworkElement? item, TInstance? instance, InstanceSelectionPageHost<TInstance, TCard> host) {
         if (PackGuard.ReadPolicy()?.Locked(PackFeature.Delete) ?? host.ModpackEnabled()) return;

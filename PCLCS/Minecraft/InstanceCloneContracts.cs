@@ -18,13 +18,13 @@ public class InstanceCloneMigrationPlanData<TChange> where TChange : InstanceClo
     public List<TChange> Changes = new();
     public Dictionary<string, string>? SourceFiles, CloneFiles;
     public string? OriginHash;
+    internal Applications.BackupTarget? SourceBinding, CloneBinding;
 }
 
 public sealed class InstanceCloneHost<TInstance> where TInstance : class {
     public Func<string, string> RemoveExtendedPrefix = null!, RelativePath = null!, SafeName = null!, AddSlashSuffix = null!;
     public Action<string, string> EnsureWithin = null!;
     public Func<string, string, bool> SamePath = null!;
-    public Func<bool> HasRunningGame = null!, HasRunningSessions = null!, LaunchLoading = null!, WorldBackupBusy = null!;
     public Func<string, bool> HasActiveGame = null!, HasPending = null!;
     public Func<TInstance, string> VersionPath = null!, VanillaName = null!;
     public Func<TInstance, bool> IsFool = null!, IsSnapshot = null!, HasModLoaders = null!, ApiType = null!;
@@ -33,25 +33,20 @@ public sealed class InstanceCloneHost<TInstance> where TInstance : class {
     public Action<string, string, List<Tuple<string, string?, string?>>, CancellationToken, Action<int>?> ApplyTransaction = null!;
 }
 
-public sealed class InstanceCloneWork {
-    public string StepName = null!, Title = null!;
-    public bool LockSource;
-    public Action<CancellationToken, Action<string?>> Execute = null!;
-    public Action<double>? Progress;
-    public Action ReleaseBusy = null!, Stopped = null!;
-    public Action<Exception> SourceError = null!;
+public sealed class InstanceCloneWork : Applications.BackupWork {
+    public Action ReleaseBusy = null!;
 }
 public sealed class InstanceCloneWorkflowHost<TInstance> where TInstance : class {
+    public Func<Applications.LauncherSession> Session = null!;
     public Func<TInstance, string> VersionPath = null!, Name = null!;
     public Func<string, TInstance> CreateInstance = null!;
-    public Func<bool> HasRunningGame = null!, HasRunningSessions = null!, LaunchLoading = null!, WorldBackupBusy = null!, EnvironmentBusy = null!, Updating = null!, AnyLocked = null!, UpdatingModFolders = null!;
-    public Func<string, bool> HasActiveGame = null!;
+    public Func<string, bool> IsBusy = null!;
     public Action<string, bool> Hint = null!;
     public Func<string, string, string, string, bool, int> Confirm = null!;
-    public Action<Action> Dispatch = null!;
     public Action<TInstance> ResetSettingsCache = null!;
     public Func<TInstance, string, CancellationToken, string> CaptureInstance = null!;
-    public Action RefreshInstances = null!, NotifyChanged = null!;
+    public Func<string, string> HistoryStore = null!;
+    public Action NotifyChanged = null!;
     public Action<TInstance, InstanceCloneWork> StartWork = null!;
 }
 

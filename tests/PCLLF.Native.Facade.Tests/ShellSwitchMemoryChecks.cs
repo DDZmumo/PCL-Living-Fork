@@ -16,10 +16,14 @@ namespace PCLLF.Native.Facade.Tests;
 
 internal static class ShellSwitchMemoryChecks {
     private static bool Measure => Environment.GetEnvironmentVariable("PCLLF_SHELL_MEMORY") == "1";
-    private static void Sample(string stage) {
-        if (!Measure) return;
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern uint GetGuiResources(IntPtr process, uint flags);
+
+    internal static void Sample(string stage, bool handoff = false) {
+        if (!Measure && !handoff) return;
         using var p = System.Diagnostics.Process.GetCurrentProcess();
-        Console.WriteLine($"SHELL {stage} WS={p.WorkingSet64/1048576d:F1} private={p.PrivateMemorySize64/1048576d:F1} heap={GC.GetTotalMemory(false)/1048576d:F1} peak={p.PeakWorkingSet64/1048576d:F1} MiB");
+        Console.WriteLine($"SHELL {stage} WS={p.WorkingSet64/1048576d:F1} private={p.PrivateMemorySize64/1048576d:F1} heap={GC.GetTotalMemory(false)/1048576d:F1} peak={p.PeakWorkingSet64/1048576d:F1} MiB " +
+            $"handles={p.HandleCount} gdi={GetGuiResources(p.Handle, 0)} user={GetGuiResources(p.Handle, 1)}");
     }
     private static System.Windows.Media.Imaging.BitmapSource Wallpaper() {
         var image = new System.Windows.Media.Imaging.WriteableBitmap(2560, 1440, 96, 96, PixelFormats.Pbgra32, null);
@@ -113,6 +117,8 @@ internal static class ShellSwitchMemoryChecks {
         var previous = classic::PCL.ModMain.FrmMain;
         var previousLeft = classic::PCL.ModMain.FrmLaunchLeft;
         var previousRight = classic::PCL.ModMain.FrmLaunchRight;
+        var tasks = classic::PCL.LauncherApplicationServices.Session.Tasks;
+        int initialTaskSubscribers = tasks.SubscriberCount;
         try {
             application.Resources = prepared ?? new classic::PCL.ClassicApplicationResources();
             Action<ClassicHost> configure = host => {
@@ -167,10 +173,13 @@ internal static class ShellSwitchMemoryChecks {
                     replay(window);
                 }
                 if (checkFarewell && SystemParameters.ClientAreaAnimation) CheckClassicFarewell(window, background);
+                if (window.IsLoaded) Native.Check(tasks.SubscriberCount == initialTaskSubscribers + 1,
+                    "The mounted classic shell must attach one task subscription.");
             } finally {
                 classic::PCL.GlassVideoWallpaper.SetPaused(true);
                 Classic.CloseForSwitch(window);
             }
+            Native.Check(tasks.SubscriberCount == initialTaskSubscribers, "Closing the classic shell retained a task observer.");
             Native.Check(video.GetValue(null) is null && background.Background is null &&
                 !(bool)Native.Field(typeof(classic::PCL.GlassVideoWallpaper), "_held").GetValue(null)! &&
                 !(bool)Native.Field(typeof(classic::PCL.GlassVideoWallpaper), "_paused").GetValue(null)!,

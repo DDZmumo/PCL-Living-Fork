@@ -10,6 +10,10 @@ internal static class Program {
         // A crashing runner or child probe (they inherit the mode) must fail the run, not hang it behind a modal
         // "应用程序错误" box that nobody is there to dismiss (unattended and sandboxed runs).
         if (OperatingSystem.IsWindows()) SetErrorMode(SetErrorMode(QuietErrorMode) | QuietErrorMode);
+        if (args is ["--terracotta-child", var mode, "--hmcl", var handshake])
+            return MultiplayerSessionTests.Child(mode, handshake).GetAwaiter().GetResult();
+        if (args is ["--launch-boundary-child", var code, var value] && int.TryParse(code, out int exitCode))
+            return LaunchBoundaryTests.Child(exitCode, value);
         if (LegacyJavaTests.TryRunChild(args, out int javaExitCode)) return javaExitCode;
         if (MmcTransactionTests.TryRunChild(args, out int mmcTransactionExitCode)) return mmcTransactionExitCode;
         if (MmcSessionTests.TryRunChild(args, out int mmcSessionExitCode)) return mmcSessionExitCode;
@@ -17,6 +21,7 @@ internal static class Program {
         if (MmcConfigurationTests.TryRunChild(args, out int mmcConfigurationExitCode)) return mmcConfigurationExitCode;
         if (MmcInstanceLifecycleTests.TryRunChild(args, out int mmcLifecycleExitCode)) return mmcLifecycleExitCode;
         if (MmcInstancePurgeTests.TryRunChild(args, out int mmcPurgeExitCode)) return mmcPurgeExitCode;
+        if (MmcInstanceBackendTests.TryRunHeadlessFixture(args, out int mmcFixtureCode)) return mmcFixtureCode;
         if (MmcInstanceBackendTests.TryRunPrivatePayloadImportProbe(args, out int payloadProbeExitCode)) return payloadProbeExitCode;
 
         var groups = MigrationGroups.Create();

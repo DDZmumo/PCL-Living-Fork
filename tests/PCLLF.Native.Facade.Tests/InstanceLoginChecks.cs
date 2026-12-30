@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 extern alias classic;
 using System.Net.Http;
-using Microsoft.Win32;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -378,7 +377,7 @@ internal static class InstanceLoginChecks {
         try {
             Replace("Identify", new Func<string>(() => "classic-sign-in-fixture"));
             Replace("ReadRegistry", new Func<string, string, string?, string?>((_, key, fallback) => store.GetValue(key, fallback) as string));
-            Replace("WriteRegistry", new Action<string, string, string?>((_, key, value) => store.SetValue(key, value ?? "", RegistryValueKind.String)));
+            Replace("WriteRegistry", new Action<string, string, string?>((_, key, value) => store.SetValue(key, value ?? "", SettingValueKind.String)));
             Replace("HasRegistry", new Func<string, string, bool>((_, key) => store.GetValue(key) != null));
             Replace("OpenRegistry", new Func<string, bool, bool, ILegacySettingsStore?>((_, _, _) => store));
             Replace("ReadIni", new Func<string, string, string?, string?>((_, _, fallback) => fallback));
@@ -466,8 +465,8 @@ internal static class InstanceLoginChecks {
         private readonly Dictionary<string, object> entries = new();
         public object? GetValue(string name, object? defaultValue = null, bool doNotExpandEnvironmentNames = false) =>
             entries.GetValueOrDefault(name, defaultValue!);
-        public void SetValue(string name, object value, RegistryValueKind kind) => entries[name] = value;
-        public RegistryValueKind GetValueKind(string name) => RegistryValueKind.String;
+        public void SetValue(string name, object value, SettingValueKind kind) => entries[name] = value;
+        public SettingValueKind GetValueKind(string name) => SettingValueKind.String;
         public void DeleteValue(string name, bool throwOnMissingValue) => entries.Remove(name);
         public void Dispose() { }
     }

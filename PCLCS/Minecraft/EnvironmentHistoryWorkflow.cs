@@ -9,6 +9,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using Newtonsoft.Json.Linq;
+using PCLCS.Applications;
 
 namespace PCLCS;
 
@@ -21,87 +22,81 @@ public sealed class EnvironmentHistoryWorkflow<TInstance> where TInstance : clas
     public EnvironmentHistoryWorkflow(EnvironmentHistoryEngine<TInstance> engine, EnvironmentHistoryWorkflowHost<TInstance> host) {
         this.engine = engine; this.host = host;
     }
-    private static bool SameText(string? first, string? second) => string.Equals(first ?? "", second ?? "", StringComparison.Ordinal);
 
     public void Start(TInstance? instance, bool restore, string? pointId = null, IEnumerable<string>? deleteIds = null) {
-        if (instance is not null) {
-            var capability = MmcInstanceCapabilities.LegacyOperation(host.VersionPath(instance), "旧格式环境还原点修改");
-            if (!capability.Allowed) { host.HintError(capability.RefusalReason!); return; }
-        }
-        if (instance is null || host.HasRunningGame() || host.HasRunningSessions() || host.LaunchLoading() || host.Updating() || host.AnyLocked() || host.UpdatingModFolders()) {
-            host.HintError("请先关闭游戏并等待版本任务完成。");
-            return;
-        }
+        const string busy = "请先关闭游戏并等待版本任务完成。";
+        if (instance is null) { host.HintError(busy); return; }
+        string version = host.VersionPath(instance);
+        var capability = MmcInstanceCapabilities.LegacyOperation(version, "旧格式环境还原点修改");
+        if (!capability.Allowed) { host.HintError(capability.RefusalReason!); return; }
+        string game = host.GameFolder(instance);
+        if (host.IsBusy(game)) { host.HintError(busy); return; }
         if (restore && PackGuard.Locked(PackFeature.Restore)) { host.HintError(PackGuard.Reason(PackFeature.Restore)); return; }
-        if (Interlocked.CompareExchange(ref BusyCount, 1, 0) != 0) return;
-        bool removing = deleteIds is not null;
-        List<string>? ids = deleteIds?.ToList();
-        EnvironmentHistoryWork work = null!;
-        work = new() {
-            SnapshotReservation = () => !restore && (removing || !host.HasPending(host.VersionPath(instance))),
+        string[]? ids = deleteIds?.Distinct(StringComparer.Ordinal).ToArray();
+        bool removing = ids is not null, pending = !removing && host.HasPending(version);
+        var target = new BackupTarget(version, game);
+        var storage = new BackupDirectory(engine.Store(version));
+        void Revalidate(CancellationToken token) {
+            token.ThrowIfCancellationRequested();
+            target.Validate(host.VersionPath(instance), host.GameFolder(instance));
+            storage.Validate(engine.Store(version));
+            MmcInstanceCapabilities.RequireLegacy(version, "旧格式环境还原点修改");
+            if (host.IsBusy(game)) throw new IOException(busy);
+        }
+        var work = new EnvironmentHistoryWork {
             StepName = removing ? "删除还原点" : restore ? "恢复游戏环境" : "创建环境还原点",
-            Execute = (token, setOutput) => {
-                using var linked = CancellationTokenSource.CreateLinkedTokenSource(token);
-                using var writer = restore ? PackGuard.TrackWriter(PackFeature.Restore, linked.Cancel) : null;
-                token = linked.Token;
-                Action<double>? progress = work.Progress;
-                if (removing) {
-                    if (host.Confirm($"永久删除选中的 {ids!.Count} 个还原点？\r\n还原点记录及不再使用的数据将直接删除，无法还原。不会删除游戏文件或其他还原点。", "删除还原点", "删除", "取消", true) != 1) throw new OperationCanceledException();
-                    token.ThrowIfCancellationRequested();
-                    setOutput(engine.DeletePointsWithCancellation(host.VersionPath(instance), ids, token));
-                    return;
-                }
-                if (host.HasPending(host.VersionPath(instance))) {
-                    if (host.Confirm("上次环境修改被中断，需要先恢复到修改前。", "恢复未完成的操作", "恢复", "取消", true) != 1) throw new OperationCanceledException();
-                    token.ThrowIfCancellationRequested();
-                    if (restore) PackGuard.ThrowIfLocked(PackFeature.Restore);
-                    instance = host.RecoverInstance(instance);
-                }
-                if (!restore) {
-                    setOutput(engine.CaptureInstanceWithProgress(instance, "手动还原点", token, progress));
-                    return;
-                }
-                List<JObject> points = engine.Points(host.VersionPath(instance)).OrderByDescending(item => (bool)item["healthy"]!).ThenByDescending(item => (DateTime)item["created"]!).ToList();
-                if (!points.Any()) throw new IOException("尚无环境还原点。可先创建还原点，后续更新前也会自动保存。");
-                int? choice = null;
-                if (pointId is not null) {
-                    int index = points.FindIndex(item => SameText(item["id"]!.ToString(), pointId));
-                    if (index < 0) throw new IOException("该还原点已不存在，请刷新列表。");
-                    choice = index;
-                } else {
-                    choice = host.SelectPoint(points.Select(item => new EnvironmentHistoryChoice {
-                        Text = ((DateTime)item["created"]!).ToLocalTime().ToString("yyyy-MM-dd HH:mm") + " · " + item["label"]!.ToString() + ((bool)item["healthy"]! ? " · 正常运行" : ""),
-                        ToolTip = item["description"]?.ToString()
-                    }));
-                }
-                if (!choice.HasValue) throw new OperationCanceledException();
-                JObject point = points[choice.Value];
-                if (host.Confirm("将整体恢复该时间点的 Minecraft、加载器、模组和配置，并移除之后新增的环境文件。\r\n" +
-                    "存档、截图和地图标记保持当前内容；恢复旧游戏版本后，请确认它仍支持你的存档。\r\n\r\n" +
-                    (host.SamePath(host.VersionPath(instance), host.GameFolder(instance)) ? "" : "此版本未使用独立目录，恢复模组和配置也会影响共用目录的其他版本。\r\n\r\n") +
-                    "恢复前会自动保存当前环境。\r\n" + point["description"]?.ToString(), "恢复游戏环境", "恢复", "取消", true) != 1) throw new OperationCanceledException();
-                PackGuard.ThrowIfLocked(PackFeature.Restore);
-                string mcRoot = Path.GetDirectoryName(Path.GetDirectoryName(host.VersionPath(instance).TrimEnd('\\'))) + "\\";
-                string output = engine.RestoreWithProgress(host.VersionPath(instance), host.GameFolder(instance), mcRoot, point["id"]!.ToString(), token, progress,
-                    beforeApply: _ => PackGuard.ThrowIfLocked(PackFeature.Restore),
-                    captureBefore: () => engine.CaptureInstanceWithProgress(instance, "恢复前自动保存", token, FileTaskProgress.Slice(progress, 0.32, 0.62)));
-                setOutput(output);
-                engine.ApplyRetention(instance, output, token);
-                host.DispatchWait(() => {
-                    host.ResetSettingsCache(instance);
-                    TInstance refreshed = host.CreateLoadedInstance(host.VersionPath(instance));
-                    host.ClearIniCache(host.VersionPath(instance) + "PCL\\Setup.ini");
-                    if (host.PageInstance() is not null && host.SamePath(host.VersionPath(host.PageInstance()!), host.VersionPath(instance))) host.SetPageInstance(refreshed);
-                    if (host.SelectedInstance() is not null && host.SamePath(host.VersionPath(host.SelectedInstance()!), host.VersionPath(instance))) host.SetSelectedInstance(refreshed);
-                    host.RefreshPageName();
-                });
-            },
-            Title = (removing ? "删除还原点：" : restore ? "环境恢复：" : "保存环境：") + host.Name(instance),
-            Stopped = () => {
-                Interlocked.Exchange(ref BusyCount, 0);
-                host.Dispatch(host.NotifyChanged);
-            }
+            Title = (removing ? "删除还原点：" : restore ? "环境恢复：" : "保存环境：") + host.Name(instance)
         };
-        if (!host.StartWork(instance, work)) Interlocked.Exchange(ref BusyCount, 0);
+        work.Execute = (token, setOutput) => {
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(token);
+            using var writer = restore ? PackGuard.TrackWriter(PackFeature.Restore, linked.Cancel) : null;
+            token = linked.Token;
+            Revalidate(token);
+            if (ids != null) {
+                if (!host.Confirm(new(EnvironmentHistoryAction.Delete, ids.Length))) throw new OperationCanceledException();
+                Revalidate(token);
+                setOutput(engine.DeletePointsWithCancellation(version, ids, token));
+                return;
+            }
+            if (pending != host.HasPending(version)) throw new IOException("未完成的环境事务已变化，请重试。");
+            if (pending) {
+                if (!host.Confirm(new(EnvironmentHistoryAction.RecoverInterrupted))) throw new OperationCanceledException();
+                Revalidate(token);
+                if (restore) PackGuard.ThrowIfLocked(PackFeature.Restore);
+                instance = host.RecoverInstance(instance);
+                Revalidate(token);
+            }
+            if (host.HasPending(version)) throw new IOException("请先完成未结束的环境修改。");
+            if (!restore) {
+                setOutput(engine.CaptureInstanceWithProgress(instance, "手动还原点", token, work.Progress, () => Revalidate(token)));
+                return;
+            }
+            var points = engine.Points(version).OrderByDescending(item => (bool)item["healthy"]!)
+                .ThenByDescending(item => (DateTime)item["created"]!).ToArray();
+            if (points.Length == 0) throw new IOException("尚无环境还原点。可先创建还原点，后续更新前也会自动保存。");
+            var id = pointId ?? host.SelectPoint(Array.AsReadOnly(points.Select(item => new EnvironmentHistoryChoice(
+                item["id"]!.ToString(), (DateTime)item["created"]!, item["label"]!.ToString(), (bool)item["healthy"]!,
+                item["description"]?.ToString())).ToArray())) ?? throw new OperationCanceledException();
+            var point = points.FirstOrDefault(item => item["id"]!.ToString() == id)
+                ?? throw new IOException("该还原点已不存在，请刷新列表。");
+            if (!host.Confirm(new(EnvironmentHistoryAction.Restore, Shared: !BackupDirectory.Same(version, game),
+                Description: point["description"]?.ToString()))) throw new OperationCanceledException();
+            Revalidate(token);
+            PackGuard.ThrowIfLocked(PackFeature.Restore);
+            if (host.HasPending(version) || !JToken.DeepEquals(point, engine.Points(version).FirstOrDefault(item => item["id"]!.ToString() == id)))
+                throw new IOException("还原点或环境状态已更改，请重新确认。");
+            string output = engine.RestoreWithProgress(version, game, BackupDirectory.MinecraftRoot(version), id, token, work.Progress,
+                beforeApply: _ => PackGuard.ThrowIfLocked(PackFeature.Restore),
+                captureBefore: () => engine.CaptureInstanceWithProgress(instance, "恢复前自动保存", token,
+                    FileTaskProgress.Slice(work.Progress, 0.32, 0.62), () => Revalidate(token)),
+                validateRequest: () => Revalidate(token));
+            setOutput(output);
+            engine.ApplyRetention(instance, output, token);
+            host.EnvironmentRestored(instance);
+        };
+        var operation = restore || pending ? InstanceOperation.Restore : InstanceOperation.Snapshot;
+        if (!host.Session().Backups.Start(work, operation, [version, game],
+            () => Interlocked.Increment(ref BusyCount), () => Interlocked.Decrement(ref BusyCount),
+            host.NotifyChanged, () => host.StartWork(instance, work))) host.HintError(busy);
     }
 }

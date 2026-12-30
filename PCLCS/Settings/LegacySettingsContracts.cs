@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
-using Microsoft.Win32;
 
 namespace PCLCS;
 
@@ -13,6 +12,8 @@ namespace PCLCS;
 // were reviewed as C# boundary references: ModSetup uses the application
 // Plain Craft Launcher 2/LICENCE; PCL.Core uses the root LICENSE / Apache-2.0.
 // No CE profile, schema, provider, cache, key or implementation is imported.
+/// <summary>Persisted metadata. Values match the historical Windows registry types, including opaque data restored on rollback.</summary>
+public enum SettingValueKind { None = -1, Unknown = 0, String = 1, ExpandString = 2, Binary = 3, DWord = 4, MultiString = 7, QWord = 11 }
 public enum LegacySettingSource { Normal, Registry, Instance }
 public enum LegacySettingsLogLevel { Trace, Info, Warning, Error, WarningLogOnly }
 
@@ -24,6 +25,13 @@ public abstract class LegacySettingData<TInstance> where TInstance : class {
     public Action<object>? OnChanged;
     public Type Type = null!;
     public ConcurrentDictionary<string, object> ValueCache = new();
+    internal Applications.LauncherSettings.Slot? Shared;
+    internal object StorageGate => (object?)Shared ?? this;
+    internal void Committed() => Shared?.Committed(ValueCache);
+    internal void Invalidate() {
+        if (Shared != null) Shared.Committed();
+        else ValueCache.Clear();
+    }
     // Optional immutable instance identity namespace. Disk paths remain unchanged.
     public Func<TInstance, string>? InstanceCacheKey;
 
@@ -65,8 +73,8 @@ public class LegacyAccountMigrationPlan {
 /// <summary>The actual Registry operations, also used by isolated fault-injection stores.</summary>
 public interface ILegacySettingsStore : IDisposable {
     object? GetValue(string name, object? defaultValue = null, bool doNotExpandEnvironmentNames = false);
-    RegistryValueKind GetValueKind(string name);
-    void SetValue(string name, object value, RegistryValueKind kind);
+    SettingValueKind GetValueKind(string name);
+    void SetValue(string name, object value, SettingValueKind kind);
     void DeleteValue(string name, bool throwOnMissingValue);
 }
 

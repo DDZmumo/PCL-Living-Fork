@@ -2,11 +2,15 @@ using System.IO.Compression;
 using System.Text;
 using Newtonsoft.Json.Linq;
 using PCLCS;
+using PCLCS.Applications;
 
 // Real packages, loader metadata and transaction engine; the host substitutes only
 // network transport and owned test paths. Every fixture stays below its own root.
 internal static class PackUpdateThreeWayTests {
     internal static IEnumerable<(string Name, Action Run)> Cases() {
+        yield return ("component changes journal the old client, JSON, tracked mods, resources and manifest together", ComponentTransactions);
+        yield return ("pack installation publishes its verified author record before revealing the instance", InstallationRecord);
+        yield return ("pack preview handoff transfers choices, refuses stale plans and drains both readers before commit", PreviewHandoff);
         yield return ("pack update shared NeoForge dependencies do not block AE2 or Applied Flux upgrades", SharedDependencies);
         yield return ("pack update Lithium pure rename follows the author hash algorithm and removes the actual old path", PureRename);
         yield return ("pack update default preservation and explicit author selection handle a player replacement", ModifiedVersionAndChoice);
@@ -42,6 +46,82 @@ internal static class PackUpdateThreeWayTests {
         yield return ("pack update stages only changed selectable author files and skips unavailable unchanged or optional URLs", SelectiveDownloads);
         yield return ("pack update incoming conflicts and cascading retained-mod conflicts are visible before preview", IncomingAndCascadingConflicts);
         yield return ("pack update canceled planning and hashing preserve the instance and throw cancellation", PlanningCancellation);
+    }
+
+    private static void InstallationRecord() {
+        using Context f = new();
+        var file = new Spec("config/current.txt", "author"u8.ToArray());
+        f.Package([file], overrides: true);
+        f.Install(file);
+        string manifest = f.ManifestPath;
+        Directory.CreateDirectory(manifest);
+        Throws<IOException>(() => f.Engine.RecordBeforePublish(f.LastArchive!, f.Game, null, () => f.Game));
+        Require(Directory.Exists(manifest), "A blocked author record changed someone else's directory.");
+        Directory.Delete(manifest);
+        f.Engine.RecordBeforePublish(f.LastArchive!, f.Game, null, () => f.Game);
+        Require(f.Engine.ReadManifest(f.Game)?["files"]?["config/current.txt"] != null, "The published author baseline cannot be read.");
+    }
+
+    private sealed class OtherFile : PackUpdateFileData { }
+    private sealed class OtherPackage : PackUpdatePackageData<OtherFile> { }
+    private sealed class OtherChange : PackUpdateChangeData<OtherFile> { }
+    private sealed class OtherPlan : PackUpdatePlanData<OtherPackage, OtherChange> { }
+    private static void PreviewHandoff() {
+        using Context f = new();
+        const string path = "config/controls.json";
+        var old = new Spec(path, """{"limit":3,"player":"keep"}"""u8.ToArray());
+        f.Package([old], overrides: true);
+        f.Install(old);
+        f.Engine.RecordBeforePublish(f.LastArchive!, f.Game, null, () => f.Game);
+        var baseline = f.Engine.ReadManifest(f.Game);
+        f.Text(path, """{"limit":4,"player":"custom"}""");
+        var next = old with { Bytes = """{"limit":5,"player":"keep"}"""u8.ToArray() };
+        var plan = f.Engine.Plan(f.Game, baseline, f.Package([next], overrides: true));
+        f.Stage(plan);
+        var change = Incoming(plan, path);
+        var prior = change.Incoming!.Payload;
+        var current = new McVersion("1.21.11", true);
+        current.ModLoaderVersions[ModLoaders.Fabric] = "0.18.4";
+        PackInstallationPreview Capture() => PackInstallationPreview.Capture<PackFile, Package, Change>(plan, current);
+        var review = Capture();
+        var session = new LauncherSession();
+        session.InstallationInputRequired += () => { };
+        var question = new InstallationQuestion(InstallationQuestionKind.PackPreview, "update") { Preview = review };
+        var pending = session.RequestInstallationInputAsync(question, default);
+        using var first = session.TakeInstallationInput(ShellKind.Modern)!;
+        var canceledView = first.Question.Preview!.Open<PackFile, Package, Change, Plan>();
+        Incoming(canceledView, path).AuthorConfigurationKeys!.Add("/limit");
+        using (var transition = session.TrySwitch(ShellKind.Classic)!) transition.Commit();
+        using var second = session.TakeInstallationInput(ShellKind.Classic)!;
+        var view = second.Question.Preview!.Open<OtherFile, OtherPackage, OtherChange, OtherPlan>();
+        var row = view.Changes.Single(item => item.Relative == path);
+        Require(row.AuthorConfigurationKeys!.Count == 0 && change.AuthorConfigurationKeys!.Count == 0,
+            "A canceled editor leaked its draft choices.");
+        var typed = review.Open<PackFile, Package, Change, Plan>();
+        Require(!f.Engine.ReviewPreview(typed).Dependencies.HasErrors, "The detached preview lost its staged files.");
+        row.AuthorConfigurationKeys.Add("/limit");
+        row.Incoming!.Payload = "must-not-reach-real-plan";
+        var decisions = review.ReadChoices<OtherFile, OtherPackage, OtherChange>(view);
+        Require(second.Answer(new(1, Choices: decisions)), "The current presenter could not submit its decisions.");
+        second.Dispose();
+        Require(!first.Answer(new(1)) && !pending.IsCompleted, "A previous presenter still owned input or released the file lease early.");
+        first.Dispose();
+        var accepted = pending.GetAwaiter().GetResult();
+        Throws<IOException>(() => Capture().ApplyChoices<PackFile, Package, Change>(plan, accepted.Choices!));
+        Require(File.ReadAllText(f.Path(path)).Contains("\"limit\":4"), "An answer bypassed the update transaction.");
+        review.ApplyChoices<PackFile, Package, Change>(plan, accepted.Choices!);
+        Require(change.Incoming.Payload == prior && change.AuthorConfigurationKeys!.SetEquals(["/limit"]),
+            "The preview modified file descriptors or failed to transfer the selected keys.");
+        using var stop = new CancellationTokenSource();
+        var interrupted = session.RequestInstallationInputAsync(question, stop.Token);
+        var reader = session.TakeInstallationInput(ShellKind.Classic)!;
+        stop.Cancel();
+        Require(!reader.Answer(new(1, Choices: decisions)) && !interrupted.IsCompleted, "Canceled readers were not drained.");
+        reader.Dispose();
+        Throws<OperationCanceledException>(() => interrupted.GetAwaiter().GetResult());
+        f.Commit(plan);
+        var final = JObject.Parse(File.ReadAllText(f.Path(path)));
+        Require((int)final["limit"]! == 5 && (string?)final["player"] == "custom", "The committed merge ignored the reviewed choices.");
     }
 
     private static void ConfigurationAcrossUpdates() {
@@ -177,6 +257,75 @@ internal static class PackUpdateThreeWayTests {
             Require(File.ReadAllText(first) == "RECREATED_CONCURRENT_SAVE", "Delete rollback overwrote a concurrently recreated file.");
             Require(File.ReadAllText(second) == "SECOND_OLD", "Unapplied second file was modified.");
         }
+    }
+
+    private static void ComponentTransactions() {
+        using Context f = new();
+        const string oldJson = """{"id":"game","type":"release","mainClass":"old"}""";
+        const string newJson = """{"id":"game","type":"release","mainClass":"next"}""";
+        f.Text("game.json", oldJson);
+        f.Text("game.jar", "old-client");
+        f.Text("mods/old.jar", "old-component");
+        f.Text("mods/player.jar", "personal");
+        f.Text("resources/a.txt", "old-resource");
+        McInstallManifest.ManagedFile Entry(string root, string relative) {
+            string path = Path.Combine(root, relative);
+            return new(relative, Digest(path).Split(':')[1], File.GetLastWriteTimeUtc(path), "FabricApi");
+        }
+        var old = new McInstallManifest(1, new("1.19.4", []), DateTime.UtcNow, [Entry(f.Game, "mods/old.jar")]);
+        f.Text("PCL/config.json", new JObject { ["MinecraftInstallManifest"] = JObject.FromObject(old), ["Personal"] = "keep" }.ToString());
+        using var config = new InstanceConfigProvider(f.Game);
+        McInstallManifest Read() => config.Read<McInstallManifest>("MinecraftInstallManifest", null, false)!;
+        Require(Read().Components.MinecraftVersion == "1.19.4", "The old manifest was not loaded.");
+        string stage = f.StagePath();
+        Directory.CreateDirectory(Path.Combine(stage, "mods"));
+        Directory.CreateDirectory(Path.Combine(stage, "resources"));
+        File.WriteAllText(Path.Combine(stage, "game.json"), newJson);
+        File.WriteAllText(Path.Combine(stage, "game.jar"), "new-client");
+        File.WriteAllText(Path.Combine(stage, "mods/new.jar"), "new-component");
+        File.WriteAllText(Path.Combine(stage, "resources/a.txt"), "new-resource");
+        var next = new McInstallManifest(1, new("1.20.1", []), DateTime.UtcNow, [Entry(stage, "mods/new.jar")]);
+        ComponentInstallation Prepare() => new(f.Game, f.Game, f.Path("game.json"), default);
+        void Original() {
+            Require(File.ReadAllText(f.Path("game.json")) == oldJson && File.ReadAllText(f.Path("game.jar")) == "old-client" &&
+                File.ReadAllText(f.Path("mods/old.jar")) == "old-component" && !File.Exists(f.Path("mods/new.jar")) &&
+                File.ReadAllText(f.Path("mods/player.jar")) == "personal" && File.ReadAllText(f.Path("resources/a.txt")) == "old-resource" &&
+                Read().Components.MinecraftVersion == "1.19.4" && !f.Engine.Pending(f.Game).Any(), "A failed component change was not rolled back.");
+        }
+        var plan = Prepare();
+        bool sawReplacement = false;
+        Throws<IOException>(() => plan.Commit(f.Engine, next, stage, default, beforeApply: index => {
+            if (index != 5) return;
+            sawReplacement = File.ReadAllText(f.Path("game.json")) == newJson && File.ReadAllText(f.Path("game.jar")) == "new-client" &&
+                !File.Exists(f.Path("mods/old.jar")) && File.ReadAllText(f.Path("resources/a.txt")) == "new-resource";
+            throw new IOException("Manifest write failed");
+        }));
+        Require(sawReplacement, "The fault did not reach the real manifest publication boundary.");
+        Original();
+        using var stop = new CancellationTokenSource();
+        Throws<OperationCanceledException>(() => Prepare().Commit(f.Engine, next, stage, stop.Token, beforeApply: index => {
+            if (index == 3) stop.Cancel();
+        }));
+        Original();
+        var stale = Prepare();
+        f.Text("game.jar", "another-client");
+        Throws<IOException>(() => stale.Commit(f.Engine, next, stage, default));
+        Require(File.ReadAllText(f.Path("game.jar")) == "another-client", "Replaced a late client edit.");
+        f.Text("game.jar", "old-client");
+        Throws<IOException>(() => Prepare().Commit(f.Engine, next with {
+            ManagedFiles = [next.ManagedFiles[0] with { RelativePath = "mods/../game.jar" }]
+        }, stage, default));
+        Original();
+        config.Set("Extra", "late setting", false);
+        config.Save();
+        string backup = Prepare().Commit(f.Engine, next, stage, default);
+        var final = Read();
+        Require(File.Exists(Path.Combine(backup, "transaction.json")) && final.Components.MinecraftVersion == "1.20.1" &&
+            ReferenceEquals(final, final.RefreshModComponents(f.Game)) && config.Read<string>("Personal", null, false) == "keep" &&
+            config.Read<string>("Extra", null, false) == "late setting" && File.ReadAllText(f.Path("game.json")) == newJson &&
+            File.ReadAllText(f.Path("game.jar")) == "new-client" && File.ReadAllText(f.Path("mods/new.jar")) == "new-component" &&
+            !File.Exists(f.Path("mods/old.jar")) && File.ReadAllText(f.Path("mods/player.jar")) == "personal" &&
+            File.ReadAllText(f.Path("resources/a.txt")) == "new-resource", "Component and configuration publication diverged.");
     }
 
     private static void ReplaceConcurrentWriteDuringCopy() {
@@ -452,6 +601,7 @@ internal static class PackUpdateThreeWayTests {
             string? selectedPackFile = null;
             int tempCounter = 0;
 
+            var session = new LauncherSession();
             var host = new ModpackInstallHost<Action, object, ResourceVersionModelData, ResourceProjectModelData, InstanceCloneExportChoiceData, MinecraftOptiFineEntryData> {
                 PackMode = () => false,
                 BaseFolder = () => root + System.IO.Path.DirectorySeparatorChar,
@@ -462,9 +612,10 @@ internal static class PackUpdateThreeWayTests {
                     return temp;
                 },
                 SelectPackFile = () => selectedPackFile,
-                SelectInstallFolder = () => launcherTargetDir,
+                ConfirmDestination = () => DirectoryBinding.Capture(launcherTargetDir),
+                Session = () => session,
+                OfferLauncher = (_, _, _) => false,
                 RunInThread = run => run(),
-                RunInUi = run => run(),
                 Alert = (error, msg) => throw new Exception(msg, error),
                 Hint = (_, _) => { },
                 Message = _ => 1,
@@ -501,10 +652,8 @@ internal static class PackUpdateThreeWayTests {
                 Weight = _ => 1.0,
                 TaskbarNames = () => Array.Empty<string>(),
                 AttachInstallState = _ => { },
-                AddTaskbar = _ => { },
+                RegisterInstaller = (_, _) => { },
                 Start = (loader, _) => scheduled.Enqueue(loader),
-                RefreshDownload = () => { },
-                RibbleDownload = () => { },
                 RecordInstalled = (file, versionFolder, _, _) => {
                     recordedFiles.Add(file);
                     Directory.CreateDirectory(versionFolder);
@@ -512,9 +661,6 @@ internal static class PackUpdateThreeWayTests {
                     File.WriteAllText(sentinel, "sentinel");
                     sentinelFiles.Add(sentinel);
                 },
-                OpenExplorer = _ => { },
-                Sleep = _ => { },
-                AddFolder = (_, _, _) => { }
             };
             var engine = new ModpackInstallEngine<Action, object, ResourceVersionModelData, ResourceProjectModelData, InstanceCloneExportChoiceData, MinecraftOptiFineEntryData>(host);
 
@@ -548,6 +694,36 @@ internal static class PackUpdateThreeWayTests {
                 "InstallPackLauncherPack did not invoke ModpackInstall on the extracted inner modpack.zip.");
             Require(!File.Exists(extractedInner), "Launcher-extracted inner modpack.zip was not cleaned up by InstallPackLauncherPack.");
             Require(File.Exists(launcherZip), "InstallPackLauncherPack deleted the user-selected outer launcher archive.");
+            Require(session.TakeInstallation(ShellKind.Modern) is { Operation: InstallationOperation.AddFolder } result &&
+                Path.TrimEndingDirectorySeparator(result.Path) == Path.Combine(launcherTargetDir, ".minecraft") &&
+                session.TakeInstallation(ShellKind.Modern) == null,
+                "An embedded pack did not report its pinned root exactly once.");
+
+            string client = Path.Combine(root, "client.zip");
+            File.WriteAllBytes(client, Jar(("pack/versions/example/example.json", """{"id":"example"}""")));
+            var target = Directory.CreateDirectory(Path.Combine(root, "import"));
+            host.ConfirmDestination = () => DirectoryBinding.Capture(target.FullName);
+            engine.ModpackInstall(client);
+            Directory.Move(target.FullName, target.FullName + "-retained");
+            Directory.CreateDirectory(target.FullName);
+            File.WriteAllText(Path.Combine(target.FullName, "keep"), "external");
+            Throws<IOException>(DrainScheduled);
+            Require(File.ReadAllText(Path.Combine(target.FullName, "keep")) == "external" &&
+                session.TakeInstallation(ShellKind.Modern) is null, "A stale folder decision published a new game root.");
+            target = Directory.CreateDirectory(Path.Combine(root, "approved"));
+            string changed = Path.Combine(root, "changed.zip");
+            File.Copy(client, changed);
+            engine.ModpackInstall(changed);
+            File.AppendAllText(changed, "changed after approval");
+            Throws<IOException>(DrainScheduled);
+            Require(!Directory.EnumerateFileSystemEntries(target.FullName).Any() && File.Exists(changed) &&
+                session.TakeInstallation(ShellKind.Modern) == null, "A changed archive wrote into the approved folder.");
+            engine.ModpackInstall(client);
+            DrainScheduled();
+            Require(session.TakeInstallation(ShellKind.Modern) is { Operation: InstallationOperation.ImportFolder } imported &&
+                Path.TrimEndingDirectorySeparator(imported.Path) == Path.Combine(target.FullName, "pack") &&
+                File.Exists(Path.Combine(imported.Path, "versions", "example", "example.json")) &&
+                session.TakeInstallation(ShellKind.Modern) == null, "A plain ZIP did not publish exactly one validated game root.");
         } finally {
             try { Directory.Delete(root, true); } catch { }
         }

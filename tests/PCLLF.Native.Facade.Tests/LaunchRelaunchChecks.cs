@@ -5,6 +5,7 @@ using System.Text;
 using System.Windows;
 using System.Windows.Interop;
 using PCLCS;
+using PCLCS.Applications;
 
 namespace PCLLF.Native.Facade.Tests;
 
@@ -81,12 +82,10 @@ internal static class LaunchRelaunchChecks {
         var host = new LegacyWatcherHost<Watched, string, Process, State> {
             Loading = State.Loading, Running = State.Running, Crashed = State.Crashed, Ended = State.Ended, Canceled = State.Canceled,
             ReadWatchers = () => watchers, WriteWatchers = values => watchers = values, WriteHasRunningMinecraft = value => Volatile.Write(ref active, value),
-            LaunchLog = (_, _) => { }, RunInUi = action => action(), RunInNewThread = (action, name) => {
+            LaunchLog = (_, _) => { }, RunInNewThread = (action, name) => {
                 if (name.StartsWith("Minecraft Watcher", StringComparison.Ordinal)) new Thread(() => action()) { IsBackground = true }.Start();
             },
-            UpdateRecentWorldVisibility = () => { }, RefreshRecentWorlds = () => { }, RefreshShutdownButton = () => { },
-            EndProgram = () => { }, RestoreLauncher = () => { }, MusicStop = () => false, MusicStart = () => false,
-            LauncherVisibility = () => 1, WindowType = () => 1, LoaderInput = process => process,
+            WindowType = () => 1, LoaderInput = process => process,
             LoaderCanceled = _ => false, LoaderProgress = (_, _) => { }, ReleaseTime = _ => new DateTime(2014, 1, 1),
             VerifiedGameExit = () => exitVerified.Set(),
             ProcessStopped = (_, anchor, exitedNormally) => {
@@ -95,7 +94,9 @@ internal static class LaunchRelaunchChecks {
                 Interlocked.Increment(ref stopped);
             },
             MarkHealthy = (_, _, _) => { }, InstancePath = path => path,
-            CrashHint = () => Interlocked.Increment(ref crashes), FeedbackInfo = () => { },
+            PublishGameNotice = (_, _, notice) => {
+                if (notice is GameNotice.CrashReported) Interlocked.Increment(ref crashes);
+            },
             EnumWindows = (visit, _) => {
                 visit(new IntPtr(1), 0);
                 if (Volatile.Read(ref relayPid) != 0) visit(new IntPtr(2), 0);
@@ -127,11 +128,15 @@ internal static class LaunchRelaunchChecks {
             IsWindowVisible = window => window.ToInt64() != 5
         };
         var group = new LegacyWatcherGroup<Watched, string, Process, State>(host);
-        owner.Watcher = new(owner, host, group);
+        var session = new LauncherSession();
+        var launch = session.TryBeginLaunch(new(root, root))!;
+        owner.Watcher = new(owner, host, group) { Lifetime = launch };
 
         try {
             owner.Watcher.Initialize(entry, root, dynamicTitle ? customTitle + " {date} {time}" : direct ? customTitle : "",
                 OnMonitoringFinished: () => finished.Set(), ArePipesDrained: () => Volatile.Read(ref pipesCanDrain) != 0);
+            launch.EndLaunch();
+            Native.Check(launch.IsWatchingGame && session.Instances.IsLocked(root), "The watcher dropped its reservation.");
             if (direct) {
                 WaitFor(() => TryReadPid(root, "game.pid", out _), "The silent entry JVM did not start.");
                 ConfirmWindow(entry.Id);
@@ -172,7 +177,7 @@ internal static class LaunchRelaunchChecks {
             Native.Check(owner.CoreState == State.Loading && Volatile.Read(ref stopped) == 0 && Volatile.Read(ref crashes) == 0 &&
                 Volatile.Read(ref active), "A successful bootstrap exit caused a false crash or a foreign window was adopted.");
             if (gameExit is null) {
-                owner.Watcher.Kill();
+                Native.Check(session.StopGame(launch.SessionId), "A new shell could not stop the relay.");
                 WaitFor(() => finished.IsSet, "Cancelled relay still holds the launch session.");
                 using Process? process = TryOpen(relay);
                 Native.Check((process is null || process.HasExited) && !unrelated.HasExited &&
@@ -205,6 +210,9 @@ internal static class LaunchRelaunchChecks {
             if (!entry.WaitForExit(1500)) entry.Kill(entireProcessTree: true);
             if (!unrelated.WaitForExit(1500)) unrelated.Kill(entireProcessTree: true);
             finished.Wait(2000);
+            launch.EndLaunch();
+            Native.Check(launch.Settled.IsCompleted && session.Games.Count == 0 && !session.Instances.IsAnyLocked,
+                "The successor or a canceled relay leaked a reservation.");
         }
 
         void ConfirmWindow(int game)
@@ -213,6 +221,9 @@ internal static class LaunchRelaunchChecks {
             Volatile.Write(ref publishWindowAfterScan, game);
             Native.Check(waiter.Wait(7000) && waiter.Result == State.Running && owner.CoreGameProcess.Id == game,
                 "The visible owned game window did not notify the startup waiter.");
+            Native.Check(SpinWait.SpinUntil(() => session.Games.SingleOrDefault() is { Ready: true } current &&
+                current.ProcessId == game && current.SessionId == launch.SessionId, 1000),
+                "The shared game record did not follow the owned successor JVM.");
             Console.WriteLine($"Java {(direct ? "direct" : "handoff")} window to waiter: {Stopwatch.GetElapsedTime(Volatile.Read(ref windowPublishedAt)).TotalMilliseconds:0.0} ms after a missed scan");
         }
     }

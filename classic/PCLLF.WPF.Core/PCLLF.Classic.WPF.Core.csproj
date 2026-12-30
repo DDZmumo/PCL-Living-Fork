@@ -17,6 +17,7 @@
     <EnableDefaultPageItems>false</EnableDefaultPageItems>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../../PCLLF.Platform.Windows/PCLLF.Platform.Windows.csproj" />
     <ProjectReference Include="../../modern/Core/PCLLF.Core.csproj" />
     <Reference Include="Imazen.WebP">
       <HintPath>../../Plain Craft Launcher 2/Resources/Imazen.WebP.dll</HintPath>
@@ -99,6 +100,8 @@
       <Link>Glass/GlassDesktopComposition.cs</Link>
     </Compile>
     <Compile Include="Glass/GlassMaterial.cs" />
+    <Compile Include="../../PCLLF.WPF.Core/Glass/GlassSurface.Opacity.cs" Link="Glass/GlassSurface.Opacity.cs" />
+    <Compile Include="../../PCLLF.WPF.Core/Agent/WindowsAgentPlatformHelpers.cs" Link="Agent/WindowsAgentPlatformHelpers.cs" />
     <Compile Include="../../PCLLF.WPF.Core/Glass/GlassPopupBackdrop.cs">
       <Link>Glass/GlassPopupBackdrop.cs</Link>
     </Compile>
@@ -309,17 +312,8 @@
     <Compile Include="../../PCLLF.WPF.Core/Resources/ResourceThumbnailController.cs">
       <Link>Resources/ResourceThumbnailController.cs</Link>
     </Compile>
-    <Compile Include="../../PCLLF.WPF.Core/Settings/BackupStorageRegistryStore.cs">
-      <Link>Settings/BackupStorageRegistryStore.cs</Link>
-    </Compile>
     <Compile Include="../../PCLLF.WPF.Core/Settings/LegacySettingsBindingController.cs">
       <Link>Settings/LegacySettingsBindingController.cs</Link>
-    </Compile>
-    <Compile Include="../../PCLLF.WPF.Core/Settings/LegacySettingsRegistryStore.cs">
-      <Link>Settings/LegacySettingsRegistryStore.cs</Link>
-    </Compile>
-    <Compile Include="../../PCLLF.WPF.Core/Toolbox/LegacyNativeMemoryOptimizer.cs">
-      <Link>Toolbox/LegacyNativeMemoryOptimizer.cs</Link>
     </Compile>
   </ItemGroup>
   <ItemGroup>

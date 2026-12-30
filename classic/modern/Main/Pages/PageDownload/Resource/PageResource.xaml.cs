@@ -48,6 +48,15 @@ namespace PCL
         private int resultPageSize = 15;
         private bool syncingResultPageSize;
         private ResourceSearcher.SearchRequest lastCompletedSearch;
+        private bool searchReleased;
+
+        internal void ReleaseSearchLabels()
+        {
+            searchReleased = true;
+            Loader.Input?.CancelLabels();
+            previewInput?.CancelLabels();
+            lastCompletedSearch?.CancelLabels();
+        }
         internal ModMinecraft.McInstance DownloadTargetInstance { get => Service.DownloadTargetInstance; set => Service.DownloadTargetInstance = value; }
         private global::PCLCS.ResourceSearchPageController<global::PCL.ModMinecraft.McInstance, global::PCL.ModMinecraft.McInstance.McInstanceState, global::PCL.ModMinecraft.McInstanceCardType, global::PCL.ResourceProject, global::PCL.ResourceSearcher.SearchResult, global::PCL.ResourceSearcher.SearchRequest> Controller;
         private global::PCLCS.ResourceSearchPageController<global::PCL.ModMinecraft.McInstance, global::PCL.ModMinecraft.McInstance.McInstanceState, global::PCL.ModMinecraft.McInstanceCardType, global::PCL.ResourceProject, global::PCL.ResourceSearcher.SearchResult, global::PCL.ResourceSearcher.SearchRequest> Service
@@ -300,7 +309,7 @@ namespace PCL
         private void QueueSearchPreview(ResourceSearcher.SearchRequest input, IReadOnlyList<ResourceProject> projects)
         {
             _ = Dispatcher.InvokeAsync(() => {
-                if (Loader.State != ModBase.LoadState.Loading || ReferenceEquals(lastCompletedSearch, input) || !MatchesSearch(input)) return;
+                if (searchReleased || Loader.State != ModBase.LoadState.Loading || ReferenceEquals(lastCompletedSearch, input) || !MatchesSearch(input)) return;
                 var rows = new StackPanel();
                 bool showVersion = input.GameVersion is null;
                 bool showLoader = input.ModLoaders == ModLoaders.None && input.Type is ResourceTypes.Mod or ResourceTypes.ModPack;

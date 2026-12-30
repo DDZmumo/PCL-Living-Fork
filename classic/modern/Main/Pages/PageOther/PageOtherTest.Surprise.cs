@@ -58,7 +58,7 @@ public partial class PageOtherTest {
                     var task = CreateSurpriseDownloadTask(asset, target);
                     ModBase.RunInUiWait(() => {
                         task.Start(1); ModLoader.LoaderTaskbarAdd(task);
-                        ModMain.FrmMain.BtnExtraDownload.ShowRefresh(); ModMain.FrmMain.BtnExtraDownload.Ribble();
+                        ModMain.FrmMain?.BtnExtraDownload?.ShowRefresh(); ModMain.FrmMain?.BtnExtraDownload?.Ribble();
                     });
                     task.WaitForExit(StartIfNeeded: false);
                 },

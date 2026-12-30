@@ -5,6 +5,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 using System.Runtime.InteropServices;
+using PCLLF.Agent.Core.Tools;
 
 namespace PCLLF.Agent.Core.Workspace;
 
@@ -197,10 +198,31 @@ public sealed class AgentWorkspaceGuard
     // Apply to both names of a link, and to every descendant discovered by recursive tools.
     public static bool IsSensitivePath(string path)
     {
+        if (OperatingSystem.IsLinux() &&
+            (path is "/proc" or "/sys" or "/dev" || path.StartsWith("/proc/", StringComparison.Ordinal) ||
+             path.StartsWith("/sys/", StringComparison.Ordinal) || path.StartsWith("/dev/", StringComparison.Ordinal)))
+            return true;
+        string previous = string.Empty;
         foreach (var component in path.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))
         {
             var name = component.TrimEnd(' ', '.').ToLowerInvariant();
             if (name.Length == 0 || (name.Length == 2 && name[1] == ':')) continue;
+            if (UnixWorkspace.Supported &&
+                (name is ".workbench" or "keychain" or "keychains" or "keychain-access"
+                 || name.Contains(".keychain", StringComparison.Ordinal)
+                 || name.EndsWith(".mobileprovision", StringComparison.Ordinal)
+                 || name.StartsWith(".pcllf-agent-", StringComparison.Ordinal)
+                 || name.StartsWith("org.pcllf.workbench.", StringComparison.Ordinal)
+                 || name.StartsWith("workbench-v1.json", StringComparison.Ordinal)
+                 || name.StartsWith("last-run-v1.json", StringComparison.Ordinal)
+                 || name.StartsWith("agenthistory.json", StringComparison.Ordinal)
+                 || name.StartsWith("pcllf-settings.json", StringComparison.Ordinal)
+                 || name.StartsWith("before-import-", StringComparison.Ordinal)
+                 || previous == "library" && name is "preferences" or "accounts" or "cookies"
+                 || previous == "pcl living fork mac" && name is "runtime" or "skinlibrary" or "settingsbackups"))
+                return true;
+            if (OperatingSystem.IsLinux() && name is "keyrings" or ".pki" or ".password-store") return true;
+            previous = name;
             if (name.Contains(':') || name is ".git" or ".ssh" or ".aws" or ".azure" or ".gnupg" or ".kube" or ".docker"
                 or ".netrc" or "_netrc" or ".npmrc" or ".pypirc" or ".git-credentials" or "user_secrets"
                 or "id_rsa" or "id_ecdsa" or "id_ed25519" or "id_dsa" or "keychains" or "login data"
@@ -239,6 +261,25 @@ public sealed class AgentWorkspaceGuard
         if (normalized is null)
         {
             return new WorkspacePathResolution(false, false, inputPath, string.Empty, string.Empty, null, $"Invalid path: {inputPath}");
+        }
+
+        if (UnixWorkspace.Supported)
+        {
+            // Resolve lexical membership before looking at anything on disk.
+            // A link, even one pointing to another registered root, is not a
+            // workspace path. This also avoids probing its external target.
+            AgentWorkspaceRoot? root = snapshot.Roots
+                .Select(r => r with { Path = TryNormalizePath(r.Path) ?? string.Empty })
+                .Where(r => r.Path.Length > 0 && IsPathWithinRoot(normalized, r.Path))
+                .MaxBy(r => r.Path.Length);
+            bool isSelf = _protectedSelfBinaryPath != null &&
+                string.Equals(normalized, _protectedSelfBinaryPath,
+                    OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
+            if (root == null || IsSensitivePath(normalized) || !UnixWorkspace.IsSafePath(normalized, root.Path))
+                return new(false, isSelf, inputPath, normalized, normalized, null,
+                    "Path is outside the workspace, sensitive or not a verified local file or directory.");
+            return new(true, isSelf, inputPath, normalized, normalized, root,
+                isSelf ? "Modifying or deleting the running launcher executable is forbidden." : null);
         }
 
         string physical = ResolvePhysicalPath(normalized);
@@ -294,8 +335,12 @@ public sealed class AgentWorkspaceGuard
 
     public static bool IsPathWithinRoot(string candidatePath, string rootPath)
     {
-        string normCandidate = StripTrailingSeparators(candidatePath);
-        string normRoot = StripTrailingSeparators(rootPath);
+        // The bridge can retain the user's /var or /tmp spelling while the
+        // kernel handle reports /private/.... Compare both in the same form
+        // for instance ownership, locking and restore-point creation.
+        string? normCandidate = OperatingSystem.IsMacOS() ? TryNormalizePath(candidatePath) : StripTrailingSeparators(candidatePath);
+        string? normRoot = OperatingSystem.IsMacOS() ? TryNormalizePath(rootPath) : StripTrailingSeparators(rootPath);
+        if (normCandidate == null || normRoot == null) return false;
 
         if (string.Equals(normCandidate, normRoot, PathComparison))
         {
@@ -349,6 +394,12 @@ public sealed class AgentWorkspaceGuard
             }
 
             string full = Path.GetFullPath(cleaned);
+            // Canonical system aliases only. Never expand arbitrary links
+            // supplied by a game folder, modpack or model.
+            if (OperatingSystem.IsMacOS() &&
+                (full is "/var" or "/tmp" || full.StartsWith("/var/", StringComparison.Ordinal) ||
+                 full.StartsWith("/tmp/", StringComparison.Ordinal)))
+                full = "/private" + full;
             return StripTrailingSeparators(full);
         }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException or IOException)

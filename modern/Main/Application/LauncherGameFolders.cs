@@ -24,6 +24,7 @@ internal static class LauncherGameFolders
         Downloading = includeHidden => ModNet.HasDownloadingTask(includeHidden),
         BaseFolder = () => Paths.Base,
         SelectedFolder = () => ModMinecraft.McFolderSelected,
+        TrySelectFolder = folder => LauncherApplicationServices.Instances.SelectFolder(folder),
         SetSelectedFolder = path => ModMinecraft.McFolderSelected = path,
         ReadFolders = () => Settings.Get<string>("LaunchFolders"),
         WriteFolders = folders => Settings.Set("LaunchFolders", folders),

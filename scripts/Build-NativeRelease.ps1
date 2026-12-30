@@ -7,6 +7,7 @@
  [string]$NativeUpdaterSource,
  [switch]$BridgeOnly,
  [switch]$OfficialRelease,
+ [ValidateSet('Both','ModernOnly','ClassicOnly')][string]$ShellFlavor = 'Both',
  [switch]$EnableLegacyLink
 )
 # Build/package only. This script never publishes a GitHub release, starts a
@@ -16,14 +17,14 @@ $ErrorActionPreference='Stop'
 $NativeProjectPath=[IO.Path]::GetFullPath($NativeProjectPath)
 $OutputPath=[IO.Path]::GetFullPath($OutputPath)
 if(-not $NativeInspectorProject){$NativeInspectorProject=Join-Path $PSScriptRoot 'native-update-inspector/NativeUpdateInspector.csproj'}
-if(-not $NativeUpdaterSource){$NativeUpdaterSource=Join-Path (Split-Path $NativeProjectPath -Parent) 'Modules/ModernBundleIdentity.cs'}
+if(-not $NativeUpdaterSource){$NativeUpdaterSource=Join-Path (Split-Path $PSScriptRoot -Parent) 'desktop/Shared/Main/Modules/ModernBundleIdentity.cs'}
 $temporary=Join-Path ([IO.Path]::GetTempPath()) ('PclNativeRelease-'+[Guid]::NewGuid().ToString('N'))
 try{
  [IO.Directory]::CreateDirectory($temporary)|Out-Null
  $payloadFolder=Join-Path $temporary 'Payload'
  # Keep the original C# credential generator/lease/cleanup boundary for the
  # actual Main publish. The wrapper owns the one credential GUID lifecycle.
- & (Join-Path $PSScriptRoot 'Build-ModernRelease.ps1') -Configuration $Configuration -OutputPath $payloadFolder -DotnetPath $DotNetPath -ProjectPath $NativeProjectPath -NativePayload -OfficialRelease:$OfficialRelease -EnableLegacyLink:$EnableLegacyLink
+ & (Join-Path $PSScriptRoot 'Build-ModernRelease.ps1') -Configuration $Configuration -OutputPath $payloadFolder -DotnetPath $DotNetPath -ProjectPath $NativeProjectPath -NativePayload -OfficialRelease:$OfficialRelease -EnableLegacyLink:$EnableLegacyLink -ShellFlavor $ShellFlavor
  $payload=Join-Path $payloadFolder 'LivingPCL.exe'
  if(-not [IO.File]::Exists($payload)){throw 'Native publish did not produce LivingPCL.exe'}
  # Incremental reference builds can leave debug symbols outside the bundle.
@@ -94,7 +95,8 @@ try{
  if(-not $BridgeOnly){Write-Output ('Native main product for first install: '+$nativeName+' and '+$archiveName+' (self-contained NET10; no Framework4.8 bridge required).')}
  Write-Output ('Legacy automatic-update compatibility bridge: '+$canonicalName+'; no release was published.')
 }finally{
- $full=[IO.Path]::GetFullPath($temporary);$prefix=[IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')+'\'
- if(-not $full.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase) -or [IO.Path]::GetFileName($full) -notmatch '\APclNativeRelease-[a-f0-9]{32}\z'){throw 'Unsafe native release cleanup'}
+ $full=[IO.Path]::GetFullPath($temporary);$prefix=[IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd([IO.Path]::DirectorySeparatorChar,[IO.Path]::AltDirectorySeparatorChar)+[IO.Path]::DirectorySeparatorChar
+ $comparison=if($env:OS -eq 'Windows_NT'){[StringComparison]::OrdinalIgnoreCase}else{[StringComparison]::Ordinal}
+ if(-not $full.StartsWith($prefix,$comparison) -or [IO.Path]::GetFileName($full) -notmatch '\APclNativeRelease-[a-f0-9]{32}\z'){throw 'Unsafe native release cleanup'}
  if([IO.Directory]::Exists($full)){[IO.Directory]::Delete($full,$true)}
 }

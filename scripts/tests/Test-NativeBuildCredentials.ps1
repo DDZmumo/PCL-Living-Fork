@@ -2,6 +2,7 @@ param(
     [Parameter(Mandatory=$true)][string]$ManagedMainPath,
     [Parameter(Mandatory=$true)][string]$NativeExecutablePath,
     [string]$DotNetPath = 'dotnet',
+    [string]$CredentialRuntimePath,
     [switch]$KeylessBuild
 )
 # Actual Main's pure credential/bounded-reader methods only. Never start the
@@ -18,7 +19,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'The isolated actual Native credential checker did not compile.' }
     $arguments = @((Join-Path $output 'NativeCredentialChecks.dll'), '--main', [IO.Path]::GetFullPath($ManagedMainPath), '--native', [IO.Path]::GetFullPath($NativeExecutablePath))
     if ($KeylessBuild) { $arguments += '--keyless' }
-    & $DotNetPath @arguments
+    if (-not $CredentialRuntimePath) { $CredentialRuntimePath = $DotNetPath }
+    & $CredentialRuntimePath @arguments
     if ($LASTEXITCODE -ne 0) { throw 'Actual Native Main/bundle credential protection failed; no bridge or different Main fallback is permitted.' }
 }
 finally {

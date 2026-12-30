@@ -52,29 +52,7 @@ internal static class ClassicTools
         }
     }
 
-    internal static void OpenHelp(string location) => ModBase.RunInThread(() =>
-    {
-        try {
-            ModMain.HelpEntry entry;
-            if (LauncherContentActions.RemoteHelpAddress(location) is { } address) {
-                var markup = new UriBuilder(address) { Path = address.AbsolutePath[..^5] + ".xaml" };
-                entry = new ModMain.HelpEntry(address.AbsoluteUri,
-                    () => LauncherContentDownload.FetchTextAsync(address.AbsoluteUri, LauncherContentDownload.HelpMetadataBytes).GetAwaiter().GetResult(),
-                    () => LauncherContentDownload.FetchTextAsync(markup.Uri.AbsoluteUri, LauncherContentDownload.MarkupBytes).GetAwaiter().GetResult());
-                if (entry.IsEvent) throw new InvalidDataException("联网帮助链接需要指向一个帮助页面。");
-            } else {
-                string name = LauncherContentActions.LocalHelpName(location) ?? throw new InvalidDataException("帮助地址无效。");
-                if (ModMain.HelpLoader.State != ModBase.LoadState.Finished) ModMain.HelpLoader.WaitForExit(ModBase.GetUuid());
-                entry = ModMain.HelpLoader.Output.FirstOrDefault(item => MatchesHelpName(item, name)) ??
-                    throw new FileNotFoundException("没有找到已加载的帮助条目。");
-            }
-            if (!entry.IsEvent || entry.EventType != CustomEvent.EventType.打开帮助) PageOtherHelp.OnItemClick(entry);
-        } catch (Exception error) { Logger.Warn(error, "无法打开自定义帮助条目", LogBehavior.Toast); }
-    });
-
-    private static bool MatchesHelpName(ModMain.HelpEntry entry, string name) => new[] {
-        Path.Combine(Paths.Base, "PCL", "Help"), Path.Combine(ModBase.PathTemp, "Help")
-    }.Any(root => string.Equals(Path.GetRelativePath(root, entry.RawPath), name, StringComparison.OrdinalIgnoreCase));
+    internal static void OpenHelp(string location) => LauncherContentActions.OpenHelp(location, PageOtherHelp.OnItemClick);
 
     private static void ChooseSchematicInstance()
     {
@@ -103,7 +81,9 @@ internal sealed class ClassicLinksPage : MyPageRight
         "M5,8 L2,11 A5,5 0 0 0 9,18 L12,15 L10.6,13.6 L7.6,16.6 A3,3 0 0 1 3.4,12.4 L6.4,9.4 Z " +
         "M6,12.6 L12.6,6 L14,7.4 L7.4,14 Z";
 
-    internal ClassicLinksPage()
+    internal ClassicLinksPage() : this(ModBase.OpenWebsite) { }
+
+    internal ClassicLinksPage(Action<string> openWebsite)
     {
         var scroll = new MyScrollViewer {
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
@@ -113,16 +93,10 @@ internal sealed class ClassicLinksPage : MyPageRight
         PanScroll = "PanLinks";
         NameScope.SetNameScope(this, new NameScope());
         RegisterName(PanScroll, scroll);
-        Child = PCLLF.Classic.ClassicFrontend.CreateLinks(scroll, address => ModBase.OpenWebsite(address));
+        var layout = new LinksView.Layout(new Thickness(24, 18, 24, 10), new Thickness(24, 4, 24, 10),
+            ClassicTabs: true, Card: button => ClassicPageStyle.Card(button, new Thickness()));
+        Child = ClassicPageStyle.Adopt(new LinksView(new InformationViewport(scroll, scroll), layout, openWebsite));
         AnimationSections = scroll.Content as Panel;
         PageEntering += scroll.ScrollToHome;
     }
-}
-
-internal static class LauncherMarkup
-{
-    internal static System.Xml.Linq.XElement PrepareFragment(string text) => PCLLF.Classic.ClassicFrontend.PrepareMarkup(text);
-    internal static UIElement LoadFragment(System.Xml.Linq.XElement root) => PCLLF.Classic.ClassicFrontend.LoadMarkup(root);
-    internal static UIElement ParseFragment(string text) => PCLLF.Classic.ClassicFrontend.RenderCustomContent(text);
-    internal static string ExpandPublicTokens(string text, Func<string, string> escape) => PCLLF.Classic.ClassicFrontend.ExpandTokens(text, escape);
 }

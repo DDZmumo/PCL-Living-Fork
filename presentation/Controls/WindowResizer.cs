@@ -31,7 +31,7 @@ public class WindowResizer {
     private readonly Dictionary<UIElement, short> leftElements = new(), rightElements = new(), upElements = new(), downElements = new();
     private PointData startMousePoint, startWindowLeftUpPoint;
     private Size startWindowSize;
-    private static int workAreaMaxHeight = -1;
+    private double workAreaBottomDip;
     private HwndSource? hs;
     private UIElement? resizeGrip;
     private HwndSource? resizeSource;
@@ -48,9 +48,24 @@ public class WindowResizer {
         } else wpfSize = pixelToWpf;
         startWorker = worker ?? ((work, name) => new Thread(() => { try { work(); } catch (Exception error) { ControlServices.Current.Error(error, name + "：线程执行失败"); } }) { Name = name }.Start());
         this.liveResizeChanged = liveResizeChanged;
-        target.SourceInitialized += SourceInitialized;
+        // Both launchers construct the resizer from Loaded, after SourceInitialized.
+        if (PresentationSource.FromVisual(target) is HwndSource source) Attach(source);
+        else target.SourceInitialized += SourceInitialized;
     }
-    private void SourceInitialized(object? sender, EventArgs args) { hs = PresentationSource.FromVisual((Visual)sender!) as HwndSource; hs!.AddHook(WndProc); }
+    private void SourceInitialized(object? sender, EventArgs args) {
+        target.SourceInitialized -= SourceInitialized;
+        if (PresentationSource.FromVisual(target) is HwndSource source) Attach(source);
+    }
+    private void Attach(HwndSource source) {
+        hs = source;
+        source.AddHook(WndProc);
+        target.Closed += OnClosed;
+    }
+    private void OnClosed(object? sender, EventArgs args) {
+        target.Closed -= OnClosed;
+        if (hs is { IsDisposed: false }) hs.RemoveHook(WndProc);
+        hs = null;
+    }
     private IntPtr WndProc(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled) {
         if (message == 36) { GetMinMaxInfo(hwnd, lParam); handled = true; } return IntPtr.Zero;
     }
@@ -72,10 +87,12 @@ public class WindowResizer {
     private static void GetMinMaxInfo(IntPtr hwnd, IntPtr pointer) {
         MinMaxInfo info = (MinMaxInfo)Marshal.PtrToStructure(pointer, typeof(MinMaxInfo))!;
         IntPtr monitor = MonitorFromWindow(hwnd, 2);
-        if (monitor != IntPtr.Zero) {
-            MonitorInfo state = new(); GetMonitorInfo(monitor, state);
-            info.MaxPosition.X = Math.Abs(checked(state.Work.Left - state.Monitor.Left)); info.MaxPosition.Y = Math.Abs(checked(state.Work.Top - state.Monitor.Top));
-            info.MaxSize.Y = Math.Abs(checked(state.Work.Bottom - state.Work.Top)); workAreaMaxHeight = info.MaxSize.Y;
+        MonitorInfo state = new();
+        if (monitor != IntPtr.Zero && GetMonitorInfo(monitor, state)) {
+            info.MaxPosition.X = state.Work.Left - state.Monitor.Left;
+            info.MaxPosition.Y = state.Work.Top - state.Monitor.Top;
+            info.MaxSize.X = state.Work.Width;
+            info.MaxSize.Y = state.Work.Height;
             if (state.Work.Height == state.Monitor.Height) info.MaxSize.Y = checked(info.MaxSize.Y - 2);
         }
         // This handler marks the message handled, which also skips WPF's own MinWidth/MinHeight enforcement.
@@ -99,7 +116,7 @@ public class WindowResizer {
     private static int Integer(double value) => Convert.ToInt32(Math.Round(value));
     private void MouseDown(object sender, MouseButtonEventArgs args) {
         UIElement grip = (UIElement)sender;
-        if (resizeGrip is not null) return;
+        if (resizeGrip is not null || target.WindowState != WindowState.Normal) return;
         resizeLeft = leftElements.ContainsKey(grip);
         resizeRight = rightElements.ContainsKey(grip);
         resizeUp = upElements.ContainsKey(grip);
@@ -108,6 +125,7 @@ public class WindowResizer {
             args.Handled = true;
             return;
         }
+        workAreaBottomDip = TryGetMonitorLayout(target, out Rect work, out _) ? work.Bottom : double.PositiveInfinity;
         GetCursorPos(out startMousePoint); startMousePoint.X = Integer(wpfSize(startMousePoint.X)); startMousePoint.Y = Integer(wpfSize(startMousePoint.Y));
         startWindowSize = new Size(target.Width, target.Height); startWindowLeftUpPoint = new PointData(Integer(target.Left), Integer(target.Top));
         startWorker(UpdateSizeLoop, "窗口大小调整检测");
@@ -213,12 +231,10 @@ public class WindowResizer {
                 else width = startWindowSize.Width - DeltaX() >= target.MinWidth ? startWindowSize.Width - DeltaX() : target.MinWidth;
             }
             if (resizeDown) {
-                if (target.Height == target.MinHeight) {
-                    if (startMousePoint.Y < point.Y) height = workAreaMaxHeight > 0
-                        ? (startWindowSize.Height - DeltaY() + target.Top <= workAreaMaxHeight ? startWindowSize.Height - DeltaY() : workAreaMaxHeight - target.Top) : startWindowSize.Height - DeltaY();
-                } else if (startWindowSize.Height - DeltaY() >= target.MinHeight) height = workAreaMaxHeight > 0
-                    ? (startWindowSize.Height - DeltaY() + target.Top <= workAreaMaxHeight ? startWindowSize.Height - DeltaY() : workAreaMaxHeight - target.Top) : startWindowSize.Height - DeltaY();
-                else height = target.MinHeight;
+                // The work area's bottom is an absolute logical coordinate. Its height in
+                // physical pixels does not constrain a window on a vertically stacked monitor.
+                double limit = Math.Max(target.MinHeight, workAreaBottomDip - target.Top);
+                height = Math.Clamp(startWindowSize.Height - DeltaY(), target.MinHeight, limit);
             }
             if (resizeLeft) {
                 if (target.Width == target.MinWidth) {

@@ -62,20 +62,29 @@ using System.Reflection;
 internal static class PayloadInfo { internal const string Sha256 = "$hash"; internal const long Length = ${payloadLength}L; }
 "@
  [IO.File]::WriteAllText($info,$text,[Text.UTF8Encoding]::new($false))
- $vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
- $compiler=(& $vswhere -latest -products '*' -requires Microsoft.Component.MSBuild -find 'MSBuild\Current\Bin\Roslyn\csc.exe'|Select-Object -First 1)
- if(-not $compiler){throw 'Visual Studio C# compiler unavailable'}
- $icon=Join-Path (Split-Path $PSScriptRoot -Parent) 'modern/Main/Images/Branding/LivingPCL.ico'
- $updatePaths=Join-Path (Split-Path $PSScriptRoot -Parent) 'PCLCS/Foundation/LauncherUpdatePaths.cs'
  $compiled=Join-Path $temporary 'LivingPCL.exe'
- & $compiler /nologo /target:winexe /optimize+ ('/out:'+$compiled) ('/win32icon:'+$icon) ('/resource:'+$packed+',PCLLivingFork.Payload.gz') /reference:System.dll /reference:System.Core.dll /reference:System.Windows.Forms.dll (Join-Path $PSScriptRoot 'update-bridge/Program.cs') $updatePaths $info
+ if($env:OS -eq 'Windows_NT'){
+  $vswhere=Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+  $compiler=(& $vswhere -latest -products '*' -requires Microsoft.Component.MSBuild -find 'MSBuild\Current\Bin\Roslyn\csc.exe'|Select-Object -First 1)
+  if(-not $compiler){throw 'Visual Studio C# compiler unavailable'}
+  $icon=Join-Path (Split-Path $PSScriptRoot -Parent) 'desktop/Shared/Main/Images/Branding/LivingPCL.ico'
+  $updatePaths=Join-Path (Split-Path $PSScriptRoot -Parent) 'PCLCS/Foundation/LauncherUpdatePaths.cs'
+  & $compiler /nologo /target:winexe /optimize+ ('/out:'+$compiled) ('/win32icon:'+$icon) ('/resource:'+$packed+',PCLLivingFork.Payload.gz') /reference:System.dll /reference:System.Core.dll /reference:System.Windows.Forms.dll (Join-Path $PSScriptRoot 'update-bridge/Program.cs') $updatePaths $info
+ }else{
+  # Preserve the .NET Framework 4.8 target and the original entry protocol.
+  # Keep generated resources and intermediates in this invocation's owned folder.
+  $project=Join-Path $PSScriptRoot 'update-bridge/LegacyUpdateBridge.csproj'
+  $obj=Join-Path $temporary 'obj/'
+  & $DotNetPath build $project -c Release --output $temporary -warnaserror -v:q --disable-build-servers -nodeReuse:false -m:1 ("-p:BridgePayloadDirectory="+$temporary) ("-p:BaseIntermediateOutputPath="+$obj) ("-p:MSBuildProjectExtensionsPath="+$obj)
+ }
  if($LASTEXITCODE -ne 0){throw 'Update bridge compilation failed'}
  if([Reflection.AssemblyName]::GetAssemblyName($compiled).Name -ne 'LivingPCL' -or [Diagnostics.FileVersionInfo]::GetVersionInfo($compiled).ProductName -ne 'LivingPCL'){throw 'Legacy bridge identity mismatch'}
  [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($OutputPath))|Out-Null
  Copy-Item -LiteralPath $compiled -Destination $OutputPath -Force
  Write-Output 'Legacy update bridge built: old client identity retained, normal branded payload embedded with SHA256 verification.'
 }finally{
- $full=[IO.Path]::GetFullPath($temporary);$prefix=[IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')+'\'
- if(-not $full.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase) -or [IO.Path]::GetFileName($full) -notmatch '\APclUpdateBridge-[a-f0-9]{32}\z'){throw 'Unsafe bridge build cleanup'}
+ $full=[IO.Path]::GetFullPath($temporary);$prefix=[IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd([IO.Path]::DirectorySeparatorChar,[IO.Path]::AltDirectorySeparatorChar)+[IO.Path]::DirectorySeparatorChar
+ $comparison=if($env:OS -eq 'Windows_NT'){[StringComparison]::OrdinalIgnoreCase}else{[StringComparison]::Ordinal}
+ if(-not $full.StartsWith($prefix,$comparison) -or [IO.Path]::GetFileName($full) -notmatch '\APclUpdateBridge-[a-f0-9]{32}\z'){throw 'Unsafe bridge build cleanup'}
  if([IO.Directory]::Exists($full)){[IO.Directory]::Delete($full,$true)}
 }

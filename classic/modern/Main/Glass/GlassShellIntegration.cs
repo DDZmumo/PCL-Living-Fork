@@ -92,7 +92,7 @@ internal sealed class GlassShellIntegration : IDisposable {
         if (_attached) return;
         _attached = true;
         // Only cold product startup prepares the selected video before the window is shown.
-        _startupPreload = System.Reflection.Assembly.GetEntryAssembly() == typeof(GlassShellIntegration).Assembly && _owner.GlassPreviewState is null;
+        _startupPreload = System.Reflection.Assembly.GetEntryAssembly()?.GetName().Name == "LivingPCL" && _owner.GlassPreviewState is null;
         if (_startupPreload && !_owner.IsLoaded) PreloadSelectedVideoWallpaper();
         _legacyRoot = (UIElement)_owner.Content;
         _owner.Content = null;
@@ -127,10 +127,7 @@ internal sealed class GlassShellIntegration : IDisposable {
                 adapter.SetBackdrop(View.BodyFrame);
                 // The task button's ring shows the overall progress of all visible tasks (same as 任务管理's 总进度).
                 if (ReferenceEquals(source, _owner.BtnExtraDownload))
-                    adapter.TotalProgress = () => {
-                        var tasks = ModLoader.LoaderTaskbar.ToList().Where(task => task.Show).ToList();
-                        return tasks.Count == 0 ? null : Math.Clamp(tasks.Average(task => task.Progress), 0, 1);
-                    };
+                    adapter.TotalProgress = ModLoader.VisibleProgress;
                 if (ReferenceEquals(source, _owner.BtnExtraMusic)) _musicButton = adapter;
                 _extraButtons.Add(adapter); actions.Children.Add(adapter.View);
             }

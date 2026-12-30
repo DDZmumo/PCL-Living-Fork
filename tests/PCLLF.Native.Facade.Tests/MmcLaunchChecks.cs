@@ -9,7 +9,7 @@ using MeloongCore;
 using PCL;
 using PCLCS;
 using PCLLF.MMCC.Core;
-using WatcherHost = PCLCS.LegacyWatcherHost<PCL.ModWatcher.Watcher, PCL.ModMinecraft.McInstance, PCL.ModLoader.LoaderTask<System.Diagnostics.Process, int>, PCL.ModWatcher.Watcher.MinecraftState>;
+using WatcherHost = PCL.ModWatcher.DesktopWatcherHost;
 
 namespace PCLLF.Native.Facade.Tests;
 
@@ -205,9 +205,19 @@ internal static partial class MmcLaunchChecks {
             string run = control + "-" + name; cancelAtSpawn = startCancel; currentSession = Guid.Empty;
             ModLaunch.McLaunchProcess = null!; ModLaunch.McLaunchWatcher = null!;
             List<string> expected = [run, secret, "", "中文 空格", "C:\\中文 tail\\", "repeat", "repeat"];
-            var options = new ModLaunch.McLaunchOptions { Instance=instance, ExtraGameArgs=expected };
+            var options = new ModLaunch.McLaunchOptions { Instance=instance, ExtraGameArgs=[.. expected] };
+            if (name == "first") {
+                options.ServerIp = "localhost:25566";
+                options.ExtraGameArgs.AddRange(["--server", "stale.invalid", "--port=1", "--quickPlayMultiplayer=ignored.invalid"]);
+                expected.AddRange(["--server", "localhost", "--port", "25566"]);
+            }
             ModLaunch.CurrentLaunchOptions = options;
             var steps = MmcLaunch.CreateSteps(instance, options, java => ModLaunch.McLaunchJavaSelected=java);
+            if (name == "first") {
+                // A later page edit must not rewrite a queued managed launch or its target.
+                options.ServerIp = "late.invalid";
+                options.ExtraGameArgs.Clear();
+            }
             var service = Native.Field(typeof(ModLaunch), "Service").GetValue(null)!;
             Native.Call(service.GetType(), "MeasureLaunchSteps", service, steps, true, Stopwatch.GetTimestamp());
             var operation = (LegacyLaunchOperation)Native.Static("PCL.ModLaunch", "CreateLaunchCombo", "Owned MMC replay " + name, steps)!;

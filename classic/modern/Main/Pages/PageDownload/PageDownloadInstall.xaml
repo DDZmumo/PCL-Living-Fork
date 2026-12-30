@@ -114,7 +114,7 @@
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="1*" />
                             </Grid.ColumnDefinitions>
-                            <local:MyImage x:Name="ImgForge" Margin="0,0,7,0" SnapsToDevicePixels="True" Height="18" RenderOptions.BitmapScalingMode="Linear" Source="pack://application:,,,/images/Blocks/Anvil.png" />
+                            <local:MyImage x:Name="ImgForge" Margin="0,0,7,0" SnapsToDevicePixels="True" Height="18" RenderOptions.BitmapScalingMode="Linear" Source="pack://application:,,,/PCLLF.Classic;component/Images/Blocks/Anvil.png" />
                             <TextBlock x:Name="LabForge" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Grid.Column="1" />
                         </Grid>
                         <Grid x:Name="PanForgeCompare" Height="18" Margin="132,11,80,0" VerticalAlignment="Top" Visibility="Collapsed" IsHitTestVisible="False">
@@ -122,12 +122,12 @@
                                 <ColumnDefinition Width="180" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="1*" />
                             </Grid.ColumnDefinitions>
                             <DockPanel>
-                                <local:MyImage Style="{StaticResource ModifyCompareIcon}" Source="pack://application:,,,/images/Blocks/Anvil.png" DockPanel.Dock="Left" />
+                                <local:MyImage Style="{StaticResource ModifyCompareIcon}" Source="pack://application:,,,/PCLLF.Classic;component/Images/Blocks/Anvil.png" DockPanel.Dock="Left" />
                                 <TextBlock x:Name="LabForgeOld" Style="{StaticResource ModifyCompareText}" />
                             </DockPanel>
                             <Path Grid.Column="1" Style="{StaticResource ModifyCompareArrow}" />
                             <DockPanel Grid.Column="2">
-                                <local:MyImage Style="{StaticResource ModifyCompareIcon}" Source="pack://application:,,,/images/Blocks/Anvil.png" DockPanel.Dock="Left" />
+                                <local:MyImage Style="{StaticResource ModifyCompareIcon}" Source="pack://application:,,,/PCLLF.Classic;component/Images/Blocks/Anvil.png" DockPanel.Dock="Left" />
                                 <TextBlock Style="{StaticResource ModifyCompareText}" />
                             </DockPanel>
                         </Grid>
@@ -144,7 +144,7 @@
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="1*" />
                             </Grid.ColumnDefinitions>
-                            <local:MyImage x:Name="ImgNeoForge" Margin="0,0,7,0" SnapsToDevicePixels="True" Height="18" RenderOptions.BitmapScalingMode="Linear" Source="pack://application:,,,/images/Blocks/NeoForge.png" />
+                            <local:MyImage x:Name="ImgNeoForge" Margin="0,0,7,0" SnapsToDevicePixels="True" Height="18" RenderOptions.BitmapScalingMode="Linear" Source="pack://application:,,,/PCLLF.Classic;component/Images/Blocks/NeoForge.png" />
                             <TextBlock x:Name="LabNeoForge" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Grid.Column="1" />
                         </Grid>
                         <Grid x:Name="PanNeoForgeCompare" Height="18" Margin="132,11,80,0" VerticalAlignment="Top" Visibility="Collapsed" IsHitTestVisible="False">
@@ -152,12 +152,12 @@
                                 <ColumnDefinition Width="180" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="1*" />
                             </Grid.ColumnDefinitions>
                             <DockPanel>
-                                <local:MyImage Style="{StaticResource ModifyCompareIcon}" Source="pack://application:,,,/images/Blocks/NeoForge.png" DockPanel.Dock="Left" />
+                                <local:MyImage Style="{StaticResource ModifyCompareIcon}" Source="pack://application:,,,/PCLLF.Classic;component/Images/Blocks/NeoForge.png" DockPanel.Dock="Left" />
                                 <TextBlock x:Name="LabNeoForgeOld" Style="{StaticResource ModifyCompareText}" />
                             </DockPanel>
                             <Path Grid.Column="1" Style="{StaticResource ModifyCompareArrow}" />
                             <DockPanel Grid.Column="2">
-                                <local:MyImage Style="{StaticResource ModifyCompareIcon}" Source="pack://application:,,,/images/Blocks/NeoForge.png" DockPanel.Dock="Left" />
+                                <local:MyImage Style="{StaticResource ModifyCompareIcon}" Source="pack://application:,,,/PCLLF.Classic;component/Images/Blocks/NeoForge.png" DockPanel.Dock="Left" />
                                 <TextBlock Style="{StaticResource ModifyCompareText}" />
                             </DockPanel>
                         </Grid>
@@ -174,7 +174,7 @@
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="1*" />
                             </Grid.ColumnDefinitions>
-                            <local:MyImage x:Name="ImgFabric" Margin="0,0,7,0" SnapsToDevicePixels="True" Height="18" RenderOptions.BitmapScalingMode="Linear" Source="pack://application:,,,/images/Blocks/Fabric.png" />
+                            <local:MyImage x:Name="ImgFabric" Margin="0,0,7,0" SnapsToDevicePixels="True" Height="18" RenderOptions.BitmapScalingMode="Linear" Source="pack://application:,,,/PCLLF.Classic;component/Images/Blocks/Fabric.png" />
                             <TextBlock x:Name="LabFabric" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Grid.Column="1" />
                         </Grid>
                         <Grid x:Name="PanFabricCompare" Height="18" Margin="132,11,80,0" VerticalAlignment="Top" Visibility="Collapsed" IsHitTestVisible="False">
@@ -182,12 +182,12 @@
                                 <ColumnDefinition Width="180" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="1*" />
                             </Grid.ColumnDefinitions>
                             <DockPanel>
-                                <local:MyImage Style="{StaticResource ModifyCompareIcon}" Source="pack://application:,,,/images/Blocks/Fabric.png" DockPanel.Dock="Left" />
+                                <local:MyImage Style="{StaticResource ModifyCompareIcon}" Source="pack://application:,,,/PCLLF.Classic;component/Images/Blocks/Fabric.png" DockPanel.Dock="Left" />
                                 <TextBlock x:Name="LabFabricOld" Style="{StaticResource ModifyCompareText}" />
                             </DockPanel>
                             <Path Grid.Column="1" Style="{StaticResource ModifyCompareArrow}" />
                             <DockPanel Grid.Column="2">
-                                <local:MyImage Style="{StaticResource ModifyCompareIcon}" Source="pack://application:,,,/images/Blocks/Fabric.png" DockPanel.Dock="Left" />
+                                <local:MyImage Style="{StaticResource ModifyCompareIcon}" Source="pack://application:,,,/PCLLF.Classic;component/Images/Blocks/Fabric.png" DockPanel.Dock="Left" />
                                 <TextBlock Style="{StaticResource ModifyCompareText}" />
                             </DockPanel>
                         </Grid>
@@ -204,7 +204,7 @@
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="1*" />
                             </Grid.ColumnDefinitions>
-                            <local:MyImage x:Name="ImgFabricApi" Margin="0,0,7,0" SnapsToDevicePixels="True" Height="18" RenderOptions.BitmapScalingMode="Linear" Source="pack://application:,,,/images/Blocks/Fabric.png" />
+                            <local:MyImage x:Name="ImgFabricApi" Margin="0,0,7,0" SnapsToDevicePixels="True" Height="18" RenderOptions.BitmapScalingMode="Linear" Source="pack://application:,,,/PCLLF.Classic;component/Images/Blocks/Fabric.png" />
                             <TextBlock x:Name="LabFabricApi" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Grid.Column="1" />
                         </Grid>
                         <Grid x:Name="PanFabricApiCompare" Height="18" Margin="132,11,80,0" VerticalAlignment="Top" Visibility="Collapsed" IsHitTestVisible="False">
@@ -212,12 +212,12 @@
                                 <ColumnDefinition Width="180" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="1*" />
                             </Grid.ColumnDefinitions>
                             <DockPanel>
-                                <local:MyImage Style="{StaticResource ModifyCompareIcon}" Source="pack://application:,,,/images/Blocks/Fabric.png" DockPanel.Dock="Left" />
+                                <local:MyImage Style="{StaticResource ModifyCompareIcon}" Source="pack://application:,,,/PCLLF.Classic;component/Images/Blocks/Fabric.png" DockPanel.Dock="Left" />
                                 <TextBlock x:Name="LabFabricApiOld" Style="{StaticResource ModifyCompareText}" />
                             </DockPanel>
                             <Path Grid.Column="1" Style="{StaticResource ModifyCompareArrow}" />
                             <DockPanel Grid.Column="2">
-                                <local:MyImage Style="{StaticResource ModifyCompareIcon}" Source="pack://application:,,,/images/Blocks/Fabric.png" DockPanel.Dock="Left" />
+                                <local:MyImage Style="{StaticResource ModifyCompareIcon}" Source="pack://application:,,,/PCLLF.Classic;component/Images/Blocks/Fabric.png" DockPanel.Dock="Left" />
                                 <TextBlock Style="{StaticResource ModifyCompareText}" />
                             </DockPanel>
                         </Grid>
@@ -236,7 +236,7 @@
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="1*" />
                             </Grid.ColumnDefinitions>
-                            <local:MyImage x:Name="ImgOptiFine" Margin="0,0,7,0" SnapsToDevicePixels="True" Height="18" RenderOptions.BitmapScalingMode="Linear" Source="pack://application:,,,/images/Blocks/GrassPath.png" />
+                            <local:MyImage x:Name="ImgOptiFine" Margin="0,0,7,0" SnapsToDevicePixels="True" Height="18" RenderOptions.BitmapScalingMode="Linear" Source="pack://application:,,,/PCLLF.Classic;component/Images/Blocks/GrassPath.png" />
                             <TextBlock x:Name="LabOptiFine" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Grid.Column="1" />
                         </Grid>
                         <Grid x:Name="PanOptiFineCompare" Height="18" Margin="132,11,80,0" VerticalAlignment="Top" Visibility="Collapsed" IsHitTestVisible="False">
@@ -244,12 +244,12 @@
                                 <ColumnDefinition Width="180" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="1*" />
                             </Grid.ColumnDefinitions>
                             <DockPanel>
-                                <local:MyImage Style="{StaticResource ModifyCompareIcon}" Source="pack://application:,,,/images/Blocks/GrassPath.png" DockPanel.Dock="Left" />
+                                <local:MyImage Style="{StaticResource ModifyCompareIcon}" Source="pack://application:,,,/PCLLF.Classic;component/Images/Blocks/GrassPath.png" DockPanel.Dock="Left" />
                                 <TextBlock x:Name="LabOptiFineOld" Style="{StaticResource ModifyCompareText}" />
                             </DockPanel>
                             <Path Grid.Column="1" Style="{StaticResource ModifyCompareArrow}" />
                             <DockPanel Grid.Column="2">
-                                <local:MyImage Style="{StaticResource ModifyCompareIcon}" Source="pack://application:,,,/images/Blocks/GrassPath.png" DockPanel.Dock="Left" />
+                                <local:MyImage Style="{StaticResource ModifyCompareIcon}" Source="pack://application:,,,/PCLLF.Classic;component/Images/Blocks/GrassPath.png" DockPanel.Dock="Left" />
                                 <TextBlock Style="{StaticResource ModifyCompareText}" />
                             </DockPanel>
                         </Grid>
@@ -266,7 +266,7 @@
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="1*" />
                             </Grid.ColumnDefinitions>
-                            <local:MyImage x:Name="ImgOptiFabric" Margin="0,0,7,0" SnapsToDevicePixels="True" Height="18" RenderOptions.BitmapScalingMode="HighQuality" Source="pack://application:,,,/images/Blocks/OptiFabric.png" />
+                            <local:MyImage x:Name="ImgOptiFabric" Margin="0,0,7,0" SnapsToDevicePixels="True" Height="18" RenderOptions.BitmapScalingMode="HighQuality" Source="pack://application:,,,/PCLLF.Classic;component/Images/Blocks/OptiFabric.png" />
                             <TextBlock x:Name="LabOptiFabric" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Grid.Column="1" />
                         </Grid>
                         <Grid x:Name="PanOptiFabricCompare" Height="18" Margin="132,11,80,0" VerticalAlignment="Top" Visibility="Collapsed" IsHitTestVisible="False">
@@ -274,12 +274,12 @@
                                 <ColumnDefinition Width="180" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="1*" />
                             </Grid.ColumnDefinitions>
                             <DockPanel>
-                                <local:MyImage Style="{StaticResource ModifyCompareIcon}" Source="pack://application:,,,/images/Blocks/OptiFabric.png" DockPanel.Dock="Left" />
+                                <local:MyImage Style="{StaticResource ModifyCompareIcon}" Source="pack://application:,,,/PCLLF.Classic;component/Images/Blocks/OptiFabric.png" DockPanel.Dock="Left" />
                                 <TextBlock x:Name="LabOptiFabricOld" Style="{StaticResource ModifyCompareText}" />
                             </DockPanel>
                             <Path Grid.Column="1" Style="{StaticResource ModifyCompareArrow}" />
                             <DockPanel Grid.Column="2">
-                                <local:MyImage Style="{StaticResource ModifyCompareIcon}" Source="pack://application:,,,/images/Blocks/OptiFabric.png" DockPanel.Dock="Left" />
+                                <local:MyImage Style="{StaticResource ModifyCompareIcon}" Source="pack://application:,,,/PCLLF.Classic;component/Images/Blocks/OptiFabric.png" DockPanel.Dock="Left" />
                                 <TextBlock Style="{StaticResource ModifyCompareText}" />
                             </DockPanel>
                         </Grid>
@@ -296,7 +296,7 @@
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="1*" />
                             </Grid.ColumnDefinitions>
-                            <local:MyImage x:Name="ImgLiteLoader" Margin="-1,0,6,0" SnapsToDevicePixels="True" Height="20" RenderOptions.BitmapScalingMode="Linear" Source="pack://application:,,,/images/Blocks/Egg.png" />
+                            <local:MyImage x:Name="ImgLiteLoader" Margin="-1,0,6,0" SnapsToDevicePixels="True" Height="20" RenderOptions.BitmapScalingMode="Linear" Source="pack://application:,,,/PCLLF.Classic;component/Images/Blocks/Egg.png" />
                             <TextBlock x:Name="LabLiteLoader" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Grid.Column="1" />
                         </Grid>
                         <Grid x:Name="PanLiteLoaderCompare" Height="18" Margin="132,11,80,0" VerticalAlignment="Top" Visibility="Collapsed" IsHitTestVisible="False">
@@ -304,12 +304,12 @@
                                 <ColumnDefinition Width="180" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="1*" />
                             </Grid.ColumnDefinitions>
                             <DockPanel>
-                                <local:MyImage Style="{StaticResource ModifyCompareIcon}" Source="pack://application:,,,/images/Blocks/Egg.png" DockPanel.Dock="Left" />
+                                <local:MyImage Style="{StaticResource ModifyCompareIcon}" Source="pack://application:,,,/PCLLF.Classic;component/Images/Blocks/Egg.png" DockPanel.Dock="Left" />
                                 <TextBlock x:Name="LabLiteLoaderOld" Style="{StaticResource ModifyCompareText}" />
                             </DockPanel>
                             <Path Grid.Column="1" Style="{StaticResource ModifyCompareArrow}" />
                             <DockPanel Grid.Column="2">
-                                <local:MyImage Style="{StaticResource ModifyCompareIcon}" Source="pack://application:,,,/images/Blocks/Egg.png" DockPanel.Dock="Left" />
+                                <local:MyImage Style="{StaticResource ModifyCompareIcon}" Source="pack://application:,,,/PCLLF.Classic;component/Images/Blocks/Egg.png" DockPanel.Dock="Left" />
                                 <TextBlock Style="{StaticResource ModifyCompareText}" />
                             </DockPanel>
                         </Grid>

@@ -16,26 +16,18 @@ namespace PCLCS;
 // revised classification, detection and presentation policies are not imported.
 // Repository LF LICENCE applies; mechanical initial syntax conversion used
 // ICSharpCode.CodeConverter 10.0.1.923, followed by explicit typed LF adaptation.
-public interface ILegacyCrashAnalyzer {
-    void Collect(string VersionPathIndie, IList<string>? LatestLog = null);
-    bool Prepare();
-    void Analyze();
-    void Output(bool IsManualAnalyze, List<string>? ExtraFiles = null);
-}
+/// <summary>Sources for a crash analysis. Display and navigation belong to the caller.</summary>
 public sealed class LegacyCrashHost<TInstance, TChanges> where TInstance : class where TChanges : class {
-    public Func<string> RequestTaskTempFolder = null!, TempPath = null!, LauncherIssuesUrl = null!;
-    public Func<int> NewUuid = null!;
-    public Action ShowWindowToTop = null!, FeedbackInfo = null!;
-    public Func<TInstance, TChanges> BuildRecentChanges = null!;
+    public Func<string> RequestTaskTempFolder = null!;
+    public Func<string>? TempPath;
+    public Func<string> LauncherIssuesUrl = () => string.Empty;
+    public Func<int>? NewUuid;
+    public Func<TInstance, TChanges>? BuildRecentChanges;
     public Func<string, TChanges, string> AppendRecentAnalysis = null!;
     public Func<TChanges, bool> HasBaseline = null!;
     public Func<TChanges, int, string> ChangesText = null!;
-    public Action<TInstance, TChanges> OpenRestorePoint = null!;
-    public Func<string, string, string, string, string, Action?, int> MessageBox = null!;
-    public Func<string, string, string?> SaveReportPath = null!;
-    public Action<Action> RunInUi = null!, RunInUiWait = null!;
-    public Action<string> StartProcess = null!, OpenExplorer = null!, ExportedHint = null!;
-    public Func<string, char, string> FilterUserName = null!, FilterAccessToken = null!;
+    public Func<string, char, string> FilterUserName = LegacyMinecraftText.FilterUserName;
+    public Func<string, char, string>? FilterAccessToken;
 }
 public interface ILegacyWatcherData<TInstance, TLoader, TState> {
     Process CoreGameProcess { get; set; }
@@ -45,18 +37,18 @@ public interface ILegacyWatcherData<TInstance, TLoader, TState> {
     List<string> CoreWaitingLog { get; set; }
     ConcurrentQueue<string> CoreLatestLog { get; set; }
 }
-public sealed class LegacyWatcherHost<TWatcher, TInstance, TLoader, TState>
+public class LegacyWatcherHost<TWatcher, TInstance, TLoader, TState>
     where TWatcher : ILegacyWatcherData<TInstance, TLoader, TState> {
     public TState Loading = default!, Running = default!, Crashed = default!, Ended = default!, Canceled = default!;
     public Func<List<TWatcher>> ReadWatchers = null!;
     public Action<List<TWatcher>> WriteWatchers = null!;
     public Action<bool> WriteHasRunningMinecraft = null!;
     public Action<string, LogLevel> LaunchLog = null!;
-    public Action<Action> RunInUi = null!;
     public Action<Action, string> RunInNewThread = null!;
-    public Action UpdateRecentWorldVisibility = null!, RefreshRecentWorlds = null!, RefreshShutdownButton = null!, EndProgram = null!, RestoreLauncher = null!;
-    public Func<bool> MusicStop = null!, MusicStart = null!, MusicResume = null!, MusicPause = null!;
-    public Func<int> LauncherVisibility = null!, WindowType = null!;
+    public Action<bool, bool>? ActivityChanged;
+    public bool SharedActivity;
+    public Action<Applications.LaunchLifetime?, TInstance, Applications.GameNotice>? PublishGameNotice;
+    public Func<int> WindowType = null!;
     public Func<TLoader, Process> LoaderInput = null!;
     public Func<TLoader, bool> LoaderCanceled = null!;
     public Action<TLoader, double> LoaderProgress = null!;
@@ -66,9 +58,6 @@ public sealed class LegacyWatcherHost<TWatcher, TInstance, TLoader, TState>
     public Func<TInstance, DateTime> ReleaseTime = null!;
     public Func<TInstance, string> InstancePath = null!, IndiePath = null!, InstanceName = null!;
     public Func<string> BasePath = null!;
-    public Action CrashHint = null!, FeedbackInfo = null!;
-    public Func<TInstance, ILegacyCrashAnalyzer> CreateCrashAnalyzer = null!;
-    public Func<TInstance, Process, ILegacyCrashAnalyzer>? CreateProcessAnalyzer;
     public Action<Action<IntPtr, int>, int> EnumWindows = null!;
     public Func<IntPtr, StringBuilder, int, int> GetClassName = null!, GetWindowText = null!;
     public Action<IntPtr, string> SetWindowText = null!;

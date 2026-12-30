@@ -24,7 +24,7 @@ internal static class AccountRoleSwitchChecks {
         using var nextView = new GlassLauncherView();
         using var nextWorkspace = new GlassAccountWorkspace(nextView);
         // Stop before the game loader while using the same account admission check as Home and Quick Play.
-        var commands = Native.Get(LauncherApplicationServices.Launch, "commands")!;
+        var commands = Native.Get(LauncherApplicationServices.LaunchOwner, "commands")!;
         var start = Native.Get(commands, "Start");
         var launchedAccounts = new List<string?>();
         Native.Set(commands, "Start", new Func<ModLaunch.McLaunchOptions?, bool>(_ => {

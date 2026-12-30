@@ -23,7 +23,7 @@ public sealed partial class PackUpdateFlowEngine<TFile, TPackage, TChange, TPlan
     public PackUpdateFlowEngine(PackUpdateEngine<TFile, TPackage, TChange, TPlan, TNetFile> update,
         PackUpdateFlowHost<TPackage, TPlan, TNetFile, TVersion, TInstance, TTask, TCombo, TWorker, TProgress> host) { this.update = update; this.host = host; }
     private static bool Same(string? left, string? right) => (left ?? "") == (right ?? "");
-    public bool IsUpdating => host.ReadActive() != 0;
+    public bool IsUpdating => host.Session().Installations.IsUpdating;
     public void Start(TInstance? instance, bool online, string? requestedVersion = null) {
         var source = online ? PackFeature.OnlineUpdate : PackFeature.LocalUpdate;
         var initialPolicy = PackGuard.ReadPolicy();
@@ -35,15 +35,37 @@ public sealed partial class PackUpdateFlowEngine<TFile, TPackage, TChange, TPlan
         if (instance is null || host.EnvironmentBusy() || host.HasRunningGame() || host.HasRunningSessions() || host.LaunchLoading() || host.IsLocked(instance)) {
             host.HintRed("请先关闭游戏并等待版本任务完成。"); return;
         }
+        var version = Applications.DirectoryBinding.Capture(host.VersionFolder(instance));
+        var game = Applications.DirectoryBinding.Capture(host.GameRoot(instance));
         string? archivePath = null;
-        if (!online) { archivePath = host.SelectFile("选择新版整合包"); if (string.IsNullOrEmpty(archivePath)) return; }
-        if (host.CompareExchangeActive(1, 0) != 0) { host.Hint("请等待当前整合包更新完成。"); return; }
-        TTask step = host.CreateStep("比较并更新整合包文件", task => ExecuteCore(instance, online, archivePath!, task, requestedVersion, initialPolicy is not null));
-        TCombo loader = host.CreateCombo("更新整合包：" + host.Name(instance), step);
-        TWorker worker = host.CreateWorker(loader, host.VersionFolder(instance));
-        if (!host.TryAcquire(worker, host.VersionFolder(instance))) { host.ExchangeActive(0); return; }
-        host.OnStopped(worker, () => host.ExchangeActive(0));
-        host.StartWorker(worker); host.AddTaskbar(loader); host.RefreshButton();
+        if (!online) { archivePath = host.SelectFile("选择新版整合包", default); if (string.IsNullOrEmpty(archivePath)) return; }
+        version.Validate(host.VersionFolder(instance));
+        game.Validate(host.GameRoot(instance));
+        var operation = host.Session().Installations.TryBeginPackUpdate();
+        if (operation is null) { host.Hint("请等待当前整合包更新完成。"); return; }
+        void Release() => operation.Dispose();
+        TCombo loader;
+        bool started = false;
+        try {
+            TTask step = host.CreateStep("比较并更新整合包文件", task => {
+                version.Validate(host.VersionFolder(instance));
+                game.Validate(host.GameRoot(instance));
+                ExecuteCore(instance, online, archivePath!, task, requestedVersion, initialPolicy is not null);
+            });
+            loader = host.CreateCombo("更新整合包：" + host.Name(instance), step);
+            TWorker worker = host.CreateWorker(loader, host.VersionFolder(instance));
+            if (host.TryStart != null) {
+                started = host.TryStart(worker, instance, Release);
+            } else {
+                if (!host.TryAcquire(worker, host.VersionFolder(instance))) return;
+                host.OnStopped(worker, Release);
+                host.StartWorker(worker);
+                started = true;
+            }
+        } finally {
+            if (!started) Release();
+        }
+        if (started) host.AddTaskbar(loader);
     }
     public void OpenBackups(TInstance? instance) {
         if (instance is null) return;
@@ -51,9 +73,11 @@ public sealed partial class PackUpdateFlowEngine<TFile, TPackage, TChange, TPlan
         host.EnsureWithin(host.VersionFolder(instance), folder);
         if (Directory.Exists(folder)) host.Explorer(folder); else host.Hint("此版本还没有整合包更新备份。");
     }
-    public string SelectArchive(string title) {
-        string? result = null;
-        host.UiWait(() => result = host.SelectFile(title));
+    public string SelectArchive(string title) => ChooseArchive(title, default);
+    private string ChooseArchive(string title, CancellationToken token) {
+        token.ThrowIfCancellationRequested();
+        string? result = host.SelectFile(title, token);
+        token.ThrowIfCancellationRequested();
         if (string.IsNullOrEmpty(result)) throw new OperationCanceledException();
         return result!;
     }
@@ -110,8 +134,7 @@ public sealed partial class PackUpdateFlowEngine<TFile, TPackage, TChange, TPlan
         source = baseline["source"] as JObject;
         if (source is not null) source = (JObject)source.DeepClone();
         if (source is null) {
-            string? url = null;
-            host.UiWait(() => url = host.InputProjectAddress());
+            string? url = host.InputProjectAddress(token);
             if (string.IsNullOrWhiteSpace(url)) throw new OperationCanceledException();
             Match match = Regex.Match(url!, @"\Ahttps://(?:www\.)?(modrinth\.com/modpack/([A-Za-z0-9_-]+)|curseforge\.com/minecraft/modpacks/([A-Za-z0-9_-]+))/?\z");
             if (!match.Success) throw new IOException("请输入 CurseForge 或 Modrinth 的整合包项目地址。");
@@ -130,27 +153,41 @@ public sealed partial class PackUpdateFlowEngine<TFile, TPackage, TChange, TPlan
         if (projectInfo.Types != ResourceTypes.ModPack) throw new IOException("此地址不是整合包项目。");
         host.RemoveVersionCache(id);
         string? currentId = source["version"]?.ToString();
-        List<TVersion> versions = host.Versions(id, platform, false).Where(item => !Same(item.Id, currentId)).OrderByDescending(item => item.ReleaseDate).ToList();
+        var versions = host.Versions(id, platform, false)
+            .Where(item => !string.IsNullOrWhiteSpace(item.Id) && !Same(item.Id, currentId))
+            .OrderByDescending(item => item.ReleaseDate).ToList();
         token.ThrowIfCancellationRequested();
         if (versions.Count == 0) throw new IOException("没有其他可下载的整合包版本。");
-        TVersion? selected = null;
-        if (requestedVersion is not null) selected = versions.FirstOrDefault(version => Same(version.Id, requestedVersion)) ?? throw new IOException("所选版本已不在此整合包的可更新列表中，请刷新后重试。");
-        else host.UiWait(() => selected = host.SelectVersion(versions.Take(60).ToList(), baseline["name"]?.ToString() ?? "整合包", baseline["version"]?.ToString()));
-        if (selected is null) throw new OperationCanceledException();
+        var options = (requestedVersion == null ? versions.Take(60) : versions)
+            .Select(version => (version.Id, Version: version, Snapshot: new Applications.ModDownloadSelection(version))).ToArray();
+        string? chosen = requestedVersion ?? host.SelectVersionId(options.Select(option => option.Version).ToList(),
+            baseline["name"]?.ToString() ?? "整合包", baseline["version"]?.ToString(), token);
+        if (chosen is null) throw new OperationCanceledException();
         token.ThrowIfCancellationRequested();
+        var matches = options.Where(option => Same(option.Id, chosen)).ToArray();
+        if (matches.Length != 1) throw new IOException("所选版本已不在此整合包的可更新列表中，请刷新后重试。");
+        var selected = matches[0].Version;
+        matches[0].Snapshot.Validate(selected);
+        if (!selected.DownloadAvailable || selected.ProjectId != null && selected.ProjectId != projectInfo.Id)
+            throw new IOException("所选版本与整合包项目不一致，或已无法下载。");
         string destination = Path.Combine(stage, platform == ResourcePlatforms.Modrinth ? "update.mrpack" : "update.zip");
         host.Download(new List<TNetFile> { host.ToUpdateFile(selected, destination, selected.GameVersions.FirstOrDefault(), selected.ModLoaders) }, token, progress);
         source["project"] = projectInfo.Id; source["version"] = selected.Id;
         return destination;
     }
-    public TInstance RecoverInstance(TInstance instance) { update.Recover(host.VersionFolder(instance), host.GameRoot(instance)); return ReloadInstance(instance); }
-    public TInstance ReloadInstance(TInstance instance) {
+    public TInstance RecoverInstance(TInstance instance) {
+        update.Recover(host.VersionFolder(instance), host.GameRoot(instance));
+        return ReloadInstance(instance);
+    }
+    public TInstance ReloadInstance(TInstance instance) => ReloadInstance(instance, null);
+    private TInstance ReloadInstance(TInstance instance, string? backup) {
+        string path = host.VersionFolder(instance);
         host.ResetSettings(instance);
-        TInstance refreshed = host.LoadInstance(host.VersionFolder(instance));
-        host.UiWait(() => {
-            if (host.PageInstance() is not null && PathUtils.IsSame(host.VersionFolder(host.PageInstance()!), host.VersionFolder(instance))) host.SetPageInstance(refreshed);
-            if (host.SelectedInstance() is not null && PathUtils.IsSame(host.VersionFolder(host.SelectedInstance()!), host.VersionFolder(instance))) host.SetSelectedInstance(refreshed);
-        });
+        TInstance refreshed = host.LoadInstance(path);
+        var operation = backup == null ? Applications.InstallationOperation.Recover : Applications.InstallationOperation.Update;
+        host.Session().CompleteInstallation(new(operation, host.Name(refreshed), path, Applications.InstallationState.Succeeded) {
+            PreviousPath = path, Backup = backup
+        }, host.CaptureInstance(refreshed));
         return refreshed;
     }
 }

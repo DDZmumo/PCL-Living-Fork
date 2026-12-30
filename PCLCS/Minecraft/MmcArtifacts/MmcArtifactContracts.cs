@@ -25,7 +25,10 @@ public sealed record MmcArtifactProgress(string Phase, string ArtifactKey, long 
 public sealed record MmcArtifactRequest(MmcInstancePaths Paths, string LogicalContext,
     ImmutableArray<MmcArtifactReference> Artifacts, ImmutableArray<MmcArtifactReference> AdditionalPreservedArtifacts,
     ImmutableArray<MmcArtifactLock> ExistingLocks, MmcArtifactIntent Intent, MmcAssetIndex? Assets = null,
-    MmcNativeViewCache? TrustedNativeCache = null);
+    MmcNativeViewCache? TrustedNativeCache = null) {
+    // Inspect an existing publication with neither a staging directory nor repair write authority.
+    internal bool VerifyOnly { get; init; }
+}
 
 public sealed record MmcArtifactBinding(MmcArtifactReference Artifact, string Sha256, long SizeBytes,
     string TargetRelativePath, string TargetPath, string VerifiedInputPath, string? ObservedSha1 = null);

@@ -48,7 +48,9 @@ namespace PCL
         }
         private readonly static global::PCL.ModDownloadLib.InstallLoaderFactory NativeLoaders = new global::PCL.ModDownloadLib.InstallLoaderFactory();
         internal static IMinecraftInstallLoaders<ModLoader.LoaderBase, ModNet.NetFile> SharedInstallLoaders => NativeLoaders;
-        private readonly static global::PCLCS.MinecraftInstallEngine<global::PCL.ModLoader.LoaderBase, global::PCL.ModNet.NetFile, global::PCL.ModMinecraft.McInstance, global::PCL.ModMinecraft.McInstance.McInstanceState, global::PCL.ModMinecraft.McInstanceCardType, global::PCL.ModDownload.DlOptiFineListEntry, global::PCL.ModDownload.DlForgelikeEntry, global::PCL.ModDownload.DlForgeVersionEntry, global::PCL.ModDownload.DlNeoForgeListEntry, global::PCL.ModDownload.DlLiteLoaderListEntry, global::PCL.ModMinecraft.McLibEntry, global::PCL.ResourceVersion, global::PCL.ModDownloadLib.McInstallRequest> Service = new global::PCLCS.MinecraftInstallEngine<global::PCL.ModLoader.LoaderBase, global::PCL.ModNet.NetFile, global::PCL.ModMinecraft.McInstance, global::PCL.ModMinecraft.McInstance.McInstanceState, global::PCL.ModMinecraft.McInstanceCardType, global::PCL.ModDownload.DlOptiFineListEntry, global::PCL.ModDownload.DlForgelikeEntry, global::PCL.ModDownload.DlForgeVersionEntry, global::PCL.ModDownload.DlNeoForgeListEntry, global::PCL.ModDownload.DlLiteLoaderListEntry, global::PCL.ModMinecraft.McLibEntry, global::PCL.ResourceVersion, global::PCL.ModDownloadLib.McInstallRequest>(global::PCL.ModDownloadLib.CreateHost());
+        internal static readonly global::PCLCS.MinecraftInstallHost<global::PCL.ModLoader.LoaderBase, global::PCL.ModNet.NetFile, global::PCL.ModMinecraft.McInstance, global::PCL.ModDownload.DlForgeVersionEntry, global::PCL.ModDownload.DlNeoForgeListEntry, global::PCL.ResourceVersion, global::PCL.ModMinecraft.McLibEntry> Presentation = CreateHost();
+        internal static readonly InstallationView Desktop = new();
+        private static readonly InstallCore Service = new(Presentation);
 
         private static global::PCLCS.MinecraftInstallHost<global::PCL.ModLoader.LoaderBase, global::PCL.ModNet.NetFile, global::PCL.ModMinecraft.McInstance, global::PCL.ModDownload.DlForgeVersionEntry, global::PCL.ModDownload.DlNeoForgeListEntry, global::PCL.ResourceVersion, global::PCL.ModMinecraft.McLibEntry> CreateHost()
         {
@@ -89,12 +91,8 @@ namespace PCL
                 BooleanSetting = new Func<global::System.String, global::System.Boolean>(Key => global::PCL.Settings.Get<bool>(Key)),
                 ExtractResources = new Action<global::System.String, global::System.String>((Name, ResourceName) => global::PCL.ModBase.ExtractResources(Name, ResourceName)),
                 RunInThread = new Action<global::System.Action>(Work => global::PCL.ModBase.RunInThread(Work)),
-                RunInUi = new Action<global::System.Action>(Work => global::PCL.ModBase.RunInUi(Work)),
-                RunInUiWait = new Action<global::System.Action>(Work => global::PCL.ModBase.RunInUiWait(Work)),
+                Session = () => LauncherApplicationServices.Session,
                 RunInNewThread = new Action<global::System.Action, global::System.String>((Work, Name) => global::PCL.ModBase.RunInNewThread(Work, Name)),
-                RefreshDownload = new Action(() => global::PCL.ModMain.FrmMain.RefreshTaskButton()),
-                RibbleDownload = new Action(() => global::PCL.ModMain.FrmMain.RefreshTaskButton(pulse: true)),
-                RefreshInstanceList = new Action(() => global::PCL.ModLoader.LoaderFolderRun(global::PCL.ModMinecraft.McInstanceListLoader, global::PCL.ModMinecraft.McFolderSelected, global::PCL.ModLoader.LoaderFolderRunType.ForceRun, MaxDepth: 1, ExtraPath: @"versions\")),
                 Hint = global::PCL.ModDownloadLib.InstallHint,
                 Message = new Func<global::PCLCS.ModpackMessage, global::System.Int32>(Message => global::PCL.ModMain.MyMsgBox(Message.Text, Message.Title, Message.Button1, Message.Button2, IsWarn: Message.IsWarn, ForceWait: Message.ForceWait)),
                 SaveFile = new Func<global::System.String, global::System.String, global::System.String, global::System.String>((Name, Extension, Description) => global::MeloongCore.Wpf.Dialogs.SaveFile("选择保存位置", Name, filter: new[] { (Extension, Description) })),
@@ -104,10 +102,9 @@ namespace PCL
                 NativesFolder = new Func<global::PCL.ModMinecraft.McInstance, global::System.String>(Instance => global::PCL.ModLaunch.GetNativesFolder(Instance)),
                 FileWorkload = new Func<global::PCL.ModLoader.LoaderBase, global::System.String, global::System.Action>((Loader, Input) => global::PCL.LoaderFileOperation.CreateWorkload((global::PCL.ModLoader.LoaderCombo<global::System.String>)Loader, Input)),
                 TryAcquire = global::PCL.ModMinecraft.McInstanceLock.TryAcquire,
-                InstancePage = new Func<global::PCL.ModMinecraft.McInstance>(() => global::PCL.LauncherInstanceContext.Instance),
-                SelectedInstance = new Func<global::PCL.ModMinecraft.McInstance>(() => global::PCL.ModMinecraft.McInstanceSelected),
-                SetInstancePage = new Action<global::PCL.ModMinecraft.McInstance>(Instance => global::PCL.LauncherInstanceContext.Instance = Instance),
-                SetSelectedInstance = new Action<global::PCL.ModMinecraft.McInstance>(Instance => global::PCL.ModMinecraft.McInstanceSelected = Instance),
+                ModificationTransactions = ModpackUpdate.Engine,
+                StartModification = (worker, paths, stopped) => LauncherApplicationServices.Session.Instances.TryStart(worker, true, paths, stopped),
+                StartInstallation = StartInstallation,
                 BeforeMinecraftChange = new Action<global::PCL.ModMinecraft.McInstance, global::System.String, global::System.String, global::System.Threading.CancellationToken>((Instance, Before, After, Token) => global::PCL.WorldBackups.BeforeMinecraftChange(Instance, Before, After, Token)),
                 CaptureEnvironment = new Action<global::PCL.ModMinecraft.McInstance, global::System.String, global::System.Threading.CancellationToken>((Instance, Reason, Token) => global::PCL.EnvironmentHistory.CaptureAutomatic(Instance, Reason, Token)),
                 CleanupState = new Func<global::System.Object, global::System.Int32>(Loader => Conversions.ToInteger(((dynamic)Loader).State)),
@@ -225,9 +222,10 @@ namespace PCL
             {
                 ((global::PCL.ModLoader.LoaderCombo<TInput>)Loader).Start(Input);
             }
-            public void AddTaskbar<TInput>(global::PCL.ModLoader.LoaderBase Loader)
+            public void AddTaskbar<TInput>(ModLoader.LoaderBase loader)
             {
-                global::PCL.ModLoader.LoaderTaskbarAdd((global::PCL.ModLoader.LoaderCombo<TInput>)Loader);
+                ModLoader.LoaderTaskbarAdd((ModLoader.LoaderCombo<TInput>)loader);
+                Desktop.RefreshTask(true);
             }
             public void Cancel(global::PCL.ModLoader.LoaderBase loader) => loader.Cancel();
             public void OnStateChanged(global::PCL.ModLoader.LoaderBase Loader, global::System.Action<global::PCL.ModLoader.LoaderBase> Changed)
@@ -375,6 +373,11 @@ namespace PCL
         {
             global::PCL.ModDownloadLib.Service.MergeJson(VersionFolder, OptiFineFolder, OptiFineAsMod, ForgeFolder, NeoForgeFolder, FabricFolder, LiteLoaderFolder);
         }
+        internal static void StartInstallation(ModLoader.LoaderBase loader, string target, Action start) {
+            loader.TaskTargetPath = target;
+            LauncherApplicationServices.Session.StartInstallation(LauncherApplicationServices.TaskOwner, loader, target, start);
+        }
+
         public static global::System.Boolean McInstallStart(global::PCL.ModDownloadLib.McInstallRequest Request)
         {
             return global::PCL.ModDownloadLib.Service.McInstallStart(Request);
@@ -389,7 +392,7 @@ namespace PCL
         }
         public static void LoaderStateChangedHintOnly(global::PCL.ModLoader.LoaderBase Loader)
         {
-            global::PCL.ModDownloadLib.Service.LoaderStateChangedHintOnly(Loader);
+            InstallationPresenter.ShowDownload(Loader);
         }
         public static void McInstallState(global::PCL.ModLoader.LoaderBase Loader)
         {

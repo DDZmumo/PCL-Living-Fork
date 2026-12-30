@@ -20,6 +20,7 @@ public sealed class LaunchRuntimeState<TOptions, TInstance, TTask, TOperation, T
     where TOptions : class where TInstance : class where TTask : class where TOperation : class where TWatcher : class {
     public TOptions Options = null!;
     public TInstance? Target;
+    public LaunchLifetime? Lifetime;
     public TTask Task = null!;
     public TOperation Operation = null!;
     public Process Process = null!;
@@ -30,10 +31,12 @@ public sealed class LaunchRuntimeState<TOptions, TInstance, TTask, TOperation, T
 }
 
 public sealed class LaunchApplicationCommands<TOptions, TInstance> where TOptions : class where TInstance : class {
-    public Action VerifyAccess = null!;
     public Func<bool> IsActive = null!;
+    public Func<LaunchLifetime?>? CurrentLaunch;
     public Action ReportBusy = null!;
     public Func<bool>? CanStart;
+    public Func<TInstance, LaunchLifetime?>? Reserve;
+    public Func<TOptions?, TOptions?>? CaptureOptions;
     public Func<TOptions?, TInstance?> ResolveTarget = null!;
     public Func<TOptions?, bool> Start = null!;
     public Action Cancel = null!;
@@ -43,31 +46,51 @@ public sealed class LaunchApplicationCommands<TOptions, TInstance> where TOption
 public sealed class LaunchApplicationService<TOptions, TInstance, TTask, TOperation, TWatcher> : ILaunchApplicationService<TOptions>
     where TOptions : class where TInstance : class where TTask : class where TOperation : class where TWatcher : class {
     private readonly LaunchApplicationCommands<TOptions, TInstance> commands;
-    private bool admitting;
+    private int admitting;
     public LaunchApplicationService(LaunchApplicationCommands<TOptions, TInstance> commands) => this.commands = commands;
     [Newtonsoft.Json.JsonIgnore]
     public LaunchRuntimeState<TOptions, TInstance, TTask, TOperation, TWatcher> Runtime { get; private set; } = new();
     public LaunchApplicationSnapshot ReadSnapshot() => commands.Read();
     public bool Start(TOptions? options = null) {
-        commands.VerifyAccess();
-        // The host serializes UI commands. Reject reentrant requests before touching the active session.
-        if (admitting || commands.IsActive()) { commands.ReportBusy(); return false; }
+        if (Interlocked.CompareExchange(ref admitting, 1, 0) != 0) { commands.ReportBusy(); return false; }
         var previous = Runtime;
-        admitting = true;
+        LaunchRuntimeState<TOptions, TInstance, TTask, TOperation, TWatcher>? attempt = null;
+        LaunchLifetime? lifetime = null;
         try {
+            if (commands.IsActive() || commands.CurrentLaunch?.Invoke() is not null) { commands.ReportBusy(); return false; }
             if (commands.CanStart?.Invoke() == false) return false;
             // A new attempt reuses the real root loader, not the previous session's process/operation references.
-            Runtime = new() { Task = previous.Task, Target = commands.ResolveTarget(options) };
+            if (commands.CaptureOptions != null) options = commands.CaptureOptions(options);
+            var target = commands.ResolveTarget(options);
+            if (target != null && commands.Reserve is not null && (lifetime = commands.Reserve(target)) is null) {
+                commands.ReportBusy();
+                return false;
+            }
+            Runtime = attempt = new() { Task = previous.Task, Target = target, Lifetime = lifetime };
             bool accepted = commands.Start(options);
-            if (!accepted) Runtime = previous;
+            if (!accepted && Runtime.Process is null && !commands.IsActive()) Runtime = previous;
             return accepted;
         } catch {
             // The loader may already have accepted work before a later callback failed.
             // Its live callbacks must keep the same session instead of reading previous process/target slots.
-            if (!commands.IsActive()) Runtime = previous;
+            if (Runtime.Process is null && !commands.IsActive()) Runtime = previous;
             throw;
         }
-        finally { admitting = false; }
+        finally {
+            if (lifetime is not null) {
+                if (attempt is null) lifetime.EndLaunch();
+                else _ = lifetime.DrainAsync(commands.IsActive, () => attempt.Process);
+            }
+            Volatile.Write(ref admitting, 0);
+        }
     }
-    public void RequestCancellation() { commands.VerifyAccess(); if (commands.IsActive()) commands.Cancel(); }
+    public void RequestCancellation() {
+        if (commands.CurrentLaunch?.Invoke() is { } current) {
+            current.RequestCancellation();
+            return;
+        }
+        if (!commands.IsActive()) return;
+        if (Runtime.Lifetime is { } lifetime) lifetime.RequestCancellation();
+        else commands.Cancel();
+    }
 }

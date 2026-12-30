@@ -29,8 +29,13 @@ public void McLaunchJava(LegacyLaunchTask<int, int> Task)
             throw new OperationCanceledException(); // SelectOrDownloadJava 已经会给予适当的提示
         if (host.Debug())
         {
-            McLaunchLog($"预期 Java 版本范围：{host.JavaRequirement(McInstanceSelected)}");
-            McLaunchLog($"Java 版本设置类别：{Setting<int>("VersionArgumentJavaV2", McInstanceSelected)}");
+            // The selector already logged its effective range. A fresh lookup here
+            // could describe a different preference than the one it actually used.
+            if (ActiveRequest?.Java is { Mode: >= 0 } captured) McLaunchLog($"Java 版本设置类别：{captured.Mode}");
+            else {
+                McLaunchLog($"预期 Java 版本范围：{host.JavaRequirement(McInstanceSelected)}");
+                McLaunchLog($"Java 版本设置类别：{Setting<int>("VersionArgumentJavaV2", McInstanceSelected)}");
+            }
         }
         McLaunchLog("选择的 Java：" + McLaunchJavaSelected.ToString());
         if (McLaunchJavaSelected.Is32Bit)
@@ -154,9 +159,9 @@ public void McLaunchJava(LegacyLaunchTask<int, int> Task)
         }
 
         // 设置里自定义的参数
-        string CustomArg = Setting<string>("VersionAdvanceJvm", Instance: McInstanceSelected);
-        if (string.IsNullOrEmpty(CustomArg))
-            CustomArg = Setting<string>("LaunchAdvanceJvm");
+        var request = ActiveRequest;
+        var preferences = request?.Ordinary;
+        string CustomArg = preferences?.JvmArguments ?? PreferredText(McInstanceSelected, "VersionAdvanceJvm", "LaunchAdvanceJvm");
         if (!string.IsNullOrEmpty(CustomArg))
             CustomArg = ArgumentReplace(CustomArg);
 
@@ -188,7 +193,7 @@ public void McLaunchJava(LegacyLaunchTask<int, int> Task)
 
         // JLW
         // 非 GBK 编码下命令行参数乱码的问题（JDK-8272352）
-        bool UseJLW = !Setting<bool>("LaunchAdvanceDisableJLW") && !Setting<bool>("VersionAdvanceDisableJLW", McInstanceSelected) && !host.IsGbkEncoding(); // 即使游戏文件夹名称不含非 ASCII 字符，但玩家名等也可能出现中文，因此依然需要 JLW（#8739）
+        bool UseJLW = !(preferences?.DisableJavaWrapper ?? Disabled(McInstanceSelected, "JLW")) && !host.IsGbkEncoding(); // 即使游戏文件夹名称不含非 ASCII 字符，但玩家名等也可能出现中文，因此依然需要 JLW（#8739）
         if (UseJLW && CustomArg.Contains("-javaagent"))
         {
             UseJLW = false;
@@ -206,15 +211,15 @@ public void McLaunchJava(LegacyLaunchTask<int, int> Task)
         McLaunchLog("使用 JLW：" + UseJLW);
 
         // LUA
-        bool UseLUA = !Setting<bool>("LaunchAdvanceDisableLUA") && !Setting<bool>("VersionAdvanceDisableLUA", McInstanceSelected) &&
+        bool UseLUA = !(preferences?.DisableLwjglAgent ?? Disabled(McInstanceSelected, "LUA")) &&
             (libraries ?? SelectedJavaLibraries(false)).Any(library => library.OriginalName == "org.lwjgl:lwjgl:3.4.1");
         if (UseLUA)
             Args.Add($"-javaagent:\"{LaunchUtils.ExtractPatch(@"Launch\LwjglUnsafeAgent.jar", host.PureFolder())}\"");
         McLaunchLog("使用 LUA：" + UseLUA);
 
         var gameVersion = McInstanceSelected.Version;
-        if (CurrentLaunchOptions?.SaveBatch is null && gameVersion.Reliable &&
-            !Setting<bool>("LaunchAdvanceDisableKeybindPatch") && !Setting<bool>("VersionAdvanceDisableKeybindPatch", McInstanceSelected) &&
+        if (BatchDestination is null && gameVersion.Reliable &&
+            !(preferences?.DisableKeybindPatch ?? Disabled(McInstanceSelected, "KeybindPatch")) &&
             gameVersion.ModLoaderVersions.Any(loader =>
                 ModKeybindPatch.Applies(loader.Key, gameVersion.VanillaName, loader.Value, McLaunchJavaSelected.Version.Major)))
         {
@@ -233,7 +238,8 @@ public void McLaunchJava(LegacyLaunchTask<int, int> Task)
         #region 内存管理
 
         McLaunchLog("当前剩余内存：" + Math.Round(host.AvailablePhysicalMemory() / 1024d / 1024d / 1024d * 10d) / 10 + "G");
-        int TargetRam = Conversions.ToInteger(Math.Floor(host.RamGb(McInstanceSelected) * 1024d));
+        int TargetRam = request?.MemoryMiB
+            ?? Conversions.ToInteger(Math.Floor(host.RamGb(McInstanceSelected) * 1024d));
         if (McLaunchJavaSelected.Is32Bit)
         {
             TargetRam = Math.Min(TargetRam, Java.X86MaxHeapMiB);
@@ -248,8 +254,7 @@ public void McLaunchJava(LegacyLaunchTask<int, int> Task)
         // 1：在 Java 21+ 使用分代 ZGC，20- 使用 G1GC
         // 2：仅 G1GC
         // 3：不指定，玩家自定义
-        int instanceGc = Setting<int>("VersionAdvanceGC", McInstanceSelected);
-        int SetupType = instanceGc > 0 ? instanceGc - 1 : Setting<int>("LaunchAdvanceGC");
+        int SetupType = request?.Java.GarbageCollector ?? GarbageCollector(McInstanceSelected);
         if (PrepareJavaGcArguments(Args, McLaunchJavaSelected.VirtualMachine, SetupType, McLaunchJavaSelected.Is32Bit))
         {
             // 确定是使用 G1GC 还是 ZGC
@@ -434,9 +439,8 @@ public List<string> McLaunchArgumentsGame()
         }
 
         // 设置里自定义的参数
-        string CustomArg = Setting<string>("VersionAdvanceGame", Instance: McInstanceSelected);
-        if (string.IsNullOrEmpty(CustomArg))
-            CustomArg = Setting<string>("LaunchAdvanceGame");
+        var request = ActiveRequest;
+        string CustomArg = request?.Ordinary?.GameArguments ?? PreferredText(McInstanceSelected, "VersionAdvanceGame", "LaunchAdvanceGame");
         if (!string.IsNullOrEmpty(CustomArg))
             CustomArg = ArgumentReplace(CustomArg);
         Arg += " " + CustomArg;
@@ -468,35 +472,39 @@ public List<string> McLaunchArgumentsGame()
         var Args = DeduplicateJavaArguments(SplitJavaArguments(Arg).ToList(), false);
 
         // 额外传入的参数
-        Args.AddRange(CurrentLaunchOptions.ExtraGameArgs);
+        if (request?.Ordinary == null) Args.AddRange(CurrentLaunchOptions.ExtraGameArgs);
+        else {
+            Args.AddRange(request.Arguments);
+            // Demo mode is the one access decision resolved after admission.
+            if (CurrentLaunchOptions.ExtraGameArgs.Contains("--demo") && !Args.Contains("--demo")) Args.Add("--demo");
+        }
 
         // 全屏
-        if (Setting<int>("LaunchArgumentWindowType") == 0)
+        if ((request?.Window.Mode ?? Setting<int>("LaunchArgumentWindowType")) == 0)
             Args.Add("--fullscreen");
 
         // 自动进入服务器
-        string Server = CurrentLaunchOptions.QuickPlayWorld is not null ? "" : string.IsNullOrEmpty(CurrentLaunchOptions.ServerIp) ? Setting<string>("VersionServerEnter", McInstanceSelected) : CurrentLaunchOptions.ServerIp;
+        string world = request is null ? CurrentLaunchOptions.QuickPlayWorld : request.QuickPlayWorld;
+        if (request is null && world is not null && !string.IsNullOrEmpty(CurrentLaunchOptions.ServerIp))
+            throw new ArgumentException("不能同时指定存档和服务器。");
+        // A captured null explicitly means no server. Do not adopt a preference
+        // changed while this attempt was preparing libraries or waiting for login.
+        string Server = world is not null ? null : request is not null ? request.Server :
+            (string.IsNullOrEmpty(CurrentLaunchOptions.ServerIp) ? Setting<string>("VersionServerEnter", McInstanceSelected) : CurrentLaunchOptions.ServerIp);
         if (!string.IsNullOrEmpty(Server))
         {
-            if (McInstanceSelected.ReleaseTime > new DateTime(2023, 4, 4))
-            {
-                // QuickPlay
-                Args.Add($"--quickPlayMultiplayer");
-                Args.Add(Server);
-            }
-            else if (LegacyServerAddress.TryParse(Server, out string hostName, out int port))
-            {
-                Args.Add("--server");
-                Args.Add(hostName);
-                Args.Add("--port");
-                Args.Add(port.ToString(CultureInfo.InvariantCulture));
-                if (McInstanceSelected.Version.HasOptiFine)
+            try {
+                QuickPlayWorldRules.ApplyTarget(Args, McInstanceSelected.Version, null, Server);
+                if (McInstanceSelected.Version.HasOptiFine && Args.Contains("--server"))
                     Hint("OptiFine 与自动进入服务器可能不兼容，有概率导致材质丢失甚至游戏崩溃！", LegacyLaunchHint.Red);
+            } catch (InvalidDataException) {
+                QuickPlayWorldRules.ClearTargets(Args);
+                Hint("自动进入服务器的地址无效，已跳过自动进服。", LegacyLaunchHint.Red);
             }
-            else Hint("自动进入服务器的地址无效，已跳过自动进服。", LegacyLaunchHint.Red);
         }
 
-        CurrentLaunchOptions.QuickPlay = host.PrepareQuickPlay(McInstanceSelected, CurrentLaunchOptions.QuickPlayWorld, Args, CurrentLaunchOptions.SaveBatch is not null);
+        CurrentLaunchOptions.QuickPlay = host.PrepareQuickPlay(McInstanceSelected, world, Args,
+            (request is null ? CurrentLaunchOptions.SaveBatch : request.SaveBatch) is not null);
         // 再次去重并输出
         return DeduplicateJavaArguments(Args, false);
     }
@@ -532,10 +540,7 @@ public List<string> McLaunchArgumentsGame()
         yield return ("${assets_index_name}", host.AssetsIndexName(McInstanceSelected));
 
         // 自定义信息
-        string ArgumentInfo;
-        ArgumentInfo = Setting<string>("VersionArgumentInfo", Instance: McInstanceSelected);
-        if (string.IsNullOrEmpty(ArgumentInfo))
-            ArgumentInfo = Setting<string>("LaunchArgumentInfo");
+        string ArgumentInfo = ActiveRequest?.Ordinary?.VersionInfo ?? PreferredText(McInstanceSelected, "VersionArgumentInfo", "LaunchArgumentInfo");
         if (string.IsNullOrEmpty(ArgumentInfo)) // 若自定义信息为空，则必须从参数中去掉该部分，不然 MC 会显示 ${version_type} 或者一个空字符串
         {
             if (Arguments.Contains("--versionType"))
@@ -553,37 +558,14 @@ public List<string> McLaunchArgumentsGame()
         }
 
         // 窗口尺寸
-        LegacyLaunchSize TargetSize;
-        switch (Setting<int>("LaunchArgumentWindowType"))
-        {
-            case 2: // 与启动器尺寸一致
-                {
-                    var Result = default(LegacyLaunchSize);
-                    host.DispatchWait(() => Result = host.LauncherSize());
-                    TargetSize = Result;
-                    TargetSize.Height -= 29.5d * host.Dpi() / 96d; // 标题栏高度
-                    break;
-                }
-            case 3: // 自定义
-                {
-                    TargetSize = new LegacyLaunchSize(Math.Max(100, Setting<int>("LaunchArgumentWindowWidth")), Math.Max(100, Setting<int>("LaunchArgumentWindowHeight")));
-                    break;
-                }
-
-            default:
-                {
-                    TargetSize = new LegacyLaunchSize(854, 480);
-                    break;
-                }
-        }
-        if (McInstanceSelected.Version.Vanilla.Major <= 12 && McLaunchJavaSelected.Version >= new Version(8, 0, 200) && McLaunchJavaSelected.Version <= new Version(8, 0, 321) && !McInstanceSelected.Version.HasOptiFine && !McInstanceSelected.Version.ModLoaders.HasFlagF(ModLoaders.Forge)) // 修复 1.12.2- 下 JRE 8u200~321 下窗口大小为设置大小的 DPI% 倍（#3463）
-        {
-            McLaunchLog($"已应用窗口大小过大修复（Java 版本：{McLaunchJavaSelected.Version}）");
-            TargetSize.Width /= host.Dpi() / 96d;
-            TargetSize.Height /= host.Dpi() / 96d;
-        }
-        yield return ("${resolution_width}", Conversions.ToString(Math.Round(TargetSize.Width)));
-        yield return ("${resolution_height}", Conversions.ToString(Math.Round(TargetSize.Height)));
+        var window = host.LaunchLifetime?.Invoke()?.Request?.Window ?? CaptureWindow();
+        bool legacyScale = McInstanceSelected.Version.Vanilla.Major <= 12 &&
+            McLaunchJavaSelected.Version >= new Version(8, 0, 200) && McLaunchJavaSelected.Version <= new Version(8, 0, 321) &&
+            !McInstanceSelected.Version.HasOptiFine && !McInstanceSelected.Version.ModLoaders.HasFlagF(ModLoaders.Forge);
+        if (legacyScale) McLaunchLog($"已应用窗口大小过大修复（Java 版本：{McLaunchJavaSelected.Version}）");
+        var pixels = window.Pixels(legacyScale);
+        yield return ("${resolution_width}", Conversions.ToString(pixels.Width));
+        yield return ("${resolution_height}", Conversions.ToString(pixels.Height));
 
         // 支持库
         var Cps = new List<string>();
@@ -685,7 +667,7 @@ public List<string> DeduplicateJavaArguments(List<string> Args, bool IsJVMArgs)
                     // 据测试，如果包含多个相同 --width 或 --uuid 等参数，两个都会直接失效，如果这发生在关键参数上会导致崩溃
                     if (!IsJVMArgs && Key != "--tweakClass")
                     {
-                        McLaunchLog($"已覆盖重复的{(IsJVMArgs ? " JVM " : "游戏")}参数：{Key} {Result[j + 1]} → {Key} {Value}");
+                        McLaunchLog($"已覆盖重复的{(IsJVMArgs ? " JVM " : "游戏")}参数：{Key}");
                         Result[j + 1] = Value;
                         continueWhile = true;
                         break;
@@ -693,7 +675,7 @@ public List<string> DeduplicateJavaArguments(List<string> Args, bool IsJVMArgs)
                     // 键和值完全相同，直接抛弃
                     if ((Result[j + 1] ?? "") == (Value ?? ""))
                     {
-                        McLaunchLog($"已去重{(IsJVMArgs ? " JVM " : "游戏")}参数对：{Key} {Value}");
+                        McLaunchLog($"已去重{(IsJVMArgs ? " JVM " : "游戏")}参数对：{Key}");
                         continueWhile = true;
                         break;
                     }

@@ -4,9 +4,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 #nullable enable
-using System.Diagnostics;
 
 namespace PCLCS;
+
+public sealed record LauncherEnvironmentFacts(string Channel, string? Shell, ulong? InstalledMemoryKiB, uint? Dpi);
 
 /// <summary>
 /// The log back end shared by both shells. Split into partial files:
@@ -19,14 +20,16 @@ namespace PCLCS;
 /// </summary>
 public sealed partial class LogExportBackend : ILogExportBackend
 {
+    private readonly Func<LauncherEnvironmentFacts>? environmentFacts;
+    public LogExportBackend() { }
+    public LogExportBackend(Func<LauncherEnvironmentFacts> readEnvironment) => environmentFacts = readEnvironment;
+
     public string SuggestFileName(bool game) =>
         $"PCLLF-{(game ? "游戏日志" : "启动器日志")}-{DateTime.Now:yyyyMMdd-HHmmss}.zip";
 
-    public void OpenLogFolder(bool game)
+    public string? GetLogFolder(bool game)
     {
         string? folder = game ? GameLogFolder() : LauncherLogFolder();
-        if (folder is null || !Directory.Exists(folder)) return;
-        try { Process.Start(new ProcessStartInfo { FileName = folder, UseShellExecute = true })?.Dispose(); }
-        catch (Exception error) { Debug.WriteLine($"无法打开日志文件夹：{error}"); }
+        return Directory.Exists(folder) ? folder : null;
     }
 }

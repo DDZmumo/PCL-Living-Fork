@@ -46,19 +46,9 @@ internal sealed partial class GlassShellIntegration {
         _backButton = Add("BackToTop", "返回顶部", GlassFloatingAction.BackToTopIcon,
             () => ProjectedBackShowCheck() == true, _owner.BackToTop);
         _taskButton = Add("TasksButton", "任务管理", ModBase.Logo.IconButtonList,
-            () => !View.IsSplashing && _owner.PageCurrent.Page != FormMain.PageType.TaskManager && ModNet.HasDownloadingTask(),
+            () => !View.IsSplashing && _owner.PageCurrent.Page != FormMain.PageType.TaskManager && ModLoader.HasTaskCards,
             () => _owner.PageChange(FormMain.PageType.TaskManager));
-        _taskButton.TotalProgress = () => {
-            if (ModLoader.LoaderTaskbar.Count == 0) return null;
-            double total = 0;
-            int count = 0;
-            foreach (var task in ModLoader.LoaderTaskbar.ToList()) {
-                if (!task.Show) continue;
-                total += task.Progress;
-                count++;
-            }
-            return count == 0 ? null : Math.Clamp(total / count, 0, 1);
-        };
+        _taskButton.TotalProgress = ModLoader.VisibleProgress;
         Add("DeferredUpdateButton", "查看可用更新", ModBase.Logo.IconButtonRefresh,
             () => !string.IsNullOrEmpty(ModLauncherUpdate.DeferredUpdateTag()), ModLauncherUpdate.ReopenDeferredUpdate);
         _giveUpButton = Add("GiveUpButton", "投降", "M3,2 H5 V23 H3 Z M7,3 L21,5 V16 L7,13 Z",

@@ -72,6 +72,7 @@ public sealed class LegacyNetworkHost<TFile, TDownload, TManager, TLoader>
     public Func<int> NewUuid = null !;
     public Func<int, int, int> RandomInteger = null !;
     public Func<bool> InUi = null !, IsProgramEnding = null !;
+    public Func<Applications.InstallationSession>? Installations;
     public Func<string> TempFolder = null !, RequestTempFolder = null !, AppData = null !;
     public Func<string, int> IntegerSetting = null !;
     public Func<string, bool> BooleanSetting = null !;

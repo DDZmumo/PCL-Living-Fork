@@ -22,7 +22,7 @@ public partial class MyMsgText : Grid {
         SizeChanged += OnViewSizeChanged; Loaded += OnContentHostLoaded; Unloaded += OnContentHostUnloaded; Loaded += OnViewLoaded;
         try {
             InitializeComponent(); Native.RenameButtons(); MyConverter = Converter; Native.Initialize();
-            if (Converter.Title == "Minecraft 出现错误" && PCLLF.Classic.ClassicFrontend.AgentEnabled?.Invoke() == true)
+            if (Converter.Title == "Minecraft 出现错误" && GlassHomePage.AgentAvailable)
                 AddAgentDiagnosis();
         } catch (Exception error) { Native.InitializationFailed(error); }
     }
@@ -32,13 +32,13 @@ public partial class MyMsgText : Grid {
             ToolTip = LauncherText.Get("让 LivingAgent 结合最新日志和 Mod 环境排查这次崩溃") };
         PanBtn.Margin = new Thickness(8, 0, 8, 0);
         PanBtn.Children.Add(button);
-        void Refresh() => button.Visibility = PCLLF.Classic.ClassicFrontend.AgentEnabled?.Invoke() == true
+        void Refresh() => button.Visibility = GlassHomePage.AgentAvailable
             ? Visibility.Visible : Visibility.Collapsed;
         void OnChanged() => Dispatcher.BeginInvoke(new Action(Refresh));
-        Loaded += (_, _) => { Refresh(); PCLLF.Classic.ClassicFrontend.AgentConfigChanged += OnChanged; };
-        Unloaded += (_, _) => PCLLF.Classic.ClassicFrontend.AgentConfigChanged -= OnChanged;
+        Loaded += (_, _) => { Refresh(); LauncherAgentConfigStore.Changed += OnChanged; };
+        Unloaded += (_, _) => LauncherAgentConfigStore.Changed -= OnChanged;
         button.Click += (_, _) => {
-            if (MyConverter.IsExited || PCLLF.Classic.ClassicFrontend.AgentEnabled?.Invoke() != true) return;
+            if (MyConverter.IsExited || !GlassHomePage.AgentAvailable) return;
             var owner = ModMain.FrmMain;
             string detail = MyConverter.Text ?? "";
             var repair = LauncherRepairService.ForReport(detail);

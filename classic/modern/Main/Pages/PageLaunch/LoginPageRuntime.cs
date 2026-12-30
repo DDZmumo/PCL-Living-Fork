@@ -27,6 +27,7 @@ using Microsoft.VisualBasic;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using PCLCS;
+using PCLCS.Applications;
 using global::PCLLF.Presentation.Accounts;
 using ThrottleDebounce;
 
@@ -44,7 +45,6 @@ namespace PCL
         }
         internal static readonly global::PCLLF.Presentation.Accounts.LegacyLoginHost<global::PCL.ModLaunch.McLoginLegacy, global::PCL.ModLaunch.McLoginMs, global::PCL.ModLaunch.McLoginServer> Accounts = new global::PCLLF.Presentation.Accounts.LegacyLoginHost<global::PCL.ModLaunch.McLoginLegacy, global::PCL.ModLaunch.McLoginMs, global::PCL.ModLaunch.McLoginServer>()
         {
-            MicrosoftLoginFailed = MicrosoftLoginDialog.Report,
             ReadString = new Func<global::System.String, global::System.String>(Key => global::PCL.Settings.Get<string>(Key)),
             ReadInstanceString = new Func<global::System.String, global::System.String>(Key => global::PCL.Settings.Get<string>(Key, Instance: global::PCL.ModMinecraft.McInstanceSelected)),
             ReadBoolean = new Func<global::System.String, global::System.Boolean>(Key => global::PCL.Settings.Get<bool>(Key)),
@@ -81,17 +81,13 @@ namespace PCL
             AuthLogin = TaskPort(() => global::PCL.ModLaunch.McLoginAuthLoader),
             MainLogin = TaskPort(() => global::PCL.ModLaunch.McLoginLoader),
             Launch = TaskPort(() => global::PCL.ModLaunch.McLaunchLoader),
-            MsAccessToken = new Func<global::System.String>(() => global::PCL.ModLaunch.McLoginMsLoader.Output.AccessToken),
-            MsUuid = new Func<global::System.String>(() => global::PCL.ModLaunch.McLoginMsLoader.Output.Uuid),
-            MsProfileJson = new Func<global::System.String>(() => global::PCL.ModLaunch.McLoginMsLoader.Output.ProfileJson),
-            SetMsProfileJson = new Action<global::System.String>(Value => global::PCL.ModLaunch.McLoginMsLoader.Output.ProfileJson = Value),
-            RequestRetry = global::PCL.LoginPageRuntime.RequestRetry
+            BeginAppearance = () => LauncherApplicationServices.SkinLibrary.BeginMicrosoftEdit(RenewMicrosoft)
         };
         internal static readonly global::PCLLF.Presentation.Accounts.LegacySkinServices<ModLaunch.McLoginLegacy, ModLaunch.McLoginMs, ModLaunch.McLoginServer, SkinLoader> Skins = new(new()
         {
             Accounts = Accounts,
             Task = loader => TaskPort(() => loader),
-            Output = loader => loader.Output,
+            Output = loader => MyBitmap.NormalizeResourceUri(loader.Output),
             Name = loader => loader.Name,
             SkinLoaders = () => PageLaunchLeft.SkinLoaders,
             LegacyLoader = () => PageLaunchLeft.SkinLegacy,
@@ -101,8 +97,6 @@ namespace PCL
             CreateBitmap = new Func<global::System.String, global::PCLCS.LegacyBitmap>(Address => new global::PCL.MyBitmap(Address)),
             SaveSkinPath = new Func<global::System.String, global::System.String, global::System.String>((Title, Name) => global::MeloongCore.Wpf.Dialogs.SaveFile(Title, Name, filter: new[] { ("png", "皮肤图片文件") })),
             ClearIniCache = new Action<global::System.String>(Address => global::PCL.ModBase.IniClearCache(Address)),
-            WriteIni = new Action<global::System.String, global::System.String, global::System.String>((Address, Key, Value) => global::PCL.ModBase.WriteIni(Address, Key, Value)),
-            MsLoggedInData = global::PCL.PageLoginMsSkin.GetLoginData,
             SelectCape = global::PCL.LoginPageRuntime.SelectCape
         });
         private static global::PCL.ModLaunch.McLoginMs CreateMicrosoftData(global::PCLLF.Presentation.Accounts.LegacyLoginInput Data)
@@ -174,18 +168,22 @@ namespace PCL
                     }
             }
         }
-        private static global::System.String RequestRetry(global::System.String Url, global::System.Net.Http.HttpMethod Method, global::System.Object Content, global::System.String ContentType, global::System.Collections.Generic.Dictionary<global::System.String, global::System.String> Headers)
+        private static async Task<long> RenewMicrosoft(long expectedGeneration, CancellationToken cancellation)
         {
-            var Values = new global::System.String[(Headers.Count), 2];
-            var Index = default(global::System.Int32);
-            foreach (var Pair in Headers)
-            {
-                Values[Index, 0] = Pair.Key;
-                Values[Index, 1] = Pair.Value;
-                Index += 1;
-            }
-            return global::PCL.ModNet.NetRequestByClientRetry(Url, Method, Content: Content, ContentType: ContentType, Headers: Values);
+            var dispatcher = System.Windows.Application.Current?.Dispatcher ?? throw new OperationCanceledException();
+            if (!dispatcher.CheckAccess())
+                return await dispatcher.InvokeAsync(() => RenewMicrosoft(expectedGeneration, cancellation)).Task.Unwrap().ConfigureAwait(false);
+            cancellation.ThrowIfCancellationRequested();
+            var input = ModLaunch.StoredMicrosoftInput();
+            if (input.AccountGeneration != expectedGeneration || string.IsNullOrEmpty(input.OAuthRefreshToken))
+                throw new OperationCanceledException();
+            if (!ModLaunch.TryStartMicrosoft(input, out var login, cancellation))
+                throw new InvalidOperationException("请等当前登录或启动完成后再试。");
+            PublishHint("正在重新登录，将在登录后自动重试……", LegacyLoginHint.Default);
+            if (!await login) throw new OperationCanceledException();
+            return input.LoginAttempt.Generation;
         }
+
         private static global::System.Int32? SelectCape(global::System.Collections.Generic.IReadOnlyList<global::PCLLF.Presentation.Accounts.LegacyCapeChoice> Choices)
         {
             var Controls = new global::System.Collections.Generic.List<global::PCL.IMyRadio>();
@@ -193,10 +191,30 @@ namespace PCL
                 Controls.Add(new global::PCL.MyRadioBox() { Text = Choice.Text, Checked = Choice.Checked });
             return global::PCL.ModMain.MyMsgBoxSelect((global::System.Collections.Generic.IEnumerable<global::PCL.IMyRadio>)Controls, LauncherText.Get("选择披风"), LauncherText.Get("确定"), LauncherText.Get("取消"));
         }
-        internal static global::PCLLF.Presentation.Accounts.LegacySelectedSkin SelectSkin()
+        internal static SkinLibraryTexture SelectSkin()
         {
-            var Data = global::PCL.ModMinecraft.McSkinSelect();
-            return new global::PCLLF.Presentation.Accounts.LegacySelectedSkin() { IsVaild = Data.IsVaild, IsSlim = Data.IsSlim, LocalFile = Data.LocalFile };
+            var data = ModMinecraft.McSkinSelect();
+            if (!data.IsVaild) return null;
+            using var input = File.OpenRead(data.LocalFile);
+            if (input.Length > 24 * 1024) throw new IOException("皮肤文件大小需小于 24 KB。");
+            var bytes = new byte[(int)input.Length];
+            input.ReadExactly(bytes);
+            // The classic picker also accepts JPEG and WebP. Preserve PNG files verbatim.
+            if (!bytes.AsSpan().StartsWith(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }))
+            {
+                using var bitmap = new MyBitmap(data.LocalFile).Pic;
+                using var output = new MemoryStream();
+                bitmap.Save(output, System.Drawing.Imaging.ImageFormat.Png);
+                bytes = output.ToArray();
+            }
+            return new(bytes, data.IsSlim ? SkinModel.Slim : SkinModel.Classic);
+        }
+
+        internal static void RefreshUploadedSkin()
+        {
+            // The service already committed the original profile's index under the account gate.
+            PageLaunchLeft.SkinMs.Start(IsForceRestart: true);
+            PageLaunchLeft.SkinLegacy.Start(IsForceRestart: true);
         }
     }
 }

@@ -18,12 +18,14 @@
   </PropertyGroup>
   <ItemGroup Condition="'$(LauncherMainAssembly)'==''">
     <ProjectReference Include="$(LauncherMainProject)" />
+    <ProjectReference Include="../../desktop/Host/PCLLF.WpfHost.csproj" Aliases="desktopHost" PrivateAssets="compile" />
     <!-- The launcher keeps the classic assemblies compile-private; checks reach them through the same aliases. -->
     <ProjectReference Include="../../classic/modern/Main/PCLLF.Classic.csproj" Aliases="classic" />
     <ProjectReference Include="../../classic/modern/Presentation/PCLLF.Classic.Presentation.csproj" Aliases="classicPresentation" />
     <ProjectReference Include="../../classic/PCLLF.WPF.Core/PCLLF.Classic.WPF.Core.csproj" Aliases="classicWpf" />
   </ItemGroup>
   <ItemGroup Condition="'$(LauncherMainAssembly)'!=''">
+    <Reference Include="PCLLF.Platform.Windows" HintPath="$(LauncherMainOutputDirectory)/PCLLF.Platform.Windows.dll" />
     <Reference Include="PCLLF.Agent.Core" HintPath="$(LauncherMainOutputDirectory)/PCLLF.Agent.Core.dll" />
     <Reference Include="PCLLF.WorldPreview.Core" HintPath="$(LauncherMainOutputDirectory)/PCLLF.WorldPreview.Core.dll" />
     <Reference Include="PCLLF.WorldPreview.Wpf" HintPath="$(LauncherMainOutputDirectory)/PCLLF.WorldPreview.Wpf.dll" />
@@ -32,7 +34,9 @@
     <Reference Include="PCLLF.Classic" Aliases="classic" HintPath="$(LauncherMainOutputDirectory)/PCLLF.Classic.dll" />
     <Reference Include="PCLLF.Classic.Presentation" Aliases="classicPresentation" HintPath="$(LauncherMainOutputDirectory)/PCLLF.Classic.Presentation.dll" />
     <Reference Include="PCLLF.Classic.WPF.Core" Aliases="classicWpf" HintPath="$(LauncherMainOutputDirectory)/PCLLF.Classic.WPF.Core.dll" />
-    <Reference Include="LivingPCL">
+    <Reference Include="PCLLF.Wpf.Shared" HintPath="$(LauncherMainOutputDirectory)/PCLLF.Wpf.Shared.dll" />
+    <Reference Include="PCLLF.Modern" HintPath="$(LauncherMainOutputDirectory)/PCLLF.Modern.dll" />
+    <Reference Include="LivingPCL" Aliases="desktopHost">
       <HintPath>$(LauncherMainAssembly)</HintPath>
       <Private>true</Private>
     </Reference>
@@ -56,6 +60,7 @@
       <HintPath>$(LauncherMainOutputDirectory)/MeloongCore.dll</HintPath>
       <Private>true</Private>
     </Reference>
+    <Reference Include="SchematicKit.Core" HintPath="$(LauncherMainOutputDirectory)/SchematicKit.Core.dll" />
     <Reference Include="SchematicKit">
       <HintPath>$(LauncherMainOutputDirectory)/SchematicKit.dll</HintPath>
       <Private>true</Private>
@@ -79,11 +84,12 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="*.cs" />
+    <Compile Include="../Shared/PackRootInstallChecksCounter.cs" Link="PackRootInstallChecksCounter.cs" />
     <None Include="assets/silence.ogg" CopyToOutputDirectory="PreserveNewest" />
     <None Include="assets/end-seek.mp3" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../modern/Main/FormMain.xaml" Link="assets/FormMain.xaml" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="../../modern/Main/Images/Branding/DefaultBackground.png" Link="assets/DefaultBackground.png" CopyToOutputDirectory="PreserveNewest" />
-<None Include="../../modern/Main/Images/Branding/DefaultBackgroundNight.png" Link="assets/DefaultBackgroundNight.png" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../desktop/Shared/Main/Images/Branding/DefaultBackground.png" Link="assets/DefaultBackground.png" CopyToOutputDirectory="PreserveNewest" />
+<None Include="../../desktop/Shared/Main/Images/Branding/DefaultBackgroundNight.png" Link="assets/DefaultBackgroundNight.png" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <Target Name="StageActualLauncherOutput" AfterTargets="Build">
     <ItemGroup>

@@ -5,7 +5,6 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 using System.Collections;
 using System.ComponentModel;
-using System.Net.Http;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -20,6 +19,7 @@ using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
 using Newtonsoft.Json.Linq;
 using PCL;
+using PCLCS.Applications;
 using VisualProfile = PCLCS.VisualProfile;
 using VisualProfiles = PCLCS.VisualProfiles;
 using PCLLF.Presentation.Controls;
@@ -64,6 +64,8 @@ internal static class GlassWindowIntegrationChecks {
         var resizeWorkers = new List<Thread>();
         var resizeFailures = new List<Exception>();
         int initialBackdropWindows = CountDesktopBackdropWindows();
+        var tasks = LauncherApplicationServices.Session.Tasks;
+        int initialTaskSubscribers = tasks.SubscriberCount;
         var unexpectedPorts = new List<string>();
         Native.Cache("UiShellStyle", 1);
         Native.Cache("UiGlassWallpaperPath", "");
@@ -186,6 +188,7 @@ internal static class GlassWindowIntegrationChecks {
             previewResizer = windowPorts!.CreateResizer(window);
             RegisterResizeGrips(window, previewResizer);
             window.UpdateLayout(); VisualAssetChecks.Observe(550); Refresh(window); VisualAssetChecks.Drain();
+            Native.Check(tasks.SubscriberCount == initialTaskSubscribers + 1, "The mounted workbench must attach one task subscription.");
             if (instanceCheck != null) {
                 previewMotion = true;
                 instanceCheck(window, view, scope.Root, value => previewPage = value);
@@ -512,6 +515,7 @@ internal static class GlassWindowIntegrationChecks {
             if (window is not null && Application.Current.Windows.Cast<Window>().Contains(window)) window.Close();
             VisualAssetChecks.Drain();
             Native.Check(CountDesktopBackdropWindows() == initialBackdropWindows, "Workspace lifecycle leaked a desktop backdrop.");
+            Native.Check(tasks.SubscriberCount == initialTaskSubscribers, "Closing the workbench retained a task observer.");
             Native.State(typeof(ModMain), "FrmMain").SetValue(null, previousMain);
             environment.AssertNoForbiddenIo();
         }
@@ -609,20 +613,20 @@ internal static class GlassWindowIntegrationChecks {
 
         var source = Native.Property(lobby.GetType(), "Controller").GetValue(lobby)!;
         Native.Check(ReferenceEquals(window.PageRight, view.PageContentHost.Content), "Opening multiplayer created a transitional page source.");
-        ((System.Windows.Threading.DispatcherTimer)Native.Get(source, "_poll")!).Stop();
-        using var http = new HttpClient();
-        using var connection = (IDisposable)Native.Type("PCL.TerracottaConnection")
-            .GetConstructor(Native.Flags, null, [typeof(HttpClient)], null)!.Invoke([http]);
-        var state = Native.Type("PCL.TerracottaRoom").GetConstructors(Native.Flags)
-            .Single(ctor => ctor.GetParameters().Length == 6);
-        void SetState(string name, long index, string? code = null, string? address = null)
+        var session = LauncherApplicationServices.Session.Multiplayer;
+        using var helper = new TerracottaLobbyChecks.ApiFixture();
+        void SetState(string name, long index, string? code = null, string? address = null, string? difficulty = null)
         {
-            Native.Call(source.GetType(), "SetRoom", source, state.Invoke([name, index, code, address, null, null]));
+            helper.Room = new TerracottaRoom(name, index, code, address, null, null) { Difficulty = difficulty };
+            session.RefreshAsync().GetAwaiter().GetResult();
+            VisualAssetChecks.Pump(() => session.ReadSnapshot().Room?.Index == index, "the helper publishes the next lobby state");
+            VisualAssetChecks.Drain();
             Refresh(window);
             window.UpdateLayout();
             VisualAssetChecks.Drain();
         }
-        Native.Set(source, "_connection", connection);
+        Native.Check(session.EnableAsync(helper.ConnectAsync).GetAwaiter().GetResult() == TerracottaResult.Succeeded,
+            "The modern lobby could not establish its Core session.");
         try
         {
             SetState("waiting", 1);
@@ -713,9 +717,7 @@ internal static class GlassWindowIntegrationChecks {
             SetState("guest-connecting", 3, code);
             Native.Check(ShowsAction("取消连接") && Descendants<TextBlock>(lobby).Any(label =>
                 label.Text.Contains("正在联系房主")), "Guest negotiation phase was not shown.");
-            Native.Call(source.GetType(), "SetRoom", source, new TerracottaRoom("guest-starting", 4, code, null, null, null) { Difficulty = "TOUGH" });
-            Refresh(window);
-            window.UpdateLayout();
+            SetState("guest-starting", 4, code, difficulty: "TOUGH");
             Native.Check(((TerracottaLobbyController)source).StatusText.Contains("较困难"), "Controller lost the difficulty.");
             VisualAssetChecks.Pump(() => Descendants<TextBlock>(lobby).Any(label => label.IsVisible && label.Text.Contains("较困难")),
                 "the deferred lobby refresh shows the reported guest difficulty");
@@ -739,7 +741,7 @@ internal static class GlassWindowIntegrationChecks {
             VisualAssetChecks.Pump(() => oldProbe.IsCompleted && ShowsAction("开始检测"), "discard result after leaving a room");
             Native.Check(controller.Diagnosis is null, "Old room probe leaked into lobby.");
         }
-        finally { Native.Set(source, "_connection", null); }
+        finally { session.DisableAsync().GetAwaiter().GetResult(); }
     }
 
     private static void CheckStartupWithRestoredInstance(FormMain window, GlassLauncherView view, Action<bool> animate)
@@ -2105,7 +2107,7 @@ internal static class GlassWindowIntegrationChecks {
                 foreach (bool forced in new[] { true, false }) {
                     Native.Cache("UiPreviewForceCpu", forced);
                     page.Refresh();
-                    Native.Check(cpuToggle.IsChecked == forced && LauncherEntryPoint.ForceCpuPreview == forced,
+                    Native.Check(cpuToggle.IsChecked == forced && PreviewSettings.Capture().ForceCpu == forced,
                         "Workbench CPU preview setting disagrees with the renderer.");
                 }
             } finally { Native.Cache("UiPreviewForceCpu", priorCpu); page.Refresh(); }

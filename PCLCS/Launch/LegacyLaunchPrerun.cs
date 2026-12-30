@@ -132,9 +132,11 @@ public string GetNativesFolder(TInstance Instance = null)
 
 public void McLaunchPrerun()
     {
+        string gameRoot = McInstanceSelected.PathIndie;
+        ActiveRequest?.Validate(new(McInstanceSelected.PathVersion, gameRoot));
 
         // 使用高性能显卡
-        if (Setting<bool>("LaunchAdvanceGraphicCard"))
+        if (ActiveRequest?.Ordinary?.PreferGpu ?? Setting<bool>("LaunchAdvanceGraphicCard"))
         {
             try
             {
@@ -212,14 +214,13 @@ public void McLaunchPrerun()
         while (false);
 
         // 更新 options.txt
-        string gameRoot = McInstanceSelected.PathIndie;
         try
         {
-            string SetupFileAddress = PersonalOptionsFiles.ApplyDefaultLanguage(gameRoot, Setting<bool>("ToolHelpChinese"),
+            string SetupFileAddress = PersonalOptionsFiles.ApplyDefaultLanguage(gameRoot, ActiveRequest?.Ordinary?.DefaultChinese ?? Setting<bool>("ToolHelpChinese"),
                 McInstanceSelected.Version, host.ClearIniCache,
                 () => (int?)McInstanceSelected.JsonVersion?["world_version"]);
             // 窗口
-            switch (Setting<int>("LaunchArgumentWindowType"))
+            switch (ActiveRequest?.Window.Mode ?? Setting<int>("LaunchArgumentWindowType"))
             {
                 case 0: // 全屏
                     {
@@ -243,7 +244,7 @@ public void McLaunchPrerun()
         {
             Logger.Error(ex, "更新 options.txt 失败", LogBehavior.Toast);
         }
-        if (CurrentLaunchOptions.SaveBatch is null)
+        if (BatchDestination is null)
         {
             CurrentLaunchOptions.PersonalOptions = null;
             try

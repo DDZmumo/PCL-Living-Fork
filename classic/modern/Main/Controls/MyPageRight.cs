@@ -61,14 +61,64 @@ namespace PCL
         {
             ModBase.RunInUiWait(Work);
         }
-        // A shared loader outlives an instance page. Attach its callbacks only
-        // while the page belongs to a window, including after re-entry.
+        private volatile bool loaderBindingsReleased;
+        private Action detachLoaders;
+        internal void ReleaseLoaderBindings()
+        {
+            loaderBindingsReleased = true;
+            var detach = detachLoaders;
+            detachLoaders = null;
+            detach?.Invoke();
+            // A preview-finish callback may be waiting for an animation which was retired with this window.
+            if (PageState is PageStates.PageExit or PageStates.ContentExit) PageState = PageStates.Empty;
+        }
+
+        // Instance views observe the shared loader only while mounted. Other panels keep
+        // their existing in-window caches until the shell hands off to its replacement.
         protected virtual bool DetachSharedLoader => false;
         private void TrackLoader(Action attach, Action detach)
         {
-            if (!DetachSharedLoader) { attach(); return; }
-            Loaded += (_, _) => attach();
-            Unloaded += (_, _) => detach();
+            if (loaderBindingsReleased) return;
+            if (!DetachSharedLoader) {
+                attach();
+                detachLoaders += detach;
+                return;
+            }
+            bool attached = false;
+            void Attach(object sender, RoutedEventArgs args) {
+                if (attached || loaderBindingsReleased) return;
+                attached = true;
+                attach();
+            }
+            void Detach(object sender, RoutedEventArgs args) {
+                if (!attached) return;
+                attached = false;
+                detach();
+            }
+            Loaded += Attach;
+            Unloaded += Detach;
+            if (IsLoaded) Attach(this, null);
+            detachLoaders += () => {
+                Loaded -= Attach;
+                Unloaded -= Detach;
+                Detach(this, null);
+            };
+        }
+
+        private void ConnectLoader(PageLoaderBinding binding, MyLoading indicator, ModLoader.LoaderBase loader)
+        {
+            binding.ConnectPreviewFinish = callback => {
+                void Finish(ModLoader.LoaderBase _) { if (!loaderBindingsReleased) callback(); }
+                TrackLoader(() => loader.PreviewFinish += Finish, () => loader.PreviewFinish -= Finish);
+            };
+            binding.ConnectState = callback => {
+                void Changed(ModLoader.LoaderBase _, ModBase.LoadState next, ModBase.LoadState old) {
+                    if (!loaderBindingsReleased) callback((PageLoaderState)(int)next, (PageLoaderState)(int)old);
+                }
+                TrackLoader(() => loader.OnStateChangedUi += Changed, () => loader.OnStateChangedUi -= Changed);
+            };
+            binding.SetLoadingState = () => TrackLoader(() => indicator.State = loader, indicator.DetachLoadingTrigger);
+            binding.ConnectClick = callback => indicator.Click += (_, _) => callback();
         }
 
         public void PageLoaderInit<TIn, TOut>(MyLoading LoaderUi, FrameworkElement PanLoader, FrameworkElement PanContent, FrameworkElement PanAlways, ModLoader.LoaderTask<TIn, TOut> RealLoader, Action<ModLoader.LoaderTask<TIn, TOut>> FinishedInvoke = null, Func<TIn> InputInvoke = null, bool AutoRun = true, bool ProjectContent = false)
@@ -83,20 +133,9 @@ namespace PCL
                 InitialInput = new Func<object>(() => RealLoader.StartGetInput(default, InputInvoke)),
                 StartGetInput = new Func<object, object>(Input => NewLateBinding.LateGet(RealLoader, null, "StartGetInput", new[] { Input, InputInvoke }, null, null, null)),
                 InputInvoke = InputInvoke is null ? null : new Func<object>(() => InputInvoke()),
-                Finished = FinishedInvoke is null ? null : new Action(() => FinishedInvoke(RealLoader)),
-                ConnectPreviewFinish = callback => {
-                    void Finish(ModLoader.LoaderBase _) => callback();
-                    TrackLoader(() => RealLoader.PreviewFinish += Finish, () => RealLoader.PreviewFinish -= Finish);
-                },
-                ConnectState = callback => {
-                    void Changed(ModLoader.LoaderBase _, ModBase.LoadState next, ModBase.LoadState old) =>
-                        callback((PageLoaderState)(int)next, (PageLoaderState)(int)old);
-                    TrackLoader(() => RealLoader.OnStateChangedUi += Changed, () => RealLoader.OnStateChangedUi -= Changed);
-                },
-                SetLoadingState = () => TrackLoader(() => LoaderUi.State = RealLoader,
-                    () => LoaderUi.State = new MyLoadingStateSimulator()),
-                ConnectClick = new Action<Action>(Callback => LoaderUi.Click += (Sender, Args) => Callback())
+                Finished = FinishedInvoke is null ? null : new Action(() => { if (!loaderBindingsReleased) FinishedInvoke(RealLoader); })
             };
+            ConnectLoader(Binding, LoaderUi, RealLoader);
             InitializeLoader(Binding, PanLoader, PanContent, PanAlways, AutoRun);
         }
         public void PageLoaderInit<TIn>(MyLoading LoaderUi, FrameworkElement PanLoader, FrameworkElement PanContent, FrameworkElement PanAlways, ModLoader.LoaderCombo<TIn> RealLoader, Action<ModLoader.LoaderCombo<TIn>> FinishedInvoke = null, Func<TIn> InputInvoke = null, bool AutoRun = true)
@@ -108,12 +147,9 @@ namespace PCL
                 Start = new Action<object, bool>((Input, Force) => RealLoader.Start(Input, IsForceRestart: Force)),
                 UsesStartGetInput = false,
                 InputInvoke = InputInvoke is null ? null : new Func<object>(() => InputInvoke()),
-                Finished = FinishedInvoke is null ? null : new Action(() => FinishedInvoke(RealLoader)),
-                ConnectPreviewFinish = new Action<Action>(Callback => RealLoader.PreviewFinish += (Loader) => Callback()),
-                ConnectState = new Action<Action<PageLoaderState, PageLoaderState>>(Callback => RealLoader.OnStateChangedUi += (Loader, NextState, OldState) => Callback((PageLoaderState)(int)NextState, (PageLoaderState)(int)OldState)),
-                SetLoadingState = new Action(() => LoaderUi.State = RealLoader),
-                ConnectClick = new Action<Action>(Callback => LoaderUi.Click += (Sender, Args) => Callback())
+                Finished = FinishedInvoke is null ? null : new Action(() => { if (!loaderBindingsReleased) FinishedInvoke(RealLoader); })
             };
+            ConnectLoader(Binding, LoaderUi, RealLoader);
             InitializeLoader(Binding, PanLoader, PanContent, PanAlways, AutoRun);
         }
         public new void PageLoaderRestart(object Input = null, bool IsForceRestart = true)

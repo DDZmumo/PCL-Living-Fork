@@ -63,10 +63,15 @@ public interface IMinecraftInstallLoaders<TLoader, TNetFile> {
 }
 public static class PackInstallLoader {
     public static void StartGuarded<TLoader, TNetFile, TInput>(this IMinecraftInstallLoaders<TLoader, TNetFile> loaders,
-        TLoader loader, TInput input, MinecraftInstallStates states, PackFeature? feature, Action<TLoader> changed) {
+        TLoader loader, TInput input, MinecraftInstallStates states, PackFeature? feature, Action<TLoader> changed, bool install = false) {
         IDisposable? writer = feature is { } action ? PackGuard.TrackWriter(action, () => loaders.Cancel(loader)) : null;
         try {
-            loaders.OnStateChanged(loader, current => {
+            if (install && loader is Loaders.ILegacyTaskbarWork tracked) {
+                tracked.OnWorkCompletion(() => {
+                    try { changed(loader); }
+                    finally { writer?.Dispose(); }
+                });
+            } else loaders.OnStateChanged(loader, current => {
                 int state = loaders.State(current);
                 if (state == states.Finished || state == states.Canceled || state == states.Failed) writer?.Dispose();
                 changed(current);
@@ -103,9 +108,9 @@ public sealed class MinecraftInstallHost<TLoader, TNetFile, TInstance, TForge, T
     public Func<ValueRange<Version>, CancellationToken, ProgressProvider, Java?> SelectJava = null!;
     public Func<string, bool> BooleanSetting = null!;
     public Action<string, string> ExtractResources = null!;
-    public Action<Action> RunInThread = null!, RunInUi = null!, RunInUiWait = null!;
+    public Action<Action> RunInThread = null!;
+    public Func<Applications.LauncherSession> Session = null!;
     public Action<Action, string> RunInNewThread = null!;
-    public Action RefreshDownload = null!, RibbleDownload = null!, RefreshInstanceList = null!;
     public Action<string, int> Hint = null!;
     public Func<ModpackMessage, int> Message = null!;
     public Func<string, string, string, string?> SaveFile = null!;
@@ -115,8 +120,9 @@ public sealed class MinecraftInstallHost<TLoader, TNetFile, TInstance, TForge, T
     public Func<TInstance, string> NativesFolder = null!;
     public Func<TLoader, string, Action> FileWorkload = null!;
     public Func<IWorker, string, bool> TryAcquire = null!;
-    public Func<TInstance?> InstancePage = null!, SelectedInstance = null!;
-    public Action<TInstance> SetInstancePage = null!, SetSelectedInstance = null!;
+    public Applications.IInstanceFileTransactions ModificationTransactions = null!;
+    public Func<IWorker, string[], Action, bool>? StartModification;
+    public Action<TLoader, string, Action>? StartInstallation;
     public Action<TInstance, string, string, CancellationToken> BeforeMinecraftChange = null!;
     public Action<TInstance, string, CancellationToken> CaptureEnvironment = null!;
     // The original untyped public cleanup API accepts the same native loaders.

@@ -7,6 +7,7 @@ internal static class Native
 {
     internal const BindingFlags Flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
     internal static readonly Assembly Main = typeof(PCL.Application).Assembly;
+    internal static string HostPath => Path.Combine(AppContext.BaseDirectory, "LivingPCL.dll");
     internal static Type Type(string name) => Main.GetType(name, true)!;
     internal static PCL.GlassMessageDialog Dialog(PCL.ModMain.MyMsgBoxConverter request)
     {

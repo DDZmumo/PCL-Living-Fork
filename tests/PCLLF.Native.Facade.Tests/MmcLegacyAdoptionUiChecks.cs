@@ -45,7 +45,7 @@ internal static class MmcLegacyAdoptionUiChecks {
         Put("PCL/Setup.ini", "VersionArgumentIndie:1\nVersionArgumentIndieV2:True\nVersionAdvanceJvm:\n"); Put("config/user.cfg", "personal config"); Put("saves/world/level.dat", "player progress");
         string before = Tree(source); var instance = new ModMinecraft.McInstance(source);
         var type = Native.Type("PCL.MmcLegacyAdoptionUi"); var factory = Native.Property(type, "ServicesFactory"); object? oldFactory = factory.GetValue(null);
-        var scheduler = (LegacyLoaderHost<ModLoader.LoaderBase, ModBase.LoadState, LauncherLoadingState>)Native.Field(typeof(ModLoader), "NativeLoaderHost").GetValue(null)!;
+        var scheduler = ModLoader.Desktop;
         Action refresh = scheduler.RefreshExtraDownload;
         using HttpClient client = new(new NoNetwork()); ModLoader.LoaderCombo<string>? actual = null; MmcLegacyAdoptionResult? published = null;
         bool confirmed = false, decidedFault = false, cancelCopy = false; string selectedName = "managed-copy"; int uiThread = Environment.CurrentManagedThreadId;

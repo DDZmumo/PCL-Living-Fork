@@ -5,6 +5,8 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 using System;
 using System.Collections.Generic;
+using System.Collections.Concurrent;
+using System.Security.Cryptography;
 using System.IO;
 using System.Linq;
 using System.Runtime.ExceptionServices;
@@ -13,6 +15,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
+using PCLCS.Applications;
 
 namespace PCLCS;
 
@@ -71,15 +74,39 @@ public sealed partial class EnvironmentHistoryEngine<TInstance> where TInstance 
     public bool IsGameFileCovered(string relative, int version) => EnvironmentHistoryRules.IsGameFileCovered(relative, version);
 
     public string Store(string versionFolder) {
-        string key = host.Hash(Encoding.UTF8.GetBytes(Path.GetFullPath(versionFolder).TrimEnd('\\').ToLowerInvariant())).Replace("/", "_").Replace("+", "-").TrimEnd('=');
+        string path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(versionFolder));
+        // Preserve LF's Windows keys. Distinct case-sensitive versions must not share a history.
+        if (OperatingSystem.IsWindows()) path = path.ToLowerInvariant();
+        string key = host.Hash(Encoding.UTF8.GetBytes(path)).Replace("/", "_").Replace("+", "-").TrimEnd('=');
         return Path.Combine(TestRoot ?? Path.Combine(host.DataRoot(), "environment-history"), key);
+    }
+
+    // Only a file published by this request may be retired on failure. Do not
+    // unlink through a different directory or remove a concurrent writer's edit.
+    private sealed record PublishedFile(string Address, string Hash, DirectoryBinding Parent) {
+        internal void Retire() {
+            Parent.Validate();
+            MmcInstancePaths.EnsureNoLinks(Address);
+            var status = SafeHandleDeletion.TryVerifyAndDelete(Address, input => {
+                var digest = "sha1:" + Convert.ToHexStringLower(SHA1.HashData(input));
+                Parent.Validate();
+                return SameText(Hash, digest);
+            }, out _);
+            if (status is not (HandleDeleteStatus.Deleted or HandleDeleteStatus.NotFound))
+                throw new IOException("文件已变化或被占用，已保留原文件。");
+        }
     }
 
     private sealed class StoreLease : IDisposable {
         private readonly Mutex mutex;
+        private readonly BackupDirectory binding;
+        internal string Root { get; }
+        internal readonly ConcurrentBag<PublishedFile> Created = new();
+        internal void Validate(string current) => binding.Validate(current);
         public StoreLease(EnvironmentHistoryEngine<TInstance> owner, string versionFolder, bool directStore = false) {
-            string root = directStore ? versionFolder : owner.Store(versionFolder);
+            string root = Root = directStore ? versionFolder : owner.Store(versionFolder);
             owner.host.EnsureNoLinks(root);
+            binding = new(root);
             string key = owner.host.Hash(Encoding.UTF8.GetBytes(Path.GetFullPath(root).ToLowerInvariant())).Replace("/", "_").Replace("+", "-").TrimEnd('=');
             mutex = new Mutex(false, "Local\\PCLLF.EnvironmentHistory." + key);
             try {
@@ -90,10 +117,33 @@ public sealed partial class EnvironmentHistoryEngine<TInstance> where TInstance 
                 mutex.Dispose();
                 throw;
             }
+            try { Validate(directStore ? versionFolder : owner.Store(versionFolder)); }
+            catch { Dispose(); throw; }
         }
         public void Dispose() { mutex.ReleaseMutex(); mutex.Dispose(); }
     }
-    private string Safe(string storeRoot, string relative) => host.Target(storeRoot, relative);
+    private string Safe(string storeRoot, string relative) {
+        string path = host.Target(storeRoot, relative);
+        host.EnsureNoLinks(path);
+        return path;
+    }
+
+    private void UndoCapture(StoreLease lease) {
+        if (lease.Created.IsEmpty) return;
+        try {
+            lease.Validate(lease.Root);
+            // An atomic manifest write may have committed before the host reported
+            // an error. Also retain objects referenced by any older point.
+            HashSet<string> referenced = new(StringComparer.Ordinal);
+            foreach (var point in ValidatedPoints(lease.Root)) AddReferences(point, referenced);
+            foreach (var item in lease.Created) {
+                if (referenced.Contains(Path.GetFileName(item.Address))) continue;
+                item.Retire();
+            }
+        } catch (Exception error) when (error is IOException or UnauthorizedAccessException or Newtonsoft.Json.JsonException) {
+            host.Warn?.Invoke(error, "未能确认还原点文件归属，已保留待检查的数据。");
+        }
+    }
     private string ObjectPath(string storeRoot, string? hash) {
         if (!Regex.IsMatch(hash ?? "", @"\Asha1:[a-f0-9]{40}\z")) throw new IOException("还原点文件校验值无效。");
         return Safe(storeRoot, "objects/" + hash!.Substring(5));
@@ -108,9 +158,11 @@ public sealed partial class EnvironmentHistoryEngine<TInstance> where TInstance 
     }
     private void Walk(string root, string folder, Dictionary<string, string> result, int version) {
         host.EnsureWithin(root, folder);
+        host.EnsureNoLinks(folder);
         if (!Directory.Exists(folder)) return;
         foreach (string fileName in Directory.GetFiles(folder)) {
             host.EnsureWithin(root, fileName);
+            host.EnsureNoLinks(fileName);
             string relative = fileName.Substring(host.AddSlashSuffix(root).Length).Replace("\\", "/");
             if (IsGameFileCovered(relative, version)) result["g/" + relative] = fileName;
         }
@@ -145,23 +197,36 @@ public sealed partial class EnvironmentHistoryEngine<TInstance> where TInstance 
         CaptureCore(versionFolder, gameRoot, label, token, progress, dependencies, description, manual: !EnvironmentHistoryRules.AutomaticLabels.Contains(label));
 
     private string CaptureCore(string versionFolder, string gameRoot, string label, CancellationToken token, Action<double>? progress,
-        Dictionary<string, string>? dependencies, string description, bool manual) {
+        Dictionary<string, string>? dependencies, string description, bool manual, Action? validateRequest = null) {
         MmcInstanceCapabilities.RequireLegacy(versionFolder, "创建旧格式环境还原点");
         token.ThrowIfCancellationRequested();
+        var target = new BackupTarget(versionFolder, gameRoot);
         lock (Gate) {
-            using (new StoreLease(this, versionFolder)) {
-                string storeRoot = Store(versionFolder), id = Guid.NewGuid().ToString("N");
+            using (var lease = new StoreLease(this, versionFolder)) {
+                void Verify() {
+                    token.ThrowIfCancellationRequested();
+                    target.Validate(versionFolder, gameRoot);
+                    lease.Validate(Store(versionFolder));
+                    validateRequest?.Invoke();
+                }
+                Verify();
+                string storeRoot = lease.Root, id = Guid.NewGuid().ToString("N");
                 Dictionary<string, string> entries = Files(versionFolder, gameRoot);
                 if (dependencies is not null) {
                     foreach (KeyValuePair<string, string> pair in dependencies) entries.Add("m/" + host.RelativePath(pair.Key), pair.Value);
                 }
-                JObject content = progress is null && label == EnvironmentHistoryRules.BeforeLaunchLabel
-                    ? CaptureLaunchContent(versionFolder, gameRoot, storeRoot, entries, token)
-                    : CaptureContent(versionFolder, gameRoot, storeRoot, entries, token, progress);
-                JObject data = new(new JProperty("schema", 1), new JProperty("coverageVersion", EnvironmentHistoryRules.CurrentCoverageVersion), new JProperty("id", id), new JProperty("created", DateTime.UtcNow), new JProperty("label", label),
-                    new JProperty("description", description), new JProperty("gameRoot", Path.GetFullPath(gameRoot)), new JProperty("healthy", false), new JProperty("manual", manual), new JProperty("files", content));
-                token.ThrowIfCancellationRequested();
-                host.AtomicWrite(Safe(storeRoot, "points/" + id + ".json"), Encoding.UTF8.GetBytes(data.ToString()));
+                try {
+                    JObject content = progress is null && label == EnvironmentHistoryRules.BeforeLaunchLabel
+                        ? CaptureLaunchContent(versionFolder, gameRoot, storeRoot, entries, token, lease)
+                        : CaptureContent(versionFolder, gameRoot, storeRoot, entries, token, progress, lease);
+                    JObject data = new(new JProperty("schema", 1), new JProperty("coverageVersion", EnvironmentHistoryRules.CurrentCoverageVersion), new JProperty("id", id), new JProperty("created", DateTime.UtcNow), new JProperty("label", label),
+                        new JProperty("description", description), new JProperty("gameRoot", Path.GetFullPath(gameRoot)), new JProperty("healthy", false), new JProperty("manual", manual), new JProperty("files", content));
+                    Verify();
+                    host.AtomicWrite(Safe(storeRoot, "points/" + id + ".json"), Encoding.UTF8.GetBytes(data.ToString()));
+                } catch {
+                    UndoCapture(lease);
+                    throw;
+                }
                 progress?.Invoke(1);
                 return id;
             }
@@ -169,7 +234,7 @@ public sealed partial class EnvironmentHistoryEngine<TInstance> where TInstance 
     }
 
     private JObject CaptureContent(string versionFolder, string gameRoot, string storeRoot, Dictionary<string, string> entries,
-        CancellationToken token, Action<double>? progress) {
+        CancellationToken token, Action<double>? progress, StoreLease lease) {
         JObject content = new();
         long total = progress is null ? 1 : Math.Max(1L, FileTaskProgress.Size(entries.Values)), completed = 0;
         progress?.Invoke(0.02);
@@ -179,7 +244,7 @@ public sealed partial class EnvironmentHistoryEngine<TInstance> where TInstance 
             Action<double>? fileProgress = FileTaskProgress.Slice(progress, 0.02 + 0.8 * completed / total, 0.02 + 0.8 * checked(completed + weight) / total);
             string? hash = FileTaskProgress.Digest(pair.Value, token, FileTaskProgress.Slice(fileProgress, 0, 0.25));
             if (hash is null) throw new IOException("创建还原点期间文件被移走：" + pair.Key);
-            EnsureCaptureObject(storeRoot, pair.Value, hash, token, fileProgress);
+            EnsureCaptureObject(storeRoot, pair.Value, hash, token, fileProgress, lease);
             if (!SameText(FileTaskProgress.Digest(pair.Value, token, FileTaskProgress.Slice(fileProgress, 0.75, 1)), hash)) throw new IOException("创建还原点期间文件发生变化。");
             content[pair.Key] = hash;
             completed = checked(completed + weight);
@@ -196,7 +261,7 @@ public sealed partial class EnvironmentHistoryEngine<TInstance> where TInstance 
     }
 
     private JObject CaptureLaunchContent(string versionFolder, string gameRoot, string storeRoot, Dictionary<string, string> entries,
-        CancellationToken token) {
+        CancellationToken token, StoreLease lease) {
         var files = entries.ToArray();
         var hashes = new string[files.Length];
         var options = new ParallelOptions { CancellationToken = token, MaxDegreeOfParallelism = Math.Min(4, Environment.ProcessorCount) };
@@ -210,7 +275,7 @@ public sealed partial class EnvironmentHistoryEngine<TInstance> where TInstance 
             var uniqueObjects = hashes.Select((hash, index) => index).GroupBy(index => hashes[index], StringComparer.Ordinal)
                 .Select(group => group.First()).ToArray();
             Parallel.ForEach(uniqueObjects, options, index =>
-                EnsureCaptureObject(storeRoot, files[index].Value, hashes[index], token, null));
+                EnsureCaptureObject(storeRoot, files[index].Value, hashes[index], token, null, lease));
             Dictionary<string, string> latest = ValidateCaptureFiles(versionFolder, gameRoot, entries);
             // Recheck all sources at the publication boundary, including shared libraries outside the game directory.
             Parallel.For(0, files.Length, options, index => {
@@ -236,22 +301,28 @@ public sealed partial class EnvironmentHistoryEngine<TInstance> where TInstance 
         return latest;
     }
 
-    private void EnsureCaptureObject(string storeRoot, string source, string hash, CancellationToken token, Action<double>? progress) {
+    private void EnsureCaptureObject(string storeRoot, string source, string hash, CancellationToken token, Action<double>? progress, StoreLease lease) {
         string blob = ObjectPath(storeRoot, hash);
         bool repair = File.Exists(blob);
         if (repair && SameText(FileTaskProgress.Digest(blob, token, FileTaskProgress.Slice(progress, 0.25, 0.5)), hash)) {
             progress?.Invoke(0.75);
             return;
         }
+        lease.Validate(storeRoot);
         Directory.CreateDirectory(Path.GetDirectoryName(blob)!);
+        lease.Validate(storeRoot);
+        var objects = DirectoryBinding.Capture(Path.GetDirectoryName(blob)!);
         string temporary = blob + ".tmp-" + Guid.NewGuid().ToString("N");
         try {
             FileTaskProgress.Copy(source, temporary, token, FileTaskProgress.Slice(progress, repair ? 0.5 : 0.25, repair ? 0.625 : 0.5));
             if (!SameText(FileTaskProgress.Digest(temporary, token, FileTaskProgress.Slice(progress, repair ? 0.625 : 0.5, 0.75)), hash))
                 throw new IOException("创建还原点期间文件发生变化：" + Path.GetFileName(source));
             token.ThrowIfCancellationRequested();
+            lease.Validate(storeRoot);
+            objects.Validate();
             if (!repair) {
                 File.Move(temporary, blob);
+                lease.Created.Add(new(blob, hash, objects));
                 return;
             }
 
@@ -270,7 +341,7 @@ public sealed partial class EnvironmentHistoryEngine<TInstance> where TInstance 
         } catch (Exception error) when (repair && error is IOException or UnauthorizedAccessException) {
             throw new IOException($"无法安全修复还原点文件 {Path.GetFileName(source)}，已停止创建还原点。请检查文件占用和磁盘状态。", error);
         } finally {
-            if (File.Exists(temporary)) File.Delete(temporary);
+            if (File.Exists(temporary)) { objects.Validate(); File.Delete(temporary); }
         }
     }
     public string CaptureInstance(TInstance instance, string label, CancellationToken token) => CaptureInstanceWithProgress(instance, label, token, null);
@@ -279,12 +350,20 @@ public sealed partial class EnvironmentHistoryEngine<TInstance> where TInstance 
     public string CaptureAutomaticInstance(TInstance instance, string label, CancellationToken token) =>
         CaptureInstanceCore(instance, label, token, null, manual: false);
 
-    public string CaptureInstanceWithProgress(TInstance instance, string label, CancellationToken token, Action<double>? progress) =>
-        CaptureInstanceCore(instance, label, token, progress, manual: !EnvironmentHistoryRules.AutomaticLabels.Contains(label));
+    public string CaptureInstanceWithProgress(TInstance instance, string label, CancellationToken token, Action<double>? progress, Action? validateRequest = null) =>
+        CaptureInstanceCore(instance, label, token, progress, manual: !EnvironmentHistoryRules.AutomaticLabels.Contains(label), validateRequest);
 
-    private string CaptureInstanceCore(TInstance instance, string label, CancellationToken token, Action<double>? progress, bool manual) {
+    private string CaptureInstanceCore(TInstance instance, string label, CancellationToken token, Action<double>? progress, bool manual, Action? validateRequest = null) {
         MmcInstanceCapabilities.RequireLegacy(host.VersionPath(instance), "创建旧格式环境还原点");
-        string mcRoot = Path.GetDirectoryName(Path.GetDirectoryName(host.VersionPath(instance).TrimEnd('\\'))) + "\\";
+        string versionFolder = host.VersionPath(instance), gameRoot = host.GameFolder(instance);
+        var target = new BackupTarget(versionFolder, gameRoot);
+        var storage = new BackupDirectory(Store(versionFolder));
+        void Validate() {
+            target.Validate(host.VersionPath(instance), host.GameFolder(instance));
+            storage.Validate(Store(versionFolder));
+            validateRequest?.Invoke();
+        }
+        string mcRoot = BackupDirectory.MinecraftRoot(versionFolder);
         Dictionary<string, string> dependencies = new(StringComparer.OrdinalIgnoreCase);
         foreach (string libraryPath in host.LibraryPaths(instance)) {
             if (host.IsParentOf(host.VersionPath(instance), libraryPath)) continue;
@@ -303,8 +382,10 @@ public sealed partial class EnvironmentHistoryEngine<TInstance> where TInstance 
             dependencies[relative] = address;
             json = JObject.Parse(File.ReadAllText(address));
         }
-        string id = CaptureCore(host.VersionPath(instance), host.GameFolder(instance), label, token, FileTaskProgress.Slice(progress, 0, 0.98), dependencies,
-            host.VanillaName(instance) + " · " + string.Join("、", host.ModLoaderVersions(instance)), manual);
+        Validate();
+        string id = CaptureCore(versionFolder, gameRoot, label, token, FileTaskProgress.Slice(progress, 0, 0.98), dependencies,
+            host.VanillaName(instance) + " · " + string.Join("、", host.ModLoaderVersions(instance)), manual, Validate);
+        Validate();
         ApplyRetention(instance, id, token);
         progress?.Invoke(1);
         return id;
@@ -315,10 +396,12 @@ public sealed partial class EnvironmentHistoryEngine<TInstance> where TInstance 
         string folder = Path.Combine(storeRoot, "points");
         List<JObject> result = new();
         host.EnsureWithin(storeRoot, folder);
+        host.EnsureNoLinks(folder);
         if (!Directory.Exists(folder)) return result;
         foreach (string fileName in Directory.GetFiles(folder, "*.json")) {
             try {
                 host.EnsureWithin(storeRoot, fileName);
+                host.EnsureNoLinks(fileName);
                 if (new FileInfo(fileName).Length > 32 * 1024 * 1024) throw new IOException("还原点清单过大。");
                 JObject value;
                 using (FileStream input = new(fileName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))

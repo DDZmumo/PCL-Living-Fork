@@ -25,6 +25,9 @@ public sealed partial class LogExportBackend
     {
         internal LaunchStackRecording.Snapshot? Recording { get; init; }
         internal Guid? FullRun { get; init; }
+        // Legacy launch scripts and game logs have their own encoding and
+        // account masks. Read them one at a time, before common redaction.
+        internal Func<string>? ReadText { get; init; }
     }
 
     /// <summary>Writes the entries into <paramref name="zipPath"/> (replacing it), redacting text entries and log files.</summary>
@@ -71,7 +74,11 @@ public sealed partial class LogExportBackend
                                 continue;
                             }
                             string text;
-                            if (entry.Text is not null)
+                            if (entry.ReadText is { } read)
+                            {
+                                text = read();
+                            }
+                            else if (entry.Text is not null)
                             {
                                 text = entry.Text;
                             }

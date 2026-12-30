@@ -13,6 +13,7 @@ using MeloongCore;
 using MeloongCore.Extensions;
 using PCLLF.Presentation.Controls;
 using PCLLF.Presentation.Shell;
+using LauncherContentDownload = PCLCS.Applications.LauncherContentDownload;
 
 namespace PCL
 {
@@ -122,7 +123,7 @@ namespace PCL
             CreateInput = value => new MyMsgInput(value), CreateSelect = value => new MyMsgSelect(value),
             CreateText = value => new MyMsgText(value), CreateLogin = value => new MyMsgLogin(value)
         });
-        private static readonly MainArgumentRuntime NativeArguments = new(new MainArgumentHost {
+        internal static readonly MainArgumentRuntime NativeArguments = new(new MainArgumentHost {
             VersionName = () => ModBase.VersionBaseName, VersionCode = () => ModBase.VersionCode,
             BuildTypeDisplay = () => ModBase.BuildTypeDisplay, BuildType = () => ModBase.BuildType.ToString(),
             VersionBranch = () => ModSecret.VersionBranchMain, Identify = () => ModBase.Identify,
@@ -151,7 +152,7 @@ namespace PCL
             MessageTick = MyMsgBoxTick,
             DragTick = new Action(() => FrmMain.DragTick()),
             HasActiveDrag = () => System.Threading.Volatile.Read(ref DragControl) != null,
-            HasBackgroundWork = () => PCLCS.LauncherHints.Ready || !WaitingMyMsgBox.IsEmpty || ModLoader.LoaderTaskbar.Count > 0,
+            HasBackgroundWork = () => PCLCS.LauncherHints.Ready || !WaitingMyMsgBox.IsEmpty || ModLoader.HasTaskbarWork,
             TaskbarRefresh = ModLoader.LoaderTaskbarProgressRefresh,
             Ui = new Action<Action>(Work => ModBase.RunInUi(Work)),
             UiWait = new Action<Action>(Work => ModBase.RunInUiWait(Work)),
@@ -176,6 +177,7 @@ namespace PCL
         });
         private readonly static MainTaskTempRuntime NativeTaskTemp = new MainTaskTempRuntime(new MainTaskTempHost()
         {
+            Installations = () => LauncherApplicationServices.Session.Installations,
             OsDrive = new Func<string>(() => ModBase.OsDrive),
             TempPath = new Func<string>(() => ModBase.PathTemp),
             NewUuid = ModBase.GetUuid,
@@ -186,8 +188,8 @@ namespace PCL
         private readonly static MainFeedbackRuntime NativeFeedback = new MainFeedbackRuntime(new MainFeedbackHost()
         {
             OsFullName = new Func<string>(() => My.MyWpfExtension.Computer.Info.OSFullName),
-            AvailablePhysicalMemory = new Func<ulong>(() => My.MyWpfExtension.Computer.Info.AvailablePhysicalMemory),
-            TotalPhysicalMemory = new Func<ulong>(() => My.MyWpfExtension.Computer.Info.TotalPhysicalMemory),
+            AvailablePhysicalMemory = new Func<ulong>(() => global::PCL.LauncherApplicationServices.Memory.AvailablePhysicalMemory),
+            TotalPhysicalMemory = new Func<ulong>(() => global::PCL.LauncherApplicationServices.Memory.TotalPhysicalMemory),
             Dpi = new Func<int>(() => ModBase.DPI),
             MinecraftFolder = new Func<string>(() => ModMinecraft.McFolderSelected),
             BasePath = new Func<string>(() => Paths.Base),
@@ -206,7 +208,7 @@ namespace PCL
         {
             return new MainHelpHost<CustomEvent.EventType>()
             {
-                ArgumentReplace = new Func<string, Func<string, string>, string>((Text, Escape) => PCLLF.Classic.ClassicFrontend.ExpandTokens(Text, Escape)),
+                ArgumentReplace = LauncherMarkup.ExpandPublicTokens,
                 BasePath = new Func<string>(() => Paths.Base),
                 TempPath = new Func<string>(() => ModBase.PathTemp),
                 ImagePath = new Func<string>(() => ModBase.PathImage),
@@ -258,6 +260,7 @@ namespace PCL
         }
         private static void HintTick()
         {
+            if (LauncherApplicationServices.Session.IsSwitching) return;
             if (PCLCS.LauncherHints.IsActive(HintWake)) NativeHints.Tick();
         }
         private static void HideAllHint()

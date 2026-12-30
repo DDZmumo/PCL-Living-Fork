@@ -20,6 +20,8 @@ internal static class CoreBoundaryTests {
             "Core must not acquire a Windows-specific target framework.");
         HashSet<string> desktop = new(StringComparer.Ordinal) {
             "PCLLF.WPF.Core", "PCLLF.Presentation", "LivingPCL", "MeloongCore.Wpf",
+            "PCLLF.Modern", "PCLLF.Classic", "PCLLF.Classic.WPF.Core", "PCLLF.Classic.Presentation",
+            "PCLLF.Wpf.Shared", "PCLLF.WorldPreview.Wpf", "PCLLF.Platform.Windows", "SchematicKit", "Avalonia",
             "PresentationCore", "PresentationFramework", "WindowsBase", "System.Xaml",
             "System.Windows.Forms", "System.Drawing.Common"
         };
@@ -39,8 +41,8 @@ internal static class CoreBoundaryTests {
         Require(core.GetManifestResourceNames().Order().SequenceEqual(resources.Order()),
             "Core must expose the expected runtime resources. Actual: " + string.Join(", ", core.GetManifestResourceNames()));
         foreach (string name in resources) {
-            using Stream resource = core.GetManifestResourceStream(name)!;
-            Require(resource is not null && resource.Length > 0, "Missing Core resource: " + name);
+            using Stream resource = core.GetManifestResourceStream(name) ?? throw new InvalidDataException("Missing Core resource: " + name);
+            Require(resource.Length > 0, "Empty Core resource: " + name);
             Require(MeloongCore.FileUtils.ReadAsBytes(name, typeof(Java)).LongLength == resource.Length,
                 "Shared must read the unchanged logical resource name: " + name);
         }

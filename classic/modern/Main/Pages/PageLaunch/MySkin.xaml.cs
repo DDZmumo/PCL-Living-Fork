@@ -139,11 +139,6 @@ namespace PCL
             LoginPageRuntime.Skins.RefreshCache(sender);
         }
 
-        public static void ReloadCache(string SkinAddress)
-        {
-            LoginPageRuntime.Skins.ReloadCache(SkinAddress);
-        }
-
         public void BtnSkinCape_Click()
         {
             Native.ChangeCape();

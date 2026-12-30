@@ -59,7 +59,7 @@ public partial class GlassLauncherView
         RenderOptions.SetBitmapScalingMode(_brandMark, BitmapScalingMode.HighQuality);
         try
         {
-            _brandMark.Source = (ImageSource)Application.LoadComponent(new Uri("/LivingPCL;component/Images/Branding/PCLLF.Logo.xaml", UriKind.Relative));
+            _brandMark.Source = (ImageSource)Application.LoadComponent(new Uri("/PCLLF.Modern;component/Images/Branding/PCLLF.Logo.xaml", UriKind.Relative));
             _ambient.Children.Add(_brandMark);
         }
         catch (Exception error) when (error is System.IO.IOException or InvalidOperationException or NotSupportedException) { _brandMark = null; }

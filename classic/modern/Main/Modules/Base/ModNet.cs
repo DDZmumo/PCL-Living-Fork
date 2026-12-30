@@ -52,6 +52,7 @@ namespace PCL
             RandomInteger = new Func<global::System.Int32, global::System.Int32, global::System.Int32>((Min, Max) => global::PCL.ModBase.RandomInteger(Min, Max)),
             InUi = new Func<global::System.Boolean>(() => global::PCL.ModBase.RunInUi()),
             IsProgramEnding = new Func<global::System.Boolean>(() => global::PCL.ModBase.IsProgramEnding),
+            Installations = () => LauncherApplicationServices.Session.Installations,
             TempFolder = new Func<global::System.String>(() => global::PCL.ModBase.PathTemp),
             RequestTempFolder = new Func<global::System.String>(() => global::PCL.ModMain.RequestTaskTempFolder()),
             AppData = new Func<global::System.String>(() => global::MeloongCore.Paths.AppData),
@@ -88,6 +89,7 @@ namespace PCL
             return global::CacheCow.Client.ClientExtensions.CreateClient(new global::CacheCow.Client.FileCacheStore.FileStore(Path), Transport);
         }
         internal static global::System.Net.Http.HttpClient StandardMetadataClient => NativeRuntime.GetStandardRequestClient();
+        internal static string ReadDownloadMetadata(global::PCLCS.MinecraftDownloadRequest request) => NativeRuntime.ReadDownloadMetadata(request);
         internal static string SendMicrosoftLogin(global::PCLCS.LegacyLaunchRequest request) => NativeRuntime.SendMicrosoftLogin(request);
         internal static global::PCLCS.MmcPlatformOriginCatalog CreateMmcPlatformOriginCatalog() => NativeRuntime.CreateMmcPlatformOriginCatalog();
         private sealed class NativeTaskWaiter : global::PCLCS.Network.ILegacyNetworkTaskWaiter
@@ -158,7 +160,8 @@ namespace PCL
         }
         public static global::System.Boolean HasDownloadingTask(global::System.Boolean IgnoreCustomDownload = false)
         {
-            return global::PCL.ModNet.NativeRuntime.HasDownloadingTask(IgnoreCustomDownload);
+            return global::PCL.ModNet.NativeRuntime.HasDownloadingTask(IgnoreCustomDownload) ||
+                LauncherApplicationServices.Session.Tasks.HasVisibleWork(IgnoreCustomDownload);
         }
         public static global::System.Int32 FindFreePort()
         {

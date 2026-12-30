@@ -27,12 +27,8 @@ public partial class FormMain {
     /// The window's bounds for a shell switch, without the transparent strip kept on the left for the expanding rail
     /// (the workbench adds that strip itself whenever it is shown, so carrying it over would widen the window each time).
     /// </summary>
-    internal Rect ShellSwitchBounds {
-        get {
-            double overhang = Math.Clamp(glassShell?.View.LeftExpansionAllowance ?? 0, 0, Math.Max(0, ActualWidth - 1));
-            return new Rect(Left + overhang, Top, ActualWidth - overhang, ActualHeight);
-        }
-    }
+    internal Rect ShellSwitchBounds =>
+        PCLLF.Wpf.Shared.ShellWindowPlacement.CaptureBounds(this, glassShell?.View.LeftExpansionAllowance ?? 0);
 
     /// <summary>The first-run guide is on screen (its pages or its tour).</summary>
     internal bool GlassOnboardingActive => glassShell?.OnboardingActive == true;
@@ -62,6 +58,13 @@ public partial class FormMain {
         _glassLaunchStarted = true;
         try { LauncherAccountSession.Initialize(); }
         catch (Exception error) { Logger.Error(error, "读取上次登录方式失败", LogBehavior.Toast); }
+        if (IsShellReplacement && LauncherApplicationServices.Session.Selection.ReadSnapshot().Folder != null) {
+            // A deliberate empty selection also survives a handoff. Only a cold load resolves the saved name.
+            try { LauncherAccountSession.LoadActiveSkin(); }
+            catch (Exception error) { Logger.Warn(error, "刷新选中账号皮肤失败"); }
+            CompleteGlassLaunchSelection();
+            return;
+        }
         ModBase.RunInNewThread(() => {
             try {
                 var selection = LauncherStartupSelection.Resolve(checkStartupPack: !IsShellReplacement, showPreparation: state => StartupPack = state);

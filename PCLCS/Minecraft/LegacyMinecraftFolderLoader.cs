@@ -35,12 +35,19 @@ public sealed class LegacyMinecraftFolderLoader<TFolder, TFolderKind>(LegacyMine
         Name = name, Location = location, Type = LegacyMinecraftCodes.Value<TFolderKind>(type)
     };
 
-    public void Load() {
+    public void Load() => Load(null);
+    internal void Load(Applications.LauncherSelection.FolderScan? scan) {
+        void Publish(Action apply) {
+            if (scan == null) apply();
+            else scan.Publish(apply);
+        }
         try {
             if (host.ModpackEnabled()) {
-                host.StoreFolders(host.PackFolders());
-                DirectoryUtils.Create(host.Folders()[0].Location + "versions\\");
-                host.CreateLauncherProfiles(host.Folders()[0].Location);
+                Publish(() => {
+                    host.StoreFolders(host.PackFolders());
+                    DirectoryUtils.Create(host.Folders()[0].Location + "versions\\");
+                    host.CreateLauncherProfiles(host.Folders()[0].Location);
+                });
                 return;
             }
             List<TFolder> cacheFolders = [];
@@ -59,7 +66,9 @@ public sealed class LegacyMinecraftFolderLoader<TFolder, TFolderKind>(LegacyMine
                 cacheFolders.Add(Folder("官方启动器文件夹", mojangPath, 0));
 
             string defaultFolder = Path.Combine(host.BasePath(), ".minecraft") + Path.DirectorySeparatorChar;
-            foreach (string folder in host.ReadString("LaunchFolders")!.ToString().Split('|', true)) {
+            string registered = host.ReadString("LaunchFolders")!;
+            foreach (string folder in registered.Split('|', true)) {
+                if (scan?.IsCurrent == false) return;
                 if (folder == "") continue;
                 if (!folder.Contains(">") || !folder.EndsWithF("\\")) {
                     host.Hint("无效的 Minecraft 文件夹：" + folder, true);
@@ -85,6 +94,7 @@ public sealed class LegacyMinecraftFolderLoader<TFolder, TFolderKind>(LegacyMine
                     }
                     if (!renamed) cacheFolders.Add(Folder(folderName, PathUtils.AddSlashSuffix(PathUtils.ForCompare(folderPath)), 2));
                 } catch (Exception ex) {
+                    if (scan?.IsCurrent == false) return;
                     host.Message("失效的 Minecraft 文件夹：\r\n" + folderPath + "\r\n\r\n" + ex.GetDisplay(false), "Minecraft 文件夹失效", true);
                     host.Warn(ex, $"无法访问 Minecraft 文件夹 {folderPath}");
                 }
@@ -94,14 +104,19 @@ public sealed class LegacyMinecraftFolderLoader<TFolder, TFolderKind>(LegacyMine
                 if (LegacyMinecraftCodes.Number(folder.Type) != 0) newSetup.Add(folder.Name + ">" + folder.Location);
             }
             if (!newSetup.Any()) newSetup.Add("");
-            if (!host.ModpackEnabled()) host.WriteString("LaunchFolders", newSetup.Join('|'));
+            if (scan?.IsCurrent == false) return;
             if (!cacheFolders.Any()) {
                 DirectoryUtils.Create(Path.Combine(defaultFolder, "versions"));
                 cacheFolders.Add(Folder("当前文件夹", defaultFolder, 0));
             }
             foreach (TFolder folder in cacheFolders) host.CreateLauncherProfiles(folder.Location);
             if (host.ReadBoolean("SystemDebugDelay")) host.RandomDelay(200, 2000);
-            host.StoreFolders(host.ModpackEnabled() ? host.PackFolders() : cacheFolders);
+            Publish(() => {
+                if (host.ModpackEnabled()) { host.StoreFolders(host.PackFolders()); return; }
+                if (scan != null && registered != host.ReadString("LaunchFolders")) return;
+                host.WriteString("LaunchFolders", newSetup.Join('|'));
+                host.StoreFolders(cacheFolders);
+            });
         } catch (Exception ex) {
             host.Error(ex, "加载 Minecraft 文件夹列表失败");
         }

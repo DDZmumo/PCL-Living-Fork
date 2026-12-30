@@ -72,7 +72,8 @@ internal sealed class GlassShellRuntime : IDisposable {
     internal bool UseDarkText { get; set; }
 
     private static (double? Progress, string Stage) ReadProgress(ApplicationTaskSnapshot task) {
-        var operation = ModLaunch.McLaunchLoaderReal;
+        var operation = LauncherApplicationServices.Session.Launching is { } launch &&
+            launch != LauncherApplicationServices.LaunchOwner.Runtime.Lifetime ? null : ModLaunch.McLaunchLoaderReal;
         double actual = operation?.Progress ?? task.Progress;
         string? stage = operation?.GetLoaderList(false).FirstOrDefault(item => item.State == ModBase.LoadState.Loading)?.Name;
         return (double.IsFinite(actual) ? Math.Clamp(actual, 0, 1) : null, LauncherText.Get(OneLine(stage ?? task.Name, 160)));
@@ -492,7 +493,7 @@ internal sealed class GlassShellRuntime : IDisposable {
             if (!string.IsNullOrEmpty(versionFolder) && !Path.IsPathRooted(address) && !address.Contains("://", StringComparison.Ordinal) &&
                 !address.StartsWith("/", StringComparison.Ordinal) && File.Exists(Path.Combine(versionFolder, address)))
                 return InstanceResourceStore.LoadImage(Path.Combine(versionFolder, address), 96);
-            if (address.StartsWith("pack://", StringComparison.OrdinalIgnoreCase) || address.StartsWith("/LivingPCL;component/", StringComparison.OrdinalIgnoreCase)) {
+            if (MyBitmap.IsPackImage(address)) {
                 ImageSource image = new MyBitmap(address);
                 if (image.CanFreeze) image.Freeze();
                 return image;

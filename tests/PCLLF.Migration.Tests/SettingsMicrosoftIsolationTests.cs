@@ -3,10 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Globalization;
-using Microsoft.Win32;
 using PCLCS;
 using Engine = PCLCS.LegacySettingsEngine<SettingsMicrosoftIsolationTests.Instance, SettingsMicrosoftIsolationTests.Entry, PCLCS.LegacyAccountMigrationPlan>;
-#pragma warning disable CA1416 // Only inert RegistryValueKind tags in an in-memory fixture. No Registry APIs.
 
 internal static class SettingsMicrosoftIsolationTests {
     private static readonly List<Fixture> fixtures = new();
@@ -24,6 +22,7 @@ internal static class SettingsMicrosoftIsolationTests {
         yield return ("settings isolate the LF login selector and never consume retired login or skin keys", () => RunCase(DetachedLegacyAccounts));
         yield return ("settings startup recovers encrypted LF skin sites and offline history with a known previous identity", () => RunCase(ExternalAccountImport));
         yield return ("settings main50 transaction write readback and cleanup faults restore exact values and kinds", () => RunCase(TransactionFailures));
+        yield return ("settings Microsoft provider switch and credentials commit or roll back together", () => RunCase(ProviderTransaction));
         yield return ("settings main50 upgrades only same-namespace caches and cancels before storage", () => RunCase(LocalUpgradeAndCancel));
     }
     private static void RunCase(Action test) {
@@ -173,8 +172,8 @@ internal static class SettingsMicrosoftIsolationTests {
     private static void TransactionFailures() {
         foreach (bool badReadback in new[] { false, true }) {
             Fixture f = new();
-            f.Official.Seed("CacheMsV2OAuthRefresh_LF", Fixture.Enc("prior"), RegistryValueKind.ExpandString);
-            f.Official.Seed("CacheMsV2Migrated_LF", 0, RegistryValueKind.DWord);
+            f.Official.Seed("CacheMsV2OAuthRefresh_LF", Fixture.Enc("prior"), SettingValueKind.ExpandString);
+            f.Official.Seed("CacheMsV2Migrated_LF", 0, SettingValueKind.DWord);
             var before = f.Official.Values.ToDictionary(x => x.Key, x => x.Value);
             var kinds = f.Official.Kinds.ToDictionary(x => x.Key, x => x.Value);
             if (badReadback) f.Official.BadReadbackOnce = "LoginMsJson_LF";
@@ -184,17 +183,17 @@ internal static class SettingsMicrosoftIsolationTests {
             }), "Injected transaction failure did not propagate");
             Check(f.Official.FailWriteOnce is null && f.Official.BadReadbackOnce is null, "Expected fault stage was not reached");
             Check(before.Count == f.Official.Values.Count && before.All(x => Equals(x.Value, f.Official.Values[x.Key])), "Failure did not restore original values");
-            Check(kinds.All(x => x.Value == f.Official.Kinds[x.Key]), "Failure did not restore RegistryValueKind");
+            Check(kinds.All(x => x.Value == f.Official.Kinds[x.Key]), "Failure did not restore SettingValueKind");
             Check(!f.Official.Writes.TakeWhile(x => x != "LoginMsJson_LF").Contains("CacheMsV2Migrated_LF"), "Failed transaction published marker early");
         }
         Fixture cleanup = new();
-        cleanup.Legacy.Seed("LoginLegacyName", Fixture.Enc("old"), RegistryValueKind.ExpandString);
+        cleanup.Legacy.Seed("LoginLegacyName", Fixture.Enc("old"), SettingValueKind.ExpandString);
         var plan = new LegacyAccountMigrationPlan { CurrentIdentify = Fixture.Id };
         plan.Values["LoginLegacyName"] = Fixture.Enc("new"); plan.DeleteLegacy.Add("LoginLegacyName");
         cleanup.Legacy.FailDeleteOnce = "LoginLegacyName";
         Throws<IOException>(() => cleanup.Engine.ApplyAccountMigration(plan, cleanup.Official, cleanup.Legacy), "Cleanup failure swallowed");
         Check(!cleanup.Official.Values.ContainsKey("LoginLegacyName") && Fixture.Dec(cleanup.Legacy.Values["LoginLegacyName"]!) == "old", "Cleanup fault rollback lost data");
-        Check(cleanup.Legacy.Kinds["LoginLegacyName"] == RegistryValueKind.ExpandString, "Cleanup fault lost kind");
+        Check(cleanup.Legacy.Kinds["LoginLegacyName"] == SettingValueKind.ExpandString, "Cleanup fault lost kind");
     }
     private static void LocalUpgradeAndCancel() {
         Fixture f = new();
@@ -218,7 +217,25 @@ internal static class SettingsMicrosoftIsolationTests {
         Check((string)f.Engine.Get("LoginMsJson")! == "{\"Renamed\":\"new-refresh\"}", "Session/account JSON not written together");
         Check(f.Official.Writes.Last() == "CacheMsV2Migrated_LF", "Session marker not last");
     }
-    private enum Login { Legacy }
+    private static void ProviderTransaction() {
+        var f = new Fixture();
+        f.Official.Seed(LfRegistryStorage.LoginTypeName, "0");
+        f.Official.Seed("LfSkinSiteActive", "1");
+        f.Official.Seed("CacheMsV2Name_LF", Fixture.Enc("original"));
+        var batch = new Dictionary<string, object?> {
+            ["CacheMsV2Name"] = "replacement", ["CacheMsV2OAuthRefresh"] = "private", ["LoginType"] = 5
+        };
+        var original = new Dictionary<string, object?>(f.Official.Values);
+        f.Official.FailWriteOnce = "LfSkinSiteActive";
+        Throws<IOException>(() => f.Engine.SaveMicrosoftSession(batch, ""), "Provider write failure was hidden");
+        Check(f.Official.Values.Count == original.Count && original.All(p => Equals(p.Value, f.Official.Values[p.Key])),
+            "A failed account selection changed the original credentials or provider");
+        f.Engine.SaveMicrosoftSession(batch, "");
+        Check((Login)f.Engine.Get("LoginType")! == Login.Microsoft && (int)f.Engine.Get("LfSkinSiteActive")! == 0 &&
+            (string)f.Engine.Get("CacheMsV2Name")! == "replacement" && f.Official.Writes.Last() == "CacheMsV2Migrated_LF",
+            "Microsoft activation did not commit with credentials and the migration marker");
+    }
+    private enum Login { Legacy, Microsoft = 5 }
     internal sealed class Instance { public string Path = "fixture"; }
     internal sealed class Entry : LegacySettingData<Instance> {
         private readonly LegacySettingSource source;
@@ -245,7 +262,7 @@ internal static class SettingsMicrosoftIsolationTests {
                 InstancePath = i => i.Path, Identify = () => Id, RegistryFolder = () => "PCLDebug",
                 ReadIni = (_,_,fallback) => fallback, WriteIni = (_,_,_) => { }, DeleteIni = (_,_) => { }, HasIni = (_,_) => false,
                 ReadRegistry = (_,key,fallback) => Microsoft.VisualBasic.CompilerServices.Conversions.ToString(Official.GetValue(key, fallback)),
-                WriteRegistry = (_,key,value) => Official.SetValue(key,value!,RegistryValueKind.String), HasRegistry = (_,key) => Official.GetValue(key) is not null,
+                WriteRegistry = (_,key,value) => Official.SetValue(key,value!,SettingValueKind.String), HasRegistry = (_,key) => Official.GetValue(key) is not null,
                 OpenRegistry = (folder,_,_) => folder == "PCL" ? Official : Legacy,
                 IdentifyCandidates = _ => previousIdentity is null ? new List<string> { Id } : new List<string> { Id, previousIdentity },
                 Log = (_,message,_,_) => Logs.Add(message)
@@ -257,7 +274,7 @@ internal static class SettingsMicrosoftIsolationTests {
     }
     private sealed class Store : ILegacySettingsStore {
         public readonly Dictionary<string, object?> Values = new(StringComparer.Ordinal);
-        public readonly Dictionary<string, RegistryValueKind> Kinds = new(StringComparer.Ordinal);
+        public readonly Dictionary<string, SettingValueKind> Kinds = new(StringComparer.Ordinal);
         public readonly List<string> Reads = new(), Writes = new(), ForbiddenAccesses = new();
         public bool IsLegacy;
         public string? FailWriteOnce, BadReadbackOnce, FailDeleteOnce;
@@ -268,14 +285,14 @@ internal static class SettingsMicrosoftIsolationTests {
             if (key == "LoginMsJson" || key.StartsWith("CacheMs", StringComparison.Ordinal) && !key.EndsWith("_LF", StringComparison.Ordinal))
             { ForbiddenAccesses.Add(key); throw new Exception((IsLegacy ? "Private" : "Shared") + " Microsoft storage accessed: " + key); }
         }
-        public void Seed(string key, object? value, RegistryValueKind kind = RegistryValueKind.String) { Values[key] = value; Kinds[key] = kind; }
+        public void Seed(string key, object? value, SettingValueKind kind = SettingValueKind.String) { Values[key] = value; Kinds[key] = kind; }
         public object? GetValue(string name, object? fallback = null, bool doNotExpandEnvironmentNames = false) {
             Guard(name); Reads.Add(name);
             if (pendingBadRead == name) { pendingBadRead = null; return "invalid-readback"; }
             return Values.TryGetValue(name, out object? result) ? result : fallback;
         }
-        public RegistryValueKind GetValueKind(string name) { Guard(name); return Kinds[name]; }
-        public void SetValue(string name, object value, RegistryValueKind kind) {
+        public SettingValueKind GetValueKind(string name) { Guard(name); return Kinds[name]; }
+        public void SetValue(string name, object value, SettingValueKind kind) {
             Guard(name); Writes.Add(name);
             if (FailWriteOnce == name) { FailWriteOnce = null; throw new IOException("synthetic write failure"); }
             Values[name] = value; Kinds[name] = kind;

@@ -62,7 +62,7 @@ internal static class ToolboxCleanupChecks {
     }
 
     public static void CheckMemory(Assembly assembly) {
-        Type optimizer = assembly.GetType("PCL.NativeMemoryOptimizer", true);
+        Type optimizer = typeof(PCL.NativeMemoryOptimizer);
         MethodInfo execute = optimizer.GetMethod("ExecuteCommands", StaticFlags);
         Require(40, execute != null, "Missing injectable memory command executor");
         // Deliberately never look up or invoke Run, AcquireProfilePrivilege, or any P/Invoke.

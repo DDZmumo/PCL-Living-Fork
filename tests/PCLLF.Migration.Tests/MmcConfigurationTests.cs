@@ -25,7 +25,8 @@ internal static class MmcConfigurationTests {
         yield return ("MMC settings engine validates fixed identity before path caches and retains context at INI writes", SettingsContextBridge);
         yield return ("MMC projection repair requires a hash-bound published primary without relaxing normal edits", ProjectionRepair);
         yield return ("MMC new identity reads and edits never adopt old JSON or INI pending overlays", PendingReadIsolation);
-        yield return ("MMC settings cache namespace survives controlled validation to identity handoff races", CacheIdentityBarriers);
+        yield return ("MMC settings cache namespace survives controlled validation to identity handoff races", () => CacheIdentityBarriers(shared: false));
+        yield return ("MMC settings identity handoff does not block the next session adapter at the same path", () => CacheIdentityBarriers(shared: true));
         yield return ("MMC managed layout rejects before cache mutation and before INI overlay", ImmediateLayoutFence);
         yield return ("MMC ordinary invalid integer and boolean preferences retain conversion fallback without masking read failures", OrdinaryConversionFallback);
         if (typeof(InstanceConfigProvider).Assembly.GetType("PCLCS.Configs") is not null)
@@ -428,11 +429,18 @@ internal static class MmcConfigurationTests {
         Equal("B", observedSettings.Engine.Get("CustomInfo", observedOwner)); Equal(true, observedSettings.Engine.HasSaved("CustomInfo", observedOwner));
         Equal(false, observed.Config().ContainsKey("old-only-json"));
     }
-    private static void CacheIdentityBarriers() {
+    private static void CacheIdentityBarriers(bool shared) {
         foreach (string operation in new[] { "Set", "Get", "Reset" }) {
             using Fixture fixture = new(); fixture.Install(); string path = fixture.Root + Path.DirectorySeparatorChar, file = Path.Combine(fixture.Root, "PCL", "Setup.ini");
             File.WriteAllText(file, "VersionArgumentTitle:A\r\n"); using var old = new InstanceConfigProvider(fixture.Root); PreferenceOwner prior = new(path, old);
             PreferenceHarness settings = new("VersionArgumentTitle", "default");
+            var next = settings;
+            if (shared) {
+                var session = new PCLCS.Applications.LauncherSession();
+                next = new("VersionArgumentTitle", "default");
+                session.Settings.Bind(settings.Entry);
+                session.Settings.Bind(next.Entry);
+            }
             if (operation != "Get") Equal("A", settings.Engine.Get(settings.Entry.Key, prior));
             using ManualResetEventSlim reached = new(), proceed = new(); int calls = 0; int target = operation == "Get" ? 2 : 3;
             settings.Host.InstanceCacheKey = owner => {
@@ -447,7 +455,7 @@ internal static class MmcConfigurationTests {
                 using var quiet = MmcConfigurationCoordinator.Quiesce(fixture.Root); using var gate = fixture.Lease();
                 Directory.Delete(fixture.Root, true); fixture.RecreateManaged(Guid.NewGuid()); File.WriteAllText(file, "VersionArgumentTitle:B\r\n");
                 currentProvider = new(fixture.Root); PreferenceOwner current = new(path, currentProvider);
-                Equal("B", settings.Engine.Get(settings.Entry.Key, current));
+                Equal("B", next.Engine.Get(next.Entry.Key, current));
                 proceed.Set(); if (!actor.Wait(5000)) throw new Exception("Old cache actor failed to finish.");
                 Equal("B", settings.Entry.GetCache(current)); Equal("B", LegacyBaseOperations.ParseIni(File.ReadAllText(file))[settings.Entry.Key]);
                 Equal("B", settings.Engine.Get(settings.Entry.Key, current));

@@ -156,16 +156,18 @@ internal static class RegistryDataChecks
 
         registry.LfOnly.SetValue("CacheMsV2Name_LF", Encrypt("before-plan", identify), RegistryValueKind.ExpandString);
         registry.LfOnly.SetValue("CacheMsV2Migrated_LF", 0, RegistryValueKind.DWord);
+        registry.LfOnly.SetValue("CacheMsV2Uuid_LF", "%SystemRoot%/literal-fixture", RegistryValueKind.ExpandString);
         before = Snapshot(registry.LfOnly);
         object plan = Activator.CreateInstance(Native.Type("PCL.Settings+PclAccountMigrationPlan"), true)!;
         Native.Set(plan, "CurrentIdentify", identify);
         var values = (IDictionary<string, string>)Native.Get(plan, "Values")!;
         values["CacheMsV2Name"] = Encrypt("temporary-first-write", identify);
+        values["CacheMsV2Uuid"] = Encrypt("temporary-fixture", identify);
         values["LoginMsJson"] = Encrypt("{\"invalid\":42}", identify);
         values["CacheMsV2Migrated"] = "True";
         // Genuine Main Apply -> Windows adapter SetValue -> GetValue -> Decode.
         // This low-level plan differs from public Save's earlier validation: its
-        // invalid second item is rejected during persisted readback verification.
+        // invalid JSON item is rejected during persisted readback verification.
         // There is no substituted store or claimed per-write callback counter.
         InvalidOperationException failure = Throws<InvalidOperationException>(() => Native.Static("PCL.Settings", "ApplyPclAccountMigration", plan, registry.LfOnly, null));
         Native.Check(failure.Message == "账号格式转换校验失败", "Unexpected actual plan failure stage.");

@@ -67,14 +67,14 @@ internal static class ClassicGlassBridge
         _shared ??= new ResourceDictionary { Source = new Uri("/PCLLF.Classic;component/Glass/GlassPresentationResources.xaml", UriKind.Relative) };
 
     /// <summary>Installs the classic palette and plain workbench styles on <paramref name="host"/> and keeps them current.</summary>
-    internal static void Apply(FrameworkElement host)
+    internal static void Apply(FrameworkElement host, bool liveCardBrush = false)
     {
         host.Resources.MergedDictionaries.Add(Shared);
         host.Resources["GlassPageTitleFrost"] = new Style(typeof(GlassSurface));
         host.Resources["GlassAccountDeckContent"] = new Style(typeof(Grid));
         host.Resources["GlassCheckBox"] = Shared["GlassPresentationCheckBox"];
-        Remap(host);
-        ModTheme.WatchTheme(host, () => Remap(host));
+        Remap(host, liveCardBrush);
+        ModTheme.WatchTheme(host, () => Remap(host, liveCardBrush));
     }
 
     /// <summary>
@@ -89,17 +89,18 @@ internal static class ClassicGlassBridge
         ModTheme.WatchTheme(view, () => WritePalette(view, copy: true));
     }
 
-    private static void Remap(FrameworkElement host)
+    private static void Remap(FrameworkElement host, bool liveCardBrush)
     {
         WritePalette(host, copy: false);
-        GlassMaterial.SetFallbackColor(host, ModTheme.ThemeBrush("ColorBrushCard").Color);
+        if (liveCardBrush) host.SetResourceReference(GlassMaterial.FallbackBrushProperty, "ColorBrushCard");
+        else GlassMaterial.SetFallbackColor(host, ModTheme.ThemeBrush("ColorBrushCard").Color);
     }
 
     private static void WritePalette(FrameworkElement target, bool copy)
     {
         foreach (var (glass, classic) in Palette)
         {
-            SolidColorBrush brush = ModTheme.ThemeBrush("ColorBrush" + classic);
+            SolidColorBrush brush = target.TryFindResource("ColorBrush" + classic) as SolidColorBrush ?? ModTheme.ThemeBrush("ColorBrush" + classic);
             target.Resources[glass] = copy ? Frozen(brush.Color) : brush;
         }
         Color popup = ModTheme.ThemeBrush("ColorBrushPopup").Color;

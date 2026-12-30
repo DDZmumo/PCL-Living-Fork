@@ -94,9 +94,9 @@ public class LegacyBitmap {
         string resourceRoot = "pack://application:,,,/" + resourceAssemblyName + ";component/";
         const RegexOptions options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
         value = Regex.Replace(value,
-            @"\A(?:pack://application:,,,/|/)(?:Plain(?: |%20)Craft(?: |%20)Launcher(?: |%20)2|LivingPCL);component/",
+            @"\A(?:pack://application:,,,/|/)(?:Plain(?: |%20)Craft(?: |%20)Launcher(?: |%20)2|LivingPCL|PCLLF\.(?:Modern|Classic));component/",
             resourceRoot, options);
-        return Regex.Replace(value, @"\Apack://application:,,,/images/", resourceRoot + "Images/", options);
+        return Regex.Replace(value, @"\A(?:pack://application:,,,/|/)images/", resourceRoot + "Images/", options);
     }
 
     private static DrawingBitmap FromImageSource(ImageSource image) {

@@ -153,7 +153,14 @@ public sealed partial class DownloadInstallPageController<TOptiFine, TForgeLike,
         view.HintModOptiFine.Visibility = VanillaDrop >= 160 && State.SelectedOptiFine is not null && (State.SelectedForge is not null || State.SelectedNeoForge is not null || State.SelectedFabric is not null) ? Visibility.Visible : Visibility.Collapsed;
         ongoing = false;
     }
-    public string? GetSelectLogo() => State.SelectedFabric is not null ? "pack://application:,,,/images/Blocks/Fabric.png" : State.SelectedForge is not null ? "pack://application:,,,/images/Blocks/Anvil.png" : State.SelectedNeoForge is not null ? "pack://application:,,,/images/Blocks/NeoForge.png" : State.SelectedLiteLoader is not null ? "pack://application:,,,/images/Blocks/Egg.png" : State.SelectedOptiFine is not null ? "pack://application:,,,/images/Blocks/GrassPath.png" : State.VanillaIcon;
+    public string? GetSelectLogo() {
+        string? file = State.SelectedFabric is not null ? "Fabric.png" :
+            State.SelectedForge is not null ? "Anvil.png" :
+            State.SelectedNeoForge is not null ? "NeoForge.png" :
+            State.SelectedLiteLoader is not null ? "Egg.png" :
+            State.SelectedOptiFine is not null ? "GrassPath.png" : null;
+        return file is null ? State.VanillaIcon : host.ImageRoot() + "Blocks/" + file;
+    }
     public string? GetSelectName() {
         string? name = State.VanillaName;
         if (State.SelectedFabric is not null) name += "-Fabric " + State.SelectedFabric.BeforeFirst("+");

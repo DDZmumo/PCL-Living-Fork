@@ -141,8 +141,8 @@ namespace PCL
                 GameBlockReason = instance => WorldBackups.Service.ModUpdateBlockReason(instance.PathIndie,
                     LauncherApplicationServices.IsLaunchActive(), LauncherApplicationServices.LaunchOwner.Runtime.Target),
                 CaptureHistory = new Action<global::PCL.ModMinecraft.McInstance, global::System.String, global::System.Threading.CancellationToken>((Instance, Caption, Token) => global::PCL.EnvironmentHistory.CaptureAutomatic(Instance, Caption, Token)),
-                RefreshDownloadButton = new Action(() => global::PCL.ModMain.FrmMain.RefreshTaskButton()),
-                RibbleDownloadButton = new Action(() => global::PCL.ModMain.FrmMain.RefreshTaskButton(pulse: true)),
+                RefreshDownloadButton = new Action(() => global::PCL.ModMain.FrmMain?.RefreshTaskButton()),
+                RibbleDownloadButton = new Action(() => global::PCL.ModMain.FrmMain?.RefreshTaskButton(pulse: true)),
                 FormatSize = global::MeloongCore.StringUtils.FormatByteSize
             };
         }

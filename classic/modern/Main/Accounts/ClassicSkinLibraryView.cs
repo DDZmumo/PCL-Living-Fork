@@ -177,9 +177,11 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
         if (offlineChanged || bindingsChanged && (_selectedCape is null || _selectedCape == previous.OfflineAppearance.CapeId))
             _selectedCape = _account.OfflineAppearance.CapeId;
         _worn = null;
-        if (targetChanged) _microsoftCapes = null;
+        bool appearanceChanged = previous.Appearance != _account.Appearance &&
+            !ReferenceEquals(_microsoftCapes, _account.Appearance?.Capes);
+        if (targetChanged || appearanceChanged) _microsoftCapes = _account.Appearance?.Capes;
         if (!updateContent) return;
-        if (targetChanged || bindingsChanged) Reload(); else RefreshSide();
+        if (targetChanged || bindingsChanged || appearanceChanged) Reload(); else RefreshSide();
     }
 
     private bool MicrosoftCapes => _kind == SkinTextureKind.Cape && _account.Target?.Provider == AccountProvider.Microsoft;
@@ -455,8 +457,8 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
             _worn = (source, null, SkinModel.Classic);
             try
             {
-                SkinLibraryPreview skin = _library.ReadWornSkin(_account.Target, source);
-                _worn = (source, GlassSkinTexture.Normalise(skin.Texture), skin.Model);
+                var skin = _library.ReadWornSkin(_account.Target, source);
+                _worn = (source, skin.Pixels, skin.Model);
             }
             catch (Exception error) { Logger.Info(error, "读取角色当前皮肤失败"); }
         }
@@ -606,7 +608,6 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
             {
                 if (entry is null) return;
                 _library.SetOfflineTexture(target, _kind, entry.Id);
-                RefreshAccountSkin(target.Provider);
                 ModMain.Hint(LauncherText.Format("已应用到 {0}，启动游戏后生效", target.Name), ModMain.HintType.Green);
             }
             else if (target.Provider == AccountProvider.Auth && _kind == SkinTextureKind.Cape)
@@ -623,6 +624,7 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
                 SetBusy(true);
                 using var cancel = new CancellationTokenSource(TimeSpan.FromMinutes(2));
                 Uri? wardrobe = entry is null ? _account.Wardrobe : await _library.ApplySkinAsync(target, entry.Id, cancel.Token);
+                if (_closed || _account.Target != target) return;
                 if (wardrobe is not null)
                 {
                     ModBase.OpenWebsite(wardrobe.AbsoluteUri);
@@ -632,6 +634,7 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
                 else { RefreshAccountSkin(target.Provider); ModMain.Hint(LauncherText.Get("皮肤已上传到正版账号"), ModMain.HintType.Green); }
             }
         }
+        catch (Exception) when (_closed || _account.Target != target) { }
         catch (OperationCanceledException) { ModMain.Hint(LauncherText.Get("应用超时，请稍后再试"), ModMain.HintType.Red); }
         catch (Exception error) { ModMain.Hint(LauncherText.Format("应用失败：{0}", error.Message), ModMain.HintType.Red); }
         finally { SetBusy(false); }
@@ -646,7 +649,6 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
         {
             _library.SetOfflineTexture(target, SkinTextureKind.Skin, null);
             _selectedSkin = null;
-            RefreshAccountSkin(target.Provider);
             ModMain.Hint(LauncherText.Format("已恢复 {0} 的默认皮肤", target.Name), ModMain.HintType.Green);
         }
         catch (Exception error) { ModMain.Hint(LauncherText.Format("恢复失败：{0}", error.Message), ModMain.HintType.Red); }
@@ -674,12 +676,13 @@ internal sealed class ClassicSkinLibraryView : ClassicAccountsPage.ISectionView
         {
             using var cancel = new CancellationTokenSource(TimeSpan.FromMinutes(1));
             var capes = await _library.ApplyMicrosoftCapeAsync(target, capeId, cancel.Token);
+            if (_closed || _account.Target != target) return;
             RefreshAccountSkin(target.Provider);
             ModMain.Hint(capeId is null ? LauncherText.Get("已隐藏正版披风") : LauncherText.Get("已更换正版披风"), ModMain.HintType.Green);
-            if (_closed || _account.Target != target) return;
             _microsoftCapes = capes;
             if (MicrosoftCapes) ShowMicrosoftCapes(target);
         }
+        catch (Exception) when (_closed || _account.Target != target) { }
         catch (Exception error) { ModMain.Hint(LauncherText.Format("更换披风失败：{0}", error.Message), ModMain.HintType.Red); }
         finally { SetBusy(false); }
     }

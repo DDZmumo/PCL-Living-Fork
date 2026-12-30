@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- SPDX-License-Identifier: MPL-2.0 -->
+  <!-- SDK cross-compilation of the same .NET Framework bridge as the Windows
+       csc invocation. The framework reference pack is build-only. -->
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>LivingPCL</AssemblyName>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <LangVersion>7.3</LangVersion>
+    <Optimize>true</Optimize>
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+    <ApplicationIcon>../../desktop/Shared/Main/Images/Branding/LivingPCL.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="System.Windows.Forms" />
+    <Compile Include="Program.cs" />
+    <Compile Include="../../PCLCS/Foundation/LauncherUpdatePaths.cs" Link="LauncherUpdatePaths.cs" />
+    <Compile Include="$(BridgePayloadDirectory)/PayloadInfo.cs" Link="PayloadInfo.cs" />
+    <EmbeddedResource Include="$(BridgePayloadDirectory)/Payload.gz" LogicalName="PCLLivingFork.Payload.gz" />
+  </ItemGroup>
+  <Target Name="CheckBridgePayload" BeforeTargets="PrepareForBuild">
+    <Error Condition="'$(BridgePayloadDirectory)' == ''" Text="Build this project through scripts/Build-UpdateBridge.ps1." />
+  </Target>
+</Project>

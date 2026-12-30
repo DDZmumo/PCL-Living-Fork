@@ -11,52 +11,25 @@ public static partial class ClassicFrontend
 {
     private static Action<int> RequestSwitch { get; set; }
     public static Action PrepareWorkbench { internal get; set; }
-    public static Func<System.Windows.Controls.ScrollViewer, Action<string>, FrameworkElement> CreateLinks { internal get; set; }
-    /// <summary>Builds the workbench 3D schematic viewer (entry, loader, close, open details); the classic window hosts it in-window.</summary>
-    internal static Func<InstanceResourceEntryData, Func<CancellationToken, Task<SchematicKit.SchematicSession>>, Action, Action<Func<FrameworkElement>>, FrameworkElement> CreateSchematicPreview { get; private set; }
-    internal static Func<string, System.Xml.Linq.XElement> PrepareMarkup { get; private set; }
-    private static Func<System.Xml.Linq.XElement, UIElement> SharedMarkupLoader { get; set; }
-    internal static Func<string, Func<string, string>, string> ExpandTokens { get; private set; }
-    internal static Action PrepareSharedWebP { get; private set; }
     private static bool _wpfInitialized;
     internal static bool IsActive { get; private set; }
     internal static bool HasLiveSwitch => RequestSwitch is not null;
-    internal static UIElement RenderCustomContent(string text) => LoadMarkup(PrepareMarkup(text));
-    internal static string ExpandContentTokens(string text) => ExpandTokens(text, System.Net.WebUtility.HtmlEncode);
 
-    internal static UIElement LoadMarkup(System.Xml.Linq.XElement markup)
-    {
-        var view = SharedMarkupLoader(markup);
-        if (view is FrameworkElement root) ClassicGlassBridge.Apply(root);
-        return view;
-    }
-
-    public static void Dispatch(string type, string argument)
-    {
-        if (Enum.TryParse<PCL.CustomEvent.EventType>(type, out var action)) PCL.CustomEvent.Raise(action, argument);
-    }
-
-    public static void Configure(Func<InstanceResourceEntryData, Func<CancellationToken, Task<SchematicKit.SchematicSession>>, Action, Action<Func<FrameworkElement>>, FrameworkElement> createSchematicPreview,
-        Func<string, System.Xml.Linq.XElement> prepareMarkup, Func<System.Xml.Linq.XElement, UIElement> loadMarkup,
-        Func<string, Func<string, string>, string> expandTokens, Action prepareWebP = null)
-    {
-        CreateSchematicPreview = createSchematicPreview;
-        PrepareMarkup = prepareMarkup;
-        SharedMarkupLoader = loadMarkup;
-        ExpandTokens = expandTokens;
-        PrepareSharedWebP = prepareWebP;
+    internal static void EnsureWpfInitialized() {
+        if (_wpfInitialized) return;
+        MeloongCore.Wpf.ModernTooltipService.IsScopeActive = static () =>
+            ClassicShellFactory.Host is not { } host ||
+            !host.Session.IsSwitching && host.Session.ActiveShell == PCLCS.Applications.ShellKind.Classic;
+        MeloongCore.Wpf.Main.Init();
+        _wpfInitialized = true;
     }
 
     public static Window CreateWindow(Action<int> requestSwitch, bool switching)
     {
         System.Windows.Application.Current.Dispatcher.VerifyAccess();
-        if (!_wpfInitialized) {
-            MeloongCore.Wpf.Main.Init();
-            _wpfInitialized = true;
-        }
+        EnsureWpfInitialized();
         RequestSwitch = requestSwitch;
-        Settings.InvalidateShellCaches();
-        LauncherApplicationServices.SelectionOwner.Runtime.FolderCache = null;
+        LauncherApplicationServices.PrepareSelection(switching);
         if (!switching) ModAnimation.AniControlEnabled++;
         try {
             var window = new FormMain(switching);

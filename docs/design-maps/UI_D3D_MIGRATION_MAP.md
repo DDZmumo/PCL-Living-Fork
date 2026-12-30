@@ -138,7 +138,7 @@ flowchart LR
 
 ### 6　频谱与装饰
 
-**入口**　[频谱绘制](../../modern/Main/Glass/GlassAudioVisualizer.Frame.cs) · [更新卡片](../../modern/Main/Controls/LauncherUpdateCardBackground.cs) · [装饰回放](../../tests/PCLLF.Native.Facade.Tests/DecorationChecks.cs)
+**入口**　[频谱绘制](../../desktop/Shared/Main/Glass/GlassAudioVisualizer.Frame.cs) · [更新卡片](../../modern/Main/Controls/LauncherUpdateCardBackground.cs) · [装饰回放](../../tests/PCLLF.Native.Facade.Tests/DecorationChecks.cs)
 
 CPU 保留音频采样和 FFT。柱状和曲线频谱以最后一次成功写入的数据为准，纹理忙时在下一帧重试。颜色和透明度常量独立更新。[组件检查](../../tests/PCLLF.Modern.Wpf.Tests/DevCompositionChecks.cs)覆盖重复静音、各行变更和恢复，[像素回放](../../tests/PCLLF.Modern.Wpf.Tests/GlassPixelChecks.cs)核对幅度和染色。[启动器回放](../../tests/PCLLF.Native.Facade.Tests/RenderingAudioChecks.cs)在着色器实际挂载后检查同一绘制区域内的变化和恢复。
 

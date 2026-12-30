@@ -21,6 +21,7 @@ internal static class Program
             ("system-shell-and-web", AgentCoreTestSuites.RunSystemAndWebToolsTestsAsync),
             ("harness-midturn-steering", AgentCoreTestSuites.RunHarnessSteeringIntegrationTestsAsync),
             ("streaming-tools", AgentCoreTestSuites.RunStreamingToolsAsync),
+            ("conversation-handoff", AgentCoreTestSuites.CheckConversationHandoffAsync),
             ("context-window", AgentCoreTestSuites.CheckContextWindowAsync),
             ("approval-modes", AgentCoreTestSuites.CheckApprovalModesAsync),
             ("model-catalog-and-reasoning", AgentCoreTestSuites.RunModelCatalogAndReasoningTestsAsync),

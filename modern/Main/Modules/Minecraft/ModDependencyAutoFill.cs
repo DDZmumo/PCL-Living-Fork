@@ -74,7 +74,7 @@ namespace PCL
                     {
                         Work.Start(1);
                         PCL.ModLoader.LoaderTaskbarAdd(Work);
-                        PCL.ModMain.FrmMain.RefreshTaskButton(pulse: true);
+                        PCL.ModMain.FrmMain?.RefreshTaskButton(pulse: true);
                     });
                 using (var Registration = Token.Register(Work.Cancel))
                 {

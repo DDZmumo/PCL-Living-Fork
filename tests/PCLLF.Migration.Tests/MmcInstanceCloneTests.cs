@@ -4,16 +4,48 @@ using System.Security.Cryptography;
 using System.Text;
 using Newtonsoft.Json.Linq;
 using PCLCS;
+using PCLCS.Applications;
 using PCLLF.MMCC.Core;
 
 internal static class MmcInstanceCloneTests {
     internal static IEnumerable<(string Name, Action Run)> Cases() {
+        yield return ("MMC clone admission owns the version, game and destination through cancellation and publication", LauncherAdmission);
         yield return ("MMC clone snapshot copies current personal bytes and preserves both game roles with source-specific options", Snapshot);
         yield return ("MMC clone publishes a fresh child identity with current preferences and offline rebuilt runtime", RoundTrip);
         yield return ("MMC clone cancellation, interrupted journals, changed sources and uncertain sessions preserve both roots", Failures);
         yield return ("MMC clone uniquely recompiles an old source environment without migrating its original definition", LegacyEnvironment);
         yield return ("MMC clone preserves one indexed asset original and rebuilds its view with global caches removed", IndexedAsset);
     }
+    private static void LauncherAdmission() {
+        using Fixture fixture = new();
+        var source = fixture.Import();
+        var session = new LauncherSession();
+        var inspection = MmcInstanceInspector.Read(fixture.SourceRoot);
+        int releases = 0, decisions = 0;
+        ManagedCloneOperation Begin() => session.Backups.BeginManagedClone(inspection, "clone", new(), () => releases++);
+        using (var canceled = Begin()) {
+            Equal(true, session.Backups.HasManagedClone && session.Instances.IsLocked(fixture.SourceRoot));
+            Equal(true, session.Instances.IsLocked(source.Paths!.GameRoot) && session.Instances.IsLocked(fixture.TargetRoot));
+            Equal(true, session.TryBeginLaunch(new(fixture.SourceRoot, source.Paths.GameRoot)) == null);
+            try { canceled.Execute(new CancellationToken(true), null, () => decisions++); throw new Exception("Canceled clone ran."); }
+            catch (OperationCanceledException) { }
+            Equal(true, session.Backups.HasManagedClone);
+        }
+        Equal(1, releases);
+        Equal(false, session.Instances.IsAnyLocked);
+        using (var operation = Begin()) {
+            var result = operation.Execute(default, null, () => {
+                decisions++;
+                operation.Dispose();
+                Equal(true, session.Instances.IsLocked(fixture.TargetRoot));
+            });
+            Equal(MmcInstanceBackendStatus.Succeeded, result.Status);
+        }
+        Equal(1, decisions);
+        Equal(2, releases);
+        Equal(false, session.Backups.HasManagedClone || session.Instances.IsAnyLocked);
+    }
+
     private static void IndexedAsset() {
         using Fixture fixture = new(withAsset: true); var source = fixture.Import();
         var original = source.Definition!.DerivedOutputs.Single(value => value.Kind == MmcDerivedOutputKind.AssetObject);

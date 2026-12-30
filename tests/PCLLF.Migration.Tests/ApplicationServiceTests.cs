@@ -11,10 +11,18 @@ using LaunchService = PCLCS.Applications.LaunchApplicationService<object, object
 internal static class ApplicationServiceTests {
     internal static IEnumerable<(string Name, Action Run)> Cases() {
         foreach (var check in InstanceCatalogTests.Cases()) yield return check;
+        foreach (var check in LauncherSessionTests.Cases()) yield return check;
+        foreach (var check in LaunchRequestTests.Cases()) yield return check;
+        foreach (var check in LaunchBoundaryTests.Cases()) yield return check;
+        foreach (var check in InstallBoundaryTests.Cases()) yield return check;
+        foreach (var check in PlatformBoundaryTests.Cases()) yield return check;
+        foreach (var check in ShellLifetimeTests.Cases()) yield return check;
         foreach (var check in MicrosoftLoginNetworkTests.Cases()) yield return check;
+        foreach (var check in AccountRequestTests.Cases()) yield return check;
+        foreach (var check in SkinLibraryTests.Cases()) yield return check;
         yield return ("application launch rejects overlapping requests before changing the active session", LaunchAdmission);
         yield return ("application launch pins its target and restores it after failed admission", LaunchTarget);
-        yield return ("application commands reject wrong-thread access before any mutation", ThreadAccess);
+        yield return ("application commands run, publish and cancel on a worker without a synchronization context", WorkerCommands);
         yield return ("application selection publishes one committed instance and observes the effective folder", Selection);
         yield return ("application selection refusal and failed persistence never publish a false completion", SelectionFailures);
         yield return ("application account commands validate explicit input and expose no credential payload", Accounts);
@@ -28,7 +36,7 @@ internal static class ApplicationServiceTests {
     private static ApplicationTaskSnapshot Task(ApplicationTaskState state = ApplicationTaskState.Waiting, bool? active = false) =>
         new(17, "synthetic job", state, 0.4, active);
     private static LaunchApplicationCommands<object, object> LaunchCommands() => new() {
-        VerifyAccess = () => { }, IsActive = () => false, ReportBusy = () => { }, ResolveTarget = _ => null,
+        IsActive = () => false, ReportBusy = () => { }, ResolveTarget = _ => null,
         Start = _ => true, Cancel = () => { }, Read = () => new(Task(), null, null, false)
     };
     private static void LaunchAdmission() {
@@ -78,19 +86,71 @@ internal static class ApplicationServiceTests {
         Require(ReferenceEquals(service.Runtime.Target, startedTarget) && service.Runtime.Operation is null,
             "A fault after loader activation restored another session's target or process references.");
     }
-    private static void ThreadAccess() {
-        var ports = LaunchCommands(); int mutations = 0;
-        ports.VerifyAccess = () => throw new InvalidOperationException("synthetic wrong thread");
-        ports.ResolveTarget = _ => { mutations++; return new(); }; ports.Cancel = () => mutations++;
-        var service = new LaunchService(ports);
-        Throws<InvalidOperationException>(() => service.Start());
-        Throws<InvalidOperationException>(service.RequestCancellation);
-        Require(mutations == 0 && service.Runtime.Target is null, "Wrong-thread command mutated application state.");
+    private static void WorkerCommands() {
+        foreach (var type in new[] { typeof(LaunchApplicationCommands<,>), typeof(AccountApplicationCommands<>),
+            typeof(InstanceSelectionApplicationCommands<>) })
+            Require(type.GetField("VerifyAccess") == null, "UI access leaked back into Core application commands.");
+
+        var session = new LauncherSession();
+        var folder = Path.Combine(Path.GetTempPath(), "fixture-" + Guid.NewGuid().ToString("N"));
+        string version = Path.Combine(folder, "versions", "fixture");
+        var events = new List<string>();
+        bool running = false;
+        int worker = 0;
+        void Observe(string action) {
+            Require(Environment.CurrentManagedThreadId == worker && SynchronizationContext.Current == null,
+                "A Core command changed threads or installed a synchronization context.");
+            events.Add(action);
+        }
+
+        InstanceSelectionApplicationService<string> selection = null!;
+        selection = new(new() {
+            Session = () => session, Capture = value => new(value), Restore = item => item.Path,
+            ReadFolder = () => selection.Runtime.FolderCache!, CanSelect = _ => true,
+            SetFolder = value => { Observe("folder"); selection.Runtime.FolderCache = value; },
+            ApplySelection = value => {
+                Observe("selection");
+                selection.Runtime.Instance = value;
+                selection.AfterCommit(() => Observe("committed"));
+            }
+        });
+        selection.Changed += () => {
+            Require(!session.Selection.IsPublishing && selection.ReadSnapshot().Instance == session.Selection.ReadSnapshot().InstancePath,
+                "A selection observer saw a pending transaction.");
+            Observe("published");
+        };
+
+        var ports = LaunchCommands();
+        ports.IsActive = () => running;
+        ports.ResolveTarget = _ => selection.ReadSnapshot().Instance;
+        ports.Start = _ => { Observe("start"); return running = true; };
+        ports.Cancel = () => { Observe("stop"); running = false; };
+        var launch = new LaunchService(ports);
+        var accounts = new AccountApplicationService<object, object, object, object, object>(new() {
+            Validate = _ => { Observe("validate"); return ""; }, CanSignIn = () => true,
+            Start = _ => Observe("sign-in"), Cancel = () => Observe("cancel"),
+            SignOut = new() { CancelMicrosoft = () => Observe("cancel-ms"), Save = _ => Observe("save") }
+        });
+
+        var caller = Environment.CurrentManagedThreadId;
+        System.Threading.Tasks.Task.Factory.StartNew(() => {
+            worker = Environment.CurrentManagedThreadId;
+            Require(worker != caller && SynchronizationContext.Current == null, "Expected a worker without a dispatcher.");
+            Require(selection.SelectFolder(folder) && selection.Select(version), "Background selection refused.");
+            Require(accounts.Validate(new()) == "" && accounts.SignIn(new()), "Background sign-in refused.");
+            accounts.RequestCancellation();
+            accounts.SignOut(AccountProvider.Microsoft);
+            Require(launch.Start() && ReferenceEquals(launch.Runtime.Target, selection.Runtime.Instance), "Background launch lost its target.");
+            launch.RequestCancellation();
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default).GetAwaiter().GetResult();
+        Require(!running && events.SequenceEqual(["folder", "published", "selection", "committed", "published",
+            "validate", "validate", "sign-in", "cancel", "cancel-ms", "save", "start", "stop"]),
+            "Background command order changed or a publication/cancellation was lost.");
     }
     private static void Selection() {
         InstanceSelectionApplicationService<object> service = null!;
         var ports = new InstanceSelectionApplicationCommands<object> {
-            VerifyAccess = () => { }, CanSelect = _ => true, ReadFolder = () => "pack-effective-folder",
+            CanSelect = _ => true, ReadFolder = () => "pack-effective-folder",
             SetFolder = _ => { }, ApplySelection = value => service.Runtime.Instance = value
         };
         service = new(ports); service.Runtime.FolderCache = "ordinary-cached-folder";
@@ -102,7 +162,7 @@ internal static class ApplicationServiceTests {
     private static void SelectionFailures() {
         int writes = 0, events = 0;
         var ports = new InstanceSelectionApplicationCommands<object> {
-            VerifyAccess = () => { }, CanSelect = _ => false, ReadFolder = () => "current",
+            CanSelect = _ => false, ReadFolder = () => "current",
             SetFolder = _ => writes++, ApplySelection = _ => writes++
         };
         var service = new InstanceSelectionApplicationService<object>(ports); service.Changed += () => events++;
@@ -116,7 +176,7 @@ internal static class ApplicationServiceTests {
     private static void Accounts() {
         int starts = 0; object? received = null; bool allowed = false;
         var ports = new AccountApplicationCommands<object> {
-            VerifyAccess = () => { }, Read = () => new(AccountProvider.Microsoft, "owned user", Task(), false),
+            Read = () => new(AccountProvider.Microsoft, "owned user", Task(), false),
             Validate = input => ReferenceEquals(input, received) ? "" : "invalid input", CanSignIn = () => allowed,
             Start = _ => starts++, Cancel = () => { }, SignOut = new()
         };

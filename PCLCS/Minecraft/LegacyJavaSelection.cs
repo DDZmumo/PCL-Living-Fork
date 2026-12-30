@@ -12,70 +12,92 @@ using Newtonsoft.Json.Linq;
 namespace PCLCS;
 
 public sealed partial class LegacyJavaService<TInstance> where TInstance : class {
+    public Applications.JavaPreference CapturePreference(TInstance instance) {
+        // Migration may have to probe an installed runtime. Keep it on the worker.
+        if (!Configs.JavaMigrated.Get(host.Config(instance))) return new(-1, null);
+        int mode = host.ReadInteger("VersionArgumentJavaV2", instance);
+        return new(mode, mode == 3 ? Configs.JavaForced.Get(host.Config(instance))?.JavaExePath : null) {
+            VersionRange = mode == 1 ? host.ReadString("VersionArgumentJavaRange", instance) ?? "" : null
+        };
+    }
+
     /// <summary>Select from the original LF list, then search/download under the original shared selection lock.</summary>
     public Java? SelectOrDownloadJava(OneOf<ValueRange<Version>, TInstance> target, bool tryFixOrHint,
-                                     CancellationToken c = default, ProgressProvider? p = null) {
+                                     CancellationToken c = default, ProgressProvider? p = null, Applications.JavaPreference? preference = null) {
+        JavaSelectionIssue? problem = null;
+        bool changed = false;
+        Java? runtime = SelectCore(target, tryFixOrHint, c, p, preference,
+            issue => problem = issue, () => changed = true);
+        // No callback or dialog may run while a download owns the search gate.
+        if (changed) Changed(JavaCatalogChange.ListUpdated);
+        if (problem != null && SelectionFailed is { } listeners) {
+            var instance = target.Is<TInstance>() ? target.As<TInstance>() : null;
+            foreach (Action<TInstance?, JavaSelectionIssue> listener in listeners.GetInvocationList()) {
+                try { listener(instance, problem); }
+                catch (Exception error) { Logger.Warn(error, "处理 Java 选择结果时出错"); }
+            }
+        }
+        return runtime;
+    }
+
+    private Java? SelectCore(OneOf<ValueRange<Version>, TInstance> target, bool tryFixOrHint, CancellationToken c,
+        ProgressProvider? p, Applications.JavaPreference? preference, Action<JavaSelectionIssue> failed, Action catalogChanged) {
         try {
             if (target.Is<TInstance>()) MigrateInstanceJavaSettings(target.As<TInstance>(), c, p?.SplitTo(0.2));
             TInstance? instance = target.Is<TInstance>() ? target.As<TInstance>() : null;
             bool? x86Supported = null;
             bool SupportsArchitecture(Java java) => !java.Is32Bit || instance is null ||
                 (x86Supported ??= LegacyWindowsNatives.SupportsX86(host.JsonObject(instance)));
-            switch (instance == null ? 0 : host.ReadInteger("VersionArgumentJavaV2", instance)) {
+            int mode = preference is { Mode: >= 0 } ? preference.Mode : instance == null ? 0 : host.ReadInteger("VersionArgumentJavaV2", instance);
+            switch (mode) {
                 case 2:
                     Logger.Info($"版本设置要求使用版本文件夹中的 Java：{host.VersionPath(instance!)}");
-                    Java? javaFound = JavaUtils.SearchFoldersAsync(true, [host.VersionPath(instance!)], c, p?.SplitTo(1))
+                    Java? javaFound = JavaUtils.SearchFoldersAsync(true, [host.VersionPath(instance!)], c, p?.SplitTo(1), host.JavaDiscovery?.Invoke())
                         .Run().Where(SupportsArchitecture).OrderBy(java => java.Is32Bit).FirstOrDefault();
                     if (javaFound != null) {
                         Logger.Info($"已发现版本文件夹中的 Java：{javaFound}");
                         return javaFound;
                     }
                     if (tryFixOrHint) {
-                        host.SwitchToInstanceSetup(instance!);
-                        host.Message("该版本的版本设置选择了 “使用版本文件夹中的 Java”，但版本文件夹里没能找到 Java。\r\n请先修改实例管理中 Java 页的选择，或在版本文件夹中放一个 Java，然后再试。",
-                            "未找到 Java", true, true);
+                        failed(new(JavaSelectionIssueKind.MissingInFolder, "未找到 Java", "该版本的版本设置选择了 “使用版本文件夹中的 Java”，但版本文件夹里没能找到 Java。\r\n请先修改实例管理中 Java 页的选择，或在版本文件夹中放一个 Java，然后再试。"));
                     }
                     return null;
 
                 case 3:
                     Java? chosenJava = Configs.JavaForced.Get(host.Config(instance!));
                     Logger.Info($"版本设置中强制指定的 Java：{host.VersionPath(instance!)} → {chosenJava}");
+                    if (preference is { Mode: 3 } && !PathUtils.IsSame(chosenJava?.JavaExePath, preference.Executable))
+                        throw new IOException("指定的 Java 已发生变化，请重新启动。");
                     if (chosenJava == null) {
                         if (tryFixOrHint) {
-                            host.SwitchToInstanceSetup(instance!);
-                            host.Message("该版本的版本设置选择了 “使用指定的 Java”，但还没有指定任何 Java。\r\n请先选择你想使用的 Java，然后再试。",
-                                "未选择 Java", true, true);
+                            failed(new(JavaSelectionIssueKind.Unspecified, "未选择 Java", "该版本的版本设置选择了 “使用指定的 Java”，但还没有指定任何 Java。\r\n请先选择你想使用的 Java，然后再试。"));
                         }
                         p?.Skip();
                         return null;
                     }
                     if (!Configs.JavaList.Get()!.Contains(chosenJava)) {
                         Configs.JavaForced.Reset(host.Config(instance!));
-                        host.UpdateJavaLists();
+                        catalogChanged();
                         if (tryFixOrHint) {
-                            host.SwitchToInstanceSetup(instance!);
-                            Logger.Error("版本设置中指定的 Java 不在 Java 列表中，请重新选择一个 Java！", LogBehavior.Alert);
+                            failed(new(JavaSelectionIssueKind.Removed, "未找到 Java", "版本设置中指定的 Java 不在 Java 列表中，请重新选择一个 Java！"));
                         }
                         p?.Skip();
                         return null;
                     }
                     if (!chosenJava.CheckAsync(c).Run()) {
                         Configs.JavaForced.Reset(host.Config(instance!));
-                        host.UpdateJavaLists();
+                        catalogChanged();
                         if (tryFixOrHint) {
-                            host.SwitchToInstanceSetup(instance!);
-                            Logger.Error("版本设置中指定的 Java 已无法使用，请重新选择一个 Java，然后再试。", LogBehavior.Alert);
+                            failed(new(JavaSelectionIssueKind.NotUsable, "无法使用 Java", "版本设置中指定的 Java 已无法使用，请重新选择一个 Java，然后再试。"));
                         } else {
-                            Logger.Error("版本设置中指定的 Java 已无法使用，请重新选择一个 Java！", LogBehavior.Toast);
+                            Changed(JavaCatalogChange.PreferenceReset);
                         }
                         p?.Finish();
                         return null;
                     }
                     if (!SupportsArchitecture(chosenJava)) {
                         if (tryFixOrHint) {
-                            host.SwitchToInstanceSetup(instance!);
-                            host.Message("此实例的支持库需要 64 位 Java。请在实例的 Java 设置中选择 64 位版本。",
-                                "需要 64 位 Java", true, true);
+                            failed(new(JavaSelectionIssueKind.IncompatibleArchitecture, "需要 64 位 Java", "此实例的支持库需要 64 位 Java。请在实例的 Java 设置中选择 64 位版本。"));
                         }
                         p?.Skip();
                         return null;
@@ -85,13 +107,16 @@ public sealed partial class LegacyJavaService<TInstance> where TInstance : class
 
                 default:
                     var (range, recommendedComponent) = instance is not null
-                        ? GetJavaRequirement(instance)
+                        ? GetJavaRequirement(instance, managed: false, retireMinecraft: false, retireForge: false, admitted: preference)
                         : (target.As<ValueRange<Version>>(), (string?)null);
                     Logger.Info($"自动选择以下范围的 Java：{range} {recommendedComponent}");
                     if (range.IsEmpty()) throw new Exception("Java 版本需求存在冲突，导致没有任何可能适配的 Java，请查看 PCL 的日志了解详细信息！");
-                    int gcOverride = instance is null ? 0 : host.ReadInteger("VersionAdvanceGC", instance);
-                    bool preferHotSpot = instance is not null &&
-                        (gcOverride > 0 ? gcOverride != 4 : host.ReadInteger("LaunchAdvanceGC", instance) != 3);
+                    int? collector = preference?.GarbageCollector;
+                    if (instance != null && collector == null) {
+                        int local = host.ReadInteger("VersionAdvanceGC", instance);
+                        collector = local > 0 ? local - 1 : host.ReadInteger("LaunchAdvanceGC", instance);
+                    }
+                    bool preferHotSpot = instance is not null && collector != 3;
                     ConcurrentList<Java>? checkedList = null;
                     List<Java>? checkedEntries = null;
                     Java? SelectJavaFromJavaList() {
@@ -131,7 +156,7 @@ public sealed partial class LegacyJavaService<TInstance> where TInstance : class
                         return fallback;
                     }
                     p?.Set(0.25);
-                    int previousSearches = Volatile.Read(ref completedJavaSearches);
+                    int previousSearches = Volatile.Read(ref selection.CompletedSearches);
                     var worker = host.RefreshWorker();
                     bool joining = worker.Running;
                     // LF's first range-only wait ignores cancellation and an empty lookup returns null.
@@ -142,14 +167,14 @@ public sealed partial class LegacyJavaService<TInstance> where TInstance : class
                     if (result != null) { p?.Skip(); return result; }
                     if (canceledDuringWait) return null;
 
-                    javaLock.Wait(c);
+                    selection.Lookup.Wait(c);
                     try {
                         c.ThrowIfCancellationRequested();
                         result = SelectJavaFromJavaList();
                         if (result != null) { p?.Skip(); return result; }
                         // A successful global refresh covers concurrent misses, even for
                         // different ranges. A later, independent request can still rescan.
-                        if (!joinedSearch && previousSearches == completedJavaSearches) {
+                        if (!joinedSearch && previousSearches == selection.CompletedSearches) {
                             worker = host.RefreshWorker();
                             // RedoableWorker.Start cancels an active scan. Check and start
                             // under its state lock, then wait outside the lock.
@@ -161,18 +186,18 @@ public sealed partial class LegacyJavaService<TInstance> where TInstance : class
                                 }
                             }
                             worker.WaitIfRunning(cancellationToken: c);
-                            if (worker.LastSucceeded) Interlocked.Increment(ref completedJavaSearches);
+                            if (worker.LastSucceeded) Interlocked.Increment(ref selection.CompletedSearches);
                             result = SelectJavaFromJavaList();
                             if (result != null) { p?.Skip(); return result; }
                         }
                         if (!tryFixOrHint) return null;
 
                         Logger.Warn("电脑中没有合适的 Java，开始获取 Mojang 提供的 Java 下载列表");
-                        downloadListWorker ??= new RedoableWorker<List<LegacyJavaRuntime>>(DownloadRuntimeIndex);
-                        if (!downloadListWorker.HasSucceeded) downloadListWorker.Start(c, p?.SplitTo(0.4));
-                        downloadListWorker.WaitIfRunning(cancellationToken: c);
+                        selection.Index ??= new RedoableWorker<List<LegacyJavaRuntime>>(DownloadRuntimeIndex);
+                        if (!selection.Index.HasSucceeded) selection.Index.Start(c, p?.SplitTo(0.4));
+                        selection.Index.WaitIfRunning(cancellationToken: c);
                         p?.Set(0.4, skiped: true);
-                        List<LegacyJavaRuntime> components = downloadListWorker.LastResult;
+                        List<LegacyJavaRuntime> components = selection.Index.LastResult;
                         // javaVersion.component names the manifest key, not the runtime's build number.
                         // A recommendation never overrides the effective loader / user version range.
                         var compatible = components.Where(component => range.Contains(component.JavaVersion))
@@ -184,21 +209,19 @@ public sealed partial class LegacyJavaService<TInstance> where TInstance : class
                         if (javaToDownload == null) {
                             if (compatible.Count > 0) {
                                 var path = Path.Combine(compatible[0].BaseDirectory, "bin", "java.exe");
-                                host.Message($"符合要求的 Java 已从列表中手动移除。\r\n如需恢复，请在【设置 → Java】中导入 {path}，或下载其他符合要求的 Java。",
-                                    "需要手动安装 Java", true, false);
+                                failed(new(JavaSelectionIssueKind.ManuallyRemoved, "需要手动安装 Java", $"符合要求的 Java 已从列表中手动移除。\r\n如需恢复，请在【设置 → Java】中导入 {path}，或下载其他符合要求的 Java。"));
                                 p?.Skip();
                                 return null;
                             }
                             Logger.Warn("Mojang 提供的 Java 列表中没有合适的 Java，无法自动下载");
-                            host.Message($"PCL 没能找到合适的 Java。\r\n请在【设置 → Java】中下载或导入{DescribeRequirement(range)}。",
-                                "需要手动安装 Java", false, false);
+                            failed(new(JavaSelectionIssueKind.NoCompatibleDownload, "需要手动安装 Java", $"PCL 没能找到合适的 Java。\r\n请在【设置 → Java】中下载或导入{DescribeRequirement(range)}。"));
                             return null;
                         }
                         var plan = CreateDownloadPlan(javaToDownload);
                         Java? UnableToUse(string reason) {
                             string message = $"{javaToDownload.ComponentName}：{reason}\r\n请在【设置 → Java】中下载或导入符合要求的 64 位 Java。需要{DescribeRequirement(range)}。";
                             Logger.Warn(message);
-                            host.Message(message, "无法使用自动安装的 Java", true, false);
+                            failed(new(JavaSelectionIssueKind.IncompleteInstallation, "无法使用自动安装的 Java", message));
                             p?.Skip();
                             return null;
                         }
@@ -221,12 +244,12 @@ public sealed partial class LegacyJavaService<TInstance> where TInstance : class
                             return UnableToUse($"检测到的 Java 架构（{installed.Architecture ?? "未知"}）与下载目标 x64 不符。");
                         if (!RegisterDownloadedJava(installed, c, WindowsJavaDiscovery.ActualExecutable))
                             return UnableToUse("此 Java 已从列表中手动移除。");
-                        host.UpdateJavaLists();
+                        catalogChanged();
                         Logger.Info($"已选定下载的 Java：{installed}");
                         p?.Finish();
                         return installed;
                     } finally {
-                        javaLock.Release();
+                        selection.Lookup.Release();
                     }
             }
         } catch (Exception ex) {

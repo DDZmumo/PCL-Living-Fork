@@ -96,20 +96,17 @@ internal sealed class GlassFavoriteBatchView : Grid, IGlassDialogContent, IGlass
     }
 
 
-    private static bool IsPackIcon(string? address) => address is not null &&
-        (address.StartsWith("pack://", StringComparison.OrdinalIgnoreCase) || address.StartsWith("/LivingPCL;component/", StringComparison.OrdinalIgnoreCase));
-
     // File icons decode into frozen bitmaps, which is safe on a worker thread; pack icons wait for the UI thread.
     private static ImageSource? PreloadIcon(Instance instance)
     {
-        try { return IsPackIcon(instance.Logo) ? null : GlassShellRuntime.LoadInstanceIcon(instance.Logo, instance.PathVersion); }
+        try { return MyBitmap.IsPackImage(instance.Logo) ? null : GlassShellRuntime.LoadInstanceIcon(instance.Logo, instance.PathVersion); }
         catch (Exception) { return null; }
     }
 
     private ImageSource? IconOf(Instance instance)
     {
         if (_icons.TryGetValue(instance, out var icon) && icon is not null) return icon;
-        if (!IsPackIcon(instance.Logo)) return null;
+        if (!MyBitmap.IsPackImage(instance.Logo)) return null;
         if (!PackIcons.TryGetValue(instance.Logo!, out icon)) PackIcons[instance.Logo!] = icon = GlassShellRuntime.LoadInstanceIcon(instance.Logo, instance.PathVersion);
         return icon;
     }

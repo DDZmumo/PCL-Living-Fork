@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using MeloongCore;
 using MeloongCore.Extensions;
+using PCLCS.Applications;
 
 namespace PCLCS;
 
@@ -31,43 +32,47 @@ public sealed partial class MinecraftInstallEngine<TLoader, TNetFile, TInstance,
             }
             ValidateModification();
             string targetFolder = instance.PathIndie;
-            List<TLoader> loaders = new() { Task<int, int>("检查 Natives 文件占用", _ => {
+            var versionBinding = Applications.DirectoryBinding.Capture(instance.PathVersion);
+            var gameBinding = Applications.DirectoryBinding.Capture(targetFolder);
+            string instanceParent = Path.GetDirectoryName(versionBinding.LogicalPath)!;
+            string minecraftFolder = Path.GetDirectoryName(instanceParent)!;
+            string? newName = request.NewInstanceName;
+            string[] targets = newName is null ? [instance.PathVersion, targetFolder] :
+                [instance.PathVersion, targetFolder, Applications.OrdinaryInstanceRename.Destination(instance.PathVersion, newName)];
+            Applications.ComponentInstallation? modification = null;
+            List<TLoader> loaders = new() { Task<int, int>("检查 Natives 文件占用", task => {
+                versionBinding.Validate(instance.PathVersion);
+                gameBinding.Validate(instance.PathIndie);
+                instance.Config.Save();
+                modification = new(instance.PathVersion, targetFolder, instance.GetJsonPath(), task.Cancellation());
                 foreach (string file in DirectoryUtils.EnumerateFiles(host.NativesFolder(instance), includeSubDirectories: true, searchPattern: "*.dll"))
                     if (!FileUtils.IsAvailable(file)) throw new Exception("Natives 文件正在被占用，请关闭游戏后再次尝试：" + file);
             }, show: false) };
             string buildFolder = host.RequestTempFolder(false) + instance.Name + "\\";
-            TRequest build = new() { NewInstanceName = instance.Name, InstanceFolder = buildFolder, Components = request.Components, MinecraftJson = request.MinecraftJson, ForgeEntry = request.ForgeEntry,
+            TRequest build = new() { NewInstanceName = instance.Name, InstanceFolder = buildFolder, MinecraftFolder = minecraftFolder, Components = request.Components, MinecraftJson = request.MinecraftJson, ForgeEntry = request.ForgeEntry,
                 NeoForgeEntry = request.NeoForgeEntry, FabricApi = request.FabricApi, OptiFabric = request.OptiFabric, LiteLoaderEntry = request.LiteLoaderEntry, IsIntermediateOutput = true };
             loaders.AddRange(McInstallLoadersGet(build));
             bool renameFailed = false;
-            loaders.Add(Task<int, int>("修改版本", _ => {
+            TInstance? updated = null;
+            string? backup = null;
+            loaders.Add(Task<int, int>("修改版本", task => {
                 ValidateModification();
-                CommitModification(instance, Configs.McInstallManifest.Get(host.NewInstance(buildFolder).Config)!, buildFolder, targetFolder, ValidateModification);
-                TInstance? updated;
-                if (request.NewInstanceName is null) updated = host.NewInstance(instance.PathVersion).Load();
+                versionBinding.Validate(instance.PathVersion);
+                gameBinding.Validate(instance.PathIndie);
+                backup = CommitModification(instance, Configs.McInstallManifest.Get(host.NewInstance(buildFolder).Config)!, buildFolder, targetFolder,
+                    ValidateModification, task.Cancellation(), modification ?? throw new IOException("缺少已核验的组件修改计划。"));
+                if (newName is null) updated = host.NewInstance(instance.PathVersion).Load();
                 else {
-                    try { updated = instance.Rename(request.NewInstanceName); }
+                    try { updated = instance.RenameWithinLease(newName); }
                     catch (Exception error) {
-                        renameFailed = true; Logger.Warn(error, "版本修改成功，但重命名为 " + request.NewInstanceName + " 失败：" + error.GetDisplay(false), LogBehavior.None);
+                        renameFailed = true; Logger.Warn(error, "版本修改成功，但重命名为 " + newName + " 失败：" + error.GetDisplay(false), LogBehavior.None);
                         updated = host.NewInstance(instance.PathVersion).Load();
                     }
                 }
                 updated ??= host.NewInstance(instance.PathVersion).Load();
-                host.RunInUiWait(() => {
-                    host.WriteIni(host.MinecraftFolder() + "PCL.ini", "InstanceCache", "");
-                    TInstance? page = host.InstancePage();
-                    if (page is not null && PathUtils.IsSame(page.PathVersion, instance.PathVersion)) host.SetInstancePage(updated);
-                    TInstance? selected = host.SelectedInstance();
-                    if (selected is not null && PathUtils.IsSame(selected.PathVersion, instance.PathVersion)) host.SetSelectedInstance(updated);
-                });
+                InvalidateCatalog(minecraftFolder);
             }, 1, block: true));
             TLoader loader = Combo<string>(instance.Name + " 修改", loaders);
-            host.Loaders.OnStateChanged(loader, current => {
-                int state = host.Loaders.State(current);
-                if (state == host.States.Finished) Hint(host.Loaders.Name(current) + (renameFailed ? "成功，但重命名失败！" : "成功！"), 2);
-                else if (state == host.States.Failed) Message(host.Loaders.Error(current)!.GetDisplay(true), host.Loaders.Name(current) + "失败", true);
-                else if (state == host.States.Canceled) Hint(host.Loaders.Name(current) + "已取消！");
-            });
             var workload = host.FileWorkload(loader, instance.PathVersion);
             RedoableWorker worker = new(() => {
                 void Cancel() => host.Loaders.Cancel(loader);
@@ -75,70 +80,91 @@ public sealed partial class MinecraftInstallEngine<TLoader, TNetFile, TInstance,
                 using var loaderWriter = components ? PackGuard.TrackWriter(PackFeature.Loader, Cancel) : null;
                 workload();
             });
-            if (host.TryAcquire(worker, instance.PathVersion)) {
-                worker.Stopped += () => host.RunInUi(host.RefreshInstanceList);
-                worker.Start(); host.RefreshInstanceList();
+            void Refresh() {
+                if (host.Loaders.State(loader) == host.States.Waiting) return;
+                // A late cancellation cannot undo a committed transaction.
+                var state = backup is not null ? InstallationState.Succeeded : CompletionState(loader);
+                host.Session().CompleteInstallation(new(InstallationOperation.Modify, host.Loaders.Name(loader),
+                    updated?.PathVersion ?? instance.PathVersion, state) {
+                    GameRoot = minecraftFolder, PreviousPath = instance.PathVersion,
+                    RenameFailed = renameFailed, Backup = backup, Failure = host.Loaders.Error(loader)?.GetDisplay(true)
+                }, updated?.CaptureSelection());
+            }
+            if (host.StartModification != null) {
+                if (!host.StartModification(worker, targets, Refresh)) return false;
+            } else if (host.TryAcquire(worker, instance.PathVersion)) {
+                worker.Stopped += Refresh;
+                worker.Start();
             } else { Logger.Error("版本被其他 Worker 占用，版本修改失败"); return false; }
-            host.Loaders.AddTaskbar<string>(loader); host.RefreshDownload(); host.RibbleDownload(); return true;
-        } catch (Exception error) { host.RefreshInstanceList(); Logger.Error(error, "开始修改版本失败", LogBehavior.Toast); return false; }
+            host.Loaders.AddTaskbar<string>(loader);
+            return true;
+        } catch (Exception error) { Logger.Error(error, "开始修改版本失败", LogBehavior.Toast); return false; }
     }
     public void McInstallCommit(TInstance instance, McInstallManifest newManifest, string buildFolder, string targetFolder) =>
-        CommitModification(instance, newManifest, buildFolder, targetFolder, null);
-    private void CommitModification(TInstance instance, McInstallManifest newManifest, string buildFolder, string targetFolder, Action? validate) {
+        CommitModification(instance, newManifest, buildFolder, targetFolder, null, CancellationToken.None, null);
+    private string CommitModification(TInstance instance, McInstallManifest newManifest, string buildFolder, string targetFolder,
+        Action? validate, CancellationToken token, Applications.ComponentInstallation? plan) {
         MmcInstanceCapabilities.RequireLegacy(instance.PathVersion, "组件修改");
         MmcInstanceCapabilities.RequireLegacyContainingInstance(targetFolder, "组件修改");
-        host.BeforeMinecraftChange(instance, instance.Version.VanillaName, newManifest.Components.MinecraftVersion, CancellationToken.None);
-        host.CaptureEnvironment(instance, "修改游戏组件前", CancellationToken.None);
-        IEnumerable<McInstallManifest.ManagedFile> oldFiles = Configs.McInstallManifest.Get(instance.Config)?.ManagedFiles ?? Array.Empty<McInstallManifest.ManagedFile>();
-        IReadOnlyList<McInstallManifest.ManagedFile> newFiles = newManifest.ManagedFiles;
-        List<string> deletes = new(); List<(string Source, string Target)> moves = new();
-        foreach (var file in newFiles) moves.Add((Path.Combine(buildFolder, file.RelativePath), Path.Combine(targetFolder, file.RelativePath)));
-        HashSet<string> newPaths = new(newFiles.Select(file => file.RelativePath));
-        foreach (var file in oldFiles) if (!newPaths.Contains(file.RelativePath)) deletes.Add(PathUtils.ForCompare(Path.Combine(targetFolder, file.RelativePath)));
-        validate?.Invoke();
-        if (DirectoryUtils.Exists(buildFolder + "resources\\")) DirectoryUtils.Copy(buildFolder + "resources\\", targetFolder + "resources\\");
-        string oldJson = instance.GetJsonPath();
-        deletes.Add(oldJson); deletes.Add(Path.ChangeExtension(oldJson, ".jar")); deletes.Add(instance.PathVersion + instance.Name + ".jar");
-        deletes = deletes.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        token.ThrowIfCancellationRequested();
+        if (plan is null) {
+            instance.Config.Save();
+            plan = new(instance.PathVersion, targetFolder, instance.GetJsonPath(), token);
+        }
+        plan.Validate(instance.PathVersion, instance.PathIndie);
+        host.BeforeMinecraftChange(instance, instance.Version.VanillaName, newManifest.Components.MinecraftVersion, token);
+        plan.Validate(instance.PathVersion, instance.PathIndie);
+        host.CaptureEnvironment(instance, "修改游戏组件前", token);
+        plan.Validate(instance.PathVersion, instance.PathIndie);
         instance.Config.Save();
-        foreach (string path in deletes) FileUtils.Delete(path, true);
-        FileUtils.Move(buildFolder + instance.Name + ".jar", instance.PathVersion + instance.Name + ".jar");
-        FileUtils.Move(buildFolder + instance.Name + ".json", oldJson);
-        foreach (var file in moves) { DirectoryUtils.Create(PathUtils.RemoveLastPart(file.Target)); FileUtils.Copy(file.Source, file.Target); }
-        List<McInstallManifest.ManagedFile> managed = newFiles.Select(file => new McInstallManifest.ManagedFile(file.RelativePath, file.Sha1, FileUtils.GetInfo(Path.Combine(targetFolder, file.RelativePath)).LastWriteTimeUtc, file.Component)).ToList();
-        Configs.McInstallManifest.Set(new McInstallManifest(newManifest.SchemaVersion, newManifest.Components, newManifest.LastModifiedUtc, managed), instance.Config); instance.Config.Save();
+        string backup = plan.Commit(host.ModificationTransactions, newManifest, buildFolder, token, validate);
+        Logger.Info("游戏组件修改完成，原文件备份：" + backup);
+        return backup;
     }
-    public void LoaderStateChangedHintOnly(TLoader loader) {
+    private void SaveCompleted(TLoader loader) {
         int state = host.Loaders.State(loader);
-        if (state == host.States.Finished) Hint(LauncherText.Format("{0}成功！", host.Loaders.Name(loader)), 2);
-        else if (state == host.States.Failed) Hint(LauncherText.Format("{0}失败：{1}", host.Loaders.Name(loader), host.Loaders.Error(loader)!.GetDisplay(false)), 1);
-        else if (state == host.States.Canceled) Hint(LauncherText.Format("{0}已取消！", host.Loaders.Name(loader)));
+        if (state == host.States.Loading || state == host.States.Waiting) return;
+        host.Session().CompleteInstallation(new(InstallationOperation.Save, host.Loaders.Name(loader), "", CompletionState(loader)) {
+            Failure = host.Loaders.Error(loader)?.GetDisplay(false)
+        });
+    }
+    private InstallationState CompletionState(TLoader loader) {
+        int state = host.Loaders.State(loader);
+        return state == host.States.Finished ? InstallationState.Succeeded :
+            state == host.States.Canceled ? InstallationState.Canceled : InstallationState.Failed;
+    }
+    private void InvalidateCatalog(string root) {
+        try { host.WriteIni(Path.Combine(root, "PCL.ini"), "InstanceCache", ""); }
+        catch (Exception error) { Logger.Warn(error, "安装已完成，更新实例列表缓存失败"); }
     }
     public void McInstallState(TLoader loader) {
         int state = host.Loaders.State(loader);
-        if (state == host.States.Loading) return;
-        string selected = host.MinecraftFolder();
-        string instanceFolder = host.CleanupInput(loader);
-        string? versions = string.IsNullOrEmpty(instanceFolder) ? null : Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(instanceFolder));
-        string? installRoot = string.Equals(Path.GetFileName(versions), "versions", StringComparison.OrdinalIgnoreCase) ? Path.GetDirectoryName(versions) : null;
-        if (state == host.States.Finished) { host.WriteIni(Path.Combine(installRoot ?? selected, "PCL.ini"), "InstanceCache", ""); Hint(LauncherText.Format("{0}成功！", host.Loaders.Name(loader)), 2); }
-        else if (state == host.States.Failed) Message(host.Loaders.Error(loader)!.GetDisplay(true), LauncherText.Format("{0}失败", host.Loaders.Name(loader)), true);
-        else if (state == host.States.Canceled) Hint(LauncherText.Format("{0}已取消！", host.Loaders.Name(loader)));
-        McInstallFailedClearFolder(loader);
-        if (installRoot is null || PathUtils.IsSame(installRoot, host.MinecraftFolder())) host.RefreshInstanceList();
+        if (state == host.States.Loading || state == host.States.Waiting) return;
+        string folder = host.CleanupInput(loader);
+        string? versions = string.IsNullOrEmpty(folder) ? null : Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(folder));
+        string? root = string.Equals(Path.GetFileName(versions), "versions", StringComparison.OrdinalIgnoreCase) ? Path.GetDirectoryName(versions) : null;
+        if (state == host.States.Finished && root != null) InvalidateCatalog(root);
+        var result = new InstallationReport(InstallationOperation.Install, host.Loaders.Name(loader), folder, CompletionState(loader)) {
+            GameRoot = root, Failure = host.Loaders.Error(loader)?.GetDisplay(true)
+        };
+        void Publish() => host.Session().CompleteInstallation(result);
+        if (state == host.States.Finished) Publish();
+        else ScheduleCleanup(loader, Publish);
     }
     public void McInstallFailedClearFolder(object loader) {
         int state = host.CleanupState(loader);
-        if (state != host.States.Failed && state != host.States.Canceled) return;
+        if (state == host.States.Failed || state == host.States.Canceled) ScheduleCleanup(loader, null);
+    }
+    private void ScheduleCleanup(object loader, Action? finished) {
         void Cleanup() {
             try {
                 Thread.Sleep(1000);
                 string folder = host.CleanupInput(loader);
                 var tasks = host.CleanupTasks(loader).ToArray();
                 if (OrdinaryInstallCleanupProof.HasExclusiveClaim(tasks)) host.DrainOwnedInstall(tasks);
-                MmcInstanceInspection management = MmcInstanceInspector.Read(folder);
-                bool known = OrdinaryInstallCleanupProof.TryAuthorize(tasks, folder, out bool hasProof, out string? refusal);
-                if (hasProof ? !known : !management.IsLegacy || !management.Management.CanUseLegacyBackend) {
+                // An unmarked directory is not evidence of ownership, even when
+                // it happens to contain an otherwise ordinary version.
+                if (!OrdinaryInstallCleanupProof.TryAuthorize(tasks, folder, out _, out string? refusal)) {
                     Logger.Warn("保留 MMC 或尚未确认归属的安装现场，等待其专用恢复流程：" + folder);
                     if (refusal is not null) Logger.Warn(refusal);
                     return;
@@ -146,6 +172,7 @@ public sealed partial class MinecraftInstallEngine<TLoader, TNetFile, TInstance,
                 if (DirectoryUtils.Exists(Path.Combine(folder, "saves")) || DirectoryUtils.Exists(Path.Combine(folder, "versions"))) Logger.Warn("由于版本已被独立启动，不清理版本文件夹：" + folder);
                 else { Logger.Warn("由于下载失败或取消，清理版本文件夹：" + folder); DirectoryUtils.Delete(folder); }
             } catch (Exception error) { Logger.Warn(error, "下载失败或取消后清理版本文件夹失败"); }
+            finally { finished?.Invoke(); }
         }
         if (loader is Loaders.ILegacyTaskbarWork tracked) tracked.ScheduleTaskbarWork(host.RunInThread, Cleanup);
         else host.RunInThread(Cleanup);

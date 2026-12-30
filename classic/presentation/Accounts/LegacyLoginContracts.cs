@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Net.Http;
+using PCLCS.Applications;
 
 namespace PCLLF.Presentation.Accounts;
 
@@ -52,13 +52,10 @@ public sealed class LegacyLoginHost<TLegacy, TMs, TServer> {
     public Action<bool, bool> RefreshLaunchPage = null!;
     public Action<string> OpenWebsite = null!;
     public Action<string, LegacyLoginHint> Hint = null!;
-    public Action<Exception>? MicrosoftLoginFailed;
     public Action<Action> RunInUi = null!, RunInUiWait = null!, RunInThread = null!;
     public Action<Action, string> RunInNewThread = null!;
     public LegacyLoginTaskPort MsLogin = null!, NideLogin = null!, AuthLogin = null!, MainLogin = null!, Launch = null!;
-    public Func<string> MsAccessToken = null!, MsUuid = null!, MsProfileJson = null!;
-    public Action<string> SetMsProfileJson = null!;
-    public Func<string, HttpMethod, object?, string?, Dictionary<string, string>?, string> RequestRetry = null!;
+    public Func<SkinLibraryService.MicrosoftEdit> BeginAppearance = null!;
 }
 public sealed class LegacyOfflineLoginView {
     public Func<bool> IsReloaded = null!;
@@ -82,13 +79,11 @@ public sealed class LegacyMicrosoftLoginView {
     public Func<int> SelectedIndex = null!;
     public Action<int> SelectIndex = null!;
     public Action ClearItems = null!, AddNewAccount = null!;
-    public Action<string, Func<string>> AddAccount = null!;
+    public Action<string> AddAccount = null!;
     public Func<object?> SelectedItem = null!;
     public Func<bool> HasPresenter = null!;
     public Func<object?, bool> IsAccountItem = null!, IsNewAccountItem = null!;
-    public Func<object?, string> AccountName = null!, AccountToken = null!;
+    public Func<object?, string> AccountName = null!;
     public Func<object?, object?> NewAccountContent = null!;
     public Action<object?> SetPresenterContent = null!;
-    public Action<bool> EnableAccounts = null!, EnableLogin = null!;
-    public Action<string> SetLoginText = null!;
 }

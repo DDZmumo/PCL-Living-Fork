@@ -2,6 +2,7 @@ using System.Collections;
 using System.Collections.Concurrent;
 using MeloongCore;
 using PCLCS;
+using PCLCS.Platform;
 
 // Actual production C024c engines and unchanged pinned Shared. Original LF behavior,
 // including partial writes and VB conversions, remains the compatibility contract.
@@ -18,7 +19,9 @@ internal static partial class LegacyFoundationTests {
         yield return ("INI preserves Shared file addresses for native paths and Unix literal Windows names", () => InFixture(IniFileAddresses));
         yield return ("INI verified writes preserve bytes and cache on failure and merge concurrent ordinary writes", () => InFixture(IniTransactions));
         yield return ("native drop paths keep long Unicode names and always release the drop handle", DropPaths);
-        yield return ("crash output falls back to Explorer in both views", () => InFixture(CrashOutput));
+        yield return ("crash output resolves live and missing files and falls back to Explorer", () => InFixture(CrashOutput));
+        yield return ("headless crash report exports redacted evidence without leaking previous selections", () => InFixture(CrashArchive));
+        yield return ("crash export cancellation or read failure preserves the previous archive", () => InFixture(CrashArchiveFailure));
         yield return ("modern snapshot names map to manifest IDs without rewriting legacy names", SnapshotNames);
         yield return ("pack import keeps arguments and routes optional files by name", PackImport);
         if (OperatingSystem.IsWindows())
@@ -226,12 +229,15 @@ internal static partial class LegacyFoundationTests {
     var expected = new InvalidOperationException("original-task-failure");
     try { LegacyBaseOperations.GetResultWithTimeout(Task.FromException<int>(expected), new CancellationTokenSource(), 1000); throw new Exception("expected task failure"); }
     catch (InvalidOperationException ex) { Assert(ReferenceEquals(ex, expected), "unwrapped task failure identity"); }
-    if (OperatingSystem.IsLinux()) {
-        using (var shellDefault = LegacyBaseOperations.StartProcess("/bin/true")) {
+    if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS()) {
+        string executable = OperatingSystem.IsMacOS() ? "/usr/bin/true" : "/bin/true";
+        Throws<PlatformNotSupportedException>(() => WindowsShell.OpenExplorer(root));
+        Throws<PlatformNotSupportedException>(() => WindowsShell.RunAsAdmin("", executable));
+        using (var shellDefault = WindowsShell.StartProcess(executable)) {
             Assert(shellDefault.WaitForExit(3000) && shellDefault.ExitCode == 0 && shellDefault.StartInfo.UseShellExecute, "actual string StartProcess keeps Framework shell default");
         }
         var supplied = new System.Diagnostics.ProcessStartInfo("/bin/sh", "-c \"printf fixture\"") { UseShellExecute = false, RedirectStandardOutput = true, WorkingDirectory = root };
-        using var redirected = LegacyBaseOperations.StartProcess(supplied);
+        using var redirected = WindowsShell.StartProcess(supplied);
         string stdout = redirected.StandardOutput.ReadToEnd();
         Assert(redirected.WaitForExit(3000) && redirected.ExitCode == 0 && stdout == "fixture" && !supplied.UseShellExecute && ReferenceEquals(redirected.StartInfo, supplied), "actual caller PSI/redirect identity preserved");
     }

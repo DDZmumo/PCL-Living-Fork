@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.IO;
-using System.Runtime.InteropServices;
 using System.Windows.Media.Imaging;
 
 namespace SchematicKit;
@@ -65,32 +64,20 @@ public static class SchematicService
 
     public static Task<SchematicSession> LoadAsync(string path, string? jarPath, string? modsDirectory, CancellationToken token = default) =>
         Task.Run(() => {
-            SchematicFormat format = SchematicFormats.GetFormat(path);
-            if (format == SchematicFormat.Unknown) throw new InvalidDataException("不支持的投影文件格式。");
-            var root = SchematicNbt.Read(path, format, token);
-            var metadata = SchematicMetadata.Read(root, format);
-            var data = SchematicParser.Read(root, format, token, metadata.TotalBlocks);
+            var (data, metadata) = SchematicReader.Read(path, token);
             TextureAtlas? textures = null;
             try {
                 SchematicBlockCount[] counts = [];
                 if (!data.IsEmpty && data.Error is null)
                 {
-                    var blockTypes = new Dictionary<string, (int Count, string? Properties)>(StringComparer.Ordinal);
-                    foreach (var block in data.Blocks)
-                    {
-                        token.ThrowIfCancellationRequested();
-                        ref var type = ref CollectionsMarshal.GetValueRefOrAddDefault(blockTypes, block.Name, out var exists);
-                        if (!exists) type.Properties = block.Properties;
-                        type.Count++;
-                    }
-
-                    var sortedTypes = blockTypes.OrderByDescending(entry => entry.Value.Count).ToArray();
-                    textures = TextureAtlas.Build(blockTypes.Keys, jarPath, modsDirectory, token);
-                    counts = new SchematicBlockCount[sortedTypes.Length];
+                    var sortedTypes = SchematicReader.Count(data, token);
+                    textures = TextureAtlas.Build(sortedTypes.Select(item => item.Name), jarPath, modsDirectory, token);
+                    counts = new SchematicBlockCount[sortedTypes.Count];
                     var countIndex = 0;
-                    foreach (var (id, type) in sortedTypes)
+                    foreach (var type in sortedTypes)
                     {
                         token.ThrowIfCancellationRequested();
+                        string id = type.Name;
                         counts[countIndex++] = new SchematicBlockCount(id, textures.GetBlockName(id, jarPath), type.Count, textures)
                         {
                             Model = textures.Models.Get(id, type.Properties)
@@ -115,12 +102,5 @@ public static class SchematicService
         if (metadata.TotalBlocks is null && !data.IsEmpty) lines.Add(strings.TotalBlocks + data.Blocks.Count.ToString("N0", CultureInfo.CurrentCulture));
         if (metadata.ModifiedTime is null) lines.Add(strings.ModifiedTime + file.LastWriteTime.ToString("g", CultureInfo.CurrentCulture));
         return string.Join(Environment.NewLine, lines);
-    }
-
-    internal static string FormatSize(long bytes)
-    {
-        if (bytes < 1024) return bytes + " B";
-        if (bytes < 1024L * 1024) return (bytes / 1024d).ToString("0.#", CultureInfo.CurrentCulture) + " KB";
-        return (bytes / (1024d * 1024)).ToString("0.#", CultureInfo.CurrentCulture) + " MB";
     }
 }

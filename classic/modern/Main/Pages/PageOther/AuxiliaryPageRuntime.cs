@@ -89,6 +89,11 @@ namespace PCL
         private static global::PCL.PageSetupSystem _downloadSettings, _backupSettings;
         private static PageSetupExperiments _experiments;
         private static PageSetupLanguage _language;
+        internal static void ReleaseSettingsPages() {
+            _downloadSettings = _backupSettings = null;
+            _experiments = null;
+            _language = null;
+        }
         private static global::PCLLF.Presentation.Controls.MyPageRightView SystemSection(global::System.Int32 ID)
         {
             var Section = (global::PCL.FormMain.PageSubType)ID;
@@ -158,8 +163,8 @@ namespace PCL
             InitializeLoader = global::PCL.AuxiliaryPageRuntime.InitializeHelpLoader,
             NewDetailController = global::PCL.AuxiliaryPageRuntime.NewHelpDetail,
             NavigateDetail = global::PCL.AuxiliaryPageRuntime.NavigateHelpDetail,
-            ReplaceArguments = new Func<global::System.String, global::System.Func<global::System.String, global::System.String>, global::System.String>((Content, Escape) => PCLLF.Classic.ClassicFrontend.ExpandTokens(Content, Escape)),
-            ParseXaml = PCLLF.Classic.ClassicFrontend.RenderCustomContent
+            ReplaceArguments = LauncherMarkup.ExpandPublicTokens,
+            ParseXaml = LauncherMarkup.ParseFragment
         });
         private static void InitializeHelpLoader(global::PCLLF.Presentation.Controls.MyPageRightView Page, global::PCLLF.Presentation.Controls.MyLoadingView Loading, global::System.Windows.FrameworkElement LoaderPanel, global::System.Windows.FrameworkElement ContentPanel, global::System.Action<global::System.Collections.Generic.List<global::PCL.ModMain.HelpEntry>> Finished)
         {
@@ -189,9 +194,9 @@ namespace PCL
             HasAdminRole = global::MeloongCore.WindowsUtils.HasAdminRole,
             StartFolderLoader = new Action(() => global::PCL.ModMinecraft.McFolderListLoader.Start()),
             WaitFolderLoader = new Action(() => global::PCL.ModMinecraft.McFolderListLoader.WaitForExit()),
-            OptimizeNative = global::PCL.NativeMemoryOptimizer.Run,
+            OptimizeNative = LauncherApplicationServices.Session.Platform.OptimizeMemory,
             GameFolders = new Func<global::System.Collections.Generic.IEnumerable<global::System.String>>(() => global::PCL.ModMinecraft.McFolderList.Select(Item => Item.Location)),
-            AvailableMemory = new Func<global::System.Int64>(() => (global::System.Int64)global::PCL.My.MyWpfExtension.Computer.Info.AvailablePhysicalMemory),
+            AvailableMemory = new Func<global::System.Int64>(() => (global::System.Int64)global::PCL.LauncherApplicationServices.Memory.AvailablePhysicalMemory),
             RunElevated = global::PCL.ModBase.RunAsAdmin,
             AcquireCleanup = global::PCL.PageOtherTest.AcquireCleanup,
             AcquireMemory = global::PCL.PageOtherTest.AcquireMemory,

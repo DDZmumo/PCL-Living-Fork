@@ -178,7 +178,7 @@ internal static class MmcGtnhAcceptance {
             packageDigest = HashSource(sample.Archive);
             if (packageDigest != sample.Sha256) throw new IOException("The local ZIP differs from the pinned original sample; refusing to infer authenticity.");
             File.WriteAllText(Path.Combine(root, "source-and-java.json"), JsonSerializer.Serialize(new { sample.Id, sample.Archive, SizeBytes = new FileInfo(sample.Archive).Length,
-                Sha256 = packageDigest, CacheSourceCaseRoot = cacheRoot, MainSha256 = MainHash(), MainMvid = Native.Main.ManifestModule.ModuleVersionId,
+                Sha256 = packageDigest, CacheSourceCaseRoot = cacheRoot, MainSha256 = MainHash(), HostSha256 = HashSource(Native.HostPath), MainMvid = Native.Main.ManifestModule.ModuleVersionId,
                 Java = installed.Select(value => new { value.JavaExePath, Version = value.Version!.ToString() }) }, JsonOptions));
             loader = ModModpack.ModpackInstall(sample.Archive) ?? throw new IOException("Actual modpack dispatcher did not start an import.");
             while (loader.State is ModBase.LoadState.Loading or ModBase.LoadState.Waiting ||
@@ -209,7 +209,7 @@ internal static class MmcGtnhAcceptance {
                 return new { item.Key, Role = item.Role.ToString(), Scope = item.Scope.ToString(), item.RelativePath, record.TargetRelativePath, record.AdoptedSha256, record.SizeBytes };
             }).ToArray();
             var report = new { SchemaVersion = 1, Status = "Succeeded", Nonce = nonce, Pid = Environment.ProcessId, CaseRoot = root, Sample = sample.Id,
-                Archive = sample.Archive, ArchiveSha256 = packageDigest, CacheSourceCaseRoot = cacheRoot, MainSha256 = MainHash(), MainMvid = Native.Main.ManifestModule.ModuleVersionId,
+                Archive = sample.Archive, ArchiveSha256 = packageDigest, CacheSourceCaseRoot = cacheRoot, MainSha256 = MainHash(), HostSha256 = HashSource(Native.HostPath), MainMvid = Native.Main.ManifestModule.ModuleVersionId,
                 InstanceRoot = paths.InstanceRoot, paths.GameRoot, paths.LocalLibraryRoot, paths.RuntimeRoot, definition.InstanceId, definition.Generation,
                 plan.MainClass, MainJarKey = plan.MainJar.Key, Environment = plan.Environment, JavaPolicy = plan.JavaPolicy,
                 SelectedJava = installed.Single(java => java.Version!.Major == sample.JavaMajor).JavaExePath,

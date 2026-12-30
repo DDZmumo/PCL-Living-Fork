@@ -165,17 +165,26 @@ public static class MmcSessions {
             checkpoint?.Invoke(MmcSessionCheckpoint.RunningPersisted);
             return new(receipt, running, hash, process, pin, request.RuntimeAuthority, processTree, ownerLock);
         } catch {
-            bool provenTreeExited = processTree is not null &&
-                processTree.TerminateAndWait(MmcProcessTreeTermination.GraceMilliseconds) &&
-                (process is null || process.HasExited);
+            // Registration can fail after CreateProcess (including an I/O fault while
+            // writing Running.record). Keep the handle until the owned process has been
+            // stopped. A bare Launching intent without a handle remains uncertain.
+            string? proof = null;
+            try {
+                if (processTree is not null) {
+                    if (processTree.TerminateAndWait(MmcProcessTreeTermination.GraceMilliseconds) &&
+                        (process is null || process.HasExited)) proof = MmcSessionExitProof.WrapperManagedExit;
+                } else if (!request.IsWrapperManaged && process is not null &&
+                    MmcProcessTreeTermination.TerminateAndProveGone(null, process)) {
+                    proof = MmcSessionExitProof.OwnedProcessHandleExited;
+                }
+            } catch (Exception error) when (IsFailure(error) || error is AggregateException) {
+                // Preserve the original registration failure, durable receipts and pin.
+            }
             ownerLock?.Dispose();
             ownerLock = null;
             if (durableIntent) {
-                // When the owned wrapper Job object proved every child exited (for instance, the
-                // wrapper exited cleanly without ever starting Java), persist an explicit exit proof so
-                // reconciliation can clean up the failed launch without guessing.
-                if (provenTreeExited && launchingReceipt is not null && launchingHash is not null) {
-                    try { WriteExit(sessionDirectory, launchingReceipt, launchingHash, MmcSessionExitProof.WrapperManagedExit); }
+                if (proof != null && launchingReceipt is not null && launchingHash is not null) {
+                    try { WriteExit(sessionDirectory, launchingReceipt, launchingHash, proof); }
                     catch { }
                 }
                 pin.KeepForRecovery();
@@ -266,6 +275,13 @@ public static class MmcSessions {
                 return new(sessionId, MmcSessionObservation.ProvenExited);
             }
             MmcSessionObservation observation = inspector.Inspect(receipt, running);
+            // An orphaned Unix process may still expose its image and creation time.
+            // Without the original monitor or a supported process-group probe, this
+            // cannot establish ownership of the live game from a persisted receipt.
+            if (!OperatingSystem.IsWindows() && observation == MmcSessionObservation.MatchingRunning) {
+                using var orphan = TryAcquireOwnerLock(directory);
+                if (orphan is not null) observation = MmcSessionObservation.Unknown;
+            }
             if (observation != MmcSessionObservation.ProvenExited) return new(sessionId, observation, observation == MmcSessionObservation.Unknown ? "会话仍待确认，保持只读。" : null);
             using (FileStream? ownerLock = TryAcquireOwnerLock(directory)) {
                 if (ownerLock is null)
@@ -478,6 +494,7 @@ public sealed class MmcRunningSession : IDisposable {
     private readonly MmcSessionProcessTree? processTree;
     private FileStream? ownerLock;
     private bool exitedRecorded, complete, resourcesReleased, disposed;
+    internal bool IsSettled => exitedRecorded && complete && resourcesReleased;
     internal MmcRunningSession(MmcSessionReceipt receipt, MmcSessionProcessRegistration registration, string hash, Process process,
         IMmcJavaSessionPin pin, MmcMutableRuntimeAuthority? runtimeAuthority = null, MmcSessionProcessTree? processTree = null, FileStream? ownerLock = null) {
         Receipt = receipt; Registration = registration; this.hash = hash; Process = process; this.pin = pin;
@@ -529,9 +546,9 @@ public sealed class MmcRunningSession : IDisposable {
     /// </summary>
     public void ReleaseCompletedResources() {
         if (disposed || !complete || resourcesReleased) return;
-        resourcesReleased = true;
         pin.Dispose();
         processTree?.Dispose();
+        resourcesReleased = true;
     }
     public void Dispose() {
         if (disposed) return;

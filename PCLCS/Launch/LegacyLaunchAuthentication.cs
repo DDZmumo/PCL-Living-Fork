@@ -145,107 +145,100 @@ public TData McLoginInput()
     }
 
 
-public void McLoginMsStart(LegacyLaunchTask<TMicrosoft, ILegacyLaunchLoginResult> Data)
-    {
-        var Input = Data.Input;
-        string LogUsername = Input.UserName;
-        McLaunchLog("登录方式：正版（" + (string.IsNullOrEmpty(LogUsername) ? "尚未登录" : LogUsername) + "）");
-        Data.Progress = 0.05d;
-        // 检查是否已经登录完成
-        var Cached = host.AccountSnapshot("CacheMsV2");
-        long ExpiresAt = Conversions.ToLong(Cached["CacheMsV2Expires"]);
-        if (!Data.IsForceRestarting && ExpiresAt > 0L && ExpiresAt > ToUnixTimestampUtc(DateTime.UtcNow) && (Input.UserName ?? "") == (Conversions.ToString(Cached["CacheMsV2Name"]) ?? "")) // 不要求强行重启
-                                                                                                                                                                                       // AccessToken 尚未过期
-        {
-            Data.Output = new LegacyLaunchLoginResult()
-            {
-                Name = Input.UserName,
-                Type = "Microsoft",
-                AccessToken = Conversions.ToString(Cached["CacheMsV2Access"]),
-                Uuid = Conversions.ToString(Cached["CacheMsV2Uuid"]),
-                ClientToken = Conversions.ToString(Cached["CacheMsV2Uuid"]),
-                ProfileJson = Conversions.ToString(Cached["CacheMsV2ProfileJson"])
-            };
-            McLaunchLog("无需登录，AccessToken 尚未过期");
-            goto SkipLogin;
-        }
-        // 尝试登录
-        var cancellation = Data.CreateCancellationToken?.Invoke() ?? CancellationToken.None;
-        (string OAuthAccessToken, string OAuthRefreshToken) OAuthTokens;
-        bool interactive = string.IsNullOrEmpty(Input.OAuthRefreshToken);
-        if (interactive) OAuthTokens = MsLoginStep1New(Data);
-        else {
-            OAuthTokens = MsLoginStep1Refresh(Input.OAuthRefreshToken, cancellation);
-            if (Data.IsCanceled) throw new OperationCanceledException();
-            if (OAuthTokens.OAuthAccessToken == "Relogin") {
-                interactive = true;
-                OAuthTokens = MsLoginStep1New(Data);
-            }
-        }
-        if (Data.IsCanceled)
-            throw new OperationCanceledException();
-        Data.Progress = 0.25d;
-        if (Data.IsCanceled)
-            throw new OperationCanceledException();
-        string OAuthAccessToken = OAuthTokens.OAuthAccessToken;
-        string OAuthRefreshToken = OAuthTokens.OAuthRefreshToken;
-        string XBLToken = MsLoginStep2(OAuthAccessToken, cancellation);
-        Data.Progress = 0.4d;
-        if (Data.IsCanceled)
-            throw new OperationCanceledException();
-        var Tokens = MsLoginStep3(XBLToken, cancellation);
-        Data.Progress = 0.55d;
-        if (Data.IsCanceled)
-            throw new OperationCanceledException();
-        var LoginResult = MsLoginStep4(Tokens, cancellation);
-        ExpiresAt = LoginResult.ExpiresAt;
-        Data.Progress = 0.7d;
-        if (Data.IsCanceled)
-            throw new OperationCanceledException();
-        MsLoginStep5(LoginResult.AccessToken, cancellation);
-        Data.Progress = 0.85d;
-        if (Data.IsCanceled)
-            throw new OperationCanceledException();
-        var Result = MsLoginStep6(LoginResult.AccessToken, cancellation);
-        if (Data.IsCanceled) throw new OperationCanceledException();
-        // A saved refresh token can follow a profile rename. Device authorization
-        // may instead return an entirely different account, so check before saving.
-        if (interactive && Input.RequireOriginalProfileOnReauth &&
-            !string.Equals(Input.UserName, Result.UserName, StringComparison.OrdinalIgnoreCase))
-            throw new OperationCanceledException();
-        Data.Progress = 0.98d;
-        // 输出登录结果
-        host.SaveMicrosoftSession(new Dictionary<string, object>() { { "CacheMsV2OAuthRefresh", OAuthRefreshToken }, { "CacheMsV2Access", LoginResult.AccessToken }, { "CacheMsV2Uuid", Result.UUID }, { "CacheMsV2Name", Result.UserName }, { "CacheMsV2ProfileJson", Result.ProfileJson }, { "CacheMsV2Expires", LoginResult.ExpiresAt } }, Input.UserName, () => Data.IsCanceled);
-        Data.Output = new LegacyLaunchLoginResult() { AccessToken = LoginResult.AccessToken, Name = Result.UserName, Uuid = Result.UUID, Type = "Microsoft", ClientToken = Result.UUID, ProfileJson = Result.ProfileJson };
-    // 结束
-    SkipLogin:
-        ;
-
-        McLaunchLog($"微软登录结束，AccessToken 将在 {DateTimeOffset.FromUnixTimeSeconds(ExpiresAt).LocalDateTime} 过期");
-        host.WriteSetting("HintBuy", true); // 关闭正版购买提示
+    private Applications.AccountRequest BeginLogin(ILegacyLaunchLoginData input, string identity, CancellationToken token) {
+        token.ThrowIfCancellationRequested();
+        var requests = host.AccountRequests?.Invoke();
+        var account = new Applications.AccountReference((Applications.AccountProvider)input.TypeCode, identity);
+        if (input.LoginAttempt is { } reserved)
+            return requests?.Owns(reserved, account) == true ? reserved : throw new OperationCanceledException();
+        if (requests == null) return null;
+        return requests.TryBegin(account, input.AccountGeneration, token) ?? throw new OperationCanceledException();
     }
 
+    public void McLoginMsStart(LegacyLaunchTask<TMicrosoft, ILegacyLaunchLoginResult> data) {
+        var input = data.Input;
+        if (data.IsCanceled) throw new OperationCanceledException();
+        var worker = data.CreateCancellationToken?.Invoke() ?? CancellationToken.None;
+        var attempt = BeginLogin(input, string.IsNullOrEmpty(input.Uuid) ? input.UserName : input.Uuid, worker);
+        // An explicit sign-in keeps its reservation until the real provider loader
+        // has drained. Automatically started providers own their own request.
+        using var owned = input.LoginAttempt == null ? attempt : null;
+        using var linked = attempt == null ? null : CancellationTokenSource.CreateLinkedTokenSource(worker, attempt.Token);
+        var cancellation = linked?.Token ?? worker;
+        bool Canceled() => data.IsCanceled || cancellation.IsCancellationRequested;
+        try {
+            if (Canceled()) throw new OperationCanceledException();
+            McLaunchLog("登录方式：正版（" + (string.IsNullOrEmpty(input.UserName) ? "尚未登录" : input.UserName) + "）");
+            data.Progress = .05;
+            attempt?.ReportProgress(.05);
 
-public void McLoginLegacyStart(LegacyLaunchTask<TOffline, ILegacyLaunchLoginResult> Data)
-    {
-        var Input = Data.Input;
-        McLaunchLog("登录方式：离线（" + Input.UserName + "）");
-        Data.Progress = 0.1d;
-        {
-            var withBlock = Data.Output;
-            withBlock.Name = Input.UserName;
-            withBlock.Uuid = Conversions.ToString(McLoginLegacyUuid(Input.UserName));
-            withBlock.Type = "Legacy";
+            var cached = host.AccountSnapshot("CacheMsV2");
+            string[] identityFields = ["CacheMsV2Uuid", "CacheMsV2Name", "CacheMsV2OAuthRefresh"];
+            var original = identityFields.Select(key => cached.GetValueOrDefault(key)).ToArray();
+            MicrosoftAccountGrant grant = null;
+            long expires = Conversions.ToLong(cached["CacheMsV2Expires"]);
+            LegacyLaunchLoginResult result;
+            if (!data.IsForceRestarting && MicrosoftAccountProtocol.CanReuse(input, cached, DateTimeOffset.UtcNow)) {
+                var uuid = Conversions.ToString(cached["CacheMsV2Uuid"]);
+                result = new() { Name = input.UserName, Type = "Microsoft", AccessToken = Conversions.ToString(cached["CacheMsV2Access"]),
+                    Uuid = uuid, ClientToken = uuid, ProfileJson = Conversions.ToString(cached["CacheMsV2ProfileJson"]) };
+                McLaunchLog("无需登录，AccessToken 尚未过期");
+            } else {
+                var protocol = new MicrosoftAccountProtocol(host.OAuthClientId(), host.Request, host.PresentDeviceChallenge,
+                    host.ResolveAccountIssue, text => McLaunchLog(text), attempt);
+                grant = protocol.Authenticate(input.OAuthRefreshToken, input.UserName, input.RequireOriginalProfileOnReauth,
+                    cancellation, value => {
+                        if (Canceled()) throw new OperationCanceledException();
+                        data.Progress = value;
+                    }, input.Uuid);
+                expires = grant.ExpiresAt;
+                result = new() { AccessToken = grant.AccessToken, Name = grant.Name, Uuid = grant.Uuid,
+                    Type = "Microsoft", ClientToken = grant.Uuid, ProfileJson = grant.Profile };
+            }
+            void Publish() {
+                if (Canceled()) throw new OperationCanceledException();
+                // A different launcher process can also replace the LF session
+                // during a network request. Recheck the store under the commit gate.
+                var current = host.AccountSnapshot("CacheMsV2");
+                if (!original.SequenceEqual(identityFields.Select(key => current.GetValueOrDefault(key))))
+                    throw new OperationCanceledException();
+                if (grant != null) {
+                    var values = grant.SessionValues();
+                    if (input.SelectProviderOnCommit) values["LoginType"] = (int)Applications.AccountProvider.Microsoft;
+                    host.SaveMicrosoftSession(values, input.UserName, Canceled);
+                }
+                data.Output = result;
+            }
+            // Even cache hits must still belong to the captured request.
+            if (attempt == null) Publish(); else attempt.Commit(Publish);
+            McLaunchLog($"微软登录结束，AccessToken 将在 {DateTimeOffset.FromUnixTimeSeconds(expires).LocalDateTime} 过期");
+            host.WriteSetting("HintBuy", true);
+        } catch (Exception error) {
+            if (!Canceled()) attempt?.Fail(error);
+            throw;
         }
-        // 将结果扩展到所有项目中
-        Data.Output.AccessToken = Data.Output.Uuid;
-        Data.Output.ClientToken = Data.Output.Uuid;
-        // 保存启动记录
-        host.UpdateLegacyNames(Names =>
-        {
-            Names.RemoveAll(Name => Name.Equals(Input.UserName, StringComparison.OrdinalIgnoreCase));
-            Names.Insert(0, Input.UserName);
-        });
+    }
+
+    public void McLoginLegacyStart(LegacyLaunchTask<TOffline, ILegacyLaunchLoginResult> data) {
+        var input = data.Input;
+        if (data.IsCanceled) throw new OperationCanceledException();
+        var worker = data.CreateCancellationToken?.Invoke() ?? CancellationToken.None;
+        using var attempt = BeginLogin(input, input.UserName, worker);
+        if (data.IsCanceled) throw new OperationCanceledException();
+        McLaunchLog("登录方式：离线（" + input.UserName + "）");
+        data.Progress = .1;
+        attempt?.ReportProgress(.1);
+        var account = Applications.OfflineLoginPolicy.Authorize(input.UserName, null, useSavedOverride: true);
+        void Publish() {
+            if (data.IsCanceled || worker.IsCancellationRequested) throw new OperationCanceledException();
+            host.UpdateLegacyNames(names => {
+                names.RemoveAll(name => name.Equals(input.UserName, StringComparison.OrdinalIgnoreCase));
+                names.Insert(0, input.UserName);
+            });
+            data.Output = new LegacyLaunchLoginResult { Name = account.Name, Uuid = account.Uuid, Type = "Legacy",
+                AccessToken = account.Uuid, ClientToken = account.Uuid };
+        }
+        if (attempt == null) Publish(); else attempt.Commit(Publish);
     }
 
     public void McLoginStart(LegacyLaunchTask<TData, ILegacyLaunchLoginResult> data) {
@@ -264,7 +257,8 @@ public void McLoginLegacyStart(LegacyLaunchTask<TOffline, ILegacyLaunchLoginResu
             }
             default: throw new NullReferenceException("未获取登录加载器。");
         }
-        host.Dispatch(host.RefreshLoginPage);
+        // The active session presenter already received the provider completion.
+        if (host.AccountRequests == null) host.Notify?.Invoke(LaunchNotice.AccountUpdated);
         McLaunchLog("登录加载已结束");
     }
 

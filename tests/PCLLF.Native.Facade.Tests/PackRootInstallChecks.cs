@@ -5,6 +5,7 @@ using MeloongCore;
 using Newtonsoft.Json.Linq;
 using PCL;
 using PCLCS;
+using PCLCS.Applications;
 
 namespace PCLLF.Native.Facade.Tests;
 
@@ -90,6 +91,8 @@ internal static partial class PackRootInstallChecks
         var root = scope.Start(success);
         scope.Until(() => root.State == ModBase.LoadState.Finished, "successful root");
         scope.Settle(root);
+        scope.Until(() => scope.Hints.Any(hint => hint.Text.Contains(success.Name, StringComparison.Ordinal)),
+            "the active shell presents the first completed installation");
         Check("real-root", root.GetType().Assembly == Native.Main && root.Name == "HMCL 整合包安装：" + success.Name + " " && root.Loaders.Count == 2 && root.Loaders.All(loader => loader.State == ModBase.LoadState.Finished));
         var game = (ModLoader.LoaderCombo<string>)root.Loaders[1];
         Check("real-game-plan", game.Name == "游戏安装" && game.Loaders.Count >= 6 && game.Loaders.Any(loader => loader.Name == "安装游戏") && game.Loaders.Any(loader => loader.Name == "记录安装清单") && scope.InstallGameCalls == 1 && scope.LibraryAnalyses >= 2 && scope.AssetAnalyses == 1);
@@ -113,6 +116,8 @@ internal static partial class PackRootInstallChecks
         // admission. Exercise the taskbar refusal while the REAL first root is
         // Loading/registered and its original scheduler has not written files.
         var duplicate = scope.Case("RootDuplicate-1.20.1", pauseAdmission:true); var duplicateRoot = scope.Start(duplicate);
+        var session = LauncherApplicationServices.Session;
+        var transition = session.TrySwitch(ShellKind.Classic) ?? throw new InvalidOperationException("Installation fixture could not begin a handoff.");
         try {
             scope.AwaitAdmission(duplicate,duplicateRoot);
             starts=scope.Starts; int hints=scope.Hints.Count, prompts=scope.NamePrompts, installs=scope.InstallGameCalls;
@@ -120,6 +125,14 @@ internal static partial class PackRootInstallChecks
             Native.Check(scope.NamePrompts==prompts&&scope.InstallGameCalls==installs+1&&scope.Hints.Count==hints+1&&scope.Hints.Last()==("该整合包正在安装中！",true)&&duplicateRoot.State==ModBase.LoadState.Loading&&!Directory.Exists(duplicate.Folder),"Original duplicate must reach its actual taskbar hint after real game-plan construction, without a name prompt, second Start or target write.");
         } finally { scope.ReleaseAdmission(duplicate); }
         scope.Until(() => duplicateRoot.State == ModBase.LoadState.Finished,"released genuine duplicate-admission root installation"); scope.Settle(duplicateRoot);
+        Native.Check(session.LastInstallation is { Operation: InstallationOperation.Install, State: InstallationState.Succeeded } result &&
+            PathUtils.IsSame(result.Path, duplicate.Folder) &&
+            !scope.Hints.Any(hint => hint.Text.Contains(duplicate.Name, StringComparison.Ordinal)),
+            "A replaced view consumed the result while the shell handoff was pending.");
+        transition.Dispose(); // The simulated destination did not commit. The source remains active.
+        scope.Until(() => scope.Hints.Any(hint => hint.Text.Contains(duplicate.Name, StringComparison.Ordinal)), "result after rollback");
+        Native.Check(scope.Starts == starts && scope.Hints.Count(hint => hint.Text.Contains(duplicate.Name, StringComparison.Ordinal)) == 1 &&
+            session.TakeInstallation(ShellKind.Modern) == null, "A handoff replayed the installation or delivered its notification twice.");
         Native.Check(duplicateRoot.Loaders.All(loader=>loader.State==ModBase.LoadState.Finished)&&File.ReadAllText(Path.Combine(duplicate.Folder,"config","root.txt"))=="actual-hmcl-overrides"&&File.ReadAllBytes(Path.Combine(duplicate.Folder,duplicate.Name+".jar")).SequenceEqual(scope.JarBytes)&&JObject.Parse(File.ReadAllText(Path.Combine(duplicate.Folder,duplicate.Name+".json")))["clientVersion"]?.ToString()=="1.20.1"&&!File.Exists(Path.Combine(duplicate.Folder,".pclignore")),"Released original root/game workloads did not really finish after duplicate refusal.");
         var cancel = scope.Case("RootCancel-1.20.1", hold:true); var canceled = scope.Start(cancel);
         scope.Until(() => cancel.DownloadEntered.IsSet && canceled.Loaders[0].State == ModBase.LoadState.Finished, "pack written and real metadata HTTP in flight before cancellation");
@@ -132,12 +145,12 @@ internal static partial class PackRootInstallChecks
         var failure = scope.Case("RootFailure-1.20.1", hold:true, fail:true); var failed = scope.Start(failure);
         scope.Until(() => failure.MetadataEntered.IsSet && failed.Loaders[0].State == ModBase.LoadState.Finished, "pack written before actual failure");
         Check("failure-partial", File.ReadAllText(Path.Combine(failure.Folder,"config","root.txt")) == "actual-hmcl-overrides" && File.Exists(Path.Combine(failure.Folder,".pclignore"))); failure.Release.Set();
-        scope.Until(() => failed.State == ModBase.LoadState.Failed && !Directory.Exists(failure.Folder), "actual failure cleanup"); scope.Settle(failed);
+        scope.Until(() => failed.State == ModBase.LoadState.Failed && !Directory.Exists(failure.Folder) &&
+            scope.Messages.Any(message => message.Title.Contains("失败", StringComparison.Ordinal)), "actual failure cleanup and presentation"); scope.Settle(failed);
         Check("actual-failure", failed.State == ModBase.LoadState.Failed && scope.AllNodes(failed).Any(loader => ReferenceEquals(loader.Error, failure.Failure)) && scope.Messages.Any(message => message.Title.Contains("失败",StringComparison.Ordinal)));
         Check("failure-cleanup", !Directory.Exists(failure.Folder) && !File.Exists(Path.Combine(failure.Folder,".pclignore")));
         Check("outside-preserved", File.ReadAllBytes(sibling).SequenceEqual(outside) && File.ReadAllBytes(Path.Combine(folder,success.Name+".jar")).SequenceEqual(scope.JarBytes));
-        // The original HMCL root starts LoaderCombo directly, without acquiring
-        // a worker lease. Do not invent lease coverage that LF never provided.
+        // The admission lease outlives the taskbar card until cleanup drains.
         Check("no-lease-leak", !(bool)Native.Property(typeof(ModMinecraft.McInstanceLock),"IsAnyLocked").GetValue(null)!);
         Console.WriteLine("PASS HMCL root installation data chain: real pack+game combos, loopback metadata/client/library/assets, merge/config manifest, original refusal, real cancel/failure cleanup. No game/Java launch or UI-navigation completion claimed.");
     }
@@ -331,6 +344,30 @@ internal static partial class PackRootInstallChecks
             File.ReadAllText(Path.Combine(curseForge.Folder, "config", "fixture.txt")) == "fixture CurseForge override" &&
             !File.Exists(Path.Combine(curseForge.Folder, ".pclignore")),
             "CurseForge failed to publish the staged pack in its claimed instance directory.");
+
+        var local = CurseForgePack("Local-CurseForge-RecordFailure");
+        using (var entered = new ManualResetEventSlim())
+        using (var resume = new ManualResetEventSlim())
+        using (scope.InterceptRecording(() => {
+            entered.Set();
+            if (!resume.Wait(10000)) throw new TimeoutException("Test did not release local pack recording.");
+            throw new IOException("Injected local pack finalization failure");
+        })) {
+            var root = scope.Start(local);
+            try {
+                scope.Until(() => entered.IsSet, "local CurseForge game complete before recording");
+                Native.Check(File.Exists(Path.Combine(local.Folder, local.Name + ".jar")) &&
+                    File.Exists(Path.Combine(local.Folder, ".pclignore")) &&
+                    LauncherApplicationServices.Session.Instances.IsLocked(local.Folder) &&
+                    !PCLCS.Applications.InstanceCatalogService.Scan(scope.Game).Instances.Any(item => item.Name == local.Name),
+                    "A local pack was visible or lost ownership before finalization finished.");
+            } finally { resume.Set(); }
+            scope.Until(() => root.State == ModBase.LoadState.Failed && !Directory.Exists(local.Folder),
+                "failed local pack cleaned only its claimed directory");
+            scope.Settle(root);
+            Native.Check(File.Exists(local.Zip) && !LauncherApplicationServices.Session.Instances.IsLocked(local.Folder),
+                "A local failure removed the source or kept the lease.");
+        }
 
         var competing = CurseForgePack("Details-CurseForge-Occupied", pauseAdmission: true);
         var competingDownload = scope.StartFromResourceDetails(competing, platform: ResourcePlatforms.CurseForge);

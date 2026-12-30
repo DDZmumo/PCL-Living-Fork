@@ -4,6 +4,8 @@
 
 > 交给 Codex 的任务：在最新 main 上按 M1–M10 实施，保留两个 Windows WPF 界面和用户数据。交付同一套可由现代 WPF、经典 WPF、无界面宿主直接调用的 C# 业务实现。以真实构建、业务行为和回归证据验收。
 
+**本轮进度**见 [M1–M10 实施记录](docs/PHASE1-PROGRESS.md) 与 [验证清单](docs/phase2/verification.json)。共享业务和无窗口入口已在 macOS、Linux 运行。末尾保留涉及 Windows 实机的验收框，详见[待验项](docs/PHASE2-PROGRESS.md#尚待真实-windows-验收)。
+
 ## 1. 执行约定
 
 1. 先读仓库及子目录适用的 AGENTS.md、[架构说明](docs/ARCHITECTURE.md)、项目文件、[本地 CI](scripts/Test-LocalCi.py) 和相关测试。记录工作区状态、实际 HEAD、SDK 与子模块版本。保留用户已有改动。文中新增类型名是设计建议，现有等价实现优先。
@@ -179,10 +181,10 @@ python scripts/Test-LocalCi.py --suite wpf --suite native --suite facade
 
 扩充 [ApplicationServiceChecks.cs](tests/PCLLF.Native.Facade.Tests/ApplicationServiceChecks.cs) 与 Migration.Tests，新增 Headless 和应用服务用例，使用真实产品 DLL。将新增命令写入进度文档和 CI，Linux 运行无界面测试，Windows 运行两个界面。既有故障需附基线对比，禁止删除断言或把跳过记为通过。
 
-- [ ] 仅构建共享核心与 Headless 可完成真实业务路径，生产服务未被另一份测试实现替代。
+- [x] 仅构建共享核心与 Headless 可完成真实业务路径，生产服务未被另一份测试实现替代。
 - [ ] 主线与实验分支差异逐条有去向，Windows 数据、账号、MMC 与文件事务兼容，现有 #260 诊断保留。
 - [ ] 业务不读页面、不控制导航、不依赖 UI 调度。无界面和双 WPF 的同输入业务结果一致。
 - [ ] 切换界面、取消和失败不会重复写入、丢任务或遗留锁。真实系统未验证项单独列出。
-- [ ] 提交结果包含变更摘要、依赖图、测试证据、未解决项和第二阶段剩余界面引用清单。
+- [x] 提交结果包含变更摘要、依赖图、测试证据、未解决项和第二阶段剩余界面引用清单。
 
 工作量初估为 45–85 人日。完成 M1 和 M2 后按实际剩余调用、平台验证和回归失败重新估算。估算不作为验收依据。

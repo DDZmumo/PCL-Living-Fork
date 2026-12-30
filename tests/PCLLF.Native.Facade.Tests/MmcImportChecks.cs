@@ -158,6 +158,7 @@ internal static class MmcImportChecks {
         private readonly FileTaskScope files;
         private readonly Stack<Action> restore = new();
         private readonly List<Combo> tasks = [];
+        private readonly Dictionary<PackTask, ModLoader.LoaderTask<int, int>> markers = [];
         private readonly ConcurrentDictionary<Thread, byte> workers = new();
         private readonly HttpClient client = new(new NoNetwork());
         private readonly List<string> temporary = [];
@@ -192,13 +193,28 @@ internal static class MmcImportChecks {
                 DownloadCreated = _ => { forbidden++; throw new IOException("Refused MMC fixtures cannot start downloads."); }
             }));
             Set("RequestTempFolder", new Func<string>(() => { if (MmcPhase) Forbidden("ordinary temporary folder"); string folder = Path.Combine(Root, "temporary", Guid.NewGuid().ToString("N")) + Path.DirectorySeparatorChar; Directory.CreateDirectory(folder); temporary.Add(folder); return folder; }));
-            Set("InstallGame", new Func<string, string, McComponents, string, List<ModLoader.LoaderBase>>((name, folder, components, _) => { if (MmcPhase) Forbidden("ordinary InstallGame"); OrdinaryRequests.Add(new(name, folder, components)); return []; }));
+            var installHost = Native.Get(Native.Field(typeof(ModDownloadLib), "Service").GetValue(null)!, "host")!;
+            var requestTemp = Native.Field(installHost.GetType(), "RequestTempFolder");
+            object? originalTemp = requestTemp.GetValue(installHost);
+            restore.Push(() => requestTemp.SetValue(installHost, originalTemp));
+            requestTemp.SetValue(installHost, new Func<bool, string>(_ => {
+                if (MmcPhase) Forbidden("ordinary game plan");
+                return Directory.CreateDirectory(Path.Combine(Root, "ordinary-game", Guid.NewGuid().ToString("N"))).FullName + Path.DirectorySeparatorChar;
+            }));
+            var game = (Func<string, string, McComponents, string, List<ModLoader.LoaderBase>>)Native.Get(Host, "InstallGame")!;
+            Set("InstallGame", new Func<string, string, McComponents, string, List<ModLoader.LoaderBase>>((name, folder, components, root) => {
+                if (MmcPhase) Forbidden("ordinary InstallGame");
+                OrdinaryRequests.Add(new(name, folder, components));
+                return game(name, folder, components, root);
+            }));
             Set("Start", new Action<ModLoader.LoaderBase, string>((loader, _) => { var task = (Combo)loader; tasks.Add(task); task.State = ModBase.LoadState.Canceled; foreach (var child in task.Loaders) child.State = ModBase.LoadState.Canceled; }));
             Set("AttachInstallState", new Action<ModLoader.LoaderBase>(_ => { if (MmcPhase) Forbidden("ordinary installation cleanup"); }));
-            Set("AddTaskbar", new Action<ModLoader.LoaderBase>(task => ModLoader.LoaderTaskbar.Add(task)));
-            Set("RefreshDownload", new Action(() => { }));
+            Set("RegisterInstaller", new Action<ModLoader.LoaderBase, bool>((task, standalone) => {
+                if (standalone) Forbidden("unrecognized archive registration");
+                ModLoader.LoaderTaskbar.Add(task);
+            }));
             Set("Message", new Func<ModpackMessage, int>(_ => { Forbidden("ordinary message fallback"); return 1; }));
-            Set("SelectInstallFolder", new Func<string?>(() => { Forbidden("ordinary archive fallback"); return null; }));
+            Set("ConfirmDestination", new Func<PCLCS.Applications.DirectoryBinding?>(() => { Forbidden("ordinary archive fallback"); return null; }));
         }
         private void Forbidden(string operation) { forbidden++; throw new IOException("MMC cannot use " + operation + "."); }
         private void Set(string name, object value) { var field = Native.Field(Host.GetType(), name); object? previous = field.GetValue(Host); restore.Push(() => field.SetValue(Host, previous)); field.SetValue(Host, value); }
@@ -220,13 +236,27 @@ internal static class MmcImportChecks {
             Native.Check(task.State == expected, "Strict MMC task state differs: " + task.State + "; " + task.Error);
         }
         internal PackTask Pack(Combo plan) {
-            var task = (PackTask)((Combo)plan.Loaders[0]).Loaders.Single();
+            var children = ((Combo)plan.Loaders[0]).Loaders;
+            Native.Check(children.Count == 2 && children[0].Name == "添加忽略标识" && children[1].Name == "解压整合包文件",
+                "The ordinary pack can extract before owning its hidden destination.");
+            var task = (PackTask)children[1];
+            markers.Add(task, (ModLoader.LoaderTask<int, int>)children[0]);
             var work = (Action<PackTask>)Native.Get(task, "LoadDelegate")!;
             Native.Set(task, "LoadDelegate", new Action<PackTask>(value => { workers.TryAdd(Thread.CurrentThread, 0); work(value); }));
             return task;
         }
         internal void Execute(PackTask task, string folder) {
-            task.Start(folder); var deadline = DateTime.UtcNow.AddSeconds(8);
+            var deadline = DateTime.UtcNow.AddSeconds(8);
+            var marker = markers[task];
+            marker.Start(0);
+            while (marker.State == ModBase.LoadState.Loading || marker.HasActiveWorkload == true) {
+                Native.Call(typeof(FileTaskScope), "DrainPostedUi", null, deadline);
+                if (DateTime.UtcNow >= deadline) throw new TimeoutException("Ordinary marker did not drain.");
+                Thread.Sleep(2);
+            }
+            Native.Check(marker.State == ModBase.LoadState.Finished && File.Exists(Path.Combine(folder, ".pclignore")),
+                "Ordinary extraction did not claim a private directory.");
+            task.Start(folder);
             while (task.State == ModBase.LoadState.Loading || workers.Keys.Any(thread => !ReferenceEquals(thread, Thread.CurrentThread) && thread.IsAlive)) {
                 Native.Call(typeof(FileTaskScope), "DrainPostedUi", null, deadline); if (DateTime.UtcNow >= deadline) throw new TimeoutException("Ordinary pack extraction did not drain."); Thread.Sleep(2);
             }

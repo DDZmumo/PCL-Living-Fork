@@ -27,7 +27,7 @@
 - [x] **统一控件库**　对照 [#148](https://github.com/DDZmumo/PCL-Living-Fork/pull/148) 的 `134bd6b8`，验证工作台控件、主题、样式检查及页面与 HLSL 材质和性能模式的兼容性。
 - [x] **实验功能页**　新旧界面分别在 [现代工作台](../../modern/Main/Glass/GlassExperimentsPage.cs) 与 [经典设置](../../classic/modern/Main/Pages/PageSetup/PageSetupExperiments.xaml) 提供单独入口。显式实验构建提供效果渲染选项，启动加速和计时保留原键、风险确认与默认关闭。启动选项、实例和实验功能的重置互不覆盖。
 - [x] **面板透明度**　复用原有取色，按平均亮度、通道能量和明暗变化调整中性遮罩。浅色主题配白底或深色主题配黑底时附加遮罩为 0。深色主题纯红背景初测 3.17∶1，修正饱和色估计后最小为 6.08∶1。两种主题及性能模式联合 80 个采样最低 4.79∶1。见 `phase2/ui-combined-contrast.log`。
-- [x] **自动休眠**　[共用窗口策略](../../modern/Main/Application/LauncherBackground.cs) 处理隐藏、最小化、游戏进程存续时失焦，移除原开关。视频长暂停后归还多余预读和暂存缓冲。地图、投影、动效和流式文本停止刷新，日志、游戏、下载与音乐保留各自的业务状态。详见 [启动性能总图](LAUNCH_PERFORMANCE_DESIGN_MAP.md) L2。
+- [x] **自动休眠**　[共用窗口策略](../../desktop/Shared/Main/Application/LauncherBackground.cs) 处理隐藏、最小化、游戏进程存续时失焦，移除原开关。视频长暂停后归还多余预读和暂存缓冲。地图、投影、动效和流式文本停止刷新，日志、游戏、下载与音乐保留各自的业务状态。详见 [启动性能总图](LAUNCH_PERFORMANCE_DESIGN_MAP.md) L2。
 - [x] **前台静置**　[主计时器](../../presentation/Shell/MainTimerRuntime.cs) 合并任务、拖动与消息唤醒，保留约 7.5 秒的窗口检查。工作台无交互超过 15 秒时放慢兜底刷新。换页或调整大小停止 8 秒后，单次清理离场实例卡片、日志卡片与旧尺寸缓存。按托管内存与分配门槛限频申请非阻塞回收。见 `phase2/ui-quiet-background-replay.log`。
 - [x] **换页监听**　两套玻璃表面共用相对路径计算。相同祖先只订阅一对属性通知，滚出裁剪区的卡片跳过取景更新。试验中额外订阅可变变换的 Changed 事件会使 80 帧分配从约 217 KB 增到约 601 KB，已移除此重复订阅。嵌套变换、更换变换对象、视频纹理与卸载复测通过。见 `phase2/ui-tuned-map-page.log` 与 `phase2/ui-tuned-glass-shell.log`。
 - [x] **首次切换**　[按需准备](../../modern/Main/Application/ShellPreparation.cs) 只在进入个性化、CPU 条件允许且没有运行中的游戏时预编译目标界面的部分入口。切换不等待预编译，也不预建另一扇窗口。新旧界面在显示前准备目标设置页，经典页仍会初始化实例选择。最终 5 轮交错，保留经典侧栏和个性化实际加载事件。未预热与已预热的目标首帧中位数，切到经典为 644 → 606 ms，切到工作台为 591 → 527 ms。准备任务分别用了 53 和 62 ms，已从切换计时中分列。测量不含完整动画、真实登录和实例目录扫描。见 `phase2/window-times.csv`。
@@ -37,7 +37,7 @@
 - [x] **休眠与唤醒回放**　[独立测试](../../tests/PCLLF.Native.Facade.Tests/LauncherBackgroundChecks.cs) 对应 4K / 24 fps 片源，5 个新进程各验证 16 种状态组合和 12 次唤醒。主进程播放时 5 秒中位工作集 386.5 MiB，模拟游戏运行后失焦 214.0、隐藏 214.0、最小化 224.7 MiB。15 段休眠样本的帧回调、队列和暂存缓冲池均为零，恢复后 5 秒中位数为 120 帧。独立日志保持接收能力。见 `phase2/power.csv`，未启动真实游戏。
 - [x] **工作台静置回放**　[设置页测试](../../tests/PCLLF.Native.Facade.Tests/WindowIdleChecks.cs) 连续切换 32 次并检查退出页引用。单轮静置 60 秒的进程 CPU 时间为 46.88 ms，分配约 40 KiB，工作集由稳定前的 233.5 降至 224.4 MiB，随后隐藏 10 秒主窗口刷新 0 次。内存读数受运行时复用和系统缓存影响。详见 `phase2/window-and-power.md`。
 
-- [x] **下拉框文字**　[统一模板](../../modern/Main/Glass/GlassPresentationResources.xaml) 让选中值与下拉项继承控件前景。实测旧的隐式文本样式把选中值固定成 `#404861`。修复后浅色与深色分别为 `#242424` 和 `#F4F4F4`，见 `phase2/ui-rechecked-colors.log`、`phase2/experiments-light.png` 和 `phase2/experiments-dark.png`。
+- [x] **下拉框文字**　[统一模板](../../desktop/Shared/Features/Controls/GlassPresentationResources.xaml) 让选中值与下拉项继承控件前景。实测旧的隐式文本样式把选中值固定成 `#404861`。修复后浅色与深色分别为 `#242424` 和 `#F4F4F4`，见 `phase2/ui-rechecked-colors.log`、`phase2/experiments-light.png` 和 `phase2/experiments-dark.png`。
 
 - [x] **同进程 96 次换页**　连续三轮各 32 次，停留后主进程工作集为 216.77、215.29、210.83 MiB。再静置一分钟为 210.73 MiB，开始时为 193.23 MiB。最后一分钟进程 CPU 时间为 62.50 ms，累计分配 26.3 KiB。未手动强制回收，未观察到逐轮增长。另测 30 轮切壳，闲置时工作集 213.5 MiB，测试末强制回收后无残留窗口或视图。见 `phase2/active-idle.csv` 与 `checks/ui-prototype/Motion/switches.log`。
 
@@ -110,12 +110,12 @@ R2–R4 的数据来自 Windows 11、125% 缩放、1200 × 720 DIP 的独立 WPF
 
 | 编号 | 现有实现与可核对的事实 | 待验证的瓶颈 | 第一项改动 |
 | --- | --- | --- | --- |
-| R1 动态壁纸实时磨砂 | [GlassVideoWallpaper](../../modern/Main/Glass/GlassVideoWallpaper.cs) 支持同步播放与 MediaPlayer。同步路径的 [VideoWallpaperPlayback](../../PCLLF.WPF.Core/Glass/VideoWallpaperPlayback.cs) 在解码侧对每个输出像素四点采样，磨砂图最多 320×240，使用缓冲池和 CPU 模糊。呈现时同时取得两张位图的非阻塞锁 | 原画写入、解码、模糊、提交谁最贵尚未测定 | 先分别计时，再比较 CPU 路径和一次上传后生成两张纹理的方案 |
+| R1 动态壁纸实时磨砂 | [GlassVideoWallpaper](../../desktop/Shared/Main/Glass/GlassVideoWallpaper.cs) 支持同步播放与 MediaPlayer。同步路径的 [VideoWallpaperPlayback](../../PCLLF.WPF.Core/Glass/VideoWallpaperPlayback.cs) 在解码侧对每个输出像素四点采样，磨砂图最多 320×240，使用缓冲池和 CPU 模糊。呈现时同时取得两张位图的非阻塞锁 | 原画写入、解码、模糊、提交谁最贵尚未测定 | 先分别计时，再比较 CPU 路径和一次上传后生成两张纹理的方案 |
 | R2 弹窗背景模糊 | [现代弹窗](../../modern/Main/Glass/GlassModalEffects.cs) 的静态背景路径会按物理尺寸构造 RenderTargetBitmap。普通弹窗与崩溃报告对主体的处理不同。现代缓存比例为 0.6，[经典项目中的对应实现](../../classic/modern/Main/Glass/GlassModalEffects.cs) 为 1，两者峰值半径均为 6 | 截取整个主体、布局刷新、切换 CacheMode 都可能影响首帧 | 先拆开测量背景捕获与模糊耗时，试验缩小捕获和复用 |
 | R3 多层玻璃合成 | [GlassSurface](../../PCLLF.WPF.Core/Glass/GlassSurface.cs) 使用 [WallpaperBlurCache](../../PCLLF.WPF.Core/Glass/WallpaperBlurCache.cs)，按来源、修订号、布局尺寸、DPI、拉伸和半径缓存。已有 6 项缓存上限、4096 最大边和 800 万像素限制。[ClassicFrost](../../classic/presentation/Controls/ClassicFrost.cs) 每个实例持有 VisualBrush、BlurEffect 和 0.5 倍缓存，卡片半径 24，侧栏 36 | 经典界面同源多卡片可能重复采样，现代界面可能在尺寸变化时频繁重建 | 先给经典卡片试接共享背景，保留局部取景和裁剪 |
 | R4 染色、亮度、饱和度 | [侧栏调色](../../modern/Main/Glass/GlassSidebarPalette.cs)、[频谱调色](../../modern/Main/Glass/GlassVisualizerPalette.cs)、[GlassMaterial](../../PCLLF.WPF.Core/Glass/GlassMaterial.cs) 与主题资源分别参与配色 | 取色、画刷更新和逐像素调色容易被混为同一项成本 | 按来源修订缓存取色，优先更新颜色参数，批量像素操作再合并进最终采样 |
 | R5 音乐频谱与波形 | [现代可视化](../../modern/Main/Glass/GlassAudioVisualizer.cs) 已处理可见性与重复渲染时间，波形绘制会创建 StreamGeometry。另有[经典项目实现](../../classic/modern/Main/Glass/GlassAudioVisualizer.cs) | 音频数据处理、几何分配和透明覆盖绘制的占比未知 | 先量每帧分配与隐藏后回调次数，再试验窄区域批量绘制 |
-| R6 动态光效和粒子背景 | [经典星空](../../modern/Main/Controls/ThemeStarfield.cs) 使用透明度动画时钟与 300 ms 状态检查。[更新卡片](../../modern/Main/Controls/LauncherUpdateCardBackground.cs) 也有动效生命周期 | 少量星点搬到全窗着色器可能增加填充和耗电 | 优先停掉隐藏层和无变化的轮询，密集效果单独评估 |
+| R6 动态光效和粒子背景 | [经典星空](../../desktop/Shared/Main/Controls/ThemeStarfield.cs) 使用透明度动画时钟与 300 ms 状态检查。[更新卡片](../../modern/Main/Controls/LauncherUpdateCardBackground.cs) 也有动效生命周期 | 少量星点搬到全窗着色器可能增加填充和耗电 | 优先停掉隐藏层和无变化的轮询，密集效果单独评估 |
 | R7 圆角、渐变、边缘高光 | [玻璃表面](../../PCLLF.WPF.Core/Glass/GlassSurface.cs) 已缓存几何。[窗口区域](../../PCLLF.WPF.Core/Glass/GlassWindowRegionClip.cs) 负责原生点击边界 | 高 DPI 缩放、半像素错位、重复描边易出现锯齿和亮边 | 先校准像素对齐，仅在大面积、可合批的玻璃表面试验距离场 |
 
 ### 容易误判的入口
@@ -144,7 +144,7 @@ R2–R4 的数据来自 Windows 11、125% 缩放、1200 × 720 DIP 的独立 WPF
 | --- | --- | --- | --- |
 | 玻璃 R1/R2/R3/R4/R7 | 来源标识、采样坐标、降采样层、模糊核、颜色参数、圆角覆盖率 | 背景内容不同的快照、不同半径的最终帧、不同窗口的可变控件 | GlassSurface、ClassicFrost、GlassSceneFrost、GlassModalEffects |
 | 音频 R5 | 每个播放会话一份带采样时间的频带数据，柱状、曲线以及有需要的光效都从这里取值 | 播放控制、音频缓冲、不同视口的平滑状态。关闭光效不得停止音乐 | 两端 GlassAudioVisualizer 的 MusicSamples.Snapshot、Analyse、PrepareBands |
-| 环境动效 R6 | 星点、光尘、脉冲的时间步长、可见性、调色与批量绘制 | 主题启停条件、随机种子、各控件的局部范围 | [UpdateAmbience](../../modern/Main/Glass/UpdateAmbience.cs)、ThemeStarfield、LauncherUpdateCardBackground |
+| 环境动效 R6 | 星点、光尘、脉冲的时间步长、可见性、调色与批量绘制 | 主题启停条件、随机种子、各控件的局部范围 | [UpdateAmbience](../../desktop/Shared/Main/Glass/UpdateAmbience.cs)、ThemeStarfield、LauncherUpdateCardBackground |
 | 调色 R4/R5/R6/R7 | 同源一次取色，按消费者派生侧栏、频谱、装饰、高光颜色 | 手动选色、文字对比度、警告色与独立强度 | [GlassSidebarPalette.Read](../../modern/Main/Glass/GlassSidebarPalette.cs)、[GlassVisualizerPalette.Resolve](../../modern/Main/Glass/GlassVisualizerPalette.cs) |
 | 图片与缓冲 R1/R2/R3 | [图片解码尺寸限制](../../PCLLF.WPF.Core/Glass/WallpaperImageDecoder.cs)、像素格式描述、裁剪换算、池化和预算统计 | [视频原生缓冲](../../PCLLF.WPF.Core/Glass/VideoWallpaperBuffers.cs)、托管数组、GPU 纹理分别归还各自的池。敏感快照不可交给其他消费者 | WallpaperBlurCache、VideoWallpaperPlayback、WallpaperPopupContext |
 | 子窗口与弹层 R2/R3/R4/R7 | 主窗、日志、工具提示和菜单共享静态图像、色板与取景算法 | [日志窗口](../../modern/Main/Glass/MinecraftLaunchLogWindow.Modern.cs) 有自己的壁纸宿主、标题栏和最低底色要求。窗口移动、DPI、焦点、关闭时机单独处理 | GlassPopupBackdrop、WallpaperPopupContext、GlassMaterial |
@@ -380,7 +380,7 @@ CPU 是完整可选择的效果后端，和系统合成、性能模式分开判�
 
 ### R5 音乐频谱与波形
 
-- [x] [公共绘制和计时](../../modern/Main/Glass/GlassAudioVisualizer.Frame.cs) 记录采样、分析、参数提交、失效与绘制。现代工作台与[经典主页](../../classic/modern/Main/ClassicVisualProfile.cs)各自使用原有的分析算法，两边都按视觉档位控制采样和刷新。现代采样中位约 0.90 µs，分析约 252.40 µs，保留同步 FFT 避免增加一帧等待。
+- [x] [公共绘制和计时](../../desktop/Shared/Main/Glass/GlassAudioVisualizer.Frame.cs) 记录采样、分析、参数提交、失效与绘制。现代工作台与[经典主页](../../classic/modern/Main/ClassicVisualProfile.cs)各自使用原有的分析算法，两边都按视觉档位控制采样和刷新。现代采样中位约 0.90 µs，分析约 252.40 µs，保留同步 FFT 避免增加一帧等待。
 - [x] 两套采样器按曲目代次和播放位置去重，复用已有 FFT 结果。经典曲线复用控制点。
 - [x] 两端共用 [音频采样](../../presentation/Shell/MusicSampleTap.cs)，设备时钟和数组复制在生产者锁外，按修订检查并发窗口，关闭时释放环形缓冲与旧设备时钟。控制点、画笔、画刷复用。测试固定播放头仅分析一次，暂停衰减后撤销订阅，无后续回调。
 - [x] 实验构建接入 SpectrumBars，每频带一个纹理像素，保留 CPU 柱状与线式绘制。验证频带纹理、间隙与停用。
@@ -390,10 +390,10 @@ CPU 是完整可选择的效果后端，和系统合成、性能模式分开判�
 
 ### R6 动态光效与粒子背景
 
-- [x] 核对 [两端共用的星空控件](../../modern/Main/Controls/ThemeStarfield.cs) 和两端更新卡片。用可见性、主题、速度与动画偏好事件替换状态轮询。实验构建用 AmbientGlow 合成两层径向光。
+- [x] 核对 [两端共用的星空控件](../../desktop/Shared/Main/Controls/ThemeStarfield.cs) 和两端更新卡片。用可见性、主题、速度与动画偏好事件替换状态轮询。实验构建用 AmbientGlow 合成两层径向光。
 - [x] 新旧壳更新页按可见性订阅绘制时钟。测试最小化、恢复、关停动效、卸载和 144 Hz 输入下的 15/30/60 Hz 节拍，停止时没有订阅。16 粒子单层离屏绘制命令中位 10.60 µs，256 粒子 73.80 µs。见 `phase2/ui-prototype-map-decor.log`。
 - [x] [批量四边形](../../native/ui_effects/Variants.hlsl) 以固定种子跑 0、12、16、256 粒子，检查透明通道、覆盖与排序。256 粒子原生提交含同步约 0.16 ms，GPU 时间约 0.013 ms。WPF 单层绘制命令中位约 0.06–0.08 ms，口径不同，不能据此宣称 GPU 提速。12/16 颗星点沿用 WPF 动画，未增加常驻粒子效果。
-- [x] [更新卡片](../../modern/Main/Glass/UpdateAmbience.cs) 对持续过载分级减少粒子、降低至 15 Hz、最终静止，10 秒稳定后逐级恢复，静止后等可见性或策略变化再唤醒。已验证性能模式、可见性重置和自动降级。固定种子，复用冻结画笔，没有按粒子创建定时器。
+- [x] [更新卡片](../../desktop/Shared/Main/Glass/UpdateAmbience.cs) 对持续过载分级减少粒子、降低至 15 Hz、最终静止，10 秒稳定后逐级恢复，静止后等可见性或策略变化再唤醒。已验证性能模式、可见性重置和自动降级。固定种子，复用冻结画笔，没有按粒子创建定时器。
 - **验收**　分别测 0、12、16 和 256 粒子，前两档现有星空负载不能升高。未显示装饰的主页、浅色主题禁用星空时、最小化后无粒子时钟。新效果不覆盖点击区域，不改变初始主题。
 
 ### R7 圆角、渐变与边缘高光
@@ -420,7 +420,7 @@ CPU 是完整可选择的效果后端，和系统合成、性能模式分开判�
 | 阶段 | 现代工作台 | 经典界面 |
 | --- | --- | --- |
 | 冷启动 | [GlassShellIntegration](../../modern/Main/Glass/GlassShellIntegration.cs) 调用 [BeginSplash](../../modern/Main/Glass/GlassLauncherView.Splash.cs)。窗体、竖栏、标题和标志按弹簧进度进入 | [ClassicFrontend](../../classic/modern/Main/ClassicFrontend.cs) 在非切壳启动时调用 [ClassicStartupSplash.Attach](../../classic/modern/Main/ClassicStartupSplash.cs)。有独立的全窗加载画面，没有现代竖栏入场 |
-| 加载中 | [GlassTideProgress](../../modern/Main/Glass/GlassTideProgress.cs) 与阶段文字、加载图标，进度来自 [GlassStartupPreload](../../modern/Main/Glass/GlassStartupPreload.cs) 等现有启动逻辑 | [经典预加载](../../classic/modern/Main/Glass/GlassStartupPreload.cs) 配合黑白主题底、中央标志与阶段、右下角大百分比、双层水面、气泡、水纹和烟花 |
+| 加载中 | [GlassTideProgress](../../desktop/Shared/Main/Glass/GlassTideProgress.cs) 与阶段文字、加载图标，进度来自 [GlassStartupPreload](../../modern/Main/Glass/GlassStartupPreload.cs) 等现有启动逻辑 | [经典预加载](../../classic/modern/Main/Glass/GlassStartupPreload.cs) 配合黑白主题底、中央标志与阶段、右下角大百分比、双层水面、气泡、水纹和烟花 |
 | 完成交接 | CompleteSplash → OnSplashFrame → FinishSplash。状态文字先退，标志放大淡出，工作台、账号与竖栏底色接续出现 | ClassicStartupSplash.UpdateReveal 与 Finish。烟花绽放、标志放大、气泡从中心向外揭开界面；释放加载层后才允许显示等待中的公告 |
 | 主动退出 | [现代主窗](../../modern/Main/FormMain.xaml.cs) 经 [现代窗口关闭逻辑](../../presentation/Window/LegacyMainWindowAppearance.cs) 调用 BeginFarewell。窗控淡出、主体向左收至竖栏、竖栏收尾，磨砂区域与覆盖层随动 | [经典主窗](../../classic/modern/Main/FormMain.xaml.cs) 调用 [ClassicFarewell.TryPlay](../../classic/modern/Main/ClassicFarewell.cs)，以反向气泡遮罩和泡沫描边从外向内溶解。还要检查 [经典窗口关闭逻辑](../../classic/presentation/Window/LegacyMainWindowAppearance.cs) 的历史后备动效 |
 | 双向切壳 | [GlassLauncherView.ShellSwitch](../../modern/Main/Glass/GlassLauncherView.ShellSwitch.cs) 管理纵深、裁剪与背景区域 | ClassicFrontend 的 PrepareSwitchEnter、ResetSwitch、CloseForSwitch 负责交接。禁止重播冷启动或触发进程退出 |
@@ -457,8 +457,8 @@ CPU 是完整可选择的效果后端，和系统合成、性能模式分开判�
 | 关闭与日志窗口 | 经典主窗退出只控制自己的材质会话。日志窗口继续按独立宿主处理，测试游戏启动隐藏与返回 | 关闭时不残留模糊、顶层透明窗口或输入遮挡；隐藏启动器不误关游戏、日志或清空音乐状态 |
 
 - [x] 本地组件测试覆盖启动竖栏、音乐交接与 30 轮双壳视图创建和回收。静态壁纸下空闲时工作集 213.5 MiB，随后强制 GC 检查未保留测试窗口或视图（`phase2/ui-prototype-switch-soak.log`）。未覆盖 T12 的跨屏、视频联动和首帧故障。
-- [x] **L1 本地基线**　[共用计时](../../modern/Main/Glass/WindowMotion.cs) 与 [离屏回放](../../tests/PCLLF.Native.Facade.Tests/WindowMotionChecks.cs) 覆盖现代正常、跳过入场、性能模式、减少动效及停帧，经典正常、慢加载、加载中关闭与停帧。经典不增加独立的跳过入场或性能模式。见 `phase2/motion-before.log`。
-- [x] **中途改变动画偏好**　[共用过渡逻辑](../../modern/Main/Glass/WindowMotion.cs) 只在过渡期间监听系统动效和高对比度变化。向实际加载、退出和切换组件注入偏好变更，完成通知各触发一次。首次引导停留 520 ms 时加载帧与水面均已停止，重复结束引导只恢复一次。测试同时覆盖性能模式保留加载反馈。见 `phase2/ui-prototype-motion-usability.log`。
+- [x] **L1 本地基线**　[共用计时](../../desktop/Shared/Main/Glass/WindowMotion.cs) 与 [离屏回放](../../tests/PCLLF.Native.Facade.Tests/WindowMotionChecks.cs) 覆盖现代正常、跳过入场、性能模式、减少动效及停帧，经典正常、慢加载、加载中关闭与停帧。经典不增加独立的跳过入场或性能模式。见 `phase2/motion-before.log`。
+- [x] **中途改变动画偏好**　[共用过渡逻辑](../../desktop/Shared/Main/Glass/WindowMotion.cs) 只在过渡期间监听系统动效和高对比度变化。向实际加载、退出和切换组件注入偏好变更，完成通知各触发一次。首次引导停留 520 ms 时加载帧与水面均已停止，重复结束引导只恢复一次。测试同时覆盖性能模式保留加载反馈。见 `phase2/ui-prototype-motion-usability.log`。
 - [ ] 系统禁用动画与高对比度尚需系统级验证，组件减少动效测试不替代系统开关。
 - [x] **L2 时间和生命周期**　共用进度、步长与独立超时。测试按 CPU 启动、完成、取消、重复关闭、跳过入场与快速反向切壳。经典启动结束解除 Closed 引用。模拟渲染事件停发，经典退出约 3 秒收尾一次；现代使用超时分支注入验证取消及恢复。切换重置不再留下未完成的任务。
 - [x] **T11 视频退出与 T12 首帧交接**　[交接逻辑](../../modern/Main/Application/LauncherShellSession.cs) 在目标窗口可用且报告内容渲染后提交切换。实际离屏 HWND 覆盖正常首帧、尚未就绪及提前关闭。退出过程中冻结最后一对视频帧，取消后恢复遮罩和播放。见 `phase2/ui-prototype-motion-ready.log`、`phase2/ui-prototype-compatible-close.log`。
@@ -466,7 +466,7 @@ CPU 是完整可选择的效果后端，和系统合成、性能模式分开判�
 - [ ] 新壳实际创建失败、跨屏后台视频接管和设备不可用时的交接仍待实机验证。
 - [x] **L3 GPU 候选决策**　经典首轮水面、烟花、气泡遮罩 UI 耗时 P95 分别为 0.10、0.13、0.16 ms，先保留 WPF。文字、标志与弹簧继续由 WPF 管理。此处只测 UI 处理，不代表完整合成耗时。
 - [x] **L4 离屏时序**　记录两套界面请求到首个可见回调、交接、退出、帧间隔 P95、阶段耗时 P95 及异常收尾。测试窗口和加载层经回收检查无残留。首轮现代与经典普通入场帧间隔 P95 分别为 6.09、5.30 ms。详见 `phase2/motion-before.log`。
-- [x] [百分比和线程计数](../../modern/Main/Glass/WindowFigure.cs) 按宿主和 DPI 复用数字轮廓，进度数字最多 60 次/s，最终值立即更新。60 组字形边界与旧实现相比最大差 0.0067 px。现代普通入场数字更新 P95 由 3.29 降至 1.62 ms，经典由 2.16 降至 1.16 ms。仅为单机离屏 UI 计时，参照 `phase2/ui-prototype-motion-after.log` 和 `phase2/ui-prototype-motion-glyph.log`。
+- [x] [百分比和线程计数](../../desktop/Shared/Main/Glass/WindowFigure.cs) 按宿主和 DPI 复用数字轮廓，进度数字最多 60 次/s，最终值立即更新。60 组字形边界与旧实现相比最大差 0.0067 px。现代普通入场数字更新 P95 由 3.29 降至 1.62 ms，经典由 2.16 降至 1.16 ms。仅为单机离屏 UI 计时，参照 `phase2/ui-prototype-motion-after.log` 和 `phase2/ui-prototype-motion-glyph.log`。
 - [x] **T13 经典页面组件**　[实际收藏页](../../tests/PCLLF.Native.Facade.Tests/OriginalClassicFrontendChecks.cs) 覆盖带多选卡片的退出与重入、快速切换分类、渲染未完成时返回。另跑跨壳收藏、浮层、嵌入页和 [备注动效](../../tests/PCLLF.Native.Facade.Tests/GlassFeedbackChecks.cs)，修正测试未传入新增的兼容提示参数。见 `phase2/ui-prototype-final-*.log`。完整前台页面链和系统透明度关闭仍待验。
 - [ ] **L4 实机时序**　真实进程冷启动、DWM 显示、系统结束会话与硬件故障下的时序待验。
 

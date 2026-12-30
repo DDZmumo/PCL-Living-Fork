@@ -13,7 +13,7 @@ try {
  $checker=Join-Path $temporary 'checker';$checkerObj=Join-Path $temporary 'checker-obj/'
  & $DotNetPath build $checkerProject -c Release --output $checker ("-p:BaseIntermediateOutputPath=$checkerObj") ("-p:MSBuildProjectExtensionsPath=$checkerObj") -warnaserror --disable-build-servers -nodeReuse:false -m:1 -v:q
  if($LASTEXITCODE -ne 0){throw 'Actual credential factory checker failed to compile.'}
- $foundation=Join-Path $root 'modern/Main/Modules/Base/BuildCredentials.cs'
+ $foundation=Join-Path $root 'desktop/Shared/Features/Markup/BuildCredentials.cs'
  $foundationHash=(Get-FileHash -LiteralPath $foundation -Algorithm SHA256).Hash
  $fixture=Join-Path $temporary 'source';[IO.Directory]::CreateDirectory($fixture)|Out-Null
  [IO.File]::Copy($foundation,(Join-Path $fixture 'BuildCredentials.cs'))

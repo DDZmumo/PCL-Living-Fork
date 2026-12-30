@@ -4,6 +4,8 @@
 
 > Codex 任务：在第一阶段共享业务服务上，将现代界面和经典界面拆成互不引用的 WPF 模块，由独立 Windows 宿主管理启动、切换和退出。保持双界面现有功能、视觉和发行入口，暂不引入 Avalonia。
 
+**本轮进度**见 [S1–S7 实施记录](docs/PHASE2-PROGRESS.md)、[依赖去向](docs/phase2/dependency-inventory.md) 与 [验证清单](docs/phase2/verification.json)。三种组合已在干净副本上交叉构建和发布。Windows 窗口、升级重启与交互验收仍待实跑。
+
 ## 1. 开工检查与边界
 
 - 阅读适用的 AGENTS.md、第一阶段进度、docs/ARCHITECTURE.md 与 scripts/Test-LocalCi.py。以实施时最新 main 或已合入的第一阶段分支为准。本文源路径取自 [cddff05](https://github.com/DDZmumo/PCL-Living-Fork/tree/cddff058e6dbf3b2852ba7666757a4e388273b50)，路径移动后按符号追踪。
@@ -11,19 +13,19 @@
 - 保存原工作区改动，在独立分支逐个交付 S1–S7。每个提交保持能构建，记录 `docs/PHASE2-PROGRESS.md`，包含现存引用、处置、构建组合、测试、未验项和回退点。每一步都用真实临时实例或本地样例验证。
 - Windows 保留双界面。此阶段不实现 Linux/macOS 桌面，不提前重做主题、导航或现代化经典视觉。允许共享 WPF 基础库和中立的功能视图，禁止前端直接或通过共享库反向加载对方。
 
-## 2. 当前入口和拆分去向
+## 2. 交接时的入口和拆分去向
 
-[现代项目](modern/Main/PCL-Living-Fork.Modern.csproj) 直接通过 classic、classicPresentation、classicWpf 别名引用三个经典工程。[经典项目](classic/modern/Main/PCLLF.Classic.csproj) 本身是 Library。仅删除 extern alias 会破坏当前页面、样式与切换流程。先按下表建立特征测试。
+[现代项目](modern/Main/PCL-Living-Fork.Modern.csproj) 在交接时直接通过 classic、classicPresentation、classicWpf 别名引用三个经典工程。[经典项目](classic/modern/Main/PCLLF.Classic.csproj) 本身是 Library。仅删除 extern alias 会破坏当前页面、样式与切换流程。先按下表建立特征测试。
 
 | 源码或符号 | 目标与验证 |
 |---|---|
-| [LauncherEntryPoint](modern/Main/Application/LauncherEntryPoint.cs) 的 Main | 移到中立 Windows 宿主。WallpaperReaderWorker 和 LocalSkinServiceProcess 命令在初始化 UI 前分流。保持原命令行参数、标准输入输出、退出码和打包入口 |
+| [LauncherEntryPoint](desktop/Host/LauncherEntryPoint.cs) 的 Main | 移到中立 Windows 宿主。WallpaperReaderWorker 和 LocalSkinServiceProcess 命令在初始化 UI 前分流。保持原命令行参数、标准输入输出、退出码和打包入口 |
 | ConfigureClassic、ClassicContentAction | 改为注册前端工厂、功能提供者和路由。未知路由返回明确结果。现代界面不再写 ClassicFrontend 的静态委托 |
 | CreateAbout、CreateLinks、GlassAboutPage | 抽出共享内容模型与打开链接操作。差异仅是外观时共享中立 WPF 视图加模板；导航、滚动容器由各前端创建 |
 | ConfigureWorld、CreateClassicWorld、ExploreClassicWorld | 统一存档选择、种子与实例身份参数。世界数据服务共享，预览容器由发起方拥有。打开失败不关闭旧视图，成功后关闭来源一次 |
 | CreateSchematicPreview、ForceCpuPreview、WorldGameRoot | 公共预览服务读取同一配置快照。经典仍在窗内弹层显示，关闭后取消加载并释放图形资源 |
 | LauncherMarkup.LoadFragment、LoadClassicMarkup、PrepareWebP | 内容获取与校验沿用第一阶段。共享受限 WPF 解析器，样式由页面注入。验证经典 ColorBrushCard、WebP、主题切换。禁止依赖现代资源程序集才能解析 |
-| [ClassicAgentSession](modern/Main/Application/Agent/ClassicAgentSession.cs) | 经典卡片、滚动、工作区桥接归经典适配层。Agent 会话与历史由共享服务拥有。切换不重复发送或丢失流式响应 |
+| [ClassicAgentSession](classic/modern/Main/Application/ClassicAgentSession.cs) | 经典卡片、滚动、工作区桥接归经典适配层。Agent 会话与历史由共享服务拥有。切换不重复发送或丢失流式响应 |
 | [ShellPreparation](modern/Main/Application/ShellPreparation.cs) | PrepareSwitch、GetClassicResources、方法预热由目标模块提供。宿主只调用 PrepareAsync，不缓存对方页面或按类型反射对方 |
 | [LauncherShellSession](modern/Main/Application/LauncherShellSession.cs) | Start、AskStyleOnce、RequestSwitch、ShowReplacement、PlayHandoff 和退出处理归宿主。界面模块负责构造窗口、就绪信号和本地转场 |
 | 经典 csproj 中 Link 到 modern 的源文件 | 逐个分类，业务回到第一阶段层，通用展示移入中立目录，专属展示归本模块。检查 XAML、pack URI、资源生成器和脚本中的隐式路径 |

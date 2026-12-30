@@ -17,28 +17,35 @@ public sealed partial class LegacyLaunchEngine<TInstance, TState, TCard, TOption
 
     public void McLaunchCustom(LegacyLaunchTask<int, int> loader) {
         latestLaunchScriptPath = null;
-        string global = Setting<string>("LaunchAdvanceRun");
+        var request = ActiveRequest;
+        string gameRoot = McInstanceSelected.PathIndie;
+        request?.Validate(new(McInstanceSelected.PathVersion, gameRoot));
+        var preferences = request?.Ordinary;
+        string? script = BatchDestination;
+        string global = preferences?.GlobalCommand.Text ?? Setting<string>("LaunchAdvanceRun");
         if (!string.IsNullOrEmpty(global)) global = ArgumentReplace(global);
-        string version = Setting<string>("VersionAdvanceRun", McInstanceSelected);
+        string version = preferences?.InstanceCommand.Text ?? Setting<string>("VersionAdvanceRun", McInstanceSelected);
         if (!string.IsNullOrEmpty(version)) version = ArgumentReplace(version);
         try {
             string command = $"chcp {(McLaunchEncoding.CodePage == 54936 && host.IsGbkEncoding() ? 936 : McLaunchEncoding.CodePage)}>nul\r\n" +
                 "@echo off\r\n" + $"title 启动 - {McInstanceSelected.Name}\r\n" + "echo 游戏正在启动，请稍候。\r\n" +
-                $"cd /D \"{PathUtils.ToShortPath(McInstanceSelected.PathIndie)}\"\r\n" + global + "\r\n" + version + "\r\n" +
+                $"cd /D \"{PathUtils.ToShortPath(gameRoot)}\"\r\n" + global + "\r\n" + version + "\r\n" +
                 $"\"{McLaunchJavaSelected.JavaExePath}\" {McLaunchArgument}\r\n" + "echo 游戏已退出。\r\n" + "pause";
-            string scriptPath = CurrentLaunchOptions.SaveBatch ?? LauncherRuntimePaths.LatestLaunchScript(Paths.Base);
+            string scriptPath = script ?? LauncherRuntimePaths.LatestLaunchScript(Paths.Base);
             FileUtils.Write(scriptPath,
                 host.FilterAccessToken(command, 'F').Replace("%", "%%"), encoding: McLaunchEncoding);
-            if (CurrentLaunchOptions.SaveBatch != null) {
+            if (script != null) {
                 McLaunchLog("导出启动脚本完成，强制结束启动过程"); CanceledHint = "导出启动脚本成功！";
-                host.OpenExplorer(CurrentLaunchOptions.SaveBatch); loader.CancelParent(); return;
+                host.OpenExplorer(script); loader.CancelParent(); return;
             }
             latestLaunchScriptPath = scriptPath;
-        } catch (Exception ex) { Logger.Warn(ex, "输出启动脚本失败"); if (CurrentLaunchOptions.SaveBatch != null) throw; }
-        if (!string.IsNullOrEmpty(global)) RunCustom(global, false, loader);
-        if (!string.IsNullOrEmpty(version)) RunCustom(version, true, loader);
+        } catch (Exception ex) { Logger.Warn(ex, "输出启动脚本失败"); if (script != null) throw; }
+        if (!string.IsNullOrEmpty(global))
+            RunCustom(global, false, preferences?.GlobalCommand.Wait ?? Setting<bool>("LaunchAdvanceRunWait"), loader);
+        if (!string.IsNullOrEmpty(version))
+            RunCustom(version, true, preferences?.InstanceCommand.Wait ?? Setting<bool>("VersionAdvanceRunWait", McInstanceSelected), loader);
     }
-    private void RunCustom(string command, bool version, LegacyLaunchTask<int, int> loader) {
+    private void RunCustom(string command, bool version, bool wait, LegacyLaunchTask<int, int> loader) {
         McLaunchLog((version ? "正在执行版本自定义命令：" : "正在执行全局自定义命令：") + command);
         Process? process = null;
         try {
@@ -46,7 +53,6 @@ public sealed partial class LegacyLaunchEngine<TInstance, TState, TCard, TOption
                 FileName = "cmd.exe", Arguments = $"/c \"{command}\"", WorkingDirectory = host.SelectedFolder(),
                 UseShellExecute = false, CreateNoWindow = true
             });
-            bool wait = version ? Setting<bool>("VersionAdvanceRunWait", McInstanceSelected) : Setting<bool>("LaunchAdvanceRunWait");
             if (wait) while (!process.HasExited && !loader.IsCanceled) Thread.Sleep(10);
         } catch (Exception ex) { Logger.Error(ex, version ? "执行版本自定义命令失败" : "执行全局自定义命令失败", LogBehavior.Toast); }
         finally {
@@ -57,6 +63,9 @@ public sealed partial class LegacyLaunchEngine<TInstance, TState, TCard, TOption
     }
 
     public void McLaunchRun(LegacyLaunchTask<int, Process> loader) {
+        var lifetime = host.LaunchLifetime?.Invoke();
+        var request = lifetime?.Request;
+        request?.Validate(new(McInstanceSelected.PathVersion, McInstanceSelected.PathIndie));
         CurrentLaunchOptions.EnvironmentPoint = null!;
         if (!host.HasRunningMinecraft()) {
             try { CurrentLaunchOptions.EnvironmentPoint = host.CaptureEnvironment(McInstanceSelected, EnvironmentHistoryRules.BeforeLaunchLabel, loader.CreateCancellationToken()); }
@@ -73,7 +82,7 @@ public sealed partial class LegacyLaunchEngine<TInstance, TState, TCard, TOption
         start.WorkingDirectory = McInstanceSelected.PathIndie; start.UseShellExecute = false;
         start.StandardOutputEncoding = McLaunchEncoding; start.StandardErrorEncoding = McLaunchEncoding;
         start.RedirectStandardOutput = true; start.RedirectStandardError = true; start.CreateNoWindow = true; start.Arguments = McLaunchArgument;
-        if (host.WorldBackupsBusy() || host.ClonerUiBusy() || host.HistoryUiBusy()) throw new OperationCanceledException("正在备份或修改游戏环境，请稍后再启动。");
+        if (host.WorldBackupsBusy() || host.InstanceLocked(McInstanceSelected)) throw new OperationCanceledException("正在备份或修改游戏环境，请稍后再启动。");
         CancellationToken token = loader.CreateCancellationToken();
         host.RecoverWorlds(start.WorkingDirectory, token);
         using var localSkin = host.PrepareLocalSkin?.Invoke(McLoginLoader.Output, McLaunchJavaSelected, start, token);
@@ -81,23 +90,37 @@ public sealed partial class LegacyLaunchEngine<TInstance, TState, TCard, TOption
         if (launchFreeTypeLibraries.Length > 0)
             LegacyFreeTypeSecurityPatch.VerifyBeforeLaunch(launchFreeTypeLibraries, GetNativesFolder());
         token.ThrowIfCancellationRequested();
-        Process game = host.StartProcess(start); McLaunchLog("已启动游戏进程：" + McLaunchJavaSelected.JavaExePath);
-        sessionIdentity?.Bind(game);
-        var runId = GameRunJournal.RecordStarted(game, McInstanceSelected, start.FileName, start.WorkingDirectory, latestLaunchScriptPath);
-        if (loader.IsCanceled) {
-            GameRunJournal.MarkManualStop(runId, game);
-            McLaunchLog("由于取消启动，已强制结束游戏进程"); game.Kill(); return;
-        }
-        try { localSkin?.Attach(game, token); }
-        catch {
-            try { if (!game.HasExited) game.Kill(); }
-            finally { game.Dispose(); }
+        request?.Validate(new(McInstanceSelected.PathVersion, start.WorkingDirectory));
+        Process game = Applications.GameProcessRunner.Start(start, host.StartProcess, token);
+        try {
+            sessionIdentity?.Bind(game);
+            lifetime?.AttachEntry(game);
+            McLaunchLog("已启动游戏进程：" + McLaunchJavaSelected.JavaExePath);
+            var runId = GameRunJournal.RecordStarted(game, McInstanceSelected, start.FileName, start.WorkingDirectory, latestLaunchScriptPath);
+            if (loader.IsCanceled || token.IsCancellationRequested) {
+                GameRunJournal.MarkManualStop(runId, game);
+                McLaunchLog("由于取消启动，已强制结束游戏进程");
+                Applications.GameProcessRunner.Stop(game);
+                game.WaitForExit();
+                return;
+            }
+            localSkin?.Attach(game, token);
+            token.ThrowIfCancellationRequested();
+            loader.Output = game;
+            host.StoreProcess(game);
+        } catch {
+            try {
+                Applications.GameProcessRunner.Stop(game);
+                game.WaitForExit();
+            } finally {
+                // An admitted lifetime retains the handle through group settlement.
+                if (lifetime is null) game.Dispose();
+            }
             throw;
         }
-        loader.Output = game; host.StoreProcess(game);
         try {
             game.PriorityBoostEnabled = true;
-            switch (Setting<int>("LaunchArgumentPriority")) {
+            switch (request?.Ordinary?.Priority ?? Setting<int>("LaunchArgumentPriority")) {
                 case 0: game.PriorityClass = ProcessPriorityClass.AboveNormal; break;
                 case 2: game.PriorityClass = ProcessPriorityClass.BelowNormal; break;
             }
@@ -105,8 +128,9 @@ public sealed partial class LegacyLaunchEngine<TInstance, TState, TCard, TOption
     }
 
     public void McLaunchWait(LegacyLaunchTask<Process, int> loader) {
-        string title = Setting<string>("VersionArgumentTitle", McInstanceSelected);
-        if (string.IsNullOrEmpty(title)) title = Setting<string>("LaunchArgumentTitle"); title = ArgumentReplace(title, ReplaceTime: false);
+        var lifetime = host.LaunchLifetime?.Invoke();
+        string title = lifetime?.Request?.Ordinary?.Title ?? PreferredText(McInstanceSelected, "VersionArgumentTitle", "LaunchArgumentTitle");
+        title = ArgumentReplace(title, ReplaceTime: false);
         PersonalOptionsSessionData personal = CurrentLaunchOptions.PersonalOptions;
         QuickPlaySessionData quick = CurrentLaunchOptions.QuickPlay; TInstance launchInstance = McInstanceSelected;
         TWatcher watcher = host.CreateWatcher(loader, McInstanceSelected, title, game => {
@@ -116,7 +140,7 @@ public sealed partial class LegacyLaunchEngine<TInstance, TState, TCard, TOption
         }, () => {
             try { host.FinishPersonal(personal); } catch (Exception ex) { Logger.Warn(ex, "保存个人游戏设置失败"); }
             try { host.FinishQuickPlay(quick); } catch (Exception ex) { Logger.Warn(ex, "保存最近存档记录失败"); }
-            host.Dispatch(host.RefreshRecentWorlds); host.Dispatch(host.RefreshKeybindings);
+            if (lifetime is null) host.Notify?.Invoke(LaunchNotice.GameStopped);
         }, CurrentLaunchOptions.EnvironmentPoint);
         host.StoreWatcher(watcher);
         // Attach stdout and begin probing before gathering the diagnostic header.
@@ -131,8 +155,6 @@ public sealed partial class LegacyLaunchEngine<TInstance, TState, TCard, TOption
         McLaunchLog("版本隔离：" + (McInstanceSelected.PathIndie == McInstanceSelected.PathVersion)); McLaunchLog("HMCL 格式：" + McInstanceSelected.IsHmclFormatJson);
         McLaunchLog("Java 信息：" + (McLaunchJavaSelected != null ? McLaunchJavaSelected.ToString() : "无可用 Java"));
         McLaunchLog("Natives 文件夹：" + GetNativesFolder()); McLaunchLog(""); McLaunchLog("~ 登录参数 ~");
-        McLaunchLog("玩家用户名：" + McLoginLoader.Output.Name); McLaunchLog("AccessToken：" + McLoginLoader.Output.AccessToken);
-        McLaunchLog("ClientToken：" + McLoginLoader.Output.ClientToken); McLaunchLog("UUID：" + McLoginLoader.Output.Uuid);
         McLaunchLog("登录方式：" + McLoginLoader.Output.Type); McLaunchLog("");
         int state = host.WatcherState(watcher);
         while (state == 0) {
@@ -146,15 +168,14 @@ public sealed partial class LegacyLaunchEngine<TInstance, TState, TCard, TOption
     }
 
     public void McLaunchEnd() {
-        McLaunchLog("开始启动结束处理");
-        if (Setting<bool>("UiMusicStop")) host.Dispatch(() => { if (host.MusicPause()) Logger.Info("已根据设置，在启动后暂停音乐播放"); });
-        else if (Setting<bool>("UiMusicStart")) host.Dispatch(() => { if (host.MusicResume()) Logger.Info("已根据设置，在启动后开始音乐播放"); });
-        McLaunchLog("启动器可见性：" + Setting<int>("LaunchArgumentVisible"));
-        switch (Setting<int>("LaunchArgumentVisible")) {
-            case 0: McLaunchLog("已根据设置，在启动后关闭启动器"); host.Dispatch(host.EndProgram); break;
-            case 2: case 3: McLaunchLog("已根据设置，在启动后隐藏启动器"); host.Dispatch(host.HideLauncher); break;
-            case 4: McLaunchLog("已根据设置，在启动后最小化启动器"); host.Dispatch(host.MinimizeLauncher); break;
+        if (host.LaunchLifetime?.Invoke() is { } lifetime) {
+            // The loader can wake from the window probe before the watcher publishes
+            // its first Ready snapshot. Both paths converge on the same one-shot fact.
+            lifetime.Ready();
+            if (!lifetime.TryAnnounceStartup()) return;
         }
+        McLaunchLog("开始启动结束处理");
+        host.Notify?.Invoke(LaunchNotice.GameReady);
         host.WriteSetting("SystemLaunchCount", checked(Setting<int>("SystemLaunchCount") + 1));
     }
 }

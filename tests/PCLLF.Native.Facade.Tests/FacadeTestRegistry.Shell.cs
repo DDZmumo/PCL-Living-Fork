@@ -20,6 +20,8 @@ internal static partial class FacadeTestRegistry
         cases.Add("glass-choice-menu", GlassFeedbackChecks.ChoiceMenu);
         cases.Add("glass-onboarding-contrast", GlassFeedbackChecks.OnboardingContrast);
         cases.Add("shell-personalization", ShellPersonalizationChecks.Run);
+        cases.Add("shell-navigation", ShellNavigationChecks.Run);
+        cases.Add("shell-roundtrip", ShellRoundtripChecks.Run);
         cases.Add("shell-language", LanguageChecks.Run);
         cases.Add("classic-frost", _ => ShellPersonalizationChecks.ClassicFrostSamplesWallpaper());
         cases.Add("shell-style-chooser", ShellPersonalizationChecks.ChooserSavesBothStyles);
@@ -29,6 +31,7 @@ internal static partial class FacadeTestRegistry
         cases.Add("glass-sidebar-refresh", environment => GlassWindowIntegrationChecks.Run(environment, sidebarRefreshOnly: true));
         cases.Add("classic-report-dialog", GlassModalLifecycleChecks.ClassicReportDialog);
         cases.Add("classic-shell", OriginalClassicFrontendChecks.Run);
+        cases.Add("about-links", AboutPageChecks.Run);
         cases.Add("glass-tooltip-hover", _ => GlassWindowIntegrationChecks.CheckScrollingToolTip());
         cases.Add("terracotta-lobby", TerracottaLobbyChecks.Run);
         cases.Add("glass-portals", GlassPortalChecks.Run);

@@ -188,7 +188,7 @@ internal sealed partial class OnboardingBackend
     {
         try
         {
-            loader.Start(input);
+            ModDownloadLib.StartInstallation(loader, input, () => loader.Start(input));
             ModLoader.LoaderTaskbarAdd(loader);
             ModMain.FrmMain?.RefreshTaskButton(pulse: true);
         }
@@ -223,15 +223,15 @@ internal sealed partial class OnboardingBackend
 
         internal async Task WatchAsync(InstallLoader loader, string status, string failure, double from = 0, double to = 1)
         {
-            while (loader.State is LoadState.Waiting or LoadState.Loading)
+            var handle = LauncherApplicationServices.TaskOwner.Observe(loader);
+            while (!handle.ReadSnapshot().IsSettled)
             {
                 if (_cancellation.IsCancellationRequested)
                 {
-                    loader.Cancel();
-                    break;
+                    handle.RequestCancellation(allowWaiting: true);
                 }
                 double value = loader.Progress;
-                Report(double.IsFinite(value) ? from + (to - from) * Math.Clamp(value, 0, 1) : double.NaN, status);
+                Report(double.IsFinite(value) ? from + (to - from) * Math.Clamp(value, 0, 0.99) : double.NaN, status);
                 await Task.Delay(250).ConfigureAwait(false);
             }
 

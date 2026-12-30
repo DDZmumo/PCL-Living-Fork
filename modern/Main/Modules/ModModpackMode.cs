@@ -78,6 +78,8 @@ namespace PCL
             return (@init.Export = null, @init.ModDownload = global::PCL.ModMain.FrmInstanceMod?.BtnManageDownload, @init.ModHintDownload = global::PCL.ModMain.FrmInstanceMod?.BtnHintDownload, @init.RefreshOverview = new Action(() => global::PCL.ModMain.FrmInstanceOverall?.RefreshModpackVisibility()), @init.RefreshModify = new Action(() => global::PCL.ModMain.FrmDownloadModify?.RefreshModpackRestrictions()), @init.ModEmptyHint = new Action<global::System.String>(Text => global::PCL.ModMain.FrmInstanceMod.LabEmptyHint.Text = Text), @init.RefreshDisabledDownload = new Action(() => global::PCL.ModMain.FrmInstanceModDisabled?.BtnDownload_Loaded()), @init.IsMmcContext = () => global::PCL.LauncherInstanceContext.IsMmcNavigationContext, @init.RefreshInstanceSidebar = () => LauncherInstanceContext.SyncInstanceContextIfLoaded(), @init).@init;
         }
 
+        internal static void ReleaseSettingsPage() => CompactSettings = null;
+
         private static global::PCL.PageSetupModpack CompactSettings
         {
             get

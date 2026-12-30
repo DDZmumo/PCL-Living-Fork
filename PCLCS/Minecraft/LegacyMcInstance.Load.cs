@@ -188,33 +188,28 @@ public partial class LegacyMcInstance<TSelf, TState, TCard>
 
     public TSelf Rename(string newName) {
         MmcInstanceInspector.AssertLegacyOperationAllowed(PathVersion, "重命名");
+        string target = Applications.OrdinaryInstanceRename.Destination(PathVersion, newName);
+        using var lease = host.ReserveRename?.Invoke(PathVersion, target);
+        return RenameWithinLease(newName);
+    }
+
+    internal TSelf RenameWithinLease(string newName) {
+        MmcInstanceInspector.AssertLegacyOperationAllowed(PathVersion, "重命名");
         string oldName = Name;
-        string oldPath = PathVersion;
-        string newPath = PathUtils.AddSlashSuffix(Path.Combine(PathUtils.RemoveLastPart(oldPath), newName));
-        JObject renameJson;
-        string oldJsonPath = GetJsonPath();
-        try {
-            renameJson = (JObject)FileUtils.ReadAsJson(oldJsonPath)!;
-        } catch (Exception ex) {
-            Logger.Warn(ex, "在重命名读取 JSON 时失败");
-            renameJson = JsonObject;
-        }
+        string originalJson = GetJsonPath();
         Config.Save();
         ResetSettingsCache();
-        DirectoryUtils.Move(oldPath, newPath);
-        if (DirectoryUtils.Exists($"{newPath}{oldName}-natives")) DirectoryUtils.Move($"{newPath}{oldName}-natives", $"{newPath}{newName}-natives");
-        if (FileUtils.Exists($"{newPath}{oldName}.jar")) FileUtils.Move($"{newPath}{oldName}.jar", $"{newPath}{newName}.jar");
-        if (FileUtils.Exists(newPath + "PCL\\Setup.ini"))
-            FileUtils.Write(newPath + "PCL\\Setup.ini", FileUtils.ReadAsString(newPath + "PCL\\Setup.ini").Replace(oldPath, newPath));
-        if (Operators.CompareString(host.ReadIni(host.SelectedFolder() + "PCL.ini", "Version", ""), oldName, false) == 0)
-            host.WriteIni(host.SelectedFolder() + "PCL.ini", "Version", newName);
-        try {
-            renameJson["id"] = newName;
-            FileUtils.Delete(newPath + PathUtils.GetLastPart(oldJsonPath));
-            FileUtils.Write(newPath + newName + ".json", renameJson.ToString());
-        } catch (Exception ex) {
-            Logger.Warn(ex, "重命名版本 json 失败");
+        string renamed = Applications.OrdinaryInstanceRename.Move(PathVersion, originalJson, newName);
+        string? versions = Path.GetDirectoryName(renamed);
+        if (string.Equals(Path.GetFileName(versions), "versions", StringComparison.OrdinalIgnoreCase) &&
+            Path.GetDirectoryName(versions) is { } root) {
+            string ini = Path.Combine(root, "PCL.ini");
+            try {
+                if (Operators.CompareString(host.ReadIni(ini, "Version", ""), oldName, false) == 0)
+                    host.WriteIni(ini, "Version", newName);
+                host.WriteIni(ini, "InstanceCache", "");
+            } catch (Exception error) { Logger.Warn(error, "重命名已完成，更新实例列表缓存失败"); }
         }
-        return host.CreateInstance(newPath).Load();
+        return host.CreateInstance(PathUtils.AddSlashSuffix(renamed)).Load();
     }
 }

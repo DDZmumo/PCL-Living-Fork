@@ -5,7 +5,11 @@ namespace PCLCS;
 /// <summary>
 /// Minecraft 版本号和组件信息
 /// </summary>
-public sealed class McVersion {
+public sealed class McVersion : IQuickPlayVersion {
+    bool IQuickPlayVersion.VersionValid => Valid;
+    int IQuickPlayVersion.VanillaMajor => Vanilla.Major;
+    bool IQuickPlayVersion.IsSnapshot => IsSnapshot;
+    DateTime IQuickPlayVersion.ReleaseTime => ReleaseTime;
     /// <summary>
     /// 原版版本名，如 26.1、26.1-snapshot-1、1.12.2、16w01a。
     /// </summary>

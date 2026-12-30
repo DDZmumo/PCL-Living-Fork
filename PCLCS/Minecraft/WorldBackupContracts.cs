@@ -21,12 +21,15 @@ public sealed class WorldBackupWatcher<TInstance> where TInstance : class {
 
 /// <summary>Typed adapters for LF models, profile paths and UI services.</summary>
 public sealed class WorldBackupHost<TInstance> where TInstance : class {
+    // Set per game volume. The default preserves LF's Windows backup keys and comparison rules.
+    public bool CaseSensitivePaths;
     public Func<string, string> RemoveExtendedPrefix = null!;
     public Func<string, string> ProfileAddress = null!;
     public Func<TInstance, string> GameFolder = null!;
     public Func<TInstance, string> VersionPath = null!;
     public Func<TInstance, int> Retention = null!;
     public Func<TInstance, bool> AutoEnabled = null!;
+    public Func<string, Process?, bool>? SessionActive;
     public Func<IReadOnlyList<WorldBackupWatcher<TInstance>?>> Watchers = null!;
     public Func<string, string?> WorldLabel = null!;
     public Func<long, string> FormatSize = null!;
@@ -39,24 +42,17 @@ public sealed class WorldBackupHost<TInstance> where TInstance : class {
 }
 
 /// <summary>One actual loader workload; LF owns its worker, file lock and taskbar lifetime.</summary>
-public sealed class WorldBackupWork {
-    public Func<bool> SnapshotReservation = null!;
-    public string StepName = null!;
-    public string Title = null!;
-    public Action<CancellationToken, Action<string?>> Execute = null!;
-    public Action<double>? Progress;
-    public Action Stopped = null!;
-}
+public sealed class WorldBackupWork : Applications.BackupWork { }
 
 public sealed class WorldBackupWorkflowHost<TInstance> where TInstance : class {
+    public Func<Applications.LauncherSession> Session = null!;
     public Func<TInstance, string> GameFolder = null!;
     public Func<TInstance, string> VersionPath = null!;
     public Func<TInstance, string> InstanceName = null!;
     public Func<TInstance, int> Retention = null!;
-    public Func<bool> LauncherBusy = null!;
+    public Func<string, bool> LauncherBusy = null!;
     public Func<string, string, bool> SamePath = null!;
     public Func<string, string, string, int> Confirm = null!;
     public Action<string, bool> Hint = null!;
-    public Action<Action> Dispatch = null!;
     public Func<TInstance, WorldBackupWork, bool> StartWork = null!;
 }

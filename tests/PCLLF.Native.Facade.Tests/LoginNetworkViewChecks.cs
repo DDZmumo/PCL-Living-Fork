@@ -57,7 +57,7 @@ internal static class LoginNetworkViewChecks {
     }
 
     private static JObject Challenge() => new() {
-        ["user_code"] = "TEST", ["device_code"] = "fixture-device", ["verification_uri"] = "https://example.invalid/",
+        ["user_code"] = "TEST", ["device_code"] = "fixture-device", ["verification_uri"] = "https://www.microsoft.com/link",
         ["interval"] = 1, ["expires_in"] = 60
     };
 
@@ -65,7 +65,7 @@ internal static class LoginNetworkViewChecks {
         bool exited = false, activated = false;
         object? result = null;
         int closeRequests = 0;
-        var prompt = new classicPresentation::PCLLF.Presentation.Accounts.LegacyDeviceLoginDialog<JObject>(new() {
+        var prompt = new classicPresentation::PCLLF.Presentation.Accounts.LegacyDeviceLoginDialog<MicrosoftDeviceChallenge>(new() {
             NewUuid = () => 1, Content = data => data,
             ButtonName = _ => "Button", SetButtonName = (_, _) => { }, SetLineThickness = () => { },
             SetTitle = _ => { }, SetCaption = _ => { }, SetWebEvent = _ => { }, SetCopyEvent = _ => { },
@@ -73,31 +73,44 @@ internal static class LoginNetworkViewChecks {
             IsExited = _ => exited, SetExited = (_, value) => exited = value, SetResult = (_, value) => result = value,
             RunInUi = _ => closeRequests++, ShowWindowToTop = () => activated = true
         });
-        prompt.Initialize(Challenge());
-        prompt.CancelClick();
-        prompt.CancelClick();
+        try {
+            MicrosoftLoginNetwork.AuthorizeDevice(Challenge(), "fixture", _ => throw new Exception("Unexpected HTTP"), challenge => {
+                prompt.Initialize(challenge);
+                prompt.CancelClick();
+                prompt.CancelClick();
+            }, default);
+            throw new Exception("Cancel did not reach the device flow.");
+        } catch (OperationCanceledException) { }
         Native.Check(exited && result is OperationCanceledException && closeRequests == 1 && !activated,
             "Cancel must queue one close and defer focus restoration until the classic exit animation finishes.");
     }
 
     private static void CheckDevicePromptDisposal() {
-        var request = new ModMain.MyMsgBoxConverter { Type = ModMain.MyMsgBoxType.Login, Content = Challenge() };
+        // Drive the same Core HTTP loop used by both launchers. Neither
+        // dialog receives a transport or an OAuth token any longer.
+        var pending = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var shown = new TaskCompletionSource<MicrosoftDeviceChallenge>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        Task worker = Task.Run(() => {
+            try {
+                MicrosoftLoginNetwork.AuthorizeDevice(Challenge(), "fixture-client", data => {
+                    pending.TrySetResult(data.Cancellation);
+                    data.Cancellation.WaitHandle.WaitOne(5000);
+                    data.Cancellation.ThrowIfCancellationRequested();
+                    throw new TimeoutException("Device authorization was not canceled.");
+                }, value => shown.TrySetResult(value), stop.Token);
+                throw new Exception("A dismissed prompt authorized an account.");
+            } catch (OperationCanceledException) when (!stop.IsCancellationRequested) { }
+        });
+        VisualAssetChecks.Pump(() => shown.Task.IsCompleted, "Missing challenge.", 4000);
+        var request = new ModMain.MyMsgBoxConverter { Type = ModMain.MyMsgBoxType.Login, Content = shown.Task.Result };
         using var dialog = Native.Dialog(request);
         var prompt = Native.Get(dialog, "_deviceLogin")!;
         var host = (LegacyDeviceLoginHost<ModMain.MyMsgBoxConverter>)Native.Get(prompt, "host")!;
-        // Exercise the real polling loop with instance-local substitutes for all external effects.
-        var pending = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
-        Task? worker = null;
-        host.RunInNewThread = (work, _) => worker = Task.Run(work);
+        Task? presenter = null;
+        host.RunInNewThread = (work, _) => presenter = Task.Run(work);
         host.OpenWebsite = host.ClipboardSet = _ => { };
-        host.OAuthClientId = () => "fixture-client";
         host.Hint = (_, _) => { };
-        host.Request = data => {
-            pending.TrySetResult(data.Cancellation);
-            data.Cancellation.WaitHandle.WaitOne(5000);
-            data.Cancellation.ThrowIfCancellationRequested();
-            throw new TimeoutException("Device authorization was not canceled.");
-        };
         Native.Call(typeof(GlassMessageDialog), "StartDeviceLogin", dialog, dialog, new RoutedEventArgs(FrameworkElement.LoadedEvent));
         VisualAssetChecks.Pump(() => pending.Task.IsCompleted, "Device authorization did not start polling.", 8000);
         var token = pending.Task.Result;
@@ -105,8 +118,9 @@ internal static class LoginNetworkViewChecks {
         dialog.Dispose();
         Native.Check(token.IsCancellationRequested && request.IsExited && request.Result is OperationCanceledException,
             "Disposing the dialog did not cancel the active device request.");
-        VisualAssetChecks.Pump(() => worker?.IsCompleted == true, "The disposed device prompt kept polling.", 2000);
-        worker!.GetAwaiter().GetResult();
+        VisualAssetChecks.Pump(() => worker.IsCompleted && presenter?.IsCompleted == true, "The disposed device prompt kept polling.", 2000);
+        worker.GetAwaiter().GetResult();
+        presenter!.GetAwaiter().GetResult();
         Native.Check(request.Result is OperationCanceledException, "Late device polling changed the canceled result.");
     }
 

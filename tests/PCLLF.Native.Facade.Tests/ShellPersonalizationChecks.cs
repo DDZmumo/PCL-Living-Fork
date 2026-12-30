@@ -86,6 +86,29 @@ internal static class ShellPersonalizationChecks
         } finally { chooser.Close(); VisualAssetChecks.Drain(); }
     }
 
+    private sealed class ChooserStore(Func<string?> read, Action<string?> write) : ILegacySettingsStore {
+        internal int Writes;
+        public object? GetValue(string name, object? defaultValue = null, bool doNotExpandEnvironmentNames = false) {
+            Native.Check(name == "UiShellStyle" && doNotExpandEnvironmentNames, "Unexpected chooser registry read.");
+            return read() ?? defaultValue;
+        }
+        public SettingValueKind GetValueKind(string name) {
+            Native.Check(name == "UiShellStyle" && read() != null, "Chooser requested a missing value's kind.");
+            return SettingValueKind.String;
+        }
+        public void SetValue(string name, object value, SettingValueKind kind) {
+            Native.Check(name == "UiShellStyle" && value is "0" or "1" && kind == SettingValueKind.String,
+                "The checked chooser wrote a different registry name, format or type.");
+            ++Writes;
+            write((string)value);
+        }
+        public void DeleteValue(string name, bool throwOnMissingValue) {
+            Native.Check(name == "UiShellStyle", "Unexpected chooser registry deletion.");
+            write(null);
+        }
+        public void Dispose() { }
+    }
+
     internal static void ChooserSavesBothStyles(FixtureEnvironment environment)
     {
         const string styleKey = "UiShellStyle";
@@ -98,6 +121,10 @@ internal static class ShellPersonalizationChecks
         var cache = Settings.Entries[styleKey].ValueCache;
         cache.TryGetValue("", out var previous);
         string? saved = null;
+        var open = (Func<string, bool, bool, ILegacySettingsStore?>)Native.Get(host, "OpenRegistry")!;
+        var store = new ChooserStore(() => saved, value => saved = value);
+        Native.Set(host, "OpenRegistry", new Func<string, bool, bool, ILegacySettingsStore?>((folder, writable, create) =>
+            folder == LfRegistryStorage.Folder && writable && create ? store : open(folder, writable, create)));
         Native.Set(host, "HasRegistry", new Func<string, string, bool>((path, key) =>
             path == registryPath && key == styleKey ? saved is not null : has(path, key)));
         Native.Set(host, "ReadRegistry", new Func<string, string, string?, string?>((path, key, fallback) =>
@@ -127,7 +154,9 @@ internal static class ShellPersonalizationChecks
                         $"The confirmed style {style} did not survive a cold settings read from the LF registry.");
                 } finally { if (chooser.IsVisible) chooser.Close(); VisualAssetChecks.Drain(); }
             }
+            Native.Check(store.Writes == 2, "The initial chooser did not use one verified write for each explicit choice.");
         } finally {
+            Native.Set(host, "OpenRegistry", open);
             cache.Clear();
             if (previous is not null) cache[""] = previous;
             Native.Set(host, "HasRegistry", has);

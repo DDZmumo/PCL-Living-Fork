@@ -12,8 +12,8 @@ PCL、第三方代码、字体图标与其他资产保留各自许可；整个�
 
 | 组件 | 版本／范围 | 适用许可 |
 | --- | --- | --- |
-| [Prism Launcher 图标](https://github.com/PrismLauncher/PrismLauncher#license) | Prism Launcher Contributors 提供的原始标志，未作修改 | CC-BY-SA-4.0；[SOURCES.md](modern/Main/Images/Links/SOURCES.md) |
-| [友情链接图标](modern/Main/Images/Links/SOURCES.md) | 除 Prism Launcher 外的其他官网或仓库原始图标 | NOASSERTION；[SOURCES.md](modern/Main/Images/Links/SOURCES.md) |
+| [Prism Launcher 图标](https://github.com/PrismLauncher/PrismLauncher#license) | Prism Launcher Contributors 提供的原始标志，未作修改 | CC-BY-SA-4.0；[SOURCES.md](desktop/Shared/Main/Images/Links/SOURCES.md) |
+| [友情链接图标](desktop/Shared/Main/Images/Links/SOURCES.md) | 除 Prism Launcher 外的其他官网或仓库原始图标 | NOASSERTION；[SOURCES.md](desktop/Shared/Main/Images/Links/SOURCES.md) |
 | [authlib-injector](https://github.com/yushijinhun/authlib-injector/tree/5437f5b465ee3f5be0a1e5e1ae3c50978114f6fb) | 1.2.8 (build 56) | AGPL-3.0-or-later WITH AUTHLIB-INJECTOR exception；[authlib-injector-AGPL-3.0-exception.txt](licenses/texts/authlib-injector-AGPL-3.0-exception.txt) |
 | [PCL](https://github.com/Meloong-Git/PCL/tree/5ef81e490ae46b1100d61e33d0183094c7a80ca8) | inherited source/assets; PCL 2.99 daily-luck reconstruction (see modern/Main/SOURCE_PROVENANCE.md) | LicenseRef-PCL；[LICENCE](LICENCE) |
 | [PCL-CE](https://github.com/PCL-Community/PCL-CE/tree/1a7653127d578efdb2a9388999a3fdc67d9e49d5) | reference/selectively adapted source; license depends on path | Apache-2.0 AND LicenseRef-PCL-CE-Application；[PCL-CE-Apache-2.0.txt](licenses/texts/PCL-CE-Apache-2.0.txt)、[PCL-CE-Application-LICENCE.txt](licenses/texts/PCL-CE-Application-LICENCE.txt) |
@@ -37,6 +37,10 @@ PCL、第三方代码、字体图标与其他资产保留各自许可；整个�
 | [HMCL Transformer Discovery Service](https://github.com/HMCL-dev/HMCL/tree/main/minecraft/libraries/HMCLTransformerDiscoveryService) | embedded transformer.jar, extracted Java component | GPL-3.0-or-later WITH LicenseRef-HMCL-Additional-Terms；[HMCL-GPL-3.0-with-additional-terms.txt](licenses/texts/HMCL-GPL-3.0-with-additional-terms.txt) |
 | [System.Net.Http.Formatting](https://www.nuget.org/packages/Microsoft.AspNet.WebApi.Client/5.2.9) | 5.2.9.0 | LicenseRef-Microsoft-NET-Library-EULA；[Microsoft-NET-Library-EULA.txt](licenses/texts/Microsoft-NET-Library-EULA.txt) |
 | [System.Runtime.Caching](https://www.nuget.org/packages/System.Runtime.Caching/10.0.0) | 10.0.0 | MIT；[Dotnet-runtime-MIT.txt](licenses/texts/Dotnet-runtime-MIT.txt)、[System.Runtime.Caching-THIRD-PARTY-NOTICES.txt](licenses/texts/System.Runtime.Caching-THIRD-PARTY-NOTICES.txt) |
+| [Microsoft.NETCore.App.Runtime.win-x64](https://www.nuget.org/packages/Microsoft.NETCore.App.Runtime.win-x64/10.0.15) | 10.0.15 | MIT；[LICENSE.TXT](licenses/texts/dotnet-win-x64-10.0.15/Microsoft.NETCore.App.Runtime.win-x64/LICENSE.TXT)、[THIRD-PARTY-NOTICES.TXT](licenses/texts/dotnet-win-x64-10.0.15/Microsoft.NETCore.App.Runtime.win-x64/THIRD-PARTY-NOTICES.TXT) |
+| [Microsoft.WindowsDesktop.App.Runtime.win-x64](https://www.nuget.org/packages/Microsoft.WindowsDesktop.App.Runtime.win-x64/10.0.15) | 10.0.15 | MIT；[LICENSE](licenses/texts/dotnet-win-x64-10.0.15/Microsoft.WindowsDesktop.App.Runtime.win-x64/LICENSE) |
+| [System.Configuration.ConfigurationManager](https://www.nuget.org/packages/System.Configuration.ConfigurationManager/10.0.0) | 10.0.0 | MIT；[Dotnet-runtime-MIT.txt](licenses/texts/Dotnet-runtime-MIT.txt)、[THIRD-PARTY-NOTICES.TXT](licenses/texts/dotnet-win-x64-10.0.15/Microsoft.NETCore.App.Runtime.win-x64/THIRD-PARTY-NOTICES.TXT) |
+| [System.Diagnostics.EventLog](https://www.nuget.org/packages/System.Diagnostics.EventLog/10.0.0) | 10.0.0 | MIT；[Dotnet-runtime-MIT.txt](licenses/texts/Dotnet-runtime-MIT.txt)、[THIRD-PARTY-NOTICES.TXT](licenses/texts/dotnet-win-x64-10.0.15/Microsoft.NETCore.App.Runtime.win-x64/THIRD-PARTY-NOTICES.TXT) |
 | [.NET host/bundle reader](https://github.com/dotnet/runtime/tree/6aa72daa24f66c01c3d7b6a32519e9d21396deec) | runtime 6aa72daa24f66c01c3d7b6a32519e9d21396deec | MIT；[Dotnet-runtime-MIT.txt](licenses/texts/Dotnet-runtime-MIT.txt) |
 | [Microsoft Reference Source](https://github.com/microsoft/referencesource) | shadow/path/compatibility reference and adapted fragments | MIT；[Microsoft-Reference-Source-MIT.txt](licenses/texts/Microsoft-Reference-Source-MIT.txt) |
 | [CoreCLR numeric conversion](https://github.com/dotnet/coreclr/tree/abbb8f685929c7aeaa087dae46fedc1bc2af4b17) | abbb8f685929c7aeaa087dae46fedc1bc2af4b17 | MIT；[Dotnet-runtime-MIT.txt](licenses/texts/Dotnet-runtime-MIT.txt) |
@@ -46,6 +50,7 @@ PCL、第三方代码、字体图标与其他资产保留各自许可；整个�
 | [PCLLF.MMCC.Core](https://github.com/DDZmumo/PCL-Living-Fork/tree/main/PCLLF.MMCC.Core) | original independent MMC component, patch and launch-definition semantic core; host and inherited sources retain their existing scope | MPL-2.0；[LICENSE](PCLLF.MMCC.Core/LICENSE) |
 | [PCLLF.Agent.Core](https://github.com/DDZmumo/PCL-Living-Fork/tree/main/PCLLF.Agent.Core) | original independent embedded C# agent harness core, multi-root workspace guard, and launcher toolchains | MPL-2.0；[LICENSE](PCLLF.Agent.Core/LICENSE) |
 | [Microsoft Agent Framework](https://github.com/microsoft/agent-framework) | 1.29.0 | MIT；[Microsoft-Agent-Framework-MIT.txt](licenses/texts/Microsoft-Agent-Framework-MIT.txt) |
+| [System.Security.Cryptography.ProtectedData](https://github.com/dotnet/runtime/tree/v10.0.0/src/libraries/System.Security.Cryptography.ProtectedData) | 10.0.0 | MIT；[Dotnet-runtime-MIT.txt](licenses/texts/Dotnet-runtime-MIT.txt) |
 | [Microsoft.Extensions.AI and .NET Extensions](https://github.com/dotnet/extensions) | 10.0.10–11.1.0 | MIT；[Dotnet-runtime-MIT.txt](licenses/texts/Dotnet-runtime-MIT.txt) |
 | [Microsoft.ML.Tokenizers](https://github.com/dotnet/machinelearning) | 2.0.0 | MIT；[Microsoft.ML.Tokenizers-MIT.txt](licenses/texts/Microsoft.ML.Tokenizers-MIT.txt) |
 | [System.ClientModel](https://github.com/Azure/azure-sdk-for-net) | 1.17.0 | MIT；[Azure-SDK-for-NET-MIT.txt](licenses/texts/Azure-SDK-for-NET-MIT.txt) |
@@ -53,7 +58,7 @@ PCL、第三方代码、字体图标与其他资产保留各自许可；整个�
 | [Anthropic](https://github.com/anthropics/anthropic-sdk-csharp) | 12.53.0 | MIT AND Apache-2.0；[Anthropic-DotNet-Apache-2.0.txt](licenses/texts/Anthropic-DotNet-Apache-2.0.txt) |
 | [ModelContextProtocol](https://github.com/modelcontextprotocol/csharp-sdk) | 2.4.1 | Apache-2.0；[ModelContextProtocol-Apache-2.0.txt](licenses/texts/ModelContextProtocol-Apache-2.0.txt) |
 | [Google.Protobuf](https://github.com/protocolbuffers/protobuf) | 3.30.2 | BSD-3-Clause；[Google-Protobuf-BSD-3-Clause.txt](licenses/texts/Google-Protobuf-BSD-3-Clause.txt) |
-| [Lobe Icons](https://github.com/lobehub/lobe-icons) | official AI provider SVG vector paths embedded in modern/Main/Glass/GlassAgentBrandIcons.cs (DeepSeek, OpenAI, Claude, Gemini, Qwen, Zhipu/GLM, Kimi, MiniMax, Doubao, Grok, SiliconCloud, OpenRouter, Ollama) | MIT；[lobe-icons-MIT.txt](licenses/texts/lobe-icons-MIT.txt) |
+| [Lobe Icons](https://github.com/lobehub/lobe-icons) | official AI provider SVG vector paths embedded in desktop/Shared/Features/Agent/GlassAgentBrandIcons.cs (DeepSeek, OpenAI, Claude, Gemini, Qwen, Zhipu/GLM, Kimi, MiniMax, Doubao, Grok, SiliconCloud, OpenRouter, Ollama) | MIT；[lobe-icons-MIT.txt](licenses/texts/lobe-icons-MIT.txt) |
 
 ## 设计参考
 

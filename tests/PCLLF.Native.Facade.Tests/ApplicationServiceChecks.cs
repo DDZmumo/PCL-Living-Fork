@@ -37,6 +37,41 @@ internal static class ApplicationServiceChecks {
         }
     }
 
+    private static void CheckLoaderPresentation() {
+        var host = ModLoader.Desktop;
+        var dispatch = host.RunInUi;
+        var capture = host.RunInUiWait;
+        var pending = new Queue<Action>();
+        int reads = 0, completed = 0, events = 0;
+        var task = new ModLoader.LoaderTask<int, int>("desktop snapshot", _ => { }, () => 41);
+        try {
+            host.RunInUiWait = read => {
+                Native.Check(!Monitor.IsEntered(task.LockState), "Desktop input captured under the scheduling lock.");
+                reads++;
+                read();
+            };
+            int input = 0;
+            Native.Check(task.ShouldStart(ref input) && input == 41 && reads == 1, "Value-type input lost its original delegate.");
+            Native.Check(task.StartGetInput(42) == 42 && reads == 1, "Explicit input reread the page.");
+            var login = new ModLoader.LoaderTask<string, string>("prepared snapshot", _ => { },
+                () => throw new InvalidOperationException("Prepared input must not read live controls.")) { PreparedInput = () => "admitted" };
+            Native.Check(login.StartGetInput() == "admitted" && reads == 1, "Prepared input lost precedence.");
+            task.OnStateChangedUi += (_, next, _) => { if (next == ModBase.LoadState.Finished) events++; };
+            task.OnTaskbarCompletion(_ => completed++);
+            task.State = ModBase.LoadState.Loading;
+            host.RunInUi = pending.Enqueue;
+            task.State = ModBase.LoadState.Finished;
+            host.RunInUi = dispatch;
+            task.State = ModBase.LoadState.Loading;
+            while (pending.TryDequeue(out var notify)) notify();
+            Native.Check(task.LoadingState == LauncherLoadingState.Run && events == 1 && completed == 1 &&
+                !task.HasPendingTaskbarWork, "A queued desktop notification replaced a new run or lost terminal work.");
+        } finally {
+            host.RunInUi = dispatch;
+            host.RunInUiWait = capture;
+        }
+    }
+
     private static void CheckFontWarmup() {
         var missing = new FileNotFoundException("missing font");
         var invalidUri = new UriFormatException();
@@ -70,7 +105,10 @@ internal static class ApplicationServiceChecks {
         string folder = Path.Combine(scope.Root, "application-selection");
         Directory.CreateDirectory(folder);
         scope.SelectMinecraft(folder);
+        ApplicationThreadChecks.Commands(scope.Root);
         CheckRetryAdmission(folder);
+        CheckLoaderPresentation();
+        CrashPresentationChecks.Run(scope.Root);
         var instances = LauncherApplicationServices.Instances;
         var launches = LauncherApplicationServices.Launch;
         _ = LauncherApplicationServices.Accounts;
@@ -133,7 +171,10 @@ internal static class ApplicationServiceChecks {
             var selectedForWork = (Func<ModMinecraft.McInstance>)Native.Get(host, "SelectedInstance")!;
             Native.Check(ReferenceEquals(instances.ReadSnapshot().Instance, second) && ReferenceEquals(selectedForWork(), first) &&
                 launches.ReadSnapshot().InstancePath == first.PathVersion, "Changing selection retargeted the actual launch host.");
+            var secondView = LauncherApplicationServices.TaskOwner.Track(task);
+            Native.Check(secondView.OperationId == handle.OperationId, "Tracking the same running loader created another operation.");
             Native.Check(handle.RequestCancellation(), "Application task handle did not cancel its actual loader.");
+            Native.Check(!secondView.RequestCancellation(), "Duplicate cancellation reached the same loader generation.");
             ModLoader.LoaderTaskbar.Remove(task);
             ApplicationTaskSnapshot canceling = handle.ReadSnapshot();
             Native.Check(canceling.State == ApplicationTaskState.CancellationRequested && canceling.WorkloadActive == true && !canceling.IsSettled &&
@@ -152,6 +193,8 @@ internal static class ApplicationServiceChecks {
             ModAnimation.AniControlEnabled = animationControl;
             instances.Changed -= changed;
         }
+        ApplicationThreadChecks.Publication();
+        TaskHandoverChecks.Run(scope.Root);
         scope.FinishActualTasks();
         environment.AssertNoForbiddenIo();
         Console.WriteLine("PASS application services: actual shared Core owners, compatibility forwarders, committed selection, pinned launch target, taskbar-independent observers and real cancellation cleanup; no account/network/game activity.");

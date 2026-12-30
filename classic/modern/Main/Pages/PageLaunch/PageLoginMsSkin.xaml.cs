@@ -18,7 +18,7 @@ namespace PCL
 
         private static LegacyLoggedInPage<ModLaunch.McLoginLegacy, ModLaunch.McLoginMs, ModLaunch.McLoginServer> CreateController(PageLoginMsSkin Page)
         {
-            return new LegacyLoggedInPage<ModLaunch.McLoginLegacy, ModLaunch.McLoginMs, ModLaunch.McLoginServer>(LoginPageRuntime.Accounts, new LegacyLoggedInView() { SetName = new Action<string>(Value => Page.TextName.Text = Value), StartSkin = new Action(() => Page.Skin.Loader.Start()), EditButton = new Func<FrameworkElement>(() => Page.BtnEdit), ExitButton = new Func<FrameworkElement>(() => Page.BtnExit), ButtonsPanel = new Func<FrameworkElement>(() => Page.PanButtons), EditMenuOpen = new Func<bool>(() => Page.BtnEdit.ContextMenu.IsOpen), SkinMenuOpen = new Func<bool>(() => Page.BtnSkin.ContextMenu.IsOpen), DataMouseOver = new Func<bool>(() => Page.PanData.IsMouseOver), OpenEditMenu = new Action(() => Page.BtnEdit.ContextMenu.IsOpen = true), OpenSkinMenu = new Action(() => Page.BtnSkin.ContextMenu.IsOpen = true), SelectSkin = LoginPageRuntime.SelectSkin, ReloadSkinCache = new Action<string>(Address => MySkin.ReloadCache(Address)), SaveSkin = new Action(() => Page.Skin.BtnSkinSave_Click()), RefreshSkin = new Action(() => Page.Skin.RefreshClick()), ChangeCape = new Action(() => Page.Skin.BtnSkinCape_Click()) }, "MsV2");
+            return new LegacyLoggedInPage<ModLaunch.McLoginLegacy, ModLaunch.McLoginMs, ModLaunch.McLoginServer>(LoginPageRuntime.Accounts, new LegacyLoggedInView() { SetName = new Action<string>(Value => Page.TextName.Text = Value), StartSkin = new Action(() => Page.Skin.Loader.Start()), EditButton = new Func<FrameworkElement>(() => Page.BtnEdit), ExitButton = new Func<FrameworkElement>(() => Page.BtnExit), ButtonsPanel = new Func<FrameworkElement>(() => Page.PanButtons), EditMenuOpen = new Func<bool>(() => Page.BtnEdit.ContextMenu.IsOpen), SkinMenuOpen = new Func<bool>(() => Page.BtnSkin.ContextMenu.IsOpen), DataMouseOver = new Func<bool>(() => Page.PanData.IsMouseOver), OpenEditMenu = new Action(() => Page.BtnEdit.ContextMenu.IsOpen = true), OpenSkinMenu = new Action(() => Page.BtnSkin.ContextMenu.IsOpen = true), SelectSkin = LoginPageRuntime.SelectSkin, RefreshUploadedSkin = LoginPageRuntime.RefreshUploadedSkin, SaveSkin = new Action(() => Page.Skin.BtnSkinSave_Click()), RefreshSkin = new Action(() => Page.Skin.RefreshClick()), ChangeCape = new Action(() => Page.Skin.BtnSkinCape_Click()) }, "MsV2");
         }
 
         private void PageLoginLegacy_Loaded(object sender, RoutedEventArgs e)
@@ -33,7 +33,7 @@ namespace PCL
 
         public static ModLaunch.McLoginMs GetLoginData()
         {
-            return CreateController(ModMain.FrmLoginMsSkin).GetMsLoginData();
+            return ModLaunch.StoredMicrosoftInput();
         }
 
         private void ShowPanel(object sender, MouseEventArgs e)
@@ -63,7 +63,7 @@ namespace PCL
 
         public void BtnSkinEdit_Click(object sender, RoutedEventArgs e)
         {
-            Native.SkinEditClick(GetLoginData);
+            Native.SkinEditClick();
         }
 
         public void BtnSkinSave_Click(object sender, RoutedEventArgs e)
@@ -83,7 +83,7 @@ namespace PCL
 
         public void BtnSkinCapeRefresh_Click(object sender, RoutedEventArgs e)
         {
-            Native.RefreshCape(GetLoginData);
+            Native.RefreshCape();
         }
     }
 }

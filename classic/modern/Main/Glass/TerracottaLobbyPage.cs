@@ -53,7 +53,7 @@ internal sealed class TerracottaLobbyPage : MyPageRight
     internal void OnLauncherExit()
     {
         Controller.Changed -= RefreshNavigation;
-        Controller.OnLauncherExit();
+        Controller.Dispose();
         view.Dispose();
     }
 

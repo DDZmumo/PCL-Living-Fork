@@ -28,21 +28,52 @@ public static partial class MmcClasspathInspector {
     private sealed record ScannedJar(string Key, string Digest, Dictionary<string, ScannedClassCandidate> Matched, ImmutableArray<MmcManifestInputAbsence> ManifestInputs);
     private sealed record JarRuntimePolicy(int JavaMajor, int MaximumRelease, bool MultiReleaseEnabled, bool Preview);
 
-    public static async Task<MmcClasspathInspection> ObserveAsync(MmcRuntimeLaunchPlan launch, CancellationToken cancellationToken = default,
+    public static Task<MmcClasspathInspection> ObserveAsync(MmcRuntimeLaunchPlan launch, CancellationToken cancellationToken = default,
         IReadOnlyList<string>? additionalClassNames = null) {
         ArgumentNullException.ThrowIfNull(launch);
-        string[] required = launch.RequiredClassNames.Concat(additionalClassNames ?? []).Distinct(StringComparer.Ordinal).ToArray();
+        return ObserveAsync(launch.Request.BoundPlan.CompiledProfile, launch.Request.Paths, launch.Request.Directories.ViewKey,
+            launch.Inputs, launch.RequiredClassNames, RuntimePolicy(launch.Request.Java.Major, launch.EffectiveJvmArguments),
+            cancellationToken, additionalClassNames);
+    }
+
+    // Validate the published variant without minting a runtime plan, Java identity or credentials.
+    // The Windows launch path still re-observes the final (expanded) JVM and game arguments.
+    internal static Task<MmcClasspathInspection> ObservePublishedAsync(MmcPreparedInstanceLaunch prepared,
+        ImmutableArray<string> userJvm, ImmutableArray<string> extraGame, CancellationToken token) {
+        var profile = prepared.BoundPlan.CompiledProfile;
+        var jvm = userJvm.Concat(profile.JvmArguments.Select(value => value.Value)).ToImmutableArray();
+        MmcRuntimeLaunchBuilder.ValidateJvm(jvm);
+        MmcRuntimeLaunchBuilder.ValidateExtraGame(extraGame);
+        var game = profile.GameArguments.Select(value => value.Value).Concat(extraGame);
+        var required = MmcLaunchClassRequirements.Collect(profile.MainClass, jvm, game, profile.Tweakers);
+        return ObserveAsync(profile, prepared.Paths, prepared.Directories.ViewKey, PublishedInputs(prepared), required,
+            RuntimePolicy(profile.Environment.JavaMajor, jvm), token, null);
+    }
+
+    private static IEnumerable<MmcRuntimeInputObservation> PublishedInputs(MmcPreparedInstanceLaunch prepared) {
+        var locks = prepared.BoundPlan.ActiveArtifactLocks.ToDictionary(item => item.ArtifactKey, StringComparer.Ordinal);
+        foreach (var target in prepared.Targets) {
+            var adopted = locks[target.ArtifactKey];
+            if (adopted.TargetRelativePath != target.TargetRelativePath)
+                throw new MmcRuntimeLaunchException("MMC_RUNTIME_BINDING", "Published classpath target has changed.");
+            MmcRuntimeFiles.SamePath(target.ActualPath, prepared.Paths.ResolveRelative(MmcPathRole.Instance, target.TargetRelativePath));
+            yield return new("artifact:" + target.ArtifactKey, target.ActualPath, adopted.AdoptedSha256, adopted.SizeBytes);
+        }
+    }
+
+    private static async Task<MmcClasspathInspection> ObserveAsync(MmcCompiledProfile profile, MmcInstancePaths paths, string viewKey,
+        IEnumerable<MmcRuntimeInputObservation> measured, ImmutableArray<string> requiredClasses, JarRuntimePolicy policy,
+        CancellationToken cancellationToken, IReadOnlyList<string>? additionalClassNames) {
+        string[] required = requiredClasses.Concat(additionalClassNames ?? []).Distinct(StringComparer.Ordinal).ToArray();
         ValidateNames(required);
-        var profile = launch.Request.BoundPlan.CompiledProfile;
         if ((long)required.Length * profile.Classpath.Length > 65536) throw new MmcRuntimeLaunchException("MMC_CLASSPATH_BUDGET", "Classpath observation matrix exceeds its bound.");
-        var inputs = launch.Inputs.ToDictionary(i => i.Identity, StringComparer.Ordinal);
-        var policy = RuntimePolicy(launch.Request.Java.Major, launch.EffectiveJvmArguments);
+        var inputs = measured.ToDictionary(i => i.Identity, StringComparer.Ordinal);
         var requiredEntries = BuildRequiredEntryMap(required);
         var jobs = profile.Classpath.Select((artifact, index) => (artifact, index))
             .GroupBy(x => x.artifact.Key)
             .Select(group => {
                 var first = group.First();
-                return (first.artifact, first.index, expected: inputs["artifact:" + first.artifact.Key], root: ManifestOwnerRoot(launch.Request, first.artifact.Scope));
+                return (first.artifact, first.index, expected: inputs["artifact:" + first.artifact.Key], root: ManifestOwnerRoot(paths, viewKey, first.artifact.Scope));
             }).ToArray();
         var scanned = new ScannedJar[jobs.Length];
         await Task.Run(() => MmcInstancePaths.ForEachBounded(jobs, (slot, job, token) => {
@@ -66,7 +97,7 @@ public static partial class MmcClasspathInspector {
             foreach (var entry in found) if (!effective.ContainsKey(entry.Key)) effective.Add(entry.Key,
                 new(entry.Key, job.artifact.Key, entry.Value.Path, job.index, entry.Value.Release, entry.Value.Major));
         }
-        foreach (string name in launch.RequiredClassNames) if (!effective.ContainsKey(name)) throw new MmcRuntimeLaunchException("MMC_CLASSPATH_CLASS_MISSING", "A required launch class is absent from its locked ordered classpath.");
+        foreach (string name in requiredClasses) if (!effective.ContainsKey(name)) throw new MmcRuntimeLaunchException("MMC_CLASSPATH_CLASS_MISSING", "A required launch class is absent from its locked ordered classpath.");
         return new(observations.ToImmutable(), required.Where(effective.ContainsKey).Select(name => effective[name]).ToImmutableArray()) { ManifestInputs = manifestInputs.ToImmutable() };
     }
 
@@ -176,18 +207,29 @@ public static partial class MmcClasspathInspector {
 
     /// <summary>Call synchronously at final admission after runtime input revalidation, while retaining the instance gate/pins.</summary>
     public static void RevalidateManifestInputs(MmcRuntimeLaunchPlan launch, MmcClasspathInspection inspection, CancellationToken cancellationToken = default) {
-        ArgumentNullException.ThrowIfNull(launch); ArgumentNullException.ThrowIfNull(inspection); cancellationToken.ThrowIfCancellationRequested();
+        ArgumentNullException.ThrowIfNull(launch);
+        RevalidateManifestInputs(launch.Request.BoundPlan.CompiledProfile, launch.Request.Paths, launch.Request.Directories.ViewKey,
+            launch.Inputs, inspection, cancellationToken);
+    }
+
+    internal static void RevalidatePublishedManifestInputs(MmcPreparedInstanceLaunch prepared, MmcClasspathInspection inspection,
+        CancellationToken token) => RevalidateManifestInputs(prepared.BoundPlan.CompiledProfile, prepared.Paths,
+            prepared.Directories.ViewKey, PublishedInputs(prepared), inspection, token);
+
+    private static void RevalidateManifestInputs(MmcCompiledProfile profile, MmcInstancePaths paths, string viewKey,
+        IEnumerable<MmcRuntimeInputObservation> measured, MmcClasspathInspection inspection, CancellationToken cancellationToken) {
+        ArgumentNullException.ThrowIfNull(inspection); cancellationToken.ThrowIfCancellationRequested();
         if (inspection.ManifestInputs.IsDefault || inspection.ManifestInputs.Length > 65536)
             throw new MmcRuntimeLaunchException("MMC_CLASSPATH_MANIFEST_BUDGET", "Manifest absence proof is missing or exceeds its bound.");
-        var inputs = launch.Inputs.ToDictionary(item => item.Identity, StringComparer.Ordinal);
-        var artifacts = launch.Request.BoundPlan.CompiledProfile.Classpath.GroupBy(item => item.Key).ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+        var inputs = measured.ToDictionary(item => item.Identity, StringComparer.Ordinal);
+        var artifacts = profile.Classpath.GroupBy(item => item.Key).ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
         long characters = 0;
         foreach (var fact in inspection.ManifestInputs) {
             cancellationToken.ThrowIfCancellationRequested();
             if (!inputs.TryGetValue("artifact:" + fact.ArtifactKey, out var input) || !artifacts.TryGetValue(fact.ArtifactKey, out var artifact) ||
                 !Path.GetFullPath(input.ActualPath).Equals(fact.JarPath, MmcRuntimeFiles.PathComparison) || input.Sha256 != fact.JarSha256)
                 throw new MmcRuntimeLaunchException("MMC_CLASSPATH_MANIFEST_INPUT", "Manifest absence proof does not belong to the held classpath input.");
-            string root = ManifestOwnerRoot(launch.Request, artifact.Scope);
+            string root = ManifestOwnerRoot(paths, viewKey, artifact.Scope);
             if (!root.Equals(fact.OwnedRoot, MmcRuntimeFiles.PathComparison)) throw new MmcRuntimeLaunchException("MMC_CLASSPATH_MANIFEST_INPUT", "Manifest absence proof changed its owned role.");
             characters = checked(characters + fact.Reference.Length + fact.TargetPath.Length);
             if (characters > 16 * 1024 * 1024) throw new MmcRuntimeLaunchException("MMC_CLASSPATH_MANIFEST_BUDGET", "Manifest absence proof exceeds its name budget.");
@@ -196,8 +238,8 @@ public static partial class MmcClasspathInspector {
             MmcManifestClasspath.RequireAbsent(root, resolved);
         }
     }
-    private static string ManifestOwnerRoot(MmcRuntimeLaunchRequest request, MmcArtifactScope scope) =>
-        Path.TrimEndingDirectorySeparator(Path.GetFullPath(scope == MmcArtifactScope.InstanceLocal ? request.Paths.LocalLibraryRoot : Path.Combine(request.Paths.RuntimeRoot, request.Directories.ViewKey)));
+    private static string ManifestOwnerRoot(MmcInstancePaths paths, string viewKey, MmcArtifactScope scope) =>
+        Path.TrimEndingDirectorySeparator(Path.GetFullPath(scope == MmcArtifactScope.InstanceLocal ? paths.LocalLibraryRoot : Path.Combine(paths.RuntimeRoot, viewKey)));
 
     // Oracle JarFile implementation properties, applied once at VM startup.
     // 'force' enables runtime versioning but does not invent a missing manifest

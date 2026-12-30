@@ -33,7 +33,7 @@ internal static class ToolboxMemoryChecks {
         return () => samples.Dequeue();
     }
     public static void Run(Assembly assembly) {
-        Type native = assembly.GetType("PCL.NativeMemoryOptimizer", true);
+        Type native = typeof(PCL.NativeMemoryOptimizer);
         // This is the same identity opening used by AcquireProfilePrivilege, but never enable it.
         // WindowsPrincipal duplicates a primary token; the pre-fix Query|AdjustPrivileges mask fails here.
         using (WindowsIdentity expectedIdentity = WindowsIdentity.GetCurrent())
@@ -44,7 +44,7 @@ internal static class ToolboxMemoryChecks {
             Check(89, identity.User.Equals(expectedIdentity.User), "The memory token identity changed");
         }
 
-        Type operation = assembly.GetType("PCL.MemoryOptimizationOperation", true);
+        Type operation = typeof(PCL.MemoryOptimizationOperation);
         int optimizations = 0, reads = 0, elevations = 0;
         Func<long> available = () => { reads++; return reads == 1 ? 4096L : 7168L; };
         Action optimize = () => { optimizations++; };

@@ -12,7 +12,6 @@ namespace PCL
     {
         private bool PageLoaded;
         private static int MemoryRunning;
-        private static int CleanupRunning;
         private LegacyToolboxPageController<PCL.ModNet.NetFile, PCL.ModNet.LoaderDownload, PCL.ModLoader.LoaderTask<int, int>, PCL.ModLoader.LoaderCombo<int>> _controller;
         internal LegacyToolboxPageController<PCL.ModNet.NetFile, PCL.ModNet.LoaderDownload, PCL.ModLoader.LoaderTask<int, int>, PCL.ModLoader.LoaderCombo<int>> Controller
         {
@@ -26,7 +25,7 @@ namespace PCL
 
         internal static int AcquireCleanup()
         {
-            return Interlocked.CompareExchange(ref CleanupRunning, 1, 0);
+            return LauncherApplicationServices.Session.TryBeginCleanup() ? 0 : 1;
         }
 
         internal static int AcquireMemory()
@@ -36,7 +35,7 @@ namespace PCL
 
         internal static void ReleaseCleanup()
         {
-            Interlocked.Exchange(ref CleanupRunning, 0);
+            LauncherApplicationServices.Session.EndCleanup();
         }
 
         internal static void ReleaseMemory()
@@ -46,7 +45,7 @@ namespace PCL
 
         internal static int ReadCleanup()
         {
-            return Volatile.Read(ref CleanupRunning);
+            return LauncherApplicationServices.Session.IsCleaning ? 1 : 0;
         }
 
         internal static bool IsCleaningGameFiles

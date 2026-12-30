@@ -15,6 +15,28 @@ internal static class MmcStandardManagedTests {
     internal static IEnumerable<(string Name, Action Run)> Cases() {
         yield return ("MMC managed standard Forge preserves LaunchWrapper/tweaker/LWJGL2 through offline repair", () => Run(false).GetAwaiter().GetResult());
         yield return ("MMC managed standard Fabric resolves intermediary and preserves Knot classpath through offline repair", () => Run(true).GetAwaiter().GetResult());
+        yield return ("MMC component-only instances permit the first approved mod only in the managed game role", () => FirstMod().GetAwaiter().GetResult());
+    }
+
+    private static async Task FirstMod() {
+        using var fixture = new Fixture(true);
+        var imported = await fixture.Backend(offline: false).ImportAsync(new(fixture.Archive, fixture.VersionRoot, fixture.Name, fixture.Environment));
+        Success(imported.Status, imported.Failure);
+        var paths = imported.Paths!;
+        using var owner = new InstanceConfigProvider(paths.InstanceRoot);
+        string parked = Path.Combine(fixture.Root, "prior-game");
+        Directory.Move(paths.GameRoot, parked);
+        string mods = Path.Combine(paths.GameRoot, "mods");
+        var target = new PCLCS.Applications.ModDownloadTarget(mods, paths.InstanceRoot, paths.GameRoot);
+        Require(!Directory.Exists(paths.GameRoot), "Reading a managed mod plan created directories.");
+        string other = Path.Combine(fixture.Root, "unrelated");
+        bool refused = false;
+        try { _ = new PCLCS.Applications.ModDownloadTarget(Path.Combine(other, "mods"), paths.InstanceRoot, other); }
+        catch (IOException) { refused = true; }
+        Require(refused && !Directory.Exists(other), "An absent unrelated directory was mistaken for the managed game role.");
+        target.PrepareDirectory(owner);
+        Require(Directory.Exists(mods) && Directory.Exists(parked) && MmcInstanceInspector.Read(paths.InstanceRoot).IsConsistent,
+            "The approved first mod lost the previous tree or changed management identity.");
     }
 
     private static async Task Run(bool fabric) {

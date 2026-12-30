@@ -82,7 +82,6 @@ internal sealed partial class GlassShellIntegration {
     internal bool CloseSchematicPreview() => _owner.PageCurrent.Page == _directPage?.Page &&
         (_activeLocalResources?.CloseSchematicPreview() == true ||
          _directPage is (FormMain.PageType.Other, FormMain.PageSubType.OtherSchematics) && _schematicManager?.ClosePreview() == true);
-    internal bool IsMultiplayerBusy => _terracottaPage is { } lobby && !lobby.Controller.CanChangeComponent;
     internal void RefreshPersonalization() => _personalizationPage?.Refresh();
 
     private bool ShowDirectPage((FormMain.PageType Page, FormMain.PageSubType SubPage) route) {

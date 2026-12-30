@@ -1,0 +1,9 @@
+<Project>
+  <!-- SPDX-License-Identifier: MPL-2.0 -->
+  <Import Project="../Controls/Controls.targets" />
+  <ItemGroup>
+    <Using Include="PCLLF.Agent.Core.Conversation" />
+    <Compile Include="$(MSBuildThisFileDirectory)*.cs" Link="Shared/Agent/%(Filename)%(Extension)" />
+    <Compile Include="$(MSBuildThisFileDirectory)Application/*.cs" Link="Application/Agent/%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

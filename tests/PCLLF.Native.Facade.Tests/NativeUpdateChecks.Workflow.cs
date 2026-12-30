@@ -41,7 +41,7 @@ internal static partial class NativeUpdateChecks
         }));
         Native.Check((string)Call("DownloadUpdate", info, staged, transport)! == hash && Hash(staged) == hash && reads == 1 && downloads == 1,
             "Actual Main did not validate and stage the exact confirmed candidate.");
-        Pass("UPD-01", "actual Main DownloadUpdate validates confirmed release URL/name/size/SHA and real Main bytes via the production transport seam");
+        Pass("UPD-01", "actual modern DownloadUpdate validates the release URL, name, size, SHA and Windows host bytes");
 
         // Inspection only: preserve the actual LF updater -> LoaderCombo ->
         // LoaderDownload/NetFile graph, without opening an HTTP connection.

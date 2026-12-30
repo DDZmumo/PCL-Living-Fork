@@ -39,7 +39,6 @@ internal static partial class LocalModSortChecks
 
     private static void CheckClassicCommands()
     {
-        LauncherEntryPoint.ConfigureClassic();
         var page = new classic::PCL.PageInstanceMod();
         var first = (FrameworkElement)page.FindName("BtnManageOpen");
         var panel = (WrapPanel)first.Parent;

@@ -56,6 +56,11 @@ public partial class MyLoadingView : Grid {
     public enum MyLoadingState { Unloaded = -1, Run = 0, Stop = 1, Error = 2 }
     private ILoadingViewTrigger? state;
     private IDisposable? subscription;
+    // The loader can be shared with another window. Detaching must not trigger state changes.
+    public void DetachLoadingTrigger() {
+        subscription?.Dispose();
+        subscription = null;
+    }
     public ILoadingViewTrigger State {
         get { InitState(); return state!; }
         set { subscription?.Dispose(); state = value; subscription = value?.Subscribe((_, _) => RefreshState(), (_, _) => RefreshText()); RefreshState(); }

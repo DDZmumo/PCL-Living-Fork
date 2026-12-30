@@ -34,6 +34,7 @@ public static class MainWindowInterop {
 }
 
 public sealed class MainTaskTempHost {
+    public Func<PCLCS.Applications.InstallationSession>? Installations;
     public Func<string> OsDrive = null!, TempPath = null!;
     public Func<int> NewUuid = null!;
     public Func<int, int, int> RandomInteger = null!;
@@ -43,22 +44,18 @@ public sealed class MainTaskTempHost {
 
 public sealed class MainTaskTempRuntime {
     private readonly MainTaskTempHost host;
-    private readonly object clearGate = new();
-    private bool cleared;
+    private readonly PCLCS.Applications.InstallationSession local = new();
     private string FallbackFolder => Path.Combine(LauncherRuntimePaths.SystemFolder(host.OsDrive()), "TaskTemp");
     public MainTaskTempRuntime(MainTaskTempHost host) { this.host = host; }
-    public void TryClear() {
-        lock (clearGate) {
-            if (cleared) return;
-            cleared = true;
+    public void TryClear() =>
+        (host.Installations?.Invoke() ?? local).ClearTaskTempOnce(() => {
             try {
                 Logger.Info("开始清理任务缓存文件夹");
                 DirectoryUtils.Delete(FallbackFolder);
                 DirectoryUtils.Delete(Path.Combine(host.TempPath(), "TaskTemp"));
                 Logger.Info("已清理任务缓存文件夹");
             } catch (Exception ex) { Logger.Warn(ex, "清理任务缓存文件夹失败"); }
-        }
-    }
+        });
     public string Request(bool requireNonSpace = false) {
         TryClear();
         string folder;

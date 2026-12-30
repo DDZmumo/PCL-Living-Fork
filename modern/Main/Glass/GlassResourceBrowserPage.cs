@@ -66,6 +66,7 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
     internal FrameworkElement FavoriteFolderBar => _favoriteFolderBar ?? throw new InvalidOperationException("Not a favorites page.");
     private string? _favoriteFolder;
     private bool _changingFolders;
+    private ResourceFavoriteCatalog? _favoriteCatalog;
     private IReadOnlyList<ResourceFavorite>? _folderEntries;
     private IReadOnlyList<ResourceFavorite> FolderEntries => _folderEntries ?? _favorites ?? Array.Empty<ResourceFavorite>();
     private GlassSelectionDock? _favoriteDock;
@@ -563,7 +564,8 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
     {
         if (!_active || _readingFavorites || _changingFolders) return;
         var store = ResourceFavorites.Store;
-        var list = store.Snapshot;
+        var catalog = store.Catalog;
+        var list = catalog.Entries;
         Exception? error = store.LoadError ?? store.LastOperationError;
         bool versionCacheChanged = _filteredFavorites is not null && _filteredVersionCacheRevision != ResourceVersion.ProjectFilesCache.Revision;
         if (!versionCacheChanged && ReferenceEquals(list, _favorites) && ReferenceEquals(error, _favoriteError))
@@ -576,7 +578,8 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
         if (!ReferenceEquals(list, _favorites))
         {
             _favorites = list;
-            RefreshFavoriteFolders(store);
+            _favoriteCatalog = catalog;
+            RefreshFavoriteFolders(catalog);
         }
         if (_selectedFavorites.Count > 0)
             _selectedFavorites.IntersectWith(FolderEntries.Where(IsSelectableFavorite).Select(entry => entry.Identity));
@@ -605,11 +608,7 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
             _filteredFavorites = null;
         if (_filteredFavorites is null)
         {
-            var snapshot = ResourceVersion.ProjectFilesCache.Snapshot(out _filteredVersionCacheRevision);
-            var evaluated = entries.Select(entry => (Entry: entry, State: _favoriteFilter.EvaluateCached(entry, snapshot)))
-                .Where(item => item.State != ResourceFavoriteCompatibilityState.Mismatch)
-                .OrderBy(item => item.State == ResourceFavoriteCompatibilityState.Unverified ? 1 : 0)
-                .ToArray();
+            var evaluated = _favoriteFilter.Query(entries, ResourceVersion.ProjectFilesCache, out _filteredVersionCacheRevision);
             _filteredFavorites = evaluated.Select(item => item.Entry).ToArray();
             _filteredFavoriteStates = evaluated.Select(item => item.State).ToArray();
             _favoriteDisplayPage = -1;
@@ -736,6 +735,7 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
             {
                 ResetFolderSelection(next);
                 // Importing IDs that already exist can select a different folder without changing the store.
+                _favoriteCatalog = null;
                 _favorites = _folderEntries = null;
             }
         }
@@ -746,7 +746,7 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
         }
     }
 
-    private void RefreshFavoriteFolders(ResourceFavoriteStore store)
+    private void RefreshFavoriteFolders(ResourceFavoriteCatalog catalog)
     {
         var picker = _favoriteFolders!;
         picker.SelectionChanged -= OnFavoriteFolderChanged;
@@ -759,14 +759,14 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
                 item.ToolTip = item.Content;
                 picker.Items.Add(item);
             }
-            Add(LauncherText.Get("全部收藏"), null, _favorites!.Count);
-            Add(LauncherText.Get("默认收藏夹"), "", _favorites.Count(entry => store.InGroup("", entry.Identity)));
-            foreach (var group in store.Groups) Add(group.Name, group.Name, group.Members.Count);
-            var selected = picker.Items.OfType<ComboBoxItem>().FirstOrDefault(item =>
-                string.Equals((string?)item.Tag, _favoriteFolder, StringComparison.OrdinalIgnoreCase)) ?? (ComboBoxItem)picker.Items[0];
+            Add(LauncherText.Get("全部收藏"), null, catalog.Entries.Count);
+            Add(LauncherText.Get("默认收藏夹"), "", catalog.UngroupedCount);
+            foreach (var group in catalog.Groups) Add(group.Name, group.Name, group.Members.Count);
+            string? folder = catalog.ResolveGroup(_favoriteFolder);
+            var selected = picker.Items.OfType<ComboBoxItem>().First(item => (string?)item.Tag == folder);
             picker.SelectedItem = selected;
             if (_favoriteFolder != (string?)selected.Tag) ResetFolderSelection((string?)selected.Tag);
-            ApplyFolderScope(store);
+            ApplyFolderScope();
         }
         finally { picker.SelectionChanged += OnFavoriteFolderChanged; }
     }
@@ -780,17 +780,17 @@ internal sealed class GlassResourceBrowserPage : ContentControl, IDisposable
         Scroll.ScrollToTop();
     }
 
-    private void ApplyFolderScope(ResourceFavoriteStore store)
+    private void ApplyFolderScope()
     {
         _favoriteFolders!.ToolTip = (_favoriteFolders.SelectedItem as ComboBoxItem)?.Content;
-        _folderEntries = _favoriteFolder is null ? null : _favorites?.Where(entry => store.InGroup(_favoriteFolder, entry.Identity)).ToArray();
+        _folderEntries = _favoriteFolder is null ? null : _favoriteCatalog?.SelectGroup(_favoriteFolder);
     }
 
     private void OnFavoriteFolderChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_favoriteFolders?.SelectedItem is not ComboBoxItem item || _favoriteFolder == (string?)item.Tag) return;
         ResetFolderSelection((string?)item.Tag);
-        ApplyFolderScope(ResourceFavorites.Store);
+        ApplyFolderScope();
         UpdateFavoriteChoices();
         _favoriteFilter = ReadFavoriteFilter();
         PresentFavorites();

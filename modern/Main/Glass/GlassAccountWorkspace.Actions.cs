@@ -126,10 +126,16 @@ internal sealed partial class GlassAccountWorkspace
     private void UseMicrosoft(string name) => _ = SignInMicrosoft(name);
     private void AddMicrosoft() => _ = SignInMicrosoft(null);
 
-    private async Task SignInMicrosoft(string? name) {
-        if (_siteBusy || _selection is { Current: false }) return;
+    private Task SignInMicrosoft(string? name) {
+        if (_siteBusy || _selection is { Current: false }) return Task.CompletedTask;
         var request = _selection;
-        bool signedIn = await LauncherAccountSession.SignInMicrosoftAsync(name).ConfigureAwait(false);
+        var login = LauncherAccountSession.SignInMicrosoftAsync(name);
+        // A normal login must not retain its initiating workspace or window.
+        return request == null ? login : FinishPickerLogin(request, login);
+    }
+
+    private async Task FinishPickerLogin(InstanceLogin.AccountChoice request, Task<bool> login) {
+        bool signedIn = await login.ConfigureAwait(false);
         if (_view.Dispatcher.HasShutdownStarted) return;
         await _view.Dispatcher.InvokeAsync(() => {
             if (_disposed || request != _selection || request is { Current: false }) return;

@@ -21,6 +21,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../PCLCS/PCLCS.csproj" />
+    <Compile Include="../desktop/Shared/Features/Markup/Presentation/LegacyBaseXaml.cs" Link="Foundation/LegacyBaseXaml.cs" />
     <Reference Include="Microsoft.VisualBasic" />
     <Reference Include="System.Drawing" />
     <Reference Include="System.Numerics" />

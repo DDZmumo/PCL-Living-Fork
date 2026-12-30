@@ -45,11 +45,11 @@ jobs:
         run: python3 scripts/Check-Documentation.py
 
   headless:
-    name: Headless instance scan on Linux
+    name: Shared runtime and Headless on Linux
     needs: scope
     if: needs.scope.outputs.headless == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v6
         with:
@@ -58,15 +58,24 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
-      - name: Scan without a desktop session
-        run: env -u DISPLAY -u WAYLAND_DISPLAY python3 scripts/Test-LocalCi.py --suite headless
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Run portable services, temporary game and MMC fixtures with no desktop session
+        run: >-
+          env -u DISPLAY -u WAYLAND_DISPLAY python3 scripts/Test-LocalCi.py
+          --suite headless --suite portable --suite architecture
+          --group foundation --group validation-loaders --group settings
+          --group local-data --group environment-history --group instance-clone --group world-backups
+          --group mod-favorites --group mmc-transactions --group quick-play
 
   wpf:
     name: Modern WPF gate
     needs: scope
     if: needs.scope.outputs.wpf == 'true'
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
         with:
@@ -75,8 +84,51 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
-      - name: Compile both interfaces once and compare their instance lists with Headless
-        run: python scripts/Test-LocalCi.py --config Release --suite facade --facade-group instance-list-scan
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Cold start and reopen each single frontend with an unavailable preference
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($flavor in 'ModernOnly','ClassicOnly') {
+            $out = Join-Path $env:GITHUB_WORKSPACE "artifacts/single-shell/$flavor"
+            & ./scripts/Build-ModernRelease.ps1 -Configuration Release -OutputPath $out -ShellFlavor $flavor -Slim
+            if ($LASTEXITCODE -ne 0) { throw "Single-file publish failed for $flavor." }
+            $exe = Join-Path $out 'LivingPCL.exe'
+            & powershell -NoProfile -STA -File scripts/Test-NativeLauncherSmoke.ps1 -ExecutablePath $exe -ShellFlavor $flavor -WorkspaceRoot "$env:GITHUB_WORKSPACE" -EvidenceRoot "$out/evidence"
+            if ($LASTEXITCODE -ne 0) { throw "Cold entry failed for $flavor." }
+          }
+      - name: Compare actual portable and WPF products and exercise window handoff
+        run: >-
+          python scripts/Test-LocalCi.py --config Release --suite headless --suite wpf --suite native
+          --suite architecture --suite facade --facade-group instance-list-scan --facade-group application-services
+          --facade-group classic-shell --facade-group glass-shell --facade-group shell-navigation --facade-group shell-roundtrip
+          --facade-group account-ui --facade-group glass-account-ui --facade-group file-tasks
+          --facade-group custom-content-security --facade-group about-links --facade-group agent-chat-ui
+          --facade-group visual-assets --facade-group latest-download-tiles --facade-group agent-privacy
+          --facade-group world-preview --facade-group schematic-preview --facade-group preview-navigation
+          --facade-group terracotta-lobby --facade-group shell-switch-memory --facade-group shell-music-handoff
+      - name: Build and inspect three fresh shell distributions
+        run: python scripts/Test-LocalCi.py --config Release --suite shells
+      - name: Retain shell graphs and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: shell-checks
+          path: |
+            artifacts/shell-matrix/run-*/matrix.json
+            artifacts/shell-matrix/run-*/*/inspection.json
+            artifacts/local-ci/Release-shells.log
+            artifacts/local-ci/Release-architecture.log
+            artifacts/local-ci/Release-workers-*.log
+            artifacts/local-ci/Release-wpfhost.log
+            artifacts/local-ci/Release-facade-shell-roundtrip.log
+            artifacts/local-ci/Release-facade-shell-navigation.log
+            artifacts/local-ci/Release-facade-shell-switch-memory.log
+            artifacts/single-shell/*/evidence/**/evidence.json
+            artifacts/single-shell/*/evidence/**/main-*.png
 
   cnb:
     name: Validate synthetic stable and preview mirroring

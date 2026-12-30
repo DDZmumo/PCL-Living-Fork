@@ -25,6 +25,7 @@ public sealed class ModpackNameValidator {
 public sealed class ModpackMessage {
     public string Text = null!, Title = "提示", Button1 = "确定", Button2 = "";
     public bool IsWarn, ForceWait;
+    public CancellationToken Cancellation;
 }
 /// <summary>Original source and selected host context. Component/patch semantics are never flattened here.</summary>
 public sealed record ModpackMmcInstallRequest(string ArchivePath, string MinecraftFolder, string? InstanceName = null,
@@ -36,8 +37,11 @@ public sealed class ModpackInstallHost<TLoader, TNetFile, TVersion, TProject, TI
     where TOptiFine : MinecraftOptiFineEntryData {
     public Func<bool> PackMode = null!;
     public Func<string> BaseFolder = null!, MinecraftFolder = null!, RequestTempFolder = null!;
-    public Func<string?> SelectPackFile = null!, SelectInstallFolder = null!;
-    public Action<Action> RunInThread = null!, RunInUi = null!;
+    public Func<string?> SelectPackFile = null!;
+    public Func<Applications.DirectoryBinding?> ConfirmDestination = null!;
+    public Func<string, string?, CancellationToken, bool> OfferLauncher = null!;
+    public Func<Applications.LauncherSession> Session = null!;
+    public Action<Action> RunInThread = null!;
     public Action<Exception, string> Alert = null!;
     public Action<string, bool> Hint = null!;
     public Func<ModpackMessage, int> Message = null!;
@@ -49,7 +53,7 @@ public sealed class ModpackInstallHost<TLoader, TNetFile, TVersion, TProject, TI
     public Action<string, bool, CancellationToken> SaveModrinthIsolation = null!;
     public Action<string, string, string, TIsolation> CopyIsolatedOverrides = null!;
     public Func<string, string, string, TIsolation, string> OverrideTarget = null!;
-    public Func<string, HttpMethod?, string?, string?, JToken?> ModRequest = null!;
+    public Func<string, HttpMethod?, string?, string?, CancellationToken, JToken?> ModRequest = null!;
     public Func<IEnumerable<string>, IEnumerable<TProject>> CurseForgeProjects = null!;
     public Func<JToken, ResourceTypes, TVersion> ParseVersion = null!;
     public Func<TVersion, string, string, ModLoaders, TNetFile> VersionToNetFile = null!;
@@ -70,17 +74,12 @@ public sealed class ModpackInstallHost<TLoader, TNetFile, TVersion, TProject, TI
     public Func<ModpackMmcInstallRequest, TLoader> InstallManagedMmc = null!;
     public Func<IEnumerable<string>> TaskbarNames = null!;
     public Func<string, IEnumerable<string>>? TaskbarNamesForFolder;
-    public Action<TLoader> AttachInstallState = null!, AddTaskbar = null!;
+    public Action<TLoader> AttachInstallState = null!;
+    public Action<TLoader, bool> RegisterInstaller = null!;
     public Action<TLoader, string> Start = null!;
-    public Action RefreshDownload = null!, RibbleDownload = null!;
+    public Action<TLoader, string, Action>? StartInstallation;
     public Action<string, string, JObject?, string> RecordInstalled = null!;
     public Func<bool> OptiFineFinished = null!;
     public Action WaitOptiFine = null!;
     public Func<IEnumerable<TOptiFine>> OptiFineEntries = null!;
-    public Action<string> OpenExplorer = null!;
-    public Action<string, string> StartProcess = null!;
-    public Action<bool> EndProgram = null!;
-    public Action<string, string, bool> AddFolder = null!;
-    public Action SelectInstancePage = null!;
-    public Action<int> Sleep = null!;
 }

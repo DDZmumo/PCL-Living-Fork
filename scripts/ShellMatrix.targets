@@ -1,0 +1,29 @@
+<Project>
+  <!-- SPDX-License-Identifier: MPL-2.0 -->
+  <!-- Imported only by Test-ShellMatrix.py. Observe the real project after
+       conditional imports, markup generation and reference resolution. -->
+  <Target Name="RecordShellMatrixInputs" BeforeTargets="CoreCompile"
+          Condition="!$(MSBuildProjectName.EndsWith('_wpftmp'))">
+    <PropertyGroup>
+      <_ShellMatrixInputs>$(IntermediateOutputPath)$(MSBuildProjectFile).shell-items</_ShellMatrixInputs>
+    </PropertyGroup>
+    <ItemGroup>
+      <_ShellMatrixWin32 Include="$(ApplicationIcon);$(ApplicationManifest)" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(_ShellMatrixInputs)" Overwrite="true" Encoding="UTF-8"
+                      Lines="Project|$(MSBuildProjectFullPath)|$(AssemblyName)|$(OutputType)|$(TargetPath)" />
+    <WriteLinesToFile File="$(_ShellMatrixInputs)" Encoding="UTF-8" Lines="
+      @(ProjectReference->'ProjectReference|%(FullPath)|%(Aliases)||%(DefiningProjectFullPath)');
+      @(ReferencePath->'ReferencePath|%(FullPath)|%(Aliases)||%(DefiningProjectFullPath)');
+      @(Compile->'Compile|%(FullPath)|%(Link)||%(DefiningProjectFullPath)');
+      @(Page->'Page|%(FullPath)|%(Link)|%(LogicalName)|%(DefiningProjectFullPath)');
+      @(ApplicationDefinition->'ApplicationDefinition|%(FullPath)|%(Link)|%(LogicalName)|%(DefiningProjectFullPath)');
+      @(Resource->'Resource|%(FullPath)|%(Link)|%(LogicalName)|%(DefiningProjectFullPath)');
+      @(EmbeddedResource->'EmbeddedResource|%(FullPath)|%(Link)|%(LogicalName)|%(DefiningProjectFullPath)');
+      @(Content->'Content|%(FullPath)|%(Link)||%(DefiningProjectFullPath)');
+      @(AdditionalFiles->'AdditionalFiles|%(FullPath)|||%(DefiningProjectFullPath)');
+      @(CustomAdditionalCompileInputs->'CustomAdditionalCompileInputs|%(FullPath)|||%(DefiningProjectFullPath)');
+      @(_ShellMatrixWin32->'Win32Resource|%(FullPath)|||');
+      @(OriginalClassicMarkup->'OriginalClassicMarkup|%(FullPath)|||%(DefiningProjectFullPath)')" />
+  </Target>
+</Project>

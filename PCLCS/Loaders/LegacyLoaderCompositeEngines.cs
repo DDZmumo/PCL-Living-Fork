@@ -21,8 +21,9 @@ public sealed class LegacyLoaderWorkerEngine<TLoader, TState, TLoadingState>
     }
     public void Succeeded() {
         Logger.Trace(() => $"Worker {owner.Name} 已完成");
+        long generation = owner.RunGeneration;
         owner.NotifyPreviewFinish();
-        lock (owner.LockState) owner.State = Host.Finished;
+        owner.FinishTask(() => owner.RunGeneration == generation);
     }
     public void Cancel() {
         lock (owner.LockState) {
@@ -110,10 +111,11 @@ public sealed class LegacyLoaderComboEngine<TCombo, TIn, TLoader, TState, TLoadi
     public void GuardFileWorkload(Func<Action, Action> Wrap) {
         foreach (TLoader child in owner.CoreLoaders) child.GuardWorkload(Wrap);
     }
-    public void Start(object? Input = null, bool IsForceRestart = false) {
-        owner.IsForceRestarting = IsForceRestart;
+    public void Start(object? Input = null, bool IsForceRestart = false, bool fileWorkload = false) {
         Action<TLoader, TState, TState>? current;
         lock (owner.LockState) {
+            if (fileWorkload) owner.CheckFileAdmission();
+            owner.IsForceRestarting = IsForceRestart;
             if (owner.IsState(owner.State, Host.Loading)) return;
             owner.CoreInput = Microsoft.VisualBasic.CompilerServices.Conversions.ToGenericParameter<TIn>(Input)!;
             try {
@@ -152,7 +154,11 @@ public sealed class LegacyLoaderComboEngine<TCombo, TIn, TLoader, TState, TLoadi
                 child.State = Host.Waiting;
             }
         }
-        Host.RunInThread(() => Update(current));
+        try { Host.RunInThread(() => Update(current)); }
+        catch (Exception error) {
+            FailRun(error, current);
+            throw;
+        }
     }
     public void Cancel() {
         Action<TLoader, TState, TState>? current;
@@ -169,10 +175,11 @@ public sealed class LegacyLoaderComboEngine<TCombo, TIn, TLoader, TState, TLoadi
             if (owner.IsState(owner.State, Host.Canceled)) CancelOwnedChildren();
         });
     }
-    public void Failed(Exception Ex) {
+    public void Failed(Exception Ex) => FailRun(Ex);
+    private void FailRun(Exception Ex, Action<TLoader, TState, TState>? expected = null) {
         Action<TLoader, TState, TState>? current;
         lock (owner.LockState) {
-            if (owner.AtOrAfterFinished) return;
+            if (owner.AtOrAfterFinished || expected != null && !ReferenceEquals(expected, subscription)) return;
             owner.Error = Ex;
             current = subscription;
             subscription = null;
@@ -180,7 +187,6 @@ public sealed class LegacyLoaderComboEngine<TCombo, TIn, TLoader, TState, TLoadi
         }
         ReleaseSharedChildren(current, true);
         CancelOwnedChildren();
-        Host.RefreshExtraDownload();
     }
     private void CancelOwnedChildren() {
         foreach (TLoader child in owner.CoreLoaders)
@@ -203,14 +209,20 @@ public sealed class LegacyLoaderComboEngine<TCombo, TIn, TLoader, TState, TLoadi
             Interlocked.Increment(ref activeUpdates);
         }
         try { UpdateChildren(current); }
+        catch (Exception error) {
+            // A synchronous child admission failure has no terminal event to
+            // wake its parent. Only the scheduling generation may fail it.
+            if (current != null) FailRun(error, current);
+        }
         finally { Interlocked.Decrement(ref activeUpdates); }
     }
 
     private void UpdateChildren(Action<TLoader, TState, TState>? current) {
         bool isFinished = true, blocked = false;
+        bool OwnsRun() => !owner.AtOrAfterFinished && ReferenceEquals(current, Volatile.Read(ref subscription));
         object? input = owner.CoreInput;
         foreach (TLoader child in owner.CoreLoaders) {
-            if (owner.AtOrAfterFinished || !ReferenceEquals(current, Volatile.Read(ref subscription))) return;
+            if (!OwnsRun()) return;
             LegacyLoaderKind kind = Host.Kind(child);
             if (child.SharedAcrossCombos) {
                 if (current == null) return;
@@ -226,7 +238,7 @@ public sealed class LegacyLoaderComboEngine<TCombo, TIn, TLoader, TState, TLoadi
             if (owner.IsState(child.State, Host.Finished)) {
                 if (kind == LegacyLoaderKind.Task) {
                     object? candidate = input is not null && child.GetType().GenericTypeArguments.First() == input.GetType() ? input : null;
-                    if (child.ShouldStartForCombo(candidate, true)) {
+                    if (child.RecheckComboInput(candidate, blocked, owner.IsForceRestarting, OwnsRun)) {
                         Logger.Info($"由于输入条件变更，重启已完成的加载器 {child.Name}"); restart = true;
                     } else {
                         if (!owner.IsState(child.State, Host.Finished)) return;
@@ -237,7 +249,7 @@ public sealed class LegacyLoaderComboEngine<TCombo, TIn, TLoader, TState, TLoadi
             } else if (owner.IsState(child.State, Host.Loading)) {
                 if (kind == LegacyLoaderKind.Task) {
                     object? candidate = input is not null && child.GetType().GenericTypeArguments.First() == input.GetType() ? input : null;
-                    if (child.ShouldStartForCombo(candidate, true)) {
+                    if (child.RecheckComboInput(candidate, blocked, owner.IsForceRestarting, OwnsRun)) {
                         Logger.Warn($"由于输入条件变更，重启进行中的加载器 {child.Name}"); restart = true;
                     }
                 }
@@ -245,14 +257,16 @@ public sealed class LegacyLoaderComboEngine<TCombo, TIn, TLoader, TState, TLoadi
             }
             isFinished = false;
             if (blocked) continue;
-            if (owner.AtOrAfterFinished || !ReferenceEquals(current, Volatile.Read(ref subscription))) return;
-            if (input is not null) {
+            if (!restart && !OwnsRun()) return;
+            // The reuse probe already started a changed child from the same
+            // snapshot, even if the captured value was null or default(T).
+            if (!restart && input is not null) {
                 if (kind is LegacyLoaderKind.Task or LegacyLoaderKind.Combo)
                     child.Start(child.GetType().GenericTypeArguments.First() == input.GetType() ? input : null, owner.IsForceRestarting);
                 else if (kind == LegacyLoaderKind.Worker) child.Start(IsForceRestart: owner.IsForceRestarting);
                 else if (kind == LegacyLoaderKind.Download) child.Start(Host.IsDownloadInput(input) ? input : null, owner.IsForceRestarting);
                 else throw new Exception("未知的加载器类型（" + child.GetType().Name + "）");
-            } else child.Start(IsForceRestart: owner.IsForceRestarting);
+            } else if (!restart) child.Start(IsForceRestart: owner.IsForceRestarting);
             if (owner.AtOrAfterFinished) {
                 child.Cancel();
                 return;
@@ -262,13 +276,12 @@ public sealed class LegacyLoaderComboEngine<TCombo, TIn, TLoader, TState, TLoadi
         }
         if (isFinished && !owner.AtOrAfterFinished && ReferenceEquals(current, Volatile.Read(ref subscription))) {
             owner.NotifyPreviewFinish();
-            lock (owner.LockState) {
-                if (owner.AtOrAfterFinished || !ReferenceEquals(current, subscription)) return;
+            owner.FinishTask(() => {
+                if (!ReferenceEquals(current, subscription)) return false;
                 ReleaseSharedChildren(subscription, false);
                 subscription = null;
-                owner.State = Host.Finished;
-            }
-            Host.RefreshExtraDownload();
+                return true;
+            });
         }
     }
     public List<TLoader> GetLoaderList(bool RequireShow = true) {

@@ -16,6 +16,7 @@ public sealed partial class LegacySettingsEngine<TInstance, TEntry, TPlan>
     private readonly Func<TPlan> createPlan;
     private readonly LegacySettingsHost<TInstance> host;
     private readonly ConcurrentDictionary<string, byte> unreadableSettings = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, object> instanceGates = new(StringComparer.Ordinal);
     private static readonly Dictionary<string, object> forcedSettings = new() {
         { "UiHiddenSetupLink", true }
     };
@@ -36,6 +37,14 @@ public sealed partial class LegacySettingsEngine<TInstance, TEntry, TPlan>
     private void BindInstanceCache(TEntry entry) {
         if (entry.GetSourceCode() == LegacySettingSource.Instance && host.InstanceCacheKey is not null) entry.InstanceCacheKey = host.InstanceCacheKey;
     }
+    private (object Gate, string Scope) Access(TEntry entry, TInstance? instance) {
+        if (entry.GetSourceCode() != LegacySettingSource.Instance) return (entry.StorageGate, "");
+        // Scope includes the immutable MMC identity and attachment epoch. A transaction
+        // on a newly installed owner must never wait for a retired owner at the same path.
+        string scope = entry.GetInstanceCacheKey(instance!);
+        return (entry.Shared?.InstanceGate(scope) ?? instanceGates.GetOrAdd(scope, static _ => new()), scope);
+    }
+
     private static object Coerce(object? value, Type type) => Conversion.CTypeDynamic(value, type)!;
     private static string? VbString(object? value) => Conversions.ToString(value);
     private static bool VbEqual(object? left, object? right) => Operators.ConditionalCompareObjectEqual(left, right, false);
@@ -84,10 +93,13 @@ public sealed partial class LegacySettingsEngine<TInstance, TEntry, TPlan>
         var entry = Find(LauncherText.Setting);
         if (entry.GetSourceCode() != LegacySettingSource.Registry || entry.Encrypted || entry.Type != typeof(string))
             throw new InvalidOperationException("Invalid language setting.");
-        host.WriteRegistry("HKEY_CURRENT_USER\\Software\\" + RegistryFolderFor(entry), RegistryValueName(entry), code);
-        if (ReadRegistrySetting(entry, null) != code)
-            throw new System.IO.IOException("The launcher language could not be verified.");
-        entry.Set(code, null);
+        lock (entry.StorageGate) {
+            host.WriteRegistry("HKEY_CURRENT_USER\\Software\\" + RegistryFolderFor(entry), RegistryValueName(entry), code);
+            if (ReadRegistrySetting(entry, null) != code)
+                throw new System.IO.IOException("The launcher language could not be verified.");
+            entry.Set(code, null);
+            entry.Committed();
+        }
         entry.OnChanged?.Invoke(code);
     }
 
@@ -97,8 +109,11 @@ public sealed partial class LegacySettingsEngine<TInstance, TEntry, TPlan>
         var entry = Find("UiGlassSidebarCustomColors");
         if (entry.GetSourceCode() != LegacySettingSource.Registry || entry.Encrypted || entry.Type != typeof(string))
             throw new InvalidOperationException("自定义颜色设置类型异常。");
-        host.WriteRegistry("HKEY_CURRENT_USER\\Software\\" + RegistryFolderFor(entry), RegistryValueName(entry), value);
-        entry.Set(value, null);
+        lock (entry.StorageGate) {
+            host.WriteRegistry("HKEY_CURRENT_USER\\Software\\" + RegistryFolderFor(entry), RegistryValueName(entry), value);
+            entry.Set(value, null);
+            entry.Committed();
+        }
         entry.OnChanged?.Invoke(value);
     }
 
@@ -121,7 +136,10 @@ public sealed partial class LegacySettingsEngine<TInstance, TEntry, TPlan>
             case LegacySettingSource.Registry:
                 try { host.WriteRegistry("HKEY_CURRENT_USER\\Software\\" + RegistryFolderFor(entry), RegistryValueName(entry), value); }
                 catch when (entry.Encrypted) { throw new InvalidOperationException("写入加密设置失败：" + entry.Key); }
-                catch (Exception error) { Log(error, $"写入注册表失败（{entry.Key} → {value}）", LegacySettingsLogLevel.Warning, true); }
+                catch (Exception error) {
+                    if (entry.Shared != null) throw;
+                    Log(error, $"写入注册表失败（{entry.Key} → {value}）", LegacySettingsLogLevel.Warning, true);
+                }
                 break;
             case LegacySettingSource.Instance:
                 if (instance is null) throw new Exception($"保存版本独立设置 {entry.Key} 时未提供目标版本");
@@ -129,10 +147,23 @@ public sealed partial class LegacySettingsEngine<TInstance, TEntry, TPlan>
                 else host.WriteIni(host.InstancePath(instance) + "PCL\\Setup.ini", entry.Key, value);
                 break;
         }
+        entry.Committed();
     }
 
     private static string EncryptionKey(string? identify) => string.IsNullOrWhiteSpace(identify)
         ? throw new InvalidOperationException("无法获取加密所需的设备标识。") : "PCL" + identify;
+
+    // Entry.Save reads the cache by design. Never unlock a shared entry with an
+    // uncommitted value, even when persistence fails and another shell is reading.
+    private static void Persist(TEntry entry, TInstance? instance, object value, Action save) {
+        entry.Set(value, instance);
+        try { save(); }
+        catch {
+            if (entry.Shared != null)
+                entry.ValueCache.TryRemove(entry.GetSourceCode() == LegacySettingSource.Instance ? entry.GetInstanceCacheKey(instance!) : "", out _);
+            throw;
+        }
+    }
 
     public void Set(string key, object? value, TInstance? instance = null) {
         if (entries().TryGetValue(key, out TEntry? entry) && UsesAccountStore(entry)) {
@@ -145,7 +176,7 @@ public sealed partial class LegacySettingsEngine<TInstance, TEntry, TPlan>
     public void SetCore(string key, object? value, TInstance? instance) {
         TEntry entry = Find(key);
         if (IsRetiredSetting(entry)) return;
-        bool changedCache = false;
+        bool clearLocalCacheOnFailure = false;
         try {
             if (entry.GetSourceCode() == LegacySettingSource.Instance && instance is not null) {
                 host.ValidateInstanceConfiguration?.Invoke(instance); host.ValidateInstanceSettingWrite?.Invoke(instance, key);
@@ -157,16 +188,18 @@ public sealed partial class LegacySettingsEngine<TInstance, TEntry, TPlan>
                 return;
             }
             if (key == VisualProfiles.Key) value = (int)VisualProfiles.Normalize((int)value);
-            if (entry.GetCache(instance) is null) Get(key, instance);
-            if (VbEqual(entry.GetCache(instance), value)) return;
-            entry.Set(value, instance);
-            changedCache = true;
-            entry.Save(instance);
+            var access = Access(entry, instance);
+            lock (access.Gate) {
+                if (!entry.ValueCache.ContainsKey(access.Scope)) ReadEntry(entry, access.Scope, key, instance, null, null);
+                if (VbEqual(entry.GetCache(instance), value)) return;
+                clearLocalCacheOnFailure = entry.Shared == null;
+                Persist(entry, instance, value, () => entry.Save(instance));
+            }
             // Persist before callbacks: VersionServerLogin and its peers read back here.
             entry.OnChanged?.Invoke(value);
         } catch (Exception error) {
-            if (changedCache && (entry.Encrypted || key == VisualProfiles.Key)) entry.ValueCache.Clear();
-            else if (changedCache && entry.GetSourceCode() == LegacySettingSource.Instance && instance is not null && host.InstanceCacheKey is not null)
+            if (clearLocalCacheOnFailure && (entry.Encrypted || key == VisualProfiles.Key)) entry.ValueCache.Clear();
+            else if (clearLocalCacheOnFailure && entry.GetSourceCode() == LegacySettingSource.Instance && instance is not null && host.InstanceCacheKey is not null)
                 entry.ValueCache.TryRemove(entry.GetInstanceCacheKey(instance), out _);
             Log(entry.Encrypted ? null : error, $"设置设置项时出错（{key}）", LegacySettingsLogLevel.Error);
         }
@@ -178,8 +211,9 @@ public sealed partial class LegacySettingsEngine<TInstance, TEntry, TPlan>
     public void SetQuietly(string key, object? value) {
         TEntry entry = Find(key);
         if (IsRetiredSetting(entry) || entry.GetSourceCode() == LegacySettingSource.Instance) return;
-        entry.Set(Coerce(value, entry.Type), null);
-        entry.Save(null);
+        lock (entry.StorageGate) {
+            Persist(entry, null, Coerce(value, entry.Type), () => entry.Save(null));
+        }
     }
     public void SetSafe(string key, object? value, TInstance? instance = null) {
         TEntry entry = Find(key);
@@ -195,11 +229,14 @@ public sealed partial class LegacySettingsEngine<TInstance, TEntry, TPlan>
     public object? GetCore(string key, TInstance? instance, Func<TEntry, string?>? readRaw = null, string? deviceIdentify = null) {
         TEntry entry = Find(key);
         if (IsRetiredSetting(entry)) return entry.DefaultValue;
+        var access = Access(entry, instance);
+        lock (access.Gate) return ReadEntry(entry, access.Scope, key, instance, readRaw, deviceIdentify);
+    }
+    private object? ReadEntry(TEntry entry, string scope, string key, TInstance? instance, Func<TEntry, string?>? readRaw, string? deviceIdentify) {
         if (key == VisualProfiles.LegacyKey && readRaw is null)
             return (int)Get(VisualProfiles.Key)! == (int)VisualProfile.Performance;
         if (entry.GetSourceCode() == LegacySettingSource.Instance && instance is not null) host.ValidateInstanceConfiguration?.Invoke(instance);
-        object? value = entry.GetCache(instance);
-        if (value is not null && !IsAccountSetting(entry)) return value;
+        if (entry.ValueCache.TryGetValue(scope, out object? value) && !IsAccountSetting(entry)) return value;
         if (forcedSettings.TryGetValue(key, out object? forcedSetting)) {
             entry.Set(forcedSetting, instance);
             return forcedSetting;
@@ -279,33 +316,38 @@ public sealed partial class LegacySettingsEngine<TInstance, TEntry, TPlan>
         if (key == VisualProfiles.Key) keepSavedValue = true;
         TEntry entry = Find(key);
         if (IsRetiredSetting(entry)) return;
-        bool changedCache = false;
+        bool clearLocalCacheOnFailure = false;
         try {
             if (entry.GetSourceCode() == LegacySettingSource.Instance && instance is not null) {
                 host.ValidateInstanceConfiguration?.Invoke(instance); host.ValidateInstanceSettingWrite?.Invoke(instance, key);
             }
-            if (entry.GetCache(instance) is null) Get(key, instance);
-            if (VbEqual(entry.GetCache(instance), entry.DefaultValue) && !keepSavedValue &&
-                !(entry.GetSourceCode() == LegacySettingSource.Registry && IsCompatibleSetting(entry))) return;
-            entry.Set(entry.DefaultValue!, instance);
-            changedCache = true;
-            if (keepSavedValue) entry.Save(instance);
-            else switch (entry.GetSourceCode()) {
-                case LegacySettingSource.Normal: host.DeleteIni("Setup", key); break;
-                case LegacySettingSource.Registry:
-                    using (ILegacySettingsStore? store = host.OpenRegistry(RegistryFolderFor(entry), true, true)) ResetRegistryPreference(store!, entry);
-                    break;
-                case LegacySettingSource.Instance:
-                    if (instance is null) throw new Exception($"重置版本设置 {key} 时未提供目标版本");
-                    if (host.DeleteInstanceIni is not null) host.DeleteInstanceIni(instance, key);
-                    else host.DeleteIni(host.InstancePath(instance) + "PCL\\Setup.ini", key);
-                    break;
+            var access = Access(entry, instance);
+            lock (access.Gate) {
+                if (!entry.ValueCache.ContainsKey(access.Scope)) ReadEntry(entry, access.Scope, key, instance, null, null);
+                if (VbEqual(entry.GetCache(instance), entry.DefaultValue) && !keepSavedValue &&
+                    !(entry.GetSourceCode() == LegacySettingSource.Registry && IsCompatibleSetting(entry))) return;
+                clearLocalCacheOnFailure = entry.Shared == null;
+                Persist(entry, instance, entry.DefaultValue!, () => {
+                    if (keepSavedValue) entry.Save(instance);
+                    else switch (entry.GetSourceCode()) {
+                        case LegacySettingSource.Normal: host.DeleteIni("Setup", key); break;
+                        case LegacySettingSource.Registry:
+                            using (ILegacySettingsStore? store = host.OpenRegistry(RegistryFolderFor(entry), true, true)) ResetRegistryPreference(store!, entry);
+                            break;
+                        case LegacySettingSource.Instance:
+                            if (instance is null) throw new Exception($"重置版本设置 {key} 时未提供目标版本");
+                            if (host.DeleteInstanceIni is not null) host.DeleteInstanceIni(instance, key);
+                            else host.DeleteIni(host.InstancePath(instance) + "PCL\\Setup.ini", key);
+                            break;
+                    }
+                    if (!keepSavedValue) entry.Committed();
+                });
             }
             entry.OnChanged?.Invoke(entry.DefaultValue!);
         } catch (Exception error) {
             if (entry.GetSourceCode() == LegacySettingSource.Instance && instance is not null && host.InstanceCacheKey is not null) {
-                if (changedCache) entry.ValueCache.TryRemove(entry.GetInstanceCacheKey(instance), out _);
-            } else entry.ValueCache.Clear();
+                if (clearLocalCacheOnFailure) entry.ValueCache.TryRemove(entry.GetInstanceCacheKey(instance), out _);
+            } else if (entry.Shared == null) entry.ValueCache.Clear();
             Log(error, $"重置设置项时出错（{key}）", LegacySettingsLogLevel.Error);
         }
     }

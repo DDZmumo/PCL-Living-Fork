@@ -2,16 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.IO;
-using System.Net;
-using System.Net.Http;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
 using MeloongCore;
 using MeloongCore.Extensions;
 using Microsoft.VisualBasic.CompilerServices;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 using PCLCS;
 using PCLLF.Presentation.Controls;
 
@@ -29,8 +25,6 @@ public sealed class LegacySkinHost<TLegacy, TMs, TServer, TLoader> where TLoader
     public Func<string, LegacyBitmap> CreateBitmap = null!;
     public Func<string, string, string?> SaveSkinPath = null!;
     public Action<string> ClearIniCache = null!;
-    public Action<string, string, string> WriteIni = null!;
-    public Func<TMs> MsLoggedInData = null!;
     public Func<IReadOnlyList<LegacyCapeChoice>, int?> SelectCape = null!;
 }
 public sealed class LegacySkinView<TLoader> where TLoader : class {
@@ -83,14 +77,6 @@ public sealed class LegacySkinServices<TLegacy, TMs, TServer, TLoader> where TLo
             } catch (Exception error) { Logger.Error(error, "刷新皮肤缓存失败", LogBehavior.Alert); }
         });
     }
-    public void ReloadCache(string SkinAddress) => Host.Accounts.RunInThread(() => {
-        try {
-            Host.WriteIni(LauncherSkinCache.MicrosoftIndex(Host.TempPath()), Host.Accounts.ReadString("CacheMsV2Uuid"), SkinAddress);
-            Logger.Info($"已写入皮肤地址缓存 {Host.Accounts.ReadString("CacheMsV2Uuid")} -> {SkinAddress}");
-            foreach (TLoader loader in new[] { Host.MicrosoftLoader(), Host.LegacyLoader() }) Host.Task(loader).Wait(null, true);
-            Host.Accounts.Hint("更改皮肤成功！", LegacyLoginHint.Green);
-        } catch (Exception error) { Logger.Error(error, "更改正版皮肤后刷新皮肤失败"); }
-    });
 }
 public sealed class LegacySkinControl<TLegacy, TMs, TServer, TLoader> where TLoader : class {
     private readonly LegacySkinServices<TLegacy, TMs, TServer, TLoader> services;
@@ -136,47 +122,30 @@ public sealed class LegacySkinControl<TLegacy, TMs, TServer, TLoader> where TLoa
         } catch (Exception error) { Logger.Error(error, $"载入头像失败（{path ?? "null"},{Host.Name(view.Loader())}）", LogBehavior.Toast); return false; }
     }
     public void Clear() { Address = ""; view.SetBackTag(null); view.SetFore(null); view.SetBack(null); }
-    public void ChangeCape() {
+    public async void ChangeCape() {
         if (isChanging) { Accounts.Hint("正在更改披风中，请稍候！", LegacyLoginHint.Default); return; }
-        if (Accounts.MsLogin.State() == LegacyLoginTaskState.Failed) { Accounts.Hint("登录失败，无法更改披风！", LegacyLoginHint.Red); return; }
-        if (Accounts.MsLogin.State() != LegacyLoginTaskState.Finished) Accounts.Hint("正在获取披风列表，请稍候……", LegacyLoginHint.Default);
         isChanging = true;
-        Accounts.RunInNewThread(() => {
-        Retry:
-            try {
-                if (Accounts.MsLogin.State() != LegacyLoginTaskState.Finished) Accounts.MsLogin.Wait(Host.MsLoggedInData(), false);
-                if (Accounts.MsLogin.State() != LegacyLoginTaskState.Finished) { Accounts.Hint("登录失败，无法更改披风！", LegacyLoginHint.Red); return; }
-                string token = Accounts.MsAccessToken(); string uuid = Accounts.MsUuid(); JObject data = (JObject)Accounts.MsProfileJson().DeserializeJson()!;
-                int? selected = null;
-                Accounts.RunInUiWait(() => {
-                    try {
-                        Dictionary<string, string> names = CapeNames();
-                        List<LegacyCapeChoice> choices = new() { new() { Text = "无披风", Checked = !data["capes"]!.Any(c => c["state"]?.ToString() == "ACTIVE") } };
-                        foreach (JToken cape in data["capes"]!) { string name = cape["alias"]!.ToString(); if (names.ContainsKey(name)) name = names[name]; choices.Add(new LegacyCapeChoice { Text = name, Checked = cape["state"]?.ToString() == "ACTIVE" }); }
-                        selected = Host.SelectCape(choices);
-                    } catch (Exception error) { Logger.Error(error, "获取玩家皮肤列表失败"); }
-                });
-                if (selected is null) return;
-                string result = Accounts.RequestRetry("https://api.minecraftservices.com/minecraft/profile/capes/active", selected == 0 ? HttpMethod.Delete : HttpMethod.Put,
-                    selected == 0 ? "" : new JObject(new JProperty("capeId", data["capes"]![selected.Value - 1]!["id"])).ToString(Formatting.None), "application/json", new Dictionary<string, string> { ["Authorization"] = "Bearer " + token });
-                if (result.Contains("\"errorMessage\"")) { Accounts.Hint("更改披风失败：" + result.DeserializeJson()!["errorMessage"]!.ToString(), LegacyLoginHint.Red); return; }
-                else {
-                    Accounts.Hint("更改披风成功！", LegacyLoginHint.Green);
-                    foreach (JToken cape in data["capes"]!) cape["state"] = "INACTIVE";
-                    if (selected > 0) data["capes"]![selected.Value - 1]!["state"] = "ACTIVE";
-                    Accounts.SetMsProfileJson(data.ToString()); Accounts.WriteSetting("CacheMsV2ProfileJson", Accounts.MsProfileJson());
-                }
-            } catch (Exception error) {
-                if (error is HttpRequestCodeException request) {
-                    if (request.StatusCode == HttpStatusCode.BadRequest) {
-                        Logger.Warn(error, "更改披风时遭遇 400 错误");
-                        if (request.Response?.Contains("\"error\"") == true) { Accounts.Hint("更改披风失败：" + request.Response.DeserializeJson()!["error"]!.ToString(), LegacyLoginHint.Red); return; }
-                        else if (request.Response?.Contains("\"errorMessage\"") == true) { Accounts.Hint("更改披风失败：" + request.Response.DeserializeJson()!["errorMessage"]!.ToString(), LegacyLoginHint.Red); return; }
-                    } else if (request.StatusCode == HttpStatusCode.Unauthorized) { Logger.Warn(error, "更改披风时遭遇 401 错误"); Accounts.Hint("正在重新登录，将在登录后自动更改披风……", LegacyLoginHint.Default); Accounts.MsLogin.Start(Host.MsLoggedInData(), true); goto Retry; }
-                } else if (error.IsBadNetwork()) Accounts.Hint("更改披风失败：连接 Mojang 服务器超时，请稍后再试，或使用 VPN 改善网络环境", LegacyLoginHint.Red);
-                else Logger.Error(error, "更改披风失败", LogBehavior.Toast);
-            } finally { isChanging = false; }
-        }, "Cape Change");
+        try {
+            var edit = Accounts.BeginAppearance();
+            var capes = edit.ReadCachedCapes();
+            if (capes is null) {
+                Accounts.Hint("正在获取披风列表，请稍候……", LegacyLoginHint.Default);
+                capes = await edit.RefreshAsync();
+            }
+            if (!edit.IsCurrent || !view.Control().IsLoaded) return;
+            var names = CapeNames();
+            var choices = new List<LegacyCapeChoice> { new() { Text = "无披风", Checked = capes.All(cape => !cape.Active) } };
+            foreach (var cape in capes)
+                choices.Add(new() { Text = names.GetValueOrDefault(cape.Name, cape.Name), Checked = cape.Active });
+            if (Host.SelectCape(choices) is not int selected || selected < 0 || selected > capes.Count) return;
+            await edit.SetCapeAsync(selected == 0 ? null : capes[selected - 1].Id);
+            if (edit.IsCurrent) Accounts.Hint("更改披风成功！", LegacyLoginHint.Green);
+        } catch (OperationCanceledException) {
+            Accounts.Hint("更改披风已取消。", LegacyLoginHint.Default);
+        } catch (Exception error) {
+            if (error.IsBadNetwork()) Accounts.Hint("更改披风失败：连接 Mojang 服务器超时，请稍后再试，或使用 VPN 改善网络环境", LegacyLoginHint.Red);
+            else Logger.Error(error, "更改披风失败", LogBehavior.Toast);
+        } finally { isChanging = false; }
     }
     private static Dictionary<string, string> CapeNames() => new() {
         ["Migrator"] = "迁移者披风", ["MapMaker"] = "Realms 地图制作者披风", ["Moderator"] = "Mojira 管理员披风", ["Translator-Chinese"] = "Crowdin 中文翻译者披风", ["Translator"] = "Crowdin 翻译者披风", ["Cobalt"] = "Cobalt 披风", ["Vanilla"] = "原版披风", ["Minecon2011"] = "Minecon 2011 参与者披风", ["Minecon2012"] = "Minecon 2012 参与者披风", ["Minecon2013"] = "Minecon 2013 参与者披风", ["Minecon2015"] = "Minecon 2015 参与者披风", ["Minecon2016"] = "Minecon 2016 参与者披风", ["Cherry Blossom"] = "樱花披风", ["15th Anniversary"] = "15 周年纪念披风", ["Purple Heart"] = "紫色心形披风", ["Follower's"] = "追随者披风", ["MCC 15th Year"] = "MCC 15 周年披风", ["Minecraft Experience"] = "村民救援披风", ["Mojang Office"] = "Mojang 办公室披风", ["Home"] = "家园披风", ["Menace"] = "入侵披风", ["Yearn"] = "渴望披风", ["Common"] = "普通披风", ["Pan"] = "薄煎饼披风", ["Founder's"] = "创始人披风", ["Copper"] = "铜披风", ["Zombie Horse"] = "僵尸马披风", ["Builder"] = "建造者披风", ["Crafter"] = "工匠披风", ["Aurora"] = "极光披风"

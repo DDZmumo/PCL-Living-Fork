@@ -10,6 +10,16 @@ namespace PCLCS;
 internal static class MmcProcessImages {
     internal static string Read(Process process) {
         ArgumentNullException.ThrowIfNull(process);
+        if (OperatingSystem.IsLinux()) {
+            // The module list is populated asynchronously after exec. Read the
+            // kernel's image link, never the caller-supplied command or argv[0].
+            // Both checks refer to the original process, including after PID reuse.
+            if (process.HasExited) throw new IOException("The process has already exited.");
+            string? image = new FileInfo($"/proc/{process.Id}/exe").LinkTarget;
+            if (image is null || !Path.IsPathFullyQualified(image) || image.EndsWith(" (deleted)", StringComparison.Ordinal) ||
+                process.HasExited) throw new IOException("Process image is unavailable.");
+            return image;
+        }
         if (!OperatingSystem.IsWindows()) return process.MainModule?.FileName ?? throw new IOException("Process image is unavailable.");
         // The kernel knows the executable before the child's user-mode module list is ready.
         // MainModule can legitimately be null immediately after CreateProcess returns.

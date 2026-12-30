@@ -138,7 +138,7 @@ internal sealed partial class GlassAccountWorkspace : IDisposable
         delay.Start();
     }
 
-    private GlassTideProgress _loginTide = null!;
+    private AccountLoginProgress _loginTide = null!;
     internal FrameworkElement Scene { get; }
 
     internal GlassAccountWorkspace(PCLLF.Wpf.Glass.GlassLauncherView view)
@@ -188,8 +188,8 @@ internal sealed partial class GlassAccountWorkspace : IDisposable
         _stage.Children.Add(_stageCurrent);
         Grid.SetRow(_stage, 1); root.Children.Add(_stage);
         // Login progress: the shared tide over the whole card (see GlassTideProgress).
-        _loginTide = new GlassTideProgress(11) { Margin = new Thickness(-16, -18, -16, -14), Covers = _stage };
-        Grid.SetRowSpan(_loginTide, 3); root.Children.Insert(0, _loginTide);
+        _loginTide = new AccountLoginProgress(_stage);
+        Grid.SetRowSpan(_loginTide.View, 3); root.Children.Insert(0, _loginTide.View);
 
         var actions = new Grid();
         actions.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });

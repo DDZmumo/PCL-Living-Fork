@@ -88,7 +88,7 @@ internal sealed partial class GlassOnboardingFlow
     private FrameworkElement OfferPage()
     {
         var logo = new Image { Width = 76, Height = 76, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 20) };
-        try { logo.Source = (ImageSource)Application.LoadComponent(new Uri("/LivingPCL;component/Images/Branding/PCLLF.Logo.xaml", UriKind.Relative)); }
+        try { logo.Source = (ImageSource)Application.LoadComponent(new Uri("/PCLLF.Modern;component/Images/Branding/PCLLF.Logo.xaml", UriKind.Relative)); }
         catch (Exception error) when (error is System.IO.IOException or InvalidOperationException or NotSupportedException) { logo.Visibility = Visibility.Collapsed; }
         var points = new UniformGrid { Columns = 2, Margin = new Thickness(-5, 0, -5, 0) };
         points.Children.Add(Tile("M8,5 L19,12 L8,19 Z", "认识启动器", "它能帮你做什么"));

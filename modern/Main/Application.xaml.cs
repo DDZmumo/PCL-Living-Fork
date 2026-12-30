@@ -43,7 +43,7 @@ namespace PCL
                 GlassCommandChrome.InitializeToolTips();
                 if (!(e.Args.Contains("--update") || e.Args.Contains("--gpu") || e.Args.Contains("--memory"))) // 若是通过命令行调用，则不检查单例、不轮换日志（#9137）
                 {
-                    Logger.Instance = new PclLogger { MinLevel = ModBase.ModeDebug ? LogLevel.Trace : LogLevel.Info };
+                    Logger.Instance = new PclLogger { Host = LauncherShellSession.Host, MinLevel = ModBase.ModeDebug ? LogLevel.Trace : LogLevel.Info };
                     Settings.ImportCompatiblePclAccounts();
                     try
                     {
@@ -127,7 +127,7 @@ namespace PCL
                         // 内存优化
                         try
                         {
-                            Environment.Exit(MemoryOptimizationOperation.ExecuteHelper(() => (long)My.MyWpfExtension.Computer.Info.AvailablePhysicalMemory, () => PageOtherTest.MemoryOptimizeInternal(false)));
+                            Environment.Exit(MemoryOptimizationOperation.ExecuteHelper(() => (long)global::PCL.LauncherApplicationServices.Memory.AvailablePhysicalMemory, () => PageOtherTest.MemoryOptimizeInternal(false)));
                         }
                         catch (Exception ex)
                         {
@@ -209,7 +209,6 @@ namespace PCL
                 // 计时
                 Logger.Info($"第一阶段加载用时：{ModBase.GetTimeMs() - ModBase.ApplicationStartTick} ms");
                 ModBase.ApplicationStartTick = ModBase.GetTimeMs();
-                LauncherShellSession.Start(this);
                 if (Environment.ProcessPath is { } executable)
                     _ = LauncherUpdateCleanup.AfterStartupAsync(executable);
             }
@@ -261,7 +260,8 @@ namespace PCL
         // 结束
         private void Application_SessionEnding(object sender, SessionEndingCancelEventArgs e)
         {
-            if (!LauncherShellSession.EndClassicSession()) ModMain.FrmMain?.EndProgram(false);
+            if (LauncherShellSession.Host is { } host) host.EndSession(false);
+            else ModMain.FrmMain?.EndProgram(false);
         }
 
         // 异常
@@ -294,7 +294,7 @@ namespace PCL
                             break;
                         case 3:
                             next = 4;
-                            if (LauncherShellSession.HandleClassicException(e)) return;
+                            if (LauncherShellSession.Host?.HandleException(e) == true) return;
                             if (ModMain.FrmMain?.TryHandleHomepageException(e.Exception) == true) { e.Handled = true; return; }
                             if (!(ModMain.FrmMain?.PageRight is not null && ModMain.FrmMain.PageRight is IDispatcherUnhandledException)) next = 6;
                             break;
@@ -357,7 +357,7 @@ namespace PCL
         }
 
         // 动态 DLL 加载
-        private Application()
+        internal Application()
         {
             // LF's legacy text/ZIP readers require the Windows code pages before
             // any instance, pack or server-script parsing can start.
@@ -369,31 +369,6 @@ namespace PCL
             // Managed dependencies are resolved once by the .NET host from the
             // dependency graph/bundle. Only the native WebP payload is embedded.
         }
-        private static readonly Lazy<bool> WebPReady = new Lazy<bool>(() =>
-        {
-            // .NET's normal resolver can load Imazen without AssemblyResolve.
-            // Bind its native dependency explicitly at the real WebP boundary.
-            string nativePath = Path.Combine(ModBase.PathPure.Value, "libwebp.dll");
-            ModBase.ExtractResources(nativePath, "libwebp64");
-            IntPtr module = NativeLibrary.Load(nativePath);
-            try
-            {
-                NativeLibrary.SetDllImportResolver(typeof(Imazen.WebP.SimpleDecoder).Assembly,
-                    (name, assembly, searchPath) =>
-                        name.Equals("libwebp", StringComparison.OrdinalIgnoreCase) ||
-                        name.Equals("libwebp.dll", StringComparison.OrdinalIgnoreCase) ? module : IntPtr.Zero);
-            }
-            catch
-            {
-                NativeLibrary.Free(module);
-                throw;
-            }
-            // Cached P/Invoke entry points require this handle until process exit.
-            return true;
-        }, LazyThreadSafetyMode.ExecutionAndPublication);
-        internal static void PrepareWebP() => _ = WebPReady.Value;
-
-
-
+        internal static void PrepareWebP() => LauncherWebP.Prepare();
     }
 }

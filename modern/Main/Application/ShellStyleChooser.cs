@@ -88,7 +88,7 @@ internal sealed class ShellStyleChooser : Window
         // Header: the LF logo and the product name, then the question.
         var logo = new Image { Width = 40, Height = 40, Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
         RenderOptions.SetBitmapScalingMode(logo, BitmapScalingMode.HighQuality);
-        try { logo.Source = (ImageSource)Application.LoadComponent(new Uri("/LivingPCL;component/Images/Branding/PCLLF.Logo.xaml", UriKind.Relative)); }
+        try { logo.Source = (ImageSource)Application.LoadComponent(new Uri("/PCLLF.Modern;component/Images/Branding/PCLLF.Logo.xaml", UriKind.Relative)); }
         catch (Exception error) when (error is System.IO.IOException or InvalidOperationException or NotSupportedException) { logo.Visibility = Visibility.Collapsed; }
         var product = Label("PCL Living Fork", 19, "ChooserText");
         product.FontWeight = FontWeights.SemiBold;
@@ -154,9 +154,13 @@ internal sealed class ShellStyleChooser : Window
         void Confirm()
         {
             // The default style also needs a registry entry once it has been explicitly chosen.
-            _choice = selected;
             try { Settings.SaveInitialShellStyle(selected); }
-            catch (Exception error) { Logger.Warn(error, "记录界面样式选择失败"); }
+            catch (Exception error) {
+                Logger.Warn(error, "记录界面样式选择失败");
+                hint.Text = LauncherText.Get("未能保存界面样式，请检查设置权限后重试。");
+                return;
+            }
+            _choice = selected;
             Close();
         }
 

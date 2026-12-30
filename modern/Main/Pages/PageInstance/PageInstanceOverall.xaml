@@ -30,18 +30,18 @@
                     <ComboBox Style="{DynamicResource GlassPresentationComboBox}" x:Name="ComboDisplayLogo">
                                 <ComboBoxItem Content="{lang:Tr '自动'}" IsSelected="True" Tag="" />
                                 <ComboBoxItem Content="{lang:Tr '自定义...'}" x:Name="ItemDisplayLogoCustom" Tag="PCL\Logo.png" />
-                                <ComboBoxItem Content="{lang:Tr '圆石'}" Tag="pack://application:,,,/images/Blocks/CobbleStone.png" />
-                                <ComboBoxItem Content="{lang:Tr '命令方块'}" Tag="pack://application:,,,/images/Blocks/CommandBlock.png" />
-                                <ComboBoxItem Content="{lang:Tr '金块'}" Tag="pack://application:,,,/images/Blocks/GoldBlock.png" />
-                                <ComboBoxItem Content="{lang:Tr '草方块'}" Tag="pack://application:,,,/images/Blocks/Grass.png" />
-                                <ComboBoxItem Content="{lang:Tr '土径'}" Tag="pack://application:,,,/images/Blocks/GrassPath.png" />
-                                <ComboBoxItem Content="{lang:Tr '铁砧'}" Tag="pack://application:,,,/images/Blocks/Anvil.png" />
-                                <ComboBoxItem Content="{lang:Tr '红石块'}" Tag="pack://application:,,,/images/Blocks/RedstoneBlock.png" />
-                                <ComboBoxItem Content="{lang:Tr '红石灯（开）'}" Tag="pack://application:,,,/images/Blocks/RedstoneLampOn.png" />
-                                <ComboBoxItem Content="{lang:Tr '红石灯（关）'}" Tag="pack://application:,,,/images/Blocks/RedstoneLampOff.png" />
-                                <ComboBoxItem Content="{lang:Tr '鸡蛋'}" Tag="pack://application:,,,/images/Blocks/Egg.png" />
-                                <ComboBoxItem Content="{lang:Tr '布料（Fabric）'}" Tag="pack://application:,,,/images/Blocks/Fabric.png" />
-                                <ComboBoxItem Content="{lang:Tr '狐狸（NeoForge）'}" Tag="pack://application:,,,/images/Blocks/NeoForge.png" />
+                                <ComboBoxItem Content="{lang:Tr '圆石'}" Tag="pack://application:,,,/PCLLF.Modern;component/Images/Blocks/CobbleStone.png" />
+                                <ComboBoxItem Content="{lang:Tr '命令方块'}" Tag="pack://application:,,,/PCLLF.Modern;component/Images/Blocks/CommandBlock.png" />
+                                <ComboBoxItem Content="{lang:Tr '金块'}" Tag="pack://application:,,,/PCLLF.Modern;component/Images/Blocks/GoldBlock.png" />
+                                <ComboBoxItem Content="{lang:Tr '草方块'}" Tag="pack://application:,,,/PCLLF.Modern;component/Images/Blocks/Grass.png" />
+                                <ComboBoxItem Content="{lang:Tr '土径'}" Tag="pack://application:,,,/PCLLF.Modern;component/Images/Blocks/GrassPath.png" />
+                                <ComboBoxItem Content="{lang:Tr '铁砧'}" Tag="pack://application:,,,/PCLLF.Modern;component/Images/Blocks/Anvil.png" />
+                                <ComboBoxItem Content="{lang:Tr '红石块'}" Tag="pack://application:,,,/PCLLF.Modern;component/Images/Blocks/RedstoneBlock.png" />
+                                <ComboBoxItem Content="{lang:Tr '红石灯（开）'}" Tag="pack://application:,,,/PCLLF.Modern;component/Images/Blocks/RedstoneLampOn.png" />
+                                <ComboBoxItem Content="{lang:Tr '红石灯（关）'}" Tag="pack://application:,,,/PCLLF.Modern;component/Images/Blocks/RedstoneLampOff.png" />
+                                <ComboBoxItem Content="{lang:Tr '鸡蛋'}" Tag="pack://application:,,,/PCLLF.Modern;component/Images/Blocks/Egg.png" />
+                                <ComboBoxItem Content="{lang:Tr '布料（Fabric）'}" Tag="pack://application:,,,/PCLLF.Modern;component/Images/Blocks/Fabric.png" />
+                                <ComboBoxItem Content="{lang:Tr '狐狸（NeoForge）'}" Tag="pack://application:,,,/PCLLF.Modern;component/Images/Blocks/NeoForge.png" />
                             </ComboBox>
                 </local:GlassSettingItem>
                 <local:GlassSettingItem Title="{lang:Tr '分类'}" Description="{lang:Tr '版本在列表中归入哪一组，也可以隐藏它。'}">

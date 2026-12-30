@@ -75,6 +75,7 @@ internal static partial class MmcInstanceBackendTests {
         yield return ("MMC initial private payload cancellation and post-decision corruption never publish a final root", BulkPayloadFailure);
         yield return ("MMC post-decision payload verification completes publication despite cancellation", BulkPayloadPostDecisionCancel);
         foreach (var test in PrivatePayloadPathCases()) yield return test;
+        foreach (var test in HeadlessCases()) yield return test;
     }
     private static void SourcePreparation() => SourcePreparationAsync().GetAwaiter().GetResult();
     private static async Task SourcePreparationAsync() {

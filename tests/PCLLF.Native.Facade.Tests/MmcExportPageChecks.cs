@@ -42,7 +42,7 @@ internal static class MmcExportPageChecks {
         private readonly ConcurrentQueue<MmcInstanceExportResult> publications = new();
         private readonly ConcurrentQueue<Exception> errors = new();
         private readonly ModMinecraft.McInstance? oldOwner = LauncherInstanceContext.Instance;
-        private readonly LegacyLoaderHost<ModLoader.LoaderBase, ModBase.LoadState, LauncherLoadingState> scheduler;
+        private readonly ModLoader.DesktopLoaderHost scheduler;
         private readonly Action previousRefresh;
         private readonly List<PageInstanceExport> pages = [];
         private readonly int previousAnimation = ModAnimation.AniControlEnabled;
@@ -55,7 +55,7 @@ internal static class MmcExportPageChecks {
         internal Scope(FileTaskScope files) {
             this.files = files;
             ModAnimation.AniControlEnabled++;
-            scheduler = (LegacyLoaderHost<ModLoader.LoaderBase, ModBase.LoadState, LauncherLoadingState>)Native.Field(typeof(ModLoader), "NativeLoaderHost").GetValue(null)!;
+            scheduler = ModLoader.Desktop;
             previousRefresh = scheduler.RefreshExtraDownload;
             scheduler.RefreshExtraDownload = () => { };
             Set("RegisterTask", new Action<ModLoader.LoaderCombo<string>>(task => { tasks.Enqueue(task); ModLoader.LoaderTaskbar.Add(task); }));

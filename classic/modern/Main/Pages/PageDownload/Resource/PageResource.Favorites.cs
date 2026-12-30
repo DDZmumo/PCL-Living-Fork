@@ -19,7 +19,7 @@ public partial class PageResource {
     private ResourceFavoriteStore FavoriteStore;
     private Action FavoriteReload;
     private ResourceTypes? FavoriteCategory;
-    private IReadOnlyList<ResourceFavorite> favoriteSnapshot;
+    private ResourceFavoriteCatalog favoriteSnapshot;
     private MyComboBox favoriteFolderPicker;
     private DockPanel favoriteFolderBar;
     // null shows all favorites, "" shows ungrouped favorites.
@@ -149,24 +149,20 @@ public partial class PageResource {
         selectedFavorites.Clear();
         if (fromPicker) {
             // Keep the dropdown and its items intact during WPF's SelectionChanged event.
-            FavoriteEntries = FilterFavoriteFolder(favoriteSnapshot);
+            FavoriteEntries = favoriteSnapshot.SelectGroup(favoriteFolder);
             PresentFavoriteEntries();
         } else FavoritesChanged(force: true);
         ScrollToHome();
     }
 
-    private IReadOnlyList<ResourceFavorite> FilterFavoriteFolder(IReadOnlyList<ResourceFavorite> entries) =>
-        favoriteFolder is null ? entries : entries.Where(entry => FavoriteStore.InGroup(favoriteFolder, entry.Identity)).ToArray();
-
-    private void RefreshFavoriteFolders(IReadOnlyList<ResourceFavorite> entries) {
-        var groups = FavoriteStore.Groups;
-        if (!string.IsNullOrEmpty(favoriteFolder) && !groups.Any(group => group.Name == favoriteFolder)) {
-            favoriteFolder = null;
+    private void RefreshFavoriteFolders(ResourceFavoriteCatalog catalog) {
+        string folder = catalog.ResolveGroup(favoriteFolder);
+        if (folder != favoriteFolder) {
+            favoriteFolder = folder;
             selectedFavorites.Clear();
             Page = 0;
         }
-        FavoriteEntries = FilterFavoriteFolder(entries);
-        int ungrouped = favoriteFolder == "" ? FavoriteEntries.Count : entries.Count(entry => FavoriteStore.InGroup("", entry.Identity));
+        FavoriteEntries = catalog.SelectGroup(favoriteFolder);
         FavoriteRebuilding = true;
         try {
             favoriteFolderPicker.Items.Clear();
@@ -178,9 +174,9 @@ public partial class PageResource {
                 favoriteFolderPicker.Items.Add(item);
                 if (name == favoriteFolder) favoriteFolderPicker.SelectedItem = item;
             }
-            Add(null, LauncherText.Get("全部收藏"), entries.Count);
-            Add("", LauncherText.Get("默认收藏夹"), ungrouped);
-            foreach (var group in groups) Add(group.Name, group.Name, group.Members.Count);
+            Add(null, LauncherText.Get("全部收藏"), catalog.Entries.Count);
+            Add("", LauncherText.Get("默认收藏夹"), catalog.UngroupedCount);
+            foreach (var group in catalog.Groups) Add(group.Name, group.Name, group.Members.Count);
         } finally { FavoriteRebuilding = false; }
     }
 
@@ -264,15 +260,15 @@ public partial class PageResource {
     }
     internal void FavoritesChanged(bool force = false) {
         if (FavoriteStore is null || FavoriteLoading) return;
-        if (!FavoriteStore.TryGetCachedSnapshot(out var entries, out var error)) {
+        if (!FavoriteStore.TryGetCachedCatalog(out var catalog, out var error)) {
             if (force) PresentFavoriteEntries();
             return;
         }
         bool versionCacheChanged = FavoriteVersionCacheRevision != ResourceVersion.ProjectFilesCache.Revision;
-        bool changed = !ReferenceEquals(entries, favoriteSnapshot);
+        bool changed = !ReferenceEquals(catalog, favoriteSnapshot);
         if (!force && !versionCacheChanged && !changed && ReferenceEquals(error, FavoriteError)) return;
-        favoriteSnapshot = entries; FavoriteError = error;
-        if (changed || force) RefreshFavoriteFolders(entries);
+        favoriteSnapshot = catalog; FavoriteError = error;
+        if (changed || force) RefreshFavoriteFolders(catalog);
         if (selectedFavorites.Count > 0)
             selectedFavorites.IntersectWith(FavoriteEntries.Where(IsSelectableFavorite).Select(entry => entry.Identity));
         PresentFavoriteEntries();
@@ -487,11 +483,7 @@ public partial class PageResource {
 
     private void RenderFavorites() {
         var all = FavoriteEntries ?? Array.Empty<ResourceFavorite>();
-        var snapshot = ResourceVersion.ProjectFilesCache.Snapshot(out FavoriteVersionCacheRevision);
-        var evaluated = all.Select(entry => (Entry: entry, State: FavoriteQuery.EvaluateCached(entry, snapshot)))
-            .Where(item => item.State != ResourceFavoriteCompatibilityState.Mismatch)
-            .OrderBy(item => item.State == ResourceFavoriteCompatibilityState.Unverified ? 1 : 0)
-            .ToArray();
+        var evaluated = FavoriteQuery.Query(all, ResourceVersion.ProjectFilesCache, out FavoriteVersionCacheRevision);
         var shown = evaluated.Select(item => item.Entry).ToArray();
         int size = resultPageSize;
         int pages = Math.Max(1, (shown.Length + size - 1) / size); Page = Math.Clamp(Page, 0, pages - 1);

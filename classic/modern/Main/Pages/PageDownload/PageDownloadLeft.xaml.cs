@@ -12,6 +12,7 @@ namespace PCL
     {
         public PCL.FormMain.PageSubType PageID;
         private PCL.PageDownloadMap MapPage;
+        internal PageDownloadMap CachedMapPage => MapPage;
         private NavigationCore Controller;
         private readonly PageFavorites FavoritePage;
         private bool FavoriteReady;

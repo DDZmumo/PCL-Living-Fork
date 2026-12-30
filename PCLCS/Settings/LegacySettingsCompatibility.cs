@@ -4,7 +4,6 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
-using Microsoft.Win32;
 using Newtonsoft.Json.Linq;
 
 namespace PCLCS;
@@ -67,11 +66,9 @@ public sealed partial class LegacySettingsEngine<TInstance, TEntry, TPlan>
     public void MigrateSharedPreferences(ILegacySettingsStore? oldStore, ILegacySettingsStore? pclStore) {
         if (oldStore is null || pclStore is null) return;
         if (string.Equals(Convert.ToString(oldStore.GetValue(sharedPreferencesMarker, "False")), bool.TrueString, StringComparison.OrdinalIgnoreCase)) return;
-        // RegistryValueKind is only a kind tag through ILegacySettingsStore here.
+        // SettingValueKind is only a kind tag through ILegacySettingsStore here.
         // The actual Registry adapter stays Windows-only; no Registry API is used.
-#pragma warning disable CA1416 // Inert RegistryValueKind metadata only.
-        var changes = new List<Tuple<string, object?, RegistryValueKind>>();
-#pragma warning restore CA1416
+        var changes = new List<Tuple<string, object?, SettingValueKind>>();
         try {
             foreach (TEntry entry in entries().Values.Where(IsCompatibleSetting)) {
                 object? existing = pclStore.GetValue(entry.Key, null, true);
@@ -81,27 +78,20 @@ public sealed partial class LegacySettingsEngine<TInstance, TEntry, TPlan>
                 if (raw is not string rawString) continue;
                 string? value = NormalizeSharedPreference(entry, rawString);
                 if (value is null) continue;
-#pragma warning disable CA1416 // Inert RegistryValueKind metadata only.
-                RegistryValueKind existingKind = existing is null ? RegistryValueKind.String : pclStore.GetValueKind(entry.Key);
+                SettingValueKind existingKind = existing is null ? SettingValueKind.String : pclStore.GetValueKind(entry.Key);
                 changes.Add(Tuple.Create(entry.Key, existing, existingKind));
-                pclStore.SetValue(entry.Key, value, RegistryValueKind.String);
-#pragma warning restore CA1416
+                pclStore.SetValue(entry.Key, value, SettingValueKind.String);
                 if (!Equals(pclStore.GetValue(entry.Key, null, true), value)) throw new IOException("共享偏好保存校验失败");
             }
-#pragma warning disable CA1416 // Inert RegistryValueKind metadata only.
-            oldStore.SetValue(sharedPreferencesMarker, bool.TrueString, RegistryValueKind.String);
-#pragma warning restore CA1416
+            oldStore.SetValue(sharedPreferencesMarker, bool.TrueString, SettingValueKind.String);
             if (!Equals(oldStore.GetValue(sharedPreferencesMarker, null), bool.TrueString)) throw new IOException("共享偏好迁移标记校验失败");
+            foreach (var change in changes) entries()[change.Item1].Invalidate();
         } catch {
-#pragma warning disable CA1416 // Inert RegistryValueKind metadata only.
             for (int index = changes.Count - 1; index >= 0; index--) {
-                Tuple<string, object?, RegistryValueKind> change = changes[index];
-#pragma warning restore CA1416
+                Tuple<string, object?, SettingValueKind> change = changes[index];
                 try {
-#pragma warning disable CA1416 // Inert RegistryValueKind metadata only.
                     if (change.Item2 is null) pclStore.DeleteValue(change.Item1, false);
                     else pclStore.SetValue(change.Item1, change.Item2, change.Item3);
-#pragma warning restore CA1416
                 } catch {
                     // LF deliberately keeps this rollback best-effort. Original
                     // registry data remains for a later retry/manual recovery.
@@ -128,9 +118,7 @@ public sealed partial class LegacySettingsEngine<TInstance, TEntry, TPlan>
             return;
         }
         string value = Convert.ToString(entry.DefaultValue, CultureInfo.InvariantCulture)!;
-#pragma warning disable CA1416 // Inert RegistryValueKind metadata only.
-        store.SetValue(entry.Key, value, RegistryValueKind.String);
-#pragma warning restore CA1416
+        store.SetValue(entry.Key, value, SettingValueKind.String);
         if (!VbStringEqual(Convert.ToString(store.GetValue(entry.Key, null)), value)) throw new IOException("默认设置保存校验失败");
     }
 }

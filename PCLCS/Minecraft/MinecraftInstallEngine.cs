@@ -47,10 +47,11 @@ public sealed partial class MinecraftInstallEngine<TLoader, TNetFile, TInstance,
         Hint(message, 1); return true;
     }
     private void Begin<TInput>(TLoader loader, TInput input, bool installState = false) {
-        host.Loaders.StartGuarded(loader, input, host.States, installState ? PackFeature.Create : null,
-            installState ? McInstallState : LoaderStateChangedHintOnly);
+        void Start() => host.Loaders.StartGuarded(loader, input, host.States, installState ? PackFeature.Create : null,
+            installState ? McInstallState : SaveCompleted, install: true);
+        if (installState && input is string folder && host.StartInstallation != null) host.StartInstallation(loader, folder, Start);
+        else Start();
         host.Loaders.AddTaskbar<TInput>(loader);
-        host.RefreshDownload(); host.RibbleDownload();
     }
     public List<TLoader> McDownloadClientLoader(string id, string? jsonUrl, string versionFolder, string? minecraftFolder = null) {
         minecraftFolder = PathUtils.AddSlashSuffix(minecraftFolder ?? host.MinecraftFolder());

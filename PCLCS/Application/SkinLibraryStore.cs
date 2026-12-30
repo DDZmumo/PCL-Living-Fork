@@ -192,17 +192,19 @@ public sealed class SkinLibraryStore(string rootDirectory, Action<byte[]> decode
         return new(file.Length, file.LastWriteTimeUtc, file.CreationTimeUtc, ModArchiveChangeStamp.Read(file.FullName));
     }
 
-    public void SetOfflineTexture(string player, SkinTextureKind kind, string? id) {
+    public void SetOfflineTexture(string player, SkinTextureKind kind, string? id, CancellationToken cancellation = default) {
         if (!Enum.IsDefined(kind)) throw new ArgumentOutOfRangeException(nameof(kind));
         if (string.IsNullOrWhiteSpace(player) || player.Length > 256) throw new ArgumentException("请先选择离线玩家。", nameof(player));
         player = player.Trim();
         lock (gate) {
+            cancellation.ThrowIfCancellationRequested();
             if (id is not null) ReadTexture(id, kind);
             var assignments = ReadAssignments();
             var previous = assignments.GetValueOrDefault(player) ?? new();
             var updated = kind == SkinTextureKind.Skin ? previous with { SkinId = id } : previous with { CapeId = id };
             if (updated.SkinId is null && updated.CapeId is null) assignments.Remove(player);
             else assignments[player] = updated;
+            cancellation.ThrowIfCancellationRequested();
             WriteAssignments(assignments);
         }
     }
@@ -337,7 +339,7 @@ public sealed class SkinLibraryStore(string rootDirectory, Action<byte[]> decode
         return bytes;
     }
 
-    private void CheckTexture(byte[] png, SkinTextureKind kind) {
+    internal void CheckTexture(byte[] png, SkinTextureKind kind) {
         TextureSize(png, kind);
         decodePng(png);
     }

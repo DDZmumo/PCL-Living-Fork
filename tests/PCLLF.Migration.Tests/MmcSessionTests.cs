@@ -10,6 +10,7 @@ internal static partial class MmcSessionTests {
     internal static IEnumerable<(string Name, Action Run)> Cases() {
         yield return ("MMC session final validation and creation stay inside admission with one protected argv nonce", LaunchAndExit);
         yield return ("MMC session active receipt blocks structural transactions and another launch", StructuralGate);
+        yield return ("shared MMC registry holds both games through PostExit and closes once after concurrent settlement", SharedManagedGames);
         yield return ("MMC session active Dispose keeps durable uncertainty and Java pin", DisposeKeepsProtection);
         yield return ("MMC session PID reuse and absent nonce evidence remain unknown", IdentityAndNonce);
         yield return ("MMC wrapper exit never concludes the game exited while managed Java survives", WrapperExitTable);
@@ -44,6 +45,7 @@ internal static partial class MmcSessionTests {
         else
             yield return ("MMC non-Windows exited receipt keeps an active finalization owner Unknown and write-protected until settlement", ActiveExitOwnerLeaseWithoutWindowsCommand);
         if (OperatingSystem.IsWindows()) yield return ("MMC observes a suspended child image before its module list initializes", SuspendedImage);
+        if (OperatingSystem.IsLinux()) yield return ("MMC Linux observes a newly executed image before child readiness and refuses an exited process", LinuxImage);
     }
 
     internal static bool TryRunChild(string[] args, out int exitCode) {
@@ -79,6 +81,10 @@ internal static partial class MmcSessionTests {
             if (data[0] == "--mmc-session-child") {
                 if (data.Length < 4 || nonce is null) throw new Exception("Controlled child has no protected nonce.");
                 File.WriteAllText(data[1], Environment.ProcessId + "\n" + nonce);
+                if (data is [_, _, _, _, "--headless-monitor", var outcome]) {
+                    exitCode = HeadlessMonitorChild(outcome, data[2]);
+                    return true;
+                }
                 var timer = Stopwatch.StartNew();
                 while (!File.Exists(data[2]) && timer.ElapsedMilliseconds < 30000) Thread.Sleep(20);
                 if (data.Length >= 5 && data[4] == "--emit-stdout") Console.WriteLine("child-stdout-after-stop");
@@ -143,6 +149,29 @@ internal static partial class MmcSessionTests {
             lease.Dispose(); Thread.Sleep(Timeout.Infinite);
         } catch (Exception ex) { Console.Error.WriteLine(ex); exitCode = 20; }
         return true;
+    }
+
+    private static void LinuxImage() {
+        for (int i = 0; i < 12; i++) {
+            using var fixture = new Fixture();
+            var request = fixture.Request();
+            request.StartInfo.ArgumentList.Insert(0, MmcSessions.NonceArgumentPrefix + Guid.NewGuid().ToString("N"));
+            using var child = Process.Start(request.StartInfo) ?? throw new IOException("Controlled process did not start.");
+            try {
+                Equal(request.JavaIdentity, MmcSessions.ObserveProcessExecutable(child));
+                fixture.WaitChild();
+                Equal(child.Id, fixture.ChildPid());
+                Equal(request.JavaIdentity, MmcSessions.ObserveProcessExecutable(child));
+            } finally {
+                fixture.Stop();
+                if (!child.WaitForExit(10000)) {
+                    child.Kill();
+                    child.WaitForExit();
+                    throw new TimeoutException("Controlled Linux child failed to exit.");
+                }
+            }
+            Throws<IOException>(() => MmcSessions.ObserveProcessExecutable(child));
+        }
     }
 
     private static void LaunchAndExit() {

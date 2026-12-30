@@ -123,8 +123,8 @@ namespace PCL
             IsCurrentRamPage = () => ModMain.FrmMain?.PageCurrent?.Page == FormMain.PageType.Setup &&
                 ModMain.FrmSetupLeft?.PageID == FormMain.PageSubType.SetupLaunch,
             ApplyInstanceVisibility = global::PCL.ModModpackMode.ApplyInstanceVisibility,
-            AvailableMemory = new Func<global::System.UInt64>(() => global::PCL.My.MyWpfExtension.Computer.Info.AvailablePhysicalMemory),
-            TotalMemory = new Func<global::System.UInt64>(() => global::PCL.My.MyWpfExtension.Computer.Info.TotalPhysicalMemory),
+            AvailableMemory = new Func<global::System.UInt64>(() => global::PCL.LauncherApplicationServices.Memory.AvailablePhysicalMemory),
+            TotalMemory = new Func<global::System.UInt64>(() => global::PCL.LauncherApplicationServices.Memory.TotalPhysicalMemory),
             StartJavaRefresh = new Action(() => global::PCL.ModJava.JavaListRefreshWorker.Start()),
             SearchJava = () => global::PCL.ModJava.ManuallySearchJava(),
             ImportJava = global::PCL.ModJava.ManuallyImportJava,

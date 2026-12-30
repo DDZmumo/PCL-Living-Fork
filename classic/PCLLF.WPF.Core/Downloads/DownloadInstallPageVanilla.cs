@@ -65,7 +65,8 @@ public sealed partial class DownloadInstallPageController<TOptiFine, TForgeLike,
             return;
         }
         string name = host.View().Name.Text;
-        TRequest request = new() { NewInstanceName = name, InstanceFolder = host.MinecraftFolder() + "versions\\" + name + "\\", Components = GetSelectedComponents(),
+        string root = host.MinecraftFolder();
+        TRequest request = new() { NewInstanceName = name, MinecraftFolder = root, InstanceFolder = root + "versions\\" + name + "\\", Components = GetSelectedComponents(),
             MinecraftJson = State.VanillaData!["url"]!.ToString(), ForgeEntry = State.SelectedForge, NeoForgeEntry = State.SelectedNeoForge, FabricApi = State.SelectedFabricApi, OptiFabric = State.SelectedOptiFabric, LiteLoaderEntry = State.SelectedLiteLoader };
         host.StartRequested(request);
     }

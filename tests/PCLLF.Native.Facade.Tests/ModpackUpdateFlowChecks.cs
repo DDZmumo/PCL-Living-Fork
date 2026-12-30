@@ -257,6 +257,10 @@ internal static class ModpackUpdateFlowChecks
             "FLOW-stages-complete", "Successful actual workflow skipped work implicitly or retained an unfinished stage.");
         Check(File.ReadAllText(Path.Combine(accepted.PathIndie, "config/author.txt")) == "new-author" && File.ReadAllText(Path.Combine(accepted.PathIndie, "config/personal.txt")) == "my-edit", "FLOW-07", "accepted workflow lost author update or personal modification");
         string backup = flow.Step.Output;
+        Check(LauncherApplicationServices.Session.LastInstallation is {
+            Operation: PCLCS.Applications.InstallationOperation.Update, SelectionRefreshed: true
+        } result && Native.Full(result.Path) == Native.Full(accepted.PathVersion) && result.Backup == backup,
+            "FLOW-07-session", "the completed update did not publish its version, selected instance and backup together");
         Check(!string.IsNullOrEmpty(backup) && Native.Full(backup).StartsWith(Native.Full(accepted.PathVersion) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) && File.Exists(Path.Combine(backup, "transaction.json")), "FLOW-07-backup", "real step did not publish owned durable backup");
         Check(JObject.Parse(File.ReadAllText(Path.Combine(backup, "transaction.json")))["complete"]?.Value<bool>() == true, "FLOW-07-journal", "successful flow did not publish completed journal");
         Check(((IEnumerable<JObject>)Native.Static("PCL.EnvironmentHistory", "Points", accepted.PathVersion)!).Any(point => point["label"]?.ToString() == "整合包更新前"), "FLOW-08-history", "real pre-update environment snapshot missing");
@@ -508,8 +512,12 @@ internal static class ModpackUpdateFlowChecks
             object engine = Native.Field(Native.Type("PCL.ModpackUpdateFlow"), "Engine").GetValue(null)!;
             Check(engine.GetType().Assembly.GetName().Name == "PCLCS", "FLOW-engine-identity", "facade is not using actual migrated flow");
             host = Native.Get(engine, "host")!;
-            Replace("SelectFile", new Func<string, string>(_ => { PickerCalls++; return Archives.Count == 0 ? throw new InvalidOperationException("Unexpected file picker.") : Archives.Dequeue(); }));
-            Replace("Message", new Func<string, string, string, string, bool, int>((text, title, first, second, warning) => { Messages.Add(title); return Confirm(text, title, first, second, warning); }));
+            Replace("SelectFile", new Func<string, CancellationToken, string>((_, token) => { token.ThrowIfCancellationRequested(); PickerCalls++; return Archives.Count == 0 ? throw new InvalidOperationException("Unexpected file picker.") : Archives.Dequeue(); }));
+            Replace("Message", new Func<ModpackMessage, int>(message => {
+                message.Cancellation.ThrowIfCancellationRequested();
+                Messages.Add(message.Title);
+                return Confirm(message.Text, message.Title, message.Button1, message.Button2, message.IsWarn);
+            }));
             Replace("HintRed", new Action<string>(RedHints.Add));
             Replace("Hint", new Action<string>(Infos.Add));
             Replace("Info", new Action<string>(Infos.Add));
@@ -537,11 +545,13 @@ internal static class ModpackUpdateFlowChecks
             {
                 Combo = combo; Worker = createWorker(combo, folder); workers.Add(Worker); combos.Add(Worker, combo); return Worker;
             }));
-            var onStopped = (Action<RedoableWorker, Action>)Native.Get(host, "OnStopped")!;
-            Replace("OnStopped", new Action<RedoableWorker, Action>((worker, release) => onStopped(worker, () =>
+            var tryStart = (Func<RedoableWorker, ModMinecraft.McInstance, Action, bool>)Native.Get(host, "TryStart")!;
+            Replace("TryStart", new Func<RedoableWorker, ModMinecraft.McInstance, Action, bool>((worker, instance, release) => tryStart(worker, instance, () =>
             {
                 TraceStage("worker-stopped-enter");
-                release(); // The actual Active release, after the actual lease's earlier handler.
+                release();
+                Native.Check(!Updating && !ModMinecraft.McInstanceLock.IsLocked(instance),
+                    "The live pack update retained a lease after all file work stopped.");
                 stopped.TryAdd(worker, 0); TraceStage("worker-stopped-tail");
             })));
             var setProgress = (Action<ModLoader.LoaderTask<string, string>, double>)Native.Get(host, "SetProgress")!;
@@ -564,19 +574,20 @@ internal static class ModpackUpdateFlowChecks
             Replace("ResetSettings", new Action<ModMinecraft.McInstance>(instance => { TraceStage("reload-reset-before"); reset(instance); TraceStage("reload-reset-return"); }));
             var load = (Func<string, ModMinecraft.McInstance>)Native.Get(host, "LoadInstance")!;
             Replace("LoadInstance", new Func<string, ModMinecraft.McInstance>(folder => { TraceStage("reload-load-before"); var value = load(folder); TraceStage("reload-load-return"); return value; }));
-            var uiWait = (Action<Action>)Native.Get(host, "UiWait")!;
-            Replace("UiWait", new Action<Action>(work => { TraceStage("uiwait-request"); uiWait(() => { TraceStage("uiwait-callback-enter"); work(); TraceStage("uiwait-callback-return"); }); TraceStage("uiwait-dispatch-return"); }));
-            var setPage = (Action<ModMinecraft.McInstance>)Native.Get(host, "SetPageInstance")!;
-            Replace("SetPageInstance", new Action<ModMinecraft.McInstance>(value => { TraceStage("reload-page-before"); setPage(value); TraceStage("reload-page-return"); }));
-            var setSelected = (Action<ModMinecraft.McInstance>)Native.Get(host, "SetSelectedInstance")!;
-            Replace("SetSelectedInstance", new Action<ModMinecraft.McInstance>(value => { TraceStage("reload-selected-before"); setSelected(value); TraceStage("reload-selected-return"); }));
+            var session = LauncherApplicationServices.Session;
+            void OnReport() => TraceStage("installation-result-" + session.LastInstallation?.Revision);
+            session.InstallationCompleted += OnReport;
+            restore.Push(() => session.InstallationCompleted -= OnReport);
             var beforeChange = (Action<ModMinecraft.McInstance, string, string, CancellationToken>)Native.Get(host, "BeforeMinecraftChange")!;
             Replace("BeforeMinecraftChange", new Action<ModMinecraft.McInstance, string, string, CancellationToken>((value, oldVersion, newVersion, token) => { TraceStage("history-before-change-enter"); beforeChange(value, oldVersion, newVersion, token); TraceStage("history-before-change-return"); }));
             var captureHistory = (Action<ModMinecraft.McInstance, string, CancellationToken>)Native.Get(host, "CaptureHistory")!;
             Replace("CaptureHistory", new Action<ModMinecraft.McInstance, string, CancellationToken>((value, caption, token) => { TraceStage("history-capture-enter"); captureHistory(value, caption, token); TraceStage("history-capture-return"); }));
             Check(!Updating, "FLOW-initial-active", "another real update is already active");
         }
-        private Func<string, TPlan, Func<McVersion>, int> CreatePreview<TPlan>() => (_, plan, _) => Preview(plan!);
+        private Func<string, TPlan, McVersion, CancellationToken, int> CreatePreview<TPlan>() => (_, plan, _, token) => {
+            token.ThrowIfCancellationRequested();
+            return Preview(plan!);
+        };
         private void Replace(string name, object replacement)
         {
             FieldInfo field = Native.Field(host.GetType(), name); object? previous = field.GetValue(host);

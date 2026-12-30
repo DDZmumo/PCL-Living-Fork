@@ -40,7 +40,7 @@ internal sealed class AnvilRegionReader : IDisposable
         if (timestamp == 0) timestamp = (uint)(writeTime ^ (writeTime >> 32));
         return ((ulong)timestamp << 32) | loc;
     }
-    public ChunkColumnData? Read(ChunkKey key, CancellationToken ct, int? ceiling = null)
+    public ChunkColumnData? Read(ChunkKey key, CancellationToken ct, int? ceiling = null, List<string>? structures = null)
     {
         ct.ThrowIfCancellationRequested();
         uint loc = Location(key);
@@ -59,7 +59,7 @@ internal sealed class AnvilRegionReader : IDisposable
         try
         {
             (external ?? file).ReadExactly(bytes.AsSpan(0, n));
-            var result = Decode(key, bytes, n, prefix[4] & 127, ct, ceiling);
+            var result = Decode(key, bytes, n, prefix[4] & 127, ct, ceiling, structures);
             // Do not cache data under the wrong location when an Anvil writer moved this chunk.
             Span<byte> current = stackalloc byte[4];
             if (RandomAccess.Read(file.SafeFileHandle, current, Offset(key)) != 4 ||
@@ -69,11 +69,12 @@ internal sealed class AnvilRegionReader : IDisposable
         finally { ArrayPool<byte>.Shared.Return(bytes); }
     }
 
-    internal static ChunkColumnData? Decode(ChunkKey key, byte[] bytes, int n, int codec, CancellationToken ct, int? ceiling = null)
+    internal static ChunkColumnData? Decode(ChunkKey key, byte[] bytes, int n, int codec, CancellationToken ct, int? ceiling = null,
+        List<string>? structures = null)
     {
         if (n > Limit || n < 0 || n > bytes.Length) throw new InvalidDataException();
-        if (codec == 3) return ChunkDecoder.Parse(key, bytes.AsMemory(0, n), ct, ceiling);
-        if (codec == 4) return ChunkDecoder.Parse(key, Lz4BlockDecoder.Decode(bytes.AsSpan(0, n), Limit, ct), ct, ceiling);
+        if (codec == 3) return ChunkDecoder.Parse(key, bytes.AsMemory(0, n), ct, ceiling, structures);
+        if (codec == 4) return ChunkDecoder.Parse(key, Lz4BlockDecoder.Decode(bytes.AsSpan(0, n), Limit, ct), ct, ceiling, structures);
         using var input = new MemoryStream(bytes, 0, n, false);
         using Stream unpack = codec switch
         {
@@ -100,7 +101,7 @@ internal sealed class AnvilRegionReader : IDisposable
                 if (count == 0) break;
                 end += count;
             }
-            return ChunkDecoder.Parse(key, buffer.AsMemory(0, end), ct, ceiling);
+            return ChunkDecoder.Parse(key, buffer.AsMemory(0, end), ct, ceiling, structures);
         }
         finally { ArrayPool<byte>.Shared.Return(buffer); }
     }

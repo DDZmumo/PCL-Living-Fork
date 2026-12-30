@@ -12,6 +12,8 @@ namespace PCL
     public class MyImage : MyImageView
     {
 
+        public MyImage() => LoadingSource = MyBitmap.MissingIcon;
+
         public static new readonly DependencyProperty EnableCacheProperty = MyImageView.EnableCacheProperty;
         public static new readonly DependencyProperty SourceProperty = MyImageView.SourceProperty;
         protected override int NewUuid()

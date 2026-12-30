@@ -47,6 +47,25 @@ namespace PCL
             }
         }
 
+        private Action detachFolderObserver;
+
+        private void ObserveFolderList(Action finish)
+        {
+            ReleaseFolderBinding();
+            var loader = ModMinecraft.McFolderListLoader;
+            void Completed(ModLoader.LoaderBase _) {
+                if (ReferenceEquals(ModMain.FrmSelectLeft, this)) finish();
+            }
+            loader.PreviewFinish += Completed;
+            detachFolderObserver = () => loader.PreviewFinish -= Completed;
+        }
+
+        internal void ReleaseFolderBinding()
+        {
+            detachFolderObserver?.Invoke();
+            detachFolderObserver = null;
+        }
+
         public PageSelectLeft()
         {
             __LfAttachOwnHandles();
@@ -67,11 +86,12 @@ namespace PCL
                 PackFolder = new Func<global::PCL.ModMinecraft.McFolder>(() => global::PCL.ModModpackMode.CreatePackFolderList()[0]),
                 BaseFolder = new Func<global::System.String>(() => global::MeloongCore.Paths.Base),
                 SelectedFolder = new Func<global::System.String>(() => global::PCL.ModMinecraft.McFolderSelected),
+                TrySelectFolder = folder => LauncherApplicationServices.Instances.SelectFolder(folder),
                 SetSelectedFolder = new Action<global::System.String>(Value => global::PCL.ModMinecraft.McFolderSelected = Value),
                 ReadFolders = new Func<global::System.String>(() => global::PCL.Settings.Get<string>("LaunchFolders")),
                 WriteFolders = new Action<global::System.String>(Value => global::PCL.Settings.Set("LaunchFolders", Value)),
-                SubscribePreviewFinish = new Action<global::System.Action>(Finish => global::PCL.ModMinecraft.McFolderListLoader.PreviewFinish += _ => Finish()),
-                UiWait = new Action<global::System.Action>(Work => global::PCL.ModBase.RunInUiWait(() => Work())),
+                SubscribePreviewFinish = Owner.ObserveFolderList,
+                UiWait = work => ModBase.RunInUiWait(() => { if (ReferenceEquals(ModMain.FrmSelectLeft, Owner)) work(); }),
                 RunThread = new Action<global::System.Action>(Work => global::PCL.ModBase.RunInThread(() => Work())),
                 RunNewThread = new Action<global::System.Action, global::System.String, global::System.Threading.ThreadPriority>((Work, Name, Priority) => global::PCL.ModBase.RunInNewThread(() => Work(), Name, Priority)),
                 RefreshFolders = new Action(() => global::PCL.ModMinecraft.McFolderListLoader.Start(IsForceRestart: true)),

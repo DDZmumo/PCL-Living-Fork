@@ -31,8 +31,9 @@ internal sealed class ShellCostChecks {
         if (!warm) return;
         Start(-1);
         // The optional warm-up is supplied by the product and never creates a hidden window.
-        LauncherShellSession.PrepareSwitch(target == "classic");
-        VisualAssetChecks.Pump(() => LauncherShellSession.SwitchPrepared(target == "classic"), "local switch warm-up", 9000);
+        var preparation = Program.ShellHost.PrepareAsync(target == "classic" ?
+            PCLCS.Applications.ShellKind.Classic : PCLCS.Applications.ShellKind.Modern);
+        VisualAssetChecks.Pump(() => preparation.IsCompletedSuccessfully, "local switch warm-up", 9000);
         Mark("warmup");
     }
     internal void Start(int pass) {
@@ -91,7 +92,7 @@ internal sealed class ShellCostChecks {
         var retired = new List<WeakReference>();
         for (int pass = 0; pass < 2; pass++) {
             Start(pass);
-            var resources = LauncherShellSession.GetClassicResources();
+            var resources = Program.ShellHost.Resources(PCLCS.Applications.ShellKind.Classic);
             Mark("dictionary");
             var previous = ShellSwitchMemoryChecks.CheckClassicRelease(false, window => {
                 Mark("window");

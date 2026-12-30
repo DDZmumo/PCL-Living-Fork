@@ -15,6 +15,7 @@ public sealed class LegacyLoaderTaskEngine<TTask, TIn, TOut, TLoader, TState, TL
     private readonly TTask owner;
     private LegacyLoaderHost<TLoader, TState, TLoadingState> Host => owner.Host;
     public LegacyLoaderTaskEngine(TTask owner) => this.owner = owner;
+    public event Action<Exception, string>? InputRejected;
     private int activeWorkloads;
     private int inputVersion;
     private bool readingInput;
@@ -28,38 +29,35 @@ public sealed class LegacyLoaderTaskEngine<TTask, TIn, TOut, TLoader, TState, TL
         !ReferenceEquals(Thread, owner.CoreLastRunningThread) || owner.IsState(owner.State, Host.Canceled) ||
         owner.IsState(owner.State, Host.Waiting) ||
         (owner.IsState(owner.State, Host.Loading) && PreviousComboRun);
-    public TIn StartGetInput(TIn Input = default!, Func<TIn>? InputDelegate = null) {
-        // VB converts the stored delegate itself (CLR variance), without a value-converting adapter.
-        // An incompatible Func<object> must fail before invocation, even when its result is convertible.
-        if (InputDelegate is null) InputDelegate = (Func<TIn>?)(object?)owner.CoreInputDelegate;
-        TIn newInput = default!;
-        if ((Input is null || (newInput is not null && Input!.Equals(newInput))) && InputDelegate is not null)
-            Host.RunInUiWait(() => Input = InputDelegate());
-        return Input;
-    }
     public bool ShouldStart(ref TIn Input, bool IsForceRestart = false, bool IgnoreReloadTimeout = false) =>
-        ResolveInput(ref Input, IsForceRestart, IgnoreReloadTimeout, start: false);
+        ResolveInput(ref Input, IsForceRestart, IgnoreReloadTimeout, startWithForce: null);
 
-    private bool ResolveInput(ref TIn input, bool force, bool ignoreTimeout, bool start) {
-        // RunInUiWait may reenter Start or Cancel. Do not hold LockState over
-        // that dispatch, and only commit the newest request (including errors).
+    // null probes only. When a combo rechecks an existing child, force is
+    // forwarded to a changed run but must not invalidate a matching result.
+    private bool ResolveInput(ref TIn input, bool force, bool ignoreTimeout, bool? startWithForce,
+        bool fileWorkload = false, Func<bool>? ownsRun = null) {
+        // Input capture can reenter Start or Cancel. Keep it outside LockState
+        // and only commit the newest request (including errors).
         int version;
         var parent = owner.Parent is { AtOrAfterFinished: false } active ? active : null;
         int generation = parent is null ? 0 : Volatile.Read(ref parent.ComboGeneration);
         bool StillCurrent() {
             if (version != inputVersion) return false;
             readingInput = false;
+            if (ownsRun is not null && !ownsRun()) return false;
             // The parent's cancellation sweep and next scheduler pass may both
             // still be queued, before either one has reached this child.
             return parent is null || (ReferenceEquals(owner.Parent, parent) && !parent.AtOrAfterFinished &&
                 generation == Volatile.Read(ref parent.ComboGeneration));
         }
         lock (owner.LockState) {
+            if (fileWorkload) owner.CheckFileAdmission();
+            if (ownsRun is not null && !ownsRun()) return false;
             version = ++inputVersion;
             readingInput = true;
         }
         TIn resolved;
-        try { resolved = StartGetInput(input); }
+        try { resolved = owner.CaptureInput(input); }
         catch (Exception error) {
             lock (owner.LockState) {
                 if (!StillCurrent()) return false;
@@ -71,7 +69,7 @@ public sealed class LegacyLoaderTaskEngine<TTask, TIn, TOut, TLoader, TState, TL
             if (!StillCurrent()) return false;
             input = resolved;
             if (!ShouldStartResolved(resolved, force, ignoreTimeout)) return false;
-            if (start) StartResolved(resolved, force);
+            if (startWithForce is bool restart) StartResolved(resolved, restart);
             return true;
         }
     }
@@ -80,7 +78,13 @@ public sealed class LegacyLoaderTaskEngine<TTask, TIn, TOut, TLoader, TState, TL
         if (owner.IsState(owner.State, Host.Loading) && owner.CoreInterruptOnCancel) TriggerThreadInterrupt();
         owner.Error = canceled ? null : error;
         owner.State = canceled ? Host.Canceled : Host.Failed;
-        if (!canceled) Logger.Error(error, $"加载输入获取失败（{owner.Name}）", LogBehavior.Toast);
+        if (canceled) return;
+        string message = $"加载输入获取失败（{owner.Name}）";
+        Logger.Error(error, message, LogBehavior.None);
+        foreach (var observer in Delegate.EnumerateInvocationList(InputRejected)) {
+            try { observer(error, message); }
+            catch (Exception failure) { Logger.Warn(failure, "加载输入错误通知失败", LogBehavior.None); }
+        }
     }
     private bool ShouldStartResolved(TIn Input, bool IsForceRestart, bool IgnoreReloadTimeout) {
         if (IsForceRestart) return true;
@@ -90,13 +94,14 @@ public sealed class LegacyLoaderTaskEngine<TTask, TIn, TOut, TLoader, TState, TL
             (IgnoreReloadTimeout || owner.CoreReloadTimeout == -1 || owner.CoreLastFinishedTime == 0 || checked(Host.Clock() - owner.CoreLastFinishedTime) < owner.CoreReloadTimeout)) return false;
         return true;
     }
-    public bool ShouldStartForCombo(object? Input, bool IgnoreReloadTimeout) {
-        TIn typed = ConvertInput(Input);
-        return ShouldStart(ref typed, IgnoreReloadTimeout: IgnoreReloadTimeout);
+    public bool RecheckComboInput(object? input, bool blocked, bool force, Func<bool> ownsRun) {
+        TIn typed = ConvertInput(input);
+        return ResolveInput(ref typed, force: false, ignoreTimeout: true,
+            startWithForce: blocked ? null : force, ownsRun: ownsRun);
     }
-    public void Start(object? Input = null, bool IsForceRestart = false) {
+    public void Start(object? Input = null, bool IsForceRestart = false, bool fileWorkload = false) {
         TIn typed = ConvertInput(Input);
-        ResolveInput(ref typed, IsForceRestart, false, start: true);
+        ResolveInput(ref typed, IsForceRestart, false, startWithForce: IsForceRestart, fileWorkload);
     }
     public LegacySharedTaskUpdate UpdateSharedTask(object? input, bool blocked, bool force, Action<TLoader, TState, TState> listener) {
         bool OwnsTask() => ReferenceEquals(Volatile.Read(ref owner.ComboListener), listener) &&
@@ -111,9 +116,9 @@ public sealed class LegacyLoaderTaskEngine<TTask, TIn, TOut, TLoader, TState, TL
         }
         TIn typed;
         try {
-            // This can synchronously dispatch to the UI that cancels the launch.
+            // Input capture may synchronously cancel the launch.
             // Do not call ShouldStart: its failure path also publishes Error/State.
-            typed = StartGetInput(ConvertInput(input));
+            typed = owner.CaptureInput(ConvertInput(input));
         } catch (Exception error) {
             lock (owner.LockState) {
                 if (version != inputVersion) return LegacySharedTaskUpdate.Detached;
@@ -174,6 +179,7 @@ public sealed class LegacyLoaderTaskEngine<TTask, TIn, TOut, TLoader, TState, TL
         owner.CoreLastRunningThread = thread;
         Interlocked.Increment(ref activeWorkloads);
         try {
+            if (owner.IsState(owner.State, Host.Loading)) owner.RestartGeneration();
             owner.State = Host.Loading;
             owner.Progress = -1;
             if (IsCanceledWithThread(thread) || owner.AtOrAfterFinished) { ReleaseWorkload(); return; }

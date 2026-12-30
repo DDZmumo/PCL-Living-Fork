@@ -12,15 +12,18 @@ namespace PCLCS;
 internal sealed class MmcArtifactWorkspace : IDisposable {
     private readonly string owner;
     private readonly string runtimeRoot;
+    private readonly bool verifyOnly;
     private bool disposed;
     internal string Root { get; }
 
-    internal MmcArtifactWorkspace(MmcInstancePaths paths) {
+    internal MmcArtifactWorkspace(MmcInstancePaths paths, bool verifyOnly = false) {
+        this.verifyOnly = verifyOnly;
         runtimeRoot = paths.RuntimeRoot;
         string id = Guid.NewGuid().ToString("N");
         Root = paths.ResolveRelative(MmcPathRole.Runtime, ".staging/" + id);
         owner = "PCLLF.MmcArtifactWorkspace/v1\n" + id + "\n" + paths.InstanceRoot;
         if (Directory.Exists(Root) || File.Exists(Root)) throw new IOException("Artifact workspace already exists.");
+        if (verifyOnly) return;
         MmcArtifactIo.Directory(Root);
         using var stream = new FileStream(Path.Combine(Root, "owner.txt"), FileMode.CreateNew, FileAccess.Write, FileShare.None);
         byte[] bytes = Encoding.UTF8.GetBytes(owner);
@@ -29,6 +32,7 @@ internal sealed class MmcArtifactWorkspace : IDisposable {
 
     internal string NewFile() {
         if (disposed) throw new ObjectDisposedException(nameof(MmcArtifactWorkspace));
+        if (verifyOnly) throw new IOException("A published MMC input requires repair.");
         string result = Path.Combine(Root, "files", Guid.NewGuid().ToString("N"));
         MmcArtifactIo.Directory(Path.GetDirectoryName(result)!);
         MmcInstancePaths.EnsureNoLinks(result);
@@ -36,7 +40,7 @@ internal sealed class MmcArtifactWorkspace : IDisposable {
     }
 
     public void Dispose() {
-        if (disposed) return;
+        if (disposed || verifyOnly) return;
         if (!Directory.Exists(Root)) { disposed = true; return; }
         string parent = Path.GetDirectoryName(Root)!;
         if (!string.Equals(Path.GetDirectoryName(parent), runtimeRoot, StringComparison.OrdinalIgnoreCase) ||
@@ -78,10 +82,10 @@ internal sealed class MmcArtifactWorkspace : IDisposable {
 
 internal sealed class MmcArtifactIo {
     private static readonly uint[] CrcTable = BuildCrcTable();
-    internal static uint Crc32(ReadOnlySpan<byte> bytes) {
-        uint crc = uint.MaxValue;
+    internal static uint Crc32(ReadOnlySpan<byte> bytes) => ~AppendCrc32(uint.MaxValue, bytes);
+    internal static uint AppendCrc32(uint crc, ReadOnlySpan<byte> bytes) {
         foreach (byte value in bytes) crc = CrcTable[(crc ^ value) & 255] ^ (crc >> 8);
-        return ~crc;
+        return crc;
     }
     private readonly MmcArtifactLimits limits;
     private readonly IProgress<MmcArtifactProgress>? progress;

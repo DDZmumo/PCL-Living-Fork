@@ -1,3 +1,5 @@
+extern alias classic;
+using Classic = classic::PCL;
 using SkinLoader = PCL.ModLoader.LoaderTask<PCLLF.Presentation.Launch.LegacySkinRequest, string>;
 using System.Collections;
 using System.Collections.Concurrent;
@@ -7,7 +9,6 @@ using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
-using Microsoft.Win32;
 using Newtonsoft.Json.Linq;
 using PCL;
 using PCLCS;
@@ -96,8 +97,8 @@ internal sealed class AccountUiChecksScope : IDisposable
             var load = (Action<ModLoader.LoaderTask<ModLaunch.McLoginMs, ModLaunch.McLoginResult>>)Native.Get(Loader, "LoadDelegate")!;
             Replace(Loader, "LoadDelegate", new Action<ModLoader.LoaderTask<ModLaunch.McLoginMs, ModLaunch.McLoginResult>>(actual => { threads.TryAdd(Thread.CurrentThread, 0); load(actual); }));
             object loaderHost = Native.Field(typeof(ModLoader), "NativeLoaderHost").GetValue(null)!;
-            Replace(loaderHost, "RunInUi", new Action<Action>(Dispatch));
-            Replace(loaderHost, "RunInUiWait", new Action<Action>(DispatchWait));
+            Replace(ModLoader.Desktop, "RunInUi", new Action<Action>(Dispatch));
+            Replace(ModLoader.Desktop, "RunInUiWait", new Action<Action>(DispatchWait));
             Replace(loaderHost, "RunInThread", new Action<Action>(work => Spawn(work, "Account loader callback")));
             object service = Native.Field(typeof(ModLaunch), "Service").GetValue(null)!;
             object host = service.GetType().GetFields(Native.Flags).Single(field => field.FieldType.IsGenericType && field.FieldType.GetGenericTypeDefinition() == typeof(LegacyLaunchHost<,,,,,,>)).GetValue(service)!;
@@ -108,7 +109,7 @@ internal sealed class AccountUiChecksScope : IDisposable
             Replace(host, "ReadBoolean", new Func<string, ModMinecraft.McInstance?, bool>((key, _) => Forbidden<bool>("unexpected loader boolean setting read", key)));
             Replace(host, "Request", new Func<LegacyLaunchRequest, string>(Request));
             Replace(host, "OAuthClientId", new Func<string>(() => "native-account-fixture-client"));
-            Replace(host, "DeviceLoginPrompt", new Func<JObject, LegacyLaunchDevicePrompt>(DevicePrompt));
+            Replace(host, "PresentDeviceChallenge", new Action<MicrosoftDeviceChallenge>(DevicePrompt));
             Replace(host, "OpenWebsite", new Action<string>(_ => Forbidden("unexpected OAuth website")));
             Replace(host, "Message", new Func<LegacyLaunchMessage, int>(_ => Forbidden<int>("unexpected OAuth modal")));
             Replace(host, "AppendLog", new Action<string>(_ => { })); // Logger remains real; no absent launch-log UI is invented.
@@ -120,6 +121,7 @@ internal sealed class AccountUiChecksScope : IDisposable
             Replace(network, "RequestTempFolder", new Func<string>(() => Forbidden<string>("unexpected download IO")));
             Replace(network, "RunNewThread", new Func<Action, string, ThreadPriority, Thread>((_, _, _) => Forbidden<Thread>("unexpected network worker")));
             InstallSettingsPlatform();
+            InstallClassicAccountPlatform();
             // Account GetCore deliberately bypasses ValueCache. Seed via the
             // genuine encrypted transaction, then separate it from the session
             // transaction whose order/content the consumer checks below.
@@ -206,7 +208,7 @@ internal sealed class AccountUiChecksScope : IDisposable
                 Native.Check(value is not null, "Original HintBuy REG_SZ must contain a string.");
                 lock (hintBuyGate) { File.WriteAllText(hintBuyPath, value!, new System.Text.UTF8Encoding(false)); Interlocked.Increment(ref hintBuyWrites); } return;
             }
-            CheckRegistry(folder, key); Store.SetValue(key, value!, RegistryValueKind.String);
+            CheckRegistry(folder, key); Store.SetValue(key, value!, SettingValueKind.String);
         }));
         Replace(host, "HasRegistry", new Func<string, string, bool>((folder, key) => {
             if (folder == hintRegistry && key == hintKey) { lock (hintBuyGate) return File.Exists(hintBuyPath); }
@@ -218,6 +220,34 @@ internal sealed class AccountUiChecksScope : IDisposable
         hint.Save(); // The genuine Setting.Save/SaveEntry creates the seed REG_SZ.
         Native.Check(Volatile.Read(ref hintBuyWrites) == 1 && File.Exists(hintBuyPath) && File.ReadAllText(hintBuyPath, System.Text.Encoding.UTF8) == "False", "Original HintBuy Save did not persist its false Boolean seed.");
     }
+    private void InstallClassicAccountPlatform() {
+        Classic.LauncherApplicationServices.BindSession(LauncherApplicationServices.Session);
+        // Both real settings engines see the same isolated physical store and synthetic
+        // identity. Keep any unintended login on the receiving side off the network.
+        var identity = Native.Get(Native.Field(typeof(ModSecret), "IdentityService").GetValue(null)!, "host")!;
+        var classicIdentity = Native.Get(Native.Field(typeof(Classic.ModSecret), "IdentityService").GetValue(null)!, "host")!;
+        foreach (string port in new[] { "ReadHardware", "ReadSeed", "WriteSeed", "AvailablePhysicalMemory" })
+            Replace(classicIdentity, port, Native.Get(identity, port)!);
+        var modern = Native.Get(Native.Field(typeof(Settings), "Backend").GetValue(null)!, "host")!;
+        var receiving = Native.Get(Native.Field(typeof(Classic.Settings), "Backend").GetValue(null)!, "host")!;
+        foreach (string port in new[] { "Identify", "ReadRegistry", "WriteRegistry", "HasRegistry", "OpenRegistry",
+            "ReadIni", "WriteIni", "DeleteIni", "HasIni", "IdentifyCandidates" })
+            Replace(receiving, port, Native.Get(modern, port)!);
+        foreach (var pair in Classic.Settings.Entries) {
+            var cache = pair.Value.ValueCache;
+            var original = cache.ToArray();
+            restore.Push(() => { cache.Clear(); foreach (var value in original) cache[value.Key] = value.Value; });
+            if (!allowed.Contains(pair.Key) && !cache.ContainsKey(""))
+                cache[""] = pair.Key == "SystemSystemCache" ? ModBase.PathTemp : pair.Value.DefaultValue!;
+        }
+        var service = Native.Field(typeof(Classic.ModLaunch), "Service").GetValue(null)!;
+        var launchHost = service.GetType().GetFields(Native.Flags).Single(field => field.FieldType.IsGenericType &&
+            field.FieldType.GetGenericTypeDefinition() == typeof(LegacyLaunchHost<,,,,,,>)).GetValue(service)!;
+        Replace(launchHost, "Request",
+            new Func<LegacyLaunchRequest, string>(_ => Forbidden<string>("receiving shell repeated authentication")));
+        Classic.ModBase.RunInUi();
+    }
+
     internal void AssertPurchaseHintSaved()
     {
         Native.Check(Volatile.Read(ref hintBuyWrites) == 2, "Original successful login must write HintBuy once; rejected/canceled login must not rewrite it.");
@@ -351,19 +381,12 @@ internal sealed class AccountUiChecksScope : IDisposable
         environment.AssertNoForbiddenIo();
         AssertSharedGuard();
     }
-    private LegacyLaunchDevicePrompt DevicePrompt(JObject prepared)
+    private void DevicePrompt(MicrosoftDeviceChallenge challenge)
     {
         if (scenario == Scenario.DeviceCancel) {
-            // Exercise the actual per-converter cancellation callback. The isolated
-            // queue has no presenter, so no dialog, browser or clipboard is used.
-            var prompt = (LegacyLaunchDevicePrompt)Native.Static("PCL.ModLaunch", "CreateDevicePrompt", prepared)!;
+            Native.Static("PCL.ModLaunch", "CreateDevicePrompt", challenge);
             entered.Set();
-            return prompt;
-        }
-        if (scenario == Scenario.DeviceMismatch)
-            return new(() => new LegacyLaunchDeviceResult { Kind = LegacyLaunchDeviceResultKind.Tokens,
-                AccessToken = "fixture-oauth-access", RefreshToken = "fixture-refresh-new" });
-        return Forbidden<LegacyLaunchDevicePrompt>("unexpected device authorization");
+        } else if (scenario != Scenario.DeviceMismatch) Forbidden("unexpected device authorization");
     }
     private string Request(LegacyLaunchRequest request)
     {
@@ -377,9 +400,16 @@ internal sealed class AccountUiChecksScope : IDisposable
             if (request.Url != "https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode" ||
                 request.Method != System.Net.Http.HttpMethod.Post || !request.RequireJson)
                 return Forbidden<string>("unexpected device authorization request");
-            return """{"verification_uri":"https://www.microsoft.com/link","device_code":"fixture-device","user_code":"fixture-user","interval":5,"expires_in":900}""";
+            return """{"verification_uri":"https://www.microsoft.com/link","device_code":"fixture-device","user_code":"fixture-user","interval":1,"expires_in":900}""";
         }
-        if (needsDevice && step > 1) step--;
+        if (needsDevice && step == 2) {
+            if (request.Url != "https://login.microsoftonline.com/consumers/oauth2/v2.0/token" ||
+                request.Method != System.Net.Http.HttpMethod.Post || !request.RequireJson ||
+                request.Content?.ToString()?.Contains("device_code=fixture-device", StringComparison.Ordinal) != true)
+                return Forbidden<string>("unexpected device token request");
+            return """{"access_token":"fixture-oauth-access","refresh_token":"fixture-refresh-new"}""";
+        }
+        if (needsDevice && step > 2) step -= 2;
         string[] urls = ["https://login.live.com/oauth20_token.srf", "https://user.auth.xboxlive.com/user/authenticate", "https://xsts.auth.xboxlive.com/xsts/authorize", "https://api.minecraftservices.com/authentication/login_with_xbox", "https://api.minecraftservices.com/entitlements/mcstore", "https://api.minecraftservices.com/minecraft/profile"];
         if (scenario == Scenario.None || step >= urls.Length || request.Url != urls[step] || (step < 4 && request.Method != System.Net.Http.HttpMethod.Post) || (step >= 4 && request.Method is not null)) return Forbidden<string>("unexpected OAuth HTTP request/order");
         if (request.ContentType != (step == 0 ? "application/x-www-form-urlencoded" : "application/json") || request.RequireJson != (step != 0)) return Forbidden<string>("unexpected OAuth content/JSON contract");
@@ -461,18 +491,18 @@ internal sealed class AccountUiChecksScope : IDisposable
 
     internal sealed class MemoryStore(AccountUiChecksScope owner) : ILegacySettingsStore
     {
-        private readonly Dictionary<string, (object Value, RegistryValueKind Kind)> values = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, (object Value, SettingValueKind Kind)> values = new(StringComparer.Ordinal);
         internal readonly List<string> Writes = new();
         internal readonly List<string[]> Transactions = new();
         private int transactionStart = -1;
         internal MemoryStore Open() { if (transactionStart >= 0) owner.Forbidden("unexpected overlapping account transaction"); transactionStart = Writes.Count; return this; }
         public object? GetValue(string name, object? defaultValue = null, bool doNotExpandEnvironmentNames = false) { owner.CheckKey(name); return values.TryGetValue(name, out var value) ? value.Value : defaultValue; }
-        public RegistryValueKind GetValueKind(string name) { owner.CheckKey(name); return values[name].Kind; }
-        public void SetValue(string name, object value, RegistryValueKind kind) { owner.CheckKey(name); if (kind != RegistryValueKind.String || value is not string) owner.Forbidden("unexpected account storage type"); values[name] = (value, kind); Writes.Add(name); }
+        public SettingValueKind GetValueKind(string name) { owner.CheckKey(name); return values[name].Kind; }
+        public void SetValue(string name, object value, SettingValueKind kind) { owner.CheckKey(name); if (kind != SettingValueKind.String || value is not string) owner.Forbidden("unexpected account storage type"); values[name] = (value, kind); Writes.Add(name); }
         public void DeleteValue(string name, bool throwOnMissingValue) { owner.CheckKey(name); if (!values.Remove(name) && throwOnMissingValue) throw new ArgumentException("Missing owned value"); }
         public void Dispose() { if (transactionStart < 0) owner.Forbidden("unexpected account store dispose"); Transactions.Add(Writes.Skip(transactionStart).ToArray()); transactionStart = -1; }
-        internal Dictionary<string, (object Value, RegistryValueKind Kind)> Snapshot() => new(values, StringComparer.Ordinal);
-        internal bool EqualsSnapshot(Dictionary<string, (object Value, RegistryValueKind Kind)> before) => values.Count == before.Count && before.All(pair => values.TryGetValue(pair.Key, out var value) && Equals(value, pair.Value));
+        internal Dictionary<string, (object Value, SettingValueKind Kind)> Snapshot() => new(values, StringComparer.Ordinal);
+        internal bool EqualsSnapshot(Dictionary<string, (object Value, SettingValueKind Kind)> before) => values.Count == before.Count && before.All(pair => values.TryGetValue(pair.Key, out var value) && Equals(value, pair.Value));
     }
 
     private sealed class RejectingConfigProvider(AccountUiChecksScope owner, string path) : MeloongCore.JsonConfigProvider(path), MeloongCore.IConfigProvider

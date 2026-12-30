@@ -19,9 +19,8 @@ internal enum HandleDeleteStatus {
 }
 
 /// <summary>
-/// Opens an existing regular file with exclusive write/delete protection (FILE_SHARE_READ only),
-/// verifies its contents on the open handle, and marks that exact handle for deletion via
-/// SetFileInformationByHandle(FileDispositionInfo) so a pathname replacement cannot be deleted.
+/// Verifies an open regular file before deletion. Windows disposes the handle,
+/// while Unix first isolates the entry and rechecks the pinned file.
 /// </summary>
 internal static class SafeHandleDeletion {
     private const uint GenericRead = 0x80000000;
@@ -87,6 +86,9 @@ internal static class SafeHandleDeletion {
         Func<FileStream, bool> verify,
         out string? errorMessage) {
         errorMessage = null;
+#if NET
+        if (OperatingSystem.IsMacOS() || OperatingSystem.IsLinux()) return UnixHandleDeletion.TryVerifyAndDelete(path, verify, out errorMessage);
+#endif
         if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) {
             errorMessage = "当前平台不支持按文件句柄安全删除，已保留原文件。";
             return HandleDeleteStatus.IoError;

@@ -305,7 +305,6 @@ internal static class InstanceClonePipelineTests {
                 RemoveExtendedPrefix = path => path, RelativePath = RelativePath, SafeName = InstanceResourceNameRules.SafeName,
                 AddSlashSuffix = path => Path.TrimEndingDirectorySeparator(path) + Path.DirectorySeparatorChar,
                 EnsureWithin = EnsureWithin, SamePath = SamePath,
-                HasRunningGame = () => false, HasRunningSessions = () => false, LaunchLoading = () => false, WorldBackupBusy = () => false,
                 HasActiveGame = _ => Active, HasPending = _ => Pending,
                 VersionPath = owner => owner.VersionPath, VanillaName = _ => "1.20.1", IsFool = _ => false,
                 IsSnapshot = owner => owner.IsSnapshot, HasModLoaders = owner => owner.HasModLoaders, ApiType = _ => false, IsolationMode = () => IsolationMode,

@@ -10,13 +10,6 @@ using Newtonsoft.Json.Linq;
 
 namespace PCLCS;
 
-// Primitive ref-field access keeps the original private VB Active field/hook as the
-// one storage; the C# workflow owns when to acquire/release it.
-public static class PackUpdateFlowState {
-    public static int Read(ref int active) => Volatile.Read(ref active);
-    public static int CompareExchange(ref int active, int value, int comparand) => Interlocked.CompareExchange(ref active, value, comparand);
-    public static int Exchange(ref int active, int value) => Interlocked.Exchange(ref active, value);
-}
 public sealed class PackUpdateRuntimeRequest {
     public string Name = null!, BuildFolder = null!, MinecraftFolder = null!, Minecraft = null!;
     public Dictionary<ModLoaders, string> Loaders = null!;
@@ -24,31 +17,29 @@ public sealed class PackUpdateRuntimeRequest {
 public sealed class PackUpdateFlowHost<TPackage, TPlan, TNetFile, TVersion, TInstance, TTask, TCombo, TWorker, TProgress>
     where TPackage : class where TPlan : class where TVersion : ResourceVersionModelData
     where TInstance : class where TTask : class where TCombo : class where TWorker : class where TProgress : class {
-    public Func<int> ReadActive = null!;
-    public Func<int, int, int> CompareExchangeActive = null!;
-    public Func<int, int> ExchangeActive = null!;
+    public Func<Applications.LauncherSession> Session = null!;
+    public Func<TInstance, Applications.LauncherInstance> CaptureInstance = null!;
     public Func<bool> EnvironmentBusy = null!, HasRunningGame = null!, HasRunningSessions = null!, LaunchLoading = null!;
     public Func<TInstance, bool> IsLocked = null!;
     public Action<string> Hint = null!, HintRed = null!;
-    public Func<string, string?> SelectFile = null!;
+    public Func<string, CancellationToken, string?> SelectFile = null!;
     public Func<string, Action<TTask>, TTask> CreateStep = null!;
     public Func<string, TTask, TCombo> CreateCombo = null!;
     public Func<TCombo, string, TWorker> CreateWorker = null!;
+    public Func<TWorker, TInstance, Action, bool>? TryStart;
     public Func<TWorker, string, bool> TryAcquire = null!;
     public Action<TWorker, Action> OnStopped = null!;
     public Action<TWorker> StartWorker = null!;
     public Action<TCombo> AddTaskbar = null!, CancelCombo = null!;
-    public Action RefreshButton = null!;
     public Func<TInstance, string> Name = null!, VersionFolder = null!, GameRoot = null!;
     public Func<TInstance, McVersion> Version = null!;
-    public Action<Action> UiWait = null!;
-    public Func<string?> InputProjectAddress = null!;
+    public Func<CancellationToken, string?> InputProjectAddress = null!;
     public Func<string, JToken> Request = null!;
     public Func<JObject, ResourceTypes, TVersion> ParseVersion = null!;
     public Action<string, string> EnsureWithin = null!;
-    public Func<string, string, string, string, bool, int> Message = null!;
-    public Func<string, TPlan, Func<McVersion>, int> Preview = null!;
-    public Func<List<TVersion>, string, string?, TVersion?> SelectVersion = null!;
+    public Func<ModpackMessage, int> Message = null!;
+    public Func<string, TPlan, McVersion, CancellationToken, int> Preview = null!;
+    public Func<List<TVersion>, string, string?, CancellationToken, string?> SelectVersionId = null!;
     public Func<string, ResourcePlatforms, ResourceProjectModelData> Project = null!;
     public Action<string> RemoveVersionCache = null!;
     public Func<string, ResourcePlatforms, bool, List<TVersion>> Versions = null!;
@@ -67,7 +58,5 @@ public sealed class PackUpdateFlowHost<TPackage, TPlan, TNetFile, TVersion, TIns
     public Action<TInstance, string, CancellationToken> CaptureHistory = null!;
     public Action<TInstance> ResetSettings = null!;
     public Func<string, TInstance> LoadInstance = null!;
-    public Func<TInstance?> PageInstance = null!, SelectedInstance = null!;
-    public Action<TInstance> SetPageInstance = null!, SetSelectedInstance = null!;
     public Action<string> Explorer = null!, Info = null!;
 }

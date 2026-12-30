@@ -450,7 +450,7 @@ internal sealed class GlassShellRuntime : IDisposable {
             if (!string.IsNullOrEmpty(versionFolder) && !Path.IsPathRooted(address) && !address.Contains("://", StringComparison.Ordinal) &&
                 !address.StartsWith("/", StringComparison.Ordinal) && File.Exists(Path.Combine(versionFolder, address)))
                 return InstanceResourceStore.LoadImage(Path.Combine(versionFolder, address), 96);
-            if (address.StartsWith("pack://", StringComparison.OrdinalIgnoreCase) || address.StartsWith("/LivingPCL;component/", StringComparison.OrdinalIgnoreCase)) {
+            if (MyBitmap.IsPackImage(address)) {
                 ImageSource image = new MyBitmap(address);
                 if (image.CanFreeze) image.Freeze();
                 return image;

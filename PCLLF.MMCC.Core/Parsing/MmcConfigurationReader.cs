@@ -5,7 +5,24 @@ using System.Text;
 
 namespace PCLLF.MMCC.Core;
 
-internal static class MmcConfigurationReader {
+public static class MmcConfigurationReader {
+    /// <summary>Decode only saved instance.cfg for preference capture. Full package checks still precede execution.</summary>
+    public static MmcConfiguration ReadForPreferences(ReadOnlySpan<byte> utf8) {
+        if (utf8.Length > new MmcReadLimits().MaxMetadataBytes) throw new InvalidDataException("MMC configuration exceeds its size limit.");
+        try {
+            List<MmcDiagnostic> diagnostics = [];
+            var result = Parse(new UTF8Encoding(false, true).GetString(utf8), "instance.cfg", diagnostics);
+            if (diagnostics.Any(item => item.Severity == MmcDiagnosticSeverity.Error))
+                throw new InvalidDataException("MMC configuration contains unsupported settings.");
+            return result;
+        } catch (MmcInputException error) {
+            // Never copy an untrusted setting value into the launch error.
+            throw new InvalidDataException("Invalid MMC configuration (" + error.Code + ").");
+        } catch (DecoderFallbackException) {
+            throw new InvalidDataException("Invalid MMC configuration encoding.");
+        }
+    }
+
     private static readonly HashSet<string> KnownKeys = new(StringComparer.Ordinal) {
         "ConfigVersion", "InstanceType", "name", "iconKey", "notes", "OverrideJavaLocation", "JavaPath",
         "OverrideJavaArgs", "JvmArgs", "OverrideMemory", "MinMemAlloc", "MaxMemAlloc", "PermGen",

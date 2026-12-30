@@ -9,6 +9,7 @@ using System.Text.Json;
 using Microsoft.Win32.SafeHandles;
 using PCL;
 using PCLLF.Agent.Core.Bridges;
+using PCLLF.Agent.Core.Conversation;
 using PCLLF.Agent.Core.Runtime;
 using PCLLF.Agent.Core.Web;
 
@@ -67,11 +68,11 @@ internal static class AgentPrivacyChecks
         Native.Check(saved.SameRuntime(saved with { CachedModels = ["fixture"] }) &&
             !saved.SameRuntime(saved with { WebSearchApiKey = "changed" }) &&
             !saved.SameRuntime(saved with { EnableSystemShellTools = true }), "Tool permissions and keys must invalidate sessions.");
-        var cache = Native.Field(typeof(LauncherAgentConfigStore), "_cached");
-        var prior = cache.GetValue(null);
+        var cache = Native.Field(typeof(AgentConfigurationStore), "_cached");
+        var prior = cache.GetValue(LauncherAgentConfigStore.Storage);
         try {
-            cache.SetValue(null, saved);
-            var page = new GlassAgentSettingsPage(() => { });
+            cache.SetValue(LauncherAgentConfigStore.Storage, saved);
+            using var page = new GlassAgentSettingsPage(() => { });
             var modelKey = (System.Windows.Controls.PasswordBox)Native.Get(page, "_apiKeyBox")!;
             var searchKey = (System.Windows.Controls.PasswordBox)Native.Get(page, "_searchApiKeyBox")!;
             modelKey.Password = searchKey.Password = "fixture-only";
@@ -79,7 +80,7 @@ internal static class AgentPrivacyChecks
             Native.Check(modelKey.Password.Length == 0 && searchKey.Password.Length > 0, "Model endpoint retained a draft key.");
             ((System.Windows.Controls.TextBox)Native.Get(page, "_searchBaseUrlBox")!).Text = "https://search2.invalid/";
             Native.Check(searchKey.Password.Length == 0, "Search endpoint retained a draft key.");
-        } finally { cache.SetValue(null, prior); }
+        } finally { cache.SetValue(LauncherAgentConfigStore.Storage, prior); }
         string? priorProxy = Environment.GetEnvironmentVariable("HTTPS_PROXY");
         try {
             Environment.SetEnvironmentVariable("HTTPS_PROXY", "https://user:fixture-password@example.invalid");
@@ -90,16 +91,16 @@ internal static class AgentPrivacyChecks
 
         string path = Path.Combine(environment.Root, "fixture-chat.json");
         File.WriteAllText(path, """[{"Id":"first","Title":"private fixture","Messages":[{"Text":"hello from history"}]}]""");
-        var migrated = LauncherAgentChatHistoryStore.ReadHistory(path, migrate: true);
+        var migrated = LauncherAgentChatHistoryStore.ReadHistory(path, LauncherApplicationServices.Session.Platform.Credentials!, migrate: true);
         var encrypted = File.ReadAllText(path);
         Native.Check(migrated?.Single().Title == "private fixture" && !encrypted.Contains("private fixture") &&
             !encrypted.Contains("hello from history") && encrypted.StartsWith("PCLLF-CHAT-DPAPI-1:", StringComparison.Ordinal),
             "History migration failed to protect existing data.");
-        var restored = LauncherAgentChatHistoryStore.ReadHistory(path, migrate: true);
+        var restored = LauncherAgentChatHistoryStore.ReadHistory(path, LauncherApplicationServices.Session.Platform.Credentials!, migrate: true);
         Native.Check(restored?.Single().Messages.Single().Text == "hello from history" &&
             File.ReadAllText(path) == encrypted, "Encrypted chat history did not round-trip.");
         File.WriteAllText(path, encrypted[..^8]);
-        Native.Check(LauncherAgentChatHistoryStore.ReadHistory(path, migrate: true) is null &&
+        Native.Check(LauncherAgentChatHistoryStore.ReadHistory(path, LauncherApplicationServices.Session.Platform.Credentials!, migrate: true) is null &&
             File.ReadAllText(path) == encrypted[..^8], "Damaged history must not be replaced by an empty list.");
         CheckOrderedHistory(Path.Combine(environment.Root, "queued-history"));
 
@@ -109,9 +110,9 @@ internal static class AgentPrivacyChecks
         {
             using var doc = JsonDocument.Parse(json);
             string? raw = doc.RootElement.GetProperty(propertyName).GetString();
-            Native.Check(!string.IsNullOrEmpty(raw) && raw.StartsWith(LauncherAgentConfigStore.SecretDpapiPrefix, StringComparison.Ordinal),
+            Native.Check(!string.IsNullOrEmpty(raw) && raw.StartsWith(AgentConfigurationStore.SecretDpapiPrefix, StringComparison.Ordinal),
                 $"{propertyName} did not carry the CurrentUser DPAPI prefix.");
-            byte[] protectedBytes = Convert.FromBase64String(raw![LauncherAgentConfigStore.SecretDpapiPrefix.Length..]);
+            byte[] protectedBytes = Convert.FromBase64String(raw![AgentConfigurationStore.SecretDpapiPrefix.Length..]);
             byte[] plainUtf8 = Encoding.UTF8.GetBytes(expectedPlaintext);
             Native.Check(protectedBytes.AsSpan().IndexOf(plainUtf8) < 0,
                 $"{propertyName} raw DPAPI payload must not contain plaintext UTF-8 bytes.");
@@ -131,14 +132,14 @@ internal static class AgentPrivacyChecks
 
         string cfgPath = Path.Combine(environment.Root, "agent-config-dpapi.json");
         var dpapiCfg = saved with { ModelId = "deepseek-chat", ApiKey = "placeholder-model-key", WebSearchApiKey = "placeholder-search-key" };
-        LauncherAgentConfigStore.SaveToFile(cfgPath, dpapiCfg);
+        LauncherAgentConfigStore.Storage.SaveToFile(cfgPath, dpapiCfg);
         string cfgJson = File.ReadAllText(cfgPath);
         Native.Check(!cfgJson.Contains("placeholder-model-key") && !cfgJson.Contains("placeholder-search-key") &&
-            cfgJson.Contains(LauncherAgentConfigStore.SecretDpapiPrefix, StringComparison.Ordinal),
+            cfgJson.Contains(AgentConfigurationStore.SecretDpapiPrefix, StringComparison.Ordinal),
             "Agent API keys were not stored with CurrentUser DPAPI protection.");
         AssertCurrentUserDpapiProtected(cfgJson, "EncryptedApiKey", "placeholder-model-key", "PCL-Living-Fork-Agent-ModelKey-v1");
         AssertCurrentUserDpapiProtected(cfgJson, "EncryptedWebSearchApiKey", "placeholder-search-key", "PCL-Living-Fork-Agent-SearchKey-v1");
-        var loadedDpapi = LauncherAgentConfigStore.LoadFromFile(cfgPath, migrate: true);
+        var loadedDpapi = LauncherAgentConfigStore.Storage.LoadFromFile(cfgPath, migrate: true);
         Native.Check(loadedDpapi.ApiKey == "placeholder-model-key" && loadedDpapi.WebSearchApiKey == "placeholder-search-key" &&
             !loadedDpapi.ModelKeyNeedsReentry && !loadedDpapi.SearchKeyNeedsReentry,
             "DPAPI Agent API keys did not round-trip.");
@@ -157,11 +158,11 @@ internal static class AgentPrivacyChecks
             }
             """;
         File.WriteAllText(cfgPath, legacyJson);
-        var migratedCfg = LauncherAgentConfigStore.LoadFromFile(cfgPath, migrate: true);
+        var migratedCfg = LauncherAgentConfigStore.Storage.LoadFromFile(cfgPath, migrate: true);
         string afterMigrateJson = File.ReadAllText(cfgPath);
         Native.Check(migratedCfg.Enabled && migratedCfg.ModelId == "legacy-model-id" &&
             migratedCfg.ApiKey == "legacy-model-secret" && migratedCfg.WebSearchApiKey == "legacy-search-secret" &&
-            afterMigrateJson.Contains(LauncherAgentConfigStore.SecretDpapiPrefix, StringComparison.Ordinal) &&
+            afterMigrateJson.Contains(AgentConfigurationStore.SecretDpapiPrefix, StringComparison.Ordinal) &&
             !afterMigrateJson.Contains(legacyModelCipher, StringComparison.Ordinal) &&
             !afterMigrateJson.Contains(legacySearchCipher, StringComparison.Ordinal),
             "Legacy Agent API keys did not auto-migrate to CurrentUser DPAPI.");
@@ -179,7 +180,7 @@ internal static class AgentPrivacyChecks
             }
             """;
         File.WriteAllText(cfgPath, badDpapiJson);
-        var unreadableCfg = LauncherAgentConfigStore.LoadFromFile(cfgPath, migrate: true);
+        var unreadableCfg = LauncherAgentConfigStore.Storage.LoadFromFile(cfgPath, migrate: true);
         Native.Check(unreadableCfg.Enabled && unreadableCfg.ModelId == "keep-this-model" &&
             unreadableCfg.BaseUrl == "https://example.invalid/keep/v1" &&
             unreadableCfg.ApiKey == "" && unreadableCfg.WebSearchApiKey == "" &&
@@ -187,15 +188,15 @@ internal static class AgentPrivacyChecks
             "Unreadable DPAPI keys reset other settings or failed to flag re-entry.");
 
         // Unrelated save preserves both unreadable keys; replacing one preserves the sibling unreadable key.
-        LauncherAgentConfigStore.SaveToFile(cfgPath, unreadableCfg with { ModelId = "edited-model", ApiKey = "fresh-model-key", ModelKeyNeedsReentry = false, UnreadableApiKeyRaw = null });
-        var afterPartialFix = LauncherAgentConfigStore.LoadFromFile(cfgPath, migrate: true);
+        LauncherAgentConfigStore.Storage.SaveToFile(cfgPath, unreadableCfg with { ModelId = "edited-model", ApiKey = "fresh-model-key", ModelKeyNeedsReentry = false, UnreadableApiKeyRaw = null });
+        var afterPartialFix = LauncherAgentConfigStore.Storage.LoadFromFile(cfgPath, migrate: true);
         Native.Check(afterPartialFix.ModelId == "edited-model" && afterPartialFix.ApiKey == "fresh-model-key" &&
             !afterPartialFix.ModelKeyNeedsReentry && afterPartialFix.SearchKeyNeedsReentry &&
             File.ReadAllText(cfgPath).Contains("PCLLF-AGENT-DPAPI-1:BBBB", StringComparison.Ordinal),
             "Saving one key wiped the sibling unreadable key.");
 
         // Explicit clearing writes empty keys (clearing unreadable state too) and never reads back old values.
-        LauncherAgentConfigStore.SaveToFile(cfgPath, afterPartialFix with
+        LauncherAgentConfigStore.Storage.SaveToFile(cfgPath, afterPartialFix with
         {
             ApiKey = "",
             ModelKeyNeedsReentry = false,
@@ -204,7 +205,7 @@ internal static class AgentPrivacyChecks
             SearchKeyNeedsReentry = false,
             UnreadableWebSearchApiKeyRaw = null
         });
-        var clearedCfg = LauncherAgentConfigStore.LoadFromFile(cfgPath, migrate: true);
+        var clearedCfg = LauncherAgentConfigStore.Storage.LoadFromFile(cfgPath, migrate: true);
         Native.Check(clearedCfg.ApiKey == "" && clearedCfg.WebSearchApiKey == "" &&
             !clearedCfg.ModelKeyNeedsReentry && !clearedCfg.SearchKeyNeedsReentry,
             "Cleared Agent API keys were not persisted as empty.");
@@ -373,8 +374,8 @@ internal static class AgentPrivacyChecks
     private static void CheckOrderedHistory(string root)
     {
         static T Finish<T>(Task<T> task) => task.WaitAsync(TimeSpan.FromSeconds(15)).GetAwaiter().GetResult();
-        var history = new LauncherAgentChatHistoryStore(root);
-        var reopened = new LauncherAgentChatHistoryStore(Path.Combine(root, "."));
+        var history = new LauncherAgentChatHistoryStore(root, LauncherApplicationServices.Session.Platform.Credentials!);
+        var reopened = new LauncherAgentChatHistoryStore(Path.Combine(root, "."), LauncherApplicationServices.Session.Platform.Credentials!);
         string path = Path.Combine(root, "chat-history.json");
         var message = new AgentChatMessageRecord {
             Text = "private message", ToolSummaries = ["first tool"],
@@ -480,7 +481,7 @@ internal static class AgentPrivacyChecks
             """[{"Messages":[{"Attachments":null}]}]""", """[{"Messages":[{"Attachments":[null]}]}]"""
         }) {
             File.WriteAllText(path, malformed);
-            Native.Check(LauncherAgentChatHistoryStore.ReadHistory(path, migrate: true) == null &&
+            Native.Check(LauncherAgentChatHistoryStore.ReadHistory(path, LauncherApplicationServices.Session.Platform.Credentials!, migrate: true) == null &&
                 !Finish(history.SaveThreadAsync(fresh)) && File.ReadAllText(path) == malformed,
                 "Malformed collections were migrated or replaced.");
             File.WriteAllText(path, encrypted);

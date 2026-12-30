@@ -29,7 +29,7 @@ internal static class BackupStorageChecks {
         object? oldProfile=profileProperty.GetValue(null),oldWorld=worldProperty.GetValue(null),oldHistory=historyProperty.GetValue(null);
         string root=Path.Combine(scope.Root,"storage-location"),profile=Path.Combine(root,"profile"),target=Path.Combine(root,"selected-folder");
         Directory.CreateDirectory(profile);Directory.CreateDirectory(target);
-        var loaderHost=(LegacyLoaderHost<ModLoader.LoaderBase,ModBase.LoadState,LauncherLoadingState>)Native.Field(typeof(ModLoader),"NativeLoaderHost").GetValue(null)!;
+        var loaderHost=ModLoader.Desktop;
         Action oldRefresh=loaderHost.RefreshExtraDownload;int refreshes=0;
         // The fixture has no startup window. Observe and drain the genuine
         // combo's final UI notification before restoring its host callback.

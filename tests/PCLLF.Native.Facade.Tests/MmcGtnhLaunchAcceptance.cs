@@ -13,7 +13,7 @@ using PCLCS;
 using PCLCS.Network;
 using PCLLF.MMCC.Core;
 using JsonSerializer = System.Text.Json.JsonSerializer;
-using WatcherHost = PCLCS.LegacyWatcherHost<PCL.ModWatcher.Watcher,PCL.ModMinecraft.McInstance,PCL.ModLoader.LoaderTask<System.Diagnostics.Process,int>,PCL.ModWatcher.Watcher.MinecraftState>;
+using WatcherHost = PCL.ModWatcher.DesktopWatcherHost;
 
 namespace PCLLF.Native.Facade.Tests;
 
@@ -112,7 +112,12 @@ internal static class MmcGtnhLaunchAcceptance {
             e.GetProperty("Nonce").GetString()==r.GetProperty("Nonce").GetString()&&e.GetProperty("Pid").GetInt32()==r.GetProperty("Pid").GetInt32()&&e.GetProperty("Received").GetBoolean(),"Import/owner/fixture/child receipt chain is incomplete or differs.");
         string oldFixture=l.GetProperty("Root").GetString()!;Program.ValidateRoot(oldFixture);
         string importMain=r.GetProperty("MainSha256").GetString()!;
-        Native.Check(Hash(Path.Combine(oldFixture,"output","LivingPCL.dll"))==importMain,"Original import Main evidence changed.");
+        string output=Path.Combine(oldFixture,"output");
+        // Receipts predating the split measured the single combined Main. A
+        // new receipt must match both the entry point and the actual UI module.
+        bool split=r.TryGetProperty("HostSha256",out var host);
+        if(split) Native.Check(Hash(Path.Combine(output,"LivingPCL.dll"))==host.GetString(),"Original import host evidence changed.");
+        Native.Check(Hash(Path.Combine(output,split?"PCLLF.Modern.dll":"LivingPCL.dll"))==importMain,"Original import Main evidence changed.");
         string instance=Full(r.GetProperty("InstanceRoot").GetString()!);
         Native.Check(Same(instance,Path.Combine(caseRoot,"game","versions","GTNH-2.9.0-"+id)),"Imported instance escaped its owned acceptance case.");
         var inspection=MmcInstanceInspector.Read(instance);
@@ -274,7 +279,7 @@ internal static class MmcGtnhLaunchAcceptance {
             try {
                 runtime=(MmcRuntimeLaunchPlan)Native.Get(context!,"runtime")!;
                 child.OutputDataReceived+=(_,e)=>GameLine("stdout",e.Data);child.ErrorDataReceived+=(_,e)=>GameLine("stderr",e.Data);
-                var sessions=(ConcurrentDictionary<Guid,MmcRunningSession>)Native.Field(typeof(MmcLaunch),"Active").GetValue(null)!;var running=sessions[id];
+                var running=LauncherApplicationServices.Session.ManagedGames.Find(id) ?? throw new IOException("Missing managed game session.");
                 Write(report,"launch-"+launch+"-process.json",new{Status="ActualJavaStarted",Launch=launch,HostPid=Environment.ProcessId,GamePid=child.Id,SessionId=id,Nonce=nonce,
                     Receipt=running.Receipt,Registration=running.Registration,MainSha256=Hash(Native.Main.Location),Java=runtime.Request.Java,
                     CommandUtf16LengthIncludingNul=MmcRuntimeWindowsCommandLine.LengthIncludingTerminator(child.StartInfo.FileName,child.StartInfo.ArgumentList),ArgumentCount=child.StartInfo.ArgumentList.Count,

@@ -42,6 +42,21 @@ PCL Symbio Edition 仅在用户触发工具箱操作后从其官方 Release 另�
 | Tabler 两个补充图标 | 固定提交与 `Tabler-Icons-LICENSE.txt` | 保留 MIT；不将原有 iconmonstr／Iconfont 图形归入 Tabler。 |
 | PolySharp 1.15.0 | NuGet source generator | 保留 MIT，注明构建期及生成兼容代码；不把没有分发的生成器 DLL 冒列为运行时组件。 |
 
+## Windows x64 自包含包的运行时来源
+
+2026 年 12 月 30 日使用 .NET SDK 10.0.404 从提交 `0f6befae` 交叉发布了本地双界面自包含样本。执行 `scripts/Build-ModernRelease.ps1 -Configuration Release -ShellFlavor Both -NativePayload -OfficialRelease`，未提供发行凭据。下表记录该样本的依赖来源。样本生成于本次补录许可之前，后续构建须重新核对实际版本及包内文件。
+
+| NuGet 包 | `LivingPCL.deps.json` 与单文件中的对应内容 | 原始 `.nupkg` SHA-256 |
+| --- | --- | --- |
+| [Microsoft.NETCore.App.Runtime.win-x64 10.0.15](https://www.nuget.org/packages/Microsoft.NETCore.App.Runtime.win-x64/10.0.15) | 自包含 .NET 运行时，抽查了 `System.Private.CoreLib.dll` | `7423f58917342b9e4bf276fb164d5726d2c90fe2fe989c552b9e39056256a035` |
+| [Microsoft.WindowsDesktop.App.Runtime.win-x64 10.0.15](https://www.nuget.org/packages/Microsoft.WindowsDesktop.App.Runtime.win-x64/10.0.15) | Windows 桌面运行时，抽查了 `PresentationFramework.dll`、`System.Configuration.ConfigurationManager.dll` 和 `System.Diagnostics.EventLog.dll` | `a036c174bac57a716e21dedccf96459804e4d8d8c31a08e3a8de649bf7684497` |
+| [System.Configuration.ConfigurationManager 10.0.0](https://www.nuget.org/packages/System.Configuration.ConfigurationManager/10.0.0) | `System.Runtime.Caching` 的传递依赖。在此样本中只登记依赖关系，同名 DLL 由 Windows 桌面运行时提供 | `c22283729cd844cd90b1bf4413996e258a63788b505c94fc2ef76bbaa7aa66d8` |
+| [System.Diagnostics.EventLog 10.0.0](https://www.nuget.org/packages/System.Diagnostics.EventLog/10.0.0) | 自包含单文件中的 `System.Diagnostics.EventLog.Messages.dll` 来自该包的 `runtimes/win/lib/net10.0/` | `a4dded95df76e85a749f964d8e3cc826f89442bca794e001d2f85cd5aa2ca3a1` |
+
+四份 NuGet 包均通过 `dotnet nuget verify --all` 离线签名校验。每份包的 `.nuspec` 都将许可证标为 MIT。两个运行时包对应 dotnet/dotnet 提交 `8e0f8ed2312954727f8919d7d1c2f78b483b4ee7`，两个 10.0.0 库包对应提交 `b0f34d51fccc69fd334253924abd8d6853fad7aa`。使用 [ModernBundleIdentity.ReadBundledAssembly](../desktop/Shared/Main/Modules/ModernBundleIdentity.cs) 读取该样本中列出的 DLL，其 SHA-256 与表中对应的 NuGet 包条目逐一相符。
+
+保留 .NET 运行时的 [LICENSE.TXT](../licenses/texts/dotnet-win-x64-10.0.15/Microsoft.NETCore.App.Runtime.win-x64/LICENSE.TXT) 和 [THIRD-PARTY-NOTICES.TXT](../licenses/texts/dotnet-win-x64-10.0.15/Microsoft.NETCore.App.Runtime.win-x64/THIRD-PARTY-NOTICES.TXT)，以及 Windows 桌面运行时的 [LICENSE](../licenses/texts/dotnet-win-x64-10.0.15/Microsoft.WindowsDesktop.App.Runtime.win-x64/LICENSE)。这三份文件与包内原件逐字节一致。两个 10.0.0 库包都附有与 .NET 运行时逐字节相同的第三方声明，清单共用该原件，MIT 正文使用[已有的 .NET 许可](../licenses/texts/Dotnet-runtime-MIT.txt)。
+
 ## 未完成的授权／出处证据
 
 以下项目不能靠新增 MPL 或复制一个相似项目的 LICENSE 解决，保留原署名并明确待核实：
@@ -56,6 +71,6 @@ PCL Symbio Edition 仅在用户触发工具箱操作后从其官方 Release 另�
 
 ## 发行范围与维护
 
-当前通用公开包为 framework-dependent .NET 10 单文件程序。运行时 DLL 以实际 `LivingPCL.deps.json` 为准；继承资源通过 `LF.Resources.schema.json`、Main 的资源声明和 Core 的嵌入资源核实。仅用于构建的 ILLink、Roslyn、SDK／reference pack 与由用户另行安装的 Desktop Runtime，不能与程序已捆绑的运行时 DLL 混为一谈；若以后改发自包含运行时，应重新核对微软的运行时 notices。
+精简版单文件包依赖用户安装的 .NET 10 Desktop Runtime。自包含单文件包随附运行时，应按实际发行包和对应的 `LivingPCL.deps.json` 核对运行时组件与声明。仅用于构建的 ILLink、Roslyn、SDK 和 reference pack 单独核对。继承资源通过 `LF.Resources.schema.json`、两个前端工程的资源声明和 Core 的嵌入资源核实。
 
 关于页的离线全文应包含项目范围、MPL、各组件索引、实际许可全文和未确认项。发布对应源码应按提交／标签定位，许可声明不能替代实际源码分发义务。`scripts/Check-Licenses.py` 用于检查文件标记、清单、离线通知同步和已解析运行时依赖覆盖。

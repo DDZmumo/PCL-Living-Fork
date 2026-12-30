@@ -245,10 +245,22 @@ internal static class ModDownloadDependencyChecks {
                 Native.Check(loader.State == ModBase.LoadState.Loading &&
                     ModLoader.LoaderTaskbar.ToArray().Count(item => ReferenceEquals(item, loader)) == 1,
                     "In-flight Mod download should appear exactly once.");
+                bool duplicateRefused = false;
+                try {
+                    ModDownloadInstaller.StartPrepared(Project("root"), primary, Path.Combine(mods, "root.jar"),
+                        ResourceDownloadReason.Standalone, null, plan);
+                } catch (IOException) { duplicateRefused = true; }
+                Native.Check(duplicateRefused && LauncherApplicationServices.Session.Instances.IsLocked(mods) &&
+                    Directory.EnumerateDirectories(cache).Count() == 1,
+                    "A second shell submitted a competing mod batch or retained an unused staging directory.");
             } finally { server.FirstResponse.TrySetResult(); }
             VisualAssetChecks.Pump(() => loader.State.ToString() is "Finished" or "Failed" or "Aborted", "Actual dependency download did not terminate.", 25000);
             Native.Check(loader.State.ToString() == "Finished", "Actual dependency download failed: " + loader.Error);
             VisualAssetChecks.Pump(() => Directory.Exists(cache) && !Directory.EnumerateFileSystemEntries(cache).Any(), "Download staging did not drain.", 5000);
+            VisualAssetChecks.Pump(() => {
+                LauncherApplicationServices.Session.Tasks.Refresh();
+                return !LauncherApplicationServices.Session.Instances.IsLocked(mods);
+            }, "The original mod batch retained its lease after the last writer drained.", 5000);
             Native.Check(File.ReadAllBytes(Path.Combine(mods, "root.jar")).SequenceEqual(server.Files["/root.jar"]) &&
                 File.ReadAllBytes(Path.Combine(mods, "lib.jar")).SequenceEqual(server.Files["/lib.jar"]) && !File.Exists(Path.Combine(mods, "lib.jar.disabled")) &&
                 File.Exists(Path.Combine(mods, "unrelated.jar")), "Confirmed dependency installation lost bytes, kept the required library disabled or altered unrelated mods.");

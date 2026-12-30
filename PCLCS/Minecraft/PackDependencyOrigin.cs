@@ -502,6 +502,10 @@ internal static class ModArchiveChangeStamp {
         int infoClass, out FileBasicInfo info, uint size);
 
     internal static long? Read(string path) {
+#if NET
+        if (OperatingSystem.IsMacOS()) return MacFileMetadata.ChangeTime(path);
+        if (OperatingSystem.IsLinux()) return Platform.LinuxDirectoryIdentity.ChangeStamp(path);
+#endif
         if (!OperatingSystem.IsWindows()) return null;
         const uint readAttributes = 0x80, openReparsePoint = 0x00200000;
         using var handle = CreateFileW(path, readAttributes, FileShare.ReadWrite | FileShare.Delete,

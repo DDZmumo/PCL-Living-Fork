@@ -26,15 +26,15 @@ L1 与 L3 仍按原设置键读取，手动开启时分别显示风险提示，�
 
 ### L1 启动流程加速
 
-共用 [任务编排](../../PCLCS/Launch/LegacyLaunchLifecycle.cs)、[任务接口](../../PCLCS/Launch/LegacyLaunchContracts.cs) 和 [加载器状态通知](../../PCLCS/Loaders/LegacyLoaderBase.cs)。两端共享 [启动与等待入口](../../modern/Main/Modules/Minecraft/ModLaunch.cs)，[现代界面](../../modern/Main/Modules/Minecraft/ModLaunch.Shell.cs) 和 [经典界面](../../classic/modern/Main/Modules/Minecraft/ModLaunch.Shell.cs) 各自绑定窗口回调。任务状态变化时唤醒等待者，进度刷新仍保留 100 ms 超时。导出启动脚本不使用这条加速路径。
+共用 [任务编排](../../PCLCS/Launch/LegacyLaunchLifecycle.cs)、[任务接口](../../PCLCS/Launch/LegacyLaunchContracts.cs) 和 [加载器状态通知](../../PCLCS/Loaders/LegacyLoaderBase.cs)。两端共享 [启动与等待入口](../../desktop/Shared/Main/Modules/Minecraft/ModLaunch.cs)，[现代界面](../../modern/Main/Modules/Minecraft/ModLaunch.Shell.cs) 和 [经典界面](../../classic/modern/Main/Modules/Minecraft/ModLaunch.Shell.cs) 各自绑定窗口回调。任务状态变化时唤醒等待者，进度刷新仍保留 100 ms 超时。导出启动脚本不使用这条加速路径。
 
 **普通实例**。预检后，文件补全成功才允许开始存档恢复。启用内存优化时，只有独立的内存优化可与文件补全重叠。依赖检查必须等 Java、登录、补全和恢复全部完成，之后再生成参数、处理 Natives、执行自定义命令、创建进程、等待游戏窗口。沿用 [原有 Natives 处理](../../PCLCS/Launch/LegacyLaunchPrerun.cs)。下一轮重点验证补全失败、恢复未完成、取消和多人共用游戏目录的组合。
 
-**MMC / Prism**。[MMC 启动适配](../../modern/Main/Modules/Minecraft/MmcLaunch.cs) 由两套界面共用。读取受管理实例定义并恢复会话，绑定已完成的登录结果，选择 Java，准备运行环境。在已验证的准备结果上，让异步认证准备与刷新实例信息重叠。同步完成的认证无需额外调度。必须等两者结束再进入存档恢复。保留启动前命令、启动许可锁、最终重验、进程登记、Java 固定与退出清理。不可将受管理实例失败转入普通实例修复。
+**MMC / Prism**。[MMC 启动适配](../../desktop/Shared/Main/Modules/Minecraft/MmcLaunch.cs) 由两套界面共用。读取受管理实例定义并恢复会话，绑定已完成的登录结果，选择 Java，准备运行环境。在已验证的准备结果上，让异步认证准备与刷新实例信息重叠。同步完成的认证无需额外调度。必须等两者结束再进入存档恢复。保留启动前命令、启动许可锁、最终重验、进程登记、Java 固定与退出清理。不可将受管理实例失败转入普通实例修复。
 
 ### L2 后台休眠
 
-[共用活动策略](../../PCLCS/Foundation/LauncherActivity.cs) · [主窗口事件](../../modern/Main/Application/LauncherBackground.cs) · [计时器](../../presentation/Shell/MainTimerRuntime.cs) · [普通实例与 MMC 的进程组](../../PCLCS/Minecraft/LegacyWatcher.cs)
+[共用活动策略](../../PCLCS/Foundation/LauncherActivity.cs) · [主窗口事件](../../desktop/Shared/Main/Application/LauncherBackground.cs) · [计时器](../../presentation/Shell/MainTimerRuntime.cs) · [普通实例与 MMC 的进程组](../../PCLCS/Minecraft/LegacyWatcher.cs)
 
 | 状态变化 | 行为 |
 | --- | --- |

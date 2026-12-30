@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using Microsoft.VisualBasic.CompilerServices;
-using Microsoft.Win32;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -108,34 +107,25 @@ public sealed partial class LegacySettingsEngine<TInstance, TEntry, TPlan>
 
     public void ApplyAccountMigration(TPlan plan, ILegacySettingsStore official, ILegacySettingsStore? legacy) {
         var original = new Dictionary<string, object?>(StringComparer.Ordinal);
-        // RegistryValueKind is only a kind tag through ILegacySettingsStore here.
+        // SettingValueKind is only a kind tag through ILegacySettingsStore here.
         // The actual Registry adapter stays Windows-only; no Registry API is used.
-#pragma warning disable CA1416 // Inert RegistryValueKind metadata only.
-        var originalKinds = new Dictionary<string, RegistryValueKind>(StringComparer.Ordinal);
-#pragma warning restore CA1416
+        var originalKinds = new Dictionary<string, SettingValueKind>(StringComparer.Ordinal);
         var old = new Dictionary<string, object?>(StringComparer.Ordinal);
-#pragma warning disable CA1416 // Inert RegistryValueKind metadata only.
-        var oldKinds = new Dictionary<string, RegistryValueKind>(StringComparer.Ordinal);
-#pragma warning restore CA1416
+        var oldKinds = new Dictionary<string, SettingValueKind>(StringComparer.Ordinal);
         foreach (string key in plan.Values.Keys) {
             string storedKey = RegistryValueName(entries()[key]);
-            original[storedKey] = official.GetValue(storedKey, null);
-#pragma warning disable CA1416 // Inert RegistryValueKind metadata only.
+            // Snapshot physical data. Expanding REG_EXPAND_SZ here would change the value on rollback.
+            original[storedKey] = official.GetValue(storedKey, null, doNotExpandEnvironmentNames: true);
             if (original[storedKey] is not null) originalKinds[storedKey] = official.GetValueKind(storedKey);
-#pragma warning restore CA1416
         }
         foreach (string key in plan.DeleteLegacy) {
-            old[key] = legacy?.GetValue(key, null);
-#pragma warning disable CA1416 // Inert RegistryValueKind metadata only.
+            old[key] = legacy?.GetValue(key, null, doNotExpandEnvironmentNames: true);
             if (old[key] is not null) oldKinds[key] = legacy!.GetValueKind(key);
-#pragma warning restore CA1416
         }
         try {
             foreach (KeyValuePair<string, string> item in plan.Values.OrderBy(value => value.Key == "CacheMsV2Migrated" ? 1 : 0)) {
                 string storedKey = RegistryValueName(entries()[item.Key]);
-#pragma warning disable CA1416 // Inert RegistryValueKind metadata only.
-                official.SetValue(storedKey, item.Value, RegistryValueKind.String);
-#pragma warning restore CA1416
+                official.SetValue(storedKey, item.Value, SettingValueKind.String);
                 if (!VbStringEqual(Convert.ToString(official.GetValue(storedKey), CultureInfo.InvariantCulture), item.Value) ||
                     DecodeAccountValue(entries()[item.Key], item.Value, plan.CurrentIdentify) is null) throw new InvalidOperationException("账号格式转换校验失败");
             }
@@ -144,20 +134,16 @@ public sealed partial class LegacySettingsEngine<TInstance, TEntry, TPlan>
                 legacy.DeleteValue(key, false);
                 if (legacy.GetValue(key, null) is not null) throw new InvalidOperationException("旧账号数据清理失败");
             }
-            foreach (string key in plan.Values.Keys.Concat(plan.DeleteLegacy).Distinct()) entries()[key].ValueCache.Clear();
+            foreach (string key in plan.Values.Keys.Concat(plan.DeleteLegacy).Distinct()) entries()[key].Invalidate();
         } catch {
             // Preserve LF's account rollback behavior, including failure propagation.
             foreach (KeyValuePair<string, object?> item in original) {
-#pragma warning disable CA1416 // Inert RegistryValueKind metadata only.
                 if (item.Value is null) official.DeleteValue(item.Key, false);
                 else official.SetValue(item.Key, item.Value, originalKinds[item.Key]);
-#pragma warning restore CA1416
             }
             if (legacy is not null) {
                 foreach (KeyValuePair<string, object?> item in old) {
-#pragma warning disable CA1416 // Inert RegistryValueKind metadata only.
                     if (item.Value is not null) legacy.SetValue(item.Key, item.Value, oldKinds[item.Key]);
-#pragma warning restore CA1416
                 }
             }
             throw;
@@ -293,7 +279,12 @@ public sealed partial class LegacySettingsEngine<TInstance, TEntry, TPlan>
             var batch = new Dictionary<string, object?>(values, StringComparer.Ordinal) {
                 ["LoginMsJson"] = accounts.ToString(Formatting.None), ["CacheMsV2Migrated"] = true
             };
-            WriteAccountValues(batch);
+            // An explicitly requested provider change and its new credentials
+            // must survive or roll back together. Instance pins omit LoginType.
+            bool selectMicrosoft = batch.TryGetValue("LoginType", out object? provider) &&
+                Convert.ToInt32(provider, CultureInfo.InvariantCulture) == (int)Applications.AccountProvider.Microsoft;
+            if (selectMicrosoft) batch["LfSkinSiteActive"] = 0;
+            WriteAccountBatch(batch, resettingSite: selectMicrosoft);
         }
     }
     public void SaveAccountGroup(IDictionary<string, object?> values, Func<bool>? canceled = null) {

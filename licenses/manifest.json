@@ -10,14 +10,14 @@
       "license": "CC-BY-SA-4.0",
       "scope": "Prism Launcher Contributors 提供的原始标志，未作修改",
       "source": "https://github.com/PrismLauncher/PrismLauncher#license",
-      "texts": ["modern/Main/Images/Links/SOURCES.md"]
+      "texts": ["desktop/Shared/Main/Images/Links/SOURCES.md"]
     },
     {
       "id": "友情链接图标",
       "license": "NOASSERTION",
       "scope": "除 Prism Launcher 外的其他官网或仓库原始图标",
-      "source": "modern/Main/Images/Links/SOURCES.md",
-      "texts": ["modern/Main/Images/Links/SOURCES.md"],
+      "source": "desktop/Shared/Main/Images/Links/SOURCES.md",
+      "texts": ["desktop/Shared/Main/Images/Links/SOURCES.md"],
       "pending": "已记录各文件的官方出处，图标及商标的具体再分发条款仍需按项目核实。"
     },
     {
@@ -250,6 +250,55 @@
       ]
     },
     {
+      "id": "Microsoft.NETCore.App.Runtime.win-x64",
+      "license": "MIT",
+      "scope": "Self-contained Windows x64 runtime and native libraries.",
+      "version": "10.0.15",
+      "source": "https://www.nuget.org/packages/Microsoft.NETCore.App.Runtime.win-x64/10.0.15",
+      "runtimeNames": [
+        "runtimepack.Microsoft.NETCore.App.Runtime.win-x64"
+      ],
+      "texts": [
+        "licenses/texts/dotnet-win-x64-10.0.15/Microsoft.NETCore.App.Runtime.win-x64/LICENSE.TXT",
+        "licenses/texts/dotnet-win-x64-10.0.15/Microsoft.NETCore.App.Runtime.win-x64/THIRD-PARTY-NOTICES.TXT"
+      ]
+    },
+    {
+      "id": "Microsoft.WindowsDesktop.App.Runtime.win-x64",
+      "license": "MIT",
+      "scope": "Self-contained Windows x64 desktop runtime, including the WPF and Windows Forms libraries.",
+      "version": "10.0.15",
+      "source": "https://www.nuget.org/packages/Microsoft.WindowsDesktop.App.Runtime.win-x64/10.0.15",
+      "runtimeNames": [
+        "runtimepack.Microsoft.WindowsDesktop.App.Runtime.win-x64"
+      ],
+      "texts": [
+        "licenses/texts/dotnet-win-x64-10.0.15/Microsoft.WindowsDesktop.App.Runtime.win-x64/LICENSE"
+      ]
+    },
+    {
+      "id": "System.Configuration.ConfigurationManager",
+      "license": "MIT",
+      "scope": "Transitive dependency of System.Runtime.Caching. The self-contained build takes the DLL from the Windows Desktop runtime pack.",
+      "version": "10.0.0",
+      "source": "https://www.nuget.org/packages/System.Configuration.ConfigurationManager/10.0.0",
+      "texts": [
+        "licenses/texts/Dotnet-runtime-MIT.txt",
+        "licenses/texts/dotnet-win-x64-10.0.15/Microsoft.NETCore.App.Runtime.win-x64/THIRD-PARTY-NOTICES.TXT"
+      ]
+    },
+    {
+      "id": "System.Diagnostics.EventLog",
+      "license": "MIT",
+      "scope": "Supplies System.Diagnostics.EventLog.Messages.dll in the self-contained build. The Windows Desktop runtime pack supplies System.Diagnostics.EventLog.dll.",
+      "version": "10.0.0",
+      "source": "https://www.nuget.org/packages/System.Diagnostics.EventLog/10.0.0",
+      "texts": [
+        "licenses/texts/Dotnet-runtime-MIT.txt",
+        "licenses/texts/dotnet-win-x64-10.0.15/Microsoft.NETCore.App.Runtime.win-x64/THIRD-PARTY-NOTICES.TXT"
+      ]
+    },
+    {
       "id": ".NET host/bundle reader",
       "license": "MIT",
       "scope": "apphost and selectively adapted bundle identity reader",
@@ -341,6 +390,16 @@
       ],
       "texts": [
         "licenses/texts/Microsoft-Agent-Framework-MIT.txt"
+      ]
+    },
+    {
+      "id": "System.Security.Cryptography.ProtectedData",
+      "license": "MIT",
+      "scope": "Windows current-user protection for local Agent settings and history",
+      "version": "10.0.0",
+      "source": "https://github.com/dotnet/runtime/tree/v10.0.0/src/libraries/System.Security.Cryptography.ProtectedData",
+      "texts": [
+        "licenses/texts/Dotnet-runtime-MIT.txt"
       ]
     },
     {
@@ -442,7 +501,7 @@
     {
       "id": "Lobe Icons",
       "license": "MIT",
-      "scope": "official AI provider SVG vector paths embedded in modern/Main/Glass/GlassAgentBrandIcons.cs (DeepSeek, OpenAI, Claude, Gemini, Qwen, Zhipu/GLM, Kimi, MiniMax, Doubao, Grok, SiliconCloud, OpenRouter, Ollama)",
+      "scope": "official AI provider SVG vector paths embedded in desktop/Shared/Features/Agent/GlassAgentBrandIcons.cs (DeepSeek, OpenAI, Claude, Gemini, Qwen, Zhipu/GLM, Kimi, MiniMax, Doubao, Grok, SiliconCloud, OpenRouter, Ollama)",
       "source": "https://github.com/lobehub/lobe-icons",
       "texts": [
         "licenses/texts/lobe-icons-MIT.txt"
@@ -471,7 +530,7 @@
     {
       "id": "PCL English font",
       "files": [
-        "modern/Main/Resources/Font.ttf"
+        "desktop/Shared/Main/Resources/Font.ttf"
       ],
       "source": "https://github.com/Meloong-Git/PCL",
       "reason": "Inherited bytes match the original resource; the name table has no copyright/license fields. Keep as inherited PCL asset pending font-specific provenance."
@@ -479,8 +538,8 @@
     {
       "id": "DragHelper article",
       "files": [
-        "modern/Main/Modules/ThirdParty/DragHelper.cs",
-        "PCLCS/Startup/LegacyWindowDragNative.cs"
+        "desktop/Shared/Main/Modules/ThirdParty/DragHelper.cs",
+        "PCLLF.Platform.Windows/Startup/LegacyWindowDragNative.cs"
       ],
       "source": "https://blog.csdn.net/simpleman2000/article/details/140952294",
       "reason": "Attribution is retained; the article could not be retrieved to verify its applicable code terms. No new license is inferred."
@@ -499,6 +558,8 @@
       "id": "Inherited/new artwork and help assets",
       "files": [
         "modern/Main/Images",
+        "desktop/Shared/Features/Agent/Images",
+        "desktop/Shared/Main/Images",
         "Plain Craft Launcher 2/Resources/Help.zip"
       ],
       "source": "NOTICE.md",

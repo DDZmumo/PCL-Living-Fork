@@ -294,6 +294,7 @@ internal sealed partial class GlassAccountWorkspace
             try
             {
                 SetSiteBusy(true, .25, LauncherText.Get("正在连接验证服务器"));
+                using var approval = new GlassSkinSites.InteractiveConsent();
                 var result = await GlassSkinSites.SignIn(address, user, password, remember.IsChecked == true,
                     (original, destination) => Current() && GlassSkinSites.ConfirmCrossOriginDestination(original, destination),
                     transport);

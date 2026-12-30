@@ -21,30 +21,30 @@ internal static class LfRegistryMigrationChecks {
         }
         try {
             using(var official=Open("PCL",true,false)!) {
-                official.SetValue("LoginMsJson","official-account-sentinel",RegistryValueKind.String);
-                official.SetValue("CacheMsV2OAuthRefresh","official-session-sentinel",RegistryValueKind.String);
-                official.SetValue("Identify","shared-seed",RegistryValueKind.String);
-                official.SetValue("CacheMsV2OAuthRefresh_LF","opaque-lf-session",RegistryValueKind.String);
-                official.SetValue("LaunchPersonalOptionsSync","True",RegistryValueKind.String);
-                official.SetValue("UiLaunchMoreSettings","True",RegistryValueKind.String);
-                official.SetValue("UnrelatedFutureKey",new byte[]{1,2,3},RegistryValueKind.Binary);
+                official.SetValue("LoginMsJson","official-account-sentinel",SettingValueKind.String);
+                official.SetValue("CacheMsV2OAuthRefresh","official-session-sentinel",SettingValueKind.String);
+                official.SetValue("Identify","shared-seed",SettingValueKind.String);
+                official.SetValue("CacheMsV2OAuthRefresh_LF","opaque-lf-session",SettingValueKind.String);
+                official.SetValue("LaunchPersonalOptionsSync","True",SettingValueKind.String);
+                official.SetValue("UiLaunchMoreSettings","True",SettingValueKind.String);
+                official.SetValue("UnrelatedFutureKey",new byte[]{1,2,3},SettingValueKind.Binary);
             }
             using(var legacy=Open("PCLDebug",true,false)!) {
-                legacy.SetValue("ToolLauncherUpdateIgnoredTag","v1.0.0",RegistryValueKind.String);
-                legacy.SetValue("LivingPclSharedPreferencesMigrated","True",RegistryValueKind.String);
+                legacy.SetValue("ToolLauncherUpdateIgnoredTag","v1.0.0",SettingValueKind.String);
+                legacy.SetValue("LivingPclSharedPreferencesMigrated","True",SettingValueKind.String);
             }
             using(var lf=Open(LfRegistryStorage.Folder,true,false)!) {
-                lf.SetValue("UiLaunchMoreSettings","False",RegistryValueKind.String);
-                lf.SetValue("BackupStorageRoot",@"D:\ExampleBackup",RegistryValueKind.String);
+                lf.SetValue("UiLaunchMoreSettings","False",SettingValueKind.String);
+                lf.SetValue("BackupStorageRoot",@"D:\ExampleBackup",SettingValueKind.String);
             }
             var router=new LfRegistryStorage(Open);router.EnsureMigrated();
             using(var official=Open("PCL",false,false)!)using(var lf=Open(LfRegistryStorage.Folder,false,false)!) {
                 Native.Check((string?)official.GetValue("LoginMsJson")=="official-account-sentinel" && (string?)official.GetValue("CacheMsV2OAuthRefresh")=="official-session-sentinel" && (string?)official.GetValue("Identify")=="shared-seed", "Migration changed official credentials or the shared identity.");
                 Native.Check(official.GetValue("CacheMsV2OAuthRefresh_LF") is null && official.GetValue("LaunchPersonalOptionsSync") is null && official.GetValue("UiLaunchMoreSettings") is null,"Verified LF source values were not removed.");
                 Native.Check((string?)lf.GetValue("CacheMsV2OAuthRefresh_LF")=="opaque-lf-session" && (string?)lf.GetValue("UiLaunchMoreSettings")=="False" && (string?)lf.GetValue("BackupStorageRoot")==@"D:\ExampleBackup", "LF accounts, authoritative preferences or unrelated new records were overwritten.");
-                Native.Check(official.GetValueKind("UnrelatedFutureKey")==RegistryValueKind.Binary,"Migration touched an unrelated official value.");
+                Native.Check(official.GetValueKind("UnrelatedFutureKey")==SettingValueKind.Binary,"Migration touched an unrelated official value.");
             }
-            using(var account=router.OpenRegistry("PCL",true,true)!)account.SetValue("LoginMsJson_LF","updated-private-session",RegistryValueKind.String);
+            using(var account=router.OpenRegistry("PCL",true,true)!)account.SetValue("LoginMsJson_LF","updated-private-session",SettingValueKind.String);
             using(var lf=Open(LfRegistryStorage.Folder,false,false)!)Native.Check((string?)lf.GetValue("LoginMsJson_LF")=="updated-private-session","Account transaction routing did not use the dedicated node.");
             var backend=Native.Field(Native.Type("PCL.Settings"),"Backend").GetValue(null)!;
             var host=Native.Get(backend,"host")!;

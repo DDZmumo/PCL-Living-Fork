@@ -17,6 +17,7 @@ namespace PCL;
 internal sealed partial class OnboardingBackend
 {
     private static readonly SemaphoreSlim OnboardingSignInGate = new(1);
+    internal static bool SignInPending => OnboardingSignInGate.CurrentCount == 0;
     private static readonly OnboardingResult AccountBusy = new(false, "登录或启动任务尚未结束，请稍后再试。");
     private static OnboardingResult MethodLocked => new(false, LauncherText.Get("此实例已固定登录方式。请在实例设置的「登录方式」中更改。"));
 
@@ -25,14 +26,20 @@ internal sealed partial class OnboardingBackend
         {
             if (OnboardingAccountBusy()) return AccountBusy;
             if (!InstanceLogin.Active.Allows(ModLaunch.McLoginType.Ms)) return MethodLocked;
-            var session = await Task.Run(() => AuthenticateOnboardingMicrosoft(showCode, cancellation), cancellation)
-                .WaitAsync(cancellation).ConfigureAwait(false);
+            using var login = LauncherApplicationServices.Session.Accounts.TryBegin(
+                new(PCLCS.Applications.AccountProvider.Microsoft, null), cancellation: cancellation);
+            if (login == null) return AccountBusy;
+            var session = await Task.Run(() => AuthenticateOnboardingMicrosoft(showCode, login), login.Token)
+                .ConfigureAwait(false);
             return await RunOnboardingAccountCommand(dispatcher, () =>
             {
-                if (OnboardingAccountBusy()) return AccountBusy;
+                if (InstanceLogin.Picking != null || LauncherApplicationServices.IsLaunchActive() ||
+                    LauncherApplicationServices.IsAccountLoaderActive() || LauncherAccountSession.ExternalCharacterSwitchPending) return AccountBusy;
                 if (!InstanceLogin.Active.Allows(ModLaunch.McLoginType.Ms)) return MethodLocked;
-                Settings.SaveMicrosoftSession(session, "", () => cancellation.IsCancellationRequested);
-                if (!LauncherAccountSession.SelectPrimary(ModLaunch.McLoginType.Ms)) return AccountBusy;
+                if (InstanceLogin.Active.Method == null && LauncherAccountSession.Current != ModLaunch.McLoginType.Ms)
+                    session["LoginType"] = ModLaunch.McLoginType.Ms;
+                login.Commit(() => Settings.CommitMicrosoftSession(session, "", () => login.Token.IsCancellationRequested));
+                LauncherAccountSession.RememberMicrosoftSelection();
                 Settings.Set("HintBuy", true);
                 return new OnboardingResult(true, "已登录 Microsoft 账号。");
             }, cancellation).ConfigureAwait(false);
@@ -171,7 +178,7 @@ internal sealed partial class OnboardingBackend
             }
             finally { OnboardingSignInGate.Release(); }
         }
-        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { return new(false, "已取消登录。"); }
+        catch (OperationCanceledException) { return new(false, "已取消登录。"); }
         catch (PCLCS.MicrosoftLoginFailure error)
         {
             Logger.Warn(logMessage + " · " + error.Details, LogBehavior.None);

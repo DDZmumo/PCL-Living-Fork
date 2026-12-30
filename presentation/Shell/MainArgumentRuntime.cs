@@ -1,9 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using MeloongCore;
 using MeloongCore.Extensions;
 using Microsoft.VisualBasic.CompilerServices;
 using PCLCS;
+using PCLCS.Applications;
 
 namespace PCLLF.Presentation.Shell;
 
@@ -23,6 +25,22 @@ public sealed class MainArgumentHost {
     public int LegacyLogin, MsLogin = 5, NideLogin = 2, AuthLogin = 3;
     public Func<string> RandomHint = null!, RandomCave = null!;
     public Func<string, object?> Setting = null!;
+
+    internal MainArgumentHost BindLaunch(LaunchRequest request, McVersion version, IReadOnlyDictionary<string, string?> settings) {
+        // Keep runtime-only login/Java values and the UI's live host independent.
+        var launch = (MainArgumentHost)MemberwiseClone();
+        launch.MinecraftFolder = () => PathUtils.AddSlashSuffix(request.Root.LogicalPath);
+        launch.InstanceLoaded = () => true;
+        launch.InstancePath = () => PathUtils.AddSlashSuffix(request.Version.LogicalPath);
+        launch.InstanceIndie = () => PathUtils.AddSlashSuffix(request.Game.LogicalPath);
+        launch.InstanceName = () => System.IO.Path.GetFileName(request.Version.LogicalPath);
+        launch.VanillaName = () => version.VanillaName;
+        launch.InstanceLoaders = () => version.ModLoaders;
+        launch.LoaderVersion = loader => version.ModLoaderVersions[loader];
+        launch.Setting = key => settings.TryGetValue(key, out var value)
+            ? value : throw new InvalidOperationException("启动参数中的设置未在发起时确认。");
+        return launch;
+    }
 }
 
 public sealed class MainArgumentRuntime {
@@ -31,22 +49,31 @@ public sealed class MainArgumentRuntime {
     private Func<string?, string>? replacer;
     public MainArgumentRuntime(MainArgumentHost host) { this.host = host; }
 
-    public string? Replace(string? text, Func<string, string>? escapeHandler = null, bool replaceTime = true) {
+    // Keep the first escape policy without retaining a per-launch host, its
+    // settings, directory bindings or template strings in the cached delegate.
+    private static Func<string?, string> CreateReplacer(Func<string, string>? escapeHandler) => value => {
+        if (value is null) return "";
+        if (escapeHandler is null) return value;
+        if (value.Contains(":\\")) {
+            bool folder = value.EndsWithF("\\") || value.EndsWithF("/");
+            value = PathUtils.ToShortPath(value);
+            if (folder) value = PathUtils.AddSlashSuffix(value);
+        }
+        return escapeHandler(value);
+    };
+
+    public string? Replace(string? text, Func<string, string>? escapeHandler = null, bool replaceTime = true) =>
+        ReplaceCore(host, text, escapeHandler, replaceTime);
+
+    public string ReplaceLaunchArgument(string text, bool replaceTime, LaunchRequest request, McVersion version,
+        IReadOnlyDictionary<string, string?> settings) =>
+        ReplaceCore(host.BindLaunch(request, version, settings), text, null, replaceTime)!;
+
+    private string? ReplaceCore(MainArgumentHost host, string? text, Func<string, string>? escapeHandler, bool replaceTime) {
         if (text is null || !text.Contains("{")) return text;
         // LF's Static local captures the escape handler of the FIRST qualifying call.
         // Do not silently change this to a fresh per-call replacer during an equivalent migration.
-        lock (replaceGate) {
-            replacer ??= value => {
-                if (value is null) return "";
-                if (escapeHandler is null) return value;
-                if (value.Contains(":\\")) {
-                    bool folder = value.EndsWithF("\\") || value.EndsWithF("/");
-                    value = PathUtils.ToShortPath(value);
-                    if (folder) value = PathUtils.AddSlashSuffix(value);
-                }
-                return escapeHandler(value);
-            };
-        }
+        lock (replaceGate) replacer ??= CreateReplacer(escapeHandler);
         Func<string?, string> replace = replacer;
         text = text.Replace("{pcl_version}", replace(host.VersionName()));
         text = text.Replace("{pcl_version_code}", replace(Conversions.ToString(host.VersionCode())));

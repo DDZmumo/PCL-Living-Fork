@@ -25,7 +25,7 @@ namespace PCL
     public partial class Application
     {
 
-        // ¿ªÊ¼
+        // å¼€å§‹
         private void Application_Startup(object sender, StartupEventArgs e)
         {
             try
@@ -35,15 +35,15 @@ namespace PCL
                 bool UtilityCommand = e.Args.Length > 0 && new[] { "--update", "--gpu", "--memory" }.Contains(e.Args[0]);
                 if (!UtilityCommand)
                     WaitingMutex(e);
-                // ÏÈÇ¨ÒÆ¾É·ÖÖ§µÄ¼æÈİÆ«ºÃ£¬ÔÙ³õÊ¼»¯ÅäÖÃ»º´æ£»Ö®ºóÓë¹Ù·½ PCL Ö±½Ó¹²ÓÃ´æ´¢¡£
+                // å…ˆè¿ç§»æ—§åˆ†æ”¯çš„å…¼å®¹åå¥½ï¼Œå†åˆå§‹åŒ–é…ç½®ç¼“å­˜ï¼›ä¹‹åä¸å®˜æ–¹ PCL ç›´æ¥å…±ç”¨å­˜å‚¨ã€‚
                 if (!UtilityCommand)
                     Settings.ImportLegacyPclPreferences();
-                // ºËĞÄ³õÊ¼»¯
+                // æ ¸å¿ƒåˆå§‹åŒ–
                 MeloongCore.Main.Init("PCL");
-                MeloongCore.Wpf.Main.Init();
-                if (!(e.Args.Contains("--update") || e.Args.Contains("--gpu") || e.Args.Contains("--memory"))) // ÈôÊÇÍ¨¹ıÃüÁîĞĞµ÷ÓÃ£¬Ôò²»¼ì²éµ¥Àı¡¢²»ÂÖ»»ÈÕÖ¾£¨#9137£©
+                PCLLF.Classic.ClassicFrontend.EnsureWpfInitialized();
+                if (!(e.Args.Contains("--update") || e.Args.Contains("--gpu") || e.Args.Contains("--memory"))) // è‹¥æ˜¯é€šè¿‡å‘½ä»¤è¡Œè°ƒç”¨ï¼Œåˆ™ä¸æ£€æŸ¥å•ä¾‹ã€ä¸è½®æ¢æ—¥å¿—ï¼ˆ#9137ï¼‰
                 {
-                    Logger.Instance = new PclLogger { MinLevel = ModBase.ModeDebug ? LogLevel.Trace : LogLevel.Info };
+                    Logger.Instance = new PclLogger { Host = ClassicShellFactory.Host, MinLevel = ModBase.ModeDebug ? LogLevel.Trace : LogLevel.Info };
                     Settings.ImportCompatiblePclAccounts();
                     try
                     {
@@ -51,7 +51,7 @@ namespace PCL
                     }
                     catch
                     {
-                        Logger.Warn("¾É°æÎ¢Èí»º´æÉı¼¶Î´Íê³É£¬Ô­ÓĞÊı¾İÒÑ±£Áô¡£");
+                        Logger.Warn("æ—§ç‰ˆå¾®è½¯ç¼“å­˜å‡çº§æœªå®Œæˆï¼ŒåŸæœ‰æ•°æ®å·²ä¿ç•™ã€‚");
                     }
                     var IconRepair = new Thread(ModMinecraft.RepairSharedMinecraftIcons) { IsBackground = true, Name = "Repair Shared Minecraft Icons", Priority = ThreadPriority.BelowNormal };
                     IconRepair.Start();
@@ -63,7 +63,7 @@ namespace PCL
                             }
                             catch (Exception ex)
                             {
-                                Logger.Warn(ex, "»Ö¸´¸öÈËÓÎÏ·ÉèÖÃÊ§°Ü");
+                                Logger.Warn(ex, "æ¢å¤ä¸ªäººæ¸¸æˆè®¾ç½®å¤±è´¥");
                             }
                             try
                             {
@@ -71,14 +71,14 @@ namespace PCL
                             }
                             catch (Exception ex)
                             {
-                                Logger.Warn(ex, "»Ö¸´×î½ü´æµµ¼ÇÂ¼Ê§°Ü");
+                                Logger.Warn(ex, "æ¢å¤æœ€è¿‘å­˜æ¡£è®°å½•å¤±è´¥");
                             }
                             ModBase.RunInUi(() => ModMain.FrmLaunchRight?.RefreshRecentWorlds());
                         }, "Recover Local Game Data", ThreadPriority.BelowNormal);
                 }
-                // ÌáÉıÖ÷Ïß³ÌÓÅÏÈ¼¶
+                // æå‡ä¸»çº¿ç¨‹ä¼˜å…ˆçº§
                 Thread.CurrentThread.Priority = ThreadPriority.Highest;
-                // Ö´ĞĞ¿ª·¢°æ²âÊÔ
+                // æ‰§è¡Œå¼€å‘ç‰ˆæµ‹è¯•
                 if (ModBase.BuildType == ModBase.BuildTypes.Debug)
                 {
                     try
@@ -87,10 +87,10 @@ namespace PCL
                     }
                     catch (Exception ex)
                     {
-                        Logger.Error(ex, "¿ª·¢ÕßÄ£Ê½²âÊÔ³ö´í", LogBehavior.Alert);
+                        Logger.Error(ex, "å¼€å‘è€…æ¨¡å¼æµ‹è¯•å‡ºé”™", LogBehavior.Alert);
                     }
                 }
-                // µ±Ç° C# ²úÆ·ÓÉ .NET10 Desktop ËŞÖ÷ÔËĞĞ£»²»ÔÙÒªÇó¶îÍâ°²×° CLR4¡£
+                // å½“å‰ C# äº§å“ç”± .NET10 Desktop å®¿ä¸»è¿è¡Œï¼›ä¸å†è¦æ±‚é¢å¤–å®‰è£… CLR4ã€‚
                 try
                 {
                     if (Environment.Version.Major < 10)
@@ -98,20 +98,20 @@ namespace PCL
                 }
                 catch (Exception ex)
                 {
-                    Logger.Warn(ex, "¼ì²é .NET ÔËĞĞÊ±°æ±¾Ê§°Ü");
+                    Logger.Warn(ex, "æ£€æŸ¥ .NET è¿è¡Œæ—¶ç‰ˆæœ¬å¤±è´¥");
                 }
-                // ¼ì²é²ÎÊıµ÷ÓÃ
+                // æ£€æŸ¥å‚æ•°è°ƒç”¨
                 if (e.Args.Length > 0)
                 {
                     if (e.Args[0] == "--update")
                     {
-                        // ¹Ì¶¨°æ±¾²»½ÓÊÜ¹Ù·½¸üĞÂ£¬Ò²²»´¦Àí¸üĞÂÎÄ¼şÌæ»»²ÎÊı¡£
-                        Logger.Info("ÒÑ¾Ü¾øÆô¶¯Æ÷¸üĞÂ£º±¾°æ±¾ÒÑ½ûÓÃ¹Ù·½¸üĞÂ¡£");
+                        // å›ºå®šç‰ˆæœ¬ä¸æ¥å—å®˜æ–¹æ›´æ–°ï¼Œä¹Ÿä¸å¤„ç†æ›´æ–°æ–‡ä»¶æ›¿æ¢å‚æ•°ã€‚
+                        Logger.Info("å·²æ‹’ç»å¯åŠ¨å™¨æ›´æ–°ï¼šæœ¬ç‰ˆæœ¬å·²ç¦ç”¨å®˜æ–¹æ›´æ–°ã€‚");
                         Environment.Exit((int)ModBase.ProcessReturnValues.Fail);
                     }
                     else if (e.Args[0] == "--gpu")
                     {
-                        // µ÷ÕûÏÔ¿¨ÉèÖÃ
+                        // è°ƒæ•´æ˜¾å¡è®¾ç½®
                         try
                         {
                             ModMain.SetGPUPreference(e.Args[1].Trim('"'));
@@ -124,14 +124,14 @@ namespace PCL
                     }
                     else if (e.Args[0] == "--memory")
                     {
-                        // ÄÚ´æÓÅ»¯
+                        // å†…å­˜ä¼˜åŒ–
                         try
                         {
-                            Environment.Exit(MemoryOptimizationOperation.ExecuteHelper(() => (long)My.MyWpfExtension.Computer.Info.AvailablePhysicalMemory, () => PageOtherTest.MemoryOptimizeInternal(false)));
+                            Environment.Exit(MemoryOptimizationOperation.ExecuteHelper(() => (long)global::PCL.LauncherApplicationServices.Memory.AvailablePhysicalMemory, () => PageOtherTest.MemoryOptimizeInternal(false)));
                         }
                         catch (Exception ex)
                         {
-                            Interaction.MsgBox(ex.Message, MsgBoxStyle.Critical, LauncherText.Get("ÄÚ´æÓÅ»¯Ê§°Ü"));
+                            Interaction.MsgBox(ex.Message, MsgBoxStyle.Critical, LauncherText.Get("å†…å­˜ä¼˜åŒ–å¤±è´¥"));
                             Environment.Exit(MemoryOptimizationOperation.FailedExitCode);
                         }
                     }
@@ -139,7 +139,7 @@ namespace PCL
                 // Reading UiLanguage can migrate LF account keys. Utility processes must exit before this read.
                 LauncherText.Initialize(Settings.Get<string>(LauncherText.Setting));
                 StartupFontWarmup.Run();
-                // ³õÊ¼»¯ÎÄ¼ş½á¹¹
+                // åˆå§‹åŒ–æ–‡ä»¶ç»“æ„
                 try
                 {
                     DirectoryUtils.Create(Paths.Base + @"PCL\Pictures\");
@@ -148,7 +148,7 @@ namespace PCL
                 }
                 catch (Exception ex)
                 {
-                    Interaction.MsgBox($@"PCL Ã»ÓĞ¶Ôµ±Ç°ÎÄ¼ş¼ĞµÄÈ¨ÏŞ£¨{Paths.Base}PCL\£©£¬Çë³¢ÊÔ£º" + Constants.vbCrLf + "1. ½« PCL ÒÆ¶¯µ½ÆäËûÎÄ¼ş¼Ğ" + (PathUtils.GetDiskName(Paths.Base) is { } arg1 && arg1 == 'C' ? "£¬ÀıÈç C ÅÌºÍ×ÀÃæÒÔÍâµÄÆäËûÎ»ÖÃ¡£" : "¡£") + Constants.vbCrLf + "2. É¾³ıµ±Ç°Ä¿Â¼ÖĞµÄ PCL ÎÄ¼ş¼Ğ£¬È»ºóÔÙÊÔ¡£" + Constants.vbCrLf + "3. ÓÒ¼ü PCL Ñ¡ÔñÊôĞÔ£¬´ò¿ª ¼æÈİĞÔ ÖĞµÄ ÒÔ¹ÜÀíÔ±Éí·İÔËĞĞ´Ë³ÌĞò¡£", MsgBoxStyle.Critical, LauncherText.Get("ÔËĞĞ»·¾³´íÎó"));
+                    Interaction.MsgBox($@"PCL æ²¡æœ‰å¯¹å½“å‰æ–‡ä»¶å¤¹çš„æƒé™ï¼ˆ{Paths.Base}PCL\ï¼‰ï¼Œè¯·å°è¯•ï¼š" + Constants.vbCrLf + "1. å°† PCL ç§»åŠ¨åˆ°å…¶ä»–æ–‡ä»¶å¤¹" + (PathUtils.GetDiskName(Paths.Base) is { } arg1 && arg1 == 'C' ? "ï¼Œä¾‹å¦‚ C ç›˜å’Œæ¡Œé¢ä»¥å¤–çš„å…¶ä»–ä½ç½®ã€‚" : "ã€‚") + Constants.vbCrLf + "2. åˆ é™¤å½“å‰ç›®å½•ä¸­çš„ PCL æ–‡ä»¶å¤¹ï¼Œç„¶åå†è¯•ã€‚" + Constants.vbCrLf + "3. å³é”® PCL é€‰æ‹©å±æ€§ï¼Œæ‰“å¼€ å…¼å®¹æ€§ ä¸­çš„ ä»¥ç®¡ç†å‘˜èº«ä»½è¿è¡Œæ­¤ç¨‹åºã€‚", MsgBoxStyle.Critical, LauncherText.Get("è¿è¡Œç¯å¢ƒé”™è¯¯"));
                     Environment.Exit((int)ModBase.ProcessReturnValues.Cancel);
                 }
 
@@ -164,50 +164,51 @@ namespace PCL
                 {
                     if (PathUtils.IsSame(ModBase.PathTemp, LauncherRuntimePaths.DefaultTempFolder))
                     {
-                        ModMain.MyMsgBox("PCL ÎŞ·¨·ÃÎÊ»º´æÎÄ¼ş¼Ğ£¬¿ÉÄÜµ¼ÖÂ³ÌĞò³ö´í»òÎŞ·¨Õı³£Ê¹ÓÃ£¡" + Constants.vbCrLf + Constants.vbCrLf + "´íÎóÔ­Òò£º" + ex.GetDisplay(true), LauncherText.Get("»º´æÎÄ¼ş¼Ğ²»¿ÉÓÃ"));
+                        ModMain.MyMsgBox("PCL æ— æ³•è®¿é—®ç¼“å­˜æ–‡ä»¶å¤¹ï¼Œå¯èƒ½å¯¼è‡´ç¨‹åºå‡ºé”™æˆ–æ— æ³•æ­£å¸¸ä½¿ç”¨ï¼" + Constants.vbCrLf + Constants.vbCrLf + "é”™è¯¯åŸå› ï¼š" + ex.GetDisplay(true), LauncherText.Get("ç¼“å­˜æ–‡ä»¶å¤¹ä¸å¯ç”¨"));
                     }
                     else
                     {
-                        ModMain.MyMsgBox("ÊÖ¶¯ÉèÖÃµÄ»º´æÎÄ¼ş¼Ğ²»¿ÉÓÃ£¬PCL ½«Ê¹ÓÃÄ¬ÈÏ»º´æÎÄ¼ş¼Ğ¡£" + Constants.vbCrLf + Constants.vbCrLf + "´íÎóÔ­Òò£º" + ex.GetDisplay(true), LauncherText.Get("»º´æÎÄ¼ş¼Ğ²»¿ÉÓÃ"));
+                        ModMain.MyMsgBox("æ‰‹åŠ¨è®¾ç½®çš„ç¼“å­˜æ–‡ä»¶å¤¹ä¸å¯ç”¨ï¼ŒPCL å°†ä½¿ç”¨é»˜è®¤ç¼“å­˜æ–‡ä»¶å¤¹ã€‚" + Constants.vbCrLf + Constants.vbCrLf + "é”™è¯¯åŸå› ï¼š" + ex.GetDisplay(true), LauncherText.Get("ç¼“å­˜æ–‡ä»¶å¤¹ä¸å¯ç”¨"));
                         ModBase.PathTemp = LauncherRuntimePaths.DefaultTempFolder;
                         goto RetryCacheCheck;
                     }
                 }
                 DirectoryUtils.Create(ModBase.PathTemp + @"Cache\");
                 DirectoryUtils.Create(Paths.AppDataThenName);
-                // ÉèÖÃ ToolTipService Ä¬ÈÏÖµ
+                // è®¾ç½® ToolTipService é»˜è®¤å€¼
                 ToolTipService.InitialShowDelayProperty.OverrideMetadata(typeof(DependencyObject), new FrameworkPropertyMetadata(100));
-                // ÉèÖÃÍøÂçÅäÖÃÄ¬ÈÏÖµ
+                // è®¾ç½®ç½‘ç»œé…ç½®é»˜è®¤å€¼
                 ServicePointManager.Expect100Continue = false;
                 ServicePointManager.DefaultConnectionLimit = 10000;
                 ServicePointManager.UseNagleAlgorithm = false;
                 ServicePointManager.EnableDnsRoundRobin = true;
                 ServicePointManager.ReusePort = true;
-                if (Environment.OSVersion.Version < new Version(6, 2)) // Windows 7 »ØÍË£¨#8519£©
+                if (Environment.OSVersion.Version < new Version(6, 2)) // Windows 7 å›é€€ï¼ˆ#8519ï¼‰
                 {
                     ServicePointManager.SecurityProtocol = SecurityProtocolType.Ssl3 | SecurityProtocolType.Tls | SecurityProtocolType.Tls11 | SecurityProtocolType.Tls12;
                 }
-                // »ù´¡ĞÅÏ¢
-                Logger.Info($"³ÌĞò°æ±¾£º{ModBase.VersionDisplay} ({ModBase.VersionCode}{(string.IsNullOrEmpty(ModBase.CommitHash) ? "" : $"£¬#{ModBase.CommitHash}")})");
-                Logger.Info($"Ê¶±ğÂë£º{ModBase.Identify}");
-                Logger.Info($"³ÌĞòÂ·¾¶£º{ModBase.PathExe}");
-                Logger.Info($"ÏµÍ³±àÂë£º{(global::PCL.Compatibility.WindowsRuntimeDefaults.WindowsDefaultEncoding.HeaderName)} ({(global::PCL.Compatibility.WindowsRuntimeDefaults.WindowsDefaultEncoding.CodePage)}, GBK={ModBase.IsGBKEncoding})");
-                Logger.Info($"¹ÜÀíÔ±È¨ÏŞ£º{WindowsUtils.HasAdminRole()}");
-                // ¼ì²âÒì³£»·¾³
+                // åŸºç¡€ä¿¡æ¯
+                Logger.Info($"ç¨‹åºç‰ˆæœ¬ï¼š{ModBase.VersionDisplay} ({ModBase.VersionCode}{(string.IsNullOrEmpty(ModBase.CommitHash) ? "" : $"ï¼Œ#{ModBase.CommitHash}")})");
+                Logger.Info($"è¯†åˆ«ç ï¼š{ModBase.Identify}");
+                Logger.Info($"ç¨‹åºè·¯å¾„ï¼š{ModBase.PathExe}");
+                Logger.Info($"ç³»ç»Ÿç¼–ç ï¼š{(global::PCL.Compatibility.WindowsRuntimeDefaults.WindowsDefaultEncoding.HeaderName)} ({(global::PCL.Compatibility.WindowsRuntimeDefaults.WindowsDefaultEncoding.CodePage)}, GBK={ModBase.IsGBKEncoding})");
+                Logger.Info($"ç®¡ç†å‘˜æƒé™ï¼š{WindowsUtils.HasAdminRole()}");
+                // æ£€æµ‹å¼‚å¸¸ç¯å¢ƒ
                 if (Paths.Base.Contains(Path.GetTempPath()) || Paths.Base.Contains(@"AppData\Local\Temp\"))
                 {
-                    ModMain.MyMsgBox("Çë½« PCL ´ÓÑ¹Ëõ°üÖĞ½âÑ¹ºóÔÙÊ¹ÓÃ£¡" + Constants.vbCrLf + "Èç¹û²»»á½âÑ¹£¬¿ÉÒÔÔÚÍøÉÏÑ°ÕÒ½Ì³Ì¡£", LauncherText.Get("ĞèÒª½âÑ¹£¡"), LauncherText.Get("ÎÒÖªµÀÁË"), IsWarn: true, ForceWait: true);
+                    ModMain.MyMsgBox("è¯·å°† PCL ä»å‹ç¼©åŒ…ä¸­è§£å‹åå†ä½¿ç”¨ï¼" + Constants.vbCrLf + "å¦‚æœä¸ä¼šè§£å‹ï¼Œå¯ä»¥åœ¨ç½‘ä¸Šå¯»æ‰¾æ•™ç¨‹ã€‚", LauncherText.Get("éœ€è¦è§£å‹ï¼"), LauncherText.Get("æˆ‘çŸ¥é“äº†"), IsWarn: true, ForceWait: true);
                     FormMain.EndProgramForce(ModBase.ProcessReturnValues.Cancel);
                 }
                 if (!Environment.Is64BitOperatingSystem)
                 {
-                    ModMain.MyMsgBox("PCL ºÍĞÂ°æ Minecraft ¾ù²»ÔÙÖ§³Ö 32 Î»ÏµÍ³£¬ÇëÖØ×°Îª 64 Î»ÏµÍ³ºóÔÙ½øĞĞÓÎÏ·£¡", LauncherText.Get("»·¾³¾¯¸æ"), LauncherText.Get("ÎÒÖªµÀÁË"), IsWarn: true, ForceWait: true);
+                    ModMain.MyMsgBox("PCL å’Œæ–°ç‰ˆ Minecraft å‡ä¸å†æ”¯æŒ 32 ä½ç³»ç»Ÿï¼Œè¯·é‡è£…ä¸º 64 ä½ç³»ç»Ÿåå†è¿›è¡Œæ¸¸æˆï¼", LauncherText.Get("ç¯å¢ƒè­¦å‘Š"), LauncherText.Get("æˆ‘çŸ¥é“äº†"), IsWarn: true, ForceWait: true);
                     FormMain.EndProgramForce(ModBase.ProcessReturnValues.Cancel);
                 }
-                // ¼ÆÊ±
-                Logger.Info($"µÚÒ»½×¶Î¼ÓÔØÓÃÊ±£º{ModBase.GetTimeMs() - ModBase.ApplicationStartTick} ms");
+                // è®¡æ—¶
+                Logger.Info($"ç¬¬ä¸€é˜¶æ®µåŠ è½½ç”¨æ—¶ï¼š{ModBase.GetTimeMs() - ModBase.ApplicationStartTick} ms");
                 ModBase.ApplicationStartTick = ModBase.GetTimeMs();
-                ModAnimation.AniControlEnabled += 1;
+                if (Environment.ProcessPath is { } executable)
+                    _ = LauncherUpdateCleanup.AfterStartupAsync(executable);
             }
             catch (Exception ex)
             {
@@ -219,13 +220,13 @@ namespace PCL
                 catch
                 {
                 }
-                Interaction.MsgBox(ex.GetDisplay(true) + Constants.vbCrLf + "PCL ËùÔÚÂ·¾¶£º" + (string.IsNullOrEmpty(FilePath) ? "»ñÈ¡Ê§°Ü" : FilePath), MsgBoxStyle.Critical, LauncherText.Get("PCL ³õÊ¼»¯´íÎó"));
+                Interaction.MsgBox(ex.GetDisplay(true) + Constants.vbCrLf + "PCL æ‰€åœ¨è·¯å¾„ï¼š" + (string.IsNullOrEmpty(FilePath) ? "è·å–å¤±è´¥" : FilePath), MsgBoxStyle.Critical, LauncherText.Get("PCL åˆå§‹åŒ–é”™è¯¯"));
                 FormMain.EndProgramForce(ModBase.ProcessReturnValues.Exception);
             }
         }
         /// <summary>
-    /// ÒªÇó³ÌĞòÒÔµ¥ÀıÔËĞĞ¡£
-    /// Èç¹ûÒÑÔÚÔËĞĞ£¬Ôò½«Æä´°¿ÚÍÏ³öÀ´²¢²¥·ÅÌáÊ¾Òô£¬È»ºó½áÊøµ±Ç°½ø³Ì¡£
+    /// è¦æ±‚ç¨‹åºä»¥å•ä¾‹è¿è¡Œã€‚
+    /// å¦‚æœå·²åœ¨è¿è¡Œï¼Œåˆ™å°†å…¶çª—å£æ‹–å‡ºæ¥å¹¶æ’­æ”¾æç¤ºéŸ³ï¼Œç„¶åç»“æŸå½“å‰è¿›ç¨‹ã€‚
     /// </summary>
         private static void WaitingMutex(StartupEventArgs e)
         {
@@ -235,32 +236,33 @@ namespace PCL
                 SessionLease = LauncherSessionLock.TryAcquireLauncher(Timeout);
                 if (SessionLease is not null)
                     return;
-                // ÒÑÓĞ PCL-LF ÊµÀıÊ±ÓÅÏÈ»½ĞÑËü¡£
-                // Æô¶¯¹ı³Ì¿ÉÄÜÉĞÎ´´´½¨Ö÷´°¿Ú£¬¶ÌÔİÖØÊÔÒÔ±ÜÃâ²¢·¢Æô¶¯Ê±ÕÒ²»µ½´°¿Ú¡£
+                // å·²æœ‰ PCL-LF å®ä¾‹æ—¶ä¼˜å…ˆå”¤é†’å®ƒã€‚
+                // å¯åŠ¨è¿‡ç¨‹å¯èƒ½å°šæœªåˆ›å»ºä¸»çª—å£ï¼ŒçŸ­æš‚é‡è¯•ä»¥é¿å…å¹¶å‘å¯åŠ¨æ—¶æ‰¾ä¸åˆ°çª—å£ã€‚
                 if (LauncherWindowActivation.TryActivateExistingWindow())
                 {
                     Interaction.Beep();
                 }
                 else
                 {
-                    MessageBox.Show("PCL Living Fork ÒÑÔÚÔËĞĞ£¬µ«Î´ÄÜ»½ĞÑÆä´°¿Ú¡£ÇëÇĞ»»µ½ÕıÔÚÔËĞĞµÄ PCL-LF£¬»òÍË³öºóÖØÊÔ¡£", "Æô¶¯Æ÷ÕıÔÚÔËĞĞ", MessageBoxButton.OK, MessageBoxImage.Information);
+                    MessageBox.Show("PCL Living Fork å·²åœ¨è¿è¡Œï¼Œä½†æœªèƒ½å”¤é†’å…¶çª—å£ã€‚è¯·åˆ‡æ¢åˆ°æ­£åœ¨è¿è¡Œçš„ PCL-LFï¼Œæˆ–é€€å‡ºåé‡è¯•ã€‚", "å¯åŠ¨å™¨æ­£åœ¨è¿è¡Œ", MessageBoxButton.OK, MessageBoxImage.Information);
                 }
             }
             catch
             {
-                MessageBox.Show("ÎŞ·¨È·ÈÏ PCL-LF µÄÔËĞĞ×´Ì¬£¬ÇëÍË³öºóÖØÊÔ¡£", "ÎŞ·¨Æô¶¯", MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageBox.Show("æ— æ³•ç¡®è®¤ PCL-LF çš„è¿è¡ŒçŠ¶æ€ï¼Œè¯·é€€å‡ºåé‡è¯•ã€‚", "æ— æ³•å¯åŠ¨", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
             Environment.Exit(2);
         }
         private static LauncherSessionLock SessionLease;
 
-        // ½áÊø
+        // ç»“æŸ
         private void Application_SessionEnding(object sender, SessionEndingCancelEventArgs e)
         {
-            ModMain.FrmMain?.EndProgram(false);
+            if (ClassicShellFactory.Host is { } host) host.EndSession(false);
+            else ModMain.FrmMain?.EndProgram(false);
         }
 
-        // Òì³£
+        // å¼‚å¸¸
         private void Application_DispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
         {
             // Direct statement-resume translation of LF's On Error Resume Next.
@@ -320,7 +322,7 @@ namespace PCL
                             break;
                         case 10:
                             next = 11;
-                            if (!(Detail.Contains("System.Windows.Threading.Dispatcher.Invoke") || Detail.Contains("MS.Internal.AppModel.ITaskbarList.HrInit") || Detail.Contains("Î´ÄÜ¼ÓÔØÎÄ¼ş»ò³ÌĞò¼¯") || Detail.Contains(".NET Framework"))) next = 12;
+                            if (!(Detail.Contains("System.Windows.Threading.Dispatcher.Invoke") || Detail.Contains("MS.Internal.AppModel.ITaskbarList.HrInit") || Detail.Contains("æœªèƒ½åŠ è½½æ–‡ä»¶æˆ–ç¨‹åºé›†") || Detail.Contains(".NET Framework"))) next = 12;
                             break;
                         case 11:
                             next = 13;
@@ -328,7 +330,7 @@ namespace PCL
                             break;
                         case 12:
                             next = 13;
-                            Logger.Error(e.Exception, "³ÌĞò³öÏÖÎ´Öª´íÎó", LogBehavior.AlertThenCrash);
+                            Logger.Error(e.Exception, "ç¨‹åºå‡ºç°æœªçŸ¥é”™è¯¯", LogBehavior.AlertThenCrash);
                             break;
                         default:
                             return;
@@ -342,15 +344,15 @@ namespace PCL
             ModBase.OpenWebsite("https://dotnet.microsoft.com/zh-cn/download/dotnet/10.0");
             if (ex is null)
             {
-                Logger.Error($"µ±Ç° .NET ÔËĞĞ»·¾³Òì³££¬Çë°²×°»òĞŞ¸´ .NET 10 Desktop Runtime£¡{Constants.vbCrLf}ÇëÊ¹ÓÃÓëÆô¶¯Æ÷¼Ü¹¹Ò»ÖÂµÄ Windows Desktop Runtime °²×°³ÌĞò¡£", LogBehavior.AlertThenCrash);
+                Logger.Error($"å½“å‰ .NET è¿è¡Œç¯å¢ƒå¼‚å¸¸ï¼Œè¯·å®‰è£…æˆ–ä¿®å¤ .NET 10 Desktop Runtimeï¼{Constants.vbCrLf}è¯·ä½¿ç”¨ä¸å¯åŠ¨å™¨æ¶æ„ä¸€è‡´çš„ Windows Desktop Runtime å®‰è£…ç¨‹åºã€‚", LogBehavior.AlertThenCrash);
             }
             else
             {
-                Logger.Error(ex, $"µ±Ç° .NET ÔËĞĞ»·¾³Òì³££¬Çë°²×°»òĞŞ¸´ .NET 10 Desktop Runtime£¡{Constants.vbCrLf}ÇëÊ¹ÓÃÓëÆô¶¯Æ÷¼Ü¹¹Ò»ÖÂµÄ Windows Desktop Runtime °²×°³ÌĞò¡£", LogBehavior.AlertThenCrash);
+                Logger.Error(ex, $"å½“å‰ .NET è¿è¡Œç¯å¢ƒå¼‚å¸¸ï¼Œè¯·å®‰è£…æˆ–ä¿®å¤ .NET 10 Desktop Runtimeï¼{Constants.vbCrLf}è¯·ä½¿ç”¨ä¸å¯åŠ¨å™¨æ¶æ„ä¸€è‡´çš„ Windows Desktop Runtime å®‰è£…ç¨‹åºã€‚", LogBehavior.AlertThenCrash);
             }
         }
 
-        // ¶¯Ì¬ DLL ¼ÓÔØ
+        // åŠ¨æ€ DLL åŠ è½½
         internal Application()
         {
             // LF's legacy text/ZIP readers require the Windows code pages before
@@ -363,35 +365,8 @@ namespace PCL
             // Managed dependencies are resolved once by the .NET host from the
             // dependency graph/bundle. Only the native WebP payload is embedded.
         }
-        private static readonly Lazy<bool> WebPReady = new Lazy<bool>(() =>
-        {
-            // .NET's normal resolver can load Imazen without AssemblyResolve.
-            // Bind its native dependency explicitly at the real WebP boundary.
-            string nativePath = Path.Combine(ModBase.PathPure.Value, "libwebp.dll");
-            ModBase.ExtractResources(nativePath, "libwebp64");
-            IntPtr module = NativeLibrary.Load(nativePath);
-            try
-            {
-                NativeLibrary.SetDllImportResolver(typeof(Imazen.WebP.SimpleDecoder).Assembly,
-                    (name, assembly, searchPath) =>
-                        name.Equals("libwebp", StringComparison.OrdinalIgnoreCase) ||
-                        name.Equals("libwebp.dll", StringComparison.OrdinalIgnoreCase) ? module : IntPtr.Zero);
-            }
-            catch
-            {
-                NativeLibrary.Free(module);
-                throw;
-            }
-            // Cached P/Invoke entry points require this handle until process exit.
-            return true;
-        }, LazyThreadSafetyMode.ExecutionAndPublication);
-        internal static void PrepareWebP()
-        {
-            if (PCLLF.Classic.ClassicFrontend.PrepareSharedWebP is { } prepare) prepare();
-            else _ = WebPReady.Value;
-        }
+        internal static void PrepareWebP() => LauncherWebP.Prepare();
 
-        // ¿Ø¼şÄ£°åÊÂ¼ş
         private void MyIconButton_Click(object sender, EventArgs e) => DeleteSavedAccount(sender);
 
         internal static void DeleteSavedAccount(object sender)
@@ -402,7 +377,7 @@ namespace PCL
                 {
                     case ModLaunch.McLoginType.Ms:
                         {
-                            // Î¢Èí
+                            // å¾®è½¯
                             Settings.UpdateMicrosoftAccounts(Accounts => Accounts.Property(Conversions.ToString(((dynamic)sender).Tag), StringComparison.OrdinalIgnoreCase)?.Remove());
                             if (object.ReferenceEquals(ModMain.FrmLoginMs.ComboAccounts.SelectedItem, ((dynamic)sender).Parent))
                                 ModMain.FrmLoginMs.ComboAccounts.SelectedIndex = 0;
@@ -411,7 +386,7 @@ namespace PCL
                         }
                     case ModLaunch.McLoginType.Legacy:
                         {
-                            // ÀëÏß
+                            // ç¦»çº¿
                             var Names = Settings.UpdateLegacyNames(Items => Items.RemoveAll(Name => Name.Equals(Conversions.ToString(((dynamic)sender).Tag), StringComparison.OrdinalIgnoreCase)));
                             ModMain.FrmLoginLegacy.ComboName.ItemsSource = Names;
                             ModMain.FrmLoginLegacy.ComboName.Text = Names.Any() ? Names[0] : "";
@@ -422,7 +397,7 @@ namespace PCL
             }
             catch
             {
-                Logger.Error("ÕËºÅ¼ÇÂ¼Î´ÄÜ±£´æ£¬Ô­ÓĞ¼ÇÂ¼ÒÑ±£Áô¡£ÇëÉÔºóÖØÊÔ¡£", LogBehavior.Toast);
+                Logger.Error("è´¦å·è®°å½•æœªèƒ½ä¿å­˜ï¼ŒåŸæœ‰è®°å½•å·²ä¿ç•™ã€‚è¯·ç¨åé‡è¯•ã€‚", LogBehavior.Toast);
             }
         }
 

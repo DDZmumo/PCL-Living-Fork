@@ -358,7 +358,7 @@ public static partial class MmcRuntimeLaunchBuilder {
             redacted.Append(value);
         }
     }
-    private static void ValidateJvm(IReadOnlyList<string> tokens) {
+    internal static void ValidateJvm(IReadOnlyList<string> tokens) {
         bool operand = false;
         foreach (string token in tokens) {
             if (token.StartsWith('@')) Fail("MMC_RUNTIME_UNBOUND_INPUT", "Unbound JVM argument files are unsupported even as option operands.");
@@ -370,7 +370,7 @@ public static partial class MmcRuntimeLaunchBuilder {
         }
         if (operand) Fail("MMC_RUNTIME_ARGUMENT", "A JVM option is missing its required single argument token.");
     }
-    private static void ValidateExtraGame(ImmutableArray<string> tokens) {
+    internal static void ValidateExtraGame(ImmutableArray<string> tokens) {
         // Additive tweakers remain tokens and join RequiredClasses below; the host must
         // inspect their presence/absence in every locked classpath JAR before launch.
         foreach (string token in tokens) if (new[] { "--username", "--uuid", "--accessToken", "--session", "--userType", "--userProperties", "--gameDir", "--assetsDir", "--assetIndex" }.Any(flag => token == flag || token.StartsWith(flag + "=", StringComparison.Ordinal)))

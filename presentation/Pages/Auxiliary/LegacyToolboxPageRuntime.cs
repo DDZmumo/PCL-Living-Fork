@@ -112,15 +112,15 @@ public sealed class LegacyToolboxPageRuntime<TFile, TDownload, TSave, TCombo>
     {
         if (Host.AcquireCleanup() != 0)
             return;
-        Host.NewThread(() =>
+        void Clean()
         {
-            Common.InUi(() =>
-            {
-                if (Host.CurrentPage()is not null)
-                    Host.CurrentPage()!.View.Clear().IsEnabled = false;
-            });
             try
             {
+                Common.InUi(() =>
+                {
+                    if (Host.CurrentPage() is not null)
+                        Host.CurrentPage()!.View.Clear().IsEnabled = false;
+                });
                 if (GameFilesBusy())
                 {
                     Common.Hint("请先关闭游戏，并等待启动和下载任务结束。", LegacySetupHint.Blue, true);
@@ -163,7 +163,9 @@ public sealed class LegacyToolboxPageRuntime<TFile, TDownload, TSave, TCombo>
                         Host.CurrentPage()!.View.Clear().IsEnabled = true;
                 });
             }
-        }, "Game Rubbish Clear");
+        }
+        try { Host.NewThread(() => Clean(), "Game Rubbish Clear"); }
+        catch { Host.ReleaseCleanup(); throw; }
     }
 
     public void MemoryOptimize(bool showHint)

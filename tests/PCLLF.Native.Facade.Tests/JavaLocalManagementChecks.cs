@@ -81,8 +81,8 @@ internal static class JavaLocalManagementChecks {
         string alias = Path.Combine(aliasHome, "bin");
         Junction(aliasHome, Path.GetDirectoryName(temurin)!);
         try {
-            var direct = (IEnumerable<string>)Native.Call(DiscoveryType(), "DirectFolders", null,
-                string.Join(Path.PathSeparator, alias, temurin, @".\relative"), new[] { Path.GetDirectoryName(semeru) })!;
+            var direct = PCLCS.Platform.WindowsJavaLocations.DirectFolders(
+                string.Join(Path.PathSeparator, alias, temurin, @".\relative"), new[] { Path.GetDirectoryName(semeru) });
             string[] candidates = direct.ToArray();
             Native.Check(candidates.Length == 3 && candidates.Contains(semeru),
                 "Explicit PATH entries and registered/java-home roots did not become Java candidates.");

@@ -71,7 +71,7 @@ internal sealed partial class GlassShellIntegration {
         // Navigation, settings and launch notifications still refresh immediately. Only slow idle polling.
         bool active = View.IsSplashing || View.HoldsBackdrop || View.IsTransitioning || View.IsAccountWorkspaceOpen ||
             _directPage?.Page is FormMain.PageType.Link or FormMain.PageType.TaskManager ||
-            _runtime is not null && LauncherApplicationServices.IsLaunchActive() || ModLoader.LoaderTaskbar.Count != 0 ||
+            _runtime is not null && LauncherApplicationServices.IsLaunchActive() || ModLoader.HasTaskbarWork ||
             ModMusic.MusicState == ModMusic.MusicStates.Play;
         long now = Environment.TickCount64;
         if (active) _lastInteraction = now;
@@ -83,7 +83,9 @@ internal sealed partial class GlassShellIntegration {
         if (_refreshTimer.Interval != interval) _refreshTimer.Interval = interval;
     }
 
-    internal void Refresh(bool forcePreferences = false) {
+    internal void Refresh(bool forcePreferences = false) => RefreshCore(forcePreferences, restoring: false);
+
+    private void RefreshCore(bool forcePreferences, bool restoring) {
         if (_disposed || _closingVisuals || !_attached || !_owner.IsLoaded || _refreshing ||
             ((!CanRenderWindow || _windowResizing || _owner.IsBackgroundSleeping && !View.IsSplashing) && !forcePreferences)) return;
         _refreshing = true;
@@ -107,7 +109,7 @@ internal sealed partial class GlassShellIntegration {
             RefreshToasts();
             if (View.IsSplashing) RefreshStartupProgress();
             if (forcePreferences) RefreshRegions();
-        } catch (Exception error) {
+        } catch (Exception error) when (!restoring) {
             // Keep the shell alive during a page's transient replacement; original operation failures retain their own feedback.
             Logger.Warn(error, "刷新玻璃界面状态失败");
         } finally {

@@ -56,7 +56,7 @@ internal static class MmcRepairUiChecks {
         private readonly Type ui = Native.Type("PCL.MmcRepairUi");
         private readonly PropertyInfo factory;
         private readonly object? oldFactory;
-        private readonly LegacyLoaderHost<ModLoader.LoaderBase, ModBase.LoadState, LauncherLoadingState> scheduler;
+        private readonly ModLoader.DesktopLoaderHost scheduler;
         private readonly Action oldRefresh;
         private readonly ConcurrentQueue<MmcInstanceBackendResult> published = new();
         private readonly List<ModLoader.LoaderCombo<string>> allTasks = [];
@@ -77,7 +77,7 @@ internal static class MmcRepairUiChecks {
             Put("minecraft/saves/world/level.dat", world); Put("minecraft/config/owned.cfg", personal);
             owner.Config.Set("UnknownRepairPreference", "keep", false); owner.Config.Save();
             factory = Native.Property(ui, "ServicesFactory"); oldFactory = factory.GetValue(null);
-            scheduler = (LegacyLoaderHost<ModLoader.LoaderBase, ModBase.LoadState, LauncherLoadingState>)Native.Field(typeof(ModLoader), "NativeLoaderHost").GetValue(null)!;
+            scheduler = ModLoader.Desktop;
             oldRefresh = scheduler.RefreshExtraDownload; scheduler.RefreshExtraDownload = () => { }; // Only absent offscreen button presentation.
             factory.SetValue(null, new Func<ModMinecraft.McInstance, MmcRepairServices>(_ => new() {
                 Metadata = new MmcMetadataStore(Path.Combine(root, "repair-metadata"), new Uri("https://fixture.invalid/meta/"), client),

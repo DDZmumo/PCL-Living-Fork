@@ -47,7 +47,7 @@ internal static class MmcDeleteUiChecks {
         private readonly ConcurrentQueue<ModLoader.LoaderCombo<string>> tasks = new();
         private readonly ConcurrentQueue<MmcInstanceLifecycleResult> results = new();
         private readonly ConcurrentQueue<Exception> errors = new();
-        private readonly LegacyLoaderHost<ModLoader.LoaderBase, ModBase.LoadState, LauncherLoadingState> scheduler;
+        private readonly ModLoader.DesktopLoaderHost scheduler;
         private readonly Action previousRefresh;
         private int sequence;
         internal Func<string, int> Confirmation = _ => 1;
@@ -56,7 +56,7 @@ internal static class MmcDeleteUiChecks {
         internal Action? Completed;
         internal Scope(FileTaskScope files) {
             this.files = files;
-            scheduler = (LegacyLoaderHost<ModLoader.LoaderBase, ModBase.LoadState, LauncherLoadingState>)Native.Field(typeof(ModLoader), "NativeLoaderHost").GetValue(null)!;
+            scheduler = ModLoader.Desktop;
             previousRefresh = scheduler.RefreshExtraDownload;
             scheduler.RefreshExtraDownload = () => { }; // Only the absent offscreen download button presentation is replaced.
             Set("RegisterTask", new Action<ModLoader.LoaderCombo<string>>(task => { tasks.Enqueue(task); ModLoader.LoaderTaskbar.Add(task); Registered?.Invoke(task); }));

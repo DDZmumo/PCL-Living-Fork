@@ -301,6 +301,7 @@ internal sealed class GlassInstanceSelectionPage : ContentControl, IDisposable
         Instances = () => ModMinecraft.McInstanceList,
         SetInstances = instances => ModMinecraft.McInstanceList = instances,
         SelectedInstance = () => ModMinecraft.McInstanceSelected,
+        TrySelectInstance = instance => LauncherApplicationServices.Instances.Select(instance),
         SetSelectedInstance = instance => ModMinecraft.McInstanceSelected = instance,
         InstancePage = () => LauncherInstanceContext.Instance,
         SetInstancePage = instance => LauncherInstanceContext.Instance = instance,
@@ -331,7 +332,7 @@ internal sealed class GlassInstanceSelectionPage : ContentControl, IDisposable
     private ImageSource? LoadIcon(McInstance instance)
     {
         string? address = instance.Logo;
-        bool packed = address?.StartsWith("pack://", StringComparison.OrdinalIgnoreCase) == true;
+        bool packed = MyBitmap.IsPackImage(address);
         if (packed && _packIcons.TryGetValue(address!, out var cached)) return cached;
         try {
             var image = GlassShellRuntime.LoadInstanceIcon(address, instance.PathVersion);

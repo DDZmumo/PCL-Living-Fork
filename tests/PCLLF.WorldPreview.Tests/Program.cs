@@ -10,6 +10,8 @@ static void Check(bool ok, string message)
     if (!ok) throw new InvalidOperationException(message);
 }
 var ct = CancellationToken.None;
+PortablePreviewChecks.Run();
+PreviewSelectionChecks.Run();
 await CheckRegions();
 await RegionCacheTests.Run();
 VoxelTests.Run();
@@ -182,6 +184,10 @@ static async Task CheckRegions()
             var tile = await save.RenderTileAsync(new(0, 0, -1, -1, 255), new(true), default);
             Check(tile?.LoadedChunks == 1 && tile.SkippedChunks == 1 && save.ProbePoint(0, -4, -16, 255)?.Block == "minecraft:stone",
                 $"negative region / packed palette {version} / codec {codec}");
+            var query = save.Query(new(WorldDimension.Overworld, -4, 255, -16), default);
+            Check(query.Status == ChunkStatus.Loaded && query.Probe?.Block == "minecraft:stone", "portable query must agree");
+            var area = await save.SurveyAsync(WorldDimension.Overworld, -4, 255, -16, 1, default);
+            Check(area.Loaded == 1, "bounded survey lost the decoded column");
             Check(File.ReadAllBytes(filename).SequenceEqual(region), "region modified");
         }
     }

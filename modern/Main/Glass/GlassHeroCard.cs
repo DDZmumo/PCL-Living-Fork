@@ -16,7 +16,7 @@ namespace PCL;
 /// title, a status line under it, the page's main actions on the right and an optional footer row. The card carries a
 /// faint accent wash so it reads as the focus of the page without leaving the glass material.
 /// </summary>
-public sealed class GlassHeroCard : ContentControl
+public sealed partial class GlassHeroCard : ContentControl
 {
     public string Icon { get; set; } = "";
     public string Title { get; set; } = "";
@@ -158,18 +158,7 @@ public sealed class GlassHeroCard : ContentControl
         _wash.Background = wash;
     }
 
-    /// <summary>A small rounded status chip; <paramref name="accent"/> tints it with the accent colour.</summary>
-    internal static Border Chip(string text, bool accent = false) => Chip(new TextBlock { Text = text }, accent);
 
-    internal static Border Chip(TextBlock label, bool accent = false)
-    {
-        label.FontSize = 12;
-        label.VerticalAlignment = VerticalAlignment.Center;
-        label.SetResourceReference(TextBlock.ForegroundProperty, accent ? "GlassPresentationText" : "GlassPresentationSecondary");
-        var chip = new Border { Child = label, CornerRadius = new CornerRadius(10), Padding = new Thickness(9, 3, 9, 3), Margin = new Thickness(0, 0, 6, 0) };
-        chip.SetResourceReference(Border.BackgroundProperty, accent ? "GlassPresentationSelected" : "GlassPresentationField");
-        return chip;
-    }
 }
 
 /// <summary>Square-ish tiles: a quick action (icon over a label) or a statistic (large number over a label).</summary>

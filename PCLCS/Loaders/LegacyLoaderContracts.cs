@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Threading;
-using MeloongCore;
 
 namespace PCLCS.Loaders;
 
@@ -17,21 +16,31 @@ public enum LegacyLoaderFolderRunType { RunOnUpdated, ForceRun, UpdateOnly }
 
 public sealed class LegacyLoaderHost<TLoader, TState, TLoadingState> {
     public TState Waiting = default!, Loading = default!, Finished = default!, Failed = default!, Canceled = default!;
-    public TLoadingState UiRun = default!, UiStop = default!, UiError = default!;
     public Func<int> NewUuid = null!;
-    public Func<long> Clock = null!;
-    public Func<bool> DebugFinishDelay = null!;
+    public Func<long> Clock = () => Environment.TickCount64;
+    public Func<bool> DebugFinishDelay = () => false;
     public Func<int, int, int> RandomInteger = null!;
-    public Action<Action> RunInUi = null!, RunInUiWait = null!, RunInThread = null!;
-    public Action RefreshExtraDownload = null!;
+    public Action<Action> RunInThread = work => work();
     public Func<object, LegacyLoaderKind> Kind = null!;
     public Func<object, bool> IsDownloadInput = null!;
+}
+
+/// <summary>Selects the legacy input source without invoking or scheduling it.</summary>
+public static class LegacyLoaderInput {
+    public static Func<T>? Select<T>(T input, Func<object?>? stored, Func<T>? supplied = null) {
+        // VB casts the stored delegate itself, even when a non-default value
+        // will suppress the read. Never box or convert the delegate's result.
+        var source = supplied ?? (Func<T>?)(object?)stored;
+        return input is null || (default(T) is not null && input.Equals(default(T))) ? source : null;
+    }
 }
 
 public interface ILegacyLoaderTaskData<TTask, TIn, TOut> {
     ThreadPriority CoreThreadPriority { get; set; }
     Action<TTask>? CoreLoadDelegate { get; set; }
-    Func<object?>? CoreInputDelegate { get; set; }
+    // A plain task already has its full input. Adapters may capture a typed
+    // snapshot here, before the scheduler rechecks cancellation and ownership.
+    TIn CaptureInput(TIn input) => input;
     int CoreReloadTimeout { get; set; }
     long CoreLastFinishedTime { get; set; }
     Thread? CoreLastRunningThread { get; set; }
@@ -42,14 +51,4 @@ public interface ILegacyLoaderTaskData<TTask, TIn, TOut> {
 public interface ILegacyLoaderComboData<TLoader, TIn> {
     List<TLoader> CoreLoaders { get; set; }
     TIn CoreInput { get; set; }
-}
-public sealed class LegacyLoaderTaskbarHost<TLoader> {
-    public Func<ConcurrentList<TLoader>> ReadTasks = null!;
-    public Func<double> ReadProgress = null!;
-    public Action<double> WriteProgress = null!;
-    public Func<int> ReadLastState = null!;
-    public Action<int> WriteLastState = null!;
-    public Action<TLoader> RemoveTaskFromSpeedPage = null!, RefreshTaskOnSpeedPage = null!;
-    public Action<double> SetExtraDownloadProgress = null!, SetTaskbarValue = null!;
-    public Action<int> SetTaskbarState = null!;
 }

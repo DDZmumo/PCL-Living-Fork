@@ -1,6 +1,7 @@
 using System.Text;
 using Newtonsoft.Json.Linq;
 using PCLCS;
+using PCLCS.Applications;
 
 internal static class BackupStorageLocationTests {
     internal static IEnumerable<(string Name, Action Run)> Cases() {
@@ -17,6 +18,11 @@ internal static class BackupStorageLocationTests {
         yield return ("backup storage imports legacy JSON once and gives dedicated preferences priority", DedicatedPreference);
         yield return ("backup storage preference write failure preserves source and rolls back copies", PreferenceFailure);
         yield return ("backup storage uncertain preference commits keep both complete data copies", UncertainPreference);
+        yield return ("storage migration binds the picker destination across confirmation and launch", BoundDestination);
+        yield return ("storage migration refuses same-name source and profile replacements", BoundSource);
+        yield return ("storage migration verifies idle games, pending journals and final progress-time writes", LateChanges);
+        yield return ("storage preference and its selected external directory remain authoritative across both frontends", SessionOwnership);
+        yield return ("storage migration admission is exclusive until final verification and failure cleanup", OperationScope);
     }
     private static void Link(string path, string target) {
         if (!OperatingSystem.IsWindows()) { Directory.CreateSymbolicLink(path, target); return; }
@@ -180,6 +186,120 @@ internal static class BackupStorageLocationTests {
         Equal(true,File.Exists(Path.Combine(f.Target,"world-backups/game/points/one/world.zip")));
         Equal(f.Target,new BackupStorageLocation(f.Profile,preference).Root);
     }
+    private static void BoundDestination() {
+        using Fixture f = new();
+        f.Seed();
+        var source = new BackupStorageLocation(f.Profile);
+        var plan = source.PrepareChange(f.Target);
+        Directory.Move(f.Target, Path.Combine(f.Root, "retired"));
+        f.Directory("target");
+        var session = new LauncherSession();
+        using var admission = session.Backups.TryBeginChange()!;
+        Throws(() => session.Backups.Change(admission, plan, new(), new(), () => { }, default));
+        Equal(f.Profile, source.CheckedRoot());
+        Equal(0, Directory.GetFileSystemEntries(f.Target).Length);
+        Equal("world", File.ReadAllText(Path.Combine(f.Profile, "world-backups/game/points/one/world.zip")));
+        Equal(false, File.Exists(Path.Combine(f.Profile, "backup-storage.json")));
+    }
+
+    private static void BoundSource() {
+        using Fixture f = new();
+        f.Seed();
+        var source = new BackupStorageLocation(f.Profile);
+        Throws(() => source.MoveTo(f.Target, default, beforeCommit: () => {
+            Directory.Move(f.Profile, Path.Combine(f.Root, "first"));
+            f.Seed();
+            f.Put("profile/unrelated", "keep");
+        }));
+        Throws(() => source.CheckedRoot());
+        Equal(0, Directory.GetFileSystemEntries(f.Target).Length);
+        Equal("keep", File.ReadAllText(Path.Combine(f.Profile, "unrelated")));
+        foreach (string folder in new[] { "first", "profile" })
+            Equal("world", File.ReadAllText(Path.Combine(f.Root, folder, "world-backups/game/points/one/world.zip")));
+    }
+
+    private static void LateChanges() {
+        using Fixture f = new();
+        f.Seed();
+        var source = new BackupStorageLocation(f.Profile);
+        string journal = f.Put("profile/world-backups/game/transactions/restore.json", "{}");
+        Throws(() => source.MoveTo(f.Target, default));
+        Equal("{}", File.ReadAllText(journal));
+        File.Delete(journal);
+        Throws(() => source.MoveTo(f.Target, default, value => {
+            if (value >= .9) f.Put("profile/world-backups/game/points/one/world.zip", "later");
+        }));
+        Equal(0, Directory.GetFileSystemEntries(f.Target).Length);
+        Equal("later", File.ReadAllText(Path.Combine(f.Profile, "world-backups/game/points/one/world.zip")));
+        string game = f.Directory("minecraft"), version = f.Directory("minecraft/versions/active");
+        Throws(() => BackupApplicationService.VerifyIdle([game], f.Target, path => path == game, _ => false, default));
+        Throws(() => BackupApplicationService.VerifyIdle([game], f.Target, _ => false, path => path == version, default));
+        Throws(() => BackupApplicationService.VerifyIdle([game], f.Directory("minecraft/owned"), _ => false, _ => false, default));
+        BackupApplicationService.VerifyIdle([game], f.Target, _ => false, _ => false, default);
+    }
+
+    private static void SessionOwnership() {
+        using Fixture f = new();
+        f.Seed();
+        var session = new LauncherSession();
+        var preference = new Preference();
+        var source = session.Backups.Location(f.Profile, () => preference);
+        var same = session.Backups.Location(f.Profile + Path.DirectorySeparatorChar, () => throw new Exception("second resolver"));
+        Equal(source, same);
+        var independent = new LauncherSession();
+        Equal(false, ReferenceEquals(source, independent.Backups.Location(f.Profile, () => preference)));
+        var stalePlan = independent.Backups.Location(f.Profile, () => preference).PrepareChange(f.Target);
+        _ = independent.Backups.Location(f.Directory("second-profile"), () => null);
+        using (var lease = independent.Backups.TryBeginChange()!)
+            Throws(() => independent.Backups.Change(lease, stalePlan, new(), new(), () => { }, default));
+        Equal(0, Directory.GetFileSystemEntries(f.Target).Length);
+        source.MoveTo(f.Target, default);
+        Equal(f.Target, same.CheckedRoot());
+        preference.Value = f.Directory("replacement");
+        Throws(() => same.CheckedRoot());
+        preference.Value = f.Target;
+        Directory.Move(f.Target, Path.Combine(f.Root, "retired"));
+        f.Directory("target");
+        Throws(() => source.CheckedRoot());
+        Equal(0, Directory.GetFileSystemEntries(f.Target).Length);
+        Equal("object", File.ReadAllText(Path.Combine(f.Root, "retired/environment-history/version/objects/hash")));
+    }
+
+    private static void OperationScope() {
+        using Fixture f = new();
+        f.Seed();
+        var session = new LauncherSession();
+        var store = session.Backups.Location(f.Profile, () => null);
+        var plan = store.PrepareChange(f.Target);
+        string version = f.Directory("minecraft/versions/instance");
+        using (var active = session.Instances.TryReserve(InstanceOperation.Snapshot, version)) {
+            Equal(true, active != null);
+            Equal(true, session.Backups.TryBeginChange() == null);
+        }
+        using (var admission = session.Backups.TryBeginChange()!) {
+            Equal(true, session.Backups.IsChanging);
+            Equal(false, session.IsCleaning);
+            Equal(false, session.TryBeginCleanup());
+            int checks = 0;
+            Throws(() => session.Backups.Change(admission, plan, new(), new(), () => {
+                Equal(true, session.Instances.TryReserve(InstanceOperation.Launch, version) == null);
+                if (++checks == 2) throw new IOException("late game session");
+            }, default));
+            Equal(2, checks);
+            Equal(f.Profile, store.CheckedRoot());
+            Equal(0, Directory.GetFileSystemEntries(f.Target).Length);
+        }
+        Equal(false, session.Instances.IsAnyLocked);
+        var expired = session.Backups.TryBeginChange()!;
+        expired.Dispose();
+        using var replacement = session.Backups.TryBeginChange()!;
+        Throws(() => session.Backups.Change(expired, plan, new(), new(), () => { }, default));
+        var result = session.Backups.Change(replacement, plan, new(), new(), () => { }, default);
+        Equal(true, result.CleanupComplete);
+        Equal("world", File.ReadAllText(Path.Combine(f.Target, "world-backups/game/points/one/world.zip")));
+        Equal(f.Target, store.CheckedRoot());
+    }
+
     private sealed class Preference:IBackupStoragePreference {
         internal string? Value;internal int Writes;internal bool Fail,Uncertain;
         public string? Read()=>Value;

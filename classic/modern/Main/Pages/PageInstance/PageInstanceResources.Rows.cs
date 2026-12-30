@@ -135,7 +135,7 @@ namespace PCL
                 var preview = previewButton = new MyIconButton { Visibility = Visibility.Collapsed, Logo = LocalResourceUi.PlayLogo, ToolTip = LauncherText.Get("3D 投影预览") };
                 preview.Click += (_, _) => {
                     if (Row.ResourceEntry is { IsDirectory: false } entry && PageInstanceLeft.Instance is { } instance)
-                        ClassicOverlay.ShowSchematic(ModMain.FrmMain, entry, token => LauncherSchematicApplication.PreviewAsync(instance, entry, token));
+                        ClassicOverlay.ShowSchematic(ModMain.FrmMain, PreviewSettings.Select(instance, entry));
                 };
                 Buttons.Add(preview);
             }

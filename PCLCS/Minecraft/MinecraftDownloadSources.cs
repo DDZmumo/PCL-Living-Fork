@@ -70,7 +70,25 @@ public sealed class MinecraftDownloadSources {
         return address?.Host == "api.curseforge.com" && !hasKey() ? MirrorUrl(url, address) : url;
     }
 
-    public JToken? DlModRequest(string url, HttpMethod? method = null, string? content = null, string? contentType = null) {
+    public JObject DependencyVersion(ResourcePlatforms platform, string? project, string version, CancellationToken token) {
+        token.ThrowIfCancellationRequested();
+        if (string.IsNullOrWhiteSpace(version)) throw new IOException("前置缺少版本编号。");
+        string address = platform switch {
+            ResourcePlatforms.Modrinth => "https://api.modrinth.com/v2/version/" + Uri.EscapeDataString(version),
+            ResourcePlatforms.CurseForge when !string.IsNullOrWhiteSpace(project) =>
+                "https://api.curseforge.com/v1/mods/" + Uri.EscapeDataString(project) + "/files/" + Uri.EscapeDataString(version),
+            _ => throw new IOException("前置项目的平台或编号无效。")
+        };
+        JToken? response = RequestModMetadata(address, null, null, null, token);
+        return (platform == ResourcePlatforms.CurseForge ? response?["data"] : response) as JObject
+            ?? throw new IOException("前置文件元数据不存在。");
+    }
+
+    public JToken? DlModRequest(string url, HttpMethod? method = null, string? content = null, string? contentType = null) =>
+        RequestModMetadata(url, method, content, contentType, CancellationToken.None);
+
+    public JToken? RequestModMetadata(string url, HttpMethod? method, string? content, string? contentType, CancellationToken token) {
+        token.ThrowIfCancellationRequested();
         List<Tuple<string, int>> urls = new();
         var address = ModSource(url);
         string mcim = MirrorUrl(url, address);
@@ -95,8 +113,21 @@ public sealed class MinecraftDownloadSources {
         }
         List<Exception> errors = new();
         foreach (Tuple<string, int> source in urls) {
-            try { return Host.Request(new MinecraftDownloadRequest { Url = source.Item1, Method = method, Content = content, ContentType = contentType, Timeout = checked(source.Item2 * 1000), Encoding = Encoding.UTF8, RequireJson = true }).DeserializeJson(); }
-            catch (Exception error) { errors.Add(error); }
+            token.ThrowIfCancellationRequested();
+            try {
+                string response = Host.Request(new MinecraftDownloadRequest {
+                    Url = source.Item1, Method = method, Content = content, ContentType = contentType,
+                    Timeout = checked(source.Item2 * 1000), Encoding = Encoding.UTF8, RequireJson = true, Cancellation = token
+                });
+                token.ThrowIfCancellationRequested();
+                return response.DeserializeJson();
+            } catch (Exception error) {
+                token.ThrowIfCancellationRequested();
+                if (error.Flatten().Any(reason => reason is ThreadInterruptedException)) throw;
+                // A timeout still uses the original retry path. An explicit
+                // cancellation cannot trigger the next mirror request.
+                errors.Add(error);
+            }
         }
         throw new AggregateException(errors);
     }

@@ -34,6 +34,7 @@ using Microsoft.VisualBasic;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using PCLCS;
+using PCLCS.Applications;
 using ThrottleDebounce;
 
 namespace PCL
@@ -85,9 +86,9 @@ namespace PCL
                     GameRoot, VersionFolder, Operations, Token, Progress, BeforeApply,
                     validatePolicy: () => PCLCS.PackGuard.ThrowIfLocked(PCLCS.PackFeature.Restore)),
                 VersionPath = new Func<global::PCL.ModMinecraft.McInstance, global::System.String>(Instance => Instance.PathVersion),
-                GameFolder = new Func<global::PCL.ModMinecraft.McInstance, global::System.String>(Instance => Instance.PathIndie),
+                GameFolder = instance => BackupApplicationService.GameFolder(instance),
                 VanillaName = new Func<global::PCL.ModMinecraft.McInstance, global::System.String>(Instance => Instance.Version.VanillaName),
-                LibraryPaths = new Func<global::PCL.ModMinecraft.McInstance, global::System.Collections.Generic.IEnumerable<global::System.String>>(Instance => global::PCL.ModMinecraft.McLibListGet(Instance, true).Select(Library => Library.LocalPath)),
+                LibraryPaths = new Func<global::PCL.ModMinecraft.McInstance, global::System.Collections.Generic.IEnumerable<global::System.String>>(Instance => ModMinecraft.McLibListGetForBackup(Instance, BackupApplicationService.MinecraftRoot(Instance.PathVersion)).Select(Library => Library.LocalPath)),
                 ModLoaderVersions = new Func<global::PCL.ModMinecraft.McInstance, global::System.Collections.Generic.IEnumerable<global::System.String>>(Instance => Instance.Version.ModLoaderVersions.Select(Pair => ((Pair.Key.ToString() + " ") + Pair.Value))),
                 JsonObject = new Func<global::PCL.ModMinecraft.McInstance, global::Newtonsoft.Json.Linq.JObject>(Instance => Instance.JsonObject),
                 AutoCleanup = new Func<global::PCL.ModMinecraft.McInstance, global::System.Boolean>(Instance => BackupPreferences.HistoryAutoCleanup(Instance)),
@@ -210,40 +211,48 @@ namespace PCL
         {
             return new global::PCLCS.EnvironmentHistoryWorkflowHost<global::PCL.ModMinecraft.McInstance>()
             {
-                HasRunningGame = new Func<global::System.Boolean>(() => global::PCL.ModWatcher.HasRunningMinecraft),
-                HasRunningSessions = global::PCL.QuickPlayWorlds.HasRunningSessions,
-                LaunchLoading = new Func<global::System.Boolean>(() => (global::PCL.ModLaunch.McLaunchLoader.State == global::PCL.ModBase.LoadState.Loading)),
-                Updating = new Func<global::System.Boolean>(() => global::PCL.ModpackUpdateFlow.IsUpdating),
-                AnyLocked = new Func<global::System.Boolean>(() => global::PCL.ModMinecraft.McInstanceLock.IsAnyLocked),
-                UpdatingModFolders = new Func<global::System.Boolean>(() => global::PCL.PageInstanceMod.UpdatingInstanceModFolders.Any()),
-                VersionPath = new Func<global::PCL.ModMinecraft.McInstance, global::System.String>(Instance => Instance.PathVersion),
-                GameFolder = new Func<global::PCL.ModMinecraft.McInstance, global::System.String>(Instance => Instance.PathIndie),
-                Name = new Func<global::PCL.ModMinecraft.McInstance, global::System.String>(Instance => Instance.Name),
-                HasPending = new Func<global::System.String, global::System.Boolean>(VersionFolder => global::PCL.ModpackUpdate.Pending(VersionFolder).Any()),
-                RecoverInstance = global::PCL.ModpackUpdateFlow.RecoverInstance,
-                SamePath = new Func<global::System.String, global::System.String, global::System.Boolean>((Left, Right) => global::MeloongCore.PathUtils.IsSame(Left, Right)),
-                Confirm = new Func<global::System.String, global::System.String, global::System.String, global::System.String, global::System.Boolean, global::System.Int32>((Text, Title, First, Second, Warning) => global::PCL.ModMain.MyMsgBox(Text, Title, First, Second, IsWarn: Warning)),
-                SelectPoint = global::PCL.EnvironmentHistoryUi.SelectPoint,
-                HintError = new Action<global::System.String>(Message => global::PCL.ModMain.Hint(Message, global::PCL.ModMain.HintType.Red)),
-                Dispatch = new Action<global::System.Action>(Work => global::PCL.ModBase.RunInUi(Work)),
-                DispatchWait = new Action<global::System.Action>(Work => global::PCL.ModBase.RunInUiWait(Work)),
-                NotifyChanged = global::PCL.EnvironmentHistoryUi.PublishChanged,
-                ResetSettingsCache = new Action<global::PCL.ModMinecraft.McInstance>(Instance => Instance.ResetSettingsCache()),
-                CreateLoadedInstance = new Func<global::System.String, global::PCL.ModMinecraft.McInstance>(VersionFolder => new global::PCL.ModMinecraft.McInstance(VersionFolder).Load()),
-                ClearIniCache = new Action<global::System.String>(FileName => global::PCL.ModBase.IniClearCache(FileName)),
-                PageInstance = new Func<global::PCL.ModMinecraft.McInstance>(() => global::PCL.PageInstanceLeft.Instance),
-                SelectedInstance = new Func<global::PCL.ModMinecraft.McInstance>(() => global::PCL.ModMinecraft.McInstanceSelected),
-                SetPageInstance = new Action<global::PCL.ModMinecraft.McInstance>(Value => global::PCL.PageInstanceLeft.Instance = Value),
-                SetSelectedInstance = new Action<global::PCL.ModMinecraft.McInstance>(Value => global::PCL.ModMinecraft.McInstanceSelected = Value),
-                RefreshPageName = new Action(() => global::PCL.ModMain.FrmMain.PageNameRefresh()),
+                Session = () => LauncherApplicationServices.Session,
+                IsBusy = BackupStorage.Busy,
+                VersionPath = instance => instance.PathVersion,
+                GameFolder = instance => BackupApplicationService.GameFolder(instance),
+                Name = instance => instance.Name,
+                HasPending = version => ModpackUpdate.Pending(version).Any(),
+                RecoverInstance = ModpackUpdateFlow.RecoverInstance,
+                Confirm = Confirm,
+                SelectPoint = SelectPoint,
+                HintError = message => ModMain.Hint(message, ModMain.HintType.Red),
+                NotifyChanged = () => ModBase.RunInUi(PublishChanged),
+                EnvironmentRestored = instance => ModBase.RunInUiWait(() => RefreshRestored(instance)),
                 StartWork = global::PCL.EnvironmentHistoryUi.StartWork
             };
         }
-        private static global::System.Int32? SelectPoint(global::System.Collections.Generic.IEnumerable<global::PCLCS.EnvironmentHistoryChoice> Choices)
-        {
-            global::System.Int32? Choice = (global::System.Int32?)(default(global::System.Int32?));
-            global::PCL.ModBase.RunInUiWait(() => Choice = global::PCL.ModMain.MyMsgBoxSelect(Choices.Select(Item => ((global::PCL.IMyRadio)(new global::PCL.MyRadioBox() { Text = Item.Text, ToolTip = Item.ToolTip }))), "选择环境还原点", "下一步", "取消"));
-            return Choice;
+        private static bool Confirm(EnvironmentHistoryApproval request) {
+            if (request.Action == EnvironmentHistoryAction.Delete)
+                return ModMain.MyMsgBox($"永久删除选中的 {request.Count} 个还原点？\r\n还原点记录及不再使用的数据将直接删除，无法还原。不会删除游戏文件或其他还原点。",
+                    "删除还原点", "删除", "取消", IsWarn: true) == 1;
+            if (request.Action == EnvironmentHistoryAction.RecoverInterrupted)
+                return ModMain.MyMsgBox("上次环境修改被中断，需要先恢复到修改前。", "恢复未完成的操作", "恢复", "取消", IsWarn: true) == 1;
+            return ModMain.MyMsgBox("将整体恢复该时间点的 Minecraft、加载器、模组和配置，并移除之后新增的环境文件。\r\n" +
+                "存档、截图和地图标记保持当前内容；恢复旧游戏版本后，请确认它仍支持你的存档。\r\n\r\n" +
+                (request.Shared ? "此版本未使用独立目录，恢复模组和配置也会影响共用目录的其他版本。\r\n\r\n" : "") +
+                "恢复前会自动保存当前环境。\r\n" + request.Description, "恢复游戏环境", "恢复", "取消", IsWarn: true) == 1;
+        }
+        private static string SelectPoint(IReadOnlyList<EnvironmentHistoryChoice> choices) {
+            static string Label(EnvironmentHistoryChoice item) => item.Created.ToLocalTime().ToString("yyyy-MM-dd HH:mm") +
+                " · " + item.Label + (item.Healthy ? " · 正常运行" : "");
+            int? choice = null;
+            ModBase.RunInUiWait(() => choice = ModMain.MyMsgBoxSelect(choices.Select(item => (IMyRadio)new MyRadioBox {
+                Text = Label(item), ToolTip = item.Description }), "选择环境还原点", "下一步", "取消"));
+            return choice is int index && index >= 0 && index < choices.Count ? choices[index].Id : null;
+        }
+        private static void RefreshRestored(ModMinecraft.McInstance instance) {
+            instance.ResetSettingsCache();
+            ModBase.IniClearCache(Path.Combine(instance.PathVersion, "PCL", "Setup.ini"));
+            var refreshed = new ModMinecraft.McInstance(instance.PathVersion).Load();
+            bool Matches(ModMinecraft.McInstance other) => other != null && PathUtils.IsSame(other.PathVersion, instance.PathVersion);
+            if (Matches(PageInstanceLeft.Instance)) PageInstanceLeft.Instance = refreshed;
+            if (Matches(ModMinecraft.McInstanceSelected)) ModMinecraft.McInstanceSelected = refreshed;
+            ModMain.FrmMain?.PageNameRefresh();
         }
         private static void PublishChanged()
         {
@@ -266,13 +275,9 @@ namespace PCL
             });
             var Loader = new global::PCL.ModLoader.LoaderCombo<global::System.String>(Work.Title, new[] { StepLoader }) { OnStateChanged = global::PCL.ModDownloadLib.LoaderStateChangedHintOnly };
             var Worker = new global::MeloongCore.RedoableWorker(global::PCL.LoaderFileOperation.CreateWorkload(Loader, Instance.PathVersion));
-            bool BrowseOnly = Work.SnapshotReservation();
-            if (!(BrowseOnly ? global::PCL.ModMinecraft.McInstanceLock.TryAcquireSnapshot(Worker, Instance.PathVersion) : global::PCL.ModMinecraft.McInstanceLock.TryAcquire(Worker, Instance.PathVersion)))
-                return false;
-            Worker.Stopped += () => Work.Stopped();
-            Worker.Start();
+            if (!Work.TryStart(Worker)) return false;
             global::PCL.ModLoader.LoaderTaskbarAdd(Loader);
-            global::PCL.ModMain.FrmMain.BtnExtraDownload.ShowRefresh();
+            global::PCL.ModMain.FrmMain?.BtnExtraDownload?.ShowRefresh();
             return true;
         }
     }

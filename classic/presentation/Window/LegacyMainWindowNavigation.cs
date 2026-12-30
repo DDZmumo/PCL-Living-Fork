@@ -23,6 +23,17 @@ public sealed partial class LegacyMainWindowController<TStack, TInstance, TAnima
             host.HiddenForceShow(), host.ReadBoolean);
     }
 
+    private bool restoringPage;
+
+    // The host owns the switch animation. Mount this page synchronously so a failed
+    // constructor or entry is reported before the outgoing window is retired.
+    public void RestorePage(TStack stack, int subType) {
+        int suppression = AniControlEnabled;
+        restoringPage = true;
+        try { PageChange(stack, subType); }
+        finally { restoringPage = false; AniControlEnabled = suppression; }
+    }
+
     public void PageChange(TStack stack, int subType = 0) {
         if (!host.LegacyLink) {
             if (stack.PageCode == (int)LegacyMainPage.Setup && subType == 1) subType = 0;
@@ -116,7 +127,7 @@ public sealed partial class LegacyMainWindowController<TStack, TInstance, TAnima
             }
             view.ExtraDownload().ShowRefresh(); view.ExtraApril().ShowRefresh();
             Logger.Info($"切换主要页面：{(LegacyMainPage)stack.PageCode}, {host.DescribeSubType(subType)}");
-        } catch (Exception ex) { Logger.Error(ex, $"切换主要页面失败（ID {(LegacyMainPage)PageCurrent.PageCode}）"); }
+        } catch (Exception ex) when (!restoringPage) { Logger.Error(ex, $"切换主要页面失败（ID {(LegacyMainPage)PageCurrent.PageCode}）"); }
         finally { AniControlEnabled = checked(AniControlEnabled - 1); }
     }
     private static FrameworkElement? DetailLeft(TStack stack) => stack.Additional is object[] { Length: > 2 } parts ? parts[2] as MyPageLeftView : null;
@@ -127,7 +138,7 @@ public sealed partial class LegacyMainWindowController<TStack, TInstance, TAnima
         PageLeft = (MyPageLeftView)targetLeft; PageRight = (MyPageRightView)targetRight!;
         ((MyPageLeftView)view.PanMainLeft().Child).TriggerHideAnimation(); ((MyPageRightView)view.PanMainRight().Child).PageOnExit();
         AniControlEnabled = checked(AniControlEnabled - 1);
-        if (view.UsesGlassShell?.Invoke() == true) {
+        if (restoringPage || view.UsesGlassShell?.Invoke() == true) {
             Animations.Stop("FrmMain PageChangeLeft"); Animations.Stop("FrmMain PageChangeRight");
             AniControlEnabled = checked(AniControlEnabled + 1);
             ((MyPageRightView)view.PanMainRight().Child).PageOnForceExit();

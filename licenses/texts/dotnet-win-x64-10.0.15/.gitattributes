@@ -1,0 +1,4 @@
+# Match the original NuGet files byte for byte, including CRLF and EOF.
+LICENSE -text whitespace=cr-at-eol
+LICENSE.TXT -text whitespace=cr-at-eol
+THIRD-PARTY-NOTICES.TXT -text whitespace=cr-at-eol,-blank-at-eof

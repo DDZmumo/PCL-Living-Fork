@@ -439,6 +439,20 @@ internal static class GlassPresentationChecks
     {
         using var scope = new VisualAssetChecks.Scope(environment, "latest-download-tiles");
         var page = new PageDownloadInstall();
+        // The WPF controller gets its image root from the owning page, including before the first Loaded.
+        page.SelectedFabric = "0.18.4";
+        page.SelectedForge = new ModDownload.DlForgeVersionEntry("47.2.0", null!, "1.20.1");
+        page.SelectedNeoForge = new ModDownload.DlNeoForgeListEntry("21.1.72");
+        page.SelectedLiteLoader = new ModDownload.DlLiteLoaderListEntry();
+        page.SelectedOptiFine = new ModDownload.DlOptiFineListEntry();
+        CheckLogo("Fabric.png"); page.SelectedFabric = null;
+        CheckLogo("Anvil.png"); page.SelectedForge = null;
+        CheckLogo("NeoForge.png"); page.SelectedNeoForge = null;
+        CheckLogo("Egg.png"); page.SelectedLiteLoader = null;
+        CheckLogo("GrassPath.png"); page.SelectedOptiFine = null;
+        Native.Check(page.GetSelectLogo() == page.VanillaIcon, "Vanilla selection must keep the row's own icon.");
+        void CheckLogo(string file) => Native.Check(page.GetSelectLogo() == ModBase.PathImage + "Blocks/" + file,
+            "Download selection lost its frontend's " + file);
         var entries = new List<JObject> {
             new() { ["id"] = "26.3", ["type"] = "release", ["url"] = "https://example.invalid/release.json",
                 ["lore"] = "最新正式版，发布于 2026/09/15 19:23" },

@@ -4,5 +4,10 @@
     <Configuration>Release</Configuration><DebugType>portable</DebugType><DebugSymbols>true</DebugSymbols><ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
     <TargetFramework>net10.0</TargetFramework><AssemblyName>Lf.Build.Tasks</AssemblyName><ImplicitUsings>enable</ImplicitUsings><Nullable>disable</Nullable>
   </PropertyGroup>
+  <!-- Source archives have no Git metadata. Keep deterministic paths for the
+       nested markup tool without relying on a pre-existing checkout or PDB. -->
+  <ItemGroup Condition="!Exists('$(MSBuildThisFileDirectory)../../../.git')">
+    <SourceRoot Include="$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '../../..'))" />
+  </ItemGroup>
   <ItemGroup><Reference Include="Microsoft.Build.Framework"><HintPath>$(MSBuildToolsPath)/Microsoft.Build.Framework.dll</HintPath><Private>false</Private></Reference><Reference Include="Microsoft.Build.Utilities.Core"><HintPath>$(MSBuildToolsPath)/Microsoft.Build.Utilities.Core.dll</HintPath><Private>false</Private></Reference><Reference Include="Microsoft.CodeAnalysis"><HintPath>$(MSBuildToolsPath)/Roslyn/bincore/Microsoft.CodeAnalysis.dll</HintPath></Reference><Reference Include="Microsoft.CodeAnalysis.CSharp"><HintPath>$(MSBuildToolsPath)/Roslyn/bincore/Microsoft.CodeAnalysis.CSharp.dll</HintPath></Reference></ItemGroup>
 </Project>

@@ -8,15 +8,16 @@ namespace PCLCS.Loaders;
 
 public interface ILegacyTaskbarWork {
     void ScheduleTaskbarWork(Action<Action> dispatch, Action work);
+    void OnWorkCompletion(Action work);
 }
 
 /// <summary>Common LF state owns one set of fields; TLoader/state values are the original closed types.</summary>
-public abstract class LegacyLoaderBase<TLoader, TState, TLoadingState> : ILegacyTaskbarWork
+public abstract class LegacyLoaderBase<TLoader, TState, TLoadingState> : ILegacyTaskbarWork, Applications.IApplicationTaskGeneration
     where TLoader : LegacyLoaderBase<TLoader, TState, TLoadingState> {
     protected LegacyLoaderBase(LegacyLoaderHost<TLoader, TState, TLoadingState> host) {
         Host = host;
         Uuid = host.NewUuid(); Name = "未命名任务 " + Uuid + "#";
-        state = host.Waiting; loadingState = host.UiStop;
+        state = host.Waiting;
     }
     internal LegacyLoaderHost<TLoader, TState, TLoadingState> Host { get; }
     protected TLoader Self => (TLoader)this;
@@ -28,7 +29,7 @@ public abstract class LegacyLoaderBase<TLoader, TState, TLoadingState> : ILegacy
     // Completion handlers can enqueue a delayed directory deletion. Keep this
     // separate from HasActiveWorkload: cleanup itself waits on that property.
     private int pendingTaskbarWork;
-    internal bool HasPendingTaskbarWork => Volatile.Read(ref pendingTaskbarWork) != 0;
+    public bool HasPendingTaskbarWork => Volatile.Read(ref pendingTaskbarWork) != 0;
     public void ScheduleTaskbarWork(Action<Action> dispatch, Action work) {
         int claimed = 0;
         Interlocked.Increment(ref pendingTaskbarWork);
@@ -43,11 +44,52 @@ public abstract class LegacyLoaderBase<TLoader, TState, TLoadingState> : ILegacy
             throw;
         }
     }
-    public void OnTaskbarCompletion(Action<TLoader> work) => ScheduleTaskbarWork(callback =>
-        ConnectUiHandler((_, next, _) => {
-            if (IsState(next, Host.Finished) || IsState(next, Host.Canceled) || IsState(next, Host.Failed)) callback();
-        }), () => work(Self));
+    private Action? completion;
+    // Register before starting the producer. A terminal UI event may be delayed
+    // indefinitely or never reach a window that has been replaced.
+    public void OnWorkCompletion(Action work) => ScheduleTaskbarWork(callback => {
+        lock (LockState) {
+            if (AtOrAfterFinished) throw new InvalidOperationException("任务已结束，无法追加安装提交。");
+            completion += callback;
+        }
+    }, work);
+
+    private void CompleteWork(TState next) {
+        if (!IsState(next, Host.Finished) && !IsState(next, Host.Failed) && !IsState(next, Host.Canceled)) return;
+        var batch = Interlocked.Exchange(ref completion, null);
+        if (batch == null) return;
+        _ = Task.Run(async () => {
+            // Never wait on the producer thread or on its dispatcher. The
+            // pending-work count also protects follow-up cleanup enqueued here.
+            while (HasActiveWorkload != false) await Task.Delay(25).ConfigureAwait(false);
+            foreach (Action callback in batch.GetInvocationList()) {
+                try { callback(); }
+                catch (Exception error) { Logger.Warn(error, "安装收尾失败"); }
+            }
+        });
+    }
+
+    public void OnTaskbarCompletion(Action<TLoader> work) => ScheduleTaskbarWork(callback => {
+        void OnTerminal(TLoader loader, TState next, TState previous) {
+            if (!IsState(next, Host.Finished) && !IsState(next, Host.Canceled) && !IsState(next, Host.Failed)) return;
+            StateChanged -= OnTerminal;
+            callback();
+        }
+        StateChanged += OnTerminal;
+    }, () => work(Self));
     public readonly object LockState = new();
+    // A waiting combo is already a distinct operation. Its first Start, or a
+    // cancellation before Start, keeps the identity seen by the task manager.
+    private long generation = 1;
+    public long RunGeneration => Volatile.Read(ref generation);
+    internal void RestartGeneration() => Interlocked.Increment(ref generation);
+    public virtual bool TryCancel(long expected) {
+        lock (LockState) {
+            if (RunGeneration != expected || !(IsState(state, Host.Loading) || IsState(state, Host.Waiting))) return false;
+            Cancel();
+            return true;
+        }
+    }
     public TLoader? Parent;
     public TLoader? RealParent {
         get {
@@ -65,17 +107,16 @@ public abstract class LegacyLoaderBase<TLoader, TState, TLoadingState> : ILegacy
     internal Action<TLoader, TState, TState>? ComboListener;
     internal int ComboGeneration;
     public bool HasOnStateChangedThread;
-    public Action<TLoader> OnStateChanged { set => ConnectUiHandler((loader, _, _) => value(loader)); }
-    protected abstract void ConnectUiHandler(Action<TLoader, TState, TState> handler);
+    /// <summary>Published on the producer thread. No observer or message loop is required.</summary>
+    public event Action<TLoader, TState, TState>? StateChanged;
     protected abstract void ConnectThreadHandler(Action<TLoader, TState, TState> handler);
-    protected abstract void RaiseStateUi(TLoader Loader, TState NewState, TState OldState);
     protected abstract void RaiseStateThread(TLoader Loader, TState NewState, TState OldState);
-    protected abstract void RaiseLoadingState(TLoadingState NewState, TLoadingState OldState);
     protected abstract void RaiseProgress(double NewProgress, double OldProgress);
     protected abstract void RaisePreviewFinishCore(TLoader Loader);
     protected abstract void ApplyFileWorkloadGuard(Func<Action, Action> Wrap);
-    protected virtual bool ProbeTaskStart(object? Input, bool IgnoreReloadTimeout) => throw new MissingMethodException();
-    // Shared tasks resolve their UI input before checking and committing the
+    protected internal virtual bool RecheckComboInput(object? input, bool blocked, bool force, Func<bool> ownsRun) =>
+        throw new MissingMethodException();
+    // Shared tasks capture their input before checking and committing the
     // owning subscription under LockState. A detached request stops this pass.
     protected virtual LegacySharedTaskUpdate ScheduleSharedTask(object? input, bool blocked, bool force,
         Action<TLoader, TState, TState> listener) => throw new NotSupportedException();
@@ -86,7 +127,6 @@ public abstract class LegacyLoaderBase<TLoader, TState, TLoadingState> : ILegacy
     internal void NotifyPreviewFinish() => RaisePreviewFinish();
     internal void AddThreadHandler(Action<TLoader, TState, TState> handler) => ConnectThreadHandler(handler);
     internal void GuardWorkload(Func<Action, Action> Wrap) => ApplyFileWorkloadGuard(Wrap);
-    internal bool ShouldStartForCombo(object? Input, bool IgnoreReloadTimeout) => ProbeTaskStart(Input, IgnoreReloadTimeout);
     internal object? TaskOutput => ReadTaskOutput();
     internal bool IsState(TState value, TState expected) => EqualityComparer<TState>.Default.Equals(value, expected);
     internal bool AtOrAfterFinished => Convert.ToInt32(State) >= Convert.ToInt32(Host.Finished);
@@ -111,50 +151,48 @@ public abstract class LegacyLoaderBase<TLoader, TState, TLoadingState> : ILegacy
             // launch must neither complete nor cancel a new combo.
             var listener = Volatile.Read(ref ComboListener);
             state = value;
+            // Publish the new state before advancing the counter. An observer
+            // seeing the new generation must never see the old terminal state.
+            if (IsState(value, Host.Waiting) || IsState(value, Host.Loading) && !IsState(previous, Host.Waiting))
+                RestartGeneration();
             PublishState(value, previous, listener);
         }
     }
 
     // Preview handlers and the debug delay may cancel or restart this task.
     // Recheck the worker when committing, then run callbacks outside LockState:
-    // those callbacks can synchronously dispatch the next child's UI input.
-    internal void FinishTask(Func<bool> commit) {
+    // those callbacks can synchronously capture the next child's input.
+    internal void FinishTask(Func<bool> commit, bool allowWaiting = false) {
         if (Host.DebugFinishDelay()) Thread.Sleep(Host.RandomInteger(100, 2000));
         Action<TLoader, TState, TState>? listener;
+        TState previous;
         lock (LockState) {
-            if (!IsState(state, Host.Loading) || !commit()) return;
+            previous = state;
+            if (!IsState(previous, Host.Loading) && !(allowWaiting && IsState(previous, Host.Waiting))) return;
+            if (!commit()) return;
             listener = Volatile.Read(ref ComboListener);
             state = Host.Finished;
         }
-        PublishState(Host.Finished, Host.Loading, listener);
+        PublishState(Host.Finished, previous, listener);
     }
     private void PublishState(TState value, TState previous, Action<TLoader, TState, TState>? listener) {
         if (Volatile.Read(ref progressGate) is { } gate) {
             lock (gate) Monitor.PulseAll(gate);
         }
+        CompleteWork(value);
         if (IsState(value, Host.Canceled)) cancellationTokenSource?.Cancel();
         Logger.Log($"加载器 {GetType().Name} {Name} 状态改变：{value}", IsState(value, Host.Failed) ? LogLevel.Error : LogLevel.Info);
-        Host.RunInUi(() => {
-            // A UI restart can overtake a worker's queued notification. Keep the event for
-            // completion handlers, but don't let it overwrite the current progress indicator.
-            if (IsState(state, value))
-                LoadingState = IsState(value, Host.Loading) ? Host.UiRun : IsState(value, Host.Failed) ? Host.UiError : Host.UiStop;
-            RaiseStateUi(Self, value, previous);
-        });
+        // A detached or broken observer must not stop a child transition from
+        // reaching the combo scheduler, or strand a producer in Loading.
+        foreach (var observer in Delegate.EnumerateInvocationList(StateChanged)) {
+            try { observer(Self, value, previous); }
+            catch (Exception error) { Logger.Warn(error, $"加载器 {Name} 的状态通知失败", LogBehavior.None); }
+        }
         if (HasOnStateChangedThread) Host.RunInThread(() => {
             RaiseStateThread(Self, value, previous);
             if (listener != null && ReferenceEquals(listener, Volatile.Read(ref ComboListener)))
                 listener(Self, value, previous);
         });
-    }
-    private TLoadingState loadingState;
-    public TLoadingState LoadingState {
-        get => loadingState;
-        set {
-            if (EqualityComparer<TLoadingState>.Default.Equals(loadingState, value)) return;
-            TLoadingState previous = loadingState; loadingState = value;
-            RaiseLoadingState(value, previous);
-        }
     }
     public Exception? Error { get; set; }
     public bool Block = true, Show = true, IsForceRestarting;
@@ -177,6 +215,19 @@ public abstract class LegacyLoaderBase<TLoader, TState, TLoadingState> : ILegacy
     }
     public double ProgressWeight { get; set; } = 1;
     public abstract void Start(object? Input = null, bool IsForceRestart = false);
+
+    // Acquiring a file lease does not authorize reviving a pre-canceled loader.
+    // Combo/task engines apply this check inside their own admission lock, then
+    // release it before they ask for input. Plain workers have no input source.
+    internal void CheckFileAdmission() {
+        if (IsState(State, Host.Canceled)) throw new OperationCanceledException();
+    }
+    protected internal virtual void StartFileWorkload(object? input) {
+        lock (LockState) {
+            CheckFileAdmission();
+            Start(input);
+        }
+    }
     public abstract void Cancel();
     public abstract void Failed(Exception Ex);
     /// <summary>Actual workload lifetime where supported; unknown must never be interpreted as completed cleanup.</summary>

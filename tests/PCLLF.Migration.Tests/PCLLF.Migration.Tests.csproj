@@ -7,8 +7,11 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../../PCLLF.Platform.Windows/PCLLF.Platform.Windows.csproj" />
     <!-- Exercise the same Core binary that Main loads, never a source-linked copy. -->
     <ProjectReference Include="../../modern/Core/PCLLF.Core.csproj" />
+    <!-- The counter fixture exercises the real download engine without a WindowsDesktop runtime. -->
+    <Compile Include="../Shared/PackRootInstallChecksCounter.cs" Link="PackRootInstallChecksCounter.cs" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Newtonsoft.Json" />

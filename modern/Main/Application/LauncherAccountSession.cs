@@ -29,7 +29,11 @@ internal static class LauncherAccountSession {
 
     internal static void Initialize() {
         _primary = Settings.StoredLoginType == LoginType.Ms ? LoginType.Ms : LoginType.Legacy;
-        ApplyExternalSelection();
+        if (!LauncherApplicationServices.Session.IsSwitching) ApplyExternalSelection();
+    }
+
+    internal static void RememberMicrosoftSelection() {
+        if (InstanceLogin.Active.Method == null && Settings.StoredLoginType == LoginType.Ms) _primary = LoginType.Ms;
     }
 
     internal static void ApplyExternalSelection() {
@@ -120,19 +124,7 @@ internal static class LauncherAccountSession {
         OfflineLoginPolicy.ValidateName(login.UserName, () =>
             LauncherApplicationServices.ReadLaunchInstance() is { } instance && instance.Version.Valid ? instance.Version.Vanilla : null);
 
-    internal static ModLaunch.McLoginMs MicrosoftLaunchInput() {
-        var cache = Settings.AccountSnapshot("CacheMsV2");
-        var input = new ModLaunch.McLoginMs {
-            UserName = cache.GetValueOrDefault("CacheMsV2Name") as string ?? "",
-            OAuthRefreshToken = cache.GetValueOrDefault("CacheMsV2OAuthRefresh") as string ?? ""
-        };
-        if (ModLaunch.McLoginMsLoader.State == ModBase.LoadState.Finished) {
-            input.AccessToken = cache.GetValueOrDefault("CacheMsV2Access") as string ?? "";
-            input.Uuid = cache.GetValueOrDefault("CacheMsV2Uuid") as string ?? "";
-            input.ProfileJson = cache.GetValueOrDefault("CacheMsV2ProfileJson") as string ?? "";
-        }
-        return input;
-    }
+    internal static ModLaunch.McLoginMs MicrosoftLaunchInput() => ModLaunch.StoredMicrosoftInput();
 
     internal static string ValidateMicrosoft(ModLaunch.McLoginMs login) =>
         string.IsNullOrEmpty(login.OAuthRefreshToken) ? "请在登录账号后再启动游戏！" : "";
@@ -151,16 +143,10 @@ internal static class LauncherAccountSession {
                 input.UserName = saved.Name;
                 input.OAuthRefreshToken = (string?)token;
             }
-            // Forced sign-in uses the chosen input. Keep the current session until the
-            // provider successfully saves its replacement in an instance picker.
-            if (input.Picker == null && MicrosoftSignedIn)
-                LauncherApplicationServices.Accounts.SignOut(AccountProvider.Microsoft);
-            var loader = ModLaunch.McLoginMsLoader;
-            loader.Start(input, IsForceRestart: true);
-            await Task.Run(() => loader.WaitForExit(StartIfNeeded: false));
-            if (loader.State != ModBase.LoadState.Finished || Current != LoginType.Ms || !MicrosoftSignedIn) return false;
-            LoadActiveSkin(force: true);
-            return true;
+            // A replacement is published only after the provider validates the profile.
+            // A failed switch leaves the current session and saved account list intact.
+            if (!ModLaunch.TryStartMicrosoft(input, out var completion)) return false;
+            return await completion.ConfigureAwait(false);
         } catch (Exception error) {
             MicrosoftLoginDialog.Report(error);
             return false;
@@ -174,7 +160,8 @@ internal static class LauncherAccountSession {
     }
 
     internal static bool CanChangeAccount() {
-        if (!LauncherApplicationServices.IsLaunchActive() && !LauncherApplicationServices.IsAccountOperationActive()) return true;
+        if (!LauncherApplicationServices.Session.IsSwitching && !LauncherApplicationServices.IsLaunchActive() &&
+            !LauncherApplicationServices.IsAccountOperationActive()) return true;
         ModMain.Hint("登录或启动任务尚未结束，请稍后再切换账号。", ModMain.HintType.Red);
         return false;
     }

@@ -363,7 +363,11 @@ def audit_archive(source: Path, source_url: str | None = None) -> dict:
     }
     with evidence_on_failure(report), source.open("rb") as stream:
         before = os.fstat(stream.fileno())
-        report["source"].update(sizeBytes=before.st_size, sha256=hashlib.file_digest(stream, "sha256").hexdigest())
+        # Keep the same open file for hashing and ZIP preflight on Python 3.9+.
+        digest = hashlib.sha256()
+        for chunk in iter(lambda: stream.read(256 * 1024), b""):
+            digest.update(chunk)
+        report["source"].update(sizeBytes=before.st_size, sha256=digest.hexdigest())
         stream.seek(0)
         report["zipPreflight"] = preflight_zip(stream)
         with zipfile.ZipFile(stream) as archive:

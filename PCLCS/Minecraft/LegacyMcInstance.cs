@@ -128,10 +128,7 @@ public partial class LegacyMcInstance<TSelf, TState, TCard>
                 try { jsonText = LegacyBaseOperations.ReadLegacyText(jsonPath); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { jsonText = ""; }
                 if (!FastJsonCheck(jsonText)) {
-                    if (host.CatalogOnly) {
-                        jsonText.DeserializeJson();
-                    } else if (host.OnUiThread()) {
-                        Logger.Warn("版本 JSON 文件为空或有误，由于代码在主线程运行，将不再进行重试");
+                    if (host.CatalogOnly || host.AllowJsonRetry?.Invoke() != true) {
                         jsonText.DeserializeJson();
                     } else {
                         Logger.Warn($"版本 JSON 文件为空或有误，将在 2s 后重试读取（{jsonPath}）");

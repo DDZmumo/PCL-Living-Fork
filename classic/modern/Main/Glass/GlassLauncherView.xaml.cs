@@ -1203,7 +1203,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
         if (_fallbackInstanceIcon != null) return _fallbackInstanceIcon;
         try
         {
-            var image = new BitmapImage(new Uri("pack://application:,,,/LivingPCL;component/Images/Blocks/Grass.png", UriKind.Absolute));
+            var image = new BitmapImage(new Uri("pack://application:,,,/PCLLF.Classic;component/Images/Blocks/Grass.png", UriKind.Absolute));
             if (image.CanFreeze) image.Freeze();
             _fallbackInstanceIcon = image;
         }
@@ -1690,12 +1690,12 @@ public partial class GlassLauncherView : UserControl, IDisposable
         SetSplashUnderlay(0);
         if (AppLogoImage.Source is null)
         {
-            try { AppLogoImage.Source = (ImageSource)Application.LoadComponent(new Uri("/LivingPCL;component/Images/Branding/PCLLF.Logo.xaml", UriKind.Relative)); }
+            try { AppLogoImage.Source = (ImageSource)Application.LoadComponent(new Uri("/PCLLF.Classic;component/Images/Branding/PCLLF.Logo.xaml", UriKind.Relative)); }
             catch (Exception error) when (error is System.IO.IOException or InvalidOperationException or NotSupportedException) { }
         }
         // A separate instance: the logo's colour is a DynamicResource, which resolves through the one element a drawing is
         // attached to — sharing the rail's instance left the large logo without a brush (invisible).
-        try { SplashLogo.Source = (ImageSource)Application.LoadComponent(new Uri("/LivingPCL;component/Images/Branding/PCLLF.Logo.xaml", UriKind.Relative)); }
+        try { SplashLogo.Source = (ImageSource)Application.LoadComponent(new Uri("/PCLLF.Classic;component/Images/Branding/PCLLF.Logo.xaml", UriKind.Relative)); }
         catch (Exception error) when (error is System.IO.IOException or InvalidOperationException or NotSupportedException) { SplashLogo.Source = AppLogoImage.Source; }
         SplashLayer.Visibility = Visibility.Visible;
         SplashLayer.Opacity = 1;
@@ -1998,7 +1998,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
     {
         if (AppLogoImage.Source is null)
         {
-            try { AppLogoImage.Source = (ImageSource)Application.LoadComponent(new Uri("/LivingPCL;component/Images/Branding/PCLLF.Logo.xaml", UriKind.Relative)); }
+            try { AppLogoImage.Source = (ImageSource)Application.LoadComponent(new Uri("/PCLLF.Classic;component/Images/Branding/PCLLF.Logo.xaml", UriKind.Relative)); }
             catch (Exception error) when (error is System.IO.IOException or InvalidOperationException or NotSupportedException) { }
         }
         SyncSurfaceRegions();

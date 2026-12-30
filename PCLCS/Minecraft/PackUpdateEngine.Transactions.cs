@@ -15,7 +15,7 @@ using Newtonsoft.Json.Linq;
 
 namespace PCLCS;
 
-public sealed partial class PackUpdateEngine<TFile, TPackage, TChange, TPlan, TNetFile>
+public sealed partial class PackUpdateEngine<TFile, TPackage, TChange, TPlan, TNetFile> : Applications.IInstanceFileTransactions
     where TFile : PackUpdateFileData where TPackage : PackUpdatePackageData<TFile>
     where TChange : PackUpdateChangeData<TFile> where TPlan : PackUpdatePlanData<TPackage, TChange> {
     private static void ValidateAssociationBindings(TPlan plan) {

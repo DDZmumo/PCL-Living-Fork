@@ -6,6 +6,7 @@ using MeloongCore;
 using Newtonsoft.Json.Linq;
 using PCL;
 using PCLCS;
+using PCLCS.Applications;
 using PCLLF.MMCC.Core;
 
 namespace PCLLF.Native.Facade.Tests;
@@ -31,6 +32,7 @@ internal static class MmcLaunchPreferenceChecks {
         var imported = backend.ImportAsync(new(archive, version, "preference-fixture", new("windows", "x86_64", 8))).GetAwaiter().GetResult();
         Native.Check(imported.Status == MmcInstanceBackendStatus.Succeeded, "Preference fixture failed to publish: " + imported.Failure);
         var instance = new ModMinecraft.McInstance(version); var cfg = imported.PackageConfiguration!; Guid session = Guid.NewGuid();
+        VerifyLaunchAdmission(instance, imported);
         var defaults = MmcLaunchPreferences.Capture(instance, cfg, session);
         Native.Check(!defaults.RuntimeSettings.DisableKeybindPatch, "A new MMC instance disabled keybind protection by default.");
         void CheckPatchChangeRejected(string scope) {
@@ -124,6 +126,58 @@ internal static class MmcLaunchPreferenceChecks {
         InstanceConfigProviders.FlushAndDisposeWithin(root); environment.AssertNoForbiddenIo();
         Console.WriteLine("PASS MMC preferences: package/global/custom, empty JVM override, required argument separation, atomic queued overlays, JavaForced, memory/window, final fingerprint and ordinary fallback; no game launch.");
     }
+    private static void VerifyLaunchAdmission(ModMinecraft.McInstance instance, MmcInstanceBackendResult imported) {
+        var paths = imported.Paths!;
+        Directory.CreateDirectory(paths.GameRoot);
+        var owner = new LauncherSession();
+        var lifetime = owner.TryBeginLaunch(new(paths.InstanceRoot, paths.GameRoot))!;
+        var profile = imported.BoundPlan!.CompiledProfile;
+        void SetServer(string? server) => MmcIniConfiguration.QueuePreferenceBatch(instance.Config,
+            new Dictionary<string, string?> { ["VersionServerEnter"] = server });
+        try {
+            SetServer("localhost:25567");
+            var options = new ModLaunch.McLaunchOptions {
+                Instance = instance, ServerIp = "localhost:25566",
+                ExtraGameArgs = ["--server", "ignored.invalid", "--port=42", "--quickPlayRealms=2", "--extra", "中文 选项"]
+            };
+            var entry = MmcLaunchPreferences.CaptureAdmission(instance, options, lifetime, new(AccountProvider.Offline, "controlled"));
+            var request = lifetime.Request!;
+            options.ExtraGameArgs.Clear();
+            options.ServerIp = "late.invalid";
+            options.QuickPlayWorld = "late";
+            Native.Check(ReferenceEquals(request, entry.Request) && request.MemoryMiB == 4096 &&
+                request.Window.Pixels() == (1280, 720) && request.Java.Mode == 0 && request.Java.Executable == null &&
+                request.Server == "localhost:25566" && request.QuickPlayWorld == null && request.Arguments.Count == 6 &&
+                entry.Preferences.RuntimeSettings.SessionId == lifetime.SessionId,
+                "MMC launch admission lost the actual package memory/window, Java policy, arguments or session.");
+            var old = entry.GameArguments(new McVersion("1.7.10"), profile, false);
+            Native.Check(old.SequenceEqual(["--extra", "中文 选项", "--server", "localhost", "--port", "25566"]),
+                "Explicit MMC server did not replace stale targets or the queued input changed.");
+            var modern = entry.GameArguments(new McVersion("1.20.1"), profile, true);
+            Native.Check(modern.SequenceEqual(["--extra", "中文 选项", "--demo", "--quickPlayMultiplayer", "localhost:25566"]),
+                "Modern MMC lost the captured server or post-admission demo decision.");
+            var saved = MmcLaunchPreferences.CaptureAdmission(instance, new());
+            Native.Check(saved.Server == "localhost:25567", "MMC launch lost its instance server.");
+            var world = MmcLaunchPreferences.CaptureAdmission(instance, new() { QuickPlayWorld = "测试 世界" });
+            Native.Check(world.Server == null &&
+                world.GameArguments(new McVersion("1.20.1"), profile, false).SequenceEqual(["--quickPlaySingleplayer", "测试 世界"]),
+                "A saved server overrode an explicit Quick Play world.");
+            bool conflict = false;
+            try { _ = MmcLaunchPreferences.CaptureAdmission(instance, new() { QuickPlayWorld = "world", ServerIp = "localhost" }); }
+            catch (ArgumentException) { conflict = true; }
+            Native.Check(conflict, "Explicit world and server were accepted together.");
+            entry.Revalidate(instance, paths);
+            SetServer("localhost:25568");
+            bool stale = false;
+            try { entry.Revalidate(instance, paths); }
+            catch (IOException) { stale = true; }
+            Native.Check(stale, "Changed launch preferences passed the final admission check.");
+        } finally {
+            SetServer(null);
+            lifetime.EndLaunch();
+        }
+    }
+
     private sealed class NoNetwork : HttpMessageHandler {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => throw new IOException("No network is permitted in the preference fixture.");
     }

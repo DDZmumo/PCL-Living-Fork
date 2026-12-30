@@ -11,6 +11,5 @@
     <ProjectReference Include="../PCLLF.WorldPreview.Core/PCLLF.WorldPreview.Core.csproj" />
     <EmbeddedResource Include="../native/world_d3d11/world_d3d11.dll.bin" LogicalName="world_d3d11.dll" />
     <ProjectReference Include="../SchematicKit/SchematicKit.csproj" />
-    <ProjectReference Include="../PCLLF.WPF.Core/PCLLF.WPF.Core.csproj" />
   </ItemGroup>
 </Project>

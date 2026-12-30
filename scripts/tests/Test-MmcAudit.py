@@ -55,6 +55,15 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(result.read_bytes()).hexdigest(), observed["source"]["sha256"])
         self.assertFalse(observed["archive"]["payloadCrcVerified"])
 
+    def test_source_digest_covers_multiple_chunks_and_a_partial_tail(self):
+        entry = zipfile.ZipInfo("minecraft/large.bin")
+        entry.compress_type = zipfile.ZIP_STORED
+        source = self.archive([(entry, bytes(range(256)) * 2048 + b"tail")])
+        data = source.read_bytes()
+        observed = audit.audit_archive(source)["source"]
+        self.assertEqual(len(data), observed["sizeBytes"])
+        self.assertEqual(hashlib.sha256(data).hexdigest(), observed["sha256"])
+
     def test_two_game_trees_and_two_library_scopes_do_not_merge(self):
         result = self.archive([
             ("minecraft/libraries/a.jar", b"game"), ("libraries/a.jar", b"launcher"),

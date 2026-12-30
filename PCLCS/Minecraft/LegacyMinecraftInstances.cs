@@ -16,10 +16,17 @@ public sealed partial class LegacyMinecraftService<TInstance, TFolder, TLibrary,
     where TNetFile : class where TState : struct, Enum where TCard : struct, Enum where TFolderKind : struct, Enum {
     public void InitMcInstanceList(string pathMc, Func<bool> isCanceled) {
         if (isCanceled()) return;
-        var cancellation = new CatalogCancellation(default, isCanceled);
+        var scan = host.Selection?.BeginScan(pathMc);
+        if (host.Selection != null && scan == null) return;
+        bool Superseded() => isCanceled() || scan?.IsCurrent == false;
+        void Publish(Action apply) {
+            if (isCanceled()) return;
+            if (scan == null) apply();
+            else scan.Publish(apply);
+        }
+        var cancellation = new CatalogCancellation(default, Superseded);
         var elapsed = Stopwatch.StartNew();
         try {
-            // Keep a canceled folder scan from publishing its rows over the new folder.
             Dictionary<TCard, List<TInstance>> instances = new();
             List<string> folderList = [];
             if (DirectoryUtils.Exists(pathMc + "versions")) {
@@ -31,42 +38,47 @@ public sealed partial class LegacyMinecraftService<TInstance, TFolder, TLibrary,
                 }
             }
             cancellation.Check();
-            if (!folderList.Any()) {
-                WriteIni(pathMc + "PCL.ini", "InstanceCache", "");
-            } else {
-                int CacheStamp() => (int)((Versions.McInstanceCacheVersion + "#visibility1#" + folderList.Join('#')).GetStableHashCode() % (int.MaxValue - 1));
+            int CacheStamp() => (int)((Versions.McInstanceCacheVersion + "#visibility1#" + folderList.Join('#')).GetStableHashCode() % (int.MaxValue - 1));
+            bool hadVersions = folderList.Count != 0, rebuilt = false;
+            if (hadVersions) {
                 Dictionary<TCard, List<TInstance>>? result = null;
                 if (!host.ForceRefresh() && Conversion.Val(ReadIni(pathMc + "PCL.ini", "InstanceCache")) == CacheStamp())
                     result = ReadCachedCatalog(pathMc, cancellation);
-                if (result != null) {
-                    instances = result;
-                } else {
+                if (result != null) instances = result;
+                else {
                     Logger.Info("文件夹列表变更，重载所有版本");
                     folderList.Clear();
-                    instances = RefreshCatalog(pathMc, cancellation, folderList);
-                    // Only advertise a completed card cache.
+                    instances = InstanceCatalogReader<TInstance, TState, TCard>.Read(pathMc, host.Instance, cancellation, folderList);
+                    rebuilt = true;
+                }
+            }
+            cancellation.Check();
+            var selection = InstanceCatalogReader<TInstance, TState, TCard>.Select(pathMc, instances,
+                () => ReadIni(Path.Combine(pathMc, "PCL.ini"), "Version"));
+            // A later selection, folder change or shell handoff supersedes all of this scan's
+            // publications, including the cache stamp and the persisted Version preference.
+            Publish(() => {
+                if (!hadVersions) WriteIni(pathMc + "PCL.ini", "InstanceCache", "");
+                if (rebuilt) {
+                    WriteCatalog(pathMc, instances);
                     WriteIni(pathMc + "PCL.ini", "InstanceCache", Conversions.ToString(CacheStamp()));
                     host.StoreForceRefresh(false);
                 }
-                cancellation.Check();
-                host.StoreFirstLoad(false);
-            }
-            if (isCanceled()) return;
-            var selection = InstanceCatalogReader<TInstance, TState, TCard>.Select(pathMc, instances,
-                () => ReadIni(Path.Combine(pathMc, "PCL.ini"), "Version"));
-            if (isCanceled()) return;
-            host.StoreInstances(instances);
-            SelectInstance(selection.Instance);
-            if (selection.Instance is null) Logger.Info("未找到可用 Minecraft 版本");
+                if (hadVersions) host.StoreFirstLoad(false);
+                host.StoreInstances(instances);
+                SelectInstance(selection.Instance);
+                if (selection.Instance is null) Logger.Info("未找到可用 Minecraft 版本");
+            });
             if (ReadBoolean("SystemDebugDelay")) host.RandomDelay(200, 3000);
         } catch (Exception ex) {
             if (isCanceled() || ex.IsCanceled()) return;
-            host.StoreInstances(new Dictionary<TCard, List<TInstance>>());
-            // A failed scan must not erase the folder's persisted selection.
-            host.StoreSelectedInstance(null);
-            selectedInstanceLast = null;
-            host.RefreshRecentWorlds();
-            WriteIni(pathMc + "PCL.ini", "InstanceCache", "");
+            Publish(() => {
+                host.StoreInstances(new Dictionary<TCard, List<TInstance>>());
+                // A failed scan must not erase the folder's persisted selection.
+                host.StoreSelectedInstance(null);
+                host.RefreshRecentWorlds();
+                WriteIni(pathMc + "PCL.ini", "InstanceCache", "");
+            });
             Logger.Error(ex, "加载 .minecraft 版本列表失败");
         } finally {
             Logger.Info($"本地版本列表处理完成：{host.Instances().Values.Sum(items => items.Count)} 个版本，{elapsed.Elapsed.TotalMilliseconds:0} ms，已取消 {isCanceled()}");
@@ -168,16 +180,18 @@ public sealed partial class LegacyMinecraftService<TInstance, TFolder, TLibrary,
         }
     }
 
-    public Dictionary<TCard, List<TInstance>> InitMcInstanceListWithoutCache(string folder) => RefreshCatalog(folder, default);
+    public Dictionary<TCard, List<TInstance>> InitMcInstanceListWithoutCache(string folder) {
+        var results = InstanceCatalogReader<TInstance, TState, TCard>.Read(folder, host.Instance, default);
+        WriteCatalog(folder, results);
+        return results;
+    }
 
-    private Dictionary<TCard, List<TInstance>> RefreshCatalog(string folder, CatalogCancellation cancellation, List<string>? observed = null) {
-        var results = InstanceCatalogReader<TInstance, TState, TCard>.Read(folder, host.Instance, cancellation, observed);
+    private void WriteCatalog(string folder, Dictionary<TCard, List<TInstance>> results) {
         WriteIni(folder + "PCL.ini", "CardCount", Conversions.ToString(results.Count));
         for (int i = 0; i < results.Count; i++) {
             WriteIni(folder + "PCL.ini", "CardKey" + (i + 1), Conversions.ToString(LegacyMinecraftCodes.Number(results.Keys.ElementAt(i))));
             string value = string.Join(":", results.Values.ElementAt(i).Select(instance => instance.Name)) + ":";
             WriteIni(folder + "PCL.ini", "CardValue" + (i + 1), value);
         }
-        return results;
     }
 }

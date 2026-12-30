@@ -11,7 +11,7 @@ using PCL;
 using PCLCS;
 using PCLCS.Network;
 using PCLLF.MMCC.Core;
-using WatcherHost = PCLCS.LegacyWatcherHost<PCL.ModWatcher.Watcher, PCL.ModMinecraft.McInstance, PCL.ModLoader.LoaderTask<System.Diagnostics.Process, int>, PCL.ModWatcher.Watcher.MinecraftState>;
+using WatcherHost = PCL.ModWatcher.DesktopWatcherHost;
 
 namespace PCLLF.Native.Facade.Tests;
 
@@ -390,8 +390,7 @@ internal static class MmcPhase2LaunchChecks {
                 var oldCreated = (Action<Guid, Process>?)createdProp.GetValue(null);
                 createdProp.SetValue(null, new Action<Guid, Process>((id, proc) => {
                     oldCreated?.Invoke(id, proc);
-                    var active = (ConcurrentDictionary<Guid, MmcRunningSession>)Native.Field(typeof(MmcLaunch), "Active").GetValue(null)!;
-                    if (active.TryGetValue(id, out var session)) {
+                    if (LauncherApplicationServices.Session.ManagedGames.Find(id) is { } session) {
                         capturedSessions[id] = session;
                         created.TrySetResult((id, session));
                     }
@@ -671,8 +670,7 @@ internal static class MmcPhase2LaunchChecks {
             var oldCreated = (Action<Guid, Process>?)createdProp.GetValue(null);
             createdProp.SetValue(null, new Action<Guid, Process>((id, proc) => {
                 oldCreated?.Invoke(id, proc);
-                var active = (ConcurrentDictionary<Guid, MmcRunningSession>)Native.Field(typeof(MmcLaunch), "Active").GetValue(null)!;
-                if (active.TryGetValue(id, out var s)) { captured = s; capturedSessions[id] = s; }
+                if (LauncherApplicationServices.Session.ManagedGames.Find(id) is { } s) { captured = s; capturedSessions[id] = s; }
             }));
             try {
                 var combo = StartLaunch(name, instance, extraGameArgs, out object context);

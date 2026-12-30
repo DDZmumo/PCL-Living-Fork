@@ -39,6 +39,7 @@ public sealed partial class LegacyMinecraftService<TInstance, TFolder, TLibrary,
     public bool McJsonRuleCheckForX86(JToken? ruleToken) => CheckJsonRules(ruleToken, x86: true);
 
     private bool CheckJsonRules(JToken? ruleToken, bool x86) {
+        if (host.PlatformRules != null) return host.PlatformRules(ruleToken);
         if (ruleToken == null) return true;
         bool required = false;
         foreach (JToken rule in ruleToken) {
@@ -74,8 +75,13 @@ public sealed partial class LegacyMinecraftService<TInstance, TFolder, TLibrary,
         List<TLibrary> result = McLibListGetWithJson(instance.JsonObject, customMcFolder: minecraftFolder, x86: x86);
         if (!instance.UsesMmcBackend && LegacyFreeTypeSecurityPatch.Find(result) is { } freeTypePatch &&
             LegacyFreeTypeSecurityPatch.AppliesToGame(instance.Version.VanillaName) &&
-            instance.Config.ContextStamp.Kind == MmcConfigurationContextKind.Unmanaged)
-            freeTypePatch.Apply(result, minecraftFolder, instance.Version.VanillaName, x86);
+            instance.Config.ContextStamp.Kind == MmcConfigurationContextKind.Unmanaged) {
+            if (host.NativePlatform == "windows") freeTypePatch.Apply(result, minecraftFolder, instance.Version.VanillaName, x86);
+            else if (result.Any(l => l.OriginalName is string name && (name.StartsWith("org.lwjgl:lwjgl-freetype:3.4.3:", StringComparison.Ordinal) ||
+                name.StartsWith("org.lwjgl:lwjgl-freetype:3.4.1:", StringComparison.Ordinal) ||
+                name is "org.lwjgl:lwjgl-freetype:3.4.3" or "org.lwjgl:lwjgl-freetype:3.4.1")))
+                throw new PlatformNotSupportedException("此运行环境缺少已验证的 FreeType 修复库。");
+        }
         if (includeMainJar) {
             TInstance realInstance;
             string? requiredJar = instance.JsonObject["jar"]?.ToString();
@@ -135,8 +141,8 @@ public sealed partial class LegacyMinecraftService<TInstance, TFolder, TLibrary,
                     Logger.Warn(ex, $"处理实际支持库列表失败（无 Natives，{library["name"] ?? "Nothing"}）");
                     basicArray.Add(new TLibrary { OriginalName = (string?)library["name"], Url = rootUrl, LocalPath = localPath, Size = 0, IsNatives = false, SHA1 = null });
                 }
-            } else if (library["natives"]!["windows"] != null) {
-                string nativeName = ((string)library["natives"]!["windows"]!)
+            } else if (library["natives"]![host.NativePlatform] != null) {
+                string nativeName = ((string)library["natives"]![host.NativePlatform]!)
                     .Replace("${arch}", x86 || !Environment.Is64BitOperatingSystem ? "32" : "64", StringComparison.Ordinal);
                 JToken? classifiers = library["downloads"]?["classifiers"];
                 if (x86 && nativeName == "natives-windows") {
@@ -161,6 +167,8 @@ public sealed partial class LegacyMinecraftService<TInstance, TFolder, TLibrary,
                 }
             }
         }
+        if (host.PlatformRules != null && Path.DirectorySeparatorChar != '\\')
+            foreach (var library in basicArray) library.LocalPath = library.LocalPath.Replace('\\', Path.DirectorySeparatorChar);
         Dictionary<string, TLibrary> resultArray = [];
         string GetVersion(TLibrary token) => PathUtils.GetLastPart(PathUtils.RemoveLastPart(token.LocalPath));
         for (int i = 0; i < basicArray.Count; i++) {

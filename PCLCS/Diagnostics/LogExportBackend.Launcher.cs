@@ -86,41 +86,27 @@ public sealed partial class LogExportBackend
         }
     }
 
-    private static async Task<string> BuildLauncherEnvironmentAsync(string? currentLog, CancellationToken cancellation)
+    private async Task<string> BuildLauncherEnvironmentAsync(string? currentLog, CancellationToken cancellation)
     {
         Assembly? launcher = Assembly.GetEntryAssembly();
         string? version = launcher?.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
             ?? launcher?.GetName().Version?.ToString();
-        // Both hosts publish this constant. Reading metadata avoids initializing the desktop type.
-        string? channel = launcher?.GetType("PCL.ModBase")?.GetField("BuildTypeDisplay")?.GetRawConstantValue() as string;
+        var facts = environmentFacts?.Invoke();
+        string? channel = facts?.Channel;
         var environment = new StringBuilder()
             .AppendLine($"启动器版本：{version ?? "未知"}")
             .AppendLine($"版本通道：{channel ?? "未知"}");
-        if (OperatingSystem.IsWindows())
-        {
-            string? shell = RegistryUtils.TryRead($@"HKEY_CURRENT_USER\Software\{LfRegistryStorage.Folder}", "UiShellStyle", 1)
-                ?.ToString() switch
-            {
-                "0" => "经典界面",
-                "1" => "现代工作台",
-                _ => null
-            };
-            if (shell is not null) environment.AppendLine($"界面：{shell}");
-        }
+        if (facts?.Shell is { } shell) environment.AppendLine($"界面：{shell}");
 
         environment
             .AppendLine($"操作系统：{RuntimeInformation.OSDescription} ({RuntimeInformation.OSArchitecture})")
             .AppendLine($".NET：{RuntimeInformation.FrameworkDescription}")
             .AppendLine($"逻辑处理器：{Environment.ProcessorCount}");
-        if (OperatingSystem.IsWindows() && GetPhysicallyInstalledSystemMemory(out ulong memoryKb))
+        if (facts?.InstalledMemoryKiB is ulong memoryKb)
             environment.AppendLine($"物理内存：{InstanceResourceDetailsRules.FormatSize((long)memoryKb * 1024)}");
         else
             environment.AppendLine($"运行时可用内存：{InstanceResourceDetailsRules.FormatSize(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes)}");
-        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 14393))
-        {
-            uint dpi = GetDpiForSystem();
-            if (dpi != 0) environment.AppendLine($"系统 DPI：{dpi}");
-        }
+        if (facts?.Dpi is uint dpi && dpi > 0) environment.AppendLine($"系统 DPI：{dpi}");
         environment.AppendLine($"启动器目录：{Paths.Base}");
         if (currentLog is not null)
         {
@@ -145,11 +131,4 @@ public sealed partial class LogExportBackend
         }
         return environment.ToString();
     }
-
-    [DllImport("kernel32.dll", ExactSpelling = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetPhysicallyInstalledSystemMemory(out ulong totalMemoryInKilobytes);
-
-    [DllImport("user32.dll", ExactSpelling = true)]
-    private static extern uint GetDpiForSystem();
 }

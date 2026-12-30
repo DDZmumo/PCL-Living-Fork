@@ -59,7 +59,10 @@ internal static class OriginalClassicFrontendChecks
         CheckResourceSortMenus(environment);
         CheckFavoritesReentry(environment);
         CheckRetiredHomepagePreset(classic);
+        CheckResource("PCLLF.Classic", "Themes/Generic");
+        CheckResource("PCLLF.Classic", "Glass/SharedPresentationResources");
         CheckContentShellRouting();
+        DesktopCompatibilityChecks.WebP(environment.Root, classicFirst: true);
         CheckRecentWorldSelection(environment.Root);
         CheckHomepageTheme();
         CheckClassicAgent(environment);
@@ -74,16 +77,12 @@ internal static class OriginalClassicFrontendChecks
         Directory.CreateDirectory(output);
         var app = Application.Current;
         var resources = app.Resources;
-        var shell = Native.Field(typeof(PCL.LauncherShellSession), "_usesClassic");
-        var previousShell = shell.GetValue(null);
         var active = LauncherText.Active;
         var selected = LauncherText.Selected;
         var settings = classic::PCL.Settings.Entries.Values.Select(entry => (entry.ValueCache, Saved: entry.ValueCache.ToArray())).ToArray();
         int animation = ClassicAnimation.AniControlEnabled;
         try
         {
-            shell.SetValue(null, true);
-            PCL.LauncherEntryPoint.ConfigureClassic();
             ClassicAnimation.AniControlEnabled = animation + 1;
             void Cache(string key, object value) => classic::PCL.Settings.Entries[key].ValueCache[""] = value;
             Cache("UiBackgroundMode", 0);
@@ -171,7 +170,6 @@ internal static class OriginalClassicFrontendChecks
             LauncherText.Initialize(active);
             LauncherText.Select(selected);
             app.Resources = resources;
-            shell.SetValue(null, previousShell);
             ClassicAnimation.AniControlEnabled = animation;
             foreach (var (cache, saved) in settings)
             {
@@ -188,30 +186,27 @@ internal static class OriginalClassicFrontendChecks
     {
         var app = Application.Current;
         var previous = app.Resources;
-        var config = Native.Field(typeof(PCL.LauncherAgentConfigStore), "_cached");
-        var prior = config.GetValue(null);
-        var shell = Native.Field(typeof(PCL.LauncherShellSession), "_usesClassic");
-        var priorShell = shell.GetValue(null);
-        var motion = PCLLF.Wpf.Motion.MotionPreferences.Suppressed;
+        var storage = classic::PCL.LauncherAgentConfigStore.Storage;
+        var config = Native.Field(typeof(PCLLF.Agent.Core.Conversation.AgentConfigurationStore), "_cached");
+        var prior = config.GetValue(storage);
+        var motion = classicWpf::PCLLF.Wpf.Motion.MotionPreferences.Suppressed;
         Window? window = null;
         try {
-            PCLLF.Wpf.Motion.MotionPreferences.Suppressed = true;
+            classicWpf::PCLLF.Wpf.Motion.MotionPreferences.Suppressed = true;
             app.Resources = new classic::PCL.ClassicApplicationResources();
-            shell.SetValue(null, true);
             var cpuSetting = classic::PCL.Settings.Entries["UiPreviewForceCpu"].ValueCache;
             bool cached = cpuSetting.TryGetValue("", out object? oldCpu);
             try {
                 cpuSetting[""] = true;
-                using var forced = new PCL.GlassVoxelStage();
+                using var forced = new classic::PCL.GlassVoxelStage();
                 cpuSetting[""] = false;
-                using var automatic = new PCL.GlassVoxelStage();
+                using var automatic = new classic::PCL.GlassVoxelStage();
                 Native.Check(forced.ForceCpu && !automatic.ForceCpu, "Classic previews used stale renderer settings.");
             } finally {
                 if (cached) cpuSetting[""] = oldCpu!; else cpuSetting.TryRemove("", out _);
             }
-            var disabled = new PCL.LauncherAgentConfig { Enabled = false };
-            config.SetValue(null, disabled);
-            PCL.LauncherEntryPoint.ConfigureClassic();
+            var disabled = new PCLLF.Agent.Core.Conversation.LauncherAgentConfig { Enabled = false };
+            config.SetValue(storage, disabled);
             var more = new classic::PCL.PageOtherLeft();
             var menu = more.PanItem;
             Native.Check(menu.Children.OfType<TextBlock>().Select(t => t.Text).SequenceEqual(["工具", "帮助与信息"]),
@@ -222,11 +217,14 @@ internal static class OriginalClassicFrontendChecks
                 Native.Check(item.Title == title && item.Type == classic::PCL.MyListItem.CheckType.RadioBox &&
                     classicPresentation::PCLCS.LegacyAuxiliaryNavigationHost.NormalizeOther(id) == id, "Classic sidebar misrouted " + title);
             }
-            var history = new PCL.LauncherAgentChatHistoryStore(Path.Combine(environment.Root, "classic-agent"));
-            history.SaveThread(new PCL.AgentChatThreadRecord { Title = "跨界面测试", Messages = [new() { Text = "测试历史" }] });
-            using var session = new PCL.ClassicAgentSession(history);
+            var history = new PCLLF.Agent.Core.Conversation.LauncherAgentChatHistoryStore(Path.Combine(environment.Root, "classic-agent"),
+                classic::PCL.LauncherApplicationServices.Session.Platform.Credentials!);
+            history.SaveThread(new PCLLF.Agent.Core.Conversation.AgentChatThreadRecord { Title = "跨界面测试", Messages = [new() { Text = "测试历史" }] });
+            using var conversation = new PCLLF.Agent.Core.Conversation.AgentConversation(storage, history,
+                classic::PCL.LauncherAgentRuntimeHost.CreateBridges());
+            using var session = new classic::PCL.ClassicAgentSession(conversation);
             var original = new classic::PCL.MyScrollViewer { Content = new TextBlock { Text = "经典主页" } };
-            var home = (PCL.GlassHomePage)session.CreateHome(original);
+            var home = (classic::PCL.GlassHomePage)session.CreateHome(original);
             var picture = new DrawingGroup();
             using (var dc = picture.Open()) {
                 dc.DrawRectangle(Brushes.LightSkyBlue, null, new Rect(0, 0, 670, 460));
@@ -254,16 +252,17 @@ internal static class OriginalClassicFrontendChecks
             window.Show();
             VisualAssetChecks.Drain();
             var bar = (Grid)Native.Get(home, "_topBar")!;
-            Native.Check(bar.Visibility == Visibility.Collapsed && original.IsVisible, "Disabled Agent hid classic homepage.");
-            var settings = (PCL.GlassAgentSettingsPage)session.SettingsView;
+            Native.Check(bar.Visibility == Visibility.Collapsed && original.IsVisible &&
+                ReferenceEquals(session.ActiveScroll, original), "Disabled Agent hid classic homepage or its scroll owner.");
+            var settings = (classic::PCL.GlassAgentSettingsPage)session.SettingsView;
             var settingsPage = new classic::PCL.MyPageRight { Child = settings, AnimationSections = (Grid)settings.Content };
             panel.Child = settingsPage;
             session.OpenSettings();
             VisualAssetChecks.Drain();
-            Native.Check(session.SettingsView is PCL.GlassAgentSettingsPage { IsVisible: true, ActualWidth: > 400 },
+            Native.Check(session.SettingsView is classic::PCL.GlassAgentSettingsPage { IsVisible: true, ActualWidth: > 400 },
                 "Failed to display Agent settings in classic detail page.");
-            Native.Check(ReferenceEquals(GlassMaterial.GetWallpaperSource(session.SettingsView), image) &&
-                ReferenceEquals(GlassMaterial.GetWallpaperHost(session.SettingsView), wallpaper), "Settings lost the classic wallpaper.");
+            Native.Check(ReferenceEquals(classicWpf::PCLLF.Wpf.Glass.GlassMaterial.GetWallpaperSource(session.SettingsView), image) &&
+                ReferenceEquals(classicWpf::PCLLF.Wpf.Glass.GlassMaterial.GetWallpaperHost(session.SettingsView), wallpaper), "Settings lost the classic wallpaper.");
             var light = new Dictionary<string, object>();
             void Palette(bool dark)
             {
@@ -304,12 +303,12 @@ internal static class OriginalClassicFrontendChecks
             Palette(false);
             Capture("logs");
             CheckClassicMotion(logs, 2);
-            var bridges = PCL.LauncherAgentRuntimeHost.CreateBridges();
+            var bridges = classic::PCL.LauncherAgentRuntimeHost.CreateBridges();
             Native.Check(bridges.Settings?.ActiveShell == PCLLF.Agent.Core.Bridges.LauncherShellKind.Classic &&
                 bridges.Workspace.GetType().Assembly == typeof(classic::PCL.FormMain).Assembly &&
                 bridges.Accounts?.GetType().Assembly == typeof(classic::PCL.FormMain).Assembly, "Classic Agent targeted the wrong shell.");
             panel.Child = home;
-            config.SetValue(null, disabled with { Enabled = true });
+            config.SetValue(storage, disabled with { Enabled = true });
             var previousMode = PCLCS.PackGuard.ModeEnabled;
             try {
                 PCLCS.PackGuard.ModeEnabled = () => true;
@@ -320,19 +319,19 @@ internal static class OriginalClassicFrontendChecks
             } finally { PCLCS.PackGuard.ModeEnabled = previousMode; }
             home.RefreshAgentAvailability();
             home.SetActiveMode(true);
-            var chat = (PCL.GlassAgentChatView)Native.Get(home, "_agentChatView")!;
+            var chat = (classic::PCL.GlassAgentChatView)Native.Get(home, "_agentChatView")!;
             VisualAssetChecks.Pump(() => chat.IsHistoryReady && chat.IsVisible, "Classic LivingAgent chat");
-            Native.Check(bar.IsVisible && !original.IsVisible &&
-                ((List<PCL.AgentChatThreadRecord>)Native.Get(chat, "_threads")!).Any(t => t.Title == "跨界面测试"),
+            Native.Check(bar.IsVisible && !original.IsVisible && ReferenceEquals(session.ActiveScroll, chat.Scroll) &&
+                chat.Conversation.Threads.Any(t => t.Title == "跨界面测试"),
                 "Classic chat did not restore shared history.");
-            var composer = (GlassSurface)Native.Get(chat, "_composerShell")!;
+            var composer = (classicWpf::PCLLF.Wpf.Glass.GlassSurface)Native.Get(chat, "_composerShell")!;
             window.UpdateLayout();
             var send = (Button)Native.Get(chat, "_actionCircleButton")!;
             double sendRight = send.TranslatePoint(new Point(send.ActualWidth, 0), root).X;
             Native.Check(send.ActualWidth > 0 && sendRight <= root.ActualWidth - 15 - 40,
                 "Classic send button overlaps the floating action column.");
             Native.Check(ReferenceEquals(composer.WallpaperSource, image) && ReferenceEquals(composer.WallpaperHost, wallpaper)
-                && composer.BlurRadius > 0 && GlassMaterial.GetOpacityMultiplier(composer) < 1, "Classic chat lost the frost layer.");
+                && composer.BlurRadius > 0 && classicWpf::PCLLF.Wpf.Glass.GlassMaterial.GetOpacityMultiplier(composer) < 1, "Classic chat lost the frost layer.");
             Capture("chat");
             var dialog = new classic::PCL.MyMsgText(new classic::PCL.ModMain.MyMsgBoxConverter {
                 Title = "Minecraft 出现错误", Text = "测试报告", Button1 = "确定"
@@ -341,7 +340,7 @@ internal static class OriginalClassicFrontendChecks
                 "Missing classic Agent crash action.");
             session.OpenCrashDiagnosis("测试报告");
             Native.Check(((TextBox)Native.Get(chat, "_inputBox")!).Text.Contains("测试报告"), "Missing diagnostic prompt.");
-            config.SetValue(null, disabled);
+            config.SetValue(storage, disabled);
             home.RefreshAgentAvailability();
             VisualAssetChecks.Drain();
             Native.Check(!bar.IsVisible && original.IsVisible && !chat.IsVisible, "Disabling Agent failed to restore original homepage.");
@@ -352,9 +351,8 @@ internal static class OriginalClassicFrontendChecks
                 "Disabled Agent still available from classic crash dialog.");
         } finally {
             window?.Close();
-            PCLLF.Wpf.Motion.MotionPreferences.Suppressed = motion;
-            config.SetValue(null, prior);
-            shell.SetValue(null, priorShell);
+            classicWpf::PCLLF.Wpf.Motion.MotionPreferences.Suppressed = motion;
+            config.SetValue(storage, prior);
             app.Resources = previous;
         }
     }
@@ -401,7 +399,7 @@ internal static class OriginalClassicFrontendChecks
     {
         var type = typeof(classic::PCL.ClassicSkinLibraryView);
         object view = RuntimeHelpers.GetUninitializedObject(type);
-        var target = new classic::PCL.SkinLibraryTarget(PCLCS.Applications.AccountProvider.Microsoft, "Fixture", "fixture", "");
+        var target = new PCLCS.Applications.SkinLibraryTarget(PCLCS.Applications.AccountProvider.Microsoft, "Fixture", "fixture", "");
         Native.Set(view, "_account", new classic::PCL.SkinLibraryAccount(target, null, false, new(), null));
         Native.Set(view, "_kind", PCLCS.Applications.SkinTextureKind.Cape);
         var uri = new Uri($"https://example.invalid/{Guid.NewGuid():N}.png");
@@ -414,7 +412,7 @@ internal static class OriginalClassicFrontendChecks
                 [key, Task.FromResult(texture), new CancellationTokenSource()], null));
         }
         try {
-            var cape = new classic::PCL.MicrosoftCape("owned", "Fixture cape", false, uri);
+            var cape = new PCLCS.Applications.MicrosoftCape("owned", "Fixture cape", false, uri);
             Native.Set(view, "_microsoftCapes", new[] { cape });
             Native.Check(Native.Call(type, "ViewerCape", view) is null,
                 "A Microsoft account with no active cape must preview a player without a cape.");
@@ -963,7 +961,7 @@ internal static class OriginalClassicFrontendChecks
 
     private static void CheckFavoritesReentry(FixtureEnvironment environment)
     {
-        var store = ResourceFavoriteStore.LauncherWide;
+        var store = classic::PCL.ResourceFavorites.Store;
         string fixtureRoot = Native.Full(environment.Root) + Path.DirectorySeparatorChar;
         Native.Check(Native.Full((string)Native.Get(store, "path")!).StartsWith(fixtureRoot, StringComparison.OrdinalIgnoreCase) &&
             Native.Full(ResourceNoteStore.LauncherWide.FilePath).StartsWith(fixtureRoot, StringComparison.OrdinalIgnoreCase),
@@ -1095,26 +1093,50 @@ internal static class OriginalClassicFrontendChecks
 
     private static void CheckContentShellRouting()
     {
-        var application = Application.Current;
-        Window? previous = application.MainWindow;
-        var applicationField = Native.Field(typeof(PCL.LauncherShellSession), "_application");
-        object? previousApplication = applicationField.GetValue(null);
-        var window = new Window();
-        bool WorkerUsesClassic() => Task.Run(() => PCL.LauncherEntryPoint.ClassicContentAction is not null)
-            .WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
-        try {
-            applicationField.SetValue(null, application);
-            Native.Call(typeof(PCL.LauncherShellSession), "SetMainWindow", null, window);
-            Native.Check(WorkerUsesClassic(),
-                "A custom homepage worker could not resolve the active classic host.");
-            Native.Call(typeof(PCL.LauncherShellSession), "SetMainWindow", null, [null]);
-            Native.Check(!WorkerUsesClassic(),
-                "The previous classic host remained active after main-window replacement.");
+        var resources = new System.Resources.ResourceManager("PCL.Resources", typeof(classic::PCL.MyBitmap).Assembly);
+        foreach (string key in new[] { "Custom", "ForgeInstaller", "Help", "libwebp64", "Transformer" }) {
+            Native.Check(resources.GetObject(key) is byte[] bytes && bytes.Length > 0 &&
+                classic::PCL.My.Resources.Resources.ResourceManager.GetObject(key) is byte[] local && bytes.SequenceEqual(local),
+                "A standalone classic frontend lacks its own payload: " + key);
         }
-        finally {
-            Native.Call(typeof(PCL.LauncherShellSession), "SetMainWindow", null, previous);
-            applicationField.SetValue(null, previousApplication);
-            window.Close();
+        // Workers can prepare either shell's markup independently. Command owners are fixed when the page
+        // is created, even while another window is active. Neither loader may dispatch via the other assembly.
+        const string markup = """
+            <local:MyIconTextButton Text="News" EventType="打开网页" EventData="https://example.invalid/news" />
+            <local:MyTextBox HintText="输入内容" />
+            <Image Source="https://example.invalid/picture.webp" />
+            """;
+        var prepared = Task.Run(() => (
+            Modern: PCL.LauncherMarkup.PrepareFragment(markup),
+            Classic: classic::PCL.LauncherMarkup.PrepareFragment(markup)))
+            .WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+        var modern = (StackPanel)PCL.LauncherMarkup.LoadFragment(prepared.Modern);
+        var classicView = (StackPanel)classic::PCL.LauncherMarkup.LoadFragment(prepared.Classic);
+        Native.Check(modern.Children[0] is PCL.LauncherMarkupIconTextButton { EventType: PCL.CustomEvent.EventType.打开网页 } &&
+            classicView.Children[0] is classic::PCL.LauncherMarkupIconTextButton { EventType: classic::PCL.CustomEvent.EventType.打开网页 } &&
+            PCL.CustomEventService.GetEventData(modern.Children[0]) == "https://example.invalid/news" &&
+            classic::PCL.CustomEventService.GetEventData(classicView.Children[0]) == "https://example.invalid/news",
+            "A page did not use its own assembly's attached commands.");
+        Native.Check(classicView.Children[1] is classic::PCL.LauncherMarkupTextBox { HintText: "输入内容" } &&
+            classicView.Children[2] is classic::PCL.LauncherMarkupImage { Source: "https://example.invalid/picture.webp" } &&
+            ((Image)classicView.Children[2]).Source is null, "Classic used another frontend's controls or loaded a native URI.");
+        Native.Check(classic::PCL.LauncherMarkupImage.EmbeddedImageAddress("pack://application:,,,/images/Icons/NoIcon.png") ==
+            classic::PCL.ModBase.PathImage + "Icons/NoIcon.png" &&
+            classic::PCL.LauncherMarkupImage.EmbeddedImageAddress(classic::PCL.ModBase.PathImage + "%2e%2e/other.png") is null,
+            "Classic image resolution escaped the owning resource assembly.");
+        Native.Check(classic::PCL.LauncherContentActions.Allows(classic::PCL.CustomEvent.EventType.打开网页, "https://example.invalid/") &&
+            !classic::PCL.LauncherContentActions.Allows(classic::PCL.CustomEvent.EventType.打开文件, "notes.txt") &&
+            !classic::PCL.LauncherContentActions.Allows(classic::PCL.CustomEvent.EventType.打开帮助, "../topic.json"),
+            "Classic commands do not enforce the same content restrictions.");
+        foreach (string invalid in new[] {
+            "<UserControl />", """<Button Click="Run" />""",
+            """<local:MyButton EventData="{Binding Path=Password,ElementName=other}" />""",
+            """<Border><Border.Background><ImageBrush ImageSource="local.png" /></Border.Background></Border>"""
+        }) {
+            try {
+                classic::PCL.LauncherMarkup.PrepareFragment(invalid);
+                throw new InvalidOperationException("Classic accepted unsupported markup.");
+            } catch (InvalidDataException) { }
         }
     }
 
@@ -1206,7 +1228,6 @@ internal static class OriginalClassicFrontendChecks
         application.Resources = classicResources;
         Window? window = null;
         try {
-            PCL.LauncherEntryPoint.ConfigureClassic();
             const string news = """
                 <local:MyCard Title="最新预发布版" CanSwap="True" IsSwaped="False">
                     <TextBlock Text="新闻正文" Height="110" Margin="15,40,15,10" Foreground="{StaticResource ColorBrush1}" />
@@ -1231,13 +1252,19 @@ internal static class OriginalClassicFrontendChecks
             ApplyPalette(darkFill, darkText);
             CheckCards(darkFill, darkText);
 
+            // During a handoff the other window can still own the application palette.
+            window.Resources["ColorBrushCard"] = new SolidColorBrush(lightFill);
+            window.Resources["ColorBrush1"] = new SolidColorBrush(lightText);
+            classic::PCL.ModTheme.NotifyThemeChanged();
+            CheckCards(lightFill, lightText);
+
             void CheckCards(Color fill, Color text)
             {
                 window.UpdateLayout();
                 VisualAssetChecks.Drain();
                 foreach (var view in new[] { cached, downloaded }) {
-                    var card = (PCL.LauncherMarkupCard)view.Children[0];
-                    var surface = (GlassSurface)card.Content;
+                    var card = (classic::PCL.LauncherMarkupCard)view.Children[0];
+                    var surface = (classicWpf::PCLLF.Wpf.Glass.GlassSurface)card.Content;
                     var bitmap = new RenderTargetBitmap(230, 110, 96, 96, PixelFormats.Pbgra32);
                     bitmap.Render(surface);
                     var pixel = new byte[4];

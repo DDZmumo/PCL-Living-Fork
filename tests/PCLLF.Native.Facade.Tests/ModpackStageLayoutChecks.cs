@@ -22,6 +22,10 @@ internal static class ModpackStageLayoutChecks
         var cancel = (Button)Native.Get(card, "_cancel")!;
         Native.Check(cancel.ActualWidth > 0 && cancel.TranslatePoint(new Point(cancel.ActualWidth, 0), page).X <= 400,
             "A long task title pushed cancel beyond the visible card.");
+        cancel.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        VisualAssetChecks.Pump(() => task.State == ModBase.LoadState.Canceled, "cancel the unstarted layout task");
+        page.Refresh();
+        Native.Check(!page.HasItems, "An unstarted layout fixture escaped into the shared task registry.");
     }
 
     internal static void CaptureTask(ModLoader.LoaderCombo<string> task, string path)

@@ -12,6 +12,7 @@ public sealed class MinecraftDownloadRequest {
     public string? Content, ContentType;
     public string Accept = "*/*";
     public int Timeout = 25000;
+    public CancellationToken Cancellation;
     public bool RequireJson, SimulateBrowserHeaders;
     public Encoding? Encoding;
 }

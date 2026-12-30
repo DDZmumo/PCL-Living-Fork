@@ -9,25 +9,39 @@ using System.Text.RegularExpressions;
 using MeloongCore;
 using MeloongCore.Extensions;
 using Newtonsoft.Json.Linq;
+using PCLCS.Applications;
 
 namespace PCLCS;
 
 public sealed partial class ModpackInstallEngine<TLoader, TNetFile, TVersion, TProject, TIsolation, TOptiFine> {
-    public TLoader InstallPackHMCL(string fileAddress, ZipArchive archive, string archiveBaseFolder) {
+    public TLoader InstallPackHMCL(string fileAddress, ZipArchive archive, string archiveBaseFolder) =>
+        InstallPackHMCL(fileAddress, archive, archiveBaseFolder, host.MinecraftFolder());
+
+    private TLoader InstallPackHMCL(string fileAddress, ZipArchive archive, string archiveBaseFolder, string minecraftFolder) {
+        var sourceFile = new PackInstallSource(fileAddress);
         JObject json;
         try { json = (JObject)archive.GetEntry(archiveBaseFolder + "modpack.json")!.Open().ReadString(Encoding.UTF8).DeserializeJson()!; }
         catch (Exception error) { throw new Exception("HMCL 整合包安装信息存在问题", error); }
-        string minecraftFolder = host.MinecraftFolder();
         string instanceName = SelectName((string?)(json["name"] ?? new JValue("")), minecraftFolder)!;
-        string versionFolder = Path.Combine(minecraftFolder, "versions", instanceName) + "\\";
-        string installTemp = host.RequestTempFolder();
+        string versionFolder = PathUtils.AddSlashSuffix(Path.Combine(minecraftFolder, "versions", instanceName));
+        var game = host.InstallGame(instanceName, versionFolder, new McComponents(json["gameVersion"]?.ToString()
+            ?? throw new Exception("该 HMCL 整合包未提供游戏版本信息，无法安装！"), new Dictionary<ModLoaders, string>()), minecraftFolder);
+        var extraction = PrepareExtraction(out string installTemp);
         List<TLoader> installLoaders = new() { host.TextIntTask("解压整合包文件", task => {
-            ExtractModpackFiles(installTemp, fileAddress, task.Cancellation(), task.ProgressProvider(0.6));
+            ExtractTemporary(extraction, sourceFile, task.Cancellation(), task.ProgressProvider(0.6));
+            task.Cancellation().ThrowIfCancellationRequested();
+            OrdinaryInstallCleanupProof.AssertOwned(game[0]);
             CopyOverrideDirectory(installTemp + archiveBaseFolder + "minecraft", versionFolder, null!);
         }, new MinecraftDownloadLoaderSettings { ProgressWeight = ExtractWeight(fileAddress), Block = false }) };
-        if (json["gameVersion"] is null) throw new Exception("该 HMCL 整合包未提供游戏版本信息，无法安装！");
-        List<TLoader> mergeLoaders = host.InstallGame(instanceName, versionFolder, new McComponents(json["gameVersion"]!.ToString(), new Dictionary<ModLoaders, string>()), minecraftFolder);
-        return Start("HMCL 整合包安装：" + instanceName + " ", new List<TLoader> { PackCombo(installLoaders), GameCombo(mergeLoaders) }, versionFolder);
+        return StartLocalGame("HMCL 整合包安装：" + instanceName + " ", installLoaders, game, versionFolder);
+    }
+
+    private TLoader StartLocalGame(string title, List<TLoader> overrides, List<TLoader> game, string folder) {
+        // Retain the two native combos. Claim the destination before writing
+        // overrides. Only the final game step may publish the assembled pack.
+        if (game.Count < 2 || !OrdinaryInstallCleanupProof.HasExclusiveClaim([game[0]]))
+            throw new IOException("整合包安装缺少独占目录准备或发布任务。");
+        return Start(title, [PackCombo([game[0], ..overrides], block: true), GameCombo(game[1..])], folder);
     }
     private static string? ReadPackArguments(JToken? value) {
         // JValue implements IEnumerable, but enumerating a scalar loses the entire string.
@@ -43,7 +57,7 @@ public sealed partial class ModpackInstallEngine<TLoader, TNetFile, TVersion, TP
         return text;
     }
 
-    internal (string? Jvm, string? Game) ConfirmPackArguments(JObject? launchInfo, string? setup = null) {
+    internal (string? Jvm, string? Game) ConfirmPackArguments(JObject? launchInfo, string? setup = null, CancellationToken token = default) {
         // Include arguments supplied in the extracted override as well. Only approved values
         // may reach the new instance, even when the pack duplicates keys in Setup.ini.
         string? ini = setup is not null && FileUtils.Exists(setup) ? LegacyBaseOperations.ReadLegacyText(setup) : null;
@@ -63,19 +77,23 @@ public sealed partial class ModpackInstallEngine<TLoader, TNetFile, TVersion, TP
         if (jvm is not null) prompt += "\r\n\r\n" + LauncherText.Format("Java 虚拟机参数：{0}", jvm);
         if (game is not null) prompt += "\r\n\r\n" + LauncherText.Format("游戏参数：{0}", game);
         return Message(prompt, LauncherText.Get("整合包启动参数"), LauncherText.Get("导入参数"), LauncherText.Get("跳过"),
-            warn: true, wait: true) == 1 ? (jvm, game) : default;
+            warn: true, wait: true, token: token) == 1 ? (jvm, game) : default;
     }
 
-    public TLoader InstallPackMCBBS(string fileAddress, ZipArchive archive, string archiveBaseFolder, string? instanceName = null) {
+    public TLoader InstallPackMCBBS(string fileAddress, ZipArchive archive, string archiveBaseFolder, string? instanceName = null) =>
+        InstallPackMCBBS(fileAddress, archive, archiveBaseFolder, instanceName, host.MinecraftFolder());
+
+    private TLoader InstallPackMCBBS(string fileAddress, ZipArchive archive, string archiveBaseFolder, string? instanceName, string minecraftFolder) {
+        var sourceFile = new PackInstallSource(fileAddress);
         JObject json;
         try {
             ZipArchiveEntry entry = (archive.GetEntry(archiveBaseFolder + "mcbbs.packmeta") ?? archive.GetEntry(archiveBaseFolder + "manifest.json"))!;
             json = (JObject)entry.Open().ReadString(Encoding.UTF8).DeserializeJson()!;
         } catch (Exception error) { throw new Exception("MCBBS 整合包安装信息存在问题", error); }
-        string minecraftFolder = host.MinecraftFolder();
         if (instanceName is null) instanceName = SelectName((string?)(json["name"] ?? new JValue("")), minecraftFolder);
-        string versionFolder = Path.Combine(minecraftFolder, "versions", instanceName!) + "\\";
-        string installTemp = host.RequestTempFolder(), setupFile = versionFolder + "PCL\\Setup.ini";
+        string versionFolder = PathUtils.AddSlashSuffix(Path.Combine(minecraftFolder, "versions", instanceName!));
+        var extraction = PrepareExtraction(out string installTemp);
+        string setupFile = Path.Combine(versionFolder, "PCL", "Setup.ini");
         if (json["addons"] is null) throw new Exception("该 MCBBS 整合包未提供游戏版本附加信息，无法安装！");
         Dictionary<string, string> addons = new();
         foreach (JToken entry in json["addons"]!) addons.Add((string)entry["id"]!, (string)entry["version"]!);
@@ -95,67 +113,78 @@ public sealed partial class ModpackInstallEngine<TLoader, TNetFile, TVersion, TP
             if (entry is null) throw new Exception("OptiFine 列表中没有整合包所需的 OptiFine " + addons["optifine"] + "（Minecraft " + addons["game"] + "）");
             optiFineEntry = JObject.FromObject(entry);
         }
+        List<TLoader> mergeLoaders = host.InstallGame(instanceName!, versionFolder, new McComponents(addons["game"], versions, optiFineEntry), minecraftFolder);
         List<TLoader> installLoaders = new() { host.TextIntTask("解压整合包文件", task => {
-            ExtractModpackFiles(installTemp, fileAddress, task.Cancellation(), task.ProgressProvider(0.6));
+            ExtractTemporary(extraction, sourceFile, task.Cancellation(), task.ProgressProvider(0.6));
             string overrides = installTemp + archiveBaseFolder + "overrides";
-            var (jvm, game) = ConfirmPackArguments(json["launchInfo"] as JObject, Path.Combine(overrides, "PCL", "Setup.ini"));
+            var (jvm, game) = ConfirmPackArguments(json["launchInfo"] as JObject, Path.Combine(overrides, "PCL", "Setup.ini"), task.Cancellation());
             task.Cancellation().ThrowIfCancellationRequested();
+            OrdinaryInstallCleanupProof.AssertOwned(mergeLoaders[0]);
             CopyOverrideDirectory(overrides, versionFolder, null!);
             if (jvm is not null) host.WriteIni(setupFile, "VersionAdvanceJvm", jvm);
             if (game is not null) host.WriteIni(setupFile, "VersionAdvanceGame", game);
         }, new MinecraftDownloadLoaderSettings { ProgressWeight = ExtractWeight(fileAddress), Block = false }) };
-        List<TLoader> mergeLoaders = host.InstallGame(instanceName!, versionFolder, new McComponents(addons["game"], versions, optiFineEntry), minecraftFolder);
-        return Start("MCBBS 整合包安装：" + instanceName + " ", new List<TLoader> { PackCombo(installLoaders), GameCombo(mergeLoaders) }, versionFolder);
+        return StartLocalGame("MCBBS 整合包安装：" + instanceName + " ", installLoaders, mergeLoaders, versionFolder);
     }
     public TLoader InstallPackLauncherPack(string fileAddress, ZipArchive archive, string archiveBaseFolder) {
-        Message("接下来请选择一个空文件夹，它会被安装到这个文件夹里。", "安装", "继续", wait: true);
-        string? targetFolder = host.SelectInstallFolder();
-        if (targetFolder is null) throw new OperationCanceledException();
+        var sourceFile = new PackInstallSource(fileAddress);
+        var destination = host.ConfirmDestination() ?? throw new OperationCanceledException();
+        string targetFolder = destination.LogicalPath;
         if (!DirectoryUtils.IsEmpty(targetFolder)) { host.Hint("请选择一个空文件夹作为安装目标！", true); throw new OperationCanceledException(); }
         List<TLoader> loaders = new() { host.TextIntTask("解压压缩包", task => {
-            ExtractModpackFiles(targetFolder, fileAddress, task.Cancellation(), task.ProgressProvider(0.9));
-            host.OpenExplorer(targetFolder); host.Sleep(400);
+            destination.Validate();
+            sourceFile.Validate();
+            ExtractModpackFiles(targetFolder, sourceFile.Path, task.Cancellation(), task.ProgressProvider(0.9));
+            destination.Validate();
+            sourceFile.Validate();
+            task.Cancellation().ThrowIfCancellationRequested();
             string? launcher = null;
             foreach (string exeFile in DirectoryUtils.EnumerateFiles(targetFolder, searchPattern: "*.exe")) {
                 FileVersionInfo info = FileVersionInfo.GetVersionInfo(exeFile);
                 Logger.Info("文件 " + exeFile + " 的产品名标识为 " + info.ProductName);
                 if (Same(info.ProductName, "Plain Craft Launcher")) { launcher = exeFile; Logger.Info("发现整合包附带的 PCL 启动器：" + exeFile); }
-                else if ((info.ProductName!.ContainsIgnoreCase("Launcher") || info.ProductName!.Contains("启动")) && !Same(info.ProductName, "Plain Craft Launcher Admin Manager") && launcher is null) {
+                else if ((info.ProductName?.ContainsIgnoreCase("Launcher") == true || info.ProductName?.Contains("启动") == true) && !Same(info.ProductName, "Plain Craft Launcher Admin Manager") && launcher is null) {
                     launcher = exeFile; Logger.Info("发现整合包附带的疑似第三方启动器：" + exeFile);
                 }
             }
             task.SetProgress(0.95);
-            if (launcher is not null) {
-                Logger.Info("找到压缩包中附带的启动器：" + launcher);
-                if (Message("整合包里似乎自带了启动器，是否换用它继续安装？\r\n即将打开：" + launcher, "换用整合包启动器？", "换用", "不换用") == 1) {
-                    host.StartProcess(launcher, "--wait"); Logger.Info("为换用整合包中的启动器启动，强制结束程序"); host.EndProgram(false); return;
-                }
-            } else Logger.Info("未找到压缩包中附带的启动器");
+            if (host.OfferLauncher(targetFolder, launcher, task.Cancellation())) return;
+            task.Cancellation().ThrowIfCancellationRequested();
+            destination.Validate();
             string instanceName = PathUtils.GetLastPart(targetFolder);
-            DirectoryUtils.Create(targetFolder + ".minecraft\\");
-            host.AddFolder(targetFolder + ".minecraft\\" + archiveBaseFolder.Replace("/", "\\").TrimStart('\\'), instanceName, false);
+            string minecraft = PathUtils.AddSlashSuffix(Path.Combine(targetFolder, ".minecraft"));
+            DirectoryUtils.Create(minecraft);
+            string root = minecraft + archiveBaseFolder.Replace('/', Path.DirectorySeparatorChar).TrimStart(Path.DirectorySeparatorChar);
             string modpackFile = DirectoryUtils.EnumerateFiles(targetFolder, true, "modpack.*").First();
-            Logger.Info("调用 modpack 文件继续安装：" + modpackFile); ModpackInstall(modpackFile, deleteExtractedModpack: true);
+            Logger.Info("调用 modpack 文件继续安装：" + modpackFile); ModpackInstall(modpackFile, minecraftFolder: root, deleteExtractedModpack: true);
+            host.Session().CompleteInstallation(new(InstallationOperation.AddFolder, instanceName, root, InstallationState.Succeeded));
         }, new MinecraftDownloadLoaderSettings()) };
-        return Start("解压压缩包", loaders, targetFolder, installState: false, checkDuplicate: false, ribble: true);
+        return Start("解压压缩包", loaders, targetFolder, installState: false, checkDuplicate: false, standaloneArchive: true);
     }
     public TLoader InstallPackCompress(string fileAddress, ZipArchive archive) {
+        var sourceFile = new PackInstallSource(fileAddress);
         Match? match = null;
         Regex regex = new(@"^.*\/(?=versions\/(?<ver>[^\/]+)\/(\k<ver>)\.json$)", RegexOptions.IgnoreCase);
         foreach (ZipArchiveEntry entry in archive.Entries) { Match candidate = regex.Match("/" + entry.FullName); if (candidate.Success) { match = candidate; break; } }
         if (match is null) throw new Exception("文件结构不匹配，这可能不是 Minecraft 客户端压缩包？");
-        string archiveBaseFolder = match.Value.Replace("/", "\\").TrimStart('\\');
+        string archiveBaseFolder = match.Value.Trim('/');
+        if (archiveBaseFolder.Length != 0) MmcInstancePaths.ValidateSegments(archiveBaseFolder);
         Logger.Info("检测到压缩包的 .minecraft 根目录：" + archiveBaseFolder + "，命中的版本名：" + match.Groups[1].Value);
-        Message("接下来请选择一个空文件夹，它会被安装到这个文件夹里。", "安装", "继续", wait: true);
-        string? targetFolder = host.SelectInstallFolder();
-        if (targetFolder is null) throw new OperationCanceledException();
+        var destination = host.ConfirmDestination() ?? throw new OperationCanceledException();
+        string targetFolder = destination.LogicalPath;
         if (targetFolder.Contains("!") || targetFolder.Contains(";")) { host.Hint("Minecraft 文件夹路径中不能含有感叹号或分号！", true); throw new OperationCanceledException(); }
         if (!DirectoryUtils.IsEmpty(targetFolder)) { host.Hint("请选择一个空文件夹作为安装目标！", true); throw new OperationCanceledException(); }
         List<TLoader> loaders = new() { host.TextIntTask("解压压缩包", task => {
-            ExtractModpackFiles(targetFolder, fileAddress, task.Cancellation(), task.ProgressProvider(0.95));
-            host.AddFolder(targetFolder + archiveBaseFolder, PathUtils.GetLastPart(targetFolder), false);
-            host.Sleep(400); host.RunInUi(host.SelectInstancePage);
+            destination.Validate();
+            sourceFile.Validate();
+            ExtractModpackFiles(targetFolder, sourceFile.Path, task.Cancellation(), task.ProgressProvider(0.95));
+            destination.Validate();
+            sourceFile.Validate();
+            task.Cancellation().ThrowIfCancellationRequested();
+            string root = PathUtils.AddSlashSuffix(Path.Combine(targetFolder, archiveBaseFolder.Replace('/', Path.DirectorySeparatorChar)));
+            MmcInstancePaths.EnsureNoLinks(root);
+            host.Session().CompleteInstallation(new(InstallationOperation.ImportFolder, Path.GetFileName(targetFolder), root, InstallationState.Succeeded));
         }, new MinecraftDownloadLoaderSettings()) };
-        return Start("解压压缩包", loaders, targetFolder, checkDuplicate: false, ribble: true);
+        return Start("解压压缩包", loaders, targetFolder, checkDuplicate: false, standaloneArchive: true);
     }
 }

@@ -8,7 +8,7 @@ import runpy
 import subprocess
 
 rules = runpy.run_path(str(Path(__file__).with_name("Select-MigrationChecks.py")))
-BASELINE = "modern/Main/Modules/Base/ModBase.cs"
+BASELINE = "desktop/Shared/Main/Modules/Base/ModBase.cs"
 PIN = "c774ae4c85fd94e0eaa171db21e78a65870df19b"
 
 

@@ -20,7 +20,7 @@ def main() -> None:
     for name in covered:
         file = (root / name).resolve()
         assert file.is_relative_to(root), "Source path leaves workspace"
-        assert not name.startswith(("MeloongCore/", "modern/Presentation/NativeWpf/", "presentation/Controls/")), "Third-party/inherited source in MPL scope"
+        assert not name.startswith(("MeloongCore/", "modern/Presentation/NativeWpf/", "desktop/Shared/Presentation/NativeWpf/", "presentation/Controls/")), "Third-party/inherited source in MPL scope"
         assert "SPDX-License-Identifier: MPL-2.0" in file.read_text(encoding="utf-8-sig")[:700], "Missing MPL notice: " + name
     assert "Mozilla Public License Version 2.0" in (root / manifest["originalLicenseText"]).read_text(encoding="utf-8"), "Missing MPL text"
     for component in manifest["components"]:
@@ -34,14 +34,15 @@ def main() -> None:
     index, offline = module.render(root)
     assert (root / "THIRD-PARTY-NOTICES.md").read_text(encoding="utf-8") == index, "Regenerate third-party index"
     assert (root / "licenses/THIRD-PARTY-NOTICES.txt").read_text(encoding="utf-8") == offline, "Regenerate offline notices"
-    assert 'Licenses/ThirdParty.txt' in (root / "modern/Main/PCL-Living-Fork.Modern.csproj").read_text(encoding="utf-8-sig"), "Offline notices are not embedded"
+    for frontend in ("modern/Main/PCL-Living-Fork.Modern.csproj", "classic/modern/Main/PCLLF.Classic.csproj"):
+        assert 'Licenses/ThirdParty.txt' in (root / frontend).read_text(encoding="utf-8-sig"), "Offline notices missing from " + frontend
     if args.deps:
         deps = json.loads(args.deps.read_text(encoding="utf-8-sig"))
         names = {item["id"] for item in manifest["components"]}
         names.update(name for item in manifest["components"] for name in item.get("runtimeNames", []))
         own = {"LivingPCL", "PCLCS", "PCLCS.Reference", "PCLLF.WPF.Core", "PCLLF.WPF.Core.Reference", "PCLLF.Presentation", "PCLLF.Presentation.Reference"}
-        own.update({"PCLLF.Headless", "PCLLF.WorldPreview.Core", "PCLLF.WorldPreview.Wpf", "SchematicKit"})
-        own.update({"PCLLF.Classic", "PCLLF.Classic.Presentation", "PCLLF.Classic.WPF.Core"})
+        own.update({"PCLLF.Platform.Windows", "PCLLF.Headless", "PCLLF.WorldPreview.Core", "PCLLF.WorldPreview.Wpf", "SchematicKit.Core", "SchematicKit"})
+        own.update({"PCLLF.Wpf.Shared", "PCLLF.Modern", "PCLLF.Modern.Reference", "PCLLF.Classic", "PCLLF.Classic.Reference", "PCLLF.Classic.Presentation", "PCLLF.Classic.WPF.Core"})
         missing = {name.rsplit("/", 1)[0] for name in deps["libraries"]} - names - own
         assert not missing, "Runtime dependencies absent from notices: " + ", ".join(sorted(missing))
     print(f"PASS licenses: {len(covered)} MPL source files, {len(manifest['components'])} components, embedded offline texts in sync.")

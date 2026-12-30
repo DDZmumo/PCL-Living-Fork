@@ -250,6 +250,7 @@ public class PageDownloadInstall : GlassWorkspacePage, IRefreshable
             FoolName = value => ModMinecraft.GetMcFoolName((string)value!),
             ReloadSelected = ReloadSelected,
             ShowMinecraftList = ShowMinecraftVersionList,
+            ImageRoot = () => ModBase.PathImage,
             SelectLogo = GetSelectLogo,
             SelectMinecraft = (row, args) => MinecraftSelected(row, args),
             MinecraftRow = CreateMinecraftRow,

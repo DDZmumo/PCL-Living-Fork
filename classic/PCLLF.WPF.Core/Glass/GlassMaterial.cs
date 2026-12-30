@@ -11,7 +11,7 @@ using Microsoft.Win32;
 namespace PCLLF.Wpf.Glass;
 
 /// <summary>Inherited material context shared by a launcher shell and its nested glass surfaces.</summary>
-public static class GlassMaterial {
+public static partial class GlassMaterial {
     public static readonly DependencyProperty WallpaperSourceProperty = DependencyProperty.RegisterAttached(
         "WallpaperSource", typeof(ImageSource), typeof(GlassMaterial),
         new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.Inherits, OnContextChanged));
@@ -90,7 +90,7 @@ public static class GlassMaterial {
         if (args.Property == WallpaperSourceProperty && args.NewValue is ImageSource source &&
             ReferenceEquals(args.OldValue, source) && WallpaperBlurCache.IsVideoFrame(source)) return;
         if (element is not GlassSurface surface) return;
-        if (args.Property == OpacityMultiplierProperty) {
+        if (args.Property == OpacityMultiplierProperty || args.Property == MinimumBackdropOpacityProperty) {
             surface.InvalidateMaterialPaint(includeBackdrop: false);
             return;
         }

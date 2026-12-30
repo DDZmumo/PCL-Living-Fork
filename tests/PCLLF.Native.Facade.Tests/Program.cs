@@ -1,3 +1,4 @@
+extern alias classic;
 using System.Diagnostics;
 using System.Reflection;
 using System.Windows;
@@ -6,6 +7,8 @@ using static PCLLF.Native.Facade.Tests.FacadeTestRegistry;
 namespace PCLLF.Native.Facade.Tests;
 internal static class Program
 {
+    internal static PCLLF.Wpf.Shared.WpfShellHost ShellHost { get; private set; } = null!;
+
     [STAThread]
     private static int Main(string[] args)
     {
@@ -15,6 +18,12 @@ internal static class Program
         int exitCode = 1;
         try
         {
+            // Use the same two composition modules as the product. Binding
+            // precedes any startup, setup migration or resources creating settings.
+            ShellHost = new(new PCLCS.Applications.LauncherSession(new PCLCS.Platform.WindowsLauncherPlatform()),
+                [new PCL.ModernShellFactory(), new classic::PCL.ClassicShellFactory()]);
+            Native.Check(ReferenceEquals(PCL.LauncherApplicationServices.Session,
+                classic::PCL.LauncherApplicationServices.Session), "Frontends did not bind the same session.");
             if (MmcGtnhAcceptance.TryRun(args, out int gtnhExit)) return gtnhExit;
             if (MmcGtnhPostPublishChecks.TryRun(args, out int postPublishExit)) return postPublishExit;
             if (MmcGtnhLaunchAcceptance.TryRun(args, out int launchExit)) return launchExit;

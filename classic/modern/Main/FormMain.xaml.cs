@@ -46,6 +46,7 @@ namespace PCL
             ConfigureHost?.Invoke(Host);
             Controller = new WindowCore(CreateWindowView(), Host);
             Loaded += FormMain_Loaded;
+            AccountLoginPresenter.Attach(this);
             Closing += FormMain_Closing;
             SizeChanged += (_, _) => FormMain_SizeChanged();
             Loaded += (_, _) => FormMain_SizeChanged();
@@ -72,7 +73,10 @@ namespace PCL
             RegisterName("TitleStars", titleStars);
             Controller.ConstructAfterXaml(_switchingShell);
             BtnExtraBack.ShowCheck = BtnExtraBack_ShowCheck;
+            InstallationPresenter.Attach(this);
             AttachGlassShell();
+            ModLoader.AttachTaskbar(this);
+            ModWatcher.BindWindow(this);
         }
         private static void ConfigureThemeToggle(MyIconButton button)
         {
@@ -133,7 +137,11 @@ namespace PCL
 
 
         internal void ShowUpdateLog() => Controller.ShowUpdateLog();
-        private void FormMain_Loaded(object sender, RoutedEventArgs e) => Controller.Loaded(_switchingShell);
+        private void FormMain_Loaded(object sender, RoutedEventArgs e)
+        {
+            Controller.Loaded(_switchingShell);
+            BtnExtraDownload.ShowCheck = BtnExtraDownload_ShowCheck;
+        }
         private void UpgradeSub(int LastVersionCode) => Controller.Upgrade(LastVersionCode);
         private void DowngradeSub(int LastVersionCode) => Controller.Downgrade(LastVersionCode);
         private void FormMain_Closing(object sender, CancelEventArgs e)
@@ -191,22 +199,14 @@ namespace PCL
         {
             if (!IsWindowLoadFinished || Controller.IsStarting || ModMain.FrmLaunchLeft?.InitialInstanceSelectionComplete != true)
                 return "启动器正在初始化，请稍后再切换界面。";
-            if (_agentSession?.IsBusy == true)
-                return "LivingAgent 正在回复，请先停止或等待回复完成。";
+            if (LauncherApplicationServices.Session.Agent?.BlocksSwitch == true) return "请先保存 LivingAgent 设置或完成待确认的操作。";
             if (PanMsg.Children.Count > 0 || !ModMain.WaitingMyMsgBox.IsEmpty || OwnedWindows.OfType<Window>().Any(window => window.IsVisible))
                 return "请关闭当前弹窗后再切换界面。";
-            if (LauncherApplicationServices.IsLaunchActive() || ModWatcher.IsGameActive || ModWatcher.HasRunningMinecraft || MmcLaunch.HasActiveSessions)
-                return "游戏或启动任务正在运行，请结束后再切换界面。";
-            if (LauncherApplicationServices.IsAccountOperationActive() || GlassSkinSites.RoleSelectionPending)
-                return "正在处理登录，请稍后再切换界面。";
-            if (HasBlockingShellFileOperation() || ModNet.HasDownloadingTask() ||
-                ModLoader.LoaderTaskbar.Any(task => task.State == ModBase.LoadState.Loading || task.HasActiveWorkload == true))
-                return "有任务正在进行，请等待任务结束后再切换界面。";
-            if (ModLauncherUpdate.IsCheckingForShellSwitch)
-                return "正在检查启动器更新，请稍后再切换界面。";
-            if (glassTerracottaPage?.Controller is { } lobby && (!lobby.IsIdle ||
-                lobby.Stage is TerracottaLobbyController.LobbyStage.Connecting or TerracottaLobbyController.LobbyStage.Room))
-                return "陶瓦联机正在连接或房间仍在运行，请退出房间后再切换界面。";
+            if (LauncherApplicationServices.Session.Launching is { IsWatchingGame: false }) return "正在准备游戏，请稍后再切换界面。";
+            if (LauncherApplicationServices.Session.GameNotifications.HasDecision) return "请先完成当前游戏提示。";
+            if (LauncherApplicationServices.HasPendingAccountDecision) return "请先完成当前账号选择或登录确认，再切换界面。";
+            if (HasBlockingShellFileOperation()) return "正在提交实例变更，请稍后再切换界面。";
+            if (LauncherApplicationServices.Session.Updates.SwitchBlockReason is { } updateReason) return updateReason;
             return null;
         }
 
@@ -247,6 +247,7 @@ namespace PCL
             }
         }
         public void EndProgram(bool SendWarning) {
+            if (ClassicShellFactory.Host?.DeferExit(SendWarning) == true) return;
             if (MmcLaunch.KeepAliveWhileSessionsFinish()) { Hidden = true; return; }
             Controller.EndProgram(SendWarning);
         }
@@ -360,7 +361,7 @@ namespace PCL
         private void BtnExtraMusic_Click(object sender, EventArgs e) => Controller.MusicClick();
         private void BtnExtraMusic_RightClick(object sender, EventArgs e) => Controller.MusicRightClick();
         private void BtnExtraDownload_Click(object sender, EventArgs e) => Controller.DownloadClick();
-        private bool BtnExtraDownload_ShowCheck() => !PreparingPack && Controller.DownloadShowCheck();
+        private bool BtnExtraDownload_ShowCheck() => !PreparingPack && PageCurrent?.Page != PageType.TaskManager && ModLoader.HasTaskCards;
         public void AprilGiveup() => Controller.AprilGiveup();
         public bool BtnExtraApril_ShowCheck() => Controller.AprilShowCheck();
         public void BtnExtraShutdown_Click() => Controller.ShutdownClick();
@@ -497,11 +498,14 @@ namespace PCL
                 EnsureLeftPage = EnsureLeftPage, EnsureRightPage = EnsureRightPage,
                 LeftPage = LeftPagePort, RightPage = RightPageElement, NewBlankLeft = () => new MyPageLeft(),
                 HelpTitle = value => value is ModMain.HelpEntry entry ? entry.Title : value?.ToString() ?? string.Empty,
-                HasDownloadingTask = () => ModNet.HasDownloadingTask(), HasLaunchOperation = () => ModLaunch.McLaunchLoaderReal != null,
+                HasDownloadingTask = () => ModNet.HasDownloadingTask(), HasLaunchOperation = () => LauncherApplicationServices.Session.Launching != null || ModLaunch.McLaunchLoaderReal?.State == ModBase.LoadState.Loading,
                 HasBlockingFileOperation = HasBlockingShellFileOperation,
                 HasRunningMinecraft = () => ModWatcher.HasRunningMinecraft,
-                TaskbarCancels = () => ModLoader.LoaderTaskbar.Select(value => (Action)(() => value.Cancel())),
-                WatcherKills = () => ModWatcher.McWatcherList.Select(value => (Action)(() => value.Kill())), CancelLaunchOperation = () => ModLaunch.McLaunchLoaderReal.Cancel(),
+                TaskbarCancels = ModLoader.TaskbarCancels,
+                WatcherKills = ModWatcher.StopActions, CancelLaunchOperation = () => {
+                    if (LauncherApplicationServices.Session.Launching is { } launch) launch.RequestCancellation();
+                    else ModLaunch.McLaunchLoaderReal?.Cancel();
+                },
                 MusicPause = () => ModMusic.MusicControlPause(), MusicNext = () => ModMusic.MusicControlNext(),
                 DragControl = () => (MySliderView)ModMain.DragControl, ClearDragControl = () => ModMain.DragControl = null,
                 ForceExit = () => EndProgramForce(), Animations = CreateMainAnimations()
@@ -655,7 +659,7 @@ namespace PCL
                 case PageType.Download: return new LegacyMainLeftPage
                 {
                     Element = ModMain.FrmDownloadLeft, PageId = () => (int)ModMain.FrmDownloadLeft.PageID,
-                    PageGet = subType => (MyPageRightView)ModMain.FrmDownloadLeft.PageGet((PageSubType)subType), Item = subType => (MyListItem)ModMain.FrmDownloadLeft.PanItem.Children[subType]
+                    PageGet = subType => (MyPageRightView)ModMain.FrmDownloadLeft.PageGet((PageSubType)subType), Item = subType => ModMain.FrmDownloadLeft.NavigationItem((PageSubType)subType)
                 };
                 case PageType.Setup: return new LegacyMainLeftPage
                 {

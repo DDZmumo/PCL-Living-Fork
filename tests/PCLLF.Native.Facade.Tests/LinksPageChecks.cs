@@ -47,8 +47,15 @@ internal static class LinksPageChecks
     {
         var requests = new List<string>();
         FrameworkElement view = useClassic
-            ? classic::PCLLF.Classic.ClassicFrontend.CreateLinks(new classic::PCL.MyScrollViewer(), requests.Add)
-            : new GlassLinksPage(null, requests.Add);
+            ? new classic::PCL.ClassicLinksPage(requests.Add)
+            : new GlassLinksPage(requests.Add);
+        if (view is classic::PCL.ClassicLinksPage route)
+            Native.Check(route.FindName("PanLinks") is classic::PCL.MyScrollViewer scroll &&
+                ReferenceEquals(scroll.Content, route.AnimationSections), "Classic Links lost its named scroller or animation sections.");
+        else
+            Native.Check(view is GlassLinksPage { Content: Grid grid } links && PCLLF.Wpf.Motion.SmoothScroll.GetIsEnabled(links.Scroll) &&
+                grid.Children.OfType<PCLLF.Wpf.Glass.ScrollEdgeFade>().Any(fade => ReferenceEquals(fade.ScrollViewer, links.Scroll)),
+                "Modern Links lost its smooth edge-faded scroller.");
         var window = new Window { Content = view, Width = 840, Height = 720, Left = -30000, Top = -30000,
             WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, ShowActivated = false, ShowInTaskbar = false };
         try
@@ -64,7 +71,9 @@ internal static class LinksPageChecks
                 Native.Check(requests.Count == 1 && requests[0] == (string)button.Tag, "Card click dispatched the wrong address.");
                 requests.Clear();
             }
-            var tabs = GlassFeedbackChecks.Visuals(view).OfType<GlassSegmentBar>().Single();
+            FrameworkElement tabs = useClassic
+                ? GlassFeedbackChecks.Visuals(view).OfType<classic::PCL.GlassSegmentBar>().Single()
+                : GlassFeedbackChecks.Visuals(view).OfType<GlassSegmentBar>().Single();
             var switches = GlassFeedbackChecks.Visuals(tabs).OfType<Button>().ToArray();
             Native.Check(switches.Length == 5, "Missing link category tabs.");
             foreach (int i in new[] { 1, 2, 3, 4, 0 }) {

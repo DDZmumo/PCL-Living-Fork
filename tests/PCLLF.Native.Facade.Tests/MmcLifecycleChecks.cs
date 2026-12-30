@@ -44,8 +44,7 @@ internal static class MmcLifecycleChecks {
         var type = Native.Type("PCL.MmcLifecycleUi");
         var register = Native.Property(type, "RegisterTask"); var published = Native.Property(type, "Published");
         object? oldRegister = register.GetValue(null), oldPublished = published.GetValue(null);
-        var scheduler = (PCLCS.Loaders.LegacyLoaderHost<ModLoader.LoaderBase, ModBase.LoadState, LauncherLoadingState>)
-            Native.Field(typeof(ModLoader), "NativeLoaderHost").GetValue(null)!;
+        var scheduler = ModLoader.Desktop;
         Action refresh = scheduler.RefreshExtraDownload; using ManualResetEventSlim refreshed = new(false);
         ModLoader.LoaderCombo<string>? actual = null; MmcInstanceLifecycleResult? result = null;
         try {
@@ -90,8 +89,7 @@ internal static class MmcLifecycleChecks {
         var type = Native.Type("PCL.MmcCloneUi");
         var register = Native.Property(type, "RegisterTask"); var published = Native.Property(type, "Published");
         object? oldRegister = register.GetValue(null), oldPublished = published.GetValue(null);
-        var scheduler = (PCLCS.Loaders.LegacyLoaderHost<ModLoader.LoaderBase, ModBase.LoadState, LauncherLoadingState>)
-            Native.Field(typeof(ModLoader), "NativeLoaderHost").GetValue(null)!;
+        var scheduler = ModLoader.Desktop;
         Action refresh = scheduler.RefreshExtraDownload;
         using ManualResetEventSlim refreshed = new(false);
         ModLoader.LoaderCombo<string>? actual = null; MmcInstanceCloneResult? result = null;

@@ -6,7 +6,10 @@ import re
 import sys
 from xml.etree import ElementTree as ET
 
-GLASS = Path(__file__).resolve().parents[1] / "modern/Main/Glass"
+ROOT = Path(__file__).resolve().parents[1]
+GLASS = ROOT / "modern/Main/Glass"
+SHARED = ROOT / "desktop/Shared/Features"
+CONTROLS = SHARED / "Controls"
 KEY = "{http://schemas.microsoft.com/winfx/2006/xaml}Key"
 XAML = "{http://schemas.microsoft.com/winfx/2006/xaml/presentation}"
 
@@ -31,7 +34,8 @@ def read_dictionary(path: Path):
 def check(folder: Path) -> list[str]:
     errors = []
     resources = {}
-    for entry in read_dictionary(folder / "GlassPresentationResources.xaml"):
+    controls = CONTROLS if folder == GLASS else folder
+    for entry in read_dictionary(controls / "GlassPresentationResources.xaml"):
         key = entry.get(KEY)
         if not key:
             continue
@@ -41,7 +45,7 @@ def check(folder: Path) -> list[str]:
 
     brushes = {key for key, node in resources.items()
                if key.startswith("GlassPresentation") and node.tag.endswith("Brush")}
-    source = (folder / "GlassPageResources.cs").read_text(encoding="utf-8")
+    source = (controls / "GlassPageResources.cs").read_text(encoding="utf-8")
     # Each brush must have a detached default and both runtime paths, even when
     # the runtime swaps a solid brush for a gradient or a horizontal hover band.
     palette = source.split("internal void ApplyPalette()", 1)[-1]
@@ -108,7 +112,8 @@ def check(folder: Path) -> list[str]:
         if style not in resources:
             errors.append(f"Missing shared style: {style}")
 
-    for page in sorted(folder.rglob("*.cs")):
+    folders = (folder, SHARED, ROOT / "desktop/Shared/Main/Glass") if folder == GLASS else (folder,)
+    for page in sorted(page for base in folders for page in base.rglob("*.cs")):
         code = page.read_text(encoding="utf-8-sig")
         for match in re.finditer(r'\bForegroundProperty\s*,[^;]*?"GlassPresentationDanger"', code):
             line = code.count("\n", 0, match.start()) + 1

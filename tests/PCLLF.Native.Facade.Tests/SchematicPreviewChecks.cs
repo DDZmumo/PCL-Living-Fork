@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 extern alias classic;
+extern alias classicWpf;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -32,7 +33,6 @@ internal static class SchematicPreviewChecks
                 jarPath = Environment.GetEnvironmentVariable("PCLLF_MAP_CLIENT") ?? jarPath;
                 ModFavoriteChecks.SamplePreview("initial");
             }
-            LauncherEntryPoint.ConfigureClassic();
             using var host = new System.Windows.Interop.HwndSource(new System.Windows.Interop.HwndSourceParameters("schematic memory", 860, 580) {
                 WindowStyle = unchecked((int)0x80000000), PositionX = -30000, PositionY = -30000
             });
@@ -58,9 +58,10 @@ internal static class SchematicPreviewChecks
             void Cycle(bool legacy, List<WeakReference> refs, List<WeakReference> pages, List<WeakReference> viewers) {
                 var entry = new InstanceResourceEntry { Name = "model.litematic", FullPath = litematic };
                 Task<SchematicSession> Load(CancellationToken ct) => SchematicService.LoadAsync(litematic, jarPath, ct);
-                using var page = legacy
-                    ? (GlassSchematicPreview)classic::PCLLF.Classic.ClassicFrontend.CreateSchematicPreview(entry, Load, () => { }, _ => { })
+                using IDisposable lifetime = legacy
+                    ? classic::PCL.ClassicOverlay.Schematic(entry, Load, () => { }, _ => { })
                     : new GlassSchematicPreview(entry, () => { }, Load, null);
+                var page = (FrameworkElement)lifetime;
                 host.RootVisual = page;
                 VisualAssetChecks.Pump(() => Native.Get(page, "_session") != null, "schematic load", 45000);
                 var viewer = ((Grid)Native.Get(page, "_viewport")!).Children.OfType<SchematicViewer3D>().Single();
@@ -103,6 +104,7 @@ internal static class SchematicPreviewChecks
             "A vanilla structure did not load its block and fallback atlas.");
         Native.Check(Directory.EnumerateFiles(root).Count() == 4, "Preview created a sidecar beside the original files.");
 
+        CheckPreviewLifetime(lite);
         CheckViewer(lite);
         CheckRotatedFaces(jarPath);
         CheckPartialBlocks(jarPath);
@@ -314,7 +316,48 @@ internal static class SchematicPreviewChecks
         return Color.FromArgb(pixel[3], pixel[2], pixel[1], pixel[0]);
     }
 
-    private static void CheckBlockList(GlassSchematicPreview preview, SchematicSession session)
+    private static void CheckPreviewLifetime(SchematicSession fixture)
+    {
+        var entry = new InstanceResourceEntry { Name = "test.schem" };
+        using (var preview = classic::PCL.ClassicOverlay.Schematic(entry, _ => throw new InvalidOperationException(), () => { }, _ => { }))
+            CheckBlockList(preview, fixture);
+
+        using var host = new System.Windows.Interop.HwndSource(new System.Windows.Interop.HwndSourceParameters("preview lifetime", 850, 620) {
+            WindowStyle = unchecked((int)0x80000000), PositionX = -30000, PositionY = -30000
+        });
+        var prior = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(host.Dispatcher));
+        try
+        {
+            foreach (bool legacy in new[] { true, false })
+            {
+                var load = new TaskCompletionSource<SchematicSession>(TaskCreationOptions.RunContinuationsAsynchronously);
+                CancellationToken pending = default;
+                Task<SchematicSession> Load(CancellationToken token) { pending = token; return load.Task; }
+                using IDisposable lifetime = legacy
+                    ? classic::PCL.ClassicOverlay.Schematic(entry, Load, () => { }, _ => { })
+                    : new GlassSchematicPreview(entry, () => { }, Load, null);
+                var page = (FrameworkElement)lifetime;
+                host.RootVisual = page;
+                VisualAssetChecks.Pump(() => pending.CanBeCanceled, "start schematic load");
+                var stage = (Grid)Native.Get(page, "_stage")!;
+                Native.Check(legacy ? stage is classic::PCL.GlassVoxelStage : stage is GlassVoxelStage,
+                    "A schematic used the other shell's scene composition.");
+                lifetime.Dispose();
+                lifetime.Dispose();
+                Native.Check(pending.IsCancellationRequested && stage.Children.Count == 0,
+                    "Closing an in-flight schematic retained scene resources or left the reader active.");
+                load.SetCanceled(pending);
+                VisualAssetChecks.Pump(() => (bool)Native.Get(page, "_finished")!, "finish cancelled schematic load");
+                Native.Check(Native.Get(page, "_session") == null && Native.Get(page, "_viewer") == null,
+                    "A cancelled schematic repopulated its disposed page.");
+                host.RootVisual = null;
+            }
+        }
+        finally { host.RootVisual = null; SynchronizationContext.SetSynchronizationContext(prior); }
+    }
+
+    private static void CheckBlockList(FrameworkElement preview, SchematicSession session)
     {
         SchematicBlockCount[] blocks = [
             session.BlockCounts[0],
@@ -322,10 +365,13 @@ internal static class SchematicPreviewChecks
             new("minecraft:stone", "Third fixture block", 1, session.Textures!)
         ];
         using var statistics = new SchematicSession(session.Data, session.Metadata, null, session.Info, blocks);
-        Native.Call(typeof(GlassSchematicPreview), "AddBlockCounts", preview, statistics);
+        Native.Call(preview.GetType(), "AddBlockCounts", preview, statistics);
         ArrangePreview(840);
         var body = (Grid)Native.Get(preview, "_body")!;
-        var side = (GlassSurface)body.Children[1];
+        var side = (Border)body.Children[1];
+        bool legacy = preview is classic::PCL.GlassSchematicPreview;
+        bool IsSurface(Border value) => legacy ? value is classicWpf::PCLLF.Wpf.Glass.GlassSurface : value is GlassSurface;
+        Native.Check(IsSurface(side), "The statistics card did not use the local shell's glass surface.");
         var commands = (StackPanel)Native.Get(preview, "_commands")!;
         var toggle = commands.Children.OfType<Button>().Single(button => Equals(button.Content, "方块统计"));
         Native.Check(side.Visibility == Visibility.Visible && toggle.Visibility == Visibility.Collapsed,
@@ -354,7 +400,7 @@ internal static class SchematicPreviewChecks
             toggle.Visibility == Visibility.Visible, "Narrow preview still reserved space for its side statistics.");
         toggle.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
         var overlays = (Grid)Native.Get(preview, "_overlays")!;
-        var flyout = overlays.Children.OfType<GlassSurface>().Single();
+        var flyout = overlays.Children.OfType<Border>().Single(IsSurface);
         var compact = ((DockPanel)flyout.Child).Children.OfType<ListBox>().Single();
         var pair = compact.Items[0];
         var last = compact.Items[1];

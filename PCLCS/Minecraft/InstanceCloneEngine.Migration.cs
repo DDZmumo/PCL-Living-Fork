@@ -13,6 +13,7 @@ using System.Text;
 using System.Threading;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using PCLCS.Applications;
 
 namespace PCLCS;
 
@@ -20,8 +21,11 @@ public sealed partial class InstanceCloneEngine<TInstance, TOptions, TResult, TC
         where TInstance : class where TOptions : InstanceCloneOptionsData where TResult : InstanceCloneResultData
         where TChange : InstanceCloneMigrationChangeData where TPlan : InstanceCloneMigrationPlanData<TChange> {
     private JObject ReadOrigin(string cloneFolder) {
-        JObject data = JObject.Parse(ReadSmallText(Target(cloneFolder, OriginName), 1024 * 1024));
+        JObject data = JObject.Parse(ReadSmallText(Target(cloneFolder, OriginName), 1024 * 1024),
+            new JsonLoadSettings { DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error });
         if ((int)data["schema"]! != 1 || data["sourceVersionFolder"] is null || data["sourceGameRoot"] is null) throw new IOException("测试副本来源记录无效。");
+        if (!Path.IsPathFullyQualified(data["sourceVersionFolder"]!.ToString()) ||
+            !Path.IsPathFullyQualified(data["sourceGameRoot"]!.ToString())) throw new IOException("测试副本来源不是绝对路径。");
         string source = NormalizeRoot(data["sourceVersionFolder"]!.ToString()), root = NormalizeRoot(data["sourceGameRoot"]!.ToString());
         ValidateRoots(source, root);
         if (host.SamePath(source, cloneFolder) || !host.SamePath(MinecraftRoot(source), MinecraftRoot(cloneFolder)) || !SameText(data["cloneName"]?.ToString(), Path.GetFileName(cloneFolder))) throw new IOException("副本已移动或重命名，无法自动迁移，请手动管理版本。");
@@ -78,18 +82,22 @@ public sealed partial class InstanceCloneEngine<TInstance, TOptions, TResult, TC
         MmcInstanceCapabilities.RequireLegacy(cloneFolder, "测试副本迁回");
         AssertStopped(cloneFolder);
         cloneFolder = NormalizeRoot(cloneFolder);
+        var cloneBinding = new BackupTarget(cloneFolder, cloneFolder);
+        string originHash = Digest(Target(cloneFolder, OriginName), token);
         JObject origin = ReadOrigin(cloneFolder);
         string source = NormalizeRoot(origin["sourceVersionFolder"]!.ToString());
         MmcInstanceCapabilities.RequireLegacy(source, "测试副本迁回");
         sourceGameRoot = NormalizeRoot(sourceGameRoot);
         if (!host.SamePath(sourceGameRoot, origin["sourceGameRoot"]!.ToString())) throw new IOException("原版本的隔离设置已改变，请手动检查游戏目录。");
         if (host.HasPending(source) || host.HasPending(cloneFolder)) throw new IOException("版本有未完成的环境修改，请先恢复。");
+        var sourceBinding = new BackupTarget(source, sourceGameRoot, worlds: true);
         AssertStopped(sourceGameRoot, cloneFolder);
         Dictionary<string, string> sourceEntries = MigrationFiles(source, sourceGameRoot, token), cloneEntries = MigrationFiles(cloneFolder, cloneFolder, token);
         TPlan plan = createPlan();
         plan.SourceVersionFolder = source; plan.SourceGameRoot = sourceGameRoot; plan.CloneVersionFolder = cloneFolder;
+        plan.SourceBinding = sourceBinding; plan.CloneBinding = cloneBinding;
         plan.OldMinecraft = MinecraftName(source); plan.NewMinecraft = MinecraftName(cloneFolder);
-        plan.SourceFiles = Fingerprints(sourceEntries, token); plan.CloneFiles = Fingerprints(cloneEntries, token); plan.OriginHash = Digest(Target(cloneFolder, OriginName), token);
+        plan.SourceFiles = Fingerprints(sourceEntries, token); plan.CloneFiles = Fingerprints(cloneEntries, token); plan.OriginHash = originHash;
         Dictionary<string, string> incoming = new(StringComparer.OrdinalIgnoreCase);
         foreach (KeyValuePair<string, string> pair in plan.CloneFiles) incoming.Add(MapVersionKey(pair.Key, cloneFolder, source), pair.Value);
         string sourceJson = "v/" + Path.GetFileName(JsonFile(source));
@@ -111,11 +119,23 @@ public sealed partial class InstanceCloneEngine<TInstance, TOptions, TResult, TC
             if (SameText(before, after)) continue;
             TChange change = createChange(); change.Relative = key; change.Kind = before is null ? "新增" : after is null ? "删除" : "修改"; plan.Changes.Add(change);
         }
+        ValidatePlan(plan, token);
         return plan;
     }
+    private void ValidatePlan(TPlan plan, CancellationToken token) {
+        token.ThrowIfCancellationRequested();
+        if (plan.SourceBinding is null || plan.CloneBinding is null) throw new IOException("请先预览本次迁移。");
+        plan.SourceBinding.Validate(plan.SourceVersionFolder!, plan.SourceGameRoot!);
+        plan.CloneBinding.Validate(plan.CloneVersionFolder!, plan.CloneVersionFolder!);
+        if (!SameText(plan.OriginHash, Digest(Target(plan.CloneVersionFolder!, OriginName), token)))
+            throw new IOException("副本来源记录已变化，请重新预览。");
+    }
+
     public string? ApplyMigration(TPlan? plan, CancellationToken token, Func<string>? captureBefore = null,
-        Action<string, string>? beforeMinecraftChange = null, Action<int>? beforeApply = null) {
+        Action<string, string>? beforeMinecraftChange = null, Action<int>? beforeApply = null, Action? validateRequest = null) {
         if (plan is null) throw new ArgumentNullException("Plan");
+        void Validate() { ValidatePlan(plan, token); validateRequest?.Invoke(); }
+        Validate();
         MmcInstanceCapabilities.RequireLegacy(plan.SourceVersionFolder!, "测试副本迁回");
         MmcInstanceCapabilities.RequireLegacy(plan.CloneVersionFolder!, "测试副本迁回");
         lock (Gate) {
@@ -124,33 +144,36 @@ public sealed partial class InstanceCloneEngine<TInstance, TOptions, TResult, TC
             if (!host.SamePath(fresh.SourceVersionFolder!, plan.SourceVersionFolder!) || !SameText(fresh.OriginHash, plan.OriginHash)) throw new IOException("副本来源记录已变化，请重新预览。");
             Verify(plan.SourceFiles!, fresh.SourceFiles!); Verify(plan.CloneFiles!, fresh.CloneFiles!);
             if (!SameText(plan.OldMinecraft, fresh.OldMinecraft) || !SameText(plan.NewMinecraft, fresh.NewMinecraft)) throw new IOException("Minecraft 版本已变化，请重新预览。");
+            Validate();
             if (fresh.Changes.Count == 0) return null;
             if (SameText(fresh.OldMinecraft, "未知版本") || SameText(fresh.NewMinecraft, "未知版本")) throw new IOException("无法确认 Minecraft 版本，自动迁移已停止。");
             if (!SameText(fresh.OldMinecraft, fresh.NewMinecraft)) {
                 if (beforeMinecraftChange is null) throw new IOException("迁移会更改 Minecraft 版本，需要先完成原存档备份。");
                 beforeMinecraftChange(fresh.OldMinecraft!, fresh.NewMinecraft!);
             }
-            token.ThrowIfCancellationRequested();
+            Validate();
             string undo = captureBefore is null ? host.CaptureEnvironment(fresh.SourceVersionFolder!, fresh.SourceGameRoot!, "测试副本迁移前", token) : captureBefore();
+            Validate();
             if (string.IsNullOrEmpty(undo)) throw new IOException("未能保存原环境还原点，迁移已停止。");
             string parent = Path.GetDirectoryName(fresh.CloneVersionFolder!)!, stage = Path.Combine(parent, ".pcl-clone-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(stage);
+            var staging = new CloneStage(stage);
             try {
                 Dictionary<string, string> incoming = new(StringComparer.OrdinalIgnoreCase), cloneEntries = MigrationFiles(fresh.CloneVersionFolder!, fresh.CloneVersionFolder!, token);
                 foreach (KeyValuePair<string, string> pair in cloneEntries) {
                     string key = MapVersionKey(pair.Key, fresh.CloneVersionFolder!, fresh.SourceVersionFolder!), payload = Target(stage, key.Substring(2));
-                    CopyFile(pair.Value, payload, fresh.CloneFiles![pair.Key], token); incoming.Add(key, payload);
+                    CopyFile(staging, pair.Value, payload, fresh.CloneFiles![pair.Key], token); incoming.Add(key, payload);
                 }
                 string jsonKey = "v/" + Path.GetFileName(JsonFile(fresh.SourceVersionFolder!));
                 JObject data = JObject.Parse(ReadSmallText(incoming[jsonKey], 16 * 1024 * 1024));
                 data["id"] = Path.GetFileName(fresh.SourceVersionFolder);
                 if (SameText(data["jar"]?.ToString(), Path.GetFileName(fresh.CloneVersionFolder))) data["jar"] = Path.GetFileName(fresh.SourceVersionFolder);
                 RewritePaths(data, fresh.CloneVersionFolder!, fresh.SourceVersionFolder!);
-                File.WriteAllText(incoming[jsonKey], data.ToString(), new UTF8Encoding(false));
-                if (incoming.ContainsKey("v/PCL/config.json")) File.WriteAllText(incoming["v/PCL/config.json"], MigrationConfig(incoming["v/PCL/config.json"], fresh.SourceVersionFolder!).ToString(), new UTF8Encoding(false));
+                staging.Write(incoming[jsonKey], data.ToString());
+                if (incoming.ContainsKey("v/PCL/config.json")) staging.Write(incoming["v/PCL/config.json"], MigrationConfig(incoming["v/PCL/config.json"], fresh.SourceVersionFolder!).ToString());
                 if (!incoming.ContainsKey("v/PCL/config.json") && fresh.SourceFiles!.ContainsKey("v/PCL/config.json")) {
-                    string configPayload = Target(stage, "PCL/config.json"); Directory.CreateDirectory(Path.GetDirectoryName(configPayload)!);
-                    File.WriteAllText(configPayload, MigrationConfig(null, fresh.SourceVersionFolder!).ToString(), new UTF8Encoding(false)); incoming.Add("v/PCL/config.json", configPayload);
+                    string configPayload = Target(stage, "PCL/config.json");
+                    staging.Write(configPayload, MigrationConfig(null, fresh.SourceVersionFolder!).ToString());
+                    incoming.Add("v/PCL/config.json", configPayload);
                 }
                 List<Tuple<string, string?, string?>> operations = new();
                 foreach (string key in fresh.SourceFiles!.Keys.Union(incoming.Keys, StringComparer.OrdinalIgnoreCase)) {
@@ -161,9 +184,17 @@ public sealed partial class InstanceCloneEngine<TInstance, TOptions, TResult, TC
                 AssertStopped(plan.SourceGameRoot!, plan.CloneVersionFolder!);
                 Verify(fresh.SourceFiles, Fingerprints(MigrationFiles(fresh.SourceVersionFolder!, fresh.SourceGameRoot!, token), token));
                 Verify(fresh.CloneFiles!, Fingerprints(MigrationFiles(fresh.CloneVersionFolder!, fresh.CloneVersionFolder!, token), token));
-                host.ApplyTransaction(fresh.SourceGameRoot!, fresh.SourceVersionFolder!, operations, token, index => { token.ThrowIfCancellationRequested(); beforeApply?.Invoke(index); });
+                staging.Verify(token);
+                Validate();
+                if (host.HasPending(fresh.SourceVersionFolder!) || host.HasPending(fresh.CloneVersionFolder!))
+                    throw new IOException("版本有未完成的环境修改，请先恢复。");
+                host.ApplyTransaction(fresh.SourceGameRoot!, fresh.SourceVersionFolder!, operations, token, index => {
+                    beforeApply?.Invoke(index);
+                    staging.Validate();
+                    Validate();
+                });
                 return undo;
-            } finally { DeleteStage(parent, stage); }
+            } finally { staging.Cleanup(); }
         }
     }
 }

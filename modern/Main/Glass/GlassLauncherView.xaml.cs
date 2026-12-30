@@ -268,7 +268,7 @@ public partial class GlassLauncherView : UserControl, IDisposable
     }
 
     private static ImageSource LoadLogoSource() =>
-        (ImageSource)Application.LoadComponent(new Uri("/LivingPCL;component/Images/Branding/PCLLF.Logo.xaml", UriKind.Relative));
+        (ImageSource)Application.LoadComponent(new Uri("/PCLLF.Modern;component/Images/Branding/PCLLF.Logo.xaml", UriKind.Relative));
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {

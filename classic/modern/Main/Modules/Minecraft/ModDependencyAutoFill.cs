@@ -74,8 +74,8 @@ namespace PCL
                     {
                         Work.Start(1);
                         PCL.ModLoader.LoaderTaskbarAdd(Work);
-                        PCL.ModMain.FrmMain.BtnExtraDownload.ShowRefresh();
-                        PCL.ModMain.FrmMain.BtnExtraDownload.Ribble();
+                        PCL.ModMain.FrmMain?.BtnExtraDownload?.ShowRefresh();
+                        PCL.ModMain.FrmMain?.BtnExtraDownload?.Ribble();
                     });
                 using (var Registration = Token.Register(Work.Cancel))
                 {

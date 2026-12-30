@@ -26,7 +26,7 @@ public class MyImageView : Image {
     public new static readonly DependencyProperty SourceProperty = DependencyProperty.Register(nameof(Source), typeof(string), typeof(MyImageView),
         new PropertyMetadata((sender, args) => { if (sender is not null) ((MyImageView)sender).Source = args.NewValue!.ToString(); }));
     public string? FallbackSource { get; set; }
-    public string? LoadingSource { get; set; } = "pack://application:,,,/images/Icons/NoIcon.png";
+    public string? LoadingSource { get; set; }
     private string? actualSource;
     public string? ActualSource {
         get => actualSource;

@@ -22,14 +22,14 @@ internal static class MmcMoveUiChecks {
         private readonly ConcurrentQueue<ModLoader.LoaderCombo<string>> tasks = new();
         private readonly ConcurrentQueue<MmcInstanceLifecycleResult> results = new();
         private readonly ConcurrentQueue<Exception> errors = new();
-        private readonly LegacyLoaderHost<ModLoader.LoaderBase, ModBase.LoadState, LauncherLoadingState> scheduler;
+        private readonly ModLoader.DesktopLoaderHost scheduler;
         private readonly Action previousRefresh;
         private readonly List<ModMinecraft.McFolder> previousFolders;
         private Action<ModLoader.LoaderCombo<string>>? register;
         private Action<MmcLifecycleCheckpoint>? checkpoint;
         internal Scope(FileTaskScope files) {
             this.files = files; previousFolders = ModMinecraft.McFolderList;
-            scheduler = (LegacyLoaderHost<ModLoader.LoaderBase, ModBase.LoadState, LauncherLoadingState>)Native.Field(typeof(ModLoader), "NativeLoaderHost").GetValue(null)!;
+            scheduler = ModLoader.Desktop;
             previousRefresh = scheduler.RefreshExtraDownload; scheduler.RefreshExtraDownload = () => { };
             Set("RegisterTask", new Action<ModLoader.LoaderCombo<string>>(task => { tasks.Enqueue(task); ModLoader.LoaderTaskbar.Add(task); register?.Invoke(task); }));
             Set("Published", new Action<MmcInstanceLifecycleResult>(value => results.Enqueue(value)));

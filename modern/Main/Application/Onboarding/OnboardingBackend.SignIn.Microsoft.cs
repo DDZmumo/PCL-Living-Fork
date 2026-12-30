@@ -16,8 +16,9 @@ namespace PCL;
 
 internal sealed partial class OnboardingBackend
 {
-    private static IDictionary<string, object?> AuthenticateOnboardingMicrosoft(Action<OnboardingDeviceCode> showCode, CancellationToken cancellation)
+    private static IDictionary<string, object?> AuthenticateOnboardingMicrosoft(Action<OnboardingDeviceCode> showCode, PCLCS.Applications.AccountRequest request)
     {
+        var cancellation = request.Token;
         using var client = CreateOnboardingSignInClient();
         var input = new ModLaunch.McLoginMs();
         IDictionary<string, object?>? session = null;
@@ -28,8 +29,15 @@ internal sealed partial class OnboardingBackend
             AccountSnapshot = prefix => Settings.AccountSnapshot(prefix),
             OAuthClientId = () => ModSecret.OAuthClientId,
             Request = request => MicrosoftLoginNetwork.Send(client, request),
-            DeviceLoginPrompt = prepared => new(PollOnboardingMicrosoftCode(client, prepared, showCode, cancellation)),
-            Message = message => throw new OnboardingSignInFailure(message.Text.Split('\r', '\n')[0]),
+            PresentDeviceChallenge = item => showCode(new OnboardingDeviceCode(
+                item.UserCode, item.VerificationUri.AbsoluteUri, item.ExpiresAt)),
+            ResolveAccountIssue = issue => throw new OnboardingSignInFailure(issue switch {
+                MicrosoftAccountIssue.PasswordRequired => "请在微软登录页面选择使用密码，再重试。",
+                MicrosoftAccountIssue.Entitlement => "此账号没有有效的 Minecraft 游戏所有权。",
+                MicrosoftAccountIssue.RegisterXbox => "请先注册 Xbox 账户。",
+                MicrosoftAccountIssue.CreateProfile => "请先创建 Minecraft 玩家档案。",
+                _ => "Microsoft 或 Xbox 拒绝了本次登录，请检查账号状态。"
+            }),
             NewThread = (work, _) => work(),
             FilterAccessToken = ModMinecraft.FilterAccessToken,
             FilterUserName = ModMinecraft.FilterUserName,
@@ -44,29 +52,10 @@ internal sealed partial class OnboardingBackend
             ReadForceRestarting = () => true,
             ReadCanceled = () => cancellation.IsCancellationRequested,
             CreateCancellationToken = () => cancellation,
-            WriteProgress = _ => { },
+            WriteProgress = request.ReportProgress,
             WriteOutput = _ => { }
         });
         return session ?? throw new OnboardingSignInFailure("Microsoft 未返回登录会话，请重试。");
     }
 
-    private static Func<LegacyLaunchDeviceResult?> PollOnboardingMicrosoftCode(HttpClient client, JObject prepared,
-        Action<OnboardingDeviceCode> showCode, CancellationToken cancellation)
-    {
-        string? code = (string?)prepared["user_code"];
-        int lifetime = (int?)prepared["expires_in"] ?? 0;
-        int interval = (int?)prepared["interval"] ?? 5;
-        if (string.IsNullOrWhiteSpace(code) || string.IsNullOrWhiteSpace((string?)prepared["device_code"]) || lifetime <= 0 ||
-            interval <= 0 || !Uri.TryCreate((string?)prepared["verification_uri"], UriKind.Absolute, out var address) ||
-            address.Scheme != Uri.UriSchemeHttps)
-            throw new OnboardingSignInFailure("Microsoft 返回的登录验证码无效，请重试。");
-
-        cancellation.ThrowIfCancellationRequested();
-        showCode(new OnboardingDeviceCode(code, address.AbsoluteUri, DateTimeOffset.UtcNow.AddSeconds(lifetime)));
-        var result = MicrosoftLoginNetwork.PollDevice(prepared, ModSecret.OAuthClientId,
-            request => MicrosoftLoginNetwork.Send(client, request), cancellation);
-        if (result.Kind == LegacyLaunchDeviceResultKind.Restart)
-            throw new OnboardingSignInFailure("请在微软登录页面选择使用密码，再重试。");
-        return () => result;
-    }
 }

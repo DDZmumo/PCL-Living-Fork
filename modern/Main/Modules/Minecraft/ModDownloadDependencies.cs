@@ -4,12 +4,10 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 using System.IO;
-using System.Security.Cryptography;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using Newtonsoft.Json.Linq;
 using PCLCS;
 using PCLLF.Wpf.Glass;
 
@@ -33,37 +31,17 @@ internal static class ModDownloadDependencies {
     internal static Func<ResourcePlatforms, string, CancellationToken, IReadOnlyList<ResourceVersion>> ReadVersions = (platform, id, token) => {
         token.ThrowIfCancellationRequested(); return ResourceVersion.FromProjectId(id, platform, false);
     };
-    internal static Func<ResourcePlatforms, string, string, CancellationToken, ResourceVersion> ReadVersion = (platform, project, id, token) => {
-        token.ThrowIfCancellationRequested();
-        string url = platform == ResourcePlatforms.Modrinth ? "https://api.modrinth.com/v2/version/" + Uri.EscapeDataString(id) :
-            "https://api.curseforge.com/v1/mods/" + Uri.EscapeDataString(project ?? "") + "/files/" + Uri.EscapeDataString(id);
-        JToken data = ModDownload.DlModRequest(url);
-        token.ThrowIfCancellationRequested();
-        return ResourceVersion.FromPlatformJson((JObject)(platform == ResourcePlatforms.CurseForge ? data["data"] : data), ResourceTypes.Mod);
-    };
+    internal static Func<ResourcePlatforms, string, string, CancellationToken, ResourceVersion> ReadVersion = ModDownload.DependencyVersion;
     internal static Func<ModDownloadDependencyPlan<ResourceVersion>, ModDependencyDownloadChoice> Select = null;
 
     internal static ModDownloadDependencyPlan<ResourceVersion> Prepare(ResourceProjectModelData project, ResourceVersion version,
         string target, ModMinecraft.McInstance owner, CancellationToken token) =>
-        PrepareWithHashes(project, version, owner, new InstalledHashes(Path.GetDirectoryName(Path.GetFullPath(target))), token);
+        PrepareWithHashes(project, version, owner, new InstalledModHashes(Path.GetDirectoryName(Path.GetFullPath(target))), token);
 
     internal static ModDownloadDependencyPlan<ResourceVersion> PrepareWithHashes(ResourceProjectModelData project, ResourceVersion version,
-        ModMinecraft.McInstance owner, InstalledHashes installed, CancellationToken token) {
-        string minecraft = "";
-        ModLoaders loader = ModLoaders.None;
-        if (owner is not null) {
-            var context = ModDependencyInspector.ContextForInstance(owner);
-            minecraft = context.MinecraftVersion;
-            foreach (string name in context.LoaderVersions.Keys) {
-                ModLoaders current = name switch { "fabricloader" => ModLoaders.Fabric,
-                    "forge" => ModLoaders.Forge, "neoforge" => ModLoaders.NeoForge, _ => ModLoaders.None };
-                if (version.ModLoaders.HasFlag(current) && current != ModLoaders.None) loader |= current;
-            }
-        } else {
-            var versions = (version.ExactGameVersions ?? version.GameVersions).Distinct().ToArray();
-            if (versions.Length == 1) minecraft = versions[0];
-            loader = version.ModLoaders;
-        }
+        ModMinecraft.McInstance owner, InstalledModHashes installed, CancellationToken token) {
+        var context = owner is null ? null : ModDependencyInspector.ContextForInstance(owner);
+        var (minecraft, loader) = InstalledModHashes.Environment(version, context?.MinecraftVersion, context?.LoaderVersions.Keys);
         return new ModDownloadDependencyResolver<ResourceVersion> {
             Project = ReadProject, Versions = ReadVersions, ExactVersion = ReadVersion, Installed = installed.Contains
         }.Resolve(project, version, minecraft, loader, token);
@@ -178,35 +156,5 @@ internal static class ModDownloadDependencies {
     private static TextBlock Label(string text, double top, double bottom) {
         var label = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, top, 0, bottom) };
         label.SetResourceReference(TextBlock.ForegroundProperty, "GlassPresentationSecondary"); return label;
-    }
-
-    // Enabled files are identified by their bytes, including files renamed by
-    // the user. Disabled files are proposed for installation and explicit enable.
-    internal sealed class InstalledHashes {
-        private readonly string folder;
-        private readonly Dictionary<int, HashSet<string>> hashes = new();
-        internal InstalledHashes(string folder) { this.folder = folder; }
-        internal bool Contains(ResourceVersionModelData version, CancellationToken token) {
-            string expected = version.Hash;
-            if (string.IsNullOrWhiteSpace(expected) || expected.Length is not (32 or 40 or 64 or 128) || !Directory.Exists(folder)) return false;
-            if (!hashes.TryGetValue(expected.Length, out var values)) {
-                values = new(StringComparer.OrdinalIgnoreCase);
-                if ((File.GetAttributes(folder) & FileAttributes.ReparsePoint) != 0) throw new IOException("请使用实际的模组文件夹检查前置。");
-                int count = 0;
-                foreach (string path in Directory.EnumerateFiles(folder, "*.jar")) {
-                    token.ThrowIfCancellationRequested();
-                    if (++count > 8192) throw new IOException("模组数量超过自动前置检查上限。");
-                    if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) continue;
-                    using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-                    using var hash = IncrementalHash.CreateHash(expected.Length switch { 32 => HashAlgorithmName.MD5, 40 => HashAlgorithmName.SHA1,
-                        64 => HashAlgorithmName.SHA256, _ => HashAlgorithmName.SHA512 });
-                    byte[] buffer = new byte[65536]; int read;
-                    while ((read = stream.Read(buffer, 0, buffer.Length)) > 0) { token.ThrowIfCancellationRequested(); hash.AppendData(buffer, 0, read); }
-                    values.Add(Convert.ToHexString(hash.GetHashAndReset()));
-                }
-                hashes.Add(expected.Length, values);
-            }
-            return values.Contains(expected);
-        }
     }
 }

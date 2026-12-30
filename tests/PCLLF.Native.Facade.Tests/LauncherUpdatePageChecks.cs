@@ -35,7 +35,9 @@ internal static class LauncherUpdatePageChecks
         Native.Check(!Newer(oldTag, stable) && !Newer("v" + ModBase.ReleaseBaselineVersion, preview) && Newer(stableTag, stable) && Newer(previewTag, preview) && !Newer(previewTag, stable), "dev_edition update baseline/channel compatibility changed.");
         Native.Check((int)Native.Static("PCL.ModLauncherUpdate", "CompareReleaseVersions", "dev_edition", ModBase.ReleaseBaselineVersion)! > 0 &&
             (int)Native.Static("PCL.ModLauncherUpdate", "CompareReleaseVersions", "dev_edition", "dev_edition")! == 0 && !Newer("dev_edition", preview), "Development editions leaked into public release ordering.");
-        Native.Check(Native.Main.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion == ModBase.VersionBaseName, "Displayed and executable product versions disagree.");
+        Native.Check(Native.Main.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion == ModBase.VersionBaseName &&
+            System.Diagnostics.FileVersionInfo.GetVersionInfo(Native.HostPath).ProductVersion == ModBase.VersionBaseName,
+            "Displayed, frontend and Windows host versions disagree.");
 
         bool previousAutoCheck = Settings.Get<bool>(AutoCheckKey);
         Native.Check(bool.TryParse(Settings.GetDefault(AutoCheckKey), out bool enabled) && enabled,
@@ -131,7 +133,7 @@ internal static class LauncherUpdatePageChecks
         } finally { window.Content = null; window.Close(); VisualAssetChecks.Drain(); }
     }
 
-    private static JObject Release(string tag)
+    internal static JObject Release(string tag)
     {
         string file = "PCL-Living-Fork-" + tag.TrimStart('v') + ".exe";
         return new JObject { ["tag_name"] = tag, ["draft"] = false, ["prerelease"] = tag.Contains('-'), ["body"] = "Synthetic release notes", ["assets"] = new JArray(

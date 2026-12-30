@@ -32,6 +32,10 @@ internal static partial class ModFavoriteChecks {
     private static int Pending => (int)Native.Property(Native.Type("PCL.ResourceFavorites"), "PendingCount").GetValue(null)!;
 
     internal static void CrossShell(FixtureEnvironment environment) {
+        classic::PCL.LauncherApplicationServices.BindSession(LauncherApplicationServices.Session);
+        Native.Check(ReferenceEquals(LauncherApplicationServices.SkinLibrary.Service,
+            classic::PCL.LauncherApplicationServices.SkinLibrary.Service),
+            "The two frontend assemblies use different skin library transactions.");
         using var scope = new Scope(environment);
         var modern = typeof(ResourceFavorites);
         var classic = typeof(classic::PCL.PageFavorites).Assembly.GetType("PCL.ResourceFavorites", throwOnError: true)!;
@@ -506,7 +510,6 @@ internal static partial class ModFavoriteChecks {
     }
 
     private static void MeasureModRows(Scope scope) {
-        LauncherEntryPoint.ConfigureClassic();
         var mods = Enumerable.Range(0, 40).Select(i => scope.Mod("mod-" + i + ".jar")).ToList();
         var oldMods = mods.Select(m => new classic::PCL.LocalResourceFile(m.File.FullName) { Display = m.Display }).ToList();
         var modern = new PageInstanceMod();

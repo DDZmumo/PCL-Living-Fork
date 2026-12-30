@@ -26,9 +26,7 @@ namespace PCL;
 /// <summary>
 /// Full account page opened from the rail avatar. The side card shows the game account (login method switch, avatar,
 /// name, method) with skin and sign-out actions; the scene shows the signed-in account and a swipeable stack of saved
-/// accounts ending with an "add account" card. Every action runs through the original login pages
-/// (<see cref="PageLaunchLeft"/>, <see cref="PageLoginMs"/>, <see cref="PageLoginMsSkin"/>, <see cref="PageLoginLegacy"/>),
-/// which keep ownership of sessions, saved accounts and skins.
+/// accounts ending with an "add account" card. Progress and cancellation follow the launcher session.
 /// </summary>
 internal sealed class GlassAccountWorkspace : IDisposable
 {
@@ -136,7 +134,7 @@ internal sealed class GlassAccountWorkspace : IDisposable
         delay.Start();
     }
 
-    private GlassTideProgress _loginTide = null!;
+    private AccountLoginProgress _loginTide = null!;
     internal FrameworkElement Scene { get; }
 
     internal GlassAccountWorkspace(PageLaunchLeft source, FrameworkElement view)
@@ -175,8 +173,8 @@ internal sealed class GlassAccountWorkspace : IDisposable
         _stage.Children.Add(_stageCurrent);
         Grid.SetRow(_stage, 1); root.Children.Add(_stage);
         // Login progress: the shared tide over the whole card (see GlassTideProgress).
-        _loginTide = new GlassTideProgress(11) { Margin = new Thickness(-16, -18, -16, -14), Covers = _stage };
-        Grid.SetRowSpan(_loginTide, 3); root.Children.Insert(0, _loginTide);
+        _loginTide = new AccountLoginProgress(_stage);
+        Grid.SetRowSpan(_loginTide.View, 3); root.Children.Insert(0, _loginTide.View);
 
         var actions = new Grid();
         actions.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -421,7 +419,7 @@ internal sealed class GlassAccountWorkspace : IDisposable
     }
 
     private bool SiteMode => GlassSkinSites.CurrentForLaunch() is not null;
-    private bool MicrosoftSignedIn => ModMain.FrmLoginMsSkin is { } skin && _source.PanLogin.Children.Contains(skin);
+    private bool MicrosoftSignedIn => ClassicAccountOps.MicrosoftSignedIn(_source);
 
     private void RefreshTypes()
     {
@@ -597,14 +595,7 @@ internal sealed class GlassAccountWorkspace : IDisposable
     private void UseMethod(MyRadioButton target)
     {
         if (_siteBusy) return;
-        if (GlassSkinSites.IsActive)
-        {
-            GlassSkinSites.Deactivate();
-            // Switch the original page at once (no animated swap), so the account page never sees the old page.
-            if (!target.Checked) target.Checked = true;
-            _source.RefreshPage(true, false);
-        }
-        else if (!target.Checked) target.PerformClick();
+        ClassicAccountOps.UseMethod(_source, target == _source.RadioLoginType5 ? AccountMethod.Microsoft : AccountMethod.Offline);
         if (_sideMode != SideMode.Identity) CloseSideFlow();
         else Refresh();
     }
@@ -833,15 +824,7 @@ internal sealed class GlassAccountWorkspace : IDisposable
 
     // ---------- Login progress ----------
 
-    // Microsoft sign-in reports one overall progress value (no per-step names), so the caption stays general.
-    private void RefreshLoginProgress()
-    {
-        if (_siteBusy) { _loginTide.Update(true, _siteProgress, _siteCaption); return; }
-        var loader = ModLaunch.McLoginMsLoader;
-        bool active = loader is not null && loader.State == ModBase.LoadState.Loading;
-        double progress = active ? Math.Clamp(loader!.Progress, 0, 1) : 0;
-        _loginTide.Update(active, progress, progress < .9 ? "正在登录 Microsoft 账号" : "即将完成");
-    }
+    private void RefreshLoginProgress() => _loginTide.Update(_siteBusy, _siteProgress, _siteCaption);
 
     // ---------- Deck ----------
 
@@ -1144,6 +1127,7 @@ internal sealed class GlassAccountWorkspace : IDisposable
             try
             {
                 SetSiteBusy(true, .25, "正在连接验证服务器");
+                using var approval = new GlassSkinSites.InteractiveConsent();
                 var result = await GlassSkinSites.SignIn(address, user, password, remember.IsChecked == true,
                     (original, destination) => !_disposed && ReferenceEquals(_stageCurrent, form) &&
                         ModMain.MyMsgBox($"验证地址：{original.GetLeftPart(UriPartial.Authority)}\n密码实际将发送到：{destination.GetLeftPart(UriPartial.Authority)}",
@@ -1332,6 +1316,7 @@ internal sealed class GlassAccountWorkspace : IDisposable
         try
         {
             SetSiteBusy(true, .4, "正在切换到 " + character.Profile.Name);
+            using var approval = new GlassSkinSites.InteractiveConsent();
             await GlassSkinSites.UseCharacter(character);
             SetSiteBusy(true, .85, "即将完成");
             _source.RefreshPage(false, false);

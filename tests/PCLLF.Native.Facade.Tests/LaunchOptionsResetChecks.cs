@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 using System.Windows.Controls;
 using MeloongCore;
-using Microsoft.Win32;
 using System.Windows;
 using PCL;
 using PCLCS;
@@ -154,13 +153,13 @@ internal static class LaunchOptionsResetChecks
         public object? GetValue(string name, object? defaultValue = null, bool doNotExpandEnvironmentNames = false) =>
             _values.TryGetValue(name, out var value) ? value ?? defaultValue : throw UnexpectedAccess();
 
-        public void SetValue(string name, object value, RegistryValueKind kind)
+        public void SetValue(string name, object value, SettingValueKind kind)
         {
-            if (!_values.ContainsKey(name) || kind != RegistryValueKind.String || value is not string text) throw UnexpectedAccess();
+            if (!_values.ContainsKey(name) || kind != SettingValueKind.String || value is not string text) throw UnexpectedAccess();
             _values[name] = text;
         }
 
-        public RegistryValueKind GetValueKind(string name) => throw UnexpectedAccess();
+        public SettingValueKind GetValueKind(string name) => throw UnexpectedAccess();
         public void DeleteValue(string name, bool throwOnMissingValue) => throw UnexpectedAccess();
         public void Dispose() { }
 

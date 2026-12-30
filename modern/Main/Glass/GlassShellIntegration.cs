@@ -52,7 +52,7 @@ internal sealed partial class GlassShellIntegration : IDisposable {
         _attached = true;
         // Only cold product startup prepares the selected video before the window is shown.
         _startupPreload = !_owner.IsShellReplacement &&
-            System.Reflection.Assembly.GetEntryAssembly() == typeof(GlassShellIntegration).Assembly && _owner.GlassPreviewState is null;
+            System.Reflection.Assembly.GetEntryAssembly()?.GetName().Name == "LivingPCL" && _owner.GlassPreviewState is null;
         if (_startupPreload && !_owner.IsLoaded) PreloadSelectedVideoWallpaper();
         _contentLayer.Children.Add(View);
         _root.Children.Add(_contentLayer);
@@ -491,6 +491,7 @@ internal sealed partial class GlassShellIntegration : IDisposable {
             else resources.Remove(typeof(ToolTip));
         }
         _homePage?.Dispose();
+        _agentSettings?.Dispose();
         foreach (GlassResourceBrowserPage browser in _downloadBrowsers.Values) browser.Dispose();
         _favoritesBrowser?.Dispose();
         foreach (GlassResourceDetailPage details in _resourceDetails.Values) details.Dispose();

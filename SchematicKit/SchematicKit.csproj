@@ -18,6 +18,6 @@
 
     <ItemGroup>
         <ProjectReference Include="../PCLLF.WorldPreview.Core/PCLLF.WorldPreview.Core.csproj" />
-        <PackageReference Include="fNbt" Version="1.0.0" />
+        <ProjectReference Include="../SchematicKit.Core/SchematicKit.Core.csproj" />
     </ItemGroup>
 </Project>

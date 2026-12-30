@@ -7,6 +7,7 @@ using System.Text;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using PCL;
+using PCLCS.Applications;
 
 namespace PCLLF.Native.Facade.Tests;
 
@@ -16,54 +17,85 @@ internal static class TerracottaLobbyChecks
 
     internal static void Run(FixtureEnvironment environment)
     {
-        Type type = Native.Type("PCL.TerracottaConnection");
+        var session = LauncherApplicationServices.Session.Multiplayer;
+        Native.Check(ReferenceEquals(session, classic::PCL.LauncherApplicationServices.Session.Multiplayer),
+            "The two shells were not bound to one Terracotta session.");
         using var fake = new ApiFixture();
-        using var http = new HttpClient(fake) { BaseAddress = new Uri("http://127.0.0.1:23456/") };
-        using var connection = (IDisposable)type.GetConstructor(Native.Flags, null, [typeof(HttpClient)], null)!.Invoke([http]);
         const string player = "测试 A&B";
-        Complete(Native.Call(type, "JoinAsync", connection, RoomCode, player, CancellationToken.None));
-        object state = Result(Native.Call(type, "ReadAsync", connection, CancellationToken.None));
-        Native.Check(State(state) == "host-ok" && Native.Property(state.GetType(), "Code").GetValue(state) as string == RoomCode,
-            "The upstream room identifier was not preserved in lobby state.");
-        Complete(Native.Call(type, "CreateAsync", connection, player, CancellationToken.None));
-        Complete(Native.Call(type, "LeaveAsync", connection, CancellationToken.None));
-        Native.Check(fake.Routes.SequenceEqual(new[] {
-            "/state/guesting?room=" + Uri.EscapeDataString(RoomCode) + "&player=" + Uri.EscapeDataString(player),
-            "/state", "/state/scanning?player=" + Uri.EscapeDataString(player), "/state/ide"
-        }), "The launcher altered the upstream join code or protocol routes.");
-        fake.RejectJoin = true;
-        try {
-            Complete(Native.Call(type, "JoinAsync", connection, "invalid", null, CancellationToken.None));
-            throw new InvalidOperationException("The upstream rejection did not reach the launcher.");
-        } catch (InvalidDataException) { }
+        Succeeded(session.EnableAsync(fake.ConnectAsync));
+        try
+        {
+            fake.Next = new TerracottaRoom("host-ok", 2, RoomCode, null, null, []);
+            Succeeded(session.CreateAsync(player));
+            Native.Check(session.ReadSnapshot() is { IsHost: true, ShareValue: RoomCode },
+                "The upstream room identifier was not preserved in lobby state.");
+            fake.Next = new TerracottaRoom("waiting", 3, null, null, null, null);
+            Succeeded(session.LeaveAsync());
+            fake.RejectJoin = true;
+            Native.Check(session.JoinAsync("invalid", null).GetAwaiter().GetResult() == TerracottaResult.Failed &&
+                session.ReadSnapshot().Failure is { Operation: TerracottaOperation.Join },
+                "The upstream rejection did not reach the launcher.");
+            fake.RejectJoin = false;
+            fake.Next = new TerracottaRoom("guest-ok", 4, RoomCode, "127.0.0.1", null, null);
+            Succeeded(session.JoinAsync(RoomCode, player));
+            Native.Check(fake.Routes.Where(route => route != "/state").SequenceEqual(new[] {
+                "/state/scanning?player=" + Uri.EscapeDataString(player), "/state/ide", "/state/guesting?room=invalid",
+                "/state/guesting?room=" + Uri.EscapeDataString(RoomCode) + "&player=" + Uri.EscapeDataString(player)
+            }), "The launcher altered the upstream join code or protocol routes.");
+            CheckClassicSession(session, fake);
+            Native.Check(session.ReadSnapshot().ShareValue == "127.0.0.1" && fake.Starts == 1 &&
+                !fake.Routes.Any(route => route.StartsWith("/panic", StringComparison.Ordinal)),
+                "Closing the old shell stopped or restarted an active room.");
+        }
+        finally { Succeeded(session.DisableAsync()); }
+        Native.Check(fake.Routes.Count(route => route == "/panic?peaceful=true") == 1,
+            "Explicit disable did not stop the one helper exactly once.");
 
         CheckDiagnostics();
+        CheckUpdateCatalogue();
+        CheckReleaseReceipt(Path.Combine(environment.Data, "terracotta-receipt"));
+        string? components = Environment.GetEnvironmentVariable("PCLLF_TERRACOTTA_TEST_COMPONENTS");
+        if (!string.IsNullOrWhiteSpace(components)) CheckUpstream(environment.Data, components);
+        environment.AssertNoForbiddenIo();
+        Console.WriteLine("PASS Terracotta lobby IPC contract: standard U/ room codes, escaped names, state mapping, host and exit commands; " +
+            "update catalogue accepts only digested project assets and a tampered release receipt falls back to the bundled release.");
+    }
+
+    private static void Succeeded(Task<TerracottaResult> task) =>
+        Native.Check(task.GetAwaiter().GetResult() == TerracottaResult.Succeeded, "Terracotta operation failed.");
+
+    private static void CheckClassicSession(MultiplayerSession session, ApiFixture fake)
+    {
         ShellSwitchMemoryChecks.CheckClassicRelease(false, window => {
             using var controller = new classic::PCL.TerracottaLobbyController(window);
             using var view = new classic::PCL.ClassicTerracottaLobbyView(controller);
+            controller.BeginObserving();
+            controller.BeginObserving();
             var diagnostics = (classic::PCL.TerracottaDiagnosticPanel)Native.Get(view, "_diagnostics")!;
             var button = (classic::PCL.MyButton)Native.Get(diagnostics, "_action")!;
+            Native.Call(view.GetType(), "Refresh", view);
+            Native.Check(button.Text == "检测游戏端口" && !controller.IsDiagnosing && controller.ShareValue == "127.0.0.1",
+                "The classic lobby did not recover the active guest session.");
+            controller.EndObserving();
+            fake.Next = new TerracottaRoom("waiting", 5, null, null, null, null);
+            Succeeded(session.LeaveAsync());
+            VisualAssetChecks.Drain();
+            Native.Check(controller.ShareValue == "127.0.0.1", "A retired view processed a room callback.");
+            controller.BeginObserving();
+            Native.Call(view.GetType(), "Refresh", view);
             Native.Check(button.Text == "开始检测" && !controller.IsDiagnosing && controller.Diagnosis is null,
                 "Classic lobby did not make preflight explicitly opt-in.");
             Native.Set(controller, "<Diagnosis>k__BackingField", classic::PCL.TerracottaDiagnostics.Evaluate(true, true, true,
                 classic::PCL.TerracottaDiagnostics.Mapping.Stable, [true, true, true], classic::PCL.TerracottaDiagnostics.Filtering.PortLikely));
             diagnostics.Refresh(controller);
             CheckLayout((System.Windows.Controls.Panel)diagnostics.Parent, diagnostics, "classic");
-            using var ipc = new classic::PCL.TerracottaConnection(http);
-            Native.Set(controller, "_connection", ipc);
-            try {
-                Native.Call(controller.GetType(), "SetRoom", controller, new classic::PCL.TerracottaRoom("guest-ok", 1, null, "127.0.0.1", null, null));
-                Native.Call(view.GetType(), "Refresh", view);
-                Native.Check(button.Text == "检测游戏端口" && !controller.IsDiagnosing, "Classic lobby did not switch to game verification.");
-            } finally { Native.Set(controller, "_connection", null); }
+            fake.Next = new TerracottaRoom("guest-ok", 6, RoomCode, "127.0.0.1", null, null);
+            Succeeded(session.JoinAsync(RoomCode, "fixture"));
+            VisualAssetChecks.Drain();
+            Native.Call(view.GetType(), "Refresh", view);
+            Native.Check(button.Text == "检测游戏端口" && !controller.IsDiagnosing && controller.Diagnosis is null,
+                "Classic lobby did not switch to game verification.");
         });
-        CheckUpdateCatalogue();
-        CheckReleaseReceipt(Path.Combine(environment.Data, "terracotta-receipt"));
-        string? components = Environment.GetEnvironmentVariable("PCLLF_TERRACOTTA_TEST_COMPONENTS");
-        if (!string.IsNullOrWhiteSpace(components)) CheckUpstream(type, environment.Data, components);
-        environment.AssertNoForbiddenIo();
-        Console.WriteLine("PASS Terracotta lobby IPC contract: standard U/ room codes, escaped names, state mapping, host and exit commands; " +
-            "update catalogue accepts only digested project assets and a tampered release receipt falls back to the bundled release.");
     }
 
     internal static void CheckLayout(System.Windows.Controls.Panel split, System.Windows.FrameworkElement diagnostics, string name)
@@ -266,7 +298,7 @@ internal static class TerracottaLobbyChecks
         }
     }
 
-    private static void CheckUpstream(Type type, string fixtureRoot, string components)
+    private static void CheckUpstream(string fixtureRoot, string components)
     {
         string root = Path.Combine(fixtureRoot, "terracotta");
         string architecture = RuntimeInformation.OSArchitecture == Architecture.Arm64 ? "arm64" : "x86_64";
@@ -278,20 +310,18 @@ internal static class TerracottaLobbyChecks
                 File.Copy(Path.Combine(components, file), Path.Combine(installed, file));
         }
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(48));
-        object connection = Result(Native.Call(type, "StartAsync", null, root, timeout.Token, null));
+        var session = LauncherApplicationServices.Session.Multiplayer;
+        Succeeded(session.EnableAsync(token => TerracottaComponent.ConnectAsync(root, token), timeout.Token));
         try {
-            Native.Check(State(Result(Native.Call(type, "ReadAsync", connection, timeout.Token))) == "waiting",
-                "The real helper did not enter the lobby.");
-            Complete(Native.Call(type, "CreateAsync", connection, "PCLLF fixture", timeout.Token));
-            Native.Check(State(Result(Native.Call(type, "ReadAsync", connection, timeout.Token))) == "host-scanning",
-                "The real helper did not start the LAN scan.");
-            Complete(Native.Call(type, "LeaveAsync", connection, timeout.Token));
-            Native.Check(State(Result(Native.Call(type, "ReadAsync", connection, timeout.Token))) == "waiting",
-                "The real helper did not return to the lobby.");
+            Native.Check(session.ReadSnapshot().Room?.State == "waiting", "The real helper did not enter the lobby.");
+            Succeeded(session.CreateAsync("PCLLF fixture", timeout.Token));
+            Native.Check(session.ReadSnapshot().Room?.State == "host-scanning", "The real helper did not start the LAN scan.");
+            Succeeded(session.LeaveAsync(timeout.Token));
+            Native.Check(session.ReadSnapshot().Room?.State == "waiting", "The real helper did not return to the lobby.");
             Native.Check(File.Exists(Path.Combine(root, "data", "terracotta", "terracotta.lock")),
                 "The real helper shared the system Terracotta runtime directory.");
         } finally {
-            Complete(Native.Call(type, "StopAsync", connection));
+            Succeeded(session.DisableAsync());
         }
         string unrelated = Path.Combine(installed, "keep.txt");
         File.WriteAllText(unrelated, "not a component file");
@@ -327,26 +357,34 @@ internal static class TerracottaLobbyChecks
         }
     }
 
-    private static string? State(object room) => (string?)Native.Property(room.GetType(), "State").GetValue(room);
     private static void Complete(object? value) => ((Task)value!).GetAwaiter().GetResult();
-    private static object Result(object? value) {
-        Complete(value);
-        return value!.GetType().GetProperty("Result")!.GetValue(value)!;
-    }
 
-    private sealed class ApiFixture : HttpMessageHandler
+    internal sealed class ApiFixture : HttpMessageHandler
     {
-        internal List<string> Routes { get; } = [];
+        internal readonly System.Collections.Concurrent.ConcurrentQueue<string> Routes = new();
+        internal volatile TerracottaRoom Room = new("waiting", 1, null, null, null, null);
+        internal TerracottaRoom? Next;
+        internal int Starts;
         internal bool RejectJoin { get; set; }
+
+        internal Task<TerracottaConnection> ConnectAsync(CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            Interlocked.Increment(ref Starts);
+            return Task.FromResult(new TerracottaConnection(new HttpClient(this, disposeHandler: false) {
+                BaseAddress = new Uri("http://127.0.0.1:23456/")
+            }));
+        }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Uri uri = request.RequestUri!;
             Native.Check(request.Method == HttpMethod.Get && uri.Host == "127.0.0.1", "Terracotta commands escaped the loopback IPC endpoint.");
-            Routes.Add(uri.PathAndQuery);
-            var response = new HttpResponseMessage(RejectJoin ? HttpStatusCode.BadRequest : HttpStatusCode.OK);
-            if (uri.AbsolutePath == "/state")
-                response.Content = new StringContent("{\"state\":\"host-ok\",\"index\":8,\"room\":\"" + RoomCode + "\",\"profiles\":[]}");
+            Routes.Enqueue(uri.PathAndQuery);
+            if (uri.AbsolutePath != "/state" && Interlocked.Exchange(ref Next, null) is { } next) Room = next;
+            var response = new HttpResponseMessage(RejectJoin && uri.AbsolutePath == "/state/guesting"
+                ? HttpStatusCode.BadRequest : HttpStatusCode.OK);
+            if (uri.AbsolutePath == "/state") response.Content = new StringContent(JsonSerializer.Serialize(Room));
             return Task.FromResult(response);
         }
     }

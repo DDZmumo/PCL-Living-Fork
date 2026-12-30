@@ -222,6 +222,8 @@ internal static class LegacyJavaTests {
         // Empty legacy JSON exercises the actual old schema and config-version migration without executing a downloaded Java.
         Configs.JavaConfigVersion.Set(0); f.Engine.JavaInit(); f.WaitWorker();
         Equal(Versions.JavaConfigVersion, Configs.JavaConfigVersion.Get()); Equal(0, Configs.JavaList.Get()!.Count); Equal(1, f.Starts);
+        new LegacyJavaService<Owner>(f.Host, f.Search).JavaInit();
+        Equal(1, f.Starts);
         f.OldInstanceJava = "{broken";
         Equal<Java?>(null, f.Engine.SelectOrDownloadJava(f.Owner, false));
         Equal(1, f.Disabled); Equal(1, f.Restored); Require(!f.UiDisabled && !Configs.JavaMigrated.Get(f.Owner.Config), "Malformed old Java setting marked migration done or left settings disabled.");
@@ -246,19 +248,33 @@ internal static class LegacyJavaTests {
         Require(ReferenceEquals(forced, f.Engine.SelectOrDownloadJava(f.Owner, false)), "Forced Java was replaced to satisfy an automatic version rule.");
         Equal(0, f.Starts);
         Configs.JavaForced.Reset(f.Owner.Config); Equal<Java?>(null, f.Engine.SelectOrDownloadJava(f.Owner, true));
-        Equal("未选择 Java", f.Messages.Last().Title); Require(f.Messages.Last().Warn && f.Messages.Last().Wait, "Missing forced Java lost its synchronous warning."); Equal(0, f.Starts);
+        Equal("未选择 Java", f.Messages.Last().Title); Require(f.Messages.Last().Kind == JavaSelectionIssueKind.Unspecified && f.Messages.Last().RequiresNewSelection, "Missing forced Java lost its synchronous warning."); Equal(0, f.Starts);
         Java invalid = f.UnavailableJava("removed"); Configs.JavaList.Set(new ConcurrentList<Java>([automatic, invalid])); Configs.JavaForced.Set(invalid, f.Owner.Config);
+        f.Engine.ManuallyImportJava(null);
         int updates = f.Updates;
         Equal<Java?>(null, f.Engine.SelectOrDownloadJava(f.Owner, false)); Equal<Java?>(null, Configs.JavaForced.Get(f.Owner.Config)); Equal(updates + 1, f.Updates); Equal(0, f.Starts);
         f.Mode = 0; f.Game("1.18.2"); Java older = f.CheckedJava("first", "17.0.2.0");
         Java openJ9 = f.CheckedJava("openj9", "17.0.2.0", openJ9: true);
         Configs.JavaList.Set(new ConcurrentList<Java>([invalid, forced, openJ9, older, automatic]));
         Require(ReferenceEquals(older, f.Engine.SelectOrDownloadJava(f.Owner, false)), "Automatic selection reordered LF's stored preference list.");
+        var autoPreference = f.Engine.CapturePreference(f.Owner);
+        f.Mode = 1;
+        f.Range = "[21, 22)";
+        var forcedRange = f.Engine.CapturePreference(f.Owner);
+        Require(ReferenceEquals(older, f.Engine.SelectOrDownloadJava(f.Owner, false, preference: autoPreference)),
+            "A later range override replaced the previously admitted automatic mode.");
+        f.Range = "[17, 18)";
+        Require(ReferenceEquals(automatic, f.Engine.SelectOrDownloadJava(f.Owner, false, preference: forcedRange)),
+            "A range edit changed which JVM was selected for a pending launch.");
+        f.Mode = 0;
         Configs.JavaList.Set(new ConcurrentList<Java>([invalid, forced, openJ9]));
         Require(ReferenceEquals(openJ9, f.Engine.SelectOrDownloadJava(f.Owner, false)), "A compatible OpenJ9 was discarded when no suitable HotSpot existed.");
         Configs.JavaList.Set(new ConcurrentList<Java>([invalid, forced, openJ9, older, automatic]));
         f.GlobalGcMode = 3;
         Require(ReferenceEquals(openJ9, f.Engine.SelectOrDownloadJava(f.Owner, false)), "Disabling automatic GC should allow an otherwise compatible OpenJ9 runtime.");
+        var admitted = new PCLCS.Applications.JavaPreference(0, null) { GarbageCollector = 2 };
+        Require(ReferenceEquals(older, f.Engine.SelectOrDownloadJava(f.Owner, false, preference: admitted)),
+            "A later GC change let OpenJ9 replace the requested HotSpot policy.");
         Java x86 = f.CheckedJava("x86", "17.0.2.0", x86: true);
         Configs.JavaList.Set(new ConcurrentList<Java>([x86, older]));
         Require(ReferenceEquals(older, f.Engine.SelectOrDownloadJava(f.Owner, false)), "A 32-bit Java won over a compatible 64-bit Java.");
@@ -292,7 +308,7 @@ internal static class LegacyJavaTests {
         bool invalidated = false;
         f.ReplaceWorker(() => invalidated = cached.available == null); f.Host.RefreshWorker = () => f.CurrentWorker;
         f.Engine.ManuallySearchJava(); f.WaitWorker();
-        Require(invalidated && f.Hints.Last().Kind == LegacyJavaHintKind.Green, "Manual search did not invalidate the actual Java cache before refreshing.");
+        Require(invalidated && f.Changes.Last() == (JavaCatalogChange.Searched, "1"), "Manual search did not invalidate the actual Java cache before refreshing.");
         Configs.JavaMigrated.Set(true, f.Owner.Config); f.Mode = 2;
         using CancellationTokenSource direct = new(); direct.Cancel();
         Throws<OperationCanceledException>(() => f.Engine.SelectOrDownloadJava(f.Owner, false, direct.Token));
@@ -303,6 +319,7 @@ internal static class LegacyJavaTests {
         var found = f.CheckedJava("found", "17.0.2");
         // Hold a stale read across another request's entire refresh, even if the
         // second request is scheduled after the first has released the gate.
+        var peer = new LegacyJavaService<object>(new LegacyJavaHost<object> { RefreshWorker = () => f.CurrentWorker }, f.Search);
         void ConcurrentMiss(Java? expectedFirst, Java? expectedSecond, int expectedScans = 1) {
             using ManualResetEventSlim read = new(), resume = new();
             int reads = 0, before = f.Starts;
@@ -315,7 +332,7 @@ internal static class LegacyJavaTests {
             Task<Java?> stale = Task.Run(() => f.Engine.SelectOrDownloadJava(range, false));
             try {
                 Require(read.Wait(3000), "The concurrent selection did not read the old list.");
-                Equal(expectedFirst, f.Engine.SelectOrDownloadJava(range, false));
+                Equal(expectedFirst, peer.SelectOrDownloadJava(range, false));
             } finally {
                 Configs.JavaList.PreviewGet -= HoldOldList;
                 resume.Set();
@@ -453,7 +470,7 @@ internal static class LegacyJavaTests {
         }
         void Reject(string reason) {
             Equal<Java?>(null, Choose());
-            Require(f.Messages.Count == 1 && f.Messages[0].Text.Contains(reason), "Missing Java guidance for " + reason);
+            Require(f.Messages.Count == 1 && f.Messages[0].Message.Contains(reason), "Missing Java guidance for " + reason);
             Equal(prior, Configs.JavaList.Get()!.Single());
         }
         var installed = Choose();
@@ -519,6 +536,7 @@ internal static class LegacyJavaTests {
         private readonly string oldDirectory;
         internal readonly JsonConfigProvider Provider;
         internal readonly Owner Owner;
+        internal readonly PCLCS.Applications.JavaSelectionSession Search = new();
         internal readonly LegacyJavaHost<Owner> Host;
         internal readonly LegacyJavaService<Owner> Engine;
         private readonly List<RedoableWorker> workers = [];
@@ -526,8 +544,8 @@ internal static class LegacyJavaTests {
         internal int Mode, Disabled, Restored, Starts, Updates, Reloaded, GlobalGcMode;
         internal bool UiDisabled, Nide;
         internal string Range = "", OldInstanceJava = "";
-        internal readonly List<(string Text, string Title, bool Warn, bool Wait)> Messages = [];
-        internal readonly List<(string Text, LegacyJavaHintKind Kind)> Hints = [];
+        internal readonly List<JavaSelectionIssue> Messages = [];
+        internal readonly List<(JavaCatalogChange Kind, string? Detail)> Changes = [];
         internal Fixture() {
             Root = Path.Combine(Path.GetTempPath(), "LivingPCL-Java-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(Root);
             oldDirectory = Environment.CurrentDirectory; Environment.CurrentDirectory = Root;
@@ -548,16 +566,23 @@ internal static class LegacyJavaTests {
                 Config = instance => instance.Config, Version = instance => instance.Version, VersionPath = instance => instance.Folder,
                 InstanceName = _ => "instance", VersionDisplayName = instance => instance.Version.VanillaName,
                 ReleaseTime = instance => instance.Version.ReleaseTime, JsonObject = instance => instance.Json, JsonVersion = instance => instance.Jar,
-                IsNideLogin = () => Nide, RefreshWorker = () => CurrentWorker, UpdateJavaLists = () => Updates++,
-                SelectJavaExecutable = () => throw new InvalidOperationException("No live Java dialog is allowed."),
-                Hint = (text, kind) => Hints.Add((text, kind)), ReloadCurrentJava = () => Reloaded++, RunInThread = work => work(),
-                SwitchToInstanceSetup = _ => { }, Message = (text, title, warn, wait) => Messages.Add((text, title, warn, wait)),
-                DisableJavaSettings = () => { Disabled++; UiDisabled = true; }, RestoreJavaSettings = () => { Restored++; UiDisabled = false; },
+                IsNideLogin = () => Nide, RefreshWorker = () => CurrentWorker,
                 VersionListOrder = (official, mirror) => mirror.Concat(official), SourceOrder = (official, mirror) => mirror.Concat(official),
                 RequestJson = _ => throw new InvalidOperationException("No live Java request is allowed."),
                 CreateDownload = _ => throw new InvalidOperationException("No live Java download is allowed.")
             };
-            Engine = new LegacyJavaService<Owner>(Host);
+            Engine = new LegacyJavaService<Owner>(Host, Search);
+            Engine.SelectionFailed += (_, issue) => {
+                Require(Search.Lookup.CurrentCount == 1, "A Java issue was presented while holding the search gate.");
+                Messages.Add(issue);
+            };
+            Engine.CatalogChanged += (kind, detail) => {
+                Changes.Add((kind, detail));
+                if (kind is JavaCatalogChange.MigrationStarted) { Disabled++; UiDisabled = true; }
+                if (kind is JavaCatalogChange.MigrationFinished) { Restored++; UiDisabled = false; }
+                if (kind is JavaCatalogChange.ListUpdated or JavaCatalogChange.Imported or JavaCatalogChange.Removed) Updates++;
+                if (kind is JavaCatalogChange.Removed) Reloaded++;
+            };
         }
         internal void Game(string name) { Owner.Version = new McVersion(name) { ReleaseTime = new DateTime(2022, 1, 1) }; Owner.Json = []; Owner.Jar = null; }
         internal Java UnavailableJava(string name) {

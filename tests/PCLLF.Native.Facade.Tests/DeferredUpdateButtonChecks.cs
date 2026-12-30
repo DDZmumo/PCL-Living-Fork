@@ -1,4 +1,8 @@
 extern alias classic;
+extern alias classicPresentation;
+using System.Collections.Concurrent;
+using PCLCS.Applications;
+using ClassicMain = classic::PCL.ModMain;
 using System.Collections;
 using System.Windows;
 using System.Windows.Automation;
@@ -51,6 +55,50 @@ internal static class DeferredUpdateButtonChecks
         }
     }
 
+    private static void CheckClassicDecision() {
+        var session = PCL.LauncherApplicationServices.Session;
+        var runtime = Native.Field(typeof(ClassicMain), "NativeMessages").GetValue(null)!;
+        var host = (classicPresentation::PCLLF.Presentation.Shell.MainMessageHost<ClassicMain.MyMsgBoxConverter, ClassicMain.MyMsgBoxType>)
+            Native.Get(runtime, "host")!;
+        var panel = new StackPanel();
+        var queue = new ConcurrentQueue<ClassicMain.MyMsgBoxConverter>();
+        var previous = (host.Panel, host.Queue, host.DragStop, host.RequestTick, host.IsUiThread);
+        var resources = Application.Current.Resources;
+        var original = session.ActiveShell;
+        int modernCount = PCL.ModMain.WaitingMyMsgBox.Count;
+        host.Panel = () => panel;
+        host.Queue = () => queue;
+        host.DragStop = () => { };
+        host.RequestTick = () => { };
+        host.IsUiThread = () => false;
+        try {
+            session.InitializeShell(ShellKind.Modern);
+            using var handoff = session.TrySwitch(ShellKind.Classic) ?? throw new Exception("Missing update handoff.");
+            ModernUpdate.RequestSelectedUpdate(LauncherUpdatePageChecks.Release("v92.0.0"), ModernUpdate.UpdateSource.Cnb);
+            handoff.Commit();
+            VisualAssetChecks.Observe(80);
+            Native.Check(queue.IsEmpty && !session.Updates.BlocksShellSwitch && session.Updates.IsChecking,
+                "An uncommitted replacement consumed the selected update.");
+            Application.Current.Resources = new classic::PCL.ClassicApplicationResources();
+            handoff.Dispose();
+            VisualAssetChecks.Pump(() => !queue.IsEmpty || !session.Updates.IsChecking, "route the selected update to classic");
+            Native.Check(queue.Count == 1 && queue.TryPeek(out var prompt) &&
+                prompt.ContentFactory?.Invoke() is ClassicUpdate.UpdatePromptView && ClassicUpdate.IsCheckingForShellSwitch &&
+                PCL.ModMain.WaitingMyMsgBox.Count == modernCount, "Modern created or duplicated a dialog after switching to classic.");
+        } finally {
+            try {
+                VisualAssetChecks.Pump(() => {
+                    while (queue.TryDequeue(out var item)) { item.Result = 2; item.WaitFrame.Continue = false; }
+                    return !session.Updates.IsChecking;
+                }, "cancel the selected update in the active module");
+                session.InitializeShell(original);
+            } finally {
+                Application.Current.Resources = resources;
+                (host.Panel, host.Queue, host.DragStop, host.RequestTick, host.IsUiThread) = previous;
+            }
+        }
+    }
+
     private static void CheckSharedDeferredOffer() {
         const string ignoredKey = "ToolLauncherUpdateIgnoredTag";
         const string channelKey = "ToolLauncherUpdateChannel";
@@ -69,6 +117,20 @@ internal static class DeferredUpdateButtonChecks
         }
 
         try {
+            var updates = PCL.LauncherApplicationServices.Session.Updates;
+            Native.Check(ReferenceEquals(updates, classic::PCL.LauncherApplicationServices.Session.Updates),
+                "The update service must survive a live switch between the two shells.");
+            using (var checkLease = updates.TryBeginCheck()) {
+                Native.Check(checkLease is not null && updates.IsChecking && !ModernUpdate.IsCheckingForShellSwitch &&
+                    !ClassicUpdate.IsCheckingForShellSwitch && classic::PCL.LauncherApplicationServices.Session.Updates.TryBeginCheck() is null,
+                    "An in-flight check must prevent duplicate work while permitting a shell switch.");
+                using var decision = updates.BeginDecisionAsync().GetAwaiter().GetResult();
+                Native.Check(ModernUpdate.IsCheckingForShellSwitch && ClassicUpdate.IsCheckingForShellSwitch,
+                    "The non-transferable update decision must be visible to both shells.");
+            }
+            Native.Check(!ModernUpdate.IsCheckingForShellSwitch && !ClassicUpdate.IsCheckingForShellSwitch,
+                "The shared check lease did not settle.");
+            CheckClassicDecision();
             ModernUpdate.ResetDeferredUpdateIndicator();
             var modernCheck = ModernUpdate.CaptureDeferredUpdateCheck();
             var classicCheck = ClassicUpdate.CaptureDeferredUpdateCheck();
@@ -95,7 +157,7 @@ internal static class DeferredUpdateButtonChecks
             ClassicUpdate.RememberDeferredUpdate(classicCheck, new JObject { ["tag_name"] = classicTag }, ClassicUpdate.UpdateSource.Cnb);
             Native.Check(ModernUpdate.DeferredUpdateTag() == classicTag && ModernUpdate.ReadDeferredUpdate() is not null,
                 "Modern retained its old offer after classic recorded a newer one.");
-            Native.Check(LauncherDeferredUpdateSession.ReadOffer(classicCheck.Policy with { VersionIdentity = "another-build" }) is null,
+            Native.Check(updates.Deferred.ReadOffer(classicCheck.Policy with { VersionIdentity = "another-build" }) is null,
                 "A different build identity reused stale release metadata.");
 
             SetBoth(sourceKey, (int)ModernUpdate.UpdateSource.GitHub);

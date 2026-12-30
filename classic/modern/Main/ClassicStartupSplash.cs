@@ -151,7 +151,7 @@ internal sealed class ClassicStartupSplash
         // Heading, top-left.
         _logo.RenderTransform = _logoScale;
         _logo.Opacity = 0;
-        try { _logo.Source = (ImageSource)Application.LoadComponent(new Uri("/LivingPCL;component/Images/Branding/PCLLF.Logo.xaml", UriKind.Relative)); }
+        try { _logo.Source = (ImageSource)Application.LoadComponent(new Uri("/PCLLF.Classic;component/Images/Branding/PCLLF.Logo.xaml", UriKind.Relative)); }
         catch (Exception error) when (error is System.IO.IOException or InvalidOperationException or NotSupportedException) { _logo.Visibility = Visibility.Collapsed; }
         RenderOptions.SetBitmapScalingMode(_logo, BitmapScalingMode.HighQuality);
         _name.FontFamily = _stage.FontFamily = TextFont;

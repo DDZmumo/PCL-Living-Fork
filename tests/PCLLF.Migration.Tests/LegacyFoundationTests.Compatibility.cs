@@ -1,5 +1,5 @@
 using System.ComponentModel;
-using System.Reflection;
+using PCLCS.Platform;
 using PCLCS;
 using PCLCS.Startup;
 using Pack = PCLCS.ModpackInstallEngine<object, object, PCLCS.ResourceVersionModelData, PCLCS.ResourceProjectModelData, PCLCS.InstanceCloneExportChoiceData, PCLCS.MinecraftOptiFineEntryData>;
@@ -36,28 +36,35 @@ internal static partial class LegacyFoundationTests {
         foreach (bool recent in new[] { false, true })
         foreach (bool existing in new[] { false, true })
         foreach (bool associated in new[] { false, true }) {
-            string original = Path.Combine(root, existing ? "latest.log" : "gone.log");
-            if (existing) File.WriteAllText(original, "original");
-            string? opened = null, selected = null;
+            string game = Directory.CreateDirectory(Path.Combine(root, Guid.NewGuid().ToString("N"), "game", "versions", "demo")).FullName;
+            string logFolder = Directory.CreateDirectory(Path.Combine(game, "logs")).FullName;
+            Directory.CreateDirectory(Path.Combine(game, "crash-reports"));
+            string original = Path.Combine(logFolder, "latest.log");
+            File.WriteAllText(original, "snapshot");
             var port = new LegacyCrashHost<object, object> {
-                RequestTaskTempFolder = () => root + Path.DirectorySeparatorChar, TempPath = () => root,
-                NewUuid = () => 123, ShowWindowToTop = () => { }, HasBaseline = _ => true,
-                BuildRecentChanges = _ => new(), AppendRecentAnalysis = (s, _) => s, ChangesText = (_, _) => "fixture",
-                MessageBox = (_, _, _, _, third, callback) => {
-                    if (recent) return third == "查看输出" ? 3 : 2;
-                    callback!();
-                    return 1;
-                },
-                StartProcess = path => { opened = path; if (!associated) throw new Win32Exception(1155); },
-                OpenExplorer = path => selected = path
+                RequestTaskTempFolder = () => root, TempPath = () => root, NewUuid = () => 123,
+                HasBaseline = _ => true, BuildRecentChanges = _ => new(),
+                AppendRecentAnalysis = (s, _) => s + " fixture", ChangesText = (_, _) => "fixture"
             };
             var analyzer = new LegacyCrashAnalyzer<object, object>(port, recent ? new() : null);
-            typeof(LegacyCrashAnalyzer<object, object>).GetField("DirectFile", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .SetValue(analyzer, new KeyValuePair<string, string[]>(original, ["snapshot"]));
-            analyzer.Output(false);
+            analyzer.Collect(game);
+            Assert(analyzer.Prepare(), "real game log was not discovered");
+            analyzer.Analyze();
+            var report = analyzer.BuildReport(false);
+            Assert(report.HasRestorePoint == recent && (report.RecentText == "fixture") == recent &&
+                report.Summary.EndsWith(" fixture") == recent && report.HasOutput, "recent changes or log selection lost");
+            if (existing) File.WriteAllText(original, "original");
+            else File.Delete(original);
+            string path = report.ResolveOutputPath() ?? throw new Exception("missing output path");
+            string? opened = null, selected = null;
+            WindowsShell.OpenFileOrReveal(path,
+                file => { opened = file; if (!associated) throw new Win32Exception(1155); },
+                file => selected = file);
             Assert(opened != null && File.Exists(opened) && (opened == original) == existing, "wrong crash output path");
             Assert(File.ReadAllText(opened!) == (existing ? "original" : "snapshot"), "crash text changed");
             Assert(selected == (associated ? null : opened), "Explorer fallback on wrong path");
+            Throws<OperationCanceledException>(() => WindowsShell.OpenFileOrReveal(path,
+                _ => throw new OperationCanceledException(), _ => throw new Exception("Canceled open revealed the file")));
         }
     }
 
@@ -95,6 +102,15 @@ internal static partial class LegacyFoundationTests {
     }
 
     private static void PackImport() {
+        var expected = new Dictionary<System.Numerics.BigInteger, string> { [12] = "34" };
+        var valid = new JObject { ["id"] = 12, ["modId"] = 34, ["fileName"] = "library.jar" };
+        Pack.ValidateCurseForgeResponse(new JArray(valid), expected);
+        Throws<InvalidDataException>(() => Pack.ValidateCurseForgeResponse(new JArray(valid, valid), expected));
+        foreach (var (key, invalid) in new[] { ("id", "56"), ("modId", "78"), ("fileName", "../outside.jar") }) {
+            var changed = (JObject)valid.DeepClone();
+            changed[key] = invalid;
+            Throws<InvalidDataException>(() => Pack.ValidateCurseForgeResponse(new JArray(changed), expected));
+        }
         JArray Modules(params string[] names) => new(names.Select(n => new JObject { ["name"] = n }));
         var file = new JObject { ["fileName"] = "a.JAR", ["FileName"] = "wrong.zip" };
         Assert(Pack.CurseForgeDestination(ResourceVersionRules.CurseForgeFileName(file), Modules("example", "pack.mcmeta")) ==
@@ -109,7 +125,7 @@ internal static partial class LegacyFoundationTests {
             prompts++;
             return answer;
         } });
-        var input = new JObject { ["javaArgument"] = "-Dname=\"a b\" -Xmx4G", ["launchArgument"] = new JArray("--demo", null, "", 7, "--fullscreen") };
+        var input = new JObject { ["javaArgument"] = "-Dname=\"a b\" -Xmx4G", ["launchArgument"] = new JArray("--demo", JValue.CreateNull(), "", 7, "--fullscreen") };
         Assert(engine.ConfirmPackArguments(input) == ("-Dname=\"a b\" -Xmx4G", "--demo --fullscreen"), "pack arguments changed");
         answer = 2;
         Assert(engine.ConfirmPackArguments(input) == (null, null), "skipped arguments were kept");

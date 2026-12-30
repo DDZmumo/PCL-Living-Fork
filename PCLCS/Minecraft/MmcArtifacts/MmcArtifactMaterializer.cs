@@ -46,7 +46,7 @@ public sealed partial class MmcArtifactMaterializer {
             ValidateLock(value);
             if (!locks.TryAdd(value.ArtifactKey, value)) throw new IOException("Duplicate adopted artifact key.");
         }
-        var workspace = new MmcArtifactWorkspace(paths);
+        var workspace = new MmcArtifactWorkspace(paths, request.VerifyOnly);
         try {
             var io = new MmcArtifactIo(limits, progress);
             var mutations = new Dictionary<string, MmcArtifactStagedMutation>(StringComparer.OrdinalIgnoreCase);

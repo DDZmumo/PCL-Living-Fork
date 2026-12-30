@@ -2,32 +2,37 @@
 using System.Text;
 using System.Text.Json;
 using PCLCS.Applications;
+using PCLLF.Headless;
 
-if (args is ["--help"] or ["scan", "--help"]) {
-    Console.WriteLine("PCLLF.Headless scan --root <minecraft-folder>");
-    Console.WriteLine("Read the instance catalog as JSON. Press Ctrl+C to cancel.");
-    return 0;
-}
-
-if (args is not ["scan", "--root", var root] || string.IsNullOrWhiteSpace(root) ||
-    root.StartsWith("--", StringComparison.Ordinal))
-    return Fail("invalid_arguments", 2);
-
-// Reserve stdout for the completed result, even if a dependency logs to Console.
-Console.SetOut(TextWriter.Null);
+if (Commands.Help(args)) return 0;
+Console.SetOut(TextWriter.Null); // stdout belongs to one completed result.
 using var cancellation = new CancellationTokenSource();
 Console.CancelKeyPress += Cancel;
 try {
-    var snapshot = InstanceCatalogService.Scan(root, cancellation.Token);
-    string json = JsonSerializer.Serialize(snapshot, JsonSerializerOptions.Web);
-    cancellation.Token.ThrowIfCancellationRequested();
+    var command = Command.Parse(args);
+    var result = await Commands.Run(new LauncherSession(), command, cancellation.Token);
+    if (result is LaunchSummary { ExitCode: int code } && code != 0) {
+        Console.Error.WriteLine(JsonSerializer.Serialize(new { error = "game_exit", exitCode = code }));
+        return 1;
+    }
+    string json = JsonSerializer.Serialize(result, JsonSerializerOptions.Web);
     using var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false));
     output.WriteLine(json);
     return 0;
 } catch (OperationCanceledException) {
     return Fail("canceled", 130);
+} catch (CommandFailure error) {
+    return Fail(error.Code, error.Status);
+} catch (InstallDecisionRequiredException error) {
+    Console.Error.WriteLine(JsonSerializer.Serialize(new { error = "decision_required", plan = error.Plan }, JsonSerializerOptions.Web));
+    return 4;
+} catch (DependencyInputRequiredException) {
+    return Fail("decision_required", 4);
+} catch (PlatformNotSupportedException) {
+    return Fail("unsupported_platform", 5);
 } catch (Exception) {
-    return Fail("scan_failed", 1);
+    // Never serialize arbitrary exception text, command lines or secrets.
+    return Fail(Commands.Known(args.FirstOrDefault()) ? args[0] + "_failed" : "invalid_arguments", 1);
 } finally {
     Console.CancelKeyPress -= Cancel;
 }

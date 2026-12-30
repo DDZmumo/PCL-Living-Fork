@@ -12,6 +12,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using Newtonsoft.Json.Linq;
+using PCLCS.Applications;
 
 namespace PCLCS;
 
@@ -70,7 +71,6 @@ public sealed partial class InstanceCloneEngine<TInstance, TOptions, TResult, TC
         if (!host.SamePath(gameRoot, versionFolder) && !host.SamePath(gameRoot, mcRoot)) throw new IOException("当前游戏目录不属于此 Minecraft 文件夹。");
     }
     private void AssertStopped(params string[] gameFolders) {
-        if (host.HasRunningGame() || host.HasRunningSessions() || host.LaunchLoading() || host.WorldBackupBusy()) throw new IOException("请先关闭游戏并等待启动或存档备份任务完成。");
         foreach (string folder in gameFolders) {
             if (!string.IsNullOrWhiteSpace(folder) && host.HasActiveGame(folder)) throw new IOException("该游戏目录仍有运行中的游戏，请关闭后再克隆或迁移。");
         }
@@ -189,29 +189,100 @@ public sealed partial class InstanceCloneEngine<TInstance, TOptions, TResult, TC
     private static void Verify(Dictionary<string, string> expected, Dictionary<string, string> actual) {
         if (expected.Count != actual.Count || expected.Any(pair => !actual.ContainsKey(pair.Key) || !SameText(actual[pair.Key], pair.Value))) throw new IOException("操作期间环境目录发生变化，请等待修改完成后重试。");
     }
-    private void CopyFile(string source, string destination, string expectedHash, CancellationToken token, Action<double>? progress = null) {
+    private void CopyFile(CloneStage stage, string source, string destination, string expectedHash, CancellationToken token, Action<double>? progress = null) {
         EnsureNoLinks(source); EnsureNoLinks(destination);
-        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
         using (FileStream input = new(source, FileMode.Open, FileAccess.Read, FileShare.Read))
-        using (FileStream output = new(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None)) {
+        using (FileStream output = stage.Open(destination)) {
             byte[] buffer = new byte[128 * 1024]; Action<long>? copied = FileTaskProgress.Bytes(input.Length, FileTaskProgress.Slice(progress, 0, 0.75));
             while (true) { token.ThrowIfCancellationRequested(); int count = input.Read(buffer, 0, buffer.Length); if (count == 0) break; output.Write(buffer, 0, count); copied?.Invoke(count); }
             output.Flush(true);
         }
         if (!SameText(DigestWithProgress(destination, token, FileTaskProgress.Slice(progress, 0.75, 1)), expectedHash)) throw new IOException("复制期间来源文件发生变化，未生成测试副本。");
+        stage.Record(destination, expectedHash);
         File.SetLastWriteTimeUtc(destination, File.GetLastWriteTimeUtc(source));
     }
-    private void DeleteStage(string parent, string stage) {
-        if (!Directory.Exists(stage)) return;
-        host.EnsureWithin(parent, stage);
-        EnsureNoLinks(stage);
-        if (!Regex.IsMatch(Path.GetFileName(stage), @"\A\.pcl-clone-[a-f0-9]{32}\z")) throw new IOException("无效的克隆临时目录。");
-        Stack<string> pending = new(); List<string> folders = new(); pending.Push(stage);
-        while (pending.Count > 0) {
-            string folder = pending.Pop(); EnsureNoLinks(folder); folders.Add(folder);
-            foreach (string item in Directory.EnumerateFileSystemEntries(folder)) { EnsureNoLinks(item); if (Directory.Exists(item)) pending.Push(item); else File.Delete(item); }
+    // A generated folder name alone is not proof of ownership. Only remove
+    // files we actually created. A foreign entry is never published as part of
+    // the clone and is left for inspection if the operation fails.
+    private sealed class CloneStage {
+        private readonly string root;
+        private readonly Dictionary<string, DirectoryBinding> folders = new(LegacyMinecraftInstanceLocks.PathComparer);
+        private readonly Dictionary<string, string?> files = new(LegacyMinecraftInstanceLocks.PathComparer);
+        internal CloneStage(string root) {
+            this.root = root;
+            if (Path.Exists(root)) throw new IOException("克隆临时目录已被占用。");
+            Directory.CreateDirectory(root);
+            folders.Add(root, DirectoryBinding.Capture(root));
         }
-        foreach (string folder in folders.AsEnumerable().Reverse()) Directory.Delete(folder, false);
+        internal void Validate() => folders[root].Validate();
+
+        private void EnsureFolder(string folder) {
+            if (folders.TryGetValue(folder, out var existing)) { existing.Validate(); return; }
+            string parent = Path.GetDirectoryName(folder) ?? throw new IOException("克隆临时目录越界。");
+            EnsureFolder(parent);
+            MmcInstancePaths.EnsureNoLinks(folder);
+            if (Path.Exists(folder)) throw new IOException("克隆临时目录中出现外部文件。");
+            Directory.CreateDirectory(folder);
+            folders.Add(folder, DirectoryBinding.Capture(folder));
+        }
+        internal FileStream Open(string path, bool rewrite = false) {
+            EnsureFolder(Path.GetDirectoryName(path)!);
+            MmcInstancePaths.EnsureNoLinks(path);
+            var file = new FileStream(path, rewrite ? FileMode.Truncate : FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            files[path] = null;
+            return file;
+        }
+        internal void Record(string path, string hash) {
+            folders[Path.GetDirectoryName(path)!].Validate();
+            MmcInstancePaths.EnsureNoLinks(path);
+            files[path] = hash;
+        }
+        internal void Write(string path, string content) {
+            var bytes = Encoding.UTF8.GetBytes(content);
+            bool rewrite = files.ContainsKey(path);
+            if (rewrite) VerifyFile(path, CancellationToken.None);
+            using (var output = Open(path, rewrite)) { output.Write(bytes); output.Flush(true); }
+            Record(path, "sha1:" + Convert.ToHexStringLower(SHA1.HashData(bytes)));
+        }
+        internal void Rename(string path, string target) {
+            VerifyFile(path, CancellationToken.None);
+            File.Move(path, target);
+            files[target] = files[path];
+            files.Remove(path);
+        }
+        private void VerifyFile(string path, CancellationToken token) {
+            MmcInstancePaths.EnsureNoLinks(path);
+            if (!files.TryGetValue(path, out var hash) || hash == null || FileTaskProgress.Digest(path, token, null) != hash)
+                throw new IOException("克隆临时文件在操作期间已变化。");
+        }
+        internal void Verify(CancellationToken token) {
+            int count = 0;
+            foreach (var (folder, binding) in folders) {
+                token.ThrowIfCancellationRequested();
+                binding.Validate();
+                foreach (string path in Directory.EnumerateFileSystemEntries(folder)) {
+                    if (folders.ContainsKey(path)) continue;
+                    VerifyFile(path, token);
+                    count++;
+                }
+            }
+            if (files.Count != count) throw new IOException("克隆临时文件已移动。");
+        }
+        internal void Cleanup() {
+            if (!Directory.Exists(root)) return;
+            Validate();
+            foreach (var (path, hash) in files) {
+                if (!File.Exists(path)) continue;
+                folders[Path.GetDirectoryName(path)!].Validate();
+                MmcInstancePaths.EnsureNoLinks(path);
+                if (hash != null && FileTaskProgress.Digest(path, default, null) != hash) continue;
+                File.Delete(path);
+            }
+            foreach (var (folder, binding) in folders.OrderByDescending(item => item.Key.Length)) {
+                binding.Validate();
+                if (!Directory.EnumerateFileSystemEntries(folder).Any()) Directory.Delete(folder, false);
+            }
+        }
     }
     private static void RewritePaths(JContainer data, string oldFolder, string newFolder) {
         foreach (JValue value in data.DescendantsAndSelf().OfType<JValue>().Where(item => item.Type == JTokenType.String)) {
@@ -221,7 +292,7 @@ public sealed partial class InstanceCloneEngine<TInstance, TOptions, TResult, TC
             value.Value = text;
         }
     }
-    private void PrepareVersion(string stage, string oldFolder, string newFolder, string oldJsonName, string newName) {
+    private void PrepareVersion(CloneStage staging, string stage, string oldFolder, string newFolder, string oldJsonName, string newName) {
         string jsonAddress = Target(stage, oldJsonName);
         JObject data = JObject.Parse(ReadSmallText(jsonAddress, 16 * 1024 * 1024));
         string oldName = Path.GetFileName(oldFolder);
@@ -231,10 +302,11 @@ public sealed partial class InstanceCloneEngine<TInstance, TOptions, TResult, TC
         if (data["jar"] is not null) { string jarName = data["jar"]!.ToString(); host.SafeName(jarName); if (SameText(jarName, oldName)) data["jar"] = newName; }
         data["id"] = newName;
         RewritePaths(data, oldFolder, newFolder);
-        File.Delete(jsonAddress);
-        File.WriteAllText(Target(stage, newName + ".json"), data.ToString(), new UTF8Encoding(false));
+        string newAddress = Target(stage, newName + ".json");
+        if (!host.SamePath(jsonAddress, newAddress)) staging.Rename(jsonAddress, newAddress);
+        staging.Write(newAddress, data.ToString());
         string oldJar = Target(stage, oldName + ".jar"), newJar = Target(stage, newName + ".jar");
-        if (File.Exists(oldJar) && !host.SamePath(oldJar, newJar)) File.Move(oldJar, newJar);
+        if (File.Exists(oldJar) && !host.SamePath(oldJar, newJar)) staging.Rename(oldJar, newJar);
         string setupAddress = Target(stage, "PCL/Setup.ini"); StringBuilder setup = new();
         if (File.Exists(setupAddress)) {
             foreach (string line in ReadSmallText(setupAddress, 1024 * 1024).Split(new[] { "\r\n", "\n" }, StringSplitOptions.None)) {
@@ -243,16 +315,32 @@ public sealed partial class InstanceCloneEngine<TInstance, TOptions, TResult, TC
             }
         }
         setup.AppendLine("VersionArgumentIndie:1").AppendLine("VersionArgumentIndieV2:True").AppendLine("IsStar:False").AppendLine("CustomInfo:测试副本 · 来自 " + oldName);
-        Directory.CreateDirectory(Path.GetDirectoryName(setupAddress)!);
-        File.WriteAllText(setupAddress, setup.ToString(), new UTF8Encoding(false));
+        staging.Write(setupAddress, setup.ToString());
         string configAddress = Target(stage, "PCL/config.json");
         if (File.Exists(configAddress)) {
             JObject config = JObject.Parse(ReadSmallText(configAddress, 16 * 1024 * 1024)), safe = new();
             foreach (JProperty entry in config.Properties().Where(item => item.Name.Equals("MinecraftInstallManifest", StringComparison.OrdinalIgnoreCase))) safe[entry.Name] = entry.Value.DeepClone();
             RewritePaths(safe, oldFolder, newFolder);
-            File.WriteAllText(configAddress, safe.ToString(), new UTF8Encoding(false));
+            staging.Write(configAddress, safe.ToString());
         }
     }
+    internal string Destination(string versionFolder, string newName) {
+        newName = host.SafeName(newName);
+        if (newName.Length > 100 || newName.IndexOfAny(new[] { '!', ';' }) >= 0 || Regex.IsMatch(newName, @"\A(?:COM0|LPT0|CLOCK\$)(?:\.|$)|.{2,}~\d", RegexOptions.IgnoreCase)) throw new IOException("测试版本名称包含 Minecraft 不支持的字符。");
+        string parent = Path.GetDirectoryName(NormalizeRoot(versionFolder))!;
+        return Target(parent, newName);
+    }
+
+    internal TOptions SnapshotOptions(TOptions? options) {
+        var copy = createOptions();
+        if (options != null) {
+            copy.CopySaves = options.CopySaves;
+            copy.CopyScreenshots = options.CopyScreenshots;
+            copy.CopyServers = options.CopyServers;
+        }
+        return copy;
+    }
+
     public TResult CloneInstance(TInstance instance, string newName, TOptions? options, CancellationToken token) => Clone(host.VersionPath(instance), GameRootForInstance(instance), newName, options, token);
     public TResult CloneInstanceWithProgress(TInstance instance, string newName, TOptions? options, CancellationToken token, Action<double>? progress) =>
         CloneWithProgress(host.VersionPath(instance), GameRootForInstance(instance), newName, options, token, progress);
@@ -260,17 +348,26 @@ public sealed partial class InstanceCloneEngine<TInstance, TOptions, TResult, TC
     public TResult Clone(string versionFolder, string gameRoot, string newName, TOptions? options, CancellationToken token, Action<int>? afterFileCopied = null) =>
         CloneWithProgress(versionFolder, gameRoot, newName, options, token, null, afterFileCopied);
 
-    public TResult CloneWithProgress(string versionFolder, string gameRoot, string newName, TOptions? options, CancellationToken token, Action<double>? progress, Action<int>? afterFileCopied = null) {
+    public TResult CloneWithProgress(string versionFolder, string gameRoot, string newName, TOptions? options, CancellationToken token, Action<double>? progress, Action<int>? afterFileCopied = null, Action? validateRequest = null) {
         MmcInstanceCapabilities.RequireLegacy(versionFolder, "克隆");
         lock (Gate) {
             AssertStopped(gameRoot);
             token.ThrowIfCancellationRequested();
             versionFolder = NormalizeRoot(versionFolder); gameRoot = NormalizeRoot(gameRoot);
             ValidateRoots(versionFolder, gameRoot);
-            newName = host.SafeName(newName);
-            if (newName.Length > 100 || newName.IndexOfAny(new[] { '!', ';' }) >= 0 || Regex.IsMatch(newName, @"\A(?:COM0|LPT0|CLOCK\$)(?:\.|$)|.{2,}~\d", RegexOptions.IgnoreCase)) throw new IOException("测试版本名称包含 Minecraft 不支持的字符。");
+            string destination = Destination(versionFolder, newName);
+            newName = Path.GetFileName(destination);
             options ??= createOptions();
-            string parent = Path.GetDirectoryName(versionFolder)!, destination = Path.Combine(parent, newName), stage = Path.Combine(parent, ".pcl-clone-" + Guid.NewGuid().ToString("N"));
+            string parent = Path.GetDirectoryName(versionFolder)!, stage = Path.Combine(parent, ".pcl-clone-" + Guid.NewGuid().ToString("N"));
+            var source = new BackupTarget(versionFolder, gameRoot, options.CopySaves);
+            var versions = DirectoryBinding.Capture(parent);
+            void Validate() {
+                token.ThrowIfCancellationRequested();
+                versions.Validate();
+                source.Validate(versionFolder, gameRoot);
+                validateRequest?.Invoke();
+            }
+            Validate();
             EnsureNoLinks(destination);
             if (File.Exists(destination) || Directory.Exists(destination) || host.SamePath(versionFolder, destination)) throw new IOException("同名版本已存在，请使用新的测试版本名称。");
             if (host.HasPending(versionFolder)) throw new IOException("原版本有未完成的环境修改，请先完成恢复后再克隆。");
@@ -279,32 +376,41 @@ public sealed partial class InstanceCloneEngine<TInstance, TOptions, TResult, TC
             Dictionary<string, string> before = Fingerprints(entries, token, FileTaskProgress.Slice(progress, 0.02, 0.22));
             int count = 0; long bytes = 0, completed = 0;
             long total = ProgressWeight(entries, token);
-            Directory.CreateDirectory(stage);
+            Validate();
+            var staging = new CloneStage(stage);
+            bool published = false;
             try {
                 foreach (KeyValuePair<string, string> pair in entries) {
                     token.ThrowIfCancellationRequested();
+                    staging.Validate();
                     string relative = pair.Key.Substring(2), targetFile = Target(stage, relative);
                     long weight = Math.Max(1L, new FileInfo(pair.Value).Length);
-                    CopyFile(pair.Value, targetFile, before[pair.Key], token, FileTaskProgress.Slice(progress, 0.22 + 0.6 * completed / total, 0.22 + 0.6 * checked(completed + weight) / total));
+                    CopyFile(staging, pair.Value, targetFile, before[pair.Key], token, FileTaskProgress.Slice(progress, 0.22 + 0.6 * completed / total, 0.22 + 0.6 * checked(completed + weight) / total));
                     completed = checked(completed + weight);
                     count = checked(count + 1); bytes = checked(bytes + new FileInfo(targetFile).Length);
                     afterFileCopied?.Invoke(count);
                 }
+                Validate();
+                staging.Validate();
                 string originalJson = Path.GetFileName(JsonFile(versionFolder));
-                PrepareVersion(stage, versionFolder, destination, originalJson, newName);
+                PrepareVersion(staging, stage, versionFolder, destination, originalJson, newName);
                 JObject origin = new(new JProperty("schema", 1), new JProperty("sourceVersionFolder", versionFolder), new JProperty("sourceGameRoot", gameRoot), new JProperty("sourceName", Path.GetFileName(versionFolder)), new JProperty("cloneName", newName), new JProperty("created", DateTime.UtcNow));
-                File.WriteAllText(Target(stage, OriginName), origin.ToString(), new UTF8Encoding(false));
+                staging.Write(Target(stage, OriginName), origin.ToString());
                 AssertStopped(gameRoot);
                 Verify(before, Fingerprints(Inventory(versionFolder, gameRoot, options, token), token, FileTaskProgress.Slice(progress, 0.85, 0.99)));
-                token.ThrowIfCancellationRequested();
+                staging.Verify(token);
+                Validate();
+                AssertStopped(gameRoot);
+                if (host.HasPending(versionFolder)) throw new IOException("原版本有未完成的环境修改，请先完成恢复后再克隆。");
                 EnsureNoLinks(parent); EnsureNoLinks(stage); EnsureNoLinks(destination);
                 MmcInstanceCapabilities.RequireLegacy(versionFolder, "克隆");
                 if (File.Exists(destination) || Directory.Exists(destination)) throw new IOException("目标名称已被其他操作占用。");
                 Directory.Move(stage, destination);
+                published = true;
                 progress?.Invoke(1);
                 TResult result = createResult(); result.Name = newName; result.VersionFolder = host.AddSlashSuffix(destination); result.FileCount = count; result.Bytes = bytes;
                 return result;
-            } finally { DeleteStage(parent, stage); }
+            } finally { if (!published) staging.Cleanup(); }
         }
     }
 }

@@ -74,6 +74,7 @@ namespace PCL
                 Instances = new Func<global::System.Collections.Generic.IDictionary<global::PCL.ModMinecraft.McInstanceCardType, global::System.Collections.Generic.List<global::PCL.ModMinecraft.McInstance>>>(() => global::PCL.ModMinecraft.McInstanceList),
                 SetInstances = new Action<global::System.Collections.Generic.Dictionary<global::PCL.ModMinecraft.McInstanceCardType, global::System.Collections.Generic.List<global::PCL.ModMinecraft.McInstance>>>(Value => global::PCL.ModMinecraft.McInstanceList = Value),
                 SelectedInstance = new Func<global::PCL.ModMinecraft.McInstance>(() => global::PCL.ModMinecraft.McInstanceSelected),
+                TrySelectInstance = instance => LauncherApplicationServices.Instances.Select(instance),
                 SetSelectedInstance = new Action<global::PCL.ModMinecraft.McInstance>(Value => global::PCL.ModMinecraft.McInstanceSelected = Value),
                 InstancePage = new Func<global::PCL.ModMinecraft.McInstance>(() => global::PCL.PageInstanceLeft.Instance),
                 SetInstancePage = new Action<global::PCL.ModMinecraft.McInstance>(Value => global::PCL.PageInstanceLeft.Instance = Value),

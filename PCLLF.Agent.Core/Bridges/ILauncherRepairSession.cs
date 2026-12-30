@@ -24,3 +24,18 @@ public interface ILauncherRepairSession
     Task RelaunchAsync(string planId, CancellationToken token);
     void ConfirmInGame(string planId);
 }
+
+public interface ITrackedLauncherRepair : ILauncherRepairSession
+{
+    bool Owns(string versionDirectory, string gameDirectory);
+    void ReportFailure(string planId);
+}
+
+/// <summary>Window-dependent checks and actions for a launcher-owned repair.</summary>
+public interface ILauncherRepairHost
+{
+    void RequireWritable(string versionDirectory, string gameDirectory, string instanceName);
+    Task<bool> ConfirmDownloadSearchAsync(CancellationToken token);
+    void RefreshWarnings();
+    Task<bool> RelaunchAsync(ITrackedLauncherRepair session, string versionDirectory, string gameDirectory, CancellationToken token);
+}

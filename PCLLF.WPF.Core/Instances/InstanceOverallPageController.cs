@@ -83,13 +83,16 @@ public sealed class InstanceOverallPageController<TInstance, TState, TCard, TIte
             if (!MmcInstanceInspector.Read(target.PathVersion).IsLegacy && host.BeginManagedRename is not null) {
                 host.BeginManagedRename(target); return;
             }
-            MmcInstanceCapabilities.RequireLegacy(host.Instance().PathVersion, "重命名");
-            if (host.Locked(host.Instance())) { host.HintRed("该版本正在被修改，请稍后再重命名！"); return; }
-            string oldName = host.Instance().Name; string? name = host.InputName(oldName, host.MinecraftFolder() + "versions");
+            MmcInstanceCapabilities.RequireLegacy(target.PathVersion, "重命名");
+            if (host.Locked(target)) { host.HintRed("该版本正在被修改，请稍后再重命名！"); return; }
+            var directory = Applications.DirectoryBinding.Capture(target.PathVersion);
+            string? name = host.InputName(target.Name, Path.GetDirectoryName(directory.LogicalPath)!);
             if (string.IsNullOrWhiteSpace(name)) return;
-            TInstance renamed = host.Rename(host.Instance(), name); host.HintGreen("重命名成功！"); host.SetInstance(renamed);
-            if (host.SelectedInstance() is not null && host.SelectedInstance()!.Equals(host.Instance())) host.WriteIni(host.MinecraftFolder() + "PCL.ini", "Version", name!);
-            Reload(); host.RefreshInstanceList();
+            directory.Validate(target.PathVersion);
+            TInstance renamed = host.Rename(target, name);
+            host.HintGreen("重命名成功！");
+            if (host.Instance()?.Equals(target) == true) { host.SetInstance(renamed); Reload(); }
+            host.RefreshInstanceList();
         } catch (Exception ex) { host.ErrorAlert(ex, "重命名版本失败"); }
     }
     public void LogoChanged() {

@@ -177,7 +177,7 @@ internal static class UpdateLogPromptChecks
         var releaseSlot = Native.Field(preload, "_release");
         var sourceSlot = Native.Field(preload, "_releaseSource");
         var channelSlot = Native.Field(preload, "_releaseChannel");
-        var running = Native.Field(typeof(ModLauncherUpdate), "CheckRunning");
+        var updates = LauncherApplicationServices.Session.Updates;
         var interfaceReady = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var noticeClosed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         object? oldInterface = interfaceSlot.GetValue(null), oldRelease = releaseSlot.GetValue(null), oldSource = sourceSlot.GetValue(null);
@@ -189,16 +189,23 @@ internal static class UpdateLogPromptChecks
             interfaceSlot.SetValue(null, interfaceReady);
             sourceSlot.SetValue(null, Native.Static("PCL.ModLauncherUpdate", "PreferredUpdateSource"));
             channelSlot.SetValue(null, Native.Static("PCL.ModLauncherUpdate", "PreferredUpdateChannel"));
-            releaseSlot.SetValue(null, Task.FromResult(new JObject { ["tag_name"] = $"v{major}.0.0" }));
+            releaseSlot.SetValue(null, Task.FromResult(LauncherUpdatePageChecks.Release($"v{major}.0.0")));
             Native.Static("PCL.ModLauncherUpdate", "CheckForUpdates", true, noticeClosed.Task);
             VisualAssetChecks.Pump(() => releaseSlot.GetValue(null) is null, "read the release checked during the splash");
             Native.Check(queue.IsEmpty, "The automatic update prompt appeared during the splash.");
             interfaceReady.SetResult(true);
             VisualAssetChecks.Observe(120);
-            Native.Check(queue.IsEmpty && (int)running.GetValue(null)! == 1, "An available update appeared before the announcement closed.");
+            Native.Check(queue.IsEmpty && updates.IsChecking && !ModLauncherUpdate.IsCheckingForShellSwitch, "An available update appeared before the announcement closed.");
+            using var handoff = LauncherApplicationServices.Session.TrySwitch(PCLCS.Applications.ShellKind.Classic)
+                ?? throw new InvalidOperationException("Background update blocked shell handoff.");
             noticeClosed.SetResult(true);
-            VisualAssetChecks.Pump(() => !queue.IsEmpty, "show the available update after the announcement closes");
-            Native.Check(queue.TryPeek(out var prompt) && prompt.Title == "发现 PCL Living Fork 新版本", "The automatic updater lost its confirmation prompt.");
+            VisualAssetChecks.Observe(120);
+            Native.Check(queue.IsEmpty && updates.IsChecking && !updates.BlocksShellSwitch,
+                "The old shell opened an update while handoff was pending.");
+            handoff.Dispose(); // Simulate rollback after preparation failed.
+            VisualAssetChecks.Pump(() => !queue.IsEmpty, "show the available update after rollback");
+            Native.Check(queue.Count == 1 && queue.TryPeek(out var prompt) && prompt.Title == "发现 PCL Living Fork 新版本" &&
+                ModLauncherUpdate.IsCheckingForShellSwitch, "The automatic updater lost its confirmation prompt or shell guard.");
         }
         finally
         {
@@ -206,7 +213,7 @@ internal static class UpdateLogPromptChecks
             noticeClosed.TrySetResult(true);
             VisualAssetChecks.Pump(() => {
                 while (queue.TryDequeue(out var prompt)) { prompt.Result = 0; prompt.WaitFrame.Continue = false; }
-                return (int)running.GetValue(null)! == 0;
+                return !updates.IsChecking && !ModLauncherUpdate.IsCheckingForShellSwitch;
             }, "close the fixture update confirmation");
             interfaceSlot.SetValue(null, oldInterface);
             releaseSlot.SetValue(null, oldRelease);

@@ -25,6 +25,7 @@ internal static class WorldBackupPipelineTests {
         yield return ("failed partial world extraction journals and preserves an external write", PartialExtraction);
         yield return ("world backup workflow keeps confirmation output stopped and rejected-worker boundaries", WorkflowLifecycle);
         yield return ("world backup rejects an unreadable oversized manifest before publication", OversizedManifest);
+        yield return ("world backup refuses publication and retains a foreign file in the archive stage", ForeignStageFile);
         if (OperatingSystem.IsWindows())
             yield return ("world restore retries atomic journal replacement after a short read lock", JournalReadLock);
         if (OperatingSystem.IsWindows())
@@ -35,6 +36,7 @@ internal static class WorldBackupPipelineTests {
         if (OperatingSystem.IsWindows())
             yield return ("world backup Windows session lock prevents capture and restore until the holder releases it", WindowsSessionLock);
         foreach (var check in FileTaskProgressTests.WorldCases()) yield return check;
+        foreach (var check in WorkspaceBackupTests.Cases()) yield return check;
     }
 
     private static void ModUpdateSessions() {
@@ -164,6 +166,22 @@ internal static class WorldBackupPipelineTests {
         Equal(true, release != null);
         Sequence(new byte[] { 1 }, File.ReadAllBytes(Path.Combine(world, "level.dat")));
         AssertClean(context);
+    }
+
+    private static void ForeignStageFile() {
+        using Fixture f = new();
+        Context context = new(f);
+        string game = context.Owner.GameFolder;
+        context.World("World A", [1, 2, 3]);
+        string? marker = null;
+        Throws<IOException>(() => context.Engine.CaptureWorldWithProgress(game, "World A", "manual", 1, default, value => {
+            if (marker != null) return;
+            marker = Path.Combine(Directory.GetDirectories(context.Engine.Store(game), ".pcl-backup-*").Single(), "foreign.txt");
+            File.WriteAllText(marker, "external");
+        }));
+        Equal("external", File.ReadAllText(marker!));
+        Equal(0, context.Engine.Points(game).Count);
+        Equal(0, context.Engine.BusyCount);
     }
 
     private static void OversizedManifest() {
@@ -887,6 +905,7 @@ internal static class WorldBackupPipelineTests {
         internal readonly WorldBackupHost<Owner> Host;
         internal readonly WorldBackupEngine<Owner> Engine;
         internal readonly WorldBackupWorkflow<Owner> Workflow;
+        internal readonly PCLCS.Applications.LauncherSession Session = new();
         internal readonly List<WorldBackupWork> Started = new();
         internal readonly List<bool> NotifiedBusy = new();
         internal readonly List<string> Events = new();
@@ -918,10 +937,10 @@ internal static class WorldBackupPipelineTests {
             Engine = new WorldBackupEngine<Owner>(Host);
             Workflow = new WorldBackupWorkflow<Owner>(Engine, new WorldBackupWorkflowHost<Owner> {
                 GameFolder = owner => owner.GameFolder, VersionPath = owner => owner.VersionPath, InstanceName = owner => owner.Name,
-                Retention = owner => owner.Retention, LauncherBusy = () => false,
+                Session = () => Session, Retention = owner => owner.Retention, LauncherBusy = _ => false,
                 SamePath = (first, second) => string.Equals(Path.GetFullPath(first), Path.GetFullPath(second), StringComparison.OrdinalIgnoreCase),
                 Confirm = (text, _, _) => { ConfirmText = text; return ConfirmResult; }, Hint = (text, _) => Events.Add("hint:" + text),
-                Dispatch = action => { Events.Add("dispatch"); action(); }, StartWork = (_, work) => { Started.Add(work); return StartAllowed; }
+                StartWork = (_, work) => { Started.Add(work); return StartAllowed; }
             });
         }
         internal string World(string name, byte[] level) { string path = fixture.Bytes("game/saves/" + name + "/level.dat", level); return Path.GetDirectoryName(path)!; }

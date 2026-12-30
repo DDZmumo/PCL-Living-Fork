@@ -154,14 +154,15 @@ internal sealed class FileTaskScope : IDisposable
         Root = Path.Combine(environment.Data, "file-tasks");
         Directory.CreateDirectory(Root);
         originalTasks = new(ModLoader.LoaderTaskbar);
-        originalWorkers = new(CurrentLeases().Values.Select(lease => lease.Worker));
+        originalWorkers = new(LauncherApplicationServices.Session.Instances.ActiveWorkers);
         foreach (FieldInfo field in typeof(ModMain).GetFields(Native.Flags).Where(field => field.IsStatic && field.Name.StartsWith("Frm", StringComparison.Ordinal)))
         {
             object? previous = field.GetValue(null);
             restore.Push(() => field.SetValue(null, previous));
         }
         PreserveField(typeof(LauncherInstanceContext), "Instance");
-        foreach (string name in new[] { "_McFolderSelected", "_McInstanceSelected", "McInstanceList", "McInstanceListForceRefresh", "IsFirstMcInstanceListLoad" })
+        // The restore stack must put the folder back before its catalog and selected row.
+        foreach (string name in new[] { "_McInstanceSelected", "McInstanceList", "_McFolderSelected", "McInstanceListForceRefresh", "IsFirstMcInstanceListLoad" })
             PreserveField(typeof(ModMinecraft), name);
         foreach (string name in new[] { "PCL.LocalGameData", "PCL.WorldBackups", "PCL.EnvironmentHistory" })
         {
@@ -186,8 +187,6 @@ internal sealed class FileTaskScope : IDisposable
         Program.ValidateRoot(root);
         Native.Check(Native.Full(root) == Native.Full(environment.Root) && Native.Full(AppContext.BaseDirectory) == Native.Full(Path.Combine(root, "output")), "File-task child/fixture/output identities differ.");
     }
-    private static ConcurrentDictionary<string, LegacyMinecraftInstanceLease> CurrentLeases() =>
-        (ConcurrentDictionary<string, LegacyMinecraftInstanceLease>)Native.Field(typeof(ModMinecraft.McInstanceLock), "LockedPaths").GetValue(null)!;
     private void PreserveField(Type owner, string name)
     {
         var field = Native.State(owner, name); object? previous = field.GetValue(null);
@@ -282,8 +281,8 @@ internal sealed class FileTaskScope : IDisposable
         foreach (ModLoader.LoaderBase task in ModLoader.LoaderTaskbar)
             if (!originalTasks.Contains(task)) createdRoots.Add(task);
         foreach (ModLoader.LoaderBase task in createdRoots.ToArray()) ObserveNode(task, new HashSet<ModLoader.LoaderBase>());
-        foreach (LegacyMinecraftInstanceLease lease in CurrentLeases().Values)
-            if (!originalWorkers.Contains(lease.Worker)) workers.TryAdd(lease.Worker, 0);
+        foreach (var worker in LauncherApplicationServices.Session.Instances.ActiveWorkers)
+            if (!originalWorkers.Contains(worker)) workers.TryAdd(worker, 0);
         if (ModMinecraft.McInstanceListLoader.LastRunningThread is Thread listThread) loaderThreads.Add(listThread);
     }
     private void ObserveNode(ModLoader.LoaderBase task, HashSet<ModLoader.LoaderBase> chain)

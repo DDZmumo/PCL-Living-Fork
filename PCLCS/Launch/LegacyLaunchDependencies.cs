@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using MeloongCore;
+using PCLCS.Applications;
 
 namespace PCLCS;
 
@@ -26,15 +27,16 @@ public sealed partial class LegacyLaunchEngine<TInstance, TState, TCard, TOption
         McLaunchLog("[模组依赖] " + (line.Length > 320 ? line[..320] + "…" : line));
     }
     private void CheckLaunchDependencies(LegacyLaunchTask<int, int> loader) {
-        if (!Setting<bool>("LaunchModDependencyCheck")) { DependencyLog("启动前检查已关闭，跳过。"); return; }
-        if (CurrentLaunchOptions?.SaveBatch != null) { DependencyLog("导出启动脚本，跳过。"); return; }
+        if (!(ActiveRequest?.Ordinary?.CheckDependencies ?? Setting<bool>("LaunchModDependencyCheck"))) { DependencyLog("启动前检查已关闭，跳过。"); return; }
+        if (BatchDestination != null) { DependencyLog("导出启动脚本，跳过。"); return; }
         if (McInstanceSelected == null || !McInstanceSelected.Modable) { DependencyLog("当前实例不加载模组，跳过。"); return; }
-        DependencyLog("开始检查，自动补全" + (Setting<bool>("LaunchModDependencyAutoFill") ? "已开启。" : "已关闭。"));
+        bool automatic = ActiveRequest?.Ordinary?.AutoFill ?? Setting<bool>("LaunchModDependencyAutoFill");
+        DependencyLog("开始检查，自动补全" + (automatic ? "已开启。" : "已关闭。"));
         TInstance target = McInstanceSelected;
         string modsFolder = Path.Combine(target.PathIndie, "mods");
         LegacyLaunchDependencyContext context = host.DependencyContext(target, McLaunchJavaSelected?.Version?.ToString()!, modsFolder);
         CancellationToken token = loader.CreateCancellationToken();
-        Thread checkThread = Thread.CurrentThread;
+        var original = Directory.Exists(modsFolder) ? DirectoryBinding.Capture(modsFolder) : null;
         LegacyLaunchDependencyReport report = context.Inspect(token);
         if (loader.IsCanceled || token.IsCancellationRequested) return;
         if (report.WasAccepted()) { DependencyLog("已确认过相同的检查结果，沿用上次选择。"); return; }
@@ -42,7 +44,7 @@ public sealed partial class LegacyLaunchEngine<TInstance, TState, TCard, TOption
         bool recheck = false;
         while (true) {
             if (report.ReadDetails != null) foreach (string line in report.ReadDetails()) DependencyLog(line);
-            LegacyLaunchDependencyPlan plan = Setting<bool>("LaunchModDependencyAutoFill") ? report.BuildAutoFill(token) : report.BuildActivation(token);
+            LegacyLaunchDependencyPlan plan = automatic ? report.BuildAutoFill(token) : report.BuildActivation(token);
             plan.Caption = target.Name;
             if (loader.IsCanceled || token.IsCancellationRequested) return;
             bool canRepair = plan.ItemsCount > 0 || plan.EnablesCount > 0 || plan.HasDisableOptions;
@@ -53,19 +55,20 @@ public sealed partial class LegacyLaunchEngine<TInstance, TState, TCard, TOption
             bool repeated = recheck && canRepair && (plan.RepairIds.Length == 0 || plan.RepairIds.Any(attempted.Contains));
             DependencyLog(repeated ? "同一方案已尝试，停止重复修复。" : canRepair ? "等待确认：" + plan.ActionText :
                 "无法确认唯一兼容的前置或安全的禁用方案，等待手动处理。");
-            int choice = 0;
-            host.DispatchWait(() => {
-                if (loader.IsCanceledWithThread(checkThread) || token.IsCancellationRequested) return;
-                choice = host.ConfirmDependencies(report, repeated ? null : plan, repeated);
-            });
-            if (loader.IsCanceled || token.IsCancellationRequested) return;
-            if (choice == 2) throw new OperationCanceledException();
-            if (choice == 3) { DependencyLog("用户选择仍然启动。"); report.Accept(); return; }
-            if (choice != 1 || !canRepair || repeated) break;
-            // The user may keep A over B, then be asked to keep A over C. The
-            // unselected "disable A" option must not count as an attempted repair.
-            if (plan.ReadDisableId?.Invoke() is string disableId) attempted.Add(disableId);
-            else attempted.UnionWith(plan.RepairIds);
+            var decision = host.DecideDependencies?.Invoke(report, repeated ? null : plan, repeated, token)
+                ?? DependencyDecision.Required;
+            if (loader.IsCanceled || token.IsCancellationRequested) throw new OperationCanceledException();
+            if (decision.Action == DependencyAction.NeedsInput) throw new DependencyInputRequiredException();
+            if (decision.Action == DependencyAction.Cancel) throw new OperationCanceledException();
+            original?.Validate(Path.Combine(target.PathIndie, "mods"));
+            if (decision.Action == DependencyAction.Continue) {
+                DependencyLog("用户选择仍然启动。");
+                report.Accept();
+                return;
+            }
+            if (decision.Action != DependencyAction.Repair || !canRepair || repeated) break;
+            if (!decision.Matches(plan) || decision.Selected.Any(attempted.Contains)) throw new DependencyInputRequiredException();
+            attempted.UnionWith(decision.Selected);
             DependencyLog("用户已确认：" + plan.ActionText);
             if (plan.ReadDisableAction?.Invoke() is string action) DependencyLog(action);
             plan.ConfirmAuthorReplacement?.Invoke();
@@ -81,10 +84,7 @@ public sealed partial class LegacyLaunchEngine<TInstance, TState, TCard, TOption
             recheck = true;
         }
         DependencyLog("返回模组管理。");
-        host.DispatchWait(() => {
-            if (loader.IsCanceledWithThread(checkThread) || token.IsCancellationRequested) return;
-            host.OpenMods(target);
-        });
+        if (!loader.IsCanceled && !token.IsCancellationRequested) host.DependencyManagementRequested?.Invoke(target);
         throw new OperationCanceledException();
     }
 
@@ -99,7 +99,9 @@ public sealed partial class LegacyLaunchEngine<TInstance, TState, TCard, TOption
         if (!host.AcquireInstance(worker, instance.PathVersion)) throw new IOException("此版本正在被其他操作使用，请稍后重试。");
         using (ManualResetEventSlim finished = new(false)) {
             worker.Stopped += () => finished.Set();
-            worker.Start(token); finished.Wait();
+            try { worker.Start(token); }
+            catch { host.ReleaseInstance?.Invoke(worker, instance.PathVersion); throw; }
+            finished.Wait();
         }
         token.ThrowIfCancellationRequested();
         if (failure != null) throw new IOException("模组依赖补全失败：" + failure.Message, failure);

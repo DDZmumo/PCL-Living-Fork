@@ -92,6 +92,8 @@ internal static class MmcGtnhPostPublishChecks {
             var inspection = MmcInstanceInspector.Read(instance);
             Native.Check(inspection.IsConsistent,"Published definition is inconsistent before refresh.");
             string actualMainSha = Hash(Native.Main.Location);
+            if (r.TryGetProperty("HostSha256", out var host))
+                Native.Check(Hash(Native.HostPath) == host.GetString(), "Post-check is not using the actual imported host build.");
             Native.Check(actualMainSha == r.GetProperty("MainSha256").GetString(), "Post-check is not using the actual imported Main build.");
             var paths = MmcInstancePaths.Resolve(instance, inspection.Definition!.Layout.GameRootLeaf);
             var locks = inspection.Definition.ArtifactLocks.ToDictionary(item => item.ArtifactKey, StringComparer.Ordinal);

@@ -19,6 +19,7 @@ public sealed partial class ModpackInstallEngine<TLoader, TNetFile, TVersion, TP
 
     public TLoader InstallPackCurseForge(string fileAddress, ZipArchive archive, string archiveBaseFolder, string? instanceName = null,
         string? logo = null, JObject? source = null, string? minecraftFolder = null, bool ownsArchive = false, Action<TLoader>? onInstallerCreated = null, bool deleteExtractedModpack = false) {
+        var sourceFile = new Applications.PackInstallSource(fileAddress);
         minecraftFolder = PathUtils.AddSlashSuffix(minecraftFolder ?? host.MinecraftFolder());
         JObject json;
         try { json = (JObject)archive.GetEntry(archiveBaseFolder + "manifest.json")!.Open().ReadString().DeserializeJson()!; }
@@ -39,35 +40,43 @@ public sealed partial class ModpackInstallEngine<TLoader, TNetFile, TVersion, TP
             } else NotifyIncompatibleLoader(id);
         }
         var components = new McComponents(targetVersion.VanillaName, targetVersion.ModLoaderVersions);
-        var game = ownsArchive ? host.PlanModrinthGame(instanceName!, versionFolder, components, minecraftFolder) : null;
-        string installTemp = host.RequestTempFolder();
+        // Local and downloaded archives need exactly the same publication
+        // barrier. Archive ownership controls only the source's lifetime.
+        var game = host.PlanModrinthGame(instanceName!, versionFolder, components, minecraftFolder);
+        var extraction = PrepareExtraction(out string installTemp);
         List<TLoader> installLoaders = new();
         string? overrideHome = (string?)(json["overrides"] ?? new JValue(""));
         if (!Same(overrideHome, "")) {
             string overridesFolder = installTemp + archiveBaseFolder + (overrideHome == "." || overrideHome == "./" ? "" : overrideHome);
             if (!PathUtils.IsParentOf(installTemp, overridesFolder)) throw new Exception("整合包的 overrides 路径超出了解压目录，请向整合包作者反馈此问题！");
             installLoaders.Add(host.TextIntTask("解压整合包文件", task => {
-                ExtractModpackFiles(installTemp, fileAddress, task.Cancellation(), task.ProgressProvider(0.6));
-                if (game is not null) {
-                    task.Cancellation().ThrowIfCancellationRequested();
-                    OrdinaryInstallCleanupProof.AssertOwned(game.PrepareDirectory);
-                    if (MmcInstancePaths.Attributes(Path.Combine(overridesFolder, ".pclignore")) is not null)
-                        throw new InvalidDataException("整合包不能覆盖安装任务的忽略标识。");
-                }
+                ExtractTemporary(extraction, sourceFile, task.Cancellation(), task.ProgressProvider(0.6));
+                task.Cancellation().ThrowIfCancellationRequested();
+                OrdinaryInstallCleanupProof.AssertOwned(game.PrepareDirectory);
+                if (MmcInstancePaths.Attributes(Path.Combine(overridesFolder, ".pclignore")) is not null)
+                    throw new InvalidDataException("整合包不能覆盖安装任务的忽略标识。");
                 CopyOverrideDirectory(overridesFolder, versionFolder, null!);
             }, new MinecraftDownloadLoaderSettings { ProgressWeight = ExtractWeight(fileAddress), Block = false }));
         }
         List<BigInteger> modList = new(), modOptionalList = new();
+        Dictionary<BigInteger, string> expected = new();
         foreach (JToken modEntry in Values(json["files"])) {
             if (modEntry["projectID"] is null || modEntry["fileID"] is null) { host.Hint("某项 Mod 缺少必要信息，已跳过：" + modEntry, false); continue; }
             BigInteger fileId = ResourceVersionRules.CurseForgeFileId(modEntry["fileID"]!.ToString());
+            string project = modEntry["projectID"]!.ToString();
+            if (!expected.TryAdd(fileId, project)) {
+                if (expected[fileId] != project) throw new InvalidDataException("同一整合包文件对应多个 CurseForge 项目。");
+                if ((bool?)modEntry["required"] != false) modOptionalList.Remove(fileId);
+                continue;
+            }
             modList.Add(fileId);
             if (modEntry["required"] is not null && !modEntry["required"]!.ToObject<bool>()) modOptionalList.Add(fileId);
         }
         if (modList.Any()) {
             List<TLoader> modDownloadLoaders = new();
             modDownloadLoaders.Add(host.IntJsonTask("获取 Mod 下载信息", task => {
-                JArray output = (JArray)host.ModRequest("https://api.curseforge.com/v1/mods/files", HttpMethod.Post, "{\"fileIds\": [" + string.Join(",", modList) + "]}", "application/json")!["data"]!;
+                JArray output = (JArray)host.ModRequest("https://api.curseforge.com/v1/mods/files", HttpMethod.Post, "{\"fileIds\": [" + string.Join(",", modList) + "]}", "application/json", task.Cancellation())!["data"]!;
+                ValidateCurseForgeResponse(output, expected);
                 task.Output(output);
                 if (modList.Count == output.Count) return;
                 List<BigInteger> missingIds = modList.Except(output.Select(value => ResourceVersionRules.CurseForgeFileId(value["id"]!.ToString()))).ToList();
@@ -83,16 +92,17 @@ public sealed partial class ModpackInstallEngine<TLoader, TNetFile, TVersion, TP
                     descriptions.Add(project is null ? "未知 CurseForge 项目 (项目 ID " + missing.ProjectId + "，文件 ID " + missing.FileId + ")" : project.TranslatedName + " (文件 ID " + missing.FileId + ")");
                 }
                 if (Message("未找到该整合包所需的以下内容，它们可能已被原作者删除：\r\n- " + string.Join("\r\n- ", descriptions) + "\r\n\r\n是否继续安装？缺失这些内容可能导致整合包出现异常！",
-                    "整合包内容缺失", "继续", "取消", true) == 2) task.Cancel();
+                    "整合包内容缺失", "继续", "取消", true, token: task.Cancellation()) != 1) task.Cancel();
             }, new MinecraftDownloadLoaderSettings { ProgressWeight = modList.Count / 10.0 }));
             modDownloadLoaders.Add(host.JsonFilesTask("构造 Mod 下载信息", task => {
                 Dictionary<BigInteger, TNetFile> files = new();
                 foreach (JToken modJson in task.Input()) {
+                    task.Cancellation().ThrowIfCancellationRequested();
                     BigInteger id = ResourceVersionRules.CurseForgeFileId(modJson["id"]!.ToString());
                     if (files.ContainsKey(id)) continue;
                     string name = ResourceVersionRules.CurseForgeFileName(modJson);
                     if (modOptionalList.Contains(id) && Message(LauncherText.Format("是否要下载整合包中的可选文件 {0}？", name),
-                        LauncherText.Get("下载可选文件"), LauncherText.Get("确定"), LauncherText.Get("跳过")) != 1) continue;
+                        LauncherText.Get("下载可选文件"), LauncherText.Get("确定"), LauncherText.Get("跳过"), token: task.Cancellation()) != 1) continue;
                     var (targetFolder, type) = CurseForgeDestination(name, modJson["modules"] as JArray);
                     TVersion file = host.ParseVersion(modJson, type);
                     if (!file.DownloadAvailable) continue;
@@ -104,24 +114,35 @@ public sealed partial class ModpackInstallEngine<TLoader, TNetFile, TVersion, TP
             modDownloadLoaders.Add(host.Download("下载 Mod", new List<TNetFile>(), new MinecraftDownloadLoaderSettings { ProgressWeight = modList.Count * 1.5 }));
             installLoaders.Add(host.IntCombo("下载 Mod（主加载器）", modDownloadLoaders, new MinecraftDownloadLoaderSettings { Show = false, ProgressWeight = modDownloadLoaders.Sum(host.Weight) }));
         }
-        List<TLoader> mergeLoaders = game?.GameLoaders ?? host.InstallGame(instanceName!, versionFolder, components, minecraftFolder);
-        List<TLoader> loaders = new();
-        if (game is not null) loaders.Add(game.PrepareDirectory);
+        List<TLoader> loaders = [game.PrepareDirectory];
         loaders.Add(PackCombo(installLoaders));
-        loaders.Add(GameCombo(mergeLoaders));
+        loaders.Add(GameCombo(game.GameLoaders));
         loaders.Add(host.TextTextTask("最终整理文件", task => {
-            if (game is not null) {
-                task.Cancellation().ThrowIfCancellationRequested();
-                OrdinaryInstallCleanupProof.AssertOwned(game.PrepareDirectory);
-            }
+            task.Cancellation().ThrowIfCancellationRequested();
+            OrdinaryInstallCleanupProof.AssertOwned(game.PrepareDirectory);
             SetLogo(logo, versionFolder);
-            host.RecordInstalled(fileAddress, versionFolder, source, minecraftFolder);
+            sourceFile.Validate();
+            host.RecordInstalled(sourceFile.Path, versionFolder, source, minecraftFolder);
+            sourceFile.Validate();
             string saves = versionFolder + "saves\\";
             foreach (string map in DirectoryUtils.EnumerateFiles(saves, searchPattern: "*.zip")) { FileUtils.ExtractToDirectory(map, saves, task.Cancellation()); FileUtils.Delete(map); }
-            DeleteOriginalPacks(fileAddress, versionFolder, ownsArchive, deleteExtractedModpack);
+            sourceFile.Validate();
+            DeleteOriginalPacks(sourceFile.Path, versionFolder, ownsArchive, deleteExtractedModpack);
         }, new MinecraftDownloadLoaderSettings { ProgressWeight = 0.1, Show = false }));
-        if (game is not null) loaders.Add(game.FinishDirectory ?? throw new InvalidOperationException("整合包安装缺少目录发布任务。"));
+        loaders.Add(game.FinishDirectory ?? throw new InvalidOperationException("整合包安装缺少目录发布任务。"));
         return Start("CurseForge 整合包安装：" + instanceName + " ", loaders, versionFolder, onInstallerCreated: onInstallerCreated);
+    }
+    internal static void ValidateCurseForgeResponse(JArray files, IReadOnlyDictionary<BigInteger, string> expected) {
+        var received = new HashSet<BigInteger>();
+        foreach (var file in files) {
+            var id = ResourceVersionRules.CurseForgeFileId(file["id"]?.ToString() ?? "");
+            if (!expected.TryGetValue(id, out var project) || !received.Add(id) ||
+                file["modId"] is { } reported && reported.ToString() != project)
+                throw new InvalidDataException("CurseForge 返回的项目或文件与整合包清单不一致。");
+            string name = ResourceVersionRules.CurseForgeFileName(file);
+            if (name.IndexOfAny(['/', '\\']) >= 0) throw new InvalidDataException("整合包文件名不能包含目录。");
+            MmcInstancePaths.ValidateSegments(name);
+        }
     }
     internal static (string Folder, ResourceTypes Type) CurseForgeDestination(string fileName, JArray? modules) {
         if (fileName.EndsWith(".jar", StringComparison.OrdinalIgnoreCase) || modules is not { Count: > 0 })
@@ -140,6 +161,7 @@ public sealed partial class ModpackInstallEngine<TLoader, TNetFile, TVersion, TP
 
     public TLoader InstallPackModrinth(string fileAddress, ZipArchive archive, string archiveBaseFolder, string? instanceName = null,
         string? logo = null, JObject? source = null, string? minecraftFolder = null, bool ownsArchive = false, Action<TLoader>? onInstallerCreated = null, bool deleteExtractedModpack = false) {
+        var sourceFile = new Applications.PackInstallSource(fileAddress);
         minecraftFolder = PathUtils.AddSlashSuffix(minecraftFolder ?? host.MinecraftFolder());
         TIsolation? isolation = host.ReadIsolation(archive, archiveBaseFolder);
         JObject json;
@@ -162,11 +184,13 @@ public sealed partial class ModpackInstallEngine<TLoader, TNetFile, TVersion, TP
         if (!PathUtils.IsSame(Path.GetDirectoryName(versionRoot), versions))
             throw new InvalidDataException("安装目标必须是 versions 下的新实例目录。");
         string versionFolder = PathUtils.AddSlashSuffix(PathUtils.ForCompare(versionRoot));
-        string installTemp = host.RequestTempFolder(), gameFolder = host.GameFolder(versionFolder, minecraftFolder, isolation);
+        var extraction = PrepareExtraction(out string installTemp);
+        string gameFolder = host.GameFolder(versionFolder, minecraftFolder, isolation);
         bool isolated = isolation?.Enabled ?? true;
         string marker = Path.Combine(versionFolder, ".pclignore");
         string Target(string relative) {
             relative = InstanceCloneExportIsolationRules.NormalizeRelative(relative);
+            MmcInstancePaths.ValidateSegments(relative);
             string target = isolation is null ? Path.Combine(gameFolder, relative) : host.OverrideTarget(relative, versionFolder, gameFolder, isolation);
             if (!PathUtils.IsParentOf(gameFolder, target) && !PathUtils.IsParentOf(versionFolder, target))
                 throw new InvalidDataException("整合包的文件路径超出了游戏文件夹。");
@@ -193,7 +217,7 @@ public sealed partial class ModpackInstallEngine<TLoader, TNetFile, TVersion, TP
         foreach (JToken file in Values(json["files"])) {
             if (file["env"] is not null) {
                 switch (file["env"]!["client"]!.ToString()) {
-                    case "optional": if (Message("是否要下载可选文件 " + PathUtils.GetLastPart(file["path"]!.ToString()) + "？", "下载可选文件", "是", "否") == 2) continue; break;
+                    case "optional": if (Message("是否要下载可选文件 " + PathUtils.GetLastPart(file["path"]!.ToString()) + "？", "下载可选文件", "是", "否") != 1) continue; break;
                     case "unsupported": continue;
                 }
             }
@@ -227,7 +251,7 @@ public sealed partial class ModpackInstallEngine<TLoader, TNetFile, TVersion, TP
             MmcInstanceCapabilities.RequireLegacy(versionFolder, "普通整合包文件覆盖");
             MmcInstanceCapabilities.RequireLegacyContainingInstance(gameFolder, "普通整合包文件覆盖");
             if (overrides.Count > 0) {
-                ExtractModpackFiles(installTemp, fileAddress, token, task.ProgressProvider(0.5));
+                ExtractTemporary(extraction, sourceFile, token, task.ProgressProvider(0.5));
                 OrdinaryInstallCleanupProof.AssertOwned(game.PrepareDirectory);
                 foreach (var file in overrides) {
                     token.ThrowIfCancellationRequested();
@@ -251,14 +275,17 @@ public sealed partial class ModpackInstallEngine<TLoader, TNetFile, TVersion, TP
             host.TextTextTask("记录整合包文件", task => {
                 task.Cancellation().ThrowIfCancellationRequested();
                 OrdinaryInstallCleanupProof.AssertOwned(game.PrepareDirectory);
-                host.RecordInstalled(fileAddress, versionFolder, source, minecraftFolder);
+                sourceFile.Validate();
+                host.RecordInstalled(sourceFile.Path, versionFolder, source, minecraftFolder);
+                sourceFile.Validate();
             }, new MinecraftDownloadLoaderSettings { Show = false }),
             host.TextTextTask("最终整理文件", task => {
                 task.Cancellation().ThrowIfCancellationRequested();
                 OrdinaryInstallCleanupProof.AssertOwned(game.PrepareDirectory);
                 SetLogo(logo, versionFolder);
                 task.Cancellation().ThrowIfCancellationRequested();
-                DeleteOriginalPacks(fileAddress, versionFolder, ownsArchive, deleteExtractedModpack);
+                sourceFile.Validate();
+                DeleteOriginalPacks(sourceFile.Path, versionFolder, ownsArchive, deleteExtractedModpack);
             }, new MinecraftDownloadLoaderSettings { ProgressWeight = 0.1, Show = false }),
             finish
         ];

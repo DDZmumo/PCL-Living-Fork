@@ -14,6 +14,7 @@ internal static partial class FacadeTestRegistry
         cases.Add("resource-toolbar", LocalModSortChecks.RunToolbar);
         cases.Add("schematic-preview", SchematicPreviewChecks.Run);
         cases.Add("world-preview", WorldPreviewChecks.Run);
+        cases.Add("preview-navigation", WorldPreviewChecks.Navigation);
         cases.Add("local-mod-update-marker", LocalModUpdateMarkerChecks.Run);
         cases.Add("world-backup-global", BackupResourceWorldChecks.RunGlobal);
         cases.Add("backup-preferences", BackupPreferenceChecks.Run);

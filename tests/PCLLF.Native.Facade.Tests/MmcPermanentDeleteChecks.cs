@@ -32,7 +32,7 @@ internal static class MmcPermanentDeleteChecks {
         private readonly ConcurrentQueue<ModLoader.LoaderCombo<string>> tasks = new();
         private readonly ConcurrentQueue<MmcInstanceLifecycleResult> results = new();
         private readonly ConcurrentQueue<Exception> errors = new();
-        private readonly LegacyLoaderHost<ModLoader.LoaderBase, ModBase.LoadState, LauncherLoadingState> scheduler;
+        private readonly ModLoader.DesktopLoaderHost scheduler;
         private readonly string root, game, source, sibling, shared;
         private readonly ModMinecraft.McInstance owner;
         private readonly MmcInstanceInspection initial;
@@ -44,7 +44,7 @@ internal static class MmcPermanentDeleteChecks {
 
         internal Scope(FileTaskScope files) {
             this.files = files;
-            scheduler = (LegacyLoaderHost<ModLoader.LoaderBase, ModBase.LoadState, LauncherLoadingState>)Native.Field(typeof(ModLoader), "NativeLoaderHost").GetValue(null)!;
+            scheduler = ModLoader.Desktop;
             Action refresh = scheduler.RefreshExtraDownload; restore.Push(() => scheduler.RefreshExtraDownload = refresh); scheduler.RefreshExtraDownload = () => { };
             Set("RegisterTask", new Action<ModLoader.LoaderCombo<string>>(task => { tasks.Enqueue(task); ModLoader.LoaderTaskbar.Add(task); registered?.Invoke(task); }));
             Set("Published", new Action<MmcInstanceLifecycleResult>(result => results.Enqueue(result)));

@@ -7,6 +7,9 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using PCL;
 using PCLLF.Wpf.Glass;
+using PCLLF.Wpf.Shared;
+using PCLCS.Applications;
+using Screen = System.Windows.Forms.Screen;
 
 namespace PCLLF.Native.Facade.Tests;
 
@@ -68,6 +71,32 @@ internal static class DisplayHandoffChecks {
         Native.Check(Math.Abs(actual.PixelsPerInchX - GetDpiForWindow(handle)) <= .01, "WPF retained the previous monitor DPI.");
     }
 
+    private static void CheckReplacement(Window source, Point origin, bool missingDisplay) {
+        var handle = new WindowInteropHelper(source).Handle;
+        var monitor = Screen.FromHandle(handle);
+        var dpi = VisualTreeHelper.GetDpi(source);
+        var snapshot = new ShellSnapshot {
+            MonitorId = missingDisplay ? "disconnected" : monitor.DeviceName,
+            Left = origin.X / dpi.DpiScaleX, Top = origin.Y / dpi.DpiScaleY, Width = 400, Height = 240
+        };
+        var next = new Window { Content = new Border() };
+        Prepare(next);
+        try {
+            ShellWindowPlacement.Position(source, next, snapshot);
+            next.Show();
+            VisualAssetChecks.Drain();
+            next.UpdateLayout();
+            var target = new WindowInteropHelper(next).Handle;
+            Native.Check(Screen.FromHandle(target).DeviceName == monitor.DeviceName &&
+                GetDpiForWindow(handle) == GetDpiForWindow(target) && !next.ShowActivated &&
+                Math.Abs(next.ActualWidth - snapshot.Width) < 1.1 && Math.Abs(next.ActualHeight - snapshot.Height) < 1.1,
+                "replacement selected a different monitor or treated logical sizes as pixels");
+        } finally {
+            next.Close();
+            VisualAssetChecks.Drain();
+        }
+    }
+
     internal static void Run(FormMain launcher) {
         List<Point> displays = [];
         EnumDisplayMonitors(0, 0, (_, _, bounds, _) => {
@@ -125,6 +154,7 @@ internal static class DisplayHandoffChecks {
             for (int i = 0; i < 6; i++) {
                 var where = displays[i % 2];
                 Move(host, where);
+                if (i < 2) CheckReplacement(host, where, missingDisplay: i == 1);
                 Move(floating, where + new Vector(200, 160));
                 Move(log, displays[(i+1)%2]);
                 var dpi = (int)GetDpiForWindow(new WindowInteropHelper(host).Handle);

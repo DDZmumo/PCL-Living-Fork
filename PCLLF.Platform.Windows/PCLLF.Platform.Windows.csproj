@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- No WindowsDesktop or WPF dependency. The neutral test host can exercise
+       injected services without invoking platform APIs on Unix. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <LangVersion>13.0</LangVersion>
+    <Configurations>Debug;Release;Snapshot</Configurations>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../modern/Core/PCLLF.Core.csproj" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" />
+  </ItemGroup>
+</Project>

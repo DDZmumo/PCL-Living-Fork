@@ -1,4 +1,6 @@
-# M1 · macos-swiftui-exp 与 main 对照
+# macos-swiftui-exp 与 main 对照及回迁结果
+
+> 原 M1 复核使用 `3ee790ff`。本轮从 `604b46d0` 交接快照继续，含 `origin/main db4bd97a` 的全部修改。2026-12-30 再核对远端，实验分支仍为 `58ee3737e3e42649b3974fc0ae5c957619085f18`。当前主线与实验分支独有提交分别为 13 和 12。下方基线表与当时的结论保留，文末记录实际回迁。
 
 **M2 可沿用主线的实例目录规则。** Mac 的 `scan` 用 Apple 芯片的原生库和 Java 条件计算 `ready`。直接移植会改变 Windows 的可见实例、顺序与选择，还会遗漏 MMC 事务状态。可借用的是按根目录区分实例、取消后丢弃过期结果，以及分开观察扫描和提交的测试场景。
 
@@ -64,7 +66,7 @@ git ls-tree 3ee790ff:SchematicKit
 
 ## 实验代码候选与验证入口
 
-下表缩写 `Core/`、`Swift/` 分别指固定快照的 `macOS/Core/`、`macOS/PCLLF.SwiftUI.Core/`。各行均为**源码已核对，跨端运行未验证**。许可栏中的 MPL 指实验快照相应源码的 SPDX 与 `licenses/MPL-COVERED-FILES.txt` 均标为 MPL-2.0，项目文件、资源和其他来源另计。
+下表缩写 `Core/`、`Swift/` 分别指固定快照的 `macOS/Core/`、`macOS/PCLLF.SwiftUI.Core/`。此表仅记录 M1 时的源码核对。许可栏中的 MPL 指实验快照相应源码的 SPDX 与 `licenses/MPL-COVERED-FILES.txt` 均标为 MPL-2.0，项目文件、资源和其他来源另计。
 
 | 来源及符号（`58ee3737`） | 主线对应入口 | 提取建议、待验证场景与测试入口 | 源码许可 |
 | --- | --- | --- | --- |
@@ -99,3 +101,23 @@ git ls-tree 3ee790ff:SchematicKit
 | `dependencies`、`completeDependencies`、`toggle`、`resource` | `Dependencies.cs:59 Dependencies`、`DependencyInstall.cs:33 CompleteDependencies`、`Library.cs:101 ToggleMod`、`Projects.cs:120 InstallResource` | `ModDependencyInspection`、`LegacyLaunchEngine.McLaunchDependencyCheck/InstallLaunchDependencies`、`ResourceDownloadOperations`。核对授权、实际选择、重查、重复修复与写入前文件变化 |
 | `backup`、`restore`、`history`、`worldBackup`、`backupStorage` | `Library.cs:116 Backup`、`:124 Restore`、`InstanceProtection.cs:137 InstanceHistory`、`:93 WorldBackupCommand`、`BackupStorage.cs:141 BackupStorage` | 复用世界备份、环境历史和存储位置事务。覆盖跨目录归属、运行中互斥、提交前目标复核及失败保留原数据 |
 | `worldPreview`、`schematicPreview`、`worldSearch` | `WorldPreview.cs:127 WorldPreview`、`SchematicPreview.cs:10 SchematicPreview`、`WorldPreview.cs:180 WorldSearch` | 复用 WorldPreview.Core 数据源和投影解析。查询与地图标记写入、原版支持安装、场景绘制分开验证，数据查询不创建渲染控件 |
+
+## M3–M10 的实际取舍
+
+各行均以 `58ee3737e3e42649b3974fc0ae5c957619085f18` 为实验来源，原方法与测试编译范围见上表。主线的启动器配置、账号、MMC 事务和网络重试继续生效。没有合并实验分支、替换 Windows 解决方案或引入 Swift 工具链。
+
+| 实验源码与符号 | 本轮结论与主线实现 | 验证与许可 |
+|---|---|---|
+| LaunchProfile.ScanProfiles、Java.InstalledJava | 保留 [InstanceCatalogService](../../PCLCS/Application/InstanceCatalogService.cs) 的发布与排序，复用 Java 路径规则。Linux 对不同大小写的实例分别建立身份 | Test-Headless.py、legacy-java、SessionCatalogTests。原 Java 适配保留 LF 许可 |
+| SchematicKit.Core、SchematicService.Read | 对照两份源码与同一 Sponge 样本后，五个相同格式文件由 [SchematicKit.Core](../../SchematicKit.Core/SchematicKit.Core.csproj) 编译。WPF 原程序集保留渲染和类型转发 | WorldPreview.Tests 验证尺寸、统计、坏文件与取消。保留原 SchematicKit 来源和 fNbt 许可，新增独立读取入口按 MPL 列出 |
+| SchematicPreview、WorldPreview.ProbeMap、WorldSearch | 采用区块、坐标、维度与世界范围读取，直接复用 [WorldPreview.Core](../../PCLLF.WorldPreview.Core/PCLLF.WorldPreview.Core.csproj)。不复制 Apple 图形设备或窗口 | 区域压缩、负坐标、越界、损坏区块及预览交接测试。提取的独立区块数据实现按 MPL 标注 |
+| BackupStorage.GuardBackupStorage、VerifyBackupIdle、BackupLocationRoot | 以主线引擎和 [BackupApplicationService](../../PCLCS/Application/BackupApplicationService.cs) 实现共享和隔离存档的租约、迁移前核验及撤销。保留原历史格式 | world-backups、environment-history、instance-clone 与 Test-HeadlessData.py。保留原引擎许可，新增业务层按 MPL |
+| Paths.DirectoryBinding、BindDirectory、Under | 每次操作单独保存[目录绑定](../../PCLCS/Application/DirectoryBinding.cs)。卷、节点和文件替换按平台校验。Darwin 的句柄提交规则用于 Agent 与还原清理，Linux 使用本机实现 | 实例同名重建、软硬链接、撤销、暂存替换、权限、扩展属性及取消。独立文件事务按 MPL |
+| Host.Main、Report、Emit、Workbench.csproj | 命令格式只在 [Headless](../../PCLLF.Headless/Commands.cs) 解析。任务进度与最终状态分离。未引入常驻服务、Swift IPC 或进程级目录变量 | 真实进程、退出码、取消、无 UI 上下文检查。CLI 与独立服务按 MPL |
+| WorkbenchStore.refresh、schedule、launch | 提取并发、过期回调和固定目标的场景。[LauncherSelection](../../PCLCS/Application/LauncherSelection.cs) 与任务登记在进程内共享 | foundation、validation-loaders、双端 instance-list-scan。参照用例，未复制 Swift |
+| AdvancedLaunch.read、payload、attach | 使用主线参数构造器和 [LaunchRequest](../../PCLCS/Application/LaunchRequest.cs)。固定 JVM、GC、窗口、脚本和目标，受管版本另核验实例偏好和发布定义 | Quick Play、MMC 启动、参数脱敏和真实 JDK 样例。保留主线启动器许可，新增快照按 MPL |
+| LivingAgent、Terracotta、RunTerracottaSession | 采用有界宿主生命周期，复用 Agent.Core 与主线联机实现。设备凭据、工具授权和房间进程均由本次会话管理 | 离线流式会话、审批、受控子进程、跨壳回退。Agent.Core 沿用 MPL，原联机实现保留自身许可 |
+| InstallChecks、CheckForge | 对照缺少 Java、损坏安装、实际发布和取消，实际使用本地 ZIP、回环 HTTP、JDK 与受管 Forge 覆盖。不会提交未完成的实例 | Test-HeadlessInstall.py、Test-HeadlessMmc.py、pack-update。用例重写，现有 LF 引擎保留来源 |
+| AccountTests、CurseChecks、DependencyChecks | 使用主线 #260 的设备挑战、退避和诊断。移植测试意图，增加账号竞争、错误元数据、依赖计划和内容变化的拒绝样例。保留原平台授权边界 | AccountRequestTests、mod-dependency-online、mod-dependencies、LegacyFoundationTests。新独立测试按 MPL，原有测试按原许可 |
+
+按文件核对 [MPL 清单](../../licenses/MPL-COVERED-FILES.txt) 和[第三方声明](../../THIRD-PARTY-NOTICES.md)。已运行的命令、具体版本及不能在本机运行的项目见[第一阶段进度](../PHASE1-PROGRESS.md)。Swift 视图、钥匙串、Metal、系统集成和 Apple 二进制均未纳入本次 Windows 构建。

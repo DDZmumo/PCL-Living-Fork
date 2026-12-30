@@ -277,7 +277,8 @@ internal sealed class ClassicAccountsPage : MyPageRight
         private readonly TextBlock _method = new() { FontSize = 12, Opacity = .6, Margin = new Thickness(0, 3, 0, 0) };
         private readonly MyHint _progress = new() { Theme = MyHint.Themes.Blue, Margin = new Thickness(0, 14, 0, 0), Visibility = Visibility.Collapsed };
         private readonly WrapPanel _actions = new() { Margin = new Thickness(0, 14, 0, 0) };
-        private readonly MyButton _login, _skin, _edit, _signOut;
+        private readonly MyButton _login, _skin, _edit, _signOut, _cancel;
+        private long? _cancelGeneration;
         private string _signature = "";
 
         internal MicrosoftView(ClassicAccountsPage page)
@@ -303,7 +304,12 @@ internal sealed class ClassicAccountsPage : MyPageRight
             _skin = Button(LauncherText.Get("皮肤与披风"), () => { if (ClassicAccountOps.SkinMenu(source) is { } menu) ClassicAccountOps.ShowMenu(menu, _skin!); });
             _edit = Button(LauncherText.Get("修改信息"), () => { if (ClassicAccountOps.EditMenu(source) is { } menu) ClassicAccountOps.ShowMenu(menu, _edit!); });
             _signOut = Button(LauncherText.Get("退出登录"), () => { ClassicAccountOps.SignOutMicrosoft(source); Refresh(); });
-            foreach (MyButton button in new[] { _login, _skin, _edit, _signOut }) _actions.Children.Add(button);
+            _cancel = Button(LauncherText.Get("取消登录"), () => {
+                if (_cancelGeneration is long generation) LauncherApplicationServices.Session.Accounts.RequestCancellation(generation);
+                Refresh();
+            });
+            AutomationProperties.SetAutomationId(_cancel, "Account.Cancel");
+            foreach (MyButton button in new[] { _login, _cancel, _skin, _edit, _signOut }) _actions.Children.Add(button);
             var diagnostics = Button(LauncherText.Get("登录网络诊断"), MicrosoftLoginDialog.Open);
             AutomationProperties.SetAutomationId(diagnostics, "Account.NetworkDiagnostics");
             _actions.Children.Add(diagnostics);
@@ -337,18 +343,7 @@ internal sealed class ClassicAccountsPage : MyPageRight
         private void Login(string? name)
         {
             if (!_page.CanUse(this)) return;
-            // When changing accounts in place the original MsSkin page stays mounted,
-            // so neither RefreshPage nor the page's Loaded event will refresh it.
-            bool inPlace = _page._selection != null && ClassicAccountOps.MicrosoftSignedIn(_page._source);
-            void SignedIn()
-            {
-                if (!_page.CanUse(this)) return;
-                if (inPlace && ClassicAccountOps.MicrosoftSignedIn(_page._source)) {
-                    ModMain.FrmLoginMsSkin.Reload(false);
-                    PageLaunchLeft.SkinMs.Start(IsForceRestart: true);
-                }
-                _page.CompleteSelection(this);
-            }
+            void SignedIn() => _page.CompleteSelection(this);
             if (name == null) ClassicAccountOps.AddMicrosoft(_page._source, Refresh, SignedIn);
             else ClassicAccountOps.UseMicrosoft(_page._source, name, Refresh, SignedIn);
         }
@@ -363,15 +358,19 @@ internal sealed class ClassicAccountsPage : MyPageRight
             _head.Visibility = signedIn && identity.Avatar is not null ? Visibility.Visible : Visibility.Collapsed;
             _name.Text = signedIn ? identity.Name : microsoft ? LauncherText.Get("未登录") : LauncherText.Get("当前使用的不是正版账号");
             _method.Text = signedIn ? "Microsoft 账号 · 启动游戏时使用此账号" : "登录后即可使用正版账号启动游戏，已登录的账号会保存在下方。";
-            double? progress = ClassicAccountOps.MicrosoftLoginProgress();
-            _progress.Text = progress is { } value ? $"正在登录 Microsoft 账号… {value:P0}" : "";
+            var login = ClassicAccountOps.MicrosoftLogin;
+            double? progress = login?.Task.Progress;
+            _cancelGeneration = login?.Task.CanCancel == true ? login.Generation : null;
+            Visible(_cancel, _cancelGeneration != null);
+            _saved.IsEnabled = progress == null;
+            _progress.Text = progress is { } value ? (_cancelGeneration == null ? "正在取消登录…" : $"正在登录 Microsoft 账号… {value:P0}") : "";
             _progress.Visibility = progress is null ? Visibility.Collapsed : Visibility.Visible;
             bool picking = _page._selection != null;
             _login.Text = LauncherText.Get(picking && signedIn ? "使用此账号" : "登录正版账号");
             Visible(_login, (picking || !signedIn) && progress is null);
             Visible(_skin, !picking && ClassicAccountOps.SkinMenu(source) is not null && signedIn);
             Visible(_edit, !picking && ClassicAccountOps.EditMenu(source) is not null);
-            Visible(_signOut, !picking && signedIn);
+            Visible(_signOut, !picking && signedIn && progress == null);
 
             IReadOnlyList<string> accounts = ClassicAccountOps.SavedMicrosoftAccounts();
             string current = signedIn ? identity.RawName : "";
@@ -691,6 +690,7 @@ internal sealed class ClassicAccountsPage : MyPageRight
             SetBusy(true, "正在连接验证服务器…");
             try
             {
+                using var approval = new GlassSkinSites.InteractiveConsent();
                 var result = await GlassSkinSites.SignIn(address, user, password, _remember.Checked,
                     (original, destination) => ModMain.MyMsgBox($"验证地址：{original.GetLeftPart(UriPartial.Authority)}\n密码实际将发送到：{destination.GetLeftPart(UriPartial.Authority)}",
                         "确认外置登录接收方", "取消", "继续登录", IsWarn: true) == 2);

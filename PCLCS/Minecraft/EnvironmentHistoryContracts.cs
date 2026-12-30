@@ -32,37 +32,23 @@ public sealed class EnvironmentHistoryHost<TInstance> where TInstance : class {
     public Action<Exception, string> Warn = null!;
 }
 
-public sealed class EnvironmentHistoryChoice {
-    public string Text = null!;
-    public string? ToolTip;
-}
+public sealed record EnvironmentHistoryChoice(string Id, DateTime Created, string Label, bool Healthy, string? Description);
+public enum EnvironmentHistoryAction { RecoverInterrupted, Restore, Delete }
+public sealed record EnvironmentHistoryApproval(EnvironmentHistoryAction Action, int Count = 0, bool Shared = false, string? Description = null);
 
-public sealed class EnvironmentHistoryWork {
-    public Func<bool> SnapshotReservation = null!;
-    public string StepName = null!, Title = null!;
-    public Action<CancellationToken, Action<string?>> Execute = null!;
-    public Action<double>? Progress;
-    public Action Stopped = null!;
-}
+public sealed class EnvironmentHistoryWork : Applications.BackupWork { }
 
-/// <summary>真实 Loader、版本锁、确认选择与实例缓存仍由原 LF 平台适配。</summary>
+/// <summary>Decisions and completion events contain no page state or scheduling callbacks.</summary>
 public sealed class EnvironmentHistoryWorkflowHost<TInstance> where TInstance : class {
-    public Func<bool> HasRunningGame = null!, HasRunningSessions = null!, LaunchLoading = null!, Updating = null!, AnyLocked = null!, UpdatingModFolders = null!;
+    public Func<Applications.LauncherSession> Session = null!;
     public Func<TInstance, string> VersionPath = null!, GameFolder = null!, Name = null!;
-    public Func<string, bool> HasPending = null!;
+    public Func<string, bool> HasPending = null!, IsBusy = null!;
     public Func<TInstance, TInstance> RecoverInstance = null!;
-    public Func<string, string, bool> SamePath = null!;
-    public Func<string, string, string, string, bool, int> Confirm = null!;
-    public Func<IEnumerable<EnvironmentHistoryChoice>, int?> SelectPoint = null!;
+    public Func<EnvironmentHistoryApproval, bool> Confirm = null!;
+    public Func<IReadOnlyList<EnvironmentHistoryChoice>, string?> SelectPoint = null!;
     public Action<string> HintError = null!;
-    public Action<Action> Dispatch = null!, DispatchWait = null!;
     public Action NotifyChanged = null!;
-    public Action<TInstance> ResetSettingsCache = null!;
-    public Func<string, TInstance> CreateLoadedInstance = null!;
-    public Action<string> ClearIniCache = null!;
-    public Func<TInstance?> PageInstance = null!, SelectedInstance = null!;
-    public Action<TInstance> SetPageInstance = null!, SetSelectedInstance = null!;
-    public Action RefreshPageName = null!;
+    public Action<TInstance> EnvironmentRestored = null!;
     public Func<TInstance, EnvironmentHistoryWork, bool> StartWork = null!;
 }
 

@@ -27,6 +27,7 @@ internal static class MmcDownloadChecks {
                 args[5] == "--fixture" && Native.Full(args[6]) == Native.Full(environment.Root) && Guid.TryParseExact(args[3], "N", out _), "MMC download child arguments are not bound.");
             ModpackUpdateCleanup.VerifyIsolatedChild();
             retained = new(environment);
+            InitializerFailure(retained);
             Success(retained); Console.WriteLine("DIAG MMC HTTP success complete");
             BoundedDownloadBuffers(retained); Console.WriteLine("PASS bounded native file merge and unknown-length transfer");
             TransferCloseFailure(retained); Console.WriteLine("PASS native staging close failure releases its network slot and target");
@@ -54,6 +55,28 @@ internal static class MmcDownloadChecks {
             System.IO.File.WriteAllText(Path.Combine(environment.Root, ReceiptName + ".failed"), error.ToString());
             ModpackUpdateCleanup.TerminateChild("MMC download child failed with live guards retained: " + error);
         }
+    }
+
+    private static void InitializerFailure(Scope scope) {
+        var host = (LegacyNetworkHost<ModNet.NetFile, ModNet.LoaderDownload, ModNet.NetManagerClass, ModLoader.LoaderBase>)
+            Native.Field(typeof(ModNet), "NativeHost").GetValue(null)!;
+        var start = host.RunNewThread;
+        scope.Server.Add("/not-requested", [1]);
+        var file = scope.File("/not-requested", "initializer.bin", [1]);
+        var loader = new ModNet.LoaderDownload("initializer refusal", [file]);
+        var failure = new IOException("Injected worker creation failure");
+        bool refused = false;
+        try {
+            host.RunNewThread = (_, _, _) => throw failure;
+            try { loader.Start(); }
+            catch (IOException error) when (ReferenceEquals(error, failure)) { refused = true; }
+        } finally { host.RunNewThread = start; }
+        Native.Check(refused && loader.State == ModBase.LoadState.Failed && ReferenceEquals(loader.Error, failure),
+            "A failed worker startup left a running download.");
+        scope.Complete(MmcDownloads.DrainAsync(loader));
+        scope.NoWriters(loader);
+        Native.Check(!File.Exists(file.LocalPath) && !scope.Server.Requested("/not-requested") && ModNet.NetManager.FileRemain == 0,
+            "A refused initializer started a request or retained its file.");
     }
 
     private static void Success(Scope scope) {
@@ -199,6 +222,7 @@ internal static class MmcDownloadChecks {
         using ManualResetEventSlim entered = new(), body = new(), mergeStarts = new(), continueMerge = new(), merge = new(), finish = new(); using CancellationTokenSource token = new();
         byte[] bytes = new byte[4096]; scope.Server.Add("/merge-cancel", bytes, entered, body);
         var file = scope.File("/merge-cancel", "merge-cancel.bin", bytes);
+        File.WriteAllText(file.LocalPath, "old file before cancellation");
         file.MergeStarting += () => { mergeStarts.Set(); if (!continueMerge.Wait(10000)) throw new TimeoutException("Owned merge phase was not released."); };
         Native.Field(file.GetType(), "CanceledMergeFinished").SetValue(file, new Action(() => { merge.Set(); if (!finish.Wait(10000)) throw new TimeoutException("Owned merge release was not signaled."); }));
         ModNet.LoaderDownload? loader = null; Task run = MmcDownloads.RunBatchAsync([file], token.Token, onLoaderCreated: current => loader = current);
@@ -211,12 +235,18 @@ internal static class MmcDownloadChecks {
         Native.Check(!run.IsCompleted && file.ActiveIoProducerCount > 0, "Merge cleanup escaped the I/O barrier.");
         finish.Set();
         scope.Canceled(run); scope.NoWriters(loader!);
+        Native.Check(File.ReadAllText(file.LocalPath) == "old file before cancellation",
+            "A canceled merge removed the previous file.");
     }
 
     private static void FailureAndLimit(Scope scope) {
         byte[] bytes = Encoding.UTF8.GetBytes("checksum failure and recovery"); scope.Server.Add("/wrong-hash", bytes);
         var wrong = scope.File("/wrong-hash", "retry.bin", bytes, wrongHash: true); ModNet.LoaderDownload? loader = null;
+        File.WriteAllText(wrong.LocalPath, "old verified file");
         Task run = MmcDownloads.RunBatchAsync([wrong], onLoaderCreated: current => loader = current); scope.Failed(run); scope.NoWriters(loader!);
+        Native.Check(File.ReadAllText(wrong.LocalPath) == "old verified file" &&
+            !Directory.EnumerateFiles(scope.Root, ".pcl-download-*.tmp").Any(),
+            "A failed candidate was published, deleted the previous file or escaped cleanup.");
         var good = scope.File("/wrong-hash", "retry.bin", bytes); scope.Complete(MmcDownloads.RunBatchAsync([good], onLoaderCreated: current => loader = current));
         Native.Check(File.ReadAllBytes(good.LocalPath).SequenceEqual(bytes), "Failure recovery did not download exact bytes."); scope.NoWriters(loader!);
         scope.Server.Add("/oversized", new byte[1024]);
@@ -313,6 +343,21 @@ internal static class MmcDownloadChecks {
         var store = MmcDownloads.CreateMetadataStore(Path.Combine(scope.Root, "metadata-cache"), new Uri(scope.Server.Url("/metadata/")));
         Task<IReadOnlyList<MmcMetadataContent>> read = store.FetchBatchAsync([new("net.minecraft", "1")]); scope.Complete(read);
         Native.Check(read.Result.Count == 1 && read.Result[0].ContentUtf8 == Encoding.UTF8.GetString(bytes), "Main metadata factory did not reuse the real bounded source service.");
+        using ManualResetEventSlim entered = new(), release = new();
+        using var cancel = new CancellationTokenSource();
+        scope.Server.Add("/cancel-metadata", bytes, entered, release);
+        scope.PermitWideCredentials = true;
+        try {
+            Task pending = Task.Run(() => ModDownload.RequestModMetadata(scope.Server.Url("/cancel-metadata"),
+                HttpMethod.Get, null!, null!, cancel.Token));
+            scope.Until(() => entered.IsSet, "metadata response held");
+            cancel.Cancel();
+            scope.Canceled(pending);
+            Native.Check(!release.IsSet, "Metadata cancellation did not interrupt the pending request.");
+        } finally {
+            release.Set();
+            scope.PermitWideCredentials = false;
+        }
     }
 
     private static void ProtectedJavaCancellation(Scope scope) {

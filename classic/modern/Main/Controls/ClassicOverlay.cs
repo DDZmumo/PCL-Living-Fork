@@ -12,6 +12,8 @@ using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
 using System.Windows.Shapes;
 using PCLLF.Presentation.Controls;
+using PCLLF.Wpf.Glass;
+using PCLCS.Applications;
 
 namespace PCL;
 
@@ -28,7 +30,7 @@ internal sealed class ClassicOverlay
     private readonly FrameworkElement _content;
     private readonly Action? _closed;
     private IInputElement? _restoreFocus;
-    private bool _closing;
+    private bool _closing, _finished;
 
     private ClassicOverlay(FormMain owner, string? title, FrameworkElement content, bool fill, bool closeButton, Action? closed)
     {
@@ -88,8 +90,8 @@ internal sealed class ClassicOverlay
     internal static ClassicOverlay Show(FormMain owner, string? title, FrameworkElement content, bool fill, bool closeButton = false, Action? closed = null)
     {
         var overlay = new ClassicOverlay(owner, title, content, fill, closeButton, closed);
-        overlay.Open();
-        return overlay;
+        try { overlay.Open(); return overlay; }
+        catch { overlay.FinishClose(); throw; }
     }
 
     private void Open()
@@ -97,10 +99,13 @@ internal sealed class ClassicOverlay
         // Above the pages and title bar, below the message-box layer so prompts from the content stay on top.
         int index = _owner.PanForm.Children.IndexOf(_owner.PanMsg);
         _owner.PanForm.Children.Insert(index < 0 ? _owner.PanForm.Children.Count : index, _layer);
+        _owner.Closed += OnOwnerClosed;
+        _layer.Unloaded += OnUnloaded;
         _restoreFocus = Keyboard.FocusedElement;
         Animate(1, null);
-        _layer.Dispatcher.BeginInvoke(new Action(() => _content.MoveFocus(new TraversalRequest(FocusNavigationDirection.First))),
-            System.Windows.Threading.DispatcherPriority.Input);
+        _layer.Dispatcher.BeginInvoke(new Action(() => {
+            if (!_closing) _content.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
+        }), System.Windows.Threading.DispatcherPriority.Input);
     }
 
     internal void Close()
@@ -109,12 +114,25 @@ internal sealed class ClassicOverlay
         _closing = true;
         _owner.PanForm.SizeChanged -= FitToWindow;
         _layer.IsHitTestVisible = false;
-        Animate(0, () => {
-            _owner.PanForm.Children.Remove(_layer);
-            (_content as IDisposable)?.Dispose();
-            if (_restoreFocus is UIElement { IsVisible: true } previous) previous.Focus();
-            _closed?.Invoke();
-        });
+        Animate(0, FinishClose);
+    }
+
+    // Shell replacement can interrupt the exit animation or close a window without unloading its children.
+    private void OnOwnerClosed(object? sender, EventArgs args) => FinishClose();
+    private void OnUnloaded(object sender, RoutedEventArgs args) => FinishClose();
+
+    private void FinishClose()
+    {
+        if (_finished) return;
+        _finished = _closing = true;
+        _owner.Closed -= OnOwnerClosed;
+        _layer.Unloaded -= OnUnloaded;
+        _owner.PanForm.SizeChanged -= FitToWindow;
+        _owner.PanForm.Children.Remove(_layer);
+        (_content as IDisposable)?.Dispose();
+        if (_owner.IsVisible && _restoreFocus is UIElement { IsVisible: true } previous) previous.Focus();
+        _restoreFocus = null;
+        _closed?.Invoke();
     }
 
     private void FitToWindow(object sender, SizeChangedEventArgs args)
@@ -137,21 +155,33 @@ internal sealed class ClassicOverlay
         transform.BeginAnimation(ScaleTransform.ScaleYProperty, scale);
     }
 
+    internal static GlassSchematicPreview Schematic(PCLCS.InstanceResourceEntryData entry,
+        Func<CancellationToken, Task<SchematicKit.SchematicSession>> load, Action close,
+        Action<Func<FrameworkElement>> showDetails, PreviewConfiguration? configuration = null)
+    {
+        var preview = new GlassSchematicPreview(entry, close, load, showDetails,
+            (ClassicTheme.CardRadius, ClassicTheme.ControlRadius), configuration);
+        try
+        {
+            preview.SetResourceReference(GlassMaterial.FallbackBrushProperty, "ColorBrushPopup");
+            ClassicGlassBridge.Adopt(preview);
+            preview.Margin = new Thickness(0);
+            return preview;
+        }
+        catch { preview.Dispose(); throw; }
+    }
+
     /// <summary>Opens the 3D schematic viewer inside the classic window; its details open as a nested dialog.</summary>
-    internal static void ShowSchematic(FormMain owner, PCLCS.InstanceResourceEntryData entry,
-        Func<CancellationToken, Task<SchematicKit.SchematicSession>> load)
+    internal static void ShowSchematic(FormMain owner, PreviewSelection selected)
     {
         ClassicOverlay? overlay = null;
         var host = new Grid();
         ClassicGlassBridge.Apply(host);
-        FrameworkElement preview = PCLLF.Classic.ClassicFrontend.CreateSchematicPreview(entry, load, () => overlay?.Close(),
-            makeDetails => Show(owner, "投影详情", Bridged(makeDetails()), fill: false, closeButton: true));
-        // The preview writes the workbench palette into its own resources when it loads, so the classic one goes onto it
-        // directly. The dialog's padding already frames it.
-        ClassicGlassBridge.Adopt(preview);
-        preview.Margin = new Thickness(0);
+        var preview = Schematic(selected.CopyEntry(), token => LauncherSchematicApplication.PreviewAsync(selected, token),
+            () => overlay?.Close(), makeDetails => Show(owner, "投影详情", Bridged(makeDetails()), fill: false, closeButton: true),
+            selected.Configuration);
         host.Children.Add(preview);
-        overlay = Show(owner, null, new DisposingHost(host, preview as IDisposable), fill: true);
+        overlay = Show(owner, null, new DisposingHost(host, preview), fill: true);
     }
 
     private static FrameworkElement Bridged(FrameworkElement content)

@@ -6,12 +6,13 @@
     [switch]$NativePayload,
     [switch]$Slim,
     [switch]$OfficialRelease,
+    [ValidateSet('Both','ModernOnly','ClassicOnly')][string]$ShellFlavor = 'Both',
     [switch]$EnableLegacyLink
 )
 $ErrorActionPreference = 'Stop'
 if ($NativePayload -and $Slim) { throw 'Choose either the self-contained payload or the slim payload.' }
 $projectRoot = Split-Path $PSScriptRoot -Parent
-$projectFile = if ($ProjectPath) { [IO.Path]::GetFullPath($ProjectPath) } else { Join-Path $projectRoot 'modern/Main/PCL-Living-Fork.Modern.csproj' }
+$projectFile = if ($ProjectPath) { [IO.Path]::GetFullPath($ProjectPath) } else { Join-Path $projectRoot 'desktop/Host/PCLLF.WpfHost.csproj' }
 $projectFolder = [IO.Path]::GetDirectoryName($projectFile)
 if (-not [IO.File]::Exists($projectFile)) { throw 'The modern C# product project is missing.' }
 $generatedRoot = [IO.Path]::GetFullPath((Join-Path $projectFolder 'obj/CredentialBuild'))
@@ -30,7 +31,8 @@ try {
     $intermediatePath = Join-Path $generatedFolder 'Intermediate/'
     $publishArgs = @('publish', $projectFile, '--configuration', $Configuration,
         '--disable-build-servers', '-nodeReuse:false', '-m:1',
-        "-p:GeneratedCredentialSource=$generatedSource", "-p:CredentialIntermediateOutputPath=$intermediatePath", '--verbosity', 'minimal', '--nologo')
+        "-p:ShellFlavor=$ShellFlavor", "-p:GeneratedCredentialSource=$generatedSource", "-p:CredentialIntermediateOutputPath=$intermediatePath", '--verbosity', 'minimal', '--nologo')
+    if ($env:OS -ne 'Windows_NT') { $publishArgs += '-p:EnableWindowsTargeting=true' }
     if ($NativePayload -or $Slim) {
         # Same fixed format as the production bounded native identity reader.
         # Reuse this wrapper's sole GUID/lease/finally for credential material.

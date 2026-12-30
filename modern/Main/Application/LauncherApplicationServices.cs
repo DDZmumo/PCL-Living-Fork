@@ -7,6 +7,7 @@
 using System;
 using System.Diagnostics;
 using PCLCS.Applications;
+using PCLLF.Wpf.Shared;
 using LaunchOwner = PCLCS.Applications.LaunchApplicationService<PCL.ModLaunch.McLaunchOptions, PCL.ModMinecraft.McInstance, PCL.ModLoader.LoaderTask<PCL.ModLaunch.McLaunchOptions, object>, PCL.ModLoader.LoaderCombo<object>, PCL.ModWatcher.Watcher>;
 using AccountOwner = PCLCS.Applications.AccountApplicationService<PCL.ModLaunch.McLoginData, PCL.ModLoader.LoaderTask<PCL.ModLaunch.McLoginData, PCL.ModLaunch.McLoginResult>, PCL.ModLoader.LoaderTask<PCL.ModLaunch.McLoginMs, PCL.ModLaunch.McLoginResult>, PCL.ModLoader.LoaderTask<PCL.ModLaunch.McLoginLegacy, PCL.ModLaunch.McLoginResult>, PCL.ModLoader.LoaderTask<PCL.ModLaunch.McLoginServer, PCL.ModLaunch.McLoginResult>>;
 
@@ -14,23 +15,40 @@ namespace PCL;
 
 /// <summary>The application's composition root. Services own state; legacy modules expose forwarding properties only.</summary>
 public static class LauncherApplicationServices {
-    internal static readonly TaskApplicationService<ModLoader.LoaderBase> TaskOwner = new(ReadTask, task => task.Cancel());
+    private static LauncherSession? session;
+    public static LauncherSession Session => System.Threading.LazyInitializer.EnsureInitialized(ref session, () => new LauncherSession(new PCLCS.Platform.WindowsLauncherPlatform()));
+    internal static PCLCS.Platform.PhysicalMemorySnapshot Memory => Session.Platform.PhysicalMemory()
+        ?? throw new PlatformNotSupportedException("系统内存查询不可用。");
+    public static void BindSession(LauncherSession value) {
+        ArgumentNullException.ThrowIfNull(value);
+        if (System.Threading.Interlocked.CompareExchange(ref session, value, null) is { } existing && existing != value)
+            throw new InvalidOperationException("不能替换活动的启动器会话。");
+    }
+    internal static readonly TaskApplicationService<ModLoader.LoaderBase> TaskOwner = new(ReadTask, task => task.Cancel(),
+        () => Session.Tasks, TaskManagerApplicationService.Describe, TaskManagerApplicationService.ReadNetwork);
     internal static TaskManagerApplicationService TaskManager { get; } = new();
     internal static readonly LaunchOwner LaunchOwner = CreateLaunchService();
     internal static readonly AccountOwner AccountOwner = CreateAccountService();
     internal static readonly InstanceSelectionApplicationService<ModMinecraft.McInstance> SelectionOwner = CreateSelectionService();
     private static LaunchOwner CreateLaunchService() => new(new() {
-        VerifyAccess = VerifyUiAccess,
-        IsActive = IsLaunchActive,
+        IsActive = IsLocalLaunchActive,
+        CurrentLaunch = () => Session.Launching,
         ReportBusy = () => ModMain.Hint("启动任务尚未结束，请稍后重试。", ModMain.HintType.Red),
         CanStart = CheckLaunchAccount,
         ResolveTarget = options => options?.Instance ?? SelectionOwner.Runtime.Instance,
+        CaptureOptions = options => options?.Capture(),
+        Reserve = target => SelectionOwner.CanLaunchFromCurrentFolder(target.PathVersion)
+            ? Session.TryBeginLaunch(new(target.PathVersion, target.PathIndie)) : null,
         Start = options => ModLaunch.StartFromApplication(options),
         Cancel = CancelLaunch,
         Read = ReadLaunch
     });
     internal static bool IsLaunchAccountPending => LauncherAccountSession.ExternalCharacterSwitchPending || GlassSkinSites.RoleSelectionPending;
     private static bool CheckLaunchAccount() {
+        if (Session.Accounts.IsBusy) {
+            ModMain.Hint(LauncherText.Get("请等待当前登录完成，或先取消登录。"), ModMain.HintType.Red);
+            return false;
+        }
         if (InstanceLogin.Picking != null) {
             ModMain.Hint(LauncherText.Get("请先选择账号或返回，再启动游戏。"), ModMain.HintType.Red);
             return false;
@@ -42,15 +60,27 @@ public static class LauncherApplicationServices {
         return false;
     }
     private static AccountOwner CreateAccountService() => new(new() {
-        VerifyAccess = VerifyUiAccess,
         Read = ReadAccount,
         Validate = input => ModLaunch.McLoginAble(input),
-        CanSignIn = () => !IsLaunchActive() && !IsAccountOperationActive(),
-        Start = input => AccountOwner.Runtime.Login.Start(input, IsForceRestart: true),
-        Cancel = () => { AccountOwner.Runtime.Login.Cancel(); ProviderTask(CurrentProvider()).Cancel(); },
+        CanSignIn = () => !Session.IsSwitching && !IsLaunchActive() && !IsAccountOperationActive(),
+        ValidateSignIn = input => input is ModLaunch.McLoginMs { UserName: "", OAuthRefreshToken: "" }
+            ? "" : ModLaunch.McLoginAble(input),
+        TryStart = input => {
+            if (input is ModLaunch.McLoginMs microsoft) return ModLaunch.TryStartMicrosoft(microsoft, out _);
+            AccountOwner.Runtime.Login.Start(input, IsForceRestart: true);
+            return true;
+        },
+        Cancel = () => {
+            if (Session.Accounts.ReadSnapshot() is { Task.WorkloadActive: true } login)
+                Session.Accounts.RequestCancellation(login.Generation);
+            else {
+                AccountOwner.Runtime.Login.Cancel();
+                foreach (var task in AccountTasks().Where(IsTaskActive)) task.Cancel();
+            }
+        },
         SignOut = new() {
-            CancelMicrosoft = () => AccountOwner.Runtime.Microsoft.Cancel(),
-            CancelAuth = () => AccountOwner.Runtime.Auth.Cancel(),
+            CancelMicrosoft = () => CancelProvider(AccountProvider.Microsoft),
+            CancelAuth = () => CancelProvider(AccountProvider.Auth),
             ResetAuthInput = () => AccountOwner.Runtime.Auth.Input = default!,
             DeactivateExternal = () => {
                 GlassSkinSites.Deactivate();
@@ -59,66 +89,94 @@ public static class LauncherApplicationServices {
             Save = values => Settings.SaveAccountGroup(values)
         }
     });
+    private static volatile bool selectionBound;
     private static InstanceSelectionApplicationService<ModMinecraft.McInstance> CreateSelectionService() => new(new() {
-        VerifyAccess = VerifyUiAccess,
-        CanSelect = instance => !IsLaunchActive() && !ModMinecraft.McInstanceLock.BlocksNavigation(SelectionOwner.Runtime.Instance!) &&
-            !ModMinecraft.McInstanceLock.BlocksNavigation(instance!) &&
-            (instance is null || !ModModpackMode.Enabled ||
-                (ModModpackMode.AllowsInstance(instance.PathVersion) &&
-                 PCLCS.PackGuard.CanSelectInstance(SelectionOwner.Runtime.Instance?.PathVersion, instance.PathVersion))),
+        Session = () => Session,
+        Shell = () => selectionBound ? ShellKind.Modern : null,
+        Capture = instance => instance.CaptureSelection(),
+        Restore = item => new ModMinecraft.McInstance(item.Path).RestoreSelection(item),
+        CanSelect = instance => !IsLaunchActive() && (instance is null || !ModModpackMode.Enabled ||
+            (ModModpackMode.AllowsInstance(instance.PathVersion) &&
+             PCLCS.PackGuard.CanSelectInstance(Session.Selection.ReadSnapshot().InstancePath, instance.PathVersion))),
         CanChangeFolder = () => !ModModpackMode.Enabled,
         ReadFolder = () => ModMinecraft.McFolderSelected,
-        SetFolder = folder => ModMinecraft.McFolderSelected = folder,
+        SetFolder = folder => ModMinecraft.SetMcFolder(folder),
         ApplySelection = instance => ModMinecraft.ApplySelectionFromApplication(instance)
     });
 
+    internal static void PrepareSelection(bool switching) {
+        selectionBound = true;
+        if (switching) InstanceLogin.Selected(SelectionOwner.PrepareHandoff());
+    }
+
+    internal static ModMinecraft.McInstance? ResolveSettingsInstance(string? path) {
+        var item = Session.Selection.ResolveEditor(path);
+        if (item == null || Session.Instances.BlocksNavigation(item.Path) || !ModModpackMode.AllowsInstance(item.Path)) return null;
+        try {
+            var target = new ModMinecraft.McInstance(item.Path).RestoreSelection(item);
+            target.Load();
+            return target.State == ModMinecraft.McInstance.McInstanceState.Error ? null : target;
+        } catch (System.IO.IOException) { return null; }
+    }
+
+    private static readonly ILaunchApplicationService<ModLaunch.McLaunchOptions> launchCommands = WpfApplicationCommands.Launch(LaunchOwner);
+    private static readonly IAccountApplicationService<ModLaunch.McLoginData> accountCommands = WpfApplicationCommands.Accounts(AccountOwner);
+    private static readonly IInstanceSelectionApplicationService<ModMinecraft.McInstance> selectionCommands = WpfApplicationCommands.Instances(SelectionOwner);
+
     public static ILaunchApplicationService<ModLaunch.McLaunchOptions> Launch {
-        get { ModLaunch.EnsureApplicationServicesInitialized(); return LaunchOwner; }
+        get { ModLaunch.EnsureApplicationServicesInitialized(); return launchCommands; }
     }
     public static IAccountApplicationService<ModLaunch.McLoginData> Accounts {
-        get { ModLaunch.EnsureApplicationServicesInitialized(); return AccountOwner; }
+        get { ModLaunch.EnsureApplicationServicesInitialized(); return accountCommands; }
     }
     public static SkinLibraryApplicationService SkinLibrary { get; } = new();
     public static IInstanceSelectionApplicationService<ModMinecraft.McInstance> Instances {
-        get { ModMinecraft.EnsureApplicationServicesInitialized(); return SelectionOwner; }
+        get { ModMinecraft.EnsureApplicationServicesInitialized(); return selectionCommands; }
     }
     public static ITaskApplicationService Tasks {
         get { ModLoader.EnsureApplicationServicesInitialized(); return TaskOwner; }
     }
 
-    private static void VerifyUiAccess() {
-        if (!ModBase.RunInUi()) throw new InvalidOperationException("应用命令必须在 UI 线程调用。");
-    }
     private static bool IsTaskActive(ModLoader.LoaderBase? task) => task is not null &&
         (task.State == ModBase.LoadState.Loading || task.HasActiveWorkload == true);
-    internal static bool IsLaunchActive() => IsTaskActive(LaunchOwner.Runtime.Task) || IsTaskActive(LaunchOwner.Runtime.Operation);
+    private static bool IsLocalLaunchActive() => IsTaskActive(LaunchOwner.Runtime.Task) || IsTaskActive(LaunchOwner.Runtime.Operation);
+    internal static bool IsLaunchActive() => IsLocalLaunchActive() || Session.Launching is { } pending &&
+        pending != LaunchOwner.Runtime.Lifetime;
     internal static ModMinecraft.McInstance ReadLaunchInstance() =>
-        IsLaunchActive() && LaunchOwner.Runtime.Target is not null ? LaunchOwner.Runtime.Target : ModMinecraft.McInstanceSelected;
+        IsLocalLaunchActive() && LaunchOwner.Runtime.Target is not null ? LaunchOwner.Runtime.Target : ModMinecraft.McInstanceSelected;
 
-    internal static ApplicationTaskSnapshot ReadTask(ModLoader.LoaderBase task) => new(task.Uuid, task.Name,
-        task.State switch {
-            ModBase.LoadState.Waiting => ApplicationTaskState.Waiting,
-            ModBase.LoadState.Loading => ApplicationTaskState.Running,
-            ModBase.LoadState.Finished => ApplicationTaskState.Succeeded,
-            ModBase.LoadState.Failed => ApplicationTaskState.Failed,
-            ModBase.LoadState.Canceled => ApplicationTaskState.CancellationRequested,
-            _ => throw new InvalidOperationException("Unknown loader state.")
-        }, task.Progress, task.HasActiveWorkload, task.Error?.GetType().FullName);
+    internal static ApplicationTaskSnapshot ReadTask(ModLoader.LoaderBase task) =>
+        TaskManagerApplicationService.ReadTask(task);
 
     private static LaunchApplicationSnapshot ReadLaunch() {
-        int? processId = null;
-        try { if (LaunchOwner.Runtime.Process is not null) processId = LaunchOwner.Runtime.Process.Id; }
-        catch (InvalidOperationException) { }
-        return new(ReadTask(LaunchOwner.Runtime.Task), LaunchOwner.Runtime.Target?.PathVersion, processId, ModWatcher.HasRunningMinecraft);
+        var pending = Session.Launching;
+        var current = pending ?? LaunchOwner.Runtime.Lifetime;
+        var live = Session.Games;
+        var game = live.FirstOrDefault(item => item.SessionId == current?.SessionId) ??
+            (pending is null ? System.Linq.Enumerable.MaxBy(live, item => item.Revision) : null);
+        int? processId = game?.ProcessId;
+        if (current is null && processId is null) {
+            try { if (LaunchOwner.Runtime.Process is not null) processId = LaunchOwner.Runtime.Process.Id; }
+            catch (InvalidOperationException) { }
+        }
+        var task = pending is not null && pending != LaunchOwner.Runtime.Lifetime ? pending.ReadProgress() : null;
+        return new(task ?? ReadTask(LaunchOwner.Runtime.Task), pending?.Target.Version ??
+            game?.InstancePath ?? LaunchOwner.Runtime.Target?.PathVersion, processId, ModWatcher.HasRunningMinecraft);
     }
-    private static void CancelLaunch() => LaunchCancellationActions.Cancel(new() {
-        HasOperation = () => LaunchOwner.Runtime.Operation is not null,
-        CancelOperation = () => LaunchOwner.Runtime.Operation.Cancel(),
-        LogCancellation = () => ModLaunch.McLaunchLog("已取消启动"),
-        HasWatcher = () => LaunchOwner.Runtime.Watcher is not null,
-        KillWatcher = () => LaunchOwner.Runtime.Watcher.Kill(),
-        ReadProcess = () => LaunchOwner.Runtime.Process
-    });
+    internal static void CancelLaunch() {
+        var runtime = LaunchOwner.Runtime;
+        LaunchCancellationActions.Cancel(new() {
+            HasOperation = () => runtime.Operation is not null,
+            CancelOperation = () => runtime.Operation.Cancel(),
+            LogCancellation = () => ModLaunch.McLaunchLog("已取消启动"),
+            HasWatcher = () => runtime.Lifetime is not null || runtime.Watcher is not null,
+            KillWatcher = () => {
+                if (runtime.Lifetime is { } launch) Session.StopGame(launch.SessionId);
+                else runtime.Watcher.Kill();
+            },
+            ReadProcess = () => runtime.Process
+        });
+    }
     private static AccountProvider CurrentProvider() => (AccountProvider)(int)Settings.Get<ModLaunch.McLoginType>("LoginType");
     private static ModLoader.LoaderBase ProviderTask(AccountProvider provider) => provider switch {
         AccountProvider.Microsoft => AccountOwner.Runtime.Microsoft,
@@ -129,19 +187,30 @@ public static class LauncherApplicationServices {
     };
     private static ModLoader.LoaderBase[] AccountTasks() => [AccountOwner.Runtime.Login, AccountOwner.Runtime.Microsoft,
         AccountOwner.Runtime.Offline, AccountOwner.Runtime.Nide, AccountOwner.Runtime.Auth];
+    private static void CancelProvider(AccountProvider provider) {
+        if (Session.Accounts.ReadSnapshot() is { Task.WorkloadActive: true } login && login.Provider == provider)
+            Session.Accounts.RequestCancellation(login.Generation);
+        else ProviderTask(provider).Cancel();
+    }
+    internal static bool HasPendingAccountDecision => InstanceLogin.Picking != null || Session.Accounts.HasPendingDecision ||
+        GlassSkinSites.RoleSelectionPending || GlassSkinSites.HasPendingConsent ||
+        LauncherAccountSession.ExternalCharacterSwitchPending || OnboardingBackend.SignInPending;
     internal static bool IsAccountLoaderActive() => AccountTasks().Any(IsTaskActive);
-    internal static bool IsAccountOperationActive() => LauncherAccountSession.ExternalCharacterSwitchPending || IsAccountLoaderActive();
+    internal static bool IsAccountOperationActive() => Session.Accounts.IsBusy || IsAccountLoaderActive() || LauncherAccountSession.ExternalCharacterSwitchPending;
     private static AccountApplicationSnapshot ReadAccount() {
         AccountProvider provider = CurrentProvider();
-        ModLoader.LoaderBase task = IsTaskActive(AccountOwner.Runtime.Login) ? AccountOwner.Runtime.Login : ProviderTask(provider);
+        var shared = Session.Accounts.ReadSnapshot();
+        var task = shared != null && (shared.Task.WorkloadActive == true || shared.Provider == provider)
+            ? shared.Task : ReadTask(IsTaskActive(AccountOwner.Runtime.Login) ? AccountOwner.Runtime.Login : ProviderTask(provider));
         if (provider == AccountProvider.Auth) {
             var character = GlassSkinSites.CurrentForLaunch();
-            return new(provider, character?.Profile.Name, ReadTask(task), character is not null);
+            return new(provider, character?.Profile.Name, task, character is not null);
         }
-        bool authenticated = provider == AccountProvider.Microsoft && !string.IsNullOrEmpty(Settings.Get<string>("CacheMsV2OAuthRefresh"));
-        string nameKey = provider == AccountProvider.Microsoft ? "CacheMsV2Name" : "LoginLegacyName";
-        string? name = Settings.Get<string>(nameKey);
-        if (provider == AccountProvider.Offline && name is not null) name = name.Split('¨')[0];
-        return new(provider, name, ReadTask(task), authenticated);
+        if (provider == AccountProvider.Microsoft) {
+            var cache = Settings.AccountSnapshot("CacheMsV2");
+            return new(provider, cache["CacheMsV2Name"] as string, task,
+                !string.IsNullOrEmpty(cache["CacheMsV2OAuthRefresh"] as string));
+        }
+        return new(provider, Settings.Get<string>("LoginLegacyName")?.Split('¨')[0], task, false);
     }
 }

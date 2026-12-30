@@ -12,6 +12,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
+using PCLCS.Applications;
 
 namespace PCL;
 
@@ -129,7 +130,8 @@ internal sealed class ClassicTerracottaLobbyView : IDisposable
         foreach (UIElement part in new UIElement[] { status, _headline, _detail, _busy, _error, _ticket, _codeRow, _actions }) controls.Children.Add(part);
         _lobby.Children.Add(statusCard);
         var diagnose = Button(LauncherText.Get("开始检测"), () => _ = _page.DiagnoseAsync());
-        _diagnostics = new TerracottaDiagnosticPanel(diagnose, text => diagnose.Text = text, Secondary, classic: true);
+        _diagnostics = new TerracottaDiagnosticPanel(diagnose, text => diagnose.Text = text, Secondary,
+            new("ColorBrush3", "ColorBrush7", Heading: "ColorBrush2", Value: "ColorBrush1"));
         statusBody.Children.Add(new TerracottaLobbyLayout(controls, _diagnostics, "ColorBrush6"));
 
         // ---------- Steps ----------

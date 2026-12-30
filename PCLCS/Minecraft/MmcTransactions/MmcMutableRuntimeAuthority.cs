@@ -14,8 +14,12 @@ public sealed class MmcMutableRuntimeAuthority {
         if(!Path.IsPathFullyQualified(root)||root.StartsWith("\\\\",StringComparison.Ordinal))throw new IOException("Mutable runtime authority must be a local absolute host path.");
         Root=Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
     }
-    // Only explicitly owned direct GUID fixture roots may mint a non-default authority. No public
-    // caller or serialized receipt can supply an arbitrary deletion base.
+    // The initialized developer workspace supplies the only external scope for its own instances.
+    // Keep the root short for legacy Windows native loaders. Receipt paths never select it.
+    internal static MmcMutableRuntimeAuthority ForWorkspace(Applications.LauncherWorkspace workspace) =>
+        new(workspace.Resolve(".m"));
+    // A test fixture must be an explicitly owned direct GUID temp root. No public caller
+    // or serialized receipt can supply an arbitrary deletion base.
     internal static MmcMutableRuntimeAuthority ForOwnedFixture(string fixtureRoot){
         string root=Path.TrimEndingDirectorySeparator(Path.GetFullPath(fixtureRoot));string leaf=Path.GetFileName(root);
         bool guid=Guid.TryParseExact(leaf,"N",out _)||leaf.StartsWith("PclNativeFacade-",StringComparison.Ordinal)&&Guid.TryParseExact(leaf[16..],"N",out _);

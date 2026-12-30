@@ -25,7 +25,7 @@ internal sealed class FixtureEnvironment : IDisposable
         {
             Native.Check(Application.Current is null, "A previous Application exists before fixture guards.");
             Native.Check(Assembly.GetEntryAssembly() == Assembly.GetExecutingAssembly() && Assembly.GetEntryAssembly() != Native.Main, "Facade host must retain its own EntryAssembly.");
-            Native.Check(Native.Main.GetName().Name == "LivingPCL", "Reference is not the genuine LF Main assembly.");
+            Native.Check(Native.Main.GetName().Name == "PCLLF.Modern" && AssemblyName.GetAssemblyName(Native.HostPath).Name == "LivingPCL", "Reference is not the genuine LF Main assembly.");
             // WPF permits setting ResourceAssembly only when EntryAssembly is
             // null. This executable keeps its genuine host EntryAssembly;
             // Main's generated InitializeComponent uses its qualified component
@@ -68,10 +68,10 @@ internal sealed class FixtureEnvironment : IDisposable
     private void VerifyMainBaml()
     {
         Native.Check(application!.GetType().Assembly == Native.Main, "The fixture did not construct the genuine Main Application.");
-        Uri component = new("/LivingPCL;component/application.xaml", UriKind.Relative);
+        Uri component = new("/PCLLF.Modern;component/application.xaml", UriKind.Relative);
         var resource = Application.GetResourceStream(component) ?? throw new InvalidOperationException("The actual Main component BAML is unavailable.");
         using Stream actual = resource.Stream;
-        using Stream embedded = Native.Main.GetManifestResourceStream("LivingPCL.g.resources") ?? throw new InvalidOperationException("The actual Main compiled resource container is unavailable.");
+        using Stream embedded = Native.Main.GetManifestResourceStream("PCLLF.Modern.g.resources") ?? throw new InvalidOperationException("The actual Main compiled resource container is unavailable.");
         using ResourceReader reader = new(embedded);
         byte[]? expected = null;
         foreach (DictionaryEntry entry in reader)

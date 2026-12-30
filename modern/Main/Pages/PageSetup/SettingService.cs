@@ -35,7 +35,10 @@ namespace PCL
         }
         public static void ResetSettings(DependencyObject Target)
         {
-            LegacySettingsBindingController.ResetSettings(Target, KeyProperty, Key => Settings.ResetInstanceUserPreference(Key, Instance: LauncherInstanceContext.Instance));
+            LegacySettingsBindingController.ResetSettings(Target, KeyProperty, Key => {
+                if (Key != "UiShellStyle" || LauncherShellSession.Host is null)
+                    Settings.ResetInstanceUserPreference(Key, Instance: LauncherInstanceContext.Instance);
+            });
         }
         public static void RefreshSettings(DependencyObject Target)
         {
@@ -126,13 +129,16 @@ namespace PCL
 
         private static void SaveNative(string key, object value)
         {
+            if (key == "UiShellStyle" && LauncherShellSession.Host is not null) return;
             if (_refreshing == 0 && ModAnimation.AniControlEnabled == 0 && value is not null)
                 Settings.SetInstanceUserPreference(key, value, Instance: LauncherInstanceContext.Instance);
         }
         public static void SaveSetting(object sender)
         {
-            LegacySettingsBindingController.SaveSetting(sender, ModAnimation.AniControlEnabled, Control => Control is ISettingControl, KeyProperty, Control => ((ISettingControl)Control).GetCurrentSetting(), (Key, Value) =>
-                Settings.SetInstanceUserPreference(Key, Value, Instance: LauncherInstanceContext.Instance));
+            LegacySettingsBindingController.SaveSetting(sender, ModAnimation.AniControlEnabled, Control => Control is ISettingControl, KeyProperty, Control => ((ISettingControl)Control).GetCurrentSetting(), (Key, Value) => {
+                if (Key != "UiShellStyle" || LauncherShellSession.Host is null)
+                    Settings.SetInstanceUserPreference(Key, Value, Instance: LauncherInstanceContext.Instance);
+            });
         }
     }
 

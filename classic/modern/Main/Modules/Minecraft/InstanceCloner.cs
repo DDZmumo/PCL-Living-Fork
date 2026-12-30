@@ -69,11 +69,7 @@ namespace PCL
                 AddSlashSuffix = new Func<global::System.String, global::System.String>(Value => global::MeloongCore.PathUtils.AddSlashSuffix(Value)),
                 EnsureWithin = new Action<global::System.String, global::System.String>((Root, Address) => global::PCL.InstanceResourceStore.EnsureWithin(Root, Address)),
                 SamePath = new Func<global::System.String, global::System.String, global::System.Boolean>((Left, Right) => global::MeloongCore.PathUtils.IsSame(Left, Right)),
-                HasRunningGame = new Func<global::System.Boolean>(() => global::PCL.ModWatcher.HasRunningMinecraft),
-                HasRunningSessions = global::PCL.QuickPlayWorlds.HasRunningSessions,
-                LaunchLoading = new Func<global::System.Boolean>(() => (global::PCL.ModLaunch.McLaunchLoader.State == global::PCL.ModBase.LoadState.Loading)),
-                WorldBackupBusy = new Func<global::System.Boolean>(() => global::PCL.WorldBackups.IsBusy),
-                HasActiveGame = (GameFolder) => global::PCL.WorldBackups.HasActiveGame(GameFolder),
+                HasActiveGame = BackupStorage.Busy,
                 HasPending = new Func<global::System.String, global::System.Boolean>(VersionFolder => global::PCL.ModpackUpdate.Pending(VersionFolder).Any()),
                 VersionPath = new Func<global::PCL.ModMinecraft.McInstance, global::System.String>(Instance => Instance.PathVersion),
                 VanillaName = new Func<global::PCL.ModMinecraft.McInstance, global::System.String>(Instance => Instance.Version.VanillaName),
@@ -170,22 +166,18 @@ namespace PCL
                 VersionPath = new Func<global::PCL.ModMinecraft.McInstance, global::System.String>(Instance => Instance.PathVersion),
                 Name = new Func<global::PCL.ModMinecraft.McInstance, global::System.String>(Instance => Instance.Name),
                 CreateInstance = new Func<global::System.String, global::PCL.ModMinecraft.McInstance>(VersionFolder => new global::PCL.ModMinecraft.McInstance(VersionFolder)),
-                HasRunningGame = new Func<global::System.Boolean>(() => global::PCL.ModWatcher.HasRunningMinecraft),
-                HasRunningSessions = global::PCL.QuickPlayWorlds.HasRunningSessions,
-                LaunchLoading = new Func<global::System.Boolean>(() => (global::PCL.ModLaunch.McLaunchLoader.State == global::PCL.ModBase.LoadState.Loading)),
-                WorldBackupBusy = new Func<global::System.Boolean>(() => global::PCL.WorldBackups.IsBusy),
-                HasActiveGame = (GameFolder) => global::PCL.WorldBackups.HasActiveGame(GameFolder),
-                EnvironmentBusy = new Func<global::System.Boolean>(() => global::PCL.EnvironmentHistoryUi.IsBusy),
-                Updating = new Func<global::System.Boolean>(() => global::PCL.ModpackUpdateFlow.IsUpdating),
-                AnyLocked = new Func<global::System.Boolean>(() => global::PCL.ModMinecraft.McInstanceLock.IsAnyLocked),
-                UpdatingModFolders = new Func<global::System.Boolean>(() => global::PCL.PageInstanceMod.UpdatingInstanceModFolders.Any()),
-                Hint = new Action<global::System.String, global::System.Boolean>((Message, Success) => global::PCL.ModMain.Hint(Message, (Success) ? (global::PCL.ModMain.HintType.Green) : (global::PCL.ModMain.HintType.Red))),
-                Confirm = new Func<global::System.String, global::System.String, global::System.String, global::System.String, global::System.Boolean, global::System.Int32>((Text, Title, First, Second, Warning) => global::PCL.ModMain.MyMsgBox(Text, Title, First, Second, IsWarn: Warning)),
-                Dispatch = new Action<global::System.Action>(Work => global::PCL.ModBase.RunInUi(Work)),
-                ResetSettingsCache = new Action<global::PCL.ModMinecraft.McInstance>(Instance => Instance.ResetSettingsCache()),
-                CaptureInstance = global::PCL.EnvironmentHistory.CaptureInstance,
-                RefreshInstances = new Action(() => global::PCL.ModLoader.LoaderFolderRun(global::PCL.ModMinecraft.McInstanceListLoader, global::PCL.ModMinecraft.McFolderSelected, global::PCL.ModLoader.LoaderFolderRunType.ForceRun, MaxDepth: 1, ExtraPath: @"versions\")),
-                NotifyChanged = global::PCL.InstanceClonerUi.PublishChanged,
+                Session = () => LauncherApplicationServices.Session,
+                IsBusy = BackupStorage.Busy,
+                Hint = (message, success) => ModBase.RunInUi(() => ModMain.Hint(message, success ? ModMain.HintType.Green : ModMain.HintType.Red)),
+                Confirm = (text, title, first, second, warning) => ModMain.MyMsgBox(text, title, first, second, IsWarn: warning),
+                ResetSettingsCache = instance => ModBase.RunInUi(() => instance.ResetSettingsCache()),
+                CaptureInstance = EnvironmentHistory.CaptureInstance,
+                HistoryStore = EnvironmentHistory.Service.Store,
+                NotifyChanged = () => ModBase.RunInUi(() => {
+                    ModLoader.LoaderFolderRun(ModMinecraft.McInstanceListLoader, ModMinecraft.McFolderSelected,
+                        ModLoader.LoaderFolderRunType.ForceRun, MaxDepth: 1, ExtraPath: @"versions\");
+                    PublishChanged();
+                }),
                 StartWork = global::PCL.InstanceClonerUi.Run
             };
         }
@@ -209,7 +201,7 @@ namespace PCL
         {
             global::PCL.InstanceClonerUi.Service.Migrate(CloneInstance);
         }
-        // 原 Loader、双实例锁、废弃 Worker 及停止／任务栏生命周期。
+        // 工作请求已绑定副本、原版和各自的实际游戏目录。
         private static void Run(global::PCL.ModMinecraft.McInstance Instance, global::PCLCS.InstanceCloneWork Work)
         {
             var StepLoader = new global::PCL.ModLoader.LoaderTask<global::System.String, global::System.String>(Work.StepName, Task => {
@@ -218,39 +210,10 @@ namespace PCL
                 Work.Execute(Token, Output => Task.Output = Output);
             });
             var Loader = new global::PCL.ModLoader.LoaderCombo<global::System.String>(Work.Title, new[] { StepLoader }) { OnStateChanged = global::PCL.ModDownloadLib.LoaderStateChangedHintOnly };
-            var Abandoned = default(global::System.Boolean);
-            var Workload = global::PCL.LoaderFileOperation.CreateWorkload(Loader, Instance.PathVersion);
-            var Worker = new global::MeloongCore.RedoableWorker(() => { if (!(Abandoned)) Workload(); });
-            if (!(Work.LockSource ? global::PCL.ModMinecraft.McInstanceLock.TryAcquire(Worker, Instance.PathVersion) : global::PCL.ModMinecraft.McInstanceLock.TryAcquireSnapshot(Worker, Instance.PathVersion)))
-            {
-                Work.ReleaseBusy();
-                return;
-            }
-            if (Work.LockSource)
-            {
-                try
-                {
-                    if (!(global::PCL.ModMinecraft.McInstanceLock.TryAcquire(Worker, global::PCL.InstanceCloner.SourceVersionFolder(Instance.PathVersion))))
-                    {
-                        Abandoned = true;
-                        Worker.Start();
-                        Work.ReleaseBusy();
-                        return;
-                    }
-                }
-                catch (global::System.Exception ex)
-                {
-                    Abandoned = true;
-                    Worker.Start();
-                    Work.ReleaseBusy();
-                    Work.SourceError(ex);
-                    return;
-                }
-            }
-            Worker.Stopped += () => Work.Stopped();
-            Worker.Start();
+            var Worker = new RedoableWorker(LoaderFileOperation.CreateWorkload(Loader, Instance.PathVersion));
+            if (!Work.TryStart(Worker)) { Work.ReleaseBusy(); return; }
             global::PCL.ModLoader.LoaderTaskbarAdd(Loader);
-            global::PCL.ModMain.FrmMain.BtnExtraDownload.ShowRefresh();
+            global::PCL.ModMain.FrmMain?.BtnExtraDownload?.ShowRefresh();
         }
     }
 }

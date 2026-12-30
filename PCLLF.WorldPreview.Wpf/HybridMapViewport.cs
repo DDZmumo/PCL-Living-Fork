@@ -102,7 +102,6 @@ public sealed partial class HybridMapViewport : VoxelPreviewSurface
             if (!disposed && !sleeping && !probeRunning) probe.Start();
         };
         Error += message => { failure = message; PublishStatus(); };
-        PCLLF.Wpf.Motion.WindowActivity.Watch(this, SetSleeping);
         Loaded += (_, _) => Schedule();
         Unloaded += (_, _) => Pause();
         SizeChanged += (_, _) => Schedule();
@@ -192,7 +191,8 @@ public sealed partial class HybridMapViewport : VoxelPreviewSurface
     }
     public void ResetOrbit() { cameraGround = null; camera.ResetOrbit(); Schedule(); }
     private bool sleeping;
-    private void SetSleeping(bool value) {
+    /// <summary>The owning window suspends rendering and streaming while the launcher sleeps.</summary>
+    public void SetSleeping(bool value) {
         if (disposed || sleeping == value) return;
         sleeping = value;
         if (!value) { Schedule(); return; }

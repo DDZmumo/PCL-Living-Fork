@@ -24,6 +24,28 @@ static class Program {
         foreach (var pair in actual) Require(Hash(pair.Value) == expected[pair.Key], stage + " bytes/BOM changed: " + pair.Key);
         Require(!actual.ContainsKey("MeloongCore.Wpf"), stage + " includes retired Wpf");
     }
+    static void CheckPack(Assembly assembly, string manifestPath) {
+        // Compare generated pack metadata to the bytes emitted by WPF, including
+        // linked assets. Do not deserialize or execute compiled XAML here.
+        using JsonDocument manifest = JsonDocument.Parse(File.ReadAllText(manifestPath));
+        var expected = manifest.RootElement.GetProperty("packAssets").EnumerateArray().ToDictionary(
+            asset => asset.GetProperty("logical").GetString()!.ToLowerInvariant(),
+            asset => asset.GetProperty("sha256").GetString()!, StringComparer.Ordinal);
+        int count = expected.Count;
+        string name = assembly.GetName().Name + ".g.resources";
+        using var reader = new ResourceReader(assembly.GetManifestResourceStream(name)
+            ?? throw new InvalidDataException("Missing compiled WPF resource pack: " + name));
+        foreach (DictionaryEntry entry in reader) {
+            string key = (string)entry.Key;
+            if (key.EndsWith(".baml", StringComparison.Ordinal)) continue;
+            Require(expected.Remove(key, out string? hash), "Unexpected compiled WPF key: " + key);
+            using var stream = (Stream)entry.Value!;
+            Require(string.Equals(Convert.ToHexString(SHA256.HashData(stream)), hash, StringComparison.OrdinalIgnoreCase),
+                "Compiled WPF bytes changed: " + key);
+        }
+        Require(expected.Count == 0, "Missing WPF keys: " + string.Join(", ", expected.Keys));
+        Console.WriteLine($"PASS {assembly.GetName().Name} has {count} verified WPF pack paths and byte hashes");
+    }
     static void Main(string[] args) {
         using JsonDocument expectedJson = JsonDocument.Parse(File.ReadAllText(args[2]));
         Dictionary<string, string> expected = expectedJson.RootElement.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString()!, StringComparer.Ordinal);
@@ -37,6 +59,8 @@ static class Program {
             return File.Exists(dependency) ? context.LoadFromAssemblyPath(dependency) : null;
         };
         Assembly main = AssemblyLoadContext.Default.LoadFromAssemblyPath(mainPath);
+        Require(main.GetName().Name == args[6], "Resource project and compiled frontend identity differ");
+        CheckPack(main, args[5]);
         Check(Read(main.GetManifestResourceStream("PCL.Resources.resources") ?? throw new InvalidDataException("Actual Main resource missing")), expected, "Actual Main");
         Type type = main.GetType("PCL.My.Resources.Resources", throwOnError: true)!;
         const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;

@@ -1,3 +1,6 @@
+extern alias classic;
+using Classic = classic::PCL;
+using System.Windows.Controls;
 using System.Collections;
 using System.Text;
 using System.Windows;
@@ -7,6 +10,12 @@ using Application = System.Windows.Application;
 namespace PCLLF.Native.Facade.Tests;
 internal static class VisualAssetIconChecks
 {
+    private const string ModernRoot = "pack://application:,,,/PCLLF.Modern;component/Images/";
+    private const string ClassicRoot = "pack://application:,,,/PCLLF.Classic;component/Images/";
+    private const string Markup = """
+        <local:MyImage Source="pack://application:,,,/images/Blocks/Grass.png"
+            FallbackSource="/LivingPCL;component/Images/Icons/NoIcon.png"/>
+        """;
     private const string Official = "pack://application:,,,/Plain Craft Launcher 2;component/Images/";
     private const string Living = "pack://application:,,,/LivingPCL;component/Images/";
     private static readonly string[] Icons = { "Anvil.png", "CobbleStone.png", "CommandBlock.png", "Egg.png", "Fabric.png", "GoldBlock.png", "Grass.png", "GrassPath.png", "NeoForge.png", "OptiFabric.png", "RedstoneBlock.png", "RedstoneLampOff.png", "RedstoneLampOn.png" };
@@ -19,21 +28,48 @@ internal static class VisualAssetIconChecks
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, $"Logo:{logo}\r\nLogoCustom:{custom}\r\nUnrelated:preserve\r\n"); Clear(path);
     }
+    internal static void CheckClassicImages()
+    {
+        var content = (StackPanel)Classic.LauncherMarkup.ParseFragment(Markup);
+        var icon = (Classic.LauncherMarkupImage)content.Children[0];
+        Native.Check(Classic.ModBase.PathImage == ClassicRoot && icon.Source == ClassicRoot + "Blocks/Grass.png" &&
+            icon.FallbackSource == ClassicRoot + "Icons/NoIcon.png" && icon.LoadingSource == icon.FallbackSource &&
+            new Classic.MyImage().LoadingSource == icon.LoadingSource, "Classic image defaults or historical aliases escaped the classic resources.");
+    }
+
     internal static void Run(VisualAssetChecks.Scope scope)
     {
         string root = Path.Combine(scope.Root, "icons"); Directory.CreateDirectory(root);
-        VisualAssetChecks.Check("icon", 33, Native.Main.GetName().Name == "LivingPCL");
+        VisualAssetChecks.Check("icon", 33, Native.Main.GetName().Name == "PCLLF.Modern");
+        var content = (StackPanel)LauncherMarkup.ParseFragment(Markup);
+        var icon = (LauncherMarkupImage)content.Children[0];
+        Native.Check(ModBase.PathImage == ModernRoot && icon.Source == ModernRoot + "Blocks/Grass.png" &&
+            icon.FallbackSource == ModernRoot + "Icons/NoIcon.png" && icon.LoadingSource == icon.FallbackSource,
+            "Modern image defaults or historical aliases escaped the modern resources.");
         foreach (string file in Icons)
         {
             string runtime = MyBitmap.NormalizeResourceUri(Official + "Blocks/" + file);
-            VisualAssetChecks.Check("icon", 38, runtime == Living + "Blocks/" + file);
+            VisualAssetChecks.Check("icon", 38, runtime == "pack://application:,,,/PCLLF.Modern;component/Images/Blocks/" + file);
             var resource = Application.GetResourceStream(new Uri(runtime));
             using (Stream? stream = resource?.Stream) VisualAssetChecks.Check("icon", 40, stream is not null && stream.Length > 0);
             string expected = Official + "Blocks/" + file;
-            foreach (string value in new[] { Living + "Blocks/" + file, "/LivingPCL;component/Images/Blocks/" + file, "pack://application:,,,/images/Blocks/" + file, "pack://application:,,,/Plain%20Craft%20Launcher%202;component/Images/Blocks/" + file, expected })
+            string classicRuntime = ClassicRoot + "Blocks/" + file;
+            using (var classicImage = Application.GetResourceStream(new Uri(classicRuntime))?.Stream)
+                Native.Check(classicImage is { Length: > 0 }, "Missing local classic image " + file);
+            foreach (string value in new[] { runtime, classicRuntime, Living + "Blocks/" + file, expected,
+                "/images/Blocks/" + file, "/PCLLF.Classic;component/Images/Blocks/" + file,
+                "/PCLLF.Modern;component/Images/Blocks/" + file, "/Plain%20Craft%20Launcher%202;component/Images/Blocks/" + file })
+            {
+                Native.Check(MyBitmap.IsPackImage(value) && Classic.MyBitmap.IsPackImage(value) &&
+                    MyBitmap.NormalizeResourceUri(value) == runtime && Classic.MyBitmap.NormalizeResourceUri(value) == classicRuntime &&
+                    MinecraftLogoCompatibility.ToStorageUri(value) == expected && Classic.MinecraftLogoCompatibility.ToStorageUri(value) == expected,
+                    "An instance logo did not round-trip through the shared storage URI and both local view URIs: " + value);
+            }
+            foreach (string value in new[] { runtime, Living + "Blocks/" + file, "/LivingPCL;component/Images/Blocks/" + file, "pack://application:,,,/images/Blocks/" + file, "pack://application:,,,/Plain%20Craft%20Launcher%202;component/Images/Blocks/" + file, expected })
                 VisualAssetChecks.Check("icon", 107, Helper("ToStorageUri", value) == expected, file + " input=" + value);
         }
-        foreach (string custom in Custom) VisualAssetChecks.Check("icon", 111, Helper("ToStorageUri", custom) == custom, custom);
+        foreach (string custom in Custom) VisualAssetChecks.Check("icon", 111,
+            Helper("ToStorageUri", custom) == custom && Classic.MinecraftLogoCompatibility.ToStorageUri(custom) == custom, custom);
         string setup = Path.Combine(root, "versions", "old", "PCL", "Setup.ini");
         string bad = Living + "Blocks/Fabric.png", good = Official + "Blocks/Fabric.png";
         foreach (string customFlag in new[] { "True", "False" })

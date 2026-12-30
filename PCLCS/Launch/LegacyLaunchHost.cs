@@ -9,7 +9,10 @@ using Newtonsoft.Json.Linq;
 namespace PCLCS;
 
 /// <summary>Only LF platform, existing engine and actual module-field operations. No launch/account state is mirrored here.</summary>
-public sealed class LegacyLaunchHost<TInstance, TOptions, TData, TServer, TMicrosoft, TOffline, TWatcher>
+public enum LaunchAccess { Cancel, Proceed, Demo }
+public enum LaunchNotice { TargetSelected, Admitted, Progress, AccountUpdated, GameReady, GameStopped }
+
+public class LegacyLaunchHost<TInstance, TOptions, TData, TServer, TMicrosoft, TOffline, TWatcher>
     where TInstance : class where TOptions : class where TData : class
     where TServer : TData where TMicrosoft : TData where TOffline : TData where TWatcher : class {
     public Func<TOptions> Options = null!;
@@ -37,28 +40,31 @@ public sealed class LegacyLaunchHost<TInstance, TOptions, TData, TServer, TMicro
     public Action<IDictionary<string, object?>, string, Func<bool>> SaveMicrosoftSession = null!;
     public Action<Action<List<string>>> UpdateLegacyNames = null!;
     public Func<bool> IsAdmin = null!;
-    public Func<bool> OnUiThread = null!, Debug = null!, ReleaseBuild = null!, IsGbkEncoding = null!;
+    public Func<bool> Debug = null!, IsGbkEncoding = null!;
+    public Func<LegacyLaunchLoginType, LaunchAccess>? ResolveAccess;
     public Func<bool> PackEnabled = null!, CleaningFiles = null!, HasRunningMinecraft = null!;
     public Func<string, bool> PackAllowsInstance = null!;
-    public Func<bool> WorldBackupsBusy = null!, WorldBackupsUiBusy = null!, ClonerUiBusy = null!, HistoryUiBusy = null!, ModpackUpdating = null!;
+    public Func<bool> WorldBackupsBusy = null!, ModpackUpdating = null!;
     public Func<TInstance, bool> InstanceLocked = null!;
     public Func<string, int> PendingChanges = null!;
+    public Func<Applications.LaunchLifetime?>? LaunchLifetime;
+    public Action<TInstance, TOptions, Applications.LaunchLifetime>? PrepareInputs;
+    public Func<string>? PreparedLoginError;
+    public Action? CancelLaunch;
+    public Action<IWorker, string>? ReleaseInstance;
     public Func<IWorker, string, bool> AcquireInstance = null!;
-    public Action<Action> Dispatch = null!, DispatchWait = null!;
     public Action<Action, string> NewThread = null!;
-    public Action RefreshButtons = null!, RefreshPageAfterSwitch = null!, AprilGiveup = null!, RemoveInstanceSelectionPage = null!;
-    public Action LoginPage = null!, ClearLaunchLog = null!, LaunchingPage = null!, RefreshLaunching = null!, RefreshRecentVisibility = null!;
-    public Action RefreshLoginPage = null!, RefreshRecentWorlds = null!, RefreshKeybindings = null!;
-    public Action<string> AppendLog = null!;
-    public Func<string, MinecraftLaunchLog?>? OpenLaunchLog;
+    public Action<LaunchNotice>? Notify;
+    public Action<string>? DebugLog;
     public Action<string, LegacyLaunchHint> Hint = null!;
     public Func<LegacyLaunchMessage, int> Message = null!;
-    public Action<string> OpenWebsite = null!, OpenExplorer = null!;
+    public Action<string> OpenExplorer = null!;
     public Func<int, string> CurrentLoginValidation = null!;
     public Func<int, TData, string> LoginValidation = null!;
     public Func<int, bool, TData> LoginInput = null!;
-    public Func<JObject, LegacyLaunchDevicePrompt> DeviceLoginPrompt = null!;
-    public Action<MicrosoftLoginFailure>? ShowMicrosoftLoginFailure;
+    public Action<MicrosoftDeviceChallenge>? PresentDeviceChallenge;
+    public Func<MicrosoftAccountIssue, bool>? ResolveAccountIssue;
+    public Func<Applications.AccountRequests>? AccountRequests;
     public Func<LegacyLaunchRequest, string> Request = null!;
     public Func<string> OAuthClientId = null!, TempFolder = null!, PureFolder = null!, ExecutablePath = null!, OsDrive = null!;
     public Func<string> VersionDisplay = null!, VersionCode = null!;
@@ -71,6 +77,8 @@ public sealed class LegacyLaunchHost<TInstance, TOptions, TData, TServer, TMicro
     public Func<ProcessStartInfo, Process> StartProcess = null!;
     public Func<ILegacyLaunchLoginResult, Java, ProcessStartInfo, CancellationToken, Applications.LocalSkinServiceProcess?>? PrepareLocalSkin;
     public Func<string, bool, string> ArgumentReplace = null!;
+    public Func<string, TInstance, object?>? ReadSafeArgumentSetting;
+    public Func<string, bool, Applications.LaunchRequest, McVersion, IReadOnlyDictionary<string, string?>, string>? ReplaceLaunchArgument;
     public Func<string, char, string> FilterAccessToken = null!, FilterUserName = null!;
     public Func<TInstance, bool, IEnumerable<LegacyMinecraftLibrary>> Libraries = null!;
     public Func<JToken, bool> JsonRuleCheck = null!;
@@ -92,9 +100,9 @@ public sealed class LegacyLaunchHost<TInstance, TOptions, TData, TServer, TMicro
     public Func<string, IList<LegacyLaunchStep>, LegacyLaunchOperation> CreateCombo = null!;
     public Action<LegacyLaunchOperation> StoreLaunchOperation = null!, AddTaskbar = null!;
     public Func<TInstance, string, string, LegacyLaunchDependencyContext> DependencyContext = null!;
-    public Func<LegacyLaunchDependencyReport, LegacyLaunchDependencyPlan?, bool, int> ConfirmDependencies = null!;
-    public Action<TInstance> OpenMods = null!;
-    public Action MemoryOptimize = null!;
+    public Func<LegacyLaunchDependencyReport, LegacyLaunchDependencyPlan?, bool, CancellationToken, Applications.DependencyDecision>? DecideDependencies;
+    public Action<TInstance>? DependencyManagementRequested;
+    public Action? MemoryOptimize;
     public Func<int, int, int> RandomInteger = null!;
     public Action<string, CancellationToken> RecoverWorlds = null!;
     public Func<TInstance, PersonalOptionsSessionData> PreparePersonal = null!;
@@ -108,6 +116,4 @@ public sealed class LegacyLaunchHost<TInstance, TOptions, TData, TServer, TMicro
     public Func<LegacyLaunchTask<Process, int>, TInstance, string, Action<Process>, Action, string, TWatcher> CreateWatcher = null!;
     public Func<TWatcher, int> WatcherState = null!;
     public Func<TWatcher, int, int>? WaitForWatcherStartup;
-    public Func<bool> MusicPause = null!, MusicResume = null!;
-    public Action EndProgram = null!, HideLauncher = null!, MinimizeLauncher = null!;
 }

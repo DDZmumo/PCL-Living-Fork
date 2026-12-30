@@ -17,15 +17,15 @@ namespace PCL
             Identify = new Func<string>(() => ModBase.Identify),
             RegistryFolder = new Func<string>(() => ModSecret.RegFolder),
             ReadIni = new Func<string, string, string, string>((File, Key, Fallback) => ModBase.ReadIni(File, Key, Fallback)),
-            WriteIni = new Action<string, string, string>((File, Key, Value) => ModBase.WriteIni(File, Key, Value)),
-            DeleteIni = new Action<string, string>((File, Key) => ModBase.DeleteIniKey(File, Key)),
+            WriteIni = (File, Key, Value) => ModBase.WriteSettingIni(File, Key, Value),
+            DeleteIni = (File, Key) => ModBase.WriteSettingIni(File, Key, null),
             ValidateInstanceConfiguration = ValidateInstanceConfiguration,
             InstanceCacheKey = Instance => Instance.PathVersion + Instance.Config.PreferenceCacheNamespace,
             ValidateInstanceSettingWrite = (Instance, Key) => MmcIniConfiguration.ValidatePreferenceWrite(Instance.Config, Key),
             ReadInstanceIni = (Instance, Key, Fallback) => MmcIniConfiguration.WithInstanceContext<string>(Instance.Config, () => ModBase.ReadIni(Instance.PathVersion + "PCL\\Setup.ini", Key, Fallback)),
             HasInstanceIni = (Instance, Key) => MmcIniConfiguration.WithInstanceContext<bool>(Instance.Config, () => ModBase.HasIniKey(Instance.PathVersion + "PCL\\Setup.ini", Key)),
-            WriteInstanceIni = (Instance, Key, Value) => MmcIniConfiguration.WithInstanceContext(Instance.Config, () => ModBase.WriteIni(Instance.PathVersion + "PCL\\Setup.ini", Key, Value)),
-            DeleteInstanceIni = (Instance, Key) => MmcIniConfiguration.WithInstanceContext(Instance.Config, () => ModBase.DeleteIniKey(Instance.PathVersion + "PCL\\Setup.ini", Key)),
+            WriteInstanceIni = (Instance, Key, Value) => MmcIniConfiguration.WithInstanceContext(Instance.Config, () => ModBase.WriteSettingIni(Instance.PathVersion + "PCL\\Setup.ini", Key, Value)),
+            DeleteInstanceIni = (Instance, Key) => MmcIniConfiguration.WithInstanceContext(Instance.Config, () => ModBase.WriteSettingIni(Instance.PathVersion + "PCL\\Setup.ini", Key, null)),
             HasIni = new Func<string, string, bool>((File, Key) => ModBase.HasIniKey(File, Key)),
             ReadRegistry = (Folder, Key, Fallback) => LfRegistry.ReadRegistry(Folder, Key, Fallback),
             WriteRegistry = LfRegistry.WriteRegistry,
@@ -215,6 +215,7 @@ namespace PCL
             public Setting(string Key, object Value, Sources Source = Sources.Normal, bool Encrypted = false, Action<object> OnChanged = null) : base(Key, Value, Encrypted, OnChanged, (ErrorValue, Message) => Logger.Error(ErrorValue, Message))
             {
                 this.Source = Source;
+                LauncherApplicationServices.Session.Settings.Bind(this);
             }
             public override LegacySettingSource GetSourceCode()
             {
@@ -246,14 +247,17 @@ namespace PCL
             }
         }
 
-        internal static void SaveInitialShellStyle(int style) => Backend.SetQuietly("UiShellStyle", style);
+        internal static void SaveInitialShellStyle(int style) => SaveShellStyle(style);
+        internal static void SaveShellStyle(int style) => Backend.SaveShellStyle(style);
         internal static void SaveCustomColors(string value) => Backend.SaveCustomColors(value);
 
         public static void Set(string Key, object Value, ModMinecraft.McInstance Instance = null)
         {
             if (PCLCS.PackGuard.ProtectsSetting(Key)) return;
             Key = Scope(Key);
-            if (RetiredLoginDefault(Key) is null && InstanceLogin.Override(Key) is null) Backend.Set(Key, Value, Instance);
+            if (RetiredLoginDefault(Key) is not null || InstanceLogin.Override(Key) is not null) return;
+            if (ChangesAccount(Key)) ChangeAccountSetting(Key, () => Backend.Set(Key, Value, Instance));
+            else Backend.Set(Key, Value, Instance);
         }
         public static void SetInstanceUserPreference(string Key, object Value, ModMinecraft.McInstance Instance = null)
         {
@@ -273,7 +277,9 @@ namespace PCL
         {
             if (PCLCS.PackGuard.ProtectsSetting(Key)) return;
             Key = Scope(Key);
-            if (RetiredLoginDefault(Key) is null && InstanceLogin.Override(Key) is null) Backend.SetSafe(Key, Value, Instance);
+            if (RetiredLoginDefault(Key) is not null || InstanceLogin.Override(Key) is not null) return;
+            if (Key is "LoginType" or "LfSkinSiteActive") ChangeAccountSetting(Key, () => Backend.SetSafe(Key, Value, Instance));
+            else Backend.SetSafe(Key, Value, Instance);
         }
 
         // Imported legacy login values must never reactivate a server or overwrite LF accounts.
@@ -305,6 +311,7 @@ namespace PCL
         public static void Reset(string Key, ModMinecraft.McInstance Instance = null)
         {
             if (PCLCS.PackGuard.ProtectsSetting(Key)) return;
+            if (ChangesAccount(Key)) { LauncherApplicationServices.Session.Accounts.Change(() => Backend.Reset(Key, Instance)); return; }
             if (ShellScopedSettings.IsScoped(Key)) Backend.ResetSavedPreference(Scope(Key));
             else Backend.Reset(Key, Instance);
         }

@@ -140,8 +140,10 @@ public sealed partial class LegacyNetworkRuntime<TSource, TThread, TFile, TDownl
                     return;
                 }
 
+                var directories = new Dictionary<string, Applications.DirectoryBinding>(StringComparer.OrdinalIgnoreCase);
                 foreach (TFile file in owner.CoreFiles)
                 {
+                    if (LoadCode(owner.State) != 1) return;
                     if (file is null)
                         throw new ArgumentException("存在空文件请求！");
                     foreach (TSource source in file.Sources)
@@ -160,7 +162,12 @@ public sealed partial class LegacyNetworkRuntime<TSource, TThread, TFile, TDownl
                         throw new ArgumentException("输入的本地文件地址不正确：" + file.LocalPath);
                     if (file.LocalPath.EndsWithF("\\"))
                         throw new ArgumentException("请输入含文件名的完整文件路径：" + file.LocalPath);
-                    DirectoryUtils.Create(PathUtils.RemoveLastPart(file.LocalPath));
+                    string parent = Path.GetDirectoryName(Path.GetFullPath(file.LocalPath))!;
+                    if (!directories.TryGetValue(parent, out var directory)) {
+                        DirectoryUtils.Create(parent);
+                        directories[parent] = directory = Applications.DirectoryBinding.Capture(parent);
+                    }
+                    file.Publication ??= new DownloadPublication(file.LocalPath, directory);
                 }
 
                 List<TFile> newFiles = Host.Manager().Start(owner);
@@ -210,6 +217,11 @@ public sealed partial class LegacyNetworkRuntime<TSource, TThread, TFile, TDownl
             }
         }, "L/下载 " + owner.Uuid, ThreadPriority.Normal, startWork);
         startWork = null;
+        } catch (Exception error) {
+            // Thread creation can fail before the initializer body runs.
+            // Release all unstarted file writers and expose a real terminal state.
+            OnDownloadFail(owner, [error]);
+            throw;
         } finally { startWork?.Dispose(); }
     }
 
@@ -238,8 +250,16 @@ public sealed partial class LegacyNetworkRuntime<TSource, TThread, TFile, TDownl
                     file.IsCopy = true;
                     try
                     {
-                        FileUtils.Copy(target, file.LocalPath);
-                        file.Finish(false);
+                        var destination = file.Publication ??= new DownloadPublication(file.LocalPath);
+                        if (PathUtils.IsSame(target, file.LocalPath)) file.CompleteFile(destination.Validate, false);
+                        else {
+                            using var candidate = destination.Stage(output => {
+                                using Stream source = FileUtils.ReadAsStream(target);
+                                source.CopyTo(output);
+                            });
+                            if (file.Check.Check(candidate.Path) is { } problem) throw new IOException(problem);
+                            file.CompleteFile(candidate.Publish, false);
+                        }
                         continue;
                     }
                     catch
@@ -360,13 +380,11 @@ public sealed partial class LegacyNetworkRuntime<TSource, TThread, TFile, TDownl
 
     public void OnDownloadFinish(TDownload owner)
     {
+        long generation = owner.RunGeneration;
         owner.CorePreviewFinish();
-        lock (owner.LockState)
-        {
-            if (LoadCode(owner.State) > 1)
-                return;
-            owner.State = LoadStateValue(2);
-        }
+        // The manager may complete a directly registered, still-waiting owner.
+        // The next loader can request input synchronously on this same thread.
+        owner.FinishTask(() => owner.RunGeneration == generation, allowWaiting: true);
     }
 
     public void OnDownloadFileFail(TDownload owner, TFile file)

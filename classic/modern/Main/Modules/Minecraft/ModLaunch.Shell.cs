@@ -1,22 +1,21 @@
 using System;
-using LaunchHost = global::PCLCS.LegacyLaunchHost<global::PCL.ModMinecraft.McInstance, global::PCL.ModLaunch.McLaunchOptions, global::PCL.ModLaunch.McLoginData, global::PCL.ModLaunch.McLoginServer, global::PCL.ModLaunch.McLoginMs, global::PCL.ModLaunch.McLoginLegacy, global::PCL.ModWatcher.Watcher>;
 
 namespace PCL
 {
     public static partial class ModLaunch
     {
-        private static void BindLaunchShell(LaunchHost host)
+        private static void BindLaunchShell(DesktopLaunchHost host)
         {
-            host.RefreshButtons = new Action(() => global::PCL.ModMain.FrmLaunchLeft.RefreshButtonsUI());
-            host.RefreshPageAfterSwitch = new Action(() => global::PCL.ModMain.FrmLaunchLeft.RefreshPage(false, false));
-            host.LoginPage = new Action(() => global::PCL.ModMain.FrmLaunchLeft.PageChangeToLogin());
-            host.ClearLaunchLog = new Action(() => global::PCL.ModMain.FrmLaunchRight.LabLog.Text = "");
-            host.LaunchingPage = new Action(() => global::PCL.ModMain.FrmLaunchLeft.PageChangeToLaunching());
+            host.RefreshButtons = new Action(() => global::PCL.ModMain.FrmLaunchLeft?.RefreshButtonsUI());
+            host.RefreshPageAfterSwitch = new Action(() => global::PCL.ModMain.FrmLaunchLeft?.RefreshPage(false, false));
+            host.LoginPage = new Action(() => global::PCL.ModMain.FrmLaunchLeft?.PageChangeToLogin());
+            host.ClearLaunchLog = new Action(() => { if (ModMain.FrmLaunchRight is { } page) page.LabLog.Text = ""; });
+            host.LaunchingPage = new Action(() => global::PCL.ModMain.FrmLaunchLeft?.PageChangeToLaunching());
             host.RefreshLaunching = () => ModMain.FrmLaunchLeft?.RequestLaunchingRefresh();
             host.RefreshRecentVisibility = new Action(() => global::PCL.ModMain.FrmLaunchRight?.UpdateRecentWorldVisibility());
-            host.RefreshLoginPage = new Action(() => global::PCL.ModMain.FrmLaunchLeft.RefreshPage(true, false));
+            host.RefreshLoginPage = new Action(() => global::PCL.ModMain.FrmLaunchLeft?.RefreshPage(true, false));
             host.RefreshRecentWorlds = new Action(() => global::PCL.ModMain.FrmLaunchRight?.RefreshRecentWorlds());
-            host.AppendLog = new Action<global::System.String>(Text => global::PCL.ModMain.FrmLaunchRight.LabLog.AppendText(Text));
+            host.AppendLog = new Action<global::System.String>(Text => global::PCL.ModMain.FrmLaunchRight?.LabLog.AppendText(Text));
             host.RamGb = new Func<global::PCL.ModMinecraft.McInstance, global::System.Double>(Instance => global::PCL.PageInstanceSetup.GetRam(Instance));
         }
 

@@ -20,7 +20,7 @@ namespace PCL;
 /// The launch page's account area, laid out like the original LF login area: the 正版 / 离线 / 外置登录 tabs on top,
 /// the skin head with its soft shadow, the player name and method, and the small icon bar under it. The account
 /// system behind it is the new one: several saved accounts per method, Yggdrasil sites with characters, and the skin
-/// library. The original login pages stay alive in a hidden holder; they own sessions, loaders and skins.
+/// library. The legacy input controls remain available to the classic adapter.
 /// </summary>
 internal sealed class ClassicAccountPanel : Grid
 {
@@ -142,7 +142,7 @@ internal sealed class ClassicAccountPanel : Grid
     /// <summary>Replaces the launch page's original login tabs and forms with the account panel.</summary>
     internal static void Install(PageLaunchLeft page)
     {
-        // Keep the original parts measured and alive but invisible; they are the state owners of every login method.
+        // Keep the original input controls measured and alive but invisible.
         var holder = new Canvas { Visibility = Visibility.Hidden, IsHitTestVisible = false, ClipToBounds = true, Width = 0, Height = 0 };
         var loginHost = (UIElement)LogicalTreeHelper.GetParent(page.PanLogin);
         foreach (UIElement part in new[] { page.PanTypeOne, page.PanType, loginHost }) {
@@ -171,11 +171,16 @@ internal sealed class ClassicAccountPanel : Grid
 
         if (!ReferenceEquals(_avatar.Source, identity.Avatar)) _avatar.Source = identity.Avatar;
         _placeholder.Visibility = identity.Avatar is null ? Visibility.Visible : Visibility.Collapsed;
-        double? progress = method == AccountMethod.Microsoft ? ClassicAccountOps.MicrosoftLoginProgress() : null;
+        var login = LauncherApplicationServices.Session.Accounts.ReadSnapshot() is {
+            Provider: PCLCS.Applications.AccountProvider.Microsoft or PCLCS.Applications.AccountProvider.Auth, Task.WorkloadActive: true
+        } active ? active : null;
+        double? progress = login?.Task.Progress;
         // Keep login progress responsive while avoiding repeated credential/skin reads at rest.
         var interval = TimeSpan.FromMilliseconds(progress != null || _shownKey != identity.Key ? 700 : 2000);
         if (_poll.Interval != interval) _poll.Interval = interval;
-        _progress.Text = progress is { } value ? $"正在登录 Microsoft 账号… {value:P0}" : "";
+        _progress.Text = progress is { } value ? login!.Task.CanCancel
+            ? login.Provider == PCLCS.Applications.AccountProvider.Microsoft ? $"正在登录 Microsoft 账号… {value:P0}" : $"正在验证外置登录角色… {value:P0}"
+            : LauncherText.Get("正在取消登录…") : "";
         _progress.Visibility = progress is null ? Visibility.Collapsed : Visibility.Visible;
 
         // Signed out: one clear next step where the original page had its login form.
@@ -185,7 +190,11 @@ internal sealed class ClassicAccountPanel : Grid
             _ => ("选择外置登录角色", (Action)(() => ClassicAccountsPage.Open(ModMain.FrmMain, ClassicAccountsPage.Section.External)))
         };
         _primaryAction = InstanceLogin.Fixed ? OpenPage : action;
-        _primary.Visibility = label is null || progress is not null ? Visibility.Collapsed : Visibility.Visible;
+        if (login != null) {
+            label = login.Task.CanCancel ? LauncherText.Get("取消登录") : null;
+            _primaryAction = () => LauncherApplicationServices.Session.Accounts.RequestCancellation(login.Generation);
+        }
+        _primary.Visibility = label is null ? Visibility.Collapsed : Visibility.Visible;
         if (label is not null && _primary.Text != label) _primary.Text = label;
         _edit.Visibility = ClassicAccountOps.EditMenu(_source) is null ? Visibility.Collapsed : Visibility.Visible;
 

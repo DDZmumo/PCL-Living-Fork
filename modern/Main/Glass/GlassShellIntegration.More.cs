@@ -2,6 +2,7 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using PCLCS.Applications;
 using PCLLF.Wpf.Glass;
 using Page = PCL.FormMain.PageType;
 using Sub = PCL.FormMain.PageSubType;

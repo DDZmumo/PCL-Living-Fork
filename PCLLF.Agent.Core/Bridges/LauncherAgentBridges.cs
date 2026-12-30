@@ -454,4 +454,5 @@ public sealed class LauncherAgentHostBridges
     public ILauncherDiagnosticsBridge? Diagnostics { get; init; }
     public ISystemPlatformBridge? Platform { get; init; }
     public IWorldPreviewBridge? WorldPreview { get; init; }
+    public ILauncherRepairHost? RepairHost { get; init; }
 }

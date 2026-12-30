@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MPL-2.0
-"""Inventory Phase 1 C# boundaries in the checkout. Use --semantic to also compile and classify imports on Windows."""
+"""Inventory Phase 1 C# boundaries in the checkout. Use --semantic to also compile and classify imports with the installed .NET SDK."""
 from __future__ import annotations
 
 import argparse
@@ -18,6 +18,9 @@ ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "artifacts/phase1/boundaries"
 PROJECTS = {
     "core": "modern/Core/PCLLF.Core.csproj",
+    "windows": "PCLLF.Platform.Windows/PCLLF.Platform.Windows.csproj",
+    "host": "desktop/Host/PCLLF.WpfHost.csproj",
+    "shared-wpf": "desktop/Wpf.Shared/PCLLF.Wpf.Shared.csproj",
     "modern-main": "modern/Main/PCL-Living-Fork.Modern.csproj",
     "classic-main": "classic/modern/Main/PCLLF.Classic.csproj",
     "modern-wpf": "PCLLF.WPF.Core/PCLLF.WPF.Core.csproj",
@@ -26,7 +29,7 @@ PROJECTS = {
     "classic-presentation": "classic/modern/Presentation/PCLLF.Classic.Presentation.csproj",
 }
 SCOPES = (
-    "PCLCS", "modern/Main/Modules", "classic/modern/Main/Modules",
+    "PCLCS", "PCLLF.Platform.Windows", "desktop/Shared", "desktop/Host", "desktop/Wpf.Shared", "modern/Main/Modules", "classic/modern/Main/Modules",
     "modern/Main/Application", "classic/modern/Main/Application",
     "PCLLF.WPF.Core", "classic/PCLLF.WPF.Core", "presentation", "classic/presentation",
     "modern/Presentation", "classic/modern/Presentation",
@@ -173,7 +176,7 @@ public sealed class ImportObserver : DiagnosticAnalyzer {
 
 
 def run(*command, data=None):
-    return subprocess.check_output(command, cwd=ROOT, input=data, encoding="utf-8")
+    return subprocess.run(command, cwd=ROOT, input=data, encoding="utf-8", check=True, stdout=subprocess.PIPE).stdout
 
 
 def sdk_paths(explicit):
@@ -268,7 +271,8 @@ def semantic_imports(dotnet, sdk, configuration, projects, hits, destination):
         xml.ElementTree(project).write(targets, encoding="utf-8")
         log = destination / "semantic-build.log"
         with log.open("wb") as stream:
-            process = subprocess.run([dotnet, "build", PROJECTS["modern-main"], "-c", configuration,
+            process = subprocess.run([dotnet, "build", PROJECTS["host"], "-c", configuration,
+                *([] if os.name == "nt" else ["-p:EnableWindowsTargeting=true", "-p:RuntimeIdentifier=win-x64"]),
                 "--disable-build-servers", "-m:1", "-v:q", "-p:UseSharedCompilation=false",
                 "-p:RunAnalyzers=true", "-p:ContinuousIntegrationBuild=true",
                 f"-p:CustomAfterMicrosoftCommonTargets={targets}",
@@ -338,8 +342,6 @@ def main():
     parser.add_argument("--output", type=Path, help="Directory for the JSON and CSV reports")
     parser.add_argument("--configuration", default="Release", choices=["Debug", "Release", "Snapshot"])
     args = parser.parse_args()
-    if args.semantic and os.name != "nt":
-        parser.error("--semantic requires the Windows WPF toolchain")
     destination = (args.output or (OUTPUT.with_name("boundaries-semantic") if args.semantic else OUTPUT)).resolve()
     if not args.semantic and (destination / "imports.csv").exists():
         parser.error("A semantic report already exists here. Use --semantic or choose another --output.")

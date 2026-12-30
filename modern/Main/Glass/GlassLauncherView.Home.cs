@@ -145,7 +145,7 @@ public partial class GlassLauncherView
         if (_fallbackInstanceIcon != null) return _fallbackInstanceIcon;
         try
         {
-            var image = new BitmapImage(new Uri("pack://application:,,,/LivingPCL;component/Images/Blocks/Grass.png", UriKind.Absolute));
+            var image = new BitmapImage(new Uri("pack://application:,,,/PCLLF.Modern;component/Images/Blocks/Grass.png", UriKind.Absolute));
             if (image.CanFreeze) image.Freeze();
             _fallbackInstanceIcon = image;
         }

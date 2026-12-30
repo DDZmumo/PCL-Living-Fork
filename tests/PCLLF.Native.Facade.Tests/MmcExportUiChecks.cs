@@ -23,7 +23,7 @@ internal static class MmcExportUiChecks {
         private readonly Dictionary<PropertyInfo, object?> previous = [];
         private readonly ConcurrentQueue<ModLoader.LoaderCombo<string>> tasks = new();
         private readonly ConcurrentQueue<MmcInstanceExportResult> results = new();
-        private readonly LegacyLoaderHost<ModLoader.LoaderBase, ModBase.LoadState, LauncherLoadingState> scheduler;
+        private readonly ModLoader.DesktopLoaderHost scheduler;
         private readonly Action previousRefresh;
         private Func<MmcInstanceExportPreview, bool> confirm = _ => true;
         private Action<ModLoader.LoaderCombo<string>>? registered;
@@ -31,7 +31,7 @@ internal static class MmcExportUiChecks {
         private Action? published;
         internal Scope(FileTaskScope files) {
             this.files = files;
-            scheduler = (LegacyLoaderHost<ModLoader.LoaderBase, ModBase.LoadState, LauncherLoadingState>)Native.Field(typeof(ModLoader), "NativeLoaderHost").GetValue(null)!;
+            scheduler = ModLoader.Desktop;
             previousRefresh = scheduler.RefreshExtraDownload; scheduler.RefreshExtraDownload = () => { };
             Set("RegisterTask", new Action<ModLoader.LoaderCombo<string>>(task => { tasks.Enqueue(task); ModLoader.LoaderTaskbar.Add(task); registered?.Invoke(task); }));
             Set("ConfirmPreview", new Func<MmcInstanceExportPreview, bool>(preview => confirm(preview)));

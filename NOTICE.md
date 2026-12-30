@@ -53,7 +53,7 @@ Minecraft、Mojang 和 Microsoft 的名称与相关资产归相应权利人所�
 
 ### 启动器图标来源
 
-`modern/Main/Images/Branding/PCLLF.svg` 与 `PCLLF.png` 由维护者在 2026 年 11 月 16 日提供，并明确指定用于启动器图标。保留两份原始文件；同目录的 PNG／ICO 尺寸导出和 `PCLLF.Logo.xaml` 矢量呈现保持同一图案。界面中的单色矢量随主题前景色显示。这些图形资产不属于 MPL 源码授权范围。
+`modern/Main/Images/Branding/PCLLF.svg` 与 `PCLLF.png` 由维护者在 2026 年 11 月 16 日提供，并明确指定用于启动器图标。保留两份原始文件；`desktop/Shared/Main/Images/Branding` 的 PNG／ICO 尺寸导出和原目录的 `PCLLF.Logo.xaml` 矢量呈现保持同一图案。界面中的单色矢量随主题前景色显示。这些图形资产不属于 MPL 源码授权范围。
 
 ## 本地修改范围
 

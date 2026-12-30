@@ -6,7 +6,7 @@ namespace PCL
 {
     public partial class Settings
     {
-        private static readonly object SharedAccountSync = new object();
+        private static readonly object SharedAccountSync = LauncherApplicationServices.Session.Accounts.SyncRoot;
 
         internal static Dictionary<string, string> PlanLegacyMicrosoftUpgrade(IDictionary<string, string> Raw, string DeviceIdentify)
         {
@@ -39,20 +39,32 @@ namespace PCL
         }
         public static JObject UpdateMicrosoftAccounts(Action<JObject> Change)
         {
-            return Backend.UpdateMicrosoftAccounts(Change);
+            JObject result = null;
+            LauncherApplicationServices.Session.Accounts.Change(() => result = Backend.UpdateMicrosoftAccounts(Change));
+            return result;
         }
         public static void SaveMicrosoftSession(IDictionary<string, object> Values, string PreviousName, Func<bool> Canceled = null)
+        {
+            LauncherApplicationServices.Session.Accounts.Change(() => CommitMicrosoftSession(Values, PreviousName, Canceled));
+        }
+        // The provider already owns AccountRequest.Commit and its generation.
+        internal static void CommitMicrosoftSession(IDictionary<string, object> Values, string PreviousName, Func<bool> Canceled)
         {
             Backend.SaveMicrosoftSession(Values, PreviousName, Canceled);
         }
         public static void SaveAccountGroup(IDictionary<string, object> Values, Func<bool> Canceled = null)
         {
-            Backend.SaveAccountGroup(Values, Canceled);
+            if (System.Linq.Enumerable.Any(Values.Keys, ChangesAccount))
+                LauncherApplicationServices.Session.Accounts.Change(() => Backend.SaveAccountGroup(Values, Canceled));
+            else Backend.SaveAccountGroup(Values, Canceled);
         }
         public static List<string> UpdateLegacyNames(Action<List<string>> Change)
         {
-            return Backend.UpdateLegacyNames(Change);
+            List<string> result = null;
+            LauncherApplicationServices.Session.Accounts.Change(() => result = Backend.UpdateLegacyNames(Change));
+            return result;
         }
+        internal static void CommitLegacyName(Action<List<string>> change) => Backend.UpdateLegacyNames(change);
         public static Dictionary<string, string> UpdateServerAccounts(string Token, string Name, string Password, bool Remove)
         {
             return Backend.UpdateServerAccounts(Token, Name, Password, Remove);

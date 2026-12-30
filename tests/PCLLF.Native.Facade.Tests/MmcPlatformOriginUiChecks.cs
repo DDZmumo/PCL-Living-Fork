@@ -63,7 +63,7 @@ internal static class MmcPlatformOriginUiChecks {
         }, MmcPlatformApiPolicy.ForLoopbackFixtures(new("http://127.0.0.1:1/v2/"), new("http://127.0.0.1:1/v1/")));
         Type ui = Native.Type("PCL.MmcPlatformOriginUi"), updates = Native.Type("PCL.MmcPackageUpdateUi");
         var register = Native.Property(ui, "RegisterTask"); object? oldRegister = register.GetValue(null);
-        var scheduler = (LegacyLoaderHost<ModLoader.LoaderBase, ModBase.LoadState, LauncherLoadingState>)Native.Field(typeof(ModLoader), "NativeLoaderHost").GetValue(null)!;
+        var scheduler = ModLoader.Desktop;
         Action oldRefresh = scheduler.RefreshExtraDownload; ModLoader.LoaderCombo<string>? actual = null;
         try {
             scheduler.RefreshExtraDownload = () => { };

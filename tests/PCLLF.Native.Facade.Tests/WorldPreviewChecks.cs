@@ -7,6 +7,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using fNbt;
 using PCL;
+using PCLCS.Applications;
 using System.Windows.Interop;
 using System.Windows.Input;
 using System.Windows.Automation;
@@ -20,6 +21,53 @@ namespace PCLLF.Native.Facade.Tests;
 
 internal static class WorldPreviewChecks
 {
+    internal static void Navigation(FixtureEnvironment environment) =>
+        GlassWindowIntegrationChecks.Run(environment, instanceCheck: (window, view, root, setPage) =>
+        {
+            const string setting = "UiHiddenOtherWorldExplorer";
+            var cache = Settings.Entries[setting].ValueCache;
+            bool hadSetting = cache.TryGetValue("", out var previous);
+            bool reveal = LauncherAppearanceSettings.HiddenForceShow;
+            try
+            {
+                var original = view.PageContentHost.Content;
+                var originalRoute = window.PageCurrent;
+                var request = new WorldSeedRequest(654, "1.21.4", 16, -20, null, 48, 96, -1,
+                    Configuration: new(root, true));
+                LauncherAppearanceSettings.HiddenForceShow = false;
+                Native.Cache(setting, true);
+                Native.Check(!window.OpenWorldExplorer(request) && ReferenceEquals(view.PageContentHost.Content, original) &&
+                    ReferenceEquals(window.PageCurrent, originalRoute), "A hidden world route replaced the current page.");
+
+                Native.Cache(setting, false);
+                setPage((int)FormMain.PageType.Other);
+                Native.Check(window.OpenWorldExplorer(request), "The modern explorer rejected a visible route.");
+                var first = view.PageContentHost.Content as GlassWorldExplorerPage
+                    ?? throw new InvalidOperationException("The modern explorer did not mount the request.");
+                VisualAssetChecks.Pump(() => Native.Get(first, "map") is HybridMapViewport { Dimension: WorldDimension.Nether, X: 48, Z: 96 },
+                    "focus the requested seed coordinate");
+                Native.Check(Native.Get(first, "stage") is GlassVoxelStage { ForceCpu: true },
+                    "The explorer ignored the originating renderer policy.");
+                var second = request with { Seed = 655 };
+                Native.Cache(setting, true);
+                Native.Check(!window.OpenWorldExplorer(second) && ReferenceEquals(first, view.PageContentHost.Content) &&
+                    !(bool)Native.Get(first, "disposed")!, "A rejected seed replacement closed the live map.");
+                Native.Cache(setting, false);
+                Native.Check(window.OpenWorldExplorer(second) && !ReferenceEquals(first, view.PageContentHost.Content) &&
+                    (bool)Native.Get(first, "disposed")!, "The explorer reused or retained the previous seed view.");
+                var last = (GlassWorldExplorerPage)view.PageContentHost.Content;
+                Native.Check(((TextBox)Native.Get(last, "seed")!).Text == "655", "A new request on the same route used an old seed.");
+                setPage((int)FormMain.PageType.Launch);
+                window.PageChange(FormMain.PageType.Launch);
+                VisualAssetChecks.Pump(() => (bool)Native.Get(last, "disposed")!, "release the explorer when leaving");
+            }
+            finally
+            {
+                LauncherAppearanceSettings.HiddenForceShow = reveal;
+                if (hadSetting) cache[""] = previous!; else cache.TryRemove("", out _);
+            }
+        });
+
     internal static void Run(FixtureEnvironment environment)
     {
         using var scope = new FileTaskScope(environment);
@@ -88,6 +136,8 @@ internal static class WorldPreviewChecks
         var level = new NbtFile(new NbtCompound("") { new NbtCompound("Data") { new NbtString("LevelName", "测试地图"), new NbtLong("RandomSeed", 12345) } });
         level.SaveToFile(Path.Combine(folder, "level.dat"), NbtCompression.GZip);
         var entry = new InstanceResourceEntry { Name = "preview", FullPath = folder, IsDirectory = true, CreatedUtc = Directory.GetCreationTimeUtc(folder) };
+        PreviewSelection Selection(bool forceCpu = false) => LauncherApplicationServices.Session.SelectPreview(new(game, forceCpu),
+            new(instance.Name, instance.PathVersion, instance.PathIndie), entry);
         using var preview = new GlassWorldExplorerPage(instance, entry, () => { });
         // Host the visual tree without taking Application.MainWindow from the shell tests.
         using var window = new HwndSource(new HwndSourceParameters("World preview fixture", real == null ? 850 : 1410, real == null ? 600 : 890)
@@ -109,7 +159,6 @@ internal static class WorldPreviewChecks
         try
         {
             if (Environment.GetEnvironmentVariable("PCLLF_PAGE_MEMORY") == "1") {
-                LauncherEntryPoint.ConfigureClassic();
                 ModFavoriteChecks.SamplePreview("initial");
                 foreach (bool classicStyle in new[] { true, false }) {
                     var refs = new List<WeakReference>();
@@ -126,9 +175,10 @@ internal static class WorldPreviewChecks
             }
             [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
             void CycleMap(bool classicStyle, List<WeakReference> refs, List<WeakReference> pages, List<WeakReference> viewers) {
-                using var page = classicStyle
-                    ? (GlassWorldExplorerPage)classic::PCLLF.Classic.ClassicFrontend.WorldFactory!(new(instance.Name, instance.PathVersion, instance.PathIndie, () => null, entry, () => { }))
+                using IDisposable lifetime = classicStyle
+                    ? classic::PCL.ClassicWorldPage.Create(Selection(), () => { })
                     : new GlassWorldExplorerPage(instance, entry, () => { });
+                var page = (FrameworkElement)lifetime;
                 window.RootVisual = page;
                 VisualAssetChecks.Pump(() => Status(page) == "存档实景", "map load", 10000);
                 var viewport = (HybridMapViewport)Native.Get(page, "map")!;
@@ -144,13 +194,13 @@ internal static class WorldPreviewChecks
                 viewers.Add(new WeakReference(viewport));
                 refs.Add(new WeakReference(viewport.Frame!.View.Volume));
                 window.RootVisual = null;
-                page.Dispose();
+                lifetime.Dispose();
                 Native.Check(viewport.TileBytes == 0 && viewport.ChunkBytes == 0 && !viewport.HasFrame, "Scene retained after closing");
             }
             window.RootVisual = preview;
-            string Status(GlassWorldExplorerPage page) => ((TextBlock)Native.Get(page, "status")!).Text;
+            string Status(FrameworkElement page) => ((TextBlock)Native.Get(page, "status")!).Text;
             VisualAssetChecks.Pump(() => Status(preview) == "存档实景", "read save in WPF", timeout: 15000);
-            void CheckSliceHint(GlassWorldExplorerPage page)
+            void CheckSliceHint(FrameworkElement page)
             {
                 page.UpdateLayout();
                 var slider = (Slider)Native.Get(page, "slice")!;
@@ -264,18 +314,39 @@ internal static class WorldPreviewChecks
             }
             preview.Dispose();
             Native.Check(local.TileBytes == 0 && local.ChunkBytes == 0, "released scene memory");
-            LauncherEntryPoint.ConfigureClassic();
-            var factory = classic::PCLLF.Classic.ClassicFrontend.WorldFactory!;
-            using (var save = (GlassWorldExplorerPage)factory(new(instance.Name, instance.PathVersion, instance.PathIndie, () => null, entry, () => { })))
+            var classicPage = new classic::PCL.ClassicWorldPage();
+            int closes = 0, attempts = 0;
+            bool Navigate(WorldSeedRequest request)
+            {
+                attempts++;
+                Native.Check(request.Seed == 12345 && request.Instance?.PathIndie == instance.PathIndie &&
+                    request.SaveFolder == folder && request.Configuration == new PreviewConfiguration(game, true),
+                    "The save → explorer route changed the selected instance or CPU policy.");
+                return classicPage.TryOpen(request, () => attempts > 1);
+            }
+            using (var save = classic::PCL.ClassicWorldPage.Create(Selection(forceCpu: true), () => closes++, Navigate))
             {
                 window.RootVisual = save;
                 VisualAssetChecks.Pump(() => Status(save) == "存档实景", "classic save preview", 15000);
                 Native.Check(((TextBlock)Native.Get(save, "title")!).Text == "测试地图", "Classic save picked the wrong instance.");
+                var explore = (Button)Native.Get(save, "exploreButton")!;
+                explore.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Native.Check(closes == 0 && classicPage.Child == null && Native.Get(save, "map") is HybridMapViewport,
+                    "A rejected explorer route closed the active save.");
+                explore.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                explore.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Native.Check(closes == 1 && attempts == 2, "A repeated explore action opened or closed the save twice.");
             }
-            var classicPage = new classic::PCL.ClassicWorldPage();
             classicPage.Open();
             window.RootVisual = classicPage;
-            var classicExplorer = (GlassWorldExplorerPage)classicPage.Child;
+            var classicExplorer = classicPage.Child as classic::PCL.GlassWorldExplorerPage
+                ?? throw new InvalidOperationException("The classic explorer did not mount the selected seed.");
+            Native.Check(((TextBox)Native.Get(classicExplorer, "seed")!).Text == "12345" &&
+                Native.Get(classicExplorer, "stage") is classic::PCL.GlassVoxelStage { ForceCpu: true },
+                "The classic page replaced a prepared request with its default explorer.");
+            Native.Check(!classicPage.TryOpen(new(7, null, null, null, null), () => false) &&
+                ReferenceEquals(classicExplorer, classicPage.Child) && !(bool)Native.Get(classicExplorer, "disposed")!,
+                "A rejected replacement disposed the live classic explorer.");
             VisualAssetChecks.Pump(() => Status(classicExplorer) == "群系预测", "classic seed explorer", 20000);
             Native.Check(classicExplorer.Children.OfType<classic::PCL.MyCard>().Count() == 2, "Classic map needs native cards.");
             Capture(classicExplorer, "classic-seed");

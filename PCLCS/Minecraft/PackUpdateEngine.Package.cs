@@ -326,15 +326,33 @@ public sealed partial class PackUpdateEngine<TFile, TPackage, TChange, TPlan, TN
         }
         return null;
     }
-    public void RecordInstalled(string archivePath, string versionFolder, JObject? source = null, Func<string>? resolveGameRoot = null) {
+    public void RecordInstalled(string archivePath, string versionFolder, JObject? source = null, Func<string>? resolveGameRoot = null) =>
+        RecordInstalledCore(archivePath, versionFolder, source, resolveGameRoot, false);
+
+    public void RecordBeforePublish(string archivePath, string versionFolder, JObject? source, Func<string> resolveGameRoot) =>
+        RecordInstalledCore(archivePath, versionFolder, source, resolveGameRoot, true);
+
+    private void RecordInstalledCore(string archivePath, string versionFolder, JObject? source,
+        Func<string>? resolveGameRoot, bool installing) {
         MmcInstanceCapabilities.RequireLegacy(versionFolder, "记录旧格式整合包来源");
         string stage = host.TempFolder();
+        bool publishing = false;
         try {
             TPackage package = ReadPackage(archivePath, stage, CancellationToken.None); package.Source = source;
             string root = resolveGameRoot?.Invoke() ?? host.InstanceGameRoot(versionFolder);
             JObject manifest = Manifest(package, file => Target(root, file.Relative!));
             foreach (JProperty entry in ((JObject)manifest["files"]!).Properties()) ObserveInstalledFile(root, entry.Name, (JObject)entry.Value);
-            host.AtomicWrite(Target(versionFolder, ManifestName), SerializeManifest(manifest));
-        } catch (Exception ex) { host.Warn(ex, "整合包已安装，但记录作者文件清单失败；更新时可重新提供原始整合包"); }
+            // Some historical archives have no readable author baseline. Keep
+            // that recovery path, but a real publication failure must prevent
+            // the installer from removing its in-progress marker.
+            publishing = true;
+            string destination = Target(versionFolder, ManifestName);
+            var contents = SerializeManifest(manifest);
+            host.AtomicWrite(destination, contents);
+            if (installing && MmcDurableFiles.Observe(destination) != MmcDurableFiles.Hash(contents))
+                throw new IOException("整合包来源清单写入后校验失败。");
+        } catch (Exception ex) when ((!installing || !publishing) && !ex.IsCanceled()) {
+            host.Warn(ex, "整合包已安装，但记录作者文件清单失败；更新时可重新提供原始整合包");
+        }
     }
 }

@@ -94,7 +94,7 @@ internal static class WindowMotionChecks {
             int selected = 0, rendered = 0;
             replacement.ContentRendered += (_, _) => rendered++;
             try {
-                var outcome = LauncherShellSession.ShowReplacement(replacement, () => fail != 1, () => {
+                var outcome = PCLLF.Wpf.Shared.WpfShellHost.ShowReplacement(replacement, () => fail != 1, () => {
                     ++selected;
                     if (fail == 2) replacement.Close();
                 });

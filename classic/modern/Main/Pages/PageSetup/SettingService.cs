@@ -30,7 +30,7 @@ namespace PCL
         public static void ResetSettings(DependencyObject Target)
         {
             LegacySettingsBindingController.ResetSettings(Target, KeyProperty, Key => {
-                if (Key != "UiShellStyle" || !PCLLF.Classic.ClassicFrontend.HasLiveSwitch)
+                if (Key != "UiShellStyle" || ClassicShellFactory.Host is null)
                     Settings.ResetInstanceUserPreference(Key, Instance: PageInstanceLeft.Instance);
             });
         }
@@ -51,8 +51,9 @@ namespace PCL
         public static void SaveSetting(object sender)
         {
             LegacySettingsBindingController.SaveSetting(sender, ModAnimation.AniControlEnabled, Control => Control is ISettingControl, KeyProperty, Control => ((ISettingControl)Control).GetCurrentSetting(), (Key, Value) => {
-                if (Key != "UiShellStyle" || !PCLLF.Classic.ClassicFrontend.TryRequestStyle(Value))
-                    Settings.SetInstanceUserPreference(Key, Value, Instance: PageInstanceLeft.Instance);
+                if (Key == "UiShellStyle" && (PCLLF.Classic.ClassicFrontend.TryRequestStyle(Value) || ClassicShellFactory.Host != null))
+                    return;
+                Settings.SetInstanceUserPreference(Key, Value, Instance: PageInstanceLeft.Instance);
             });
         }
     }

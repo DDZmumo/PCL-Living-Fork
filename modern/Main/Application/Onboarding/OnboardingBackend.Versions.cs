@@ -99,7 +99,7 @@ internal sealed partial class OnboardingBackend
                 };
                 // McInstallStart returns a bool. Use its plan and task setup to retain the actual loader.
                 var task = new InstallLoader(name + " 安装", ModDownloadLib.McInstallLoadersGet(request));
-                task.OnStateChanged = ModDownloadLib.McInstallState;
+                task.OnWorkCompletion(() => ModDownloadLib.McInstallState(task));
                 token.ThrowIfCancellationRequested();
                 StartOnboardingInstallTask(task, folder);
                 await job.WatchAsync(task, "正在下载并安装游戏。", "游戏安装失败，请在任务管理器查看详情。").ConfigureAwait(false);

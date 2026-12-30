@@ -56,6 +56,7 @@ internal static class VisualAssetChecks
             Classic.Settings.Entries["UiBackgroundColorful"].ValueCache[""] = true;
             Classic.Settings.Entries["UiBackgroundOpacity"].ValueCache[""] = 748;
             Classic.ModSecret.ThemeRefresh(0);
+            VisualAssetIconChecks.CheckClassicImages();
             VisualAssetBackgroundChecks.Run(scope);
             VisualAssetGalleryChecks.Run(scope);
         } finally {

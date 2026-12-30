@@ -42,7 +42,7 @@
         </local:MyCard.RenderTransform>
         <StackPanel x:Name="PanRecentWorlds" Margin="9,27,9,7">
             <local:MyListItem x:Name="ItemRecentWorld" Type="Clickable" IsScaleAnimationEnabled="False" Height="44"
-                              Logo="/LivingPCL;component/Images/Blocks/Grass.png" />
+                              Logo="/PCLLF.Classic;component/Images/Blocks/Grass.png" />
         </StackPanel>
     </local:MyCard>
     </Grid>

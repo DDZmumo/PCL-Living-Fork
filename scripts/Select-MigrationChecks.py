@@ -61,9 +61,10 @@ PUBLIC_SLIM_PATHS = {
     "scripts/Select-MigrationChecks.py", "scripts/Build-Release.ps1", "scripts/Build-SlimRelease.ps1",
     "scripts/Build-ModernRelease.ps1", "scripts/Build-UpdateBridge.ps1", "scripts/Write-BuildCredentials.ps1",
     "scripts/native-upgrade/LegacyBridgeValidation.cs", "scripts/native-upgrade/LegacyBridgeValidation.csproj",
-    "tests/fixtures/legacy-upgrade/lf-8ff80de.zip", "modern/Main/Modules/Base/ModBase.cs",
+    "tests/fixtures/legacy-upgrade/lf-8ff80de.zip", "desktop/Shared/Main/Modules/Base/ModBase.cs",
     "PCLCS/Foundation/LauncherUpdatePaths.cs",
-    "modern/Main/My Project/AssemblyInfo.cs", "modern/Main/PCL-Living-Fork.Modern.csproj", "modern/Main/app.manifest",
+    "desktop/Host/PCLLF.WpfHost.csproj", "desktop/Host/LauncherEntryPoint.cs", "desktop/Host/AssemblyInfo.cs",
+    "modern/Main/My Project/AssemblyInfo.cs", "modern/Main/PCL-Living-Fork.Modern.csproj", "desktop/Shared/Main/app.manifest",
 }
 PUBLIC_SLIM_PREFIXES = ("scripts/native-update-inspector/", "scripts/update-bridge/")
 # These feature sources are exercised by Release and facade checks. Other paths
@@ -73,7 +74,7 @@ NATIVE_UPGRADE_INDEPENDENT_PREFIXES = (
     "PCLCS/Minecraft/PackLaunchDependencyProjection", "PCLCS/Minecraft/PackUpdate",
     "PCLCS/Minecraft/ModpackInstall", "modern/Main/Pages/PageDownload/",
     "classic/modern/Main/Pages/PageDownload/",
-    "modern/Main/Modules/Minecraft/ModDependencyInspector", "modern/Main/Modules/Minecraft/ModpackUpdate",
+    "desktop/Shared/Main/Modules/Minecraft/ModDependencyInspector", "desktop/Shared/Main/Modules/Minecraft/ModpackUpdate",
     "classic/modern/Main/Modules/Minecraft/ModpackUpdate",
     "PCLLF.WPF.Core/ModDependencies/", "classic/PCLLF.WPF.Core/ModDependencies/",
     "tests/PCLLF.Migration.Tests/ModDependency", "tests/PCLLF.Migration.Tests/PackUpdate",
@@ -82,6 +83,8 @@ NATIVE_UPGRADE_INDEPENDENT_PREFIXES = (
 # no legacy VB build inputs. The native workflow builds, packages and runs its
 # own cold-entry/facade checks; unknown future shared paths retain full fallback.
 NATIVE_ONLY_PREFIXES = (
+    "desktop/Shared/Main/", "desktop/Shared/Presentation/NativeWpf/",
+    "desktop/Host/", "desktop/Wpf.Shared/", "desktop/Shared/Features/",
     "modern/Main/", "modern/BuildEvents/", "modern/BuildResources/",
     "modern/Presentation/NativeWpf/", "modern/ThirdParty/",
     "tests/PCLLF.Native.Facade.Tests/", "scripts/native-smoke/",

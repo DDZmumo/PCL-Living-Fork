@@ -36,7 +36,7 @@ public readonly record struct ResourceFavoriteIdentity(ResourcePlatforms Platfor
 }
 
 /// <summary>Offline project metadata copied from an authoritative platform response/cache.</summary>
-public sealed class ResourceFavorite {
+public sealed partial class ResourceFavorite {
     private readonly JObject project;
     public ResourceFavoriteIdentity Identity { get; }
     public ResourceTypes Types { get; }
@@ -182,6 +182,18 @@ public sealed class ResourceFavoriteFilter {
     public string? Tag { get; init; }
     public string? GameVersion { get; init; }
     public ModLoaders Loader { get; init; }
+    // Evaluate all rows against the same cache revision. OrderBy is stable, so neither
+    // client reorders projects with equal compatibility confidence.
+    public (ResourceFavorite Entry, ResourceFavoriteCompatibilityState State)[] Query<TVersion>(
+        IEnumerable<ResourceFavorite> entries, ResourceVersionListCache<TVersion> versions,
+        out long versionRevision) where TVersion : ResourceVersionModelData {
+        var snapshot = versions.Snapshot(out versionRevision);
+        return entries.Select(entry => (Entry: entry, State: EvaluateCached(entry, snapshot)))
+            .Where(item => item.State != ResourceFavoriteCompatibilityState.Mismatch)
+            .OrderBy(item => item.State == ResourceFavoriteCompatibilityState.Unverified)
+            .ToArray();
+    }
+
     public ResourceFavoriteCompatibilityState EvaluateCached<TVersion>(ResourceFavorite entry,
         IReadOnlyDictionary<string, List<TVersion>> snapshot) where TVersion : ResourceVersionModelData {
         string key = ResourceProjectKey.Get(entry.Identity.Platform, entry.Identity.ProjectId);
@@ -268,15 +280,47 @@ public sealed class ResourceFavoriteGroup {
     }
 }
 
+/// <summary>One immutable publication of projects and their overlapping folder memberships.</summary>
+public sealed class ResourceFavoriteCatalog {
+    private readonly HashSet<ResourceFavoriteIdentity> identities;
+    private readonly Dictionary<string, HashSet<ResourceFavoriteIdentity>> groupIndex;
+    private readonly HashSet<ResourceFavoriteIdentity> grouped;
+    public IReadOnlyList<ResourceFavorite> Entries { get; }
+    public IReadOnlyList<ResourceFavoriteGroup> Groups { get; }
+    public int UngroupedCount => Entries.Count - grouped.Count;
+
+    internal ResourceFavoriteCatalog(List<ResourceFavorite> entries, Dictionary<string, HashSet<ResourceFavoriteIdentity>> groups) {
+        Entries = entries.AsReadOnly();
+        identities = entries.Select(value => value.Identity).ToHashSet();
+        groupIndex = groups;
+        grouped = groups.Values.SelectMany(members => members).ToHashSet();
+        Groups = Array.AsReadOnly(groups.Select(pair => new ResourceFavoriteGroup(pair.Key, pair.Value)).ToArray());
+    }
+
+    public bool Contains(ResourceFavoriteIdentity id) => identities.Contains(id);
+
+    /// <summary>Null selects all favorites. The empty string selects favorites outside all named groups.</summary>
+    public bool InGroup(string? name, ResourceFavoriteIdentity id) {
+        if (!Contains(id)) return false;
+        if (name is null) return true;
+        if (name.Length == 0) return !grouped.Contains(id);
+        return groupIndex.TryGetValue(name, out var members) && members.Contains(id);
+    }
+
+    public IReadOnlyList<ResourceFavorite> SelectGroup(string? name) =>
+        name is null ? Entries : Entries.Where(item => InGroup(name, item.Identity)).ToArray();
+
+    public string? ResolveGroup(string? name) => string.IsNullOrEmpty(name) ? name :
+        Groups.FirstOrDefault(group => string.Equals(group.Name, name, StringComparison.OrdinalIgnoreCase))?.Name;
+}
+
 /// <summary>
 /// One launcher-wide JSON store. Reads are cached; a mutation re-reads under a process/file
 /// lock and only publishes its snapshot after an atomic save. A corrupt file is never replaced.
 /// </summary>
-public sealed class ResourceFavoriteStore {
+public sealed partial class ResourceFavoriteStore {
     public const int MaxCount = 2000;
     public const int MaxBytes = 8 * 1024 * 1024;
-    private static readonly Lazy<ResourceFavoriteStore> LauncherStore = new(() =>
-        new ResourceFavoriteStore(Path.Combine(MeloongCore.Paths.Base, "PCL", "ResourceFavorites.json")));
     private static readonly ConcurrentDictionary<string, object> Gates = new(StringComparer.OrdinalIgnoreCase);
     private readonly string path;
     private readonly object gate;
@@ -284,11 +328,7 @@ public sealed class ResourceFavoriteStore {
     private readonly Action<string, string> write;
     private readonly ConcurrentDictionary<ResourceFavoriteIdentity, byte> pendingToggles = new();
     private int activeToggles;
-    private IReadOnlyList<ResourceFavorite> snapshot = Array.Empty<ResourceFavorite>();
-    private HashSet<ResourceFavoriteIdentity> identities = new();
-    private IReadOnlyList<ResourceFavoriteGroup> groups = Array.Empty<ResourceFavoriteGroup>();
-    private Dictionary<string, HashSet<ResourceFavoriteIdentity>> groupIndex = new(StringComparer.OrdinalIgnoreCase);
-    private HashSet<ResourceFavoriteIdentity> grouped = new();
+    private ResourceFavoriteCatalog catalog = new([], new(StringComparer.OrdinalIgnoreCase));
     private bool loaded;
     public Exception? LoadError { get; private set; }
     public Exception? LastOperationError { get; private set; }
@@ -298,7 +338,7 @@ public sealed class ResourceFavoriteStore {
         this.path = Path.GetFullPath(path); gate = Gates.GetOrAdd(this.path, _ => new object());
         write = atomicWrite ?? AtomicWrite;
     }
-    public static ResourceFavoriteStore LauncherWide => LauncherStore.Value;
+    internal string FilePath => path;
     public int PendingToggleCount => Volatile.Read(ref activeToggles);
     public bool IsTogglePending(ResourceFavoriteIdentity identity) => pendingToggles.ContainsKey(identity);
 
@@ -309,28 +349,26 @@ public sealed class ResourceFavoriteStore {
         return new ToggleLease(this, identity);
     }
 
-    public IReadOnlyList<ResourceFavorite> Snapshot { get { lock (cacheGate) { EnsureLoaded(); return snapshot; } } }
-    public IReadOnlyList<ResourceFavoriteGroup> Groups { get { lock (cacheGate) { EnsureLoaded(); return groups; } } }
+    public ResourceFavoriteCatalog Catalog { get { lock (cacheGate) { EnsureLoaded(); return catalog; } } }
+    public IReadOnlyList<ResourceFavorite> Snapshot => Catalog.Entries;
+    public IReadOnlyList<ResourceFavoriteGroup> Groups => Catalog.Groups;
+    public bool InGroup(string? name, ResourceFavoriteIdentity id) => Catalog.InGroup(name, id);
+    public bool Contains(ResourceFavoriteIdentity identity) => Catalog.Contains(identity);
 
-    /// <summary>Null selects all favorites. The empty string selects favorites outside all named groups.</summary>
-    public bool InGroup(string? name, ResourceFavoriteIdentity id) {
+    public bool TryGetCachedCatalog(out ResourceFavoriteCatalog current, out Exception? error) {
         lock (cacheGate) {
-            EnsureLoaded();
-            if (!identities.Contains(id)) return false;
-            if (name is null) return true;
-            if (name.Length == 0) return !grouped.Contains(id);
-            return groupIndex.TryGetValue(name, out var members) && members.Contains(id);
-        }
-    }
-
-    public bool TryGetCachedSnapshot(out IReadOnlyList<ResourceFavorite> entries, out Exception? error) {
-        lock (cacheGate) {
-            entries = snapshot;
+            current = catalog;
             error = LoadError ?? LastOperationError;
             return loaded;
         }
     }
-    public bool Contains(ResourceFavoriteIdentity identity) { lock (cacheGate) { EnsureLoaded(); return identities.Contains(identity); } }
+
+    public bool TryGetCachedSnapshot(out IReadOnlyList<ResourceFavorite> entries, out Exception? error) {
+        bool available = TryGetCachedCatalog(out var current, out error);
+        entries = current.Entries;
+        return available;
+    }
+
     public bool Reload() {
         bool success;
         lock (gate) {
@@ -348,12 +386,11 @@ public sealed class ResourceFavoriteStore {
     // Keep the view's snapshot stable when a reload or repeated import is a no-op.
     // Comparing immutable views outside cacheGate keeps UI reads independent of deep metadata comparison.
     private void UpdateCache(Document data, bool changed) {
-        IReadOnlyList<ResourceFavorite> previous;
-        IReadOnlyList<ResourceFavoriteGroup> previousGroups;
-        lock (cacheGate) { previous = snapshot; previousGroups = groups; }
-        bool publish = changed || !SameSnapshot(previous, data.Projects) || !data.HasSameGroups(previousGroups);
+        ResourceFavoriteCatalog previous;
+        lock (cacheGate) previous = catalog;
+        bool publish = changed || !SameSnapshot(previous.Entries, data.Projects) || !data.HasSameGroups(previous.Groups);
         lock (cacheGate) {
-            if (publish || !ReferenceEquals(snapshot, previous)) Publish(data);
+            if (publish || !ReferenceEquals(catalog, previous)) Publish(data);
             loaded = true;
             LoadError = null;
             LastOperationError = null;
@@ -475,20 +512,24 @@ public sealed class ResourceFavoriteStore {
         });
     }
 
-    public bool TryToggle(ResourceFavorite project, out bool favorited, out Exception? error) {
+    private bool Toggle(ResourceFavorite project, CancellationToken cancellation) {
         bool next = false;
+        Change(data => {
+            int index = data.Projects.FindIndex(value => value.Identity == project.Identity);
+            next = index < 0;
+            if (next) data.Projects.Insert(0, project);
+            else {
+                data.Projects.RemoveAt(index);
+                foreach (var group in data.Groups.Values) group.Remove(project.Identity);
+            }
+            return true;
+        }, cancellation);
+        return next;
+    }
+
+    public bool TryToggle(ResourceFavorite project, out bool favorited, out Exception? error) {
         try {
-            Change(data => {
-                int index = data.Projects.FindIndex(value => value.Identity == project.Identity);
-                next = index < 0;
-                if (next) data.Projects.Insert(0, project);
-                else {
-                    data.Projects.RemoveAt(index);
-                    foreach (var group in data.Groups.Values) group.Remove(project.Identity);
-                }
-                return true;
-            });
-            favorited = next;
+            favorited = Toggle(project, default);
             error = null;
             return true;
         } catch (Exception failure) {
@@ -522,20 +563,24 @@ public sealed class ResourceFavoriteStore {
     }
 
     // Mutate a private document. Never publish a partially updated project/group pair on failure.
-    private void Change(Func<Document, bool> apply) {
+    private void Change(Func<Document, bool> apply, CancellationToken cancellation = default) {
         lock (gate) {
             try {
+                cancellation.ThrowIfCancellationRequested();
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                using FileStream lease = AcquireFileLock();
+                using FileStream lease = AcquireFileLock(cancellation);
                 var data = Read();
                 bool changed = apply(data);
                 if (changed) {
                     if (data.Projects.Count > MaxCount) throw new InvalidDataException("收藏数量已达上限。");
                     string serialized = Serialize(data);
                     if (Encoding.UTF8.GetByteCount(serialized) > MaxBytes) throw new InvalidDataException("收藏数据已达上限。");
+                    cancellation.ThrowIfCancellationRequested();
                     write(path, serialized);
                 }
                 UpdateCache(data, changed);
+            } catch (OperationCanceledException) when (cancellation.IsCancellationRequested) {
+                throw;
             } catch (Exception failure) {
                 lock (cacheGate) LastOperationError = failure;
                 throw;
@@ -561,13 +606,7 @@ public sealed class ResourceFavoriteStore {
             finally { Interlocked.Decrement(ref current.activeToggles); }
         }
     }
-    private void Publish(Document data) {
-        snapshot = data.Projects.AsReadOnly();
-        identities = data.Projects.Select(value => value.Identity).ToHashSet();
-        groupIndex = data.Groups;
-        grouped = data.Groups.Values.SelectMany(members => members).ToHashSet();
-        groups = Array.AsReadOnly(data.Groups.Select(pair => new ResourceFavoriteGroup(pair.Key, pair.Value)).ToArray());
-    }
+    private void Publish(Document data) => catalog = new(data.Projects, data.Groups);
     private Document Read() {
         var result = new Document();
         if (!File.Exists(path)) return result;
@@ -613,8 +652,9 @@ public sealed class ResourceFavoriteStore {
             root["Groups"] = new JObject(data.Groups.Select(pair => new JProperty(pair.Key, new JArray(pair.Value.Select(id => id.ToString())))));
         return root.ToString(Formatting.Indented);
     }
-    private FileStream AcquireFileLock() {
+    private FileStream AcquireFileLock(CancellationToken cancellation) {
         for (int attempt = 0; ; attempt++) {
+            cancellation.ThrowIfCancellationRequested();
             try { return new FileStream(path + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
             catch (IOException) when (attempt < 100) { Thread.Sleep(20); }
         }

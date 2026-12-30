@@ -11,6 +11,7 @@ using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
 using MeloongCore.Extensions;
 using PCL;
+using PCLCS.Applications;
 
 namespace PCLLF.Native.Facade.Tests;
 
@@ -288,12 +289,12 @@ internal static class CustomContentSecurityChecks
     {
         const int limit = 4096;
         using var acceptable = new HttpClient(new Response(new ByteArrayContent(new byte[limit])));
-        byte[] bytes = await LauncherContentDownload.FetchAsync("https://example.invalid/", limit, transport: acceptable).ConfigureAwait(false);
+        byte[] bytes = await new LauncherContentDownload(acceptable).FetchAsync("https://example.invalid/", limit).ConfigureAwait(false);
         Native.Check(bytes.Length == limit, "A response that fit the limit was discarded.");
         using var stream = new ForwardOnlyStream(new byte[2 * limit]);
         using var tooLarge = new HttpClient(new Response(new StreamContent(stream)));
         try {
-            await LauncherContentDownload.FetchAsync("https://example.invalid/", limit, transport: tooLarge).ConfigureAwait(false);
+            await new LauncherContentDownload(tooLarge).FetchAsync("https://example.invalid/", limit).ConfigureAwait(false);
             throw new InvalidOperationException("A response without Content-Length exceeded its size limit.");
         } catch (InvalidDataException) { }
         Native.Check(stream.BytesRead == limit + 1, "The reader consumed more data after the decision to reject the response.");

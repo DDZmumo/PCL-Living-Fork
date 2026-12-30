@@ -4,6 +4,7 @@ param(
     [ValidateSet('Debug','Release','Snapshot')][string]$Configuration = 'Release',
     [string]$DotNetPath = 'dotnet',
     [switch]$OfficialRelease,
+    [ValidateSet('Both','ModernOnly','ClassicOnly')][string]$ShellFlavor = 'Both',
     [switch]$EnableLegacyLink
 )
 $ErrorActionPreference = 'Stop'
@@ -11,7 +12,7 @@ $projectRoot = Split-Path $PSScriptRoot -Parent
 $output = [IO.Path]::GetFullPath($OutputPath)
 if (Test-Path -LiteralPath $output) { throw 'Select a new output directory for the slim package.' }
 $stage = Join-Path $output 'publish'
-& (Join-Path $PSScriptRoot 'Build-ModernRelease.ps1') -Configuration $Configuration -ProjectPath $ProjectPath -OutputPath $stage -DotNetPath $DotNetPath -Slim -OfficialRelease:$OfficialRelease -EnableLegacyLink:$EnableLegacyLink
+& (Join-Path $PSScriptRoot 'Build-ModernRelease.ps1') -Configuration $Configuration -ProjectPath $ProjectPath -OutputPath $stage -DotNetPath $DotNetPath -Slim -OfficialRelease:$OfficialRelease -EnableLegacyLink:$EnableLegacyLink -ShellFlavor $ShellFlavor
 $payload = Join-Path $stage 'LivingPCL.exe'
 # Incremental referenced-project output may include PDBs even with DebugType=none.
 # They stay in the build staging directory; never omit a runtime DLL/other file

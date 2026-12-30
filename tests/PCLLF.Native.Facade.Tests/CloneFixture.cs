@@ -52,9 +52,9 @@ internal sealed class CloneFixture : IDisposable
 
         foreach (string name in new[]
         {
-            "_McFolderSelected",
             "_McInstanceSelected",
-            "McInstanceList"
+            "McInstanceList",
+            "_McFolderSelected"
         }
 
         )

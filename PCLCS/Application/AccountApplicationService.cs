@@ -25,10 +25,12 @@ public sealed class AccountRuntimeState<TTask, TMicrosoft, TOffline, TServer>
 }
 
 public sealed class AccountApplicationCommands<TInput> where TInput : class {
-    public Action VerifyAccess = null!;
     public Func<AccountApplicationSnapshot> Read = null!;
     public Func<TInput, string> Validate = null!;
     public Func<bool> CanSignIn = null!;
+    // Starting a new authorization has different prerequisites from starting a game.
+    public Func<TInput, string>? ValidateSignIn;
+    public Func<TInput, bool>? TryStart;
     public Action<TInput> Start = null!;
     public Action Cancel = null!;
     public AccountSignOutHost SignOut = null!;
@@ -38,15 +40,20 @@ public sealed class AccountApplicationService<TInput, TTask, TMicrosoft, TOfflin
     where TInput : class where TTask : class where TMicrosoft : class where TOffline : class where TServer : class {
     private readonly AccountApplicationCommands<TInput> commands;
     public AccountApplicationService(AccountApplicationCommands<TInput> commands) => this.commands = commands;
-    [Newtonsoft.Json.JsonIgnore]
+    [Newtonsoft.Json.JsonIgnore, System.Text.Json.Serialization.JsonIgnore]
     public AccountRuntimeState<TTask, TMicrosoft, TOffline, TServer> Runtime { get; } = new();
     public AccountApplicationSnapshot ReadSnapshot() => commands.Read();
-    public string Validate(TInput input) { commands.VerifyAccess(); return commands.Validate(input); }
+    public string Validate(TInput input) => commands.Validate(input);
+    private int signingIn;
     public bool SignIn(TInput input) {
-        commands.VerifyAccess();
-        if (!commands.CanSignIn() || !string.IsNullOrEmpty(commands.Validate(input))) return false;
-        commands.Start(input); return true;
+        if (Interlocked.CompareExchange(ref signingIn, 1, 0) != 0) return false;
+        try {
+            if (!commands.CanSignIn() || !string.IsNullOrEmpty((commands.ValidateSignIn ?? commands.Validate)(input))) return false;
+            if (commands.TryStart != null) return commands.TryStart(input);
+            commands.Start(input);
+            return true;
+        } finally { Volatile.Write(ref signingIn, 0); }
     }
-    public void RequestCancellation() { commands.VerifyAccess(); commands.Cancel(); }
-    public void SignOut(AccountProvider provider) { commands.VerifyAccess(); AccountSessionActions.SignOut(provider, commands.SignOut); }
+    public void RequestCancellation() => commands.Cancel();
+    public void SignOut(AccountProvider provider) => AccountSessionActions.SignOut(provider, commands.SignOut);
 }

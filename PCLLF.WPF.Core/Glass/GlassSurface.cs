@@ -36,8 +36,6 @@ public sealed partial class GlassSurface : Border {
     /// </summary>
     public static readonly DependencyProperty PaintsWallpaperProperty = DependencyProperty.Register(
         nameof(PaintsWallpaper), typeof(bool), typeof(GlassSurface), new FrameworkPropertyMetadata(true, OnMaterialPropertyChanged));
-    public static readonly DependencyProperty IsBackdropSurfaceProperty = DependencyProperty.Register(
-        nameof(IsBackdropSurface), typeof(bool), typeof(GlassSurface), new FrameworkPropertyMetadata(false, OnPaintPropertyChanged));
     public static readonly DependencyProperty ExtendWallpaperProperty = DependencyProperty.Register(
         nameof(ExtendWallpaper), typeof(bool), typeof(GlassSurface), new FrameworkPropertyMetadata(false, OnMaterialPropertyChanged));
     public static readonly DependencyProperty HighlightOpacityProperty = DependencyProperty.Register(
@@ -85,8 +83,6 @@ public sealed partial class GlassSurface : Border {
     public Effect? MaterialEffect { get => _material.Effect; set => _material.Effect = value; }
     public double TintOpacity { get => (double)GetValue(TintOpacityProperty); set => SetValue(TintOpacityProperty, value); }
     public bool PaintsWallpaper { get => (bool)GetValue(PaintsWallpaperProperty); set => SetValue(PaintsWallpaperProperty, value); }
-    /// <summary>Whether this surface faces the external backdrop and supplies the theme base for its content.</summary>
-    public bool IsBackdropSurface { get => (bool)GetValue(IsBackdropSurfaceProperty); set => SetValue(IsBackdropSurfaceProperty, value); }
     public bool ExtendWallpaper { get => (bool)GetValue(ExtendWallpaperProperty); set => SetValue(ExtendWallpaperProperty, value); }
     public double HighlightOpacity { get => (double)GetValue(HighlightOpacityProperty); set => SetValue(HighlightOpacityProperty, value); }
     public bool IsTransparencyActive => CanUseTransparency;
@@ -579,16 +575,11 @@ public sealed partial class GlassSurface : Border {
                 background = SystemParameters.HighContrast ? SystemColors.WindowBrush : ThemeBase;
             }
             double opacity = transparent ? owner.TintOpacity * GlassMaterial.GetOpacityMultiplier(owner) : 1;
-            if (transparent && (owner.IsBackdropSurface || owner.PaintsWallpaper && owner.WallpaperSource is not null)) {
-                double minimum = GlassMaterial.GetMinimumBackdropOpacity(owner);
-                double tint = background is SolidColorBrush brush ? opacity * brush.Opacity * brush.Color.A / 255d : 0;
-                if (tint < minimum) {
-                    // Only supply the tint missing from the shared base. Cards that simply sit over a
-                    // protected surface need no second base, and stronger user tints already supply it.
-                    drawingContext.PushOpacity((minimum - tint) / (1 - tint));
-                    drawingContext.DrawGeometry(ThemeBase, null, outer);
-                    drawingContext.Pop();
-                }
+            double baseOpacity = owner.BackdropBaseOpacity(transparent, background, opacity);
+            if (baseOpacity > 0) {
+                drawingContext.PushOpacity(baseOpacity);
+                drawingContext.DrawGeometry(ThemeBase, null, outer);
+                drawingContext.Pop();
             }
             if (opacity < 0.999) drawingContext.PushOpacity(opacity);
             drawingContext.DrawGeometry(background, null, outer);

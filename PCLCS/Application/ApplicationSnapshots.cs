@@ -13,9 +13,10 @@ public enum AccountProvider { Offline = 0, Nide = 2, Auth = 3, Microsoft = 5 }
 /// <summary>A point-in-time observation of a real loader, never an alternative task state machine.</summary>
 public sealed class ApplicationTaskSnapshot {
     public ApplicationTaskSnapshot(int id, string name, ApplicationTaskState state, double progress,
-        bool? workloadActive, string? errorType = null) {
+        bool? workloadActive, string? errorType = null, bool show = true, bool cancellationAllowed = true) {
         Id = id; Name = name; State = state; Progress = progress;
         WorkloadActive = workloadActive; ErrorType = errorType;
+        Show = show; CancellationAllowed = cancellationAllowed;
     }
     public int Id { get; }
     public string Name { get; }
@@ -24,7 +25,10 @@ public sealed class ApplicationTaskSnapshot {
     /// <summary>Null means the adapter cannot prove workload completion.</summary>
     public bool? WorkloadActive { get; }
     public string? ErrorType { get; }
-    public bool CanCancel => State == ApplicationTaskState.Running;
+    public bool Show { get; }
+    /// <summary>Producers may reject cancellation during a commit even while showing Running.</summary>
+    public bool CancellationAllowed { get; }
+    public bool CanCancel => State == ApplicationTaskState.Running && CancellationAllowed;
     public bool IsSettled => State != ApplicationTaskState.Waiting && State != ApplicationTaskState.Running && WorkloadActive == false;
 }
 

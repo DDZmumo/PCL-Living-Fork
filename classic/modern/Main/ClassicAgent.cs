@@ -3,67 +3,22 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
-using PCLLF.Agent.Core.Bridges;
-using PCLLF.Classic;
 using LoginType = PCL.ModLaunch.McLoginType;
-
-namespace PCLLF.Classic
-{
-    public interface IClassicAgentSession : IDisposable
-    {
-        FrameworkElement CreateHome(ScrollViewer original);
-        FrameworkElement SettingsView { get; }
-        void OpenSettings();
-        void OpenCrashDiagnosis(string text, ILauncherRepairSession? repair = null);
-        bool IsBusy { get; }
-    }
-
-    public static partial class ClassicFrontend
-    {
-        internal static Func<IClassicAgentSession>? AgentFactory { get; private set; }
-        internal static Func<bool>? AgentEnabled { get; private set; }
-        internal static event Action? AgentConfigChanged;
-        public static void NotifyAgentConfigChanged() => AgentConfigChanged?.Invoke();
-
-        public static void ConfigureAgent(Func<IClassicAgentSession> create, Func<bool> enabled)
-        {
-            AgentFactory = create;
-            AgentEnabled = enabled;
-        }
-
-        public static void OpenAgentSettings() => PCL.ModMain.FrmMain?.OpenAgentSettings();
-
-        public static string? AgentInstanceName => PCL.ModMinecraft.McInstanceSelected?.Name;
-        public static void AdoptSharedPage(FrameworkElement view) => PCL.ClassicGlassBridge.AdoptPage(view);
-
-        public static ILauncherWorkspaceBridge CreateAgentWorkspace() => new PCL.LauncherAgentWorkspaceBridge();
-
-        public static LauncherAgentHostBridges CreateAgentBridges(ISystemPlatformBridge platform, IWorldPreviewBridge worlds) => new()
-        {
-            Workspace = CreateAgentWorkspace(),
-            Settings = new PCL.LauncherAgentSettingsBridge(),
-            Accounts = new PCL.LauncherAgentAccountBridge(),
-            Diagnostics = new PCL.LauncherAgentDiagnosticsBridge(),
-            WorldPreview = worlds,
-            Platform = platform
-        };
-    }
-}
 
 namespace PCL
 {
     public partial class FormMain
     {
-        private IClassicAgentSession? _agentSession;
+        private ClassicAgentSession? _agentSession;
         private MyPageRight? _agentSettings;
 
-        internal IClassicAgentSession? AgentSession
+        internal ClassicAgentSession AgentSession
         {
             get
             {
-                if (_agentSession is null && ClassicFrontend.AgentFactory is { } create)
+                if (_agentSession is null)
                 {
-                    _agentSession = create();
+                    _agentSession = new ClassicAgentSession(LauncherAgentRuntimeHost.Current.Conversation);
                     Closed += (_, _) =>
                     {
                         _agentSession?.Dispose();
@@ -80,7 +35,7 @@ namespace PCL
         internal MyPageRight AgentSettingsPage()
         {
             if (_agentSettings != null) return _agentSettings;
-            var session = AgentSession ?? throw new InvalidOperationException("LivingAgent 服务尚未初始化。");
+            var session = AgentSession;
             var view = session.SettingsView;
             _agentSettings = new MyPageRight { Child = view, AnimationSections = (view as ContentControl)?.Content as Panel };
             if (_agentSettings.AnimationSections?.Children.OfType<MyScrollViewer>().SingleOrDefault() is { } scroll)

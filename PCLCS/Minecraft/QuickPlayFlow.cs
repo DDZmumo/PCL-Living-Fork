@@ -12,13 +12,9 @@ using Newtonsoft.Json.Linq;
 namespace PCLCS;
 
 /// <summary>原实例属性和隔离设置的惰性适配，不预先加载或缓存版本。</summary>
-public interface IQuickPlayInstance {
+public interface IQuickPlayInstance : IQuickPlayVersion {
     string VersionPath { get; }
     string GameFolder { get; }
-    bool VersionValid { get; }
-    int VanillaMajor { get; }
-    bool IsSnapshot { get; }
-    DateTime ReleaseTime { get; }
     bool HasSavedIsolation { get; }
     bool IsolationEnabled { get; }
 }
@@ -47,17 +43,12 @@ public sealed class QuickPlayFlow {
         _worldFactory = worldFactory;
     }
 
-    public bool Supported(IQuickPlayInstance? instance) => instance is not null && instance.VersionValid && instance.VanillaMajor >= 20 &&
-        (!instance.IsSnapshot || instance.ReleaseTime.ToUniversalTime() >= new DateTime(2023, 4, 5, 0, 0, 0, DateTimeKind.Utc));
+    public bool Supported(IQuickPlayInstance? instance) => QuickPlayWorldRules.Supported(instance);
 
     public QuickPlaySessionData? Prepare(IQuickPlayInstance? instance, string? identifier, List<string> arguments, bool saveBatch) {
-        if (identifier is not null) {
-            if (!Supported(instance)) throw new IOException("该 Minecraft 版本不支持 Quick Play。");
-            QuickPlayWorldRules.WorldPath(instance!.GameFolder, identifier, _ensureWithin);
-            QuickPlayWorldRules.RemoveArguments(arguments, new[] { "--quickPlaySingleplayer", "--quickPlayMultiplayer", "--quickPlayRealms", "--server", "--port" });
-            arguments.Add("--quickPlaySingleplayer");
-            arguments.Add(identifier);
-        }
+        if (identifier is not null)
+            QuickPlayWorldRules.ApplyTarget(arguments, instance, identifier, null,
+                world => QuickPlayWorldRules.WorldPath(instance!.GameFolder, world, _ensureWithin));
         if (!Supported(instance) || !_enabled() || saveBatch) return null;
         // 尊重用户手动指定的记录路径，不抢占其他启动工具的日志。
         if (arguments.Contains("--quickPlayPath")) return null;

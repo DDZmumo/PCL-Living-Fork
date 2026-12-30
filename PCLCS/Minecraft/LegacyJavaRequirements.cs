@@ -17,16 +17,18 @@ public sealed partial class LegacyJavaService<TInstance> where TInstance : class
         bool retireMinecraft, bool retireForge, bool? nideLogin = null) => GetJavaRequirement(instance, managed: true, retireMinecraft, retireForge, nideLogin);
 
     private (ValueRange<Version> Range, string? RecommendedComponent) GetJavaRequirement(TInstance instance,
-        bool managed, bool retireMinecraft, bool retireForge, bool? nideLogin = null) {
+        bool managed, bool retireMinecraft, bool retireForge, bool? nideLogin = null, Applications.JavaPreference? admitted = null) {
         ValueRange<Version>? userRange = null;
-        if (host.ReadInteger("VersionArgumentJavaV2", instance) == 1) {
+        int mode = admitted is { Mode: >= 0 } ? admitted.Mode : host.ReadInteger("VersionArgumentJavaV2", instance);
+        if (mode == 1) {
+            string configured = admitted?.VersionRange ?? host.ReadString("VersionArgumentJavaRange", instance);
             try {
                 ValueRange<Version> range = ValueRange<Version>.FromString(
-                    host.ReadString("VersionArgumentJavaRange", instance), s => StringUtils.ParseVersionWithDefaults(s));
+                    configured, s => StringUtils.ParseVersionWithDefaults(s));
                 if (!managed) return (range, null);
                 userRange = range;
             } catch (Exception) {
-                Logger.Warn($"版本设置中指定的 Java 版本范围有误（{host.ReadString("VersionArgumentJavaRange", instance)}），这可能是因为首次修改此设置，尚未初始化");
+                Logger.Warn($"版本设置中指定的 Java 版本范围有误（{configured}），这可能是因为首次修改此设置，尚未初始化");
             }
         }
 
@@ -135,7 +137,7 @@ public sealed partial class LegacyJavaService<TInstance> where TInstance : class
         if (VersionData().ModLoaders.HasFlagF(ModLoaders.LiteLoader) && VersionData().Valid) {
             AddConstraint(ValueRange<Version>.LessThan(new Version(9, 0)));
         }
-        if (managed && nideLogin.HasValue ? nideLogin.Value : host.IsNideLogin()) {
+        if (nideLogin ?? admitted?.NideLogin ?? host.IsNideLogin()) {
             // Preserve LF's actual 8u141 value (the old comment said 8u101).
             AddConstraint(ValueRange<Version>.AtLeast(new Version(8, 0, 141)));
         }

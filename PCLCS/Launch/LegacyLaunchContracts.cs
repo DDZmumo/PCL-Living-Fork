@@ -27,7 +27,11 @@ public interface ILegacyLaunchOptions<TInstance> where TInstance : class {
     QuickPlaySessionData QuickPlay { get; set; }
     string EnvironmentPoint { get; set; }
 }
-public interface ILegacyLaunchLoginData { int TypeCode { get; } }
+public interface ILegacyLaunchLoginData {
+    int TypeCode { get; }
+    long? AccountGeneration => null;
+    Applications.AccountRequest? LoginAttempt => null;
+}
 public interface ILegacyLaunchServerData : ILegacyLaunchLoginData {
     string UserName { get; } string Password { get; } string BaseUrl { get; }
     string Token { get; } string Description { get; } bool ForceReselectProfile { get; }
@@ -74,6 +78,7 @@ public interface ILegacyLaunchMicrosoftData : ILegacyLaunchLoginData {
     string OAuthRefreshToken { get; } string AccessToken { get; }
     string Uuid { get; } string UserName { get; } string ProfileJson { get; }
     bool RequireOriginalProfileOnReauth { get; }
+    bool SelectProviderOnCommit => false;
 }
 public interface ILegacyLaunchOfflineData : ILegacyLaunchLoginData {
     string UserName { get; } int SkinType { get; } string SkinName { get; }
@@ -172,19 +177,23 @@ public sealed class LegacyLaunchRequest {
     public string Url = null!;
     public LegacyLaunchRequestKind Kind;
     public HttpMethod? Method;
+    [Newtonsoft.Json.JsonIgnore, System.Text.Json.Serialization.JsonIgnore]
     public object? Content;
     public string? ContentType;
+    [Newtonsoft.Json.JsonIgnore, System.Text.Json.Serialization.JsonIgnore]
     public string[,]? Headers;
     public bool RequireJson;
+    [Newtonsoft.Json.JsonIgnore, System.Text.Json.Serialization.JsonIgnore]
     public Encoding? Encoding;
     public int? ThreadCount;
+    [Newtonsoft.Json.JsonIgnore, System.Text.Json.Serialization.JsonIgnore]
     public CancellationToken Cancellation;
 }
 public enum LegacyLaunchDeviceResultKind { Tokens, Restart, Error }
-public sealed record LegacyLaunchDevicePrompt(Func<LegacyLaunchDeviceResult?> Poll, Action? Cancel = null);
 public sealed class LegacyLaunchDeviceResult {
     public LegacyLaunchDeviceResultKind Kind;
     public Exception? Error;
+    [Newtonsoft.Json.JsonIgnore, System.Text.Json.Serialization.JsonIgnore]
     public string AccessToken = null!, RefreshToken = null!;
 }
 /// <summary>Typed call ports for the already migrated C013/C015 inspectors and plans, retaining the actual reports and transactions.</summary>

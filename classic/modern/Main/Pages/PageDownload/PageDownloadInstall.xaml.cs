@@ -150,6 +150,7 @@ namespace PCL
                 FoolName = new Func<global::Newtonsoft.Json.Linq.JToken, global::System.String>(Value => global::PCL.ModMinecraft.GetMcFoolName((global::System.String)Value)),
                 ReloadSelected = this.ReloadSelected,
                 ShowMinecraftList = this.ShowMinecraftVersionList,
+                ImageRoot = () => ModBase.PathImage,
                 SelectLogo = this.GetSelectLogo,
                 SelectMinecraft = new Action<global::System.Windows.FrameworkElement, global::System.Windows.Input.MouseButtonEventArgs>((Row, Args) => this.MinecraftSelected((global::PCL.MyListItem)Row, Args)),
                 MinecraftRow = global::PCL.PageDownloadInstall.CreateMinecraftRow,
@@ -333,6 +334,12 @@ namespace PCL
                 Output = new Func<global::System.Collections.Generic.List<global::PCL.ModDownload.DlForgeVersionEntry>>(() => Loader.Output),
                 Finished = new Func<global::System.Boolean>(() => (Loader.State == global::PCL.ModBase.LoadState.Finished))
             };
+        }
+
+        internal void ReleaseComponentBindings()
+        {
+            foreach (var indicator in new[] { LoadOptiFine, LoadLiteLoader, LoadForge, LoadFabric, LoadFabricApi, LoadNeoForge, LoadOptiFabric })
+                indicator?.DetachLoadingTrigger();
         }
 
         private void BindNativeLoaders()

@@ -19,16 +19,35 @@ public sealed partial class PackUpdateFlowEngine<TFile, TPackage, TChange, TPlan
     public void Execute(TInstance instance, bool online, string? archivePath, TTask task, string? requestedVersion = null) =>
         ExecuteCore(instance, online, archivePath, task, requestedVersion, PackGuard.ReadPolicy() is not null);
 
+    private int Confirm(CancellationToken token, string text, string title, string accept, string decline, bool warning) {
+        token.ThrowIfCancellationRequested();
+        int answer = host.Message(new ModpackMessage {
+            Text = text, Title = title, Button1 = accept, Button2 = decline, IsWarn = warning,
+            ForceWait = true, Cancellation = token
+        });
+        token.ThrowIfCancellationRequested();
+        return answer;
+    }
+
     private void ExecuteCore(TInstance instance, bool online, string? archivePath, TTask task, string? requestedVersion, bool hadPolicy) {
         MmcInstanceCapabilities.RequireLegacy(host.VersionFolder(instance), "旧整合包更新");
         CancellationToken token = host.Cancellation(task); string stage = host.TempFolder();
+        var version = Applications.DirectoryBinding.Capture(host.VersionFolder(instance));
+        var game = Applications.DirectoryBinding.Capture(host.GameRoot(instance));
+        void ValidateLocation() {
+            token.ThrowIfCancellationRequested();
+            version.Validate(host.VersionFolder(instance));
+            game.Validate(host.GameRoot(instance));
+        }
         void Stage(PackUpdateStage phase, string? detail = null) => host.SetStage(task, phase, PackUpdateStageState.Running, detail);
         void Done(PackUpdateStage phase) => host.SetStage(task, phase, PackUpdateStageState.Finished, null);
         Stage(PackUpdateStage.ReadRecord);
         host.SetProgress(task, 0.03);
         if (update.Pending(host.VersionFolder(instance)).Any()) {
-            if (host.Message("上次整合包更新被中断，需要先恢复更新前的文件。", "恢复整合包", "恢复", "取消", true) != 1) throw new OperationCanceledException();
+            if (Confirm(token, "上次整合包更新被中断，需要先恢复更新前的文件。", "恢复整合包", "恢复", "取消", true) != 1) throw new OperationCanceledException();
+            ValidateLocation();
             instance = RecoverInstance(instance);
+            ValidateLocation();
         }
         string root = host.GameRoot(instance);
         string originPath = update.Target(host.VersionFolder(instance), PackUpdateEngine<TFile, TPackage, TChange, TPlan, TNetFile>.ManifestName);
@@ -54,8 +73,8 @@ public sealed partial class PackUpdateFlowEngine<TFile, TPackage, TChange, TPlan
             }
             string known = baseline is null ? "" : "\r\n已记录：" + baseline["name"] + " " + baseline["version"];
             if (original is null) {
-                if (host.Message(automaticFailure + "作者文件记录缺失或不完整。请选择当前版本原始整合包，以恢复作者声明并区分个人修改。" + known, "补全整合包记录", "选择原始包", "取消", false) != 1) throw new OperationCanceledException();
-                original = update.ReadPackage(SelectArchive("选择当前版本原始整合包"), Path.Combine(stage, "original"), token);
+                if (Confirm(token, automaticFailure + "作者文件记录缺失或不完整。请选择当前版本原始整合包，以恢复作者声明并区分个人修改。" + known, "补全整合包记录", "选择原始包", "取消", false) != 1) throw new OperationCanceledException();
+                original = update.ReadPackage(ChooseArchive("选择当前版本原始整合包", token), Path.Combine(stage, "original"), token);
                 ValidateOriginalPackage(original, baseline, host.Version(instance).VanillaName, host.Version(instance).ModLoaderVersions);
                 original.Source = baseline?["source"] as JObject;
             }
@@ -119,7 +138,8 @@ public sealed partial class PackUpdateFlowEngine<TFile, TPackage, TChange, TPlan
         var previewPolicy = ReadUpdatePolicy();
         plan.PolicyPreviewOnly = previewPolicy?[online ? PackFeature.OnlineUpdate : PackFeature.LocalUpdate] == PackAccess.Preview;
         if (previewPolicy?.UpdateRefusal(online, AffectedFeatures()) is { } notice) summary = notice + "\r\n" + summary;
-        if (host.Preview(summary, plan, () => host.Version(instance)) != 1 || plan.PolicyPreviewOnly) throw new OperationCanceledException();
+        if (host.Preview(summary, plan, host.Version(instance), token) != 1 || plan.PolicyPreviewOnly) throw new OperationCanceledException();
+        ValidateLocation();
         var confirmedPolicy = ReadUpdatePolicy();
         if (confirmedPolicy?.UpdateRefusal(online, AffectedFeatures()) is { } reason) { host.HintRed(reason); throw new OperationCanceledException(); }
         Done(PackUpdateStage.ConfirmPreview);
@@ -128,7 +148,7 @@ public sealed partial class PackUpdateFlowEngine<TFile, TPackage, TChange, TPlan
         plan.DependencyCheck = dependencies;
         if (dependencies.HasErrors) throw new IOException("所选更新后的模组组合存在依赖或冲突问题，未提交更新。请调整作者版本与个人覆盖的选择：\r\n" + string.Join("\r\n", dependencies.Errors));
         if (dependencies.HasUnknown) {
-            if (host.Message("以下声明无法完整确认，未据此宣称兼容。请核对所选作者版本、个人模组及目标运行时：\r\n" + string.Join("\r\n", dependencies.Warnings),
+            if (Confirm(token, "以下声明无法完整确认，未据此宣称兼容。请核对所选作者版本、个人模组及目标运行时：\r\n" + string.Join("\r\n", dependencies.Warnings),
                 "更新组合兼容性待确认", "仍然更新", "取消", true) != 1) throw new OperationCanceledException();
             plan.AllowUnverifiedDependencies = true;
         }
@@ -159,10 +179,14 @@ public sealed partial class PackUpdateFlowEngine<TFile, TPackage, TChange, TPlan
         }
         else host.SetStage(task, PackUpdateStage.PrepareRuntime, PackUpdateStageState.Skipped, "Minecraft 与加载器版本未变化，无需更新");
         Stage(PackUpdateStage.MigrateSettings, "复查当前环境与运行状态");
-        token.ThrowIfCancellationRequested();
-        if (host.HasRunningGame() || host.HasRunningSessions() || host.LaunchLoading()) throw new IOException("游戏已开始运行，未替换文件。");
-        foreach (var pair in runtimeBefore)
-            if (!Same(PackUpdateEngine<TFile, TPackage, TChange, TPlan, TNetFile>.Digest(update.Target(host.VersionFolder(instance), pair.Key), token: token), pair.Value)) throw new IOException("游戏组件或版本设置在预览后发生变化，请重新检查更新。");
+        void VerifyRuntime() {
+            ValidateLocation();
+            if (host.HasRunningGame() || host.HasRunningSessions() || host.LaunchLoading()) throw new IOException("游戏已开始运行，未替换文件。");
+            foreach (var pair in runtimeBefore)
+                if (!Same(PackUpdateEngine<TFile, TPackage, TChange, TPlan, TNetFile>.Digest(update.Target(host.VersionFolder(instance), pair.Key), token: token), pair.Value))
+                    throw new IOException("游戏组件或版本设置在预览后发生变化，请重新检查更新。");
+        }
+        VerifyRuntime();
         host.SetProgress(task, 0.85);
         Stage(PackUpdateStage.MigrateSettings);
         host.BeforeMinecraftChange(instance, host.Version(instance).VanillaName, package.Minecraft!, token);
@@ -179,9 +203,11 @@ public sealed partial class PackUpdateFlowEngine<TFile, TPackage, TChange, TPlan
         // authorization decision. A late refusal must propagate into transaction rollback.
         var affected = AffectedFeatures();
         void ValidateCommitPolicy() {
+            ValidateLocation();
             var current = ReadUpdatePolicy();
             if (current?.UpdateRefusal(online, affected) is { } changed) throw new IOException(changed);
         }
+        VerifyRuntime();
         ValidateCommitPolicy();
         string backup = update.Commit(plan, host.VersionFolder(instance), token, extras,
             index => {
@@ -199,7 +225,15 @@ public sealed partial class PackUpdateFlowEngine<TFile, TPackage, TChange, TPlan
         Done(PackUpdateStage.ApplyFiles);
         host.SetProgress(task, 0.98); host.SetOutput(task, backup);
         Stage(PackUpdateStage.RefreshInstance);
-        ReloadInstance(instance); host.Info("整合包更新完成，原文件备份：" + backup);
+        // The transaction is already durable. Losing a view while refreshing
+        // must not advertise a failed update or invite another commit.
+        try { ReloadInstance(instance, backup); }
+        catch (Exception error) {
+            host.Info("整合包已更新，重新加载实例失败：" + error.Message);
+            host.Session().CompleteInstallation(new(Applications.InstallationOperation.Update, host.Name(instance),
+                host.VersionFolder(instance), Applications.InstallationState.Succeeded) { Backup = backup, Failure = error.Message });
+        }
+        host.Info("整合包更新完成，原文件备份：" + backup);
         Done(PackUpdateStage.RefreshInstance);
         void EnsureOriginUnchanged() {
             if (!Same(originBefore, PackUpdateEngine<TFile, TPackage, TChange, TPlan, TNetFile>.Digest(originPath, token: token)))
@@ -218,10 +252,10 @@ public sealed partial class PackUpdateFlowEngine<TFile, TPackage, TChange, TPlan
             host.Info("自动获取旧版作者配置未完成：" + error.Message);
         }
         token.ThrowIfCancellationRequested();
-        if (host.Message("有配置同时被作者和玩家修改。选择当前版本的原始整合包，可以按键合并这些改动。", "获取旧版作者配置",
+        if (Confirm(token, "有配置同时被作者和玩家修改。选择当前版本的原始整合包，可以按键合并这些改动。", "获取旧版作者配置",
                 "选择原始包", "按文件处理", false) != 1) return null;
         try {
-            var original = update.ReadPackage(SelectArchive("选择当前版本原始整合包"), Path.Combine(stage, "config-original-manual"), token);
+            var original = update.ReadPackage(ChooseArchive("选择当前版本原始整合包", token), Path.Combine(stage, "config-original-manual"), token);
             ValidateOriginalPackage(original, plan.Baseline, host.Version(instance).VanillaName, host.Version(instance).ModLoaderVersions);
             return original;
         } catch (OperationCanceledException) when (!token.IsCancellationRequested) {

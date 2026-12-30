@@ -2,7 +2,6 @@ using System;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
-using Microsoft.VisualBasic.CompilerServices;
 using PCLLF.Presentation.Accounts;
 
 namespace PCL
@@ -18,13 +17,26 @@ namespace PCL
 
         private static LegacyMicrosoftLoginPage<ModLaunch.McLoginLegacy, ModLaunch.McLoginMs, ModLaunch.McLoginServer> CreateController(PageLoginMs Page)
         {
-            return new LegacyMicrosoftLoginPage<ModLaunch.McLoginLegacy, ModLaunch.McLoginMs, ModLaunch.McLoginServer>(LoginPageRuntime.Accounts, new LegacyMicrosoftLoginView() { SelectedIndex = new Func<int>(() => Page.ComboAccounts.SelectedIndex), SelectIndex = new Action<int>(Value => Page.ComboAccounts.SelectedIndex = Value), ClearItems = new Action(() => Page.ComboAccounts.Items.Clear()), AddNewAccount = new Action(() => Page.ComboAccounts.Items.Add(new MyComboBoxItem() { Content = LauncherText.Get("添加新账号") })), AddAccount = new Action<string, Func<string>>((Name, Token) => Page.AddAccount(Name, Token)), SelectedItem = new Func<object>(() => Page.ComboAccounts.SelectedItem), HasPresenter = new Func<bool>(() => Page.ComboAccounts.ContentPresenter is not null), IsAccountItem = new Func<object, bool>(Item => Item is MyListItem), IsNewAccountItem = new Func<object, bool>(Item => Item is MyComboBoxItem), AccountName = new Func<object, string>(Item => ((MyListItem)Item).Title), AccountToken = new Func<object, string>(Item => Conversions.ToString(((MyListItem)Item).Tag)), NewAccountContent = new Func<object, object>(Item => ((MyComboBoxItem)Item).Content), SetPresenterContent = new Action<object>(Value => Page.ComboAccounts.ContentPresenter.Content = Value), EnableAccounts = new Action<bool>(Value => Page.ComboAccounts.IsEnabled = Value), EnableLogin = new Action<bool>(Value => Page.BtnLogin.IsEnabled = Value), SetLoginText = new Action<string>(Value => Page.BtnLogin.Text = Value) });
+            return new LegacyMicrosoftLoginPage<ModLaunch.McLoginLegacy, ModLaunch.McLoginMs, ModLaunch.McLoginServer>(
+                LoginPageRuntime.Accounts, new LegacyMicrosoftLoginView {
+                    SelectedIndex = () => Page.ComboAccounts.SelectedIndex,
+                    SelectIndex = value => Page.ComboAccounts.SelectedIndex = value,
+                    ClearItems = () => Page.ComboAccounts.Items.Clear(),
+                    AddNewAccount = () => Page.ComboAccounts.Items.Add(new MyComboBoxItem { Content = LauncherText.Get("添加新账号") }),
+                    AddAccount = name => Page.AddAccount(name),
+                    SelectedItem = () => Page.ComboAccounts.SelectedItem,
+                    HasPresenter = () => Page.ComboAccounts.ContentPresenter is not null,
+                    IsAccountItem = item => item is MyListItem,
+                    IsNewAccountItem = item => item is MyComboBoxItem,
+                    AccountName = item => ((MyListItem)item).Title,
+                    NewAccountContent = item => ((MyComboBoxItem)item).Content,
+                    SetPresenterContent = value => Page.ComboAccounts.ContentPresenter.Content = value
+                });
         }
 
-        private void AddAccount(string Name, Func<string> Token)
+        private void AddAccount(string Name)
         {
             MyListItem Item = (MyListItem)((DataTemplate)this.FindResource("ComboBoxItemTemplateWithDelete")).LoadContent();
-            Item.Tag = Token();
             Item.Title = Name;
             Item.Buttons.ElementAtOrDefault(0).Tag = Name;
             this.ComboAccounts.Items.Add(Item);
@@ -42,7 +54,8 @@ namespace PCL
 
         public static ModLaunch.McLoginMs GetLoginData()
         {
-            return CreateController(ModMain.FrmLoginMs).GetLoginData(ModMain.FrmLoginMs is not null);
+            lock (LauncherApplicationServices.Session.Accounts.SyncRoot)
+                return CreateController(ModMain.FrmLoginMs).GetLoginData(ModMain.FrmLoginMs is not null);
         }
 
         public static string IsVaild(ModLaunch.McLoginMs LoginData)
@@ -57,17 +70,17 @@ namespace PCL
 
         private void BtnLogin_Click(object sender, EventArgs e) => StartLogin(null);
 
-        internal void StartLogin(Action succeeded)
+        internal async void StartLogin(Action succeeded)
         {
-            if (!BtnLogin.IsEnabled) return;
-            // Capture on the UI thread. LoginClick obtains its input later on a worker.
+            if (!BtnLogin.IsEnabled || LauncherApplicationServices.IsAccountOperationActive()) return;
             var picker = InstanceLogin.Picking;
-            Native.LoginClick(() => {
-                if (picker != null && !ReferenceEquals(picker, InstanceLogin.Picking)) throw new OperationCanceledException();
+            try {
                 var input = GetLoginData();
                 if (picker != null) input.Picker = new(picker);
-                return input;
-            }, succeeded);
+                if (!ModLaunch.TryStartMicrosoft(input, out var login) || picker == null) return;
+                if (await login && picker.Current) succeeded?.Invoke();
+            } catch (OperationCanceledException) { }
+            catch (Exception error) { MicrosoftLoginDialog.Report(error); }
         }
     }
 }

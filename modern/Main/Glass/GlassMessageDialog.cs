@@ -255,12 +255,10 @@ internal sealed class GlassMessageDialog : Grid, IGlassModalState, IGlassModalTo
         if (request.Type == ModMain.MyMsgBoxType.Login) {
             _deviceLogin = new LegacyDeviceLoginDialog<ModMain.MyMsgBoxConverter>(new() {
                 NewUuid = ModBase.GetUuid,
-                Content = value => (JObject)value.Content!,
+                Content = value => (PCLCS.MicrosoftDeviceChallenge)value.Content!,
                 IsExited = value => value.IsExited,
                 SetExited = (value, exited) => value.IsExited = exited,
                 SetResult = (value, result) => value.Result = result,
-                RestartException = () => new ModBase.RestartException(),
-                OAuthClientId = () => ModSecret.OAuthClientId,
                 ClosePresentation = BeginClose,
                 SetTitle = value => title.Text = request.Title = value,
                 SetCaption = value => message!.Text = value,
@@ -276,7 +274,6 @@ internal sealed class GlassMessageDialog : Grid, IGlassModalState, IGlassModalTo
                     PCLLF.Presentation.Accounts.LegacyLoginHint.Green => ModMain.HintType.Green,
                     _ => ModMain.HintType.Blue
                 }),
-                Request = ModNet.SendMicrosoftLogin
             });
             request.Button3Action = CancelDeviceLogin;
         }
@@ -316,6 +313,7 @@ internal sealed class GlassMessageDialog : Grid, IGlassModalState, IGlassModalTo
             _deviceLoginStarted = true;
         }
         catch (Exception error) {
+            (_request.Content as PCLCS.MicrosoftDeviceChallenge)?.Cancel();
             _request.Result = error;
             _request.IsExited = true;
             BeginClose();
@@ -323,6 +321,7 @@ internal sealed class GlassMessageDialog : Grid, IGlassModalState, IGlassModalTo
     }
 
     private void CancelDeviceLogin() {
+        (_request.Content as PCLCS.MicrosoftDeviceChallenge)?.Cancel();
         if (_deviceLoginStarted) _deviceLogin!.CancelClick();
         else {
             _request.Result = new OperationCanceledException();
@@ -460,6 +459,7 @@ internal sealed class GlassMessageDialog : Grid, IGlassModalState, IGlassModalTo
         _motion.Dispose();
         if (_confirmation is not null) _confirmation.ConfirmationChanged -= OnConfirmationChanged;
         _nativeContentHost?.Detach();
+        if (IsDeviceLogin && !_request.IsExited) CancelDeviceLogin();
         _request.Dismiss(IsDeviceLogin ? new OperationCanceledException() : null);
         // The shell can dispose a visible prompt without invoking its Cancel button.
         // Dismiss first so stopping the worker cannot schedule another close animation.

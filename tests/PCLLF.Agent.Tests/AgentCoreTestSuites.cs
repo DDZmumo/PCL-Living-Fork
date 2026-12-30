@@ -636,6 +636,7 @@ internal static partial class AgentCoreTestSuites
             Assert.Contains("\"ok\":true", await tools.DeleteFileAsync(largeFile, "Delete large target"),
                 "DeleteFile should stream-hash and delete large target without OOM");
             Assert.False(File.Exists(largeFile), "Large target should be deleted");
+            if (OperatingSystem.IsMacOS() || OperatingSystem.IsLinux()) await RunUnixWorkspaceRegressionsAsync();
         }
         finally
         {
@@ -846,7 +847,9 @@ internal static partial class AgentCoreTestSuites
             var gate = new SessionScopedApprovalGate((_, _) => Task.FromResult(new AgentApprovalDecision(AgentApprovalOutcome.ApprovedOnce)));
             var sysTools = new SystemControlTools(guard, gate);
 
-            string shellRes = await sysTools.ExecuteShellAsync("Write-Output 'PCLLF_SHELL_OK'", tempRoot, "powershell", 15);
+            string shellRes = OperatingSystem.IsWindows()
+                ? await sysTools.ExecuteShellAsync("Write-Output 'PCLLF_SHELL_OK'", tempRoot, "powershell", 15)
+                : await sysTools.ExecuteShellAsync("printf '%s\\n' 'PCLLF_SHELL_OK'", tempRoot, "sh", 15);
             Assert.Contains("\"ok\":true", shellRes, "shell_exec should exit 0");
             Assert.Contains("PCLLF_SHELL_OK", shellRes, "shell_exec should capture stdout");
         }

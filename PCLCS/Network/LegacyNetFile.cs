@@ -54,7 +54,7 @@ public abstract class LegacyNetFile<TSource, TThread, TFile, TDownload, TManager
     // Only a real registration owns a count, bound to that manager instance.
     // Terminal transitions detach the exact lease under LockState; an older
     // Reset/Cancel tail must never release a later registration of this file.
-    private sealed class ManagerCountLease(TManager owner)
+    private sealed class ManagerCountLease(TManager owner, IDisposable? claim)
     {
         private int released;
         internal void Release(TFile file)
@@ -62,19 +62,19 @@ public abstract class LegacyNetFile<TSource, TThread, TFile, TDownload, TManager
             if (Interlocked.Exchange(ref released, 1) == 0)
             {
                 Interlocked.Decrement(ref owner.FileRemain);
-                _ = owner.RetireWhenDrained(file);
+                _ = owner.RetireWhenDrained(file, claim);
             }
         }
     }
     private ManagerCountLease? managerCountLease;
-    internal void RegisterManagerCount(TManager owner)
+    internal void RegisterManagerCount(TManager owner, IDisposable? claim)
     {
         lock (LockState)
         {
             if (managerCountLease is not null)
                 return;
             Interlocked.Increment(ref owner.FileRemain);
-            managerCountLease = new ManagerCountLease(owner);
+            managerCountLease = new ManagerCountLease(owner, claim);
         }
     }
     // Called only from the original terminal state LockState critical sections.
@@ -143,6 +143,7 @@ public abstract class LegacyNetFile<TSource, TThread, TFile, TDownload, TManager
     }
 
     public string LocalPath = null !;
+    internal DownloadPublication? Publication;
     public string LocalName = null !;
     public TNetState State = (TNetState)Enum.ToObject(typeof(TNetState), -1);
     public List<Exception> Ex = new List<Exception>();
@@ -617,7 +618,7 @@ public abstract class LegacyNetFile<TSource, TThread, TFile, TDownload, TManager
                 {
                     // An unknown length only disables range requests. It does not bound the response size.
                     discardTransferFile = IsUnknownSize;
-                    Th.Temp = $@"{Host.TempFolder()}Download\{Uuid}_{Th.Uuid}_{Host.RandomInteger(0, 999999)}.tmp";
+                    Th.Temp = $@"{Host.TempFolder()}Download\{Uuid}_{Th.Uuid}_{Guid.NewGuid():N}.tmp";
                     Interlocked.Increment(ref openTempWriters);
                     ownsTempWriter = true;
                     ResultStream = OpenTransferFile(Th.Temp);
@@ -946,63 +947,43 @@ public abstract class LegacyNetFile<TSource, TThread, TFile, TDownload, TManager
                         {
                             if (N(State) != 4 || Threads is null)
                                 return;
-                            DirectoryUtils.Create(PathUtils.RemoveLastPart(LocalPath));
-                            FileUtils.Delete(LocalPath);
+                            var destination = Publication ??= new DownloadPublication(LocalPath);
                             MemoryStream? memory = Cache;
-                            if (memory is not null)
-                            {
-                                // 仅有一个线程，从内存中输出
-                                Logger.Trace(() => $"{LocalName}：下载结束，从内存输出文件");
-                                FileUtils.Write(LocalPath, memory);
-                            }
-                            else if (Threads.DownloadDone == DownloadDone && Threads.Temp is not null)
-                            {
-                                // 仅有一个文件，直接复制
-                                Logger.Trace(() => $"{LocalName}：下载结束，仅有一个文件，无需合并");
-                                FileUtils.Copy(Threads.Temp, LocalPath);
-                            }
-                            else
-                            {
-                                // 有多个线程，合并
-                                Logger.Trace(() => $"{LocalName}：下载结束，开始合并文件");
-                                using var mergeFile = FileUtils.CreateAsStream(LocalPath);
-                                byte[] buffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
-                                try
-                                {
-                                    foreach (TThread part in Threads)
-                                    {
-                                        if (part.DownloadDone == 0 || part.Temp is null)
-                                            continue;
-                                        using Stream source = FileUtils.ReadAsStream(part.Temp);
-                                        long remaining = part.DownloadDone;
-                                        while (remaining > 0)
-                                        {
-                                            int count = (int)Math.Min(remaining, buffer.Length);
-                                            source.ReadExactly(buffer.AsSpan(0, count));
-                                            mergeFile.Write(buffer, 0, count);
-                                            FileTaskProgress.RecordWrite(count);
-                                            remaining -= count;
+                            using var candidate = destination.Stage(output => {
+                                if (memory is not null) {
+                                    Logger.Trace(() => $"{LocalName}：下载结束，从内存输出文件");
+                                    memory.WriteTo(output);
+                                } else if (Threads.DownloadDone == DownloadDone && Threads.Temp is not null) {
+                                    Logger.Trace(() => $"{LocalName}：下载结束，仅有一个文件，无需合并");
+                                    using Stream source = FileUtils.ReadAsStream(Threads.Temp);
+                                    source.CopyTo(output);
+                                } else {
+                                    Logger.Trace(() => $"{LocalName}：下载结束，开始合并文件");
+                                    byte[] buffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
+                                    try {
+                                        foreach (TThread part in Threads) {
+                                            if (part.DownloadDone == 0 || part.Temp is null) continue;
+                                            using Stream source = FileUtils.ReadAsStream(part.Temp);
+                                            long remaining = part.DownloadDone;
+                                            while (remaining > 0) {
+                                                int count = (int)Math.Min(remaining, buffer.Length);
+                                                source.ReadExactly(buffer.AsSpan(0, count));
+                                                output.Write(buffer, 0, count);
+                                                FileTaskProgress.RecordWrite(count);
+                                                remaining -= count;
+                                            }
                                         }
-                                    }
+                                    } finally { ArrayPool<byte>.Shared.Return(buffer); }
                                 }
-                                finally { ArrayPool<byte>.Shared.Return(buffer); }
-                            }
-
-                            // 检查文件
-                            string? CheckResult = Check?.Check(LocalPath);
-                            if (CheckResult is null && !IsUnknownSize && Check is not null)
-                            {
-                                if (Check.ActualSize == -1)
-                                {
-                                    CheckResult = new FileChecker()
-                                    {
-                                        ActualSize = FileSize
-                                    }.Check(LocalPath); // 不修改原始的 Checker，以免污染原始实例
-                                }
+                                if (output.Length > MaximumSizeBytes)
+                                    throw new InvalidDataException("下载文件大小超过限制。");
+                            });
+                            string? CheckResult = Check?.Check(candidate.Path);
+                            if (CheckResult is null && !IsUnknownSize && FileSize >= 0) {
+                                if (Check is null || Check.ActualSize == -1)
+                                    CheckResult = new FileChecker { ActualSize = FileSize }.Check(candidate.Path);
                                 else if (Check.ActualSize != FileSize)
-                                {
                                     CheckResult = $"文件大小不一致：任务校验要求为 {Check.ActualSize}，请求结果为 {FileSize}";
-                                }
                             }
 
                             if (CheckResult is not null)
@@ -1013,17 +994,17 @@ public abstract class LegacyNetFile<TSource, TThread, TFile, TDownload, TManager
                                 throw new Exception(CheckResult);
                             }
 
-                            // 后处理
-                            if (memory is null)
-                            {
-                                foreach (TThread Thread in Threads)
-                                {
-                                    if (Thread.Temp is not null)
-                                        FileUtils.Delete(Thread.Temp);
+                            // The last owner may cancel while the candidate is
+                            // being written or verified. Commit and sealing share
+                            // its lock, and loader callbacks still run outside it.
+                            if (!CompleteFile(candidate.Publish, true)) return;
+                            if (memory is null) {
+                                foreach (TThread part in Threads) {
+                                    if (part.Temp is null) continue;
+                                    try { FileUtils.Delete(part.Temp); }
+                                    catch (Exception error) { Logger.Warn(error, "清理下载分片失败"); }
                                 }
                             }
-
-                            Finish();
                         }
 
                         break;
@@ -1041,16 +1022,8 @@ public abstract class LegacyNetFile<TSource, TThread, TFile, TDownload, TManager
                             continue;
                         }
 
-                        // 失败，禁用当前下载源并重启下载
-                        try
-                        {
-                            FileUtils.Delete(LocalPath);
-                        }
-                        catch (Exception)
-                        {
-                            Logger.Warn(ex, $"删除合并失败的文件出错（{LocalPath}）");
-                        }
-
+                        // The candidate has already been discarded. A failed
+                        // retry never owns the existing destination.
                         SourceFail(Th, ex, true);
                         break;
                     }
@@ -1145,15 +1118,17 @@ public abstract class LegacyNetFile<TSource, TThread, TFile, TDownload, TManager
     }
 
     // 状态改变接口
-    public void Finish(bool PrintLog = true)
+    public void Finish(bool PrintLog = true) => CompleteFile(null, PrintLog);
+
+    internal bool CompleteFile(Action? publish, bool PrintLog)
     {
         checked
         {
             ManagerCountLease? lease;
             lock (LockState)
             {
-                if (N(State) >= 5)
-                    return;
+                if (N(State) >= 5) return false;
+                publish?.Invoke();
                 State = NV(5);
                 IoWork.Seal();
                 lease = DetachManagerCount();
@@ -1164,6 +1139,7 @@ public abstract class LegacyNetFile<TSource, TThread, TFile, TDownload, TManager
                 Logger.Info($"{LocalName}：已完成");
             foreach (var Task in Tasks)
                 Task.OnFileFinish(Self);
+            return true;
         }
     }
 }

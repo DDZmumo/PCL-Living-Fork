@@ -77,6 +77,12 @@ def smoke(dll, work):
                  ("scan", "--root", " "), ("scan", "--root", str(root), "extra"), ("unknown",)]:
         run(*args, code=2, error="invalid_arguments")
     run("scan", "--root", str(root), code=1, error="scan_failed")
+    run("java", "--executable", str(work / "missing" / "java"), code=1, error="java_unavailable")
+    player = json.loads(run("account", "--offline", "TestPlayer"))
+    assert player["name"] == "TestPlayer" and len(player["uuid"].replace("-", "")) == 32, player
+    run("account", "--provider", "microsoft", code=3, error="authorization_required")
+    run("account", "--offline", 'bad"name', code=1, error="account_failed")
+    run("java", "--unexpected", "option", code=2, error="invalid_arguments")
     root.mkdir()
     empty = json.loads(run("scan", "--root", str(root)))
     assert empty["root"] == str(root) and empty["instances"] == [] and empty["selectedId"] is None, empty

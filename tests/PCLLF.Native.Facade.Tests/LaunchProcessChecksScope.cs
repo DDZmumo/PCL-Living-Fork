@@ -9,9 +9,10 @@ using System.Text;
 using Newtonsoft.Json.Linq;
 using PCL;
 using PCLCS;
+using PCLCS.Applications;
 using LaunchCore = PCLCS.LegacyLaunchEngine<PCL.ModMinecraft.McInstance, PCL.ModMinecraft.McInstance.McInstanceState, PCL.ModMinecraft.McInstanceCardType, PCL.ModLaunch.McLaunchOptions, PCL.ModLaunch.McLoginData, PCL.ModLaunch.McLoginServer, PCL.ModLaunch.McLoginMs, PCL.ModLaunch.McLoginLegacy, PCL.ModWatcher.Watcher>;
-using LaunchHost = PCLCS.LegacyLaunchHost<PCL.ModMinecraft.McInstance, PCL.ModLaunch.McLaunchOptions, PCL.ModLaunch.McLoginData, PCL.ModLaunch.McLoginServer, PCL.ModLaunch.McLoginMs, PCL.ModLaunch.McLoginLegacy, PCL.ModWatcher.Watcher>;
-using WatcherHost = PCLCS.LegacyWatcherHost<PCL.ModWatcher.Watcher, PCL.ModMinecraft.McInstance, PCL.ModLoader.LoaderTask<System.Diagnostics.Process, int>, PCL.ModWatcher.Watcher.MinecraftState>;
+using LaunchHost = PCL.ModLaunch.DesktopLaunchHost;
+using WatcherHost = PCL.ModWatcher.DesktopWatcherHost;
 
 namespace PCLLF.Native.Facade.Tests;
 
@@ -71,13 +72,13 @@ internal sealed partial class LaunchProcessChecksScope : IDisposable
             object group = Native.Field(typeof(ModWatcher), "Group").GetValue(null)!; Set(group, "isWatcherRunning", false);
             ModWatcher.McWatcherList = new(); ModWatcher.HasRunningMinecraft = false;
             ModLaunch.McLaunchProcess = null!; ModLaunch.McLaunchWatcher = null!;
-            service = (LaunchCore)Native.Field(typeof(ModLaunch), "Service").GetValue(null)!; launch = (LaunchHost)service.GetType().GetFields(Native.Flags).Single(field => field.FieldType == typeof(LaunchHost)).GetValue(service)!;
+            service = (LaunchCore)Native.Field(typeof(ModLaunch), "Service").GetValue(null)!; launch = (LaunchHost)service.GetType().GetFields(Native.Flags).Single(field => field.FieldType == typeof(LaunchHost).BaseType).GetValue(service)!;
             watcher = (WatcherHost)Native.Field(typeof(ModWatcher), "Host").GetValue(null)!;
             Set(service, "launchLog", LiveLog);
             tasks.SelectMinecraft(game);
             _ = FileTaskShell.Install(); // Genuine Main controller/controls for the original loader completion refresh.
             string folder = Path.Combine(game, "versions", "1.20.1"); Directory.CreateDirectory(folder);
-            Put(Path.Combine(folder, "1.20.1.json"), "{\"id\":\"1.20.1\",\"type\":\"release\",\"releaseTime\":\"2023-06-12T13:25:51Z\",\"mainClass\":\"net.minecraft.client.main.Main\",\"libraries\":[],\"downloads\":{},\"arguments\":{\"game\":[\"--server\",\"discard.invalid\",\"--port\",\"25565\"],\"jvm\":[]}}");
+            Put(Path.Combine(folder, "1.20.1.json"), "{\"id\":\"1.20.1\",\"type\":\"release\",\"releaseTime\":\"2023-06-12T13:25:51Z\",\"mainClass\":\"net.minecraft.client.main.Main\",\"libraries\":[],\"downloads\":{},\"arguments\":{\"game\":[\"--server\",\"discard.invalid\",\"--port\",\"25565\",\"--quickPlayRealms\",\"123\",\"--quickPlayMultiplayer=discard.invalid\"],\"jvm\":[]}}");
             using (ZipArchive zip = ZipFile.Open(Path.Combine(folder, "1.20.1.jar"), ZipArchiveMode.Create))
             using (StreamWriter version = new(zip.CreateEntry("version.json").Open())) version.Write("{\"id\":\"1.20.1\",\"name\":\"1.20.1\",\"release_target\":\"1.20.1\"}");
             Put(Path.Combine(folder, "PCL", "Setup.ini"), "VersionArgumentIndieV2:True\r\n");
@@ -194,6 +195,7 @@ internal sealed partial class LaunchProcessChecksScope : IDisposable
             Native.Check(resolutions == 1 && line.Contains("1.20.1.jar") && !line.Contains("${classpath}") &&
                 line.Contains("-Xmx1024m") && line.Contains("-XX:+UseG1GC") && line.Contains("-XX:G1HeapRegionSize=8M") &&
                 !line.Contains("-XX:+UseZGC"), "A normal launch resolved its libraries repeatedly or produced conflicting JVM flags.");
+            CheckCapturedOrdinaryArguments();
             SetCache("VersionAdvanceGC", 4, true);
             var manual = service.McLaunchArgumentsJVM();
             Native.Check(manual.Contains("-XX:+UseZGC") && !manual.Contains("-XX:+UseG1GC"),
@@ -202,6 +204,38 @@ internal sealed partial class LaunchProcessChecksScope : IDisposable
         } finally {
             Native.State(typeof(ModLaunch), "McLaunchArgument").SetValue(null, command);
             Native.State(typeof(ModLaunch), "McLaunchEncoding").SetValue(null, new UTF8Encoding(false));
+        }
+    }
+
+    private void CheckCapturedOrdinaryArguments() {
+        var owner = new LauncherSession();
+        var target = new LaunchLocation(instance.PathVersion, instance.PathIndie);
+        var active = launch.LaunchLifetime;
+        var lifetime = owner.TryBeginLaunch(target)!;
+        var quickPlay = prepared.QuickPlay;
+        int previous = restore.Count;
+        try {
+            launch.LaunchLifetime = () => lifetime;
+            SetCache("LaunchArgumentWindowType", 0);
+            SetCache("VersionAdvanceGame", "--fixture-admitted first --fixture-setting {setup:LaunchArgumentWindowType} --fixture-name {name}", true);
+            lifetime.Capture(service.CaptureOrdinaryRequest(instance, ModLaunch.CurrentLaunchOptions, target,
+                new(AccountProvider.Offline, "owned-fixture"), new(0, null), null));
+            SetCache("LaunchAdvanceJvm", "-Dfixture.late=1");
+            SetCache("VersionAdvanceGC", 4, true);
+            SetCache("VersionAdvanceGame", "--fixture-late second", true);
+            SetCache("LaunchArgumentWindowType", 1);
+            service.McLaunchArgumentMain(new());
+            string line = (string)Native.State(typeof(ModLaunch), "McLaunchArgument").GetValue(null)!;
+            Native.Check(line.Contains("-Dfixture.classpath=") && line.Contains("-XX:+UseG1GC") &&
+                line.Contains("--fixture-admitted first") && line.Contains("--fixture-setting 0") &&
+                line.Contains("--fixture-name 1.20.1") && line.Contains("--fullscreen") &&
+                !line.Contains("-Dfixture.late") && !line.Contains("--fixture-late"),
+                "A later settings change replaced the admitted JVM, game, GC or window options.");
+        } finally {
+            while (restore.Count > previous) restore.Pop()();
+            prepared.QuickPlay = quickPlay;
+            launch.LaunchLifetime = active;
+            lifetime.EndLaunch();
         }
     }
 
@@ -262,7 +296,9 @@ internal sealed partial class LaunchProcessChecksScope : IDisposable
     {
         Native.Check(instance.Version.Valid && instance.Version.Vanilla.Major == 20 && instance.ReleaseTime.Year == 2023, "Fixture did not pass the actual version JSON/JAR parser.");
         List<string> arguments = (List<string>)Native.Static("PCL.ModLaunch", "McLaunchArgumentsGame")!;
-        Native.Check(!arguments.Contains("--server") && !arguments.Contains("--port") && arguments.Contains("--quickPlaySingleplayer") && arguments.Contains("ControlledWorld") &&
+        Native.Check(!arguments.Contains("--server") && !arguments.Contains("--port") && !arguments.Contains("--quickPlayRealms") &&
+            !arguments.Any(value => value.StartsWith("--quickPlayMultiplayer", StringComparison.Ordinal)) &&
+            arguments.Count(value => value == "--quickPlaySingleplayer") == 1 && arguments.Contains("ControlledWorld") &&
             arguments.Count(value => value == "--quickPlayPath") == 1 && prepared.QuickPlay is not null, "Actual game argument pipeline did not replace server arguments and prepare its real Quick Play session.");
         string legacySkinPack = Path.Combine(instance.PathIndie, "resourcepacks", "PCL2 Skin.zip");
         const string skinPackMarker = "Original PCL skin pack. Owned synthetic fixture.";
@@ -292,7 +328,10 @@ internal sealed partial class LaunchProcessChecksScope : IDisposable
             List<string> arguments = (List<string>)Native.Static("PCL.ModLaunch", "McLaunchArgumentsGame")!;
             int offset = arguments.IndexOf("--server");
             Native.Check(offset >= 0 && arguments.Skip(offset).Take(4).SequenceEqual(["--server", "2001:db8::5", "--port", "25570"]) &&
-                !arguments.Contains("--quickPlayMultiplayer"), "The legacy launch pipeline did not pass the full IPv6 address and its separate port.");
+                arguments.Count(value => value == "--server") == 1 && !arguments.Contains("--quickPlayRealms") &&
+                !arguments.Any(value => value.StartsWith("--quickPlayMultiplayer", StringComparison.Ordinal)),
+                "The legacy launch pipeline retained an old target or lost the full IPv6 address and its separate port.");
+            CheckCapturedDestination();
         }
         finally
         {
@@ -328,6 +367,34 @@ internal sealed partial class LaunchProcessChecksScope : IDisposable
         string script = File.ReadAllText(file);
         script = script.Replace("set /p PCLLF_FINISH=\r\n", "set /p PCLLF_FINISH=\r\nif /i \"%PCLLF_FINISH%\"==\"closing\" (\r\necho Someone is closing me!\r\nset /p PCLLF_AFTER_NOTICE=\r\n)\r\n", StringComparison.Ordinal);
         Put(file, script);
+    }
+
+    private void CheckCapturedDestination()
+    {
+        var owner = new LauncherSession();
+        var target = new LaunchLocation(instance.PathVersion, instance.PathIndie);
+        var read = launch.ReadString;
+        var active = launch.LaunchLifetime;
+        try {
+            launch.ReadString = (key, selected) => key == "VersionServerEnter"
+                ? throw new InvalidOperationException("A captured launch re-read the server preference.") : read(key, selected);
+            foreach (string? captured in new[] { null, "ControlledWorld" }) {
+                var bound = owner.TryBeginLaunch(target)!;
+                try {
+                    bound.Capture(new LaunchRequest(target, game, new(AccountProvider.Offline, "fixture"),
+                        new(0, null), 1024, new(854, 480), [], quickPlayWorld: captured));
+                    launch.LaunchLifetime = () => bound;
+                    prepared.ServerIp = "";
+                    prepared.QuickPlayWorld = captured is null ? "NotTheRequestedWorld" : null!;
+                    var arguments = (List<string>)Native.Static("PCL.ModLaunch", "McLaunchArgumentsGame")!;
+                    Native.Check(arguments.Contains("ControlledWorld") == (captured is not null) &&
+                        !arguments.Contains("NotTheRequestedWorld"), "A pending launch took a later world's identity.");
+                } finally { bound.EndLaunch(); }
+            }
+        } finally {
+            launch.ReadString = read;
+            launch.LaunchLifetime = active;
+        }
     }
 
     internal void CheckLaunchProtection()

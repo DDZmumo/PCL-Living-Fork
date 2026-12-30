@@ -1,0 +1,17 @@
+<Project>
+  <!-- SPDX-License-Identifier: MPL-2.0 -->
+  <!-- Compile the same view primitives and templates against each shell's own WPF core.
+       Existing classic pages retain their original, separate GlassPresentationResources. -->
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)*.cs" Link="Shared/Controls/%(Filename)%(Extension)" />
+    <_SharedPageStyles Include="$(MSBuildThisFileDirectory)GlassPresentationResources.xaml" Link="Glass/SharedPresentationResources.xaml" />
+    <Page Include="$(MSBuildThisFileDirectory)GlassPresentationResources.xaml" Link="Glass/GlassPresentationResources.xaml" Condition="'$(ClassicMarkupDir)' == ''" />
+    <Page Include="$(ClassicMarkupDir)Glass/SharedPresentationResources.xaml" Link="Glass/SharedPresentationResources.xaml"
+          Condition="'$(ClassicMarkupDir)' != ''" />
+  </ItemGroup>
+  <Target Name="PrepareClassicSharedPageStyles" BeforeTargets="PrepareForBuild"
+          Inputs="@(_SharedPageStyles);$(MSBuildThisFileFullPath);$(MSBuildProjectDirectory)/ClassicMarkup.targets"
+          Outputs="$(ClassicMarkupDir)Glass/SharedPresentationResources.xaml" Condition="'$(ClassicMarkupDir)' != ''">
+    <ResolveClassicMarkup Sources="@(_SharedPageStyles)" DirectoryName="$(MSBuildProjectDirectory)/$(ClassicMarkupDir)" />
+  </Target>
+</Project>

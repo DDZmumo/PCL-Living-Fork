@@ -1,3 +1,5 @@
+extern alias classic;
+using Classic = classic::PCL;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -64,6 +66,16 @@ internal static class AccountUiChecks
             scope.BeginScenario(AccountUiChecksScope.Scenario.Success);
             Task login = SignIn("FixtureB");
             scope.AwaitRequest();
+            if (!pinned) {
+                var source = LauncherApplicationServices.Accounts.ReadSnapshot();
+                var target = Classic.LauncherApplicationServices.Accounts.ReadSnapshot();
+                Native.Check(ReferenceEquals(source.Task, target.Task) && source.Task.CanCancel &&
+                    Classic.ClassicAccountOps.MicrosoftLoginProgress() == source.Task.Progress &&
+                    !Classic.LauncherApplicationServices.HasPendingAccountDecision &&
+                    !Classic.LauncherApplicationServices.Accounts.SignIn(new Classic.ModLaunch.McLoginMs()) &&
+                    Classic.ModLaunch.McLoginMsLoader.State == Classic.ModBase.LoadState.Waiting,
+                    "A second frontend missed the running provider or started a second authorization.");
+            }
             Native.Check(scope.Loader.Input.UserName == "FixtureB" && scope.Loader.Input.OAuthRefreshToken == "fixture-refresh-b",
                 "The native workspace did not send the saved account to the real provider loader.");
             scope.ReleaseRequest();
@@ -91,6 +103,36 @@ internal static class AccountUiChecks
             namedSites[1].Accounts[0].PreferredProfileId = "3";
             Native.Check(Choose("Library", namedSites[1].Server)?.Profile.Id == "3", "The preferred role was ignored.");
             scope.AssertPurchaseHintSaved();
+            if (!pinned) {
+                var target = Classic.LauncherApplicationServices.Accounts.ReadSnapshot();
+                Native.Check(target.Task.IsSettled && target.Authenticated && target.DisplayName == saved.UserName &&
+                    Classic.ModLaunch.StoredMicrosoftInput().Uuid == saved.Uuid &&
+                    Classic.ClassicAccountOps.MicrosoftLoginProgress() == null,
+                    "The receiving frontend used stale credentials or required another login.");
+                // Hold the final real provider response. Cancellation must keep the
+                // old session and cannot release the request ahead of its worker.
+                foreach (bool cancel in new[] { false, true }) {
+                    var original = scope.Store.Snapshot();
+                    scope.BeginScenario(cancel ? AccountUiChecksScope.Scenario.LateProfile : AccountUiChecksScope.Scenario.Failure);
+                    var attempted = SignIn("FixtureA");
+                    scope.AwaitRequest();
+                    Native.Check(LauncherAccountSession.MicrosoftSignedIn && scope.Store.EqualsSnapshot(original),
+                        "An ordinary account switch cleared the existing session before authentication.");
+                    if (cancel) {
+                        Classic.LauncherApplicationServices.Accounts.RequestCancellation();
+                        Classic.LauncherApplicationServices.Accounts.RequestCancellation();
+                        Native.Check(LauncherApplicationServices.Accounts.ReadSnapshot().Task is {
+                            IsSettled: false, CanCancel: false, WorkloadActive: true
+                        }, "Cancellation from a replacement frontend prematurely settled the provider.");
+                    }
+                    scope.ReleaseRequest();
+                    scope.AwaitCompletion(cancel ? ModBase.LoadState.Canceled : ModBase.LoadState.Failed, () => attempted.IsCompleted);
+                    attempted.GetAwaiter().GetResult();
+                    Native.Check(scope.Store.EqualsSnapshot(original) &&
+                        Classic.LauncherApplicationServices.Accounts.ReadSnapshot() is { Authenticated: true, Task.IsSettled: true } snapshot &&
+                        snapshot.DisplayName == saved.UserName, "A failed switch displaced the current Microsoft session.");
+                }
+            }
             if (pinned) {
                 Native.Check(!view.IsAccountWorkspaceOpen && InstanceLogin.Picking == null,
                     $"The Microsoft login completed without returning to the page that requested it. Open={view.IsAccountWorkspaceOpen}, request={InstanceLogin.Picking?.Current}, active={InstanceLogin.Active.Method}, signedIn={LauncherAccountSession.MicrosoftSignedIn}.");
@@ -240,7 +282,7 @@ internal static class AccountUiChecks
                 scope.BeginScenario(AccountUiChecksScope.Scenario.DeviceMismatch);
                 var wrong = agent.SwitchAccountAsync("microsoft", saved.UserName);
                 scope.AwaitCompletion(ModBase.LoadState.Canceled, () => wrong.IsCompleted);
-                Native.Check(scope.RequestCount == 7 && !wrong.Result.Success && scope.Store.EqualsSnapshot(keepSession),
+                Native.Check(scope.RequestCount == 8 && !wrong.Result.Success && scope.Store.EqualsSnapshot(keepSession),
                     "Reauthorizing a different profile replaced the requested Microsoft account.");
                 scope.BeginScenario(AccountUiChecksScope.Scenario.LateProfile);
                 var late = agent.SwitchAccountAsync("microsoft", saved.UserName);
@@ -694,7 +736,7 @@ internal static class AccountUiChecks
             (FrameworkElement)Native.Property(workspaceType, "Scene").GetValue(workspace)!);
         view.SetAccountWorkspaceOpen(true, immediate: true);
         view.SetAccountWorkspaceOpen(false, immediate: true);
-        var launchCommands = Native.Get(LauncherApplicationServices.Launch, "commands")!;
+        var launchCommands = Native.Get(LauncherApplicationServices.LaunchOwner, "commands")!;
         var originalStart = Native.Get(launchCommands, "Start");
         int dispatches = 0;
         Native.Set(launchCommands, "Start", new Func<ModLaunch.McLaunchOptions?, bool>(_ => { dispatches++; return false; }));

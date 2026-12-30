@@ -142,6 +142,11 @@ internal static class ResourceUpdateChecks
             Directory.Delete(game);
             classic::PCL.ModDependencyInspector.EnsureModGameFolder(old, game);
             Native.Check(Directory.Exists(game), "The classic shell skipped the first MMC game directory.");
+            Directory.Delete(game);
+            var first = new PCLCS.Applications.ModDownloadTarget(Path.Combine(game, "mods"), path, game);
+            Native.Check(!Directory.Exists(game), "Planning a remote mod download created the managed game directory before approval.");
+            first.PrepareDirectory(instance.Config);
+            Native.Check(Directory.Exists(Path.Combine(game, "mods")), "Approved remote mod installation could not create the managed game role.");
         }
 
         static void Check<T>(T instance, Action<T, Action> write, Action<T, Action> update,

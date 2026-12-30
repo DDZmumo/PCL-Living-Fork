@@ -9,6 +9,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using Newtonsoft.Json.Linq;
+using PCLCS.Applications;
 
 namespace PCLCS;
 
@@ -18,18 +19,35 @@ public sealed partial class EnvironmentHistoryEngine<TInstance> where TInstance 
         RestoreWithProgress(versionFolder, gameRoot, mcRoot, id, token, null, beforeApply, captureBefore);
 
     public string RestoreWithProgress(string versionFolder, string gameRoot, string mcRoot, string id, CancellationToken token, Action<double>? progress,
-        Action<int>? beforeApply = null, Func<string>? captureBefore = null) {
+        Action<int>? beforeApply = null, Func<string>? captureBefore = null, Action? validateRequest = null) {
+        token.ThrowIfCancellationRequested();
         MmcInstanceCapabilities.RequireLegacy(versionFolder, "旧格式环境还原");
         MmcInstanceCapabilities.RequireLegacyContainingInstance(gameRoot, "旧格式环境还原");
+        if (!BackupDirectory.Same(mcRoot, BackupDirectory.MinecraftRoot(versionFolder)) ||
+            !(BackupDirectory.Same(gameRoot, versionFolder) || BackupDirectory.Same(gameRoot, mcRoot)))
+            throw new IOException("还原点与当前 Minecraft 目录不匹配。");
+        var minecraft = DirectoryBinding.Capture(mcRoot);
+        var target = new BackupTarget(versionFolder, gameRoot);
         lock (Gate) {
-            using (new StoreLease(this, versionFolder)) {
+            using (var lease = new StoreLease(this, versionFolder)) {
+                void Validate(bool checkIsolation = true) {
+                    token.ThrowIfCancellationRequested();
+                    minecraft.Validate();
+                    target.Validate(versionFolder, gameRoot, checkIsolation);
+                    lease.Validate(Store(versionFolder));
+                    if (checkIsolation) validateRequest?.Invoke();
+                }
+                Validate();
                 RestoringCount = checked(RestoringCount + 1);
+                List<PublishedFile> added = new();
+                bool committed = false;
                 try {
-                    JObject? point = Points(versionFolder).FirstOrDefault(item => SameText(item["id"]!.ToString(), id));
+                    var previous = Points(versionFolder);
+                    JObject? point = previous.FirstOrDefault(item => SameText(item["id"]!.ToString(), id));
                     if (point is null) throw new IOException("找不到该环境还原点。");
                     if (!host.SamePath(point["gameRoot"]!.ToString(), gameRoot)) throw new IOException("此还原点的游戏目录与当前版本隔离设置不同，请先恢复原隔离设置。");
                     int coverage = CoverageVersion(point);
-                    string storeRoot = Store(versionFolder);
+                    string storeRoot = lease.Root;
                     Dictionary<string, string> current = FilesWithCoverage(versionFolder, gameRoot, coverage), sources = new(StringComparer.OrdinalIgnoreCase);
                     List<JProperty> entries = ((JObject)point["files"]!).Properties().ToList(); int checkedCount = 0;
                     foreach (JProperty entry in entries) {
@@ -68,35 +86,58 @@ public sealed partial class EnvironmentHistoryEngine<TInstance> where TInstance 
                         operations.Add(Tuple.Create(destination, payload, before));
                     }
                     // 完整环境先留档；缺失共享依赖与原事务的处理顺序保持不变。
+                    Validate();
                     string undoId = captureBefore is null ? CaptureWithProgress(versionFolder, gameRoot, "恢复前自动保存", token, FileTaskProgress.Slice(progress, 0.32, 0.62)) : captureBefore();
                     progress?.Invoke(0.62);
+                    Validate();
+                    if (string.IsNullOrWhiteSpace(undoId) || previous.Any(item => item["id"]?.ToString() == undoId) ||
+                        !Points(versionFolder).Any(item => item["id"]?.ToString() == undoId &&
+                        host.SamePath(item["gameRoot"]!.ToString(), gameRoot))) throw new IOException("无法确认恢复前的环境还原点。");
                     List<KeyValuePair<string, string>> libraries = sources.Where(item => item.Key.StartsWith("m/")).ToList();
                     for (int index = 0; index < libraries.Count; index++) {
-                        token.ThrowIfCancellationRequested();
+                        Validate();
                         var pair = libraries[index];
                         Action<double>? libraryProgress = FileTaskProgress.Slice(progress, 0.62 + 0.03 * index / Math.Max(1, libraries.Count), 0.62 + 0.03 * checked(index + 1) / Math.Max(1, libraries.Count));
                         string destination = host.Target(mcRoot, pair.Key.Substring(2));
                         if (!File.Exists(destination)) {
                             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                            var parent = DirectoryBinding.Capture(Path.GetDirectoryName(destination)!);
                             string temporary = destination + ".pcl-restore-" + Guid.NewGuid().ToString("N");
                             try {
                                 FileTaskProgress.Copy(pair.Value, temporary, token, FileTaskProgress.Slice(libraryProgress, 0, 0.8));
                                 if (!SameText(FileTaskProgress.Digest(temporary, token, FileTaskProgress.Slice(libraryProgress, 0.8, 1)), point["files"]![pair.Key]!.ToString())) throw new IOException("共享支持库复制校验失败，当前版本未修改。");
-                                token.ThrowIfCancellationRequested();
+                                Validate();
+                                parent.Validate();
                                 lock (PackGuard.Session) {
                                     PackGuard.ThrowIfLocked(PackFeature.Restore);
                                     token.ThrowIfCancellationRequested();
                                     File.Move(temporary, destination);
+                                    added.Add(new(destination, point["files"]![pair.Key]!.ToString(), parent));
                                 }
-                            } finally { if (File.Exists(temporary)) File.Delete(temporary); }
+                            } finally { if (File.Exists(temporary)) { parent.Validate(); File.Delete(temporary); } }
                         }
                         libraryProgress?.Invoke(1);
                     }
+                    Validate();
+                    void CheckOperation(int index) {
+                        beforeApply?.Invoke(index);
+                        // Setup.ini may itself be one of the files already restored.
+                        Validate(checkIsolation: index == 0);
+                    }
                     if (host.ApplyTransactionWithProgress is not null)
-                        host.ApplyTransactionWithProgress(gameRoot, versionFolder, operations, token, FileTaskProgress.Slice(progress, 0.65, 0.99), beforeApply);
-                    else host.ApplyTransaction(gameRoot, versionFolder, operations, token, beforeApply);
+                        host.ApplyTransactionWithProgress(gameRoot, versionFolder, operations, token, FileTaskProgress.Slice(progress, 0.65, 0.99), CheckOperation);
+                    else host.ApplyTransaction(gameRoot, versionFolder, operations, token, CheckOperation);
+                    committed = true;
                     progress?.Invoke(1);
                     return undoId;
+                } catch {
+                    if (!committed) foreach (var file in added) {
+                        try { file.Retire(); }
+                        catch (Exception error) when (error is IOException or UnauthorizedAccessException) {
+                            host.Warn?.Invoke(error, "恢复中断，已保留发生变化或仍被使用的共享支持库。");
+                        }
+                    }
+                    throw;
                 } finally { RestoringCount = checked(RestoringCount - 1); }
             }
         }

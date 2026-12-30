@@ -16,5 +16,8 @@ internal static partial class MigrationGroups {
     private static IEnumerable<(string Name, Action Run)> Foundation() =>
         LegacyFoundationTests.Cases()
             .Concat(CoreBoundaryTests.Cases())
+            .Concat(ShellSnapshotTests.Cases())
+            .Concat(LauncherInformationTests.Cases())
+            .Concat(LauncherContentTests.Cases())
             .Concat(ApplicationServiceTests.Cases());
 }

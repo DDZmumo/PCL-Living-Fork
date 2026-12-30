@@ -6,6 +6,9 @@ internal static class QuickPlayWorldRulesTests {
     private static readonly string[] LaunchFlags = ["--quickPlaySingleplayer", "--quickPlayMultiplayer", "--quickPlayRealms", "--server", "--port"];
 
     internal static IEnumerable<(string Name, Action Run)> Cases() {
+        yield return ("Quick Play destinations share the snapshot cutoff and preserve validation order", VersionedTarget);
+        yield return ("Quick Play replaces every target token but preserves unrelated settings and the manual log path", SingleTarget);
+        yield return ("Quick Play never rewrites conflicting bound MMC targets or silently chooses a destination", ManagedTarget);
         yield return ("Quick Play path rejects invalid identifiers before folder or guard", InvalidIdentifiers);
         yield return ("Quick Play path keeps platform invalid-character and path API ordering", PlatformInvalidCharacters);
         yield return ("Quick Play path delegates exact root and candidate before existence", GuardOrder);
@@ -23,6 +26,66 @@ internal static class QuickPlayWorldRulesTests {
         yield return ("Quick Play argument null collection exceptions keep original ordering", NullCollections);
         yield return ("Quick Play argument null tokens preserve original partial mutation", NullTokens);
         yield return ("Quick Play argument empty and unmatched inputs stay unchanged", EmptyArguments);
+    }
+
+    private static void VersionedTarget() {
+        var cutoff = new DateTime(2023, 4, 5, 0, 0, 0, DateTimeKind.Utc);
+        var early = new McVersion("1.20") { IsSnapshot = true, ReleaseTime = cutoff.AddTicks(-1) };
+        var first = new McVersion("1.20") { IsSnapshot = true, ReleaseTime = cutoff.ToLocalTime() };
+        foreach (var version in new[] { new McVersion("Unknown"), new McVersion("1.19.4"),
+            new McVersion("1.20") { IsSnapshot = true }, early }) {
+            List<string> original = ["--quickPlayRealms", "42"];
+            bool queried = false;
+            Equal(false, QuickPlayWorldRules.Supported(version));
+            Throws<IOException>(() => QuickPlayWorldRules.ApplyTarget(original, version, "World", null, _ => queried = true),
+                "该 Minecraft 版本不支持 Quick Play。");
+            Equal(false, queried);
+            Sequence(["--quickPlayRealms", "42"], original);
+            QuickPlayWorldRules.ApplyTarget(original, version, null, "[::1]:25570");
+            Sequence(["--server", "::1", "--port", "25570"], original);
+        }
+        foreach (var version in new[] { first, new McVersion("1.20.1"), new McVersion("26.1") }) {
+            Equal(true, QuickPlayWorldRules.Supported(version));
+            List<string> tokens = ["--server", "keep.invalid"];
+            Throws<IOException>(() => QuickPlayWorldRules.ApplyTarget(tokens, version, "Missing", null,
+                _ => throw new IOException("unavailable")));
+            Sequence(["--server", "keep.invalid"], tokens);
+            QuickPlayWorldRules.ApplyTarget(tokens, version, null, "[::1]:25570");
+            Sequence(["--quickPlayMultiplayer", "[::1]:25570"], tokens);
+        }
+    }
+
+    private static void SingleTarget() {
+        var version = new McVersion("1.20.1");
+        List<string> tokens = ["--quickPlayPath", "log path", "--keep", "1"];
+        foreach (string flag in LaunchFlags) tokens.AddRange([flag, "discard", flag + "=discard"]);
+        tokens.AddRange(["--quickPlayRealms", "--server", "--unknown", "unchanged"]);
+        QuickPlayWorldRules.ApplyTarget(tokens, version, "测试 World", null);
+        Sequence(["--quickPlayPath", "log path", "--keep", "1", "--unknown", "unchanged",
+            "--quickPlaySingleplayer", "测试 World"], tokens);
+        QuickPlayWorldRules.ApplyTarget(tokens, version, null, "localhost:25565");
+        Sequence(["--quickPlayPath", "log path", "--keep", "1", "--unknown", "unchanged",
+            "--quickPlayMultiplayer", "localhost:25565"], tokens);
+        Throws<InvalidDataException>(() => QuickPlayWorldRules.ApplyTarget(tokens, version, null, "url://invalid"));
+        Throws<ArgumentException>(() => QuickPlayWorldRules.ApplyTarget(tokens, version, "World", "localhost"));
+        Equal("localhost:25565", tokens.Last());
+    }
+
+    private static void ManagedTarget() {
+        var version = new McVersion("1.21");
+        foreach (string flag in LaunchFlags) {
+            foreach (string token in new[] { flag, flag + "=value" }) {
+                List<string> user = ["--port=25565", "--user", "x"];
+                Throws<InvalidDataException>(() => QuickPlayWorldRules.ApplyManagedTarget(user, [token], version, "World", null));
+                Sequence(["--port=25565", "--user", "x"], user);
+                QuickPlayWorldRules.ApplyManagedTarget(user, [token], version, null, null);
+                Sequence(["--port=25565", "--user", "x"], user);
+                QuickPlayWorldRules.ApplyManagedTarget(user, ["--quickPlayPath", "custom"], version, "World", null);
+                Sequence(["--user", "x", "--quickPlaySingleplayer", "World"], user);
+            }
+        }
+        version.IsSnapshot = true;
+        Throws<IOException>(() => QuickPlayWorldRules.ApplyManagedTarget([], [], version, "World", null));
     }
 
     private static void InvalidIdentifiers() {

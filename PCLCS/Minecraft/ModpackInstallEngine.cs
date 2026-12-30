@@ -28,14 +28,15 @@ public sealed partial class ModpackInstallEngine<TLoader, TNetFile, TVersion, TP
     public ModpackInstallEngine(ModpackInstallHost<TLoader, TNetFile, TVersion, TProject, TIsolation, TOptiFine> host) { this.host = host; }
     private static bool Same(string? first, string? second) => string.Equals(first ?? "", second ?? "", StringComparison.Ordinal);
     private static IEnumerable<JToken> Values(JToken? value) => value ?? (IEnumerable<JToken>)Array.Empty<JToken>();
-    private int Message(string text, string title = "提示", string button1 = "确定", string button2 = "", bool warn = false, bool wait = false) =>
-        host.Message(new ModpackMessage { Text = text, Title = title, Button1 = button1, Button2 = button2, IsWarn = warn, ForceWait = wait });
+    private int Message(string text, string title = "提示", string button1 = "确定", string button2 = "", bool warn = false, bool wait = false, CancellationToken token = default) =>
+        host.Message(new ModpackMessage { Text = text, Title = title, Button1 = button1, Button2 = button2, IsWarn = warn, ForceWait = wait, Cancellation = token });
     private string? SelectName(string? candidate, string minecraftFolder) {
         string parent = Path.Combine(minecraftFolder, "versions");
         ModpackNameValidator validator = host.NameValidator(parent);
         if (!Same(validator.Validate(candidate), "")) candidate = "";
         if (Same(candidate, "")) candidate = validator.Prompt();
         if (string.IsNullOrEmpty(candidate)) throw new OperationCanceledException();
+        if (!Same(validator.Validate(candidate), "")) throw new IOException("版本名称已被占用或不再有效。");
         return candidate;
     }
     public void ModpackInstall() {
@@ -112,8 +113,8 @@ public sealed partial class ModpackInstallEngine<TLoader, TNetFile, TVersion, TP
             ZipArchive ordinaryArchive = archive ?? throw new InvalidOperationException("整合包压缩文件未打开。");
             switch (packType) {
                 case 0: Logger.Info("整合包种类：CurseForge"); return InstallPackCurseForge(file!, ordinaryArchive, archiveBaseFolder, instanceName, logo, source, minecraftFolder, ownsArchive, onInstallerCreated, deleteExtractedModpack);
-                case 1: Logger.Info("整合包种类：HMCL"); return InstallPackHMCL(file!, ordinaryArchive, archiveBaseFolder);
-                case 3: Logger.Info("整合包种类：MCBBS"); return InstallPackMCBBS(file!, ordinaryArchive, archiveBaseFolder, instanceName);
+                case 1: Logger.Info("整合包种类：HMCL"); return InstallPackHMCL(file!, ordinaryArchive, archiveBaseFolder, minecraftFolder);
+                case 3: Logger.Info("整合包种类：MCBBS"); return InstallPackMCBBS(file!, ordinaryArchive, archiveBaseFolder, instanceName, minecraftFolder);
                 case 4: Logger.Info("整合包种类：Modrinth"); return InstallPackModrinth(file!, ordinaryArchive, archiveBaseFolder, instanceName, logo, source, minecraftFolder, ownsArchive, onInstallerCreated, deleteExtractedModpack);
                 case 9: Logger.Info("整合包种类：带启动器的压缩包"); return InstallPackLauncherPack(file!, ordinaryArchive, archiveBaseFolder);
                 default: Logger.Info("整合包种类：未能识别，假定为压缩包"); return InstallPackCompress(file!, ordinaryArchive);
@@ -121,10 +122,36 @@ public sealed partial class ModpackInstallEngine<TLoader, TNetFile, TVersion, TP
         } finally { archive?.Dispose(); }
     }
     public void ExtractModpackFiles(string installTemp, string fileAddress, CancellationToken cancellation = default, ProgressProvider? progress = null) {
-        DirectoryUtils.Delete(installTemp);
         cancellation.ThrowIfCancellationRequested();
-        FileUtils.ExtractToDirectory(fileAddress, installTemp, cancellation, progress);
+        using var archive = FileUtils.OpenZip(fileAddress, cancellation);
+        PackArchiveExtraction.Unpack(archive, installTemp, cancellation, progress);
     }
+
+    private Applications.DirectoryBinding PrepareExtraction(out string folder) {
+        folder = PathUtils.AddSlashSuffix(host.RequestTempFolder());
+        MmcInstancePaths.EnsureNoLinks(folder);
+        if (Directory.EnumerateFileSystemEntries(folder).Any()) throw new IOException("解压暂存目录已被占用。");
+        return Applications.DirectoryBinding.Capture(folder);
+    }
+
+    private void ExtractTemporary(Applications.DirectoryBinding owned, Applications.PackInstallSource file, CancellationToken token, ProgressProvider progress) {
+        owned.Validate();
+        try {
+            token.ThrowIfCancellationRequested();
+            file.Validate();
+            ExtractModpackFiles(owned.LogicalPath, file.Path, token, progress);
+            file.Validate();
+        }
+        catch (OperationCanceledException) {
+            // Only the private task directory is disposable. A user-selected
+            // import destination must always survive a refusal or cancellation.
+            try { owned.Validate(); Directory.Delete(owned.LogicalPath, true); }
+            catch (Exception error) { Logger.Warn(error, "清理已取消的整合包暂存目录失败"); }
+            throw;
+        }
+        owned.Validate();
+    }
+
     public void CopyOverrideDirectory(string overridesFolder, string versionFolder, TLoader loader, TIsolation? isolation = null, string? gameFolder = null) {
         overridesFolder = PathUtils.AddSlashSuffix(overridesFolder); versionFolder = PathUtils.AddSlashSuffix(versionFolder);
         if (isolation is not null) { host.CopyIsolatedOverrides(overridesFolder, versionFolder, gameFolder ?? versionFolder, isolation); return; }
@@ -136,6 +163,8 @@ public sealed partial class ModpackInstallEngine<TLoader, TNetFile, TVersion, TP
             string root = Path.GetFullPath(PathUtils.RemoveExtendedPrefix(overridesFolder));
             foreach (var file in DirectoryUtils.EnumerateFiles(root, includeSubDirectories: true).ToList()) {
                 string relative = Path.GetRelativePath(root, file);
+                if (relative.Equals(".pclignore", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("整合包不能覆盖安装任务的忽略标识。");
                 if (relative.Equals(setup, StringComparison.OrdinalIgnoreCase)) {
                     overridesIni = file;
                     continue;
@@ -176,7 +205,7 @@ public sealed partial class ModpackInstallEngine<TLoader, TNetFile, TVersion, TP
 
     public void NotifyIncompatibleLoader(string loaderName) {
         if (Message("整合包中存在不兼容的加载器：" + loaderName + "\r\n如果你知道如何手动安装它，可以先选择跳过，然后在整合包下载结束后手动安装。",
-            "不兼容的加载器", "取消", "不安装 " + loaderName + " 并继续") == 1) throw new OperationCanceledException();
+            "不兼容的加载器", "取消", "不安装 " + loaderName + " 并继续") != 2) throw new OperationCanceledException();
     }
     private double ExtractWeight(string file) => FileUtils.GetInfo(file).Length / 1024.0 / 1024.0 / 6.0;
     private TLoader PackCombo(List<TLoader> installers, bool block = false) => host.TextCombo("整合包安装", installers,
@@ -184,16 +213,20 @@ public sealed partial class ModpackInstallEngine<TLoader, TNetFile, TVersion, TP
     private TLoader GameCombo(List<TLoader> installers) => host.TextCombo("游戏安装", installers,
         new MinecraftDownloadLoaderSettings { Show = false, ProgressWeight = installers.Sum(host.Weight) });
     private TLoader Start(string name, List<TLoader> loaders, string folder, bool installState = true, bool checkDuplicate = true,
-        bool ribble = false, Action<TLoader>? onInstallerCreated = null) {
+        bool standaloneArchive = false, Action<TLoader>? onInstallerCreated = null) {
         if (checkDuplicate && (host.TaskbarNamesForFolder?.Invoke(folder) ?? host.TaskbarNames()).Any(value => Same(value, name))) {
             host.Hint("该整合包正在安装中！", true);
             throw new OperationCanceledException();
         }
         TLoader loader = host.TextCombo(name, loaders, new MinecraftDownloadLoaderSettings());
-        if (installState) host.AttachInstallState(loader);
-        onInstallerCreated?.Invoke(loader);
-        host.Start(loader, folder); host.AddTaskbar(loader); host.RefreshDownload();
-        if (ribble) host.RibbleDownload();
+        void StartOnce() {
+            onInstallerCreated?.Invoke(loader);
+            if (installState) host.AttachInstallState(loader);
+            host.Start(loader, folder);
+        }
+        if (host.StartInstallation != null) host.StartInstallation(loader, folder, StartOnce);
+        else StartOnce();
+        host.RegisterInstaller(loader, standaloneArchive);
         return loader;
     }
     private void SetLogo(string? logo, string versionFolder) {

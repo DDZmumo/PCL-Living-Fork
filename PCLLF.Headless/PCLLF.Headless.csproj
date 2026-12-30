@@ -7,6 +7,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../PCLLF.WorldPreview.Core/PCLLF.WorldPreview.Core.csproj" />
+    <ProjectReference Include="../SchematicKit.Core/SchematicKit.Core.csproj" />
     <ProjectReference Include="../modern/Core/PCLLF.Core.csproj" />
   </ItemGroup>
 </Project>

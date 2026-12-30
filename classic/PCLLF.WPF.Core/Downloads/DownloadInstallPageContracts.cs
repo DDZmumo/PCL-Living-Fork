@@ -85,6 +85,7 @@ public sealed class DownloadInstallPageHost<TOptiFine, TForge, TNeo, TLite, TRes
     public Func<JObject> ClientList = null!;
     public Func<JToken, string> FoolName = null!;
     public Action ReloadSelected = null!, ShowMinecraftList = null!;
+    public Func<string> ImageRoot = null!;
     public Func<string?> SelectLogo = null!;
     public Action<FrameworkElement, MouseButtonEventArgs?> SelectMinecraft = null!;
     public Func<JObject, Action<FrameworkElement, MouseButtonEventArgs>?, FrameworkElement> MinecraftRow = null!;

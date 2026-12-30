@@ -15,12 +15,17 @@ public sealed partial class LegacyLaunchEngine<TInstance, TState, TCard, TOption
     where TMicrosoft : TData, ILegacyLaunchMicrosoftData where TOffline : TData, ILegacyLaunchOfflineData where TWatcher : class {
     public bool McLaunchStart(TOptions? options = null) {
         CurrentLaunchOptions = options ?? new TOptions();
-        if (!host.OnUiThread()) throw new Exception("McLaunchStart 必须在 UI 线程调用！");
+        if (CurrentLaunchOptions.QuickPlayWorld is not null && !string.IsNullOrEmpty(CurrentLaunchOptions.ServerIp)) {
+            Hint(LauncherText.Get("不能同时指定存档和服务器。"), LegacyLaunchHint.Red);
+            return false;
+        }
         if (host.PackEnabled() && !host.PackAllowsInstance((CurrentLaunchOptions.Instance ?? McInstanceSelected)?.PathVersion!)) {
             Hint(LauncherText.Get("请在版本选择中选择当前整合包目录里的游戏版本。"), LegacyLaunchHint.Red); return false;
         }
         if (host.CleaningFiles()) { Hint(LauncherText.Get("正在清理游戏文件，请等待清理结束后再启动。"), LegacyLaunchHint.Red); return false; }
         if (McLaunchLoader.State == LegacyLaunchState.Loading) { Hint(LauncherText.Get("已有游戏正在启动中！"), LegacyLaunchHint.Red); return false; }
+        var lifetime = host.LaunchLifetime?.Invoke();
+        if (host.LaunchLifetime != null && lifetime == null) return false;
         if (CurrentLaunchOptions.Instance != null && (McInstanceSelected == null || !PathUtils.IsSame(McInstanceSelected.PathVersion, CurrentLaunchOptions.Instance.PathVersion))) {
             McLaunchLog("在启动前切换到版本 " + CurrentLaunchOptions.Instance.Name);
             bool managedSelection = !MmcInstanceInspector.Read(CurrentLaunchOptions.Instance.PathVersion).IsLegacy;
@@ -31,7 +36,11 @@ public sealed partial class LegacyLaunchEngine<TInstance, TState, TCard, TOption
                 Hint(LauncherText.Format("无法启动 {0}：{1}", CurrentLaunchOptions.Instance.Name, CurrentLaunchOptions.Instance.Info), LegacyLaunchHint.Red); return false;
             }
             McInstanceSelected = CurrentLaunchOptions.Instance;
-            host.RefreshButtons(); host.RefreshPageAfterSwitch();
+            // A retiring shell or a concurrent selection writer can refuse the
+            // compatibility setter. Never prepare another instance's login.
+            if (McInstanceSelected is not { } applied ||
+                !PathUtils.IsSame(applied.PathVersion, CurrentLaunchOptions.Instance.PathVersion)) return false;
+            host.Notify?.Invoke(LaunchNotice.TargetSelected);
         }
         string? blocked = GetLaunchBlockReason();
         if (blocked is not null) {
@@ -41,36 +50,27 @@ public sealed partial class LegacyLaunchEngine<TInstance, TState, TCard, TOption
         if (McInstanceSelected != null && host.PendingChanges(McInstanceSelected.PathVersion) > 0) {
             Hint(LauncherText.Get("环境修改曾被中断，请在版本设置的还原点或修改页中恢复后再启动。"), LegacyLaunchHint.Red); return false;
         }
-        host.AprilGiveup(); host.RemoveInstanceSelectionPage(); McLaunchLoader.Start(options!, isForceRestart: true); return true;
+        if (lifetime != null) {
+            var selected = McInstanceSelected;
+            if (selected == null || !Applications.LauncherSelection.ContainsVersion(host.SelectedFolder(), lifetime.Target.Version) ||
+                !PathUtils.IsSame(selected.PathVersion, lifetime.Target.Version) ||
+                !PathUtils.IsSame(selected.PathIndie, lifetime.Target.Game)) return false;
+            host.PrepareInputs?.Invoke(selected, CurrentLaunchOptions, lifetime);
+        }
+        host.Notify?.Invoke(LaunchNotice.Admitted);
+        McLaunchLoader.Start(CurrentLaunchOptions, isForceRestart: true);
+        return true;
     }
 
     public string? GetLaunchBlockReason() {
-        if (host.WorldBackupsUiBusy()) return LauncherText.Get("存档备份任务尚未结束，请在任务管理中查看进度或取消任务。");
         if (host.WorldBackupsBusy()) return LauncherText.Get("正在备份或恢复存档，请等待存档任务结束后再启动。");
-        if (host.ClonerUiBusy()) return LauncherText.Get("测试副本任务尚未结束，请在任务管理中查看进度。");
-        if (host.HistoryUiBusy()) return LauncherText.Get("环境还原点任务尚未结束，请在任务管理中查看进度。");
         if (host.ModpackUpdating()) return LauncherText.Get("整合包正在更新，请等待更新任务结束后再启动。");
         return McInstanceSelected is not null && host.InstanceLocked(McInstanceSelected)
             ? LauncherText.Format("版本 {0} 正在被文件任务修改，请等待任务结束后再启动！", McInstanceSelected.Name) : null;
     }
 
-    public void McLaunchState(LegacyLaunchTask<TOptions, object> loader) {
-        host.Dispatch(host.RefreshRecentVisibility);
-        switch (McLaunchLoader.State) {
-            case LegacyLaunchState.Finished: case LegacyLaunchState.Failed: case LegacyLaunchState.Waiting: case LegacyLaunchState.Canceled:
-                host.LoginPage(); break;
-            case LegacyLaunchState.Loading: host.ClearLaunchLog(); break;
-        }
-    }
-
-    public void McLaunchStart(LegacyLaunchTask<TOptions, object> loader) {
-        host.DispatchWait(() => {
-            host.LaunchingPage();
-            if (CurrentLaunchOptions?.SaveBatch is null && McInstanceSelected is { } instance && host.OpenLaunchLog is not null) {
-                try { launchLog = host.OpenLaunchLog(instance.Name); }
-                catch (Exception error) { Logger.Warn(error, "打开 Minecraft 启动日志窗口失败"); }
-            }
-        });
+    public void McLaunchStart(LegacyLaunchTask<TOptions, object> loader, MinecraftLaunchLog? logSink = null) {
+        launchLog = logSink;
         string status = "启动已取消。";
         try {
             if (RunLaunch()) status = "Minecraft 启动成功。";
@@ -123,7 +123,10 @@ public sealed partial class LegacyLaunchEngine<TInstance, TState, TCard, TOption
             new LegacyLaunchIntStep { Name = "获取 Java", Work = McLaunchJava, ProgressWeight = 4, Block = false },
             new LegacyLaunchExistingStep { Task = McLoginLoader },
             .. preparation,
-            new LegacyLaunchIntStep { Name = "恢复未完成的存档操作", Work = task => host.RecoverWorlds(McInstanceSelected.PathIndie, task.CreateCancellationToken()), ProgressWeight = 1 },
+            new LegacyLaunchIntStep { Name = "恢复未完成的存档操作", Work = task => {
+                host.LaunchLifetime?.Invoke()?.Request?.Validate(new(McInstanceSelected.PathVersion, McInstanceSelected.PathIndie));
+                host.RecoverWorlds(McInstanceSelected.PathIndie, task.CreateCancellationToken());
+            }, ProgressWeight = 1 },
             new LegacyLaunchIntStep { Name = "检查模组依赖", Work = McLaunchDependencyCheck, ProgressWeight = 1, InterruptOnCancel = false },
             new LegacyLaunchStringStep { Name = "获取启动参数", Work = _ => {
                 var libraries = SelectedJavaLibraries(true).ToArray();
@@ -141,15 +144,17 @@ public sealed partial class LegacyLaunchEngine<TInstance, TState, TCard, TOption
     }
 
     private bool RunLaunch() {
+        var lifetime = host.LaunchLifetime?.Invoke();
+        if (lifetime?.CancellationRequested == true) throw new OperationCanceledException();
         long started = Stopwatch.GetTimestamp();
         bool managed;
         try { managed = PrecheckLaunch(); McLaunchLog("预检测已通过"); }
         catch (Exception ex) { if (!ex.IsCanceled()) Hint(ex.Message, LegacyLaunchHint.Red); throw; }
-        bool isSavingBatch = CurrentLaunchOptions?.SaveBatch != null;
+        bool isSavingBatch = BatchDestination != null;
         try {
             LegacyLaunchStep? clientFix = managed ? null : host.ClientFix(McInstanceSelected);
-            int optimize = Setting<int>("VersionRamOptimize", McInstanceSelected);
-            LegacyLaunchIntStep? memory = (optimize == 0 && Setting<bool>("LaunchArgumentRam")) || optimize == 1
+            LegacyLaunchIntStep? memory = host.MemoryOptimize != null &&
+                (lifetime?.Request?.Ordinary?.OptimizeMemory ?? OptimizeMemory(McInstanceSelected))
                 ? new LegacyLaunchIntStep { Name = "内存优化", Work = McLaunchMemoryOptimize, ProgressWeight = 30 }
                 : null;
             List<LegacyLaunchStep> loaders = managed
@@ -167,15 +172,20 @@ public sealed partial class LegacyLaunchEngine<TInstance, TState, TCard, TOption
                 MeasureLaunchSteps(loaders, managed, started);
             LegacyLaunchOperation launch = host.CreateCombo("Minecraft 启动", loaders);
             if (McLoginLoader.State == LegacyLaunchState.Finished) McLoginLoader.State = LegacyLaunchState.Waiting;
-            host.StoreLaunchOperation(launch); CanceledHint = null!; launch.Start(); host.AddTaskbar(launch);
+            if (lifetime?.CancellationRequested == true) throw new OperationCanceledException();
+            host.StoreLaunchOperation(launch);
+            CanceledHint = null!;
+            launch.Start();
+            lifetime?.ArmCancellation(host.CancelLaunch ?? launch.Cancel);
+            host.AddTaskbar(launch);
             while (launch.State == LegacyLaunchState.Loading) {
-                host.RefreshLaunching();
+                host.Notify?.Invoke(LaunchNotice.Progress);
                 if (fast && launch.WaitForProgressTick is { } wait) wait(100);
                 else Thread.Sleep(100);
             }
-            host.RefreshLaunching();
+            host.Notify?.Invoke(LaunchNotice.Progress);
             switch (launch.State) {
-                case LegacyLaunchState.Finished: Hint(LauncherText.Format("{0} 启动成功！", McInstanceSelected.Name), LegacyLaunchHint.Green); return true;
+                case LegacyLaunchState.Finished: lifetime?.Ready(); Hint(LauncherText.Format("{0} 启动成功！", McInstanceSelected.Name), LegacyLaunchHint.Green); return true;
                 case LegacyLaunchState.Canceled:
                     if (CanceledHint == null) Hint(isSavingBatch ? LauncherText.Get("已取消导出启动脚本！") : LauncherText.Get("已取消启动！"), LegacyLaunchHint.Blue);
                     else Hint(CanceledHint, LegacyLaunchHint.Green);
@@ -187,8 +197,6 @@ public sealed partial class LegacyLaunchEngine<TInstance, TState, TCard, TOption
             ex.ThrowIfCanceled();
             if (MicrosoftLoginFailure.Find(ex) is { } login) {
                 McLaunchLog(login.Details);
-                if (host.ShowMicrosoftLoginFailure != null) host.ShowMicrosoftLoginFailure(login);
-                else MyMsgBox(login.Message + Environment.NewLine + login.Advice, LauncherText.Get("正版登录失败"));
                 throw;
             }
             Exception current = ex;
@@ -204,6 +212,7 @@ public sealed partial class LegacyLaunchEngine<TInstance, TState, TCard, TOption
     }
 
     public void McLaunchMemoryOptimize(LegacyLaunchTask<int, int> loader) {
+        if (host.MemoryOptimize == null) { McLaunchLog("当前平台不支持内存优化。"); return; }
         McLaunchLog("内存优化开始"); bool finished = false;
         host.NewThread(() => { try { host.MemoryOptimize(); } finally { Volatile.Write(ref finished, true); } }, "Launch Memory Optimize");
         while (!Volatile.Read(ref finished) && !loader.IsCanceled) {
@@ -224,27 +233,19 @@ public sealed partial class LegacyLaunchEngine<TInstance, TState, TCard, TOption
         bool managed = !MmcInstanceInspector.Read(McInstanceSelected.PathVersion).IsLegacy;
         if (!managed && Convert.ToInt32(McInstanceSelected.State) == 0)
             throw new Exception("Minecraft 存在问题：" + McInstanceSelected.Info);
-        string result = ""; host.DispatchWait(() => result = McLoginAble(McLoginInput()));
+        var request = host.LaunchLifetime?.Invoke()?.Request;
+        request?.Validate(new(McInstanceSelected.PathVersion, McInstanceSelected.PathIndie));
+        string result = host.PreparedLoginError?.Invoke() ?? McLoginAble(McLoginInput());
         if (!string.IsNullOrEmpty(result)) throw new ArgumentException(result);
-        if (host.ReleaseBuild() && CurrentLaunchOptions?.SaveBatch == null) host.NewThread(() => {
-            if (new[] { 10, 20, 40, 60, 80, 100, 120, 150, 200, 250, 300, 350, 400, 500, 600, 700, 800, 900, 1000, 1200, 1400, 1600, 1800, 2000 }.Contains(Setting<int>("SystemLaunchCount"))) {
-                if (MyMsgBox("PCL 已经为你启动了 " + Setting<int>("SystemLaunchCount") + " 次游戏啦！\r\n如果 PCL 还算好用的话，能不能考虑赞助一下 PCL……\r\n如果没有大家的支持，PCL 很难在免费、无任何广告的情况下维持数年的更新（磕头）……！",
-                    Setting<int>("SystemLaunchCount") + " 次启动！", "支持 PCL！", "但是我拒绝") == 1) host.OpenWebsite("https://meloong.com/afd/a/LTCat");
-            }
-        }, "Donate");
-        if (CurrentLaunchOptions?.SaveBatch == null && !Setting<bool>("HintBuy") && Setting<LegacyLaunchLoginType>("LoginType") != LegacyLaunchLoginType.Ms) {
-            if (System.Globalization.CultureInfo.CurrentCulture.Name.StartsWithF("zh") || System.Globalization.CultureInfo.CurrentUICulture.Name.StartsWithF("zh")) host.NewThread(() => {
-                if (new[] { 3, 8, 15, 30, 50, 70, 90, 110, 130, 180, 220, 280, 330, 380, 450, 550, 660, 750, 880, 950, 1100, 1300, 1500, 1700, 1900 }.Contains(Setting<int>("SystemLaunchCount"))) {
-                    if (MyMsgBox("你已经启动了 " + Setting<int>("SystemLaunchCount") + " 次 Minecraft 啦！\r\n如果觉得 Minecraft 还不错，可以购买正版支持一下，毕竟开发游戏也真的很不容易……不要一直白嫖啦。\r\n\r\n在登录一次正版账号后，就不会再出现这个提示了！",
-                        "考虑一下正版？", "支持正版游戏！", "下次一定") == 1) host.OpenWebsite("https://www.xbox.com/zh-cn/games/store/minecraft-java-bedrock-edition-for-pc/9nxp44l49shj");
-                }
-            }, "Buy Minecraft");
-            else if (Setting<LegacyLaunchLoginType>("LoginType") == LegacyLaunchLoginType.Legacy) {
-                switch (MyMsgBox(LauncherText.Get("你必须先登录正版账号，才能进行离线登录！"), LauncherText.Get("正版验证"), LauncherText.Get("购买正版"), LauncherText.Get("试玩"), LauncherText.Get("返回"),
-                    Button1Action: () => host.OpenWebsite("https://www.xbox.com/zh-cn/games/store/minecraft-java-bedrock-edition-for-pc/9nxp44l49shj"))) {
-                    case 2: Hint(LauncherText.Get("游戏将以试玩模式启动！"), LegacyLaunchHint.Red); CurrentLaunchOptions!.ExtraGameArgs.Add("--demo"); break;
-                    case 3: throw new OperationCanceledException();
-                }
+        if (BatchDestination == null) {
+            var login = request is null ? Setting<LegacyLaunchLoginType>("LoginType") : (LegacyLaunchLoginType)request.Account.Provider;
+            switch (host.ResolveAccess?.Invoke(login)) {
+                case LaunchAccess.Proceed: break;
+                case LaunchAccess.Demo:
+                    if (!CurrentLaunchOptions!.ExtraGameArgs.Contains("--demo")) CurrentLaunchOptions.ExtraGameArgs.Add("--demo");
+                    break;
+                case LaunchAccess.Cancel: throw new OperationCanceledException();
+                default: throw new InvalidOperationException("启动前尚未确认游戏访问方式。");
             }
         }
         return managed;

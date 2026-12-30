@@ -113,11 +113,13 @@ public abstract class LegacyNetManager<TSource, TThread, TFile, TDownload, TMana
         task.AtOrAfterFinished && task.CoreRecord.IoWork.Active == 0 &&
         !task.CoreFiles.Any(file => file.ActiveIoProducerCount != 0);
 
-    internal async Task RetireWhenDrained(TFile file)
+    internal async Task RetireWhenDrained(TFile file, IDisposable? claim)
     {
         // Terminal files are sealed before their count is released. A later registration may reuse the path.
-        await file.IoWork.WhenIdle().ConfigureAwait(false);
-        AllFiles.TryRemove(new KeyValuePair<string, TFile>(file.LocalPath, file));
+        try {
+            await file.IoWork.WhenIdle().ConfigureAwait(false);
+            AllFiles.TryRemove(new KeyValuePair<string, TFile>(file.LocalPath, file));
+        } finally { claim?.Dispose(); }
     }
 
     private void StartManager()
@@ -294,17 +296,15 @@ public abstract class LegacyNetManager<TSource, TThread, TFile, TDownload, TMana
             {
                 if (!IsDownloadCacheCleared)
                 {
-                    try
-                    {
-                        Logger.Info("开始清理下载缓存");
-                        DirectoryUtils.Delete(Host.TempFolder() + "Download");
-                        Logger.Info("下载缓存已清理");
+                    void Clear() {
+                        try {
+                            Logger.Info("开始清理下载缓存");
+                            DirectoryUtils.Delete(Host.TempFolder() + "Download");
+                            Logger.Info("下载缓存已清理");
+                        } catch (Exception ex) { Logger.Warn(ex, "清理下载缓存失败"); }
                     }
-                    catch (Exception ex)
-                    {
-                        Logger.Warn(ex, "清理下载缓存失败");
-                    }
-
+                    if (Host.Installations is null) Clear();
+                    else Host.Installations().ClearDownloadCacheOnce(Clear);
                     IsDownloadCacheCleared = true;
                 }
             }
@@ -340,8 +340,10 @@ public abstract class LegacyNetManager<TSource, TThread, TFile, TDownload, TMana
                         {
                             lock (File.LockState) {
                                 if (File.IoWork.IsSealed) throw new InvalidOperationException("NetFile cannot be reused across terminal operations.");
+                                var claim = Host.Installations?.Invoke().ClaimDownload(
+                                    File.Publication?.Target ?? Path.GetFullPath(File.LocalPath), File.IoWork);
                                 AllFiles[File.LocalPath] = File;
-                                NewFiles.Add(File); File.RegisterManagerCount((TManager)this); File.Tasks.Add(Task);
+                                NewFiles.Add(File); File.RegisterManagerCount((TManager)this, claim); File.Tasks.Add(Task);
                             }
                         }
                         Task.CoreFiles.Enqueue(File);

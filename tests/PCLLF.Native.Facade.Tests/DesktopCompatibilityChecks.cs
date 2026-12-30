@@ -1,3 +1,4 @@
+extern alias classic;
 using System.Globalization;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
@@ -19,19 +20,27 @@ internal static class DesktopCompatibilityChecks
     [DllImport("kernel32.dll", ExactSpelling = true)]
     private static extern uint GetACP();
 
-    internal static void WebP(string root)
+    internal static void WebP(string root, bool classicFirst = false)
     {
         string folder = Path.Combine(root, "webp-production-host");
         Directory.CreateDirectory(folder);
         var purePath = Native.Field(typeof(ModBase), "PathPure");
         object? previous = purePath.GetValue(null);
+        var classicPath = Native.Field(typeof(classic::PCL.ModBase), "PathPure");
+        object? previousClassic = classicPath.GetValue(null);
         purePath.SetValue(null, new Lazy<string>(() => Path.Combine(folder, "native") + Path.DirectorySeparatorChar));
+        classicPath.SetValue(null, new Lazy<string>(() => Path.Combine(folder, "classic-native") + Path.DirectorySeparatorChar));
         try
         {
             foreach (string name in new[] { "pixel.webp", "Logo.png", "cached-mod-icon.png" })
             {
                 string path = Path.Combine(folder, name);
                 File.WriteAllBytes(path, Convert.FromBase64String(WebPPixel));
+                if (classicFirst) {
+                    var first = classic::PCL.LauncherMarkupImages.ReadCacheAsync(path, default).GetAwaiter().GetResult();
+                    Native.Check(first.Image is { PixelWidth: 1, PixelHeight: 1, IsFrozen: true },
+                        "Classic could not initialize WebP before the modern frontend.");
+                }
                 MyBitmap image = new(path);
                 try
                 {
@@ -43,6 +52,13 @@ internal static class DesktopCompatibilityChecks
                 finally { image.Pic?.Dispose(); }
                 var thumbnail = LauncherMarkupImages.ReadCacheAsync(path, default).GetAwaiter().GetResult();
                 Native.Check(thumbnail.Image is { PixelWidth: 1, IsFrozen: true }, "Actual cached image decoder lost its WebP image.");
+                var classicThumbnail = classic::PCL.LauncherMarkupImages.ReadCacheAsync(path, default).GetAwaiter().GetResult();
+                Native.Check(classicThumbnail.Image is { PixelWidth: 1, PixelHeight: 1, IsFrozen: true },
+                    "The classic frontend could not reuse the WebP decoder after a shell handoff.");
+                var classicBitmap = new classic::PCL.MyBitmap(path);
+                try { Native.Check(classicBitmap.Pic!.GetPixel(0, 0).ToArgb() == System.Drawing.Color.FromArgb(255, 12, 34, 56).ToArgb(),
+                    "Classic WebP pixel changed."); }
+                finally { classicBitmap.Pic?.Dispose(); }
                 using FileStream exclusive = File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
             }
             string[] arguments = Environment.GetCommandLineArgs();
@@ -58,9 +74,9 @@ internal static class DesktopCompatibilityChecks
                 Native.Check(File.ReadAllBytes(path).SequenceEqual(before), "Reported image fixture changed during decoding.");
                 Console.WriteLine("PASS reported WebP image copy through actual Main; source bytes unchanged.");
             }
-            Console.WriteLine("PASS production WebP initialization: real Main bitmap host, WebP/PNG-named version and cached-mod icons, pixels and released handles; no test codec resolver.");
+            Console.WriteLine($"PASS production WebP in both frontends (classic first = {classicFirst}), WebP/PNG-named icons, pixels and released handles.");
         }
-        finally { purePath.SetValue(null, previous); }
+        finally { purePath.SetValue(null, previous); classicPath.SetValue(null, previousClassic); }
     }
 
     internal static void SearchAndLegacyEncoding(string root)

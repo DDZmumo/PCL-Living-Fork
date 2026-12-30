@@ -2,9 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
-using Microsoft.Win32;
 using Newtonsoft.Json.Linq;
 using PCLCS;
+using PCLCS.Applications;
 
 // Production schema/engine/crypto through controlled storage-boundary fixtures.
 // No real Registry paths, launcher startup, login requests or user data are used.
@@ -12,6 +12,9 @@ using PCLCS;
 internal static class LegacySettingsTests {
     internal static IEnumerable<(string Name, Action Run)> Cases() {
         yield return ("launcher language is shared, previews without switching and falls back safely", Language);
+        yield return ("a verified shell preference survives cold reads without requesting another switch", ShellStylePersistenceTests.Commit);
+        yield return ("failed shell preference writes and readback restore the exact original value and kind", ShellStylePersistenceTests.Failures);
+        yield return ("session settings share committed values and invalidate local caches without crossing shell or account types", SessionSettings);
         yield return ("settings schema keeps all LF keys and old default types", Definitions);
         yield return ("shared visual profiles migrate the old switch, clamp invalid values and reset across restarts", ProfileSettings);
         yield return ("visibility preferences are shared, persisted and refresh navigation", VisibilityPreferences);
@@ -21,12 +24,68 @@ internal static class LegacySettingsTests {
         yield return ("unreadable account settings warn once per failure and recover external writes", DecryptionWarning);
         yield return ("settings instance scopes remain exact path keys", InstanceScopes);
         yield return ("settings account writes preserve snapshots after deletion failure", AccountRollback);
+        yield return ("settings account rollback preserves unexpanded registry data on both sides", AccountRawRollback);
         yield return ("settings account cancellation precedes all persistence", AccountCancellation);
         yield return ("settings account marker is last and marker failure restores every original kind", MarkerRollback);
         yield return ("settings migration retains corrupt groups and merges only validated accounts", MigrationGroups);
         yield return ("settings Microsoft upgrade preserves explicit V2 logout and corrupt originals", LegacyMicrosoftUpgrade);
         yield return ("settings preferences respect explicit empty PCL values and rollback", PreferenceRollback);
     }
+    private static void SessionSettings() {
+        var session = new LauncherSession();
+        var first = new Fixture(session: session);
+        var second = new Fixture(session: session, storage: first);
+        var isolated = new Fixture(session: new LauncherSession());
+        int firstChanged = 0, secondChanged = 0;
+        first.Entries["WindowWidth"].OnChanged = _ => {
+            Equal(1060, second.Engine.Get("WindowWidth"));
+            ++firstChanged;
+        };
+        second.Entries["WindowWidth"].OnChanged = _ => ++secondChanged;
+        Equal(1005, second.Engine.Get("WindowWidth"));
+        first.Engine.Set("WindowWidth", 1060);
+        second.Engine.Set("WindowWidth", 1060);
+        Equal(1, firstChanged);
+        Equal(0, secondChanged);
+        Equal(1L, session.Settings.Generation);
+        Equal(1005, isolated.Engine.Get("WindowWidth"));
+        second.Engine.Reset("WindowWidth");
+        Equal(1005, first.Engine.Get("WindowWidth"));
+        Equal(1, secondChanged);
+        Equal(2L, session.Settings.Generation);
+        var originalSaver = first.Entries["WindowWidth"].Saver;
+        first.Entries["WindowWidth"].Saver = (_, _) => throw new IOException("synthetic refusal");
+        first.Engine.Set("WindowWidth", 1700);
+        Equal(1005, second.Engine.Get("WindowWidth"));
+        Throws<IOException>(() => first.Engine.SetQuietly("WindowWidth", 1710));
+        Equal(1005, second.Engine.Get("WindowWidth"));
+        Equal(2L, session.Settings.Generation);
+        Equal(1, firstChanged);
+        first.Entries["WindowWidth"].Saver = originalSaver;
+        var primary = new Instance("游戏 目录/versions/同名/");
+        var other = new Instance("其他/versions/同名/");
+        first.Engine.Set("VersionWorldBackupRetention", 9, primary);
+        Equal(9, second.Engine.Get("VersionWorldBackupRetention", new Instance(primary.Path)));
+        Equal(5, second.Engine.Get("VersionWorldBackupRetention", other));
+        second.Engine.Reset("VersionWorldBackupRetention", primary);
+        Equal(5, first.Engine.Get("VersionWorldBackupRetention", primary));
+        var scoped = ShellScopedSettings.WorkbenchKey("UiPanelOpacity");
+        first.Engine.SetQuietly(scoped, 710);
+        Equal(710, second.Engine.Get(scoped));
+        Equal(850, second.Engine.Get("UiPanelOpacity"));
+        Equal(false, ReferenceEquals(first.Entries["LoginType"].ValueCache, second.Entries["LoginType"].ValueCache));
+        Equal(false, ReferenceEquals(first.Entries["LfSkinSites"].ValueCache, second.Entries["LfSkinSites"].ValueCache));
+        Equal("", second.Engine.Get("LfSkinSites"));
+        first.Engine.WriteAccountValues(new Dictionary<string, object?> { ["LfSkinSites"] = "[{}]" });
+        Equal("[{}]", second.Engine.Get("LfSkinSites"));
+        long committed = session.Settings.Generation;
+        first.Pcl.FailAfterSetOnce = LegacySettingsEngine<Instance, Entry, Plan>.RegistryValueName(first.Entries["LfSkinSites"]);
+        Throws<InvalidOperationException>(() => first.Engine.WriteAccountValues(new Dictionary<string, object?> { ["LfSkinSites"] = "[]" }));
+        Equal(committed, session.Settings.Generation);
+        Equal("[{}]", second.Engine.Get("LfSkinSites"));
+        Equal(false, JsonConvert.SerializeObject(session.Settings).Contains("[{}]", StringComparison.Ordinal));
+    }
+
     private static void ProfileSettings() {
         int changes = 0;
         var f = new Fixture(onChanged: new Dictionary<string, Action<object>> { [VisualProfiles.Key] = _ => changes++ });
@@ -388,30 +447,41 @@ internal static class LegacySettingsTests {
         var fixture = new Fixture();
         var official = new Store();
         var legacy = new Store();
-        // RegistryValueKind is only a kind tag through ILegacySettingsStore here.
+        // SettingValueKind is only a kind tag through ILegacySettingsStore here.
         // The actual Registry adapter stays Windows-only; no Registry API is used.
-#pragma warning disable CA1416 // Inert RegistryValueKind metadata only.
-        official.Values["LoginLegacyName"] = ("old-native", RegistryValueKind.ExpandString);
-        legacy.Values["LoginLegacyName"] = ("old-legacy", RegistryValueKind.String);
-#pragma warning restore CA1416
+        official.Values["LoginLegacyName"] = ("old-native", SettingValueKind.ExpandString);
+        legacy.Values["LoginLegacyName"] = ("old-legacy", SettingValueKind.String);
         fixture.Entries["LoginLegacyName"].ValueCache[""] = "cached-before";
         var plan = new Plan { CurrentIdentify = "synthetic-device" };
         plan.Values["LoginLegacyName"] = LegacySettingsCrypto.Encrypt("new", "PCLsynthetic-device");
         plan.DeleteLegacy.Add("LoginLegacyName");
         legacy.FailAfterDeleteOnce = "LoginLegacyName";
         Throws<InvalidOperationException>(() => fixture.Engine.ApplyAccountMigration(plan, official, legacy));
-#pragma warning disable CA1416 // Inert RegistryValueKind metadata only.
         Equal<object>("old-native", official.Values["LoginLegacyName"].Value);
-        Equal(RegistryValueKind.ExpandString, official.Values["LoginLegacyName"].Kind);
+        Equal(SettingValueKind.ExpandString, official.Values["LoginLegacyName"].Kind);
         Equal<object>("old-legacy", legacy.Values["LoginLegacyName"].Value);
-        Equal(RegistryValueKind.String, legacy.Values["LoginLegacyName"].Kind);
-#pragma warning restore CA1416
+        Equal(SettingValueKind.String, legacy.Values["LoginLegacyName"].Kind);
         Equal("cached-before", fixture.Entries["LoginLegacyName"].ValueCache[""]);
         fixture.Engine.ApplyAccountMigration(plan, official, legacy);
-#pragma warning disable CA1416 // Inert RegistryValueKind metadata only.
         Equal(false, legacy.Values.ContainsKey("LoginLegacyName"));
-#pragma warning restore CA1416
         Equal(false, fixture.Entries["LoginLegacyName"].ValueCache.ContainsKey(""));
+    }
+    private static void AccountRawRollback() {
+        var fixture = new Fixture();
+        var official = new Store();
+        var legacy = new Store();
+        const string key = "LoginLegacyName";
+        official.Values[key] = ("%TEST_ROOT%/official", SettingValueKind.ExpandString);
+        legacy.Values[key] = ("%TEST_ROOT%/legacy", SettingValueKind.ExpandString);
+        var plan = new Plan { CurrentIdentify = "synthetic-device" };
+        plan.Values[key] = LegacySettingsCrypto.Encrypt("new", "PCLsynthetic-device");
+        plan.DeleteLegacy.Add(key);
+        legacy.FailAfterDeleteOnce = key;
+        Throws<InvalidOperationException>(() => fixture.Engine.ApplyAccountMigration(plan, official, legacy));
+        Equal<object>("%TEST_ROOT%/official", official.Values[key].Value);
+        Equal<object>("%TEST_ROOT%/legacy", legacy.Values[key].Value);
+        Equal(SettingValueKind.ExpandString, official.Values[key].Kind);
+        Equal(SettingValueKind.ExpandString, legacy.Values[key].Kind);
     }
     private static void AccountCancellation() {
         var fixture = new Fixture();
@@ -421,9 +491,7 @@ internal static class LegacySettingsTests {
         };
         Throws<OperationCanceledException>(() => fixture.Engine.SaveMicrosoftSession(batch, null, () => { canceledCalls++; return true; }));
         Equal(1, canceledCalls);
-#pragma warning disable CA1416 // Inert RegistryValueKind metadata only.
         Equal(0, fixture.Pcl.Values.Count);
-#pragma warning restore CA1416
         Equal(0, fixture.OpenCount);
         Throws<OperationCanceledException>(() => fixture.Engine.SaveAccountGroup(batch, () => true));
         Equal(0, fixture.OpenCount);
@@ -436,10 +504,8 @@ internal static class LegacySettingsTests {
     private static void MarkerRollback() {
         var fixture = new Fixture();
         string originalName = Encrypt("previous-name");
-#pragma warning disable CA1416 // Inert RegistryValueKind metadata only.
-        fixture.Pcl.Values["CacheMsV2Name_LF"] = (originalName, RegistryValueKind.ExpandString);
-        fixture.Pcl.Values["CacheMsV2Migrated_LF"] = ("False", RegistryValueKind.String);
-#pragma warning restore CA1416
+        fixture.Pcl.Values["CacheMsV2Name_LF"] = (originalName, SettingValueKind.ExpandString);
+        fixture.Pcl.Values["CacheMsV2Migrated_LF"] = ("False", SettingValueKind.String);
         fixture.Entries["CacheMsV2Name"].ValueCache[""] = "old-cached-name";
         fixture.Pcl.FailAfterSetOnce = "CacheMsV2Migrated_LF";
         var batch = new Dictionary<string, object?> {
@@ -451,13 +517,9 @@ internal static class LegacySettingsTests {
         };
         Throws<InvalidOperationException>(() => fixture.Engine.SaveAccountGroup(batch));
         Sequence(new[] { "CacheMsV2Name_LF", "CacheMsV2OAuthRefresh_LF", "CacheMsV2Migrated_LF" }, fixture.Pcl.WritesBeforeFailure!);
-#pragma warning disable CA1416 // Inert RegistryValueKind metadata only.
         Equal(2, fixture.Pcl.Values.Count);
-#pragma warning restore CA1416
         Equal(originalName, fixture.Pcl.GetValue("CacheMsV2Name_LF"));
-#pragma warning disable CA1416 // Inert RegistryValueKind metadata only.
-        Equal(RegistryValueKind.ExpandString, fixture.Pcl.GetValueKind("CacheMsV2Name_LF"));
-#pragma warning restore CA1416
+        Equal(SettingValueKind.ExpandString, fixture.Pcl.GetValueKind("CacheMsV2Name_LF"));
         Equal("False", fixture.Pcl.GetValue("CacheMsV2Migrated_LF"));
         Equal("old-cached-name", fixture.Entries["CacheMsV2Name"].ValueCache[""]);
         fixture.Pcl.Writes.Clear();
@@ -536,22 +598,16 @@ internal static class LegacySettingsTests {
         var fixture = new Fixture();
         var old = new Store();
         var pcl = new Store();
-#pragma warning disable CA1416 // Inert RegistryValueKind metadata only.
-        old.Values["LaunchArgumentJavaAll"] = ("[]", RegistryValueKind.String);
-        old.Values["LaunchFolders"] = ("broken-old-snapshot", RegistryValueKind.String);
-        pcl.Values["LaunchFolders"] = ("", RegistryValueKind.String);
-#pragma warning restore CA1416
+        old.Values["LaunchArgumentJavaAll"] = ("[]", SettingValueKind.String);
+        old.Values["LaunchFolders"] = ("broken-old-snapshot", SettingValueKind.String);
+        pcl.Values["LaunchFolders"] = ("", SettingValueKind.String);
         old.FailAfterSetOnce = "LivingPclSharedPreferencesMigrated";
         Throws<InvalidOperationException>(() => fixture.Engine.MigrateSharedPreferences(old, pcl));
-#pragma warning disable CA1416 // Inert RegistryValueKind metadata only.
         Equal(false, pcl.Values.ContainsKey("LaunchArgumentJavaAll"));
-#pragma warning restore CA1416
         Equal("", pcl.GetValue("LaunchFolders"));
         Equal("[]", old.GetValue("LaunchArgumentJavaAll"));
         // LF deliberately does not roll back an already persisted migration marker.
-#pragma warning disable CA1416 // Inert RegistryValueKind metadata only.
         old.Values.Remove("LivingPclSharedPreferencesMigrated");
-#pragma warning restore CA1416
         fixture.Engine.MigrateSharedPreferences(old, pcl);
         Equal("[]", pcl.GetValue("LaunchArgumentJavaAll"));
         Equal("True", old.GetValue("LivingPclSharedPreferencesMigrated"));
@@ -581,49 +637,45 @@ internal static class LegacySettingsTests {
         public int OpenCount;
         public readonly LegacySettingsEngine<Instance, Entry, Plan> Engine;
         public Fixture(Action<Exception?, string, LegacySettingsLogLevel, bool>? log = null,
-            Dictionary<string, Action<object>>? onChanged = null) {
+            Dictionary<string, Action<object>>? onChanged = null, LauncherSession? session = null, Fixture? storage = null) {
+            if (storage != null) { Ini = storage.Ini; Pcl = storage.Pcl; }
             Entries = LegacySettingsDefinitions.Create((key, value, source, encrypted, changed) => new Entry(key, value, source, encrypted, changed),
                 key => key switch {
                     "LoginType" => LoginKind.Legacy, "UiLauncherHue" => 225, "UiLauncherSat" => 100,
                     "UiLauncherDelta" => 115, "UiLauncherLight" => 40, "UiBackgroundOpacity" => 748,
                     _ => throw new Exception("Unexpected host default: " + key)
                 }, onChanged ?? new Dictionary<string, Action<object>>());
-            Engine = new LegacySettingsEngine<Instance, Entry, Plan>(() => Entries, () => this, () => new Plan(), new LegacySettingsHost<Instance> {
+            foreach (var entry in Entries.Values) session?.Settings.Bind(entry);
+            Engine = new LegacySettingsEngine<Instance, Entry, Plan>(() => Entries, () => session?.Accounts.SyncRoot ?? this, () => new Plan(), new LegacySettingsHost<Instance> {
                 InstancePath = instance => instance.Path, Identify = () => "synthetic-device", RegistryFolder = () => "LivingPCL",
                 ReadIni = (file, key, fallback) => Ini.TryGetValue((file, key), out string? value) ? value : fallback,
                 WriteIni = (file, key, value) => { Ini[(file, key)] = value; Events.Add("save:" + key); },
                 DeleteIni = (file, key) => Ini.Remove((file, key)), HasIni = (file, key) => Ini.ContainsKey((file, key)),
                 ReadRegistry = (_, key, fallback) => Pcl.GetValue(key, fallback) as string,
-#pragma warning disable CA1416 // Inert RegistryValueKind metadata only.
-                WriteRegistry = (_, key, value) => Pcl.SetValue(key, value!, RegistryValueKind.String),
+                WriteRegistry = (_, key, value) => Pcl.SetValue(key, value!, SettingValueKind.String),
                 HasRegistry = (_, key) => Pcl.Values.ContainsKey(key), OpenRegistry = (_, _, _) => { OpenCount++; return Pcl; },
-#pragma warning restore CA1416
                 IdentifyCandidates = _ => new List<string>(), Log = log ?? ((_, _, _, _) => { })
             });
             foreach (Entry entry in Entries.Values) entry.Saver = (value, instance) => Engine.SaveEntry(value, instance);
         }
     }
     private sealed class Store : ILegacySettingsStore {
-#pragma warning disable CA1416 // Inert RegistryValueKind metadata only.
-        public readonly Dictionary<string, (object Value, RegistryValueKind Kind)> Values = new(StringComparer.Ordinal);
-#pragma warning restore CA1416
+        public readonly Dictionary<string, (object Value, SettingValueKind Kind)> Values = new(StringComparer.Ordinal);
         public readonly List<string> Writes = new();
         public string? FailAfterSetOnce, FailAfterDeleteOnce;
         public string[]? WritesBeforeFailure;
-#pragma warning disable CA1416 // Inert RegistryValueKind metadata only.
-        public object? GetValue(string name, object? defaultValue = null, bool doNotExpandEnvironmentNames = false) => Values.TryGetValue(name, out var item) ? item.Value : defaultValue;
-        public RegistryValueKind GetValueKind(string name) => Values[name].Kind;
-#pragma warning restore CA1416
-        public void SetValue(string name, object value, RegistryValueKind kind) {
-#pragma warning disable CA1416 // Inert RegistryValueKind metadata only.
+        public object? GetValue(string name, object? defaultValue = null, bool doNotExpandEnvironmentNames = false) {
+            if (!Values.TryGetValue(name, out var item)) return defaultValue;
+            return !doNotExpandEnvironmentNames && item.Kind == SettingValueKind.ExpandString && item.Value is string text
+                ? text.Replace("%TEST_ROOT%", "expanded-fixture") : item.Value;
+        }
+        public SettingValueKind GetValueKind(string name) => Values[name].Kind;
+        public void SetValue(string name, object value, SettingValueKind kind) {
             Values[name] = (value, kind); Writes.Add(name);
-#pragma warning restore CA1416
             if (name == FailAfterSetOnce) { FailAfterSetOnce = null; WritesBeforeFailure = Writes.ToArray(); throw new InvalidOperationException("synthetic set failure"); }
         }
         public void DeleteValue(string name, bool throwOnMissingValue) {
-#pragma warning disable CA1416 // Inert RegistryValueKind metadata only.
             Values.Remove(name);
-#pragma warning restore CA1416
             if (name == FailAfterDeleteOnce) { FailAfterDeleteOnce = null; throw new InvalidOperationException("synthetic deletion failure"); }
         }
         public void Dispose() { }

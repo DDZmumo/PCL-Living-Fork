@@ -50,11 +50,14 @@ public sealed partial class LegacyMainWindowController<TStack, TInstance, TAnima
         }
     }
     public void SizeChanged() {
-        if (host.SizeSaveable()) { host.WriteSetting("WindowHeight", Window.Height); host.WriteSetting("WindowWidth", Window.Width); }
+        if (host.SizeSaveable() && Window.WindowState == WindowState.Normal &&
+            Window.ActualWidth > 0 && Window.ActualHeight > 0) {
+            host.WriteSetting("WindowHeight", Window.ActualHeight);
+            host.WriteSetting("WindowWidth", Window.ActualWidth);
+        }
         view.RectForm().Rect = new Rect(0, 0, view.BorderForm().ActualWidth, view.BorderForm().ActualHeight);
         view.PanForm().Width = view.BorderForm().ActualWidth + 0.001; view.PanForm().Height = view.BorderForm().ActualHeight + 0.001;
         view.PanMain().Width = view.PanForm().Width; view.PanMain().Height = Math.Max(0, view.PanForm().Height - view.PanTitle().ActualHeight);
-        if (Window.WindowState == WindowState.Maximized) Window.WindowState = WindowState.Normal;
     }
     public void Minimize() => Window.WindowState = WindowState.Minimized;
     public void UpdateBackgroundAndTitleBar() {
@@ -133,7 +136,9 @@ public sealed partial class LegacyMainWindowController<TStack, TInstance, TAnima
         else { if (Window.Left < -2000) Window.Left += 10000; ShowWindowToTop(); }
     }
     public void ShowWindowToTop() => host.Ui(() => {
-        Window.Visibility = Visibility.Visible; Window.ShowInTaskbar = true; Window.WindowState = WindowState.Normal; SetHidden(false); Window.Topmost = true; Window.Topmost = false;
+        Window.Visibility = Visibility.Visible; Window.ShowInTaskbar = true;
+        if (Window.WindowState == WindowState.Minimized) Window.WindowState = WindowState.Normal;
+        SetHidden(false); Window.Topmost = true; Window.Topmost = false;
         host.SetForeground(host.Handle()); Window.Focus(); Logger.Info($"窗口已置顶，位置：({Window.Left}, {Window.Top}), {Window.Width} x {Window.Height}");
     });
 }

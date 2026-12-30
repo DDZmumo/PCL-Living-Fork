@@ -15,6 +15,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
+using PCLCS.Applications;
 using PCLLF.Wpf.Glass;
 using PCLLF.Wpf.Motion;
 using Path = System.Windows.Shapes.Path;
@@ -94,7 +95,7 @@ internal sealed partial class GlassTerracottaPage : ContentControl, IDisposable
         Leave();
         _disposed = true;
         _view.Dispose();
-        Controller.OnLauncherExit();
+        Controller.Dispose();
     }
 
     private bool Live(FrameworkElement _) => _active && !_disposed;
@@ -282,7 +283,7 @@ internal sealed partial class GlassTerracottaPage : ContentControl, IDisposable
             };
             _codeBox.KeyDown += (_, args) =>
             {
-                if (args.Key != Key.Enter || !_join.IsEnabled) return;
+                if (args.Key != Key.Enter || _join?.IsEnabled != true) return;
                 args.Handled = true;
                 _ = _page.JoinAsync();
             };
@@ -305,7 +306,8 @@ internal sealed partial class GlassTerracottaPage : ContentControl, IDisposable
             foreach (UIElement part in new UIElement[] { _halo, _chip, _title, _detail, _error, _ticket, _codeRow, _actions }) _hero.Children.Add(part);
             var diagnose = Action(LauncherText.Get("开始检测"), () => _ = _page.DiagnoseAsync());
             _diagnostics = new TerracottaDiagnosticPanel(diagnose, text => diagnose.Content = text,
-                (text, size) => { var label = owner.PlainText(text); label.FontSize = size; return label; });
+                (text, size) => { var label = owner.PlainText(text); label.FontSize = size; return label; },
+                new("GlassPresentationAccent", "GlassPresentationField", Secondary: "GlassPresentationSecondary"));
             _stack.Children.Add(HeroPlate(new TerracottaLobbyLayout(_hero, _diagnostics, "GlassPresentationEdge")));
 
             // ---------- Host guide ----------

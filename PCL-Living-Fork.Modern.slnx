@@ -1,4 +1,6 @@
 <Solution>
+  <Project Path="desktop/Host/PCLLF.WpfHost.csproj" />
+  <Project Path="desktop/Wpf.Shared/PCLLF.Wpf.Shared.csproj" />
   <Project Path="modern/Main/PCL-Living-Fork.Modern.csproj" />
   <Folder Name="/Product/Classic/">
     <Project Path="classic/modern/Main/PCLLF.Classic.csproj" />
@@ -6,9 +8,11 @@
     <Project Path="classic/PCLLF.WPF.Core/PCLLF.Classic.WPF.Core.csproj" />
   </Folder>
   <Folder Name="/Product/">
+    <Project Path="PCLLF.Platform.Windows/PCLLF.Platform.Windows.csproj" />
     <Project Path="PCLLF.Headless/PCLLF.Headless.csproj" />
     <Project Path="PCLLF.WorldPreview.Core/PCLLF.WorldPreview.Core.csproj" />
     <Project Path="PCLLF.WorldPreview.Wpf/PCLLF.WorldPreview.Wpf.csproj" />
+    <Project Path="SchematicKit.Core/SchematicKit.Core.csproj" />
     <Project Path="SchematicKit/SchematicKit.csproj" />
     <Project Path="modern/Core/PCLLF.Core.csproj" />
     <Project Path="PCLLF.WPF.Core/PCLLF.WPF.Core.csproj" />
@@ -25,9 +29,11 @@
   </Folder>
   <Folder Name="/Tests/" />
   <Folder Name="/Tests/Components/">
+    <Project Path="tests/PCLLF.WpfHost.Tests/PCLLF.WpfHost.Tests.csproj" />
     <Project Path="tests/PCLLF.Modern.Wpf.Tests/PCLLF.Modern.Wpf.Tests.csproj" />
   </Folder>
   <Folder Name="/Tests/Pure/">
+    <Project Path="tests/PCLLF.Updater.Tests/PCLLF.Updater.Tests.csproj" />
     <Project Path="tests/PCLLF.WorldPreview.Tests/PCLLF.WorldPreview.Tests.csproj" />
     <Project Path="tests/PCLLF.Migration.Tests/PCLLF.Migration.Tests.csproj" />
     <Project Path="tests/PCLLF.Agent.Tests/PCLLF.Agent.Tests.csproj" />
@@ -36,7 +42,7 @@
     <File Path="docs/BUILDING_MODERN.md" />
     <File Path="modern/BuildResources/ResourceGenerator.csproj" />
     <File Path="modern/BuildEvents/filter-task/Lf.Build.Tasks.csproj" />
-    <File Path="modern/Main/MainResources.targets" />
+    <File Path="desktop/Shared/Main/MainResources.targets" />
     <File Path="modern/BuildEvents/LfWithEvents.targets" />
   </Folder>
 </Solution>

@@ -8,7 +8,7 @@ using Newtonsoft.Json.Linq;
 
 namespace PCLCS;
 
-/// <summary>LF's existing Java settings, worker, loader and UI services; no instance state is copied.</summary>
+/// <summary>LF's existing Java settings, worker and download services. Presentation concerns stay in the caller.</summary>
 public sealed class LegacyJavaHost<TInstance> where TInstance : class {
     public Func<string, TInstance?, string> ReadString = null!;
     public Func<string, TInstance, int> ReadInteger = null!;
@@ -24,29 +24,41 @@ public sealed class LegacyJavaHost<TInstance> where TInstance : class {
     public Func<bool> IsNideLogin = null!;
     // Read the original mutable WithEvents worker at the time of each operation.
     public Func<RedoableWorker> RefreshWorker = null!;
-    public Action UpdateJavaLists = null!;
-    public Func<string?> SelectJavaExecutable = null!;
-    public Action<string, LegacyJavaHintKind> Hint = null!;
-    public Action ReloadCurrentJava = null!;
-    public Action<Action> RunInThread = null!;
-    public Action<TInstance> SwitchToInstanceSetup = null!;
-    public Action<string, string, bool, bool> Message = null!;
-    public Action DisableJavaSettings = null!;
-    public Action RestoreJavaSettings = null!;
+    public Func<Platform.IJavaDiscovery?>? JavaDiscovery;
     public Func<IEnumerable<string>, IEnumerable<string>, IEnumerable<string>> VersionListOrder = null!;
     public Func<IEnumerable<string>, IEnumerable<string>, IEnumerable<string>> SourceOrder = null!;
     public Func<IEnumerable<string>, string> RequestJson = null!;
     public Func<LegacyJavaDownloadPlan, LegacyJavaDownloadOperation> CreateDownload = null!;
 }
 
-public enum LegacyJavaHintKind { Red, Green }
+public enum JavaCatalogChange {
+    MigrationStarted, MigrationFinished, PreferenceReset, ListUpdated, ImportRejected, Imported, Removed, Searched
+}
+
+public enum JavaSelectionIssueKind {
+    MissingInFolder, Unspecified, Removed, NotUsable, IncompatibleArchitecture,
+    ManuallyRemoved, NoCompatibleDownload, IncompleteInstallation
+}
+
+/// <summary>Only outcome data. A caller may present, collect, or ignore this diagnostic.</summary>
+public sealed record JavaSelectionIssue(JavaSelectionIssueKind Kind, string Title, string Message) {
+    public bool RequiresNewSelection => Kind is JavaSelectionIssueKind.MissingInFolder or JavaSelectionIssueKind.Unspecified
+        or JavaSelectionIssueKind.Removed or JavaSelectionIssueKind.NotUsable or JavaSelectionIssueKind.IncompatibleArchitecture;
+}
 
 /// <summary>The original Mojang windows-x64 component and its manifest entry.</summary>
 public sealed class LegacyJavaRuntime {
     public string ComponentName = null!;
     public JObject Java = null!;
     public Version JavaVersion = null!;
-    internal string BaseDirectory => $"{Paths.AppData}.minecraft\\runtime\\{ComponentName}\\";
+    internal string BaseDirectory {
+        get {
+            if (string.IsNullOrWhiteSpace(ComponentName) || ComponentName is "." or ".." ||
+                ComponentName.IndexOfAny(['/', '\\', ':']) >= 0)
+                throw new InvalidDataException("Java 组件名称无效。");
+            return PathUtils.AddSlashSuffix(Path.Combine(Paths.AppData, ".minecraft", "runtime", ComponentName));
+        }
+    }
 }
 
 /// <summary>One original raw manifest download, retaining source order, size and SHA-1 checks.</summary>

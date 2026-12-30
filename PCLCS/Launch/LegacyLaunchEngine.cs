@@ -7,6 +7,7 @@ using System.Net;
 using System.Net.Http;
 using System.Text;
 using System.Threading;
+using System.Text.RegularExpressions;
 using MeloongCore;
 using MeloongCore.Extensions;
 using Microsoft.VisualBasic;
@@ -36,8 +37,93 @@ public sealed partial class LegacyLaunchEngine<TInstance, TState, TCard, TOption
     private LegacyLaunchTask<TData, ILegacyLaunchLoginResult> McLoginLoader => host.LoginLoader();
 
     private static long ToUnixTimestampUtc(DateTime time) => Conversions.ToLong((time.ToUniversalTime().Ticks - 621355968000000000L) / 10000000d);
-    private string ArgumentReplace(string text, bool ReplaceTime = true) => host.ArgumentReplace(text, ReplaceTime);
+    private string ArgumentReplace(string text, bool ReplaceTime = true) =>
+        text.Contains('{') && ActiveRequest is { Ordinary: not null } request && host.ReplaceLaunchArgument != null
+            ? host.ReplaceLaunchArgument(text, ReplaceTime, request, McInstanceSelected.Version, request.ArgumentSettings)
+            : host.ArgumentReplace(text, ReplaceTime);
 
+    private Applications.LaunchRequest? ActiveRequest => host.LaunchLifetime?.Invoke()?.Request;
+    private string? BatchDestination => ActiveRequest is { } request ? request.SaveBatch : CurrentLaunchOptions?.SaveBatch;
+    private string PreferredText(TInstance instance, string local, string global) {
+        string value = Setting<string>(local, instance);
+        return string.IsNullOrEmpty(value) ? Setting<string>(global) ?? "" : value;
+    }
+    private int GarbageCollector(TInstance instance) {
+        int local = Setting<int>("VersionAdvanceGC", instance);
+        return local > 0 ? local - 1 : Setting<int>("LaunchAdvanceGC");
+    }
+    private bool OptimizeMemory(TInstance instance) {
+        int mode = Setting<int>("VersionRamOptimize", instance);
+        return mode == 1 || mode == 0 && Setting<bool>("LaunchArgumentRam");
+    }
+    private bool Disabled(TInstance instance, string feature) =>
+        Setting<bool>("LaunchAdvanceDisable" + feature) || Setting<bool>("VersionAdvanceDisable" + feature, instance);
+
+    // Read the two settings scopes on the admitting thread. Java, account and
+    // time placeholders are expanded only when those runtime values are ready.
+    public Applications.LaunchRequest CaptureOrdinaryRequest(TInstance instance, TOptions options,
+        Applications.LaunchLocation target, Applications.AccountReference account, Applications.JavaPreference java, string? server) {
+        string root = host.SelectedFolder();
+        if (!Applications.LauncherSelection.ContainsVersion(root, target.Version) ||
+            !Applications.LauncherSelection.SamePath(instance.PathVersion, target.Version))
+            throw new IOException("启动设置与目标实例不匹配，请重新选择版本。");
+        var preferences = new Applications.OrdinaryLaunchPreferences {
+            JvmArguments = PreferredText(instance, "VersionAdvanceJvm", "LaunchAdvanceJvm"),
+            GameArguments = PreferredText(instance, "VersionAdvanceGame", "LaunchAdvanceGame"),
+            VersionInfo = PreferredText(instance, "VersionArgumentInfo", "LaunchArgumentInfo"),
+            Title = PreferredText(instance, "VersionArgumentTitle", "LaunchArgumentTitle"),
+            GlobalCommand = (Setting<string>("LaunchAdvanceRun") ?? "", Setting<bool>("LaunchAdvanceRunWait")),
+            InstanceCommand = (Setting<string>("VersionAdvanceRun", instance) ?? "", Setting<bool>("VersionAdvanceRunWait", instance)),
+            DisableJavaWrapper = Disabled(instance, "JLW"),
+            DisableLwjglAgent = Disabled(instance, "LUA"),
+            DisableKeybindPatch = Disabled(instance, "KeybindPatch"),
+            CheckDependencies = Setting<bool>("LaunchModDependencyCheck"),
+            AutoFill = Setting<bool>("LaunchModDependencyAutoFill"),
+            OptimizeMemory = OptimizeMemory(instance),
+            PreferGpu = Setting<bool>("LaunchAdvanceGraphicCard"),
+            DefaultChinese = Setting<bool>("ToolHelpChinese"),
+            Priority = Setting<int>("LaunchArgumentPriority")
+        };
+        // Preserve the safe settings reader's encryption checks. Only placeholders
+        // used by the effective templates are queried, once per request.
+        var values = System.Collections.Immutable.ImmutableDictionary.CreateBuilder<string, string?>(StringComparer.Ordinal);
+        foreach (string template in new[] { preferences.JvmArguments, preferences.GameArguments, preferences.Title,
+            preferences.VersionInfo, preferences.GlobalCommand.Text, preferences.InstanceCommand.Text }) {
+            foreach (Match match in Regex.Matches(template, @"\{setup:([a-zA-Z0-9]+)\}")) {
+                string key = match.Groups[1].Value;
+                if (values.ContainsKey(key)) continue;
+                if (host.ReadSafeArgumentSetting == null) throw new InvalidOperationException("缺少启动设置读取服务。");
+                values.Add(key, Conversions.ToString(host.ReadSafeArgumentSetting(key, instance)));
+            }
+        }
+        var runtime = java with {
+            GarbageCollector = GarbageCollector(instance),
+            NideLogin = account.Provider == Applications.AccountProvider.Nide
+        };
+        return new(target, root, account, runtime,
+            checked((int)Math.Floor(host.RamGb(instance) * 1024d)), CaptureWindow(), options.ExtraGameArgs,
+            server, options.QuickPlayWorld, options.SaveBatch) {
+            Ordinary = preferences, ArgumentSettings = values.ToImmutable()
+        };
+    }
+
+    public Applications.LaunchWindow CaptureWindow() {
+        int mode = Setting<int>("LaunchArgumentWindowType");
+        return ReadWindow(mode) with { Mode = mode };
+    }
+    private Applications.LaunchWindow ReadWindow(int mode) {
+        double dpi = host.Dpi();
+        if (dpi <= 0) dpi = 96;
+        switch (mode) {
+            case 2:
+                var size = host.LauncherSize();
+                return Applications.LaunchWindow.FromLauncher(size.Width, size.Height, dpi);
+            case 3:
+                return new(Math.Max(100, Setting<int>("LaunchArgumentWindowWidth")),
+                    Math.Max(100, Setting<int>("LaunchArgumentWindowHeight")), dpi);
+            default: return new(854, 480, dpi);
+        }
+    }
     private T Setting<T>(string key, TInstance? Instance = null) {
         object? value;
         if (typeof(T) == typeof(string)) value = host.ReadString(key, Instance);
@@ -58,13 +144,6 @@ public sealed partial class LegacyLaunchEngine<TInstance, TState, TCard, TOption
                            string[,]? Headers = null, bool RequireJson = false, Encoding? Encoding = null, int? ThreadCount = null) =>
         host.Request(new LegacyLaunchRequest { Url = Url, Method = Method, Content = Content, ContentType = ContentType,
             Headers = Headers, RequireJson = RequireJson, Encoding = Encoding, ThreadCount = ThreadCount, Kind = LegacyLaunchRequestKind.Retry });
-    private string MicrosoftRequest(MicrosoftLoginStage stage, CancellationToken token, string? content = null,
-        string[,]? headers = null, string contentType = "application/json") =>
-        host.Request(new LegacyLaunchRequest {
-            Kind = LegacyLaunchRequestKind.MicrosoftLogin, Url = MicrosoftLoginNetwork.Endpoint(stage).AbsoluteUri,
-            Method = content == null ? null : HttpMethod.Post, Content = content, ContentType = contentType,
-            Headers = headers, RequireJson = stage != MicrosoftLoginStage.Refresh, Cancellation = token
-        });
     private static Encoding LegacyEncoding(string name) {
 #if NETFRAMEWORK
         return Encoding.GetEncoding(name);
@@ -86,7 +165,7 @@ public sealed partial class LegacyLaunchEngine<TInstance, TState, TCard, TOption
     private void WriteLaunchLog(string text, LogLevel level, bool display) {
         text = host.FilterUserName(host.FilterAccessToken(text, '*'), '*');
         if (display) launchLog?.Write($"[{DateTime.Now:HH:mm:ss}] {text}");
-        if (host.Debug()) host.Dispatch(() => host.AppendLog($"[{DateTime.Now:HH':'mm':'ss'.'fff}] {text}\r\n"));
+        if (host.Debug()) host.DebugLog?.Invoke($"[{DateTime.Now:HH':'mm':'ss'.'fff}] {text}\r\n");
         Logger.Log(text, level);
     }
     private void Hint(string text, LegacyLaunchHint kind = LegacyLaunchHint.Default) => host.Hint(text, kind);

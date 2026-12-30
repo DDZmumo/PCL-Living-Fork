@@ -239,7 +239,7 @@ namespace PCL
                 Download = new Action<global::System.String, global::System.String, global::System.String>((Url, Name, Folder) => global::PCL.PageOtherTest.StartCustomDownload(Url, Name, Folder)),
                 SetSetting = new Action<global::System.String, global::System.String, global::PCL.ModMinecraft.McInstance>((Key, Value, Target) => global::PCL.Settings.SetSafe(Key, Value, Target)),
                 RegistryFolder = new Func<global::System.String>(() => global::PCL.ModSecret.RegFolder),
-                WriteRegistry = new Action<global::System.String, global::System.String, global::System.String>((Path, Name, Value) => global::MeloongCore.RegistryUtils.Write(Path, Name, Value)),
+                WriteRegistry = new Action<global::System.String, global::System.String, global::System.String>((Path, Name, Value) => global::PCLCS.LegacySettingsRegistryStore.WriteEventValue(Path, Name, Value)),
                 BaseFolder = new Func<global::System.String>(() => global::MeloongCore.Paths.Base),
                 CacheFolder = new Func<global::System.String>(() => global::PCL.ModBase.PathTemp),
                 RequestTempFolder = new Func<global::System.String>(() => global::PCL.ModMain.RequestTaskTempFolder()),

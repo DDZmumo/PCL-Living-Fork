@@ -15,6 +15,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
+using PCLCS.Applications;
 using PCLLF.Wpf.Glass;
 using PCLLF.Wpf.Motion;
 using Path = System.Windows.Shapes.Path;
@@ -189,7 +190,7 @@ public sealed partial class GlassPresentationSession
             };
             _codeBox.KeyDown += (_, args) =>
             {
-                if (args.Key != Key.Enter || !_join.IsEnabled) return;
+                if (args.Key != Key.Enter || _join?.IsEnabled != true) return;
                 args.Handled = true;
                 _ = _page.JoinAsync();
             };

@@ -11,7 +11,7 @@ public sealed record InstanceCatalogEntry(string Id, string Name, int Card, int 
 public sealed record InstanceCatalogSnapshot(string Root, string? SelectedId, IReadOnlyList<InstanceCatalogEntry> Instances);
 
 /// <summary>Cold catalog query. Does not select a launcher instance, publish events, repair a projection or write caches.</summary>
-public static class InstanceCatalogService {
+public static partial class InstanceCatalogService {
     public static InstanceCatalogSnapshot Scan(string minecraftFolder, CancellationToken cancellationToken = default) {
         cancellationToken.ThrowIfCancellationRequested();
         ArgumentException.ThrowIfNullOrWhiteSpace(minecraftFolder);

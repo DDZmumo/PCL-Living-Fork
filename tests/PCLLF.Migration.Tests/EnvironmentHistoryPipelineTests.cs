@@ -9,6 +9,7 @@ internal static class EnvironmentHistoryPipelineTests {
 
     internal static IEnumerable<(string Name, Action Run)> Cases() {
         yield return ("automatic repair points honor retention independently of the language of their label", RepairRetention);
+        yield return ("failed history publication retires only unreferenced request payloads and retains ambiguous commits", FailedPublication);
         yield return ("mod updates repair damaged restore objects without losing shared history or the damaged copy", RepairSharedObject);
         yield return ("repair refuses unstable sources and preserves history on cancellation or a locked object", RepairFailure);
         yield return ("environment history pipeline shares real payloads and compares only healthy private-value-free changes", CaptureAndHealthyChanges);
@@ -22,6 +23,31 @@ internal static class EnvironmentHistoryPipelineTests {
         yield return ("environment history covers waypoint mod archives while preserving map data", WaypointCoverage);
         yield return ("environment history pipeline canceled capture and unstable or canceled comparisons release owned temporary files", ScanAndCancellation);
         foreach (var check in FileTaskProgressTests.EnvironmentCases()) yield return check;
+    }
+
+    private static void FailedPublication() {
+        using Fixture f = new();
+        Context context = new(f);
+        context.Put("mods/shared.jar", "old");
+        var first = context.Capture("manual");
+        var objects = Path.Combine(context.Store, "objects");
+        var existing = Directory.GetFiles(objects).Order().ToArray();
+        context.Put("mods/current.jar", "new");
+        var publish = context.Host.AtomicWrite;
+        context.Host.AtomicWrite = (_, _) => throw new IOException("write refused");
+        Throws<IOException>(() => context.Engine.Capture(context.Owner.VersionPath, context.Owner.GameFolder, "游戏启动前", default));
+        Sequence(existing, Directory.GetFiles(objects).Order());
+        Equal(first, context.Points().Single()["id"]!.ToString());
+        context.Host.AtomicWrite = (path, bytes) => {
+            publish(path, bytes);
+            throw new IOException("uncertain publication");
+        };
+        Throws<IOException>(() => context.Engine.Capture(context.Owner.VersionPath, context.Owner.GameFolder, "manual", default));
+        Equal(2, context.Points().Count);
+        var committed = context.Points().Single(item => item["id"]!.ToString() != first);
+        Equal("new", File.ReadAllText(context.Blob(committed["id"]!.ToString(), "g/mods/current.jar")));
+        Equal("old", File.ReadAllText(context.Blob(first, "g/mods/shared.jar")));
+        AssertClean(context);
     }
 
     private static void RepairSharedObject() {

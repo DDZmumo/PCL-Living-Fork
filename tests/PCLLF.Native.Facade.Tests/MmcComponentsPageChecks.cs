@@ -35,7 +35,7 @@ internal static class MmcComponentsPageChecks {
         private readonly List<MmcInstanceDefinitionChangeResult> publications = [];
         private readonly List<PageInstanceMmcComponents> pages = [];
         private readonly ModMinecraft.McInstance? oldOwner = LauncherInstanceContext.Instance;
-        private readonly LegacyLoaderHost<ModLoader.LoaderBase, ModBase.LoadState, LauncherLoadingState> scheduler;
+        private readonly ModLoader.DesktopLoaderHost scheduler;
         private readonly Action oldRefresh;
         private readonly int oldAnimation = ModAnimation.AniControlEnabled;
         private int decision = 1, confirmations, choiceDialogs;
@@ -48,7 +48,7 @@ internal static class MmcComponentsPageChecks {
             data = new(Path.Combine(files.Root, "components-page"));
             files.SelectMinecraft(data.Game);
             ModAnimation.AniControlEnabled++;
-            scheduler = (LegacyLoaderHost<ModLoader.LoaderBase, ModBase.LoadState, LauncherLoadingState>)Native.Field(typeof(ModLoader), "NativeLoaderHost").GetValue(null)!;
+            scheduler = ModLoader.Desktop;
             oldRefresh = scheduler.RefreshExtraDownload; scheduler.RefreshExtraDownload = () => { };
             Set("ServicesFactory", new Func<ModMinecraft.McInstance, MmcComponentEditorServices>(_ => new() {
                 Metadata = data.Metadata, CacheRoots = data.Caches,

@@ -145,7 +145,7 @@ public static partial class MicrosoftLoginNetwork {
                 cancellation.ThrowIfCancellationRequested();
                 if (error is OperationCanceledException cancelled &&
                     (!deadline.IsCancellationRequested || !cancelled.CancellationToken.CanBeCanceled)) throw;
-                if (error.Message.StartsWith('$')) throw;
+                if (error is MicrosoftLoginMessage) throw;
                 var kind = Classify(error, out int? status);
                 if (kind == LoginFailureKind.Unknown) throw;
                 var delay = TimeSpan.FromMilliseconds((attempt == 1 ? 500 : 1200) + Random.Shared.Next(150));

@@ -41,8 +41,9 @@ internal sealed class LegacyJavaProcessGroup : IDisposable {
         if (job.IsClosed) return false;
         if (!TryObserve(out int[] pids)) return !job.IsClosed;
         foreach (int pid in pids) {
-            using Process? process = OpenJava(pid);
-            if (process is not null) return true;
+            using Process? process = OpenJava(pid, out bool unknown);
+            // Denied access is not evidence that the relay or successor exited.
+            if (process is not null || unknown) return true;
         }
         if (pids.Length == 0) return false;
         // A relay can exit between the snapshot and opening its handle,
@@ -51,17 +52,25 @@ internal sealed class LegacyJavaProcessGroup : IDisposable {
         return Array.Exists(current, pid => Array.IndexOf(pids, pid) < 0);
     }
 
-    internal Process? OpenJava(int pid) {
+    internal Process? OpenJava(int pid) => OpenJava(pid, out _);
+
+    private Process? OpenJava(int pid, out bool unknown) {
+        unknown = false;
         if (job.IsClosed || pid <= 0) return null;
         Process? process = null;
         try {
             process = Process.GetProcessById(pid);
-            if (!IsJava(process.ProcessName) || process.HasExited ||
-                !IsProcessInJob(process.SafeHandle, job, out bool belongs) || !belongs) return null;
+            if (!IsJava(process.ProcessName) || process.HasExited) return null;
+            if (!IsProcessInJob(process.SafeHandle, job, out bool belongs)) {
+                unknown = !job.IsClosed;
+                return null;
+            }
+            if (!belongs) return null;
             Process member = process;
             process = null;
             return member;
         } catch (Exception error) when (error is ArgumentException or InvalidOperationException or Win32Exception) {
+            unknown = error is not ArgumentException && !job.IsClosed;
             return null;
         } finally {
             process?.Dispose();

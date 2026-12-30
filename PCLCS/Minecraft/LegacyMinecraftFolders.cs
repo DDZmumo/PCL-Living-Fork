@@ -16,7 +16,6 @@ public sealed partial class LegacyMinecraftService<TInstance, TFolder, TLibrary,
     where TLibrary : LegacyMinecraftLibrary, new()
     where TNetFile : class
     where TState : struct, Enum where TCard : struct, Enum where TFolderKind : struct, Enum {
-    private object? selectedInstanceLast = 0;
     private string? ReadString(string key, TInstance? instance = null) => host.Instance.ReadString(key, instance);
     private int ReadInteger(string key, TInstance? instance = null) => host.Instance.ReadInteger(key, instance);
     private bool ReadBoolean(string key, TInstance? instance = null) => host.Instance.ReadBoolean(key, instance);
@@ -27,18 +26,26 @@ public sealed partial class LegacyMinecraftService<TInstance, TFolder, TLibrary,
 
     public string McFolderSelected {
         get {
-            if (host.ModpackEnabled()) return host.PackFolder();
-            if (host.FolderCache() == null) SetMcFolder(ReadString("LaunchFolderSelect")!);
-            return host.FolderCache()!;
+            string folder;
+            if (host.ModpackEnabled()) folder = host.PackFolder();
+            else {
+                if (host.FolderCache() == null) SetMcFolder(ReadString("LaunchFolderSelect")!);
+                folder = host.FolderCache()!;
+            }
+            host.Selection?.ObserveFolder(folder);
+            return folder;
         }
         set => SetMcFolder(value);
     }
     private void SetMcFolder(string value) {
         if (host.ModpackEnabled()) return;
         if (PathUtils.IsSame(host.FolderCache(), value.Replace("$", Paths.Base))) return;
-        host.StoreFolderCache(value.Replace("$", Paths.Base));
-        host.StoreFolderCache(PathUtils.AddSlashSuffix(PathUtils.ForCompare(host.FolderCache()!)));
-        host.Instance.WriteString("LaunchFolderSelect", value.Replace(Paths.Base, "$"), null);
+        string normalized = PathUtils.AddSlashSuffix(PathUtils.ForCompare(value.Replace("$", Paths.Base)));
+        string saved = value.Replace(Paths.Base, "$");
+        host.Instance.WriteString("LaunchFolderSelect", saved, null);
+        if (host.Selection != null && ReadString("LaunchFolderSelect") != saved)
+            throw new IOException("游戏文件夹设置未能保存。");
+        host.StoreFolderCache(normalized);
         Logger.Info($"当前选择的 Minecraft 文件夹：{host.FolderCache()}");
     }
 
@@ -57,7 +64,10 @@ public sealed partial class LegacyMinecraftService<TInstance, TFolder, TLibrary,
             RandomDelay = (minimum, maximum) => host.RandomDelay(minimum, maximum)
         });
 
-    public void McFolderListLoad() => folderLoader.Load();
+    public void McFolderListLoad() {
+        if (host.Selection == null) folderLoader.Load();
+        else if (host.Selection.BeginFolderScan() is { } scan) folderLoader.Load(scan);
+    }
 
     public void RepairSharedMinecraftIcons() {
         try {
@@ -78,14 +88,17 @@ public sealed partial class LegacyMinecraftService<TInstance, TFolder, TLibrary,
     public void McFolderLauncherProfilesJsonCreate(string folder) => LegacyMinecraftLauncherProfiles.Create(folder);
 
     public void SelectInstance(TInstance? value) {
-        if (ReferenceEquals(selectedInstanceLast, value)) return;
+        if (value != null && ReferenceEquals(host.SelectedInstance(), value)) return;
         host.StoreSelectedInstance(value);
-        selectedInstanceLast = value;
         Logger.Info($"当前选择的 Minecraft 版本：{value?.PathVersion ?? "无"}");
         WriteIni(McFolderSelected + "PCL.ini", "Version", value?.Name ?? "");
-        host.RefreshRecentWorlds();
+        void Refresh() {
+            host.RefreshRecentWorlds();
+            if (value != null) host.ClearDownloadFolderCache();
+        }
+        if (host.Selection == null) Refresh();
+        else host.Selection.AfterCommit(Refresh);
         if (value == null) return;
-        host.ClearDownloadFolderCache();
         if (host.AnimationControlEnabled() == 0 &&
             Operators.CompareString(ReadString("VersionServerNide", value), ReadString("CacheNideServer"), false) != 0 &&
             ReadInteger("VersionServerLogin", value) == 3) {

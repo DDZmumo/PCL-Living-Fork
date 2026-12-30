@@ -22,7 +22,7 @@ internal static partial class MmcImportRecoveryUiChecks {
     }
     internal static void RunProgressCancellation(FixtureEnvironment environment) {
         using var scope = new Scope(environment, "mmc-import-progress-cancel");
-        scope.ImportCancellationCard(); scope.PublicationCancellationCard(); scope.OrdinaryCancellationCard(); scope.SameTitleProjectedCancellation(); scope.Finish();
+        scope.RegistrationFailure(); scope.ImportCancellationCard(); scope.PublicationCancellationCard(); scope.OrdinaryCancellationCard(); scope.SameTitleProjectedCancellation(); scope.Finish();
         Console.WriteLine("PASS mmc-import-progress-cancel: actual native cancel button retains extraction/publication cards as Loading with Cancelling stage until real producers drain and automatic rollback finishes; unstarted cancellation creates no producer; ordinary tasks retain their close behavior. No game launch or desktop interaction.");
     }
     internal static void RunCompletionBoundary(FixtureEnvironment environment) {
@@ -79,8 +79,10 @@ internal static partial class MmcImportRecoveryUiChecks {
             finally { hook.SetValue(null, old); }
         }
         private void Returned(ModLoader.LoaderCombo<string> task, ModBase.LoadState expected) {
+            var handle = LauncherApplicationServices.TaskOwner.Observe(task);
             Until(() => ProducerDone(task) && task.State is not (ModBase.LoadState.Waiting or ModBase.LoadState.Loading) &&
-                Native.Get(task.Loaders.Single(), "LastRunningThread") is not Thread { IsAlive: true }, "Actual progress producer did not drain.");
+                Native.Get(task.Loaders.Single(), "LastRunningThread") is not Thread { IsAlive: true } &&
+                handle.ReadSnapshot().IsSettled, "Actual progress producer did not drain.");
             Native.Check(task.State == expected, "Actual progress root differs: " + task.State + " expected=" + expected + " error=" + task.Error);
         }
 
@@ -111,6 +113,9 @@ internal static partial class MmcImportRecoveryUiChecks {
                 page.Refresh();
                 Native.Check(task.State == ModBase.LoadState.Loading && task.Progress < 1 && Stage(task, "PublishInstance").State == "Running" &&
                     Stages(task).Take(6).All(value => value.State == "Finished"), "Publication was marked finished before its real producer returned.");
+                var handle = LauncherApplicationServices.TaskOwner.Observe(task);
+                Native.Check(!handle.ReadSnapshot().CanCancel && !handle.RequestCancellation(),
+                    "The shared command claimed to cancel an import after its publication decision.");
                 task.Cancel(); page.Refresh();
                 Native.Check(task.State == ModBase.LoadState.Loading && Stages(task).All(value => value.State != "Cancelling") &&
                     !Cancel(original!).IsEnabled, "Decided publication accepted cancellation or showed an unaccepted cancelling state.");
@@ -140,7 +145,11 @@ internal static partial class MmcImportRecoveryUiChecks {
                 !Directory.EnumerateDirectories(Path.Combine(game, "versions"), ".pcllf-mmc-import-*").Any(),
                 "Backend failure lost its active stage/error or left an unowned-looking version requiring manual recovery.");
             ModLoader.LoaderTaskbar.Remove(task);
-            Native.Check(Text(card, "_error").Text.Contains("owned runtime preparation failure", StringComparison.Ordinal), "A failed native card lost its diagnostic.");
+            page.Refresh();
+            Native.Check(ReferenceEquals(Cards(page).Single(), card) &&
+                Text(card, "_error").Text.Contains("owned runtime preparation failure", StringComparison.Ordinal), "A failed native card lost its diagnostic.");
+            Cancel(card).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Native.Check(!page.HasItems, "The failed MMC diagnostic could not be closed after native row retirement.");
         }
 
         internal void PublishedCompletionBoundary() {
@@ -192,6 +201,8 @@ internal static partial class MmcImportRecoveryUiChecks {
                 Native.Check(ProducerDone(task) && task.State == ModBase.LoadState.Loading && worker.State == ModBase.LoadState.Loading &&
                     worker.LastRunningThread is { IsAlive: true } && worker.Output == "genuine producer returned",
                     "Undecided test did not reach the genuine completed-producer / Loading-loader boundary.");
+                Native.Check(!LauncherApplicationServices.TaskOwner.Observe(task).RequestCancellation(),
+                    "A returned producer was falsely reported as accepting a cancellation.");
                 task.Cancel(); task.Cancel();
                 Native.Check(task.State == ModBase.LoadState.Loading && worker.State == ModBase.LoadState.Loading,
                     "Completed undecided callback cancelled a real producer whose token had never been cancelled.");
@@ -208,6 +219,8 @@ internal static partial class MmcImportRecoveryUiChecks {
                 !string.IsNullOrWhiteSpace(Text(card, "_error").Text) && Equals(Text(card, "_error").ToolTip, "单击复制错误详情"),
                 "Invalid archive hid its failed phase, falsely completed later phases or omitted the copyable diagnostic.");
             page.Refresh(); ModLoader.LoaderTaskbar.Remove(current!);
+            Cancel(card).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Native.Check(!page.HasItems, "Closing an invalid archive left a retained diagnostic.");
         }
         internal void FreshImportAfterFailure() {
             var page = TaskPage(); var task = StartProgressImport("progress-fresh-after-failure", page); Returned(task, ModBase.LoadState.Finished);
@@ -237,6 +250,8 @@ internal static partial class MmcImportRecoveryUiChecks {
             button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, button));
             Until(() => Stages(task).Any(value => value.State == "Cancelling"), "Actual cancel button did not send the operation cancellation.");
             page.Refresh(); RefreshTaskbar();
+            Native.Check(!LauncherApplicationServices.TaskOwner.Observe(task).RequestCancellation(),
+                "A second command reached an already-cancelling producer.");
             Native.Check(task.State == ModBase.LoadState.Loading && !ProducerDone(task) && Native.Get(task.Loaders.Single(), "LastRunningThread") is Thread { IsAlive: true } &&
                 ModLoader.LoaderTaskbar.Contains(task) && ReferenceEquals(Cards(page).Single(), card) && Text(card, "_state").Text == "取消中" &&
                 ProjectedTree(Rows(card)).OfType<TextBlock>().Any(value => value.Text.StartsWith("正在取消，等待文件操作结束", StringComparison.Ordinal)),
@@ -245,6 +260,22 @@ internal static partial class MmcImportRecoveryUiChecks {
             held.Set(); Returned(task, ModBase.LoadState.Canceled); page.Refresh(); RefreshTaskbar();
             Native.Check(!ModLoader.LoaderTaskbar.Contains(task), "Drained cancelled MMC import remained an active taskbar operation.");
         }
+        internal void RegistrationFailure() {
+            var page = TaskPage();
+            var failure = new IOException("owned registration failure after the task appeared");
+            ModLoader.LoaderCombo<string>? registered = null;
+            try {
+                StartProgressImport("registration-failure", page, onRegister: task => { registered = task; throw failure; });
+                throw new InvalidOperationException("Import registration failure was swallowed.");
+            } catch (IOException error) when (ReferenceEquals(error, failure)) { }
+            page.Refresh();
+            Native.Check(registered != null && ProducerDone(registered) && registered.State == ModBase.LoadState.Canceled &&
+                Native.Get(registered.Loaders.Single(), "LastRunningThread") == null && !page.HasItems &&
+                LauncherApplicationServices.TaskOwner.Observe(registered).ReadSnapshot().IsSettled,
+                "A registration exception retained a waiting import or started its producer.");
+            ModLoader.LoaderTaskbar.Remove(registered!);
+        }
+
         internal void ImportCancellationCard() {
             var page = TaskPage(); using ManualResetEventSlim entered = new(), release = new();
             long stagingRead = PCLCS.FileTaskProgress.ReadBytes, stagingWritten = PCLCS.FileTaskProgress.WrittenBytes;

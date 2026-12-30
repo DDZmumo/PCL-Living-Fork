@@ -11,7 +11,8 @@ param(
  [ValidateRange(3,30)][int]$CloseTimeoutSeconds=15,
  [switch]$ExerciseInteraction,
  [string]$InteractionProbePath,
- [ValidateRange(85,120)][int]$InteractionTimeoutSeconds=120
+ [ValidateRange(85,120)][int]$InteractionTimeoutSeconds=120,
+ [ValidateSet('Both','ModernOnly','ClassicOnly')][string]$ShellFlavor='Both'
 )
 # CI-only, actual native Main entry. The observer never loads Main/App/WPF;
 # only the metadata helper opt-in crypto leaf generates synthetic account data.
@@ -28,10 +29,10 @@ $WorkspaceRoot=[IO.Path]::GetFullPath($WorkspaceRoot).TrimEnd('\')
 if(-not [IO.Directory]::Exists($WorkspaceRoot)){throw 'WorkspaceRoot does not exist.'}
 if([string]::Equals($WorkspaceRoot,[IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\'),[StringComparison]::OrdinalIgnoreCase) -or $WorkspaceRoot.StartsWith([IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')+'\',[StringComparison]::OrdinalIgnoreCase) -or $WorkspaceRoot.IndexOf('AppData\Local\Temp\',[StringComparison]::OrdinalIgnoreCase) -ge 0){throw 'PENDING: original LF refuses TEMP installs; use the CI workspace without altering that protection.'}
 if($WorkspaceRoot -match '[^\x00-\x7f]'){throw 'PENDING: this bounded fixture requires an ASCII CI workspace so original PurePath remains in its own install directory.'}
-if(-not $NativeProjectPath){$NativeProjectPath=Join-Path $repoRoot 'modern/Main/PCL-Living-Fork.Modern.csproj'}
+if(-not $NativeProjectPath){$NativeProjectPath=Join-Path $repoRoot 'desktop/Host/PCLLF.WpfHost.csproj'}
 if(-not [IO.File]::Exists($NativeProjectPath)){throw 'The formal complete Native Main project is missing.'}
 if(-not $FixtureProjectPath){$FixtureProjectPath=Join-Path $PSScriptRoot 'native-smoke/NativeSmokeFixture.csproj'}
-if(-not $NativeUpdaterSource){$NativeUpdaterSource=Join-Path (Split-Path $NativeProjectPath -Parent) 'Modules/ModernBundleIdentity.cs'}
+if(-not $NativeUpdaterSource){$NativeUpdaterSource=Join-Path $repoRoot 'desktop/Shared/Main/Modules/ModernBundleIdentity.cs'}
 if(-not $EvidenceRoot){$EvidenceRoot=Join-Path $WorkspaceRoot 'artifacts/native-smoke'}
 $EvidenceRoot=[IO.Path]::GetFullPath($EvidenceRoot)
 if(-not $EvidenceRoot.StartsWith($WorkspaceRoot+'\',[StringComparison]::OrdinalIgnoreCase)){throw 'EvidenceRoot must stay inside the dedicated CI workspace.'}
@@ -43,6 +44,7 @@ $ownedRegistry=[Collections.Generic.List[string]]::new();$ownedAppData=$null;$na
 $accountSentinels=@();$startupSeed='native-smoke-seed-'+$id;$startupMutexObserver=$null;$originalMutexOwner=$null
 if($ExerciseInteraction){$script:interactionObserver=$null;$script:interactionObserverStopped=$true}
 $evidence=[ordered]@{Result='pending';Scope='Actual product native cold start/WM_CLOSE/reopen, not complete functional regression';FixtureId=$id;InputExe=$ExecutablePath;MainProject=[IO.Path]::GetFullPath($NativeProjectPath);Runs=@();ForcedCleanup=$false;CleanupErrors=@();UserInteractive=[Environment]::UserInteractive;ObserverSessionId=[Diagnostics.Process]::GetCurrentProcess().SessionId}
+$evidence.ShellFlavor=$ShellFlavor
 $evidence.StartupContracts=[ordered]@{ImportOrdering='pending';V2Preservation='pending';Accounts=[ordered]@{Count=0;CheckedPhases=@();CryptoSubject='Exact embedded Core/Shared only; no Main/App/WPF is loaded by the generator.'}}
 function Pending([string]$reason){$evidence.Result='pending';throw ('PENDING: '+$reason)}
 function Invoke-OwnedInteraction([int]$pass,[object]$window){
@@ -175,6 +177,34 @@ function Open-OwnedRegistry([string]$name,[bool]$writable){
  if($node.GetValue($marker,$null,[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames) -cne $id){$node.Dispose();throw 'Owned startup Registry marker changed.'}
  return $node
 }
+# Both keeps the existing cold-start profile. Single-frontend runs simulate
+# a saved choice from an installation that also had the other window.
+function Get-SingleShellProbe([string]$flavor){
+ switch -CaseSensitive ($flavor){
+  'Both' {return $null}
+  'ModernOnly' {return [pscustomobject]@{SavedStyle='0';Missing='Classic';Expected='Modern'}}
+  'ClassicOnly' {return [pscustomobject]@{SavedStyle='1';Missing='Modern';Expected='Classic'}}
+  default {throw 'Unknown shell selection.'}
+ }
+}
+function Test-OpenedShell([string]$text,[string]$flavor){
+ $probe=Get-SingleShellProbe $flavor
+ if($null -eq $probe){return $true}
+ $opened=[regex]::Matches($text,'(?m)^\d{2}:\d{2}:\d{2}\.\d{3} I (?:<[^>\r\n]*> )?\[WpfShellHost\] \[Shell\] Opened (?<Kind>[^\r\n]*)\r?\n')
+ if($opened.Count -eq 0){return $false}
+ if($opened.Count -ne 1 -or $opened[0].Groups['Kind'].Value -cne $probe.Expected){throw 'The Windows host did not open exactly the installed frontend.'}
+ return $true
+}
+function Assert-SavedShellStyle([string]$phase){
+ if($null -eq $shellProbe){return}
+ $dedicated=Open-OwnedRegistry 'Software\PCL Living Fork' $false
+ try{
+  $saved=$dedicated.GetValue('UiShellStyle',$null,[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+  if($saved -isnot [string] -or $saved -cne $shellProbe.SavedStyle -or $dedicated.GetValueKind('UiShellStyle') -ne [Microsoft.Win32.RegistryValueKind]::String){
+   throw ('Single-frontend fallback changed the previous shell preference: '+$phase)
+  }
+ }finally{$dedicated.Dispose()}
+}
 function Assert-StartupAccounts([string]$phase,[bool]$migrated=$false){
  if($accountSentinels.Count -ne 13){throw 'All thirteen reviewed LF Microsoft sentinels are mandatory.'}
  $official=Open-OwnedRegistry 'Software\PCL' $false;$dedicated=$null
@@ -223,9 +253,12 @@ try{
  if($LASTEXITCODE -ne 0){throw 'Candidate metadata inspector failed to compile.'}
  & $DotNetPath (Join-Path $tools 'NativeSmokeFixture.dll') --self-test-notice-metadata
  if($LASTEXITCODE -ne 0){throw 'Metadata-only startup notice route regression failed.'}
- $proofJson=& $DotNetPath (Join-Path $tools 'NativeSmokeFixture.dll') $ExecutablePath
+ $proofJson=& $DotNetPath (Join-Path $tools 'NativeSmokeFixture.dll') --frontends $ShellFlavor $ExecutablePath
  if($LASTEXITCODE -ne 0){throw 'Not the genuine full native Main entry/BAML/resource/profile contract; no profile was created.'}
  $proof=($proofJson -join "`n")|ConvertFrom-Json;$evidence.MainProof=$proof
+ if($proof.mode -cne $ShellFlavor){throw 'The native product receipt belongs to a different shell selection.'}
+ $shellProbe=Get-SingleShellProbe $ShellFlavor
+ if($null -ne $shellProbe){$evidence.StartupContracts.ShellFallback=$shellProbe}
  if($proof.buildType -notin @(0,50)){Pending 'Debug/unknown builds may invoke original developer tests; smoke requires actual Release or Snapshot product.'}
  $expectedNotice=Get-ReviewedNativeStartupNotice $proof
  # Existence only: do not read any pre-existing settings/accounts/game files.
@@ -248,7 +281,13 @@ try{
  try{$node.SetValue('SystemEulaVersion','2',[Microsoft.Win32.RegistryValueKind]::String);$node.SetValue('ToolDownloadThread','9',[Microsoft.Win32.RegistryValueKind]::String)}finally{$node.Dispose()}
  # The startup probe models a returning user who has already skipped the guide.
  $node=Open-OwnedRegistry 'Software\PCL Living Fork' $true
- try{$node.SetValue('UiOnboardingStep','7',[Microsoft.Win32.RegistryValueKind]::String)}finally{$node.Dispose()}
+ try{
+  $node.SetValue('UiOnboardingStep','7',[Microsoft.Win32.RegistryValueKind]::String)
+  if($null -ne $shellProbe){
+   if($null -ne $node.GetValue('UiShellStyle',$null)){throw 'A shell preference appeared in the owned fixture before seeding.'}
+   $node.SetValue('UiShellStyle',$shellProbe.SavedStyle,[Microsoft.Win32.RegistryValueKind]::String)
+  }
+ }finally{$node.Dispose()}
  # A synthetic already-accepted local test state, not a click accepting terms.
  # Only valid synthetic LF account ciphertext is seeded below; LoginType is Legacy.
  # No real account token/profile is read or used, and no authentication is requested.
@@ -267,10 +306,10 @@ try{
  Add-Type -Path (Join-Path $PSScriptRoot 'native-smoke/NativeSmokeWin32.cs') -ReferencedAssemblies System.Drawing.dll
  Add-Type -Path (Join-Path $PSScriptRoot 'native-smoke/NativeSmokeFileRelease.cs')
  Add-Type -Path (Join-Path $PSScriptRoot 'native-smoke/NativeSmokeStartupMutex.cs')
- $packetJson=& $DotNetPath (Join-Path $tools 'NativeSmokeFixture.dll') --startup-sentinels $ExecutablePath $id $startupSeed
+ $packetJson=& $DotNetPath (Join-Path $tools 'NativeSmokeFixture.dll') --frontends $ShellFlavor --startup-sentinels $ExecutablePath $id $startupSeed
  if($LASTEXITCODE -ne 0){throw 'Actual embedded Core could not generate valid synthetic startup ciphertext.'}
  $packet=($packetJson -join "`n")|ConvertFrom-Json
- if($packet.kind -cne 'PCLLF.NativeStartupSyntheticAccounts' -or $packet.schemaVersion -ne 1 -or $packet.fixtureId -cne $id -or $packet.seed -cne $startupSeed -or $packet.nativeSha256 -cne $proof.sha256 -or $packet.coreSha256 -cnotmatch '\A[0-9a-f]{64}\z' -or $packet.sharedSha256 -cnotmatch '\A[0-9a-f]{64}\z'){throw 'Startup synthetic packet is not bound to the exact genuine native Main and current fixture.'}
+ if($packet.mode -cne $ShellFlavor -or $packet.kind -cne 'PCLLF.NativeStartupSyntheticAccounts' -or $packet.schemaVersion -ne 1 -or $packet.fixtureId -cne $id -or $packet.seed -cne $startupSeed -or $packet.nativeSha256 -cne $proof.sha256 -or $packet.coreSha256 -cnotmatch '\A[0-9a-f]{64}\z' -or $packet.sharedSha256 -cnotmatch '\A[0-9a-f]{64}\z'){throw 'Startup synthetic packet is not bound to the exact genuine native Main and current fixture.'}
  $expectedNames=@('LoginMsJson','CacheMsOAuthRefresh','CacheMsAccess','CacheMsProfileJson','CacheMsUuid','CacheMsName','CacheMsV2Migrated','CacheMsV2OAuthRefresh','CacheMsV2Access','CacheMsV2ProfileJson','CacheMsV2Uuid','CacheMsV2Name','CacheMsV2Expires')
  $accountSentinels=@($packet.records)
  if($accountSentinels.Count -ne 13 -or @($accountSentinels|ForEach-Object {$_.logicalName}|Sort-Object -Unique).Count -ne 13 -or @($expectedNames|Where-Object {$_ -cnotin @($accountSentinels|ForEach-Object {$_.logicalName})}).Count -ne 0){throw 'Startup packet must contain exactly the thirteen reviewed LF logical names.'}
@@ -302,6 +341,7 @@ try{
  if(-not $created){$originalMutexOwner.Dispose();$originalMutexOwner=$null;Pending 'The original mutex appeared before the coexistence probe.'}
  $previousLogHash=$null
  foreach($pass in @(1,2)){
+  Assert-SavedShellStyle ('before-launch-'+$pass)
   $run=[ordered]@{Pass=$pass;ActualExe=$installed;WorkingDirectory=$differentCwd;NormalExit=$false;ExpectedInformationNoticeVisible=$false};$evidence.Runs+=,$run
   $info=[Diagnostics.ProcessStartInfo]::new($installed);$info.UseShellExecute=$false;$info.WorkingDirectory=$differentCwd
   $info.EnvironmentVariables['DOTNET_BUNDLE_EXTRACT_BASE_DIR']=Join-Path $fixture 'BundleExtract'
@@ -324,7 +364,7 @@ try{
    foreach($window in $windows){if($window.Title.Length -gt 0 -and ($window.ClassName -notlike 'HwndWrapper*' -or $window.Title.Trim() -cnotin $mainTitles)){Pending ('Unexpected native product window: '+$window.Title+' / '+$window.ClassName)}}
    $mainWindow=@($windows|Where-Object {$_.Title.Trim() -cin $mainTitles -and $_.ClassName -like 'HwndWrapper*' -and $_.Right -gt $_.Left -and $_.Bottom -gt $_.Top})|Select-Object -First 1
    $text=Read-OwnedLog;Check-Log $text $expectedNotice
-   $allStages=$text.Contains('第一阶段加载用时：') -and $text.Contains('第二阶段加载用时：') -and $text.Contains('第三阶段加载用时：') -and $text.Contains('PCL 位置：') -and $text.Contains($installed) -and (Test-ReviewedStartupNotice -Text $text -Notice $expectedNotice -NativeVersion $proof.versionBaseName -NativePhase -NativeStyle $proof.startupNoticeStyle -NativeSource $proof.startupNoticeSource)
+   $allStages=$text.Contains('第一阶段加载用时：') -and $text.Contains('第二阶段加载用时：') -and $text.Contains('第三阶段加载用时：') -and $text.Contains('PCL 位置：') -and $text.Contains($installed) -and (Test-ReviewedStartupNotice -Text $text -Notice $expectedNotice -NativeVersion $proof.versionBaseName -NativePhase -NativeStyle $proof.startupNoticeStyle -NativeSource $proof.startupNoticeSource) -and (Test-OpenedShell $text $ShellFlavor)
    $fresh=$pass -eq 1 -or ([IO.File]::Exists($log) -and (Hash-OwnedFile $log) -cne $previousLogHash)
    if($null -ne $mainWindow -and $allStages -and $fresh){if($readyAt -lt 0){$readyAt=$watch.ElapsedMilliseconds};if($watch.ElapsedMilliseconds-$readyAt -ge 1500){break}}else{$readyAt=-1}
    Start-Sleep -Milliseconds 150
@@ -336,6 +376,11 @@ try{
   Assert-SyntheticPreferenceImport $true ('normal-ready-'+$pass)
   Assert-StartupAccounts ('normal-ready-'+$pass) $true;$run.AuthoritativeAccountsPreservedAtReady=$true
   $run.SyntheticPreferenceImportObserved=$true
+  if($null -ne $shellProbe){
+   Assert-SavedShellStyle ('normal-ready-'+$pass)
+   $run.OpenedShell=$shellProbe.Expected
+   $run.MissingShellPreference=$shellProbe.SavedStyle
+  }
   if($ExerciseInteraction){Invoke-OwnedInteraction $pass $mainWindow;Assert-StartupAccounts ('after-interaction-'+$pass) $true}
   $run.Screenshot=[PclLfNativeSmoke.Win32]::CaptureOwnWindow($mainWindow.Handle,(Join-Path $fixture ('main-'+$pass+'.png')))
   if($pass -eq 2){$rotated=Join-Path $install 'PCL/LF_log2.txt';if(-not [IO.File]::Exists($rotated) -or (Hash-OwnedFile $rotated) -cne $previousLogHash){throw 'Reopen did not preserve LF log rotation.'}}
@@ -346,6 +391,8 @@ try{
   $run.ExitCode=$nativeProcess.ExitCode
   $text=Read-OwnedLog;Write-OwnedCloseDiagnostic $run.ExitCode $text ('close-'+$pass)
   Assert-LfNormalClose $run.ExitCode $text $expectedNotice
+  if(-not (Test-OpenedShell $text $ShellFlavor)){throw 'The final log lacks the installed frontend receipt.'}
+  Assert-SavedShellStyle ('normal-close-'+$pass)
   $run.NormalExit=$true;$nativeProcess.Dispose();$nativeProcess=$null
   foreach($name in $mutexNames){Check-Mutex $name $false}
   # Same WM_CLOSE deadline includes real exit and FileShare.None handle release.

@@ -13,6 +13,7 @@ internal static class InstanceResourceOnlineTests {
 
     internal static IEnumerable<(string Name, Action Run)> Cases() {
         yield return ("CurseForge requests use only MCIM without a key and retain configured retries with a key", CurseForgeRouting);
+        yield return ("dependency metadata cancellation drops late responses and stops retries before another mirror", MetadataCancellation);
         yield return ("resource online unsupported kinds empty versions and directory-only checks remain lazy", LazyChecks);
         yield return ("resource online hash helper reads actual ZIP bytes and releases its input", RealHashes);
         if (OperatingSystem.IsWindows()) {
@@ -24,6 +25,34 @@ internal static class InstanceResourceOnlineTests {
             yield return ("resource online Windows stale content hash stops installation before downloader", StaleBeforeDownload);
             yield return ("resource online Windows failed staged move preserves the original in place", ReplacementRollback);
         }
+    }
+
+    private static void MetadataCancellation() {
+        using var cancellation = new CancellationTokenSource();
+        int calls = 0;
+        var sources = new MinecraftDownloadSources(new() {
+            HasCurseForgeApiKey = () => false,
+            Request = request => {
+                calls++;
+                Equal("https://mod.mcimirror.top/curseforge/v1/mods/123/files/456", request.Url);
+                Equal(cancellation.Token, request.Cancellation);
+                cancellation.Cancel();
+                return """{"data":{"id":456,"modId":123}}""";
+            }
+        });
+        Throws<OperationCanceledException>(() => sources.DependencyVersion(ResourcePlatforms.CurseForge, "123", "456", cancellation.Token));
+        Throws<OperationCanceledException>(() => sources.DependencyVersion(ResourcePlatforms.CurseForge, "123", "456", cancellation.Token));
+        Equal(1, calls);
+        using var next = new CancellationTokenSource();
+        sources.Host.Request = _ => { calls++; next.Cancel(); throw new IOException("interrupted"); };
+        Throws<OperationCanceledException>(() => sources.DependencyVersion(ResourcePlatforms.CurseForge, "123", "456", next.Token));
+        Equal(2, calls);
+        sources.Host.Request = _ => { calls++; throw new ThreadInterruptedException(); };
+        Throws<ThreadInterruptedException>(() => sources.DependencyVersion(ResourcePlatforms.CurseForge, "123", "456", default));
+        Equal(3, calls);
+        sources.Host.Request = _ => { calls++; return """{"data":{"id":456,"modId":123}}"""; };
+        Equal(456, (int)sources.DependencyVersion(ResourcePlatforms.CurseForge, "123", "456", default)["id"]!);
+        Equal(4, calls);
     }
 
     private static void CurseForgeRouting() {

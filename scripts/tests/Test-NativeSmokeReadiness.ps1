@@ -17,7 +17,7 @@ foreach($path in @($policy,$SmokeScript,$PSCommandPath)){
     if($bytes[0] -ne 239 -or $bytes[1] -ne 187 -or $bytes[2] -ne 191){throw 'Unicode PS5 source must retain its UTF-8 BOM.'}
 }
 . $policy
-foreach($name in @('Check-Log','Assert-LfNormalClose')){
+foreach($name in @('Check-Log','Assert-LfNormalClose','Get-SingleShellProbe','Test-OpenedShell')){
     $functions=@($ast.FindAll({param($node)$node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -ceq $name},$true))
     if($functions.Count -ne 1){throw ('Expected one actual smoke function: '+$name)}
     . ([scriptblock]::Create($functions[0].Extent.Text))
@@ -25,7 +25,7 @@ foreach($name in @('Check-Log','Assert-LfNormalClose')){
 $titles=@($ast.FindAll({param($node)$node -is [Management.Automation.Language.AssignmentStatementAst] -and $node.Left.Extent.Text -ceq '$expectedNotice'},$true))
 if($titles.Count -ne 1){throw 'Expected the single metadata-bound smoke notice assignment.'}
 $titleExpression=[scriptblock]::Create('param($proof) '+$titles[0].Right.Extent.Text)
-$predicate = [scriptblock]::Create('param($text, $installed, $expectedNotice, $proof) ' + $readinessAssignments[0].Right.Extent.Text)
+$predicate = [scriptblock]::Create('param($text, $installed, $expectedNotice, $proof, [string]$ShellFlavor="Both") ' + $readinessAssignments[0].Right.Extent.Text)
 $installed = 'D:\owned-ci\Install with spaces\LivingPCL Native Smoke.exe'
 $nl=[string][char]13+[char]10
 $fragments=@('第一阶段加载用时：','第二阶段加载用时：','第三阶段加载用时：','PCL 位置：',$installed)
@@ -58,6 +58,20 @@ foreach($route in @(
     $noticeLog=Message-Log $notice $route.Caption
     $complete=$stageLog+$noticeLog
     Assert-Value $true {& $predicate $complete $installed $notice $proof} 'complete Unicode receipt'
+    foreach($sample in @(
+        @{Flavor='ClassicOnly';Saved='1';Kind='Classic';Missing='Modern'},
+        @{Flavor='ModernOnly';Saved='0';Kind='Modern';Missing='Classic'}
+    )){
+        $probe=Get-SingleShellProbe $sample.Flavor
+        if($probe.SavedStyle -cne $sample.Saved -or $probe.Expected -cne $sample.Kind -or $probe.Missing -cne $sample.Missing){throw 'Incorrect missing-frontend preference fixture.'}
+        $opened='00:00:00.001 I <1 · UI> [WpfShellHost] [Shell] Opened '+$sample.Kind+$nl
+        $other=$opened.Replace($sample.Kind,$sample.Missing)
+        Assert-Value $true {& $predicate ($opened+$complete) $installed $notice $proof $sample.Flavor} 'installed shell received a missing preference'
+        Assert-Value $false {& $predicate $complete $installed $notice $proof $sample.Flavor} 'no host opening receipt'
+        Assert-Value $false {& $predicate ($opened.Replace('[WpfShellHost]','[Unowned]')+$complete) $installed $notice $proof $sample.Flavor} 'unowned shell log'
+        Assert-Refused {& $predicate ($other+$complete) $installed $notice $proof $sample.Flavor} 'wrong frontend opened'
+        Assert-Refused {& $predicate ($opened+$opened+$complete) $installed $notice $proof $sample.Flavor} 'duplicate frontend openings'
+    }
     Check-Log $complete $notice -RequireComplete
     for($missing=0;$missing -lt $fragments.Count;$missing++){
         $incomplete=@();for($index=0;$index -lt $fragments.Count;$index++){if($index -ne $missing){$incomplete+=$fragments[$index]}}

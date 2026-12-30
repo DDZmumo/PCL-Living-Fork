@@ -2,102 +2,126 @@
 #nullable enable
 using System.Windows;
 using PCLCS;
-using PCLLF.Classic;
+using PCLCS.Applications;
 
-namespace PCLLF.Classic
+namespace PCL;
+
+public partial class FormMain
 {
-    public sealed record ClassicSavePreview(string Name, string PathVersion, string PathIndie,
-        Func<string?> ClientJar, InstanceResourceEntryData Entry, Action Close);
+    private ClassicLogsPage? _logs;
+    private ClassicLinksPage? _links;
+    private ClassicWorldPage? _worldPage;
 
-    public static partial class ClassicFrontend
+    internal MyPageRight OtherSection(PageSubType route) => route switch
     {
-        internal static Func<ClassicSavePreview?, FrameworkElement>? WorldFactory { get; private set; }
-        public static void ConfigureWorld(Func<ClassicSavePreview?, FrameworkElement> create) => WorldFactory = create;
-        public static string? GameRoot => PCL.ModMinecraft.McFolderSelected;
+        PageSubType.OtherLogs => _logs ??= new ClassicLogsPage(this),
+        PageSubType.OtherLinks => _links ??= new ClassicLinksPage(),
+        PageSubType.OtherAgent => AgentSettingsPage(),
+        PageSubType.OtherWorldExplorer => WorldPage(),
+        _ => throw new ArgumentOutOfRangeException(nameof(route))
+    };
 
-        public static bool ExploreWorld(Func<FrameworkElement> create) =>
-            PCL.ModMain.FrmMain?.OpenWorldExplorer(create) == true;
+    private ClassicWorldPage WorldPage()
+    {
+        if (_worldPage == null)
+        {
+            _worldPage = new ClassicWorldPage();
+            Closed += (_, _) => _worldPage.Release();
+        }
+        return _worldPage;
+    }
+
+    internal void RefreshLogs()
+    {
+        if (_logs?.IsLoaded == true) _logs.Reload();
+        else PageChange(PageType.Other, PageSubType.OtherLogs);
+    }
+
+    internal bool OpenWorldExplorer(WorldSeedRequest request)
+    {
+        const PageSubType route = PageSubType.OtherWorldExplorer;
+        if (!IsLoaded || ModModpackMode.BlocksRoute(PageType.Other, (int)route) ||
+            !PageSetupUI.HiddenForceShow && LauncherVisibility.Hidden(LauncherVisibility.More, (int)route, key => Settings.Get<bool>(key)))
+            return false;
+        var page = WorldPage();
+        return page.TryOpen(request, () =>
+        {
+            if (PageCurrent.Page != PageType.Other || PageCurrentSub != route)
+                PageChange(PageType.Other, route);
+            return PageCurrent.Page == PageType.Other && PageCurrentSub == route && ReferenceEquals(PageRight, page);
+        });
     }
 }
 
-namespace PCL
+internal sealed class ClassicWorldPage : MyPageRight
 {
-    public partial class FormMain
+    private static readonly WorldPreviewStyle StyleOptions = new(ClassicPageStyle.CardRadius,
+        ClassicPageStyle.ControlRadius, (child, padding) => ClassicPageStyle.Card(child, padding));
+    private bool _opening;
+
+    internal ClassicWorldPage()
     {
-        private ClassicLogsPage? _logs;
-        private ClassicLinksPage? _links;
-        private ClassicWorldPage? _worldPage;
+        PageEntering += Open;
+        Unloaded += (_, _) => Release();
+    }
 
-        internal MyPageRight OtherSection(PageSubType route) => route switch
-        {
-            PageSubType.OtherLogs => _logs ??= new ClassicLogsPage(this),
-            PageSubType.OtherLinks => _links ??= new ClassicLinksPage(),
-            PageSubType.OtherAgent => AgentSettingsPage(),
-            PageSubType.OtherWorldExplorer => _worldPage ??= new ClassicWorldPage(),
-            _ => throw new ArgumentOutOfRangeException(nameof(route))
-        };
+    internal static GlassWorldExplorerPage Create(PreviewSelection? entry = null, Action? close = null,
+        Func<WorldSeedRequest, bool>? explore = null, WorldSeedRequest? request = null)
+    {
+        var view = new GlassWorldExplorerPage(entry, close, request, explore, StyleOptions);
+        try { return ClassicPageStyle.Adopt(view); }
+        catch { view.Dispose(); throw; }
+    }
 
-        internal void RefreshLogs()
+    internal void Open()
+    {
+        if (Child == null && !_opening) TryOpen(null, () => true);
+    }
+
+    // The legacy navigation controller may synchronously raise PageEntering or post it after the transition.
+    // Create once before navigation and keep the current explorer alive until the new child is mounted.
+    internal bool TryOpen(WorldSeedRequest? request, Func<bool> navigate)
+    {
+        if (_opening) return false;
+        _opening = true;
+        GlassWorldExplorerPage? candidate = null;
+        try
         {
-            if (_logs?.IsLoaded == true) _logs.Reload();
-            else PageChange(PageType.Other, PageSubType.OtherLogs);
+            candidate = Create(request: request);
+            candidate.Margin = new Thickness(25);
+            if (!navigate()) return false;
+            var previous = Child as IDisposable;
+            Child = candidate;
+            AnimationSections = candidate;
+            candidate = null;
+            previous?.Dispose();
+            return true;
         }
-
-        internal bool OpenWorldExplorer(Func<FrameworkElement> create)
+        finally
         {
-            var page = _worldPage ??= new ClassicWorldPage();
-            page.Next = create;
-            if (PageCurrent.Page == PageType.Other && PageCurrentSub == PageSubType.OtherWorldExplorer && page.IsLoaded)
-                page.Open();
-            else PageChange(PageType.Other, PageSubType.OtherWorldExplorer);
-            if (PageCurrent.Page == PageType.Other && PageCurrentSub == PageSubType.OtherWorldExplorer) return true;
-            page.Next = null;
-            return false;
+            _opening = false;
+            candidate?.Dispose();
         }
     }
 
-    internal sealed class ClassicWorldPage : MyPageRight
+    internal void Release()
     {
-        internal Func<FrameworkElement>? Next;
-        internal ClassicWorldPage()
-        {
-            PageEntering += Open;
-            Unloaded += (_, _) => Release();
-        }
-
-        internal void Open()
-        {
-            if (Child != null && Next == null) return;
-            var create = Next;
-            Next = null;
-            Release();
-            var view = create?.Invoke() ?? ClassicFrontend.WorldFactory!(null);
-            view.Margin = new Thickness(25, 25, 25, 25);
-            AnimationSections = view as System.Windows.Controls.Panel;
-            Child = view;
-        }
-
-        private void Release()
-        {
-            (Child as IDisposable)?.Dispose();
-            AnimationSections = null;
-            Child = null;
-        }
+        var previous = Child as IDisposable;
+        AnimationSections = null;
+        Child = null;
+        previous?.Dispose();
     }
+}
 
-    public partial class PageInstanceResources
+public partial class PageInstanceResources
+{
+    private void PreviewSave(InstanceResourceEntry entry)
     {
-        private void PreviewSave(InstanceResourceEntry entry)
-        {
-            if (Controller.Busy || entry is not { IsDirectory: true } || Controller.Owner is not { } instance ||
-                ClassicFrontend.WorldFactory is not { } create || ModMain.FrmMain is not { } owner) return;
-            ClassicOverlay? overlay = null;
-            var preview = create(new(instance.Name, instance.PathVersion, instance.PathIndie,
-                () => LauncherSchematicApplication.FindClientJar(instance), entry, () => overlay?.Close()));
-            preview.Margin = new Thickness(0);
-            overlay = ClassicOverlay.Show(owner, null, preview, fill: true);
-            // A live shell switch can remove the overlay without its close animation.
-            if (preview is IDisposable disposable) preview.Unloaded += (_, _) => disposable.Dispose();
-        }
+        if (Controller.Busy || entry is not { IsDirectory: true } || Controller.Owner is not { } instance ||
+            ModMain.FrmMain is not { } owner) return;
+        ClassicOverlay? overlay = null;
+        var preview = ClassicWorldPage.Create(PreviewSettings.Select(instance, entry), () => overlay?.Close(), owner.OpenWorldExplorer);
+        preview.Margin = new Thickness(0);
+        overlay = ClassicOverlay.Show(owner, null, preview, fill: true);
     }
 }

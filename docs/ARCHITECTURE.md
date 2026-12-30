@@ -1,35 +1,47 @@
-# Core 与 WPF 的程序集边界
+# 共享业务、Windows 宿主与两个 WPF 模块
 
-当前产品保留 WPF，将业务代码与 Windows/WPF 适配代码独立编译。此拆分为整套新 WPF UI 接入提供基础；现有页面仍是行为对照与回归宿主。新界面的设计与整体验收独立推进，本次拆分不改变页面布局、账号存储、游戏目录或文件事务策略。
+Windows 发布入口仍为 `LivingPCL.exe`。进程入口按构建选项装配现代、经典或两个模块。无窗口入口在 Linux、macOS、Windows 上使用同一组业务程序集。两套桌面视图都留在 WPF。
 
 ## 项目与依赖方向
 
 ```mermaid
 flowchart TD
-    Main[Main：程序入口与现有页面] --> Presentation[Presentation：控件、动画、窗口表现]
-    Main --> Wpf[PCLLF.WPF.Core：Windows / WPF 适配]
-    Main --> Core[PCLLF.Core 项目：PCLCS.dll]
-    Headless[PCLLF.Headless：只读实例目录查询] --> Core
-    Classic[经典 Main] --> Core
-    Core --> Mmc[PCLLF.MMCC.Core]
-    Main --> WorldWpf[PCLLF.WorldPreview.Wpf]
-    WorldWpf --> SchematicKit
-    WorldWpf --> Wpf
-    WorldWpf --> WorldCore[PCLLF.WorldPreview.Core]
-    SchematicKit --> WorldCore
-    Presentation --> Wpf
-    Presentation --> Core
-    Wpf --> Core
-    Core --> Shared[MeloongCore.Shared]
+    Host[LivingPCL] --> Modern[PCLLF.Modern]
+    Host --> Classic[PCLLF.Classic]
+    Host --> Win[PCLLF.Platform.Windows]
+    Host --> Shared[PCLLF.Wpf.Shared]
+    Modern --> ModernViews[现代 Presentation 与 WPF.Core]
+    Classic --> ClassicViews[经典 Presentation 与 WPF.Core]
+    Modern --> Shared
+    Classic --> Shared
+    Modern --> Preview[WorldPreview.Wpf 与 SchematicKit]
+    Classic --> Preview
+    Preview --> Data[WorldPreview.Core 与 SchematicKit.Core]
+    Modern --> Agent[Agent.Core]
+    Classic --> Agent
+    Agent --> Core[PCLCS]
+    Shared --> Core
+    Win --> Core
+    Headless[PCLLF.Headless] --> Core
+    Headless --> Data
+    Core --> MMC[PCLLF.MMCC.Core]
+    Core --> LF[MeloongCore]
 ```
 
 | 工程 | 框架 / 程序集 | 源码职责 |
 | --- | --- | --- |
-| [Core](../modern/Core/PCLLF.Core.csproj) | `net10.0` / `PCLCS.dll` | `PCLCS` 下的模型、规则、启动与下载引擎、设置、任务、文件事务 |
-| [Headless](../PCLLF.Headless/PCLLF.Headless.csproj) | `net10.0` / `PCLLF.Headless.dll` | 仅引用 Core。接收目录参数，输出实例目录快照，见[三端验证](PHASE1-PROGRESS.md) |
-| [WPF 适配](../PCLLF.WPF.Core/PCLLF.WPF.Core.csproj) | `net10.0-windows` / `PCLLF.WPF.Core.dll` | `PCLLF.WPF.Core` 下的页面控制器、WPF 契约、图像解码及 Windows 服务 |
-| [Presentation](../modern/Presentation/PCLLF.Presentation.Modern.csproj) | `net10.0-windows` / `PCLLF.Presentation.dll` | `presentation` 与 `modern/Presentation/NativeWpf` 的控件、主题、动画和旧窗口流程 |
-| [Main](../modern/Main/PCL-Living-Fork.Modern.csproj) | `net10.0-windows` / `LivingPCL.dll` | WPF 入口、业务宿主装配、页面与原生事件兼容层 |
+| [主程序](../desktop/Host/PCLLF.WpfHost.csproj) | `net10.0-windows` / `LivingPCL.dll` | 唯一进程入口、两个 worker 子命令、Windows 服务与前端装配、主程序身份及退出清理 |
+| [WPF 协调器](../desktop/Wpf.Shared/PCLLF.Wpf.Shared.csproj) | `net10.0-windows` / `PCLLF.Wpf.Shared.dll` | 窗口工厂契约、切换、定位和回退，不引用两个实现 |
+| [现代](../modern/Main/PCL-Living-Fork.Modern.csproj) / [经典](../classic/modern/Main/PCLLF.Classic.csproj) | `net10.0-windows` / `PCLLF.Modern.dll`、`PCLLF.Classic.dll` | 各自的窗口、导航、样式、首帧、动画和展示订阅 |
+| [Core](../modern/Core/PCLLF.Core.csproj) | `net10.0` / `PCLCS.dll` | 业务规则、引擎、事务、会话、跨界面数据与平台契约 |
+| [Windows 服务](../PCLLF.Platform.Windows/PCLLF.Platform.Windows.csproj) | `net10.0` / `PCLLF.Platform.Windows.dll` | 凭据、注册表、作业对象、系统信息、Java 发现、更新替换。无 WPF 依赖 |
+| [Headless](../PCLLF.Headless/PCLLF.Headless.csproj) | `net10.0` / `PCLLF.Headless.dll` | 只引用 Core 和两个预览数据项目。开发用命令与临时工作区见[构建说明](BUILDING_MODERN.md) |
+| [现代 WPF 适配](../PCLLF.WPF.Core/PCLLF.WPF.Core.csproj) / [经典适配](../classic/PCLLF.WPF.Core/PCLLF.Classic.WPF.Core.csproj) | `net10.0-windows` | 页面控制器、界面契约与图像显示 |
+| [现代 Presentation](../modern/Presentation/PCLLF.Presentation.Modern.csproj) / [经典 Presentation](../classic/modern/Presentation/PCLLF.Classic.Presentation.csproj) | `net10.0-windows` | 控件、主题、动画和窗口表现层 |
+
+核心业务源码由各自项目编译一次。`desktop/Shared/Main`、`desktop/Shared/Features`、`desktop/Shared/Presentation` 是中立的界面源码和资源目录。两套 WPF 模块各编译一份需要本地控件类型的适配代码。此处的静态字段不会跨程序集共享。跨壳状态必须由宿主传入的同一个 `LauncherSession` 持有。
+
+`ShellFlavor` 只在主程序选择入口。单端构建过滤缺席端的项目引用，不提示切换，也不覆盖原来保存的另一端偏好。只有主程序装配和双端测试使用程序集别名。内置图像运行时按当前模块限定 pack URI，实例图标仍按原约定存储。每个模块都生成自己的五个原始负载和 WPF 资源。完整的构建矩阵与验收边界见[第二阶段记录](PHASE2-PROGRESS.md)。
 
 保留 `PCLCS` 命名空间及 Core 程序集名，避免把组织调整扩大为数据与资源迁移。Windows/WPF 类型移入 `PCLLF.WPF.Core.dll`，不提供旧程序集的全类型二进制兼容承诺；外部按反射定位这些类型的工具应按新归属加载。当前 Main、Presentation 和测试均显式引用适配工程。
 
@@ -51,7 +63,7 @@ Core 不允许引用 Main、Presentation、WPF 适配层或 WindowsDesktop。WPF
 | [PCLLF.WorldPreview.Core](../PCLLF.WorldPreview.Core/PCLLF.WorldPreview.Core.csproj) | 纯 `net10.0`。通过 `IWorldTileSource` 和 `IVoxelChunkSource` 读取地图数据。`BoundedVoxelVolume` 用于投影，`ChunkedVoxelVolume` 用于随视角移动的世界，两者由 `IVoxelFrameRenderer` 绘制。 |
 | [SchematicKit](../SchematicKit/Rendering/VoxelPreviewSurface.cs) | 投影和地图共用 `VoxelPreviewSurface`，合并过期帧、处理静止精绘和图形资源释放。`VoxelMaterialLibrary` 从客户端、模组和 KubeJS 资源读取材质。 |
 | [PCLLF.WorldPreview.Wpf](../PCLLF.WorldPreview.Wpf/HybridMapViewport.cs) | `HybridMapViewport` 继承共用控件，叠加俯视瓦片、区块调度、点选和相机。可用时通过 D3D11 和 WPF 共享表面绘制，图形设备不可用时自动回退 CPU。 |
-| [Main](../modern/Main/Glass/GlassVoxelStage.cs) | `GlassVoxelStage` 统一场景裁剪和磨砂浮层。[宿主桥接](../modern/Main/Application/WorldPreview/LauncherWorldApplication.cs)负责定位实例、Java 和贴图，管理生成子进程。 |
+| [Main](../desktop/Shared/Features/WorldPreview/GlassVoxelStage.cs) | `GlassVoxelStage` 统一场景裁剪和磨砂浮层。[宿主桥接](../desktop/Shared/Features/WorldPreview/LauncherWorldApplication.cs)负责定位实例、Java 和贴图，管理生成子进程。 |
 
 存档文件只读。种子叠层只填补未生成的区域，已经生成又被玩家挖空的位置保留原状。结构标记是预测位置。缺少对应客户端、运行库、映射或 Java 时，种子 3D 仍能显示估算地形。首次使用混淆版客户端可能需要联网下载并校验 Mojang 映射文件。
 
@@ -59,22 +71,21 @@ Core 不允许引用 Main、Presentation、WPF 适配层或 WindowsDesktop。WPF
 
 ## 应用服务与状态归属
 
-[应用服务](../PCLCS/Application)在 Core 内编译，由 Main 的 [组合入口](../modern/Main/Application/LauncherApplicationServices.cs)绑定既有模型、引擎和平台接口。新 WPF 界面使用 `LauncherApplicationServices.Launch`、`Accounts`、`Instances` 和 `Tasks` 四个职责接口；不再分别保存启动、账号或选择状态，也不需要直接配置大型 `LegacyLaunchHost`。
+[主程序](../desktop/Host/LauncherEntryPoint.cs)在创建窗口前构造一次 [LauncherSession](../PCLCS/Application/LauncherSession.cs)。[现代适配](../modern/Main/Application/LauncherApplicationServices.cs)与[经典适配](../classic/modern/Main/Application/LauncherApplicationServices.cs)分别绑定本地 Loader、McInstance 和设置投影，不在模块之间转换同名页面或实例类型。
 
-| 职责 | 唯一状态来源 | 应用接口与兼容入口 |
-| --- | --- | --- |
-| 当前启动 | `LaunchApplicationService.Runtime` 中的选项、固定目标、Java、参数、编码、启动任务、进程和 Watcher 引用 | `ILaunchApplicationService<TOptions>` 提供启动、取消和只读快照；`ModLaunch` 同名成员转为转接属性 |
-| 登录会话 | `AccountApplicationService.Runtime` 中的主登录及四种登录 Loader；其真实输入、输出和状态仍由 Loader/认证引擎维护 | `IAccountApplicationService<TInput>` 提供显式输入验证、登录、取消、退出和不含凭据的元数据快照 |
-| 当前实例与目录 | `InstanceSelectionApplicationService.Runtime` 的当前实例、目录缓存；有效目录仍经 Minecraft 引擎处理整合包模式与配置规则 | `IInstanceSelectionApplicationService<TInstance>` 提供受占用检查的选择命令与变更事件；旧 setter 复用原引擎副作用顺序 |
-| 任务登记与观察 | `TaskApplicationService.RuntimeTasks` 的真实 Loader 集合，以及每个 Loader/Worker 自己的执行状态 | `ITaskApplicationService` 返回绑定真实对象的观察句柄；`ModLoader.LoaderTaskbar` 转接到同一个集合 |
+| 职责 | 会话状态与完成条件 |
+| --- | --- |
+| 任务、下载和安装 | `Tasks` 以操作 ID 和代次关联原生产者。`CancellationRequested` 表示取消已受理，只有终态且 `WorkloadActive == false` 才是收尾完成。界面退订不撤销文件操作。实例租约覆盖写入、回滚及迟到的旧工作线程 |
+| 登录、皮肤和账号 | `Accounts` 在同一个代次锁内检查请求并提交资料。设备挑战、故障与选角只交付给活动窗口一次。快照只含状态和任务元数据。原有设置事务继续保存凭据，切壳不复制令牌 |
+| 实例与设置 | `Selection` 发布一致的目录、卡片、实例与版本，拒绝旧扫描和错误游戏根。`Settings` 共享缓存和实例写入边界。偏好保存失败不得提前关闭原窗口 |
+| 启动与游戏 | [LaunchRequest](../PCLCS/Application/LaunchRequest.cs)绑定实例、游戏根、账号引用、Java 偏好、尺寸和目标。启动操作与游戏进程分别结算。`Games`、`ManagedGames` 和 `GameNotifications` 负责运行、终止、退出与效果归属，MMC 另等退出归档与 pin 收尾 |
+| 备份、历史和克隆 | `Backups` 与 `Instances` 共用路径租约，恢复、迁移和克隆在文件提交前重新核对目录身份。失败优先保留原数据与无法确认归属的外来文件 |
+| Agent、联机与更新 | 宿主持有一个 Agent 会话和 `Multiplayer`。原界面离开时移除订阅，保留对话、审批、房间和异步结果。更新策略、通道和下载校验共用 `Updates`，Windows 平台服务负责最后的替换 |
+| 内容与预览 | `Content` 提供受限下载和图像校验。投影格式由 [SchematicKit.Core](../SchematicKit.Core/SchematicKit.Core.csproj) 读取。受限标记解析、WebP 显示、渲染设备和返回导航由界面负责 |
 
-账号持久化仍由现有 `Settings`/注册表事务负责，应用服务不另存令牌、账号清单或已登录标志。显示名称来自当前登录方式；快照只包含方式、名称、任务元数据和由原存储推导的状态，不包含原始登录输入、令牌或异常正文。退出登录与取消启动的顺序提取为共享动作，现有页面与新应用入口调用同一份实现，原有失败提示继续留在表现层。
+[ShellSnapshot](../PCLCS/Application/ShellSnapshot.cs)只包含可序列化的路由、选择、编辑对象、显示器、逻辑尺寸、焦点和滚动比例。未知页面回退首页。宿主保留原窗口和资源，等目标窗口已显示、内容渲染且页面挂载后再保存偏好、切换活动归属、释放原订阅。故障或超时恢复原窗口。业务交接信号在回退和成功时都会发出。
 
-启动准入在修改活动会话前检查重入、正在启动及未结束的实际线程。新会话保留真实根 Loader，清空上一会话的临时进程、操作等引用；前置拒绝或激活前异常恢复原会话，任务已激活后的异常则保留当前会话，避免回调读取其他会话的目标。每次接受启动时固定目标；引擎在该启动及取消收尾期间读取固定目标，而选择服务继续表达当前 UI 选择。兼容模块仍保持原初始化顺序；反射工具读取已迁移成员时应使用属性或应用接口，不再依赖旧静态字段。
-
-任务观察不建立第二个状态机。`CancellationRequested` 仅表示真实 Loader 已请求取消；只有终态且 `WorkloadActive == false` 才能标为收尾完成。线程加载器跟踪实际线程的 `finally`，包括被替换但尚未退出的线程；Worker 使用其真实 `Running`，组合任务查看子任务。不能证明执行结束的适配器返回 `null`，不能把它当作 `false`。观察句柄在旧任务栏移除行后仍读取原对象；文件占用的释放始终由原事务、Worker 和实例锁负责，观察服务不提前释放。
-
-命令在 WPF UI 线程调用；变更订阅与快照刷新由界面自己的 Dispatcher 管理。现有选择流程成功后发布变更事件，同一实例引用不会重复通知；持久化或引擎异常继续向调用者传播，不伪造成功事件。业务测试的 `foundation`、`validation-loaders` 组及真实 Main 的 `application-services` 组分别验证服务准入、线程收尾和新旧入口共享状态；`account-ui` 单独验证真实加密存储与账号元数据。
+壁纸与本地皮肤服务在初始化 Application 前分流。LF 正常关闭可能直接终止进程，宿主在 `LegacyMainTermination.BeforeLogFlush`、`ProcessExit` 和返回路径共用幂等清理逻辑。
 
 ## 给两个界面增加同一项功能
 
@@ -82,13 +93,13 @@ Core 不允许引用 Main、Presentation、WPF 适配层或 WindowsDesktop。WPF
 
 | 需要改什么 | 两端共用的入口 | 界面差异放在哪里 |
 | --- | --- | --- |
-| 游戏启动 | [启动流程](../modern/Main/Modules/Minecraft/ModLaunch.cs) | [现代版](../modern/Main/Modules/Minecraft/ModLaunch.Shell.cs) 和 [经典版](../classic/modern/Main/Modules/Minecraft/ModLaunch.Shell.cs) 的 `BindLaunchShell` |
+| 游戏启动 | [启动流程](../desktop/Shared/Main/Modules/Minecraft/ModLaunch.cs) | [现代版](../modern/Main/Modules/Minecraft/ModLaunch.Shell.cs) 和 [经典版](../classic/modern/Main/Modules/Minecraft/ModLaunch.Shell.cs) 的 `BindLaunchShell` |
 | 资源列表、筛选和存档备份 | [资源页控制器](../PCLLF.WPF.Core/Resources/ResourcePageController.cs) | [现代版](../PCLLF.WPF.Core/Resources/ResourcePageController.Modern.cs) 和 [经典版](../classic/PCLLF.WPF.Core/Resources/ResourcePageController.Classic.cs) 的提示与布局 |
 | 模组搜索、筛选、批量选择和行操作 | [筛选与计数](../presentation/Mods/LegacyModPage.Filters.cs)、[按钮与依赖检查](../presentation/Mods/LegacyModPage.Commands.cs) | [现代版](../presentation/Mods/LegacyModPage.cs) 按页显示，[经典版](../classic/presentation/Mods/LegacyModPage.cs) 保留面板中的控件 |
 | 模组文件 | [安装](../presentation/Mods/LegacyModPage.Install.cs)、[启用、禁用与删除](../presentation/Mods/LegacyModPage.FileActions.cs)、[更新](../presentation/Mods/LegacyModPage.Update.cs) | `LocalModPageRuntime` 绑定实例、弹窗、任务和列表。后台提交后回到调度器，先确认仍为原实例和原列表 |
 | 模组依赖关系与检查结果 | [关系图](../PCLLF.WPF.Core/ModDependencies/ModDependencyGraphController.cs)、[检查页](../PCLLF.WPF.Core/ModDependencies/ModDependencyCheckViewController.cs) | [现代样式](../PCLLF.WPF.Core/ModDependencies/ModDependencyDialogStyle.Modern.cs) 和 [经典样式](../classic/PCLLF.WPF.Core/ModDependencies/ModDependencyDialogStyle.Classic.cs) |
-| 启动器更新 | [版本选择与更新](../modern/Main/Modules/ModLauncherUpdate.cs)、[延后更新](../modern/Main/Modules/ModLauncherUpdate.Deferred.cs) | `ModLauncherUpdate.Shell.cs` 对接本界面的按钮、提示和进度 |
-| 背景音乐 | [播放、歌单与切换界面时的交接](../presentation/Shell/MusicRuntime.cs) | [经典版](../classic/presentation/Shell/MusicRuntime.cs) 连接原来的按钮，[现代版](../modern/Main/Glass/GlassMusicCapsule.cs) 显示播放器和歌单 |
+| 启动器更新 | [版本选择与更新](../desktop/Shared/Main/Modules/ModLauncherUpdate.cs)、[延后更新](../desktop/Shared/Main/Modules/ModLauncherUpdate.Deferred.cs) | `ModLauncherUpdate.Shell.cs` 对接本界面的按钮、提示和进度 |
+| 背景音乐 | [播放、歌单与切换界面时的交接](../presentation/Shell/MusicRuntime.cs) | [经典版](../classic/presentation/Shell/MusicRuntime.cs) 连接原来的按钮，[现代版](../desktop/Shared/Main/Glass/GlassMusicCapsule.cs) 显示播放器和歌单 |
 
 例如，新增模组操作时可以先在 `LegacyModPage.Commands.cs` 中绑定行为。现代版的[工具栏](../modern/Main/Glass/GlassResourceToolbar.cs)按标题实测宽度切换文字和图标，行内操作在可用宽度不足时由同一个按钮打开菜单。经典版使用自己的按钮与布局。用 [resource-toolbar](../tests/PCLLF.Native.Facade.Tests/ResourceToolbarChecks.cs) 检查长标题、隐藏后恢复、窄窗口和两端间距。
 
@@ -98,18 +109,16 @@ Core 不允许引用 Main、Presentation、WPF 适配层或 WindowsDesktop。WPF
 
 ## 当前仍存在的宿主约束
 
-- `LegacyLaunchHost`、`PackUpdateFlowHost` 等作为既有引擎的兼容适配仍存在；确认窗口、设备授权提示、导航和进度渲染仍需在新 UI 的组合入口绑定，不能把旧页面回调直接搬到后台线程。
-- 应用接口的泛型目前闭合到既有 Main DTO，保留既有数据与调用面。模型整体搬入 Core、替换账号输入控件与新窗口设计是后续工作，不由新增服务自动完成。
-- 多个已启动游戏的生命周期继续由原 Watcher 集合维护；应用启动状态描述当前启动会话，不复制全局游戏运行标志。
-- Presentation 及 WPF 控制器含 `FrameworkElement`、页面元素和旧导航语义。新 UI 按功能选择复用适配器或重新实现视图，不把这些类型带入 Core。
-- Core 内仍有 Windows 注册表类型、Win32 激活与路径兼容操作。`net10.0` 表示不依赖桌面框架，并非所有方法都支持其他操作系统。
+- 两端保留兼容层的泛型 Loader、McInstance 和旧配置入口。主程序与预览控件继续使用 `Window`、`Dispatcher`、`ResourceDictionary`、BAML、WebP、视频和 D3D。无窗口程序不加载这些类型。
+- 文件系统身份、排他替换、安全删除和受管进程证明按操作系统选择实现。平台不支持时显式拒绝操作。现有 MMC 正式执行需要 Windows，其他系统可核验已导入的计划。
+- 命令行只在显式开发工作区写入数据。离线身份不写用户账号。微软授权、需要人为选择的修复、包命令和不支持的平台分别返回明确状态。详细范围见[第一阶段进度](PHASE1-PROGRESS.md)。
 
 ## 必须保持的行为
 
 - 账号仍使用现行注册表隔离与事务规则，`Setup.ini`、游戏目录、备份位置和用户偏好保持兼容。
 - 任务取消后，等待实际写入、流关闭、回滚及 worker 收尾完成，才能释放实例占用；界面关闭或进度停止不等于业务结束。
 - 实例切换不改变正在执行操作的目标；游戏退出后的备份、个人设置与 Quick Play 收尾仍以真实进程状态为准。
-- 七个 Core 嵌入资源继续由 `PCLCS.dll` 持有。Main 的 WPF pack URI、WithEvents 事件绑定和原生资源保持现有规则。
+- 七个 Core 嵌入资源继续由 `PCLCS.dll` 持有。各模块保留 WithEvents 绑定和自己的资源字典。
 - 完整新 UI 上线时需整体核对功能入口、键盘操作、深浅色、最小窗口尺寸、任务进度、错误反馈和取消恢复，不能仅凭编译通过替代验收。
 
 详细行为契约见 [文件任务与导航](file-task-progress-and-navigation.md)、[账号存储](microsoft-account-storage.md)、[整合包更新](modpack-update-ownership.md)和 [主题与更新](theme-and-update-channels.md)。
@@ -119,6 +128,8 @@ Core 不允许引用 Main、Presentation、WPF 适配层或 WindowsDesktop。WPF
 新 WPF 工作台的内部壁纸材质、独立呈现树、命令与状态适配及检查入口见 [工作台界面](GLASS_UI.md)。
 
 ```powershell
+python scripts/Test-LocalCi.py --suite headless --suite portable --suite architecture
+python scripts/Test-LocalCi.py --suite shells
 dotnet build PCL-Living-Fork.Modern.slnx --configuration Debug -nr:false
 dotnet run --project tests/PCLLF.Migration.Tests --configuration Debug --no-build
 dotnet run --project tests/PCLLF.Modern.Wpf.Tests --configuration Debug --no-build -- $PWD

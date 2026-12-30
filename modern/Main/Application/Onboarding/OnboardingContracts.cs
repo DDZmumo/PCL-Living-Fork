@@ -50,7 +50,11 @@ internal sealed record OnboardingProgress(OnboardingStep Step, int TourIndex = 0
 internal sealed record OnboardingAccount(bool SignedIn, string Name, string Method, ImageSource? Avatar);
 
 /// <summary>A code the player enters on the Microsoft device-login page.</summary>
-internal sealed record OnboardingDeviceCode(string UserCode, string VerificationUri, DateTimeOffset ExpiresAt);
+internal sealed record OnboardingDeviceCode(
+    [property: Newtonsoft.Json.JsonIgnore, System.Text.Json.Serialization.JsonIgnore] string UserCode,
+    string VerificationUri, DateTimeOffset ExpiresAt) {
+    public override string ToString() => nameof(OnboardingDeviceCode);
+}
 
 /// <summary>The outcome of a sign-in. <paramref name="Message"/> is shown to the player as is (Chinese, one sentence).</summary>
 internal sealed record OnboardingResult(bool Success, string Message);

@@ -64,8 +64,8 @@ public interface ILogExportBackend
     Task<LogExportResult> ExportLauncherLogsAsync(string zipPath, CancellationToken cancellation);
     /// <summary>Writes the last game run's logs (and its launch details) into a zip; secrets are redacted.</summary>
     Task<LogExportResult> ExportLastGameLogsAsync(string zipPath, CancellationToken cancellation);
-    /// <summary>Opens the folder holding the launcher's logs, or the last game's logs, in the file manager.</summary>
-    void OpenLogFolder(bool game);
+    /// <summary>Existing folder containing the launcher's logs or the last game's logs.</summary>
+    string? GetLogFolder(bool game);
 }
 
 /// <summary>Where the front ends find the back end (replaceable in tests).</summary>

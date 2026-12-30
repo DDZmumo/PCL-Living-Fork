@@ -1,0 +1,207 @@
+{
+  "implementation": "eac236db91f7c49256b64f76a05fe39376c3e749",
+  "handoff": "604b46d07775ee27c690686a66426543573d91c5",
+  "MeloongCore": "c774ae4c85fd94e0eaa171db21e78a65870df19b",
+  "sdk": "10.0.404",
+  "host": "macOS arm64",
+  "configuration": "Release",
+  "crossTarget": "win-x64",
+  "tests": {
+    "macOS": {
+      "snapshot": "eac236db91f7c49256b64f76a05fe39376c3e749",
+      "migration": 1351,
+      "java": 18,
+      "agent": 14,
+      "worldPreview": true,
+      "headless": true,
+      "architecture": true
+    },
+    "linux": {
+      "snapshot": "d07ceb3235b0d12d7c5395c23a8cffa8c4a02212",
+      "host": "Debian 12 arm64, isolated guest",
+      "migration": 1353,
+      "java": 18,
+      "agent": 14,
+      "worldPreview": true,
+      "headless": true,
+      "exit": 0,
+      "additionalCases": [
+        "distinct Linux version directories differing only in case own separate operations and histories",
+        "MMC Linux observes a newly executed image before child readiness and refuses an exited process"
+      ]
+    },
+    "desktop": {
+      "buildWarnings": 442,
+      "buildErrors": 0,
+      "facadeBuildErrors": 0,
+      "wpfHostTestsBuildErrors": 0,
+      "windowsUiExecuted": false,
+      "windowsOnlyGetterCallsPerFrontendPending": 15
+    }
+  },
+  "sourceAudit": {
+    "files": 1130,
+    "shared": 333,
+    "unassigned": 0,
+    "portableProjects": 8,
+    "portableInputs": 679,
+    "publicSignatures": 16719,
+    "headlessPdbs": 6,
+    "desktopPdbs": 7
+  },
+  "distributions": {
+    "ModernOnly": {
+      "excludedSource": [
+        "classic"
+      ],
+      "publishedFiles": 79,
+      "resourceKeys": 134,
+      "hostDll": "59f26b243f56f5a771b4ab411c71b7e65efd27517eb5fd68961f8c057a4e28ca",
+      "projectReferences": [
+        "desktop/Wpf.Shared/PCLLF.Wpf.Shared.csproj",
+        "modern/Core/PCLLF.Core.csproj",
+        "PCLLF.Platform.Windows/PCLLF.Platform.Windows.csproj",
+        "modern/Main/PCL-Living-Fork.Modern.csproj",
+        "MeloongCore/Shared/MeloongCore.csproj",
+        "PCLLF.Agent.Core/PCLLF.Agent.Core.csproj",
+        "PCLLF.MMCC.Core/PCLLF.MMCC.Core.csproj",
+        "modern/Presentation/PCLLF.Presentation.Modern.csproj",
+        "PCLLF.WorldPreview.Core/PCLLF.WorldPreview.Core.csproj",
+        "PCLLF.WorldPreview.Wpf/PCLLF.WorldPreview.Wpf.csproj",
+        "PCLLF.WPF.Core/PCLLF.WPF.Core.csproj",
+        "SchematicKit/SchematicKit.csproj",
+        "SchematicKit.Core/SchematicKit.Core.csproj"
+      ],
+      "uiModules": [
+        "PCLLF.Modern"
+      ]
+    },
+    "ClassicOnly": {
+      "excludedSource": [
+        "modern/Main",
+        "modern/Presentation",
+        "PCLLF.WPF.Core/PCLLF.WPF.Core.csproj"
+      ],
+      "publishedFiles": 79,
+      "resourceKeys": 196,
+      "hostDll": "2f61dffffea2ffac560c071ee03a51b81e0789a385880cc75880bf24732b3434",
+      "projectReferences": [
+        "desktop/Wpf.Shared/PCLLF.Wpf.Shared.csproj",
+        "modern/Core/PCLLF.Core.csproj",
+        "PCLLF.Platform.Windows/PCLLF.Platform.Windows.csproj",
+        "classic/modern/Main/PCLLF.Classic.csproj",
+        "MeloongCore/Shared/MeloongCore.csproj",
+        "PCLLF.Agent.Core/PCLLF.Agent.Core.csproj",
+        "classic/modern/Presentation/PCLLF.Classic.Presentation.csproj",
+        "classic/PCLLF.WPF.Core/PCLLF.Classic.WPF.Core.csproj",
+        "PCLLF.MMCC.Core/PCLLF.MMCC.Core.csproj",
+        "PCLLF.WorldPreview.Core/PCLLF.WorldPreview.Core.csproj",
+        "PCLLF.WorldPreview.Wpf/PCLLF.WorldPreview.Wpf.csproj",
+        "SchematicKit/SchematicKit.csproj",
+        "SchematicKit.Core/SchematicKit.Core.csproj"
+      ],
+      "uiModules": [
+        "PCLLF.Classic"
+      ]
+    },
+    "Both": {
+      "excludedSource": [],
+      "publishedFiles": 85,
+      "resourceKeys": 330,
+      "hostDll": "1fc076aa46cdf5c1d13748b1a8f6731c3fd5d759d47f21b81f88916e411ceadb",
+      "projectReferences": [
+        "desktop/Wpf.Shared/PCLLF.Wpf.Shared.csproj",
+        "modern/Core/PCLLF.Core.csproj",
+        "PCLLF.Platform.Windows/PCLLF.Platform.Windows.csproj",
+        "modern/Main/PCL-Living-Fork.Modern.csproj",
+        "classic/modern/Main/PCLLF.Classic.csproj",
+        "MeloongCore/Shared/MeloongCore.csproj",
+        "PCLLF.Agent.Core/PCLLF.Agent.Core.csproj",
+        "classic/modern/Presentation/PCLLF.Classic.Presentation.csproj",
+        "classic/PCLLF.WPF.Core/PCLLF.Classic.WPF.Core.csproj",
+        "PCLLF.MMCC.Core/PCLLF.MMCC.Core.csproj",
+        "modern/Presentation/PCLLF.Presentation.Modern.csproj",
+        "PCLLF.WorldPreview.Core/PCLLF.WorldPreview.Core.csproj",
+        "PCLLF.WorldPreview.Wpf/PCLLF.WorldPreview.Wpf.csproj",
+        "PCLLF.WPF.Core/PCLLF.WPF.Core.csproj",
+        "SchematicKit/SchematicKit.csproj",
+        "SchematicKit.Core/SchematicKit.Core.csproj"
+      ],
+      "uiModules": [
+        "PCLLF.Modern",
+        "PCLLF.Classic"
+      ]
+    }
+  },
+  "bundles": {
+    "Both-full": {
+      "mode": "Both",
+      "slim": false,
+      "payloadBytes": 233574287,
+      "payloadSha256": "0ba69bd7f74cfe46a76a8e90005c0e7251d6a4301c26af41955879e274f45884",
+      "archive": "Both-full/PCL-Living-Fork-dev_edition-win-x64.zip",
+      "archiveBytes": 101389734,
+      "archiveSha256": "698b20106c9588f8c82ccd732e153419e1b9d7d68e5c23177d57829be9384f2f",
+      "bridge": "PCL-Living-Fork-dev_edition.exe",
+      "bridgeSha256": "b086b95aa063ad00e7e4f461faf40c9211c979506b9a43d6e75918b20a1fb247",
+      "modules": [
+        "PCLLF.Modern",
+        "PCLLF.Classic"
+      ],
+      "verified": true
+    },
+    "ModernOnly-slim": {
+      "mode": "ModernOnly",
+      "slim": true,
+      "payloadBytes": 47645777,
+      "payloadSha256": "88026516c2b17ea5867483b38cdc287e0691beef3c9836c23d8fd13b714c7b52",
+      "archive": "ModernOnly-slim/PCL-Living-Fork-dev_edition-win-x64.zip",
+      "archiveBytes": 20917285,
+      "archiveSha256": "8a35820cb967416164a5437bc7a0d33e435657cd3ec745e36b6740c4a0d47a35",
+      "bridge": "PCL-Living-Fork-dev_edition.exe",
+      "bridgeSha256": "2024a82520be37ae7d6ed4a902839b4d6d9ddfb89e7b8aa92f4538b1dd6b09aa",
+      "modules": [
+        "PCLLF.Modern"
+      ],
+      "verified": true
+    },
+    "ClassicOnly-slim": {
+      "mode": "ClassicOnly",
+      "slim": true,
+      "payloadBytes": 48431616,
+      "payloadSha256": "a1c3e265f924d08ca3e2f17ef67c78713bec6a61b33c4fd8aba1e6c357683cc5",
+      "archive": "ClassicOnly-slim/PCL-Living-Fork-dev_edition-win-x64.zip",
+      "archiveBytes": 21156038,
+      "archiveSha256": "ee64b5ee920d2820b1b9a9759cc142d4eefb511ac0e2ae8029dcfd20ffd98e34",
+      "bridge": "PCL-Living-Fork-dev_edition.exe",
+      "bridgeSha256": "3638f9aff7fe409e99f9ea0f1cf03c4c1acdcf2176de2aa63bcfabb9c6df59bb",
+      "modules": [
+        "PCLLF.Classic"
+      ],
+      "verified": true
+    },
+    "Both-slim": {
+      "mode": "Both",
+      "slim": true,
+      "payloadBytes": 62049322,
+      "payloadSha256": "2ed4dd756c42e9736ce550136d39fd0ef4749f26b34c6c64195e92b715a3a799",
+      "archive": "Both-slim/PCL-Living-Fork-dev_edition-win-x64.zip",
+      "archiveBytes": 30253150,
+      "archiveSha256": "b3f06ccb606b5df8e7e21394d5a884dbba13f12076e98d6a2d0dacd20083a2c0",
+      "bridge": "PCL-Living-Fork-dev_edition.exe",
+      "bridgeSha256": "415b3027e6a5f3b0435f0d645ef3953093f4f610f13b3ca0ec80787cd4cf8d7c",
+      "modules": [
+        "PCLLF.Modern",
+        "PCLLF.Classic"
+      ],
+      "verified": true
+    }
+  },
+  "edition": "dev_edition",
+  "personalCredentialsEmbedded": false,
+  "pending": [
+    "Windows WPF runtime, rendering, switching, screenshots, DPI, culture and resources",
+    "Windows registry, DPAPI, NTFS, job objects, native workers and legacy update restart",
+    "Live account authorization, game instances and multiplayer service"
+  ]
+}

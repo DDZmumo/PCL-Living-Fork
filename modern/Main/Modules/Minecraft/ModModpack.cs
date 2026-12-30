@@ -52,12 +52,13 @@ namespace PCL
                 MinecraftFolder = new Func<global::System.String>(() => global::PCL.ModMinecraft.McFolderSelected),
                 RequestTempFolder = new Func<global::System.String>(() => global::PCL.ModMain.RequestTaskTempFolder()),
                 SelectPackFile = new Func<global::System.String>(() => global::MeloongCore.Wpf.Dialogs.SelectFile("选择整合包压缩文件", false, filter: new[] { (new[] { "rar", "zip", "mrpack" }, "整合包文件") }).FirstOrDefault()),
-                SelectInstallFolder = new Func<global::System.String>(() => global::MeloongCore.Wpf.Dialogs.SelectFolder("选择安装目标（必须是一个空文件夹）", false).FirstOrDefault()),
+                Session = () => LauncherApplicationServices.Session,
+                ConfirmDestination = InstallationPresenter.ConfirmDestination,
+                OfferLauncher = InstallationPresenter.OfferLauncher,
                 RunInThread = new Action<global::System.Action>(Work => global::PCL.ModBase.RunInThread(Work)),
-                RunInUi = new Action<global::System.Action>(Work => global::PCL.ModBase.RunInUi(Work)),
                 Alert = new Action<global::System.Exception, global::System.String>((ErrorValue, Message) => global::MeloongCore.Logger.Error(ErrorValue, Message, global::MeloongCore.LogBehavior.Alert)),
                 Hint = new Action<global::System.String, global::System.Boolean>((Message, Red) => global::PCL.ModMain.Hint(Message, (Red) ? (global::PCL.ModMain.HintType.Red) : (global::PCL.ModMain.HintType.Blue))),
-                Message = new Func<global::PCLCS.ModpackMessage, global::System.Int32>(Message => global::PCL.ModMain.MyMsgBox(Message.Text, Message.Title, Message.Button1, Message.Button2, IsWarn: Message.IsWarn, ForceWait: Message.ForceWait)),
+                Message = InstallationPresenter.Confirm,
                 NameValidator = global::PCL.ModModpack.CreateNameValidator,
                 WriteIni = new Action<global::System.String, global::System.String, global::System.Object>((Name, Key, Value) => global::PCL.ModBase.WriteIni(Name, Key, Conversions.ToString(Value))),
                 ClearIniCache = global::PCL.ModBase.IniClearCache,
@@ -66,7 +67,7 @@ namespace PCL
                 SaveModrinthIsolation = global::PCL.ExportedVersionIsolation.SaveModrinthIsolation,
                 CopyIsolatedOverrides = global::PCL.ExportedVersionIsolation.CopyOverrides,
                 OverrideTarget = global::PCL.ExportedVersionIsolation.OverrideTarget,
-                ModRequest = new Func<global::System.String, global::System.Net.Http.HttpMethod, global::System.String, global::System.String, global::Newtonsoft.Json.Linq.JToken>((Url, Method, Content, ContentType) => global::PCL.ModDownload.DlModRequest(Url, Method, Content, ContentType)),
+                ModRequest = ModDownload.RequestModMetadata,
                 CurseForgeProjects = new Func<global::System.Collections.Generic.IEnumerable<global::System.String>, global::System.Collections.Generic.IEnumerable<global::PCL.ResourceProject>>(Ids => global::PCL.ResourceProject.FromProjectIds(Ids, global::PCLCS.ResourcePlatforms.CurseForge)),
                 ParseVersion = new Func<global::Newtonsoft.Json.Linq.JToken, global::PCLCS.ResourceTypes, global::PCL.ResourceVersion>((Raw, Type) => global::PCL.ResourceVersion.FromPlatformJson((global::Newtonsoft.Json.Linq.JObject)Raw, Type)),
                 VersionToNetFile = new Func<global::PCL.ResourceVersion, global::System.String, global::System.String, global::PCLCS.ModLoaders, global::PCL.ModNet.NetFile>((Version, Target, GameVersion, Loaders) => Version.ToNetFile(Target, global::PCL.ResourceVersion.DownloadReason.ModPack, GameVersion, Loaders)),
@@ -87,21 +88,17 @@ namespace PCL
                 InstallManagedMmc = global::PCL.MmcInstances.StartImport,
                 TaskbarNames = () => ModLoader.ConflictingTaskNames(),
                 TaskbarNamesForFolder = ModLoader.ConflictingTaskNames,
-                AttachInstallState = loader => loader.OnTaskbarCompletion(ModDownloadLib.McInstallState),
-                AddTaskbar = new Action<global::PCL.ModLoader.LoaderBase>(Loader => global::PCL.ModLoader.LoaderTaskbarAdd((global::PCL.ModLoader.LoaderCombo<global::System.String>)Loader)),
+                StartInstallation = ModDownloadLib.StartInstallation,
+                AttachInstallState = loader => loader.OnWorkCompletion(() => ModDownloadLib.McInstallState(loader)),
+                RegisterInstaller = (loader, standalone) => {
+                    ModLoader.LoaderTaskbarAdd((ModLoader.LoaderCombo<string>)loader);
+                    ModDownloadLib.Desktop.RefreshTask(standalone);
+                },
                 Start = (loader, folder) => { loader.TaskTargetPath = folder; loader.Start(folder); },
-                RefreshDownload = new Action(() => global::PCL.ModMain.FrmMain.RefreshTaskButton()),
-                RibbleDownload = new Action(() => global::PCL.ModMain.FrmMain.RefreshTaskButton(pulse: true)),
                 RecordInstalled = global::PCL.ModpackUpdate.RecordInstalledAt,
                 OptiFineFinished = new Func<global::System.Boolean>(() => (global::PCL.ModDownload.DlOptiFineListBmclapiLoader.State == global::PCL.ModBase.LoadState.Finished)),
                 WaitOptiFine = new Action(() => global::PCL.ModDownload.DlOptiFineListBmclapiLoader.WaitForExit()),
                 OptiFineEntries = new Func<global::System.Collections.Generic.IEnumerable<global::PCL.ModDownload.DlOptiFineListEntry>>(() => global::PCL.ModDownload.DlOptiFineListBmclapiLoader.Output.Value),
-                OpenExplorer = new Action<global::System.String>(Folder => global::PCL.ModBase.OpenExplorer(Folder)),
-                StartProcess = new Action<global::System.String, global::System.String>((Name, Arguments) => global::PCL.ModBase.StartProcess(Name, Arguments)),
-                EndProgram = new Action<global::System.Boolean>(Value => global::PCL.ModMain.FrmMain.EndProgram(Value)),
-                AddFolder = LauncherGameFolders.Add,
-                SelectInstancePage = new Action(() => global::PCL.ModMain.FrmMain.PageChange((global::PCL.FormMain.PageStackData)global::PCL.FormMain.PageType.InstanceSelect)),
-                Sleep = global::System.Threading.Thread.Sleep
             };
         }
         private static global::PCLCS.ModpackNameValidator CreateNameValidator(global::System.String Folder)
@@ -110,7 +107,7 @@ namespace PCL
             return new global::PCLCS.ModpackNameValidator()
             {
                 Validate = new Func<global::System.String, global::System.String>(Value => Rule.Validate(Value)),
-                Prompt = new Func<global::System.String>(() => global::PCL.ModMain.MyMsgBoxInput("输入版本名称", "", "", new global::System.Collections.ObjectModel.Collection<global::PCL.Validate>() { Rule }))
+                Prompt = () => InstallationPresenter.Name(Folder)
             };
         }
         private static global::System.Collections.Generic.List<global::PCL.ModLoader.LoaderBase> InstallGame(global::System.String Name, global::System.String Folder, global::PCLCS.McComponents Components, global::System.String MinecraftFolder)

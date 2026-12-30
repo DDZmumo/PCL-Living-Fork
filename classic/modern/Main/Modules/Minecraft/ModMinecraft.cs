@@ -50,9 +50,9 @@ namespace PCL
         private static McInstance _McInstanceSelected {
             get => LauncherApplicationServices.SelectionOwner.Runtime.Instance;
             set {
-                LauncherApplicationServices.SelectionOwner.Runtime.Instance = value;
-                // Also runs when the folder scan restores a selection or clears a failed scan.
-                InstanceLogin.Selected(value);
+                var owner = LauncherApplicationServices.SelectionOwner;
+                owner.Runtime.Instance = value;
+                owner.AfterCommit(() => InstanceLogin.Selected(value));
             }
         }
         internal static event Action InstanceSelectionChanged {
@@ -62,10 +62,18 @@ namespace PCL
         internal static void ApplySelectionFromApplication(McInstance instance) {
             Service.SelectInstance(instance);
         }
-        public static global::System.Collections.Generic.List<global::PCL.ModMinecraft.McFolder> McFolderList = new global::System.Collections.Generic.List<global::PCL.ModMinecraft.McFolder>();
-        public static global::System.Collections.Generic.Dictionary<global::PCL.ModMinecraft.McInstanceCardType, global::System.Collections.Generic.List<global::PCL.ModMinecraft.McInstance>> McInstanceList = new global::System.Collections.Generic.Dictionary<global::PCL.ModMinecraft.McInstanceCardType, global::System.Collections.Generic.List<global::PCL.ModMinecraft.McInstance>>();
-        public static global::System.Boolean McInstanceListForceRefresh = false;
-        private static global::System.Boolean IsFirstMcInstanceListLoad = true;
+        private static readonly PCLCS.Applications.LauncherCatalogView<McInstance, McInstance.McInstanceState,
+            McInstanceCardType, McFolder, McFolder.Types> Catalog = new(LauncherApplicationServices.SelectionOwner);
+        public static List<McFolder> McFolderList { get => Catalog.Folders; set => Catalog.Folders = value; }
+        public static Dictionary<McInstanceCardType, List<McInstance>> McInstanceList { get => Catalog.Cards; set => Catalog.Cards = value; }
+        public static bool McInstanceListForceRefresh {
+            get => LauncherApplicationServices.Session.Selection.ForceRefresh;
+            set => LauncherApplicationServices.Session.Selection.ForceRefresh = value;
+        }
+        private static bool IsFirstMcInstanceListLoad {
+            get => LauncherApplicationServices.Session.Selection.FirstLoad;
+            set => LauncherApplicationServices.Session.Selection.FirstLoad = value;
+        }
         private static global::System.String OSVersion = System.Environment.OSVersion.Version.ToString();
         public static global::PCL.ModLoader.LoaderTask<global::System.Int32, global::System.Int32> McFolderListLoader = new global::PCL.ModLoader.LoaderTask<global::System.Int32, global::System.Int32>("Minecraft Folder List", (_) => global::PCL.ModMinecraft.McFolderListLoadSub(), Priority: global::System.Threading.ThreadPriority.AboveNormal);
         public static global::PCL.ModLoader.LoaderTask<global::System.String, global::System.Int32> McInstanceListLoader = new global::PCL.ModLoader.LoaderTask<global::System.String, global::System.Int32>("Minecraft Instance List", global::PCL.ModMinecraft.InitMcInstanceList) { ReloadTimeout = 1 };
@@ -77,6 +85,8 @@ namespace PCL
             return new global::PCLCS.LegacyMinecraftInstanceHost<global::PCL.ModMinecraft.McInstance>()
             {
                 SelectedFolder = new Func<global::System.String>(() => global::PCL.ModMinecraft.McFolderSelected),
+                ReserveRename = (source, target) => LauncherApplicationServices.Session.Instances.TryReserve(InstanceOperation.Update, source, target)
+                    ?? throw new System.IO.IOException("版本目录正在使用，无法重命名。"),
                 CreateInstance = new Func<global::System.String, global::PCL.ModMinecraft.McInstance>(Name => new global::PCL.ModMinecraft.McInstance(Name)),
                 ReadString = new Func<global::System.String, global::PCL.ModMinecraft.McInstance, global::System.String>((Key, Instance) => global::PCL.Settings.Get<string>(Key, Instance: Instance)),
                 ReadInteger = new Func<global::System.String, global::PCL.ModMinecraft.McInstance, global::System.Int32>((Key, Instance) => global::PCL.Settings.Get<int>(Key, Instance: Instance)),
@@ -88,10 +98,13 @@ namespace PCL
                 ReadIni = new Func<global::System.String, global::System.String, global::System.String, global::System.String>((File, Key, DefaultValue) => global::PCL.ModBase.ReadIni(File, Key, DefaultValue)),
                 ReadIniValues = ModBase.IniGetContent,
                 WriteInstanceCache = ModBase.WriteInstanceCache,
-                WriteIni = new Action<global::System.String, global::System.String, global::System.String>((File, Key, Value) => global::PCL.ModBase.WriteIni(File, Key, Value)),
+                WriteIni = (file, key, value) => {
+                    if (key == "Version") ModBase.WriteSettingIni(file, key, value);
+                    else ModBase.WriteIni(file, key, value);
+                },
                 ClearIniCache = new Action<global::System.String>(File => global::PCL.ModBase.IniClearCache(File)),
                 ClearInstanceSettingsCache = global::PCL.ModMinecraft.ClearInstanceSettingsCache,
-                OnUiThread = new Func<global::System.Boolean>(() => global::PCL.ModBase.RunInUi()),
+                AllowJsonRetry = () => !ModBase.RunInUi(),
                 ImagePath = new Func<global::System.String>(() => global::PCL.ModBase.PathImage),
                 NormalizeResourceUri = new Func<global::System.String, global::System.String>(Address => global::PCL.MyBitmap.NormalizeResourceUri(Address)),
                 LogoForStorage = new Func<global::System.String, global::System.String>(Address => global::PCL.MinecraftLogoCompatibility.ToStorageUri(Address)),
@@ -102,6 +115,7 @@ namespace PCL
         private static global::PCLCS.LegacyMinecraftHost<global::PCL.ModMinecraft.McInstance, global::PCL.ModMinecraft.McFolder, global::PCL.ModMinecraft.McLibEntry, global::PCL.ModNet.NetFile, global::PCL.ModMinecraft.McInstanceCardType> CreateMinecraftHost()
         {
             global::PCLCS.LegacyMinecraftHost<global::PCL.ModMinecraft.McInstance, global::PCL.ModMinecraft.McFolder, global::PCL.ModMinecraft.McLibEntry, global::PCL.ModNet.NetFile, global::PCL.ModMinecraft.McInstanceCardType> @init = new global::PCLCS.LegacyMinecraftHost<global::PCL.ModMinecraft.McInstance, global::PCL.ModMinecraft.McFolder, global::PCL.ModMinecraft.McLibEntry, global::PCL.ModNet.NetFile, global::PCL.ModMinecraft.McInstanceCardType>();
+            @init.Selection = LauncherApplicationServices.SelectionOwner;
             return (@init.Instance = InstanceHost, @init.ModpackEnabled = new Func<global::System.Boolean>(() => global::PCL.ModModpackMode.Enabled), @init.PackFolder = new Func<global::System.String>(() => global::PCL.MinecraftFolderPolicy.PackFolder(global::MeloongCore.Paths.Base)), @init.PackFolders = new Func<global::System.Collections.Generic.List<global::PCL.ModMinecraft.McFolder>>(() => global::PCL.ModModpackMode.CreatePackFolderList()), @init.FolderCache = new Func<global::System.String>(() => global::PCL.ModMinecraft._McFolderSelected), @init.StoreFolderCache = new Action<global::System.String>(Value => global::PCL.ModMinecraft._McFolderSelected = Value), @init.Folders = new Func<global::System.Collections.Generic.List<global::PCL.ModMinecraft.McFolder>>(() => global::PCL.ModMinecraft.McFolderList), @init.StoreFolders = new Action<global::System.Collections.Generic.List<global::PCL.ModMinecraft.McFolder>>(Value => global::PCL.ModMinecraft.McFolderList = Value), @init.SelectedInstance = new Func<global::PCL.ModMinecraft.McInstance>(() => global::PCL.ModMinecraft._McInstanceSelected), @init.StoreSelectedInstance = new Action<global::PCL.ModMinecraft.McInstance>(Value => global::PCL.ModMinecraft._McInstanceSelected = Value), @init.Instances = new Func<global::System.Collections.Generic.Dictionary<global::PCL.ModMinecraft.McInstanceCardType, global::System.Collections.Generic.List<global::PCL.ModMinecraft.McInstance>>>(() => global::PCL.ModMinecraft.McInstanceList), @init.StoreInstances = new Action<global::System.Collections.Generic.Dictionary<global::PCL.ModMinecraft.McInstanceCardType, global::System.Collections.Generic.List<global::PCL.ModMinecraft.McInstance>>>(Value => global::PCL.ModMinecraft.McInstanceList = Value), @init.ForceRefresh = new Func<global::System.Boolean>(() => global::PCL.ModMinecraft.McInstanceListForceRefresh), @init.StoreForceRefresh = new Action<global::System.Boolean>(Value => global::PCL.ModMinecraft.McInstanceListForceRefresh = Value), @init.FirstLoad = new Func<global::System.Boolean>(() => global::PCL.ModMinecraft.IsFirstMcInstanceListLoad), @init.StoreFirstLoad = new Action<global::System.Boolean>(Value => global::PCL.ModMinecraft.IsFirstMcInstanceListLoad = Value), @init.AnimationControlEnabled = new Func<global::System.Int32>(() => global::PCL.ModAnimation.AniControlEnabled), @init.RefreshRecentWorlds = new Action(() => global::PCL.ModBase.RunInUi(() => global::PCL.ModMain.FrmLaunchRight?.RefreshRecentWorlds())), @init.ClearDownloadFolderCache = new Action(() => global::PCL.PageDownloadResourceDetail.CachedFolder.InstanceSelected(global::PCL.ModMinecraft._McInstanceSelected.PathVersion)), @init.CheckPermission = global::PCL.ModBase.CheckPermissionWithException, @init.RandomDelay = new Action<global::System.Int32, global::System.Int32>((Minimum, Maximum) => global::System.Threading.Thread.Sleep(global::PCL.ModBase.RandomInteger(Minimum, Maximum))), @init.RepairFolderIcons = new Func<global::System.Collections.Generic.IEnumerable<global::System.String>, global::System.Int32>(Folders => global::PCL.MinecraftLogoCompatibility.RepairFolders(Folders)), @init.Hint = global::PCL.ModMinecraft.PublishMinecraftHint, @init.Message = new Action<global::System.String, global::System.String, global::System.Boolean>((Text, Title, Warn) => global::PCL.ModMain.MyMsgBox(Text, Title, IsWarn: Warn)), @init.SelectSkin = new Func<global::System.String>(() => global::MeloongCore.Wpf.Dialogs.SelectFile("选择皮肤文件", false, filter: new[] { (new[] { "png", "jpg", "jpeg", "webp" }, "皮肤文件") }).FirstOrDefault()), @init.ImageSize = global::PCL.ModMinecraft.ReadSkinImageSize, @init.SelectSkinModel = new Func<global::System.Int32>(() => global::PCL.ModMain.MyMsgBox("此皮肤为 Steve 模型（粗手臂）还是 Alex 模型（细手臂）？", "选择皮肤种类", "Steve 模型", "Alex 模型", "我不知道", HighLight: false)), @init.RequestJson = new Func<global::System.String, global::System.String, global::System.String>((Address, Backup) => global::PCL.ModNet.NetRequestByClientRetry(Address, BackupUrl: Backup, RequireJson: true)), @init.DownloadFile = new Action<global::System.String, global::System.String>((Address, Destination) => global::PCL.ModNet.NetDownloadByClient(Address, Destination)), @init.TempFolder = new Func<global::System.String>(() => global::PCL.ModBase.PathTemp), @init.PureFolder = new Func<global::System.String>(() => global::PCL.ModBase.PathPure.Value), @init.OsVersion = new Func<global::System.String>(() => global::PCL.ModMinecraft.OSVersion), @init.NextUuid = new Func<global::System.Int32>(() => global::PCL.ModBase.GetUuid()), @init.ClientJar = global::PCL.ModDownload.DlClientJarGet, @init.CreateNetFile = new Func<global::System.Collections.Generic.IEnumerable<global::System.String>, global::System.String, global::MeloongCore.FileChecker, global::PCL.ModNet.NetFile>((Urls, Destination, Checker) => new global::PCL.ModNet.NetFile(Urls, Destination, Checker)), @init.DownloadPath = new Func<global::PCL.ModNet.NetFile, global::System.String>(File => File.LocalPath), @init.PreferMojang = new Func<global::System.Boolean>(() => global::PCL.ModDownload.DlSourcePreferMojang), @init.LauncherSources = new Func<global::System.String, global::System.Collections.Generic.IEnumerable<global::System.String>>(Address => global::PCL.ModDownload.DlSourceLauncherOrMetaGet(Address)), @init.LibrarySources = new Func<global::System.String, global::System.Collections.Generic.IEnumerable<global::System.String>>(Address => global::PCL.ModDownload.DlSourceLibraryGet(Address)), @init.AssetSources = new Func<global::System.String, global::System.Collections.Generic.IEnumerable<global::System.String>>(Address => global::PCL.ModDownload.DlSourceAssetsGet(Address)), @init.ExtractResource = new Action<global::System.String, global::System.String>((Destination, Name) => global::PCL.ModBase.ExtractResources(Destination, Name)), @init.AccessToken = new Func<global::System.String>(() => global::PCL.ModLaunch.McLoginLoader.Output.AccessToken), @init.LoginUuid = new Func<global::System.String>(() => global::PCL.ModLaunch.McLoginLoader.Output.Uuid), @init.ShowUpdateNotice = new Func<global::PCLCS.LegacyMinecraftUpdateNotice, global::System.Int32>(Notice => global::PCL.ModMain.MyMsgBox(Notice.Text, "Minecraft 更新提示", "确定", "下载", Notice.ThirdButton, Button3Action: Notice.ThirdAction)), @init.ShowUpdateLog = new Action<global::Newtonsoft.Json.Linq.JToken>(Version => global::PCL.ModDownloadLib.McUpdateLogShow(Version)), @init.OpenDownload = global::PCL.ModMinecraft.OpenMinecraftDownload, @init).@init;
         }
         private static void ClearInstanceSettingsCache(global::PCL.ModMinecraft.McInstance Instance)
@@ -145,12 +159,15 @@ namespace PCL
             }
             set
             {
-                global::PCL.ModMinecraft.Service.McFolderSelected = value;
+                LauncherApplicationServices.SelectionOwner.SelectFolder(value);
             }
         }
-        private static void SetMcFolder(global::System.String Value)
+        internal static void SetMcFolder(global::System.String Value)
         {
-            global::PCL.ModMinecraft.Service.McFolderSelected = Value;
+            var previous = _McInstanceSelected;
+            Service.McFolderSelected = Value;
+            if (previous != null && _McInstanceSelected == null)
+                LauncherApplicationServices.SelectionOwner.AfterCommit(() => InstanceLogin.Selected(null));
         }
         private static void McFolderListLoadSub()
         {
@@ -252,7 +269,7 @@ namespace PCL
             catch (global::System.Exception ex)
             {
                 global::MeloongCore.Logger.Error(ex, "加载版本图标失败", global::MeloongCore.LogBehavior.Toast);
-                NewItem.Logo = "pack://application:,,,/images/Blocks/RedstoneBlock.png";
+                NewItem.Logo = ModBase.PathImage + "Blocks/RedstoneBlock.png";
             }
             return NewItem;
         })
@@ -277,8 +294,7 @@ namespace PCL
         public sealed class McInstanceLock
         {
             internal static void Release(IWorker Worker, string InstancePath) => Native.Release(Worker, InstancePath);
-            private static readonly global::System.Collections.Concurrent.ConcurrentDictionary<global::System.String, global::PCLCS.LegacyMinecraftInstanceLease> LockedPaths = new global::System.Collections.Concurrent.ConcurrentDictionary<global::System.String, global::PCLCS.LegacyMinecraftInstanceLease>(global::System.StringComparer.OrdinalIgnoreCase);
-            private static readonly global::PCLCS.LegacyMinecraftInstanceLocks Native = new global::PCLCS.LegacyMinecraftInstanceLocks(global::PCL.ModMinecraft.McInstanceLock.LockedPaths);
+            private static global::PCLCS.LegacyMinecraftInstanceLocks Native => LauncherApplicationServices.Session.Instances;
             internal static bool IsAnyLocked
             {
                 get
@@ -365,6 +381,8 @@ namespace PCL
         {
             return global::PCL.ModMinecraft.Service.McLibListGet(Instance, IncludeMainJar);
         }
+        internal static List<McLibEntry> McLibListGetForBackup(McInstance instance, string root) =>
+            Service.McLibListGet(instance, true, minecraftFolder: root);
         internal static List<McLibEntry> McLibListGetForX86(McInstance instance, bool includeMainJar) =>
             Service.McLibListGet(instance, includeMainJar, x86: true);
         internal static bool McJsonRuleCheckForX86(JToken rules) => Service.McJsonRuleCheckForX86(rules);

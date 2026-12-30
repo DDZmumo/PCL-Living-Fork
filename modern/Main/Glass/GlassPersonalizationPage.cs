@@ -35,7 +35,7 @@ internal sealed class GlassPersonalizationPage : ContentControl, IDisposable {
         SmoothScroll.SetIsEnabled(Scroll, true);
         Content = new ScrollEdgeFade(Scroll);
 
-        BuildShellStyleChoice();
+        if (LauncherShellSession.CanSwitch) BuildShellStyleChoice();
         var profiles = GlassSettingRows.Group(_sections, LauncherText.Get("视觉效果"));
         var profile = new VisualProfilePicker { Margin = new Thickness(0, 16, 0, 14) };
         profiles.Children.Add(profile);

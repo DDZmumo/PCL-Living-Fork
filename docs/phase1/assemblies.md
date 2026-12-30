@@ -6,7 +6,7 @@
 
 本次 PR 在 `3ee790ff` 上增加 [Headless 工程](../../PCLLF.Headless/PCLLF.Headless.csproj)，保留原有七个主体工程的编译规则。按 Git 树核对，[Core](../../modern/Core/PCLLF.Core.csproj) 的 `PCLCS/**/*.cs` 通配范围由 422 个文件增加到 424 个。具体编译归属可按下方命令复查。
 
-本页的 MSBuild、PE 和 PDB 统计来自已有 224 项变更的本地工作区及其 M2 增量。该工作区包含额外的源码拆分和链接调整。本次 PR 的两套 Main 仍分别编译[现代 ModLaunch.cs](../../modern/Main/Modules/Minecraft/ModLaunch.cs) 与[经典 ModLaunch.cs](https://github.com/DDZmumo/PCL-Living-Fork/blob/3ee790ff3d450f2a259200593214abf8a4e140b0/classic/modern/Main/Modules/Minecraft/ModLaunch.cs)。经典端通过 [Main 工程](../../classic/modern/Main/PCLLF.Classic.csproj)链接现代的 `MmcLaunch*.cs`、`JavaRuntimeChoices.cs` 和 `LaunchDependencyCheck.cs`。[经典 WPF.Core](../../classic/PCLLF.WPF.Core/PCLLF.Classic.WPF.Core.csproj) 仍编译自己的资源页与依赖检查控制器。
+本页的 MSBuild、PE 和 PDB 统计来自已有 224 项变更的本地工作区及其 M2 增量。该工作区包含额外的源码拆分和链接调整。本次 PR 的两套 Main 仍分别编译[现代 ModLaunch.cs](../../desktop/Shared/Main/Modules/Minecraft/ModLaunch.cs) 与[经典 ModLaunch.cs](https://github.com/DDZmumo/PCL-Living-Fork/blob/3ee790ff3d450f2a259200593214abf8a4e140b0/classic/modern/Main/Modules/Minecraft/ModLaunch.cs)。经典端通过 [Main 工程](../../classic/modern/Main/PCLLF.Classic.csproj)链接现代的 `MmcLaunch*.cs`、`JavaRuntimeChoices.cs` 和 `LaunchDependencyCheck.cs`。[经典 WPF.Core](../../classic/PCLLF.WPF.Core/PCLLF.Classic.WPF.Core.csproj) 仍编译自己的资源页与依赖检查控制器。
 
 ## 复查办法
 
@@ -69,7 +69,7 @@ M1 快照基于 `3ee790ff3d450f2a259200593214abf8a4e140b0` 上含本地修改的
 | SchematicKit | PCLLF.WorldPreview.Core | 无 |
 | MeloongCore、PCLLF.MMCC.Core、PCLLF.WorldPreview.Core | 无 | 无 |
 
-现代 Main 是 `WinExe`，入口 [LauncherEntryPoint](../../modern/Main/Application/LauncherEntryPoint.cs)。经典 Main 是类库。现代 Main 给三项经典引用分别设置 `classic`、`classicPresentation`、`classicWpf`，均为 `PrivateAssets="compile"`。别名用于编译期消歧，三个程序集仍随入口分发。[Facade 工程](../../tests/PCLLF.Native.Facade.Tests/PCLLF.Native.Facade.Tests.csproj)在工程引用和指定 `LauncherMainAssembly` 的二进制引用两条路径中都显式设置三组别名。
+现代 Main 是 `WinExe`，入口 [LauncherEntryPoint](../../desktop/Host/LauncherEntryPoint.cs)。经典 Main 是类库。现代 Main 给三项经典引用分别设置 `classic`、`classicPresentation`、`classicWpf`，均为 `PrivateAssets="compile"`。别名用于编译期消歧，三个程序集仍随入口分发。[Facade 工程](../../tests/PCLLF.Native.Facade.Tests/PCLLF.Native.Facade.Tests.csproj)在工程引用和指定 `LauncherMainAssembly` 的二进制引用两条路径中都显式设置三组别名。
 
 两套 Main 各自定义 `PCL.LauncherApplicationServices`、`PCL.ModLaunch`、`PCL.ModMinecraft+McInstance` 和泛型 `PCL.ModLoader+LoaderTask`。两套 WPF.Core 各自定义 `PCLCS.ResourcePageController`，两套 Presentation 各自定义 `LegacyModPage` 和 `MusicRuntime`。四个应用服务的泛型定义只在 `PCLCS.dll`，但[现代装配](../../modern/Main/Application/LauncherApplicationServices.cs)和[经典装配](../../classic/modern/Main/Application/LauncherApplicationServices.cs)用各自的宿主类型闭合并保存静态实例。跨界面交接需要中立标识与快照，不能强制转换另一程序集的实例或 Loader。
 
@@ -80,8 +80,8 @@ M1 快照基于 `3ee790ff3d450f2a259200593214abf8a4e140b0` 上含本地修改的
 | 检查对象 | 生成来源与运行时归属 |
 |---|---|
 | PCLCS | 通配 `PCLCS/**/*.cs` 排除 bin 和 obj。唯一求值的 EmbeddedResource 为 `PCLCS.Localization.en-US.json`。[CoreResources.rsp](../../modern/Core/CoreResources.rsp)再传入 `Launch\JavaWrapper.jar`、`Launch\LwjglUnsafeAgent.jar`、`Launch\ModKeybindPatch.jar`、`Launch\authlib-injector.jar`、`Resource\WikiEntries.txt`、`Minecraft\OptiFineHashes.json`。这七个清单名区分大小写和反斜线。 |
-| 现代 Main | [MainResources.targets](../../modern/Main/MainResources.targets)生成 `LFResources/Resources.Designer.cs` 和 `PCL.Resources.resources`。后者含 `Custom`、`ForgeInstaller`、`Help`、`Transformer`、`libwebp64`。设计器已列入求值的 Compile，不能把 PDB 的 obj 文档数全部加到 Compile 上。非正式构建另有 `DevelopmentBuildTime.g.cs`。 |
-| 经典 Main | [ClassicMarkup.targets](../../classic/modern/Main/ClassicMarkup.targets)对 `Application.xaml`、`GlassLauncherView.xaml`、`GlassPresentationResources.xaml` 的生成副本改写程序集名，再提取 `ApplicationResources.xaml`。四份均为 Page。[LfWithEvents.targets](../../modern/BuildEvents/LfWithEvents.targets)按 [WithEvents.map](../../classic/modern/Main/WithEvents.map)投影，PDB 中有 52 份 `WithEventsProjected` 生成文档。`PCLLF.Classic.dll` 不嵌入 `PCL.Resources.resources`，[SharedPayload.cs](../../classic/modern/Main/SharedPayload.cs)用 `Assembly.Load("LivingPCL")` 取得资源。该动态反向依赖不会显示在 AssemblyRef 表中。 |
+| 现代 Main | [MainResources.targets](../../desktop/Shared/Main/MainResources.targets)生成 `LFResources/Resources.Designer.cs` 和 `PCL.Resources.resources`。后者含 `Custom`、`ForgeInstaller`、`Help`、`Transformer`、`libwebp64`。设计器已列入求值的 Compile，不能把 PDB 的 obj 文档数全部加到 Compile 上。非正式构建另有 `DevelopmentBuildTime.g.cs`。 |
+| 经典 Main | [ClassicMarkup.targets](../../classic/modern/Main/ClassicMarkup.targets)对 `Application.xaml`、`GlassLauncherView.xaml`、`GlassPresentationResources.xaml` 的生成副本改写程序集名，再提取 `ApplicationResources.xaml`。四份均为 Page。[LfWithEvents.targets](../../modern/BuildEvents/LfWithEvents.targets)按 [WithEvents.map](../../classic/modern/Main/WithEvents.map)投影，PDB 中有 52 份 `WithEventsProjected` 生成文档。`PCLLF.Classic.dll` 不嵌入 `PCL.Resources.resources`，[SharedPayload.cs](https://github.com/DDZmumo/PCL-Living-Fork/blob/3ee790ff3d450f2a259200593214abf8a4e140b0/classic/modern/Main/SharedPayload.cs)用 `Assembly.Load("LivingPCL")` 取得资源。该动态反向依赖不会显示在 AssemblyRef 表中。 |
 | WPF pack 资源 | `LivingPCL.g.resources` 有 134 个键，含 19 个 BAML。`PCLLF.Classic.g.resources` 有 150 个键，含 64 个 BAML。经典 Presentation 另有 16 个 BAML。现代 Presentation 的 `Controls/*.xaml` 通配在本次求值匹配 0 项。更改程序集名或 Link 前需复查 pack URI 与 XAML 绑定。 |
 | 生成器 | PDB 包括 SDK 的全局导入、程序集特性以及按工程启用的 PolySharp、正则表达式和 LibraryImport 生成文档。构建期工具 `ResourceGenerator` 和 `Lf.Build.Tasks` 不属于上面的运行时工程图。 |
 
@@ -89,9 +89,9 @@ M1 快照基于 `3ee790ff3d450f2a259200593214abf8a4e140b0` 上含本地修改的
 
 以下是额外的 MSBuild 求值结果。不能据此认定已验证对应发布包、渲染后端或旧联机功能。
 
-- 七个工程的 Debug 均有 `DEBUG`、`SNAPSHOT`，优化关闭。Snapshot 有 `SNAPSHOT` 且优化开启。Release 有 `RELEASE`。经典 Main 另有 `PCLLF_CLASSIC`，例如[Java 选择](../../modern/Main/Application/JavaRuntimeChoices.cs)在同一源码内按此选择宿主实现。`LFOfficialRelease=true` 给两套 Main 增加 `OFFICIAL_RELEASE`，现代 Main 跳过开发时间生成。
+- 七个工程的 Debug 均有 `DEBUG`、`SNAPSHOT`，优化关闭。Snapshot 有 `SNAPSHOT` 且优化开启。Release 有 `RELEASE`。经典 Main 另有 `PCLLF_CLASSIC`，例如[Java 选择](../../desktop/Shared/Main/Application/JavaRuntimeChoices.cs)在同一源码内按此选择宿主实现。`LFOfficialRelease=true` 给两套 Main 增加 `OFFICIAL_RELEASE`，现代 Main 跳过开发时间生成。
 - `EnableLegacyLink=true` 只给经典 Main 增加 `LEGACY_LINK` 以及 `PageLinkMain`、`PageSetupLink` 两组 XAML 和代码文件。`EnableUiEffectsPrototype=true` 使两套 WPF.Core 各增加 [10 个着色器和 1 个原生 DLL](../../native/ui_effects/UiEffects.targets)。默认 Release 均不含这些资源。
-- 两套 Main 都导入 [CredentialBuild.targets](../../modern/Main/CredentialBuild.targets)。仅指定 `GeneratedCredentialSource` 时才链接 `BuildOnly/BuildCredentials.g.cs`。复查命令使用普通本地输入，不需要生成或提供凭据。
+- 两套 Main 都导入 [CredentialBuild.targets](../../desktop/Shared/Main/CredentialBuild.targets)。仅指定 `GeneratedCredentialSource` 时才链接 `BuildOnly/BuildCredentials.g.cs`。复查命令使用普通本地输入，不需要生成或提供凭据。
 
 ```powershell
 dotnet msbuild classic/modern/Main/PCLLF.Classic.csproj -p:Configuration=Release -p:EnableLegacyLink=true -p:LFOfficialRelease=true -getProperty:DefineConstants,Optimize -getItem:Compile,Page

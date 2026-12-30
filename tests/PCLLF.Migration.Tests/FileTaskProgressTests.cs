@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using MeloongCore;
 using Newtonsoft.Json.Linq;
 using PCLCS;
+using PCLCS.Applications;
 
 // Real file-task regressions shared by the three existing feature families.
 // Production engines perform all copying, hashing, publication, rollback and leases.
@@ -19,10 +20,15 @@ internal static class FileTaskProgressTests {
     }
     internal static IEnumerable<(string Name, Action Run)> EnvironmentCases() {
         yield return ("environment file tasks cancel shared-library staging without publication", Environment);
+        yield return ("environment commands restore, cancel and delete via their original leases without a UI dispatcher", HistoryWorkflow);
+        yield return ("environment restore checks storage before undo and rejects a redirected shared dependency root", HistoryIdentity);
         yield return ("real pack transactions roll back cancellation and throwing progress callbacks", Transactions);
     }
     internal static IEnumerable<(string Name, Action Run)> CloneCases() {
         yield return ("clone file tasks stream phases and publish atomically after cancellation boundaries", Clone);
+        yield return ("clone commands reserve the destination and both migration roots until the real transaction stops", CloneWorkflow);
+        yield return ("clone and migration reject rebuilt source and staging directories even when bytes are identical", CloneIdentity);
+        yield return ("clone refuses to publish or delete an unexpected file in staging", ForeignCloneFile);
     }
     private static byte[] CreatePayload() {
         byte[] result = new byte[4 * 1024 * 1024 + 19];
@@ -66,16 +72,18 @@ internal static class FileTaskProgressTests {
         Require(values.SequenceEqual([.2, .8]), "slice clamp changed");
         Require(FileTaskProgress.Digest(f.Path("absent"), cancel.Token, _ => throw new Exception("absent digest reported")) is null, "missing-file check moved after token check");
     }
-    private static InstanceCloneEngine<string, InstanceCloneOptionsData, InstanceCloneResultData, InstanceCloneMigrationChangeData, InstanceCloneMigrationPlanData<InstanceCloneMigrationChangeData>> CloneEngine() {
+    private static InstanceCloneEngine<string, InstanceCloneOptionsData, InstanceCloneResultData, InstanceCloneMigrationChangeData, InstanceCloneMigrationPlanData<InstanceCloneMigrationChangeData>> CloneEngine(PackUpdateEngine<PackFile, Pack, PackChange, PackPlan, object>? transactions = null) {
         var host = new InstanceCloneHost<string> {
             RemoveExtendedPrefix = value => value, RelativePath = Relative, SafeName = InstanceResourceNameRules.SafeName,
             AddSlashSuffix = value => Path.TrimEndingDirectorySeparator(value) + Path.DirectorySeparatorChar,
             EnsureWithin = EnsureWithin, SamePath = Same,
-            HasRunningGame = () => false, HasRunningSessions = () => false, LaunchLoading = () => false, WorldBackupBusy = () => false,
             HasActiveGame = _ => false, HasPending = _ => false, VersionPath = value => value,
             VanillaName = _ => "1.20.1", IsFool = _ => false, IsSnapshot = _ => false, HasModLoaders = _ => true, ApiType = _ => false, IsolationMode = () => 4,
             CaptureEnvironment = (_, _, _, _) => throw new Exception("Unexpected history request in clone"),
-            ApplyTransaction = (_, _, _, _, _) => throw new Exception("Unexpected migration transaction in clone")
+            ApplyTransaction = (game, version, changes, token, before) => {
+                if (transactions is null) throw new Exception("Unexpected migration transaction in clone");
+                transactions.ApplyTransaction(game, version, changes, token, before);
+            }
         };
         return new(new object(), host, () => new(), () => new(), () => new(), () => new());
     }
@@ -129,7 +137,11 @@ internal static class FileTaskProgressTests {
         f.Text("game/saves/World/level.dat", "fixture"); string data = f.Bytes("game/saves/World/data.bin", Payload);
         var engine = WorldEngine(f); List<double> values = [];
         string id = engine.CaptureWorldWithProgress(game, "World", "manual", 5, CancellationToken.None, values.Add); Progress(values, "world capture");
-        Nonblocking(progress => engine.CaptureWorldWithProgress(game, "World", "manual", 5, CancellationToken.None, progress), () => engine.Points(game).Count, 1);
+        Nonblocking(progress => engine.CaptureWorldWithProgress(game, "World", "manual", 5, CancellationToken.None, progress), () => {
+            Require(engine.IsBusyAt(game) && !engine.IsBusyAt(f.Directory("other")), "active backup blocked an unrelated root");
+            return engine.Points(game).Count;
+        }, 1);
+        Require(!engine.IsBusyAt(game), "engine retained its game after returning");
         int points = engine.Points(game).Count;
         using (CancellationTokenSource cancel = new()) {
             Throws<OperationCanceledException>(() => engine.CaptureWorldWithProgress(game, "World", "manual", 5, cancel.Token, value => { if (value > .1) cancel.Cancel(); }));
@@ -189,6 +201,227 @@ internal static class FileTaskProgressTests {
         Progress(values, "environment restore"); Require(File.ReadAllBytes(shared).SequenceEqual(Payload) && File.ReadAllBytes(current).SequenceEqual(Payload), "environment actual transaction restored wrong bytes");
         Require(engine.RestoringCount == 0, "environment restore retained busy state");
     }
+    private static void HistoryWorkflow() {
+        using Fixture f = new();
+        string version = Version(f), game = version;
+        var history = History(f, PackEngine());
+        var session = new LauncherSession();
+        var jobs = new List<EnvironmentHistoryWork>();
+        int changes = 0, refreshed = 0, refused = 0;
+        string? selected = null, output = null;
+        bool pending = false;
+        Func<EnvironmentHistoryApproval, bool> approve = _ => true;
+        var host = new EnvironmentHistoryWorkflowHost<string> {
+            Session = () => session, VersionPath = value => value, GameFolder = _ => game, Name = Path.GetFileName,
+            HasPending = _ => pending, IsBusy = _ => false, RecoverInstance = value => { pending = false; return value; },
+            Confirm = approval => approve(approval), SelectPoint = choices => choices.Single(item => item.Id == selected).Id,
+            HintError = _ => refused++, NotifyChanged = () => changes++,
+            EnvironmentRestored = value => { Require(value == version, "restored another version"); refreshed++; },
+            StartWork = (_, work) => { jobs.Add(work); return true; }
+        };
+        var workflow = new EnvironmentHistoryWorkflow<string>(history, host);
+        workflow.Start(version, false);
+        var capture = jobs.Single();
+        Require(!session.Instances.BlocksNavigation(version) && session.Instances.IsLocked(version), "snapshot did not reserve version");
+        capture.Execute(default, value => selected = value);
+        Require(selected != null && workflow.IsBusy, "capture did not keep its lease");
+        capture.Stopped();
+        string mod = f.Text("minecraft/versions/original/mods/large.jar", "current");
+        workflow.Start(version, true);
+        var cancelled = jobs.Last();
+        approve = request => {
+            Require(request.Action == EnvironmentHistoryAction.Restore && !request.Shared, "incorrect confirmation scope");
+            Require(session.Instances.BlocksNavigation(version), "confirmation released restore");
+            Require(session.Backups.TryBeginChange() == null && session.TryBeginLaunch(new(version, version)) == null, "conflicting admission");
+            return false;
+        };
+        Throws<OperationCanceledException>(() => cancelled.Execute(default, _ => throw new Exception("canceled output")));
+        cancelled.Stopped();
+        Require(File.ReadAllText(mod) == "current" && refreshed == 0 && changes == 2, "canceled restore changed files or selection");
+        approve = _ => { game = f.Directory("minecraft"); return true; };
+        workflow.Start(version, true, selected);
+        var redirected = jobs.Last();
+        Throws<IOException>(() => redirected.Execute(default, _ => throw new Exception("redirected output")));
+        redirected.Stopped();
+        game = version;
+        approve = _ => true;
+        workflow.Start(version, true, selected);
+        var restore = jobs.Last();
+        cancelled.Stopped();
+        Require(workflow.IsBusy && session.Instances.IsLocked(version), "old stop unlocked new restore");
+        restore.Execute(default, value => output = value);
+        Require(output != null && output != selected && File.ReadAllBytes(mod).SequenceEqual(Payload), "real environment transaction failed");
+        Require(refreshed == 1 && workflow.IsBusy && session.Instances.IsLocked(version), "premature restore release");
+        restore.Stopped();
+        workflow.Start(version, false, deleteIds: [selected!, selected!]);
+        var delete = jobs.Last();
+        approve = request => request.Action == EnvironmentHistoryAction.Delete && request.Count == 1;
+        delete.Execute(default, _ => { });
+        delete.Stopped();
+        Require(history.Points(version).Single()["id"]!.ToString() == output, "deleted the undo point");
+        workflow.Start(version, false);
+        pending = true;
+        var changed = jobs.Last();
+        Throws<IOException>(() => changed.Execute(default, _ => { }));
+        changed.Stopped();
+        approve = request => request.Action == EnvironmentHistoryAction.RecoverInterrupted;
+        workflow.Start(version, false);
+        var recover = jobs.Last();
+        Require(session.Instances.BlocksNavigation(version), "interrupted restore used a browse-only lease");
+        recover.Execute(default, _ => { });
+        recover.Stopped();
+        Require(!pending && !workflow.IsBusy && !session.Instances.IsAnyLocked, "recovery did not release");
+        host.StartWork = (_, _) => false;
+        workflow.Start(version, false);
+        Require(refused == 1 && !workflow.IsBusy && !session.Instances.IsAnyLocked, "rejected worker held a lease");
+        host.StartWork = (_, _) => throw new IOException("producer refused startup");
+        Throws<IOException>(() => workflow.Start(version, false));
+        Require(!workflow.IsBusy && !session.Instances.IsAnyLocked, "failed start held a lease");
+    }
+
+    private static void HistoryIdentity() {
+        using Fixture f = new();
+        string version = Version(f), mc = f.Directory("minecraft");
+        string library = f.Text("minecraft/libraries/shared.jar", "original");
+        var engine = History(f, PackEngine());
+        string point = engine.Capture(version, version, "manual", default, new() { ["libraries/shared.jar"] = library });
+        string mod = f.Text("minecraft/versions/original/mods/large.jar", "new");
+        File.Delete(library);
+        string other = f.Directory("other");
+        Throws<IOException>(() => engine.Restore(version, version, other, point, default));
+        Require(!Directory.EnumerateFileSystemEntries(other).Any(), "restore published a library outside its own game root");
+        Throws<IOException>(() => engine.Restore(version, version, mc, point, default, captureBefore: () => ""));
+        Require(!File.Exists(library) && File.ReadAllText(mod) == "new", "empty undo authorized a restore");
+        Throws<IOException>(() => engine.Restore(version, version, mc, point, default, captureBefore: () => point));
+        Throws<IOException>(() => engine.Restore(version, version, mc, point, default, beforeApply: _ => {
+            Require(File.ReadAllText(library) == "original", "library was never prepared");
+            throw new IOException("transaction failed");
+        }));
+        Require(!File.Exists(library) && File.ReadAllText(mod) == "new", "failed transaction retained its published dependency");
+        Throws<IOException>(() => engine.Restore(version, version, mc, point, default, beforeApply: _ => {
+            File.WriteAllText(library, "concurrent");
+            throw new IOException("transaction failed after an external edit");
+        }));
+        Require(File.ReadAllText(library) == "concurrent", "failed transaction removed an external edit");
+        File.Delete(library);
+        string store = engine.Store(version);
+        Throws<IOException>(() => engine.Restore(version, version, mc, point, default, captureBefore: () => {
+            Directory.Move(store, store + ".old");
+            Directory.CreateDirectory(store);
+            return point;
+        }));
+        Require(engine.RestoringCount == 0 && !File.Exists(library) && File.ReadAllText(mod) == "new", "replaced storage changed live environment");
+        Require(!Directory.EnumerateFileSystemEntries(store).Any(), "wrote to a rebuilt history store");
+    }
+
+    private static void CloneWorkflow() {
+        using Fixture f = new();
+        string version = Version(f), clone = f.Path("minecraft/versions/copy");
+        f.Text("minecraft/versions/original/original.json", """{"id":"original","clientVersion":"1.20.1","type":"release","mainClass":"fixture.Main","libraries":[]}""");
+        string world = f.Text("minecraft/versions/original/saves/test/level.dat", "personal");
+        var session = new LauncherSession();
+        var transaction = PackEngine();
+        var history = History(f, transaction);
+        var engine = CloneEngine(transaction);
+        var jobs = new List<InstanceCloneWork>();
+        int rejected = 0, changed = 0, refreshed = 0;
+        var host = new InstanceCloneWorkflowHost<string> {
+            Session = () => session, VersionPath = x => x, Name = Path.GetFileName, CreateInstance = x => x,
+            IsBusy = _ => false, Hint = (_, ok) => { if (!ok) ++rejected; },
+            Confirm = (_, _, _, _, _) => 1, CaptureInstance = history.CaptureInstance, HistoryStore = history.Store,
+            ResetSettingsCache = _ => refreshed++, NotifyChanged = () => changed++,
+            StartWork = (_, work) => jobs.Add(work)
+        };
+        var workflow = new InstanceCloneWorkflow<string, InstanceCloneOptionsData, InstanceCloneResultData,
+            InstanceCloneMigrationChangeData, InstanceCloneMigrationPlanData<InstanceCloneMigrationChangeData>>(engine, host);
+        using (var collision = session.Instances.TryReserve(InstanceOperation.Install, clone)) {
+            workflow.Start(version, "copy", null);
+            Require(rejected == 1 && jobs.Count == 0 && !session.Instances.IsLocked(version), "failed destination reservation leaked");
+        }
+        var options = new InstanceCloneOptionsData();
+        workflow.Start(version, "copy", options);
+        var first = jobs.Single();
+        options.CopySaves = true;
+        Require(session.Instances.IsLocked(clone) && session.Instances.IsLocked(version), "clone did not reserve its destination");
+        first.Execute(default, output => Require(Same(output!, clone), "wrong destination"));
+        Require(!Directory.Exists(Path.Combine(clone, "saves")), "a delayed options edit leaked personal data");
+        first.Stopped();
+        string current = f.Text("minecraft/versions/copy/mods/large.jar", "tested");
+        using (var original = session.Instances.TryReserve(InstanceOperation.Launch, version)) {
+            workflow.Migrate(clone);
+            Require(jobs.Count == 1 && rejected == 2 && !session.Instances.IsLocked(clone), "partially acquired migration");
+        }
+        host.Confirm = (_, _, _, _, _) => {
+            Require(session.Instances.BlocksNavigation(clone) && session.Instances.BlocksNavigation(version), "migration dropped its roots");
+            return 0;
+        };
+        workflow.Migrate(clone);
+        var canceled = jobs.Last();
+        Throws<OperationCanceledException>(() => canceled.Execute(default, _ => { }));
+        canceled.Stopped();
+        Require(!history.Points(version).Any() && !session.Instances.IsAnyLocked, "declined migration committed work");
+        string origin = Path.Combine(clone, "PCL", "CloneOrigin.json"), originalOrigin = File.ReadAllText(origin);
+        host.Confirm = (_, _, _, _, _) => { File.AppendAllText(origin, " "); return 1; };
+        workflow.Migrate(clone);
+        var stale = jobs.Last();
+        Throws<IOException>(() => stale.Execute(default, _ => { }));
+        stale.Stopped();
+        File.WriteAllText(origin, originalOrigin);
+        host.Confirm = (_, _, _, _, _) => 1;
+        workflow.Migrate(clone);
+        var apply = jobs.Last();
+        stale.Stopped();
+        string? undo = null;
+        apply.Execute(default, value => undo = value);
+        Require(undo != null && refreshed == 1 && session.Instances.IsLocked(version), "migration did not retain its undo and lease");
+        apply.Stopped();
+        string live = f.Path("minecraft/versions/original/mods/large.jar");
+        Require(File.ReadAllText(live) == File.ReadAllText(current) && File.ReadAllText(world) == "personal", "migration changed personal data");
+        history.Restore(version, version, f.Path("minecraft"), undo!, default);
+        Require(File.ReadAllBytes(live).SequenceEqual(Payload), "undo did not restore the source");
+        Require(changed == 4 && !session.Instances.IsAnyLocked && !workflow.IsBusy, "duplicate or missing close");
+        host.StartWork = (_, _) => throw new IOException("start");
+        Throws<IOException>(() => workflow.Start(version, "failed", null));
+        Require(!session.Instances.IsAnyLocked && !workflow.IsBusy, "failed clone retained its lease");
+    }
+
+    private static void ForeignCloneFile() {
+        using Fixture f = new();
+        string version = Version(f), versions = Path.GetDirectoryName(version)!;
+        string? marker = null;
+        Throws<IOException>(() => CloneEngine().Clone(version, version, "copy", null, default, index => {
+            if (index != 1) return;
+            marker = Path.Combine(Directory.GetDirectories(versions, ".pcl-clone-*").Single(), "other.txt");
+            File.WriteAllText(marker, "external");
+        }));
+        Require(marker != null && File.ReadAllText(marker) == "external" && !Directory.Exists(Path.Combine(versions, "copy")),
+            "unowned file was published or deleted");
+    }
+
+    private static void CloneIdentity() {
+        using Fixture f = new();
+        string version = Version(f), versions = Path.GetDirectoryName(version)!;
+        var engine = CloneEngine();
+        string clone = Path.TrimEndingDirectorySeparator(engine.Clone(version, version, "copy", null, default).VersionFolder!);
+        f.Text("minecraft/versions/copy/mods/large.jar", "tested");
+        var plan = engine.PreviewMigration(clone, version, default);
+        Directory.Move(version, version + "-retired");
+        Version(f);
+        Throws<IOException>(() => engine.ApplyMigration(plan, default, () => throw new Exception("replaced source captured")));
+        Require(!Directory.EnumerateDirectories(versions, ".pcl-clone-*").Any(), "stale plan staged files");
+        string? marker = null;
+        Throws<IOException>(() => engine.Clone(version, version, "another", null, default, index => {
+            if (index != 1) return;
+            string stage = Directory.GetDirectories(versions, ".pcl-clone-*").Single();
+            Directory.Move(stage, stage + "-old");
+            Directory.CreateDirectory(stage);
+            marker = Path.Combine(stage, "unrelated");
+            File.WriteAllText(marker, "foreign");
+        }));
+        Require(marker != null && File.ReadAllText(marker) == "foreign" && !Directory.Exists(Path.Combine(versions, "another")),
+            "clone removed an unowned replacement or published a partial version");
+    }
+
     private static void Transactions() {
         using Fixture f = new(); string game = f.Directory("game"), version = f.Directory("game/versions/fixture");
         var engine = PackEngine(); string a = f.Bytes("game/config/a.toml", Payload), b = f.Bytes("game/config/b.toml", Payload);

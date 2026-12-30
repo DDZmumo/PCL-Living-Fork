@@ -77,7 +77,7 @@ internal static class LauncherSkinSessions
             return;
         }
 
-        string address = loader.Output;
+        string address = MyBitmap.NormalizeResourceUri(loader.Output);
         string destination = MeloongCore.Wpf.Dialogs.SaveFile("选取保存皮肤的位置", PathUtils.GetLastPart(address));
         if (string.IsNullOrEmpty(destination)) return;
         try {

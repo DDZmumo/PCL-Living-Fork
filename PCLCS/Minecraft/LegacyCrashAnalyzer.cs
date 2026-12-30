@@ -11,13 +11,13 @@ using Microsoft.VisualBasic.CompilerServices;
 
 namespace PCLCS;
 
-public sealed partial class LegacyCrashAnalyzer<TInstance, TChanges> : ILegacyCrashAnalyzer
+public sealed partial class LegacyCrashAnalyzer<TInstance, TChanges>
     where TInstance : class where TChanges : class
     {
 
         // 构造函数
-        private string TempFolder;
-        private TInstance? TargetInstance;
+        private readonly string TempFolder;
+        private readonly TInstance? TargetInstance;
         private readonly LegacyCrashHost<TInstance, TChanges> Host;
         public LegacyCrashAnalyzer(LegacyCrashHost<TInstance, TChanges> Host, TInstance? TargetInstance = null)
         {
@@ -25,8 +25,7 @@ public sealed partial class LegacyCrashAnalyzer<TInstance, TChanges> : ILegacyCr
             this.Host = Host;
             // 构建文件结构
             TempFolder = Host.RequestTaskTempFolder();
-            DirectoryUtils.Create(TempFolder + @"Temp\");
-            DirectoryUtils.Create(TempFolder + @"Report\");
+            DirectoryUtils.Create(Path.Combine(TempFolder, "Temp"));
             Logger.Info($"崩溃分析暂存文件夹：{TempFolder}");
         }
 
@@ -44,7 +43,7 @@ public sealed partial class LegacyCrashAnalyzer<TInstance, TChanges> : ILegacyCr
             var PossibleLogs = new List<string>();
             try
             {
-                PossibleLogs.AddRange(DirectoryUtils.EnumerateFiles(VersionPathIndie + @"crash-reports\", true));
+                PossibleLogs.AddRange(DirectoryUtils.EnumerateFiles(Path.Combine(VersionPathIndie, "crash-reports"), true));
             }
             catch (Exception ex)
             {
@@ -76,8 +75,8 @@ public sealed partial class LegacyCrashAnalyzer<TInstance, TChanges> : ILegacyCr
             {
                 Logger.Warn(ex, "收集 Minecraft 隔离文件夹下的日志失败");
             }
-            PossibleLogs.Add(VersionPathIndie + @"logs\latest.log"); // Minecraft 日志
-            PossibleLogs.Add(VersionPathIndie + @"logs\debug.log"); // Minecraft Debug 日志
+            PossibleLogs.Add(Path.Combine(VersionPathIndie, "logs", "latest.log")); // Minecraft 日志
+            PossibleLogs.Add(Path.Combine(VersionPathIndie, "logs", "debug.log")); // Minecraft Debug 日志
             PossibleLogs = PossibleLogs.Distinct().ToList();
 
             // 确定最新的日志文件
@@ -118,10 +117,10 @@ public sealed partial class LegacyCrashAnalyzer<TInstance, TChanges> : ILegacyCr
             }
             if (LatestLog is not null && LatestLog.Any())
             {
-                string RawOutput = LatestLog.Join(VbConstants.vbCrLf);
+                string RawOutput = LogExportBackend.RedactSecrets(LatestLog.Join(VbConstants.vbCrLf));
                 Logger.Info($"以下为游戏输出的最后一段内容：{VbConstants.vbCrLf}{RawOutput}");
-                FileUtils.Write(TempFolder + "RawOutput.log", RawOutput);
-                AnalyzeRawFiles.Add(new KeyValuePair<string, string[]>(TempFolder + "RawOutput.log", LatestLog.ToArray()));
+                FileUtils.Write(Path.Combine(TempFolder, "RawOutput.log"), RawOutput);
+                AnalyzeRawFiles.Add(new KeyValuePair<string, string[]>(Path.Combine(TempFolder, "RawOutput.log"), LatestLog.ToArray()));
                 LatestLog.Clear();
             }
 
@@ -140,7 +139,7 @@ public sealed partial class LegacyCrashAnalyzer<TInstance, TChanges> : ILegacyCr
                 var Info = FileUtils.GetInfo(FilePath);
                 if (Info.Exists && Info.Length > 0L && !(PathUtils.GetExtension(FilePath) == "jar"))
                 {
-                    FileUtils.ExtractToDirectory(FilePath, TempFolder + @"Temp\");
+                    FileUtils.ExtractToDirectory(FilePath, Path.Combine(TempFolder, "Temp"));
                     Logger.Info($"已解压导入的日志文件：{FilePath}");
                     goto Extracted;
                 }
@@ -149,14 +148,14 @@ public sealed partial class LegacyCrashAnalyzer<TInstance, TChanges> : ILegacyCr
             {
             }
             // 并非压缩包
-            FileUtils.Copy(FilePath, TempFolder + @"Temp\" + PathUtils.GetLastPart(FilePath));
+            FileUtils.Copy(FilePath, Path.Combine(TempFolder, "Temp", PathUtils.GetLastPart(FilePath)));
             Logger.Info($"已复制导入的日志文件：{FilePath}");
         Extracted:
             ;
 
 
             // 导入其中的日志文件
-            foreach (FileInfo TargetFile in DirectoryUtils.GetInfo(TempFolder + @"Temp\").EnumerateFiles())
+            foreach (FileInfo TargetFile in DirectoryUtils.GetInfo(Path.Combine(TempFolder, "Temp")).EnumerateFiles())
             {
                 try
                 {
@@ -201,6 +200,7 @@ public sealed partial class LegacyCrashAnalyzer<TInstance, TChanges> : ILegacyCr
 
             // 对日志文件进行分类
             DirectFile = default;
+            OutputFiles.Clear();
             var AllFiles = new List<KeyValuePair<AnalyzeFileType, KeyValuePair<string, string[]>>>();
             foreach (var LogFile in AnalyzeRawFiles)
             {
@@ -1144,88 +1144,36 @@ public sealed partial class LegacyCrashAnalyzer<TInstance, TChanges> : ILegacyCr
             return AnalyzeModName(Keywords) ?? Keywords.ToList();
         }
 
-        // 4：根据原因输出信息
-        private List<string> OutputFiles = new List<string>();
-        private void OpenOutput() {
-            if (DirectFile is not { } output) return;
-            try {
-                string path = output.Key;
-                if (!FileUtils.Exists(path)) {
-                    path = Path.Combine(Host.TempPath(), "Crash-output-" + Host.NewUuid() + ".txt");
-                    FileUtils.Write(path, output.Value.Join(VbConstants.vbCrLf));
-                }
-                try { Host.StartProcess(path); }
-                catch (Exception error) {
-                    error.ThrowIfCanceled();
-                    Logger.Warn(error, "无法使用默认程序打开游戏输出，改为定位文件");
-                    Host.OpenExplorer(path);
-                }
-            } catch (Exception error) {
-                error.ThrowIfCanceled();
-                Logger.Error(error, "打开游戏输出失败，请尝试导出错误报告。", LogBehavior.Toast);
-            }
-        }
-        /// <summary>
-    /// 弹出崩溃弹窗，并指导导出崩溃报告。
-    /// </summary>
-        private void ShowRecentChanges(TChanges Report) {
-            int choice = Host.MessageBox(Host.ChangesText(Report, 200), "最近环境变更", "查看对应还原点", "关闭", DirectFile is null ? "" : "查看输出", null);
-            if (choice == 1) Host.RunInUi(() => Host.OpenRestorePoint(TargetInstance!, Report));
-            else if (choice == 3) OpenOutput();
-        }
-        public Func<string, string>? LinkReport { get; set; }
+        // 4：生成分析结果。读取、导出原始文件须由调用方另行发起。
+        private readonly List<string> OutputFiles = new();
 
-        public void Output(bool IsManualAnalyze, List<string>? ExtraFiles = null) {
-            Host.ShowWindowToTop();
-            string detail = GetAnalyzeResult(IsManualAnalyze);
+        public LegacyCrashReport<TChanges> BuildReport(bool isManualAnalyze)
+        {
+            string detail = GetAnalyzeResult(isManualAnalyze);
             TChanges? changes = null;
-            if (TargetInstance is not null) {
-                try {
-                    changes = Host.BuildRecentChanges(TargetInstance);
-                    detail = Host.AppendRecentAnalysis(detail, changes);
-                    string path = Path.Combine(Host.TempPath(), "RecentEnvironmentChanges-" + Host.NewUuid() + ".txt");
-                    FileUtils.Write(path, Host.ChangesText(changes, 200)); OutputFiles.Add(path);
-                } catch (Exception error) { Logger.Warn(error, "读取崩溃前的环境变更失败，继续显示原有分析"); }
+            string? changesText = null;
+            bool hasBaseline = false;
+            if (TargetInstance is not null && Host.BuildRecentChanges is { } build)
+            {
+                try
+                {
+                    var recent = build(TargetInstance);
+                    string recentText = Host.ChangesText(recent, 200);
+                    bool hasPoint = Host.HasBaseline(recent);
+                    detail = Host.AppendRecentAnalysis(detail, recent);
+                    changes = recent;
+                    changesText = recentText;
+                    hasBaseline = hasPoint;
+                }
+                catch (Exception error)
+                {
+                    Logger.Warn(error, "读取崩溃前的环境变更失败，保留原有分析");
+                }
             }
-            if (!IsManualAnalyze && LinkReport != null) {
-                try { detail = LinkReport(detail); }
-                catch (Exception error) { Logger.Warn(error, "绑定本次启动实例失败，保留原有错误报告"); }
-            }
-            bool hasRestorePoint = changes is not null && Host.HasBaseline(changes);
-            switch (Host.MessageBox(detail, IsManualAnalyze ? "错误报告分析结果" : "Minecraft 出现错误", "确定",
-                hasRestorePoint ? "最近变更" : IsManualAnalyze || DirectFile is null ? "" : "查看输出",
-                IsManualAnalyze ? "" : "导出错误报告", hasRestorePoint || IsManualAnalyze || DirectFile is null ? null : OpenOutput)) {
-                case 2:
-                    if (hasRestorePoint) ShowRecentChanges(changes!);
-                    break;
-                case 3:
-                    string? address = null;
-                    try {
-                        Host.RunInUiWait(() => address = Host.SaveReportPath("选择保存位置", "错误报告-" + DateTime.Now.ToString("G").Replace("/", "-").Replace(":", ".").Replace(" ", "_") + ".zip"));
-                        if (address is null) return;
-                        FileUtils.Delete(address); Host.FeedbackInfo(); Logger.Instance.Flush();
-                        if (ExtraFiles is not null) OutputFiles.AddRange(ExtraFiles);
-                        foreach (string output in OutputFiles) {
-                            string name = PathUtils.GetLastPart(output); Encoding? encoding = null;
-                            switch (name) {
-                                case LauncherRuntimePaths.LatestLaunchScriptName:
-                                case "LatestLaunch.bat": name = "启动脚本.bat"; break;
-                                case LauncherRuntimePaths.LatestLogName:
-                                case "Log1.txt": name = "PCL 启动器日志.txt"; encoding = Encoding.UTF8; break;
-                                case "RawOutput.log": name = "游戏崩溃前的输出.txt"; encoding = Encoding.UTF8; break;
-                            }
-                            if (!FileUtils.Exists(output)) continue;
-                            string content = FileUtils.ReadAsString(output, encoding);
-                            content = Host.FilterUserName(Host.FilterAccessToken(content, name == "启动脚本.bat" ? 'F' : '*'), '*');
-                            FileUtils.Write(TempFolder + @"Report\" + name, content, encoding); Logger.Info($"导出错误报告文件：{name}");
-                        }
-                        FileUtils.CreateZipFromDirectory(address, TempFolder + @"Report\"); DirectoryUtils.Delete(TempFolder + @"Report\");
-                        Host.ExportedHint("错误报告已导出！"); Host.OpenExplorer(address);
-                    } catch (Exception error) { Logger.Error(error, "导出错误报告失败"); return; }
-                    break;
-            }
-            if (IsManualAnalyze) return;
+            return new(detail, changes, changesText, hasBaseline, DirectFile, OutputFiles.ToArray(),
+                Host.TempPath?.Invoke() ?? TempFolder, Host.NewUuid, Host.FilterUserName, Host.FilterAccessToken);
         }
+
         /// <summary>Returns the analyzed crash summary text without displaying modal UI dialogs.</summary>
         public string GetAnalysisSummary(bool isManualAnalyze = true) => GetAnalyzeResult(isManualAnalyze);
 

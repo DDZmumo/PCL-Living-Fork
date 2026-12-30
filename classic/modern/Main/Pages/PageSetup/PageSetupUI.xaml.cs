@@ -49,6 +49,8 @@ namespace PCL
             __LfAttachOwnHandles();
             this.InitializeComponent();
             _shellStyleSelector = FindShellStyleSelector(CardLauncher);
+            if (ClassicShellFactory.Host is { CanSwitch: false } && _shellStyleSelector?.Parent is FrameworkElement row)
+                row.Visibility = Visibility.Collapsed;
             if (_shellStyleSelector is not null && PCLLF.Classic.ClassicFrontend.HasLiveSwitch)
                 _shellStyleSelector.ToolTip = LauncherText.Get("更改后立即切换界面。");
             // 界面样式 gets its own card with layout pictures; the original selector row stays as the setting's owner.

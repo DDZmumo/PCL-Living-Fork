@@ -13,6 +13,7 @@ public sealed class LegacyMinecraftInstanceHost<TInstance> where TInstance : cla
     internal bool CatalogOnly { get; init; }
     internal CancellationToken CatalogToken { get; init; }
     public Func<string> SelectedFolder = null!;
+    public Func<string, string, IDisposable>? ReserveRename;
     public Func<string, TInstance> CreateInstance = null!;
     public Func<string, TInstance?, string?> ReadString = null!;
     public Func<string, TInstance?, int> ReadInteger = null!;
@@ -27,7 +28,8 @@ public sealed class LegacyMinecraftInstanceHost<TInstance> where TInstance : cla
     public Action<string, IReadOnlyDictionary<string, string?>>? WriteInstanceCache;
     public Action<string> ClearIniCache = null!;
     public Action<TInstance> ClearInstanceSettingsCache = null!;
-    public Func<bool> OnUiThread = null!;
+    // A host may allow one delayed read of an incomplete file. No dispatcher is required.
+    public Func<bool>? AllowJsonRetry;
     public Func<string> ImagePath = null!;
     public Func<string?, string?> NormalizeResourceUri = null!;
     public Func<string?, string?> LogoForStorage = null!;
@@ -40,7 +42,7 @@ public sealed class LegacyMinecraftHost<TInstance, TFolder, TLibrary, TNetFile, 
     public Func<bool> ModpackEnabled = null!;
     public Func<string> PackFolder = null!;
     public Func<List<TFolder>> PackFolders = null!;
-    // Preserve the original module's public fields and private reflection entry points as the only state.
+    public Applications.InstanceSelectionApplicationService<TInstance>? Selection;
     public Func<string?> FolderCache = null!;
     public Action<string> StoreFolderCache = null!;
     public Func<List<TFolder>> Folders = null!;
@@ -69,6 +71,9 @@ public sealed class LegacyMinecraftHost<TInstance, TFolder, TLibrary, TNetFile, 
     public Func<string> TempFolder = null!;
     public Func<string> PureFolder = null!;
     public Func<string> OsVersion = null!;
+    // Existing desktop profiles retain the exact Windows rule evaluator.
+    public Func<JToken?, bool>? PlatformRules;
+    public string NativePlatform = "windows";
     public Func<int> NextUuid = null!;
     public Func<TInstance, bool, string, TNetFile?> ClientJar = null!;
     public Func<IEnumerable<string>, string, FileChecker, TNetFile> CreateNetFile = null!;
@@ -138,26 +143,6 @@ public sealed class LegacyMinecraftInstanceLease {
     public IWorker Worker = null!;
     public bool BlocksNavigation;
 }
-public sealed class LegacyMinecraftInstanceLocks(ConcurrentDictionary<string, LegacyMinecraftInstanceLease> lockedPaths) {
-    public bool IsAnyLocked => !lockedPaths.IsEmpty;
-    public bool TryAcquire(IWorker worker, string instancePath) => Acquire(worker, instancePath, true);
-    public bool TryAcquireSnapshot(IWorker worker, string instancePath) => Acquire(worker, instancePath, false);
-    private bool Acquire(IWorker worker, string instancePath, bool blocksNavigation) {
-        instancePath = PathUtils.ForCompare(instancePath);
-        LegacyMinecraftInstanceLease held = new() { Worker = worker, BlocksNavigation = blocksNavigation };
-        if (!lockedPaths.TryAdd(instancePath, held)) return false;
-        worker.Stopped += () => ((ICollection<KeyValuePair<string, LegacyMinecraftInstanceLease>>)lockedPaths).Remove(new KeyValuePair<string, LegacyMinecraftInstanceLease>(instancePath, held));
-        return true;
-    }
-    public bool IsLocked(string? instancePath) => instancePath != null && lockedPaths.ContainsKey(PathUtils.ForCompare(instancePath));
-    public void Release(IWorker worker, string instancePath) {
-        string path = PathUtils.ForCompare(instancePath);
-        if (lockedPaths.TryGetValue(path, out LegacyMinecraftInstanceLease? held) && ReferenceEquals(held.Worker, worker))
-            ((ICollection<KeyValuePair<string, LegacyMinecraftInstanceLease>>)lockedPaths).Remove(new KeyValuePair<string, LegacyMinecraftInstanceLease>(path, held));
-    }
-    public bool BlocksNavigation(string? instancePath) => instancePath != null && lockedPaths.TryGetValue(PathUtils.ForCompare(instancePath), out LegacyMinecraftInstanceLease? held) && held.BlocksNavigation;
-}
-
 internal static class LegacyMinecraftCodes {
     public static T Value<T>(int value) where T : struct, Enum => (T)Enum.ToObject(typeof(T), value);
     public static int Number<T>(T value) where T : struct, Enum => Convert.ToInt32(value);

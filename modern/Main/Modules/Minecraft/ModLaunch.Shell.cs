@@ -1,11 +1,10 @@
 using System;
-using LaunchHost = global::PCLCS.LegacyLaunchHost<global::PCL.ModMinecraft.McInstance, global::PCL.ModLaunch.McLaunchOptions, global::PCL.ModLaunch.McLoginData, global::PCL.ModLaunch.McLoginServer, global::PCL.ModLaunch.McLoginMs, global::PCL.ModLaunch.McLoginLegacy, global::PCL.ModWatcher.Watcher>;
 
 namespace PCL
 {
     public static partial class ModLaunch
     {
-        private static void BindLaunchShell(LaunchHost host)
+        private static void BindLaunchShell(DesktopLaunchHost host)
         {
             host.RefreshButtons = FormMain.RefreshRecentWorldVisibility;
             host.RefreshPageAfterSwitch = () => FormMain.RefreshLaunchAccount(false, false);

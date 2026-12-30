@@ -42,12 +42,26 @@ def main():
     assert not any("strategy" in job or "continue-on-error" in job for job in jobs.values())
     assert jobs["wpf"]["runs-on"] == "windows-latest"
     commands = [step["run"] for step in jobs["wpf"]["steps"] if "run" in step]
-    assert commands == ["python scripts/Test-LocalCi.py --config Release --suite facade --facade-group instance-list-scan"]
+    assert len(commands) == 3
+    cold = commands.pop(0)
+    assert "'ModernOnly','ClassicOnly'" in cold and "-ShellFlavor $flavor -Slim" in cold
+    assert "Test-NativeLauncherSmoke.ps1 -ExecutablePath $exe -ShellFlavor $flavor" in cold
+    assert commands[0].startswith("python scripts/Test-LocalCi.py --config Release ")
+    assert commands[1] == "python scripts/Test-LocalCi.py --config Release --suite shells"
+    for suite in ("headless", "wpf", "native", "architecture", "facade"):
+        assert "--suite " + suite in commands[0]
+    for group in ("instance-list-scan", "application-services", "classic-shell", "glass-shell", "shell-navigation", "shell-roundtrip",
+                  "account-ui", "glass-account-ui", "file-tasks", "custom-content-security", "about-links", "agent-chat-ui",
+                  "visual-assets", "latest-download-tiles", "agent-privacy", "world-preview", "schematic-preview", "preview-navigation", "terracotta-lobby", "shell-switch-memory", "shell-music-handoff"):
+        assert "--facade-group " + group in commands[0]
     assert jobs["scope"]["outputs"]["headless"] == "${{ toJSON(steps.plan.outputs.wpf == 'true' || steps.plan.outputs.release == 'true') }}"
     assert jobs["headless"]["runs-on"] == "ubuntu-latest"
     assert jobs["headless"]["steps"][0]["with"]["submodules"] == "true"
     commands = [step["run"] for step in jobs["headless"]["steps"] if "run" in step]
-    assert commands == ["env -u DISPLAY -u WAYLAND_DISPLAY python3 scripts/Test-LocalCi.py --suite headless"]
+    assert len(commands) == 1 and commands[0].startswith("env -u DISPLAY -u WAYLAND_DISPLAY python3 scripts/Test-LocalCi.py --suite headless ")
+    for flag in ("--suite portable", "--suite architecture", "--group foundation", "--group validation-loaders",
+                 "--group world-backups", "--group instance-clone", "--group environment-history", "--group mmc-transactions"):
+        assert flag in commands[0]
     assert not any("secrets" in job for key, job in jobs.items() if key != "release")
     release = jobs["release"]
     assert release["uses"] == "./.github/workflows/native-main.yml"
@@ -101,7 +115,11 @@ def main():
     assert "actions/setup-java" not in str(native)
     local = runpy.run_path(str(ROOT / "scripts/Test-LocalCi.py"))
     assert "headless" in local["SUITES"] and local["HEADLESS"] == Path("PCLLF.Headless/PCLLF.Headless.csproj")
-    assert local["MAIN"] == "modern/Main/PCL-Living-Fork.Modern.csproj"
+    assert local["MAIN"] == "desktop/Host/PCLLF.WpfHost.csproj"
+    assert local["MAIN"] in steps["main"]["run"] and local["MAIN"] in steps["package"]["run"]
+    assert local["FRONTENDS"] == {"Modern": "modern/Main/PCL-Living-Fork.Modern.csproj",
+                                  "Classic": "classic/modern/Main/PCLLF.Classic.csproj"}
+    assert "PCLLF.$flavor.dll" in steps["resources"]["run"] and "'Modern','Classic'" in steps["resources"]["run"]
     assert {"launcher-lifecycle", "launch-process", "account-ui", "glass-window", "updater", "pack-root-install",
             "classic-shell", "onboarding-backend", "resource-detail-loader-filters"}.issubset(local["REVIEW"])
     assert set(local["EXPLICIT"]) == {"glass-onboarding-tour", "launch-relaunch", "mmc-launch-replay", "mmc-phase2-launch"}

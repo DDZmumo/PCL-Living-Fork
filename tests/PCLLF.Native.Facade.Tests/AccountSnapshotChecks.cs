@@ -98,7 +98,7 @@ internal static class AccountSnapshotChecks {
         var previousContext = SynchronizationContext.Current;
         try {
             SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext());
-            Native.Set(service, "library", new Lazy<SkinLibraryStore>(() => store));
+            Native.Set(service, "library", new Lazy<SkinLibraryService>(() => new(store, LauncherApplicationServices.Session.Accounts)));
             using var view = new GlassLauncherView();
             using var page = new GlassAccountWorkspace(view);
             page.Open();

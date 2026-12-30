@@ -77,6 +77,7 @@ public sealed class ModFileInstall {
         string root = System.IO.Path.GetDirectoryName(destination)!;
         if (!IsModFile(destination) || !Directory.Exists(root)) throw new IOException("模组下载目录已不存在或目标扩展名不正确。");
         NoLinks(root); NoLinks(downloaded);
+        var directory = Applications.DirectoryBinding.Capture(root);
         string key = Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(root.ToUpperInvariant())));
         using var mutex = new Mutex(false, @"Local\PCLLF.ModInstall." + key);
         bool owned = false;
@@ -85,11 +86,13 @@ public sealed class ModFileInstall {
                 token.ThrowIfCancellationRequested();
                 try { owned = mutex.WaitOne(50); } catch (AbandonedMutexException) { owned = true; }
             }
-            return Commit(downloaded, destination, root, token, progress, enable);
+            directory.Validate();
+            return Commit(downloaded, destination, root, token, progress, enable, directory);
         } finally { if (owned) mutex.ReleaseMutex(); }
     }
 
-    private ModFileInstallResult Commit(string downloaded, string destination, string root, CancellationToken token, Action<int,int>? progress, bool enable) {
+    private ModFileInstallResult Commit(string downloaded, string destination, string root, CancellationToken token,
+        Action<int,int>? progress, bool enable, Applications.DirectoryBinding directory) {
         HashSet<string>? incoming;
         string incomingHash;
         using (var evidence = new FileStream(downloaded, FileMode.Open, FileAccess.Read, FileShare.Read)) {
@@ -118,8 +121,11 @@ public sealed class ModFileInstall {
         if (Conflicts(destination))
             throw new IOException("目标存在同名文件，但无法确认是同一模组；已保留原文件，请选择其他文件名。");
         string stage = System.IO.Path.Combine(root, ".pcl-mod-install-" + Guid.NewGuid().ToString("N"));
+        using var replacing = ResourceUpdateLocks.BeginReplace(existing.Select(file => file.Path).Append(destination));
+        directory.Validate();
         NoLinks(root);
-        Directory.CreateDirectory(stage);
+        MmcOwnedImportReservation.CreateExclusiveDirectory(stage);
+        var stageOwner = Applications.DirectoryBinding.Capture(stage);
         string payload = System.IO.Path.Combine(stage, "incoming.jar");
         var moved = new List<(string Original, string Backup, string Hash)>();
         bool installed = false, keepStage = false;
@@ -132,6 +138,8 @@ public sealed class ModFileInstall {
             }
             if (Hash(payload, token) != incomingHash) throw new IOException("模组下载文件在安装期间发生变化。");
             for (int index = 0; index < existing.Count; index++) {
+                directory.Validate();
+                stageOwner.Validate();
                 token.ThrowIfCancellationRequested(); var file = existing[index]; NoLinks(file.Path);
                 if (Hash(file.Path, token) != file.Hash) throw new IOException("已有模组在检查后发生变化，已停止替换。");
                 string backup = System.IO.Path.Combine(stage, index + ".previous");
@@ -139,6 +147,10 @@ public sealed class ModFileInstall {
                 progress?.Invoke(index + 1, existing.Count);
             }
             token.ThrowIfCancellationRequested(); NoLinks(root);
+            directory.Validate();
+            stageOwner.Validate();
+            if (Hash(payload, token) != incomingHash) throw new IOException("暂存模组在发布前发生变化。");
+            token.ThrowIfCancellationRequested();
             File.Move(payload, destination); installed = true;
             return new(destination, existing.Count, incoming is not null);
         } catch (Exception failure) {
@@ -148,7 +160,14 @@ public sealed class ModFileInstall {
                 else { keepStage = true; errors.Add(new IOException("新模组已被其他程序修改，未覆盖这些修改。")); }
             }
             foreach (var file in moved.AsEnumerable().Reverse()) {
-                try { File.Move(file.Backup, file.Original); }
+                try {
+                    directory.Validate();
+                    stageOwner.Validate();
+                    NoLinks(file.Backup);
+                    if (Hash(file.Backup, CancellationToken.None) != file.Hash)
+                        throw new IOException("原模组备份已被修改，请手动检查。");
+                    File.Move(file.Backup, file.Original);
+                }
                 catch (Exception rollback) { keepStage = true; errors.Add(rollback); }
             }
             if (keepStage) throw new AggregateException("恢复旧模组未完成，原文件备份保留在：" + stage, errors);
@@ -157,6 +176,8 @@ public sealed class ModFileInstall {
             // Only this transaction's verified direct child is recursively cleaned.
             if (!keepStage && Directory.Exists(stage)) {
                 try {
+                    directory.Validate();
+                    stageOwner.Validate();
                     string full = Full(stage);
                     if (!string.Equals(System.IO.Path.GetDirectoryName(full), root, StringComparison.OrdinalIgnoreCase) ||
                         !System.IO.Path.GetFileName(full).StartsWith(".pcl-mod-install-", StringComparison.Ordinal)) throw new IOException("无效的模组事务目录。");

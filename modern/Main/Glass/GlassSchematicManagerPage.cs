@@ -47,6 +47,7 @@ internal sealed class GlassSchematicManagerPage : Grid, IDisposable
         Children.Add(_files);
     }
 
+    internal string? SelectedInstancePath => _selected?.PathVersion;
     internal ScrollViewer? Scroll => _files.ActiveScroll;
     internal bool ClosePreview() => _files.CloseSchematicPreview();
 

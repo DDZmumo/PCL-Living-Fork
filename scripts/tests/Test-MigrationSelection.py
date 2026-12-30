@@ -78,6 +78,13 @@ def main() -> int:
         expect(cli(case["paths"]), case["scope"], case["native"], "pack update: " + case["label"], case["paths"])
     for path in GOLD["nativeOnlyPaths"]:
         expect(cli([path]), "no-checks", True, "native-only: " + path, [path])
+    for path, slim in (
+        ("desktop/Shared/Main/Modules/Base/ModBase.cs", True),
+        ("desktop/Shared/Main/app.manifest", True),
+        ("desktop/Shared/Main/Images/Branding/LivingPCL.ico", False),
+        ("desktop/Shared/Presentation/NativeWpf/Utils/WindowsUtils.cs", False),
+    ):
+        expect(cli([path]), "no-checks", True, "shared desktop source: " + path, [path], public_slim=slim)
     for path in ("scripts/tests/Test-MigrationSelection.py", "scripts/tests/MigrationSelection.golden.json"):
         expect(cli([path]), "no-checks", False, "routing self-check only: " + path, [path])
     for path in ("scripts/Test-NativeUpdateBridge.ps1", "scripts/native-upgrade/NativeUpdateFixture.cs", "scripts/tests/Test-BridgePayloadIdentity.ps1"):

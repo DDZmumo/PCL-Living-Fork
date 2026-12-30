@@ -15,6 +15,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../PCLLF.Platform.Windows/PCLLF.Platform.Windows.csproj" />
     <ProjectReference Include="../modern/Core/PCLLF.Core.csproj" />
     <Reference Include="Imazen.WebP">
       <HintPath>../Plain Craft Launcher 2/Resources/Imazen.WebP.dll</HintPath>

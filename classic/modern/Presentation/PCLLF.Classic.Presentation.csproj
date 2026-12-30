@@ -117,22 +117,22 @@
     <Compile Include="../../presentation/Window/LegacyMainWindowLifecycle.cs" />
     <Compile Include="../../presentation/Window/LegacyMainWindowNavigation.cs" />
     <Compile Include="../../presentation/Window/LegacyMainWindowStatics.cs" />
-    <Compile Include="../../../modern/Presentation/NativeWpf/Controls/ModernTooltipService.cs">
+    <Compile Include="../../../desktop/Shared/Presentation/NativeWpf/Controls/ModernTooltipService.cs">
       <Link>NativeWpf/Controls/ModernTooltipService.cs</Link>
     </Compile>
-    <Compile Include="../../../modern/Presentation/NativeWpf/Extensions/WpfExtensions.cs">
+    <Compile Include="../../../desktop/Shared/Presentation/NativeWpf/Extensions/WpfExtensions.cs">
       <Link>NativeWpf/Extensions/WpfExtensions.cs</Link>
     </Compile>
-    <Compile Include="../../../modern/Presentation/NativeWpf/General/Dialogs.cs">
+    <Compile Include="../../../desktop/Shared/Presentation/NativeWpf/General/Dialogs.cs">
       <Link>NativeWpf/General/Dialogs.cs</Link>
     </Compile>
-    <Compile Include="../../../modern/Presentation/NativeWpf/LegacyConverterAliases.cs">
+    <Compile Include="../../../desktop/Shared/Presentation/NativeWpf/LegacyConverterAliases.cs">
       <Link>NativeWpf/LegacyConverterAliases.cs</Link>
     </Compile>
-    <Compile Include="../../../modern/Presentation/NativeWpf/Main.cs">
+    <Compile Include="../../../desktop/Shared/Presentation/NativeWpf/Main.cs">
       <Link>NativeWpf/Main.cs</Link>
     </Compile>
-    <Compile Include="../../../modern/Presentation/NativeWpf/Utils/WindowsUtils.cs">
+    <Compile Include="../../../desktop/Shared/Presentation/NativeWpf/Utils/WindowsUtils.cs">
       <Link>NativeWpf/Utils/WindowsUtils.cs</Link>
     </Compile>
     <Compile Include="../../presentation/Dialogs/MessageDialogController.cs" />
@@ -148,7 +148,7 @@
     <Compile Include="../../presentation/Accounts/LegacyLoginPages.cs" />
     <Compile Include="../../presentation/Accounts/LegacySkinControl.cs" />
     <Compile Include="../../../presentation/Foundation/LegacyBaseUi.cs" />
-    <Compile Include="../../presentation/Foundation/LegacyBaseXaml.cs" />
+    <Compile Include="../../../desktop/Shared/Features/Markup/Presentation/LegacyBaseXaml.cs" Link="Foundation/LegacyBaseXaml.cs" />
     <Compile Include="../../../presentation/Foundation/LegacyColor.cs" />
     <Compile Include="../../../presentation/Foundation/LegacyRect.cs" />
     <Compile Include="../../../presentation/Foundation/LegacyThemeHost.cs" />

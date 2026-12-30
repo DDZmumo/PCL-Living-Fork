@@ -322,11 +322,10 @@ internal sealed class GlassLocalResourcesPage : ContentControl, IDisposable
     private void ShowWorldPreview(InstanceResourceEntry entry)
     {
         if (!_active || _controller.Owner is not { } owner || !entry.IsDirectory) return;
+        var preview = new GlassWorldExplorerPage(owner, entry, () => CloseSchematicPreview(), _window.OpenWorldExplorer);
         CloseSchematicPreview();
         _previewReturnOffset = Scroll.VerticalOffset;
-        _worldPreview = new GlassWorldPreview(owner,entry,()=>CloseSchematicPreview(),
-            request=>_window.PageChange(new FormMain.PageStackData {Page=FormMain.PageType.Other,Additional=request},
-                FormMain.PageSubType.OtherWorldExplorer));
+        _worldPreview = preview;
         Content = _worldPreview;
         PlayEnter(_worldPreview, MotionTokens.PageTravel * 1.5, MotionTokens.RevealScale, 300);
         _window.RefreshBackToTop();
@@ -335,9 +334,10 @@ internal sealed class GlassLocalResourcesPage : ContentControl, IDisposable
     private void ShowSchematicPreview(InstanceResourceEntry entry)
     {
         if (!_active || _controller.Owner is not { } owner || entry.IsDirectory) return;
+        var preview = new GlassSchematicPreview(owner, entry, () => CloseSchematicPreview());
         CloseSchematicPreview();
         _previewReturnOffset = Scroll.VerticalOffset;
-        _schematicPreview = new GlassSchematicPreview(owner, entry, () => CloseSchematicPreview());
+        _schematicPreview = preview;
         Content = _schematicPreview;
         // The preview rises in and grows slightly into place; its model then plays its own entrance.
         PlayEnter(_schematicPreview, MotionTokens.PageTravel * 1.5, MotionTokens.RevealScale, 300);

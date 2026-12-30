@@ -114,8 +114,8 @@ namespace PCL
         {
             ApplicationStartTick = new Func<global::System.Int64>(() => global::PCL.ModBase.ApplicationStartTick),
             Milliseconds = global::PCL.ModBase.GetTimeMs,
-            AvailablePhysicalMemory = new Func<global::System.UInt64>(() => global::PCL.My.MyWpfExtension.Computer.Info.AvailablePhysicalMemory),
-            ReadHardware = new Func<global::System.Object>(() => global::MeloongCore.RegistryUtils.TryRead(@"HKEY_LOCAL_MACHINE\SYSTEM\HardwareConfig", "LastConfig", "Unknown")),
+            AvailablePhysicalMemory = new Func<global::System.UInt64>(() => global::PCL.LauncherApplicationServices.Memory.AvailablePhysicalMemory),
+            ReadHardware = new Func<global::System.Object>(() => global::PCLCS.LegacySettingsRegistryStore.ReadHardwareIdentifier()),
             ReadSeed = new Func<global::System.String>(() => global::PCL.Settings.Get<string>("Identify")),
             WriteSeed = new Action<global::System.String>(Value => global::PCL.Settings.Set("Identify", Value)),
             SourceIdentify = global::PCL.Settings.GetPclSourceIdentify,

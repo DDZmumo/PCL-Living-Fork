@@ -73,9 +73,13 @@ var logicalNames=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 XElement assetGroup=new("ItemGroup");var assets=new List<object>();
 foreach(XElement item in project.Descendants().Where(element=>element.Name.LocalName=="Resource")) {
     string include=(string?)item.Attribute("Include")??throw new InvalidDataException("Native Resource requires an explicit Include.");
-    string logical=item.Elements().FirstOrDefault(element=>element.Name.LocalName=="Link")?.Value??include;
-    logical=logical.Replace('\\','/');
-    if(string.IsNullOrWhiteSpace(include) || include.IndexOfAny(new[]{'*','?','$','%'})>=0 ||
+    // MSBuild supports Link both as inline metadata and as a child element.
+    // Record the logical WPF key, never the relative path to a shared source.
+    var children=item.Elements().Where(element=>element.Name.LocalName=="Link").ToArray();
+    var links=item.Attributes("Link").Select(a=>a.Value).Concat(children.Select(e=>e.Value)).ToArray();
+    string logical=(links.FirstOrDefault()??include).Replace('\\','/');
+    if(links.Length>1 || children.Attributes("Condition").Any() || string.IsNullOrWhiteSpace(logical) ||
+       string.IsNullOrWhiteSpace(include) || include.IndexOfAny(new[]{'*','?','$','%'})>=0 ||
        item.AncestorsAndSelf().Attributes("Condition").Any() || !logicalNames.Add(logical)) throw new InvalidDataException("Ambiguous or conditional native resource inventory: "+include);
     string source=ResolveFile(Path.Combine(Path.GetDirectoryName(projectPath)!,include));byte[] bytes=File.ReadAllBytes(source);
     if(bytes.Length==0) throw new InvalidDataException("Empty native pack asset: "+logical);

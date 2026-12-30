@@ -34,6 +34,8 @@ public static class LocalModInstall {
         CheckAllowed(token);
         string logical = Absolute(gameFolder), game = MmcCanonicalPaths.ForTrustedRoot(logical);
         string mods = Path.Combine(game, "mods");
+        var root = Applications.DirectoryBinding.Capture(logical);
+        var destination = Directory.Exists(mods) ? Applications.DirectoryBinding.Capture(mods) : null;
         // Pack updates exclude root-level .pcl-* paths. Keep both candidates and
         // recovery copies outside the live content trees, on the same volume as mods.
         string stage = Path.Combine(game, ".pcl-local-install-" + Guid.NewGuid().ToString("N"));
@@ -64,7 +66,8 @@ public static class LocalModInstall {
         if (conflicts.Length != 0 && !confirmOverwrite(conflicts)) return null;
         CheckAllowed(token);
         CheckFolders();
-        Directory.CreateDirectory(stage);
+        MmcOwnedImportReservation.CreateExclusiveDirectory(stage);
+        var stageOwner = Applications.DirectoryBinding.Capture(stage);
         bool committed = false;
         try {
             foreach (Candidate item in candidates) {
@@ -90,6 +93,7 @@ public static class LocalModInstall {
             foreach (Candidate item in candidates)
                 if (item.Staged is not null) Cleanup(item.Staged.Dispose);
             Cleanup(() => {
+                stageOwner.Validate();
                 MmcInstancePaths.EnsureNoLinks(stage);
                 foreach (Candidate item in candidates) {
                     if (committed && item.OriginalHash is not null) Cleanup(() => retireBackup(item.Backup));
@@ -100,6 +104,8 @@ public static class LocalModInstall {
         }
 
         void CheckFolders() {
+            root.Validate();
+            destination?.Validate();
             if (!Directory.Exists(game) || !Names.Equals(game, MmcCanonicalPaths.ForTrustedRoot(logical)))
                 throw new IOException(LauncherText.Get("游戏目录已变化，请重新安装 Mod。"));
             MmcInstancePaths.EnsureNoLinks(stage);
@@ -113,10 +119,13 @@ public static class LocalModInstall {
             CheckAllowed(token);
             CheckFolders();
             Directory.CreateDirectory(mods);
+            destination ??= Applications.DirectoryBinding.Capture(mods);
             int attempted = 0;
             try {
                 foreach (Candidate item in candidates) {
                     CheckAllowed(token);
+                    destination.Validate();
+                    stageOwner.Validate();
                     MmcInstancePaths.EnsureNoLinks(stage);
                     MmcInstancePaths.EnsureNoLinks(mods);
                     if (RegularFile(item.Target) != (item.OriginalHash is not null) ||
@@ -136,7 +145,7 @@ public static class LocalModInstall {
             } catch (Exception failure) {
                 var errors = new List<Exception> { failure };
                 for (int i = attempted - 1; i >= 0; --i) {
-                    try { Restore(candidates[i]); }
+                    try { destination.Validate(); stageOwner.Validate(); Restore(candidates[i]); }
                     catch (Exception error) { errors.Add(error); }
                 }
                 if (errors.Count > 1) throw new AggregateException(LauncherText.Format("部分 Mod 未能自动恢复，请检查原件和备份：{0}", stage), errors);

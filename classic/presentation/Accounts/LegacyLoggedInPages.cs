@@ -1,13 +1,10 @@
 using System;
 using System.Collections.Generic;
-using System.Net;
-using System.Net.Http;
-using System.Threading;
 using System.Windows;
 using MeloongCore;
 using MeloongCore.Extensions;
 using Microsoft.VisualBasic.CompilerServices;
-using Newtonsoft.Json.Linq;
+using PCLCS.Applications;
 using PCLCS.Validation;
 using PCLLF.Presentation.Controls;
 
@@ -19,10 +16,9 @@ public sealed class LegacyLoggedInView {
     public Action StartSkin = null!, OpenEditMenu = null!, OpenSkinMenu = null!, SaveSkin = null!, RefreshSkin = null!, ChangeCape = null!;
     public Func<FrameworkElement> EditButton = null!, ExitButton = null!, ButtonsPanel = null!;
     public Func<bool> EditMenuOpen = null!, SkinMenuOpen = null!, DataMouseOver = null!;
-    public Func<LegacySelectedSkin> SelectSkin = null!;
-    public Action<string> ReloadSkinCache = null!;
+    public Func<SkinLibraryTexture?> SelectSkin = null!;
+    public Action RefreshUploadedSkin = null!;
 }
-public sealed class LegacySelectedSkin { public bool IsVaild, IsSlim; public string LocalFile = null!; }
 
 public sealed class LegacyLoggedInPage<TLegacy, TMs, TServer> {
     private readonly LegacyLoginHost<TLegacy, TMs, TServer> host;
@@ -37,15 +33,6 @@ public sealed class LegacyLoggedInPage<TLegacy, TMs, TServer> {
         if (kind == "MsV2") return;
         view.SetEmail(host.ReadString("Cache" + kind + "Username")); view.ShowEmail(!host.ReadBoolean("UiLauncherEmail"));
         if (kind == "Auth") Loaded();
-    }
-    public TMs GetMsLoginData() {
-        Dictionary<string, object?> cached = host.AccountSnapshot("CacheMsV2");
-        if (host.MsLogin.State() == LegacyLoginTaskState.Finished) return host.CreateMs(new LegacyLoginInput {
-            PopulateMsBasic = true, PopulateMsFull = true,
-            RefreshToken = Conversions.ToString(cached["CacheMsV2OAuthRefresh"]), UserName = Conversions.ToString(cached["CacheMsV2Name"]),
-            AccessToken = Conversions.ToString(cached["CacheMsV2Access"]), Uuid = Conversions.ToString(cached["CacheMsV2Uuid"]), ProfileJson = Conversions.ToString(cached["CacheMsV2ProfileJson"])
-        });
-        return host.CreateMs(new LegacyLoginInput { PopulateMsBasic = true, RefreshToken = Conversions.ToString(cached["CacheMsV2OAuthRefresh"]), UserName = Conversions.ToString(cached["CacheMsV2Name"]) });
     }
     public TServer GetServerLoginData() {
         Dictionary<string, object?> cached = host.AccountSnapshot("Cache" + kind);
@@ -100,43 +87,40 @@ public sealed class LegacyLoggedInPage<TLegacy, TMs, TServer> {
         if (kind == "Nide") host.OpenWebsite("https://login.mc-user.com:233/" + (host.HasSelectedInstance() ? host.ReadInstanceString("VersionServerNide") : host.ReadString("CacheNideServer")) + "/skin");
         else { string address = host.HasSelectedInstance() ? host.ReadInstanceString("VersionServerAuthRegister") : host.ReadString("CacheAuthServerRegister"); if (string.IsNullOrEmpty(new LegacyValidateHttp().Validate(address))) host.OpenWebsite(address.Replace("/auth/register", "/user/closet")); }
     }
-    public void SkinEditClick(Func<TMs> GetLoginData) {
+    public async void SkinEditClick() {
         if (isChanging) { host.Hint("正在更改皮肤中，请稍候！", LegacyLoginHint.Default); return; }
-        if (host.MainLogin.State() == LegacyLoginTaskState.Failed) { host.Hint("登录失败，无法更改皮肤！", LegacyLoginHint.Red); return; }
-        LegacySelectedSkin info = view.SelectSkin(); if (!info.IsVaild) return;
-        host.Hint("正在更改皮肤……", LegacyLoginHint.Default); isChanging = true;
-        host.RunInNewThread(() => EditSkin(info, GetLoginData), "Ms Skin Upload");
-    }
-    private void EditSkin(LegacySelectedSkin info, Func<TMs> GetLoginData) {
-    Retry:
+        isChanging = true;
         try {
-            while (host.MsLogin.State() == LegacyLoginTaskState.Loading) Thread.Sleep(10);
-            if (host.MsLogin.State() == LegacyLoginTaskState.Failed) throw new Exception("登录失败", host.MsLogin.Error());
-            string token = host.ReadString("CacheMsV2Access"); string uuid = host.ReadString("CacheMsV2Uuid");
-            string result = host.RequestRetry("https://api.minecraftservices.com/minecraft/profile/skins", HttpMethod.Post,
-                new MultipartFormDataContent { { new StringContent(info.IsSlim ? "slim" : "classic"), "variant" }, { new ByteArrayContent(FileUtils.ReadAsBytes(info.LocalFile)), "file", PathUtils.GetLastPart(info.LocalFile) } }, null,
-                new Dictionary<string, string> { ["Authorization"] = "Bearer " + token, ["Accept"] = "*/*", ["User-Agent"] = "MojangSharp/0.1" });
-            if (result.Contains("request requires user authentication")) { host.Hint("正在重新登录，将在登录后自动更改皮肤……", LegacyLoginHint.Default); host.MsLogin.Start(GetLoginData(), true); goto Retry; }
-            Logger.Info("皮肤修改返回值：\r\n" + result); JObject json = (JObject)result.DeserializeJson()!;
-            if (json.ContainsKey("errorMessage")) throw new Exception(json["errorMessage"]!.ToString());
-            foreach (JObject skin in json["skins"]!) if (skin["state"]!.ToString() == "ACTIVE") { view.ReloadSkinCache((string)skin["url"]!); return; }
-            throw new Exception("未知错误（" + result + "）");
+            // A modal file picker can pump account changes. Pin the target before opening it.
+            var edit = host.BeginAppearance();
+            var texture = view.SelectSkin();
+            if (texture is null) return;
+            host.Hint("正在更改皮肤……", LegacyLoginHint.Default);
+            await edit.UploadAsync(texture);
+            if (!edit.IsCurrent) return;
+            view.RefreshUploadedSkin();
+            host.Hint("更改皮肤成功！", LegacyLoginHint.Green);
+        } catch (OperationCanceledException) {
+            host.Hint("更改皮肤已取消。", LegacyLoginHint.Default);
         } catch (Exception error) {
-            if (error is HttpRequestCodeException request) {
-                if (request.StatusCode == HttpStatusCode.BadRequest) {
-                    Logger.Warn(error, "更改皮肤时遭遇 400 错误");
-                    if (request.Response?.Contains("\"error\"") == true) { host.Hint("更改皮肤失败：" + request.Response.DeserializeJson()!["error"]!.ToString(), LegacyLoginHint.Red); return; }
-                    else if (request.Response?.Contains("\"errorMessage\"") == true) { host.Hint("更改皮肤失败：" + request.Response.DeserializeJson()!["errorMessage"]!.ToString(), LegacyLoginHint.Red); return; }
-                } else if (request.StatusCode == HttpStatusCode.Unauthorized) { Logger.Warn(error, "更改皮肤时遭遇 401 错误"); host.Hint("正在重新登录，将在登录后自动更改皮肤……", LegacyLoginHint.Default); host.MsLogin.Start(GetLoginData(), true); goto Retry; }
-            } else if (error.IsBadNetwork()) host.Hint("更改皮肤失败：连接 Mojang 服务器超时，请稍后再试，或使用 VPN 改善网络环境", LegacyLoginHint.Red);
+            if (error.IsBadNetwork()) host.Hint("更改皮肤失败：连接 Mojang 服务器超时，请稍后再试，或使用 VPN 改善网络环境", LegacyLoginHint.Red);
             else Logger.Error(error, "更改皮肤失败", LogBehavior.Toast);
         } finally { isChanging = false; }
     }
     public void SaveSkin() => view.SaveSkin();
     public void RefreshSkin() => view.RefreshSkin();
     public void ChangeCape() => view.ChangeCape();
-    public void RefreshCape(Func<TMs> GetLoginData) => host.RunInThread(() => {
-        try { host.Hint("正在刷新披风列表……", LegacyLoginHint.Default); if (host.Launch.State() == LegacyLoginTaskState.Loading) host.MsLogin.Wait(null, false); else host.MsLogin.Wait(GetLoginData(), true); host.Hint("已刷新披风列表！", LegacyLoginHint.Green); }
-        catch (Exception error) { Logger.Error(error, "刷新披风列表失败", LogBehavior.Toast); }
-    });
+    public async void RefreshCape() {
+        if (isChanging) return;
+        isChanging = true;
+        try {
+            var edit = host.BeginAppearance();
+            host.Hint("正在刷新披风列表……", LegacyLoginHint.Default);
+            await edit.RefreshAsync();
+            if (edit.IsCurrent) host.Hint("已刷新披风列表！", LegacyLoginHint.Green);
+        } catch (OperationCanceledException) {
+            host.Hint("刷新披风列表已取消。", LegacyLoginHint.Default);
+        } catch (Exception error) { Logger.Error(error, "刷新披风列表失败", LogBehavior.Toast); }
+        finally { isChanging = false; }
+    }
 }

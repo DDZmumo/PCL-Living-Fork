@@ -112,7 +112,11 @@ internal sealed class PackRootInstallChecksScope
         var libraries=installHost.LibraryFiles;installHost.LibraryFiles=(instance,folder)=>{Interlocked.Increment(ref LibraryAnalyses);return libraries(instance,folder);};
         var assets=installHost.AssetFiles;installHost.AssetFiles=(instance,hashCheck,loader,folder)=>{Interlocked.Increment(ref AssetAnalyses);return assets(instance,hashCheck,loader,folder);};
         var background=installHost.RunInThread;installHost.RunInThread=work=>{Interlocked.Increment(ref cleanupRunning);background(()=>{cleanupThreads.Add(Thread.CurrentThread);cleanupEvents.Enqueue("cleanup-enter "+DateTime.UtcNow.ToString("O"));try{work();}catch(Exception error){cleanupEvents.Enqueue(error.ToString());throw;}finally{cleanupEvents.Enqueue("cleanup-return "+DateTime.UtcNow.ToString("O"));Interlocked.Decrement(ref cleanupRunning);}});};
-        installHost.RefreshDownload=()=>{};installHost.RibbleDownload=()=>{};installHost.RefreshInstanceList=()=>{};
+        var desktop = Native.Field(typeof(ModDownloadLib), "Desktop").GetValue(null)!;
+        Set(desktop, "RefreshInstanceList", new Action(() => { }));
+        Set(desktop, "RefreshTask", new Action<bool>(standalone => {
+            Native.Check(!standalone, "A regular pack entered the standalone client import flow.");
+        }));
         installHost.Hint=(text,kind)=>Hints.Add((text,kind==1));installHost.Message=message=>{Messages.Add(message);return 1;};
         foreach(string field in new[]{"RetryRequest","LoaderRequest","NeoForge","ForgeList","SelectJava","ExtractResources","RunInNewThread","SaveFile","SelectFolder","OpenWebsite","BeforeMinecraftChange","CaptureEnvironment"})Guard(installHost,field);
         object packEngine=Native.Field(typeof(ModModpack),"Service").GetValue(null)!;packHost=Native.Get(packEngine,"host")!;
@@ -123,11 +127,11 @@ internal sealed class PackRootInstallChecksScope
         Set(packHost,"InstallGame",new Func<string,string,McComponents,string,List<ModLoader.LoaderBase>>((name,folder,components,gameFolder)=>{InstallGameCalls++;Native.Check(components.MinecraftVersion=="1.20.1"&&components.ModLoaderVersions.Count==0,"HMCL requested unexpected game components.");return install(name,folder,components,gameFolder);}));
         var start=(Action<ModLoader.LoaderBase,string>)Native.Get(packHost,"Start")!;
         Set(packHost,"Start",new Action<ModLoader.LoaderBase,string>((loader,folder)=>{var root=(ModLoader.LoaderCombo<string>)loader;Native.Check(root.GetType().Assembly==Native.Main,"Root combo must be genuine Main.");roots.Add(root);Starts++;foreach(var node in AllNodes(root))Observe(node);if(current?.Admission is AdmissionPause pause)Native.Check(admissionPauses.TryAdd(root,pause),"A root admission gate was reused.");start(loader,folder);}));
-        Set(packHost,"RefreshDownload",new Action(()=>{}));Set(packHost,"RibbleDownload",new Action(()=>{}));Set(packHost,"Hint",new Action<string,bool>((text,red)=>Hints.Add((text,red))));Set(packHost,"Message",new Func<ModpackMessage,int>(message=>{Messages.Add(message);return 1;}));
+        Set(packHost,"Hint",new Action<string,bool>((text,red)=>Hints.Add((text,red))));Set(packHost,"Message",new Func<ModpackMessage,int>(message=>{Messages.Add(message);return 1;}));
         Set(packHost, "CurseForgeUrls", (Func<string, IEnumerable<string>>)(url => [url]));
         Set(packHost, "ModMirror", (Func<string, string>)(url => url));
         Set(packHost, "TrackUrls", (Func<List<string>, string, ModLoaders, IEnumerable<string>>)((urls, _, _) => urls));
-        foreach(string field in new[]{"ModRequest","CurseForgeProjects","OpenExplorer","StartProcess","EndProgram","SelectPackFile","SelectInstallFolder","WaitOptiFine","OptiFineEntries","RibbleDownload"})Guard(packHost,field);
+        foreach(string field in new[]{"ModRequest","CurseForgeProjects","OfferLauncher","SelectPackFile","ConfirmDestination","WaitOptiFine","OptiFineEntries"})Guard(packHost,field);
     }
     private JObject Metadata { get; }
     private static string Sha(byte[] value)=>Convert.ToHexString(SHA1.HashData(value)).ToLowerInvariant();
@@ -171,6 +175,15 @@ internal sealed class PackRootInstallChecksScope
     }
     internal bool FabricProfileRequested => server.Requested("/fabric-profile.json");
     internal ModLoader.LoaderCombo<string> Start(InstallCase value){current=value;return ModModpack.ModpackInstall(value.Zip);}
+    internal IDisposable InterceptRecording(Action beforeRecord) {
+        var record = (Action<string, string, JObject?, string>)Native.Get(packHost, "RecordInstalled")!;
+        Set(packHost, "RecordInstalled", new Action<string, string, JObject?, string>((file, version, source, root) => {
+            beforeRecord();
+            record(file, version, source, root);
+        }));
+        return new RestoreRecording(() => Set(packHost, "RecordInstalled", record));
+    }
+    private sealed class RestoreRecording(Action restore) : IDisposable { public void Dispose() => restore(); }
 
     internal void SelectFolder(string folder) => files.SelectMinecraft(Path.TrimEndingDirectorySeparator(folder));
 
@@ -319,7 +332,13 @@ internal sealed class PackRootInstallChecksScope
             original.Log(error,message,level,behavior,filePath);
         }
     }
-    internal void Settle(ModLoader.LoaderCombo<string> root){Until(()=>AllNodes(root).All(loader=>loader.State!=ModBase.LoadState.Loading)&&TransientStopped(),"real root/cleanup/task/network producer barrier");ReportCompletion("settled "+root.Name);}
+    internal void Settle(ModLoader.LoaderCombo<string> root) {
+        Until(() => !root.HasPendingTaskbarWork && root.HasActiveWorkload == false &&
+            AllNodes(root).All(loader => loader.State != ModBase.LoadState.Loading) && TransientStopped(),
+            "real root/cleanup/task/network producer barrier");
+        LauncherApplicationServices.Session.Tasks.Refresh();
+        ReportCompletion("settled " + root.Name);
+    }
     internal void Finish() {
         Until(() => roots.All(root => AllNodes(root).All(loader => loader.State != ModBase.LoadState.Loading)) &&
             TransientStopped(), "all root/cleanup/task/network producer barrier");

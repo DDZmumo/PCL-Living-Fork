@@ -23,13 +23,17 @@ public sealed partial class LegacyLaunchLeft<TInstance, TAnimation> where TInsta
     public LegacyLaunchLeft(LegacyLaunchLeftView view, LegacyLaunchLeftHost<TInstance> host, LegacyLaunchAnimations<TAnimation> animation, Func<bool>? hasSkinSite = null) { this.view = view; this.host = host; this.animation = animation; this.hasSkinSite = hasSkinSite; }
     public bool InitialInstanceSelectionComplete => loadFinished;
 
-    public void Loaded(bool switching = false, Func<bool>? stillMounted = null) {
-        if (isLoaded) RefreshPage(true, false);
+    public void Loaded(bool switching = false, Func<bool>? stillMounted = null, bool restoreSelection = false) {
+        if (isLoaded) RefreshAccountPage(true, false, preserveProvider: restoreSelection);
         view.AprilPosition().X = 0; view.AprilPosition().Y = 0;
         if (isLoaded) return;
         isLoaded = true; host.ChangeAnimationControl(1);
-        host.BindListStates(RefreshButtonsUI); RefreshButtonsUI();
-        host.RunInNewThread(() => {
+        host.BindListStates(RefreshButtonsUI);
+        loadFinished = restoreSelection;
+        RefreshButtonsUI();
+        // A replacement already has local models from the shared session. Re-reading Version
+        // here would both reselect an explicitly cleared instance and replay login side effects.
+        if (!restoreSelection) host.RunInNewThread(() => {
             string? pack = null;
             if (!switching && FileUtils.Exists(host.BasePath() + "modpack.zip")) pack = host.BasePath() + "modpack.zip";
             if (!switching && FileUtils.Exists(host.BasePath() + "modpack.mrpack")) pack = host.BasePath() + "modpack.mrpack";
@@ -64,7 +68,7 @@ public sealed partial class LegacyLaunchLeft<TInstance, TAnimation> where TInsta
             });
         }, "Version Check", ThreadPriority.AboveNormal);
         int loginType = host.LoginType(); if (loginType == 0 || loginType == 5) view.RequireNamedRadio("RadioLoginType" + loginType);
-        RefreshPage(false, false); host.ChangeAnimationControl(-1);
+        RefreshAccountPage(false, false, preserveProvider: restoreSelection); host.ChangeAnimationControl(-1);
     }
     public void PageChangeToLaunching() {
         switch (host.LoginType()) { case 0: view.Method().Text = PCLCS.LauncherText.Get("离线登录"); break; case 5: view.Method().Text = PCLCS.LauncherText.Get("正版登录"); break; case 2: view.Method().Text = PCLCS.LauncherText.Get("统一通行证"); break; case 3: view.Method().Text = "Authlib-Injector"; break; }
@@ -113,7 +117,8 @@ public sealed partial class LegacyLaunchLeft<TInstance, TAnimation> where TInsta
             currentPage = kind; return page;
         } catch (Exception error) { Logger.Error(error, $"切换登录分页失败（{kind}）"); return page; }
     }
-    public void RefreshPage(bool KeepInput, bool Anim) {
+    public void RefreshPage(bool KeepInput, bool Anim) => RefreshAccountPage(KeepInput, Anim, preserveProvider: false);
+    private void RefreshAccountPage(bool KeepInput, bool Anim, bool preserveProvider) {
         LegacyLoginPageKind kind;
         int loginType;
         if (hasSkinSite?.Invoke() == true) {
@@ -126,7 +131,7 @@ public sealed partial class LegacyLaunchLeft<TInstance, TAnimation> where TInsta
             kind = LegacyLoginPageKind.Legacy;
             loginType = 0;
         }
-        if (host.LoginType() != loginType) host.SetLoginType(loginType);
+        if (!preserveProvider && host.LoginType() != loginType) host.SetLoginType(loginType);
         view.TypePanel().Visibility = Visibility.Visible;
         view.SingleTypePanel().Visibility = Visibility.Collapsed;
         view.MicrosoftRadio().Visibility = Visibility.Visible;

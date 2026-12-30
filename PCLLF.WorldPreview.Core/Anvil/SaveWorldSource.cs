@@ -4,7 +4,7 @@ using System.Collections.Concurrent;
 
 namespace PCLLF.WorldPreview.Core;
 
-public sealed class SaveWorldSource : IWorldTileSource, IVoxelChunkSource
+public sealed partial class SaveWorldSource : IWorldTileSource, IVoxelChunkSource
 {
     readonly string root;
     readonly WorldFeaturePin? player, spawn;
@@ -118,10 +118,7 @@ public sealed class SaveWorldSource : IWorldTileSource, IVoxelChunkSource
     public WorldPointProbe? ProbePoint(WorldDimension dimension, int blockX, int blockZ, int sliceY)
     {
         var col = ReadChunk(new(dimension, blockX >> 4, blockZ >> 4), default).Data;
-        if (col == null) return null;
-        var top = col.Top(blockX, blockZ, sliceY);
-        return new(top.Block.Air ? "minecraft:air" : top.Block.Name,
-            col.BiomeAt(blockX, top.Block.Air ? sliceY : top.Y, blockZ), top.Block.Air ? null : top.Y);
+        return Probe(col, blockX, sliceY, blockZ);
     }
     public Task<IReadOnlyList<WorldFeaturePin>> QueryFeaturesAsync(WorldDimension dimension, int minBlockX, int minBlockZ,
         int maxBlockX, int maxBlockZ, FeatureFilter filter, CancellationToken ct)
