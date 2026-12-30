@@ -47,14 +47,23 @@ internal sealed class MmcSessionProcessTree : IDisposable {
     private readonly PipeRelay? stdoutRelay;
     private readonly PipeRelay? stderrRelay;
     private readonly Task pipeDrainTask;
+    private readonly SafeFileHandle? stdinWriter;
+    // A direct observer consumes bounded chunks itself, without the MMC line relay.
+    internal (StreamReader Output, StreamReader Error)? DirectPipes { get; }
     private int pipesStarted;
     private int disposed;
 
     private MmcSessionProcessTree(SafeWaitHandle jobHandle, Process entryProcess, long entryStartTimeUtcTicks,
-        StreamReader? stdoutReader, StreamReader? stderrReader) {
+        StreamReader? stdoutReader, StreamReader? stderrReader, bool directPipes, SafeFileHandle? stdinWriter) {
         this.jobHandle = jobHandle;
         EntryProcess = entryProcess;
         EntryStartTimeUtcTicks = entryStartTimeUtcTicks;
+        if (directPipes) {
+            this.stdinWriter = stdinWriter;
+            DirectPipes = (stdoutReader!, stderrReader!);
+            pipeDrainTask = Task.CompletedTask;
+            return;
+        }
         // Start draining stdout/stderr immediately upon creation: a wrapper process may write >4 KB
         // before spawning its managed Java child (during DiscoverManagedJavaChild), before callers
         // attach log callbacks via BeginReadPipes.
@@ -77,25 +86,29 @@ internal sealed class MmcSessionProcessTree : IDisposable {
     /// before a single user instruction executes, and resumes it.
     /// </summary>
     public static MmcSessionProcessTree Start(string executablePath, ProcessStartInfo startInfo, bool redirectPipes,
-        Action<Process>? validateSuspendedProcess = null, string? jobName = null, bool allowRawArguments = false) {
+        Action<Process>? validateSuspendedProcess = null, string? jobName = null, bool allowRawArguments = false,
+        bool directPipes = false) {
         ArgumentNullException.ThrowIfNull(executablePath);
         ArgumentNullException.ThrowIfNull(startInfo);
         if (!OperatingSystem.IsWindows())
             throw new PlatformNotSupportedException("MmcSessionProcessTree requires Windows.");
+        if (directPipes && !redirectPipes) throw new ArgumentException(nameof(redirectPipes));
 
         SafeWaitHandle? jobHandle = null;
-        SafeFileHandle? outRead = null, outWrite = null, errRead = null, errWrite = null, nulRead = null;
+        SafeFileHandle? outRead = null, outWrite = null, errRead = null, errWrite = null, nulRead = null, stdinWrite = null;
         nint attrList = 0, jobBuf = 0, handleListBuf = 0, envBuf = 0;
         nint hProcess = 0, hThread = 0;
         Process? entryProcess = null;
         bool ownershipTransferred = false;
 
         try {
-            jobHandle = CreateConfiguredJobHandle(jobName);
+            jobHandle = CreateConfiguredJobHandle(jobName, limitActiveProcesses: !directPipes);
             if (redirectPipes) {
                 CreateInheritablePipe(out outRead, out outWrite);
                 CreateInheritablePipe(out errRead, out errWrite);
-                nulRead = OpenInheritableNulRead();
+                if (directPipes && startInfo.RedirectStandardInput)
+                    CreateInheritablePipe(out nulRead, out stdinWrite, inheritRead: true);
+                else nulRead = OpenInheritableNulRead();
             }
 
             int attrCount = redirectPipes ? 2 : 1;
@@ -151,6 +164,7 @@ internal sealed class MmcSessionProcessTree : IDisposable {
             nulRead?.Dispose(); nulRead = null;
 
             entryProcess = Process.GetProcessById(pi.dwProcessId);
+            if (directPipes) _ = entryProcess.SafeHandle; // Pin a short-lived relay before it can exit.
             validateSuspendedProcess?.Invoke(entryProcess);
             long entryStartTicks = entryProcess.StartTime.ToUniversalTime().Ticks;
 
@@ -170,7 +184,8 @@ internal sealed class MmcSessionProcessTree : IDisposable {
                 outRead = null; errRead = null;
             }
 
-            var tree = new MmcSessionProcessTree(jobHandle, entryProcess, entryStartTicks, stdoutReader, stderrReader);
+            var tree = new MmcSessionProcessTree(jobHandle, entryProcess, entryStartTicks, stdoutReader, stderrReader, directPipes, stdinWrite);
+            stdinWrite = null;
             jobHandle = null; entryProcess = null;
             ownershipTransferred = true;
             return tree;
@@ -186,6 +201,7 @@ internal sealed class MmcSessionProcessTree : IDisposable {
             if (hProcess != 0) CloseHandle(hProcess);
             outWrite?.Dispose(); errWrite?.Dispose(); nulRead?.Dispose();
             outRead?.Dispose(); errRead?.Dispose();
+            stdinWrite?.Dispose();
             if (attrList != 0) {
                 DeleteProcThreadAttributeList(attrList);
                 Marshal.FreeHGlobal(attrList);
@@ -360,6 +376,9 @@ internal sealed class MmcSessionProcessTree : IDisposable {
         if (Interlocked.Exchange(ref disposed, 1) != 0) return;
         stdoutRelay?.MarkDisposed();
         stderrRelay?.MarkDisposed();
+        stdinWriter?.Dispose();
+        DirectPipes?.Output.Dispose();
+        DirectPipes?.Error.Dispose();
         // Intentionally do NOT TerminateJobObject on Dispose: host closing keeps managed game alive for recovery.
         // EntryProcess stays alive while MmcRunningSession may still expose WrapperProcess, and is disposed in DisposeEntryProcess().
         jobHandle.Dispose();
@@ -501,14 +520,14 @@ internal sealed class MmcSessionProcessTree : IDisposable {
         }
     }
 
-    private static void CreateInheritablePipe(out SafeFileHandle readEnd, out SafeFileHandle writeEnd) {
+    private static void CreateInheritablePipe(out SafeFileHandle readEnd, out SafeFileHandle writeEnd, bool inheritRead = false) {
         var sa = new SECURITY_ATTRIBUTES { nLength = Marshal.SizeOf<SECURITY_ATTRIBUTES>(), bInheritHandle = true };
         if (!CreatePipe(out readEnd, out writeEnd, ref sa, PipeBufferBytes))
             throw new Win32Exception(Marshal.GetLastWin32Error(), "无法创建受管进程标准流管道。");
-        if (!SetHandleInformation(readEnd, HandleFlagInherit, 0)) {
+        if (!SetHandleInformation(inheritRead ? writeEnd : readEnd, HandleFlagInherit, 0)) {
             int err = Marshal.GetLastWin32Error();
             readEnd.Dispose(); writeEnd.Dispose();
-            throw new Win32Exception(err, "无法禁止管道读端句柄继承。");
+            throw new Win32Exception(err, "无法禁止父进程管道句柄继承。");
         }
     }
 

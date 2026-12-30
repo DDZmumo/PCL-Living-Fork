@@ -15,6 +15,10 @@ try {
         Console.Error.WriteLine(JsonSerializer.Serialize(new { error = "game_exit", exitCode = code }));
         return 1;
     }
+    if (result is LaunchSummary { Started: true, Ready: false } game) {
+        Console.Error.WriteLine(JsonSerializer.Serialize(new { error = "game_not_ready", exitCode = game.ExitCode }));
+        return 1;
+    }
     string json = JsonSerializer.Serialize(result, JsonSerializerOptions.Web);
     using var output = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false));
     output.WriteLine(json);

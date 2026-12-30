@@ -13,6 +13,8 @@ internal static class InstallBoundaryTests {
         yield return ("installation refuses path escape, partial archives, duplicate files and simultaneous commits", Conflict);
         yield return ("install admission covers pending cleanup after taskbar retirement without a UI pump", Admission);
         yield return ("installation rejects changed input, destination, or extracted payload and rolls back a late cancellation", Revalidation);
+        yield return ("replacement approval covers configuration, worlds, exact names and empty directories, and refuses links", ReplacementScope);
+        yield return ("edits during replacement invalidate approval and stay in the live version even after backup", ReplacementRace);
         yield return ("installation rollback cannot replace a competing instance or adopt a substituted backup", RollbackConflict);
         yield return ("pack extraction rejects raced directories, CRC damage, bad names and linked entries", Archives);
         yield return ("install session retains temporary work and pack update ownership across shell transitions", Shared);
@@ -175,6 +177,86 @@ internal static class InstallBoundaryTests {
             Check(f.Read() == "old");
         }
         Check(f.Installer.Apply(plan, true, default).Backup is not null && f.Read() == "next");
+    }
+    private static void ReplacementScope() {
+        using var f = new Fixture();
+        f.Installer.Apply(f.Prepare("old", "config/fixture.txt"), false, default);
+        string config = Path.Combine(f.Target, "config", "fixture.txt");
+        string world = Directory.CreateDirectory(Path.Combine(f.Target, "saves", "世界")).FullName;
+        string level = Path.Combine(world, "level.dat");
+        File.WriteAllText(level, "world");
+        var approved = f.Prepare("next");
+        InstallPlan Preview() => f.Installer.Prepare("version", f.Archive, approved.Sha256, default);
+        void RejectEdit() {
+            var changed = Preview();
+            Check(changed.Confirmation != approved.Confirmation);
+            Fails<InstallDecisionRequiredException>(() => f.Installer.Apply(changed, approved.Confirmation, default));
+            Fails<IOException>(() => f.Installer.Apply(approved, true, default));
+            Check(f.Read() == "old" && !Directory.Exists(f.Work.Resolve("install-backups")));
+        }
+        var previous = File.GetLastWriteTimeUtc(config);
+        File.WriteAllText(config, "new");
+        File.SetLastWriteTimeUtc(config, previous);
+        RejectEdit();
+        File.WriteAllText(config, "bad");
+        File.Delete(level);
+        RejectEdit();
+        File.WriteAllText(level, "world");
+        string extra = Path.Combine(world, ".extra");
+        File.WriteAllText(extra, "");
+        RejectEdit();
+        var emptyFile = Preview();
+        File.Delete(extra);
+        Directory.CreateDirectory(extra);
+        RejectEdit();
+        Check(Preview().Confirmation != emptyFile.Confirmation);
+        Directory.Delete(extra);
+        string renamed = Path.Combine(world, "LEVEL.dat");
+        if (!File.Exists(renamed)) {
+            // On a case-sensitive volume both names can exist at once.
+            File.WriteAllText(renamed, "world");
+            RejectEdit();
+            File.Delete(renamed);
+        }
+        File.Move(level, extra);
+        File.Move(extra, renamed);
+        RejectEdit();
+        File.Move(renamed, extra);
+        File.Move(extra, level);
+        // The same logical contents in a new enumeration order must give the same approval.
+        Check(Preview().Confirmation == approved.Confirmation);
+        string outside = Directory.CreateDirectory(f.Work.Resolve("unrelated")).FullName;
+        File.WriteAllText(Path.Combine(outside, "keep"), "safe");
+        MmcInstancePathsTests.CreateDirectoryLink(extra, outside);
+        try {
+            Fails<IOException>(() => Preview());
+            Fails<IOException>(() => f.Installer.Apply(approved, true, default));
+        } finally { Directory.Delete(extra); }
+        Check(File.ReadAllText(Path.Combine(outside, "keep")) == "safe" && f.Read() == "old");
+    }
+
+    private static void ReplacementRace() {
+        foreach (var when in new[] { InstallStage.Validated, InstallStage.BackedUp }) {
+            using var f = new Fixture();
+            f.Installer.Apply(f.Prepare("old", "saves/world/level.dat"), false, default);
+            var plan = f.Prepare("next");
+            string backups = f.Work.Resolve("install-backups");
+            string Level(string root) => Path.Combine(root, "saves", "world", "level.dat");
+            bool moved = false;
+            Fails<IOException>(() => f.Installer.Apply(plan, true, default, step => {
+                if (step == InstallStage.BackedUp) moved = true;
+                if (step != when) return;
+                string root = moved ? Directory.EnumerateDirectories(backups).Single() : f.Target;
+                File.WriteAllText(Level(root), "player edit");
+            }));
+            Check(moved == (when == InstallStage.BackedUp));
+            Check(f.Read() == "old" && File.ReadAllText(Level(f.Target)) == "player edit");
+            Check(!Directory.Exists(backups) || !Directory.EnumerateFileSystemEntries(backups).Any());
+            var retry = f.Installer.Prepare("version", f.Archive, plan.Sha256, default);
+            Check(retry.Confirmation != plan.Confirmation);
+            var finished = f.Installer.Apply(retry, retry.Confirmation, default);
+            Check(f.Read() == "next" && File.ReadAllText(Level(finished.Backup!)) == "player edit");
+        }
     }
     private static void RollbackConflict() {
         foreach (bool swapBackup in new[] { false, true }) {

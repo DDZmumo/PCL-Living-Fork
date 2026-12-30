@@ -19,6 +19,22 @@ MARKERS = b"\0".join(command.encode("utf-16-le") for command in (SKIN, WALLPAPER
 
 
 class FixtureTests(unittest.TestCase):
+    def test_busy_executable_does_not_hide_protocol_error(self):
+        class LockedDirectory:
+            def __enter__(self):
+                return "."
+
+            def __exit__(self, *exc):
+                raise PermissionError("worker image still locked")
+
+        async def stalled(exe, root):
+            raise ValueError("wallpaper: first frame timed out")
+
+        with patch.dict(worker["run_fixture"].__globals__, {"smoke": stalled}), \
+                patch.object(tempfile, "TemporaryDirectory", return_value=LockedDirectory()):
+            with self.assertRaisesRegex(RuntimeError, "first frame timed out.*still locked"):
+                worker["run_fixture"](Path(__file__))
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)

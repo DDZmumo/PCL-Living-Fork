@@ -1,6 +1,7 @@
 using System;
 using System.ComponentModel;
 using System.Linq;
+using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -16,12 +17,31 @@ namespace PCLLF.Presentation.Windowing;
 public sealed partial class LegacyMainWindowController<TStack, TInstance, TAnimation>
     where TStack : class, ILegacyMainPageStack, new() where TInstance : class where TAnimation : struct {
     public void Closing(CancelEventArgs args) { EndProgram(true); args.Cancel = true; }
+    private int waitingForTaskExit;
     public void EndProgram(bool sendWarning) {
+        if (sendWarning && Volatile.Read(ref waitingForTaskExit) != 0) return;
         if (host.HasBlockingFileOperation()) { Hint("版本文件处理尚未完成，请稍候再退出。", LegacyMainHint.Red); return; }
         if (host.HasDownloadingTask()) {
-            if (sendWarning && Message("还有下载任务尚未完成，是否确定退出？", second: "取消") == 2) return;
+            if (sendWarning) { ConfirmTaskExit(); return; }
             RunThread(() => { Logger.Info("正在强行停止任务"); foreach (Action cancel in host.TaskbarCancels().ToList()) cancel(); }, "强行停止下载任务");
         }
+        FinishExit(sendWarning);
+    }
+
+    private async void ConfirmTaskExit() {
+        if (Interlocked.Exchange(ref waitingForTaskExit, 1) != 0) return;
+        try {
+            if (Message("还有下载任务尚未完成，是否确定退出？", second: "取消") == 2) return;
+            bool settled = await host.CancelDownloadsForExit().ConfigureAwait(false);
+            host.UiWait(() => {
+                if (!host.CanFinishTaskExit() || !Window.IsHitTestVisible) return;
+                if (!settled || host.HasDownloadingTask()) { Hint("版本文件处理尚未完成，请稍候再退出。", LegacyMainHint.Red); return; }
+                FinishExit(true);
+            });
+        } finally { Volatile.Write(ref waitingForTaskExit, 0); }
+    }
+
+    private void FinishExit(bool sendWarning) {
         host.UiWait(() => {
             if (host.HasBlockingFileOperation()) { Hint("版本文件处理尚未完成，请稍候再退出。", LegacyMainHint.Red); return; }
             if (!Window.IsHitTestVisible) return;

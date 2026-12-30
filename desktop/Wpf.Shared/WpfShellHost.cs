@@ -179,6 +179,7 @@ public sealed partial class WpfShellHost {
         bool clickable = original.IsHitTestVisible, pinned = false, paused = false, committed = false;
         ShellMusicSnapshot? audio = null;
         IWpfShell? target = null;
+        string? deferredReason = null;
         var memory = new PageMemoryScope();
         using var cancellation = switching = CancellationTokenSource.CreateLinkedTokenSource(shutdown.Token);
         var token = cancellation.Token;
@@ -232,6 +233,10 @@ public sealed partial class WpfShellHost {
             if (!original.IsLoaded || original != app.MainWindow || PackGuard.ProtectsSetting("UiShellStyle"))
                 throw new OperationCanceledException();
 
+            // A decision can arrive while the target is loading or restoring its page.
+            // Roll back the mounted window before telling the source why it must wait.
+            deferredReason = BlockReason();
+            if (deferredReason != null) throw new OperationCanceledException(deferredReason);
             app.MainWindow = next;
             next.IsHitTestVisible = true;
             active = target;
@@ -259,7 +264,7 @@ public sealed partial class WpfShellHost {
             return true;
         } catch (Exception error) {
             mounting = false;
-            Logger.Warn(renderError ?? error, "切换启动器界面失败");
+            if (deferredReason == null) Logger.Warn(renderError ?? error, "切换启动器界面失败");
             if (committed) return true;
             if (target != null) {
                 try { target.SetActive(false); }
@@ -278,7 +283,8 @@ public sealed partial class WpfShellHost {
             original.IsHitTestVisible = clickable;
             original.Activate();
             ShellWindowPlacement.RestoreFocus(original, null, currentFocus as UIElement);
-            if (!endPending && !shutdown.IsCancellationRequested) modules[source.Kind].Notify("切换界面失败，请查看启动器日志。", true);
+            if (!endPending && !shutdown.IsCancellationRequested)
+                modules[source.Kind].Notify(deferredReason ?? "切换界面失败，请查看启动器日志。", deferredReason == null);
             return false;
         } finally {
             try {

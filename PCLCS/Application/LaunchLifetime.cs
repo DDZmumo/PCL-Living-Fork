@@ -130,6 +130,7 @@ public sealed class LaunchLifetime {
     public Task Settled => settled.Task;
     public bool CancellationRequested { get { lock (Gate) return requested; } }
     internal bool StopRequested { get { lock (Gate) return stopRequested; } }
+    internal bool PreserveNativeDirectory { get; private set; }
 
     internal LaunchLifetime(LauncherSession owner, InstanceReservation lease, LaunchLocation target) {
         this.owner = owner;
@@ -159,6 +160,15 @@ public sealed class LaunchLifetime {
         }
         action?.Invoke();
         return true;
+    }
+
+    // Admission may have been canceled before the process runner has a stop callback.
+    internal void CheckProcessStart(CancellationToken token) {
+        lock (Gate) {
+            token.ThrowIfCancellationRequested();
+            if (requested) throw new OperationCanceledException();
+            if (launchEnded || game != null) throw new InvalidOperationException("当前启动不再接受游戏进程。");
+        }
     }
 
     internal bool RequestStop() {
@@ -276,6 +286,25 @@ public sealed class LaunchLifetime {
     internal bool CanExclude(Process? except) => callbacksStarted && except != null && ReferenceEquals(entry, except);
 
     public void Exited(int code) => Exited(code, true);
+
+    // A Unix launcher can outlive its entry JVM. EOF is the last evidence we
+    // can await here, not proof that the successor has unloaded native code.
+    internal void DeferExitUntilPipeEof(Process process, Task pipes, int code) {
+        lock (Gate) {
+            stopRequested = true;
+            stop = null;
+            PreserveNativeDirectory = true;
+        }
+        _ = FinishAsync();
+        async Task FinishAsync() {
+            try { await pipes.ConfigureAwait(false); }
+            catch (Exception error) { Trace.TraceWarning("Game pipe drainage: {0}", error.GetType().Name); }
+            finally {
+                process.Dispose();
+                Exited(code, normal: false);
+            }
+        }
+    }
 
     internal void Exited(int code, bool normal) {
         bool release;

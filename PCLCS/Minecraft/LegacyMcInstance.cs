@@ -12,6 +12,21 @@ using Newtonsoft.Json.Linq;
 
 namespace PCLCS;
 
+internal static class OrdinaryGameDirectory {
+    // Called only when there is no explicit V2 setting. With no local evidence
+    // the caller chooses its own default without changing the instance.
+    internal static bool? InferIsolation(string version, int legacyMode, Action<string>? validate = null) {
+        if (legacyMode > 0) return legacyMode == 1;
+        var mods = Path.Combine(version, "mods");
+        var saves = Path.Combine(version, "saves");
+        validate?.Invoke(mods);
+        validate?.Invoke(saves);
+        if ((Directory.Exists(mods) && Directory.EnumerateFiles(mods).Any()) ||
+            (Directory.Exists(saves) && Directory.EnumerateDirectories(saves).Any())) return true;
+        return null;
+    }
+}
+
 /// <summary>LF's actual instance state and parser. The legacy nested McInstance keeps its CLR identity and enum field types.</summary>
 public partial class LegacyMcInstance<TSelf, TState, TCard>
     where TSelf : LegacyMcInstance<TSelf, TState, TCard>
@@ -31,19 +46,16 @@ public partial class LegacyMcInstance<TSelf, TState, TCard>
         if (!host.HasSaved("VersionArgumentIndieV2", Self)) {
             if (!IsLoaded) Load();
             bool ShouldBeIndie() {
-                if (host.HasSaved("VersionArgumentIndie", Self) && host.ReadInteger("VersionArgumentIndie", Self) > 0) {
-                    Logger.Info($"版本隔离初始化（{Name}）：从老的版本独立设置中迁移");
-                    return host.ReadInteger("VersionArgumentIndie", Self) == 1;
-                }
-                DirectoryInfo modFolder = DirectoryUtils.GetInfo(PathVersion + "mods\\");
-                DirectoryInfo saveFolder = DirectoryUtils.GetInfo(PathVersion + "saves\\");
-                if ((modFolder.Exists && modFolder.EnumerateFiles().Any()) || (saveFolder.Exists && saveFolder.EnumerateDirectories().Any())) {
-                    Logger.Info($"版本隔离初始化（{Name}）：版本文件夹下存在 mods 或 saves 文件夹，自动开启");
-                    return true;
+                int legacy = host.HasSaved("VersionArgumentIndie", Self) ? host.ReadInteger("VersionArgumentIndie", Self) : 0;
+                if (OrdinaryGameDirectory.InferIsolation(PathVersion, legacy) is bool isolated) {
+                    Logger.Info(legacy > 0 ? $"版本隔离初始化（{Name}）：从老的版本独立设置中迁移"
+                        : $"版本隔离初始化（{Name}）：版本文件夹下存在 mods 或 saves 文件夹，自动开启");
+                    return isolated;
                 }
                 bool isRelease = StateCode != 3 && StateCode != 5 && StateCode != 2;
-                Logger.Info($"版本隔离初始化（{Name}）：从全局默认设置中（{host.ReadInteger("LaunchArgumentIndieV2", null)}）判断，State {State}，IsRelease {isRelease}，Modable {Modable}");
-                return host.ReadInteger("LaunchArgumentIndieV2", null) switch {
+                int mode = host.ReadInteger("LaunchArgumentIndieV2", null);
+                Logger.Info($"版本隔离初始化（{Name}）：从全局默认设置中（{mode}）判断，State {State}，IsRelease {isRelease}，Modable {Modable}");
+                return mode switch {
                     0 => false,
                     1 => Modable,
                     2 => !isRelease,

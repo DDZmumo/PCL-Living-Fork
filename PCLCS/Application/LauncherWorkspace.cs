@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (c) 2026 PCL Living Fork contributors.
+using Microsoft.Win32.SafeHandles;
+
 namespace PCLCS.Applications;
 
 /// <summary>Explicit, isolated developer workspace. The scan command never adopts an existing game root for writing.</summary>
@@ -63,5 +65,36 @@ public sealed class LauncherWorkspace {
         if (Path.IsPathRooted(relative) || relative == ".." || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
             throw new IOException("文件超出了工作区。");
         MmcInstancePaths.EnsureNoLinks(fullPath);
+    }
+
+    // Callers retain their own path/ownership checks. Opening a FIFO by name on
+    // Unix can block forever, before a cancellation token can even be observed.
+    internal static FileStream OpenRegularFile(string path) => OpenRegularFile(path, lockArchive: false);
+
+    internal static FileStream OpenRegularFile(string path, bool lockArchive) {
+        bool linux = OperatingSystem.IsLinux();
+        if (!linux && !OperatingSystem.IsMacOS()) return File.OpenRead(path);
+        SafeFileHandle handle;
+        if (lockArchive) {
+            // An externally selected archive can live under a system alias such as
+            // /tmp on macOS. Resolve its parent, then open the leaf without following
+            // links and with a nonblocking lock so an occupied archive still fails.
+            string folder = DirectoryBinding.Resolve(Path.GetDirectoryName(path) ?? throw new IOException("安装包路径无效。"));
+            using var parent = linux ? LinuxHandleDeletion.Open(folder) : MacHandleDeletion.DirectoryHandle(folder);
+            if (parent.IsInvalid) throw new IOException("无法打开安装包所在目录。");
+            string leaf = Path.GetFileName(path);
+            handle = linux ? LinuxHandleDeletion.Child(parent, leaf, false) : MacHandleDeletion.ChildHandle(parent, leaf, false);
+        } else {
+            handle = linux ? LinuxHandleDeletion.Open(path) : MacHandleDeletion.ReadHandle(path);
+        }
+        try {
+            if (handle.IsInvalid) throw new IOException("无法安全打开文件。");
+            ushort mode = linux ? LinuxHandleDeletion.Inspect(handle).Mode : MacHandleDeletion.Inspect(handle).Mode;
+            if ((mode & 0xf000) != 0x8000) throw new IOException("不能读取非常规文件。");
+            return new FileStream(handle, FileAccess.Read);
+        } catch {
+            handle.Dispose();
+            throw;
+        }
     }
 }

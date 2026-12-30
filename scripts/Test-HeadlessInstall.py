@@ -118,6 +118,56 @@ def smoke(dll, where):
         profile.write_bytes(previous + b' ')
         replace(original)
         profile.write_bytes(previous)
+        config = target / "config" / "fixture.txt"
+        config.parent.mkdir()
+        config.write_bytes(b'before')
+        world = target / "saves" / "测试世界" / "level.dat"
+        world.parent.mkdir(parents=True)
+        world.write_bytes(b'world-1')
+        prior = plan()
+        assert prior == plan()
+        # Preserve byte length and mtime to rule out metadata-only approvals.
+        stamp = config.stat()
+        config.write_bytes(b'edited')
+        os.utime(config, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        replace(prior)
+        edited = plan()
+        assert edited != prior and config.read_bytes() == b'edited'
+        world.write_bytes(b'world-2')
+        replace(edited)
+        assert plan() != edited and world.read_bytes() == b'world-2'
+        assert (target / "local.jar").read_bytes() == b'local-archive'
+        if os.name != 'nt':
+            # A pipe has no writer. Reading it like a normal file would block the command.
+            def refuse_plan(archive=next_zip):
+                refused = subprocess.run([*common, 'install-plan', *args, '--instance', 'local',
+                                          '--archive', str(archive)], cwd=where, capture_output=True, timeout=12)
+                assert refused.returncode == 1 and not refused.stdout, refused
+                assert json.loads(refused.stderr)['error'] == 'install-plan_failed', refused
+
+            special = world.parent / "special"
+            special.symlink_to(next_zip)
+            try:
+                refuse_plan()
+            finally:
+                special.unlink()
+            # Admission reads the management hints before walking the rest of the version.
+            pcl = target / "PCL"
+            pcl.mkdir(exist_ok=True)
+            pipe_zip = where / "pipe.zip"
+            for pipe in (special, pcl / "InstanceDefinition.json", pcl / "config.json", profile, pipe_zip):
+                saved = pipe.read_bytes() if pipe.exists() else None
+                if saved is not None:
+                    pipe.unlink()
+                os.mkfifo(pipe)
+                try:
+                    refuse_plan(pipe_zip if pipe == pipe_zip else next_zip)
+                finally:
+                    pipe.unlink()
+                    if saved is not None:
+                        pipe.write_bytes(saved)
+        # Keep the directory-identity test independent of the file changes above.
+        original = plan()
         temporary = target.with_name("detached")
         target.rename(temporary)
         replace(original)
@@ -129,6 +179,9 @@ def smoke(dll, where):
         assert original != confirmed
         update = replace(confirmed, code=0)
         assert (Path(json.loads(update.stdout)['backup']) / "local.jar").read_bytes() == b'local-archive'
+        backup = Path(json.loads(update.stdout)['backup'])
+        assert (backup / config.relative_to(target)).read_bytes() == b'edited'
+        assert (backup / world.relative_to(target)).read_bytes() == b'world-2'
         assert (target / "local.jar").read_bytes() == b'replacement'
         assert not list(workspace.glob('.pcl-install-*'))
         print("PASS loopback truncation + retry, hash mismatch, stale confirmations, atomic publish and backup" +
