@@ -53,23 +53,75 @@ public sealed class BackendTests : IDisposable
     public void Dispose() => Directory.Delete(root, true);
     Instance Read() => Assert.Single(new InstanceService().Scan(root, default));
 
-    [Fact]
-    public async Task ProcessPublishesReadyOnceAndDrainsBeforeReleasingTheInstance()
+    private string FakeJava(string script)
     {
-        if (!OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture != Architecture.X64) return;
-        var instance = Read();
+        if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException();
         var file = Path.Combine(root, "bin", "java");
-        Write("bin/java", """
+        Write("bin/java", $"""
             #!/bin/sh
             if [ "$1" = "-XshowSettings:properties" ]; then
                 echo 'openjdk version "17.0.9"' >&2
                 echo '    os.arch = amd64' >&2
                 exit 0
             fi
-            echo 'Created: 1024x1024 minecraft:textures/atlas/blocks.png-atlas'
-            echo 'Found animation info' >&2
+            {script}
             """.Replace("\r", "") + "\n");
         File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        return file;
+    }
+
+    [Fact]
+    public async Task CleanExitWithoutReadinessFailsAndReleasesTheInstance()
+    {
+        if (!OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture != Architecture.X64) return;
+        var file = FakeJava("echo 'early return' >&2\nexit 0");
+        var session = new LauncherSession();
+        var launcher = new GameLaunchService(session, new JavaDiscovery());
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var error = await Assert.ThrowsAsync<IOException>(() =>
+            launcher.RunAsync(Read(), file, "Steve", new Progress<string>(), timeout.Token));
+        Assert.Contains("就绪前", error.Message);
+        Assert.Null(session.Launching);
+        Assert.Empty(session.Games);
+        Assert.False(session.Instances.IsAnyLocked);
+    }
+
+    [Fact]
+    public async Task SharedSessionCanStopTheReadyDesktopGame()
+    {
+        if (!OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture != Architecture.X64) return;
+        var file = FakeJava("echo 'Created: 1024x1024 minecraft:textures/atlas/blocks.png-atlas'\nexec sleep 30");
+        var session = new LauncherSession();
+        var ready = new TaskCompletionSource<Guid>(TaskCreationOptions.RunContinuationsAsynchronously);
+        session.GameChanged += game =>
+        {
+            if (game.Change == GameProcessChange.Ready) ready.TrySetResult(game.SessionId);
+        };
+        var launcher = new GameLaunchService(session, new JavaDiscovery());
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var run = launcher.RunAsync(Read(), file, "Steve", new Progress<string>(), timeout.Token);
+        try
+        {
+            var id = await ready.Task.WaitAsync(timeout.Token);
+            Assert.True(session.Instances.IsAnyLocked);
+            Assert.True(session.StopGame(id));
+            Assert.NotEqual(0, await run.WaitAsync(timeout.Token));
+            Assert.False(session.StopGame(id));
+            Assert.Empty(session.Games);
+            Assert.False(session.Instances.IsAnyLocked);
+        }
+        finally { timeout.Cancel(); }
+    }
+
+    [Fact]
+    public async Task ProcessPublishesReadyOnceAndDrainsBeforeReleasingTheInstance()
+    {
+        if (!OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture != Architecture.X64) return;
+        var instance = Read();
+        var file = FakeJava("""
+            echo 'Created: 1024x1024 minecraft:textures/atlas/blocks.png-atlas'
+            echo 'Found animation info' >&2
+            """);
         var session = new LauncherSession();
         var seen = new List<(GameProcessChange Change, bool Reserved)>();
         session.GameChanged += game => seen.Add((game.Change, session.HasGameAt(instance.Folder)));
@@ -116,12 +168,12 @@ public sealed class BackendTests : IDisposable
     }
 
     [Fact]
-    public void LaunchUsesLinuxClasspathAndSeparateArguments()
+    public async Task LaunchUsesLinuxClasspathAndSeparateArguments()
     {
         var instance = Read();
         Assert.Null(instance.Problem);
         Assert.Equal(Id, instance.Version);
-        var start = LaunchPlan.Create(instance, Runtime, "Steve", root, target: Linux);
+        var start = await LaunchPlan.CreateAsync(instance, Runtime, "Steve", root, target: Linux);
         Assert.False(start.UseShellExecute);
         Assert.Equal(root, start.WorkingDirectory);
         Assert.Equal(Runtime.Path, start.FileName);
@@ -136,7 +188,7 @@ public sealed class BackendTests : IDisposable
     }
 
     [Fact]
-    public void NativeSelectionAndArgumentsFollowTheSameTarget()
+    public async Task NativeSelectionAndArgumentsFollowTheSameTarget()
     {
         var json = JObject.Parse(Manifest);
         var libs = (JArray)json["libraries"]!;
@@ -155,7 +207,7 @@ public sealed class BackendTests : IDisposable
             new DesktopTarget(DesktopFamily.MacOS, Architecture.Arm64), new DesktopTarget(DesktopFamily.MacOS, Architecture.X64) })
         {
             var java = Runtime with { Arch = target.JavaArch };
-            var args = LaunchPlan.Create(Read(), java, "Steve", root, target: target).ArgumentList;
+            var args = (await LaunchPlan.CreateAsync(Read(), java, "Steve", root, target: target)).ArgumentList;
             Assert.Equal(target.Family == DesktopFamily.MacOS, args.Contains("-XstartOnFirstThread"));
             Assert.Equal(target.Windows, args.Any(a => a.StartsWith("-XX:HeapDumpPath=")));
             var cp = args[args.IndexOf("-cp") + 1].Split(target.Windows ? ';' : ':');
@@ -170,35 +222,35 @@ public sealed class BackendTests : IDisposable
             Assert.Equal(Path.GetFullPath(Path.Combine(root, "versions/1.20.1/1.20.1.jar")), cp[^1]);
             Assert.Single(args, arg => arg == "--demo");
         }
-        Assert.Throws<InvalidDataException>(() => LaunchPlan.Create(Read(), Runtime, "Steve", root,
+        await Assert.ThrowsAsync<InvalidDataException>(() => LaunchPlan.CreateAsync(Read(), Runtime, "Steve", root,
             target: new DesktopTarget(DesktopFamily.MacOS, Architecture.Arm64)));
     }
 
     [Fact]
-    public void CustomWindowAndBrandUseSeparateArguments()
+    public async Task CustomWindowAndBrandUseSeparateArguments()
     {
         var game = Read();
         var settings = new LaunchOptions(Information: "PCL Linux", Width: 900, Height: 550);
-        var args = LaunchPlan.Create(game, Runtime, "Steve", root, options: settings).ArgumentList;
+        var args = (await LaunchPlan.CreateAsync(game, Runtime, "Steve", root, options: settings)).ArgumentList;
         Assert.Equal("PCL Linux", args[args.IndexOf("--versionType") + 1]);
         Assert.Equal("900", args[args.IndexOf("--width") + 1]);
         Assert.Equal("550", args[args.IndexOf("--height") + 1]);
         Assert.Single(args, v => v == "--width");
         Assert.Contains("--demo", args);
-        var full = LaunchPlan.Create(game, Runtime, "Steve", root, options: settings with { Fullscreen = true });
+        var full = await LaunchPlan.CreateAsync(game, Runtime, "Steve", root, options: settings with { Fullscreen = true });
         Assert.DoesNotContain("--width", full.ArgumentList);
         Assert.Contains("--fullscreen", full.ArgumentList);
     }
 
     [Fact]
-    public void ProfileIdMatchesLaunchAndPreservesTrialMode()
+    public async Task ProfileIdMatchesLaunchAndPreservesTrialMode()
     {
         var profile = new Profile("Steve");
         var id = Guid.NewGuid().ToString("D");
         foreach (var item in new[] { profile, profile with { Uuid = id }, profile with { Uuid = "invalid" } })
         {
-            var args = LaunchPlan.Create(Read(), Runtime, item.Name, root,
-                options: new LaunchOptions(OfflineUuid: item.Uuid)).ArgumentList;
+            var args = (await LaunchPlan.CreateAsync(Read(), Runtime, item.Name, root,
+                options: new LaunchOptions(OfflineUuid: item.Uuid))).ArgumentList;
             Assert.Equal(item.PlayerId, args[args.IndexOf("--uuid") + 1]);
             Assert.Contains("--demo", args);
         }
@@ -206,18 +258,18 @@ public sealed class BackendTests : IDisposable
     }
 
     [Fact]
-    public void LaunchSettingsRespectDemoAndPerGameData()
+    public async Task LaunchSettingsRespectDemoAndPerGameData()
     {
         var game = Read() with { Isolated = true };
-        var start = LaunchPlan.Create(game, Runtime, "Steve", root,
+        var start = await LaunchPlan.CreateAsync(game, Runtime, "Steve", root,
             options: new LaunchOptions(Memory: 4096, Fullscreen: true));
         Assert.Equal(game.Folder, start.WorkingDirectory);
         Assert.Contains("-Xmx4096M", start.ArgumentList);
         Assert.Contains("--fullscreen", start.ArgumentList);
         Assert.Contains("--demo", start.ArgumentList);
         Assert.Contains("--disableMultiplayer", start.ArgumentList);
-        Assert.Throws<IOException>(() => LaunchPlan.Create(game, Runtime, "Steve", root, options: new LaunchOptions(World: "Demo_World")));
-        Assert.Throws<IOException>(() => LaunchPlan.Create(game, Runtime, "Steve", root, options: new LaunchOptions(Server: "localhost")));
+        await Assert.ThrowsAsync<IOException>(() => LaunchPlan.CreateAsync(game, Runtime, "Steve", root, options: new LaunchOptions(World: "Demo_World")));
+        await Assert.ThrowsAsync<IOException>(() => LaunchPlan.CreateAsync(game, Runtime, "Steve", root, options: new LaunchOptions(Server: "localhost")));
     }
 
     [Fact]
@@ -260,30 +312,62 @@ public sealed class BackendTests : IDisposable
     }
 
     [Fact]
-    public void IncompleteOrIncompatibleInstanceIsNotStarted()
+    public async Task IncompleteOrIncompatibleInstanceIsNotStarted()
     {
         var instance = Read();
-        Assert.Throws<InvalidDataException>(() => LaunchPlan.Create(instance, Runtime with { Major = 21 }, "Steve", root));
-        Assert.Throws<InvalidDataException>(() => LaunchPlan.Create(instance, Runtime, "", root));
+        await Assert.ThrowsAsync<InvalidDataException>(() => LaunchPlan.CreateAsync(instance, Runtime with { Major = 21 }, "Steve", root));
+        await Assert.ThrowsAsync<InvalidDataException>(() => LaunchPlan.CreateAsync(instance, Runtime, "", root));
         File.Delete(Path.Combine(root, "libraries/a/natives-linux.jar"));
-        Assert.Throws<FileNotFoundException>(() => LaunchPlan.Create(instance, Runtime, "Steve", root, target: Linux));
+        await Assert.ThrowsAsync<FileNotFoundException>(() => LaunchPlan.CreateAsync(instance, Runtime, "Steve", root, target: Linux));
     }
 
     [Fact]
-    public void CancellationAndMissingDemoFlag()
+    public async Task CancellationAndMissingDemoFlag()
     {
         var instance = Read();
-        Assert.Throws<OperationCanceledException>(() =>
-            LaunchPlan.Create(instance, Runtime, "Steve", root, new CancellationToken(true)));
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            LaunchPlan.CreateAsync(instance, Runtime, "Steve", root, new CancellationToken(true)));
         Write("versions/1.20.1/1.20.1.json", Manifest.Replace("is_demo_user", "unavailable"));
-        Assert.Contains("--demo", LaunchPlan.Create(Read(), Runtime, "Steve", root).ArgumentList);
+        Assert.Contains("--demo", (await LaunchPlan.CreateAsync(Read(), Runtime, "Steve", root)).ArgumentList);
     }
 
     [Fact]
-    public void WrongFileSizeFailsBeforeLaunch()
+    public async Task WrongFileSizeFailsBeforeLaunch()
     {
         Write("versions/1.20.1/1.20.1.json", Manifest.Replace("\"path\":", "\"size\":123,\"path\":"));
-        Assert.Throws<InvalidDataException>(() => LaunchPlan.Create(Read(), Runtime, "Steve", root));
+        await Assert.ThrowsAsync<InvalidDataException>(() => LaunchPlan.CreateAsync(Read(), Runtime, "Steve", root));
+    }
+
+    [Theory]
+    [InlineData("libraries/test/runtime.jar")]
+    [InlineData("versions/1.20.1/1.20.1.jar")]
+    [InlineData("assets/indexes/5.json")]
+    public async Task CorruptFileWithSameSizeIsRejectedByBothHosts(string relative)
+    {
+        Write("libraries/test/runtime.jar");
+        var path = Path.Combine(root, relative);
+        var contents = File.ReadAllBytes(path);
+        var sha1 = Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(contents)).ToLowerInvariant();
+        var json = JObject.Parse(Manifest);
+        var meta = new JObject { ["sha1"] = sha1, ["size"] = contents.Length };
+        if (relative.StartsWith("libraries/"))
+        {
+            meta["path"] = "test/runtime.jar";
+            json["libraries"]![0]!["downloads"]!["artifact"] = meta;
+        }
+        else if (relative.StartsWith("versions/")) json["downloads"] = new JObject { ["client"] = meta };
+        else { meta["id"] = "5"; json["assetIndex"] = meta; }
+        Write("versions/1.20.1/1.20.1.json", json.ToString());
+        var game = Read();
+        var java = Runtime with { Arch = DesktopTarget.Current.JavaArch };
+        await LaunchPlan.CreateAsync(game, java, "Steve", root);
+        contents[0] ^= 1;
+        File.WriteAllBytes(path, contents);
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            InstalledGameService.VerifyFileAsync(path, contents.Length, sha1, default));
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() =>
+            LaunchPlan.CreateAsync(game, java, "Steve", root));
+        Assert.Contains(Path.GetFullPath(path), error.Message);
     }
 
     [Fact]
@@ -356,10 +440,10 @@ public sealed class BackendTests : IDisposable
     [InlineData("a/natives-linux.jar", "/tmp/unsafe.jar")]
     [InlineData("${game_directory}", "${undefined}")]
     [InlineData("-Djava.library.path=", "-javaagent:")]
-    public void InvalidMetadataIsRejected(string from, string to)
+    public async Task InvalidMetadataIsRejected(string from, string to)
     {
         Write("versions/1.20.1/1.20.1.json", Manifest.Replace(from, to));
-        Assert.Throws<InvalidDataException>(() => LaunchPlan.Create(Read(), Runtime, "Steve", root));
+        await Assert.ThrowsAsync<InvalidDataException>(() => LaunchPlan.CreateAsync(Read(), Runtime, "Steve", root));
     }
 
     [Theory]

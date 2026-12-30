@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 using Newtonsoft.Json.Linq;
+using PCLCS.Applications;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
@@ -18,6 +19,8 @@ public static class Downloads
         AllowAutoRedirect = false
     }) { MaxResponseContentBufferSize = 32 << 20, Timeout = TimeSpan.FromSeconds(90) };
 
+    // Retain the desktop allowlist and no-redirect client for all bounded Core reads.
+    static readonly LauncherContentDownload Content = new(Client);
     static Downloads() => Client.DefaultRequestHeaders.UserAgent.ParseAdd("PCL-Living-Fork/1.8.3 (github.com/DDZmumo/PCL-Living-Fork)");
 
     public static Uri Trusted(string url)
@@ -32,7 +35,7 @@ public static class Downloads
     }
 
     public static async Task<JToken> Json(string url, CancellationToken token) =>
-        JToken.Parse(await Client.GetStringAsync(Trusted(url), token));
+        JToken.Parse(await Content.FetchTextAsync(Trusted(url).AbsoluteUri, 32 << 20, token));
 
     public static Uri ProjectIcon(string url)
     {
@@ -46,10 +49,7 @@ public static class Downloads
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(12));
-        using var response = await Client.GetAsync(ProjectIcon(url), HttpCompletionOption.ResponseHeadersRead, timeout.Token);
-        response.EnsureSuccessStatusCode();
-        await response.Content.LoadIntoBufferAsync(2 << 20, timeout.Token);
-        return await response.Content.ReadAsByteArrayAsync(timeout.Token);
+        return await Content.FetchAsync(ProjectIcon(url).AbsoluteUri, 2 << 20, timeout.Token);
     }
 
     static HashAlgorithmName Algorithm(string hash) => hash.Length switch

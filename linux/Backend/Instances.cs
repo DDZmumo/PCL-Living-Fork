@@ -68,7 +68,8 @@ public sealed class InstanceService : IInstanceService
             var json = Read(directory, id);
             var version = new McVersion(id, json);
             var fabric = json.Value<string>("pcllfFabric");
-            var major = (int?)json["javaVersion"]?["majorVersion"] ?? 17;
+            var requirement = PCLCS.Applications.JavaCatalog.Requirements(version, json);
+            var major = requirement.Lower?.Major ?? 17;
             var problem = json["inheritsFrom"] != null || version.HasOptiFine ||
                 (version.ModLoaderVersions.Count != 0 && fabric == null) ? "需要独立的完整版本配置" :
                 !IsModern(version.VanillaName) || (string?)json["id"] != version.VanillaName ||

@@ -6,6 +6,7 @@ namespace PCLLF.Desktop.Backend;
 
 public sealed record JavaRuntime(string Path, int Major, string Arch)
 {
+    internal Version? ProbedVersion { get; init; }
     public string Vendor { get; init; } = "";
     public string Version { get; init; } = "";
     public string Machine { get; init; } = "";
@@ -84,7 +85,7 @@ public sealed class JavaDiscovery : IJavaDiscoveryService
         return new(java.Executable, java.Version.Major, java.Architecture.ToLowerInvariant())
         {
             Version = Property("JAVA_RUNTIME_VERSION") ?? Property("JAVA_VERSION") ?? java.Version.ToString(),
-            Vendor = Property("IMPLEMENTOR") ?? "", Machine = java.VirtualMachine ?? ""
+            Vendor = Property("IMPLEMENTOR") ?? "", Machine = java.VirtualMachine ?? "", ProbedVersion = java.Version
         };
     }
 }

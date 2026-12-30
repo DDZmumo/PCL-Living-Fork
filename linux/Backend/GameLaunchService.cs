@@ -36,6 +36,13 @@ public sealed class GameLaunchService(LauncherSession session, IJavaDiscoverySer
             var request = new LaunchRequest(target, instance.Root, account, new(3, javaPath),
                 Math.Clamp(options.Memory, 512, 32768), window, [], options.Server, options.World);
             lifetime.Capture(request);
+            void ValidateTarget()
+            {
+                stop.Token.ThrowIfCancellationRequested();
+                request.Validate(target);
+                InstalledGameService.VerifyOrdinaryInstance(instance.Folder, stop.Token);
+            }
+            ValidateTarget();
             if (options.CheckMods && instance.Fabric != null)
             {
                 status?.Report(new(LaunchPhase.Dependencies));
@@ -49,87 +56,75 @@ public sealed class GameLaunchService(LauncherSession session, IJavaDiscoverySer
             status?.Report(new(LaunchPhase.Checking));
             log.Report("检查 Java 和实例依赖…");
             var java = await discovery.ProbeAsync(javaPath, stop.Token);
+            ValidateTarget();
             var natives = Path.Combine(DesktopPaths.Cache, "natives", Guid.NewGuid().ToString("N"));
-            var start = await Task.Run(() => LaunchPlan.Create(instance, java, player, natives, stop.Token, options), stop.Token);
-            stop.Token.ThrowIfCancellationRequested();
+            var start = await Task.Run(() => LaunchPlan.CreateAsync(instance, java, player, natives, stop.Token, options), stop.Token);
+            ValidateTarget();
             Directory.CreateDirectory(natives);
+            var binding = DirectoryBinding.Capture(natives);
             try
             {
-                request.Validate(new(instance.Folder, start.WorkingDirectory));
                 return await RunProcess(lifetime, start, instance, player, java, options, log, status, stop.Token);
             }
             finally
             {
-                try { Directory.Delete(natives, recursive: true); }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { log.Report(e.Message); }
+                // A detached Unix child can still own a pipe and use the native files.
+                if (!lifetime.PreserveNativeDirectory)
+                {
+                    try { binding.Validate(); Directory.Delete(natives, recursive: true); }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException) { log.Report(e.Message); }
+                }
             }
         }
         finally { lifetime.EndLaunch(); }
     }
 
-    // The desktop needs live, redacted output and title/priority hooks. Use the core
-    // admission, start and ready contracts while retaining ownership of the two pipes.
-    private static async Task<int> RunProcess(LaunchLifetime lifetime, ProcessStartInfo start, Instance instance,
+    private async Task<int> RunProcess(LaunchLifetime lifetime, ProcessStartInfo start, Instance instance,
         string player, JavaRuntime java, LaunchOptions options, IProgress<string> log,
         IProgress<LaunchProgress>? status, CancellationToken token)
     {
-        using var child = GameProcessRunner.Start(start, info => Process.Start(info)!, token);
         using var titleStop = CancellationTokenSource.CreateLinkedTokenSource(token);
-        Task output = Task.CompletedTask, errors = Task.CompletedTask, rename = Task.CompletedTask;
-        int ready = 0;
-        void Stop()
+        using var output = new DesktopGameOutput(log, status, options.Account?.Token);
+        Task rename = Task.CompletedTask;
+        void Changed(GameProcessSnapshot snapshot)
         {
-            try { if (!child.HasExited) child.Kill(entireProcessTree: true); }
-            catch (InvalidOperationException) when (child.HasExited) { }
-        }
-        async Task Pump(StreamReader reader)
-        {
-            try
+            if (snapshot.SessionId != lifetime.SessionId || token.IsCancellationRequested) return;
+            if (snapshot.Change == GameProcessChange.Ready)
             {
-                while (await reader.ReadLineAsync().ConfigureAwait(false) is { } line)
-                {
-                    log.Report(options.Account is { } account ? line.Replace(account.Token, "[已隐藏]") : line);
-                    if (Volatile.Read(ref ready) != 0 || token.IsCancellationRequested) continue;
-                    if (GameProcessRunner.IsReadyLine(line) && Interlocked.Exchange(ref ready, 1) == 0)
-                    {
-                        lifetime.Ready();
-                        lifetime.EndLaunch();
-                        status?.Report(new(LaunchPhase.Ready));
-                    }
-                    else if (line.Contains("Backend library: LWJGL")) status?.Report(new(LaunchPhase.Window));
-                    else if (line.Contains("Reloading ResourceManager")) status?.Report(new(LaunchPhase.Resources));
-                }
+                status?.Report(new(LaunchPhase.Ready));
+                return;
             }
-            catch { Stop(); throw; }
-        }
-        try
-        {
-            lifetime.Created(child.Id);
-            status?.Report(new(LaunchPhase.Created));
-            log.Report($"Minecraft {instance.Version} · {java} · 进程 {child.Id}");
-            output = Pump(child.StandardOutput);
-            errors = Pump(child.StandardError);
+            if (snapshot.Change is not (GameProcessChange.Created or GameProcessChange.Followed)) return;
+            if (snapshot.Change == GameProcessChange.Created) status?.Report(new(LaunchPhase.Created));
+            int pid = snapshot.ProcessId;
+            log.Report($"Minecraft {instance.Version} · {java} · 进程 {pid}");
             if (options.Priority is 0 or 2)
             {
-                try { child.PriorityClass = options.Priority == 0 ? ProcessPriorityClass.AboveNormal : ProcessPriorityClass.BelowNormal; }
-                catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
+                try
+                {
+                    using var process = Process.GetProcessById(pid);
+                    process.PriorityClass = options.Priority == 0 ? ProcessPriorityClass.AboveNormal : ProcessPriorityClass.BelowNormal;
+                }
+                catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
                 { log.Report("系统未能更改游戏优先级，保持当前值。" + e.Message); }
             }
-            if (!string.IsNullOrWhiteSpace(options.WindowTitle))
-                rename = GameWindow.SetTitle(child.Id, options.WindowTitle.Replace("{version}", instance.Version)
+            if (snapshot.Change == GameProcessChange.Created && !string.IsNullOrWhiteSpace(options.WindowTitle))
+                rename = GameWindow.SetTitle(pid, options.WindowTitle.Replace("{version}", instance.Version)
                     .Replace("{name}", instance.Id).Replace("{user}", player), log, titleStop.Token);
-            await child.WaitForExitAsync(token).ConfigureAwait(false);
-            token.ThrowIfCancellationRequested();
-            return child.ExitCode;
+        }
+        session.GameChanged += Changed;
+        try
+        {
+            var result = await GameProcessRunner.RunAsync(lifetime, start, token, output.Receive).ConfigureAwait(false);
+            if (!result.Ready && result.ExitCode == 0)
+                throw new IOException("游戏在就绪前退出，请查看启动日志。");
+            return result.ExitCode;
         }
         finally
         {
-            if (token.IsCancellationRequested) lifetime.RequestCancellation();
+            session.GameChanged -= Changed;
             titleStop.Cancel();
-            Stop();
-            await child.WaitForExitAsync().ConfigureAwait(false);
-            try { await Task.WhenAll(output, errors, rename).ConfigureAwait(false); }
-            finally { lifetime.Exited(child.ExitCode); }
+            await rename.ConfigureAwait(false);
         }
     }
 }
